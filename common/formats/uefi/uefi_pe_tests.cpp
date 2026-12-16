@@ -147,6 +147,51 @@ TEST_CASE("A PE32 section holding a legacy option ROM says so, with the ROM's si
     CHECK(shortInfo.find("Vendor ID") == std::string::npos);
 }
 
+TEST_CASE("A PE32 image with a broken PE or optional header shows what was read before it")
+{
+    const std::string pe = pe32Section(0x10000, 0x0102, 0x10).substr(4);
+    const size_t peSignature = 0x40;
+    const size_t optionalHeader = peSignature + sizeof(UINT32) + sizeof(EFI_IMAGE_FILE_HEADER);
+    std::string otherSignature = pe;
+    put(otherSignature, peSignature, 0x12345678, 4);
+    const std::string shortOptionalHeader = pe.substr(0, optionalHeader + sizeof(EFI_IMAGE_OPTIONAL_HEADER32) - 1);
+    std::string unknownLayout = pe;
+    put(unknownLayout, optionalHeader + offsetof(EFI_IMAGE_OPTIONAL_HEADER32, Magic), 0x0107, 2);
+    struct Case {
+        std::string body;
+        const char* message;
+        const char* info;
+    };
+    const Case cases[] = {
+        { otherSignature, "PE32 image with invalid PE signature", "\nPE signature: 12345678h, invalid" },
+        { shortOptionalHeader, "PE32 image with invalid PE optional header",
+          "\nDOS signature: 5A4Dh\nPE signature: 00004550h\nMachine type: x86\nNumber of sections: 0\n"
+          "Characteristics: 0102h\nPE optional header: invalid" },
+        { unknownLayout, "PE32 image with invalid optional PE header signature",
+          "\nCharacteristics: 0102h\nOptional header signature: 0107h, unknown" },
+    };
+    for (size_t i = 0; i < sizeof(cases) / sizeof(cases[0]); i++) {
+        CAPTURE(i);
+        std::vector<std::string> files(
+            1, ffsFile(0x41, EFI_FV_FILETYPE_APPLICATION, ffsSection(EFI_SECTION_PE32, cases[i].body)));
+        const UByteArray image = toBytes(ffsVolume(files));
+        TreeModel model;
+        FfsParser parser(&model);
+        REQUIRE(parser.parse(image) == U_SUCCESS);
+        const UModelIndex section = firstItem(model, Types::Section);
+        REQUIRE(section.isValid());
+        CHECK(hasMessage(parser, cases[i].message));
+        const std::string info = str(model.info(section));
+        CHECK(info.find(cases[i].info) != std::string::npos);
+        // Without a known layout of the optional header nothing of it is shown, and nothing says where the image
+        // may go
+        CHECK(info.find("Subsystem") == std::string::npos);
+        CHECK(model.records(section, RecordKinds::Pe32ImageSection).empty());
+        CHECK(model.records(section, RecordKinds::ImageRelocations).empty());
+        CHECK(ParserInvariants(&model).verify(image).empty());
+    }
+}
+
 TEST_SUITE_END();
 
 }

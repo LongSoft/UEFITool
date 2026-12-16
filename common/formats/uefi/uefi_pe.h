@@ -21,6 +21,10 @@
 
 struct ParserContext;
 
+// Some vendors scramble a PE image to hide it: they erase its DOS signature, then invert each byte and swap its
+// nibbles, except for these values, which stay as they are
+static const UINT8 PE_SCRAMBLE_KEPT_BYTES[] = { 0x33, 0x55, 0xAA, 0xCC };
+
 namespace PeMessages {
 enum PeMessage {
     SmallerThanDosHeader = MessageFormats::Pe + 1,

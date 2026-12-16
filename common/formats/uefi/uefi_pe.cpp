@@ -14,6 +14,8 @@
 
 #include "uefi_pe.h"
 
+#include <vector>
+
 #include "../../bytereader.h"
 #include "../../ffs.h"
 #include "../../iteminfo.h"
@@ -30,13 +32,21 @@
 #include "uefi_option_rom.h"
 #include "uefi_trusted_key_hash.h"
 
-// Some vendors scramble a PE image to hide it: they erase its DOS signature, then invert each byte and swap its
-// nibbles, except for four values that stay as they are. The same step applied again restores the bytes
+static bool keptByScrambling(const UINT8 byte)
+{
+    for (size_t i = 0; i < sizeof(PE_SCRAMBLE_KEPT_BYTES); i++) {
+        if (byte == PE_SCRAMBLE_KEPT_BYTES[i])
+            return true;
+    }
+    return false;
+}
+
+// The same step applied again restores the bytes
 static void unscramble(UINT8* data, const size_t size)
 {
     for (size_t i = 0; i < size; i++) {
         const UINT8 byte = data[i];
-        if (byte != 0x33 && byte != 0x55 && byte != 0xAA && byte != 0xCC)
+        if (!keptByScrambling(byte))
             data[i] = (UINT8) ~((byte >> 4) | (byte << 4));
     }
 }
@@ -59,210 +69,234 @@ static bool isScrambledPeImage(const UByteArray & body)
 // The file an image section belongs to says whether it is SEC code, and only x86 SEC code needs a VTF
 static void noteSecCoreMachine(ParserContext & context, const UModelIndex & index, const UINT16 machine)
 {
-    TreeModel* model = context.model;
     if (machine != EFI_IMAGE_FILE_MACHINE_I386 && machine != EFI_IMAGE_FILE_MACHINE_AMD64)
         return;
-    for (UModelIndex parent = index.parent(); parent.isValid(); parent = parent.parent()) {
-        if (model->type(parent) == Types::File) {
-            if (model->subtype(parent) == EFI_FV_FILETYPE_SECURITY_CORE)
-                context.imageState.x86SecCoreFound = true;
-            return;
-        }
+    const UModelIndex file = context.model->findParentOfType(index, Types::File);
+    if (file.isValid() && context.model->subtype(file) == EFI_FV_FILETYPE_SECURITY_CORE)
+        context.imageState.x86SecCoreFound = true;
+}
+
+// Some vendors put a legacy option ROM into a PE32 section. Its size byte counts 512-byte blocks, and the PCI data
+// structure it points to names the device
+static void addLegacyOptionRom(ParserContext & context, const UModelIndex & index, const ByteReader & reader,
+                               const UINT16 signature)
+{
+    UINT8 blocks = 0;
+    (void)reader.read(sizeof(UINT16), blocks);
+    const UINT32 size = (UINT32)blocks * PCI_EXPANSION_ROM_BLOCK_SIZE;
+    UString romSize = usprintf("%02Xh (%Xh bytes)", blocks, size);
+    if (!reader.fits(0, size))
+        romSize += UString(", more than the section holds");
+    ItemInfo info;
+    info.text("DOS signature", usprintf("%04Xh, a legacy option ROM's", signature));
+    info.phrases("Option ROM size", romSize);
+    info.add(optionRomDeviceInfo(reader, 0));
+    context.model->setText(index, UString("Legacy option ROM"));
+    context.msgWarning(PeMessages::LegacyOptionRom, UString("PE32 image section holds a legacy option ROM"),
+                       index);
+    context.model->addInfo(index, info.below());
+}
+
+// MSI keeps pictures and data of its boards in PE32 sections
+static bool addOtherContent(ParserContext & context, const UModelIndex & index, const UByteArray & body)
+{
+    UString text;
+    ItemInfo info;
+    if (!isMsiData(body, text, info) && !isPicture(body, text, info))
+        return false;
+    context.model->setText(index, text);
+    context.model->addInfo(index, info.below());
+    return true;
+}
+
+// A header that is broken or not in the data ends the parse, with what was read of the image in its info. A probe
+// only learns that it isn't an image
+static USTATUS endWithError(ParserContext & context, const UModelIndex & index, const ItemInfo & info,
+                            const bool probe, const UINT32 message, const char* text)
+{
+    if (probe)
+        return U_INVALID_IMAGE;
+    context.msgError(message, UString(text), index);
+    context.model->addInfo(index, info.below());
+    return U_SUCCESS;
+}
+
+// The fields shown of an optional header, which has one of two layouts
+struct OptionalHeader {
+    UINT16 magic;
+    UINT16 subsystem;
+    UINT32 entryPoint;
+    UINT32 baseOfCode;
+    UINT64 imageBase;
+    EFI_IMAGE_DATA_DIRECTORY relocations;
+    EFI_IMAGE_DATA_DIRECTORY debug;
+};
+
+template <typename T> static void takeOptionalHeader(const T & header, OptionalHeader & fields)
+{
+    fields.subsystem = header.Subsystem;
+    fields.entryPoint = header.AddressOfEntryPoint;
+    fields.baseOfCode = header.BaseOfCode;
+    fields.imageBase = header.ImageBase;
+    if (header.NumberOfRvaAndSizes > EFI_IMAGE_DIRECTORY_ENTRY_BASERELOC)
+        fields.relocations = header.DataDirectory[EFI_IMAGE_DIRECTORY_ENTRY_BASERELOC];
+    if (header.NumberOfRvaAndSizes > EFI_IMAGE_DIRECTORY_ENTRY_DEBUG)
+        fields.debug = header.DataDirectory[EFI_IMAGE_DIRECTORY_ENTRY_DEBUG];
+}
+
+// The header of a PE32+ image is longer than that of a PE32 one, and the signature says which one must fit. With
+// an unknown signature the shorter one must, and its fields stay unset, as their layout would be a guess
+static bool readOptionalHeader(const ByteReader & reader, const UINT64 offset, OptionalHeader & fields)
+{
+    if (!reader.read(offset, fields.magic))
+        return false;
+    if (fields.magic == EFI_IMAGE_PE_OPTIONAL_HDR64_MAGIC) {
+        EFI_IMAGE_OPTIONAL_HEADER64 header64;
+        if (!reader.read(offset, header64))
+            return false;
+        takeOptionalHeader(header64, fields);
+        return true;
     }
+    EFI_IMAGE_OPTIONAL_HEADER32 header32;
+    if (!reader.read(offset, header32))
+        return false;
+    if (fields.magic == EFI_IMAGE_PE_OPTIONAL_HDR32_MAGIC)
+        takeOptionalHeader(header32, fields);
+    return true;
+}
+
+// The image base and the relocations say whether a builder may move the image, once the second pass knows where it
+// lies; an image whose linker stripped the relocations can't be rebased, whatever directory is left
+static void addPeRecords(ParserContext & context, const UModelIndex & index, const UINT16 characteristics,
+                         const OptionalHeader & optional)
+{
+    PE32_IMAGE_SECTION_RECORD peRecord = { };
+    peRecord.imageBase = optional.imageBase;
+    (void)context.addRecord(index, peRecord);
+    IMAGE_RELOCATIONS_RECORD relocationsRecord = { };
+    if (characteristics & EFI_IMAGE_FILE_RELOCS_STRIPPED)
+        relocationsRecord.relocations = ImageRelocations::Stripped;
+    else if (optional.relocations.Size != 0)
+        relocationsRecord.relocations = ImageRelocations::Present;
+    (void)context.addRecord(index, relocationsRecord);
+}
+
+// What else the data of an image holds, whether its headers could be read or not
+static void parseImageData(ParserContext & context, const UModelIndex & index, const UByteArray & image)
+{
+    checkTrustedKeyHashes(context, index, image);
+    // Some images keep AMD microcode
+    searchForAmdMicrocode(context, index);
+    context.splitExecutableAtBiosInfo(index);
 }
 
 USTATUS parsePeImageSectionBody(ParserContext & context, const UModelIndex & index, const bool probe)
 {
     TreeModel* model = context.model;
-    // Sanity check
     if (!index.isValid())
         return U_INVALID_PARAMETER;
 
-    // Get section body
     UByteArray body = model->wholeBody(index);
     const bool scrambled = isScrambledPeImage(body);
     if (scrambled)
         unscramble(reinterpret_cast<UINT8*>(body.data()), (size_t)body.size());
     const ByteReader reader(body);
+    ItemInfo info;
     EFI_IMAGE_DOS_HEADER dosHeader;
     if (!reader.read(0, dosHeader)) {
-        if (probe)
-            return U_INVALID_IMAGE;
-        context.msgError(PeMessages::SmallerThanDosHeader,
-                         UString("Section body size is smaller than DOS header size"), index);
-        return U_SUCCESS;
+        return endWithError(context, index, info, probe, PeMessages::SmallerThanDosHeader,
+                            "Section body size is smaller than DOS header size");
     }
-
-    UString info;
     if (dosHeader.e_magic == PCI_EXPANSION_ROM_SIGNATURE && !probe) {
-        // Some vendors put a legacy option ROM into a PE32 section. Its size byte counts 512-byte blocks, and
-        // the PCI data structure it points to names the device
-        UINT8 blocks = 0;
-        (void)reader.read(2, blocks);
-        UString romSize = usprintf("%02Xh (%Xh bytes)", blocks, blocks * 512u);
-        if (blocks * 512u > (UINT32)body.size())
-            romSize += UString(", more than the section holds");
-        ItemInfo romInfo;
-        romInfo.text("DOS signature", usprintf("%04Xh, a legacy option ROM's", dosHeader.e_magic));
-        romInfo.phrases("Option ROM size", romSize);
-        info += romInfo.below();
-        info += optionRomDeviceInfo(reader, 0).below();
-        model->setText(index, UString("Legacy option ROM"));
-        context.msgWarning(PeMessages::LegacyOptionRom, UString("PE32 image section holds a legacy option ROM"),
-                           index);
-        model->addInfo(index, info);
+        addLegacyOptionRom(context, index, reader, dosHeader.e_magic);
         return U_SUCCESS;
     }
     if (dosHeader.e_magic != EFI_IMAGE_DOS_SIGNATURE && !scrambled) {
-        if (probe)
-            return U_INVALID_IMAGE;
-        // MSI keeps pictures and data on its boards in PE32 sections
-        UString text;
-        ItemInfo contentInfo;
-        if (isMsiData(body, text, contentInfo) || isPicture(body, text, contentInfo)) {
-            model->setText(index, text);
-            model->addInfo(index, contentInfo.below());
+        if (!probe && addOtherContent(context, index, body))
             return U_SUCCESS;
-        }
-        info += usprintf("\nDOS signature: %04Xh, invalid", dosHeader.e_magic);
-        context.msgError(PeMessages::DosSignatureInvalid, UString("PE32 image with invalid DOS signature"), index);
-        model->addInfo(index, info);
-        return U_SUCCESS;
+        info.text("DOS signature", usprintf("%04Xh, invalid", dosHeader.e_magic));
+        return endWithError(context, index, info, probe, PeMessages::DosSignatureInvalid,
+                            "PE32 image with invalid DOS signature");
     }
 
     EFI_IMAGE_PE_HEADER peHeader;
     if (!reader.read(dosHeader.e_lfanew, peHeader)) {
-        if (probe)
-            return U_INVALID_IMAGE;
-        info += UString("\nDOS header: invalid");
-        context.msgError(PeMessages::DosHeaderInvalid, UString("PE32 image with invalid DOS header"), index);
-        model->addInfo(index, info);
-        return U_SUCCESS;
+        info.result("DOS header", false);
+        return endWithError(context, index, info, probe, PeMessages::DosHeaderInvalid,
+                            "PE32 image with invalid DOS header");
     }
-
     if (peHeader.Signature != EFI_IMAGE_PE_SIGNATURE) {
-        if (probe)
-            return U_INVALID_IMAGE;
-        info += usprintf("\nPE signature: %08Xh, invalid", peHeader.Signature);
-        context.msgError(PeMessages::PeSignatureInvalid, UString("PE32 image with invalid PE signature"), index);
-        model->addInfo(index, info);
-        return U_SUCCESS;
+        info.text("PE signature", usprintf("%08Xh, invalid", peHeader.Signature));
+        return endWithError(context, index, info, probe, PeMessages::PeSignatureInvalid,
+                            "PE32 image with invalid PE signature");
     }
-
     const UINT64 imageFileHeaderOffset = (UINT64)dosHeader.e_lfanew + sizeof(EFI_IMAGE_PE_HEADER);
     EFI_IMAGE_FILE_HEADER imageFileHeader;
     if (!reader.read(imageFileHeaderOffset, imageFileHeader)) {
-        if (probe)
-            return U_INVALID_IMAGE;
-        info += UString("\nPE header: invalid");
-        context.msgError(PeMessages::PeHeaderInvalid, UString("PE32 image with invalid PE header"), index);
-        model->addInfo(index, info);
-        return U_SUCCESS;
+        info.result("PE header", false);
+        return endWithError(context, index, info, probe, PeMessages::PeHeaderInvalid,
+                            "PE32 image with invalid PE header");
     }
     noteSecCoreMachine(context, index, imageFileHeader.Machine);
 
     if (scrambled) {
-        ItemInfo scrambledInfo;
-        scrambledInfo.text("Scrambled", UString("Yes, bytes inverted and their nibbles swapped"));
-        scrambledInfo.text("  Bytes left as they are", UString("33h, 55h, AAh, CCh"));
-        info += scrambledInfo.below();
+        std::vector<UString> kept;
+        for (size_t i = 0; i < sizeof(PE_SCRAMBLE_KEPT_BYTES); i++)
+            kept.push_back(usprintf("%02Xh", PE_SCRAMBLE_KEPT_BYTES[i]));
+        info.text("Scrambled", UString("Yes, bytes inverted and their nibbles swapped"));
+        info.numbers("  Bytes left as they are", kept);
     }
-    info += usprintf("\nDOS signature: %04Xh%s\nPE signature: %08Xh", dosHeader.e_magic,
-                     dosHeader.e_magic == 0 ? ", erased" : "", peHeader.Signature)
-        + UString("\nMachine type: ")
-        + machineTypeToUString(imageFileHeader.Machine)
-        + usprintf("\nNumber of sections: %u\nCharacteristics: %04Xh", imageFileHeader.NumberOfSections,
-                   imageFileHeader.Characteristics);
+    UString dosSignature = usprintf("%04Xh", dosHeader.e_magic);
+    if (dosHeader.e_magic == 0)
+        dosSignature += UString(", erased");
+    info.text("DOS signature", dosSignature);
+    info.hex("PE signature", peHeader.Signature, 8);
+    info.text("Machine type", machineTypeToUString(imageFileHeader.Machine));
+    info.number("Number of sections", imageFileHeader.NumberOfSections);
+    info.hex("Characteristics", imageFileHeader.Characteristics, 4);
 
-    // The optional header of a PE32+ image is longer than that of a PE32 one, its magic says which one must fit
     const UINT64 optionalHeaderOffset = imageFileHeaderOffset + sizeof(EFI_IMAGE_FILE_HEADER);
-    UINT16 magic = 0;
-    EFI_IMAGE_OPTIONAL_HEADER32 optionalHeader32;
-    EFI_IMAGE_OPTIONAL_HEADER64 optionalHeader64;
-    if (!reader.read(optionalHeaderOffset, magic)
-        || (magic == EFI_IMAGE_PE_OPTIONAL_HDR64_MAGIC ? !reader.read(optionalHeaderOffset, optionalHeader64)
-                                                       : !reader.read(optionalHeaderOffset, optionalHeader32))) {
-        if (probe)
-            return U_INVALID_IMAGE;
-        info += UString("\nPE optional header: invalid");
-        context.msgError(PeMessages::OptionalHeaderInvalid, UString("PE32 image with invalid PE optional header"),
-                         index);
-        model->addInfo(index, info);
-        return U_SUCCESS;
+    OptionalHeader optional = { };
+    if (!readOptionalHeader(reader, optionalHeaderOffset, optional)) {
+        info.result("PE optional header", false);
+        return endWithError(context, index, info, probe, PeMessages::OptionalHeaderInvalid,
+                            "PE32 image with invalid PE optional header");
     }
-
-    UINT64 imageBase = 0;
-    EFI_IMAGE_DATA_DIRECTORY relocationDirectory = { };
-    EFI_IMAGE_DATA_DIRECTORY debugDirectory = { };
-    if (magic == EFI_IMAGE_PE_OPTIONAL_HDR32_MAGIC) {
-        imageBase = optionalHeader32.ImageBase;
-        if (optionalHeader32.NumberOfRvaAndSizes > EFI_IMAGE_DIRECTORY_ENTRY_BASERELOC)
-            relocationDirectory = optionalHeader32.DataDirectory[EFI_IMAGE_DIRECTORY_ENTRY_BASERELOC];
-        if (optionalHeader32.NumberOfRvaAndSizes > EFI_IMAGE_DIRECTORY_ENTRY_DEBUG)
-            debugDirectory = optionalHeader32.DataDirectory[EFI_IMAGE_DIRECTORY_ENTRY_DEBUG];
-        info += usprintf("\nOptional header signature: %04Xh\nSubsystem: %04Xh\nAddress of entry point: %Xh\n"
-                         "Base of code: %Xh\nImage base: %Xh",
-                         optionalHeader32.Magic, optionalHeader32.Subsystem, optionalHeader32.AddressOfEntryPoint,
-                         optionalHeader32.BaseOfCode, optionalHeader32.ImageBase);
-    }
-    else if (magic == EFI_IMAGE_PE_OPTIONAL_HDR64_MAGIC) {
-        imageBase = optionalHeader64.ImageBase;
-        if (optionalHeader64.NumberOfRvaAndSizes > EFI_IMAGE_DIRECTORY_ENTRY_BASERELOC)
-            relocationDirectory = optionalHeader64.DataDirectory[EFI_IMAGE_DIRECTORY_ENTRY_BASERELOC];
-        if (optionalHeader64.NumberOfRvaAndSizes > EFI_IMAGE_DIRECTORY_ENTRY_DEBUG)
-            debugDirectory = optionalHeader64.DataDirectory[EFI_IMAGE_DIRECTORY_ENTRY_DEBUG];
-        info += usprintf("\nOptional header signature: %04Xh\nSubsystem: %04Xh\nAddress of entry point: %Xh\n"
-                         "Base of code: %Xh\nImage base: %" PRIX64 "h",
-                         optionalHeader64.Magic, optionalHeader64.Subsystem, optionalHeader64.AddressOfEntryPoint,
-                         optionalHeader64.BaseOfCode, optionalHeader64.ImageBase);
+    const bool pe32 = optional.magic == EFI_IMAGE_PE_OPTIONAL_HDR32_MAGIC;
+    const bool knownLayout = pe32 || optional.magic == EFI_IMAGE_PE_OPTIONAL_HDR64_MAGIC;
+    if (knownLayout) {
+        info.hex("Optional header signature", optional.magic, 4);
+        info.hex("Subsystem", optional.subsystem, 4);
+        info.hex("Address of entry point", optional.entryPoint);
+        info.hex("Base of code", optional.baseOfCode);
+        info.hex("Image base", optional.imageBase);
     }
     else {
         if (probe)
             return U_INVALID_IMAGE;
-        info += usprintf("\nOptional header signature: %04Xh, unknown", magic);
+        info.text("Optional header signature", usprintf("%04Xh, unknown", optional.magic));
         context.msgError(PeMessages::OptionalHeaderSignatureInvalid,
                          UString("PE32 image with invalid optional PE header signature"), index);
     }
-
-    model->addInfo(index, info);
+    model->addInfo(index, info.below());
     addBuildPath(context, index,
                  buildPathOfPe(reader, optionalHeaderOffset + imageFileHeader.SizeOfOptionalHeader,
-                               imageFileHeader.NumberOfSections, debugDirectory));
+                               imageFileHeader.NumberOfSections, optional.debug));
 
-    // The image base and the relocations say whether a builder may move the image, once the second pass knows
-    // where it lies; an image whose linker stripped the relocations can't be rebased, whatever directory is left,
-    // and in a scrambled one they don't apply to the bytes it has
-    if (!scrambled && (magic == EFI_IMAGE_PE_OPTIONAL_HDR32_MAGIC || magic == EFI_IMAGE_PE_OPTIONAL_HDR64_MAGIC)) {
-        PE32_IMAGE_SECTION_RECORD peRecord = { };
-        peRecord.imageBase = imageBase;
-        (void)context.addRecord(index, peRecord);
-        IMAGE_RELOCATIONS_RECORD relocationsRecord = { };
-        if (imageFileHeader.Characteristics & EFI_IMAGE_FILE_RELOCS_STRIPPED)
-            relocationsRecord.relocations = ImageRelocations::Stripped;
-        else if (relocationDirectory.Size != 0)
-            relocationsRecord.relocations = ImageRelocations::Present;
-        (void)context.addRecord(index, relocationsRecord);
-    }
-
-    checkTrustedKeyHashes(context, index, body);
-
-    // Search for AMD Microcode in certain PE images
-    searchForAmdMicrocode(context, index);
-
-    context.splitExecutableAtBiosInfo(index);
-
+    // In a scrambled image the relocations don't apply to the bytes it has
+    if (!scrambled && knownLayout)
+        addPeRecords(context, index, imageFileHeader.Characteristics, optional);
+    parseImageData(context, index, body);
     return U_SUCCESS;
 }
 
 USTATUS parseTeImageSectionBody(ParserContext & context, const UModelIndex & index, const bool probe)
 {
     TreeModel* model = context.model;
-    // Check sanity
     if (!index.isValid())
         return U_INVALID_PARAMETER;
 
-    // Get section body
-    UByteArray body = model->body(index);
+    const UByteArray body = model->body(index);
     EFI_IMAGE_TE_HEADER teHeader;
     if (!ByteReader(body).read(0, teHeader)) {
         if (probe)
@@ -271,51 +305,43 @@ USTATUS parseTeImageSectionBody(ParserContext & context, const UModelIndex & ind
                          UString("Section body size is smaller than TE header size"), index);
         return U_SUCCESS;
     }
+    const bool valid = teHeader.Signature == EFI_IMAGE_TE_SIGNATURE;
+    if (!valid && probe)
+        return U_INVALID_IMAGE;
 
-    UString info;
-    if (teHeader.Signature != EFI_IMAGE_TE_SIGNATURE) {
-        if (probe)
-            return U_INVALID_IMAGE;
-        info += usprintf("\nSignature: %04Xh, invalid", teHeader.Signature);
-        context.msgError(PeMessages::TeSignatureInvalid, UString("TE image with invalid TE signature"), index);
-    }
-    else {
-        noteSecCoreMachine(context, index, teHeader.Machine);
-        info += usprintf("\nSignature: %04Xh", teHeader.Signature)
-            + UString("\nMachine type: ")
-            + machineTypeToUString(teHeader.Machine)
-            + usprintf("\nNumber of sections: %u\nSubsystem: %02Xh\nStripped size: %Xh (%u)\n"
-                       "Base of code: %Xh\nAddress of entry point: %Xh\nImage base: %" PRIX64
-                       "h\nAdjusted image base: %" PRIX64 "h",
-                       teHeader.NumberOfSections, teHeader.Subsystem, teHeader.StrippedSize, teHeader.StrippedSize,
-                       teHeader.BaseOfCode, teHeader.AddressOfEntryPoint, teHeader.ImageBase,
-                       teHeader.ImageBase + teHeader.StrippedSize - sizeof(EFI_IMAGE_TE_HEADER));
-    }
-
-    // Add the TE record
+    // The addresses in the image count from the start of the PE32 image it was made from, so its TE header lies
+    // where the bytes it replaced ended
+    const UINT64 adjustedImageBase = teHeader.ImageBase + teHeader.StrippedSize - sizeof(EFI_IMAGE_TE_HEADER);
     TE_IMAGE_SECTION_RECORD teRecord = { };
     teRecord.originalImageBase = (UINT32)teHeader.ImageBase;
-    teRecord.adjustedImageBase =
-        (UINT32)(teHeader.ImageBase + teHeader.StrippedSize - sizeof(EFI_IMAGE_TE_HEADER));
+    teRecord.adjustedImageBase = (UINT32)adjustedImageBase;
     model->addRecord(index, teRecord);
-    if (teHeader.Signature == EFI_IMAGE_TE_SIGNATURE) {
-        IMAGE_RELOCATIONS_RECORD relocationsRecord = { };
-        relocationsRecord.relocations =
-            teHeader.DataDirectory[0].Size != 0 ? ImageRelocations::Present : ImageRelocations::None;
-        (void)context.addRecord(index, relocationsRecord);
+    ItemInfo info;
+    if (!valid) {
+        info.text("Signature", usprintf("%04Xh, invalid", teHeader.Signature));
+        context.msgError(PeMessages::TeSignatureInvalid, UString("TE image with invalid TE signature"), index);
+        model->addInfo(index, info.below());
+        parseImageData(context, index, body);
+        return U_SUCCESS;
     }
 
-    // Add TE info
-    model->addInfo(index, info);
-    if (teHeader.Signature == EFI_IMAGE_TE_SIGNATURE)
-        addBuildPath(context, index, buildPathOfTe(ByteReader(body), teHeader));
+    noteSecCoreMachine(context, index, teHeader.Machine);
+    IMAGE_RELOCATIONS_RECORD relocationsRecord = { };
+    if (teHeader.DataDirectory[EFI_IMAGE_TE_DIRECTORY_ENTRY_BASERELOC].Size != 0)
+        relocationsRecord.relocations = ImageRelocations::Present;
+    (void)context.addRecord(index, relocationsRecord);
 
-    checkTrustedKeyHashes(context, index, body);
-
-    // Search for AMD Microcode in certain TE images
-    searchForAmdMicrocode(context, index);
-
-    context.splitExecutableAtBiosInfo(index);
-
+    info.hex("Signature", teHeader.Signature, 4);
+    info.text("Machine type", machineTypeToUString(teHeader.Machine));
+    info.number("Number of sections", teHeader.NumberOfSections);
+    info.hex("Subsystem", teHeader.Subsystem, 2);
+    info.size("Stripped size", teHeader.StrippedSize);
+    info.hex("Base of code", teHeader.BaseOfCode);
+    info.hex("Address of entry point", teHeader.AddressOfEntryPoint);
+    info.hex("Image base", teHeader.ImageBase);
+    info.hex("Adjusted image base", adjustedImageBase);
+    model->addInfo(index, info.below());
+    addBuildPath(context, index, buildPathOfTe(ByteReader(body), teHeader));
+    parseImageData(context, index, body);
     return U_SUCCESS;
 }
