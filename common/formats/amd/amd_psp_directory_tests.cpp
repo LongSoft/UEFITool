@@ -258,6 +258,35 @@ TEST_CASE("An AMD directory whose region overlaps another one is shown without a
     CHECK(ParserInvariants(&model).verify(image).empty());
 }
 
+TEST_CASE("A combo directory entry whose directory is past the end of the image names the entry's address")
+{
+    // A 192 KB image of a 256 KB ROM at FFFC0000h, with a combo directory at 21000h. Its entry points at
+    // FFFFF000h, offset 3F000h of the ROM, which the image doesn't hold
+    const UINT32 imageAddress = 0xFFFC0000;
+    std::string bytes(0x30000, '\xFF');
+    std::string combo(sizeof(AMD_PSP_COMBO_DIRECTORY_HEADER) + sizeof(AMD_PSP_COMBO_ENTRY), '\0');
+    put(combo, 0, AMD_PSP_COMBO_DIRECTORY_HEADER_SIGNATURE, 4);
+    put(combo, offsetof(AMD_PSP_COMBO_DIRECTORY_HEADER, NumEntries), 1, 4);
+    put(combo, sizeof(AMD_PSP_COMBO_DIRECTORY_HEADER) + offsetof(AMD_PSP_COMBO_ENTRY, L2Address), 0xFFFFF000, 4);
+    put(combo, offsetof(AMD_PSP_COMBO_DIRECTORY_HEADER, Checksum),
+        fletcher32(combo.substr(offsetof(AMD_PSP_COMBO_DIRECTORY_HEADER, NumEntries))), 4);
+    bytes.replace(0x21000, combo.size(), combo);
+    put(bytes, AMD_EMBEDDED_FIRMWARE_OFFSET, AMD_EMBEDDED_FIRMWARE_SIGNATURE, 4);
+    put(bytes, AMD_EMBEDDED_FIRMWARE_OFFSET + offsetof(AMD_EMBEDDED_FIRMWARE, PSP_Directory),
+        imageAddress + 0x21000, 4);
+    const UByteArray image = toBytes(bytes);
+    TreeModel model;
+    FfsParser parser(&model);
+    REQUIRE(parser.parse(image) == U_SUCCESS);
+
+    CHECK(messageCount(
+              parser,
+              "Directory table location (FFFFF000h) pointed to by Combo directory table (entry 1) is invalid")
+          == 1);
+    CHECK_FALSE(hasMessage(parser, "Directory table location (21000h)"));
+    CHECK(ParserInvariants(&model).verify(image).empty());
+}
+
 TEST_SUITE_END();
 
 }

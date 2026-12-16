@@ -485,7 +485,7 @@ USTATUS pspParseComboEntries(ParserContext & context, const UByteArray & amdImag
                 PspMessages::ComboDirectoryOutsideImage,
                 usprintf(
                     "Directory table location (%Xh) pointed to by Combo directory table (entry %u) is invalid",
-                    offset, i + 1),
+                    e.L2Address, i + 1),
                 entryIndex);
         }
         if (result != U_SUCCESS) {
