@@ -223,6 +223,9 @@ enum ItemTypes {
     ImdRecord,
     // The packed Windows agent of Absolute's anti-theft service
     AbsoluteAgent,
+    // A table of SMBIOS structures, and a structure of it
+    SmbiosTable,
+    SmbiosStructure,
 };
 }
 

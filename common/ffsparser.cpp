@@ -56,6 +56,7 @@
 #include "formats/intel/intel_string_packs.h"
 #include "formats/microsoft/microsoft_slic.h"
 #include "formats/misc/pictures.h"
+#include "formats/misc/smbios_table.h"
 #include "formats/msi/msi_data.h"
 #include "formats/phoenix/phoenix_cmos_map.h"
 #include "formats/phoenix/phoenix_evsa.h"
@@ -3101,6 +3102,8 @@ USTATUS FfsParser::parseFreeformGuidedSectionBody(const UModelIndex & index)
     // The GUID is the last field of the header, whose size depends on the size of the section
     const UByteArray subtypeGuid = model->header(index).right(sizeof(EFI_GUID));
     if (subtypeGuid == AMI_ROM_LAYOUT_SECTION_GUID && parseAmiOlderRomLayout(*this, index) == U_SUCCESS)
+        return U_SUCCESS;
+    if (subtypeGuid == SMBIOS_STATIC_DATA_SECTION_GUID && parseSmbiosTable(*this, index) == U_SUCCESS)
         return U_SUCCESS;
     // AMI's store of option ROMs keeps a UEFI driver in a section of this kind as a bare executable, without an
     // option ROM around it. It is shown like one in a raw section, and the section keeps its GUID as its name

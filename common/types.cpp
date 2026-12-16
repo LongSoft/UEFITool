@@ -137,6 +137,8 @@ UString itemTypeToUString(const UINT8 type)
         case Types::ImdDirectory:               return UString("IMD directory");
         case Types::ImdRecord:                  return UString("IMD record");
         case Types::AbsoluteAgent:              return UString("Absolute agent");
+        case Types::SmbiosTable:                return UString("SMBIOS table");
+        case Types::SmbiosStructure:            return UString("SMBIOS structure");
         case Types::AmiRomLayout:               return UString("AMI ROM layout");
         case Types::AmiRomLayoutEntry:          return UString("AMI ROM layout entry");
         case Types::InsydeBlock:                return UString("Insyde block");

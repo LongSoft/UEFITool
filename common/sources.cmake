@@ -105,6 +105,7 @@ SET(COMMON_SOURCES
  formats/microsoft/microsoft_slic.cpp
  formats/misc/fasr_manifest.cpp
  formats/misc/pictures.cpp
+ formats/misc/smbios_table.cpp
  formats/msi/msi_data.cpp
  formats/phoenix/phoenix_cmdb.cpp
  formats/phoenix/phoenix_cmos_map.cpp
