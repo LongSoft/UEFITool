@@ -123,7 +123,7 @@ TEST_CASE("A FASR manifest in a raw area is an item, whether or not a FIT lists 
     CHECK(model.full(item) == toBytes(manifest));
     CHECK(str(model.info(item))
               .find("\nVersion: 100h\nBuild time: 2024-08-16 00:37:32\nEvent count: 4\nPCR count: 2\n"
-                    "PCR values: valid\nSignature size: 8h")
+                    "PCR values: valid\nSignature size: 8h\nSignature: not verified, ")
           != std::string::npos);
     CHECK_FALSE(model.fixed(item.parent()));
     CHECK(ParserInvariants(&model).verify(image).empty());

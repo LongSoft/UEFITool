@@ -34,6 +34,8 @@ Event count: 10
 PCR count: 2
 PCR values: valid
 Signature size: 1109h
+Signer: Project Mu Certified Boot Signer
+Signature: valid
 ```
 
 The info of the FIT entry, behind the fields of the entry itself:
@@ -78,6 +80,9 @@ The PCR values. Each PCR starts with zeros, and the hash of an event extends it:
 Events of the type `EV_NO_ACTION` extend nothing. One of them, `StartupLocality`, sets the last byte of the value that
 PCR0 starts with.
 
+The signature: a PKCS#7 SignedData over the manifest up to `SignatureOffset`. The info names the signer and says
+whether the signature is valid, or why it isn't verified.
+
 ## Messages
 
 | Number | Level | Message | Meaning |
@@ -91,7 +96,6 @@ PCR0 starts with.
 
 ## Not done yet
 
-- The signature isn't verified.
 - The hashes of the events aren't compared with the parts of the image that they measure.
 
 ## For the image builder

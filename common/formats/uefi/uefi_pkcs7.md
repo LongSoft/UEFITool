@@ -7,7 +7,7 @@ certificate names.
 - **Code:** `uefi_pkcs7.h` and `uefi_pkcs7.cpp` read the DER and verify the signature, `uefi_pkcs7_tests.cpp` has the
   tests. The test signatures are made with the test certificate of EDK2.
 - **Items:** none. The format that holds the signature shows the result and the signer in its info.
-- **Used by:** [FMP capsules](uefi_fmp_capsule.md).
+- **Used by:** [FMP capsules](uefi_fmp_capsule.md) and [FASR manifests](../misc/fasr_manifest.md).
 
 ## Example
 

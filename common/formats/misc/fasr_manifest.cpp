@@ -23,6 +23,7 @@
 #include "../../utility.h"
 #include "../../crypto/sha2.h"
 #include "../formats.h"
+#include "../uefi/uefi_pkcs7.h"
 
 static_assert(sizeof(FASR_PCR_VALUE().Hash) == SHA256_HASH_SIZE, "the hashes of the manifests are of SHA-256");
 
@@ -273,6 +274,20 @@ UINT32 fasrManifestSize(RawAreaSearch & search, const UINT32 offset)
     return manifest.size;
 }
 
+// The signature is a PKCS#7 SignedData of everything in front of its size field
+static void addFasrSignature(ItemInfo & info, const UByteArray & data, const FasrManifest & manifest)
+{
+    const UINT32 signatureStart = manifest.header.SignatureOffset + (UINT32)sizeof(manifest.signatureSize);
+    const UByteArray signature = data.mid((int)signatureStart, (int)manifest.signatureSize);
+    const Pkcs7Signature result = verifyPkcs7Signature(signature, data.left((int)manifest.header.SignatureOffset));
+    if (!result.signer.isEmpty())
+        info.text("Signer", result.signer);
+    if (result.notVerified)
+        info.notVerified("Signature", result.notVerified);
+    else
+        info.result("Signature", result.result == IntegrityResults::Valid);
+}
+
 USTATUS parseFasrManifest(ParserContext & context, const UByteArray & data, const UINT32 localOffset,
                           const UModelIndex & parent)
 {
@@ -296,6 +311,7 @@ USTATUS parseFasrManifest(ParserContext & context, const UByteArray & data, cons
         info.result("PCR values", isValid);
     }
     info.hex("Signature size", manifest.signatureSize);
+    addFasrSignature(info, data, manifest);
 
     const int headerSize = (int)sizeof(FASR_MANIFEST_HEADER);
     const UModelIndex item =
