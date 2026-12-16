@@ -193,10 +193,11 @@ USTATUS parseAmiDmiStore(ParserContext & context, const UByteArray & data, const
             recordInfo.hex("Unknown", record.unknown, 4);
         if (layout == sizeof(AMI_DMI_RECORD_7))
             recordInfo.hex("Unknown 2", record.unknown2, 2);
+        const UByteArray value = data.mid(offset + layout, record.dataSize);
+        recordInfo.text("Value", smbiosValueText(record.structureType, record.fieldOffset, value));
         const UString name(smbiosFieldName(record.structureType, record.fieldOffset));
         model->addItem(offset, Types::AmiDmiEntry, 0, name, UString(), recordInfo.toString(),
-                       data.mid(offset, layout), data.mid(offset + layout, record.dataSize), UByteArray(), fixed,
-                       index);
+                       data.mid(offset, layout), value, UByteArray(), fixed, index);
         offset += layout + record.dataSize;
     }
     addStoreRest(model, offset, data.mid(offset), index);

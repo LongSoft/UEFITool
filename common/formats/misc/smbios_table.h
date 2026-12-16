@@ -59,6 +59,13 @@ const char* smbiosTypeName(const UINT8 type);
 // the OEM strings is an "OEM string", and a field without a name a "DMI record"
 const char* smbiosFieldName(const UINT8 type, const UINT8 offset);
 
+// A value as it reads: a text of printable characters, or else its bytes. One zero at the end, which AMI's DMI
+// store keeps behind its texts, isn't part of a text
+UString smbiosText(const UByteArray & value);
+
+// The value of a field of a structure: the UUID of the system as one, and any other one as smbiosText reads it
+UString smbiosValueText(const UINT8 type, const UINT8 offset, const UByteArray & value);
+
 // Parses the body of the section. Adds nothing to the tree and fails if it doesn't start with a whole
 // table, up to the structure that ends it
 USTATUS parseSmbiosTable(ParserContext & context, const UModelIndex & index);

@@ -14,9 +14,11 @@
 
 #include "smbios_table.h"
 
+#include <string>
 #include <vector>
 
 #include "../../bytereader.h"
+#include "../../ffs.h"
 #include "../../iteminfo.h"
 #include "../../parsercontext.h"
 #include "../../types.h"
@@ -125,6 +127,30 @@ const char* smbiosFieldName(const UINT8 type, const UINT8 offset)
             return fields[i].name;
     }
     return type == SMBIOS_OEM_STRINGS ? "OEM string" : "DMI record";
+}
+
+UString smbiosText(const UByteArray & value)
+{
+    std::string text = byteString(value);
+    if (!text.empty() && text[text.size() - 1] == '\0')
+        text.erase(text.size() - 1);
+    // A lone zero is no text
+    bool printable = !text.empty() || value.isEmpty();
+    for (size_t i = 0; printable && i < text.size(); i++)
+        printable = text[i] >= ' ' && text[i] <= '~';
+    if (!printable)
+        return hexBytes(byteString(value));
+    return UString(text.c_str());
+}
+
+UString smbiosValueText(const UINT8 type, const UINT8 offset, const UByteArray & value)
+{
+    EFI_GUID uuid;
+    const bool isUuid =
+        type == SMBIOS_SYSTEM && offset == SMBIOS_SYSTEM_UUID && (size_t)value.size() == sizeof(uuid);
+    if (isUuid && ByteReader(value).read(0, uuid))
+        return guidToUString(uuid, false);
+    return smbiosText(value);
 }
 
 // Reads the structure at the offset and finds the end of its strings. Returns false if it doesn't fit the data

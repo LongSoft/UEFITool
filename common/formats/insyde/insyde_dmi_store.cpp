@@ -14,11 +14,9 @@
 
 #include "insyde_dmi_store.h"
 
-#include <string>
 #include <vector>
 
 #include "../../bytereader.h"
-#include "../../guiddatabase.h"
 #include "../../iteminfo.h"
 #include "../../parsercontext.h"
 #include "../../types.h"
@@ -56,23 +54,6 @@ UINT32 insydeDmiStoreSize(RawAreaSearch & search, const UINT32 offset)
     return INSYDE_DMI_STORE_SIZE;
 }
 
-// The value of a record as its field has it: a UUID, a text, or bytes if it is neither
-static UString valueText(const INSYDE_DMI_RECORD & record, const UByteArray & value)
-{
-    EFI_GUID uuid;
-    const bool isUuid = record.StructureType == SMBIOS_SYSTEM
-        && record.FieldOffset == SMBIOS_SYSTEM_UUID
-        && (size_t)value.size() == sizeof(uuid);
-    if (isUuid && ByteReader(value).read(0, uuid))
-        return guidToUString(uuid, false);
-    const std::string text = byteString(value);
-    for (size_t i = 0; i < text.size(); i++) {
-        if (text[i] < ' ' || text[i] > '~')
-            return UString(value.toHex().constData());
-    }
-    return UString(text.c_str());
-}
-
 USTATUS parseInsydeDmiStore(ParserContext & context, const UByteArray & data, const UINT32 localOffset,
                             const UModelIndex & parent)
 {
@@ -103,7 +84,7 @@ USTATUS parseInsydeDmiStore(ParserContext & context, const UByteArray & data, co
         recordInfo.number("SMBIOS structure type", record.StructureType);
         recordInfo.hex("Field offset", record.FieldOffset);
         recordInfo.named("State", record.State, UString(state), 2);
-        recordInfo.text("Value", valueText(record, value));
+        recordInfo.text("Value", smbiosValueText(record.StructureType, record.FieldOffset, value));
         model->addItem(offset, Types::InsydeDmiEntry, 0,
                        UString(smbiosFieldName(record.StructureType, record.FieldOffset)), UString(),
                        recordInfo.toString(), data.mid(offset, sizeof(record)), value, UByteArray(), fixed, index);

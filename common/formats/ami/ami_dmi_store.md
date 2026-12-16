@@ -35,6 +35,7 @@ SMBIOS structure type: 1
 Field offset: 7h
 Flags: 80h
 Handle: 0001h
+Value: To be filled by O.E.M.
 ```
 
 ## Layout
@@ -74,7 +75,9 @@ None.
 
 ## Decisions
 
-- **The info shows where a record belongs and the size of its data, not the data**, which are those of one machine.
+- **Values are shown in the info of their records**, as in Insyde's DMI store: the UUID of the system as one, a text
+  as text without the zero AMI keeps at its end, and any other value as bytes. They are those of one machine, such
+  as its serial numbers.
 - **The name of a record is the SMBIOS field**, where the type and the offset are known. The names are those of the
   [SMBIOS table](../misc/smbios_table.md), which Insyde's DMI store uses too.
 - **A store that two older layouts read is no store**, as its layout isn't known. A single record of the 6-byte

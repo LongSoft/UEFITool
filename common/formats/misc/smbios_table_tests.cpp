@@ -110,6 +110,24 @@ TEST_CASE("An SMBIOS table shows its structures by type and size, and the free s
     CHECK_FALSE(model.fixed(section));
 }
 
+TEST_CASE("The value of an SMBIOS field reads as a UUID, a text or bytes")
+{
+    const std::string uuid("\x33\x22\x11\0\x55\x44\x77\x66\x88\x99\xAA\xBB\xCC\xDD\xEE\xFF", 16);
+    CHECK(str(smbiosValueText(SMBIOS_SYSTEM, SMBIOS_SYSTEM_UUID, toBytes(uuid)))
+          == "00112233-4455-6677-8899-AABBCCDDEEFF");
+    // The same bytes in another field, or the UUID's field with another size, are bytes
+    CHECK(str(smbiosValueText(SMBIOS_SYSTEM, 7, toBytes(uuid))) == "33221100554477668899AABBCCDDEEFF");
+    CHECK(str(smbiosValueText(SMBIOS_SYSTEM, SMBIOS_SYSTEM_UUID, toBytes(uuid.substr(1))))
+          == "221100554477668899AABBCCDDEEFF");
+    CHECK(str(smbiosValueText(SMBIOS_SYSTEM, 7, toBytes("text "))) == "text ");
+    // One zero at the end of a text, which AMI's DMI store keeps, isn't part of it
+    CHECK(str(smbiosValueText(SMBIOS_SYSTEM, 7, toBytes(std::string("text", 5)))) == "text");
+    CHECK(str(smbiosValueText(SMBIOS_SYSTEM, 7, toBytes(std::string("text\0\0", 6)))) == "746578740000");
+    CHECK(str(smbiosValueText(SMBIOS_SYSTEM, 7, toBytes(std::string(1, '\0')))) == "00");
+    CHECK(str(smbiosValueText(SMBIOS_SYSTEM, 7, toBytes("te\x01t"))) == "74650174");
+    CHECK(str(smbiosText(toBytes("\xC4hnlich"))) == "C4686E6C696368");
+}
+
 TEST_CASE("Data that aren't a whole SMBIOS table stay as they are")
 {
     const std::string whole = table();

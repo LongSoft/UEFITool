@@ -90,9 +90,14 @@ TEST_CASE("AMI's DMI store has an item for each record, named by its SMBIOS fiel
         const char* info;
         UINT32 dataSize;
     } expected[] = {
-        { "System UUID", "\nSMBIOS structure type: 1\nField offset: 8h\nFlags: 80h\nHandle: 0001h", 16 },
-        { "System serial number", "\nSMBIOS structure type: 1\nField offset: 7h\nFlags: 80h\nHandle: 0001h", 7 },
-        { "OEM string", "\nSMBIOS structure type: 11\nField offset: 2h\nFlags: 80h\nHandle: 0009h", 4 },
+        { "System UUID",
+          "\nSMBIOS structure type: 1\nField offset: 8h\nFlags: 80h\nHandle: 0001h\n"
+          "Value: 11111111-1111-1111-1111-111111111111",
+          16 },
+        { "System serial number",
+          "\nSMBIOS structure type: 1\nField offset: 7h\nFlags: 80h\nHandle: 0001h\nValue: SERIAL", 7 },
+        { "OEM string", "\nSMBIOS structure type: 11\nField offset: 2h\nFlags: 80h\nHandle: 0009h\nValue: OEM",
+          4 },
     };
     for (int i = 0; i < 3; i++) {
         CAPTURE(i);
@@ -103,8 +108,6 @@ TEST_CASE("AMI's DMI store has an item for each record, named by its SMBIOS fiel
         CHECK(model.headerSize(child) == sizeof(AMI_DMI_RECORD));
         CHECK(model.body(child).size() == (int)expected[i].dataSize);
     }
-    // The values are no part of the info
-    CHECK(str(model.info(model.index(1, 0, index))).find("SERIAL") == std::string::npos);
     CHECK(model.type(model.index(3, 0, index)) == Types::FreeSpace);
 }
 
@@ -142,7 +145,8 @@ TEST_CASE("Older AMI DMI stores have records of 4, 6 or 7 bytes, told apart by w
         CHECK(str(model.name(entry)) == "System serial number");
         CHECK(model.headerSize(entry) == cases[i].headerSize);
         CHECK(model.body(entry).size() == (int)serial.size());
-        const std::string fields = std::string("\nSMBIOS structure type: 1\nField offset: 7h") + cases[i].fields;
+        const std::string fields =
+            std::string("\nSMBIOS structure type: 1\nField offset: 7h") + cases[i].fields + "\nValue: SERIAL";
         CHECK(str(model.info(entry)).find(fields) != std::string::npos);
     }
 }
