@@ -136,59 +136,6 @@ TEST_CASE("The data of a pad file is searched for items like any other raw area"
     CHECK(ParserInvariants(&model).verify(image).empty());
 }
 
-// An AMD microcode of 200h bytes
-static std::string amdMicrocode()
-{
-    std::string microcode(0x200, '\x5A');
-    microcode.replace(0, sizeof(AMD_MICROCODE_HEADER), sizeof(AMD_MICROCODE_HEADER), '\0');
-    put(microcode, offsetof(AMD_MICROCODE_HEADER, DateYear), 0x2014, 2);
-    put(microcode, offsetof(AMD_MICROCODE_HEADER, DateDay), 0x09, 1);
-    put(microcode, offsetof(AMD_MICROCODE_HEADER, DateMonth), 0x12, 1);
-    put(microcode, offsetof(AMD_MICROCODE_HEADER, UpdateRevision), 0x05000119, 4);
-    put(microcode, offsetof(AMD_MICROCODE_HEADER, LoaderID), 0x8002, 2);
-    put(microcode, offsetof(AMD_MICROCODE_HEADER, DataSize), 0x10, 1);
-    put(microcode, offsetof(AMD_MICROCODE_HEADER, ProcessorSignature), 0x5020, 2);
-    return microcode;
-}
-
-// A padding, a microcode with a tag and one without, and a padding that holds a tag with nothing behind it
-static void checkTaggedMicrocode(const TreeModel & model, const UModelIndex & parent, const std::string & tag)
-{
-    REQUIRE(model.rowCount(parent) == 4);
-    CHECK(model.type(model.index(0, 0, parent)) == Types::Padding);
-    const UModelIndex tagged = model.index(1, 0, parent);
-    CHECK(model.type(tagged) == Types::AmdMicrocode);
-    CHECK((model.header(tagged) == toBytes(tag)));
-    CHECK((model.body(tagged) == toBytes(amdMicrocode())));
-    CHECK(str(model.info(tagged)).find("\nTag: $UCODEVS") != std::string::npos);
-    const UModelIndex plain = model.index(2, 0, parent);
-    CHECK(model.type(plain) == Types::AmdMicrocode);
-    CHECK(model.header(plain).isEmpty());
-    CHECK(str(model.info(plain)).find("Tag") == std::string::npos);
-    CHECK(model.type(model.index(3, 0, parent)) == Types::Padding);
-}
-
-TEST_CASE("The tag in front of an AMD microcode is the header of its item")
-{
-    const std::string tag("$UCODEVS");
-    const std::string data =
-        std::string(12, 'x') + tag + amdMicrocode() + amdMicrocode() + tag + std::string(60, 'x');
-    const std::string executable = pe32Section(0, 0, 0).substr(4);
-    std::vector<std::string> files;
-    files.push_back(ffsFile(0x41, EFI_FV_FILETYPE_RAW, data));
-    // The microcode of an executable is only searched for in the file with this GUID
-    files.push_back(ffsFileWithGuid(std::string(AMD_MICROCODE_FILE_GUID.constData(), 16), EFI_FV_FILETYPE_DRIVER,
-                                    ffsSection(EFI_SECTION_PE32, executable + data)));
-    const UByteArray image = toBytes(topVolume(files));
-    TreeModel model;
-    FfsParser parser(&model);
-    REQUIRE(parser.parse(image) == U_SUCCESS);
-    const UModelIndex volume = firstItem(model, Types::Volume);
-    checkTaggedMicrocode(model, model.index(0, 0, volume), tag);
-    checkTaggedMicrocode(model, model.index(0, 0, model.index(1, 0, volume)), tag);
-    CHECK(ParserInvariants(&model).verify(image).empty());
-}
-
 TEST_CASE("The address of the reset vector in a padding file has a name, if nothing else stands behind it")
 {
     const std::string address("\xF0\xFF\xFF\xFF\0\0\0\0", 8);

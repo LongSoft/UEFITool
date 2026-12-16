@@ -844,7 +844,7 @@ USTATUS FfsParser::parseRawArea(const UModelIndex & index, const UINT32 areaOffs
         else if (itemType == Types::AmdMicrocode) {
             UModelIndex microcodeIndex;
             UByteArray microcode = data.mid(itemOffset, itemSize);
-            result = parseAmdMicrocodeHeader(microcode, headerSize + itemOffset, index, microcodeIndex);
+            result = parseAmdMicrocodeHeader(*this, microcode, headerSize + itemOffset, index, microcodeIndex);
             if (result) {
                 msgError(RawAreaMessages::AmdMicrocodeFailed,
                          UString("AMD microcode header parsing failed with error ") + errorCodeToUString(result),
@@ -1191,64 +1191,6 @@ USTATUS FfsParser::parseVolumeHeader(const UByteArray & volume, const UINT32 loc
                    index);
 
     return U_SUCCESS;
-}
-
-bool FfsParser::amdMicrocodeHeaderValid(const AMD_MICROCODE_HEADER* ucodeHeader)
-{
-    UINT8 DateDay = amdMicrocodeGetDay(ucodeHeader);
-    UINT8 DateMonth = amdMicrocodeGetMonth(ucodeHeader);
-    UINT16 DateYear = amdMicrocodeGetYear(ucodeHeader);
-
-    // Check day to be in 0x01-0x09, 0x10-0x19, 0x20-0x29, 0x30-0x31
-    if (DateDay < 0x01
-        || (DateDay > 0x09 && DateDay < 0x10)
-        || (DateDay > 0x19 && DateDay < 0x20)
-        || (DateDay > 0x29 && DateDay < 0x30)
-        || DateDay > 0x31) {
-        return FALSE;
-    }
-
-    // Check month to be in 0x01-0x09, 0x10-0x12
-    if (DateMonth < 0x01 || (DateMonth > 0x09 && DateMonth < 0x10) || DateMonth > 0x12) {
-        return FALSE;
-    }
-
-    // Check year to be in 0x2001-0x2009, 0x2010-0x2019, 0x2020-0x2029
-    if (DateYear < 0x2001
-        || (DateYear > 0x2009 && DateYear < 0x2010)
-        || (DateYear > 0x2019 && DateYear < 0x2020)
-        || (DateYear > 0x2029)) {
-        return FALSE;
-    }
-
-    UINT32 microcodeDataLen = amdMicrocodeGetDataSize(ucodeHeader);
-    UINT32 cpuId = amdMicrocodeGetCpuId(ucodeHeader);
-
-    if (cpuId == 0x00000F00 && microcodeDataLen != 0x10 && microcodeDataLen != 0x20) {
-        return FALSE;
-    }
-
-    if (((ucodeHeader->LoaderID >> 8) & 0xFF) != 0x80) {
-        return FALSE;
-    }
-
-    if (ucodeHeader->NorthBridgeVEN_ID != 0x0000 && ucodeHeader->NorthBridgeVEN_ID != 0x1022) {
-        return FALSE;
-    }
-
-    if (ucodeHeader->SouthBridgeVEN_ID != 0x0000 && ucodeHeader->SouthBridgeVEN_ID != 0x1022) {
-        return FALSE;
-    }
-
-    if (ucodeHeader->BiosApiRevision != 0x00 && ucodeHeader->BiosApiRevision != 0x01) {
-        return FALSE;
-    }
-
-    if (ucodeHeader->LoadControl > 0x0F && ucodeHeader->LoadControl != 0xAA) {
-        return FALSE;
-    }
-
-    return TRUE;
 }
 
 // No parser looks for tables in the code and data of an executable, but for those known to lie there. They become
@@ -3974,7 +3916,7 @@ USTATUS FfsParser::parsePeImageSectionBody(const UModelIndex & index, const bool
     checkTrustedKeyHashes(*this, index, body);
 
     // Search for AMD Microcode in certain PE images
-    searchForAmdMicrocode(index);
+    searchForAmdMicrocode(*this, index);
 
     splitExecutableAtBiosInfo(index);
 
@@ -4054,7 +3996,7 @@ USTATUS FfsParser::parseTeImageSectionBody(const UModelIndex & index, const bool
     checkTrustedKeyHashes(*this, index, body);
 
     // Search for AMD Microcode in certain TE images
-    searchForAmdMicrocode(index);
+    searchForAmdMicrocode(*this, index);
 
     splitExecutableAtBiosInfo(index);
 
@@ -5109,117 +5051,6 @@ void FfsParser::checkUnmappedProtectedRanges(const UModelIndex & index)
             index);
     protectedRanges.swap(found);
     checkProtectedRanges(index);
-}
-
-USTATUS FfsParser::searchForAmdMicrocode(const UModelIndex & index)
-{
-    UModelIndex fileIndex = model->parent(index);
-    if (!fileIndex.isValid()) {
-        return U_INVALID_PARAMETER;
-    }
-
-    if (model->type(fileIndex) != Types::File) {
-        return U_INVALID_PARAMETER;
-    }
-
-    UByteArray fileHeader = model->header(fileIndex);
-    if ((UINT32)fileHeader.size() < sizeof(EFI_GUID)) {
-        return U_INVALID_PARAMETER;
-    }
-
-    USTATUS status = U_ITEM_NOT_FOUND;
-
-    // A file named by its GUID isn't UEFI PI, so UEFIFind's default mode leaves the microcode in it whole
-    UByteArray fileGuid = UByteArray(fileHeader.constData(), sizeof(EFI_GUID));
-    if (!nonPiParsing || fileGuid != AMD_MICROCODE_FILE_GUID) {
-        return status;
-    }
-
-    UByteArray body = model->body(index);
-    UINT32 dataSize = (UINT32)body.size();
-    if (dataSize < sizeof(AMD_MICROCODE_HEADER)) {
-        return U_INVALID_PARAMETER;
-    }
-
-    // Patches become children of the image section, bytes between them become padding
-    const UINT32 headerSize = model->headerSize(index);
-    UINT32 paddingOffset = 0;
-    const ByteReader reader(body);
-    for (UINT32 offset = 0; offset <= dataSize - sizeof(AMD_MICROCODE_HEADER); offset++) {
-        const UINT32 tagSize = amdMicrocodeTagSize(reader, offset);
-        AMD_MICROCODE_HEADER ucodeHeader;
-        if (!reader.read((UINT64)offset + tagSize, ucodeHeader) || !amdMicrocodeHeaderValid(&ucodeHeader)) {
-            continue;
-        }
-        UINT32 microcodeSize = amdMicrocodeGetSize(&ucodeHeader);
-        if (microcodeSize < sizeof(AMD_MICROCODE_HEADER) || (UINT64)tagSize + microcodeSize > dataSize - offset) {
-            continue;
-        }
-        microcodeSize += tagSize;
-
-        if (offset > paddingOffset) {
-            UByteArray padding = body.mid(paddingOffset, offset - paddingOffset);
-            addPadding(model, headerSize + paddingOffset, padding, index);
-        }
-        UModelIndex microcodeIndex;
-        if (parseAmdMicrocodeHeader(body.mid(offset, microcodeSize), headerSize + offset, index, microcodeIndex)) {
-            continue;
-        }
-
-        // Several patches can follow each other, keep scanning after this one
-        status = U_SUCCESS;
-        paddingOffset = offset + microcodeSize;
-        offset = paddingOffset - 1;
-    }
-
-    // Padding after the last patch, only if any were found, so other images stay without children
-    if (status == U_SUCCESS && paddingOffset < dataSize) {
-        UByteArray padding = body.mid(paddingOffset);
-        addPadding(model, headerSize + paddingOffset, padding, index);
-    }
-
-    return status;
-}
-
-USTATUS FfsParser::parseAmdMicrocodeHeader(const UByteArray & microcode, const UINT32 localOffset,
-                                           const UModelIndex & parent, UModelIndex & index)
-{
-    // We have enough data to fit the header
-    const ByteReader reader(microcode);
-    const UINT32 tagSize = amdMicrocodeTagSize(reader, 0);
-    AMD_MICROCODE_HEADER ucodeHeader;
-    if (!reader.read(tagSize, ucodeHeader)) {
-        return U_INVALID_MICROCODE;
-    }
-
-    if (!amdMicrocodeHeaderValid(&ucodeHeader)) {
-        return U_INVALID_MICROCODE;
-    }
-
-    // We have enough data to fit the whole TotalSize, and the microcode isn't smaller than its own header
-    UINT32 microcodeSize = amdMicrocodeGetSize(&ucodeHeader);
-    if (microcodeSize < sizeof(AMD_MICROCODE_HEADER)
-        || (UINT64)microcode.size() < (UINT64)tagSize + microcodeSize) {
-        return U_INVALID_MICROCODE;
-    }
-
-    // Add info
-    ItemInfo info;
-    info.text("Date",
-              usprintf("%02X.%02X.%04x", amdMicrocodeGetDay(&ucodeHeader), amdMicrocodeGetMonth(&ucodeHeader),
-                       amdMicrocodeGetYear(&ucodeHeader)));
-    info.hex("CPU signature", ucodeHeader.ProcessorSignature, 8);
-    info.hex("Revision", ucodeHeader.UpdateRevision, 8);
-    if (tagSize != 0)
-        info.text("Tag", AMD_MICROCODE_TAG);
-
-    // Add tree item
-    index = model->addItem(localOffset, Types::AmdMicrocode, 0, UString("AMD microcode"), UString(), info.lines(),
-                           microcode.left(tagSize), microcode.mid(tagSize, microcodeSize), UByteArray(), Fixed,
-                           parent);
-
-    // No need to parse the body further for now
-    return U_SUCCESS;
 }
 
 void FfsParser::outputInfo(void)

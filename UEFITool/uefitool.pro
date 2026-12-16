@@ -49,6 +49,7 @@ HEADERS += uefitool.h \
  ../common/formats/formats.h \
  ../common/formats/absolute/absolute_agent.h \
  ../common/formats/amd/amd_chipset_firmware.h \
+ ../common/formats/amd/amd_microcode.h \
  ../common/formats/ami/ami_capsule_header.h \
  ../common/formats/ami/ami_dmi_store.h \
  ../common/formats/ami/ami_firmware_id.h \
@@ -153,7 +154,6 @@ HEADERS += uefitool.h \
  ../common/formats/uefi/uefi_startup_ap.h \
  ../common/formats/uefi/uefi_volume_entry.h \
  ../common/formats/uefi/uefi_vss.h \
- ../common/amd_microcode.h \
  ../common/treemodel.h \
  ../common/third-party/LZMA/LzmaCompress.h \
  ../common/third-party/LZMA/LzmaDecompress.h \
@@ -217,6 +217,7 @@ SOURCES += uefitool_main.cpp \
  ../common/formats/formats.cpp \
  ../common/formats/absolute/absolute_agent.cpp \
  ../common/formats/amd/amd_chipset_firmware.cpp \
+ ../common/formats/amd/amd_microcode.cpp \
  ../common/formats/ami/ami_capsule_header.cpp \
  ../common/formats/ami/ami_dmi_store.cpp \
  ../common/formats/ami/ami_firmware_id.cpp \
@@ -323,7 +324,6 @@ SOURCES += uefitool_main.cpp \
  ../common/formats/uefi/uefi_vss.cpp \
  ../common/parserinvariants.cpp \
  ../common/resolver.cpp \
- ../common/amd_microcode.cpp \
  ../common/ffsreport.cpp \
  ../common/treeitem.cpp \
  ../common/treemodel.cpp \

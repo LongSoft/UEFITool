@@ -3,7 +3,6 @@
 # compares with this one
 
 SET(COMMON_SOURCES
- amd_microcode.cpp
  ffs.cpp
  ffsbruteforce.cpp
  ffsparser.cpp
@@ -26,6 +25,7 @@ SET(COMMON_SOURCES
  utility.cpp
  formats/absolute/absolute_agent.cpp
  formats/amd/amd_chipset_firmware.cpp
+ formats/amd/amd_microcode.cpp
  formats/ami/ami_capsule_header.cpp
  formats/ami/ami_dmi_store.cpp
  formats/ami/ami_firmware_id.cpp

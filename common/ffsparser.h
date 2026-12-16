@@ -27,7 +27,7 @@ WITHWARRANTIES OR REPRESENTATIONS OF ANY KIND, EITHER EXPRESS OR IMPLIED.
 #include "formats/intel/intel_bpdt.h"
 #include "formats/intel/intel_cpd.h"
 #include "formats/intel/intel_me_manifest.h"
-#include "amd_microcode.h"
+#include "formats/amd/amd_microcode.h"
 #include "descriptor.h"
 #include "ffs.h"
 #include "records.h"
@@ -221,10 +221,6 @@ private:
                        const UINT8 revision);
     UINT32 getSectionSize(const UByteArray & file, const UINT32 sectionOffset, const UINT8 ffsVersion);
 
-    USTATUS searchForAmdMicrocode(const UModelIndex & index);
-    USTATUS parseAmdMicrocodeHeader(const UByteArray & store, const UINT32 localOffset, const UModelIndex & parent,
-                                    UModelIndex & index);
-    bool amdMicrocodeHeaderValid(const AMD_MICROCODE_HEADER* ucodeHeader);
 
     // AMD specific
     UString pspFileName(const UINT8 type);

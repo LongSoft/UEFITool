@@ -1,9 +1,12 @@
 #ifndef AMD_MICROCODE_H
 #define AMD_MICROCODE_H
 
-#include "basetypes.h"
-#include "bytereader.h"
-#include "ubytearray.h"
+#include "../../basetypes.h"
+#include "../../bytereader.h"
+#include "../../treemodel.h"
+#include "../../ubytearray.h"
+
+struct ParserContext;
 
 // Some firmware has this tag right in front of each microcode
 #define AMD_MICROCODE_TAG      "$UCODEVS"
@@ -44,5 +47,13 @@ UINT8 amdMicrocodeGetDay(const AMD_MICROCODE_HEADER* ucodeHeader);
 UINT32 amdMicrocodeTagSize(const ByteReader & reader, const UINT64 offset);
 
 #pragma pack(pop)
+
+// Whether the header has the values of a microcode update
+bool amdMicrocodeHeaderValid(const AMD_MICROCODE_HEADER* ucodeHeader);
+// Adds the updates in the body of an image section of the AMD microcode file
+USTATUS searchForAmdMicrocode(ParserContext & context, const UModelIndex & index);
+// Adds a microcode update, with the tag in front of it if it has one
+USTATUS parseAmdMicrocodeHeader(ParserContext & context, const UByteArray & microcode, const UINT32 localOffset,
+                                const UModelIndex & parent, UModelIndex & index);
 
 #endif // AMD_MICROCODE_H
