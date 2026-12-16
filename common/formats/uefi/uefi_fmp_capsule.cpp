@@ -19,7 +19,11 @@
 
 #include "../../bytereader.h"
 #include "../../ffs.h"
+#include "../../parsercontext.h"
 #include "../../records.h"
+#include "../../treemodel.h"
+#include "../../utility.h"
+#include "uefi_capsule.h"
 #include "uefi_pkcs7.h"
 
 static bool readImageHeader(const ByteReader & reader, const UINT32 offset, UEFI_FMP_IMAGE_HEADER & header,
@@ -154,4 +158,45 @@ void readFmpCapsule(const UByteArray & content, FmpCapsule & capsule)
     capsule.result = readPayload(content, capsule);
     if (capsule.result != FmpCapsule::Valid)
         capsule.payloadOffset = 0;
+}
+
+// The signature covers the image behind the certificate, and then the monotonic count in front of it. Records are
+// about bytes of the image, which a capsule in decompressed data has none of
+static void addFmpSignatureRecord(ParserContext & context, const FmpCapsule & fmp, const UModelIndex & payload)
+{
+    TreeModel* model = context.model;
+    if (fmp.signature == 0 || !model->inImage(payload))
+        return;
+    const UINT32 payloadBase = model->base(payload);
+    const UINT32 countSize = sizeof(UEFI_FMP_AUTHENTICATION::MonotonicCount);
+    context.integrityGroups += 1;
+    context.addIntegrity(payload, IntegrityMechanisms::FmpSignature, fmp.hashAlgorithm, fmp.signature,
+                         context.integrityGroups, payloadBase + (fmp.signedOffset - fmp.payloadOffset),
+                         fmp.imageOffset + fmp.imageSize - fmp.signedOffset);
+    context.addIntegrity(payload, IntegrityMechanisms::FmpSignature, fmp.hashAlgorithm, fmp.signature,
+                         context.integrityGroups, payloadBase + (fmp.countOffset - fmp.payloadOffset), countSize);
+}
+
+USTATUS parseFmpPayload(ParserContext & context, const FmpCapsule & fmp, const UModelIndex & capsule)
+{
+    TreeModel* model = context.model;
+    const UByteArray body = model->body(capsule);
+    const UINT32 bodyOffset = model->headerSize(capsule);
+    const UINT32 headerSize = fmp.imageOffset - fmp.payloadOffset;
+    const UByteArray image = body.mid(headerSize, fmp.imageSize);
+    const UINT32 size = headerSize + fmp.imageSize + fmp.vendorCodeSize;
+    const UModelIndex payload = model->addItem(
+        bodyOffset, Types::FmpPayload, 0, UString("FMP payload"), UString(), fmp.payloadInfo.lines(),
+        body.left(headerSize), image, body.mid(headerSize + fmp.imageSize, fmp.vendorCodeSize), Fixed, capsule);
+    const UByteArray behind = body.mid(size);
+    if (!behind.isEmpty())
+        (void)model->addItem(bodyOffset + size, Types::Padding, getPaddingType(behind), UString("Padding"),
+                             UString(), UString(), UByteArray(), behind, UByteArray(), Fixed, capsule);
+    addFmpSignatureRecord(context, fmp, payload);
+    if (fmp.signature == IntegrityResults::Invalid)
+        context.msgError(CapsuleMessages::FmpSignatureInvalid,
+                         UString("PKCS#7 signature of the FMP payload is invalid"), payload);
+
+    UModelIndex imageIndex;
+    return context.parseImage(image, headerSize, payload, imageIndex);
 }

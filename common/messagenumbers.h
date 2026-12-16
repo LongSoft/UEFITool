@@ -116,28 +116,6 @@ enum AddressMessage {
 };
 }
 
-// UEFI, Toshiba and AMI capsules
-namespace CapsuleMessages {
-enum CapsuleMessage {
-    UefiHeaderSizeInvalid = MessageFormats::Capsule + 1,
-    UefiImageSizeInvalid = MessageFormats::Capsule + 2,
-    ToshibaHeaderSizeInvalid = MessageFormats::Capsule + 3,
-    ToshibaFullSizeInvalid = MessageFormats::Capsule + 4,
-    AmiTooSmall = MessageFormats::Capsule + 5,
-    AmiImageOffsetInvalid = MessageFormats::Capsule + 6,
-    AmiImageSizeInvalid = MessageFormats::Capsule + 7,
-    AptioSigned = MessageFormats::Capsule + 8,
-    AptioSigningKeyLeaked = MessageFormats::Capsule + 9,
-    AptioRootKeyLeaked = MessageFormats::Capsule + 10,
-    FmpKindUnsupported = MessageFormats::Capsule + 11,
-    FmpPayloadInvalid = MessageFormats::Capsule + 12,
-    FmpSignatureInvalid = MessageFormats::Capsule + 13,
-    AptioSignatureInvalid = MessageFormats::Capsule + 14,
-    AptioRootSignatureInvalid = MessageFormats::Capsule + 15,
-    AptioSignatureNotVerified = MessageFormats::Capsule + 16,
-};
-}
-
 // Firmware volumes
 namespace VolumeMessages {
 enum VolumeMessage {

@@ -32,7 +32,7 @@ The GUI shows the level and the number, and a double click leads to the item.
 | BUILD | The image builder, not used yet | below |
 | RANGE | Ranges of the flash with stored hashes | below |
 | ADDR | Addresses of the image and the copies of volumes | below |
-| CAP | UEFI, Toshiba and AMI capsules | below |
+| CAP | UEFI, Toshiba and AMI capsules | [uefi_capsule.md](formats/uefi/uefi_capsule.md) |
 | VOL | Firmware volumes | below |
 | FILE | Files of firmware volumes | below |
 | SEC | Sections of files | below |
@@ -174,27 +174,6 @@ The GUI shows the level and the number, and a double click leads to the item.
 | ADDR-005 | warning | ... TE images of the volume are linked for volume address ..., but the volume is at ... |
 | ADDR-006 | warning | TE image is linked for its own address, but others of its volume aren't |
 | ADDR-007 | warning | TE image is linked for address ..., but is at ... |
-
-## CAP: UEFI, Toshiba and AMI capsules
-
-| Number | Level | Message |
-|---|---|---|
-| CAP-001 | error | UEFI capsule header size of ... (...) bytes is invalid |
-| CAP-002 | error | UEFI capsule image size of ... (...) bytes is invalid |
-| CAP-003 | error | Toshiba capsule header size of ... (...) bytes is invalid |
-| CAP-004 | error | Toshiba capsule full size of ... (...) bytes is invalid |
-| CAP-005 | error | AMI capsule image file is smaller than minimum size of 20h (32) bytes |
-| CAP-006 | error | AMI capsule image offset of ... (...) bytes is invalid |
-| CAP-007 | error | AMI capsule image size of ... (...) bytes is invalid |
-| CAP-008 | info | Aptio capsule signature may become invalid after image modifications |
-| CAP-009 | warning | Aptio capsule is signed with a leaked key (...), anyone can sign a modified one |
-| CAP-010 | warning | Aptio capsule root key is leaked (...), anyone can sign capsules for firmware that trusts it |
-| CAP-011 | warning | FMP capsule of an unsupported kind, its headers are parsed as part of the image |
-| CAP-012 | error | Payload of the FMP capsule doesn't fit in it |
-| CAP-013 | error | PKCS#7 signature of the FMP payload is invalid |
-| CAP-014 | error | Aptio capsule signature is invalid |
-| CAP-015 | error | Aptio capsule root signature of the signing key is invalid |
-| CAP-016 | warning | Aptio capsule signature isn't verified, ... |
 
 ## VOL: firmware volumes
 

@@ -4,7 +4,8 @@ A capsule can be made for the firmware management protocol (FMP) of UEFI. It hol
 says which firmware of the device it updates: the system's own, or that of a controller or the management engine.
 
 - **Code:** `uefi_fmp_capsule.h` has the structures, `uefi_fmp_capsule.cpp` reads the headers,
-  `uefi_fmp_capsule_tests.cpp` has the tests. `FfsParser::parseCapsule` makes the items.
+  `uefi_fmp_capsule_tests.cpp` has the tests. The [capsule](uefi_capsule.md) parser finds the capsule, and
+  `parseFmpPayload` here makes the items of its payload.
 - **Items:** one for the payload, with the image below it. The image is parsed like any other.
 
 | Item type | Subtype | Shown as |
@@ -77,7 +78,7 @@ its certificate.
 
 ## Messages
 
-The messages about capsules are in [messages.md](../../messages.md). In both cases here the headers are parsed as part of
+The messages about capsules are in [the capsule document](uefi_capsule.md). In both cases here the headers are parsed as part of
 the image:
 - CAP-011: the capsule has another version, embedded drivers, or not exactly one payload.
 - CAP-012: the payload doesn't fit in the capsule.

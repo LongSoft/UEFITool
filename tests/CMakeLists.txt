@@ -266,6 +266,7 @@ ADD_EXECUTABLE(uefitool_unit_tests unit/unit_main.cpp unit/image_helpers.cpp uni
                ${COMMON}/formats/phoenix/phoenix_volume_tests.cpp
                ${COMMON}/formats/sony/sony_picture_tests.cpp
                ${COMMON}/formats/uefi/uefi_acpi_tests.cpp
+               ${COMMON}/formats/uefi/uefi_capsule_tests.cpp
                ${COMMON}/formats/uefi/uefi_build_path_tests.cpp
                ${COMMON}/formats/uefi/uefi_depex_tests.cpp
                ${COMMON}/formats/uefi/uefi_trusted_key_hash_tests.cpp

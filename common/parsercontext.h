@@ -190,6 +190,10 @@ struct ParserContext : public MessageSource {
                                  const UModelIndex & parent) = 0;
     // Parses the body of an item as the stores of an NVRAM volume
     virtual void parseNvramStores(const UModelIndex & index) = 0;
+    // Adds the image the data holds, of whichever kind it is: an Intel or AMD flash image, an ME region or update,
+    // or a UEFI image
+    virtual USTATUS parseImage(const UByteArray & image, const UINT32 localOffset, const UModelIndex & parent,
+                               UModelIndex & index) = 0;
     // Adds a UEFI image, a BIOS without a layout around it, and parses its body as data of any format, with
     // addresses that count from its start
     virtual USTATUS parseGenericImage(const UByteArray & image, const UINT32 localOffset,

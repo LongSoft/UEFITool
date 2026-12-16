@@ -24,6 +24,7 @@
 #include "../../parserinvariants.h"
 #include "../../treemodel.h"
 #include "../../types.h"
+#include "uefi_capsule.h"
 #include "uefi_fmp_capsule.h"
 
 namespace {

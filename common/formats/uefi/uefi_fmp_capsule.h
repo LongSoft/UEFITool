@@ -17,7 +17,10 @@
 
 #include "../../basetypes.h"
 #include "../../iteminfo.h"
+#include "../../treemodel.h"
 #include "../../ubytearray.h"
+
+struct ParserContext;
 
 // Make sure we use right packing rules
 #pragma pack(push, 1)
@@ -82,5 +85,7 @@ struct FmpCapsule {
 };
 
 void readFmpCapsule(const UByteArray & content, FmpCapsule & capsule);
+// Adds the payload of a valid capsule, with the image in it, and records what its signature covers
+USTATUS parseFmpPayload(ParserContext & context, const FmpCapsule & fmp, const UModelIndex & capsule);
 
 #endif // UEFI_FMP_CAPSULE_H

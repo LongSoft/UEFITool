@@ -32,6 +32,7 @@ struct TestContext : public ParserContext {
     void parseGaps(const UModelIndex &) { }
     void parseGaps(const UModelIndex &, const bool, const bool) { }
     void parseGap(const UModelIndex &, const UINT32, const UINT32) { }
+    USTATUS parseImage(const UByteArray &, const UINT32, const UModelIndex &, UModelIndex &) { return U_SUCCESS; }
     USTATUS parseGenericImage(const UByteArray &, const UINT32, const UModelIndex &, UModelIndex &)
     {
         return U_SUCCESS;
