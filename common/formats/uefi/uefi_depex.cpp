@@ -14,25 +14,68 @@
 
 #include "uefi_depex.h"
 
+#include <vector>
+
 #include "../../bytereader.h"
 #include "../../ffs.h"
+#include "../../iteminfo.h"
 #include "../../parsercontext.h"
 #include "../../treemodel.h"
 #include "../../utility.h"
 #include "../intel/intel_string_packs.h"
 
+// BEFORE and AFTER name the driver the section's one runs right before or after, and only END follows them
+struct DriverOrderOpcode {
+    const char* name;
+    UINT32 tooLongMessage;
+    UINT32 withoutEndMessage;
+};
+
+static bool readDriverOrder(ParserContext & context, const ByteReader & reader, const UINT32 size,
+                            const DriverOrderOpcode & opcode, const UModelIndex & index,
+                            std::vector<UString> & parsed)
+{
+    if (size != 2 * EFI_DEP_OPCODE_SIZE + sizeof(EFI_GUID)) {
+        context.msgError(opcode.tooLongMessage,
+                         UString("DEPEX section too long for a section starting with ")
+                             + UString(opcode.name)
+                             + UString(" opcode"),
+                         index);
+        return false;
+    }
+    EFI_GUID guid;
+    (void)reader.read(EFI_DEP_OPCODE_SIZE, guid);
+    UINT8 next = 0;
+    if (!reader.read(EFI_DEP_OPCODE_SIZE + sizeof(EFI_GUID), next) || next != EFI_DEP_END) {
+        context.msgError(opcode.withoutEndMessage, UString("DEPEX section ends with non-END opcode"), index);
+        return false;
+    }
+    parsed.push_back(UString(opcode.name) + UString(" ") + guidToUString(guid));
+    return true;
+}
+
+// The opcodes that stand alone, without a GUID behind them or a place they must be at
+static const char* plainOpcodeName(const UINT8 opcode)
+{
+    switch (opcode) {
+        case EFI_DEP_AND:   return "AND";
+        case EFI_DEP_OR:    return "OR";
+        case EFI_DEP_NOT:   return "NOT";
+        case EFI_DEP_TRUE:  return "TRUE";
+        case EFI_DEP_FALSE: return "FALSE";
+        default:            return NULL;
+    }
+}
+
 USTATUS parseDepexSectionBody(ParserContext & context, const UModelIndex & index)
 {
     TreeModel* model = context.model;
-    // Sanity check
     if (!index.isValid())
         return U_INVALID_PARAMETER;
 
-    UByteArray body = model->body(index);
-    UString parsed;
-
-    // Check data to be present
-    if (body.size() < 2) { // 2 is a minimal sane value, i.e TRUE + END
+    const UByteArray body = model->body(index);
+    // The shortest expression is TRUE and END
+    if ((UINT64)body.size() < 2 * EFI_DEP_OPCODE_SIZE) {
         context.msgError(DepexMessages::TooShort, UString("DEPEX section too short"), index);
         return U_DEPEX_PARSE_FAILED;
     }
@@ -41,108 +84,67 @@ USTATUS parseDepexSectionBody(ParserContext & context, const UModelIndex & index
     const UINT32 size = (UINT32)body.size();
     UINT32 offset = 0;
     UINT8 opcode = 0;
-    EFI_GUID guid;
+    std::vector<UString> parsed;
 
-    // Special cases of first opcode
+    // BEFORE, AFTER and SOR can only be the first opcode
     (void)reader.read(0, opcode);
-    switch (opcode) {
-        case EFI_DEP_BEFORE:
-            if (size != 2 * EFI_DEP_OPCODE_SIZE + sizeof(EFI_GUID)) {
-                context.msgError(DepexMessages::BeforeTooLong,
-                                 UString("DEPEX section too long for a section starting with BEFORE opcode"),
-                                 index);
-                return U_SUCCESS;
-            }
-            (void)reader.read(EFI_DEP_OPCODE_SIZE, guid);
-            parsed += UString("\nBEFORE ") + guidToUString(guid);
-            offset += EFI_DEP_OPCODE_SIZE + sizeof(EFI_GUID);
-            if (!reader.read(offset, opcode) || opcode != EFI_DEP_END) {
-                context.msgError(DepexMessages::BeforeWithoutEnd,
-                                 UString("DEPEX section ends with non-END opcode"), index);
-                return U_SUCCESS;
-            }
-            break;
-        case EFI_DEP_AFTER:
-            if (size != 2 * EFI_DEP_OPCODE_SIZE + sizeof(EFI_GUID)) {
-                context.msgError(DepexMessages::AfterTooLong,
-                                 UString("DEPEX section too long for a section starting with AFTER opcode"),
-                                 index);
-                return U_SUCCESS;
-            }
-            (void)reader.read(EFI_DEP_OPCODE_SIZE, guid);
-            parsed += UString("\nAFTER ") + guidToUString(guid);
-            offset += EFI_DEP_OPCODE_SIZE + sizeof(EFI_GUID);
-            if (!reader.read(offset, opcode) || opcode != EFI_DEP_END) {
-                context.msgError(DepexMessages::AfterWithoutEnd, UString("DEPEX section ends with non-END opcode"),
-                                 index);
-                return U_SUCCESS;
-            }
-            break;
-        case EFI_DEP_SOR:
-            if (size <= 2 * EFI_DEP_OPCODE_SIZE) {
-                context.msgError(DepexMessages::SorTooShort,
-                                 UString("DEPEX section too short for a section starting with SOR opcode"), index);
-                return U_SUCCESS;
-            }
-            parsed += UString("\nSOR");
-            offset += EFI_DEP_OPCODE_SIZE;
-            break;
+    if (opcode == EFI_DEP_BEFORE || opcode == EFI_DEP_AFTER) {
+        DriverOrderOpcode order = { "BEFORE", DepexMessages::BeforeTooLong, DepexMessages::BeforeWithoutEnd };
+        if (opcode == EFI_DEP_AFTER) {
+            const DriverOrderOpcode after = { "AFTER", DepexMessages::AfterTooLong,
+                                              DepexMessages::AfterWithoutEnd };
+            order = after;
+        }
+        if (!readDriverOrder(context, reader, size, order, index, parsed))
+            return U_SUCCESS;
+        offset = EFI_DEP_OPCODE_SIZE + sizeof(EFI_GUID);
+    }
+    else if (opcode == EFI_DEP_SOR) {
+        if (size <= 2 * EFI_DEP_OPCODE_SIZE) {
+            context.msgError(DepexMessages::SorTooShort,
+                             UString("DEPEX section too short for a section starting with SOR opcode"), index);
+            return U_SUCCESS;
+        }
+        parsed.push_back(UString("SOR"));
+        offset = EFI_DEP_OPCODE_SIZE;
     }
 
-    // Parse the rest of depex
     while (reader.read(offset, opcode)) {
+        const char* plain = plainOpcodeName(opcode);
+        if (plain) {
+            parsed.push_back(UString(plain));
+            offset += EFI_DEP_OPCODE_SIZE;
+            continue;
+        }
         switch (opcode) {
-            case EFI_DEP_BEFORE: {
+            case EFI_DEP_BEFORE:
                 context.msgError(DepexMessages::BeforeMisplaced,
                                  UString("DEPEX section with a misplaced BEFORE opcode"), index);
                 return U_SUCCESS;
-            }
-            case EFI_DEP_AFTER: {
+            case EFI_DEP_AFTER:
                 context.msgError(DepexMessages::AfterMisplaced,
                                  UString("DEPEX section with a misplaced AFTER opcode"), index);
                 return U_SUCCESS;
-            }
-            case EFI_DEP_SOR: {
+            case EFI_DEP_SOR:
                 context.msgError(DepexMessages::SorMisplaced, UString("DEPEX section with a misplaced SOR opcode"),
                                  index);
                 return U_SUCCESS;
-            }
-            case EFI_DEP_PUSH:
-                // Check that the rest of depex has correct size
+            case EFI_DEP_PUSH: {
+                // The GUID of the PPI or protocol follows, and at least one more opcode after it
                 if (size - offset <= EFI_DEP_OPCODE_SIZE + sizeof(EFI_GUID)) {
-                    parsed.clear();
                     context.msgError(DepexMessages::PushTooShort,
                                      UString("The rest of DEPEX section too short for PUSH opcode"), index);
                     return U_SUCCESS;
                 }
+                EFI_GUID guid;
                 (void)reader.read(offset + EFI_DEP_OPCODE_SIZE, guid);
-                parsed += UString("\nPUSH ") + guidToUString(guid);
+                parsed.push_back(UString("PUSH ") + guidToUString(guid));
                 offset += EFI_DEP_OPCODE_SIZE + sizeof(EFI_GUID);
                 break;
-            case EFI_DEP_AND:
-                parsed += UString("\nAND");
-                offset += EFI_DEP_OPCODE_SIZE;
-                break;
-            case EFI_DEP_OR:
-                parsed += UString("\nOR");
-                offset += EFI_DEP_OPCODE_SIZE;
-                break;
-            case EFI_DEP_NOT:
-                parsed += UString("\nNOT");
-                offset += EFI_DEP_OPCODE_SIZE;
-                break;
-            case EFI_DEP_TRUE:
-                parsed += UString("\nTRUE");
-                offset += EFI_DEP_OPCODE_SIZE;
-                break;
-            case EFI_DEP_FALSE:
-                parsed += UString("\nFALSE");
-                offset += EFI_DEP_OPCODE_SIZE;
-                break;
+            }
             case EFI_DEP_END:
-                parsed += UString("\nEND");
+                parsed.push_back(UString("END"));
                 offset += EFI_DEP_OPCODE_SIZE;
-                // Check that END is the last opcode
                 if (offset < size) {
                     context.msgError(DepexMessages::OpcodesAfterEnd,
                                      UString("DEPEX section has opcodes after END opcode"), index);
@@ -152,14 +154,13 @@ USTATUS parseDepexSectionBody(ParserContext & context, const UModelIndex & index
             default:
                 context.msgWarning(DepexMessages::OpcodeUnknown,
                                    usprintf("DEPEX section with unknown opcode %02Xh", opcode), index);
-                // No further parsing required
                 return U_SUCCESS;
         }
     }
 
-    // Add info
-    model->addInfo(index, UString("\nParsed expression:") + parsed);
-
+    ItemInfo info;
+    info.rows("Parsed expression", parsed);
+    model->addInfo(index, info.below());
     return U_SUCCESS;
 }
 
