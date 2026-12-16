@@ -104,4 +104,24 @@ TEST_CASE("Insyde's DMI store is a table of the SMBIOS fields that were changed"
     }
 }
 
+TEST_CASE("A DMI store stays with its file outside a volume, which the brute-force search finds")
+{
+    std::string store = "$DMI" + dmiRecord(1, 7, true, "NEW");
+    store.resize(INSYDE_DMI_STORE_SIZE, '\xFF');
+    const std::string file = ffsFile(0x41, EFI_FV_FILETYPE_FREEFORM, ffsSection(EFI_SECTION_RAW, store));
+    // The data of a padding file is a raw area, in which the normal parse finds no files
+    const std::string data = std::string(8, '\x3C') + file + std::string(8, '\x3C');
+    const UByteArray image = toBytes(topVolume({ ffsFile(0xFF, EFI_FV_FILETYPE_PAD, data) }));
+    TreeModel normalModel, model;
+    FfsParser normal(&normalModel), parser(&model);
+    REQUIRE(normal.parse(image) == U_SUCCESS);
+    parser.setBruteForce(true);
+    REQUIRE(parser.parse(image) == U_SUCCESS);
+    REQUIRE(countItems(normalModel, Types::InsydeDmiStore) == 1);
+    // The item of the normal parse is marked for removal, and the one in the file follows it
+    CHECK(countItems(model, Types::InsydeDmiStore) == 2);
+    CHECK(countItems(model, Types::File) == countItems(normalModel, Types::File) + 1);
+    CHECK(ParserInvariants(&model).verify(image).empty());
+}
+
 TEST_SUITE_END();

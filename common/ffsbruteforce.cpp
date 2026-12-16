@@ -470,6 +470,7 @@ static bool cutsRawArea(const UINT8 type)
         case Types::LenovoVpd:
         case Types::SonyPicture:
         case Types::InsydeBlock:
+        case Types::InsydeDmiStore:
         case Types::InsydeStoredFile:
         case Types::InsydeSoftwareList:
         case Types::InsydeVersionTable:
