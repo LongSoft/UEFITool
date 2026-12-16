@@ -50,9 +50,15 @@ typedef struct HP_CONTROLLER_LOAD_TABLE_ {
     UINT32 DataSize;
 } HP_CONTROLLER_LOAD_TABLE;
 
-// Four HSS public keys (RFC 8554) stand in the header of the newest type
-#define HP_CONTROLLER_HSS_KEY_OFFSET 0x18E
-#define HP_CONTROLLER_HSS_KEY_SIZE   60
+// Four HSS public keys (RFC 8554) stand in the header of the newest type, and two HSS signatures, each made with
+// one of them: one of the header up to the end of the keys, one of the load table and all behind it. Both sign
+// the SHA-512 of their data
+#define HP_CONTROLLER_HSS_KEY_OFFSET     0x18E
+#define HP_CONTROLLER_HSS_KEY_SIZE       60
+#define HP_CONTROLLER_HSS_KEYS           4
+#define HP_CONTROLLER_HSS_KEYS_SIGNATURE 0x27E // Also the end of the data it signs
+#define HP_CONTROLLER_HSS_CODE_SIGNATURE 0x18D0
+#define HP_CONTROLLER_HSS_SIGNATURE_SIZE 0x1350
 
 // The parts the firmware loads later, a trace dictionary among them, follow the signed block or lie in its code
 // area. The tags are stored backwards, and most have the top bit of their first letter set

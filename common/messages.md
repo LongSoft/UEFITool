@@ -439,3 +439,5 @@ The GUI shows the level and the number, and a double click leads to the item.
 | CTRL-020 | error | ... hash is invalid | Huawei, an area of the firmware |
 | CTRL-021 | error | ... signature is invalid | Huawei |
 | CTRL-022 | error | ... hash is invalid | Huawei |
+| CTRL-023 | error | HP controller firmware HSS signature of the keys is invalid |  |
+| CTRL-024 | error | HP controller firmware HSS signature of the code is invalid |  |

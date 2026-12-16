@@ -17,6 +17,7 @@
 #include <string>
 
 #include "../../bytereader.h"
+#include "../../crypto/lms.h"
 #include "../../messagenumbers.h"
 #include "../../parsercontext.h"
 #include "../../types.h"
@@ -281,17 +282,72 @@ static void describeBlock(const HpControllerBlock & block, const UByteArray & co
     item.info.size("Code size", block.table.CodeSize);
 }
 
-static void describeHssKeys(const UByteArray & firmware, ControllerFirmwareInfo & item)
+// The number of the key that made an HSS signature, from 1, or 0 if none did. Nothing in the block names the
+// key, so each is tried; a key whose types aren't supported can't tell, and those alone leave it not verified
+struct HpHssSignature {
+    UINT32 key;
+    bool verified;
+};
+
+static HpHssSignature verifyHpHssSignature(const UByteArray & firmware, const UINT32 signatureOffset,
+                                           const UByteArray & signedData)
+{
+    HpHssSignature result = { 0, false };
+    const UByteArray signature = firmware.mid((int)signatureOffset, HP_CONTROLLER_HSS_SIGNATURE_SIZE);
+    const UByteArray digest = hashOf(TCG_HASH_ALGORITHM_ID_SHA512, signedData);
+    for (UINT32 i = 0; i < HP_CONTROLLER_HSS_KEYS; i++) {
+        const UINT32 keyOffset = HP_CONTROLLER_HSS_KEY_OFFSET + i * HP_CONTROLLER_HSS_KEY_SIZE;
+        const UByteArray key = firmware.mid((int)keyOffset, HSS_PUBLIC_KEY_SIZE);
+        const hss_signature_check check = hss_check_signature(
+            reinterpret_cast<const uint8_t*>(key.constData()),
+            reinterpret_cast<const uint8_t*>(signature.constData()), (uint32_t)signature.size(),
+            reinterpret_cast<const uint8_t*>(digest.constData()), (uint32_t)digest.size());
+        if (check == HSS_SIGNATURE_NOT_SUPPORTED)
+            continue;
+        result.verified = true;
+        if (check == HSS_SIGNATURE_VALID) {
+            result.key = i + 1;
+            return result;
+        }
+    }
+    return result;
+}
+
+static void addHssResult(ControllerFirmwareInfo & item, const HpHssSignature & signature, const char* label,
+                         const char* signedLabel)
+{
+    if (!signature.verified) {
+        item.results.notVerified(label, "the keys aren't supported");
+        return;
+    }
+    item.results.result(label, signature.key != 0);
+    if (signature.key == 0)
+        return;
+    ItemInfo keyLine;
+    keyLine.text(signedLabel, usprintf("HSS public key %u", signature.key));
+    item.keys += keyLine.toString();
+}
+
+// The keys and the two signatures of the newest type. Both signatures lie outside the data they sign
+static void verifyHssSignatures(const UByteArray & firmware, const HpControllerLayout & layout,
+                                ControllerFirmwareInfo & item)
 {
     static const char* const labels[] = { "HSS public key 1", "HSS public key 2", "HSS public key 3",
                                           "HSS public key 4" };
-    for (UINT32 i = 0; i < sizeof(labels) / sizeof(labels[0]); i++) {
+    for (UINT32 i = 0; i < HP_CONTROLLER_HSS_KEYS; i++) {
         const UINT32 keyOffset = HP_CONTROLLER_HSS_KEY_OFFSET + i * HP_CONTROLLER_HSS_KEY_SIZE;
         item.addKey(labels[i], byteString(firmware.mid(keyOffset, HP_CONTROLLER_HSS_KEY_SIZE)));
     }
-    ItemInfo result;
-    result.notVerified("HSS signatures", "HSS isn't supported");
-    item.keys += result.toString();
+    const HpHssSignature keys = verifyHpHssSignature(firmware, HP_CONTROLLER_HSS_KEYS_SIGNATURE,
+                                                     firmware.left(HP_CONTROLLER_HSS_KEYS_SIGNATURE));
+    const HpHssSignature code =
+        verifyHpHssSignature(firmware, HP_CONTROLLER_HSS_CODE_SIGNATURE, firmware.mid((int)layout.tableOffset));
+    addHssResult(item, keys, "HSS signature of the keys", "Keys signed with");
+    addHssResult(item, code, "HSS signature of the code", "Code signed with");
+    if (keys.verified && keys.key == 0)
+        item.addError(ControllerMessages::HpHssKeysSignatureInvalid, "HSS signature of the keys is invalid");
+    if (code.verified && code.key == 0)
+        item.addError(ControllerMessages::HpHssCodeSignatureInvalid, "HSS signature of the code is invalid");
 }
 
 USTATUS parseHpControllerFirmware(ParserContext & context, const UByteArray & data, const UINT32 localOffset,
@@ -313,11 +369,11 @@ USTATUS parseHpControllerFirmware(ParserContext & context, const UByteArray & da
     const bool valid = controllerSignatureValid(item.publicKey, signature, data.mid(layout.signedOffset));
     item.addKey("RSA public key", item.publicKey);
     item.addKey("RSA signature", signature);
-    if (layout.hssKeys)
-        describeHssKeys(data, item);
     item.results.result("Signature", valid);
     if (!valid)
         item.addError(ControllerMessages::HpSignatureInvalid, "signature is invalid");
+    if (layout.hssKeys)
+        verifyHssSignatures(data, layout, item);
     const UModelIndex index = addControllerFirmware(context, data, localOffset, parent, item);
     if (parts.size == 0)
         return U_SUCCESS;
