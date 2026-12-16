@@ -15,9 +15,11 @@
 #include "hp_version_block.h"
 
 #include <cstddef>
+#include <vector>
 
 #include "../../bytereader.h"
 #include "../../iteminfo.h"
+#include "../../messagenumbers.h"
 #include "../../parsercontext.h"
 #include "../../types.h"
 #include "../../utility.h"
@@ -37,6 +39,38 @@ UINT32 hpVersionBlockSize(RawAreaSearch & search, const UINT32 offset)
     return sizeof(block);
 }
 
+// The checksum covers the volume from its start to the end of the block, which is the end of the volume in
+// every image. It is set when the firmware runs, so the files of an update have none
+static bool addChecksum(ParserContext & context, ItemInfo & info, const HP_VERSION_BLOCK & block,
+                        const UINT32 localOffset, const UModelIndex & parent)
+{
+    const TreeModel* model = context.model;
+    UModelIndex volume = parent;
+    UINT64 end = (UINT64)localOffset + sizeof(block);
+    while (volume.isValid() && model->type(volume) != Types::Volume) {
+        end += model->offset(volume);
+        volume = model->parent(volume);
+    }
+    if (!volume.isValid()) {
+        info.notVerified("Checksum", "the block isn't in a volume");
+        return true;
+    }
+    const UByteArray volumeData = model->header(volume) + model->body(volume);
+    std::vector<UINT32> words;
+    const bool whole = end % sizeof(UINT32) == 0 && end <= (UINT64)volumeData.size();
+    if (!whole || !ByteReader(volumeData).readArray(0, end / sizeof(UINT32) - 1, words)) {
+        info.notVerified("Checksum", "the block doesn't end on a word of its volume");
+        return true;
+    }
+    const UINT32 computed = calculateChecksum32(&words[0], (UINT32)(words.size() * sizeof(UINT32)));
+    if (block.Checksum == HP_VERSION_CHECKSUM_NOT_SET && computed != HP_VERSION_CHECKSUM_NOT_SET) {
+        info.text("Checksum", UString("not set"));
+        return true;
+    }
+    info.checksum("Checksum", block.Checksum, computed, 8);
+    return block.Checksum == computed;
+}
+
 USTATUS parseHpVersionBlock(ParserContext & context, const UByteArray & data, const UINT32 localOffset,
                             const UModelIndex & parent)
 {
@@ -48,8 +82,12 @@ USTATUS parseHpVersionBlock(ParserContext & context, const UByteArray & data, co
     ItemInfo info;
     info.text("Version", version);
     info.text("Board ID", fieldText(block.BoardId, sizeof(block.BoardId)));
-    context.model->addItem(localOffset, Types::HpVersionBlock, 0, UString("HP version block"), version,
-                           info.toString(), UByteArray(), data, UByteArray(),
-                           fixedStateInRawArea(context.model, parent), parent);
+    const bool valid = addChecksum(context, info, block, localOffset, parent);
+    const UModelIndex index = context.model->addItem(
+        localOffset, Types::HpVersionBlock, 0, UString("HP version block"), version, info.toString(), UByteArray(),
+        data, UByteArray(), fixedStateInRawArea(context.model, parent), parent);
+    if (!valid)
+        context.msgError(HpMessages::VersionBlockChecksumInvalid,
+                         UString("Checksum of the HP version block is invalid"), index);
     return U_SUCCESS;
 }

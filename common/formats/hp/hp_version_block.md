@@ -26,6 +26,7 @@ Its info:
 ```
 Version: 0F.0A
 Board ID: 68PVI
+Checksum: 8B9810B1h, valid
 ```
 
 ## Layout
@@ -36,7 +37,7 @@ Board ID: 68PVI
 | 4 | `Version` | 5 characters with a dot in the middle |
 | 9 | `BoardId` | up to 7 characters |
 | 10h | `Zeros` | 12 zeros |
-| 1Ch | `Unknown` | 4 bytes |
+| 1Ch | `Checksum` | makes the 32-bit words of the volume, from its start to here, sum to zero |
 
 ## How it is found
 
@@ -46,11 +47,18 @@ with the 100h bytes of a signature and the block behind them.
 
 ## What is verified
 
-Nothing. What the bytes in front of the block sign isn't known.
+The checksum, over the volume from its start, header included, to the end of the block. The firmware sets it when it
+runs, so the files of an update keep `HP_VERSION_CHECKSUM_NOT_SET` (FFFFFFFFh) there, which the info shows as
+"Checksum: not set". A block outside a volume, or one that doesn't end on a 32-bit word of its volume, isn't
+verified.
+
+What the bytes in front of the block sign isn't known.
 
 ## Messages
 
-None.
+| Number | Meaning |
+|--------|---------|
+| HP-007 | the volume was changed after the checksum was set |
 
 ## Decisions
 
@@ -62,8 +70,9 @@ Nothing.
 
 ## Not known
 
-The last four bytes, and what the signature covers.
+What the signature in front of the block covers.
 
 ## For the image builder
 
-The block has to stay at the end of its volume. A volume with a signature can't be changed without the key of HP.
+The block has to stay at the end of its volume. A changed volume needs a new checksum, or FFFFFFFFh for the firmware
+to set one. A volume with a signature can't be changed without the key of HP.

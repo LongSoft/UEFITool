@@ -486,6 +486,7 @@ enum HpMessage {
     BootBlockUnpackFailed = MessageFormats::Hp + 4,
     SignaturePageHashUnknown = MessageFormats::Hp + 5,
     BootBlockSignatureInvalid = MessageFormats::Hp + 6,
+    VersionBlockChecksumInvalid = MessageFormats::Hp + 7,
 };
 }
 

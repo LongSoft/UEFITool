@@ -12,6 +12,7 @@
  The tests of the parser of HP's version block.
  */
 
+#include <cstring>
 #include <string>
 #include <vector>
 
@@ -46,6 +47,42 @@ TEST_CASE("HP's block at the end of a volume shows the board and the version")
         CHECK(model.text(index) == UString("0F.0A"));
         CHECK(model.fullSize(index) == 0x20);
         CHECK(str(model.info(index)).find("Version: 0F.0A\nBoard ID: 68PVI\n") != std::string::npos);
+    }
+}
+
+TEST_CASE("HP's version block holds a checksum that makes the words of its volume up to its end sum to zero")
+{
+    const std::string block = std::string("$SIG0F.0A68PVI") + std::string(18, '\0');
+    const UByteArray blank = volumeEndingWith(block, 0);
+    std::string volume(blank.constData(), (size_t)blank.size());
+    UINT32 sum = 0;
+    for (size_t offset = 0; offset < volume.size(); offset += sizeof(UINT32)) {
+        UINT32 word = 0;
+        memcpy(&word, volume.data() + offset, sizeof(word));
+        sum += word;
+    }
+    const UINT32 checksum = 0U - sum;
+    const struct {
+        UINT32 stored;
+        std::string line;
+        bool message;
+    } cases[] = {
+        { checksum, str(usprintf("Checksum: %08Xh, valid\n", checksum)), false },
+        { checksum + 1, str(usprintf("Checksum: %08Xh, invalid, should be %08Xh\n", checksum + 1, checksum)),
+          true },
+        { 0xFFFFFFFF, "Checksum: not set\n", false },
+    };
+    for (size_t i = 0; i < sizeof(cases) / sizeof(cases[0]); i++) {
+        CAPTURE(i);
+        put(volume, (UINT32)volume.size() - sizeof(UINT32), cases[i].stored, sizeof(UINT32));
+        const UByteArray image = toBytes(volume);
+        TreeModel model;
+        FfsParser parser(&model);
+        REQUIRE(parser.parse(image) == U_SUCCESS);
+        REQUIRE(countItems(model, Types::HpVersionBlock) == 1);
+        const std::string info = str(model.info(firstItem(model, Types::HpVersionBlock))) + "\n";
+        CHECK(info.find("Board ID: 68PVI\n" + cases[i].line) != std::string::npos);
+        CHECK(hasMessage(parser, "Checksum of the HP version block is invalid") == cases[i].message);
     }
 }
 

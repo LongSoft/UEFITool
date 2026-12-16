@@ -33,8 +33,10 @@ typedef struct HP_VERSION_BLOCK_ {
     char Version[5]; // Such as 0F.0A
     char BoardId[7];
     UINT8 Zeros[12];
-    UINT32 Unknown;
+    UINT32 Checksum; // Makes the 32-bit words of the volume up to here sum to zero
 } HP_VERSION_BLOCK;
+
+#define HP_VERSION_CHECKSUM_NOT_SET 0xFFFFFFFFUL // Until the firmware sets it
 
 // Restore previous packing rules
 #pragma pack(pop)
