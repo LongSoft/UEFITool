@@ -48,6 +48,16 @@ Bits per pixel: 24
 **BMP.** `BMP_HEADER` with the size of the file and the dimensions, then the rows of pixels. Each row takes a multiple of
 4 bytes.
 
+Some pictures have the letters `IMA` at 1Dh to 1Fh, in the high byte of the bit count and the low two bytes of the
+compression. The other bytes of the two fields hold their values: the bit count is its low byte, and the compression
+its high two bytes. Such a picture's info says so:
+
+```
+Dimensions: 800 x 600
+Bits per pixel: 4
+Marker: IMA, in the bit count and compression fields
+```
+
 ## How it is found
 
 - **JPEG:** by its first three bytes at any offset of a raw area. All segments up to the last marker are read, at most
@@ -67,7 +77,8 @@ None.
 
 ## Decisions
 
-None.
+- **A picture with `IMA` in its header is a BMP picture**, read without those letters, because the rest of its header
+  and its size fit one. Its info names the marker, so the variation stays visible.
 
 ## Not done yet
 
@@ -75,7 +86,7 @@ Other kinds of pictures, such as GIF and PNG, aren't found.
 
 ## Not known
 
-Nothing.
+What the `IMA` marker means.
 
 ## For the image builder
 

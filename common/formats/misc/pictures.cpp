@@ -23,13 +23,14 @@
 #include "../formats.h"
 
 struct Picture {
-    Picture() : subtype(0), width(0), height(0), bitsPerPixel(0), size(0) { }
+    Picture() : subtype(0), width(0), height(0), bitsPerPixel(0), size(0), marked(false) { }
 
     UINT8 subtype;
     UINT32 width;
     UINT32 height;
     UINT32 bitsPerPixel; // 0 if the format doesn't have it
     UINT32 size;         // What was read of it when it isn't a whole picture
+    bool marked;         // A BMP picture with "IMA" in its header
 };
 
 static UINT32 bigEndian16(const UINT8* bytes)
@@ -107,18 +108,26 @@ static bool readBmp(const ByteReader & reader, const UINT32 start, Picture & pic
     BMP_HEADER header;
     if (!reader.read(start, header) || header.Reserved != 0 || header.DataOffset < sizeof(header))
         return false;
-    if (header.InfoSize != BMP_INFO_SIZE || header.Planes != 1 || header.Compression != 0)
+    UINT32 bitsPerPixel = header.BitsPerPixel;
+    UINT32 compression = header.Compression;
+    picture.marked = header.BitsPerPixel >> 8 == BMP_MARKER_BITS_PER_PIXEL
+        && (UINT16)header.Compression == BMP_MARKER_COMPRESSION;
+    if (picture.marked) {
+        bitsPerPixel = (UINT8)header.BitsPerPixel;
+        compression = header.Compression >> 16;
+    }
+    if (header.InfoSize != BMP_INFO_SIZE || header.Planes != 1 || compression != 0)
         return false;
-    if (header.Width <= 0 || header.Height == 0 || header.BitsPerPixel == 0)
+    if (header.Width <= 0 || header.Height == 0 || bitsPerPixel == 0)
         return false;
     picture.subtype = Subtypes::BmpPicture;
     picture.width = (UINT32)header.Width;
     picture.height = (UINT32)header.Height;
     if (header.Height < 0)
         picture.height = 0U - picture.height;
-    picture.bitsPerPixel = header.BitsPerPixel;
+    picture.bitsPerPixel = bitsPerPixel;
     picture.size = header.FileSize;
-    const UINT64 rowSize = ((UINT64)picture.width * header.BitsPerPixel + 31) / 32 * 4;
+    const UINT64 rowSize = ((UINT64)picture.width * bitsPerPixel + 31) / 32 * 4;
     const UINT64 size = header.DataOffset + rowSize * picture.height;
     return size <= header.FileSize
         && header.FileSize - size <= BMP_MAX_EXTRA_BYTES
@@ -173,6 +182,8 @@ static ItemInfo pictureInfo(const Picture & picture)
     info.text("Dimensions", dimensions(picture));
     if (picture.bitsPerPixel != 0)
         info.number("Bits per pixel", picture.bitsPerPixel);
+    if (picture.marked)
+        info.text("Marker", UString("IMA, in the bit count and compression fields"));
     return info;
 }
 

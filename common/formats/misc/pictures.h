@@ -54,6 +54,11 @@ typedef struct JPEG_FRAME_ {
 #define BMP_INFO_SIZE       0x28 // Of the header from InfoSize on
 #define BMP_MAX_EXTRA_BYTES 3    // Some files have a few bytes more at their end
 
+// Some pictures have "IMA" in the high byte of the bit count and the low two bytes of the compression. The other
+// bytes of those fields hold their values
+#define BMP_MARKER_BITS_PER_PIXEL 0x49   // I
+#define BMP_MARKER_COMPRESSION    0x414D // MA
+
 typedef struct BMP_HEADER_ {
     UINT16 Signature;
     UINT32 FileSize;

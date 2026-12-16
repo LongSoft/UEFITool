@@ -100,6 +100,34 @@ TEST_CASE("A BMP picture in a raw area is an item when its size is that of its p
     }
 }
 
+TEST_CASE("A BMP picture with IMA in place of parts of its bit count and compression is read without them")
+{
+    for (int i = 0; i < 2; i++) {
+        CAPTURE(i);
+        std::string picture("BM\0\0\0\0\0\0\0\0\x76\0\0\0\x28\0\0\0\x11\0\0\0\x05\0\0\0\x01\0\x04IMA\0\0", 34);
+        picture.resize(0x76 + 5 * 12, '\0');
+        put(picture, 2, (UINT32)picture.size(), 4);
+        if (i == 1) // A compression behind the marker
+            picture[0x20] = 2;
+        const UByteArray image = imageWithControllerFirmware("data" + picture + "data");
+        TreeModel model;
+        FfsParser parser(&model);
+        REQUIRE(parser.parse(image) == U_SUCCESS);
+        CHECK(ParserInvariants(&model).verify(image).empty());
+        const size_t expectedCount = i == 0 ? 1 : 0;
+        REQUIRE(countItems(model, Types::Picture) == expectedCount);
+        if (expectedCount == 0)
+            continue;
+        const UModelIndex index = firstItem(model, Types::Picture);
+        CHECK(model.name(index) == UString("BMP picture"));
+        CHECK(model.fullSize(index) == picture.size());
+        CHECK(str(model.info(index))
+                  .find("Dimensions: 17 x 5\nBits per pixel: 4\n"
+                        "Marker: IMA, in the bit count and compression fields\n")
+              != std::string::npos);
+    }
+}
+
 TEST_CASE("A PE32 section that is a picture says so, and one with more behind the picture doesn't")
 {
     // One more segment, as a section smaller than a DOS header isn't looked at
