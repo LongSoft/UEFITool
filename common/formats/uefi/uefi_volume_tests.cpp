@@ -1,0 +1,213 @@
+/* uefi_volume_tests.cpp
+
+ Copyright (c) 2026, Nikolaj Schlej. All rights reserved.
+ This program and the accompanying materials
+ are licensed and made available under the terms and conditions of the BSD License
+ which accompanies this distribution.  The full text of the license may be found at
+ http://opensource.org/licenses/bsd-license.php
+
+ THE PROGRAM IS DISTRIBUTED UNDER THE BSD LICENSE ON AN "AS IS" BASIS,
+ WITHOUT WARRANTIES OR REPRESENTATIONS OF ANY KIND, EITHER EXPRESS OR IMPLIED.
+
+ The tests of the parser of firmware volumes.
+ */
+
+#include <cstddef>
+#include <string>
+#include <vector>
+
+#include "../../../tests/unit/image_helpers.h"
+#include "../../../tests/unit/unit_tests.h"
+#include "../../bytereader.h"
+#include "../../ffs.h"
+#include "../../ffsparser.h"
+#include "../../parserinvariants.h"
+#include "../../treemodel.h"
+#include "../../types.h"
+#include "../../utility.h"
+#include "uefi_volume.h"
+#include "uefi_vss.h"
+
+namespace {
+
+TEST_SUITE_BEGIN("uefi_volume");
+
+// A volume of HP's file system GUID with the data given right after its header, the rest FFh
+static std::string hpVolume(const std::string & data)
+{
+    std::string volume = volumeWithDataAt100h(std::string(EFI_HP_FILE_SYSTEM_GUID.constData(), 16), std::string());
+    volume.replace(0x48, data.size(), data);
+    return volume;
+}
+
+// An empty VSS2 store of 100h bytes with the signature given
+static std::string vss2Store(const UByteArray & signature)
+{
+    std::string store(0x100, '\xFF');
+    store.replace(0, 16, std::string(signature.constData(), 16));
+    put(store, 0x10, store.size(), 4);
+    store[0x14] = (char)NVRAM_VSS_VARIABLE_STORE_FORMATTED;
+    store[0x15] = (char)NVRAM_VSS_VARIABLE_STORE_HEALTHY;
+    put(store, 0x16, 0, 6);
+    return store;
+}
+
+TEST_CASE("A volume that holds nothing but its header is an empty volume")
+{
+    // The extended header at 60h names the volume, and both headers fill its 78h bytes
+    std::string empty = ffsVolume(std::vector<std::string>(), 0x78);
+    put(empty, 0x34, 0x60, 2);
+    empty.replace(0x60, 16, std::string(16, 'V'));
+    put(empty, 0x70, 0x14, 4);
+    put(empty, 0x32, 0, 2);
+    UINT16 sum = 0;
+    for (size_t i = 0; i < 0x48; i += 2)
+        sum = (UINT16)(sum + (UINT8)empty[i] + ((UINT8)empty[i + 1] << 8));
+    put(empty, 0x32, (UINT16)(0x10000 - sum), 2);
+
+    const UByteArray image = toBytes(ffsVolume(std::vector<std::string>(), 0x1000) + empty);
+    TreeModel model;
+    FfsParser parser(&model);
+    REQUIRE(parser.parse(image) == U_SUCCESS);
+    const UModelIndex volume = model.findByBase(0x1000);
+    CHECK(model.type(volume) == Types::Volume);
+    CHECK(model.header(volume).size() == 0x78);
+    CHECK(model.hasEmptyBody(volume));
+    CHECK(model.name(volume) == guidToUString(readUnaligned(reinterpret_cast<const EFI_GUID*>(&empty[0x60]))));
+    CHECK_FALSE(hasMessage(parser, "Volume header parsing failed"));
+    CHECK(ParserInvariants(&model).verify(image).empty());
+}
+
+TEST_CASE("Files that follow each other without alignment are found")
+{
+    // The first file has 1Bh bytes, so the second one starts at 63h, five bytes before the aligned place
+    const std::string first = ffsFile(0x72, EFI_FV_FILETYPE_RAW, "abc");
+    const std::string second = ffsFile(0x73, EFI_FV_FILETYPE_RAW, "defgh");
+    const std::string third = ffsFile(0x74, EFI_FV_FILETYPE_RAW, "ijkl");
+    for (int i = 0; i < 3; i++) {
+        CAPTURE(i);
+        std::string volume = ffsVolume(std::vector<std::string>(1, first + second + third), 0x1000);
+        if (i == 1) {
+            // A file at the aligned place, with bytes in front that make a second header there right as well
+            volume.replace(0x63, 5, std::string("\1\2\3\4\0", 5));
+            volume.replace(0x68, second.size(), second);
+            UINT8 sum = 0;
+            for (size_t j = 0; j < sizeof(EFI_FFS_FILE_HEADER) - 1; j++)
+                sum = (UINT8)(sum + (j == 17 ? 0 : (UINT8)volume[0x63 + j]));
+            volume[0x67] = (char)(0x100 - sum);
+            volume.replace(0x68 + second.size(), 0x100, std::string(0x100, '\xFF'));
+        }
+        // The size in a header with a wrong checksum doesn't tell where the next file starts
+        if (i == 2)
+            volume[0x48] ^= 1;
+        TreeModel model;
+        FfsParser parser(&model);
+        const UByteArray image = toBytes(volume);
+        REQUIRE(parser.parse(image) == U_SUCCESS);
+        CHECK(ParserInvariants(&model).verify(image).empty());
+        CHECK(hasMessage(parser, "Files follow each other without alignment to 8 bytes") == (i == 0));
+        CHECK(hasMessage(parser, "Invalid file header checksum") == (i == 2));
+        if (i == 2)
+            continue;
+        CHECK(countItems(model, Types::File) == (i == 0 ? 3 : 2));
+        CHECK(hasMessage(parser, "Unexpected bytes found in file alignment area") == (i == 1));
+    }
+}
+
+TEST_CASE("A volume of zero file system GUID is an Apple microcode volume only with its layout")
+{
+    const std::string zero(16, '\0');
+    const UByteArray image = toBytes(volumeWithDataAt100h(zero, microcodeUpdate(0x3D0, 0x400)));
+    TreeModel model;
+    FfsParser parser(&model);
+    REQUIRE(parser.parse(image) == U_SUCCESS);
+    CHECK(firstOfSubtype(model, Types::Volume, Subtypes::AppleMicrocodeVolume).isValid());
+    CHECK(countItems(model, Types::IntelMicrocode) == 1);
+    CHECK(ParserInvariants(&model).verify(image).empty());
+
+    // A byte set before 100h, or no update at 100h, leaves the volume unknown
+    std::string early = volumeWithDataAt100h(zero, microcodeUpdate(0x3D0, 0x400));
+    early[0x80] = 0;
+    TreeModel earlyModel;
+    FfsParser earlyParser(&earlyModel);
+    REQUIRE(earlyParser.parse(toBytes(early)) == U_SUCCESS);
+    CHECK(firstOfSubtype(earlyModel, Types::Volume, Subtypes::UnknownVolume).isValid());
+    TreeModel dataModel;
+    FfsParser dataParser(&dataModel);
+    REQUIRE(dataParser.parse(toBytes(volumeWithDataAt100h(zero, std::string(0x40, 'x')))) == U_SUCCESS);
+    CHECK(firstOfSubtype(dataModel, Types::Volume, Subtypes::UnknownVolume).isValid());
+}
+
+TEST_CASE("A volume of HP's file system GUID with a VSS2 store after its header is an NVRAM volume")
+{
+    const UByteArray image = toBytes(hpVolume(vss2Store(NVRAM_VSS2_AUTH_VAR_KEY_DATABASE_GUID)));
+    TreeModel model;
+    FfsParser parser(&model);
+    REQUIRE(parser.parse(image) == U_SUCCESS);
+    CHECK(firstOfSubtype(model, Types::Volume, Subtypes::NvramVolume).isValid());
+    CHECK(countItems(model, Types::Vss2Store) == 1);
+    CHECK(countItems(model, Types::File) == 0);
+    CHECK(ParserInvariants(&model).verify(image).empty());
+
+    // Files after the header keep it an FFSv2 volume
+    const UByteArray files = toBytes(hpVolume(ffsFile(0x51, EFI_FV_FILETYPE_RAW, std::string(0x10, 'x'))));
+    TreeModel filesModel;
+    FfsParser filesParser(&filesModel);
+    REQUIRE(filesParser.parse(files) == U_SUCCESS);
+    CHECK(firstOfSubtype(filesModel, Types::Volume, Subtypes::Ffs2Volume).isValid());
+    CHECK(countItems(filesModel, Types::File) == 1);
+    CHECK(countItems(filesModel, Types::Vss2Store) == 0);
+}
+
+TEST_CASE("A volume records the GUIDs its pad files use, with their counts")
+{
+    std::vector<std::string> files;
+    files.push_back(ffsFile(0x22, EFI_FV_FILETYPE_PAD, std::string()));
+    files.push_back(ffsFile(0x33, EFI_FV_FILETYPE_RAW, std::string(8, 'r')));
+    files.push_back(ffsFile(0x11, EFI_FV_FILETYPE_PAD, std::string()));
+    files.push_back(ffsFile(0x22, EFI_FV_FILETYPE_PAD, std::string()));
+    TreeModel model;
+    FfsParser parser(&model);
+    REQUIRE(parser.parse(toBytes(ffsVolume(files))) == U_SUCCESS);
+    const std::vector<ItemRecord> pads = model.records(firstItem(model, Types::Volume), RecordKinds::PadFileGuid);
+    REQUIRE(pads.size() == 2);
+    PAD_FILE_GUID_RECORD first, second;
+    REQUIRE(ByteReader(pads[0].data).read(0, first));
+    REQUIRE(ByteReader(pads[1].data).read(0, second));
+    CHECK(first.guid.Data1 == 0x22222222);
+    CHECK(first.count == 2);
+    CHECK(second.guid.Data1 == 0x11111111);
+    CHECK(second.count == 1);
+
+    TreeModel plainModel;
+    FfsParser plainParser(&plainModel);
+    const UByteArray plain = toBytes(ffsVolume(std::vector<std::string>(1, files[1])));
+    REQUIRE(plainParser.parse(plain) == U_SUCCESS);
+    CHECK(plainModel.records(firstItem(plainModel, Types::Volume), RecordKinds::PadFileGuid).empty());
+}
+
+TEST_CASE("A volume with more pad file GUIDs than it keeps records the first ones in order and says so")
+{
+    std::vector<std::string> files;
+    for (UINT32 i = 0; i < MAX_PAD_FILE_GUID_RECORDS + 10; i++) {
+        std::string guid(16, '\x5A');
+        put(guid, 0, i, 4);
+        files.push_back(ffsFileWithGuid(guid, EFI_FV_FILETYPE_PAD, std::string()));
+    }
+    TreeModel model;
+    FfsParser parser(&model);
+    REQUIRE(parser.parse(toBytes(ffsVolume(files))) == U_SUCCESS);
+    const std::vector<ItemRecord> kept = model.records(firstItem(model, Types::Volume), RecordKinds::PadFileGuid);
+    REQUIRE(kept.size() == MAX_PAD_FILE_GUID_RECORDS);
+    for (size_t i = 0; i < kept.size(); i++) {
+        PAD_FILE_GUID_RECORD padFileGuidRecord;
+        REQUIRE(ByteReader(kept[i].data).read(0, padFileGuidRecord));
+        CHECK(padFileGuidRecord.guid.Data1 == (UINT32)i);
+        CHECK(padFileGuidRecord.count == 1);
+    }
+    CHECK(hasMessage(parser, "pad file GUIDs"));
+}
+
+TEST_SUITE_END();
+
+}

@@ -17,6 +17,9 @@
 #include "bytereader.h"
 #include "ffs.h"
 #include "formats/formats.h"
+#include "formats/uefi/uefi_file.h"
+#include "formats/uefi/uefi_section.h"
+#include "formats/uefi/uefi_volume.h"
 #include "messagenumbers.h"
 #include "nvram.h"
 #include "records.h"
@@ -60,7 +63,7 @@ UINT32 NvramParser::parseVolume(const UModelIndex & index, const UByteArray & da
     const UByteArray volume = data.mid(offset, (UINT32)length - cutSize);
     UModelIndex volumeIndex;
     const UINT32 localOffset = (UINT32)model->headerSize(index) + offset;
-    if (ffsParser->parseVolumeHeader(volume, localOffset, index, volumeIndex) != U_SUCCESS)
+    if (parseVolumeHeader(*ffsParser, volume, localOffset, index, volumeIndex) != U_SUCCESS)
         return 0;
     if (cutSize > 0) {
         ffsParser->msgError(
@@ -73,7 +76,7 @@ UINT32 NvramParser::parseVolume(const UModelIndex & index, const UByteArray & da
         cutRecord.cutSize = cutSize;
         model->addRecord(volumeIndex, cutRecord);
     }
-    (void)ffsParser->parseVolumeBody(volumeIndex);
+    (void)parseVolumeBody(*ffsParser, volumeIndex);
     return (UINT32)(model->headerSize(volumeIndex) + model->bodySize(volumeIndex));
 }
 

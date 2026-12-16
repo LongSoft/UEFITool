@@ -33,9 +33,9 @@ The GUI shows the level and the number, and a double click leads to the item.
 | RANGE | Ranges of the flash with stored hashes | below |
 | ADDR | Addresses of the image and the copies of volumes | below |
 | CAP | UEFI, Toshiba and AMI capsules | [uefi_capsule.md](formats/uefi/uefi_capsule.md) |
-| VOL | Firmware volumes | below |
-| FILE | Files of firmware volumes | below |
-| SEC | Sections of files | below |
+| VOL | Firmware volumes | [uefi_volume.md](formats/uefi/uefi_volume.md) |
+| FILE | Files of firmware volumes | [uefi_file.md](formats/uefi/uefi_file.md) |
+| SEC | Sections of files | [uefi_section.md](formats/uefi/uefi_section.md) |
 | DEPEX | Dependency expressions | [uefi_depex.md](formats/uefi/uefi_depex.md) |
 | PE | PE32 and TE executables | [uefi_pe.md](formats/uefi/uefi_pe.md) |
 | NSDB | NSDB stores of default settings | [uefi_nsdb.md](formats/uefi/uefi_nsdb.md) |
@@ -174,82 +174,6 @@ The GUI shows the level and the number, and a double click leads to the item.
 | ADDR-005 | warning | ... TE images of the volume are linked for volume address ..., but the volume is at ... |
 | ADDR-006 | warning | TE image is linked for its own address, but others of its volume aren't |
 | ADDR-007 | warning | TE image is linked for address ..., but is at ... |
-
-## VOL: firmware volumes
-
-| Number | Level | Message |
-|---|---|---|
-| VOL-001 | error | Volume size stored in header ... is cut short by ... bytes of free space |
-| VOL-002 | error | Volume size stored in header ... runs into the next volume, taken as ... |
-| VOL-003 | error | Volume size stored in header ... differs from calculated using block map ... |
-| VOL-004 | error | Input volume size ... (...) is smaller than volume header size 40h (64) |
-| VOL-005 | error | Volume header overlaps the end of data |
-| VOL-006 | error | Extended volume header overlaps the end of data |
-| VOL-007 | error | Input volume header length ... is smaller than volume header size |
-| VOL-008 | error | Input volume header length ... is not a multiple of 2 |
-| VOL-009 | warning | Unknown file system ... |
-| VOL-010 | error | Volume header checksum is invalid |
-| VOL-011 | warning | Alignment bits set on volume without alignment capability |
-| VOL-012 | warning | Unaligned volume |
-| VOL-013 | warning | Unknown volume revision ... |
-| VOL-014 | warning | Non-UEFI data found in volume free space |
-| VOL-015 | warning | Unknown FFS version ... |
-| VOL-016 | error | Entry of the extended volume header at ... has an invalid size |
-| VOL-017 | error | RSA signature of the volume is invalid |
-
-## FILE: files of firmware volumes
-
-| Number | Level | Message |
-|---|---|---|
-| FILE-001 | error | File header parsing failed with invalid size |
-| FILE-002 | error | File header parsing failed with error ... |
-| FILE-003 | warning | Files follow each other without alignment to 8 bytes |
-| FILE-004 | warning | Unexpected bytes found in file alignment area, should all be ... |
-| FILE-005 | warning | File with duplicate GUID ... |
-| FILE-006 | warning | Too many pad file GUIDs to keep, the rest are left out |
-| FILE-007 | warning | Unaligned file |
-| FILE-008 | warning | File alignment ... is greater than parent volume alignment ... |
-| FILE-009 | error | Invalid file header checksum ..., should be ... |
-| FILE-010 | error | Invalid file data checksum ..., should be ... |
-| FILE-011 | error | Invalid file tail value ... |
-| FILE-012 | warning | Unknown file type ... |
-| FILE-013 | error | File with a tail is too small |
-| FILE-014 | error | Data checksum attribute set for empty file |
-| FILE-015 | warning | Non-UEFI data found in padding file |
-
-## SEC: sections of files
-
-| Number | Level | Message | Where |
-|---|---|---|---|
-| SEC-001 | warning | Non-UEFI data found in sections area |  |
-| SEC-002 | error | Section header parsing failed with error ... |  |
-| SEC-003 | warning | Unexpected bytes found in section alignment area, should all be 00h |  |
-| SEC-004 | warning | Section with unknown type ... |  |
-| SEC-005 | info | GUIDed section signature may become invalid after modification |  |
-| SEC-006 | warning | GUIDed section is signed with a leaked key (...), anyone can sign a modified one |  |
-| SEC-007 | warning | CRC32 GUIDed section without AuthStatusValid attribute |  |
-| SEC-008 | warning | Compressed GUIDed section without ProcessingRequired attribute |  |
-| SEC-009 | warning | Signed GUIDed section without ProcessingRequired attribute |  |
-| SEC-010 | error | Signed GUIDed section data offset ... points neither to its certificate nor past it |  |
-| SEC-011 | error | CRC32 GUIDed section with invalid checksum |  |
-| SEC-012 | warning | Signed GUIDed section with unknown certificate type |  |
-| SEC-013 | warning | Signed GUIDed section with unknown certificate subtype |  |
-| SEC-014 | warning | Processing required bit set for GUIDed section with unknown GUID |  |
-| SEC-015 | error | AMD Zlib-compressed section with invalid compressed size |  |
-| SEC-016 | error | Decompression failed with error ... | compressed section |
-| SEC-017 | error | Decompressed size stored in header ... (...) differs from actual ... (...) | compressed section |
-| SEC-018 | error | Compressed data is damaged: ... | compressed section |
-| SEC-019 | error | Decompressed data is empty | compressed section |
-| SEC-020 | error | Decompression failed with error ... | GUIDed section, Tiano |
-| SEC-021 | error | Compressed data is damaged: ... | GUIDed section, Tiano |
-| SEC-022 | error | Decompression failed with error ... | GUIDed section, LZMA |
-| SEC-023 | error | Decompression failed with error ... | GUIDed section, LZMA with the x86 filter |
-| SEC-024 | error | Decompression failed with error ... | GUIDed section, GZip |
-| SEC-025 | error | Decompression failed with error ... | GUIDed section, Zlib |
-| SEC-026 | error | Decompression failed with error ... | GUIDed section, Brotli |
-| SEC-027 | error | Decompressed data is empty | GUIDed section |
-| SEC-028 | error | GUID defined section can not be processed |  |
-| SEC-029 | error | Apriori file has size that is not a multiple of 16 |  |
 
 ## NVRAM: NVRAM volumes
 

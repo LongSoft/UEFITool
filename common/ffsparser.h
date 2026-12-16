@@ -133,50 +133,11 @@ private:
                               UModelIndex & index) override;
 
     bool onlyFreeSpaceIsCutOff(const UByteArray & volume);
-    bool volumeFacts(const UModelIndex & index, VOLUME_RECORD & facts) const;
     // Parses the body of the item, or only areaSize bytes of it from areaOffset on
     USTATUS parseRawArea(const UModelIndex & index, const UINT32 areaOffset = 0,
                          const UINT32 areaSize = UINT32_MAX) override;
 
-    void addVolumeSignatureRecord(const UModelIndex & index, const VolumeEntries & entries,
-                                  const UINT32 signedOffset, const UINT32 volumeSize);
-    USTATUS parseVolumeHeader(const UByteArray & volume, const UINT32 localOffset, const UModelIndex & parent,
-                              UModelIndex & index);
-    USTATUS parseVolumeBody(const UModelIndex & index, const bool probe = false);
-    USTATUS parseFileHeader(const UByteArray & file, const UINT32 localOffset, const UModelIndex & parent,
-                            UModelIndex & index);
-    USTATUS parseFileBody(const UModelIndex & index) override;
-    USTATUS parseFile(const UByteArray & file, const UINT32 localOffset, const UModelIndex & parent) override;
-    USTATUS parseSectionHeader(const UByteArray & section, const UINT32 localOffset, const UModelIndex & parent,
-                               UModelIndex & index, const bool probe = false);
-    USTATUS parseSectionBody(const UModelIndex & index);
 
-    USTATUS parsePadFileBody(const UModelIndex & index);
-    USTATUS parseVolumeNonUefiData(const UByteArray & data, const UINT32 localOffset, const UModelIndex & index);
-
-    USTATUS parseSections(const UByteArray & sections, const UModelIndex & index, const bool probe = false,
-                          const UINT32 areaOffset = 0) override;
-    USTATUS parseCommonSectionHeader(const UByteArray & section, const UINT32 localOffset,
-                                     const UModelIndex & parent, UModelIndex & index, const bool probe = false);
-    USTATUS parseCompressedSectionHeader(const UByteArray & section, const UINT32 localOffset,
-                                         const UModelIndex & parent, UModelIndex & index,
-                                         const bool probe = false);
-    USTATUS parseGuidedSectionHeader(const UByteArray & section, const UINT32 localOffset,
-                                     const UModelIndex & parent, UModelIndex & index, const bool probe = false);
-    USTATUS parseFreeformGuidedSectionHeader(const UByteArray & section, const UINT32 localOffset,
-                                             const UModelIndex & parent, UModelIndex & index,
-                                             const bool probe = false);
-    USTATUS parseVersionSectionHeader(const UByteArray & section, const UINT32 localOffset,
-                                      const UModelIndex & parent, UModelIndex & index, const bool probe = false);
-    USTATUS parsePostcodeSectionHeader(const UByteArray & section, const UINT32 localOffset,
-                                       const UModelIndex & parent, UModelIndex & index, const bool probe = false);
-
-    USTATUS parseCompressedSectionBody(const UModelIndex & index);
-    USTATUS parseGuidedSectionBody(const UModelIndex & index);
-    USTATUS parseVersionSectionBody(const UModelIndex & index);
-    USTATUS parseUiSectionBody(const UModelIndex & index);
-    USTATUS parseRawSectionBody(const UModelIndex & index);
-    USTATUS parseFreeformGuidedSectionBody(const UModelIndex & index);
     UModelIndex addExecutableImage(const UByteArray & image, const UINT32 localOffset, const UModelIndex & parent);
     void parseExecutableImage(const UModelIndex & index);
     void parseExecutable(const UByteArray & image, const UINT32 localOffset, const UModelIndex & parent) override;
@@ -185,7 +146,6 @@ private:
     USTATUS parseNvarStore(const UModelIndex & index, const UINT32 partOffset = 0,
                            const UINT32 partSize = NVAR_WHOLE_BODY) override;
 
-    USTATUS parseAprioriRawSection(const UByteArray & body, UString & parsed);
     void splitExecutable(const UModelIndex & index, const std::map<UINT32, UINT32> & tables);
     void splitExecutableAtBiosInfo(const UModelIndex & index) override;
     void splitExecutableAtFit();
@@ -194,9 +154,6 @@ private:
     // the size it finds can be too large. Searches that go on in the same data share coveredEnd, the end of what a
     // broken option ROM, picture or HP table covers, so they don't read it again
     USTATUS findNextRawAreaItem(RawAreaSearch & search, const UINT32 start, RawAreaItem & item) override;
-    UINT32 getFileSize(const UByteArray & volume, const UINT32 fileOffset, const UINT8 ffsVersion,
-                       const UINT8 revision);
-    UINT32 getSectionSize(const UByteArray & file, const UINT32 sectionOffset, const UINT8 ffsVersion);
 
 
     void parseGaps(const UModelIndex & index) override { parseGaps(index, true, false); }

@@ -1,13 +1,16 @@
 # Formats of UEFI
 
-Formats that EDK2 or the UEFI specifications define and that any vendor can use. Volumes, files and sections aren't in this
-folder yet. None of these formats leads to another one, but default settings and an NSDB store hold a VSS2 store, and an FMP
-capsule can hold a PKCS#7 signature.
+Formats that EDK2 or the UEFI specifications define and that any vendor can use. Volumes hold files, files hold sections,
+and sections hold volumes, executables, dependency expressions and the other formats here. Default settings and an NSDB store
+hold a VSS2 store, and an FMP capsule can hold a PKCS#7 signature.
 
 ## Formats
 
 | Format | What it is |
 |--------|------------|
+| [Volumes](uefi_volume.md) | the containers of the firmware's files |
+| [Files](uefi_file.md) | drivers, applications and data in a volume, named by a GUID |
+| [Sections](uefi_section.md) | the parts of a file, compressed, signed or plain |
 | [ACPI tables](uefi_acpi.md) | what the firmware tells the operating system about the platform |
 | [Dependency expressions](uefi_depex.md) | which drivers a driver waits for |
 | [PE32 and TE images](uefi_pe.md) | executables of drivers and applications |

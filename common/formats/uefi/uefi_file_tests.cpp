@@ -1,0 +1,350 @@
+/* uefi_file_tests.cpp
+
+ Copyright (c) 2026, Nikolaj Schlej. All rights reserved.
+ This program and the accompanying materials
+ are licensed and made available under the terms and conditions of the BSD License
+ which accompanies this distribution.  The full text of the license may be found at
+ http://opensource.org/licenses/bsd-license.php
+
+ THE PROGRAM IS DISTRIBUTED UNDER THE BSD LICENSE ON AN "AS IS" BASIS,
+ WITHOUT WARRANTIES OR REPRESENTATIONS OF ANY KIND, EITHER EXPRESS OR IMPLIED.
+
+ The tests of the parser of the files of firmware volumes.
+ */
+
+#include <cstddef>
+#include <string>
+#include <vector>
+
+#include "../../../tests/unit/image_helpers.h"
+#include "../../../tests/unit/unit_tests.h"
+#include "../../ffs.h"
+#include "../../ffsparser.h"
+#include "../../parserinvariants.h"
+#include "../../treemodel.h"
+#include "../../types.h"
+#include "uefi_file.h"
+
+namespace {
+
+TEST_SUITE_BEGIN("uefi_file");
+
+TEST_CASE("The data of a pad file is searched for items like any other raw area")
+{
+    const std::string update = microcodeUpdate(0x3D0, 0x400);
+    const std::string data = std::string(8, '\x5A') + update + std::string(8, '\x3C');
+    std::vector<std::string> files;
+    files.push_back(ffsFile(0x22, EFI_FV_FILETYPE_PAD, std::string(0x20, '\xFF') + data));
+    files.push_back(ffsFile(0x33, EFI_FV_FILETYPE_PAD, std::string(0x40, '\x5A')));
+    const UByteArray image = toBytes(ffsVolume(files, 0x1000));
+    TreeModel model;
+    FfsParser parser(&model);
+    REQUIRE(parser.parse(image) == U_SUCCESS);
+
+    // Free space, then the data with the update between two paddings
+    const UModelIndex volume = firstItem(model, Types::Volume);
+    const UModelIndex padFile = model.index(0, 0, volume);
+    REQUIRE(model.rowCount(padFile) == 2);
+    const UModelIndex dataItem = model.index(1, 0, padFile);
+    CHECK(model.name(dataItem) == UString("Non-UEFI data"));
+    CHECK(model.body(dataItem) == toBytes(data));
+    REQUIRE(model.rowCount(dataItem) == 3);
+    CHECK(model.type(model.index(0, 0, dataItem)) == Types::Padding);
+    CHECK(model.type(model.index(1, 0, dataItem)) == Types::IntelMicrocode);
+    CHECK(model.type(model.index(2, 0, dataItem)) == Types::Padding);
+
+    // Data with no known item in it stays one item
+    const UModelIndex otherFile = model.index(1, 0, volume);
+    REQUIRE(model.rowCount(otherFile) == 1);
+    CHECK(model.rowCount(model.index(0, 0, otherFile)) == 0);
+    CHECK(ParserInvariants(&model).verify(image).empty());
+}
+
+TEST_CASE("The address of the reset vector in a padding file has a name, if nothing else stands behind it")
+{
+    const std::string address("\xF0\xFF\xFF\xFF\0\0\0\0", 8);
+    for (int i = 0; i < 3; i++) {
+        CAPTURE(i);
+        const std::string bodies[] = { address + std::string(0x50, '\xFF'),
+                                       address + std::string(0x4F, '\xFF') + "x",
+                                       "\xE0" + address.substr(1) + std::string(0x50, '\xFF') };
+        const UByteArray image =
+            toBytes(ffsVolume(std::vector<std::string>(1, ffsFile(0xFF, EFI_FV_FILETYPE_PAD, bodies[i]))));
+        TreeModel model;
+        FfsParser parser(&model);
+        REQUIRE(parser.parse(image) == U_SUCCESS);
+        CHECK(ParserInvariants(&model).verify(image).empty());
+        CHECK(hasMessage(parser, "Non-UEFI data found in padding file") == (i > 0));
+        const UModelIndex file = firstItem(model, Types::File);
+        REQUIRE(file.isValid());
+        CHECK(model.name(file)
+              == UString(i == 0 ? "Reset vector address padding file" : "Non-empty padding file"));
+        if (i > 0)
+            continue;
+        REQUIRE(model.rowCount(file) == 2);
+        const UModelIndex data = model.index(0, 0, file);
+        CHECK(model.type(data) == Types::Padding);
+        CHECK(model.name(data) == UString("Reset vector address"));
+        CHECK(model.body(data) == toBytes(address));
+        CHECK(str(model.info(data)).find("Address: FFFFFFF0h") != std::string::npos);
+        CHECK(model.type(model.index(1, 0, file)) == Types::FreeSpace);
+    }
+}
+
+TEST_CASE("Startup code for a swap of the top 64 KB blocks has a name")
+{
+    // It stands 64 KB and 80h bytes before the end of the volume and has the jump of the reset vector at 70h
+    std::string code(0x80, '\x90');
+    code.replace(0, 15, std::string("\x66\x2E\x0F\x01\x16\xE1\xFF\x0F\x20\xC0\x0C\x01\x0F\x22\xC0", 15));
+    code[0x70] = '\xE9';
+    std::string noJump = code;
+    noJump[0x70] = '\x90';
+    std::string noSwitch = code;
+    noSwitch[7] = '\x90';
+    const struct {
+        std::string code;
+        UINT32 distance; // From the start of the code to the end of the volume
+        bool known;
+    } cases[] = {
+        { code, 0x10080, true }, { code, 0x10070, false }, { noJump, 0x10080, false }, { noSwitch, 0x10080, false }
+    };
+    const UINT32 volumeSize = 0x20000;
+    for (size_t i = 0; i < sizeof(cases) / sizeof(cases[0]); i++) {
+        CAPTURE(i);
+        const std::string before(volumeSize - cases[i].distance - 0x48 - 0x18, '\xFF');
+        const UByteArray image = toBytes(ffsVolume(
+            std::vector<std::string>(
+                1, ffsFile(0xFF, EFI_FV_FILETYPE_PAD, before + cases[i].code + std::string(0x100, '\xFF'))),
+            volumeSize));
+        TreeModel model;
+        FfsParser parser(&model);
+        REQUIRE(parser.parse(image) == U_SUCCESS);
+        CHECK(ParserInvariants(&model).verify(image).empty());
+        CHECK(hasMessage(parser, "Non-UEFI data found in padding file") == !cases[i].known);
+        const UModelIndex file = firstItem(model, Types::File);
+        REQUIRE(file.isValid());
+        CHECK(model.name(file)
+              == UString(cases[i].known ? "Top swap startup code padding file" : "Non-empty padding file"));
+        if (!cases[i].known)
+            continue;
+        REQUIRE(model.rowCount(file) == 3);
+        const UModelIndex data = model.index(1, 0, file);
+        CHECK(model.type(data) == Types::Padding);
+        CHECK(model.name(data) == UString("Top swap startup code"));
+        CHECK(model.body(data) == toBytes(code));
+        CHECK(str(model.info(data)).find("Top swap block size: 10000h (65536)") != std::string::npos);
+        CHECK(model.type(model.index(2, 0, file)) == Types::FreeSpace);
+    }
+}
+
+TEST_CASE("A file with the fixed attribute is pinned, unless its bytes are decompressed")
+{
+    std::vector<std::string> files;
+    files.push_back(ffsFile(0x41, EFI_FV_FILETYPE_RAW, std::string(16, 'x'), FFS_ATTRIB_FIXED));
+    files.push_back(ffsFile(0x42, EFI_FV_FILETYPE_RAW, std::string(16, 'y')));
+    files.push_back(ffsFile(0x43, EFI_FV_FILETYPE_FREEFORM, lzmaSection(compressedFixedFile())));
+    const UByteArray image = toBytes(ffsVolume(files));
+
+    TreeModel model;
+    FfsParser parser(&model);
+    REQUIRE(parser.parse(image) == U_SUCCESS);
+    const UModelIndex volume = firstItem(model, Types::Volume);
+    REQUIRE(model.rowCount(volume) >= 3);
+    const std::vector<PIN_RECORD> pins = pinsOf(model, model.index(0, 0, volume));
+    REQUIRE(pins.size() == 1);
+    CHECK(pins[0].reason == PinReasons::FfsFixedAttribute);
+    CHECK(pins[0].detail == 0);
+    CHECK(pinsOf(model, model.index(1, 0, volume)).empty());
+
+    // The decompressed file has the attribute as well, and no pin: nothing there runs from flash
+    const UModelIndex innerVolume = firstItem(model, Types::Volume, model.index(2, 0, volume));
+    REQUIRE(model.rowCount(innerVolume) >= 1);
+    const UModelIndex innerFile = model.index(0, 0, innerVolume);
+    REQUIRE(model.compressed(innerFile));
+    CHECK(((UINT8)model.header(innerFile)[19] & FFS_ATTRIB_FIXED) != 0);
+    // The only other pin is the outer volume's, which the firmware finds by its address
+    CHECK(countPins(model) == 2);
+    CHECK(pinsOf(model, volume).size() == 1);
+    CHECK(ParserInvariants(&model).verify(image).empty());
+}
+
+TEST_CASE("An AMI ROM hole file is pinned, once per reason")
+{
+    std::vector<std::string> files;
+    files.push_back(ffsFileWithGuid(std::string(AMI_ROM_HOLE_FILE_GUID_0.constData(), 16), EFI_FV_FILETYPE_RAW,
+                                    std::string(16, '\0')));
+    files.push_back(ffsFileWithGuid(std::string(AMI_ROM_HOLE_FILE_GUID_1.constData(), 16), EFI_FV_FILETYPE_RAW,
+                                    std::string(16, '\0'), FFS_ATTRIB_FIXED));
+    const UByteArray image = toBytes(ffsVolume(files));
+
+    TreeModel model;
+    FfsParser parser(&model);
+    REQUIRE(parser.parse(image) == U_SUCCESS);
+    const UModelIndex volume = firstItem(model, Types::Volume);
+    REQUIRE(model.rowCount(volume) >= 2);
+    const std::vector<PIN_RECORD> romHole = pinsOf(model, model.index(0, 0, volume));
+    REQUIRE(romHole.size() == 1);
+    CHECK(romHole[0].reason == PinReasons::RomHole);
+    const std::vector<PIN_RECORD> fixedRomHole = pinsOf(model, model.index(1, 0, volume));
+    REQUIRE(fixedRomHole.size() == 2);
+    CHECK(fixedRomHole[0].reason == PinReasons::FfsFixedAttribute);
+    CHECK(fixedRomHole[1].reason == PinReasons::RomHole);
+    CHECK(ParserInvariants(&model).verify(image).empty());
+}
+
+TEST_CASE("A raw file that begins with its size holds no section")
+{
+    // The size reads as the header of a section of type 00h, which no section has
+    const std::string inner = ffsVolume(std::vector<std::string>(1, ffsFile(0x22, EFI_FV_FILETYPE_RAW, "inner")));
+    for (int holdsVolume = 0; holdsVolume < 2; holdsVolume++) {
+        CAPTURE(holdsVolume);
+        std::string data = std::string(16, 'x');
+        if (holdsVolume)
+            data += inner;
+        put(data, 0, data.size(), 4);
+        const std::string file = ffsFile(0x53, EFI_FV_FILETYPE_RAW, data);
+        const UByteArray image = toBytes(ffsVolume(std::vector<std::string>(1, file), 0x2000));
+        TreeModel model;
+        FfsParser parser(&model);
+        REQUIRE(parser.parse(image) == U_SUCCESS);
+        CHECK(countItems(model, Types::Section) == 0);
+        CHECK_FALSE(hasMessage(parser, "unknown type"));
+        CHECK(countItems(model, Types::Volume) == 1 + holdsVolume);
+        CHECK(ParserInvariants(&model).verify(image).empty());
+    }
+}
+
+TEST_CASE("A file with an encrypted volume is taken whole and its data isn't parsed")
+{
+    for (int i = 0; i < 3; i++) {
+        CAPTURE(i);
+        // 1000h bytes of data between a header and a field for a signature, of which the file states 99h less
+        std::string data(0x1058, '\x53');
+        data.replace(0, 4, "BIOS");
+        put(data, 4, data.size(), 4);
+        data.replace(0x1010, 0x48, std::string(0x48, '\xFF'));
+        put(data, 0x1010, 0x20024430, 4);
+        put(data, 0x1034, 0x2002, 2);
+        if (i == 1)
+            data[0x1034] = 3; // Not the second number of a signature
+        std::string file = ffsFile(0x75, EFI_FV_FILETYPE_FIRMWARE_VOLUME_IMAGE, data);
+        if (i != 2) {
+            const std::string header =
+                ffsFile(0x75, EFI_FV_FILETYPE_FIRMWARE_VOLUME_IMAGE, data.substr(0, data.size() - 0x99));
+            file.replace(0, sizeof(EFI_FFS_FILE_HEADER), header, 0, sizeof(EFI_FFS_FILE_HEADER));
+        }
+        std::vector<std::string> files;
+        files.push_back(file);
+        files.push_back(ffsFile(0x76, EFI_FV_FILETYPE_RAW, "abcdefgh"));
+        TreeModel model;
+        FfsParser parser(&model);
+        const UByteArray image = toBytes(ffsVolume(files, 0x2000));
+        REQUIRE(parser.parse(image) == U_SUCCESS);
+        CHECK(ParserInvariants(&model).verify(image).empty());
+        const UModelIndex index = firstItem(model, Types::File);
+        REQUIRE(index.isValid());
+        CHECK((str(model.text(index)) == "Encrypted data") == (i != 1));
+        CHECK(parser.getMessages().empty() == (i != 1));
+        if (i == 1)
+            continue;
+        CHECK(model.fullSize(index) == file.size());
+        CHECK(model.rowCount(index) == 0);
+        CHECK(countItems(model, Types::File) == 2);
+        const std::string info = str(model.info(index));
+        CHECK(info.find("\nEncrypted data size: 1000h (4096)\nEncrypted data signature: ECDSA")
+              != std::string::npos);
+        CHECK((info.find("\nSize in the file header: FD7h (4055)") != std::string::npos) == (i == 0));
+    }
+}
+
+TEST_CASE("A raw file holding a TE image keeps its file facts beside the TE facts")
+{
+    std::string te(40, '\0');
+    put(te, 0, 0x5A56, 2);
+    put(te, 2, 0x8664, 2);
+    te[4] = 1;
+    te[5] = 0x0B;
+    put(te, 6, 0x200, 2);
+    put(te, 8, 0x1000, 4);
+    put(te, 12, 0x1000, 4);
+    put(te, 16, 0xFFF00000, 8);
+    std::vector<std::string> files;
+    files.push_back(ffsFile(0x31, EFI_FV_FILETYPE_RAW, te + std::string(32, 'c')));
+    files.push_back(ffsFile(0x32, EFI_FV_FILETYPE_RAW, std::string(32, '\x11')));
+    const UByteArray image = toBytes(ffsVolume(files));
+
+    TreeModel model;
+    FfsParser parser(&model);
+    REQUIRE(parser.parse(image) == U_SUCCESS);
+    const UModelIndex volume = firstItem(model, Types::Volume);
+    REQUIRE(model.rowCount(volume) >= 2);
+    const UModelIndex teFile = model.index(0, 0, volume);
+    const UModelIndex plainFile = model.index(1, 0, volume);
+
+    FILE_RECORD fileRecord;
+    REQUIRE(model.record(teFile, fileRecord));
+    CHECK(fileRecord.guid.Data1 == 0x31313131);
+    TE_IMAGE_SECTION_RECORD teRecord;
+    REQUIRE(model.record(teFile, teRecord));
+    CHECK(teRecord.originalImageBase == 0xFFF00000);
+    // A raw file whose body is no TE image keeps no TE record from the probe
+    CHECK(model.records(plainFile).size() == 1);
+    CHECK(model.records(plainFile, RecordKinds::File).size() == 1);
+}
+
+TEST_CASE("A file of the NVAR store GUID that holds a DVAR store after erased bytes is parsed as a raw file")
+{
+    // A DVAR store of 100h bytes without entries: its size and flags are kept inverted
+    std::string dvar = std::string("DVAR") + std::string(4, '\0') + std::string(0xF8, '\xFF');
+    put(dvar, 4, 0xFFFFFFFF - 0x100, 4);
+    std::vector<std::string> files(1,
+                                   ffsFileWithGuid(std::string(NVRAM_NVAR_STORE_FILE_GUID.constData(), 16),
+                                                   EFI_FV_FILETYPE_RAW, std::string(0x100, '\xFF') + dvar));
+    const UByteArray image = toBytes(ffsVolume(files));
+    TreeModel model;
+    FfsParser parser(&model);
+    REQUIRE(parser.parse(image) == U_SUCCESS);
+    CHECK(countItems(model, Types::DellDvarStore) == 1);
+    CHECK_FALSE(hasMessage(parser, "can't be parsed as NVAR variable store"));
+    CHECK(ParserInvariants(&model).verify(image).empty());
+
+    // An erased store is still an empty NVAR store
+    std::vector<std::string> empty(1,
+                                   ffsFileWithGuid(std::string(NVRAM_NVAR_STORE_FILE_GUID.constData(), 16),
+                                                   EFI_FV_FILETYPE_RAW, std::string(0x200, '\xFF')));
+    TreeModel emptyModel;
+    FfsParser emptyParser(&emptyModel);
+    REQUIRE(emptyParser.parse(toBytes(ffsVolume(empty))) == U_SUCCESS);
+    const UModelIndex store = firstItem(emptyModel, Types::File);
+    REQUIRE(store.isValid());
+    CHECK(emptyModel.text(store) == UString("NVAR store"));
+    CHECK_FALSE(hasMessage(emptyParser, "NVAR"));
+}
+
+TEST_CASE("The items in an AMI ROM hole file are shown")
+{
+    const std::string firmware = smscControllerFirmware();
+    const std::string hole = ffsVolume(std::vector<std::string>(), 0x1000) + std::string(0x20, '\xFF') + firmware;
+    const std::vector<std::string> files(
+        1, ffsFileWithGuid(std::string(AMI_ROM_HOLE_FILE_GUID_11.constData(), 16), EFI_FV_FILETYPE_RAW, hole));
+    const UByteArray image = toBytes(ffsVolume(files, 0x4000));
+    TreeModel model;
+    FfsParser parser(&model);
+    REQUIRE(parser.parse(image) == U_SUCCESS);
+    const UModelIndex file = firstItem(model, Types::File);
+    REQUIRE(file.isValid());
+    CHECK(model.text(file) == UString("AMI ROM hole"));
+    REQUIRE(model.rowCount(file) == 3);
+    const UModelIndex volume = model.index(0, 0, file);
+    CHECK(model.type(volume) == Types::Volume);
+    CHECK(model.type(model.index(1, 0, file)) == Types::Padding);
+    CHECK(model.type(model.index(2, 0, file)) == Types::EmbeddedControllerFirmware);
+    const std::vector<PIN_RECORD> pins = pinsOf(model, file);
+    REQUIRE(pins.size() == 1);
+    CHECK(pins[0].reason == PinReasons::RomHole);
+    CHECK(ParserInvariants(&model).verify(image).empty());
+}
+
+TEST_SUITE_END();
+
+}

@@ -281,6 +281,9 @@ ADD_EXECUTABLE(uefitool_unit_tests unit/unit_main.cpp unit/image_helpers.cpp uni
                ${COMMON}/formats/uefi/uefi_package_offsets_tests.cpp
                ${COMMON}/formats/uefi/uefi_pcd_database_tests.cpp
                ${COMMON}/formats/uefi/uefi_startup_ap_tests.cpp
+               ${COMMON}/formats/uefi/uefi_volume_tests.cpp
+               ${COMMON}/formats/uefi/uefi_section_tests.cpp
+               ${COMMON}/formats/uefi/uefi_file_tests.cpp
                ${COMMON}/formats/uefi/uefi_volume_entry_tests.cpp
                ${COMMON}/formats/uefi/uefi_vss_tests.cpp)
 TARGET_LINK_LIBRARIES(uefitool_unit_tests PRIVATE uefitool_common)

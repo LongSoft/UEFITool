@@ -72,7 +72,7 @@ says. The volume header and the extended header, which holds the signature, aren
 
 ## Messages
 
-Two messages of volumes in [messages.md](../../messages.md) are about the entries: VOL-016 about an entry whose size
+Two messages of [volumes](uefi_volume.md) are about the entries: VOL-016 about an entry whose size
 doesn't fit, after which the entries aren't shown, and VOL-017 about an invalid signature.
 
 ## For the image builder

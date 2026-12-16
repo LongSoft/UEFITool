@@ -176,14 +176,6 @@ struct ParserContext : public MessageSource {
                                  const UINT32 areaSize = UINT32_MAX) = 0;
     // Finds the next item of any format from an offset on, for data that end where something else starts
     virtual USTATUS findNextRawAreaItem(RawAreaSearch & search, const UINT32 start, RawAreaItem & item) = 0;
-    // Parses the sections in a part of an item's body that starts at the offset. A probe only tells whether the
-    // data are sections and adds nothing
-    virtual USTATUS parseSections(const UByteArray & sections, const UModelIndex & index, const bool probe,
-                                  const UINT32 areaOffset) = 0;
-    // Adds and parses a file that isn't in a volume
-    virtual USTATUS parseFile(const UByteArray & file, const UINT32 localOffset, const UModelIndex & parent) = 0;
-    // Parses the body of a file that is in the tree already
-    virtual USTATUS parseFileBody(const UModelIndex & index) = 0;
     // Parses the gaps between the children of an item as data of any format
     virtual void parseGaps(const UModelIndex & index) = 0;
     // The same, where a gap without a raw area becomes a padding at once, and with the gaps below the children

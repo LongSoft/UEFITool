@@ -20,6 +20,9 @@
 #include <cstring>
 
 #include "formats/uefi/uefi_acpi.h"
+#include "formats/uefi/uefi_file.h"
+#include "formats/uefi/uefi_section.h"
+#include "formats/uefi/uefi_volume.h"
 #include "bytereader.h"
 #include "formats/amd/amd_efs.h"
 #include "formats/amd/amd_psp_directory.h"
@@ -224,7 +227,7 @@ void FfsParser::bruteForceSearchLeaf(const UModelIndex & leaf, FfsParser & scann
     leafIndex.ownImageAtStart = startsWithOwnImage(leaf);
     // Sections found take their header layout from the volume the leaf is in, as those of its files do, and the
     // one of FFS version 2 outside a volume
-    if (!volumeFacts(leaf, leafIndex.facts)) {
+    if (!volumeFacts(*this, leaf, leafIndex.facts)) {
         leafIndex.facts = VOLUME_RECORD();
         leafIndex.facts.ffsVersion = 2;
         leafIndex.facts.emptyByte = 0xFF;
@@ -836,7 +839,7 @@ bool FfsParser::bruteForceRawItemValid(FfsParser & scanner, const UByteArray & c
             return false;
         UModelIndex volumeIndex;
         EFI_FIRMWARE_VOLUME_HEADER header;
-        if (scratchParser.parseVolumeHeader(candidate, 0, UModelIndex(), volumeIndex) != U_SUCCESS
+        if (parseVolumeHeader(scratchParser, candidate, 0, UModelIndex(), volumeIndex) != U_SUCCESS
             || !ByteReader(candidate).read(0, header)
             || calculateChecksum16(reinterpret_cast<const UINT16*>(candidate.constData()), header.HeaderLength)
                 != 0)
@@ -846,7 +849,7 @@ bool FfsParser::bruteForceRawItemValid(FfsParser & scanner, const UByteArray & c
 
         // Drivers and files keep copies of volume headers without the volume, so a cut volume counts only
         // when the part that is there holds a file or a store
-        (void)scratchParser.parseVolumeBody(volumeIndex);
+        (void)parseVolumeBody(scratchParser, volumeIndex);
         for (int row = 0; row < scratchModel.rowCount(volumeIndex); row++) {
             const UINT8 type = scratchModel.type(scratchModel.index(row, 0, volumeIndex));
             if (type != Types::Padding && type != Types::FreeSpace)
@@ -900,7 +903,7 @@ void FfsParser::bruteForceAddFind(const UModelIndex & leaf, const BruteForceFind
         bruteForceAddFfsRun(leaf, find);
     }
     else if (find.detector == BfSections) {
-        (void)parseSections(model->wholeBody(leaf).mid(find.offset, find.size), leaf, false, find.offset);
+        (void)parseSections(*this, model->wholeBody(leaf).mid(find.offset, find.size), leaf, false, find.offset);
     }
     else if (find.cutSize > 0) {
         bruteForceAddCutVolume(leaf, find);
@@ -937,7 +940,7 @@ void FfsParser::bruteForceAddCutVolume(const UModelIndex & leaf, const BruteForc
 {
     UModelIndex volumeIndex;
     const UByteArray volume = model->wholeBody(leaf).mid(find.offset, find.size);
-    if (parseVolumeHeader(volume, model->headerSize(leaf) + find.offset, leaf, volumeIndex) != U_SUCCESS)
+    if (parseVolumeHeader(*this, volume, model->headerSize(leaf) + find.offset, leaf, volumeIndex) != U_SUCCESS)
         return;
 
     msgError(BruteForceMessages::VolumeCutShort,
@@ -947,7 +950,7 @@ void FfsParser::bruteForceAddCutVolume(const UModelIndex & leaf, const BruteForc
     VOLUME_CUT_RECORD cutRecord = { };
     cutRecord.cutSize = find.cutSize;
     model->addRecord(volumeIndex, cutRecord);
-    (void)parseVolumeBody(volumeIndex);
+    (void)parseVolumeBody(*this, volumeIndex);
 }
 
 // The raw file and section bodies the normal parse saw are tried as images, those in finds too, before the
@@ -1192,9 +1195,9 @@ void FfsParser::bruteForceAddFfsRun(const UModelIndex & leaf, const BruteForceFi
             addPadding(model, localOffset + end, run.mid(end, start - end), leaf);
         UModelIndex fileIndex;
         const UByteArray file = run.mid(start, files[i].second);
-        if (parseFileHeader(file, localOffset + start, leaf, fileIndex) == U_SUCCESS) {
+        if (parseFileHeader(*this, file, localOffset + start, leaf, fileIndex) == U_SUCCESS) {
             bruteForceFileFacts[fileIndex.internalPointer()] = facts;
-            (void)parseFileBody(fileIndex);
+            (void)parseFileBody(*this, fileIndex);
         }
         else {
             addPadding(model, localOffset + start, file, leaf);
@@ -1684,7 +1687,7 @@ bool FfsParser::bruteForceSectionValid(const UByteArray & data, const UINT32 off
         scratchModel.addItem(0, Types::Padding, Subtypes::DataPadding, UString(), UString(), UString(),
                              UByteArray(), section, UByteArray(), Fixed, UModelIndex());
     scratchParser.bruteForceFileFacts[root.internalPointer()] = leafIndex.facts;
-    (void)scratchParser.parseSections(section, root);
+    (void)parseSections(scratchParser, section, root);
     const UModelIndex first = scratchModel.index(0, 0, root);
     return first.isValid() && bruteForceSectionContentsValid(&scratchModel, first);
 }
@@ -1754,7 +1757,7 @@ bool FfsParser::bruteForceSectionsAt(const UByteArray & data, const UINT32 offse
     for (size_t i = 0; i < starts.size(); i++) {
         UModelIndex probed;
         if (bruteForceSpend(leafIndex, BfSections, offset, sizes[i])
-            && scratchParser.parseSectionHeader(data.mid(starts[i], sizes[i]), 0, root, probed, true) == U_SUCCESS
+            && parseSectionHeader(scratchParser, data.mid(starts[i], sizes[i]), 0, root, probed, true) == U_SUCCESS
             && nextOverrunningFile(data, leafIndex.starts, leafIndex.sums, starts[i], sizes[i]) == UINT32_MAX
             && nextOverrunningImage(data, false, starts[i], sizes[i]) == UINT32_MAX
             && nextOverrunningImage(data, true, starts[i], sizes[i]) == UINT32_MAX)

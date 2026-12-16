@@ -27,6 +27,7 @@
 #include "../../types.h"
 #include "../../utility.h"
 #include "../uefi/uefi_vss.h"
+#include "../uefi/uefi_file.h"
 
 #define ADDRESS_SPACE_SIZE 0x100000000ULL
 
@@ -379,7 +380,7 @@ static void parseVolume(ParserContext & context, const UByteArray & volume, cons
         if (readDirectory(volume, model->offset(child), entries))
             parseDirectory(model, child, entries);
         else if (model->type(child) == Types::File && model->subtype(child) != PHOENIX_FILETYPE_FLASH_CODE)
-            (void)context.parseFileBody(child);
+            (void)parseFileBody(context, child);
     }
 }
 

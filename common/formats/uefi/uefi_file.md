@@ -1,0 +1,117 @@
+# Files
+
+The files of a firmware volume: a header with the GUID that names the file, its type and its size, then its data,
+which for most types is a run of [sections](uefi_section.md).
+
+- **Code:** `uefi_file.h` has the message numbers, `uefi_file.cpp` the parser, `uefi_file_tests.cpp` the tests. The
+  structures and GUIDs are in `common/ffs.h`. The [volume](uefi_volume.md) parser finds the files.
+- **Items:** one for each file. Its subtype is the file's type, its name the GUID, and its text the name a section
+  inside gives it, or what the parser recognized in a raw file.
+
+| Item type | Subtype | Shown as |
+|-----------|---------|----------|
+| `File` | the type byte | Raw, Freeform, SEC core, PEI core, DXE core, PEI module, DXE driver, Combined PEI/DXE, Application, SMM module, Volume image, Combined SMM/DXE, SMM core, MM standalone module, MM standalone core, Pad |
+| `FreeSpace` | | Free space, the empty start of a pad file |
+
+## Where it is
+
+In FFSv2 and FFSv3 volumes, one after the other, each aligned to 8 bytes. HP's backup of the boot block keeps
+files without a volume around them.
+
+## Example
+
+```
+Name                                   Type   Subtype      Text
+4723931D-F8AD-45BF-AC1F-929F7BA88E7F   File   DXE driver   ValidateExtendedBiosRegionDxe
+    PE32 image section                 Section PE32 image
+```
+
+The info of the file, after its sizes:
+
+```
+File GUID: 4723931D-F8AD-45BF-AC1F-929F7BA88E7F
+Type: 07h
+Attributes: 00h
+State: F8h
+Header checksum: 7Ch, valid
+Data checksum: AAh, valid
+```
+
+## Layout
+
+The header, 18h bytes:
+
+| Offset | Size | Field |
+|--------|------|-------|
+| 0 | 16 | the GUID of the file |
+| 10h | 1 | the header checksum |
+| 11h | 1 | the data checksum, or a fixed value when the data has none |
+| 12h | 1 | the type |
+| 13h | 1 | attributes: 01h large file, 02h data alignment 2 (revision 2), 04h fixed, 38h data alignment, 40h checksum |
+| 14h | 3 | the size, header included |
+| 17h | 1 | the state, whose bits are cleared as the file is written; the top bit is the erase polarity |
+
+A large file in an FFSv3 volume has 0 or FFFFFFh at 14h and an 8-byte size at 18h. FFSv2 volumes of revision 2 hold
+large files too, with a 4-byte size at 18h. In a revision 1 volume, a file with the tail attribute (01h) ends with
+2 bytes that are the complement of its checksums.
+
+## How it is found
+
+The volume parser reads the files of FFSv2 and FFSv3 volumes from the start of their body, up to free space, which
+starts with a header's worth of the volume's empty byte.
+
+## What is verified
+
+- The header checksum: the header sums to 0 without the data checksum and the state.
+- The data checksum: the data sums to 0 with it when the checksum attribute is set; otherwise it holds AAh
+  (revision 1: 5Ah).
+- The tail of a revision 1 file.
+- The alignment of the data, against the file's own alignment and the volume's.
+- The type is one of the PI specification.
+
+## Messages
+
+| Number | Level | Message |
+|---|---|---|
+| FILE-001 | error | File header parsing failed with invalid size |
+| FILE-002 | error | File header parsing failed with error ... |
+| FILE-003 | warning | Files follow each other without alignment to 8 bytes |
+| FILE-004 | warning | Unexpected bytes found in file alignment area, should all be ... |
+| FILE-005 | warning | File with duplicate GUID ... |
+| FILE-006 | warning | Too many pad file GUIDs to keep, the rest are left out |
+| FILE-007 | warning | Unaligned file |
+| FILE-008 | warning | File alignment ... is greater than parent volume alignment ... |
+| FILE-009 | error | Invalid file header checksum ..., should be ... |
+| FILE-010 | error | Invalid file data checksum ..., should be ... |
+| FILE-011 | error | Invalid file tail value ... |
+| FILE-012 | warning | Unknown file type ... |
+| FILE-013 | error | File with a tail is too small |
+| FILE-014 | error | Data checksum attribute set for empty file |
+| FILE-015 | warning | Non-UEFI data found in padding file |
+
+FILE-001 to FILE-006 come from the volume parser, which reads the files.
+
+## Decisions
+
+- **Raw files** hold what their GUID says: AMI's ROM holes, NVAR stores and their defaults, Phoenix hash files and
+  CMOS maps, HP's ROM layout table. Other raw files are parsed as sections when they hold sections, and otherwise
+  as an NVAR store, a PE32 or TE image or an ACPI table, before their data is searched as a raw area.
+- **AMI's ROM holes** are fixed in the image, as the firmware finds them by their address.
+- **A pad file** is empty, or holds data behind its empty bytes: startup code at the top of the flash is shown as
+  such, anything else is non-UEFI data.
+- **An encrypted volume** in a file is shown as encrypted data, with its size.
+- **Files that aren't aligned** to 8 bytes, as in older Phoenix firmware, are read where they are, with one warning
+  for the volume.
+
+## Not done yet
+
+Nothing.
+
+## Not known
+
+Nothing.
+
+## For the image builder
+
+The file record keeps the empty byte and the GUID; a fixed file has a pin. The checksums and a tail follow from the
+new contents. The alignment bytes behind a file are kept with it.

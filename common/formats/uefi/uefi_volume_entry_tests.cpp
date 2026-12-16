@@ -24,6 +24,7 @@
 #include "../../treemodel.h"
 #include "../../types.h"
 #include "uefi_volume_entry.h"
+#include "uefi_volume.h"
 
 namespace {
 

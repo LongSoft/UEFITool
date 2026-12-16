@@ -157,6 +157,9 @@ HEADERS += uefitool.h \
  ../common/formats/uefi/uefi_package_offsets.h \
  ../common/formats/uefi/uefi_pcd_database.h \
  ../common/formats/uefi/uefi_startup_ap.h \
+ ../common/formats/uefi/uefi_volume.h \
+ ../common/formats/uefi/uefi_section.h \
+ ../common/formats/uefi/uefi_file.h \
  ../common/formats/uefi/uefi_volume_entry.h \
  ../common/formats/uefi/uefi_vss.h \
  ../common/treemodel.h \
@@ -333,6 +336,9 @@ SOURCES += uefitool_main.cpp \
  ../common/formats/uefi/uefi_package_offsets.cpp \
  ../common/formats/uefi/uefi_pcd_database.cpp \
  ../common/formats/uefi/uefi_startup_ap.cpp \
+ ../common/formats/uefi/uefi_volume.cpp \
+ ../common/formats/uefi/uefi_section.cpp \
+ ../common/formats/uefi/uefi_file.cpp \
  ../common/formats/uefi/uefi_volume_entry.cpp \
  ../common/formats/uefi/uefi_vss.cpp \
  ../common/parserinvariants.cpp \

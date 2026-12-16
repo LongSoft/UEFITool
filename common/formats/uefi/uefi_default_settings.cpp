@@ -20,6 +20,7 @@
 #include "../../types.h"
 #include "../../utility.h"
 #include "uefi_nsdb.h"
+#include "uefi_section.h"
 
 extern const UByteArray
     DEFAULT_SETTINGS_FILE_GUID("\x76\x28\xE4\x1A\x8F\x00\x61\x41\xB2\xB7\x1C\x0D\x15\xC5\xEF\x43", 16);
@@ -68,9 +69,10 @@ static void parseRest(ParserContext & context, const UModelIndex & section, cons
     const UByteArray body = model->body(section);
     const UINT32 bodyOffset = model->offset(section) + model->headerSize(section);
     const UINT32 start = ALIGN4(bodyOffset + end) - bodyOffset;
-    if (start < (UINT32)body.size() && context.parseSections(body.mid(start), section, true, start) == U_SUCCESS) {
+    if (start < (UINT32)body.size()
+        && parseSections(context, body.mid(start), section, true, start) == U_SUCCESS) {
         model->setAlignmentBytes(settings, body.mid(end, start - end));
-        (void)context.parseSections(body.mid(start), section, false, start);
+        (void)parseSections(context, body.mid(start), section, false, start);
         return;
     }
     addPadding(model, model->headerSize(section) + end, body.mid(end), section);

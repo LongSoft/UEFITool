@@ -137,6 +137,9 @@ SET(COMMON_SOURCES
  formats/uefi/uefi_package_offsets.cpp
  formats/uefi/uefi_pcd_database.cpp
  formats/uefi/uefi_startup_ap.cpp
+ formats/uefi/uefi_volume.cpp
+ formats/uefi/uefi_section.cpp
+ formats/uefi/uefi_file.cpp
  formats/uefi/uefi_volume_entry.cpp
  formats/uefi/uefi_vss.cpp
  third-party/brotli/common/constants.c

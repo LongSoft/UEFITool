@@ -30,6 +30,7 @@
 #include "../../types.h"
 #include "../../utility.h"
 #include "../formats.h"
+#include "../uefi/uefi_file.h"
 
 UINT32 hpBootBlockSize(RawAreaSearch & search, const UINT32 offset)
 {
@@ -76,7 +77,7 @@ static void parseFiles(ParserContext & context, const UByteArray & data, const U
     EFI_FFS_FILE_HEADER fileHeader;
     while (readValidFileHeader(reader, offset, fileHeader)) {
         const UByteArray file = data.mid(offset, uint24ToUint32(fileHeader.Size));
-        if (context.parseFile(file, offset, index) != U_SUCCESS)
+        if (parseFile(context, file, offset, index) != U_SUCCESS)
             addPadding(context.model, offset, file, index);
         offset += (UINT32)file.size();
     }
