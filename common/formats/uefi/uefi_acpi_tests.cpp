@@ -16,11 +16,11 @@
 
 #include "../../../tests/unit/image_helpers.h"
 #include "../../../tests/unit/unit_tests.h"
-#include "../../ffs.h"
 #include "../../ffsparser.h"
 #include "../../treemodel.h"
 #include "../../types.h"
 #include "uefi_acpi.h"
+#include "uefi_file.h"
 
 namespace {
 

@@ -15,7 +15,6 @@
 #include "nvramparser.h"
 
 #include "bytereader.h"
-#include "ffs.h"
 #include "formats/formats.h"
 #include "formats/uefi/uefi_file.h"
 #include "formats/uefi/uefi_section.h"

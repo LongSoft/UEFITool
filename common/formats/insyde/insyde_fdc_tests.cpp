@@ -21,6 +21,8 @@
 #include "../../parserinvariants.h"
 #include "../../treemodel.h"
 #include "../../types.h"
+#include "../uefi/uefi_file.h"
+#include "../uefi/uefi_volume.h"
 #include "insyde_fdc.h"
 
 namespace {

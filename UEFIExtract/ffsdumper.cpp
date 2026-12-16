@@ -13,6 +13,8 @@ WITHOUT WARRANTIES OR REPRESENTATIONS OF ANY KIND, EITHER EXPRESS OR IMPLIED.
 
 #include "ffsdumper.h"
 #include "../common/bytereader.h"
+#include "../common/ffs.h"
+#include "../common/formats/uefi/uefi_section.h"
 #include "../common/records.h"
 #include "../common/utility.h"
 

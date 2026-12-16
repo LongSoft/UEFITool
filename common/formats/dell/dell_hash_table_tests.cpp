@@ -25,6 +25,7 @@
 #include "../../types.h"
 #include "dell_hash_table.h"
 #include "../intel/intel_fit.h"
+#include "../uefi/uefi_file.h"
 
 namespace {
 

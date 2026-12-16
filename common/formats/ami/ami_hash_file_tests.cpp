@@ -18,13 +18,14 @@
 #include "../../../tests/unit/image_helpers.h"
 #include "../../../tests/unit/unit_tests.h"
 #include "../../crypto/sha2.h"
-#include "../../ffs.h"
 #include "../../ffsparser.h"
 #include "../../messagenumbers.h"
 #include "../../parserinvariants.h"
 #include "../../records.h"
 #include "../../treemodel.h"
 #include "../../types.h"
+#include "../uefi/uefi_file.h"
+#include "../uefi/uefi_section.h"
 #include "ami_hash_file.h"
 
 namespace {

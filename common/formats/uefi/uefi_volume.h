@@ -21,6 +21,183 @@
 #include "../../treemodel.h"
 #include "../../ubytearray.h"
 #include "../../ustring.h"
+#include <vector>
+
+#pragma pack(push, 1)
+
+// Firmware block map entry
+// FvBlockMap ends with an entry {0x00000000, 0x00000000}
+typedef struct EFI_FV_BLOCK_MAP_ENTRY_ {
+    UINT32 NumBlocks;
+    UINT32 Length;
+} EFI_FV_BLOCK_MAP_ENTRY;
+
+// Volume header
+typedef struct EFI_FIRMWARE_VOLUME_HEADER_ {
+    UINT8 ZeroVector[16];
+    EFI_GUID FileSystemGuid;
+    UINT64 FvLength;
+    UINT32 Signature;
+    UINT32 Attributes;
+    UINT16 HeaderLength;
+    UINT16 Checksum;
+    UINT16 ExtHeaderOffset; //Reserved in Revision 1
+    UINT8 Reserved;
+    UINT8 Revision;
+    //EFI_FV_BLOCK_MAP_ENTRY FvBlockMap[2];
+} EFI_FIRMWARE_VOLUME_HEADER;
+
+// Standard file system GUIDs
+extern const UByteArray EFI_FIRMWARE_FILE_SYSTEM_GUID; // 7A9354D9-0468-444A-81CE-0BF617D890DF
+
+extern const UByteArray EFI_FIRMWARE_FILE_SYSTEM2_GUID; // 8C8CE578-8A3D-4F1C-9935-896185C32DD3
+
+extern const UByteArray EFI_FIRMWARE_FILE_SYSTEM3_GUID; // 5473C07A-3DCB-4DCA-BD6F-1E9689E7349A
+
+// Vendor-specific file system GUIDs
+extern const UByteArray EFI_APPLE_IMMUTABLE_FV_GUID; // 04ADEEAD-61FF-4D31-B6BA-64F8BF901F5A
+
+extern const UByteArray EFI_APPLE_AUTHENTICATION_FV_GUID; // BD001B8C-6A71-487B-A14F-0C2A2DCF7A5D
+
+extern const UByteArray EFI_APPLE_MICROCODE_VOLUME_GUID; // 153D2197-29BD-44DC-AC59-887F70E41A6B
+
+// An Apple volume without a known name. Apple firmware lists it with its authentication and immutable FFS volumes
+extern const UByteArray EFI_APPLE_E3B980A9_FV_GUID; // E3B980A9-5FE3-48E5-9B92-2798385A9027
+#define EFI_APPLE_MICROCODE_VOLUME_HEADER_SIZE 0x100
+
+extern const UByteArray EFI_APPLE_ROM_INFO_FILE_GUID; // B535ABF6-967D-43F2-B494-A1EB8E21A28E
+
+extern const UByteArray EFI_INTEL_FILE_SYSTEM_GUID; // AD3FFFFF-D28B-44C4-9F13-9EA98A97F9F0
+
+extern const UByteArray EFI_INTEL_FILE_SYSTEM2_GUID; // D6A1CD70-4B33-4994-A6EA-375F2CCC5437
+
+extern const UByteArray EFI_SONY_FILE_SYSTEM_GUID; // 4F494156-AED6-4D64-A537-B8A5557BCEEC
+
+extern const UByteArray EFI_HP_FILE_SYSTEM_GUID; // 372B56DF-CC9F-4817-AB97-0A10A92CEAA5
+
+// Lenovo volumes of IA32 and of x64 DXE drivers, which hold FFSv2 files. Their header checksums are computed with
+// the GUID 7A9354D9 in place of theirs, so they don't add up
+extern const UByteArray EFI_LENOVO_IA32_FILE_SYSTEM_GUID; // 16B45DA2-7D70-4AEA-A58D-760E9ECB841D
+
+extern const UByteArray EFI_LENOVO_X64_FILE_SYSTEM_GUID; // E360BDBA-C3CE-46BE-8F37-B231E5CB9F35
+
+// Vector of volume GUIDs with FFSv2-compatible files
+extern const std::vector<UByteArray> FFSv2Volumes;
+
+// Vector of volume GUIDs with FFSv3-compatible files
+extern const std::vector<UByteArray> FFSv3Volumes;
+
+// Firmware volume signature
+#define EFI_FV_SIGNATURE        0x4856465F // _FVH
+#define EFI_FV_SIGNATURE_OFFSET 0x28
+
+// Firmware volume attributes
+// Revision 1
+#define EFI_FVB_READ_DISABLED_CAP  0x00000001
+#define EFI_FVB_READ_ENABLED_CAP   0x00000002
+#define EFI_FVB_READ_STATUS        0x00000004
+#define EFI_FVB_WRITE_DISABLED_CAP 0x00000008
+#define EFI_FVB_WRITE_ENABLED_CAP  0x00000010
+#define EFI_FVB_WRITE_STATUS       0x00000020
+#define EFI_FVB_LOCK_CAP           0x00000040
+#define EFI_FVB_LOCK_STATUS        0x00000080
+#define EFI_FVB_STICKY_WRITE       0x00000200
+#define EFI_FVB_MEMORY_MAPPED      0x00000400
+#define EFI_FVB_ERASE_POLARITY     0x00000800
+#define EFI_FVB_ALIGNMENT_CAP      0x00008000
+#define EFI_FVB_ALIGNMENT_2        0x00010000
+#define EFI_FVB_ALIGNMENT_4        0x00020000
+#define EFI_FVB_ALIGNMENT_8        0x00040000
+#define EFI_FVB_ALIGNMENT_16       0x00080000
+#define EFI_FVB_ALIGNMENT_32       0x00100000
+#define EFI_FVB_ALIGNMENT_64       0x00200000
+#define EFI_FVB_ALIGNMENT_128      0x00400000
+#define EFI_FVB_ALIGNMENT_256      0x00800000
+#define EFI_FVB_ALIGNMENT_512      0x01000000
+#define EFI_FVB_ALIGNMENT_1K       0x02000000
+#define EFI_FVB_ALIGNMENT_2K       0x04000000
+#define EFI_FVB_ALIGNMENT_4K       0x08000000
+#define EFI_FVB_ALIGNMENT_8K       0x10000000
+#define EFI_FVB_ALIGNMENT_16K      0x20000000
+#define EFI_FVB_ALIGNMENT_32K      0x40000000
+#define EFI_FVB_ALIGNMENT_64K      0x80000000
+// All the alignment bits above, which count only with the alignment capability
+#define EFI_FVB_ALIGNMENT_BITS 0xFFFF0000
+// Revision 2
+#define EFI_FVB2_READ_DISABLED_CAP  0x00000001
+#define EFI_FVB2_READ_ENABLED_CAP   0x00000002
+#define EFI_FVB2_READ_STATUS        0x00000004
+#define EFI_FVB2_WRITE_DISABLED_CAP 0x00000008
+#define EFI_FVB2_WRITE_ENABLED_CAP  0x00000010
+#define EFI_FVB2_WRITE_STATUS       0x00000020
+#define EFI_FVB2_LOCK_CAP           0x00000040
+#define EFI_FVB2_LOCK_STATUS        0x00000080
+#define EFI_FVB2_STICKY_WRITE       0x00000200
+#define EFI_FVB2_MEMORY_MAPPED      0x00000400
+#define EFI_FVB2_ERASE_POLARITY     0x00000800
+#define EFI_FVB2_READ_LOCK_CAP      0x00001000
+#define EFI_FVB2_READ_LOCK_STATUS   0x00002000
+#define EFI_FVB2_WRITE_LOCK_CAP     0x00004000
+#define EFI_FVB2_WRITE_LOCK_STATUS  0x00008000
+#define EFI_FVB2_ALIGNMENT          0x001F0000
+#define EFI_FVB2_ALIGNMENT_1        0x00000000
+#define EFI_FVB2_ALIGNMENT_2        0x00010000
+#define EFI_FVB2_ALIGNMENT_4        0x00020000
+#define EFI_FVB2_ALIGNMENT_8        0x00030000
+#define EFI_FVB2_ALIGNMENT_16       0x00040000
+#define EFI_FVB2_ALIGNMENT_32       0x00050000
+#define EFI_FVB2_ALIGNMENT_64       0x00060000
+#define EFI_FVB2_ALIGNMENT_128      0x00070000
+#define EFI_FVB2_ALIGNMENT_256      0x00080000
+#define EFI_FVB2_ALIGNMENT_512      0x00090000
+#define EFI_FVB2_ALIGNMENT_1K       0x000A0000
+#define EFI_FVB2_ALIGNMENT_2K       0x000B0000
+#define EFI_FVB2_ALIGNMENT_4K       0x000C0000
+#define EFI_FVB2_ALIGNMENT_8K       0x000D0000
+#define EFI_FVB2_ALIGNMENT_16K      0x000E0000
+#define EFI_FVB2_ALIGNMENT_32K      0x000F0000
+#define EFI_FVB2_ALIGNMENT_64K      0x00100000
+#define EFI_FVB2_ALIGNMENT_128K     0x00110000
+#define EFI_FVB2_ALIGNMENT_256K     0x00120000
+#define EFI_FVB2_ALIGNMENT_512K     0x00130000
+#define EFI_FVB2_ALIGNMENT_1M       0x00140000
+#define EFI_FVB2_ALIGNMENT_2M       0x00150000
+#define EFI_FVB2_ALIGNMENT_4M       0x00160000
+#define EFI_FVB2_ALIGNMENT_8M       0x00170000
+#define EFI_FVB2_ALIGNMENT_16M      0x00180000
+#define EFI_FVB2_ALIGNMENT_32M      0x00190000
+#define EFI_FVB2_ALIGNMENT_64M      0x001A0000
+#define EFI_FVB2_ALIGNMENT_128M     0x001B0000
+#define EFI_FVB2_ALIGNMENT_256M     0x001C0000
+#define EFI_FVB2_ALIGNMENT_512M     0x001D0000
+#define EFI_FVB2_ALIGNMENT_1G       0x001E0000
+#define EFI_FVB2_ALIGNMENT_2G       0x001F0000
+#define EFI_FVB2_WEAK_ALIGNMENT     0x80000000
+
+// Extended firmware volume header
+typedef struct EFI_FIRMWARE_VOLUME_EXT_HEADER_ {
+    EFI_GUID FvName;
+    UINT32 ExtHeaderSize;
+} EFI_FIRMWARE_VOLUME_EXT_HEADER;
+
+// The file of the main volume can hold this header, the encrypted data and an ECDSA signature. The size in the
+// header of such a file is the one it had before the encryption, which is smaller
+#define ENCRYPTED_DATA_SIGNATURE      0x534F4942UL // BIOS
+#define ENCRYPTED_DATA_BLOCK_SIZE     16
+#define ENCRYPTED_DATA_SIGNATURE_SIZE 0x48 // Room for the longest signature with a key of 256 bits
+// The signature is a DER sequence of two integers, each with a tag and a length in front
+#define ENCRYPTED_DATA_DER_SEQUENCE         0x30
+#define ENCRYPTED_DATA_DER_INTEGER          0x02
+#define ENCRYPTED_DATA_DER_HEADER_SIZE      2
+#define ENCRYPTED_DATA_DER_INTEGER_MAX_SIZE 33 // Of the first integer
+
+typedef struct ENCRYPTED_DATA_HEADER_ {
+    UINT32 Signature;
+    UINT32 TotalSize; // With this header and the signature
+    UINT8 Unknown[8];
+} ENCRYPTED_DATA_HEADER;
+
+#pragma pack(pop)
 
 struct ParserContext;
 struct RawAreaItem;

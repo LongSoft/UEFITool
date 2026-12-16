@@ -18,6 +18,7 @@
 #include <vector>
 
 #include "../../bytereader.h"
+#include "../../ffs.h"
 #include "../../guiddatabase.h"
 #include "../../iteminfo.h"
 #include "../../messagenumbers.h"
@@ -25,6 +26,7 @@
 #include "../../types.h"
 #include "../../utility.h"
 #include "../formats.h"
+#include "../uefi/uefi_section.h"
 
 struct SoftwareList {
     INSYDE_SOFTWARE_LIST_HEADER header;

@@ -22,6 +22,7 @@
 #include "../../treemodel.h"
 #include "../../types.h"
 #include "../ami/ami_nvar.h"
+#include "../uefi/uefi_file.h"
 #include "dell_dvar.h"
 
 namespace {

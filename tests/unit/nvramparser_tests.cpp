@@ -17,6 +17,8 @@
 
 #include "../../common/ffsparser.h"
 #include "../../common/formats/insyde/insyde_fdc.h"
+#include "../../common/formats/uefi/uefi_file.h"
+#include "../../common/formats/uefi/uefi_volume.h"
 #include "../../common/parserinvariants.h"
 #include "../../common/treemodel.h"
 #include "../../common/types.h"

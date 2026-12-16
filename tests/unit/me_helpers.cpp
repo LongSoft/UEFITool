@@ -18,7 +18,6 @@
 #include "unit_tests.h"
 #include "../../common/crypto/sha2.h"
 #include "../../common/formats/amd/amd_psp_directory.h"
-#include "../../common/ffs.h"
 #include "../../common/ffsparser.h"
 #include "../../common/formats/intel/intel_bpdt.h"
 #include "../../common/formats/intel/intel_cse_extension.h"
@@ -29,6 +28,7 @@
 #include "../../common/formats/intel/intel_me_manifest.h"
 #include "../../common/parserinvariants.h"
 #include "../../common/utility.h"
+#include "../../common/formats/uefi/uefi_file.h"
 
 // An ME region file of 2000h bytes: the ROM bypass vector given, then a partition table of one code partition,
 // FTPR at 1000h and 1000h long, with a header of the length given and a checksum making its bytes add up to 0

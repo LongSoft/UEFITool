@@ -97,6 +97,43 @@
 #include "uefi_file.h"
 #include "uefi_section.h"
 
+// Standard file system GUIDs
+extern const UByteArray EFI_FIRMWARE_FILE_SYSTEM_GUID // 7A9354D9-0468-444A-81CE-0BF617D890DF
+    ("\xD9\x54\x93\x7A\x68\x04\x4A\x44\x81\xCE\x0B\xF6\x17\xD8\x90\xDF", 16);
+extern const UByteArray EFI_FIRMWARE_FILE_SYSTEM2_GUID // 8C8CE578-8A3D-4F1C-9935-896185C32DD3
+    ("\x78\xE5\x8C\x8C\x3D\x8A\x1C\x4F\x99\x35\x89\x61\x85\xC3\x2D\xD3", 16);
+extern const UByteArray EFI_FIRMWARE_FILE_SYSTEM3_GUID // 5473C07A-3DCB-4DCA-BD6F-1E9689E7349A
+    ("\x7A\xC0\x73\x54\xCB\x3D\xCA\x4D\xBD\x6F\x1E\x96\x89\xE7\x34\x9A", 16);
+// Vendor-specific file system GUIDs
+extern const UByteArray EFI_APPLE_IMMUTABLE_FV_GUID // 04ADEEAD-61FF-4D31-B6BA-64F8BF901F5A
+    ("\xAD\xEE\xAD\x04\xFF\x61\x31\x4D\xB6\xBA\x64\xF8\xBF\x90\x1F\x5A", 16);
+extern const UByteArray EFI_APPLE_AUTHENTICATION_FV_GUID // BD001B8C-6A71-487B-A14F-0C2A2DCF7A5D
+    ("\x8C\x1B\x00\xBD\x71\x6A\x7B\x48\xA1\x4F\x0C\x2A\x2D\xCF\x7A\x5D", 16);
+extern const UByteArray EFI_APPLE_MICROCODE_VOLUME_GUID // 153D2197-29BD-44DC-AC59-887F70E41A6B
+    ("\x97\x21\x3D\x15\xBD\x29\xDC\x44\xAC\x59\x88\x7F\x70\xE4\x1A\x6B", 16);
+extern const UByteArray EFI_APPLE_E3B980A9_FV_GUID // E3B980A9-5FE3-48E5-9B92-2798385A9027
+    ("\xA9\x80\xB9\xE3\xE3\x5F\xE5\x48\x9B\x92\x27\x98\x38\x5A\x90\x27", 16);
+extern const UByteArray EFI_APPLE_ROM_INFO_FILE_GUID // B535ABF6-967D-43F2-B494-A1EB8E21A28E
+    ("\xF6\xAB\x35\xB5\x7D\x96\xF2\x43\xB4\x94\xA1\xEB\x8E\x21\xA2\x8E", 16);
+extern const UByteArray EFI_INTEL_FILE_SYSTEM_GUID // AD3FFFFF-D28B-44C4-9F13-9EA98A97F9F0
+    ("\xFF\xFF\x3F\xAD\x8B\xD2\xC4\x44\x9F\x13\x9E\xA9\x8A\x97\xF9\xF0", 16);
+extern const UByteArray EFI_INTEL_FILE_SYSTEM2_GUID // D6A1CD70-4B33-4994-A6EA-375F2CCC5437
+    ("\x70\xCD\xA1\xD6\x33\x4B\x94\x49\xA6\xEA\x37\x5F\x2C\xCC\x54\x37", 16);
+extern const UByteArray EFI_SONY_FILE_SYSTEM_GUID // 4F494156-AED6-4D64-A537-B8A5557BCEEC
+    ("\x56\x41\x49\x4F\xD6\xAE\x64\x4D\xA5\x37\xB8\xA5\x55\x7B\xCE\xEC", 16);
+extern const UByteArray EFI_HP_FILE_SYSTEM_GUID // 372B56DF-CC9F-4817-AB97-0A10A92CEAA5
+    ("\xDF\x56\x2B\x37\x9F\xCC\x17\x48\xAB\x97\x0A\x10\xA9\x2C\xEA\xA5", 16);
+extern const UByteArray EFI_LENOVO_IA32_FILE_SYSTEM_GUID // 16B45DA2-7D70-4AEA-A58D-760E9ECB841D
+    ("\xA2\x5D\xB4\x16\x70\x7D\xEA\x4A\xA5\x8D\x76\x0E\x9E\xCB\x84\x1D", 16);
+extern const UByteArray EFI_LENOVO_X64_FILE_SYSTEM_GUID // E360BDBA-C3CE-46BE-8F37-B231E5CB9F35
+    ("\xBA\xBD\x60\xE3\xCE\xC3\xBE\x46\x8F\x37\xB2\x31\xE5\xCB\x9F\x35", 16);
+const std::vector<UByteArray>
+    FFSv2Volumes({ EFI_FIRMWARE_FILE_SYSTEM_GUID, EFI_FIRMWARE_FILE_SYSTEM2_GUID, EFI_APPLE_AUTHENTICATION_FV_GUID,
+                   EFI_APPLE_IMMUTABLE_FV_GUID, EFI_APPLE_E3B980A9_FV_GUID, EFI_INTEL_FILE_SYSTEM_GUID,
+                   EFI_INTEL_FILE_SYSTEM2_GUID, EFI_SONY_FILE_SYSTEM_GUID, EFI_HP_FILE_SYSTEM_GUID,
+                   EFI_LENOVO_IA32_FILE_SYSTEM_GUID, EFI_LENOVO_X64_FILE_SYSTEM_GUID });
+const std::vector<UByteArray> FFSv3Volumes({ EFI_FIRMWARE_FILE_SYSTEM3_GUID });
+
 // The facts of the nearest volume at or above an item, which the files and sections in it follow: FFS version,
 // erase polarity and alignment. Files the brute-force search found outside volumes have their run's instead,
 // and outside both there are none, and the callers keep their defaults

@@ -20,11 +20,11 @@
 
 #include "../../bytereader.h"
 #include "../../crypto/sha2.h"
-#include "../../ffs.h"
 #include "../../iteminfo.h"
 #include "../../messagenumbers.h"
 #include "../../parsercontext.h"
 #include "../../utility.h"
+#include "../uefi/uefi_section.h"
 #include "intel_cpd.h"
 #include "intel_me_manifest.h"
 

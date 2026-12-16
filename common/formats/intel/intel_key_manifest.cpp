@@ -16,12 +16,12 @@
 #include "intel_key_manifest.h"
 
 #include "../../bytereader.h"
-#include "../../ffs.h"
 #include "../../iteminfo.h"
 #include "../../parsercontext.h"
 #include "../../types.h"
 #include "../../utility.h"
 #include "../formats.h"
+#include "../uefi/uefi_file.h"
 
 static bool readHash(const ByteReader & reader, const UINT64 offset, const UINT16 size, UByteArray & hash)
 {

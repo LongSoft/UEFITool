@@ -17,6 +17,8 @@ WITHOUT WARRANTIES OR REPRESENTATIONS OF ANY KIND, EITHER EXPRESS OR IMPLIED.
 #include "../../tests/unit/image_helpers.h"
 #include "../../tests/unit/unit_tests.h"
 #include "../ffsparser.h"
+#include "../formats/uefi/uefi_file.h"
+#include "../formats/uefi/uefi_section.h"
 #include "../parserinvariants.h"
 #include "intel_split_code.h"
 

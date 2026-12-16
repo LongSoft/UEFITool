@@ -19,7 +19,6 @@ WITHWARRANTIES OR REPRESENTATIONS OF ANY KIND, EITHER EXPRESS OR IMPLIED.
 #include "basetypes.h"
 #include "ustring.h"
 #include "ffsparser.h"
-#include "ffs.h"
 #include "utility.h"
 
 struct OperatorLessForGuids {

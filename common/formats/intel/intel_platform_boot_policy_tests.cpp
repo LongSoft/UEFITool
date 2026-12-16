@@ -24,6 +24,7 @@
 #include "../../treemodel.h"
 #include "../../types.h"
 #include "../../utility.h"
+#include "../uefi/uefi_file.h"
 #include "intel_platform_boot_policy.h"
 
 namespace {

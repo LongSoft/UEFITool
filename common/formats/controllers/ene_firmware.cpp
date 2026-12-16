@@ -18,11 +18,11 @@
 #include <vector>
 
 #include "../../bytereader.h"
-#include "../../ffs.h"
 #include "../../messagenumbers.h"
 #include "../../parsercontext.h"
 #include "../../types.h"
 #include "../../utility.h"
+#include "../ami/ami_capsule_header.h"
 #include "../formats.h"
 #include "controller_firmware.h"
 

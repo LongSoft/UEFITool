@@ -26,6 +26,9 @@ struct RawAreaSearch;
 // Make sure we use right packing rules
 #pragma pack(push, 1)
 
+// File with the end of the flash in HP's backup of the boot block
+extern const UByteArray HP_BOOT_BLOCK_BIOS_FILE_GUID; // 6C2625BF-FCEF-4F5E-A3A0-7AB20086C4FB
+
 // This header, then files that follow each other without alignment, an LZMA stream, or nothing. The same letters
 // also stand alone as a mark, so the content has to prove the header
 #define HP_BOOT_BLOCK_VALUE        0x42564624UL // $FVB, the start of the first marker

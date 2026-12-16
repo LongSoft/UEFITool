@@ -19,13 +19,14 @@
 #include "../../../tests/unit/unit_tests.h"
 #include "../amd/amd_efs.h"
 #include "../amd/amd_psp_directory.h"
-#include "../../ffs.h"
 #include "../../ffsparser.h"
 #include "../../parserinvariants.h"
 #include "../../treemodel.h"
 #include "../../types.h"
 #include "hp_boot_block.h"
 #include "../intel/intel_fit.h"
+#include "../uefi/uefi_file.h"
+#include "../uefi/uefi_section.h"
 
 namespace {
 

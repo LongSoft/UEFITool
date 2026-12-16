@@ -17,13 +17,13 @@
 #include <vector>
 
 #include "../../bytereader.h"
-#include "../../ffs.h"
 #include "../../iteminfo.h"
 #include "../../messagenumbers.h"
 #include "../../parsercontext.h"
 #include "../../types.h"
 #include "../../utility.h"
 #include "../formats.h"
+#include "../uefi/uefi_volume.h"
 
 #define MAX_LISTED_PROCESSORS 16 // Real updates name a few more processors, a crafted one can name a million
 

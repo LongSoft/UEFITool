@@ -20,6 +20,7 @@
 #include "../common/crypto/sha1.h"
 #include "../common/crypto/sha2.h"
 #include "../common/crypto/sm3.h"
+#include "../common/formats/uefi/uefi_section.h"
 
 #if QT_VERSION_MAJOR >= 6
 #include <QStyleHints>

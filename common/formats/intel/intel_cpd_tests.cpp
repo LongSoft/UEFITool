@@ -21,7 +21,6 @@
 #include "../../../tests/unit/unit_tests.h"
 #include "../../bytereader.h"
 #include "../../crypto/sha2.h"
-#include "../../ffs.h"
 #include "../../ffsparser.h"
 #include "../../messagenumbers.h"
 #include "../../parserinvariants.h"

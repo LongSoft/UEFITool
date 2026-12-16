@@ -23,6 +23,8 @@
 #include "../../iteminfo.h"
 #include "../../records.h"
 #include "../../utility.h"
+#include "uefi_section.h"
+#include "uefi_volume.h"
 
 // A67DF1FA-8DE8-4E98-AF09-4BDF2EFFBC7C
 static const UByteArray VOLUME_NAME_GUID("\xFA\xF1\x7D\xA6\xE8\x8D\x98\x4E\xAF\x09\x4B\xDF\x2E\xFF\xBC\x7C", 16);

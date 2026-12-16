@@ -17,11 +17,11 @@
 #include <cstring>
 
 #include "../../basetypes.h"
-#include "../../ffs.h"
 #include "../../iteminfo.h"
 #include "../../parsercontext.h"
 #include "../../types.h"
 #include "../../utility.h"
+#include "../uefi/uefi_file.h"
 
 // The size of the updates of the families whose headers give none, by the byte of the processor signature that
 // holds the extended family and model. The first range that holds the byte counts, and the third one takes in the

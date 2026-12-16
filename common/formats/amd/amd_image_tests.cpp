@@ -25,7 +25,6 @@
 #include "../../compression/tiano.h"
 #include "../../crypto/sha2.h"
 #include "../../crypto/sm3.h"
-#include "../../ffs.h"
 #include "../../ffsparser.h"
 #include "../../ffsreport.h"
 #include "../../formats/amd/amd_efs.h"
@@ -47,6 +46,8 @@
 #include "../../types.h"
 #include "../../utility.h"
 #include "amd_image.h"
+#include "../uefi/uefi_file.h"
+#include "../uefi/uefi_section.h"
 
 namespace {
 

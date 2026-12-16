@@ -22,6 +22,9 @@
 #include "../../ubytearray.h"
 #include "../../ustring.h"
 
+// File with the RSA-2048 public key of HP's signatures, big-endian
+extern const UByteArray HP_PUBLIC_KEY_FILE_GUID; // D1500A61-B121-4468-819C-FA54D7513E51
+
 struct ParserContext;
 
 // The signatures are RSA-2048 ones, and real images hold the file with the key once or twice

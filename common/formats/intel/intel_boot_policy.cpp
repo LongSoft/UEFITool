@@ -18,12 +18,12 @@
 #include <algorithm>
 
 #include "../../bytereader.h"
-#include "../../ffs.h"
 #include "../../iteminfo.h"
 #include "../../parsercontext.h"
 #include "../../types.h"
 #include "../../utility.h"
 #include "../formats.h"
+#include "../uefi/uefi_file.h"
 
 struct PolicyHash {
     UINT16 algorithm;

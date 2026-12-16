@@ -30,6 +30,7 @@
 #include "../../utility.h"
 #include "../formats.h"
 #include "../hp/hp_rom_layout.h"
+#include "../uefi/uefi_file.h"
 #include "amd_efs.h"
 #include "amd_psp_directory.h"
 #include "amd_psp_file.h"

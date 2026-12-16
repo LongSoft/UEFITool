@@ -17,7 +17,6 @@
 #include <vector>
 
 #include "../../bytereader.h"
-#include "../../ffs.h"
 #include "../../iteminfo.h"
 #include "../../parsercontext.h"
 #include "../../peimage.h"
@@ -29,6 +28,7 @@
 #include "../misc/pictures.h"
 #include "../msi/msi_data.h"
 #include "uefi_build_path.h"
+#include "uefi_file.h"
 #include "uefi_option_rom.h"
 #include "uefi_trusted_key_hash.h"
 

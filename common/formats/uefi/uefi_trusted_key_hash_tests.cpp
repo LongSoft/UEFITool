@@ -25,6 +25,8 @@
 #include "../../treemodel.h"
 #include "../../types.h"
 #include "../../utility.h"
+#include "uefi_file.h"
+#include "uefi_section.h"
 #include "uefi_trusted_key_hash.h"
 
 namespace {

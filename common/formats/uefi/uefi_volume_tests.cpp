@@ -25,6 +25,7 @@
 #include "../../treemodel.h"
 #include "../../types.h"
 #include "../../utility.h"
+#include "uefi_file.h"
 #include "uefi_volume.h"
 #include "uefi_vss.h"
 

@@ -17,11 +17,12 @@
 
 #include "../../../tests/unit/image_helpers.h"
 #include "../../../tests/unit/unit_tests.h"
-#include "../../ffs.h"
 #include "../../ffsparser.h"
 #include "../../parserinvariants.h"
 #include "../../treemodel.h"
 #include "../../types.h"
+#include "../uefi/uefi_file.h"
+#include "../uefi/uefi_section.h"
 #include "intel_fsp_info.h"
 
 namespace {

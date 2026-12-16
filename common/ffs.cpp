@@ -13,6 +13,8 @@
 #include <cstdio>
 
 #include "ffs.h"
+#include "formats/uefi/uefi_file.h"
+#include "formats/uefi/uefi_section.h"
 #include "guiddatabase.h"
 #include "ubytearray.h"
 #include "utility.h"
@@ -20,115 +22,7 @@
 //
 // GUIDs mentioned in by ffs.h
 //
-// Standard FMP capsule GUID
-extern const UByteArray EFI_FMP_CAPSULE_GUID // 6DCBD5ED-E82D-4C44-BDA1-7194199AD92A
-    ("\xED\xD5\xCB\x6D\x2D\xE8\x44\x4C\xBD\xA1\x71\x94\x19\x9A\xD9\x2A", 16);
-// Standard EFI capsule GUID
-extern const UByteArray EFI_CAPSULE_GUID // 3B6686BD-0D76-4030-B70E-B5519E2FC5A0
-    ("\xBD\x86\x66\x3B\x76\x0D\x30\x40\xB7\x0E\xB5\x51\x9E\x2F\xC5\xA0", 16);
-// Intel capsule GUID
-extern const UByteArray INTEL_CAPSULE_GUID // 539182B9-ABB5-4391-B69A-E3A943F72FCC
-    ("\xB9\x82\x91\x53\xB5\xAB\x91\x43\xB6\x9A\xE3\xA9\x43\xF7\x2F\xCC", 16);
-// Lenovo capsule GUID
-extern const UByteArray LENOVO_CAPSULE_GUID // E20BAFD3-9914-4F4F-9537-3129E090EB3C
-    ("\xD3\xAF\x0B\xE2\x14\x99\x4F\x4F\x95\x37\x31\x29\xE0\x90\xEB\x3C", 16);
-// Another Lenovo capsule GUID
-extern const UByteArray LENOVO2_CAPSULE_GUID // 25B5FE76-8243-4A5C-A9BD-7EE3246198B5
-    ("\x76\xFE\xB5\x25\x43\x82\x5C\x4A\xA9\xBD\x7E\xE3\x24\x61\x98\xB5", 16);
-// Toshiba capsule GUID
-extern const UByteArray TOSHIBA_CAPSULE_GUID // 3BE07062-1D51-45D2-832B-F093257ED461
-    ("\x62\x70\xE0\x3B\x51\x1D\xD2\x45\x83\x2B\xF0\x93\x25\x7E\xD4\x61", 16);
-// AMI Aptio signed extended capsule GUID
-extern const UByteArray APTIO_SIGNED_CAPSULE_GUID // 4A3CA68B-7723-48FB-803D-578CC1FEC44D
-    ("\x8B\xA6\x3C\x4A\x23\x77\xFB\x48\x80\x3D\x57\x8C\xC1\xFE\xC4\x4D", 16);
-// AMI Aptio unsigned extended capsule GUID
-extern const UByteArray APTIO_UNSIGNED_CAPSULE_GUID // 14EEBB90-890A-43DB-AED1-5D3C4588A418
-    ("\x90\xBB\xEE\x14\x0A\x89\xDB\x43\xAE\xD1\x5D\x3C\x45\x88\xA4\x18", 16);
-// AMI firmware key file GUID
-extern const UByteArray AMI_FW_KEY_FILE_GUID // 3FEEC852-F14C-4E7F-97FD-4C3A8C5BBECC
-    ("\x52\xC8\xEE\x3F\x4C\xF1\x7F\x4E\x97\xFD\x4C\x3A\x8C\x5B\xBE\xCC", 16);
 
-extern const UByteArray MSI_FW_CAPSULE_HEADER_FILE_GUID // 414D94AD-998D-47D2-BFCD-4E882241DE32
-    ("\xAD\x94\x4D\x41\x8D\x99\xD2\x47\xBF\xCD\x4E\x88\x22\x41\xDE\x32", 16);
-// Standard file system GUIDs
-extern const UByteArray EFI_FIRMWARE_FILE_SYSTEM_GUID // 7A9354D9-0468-444A-81CE-0BF617D890DF
-    ("\xD9\x54\x93\x7A\x68\x04\x4A\x44\x81\xCE\x0B\xF6\x17\xD8\x90\xDF", 16);
-extern const UByteArray EFI_FIRMWARE_FILE_SYSTEM2_GUID // 8C8CE578-8A3D-4F1C-9935-896185C32DD3
-    ("\x78\xE5\x8C\x8C\x3D\x8A\x1C\x4F\x99\x35\x89\x61\x85\xC3\x2D\xD3", 16);
-extern const UByteArray EFI_FIRMWARE_FILE_SYSTEM3_GUID // 5473C07A-3DCB-4DCA-BD6F-1E9689E7349A
-    ("\x7A\xC0\x73\x54\xCB\x3D\xCA\x4D\xBD\x6F\x1E\x96\x89\xE7\x34\x9A", 16);
-// Vendor-specific file system GUIDs
-extern const UByteArray EFI_APPLE_IMMUTABLE_FV_GUID // 04ADEEAD-61FF-4D31-B6BA-64F8BF901F5A
-    ("\xAD\xEE\xAD\x04\xFF\x61\x31\x4D\xB6\xBA\x64\xF8\xBF\x90\x1F\x5A", 16);
-extern const UByteArray EFI_APPLE_AUTHENTICATION_FV_GUID // BD001B8C-6A71-487B-A14F-0C2A2DCF7A5D
-    ("\x8C\x1B\x00\xBD\x71\x6A\x7B\x48\xA1\x4F\x0C\x2A\x2D\xCF\x7A\x5D", 16);
-extern const UByteArray EFI_APPLE_MICROCODE_VOLUME_GUID // 153D2197-29BD-44DC-AC59-887F70E41A6B
-    ("\x97\x21\x3D\x15\xBD\x29\xDC\x44\xAC\x59\x88\x7F\x70\xE4\x1A\x6B", 16);
-extern const UByteArray EFI_APPLE_E3B980A9_FV_GUID // E3B980A9-5FE3-48E5-9B92-2798385A9027
-    ("\xA9\x80\xB9\xE3\xE3\x5F\xE5\x48\x9B\x92\x27\x98\x38\x5A\x90\x27", 16);
-extern const UByteArray EFI_APPLE_ROM_INFO_FILE_GUID // B535ABF6-967D-43F2-B494-A1EB8E21A28E
-    ("\xF6\xAB\x35\xB5\x7D\x96\xF2\x43\xB4\x94\xA1\xEB\x8E\x21\xA2\x8E", 16);
-extern const UByteArray EFI_INTEL_FILE_SYSTEM_GUID // AD3FFFFF-D28B-44C4-9F13-9EA98A97F9F0
-    ("\xFF\xFF\x3F\xAD\x8B\xD2\xC4\x44\x9F\x13\x9E\xA9\x8A\x97\xF9\xF0", 16);
-extern const UByteArray EFI_INTEL_FILE_SYSTEM2_GUID // D6A1CD70-4B33-4994-A6EA-375F2CCC5437
-    ("\x70\xCD\xA1\xD6\x33\x4B\x94\x49\xA6\xEA\x37\x5F\x2C\xCC\x54\x37", 16);
-extern const UByteArray EFI_SONY_FILE_SYSTEM_GUID // 4F494156-AED6-4D64-A537-B8A5557BCEEC
-    ("\x56\x41\x49\x4F\xD6\xAE\x64\x4D\xA5\x37\xB8\xA5\x55\x7B\xCE\xEC", 16);
-extern const UByteArray EFI_HP_FILE_SYSTEM_GUID // 372B56DF-CC9F-4817-AB97-0A10A92CEAA5
-    ("\xDF\x56\x2B\x37\x9F\xCC\x17\x48\xAB\x97\x0A\x10\xA9\x2C\xEA\xA5", 16);
-extern const UByteArray EFI_LENOVO_IA32_FILE_SYSTEM_GUID // 16B45DA2-7D70-4AEA-A58D-760E9ECB841D
-    ("\xA2\x5D\xB4\x16\x70\x7D\xEA\x4A\xA5\x8D\x76\x0E\x9E\xCB\x84\x1D", 16);
-extern const UByteArray EFI_LENOVO_X64_FILE_SYSTEM_GUID // E360BDBA-C3CE-46BE-8F37-B231E5CB9F35
-    ("\xBA\xBD\x60\xE3\xCE\xC3\xBE\x46\x8F\x37\xB2\x31\xE5\xCB\x9F\x35", 16);
-// PEI apriori file
-extern const UByteArray EFI_PEI_APRIORI_FILE_GUID // 1B45CC0A-156A-428A-AF62-49864DA0E6E6
-    ("\x0A\xCC\x45\x1B\x6A\x15\x8A\x42\xAF\x62\x49\x86\x4D\xA0\xE6\xE6", 16);
-// DXE apriori file
-extern const UByteArray EFI_DXE_APRIORI_FILE_GUID // FC510EE7-FFDC-11D4-BD41-0080C73C8881
-    ("\xE7\x0E\x51\xFC\xDC\xFF\xD4\x11\xBD\x41\x00\x80\xC7\x3C\x88\x81", 16);
-// Volume top file
-extern const UByteArray EFI_FFS_VOLUME_TOP_FILE_GUID // 1BA0062E-C779-4582-8566-336AE8F78F09
-    ("\x2E\x06\xA0\x1B\x79\xC7\x82\x45\x85\x66\x33\x6A\xE8\xF7\x8F\x09", 16);
-// Padding file GUID
-extern const UByteArray EFI_FFS_PAD_FILE_GUID // E4536585-7909-4A60-B5C6-ECDEA6EBFB5
-    ("\x85\x65\x53\xE4\x09\x79\x60\x4A\xB5\xC6\xEC\xDE\xA6\xEB\xFB\x54", 16);
-// AMI DXE core file
-extern const UByteArray AMI_CORE_DXE_GUID // 5AE3F37E-4EAE-41AE-8240-35465B5E81EB
-    ("\x7E\xF3\xE3\x5A\xAE\x4E\xAE\x41\x82\x40\x35\x46\x5B\x5E\x81\xEB", 16);
-// EDK2 DXE core file
-extern const UByteArray EFI_DXE_CORE_GUID // D6A2CB7F-6A18-4E2F-B43B-9920A733700A
-    ("\x7F\xCB\xA2\xD6\x18\x6A\x2F\x4E\xB4\x3B\x99\x20\xA7\x33\x70\x0A", 16);
-// AMD compressed raw file
-extern const UByteArray AMD_COMPRESSED_RAW_FILE_GUID // 20BC8AC9-94D1-4208-AB28-5D673FD73487
-    ("\xC9\x8A\xBC\x20\xD1\x94\x08\x42\xAB\x28\x5D\x67\x3F\xD7\x34\x87", 16);
-
-// TE/PE files containing AMD microcode
-extern const UByteArray AMD_MICROCODE_FILE_GUID // DE3E049C-A218-4891-8658-5FC0FA84C788
-    ("\x9C\x04\x3E\xDE\x18\xA2\x91\x48\x86\x58\x5F\xC0\xFA\x84\xC7\x88", 16);
-
-// GUIDs of GUID-defined sections
-extern const UByteArray EFI_GUIDED_SECTION_CRC32 // FC1BCDB0-7D31-49AA-936A-A4600D9DD083
-    ("\xB0\xCD\x1B\xFC\x31\x7D\xAA\x49\x93\x6A\xA4\x60\x0D\x9D\xD0\x83", 16);
-extern const UByteArray EFI_GUIDED_SECTION_TIANO // A31280AD-481E-41B6-95E8-127F4C984779
-    ("\xAD\x80\x12\xA3\x1E\x48\xB6\x41\x95\xE8\x12\x7F\x4C\x98\x47\x79", 16);
-extern const UByteArray EFI_GUIDED_SECTION_LZMA // EE4E5898-3914-4259-9D6E-DC7BD79403CF
-    ("\x98\x58\x4E\xEE\x14\x39\x59\x42\x9D\x6E\xDC\x7B\xD7\x94\x03\xCF", 16);
-extern const UByteArray EFI_GUIDED_SECTION_LZMA_HP // 0ED85E23-F253-413F-A03C-901987B04397
-    ("\x23\x5E\xD8\x0E\x53\xF2\x3F\x41\xA0\x3C\x90\x19\x87\xB0\x43\x97", 16);
-extern const UByteArray EFI_GUIDED_SECTION_LZMA_MS // BD9921EA-ED91-404A-8B2F-B4D724747C8C
-    ("\xEA\x21\x99\xBD\x91\xED\x4A\x40\x8B\x2F\xB4\xD7\x24\x74\x7C\x8C", 16);
-extern const UByteArray EFI_GUIDED_SECTION_LZMAF86 // D42AE6BD-1352-4BFB-909A-CA72A6EAE889
-    ("\xBD\xE6\x2A\xD4\x52\x13\xFB\x4B\x90\x9A\xCA\x72\xA6\xEA\xE8\x89", 16);
-extern const UByteArray EFI_GUIDED_SECTION_GZIP // 1D301FE9-BE79-4353-91C2-D23BC959AE0C
-    ("\xE9\x1F\x30\x1D\x79\xBE\x53\x43\x91\xC2\xD2\x3B\xC9\x59\xAE\x0C", 16);
-extern const UByteArray EFI_GUIDED_SECTION_ZLIB_AMD // CE3233F5-2CD6-4D87-9152-4A238BB6D1C4
-    ("\xF5\x33\x32\xCE\xD6\x2C\x87\x4D\x91\x52\x4A\x23\x8B\xB6\xD1\xC4", 16);
-extern const UByteArray EFI_GUIDED_SECTION_ZLIB_AMD2 // 991EFAC0-E260-416B-A4B8-3B153072B804
-    ("\xC0\xFA\x1E\x99\x60\xE2\x6B\x41\xA4\xB8\x3B\x15\x30\x72\xB8\x04", 16);
-extern const UByteArray EFI_GUIDED_SECTION_BROTLI // 3D532050-5CDA-4FD0-879E-0F7F630D5AFB
-    ("\x50\x20\x53\x3d\xDA\x5C\xD0\x4F\x87\x9E\x0F\x7F\x63\x0D\x5A\xFB", 16);
-extern const UByteArray EFI_FIRMWARE_CONTENTS_SIGNED_GUID // 0F9D89E8-9259-4F76-A5AF-0C89E34023DF
-    ("\xE8\x89\x9D\x0F\x59\x92\x76\x4F\xA5\xAF\x0C\x89\xE3\x40\x23\xDF", 16);
 extern const UByteArray EFI_CERT_TYPE_RSA2048_SHA256_GUID // A7717414-C616-4977-9420-844712A735BF
     ("\x14\x74\x71\xA7\x16\xC6\x77\x49\x94\x20\x84\x47\x12\xA7\x35\xBF");
 extern const UByteArray EFI_CERT_TYPE_RSA3072_SHA384_GUID // 2F1D5145-AC95-4706-95DD-05B76E0AF02C
@@ -140,68 +34,6 @@ extern const UByteArray EFI_CERT_TYPE_PKCS7_GUID // 4AAFD29D-68DF-49EE-8AA9-347D
 extern const UByteArray EFI_HASH_ALGORITHM_SHA256_GUID // 51AA59DE-FDF2-4EA3-BC63-875FB7842EE9
     ("\xde\x59\xAA\x51\xF2\xFD\xA3\x4E\xBC\x63\x87\x5F\xB7\x84\x2E\xE9");
 
-// HP ROM layout file
-extern const UByteArray HP_ROM_LAYOUT_FILE_GUID // A2C45DA7-D068-48F7-8916-8D0573E7D850
-    ("\xA7\x5D\xC4\xA2\x68\xD0\xF7\x48\x89\x16\x8D\x05\x73\xE7\xD8\x50", 16);
-
-// File with the end of the flash in HP's backup of the boot block
-extern const UByteArray HP_BOOT_BLOCK_BIOS_FILE_GUID // 6C2625BF-FCEF-4F5E-A3A0-7AB20086C4FB
-    ("\xBF\x25\x26\x6C\xEF\xFC\x5E\x4F\xA3\xA0\x7A\xB2\x00\x86\xC4\xFB", 16);
-
-// File with the RSA-2048 public key of HP's signatures
-extern const UByteArray HP_PUBLIC_KEY_FILE_GUID // D1500A61-B121-4468-819C-FA54D7513E51
-    ("\x61\x0A\x50\xD1\x21\xB1\x68\x44\x81\x9C\xFA\x54\xD7\x51\x3E\x51", 16);
-
-// Dell's volume of hash tables
-extern const UByteArray DELL_HASH_TABLE_VOLUME_GUID // 41218296-CE80-41FC-BDF3-001CBD0395C7
-    ("\x96\x82\x21\x41\x80\xCE\xFC\x41\xBD\xF3\x00\x1C\xBD\x03\x95\xC7", 16);
-
-// AMI ROM Hole files
-extern const UByteArray AMI_ROM_HOLE_FILE_GUID_0 // 05CA01FC-0FC1-11DC-9011-00173153EBA8
-    ("\xFC\x01\xCA\x05\xC1\x0F\xDC\x11\x90\x11\x00\x17\x31\x53\xEB\xA8", 16);
-extern const UByteArray AMI_ROM_HOLE_FILE_GUID_1 // 05CA01FD-0FC1-11DC-9011-00173153EBA8
-    ("\xFD\x01\xCA\x05\xC1\x0F\xDC\x11\x90\x11\x00\x17\x31\x53\xEB\xA8", 16);
-extern const UByteArray AMI_ROM_HOLE_FILE_GUID_2 // 05CA01FE-0FC1-11DC-9011-00173153EBA8
-    ("\xFE\x01\xCA\x05\xC1\x0F\xDC\x11\x90\x11\x00\x17\x31\x53\xEB\xA8", 16);
-extern const UByteArray AMI_ROM_HOLE_FILE_GUID_3 // 05CA01FF-0FC1-11DC-9011-00173153EBA8
-    ("\xFF\x01\xCA\x05\xC1\x0F\xDC\x11\x90\x11\x00\x17\x31\x53\xEB\xA8", 16);
-extern const UByteArray AMI_ROM_HOLE_FILE_GUID_4 // 05CA0200-0FC1-11DC-9011-00173153EBA8
-    ("\x00\x02\xCA\x05\xC1\x0F\xDC\x11\x90\x11\x00\x17\x31\x53\xEB\xA8", 16);
-extern const UByteArray AMI_ROM_HOLE_FILE_GUID_5 // 05CA0201-0FC1-11DC-9011-00173153EBA8
-    ("\x01\x02\xCA\x05\xC1\x0F\xDC\x11\x90\x11\x00\x17\x31\x53\xEB\xA8", 16);
-extern const UByteArray AMI_ROM_HOLE_FILE_GUID_6 // 05CA0202-0FC1-11DC-9011-00173153EBA8
-    ("\x02\x02\xCA\x05\xC1\x0F\xDC\x11\x90\x11\x00\x17\x31\x53\xEB\xA8", 16);
-extern const UByteArray AMI_ROM_HOLE_FILE_GUID_7 // 05CA0203-0FC1-11DC-9011-00173153EBA8
-    ("\x03\x02\xCA\x05\xC1\x0F\xDC\x11\x90\x11\x00\x17\x31\x53\xEB\xA8", 16);
-extern const UByteArray AMI_ROM_HOLE_FILE_GUID_8 // 05CA0204-0FC1-11DC-9011-00173153EBA8
-    ("\x04\x02\xCA\x05\xC1\x0F\xDC\x11\x90\x11\x00\x17\x31\x53\xEB\xA8", 16);
-extern const UByteArray AMI_ROM_HOLE_FILE_GUID_9 // 05CA0205-0FC1-11DC-9011-00173153EBA8
-    ("\x05\x02\xCA\x05\xC1\x0F\xDC\x11\x90\x11\x00\x17\x31\x53\xEB\xA8", 16);
-extern const UByteArray AMI_ROM_HOLE_FILE_GUID_10 // 05CA0206-0FC1-11DC-9011-00173153EBA8
-    ("\x06\x02\xCA\x05\xC1\x0F\xDC\x11\x90\x11\x00\x17\x31\x53\xEB\xA8", 16);
-extern const UByteArray AMI_ROM_HOLE_FILE_GUID_11 // 05CA0207-0FC1-11DC-9011-00173153EBA8
-    ("\x07\x02\xCA\x05\xC1\x0F\xDC\x11\x90\x11\x00\x17\x31\x53\xEB\xA8", 16);
-extern const UByteArray AMI_ROM_HOLE_FILE_GUID_12 // 05CA0208-0FC1-11DC-9011-00173153EBA8
-    ("\x08\x02\xCA\x05\xC1\x0F\xDC\x11\x90\x11\x00\x17\x31\x53\xEB\xA8", 16);
-extern const UByteArray AMI_ROM_HOLE_FILE_GUID_13 // 05CA0209-0FC1-11DC-9011-00173153EBA8
-    ("\x09\x02\xCA\x05\xC1\x0F\xDC\x11\x90\x11\x00\x17\x31\x53\xEB\xA8", 16);
-extern const UByteArray AMI_ROM_HOLE_FILE_GUID_14 // 05CA020A-0FC1-11DC-9011-00173153EBA8
-    ("\x0A\x02\xCA\x05\xC1\x0F\xDC\x11\x90\x11\x00\x17\x31\x53\xEB\xA8", 16);
-extern const UByteArray AMI_ROM_HOLE_FILE_GUID_15 // 05CA020B-0FC1-11DC-9011-00173153EBA8
-    ("\x0B\x02\xCA\x05\xC1\x0F\xDC\x11\x90\x11\x00\x17\x31\x53\xEB\xA8", 16);
-
-const std::vector<UByteArray>
-    FFSv2Volumes({ EFI_FIRMWARE_FILE_SYSTEM_GUID, EFI_FIRMWARE_FILE_SYSTEM2_GUID, EFI_APPLE_AUTHENTICATION_FV_GUID,
-                   EFI_APPLE_IMMUTABLE_FV_GUID, EFI_APPLE_E3B980A9_FV_GUID, EFI_INTEL_FILE_SYSTEM_GUID,
-                   EFI_INTEL_FILE_SYSTEM2_GUID, EFI_SONY_FILE_SYSTEM_GUID, EFI_HP_FILE_SYSTEM_GUID,
-                   EFI_LENOVO_IA32_FILE_SYSTEM_GUID, EFI_LENOVO_X64_FILE_SYSTEM_GUID });
-
-const std::vector<UByteArray> FFSv3Volumes({ EFI_FIRMWARE_FILE_SYSTEM3_GUID });
-
-const UINT8 ffsAlignmentTable[] = { 0, 4, 7, 9, 10, 12, 15, 16 };
-
-const UINT8 ffsAlignment2Table[] = { 17, 18, 19, 20, 21, 22, 23, 24 };
-
 VOID uint32ToUint24(UINT32 size, UINT8* ffsSize)
 {
     ffsSize[2] = (UINT8)((size) >> 16U);
@@ -212,30 +44,6 @@ VOID uint32ToUint24(UINT32 size, UINT8* ffsSize)
 UINT32 uint24ToUint32(const UINT8* ffsSize)
 {
     return (UINT32)ffsSize[0] + ((UINT32)ffsSize[1] << 8U) + ((UINT32)ffsSize[2] << 16U);
-}
-
-// Reads the header of a file that fits into the data and has a right header checksum
-bool readValidFileHeader(const ByteReader & reader, const UINT64 offset, EFI_FFS_FILE_HEADER & header)
-{
-    if (!reader.read(offset, header))
-        return false;
-    const UINT32 fileSize = uint24ToUint32(header.Size);
-    if (fileSize < sizeof(header) || !reader.fits(offset, fileSize))
-        return false;
-    // The checksum leaves out the one of the body and the state
-    EFI_FFS_FILE_HEADER summed = header;
-    summed.IntegrityCheck.Checksum.File = 0;
-    summed.State = 0;
-    return calculateSum8(reinterpret_cast<const UINT8*>(&summed), sizeof(summed)) == 0;
-}
-
-bool isBodyOfRawFile(const ByteReader & reader, const UINT32 offset, const UINT32 size)
-{
-    EFI_FFS_FILE_HEADER header;
-    return offset >= sizeof(header)
-        && readValidFileHeader(reader, offset - sizeof(header), header)
-        && header.Type == EFI_FV_FILETYPE_RAW
-        && uint24ToUint32(header.Size) >= sizeof(header) + (UINT64)size;
 }
 
 UString guidToUString(const EFI_GUID guid, bool convertToString)
@@ -250,7 +58,6 @@ UString guidToUString(const EFI_GUID guid, bool convertToString)
                     guid.Data4[0], guid.Data4[1], guid.Data4[2], guid.Data4[3], guid.Data4[4], guid.Data4[5],
                     guid.Data4[6], guid.Data4[7]);
 }
-
 
 bool ustringToGuid(const UString & str, EFI_GUID & guid)
 {

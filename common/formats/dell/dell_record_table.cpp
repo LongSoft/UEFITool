@@ -25,6 +25,10 @@
 #include "../../utility.h"
 #include "../formats.h"
 
+// Dell's volume of hash tables
+extern const UByteArray DELL_HASH_TABLE_VOLUME_GUID // 41218296-CE80-41FC-BDF3-001CBD0395C7
+    ("\x96\x82\x21\x41\x80\xCE\xFC\x41\xBD\xF3\x00\x1C\xBD\x03\x95\xC7", 16);
+
 UINT32 dellRecordTableSize(RawAreaSearch & search, const UINT32 offset)
 {
     DELL_RECORD_TABLE_HEADER header;

@@ -12,7 +12,6 @@
  */
 
 #include "ffsreport.h"
-#include "ffs.h"
 #include "utility.h"
 
 std::vector<UString> FfsReport::generate(const std::vector<UModelIndex> & bruteForceFinds)

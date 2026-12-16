@@ -26,6 +26,11 @@ struct ParserContext;
 // Make sure we use right packing rules
 #pragma pack(push, 1)
 
+//
+// HP ROM layout file
+//
+extern const UByteArray HP_ROM_LAYOUT_FILE_GUID; // A2C45DA7-D068-48F7-8916-8D0573E7D850
+
 // The body of HP's ROM layout file: the signature, then an entry for each flash region up to an entry of zeros
 #define HP_ROM_LAYOUT_SIGNATURE      "$HPROMLAYOUTDXE"
 #define HP_ROM_LAYOUT_SIGNATURE_SIZE 16

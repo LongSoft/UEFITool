@@ -16,11 +16,11 @@
 
 #include "../../../tests/unit/image_helpers.h"
 #include "../../../tests/unit/unit_tests.h"
-#include "../../ffs.h"
 #include "../../ffsparser.h"
 #include "../../parserinvariants.h"
 #include "../../treemodel.h"
 #include "../../types.h"
+#include "../uefi/uefi_section.h"
 #include "absolute_agent.h"
 
 namespace {

@@ -22,6 +22,7 @@
 #include "../../parserinvariants.h"
 #include "../../treemodel.h"
 #include "../../types.h"
+#include "../uefi/uefi_file.h"
 #include "ami_microcode_table.h"
 
 namespace {

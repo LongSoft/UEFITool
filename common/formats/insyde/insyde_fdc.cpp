@@ -20,6 +20,7 @@
 #include "../../parsercontext.h"
 #include "../../types.h"
 #include "../formats.h"
+#include "../uefi/uefi_volume.h"
 
 static bool readHeader(const ByteReader & reader, const UINT32 offset, INSYDE_FDC_STORE_HEADER & header)
 {

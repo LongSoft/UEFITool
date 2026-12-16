@@ -18,10 +18,14 @@
 
 #include "../../crypto/rsa.h"
 #include "../../crypto/sha2.h"
-#include "../../ffs.h"
 #include "../../parsercontext.h"
 #include "../../records.h"
 #include "../../utility.h"
+#include "../uefi/uefi_file.h"
+
+// File with the RSA-2048 public key of HP's signatures
+extern const UByteArray HP_PUBLIC_KEY_FILE_GUID // D1500A61-B121-4468-819C-FA54D7513E51
+    ("\x61\x0A\x50\xD1\x21\xB1\x68\x44\x81\x9C\xFA\x54\xD7\x51\x3E\x51", 16);
 
 bool hasHpMarker(const char* bytes, const char* marker)
 {

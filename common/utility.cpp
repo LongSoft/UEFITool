@@ -29,6 +29,8 @@
 #include "third-party/LZMA/LzmaDecompress.h"
 #include "third-party/csehuffman/csehuffmantables.h"
 #include "third-party/xz/xz.h"
+#include "formats/uefi/uefi_file.h"
+#include "formats/uefi/uefi_section.h"
 
 // Returns bytes as string when all bytes are ascii visible, hex representation otherwise
 UString visibleAsciiOrHex(const UINT8* bytes, UINT32 length)

@@ -18,13 +18,13 @@
 #include <string>
 
 #include "../../bytereader.h"
-#include "../../ffs.h"
 #include "../../iteminfo.h"
 #include "../../messagenumbers.h"
 #include "../../protectedranges.h"
 #include "../../records.h"
 #include "../../types.h"
 #include "../../utility.h"
+#include "../uefi/uefi_volume.h"
 
 // The hash of version 1 covers the files of the volume up to the next multiple of this
 #define AMI_V1_SIZE_ALIGNMENT 0x400

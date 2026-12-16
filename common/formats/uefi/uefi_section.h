@@ -22,6 +22,124 @@
 #include "../../ubytearray.h"
 #include "../../ustring.h"
 
+#pragma pack(push, 1)
+
+// AMI firmware key file: a raw section with the big-endian RSA-2048 modulus of the key the firmware trusts to
+// sign capsules, whose exponent is 65537
+extern const UByteArray AMI_FW_KEY_FILE_GUID; // 3FEEC852-F14C-4E7F-97FD-4C3A8C5BBECC
+
+// Common section header
+typedef struct EFI_COMMON_SECTION_HEADER_ {
+    UINT8 Size[3];
+    UINT8 Type;
+} EFI_COMMON_SECTION_HEADER;
+
+// Large file common section header
+typedef struct EFI_COMMON_SECTION_HEADER2_ {
+    UINT8 Size[3]; // Must be 0xFFFFFF for this header to be used
+    UINT8 Type;
+    UINT32 ExtendedSize;
+} EFI_COMMON_SECTION_HEADER2;
+
+// Section2 usage indicator
+#define EFI_SECTION2_IS_USED 0xFFFFFF
+
+// File section types
+#define EFI_SECTION_ALL 0x00 // Impossible attribute for file in the FS
+
+// Encapsulation section types
+#define EFI_SECTION_COMPRESSION  0x01
+#define EFI_SECTION_GUID_DEFINED 0x02
+#define EFI_SECTION_DISPOSABLE   0x03
+
+// Leaf section types
+#define EFI_SECTION_PE32                  0x10
+#define EFI_SECTION_PIC                   0x11
+#define EFI_SECTION_TE                    0x12
+#define EFI_SECTION_DXE_DEPEX             0x13
+#define EFI_SECTION_VERSION               0x14
+#define EFI_SECTION_USER_INTERFACE        0x15
+#define EFI_SECTION_COMPATIBILITY16       0x16
+#define EFI_SECTION_FIRMWARE_VOLUME_IMAGE 0x17
+#define EFI_SECTION_FREEFORM_SUBTYPE_GUID 0x18
+#define EFI_SECTION_RAW                   0x19
+#define EFI_SECTION_PEI_DEPEX             0x1B
+#define EFI_SECTION_MM_DEPEX              0x1C
+#define PHOENIX_SECTION_POSTCODE          0xF0 // Specific to Phoenix SCT images
+#define INSYDE_SECTION_POSTCODE           0x20 // Specific to Insyde H2O images
+#define PHOENIX_SECTION_PE32              0x1A // Specific to Phoenix images without FFS volumes
+#define PHOENIX_SECTION_CODE_REFERENCE    0xC4 // The same
+#define PHOENIX_SECTION_UNKNOWN_C6        0xC6 // The same, a 32-bit value in front of compressed data
+#define PHOENIX_SECTION_UNKNOWN_D1        0xD1 // The same, a 16-bit value of a module
+
+// Compression section
+typedef struct EFI_COMPRESSION_SECTION_ {
+    UINT32 UncompressedLength;
+    UINT8 CompressionType;
+} EFI_COMPRESSION_SECTION;
+
+// Compression types
+#define EFI_NOT_COMPRESSED                 0x00
+#define EFI_STANDARD_COMPRESSION           0x01
+#define EFI_CUSTOMIZED_COMPRESSION         0x02
+#define EFI_CUSTOMIZED_COMPRESSION_LZMAF86 0x86
+
+//GUID defined section
+typedef struct EFI_GUID_DEFINED_SECTION_ {
+    EFI_GUID SectionDefinitionGuid;
+    UINT16 DataOffset;
+    UINT16 Attributes;
+} EFI_GUID_DEFINED_SECTION;
+
+// Attributes for GUID defined section
+#define EFI_GUIDED_SECTION_PROCESSING_REQUIRED 0x01
+#define EFI_GUIDED_SECTION_AUTH_STATUS_VALID   0x02
+
+// GUIDs of GUID-defined sections
+extern const UByteArray EFI_GUIDED_SECTION_CRC32;          // FC1BCDB0-7D31-49AA-936A-A4600D9DD083
+extern const UByteArray EFI_GUIDED_SECTION_TIANO;          // A31280AD-481E-41B6-95E8-127F4C984779
+extern const UByteArray EFI_GUIDED_SECTION_LZMA;           // EE4E5898-3914-4259-9D6E-DC7BD79403CF
+extern const UByteArray EFI_GUIDED_SECTION_LZMA_HP;        // 0ED85E23-F253-413F-A03C-901987B04397
+extern const UByteArray EFI_GUIDED_SECTION_LZMA_MS;        // BD9921EA-ED91-404A-8B2F-B4D724747C8C
+extern const UByteArray EFI_GUIDED_SECTION_LZMAF86;        // D42AE6BD-1352-4BFB-909A-CA72A6EAE889
+extern const UByteArray EFI_GUIDED_SECTION_GZIP;           // 1D301FE9-BE79-4353-91C2-D23BC959AE0C
+extern const UByteArray EFI_GUIDED_SECTION_ZLIB_AMD;       // CE3233F5-2CD6-4D87-9152-4A238BB6D1C4
+extern const UByteArray EFI_GUIDED_SECTION_ZLIB_AMD2;      // 991EFAC0-E260-416B-A4B8-3B153072B804
+extern const UByteArray EFI_GUIDED_SECTION_BROTLI;         // 3D532050-5CDA-4FD0-879E-0F7F630D5AFB
+extern const UByteArray EFI_FIRMWARE_CONTENTS_SIGNED_GUID; // 0F9D89E8-9259-4F76-A5AF-0C89E34023DF
+
+// AMD Zlib-compressed section header
+typedef struct EFI_AMD_ZLIB_SECTION_HEADER_ {
+    UINT8 ZeroHeader[0x14];
+    UINT32 CompressedSize;
+    UINT8 ZeroFooter[0x100 - sizeof(UINT32) - 0x14];
+    //UINT8  CompressedData[]
+} EFI_AMD_ZLIB_SECTION_HEADER;
+
+// Brotli-compressed section header
+typedef struct EFI_BROTLI_SECTION_HEADER_ {
+    UINT64 DecompressedSize;
+    UINT64 ScratchBufferSize;
+    //UINT8  CompressedData[]
+} EFI_BROTLI_SECTION_HEADER;
+
+// Version section
+typedef struct EFI_VERSION_SECTION_ {
+    UINT16 BuildNumber;
+} EFI_VERSION_SECTION;
+
+// Freeform subtype GUID section
+typedef struct EFI_FREEFORM_SUBTYPE_GUID_SECTION_ {
+    EFI_GUID SubTypeGuid;
+} EFI_FREEFORM_SUBTYPE_GUID_SECTION;
+
+// Phoenix SCT and Insyde postcode section
+typedef struct POSTCODE_SECTION_ {
+    UINT32 Postcode;
+} POSTCODE_SECTION;
+
+#pragma pack(pop)
+
 struct ParserContext;
 struct RawAreaItem;
 struct RawAreaSearch;

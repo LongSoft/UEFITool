@@ -21,13 +21,13 @@
 #include "../../bytereader.h"
 #include "../../crypto/rsa.h"
 #include "../../crypto/sha2.h"
-#include "../../ffs.h"
 #include "../../iteminfo.h"
 #include "../../parsercontext.h"
 #include "../../records.h"
 #include "../../types.h"
 #include "../../utility.h"
 #include "../formats.h"
+#include "../uefi/uefi_file.h"
 #include "intel_key_signature.h"
 
 #define ADDRESS_SPACE_SIZE 0x100000000ULL

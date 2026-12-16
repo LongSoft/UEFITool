@@ -23,6 +23,7 @@
 #include "../../treemodel.h"
 #include "../../types.h"
 #include "../../utility.h"
+#include "../uefi/uefi_file.h"
 #include "ami_nvar.h"
 
 namespace {

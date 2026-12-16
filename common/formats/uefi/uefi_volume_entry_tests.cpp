@@ -25,6 +25,7 @@
 #include "../../types.h"
 #include "uefi_volume_entry.h"
 #include "uefi_volume.h"
+#include "uefi_file.h"
 
 namespace {
 

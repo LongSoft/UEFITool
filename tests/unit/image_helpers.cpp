@@ -21,7 +21,6 @@
 #include "../../common/formats/amd/amd_efs.h"
 #include "../../common/formats/amd/amd_psp_directory.h"
 #include "../../common/formats/intel/intel_flash_descriptor.h"
-#include "../../common/ffs.h"
 #include "../../common/formats/intel/intel_boot_guard.h"
 #include "../../common/formats/intel/intel_bpdt.h"
 #include "../../common/formats/intel/intel_fit.h"
@@ -33,6 +32,8 @@
 #include "../../common/resolver.h"
 #include "../../common/types.h"
 #include "../../common/third-party/zlib/zlib.h"
+#include "../../common/formats/uefi/uefi_file.h"
+#include "../../common/formats/uefi/uefi_section.h"
 
 void put(std::string & bytes, const size_t offset, const UINT64 value, const size_t size)
 {

@@ -12,7 +12,6 @@ WITHOUT WARRANTIES OR REPRESENTATIONS OF ANY KIND, EITHER EXPRESS OR IMPLIED.
 */
 
 #include "uefidump.h"
-#include "../common/ffs.h"
 #include "../common/utility.h"
 #include "../common/filesystem.h"
 #include <iostream>

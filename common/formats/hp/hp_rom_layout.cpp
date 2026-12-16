@@ -24,6 +24,10 @@
 #include "../../types.h"
 #include "../../utility.h"
 
+// HP ROM layout file
+extern const UByteArray HP_ROM_LAYOUT_FILE_GUID // A2C45DA7-D068-48F7-8916-8D0573E7D850
+    ("\xA7\x5D\xC4\xA2\x68\xD0\xF7\x48\x89\x16\x8D\x05\x73\xE7\xD8\x50", 16);
+
 bool readHpRomLayout(const UByteArray & data, const UINT32 offset, const UINT32 size,
                      std::vector<HP_ROM_LAYOUT_ENTRY> & entries, bool & terminated)
 {

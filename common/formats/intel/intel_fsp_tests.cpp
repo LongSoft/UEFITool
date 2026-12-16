@@ -22,6 +22,7 @@
 #include "../../parserinvariants.h"
 #include "../../treemodel.h"
 #include "../../types.h"
+#include "../uefi/uefi_file.h"
 #include "intel_fit.h"
 #include "intel_fsp.h"
 #include "intel_key_signature.h"

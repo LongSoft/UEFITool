@@ -15,12 +15,12 @@
 #include "absolute_agent.h"
 
 #include "../../bytereader.h"
-#include "../../ffs.h"
 #include "../../iteminfo.h"
 #include "../../parsercontext.h"
 #include "../../types.h"
 #include "../../utility.h"
 #include "../formats.h"
+#include "../uefi/uefi_section.h"
 
 UINT32 absoluteAgentSize(RawAreaSearch & search, const UINT32 offset)
 {

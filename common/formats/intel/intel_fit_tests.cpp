@@ -23,6 +23,8 @@
 #include "../../treemodel.h"
 #include "../../types.h"
 #include "../../utility.h"
+#include "../uefi/uefi_file.h"
+#include "../uefi/uefi_section.h"
 #include "intel_acm.h"
 #include "intel_boot_guard.h"
 #include "intel_fit.h"

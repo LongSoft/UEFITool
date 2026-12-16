@@ -28,6 +28,7 @@
 #include "../../utility.h"
 #include "../uefi/uefi_vss.h"
 #include "../uefi/uefi_file.h"
+#include "../uefi/uefi_section.h"
 
 #define ADDRESS_SPACE_SIZE 0x100000000ULL
 

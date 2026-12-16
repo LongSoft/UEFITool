@@ -12,6 +12,8 @@ WITHOUT WARRANTIES OR REPRESENTATIONS OF ANY KIND, EITHER EXPRESS OR IMPLIED.
 */
 
 #include "uefifind.h"
+#include "../common/ffs.h"
+#include "../common/formats/uefi/uefi_section.h"
 #include "../common/records.h"
 #include <fstream>
 #include <set>

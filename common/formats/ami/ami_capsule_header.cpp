@@ -30,6 +30,15 @@
 #include "../uefi/uefi_pkcs7.h"
 #include "ami_rom_layout.h"
 
+// AMI Aptio signed extended capsule GUID
+extern const UByteArray APTIO_SIGNED_CAPSULE_GUID // 4A3CA68B-7723-48FB-803D-578CC1FEC44D
+    ("\x8B\xA6\x3C\x4A\x23\x77\xFB\x48\x80\x3D\x57\x8C\xC1\xFE\xC4\x4D", 16);
+// AMI Aptio unsigned extended capsule GUID
+extern const UByteArray APTIO_UNSIGNED_CAPSULE_GUID // 14EEBB90-890A-43DB-AED1-5D3C4588A418
+    ("\x90\xBB\xEE\x14\x0A\x89\xDB\x43\xAE\xD1\x5D\x3C\x45\x88\xA4\x18", 16);
+extern const UByteArray MSI_FW_CAPSULE_HEADER_FILE_GUID // 414D94AD-998D-47D2-BFCD-4E882241DE32
+    ("\xAD\x94\x4D\x41\x8D\x99\xD2\x47\xBF\xCD\x4E\x88\x22\x41\xDE\x32", 16);
+
 extern const UByteArray AMI_CAPSULE_HEADER_SECTION_GUID // 5A88641B-BBB9-4AA6-80F7-498AE407C31F
     ("\x1B\x64\x88\x5A\xB9\xBB\xA6\x4A\x80\xF7\x49\x8A\xE4\x07\xC3\x1F", 16);
 

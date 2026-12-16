@@ -22,6 +22,33 @@
 #include "../../iteminfo.h"
 #include "../../treemodel.h"
 #include "../../ubytearray.h"
+#include "../uefi/uefi_capsule.h"
+
+#pragma pack(push, 1)
+
+// AMI Aptio extended capsule header
+typedef struct APTIO_CAPSULE_HEADER_ {
+    EFI_CAPSULE_HEADER CapsuleHeader;
+    // offset in bytes from the beginning of the capsule header to the start of the capsule volume
+    UINT16 RomImageOffset;
+    // offset to the table of the module descriptors in the capsule's volume that are included in the signature
+    // calculation
+    UINT16 RomLayoutOffset;
+    //FW_CERTIFICATE   FWCert;
+    //ROM_AREA         RomAreaMap[];
+} APTIO_CAPSULE_HEADER;
+
+// AMI Aptio signed extended capsule GUID
+extern const UByteArray APTIO_SIGNED_CAPSULE_GUID; // 4A3CA68B-7723-48FB-803D-578CC1FEC44D
+
+// AMI's file with the copy of the Aptio capsule header. MSI signs the firmware of its controller with the key in
+// it that signs the image
+extern const UByteArray MSI_FW_CAPSULE_HEADER_FILE_GUID; // 414D94AD-998D-47D2-BFCD-4E882241DE32
+
+// AMI Aptio unsigned extended capsule GUID
+extern const UByteArray APTIO_UNSIGNED_CAPSULE_GUID; // 14EEBB90-890A-43DB-AED1-5D3C4588A418
+
+#pragma pack(pop)
 
 struct ParserContext;
 

@@ -16,7 +16,6 @@ WITHOUT WARRANTIES OR REPRESENTATIONS OF ANY KIND, EITHER EXPRESS OR IMPLIED.
 #define NVRAM_H
 
 #include "basetypes.h"
-#include "ffs.h"
 #include "iteminfo.h"
 #include "ubytearray.h"
 #include "ustring.h"

@@ -24,7 +24,6 @@
 #include "../../utility.h"
 #include "../formats.h"
 #include "uefi_vss.h"
-#include "../../ffs.h"
 
 // The longest part of a variable's name that a change shows. A name can fill a store, and a store can hold many
 // changes, so a small image could take gigabytes of text

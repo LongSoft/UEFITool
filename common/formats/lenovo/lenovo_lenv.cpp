@@ -21,6 +21,7 @@
 #include "../../utility.h"
 #include "../formats.h"
 #include "../../guiddatabase.h"
+#include "../../ffs.h"
 
 // A copy of a store fills a block of the flash, and the signature anywhere else is text in code or data
 UINT32 lenovoLenvStoreSize(RawAreaSearch & search, const UINT32 offset)

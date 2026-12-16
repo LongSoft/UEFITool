@@ -15,11 +15,11 @@
 #include "uefi_startup_ap.h"
 
 #include "../../bytereader.h"
-#include "../../ffs.h"
 #include "../../iteminfo.h"
 #include "../../parsercontext.h"
 #include "../../types.h"
 #include "../formats.h"
+#include "uefi_volume.h"
 
 const UByteArray STARTUP_AP_DATA_X86_128K("\xEA\xD0\xFF\x00\xF0\x00\x00\x00\x00\x00\x00\x00\x00\x00\x27\x2D",
                                           STARTUP_AP_DATA_SIZE);

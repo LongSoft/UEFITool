@@ -25,7 +25,9 @@
 #include "../../treemodel.h"
 #include "../../types.h"
 #include "uefi_capsule.h"
+#include "uefi_file.h"
 #include "uefi_fmp_capsule.h"
+#include "uefi_section.h"
 
 namespace {
 

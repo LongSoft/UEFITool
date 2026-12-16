@@ -30,7 +30,6 @@
 #include "../../common/crypto/sha2.h"
 #include "../../common/crypto/sm3.h"
 #include "../../common/peimage.h"
-#include "../../common/ffs.h"
 #include "../../common/ffsparser.h"
 #include "../../common/formats/intel/intel_cse_extension.h"
 #include "../../common/formats/intel/intel_key_signature.h"
@@ -47,6 +46,10 @@
 #include "../../common/types.h"
 #include "../../common/utility.h"
 #include "../../common/third-party/zlib/zlib.h"
+#include "../../common/formats/hp/hp_boot_block.h"
+#include "../../common/formats/uefi/uefi_file.h"
+#include "../../common/formats/uefi/uefi_section.h"
+#include "../../common/formats/uefi/uefi_volume.h"
 
 namespace {
 

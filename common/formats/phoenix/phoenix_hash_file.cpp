@@ -20,13 +20,13 @@
 #include <utility>
 
 #include "../../bytereader.h"
-#include "../../ffs.h"
 #include "../../iteminfo.h"
 #include "../../messagenumbers.h"
 #include "../../protectedranges.h"
 #include "../../records.h"
 #include "../../types.h"
 #include "../../utility.h"
+#include "../uefi/uefi_file.h"
 #include "phoenix_flash_map.h"
 
 // Real images hold up to four flash maps, so no more of them than this are read: a crafted image could hold

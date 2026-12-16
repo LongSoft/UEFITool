@@ -97,6 +97,89 @@
 #include "uefi_volume.h"
 #include "uefi_section.h"
 
+// PEI apriori file
+extern const UByteArray EFI_PEI_APRIORI_FILE_GUID // 1B45CC0A-156A-428A-AF62-49864DA0E6E6
+    ("\x0A\xCC\x45\x1B\x6A\x15\x8A\x42\xAF\x62\x49\x86\x4D\xA0\xE6\xE6", 16);
+// DXE apriori file
+extern const UByteArray EFI_DXE_APRIORI_FILE_GUID // FC510EE7-FFDC-11D4-BD41-0080C73C8881
+    ("\xE7\x0E\x51\xFC\xDC\xFF\xD4\x11\xBD\x41\x00\x80\xC7\x3C\x88\x81", 16);
+// Volume top file
+extern const UByteArray EFI_FFS_VOLUME_TOP_FILE_GUID // 1BA0062E-C779-4582-8566-336AE8F78F09
+    ("\x2E\x06\xA0\x1B\x79\xC7\x82\x45\x85\x66\x33\x6A\xE8\xF7\x8F\x09", 16);
+// Padding file GUID
+extern const UByteArray EFI_FFS_PAD_FILE_GUID // E4536585-7909-4A60-B5C6-ECDEA6EBFB5
+    ("\x85\x65\x53\xE4\x09\x79\x60\x4A\xB5\xC6\xEC\xDE\xA6\xEB\xFB\x54", 16);
+// AMI DXE core file
+extern const UByteArray AMI_CORE_DXE_GUID // 5AE3F37E-4EAE-41AE-8240-35465B5E81EB
+    ("\x7E\xF3\xE3\x5A\xAE\x4E\xAE\x41\x82\x40\x35\x46\x5B\x5E\x81\xEB", 16);
+// EDK2 DXE core file
+extern const UByteArray EFI_DXE_CORE_GUID // D6A2CB7F-6A18-4E2F-B43B-9920A733700A
+    ("\x7F\xCB\xA2\xD6\x18\x6A\x2F\x4E\xB4\x3B\x99\x20\xA7\x33\x70\x0A", 16);
+// AMD compressed raw file
+extern const UByteArray AMD_COMPRESSED_RAW_FILE_GUID // 20BC8AC9-94D1-4208-AB28-5D673FD73487
+    ("\xC9\x8A\xBC\x20\xD1\x94\x08\x42\xAB\x28\x5D\x67\x3F\xD7\x34\x87", 16);
+// TE/PE files containing AMD microcode
+extern const UByteArray AMD_MICROCODE_FILE_GUID // DE3E049C-A218-4891-8658-5FC0FA84C788
+    ("\x9C\x04\x3E\xDE\x18\xA2\x91\x48\x86\x58\x5F\xC0\xFA\x84\xC7\x88", 16);
+// AMI ROM Hole files
+extern const UByteArray AMI_ROM_HOLE_FILE_GUID_0 // 05CA01FC-0FC1-11DC-9011-00173153EBA8
+    ("\xFC\x01\xCA\x05\xC1\x0F\xDC\x11\x90\x11\x00\x17\x31\x53\xEB\xA8", 16);
+extern const UByteArray AMI_ROM_HOLE_FILE_GUID_1 // 05CA01FD-0FC1-11DC-9011-00173153EBA8
+    ("\xFD\x01\xCA\x05\xC1\x0F\xDC\x11\x90\x11\x00\x17\x31\x53\xEB\xA8", 16);
+extern const UByteArray AMI_ROM_HOLE_FILE_GUID_2 // 05CA01FE-0FC1-11DC-9011-00173153EBA8
+    ("\xFE\x01\xCA\x05\xC1\x0F\xDC\x11\x90\x11\x00\x17\x31\x53\xEB\xA8", 16);
+extern const UByteArray AMI_ROM_HOLE_FILE_GUID_3 // 05CA01FF-0FC1-11DC-9011-00173153EBA8
+    ("\xFF\x01\xCA\x05\xC1\x0F\xDC\x11\x90\x11\x00\x17\x31\x53\xEB\xA8", 16);
+extern const UByteArray AMI_ROM_HOLE_FILE_GUID_4 // 05CA0200-0FC1-11DC-9011-00173153EBA8
+    ("\x00\x02\xCA\x05\xC1\x0F\xDC\x11\x90\x11\x00\x17\x31\x53\xEB\xA8", 16);
+extern const UByteArray AMI_ROM_HOLE_FILE_GUID_5 // 05CA0201-0FC1-11DC-9011-00173153EBA8
+    ("\x01\x02\xCA\x05\xC1\x0F\xDC\x11\x90\x11\x00\x17\x31\x53\xEB\xA8", 16);
+extern const UByteArray AMI_ROM_HOLE_FILE_GUID_6 // 05CA0202-0FC1-11DC-9011-00173153EBA8
+    ("\x02\x02\xCA\x05\xC1\x0F\xDC\x11\x90\x11\x00\x17\x31\x53\xEB\xA8", 16);
+extern const UByteArray AMI_ROM_HOLE_FILE_GUID_7 // 05CA0203-0FC1-11DC-9011-00173153EBA8
+    ("\x03\x02\xCA\x05\xC1\x0F\xDC\x11\x90\x11\x00\x17\x31\x53\xEB\xA8", 16);
+extern const UByteArray AMI_ROM_HOLE_FILE_GUID_8 // 05CA0204-0FC1-11DC-9011-00173153EBA8
+    ("\x04\x02\xCA\x05\xC1\x0F\xDC\x11\x90\x11\x00\x17\x31\x53\xEB\xA8", 16);
+extern const UByteArray AMI_ROM_HOLE_FILE_GUID_9 // 05CA0205-0FC1-11DC-9011-00173153EBA8
+    ("\x05\x02\xCA\x05\xC1\x0F\xDC\x11\x90\x11\x00\x17\x31\x53\xEB\xA8", 16);
+extern const UByteArray AMI_ROM_HOLE_FILE_GUID_10 // 05CA0206-0FC1-11DC-9011-00173153EBA8
+    ("\x06\x02\xCA\x05\xC1\x0F\xDC\x11\x90\x11\x00\x17\x31\x53\xEB\xA8", 16);
+extern const UByteArray AMI_ROM_HOLE_FILE_GUID_11 // 05CA0207-0FC1-11DC-9011-00173153EBA8
+    ("\x07\x02\xCA\x05\xC1\x0F\xDC\x11\x90\x11\x00\x17\x31\x53\xEB\xA8", 16);
+extern const UByteArray AMI_ROM_HOLE_FILE_GUID_12 // 05CA0208-0FC1-11DC-9011-00173153EBA8
+    ("\x08\x02\xCA\x05\xC1\x0F\xDC\x11\x90\x11\x00\x17\x31\x53\xEB\xA8", 16);
+extern const UByteArray AMI_ROM_HOLE_FILE_GUID_13 // 05CA0209-0FC1-11DC-9011-00173153EBA8
+    ("\x09\x02\xCA\x05\xC1\x0F\xDC\x11\x90\x11\x00\x17\x31\x53\xEB\xA8", 16);
+extern const UByteArray AMI_ROM_HOLE_FILE_GUID_14 // 05CA020A-0FC1-11DC-9011-00173153EBA8
+    ("\x0A\x02\xCA\x05\xC1\x0F\xDC\x11\x90\x11\x00\x17\x31\x53\xEB\xA8", 16);
+extern const UByteArray AMI_ROM_HOLE_FILE_GUID_15 // 05CA020B-0FC1-11DC-9011-00173153EBA8
+    ("\x0B\x02\xCA\x05\xC1\x0F\xDC\x11\x90\x11\x00\x17\x31\x53\xEB\xA8", 16);
+const UINT8 ffsAlignmentTable[] = { 0, 4, 7, 9, 10, 12, 15, 16 };
+const UINT8 ffsAlignment2Table[] = { 17, 18, 19, 20, 21, 22, 23, 24 };
+// Reads the header of a file that fits into the data and has a right header checksum
+bool readValidFileHeader(const ByteReader & reader, const UINT64 offset, EFI_FFS_FILE_HEADER & header)
+{
+    if (!reader.read(offset, header))
+        return false;
+    const UINT32 fileSize = uint24ToUint32(header.Size);
+    if (fileSize < sizeof(header) || !reader.fits(offset, fileSize))
+        return false;
+    // The checksum leaves out the one of the body and the state
+    EFI_FFS_FILE_HEADER summed = header;
+    summed.IntegrityCheck.Checksum.File = 0;
+    summed.State = 0;
+    return calculateSum8(reinterpret_cast<const UINT8*>(&summed), sizeof(summed)) == 0;
+}
+
+bool isBodyOfRawFile(const ByteReader & reader, const UINT32 offset, const UINT32 size)
+{
+    EFI_FFS_FILE_HEADER header;
+    return offset >= sizeof(header)
+        && readValidFileHeader(reader, offset - sizeof(header), header)
+        && header.Type == EFI_FV_FILETYPE_RAW
+        && uint24ToUint32(header.Size) >= sizeof(header) + (UINT64)size;
+}
+
 // Version 3 keeps the size of a large file in a field behind the header. Lenovo did the same in volumes of version
 // 2 and revision 2, with a field of 32 bits
 static bool hasExtendedSize(const UINT8 attributes, const UINT8 ffsVersion, const UINT8 volumeRevision)

@@ -23,6 +23,8 @@
 #include "../../parserinvariants.h"
 #include "../../treemodel.h"
 #include "../../types.h"
+#include "../uefi/uefi_file.h"
+#include "../uefi/uefi_section.h"
 #include "dell_wlan_firmware.h"
 
 namespace {

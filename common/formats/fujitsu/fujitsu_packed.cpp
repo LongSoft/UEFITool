@@ -17,12 +17,12 @@
 #include <algorithm>
 
 #include "../../bytereader.h"
-#include "../../ffs.h"
 #include "../../iteminfo.h"
 #include "../../parsercontext.h"
 #include "../../types.h"
 #include "../../utility.h"
 #include "../formats.h"
+#include "../uefi/uefi_section.h"
 
 // The size of a piece that has to unpack to this many bytes, or 0 if its header says something else
 static UINT64 pieceSize(const ByteReader & reader, const UINT64 offset, const UINT32 unpackedSize)

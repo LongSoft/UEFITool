@@ -25,6 +25,9 @@ struct RawAreaSearch;
 // Make sure we use right packing rules
 #pragma pack(push, 1)
 
+// Dell's volume of hash tables
+extern const UByteArray DELL_HASH_TABLE_VOLUME_GUID; // 41218296-CE80-41FC-BDF3-001CBD0395C7
+
 // The records aren't known. The table has no signature, but holds the GUID of the volume it lies in
 #define DELL_RECORD_TABLE_GUID_VALUE  0x41218296UL // The first field of the GUID
 #define DELL_RECORD_TABLE_GUID_OFFSET 0x3E

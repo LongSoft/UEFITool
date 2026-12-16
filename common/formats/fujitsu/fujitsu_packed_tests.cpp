@@ -18,11 +18,11 @@
 #include "../../../tests/unit/image_helpers.h"
 #include "../../../tests/unit/unit_tests.h"
 #include "../../compression/tiano.h"
-#include "../../ffs.h"
 #include "../../ffsparser.h"
 #include "../../parserinvariants.h"
 #include "../../treemodel.h"
 #include "../../types.h"
+#include "../uefi/uefi_section.h"
 #include "fujitsu_packed.h"
 
 namespace {

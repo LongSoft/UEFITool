@@ -16,7 +16,6 @@
 #include <map>
 
 #include "../../bytereader.h"
-#include "../../ffs.h"
 #include "../../iteminfo.h"
 #include "../../parsercontext.h"
 #include "../../types.h"
@@ -24,6 +23,7 @@
 #include "../../crypto/sha2.h"
 #include "../formats.h"
 #include "../uefi/uefi_pkcs7.h"
+#include "../uefi/uefi_file.h"
 
 static_assert(sizeof(FASR_PCR_VALUE().Hash) == SHA256_HASH_SIZE, "the hashes of the manifests are of SHA-256");
 

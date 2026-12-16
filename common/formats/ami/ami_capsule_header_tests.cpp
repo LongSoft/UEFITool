@@ -30,6 +30,9 @@
 #include "../../utility.h"
 #include "ami_capsule_header.h"
 #include "ami_rom_layout.h"
+#include "../uefi/uefi_capsule.h"
+#include "../uefi/uefi_file.h"
+#include "../uefi/uefi_section.h"
 
 namespace {
 

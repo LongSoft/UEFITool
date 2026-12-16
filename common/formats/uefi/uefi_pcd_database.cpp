@@ -27,6 +27,7 @@
 #include "../../types.h"
 #include "../../utility.h"
 #include "../formats.h"
+#include "uefi_file.h"
 
 const UByteArray PCD_PEI_MODULE_GUID("\x4F\xDA\x3A\x9B\x56\xAE\x24\x4C\x8D\xEA\xF0\x3B\x75\x58\xAE\x50", 16);
 

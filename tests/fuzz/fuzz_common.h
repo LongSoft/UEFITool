@@ -35,6 +35,10 @@
 #include "../../common/third-party/LZMA/LzmaCompress.h"
 #include "../../common/third-party/LZMA/LzmaDecompress.h"
 #include "../../common/utility.h"
+#include "../../common/formats/uefi/uefi_capsule.h"
+#include "../../common/formats/uefi/uefi_file.h"
+#include "../../common/formats/uefi/uefi_section.h"
+#include "../../common/formats/uefi/uefi_volume.h"
 
 // Parses the image, aborts on the first invariant violation, then builds the text report UEFIExtract writes.
 // With UEFITOOL_FUZZ_IMAGE set, the image is saved there first, to turn an input into a regression image.

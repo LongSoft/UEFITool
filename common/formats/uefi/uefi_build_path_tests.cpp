@@ -17,13 +17,14 @@
 
 #include "../../../tests/unit/image_helpers.h"
 #include "../../../tests/unit/unit_tests.h"
-#include "../../ffs.h"
 #include "../../ffsparser.h"
 #include "../../parserinvariants.h"
 #include "../../peimage.h"
 #include "../../treemodel.h"
 #include "../../types.h"
 #include "uefi_build_path.h"
+#include "uefi_file.h"
+#include "uefi_section.h"
 
 namespace {
 

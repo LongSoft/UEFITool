@@ -25,7 +25,6 @@
 #include "../../compression/tiano.h"
 #include "../../crypto/sha2.h"
 #include "../../crypto/sm3.h"
-#include "../../ffs.h"
 #include "../../ffsparser.h"
 #include "../../ffsreport.h"
 #include "../../formats/amd/amd_psp_directory.h"

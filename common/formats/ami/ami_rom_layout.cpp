@@ -18,6 +18,7 @@
 #include <vector>
 
 #include "../../bytereader.h"
+#include "../../ffs.h"
 #include "../../guiddatabase.h"
 #include "../../iteminfo.h"
 #include "../../parsercontext.h"

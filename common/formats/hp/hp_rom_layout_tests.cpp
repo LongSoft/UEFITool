@@ -23,6 +23,7 @@
 #include "../../resolver.h"
 #include "../../treemodel.h"
 #include "../../types.h"
+#include "../uefi/uefi_file.h"
 #include "hp_rom_layout.h"
 
 namespace {
