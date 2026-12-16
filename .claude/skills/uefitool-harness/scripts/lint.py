@@ -313,6 +313,43 @@ def message_number_faults(repo):
     return found
 
 
+# MSVC 2017 (v141, which builds the 32-bit Windows release) names a local type of a static function after the
+# function alone, without anything of its file. doctest makes every test a static function DOCTEST_ANON_FUNC_<n>,
+# and n starts again in every file, so local types of tests in two files get the same name: the linker keeps one
+# destructor for all of them, and the tests crash. An anonymous namespace around a test file's content gives the
+# names something of their own file
+TEST_NAMESPACE = re.compile(r'^namespace \{$', re.M)
+TEST_START = re.compile(r'^(TEST_SUITE_BEGIN|TEST_CASE)\b', re.M)
+# Comments and literals, whose braces don't count
+CODE_NOISE = re.compile(r'//[^\n]*|/\*.*?\*/|"(?:\\.|[^"\\\n])*"|\'(?:\\.|[^\'\\\n])*\'', re.S)
+
+
+def closing_brace(text, opening):
+    """Where the block whose brace is at the offset ends, or -1"""
+    code = CODE_NOISE.sub(lambda m: ' ' * len(m.group(0)), text)
+    depth = 0
+    for pos in range(opening, len(code)):
+        if code[pos] == '{':
+            depth += 1
+        elif code[pos] == '}':
+            depth -= 1
+            if depth == 0:
+                return pos
+    return -1
+
+
+def outside_test_namespace(text):
+    """Whether a unit test source has tests that don't stand in an anonymous namespace, which has to open
+    before the first test and close at the end of the file"""
+    first = TEST_START.search(text)
+    if first is None:
+        return False
+    opening = TEST_NAMESPACE.search(text)
+    if opening is None or first.start() < opening.start():
+        return True
+    return closing_brace(text, opening.end() - 1) != len(text.rstrip()) - 1
+
+
 def clang_format_tools():
     """(git-clang-format, clang-format), or None: UEFITOOL_CLANG_FORMAT names clang-format, otherwise PATH and
     Homebrew's LLVM, which isn't on PATH; git-clang-format is taken from beside clang-format, then from PATH"""
@@ -477,6 +514,9 @@ def lint(repo, base='HEAD', check_shape=True):
         if p.startswith(QT_FOLDERS):
             out += ['qt-varargs %s:%d: usprintf gets toLocal8Bit(), a QByteArray in Qt builds' % (p, n)
                     for n in qt_varargs(texts[p])]
+        if p.endswith('_tests.cpp') and outside_test_namespace(texts[p]):
+            out.append('test-namespace %s: put everything behind the includes into one anonymous namespace, '
+                       'or MSVC 2017 gives local types of tests in different files one name' % p)
     out += ['long-line %s:%d: %d columns' % f for f in long_lines(repo, base, paths)]
     out += ['long-line %s:%d: %d columns' % f for f in long_lines(repo, base, OTHER_LINES + AGENT_TEXTS)]
     out += ['spelling %s:%d: write "%s"' % f for f in misspelled(repo, base)]

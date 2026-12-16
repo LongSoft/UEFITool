@@ -115,6 +115,20 @@ class Rules(unittest.TestCase):
         self.assertFalse(lint.C_CODE.search('common/ffsparser.cpp'))
 
 
+class TestNamespace(unittest.TestCase):
+    def test_tests_have_to_stand_in_an_anonymous_namespace_up_to_the_end(self):
+        head = '#include "unit_tests.h"\n\n'
+        inside = head + 'namespace {\n\nTEST_SUITE_BEGIN("a");\n\nTEST_CASE("b")\n{\n}\n\nTEST_SUITE_END();\n\n}\n'
+        self.assertFalse(lint.outside_test_namespace(inside))
+        self.assertTrue(lint.outside_test_namespace(head + 'TEST_CASE("b")\n{\n}\n'))
+        # Opened only after a test, or closed before the end
+        self.assertTrue(lint.outside_test_namespace(head + 'TEST_CASE("b")\n{\n}\nnamespace {\n}\n'))
+        self.assertTrue(lint.outside_test_namespace(
+            head + 'namespace {\nint helper();\n}\n\nTEST_CASE("b")\n{\n}\n'))
+        # A source without tests, such as a helper of the tests, has nothing to wrap
+        self.assertFalse(lint.outside_test_namespace(head + 'int helper()\n{\n    return 0;\n}\n'))
+
+
 class Repo(unittest.TestCase):
     def setUp(self):
         self.repo = tempfile.mkdtemp()
