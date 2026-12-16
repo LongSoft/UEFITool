@@ -240,6 +240,8 @@ static UString integrityMechanismName(const UINT8 mechanism)
         case IntegrityMechanisms::VolumeSignature:      return UString("Volume signature");
         case IntegrityMechanisms::FmpSignature:         return UString("FMP payload signature");
         case IntegrityMechanisms::MeManifestSignature:  return UString("ME manifest signature");
+        case IntegrityMechanisms::AcmXmss:              return UString("Intel ACM XMSS signature");
+        case IntegrityMechanisms::MeManifestXmss:       return UString("ME manifest XMSS signature");
     }
     return usprintf("mechanism %u", (UINT32)mechanism);
 }

@@ -150,12 +150,18 @@ static AcmSignature verifyBareHash(const IntelAcm & acm, const std::string & key
     return result;
 }
 
-// The header up to the key and all behind the scratch space are signed as one. The version of the header alone
-// tells the scheme and the hash. The module starts with the first byte of the data
+// The header up to the key and all behind the scratch space are signed as one. The module starts with the first
+// byte of the data
+static UByteArray signedPart(const IntelAcm & acm, const UByteArray & module)
+{
+    return module.left((int)sizeof(acm.header))
+        + module.mid((int)acm.codeOffset, (int)(acm.size - acm.codeOffset));
+}
+
+// The version of the header alone tells the scheme and the hash
 static AcmSignature verifyRsaNumbers(const IntelAcm & acm, const UByteArray & module)
 {
-    const UByteArray signedData =
-        module.left((int)sizeof(acm.header)) + module.mid((int)acm.codeOffset, (int)(acm.size - acm.codeOffset));
+    const UByteArray signedData = signedPart(acm, module);
     const std::string key(acm.key.rbegin(), acm.key.rend());
     const std::string signature(acm.signature.rbegin(), acm.signature.rend());
 
@@ -193,6 +199,49 @@ static AcmSignature verifyRsaSignature(ParserContext & context, const IntelAcm &
     return result;
 }
 
+static std::string reversedBytes(const UINT8* bytes, const size_t size)
+{
+    const std::string littleEndian(reinterpret_cast<const char*>(bytes), size);
+    return std::string(littleEndian.rbegin(), littleEndian.rend());
+}
+
+xmss_signature_check verifyIntelXmss(const INTEL_ACM_XMSS & xmss, const UByteArray & message)
+{
+    const std::string root = reversedBytes(xmss.Root, sizeof(xmss.Root));
+    const std::string seed = reversedBytes(xmss.Seed, sizeof(xmss.Seed));
+    const std::string randomizer = reversedBytes(xmss.Randomizer, sizeof(xmss.Randomizer));
+    const std::string chains = reversedBytes(xmss.WotsSignature[0], sizeof(xmss.WotsSignature));
+    const std::string path = reversedBytes(xmss.AuthenticationPath[0], sizeof(xmss.AuthenticationPath));
+    return xmss_check_signature(
+        reinterpret_cast<const UINT8*>(root.data()), reinterpret_cast<const UINT8*>(seed.data()),
+        xmss.SignatureIndex, reinterpret_cast<const UINT8*>(randomizer.data()),
+        reinterpret_cast<const UINT8*>(chains.data()), reinterpret_cast<const UINT8*>(path.data()),
+        INTEL_ACM_XMSS_LEVELS, reinterpret_cast<const UINT8*>(message.constData()), (UINT32)message.size());
+}
+
+// The XMSS signature covers what the RSA signature covers: version 4.0 signs the data itself, 5.4 their SHA-384.
+// It is verified when the RSA signature is, which the number of modules of an image limits
+static AcmSignature verifyXmssSignature(const IntelAcm & acm, const UByteArray & module, const AcmSignature & rsa)
+{
+    AcmSignature result = { RSA_SIGNATURE_NOT_SUPPORTED, TCG_HASH_ALGORITHM_ID_SHA256, NULL };
+    if (!acm.hasXmss) {
+        result.notVerified = "the header has no room for it";
+        return result;
+    }
+    if (rsa.notVerified) {
+        result.notVerified = rsa.notVerified;
+        return result;
+    }
+    UByteArray message = signedPart(acm, module);
+    if (acm.header.HeaderVersion == INTEL_ACM_HEADER_VERSION_5_4) {
+        result.algorithm = TCG_HASH_ALGORITHM_ID_SHA384;
+        message = hashOf(result.algorithm, message);
+    }
+    const xmss_signature_check check = verifyIntelXmss(acm.xmss, message);
+    result.check = check == XMSS_SIGNATURE_VALID ? RSA_SIGNATURE_VALID : RSA_SIGNATURE_INVALID;
+    return result;
+}
+
 static void addSignatureLine(ItemInfo & info, const AcmSignature & signature, const char* label)
 {
     if (signature.notVerified)
@@ -201,18 +250,21 @@ static void addSignatureLine(ItemInfo & info, const AcmSignature & signature, co
         info.result(label, signature.check == RSA_SIGNATURE_VALID);
 }
 
-static void reportInvalidSignature(ParserContext & context, const AcmSignature & signature,
-                                   const UModelIndex & item)
+static void reportInvalidSignatures(ParserContext & context, const AcmSignature & signature,
+                                    const AcmSignature & xmss, const UModelIndex & item)
 {
     if (signature.check == RSA_SIGNATURE_INVALID)
         context.msgError(AcmMessages::SignatureInvalid, UString("RSA signature of the Intel ACM is invalid"),
+                         item);
+    if (xmss.check == RSA_SIGNATURE_INVALID)
+        context.msgError(AcmMessages::XmssSignatureInvalid, UString("XMSS signature of the Intel ACM is invalid"),
                          item);
 }
 
 // Both parts in one group, as one signature covers them. Records are about bytes of the image, which a module in
 // decompressed data has none of
 static void addSignatureRecords(ParserContext & context, const IntelAcm & acm, const AcmSignature & signature,
-                                const UModelIndex & item)
+                                const UINT8 mechanism, const UModelIndex & item)
 {
     if (!context.model->inImage(item))
         return;
@@ -223,11 +275,11 @@ static void addSignatureRecords(ParserContext & context, const IntelAcm & acm, c
         result = IntegrityResults::Invalid;
     const UINT32 base = context.model->base(item);
     context.integrityGroups += 1;
-    context.addIntegrity(item, IntegrityMechanisms::AcmSignature, signature.algorithm, result,
-                         context.integrityGroups, base, (UINT32)sizeof(acm.header));
+    context.addIntegrity(item, mechanism, signature.algorithm, result, context.integrityGroups, base,
+                         (UINT32)sizeof(acm.header));
     if (acm.codeOffset < acm.size)
-        context.addIntegrity(item, IntegrityMechanisms::AcmSignature, signature.algorithm, result,
-                             context.integrityGroups, base + acm.codeOffset, acm.size - acm.codeOffset);
+        context.addIntegrity(item, mechanism, signature.algorithm, result, context.integrityGroups,
+                             base + acm.codeOffset, acm.size - acm.codeOffset);
 }
 
 USTATUS parseIntelAcm(ParserContext & context, const UByteArray & data, const UINT32 localOffset,
@@ -248,15 +300,21 @@ USTATUS parseIntelAcm(ParserContext & context, const UByteArray & data, const UI
     info.hex("Entry point", header.EntryPoint, 8);
     const AcmSignature signature = verifyRsaSignature(context, acm, data);
     addSignatureLine(info, signature, "RSA signature");
-    if (isVersionWithXmss(header.HeaderVersion))
-        info.notVerified("XMSS signature", "it isn't supported");
+    const bool withXmss = isVersionWithXmss(header.HeaderVersion);
+    AcmSignature xmss = { RSA_SIGNATURE_NOT_SUPPORTED, TCG_HASH_ALGORITHM_ID_SHA256, NULL };
+    if (withXmss) {
+        xmss = verifyXmssSignature(acm, data, signature);
+        addSignatureLine(info, xmss, "XMSS signature");
+    }
     TreeModel* model = context.model;
     const UModelIndex item = model->addItem(
         localOffset, Types::IntelAcm, subtype, itemSubtypeToUString(Types::IntelAcm, subtype) + UString(" ACM"),
         UString(), info.lines(), data.left((int)acm.headerSize), data.mid((int)acm.headerSize), UByteArray(),
         fixedStateInRawArea(model, parent), parent);
-    reportInvalidSignature(context, signature, item);
-    addSignatureRecords(context, acm, signature, item);
+    reportInvalidSignatures(context, signature, xmss, item);
+    addSignatureRecords(context, acm, signature, IntegrityMechanisms::AcmSignature, item);
+    if (withXmss && acm.hasXmss)
+        addSignatureRecords(context, acm, xmss, IntegrityMechanisms::AcmXmss, item);
     return U_SUCCESS;
 }
 
@@ -382,7 +440,7 @@ static UString headerText(const INTEL_ACM_HEADER & header)
 }
 
 static UString keyText(ParserContext & context, const IntelAcm & acm, const AcmSignature & signature,
-                       const UModelIndex & item)
+                       const AcmSignature & xmss, const UModelIndex & item)
 {
     ItemInfo info;
     info.hex("ACM RSA public key exponent", acm.exponent);
@@ -401,7 +459,9 @@ static UString keyText(ParserContext & context, const IntelAcm & acm, const AcmS
     text += UString("ACM XMSS public key root:") + hexBytes(root, true) + UString("\n");
     text += UString("ACM XMSS public key seed:") + hexBytes(seed, true) + UString("\n");
     text += usprintf("ACM XMSS signature index: %u\n", acm.xmss.SignatureIndex);
-    return text;
+    ItemInfo xmssResult;
+    addSignatureLine(xmssResult, xmss, "ACM XMSS signature");
+    return text + xmssResult.toString();
 }
 
 USTATUS showIntelAcm(ParserContext & context, const UByteArray & data, const UINT32 offset,
@@ -421,8 +481,11 @@ USTATUS showIntelAcm(ParserContext & context, const UByteArray & data, const UIN
     // A module that is an item was verified when the item was made, with its message
     const AcmSignature signature = verifyRsaSignature(context, acm, module);
     addSignatureLine(info, signature, "RSA signature");
+    AcmSignature xmss = { RSA_SIGNATURE_NOT_SUPPORTED, TCG_HASH_ALGORITHM_ID_SHA256, NULL };
+    if (isVersionWithXmss(header.HeaderVersion))
+        xmss = verifyXmssSignature(acm, module, signature);
     if (context.model->type(item) != Types::IntelAcm)
-        reportInvalidSignature(context, signature, item);
+        reportInvalidSignatures(context, signature, xmss, item);
 
     if (!isVersionKnown(header.HeaderVersion))
         context.msgWarning(AcmMessages::HeaderVersionUnknown,
@@ -442,7 +505,7 @@ USTATUS showIntelAcm(ParserContext & context, const UByteArray & data, const UIN
     text += headerText(header);
     if (acm.hasInfo)
         text += infoTableText(context, ByteReader(module), acm, item);
-    text += keyText(context, acm, signature, item);
+    text += keyText(context, acm, signature, xmss, item);
     if (isVersionWithXmss(header.HeaderVersion) && !acm.hasXmss)
         context.msgError(AcmMessages::TooSmallForXmss,
                          usprintf("Intel ACM header of version %08Xh is too small for its XMSS key and signature",

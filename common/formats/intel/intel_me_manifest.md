@@ -80,18 +80,22 @@ one piece of data. It is stored like the modulus, least significant byte first. 
 | 21000h | 3072 bits | PSS with SHA-384 |
 | 41002h | 3072 bits | PSS with SHA-384, then an XMSS key and signature up to `HeaderLength` |
 
+The XMSS key and signature are the same as those of [Intel ACMs](intel_acm.md), and sign the SHA-384 of what the RSA
+signature covers.
+
 A manifest built without a signature has zeros in place of the modulus, the exponent and the signature.
 
 ## What is verified
 
 The RSA signature, with the key in the header, shown as "RSA signature": valid, invalid, not set when the key and the
-signature are zeros, or not verified with the reason, such as a header version whose scheme isn't known. The
-public key is also looked up among the keys known to be leaked.
+signature are zeros, or not verified with the reason, such as a header version whose scheme isn't known. Header version
+41002h adds "XMSS signature", verified when the RSA signature is. The RSA public key is also looked up among the keys
+known to be leaked.
 
 
 ## Messages
 
-The message of a leaked key is ME-002, and that of an invalid signature ME-007, both in
+The message of a leaked key is ME-002, and those of an invalid signature ME-007 (RSA) and ME-008 (XMSS), all in
 [messages.md](../../messages.md) with the other messages of ME regions. The text of ME-002 names the key, and the
 item's info says how it got known.
 
@@ -106,10 +110,10 @@ item's info says how it got known.
 
 ## Not done yet
 
-- The XMSS signature of header version 41002h isn't verified.
 - A manifest at 800h of a 16 KB descriptor isn't added as an item or checked.
 
 ## For the image builder
 
 The header, key and signature are the item's header. A changed manifest needs a new signature, from a key the
-platform trusts. The two signed parts are an integrity record of their own, with the result of verifying them.
+platform trusts. The two signed parts are an integrity record of their own, with the result of verifying them, and once more for the XMSS
+signature.

@@ -105,7 +105,9 @@ enum : UINT8 {
     AcmSignature = 19,
     VolumeSignature = 20,
     FmpSignature = 21,
-    MeManifestSignature = 22
+    MeManifestSignature = 22,
+    AcmXmss = 23,
+    MeManifestXmss = 24
 };
 }
 

@@ -19,6 +19,7 @@
 #include <vector>
 
 #include "../../basetypes.h"
+#include "../../crypto/xmss.h"
 #include "../../messages.h"
 #include "../../treemodel.h"
 #include "../../ubytearray.h"
@@ -36,6 +37,7 @@ enum AcmMessage {
     TooSmallForXmss = MessageFormats::Acm + 4,
     Unreadable = MessageFormats::Acm + 5,
     SignatureInvalid = MessageFormats::Acm + 6,
+    XmssSignatureInvalid = MessageFormats::Acm + 7,
 };
 }
 
@@ -86,7 +88,9 @@ typedef struct INTEL_ACM_HEADER_ {
     UINT32 ScratchSpaceSize;
 } INTEL_ACM_HEADER;
 
-// The key and the signature of XMSS-SHA2_16_256. Each field is stored with its bytes in reverse order
+// The key and the signature of XMSS-SHA2_16_256, which also follow the RSA signature of some CSE manifests. Each
+// field is a little-endian number: the chains of the one-time signature and the path, each as one, so that the
+// path starts with its top node
 #define INTEL_ACM_XMSS_CHAINS 67 // Hash chains of a one-time signature
 #define INTEL_ACM_XMSS_LEVELS 16 // Levels of the tree of one-time keys
 typedef struct INTEL_ACM_XMSS_ {
@@ -163,6 +167,9 @@ struct IntelAcm {
 
 // Reads the module at the offset, or returns false if there is none. Its version and subtype can be unknown ones
 bool readIntelAcm(const ByteReader & reader, const UINT64 offset, IntelAcm & acm);
+
+// Verifies an XMSS key and signature as Intel stores them, of the message given
+xmss_signature_check verifyIntelXmss(const INTEL_ACM_XMSS & xmss, const UByteArray & message);
 
 // The size of the module at the offset, or 0 if there is none
 UINT32 intelAcmSize(RawAreaSearch & search, const UINT32 offset);

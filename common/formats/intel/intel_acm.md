@@ -37,7 +37,7 @@ Entry point: 00003BB1h
 RSA signature: valid
 ```
 
-Versions 4.0 and 5.4 have a second line, "XMSS signature: not verified, it isn't supported".
+Versions 4.0 and 5.4 have a second line, "XMSS signature", with the result of verifying it.
 
 The Security tab shows the rest of the module that the FIT lists: the whole header, the information table, the key and the
 signature.
@@ -52,14 +52,17 @@ All sizes in the header count DWORDs.
 | 80h | | the RSA key, `KeySize` |
 | behind it | | the exponent of the key, a UINT32, in version 0.0 only. It is 10001h in the others |
 | behind it | | the RSA signature, `KeySize` |
-| behind it | `INTEL_ACM_XMSS` | the key and the signature of XMSS-SHA2_16_256, in versions 4.0 and 5.4 |
+| behind it | `INTEL_ACM_XMSS` | the key and the signature of XMSS-SHA2_16_256 (RFC 8391), in versions 4.0 and 5.4 |
 | `HeaderSize` | | scratch space, `ScratchSpaceSize` |
 | behind it | `INTEL_ACM_INFO_TABLE` | the information table, if its UUID is there |
 | behind it | | the code, up to `ModuleSize` |
 
-- **Byte order:** the RSA key and the signature are little-endian.
+- **Byte order:** the RSA key and the signature are little-endian. So is every field of the XMSS key and signature: the
+  root, the seed, the index of the leaf, the randomizer, and the chains of the one-time signature and the path, each of
+  these two as one number. The path thus starts with its top node, and the chains with the last one.
 - **What is signed:** the header up to the key (80h bytes), and all behind the scratch space up to the end of the module, as
-  one piece of data. The key, the signatures and the scratch space aren't part of it.
+  one piece of data. The key, the signatures and the scratch space aren't part of it. The XMSS signature of version 4.0
+  signs these data, that of 5.4 their SHA-384.
 - **The information table** has the version of the module, and the offsets of three lists: the chipsets, the processors
   (from version 4 of the table) and the TPM algorithms (from version 5) it works with. The offsets count from the start of
   the module.
@@ -91,8 +94,9 @@ For the module the FIT lists, an unknown version or subtype is only a warning.
 | ACM-004 | error | Intel ACM header of version ... is too small for its XMSS key and signature | the header is damaged |
 | ACM-005 | error | Unable to parse ACM | the FIT leads to something else, or the sizes contradict each other |
 | ACM-006 | error | RSA signature of the Intel ACM is invalid | the module isn't as Intel signed it |
+| ACM-007 | error | XMSS signature of the Intel ACM is invalid | the module isn't as Intel signed it |
 
-ACM-006 is about any module of the image, the others about the one that the FIT lists.
+ACM-006 and ACM-007 are about any module of the image, the others about the one that the FIT lists.
 
 ## Decisions
 
@@ -100,17 +104,17 @@ ACM-006 is about any module of the image, the others about the one that the FIT 
 - **A list that doesn't fit is left out,** and the others are shown.
 - **The bytes of the XMSS signature aren't shown,** only its index. They would take some 80 lines.
 
-- **The signature of every module is verified,** with the key in its header. The version of the header alone tells the scheme
+- **The signatures of every module are verified,** with the keys in its header. The version of the header alone tells the scheme
   and the hash: trying out others would only make a wrong signature look like one of another kind.
 - **"Valid" says that the module is unchanged** since it was signed with the key in it. Whether that key is Intel's, only the
   platform can tell.
 
-- **Only the first 32 signatures of an image are verified,** the ones shown for the FIT included. Real images have up to 8
+- **Only the first 32 modules of an image are verified,** the ones shown for the FIT included. Real images have up to 8
   modules, while a damaged one could be full of small ones, each of which takes some milliseconds.
 
 ## Not done yet
 
-The XMSS signatures of versions 4.0 and 5.4 aren't verified.
+Nothing.
 
 ## Not known
 
@@ -120,4 +124,4 @@ information table.
 ## For the image builder
 
 A module is never changed, only replaced as a whole. The two parts that its signature covers are integrity records of its
-item, in one group. The entry of the FIT has to lead to its new place then.
+item, in one group, and once more in a group of their own for the XMSS signature. The entry of the FIT has to lead to its new place then.
