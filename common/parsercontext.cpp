@@ -124,6 +124,15 @@ void ParserContext::deferReference(const UModelIndex & source, const UINT32 fiel
     deferredReferences.push_back(std::make_pair(source, referenceRecord));
 }
 
+UINT8 ParserContext::addressEncoding(const UModelIndex & index) const
+{
+    for (UModelIndex parent = model->parent(index); parent.isValid(); parent = model->parent(parent)) {
+        if (model->type(parent) == Types::Image && model->subtype(parent) == Subtypes::AmdImage)
+            return ReferenceEncodings::AmdPhysicalAddress;
+    }
+    return ReferenceEncodings::PhysicalAddress;
+}
+
 void ParserContext::addPin(const UModelIndex & index, const UINT8 reason, const UINT8 detail)
 {
     if (!model->hasFixedAddress(index))

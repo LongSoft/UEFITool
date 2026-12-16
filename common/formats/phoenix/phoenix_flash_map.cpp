@@ -80,6 +80,7 @@ static const struct {
     { SELF_GUID, "Flash map" },
 };
 
+// The name of what a range holds, when its GUID is one of these. Other GUIDs are names of their own
 static UString rangeName(const EFI_GUID & guid)
 {
     const UByteArray bytes(reinterpret_cast<const char*>(&guid), sizeof(guid));
@@ -87,9 +88,7 @@ static UString rangeName(const EFI_GUID & guid)
         if (bytes == RANGE_NAMES[i].guid)
             return UString(RANGE_NAMES[i].name);
     }
-    if (bytes == UByteArray(sizeof(guid), '\0'))
-        return UString();
-    return UString("Unknown");
+    return UString();
 }
 
 static bool readHeader(const ByteReader & reader, const UINT32 offset, PHOENIX_FLASH_MAP_HEADER & header)
@@ -137,9 +136,17 @@ static void addEntry(ParserContext & context, const UByteArray & data, const UIN
     info.hex("Offset", entry.Offset, 8);
     info.hex("Physical address", entry.PhysicalAddress);
     const EFI_GUID guid = entry.Guid;
-    context.model->addItem(offset, Types::PhoenixFlashMapEntry, subtype, guidToUString(guid), rangeName(guid),
-                           info.lines(), data.mid(offset, sizeof(entry)), UByteArray(), UByteArray(), Fixed,
-                           parent);
+    const UModelIndex item = context.model->addItem(
+        offset, Types::PhoenixFlashMapEntry, subtype, guidToUString(guid), rangeName(guid), info.lines(),
+        data.mid(offset, sizeof(entry)), UByteArray(), UByteArray(), Fixed, parent);
+
+    // The address is a reference to the range, added once the image's place in the address space is known. An
+    // entry without a GUID is unused
+    const UByteArray guidBytes(reinterpret_cast<const char*>(&guid), sizeof(guid));
+    if (guidBytes == UByteArray(sizeof(guid), '\0'))
+        return;
+    context.deferReference(item, offsetof(PHOENIX_FLASH_MAP_ENTRY, PhysicalAddress), sizeof(entry.PhysicalAddress),
+                           entry.PhysicalAddress, context.addressEncoding(item));
 }
 
 USTATUS parsePhoenixFlashMap(ParserContext & context, const UByteArray & data, const UINT32 localOffset,

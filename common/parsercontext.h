@@ -254,6 +254,9 @@ struct ParserContext : public MessageSource {
     // known, so they are added to their items after the second pass
     void deferReference(const UModelIndex & source, const UINT32 field, const UINT8 width, const UINT64 value,
                         const UINT8 encoding);
+    // How tables in an item give addresses: those in an AMD image are where the PSP reads the flash, as in its
+    // directories, all others are physical addresses
+    UINT8 addressEncoding(const UModelIndex & index) const;
     std::vector<std::pair<UModelIndex, REFERENCE_RECORD>> deferredReferences;
     std::vector<std::pair<UModelIndex, UString>> builtModules; // With the names in their build paths
     // Records a range of image bytes a check covers on the item holding its hash or signature; a hash in

@@ -23,7 +23,7 @@ whose item has the same items below it then.
 ```
 Name                                    Type              Subtype    Text
 Phoenix SCT flash map                   FlashMap store
-  C45629B8-7905-4CE9-A553-221DBC3CCCF5  FlashMap entry    Volume     Unknown
+  C45629B8-7905-4CE9-A553-221DBC3CCCF5  FlashMap entry    Volume
   FD3F690E-B4B0-4D68-89DB-19A1A3318F90  FlashMap entry    Data       Microcodes
 ```
 
@@ -34,12 +34,14 @@ Phoenix SCT flash map                   FlashMap store
 | `PHOENIX_FLASH_MAP_HEADER` | signature `_FLASH_MAP` and number of entries |
 | `PHOENIX_FLASH_MAP_ENTRY` | GUID, data type, entry type, address, size and offset of a range |
 
-The GUID tells what a range holds. Some of them are known, and their names are the text of the entry.
+The GUID tells what a range holds. Some of them are known, and their names are the text of the entry; the others
+have no text. The address of an entry with a GUID is a reference to its range, resolved once the image's place in
+the address space is known. A range outside the opened image, as in capsules and partial dumps, stays unresolved.
 
 ## What is checked
 
-That the map has no more entries than fit in 4 KB, 113 of them, and that all are there. Whether the ranges lie in the image
-isn't checked.
+That the map has no more entries than fit in 4 KB, 113 of them, and that all are there. Each range in use is a
+reference, which says whether its address leads to an item.
 
 ## Messages
 

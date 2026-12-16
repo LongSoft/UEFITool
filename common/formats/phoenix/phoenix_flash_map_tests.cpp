@@ -12,12 +12,15 @@
  The tests of the parser of the flash map of Phoenix firmware.
  */
 
+#include <cstddef>
 #include <string>
+#include <vector>
 
 #include "../../../tests/unit/image_helpers.h"
 #include "../../../tests/unit/unit_tests.h"
 #include "../../ffsparser.h"
 #include "../../parserinvariants.h"
+#include "../../records.h"
 #include "../../treemodel.h"
 #include "../../types.h"
 #include "phoenix_flash_map.h"
@@ -69,7 +72,7 @@ TEST_CASE("The entries of a map are named by their GUID, and their data type is 
     };
     const ExpectedEntry expected[] = {
         { Subtypes::DataFlashMapEntry, "Microcodes" },
-        { Subtypes::VolumeFlashMapEntry, "Unknown" },
+        { Subtypes::VolumeFlashMapEntry, "" },
         { Subtypes::UnknownFlashMapEntry, "" },
     };
     REQUIRE(model.rowCount(index) == 3);
@@ -86,6 +89,20 @@ TEST_CASE("The entries of a map are named by their GUID, and their data type is 
               != std::string::npos);
     }
     CHECK(str(model.name(model.index(1, 0, index))) == "22222222-2222-2222-2222-222222222222");
+
+    // The address of an entry in use is a reference to its range, which this image has no place for
+    for (int i = 0; i < 3; i++) {
+        CAPTURE(i);
+        const std::vector<REFERENCE_RECORD> references = referencesOf(model, model.index(i, 0, index));
+        const size_t expectedCount = i < 2 ? 1 : 0;
+        REQUIRE(references.size() == expectedCount);
+        if (references.empty())
+            continue;
+        CHECK(references[0].field == offsetof(PHOENIX_FLASH_MAP_ENTRY, PhysicalAddress));
+        CHECK(references[0].width == 8);
+        CHECK(references[0].encoding == ReferenceEncodings::PhysicalAddress);
+        CHECK(references[0].value == 0xFFC00000);
+    }
     CHECK(ParserInvariants(&model).verify(image).empty());
 }
 

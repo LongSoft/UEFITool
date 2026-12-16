@@ -45,16 +45,6 @@ bool readHpRomLayout(const UByteArray & data, const UINT32 offset, const UINT32 
     return true;
 }
 
-// The addresses in an AMD image are those the PSP reads the flash at, as in its directories
-static UINT8 addressEncoding(const TreeModel* model, const UModelIndex & index)
-{
-    for (UModelIndex parent = model->parent(index); parent.isValid(); parent = model->parent(parent)) {
-        if (model->type(parent) == Types::Image && model->subtype(parent) == Subtypes::AmdImage)
-            return ReferenceEncodings::AmdPhysicalAddress;
-    }
-    return ReferenceEncodings::PhysicalAddress;
-}
-
 // The addresses are references, added once the image's place in the address space is known
 USTATUS parseHpRomLayoutFile(ParserContext & context, const UModelIndex & index)
 {
@@ -67,7 +57,7 @@ USTATUS parseHpRomLayoutFile(ParserContext & context, const UModelIndex & index)
         return U_INVALID_PARAMETER;
 
     model->setText(index, UString("HP ROM layout"));
-    const UINT8 encoding = addressEncoding(model, index);
+    const UINT8 encoding = context.addressEncoding(index);
     const UINT32 entrySize = sizeof(HP_ROM_LAYOUT_ENTRY);
     const UINT32 entriesEnd = HP_ROM_LAYOUT_SIGNATURE_SIZE + (UINT32)entries.size() * entrySize;
     const UINT32 tableSize = terminated ? entriesEnd + entrySize : entriesEnd;
