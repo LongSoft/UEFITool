@@ -94,6 +94,36 @@ TEST_CASE("Insyde's version table is an item that ends at the blank bytes which 
     }
 }
 
+TEST_CASE("Insyde's version table shows its release date, in BCD or in binary, and the areas of its $BME$ field")
+{
+    const struct {
+        std::string date; // Behind $RDATE
+        const char* dateLine;
+        std::string microcode; // Start and size of the second area of $BME$
+        const char* microcodeLine;
+    } cases[] = {
+        { "\x14\x04\x04", "Release date: 04.04.2014\n", std::string("\0\x20\x2A\0\0\0\x02\0", 8),
+          "Microcode area: 002A2000h-002C1FFFh\n" },
+        { "\x0D\x0A\x07", "Release date: 07.10.2013\n", std::string(8, '\0'), "Microcode area: none\n" },
+        { "\xFF\xFF\xFF", "", std::string(8, '\0'), "Microcode area: none\n" },
+    };
+    for (size_t i = 0; i < sizeof(cases) / sizeof(cases[0]); i++) {
+        CAPTURE(i);
+        std::string table = insydeLongVersionTable(true, true);
+        table.replace(0x13D, 8, cases[i].microcode);
+        table.replace(0x161, 3, cases[i].date);
+        TreeModel model;
+        FfsParser parser(&model);
+        REQUIRE(parser.parse(imageWithControllerFirmware(table + std::string(0x80, '\xFF'))) == U_SUCCESS);
+        REQUIRE(countItems(model, Types::InsydeVersionTable) == 1);
+        const std::string info = str(model.info(firstItem(model, Types::InsydeVersionTable))) + "\n";
+        CHECK(info.find("Build date: 03.04.2014 16:57:25\n" + std::string(cases[i].dateLine) + "ESRT GUID")
+              != std::string::npos);
+        CHECK(info.find(std::string("Table area: 00001000h-00001FFFh\n") + cases[i].microcodeLine)
+              != std::string::npos);
+    }
+}
+
 TEST_CASE("Insyde's version table shows a date only when it has one, and no text in code is such a table")
 {
     std::string table = insydeVersionTable();

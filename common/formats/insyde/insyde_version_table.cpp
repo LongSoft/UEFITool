@@ -98,6 +98,46 @@ static void addBuildDate(ItemInfo & info, const INSYDE_VERSION_TABLE & table)
                        table.Time[0], table.Time[1], table.Time[2]));
 }
 
+static void addReleaseDate(ItemInfo & info, const UByteArray & data)
+{
+    const std::string name = INSYDE_VERSION_TABLE_RELEASE_DATE;
+    const size_t offset = byteString(data).find(name, sizeof(INSYDE_VERSION_TABLE));
+    INSYDE_VERSION_TABLE_DATE date;
+    if (offset == std::string::npos || !ByteReader(data).read((UINT64)offset + name.size(), date))
+        return;
+    if (isBcdDate(date.Day, date.Month, date.Year, 0, INSYDE_VERSION_TABLE_BCD_LAST_YEAR)) {
+        info.text("Release date", usprintf("%02X.%02X.20%02X", date.Day, date.Month, date.Year));
+        return;
+    }
+    const bool binaryMonth = date.Month >= 1 && date.Month <= INSYDE_VERSION_TABLE_LAST_MONTH;
+    const bool binaryDay = date.Day >= 1 && date.Day <= INSYDE_VERSION_TABLE_LAST_DAY;
+    if (date.Year <= INSYDE_VERSION_TABLE_LAST_YEAR && binaryMonth && binaryDay)
+        info.text("Release date", usprintf("%02u.%02u.20%02u", date.Day, date.Month, date.Year));
+}
+
+// An area without a size has no place, and one that runs past 4 GB is none of the flash
+static void addArea(ItemInfo & info, const char* label, const UINT32 offset, const UINT32 size)
+{
+    if (size == 0) {
+        info.text(label, UString("none"));
+        return;
+    }
+    const UINT64 last = (UINT64)offset + size - 1;
+    if (last <= UINT32_MAX)
+        info.range(label, offset, (UINT32)last);
+}
+
+static void addAreas(ItemInfo & info, const UByteArray & data)
+{
+    INSYDE_VERSION_TABLE_RANGES_FIELD field;
+    const std::string name = INSYDE_VERSION_TABLE_RANGES;
+    if (!hasTextAt(byteString(data), INSYDE_VERSION_TABLE_RANGES_OFFSET, name)
+        || !ByteReader(data).read((UINT64)INSYDE_VERSION_TABLE_RANGES_OFFSET + name.size(), field))
+        return;
+    addArea(info, "Table area", field.TableOffset, field.TableSize);
+    addArea(info, "Microcode area", field.MicrocodeOffset, field.MicrocodeSize);
+}
+
 static void addEsrtEntry(ItemInfo & info, const UByteArray & data)
 {
     const std::string name = INSYDE_VERSION_TABLE_ESRT;
@@ -128,7 +168,9 @@ USTATUS parseInsydeVersionTable(ParserContext & context, const UByteArray & data
     if (withCoreVersion && !coreVersion.isEmpty())
         info.text("Core version", coreVersion);
     addBuildDate(info, table);
+    addReleaseDate(info, data);
     addEsrtEntry(info, data);
+    addAreas(info, data);
     context.model->addItem(localOffset, Types::InsydeVersionTable, 0, UString("Insyde version table"), version,
                            info.toString(), UByteArray(), data, UByteArray(),
                            fixedStateInRawArea(context.model, parent), parent);

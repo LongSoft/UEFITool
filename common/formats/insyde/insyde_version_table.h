@@ -53,7 +53,32 @@ typedef struct INSYDE_VERSION_TABLE_ {
 #define INSYDE_VERSION_TABLE_COMPILER      "$_MSC_VER="
 #define INSYDE_VERSION_TABLE_COMPILER_END  0x15B
 #define INSYDE_VERSION_TABLE_ESRT          "$ESRT"
+#define INSYDE_VERSION_TABLE_RELEASE_DATE  "$RDATE"
 #define INSYDE_VERSION_TABLE_END           "$ENDOFBVDT" // With the size of the table in front of it
+
+// Two areas of the flash, each a start counted from the start of the BIOS and a size
+typedef struct INSYDE_VERSION_TABLE_RANGES_FIELD_ {
+    UINT32 TableOffset; // The area of this table
+    UINT32 TableSize;
+    char Separator;
+    UINT32 MicrocodeOffset; // The microcode updates of the processor
+    UINT32 MicrocodeSize;
+    char Separator2;
+    UINT8 Unknown; // 00h or 01h
+} INSYDE_VERSION_TABLE_RANGES_FIELD;
+
+// Newer tables keep the date in BCD, older ones as binary numbers. A date that isn't BCD is read as binary
+typedef struct INSYDE_VERSION_TABLE_DATE_ {
+    UINT8 Year;
+    UINT8 Month;
+    UINT8 Day;
+} INSYDE_VERSION_TABLE_DATE;
+
+// The last year of the century in BCD and in binary, the last month and the last day of a month
+#define INSYDE_VERSION_TABLE_BCD_LAST_YEAR 0x99
+#define INSYDE_VERSION_TABLE_LAST_YEAR     99
+#define INSYDE_VERSION_TABLE_LAST_MONTH    12
+#define INSYDE_VERSION_TABLE_LAST_DAY      31
 
 typedef struct INSYDE_VERSION_TABLE_ESRT_FIELD_ {
     UINT32 Version;
