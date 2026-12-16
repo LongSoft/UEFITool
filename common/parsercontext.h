@@ -175,6 +175,9 @@ struct ParserContext : public MessageSource {
     virtual USTATUS parseFileBody(const UModelIndex & index) = 0;
     // Parses the gaps between the children of an item as data of any format
     virtual void parseGaps(const UModelIndex & index) = 0;
+    // The same, where a gap without a raw area becomes a padding at once, and with the gaps below the children
+    // parsed too when recursive is set
+    virtual void parseGaps(const UModelIndex & index, const bool rawArea, const bool recursive) = 0;
     // Parses a part of an item's body that no child covers yet as data of any format, with a padding for what
     // nothing is found in
     virtual void parseGap(const UModelIndex & index, const UINT32 areaOffset, const UINT32 areaSize) = 0;

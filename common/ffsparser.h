@@ -260,7 +260,7 @@ private:
     bool isAmdContainer(const UModelIndex & index) const;
     USTATUS parseAmdRawAreas(const UModelIndex & index, const bool recursive = true);
     void parseGaps(const UModelIndex & index) override { parseGaps(index, true, false); }
-    void parseGaps(const UModelIndex & index, const bool rawArea, const bool recursive);
+    void parseGaps(const UModelIndex & index, const bool rawArea, const bool recursive) override;
     void parseGap(const UModelIndex & index, const UINT32 areaOffset, const UINT32 areaSize) override
     {
         parseGap(index, areaOffset, areaSize, UModelIndex(), true);
