@@ -1256,7 +1256,7 @@ void FfsParser::splitExecutable(const UModelIndex & index, const std::map<UINT32
 // A module with a BIOS info table can have the FIT next to it
 void FfsParser::splitExecutableAtBiosInfo(const UModelIndex & index)
 {
-    if (!nvramMeFitParsing || model->rowCount(index) != 0)
+    if (!nonPiParsing || model->rowCount(index) != 0)
         return;
     const UByteArray body = model->wholeBody(index);
     std::map<UINT32, UINT32> tables;
@@ -1282,9 +1282,7 @@ void FfsParser::splitExecutableAtBiosInfo(const UModelIndex & index)
 void FfsParser::splitExecutableAtFit()
 {
     const UINT64 fitBase = (UINT64)imageState.fitPointer - imageState.addressDiff;
-    if (!nvramMeFitParsing
-        || imageState.fitPointer < imageState.addressDiff
-        || fitBase >= (UINT64)openedImage.size())
+    if (!nonPiParsing || imageState.fitPointer < imageState.addressDiff || fitBase >= (UINT64)openedImage.size())
         return;
     const UModelIndex index = model->findByBase((UINT32)fitBase);
     const bool executable = model->type(index) == Types::ExecutableImage
@@ -1336,7 +1334,7 @@ USTATUS FfsParser::findNextRawAreaItem(RawAreaSearch & search, const UINT32 star
     for (; offset < dataSize - sizeof(UINT32); offset++) {
         // The formats with a folder of their own go in front of the ones below
         if (rawAreaFormats.find(search, start, offset, item)
-            || (nvramMeFitParsing && looseNvramFormats.find(search, start, offset, item)))
+            || (nonPiParsing && looseNvramFormats.find(search, start, offset, item)))
             break;
         UINT32 signature = 0;
         (void)reader.read(offset, signature);
@@ -2144,7 +2142,7 @@ USTATUS FfsParser::parseFileBody(const UModelIndex & index)
         if (bruteForce)
             bruteForceImageBodies.push_back(index);
         if (parseSections(model->body(index), index, true) != U_SUCCESS) {
-            if (!nvramMeFitParsing)
+            if (!nonPiParsing)
                 return U_SUCCESS;
             // Without sections, a raw file holds the same data a raw section can: vendors put PE images,
             // NVAR stores and ACPI tables into raw files without a section around them
@@ -3103,7 +3101,7 @@ USTATUS FfsParser::parseFreeformGuidedSectionBody(const UModelIndex & index)
         return U_SUCCESS;
     // AMI's store of option ROMs keeps a UEFI driver in a section of this kind as a bare executable, without an
     // option ROM around it. It is shown like one in a raw section, and the section keeps its GUID as its name
-    if (nvramMeFitParsing && parsePeImageSectionBody(index, true) == U_SUCCESS)
+    if (nonPiParsing && parsePeImageSectionBody(index, true) == U_SUCCESS)
         return U_SUCCESS;
     return parseRawArea(index);
 }
@@ -3641,7 +3639,7 @@ USTATUS FfsParser::parseRawSectionBody(const UModelIndex & index)
     // Brute-force mode tries the body as an image once the normal parse is done, which it keeps
     if (bruteForce)
         bruteForceImageBodies.push_back(index);
-    if (!nvramMeFitParsing)
+    if (!nonPiParsing)
         return U_SUCCESS;
     if (parseAmiNvar(*this, index, true) == U_SUCCESS) {
         // Rename parent file
@@ -4055,7 +4053,7 @@ UModelIndex FfsParser::addExecutableImage(const UByteArray & image, const UINT32
 
 USTATUS FfsParser::parseNvarStore(const UModelIndex & index, const UINT32 partOffset, const UINT32 partSize)
 {
-    if (!nvramMeFitParsing)
+    if (!nonPiParsing)
         return U_SUCCESS;
     return parseAmiNvar(*this, index, false, partOffset, partSize);
 }
@@ -4233,7 +4231,7 @@ USTATUS FfsParser::performSecondPass(const UModelIndex & index)
     parseResetVectorData(imageState.lastVtf);
 
     splitExecutableAtFit();
-    if (nvramMeFitParsing)
+    if (nonPiParsing)
         followIntelFit(*this, index);
 
     // Check protected ranges

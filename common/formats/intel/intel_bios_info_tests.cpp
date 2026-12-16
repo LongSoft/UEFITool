@@ -250,7 +250,7 @@ TEST_CASE("With the NVRAM, ME and FIT parsers off, an executable with a BIOS inf
     const UByteArray image = imageWithSection(ffsSection(EFI_SECTION_TE, teImageWith(table)));
     TreeModel model;
     FfsParser parser(&model);
-    parser.setNvramMeFitParsing(false);
+    parser.setNonPiParsing(false);
     REQUIRE(parser.parse(image) == U_SUCCESS);
     CHECK(model.rowCount(firstItem(model, Types::Section)) == 0);
 }

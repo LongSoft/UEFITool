@@ -127,7 +127,7 @@ TEST_CASE("With the NVRAM parsers off, an NVRAM volume stays whole")
 {
     TreeModel model;
     FfsParser parser(&model);
-    parser.setNvramMeFitParsing(false);
+    parser.setNonPiParsing(false);
     REQUIRE(parser.parse(toBytes(nvramVolume(vssStore("First")))) == U_SUCCESS);
     CHECK(model.rowCount(firstItem(model, Types::Volume)) == 0);
 }

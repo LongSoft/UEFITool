@@ -1339,7 +1339,7 @@ TEST_CASE("A Freeform section that holds an executable shows its headers, and ke
         const UByteArray image = toBytes(ffsVolume(files));
         TreeModel model;
         FfsParser parser(&model);
-        parser.setNvramMeFitParsing(i != 2);
+        parser.setNonPiParsing(i != 2);
         REQUIRE(parser.parse(image) == U_SUCCESS);
         CHECK(ParserInvariants(&model).verify(image).empty());
         const UModelIndex section = firstItem(model, Types::Section);
@@ -3193,7 +3193,7 @@ TEST_CASE("With the NVRAM, ME and FIT parsers off, their data and raw files stay
         CAPTURE(enabled);
         TreeModel model;
         FfsParser parser(&model);
-        parser.setNvramMeFitParsing(enabled != 0);
+        parser.setNonPiParsing(enabled != 0);
         REQUIRE(parser.parse(image) == U_SUCCESS);
         CHECK(ParserInvariants(&model).verify(image).empty());
         CHECK(countItems(model, Types::DellDvarStore) == (enabled ? 2 : 0));
@@ -3202,7 +3202,7 @@ TEST_CASE("With the NVRAM, ME and FIT parsers off, their data and raw files stay
 
         TreeModel meModel;
         FfsParser meParser(&meModel);
-        meParser.setNvramMeFitParsing(enabled != 0);
+        meParser.setNonPiParsing(enabled != 0);
         REQUIRE(meParser.parse(meImage) == U_SUCCESS);
         CHECK(ParserInvariants(&meModel).verify(meImage).empty());
         CHECK(hasMessage(meParser, "Unknown ME region format") == (enabled != 0));

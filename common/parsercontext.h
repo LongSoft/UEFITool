@@ -127,7 +127,7 @@ struct RawAreaItem;
 struct ParserContext : public MessageSource {
     explicit ParserContext(TreeModel* treeModel)
         : model(treeModel),
-          nvramMeFitParsing(true),
+          nonPiParsing(true),
           pfrRootKeyHashAlgorithm(0),
           hashingBudget(0),
           unpackedBlocks(0),
@@ -144,7 +144,7 @@ struct ParserContext : public MessageSource {
     TreeModel* model;
     // Without the NVRAM, ME and FIT parsers, their data stays whole, and so do raw files and raw sections. A
     // setting of the program, which a new image doesn't change
-    bool nvramMeFitParsing;
+    bool nonPiParsing;
     UByteArray openedImage;
     ImageState imageState;
     UString securityInfo; // The text of the Security tab

@@ -633,7 +633,7 @@ int main(int argc, char* argv[])
 #endif
     FfsParser parser(&model);
     parser.setBruteForce(bruteForce);
-    parser.setNvramMeFitParsing(!findMode);
+    parser.setNonPiParsing(!findMode);
     USTATUS result = parser.parse(UByteArray(bytes.data(), (int32_t)bytes.size()));
 
     // Apart from the snapshot, which stays the same with or without it

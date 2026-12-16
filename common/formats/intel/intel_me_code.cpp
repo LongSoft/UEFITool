@@ -411,7 +411,7 @@ USTATUS parseMeUpdateImage(ParserContext & context, const UByteArray & image, co
 {
     CPD_MANIFEST_HEADER header;
     UByteArray name;
-    if (!context.nvramMeFitParsing || !meManifestAt(image, 0, header, name))
+    if (!context.nonPiParsing || !meManifestAt(image, 0, header, name))
         return U_INVALID_ME_PARTITION_TABLE;
 
     const ByteReader reader(image);

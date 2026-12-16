@@ -477,7 +477,7 @@ TEST_CASE("With the NVRAM parsers off, NVAR stores stay whole")
     const UByteArray image = storeFile(variable(0, "Setup", "abcd") + std::string(0x20, '\xFF'));
     TreeModel model;
     FfsParser parser(&model);
-    parser.setNvramMeFitParsing(false);
+    parser.setNonPiParsing(false);
     REQUIRE(parser.parse(image) == U_SUCCESS);
     CHECK(model.rowCount(firstItem(model, Types::File)) == 0);
 }

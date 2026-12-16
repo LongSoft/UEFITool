@@ -79,7 +79,7 @@ UINT32 NvramParser::parseVolume(const UModelIndex & index, const UByteArray & da
 
 USTATUS NvramParser::parseNvramVolumeBody(const UModelIndex & index)
 {
-    if (!ffsParser->nvramMeFitParsing)
+    if (!ffsParser->nonPiParsing)
         return U_SUCCESS;
     if (!index.isValid())
         return U_INVALID_PARAMETER;

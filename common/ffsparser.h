@@ -68,7 +68,7 @@ public:
 
     // Without the NVRAM, ME and FIT parsers, their data stays whole, and so do raw files and raw sections.
     // UEFIFind turns them off unless a search is deep, as most look for a file, not for a part of it
-    void setNvramMeFitParsing(const bool enabled) { nvramMeFitParsing = enabled; }
+    void setNonPiParsing(const bool enabled) { nonPiParsing = enabled; }
 
     // The items the brute-force search found, in the order it found them. Items inside a find are not listed
     // apart, as they open from it

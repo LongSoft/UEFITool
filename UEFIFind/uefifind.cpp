@@ -37,7 +37,7 @@ USTATUS UEFIFind::init(const UString & path, const bool deep)
     if (false == readFileIntoBuffer(path, buffer))
         return U_FILE_OPEN;
 
-    ffsParser->setNvramMeFitParsing(deep);
+    ffsParser->setNonPiParsing(deep);
     USTATUS result = ffsParser->parse(buffer);
     if (result)
         return result;
