@@ -51,8 +51,9 @@ static UINT32 pspFileSize(const AMD_PSP_FILE_HEADER & header, const UINT32 entry
         else if (header.SignatureType == AMD_PSP_SIGNATURE_TYPE_RSA4096)
             signatureSize = AMD_PSP_SIGNATURE_SIZE_RSA4096;
     }
-    return entrySize - header.SizeInFlash >= signatureSize ? header.SizeInFlash + signatureSize
-                                                           : header.SizeInFlash;
+    if (entrySize - header.SizeInFlash < signatureSize)
+        return header.SizeInFlash;
+    return header.SizeInFlash + signatureSize;
 }
 
 // The size of a signed file that is a part of a PSP file, or of the first file in front of the parts
@@ -60,19 +61,18 @@ static UINT64 pspPartSize(const AMD_PSP_FILE_HEADER & header)
 {
     if (header.SizeInFlash != 0)
         return header.SizeInFlash;
-    return (UINT64)AMD_PSP_FILE_HEADER_SIZE
-        + header.SignedSize
-        + (header.SignatureType == AMD_PSP_SIGNATURE_TYPE_RSA4096 ? AMD_PSP_SIGNATURE_SIZE_RSA4096
-                                                                  : AMD_PSP_SIGNATURE_SIZE_RSA2048);
+    UINT32 signatureSize = AMD_PSP_SIGNATURE_SIZE_RSA2048;
+    if (header.SignatureType == AMD_PSP_SIGNATURE_TYPE_RSA4096)
+        signatureSize = AMD_PSP_SIGNATURE_SIZE_RSA4096;
+    return (UINT64)AMD_PSP_FILE_HEADER_SIZE + header.SignedSize + signatureSize;
 }
 
-static UString pspFileHeaderInfo(const AMD_PSP_FILE_HEADER & header)
+static void addPspFileHeader(ItemInfo & info, const AMD_PSP_FILE_HEADER & header)
 {
-    UString info = usprintf("Signed size: %Xh (%u)\nCompressed: %s\n", header.SignedSize, header.SignedSize,
-                            header.Compressed != 0 ? "Yes" : "No");
+    info.size("Signed size", header.SignedSize);
+    info.yesNo("Compressed", header.Compressed != 0);
     if (header.Compressed != 0)
-        info += usprintf("Uncompressed size: %Xh (%u)\n", header.UncompressedSize, header.UncompressedSize);
-    return info;
+        info.size("Uncompressed size", header.UncompressedSize);
 }
 
 // Reads the table of parts of a PSP file, the first of which follows the file with the table. Returns the end of
@@ -89,7 +89,11 @@ static UINT32 pspFileParts(const ByteReader & reader, const UINT32 offset, const
         AMD_PSP_FILE_PART part;
         if (!reader.read((UINT64)offset + AMD_PSP_FILE_HEADER_SIZE + i, part) || part.Offset == 0)
             break;
-        if ((parts.empty() ? part.Offset != next : part.Offset < next)
+        // The first part follows the file with the table, the others come in their order
+        bool misplaced = part.Offset < next;
+        if (parts.empty())
+            misplaced = part.Offset != next;
+        if (misplaced
             || (UINT64)part.Offset + AMD_PSP_FILE_HEADER_SIZE > size
             || parts.size() == AMD_PSP_FILE_MAX_PARTS)
             return 0;
@@ -104,25 +108,227 @@ static UINT32 pspFileParts(const ByteReader & reader, const UINT32 offset, const
 
 USTATUS decompressBios(const UByteArray & fileImage, UByteArray & decompressed)
 {
-    USTATUS result;
-
-    if (fileImage.size() < 256) {
+    if ((UINT64)fileImage.size() < sizeof(AMD_COMPRESSED_BIOS_HEADER))
         return U_BUFFER_TOO_SMALL;
-    }
-    result = zlibDecompress(fileImage.mid(256, fileImage.size() - 256), decompressed);
-    if (result) {
-        return result;
-    }
-
-    return U_SUCCESS;
+    return zlibDecompress(fileImage.mid(sizeof(AMD_COMPRESSED_BIOS_HEADER)), decompressed);
 }
 
 // Adds the files the directories parsed so far list
-void pspAddListedFiles(ParserContext & context, const UByteArray & amdImage, const UModelIndex & index)
+// What the entries that name one file, at one offset and of one size, disagree in
+struct FileSpecDifferences {
+    bool name;
+    bool type;
+    bool sub;
+    bool inst;
+    bool rom;
+    bool dir;
+    bool wr;
+    bool flags;
+    bool rst;
+    bool cpy;
+    bool ro;
+    bool comp;
+    bool reg;
+    bool dest;
+};
+
+// Compares the entries of a group with its first one. The fields only BIOS directories have count only for their
+// entries
+static FileSpecDifferences specDifferences(const std::vector<PSP_FILE_SPEC*> & group)
+{
+    FileSpecDifferences diff = FileSpecDifferences();
+    const PSP_FILE_SPEC & ref = *group.front();
+    for (size_t i = 1; i < group.size(); i++) {
+        const PSP_FILE_SPEC & f = *group[i];
+        diff.name = diff.name || ref.name != f.name;
+        diff.type = diff.type || ref.type != f.type;
+        diff.sub = diff.sub || ref.sub != f.sub;
+        diff.inst = diff.inst || ref.inst != f.inst;
+        diff.rom = diff.rom || ref.rom != f.rom;
+        diff.dir = diff.dir || ref.dir != f.dir;
+        diff.wr = diff.wr || ref.wr != f.wr;
+        diff.flags = diff.flags || ref.flags != f.flags;
+        if (!f.dir)
+            continue;
+        diff.rst = diff.rst || ref.rst != f.rst;
+        diff.cpy = diff.cpy || ref.cpy != f.cpy;
+        diff.ro = diff.ro || ref.ro != f.ro;
+        diff.comp = diff.comp || ref.comp != f.comp;
+        diff.reg = diff.reg || ref.reg != f.reg;
+        diff.dest = diff.dest || ref.dest != f.dest;
+    }
+    return diff;
+}
+
+// A value the entries of a file agree in, or a star when they don't
+static UString agreed(const bool differs, const UString & value)
+{
+    if (differs)
+        return UString("*");
+    return value;
+}
+
+static UString agreedYesNo(const bool differs, const bool value)
+{
+    const char* word = value ? "Yes" : "No";
+    return agreed(differs, UString(word));
+}
+
+static const char* directoryKind(const bool biosDirectory)
+{
+    return biosDirectory ? "BIOS" : "PSP";
+}
+
+// The name of a file its entries give, with the subprogram and instance they agree in
+static UString listedFileName(const PSP_FILE_SPEC & ref, const FileSpecDifferences & diff)
+{
+    UString name = ref.name;
+    if (diff.name)
+        name = UString("Different types from multiple parents");
+    const bool numbered = diff.sub || ref.sub || diff.inst || ref.inst;
+    if (!numbered || (diff.sub && diff.inst))
+        return name;
+    return name
+        + UString(" (")
+        + agreed(diff.sub, usprintf("%X", ref.sub))
+        + UString(":")
+        + agreed(diff.inst, usprintf("%01X", ref.inst))
+        + UString(")");
+}
+
+static UString listedFileText(const PSP_FILE_SPEC & ref, const FileSpecDifferences & diff)
+{
+    UString text = UString("Type ") + agreed(diff.type, usprintf("%02Xh", ref.type));
+    if (diff.sub || ref.sub)
+        text += UString(", Subprogram ") + agreed(diff.sub, usprintf("%Xh", ref.sub));
+    if (diff.inst || ref.inst)
+        text += UString(", Instance ") + agreed(diff.inst, usprintf("%01Xh", ref.inst));
+    return text;
+}
+
+// The fields of the entries of a file, a star where they disagree
+static ItemInfo listedFileInfo(const PSP_FILE_SPEC & ref, const FileSpecDifferences & diff)
+{
+    ItemInfo info;
+    UString type = agreed(diff.type, usprintf("%02Xh", ref.type));
+    if (diff.dir)
+        type += UString(" (different directories types)");
+    else
+        type += UString(" (") + UString(directoryKind(ref.dir)) + UString(" directory file)");
+    info.text("Type", type);
+    info.text("Subprogram", agreed(diff.sub, usprintf("%02Xh", ref.sub)));
+    info.text("Instance", agreed(diff.inst, usprintf("%01Xh", ref.inst)));
+    info.text("ROM ID", agreed(diff.rom, usprintf("%01Xh", ref.rom)));
+    info.text("Writable", agreedYesNo(diff.wr, ref.wr));
+    const UString flags = agreed(diff.flags, usprintf("%04Xh", ref.flags));
+    if (diff.dir || !ref.dir) {
+        info.text("Flags", flags);
+        return info;
+    }
+    info.text("Reset image", agreedYesNo(diff.rst, ref.rst));
+    info.text("Copy image", agreedYesNo(diff.cpy, ref.cpy));
+    info.text("Read only", agreedYesNo(diff.ro, ref.ro));
+    info.text("Compressed", agreedYesNo(diff.comp, ref.comp));
+    info.text("Flags", flags);
+    info.text("Region type", agreed(diff.reg, usprintf("%02Xh", ref.reg)));
+    info.text("Destination", agreed(diff.dest, usprintf("%" PRIX64 "h", ref.dest)));
+    return info;
+}
+
+// The size of a listed file in the flash, which its header can give, or the size of the compressed data behind
+// the header of a compressed BIOS binary, whose entry states the uncompressed size
+static UINT32 listedFileSize(const ByteReader & reader, const PSP_FILE_SPEC & f)
+{
+    const bool hasHeader = f.size >= AMD_PSP_FILE_HEADER_SIZE && reader.fits(f.offset, AMD_PSP_FILE_HEADER_SIZE);
+    if (f.type == AMD_BIOS_BIN && f.comp) {
+        UINT32 dataSize = 0;
+        if (hasHeader)
+            (void)reader.read((UINT64)f.offset + offsetof(AMD_COMPRESSED_BIOS_HEADER, CompressedSize), dataSize);
+        if (dataSize > 0 && dataSize <= f.size - AMD_PSP_FILE_HEADER_SIZE)
+            return AMD_PSP_FILE_HEADER_SIZE + dataSize;
+        return f.size;
+    }
+    if (!hasHeader)
+        return f.size;
+    std::vector<AMD_PSP_FILE_PART> parts;
+    const UINT32 partsEnd = pspFileParts(reader, f.offset, f.size, parts);
+    if (partsEnd != 0)
+        return partsEnd;
+    AMD_PSP_FILE_HEADER header;
+    if (reader.read(f.offset, header))
+        return pspFileSize(header, f.size);
+    return f.size;
+}
+
+// Adds a file the entries of a group name, an item for each entry whose parent differs. A compressed BIOS binary
+// is decompressed once, for the first of them
+static void addListedFileGroup(ParserContext & context, const UByteArray & amdImage,
+                               const std::vector<PSP_FILE_SPEC*> & group, const UModelIndex & index)
 {
     TreeModel* model = context.model;
     const ByteReader reader(amdImage);
-    USTATUS result;
+    const PSP_FILE_SPEC & ref = *group.front();
+    const FileSpecDifferences diff = specDifferences(group);
+    const UString name = listedFileName(ref, diff);
+    if (ref.size == 0 || ref.size == UINT32_MAX) {
+        const char* kind = directoryKind(ref.dir);
+        if (diff.dir)
+            kind = "PSP/BIOS";
+        context.msgInfo(PspMessages::FileWithoutSize,
+                        usprintf("Skipping %s directory regular file with no size: ", kind) + name,
+                        model->findByBase(ref.parent, index));
+        return;
+    }
+    ItemInfo groupInfo = listedFileInfo(ref, diff);
+    const UString text = listedFileText(ref, diff);
+    UINT8 subtype = Subtypes::PSPDirectory;
+    if (ref.dir)
+        subtype = Subtypes::BIOSDirectory;
+    if (diff.dir)
+        subtype = Subtypes::AnyDirectory;
+
+    for (size_t i = 0; i < group.size(); i++) {
+        const PSP_FILE_SPEC & f = *group[i];
+        const UINT32 fileSize = listedFileSize(reader, f);
+        UByteArray uncompressed;
+        bool compressed = false;
+        if (i == 0 && f.type == AMD_BIOS_BIN && f.comp) {
+            // Entries naming one destination are a fact: the data's items keep their addresses
+            if (f.dir && !diff.dir && !diff.dest)
+                context.imageState.amd.biosImages.push_back(
+                    std::make_pair(offsetToBase(context, index, f.offset), f.dest));
+            const USTATUS result = decompressBios(amdImage.mid(f.offset, fileSize), uncompressed);
+            compressed = result == U_SUCCESS;
+            if (compressed) {
+                groupInfo.text("Compression algorithm", UString("Zlib"));
+                groupInfo.size("Decompressed size", (UINT32)uncompressed.size());
+            }
+            else {
+                groupInfo.text("Compression algorithm", UString("unknown"));
+                context.msgError(PspMessages::FileUnpackFailed,
+                                 UString("Decompression failed with error: ") + errorCodeToUString(result),
+                                 model->findByBase(f.parent, index));
+            }
+        }
+        ItemInfo fileInfo = groupInfo;
+        if (fileSize != f.size)
+            fileInfo.size("Entry size", f.size);
+        const PSP_FILE_ITEM file = { f.offset,   fileSize,     f.parent, f.type, f.dir != 0,
+                                     compressed, uncompressed, name,     text,   fileInfo.toString(),
+                                     subtype };
+
+        // A file in a volume is added once the volume is parsed, into the item that holds it
+        if (inAmdVolume(context, file.offset, file.size)) {
+            context.imageState.amd.deferredFiles.push_back(file);
+            continue;
+        }
+        UModelIndex fileIndex;
+        pspAddFile(context, amdImage, file, index, fileIndex);
+    }
+}
+
+void pspAddListedFiles(ParserContext & context, const UByteArray & amdImage, const UModelIndex & index)
+{
     // Sort files by offset, then larger size, BIOS before PSP directory, parent's base and flags. The specs
     // hold strings, so they are sorted as objects, and equal ones keep the order of their directories.
     std::stable_sort(context.imageState.amd.files.begin(), context.imageState.amd.files.end(),
@@ -138,172 +344,22 @@ void pspAddListedFiles(ParserContext & context, const UByteArray & amdImage, con
                          return a.flags < b.flags;
                      });
     // Group identical binaries with same offset and size, drop with same parents
-    UINT32 prevParentBase, prevOffset, prevSize;
-    prevParentBase = prevOffset = prevSize = UINT32_MAX;
-    std::vector<std::vector<PSP_FILE_SPEC*>> quantiList;
+    UINT32 prevParentBase = UINT32_MAX;
+    UINT32 prevOffset = UINT32_MAX;
+    UINT32 prevSize = UINT32_MAX;
+    std::vector<std::vector<PSP_FILE_SPEC*>> groups;
     for (auto & f : context.imageState.amd.files) {
         if (prevParentBase == f.parent)
             continue;
         prevParentBase = f.parent;
         if (prevOffset != f.offset || prevSize != f.size)
-            quantiList.push_back(std::vector<PSP_FILE_SPEC*>());
+            groups.push_back(std::vector<PSP_FILE_SPEC*>());
         prevOffset = f.offset;
         prevSize = f.size;
-        quantiList.back().push_back(&f);
+        groups.back().push_back(&f);
     }
-    // This complicated logic is only to get informed
-    // about duplicated binaries properties are identical or not
-    for (const auto & qf : quantiList) {
-        int nameDiff, typeDiff, subDiff, instDiff, romDiff, dirDiff, wrDiff, flagsDiff, rstDiff, cpyDiff, roDiff,
-            compDiff, regDiff, destDiff;
-        bool first = true;
-        PSP_FILE_SPEC ref;
-        for (const auto* f : qf) {
-            if (first) {
-                ref = *f;
-                nameDiff = typeDiff = subDiff = instDiff = romDiff = dirDiff = wrDiff = flagsDiff = rstDiff =
-                    cpyDiff = roDiff = compDiff = regDiff = destDiff = 0;
-                first = false;
-            }
-            else {
-                nameDiff += ref.name == f->name ? 0 : 1;
-                typeDiff += ref.type == f->type ? 0 : 1;
-                subDiff += ref.sub == f->sub ? 0 : 1;
-                instDiff += ref.inst == f->inst ? 0 : 1;
-                romDiff += ref.rom == f->rom ? 0 : 1;
-                dirDiff += ref.dir == f->dir ? 0 : 1;
-                wrDiff += ref.wr == f->wr ? 0 : 1;
-                flagsDiff += ref.flags == f->flags ? 0 : 1;
-                if (f->dir) {
-                    rstDiff += ref.rst == f->rst ? 0 : 1;
-                    cpyDiff += ref.cpy == f->cpy ? 0 : 1;
-                    roDiff += ref.ro == f->ro ? 0 : 1;
-                    compDiff += ref.comp == f->comp ? 0 : 1;
-                    regDiff += ref.reg == f->reg ? 0 : 1;
-                    destDiff += ref.dest == f->dest ? 0 : 1;
-                }
-            }
-        }
-        UString nameStr = nameDiff ? "Different types from multiple parents" : ref.name;
-        if ((subDiff || ref.sub || instDiff || ref.inst) && !(subDiff && instDiff)) {
-            nameStr += " ("
-                + UString(subDiff ? "*" : usprintf("%X", ref.sub))
-                + ":"
-                + UString(instDiff ? "*" : usprintf("%01X", ref.inst))
-                + ")";
-        }
-        if (ref.size == 0 || ref.size == UINT32_MAX) {
-            context.msgInfo(PspMessages::FileWithoutSize,
-                            usprintf("Skipping %s directory regular file with no size: ",
-                                     dirDiff ? "PSP/BIOS" : (ref.dir ? "BIOS" : "PSP"))
-                                + nameStr,
-                            model->findByBase(ref.parent, index));
-            continue;
-        }
-        UString typeStr = "Type: " + UString(typeDiff ? "*" : usprintf("%02Xh", ref.type));
-        typeStr += dirDiff ? " (different directories types)"
-                           : usprintf(" (%s directory file)", ref.dir ? "BIOS" : "PSP");
-        const UString subStr = "Subprogram: " + UString(subDiff ? "*" : usprintf("%02Xh", ref.sub));
-        const UString instStr = "Instance: " + UString(instDiff ? "*" : usprintf("%01Xh", ref.inst));
-        const UString romStr = "ROM ID: " + UString(romDiff ? "*" : usprintf("%01Xh", ref.rom));
-        const UString wrStr = "Writable: " + UString(wrDiff ? "*" : ref.wr ? "Yes" : "No");
-        const UString flagsStr = "Flags: " + UString(flagsDiff ? "*" : usprintf("%04Xh", ref.flags));
-        UString infoStr = typeStr + "\n" + subStr + "\n" + instStr + "\n" + romStr + "\n" + wrStr + "\n";
-        if (!dirDiff && ref.dir) {
-            const UString rstStr = "Reset image: " + UString(rstDiff ? "*" : ref.rst ? "Yes" : "No");
-            const UString cpyStr = "Copy image: " + UString(cpyDiff ? "*" : ref.cpy ? "Yes" : "No");
-            const UString roStr = "Read only: " + UString(roDiff ? "*" : ref.ro ? "Yes" : "No");
-            const UString compStr = "Compressed: " + UString(compDiff ? "*" : ref.comp ? "Yes" : "No");
-            const UString regStr = "Region type: " + UString(regDiff ? "*" : usprintf("%02Xh", ref.reg));
-            const UString destStr = "Destination: " + UString(destDiff ? "*" : usprintf("%" PRIX64 "h", ref.dest));
-            infoStr += rstStr
-                + "\n"
-                + cpyStr
-                + "\n"
-                + roStr
-                + "\n"
-                + compStr
-                + "\n"
-                + flagsStr
-                + "\n"
-                + regStr
-                + "\n"
-                + destStr
-                + "\n";
-        }
-        else
-            infoStr += flagsStr + "\n";
-        UString textStr = "Type " + UString(typeDiff ? "*" : usprintf("%02Xh", ref.type));
-        if (subDiff || ref.sub)
-            textStr += ", Subprogram " + UString(subDiff ? "*" : usprintf("%Xh", ref.sub));
-        if (instDiff || ref.inst)
-            textStr += ", Instance " + UString(instDiff ? "*" : usprintf("%01Xh", ref.inst));
-        first = true;
-        const UINT8 subtype =
-            dirDiff ? Subtypes::AnyDirectory : (ref.dir ? Subtypes::BIOSDirectory : Subtypes::PSPDirectory);
-        for (const auto* f : qf) {
-            UINT32 fileSize = f->size;
-            UString entrySizeInfo;
-            const bool hasHeader =
-                f->size >= AMD_PSP_FILE_HEADER_SIZE && reader.fits(f->offset, AMD_PSP_FILE_HEADER_SIZE);
-            if (f->type == AMD_BIOS_BIN && f->comp) {
-                // A compressed BIOS binary has a header with the size of the data after it,
-                // its entry states the uncompressed size
-                UINT32 dataSize = 0;
-                if (hasHeader)
-                    (void)reader.read((UINT64)f->offset + 0x14, dataSize);
-                if (dataSize > 0 && dataSize <= f->size - AMD_PSP_FILE_HEADER_SIZE)
-                    fileSize = AMD_PSP_FILE_HEADER_SIZE + dataSize;
-            }
-            else if (hasHeader) {
-                AMD_PSP_FILE_HEADER header;
-                std::vector<AMD_PSP_FILE_PART> parts;
-                const UINT32 partsEnd = pspFileParts(reader, f->offset, f->size, parts);
-                if (partsEnd != 0)
-                    fileSize = partsEnd;
-                else if (reader.read(f->offset, header))
-                    fileSize = pspFileSize(header, f->size);
-            }
-            if (fileSize != f->size)
-                entrySizeInfo = usprintf("Entry size: %Xh (%u)\n", f->size, f->size);
-
-            // Preprocess special file types
-            UByteArray uncompressed;
-            bool compressed = false;
-            if (first) {
-                first = false;
-                if (f->type == AMD_BIOS_BIN && f->comp) {
-                    // Entries naming one destination are a fact: the data's items keep their addresses
-                    if (f->dir && !dirDiff && !destDiff)
-                        context.imageState.amd.biosImages.push_back(
-                            std::make_pair(offsetToBase(context, index, f->offset), f->dest));
-                    result = decompressBios(amdImage.mid(f->offset, fileSize), uncompressed);
-                    if (result == U_SUCCESS) {
-                        compressed = true;
-                        infoStr += usprintf("Compression algorithm: Zlib\nDecompressed size: %Xh (%u)\n",
-                                            (UINT32)uncompressed.size(), (UINT32)uncompressed.size());
-                    }
-                    else {
-                        infoStr += "Compression algorithm: unknown\n";
-                        context.msgError(PspMessages::FileUnpackFailed,
-                                         UString("Decompression failed with error: ") + errorCodeToUString(result),
-                                         model->findByBase(f->parent, index));
-                    }
-                }
-            }
-            const PSP_FILE_ITEM file = { f->offset,  fileSize,     f->parent, f->type, f->dir != 0,
-                                         compressed, uncompressed, nameStr,   textStr, infoStr + entrySizeInfo,
-                                         subtype };
-
-            // A file in a volume is added once the volume is parsed, into the item that holds it
-            if (inAmdVolume(context, file.offset, file.size)) {
-                context.imageState.amd.deferredFiles.push_back(file);
-                continue;
-            }
-            UModelIndex fileIndex;
-            pspAddFile(context, amdImage, file, index, fileIndex);
-        }
-    }
+    for (size_t i = 0; i < groups.size(); i++)
+        addListedFileGroup(context, amdImage, groups[i], index);
 }
 
 // Adds a PSP or BIOS directory file into the item that holds its range, and parses what is known to be in it
@@ -371,21 +427,27 @@ void pspAddFileParts(ParserContext & context, const UByteArray & data, const PSP
     const UINT32 dataSize = (UINT32)data.size();
     if (pspFileParts(reader, 0, dataSize, parts) == 0)
         return;
-    const UString countInfo = usprintf("Number of parts: %u\n", (UINT32)parts.size());
-    model->addInfo(fileIndex, countInfo);
-    model->addItem(0, Types::PspFile, file.subtype, UString("Part table"), UString(), countInfo, UByteArray(),
-                   data.left(parts.front().Offset), UByteArray(), Fixed, fileIndex);
+    ItemInfo countInfo;
+    countInfo.number("Number of parts", parts.size());
+    model->addInfo(fileIndex, countInfo.toString());
+    model->addItem(0, Types::PspFile, file.subtype, UString("Part table"), UString(), countInfo.toString(),
+                   UByteArray(), data.left(parts.front().Offset), UByteArray(), Fixed, fileIndex);
     for (size_t i = 0; i < parts.size(); i++) {
         const UINT32 partOffset = parts[i].Offset;
-        const UINT32 maxSize = (i + 1 < parts.size() ? parts[i + 1].Offset : dataSize) - partOffset;
+        UINT32 partEnd = dataSize;
+        if (i + 1 < parts.size())
+            partEnd = parts[i + 1].Offset;
+        const UINT32 maxSize = partEnd - partOffset;
         AMD_PSP_FILE_HEADER header;
         (void)reader.read(partOffset, header);
         UINT32 partSize = 0;
         if (pspPartSize(header) >= AMD_PSP_FILE_HEADER_SIZE && pspPartSize(header) <= maxSize) {
             partSize = (UINT32)pspPartSize(header);
-            const UString info = usprintf("Part number: %Xh\n", parts[i].Number) + pspFileHeaderInfo(header);
+            ItemInfo info;
+            info.hex("Part number", parts[i].Number);
+            addPspFileHeader(info, header);
             model->addItem(partOffset, Types::PspFile, file.subtype, file.name,
-                           usprintf("Part %Xh", parts[i].Number), info, UByteArray(),
+                           usprintf("Part %Xh", parts[i].Number), info.toString(), UByteArray(),
                            data.mid(partOffset, partSize), UByteArray(), Fixed, fileIndex);
         }
         if (partSize < maxSize)
@@ -404,8 +466,10 @@ bool pspNextUnlistedFile(const UByteArray & data, const UINT32 dataOffset, const
     const UINT32 dataSize = (UINT32)data.size();
     const UINT32 misaligned = ((UINT64)dataOffset + start) % AMD_PSP_FILE_HEADER_SIZE;
     bool searchBinaries = true;
-    for (UINT64 i = (UINT64)start + (misaligned ? AMD_PSP_FILE_HEADER_SIZE - misaligned : 0);
-         reader.fits(i, AMD_PSP_FILE_HEADER_SIZE); i += AMD_PSP_FILE_HEADER_SIZE) {
+    UINT64 first = start;
+    if (misaligned)
+        first += AMD_PSP_FILE_HEADER_SIZE - misaligned;
+    for (UINT64 i = first; reader.fits(i, AMD_PSP_FILE_HEADER_SIZE); i += AMD_PSP_FILE_HEADER_SIZE) {
         const UINT32 offset = (UINT32)i;
         const UINT32 maxSize = dataSize - offset;
         AMD_PSP_FILE_HEADER header;
@@ -415,21 +479,23 @@ bool pspNextUnlistedFile(const UByteArray & data, const UINT32 dataOffset, const
             const UINT64 signedEnd = (UINT64)AMD_PSP_FILE_HEADER_SIZE + header.SignedSize;
             if (header.SignedSize == 0 || size < signedEnd || size > signedEnd + AMD_PSP_SIGNATURE_SIZE_RSA4096)
                 continue;
-            UString info = pspFileHeaderInfo(header);
+            ItemInfo info;
+            addPspFileHeader(info, header);
             if (size > maxSize)
-                info +=
-                    usprintf("Size in header: %Xh (%u), cut off by the next item\n", (UINT32)size, (UINT32)size);
+                info.phrases("Size in header",
+                             usprintf("%Xh (%u), cut off by the next item", (UINT32)size, (UINT32)size));
             file = PSP_FILE_ITEM();
             file.offset = offset;
             file.size = (UINT32)std::min(size, (UINT64)maxSize);
             file.subtype = Subtypes::UnlistedPspFile;
             file.name = UString("Signed PSP file");
-            file.info = info;
+            file.info = info.toString();
             return true;
         }
         if (!searchBinaries || (dataOffset + i) % AMD_DIRECTORY_ALIGNMENT != 0)
             continue;
-        AMD_COMPRESSED_BIOS_HEADER binaryHeader, onlySize = AMD_COMPRESSED_BIOS_HEADER();
+        AMD_COMPRESSED_BIOS_HEADER binaryHeader;
+        AMD_COMPRESSED_BIOS_HEADER onlySize = AMD_COMPRESSED_BIOS_HEADER();
         (void)reader.read(i, binaryHeader);
         const UINT32 binarySize = binaryHeader.CompressedSize;
         onlySize.CompressedSize = binarySize;
@@ -454,8 +520,10 @@ bool pspNextUnlistedFile(const UByteArray & data, const UINT32 dataOffset, const
         file.uncompressed = uncompressed;
         file.subtype = Subtypes::UnlistedPspFile;
         file.name = UString("BIOS binary");
-        file.info = usprintf("Compression algorithm: Zlib\nDecompressed size: %Xh (%u)\n",
-                             (UINT32)uncompressed.size(), (UINT32)uncompressed.size());
+        ItemInfo info;
+        info.text("Compression algorithm", UString("Zlib"));
+        info.size("Decompressed size", (UINT32)uncompressed.size());
+        file.info = info.toString();
         return true;
     }
     return false;
@@ -469,7 +537,8 @@ void pspAddDeferredFiles(ParserContext & context, const UByteArray & amdImage, c
     TreeModel* model = context.model;
     std::vector<PSP_FILE_ITEM> files;
     files.swap(context.imageState.amd.deferredFiles);
-    UINT32 notedOffset = UINT32_MAX, notedSize = 0;
+    UINT32 notedOffset = UINT32_MAX;
+    UINT32 notedSize = 0;
     context.imageState.amd.insertAnywhere = true;
     for (size_t i = 0; i < files.size(); i++) {
         const PSP_FILE_ITEM & file = files[i];

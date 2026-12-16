@@ -23,6 +23,54 @@
 
 struct ParserContext;
 
+// Make sure we use right packing rules
+#pragma pack(push, 1)
+
+// A PSP file can have a header of 100h bytes with this signature
+#define AMD_PSP_FILE_HEADER_SIGNATURE 0x31535024 // "$PS1"
+#define AMD_PSP_FILE_HEADER_SIZE      0x100
+
+// The types of the signature behind the signed data of a PSP file, and their sizes
+#define AMD_PSP_SIGNATURE_TYPE_RSA2048 0
+#define AMD_PSP_SIGNATURE_TYPE_RSA4096 2
+#define AMD_PSP_SIGNATURE_SIZE_RSA2048 0x100
+#define AMD_PSP_SIGNATURE_SIZE_RSA4096 0x200
+
+// The known fields of the header of a PSP file. The signed size counts from the end of the header
+typedef struct AMD_PSP_FILE_HEADER_ {
+    UINT8 Unknown[16];
+    UINT32 Signature;
+    UINT32 SignedSize;
+    UINT8 Unknown2[24];
+    UINT32 Signed;
+    UINT32 SignatureType;
+    UINT8 KeyId[16];
+    UINT32 Compressed;
+    UINT32 Unknown3;
+    UINT32 UncompressedSize;
+    UINT8 Unknown4[24];
+    UINT32 SizeInFlash;
+} AMD_PSP_FILE_HEADER;
+
+// The header of a compressed BIOS binary, a zlib stream follows it. The rest of it is zeros
+typedef struct AMD_COMPRESSED_BIOS_HEADER_ {
+    UINT8 Reserved[20];
+    UINT32 CompressedSize;
+    UINT8 Reserved2[232];
+} AMD_COMPRESSED_BIOS_HEADER;
+
+// The signed data of some PSP files is a table of their parts, ended by a zero offset or the end of the data. Each
+// part is a signed file of its own, and the offsets count from the start of the first file
+#define AMD_PSP_FILE_MAX_PARTS 64 // Real tables have up to 24
+
+typedef struct AMD_PSP_FILE_PART_ {
+    UINT32 Number;
+    UINT32 Offset;
+} AMD_PSP_FILE_PART;
+
+// Restore previous packing rules
+#pragma pack(pop)
+
 USTATUS decompressBios(const UByteArray & fileImage, UByteArray & decompressed);
 void pspAddListedFiles(ParserContext & context, const UByteArray & amdImage, const UModelIndex & index);
 USTATUS pspAddFile(ParserContext & context, const UByteArray & amdImage, const PSP_FILE_ITEM & file,

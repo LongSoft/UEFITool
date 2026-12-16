@@ -3,8 +3,8 @@
 The files the directories of an AMD flash list: firmware of the PSP and of other processors, keys, settings, and
 the BIOS binary, which the PSP may decompress before the x86 side starts.
 
-- **Code:** `amd_psp_file.h` and `amd_psp_file.cpp` have the parsers, `amd_psp_file_tests.cpp` the tests. The
-  structures of file headers are with the directories in `amd_psp_directory.h`.
+- **Code:** `amd_psp_file.h` has the structures of file headers, parts and the compressed BIOS,
+  `amd_psp_file.cpp` the parsers, `amd_psp_file_tests.cpp` the tests.
 - **Items:** a `PspFile` for each file. A file no directory lists has the subtype `UnlistedPspFile`. The parts a
   file lists are its children.
 
