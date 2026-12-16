@@ -130,6 +130,8 @@ struct ParserContext : public MessageSource {
           nonPiParsing(true),
           bruteForce(false),
           pfrRootKeyHashAlgorithm(0),
+          firstPassProgress(NULL),
+          firstPassProgressOwner(NULL),
           hashingBudget(0),
           unpackedBlocks(0),
           verifiedAcms(0),
@@ -186,8 +188,16 @@ struct ParserContext : public MessageSource {
     // Adds and parses a PE or TE image that isn't in a section
     virtual void parseExecutable(const UByteArray & image, const UINT32 localOffset,
                                  const UModelIndex & parent) = 0;
-    // Tells the caller of the parse how far into the image the first pass has got, at an item it reached
-    virtual void reportFirstPassProgress(const UModelIndex & index) = 0;
+    // Tells the caller of the parse how far into the image the first pass has got, at an item it reached. The
+    // class that runs the parse sets the hook; a context without one, such as a scratch one, reports nothing
+    typedef void (*FirstPassProgressHook)(void* owner, const UModelIndex & index);
+    FirstPassProgressHook firstPassProgress;
+    void* firstPassProgressOwner;
+    void reportFirstPassProgress(const UModelIndex & index)
+    {
+        if (firstPassProgress != NULL)
+            firstPassProgress(firstPassProgressOwner, index);
+    }
     // Parses a packed section of a file in HP's backup of the boot block, which holds areas of the flash instead
     // of sections. Returns whether the section is such a one
     virtual bool parseHpBootBlockSection(const UModelIndex & index) = 0;

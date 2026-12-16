@@ -112,7 +112,8 @@ private:
     UINT64 bruteForceQueued;
     bool bruteForceStopped;
     bool reportProgress(const UINT8 phase, const UINT64 done, const UINT64 total);
-    void reportFirstPassProgress(const UModelIndex & index) override;
+    void firstPassReached(const UModelIndex & index);
+    static void firstPassProgressHook(void* parser, const UModelIndex & index);
     // The paddings the search adds between its finds hold nothing it knows, so they aren't searched again
     std::set<const void*> bruteForceGaps;
     std::set<const void*> bruteForceImages;

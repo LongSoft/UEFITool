@@ -111,6 +111,8 @@ FfsParser::FfsParser(TreeModel* treeModel)
       bruteForceQueued(0),
       bruteForceStopped(false)
 {
+    firstPassProgress = firstPassProgressHook;
+    firstPassProgressOwner = this;
 }
 
 // Obtain security info
@@ -243,7 +245,7 @@ bool FfsParser::reportProgress(const UINT8 phase, const UINT64 done, const UINT6
 
 // The first pass has gone as far into the image as the end of the furthest item not in compressed data. The
 // parsers that run on a find in the brute-force phase are the first pass's, but report nothing then
-void FfsParser::reportFirstPassProgress(const UModelIndex & index)
+void FfsParser::firstPassReached(const UModelIndex & index)
 {
     if (progressCallback == NULL
         || progressPhase != ParsePhaseFirstPass
@@ -255,6 +257,12 @@ void FfsParser::reportFirstPassProgress(const UModelIndex & index)
     if (end > progressDone)
         progressDone = end;
     (void)reportProgress(ParsePhaseFirstPass, progressDone, (UINT64)openedImage.size());
+}
+
+// The context calls the parser through this hook, as it doesn't know the class
+void FfsParser::firstPassProgressHook(void* parser, const UModelIndex & index)
+{
+    static_cast<FfsParser*>(parser)->firstPassReached(index);
 }
 
 void FfsParser::verifyParserInvariants(const UByteArray & buffer)
