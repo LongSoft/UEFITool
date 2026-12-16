@@ -121,6 +121,7 @@ SET(COMMON_SOURCES
  formats/phoenix/phoenix_hash_file.cpp
  formats/phoenix/phoenix_volume.cpp
  formats/sony/sony_picture.cpp
+ formats/uefi/uefi_acpi.cpp
  formats/uefi/uefi_build_path.cpp
  formats/uefi/uefi_trusted_key_hash.cpp
  formats/uefi/uefi_fmp_capsule.cpp

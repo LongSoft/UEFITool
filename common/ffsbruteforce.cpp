@@ -19,7 +19,7 @@
 #include <algorithm>
 #include <cstring>
 
-#include "acpi.h"
+#include "formats/uefi/uefi_acpi.h"
 #include "bytereader.h"
 #include "formats/amd/amd_efs.h"
 #include "formats/amd/amd_psp_directory.h"
@@ -890,7 +890,7 @@ void FfsParser::bruteForceAddFind(const UModelIndex & leaf, const BruteForceFind
     }
     else if (find.detector == BfAcpiTable) {
         UModelIndex tableIndex;
-        (void)parseAcpiTable(model->wholeBody(leaf).mid(find.offset, find.size),
+        (void)parseAcpiTable(*this, model->wholeBody(leaf).mid(find.offset, find.size),
                              model->headerSize(leaf) + find.offset, leaf, tableIndex);
     }
     else if (find.detector == BfExecutable) {

@@ -25,6 +25,7 @@
 #include "../../common/formats/intel/intel_boot_guard.h"
 #include "../../common/formats/intel/intel_bpdt.h"
 #include "../../common/formats/intel/intel_fit.h"
+#include "../../common/formats/uefi/uefi_acpi.h"
 #include "../../common/formats/uefi/uefi_vss.h"
 #include "../../common/nvram.h"
 #include "../../common/parserinvariants.h"
@@ -1233,4 +1234,20 @@ UModelIndex itemNamed(const TreeModel & model, const UString & name, const UMode
             return found;
     }
     return UModelIndex();
+}
+
+std::string acpiTable(const std::string & signature, const size_t size, const UINT8 revision,
+                      const std::string & oemIds, const std::string & oemRevision, const std::string & creatorId,
+                      const std::string & creatorRevision)
+{
+    std::string table = signature + std::string(6, '\0') + oemIds + oemRevision + creatorId + creatorRevision;
+    REQUIRE(table.size() == sizeof(EFI_ACPI_DESCRIPTION_HEADER));
+    table.resize(size, '\0');
+    put(table, offsetof(EFI_ACPI_DESCRIPTION_HEADER, Length), size, 4);
+    put(table, offsetof(EFI_ACPI_DESCRIPTION_HEADER, Revision), revision, 1);
+    UINT8 sum = 0;
+    for (size_t i = 0; i < table.size(); i++)
+        sum = (UINT8)(sum + (UINT8)table[i]);
+    put(table, offsetof(EFI_ACPI_DESCRIPTION_HEADER, Checksum), (UINT8)(0 - sum), 1);
+    return table;
 }

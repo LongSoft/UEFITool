@@ -20,7 +20,7 @@
 #include "../../../tests/unit/amd_helpers.h"
 #include "../../../tests/unit/image_helpers.h"
 #include "../../../tests/unit/unit_tests.h"
-#include "../../acpi.h"
+#include "../../formats/uefi/uefi_acpi.h"
 #include "../../bytereader.h"
 #include "../../compression/tiano.h"
 #include "../../crypto/sha2.h"

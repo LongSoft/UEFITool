@@ -1,4 +1,4 @@
-/* acpi.h
+/* uefi_acpi.h
 
 Copyright (c) 2026, Nikolaj Schlej. All rights reserved.
 This program and the accompanying materials
@@ -10,10 +10,14 @@ THE PROGRAM IS DISTRIBUTED UNDER THE BSD LICENSE ON AN "AS IS" BASIS,
 WITHWARRANTIES OR REPRESENTATIONS OF ANY KIND, EITHER EXPRESS OR IMPLIED.
 */
 
-#ifndef ACPI_H
-#define ACPI_H
+#ifndef UEFI_ACPI_H
+#define UEFI_ACPI_H
 
-#include "basetypes.h"
+#include "../../basetypes.h"
+#include "../../treemodel.h"
+#include "../../ubytearray.h"
+
+struct ParserContext;
 
 // Make sure we use right packing rules
 #pragma pack(push, 1)
@@ -52,4 +56,10 @@ inline bool acpiSignatureValid(const CHAR8* signature)
     return true;
 }
 
-#endif // ACPI_H
+// Adds the ACPI table that fills a raw section or raw file as its child
+USTATUS parseAcpiTableBody(ParserContext & context, const UModelIndex & index);
+// Adds the ACPI table that fills the given bytes as a child of parent, at localOffset in its data
+USTATUS parseAcpiTable(ParserContext & context, const UByteArray & table, const UINT32 localOffset,
+                       const UModelIndex & parent, UModelIndex & index);
+
+#endif // UEFI_ACPI_H

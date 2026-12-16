@@ -24,7 +24,7 @@
 #include "compression/tiano.h"
 #include "formats/amd/amd_psp_directory.h"
 #include "ffs.h"
-#include "acpi.h"
+#include "formats/uefi/uefi_acpi.h"
 #include "formats/controllers/ene_firmware.h"
 #include "formats/formats.h"
 #include "formats/controllers/microchip_manifest.h"
@@ -2135,7 +2135,7 @@ USTATUS FfsParser::parseFileBody(const UModelIndex & index)
                 model->setText(index, UString("TE image"));
                 return U_SUCCESS;
             }
-            if (parseAcpiTableBody(index) == U_SUCCESS)
+            if (parseAcpiTableBody(*this, index) == U_SUCCESS)
                 return U_SUCCESS;
             return parseRawArea(index);
         }
@@ -3641,7 +3641,7 @@ USTATUS FfsParser::parseRawSectionBody(const UModelIndex & index)
         model->setName(index, UString(sectionTypeToUString(EFI_SECTION_RAW) + " section with TE image"));
         return U_SUCCESS;
     }
-    else if (parseAcpiTableBody(index) == U_SUCCESS) {
+    else if (parseAcpiTableBody(*this, index) == U_SUCCESS) {
         return U_SUCCESS;
     }
 
@@ -3649,69 +3649,6 @@ USTATUS FfsParser::parseRawSectionBody(const UModelIndex & index)
     return parseRawArea(index);
 }
 
-
-// Adds the ACPI table that fills a raw section as the section's child
-USTATUS FfsParser::parseAcpiTableBody(const UModelIndex & index)
-{
-    UModelIndex tableIndex;
-    return parseAcpiTable(model->body(index), (UINT32)model->header(index).size(), index, tableIndex);
-}
-
-// Adds the ACPI table that fills the given bytes as a child of parent, at localOffset in its data
-USTATUS FfsParser::parseAcpiTable(const UByteArray & table, const UINT32 localOffset, const UModelIndex & parent,
-                                  UModelIndex & index)
-{
-    EFI_ACPI_DESCRIPTION_HEADER header;
-    if (!ByteReader(table).read(0, header)
-        || header.Length != (UINT64)table.size()
-        || !acpiSignatureValid(header.Signature))
-        return U_INVALID_IMAGE;
-
-    // A store that begins with a signature and its length twice, such as NSDB, is no table, which has its
-    // revision, checksum and OEM ID there. Empty IDs say nothing, as many tables leave them to the installer
-    UINT32 secondLength = 0;
-    if (ByteReader(table).read(offsetof(EFI_ACPI_DESCRIPTION_HEADER, Revision), secondLength)
-        && secondLength == header.Length)
-        return U_INVALID_IMAGE;
-
-    // FACS shares only the signature and length with the common header, so all of it is body
-    const UString signature = paddedString(header.Signature, sizeof(header.Signature));
-    const bool facs = (signature == UString("FACS"));
-    const UINT32 headerSize = facs ? 0 : sizeof(EFI_ACPI_DESCRIPTION_HEADER);
-    UINT8 subtype = Subtypes::DataAcpiTable;
-    if (facs)
-        subtype = Subtypes::FacsAcpiTable;
-    else if (signature == UString("DSDT") || signature == UString("SSDT") || signature == UString("PSDT"))
-        subtype = Subtypes::AmlAcpiTable;
-
-    UString text = signature;
-    UString info = UString("Signature: ") + signature;
-    if (!facs) {
-        // The OEM table ID tells apart the many SSDTs of an image, so the text shows it too
-        const UString oemTableId = paddedString(header.OemTableId, sizeof(header.OemTableId));
-        if (!oemTableId.isEmpty())
-            text += UString(" ") + oemTableId;
-
-        // Most tables built from C leave the checksum zero for the installer to fill in, so only a wrong
-        // checksum that isn't zero is invalid
-        const UINT8 sum = calculateSum8(reinterpret_cast<const UINT8*>(table.constData()), header.Length);
-        info += usprintf("\nRevision: %02Xh\nChecksum: %02Xh", header.Revision, header.Checksum);
-        if (sum)
-            info += UString(header.Checksum ? ", invalid" : ", not set")
-                + usprintf(", should be %02Xh", (UINT8)(header.Checksum - sum));
-        else
-            info += UString(", valid");
-        info += UString("\nOEM ID: ") + paddedString(header.OemId, sizeof(header.OemId));
-        info += UString("\nOEM table ID: ") + oemTableId;
-        info += usprintf("\nOEM revision: %08Xh", header.OemRevision);
-        info += UString("\nCreator ID: ") + paddedString(header.CreatorId, sizeof(header.CreatorId));
-        info += usprintf("\nCreator revision: %08Xh", header.CreatorRevision);
-    }
-
-    index = model->addItem(localOffset, Types::AcpiTable, subtype, UString("ACPI table"), text, info,
-                           table.left(headerSize), table.mid(headerSize), UByteArray(), Movable, parent);
-    return U_SUCCESS;
-}
 
 // Some vendors scramble a PE image to hide it: they erase its DOS signature, then invert each byte and swap its
 // nibbles, except for four values that stay as they are. The same step applied again restores the bytes

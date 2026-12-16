@@ -187,9 +187,6 @@ private:
     USTATUS parseUiSectionBody(const UModelIndex & index);
     USTATUS parseRawSectionBody(const UModelIndex & index);
     USTATUS parseFreeformGuidedSectionBody(const UModelIndex & index);
-    USTATUS parseAcpiTableBody(const UModelIndex & index);
-    USTATUS parseAcpiTable(const UByteArray & table, const UINT32 localOffset, const UModelIndex & parent,
-                           UModelIndex & index);
     USTATUS parsePeImageSectionBody(const UModelIndex & index, const bool probe = false);
     USTATUS parseTeImageSectionBody(const UModelIndex & index, const bool probe = false);
     UModelIndex addExecutableImage(const UByteArray & image, const UINT32 localOffset, const UModelIndex & parent);

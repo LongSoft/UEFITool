@@ -33,6 +33,11 @@ void put(std::string & bytes, const size_t offset, const UINT64 value, const siz
 UByteArray toBytes(const std::string & bytes);
 std::string ffsSection(const UINT8 type, const std::string & body);
 
+// An ACPI table of 24h header bytes and a body of zeros, with a valid checksum
+std::string acpiTable(const std::string & signature, const size_t size, const UINT8 revision,
+                      const std::string & oemIds, const std::string & oemRevision, const std::string & creatorId,
+                      const std::string & creatorRevision);
+
 // A file with the given 16 GUID bytes, a valid header checksum, no data checksum, and the state of a valid
 // file for erase polarity 1
 std::string ffsFileWithGuid(const std::string & guid, const UINT8 type, const std::string & body,

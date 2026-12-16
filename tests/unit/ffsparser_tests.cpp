@@ -21,7 +21,7 @@
 #include "image_helpers.h"
 #include "me_helpers.h"
 #include "unit_tests.h"
-#include "../../common/acpi.h"
+#include "../../common/formats/uefi/uefi_acpi.h"
 #include "../../common/compression/tiano.h"
 #include "../../common/bytereader.h"
 #include "../../common/formats/amd/amd_efs.h"
@@ -1529,23 +1529,6 @@ static void checkBruteForceKeepsNormalTree(const UByteArray & image, TreeModel &
     CHECK(ParserInvariants(&bf).verify(image).empty());
 }
 
-// An ACPI table of 24h header bytes and a body of zeros, with a valid checksum
-static std::string acpiTable(const std::string & signature, const size_t size, const UINT8 revision,
-                             const std::string & oemIds, const std::string & oemRevision,
-                             const std::string & creatorId, const std::string & creatorRevision)
-{
-    std::string table = signature + std::string(6, '\0') + oemIds + oemRevision + creatorId + creatorRevision;
-    REQUIRE(table.size() == sizeof(EFI_ACPI_DESCRIPTION_HEADER));
-    table.resize(size, '\0');
-    put(table, offsetof(EFI_ACPI_DESCRIPTION_HEADER, Length), size, 4);
-    put(table, offsetof(EFI_ACPI_DESCRIPTION_HEADER, Revision), revision, 1);
-    UINT8 sum = 0;
-    for (size_t i = 0; i < table.size(); i++)
-        sum = (UINT8)(sum + (UINT8)table[i]);
-    put(table, offsetof(EFI_ACPI_DESCRIPTION_HEADER, Checksum), (UINT8)(0 - sum), 1);
-    return table;
-}
-
 TEST_CASE("The brute-force search takes no text for an ACPI table")
 {
     const std::string junk(16, '\x01');
@@ -1562,28 +1545,6 @@ TEST_CASE("The brute-force search takes no text for an ACPI table")
     FfsParser parser(&model);
     parser.setBruteForce(true);
     parser.parse(toBytes(ffsVolume({ ffsFile(0x11, EFI_FV_FILETYPE_FREEFORM, section) })));
-    CHECK(countItems(model, Types::AcpiTable) == 2);
-}
-
-TEST_CASE("A raw file that repeats its length after the signature holds no ACPI table")
-{
-    const std::string revision("\x01\x00\x00\x00", 4);
-    const std::string table = acpiTable("SSDT", 0x140, 2, "OEMID TABLE_ID", revision, "INTL", revision);
-    // Tables built from C leave the IDs, revisions and checksum to the installer
-    std::string unfilled("WSMT");
-    unfilled.resize(0x140, '\0');
-    put(unfilled, 4, 0x140, 4);
-    put(unfilled, 8, 1, 1);
-    std::string store("NSDB");
-    store.resize(0x140, '\0');
-    put(store, 4, 0x140, 4);
-    put(store, 8, 0x140, 4);
-
-    TreeModel model;
-    FfsParser parser(&model);
-    parser.parse(toBytes(
-        ffsVolume({ ffsFile(0x11, EFI_FV_FILETYPE_RAW, table), ffsFile(0x22, EFI_FV_FILETYPE_RAW, unfilled),
-                    ffsFile(0x33, EFI_FV_FILETYPE_RAW, store) })));
     CHECK(countItems(model, Types::AcpiTable) == 2);
 }
 
