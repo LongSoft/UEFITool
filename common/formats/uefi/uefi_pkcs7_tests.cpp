@@ -113,6 +113,20 @@ TEST_CASE("A signer whose certificate isn't in the signature isn't verified")
     }
 }
 
+TEST_CASE("A signer may name its RSA signature by the hash it signs")
+{
+    // rsaEncryption becomes sha384WithRSAEncryption where the signer names its scheme, which fits its SHA-384
+    const std::string named =
+        replaceLast(SIGNATURE_WITHOUT_ATTRIBUTES, "2A864886F70D010101", "2A864886F70D01010C");
+    CHECK(verify(named).result == IntegrityResults::Valid);
+
+    // sha256WithRSAEncryption doesn't
+    const Pkcs7Signature other =
+        verify(replaceLast(SIGNATURE_WITHOUT_ATTRIBUTES, "2A864886F70D010101", "2A864886F70D01010B"));
+    CHECK(other.result == IntegrityResults::NotVerified);
+    CHECK(std::string(other.notVerified) == "the signature algorithm isn't supported");
+}
+
 TEST_CASE("A signer with a hash the parser doesn't know isn't verified")
 {
     // SHA-384 becomes SHA-512 where the signer names its hash, the last time the identifier is written

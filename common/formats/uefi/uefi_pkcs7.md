@@ -35,7 +35,7 @@ Only these fields are read:
 | sid | the issuer and serial number of the signer's certificate |
 | digestAlgorithm | SHA-256 or SHA-384 |
 | signedAttrs | optional; the attribute 1.2.840.113549.1.9.4 holds the hash of the data |
-| signatureAlgorithm | rsaEncryption, 1.2.840.113549.1.1.1 |
+| signatureAlgorithm | rsaEncryption, 1.2.840.113549.1.1.1, or with a SHA-384 digestAlgorithm also sha384WithRSAEncryption, 1.2.840.113549.1.1.12 |
 | signature | PKCS#1 v1.5, as long as the key's modulus |
 
 ## The signature

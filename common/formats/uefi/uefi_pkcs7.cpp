@@ -26,6 +26,8 @@ static const UByteArray OID_SIGNED_DATA("\x2A\x86\x48\x86\xF7\x0D\x01\x07\x02", 
 static const UByteArray OID_MESSAGE_DIGEST("\x2A\x86\x48\x86\xF7\x0D\x01\x09\x04", 9);
 // 1.2.840.113549.1.1.1, RSA keys, and RSA signatures of a hash the signer names apart
 static const UByteArray OID_RSA_ENCRYPTION("\x2A\x86\x48\x86\xF7\x0D\x01\x01\x01", 9);
+// 1.2.840.113549.1.1.12, the same signature of a SHA-384 hash, which some signers name so
+static const UByteArray OID_SHA384_WITH_RSA("\x2A\x86\x48\x86\xF7\x0D\x01\x01\x0C", 9);
 // 2.16.840.1.101.3.4.2.1 and 2.16.840.1.101.3.4.2.2
 static const UByteArray OID_SHA256("\x60\x86\x48\x01\x65\x03\x04\x02\x01", 9);
 static const UByteArray OID_SHA384("\x60\x86\x48\x01\x65\x03\x04\x02\x02", 9);
@@ -205,6 +207,14 @@ static const char* readSignedData(const UByteArray & der, const DerElement & sig
     return NULL;
 }
 
+// An RSA signature, under the plain identifier or one that names the signer's own hash
+static bool isRsaScheme(const UByteArray & scheme, const UINT16 hashAlgorithm)
+{
+    if (scheme == OID_SHA384_WITH_RSA)
+        return hashAlgorithm == TCG_HASH_ALGORITHM_ID_SHA384;
+    return scheme == OID_RSA_ENCRYPTION;
+}
+
 // What a signer says about itself
 struct SignerInfo {
     UByteArray issuer; // The whole name of the issuer of the signer's certificate
@@ -251,7 +261,7 @@ static const char* readSignerInfo(const UByteArray & der, const DerElement & ele
         return CANT_BE_READ;
     if (signer.hashAlgorithm == 0)
         return "the hash isn't supported";
-    if (scheme != OID_RSA_ENCRYPTION)
+    if (!isRsaScheme(scheme, signer.hashAlgorithm))
         return "the signature algorithm isn't supported";
     signer.signature = valueOf(der, signature);
     return NULL;
