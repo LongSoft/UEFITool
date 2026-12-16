@@ -36,7 +36,7 @@ The GUI shows the level and the number, and a double click leads to the item.
 | VOL | Firmware volumes | below |
 | FILE | Files of firmware volumes | below |
 | SEC | Sections of files | below |
-| DEPEX | Dependency expressions | below |
+| DEPEX | Dependency expressions | [uefi_depex.md](formats/uefi/uefi_depex.md) |
 | PE | PE32 and TE executables | below |
 | NSDB | NSDB stores of default settings | [uefi_nsdb.md](formats/uefi/uefi_nsdb.md) |
 | PCD | Databases of platform settings | [uefi_pcd_database.md](formats/uefi/uefi_pcd_database.md) |
@@ -271,23 +271,6 @@ The GUI shows the level and the number, and a double click leads to the item.
 | SEC-027 | error | Decompressed data is empty | GUIDed section |
 | SEC-028 | error | GUID defined section can not be processed |  |
 | SEC-029 | error | Apriori file has size that is not a multiple of 16 |  |
-
-## DEPEX: dependency expressions
-
-| Number | Level | Message | Where |
-|---|---|---|---|
-| DEPEX-001 | error | DEPEX section too short |  |
-| DEPEX-002 | error | DEPEX section too long for a section starting with BEFORE opcode |  |
-| DEPEX-003 | error | DEPEX section ends with non-END opcode | after BEFORE |
-| DEPEX-004 | error | DEPEX section too long for a section starting with AFTER opcode |  |
-| DEPEX-005 | error | DEPEX section ends with non-END opcode | after AFTER |
-| DEPEX-006 | error | DEPEX section too short for a section starting with SOR opcode |  |
-| DEPEX-007 | error | DEPEX section with a misplaced BEFORE opcode |  |
-| DEPEX-008 | error | DEPEX section with a misplaced AFTER opcode |  |
-| DEPEX-009 | error | DEPEX section with a misplaced SOR opcode |  |
-| DEPEX-010 | error | The rest of DEPEX section too short for PUSH opcode |  |
-| DEPEX-011 | error | DEPEX section has opcodes after END opcode |  |
-| DEPEX-012 | warning | DEPEX section with unknown opcode ... |  |
 
 ## PE: PE32 and TE executables
 

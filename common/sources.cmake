@@ -123,6 +123,7 @@ SET(COMMON_SOURCES
  formats/sony/sony_picture.cpp
  formats/uefi/uefi_acpi.cpp
  formats/uefi/uefi_build_path.cpp
+ formats/uefi/uefi_depex.cpp
  formats/uefi/uefi_trusted_key_hash.cpp
  formats/uefi/uefi_fmp_capsule.cpp
  formats/uefi/uefi_pkcs7.cpp

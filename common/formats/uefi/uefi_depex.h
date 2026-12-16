@@ -1,0 +1,75 @@
+/* uefi_depex.h
+
+ Copyright (c) 2026, Nikolaj Schlej. All rights reserved.
+ This program and the accompanying materials
+ are licensed and made available under the terms and conditions of the BSD License
+ which accompanies this distribution.  The full text of the license may be found at
+ http://opensource.org/licenses/bsd-license.php
+
+ THE PROGRAM IS DISTRIBUTED UNDER THE BSD LICENSE ON AN "AS IS" BASIS,
+ WITHOUT WARRANTIES OR REPRESENTATIONS OF ANY KIND, EITHER EXPRESS OR IMPLIED.
+
+ Dependency expressions of PEI, DXE and MM drivers.
+ */
+
+#ifndef UEFI_DEPEX_H
+#define UEFI_DEPEX_H
+
+#include "../../basetypes.h"
+#include "../../messagenumbers.h"
+#include "../../treemodel.h"
+
+struct ParserContext;
+
+namespace DepexMessages {
+enum DepexMessage {
+    TooShort = MessageFormats::Depex + 1,
+    BeforeTooLong = MessageFormats::Depex + 2,
+    BeforeWithoutEnd = MessageFormats::Depex + 3,
+    AfterTooLong = MessageFormats::Depex + 4,
+    AfterWithoutEnd = MessageFormats::Depex + 5,
+    SorTooShort = MessageFormats::Depex + 6,
+    BeforeMisplaced = MessageFormats::Depex + 7,
+    AfterMisplaced = MessageFormats::Depex + 8,
+    SorMisplaced = MessageFormats::Depex + 9,
+    PushTooShort = MessageFormats::Depex + 10,
+    OpcodesAfterEnd = MessageFormats::Depex + 11,
+    OpcodeUnknown = MessageFormats::Depex + 12,
+};
+}
+
+// The opcodes of a dependency expression, each one byte
+#define EFI_DEP_OPCODE_SIZE 1
+
+///
+/// If present, this must be the first and only opcode,
+/// EFI_DEP_BEFORE is only used by DXE drivers
+///
+#define EFI_DEP_BEFORE 0x00
+
+///
+/// If present, this must be the first and only opcode,
+/// EFI_DEP_AFTER is only used by DXE drivers
+///
+#define EFI_DEP_AFTER 0x01
+
+#define EFI_DEP_PUSH  0x02
+#define EFI_DEP_AND   0x03
+#define EFI_DEP_OR    0x04
+#define EFI_DEP_NOT   0x05
+#define EFI_DEP_TRUE  0x06
+#define EFI_DEP_FALSE 0x07
+#define EFI_DEP_END   0x08
+
+///
+/// If present, this must be the first opcode,
+/// EFI_DEP_SOR is only used by DXE drivers
+///
+#define EFI_DEP_SOR 0x09
+
+// Shows the expression of a PEI or DXE dependency section in its info, one opcode per line
+USTATUS parseDepexSectionBody(ParserContext & context, const UModelIndex & index);
+// The same for an MM dependency section, which older Intel drivers use for string packs
+USTATUS parseMmDepexSectionBody(ParserContext & context, const UModelIndex & index);
+
+#endif // UEFI_DEPEX_H

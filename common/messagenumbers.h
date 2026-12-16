@@ -217,24 +217,6 @@ enum SectionMessage {
 };
 }
 
-// Dependency expressions
-namespace DepexMessages {
-enum DepexMessage {
-    TooShort = MessageFormats::Depex + 1,
-    BeforeTooLong = MessageFormats::Depex + 2,
-    BeforeWithoutEnd = MessageFormats::Depex + 3,
-    AfterTooLong = MessageFormats::Depex + 4,
-    AfterWithoutEnd = MessageFormats::Depex + 5,
-    SorTooShort = MessageFormats::Depex + 6,
-    BeforeMisplaced = MessageFormats::Depex + 7,
-    AfterMisplaced = MessageFormats::Depex + 8,
-    SorMisplaced = MessageFormats::Depex + 9,
-    PushTooShort = MessageFormats::Depex + 10,
-    OpcodesAfterEnd = MessageFormats::Depex + 11,
-    OpcodeUnknown = MessageFormats::Depex + 12,
-};
-}
-
 // PE32 and TE executables
 namespace PeMessages {
 enum PeMessage {
