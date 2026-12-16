@@ -24,6 +24,7 @@ its own, which the platform answers with a hash of the key in fuses or in anothe
 | `rsa.c`, `rsa.h` | RSA signatures, PKCS#1 v1.5 and PSS | written for UEFITool |
 | `ecdsa.c`, `ecdsa.h` | ECDSA signatures on P-256 and P-384 | written for UEFITool |
 | `xmss.c`, `xmss.h` | XMSS signatures with SHA-256 | written for UEFITool |
+| `lms.c`, `lms.h` | LMS and HSS signatures with SHA-256 | written for UEFITool |
 | `modular.c`, `modular.h` | Arithmetic modulo an odd number, for the two above | written for UEFITool |
 
 ## Hashes
@@ -78,6 +79,13 @@ path from the leaf up. The signature is invalid if the index doesn't fit the tre
 
 `sha256_two` hashes two pieces of data as one, so that the prefix doesn't need to be copied in front of the message.
 
+## LMS and HSS
+
+`hss_check_signature` verifies an HSS signature of RFC 8554, of up to 8 levels, each an LMS signature with SHA-256 and
+n = 32: the LMS types of trees of 5 to 25 levels and the LM-OTS types of w = 1, 2, 4 and 8. The key is the number of
+levels and the top LMS key; the signature holds, for every level but the last, a signature of the next level's key and
+that key. Its size has to match the types in it exactly. Types the RFC doesn't define aren't supported.
+
 ## Byte order
 
 All functions take big-endian numbers, as the standards write them. Many firmware formats keep them in little-endian order,
@@ -98,6 +106,6 @@ conversion now and then.
   tell whether it was read as the vendor meant it.
 - **Known answers:** the tests (`tests/unit/crypto_tests.cpp`) compare with values that other software made. A test that
   computes the expected hash with the function it tests can't fail. The XMSS signature of the tests was made for them by a
-  signer written from the RFC, whose own verifier passes published vectors.
+  signer written from the RFC, whose own verifier passes published vectors. The HSS tests use the test cases of RFC 8554.
 - **Invalid or not supported:** "invalid" tells the user that the image is broken, so a check that can't decide has to say
   that it doesn't support something. ECDSA has no such result: its callers verify only keys on the two curves.

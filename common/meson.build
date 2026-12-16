@@ -158,5 +158,6 @@ uefitoolcommon = static_library('uefitoolcommon',
     'crypto/rsa.c',
     'crypto/ecdsa.c',
     'crypto/xmss.c',
+    'crypto/lms.c',
   ],
 )
