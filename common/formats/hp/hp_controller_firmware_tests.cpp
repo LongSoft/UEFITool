@@ -394,7 +394,7 @@ TEST_CASE("The loader and the parts of HP controller firmware are items next to 
         CHECK(model.bodySize(block) == 0x340);
         const std::string security = str(parser.getSecurityInfo());
         CHECK(security.find("HSS public key 4:\n") != std::string::npos);
-        CHECK(security.find("HSS signature of the keys: not verified, the keys aren't supported\n")
+        CHECK(security.find("HSS signature of the keys: not verified\n  the keys aren't supported\n")
               != std::string::npos);
         if (withParts) {
             const UModelIndex parts = model.index(2, 0, loader.parent());
@@ -565,8 +565,8 @@ TEST_CASE("The HSS signatures of HP controller firmware sign the keys and the co
         { 0x2C60 + 0x10, false, "HSS signature of the keys: valid\n", "HSS signature of the code: invalid\n" },
         { 0x2C2C, false, "HSS signature of the keys: valid\n", "HSS signature of the code: invalid\n" },
         { 0xC + 5, false, "HSS signature of the keys: invalid\n", "HSS signature of the code: valid\n" },
-        { 0, true, "HSS signature of the keys: not verified, the keys aren't supported\n",
-          "HSS signature of the code: not verified, the keys aren't supported\n" },
+        { 0, true, "HSS signature of the keys: not verified\n  the keys aren't supported\n",
+          "HSS signature of the code: not verified\n  the keys aren't supported\n" },
     };
     for (size_t i = 0; i < sizeof(cases) / sizeof(cases[0]); i++) {
         CAPTURE(i);

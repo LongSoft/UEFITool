@@ -486,8 +486,9 @@ TEST_CASE("The signature of an ACM with a key of another size or an unknown vers
     TreeModel model;
     FfsParser parser(&model);
     REQUIRE(parser.parse(startupAcmImage(acm)) == U_SUCCESS);
-    CHECK(str(parser.getSecurityInfo()).find("\nACM RSA signature: not verified, the header version is unknown\n")
-          != std::string::npos);
+    CHECK(
+        str(parser.getSecurityInfo()).find("\nACM RSA signature: not verified\n  the header version is unknown\n")
+        != std::string::npos);
     CHECK(messageCount(parser, "RSA signature of the Intel ACM is invalid") == 0);
 }
 

@@ -198,7 +198,7 @@ void ItemInfo::result(const char* label, const bool valid)
 
 void ItemInfo::notVerified(const char* label, const char* reason)
 {
-    text(label, UString("not verified, ") + UString(reason));
+    phrases(label, UString("not verified, ") + UString(reason));
 }
 
 void ItemInfo::checksum(const char* label, const UINT64 stored, const UINT64 computed, const UINT32 digits)

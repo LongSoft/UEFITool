@@ -230,7 +230,11 @@ TEST_CASE("The signatures of one image are verified up to a limit")
     REQUIRE(results.size() == MAX_VERIFIED_VOLUMES + 1);
     CHECK(results.front() == "Signature: valid");
     CHECK(results[MAX_VERIFIED_VOLUMES - 1] == "Signature: valid");
-    CHECK(results.back() == "Signature: not verified, the image has too many signed volumes");
+    // The reason is too long for the line, so it goes below the result
+    CHECK(results.back() == "Signature: not verified");
+    const std::string lastInfo = str(model.info(model.index(model.rowCount(root) - 1, 0, root)));
+    CAPTURE(lastInfo);
+    CHECK(holds(lastInfo, "\nSignature: not verified\n  the image has too many signed volumes"));
 }
 
 TEST_CASE("A volume with room for a signature or a key that is empty isn't signed")

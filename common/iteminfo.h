@@ -61,7 +61,7 @@ public:
 
     // Signature: valid
     void result(const char* label, const bool valid);
-    // Signature: not verified, the key can't be read
+    // Signature: not verified, the key can't be read. A reason too long for the line goes below it
     void notVerified(const char* label, const char* reason);
     // Header checksum: 12h, valid
     void checksum(const char* label, const UINT64 stored, const UINT64 computed, const UINT32 digits);

@@ -100,8 +100,11 @@ TEST_CASE("Item info has one wording for every result")
     info.result("Signature", true);
     info.result("Header signature", false);
     info.notVerified("Hash", "the range is empty");
+    // A reason too long for the line goes below the result, as further phrases do
+    info.notVerified("RSA signature", "its sizes don't fit the manifest");
     CHECK(str(info.toString())
-          == "Signature: valid\nHeader signature: invalid\nHash: not verified, the range is empty\n");
+          == "Signature: valid\nHeader signature: invalid\nHash: not verified, the range is empty\n"
+             "RSA signature: not verified\n  its sizes don't fit the manifest\n");
 }
 
 TEST_CASE("Item info shows the meaning of a value behind it")

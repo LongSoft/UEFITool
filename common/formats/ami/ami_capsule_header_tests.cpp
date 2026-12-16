@@ -576,7 +576,8 @@ TEST_CASE("An Aptio capsule signature that can't be verified says why, with a wa
         TreeModel model;
         FfsParser parser(&model);
         REQUIRE(parser.parse(bytes) == U_SUCCESS);
-        const std::string info = std::string("\nSignature: not verified, ") + cases[i].reason;
+        // Both reasons are too long for the line, so they go below the result
+        const std::string info = std::string("\nSignature: not verified\n  ") + cases[i].reason;
         CHECK(infoOf(model, Types::Capsule).find(info) != std::string::npos);
         CHECK(infoOf(model, Types::AptioCapsuleHeader).find(info) != std::string::npos);
         CHECK(messageLevel(parser, std::string("Aptio capsule signature isn't verified, ") + cases[i].reason)
