@@ -12,7 +12,7 @@
  */
 #include "ffsbuilder.h"
 
-#include "descriptor.h"
+#include "formats/amd/amd_psp_directory.h"
 #include "ffs.h"
 #include "messagenumbers.h"
 #include "peimage.h"

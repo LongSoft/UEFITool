@@ -17,7 +17,7 @@
 #include "image_helpers.h"
 #include "unit_tests.h"
 #include "../../common/crypto/sha2.h"
-#include "../../common/descriptor.h"
+#include "../../common/formats/amd/amd_psp_directory.h"
 #include "../../common/ffs.h"
 #include "../../common/ffsparser.h"
 #include "../../common/formats/intel/intel_bpdt.h"

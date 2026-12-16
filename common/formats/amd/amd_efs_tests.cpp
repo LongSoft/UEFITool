@@ -1,0 +1,109 @@
+/* amd_efs_tests.cpp
+
+ Copyright (c) 2026, Nikolaj Schlej. All rights reserved.
+ This program and the accompanying materials
+ are licensed and made available under the terms and conditions of the BSD License
+ which accompanies this distribution.  The full text of the license may be found at
+ http://opensource.org/licenses/bsd-license.php
+
+ THE PROGRAM IS DISTRIBUTED UNDER THE BSD LICENSE ON AN "AS IS" BASIS,
+ WITHOUT WARRANTIES OR REPRESENTATIONS OF ANY KIND, EITHER EXPRESS OR IMPLIED.
+
+ The tests of the embedded firmware structure of AMD flash images.
+ */
+
+#include <cstddef>
+#include <cstdlib>
+#include <string>
+#include <vector>
+
+#include "../../../tests/unit/amd_helpers.h"
+#include "../../../tests/unit/image_helpers.h"
+#include "../../../tests/unit/unit_tests.h"
+#include "../../acpi.h"
+#include "../../bytereader.h"
+#include "../../compression/tiano.h"
+#include "../../crypto/sha2.h"
+#include "../../crypto/sm3.h"
+#include "../../ffs.h"
+#include "../../ffsparser.h"
+#include "../../ffsreport.h"
+#include "../../formats/amd/amd_psp_directory.h"
+#include "../../formats/intel/intel_cse_extension.h"
+#include "../../formats/intel/intel_fit.h"
+#include "../../formats/intel/intel_flash_descriptor.h"
+#include "../../formats/intel/intel_fpt.h"
+#include "../../formats/intel/intel_key_signature.h"
+#include "../../formats/uefi/uefi_option_rom.h"
+#include "../../formats/uefi/uefi_vss.h"
+#include "../../guiddatabase.h"
+#include "../../nvram.h"
+#include "../../parserinvariants.h"
+#include "../../peimage.h"
+#include "../../resolver.h"
+#include "../../third-party/zlib/zlib.h"
+#include "../../treemodel.h"
+#include "../../types.h"
+#include "../../utility.h"
+#include "amd_efs.h"
+
+namespace {
+
+TEST_SUITE_BEGIN("amd_efs");
+
+TEST_CASE("An AMD image's entry table and first-level directories are recovery paths")
+{
+    const std::string bytes = amdImageWithCompressedBios(0x9BFFFE0, false);
+    REQUIRE(!bytes.empty());
+    const UByteArray image = toBytes(bytes);
+    TreeModel model;
+    FfsParser parser(&model);
+    REQUIRE(parser.parse(image) == U_SUCCESS);
+
+    // The directories are no larger than their tables, so the tables themselves carry the records
+    REQUIRE_FALSE(firstItem(model, Types::DirectoryRegion).isValid());
+    const UModelIndex fet = firstOfSubtype(model, Types::DirectoryTable, Subtypes::FirmwareEntryTable);
+    const UModelIndex psp = firstOfSubtype(model, Types::DirectoryTable, Subtypes::PSPDirectory);
+    const UModelIndex bios = firstOfSubtype(model, Types::DirectoryTable, Subtypes::BIOSDirectory);
+    REQUIRE(fet.isValid());
+    REQUIRE(psp.isValid());
+    REQUIRE(bios.isValid());
+    CHECK(recoveryPathCount(model, fet, RecoveryPathReasons::AmdEmbeddedFirmware) == 1);
+    CHECK(model.records(fet, RecordKinds::RecoveryPath).size() == 1);
+    CHECK(recoveryPathCount(model, psp, RecoveryPathReasons::AmdDirectory) == 1);
+    CHECK(recoveryPathCount(model, bios, RecoveryPathReasons::AmdDirectory) == 1);
+    CHECK(ParserInvariants(&model).verify(image).empty());
+}
+
+TEST_CASE("A 16 MB AMD image with its only structure at 820000h is one ROM, not an 8 MB bank")
+{
+    // The directories lie in the second half, and an APCB entry names physical address FF100000h, in the first
+    std::string bytes(0x1000000, '\xFF');
+    bytes.replace(0x100000, 0x1000, std::string(0x1000, 'a'));
+    std::string entry(24, '\0');
+    entry[0] = (char)AMD_BIOS_APCB;
+    put(entry, 4, 0x1000, 4);
+    put(entry, 8, 0xFF100000, 8);
+    put(entry, 16, 0xFFFFFFFFFFFFFFFFULL, 8);
+    const std::string pspDirectory = amdDirectory(AMD_PSP_DIRECTORY_HEADER_SIGNATURE, std::vector<std::string>());
+    const std::string biosDirectory = amdDirectory(AMD_BIOS_HEADER_SIGNATURE, std::vector<std::string>(1, entry));
+    bytes.replace(0xC21000, pspDirectory.size(), pspDirectory);
+    bytes.replace(0xC22000, biosDirectory.size(), biosDirectory);
+    const UINT32 efs = 0x820000;
+    put(bytes, efs, AMD_EMBEDDED_FIRMWARE_SIGNATURE, 4);
+    put(bytes, efs + offsetof(AMD_EMBEDDED_FIRMWARE, PSP_Directory), 0xFFC21000, 4);
+    put(bytes, efs + offsetof(AMD_EMBEDDED_FIRMWARE, BIOS1_Entry), 0xFFC22000, 4);
+    const UByteArray image = toBytes(bytes);
+    TreeModel model;
+    FfsParser parser(&model);
+    REQUIRE(parser.parse(image) == U_SUCCESS);
+    CHECK(countItems(model, Types::Image) == 1);
+    const UModelIndex apcb = itemNamed(model, UString("AMD Platform Configuration Block"));
+    REQUIRE(apcb.isValid());
+    CHECK(model.base(apcb) == 0x100000);
+    CHECK(ParserInvariants(&model).verify(image).empty());
+}
+
+TEST_SUITE_END();
+
+}

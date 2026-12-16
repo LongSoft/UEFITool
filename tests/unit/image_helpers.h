@@ -292,4 +292,10 @@ std::string pkcs7SignedData();
 // 1003h): with attributes and SHA-256 in a ContentInfo, or without them and with SHA-384 as a bare SignedData
 std::string pkcs7TestSignature(const bool withAttributes);
 
+std::vector<ADDRESS_MAPPING_RECORD> mappingsOf(const TreeModel & model, const UModelIndex & index);
+
+size_t recoveryPathCount(const TreeModel & model, const UModelIndex & index, const UINT8 reason);
+
+UModelIndex itemNamed(const TreeModel & model, const UString & name, const UModelIndex & index = UModelIndex());
+
 #endif // IMAGE_HELPERS_H

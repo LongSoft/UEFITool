@@ -156,7 +156,8 @@ IF(UEFITOOL_TESTS_USE_QT)
 ENDIF()
 
 # doctest unit tests for the shared low-level code, built and run on both backends
-ADD_EXECUTABLE(uefitool_unit_tests unit/unit_main.cpp unit/image_helpers.cpp unit/me_helpers.cpp
+ADD_EXECUTABLE(uefitool_unit_tests unit/unit_main.cpp unit/image_helpers.cpp unit/amd_helpers.cpp
+               unit/me_helpers.cpp
                unit/ubytearray_tests.cpp unit/ustring_tests.cpp
                unit/treemodel_tests.cpp unit/parserinvariants_tests.cpp unit/utility_tests.cpp
                unit/crypto_tests.cpp unit/bytereader_tests.cpp unit/keydatabase_tests.cpp
@@ -169,7 +170,11 @@ ADD_EXECUTABLE(uefitool_unit_tests unit/unit_main.cpp unit/image_helpers.cpp uni
                ${COMMON}/compression/tiano_tests.cpp
                ${COMMON}/formats/absolute/absolute_agent_tests.cpp
                ${COMMON}/formats/amd/amd_chipset_firmware_tests.cpp
+               ${COMMON}/formats/amd/amd_efs_tests.cpp
+               ${COMMON}/formats/amd/amd_image_tests.cpp
                ${COMMON}/formats/amd/amd_microcode_tests.cpp
+               ${COMMON}/formats/amd/amd_psp_directory_tests.cpp
+               ${COMMON}/formats/amd/amd_psp_file_tests.cpp
                ${COMMON}/formats/ami/ami_capsule_header_tests.cpp
                ${COMMON}/formats/ami/ami_dmi_store_tests.cpp
                ${COMMON}/formats/ami/ami_firmware_id_tests.cpp

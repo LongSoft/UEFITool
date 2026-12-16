@@ -18,7 +18,7 @@
 
 #include "../../common/bytereader.h"
 #include "../../common/crypto/sha2.h"
-#include "../../common/descriptor.h"
+#include "../../common/formats/amd/amd_psp_directory.h"
 #include "../../common/formats/intel/intel_flash_descriptor.h"
 #include "../../common/ffs.h"
 #include "../../common/formats/intel/intel_boot_guard.h"
@@ -1196,4 +1196,40 @@ std::string pkcs7TestSignature(const bool withAttributes)
     if (withAttributes)
         return bytesOfHex(SIGNATURE_WITH_ATTRIBUTES);
     return bytesOfHex(SIGNATURE_WITHOUT_ATTRIBUTES);
+}
+
+std::vector<ADDRESS_MAPPING_RECORD> mappingsOf(const TreeModel & model, const UModelIndex & index)
+{
+    std::vector<ADDRESS_MAPPING_RECORD> mappings;
+    const std::vector<ItemRecord> found = model.records(index, RecordKinds::AddressMapping);
+    for (size_t i = 0; i < found.size(); i++) {
+        ADDRESS_MAPPING_RECORD mappingRecord = { };
+        if (ByteReader(found[i].data).read(0, mappingRecord))
+            mappings.push_back(mappingRecord);
+    }
+    return mappings;
+}
+
+size_t recoveryPathCount(const TreeModel & model, const UModelIndex & index, const UINT8 reason)
+{
+    size_t count = 0;
+    const std::vector<ItemRecord> found = model.records(index, RecordKinds::RecoveryPath);
+    for (size_t i = 0; i < found.size(); i++) {
+        RECOVERY_PATH_RECORD recoveryPathRecord = { };
+        if (ByteReader(found[i].data).read(0, recoveryPathRecord) && recoveryPathRecord.reason == reason)
+            count++;
+    }
+    return count;
+}
+
+UModelIndex itemNamed(const TreeModel & model, const UString & name, const UModelIndex & index)
+{
+    if (index.isValid() && model.name(index) == name)
+        return index;
+    for (int row = 0; row < model.rowCount(index); row++) {
+        const UModelIndex found = itemNamed(model, name, model.index(row, 0, index));
+        if (found.isValid())
+            return found;
+    }
+    return UModelIndex();
 }

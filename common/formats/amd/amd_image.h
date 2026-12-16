@@ -1,4 +1,4 @@
-/* amdimagestate.h
+/* amd_image.h
 
  Copyright (c) 2026, Nikolaj Schlej. All rights reserved.
  This program and the accompanying materials
@@ -9,19 +9,27 @@
  THE PROGRAM IS DISTRIBUTED UNDER THE BSD LICENSE ON AN "AS IS" BASIS,
  WITHOUT WARRANTIES OR REPRESENTATIONS OF ANY KIND, EITHER EXPRESS OR IMPLIED.
 
- What is known of the AMD image being parsed.
+ The AMD flash image: its ROM, its flash end, and the items of its directories in the tree.
  */
 
-#ifndef AMDIMAGESTATE_H
-#define AMDIMAGESTATE_H
+#ifndef AMD_IMAGE_H
+#define AMD_IMAGE_H
+
+#include "../../basetypes.h"
+#include "../../treemodel.h"
+#include "../../ubytearray.h"
+#include "../../ustring.h"
+
+struct ParserContext;
+
+// Malformed PSP tables can point at one another in loops and long chains, and nest PSP files in one another,
+// while real AMD items are at most 7 levels deep, so directories and AMD items stop at 16 levels
+#define AMD_MAX_NESTING_LEVEL 16
 
 #include <set>
 #include <utility>
 #include <vector>
 
-#include "basetypes.h"
-#include "ubytearray.h"
-#include "ustring.h"
 
 // AMD PSP file info
 typedef struct PSP_FILE_SPEC_ {
@@ -90,4 +98,27 @@ struct AmdImageState {
     std::vector<std::pair<UINT32, UINT32>> hpRegions;
 };
 
-#endif // AMDIMAGESTATE_H
+
+USTATUS findByRange(ParserContext & context, const UINT32 offset, const UINT32 size, const UModelIndex & index,
+                    UModelIndex & found);
+USTATUS insertByRange(ParserContext & context, const UINT32 offset, const UINT8 type, const UINT8 subType,
+                      const UString name, const UString text, const UString info, const UINT32 hdrSize,
+                      const UINT32 bodySize, const UINT32 tailSize, const UModelIndex & parent,
+                      UModelIndex & index);
+UString pspPlaceInfo(ParserContext & context, const UModelIndex & index, const UINT32 offset);
+UString pspLocationInfo(ParserContext & context, const UModelIndex & index, const UINT32 offset);
+USTATUS parseAMDImage(ParserContext & context, const UByteArray & amdImage, const UINT32 localOffset,
+                      const UModelIndex & parent, UModelIndex & index, const bool wholeBody = false);
+USTATUS parseAmdFlashEnd(ParserContext & context, const UByteArray & image, const UINT32 localOffset,
+                         const UModelIndex & parent, UModelIndex & index);
+bool isAmdContainer(ParserContext & context, const UModelIndex & index);
+USTATUS parseAmdRawAreas(ParserContext & context, const UModelIndex & index, const bool recursive = true);
+void findAmdVolumes(ParserContext & context, const UByteArray & bankImage, const UModelIndex & bankIndex);
+bool inAmdVolume(ParserContext & context, const UINT32 offset, const UINT32 size);
+
+// The AMD image that holds an item, or the item if it is one
+UModelIndex imageIndex(ParserContext & context, const UModelIndex & index);
+// The base of an offset in the AMD image that holds an item
+UINT32 offsetToBase(ParserContext & context, const UModelIndex & index, const UINT32 offset);
+
+#endif // AMD_IMAGE_H

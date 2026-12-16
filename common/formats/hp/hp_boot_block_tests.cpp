@@ -17,7 +17,7 @@
 
 #include "../../../tests/unit/image_helpers.h"
 #include "../../../tests/unit/unit_tests.h"
-#include "../../descriptor.h"
+#include "../amd/amd_psp_directory.h"
 #include "../../ffs.h"
 #include "../../ffsparser.h"
 #include "../../parserinvariants.h"

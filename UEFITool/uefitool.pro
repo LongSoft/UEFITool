@@ -27,7 +27,6 @@ HEADERS += uefitool.h \
  ../common/basetypes.h \
  ../common/bounds_safety.h \
  ../common/bytereader.h \
- ../common/descriptor.h \
  ../common/acpi.h \
  ../common/ffs.h \
  ../common/peimage.h \
@@ -44,12 +43,15 @@ HEADERS += uefitool.h \
  ../common/resolver.h \
  ../common/ffsreport.h \
  ../common/treeitem.h \
- ../common/amdimagestate.h \
  ../common/parsercontext.h \
  ../common/formats/formats.h \
  ../common/formats/absolute/absolute_agent.h \
  ../common/formats/amd/amd_chipset_firmware.h \
+ ../common/formats/amd/amd_efs.h \
+ ../common/formats/amd/amd_image.h \
  ../common/formats/amd/amd_microcode.h \
+ ../common/formats/amd/amd_psp_directory.h \
+ ../common/formats/amd/amd_psp_file.h \
  ../common/formats/ami/ami_capsule_header.h \
  ../common/formats/ami/ami_dmi_store.h \
  ../common/formats/ami/ami_firmware_id.h \
@@ -217,7 +219,11 @@ SOURCES += uefitool_main.cpp \
  ../common/formats/formats.cpp \
  ../common/formats/absolute/absolute_agent.cpp \
  ../common/formats/amd/amd_chipset_firmware.cpp \
+ ../common/formats/amd/amd_efs.cpp \
+ ../common/formats/amd/amd_image.cpp \
  ../common/formats/amd/amd_microcode.cpp \
+ ../common/formats/amd/amd_psp_directory.cpp \
+ ../common/formats/amd/amd_psp_file.cpp \
  ../common/formats/ami/ami_capsule_header.cpp \
  ../common/formats/ami/ami_dmi_store.cpp \
  ../common/formats/ami/ami_firmware_id.cpp \

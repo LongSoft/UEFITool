@@ -1,21 +1,27 @@
-/* descriptor.h
+/* amd_psp_directory.h
 
-Copyright (c) 2016, Nikolaj Schlej. All rights reserved.
-This program and the accompanying materials
-are licensed and made available under the terms and conditions of the BSD License
-which accompanies this distribution.  The full text of the license may be found at
-http://opensource.org/licenses/bsd-license.php
+ Copyright (c) 2026, Nikolaj Schlej. All rights reserved.
+ This program and the accompanying materials
+ are licensed and made available under the terms and conditions of the BSD License
+ which accompanies this distribution.  The full text of the license may be found at
+ http://opensource.org/licenses/bsd-license.php
 
-THE PROGRAM IS DISTRIBUTED UNDER THE BSD LICENSE ON AN "AS IS" BASIS,
-WITHWARRANTIES OR REPRESENTATIONS OF ANY KIND, EITHER EXPRESS OR IMPLIED.
-*/
+ THE PROGRAM IS DISTRIBUTED UNDER THE BSD LICENSE ON AN "AS IS" BASIS,
+ WITHOUT WARRANTIES OR REPRESENTATIONS OF ANY KIND, EITHER EXPRESS OR IMPLIED.
 
-#ifndef DESCRIPTOR_H
-#define DESCRIPTOR_H
+ The PSP, BIOS, combo and ISH directories of AMD flash images.
+ */
 
-#include "basetypes.h"
-#include "ustring.h"
-#include "ubytearray.h"
+#ifndef AMD_PSP_DIRECTORY_H
+#define AMD_PSP_DIRECTORY_H
+
+#include "../../basetypes.h"
+#include "../../treemodel.h"
+#include "../../ubytearray.h"
+#include "../../ustring.h"
+
+struct ParserContext;
+
 
 // Make sure we use right packing rules
 #pragma pack(push, 1)
@@ -510,4 +516,36 @@ typedef struct AMD_ISH_DIRECTORY_TABLE_ {
 // Restore previous packing rules
 #pragma pack(pop)
 
-#endif // DESCRIPTOR_H
+
+// AMD specific
+UString pspFileName(const UINT8 type);
+UString biosFileName(const UINT8 type);
+UINT32 pspDirectoryOffset(ParserContext & context, const UByteArray & amdImage, const UINT32 address);
+UINT32 pspFileOffset(ParserContext & context, const UByteArray & amdImage, const UINT32 dirOffset,
+                     const UINT32 slotBase, const UINT8 dirMode, const UINT32 size,
+                     const AMD_ADDRESS_ADDRESSMODE & location);
+USTATUS pspParseISHDirectory(ParserContext & context, const UByteArray & amdImage, const UINT32 offset,
+                             const UModelIndex & parent, UModelIndex & index, const bool probe = false);
+USTATUS pspParseComboEntries(ParserContext & context, const UByteArray & amdImage, const UINT32 offset,
+                             const UINT32 headerSize, const UINT32 numEntries, const UModelIndex & parent,
+                             const bool probe = false);
+USTATUS pspParseBIOSEntries(ParserContext & context, const UByteArray & amdImage, const UINT32 offset,
+                            const UINT32 headerSize, const UINT32 numEntries, const UModelIndex & parent,
+                            const bool probe = false);
+USTATUS pspParsePSPEntries(ParserContext & context, const UByteArray & amdImage, const UINT32 offset,
+                           const UINT32 headerSize, const UINT32 numEntries, const UModelIndex & parent,
+                           const bool probe = false);
+USTATUS pspParseDirectory(ParserContext & context, const UByteArray & amdImage, const UINT32 offset,
+                          const Subtypes::DirectorySubtypes expected, const UModelIndex & parent,
+                          UModelIndex & index, const bool probe = false);
+void pspParseUnnamedDirectories(ParserContext & context, const UByteArray & amdImage, const UModelIndex & index);
+void pspParseHpCopies(ParserContext & context, const UByteArray & amdImage,
+                      const std::vector<std::pair<UINT32, UINT32>> & regions,
+                      const std::vector<std::pair<UINT32, UString>> & fetDirectories, const UModelIndex & index);
+
+// Whether a dword is the cookie of a PSP, BIOS or combo directory table, which image slot headers don't have
+bool isAmdDirectoryCookie(const UINT32 cookie);
+// A directory table at offset with a known cookie and a valid checksum, which proves one no pointer names
+bool pspDirectoryChecksumValid(const UByteArray & amdImage, const UINT32 offset);
+
+#endif // AMD_PSP_DIRECTORY_H

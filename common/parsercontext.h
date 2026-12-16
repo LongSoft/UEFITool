@@ -22,7 +22,7 @@
 #include <utility>
 #include <vector>
 
-#include "amdimagestate.h"
+#include "formats/amd/amd_image.h"
 #include "basetypes.h"
 #include "messages.h"
 #include "records.h"
@@ -159,6 +159,10 @@ struct ParserContext : public MessageSource {
     using MessageSource::msgError;
     using MessageSource::msgInfo;
     using MessageSource::msgWarning;
+    // The number of messages so far, and dropping the ones added after it, for a search whose findings are
+    // reported again when they are parsed
+    size_t messageCount() const { return messagesVector.size(); }
+    void dropMessagesAfter(const size_t count) { messagesVector.resize(count); }
 
     // Parses the body of an item, or a part of it, as data of any format
     virtual USTATUS parseRawArea(const UModelIndex & index, const UINT32 areaOffset = 0,

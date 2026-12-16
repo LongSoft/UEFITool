@@ -25,7 +25,11 @@ SET(COMMON_SOURCES
  utility.cpp
  formats/absolute/absolute_agent.cpp
  formats/amd/amd_chipset_firmware.cpp
+ formats/amd/amd_efs.cpp
+ formats/amd/amd_image.cpp
  formats/amd/amd_microcode.cpp
+ formats/amd/amd_psp_directory.cpp
+ formats/amd/amd_psp_file.cpp
  formats/ami/ami_capsule_header.cpp
  formats/ami/ami_dmi_store.cpp
  formats/ami/ami_firmware_id.cpp

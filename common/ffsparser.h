@@ -27,19 +27,15 @@ WITHWARRANTIES OR REPRESENTATIONS OF ANY KIND, EITHER EXPRESS OR IMPLIED.
 #include "formats/intel/intel_bpdt.h"
 #include "formats/intel/intel_cpd.h"
 #include "formats/intel/intel_me_manifest.h"
+#include "formats/amd/amd_efs.h"
+#include "formats/amd/amd_image.h"
 #include "formats/amd/amd_microcode.h"
-#include "descriptor.h"
+#include "formats/amd/amd_psp_directory.h"
+#include "formats/amd/amd_psp_file.h"
+#include "formats/amd/amd_psp_directory.h"
 #include "ffs.h"
 #include "records.h"
 
-// AMD embedded firmware structure, to add to the tree once the files of its directories are added
-typedef struct AMD_EFS_ITEM_ {
-    UINT32 offset;
-    UINT32 endOffset;
-    UINT64 maxPspOffset;
-    UString strippedBy; // The directory table inside the structure that ends it, if there is one
-    UString pointers;   // Its firmware and directory pointers as info text, a line each
-} AMD_EFS_ITEM;
 
 // The pad files of a volume share one GUID or a few, while the image decides how many there are, so a volume
 // keeps records for the first GUIDs only and leaves room for its other records
@@ -210,9 +206,6 @@ private:
     void splitExecutableAtBiosInfo(const UModelIndex & index);
     void splitExecutableAtFit();
     bool parseHpBootBlockSection(const UModelIndex & index);
-    void pspParseHpCopies(const UByteArray & amdImage, const std::vector<std::pair<UINT32, UINT32>> & regions,
-                          const std::vector<std::pair<UINT32, UString>> & fetDirectories,
-                          const UModelIndex & index);
     // With placeOnly set, the search is for the place of the item behind another one: it gives no messages, and
     // the size it finds can be too large. Searches that go on in the same data share coveredEnd, the end of what a
     // broken option ROM, picture or HP table covers, so they don't read it again
@@ -222,43 +215,6 @@ private:
     UINT32 getSectionSize(const UByteArray & file, const UINT32 sectionOffset, const UINT8 ffsVersion);
 
 
-    // AMD specific
-    UString pspFileName(const UINT8 type);
-    UString biosFileName(const UINT8 type);
-    UINT32 pspFileOffset(const UByteArray & amdImage, const UINT32 dirOffset, const UINT32 slotBase,
-                         const UINT8 dirMode, const UINT32 size, const AMD_ADDRESS_ADDRESSMODE & location);
-    UINT32 pspDirectoryOffset(const UByteArray & amdImage, const UINT32 address);
-    USTATUS decompressBios(const UByteArray & fileImage, UByteArray & decompressed);
-    USTATUS pspParseISHDirectory(const UByteArray & amdImage, const UINT32 offset, const UModelIndex & parent,
-                                 UModelIndex & index, const bool probe = false);
-    USTATUS pspParseComboEntries(const UByteArray & amdImage, const UINT32 offset, const UINT32 headerSize,
-                                 const UINT32 numEntries, const UModelIndex & parent, const bool probe = false);
-    USTATUS pspParseBIOSEntries(const UByteArray & amdImage, const UINT32 offset, const UINT32 headerSize,
-                                const UINT32 numEntries, const UModelIndex & parent, const bool probe = false);
-    USTATUS pspParsePSPEntries(const UByteArray & amdImage, const UINT32 offset, const UINT32 headerSize,
-                               const UINT32 numEntries, const UModelIndex & parent, const bool probe = false);
-
-    USTATUS pspParseDirectory(const UByteArray & amdImage, const UINT32 offset,
-                              const Subtypes::DirectorySubtypes expected, const UModelIndex & parent,
-                              UModelIndex & index, const bool probe = false);
-    USTATUS pspParseEFStructure(const UByteArray & amdImage, const UINT32 offset, const UModelIndex & parent,
-                                UModelIndex & index);
-    USTATUS pspParseEFSDirectories(const UByteArray & amdImage, const UINT32 offset, const UModelIndex & parent,
-                                   UModelIndex & index, AMD_EFS_ITEM & efs, const bool probe = false);
-    void pspAddListedFiles(const UByteArray & amdImage, const UModelIndex & index);
-    void pspAddEFSTable(const UByteArray & amdImage, const AMD_EFS_ITEM & efs, const UModelIndex & index);
-    void pspParseUnnamedDirectories(const UByteArray & amdImage, const UModelIndex & index);
-    USTATUS parseAmdFlashEnd(const UByteArray & image, const UINT32 localOffset, const UModelIndex & parent,
-                             UModelIndex & index);
-    USTATUS parseAMDImage(const UByteArray & amdImage, const UINT32 localOffset, const UModelIndex & parent,
-                          UModelIndex & index, const bool wholeBody = false);
-    bool amdRomAt(const UByteArray & image, const UINT32 efsOffset);
-    static bool amdEfsMayPointToDirectory(const UByteArray & image, const UINT32 start, const UINT32 span,
-                                          const UINT32 efsOffset, const bool validChecksum = false);
-    // The offsets from the start of a ROM the PSP looks for an embedded firmware structure at
-    static const UINT32 amdEfsOffsets[8];
-    bool isAmdContainer(const UModelIndex & index) const;
-    USTATUS parseAmdRawAreas(const UModelIndex & index, const bool recursive = true);
     void parseGaps(const UModelIndex & index) override { parseGaps(index, true, false); }
     void parseGaps(const UModelIndex & index, const bool rawArea, const bool recursive) override;
     void parseGap(const UModelIndex & index, const UINT32 areaOffset, const UINT32 areaSize) override
@@ -267,15 +223,6 @@ private:
     }
     void parseGap(const UModelIndex & index, const UINT32 areaOffset, const UINT32 areaSize,
                   const UModelIndex & before, const bool rawArea);
-    void findAmdVolumes(const UByteArray & bankImage, const UModelIndex & bankIndex);
-    bool inAmdVolume(const UINT32 offset, const UINT32 size) const;
-    USTATUS pspAddFile(const UByteArray & amdImage, const PSP_FILE_ITEM & file, const UModelIndex & index,
-                       UModelIndex & fileIndex);
-    void pspAddDeferredFiles(const UByteArray & amdImage, const UModelIndex & index);
-    void pspParseFile(const UByteArray & amdImage, const PSP_FILE_ITEM & file, const UModelIndex & fileIndex);
-    void pspAddFileParts(const UByteArray & data, const PSP_FILE_ITEM & file, const UModelIndex & fileIndex);
-    bool pspNextUnlistedFile(const UByteArray & data, const UINT32 dataOffset, const UINT32 start,
-                             PSP_FILE_ITEM & file);
     void addRawAreaPadding(const UINT32 offset, const UByteArray & data, const UModelIndex & index);
 
     // Brute-force search, in ffsbruteforce.cpp
@@ -392,20 +339,6 @@ private:
     bool lastVtfLeadsToFit() const;
     void mapIbbLoader(const UModelIndex & partition, const UModelIndex & vtf);
 
-    UModelIndex imageIndex(const UModelIndex & index) const
-    {
-        return model->type(index) == Types::Image ? index : model->findParentOfType(index, Types::Image);
-    }
-    UString pspPlaceInfo(const UModelIndex & index, const UINT32 offset) const;
-    UString pspLocationInfo(const UModelIndex & index, const UINT32 offset) const;
-    UINT32 offsetToBase(const UModelIndex & index, const UINT32 offset) const
-    {
-        return model->base(imageIndex(index)) + offset;
-    }
-    USTATUS findByRange(const UINT32 offset, const UINT32 size, const UModelIndex & index, UModelIndex & found);
-    USTATUS insertByRange(const UINT32 offset, const UINT8 type, const UINT8 subType, const UString name,
-                          const UString text, const UString info, const UINT32 hdrSize, const UINT32 bodySize,
-                          const UINT32 tailSize, const UModelIndex & parent, UModelIndex & index);
 
     friend class NvramParser; // Make FFS parsing routines accessible to NvramParser
 };

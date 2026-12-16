@@ -21,7 +21,7 @@
 
 #include "acpi.h"
 #include "bytereader.h"
-#include "descriptor.h"
+#include "formats/amd/amd_psp_directory.h"
 #include "formats/intel/intel_flash_descriptor.h"
 #include "ffs.h"
 #include "formats/intel/intel_cpd.h"
@@ -989,7 +989,7 @@ USTATUS FfsParser::bruteForceParseBodyAsImage(const UModelIndex & index, UModelI
         UModelIndex scratchIndex;
         const USTATUS scratchResult = vendor == 0
             ? parseIntelImage(scratchParser, body, 0, UModelIndex(), scratchIndex)
-            : scratchParser.parseAMDImage(body, 0, UModelIndex(), scratchIndex, true);
+            : parseAMDImage(scratchParser, body, 0, UModelIndex(), scratchIndex, true);
         if (scratchResult != U_SUCCESS || scratchParser.imageState.intelImageIsCut)
             continue;
 
@@ -1022,8 +1022,8 @@ USTATUS FfsParser::parseNestedImage(const NestedImageKind kind, const UByteArray
     USTATUS result;
     switch (kind) {
         case NestedIntelImage: result = parseIntelImage(*this, image, localOffset, parent, imageIndex); break;
-        case NestedAmdImage:   result = parseAMDImage(image, localOffset, parent, imageIndex, true); break;
-        default:               result = parseAmdFlashEnd(image, localOffset, parent, imageIndex); break;
+        case NestedAmdImage:   result = parseAMDImage(*this, image, localOffset, parent, imageIndex, true); break;
+        default:               result = parseAmdFlashEnd(*this, image, localOffset, parent, imageIndex); break;
     }
     imageState = outerState;
     model->setInsertionPoint(insertionPoint);
@@ -1101,9 +1101,9 @@ bool FfsParser::bruteForceAmdImageAt(const UByteArray & data, const UINT32 offse
     FfsParser scratchParser(&scratchModel);
     bool rom = false;
     for (size_t i = 0; i < structures.size() && !rom; i++)
-        rom = scratchParser.amdRomAt(candidate, structures[i]);
+        rom = amdRomAt(scratchParser, candidate, structures[i]);
     UModelIndex imageIndex;
-    if (!rom || scratchParser.parseAMDImage(candidate, 0, UModelIndex(), imageIndex, true) != U_SUCCESS)
+    if (!rom || parseAMDImage(scratchParser, candidate, 0, UModelIndex(), imageIndex, true) != U_SUCCESS)
         return false;
     bool banks = false;
     for (int row = 0; row < scratchModel.rowCount(imageIndex); row++) {

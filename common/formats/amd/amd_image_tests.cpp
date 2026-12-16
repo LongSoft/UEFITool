@@ -1,0 +1,215 @@
+/* amd_image_tests.cpp
+
+ Copyright (c) 2026, Nikolaj Schlej. All rights reserved.
+ This program and the accompanying materials
+ are licensed and made available under the terms and conditions of the BSD License
+ which accompanies this distribution.  The full text of the license may be found at
+ http://opensource.org/licenses/bsd-license.php
+
+ THE PROGRAM IS DISTRIBUTED UNDER THE BSD LICENSE ON AN "AS IS" BASIS,
+ WITHOUT WARRANTIES OR REPRESENTATIONS OF ANY KIND, EITHER EXPRESS OR IMPLIED.
+
+ The tests of AMD flash images.
+ */
+
+#include <cstddef>
+#include <cstdlib>
+#include <string>
+#include <vector>
+
+#include "../../../tests/unit/amd_helpers.h"
+#include "../../../tests/unit/image_helpers.h"
+#include "../../../tests/unit/unit_tests.h"
+#include "../../acpi.h"
+#include "../../bytereader.h"
+#include "../../compression/tiano.h"
+#include "../../crypto/sha2.h"
+#include "../../crypto/sm3.h"
+#include "../../ffs.h"
+#include "../../ffsparser.h"
+#include "../../ffsreport.h"
+#include "../../formats/amd/amd_psp_directory.h"
+#include "../../formats/intel/intel_cse_extension.h"
+#include "../../formats/intel/intel_fit.h"
+#include "../../formats/intel/intel_flash_descriptor.h"
+#include "../../formats/intel/intel_fpt.h"
+#include "../../formats/intel/intel_key_signature.h"
+#include "../../formats/uefi/uefi_option_rom.h"
+#include "../../formats/uefi/uefi_vss.h"
+#include "../../guiddatabase.h"
+#include "../../nvram.h"
+#include "../../parserinvariants.h"
+#include "../../peimage.h"
+#include "../../resolver.h"
+#include "../../third-party/zlib/zlib.h"
+#include "../../treemodel.h"
+#include "../../types.h"
+#include "../../utility.h"
+#include "amd_image.h"
+
+namespace {
+
+TEST_SUITE_BEGIN("amd_image");
+
+TEST_CASE("An AMD image is mapped by its highest volume top file, whatever the order they are parsed in")
+{
+    // A BIOS directory names the last 8000h bytes of the image as the BIOS binary, which is parsed before the
+    // volume at 28000h, a copy for recovery. Both end in a volume top file, and only the binary ends at 4 GB
+    std::string bytes(0x40000, '\xFF');
+    const std::string volume = topVolume(std::vector<std::string>(), 0, 0x8000);
+    bytes.replace(0x28000, volume.size(), volume);
+    bytes.replace(0x38000, volume.size(), volume);
+    bytes.replace(0x3FFF0, 3, "\x90\x90\xE9");
+    std::string entry(24, '\0');
+    entry[0] = (char)AMD_BIOS_BIN;
+    put(entry, 2, 0x0001, 2); // reset image
+    put(entry, 4, 0x8000, 4);
+    put(entry, 8, 0xFFFC0000 + 0x38000, 8);
+    put(entry, 16, 0x9D00000, 8);
+    placeAmdDirectories(bytes, std::vector<std::string>(1, entry));
+    const UByteArray image = toBytes(bytes);
+    TreeModel model;
+    FfsParser parser(&model);
+    REQUIRE(parser.parse(image) == U_SUCCESS);
+    REQUIRE(countItems(model, Types::PspFile) == 1);
+    REQUIRE(countItems(model, Types::Volume) == 2);
+    const std::vector<ADDRESS_MAPPING_RECORD> mappings = mappingsOf(model, model.index(0, 0));
+    REQUIRE(mappings.size() == 1);
+    CHECK(mappings[0].addressDiff == 0x100000000ULL - 0x40000);
+    CHECK(ParserInvariants(&model).verify(image).empty());
+}
+
+TEST_CASE("A BIOS binary the PSP copies to RAM doesn't map its AMD image")
+{
+    // The binary in the middle of the image holds the only volume top file, and the image ends at 4 GB
+    std::string bytes(0x40000, '\xFF');
+    const std::string volume = topVolume(std::vector<std::string>(), 0, 0x8000);
+    bytes.replace(0x28000, volume.size(), volume);
+    bytes.replace(0x2FFF0, 3, "\x90\x90\xE9");
+    std::string entry(24, '\0');
+    entry[0] = (char)AMD_BIOS_BIN;
+    put(entry, 2, 0x0001, 2); // reset image
+    put(entry, 4, 0x8000, 4);
+    put(entry, 8, 0xFFFC0000 + 0x28000, 8);
+    put(entry, 16, 0x9D00000, 8);
+    placeAmdDirectories(bytes, std::vector<std::string>(1, entry));
+    const UByteArray image = toBytes(bytes);
+    TreeModel model;
+    FfsParser parser(&model);
+    REQUIRE(parser.parse(image) == U_SUCCESS);
+    REQUIRE(countItems(model, Types::PspFile) == 1);
+    REQUIRE(countItems(model, Types::Volume) == 1);
+    const std::vector<ADDRESS_MAPPING_RECORD> mappings = mappingsOf(model, model.index(0, 0));
+    REQUIRE(mappings.size() == 1);
+    CHECK(mappings[0].addressDiff == 0x100000000ULL - 0x40000);
+    CHECK(parser.getAddressDiff() == 0x100000000ULL - 0x40000);
+    CHECK(ParserInvariants(&model).verify(image).empty());
+}
+
+TEST_CASE("Bytes behind the flash of an AMD image don't move its end from 4 GB")
+{
+    // A 16 MB flash with 410h more bytes after it, with and without a volume top file at the end of the flash
+    for (size_t i = 0; i < 2; i++) {
+        CAPTURE(i);
+        std::string bytes(0x1000000, '\xFF');
+        const std::string volume = i == 0
+            ? topVolume(std::vector<std::string>(), 0, 0x8000)
+            : ffsVolume(std::vector<std::string>(
+                  1, ffsFile(0x53, EFI_FV_FILETYPE_FREEFORM, ffsSection(EFI_SECTION_RAW, "data"))));
+        bytes.replace(0xFF8000, volume.size(), volume);
+        bytes.replace(0xFFFFF0, 3, "\x90\x90\xE9");
+        std::string entry(24, '\0');
+        entry[0] = (char)AMD_BIOS_BIN;
+        put(entry, 2, 0x0001, 2); // reset image
+        put(entry, 4, 0x8000, 4);
+        put(entry, 8, 0xFFFF8000, 8);
+        put(entry, 16, 0x9D00000, 8);
+        placeAmdDirectories(bytes, std::vector<std::string>(1, entry));
+        const UINT32 efs = AMD_EMBEDDED_FIRMWARE_OFFSET;
+        put(bytes, efs + offsetof(AMD_EMBEDDED_FIRMWARE, PSP_Directory), 0xFF021000, 4);
+        put(bytes, efs + offsetof(AMD_EMBEDDED_FIRMWARE, BIOS1_Entry), 0xFF022000, 4);
+        const UByteArray image = toBytes(bytes + std::string(0x410, 'f'));
+        TreeModel model;
+        FfsParser parser(&model);
+        REQUIRE(parser.parse(image) == U_SUCCESS);
+        REQUIRE(countItems(model, Types::PspFile) == 1);
+        const UModelIndex found = firstItem(model, Types::Volume);
+        REQUIRE(found.isValid());
+        REQUIRE(model.base(found) == 0xFF8000);
+        CHECK(str(model.info(found)).find("Header address: FFFF8000h") != std::string::npos);
+        CHECK(parser.getAddressDiff() == 0xFF000000ULL);
+        const UModelIndex footer = model.findByBase(0x1000000);
+        CHECK(str(model.info(footer)).find("ddress:") == std::string::npos);
+        CHECK(ParserInvariants(&model).verify(image).empty());
+    }
+}
+
+TEST_CASE("An AMD ROM over 32 MB is one ROM when its directories name flash offsets past 32 MB")
+{
+    const UByteArray image = toBytes(amdImageWithApcbAt(0x2100000));
+    TreeModel model;
+    FfsParser parser(&model);
+    REQUIRE(parser.parse(image) == U_SUCCESS);
+    CHECK(countItems(model, Types::Image) == 1);
+    const UModelIndex apcb = itemNamed(model, UString("AMD Platform Configuration Block"));
+    REQUIRE(apcb.isValid());
+    CHECK(model.base(apcb) == 0x2100000);
+    CHECK(ParserInvariants(&model).verify(image).empty());
+
+    // Directories that stay in the first 32 MB keep it a bank of 32 MB, whatever the size of the file
+    const UByteArray inside = toBytes(amdImageWithApcbAt(0x100000));
+    TreeModel insideModel;
+    FfsParser insideParser(&insideModel);
+    REQUIRE(insideParser.parse(inside) == U_SUCCESS);
+    CHECK(countItems(insideModel, Types::Image) == 2);
+    CHECK(ParserInvariants(&insideModel).verify(inside).empty());
+}
+
+TEST_CASE("The directories of every firmware entry table of an AMD ROM come before the files of the first one")
+{
+    // The first table's BIOS directory calls everything from A00000h on the BIOS binary, the second table's
+    // directories lie in there
+    const UINT32 imageAddress = 0xFF000000;
+    std::string bytes(0x1000000, '\xFF');
+    std::string entry(24, '\0');
+    entry[0] = (char)AMD_BIOS_BIN;
+    put(entry, 2, 0x0001, 2); // reset image
+    put(entry, 4, 0x600000, 4);
+    put(entry, 8, imageAddress + 0xA00000, 8);
+    put(entry, 16, 0x9D00000, 8);
+    bytes.replace(0xFFFFF0, 3, "\x90\x90\xE9");
+    const std::string psp = amdDirectory(AMD_PSP_DIRECTORY_HEADER_SIGNATURE, std::vector<std::string>());
+    const std::string bios = amdDirectory(AMD_BIOS_HEADER_SIGNATURE, std::vector<std::string>(1, entry));
+    const std::string secondPsp = amdDirectory(
+        AMD_PSP_DIRECTORY_HEADER_SIGNATURE,
+        std::vector<std::string>(1, pspEntry(AMD_FW_PSP_SMU_FIRMWARE, 0x800, imageAddress + 0xC02000)));
+    bytes.replace(0x21000, psp.size(), psp);
+    bytes.replace(0x22000, bios.size(), bios);
+    bytes.replace(0xC00000, secondPsp.size(), secondPsp);
+    bytes.replace(0xC02000, 0x800, std::string(0x800, 'p'));
+    const UINT32 tables[] = { AMD_EMBEDDED_FIRMWARE_OFFSET, 0x820000 };
+    const UINT32 directories[] = { 0x21000, 0xC00000 };
+    for (int i = 0; i < 2; i++) {
+        put(bytes, tables[i], AMD_EMBEDDED_FIRMWARE_SIGNATURE, 4);
+        put(bytes, tables[i] + offsetof(AMD_EMBEDDED_FIRMWARE, PSP_Directory), imageAddress + directories[i], 4);
+    }
+    put(bytes, tables[0] + offsetof(AMD_EMBEDDED_FIRMWARE, BIOS1_Entry), imageAddress + 0x22000, 4);
+    const UByteArray image = toBytes(bytes);
+    TreeModel model;
+    FfsParser parser(&model);
+    REQUIRE(parser.parse(image) == U_SUCCESS);
+    const UModelIndex found = model.findByBase(0xC00000);
+    CHECK(model.type(found) == Types::DirectoryTable);
+    CHECK(model.text(found) == UString("FET PSP"));
+    CHECK(itemNamed(model, UString("SMU firmware")).isValid());
+    CHECK(messageCount(parser, "directory table at offset C00000h is inside") == 0);
+    UINT32 entryTables = 0;
+    for (int i = 0; i < 2; i++)
+        entryTables += model.name(model.findByBase(tables[i])) == UString("Firmware entry table") ? 1 : 0;
+    CHECK(entryTables == 2);
+    CHECK(ParserInvariants(&model).verify(image).empty());
+}
+
+TEST_SUITE_END();
+
+}
