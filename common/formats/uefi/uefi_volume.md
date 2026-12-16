@@ -4,8 +4,8 @@ The containers of UEFI firmware: a header that names the file system of the volu
 the unit the firmware's code finds its drivers in. The same header also marks volumes of NVRAM stores and Apple's
 microcode volumes.
 
-- **Code:** `uefi_volume.h` has the message numbers, `uefi_volume.cpp` the parser, `uefi_volume_tests.cpp` the tests.
-  The structures and GUIDs are in `common/ffs.h`. The entries of the extended header are a format of their own,
+- **Code:** `uefi_volume.h` has the structures, GUIDs and message numbers, `uefi_volume.cpp` the parser,
+  `uefi_volume_tests.cpp` the tests. The entries of the extended header are a format of their own,
   [volume entries](uefi_volume_entry.md), and so are the [files](uefi_file.md) of the volume.
 - **Items:** one for the volume, with its files, the free space behind them and any data that isn't a file below
   it.
@@ -76,7 +76,7 @@ files start at the end of the header, or of the extended header, aligned to 8 by
 By the signature `_FVH` at 28h, in raw areas. The file system GUID decides what the volume holds:
 
 - FFSv2: 7A9354D9-0468-444A-81CE-0BF617D890DF and 8C8CE578-8A3D-4F1C-9935-896185C32DD3, and the GUIDs vendors use
-  for the same file system (`FFSv2Volumes` in `common/ffs.cpp`).
+  for the same file system (`FFSv2Volumes` in `uefi_volume.cpp`).
 - FFSv3: 5473C07A-3DCB-4DCA-BD6F-1E9689E7349A (`FFSv3Volumes`).
 - NVRAM: the GUIDs of NVRAM volumes, and HP's file system GUID when a VSS2 store follows the header.
 - Apple microcode: its own GUID, or a GUID of zeros on a volume that holds Intel microcode.

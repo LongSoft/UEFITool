@@ -3,9 +3,10 @@
 An update of the firmware as a file: a header in front of the image to be written. UEFI defines the header, and
 vendors made their own on the same pattern: Toshiba with other fields, AMI with a signature of the image.
 
-- **Code:** `uefi_capsule.h` has the message numbers, `uefi_capsule.cpp` the parser, `uefi_capsule_tests.cpp` the
-  tests. The structures and GUIDs are in `common/ffs.h`. The payload of an [FMP capsule](uefi_fmp_capsule.md) and the
-  signature of an [Aptio capsule](../ami/ami_capsule_header.md) are formats of their own.
+- **Code:** `uefi_capsule.h` has the structures, GUIDs and message numbers, `uefi_capsule.cpp` the parser,
+  `uefi_capsule_tests.cpp` the tests. The header of Aptio capsules is in `../ami/ami_capsule_header.h`. The payload of
+  an [FMP capsule](uefi_fmp_capsule.md) and the signature of an [Aptio capsule](../ami/ami_capsule_header.md) are
+  formats of their own.
 - **Items:** one for the capsule, with the image below it. The image is parsed like any other, as an Intel or AMD
   flash image, an ME region or update, or a UEFI image.
 

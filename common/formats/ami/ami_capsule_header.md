@@ -4,9 +4,9 @@ The copy of the header of an Aptio capsule that AMI's firmware keeps in its own 
 image, and the map of the areas the signature covers. Firmware built without a signature keeps an empty copy. The
 signature of a whole Aptio capsule, whose header is the same, is verified by the same code.
 
-- **Code:** `ami_capsule_header.h` has the GUID of the section, `ami_capsule_header.cpp` the parser,
-  `ami_capsule_header_tests.cpp` the tests. The capsule header itself is `APTIO_CAPSULE_HEADER` in `ffs.h`, and the
-  map is read by the parser of the older [AMI ROM layout](ami_rom_layout.md).
+- **Code:** `ami_capsule_header.h` has the capsule header, `APTIO_CAPSULE_HEADER`, with the GUIDs of Aptio capsules
+  and of the section, `ami_capsule_header.cpp` the parser, `ami_capsule_header_tests.cpp` the tests. The certificate
+  is UEFI's, in `common/ffs.h`, and the map is read by the parser of the older [AMI ROM layout](ami_rom_layout.md).
 - **Items:** an item for the copy, with the map below it as an AMI ROM layout. A padding holds the space behind the map.
 
 | Item type | Subtype | Shown as |
