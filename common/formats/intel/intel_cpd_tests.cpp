@@ -28,6 +28,7 @@
 #include "../../records.h"
 #include "../../treemodel.h"
 #include "../../types.h"
+#include "../../utility.h"
 #include "intel_cpd.h"
 #include "intel_cse_extension.h"
 #include "intel_me_manifest.h"
@@ -52,6 +53,61 @@ TEST_CASE("A file holding one CSE partition is an ME partition named as its CPD"
     // A table of another version, or one running past the end of the file, is no CPD
     CHECK(rootSubtype(cpdFile(3, 1)) == Subtypes::UefiImage);
     CHECK(rootSubtype(cpdFile(2, 0x1000)) == Subtypes::UefiImage);
+}
+
+// A file holding one CSE partition as a CPD of version 1 with one entry, with its checksum8 over the header alone
+// or over the header and the entry
+static std::string cpdV1File(const bool headerOnly)
+{
+    std::string file(0x1000, '\xFF');
+    file.replace(0, 0x40, std::string(0x40, '\0'));
+    file.replace(0x00, 4, "$CPD");
+    put(file, 0x04, 1, 4);
+    put(file, 0x08, 1, 1);
+    put(file, 0x09, 1, 1);
+    put(file, 0x0A, sizeof(CPD_REV1_HEADER), 1);
+    file.replace(0x0C, 4, "TEST");
+    file.replace(0x10, 4, "data");
+    put(file, 0x10 + 12, 0x40, 4);
+    put(file, 0x10 + 16, 0x100, 4);
+    file.replace(0x40, 0x100, std::string(0x100, 'd'));
+    const size_t coveredSize = headerOnly ? sizeof(CPD_REV1_HEADER) : sizeof(CPD_REV1_HEADER) + sizeof(CPD_ENTRY);
+    std::string covered = file.substr(0, coveredSize);
+    putChecksum8(covered, offsetof(CPD_REV1_HEADER, HeaderChecksum));
+    file[offsetof(CPD_REV1_HEADER, HeaderChecksum)] = covered[offsetof(CPD_REV1_HEADER, HeaderChecksum)];
+    return file;
+}
+
+// The info of the CPD of a file holding one CSE partition
+static std::string cpdInfo(const std::string & file)
+{
+    const UByteArray image = toBytes(file);
+    TreeModel model;
+    FfsParser parser(&model);
+    (void)parser.parse(image);
+    const UModelIndex table = model.index(0, 0, model.index(0, 0));
+    REQUIRE(model.type(table) == Types::CpdStore);
+    return str(model.info(table));
+}
+
+TEST_CASE("The checksum of a CPD header is verified in either version")
+{
+    // Version 2 keeps a CRC32 of the header and the entries, with the checksum zeroed
+    std::string file = cpdFile(2, 1);
+    const size_t tableSize = sizeof(CPD_REV2_HEADER) + sizeof(CPD_ENTRY);
+    const UINT32 crc = (UINT32)crc32(0, reinterpret_cast<const UINT8*>(file.data()), (UINT32)tableSize);
+    put(file, offsetof(CPD_REV2_HEADER, Checksum), crc, 4);
+    CHECK(cpdInfo(file).find(str(usprintf("\nChecksum: %08Xh, valid", crc))) != std::string::npos);
+    put(file, offsetof(CPD_REV2_HEADER, Checksum), crc ^ 1, 4);
+    CHECK(cpdInfo(file).find("\nChecksum: ") != std::string::npos);
+    CHECK(cpdInfo(file).find(", invalid, should be ") != std::string::npos);
+
+    // Version 1 keeps a checksum8 of the header and the entries, or in some directories of the header alone
+    CHECK(cpdInfo(cpdV1File(false)).find(", valid") != std::string::npos);
+    CHECK(cpdInfo(cpdV1File(true)).find(", valid") != std::string::npos);
+    std::string damaged = cpdV1File(false);
+    damaged[offsetof(CPD_REV1_HEADER, HeaderChecksum)] ^= 1;
+    CHECK(cpdInfo(damaged).find(", invalid, should be ") != std::string::npos);
 }
 
 TEST_CASE("An LZMA module of a CSE partition holds its unpacked data")

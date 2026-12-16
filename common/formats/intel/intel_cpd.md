@@ -48,6 +48,7 @@ The info of the directory and of an entry:
 Number of entries: 3
 Header version: 1
 Entry version: 1
+Checksum: 73h, valid
 ```
 
 ```
@@ -108,6 +109,12 @@ any raw area.
 The joined item has data at two places (`SPLIT_ITEM_RECORD`): its children lie in the whole of its data, and the
 rest is an item of its own in the second part (`SPLIT_ITEM_REST_RECORD`).
 
+## What is verified
+
+- **Checksum:** version 2 keeps a CRC32 of the header and the entries, with the checksum field zeroed. Version 1
+  keeps a checksum8 of the same bytes, which makes their sum zero; some directories cover the header alone, and
+  that checksum is valid too. The result is in the directory's info.
+
 ## Messages
 
 | Number | Level | Message | Where |
@@ -147,7 +154,7 @@ partition's own manifest is ME-002 in [messages.md](../../messages.md). CPD-021 
 
 ## Not done yet
 
-- The checksums of the directory's header, in either version, aren't verified.
+Nothing.
 
 ## For the image builder
 

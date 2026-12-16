@@ -238,6 +238,34 @@ static UByteArray cpdModuleAttributes(const UByteArray & metadata)
     return attributes;
 }
 
+// Version 2 headers keep a CRC32 of the header and the entries with the checksum zeroed, version 1 headers a
+// checksum8 of the same bytes. Some version 1 directories cover the header alone, so that checksum is valid too
+static void addCpdChecksum(ItemInfo & info, const UByteArray & table, const UINT8 headerVersion)
+{
+    const ByteReader reader(table);
+    UByteArray covered = table;
+    if (headerVersion == CPD_HEADER_VERSION_2) {
+        CPD_REV2_HEADER header;
+        if (!reader.read(0, header))
+            return;
+        memset(covered.data() + offsetof(CPD_REV2_HEADER, Checksum), 0, sizeof(header.Checksum));
+        const UINT8* bytes = reinterpret_cast<const UINT8*>(covered.constData());
+        info.checksum("Checksum", header.Checksum, (UINT32)crc32(0, bytes, (UINT32)covered.size()), 8);
+        return;
+    }
+
+    CPD_REV1_HEADER header;
+    if (!reader.read(0, header))
+        return;
+    covered.data()[offsetof(CPD_REV1_HEADER, HeaderChecksum)] = 0;
+    const UINT8* bytes = reinterpret_cast<const UINT8*>(covered.constData());
+    UINT8 computed = calculateChecksum8(bytes, (UINT32)covered.size());
+    const UINT8 headerAlone = calculateChecksum8(bytes, sizeof(CPD_REV1_HEADER));
+    if (header.HeaderChecksum == headerAlone)
+        computed = headerAlone;
+    info.checksum("Checksum", header.HeaderChecksum, computed, 2);
+}
+
 USTATUS parseCpdRegion(ParserContext & context, const UByteArray & region, const UINT32 localOffset,
                        const UModelIndex & parent, UModelIndex & index, const UINT32 firstPartSize,
                        const UModelIndex & secondPart)
@@ -290,6 +318,7 @@ USTATUS parseCpdRegion(ParserContext & context, const UByteArray & region, const
     storeInfo.number("Number of entries", cpdHeader.NumEntries);
     storeInfo.number("Header version", cpdHeader.HeaderVersion);
     storeInfo.number("Entry version", cpdHeader.EntryVersion);
+    addCpdChecksum(storeInfo, region.left(ptSize), cpdHeader.HeaderVersion);
     index = model->addItem(localOffset, Types::CpdStore, 0, name, UString(), storeInfo.lines(), header, body,
                            UByteArray(), Fixed, parent);
 
