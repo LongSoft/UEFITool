@@ -17,8 +17,9 @@ Read this before splitting work into commits, rewriting a branch, landing it, or
     (`UEFITool/`): `--builds root`, and `build --only gui-qt5` for its qmake and Qt 5 build.
 - **Many commits at once:** `harness.py commit-plan PLAN.json` stages, checks whitespace, compiles and commits
   each commit of a plan in turn, and stops at the first problem. The plan:
-  `{"commits": [{"message": "01.txt", "stage": [{"file": "common/ffsparser.cpp", "func": "parseDepex",
-  "count": 2}, {"file": "common/ffs.h"}], "compile": ["common/ffsparser.cpp"]}]}`. "file" and "compile" paths
+  `{"commits": [{"message": "01.txt", "stage": [{"file": "common/formats/uefi/uefi_depex.cpp", "func":
+  "parseDepexSectionBody", "count": 2}, {"file": "common/formats/uefi/uefi_depex.h"}], "compile":
+  ["common/formats/uefi/uefi_depex.cpp"]}]}`. "file" and "compile" paths
   are relative to the repository, "message" and "from" paths to the plan.
   - `--simulate` stages and compiles every commit on top of the one before without committing, then resets
     the index. Run it before the real run. `--dry-run` stages and compiles the next commit only, `--first N`

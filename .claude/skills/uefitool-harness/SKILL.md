@@ -24,7 +24,7 @@ rules for the code; this page has the way a change goes, and the references have
 | time a change, or read a lint, audit or crash report you don't know | `references/audits.md` |
 | set up the corpus or the builds | `references/setup.md` |
 | touch `pspParse*`, `parseAMDImage` or the AMD fuzz target | `references/amd-psp.md` |
-| touch `meparser.cpp`, or the BPDT and CPD parsers | `references/intel-me.md` |
+| touch the ME region, FPT, BPDT or CPD parsers in `common/formats/intel/` | `references/intel-me.md` |
 | touch the FIT, Boot Guard or protected ranges | `references/intel-boot-guard.md` |
 | touch `nvramparser.cpp` or a store of NVRAM volumes | `references/nvram.md` |
 

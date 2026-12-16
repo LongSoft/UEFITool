@@ -1,8 +1,8 @@
 # Intel ME structures and the rules the ME parsers follow
 
-The ME region is parsed by `common/meparser.cpp` (FPT, IFWI 1.6 and 1.7); BPDT and CPD are in
-`common/ffsparser.cpp` (`parseBpdtRegion`, `parseCpdRegion`), because BIOS-side IFWI images use them too.
-Structures are in `common/me.h` and `common/ffs.h`.
+The ME region is parsed by `common/formats/intel/intel_ifwi.cpp` (IFWI 1.6 and 1.7) and `intel_fpt.cpp` (FPT);
+BPDT and CPD are `intel_bpdt.cpp` and `intel_cpd.cpp`, which BIOS-side IFWI images use too. Each format's header
+has its structures, and its `.md` file says what it verifies.
 
 ## Layouts of the ME region
 
