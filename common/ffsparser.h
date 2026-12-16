@@ -31,26 +31,26 @@ WITHWARRANTIES OR REPRESENTATIONS OF ANY KIND, EITHER EXPRESS OR IMPLIED.
 struct FmpCapsule;
 struct VolumeEntries;
 
-// The parsers of the formats get the context it is derived from
-class FfsParser : private ParserContext {
+// The class the programs parse images with. It holds the context the parsers of the formats work through
+class FfsParser {
 public:
     // Constructor
     FfsParser(TreeModel* treeModel);
 
     // Obtain the messages, which the parsers it calls add to as well
-    using ParserContext::getMessages;
+    std::vector<Message> getMessages() const { return context.getMessages(); }
 
     // Parse firmware image
     USTATUS parse(const UByteArray & buffer);
 
     // In brute-force mode, parse() also searches the data no parser explained for more structures
-    void setBruteForce(const bool enabled) { bruteForce = enabled; }
-    bool getBruteForce() const { return bruteForce; }
+    void setBruteForce(const bool enabled) { context.bruteForce = enabled; }
+    bool getBruteForce() const { return context.bruteForce; }
 
     // Without the parsers of data that isn't UEFI PI, only UEFI PI and what leads to it are parsed: capsules,
     // image layouts and the formats that hold volumes. ME firmware, NVRAM, raw files and the other formats stay
     // whole. UEFIFind turns them off unless a search is deep, as most look for a file, not for a part of it
-    void setNonPiParsing(const bool enabled) { nonPiParsing = enabled; }
+    void setNonPiParsing(const bool enabled) { context.nonPiParsing = enabled; }
 
     // The items the brute-force search found, in the order it found them. Items inside a find are not listed
     // apart, as they open from it
@@ -68,10 +68,10 @@ public:
     // brute-force search, as the tree is whole only once the other phases finish
     enum ParsePhase { ParsePhaseFirstPass = 0, ParsePhaseSecondPass, ParsePhaseBruteForce, ParsePhaseTreeCheck };
     typedef bool (*ParseProgressCallback)(void* context, const UINT8 phase, const UINT64 done, const UINT64 total);
-    void setProgressCallback(ParseProgressCallback callback, void* context)
+    void setProgressCallback(ParseProgressCallback callback, void* callbackContext)
     {
         progressCallback = callback;
-        progressContext = context;
+        progressContext = callbackContext;
     }
 
     // Obtain Security Info
@@ -80,16 +80,17 @@ public:
     std::vector<std::pair<UString, UByteArray>> getPublicKeys() const;
 
     // Obtain offset/address difference
-    UINT64 getAddressDiff() const { return imageState.addressDiff; }
+    UINT64 getAddressDiff() const { return context.imageState.addressDiff; }
     std::vector<std::pair<UModelIndex, UINT64>> getIndexesAddressDiffs() const
     {
-        return imageState.indexesAddressDiffs;
+        return context.imageState.indexesAddressDiffs;
     }
 
     // Output some info to stdout
     void outputInfo(void);
 
 private:
+    ParserContext context;
     // The state of the brute-force search, which parse() resets
     BruteForceState bruteForceState;
     ParseProgressCallback progressCallback;
@@ -105,7 +106,6 @@ private:
     USTATUS performFirstPass(const UByteArray & imageFile, UModelIndex & index);
 
     void verifyParserInvariants(const UByteArray & buffer);
-
 };
 
 #endif // FFSPARSER_H

@@ -41,25 +41,25 @@
 
 // Constructor
 FfsParser::FfsParser(TreeModel* treeModel)
-    : ParserContext(treeModel),
+    : context(treeModel),
       progressCallback(NULL),
       progressContext(NULL),
       progressPhase(ParsePhaseFirstPass),
       progressDone(0)
 {
-    firstPassProgress = firstPassProgressHook;
-    firstPassProgressOwner = this;
+    context.firstPassProgress = firstPassProgressHook;
+    context.firstPassProgressOwner = this;
 }
 
 // Obtain security info
 UString FfsParser::getSecurityInfo() const
 {
-    return securityInfo;
+    return context.securityInfo;
 }
 
 std::vector<std::pair<UString, UByteArray>> FfsParser::getPublicKeys() const
 {
-    return bootGuardKeys;
+    return context.bootGuardKeys;
 }
 
 // Firmware image parsing functions
@@ -68,7 +68,7 @@ USTATUS FfsParser::parse(const UByteArray & buffer)
     UModelIndex root;
 
     // Reset global parser state
-    reset(buffer);
+    context.reset(buffer);
     bruteForceState = BruteForceState();
     if (progressCallback != NULL) {
         bruteForceState.progress = bruteForceProgressHook;
@@ -81,60 +81,60 @@ USTATUS FfsParser::parse(const UByteArray & buffer)
     USTATUS result = performFirstPass(buffer, root);
     if (result == U_SUCCESS) {
         // These checks need no addresses, and leave the ranges checked below their own marking
-        verifyDellHashTables(*this, root);
-        verifyDellSistBlocks(*this);
-        verifyHpSignaturePages(*this, root);
-        verifyHpBootBlocks(*this, root);
-        verifyHpCopies(*this);
-        verifyInsydeStoredFiles(*this);
-        verifyPfrBlocks(*this, root);
-        verifySlicMarkers(*this);
-        if (imageState.lastVtf.isValid() || imageState.cutFlashEnd != 0) {
+        verifyDellHashTables(context, root);
+        verifyDellSistBlocks(context);
+        verifyHpSignaturePages(context, root);
+        verifyHpBootBlocks(context, root);
+        verifyHpCopies(context);
+        verifyInsydeStoredFiles(context);
+        verifyPfrBlocks(context, root);
+        verifySlicMarkers(context);
+        if (context.imageState.lastVtf.isValid() || context.imageState.cutFlashEnd != 0) {
             progressPhase = ParsePhaseSecondPass;
             (void)reportProgress(ParsePhaseSecondPass, 0, 1);
-            result = performSecondPass(*this, root);
+            result = performSecondPass(context, root);
             (void)reportProgress(ParsePhaseSecondPass, 1, 1);
         }
         // Only x86 firmware starts from a Volume Top File, and an image without a SEC core isn't a whole
         // firmware image, so a missing VTF is a problem only next to x86 code in a SEC core
-        else if (imageState.x86SecCoreFound) {
-            msgError(ImageMessages::VolumeTopFileMissing,
-                     UString("Not a single Volume Top File is found, the image may be corrupted"));
+        else if (context.imageState.x86SecCoreFound) {
+            context.msgError(ImageMessages::VolumeTopFileMissing,
+                             UString("Not a single Volume Top File is found, the image may be corrupted"));
         }
-        if (!imageState.lastVtf.isValid() && imageState.cutFlashEnd == 0)
-            checkUnmappedProtectedRanges(*this, root);
-        verifyIntelFspManifests(*this);
+        if (!context.imageState.lastVtf.isValid() && context.imageState.cutFlashEnd == 0)
+            checkUnmappedProtectedRanges(context, root);
+        verifyIntelFspManifests(context);
     }
 
     // The brute-force search goes before the info, so its finds get their offsets and addresses too. Data the
     // first pass failed on can still hold items, and an image with finds counts as parsed, as they are shown. It
     // searches the bodies of raw files and sections, which UEFIFind's default mode leaves whole
-    if (bruteForce && nonPiParsing && root.isValid()) {
+    if (context.bruteForce && context.nonPiParsing && root.isValid()) {
         progressPhase = ParsePhaseBruteForce;
-        performBruteForcePass(*this, bruteForceState, root);
+        performBruteForcePass(context, bruteForceState, root);
         if (result != U_SUCCESS && !bruteForceState.finds.empty()) {
-            msgError(ImageMessages::ParsingFailed,
-                     UString("Image parsing failed with error ")
-                         + errorCodeToUString(result)
-                         + UString(", the brute-force search found items in it"));
+            context.msgError(ImageMessages::ParsingFailed,
+                             UString("Image parsing failed with error ")
+                                 + errorCodeToUString(result)
+                                 + UString(", the brute-force search found items in it"));
             result = U_SUCCESS;
         }
     }
 
-    verifyEneFirmware(*this);
-    listPcdTokens(*this);
-    nameBuiltModules(*this);
+    verifyEneFirmware(context);
+    listPcdTokens(context);
+    nameBuiltModules(context);
 
-    addDeferredReferences(*this);
+    addDeferredReferences(context);
 
     if (root.isValid())
-        findVolumeCopies(*this, root);
+        findVolumeCopies(context, root);
 
     // The tree is whole here, brute-force finds included, so an item's place among its parents is final
     if (root.isValid())
-        addPlacementRecords(*this, root);
+        addPlacementRecords(context, root);
 
-    addInfoRecursive(*this, root);
+    addInfoRecursive(context, root);
 
     // Make sure all parsers upheld the invariants from parserinvariants.h, tell the user if they didn't
     progressPhase = ParsePhaseTreeCheck;
@@ -161,13 +161,13 @@ void FfsParser::firstPassReached(const UModelIndex & index)
     if (progressCallback == NULL
         || progressPhase != ParsePhaseFirstPass
         || !index.isValid()
-        || model->compressed(index))
+        || context.model->compressed(index))
         return;
-    const std::pair<UINT32, UINT32> range = model->imageRanges(index).front();
+    const std::pair<UINT32, UINT32> range = context.model->imageRanges(index).front();
     const UINT64 end = (UINT64)range.first + range.second;
     if (end > progressDone)
         progressDone = end;
-    (void)reportProgress(ParsePhaseFirstPass, progressDone, (UINT64)openedImage.size());
+    (void)reportProgress(ParsePhaseFirstPass, progressDone, (UINT64)context.openedImage.size());
 }
 
 // The context calls the parser through this hook, as it doesn't know the class
@@ -184,7 +184,7 @@ bool FfsParser::bruteForceProgressHook(void* parser, const UINT64 done, const UI
 
 void FfsParser::verifyParserInvariants(const UByteArray & buffer)
 {
-    ParserInvariants invariants(model);
+    ParserInvariants invariants(context.model);
     const std::vector<InvariantViolation> violations = invariants.verify(buffer);
     if (violations.empty())
         return;
@@ -192,15 +192,17 @@ void FfsParser::verifyParserInvariants(const UByteArray & buffer)
     // Show the first few violations next to their items, the rest is usually more of the same
     const size_t maxShown = 16;
     for (size_t i = 0; i < violations.size() && i < maxShown; i++) {
-        msgError(ImageMessages::InvariantViolated,
-                 UString("Parser invariant violated (") + violations[i].rule + UString("): ") + violations[i].text,
-                 violations[i].index);
+        context.msgError(
+            ImageMessages::InvariantViolated,
+            UString("Parser invariant violated (") + violations[i].rule + UString("): ") + violations[i].text,
+            violations[i].index);
     }
-    msgError(ImageMessages::InvariantReport,
-             usprintf("%u parser invariant violation(s) found. This is a bug in UEFITool, please report it "
-                      "together with this image at https://github.com/LongSoft/UEFITool/issues",
-                      (unsigned)violations.size()),
-             model->index(0, 0));
+    context.msgError(
+        ImageMessages::InvariantReport,
+        usprintf("%u parser invariant violation(s) found. This is a bug in UEFITool, please report it "
+                 "together with this image at https://github.com/LongSoft/UEFITool/issues",
+                 (unsigned)violations.size()),
+        context.model->index(0, 0));
 }
 
 USTATUS FfsParser::performFirstPass(const UByteArray & buffer, UModelIndex & index)
@@ -211,12 +213,12 @@ USTATUS FfsParser::performFirstPass(const UByteArray & buffer, UModelIndex & ind
     }
 
     // Try parsing as UEFI Capsule, once the capsule is in the tree its image can't be parsed as another root
-    USTATUS result = parseCapsule(*this, buffer, 0, UModelIndex(), index);
+    USTATUS result = parseCapsule(context, buffer, 0, UModelIndex(), index);
     if (result == U_SUCCESS || index.isValid()) {
         return result;
     }
     // Try parsing as some image
-    return parseImage(*this, buffer, 0, UModelIndex(), index);
+    return parseImage(context, buffer, 0, UModelIndex(), index);
 }
 
 void FfsParser::outputInfo(void)
@@ -224,7 +226,9 @@ void FfsParser::outputInfo(void)
     // Show ffsParser's messages
     const std::vector<Message> messages = getMessages();
     for (size_t i = 0; i < messages.size(); i++)
-        std::cout << static_cast<const char*>(messageToUString(model, messages[i]).toLocal8Bit()) << std::endl;
+        std::cout
+            << static_cast<const char*>(messageToUString(context.model, messages[i]).toLocal8Bit())
+            << std::endl;
 
     // Get security info
     UString secInfo = getSecurityInfo();
