@@ -15,6 +15,7 @@
 #include "uefi_acpi.h"
 
 #include "../../bytereader.h"
+#include "../../iteminfo.h"
 #include "../../parsercontext.h"
 #include "../../treemodel.h"
 #include "../../types.h"
@@ -57,7 +58,8 @@ USTATUS parseAcpiTable(ParserContext & context, const UByteArray & table, const 
         subtype = Subtypes::AmlAcpiTable;
 
     UString text = signature;
-    UString info = UString("Signature: ") + signature;
+    ItemInfo info;
+    info.text("Signature", signature);
     if (!facs) {
         // The OEM table ID tells apart the many SSDTs of an image, so the text shows it too
         const UString oemTableId = paddedString(header.OemTableId, sizeof(header.OemTableId));
@@ -67,20 +69,20 @@ USTATUS parseAcpiTable(ParserContext & context, const UByteArray & table, const 
         // Most tables built from C leave the checksum zero for the installer to fill in, so only a wrong
         // checksum that isn't zero is invalid
         const UINT8 sum = calculateSum8(reinterpret_cast<const UINT8*>(table.constData()), header.Length);
-        info += usprintf("\nRevision: %02Xh\nChecksum: %02Xh", header.Revision, header.Checksum);
-        if (sum)
-            info += UString(header.Checksum ? ", invalid" : ", not set")
-                + usprintf(", should be %02Xh", (UINT8)(header.Checksum - sum));
+        const UINT8 validChecksum = (UINT8)(header.Checksum - sum);
+        info.hex("Revision", header.Revision, 2);
+        if (sum != 0 && header.Checksum == 0)
+            info.phrases("Checksum", usprintf("%02Xh, not set, should be %02Xh", header.Checksum, validChecksum));
         else
-            info += UString(", valid");
-        info += UString("\nOEM ID: ") + paddedString(header.OemId, sizeof(header.OemId));
-        info += UString("\nOEM table ID: ") + oemTableId;
-        info += usprintf("\nOEM revision: %08Xh", header.OemRevision);
-        info += UString("\nCreator ID: ") + paddedString(header.CreatorId, sizeof(header.CreatorId));
-        info += usprintf("\nCreator revision: %08Xh", header.CreatorRevision);
+            info.checksum("Checksum", header.Checksum, validChecksum, 2);
+        info.text("OEM ID", paddedString(header.OemId, sizeof(header.OemId)));
+        info.text("OEM table ID", oemTableId);
+        info.hex("OEM revision", header.OemRevision, 8);
+        info.text("Creator ID", paddedString(header.CreatorId, sizeof(header.CreatorId)));
+        info.hex("Creator revision", header.CreatorRevision, 8);
     }
 
-    index = model->addItem(localOffset, Types::AcpiTable, subtype, UString("ACPI table"), text, info,
+    index = model->addItem(localOffset, Types::AcpiTable, subtype, UString("ACPI table"), text, info.toString(),
                            table.left(headerSize), table.mid(headerSize), UByteArray(), Movable, parent);
     return U_SUCCESS;
 }

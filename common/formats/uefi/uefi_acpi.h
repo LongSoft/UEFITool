@@ -44,7 +44,9 @@ typedef struct EFI_ACPI_DESCRIPTION_HEADER_ {
 // as "$BDR", stay raw data. Inline, as brute-force searches check the characters at every offset
 inline bool acpiSignatureCharValid(const CHAR8 c)
 {
-    return (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') || c == '!';
+    const bool letter = c >= 'A' && c <= 'Z';
+    const bool digit = c >= '0' && c <= '9';
+    return letter || digit || c == '!';
 }
 
 inline bool acpiSignatureValid(const CHAR8* signature)
