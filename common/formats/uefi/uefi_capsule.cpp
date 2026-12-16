@@ -19,6 +19,7 @@
 #include "../../iteminfo.h"
 #include "../../keydatabase.h"
 #include "../../parsercontext.h"
+#include "../../rawarea.h"
 #include "../../records.h"
 #include "../../treemodel.h"
 #include "../../types.h"
@@ -90,7 +91,7 @@ static USTATUS parseCapsuleImage(ParserContext & context, const UByteArray & cap
                                  const UModelIndex & index)
 {
     UModelIndex imageIndex;
-    return context.parseImage(capsule.mid(headerSize), headerSize, index, imageIndex);
+    return parseImage(context, capsule.mid(headerSize), headerSize, index, imageIndex);
 }
 
 // The header of an FMP capsule goes on with the list of its payloads. A valid payload is an item of its own, and

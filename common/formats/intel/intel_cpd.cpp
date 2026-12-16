@@ -25,6 +25,7 @@
 #include "../../keydatabase.h"
 #include "../../messagenumbers.h"
 #include "../../parsercontext.h"
+#include "../../rawarea.h"
 #include "../../records.h"
 #include "../../types.h"
 #include "../../utility.h"
@@ -638,7 +639,7 @@ USTATUS parseCpdRegion(ParserContext & context, const UByteArray & region, const
                 parseCpdRegion(context, partition, 0, codeIndex, nestedIndex);
             }
             else if (!isDirectory && (isCut || !unpackCpdModule(context, codeIndex, partitions[i], manifest))) {
-                (void)context.parseRawArea(codeIndex);
+                (void)parseRawArea(context, codeIndex);
             }
         }
     }
@@ -684,7 +685,7 @@ void parseSplitPartitions(ParserContext & context, const std::vector<SplitPartit
             parseCpdRegion(context, model->body(parts[i].index), 0, parts[i].index, cpdIndex);
         }
         else {
-            (void)context.parseRawArea(parts[i].index);
+            (void)parseRawArea(context, parts[i].index);
         }
     }
 }

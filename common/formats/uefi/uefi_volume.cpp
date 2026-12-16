@@ -16,6 +16,7 @@
 
 #include "../../ffsparser.h"
 #include "../../messagenumbers.h"
+#include "../../rawarea.h"
 #include "../../resolver.h"
 #include "../../bytereader.h"
 #include <map>
@@ -492,10 +493,10 @@ USTATUS parseVolumeNonUefiData(ParserContext & context, const UByteArray & data,
     RawAreaSearch search(context, data, index);
     search.placeOnly = true;
     RawAreaItem item;
-    if (context.findNextRawAreaItem(search, 0, item) == U_SUCCESS
+    if (findNextRawAreaItem(context, search, 0, item) == U_SUCCESS
         && item.format
         && (item.offset == 0 || item.offset == HP_VERSION_SIGNATURE_SIZE))
-        return context.parseRawArea(index, localOffset - model->headerSize(index), (UINT32)data.size());
+        return parseRawArea(context, index, localOffset - model->headerSize(index), (UINT32)data.size());
 
     // Other data is kept in a padding item, which is searched like other raw areas
     const UModelIndex paddingIndex =
@@ -503,7 +504,7 @@ USTATUS parseVolumeNonUefiData(ParserContext & context, const UByteArray & data,
                        UString(), UByteArray(), data, UByteArray(), Fixed, index);
     context.msgWarning(VolumeMessages::NonUefiDataInFreeSpace, UString("Non-UEFI data found in volume free space"),
                        paddingIndex);
-    return context.parseRawArea(paddingIndex);
+    return parseRawArea(context, paddingIndex);
 }
 
 // What the files of a volume's body are parsed with

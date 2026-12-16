@@ -21,6 +21,7 @@
 #include "formats/uefi/uefi_volume.h"
 #include "messagenumbers.h"
 #include "nvram.h"
+#include "rawarea.h"
 #include "records.h"
 #include "types.h"
 #include "utility.h"
@@ -34,7 +35,7 @@ static void addOtherData(ParserContext & context, const UModelIndex & index, con
         return;
     TreeModel* model = context.model;
     const bool isVolume = model->type(index) == Types::Volume;
-    if (isVolume && context.parseRawArea(index, start, end - start) != U_STORES_NOT_FOUND)
+    if (isVolume && parseRawArea(context, index, start, end - start) != U_STORES_NOT_FOUND)
         return;
     addPadding(model, (UINT32)model->headerSize(index) + start, data.mid(start, end - start), index);
 }

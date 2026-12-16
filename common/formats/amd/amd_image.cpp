@@ -25,6 +25,7 @@
 #include "../../iteminfo.h"
 #include "../../messagenumbers.h"
 #include "../../parsercontext.h"
+#include "../../rawarea.h"
 #include "../../treemodel.h"
 #include "../../types.h"
 #include "../../utility.h"
@@ -566,11 +567,11 @@ USTATUS parseAmdRawAreas(ParserContext & context, const UModelIndex & index, con
         const UByteArray body = model->body(index);
         RawAreaSearch search(context, body, index);
         RawAreaItem item;
-        if (context.findNextRawAreaItem(search, 0, item) == U_SUCCESS)
-            return context.parseRawArea(index);
+        if (findNextRawAreaItem(context, search, 0, item) == U_SUCCESS)
+            return parseRawArea(context, index);
         return U_SUCCESS;
     }
-    context.parseGaps(index, true, recursive);
+    parseGaps(context, index, true, recursive);
     return U_SUCCESS;
 }
 
@@ -583,14 +584,14 @@ void findAmdVolumes(ParserContext & context, const UByteArray & bankImage, const
     const UINT64 bankSize = (UINT64)bankImage.size();
     RawAreaSearch search(context, bankImage, bankIndex);
     RawAreaItem item;
-    USTATUS result = context.findNextRawAreaItem(search, 0, item);
+    USTATUS result = findNextRawAreaItem(context, search, 0, item);
     while (result == U_SUCCESS && item.size > 0) {
         const UINT64 itemEnd = std::min((UINT64)item.offset + item.size, bankSize);
         if (item.type == Types::Volume)
             context.imageState.amd.volumeRanges.push_back(std::make_pair(item.offset, (UINT32)itemEnd));
         if (itemEnd >= bankSize)
             break;
-        result = context.findNextRawAreaItem(search, (UINT32)itemEnd, item);
+        result = findNextRawAreaItem(context, search, (UINT32)itemEnd, item);
     }
     context.dropMessagesAfter(messageCount);
 }

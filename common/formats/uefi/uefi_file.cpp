@@ -16,6 +16,7 @@
 
 #include "../../ffsparser.h"
 #include "../../messagenumbers.h"
+#include "../../rawarea.h"
 #include "../../resolver.h"
 #include "../../bytereader.h"
 #include <map>
@@ -498,7 +499,7 @@ static USTATUS parseRawFileData(ParserContext & context, const UModelIndex & ind
     TreeModel* model = context.model;
     // UEFIFind's default mode searches the body for volumes only, which it then looks for
     if (!context.nonPiParsing)
-        return context.parseRawArea(index);
+        return parseRawArea(context, index);
     if (parseAmiNvar(context, index, true) == U_SUCCESS) {
         model->setText(index, UString("NVAR store"));
         return U_SUCCESS;
@@ -513,7 +514,7 @@ static USTATUS parseRawFileData(ParserContext & context, const UModelIndex & ind
     }
     if (parseAcpiTableBody(context, index) == U_SUCCESS)
         return U_SUCCESS;
-    return context.parseRawArea(index);
+    return parseRawArea(context, index);
 }
 
 // Parses a raw file, unless it holds sections, which are parsed as those of other files. Returns false then
@@ -530,7 +531,7 @@ static bool parseRawFileBody(ParserContext & context, const UModelIndex & index,
         model->setText(index, UString("AMI ROM hole"));
         model->setFixed(index, Fixed);
         context.addPin(index, PinReasons::RomHole);
-        result = context.parseRawArea(index);
+        result = parseRawArea(context, index);
         return true;
     }
     if (context.nonPiParsing && parseNamedRawFile(context, fileGuid, index, result))
@@ -669,7 +670,7 @@ USTATUS parsePadFileBody(ParserContext & context, const UModelIndex & index)
     // UEFIFind's default mode looks for none of them, so there the data is like any other in a padding file
     if (context.nonPiParsing && padding.left(STARTUP_AP_DATA_SIZE) == STARTUP_AP_DATA_X86_128K) {
         model->setName(index, UString("Startup AP data padding file"));
-        return context.parseRawArea(index, dataOffset);
+        return parseRawArea(context, index, dataOffset);
     }
 
     const UINT64 fileEnd = (UINT64)model->offset(index) + headerSize + size;
@@ -693,6 +694,6 @@ USTATUS parsePadFileBody(ParserContext & context, const UModelIndex & index)
     context.msgWarning(FileMessages::NonUefiDataInPadFile, UString("Non-UEFI data found in padding file"),
                        dataIndex);
     model->setName(index, UString("Non-empty padding file"));
-    (void)context.parseRawArea(dataIndex);
+    (void)parseRawArea(context, dataIndex);
     return U_SUCCESS;
 }

@@ -20,6 +20,7 @@
 #include "../../iteminfo.h"
 #include "../../parsercontext.h"
 #include "../../peimage.h"
+#include "../../rawarea.h"
 #include "../../records.h"
 #include "../../treemodel.h"
 #include "../../types.h"
@@ -187,7 +188,7 @@ static void parseImageData(ParserContext & context, const UModelIndex & index, c
     checkTrustedKeyHashes(context, index, image);
     // Some images keep AMD microcode
     searchForAmdMicrocode(context, index);
-    context.splitExecutableAtBiosInfo(index);
+    splitExecutableAtBiosInfo(context, index);
 }
 
 USTATUS parsePeImageSectionBody(ParserContext & context, const UModelIndex & index, const bool probe)

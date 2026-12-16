@@ -26,6 +26,7 @@
 #include "../../iteminfo.h"
 #include "../../messagenumbers.h"
 #include "../../parsercontext.h"
+#include "../../rawarea.h"
 #include "../../records.h"
 #include "../../types.h"
 #include "../../utility.h"
@@ -210,4 +211,24 @@ void verifyHpBootBlocks(ParserContext & context, const UModelIndex & root)
     const std::vector<UModelIndex> & blocks = context.itemsToVerify[ItemLists::HpBootBlocks];
     for (size_t i = 0; i < blocks.size() && i < MAX_VERIFIED_ITEMS; i++)
         verifyBlock(context, root, blocks[i]);
+}
+
+// The packed sections of the files in HP's boot block backup hold areas of the flash instead of more sections.
+// Returns whether the section is such a one
+bool parseHpBootBlockSection(ParserContext & context, const UModelIndex & index)
+{
+    TreeModel* model = context.model;
+    const UModelIndex block = model->parent(model->parent(index));
+    if (!block.isValid() || model->type(block) != Types::HpBootBlock)
+        return false;
+    if (!context.mayUnpack(index))
+        return true;
+    // One of the files holds the end of the flash, on AMD platforms with the directories of the PSP in it
+    UModelIndex imageIndex;
+    if (model->header(model->parent(index)).left(sizeof(EFI_GUID)) != HP_BOOT_BLOCK_BIOS_FILE_GUID
+        || parseNestedImage(context, NestedAmdFlashEnd, model->wholeBody(index), model->headerSize(index), index,
+                            imageIndex)
+            != U_SUCCESS)
+        context.searchUnpackedData(index);
+    return true;
 }

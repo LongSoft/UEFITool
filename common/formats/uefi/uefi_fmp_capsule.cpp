@@ -20,6 +20,7 @@
 #include "../../bytereader.h"
 #include "../../ffs.h"
 #include "../../parsercontext.h"
+#include "../../rawarea.h"
 #include "../../records.h"
 #include "../../treemodel.h"
 #include "../../utility.h"
@@ -198,5 +199,5 @@ USTATUS parseFmpPayload(ParserContext & context, const FmpCapsule & fmp, const U
                          UString("PKCS#7 signature of the FMP payload is invalid"), payload);
 
     UModelIndex imageIndex;
-    return context.parseImage(image, headerSize, payload, imageIndex);
+    return parseImage(context, image, headerSize, payload, imageIndex);
 }

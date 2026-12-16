@@ -17,6 +17,7 @@ SET(COMMON_SOURCES
  parserinvariants.cpp
  peimage.cpp
  protectedranges.cpp
+ rawarea.cpp
  resolver.cpp
  treeitem.cpp
  treemodel.cpp

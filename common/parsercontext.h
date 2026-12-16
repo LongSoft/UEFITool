@@ -121,9 +121,6 @@ enum {
 // are about 20 levels deep, so parsing stops well before the stack can run out
 #define FFS_PARSER_MAX_NESTING_LEVEL 64
 
-struct RawAreaSearch;
-struct RawAreaItem;
-
 struct ParserContext : public MessageSource {
     explicit ParserContext(TreeModel* treeModel)
         : model(treeModel),
@@ -172,22 +169,6 @@ struct ParserContext : public MessageSource {
     size_t messageCount() const { return messagesVector.size(); }
     void dropMessagesAfter(const size_t count) { messagesVector.resize(count); }
 
-    // Parses the body of an item, or a part of it, as data of any format
-    virtual USTATUS parseRawArea(const UModelIndex & index, const UINT32 areaOffset = 0,
-                                 const UINT32 areaSize = UINT32_MAX) = 0;
-    // Finds the next item of any format from an offset on, for data that end where something else starts
-    virtual USTATUS findNextRawAreaItem(RawAreaSearch & search, const UINT32 start, RawAreaItem & item) = 0;
-    // Parses the gaps between the children of an item as data of any format
-    virtual void parseGaps(const UModelIndex & index) = 0;
-    // The same, where a gap without a raw area becomes a padding at once, and with the gaps below the children
-    // parsed too when recursive is set
-    virtual void parseGaps(const UModelIndex & index, const bool rawArea, const bool recursive) = 0;
-    // Parses a part of an item's body that no child covers yet as data of any format, with a padding for what
-    // nothing is found in
-    virtual void parseGap(const UModelIndex & index, const UINT32 areaOffset, const UINT32 areaSize) = 0;
-    // Adds and parses a PE or TE image that isn't in a section
-    virtual void parseExecutable(const UByteArray & image, const UINT32 localOffset,
-                                 const UModelIndex & parent) = 0;
     // Tells the caller of the parse how far into the image the first pass has got, at an item it reached. The
     // class that runs the parse sets the hook; a context without one, such as a scratch one, reports nothing
     typedef void (*FirstPassProgressHook)(void* owner, const UModelIndex & index);
@@ -198,19 +179,6 @@ struct ParserContext : public MessageSource {
         if (firstPassProgress != NULL)
             firstPassProgress(firstPassProgressOwner, index);
     }
-    // Parses a packed section of a file in HP's backup of the boot block, which holds areas of the flash instead
-    // of sections. Returns whether the section is such a one
-    virtual bool parseHpBootBlockSection(const UModelIndex & index) = 0;
-    // Adds the image the data holds, of whichever kind it is: an Intel or AMD flash image, an ME region or update,
-    // or a UEFI image
-    virtual USTATUS parseImage(const UByteArray & image, const UINT32 localOffset, const UModelIndex & parent,
-                               UModelIndex & index) = 0;
-    // Adds a UEFI image, a BIOS without a layout around it, and parses its body as data of any format, with
-    // addresses that count from its start
-    virtual USTATUS parseGenericImage(const UByteArray & image, const UINT32 localOffset,
-                                      const UModelIndex & parent, UModelIndex & index) = 0;
-    // Splits an executable image without children at the BIOS info tables in it, and at a FIT next to them
-    virtual void splitExecutableAtBiosInfo(const UModelIndex & index) = 0;
 
     // The fixed flag and text of an item and those above it, which a parser changes when it adds items. They are
     // saved and restored around a parser that adds items whose place doesn't matter

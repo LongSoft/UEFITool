@@ -23,6 +23,7 @@
 #include "../../ffs.h"
 #include "../../iteminfo.h"
 #include "../../parsercontext.h"
+#include "../../rawarea.h"
 #include "../../records.h"
 #include "../../types.h"
 #include "../../utility.h"
@@ -515,7 +516,7 @@ bool parsePhoenixFlash(ParserContext & context, const UModelIndex & index)
         else if (range.contents == Blocks)
             parseBlocks(model, rangeData, localOffset, index);
     }
-    context.parseGaps(index);
+    parseGaps(context, index);
     return true;
 }
 

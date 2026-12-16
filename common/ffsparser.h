@@ -35,7 +35,6 @@ WITHWARRANTIES OR REPRESENTATIONS OF ANY KIND, EITHER EXPRESS OR IMPLIED.
 #include "formats/amd/amd_psp_directory.h"
 #include "records.h"
 
-
 // The pad files of a volume share one GUID or a few, while the image decides how many there are, so a volume
 // keeps records for the first GUIDs only and leaves room for its other records
 #define MAX_PAD_FILE_GUID_RECORDS 256
@@ -83,7 +82,6 @@ public:
         progressContext = context;
     }
 
-
     // Obtain Security Info
     UString getSecurityInfo() const;
     // The Boot Guard public keys as PEM texts, each with its kind: ACM, Key Manifest or Boot Policy
@@ -122,41 +120,6 @@ private:
 
     // First pass
     USTATUS performFirstPass(const UByteArray & imageFile, UModelIndex & index);
-
-    USTATUS parseImage(const UByteArray & buffer, const UINT32 localOffset, const UModelIndex & parent,
-                       UModelIndex & index) override;
-    USTATUS parseGenericImage(const UByteArray & intelImage, const UINT32 localOffset, const UModelIndex & parent,
-                              UModelIndex & index) override;
-
-    bool onlyFreeSpaceIsCutOff(const UByteArray & volume);
-    // Parses the body of the item, or only areaSize bytes of it from areaOffset on
-    USTATUS parseRawArea(const UModelIndex & index, const UINT32 areaOffset = 0,
-                         const UINT32 areaSize = UINT32_MAX) override;
-
-
-    UModelIndex addExecutableImage(const UByteArray & image, const UINT32 localOffset, const UModelIndex & parent);
-    void parseExecutableImage(const UModelIndex & index);
-    void parseExecutable(const UByteArray & image, const UINT32 localOffset, const UModelIndex & parent) override;
-
-    void splitExecutable(const UModelIndex & index, const std::map<UINT32, UINT32> & tables);
-    void splitExecutableAtBiosInfo(const UModelIndex & index) override;
-    void splitExecutableAtFit();
-    bool parseHpBootBlockSection(const UModelIndex & index) override;
-    // With placeOnly set, the search is for the place of the item behind another one: it gives no messages, and
-    // the size it finds can be too large. Searches that go on in the same data share coveredEnd, the end of what a
-    // broken option ROM, picture or HP table covers, so they don't read it again
-    USTATUS findNextRawAreaItem(RawAreaSearch & search, const UINT32 start, RawAreaItem & item) override;
-
-
-    void parseGaps(const UModelIndex & index) override { parseGaps(index, true, false); }
-    void parseGaps(const UModelIndex & index, const bool rawArea, const bool recursive) override;
-    void parseGap(const UModelIndex & index, const UINT32 areaOffset, const UINT32 areaSize) override
-    {
-        parseGap(index, areaOffset, areaSize, UModelIndex(), true);
-    }
-    void parseGap(const UModelIndex & index, const UINT32 areaOffset, const UINT32 areaSize,
-                  const UModelIndex & before, const bool rawArea);
-    void addRawAreaPadding(const UINT32 offset, const UByteArray & data, const UModelIndex & index);
 
     // Brute-force search, in ffsbruteforce.cpp
     enum BruteForceDetector {
@@ -241,9 +204,6 @@ private:
     void bruteForceParseImageBodies();
     bool bruteForceRemoved(const UModelIndex & index) const;
     USTATUS bruteForceParseBodyAsImage(const UModelIndex & index, UModelIndex & imageIndex);
-    enum NestedImageKind { NestedIntelImage, NestedAmdImage, NestedAmdFlashEnd };
-    USTATUS parseNestedImage(const NestedImageKind kind, const UByteArray & image, const UINT32 localOffset,
-                             const UModelIndex & parent, UModelIndex & imageIndex);
 
     // Second pass
     USTATUS performSecondPass(const UModelIndex & index);
@@ -265,7 +225,6 @@ private:
     bool fitSignatureAt(const UINT32 address, const UINT64 diff) const;
     bool lastVtfLeadsToFit() const;
     void mapIbbLoader(const UModelIndex & partition, const UModelIndex & vtf);
-
 
 };
 

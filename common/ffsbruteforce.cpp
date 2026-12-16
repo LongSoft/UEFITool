@@ -35,6 +35,7 @@
 #include "nvram.h"
 #include "nvramparser.h"
 #include "peimage.h"
+#include "rawarea.h"
 #include "types.h"
 #include "utility.h"
 
@@ -796,7 +797,7 @@ bool FfsParser::bruteForceRawAreaItemAt(FfsParser & scanner, const UByteArray & 
         rawHit.valid = true;
         RawAreaSearch search(scanner, data);
         search.coveredEnd = rawHit.coveredEnd;
-        if (scanner.findNextRawAreaItem(search, offset, rawHit.item) != U_SUCCESS)
+        if (findNextRawAreaItem(scanner, search, offset, rawHit.item) != U_SUCCESS)
             rawHit.item.offset = UINT32_MAX;
         rawHit.coveredEnd = search.coveredEnd;
     }
@@ -822,7 +823,7 @@ bool FfsParser::bruteForceRawItemValid(FfsParser & scanner, const UByteArray & c
     // The raw-area parser parses the find on its own, where the scanner must find the same item first
     RawAreaSearch search(scanner, candidate);
     RawAreaItem item;
-    if (scanner.findNextRawAreaItem(search, 0, item) != U_SUCCESS
+    if (findNextRawAreaItem(scanner, search, 0, item) != U_SUCCESS
         || item.type != hit.type
         || item.offset != 0
         || item.size != hit.size)
@@ -860,7 +861,7 @@ bool FfsParser::bruteForceRawItemValid(FfsParser & scanner, const UByteArray & c
     const UModelIndex area =
         scratchModel.addItem(0, Types::Padding, Subtypes::DataPadding, UString(), UString(), UString(),
                              UByteArray(), candidate, UByteArray(), Fixed, UModelIndex());
-    (void)scratchParser.parseRawArea(area);
+    (void)parseRawArea(scratchParser, area);
     const UModelIndex first = scratchModel.index(0, 0, area);
     return first.isValid() && scratchModel.type(first) != Types::Padding;
 }
@@ -872,7 +873,7 @@ void FfsParser::bruteForceAddFind(const UModelIndex & leaf, const BruteForceFind
     const int firstRow = model->rowCount(leaf);
     if (find.detector == BfIntelImage || find.detector == BfAmdImage) {
         UModelIndex imageIndex;
-        (void)parseNestedImage(find.detector == BfAmdImage ? NestedAmdImage : NestedIntelImage,
+        (void)parseNestedImage(*this, find.detector == BfAmdImage ? NestedAmdImage : NestedIntelImage,
                                model->wholeBody(leaf).mid(find.offset, find.size),
                                model->headerSize(leaf) + find.offset, leaf, imageIndex);
         if (imageIndex.isValid())
@@ -909,7 +910,7 @@ void FfsParser::bruteForceAddFind(const UModelIndex & leaf, const BruteForceFind
         bruteForceAddCutVolume(leaf, find);
     }
     else {
-        (void)parseRawArea(leaf, find.offset, find.size);
+        (void)parseRawArea(*this, leaf, find.offset, find.size);
     }
 
     // A parser that added nothing leaves the bytes to padding, so the leaf's children still cover its body
@@ -999,7 +1000,7 @@ USTATUS FfsParser::bruteForceParseBodyAsImage(const UModelIndex & index, UModelI
         if (scratchResult != U_SUCCESS || scratchParser.imageState.intelImageIsCut)
             continue;
 
-        const USTATUS result = parseNestedImage(vendor == 1 ? NestedAmdImage : NestedIntelImage, body,
+        const USTATUS result = parseNestedImage(*this, vendor == 1 ? NestedAmdImage : NestedIntelImage, body,
                                                 model->headerSize(index), index, imageIndex);
         if (!imageIndex.isValid())
             return result;
@@ -1016,24 +1017,6 @@ USTATUS FfsParser::bruteForceParseBodyAsImage(const UModelIndex & index, UModelI
         return U_SUCCESS;
     }
     return U_ITEM_NOT_FOUND;
-}
-
-// The parse around an image found inside of another one goes on with the state of its own image afterwards, and
-// with the model's insertion point
-USTATUS FfsParser::parseNestedImage(const NestedImageKind kind, const UByteArray & image, const UINT32 localOffset,
-                                    const UModelIndex & parent, UModelIndex & imageIndex)
-{
-    const UModelIndex insertionPoint = model->getInsertionPoint();
-    const ImageState outerState = imageState;
-    USTATUS result;
-    switch (kind) {
-        case NestedIntelImage: result = parseIntelImage(*this, image, localOffset, parent, imageIndex); break;
-        case NestedAmdImage:   result = parseAMDImage(*this, image, localOffset, parent, imageIndex, true); break;
-        default:               result = parseAmdFlashEnd(*this, image, localOffset, parent, imageIndex); break;
-    }
-    imageState = outerState;
-    model->setInsertionPoint(insertionPoint);
-    return result;
 }
 
 // An Intel image ends with its last region, which the image parser finds in a scratch tree over the rest of the
@@ -1505,7 +1488,7 @@ bool FfsParser::bruteForceExecutableAt(const UByteArray & data, const UINT32 off
 
 void FfsParser::bruteForceAddExecutable(const UModelIndex & leaf, const BruteForceFind & find)
 {
-    const UModelIndex index = addExecutableImage(model->wholeBody(leaf).mid(find.offset, find.size),
+    const UModelIndex index = addExecutableImage(*this, model->wholeBody(leaf).mid(find.offset, find.size),
                                                  model->headerSize(leaf) + find.offset, leaf);
     if (find.cutSize > 0)
         msgError(BruteForceMessages::ExecutableCutShort,
@@ -1514,7 +1497,7 @@ void FfsParser::bruteForceAddExecutable(const UModelIndex & leaf, const BruteFor
                                    ? "at the end of the data searched"
                                    : "where an image or file that runs past it starts"),
                  index);
-    parseExecutableImage(index);
+    parseExecutableImage(*this, index);
 }
 
 // The size of the header of a section that can be in a run, or 0 for one that can't: a type no file holds, or a

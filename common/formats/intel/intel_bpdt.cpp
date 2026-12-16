@@ -21,6 +21,7 @@
 #include "../../iteminfo.h"
 #include "../../messagenumbers.h"
 #include "../../parsercontext.h"
+#include "../../rawarea.h"
 #include "../../utility.h"
 #include "../formats.h"
 #include "intel_me_manifest.h"
@@ -220,7 +221,7 @@ static void parseBpdtPartition(ParserContext & context, const UByteArray & parti
         splitPartitions->push_back(splitPartition);
     }
     else if (entry.SplitSubPartitionSecondPart) {
-        (void)context.parseRawArea(partitionIndex);
+        (void)parseRawArea(context, partitionIndex);
     }
 }
 

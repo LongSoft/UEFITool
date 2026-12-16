@@ -26,6 +26,7 @@
 #include "../../crypto/sha2.h"
 #include "../../iteminfo.h"
 #include "../../parsercontext.h"
+#include "../../rawarea.h"
 #include "../../types.h"
 #include "../../utility.h"
 #include "../formats.h"
@@ -538,7 +539,7 @@ USTATUS parsePfrBlock(ParserContext & context, const UByteArray & block, const U
     else if (attestationSize != 0)
         parsePfrMeasurements(model, index, (UINT8)content.at(attestationSize - sizeof(UINT32)));
     else if (blockHeader.ContentType != PFR_CONTENT_PCH_UPDATE_CAPSULE)
-        (void)context.parseRawArea(index);
+        (void)parseRawArea(context, index);
     return U_SUCCESS;
 }
 

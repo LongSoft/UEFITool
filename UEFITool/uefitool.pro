@@ -30,6 +30,7 @@ HEADERS += uefitool.h \
  ../common/ffs.h \
  ../common/peimage.h \
  ../common/protectedranges.h \
+ ../common/rawarea.h \
  ../common/types.h \
  ../common/utility.h \
  ../common/messages.h \
@@ -212,6 +213,7 @@ SOURCES += uefitool_main.cpp \
  ../common/nvramparser.cpp \
  ../common/ffsops.cpp \
  ../common/protectedranges.cpp \
+ ../common/rawarea.cpp \
  ../common/types.cpp \
  ../common/ffs.cpp \
  ../common/peimage.cpp \

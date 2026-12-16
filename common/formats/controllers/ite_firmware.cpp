@@ -18,6 +18,7 @@
 
 #include "../../bytereader.h"
 #include "../../parsercontext.h"
+#include "../../rawarea.h"
 #include "../../types.h"
 #include "../../utility.h"
 #include "../formats.h"
@@ -85,7 +86,7 @@ static UINT32 findNextItem(RawAreaSearch & search, const UINT32 offset, const UI
     UINT32 searchOffset = offset + marker + ITE_MIN_SIZE_BEHIND_MARKER;
     for (UINT32 i = 0; i <= ITE_MAX_INNER_FIRMWARE; i++) {
         RawAreaItem next;
-        if (search.context.findNextRawAreaItem(placeSearch, searchOffset, next) != U_SUCCESS)
+        if (findNextRawAreaItem(search.context, placeSearch, searchOffset, next) != U_SUCCESS)
             return dataSize;
         const bool isAligned = (next.offset - offset) % ITE_FIRMWARE_ALIGNMENT == 0;
         if (!isControllerFirmware(next.type) || isAligned || i == ITE_MAX_INNER_FIRMWARE)

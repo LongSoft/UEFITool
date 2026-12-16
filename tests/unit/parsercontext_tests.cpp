@@ -17,27 +17,10 @@
 
 namespace {
 
-struct TestContext : public ParserContext {
-    explicit TestContext(TreeModel* treeModel) : ParserContext(treeModel) { }
-    USTATUS parseRawArea(const UModelIndex &, const UINT32, const UINT32) { return U_SUCCESS; }
-    USTATUS findNextRawAreaItem(RawAreaSearch &, const UINT32, RawAreaItem &) { return U_ITEM_NOT_FOUND; }
-    void parseExecutable(const UByteArray &, const UINT32, const UModelIndex &) { }
-    bool parseHpBootBlockSection(const UModelIndex &) { return false; }
-    void parseGaps(const UModelIndex &) { }
-    void parseGaps(const UModelIndex &, const bool, const bool) { }
-    void parseGap(const UModelIndex &, const UINT32, const UINT32) { }
-    USTATUS parseImage(const UByteArray &, const UINT32, const UModelIndex &, UModelIndex &) { return U_SUCCESS; }
-    USTATUS parseGenericImage(const UByteArray &, const UINT32, const UModelIndex &, UModelIndex &)
-    {
-        return U_SUCCESS;
-    }
-    void splitExecutableAtBiosInfo(const UModelIndex &) { }
-};
-
 TEST_CASE("All formats share one limit for the bytes they hash")
 {
     TreeModel model;
-    TestContext context(&model);
+    ParserContext context(&model);
     CHECK_FALSE(context.takeHashingBudget(1));
 
     const UINT32 imageSize = 0x100;
@@ -57,7 +40,7 @@ TEST_CASE("All formats share one limit for the bytes they hash")
 TEST_CASE("An image starts with nothing known of the one before it")
 {
     TreeModel model;
-    TestContext context(&model);
+    ParserContext context(&model);
     const UModelIndex item = model.addItem(0, Types::Image, Subtypes::UefiImage, "Image", UString(), UString(),
                                            UByteArray(), UByteArray("data"), UByteArray(), Fixed);
     context.reset(UByteArray(0x100, '\xFF'));

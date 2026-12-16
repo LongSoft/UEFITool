@@ -22,6 +22,7 @@
 #include "../../iteminfo.h"
 #include "../../messagenumbers.h"
 #include "../../parsercontext.h"
+#include "../../rawarea.h"
 #include "../../types.h"
 #include "../../utility.h"
 #include "../formats.h"
@@ -73,7 +74,7 @@ USTATUS parseInsydeStoredFile(ParserContext & context, const UByteArray & data, 
         localOffset, Types::InsydeStoredFile, 0, UString("Insyde stored file"), name, info.toString(),
         data.left(headerSize), data.mid(headerSize), UByteArray(), fixedStateInRawArea(model, parent), parent);
     if (name == UString(INSYDE_BIOS_BACKUP_FILE))
-        context.parseRawArea(index);
+        parseRawArea(context, index);
     if (name == UString(INSYDE_ME_HASH_FILE) && header.DataSize == SHA256_HASH_SIZE && model->inImage(index))
         context.verifyLater(ItemLists::InsydeStoredHashes, index);
     return U_SUCCESS;

@@ -20,23 +20,6 @@
 
 namespace {
 
-struct TestContext : public ParserContext {
-    explicit TestContext(TreeModel* treeModel) : ParserContext(treeModel) { }
-    USTATUS parseRawArea(const UModelIndex &, const UINT32, const UINT32) { return U_SUCCESS; }
-    USTATUS findNextRawAreaItem(RawAreaSearch &, const UINT32, RawAreaItem &) { return U_ITEM_NOT_FOUND; }
-    void parseExecutable(const UByteArray &, const UINT32, const UModelIndex &) { }
-    bool parseHpBootBlockSection(const UModelIndex &) { return false; }
-    void parseGaps(const UModelIndex &) { }
-    void parseGaps(const UModelIndex &, const bool, const bool) { }
-    void parseGap(const UModelIndex &, const UINT32, const UINT32) { }
-    USTATUS parseImage(const UByteArray &, const UINT32, const UModelIndex &, UModelIndex &) { return U_SUCCESS; }
-    USTATUS parseGenericImage(const UByteArray &, const UINT32, const UModelIndex &, UModelIndex &)
-    {
-        return U_SUCCESS;
-    }
-    void splitExecutableAtBiosInfo(const UModelIndex &) { }
-};
-
 // Formats that state their size in the byte behind their value, or are told by nothing but a byte of EEh
 UINT32 statedSize(RawAreaSearch & search, const UINT32 offset)
 {
@@ -69,7 +52,7 @@ const RawAreaFormat testFormats[FormatCount] = {
 TEST_CASE("A format of the raw area search is found by its value")
 {
     TreeModel model;
-    TestContext context(&model);
+    ParserContext context(&model);
     const RawAreaFormats formats(testFormats, FormatCount);
 
     std::string inner(0x30, '\0');
@@ -119,7 +102,7 @@ TEST_CASE("A format of the raw area search is found by its value")
 TEST_CASE("The first format that finds its data wins, and a search for a place adds no messages")
 {
     TreeModel model;
-    TestContext context(&model);
+    ParserContext context(&model);
     const RawAreaFormat sameValue[] = {
         { 0x444342EE, 0xFFFFFFFF, 0, 1, 0, statedSize, parseNothing },
         { 0x444342EE, 0xFFFFFFFF, 0, 2, 0, fixedSize, parseNothing },

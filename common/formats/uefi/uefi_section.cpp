@@ -16,6 +16,7 @@
 
 #include "../../ffsparser.h"
 #include "../../messagenumbers.h"
+#include "../../rawarea.h"
 #include "../../resolver.h"
 #include "../../bytereader.h"
 #include <map>
@@ -815,7 +816,7 @@ USTATUS parseSectionBody(ParserContext & context, const UModelIndex & index)
         case EFI_SECTION_PIC:
         case PHOENIX_SECTION_PE32:              return parsePeImageSectionBody(context, index);
         case EFI_SECTION_USER_INTERFACE:        return parseUiSectionBody(context, index);
-        case EFI_SECTION_FIRMWARE_VOLUME_IMAGE: return context.parseRawArea(index);
+        case EFI_SECTION_FIRMWARE_VOLUME_IMAGE: return parseRawArea(context, index);
         case EFI_SECTION_RAW:                   return parseRawSectionBody(context, index);
         // No parsing needed
         case EFI_SECTION_COMPATIBILITY16:
@@ -830,7 +831,7 @@ USTATUS parseFreeformGuidedSectionBody(ParserContext & context, const UModelInde
     TreeModel* model = context.model;
     // UEFIFind's default mode parses UEFI PI and what leads to it, so it searches the body for volumes only
     if (!context.nonPiParsing)
-        return context.parseRawArea(index);
+        return parseRawArea(context, index);
 
     // The GUID is the last field of the header, whose size depends on the size of the section
     const UByteArray subtypeGuid = model->header(index).right(sizeof(EFI_GUID));
@@ -844,7 +845,7 @@ USTATUS parseFreeformGuidedSectionBody(ParserContext & context, const UModelInde
     // option ROM around it. It is shown like one in a raw section, and the section keeps its GUID as its name
     if (parsePeImageSectionBody(context, index, true) == U_SUCCESS)
         return U_SUCCESS;
-    return context.parseRawArea(index);
+    return parseRawArea(context, index);
 }
 USTATUS parseCompressedSectionBody(ParserContext & context, const UModelIndex & index)
 {
@@ -917,7 +918,7 @@ USTATUS parseCompressedSectionBody(ParserContext & context, const UModelIndex & 
     model->addRecord(index, bodyRecord);
 
     // Parse decompressed data
-    if (context.parseHpBootBlockSection(index))
+    if (parseHpBootBlockSection(context, index))
         return U_SUCCESS;
     return parseSections(context, decompressed, index);
 }
@@ -1056,7 +1057,7 @@ USTATUS parseGuidedSectionBody(ParserContext & context, const UModelIndex & inde
                          index);
         return U_SUCCESS;
     }
-    if (model->compressed(index) && context.parseHpBootBlockSection(index))
+    if (model->compressed(index) && parseHpBootBlockSection(context, index))
         return U_SUCCESS;
     return parseSections(context, unpacking.data, index, false);
 }
@@ -1194,7 +1195,7 @@ USTATUS parseRawSectionBody(ParserContext & context, const UModelIndex & index)
     // UEFIFind's default mode parses UEFI PI and what leads to it. Of raw sections, PI knows only apriori files,
     // so the others are searched for volumes only, which it then looks for
     if (!context.nonPiParsing)
-        return context.parseRawArea(index);
+        return parseRawArea(context, index);
 
     if (parentFileGuid == NVRAM_NVAR_EXTERNAL_DEFAULTS_FILE_GUID) {
         model->setText(parentFile, UString("NVRAM external defaults"));
@@ -1232,5 +1233,5 @@ USTATUS parseRawSectionBody(ParserContext & context, const UModelIndex & index)
     }
     if (parseAcpiTableBody(context, index) == U_SUCCESS)
         return U_SUCCESS;
-    return context.parseRawArea(index);
+    return parseRawArea(context, index);
 }

@@ -19,6 +19,7 @@
 #include "bytereader.h"
 #include "messagenumbers.h"
 #include "peimage.h"
+#include "rawarea.h"
 #include "resolver.h"
 #include "types.h"
 #include "utility.h"
@@ -119,10 +120,10 @@ void ParserContext::searchUnpackedData(const UModelIndex & index)
     // becomes an item of its own, as it would in a raw section
     const UByteArray unpacked = model->uncompressedData(index);
     if (isPeImage(unpacked)) {
-        parseExecutable(unpacked, model->headerSize(index), index);
+        parseExecutable(*this, unpacked, model->headerSize(index), index);
         return;
     }
-    parseRawArea(index);
+    parseRawArea(*this, index);
     if (model->rowCount(index) > 0)
         return;
     // Unpacked data are made at run time and have no place in the flash, so the padding fixes nothing above it

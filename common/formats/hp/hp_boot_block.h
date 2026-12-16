@@ -57,4 +57,8 @@ USTATUS parseHpBootBlock(ParserContext & context, const UByteArray & data, const
 // signature page in front of it signs, so the pages are verified first
 void verifyHpBootBlocks(ParserContext & context, const UModelIndex & root);
 
+// Parses a packed section of a file in HP's backup of the boot block, which holds areas of the flash
+// instead of sections. Returns whether the section is such a one
+bool parseHpBootBlockSection(ParserContext & context, const UModelIndex & index);
+
 #endif // HP_BOOT_BLOCK_H

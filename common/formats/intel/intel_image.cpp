@@ -23,6 +23,7 @@
 #include "../../iteminfo.h"
 #include "../../messagenumbers.h"
 #include "../../parsercontext.h"
+#include "../../rawarea.h"
 #include "../../types.h"
 #include "../../utility.h"
 #include "intel_flash_descriptor.h"
@@ -115,7 +116,7 @@ static USTATUS parsePdrRegion(ParserContext & context, const UByteArray & pdr, c
         return U_SUCCESS;
 
     // Finding no volumes or stores in it is no error
-    const USTATUS result = context.parseRawArea(index);
+    const USTATUS result = parseRawArea(context, index);
     if (result && result != U_VOLUMES_NOT_FOUND && result != U_INVALID_VOLUME && result != U_STORES_NOT_FOUND)
         return result;
     return U_SUCCESS;
@@ -169,7 +170,7 @@ static USTATUS parseBiosRegion(ParserContext & context, const UByteArray & bios,
 
     index = context.model->addItem(localOffset, Types::Region, Subtypes::BiosRegion, UString("BIOS region"),
                                    UString(), UString(), UByteArray(), bios, UByteArray(), Fixed, parent);
-    return context.parseRawArea(index);
+    return parseRawArea(context, index);
 }
 
 // The regions an Intel image's descriptor places, and the paddings between them
@@ -441,7 +442,7 @@ static USTATUS addRegion(ParserContext & context, const UByteArray & image, cons
             result = parseGenericRegion(context, region.type, region.data, region.offset, imageIndex, regionIndex);
             // Vendors keep copies of volumes and other firmware in them, and finding none is no error
             if (!result)
-                (void)context.parseRawArea(regionIndex);
+                (void)parseRawArea(context, regionIndex);
             return result;
         case Subtypes::ZeroPadding:
         case Subtypes::OnePadding:
@@ -450,7 +451,7 @@ static USTATUS addRegion(ParserContext & context, const UByteArray & image, cons
             return U_SUCCESS;
         case Subtypes::DataPadding:
             // Data outside of every region can hold volumes and firmware too, as a gap of an AMD image can
-            context.parseGap(imageIndex, region.offset, region.length);
+            parseGap(context, imageIndex, region.offset, region.length);
             return U_SUCCESS;
         default:
             context.msgWarning(IntelImageMessages::RegionTypeUnknown, UString("Region of unknown type found"),

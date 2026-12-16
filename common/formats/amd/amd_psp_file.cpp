@@ -24,6 +24,7 @@
 #include "../../iteminfo.h"
 #include "../../messagenumbers.h"
 #include "../../parsercontext.h"
+#include "../../rawarea.h"
 #include "../../treemodel.h"
 #include "../../types.h"
 #include "../../utility.h"
@@ -404,10 +405,10 @@ void pspParseFile(ParserContext & context, const UByteArray & amdImage, const PS
             model->setUncompressedData(fileIndex, file.uncompressed);
             model->setCompressed(fileIndex, true);
             addPspDecompression(context, fileIndex);
-            context.parseGenericImage(file.uncompressed, 0, fileIndex, dumbIndex);
+            parseGenericImage(context, file.uncompressed, 0, fileIndex, dumbIndex);
         }
         else {
-            context.parseGenericImage(amdImage.mid(file.offset, file.size), 0, fileIndex, dumbIndex);
+            parseGenericImage(context, amdImage.mid(file.offset, file.size), 0, fileIndex, dumbIndex);
         }
     }
     else {
@@ -548,7 +549,7 @@ void pspAddDeferredFiles(ParserContext & context, const UByteArray & amdImage, c
             || model->type(found) == Types::PspFile) {
             UModelIndex fileIndex;
             if (U_SUCCESS == pspAddFile(context, amdImage, file, index, fileIndex))
-                context.parseGaps(model->parent(fileIndex), false, false);
+                parseGaps(context, model->parent(fileIndex), false, false);
             continue;
         }
         const bool exact = model->base(found) == base && model->fullSize(found) == file.size;
@@ -576,7 +577,7 @@ void pspAddDeferredFiles(ParserContext & context, const UByteArray & amdImage, c
         else {
             UModelIndex fileIndex;
             if (U_SUCCESS == pspAddFile(context, amdImage, file, index, fileIndex))
-                context.parseGaps(model->parent(fileIndex), false, false);
+                parseGaps(context, model->parent(fileIndex), false, false);
         }
     }
     context.imageState.amd.insertAnywhere = false;
