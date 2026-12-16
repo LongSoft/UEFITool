@@ -197,6 +197,8 @@ struct ParserContext : public MessageSource {
     // Marks an item where decompressed data begins when it holds a BIOS image the PSP decompresses, before
     // anything in the data is parsed
     virtual void addPspDecompression(const UModelIndex & index) = 0;
+    // Splits an executable image without children at the BIOS info tables in it, and at a FIT next to them
+    virtual void splitExecutableAtBiosInfo(const UModelIndex & index) = 0;
 
     // The fixed flag and text of an item and those above it, which a parser changes when it adds items. They are
     // saved and restored around a parser that adds items whose place doesn't matter

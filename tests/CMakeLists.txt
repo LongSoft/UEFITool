@@ -276,6 +276,7 @@ ADD_EXECUTABLE(uefitool_unit_tests unit/unit_main.cpp unit/image_helpers.cpp uni
                ${COMMON}/formats/uefi/uefi_default_settings_tests.cpp
                ${COMMON}/formats/uefi/uefi_nsdb_tests.cpp
                ${COMMON}/formats/uefi/uefi_option_rom_tests.cpp
+               ${COMMON}/formats/uefi/uefi_pe_tests.cpp
                ${COMMON}/formats/uefi/uefi_package_offsets_tests.cpp
                ${COMMON}/formats/uefi/uefi_pcd_database_tests.cpp
                ${COMMON}/formats/uefi/uefi_startup_ap_tests.cpp

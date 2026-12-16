@@ -18,6 +18,10 @@
 #include <cctype>
 #include <vector>
 
+#include "../../iteminfo.h"
+#include "../../parsercontext.h"
+#include "../../types.h"
+
 // A name of hexadecimal digits alone is a hash from this length on
 #define MIN_HASH_NAME_SIZE 16
 
@@ -108,4 +112,34 @@ std::string moduleNameOfBuildPath(const std::string & path)
     if (!hasLetters || (isHexadecimal && name.size() >= MIN_HASH_NAME_SIZE))
         return std::string();
     return name;
+}
+
+// The name in the path waits until the files are whole, as a UI section can follow the image
+void addBuildPath(ParserContext & context, const UModelIndex & index, const std::string & path)
+{
+    TreeModel* model = context.model;
+    if (path.empty())
+        return;
+    ItemInfo info;
+    info.text("Build path", UString(path.c_str()));
+    model->addInfo(index, info.below());
+    const std::string name = moduleNameOfBuildPath(path);
+    if (!name.empty())
+        context.builtModules.push_back(std::make_pair(index, UString(name.c_str())));
+}
+
+// Files without a UI section, and images outside of a file, have no other name
+void nameBuiltModules(ParserContext & context)
+{
+    TreeModel* model = context.model;
+    for (size_t i = 0; i < context.builtModules.size(); i++) {
+        UModelIndex module = context.builtModules[i].first;
+        if (model->type(module) != Types::ExecutableImage)
+            module = model->findParentOfType(module, Types::File);
+        if (!module.isValid() || !model->text(module).isEmpty())
+            continue;
+        model->setText(module, context.builtModules[i].second);
+        model->addInfoLine(module, UString("Module name: ") + context.builtModules[i].second);
+    }
+    context.builtModules.clear();
 }

@@ -20,6 +20,7 @@
 #include "../../keydatabase.h"
 #include "../../messagenumbers.h"
 #include "../../treemodel.h"
+#include "uefi_pe.h"
 
 void checkTrustedKeyHashes(ParserContext & context, const UModelIndex & index, const UByteArray & image)
 {

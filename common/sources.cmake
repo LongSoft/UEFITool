@@ -132,6 +132,7 @@ SET(COMMON_SOURCES
  formats/uefi/uefi_default_settings.cpp
  formats/uefi/uefi_nsdb.cpp
  formats/uefi/uefi_option_rom.cpp
+ formats/uefi/uefi_pe.cpp
  formats/uefi/uefi_package_offsets.cpp
  formats/uefi/uefi_pcd_database.cpp
  formats/uefi/uefi_startup_ap.cpp

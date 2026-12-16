@@ -37,6 +37,7 @@ struct TestContext : public ParserContext {
         return U_SUCCESS;
     }
     void addPspDecompression(const UModelIndex &) { }
+    void splitExecutableAtBiosInfo(const UModelIndex &) { }
 };
 
 // Formats that state their size in the byte behind their value, or are told by nothing but a byte of EEh

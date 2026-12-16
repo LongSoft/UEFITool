@@ -20,6 +20,9 @@
 #include "../../basetypes.h"
 #include "../../bytereader.h"
 #include "../../peimage.h"
+#include "../../treemodel.h"
+
+struct ParserContext;
 
 #define MAX_BUILD_PATH_SIZE 512 // Real ones have up to 266 characters
 
@@ -31,5 +34,10 @@ std::string buildPathOfTe(const ByteReader & reader, const EFI_IMAGE_TE_HEADER &
 
 // The file name in the path without its extension, or an empty string if it's a GUID, a hash or a number
 std::string moduleNameOfBuildPath(const std::string & path);
+
+// Shows the build path of a module in its info, and keeps the module's name in it for nameBuiltModules
+void addBuildPath(ParserContext & context, const UModelIndex & index, const std::string & path);
+// Names the files and images of the build paths kept that have no name of their own, once all files are parsed
+void nameBuiltModules(ParserContext & context);
 
 #endif // UEFI_BUILD_PATH_H

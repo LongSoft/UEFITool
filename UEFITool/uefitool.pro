@@ -152,6 +152,7 @@ HEADERS += uefitool.h \
  ../common/formats/uefi/uefi_default_settings.h \
  ../common/formats/uefi/uefi_nsdb.h \
  ../common/formats/uefi/uefi_option_rom.h \
+ ../common/formats/uefi/uefi_pe.h \
  ../common/formats/uefi/uefi_package_offsets.h \
  ../common/formats/uefi/uefi_pcd_database.h \
  ../common/formats/uefi/uefi_startup_ap.h \
@@ -326,6 +327,7 @@ SOURCES += uefitool_main.cpp \
  ../common/formats/uefi/uefi_default_settings.cpp \
  ../common/formats/uefi/uefi_nsdb.cpp \
  ../common/formats/uefi/uefi_option_rom.cpp \
+ ../common/formats/uefi/uefi_pe.cpp \
  ../common/formats/uefi/uefi_package_offsets.cpp \
  ../common/formats/uefi/uefi_pcd_database.cpp \
  ../common/formats/uefi/uefi_startup_ap.cpp \

@@ -26,6 +26,7 @@
 #include "ffs.h"
 #include "formats/uefi/uefi_acpi.h"
 #include "formats/uefi/uefi_depex.h"
+#include "formats/uefi/uefi_pe.h"
 #include "formats/controllers/ene_firmware.h"
 #include "formats/formats.h"
 #include "formats/controllers/microchip_manifest.h"
@@ -212,7 +213,7 @@ USTATUS FfsParser::parse(const UByteArray & buffer)
 
     verifyEneFirmware(*this);
     listPcdTokens(*this);
-    nameBuiltModules();
+    nameBuiltModules(*this);
 
     addDeferredReferences();
 
@@ -2128,11 +2129,11 @@ USTATUS FfsParser::parseFileBody(const UModelIndex & index)
                 model->setText(index, UString("NVAR store"));
                 return U_SUCCESS;
             }
-            if (parsePeImageSectionBody(index, true) == U_SUCCESS) {
+            if (parsePeImageSectionBody(*this, index, true) == U_SUCCESS) {
                 model->setText(index, UString("PE32 image"));
                 return U_SUCCESS;
             }
-            if (parseTeImageSectionBody(index, true) == U_SUCCESS) {
+            if (parseTeImageSectionBody(*this, index, true) == U_SUCCESS) {
                 model->setText(index, UString("TE image"));
                 return U_SUCCESS;
             }
@@ -3052,10 +3053,10 @@ USTATUS FfsParser::parseSectionBody(const UModelIndex & index)
         case EFI_SECTION_DXE_DEPEX:
         case EFI_SECTION_PEI_DEPEX:             return parseDepexSectionBody(*this, index);
         case EFI_SECTION_MM_DEPEX:              return parseMmDepexSectionBody(*this, index);
-        case EFI_SECTION_TE:                    return parseTeImageSectionBody(index);
+        case EFI_SECTION_TE:                    return parseTeImageSectionBody(*this, index);
         case EFI_SECTION_PE32:
         case EFI_SECTION_PIC:
-        case PHOENIX_SECTION_PE32:              return parsePeImageSectionBody(index);
+        case PHOENIX_SECTION_PE32:              return parsePeImageSectionBody(*this, index);
         case EFI_SECTION_USER_INTERFACE:        return parseUiSectionBody(index);
         case EFI_SECTION_FIRMWARE_VOLUME_IMAGE: return parseRawArea(index);
         case EFI_SECTION_RAW:                   return parseRawSectionBody(index);
@@ -3083,7 +3084,7 @@ USTATUS FfsParser::parseFreeformGuidedSectionBody(const UModelIndex & index)
         return U_SUCCESS;
     // AMI's store of option ROMs keeps a UEFI driver in a section of this kind as a bare executable, without an
     // option ROM around it. It is shown like one in a raw section, and the section keeps its GUID as its name
-    if (parsePeImageSectionBody(index, true) == U_SUCCESS)
+    if (parsePeImageSectionBody(*this, index, true) == U_SUCCESS)
         return U_SUCCESS;
     return parseRawArea(index);
 }
@@ -3486,12 +3487,12 @@ USTATUS FfsParser::parseRawSectionBody(const UModelIndex & index)
         model->setName(index, UString(sectionTypeToUString(EFI_SECTION_RAW) + " section with NVAR store"));
         return U_SUCCESS;
     }
-    else if (parsePeImageSectionBody(index, true) == U_SUCCESS) {
+    else if (parsePeImageSectionBody(*this, index, true) == U_SUCCESS) {
         // Rename parent file
         model->setName(index, UString(sectionTypeToUString(EFI_SECTION_RAW) + " section with PE32 image"));
         return U_SUCCESS;
     }
-    else if (parseTeImageSectionBody(index, true) == U_SUCCESS) {
+    else if (parseTeImageSectionBody(*this, index, true) == U_SUCCESS) {
         // Rename parent file
         model->setName(index, UString(sectionTypeToUString(EFI_SECTION_RAW) + " section with TE image"));
         return U_SUCCESS;
@@ -3504,320 +3505,6 @@ USTATUS FfsParser::parseRawSectionBody(const UModelIndex & index)
     return parseRawArea(index);
 }
 
-
-// Some vendors scramble a PE image to hide it: they erase its DOS signature, then invert each byte and swap its
-// nibbles, except for four values that stay as they are. The same step applied again restores the bytes
-static void unscramble(UINT8* data, const size_t size)
-{
-    for (size_t i = 0; i < size; i++) {
-        const UINT8 byte = data[i];
-        if (byte != 0x33 && byte != 0x55 && byte != 0xAA && byte != 0xCC)
-            data[i] = (UINT8) ~((byte >> 4) | (byte << 4));
-    }
-}
-
-// Any data can be unscrambled, so it is a PE image only if the header found leads to a PE signature
-static bool isScrambledPeImage(const UByteArray & body)
-{
-    const ByteReader reader(body);
-    EFI_IMAGE_DOS_HEADER dosHeader;
-    if (!reader.read(0, dosHeader) || dosHeader.e_magic == EFI_IMAGE_DOS_SIGNATURE)
-        return false;
-    unscramble(reinterpret_cast<UINT8*>(&dosHeader), sizeof(dosHeader));
-    EFI_IMAGE_PE_HEADER peHeader;
-    if (!reader.read(dosHeader.e_lfanew, peHeader))
-        return false;
-    unscramble(reinterpret_cast<UINT8*>(&peHeader), sizeof(peHeader));
-    return peHeader.Signature == EFI_IMAGE_PE_SIGNATURE;
-}
-
-USTATUS FfsParser::parsePeImageSectionBody(const UModelIndex & index, const bool probe)
-{
-    // Sanity check
-    if (!index.isValid())
-        return U_INVALID_PARAMETER;
-
-    // Get section body
-    UByteArray body = model->wholeBody(index);
-    const bool scrambled = isScrambledPeImage(body);
-    if (scrambled)
-        unscramble(reinterpret_cast<UINT8*>(body.data()), (size_t)body.size());
-    const ByteReader reader(body);
-    EFI_IMAGE_DOS_HEADER dosHeader;
-    if (!reader.read(0, dosHeader)) {
-        if (probe)
-            return U_INVALID_IMAGE;
-        msgError(PeMessages::SmallerThanDosHeader, UString("Section body size is smaller than DOS header size"),
-                 index);
-        return U_SUCCESS;
-    }
-
-    UString info;
-    if (dosHeader.e_magic == PCI_EXPANSION_ROM_SIGNATURE && !probe) {
-        // Some vendors put a legacy option ROM into a PE32 section. Its size byte counts 512-byte blocks, and
-        // the PCI data structure it points to names the device
-        UINT8 blocks = 0;
-        (void)reader.read(2, blocks);
-        UString romSize = usprintf("%02Xh (%Xh bytes)", blocks, blocks * 512u);
-        if (blocks * 512u > (UINT32)body.size())
-            romSize += UString(", more than the section holds");
-        ItemInfo romInfo;
-        romInfo.text("DOS signature", usprintf("%04Xh, a legacy option ROM's", dosHeader.e_magic));
-        romInfo.phrases("Option ROM size", romSize);
-        info += romInfo.below();
-        info += optionRomDeviceInfo(reader, 0).below();
-        model->setText(index, UString("Legacy option ROM"));
-        msgWarning(PeMessages::LegacyOptionRom, UString("PE32 image section holds a legacy option ROM"), index);
-        model->addInfo(index, info);
-        return U_SUCCESS;
-    }
-    if (dosHeader.e_magic != EFI_IMAGE_DOS_SIGNATURE && !scrambled) {
-        if (probe)
-            return U_INVALID_IMAGE;
-        // MSI keeps pictures and data on its boards in PE32 sections
-        UString text;
-        ItemInfo contentInfo;
-        if (isMsiData(body, text, contentInfo) || isPicture(body, text, contentInfo)) {
-            model->setText(index, text);
-            model->addInfo(index, contentInfo.below());
-            return U_SUCCESS;
-        }
-        info += usprintf("\nDOS signature: %04Xh, invalid", dosHeader.e_magic);
-        msgError(PeMessages::DosSignatureInvalid, UString("PE32 image with invalid DOS signature"), index);
-        model->addInfo(index, info);
-        return U_SUCCESS;
-    }
-
-    EFI_IMAGE_PE_HEADER peHeader;
-    if (!reader.read(dosHeader.e_lfanew, peHeader)) {
-        if (probe)
-            return U_INVALID_IMAGE;
-        info += UString("\nDOS header: invalid");
-        msgError(PeMessages::DosHeaderInvalid, UString("PE32 image with invalid DOS header"), index);
-        model->addInfo(index, info);
-        return U_SUCCESS;
-    }
-
-    if (peHeader.Signature != EFI_IMAGE_PE_SIGNATURE) {
-        if (probe)
-            return U_INVALID_IMAGE;
-        info += usprintf("\nPE signature: %08Xh, invalid", peHeader.Signature);
-        msgError(PeMessages::PeSignatureInvalid, UString("PE32 image with invalid PE signature"), index);
-        model->addInfo(index, info);
-        return U_SUCCESS;
-    }
-
-    const UINT64 imageFileHeaderOffset = (UINT64)dosHeader.e_lfanew + sizeof(EFI_IMAGE_PE_HEADER);
-    EFI_IMAGE_FILE_HEADER imageFileHeader;
-    if (!reader.read(imageFileHeaderOffset, imageFileHeader)) {
-        if (probe)
-            return U_INVALID_IMAGE;
-        info += UString("\nPE header: invalid");
-        msgError(PeMessages::PeHeaderInvalid, UString("PE32 image with invalid PE header"), index);
-        model->addInfo(index, info);
-        return U_SUCCESS;
-    }
-    noteSecCoreMachine(index, imageFileHeader.Machine);
-
-    if (scrambled) {
-        ItemInfo scrambledInfo;
-        scrambledInfo.text("Scrambled", UString("Yes, bytes inverted and their nibbles swapped"));
-        scrambledInfo.text("  Bytes left as they are", UString("33h, 55h, AAh, CCh"));
-        info += scrambledInfo.below();
-    }
-    info += usprintf("\nDOS signature: %04Xh%s\nPE signature: %08Xh", dosHeader.e_magic,
-                     dosHeader.e_magic == 0 ? ", erased" : "", peHeader.Signature)
-        + UString("\nMachine type: ")
-        + machineTypeToUString(imageFileHeader.Machine)
-        + usprintf("\nNumber of sections: %u\nCharacteristics: %04Xh", imageFileHeader.NumberOfSections,
-                   imageFileHeader.Characteristics);
-
-    // The optional header of a PE32+ image is longer than that of a PE32 one, its magic says which one must fit
-    const UINT64 optionalHeaderOffset = imageFileHeaderOffset + sizeof(EFI_IMAGE_FILE_HEADER);
-    UINT16 magic = 0;
-    EFI_IMAGE_OPTIONAL_HEADER32 optionalHeader32;
-    EFI_IMAGE_OPTIONAL_HEADER64 optionalHeader64;
-    if (!reader.read(optionalHeaderOffset, magic)
-        || (magic == EFI_IMAGE_PE_OPTIONAL_HDR64_MAGIC ? !reader.read(optionalHeaderOffset, optionalHeader64)
-                                                       : !reader.read(optionalHeaderOffset, optionalHeader32))) {
-        if (probe)
-            return U_INVALID_IMAGE;
-        info += UString("\nPE optional header: invalid");
-        msgError(PeMessages::OptionalHeaderInvalid, UString("PE32 image with invalid PE optional header"), index);
-        model->addInfo(index, info);
-        return U_SUCCESS;
-    }
-
-    UINT64 imageBase = 0;
-    EFI_IMAGE_DATA_DIRECTORY relocationDirectory = { };
-    EFI_IMAGE_DATA_DIRECTORY debugDirectory = { };
-    if (magic == EFI_IMAGE_PE_OPTIONAL_HDR32_MAGIC) {
-        imageBase = optionalHeader32.ImageBase;
-        if (optionalHeader32.NumberOfRvaAndSizes > EFI_IMAGE_DIRECTORY_ENTRY_BASERELOC)
-            relocationDirectory = optionalHeader32.DataDirectory[EFI_IMAGE_DIRECTORY_ENTRY_BASERELOC];
-        if (optionalHeader32.NumberOfRvaAndSizes > EFI_IMAGE_DIRECTORY_ENTRY_DEBUG)
-            debugDirectory = optionalHeader32.DataDirectory[EFI_IMAGE_DIRECTORY_ENTRY_DEBUG];
-        info += usprintf("\nOptional header signature: %04Xh\nSubsystem: %04Xh\nAddress of entry point: %Xh\n"
-                         "Base of code: %Xh\nImage base: %Xh",
-                         optionalHeader32.Magic, optionalHeader32.Subsystem, optionalHeader32.AddressOfEntryPoint,
-                         optionalHeader32.BaseOfCode, optionalHeader32.ImageBase);
-    }
-    else if (magic == EFI_IMAGE_PE_OPTIONAL_HDR64_MAGIC) {
-        imageBase = optionalHeader64.ImageBase;
-        if (optionalHeader64.NumberOfRvaAndSizes > EFI_IMAGE_DIRECTORY_ENTRY_BASERELOC)
-            relocationDirectory = optionalHeader64.DataDirectory[EFI_IMAGE_DIRECTORY_ENTRY_BASERELOC];
-        if (optionalHeader64.NumberOfRvaAndSizes > EFI_IMAGE_DIRECTORY_ENTRY_DEBUG)
-            debugDirectory = optionalHeader64.DataDirectory[EFI_IMAGE_DIRECTORY_ENTRY_DEBUG];
-        info += usprintf("\nOptional header signature: %04Xh\nSubsystem: %04Xh\nAddress of entry point: %Xh\n"
-                         "Base of code: %Xh\nImage base: %" PRIX64 "h",
-                         optionalHeader64.Magic, optionalHeader64.Subsystem, optionalHeader64.AddressOfEntryPoint,
-                         optionalHeader64.BaseOfCode, optionalHeader64.ImageBase);
-    }
-    else {
-        if (probe)
-            return U_INVALID_IMAGE;
-        info += usprintf("\nOptional header signature: %04Xh, unknown", magic);
-        msgError(PeMessages::OptionalHeaderSignatureInvalid,
-                 UString("PE32 image with invalid optional PE header signature"), index);
-    }
-
-    model->addInfo(index, info);
-    addBuildPath(index,
-                 buildPathOfPe(reader, optionalHeaderOffset + imageFileHeader.SizeOfOptionalHeader,
-                               imageFileHeader.NumberOfSections, debugDirectory));
-
-    // The image base and the relocations say whether a builder may move the image, once the second pass knows
-    // where it lies; an image whose linker stripped the relocations can't be rebased, whatever directory is left,
-    // and in a scrambled one they don't apply to the bytes it has
-    if (!scrambled && (magic == EFI_IMAGE_PE_OPTIONAL_HDR32_MAGIC || magic == EFI_IMAGE_PE_OPTIONAL_HDR64_MAGIC)) {
-        PE32_IMAGE_SECTION_RECORD peRecord = { };
-        peRecord.imageBase = imageBase;
-        (void)addRecord(index, peRecord);
-        IMAGE_RELOCATIONS_RECORD relocationsRecord = { };
-        if (imageFileHeader.Characteristics & EFI_IMAGE_FILE_RELOCS_STRIPPED)
-            relocationsRecord.relocations = ImageRelocations::Stripped;
-        else if (relocationDirectory.Size != 0)
-            relocationsRecord.relocations = ImageRelocations::Present;
-        (void)addRecord(index, relocationsRecord);
-    }
-
-    checkTrustedKeyHashes(*this, index, body);
-
-    // Search for AMD Microcode in certain PE images
-    searchForAmdMicrocode(*this, index);
-
-    splitExecutableAtBiosInfo(index);
-
-    return U_SUCCESS;
-}
-
-
-// The file an image section belongs to says whether it is SEC code, and only x86 SEC code needs a VTF
-void FfsParser::noteSecCoreMachine(const UModelIndex & index, const UINT16 machine)
-{
-    if (machine != EFI_IMAGE_FILE_MACHINE_I386 && machine != EFI_IMAGE_FILE_MACHINE_AMD64)
-        return;
-    for (UModelIndex parent = index.parent(); parent.isValid(); parent = parent.parent()) {
-        if (model->type(parent) == Types::File) {
-            if (model->subtype(parent) == EFI_FV_FILETYPE_SECURITY_CORE)
-                imageState.x86SecCoreFound = true;
-            return;
-        }
-    }
-}
-
-USTATUS FfsParser::parseTeImageSectionBody(const UModelIndex & index, const bool probe)
-{
-    // Check sanity
-    if (!index.isValid())
-        return U_INVALID_PARAMETER;
-
-    // Get section body
-    UByteArray body = model->body(index);
-    EFI_IMAGE_TE_HEADER teHeader;
-    if (!ByteReader(body).read(0, teHeader)) {
-        if (probe)
-            return U_INVALID_IMAGE;
-        msgError(PeMessages::SmallerThanTeHeader, UString("Section body size is smaller than TE header size"),
-                 index);
-        return U_SUCCESS;
-    }
-
-    UString info;
-    if (teHeader.Signature != EFI_IMAGE_TE_SIGNATURE) {
-        if (probe)
-            return U_INVALID_IMAGE;
-        info += usprintf("\nSignature: %04Xh, invalid", teHeader.Signature);
-        msgError(PeMessages::TeSignatureInvalid, UString("TE image with invalid TE signature"), index);
-    }
-    else {
-        noteSecCoreMachine(index, teHeader.Machine);
-        info += usprintf("\nSignature: %04Xh", teHeader.Signature)
-            + UString("\nMachine type: ")
-            + machineTypeToUString(teHeader.Machine)
-            + usprintf("\nNumber of sections: %u\nSubsystem: %02Xh\nStripped size: %Xh (%u)\n"
-                       "Base of code: %Xh\nAddress of entry point: %Xh\nImage base: %" PRIX64
-                       "h\nAdjusted image base: %" PRIX64 "h",
-                       teHeader.NumberOfSections, teHeader.Subsystem, teHeader.StrippedSize, teHeader.StrippedSize,
-                       teHeader.BaseOfCode, teHeader.AddressOfEntryPoint, teHeader.ImageBase,
-                       teHeader.ImageBase + teHeader.StrippedSize - sizeof(EFI_IMAGE_TE_HEADER));
-    }
-
-    // Add the TE record
-    TE_IMAGE_SECTION_RECORD teRecord = { };
-    teRecord.originalImageBase = (UINT32)teHeader.ImageBase;
-    teRecord.adjustedImageBase =
-        (UINT32)(teHeader.ImageBase + teHeader.StrippedSize - sizeof(EFI_IMAGE_TE_HEADER));
-    model->addRecord(index, teRecord);
-    if (teHeader.Signature == EFI_IMAGE_TE_SIGNATURE) {
-        IMAGE_RELOCATIONS_RECORD relocationsRecord = { };
-        relocationsRecord.relocations =
-            teHeader.DataDirectory[0].Size != 0 ? ImageRelocations::Present : ImageRelocations::None;
-        (void)addRecord(index, relocationsRecord);
-    }
-
-    // Add TE info
-    model->addInfo(index, info);
-    if (teHeader.Signature == EFI_IMAGE_TE_SIGNATURE)
-        addBuildPath(index, buildPathOfTe(ByteReader(body), teHeader));
-
-    checkTrustedKeyHashes(*this, index, body);
-
-    // Search for AMD Microcode in certain TE images
-    searchForAmdMicrocode(*this, index);
-
-    splitExecutableAtBiosInfo(index);
-
-    return U_SUCCESS;
-}
-
-// The name in the path waits until the files are whole, as a UI section can follow the image
-void FfsParser::addBuildPath(const UModelIndex & index, const std::string & path)
-{
-    if (path.empty())
-        return;
-    ItemInfo info;
-    info.text("Build path", UString(path.c_str()));
-    model->addInfo(index, info.below());
-    const std::string name = moduleNameOfBuildPath(path);
-    if (!name.empty())
-        builtModules.push_back(std::make_pair(index, UString(name.c_str())));
-}
-
-// Files without a UI section, and images outside of a file, have no other name
-void FfsParser::nameBuiltModules()
-{
-    for (size_t i = 0; i < builtModules.size(); i++) {
-        UModelIndex module = builtModules[i].first;
-        if (model->type(module) != Types::ExecutableImage)
-            module = model->findParentOfType(module, Types::File);
-        if (!module.isValid() || !model->text(module).isEmpty())
-            continue;
-        model->setText(module, builtModules[i].second);
-        model->addInfoLine(module, UString("Module name: ") + builtModules[i].second);
-    }
-    builtModules.clear();
-}
 
 // Adds a PE or TE image found outside of a section, which parseExecutableImage fills then
 UModelIndex FfsParser::addExecutableImage(const UByteArray & image, const UINT32 localOffset,
@@ -3853,9 +3540,9 @@ void FfsParser::parseExecutable(const UByteArray & image, const UINT32 localOffs
 void FfsParser::parseExecutableImage(const UModelIndex & index)
 {
     if (model->subtype(index) == Subtypes::TeExecutableImage)
-        (void)parseTeImageSectionBody(index, false);
+        (void)parseTeImageSectionBody(*this, index, false);
     else
-        (void)parsePeImageSectionBody(index, false);
+        (void)parsePeImageSectionBody(*this, index, false);
 
     // They add it after a section's own, so it starts with a line break this item has no use for
     const UString info = model->info(index);

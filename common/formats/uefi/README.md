@@ -10,6 +10,7 @@ capsule can hold a PKCS#7 signature.
 |--------|------------|
 | [ACPI tables](uefi_acpi.md) | what the firmware tells the operating system about the platform |
 | [Dependency expressions](uefi_depex.md) | which drivers a driver waits for |
+| [PE32 and TE images](uefi_pe.md) | executables of drivers and applications |
 | [Option ROMs](uefi_option_rom.md) | drivers for a device from before UEFI |
 | [FMP capsules](uefi_fmp_capsule.md) | updates for the firmware management protocol |
 | [PKCS#7 signatures](uefi_pkcs7.md) | signatures in UEFI certificates, of data kept apart from them |

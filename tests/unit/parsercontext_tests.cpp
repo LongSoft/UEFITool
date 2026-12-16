@@ -34,6 +34,7 @@ struct TestContext : public ParserContext {
         return U_SUCCESS;
     }
     void addPspDecompression(const UModelIndex &) { }
+    void splitExecutableAtBiosInfo(const UModelIndex &) { }
 };
 
 TEST_CASE("All formats share one limit for the bytes they hash")

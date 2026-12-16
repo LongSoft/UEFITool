@@ -37,7 +37,7 @@ The GUI shows the level and the number, and a double click leads to the item.
 | FILE | Files of firmware volumes | below |
 | SEC | Sections of files | below |
 | DEPEX | Dependency expressions | [uefi_depex.md](formats/uefi/uefi_depex.md) |
-| PE | PE32 and TE executables | below |
+| PE | PE32 and TE executables | [uefi_pe.md](formats/uefi/uefi_pe.md) |
 | NSDB | NSDB stores of default settings | [uefi_nsdb.md](formats/uefi/uefi_nsdb.md) |
 | PCD | Databases of platform settings | [uefi_pcd_database.md](formats/uefi/uefi_pcd_database.md) |
 | NVRAM | NVRAM volumes | below |
@@ -271,22 +271,6 @@ The GUI shows the level and the number, and a double click leads to the item.
 | SEC-027 | error | Decompressed data is empty | GUIDed section |
 | SEC-028 | error | GUID defined section can not be processed |  |
 | SEC-029 | error | Apriori file has size that is not a multiple of 16 |  |
-
-## PE: PE32 and TE executables
-
-| Number | Level | Message |
-|---|---|---|
-| PE-001 | error | Section body size is smaller than DOS header size |
-| PE-002 | warning | PE32 image section holds a legacy option ROM |
-| PE-003 | error | PE32 image with invalid DOS signature |
-| PE-004 | error | PE32 image with invalid DOS header |
-| PE-005 | error | PE32 image with invalid PE signature |
-| PE-006 | error | PE32 image with invalid PE header |
-| PE-007 | error | PE32 image with invalid PE optional header |
-| PE-008 | error | PE32 image with invalid optional PE header signature |
-| PE-009 | error | Section body size is smaller than TE header size |
-| PE-010 | error | TE image with invalid TE signature |
-| PE-011 | warning | Image trusts a leaked key for RSA2048/SHA256 signatures (...), anyone can sign sections and capsules it accepts |
 
 ## NVRAM: NVRAM volumes
 

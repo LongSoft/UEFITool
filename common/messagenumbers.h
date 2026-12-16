@@ -217,23 +217,6 @@ enum SectionMessage {
 };
 }
 
-// PE32 and TE executables
-namespace PeMessages {
-enum PeMessage {
-    SmallerThanDosHeader = MessageFormats::Pe + 1,
-    LegacyOptionRom = MessageFormats::Pe + 2,
-    DosSignatureInvalid = MessageFormats::Pe + 3,
-    DosHeaderInvalid = MessageFormats::Pe + 4,
-    PeSignatureInvalid = MessageFormats::Pe + 5,
-    PeHeaderInvalid = MessageFormats::Pe + 6,
-    OptionalHeaderInvalid = MessageFormats::Pe + 7,
-    OptionalHeaderSignatureInvalid = MessageFormats::Pe + 8,
-    SmallerThanTeHeader = MessageFormats::Pe + 9,
-    TeSignatureInvalid = MessageFormats::Pe + 10,
-    TrustedKeyLeaked = MessageFormats::Pe + 11,
-};
-}
-
 // NVRAM volumes
 namespace NvramMessages {
 enum NvramMessage {

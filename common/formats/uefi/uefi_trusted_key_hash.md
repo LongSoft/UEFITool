@@ -35,4 +35,4 @@ compares with the type of each signature.
 ## Messages
 
 PE-011, a warning on the image section, is listed with the other messages of PE and TE images in
-`common/messages.md`.
+[uefi_pe.md](uefi_pe.md).

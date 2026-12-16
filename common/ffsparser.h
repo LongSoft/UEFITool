@@ -185,8 +185,6 @@ private:
     USTATUS parseUiSectionBody(const UModelIndex & index);
     USTATUS parseRawSectionBody(const UModelIndex & index);
     USTATUS parseFreeformGuidedSectionBody(const UModelIndex & index);
-    USTATUS parsePeImageSectionBody(const UModelIndex & index, const bool probe = false);
-    USTATUS parseTeImageSectionBody(const UModelIndex & index, const bool probe = false);
     UModelIndex addExecutableImage(const UByteArray & image, const UINT32 localOffset, const UModelIndex & parent);
     void parseExecutableImage(const UModelIndex & index);
     void parseExecutable(const UByteArray & image, const UINT32 localOffset, const UModelIndex & parent) override;
@@ -194,11 +192,10 @@ private:
     // The whole body of an item, or only the part of it from the offset on
     USTATUS parseNvarStore(const UModelIndex & index, const UINT32 partOffset = 0,
                            const UINT32 partSize = NVAR_WHOLE_BODY);
-    void noteSecCoreMachine(const UModelIndex & index, const UINT16 machine);
 
     USTATUS parseAprioriRawSection(const UByteArray & body, UString & parsed);
     void splitExecutable(const UModelIndex & index, const std::map<UINT32, UINT32> & tables);
-    void splitExecutableAtBiosInfo(const UModelIndex & index);
+    void splitExecutableAtBiosInfo(const UModelIndex & index) override;
     void splitExecutableAtFit();
     bool parseHpBootBlockSection(const UModelIndex & index);
     // With placeOnly set, the search is for the place of the item behind another one: it gives no messages, and
@@ -322,8 +319,6 @@ private:
     void addFoundReference(const UModelIndex & source, const UINT32 field, const UINT8 width, const UINT64 value,
                            const UINT8 encoding, const UINT8 purpose);
     void addDeferredReferences();
-    void addBuildPath(const UModelIndex & index, const std::string & path);
-    void nameBuiltModules();
     void addPspDecompression(const UModelIndex & index) override;
 
     USTATUS checkProtectedRanges(const UModelIndex & index);
