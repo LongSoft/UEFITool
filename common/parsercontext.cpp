@@ -133,6 +133,13 @@ UINT8 ParserContext::addressEncoding(const UModelIndex & index) const
     return ReferenceEncodings::PhysicalAddress;
 }
 
+void ParserContext::deferFlashOffsetReference(const UModelIndex & source, const UINT32 field, const UINT32 offset)
+{
+    const UINT8 encoding = addressEncoding(source);
+    if (encoding == ReferenceEncodings::AmdPhysicalAddress)
+        deferReference(source, field, sizeof(offset), offset, encoding);
+}
+
 void ParserContext::addPin(const UModelIndex & index, const UINT8 reason, const UINT8 detail)
 {
     if (!model->hasFixedAddress(index))

@@ -14,6 +14,7 @@
 
 #include "lenovo_flash_map.h"
 
+#include <cstddef>
 #include <vector>
 
 #include "../../bytereader.h"
@@ -75,9 +76,10 @@ USTATUS parseLenovoFlashMap(ParserContext & context, const UByteArray & data, co
         ItemInfo rangeInfo;
         rangeInfo.hex("Range offset", ranges[i].Offset);
         rangeInfo.size("Range size", ranges[i].Size);
-        model->addItem(offset, Types::LenovoFlashMapEntry, 0, UString("Flash range"), UString(),
-                       rangeInfo.toString(), data.mid(offset, sizeof(LENOVO_FLASH_RANGE)), UByteArray(),
-                       UByteArray(), fixed, index);
+        const UModelIndex entry = model->addItem(
+            offset, Types::LenovoFlashMapEntry, 0, UString("Flash range"), UString(), rangeInfo.toString(),
+            data.mid(offset, sizeof(LENOVO_FLASH_RANGE)), UByteArray(), UByteArray(), fixed, index);
+        context.deferFlashOffsetReference(entry, offsetof(LENOVO_FLASH_RANGE, Offset), ranges[i].Offset);
         offset += sizeof(LENOVO_FLASH_RANGE);
     }
     addPadding(model, offset, data.mid(offset), index);

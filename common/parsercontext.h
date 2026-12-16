@@ -257,6 +257,9 @@ struct ParserContext : public MessageSource {
     // How tables in an item give addresses: those in an AMD image are where the PSP reads the flash, as in its
     // directories, all others are physical addresses
     UINT8 addressEncoding(const UModelIndex & index) const;
+    // A 32-bit offset from the start of the flash leads to an item only in an AMD image, where the PSP's
+    // addresses are such offsets too. Elsewhere the opened image needn't start where the flash does
+    void deferFlashOffsetReference(const UModelIndex & source, const UINT32 field, const UINT32 offset);
     std::vector<std::pair<UModelIndex, REFERENCE_RECORD>> deferredReferences;
     std::vector<std::pair<UModelIndex, UString>> builtModules; // With the names in their build paths
     // Records a range of image bytes a check covers on the item holding its hash or signature; a hash in

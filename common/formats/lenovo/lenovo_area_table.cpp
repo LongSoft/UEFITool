@@ -14,6 +14,7 @@
 
 #include "lenovo_area_table.h"
 
+#include <cstddef>
 #include <vector>
 
 #include "../../bytereader.h"
@@ -89,8 +90,10 @@ USTATUS parseLenovoAreaTable(ParserContext & context, const UByteArray & data, c
         areaInfo.size("Area size", area.PageCount * LENOVO_AREA_PAGE_SIZE);
         areaInfo.hex("Data offset", area.DataOffset);
         areaInfo.hex("Unknown", area.Unknown);
-        model->addItem(end, Types::LenovoAreaTableEntry, 0, areaName(area), UString(), areaInfo.toString(),
-                       data.mid(end, sizeof(area)), UByteArray(), UByteArray(), fixed, index);
+        const UModelIndex entry =
+            model->addItem(end, Types::LenovoAreaTableEntry, 0, areaName(area), UString(), areaInfo.toString(),
+                           data.mid(end, sizeof(area)), UByteArray(), UByteArray(), fixed, index);
+        context.deferFlashOffsetReference(entry, offsetof(LENOVO_AREA, Offset), area.Offset);
         end += sizeof(area);
     }
     for (size_t i = 0; i < areas.size(); i++) {

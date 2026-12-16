@@ -67,7 +67,9 @@ None.
 
 ## Not done yet
 
-The areas aren't linked to the items they cover.
+Outside an AMD image the areas aren't linked to the items they cover. Their offsets count from the start of the
+flash, and only in an AMD image is the opened image known to start there: there each area's offset is a
+reference, resolved the way the PSP addresses the flash.
 
 ## Not known
 

@@ -12,6 +12,7 @@
  The tests of the parser of Lenovo's flash map.
  */
 
+#include <cstddef>
 #include <string>
 #include <vector>
 
@@ -19,6 +20,8 @@
 #include "../../../tests/unit/unit_tests.h"
 #include "../../ffsparser.h"
 #include "../../parserinvariants.h"
+#include "../../records.h"
+#include "../../resolver.h"
 #include "../../treemodel.h"
 #include "../../types.h"
 #include "lenovo_flash_map.h"
@@ -62,7 +65,41 @@ TEST_CASE("Lenovo's flash map is a table with an item for every range")
         CHECK(str(model.info(model.index(1, 0, index))).find("Range offset: 3000h\nRange size: 0h (0)")
               != std::string::npos);
         CHECK(model.type(model.index(2, 0, index)) == Types::Padding);
+
+        // Outside an AMD image the opened image needn't start where the flash does
+        CHECK(referencesOf(model, first).empty());
     }
+}
+
+TEST_CASE("In an AMD image, the ranges of Lenovo's flash map are references to the flash")
+{
+    // A 256 KB AMD image with its PSP directory at 21000h, and a map at 30000h whose first range starts there
+    std::string bytes(0x40000, '\xFF');
+    placeAmdDirectories(bytes, std::vector<std::string>());
+    std::string map(0x1000, '\xFF');
+    map.replace(0, 8, std::string("LADDR\0\0\0", 8));
+    put(map, 8, 0x21000, 4);
+    put(map, 12, 0x1000, 4);
+    bytes.replace(0x30000, map.size(), map);
+    const UByteArray image = toBytes(bytes);
+    TreeModel model;
+    FfsParser parser(&model);
+    REQUIRE(parser.parse(image) == U_SUCCESS);
+    CHECK(ParserInvariants(&model).verify(image).empty());
+    const UModelIndex index = firstItem(model, Types::LenovoFlashMap);
+    REQUIRE(index.isValid());
+    const UModelIndex entry = model.index(0, 0, index);
+    const std::vector<REFERENCE_RECORD> references = referencesOf(model, entry);
+    REQUIRE(references.size() == 1);
+    CHECK(references[0].field == offsetof(LENOVO_FLASH_RANGE, Offset));
+    CHECK(references[0].width == 4);
+    CHECK(references[0].encoding == ReferenceEncodings::AmdPhysicalAddress);
+    CHECK(references[0].value == 0x21000);
+    CHECK(references[0].notFound == 0);
+    ReferenceTarget target;
+    REQUIRE(resolveReference(&model, entry, references[0], target));
+    CHECK(model.base(target.item) + target.offset == 0x21000);
+    CHECK(model.type(target.item) == Types::DirectoryTable);
 }
 
 TEST_SUITE_END();
