@@ -70,6 +70,11 @@ letter set.
 |-----|------|
 | `DICT` | texts the firmware prints |
 | `TDPT`, `TSPT`, `TDMF` | [firmware and configurations of USB-C controllers](../controllers/ti_firmware.md) |
+| `IFCS`, `RTCS`, `TICS` | 5800h bytes of code, which begin with a table of function addresses |
+| `IFDS`, `RTDS`, `TIDS` | 400h bytes of data, one for each of the parts of code with the same first letters |
+| `RGBK` | firmware of another ARM processor, which begins with its vector table |
+
+The parts without a link are shown with their tag only.
 
 ## How it is found
 
@@ -100,7 +105,8 @@ The HSS signatures of the newest type are shown as not verified.
 
 ## Not known
 
-What the other parts hold, and the fields of the headers that have no name.
+What the parts of code and data from `IFCS` to `TIDS` and `RGBK` are for, and the fields of the headers that have no
+name.
 
 ## For the image builder
 
