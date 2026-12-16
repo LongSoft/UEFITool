@@ -248,6 +248,7 @@ enum PeMessage {
     OptionalHeaderSignatureInvalid = MessageFormats::Pe + 8,
     SmallerThanTeHeader = MessageFormats::Pe + 9,
     TeSignatureInvalid = MessageFormats::Pe + 10,
+    TrustedKeyLeaked = MessageFormats::Pe + 11,
 };
 }
 

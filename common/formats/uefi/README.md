@@ -21,3 +21,4 @@ capsule can hold a PKCS#7 signature.
 | [VSS and VSS2 stores](uefi_vss.md) | UEFI variables |
 | [Volume entries](uefi_volume_entry.md) | name, used size and signature of a volume |
 | [Build paths](uefi_build_path.md) | where a module was built, and its name |
+| [Trusted key hashes](uefi_trusted_key_hash.md) | the keys a module accepts for RSA2048/SHA256 signatures |

@@ -49,4 +49,8 @@ struct Pkcs7Signature {
 // Verifies a SignedData structure, bare or in a ContentInfo, that signs data kept apart from it
 Pkcs7Signature verifyPkcs7Signature(const UByteArray & signature, const UByteArray & data);
 
+// The modulus of the RSA key in the DER of a SubjectPublicKeyInfo, big-endian and without the zero DER puts in
+// front of a high bit; empty for another key, or DER that can't be read
+UByteArray rsaModulusOfKeyInfo(const UByteArray & der);
+
 #endif // UEFI_PKCS7_H

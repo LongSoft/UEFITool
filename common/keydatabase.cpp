@@ -18,7 +18,9 @@ WITHOUT WARRANTIES OR REPRESENTATIONS OF ANY KIND, EITHER EXPRESS OR IMPLIED.
 #include <sstream>
 #include <string>
 
+#include "formats/uefi/uefi_pkcs7.h"
 #include "iteminfo.h"
+#include "utility.h"
 
 #ifdef QT_CORE_LIB
 #include <QFile>
@@ -30,6 +32,8 @@ static const char pemFooter[] = "-----END PUBLIC KEY-----";
 
 // The leaked keys by the Base64 text of their SubjectPublicKeyInfo, which DER makes the same for the same key
 static std::map<std::string, UString> gLeakedKeys;
+// The SHA-256 of each leaked RSA key's modulus, with what the key is
+static std::vector<std::pair<UByteArray, UString>> gLeakedKeyHashes;
 
 #ifdef QT_CORE_LIB
 // Qt reads the copy built into the GUI's resources as well as files
@@ -59,9 +63,41 @@ static std::string trimmed(const std::string & line)
     return line.substr(first, line.find_last_not_of(" \t\r\n") - first + 1);
 }
 
+#define BASE64_CHARACTER_BITS 6 // Each character of a Base64 text carries 6 bits
+
+// The bytes of a Base64 text; the padding and characters outside the alphabet add nothing
+static UByteArray fromBase64(const std::string & text)
+{
+    static const std::string alphabet = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+    std::string bytes;
+    UINT32 group = 0;
+    int bits = 0;
+    for (size_t i = 0; i < text.size(); i++) {
+        const std::string::size_type value = alphabet.find(text[i]);
+        if (value == std::string::npos)
+            continue;
+        group = (group << BASE64_CHARACTER_BITS) | (UINT32)value;
+        bits += BASE64_CHARACTER_BITS;
+        if (bits < 8)
+            continue;
+        bits -= 8;
+        bytes += (char)(UINT8)(group >> bits);
+    }
+    return UByteArray(bytes.data(), (int)bytes.size());
+}
+
+static void addLeakedKey(const std::string & base64, const UString & description)
+{
+    gLeakedKeys[base64] = description;
+    const UByteArray modulus = rsaModulusOfKeyInfo(fromBase64(base64));
+    if (!modulus.isEmpty())
+        gLeakedKeyHashes.push_back(std::make_pair(hashOf(TCG_HASH_ALGORITHM_ID_SHA256, modulus), description));
+}
+
 void initKeyDatabase(const UString & path, UINT32* numEntries)
 {
     gLeakedKeys.clear();
+    gLeakedKeyHashes.clear();
     std::stringstream file(readKeyDatabase(path));
     std::string line, description, base64;
     bool inKey = false;
@@ -73,7 +109,7 @@ void initKeyDatabase(const UString & path, UINT32* numEntries)
         }
         else if (line == pemFooter) {
             if (inKey && !base64.empty() && !description.empty())
-                gLeakedKeys[base64] = UString(description.c_str());
+                addLeakedKey(base64, UString(description.c_str()));
             inKey = false;
             description.clear();
         }
@@ -94,6 +130,16 @@ UString leakedKeyInfo(const char* label, const UString & leakedKey)
     ItemInfo info;
     info.phrases(label, leakedKey);
     return info.below();
+}
+
+std::vector<UString> leakedKeyHashesIn(const UByteArray & data)
+{
+    std::vector<UString> found;
+    for (size_t i = 0; i < gLeakedKeyHashes.size(); i++) {
+        if (data.indexOf(gLeakedKeyHashes[i].first) >= 0)
+            found.push_back(gLeakedKeyHashes[i].second);
+    }
+    return found;
 }
 
 UString leakedKeyLookup(const UByteArray & pem)

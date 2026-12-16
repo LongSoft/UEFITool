@@ -69,6 +69,7 @@
 #include "formats/uefi/uefi_pcd_database.h"
 #include "formats/uefi/uefi_option_rom.h"
 #include "formats/uefi/uefi_build_path.h"
+#include "formats/uefi/uefi_trusted_key_hash.h"
 #include "formats/uefi/uefi_fmp_capsule.h"
 #include "formats/uefi/uefi_startup_ap.h"
 #include "formats/uefi/uefi_volume_entry.h"
@@ -3970,6 +3971,8 @@ USTATUS FfsParser::parsePeImageSectionBody(const UModelIndex & index, const bool
         (void)addRecord(index, relocationsRecord);
     }
 
+    checkTrustedKeyHashes(*this, index, body);
+
     // Search for AMD Microcode in certain PE images
     searchForAmdMicrocode(index);
 
@@ -4047,6 +4050,8 @@ USTATUS FfsParser::parseTeImageSectionBody(const UModelIndex & index, const bool
     model->addInfo(index, info);
     if (teHeader.Signature == EFI_IMAGE_TE_SIGNATURE)
         addBuildPath(index, buildPathOfTe(ByteReader(body), teHeader));
+
+    checkTrustedKeyHashes(*this, index, body);
 
     // Search for AMD Microcode in certain TE images
     searchForAmdMicrocode(index);

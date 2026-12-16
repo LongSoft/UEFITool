@@ -303,6 +303,7 @@ The GUI shows the level and the number, and a double click leads to the item.
 | PE-008 | error | PE32 image with invalid optional PE header signature |
 | PE-009 | error | Section body size is smaller than TE header size |
 | PE-010 | error | TE image with invalid TE signature |
+| PE-011 | warning | Image trusts a leaked key for RSA2048/SHA256 signatures (...), anyone can sign sections and capsules it accepts |
 
 ## NVRAM: NVRAM volumes
 

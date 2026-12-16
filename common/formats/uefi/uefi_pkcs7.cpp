@@ -365,6 +365,17 @@ static const char* readRsaKey(const UByteArray & der, const DerElement & keyInfo
     return NULL;
 }
 
+UByteArray rsaModulusOfKeyInfo(const UByteArray & der)
+{
+    DerElement keyInfo;
+    SignerKey key;
+    if (!readElement(der, 0, (UINT32)der.size(), keyInfo) || keyInfo.tag != DER_TAG_SEQUENCE)
+        return UByteArray();
+    if (readRsaKey(der, keyInfo, key) != NULL)
+        return UByteArray();
+    return key.modulus;
+}
+
 static const char* findSignerKey(const UByteArray & der, const SignedDataParts & parts, const SignerInfo & signer,
                                  SignerKey & key)
 {

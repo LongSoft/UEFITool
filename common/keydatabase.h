@@ -30,6 +30,10 @@ void initKeyDatabase(const UString & path, UINT32* numEntries = NULL);
 // rsaPublicKeyPem and eccPublicKeyPem make it
 UString leakedKeyLookup(const UByteArray & pem);
 
+// What the leaked keys are whose RSA modulus has its SHA-256 somewhere in the data, as EDK2 keeps the keys a
+// module accepts for RSA2048/SHA256 signatures. The modulus is hashed big-endian, as the certificate holds it
+std::vector<UString> leakedKeyHashesIn(const UByteArray & data);
+
 // What a leaked key is and how it got known, as lines that start with a line break
 UString leakedKeyInfo(const char* label, const UString & leakedKey);
 

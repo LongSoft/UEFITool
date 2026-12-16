@@ -140,6 +140,7 @@ HEADERS += uefitool.h \
  ../common/formats/phoenix/phoenix_volume.h \
  ../common/formats/sony/sony_picture.h \
  ../common/formats/uefi/uefi_build_path.h \
+ ../common/formats/uefi/uefi_trusted_key_hash.h \
  ../common/formats/uefi/uefi_fmp_capsule.h \
  ../common/formats/uefi/uefi_pkcs7.h \
  ../common/formats/uefi/uefi_ftw.h \
@@ -307,6 +308,7 @@ SOURCES += uefitool_main.cpp \
  ../common/formats/phoenix/phoenix_volume.cpp \
  ../common/formats/sony/sony_picture.cpp \
  ../common/formats/uefi/uefi_build_path.cpp \
+ ../common/formats/uefi/uefi_trusted_key_hash.cpp \
  ../common/formats/uefi/uefi_fmp_capsule.cpp \
  ../common/formats/uefi/uefi_pkcs7.cpp \
  ../common/formats/uefi/uefi_ftw.cpp \
