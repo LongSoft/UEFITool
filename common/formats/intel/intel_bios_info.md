@@ -5,7 +5,8 @@ says which volumes are the initial boot block (IBB) that the startup ACM verifie
 after it, and where the microcode and the manifests of Boot Guard are.
 
 - **Code:** `intel_bios_info.h` has the structures with all their fields, `intel_bios_info.cpp` the parser,
-  `intel_bios_info_tests.cpp` the tests. `FfsParser::splitExecutable` makes place for the table in an executable.
+  `intel_bios_info_tests.cpp` the tests. `splitExecutableAtBiosInfo` in `rawarea.cpp` makes place for the table
+  in an executable.
 - **Items:** a table with an item for each entry.
 
 | Item type | Subtype | Shown as |

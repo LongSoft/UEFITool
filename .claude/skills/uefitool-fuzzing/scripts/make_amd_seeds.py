@@ -56,7 +56,7 @@ def empty_volume(size=0x1000):
 
 
 class Rom:
-    """One ROM of the image: addresses resolve like FfsParser::pspFileOffset does"""
+    """One ROM of the image: addresses resolve like pspFileOffset of the AMD parser does"""
 
     def __init__(self, data, start, size):
         self.data, self.start, self.size = data, start, size

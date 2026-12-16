@@ -6,11 +6,11 @@ them.
 
 ## The order of the checks
 
-- `FfsParser::performSecondPass` finds the place of the image in the address space, and then calls
+- `performSecondPass` (`addresses.cpp`) finds the place of the image in the address space, and then calls
   `followIntelFit`. That finds the FIT the processor reads, follows its entries and verifies the ACMs and
   manifests there.
-- `FfsParser::checkProtectedRanges` comes last, and compares the hashes of the initial boot block (IBB) in the
-  boot policy with the image.
+- `checkProtectedRanges` (`protectedranges.cpp`) comes last, and compares the hashes of the initial boot block
+  (IBB) in the boot policy with the image.
 - Signature checks are C in `common/crypto`, under `-fbounds-safety` like the hashes.
 
 ## Rules for new checks

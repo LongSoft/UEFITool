@@ -12,10 +12,16 @@ UEFITool parses UEFI firmware images into a tree. The same engine drives three p
 The engine is in `common/`. It builds with Qt types (`QByteArray`, `QString`) or with its own replacements
 (`ubytearray.h`, `ustring.h`). Every change must work both ways.
 
-- **`ffsparser.cpp`:** images, raw areas and the passes over the tree; `bruteforce.cpp` the brute-force
-  search. `ffs.h` holds what several UEFI formats share: GUID helpers, 24-bit sizes, the names of file and
-  section types, and UEFI's certificates.
-- **Format parsers:** `nvramparser.cpp`, which finds the stores in NVRAM volumes.
+- **Parser core:** free functions on a `ParserContext` (`parsercontext.*`), which holds the tree, the state of
+  the image and the messages.
+  - `ffsparser.*`: the class the programs use. It holds a context, opens an image, runs the passes over it, and
+    hands out the messages, keys and security info.
+  - `rawarea.*`: raw areas, the gaps between items, executables and images.
+  - `addresses.*`: the second pass, which finds the image's addresses, and the records of where items lie.
+  - `protectedranges.*`: the ranges Boot Guard and vendors protect, verified against the image.
+  - `nvramparser.*`: the stores in NVRAM volumes; `bruteforce.*`: the brute-force search.
+  - `ffs.h`: what several UEFI formats share: GUID helpers, 24-bit sizes, the names of file and section types,
+    and UEFI's certificates.
 - **Formats:** `common/formats/<vendor>/` has a folder for each vendor, with one set of files per format:
   - the parser (`.cpp`, `.h`), its tests (`_tests.cpp`) and a document of the format (`.md`);
   - a `README.md` in folders with several formats, which says how they belong together;

@@ -30,7 +30,7 @@ directories in `amd_psp_directory`, the files in `amd_psp_file`, and the ROMs, b
   brute-force AMD detector both run it; without it, data of `00000000 AA55AA55` repeated made the scan
   quadratic. `make_crafted.py --worst-case amd-structure-fill` is that input.
 - **State of a parse:** `parseAMDImage` and `parseAmdBank` set the PSP limits and slot base, the directories
-  probed, the file list, the volume ranges and the deferred files, and `FfsParser::parseGap`, which
+  probed, the file list, the volume ranges and the deferred files, and `parseGap` (`rawarea.cpp`), which
   `parseAmdRawAreas` reaches through `parseGaps`, sets the model's insertion point and clears it after. An
   image parsed inside another one, as the brute-force mode does, saves and restores them with the image base,
   the address diff and the protected regions base (`parseNestedImage`).
