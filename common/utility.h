@@ -84,6 +84,13 @@ UINT64 maxDecompressedSize(const UINT64 compressedSize);
 USTATUS decompress(const UByteArray & compressed, const UINT8 compressionType, UINT8 & algorithm,
                    UINT32 & dictionarySize, UByteArray & decompressed, const char** damage = NULL);
 
+// The properties EDK2's LZMA streams, and those of most other encoders, start with: lc 3, lp 0 and pb 2
+#define LZMA_DEFAULT_PROPERTIES 0x5D
+
+// Whether an LZMA stream starts at the offset whose header makes sense: the default properties, a dictionary size
+// that is a power of two, and a size to unpack to that isn't 0 or more than the maximum
+bool isLzmaStream(const ByteReader & reader, const UINT64 offset, const UINT64 maxUnpackedSize);
+
 // GZIP decompression routine
 USTATUS gzipDecompress(const UByteArray & compressed, UByteArray & decompressed);
 

@@ -33,7 +33,6 @@ struct RawAreaSearch;
 #define HP_BOOT_BLOCK_MARKER       "$FVBBSIG"
 #define HP_BOOT_BLOCK_MARKER2      "HP BB BFR OK"
 #define HP_BOOT_BLOCK_MIN_SIZE     0x1000 // Such a block holds the signature only
-#define HP_BOOT_BLOCK_LZMA         0x5D   // The properties EDK2's LZMA streams start with
 #define HP_BOOT_BLOCK_MAX_UNPACKED 0x1000000
 
 typedef struct HP_BOOT_BLOCK_HEADER_ {

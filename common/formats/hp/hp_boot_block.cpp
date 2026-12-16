@@ -31,23 +31,6 @@
 #include "../../utility.h"
 #include "../formats.h"
 
-// Whether an LZMA stream whose header makes sense starts at the offset
-static bool isLzmaStream(const ByteReader & reader, const UINT64 offset)
-{
-    UINT8 properties = 0;
-    UINT32 dictionarySize = 0;
-    UINT64 unpackedSize = 0;
-    if (!reader.read(offset, properties)
-        || !reader.read(offset + sizeof(properties), dictionarySize)
-        || !reader.read(offset + sizeof(properties) + sizeof(dictionarySize), unpackedSize))
-        return false;
-    const bool isPowerOfTwo = dictionarySize != 0 && (dictionarySize & (dictionarySize - 1)) == 0;
-    return properties == HP_BOOT_BLOCK_LZMA
-        && isPowerOfTwo
-        && unpackedSize != 0
-        && unpackedSize <= HP_BOOT_BLOCK_MAX_UNPACKED;
-}
-
 UINT32 hpBootBlockSize(RawAreaSearch & search, const UINT32 offset)
 {
     const ByteReader & reader = search.reader;
@@ -63,7 +46,7 @@ UINT32 hpBootBlockSize(RawAreaSearch & search, const UINT32 offset)
         return header.Size;
     if (header.Size == HP_BOOT_BLOCK_MIN_SIZE && isFilledWith(reader, contentOffset, contentSize, ERASED_BYTE))
         return header.Size;
-    return isLzmaStream(reader, contentOffset) ? header.Size : 0;
+    return isLzmaStream(reader, contentOffset, HP_BOOT_BLOCK_MAX_UNPACKED) ? header.Size : 0;
 }
 
 static void parsePackedVolumes(ParserContext & context, const UByteArray & data, const UModelIndex & index)
@@ -124,7 +107,7 @@ USTATUS parseHpBootBlock(ParserContext & context, const UByteArray & data, const
         context.model->addItem(localOffset, Types::HpBootBlock, subtype, UString(name), UString(), info.toString(),
                                data.left(sizeof(header)), data.mid(sizeof(header)), UByteArray(),
                                fixedStateInRawArea(context.model, parent), parent);
-    if (isLzmaStream(reader, sizeof(header)))
+    if (isLzmaStream(reader, sizeof(header), HP_BOOT_BLOCK_MAX_UNPACKED))
         parsePackedVolumes(context, data, index);
     else
         parseFiles(context, data, index);

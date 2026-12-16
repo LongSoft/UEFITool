@@ -685,6 +685,22 @@ bool makePattern(const CHAR8* textPattern, std::vector<UINT8> & pattern, std::ve
     return true;
 }
 
+bool isLzmaStream(const ByteReader & reader, const UINT64 offset, const UINT64 maxUnpackedSize)
+{
+    UINT8 properties = 0;
+    UINT32 dictionarySize = 0;
+    UINT64 unpackedSize = 0;
+    if (!reader.read(offset, properties)
+        || !reader.read(offset + sizeof(properties), dictionarySize)
+        || !reader.read(offset + sizeof(properties) + sizeof(dictionarySize), unpackedSize))
+        return false;
+    const bool isPowerOfTwo = dictionarySize != 0 && (dictionarySize & (dictionarySize - 1)) == 0;
+    return properties == LZMA_DEFAULT_PROPERTIES
+        && isPowerOfTwo
+        && unpackedSize != 0
+        && unpackedSize <= maxUnpackedSize;
+}
+
 USTATUS gzipDecompress(const UByteArray & input, UByteArray & output)
 {
     output.clear();
