@@ -46,6 +46,7 @@ IF(UEFITOOL_HAVE_BOUNDS_SAFETY)
     ${COMMON}/crypto/modular.c
     ${COMMON}/crypto/rsa.c
     ${COMMON}/crypto/ecdsa.c
+    ${COMMON}/crypto/xmss.c
     PROPERTIES COMPILE_OPTIONS -fbounds-safety)
 ENDIF()
 MESSAGE(STATUS "UEFITool tests: bounds safety ${UEFITOOL_HAVE_BOUNDS_SAFETY}")

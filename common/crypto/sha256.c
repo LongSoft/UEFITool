@@ -299,3 +299,14 @@ void sha256(const void* U_SIZED_BY(inlen) U_NULLABLE in, unsigned long inlen, vo
     sha256_process(&ctx, (const unsigned char*)in, inlen);
     sha256_done(&ctx, (unsigned char*)out);
 }
+
+void sha256_two(const void* U_SIZED_BY(first_size) U_NULLABLE first, unsigned long first_size,
+                const void* U_SIZED_BY(second_size) U_NULLABLE second, unsigned long second_size,
+                void* U_SIZED_BY(32) U_NONNULL out)
+{
+    struct sha256_state ctx;
+    sha256_init(&ctx);
+    sha256_process(&ctx, (const unsigned char*)first, first_size);
+    sha256_process(&ctx, (const unsigned char*)second, second_size);
+    sha256_done(&ctx, (unsigned char*)out);
+}

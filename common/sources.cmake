@@ -151,6 +151,7 @@ SET(COMMON_SOURCES
  crypto/modular.c
  crypto/rsa.c
  crypto/ecdsa.c
+ crypto/xmss.c
  third-party/zlib/adler32.c
  third-party/zlib/compress.c
  third-party/zlib/crc32.c

@@ -23,6 +23,7 @@ its own, which the platform answers with a hash of the key in fuses or in anothe
 | `sm3.c`, `sm3.h` | SM3, the Chinese hash standard | Huawei, BSD 2-clause, see `THIRD-PARTY-LICENSES.txt` |
 | `rsa.c`, `rsa.h` | RSA signatures, PKCS#1 v1.5 and PSS | written for UEFITool |
 | `ecdsa.c`, `ecdsa.h` | ECDSA signatures on P-256 and P-384 | written for UEFITool |
+| `xmss.c`, `xmss.h` | XMSS signatures with SHA-256 | written for UEFITool |
 | `modular.c`, `modular.h` | Arithmetic modulo an odd number, for the two above | written for UEFITool |
 
 ## Hashes
@@ -68,6 +69,15 @@ signature of other data, which opens, from one that doesn't open with the key, a
 
 Of a hash longer than a coordinate, only the first bytes count, as the standard says. A shorter one counts as it is.
 
+## XMSS
+
+`xmss_check_signature` verifies a signature of XMSS-SHA2_h_256 (RFC 8391): SHA-256, n = 32 and w = 16, of a tree of up to
+20 levels. It takes the message itself, which it hashes with the randomizer, the root and the index first. The key is the
+root and the seed, the signature the index of the leaf, the randomizer, the 67 chains of the one-time signature and the
+path from the leaf up. The signature is invalid if the index doesn't fit the tree or the path doesn't end in the root.
+
+`sha256_two` hashes two pieces of data as one, so that the prefix doesn't need to be copied in front of the message.
+
 ## Byte order
 
 All functions take big-endian numbers, as the standards write them. Many firmware formats keep them in little-endian order,
@@ -87,6 +97,7 @@ conversion now and then.
 - **Real images first:** a new algorithm, curve or scheme is added once an image uses it, not before. Without one nobody can
   tell whether it was read as the vendor meant it.
 - **Known answers:** the tests (`tests/unit/crypto_tests.cpp`) compare with values that other software made. A test that
-  computes the expected hash with the function it tests can't fail.
+  computes the expected hash with the function it tests can't fail. The XMSS signature of the tests was made for them by a
+  signer written from the RFC, whose own verifier passes published vectors.
 - **Invalid or not supported:** "invalid" tells the user that the image is broken, so a check that can't decide has to say
   that it doesn't support something. ECDSA has no such result: its callers verify only keys on the two curves.
