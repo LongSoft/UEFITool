@@ -45,6 +45,29 @@ typedef struct AMI_DMI_RECORD_ {
     UINT16 Handle; // Of the structure
 } AMI_DMI_RECORD;
 
+// Older firmware has records with shorter headers, which nothing in them tells apart: a store is in the one layout
+// that reads all of it. The UINT16 in two of them isn't the structure's handle, as one value stands for several
+typedef struct AMI_DMI_RECORD_4_ {
+    UINT8 StructureType;
+    UINT8 FieldOffset;
+    UINT16 DataSize;
+} AMI_DMI_RECORD_4;
+
+typedef struct AMI_DMI_RECORD_6_ {
+    UINT8 StructureType;
+    UINT16 Unknown;
+    UINT8 FieldOffset;
+    UINT16 DataSize;
+} AMI_DMI_RECORD_6;
+
+typedef struct AMI_DMI_RECORD_7_ {
+    UINT8 StructureType;
+    UINT16 Unknown;
+    UINT8 FieldOffset;
+    UINT16 DataSize;
+    UINT8 Unknown2;
+} AMI_DMI_RECORD_7;
+
 // Restore previous packing rules
 #pragma pack(pop)
 

@@ -9,7 +9,8 @@ place of the values of its SMBIOS table. In firmware as it is shipped, the store
 
 | Item type | Subtype | Shown as |
 |-----------|---------|----------|
-| `AmiDmiStore` |  | AMI DMI store |
+| `AmiDmiStore` | none | AMI DMI store, without records |
+| `AmiDmiStore` | `FourByteRecordsAmiDmiStore` and so on | AMI DMI store, 4-byte records (6-, 7- or 9-byte) |
 | `AmiDmiEntry` |  | AMI DMI entry |
 
 ## Where it is
@@ -20,7 +21,7 @@ In the raw section of AMI's file FD44820B-F1AB-41C0-AE4E-0C55556EB9BD. Four blan
 
 ```
 Name                       Type            Subtype
-AMI DMI store              AMI DMI store
+AMI DMI store              AMI DMI store   9-byte records
     System UUID            AMI DMI entry
     System serial number   AMI DMI entry
     OEM string             AMI DMI entry
@@ -47,10 +48,21 @@ Handle: 0001h
 A record names its field by the type of the SMBIOS structure and the offset in that structure. In OEM strings, the
 offset is the number of the string. The handle is that of the structure in the SMBIOS table.
 
+Older firmware has records with shorter headers, behind the same store header:
+
+| Structure | Fields |
+|-----------|--------|
+| `AMI_DMI_RECORD_4` (4 bytes) | the type, the field offset and the size of the data |
+| `AMI_DMI_RECORD_6` (6 bytes) | the type, a UINT16 not known, the field offset and the size of the data |
+| `AMI_DMI_RECORD_7` (7 bytes) | the same as the 6-byte one, and a byte not known |
+
+The UINT16 isn't the handle of the structure: one value stands for structures of several types in one store.
+
 ## How it is found
 
 By the signature at any offset of a raw area. Every record has to have a header of 9 bytes and data that fit, and the
-rest has to be blank.
+rest has to be blank. Records of the older layouts don't name the size of their headers, so a store that isn't in
+the newest layout is in the one older layout that reads all of it in this way.
 
 ## What is verified
 
@@ -65,16 +77,22 @@ None.
 - **The info shows where a record belongs and the size of its data, not the data**, which are those of one machine.
 - **The name of a record is the SMBIOS field**, where the type and the offset are known. The names are those of the
   [SMBIOS table](../misc/smbios_table.md), which Insyde's DMI store uses too.
+- **A store that two older layouts read is no store**, as its layout isn't known. A single record of the 6-byte
+  layout reads in the 7-byte one too. The newest layout comes first, as its records name the size of their headers.
+- **A store without records has no subtype**, as nothing tells its layout.
 
 ## Not done yet
 
-Stores of older firmware have records with other headers: 4 bytes of the type, the field offset and the size of the
-data, or 6 bytes with two more before the offset. They aren't parsed, and their raw section stays as it is.
+Nothing.
 
 ## Not known
 
 - What the flags mean. Records have 80h, and one has 81h.
 - What the byte behind the field offset is. It is 0 in every record known.
+- What the UINT16 of the 6- and 7-byte layouts is, and the last byte of the 7-byte one, which is 0 in every record
+  known.
+- Why a few stores have data behind the end of their records. They aren't parsed, and their raw section stays as it
+  is.
 
 ## For the image builder
 

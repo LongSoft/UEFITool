@@ -529,6 +529,14 @@ enum AmiRomLayoutEntrySubtypes {
     VolumeAmiRomArea,
     DataAmiRomArea,
 };
+
+// By the size of a record's header. A store without records has none, as nothing tells its layout
+enum AmiDmiStoreSubtypes {
+    FourByteRecordsAmiDmiStore = 54,
+    SixByteRecordsAmiDmiStore,
+    SevenByteRecordsAmiDmiStore,
+    NineByteRecordsAmiDmiStore,
+};
 }
 
 // *ToUString conversion routines

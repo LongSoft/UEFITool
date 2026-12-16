@@ -531,6 +531,14 @@ UString itemSubtypeToUString(const UINT8 type, const UINT8 subtype)
                 case Subtypes::DataAmiRomArea:    return UString("Data");
             }
             break;
+        case Types::AmiDmiStore:
+            switch (subtype) {
+                case Subtypes::FourByteRecordsAmiDmiStore:  return UString("4-byte records");
+                case Subtypes::SixByteRecordsAmiDmiStore:   return UString("6-byte records");
+                case Subtypes::SevenByteRecordsAmiDmiStore: return UString("7-byte records");
+                case Subtypes::NineByteRecordsAmiDmiStore:  return UString("9-byte records");
+            }
+            break;
         case Types::SlicData:
             if (subtype == Subtypes::PubkeySlicData)
                 return UString("Public key");
