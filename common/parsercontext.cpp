@@ -228,6 +228,8 @@ bool ParserContext::addReference(const UModelIndex & source, const UINT32 field,
     return addRecord(source, referenceRecord);
 }
 
+// Called for a record that doesn't fit: the item's last place goes to a pin, as the builder can't update facts
+// it doesn't know, so the item stays where it is. Only the first record left out finds that place free
 void ParserContext::dropRecord(const UModelIndex & index)
 {
     if (model->recordCount(index) != MAX_ITEM_RECORDS - 1)

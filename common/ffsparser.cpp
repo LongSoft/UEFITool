@@ -595,8 +595,6 @@ void FfsParser::addPlacementRecords(const UModelIndex & index)
         addPlacementRecords(model->index(i, 0, index));
 }
 
-// Called for a record that doesn't fit: the item's last place goes to a pin, as the builder can't update facts
-// it doesn't know, so the item stays where it is. Only the first record left out finds that place free
 // The uncompressed volumes that hold files other than pad files, in tree order. Items marked for removal are in
 // the tree a second time, in the image the brute-force search found at their place
 static void findVolumesWithFiles(const TreeModel* model, const UModelIndex & index,
