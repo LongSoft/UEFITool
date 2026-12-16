@@ -144,8 +144,13 @@ USTATUS parseAmiOlderRomLayout(ParserContext & context, const UModelIndex & inde
                        UString(), areaInfo.lines(), data.mid(areaOffset, areaSize), UByteArray(), UByteArray(),
                        Movable, layoutIndex);
     }
+    // The free space after the table moves with it: a padding of the raw area would fix the section, which can be
+    // in compressed data
     const UINT32 layoutSize = areasSize + areaSize;
-    if ((UINT32)data.size() > layoutSize)
-        addPadding(model, offset + layoutSize, data.mid(layoutSize), index);
+    if ((UINT32)data.size() > layoutSize) {
+        const UByteArray rest = data.mid(layoutSize);
+        model->addItem(offset + layoutSize, Types::Padding, getPaddingType(rest), UString("Padding"), UString(),
+                       UString(), UByteArray(), rest, UByteArray(), Movable, index);
+    }
     return U_SUCCESS;
 }
