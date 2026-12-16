@@ -53,10 +53,12 @@ typedef struct HP_CONTROLLER_LOAD_TABLE_ {
 // Four HSS public keys (RFC 8554) stand in the header of the newest type, and two HSS signatures, each made with
 // one of them: one of the header up to the end of the keys, one of the load table and all behind it. Both sign
 // the SHA-512 of their data
+#define HP_CONTROLLER_HSS_UNKNOWN        0x18C // A UINT16 whose meaning isn't known
 #define HP_CONTROLLER_HSS_KEY_OFFSET     0x18E
 #define HP_CONTROLLER_HSS_KEY_SIZE       60
 #define HP_CONTROLLER_HSS_KEYS           4
 #define HP_CONTROLLER_HSS_KEYS_SIGNATURE 0x27E // Also the end of the data it signs
+#define HP_CONTROLLER_HSS_CODE_KEY_MASK  0x18CE // A UINT16, its bits 0 to 2 for the keys 2 to 4
 #define HP_CONTROLLER_HSS_CODE_SIGNATURE 0x18D0
 #define HP_CONTROLLER_HSS_SIGNATURE_SIZE 0x1350
 

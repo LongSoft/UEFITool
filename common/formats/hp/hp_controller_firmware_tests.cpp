@@ -581,6 +581,8 @@ TEST_CASE("The HSS signatures of HP controller firmware sign the keys and the co
         const std::string codeSignature = bytesOfHex(hpHssCodeSignature);
         firmware.replace(block + 0x27E, keysSignature.size(), keysSignature);
         firmware.replace(block + 0x18D0, codeSignature.size(), codeSignature);
+        // The mask lies outside the data either HSS signature signs
+        firmware[block + 0x18CE] = 4;
         if (cases[i].changed != 0)
             firmware[block + cases[i].changed] = (char)(firmware[block + cases[i].changed] ^ 1);
         const UByteArray image =
@@ -594,6 +596,7 @@ TEST_CASE("The HSS signatures of HP controller firmware sign the keys and the co
         REQUIRE(model.subtype(item) == Subtypes::HpControllerFirmware);
         const std::string info = str(model.info(item));
         CHECK(info.find(std::string("Signature: invalid\n") + cases[i].keys + cases[i].code) != std::string::npos);
+        CHECK(info.find("\nUnknown: 0000h\nCode key mask: 0004h\n") != std::string::npos);
         const std::string security = str(parser.getSecurityInfo());
         const bool keysValid = std::string(cases[i].keys).find(": valid") != std::string::npos;
         const bool codeValid = std::string(cases[i].code).find(": valid") != std::string::npos;

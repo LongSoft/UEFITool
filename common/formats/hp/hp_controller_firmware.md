@@ -104,7 +104,8 @@ PSS and SHA-384.
 
 The two HSS signatures of the newest type, shown as "HSS signature of the keys" and "HSS signature of the code": valid,
 invalid, or not verified when none of the keys has types that RFC 8554 defines. The Security tab names the key that
-made each valid one.
+made each valid one. Before the results, the info of the newest type shows the number at 18Ch as "Unknown" and the
+mask at 18CEh as "Code key mask", both as they are.
 
 ## Messages
 

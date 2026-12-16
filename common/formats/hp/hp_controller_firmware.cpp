@@ -282,6 +282,18 @@ static void describeBlock(const HpControllerBlock & block, const UByteArray & co
     item.info.size("Code size", block.table.CodeSize);
 }
 
+// Two fields of the newest type, shown as they are: a number not known, and a mask whose bit matches the key of
+// the HSS signature of the code, which the verification doesn't rely on
+static void describeHssFields(const ByteReader & reader, ControllerFirmwareInfo & item)
+{
+    UINT16 unknown = 0;
+    UINT16 codeKeyMask = 0;
+    if (reader.read(HP_CONTROLLER_HSS_UNKNOWN, unknown))
+        item.info.hex("Unknown", unknown, 4);
+    if (reader.read(HP_CONTROLLER_HSS_CODE_KEY_MASK, codeKeyMask))
+        item.info.hex("Code key mask", codeKeyMask, 4);
+}
+
 // The number of the key that made an HSS signature, from 1, or 0 if none did. Nothing in the block names the
 // key, so each is tried; a key whose types aren't supported can't tell, and those alone leave it not verified
 struct HpHssSignature {
@@ -363,6 +375,8 @@ USTATUS parseHpControllerFirmware(ParserContext & context, const UByteArray & da
                                 Subtypes::HpControllerFirmware);
     item.headerSize = layout.codeOffset;
     describeBlock(block, data.mid(layout.codeOffset), parts.size != 0, item);
+    if (layout.hssKeys)
+        describeHssFields(reader, item);
 
     item.publicKey = byteString(data.mid(layout.keyOffset, layout.keySize));
     const std::string signature = byteString(data.mid(layout.signatureOffset, layout.keySize));
