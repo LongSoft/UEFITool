@@ -104,14 +104,10 @@
 // Constructor
 FfsParser::FfsParser(TreeModel* treeModel)
     : ParserContext(treeModel),
-      bruteForceFound(0),
       progressCallback(NULL),
       progressContext(NULL),
       progressPhase(ParsePhaseFirstPass),
-      progressDone(0),
-      bruteForceSearched(0),
-      bruteForceQueued(0),
-      bruteForceStopped(false)
+      progressDone(0)
 {
     firstPassProgress = firstPassProgressHook;
     firstPassProgressOwner = this;
@@ -135,16 +131,13 @@ USTATUS FfsParser::parse(const UByteArray & buffer)
 
     // Reset global parser state
     reset(buffer);
-    bruteForceFound = 0;
-    bruteForceFinds.clear();
-    bruteForceWork.clear();
-    bruteForceGaps.clear();
-    bruteForceImageBodiesTried = 0;
+    bruteForceState = BruteForceState();
+    if (progressCallback != NULL) {
+        bruteForceState.progress = bruteForceProgressHook;
+        bruteForceState.progressOwner = this;
+    }
     progressPhase = ParsePhaseFirstPass;
     progressDone = 0;
-    bruteForceSearched = 0;
-    bruteForceQueued = 0;
-    bruteForceStopped = false;
 
     // Parse input buffer
     USTATUS result = performFirstPass(buffer, root);
@@ -181,7 +174,7 @@ USTATUS FfsParser::parse(const UByteArray & buffer)
     if (bruteForce && nonPiParsing && root.isValid()) {
         progressPhase = ParsePhaseBruteForce;
         performBruteForcePass(root);
-        if (result != U_SUCCESS && !bruteForceFinds.empty()) {
+        if (result != U_SUCCESS && !bruteForceState.finds.empty()) {
             msgError(ImageMessages::ParsingFailed,
                      UString("Image parsing failed with error ")
                          + errorCodeToUString(result)
@@ -220,10 +213,7 @@ bool FfsParser::reportProgress(const UINT8 phase, const UINT64 done, const UINT6
 {
     if (progressCallback == NULL)
         return true;
-    if (!progressCallback(progressContext, phase, done < total ? done : total, total)
-        && phase == ParsePhaseBruteForce)
-        bruteForceStopped = true;
-    return !bruteForceStopped;
+    return progressCallback(progressContext, phase, std::min(done, total), total);
 }
 
 // The first pass has gone as far into the image as the end of the furthest item not in compressed data. The
@@ -246,6 +236,12 @@ void FfsParser::firstPassReached(const UModelIndex & index)
 void FfsParser::firstPassProgressHook(void* parser, const UModelIndex & index)
 {
     static_cast<FfsParser*>(parser)->firstPassReached(index);
+}
+
+// The brute-force search reports its progress through this hook, as it doesn't know the class
+bool FfsParser::bruteForceProgressHook(void* parser, const UINT64 done, const UINT64 total)
+{
+    return static_cast<FfsParser*>(parser)->reportProgress(ParsePhaseBruteForce, done, total);
 }
 
 void FfsParser::verifyParserInvariants(const UByteArray & buffer)

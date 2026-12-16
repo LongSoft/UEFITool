@@ -21,6 +21,7 @@ WITHWARRANTIES OR REPRESENTATIONS OF ANY KIND, EITHER EXPRESS OR IMPLIED.
 #include "basetypes.h"
 #include "ustring.h"
 #include "ubytearray.h"
+#include "bruteforce.h"
 #include "parsercontext.h"
 #include "formats/ami/ami_nvar.h"
 #include "formats/formats.h"
@@ -65,9 +66,9 @@ public:
 
     // The items the brute-force search found, in the order it found them. Items inside a find are not listed
     // apart, as they open from it
-    std::vector<UModelIndex> getBruteForceFinds() const { return bruteForceFinds; }
+    std::vector<UModelIndex> getBruteForceFinds() const { return bruteForceState.finds; }
     // The items the finds bring, the finds and everything parsed inside them
-    UINT32 getBruteForceItemCount() const { return bruteForceFound; }
+    UINT32 getBruteForceItemCount() const { return bruteForceState.found; }
     // For each detector, the most work it did in one leaf, in hundredths of the leaf's size: how close the
     // search came to the budget that stops it, which is what a change to a detector or the budget is tuned by
     std::vector<std::pair<UString, UINT32>> getBruteForceWork() const;
@@ -98,24 +99,16 @@ public:
     void outputInfo(void);
 
 private:
-    // The search state of the brute-force mode, which parse() resets
-    UINT32 bruteForceFound;
-    std::vector<UModelIndex> bruteForceFinds;
-    std::vector<UINT32> bruteForceWork;
+    // The state of the brute-force search, which parse() resets
+    BruteForceState bruteForceState;
     ParseProgressCallback progressCallback;
     void* progressContext;
     UINT8 progressPhase;
     UINT64 progressDone;
-    UINT64 bruteForceSearched;
-    UINT64 bruteForceQueued;
-    bool bruteForceStopped;
     bool reportProgress(const UINT8 phase, const UINT64 done, const UINT64 total);
     void firstPassReached(const UModelIndex & index);
     static void firstPassProgressHook(void* parser, const UModelIndex & index);
-    // The paddings the search adds between its finds hold nothing it knows, so they aren't searched again
-    std::set<const void*> bruteForceGaps;
-    // How many of the raw bodies the normal parse saw the brute-force pass tried as images
-    size_t bruteForceImageBodiesTried;
+    static bool bruteForceProgressHook(void* parser, const UINT64 done, const UINT64 total);
 
     // First pass
     USTATUS performFirstPass(const UByteArray & imageFile, UModelIndex & index);

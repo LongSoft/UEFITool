@@ -30,6 +30,7 @@ HEADERS += uefitool.h \
  ../common/ffs.h \
  ../common/peimage.h \
  ../common/addresses.h \
+ ../common/bruteforce.h \
  ../common/protectedranges.h \
  ../common/rawarea.h \
  ../common/types.h \

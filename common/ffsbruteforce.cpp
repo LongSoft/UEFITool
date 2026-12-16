@@ -52,12 +52,22 @@ static UINT32 subtreeSize(const TreeModel* model, const UModelIndex & index)
     return size;
 }
 
+// Tells the program how far the search got. Its answer can stop the search, which then ends at the next point
+// where the tree is whole
+static bool bruteForceGoesOn(BruteForceState & bruteForceState, const UINT64 done)
+{
+    if (bruteForceState.progress != NULL
+        && !bruteForceState.progress(bruteForceState.progressOwner, done, bruteForceState.queued))
+        bruteForceState.stopped = true;
+    return !bruteForceState.stopped;
+}
+
 // A find is marked in its info and listed, and the items it brings are counted
 void FfsParser::bruteForceRecordFind(const UModelIndex & index)
 {
     model->addInfoLine(index, UString("Found by brute-force search"));
-    bruteForceFinds.push_back(index);
-    bruteForceFound += subtreeSize(model, index);
+    bruteForceState.finds.push_back(index);
+    bruteForceState.found += subtreeSize(model, index);
 }
 
 USTATUS FfsParser::performBruteForcePass(const UModelIndex & root)
@@ -75,8 +85,8 @@ USTATUS FfsParser::performBruteForcePass(const UModelIndex & root)
     protectedRanges = outerRanges;
     ibbHashes = outerIbbHashes;
 
-    msgInfo(BruteForceMessages::ItemsFound, usprintf("Brute-force search found %u items", bruteForceFound));
-    if (bruteForceStopped)
+    msgInfo(BruteForceMessages::ItemsFound, usprintf("Brute-force search found %u items", bruteForceState.found));
+    if (bruteForceState.stopped)
         msgWarning(BruteForceMessages::Stopped,
                    UString("Brute-force search was stopped before it searched all data"));
     return U_SUCCESS;
@@ -95,8 +105,8 @@ void FfsParser::bruteForceSearch(const UModelIndex & root)
     bruteForceJoinCutAreas(root);
     collectBruteForceLeaves(root, leaves);
     for (size_t i = 0; i < leaves.size(); i++)
-        bruteForceQueued += model->bodySize(leaves[i]);
-    for (size_t i = 0; i < leaves.size() && !bruteForceStopped; i++) {
+        bruteForceState.queued += model->bodySize(leaves[i]);
+    for (size_t i = 0; i < leaves.size() && !bruteForceState.stopped; i++) {
         std::vector<UModelIndex> found;
         bruteForceSearchLeaf(leaves[i], scanner, found);
         bruteForceParseImageBodies();
@@ -106,9 +116,9 @@ void FfsParser::bruteForceSearch(const UModelIndex & root)
             collectBruteForceLeaves(found[j], leaves);
         }
         for (size_t j = queued; j < leaves.size(); j++)
-            bruteForceQueued += model->bodySize(leaves[j]);
-        bruteForceSearched += model->bodySize(leaves[i]);
-        (void)reportProgress(ParsePhaseBruteForce, bruteForceSearched, bruteForceQueued);
+            bruteForceState.queued += model->bodySize(leaves[j]);
+        bruteForceState.searched += model->bodySize(leaves[i]);
+        (void)bruteForceGoesOn(bruteForceState, bruteForceState.searched);
     }
 }
 
@@ -129,7 +139,7 @@ bool FfsParser::bruteForceSearchable(const UModelIndex & index) const
     if (!index.isValid()
         || model->rowCount(index) > 0
         || model->hasEmptyBody(index)
-        || bruteForceGaps.count(index.internalPointer()) > 0)
+        || bruteForceState.gaps.count(index.internalPointer()) > 0)
         return false;
 
     // The rest of split data is searched as part of the whole
@@ -240,9 +250,9 @@ void FfsParser::bruteForceSearchLeaf(const UModelIndex & leaf, FfsParser & scann
     UINT32 reported = 0;
     while (offset < dataSize) {
         // A stop ends the search of the leaf too, whose rest is padding after the finds before it
-        if (progressCallback != NULL && offset - reported >= 0x10000) {
+        if (bruteForceState.progress != NULL && offset - reported >= 0x10000) {
             reported = offset;
-            if (!reportProgress(ParsePhaseBruteForce, bruteForceSearched + offset, bruteForceQueued))
+            if (!bruteForceGoesOn(bruteForceState, bruteForceState.searched + offset))
                 break;
         }
         BruteForceFind find;
@@ -255,7 +265,7 @@ void FfsParser::bruteForceSearchLeaf(const UModelIndex & leaf, FfsParser & scann
         if (offset > gapOffset) {
             const UModelIndex gap =
                 addPadding(model, headerSize + gapOffset, data.mid(gapOffset, offset - gapOffset), leaf);
-            bruteForceGaps.insert(gap.internalPointer());
+            bruteForceState.gaps.insert(gap.internalPointer());
         }
         bruteForceAddFind(leaf, find, found);
         anyFind = true;
@@ -263,17 +273,17 @@ void FfsParser::bruteForceSearchLeaf(const UModelIndex & leaf, FfsParser & scann
     }
     if (anyFind && dataSize > gapOffset) {
         const UModelIndex gap = addPadding(model, headerSize + gapOffset, data.mid(gapOffset), leaf);
-        bruteForceGaps.insert(gap.internalPointer());
+        bruteForceState.gaps.insert(gap.internalPointer());
     }
     scanner.clearMessages();
-    bruteForceWork.resize(BfDetectorCount, 0);
+    bruteForceState.work.resize(BfDetectorCount, 0);
     for (UINT8 detector = 0; detector < BfDetectorCount; detector++) {
         // A detector stopped by the budget used all of it, as the charge that stopped it isn't taken
         const UINT64 budget = (UINT64)dataSize * BRUTE_FORCE_WORK_FACTOR;
         const UINT64 used =
             leafIndex.workOutAt[detector] != UINT32_MAX ? budget : budget - leafIndex.work[detector];
         if (dataSize > 0)
-            bruteForceWork[detector] = std::max(bruteForceWork[detector], (UINT32)(used * 100 / dataSize));
+            bruteForceState.work[detector] = std::max(bruteForceState.work[detector], (UINT32)(used * 100 / dataSize));
         if (leafIndex.workOutAt[detector] != UINT32_MAX)
             msgWarning(
                 BruteForceMessages::DetectorStopped,
@@ -603,8 +613,8 @@ static UINT64 cpdStoreExtent(const UByteArray & data, const UINT32 offset)
 std::vector<std::pair<UString, UINT32>> FfsParser::getBruteForceWork() const
 {
     std::vector<std::pair<UString, UINT32>> out;
-    for (size_t detector = 0; detector < bruteForceWork.size(); detector++)
-        out.push_back(std::make_pair(UString(bruteForceDetectorName((UINT8)detector)), bruteForceWork[detector]));
+    for (size_t detector = 0; detector < bruteForceState.work.size(); detector++)
+        out.push_back(std::make_pair(UString(bruteForceDetectorName((UINT8)detector)), bruteForceState.work[detector]));
     return out;
 }
 
@@ -917,7 +927,7 @@ void FfsParser::bruteForceAddFind(const UModelIndex & leaf, const BruteForceFind
     if (model->rowCount(leaf) == firstRow) {
         const UByteArray bytes = model->wholeBody(leaf).mid(find.offset, find.size);
         const UModelIndex gap = addPadding(model, model->headerSize(leaf) + find.offset, bytes, leaf);
-        bruteForceGaps.insert(gap.internalPointer());
+        bruteForceState.gaps.insert(gap.internalPointer());
         return;
     }
 
@@ -925,7 +935,7 @@ void FfsParser::bruteForceAddFind(const UModelIndex & leaf, const BruteForceFind
     for (int row = firstRow; row < model->rowCount(leaf); row++) {
         const UModelIndex index = model->index(row, 0, leaf);
         if (model->type(index) == Types::Padding) {
-            bruteForceGaps.insert(index.internalPointer());
+            bruteForceState.gaps.insert(index.internalPointer());
             continue;
         }
         for (size_t i = 0; i < markedProtectedRanges.size(); i++)
@@ -958,9 +968,9 @@ void FfsParser::bruteForceAddCutVolume(const UModelIndex & leaf, const BruteForc
 // leaves below them are queued. An image parsed adds bodies of its own to the list, which the loop then reaches
 void FfsParser::bruteForceParseImageBodies()
 {
-    for (; bruteForceImageBodiesTried < bruteForceImageBodies.size() && !bruteForceStopped;
-         bruteForceImageBodiesTried++) {
-        const UModelIndex stored = bruteForceImageBodies[bruteForceImageBodiesTried];
+    for (; bruteForceState.imageBodiesTried < bruteForceImageBodies.size() && !bruteForceState.stopped;
+         bruteForceState.imageBodiesTried++) {
+        const UModelIndex stored = bruteForceImageBodies[bruteForceState.imageBodiesTried];
         const UModelIndex index = model->updatedIndex(&stored);
         UModelIndex imageIndex;
         if (!bruteForceRemoved(index))
