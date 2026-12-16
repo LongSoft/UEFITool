@@ -77,6 +77,13 @@ typedef struct X86_RESET_VECTOR_DATA_ {
     UINT32 BootFvBaseAddress; // Base: 0xfffffffc
 } X86_RESET_VECTOR_DATA;
 
+// The instructions the reset vector starts with
+#define X86_NOP_OPCODE       0x90 // No operation
+#define X86_TWO_BYTE_OPCODE  0x0F // The first byte of WBINVD (0F 09), which writes back and empties the caches
+#define X86_WBINVD_OPCODE    0x09 // The second byte of WBINVD
+#define X86_JMP_NEAR_OPCODE  0xE9 // A jump by a 16-bit distance
+#define X86_JMP_SHORT_OPCODE 0xEB // A jump by an 8-bit distance
+
 #define X86_RESET_VECTOR_DATA_UNPOPULATED 0x12345678
 
 // Restore previous packing rules

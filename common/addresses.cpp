@@ -150,7 +150,7 @@ static void addFoundReference(ParserContext & context, const UModelIndex & sourc
     referenceRecord.width = width;
     referenceRecord.encoding = encoding;
     ReferenceTarget target;
-    if (value != 0xFFFFFFFF && resolveReference(model, source, referenceRecord, target))
+    if (value != UINT32_MAX && resolveReference(model, source, referenceRecord, target))
         (void)context.addReference(source, field, width, value, encoding, purpose);
 }
 
@@ -167,26 +167,31 @@ static USTATUS parseResetVectorData(ParserContext & context, const UModelIndex &
     if ((UINT32)data.size() < sizeof(X86_RESET_VECTOR_DATA)
         || !ByteReader(data).read(data.size() - sizeof(X86_RESET_VECTOR_DATA), resetVectorData))
         return U_SUCCESS;
-    const UINT8* ap = resetVectorData.ApEntryVector;
     const UINT8* reset = resetVectorData.ResetVector;
+    const UINT32 resetField = (UINT32)(data.size() - sizeof(X86_RESET_VECTOR_DATA));
 
-    // Add info
-    UString info = usprintf("\nAP entry vector: %02X %02X %02X %02X %02X %02X %02X %02X\n"
-                            "Reset vector: %02X %02X %02X %02X %02X %02X %02X %02X\n"
-                            "PEI core entry point: %08Xh\n"
-                            "AP startup segment: %08Xh\n"
-                            "Boot FV base address: %08Xh\n",
-                            ap[0], ap[1], ap[2], ap[3], ap[4], ap[5], ap[6], ap[7], reset[0], reset[1], reset[2],
-                            reset[3], reset[4], reset[5], reset[6], reset[7], resetVectorData.PeiCoreEntryPoint,
-                            resetVectorData.ApStartupSegment, resetVectorData.BootFvBaseAddress);
-
-    model->addInfo(vtf, info);
+    // Add info, after an empty line below the file's own
+    ItemInfo info;
+    info.text("AP entry vector",
+              spacedHexBytes(data.mid(resetField + offsetof(X86_RESET_VECTOR_DATA, ApEntryVector),
+                                      sizeof(resetVectorData.ApEntryVector))));
+    info.text("Reset vector",
+              spacedHexBytes(data.mid(resetField + offsetof(X86_RESET_VECTOR_DATA, ResetVector),
+                                      sizeof(resetVectorData.ResetVector))));
+    info.hex("PEI core entry point", resetVectorData.PeiCoreEntryPoint, 8);
+    info.hex("AP startup segment", resetVectorData.ApStartupSegment, 8);
+    info.hex("Boot FV base address", resetVectorData.BootFvBaseAddress, 8);
+    model->addInfo(vtf, UString("\n") + info.toString());
 
     // The first instruction jumps to the startup code, behind two NOPs or a WBINVD at most
-    const UINT32 resetField = (UINT32)(data.size() - sizeof(X86_RESET_VECTOR_DATA));
-    const bool skipped = (reset[0] == 0x90 && reset[1] == 0x90) || (reset[0] == 0x0F && reset[1] == 0x09);
+    const bool skipped = (reset[0] == X86_NOP_OPCODE && reset[1] == X86_NOP_OPCODE)
+        || (reset[0] == X86_TWO_BYTE_OPCODE && reset[1] == X86_WBINVD_OPCODE);
     const UINT32 jump = skipped ? 2 : 0;
-    const UINT8 jumpWidth = reset[jump] == 0xE9 ? 2 : reset[jump] == 0xEB ? 1 : 0;
+    UINT8 jumpWidth = 0;
+    if (reset[jump] == X86_JMP_NEAR_OPCODE)
+        jumpWidth = 2;
+    else if (reset[jump] == X86_JMP_SHORT_OPCODE)
+        jumpWidth = 1;
     const UINT32 distance = jumpWidth == 2 ? reset[jump + 1] | reset[jump + 2] << 8 : reset[jump + 1];
     if (jumpWidth != 0)
         addFoundReference(context, vtf, resetField + offsetof(X86_RESET_VECTOR_DATA, ResetVector) + jump + 1,
@@ -232,7 +237,8 @@ static UINT32 commonTeDistance(const std::vector<TeImageBase> & images, TeImages
     std::map<UINT32, TeImagesAtDistance> distances;
     for (size_t i = 0; i < images.size(); i++) {
         const UINT32 bases[] = { images[i].adjusted, images[i].original };
-        for (size_t b = 0; b < (images[i].adjusted == images[i].original ? 1 : 2); b++) {
+        const size_t baseCount = images[i].adjusted == images[i].original ? 1 : 2;
+        for (size_t b = 0; b < baseCount; b++) {
             TeImagesAtDistance & at = distances[bases[b] - images[i].address];
             at.images++;
             if (topSwapped(images[i].address, bases[b]))
@@ -244,13 +250,16 @@ static UINT32 commonTeDistance(const std::vector<TeImageBase> & images, TeImages
     common = distances[0];
     for (size_t i = 0; i < 2 * images.size(); i++) {
         const TeImageBase & image = images[i % images.size()];
-        const UINT32 candidate = (i < images.size() ? image.adjusted : image.original) - image.address;
+        const UINT32 base = i < images.size() ? image.adjusted : image.original;
+        const UINT32 candidate = base - image.address;
         const TeImagesAtDistance & at = distances[candidate];
-        if (at.images > common.images
-            || (at.images == common.images
-                && distance != 0
-                && at.swapped == at.images
-                && common.swapped != common.images)) {
+        // Of two distances as many images share, none at all stays, and one a top swap explains for all images
+        // wins over one it doesn't
+        const bool swapWins = at.images == common.images
+            && distance != 0
+            && at.swapped == at.images
+            && common.swapped != common.images;
+        if (at.images > common.images || swapWins) {
             distance = candidate;
             common = at;
         }
@@ -356,7 +365,11 @@ static USTATUS checkImageBases(ParserContext & context, const UModelIndex & inde
             const UINT32 byOriginal = image.original - image.address;
             const UINT32 byAdjusted = image.adjusted - image.address;
             const bool sharesDistance = together && (byOriginal == commonDistance || byAdjusted == commonDistance);
-            UINT32 distance = sharesDistance ? commonDistance : byOriginal == 0 ? 0 : byAdjusted;
+            UINT32 distance = byAdjusted;
+            if (sharesDistance)
+                distance = commonDistance;
+            else if (byOriginal == 0)
+                distance = 0;
             bool swap = sharesDistance && commonSwap;
             // An image with no others to compare it with is judged by its own two bases
             if (!together && distance != 0) {
@@ -581,6 +594,8 @@ void addPlacementRecords(ParserContext & context, const UModelIndex & index)
     const UModelIndex parent = model->parent(index);
     const UINT8 parentType = parent.isValid() ? model->type(parent) : (UINT8)0;
     const UINT8 parentSubtype = parent.isValid() ? model->subtype(parent) : (UINT8)0;
+    const bool inImageOrBiosRegion =
+        parentType == Types::Image || (parentType == Types::Region && parentSubtype == Subtypes::BiosRegion);
     if (type == Types::Volume && model->inImage(index)) {
         context.addPin(index, PinReasons::LocatedByAddress);
     }
@@ -612,10 +627,7 @@ void addPlacementRecords(ParserContext & context, const UModelIndex & index)
         if (ByteReader(header).read(0, cookie) && isFirstLevelDirectoryCookie(cookie))
             context.addRecoveryPath(index, RecoveryPathReasons::AmdDirectory);
     }
-    else if (type == Types::Padding
-             && subtype == Subtypes::DataPadding
-             && (parentType == Types::Image
-                 || (parentType == Types::Region && parentSubtype == Subtypes::BiosRegion))) {
+    else if (type == Types::Padding && subtype == Subtypes::DataPadding && inImageOrBiosRegion) {
         context.addPin(index, PinReasons::NotUnderstood, NotUnderstoodCauses::DataPadding);
     }
 
@@ -676,7 +688,9 @@ static bool relocatedVolumes(const TreeModel* model, const UModelIndex & volume,
         UINT32 firstValue = 0;
         UINT32 secondValue = 0;
         bool explained = false;
-        for (UINT32 start = std::max(next, i < 3 ? 0 : i - 3); start <= i && !explained; start++) {
+        // A value of four bytes that holds this byte starts up to three bytes before it
+        const UINT32 earliest = i + 1 < sizeof(UINT32) ? 0 : i + 1 - (UINT32)sizeof(UINT32);
+        for (UINT32 start = std::max(next, earliest); start <= i && !explained; start++) {
             if (firstReader.read(start, firstValue) && secondReader.read(start, secondValue))
                 explained = secondValue - firstValue == distance;
             if (explained)
@@ -701,9 +715,11 @@ static void addVolumeCopy(ParserContext & context, const UModelIndex & volume, c
     VOLUME_COPY_RECORD copyRecord = { };
     copyRecord.base = base;
     copyRecord.relocated = relocated;
+    UString line = usprintf("Copy of the volume at base %Xh", base);
+    if (relocated)
+        line += UString(", relocated");
     if (context.addRecord(volume, copyRecord))
-        model->addInfoLine(volume,
-                           usprintf("Copy of the volume at base %Xh%s", base, relocated ? ", relocated" : ""));
+        model->addInfoLine(volume, line);
 }
 
 void findVolumeCopies(ParserContext & context, const UModelIndex & index)
@@ -725,7 +741,7 @@ void findVolumeCopies(ParserContext & context, const UModelIndex & index)
     }
 
     UINT32 copied = 0;
-    UINT32 nearest = 0xFFFFFFFF;
+    UINT32 nearest = UINT32_MAX;
     UINT32 farthest = 0;
     std::map<std::pair<std::string, UINT32>, std::vector<UModelIndex>>::const_iterator group;
     for (group = groups.begin(); group != groups.end(); ++group) {
@@ -760,8 +776,11 @@ void findVolumeCopies(ParserContext & context, const UModelIndex & index)
         return;
     const UString distances =
         nearest == farthest ? usprintf("%Xh", nearest) : usprintf("%Xh to %Xh", nearest, farthest);
+    const UString copiedVolumes = copied == 1 ? UString("1 volume") : usprintf("%u volumes", copied);
     context.msgInfo(AddressMessages::VolumeCopies,
-                    usprintf("The image holds copies of %u volume%s, ", copied, copied == 1 ? "" : "s")
+                    UString("The image holds copies of ")
+                        + copiedVolumes
+                        + UString(", ")
                         + distances
                         + UString(" bytes apart"),
                     index);
@@ -811,16 +830,19 @@ USTATUS addInfoRecursive(ParserContext & context, const UModelIndex & index, boo
     // Add current base if the element is not compressed
     // or it's compressed, but its parent isn't
     if ((!model->compressed(index)) || (index.parent().isValid() && !model->compressed(index.parent()))) {
-        ADDRESS_MAPPING_RECORD mappingRecord = { };
-        if (!enableCpuAddresses)
-            enableCpuAddresses =
-                (model->type(index) == Types::Image && model->subtype(index) == Subtypes::UefiImage)
-                || (model->type(index) == Types::Region && model->subtype(index) == Subtypes::BiosRegion)
-                || (model->type(index) == Types::CpdPartition && model->record(index, mappingRecord));
+        if (!enableCpuAddresses) {
+            const UINT8 type = model->type(index);
+            const UINT8 subtype = model->subtype(index);
+            ADDRESS_MAPPING_RECORD mappingRecord = { };
+            const bool uefiImage = type == Types::Image && subtype == Subtypes::UefiImage;
+            const bool biosRegion = type == Types::Region && subtype == Subtypes::BiosRegion;
+            const bool mappedPartition = type == Types::CpdPartition && model->record(index, mappingRecord);
+            enableCpuAddresses = uefiImage || biosRegion || mappedPartition;
+        }
         if (enableCpuAddresses && cpuAddressesAllowed) {
             // Add physical address of the whole item or its header and data portions separately
             const UINT64 address = context.itemAddress(index);
-            if (address <= 0xFFFFFFFFUL) {
+            if (address <= UINT32_MAX) {
                 UINT32 headerSize = model->headerSize(index);
                 if (headerSize) {
                     if (!model->hasEmptyBody(index))
