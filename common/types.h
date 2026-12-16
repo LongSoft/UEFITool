@@ -226,6 +226,9 @@ enum ItemTypes {
     // A table of SMBIOS structures, and a structure of it
     SmbiosTable,
     SmbiosStructure,
+    // AMI's store of SMBIOS fields changed for one machine, and a record of it
+    AmiDmiStore,
+    AmiDmiEntry,
 };
 }
 

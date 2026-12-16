@@ -49,6 +49,7 @@
 #include "huawei/huawei_controller_firmware.h"
 #include "insyde/insyde_blocks.h"
 #include "insyde/insyde_dmi_store.h"
+#include "ami/ami_dmi_store.h"
 #include "insyde/insyde_fdc.h"
 #include "insyde/insyde_flash_device_map.h"
 #include "insyde/insyde_keyboard_firmware.h"
@@ -134,6 +135,7 @@ static const RawAreaFormat formatTable[] = {
       insydeBlockSize, parseInsydeBlock },
     { INSYDE_DMI_STORE_SIGNATURE, WHOLE_VALUE, 0, Types::InsydeDmiStore, 0,
       insydeDmiStoreSize, parseInsydeDmiStore },
+    { AMI_DMI_STORE_SIGNATURE, WHOLE_VALUE, 0, Types::AmiDmiStore, 0, amiDmiStoreSize, parseAmiDmiStore },
     { INSYDE_FLASH_DEVICE_MAP_SIGNATURE, WHOLE_VALUE, 0, Types::InsydeFlashDeviceMapStore, 0,
       insydeFlashDeviceMapSize, parseInsydeFlashDeviceMap },
     { INSYDE_SOFTWARE_LIST_SIGNATURE, WHOLE_VALUE, 0, Types::InsydeSoftwareList, 0,

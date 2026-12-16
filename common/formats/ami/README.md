@@ -6,6 +6,7 @@ Formats of AMI's firmware, Aptio. All of them describe parts of the image, but n
 
 | Format | What it is |
 |--------|------------|
+| [AMI DMI store](ami_dmi_store.md) | fields of the SMBIOS tables changed for one machine |
 | [AMI firmware ID](ami_firmware_id.md) | which firmware the image holds, and when it was built |
 | [AMI hash files](ami_hash_file.md) | hashes of parts of the image, which the firmware verifies |
 | [AMI ROM layout](ami_rom_layout.md) | areas the image was built with |

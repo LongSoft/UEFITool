@@ -1,0 +1,82 @@
+# AMI DMI store
+
+The SMBIOS fields that were changed for one machine, such as its serial numbers and its UUID. The firmware puts them in
+place of the values of its SMBIOS table. In firmware as it is shipped, the store has no records.
+
+- **Code:** `ami_dmi_store.h` has the structures with all their fields, `ami_dmi_store.cpp` the parser,
+  `ami_dmi_store_tests.cpp` the tests.
+- **Items:** a store with an item for each record. The blank rest is free space.
+
+| Item type | Subtype | Shown as |
+|-----------|---------|----------|
+| `AmiDmiStore` |  | AMI DMI store |
+| `AmiDmiEntry` |  | AMI DMI entry |
+
+## Where it is
+
+In the raw section of AMI's file FD44820B-F1AB-41C0-AE4E-0C55556EB9BD. Four blank bytes follow the store there.
+
+## Example
+
+```
+Name                       Type            Subtype
+AMI DMI store              AMI DMI store
+    System UUID            AMI DMI entry
+    System serial number   AMI DMI entry
+    OEM string             AMI DMI entry
+    Free space             Free space
+```
+
+The info of a record:
+
+```
+SMBIOS structure type: 1
+Field offset: 7h
+Flags: 80h
+Handle: 0001h
+```
+
+## Layout
+
+| Offset | Structure | What |
+|--------|-----------|------|
+| 0 | `AMI_DMI_STORE_HEADER` (8 bytes) | `AMI_DMI_STORE_SIGNATURE` (`BSA_`) and the size of the rest |
+| 8 | `AMI_DMI_RECORD` (9 bytes) and its data, for each record | the field, the flags, the size of the header and of the data, and the handle of the structure |
+| behind the last record | FFh bytes | up to the end of the store |
+
+A record names its field by the type of the SMBIOS structure and the offset in that structure. In OEM strings, the
+offset is the number of the string. The handle is that of the structure in the SMBIOS table.
+
+## How it is found
+
+By the signature at any offset of a raw area. Every record has to have a header of 9 bytes and data that fit, and the
+rest has to be blank.
+
+## What is verified
+
+Nothing. The store has no checksum.
+
+## Messages
+
+None.
+
+## Decisions
+
+- **The info shows where a record belongs and the size of its data, not the data**, which are those of one machine.
+- **The name of a record is the SMBIOS field**, where the type and the offset are known. The names are those of the
+  [SMBIOS table](../misc/smbios_table.md), which Insyde's DMI store uses too.
+
+## Not done yet
+
+Stores of older firmware have records with other headers: 4 bytes of the type, the field offset and the size of the
+data, or 6 bytes with two more before the offset. They aren't parsed, and their raw section stays as it is.
+
+## Not known
+
+- What the flags mean. Records have 80h, and one has 81h.
+- What the byte behind the field offset is. It is 0 in every record known.
+
+## For the image builder
+
+The firmware writes the store, so it stays at its place, as the NVRAM stores do. A new value needs a new record
+at the end. Whether the firmware takes the last record of a field, or changes records in place, isn't known.

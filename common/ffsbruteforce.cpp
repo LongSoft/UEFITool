@@ -476,6 +476,7 @@ static bool cutsRawArea(const UINT8 type)
         case Types::FspInfoHeader:
         case Types::ImageDescriptor:
         case Types::AmiFirmwareId:
+        case Types::AmiDmiStore:
         case Types::BiosId:
         case Types::VssStore:
         case Types::Vss2Store:

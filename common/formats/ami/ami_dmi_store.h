@@ -1,0 +1,56 @@
+/* ami_dmi_store.h
+
+ Copyright (c) 2026, Nikolaj Schlej. All rights reserved.
+ This program and the accompanying materials
+ are licensed and made available under the terms and conditions of the BSD License
+ which accompanies this distribution.  The full text of the license may be found at
+ http://opensource.org/licenses/bsd-license.php
+
+ THE PROGRAM IS DISTRIBUTED UNDER THE BSD LICENSE ON AN "AS IS" BASIS,
+ WITHOUT WARRANTIES OR REPRESENTATIONS OF ANY KIND, EITHER EXPRESS OR IMPLIED.
+
+ AMI's store of the SMBIOS fields that were changed for one machine.
+ */
+
+#ifndef AMI_DMI_STORE_H
+#define AMI_DMI_STORE_H
+
+#include "../../basetypes.h"
+#include "../../treemodel.h"
+#include "../../ubytearray.h"
+
+struct ParserContext;
+struct RawAreaSearch;
+
+// Make sure we use right packing rules
+#pragma pack(push, 1)
+
+#define AMI_DMI_STORE_SIGNATURE 0x5F415342UL // BSA_
+#define AMI_DMI_RECORDS_END     0xFF         // In place of the structure type behind the last record
+
+typedef struct AMI_DMI_STORE_HEADER_ {
+    UINT32 Signature;
+    UINT32 Size; // Of the records and the blank space behind them, without this header
+} AMI_DMI_STORE_HEADER;
+
+// A record names a field by the type of its SMBIOS structure and the offset in it, or the number of the string for
+// OEM strings. Its data follow it
+typedef struct AMI_DMI_RECORD_ {
+    UINT8 StructureType;
+    UINT8 FieldOffset;
+    UINT8 Reserved;
+    UINT8 Flags;
+    UINT8 HeaderSize; // Of this structure
+    UINT16 DataSize;
+    UINT16 Handle; // Of the structure
+} AMI_DMI_RECORD;
+
+// Restore previous packing rules
+#pragma pack(pop)
+
+// The size of the store at the offset, or 0 if there is none
+UINT32 amiDmiStoreSize(RawAreaSearch & search, const UINT32 offset);
+USTATUS parseAmiDmiStore(ParserContext & context, const UByteArray & data, const UINT32 localOffset,
+                         const UModelIndex & parent);
+
+#endif // AMI_DMI_STORE_H
