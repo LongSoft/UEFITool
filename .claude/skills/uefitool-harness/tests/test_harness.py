@@ -870,5 +870,37 @@ class DistillSources(unittest.TestCase):
             shutil.rmtree(repo)
 
 
+class ParserSources(unittest.TestCase):
+    def make_repo(self, names):
+        repo = tempfile.mkdtemp()
+        for name in names:
+            path = os.path.join(repo, name)
+            os.makedirs(os.path.dirname(path), exist_ok=True)
+            open(path, 'w').close()
+        return repo
+
+    def test_the_parsers_own_files_count_with_the_formats_but_not_other_files_of_common(self):
+        own = [os.path.join('common', f) for f in harness.PARSER_SOURCES] + [harness.BRUTE_FORCE_SOURCE]
+        repo = self.make_repo(own + ['common/treemodel.cpp', 'common/formats/intel/intel_image.cpp',
+                                     'common/formats/intel/intel_image_tests.cpp'])
+        try:
+            sources = harness.parser_sources(repo)
+            self.assertEqual(sources, sorted(own) + ['common/formats/intel/intel_image.cpp'])
+            self.assertIn('common/rawarea.cpp', sources)
+        finally:
+            shutil.rmtree(repo)
+
+    def test_a_listed_file_that_is_gone_stops_it(self):
+        repo = self.make_repo(['common/ffsparser.cpp'])
+        try:
+            with self.assertRaises(SystemExit):
+                harness.parser_sources(repo)
+        finally:
+            shutil.rmtree(repo)
+
+    def test_every_listed_file_is_in_the_repository(self):
+        self.assertTrue(harness.parser_sources())
+
+
 if __name__ == '__main__':
     unittest.main()

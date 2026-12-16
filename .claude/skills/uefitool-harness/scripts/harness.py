@@ -1852,10 +1852,21 @@ def format_sources():
     return folder_sources(REPO, 'formats')
 
 
-def parser_sources():
-    """The sources that parse: those named so in common/, the brute-force search and the format folders"""
-    return sorted(os.path.join('common', f) for f in os.listdir(os.path.join(REPO, 'common'))
-                  if f.endswith('parser.cpp') or f == 'ffsbruteforce.cpp') + format_sources()
+# The parser's own sources in common/, besides the format folders. The brute-force search is apart, as only
+# brute-force mode runs it
+PARSER_SOURCES = ('addresses.cpp', 'ffsparser.cpp', 'nvramparser.cpp', 'parsercontext.cpp', 'protectedranges.cpp',
+                  'rawarea.cpp')
+BRUTE_FORCE_SOURCE = 'common/ffsbruteforce.cpp'
+
+
+def parser_sources(repo=REPO):
+    """The sources that parse: the parser's own in common/, the brute-force search and the format folders. A listed
+    file that is gone stops it, as it would drop out of every report without a word"""
+    own = [os.path.join('common', f) for f in PARSER_SOURCES] + [BRUTE_FORCE_SOURCE]
+    missing = [f for f in own if not os.path.exists(os.path.join(repo, f))]
+    if missing:
+        sys.exit('parser sources not found, update PARSER_SOURCES: ' + ', '.join(missing))
+    return sorted(own) + folder_sources(repo, 'formats')
 
 
 def cmd_coverage(a):
@@ -1874,7 +1885,7 @@ def cmd_coverage(a):
         merged[s] = os.path.join(a.out, s + '.profdata')
         coverage.merge(profdata, os.path.join(a.out, s), merged[s])
         print('%-11s profiled%s' % (s, ', timed out: ' + ', '.join(slow) if slow else ''))
-    sources = a.sources or [s for s in parser_sources() if a.brute_force or not s.endswith('/ffsbruteforce.cpp')]
+    sources = a.sources or [s for s in parser_sources() if a.brute_force or s != BRUTE_FORCE_SOURCE]
     report = []
     for src in sources:
         path = os.path.join(REPO, src)
