@@ -26,6 +26,9 @@ struct ParserContext;
 // while real AMD items are at most 7 levels deep, so directories and AMD items stop at 16 levels
 #define AMD_MAX_NESTING_LEVEL 16
 
+// Four bytes of erased flash, which a pointer, a cookie or a checksum that is unused holds
+#define AMD_ERASED_DWORD 0xFFFFFFFF
+
 #include <set>
 #include <utility>
 #include <vector>

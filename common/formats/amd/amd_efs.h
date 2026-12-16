@@ -16,6 +16,7 @@
 #define AMD_EFS_H
 
 #include "../../basetypes.h"
+#include "../../iteminfo.h"
 #include "../../treemodel.h"
 #include "../../ubytearray.h"
 #include "amd_image.h"
@@ -23,14 +24,63 @@
 
 struct ParserContext;
 
+// Make sure we use right packing rules
+#pragma pack(push, 1)
+
+#define AMD_EMBEDDED_FIRMWARE_SIGNATURE 0x55AA55AA
+// The first place a structure is looked for, and the size of a copy of it that a PSP directory entry holds
+#define AMD_EMBEDDED_FIRMWARE_OFFSET    0x20000
+#define AMD_EMBEDDED_FIRMWARE_COPY_SIZE 0x1000
+
+// The embedded firmware structure, where the PSP starts. The SPI settings of each processor family lie in its
+// reserved fields, from AMD_EFS_SPI_SETTINGS_OFFSET on
+typedef struct AMD_EMBEDDED_FIRMWARE_ {
+    UINT32 Signature;        // 0x55AA55AA
+    UINT32 IMC_Firmware;     // Pointer to IMC blob
+    UINT32 GEC_Firmware;     // Pointer to GEC blob
+    UINT32 xHCI_Firmware;    // Pointer to xHCI blob
+    UINT32 PSP_Directory;    // Use NewPSP_Directory when 0 or erased
+    UINT32 NewPSP_Directory; // Could be upper 32-bit of PSP_Directory
+    UINT32 BIOS0_Entry;      // Unused?
+    UINT32 BIOS1_Entry;      // Used by EFS1.0
+    // Might be a BIOS directory or Combo directory table
+    UINT32 BIOS2_Entry;    // Unused?
+    UINT32 EFS_Generation; // only used after RAVEN/PICASSO
+    // EFS 1.0
+    //  PLATFORM_CARRIZO      15h (60-6fh)  10220B00h
+    //  PLATFORM_STONEYRIDGE  15h (60-6fh)  10220B00h
+    //  PLATFORM_RAVEN        17h (00-0fh)  BC0A0000h
+    //  PLATFORM_PICASSO      17h (10-2fh)  BC0A0000h
+    // EFS 2.0
+    //  PLATFORM_RENOIR       17h (10-1fh)  BC0C0000h
+    //  PLATFORM_LUCIENNE     17h (60-6fh)  BC0C0000h
+    //  PLATFORM_CEZANNE      19h (50-5fh)  BC0C0140h
+    //  PLATFORM_MENDOCINO    17h (A0-Afh)  BC0D0900h
+    //  PLATFORM_PHOENIX      19h (70-7fh)  BC0D0400h
+    //  PLATFORM_GLINDA       17h
+    //  PLATFORM_GENOA        19h           BC0C0111h
+    //  PLATFORM_FAEGAN       19h           BC0E1000h
+    UINT32 BIOS3_Entry; // only used when not using A/B recovery
+    // Might be a BIOS directory or Combo directory table
+    UINT32 BackupPSP_Directory;
+    UINT32 Promontory_Firmware;
+    UINT32 Reserved_1[7];
+} AMD_EMBEDDED_FIRMWARE;
+
+// Restore previous packing rules
+#pragma pack(pop)
+
+// The SPI settings of the processor families follow the pointers
+#define AMD_EFS_SPI_SETTINGS_OFFSET 0x40
+
 // AMD embedded firmware structure, to add to the tree once the files of its directories are added
-typedef struct AMD_EFS_ITEM_ {
+struct AmdEfsItem {
     UINT32 offset;
     UINT32 endOffset;
     UINT64 maxPspOffset;
     UString strippedBy; // The directory table inside the structure that ends it, if there is one
-    UString pointers;   // Its firmware and directory pointers as info text, a line each
-} AMD_EFS_ITEM;
+    ItemInfo pointers;  // Its firmware and directory pointers, a line each
+};
 
 // The offsets in the flash where an embedded firmware structure may be
 extern const UINT32 amdEfsOffsets[8];
@@ -38,9 +88,9 @@ extern const UINT32 amdEfsOffsets[8];
 bool amdEfsMayPointToDirectory(const UByteArray & image, const UINT32 start, const UINT32 span,
                                const UINT32 efsOffset, const bool validChecksum = false);
 USTATUS pspParseEFSDirectories(ParserContext & context, const UByteArray & amdImage, const UINT32 offset,
-                               const UModelIndex & parent, UModelIndex & index, AMD_EFS_ITEM & efs,
+                               const UModelIndex & parent, UModelIndex & index, AmdEfsItem & efs,
                                const bool probe = false);
-void pspAddEFSTable(ParserContext & context, const UByteArray & amdImage, const AMD_EFS_ITEM & efs,
+void pspAddEFSTable(ParserContext & context, const UByteArray & amdImage, const AmdEfsItem & efs,
                     const UModelIndex & index);
 USTATUS pspParseEFStructure(ParserContext & context, const UByteArray & amdImage, const UINT32 offset,
                             const UModelIndex & parent, UModelIndex & index);

@@ -21,6 +21,7 @@
 
 #include "acpi.h"
 #include "bytereader.h"
+#include "formats/amd/amd_efs.h"
 #include "formats/amd/amd_psp_directory.h"
 #include "formats/intel/intel_flash_descriptor.h"
 #include "ffs.h"

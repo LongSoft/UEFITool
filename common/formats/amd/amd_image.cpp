@@ -315,7 +315,7 @@ USTATUS parseAMDImage(ParserContext & context, const UByteArray & amdImage, cons
         context.imageState.amd.outOfRange = 0;
         context.imageState.amd.probedDirectories.clear();
         context.imageState.amd.files.clear();
-        AMD_EFS_ITEM efs = AMD_EFS_ITEM();
+        AmdEfsItem efs = AmdEfsItem();
         return U_SUCCESS
             == pspParseEFSDirectories(context, amdImage.mid(start, span), efsOffset, UModelIndex(), efsIndex, efs,
                                       true);
@@ -438,10 +438,10 @@ USTATUS parseAMDImage(ParserContext & context, const UByteArray & amdImage, cons
         findAmdVolumes(context, bankImage, bankIndex);
         context.imageState.amd.deferredFiles.clear();
         context.imageState.amd.files.clear();
-        std::vector<AMD_EFS_ITEM> parsedStructures;
+        std::vector<AmdEfsItem> parsedStructures;
         for (size_t k = 0; k < roms[i].efs.size(); k++) {
             const UINT32 efsOffset = roms[i].efs[k] - roms[i].start;
-            AMD_EFS_ITEM efs = AMD_EFS_ITEM();
+            AmdEfsItem efs = AmdEfsItem();
             if (U_SUCCESS == pspParseEFSDirectories(context, bankImage, efsOffset, bankIndex, efsIndex, efs)) {
                 parsedStructures.push_back(efs);
             }

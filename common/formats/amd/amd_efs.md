@@ -3,9 +3,8 @@
 The embedded firmware structure (EFS, also called the firmware entry table) is where the PSP starts: it points to
 the PSP and BIOS directories of each processor family the flash serves, and to firmware of the chipset.
 
-- **Code:** `amd_efs.h` has the structure as the parser keeps it, `amd_efs.cpp` the parser and the offsets the
-  structure may lie at, `amd_efs_tests.cpp` the tests. The structure in the image is with the directories in
-  `amd_psp_directory.h`.
+- **Code:** `amd_efs.h` has the structure, `amd_efs.cpp` the parser and the offsets the structure may lie at,
+  `amd_efs_tests.cpp` the tests.
 - **Items:** a `DirectoryTable` of subtype `FirmwareEntryTable`. A copy in a backup file gets an `Image` of its
   own around it.
 

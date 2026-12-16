@@ -42,7 +42,7 @@ static bool isAmdSlotHeader(const UByteArray & amdImage, const UINT32 offset)
     const UINT32 checksumOffset =
         offsetof(AMD_ISH_DIRECTORY_TABLE, Checksum) + sizeof(AMD_ISH_DIRECTORY_TABLE::Checksum);
     // Erased bytes and zeros have the checksum FFFFFFFFh, the value an erased checksum field holds too
-    return tbl.Checksum != 0xFFFFFFFF
+    return tbl.Checksum != AMD_ERASED_DWORD
         && fletcher32(amdImage.mid(offset + checksumOffset, sizeof(AMD_ISH_DIRECTORY_TABLE) - checksumOffset))
         == tbl.Checksum;
 }
@@ -51,14 +51,15 @@ static bool isAmdSlotHeader(const UByteArray & amdImage, const UINT32 offset)
 static bool isBlankCookie(const UByteArray & amdImage, const UINT32 offset)
 {
     UINT32 cookie = 0;
-    return ByteReader(amdImage).read(offset, cookie) && (cookie == 0 || cookie == 0xFFFFFFFF);
+    return ByteReader(amdImage).read(offset, cookie) && (cookie == 0 || cookie == AMD_ERASED_DWORD);
 }
 
-// A pointer of the embedded firmware structure as a line of its info, with the offset it leads to
-static UString efsPointerInfo(const UString & name, const UINT32 pointer, const UINT32 offset, const bool found)
+// Adds a pointer of the embedded firmware structure as a line of its info, with the offset it leads to
+static void addEfsPointer(ItemInfo & info, const UString & name, const UINT32 pointer, const UINT32 offset,
+                          const bool found)
 {
     UString value = usprintf("%08Xh, ", pointer);
-    if (pointer == 0 || pointer == 0xFFFFFFFF)
+    if (pointer == 0 || pointer == AMD_ERASED_DWORD)
         value += UString("not provided");
     else if (offset == UINT32_MAX)
         value += UString("outside of the image");
@@ -67,9 +68,7 @@ static UString efsPointerInfo(const UString & name, const UINT32 pointer, const 
     else
         value += usprintf("offset %Xh", offset);
     const UString label = name + UString(" pointer");
-    ItemInfo info;
     info.phrases(label.toLocal8Bit(), value);
-    return info.toString();
 }
 
 // The probe of an embedded firmware structure at efsOffset of a ROM of span bytes at start succeeds only when one
@@ -98,8 +97,10 @@ bool amdEfsMayPointToDirectory(const UByteArray & image, const UINT32 start, con
         UINT32 cookie = 0;
         if (directory % 16 || directory + sizeof(UINT32) > span || !reader.read((UINT64)start + directory, cookie))
             continue;
-        if (validChecksum ? pspDirectoryChecksumValid(image, (UINT32)(start + directory))
-                          : isAmdDirectoryCookie(cookie))
+        bool directoryThere = isAmdDirectoryCookie(cookie);
+        if (validChecksum)
+            directoryThere = pspDirectoryChecksumValid(image, (UINT32)(start + directory));
+        if (directoryThere)
             return true;
     }
     return false;
@@ -108,8 +109,7 @@ bool amdEfsMayPointToDirectory(const UByteArray & image, const UINT32 start, con
 // Parses the directories an embedded firmware structure points to. Their files are only listed, because files of
 // one structure can cover directories of another one in the same ROM
 USTATUS pspParseEFSDirectories(ParserContext & context, const UByteArray & amdImage, const UINT32 offset,
-                               const UModelIndex & parent, UModelIndex & index, AMD_EFS_ITEM & efs,
-                               const bool probe)
+                               const UModelIndex & parent, UModelIndex & index, AmdEfsItem & efs, const bool probe)
 {
     TreeModel* model = context.model;
     if ((UINT64)offset + offsetof(AMD_EMBEDDED_FIRMWARE, PSP_Directory) > (UINT64)amdImage.size())
@@ -139,7 +139,7 @@ USTATUS pspParseEFSDirectories(ParserContext & context, const UByteArray & amdIm
 
     // Get some info about root firmwares
     USTATUS result;
-    struct ptrList {
+    struct EfsPointer {
         const char* name;
         const UINT32 ptrOffs;
     };
@@ -164,15 +164,15 @@ USTATUS pspParseEFSDirectories(ParserContext & context, const UByteArray & amdIm
                 return result;
         }
 
-        const struct ptrList firmwares[] = { { "IMC", offsetof(AMD_EMBEDDED_FIRMWARE, IMC_Firmware) },
-                                             { "GEC", offsetof(AMD_EMBEDDED_FIRMWARE, GEC_Firmware) },
-                                             { "xHCI", offsetof(AMD_EMBEDDED_FIRMWARE, xHCI_Firmware) } };
+        const EfsPointer firmwares[] = { { "IMC", offsetof(AMD_EMBEDDED_FIRMWARE, IMC_Firmware) },
+                                         { "GEC", offsetof(AMD_EMBEDDED_FIRMWARE, GEC_Firmware) },
+                                         { "xHCI", offsetof(AMD_EMBEDDED_FIRMWARE, xHCI_Firmware) } };
         for (const auto & fw : firmwares) {
             const UINT32 fwPtrOffs = fw.ptrOffs + offset;
             UINT32 fwPtr = 0;
             (void)reader.read(fwPtrOffs, fwPtr);
             const UINT32 fwOffs = pspDirectoryOffset(context, amdImage, fwPtr);
-            efs.pointers += efsPointerInfo(UString(fw.name) + UString(" firmware"), fwPtr, fwOffs, true);
+            addEfsPointer(efs.pointers, UString(fw.name) + UString(" firmware"), fwPtr, fwOffs, true);
         }
     }
 
@@ -187,53 +187,53 @@ USTATUS pspParseEFSDirectories(ParserContext & context, const UByteArray & amdIm
 
     // At least, one PSP directory is mandatory (but on very ancient platforms
     // FET can be without any PSP or BIOS dirs, only firmwares)
-    const struct ptrList pspDirs[] = { { "PSP", offsetof(AMD_EMBEDDED_FIRMWARE, PSP_Directory) },
-                                       { "New PSP", offsetof(AMD_EMBEDDED_FIRMWARE, NewPSP_Directory) },
-                                       { "Backup PSP", offsetof(AMD_EMBEDDED_FIRMWARE, BackupPSP_Directory) } };
+    const EfsPointer pspDirs[] = { { "PSP", offsetof(AMD_EMBEDDED_FIRMWARE, PSP_Directory) },
+                                   { "New PSP", offsetof(AMD_EMBEDDED_FIRMWARE, NewPSP_Directory) },
+                                   { "Backup PSP", offsetof(AMD_EMBEDDED_FIRMWARE, BackupPSP_Directory) } };
     for (const auto & dir : pspDirs) {
         const UINT32 dirPtrOffs = dir.ptrOffs + offset;
-        if (dirPtrOffs < endOffset) {
-            result = U_INVALID_PARAMETER;
-            UINT32 dirPtr = 0;
-            (void)reader.read(dirPtrOffs, dirPtr);
-            // A pointer of 0 or FFFFFFFFh is unused
-            if (dirPtr == 0 || dirPtr == 0xFFFFFFFF) {
-                efs.pointers += efsPointerInfo(UString(dir.name) + UString(" directory"), dirPtr, 0, false);
-                continue;
+        if (dirPtrOffs >= endOffset)
+            continue;
+        result = U_INVALID_PARAMETER;
+        UINT32 dirPtr = 0;
+        (void)reader.read(dirPtrOffs, dirPtr);
+        // A pointer of 0 or FFFFFFFFh is unused
+        if (dirPtr == 0 || dirPtr == AMD_ERASED_DWORD) {
+            addEfsPointer(efs.pointers, UString(dir.name) + UString(" directory"), dirPtr, 0, false);
+            continue;
+        }
+        const UINT32 dirOffs = pspDirectoryOffset(context, amdImage, dirPtr);
+        // The backup pointer of an A/B recovery layout leads to the ISH table of a slot, which has no cookie
+        const bool backupPointer =
+            dir.ptrOffs == offsetof(AMD_EMBEDDED_FIRMWARE, BackupPSP_Directory) && dirOffs < UINT32_MAX;
+        UINT32 cookie = 0;
+        const bool directoryThere = reader.read(dirOffs, cookie) && isAmdDirectoryCookie(cookie);
+        const bool slotHeader = backupPointer && !directoryThere && isAmdSlotHeader(amdImage, dirOffs);
+        if (slotHeader)
+            result = pspParseISHDirectory(context, amdImage, dirOffs, index, childIndex, probe);
+        else if (dirOffs < UINT32_MAX)
+            result =
+                pspParseDirectory(context, amdImage, dirOffs, Subtypes::AnyDirectory, index, childIndex, probe);
+        addEfsPointer(efs.pointers, UString(dir.name) + UString(" directory"), dirPtr, dirOffs,
+                      result == U_SUCCESS);
+        if (result == U_SUCCESS) {
+            if (dirOffs > offset && dirOffs < endOffset) {
+                fetStrippedBy = usprintf("%s directory table at offset %Xh", dir.name, dirOffs);
+                endOffset = dirOffs;
             }
-            const UINT32 dirOffs = pspDirectoryOffset(context, amdImage, dirPtr);
-            // The backup pointer of an A/B recovery layout leads to the ISH table of a slot, which has no cookie
-            UINT32 cookie = 0;
-            const bool slotHeader = dir.ptrOffs == offsetof(AMD_EMBEDDED_FIRMWARE, BackupPSP_Directory)
-                && dirOffs < UINT32_MAX
-                && !(reader.read(dirOffs, cookie) && isAmdDirectoryCookie(cookie))
-                && isAmdSlotHeader(amdImage, dirOffs);
-            if (slotHeader)
-                result = pspParseISHDirectory(context, amdImage, dirOffs, index, childIndex, probe);
-            else if (dirOffs < UINT32_MAX)
-                result = pspParseDirectory(context, amdImage, dirOffs, Subtypes::AnyDirectory, index, childIndex,
-                                           probe);
-            efs.pointers +=
-                efsPointerInfo(UString(dir.name) + UString(" directory"), dirPtr, dirOffs, result == U_SUCCESS);
-            if (result == U_SUCCESS) {
-                if (dirOffs > offset && dirOffs < endOffset) {
-                    fetStrippedBy = usprintf("%s directory table at offset %Xh", dir.name, dirOffs);
-                    endOffset = dirOffs;
-                }
-                if (!probe) {
-                    model->setText(childIndex, usprintf("FET %s", dir.name));
-                    model->addInfoLine(childIndex, usprintf("FET pointer: %s", dir.name));
-                    if (!slotHeader)
-                        fetDirectories.push_back(std::make_pair(dirOffs, UString(dir.name)));
-                }
-                foundDirs++;
+            if (!probe) {
+                model->setText(childIndex, usprintf("FET %s", dir.name));
+                model->addInfoLine(childIndex, usprintf("FET pointer: %s", dir.name));
+                if (!slotHeader)
+                    fetDirectories.push_back(std::make_pair(dirOffs, UString(dir.name)));
             }
-            else {
-                if (!probe && !isBlankCookie(amdImage, dirOffs))
-                    context.msgError(AmdImageMessages::PspDirectoryInvalid,
-                                     usprintf("%s directory table is invalid (%08Xh)", dir.name, dirPtr), index);
-                overall = result;
-            }
+            foundDirs++;
+        }
+        else {
+            if (!probe && !isBlankCookie(amdImage, dirOffs))
+                context.msgError(AmdImageMessages::PspDirectoryInvalid,
+                                 usprintf("%s directory table is invalid (%08Xh)", dir.name, dirPtr), index);
+            overall = result;
         }
     }
     if (foundDirs == 0)
@@ -241,43 +241,43 @@ USTATUS pspParseEFSDirectories(ParserContext & context, const UByteArray & amdIm
 
     // BIOS directories is not mandatory for some ancient platforms, only count found dirs for now
     foundDirs = 0;
-    const struct ptrList biosDirs[] = { { "BIOS0", offsetof(AMD_EMBEDDED_FIRMWARE, BIOS0_Entry) },
-                                        { "BIOS1", offsetof(AMD_EMBEDDED_FIRMWARE, BIOS1_Entry) },
-                                        { "BIOS2", offsetof(AMD_EMBEDDED_FIRMWARE, BIOS2_Entry) },
-                                        { "BIOS3", offsetof(AMD_EMBEDDED_FIRMWARE, BIOS3_Entry) } };
+    const EfsPointer biosDirs[] = { { "BIOS0", offsetof(AMD_EMBEDDED_FIRMWARE, BIOS0_Entry) },
+                                    { "BIOS1", offsetof(AMD_EMBEDDED_FIRMWARE, BIOS1_Entry) },
+                                    { "BIOS2", offsetof(AMD_EMBEDDED_FIRMWARE, BIOS2_Entry) },
+                                    { "BIOS3", offsetof(AMD_EMBEDDED_FIRMWARE, BIOS3_Entry) } };
     for (const auto & dir : biosDirs) {
         const UINT32 dirPtrOffs = dir.ptrOffs + offset;
-        if (dirPtrOffs < endOffset) {
-            result = U_INVALID_PARAMETER;
-            UINT32 dirPtr = 0;
-            (void)reader.read(dirPtrOffs, dirPtr);
-            if (dirPtr == 0 || dirPtr == 0xFFFFFFFF) {
-                efs.pointers += efsPointerInfo(UString(dir.name) + UString(" directory"), dirPtr, 0, false);
-                continue;
+        if (dirPtrOffs >= endOffset)
+            continue;
+        result = U_INVALID_PARAMETER;
+        UINT32 dirPtr = 0;
+        (void)reader.read(dirPtrOffs, dirPtr);
+        if (dirPtr == 0 || dirPtr == AMD_ERASED_DWORD) {
+            addEfsPointer(efs.pointers, UString(dir.name) + UString(" directory"), dirPtr, 0, false);
+            continue;
+        }
+        const UINT32 dirOffs = pspDirectoryOffset(context, amdImage, dirPtr);
+        if (dirOffs < UINT32_MAX)
+            result =
+                pspParseDirectory(context, amdImage, dirOffs, Subtypes::AnyDirectory, index, childIndex, probe);
+        addEfsPointer(efs.pointers, UString(dir.name) + UString(" directory"), dirPtr, dirOffs,
+                      result == U_SUCCESS);
+        if (result == U_SUCCESS) {
+            if (dirOffs > offset && dirOffs < endOffset) {
+                fetStrippedBy = usprintf("%s directory table at offset %Xh", dir.name, dirOffs);
+                endOffset = dirOffs;
             }
-            const UINT32 dirOffs = pspDirectoryOffset(context, amdImage, dirPtr);
-            if (dirOffs < UINT32_MAX)
-                result = pspParseDirectory(context, amdImage, dirOffs, Subtypes::AnyDirectory, index, childIndex,
-                                           probe);
-            efs.pointers +=
-                efsPointerInfo(UString(dir.name) + UString(" directory"), dirPtr, dirOffs, result == U_SUCCESS);
-            if (result == U_SUCCESS) {
-                if (dirOffs > offset && dirOffs < endOffset) {
-                    fetStrippedBy = usprintf("%s directory table at offset %Xh", dir.name, dirOffs);
-                    endOffset = dirOffs;
-                }
-                if (!probe) {
-                    model->setText(childIndex, usprintf("FET %s", dir.name));
-                    model->addInfoLine(childIndex, usprintf("FET pointer: %s", dir.name));
-                    fetDirectories.push_back(std::make_pair(dirOffs, UString(dir.name)));
-                }
-                foundDirs++;
+            if (!probe) {
+                model->setText(childIndex, usprintf("FET %s", dir.name));
+                model->addInfoLine(childIndex, usprintf("FET pointer: %s", dir.name));
+                fetDirectories.push_back(std::make_pair(dirOffs, UString(dir.name)));
             }
-            else {
-                if (!probe && !isBlankCookie(amdImage, dirOffs))
-                    context.msgError(AmdImageMessages::BiosDirectoryInvalid,
-                                     usprintf("%s directory table is invalid (%08Xh)", dir.name, dirPtr), index);
-            }
+            foundDirs++;
+        }
+        else {
+            if (!probe && !isBlankCookie(amdImage, dirOffs))
+                context.msgError(AmdImageMessages::BiosDirectoryInvalid,
+                                 usprintf("%s directory table is invalid (%08Xh)", dir.name, dirPtr), index);
         }
     }
 
@@ -295,41 +295,41 @@ USTATUS pspParseEFSDirectories(ParserContext & context, const UByteArray & amdIm
 }
 
 // Adds the item of an embedded firmware structure whose directories are parsed
-void pspAddEFSTable(ParserContext & context, const UByteArray & amdImage, const AMD_EFS_ITEM & efs,
+void pspAddEFSTable(ParserContext & context, const UByteArray & amdImage, const AmdEfsItem & efs,
                     const UModelIndex & index)
 {
     const UINT32 fetHdrSize = sizeof(AMD_EMBEDDED_FIRMWARE::Signature);
     const UINT32 fetFullSize = sizeof(AMD_EMBEDDED_FIRMWARE);
-    const UINT32 fetSpiSettingsOffset = 0x40;
     const UINT32 offset = efs.offset;
     const UINT32 fetSize = efs.endOffset - offset;
-    UString fetInfo;
+    ItemInfo info;
     UINT32 efsGeneration = 0;
-    if (fetSize >= offsetof(AMD_EMBEDDED_FIRMWARE, BIOS3_Entry)
-        && ByteReader(amdImage).read(offset + offsetof(AMD_EMBEDDED_FIRMWARE, EFS_Generation), efsGeneration))
-        fetInfo += usprintf("EFS generation: %Xh\n", efsGeneration);
+    const bool generationThere = fetSize >= offsetof(AMD_EMBEDDED_FIRMWARE, BIOS3_Entry)
+        && ByteReader(amdImage).read(offset + offsetof(AMD_EMBEDDED_FIRMWARE, EFS_Generation), efsGeneration);
+    if (generationThere)
+        info.hex("EFS generation", efsGeneration);
     else
-        fetInfo += "EFS generation: not present\n";
-    fetInfo += efs.pointers;
-    fetInfo += usprintf("Maximum PSP offset: %" PRIX64 "h\n", efs.maxPspOffset - 1);
+        info.text("EFS generation", UString("not present"));
+    info.add(efs.pointers);
+    info.hex("Maximum PSP offset", efs.maxPspOffset - 1);
     if (fetSize < fetFullSize && !efs.strippedBy.isEmpty())
-        fetInfo += "Stripped by " + efs.strippedBy + "\n";
-    if (fetSize > fetSpiSettingsOffset) {
-        fetInfo += "SPI settings:";
-        for (UINT32 i = fetSpiSettingsOffset; i < fetSize; i++)
-            fetInfo += usprintf(" %02X", (UINT8)amdImage.at(offset + i));
-        fetInfo += "\n";
+        info.text("Stripped by", efs.strippedBy);
+    if (fetSize > AMD_EFS_SPI_SETTINGS_OFFSET) {
+        UString settings;
+        for (UINT32 i = AMD_EFS_SPI_SETTINGS_OFFSET; i < fetSize; i++)
+            settings += usprintf(" %02X", (UINT8)amdImage.at(offset + i));
+        info.text("SPI settings", settings.mid(1));
     }
     UModelIndex childIndex;
     insertByRange(context, offset, Types::DirectoryTable, Subtypes::FirmwareEntryTable, "Firmware entry table",
-                  UString(), fetInfo, fetHdrSize, fetSize - fetHdrSize, 0, index, childIndex);
+                  UString(), info.toString(), fetHdrSize, fetSize - fetHdrSize, 0, index, childIndex);
 }
 
 // Parses an embedded firmware structure with its directories and their files
 USTATUS pspParseEFStructure(ParserContext & context, const UByteArray & amdImage, const UINT32 offset,
                             const UModelIndex & parent, UModelIndex & index)
 {
-    AMD_EFS_ITEM efs = AMD_EFS_ITEM();
+    AmdEfsItem efs = AmdEfsItem();
     context.imageState.amd.files.clear();
     const USTATUS result = pspParseEFSDirectories(context, amdImage, offset, parent, index, efs);
     if (result != U_SUCCESS)
@@ -352,6 +352,6 @@ bool amdRomAt(ParserContext & context, const UByteArray & image, const UINT32 ef
     context.imageState.amd.probedDirectories.clear();
     context.imageState.amd.files.clear();
     UModelIndex efsIndex;
-    AMD_EFS_ITEM efs = AMD_EFS_ITEM();
+    AmdEfsItem efs = AmdEfsItem();
     return pspParseEFSDirectories(context, image, efsOffset, UModelIndex(), efsIndex, efs, true) == U_SUCCESS;
 }

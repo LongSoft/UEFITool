@@ -24,6 +24,7 @@
 #include "../../common/acpi.h"
 #include "../../common/compression/tiano.h"
 #include "../../common/bytereader.h"
+#include "../../common/formats/amd/amd_efs.h"
 #include "../../common/formats/amd/amd_psp_directory.h"
 #include "../../common/formats/intel/intel_flash_descriptor.h"
 #include "../../common/crypto/sha2.h"

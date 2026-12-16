@@ -27,7 +27,6 @@ struct ParserContext;
 #pragma pack(push, 1)
 
 // AMD signatures
-#define AMD_EMBEDDED_FIRMWARE_SIGNATURE          0x55AA55AA
 #define AMD_PSP_DIRECTORY_HEADER_SIGNATURE       0x50535024 // "$PSP"
 #define AMD_PSPL2_DIRECTORY_HEADER_SIGNATURE     0x324C5024 // "$PL2"
 #define AMD_BIOS_HEADER_SIGNATURE                0x44484224 // "$BHD"
@@ -45,8 +44,6 @@ struct ParserContext;
 #define AMD_PSP_SIGNATURE_SIZE_RSA2048 0x100
 #define AMD_PSP_SIGNATURE_SIZE_RSA4096 0x200
 
-#define AMD_EMBEDDED_FIRMWARE_OFFSET    0x20000
-#define AMD_EMBEDDED_FIRMWARE_COPY_SIZE 0x1000
 #define AMD_DIRECTORY_ALIGNMENT         0x1000
 
 typedef enum AMD_ADDR_MODE_ {
@@ -266,40 +263,6 @@ typedef enum AMD_BIOS_TYPE_ {
     // No name is known for this type; an entry holding a video BIOS is named after it
     AMD_BIOS_TYPE_99 = 0x99,
 } AMD_BIOS_TYPE;
-
-// Embedded firmware descriptor
-typedef struct AMD_EMBEDDED_FIRMWARE_ {
-    UINT32 Signature;        // 0x55AA55AA
-    UINT32 IMC_Firmware;     // Pointer to IMC blob
-    UINT32 GEC_Firmware;     // Pointer to GEC blob
-    UINT32 xHCI_Firmware;    // Pointer to xHCI blob
-    UINT32 PSP_Directory;    // Use NewPSP_Directory when 0 or AMD_INVALID_SIZE
-    UINT32 NewPSP_Directory; // Could be upper 32-bit of PSP_Directory
-    UINT32 BIOS0_Entry;      // Unused?
-    UINT32 BIOS1_Entry;      // Used by EFS1.0
-    // Might be a BIOS directory or Combo directory table
-    UINT32 BIOS2_Entry;    // Unused?
-    UINT32 EFS_Generation; // only used after RAVEN/PICASSO
-    // EFS 1.0
-    //  PLATFORM_CARRIZO      15h (60-6fh)  10220B00h
-    //  PLATFORM_STONEYRIDGE  15h (60-6fh)  10220B00h
-    //  PLATFORM_RAVEN        17h (00-0fh)  BC0A0000h
-    //  PLATFORM_PICASSO      17h (10-2fh)  BC0A0000h
-    // EFS 2.0
-    //  PLATFORM_RENOIR       17h (10-1fh)  BC0C0000h
-    //  PLATFORM_LUCIENNE     17h (60-6fh)  BC0C0000h
-    //  PLATFORM_CEZANNE      19h (50-5fh)  BC0C0140h
-    //  PLATFORM_MENDOCINO    17h (A0-Afh)  BC0D0900h
-    //  PLATFORM_PHOENIX      19h (70-7fh)  BC0D0400h
-    //  PLATFORM_GLINDA       17h
-    //  PLATFORM_GENOA        19h           BC0C0111h
-    //  PLATFORM_FAEGAN       19h           BC0E1000h
-    UINT32 BIOS3_Entry; // only used when not using A/B recovery
-    // Might be a BIOS directory or Combo directory table
-    UINT32 BackupPSP_Directory;
-    UINT32 Promontory_Firmware;
-    UINT32 Reserved_1[7];
-} AMD_EMBEDDED_FIRMWARE;
 
 // clang-format off
 #define AMD_ADDITIONAL_INFO_V0_DEF \

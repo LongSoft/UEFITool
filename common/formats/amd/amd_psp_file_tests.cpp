@@ -28,6 +28,7 @@
 #include "../../ffs.h"
 #include "../../ffsparser.h"
 #include "../../ffsreport.h"
+#include "../../formats/amd/amd_efs.h"
 #include "../../formats/amd/amd_psp_directory.h"
 #include "../../formats/intel/intel_cse_extension.h"
 #include "../../formats/intel/intel_fit.h"

@@ -18,6 +18,7 @@
 
 #include "../../common/bytereader.h"
 #include "../../common/crypto/sha2.h"
+#include "../../common/formats/amd/amd_efs.h"
 #include "../../common/formats/amd/amd_psp_directory.h"
 #include "../../common/formats/intel/intel_flash_descriptor.h"
 #include "../../common/ffs.h"

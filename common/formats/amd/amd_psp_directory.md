@@ -3,7 +3,7 @@
 The PSP finds its firmware, and the BIOS its parts, through directories: tables of entries, each with a type and
 the place and size of a file or a value.
 
-- **Code:** `amd_psp_directory.h` has the structures of the embedded firmware structure and of all directories,
+- **Code:** `amd_psp_directory.h` has the structures of all directories,
   `amd_psp_directory.cpp` the parsers and the names of entry types, `amd_psp_directory_tests.cpp` the tests.
 - **Items:** a `DirectoryTable` for each directory, of subtype `PSPDirectory`, `BIOSDirectory`,
   `ComboDirectory` or `ISHDirectory`, with a `DirectoryTableEntry` for each entry, and the region a directory

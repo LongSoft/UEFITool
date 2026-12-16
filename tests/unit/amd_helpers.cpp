@@ -19,6 +19,7 @@
 #include <vector>
 
 #include "../../common/ffs.h"
+#include "../../common/formats/amd/amd_efs.h"
 #include "../../common/formats/amd/amd_psp_directory.h"
 #include "../../common/formats/amd/amd_psp_file.h"
 #include "../../common/third-party/zlib/zlib.h"
