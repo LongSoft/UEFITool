@@ -79,6 +79,7 @@ The GUI shows the level and the number, and a double click leads to the item.
 | SONY | Sony pictures | [sony_picture.md](formats/sony/sony_picture.md) |
 | FUJ | Fujitsu's packed data | [fujitsu_packed.md](formats/fujitsu/fujitsu_packed.md) |
 | PIC | Pictures | [pictures.md](formats/misc/pictures.md) |
+| ABS | Absolute's packed agent | [absolute_agent.md](formats/absolute/absolute_agent.md) |
 | CTRL | Firmware of controllers | below |
 | MCHP | Manifests of Microchip controllers | [microchip_manifest.md](formats/controllers/microchip_manifest.md) |
 

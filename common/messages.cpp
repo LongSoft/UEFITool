@@ -75,6 +75,7 @@ static const MessageFormatLetters messageFormatLetters[] = {
     { MessageFormats::Microchip, "MCHP" },
     { MessageFormats::Pcd, "PCD" },
     { MessageFormats::Picture, "PIC" },
+    { MessageFormats::Absolute, "ABS" },
 };
 
 UString messageNumberToUString(const UINT32 number)

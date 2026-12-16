@@ -221,6 +221,8 @@ enum ItemTypes {
     // The $IMD image directory of server flash without a PCH, and a record of it
     ImdDirectory,
     ImdRecord,
+    // The packed Windows agent of Absolute's anti-theft service
+    AbsoluteAgent,
 };
 }
 

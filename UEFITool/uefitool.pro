@@ -47,6 +47,7 @@ HEADERS += uefitool.h \
  ../common/amdimagestate.h \
  ../common/parsercontext.h \
  ../common/formats/formats.h \
+ ../common/formats/absolute/absolute_agent.h \
  ../common/formats/amd/amd_chipset_firmware.h \
  ../common/formats/ami/ami_firmware_id.h \
  ../common/formats/ami/ami_hash_file.h \
@@ -208,6 +209,7 @@ SOURCES += uefitool_main.cpp \
  ../common/iteminfo.cpp \
  ../common/parsercontext.cpp \
  ../common/formats/formats.cpp \
+ ../common/formats/absolute/absolute_agent.cpp \
  ../common/formats/amd/amd_chipset_firmware.cpp \
  ../common/formats/ami/ami_firmware_id.cpp \
  ../common/formats/ami/ami_hash_file.cpp \

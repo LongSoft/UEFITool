@@ -91,6 +91,7 @@ enum MessageFormat {
     Microchip = 54 * MESSAGES_PER_FORMAT,
     Pcd = 55 * MESSAGES_PER_FORMAT,
     Picture = 56 * MESSAGES_PER_FORMAT,
+    Absolute = 57 * MESSAGES_PER_FORMAT,
 };
 }
 

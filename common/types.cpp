@@ -136,6 +136,7 @@ UString itemTypeToUString(const UINT8 type)
         case Types::PowerUnitFirmware:          return UString("Power unit firmware");
         case Types::ImdDirectory:               return UString("IMD directory");
         case Types::ImdRecord:                  return UString("IMD record");
+        case Types::AbsoluteAgent:              return UString("Absolute agent");
         case Types::AmiRomLayout:               return UString("AMI ROM layout");
         case Types::AmiRomLayoutEntry:          return UString("AMI ROM layout entry");
         case Types::InsydeBlock:                return UString("Insyde block");

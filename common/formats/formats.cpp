@@ -15,6 +15,7 @@
 #include "formats.h"
 
 #include "../types.h"
+#include "absolute/absolute_agent.h"
 #include "amd/amd_chipset_firmware.h"
 #include "ami/ami_firmware_id.h"
 #include "ami/ami_microcode_table.h"
@@ -137,6 +138,8 @@ static const RawAreaFormat formatTable[] = {
       insydeFlashDeviceMapSize, parseInsydeFlashDeviceMap },
     { INSYDE_SOFTWARE_LIST_SIGNATURE, WHOLE_VALUE, 0, Types::InsydeSoftwareList, 0,
       insydeSoftwareListSize, parseInsydeSoftwareList },
+    { ABSOLUTE_AGENT_VALUE, WHOLE_VALUE, offsetof(ABSOLUTE_AGENT_HEADER, Unknown), Types::AbsoluteAgent, 0,
+      absoluteAgentSize, parseAbsoluteAgent },
     { INSYDE_FILE_SIGNATURE, WHOLE_VALUE, 0, Types::InsydeStoredFile, 0,
       insydeStoredFileSize, parseInsydeStoredFile },
     { INSYDE_VERSION_TABLE_VALUE, WHOLE_VALUE, 0, Types::InsydeVersionTable, 0,
