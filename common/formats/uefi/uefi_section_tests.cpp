@@ -122,6 +122,45 @@ TEST_CASE("A damaged compressed section shows what could be unpacked of it, and 
     CHECK(model.rowCount(section) >= 1);
 }
 
+TEST_CASE("A compressed section whose header states another size than its data unpacks to says so")
+{
+    // The stream is whole, so the size is the one thing wrong with the section
+    const std::string inner =
+        ffsSection(EFI_SECTION_RAW, "Text") + ffsSection(EFI_SECTION_RAW, std::string(60, 'c'));
+    const UByteArray stream = tianoCompress(toBytes(inner), COMPRESSION_ALGORITHM_TIANO);
+    const std::string files[] = { ffsFile(0x41, EFI_FV_FILETYPE_FREEFORM,
+                                          compressedSection(stream, (UINT32)inner.size() + 0x10)) };
+    TreeModel model;
+    FfsParser parser(&model);
+    const UByteArray image = toBytes(ffsVolume(std::vector<std::string>(files, files + 1)));
+    REQUIRE(parser.parse(image) == U_SUCCESS);
+    CHECK(ParserInvariants(&model).verify(image).empty());
+    CHECK(hasMessage(parser, "Decompressed size stored in header 58h (88) differs from actual 48h (72)"));
+    CHECK_FALSE(hasMessage(parser, "Compressed data is damaged"));
+    const UModelIndex section = model.index(0, 0, model.index(0, 0, firstItem(model, Types::Volume)));
+    const std::string info = str(model.info(section));
+    CHECK(info.find("\nDecompressed size: 58h (88)\nActual decompressed size: 48h (72)\nCompression algorithm: ")
+          != std::string::npos);
+    CHECK(model.uncompressedData(section) == toBytes(inner));
+    CHECK(model.rowCount(section) == 2);
+}
+
+TEST_CASE("A raw section that holds a TE image is named for it and parsed as one")
+{
+    const std::string te = teSection(0, 0x28, 0).substr(sizeof(EFI_COMMON_SECTION_HEADER));
+    std::vector<std::string> files(1, ffsFile(0x41, EFI_FV_FILETYPE_FREEFORM, ffsSection(EFI_SECTION_RAW, te)));
+    const UByteArray image = toBytes(ffsVolume(files));
+    TreeModel model;
+    FfsParser parser(&model);
+    REQUIRE(parser.parse(image) == U_SUCCESS);
+    CHECK(ParserInvariants(&model).verify(image).empty());
+    const UModelIndex section = firstItem(model, Types::Section);
+    REQUIRE(section.isValid());
+    CHECK(model.subtype(section) == EFI_SECTION_RAW);
+    CHECK(str(model.name(section)) == "Raw section with TE image");
+    CHECK(model.records(section, RecordKinds::TeImageSection).size() == 1);
+}
+
 TEST_CASE("A Freeform section that holds an executable shows its headers, and keeps its GUID as its name")
 {
     const std::string subtype(sizeof(EFI_GUID), '\x5A');

@@ -27,6 +27,11 @@ struct RawAreaItem;
 struct RawAreaSearch;
 struct VolumeEntries;
 
+// The versions of the file system, which the GUID of a volume names. Files and sections of version 3 can be
+// larger than 16 MB and then keep their size in an extended field behind the header
+#define FFS_VERSION_2 2
+#define FFS_VERSION_3 3
+
 namespace VolumeMessages {
 enum VolumeMessage {
     CutShortByFreeSpace = MessageFormats::Volume + 1,

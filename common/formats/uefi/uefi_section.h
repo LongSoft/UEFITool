@@ -27,6 +27,9 @@ struct RawAreaItem;
 struct RawAreaSearch;
 struct VolumeEntries;
 
+// An AMI firmware key file holds the modulus of an RSA2048 key alone, big-endian
+#define AMI_FIRMWARE_KEY_SIZE 256
+
 namespace SectionMessages {
 enum SectionMessage {
     NonUefiData = MessageFormats::Section + 1,
@@ -85,7 +88,6 @@ USTATUS parseCompressedSectionBody(ParserContext & context, const UModelIndex & 
 USTATUS parseGuidedSectionBody(ParserContext & context, const UModelIndex & index);
 USTATUS parseVersionSectionBody(ParserContext & context, const UModelIndex & index);
 USTATUS parseUiSectionBody(ParserContext & context, const UModelIndex & index);
-USTATUS parseAprioriRawSection(ParserContext & context, const UByteArray & body, UString & parsed);
 USTATUS parseRawSectionBody(ParserContext & context, const UModelIndex & index);
 
 #endif // UEFI_SECTION_H
