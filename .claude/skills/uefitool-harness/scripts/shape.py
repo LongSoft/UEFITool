@@ -31,6 +31,8 @@ NESTED = 'one ternary inside of another'
 SPREAD = 'a ternary over several lines'
 
 HEAD = re.compile(r'\s*(?:else\s+)?(if|while|for|switch)\s*\(')
+# The labels of a switch in front of a statement, whose values can name a scope (Types::Image)
+LABEL = re.compile(r'\s*(?:case\b(?:[^:]|::)+:(?!:)|default\s*:)')
 STRING_OR_COMMENT = re.compile(r'//[^\n]*|/\*.*?\*/|"(?:\\.|[^"\\\n])*"|\'(?:\\.|[^\'\\\n])*\'', re.S)
 
 
@@ -73,6 +75,11 @@ def closing(text, start):
 def segments(text, start=0):
     """(start, text, whether it is a part of a for loop's head) of the expressions of a statement: what if, while,
     for and switch ask, and what follows them"""
+    label = LABEL.match(text)
+    while label:
+        start += label.end()
+        text = text[label.end():]
+        label = LABEL.match(text)
     head = HEAD.match(text)
     if not head:
         return [(start, text, False)]

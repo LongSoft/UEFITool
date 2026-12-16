@@ -78,6 +78,20 @@ class Steps(unittest.TestCase):
             std::for_each(a, b, [](int x) { count++; });
             '''), [])
 
+    def test_a_loop_after_the_labels_of_a_switch_counts_like_any_other(self):
+        self.assertEqual(faults(shape.step_faults, '''\
+            switch (kind) {
+                case Types::Image:
+                case Types::Region:
+                    for (size_t i = 0; i < count; i++)
+                        call(i);
+                    break;
+                default:
+                    while (left-- > 0)
+                        call(left);
+            }
+            '''), [8])
+
     def test_counting_inside_of_a_call_an_index_or_a_condition_is_found(self):
         self.assertEqual(faults(shape.step_faults, '''\
             reader.read(offset++, byte);
