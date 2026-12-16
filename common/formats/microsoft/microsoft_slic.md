@@ -8,8 +8,8 @@ The two parts of the software licensing table (SLIC), by which Windows activates
 
 | Item type | Subtype | Shown as |
 |-----------|---------|----------|
-| `SlicData` | `PubkeySlicData` | SLIC data, SLIC pubkey |
-| `SlicData` | `MarkerSlicData` | SLIC data, SLIC marker |
+| `SlicData` | `PubkeySlicData` | SLIC data, Public key |
+| `SlicData` | `MarkerSlicData` | SLIC data, Marker |
 
 ## Where it is
 
@@ -19,8 +19,8 @@ In NVRAM volumes, outside of the stores. They are found by their fixed fields.
 
 ```
 Name           Type         Subtype        Text
-SLIC pubkey    SLIC data    SLIC pubkey
-SLIC marker    SLIC data    SLIC marker
+SLIC pubkey    SLIC data    Public key
+SLIC marker    SLIC data    Marker
 ```
 
 The info of the marker:

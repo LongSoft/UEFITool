@@ -67,6 +67,7 @@ TEST_CASE("A public key and a marker in an NVRAM volume are items, with the byte
     CHECK(model.type(keyItem) == Types::SlicData);
     CHECK(model.subtype(keyItem) == Subtypes::PubkeySlicData);
     CHECK(model.name(keyItem) == UString("SLIC pubkey"));
+    CHECK(itemSubtypeToUString(Types::SlicData, Subtypes::PubkeySlicData) == UString("Public key"));
     CHECK((model.header(keyItem) == toBytes(key)));
     CHECK(model.fixed(keyItem));
     CHECK(str(model.info(keyItem))
@@ -81,6 +82,7 @@ TEST_CASE("A public key and a marker in an NVRAM volume are items, with the byte
     CHECK(model.type(markerItem) == Types::SlicData);
     CHECK(model.subtype(markerItem) == Subtypes::MarkerSlicData);
     CHECK(model.name(markerItem) == UString("SLIC marker"));
+    CHECK(itemSubtypeToUString(Types::SlicData, Subtypes::MarkerSlicData) == UString("Marker"));
     CHECK((model.header(markerItem) == toBytes(marker)));
     CHECK(model.fixed(markerItem));
     CHECK(str(model.info(markerItem))

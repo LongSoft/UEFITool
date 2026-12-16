@@ -522,6 +522,12 @@ UString itemSubtypeToUString(const UINT8 type, const UINT8 subtype)
                 case Subtypes::DataAmiRomArea:    return UString("Data");
             }
             break;
+        case Types::SlicData:
+            if (subtype == Subtypes::PubkeySlicData)
+                return UString("Public key");
+            if (subtype == Subtypes::MarkerSlicData)
+                return UString("Marker");
+            break;
         case Types::ExecutableImage:
             if (subtype == Subtypes::Pe32ExecutableImage)
                 return UString("PE32");
