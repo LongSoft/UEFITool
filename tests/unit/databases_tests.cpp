@@ -115,4 +115,28 @@ TEST_CASE("exported keys load back as a leaked keys list with their descriptions
     CHECK(str(leakedKeyLookup(rsaPublicKeyPem(modulus(), 0x10001))) == "Boot Policy key from image.bin");
 }
 
+TEST_CASE("the GUID database names the GUIDs of its file and no others")
+{
+    const char path[] = "databases_tests.csv";
+    {
+        std::ofstream file(path, std::ios::binary | std::ios::trunc);
+        file << "# GUID,name\n8C8CE578-8A3D-4F1C-9935-896185C32DD3,FFSv2 volume\n";
+    }
+    UINT32 entries = 0;
+    initGuidDatabase(path, &entries);
+    std::remove(path);
+    CHECK(entries == 1);
+
+    EFI_GUID listed = { };
+    EFI_GUID other = { };
+    REQUIRE(ustringToGuid(UString("8C8CE578-8A3D-4F1C-9935-896185C32DD3"), listed));
+    REQUIRE(ustringToGuid(UString("7A9354D9-0468-444A-81CE-0BF617D890DF"), other));
+    CHECK(str(guidDatabaseLookup(listed)) == "FFSv2 volume");
+    CHECK(guidDatabaseLookup(other).isEmpty());
+    CHECK(str(guidDatabaseLookup(listed)) == "FFSv2 volume");
+
+    // The other tests run with an empty database
+    initGuidDatabase(UString(""));
+    CHECK(guidDatabaseLookup(listed).isEmpty());
+}
 }

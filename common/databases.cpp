@@ -90,7 +90,11 @@ void initGuidDatabase(const UString & path, UINT32* numEntries)
 
 UString guidDatabaseLookup(const EFI_GUID guid)
 {
-    return gLocalGuidDatabase[guid];
+    // operator[] would add an empty name for every GUID asked about, and the parser asks about all of them
+    const GuidDatabase::const_iterator found = gLocalGuidDatabase.find(guid);
+    if (found == gLocalGuidDatabase.end())
+        return UString();
+    return found->second;
 }
 
 GuidDatabase guidDatabaseFromTreeRecursive(TreeModel* model, const UModelIndex index)
