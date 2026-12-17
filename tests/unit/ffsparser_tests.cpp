@@ -39,7 +39,7 @@
 #include "../../common/formats/intel/intel_fit.h"
 #include "../../common/formats/intel/intel_fpt.h"
 #include "../../common/formats/uefi/uefi_vss.h"
-#include "../../common/nvram.h"
+#include "../../common/nvramparser.h"
 #include "../../common/parserinvariants.h"
 #include "../../common/resolver.h"
 #include "../../common/treemodel.h"

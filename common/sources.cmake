@@ -11,7 +11,6 @@ SET(COMMON_SOURCES
  iteminfo.cpp
  keydatabase.cpp
  messages.cpp
- nvram.cpp
  nvramparser.cpp
  parsercontext.cpp
  parserinvariants.cpp

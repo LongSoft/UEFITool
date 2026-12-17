@@ -27,7 +27,7 @@
 #include "../../common/formats/uefi/uefi_acpi.h"
 #include "../../common/formats/uefi/uefi_pkcs7.h"
 #include "../../common/formats/uefi/uefi_vss.h"
-#include "../../common/nvram.h"
+#include "../../common/nvramparser.h"
 #include "../../common/parserinvariants.h"
 #include "../../common/formats/uefi/uefi_pe.h"
 #include "../../common/resolver.h"

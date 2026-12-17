@@ -18,12 +18,18 @@
 #include <vector>
 
 #include "../../bytereader.h"
-#include "../../nvram.h"
 #include "../../parsercontext.h"
 #include "../../types.h"
 #include "../../utility.h"
 #include "../../third-party/zlib/zlib.h"
 #include "../formats.h"
+
+// An EFI_TIME as text, in the ISO 8601 form
+static UString efiTimeToUString(const EFI_TIME & time)
+{
+    return usprintf("%04u-%02u-%02uT%02u:%02u:%02u.%u", time.Year, time.Month, time.Day, time.Hour, time.Minute,
+                    time.Second, time.Nanosecond);
+}
 
 #define UNWRITTEN_SIZE 0xFFFFFFFF
 

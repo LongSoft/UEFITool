@@ -21,11 +21,18 @@
 #include "formats/uefi/uefi_section.h"
 #include "formats/uefi/uefi_volume.h"
 #include "messagenumbers.h"
-#include "nvram.h"
 #include "rawarea.h"
 #include "records.h"
 #include "types.h"
 #include "utility.h"
+
+
+extern const UByteArray NVRAM_MAIN_STORE_VOLUME_GUID // FFF12B8D-7696-4C8B-A985-2747075B4F50
+    ("\x8D\x2B\xF1\xFF\x96\x76\x8B\x4C\xA9\x85\x27\x47\x07\x5B\x4F\x50", 16);
+extern const UByteArray NVRAM_ADDITIONAL_STORE_VOLUME_GUID // 00504624-8A59-4EEB-BD0F-6B36E96128E0
+    ("\x24\x46\x50\x00\x59\x8A\xEB\x4E\xBD\x0F\x6B\x36\xE9\x61\x28\xE0", 16);
+extern const UByteArray NVRAM_SYSTEM_NV_DATA_VOLUME_GUID // D6E5092D-C7B2-4872-AF66-FDC0E6F95E78
+    ("\x2D\x09\xE5\xD6\xB2\xC7\x72\x48\xAF\x66\xFD\xC0\xE6\xF9\x5E\x78", 16);
 
 // Between the stores of a volume lies other data, such as a FIT with the components it lists, which a raw area is
 // searched for

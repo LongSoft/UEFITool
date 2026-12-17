@@ -18,7 +18,7 @@
 
 #include "../../bytereader.h"
 #include "../../iteminfo.h"
-#include "../../nvram.h"
+#include "../../nvramparser.h"
 #include "../../parsercontext.h"
 #include "../../third-party/zlib/zlib.h"
 #include "../../types.h"

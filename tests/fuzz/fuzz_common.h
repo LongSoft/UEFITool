@@ -29,7 +29,7 @@
 #include "../../common/ffsreport.h"
 #include "../../common/formats/intel/intel_fit.h"
 #include "../../common/formats/uefi/uefi_fmp_capsule.h"
-#include "../../common/nvram.h"
+#include "../../common/nvramparser.h"
 #include "../../common/parserinvariants.h"
 #include "../../common/third-party/LZMA/LzmaCompress.h"
 #include "../../common/third-party/LZMA/LzmaDecompress.h"

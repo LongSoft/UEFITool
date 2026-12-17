@@ -21,7 +21,6 @@ HEADERS += uefitool.h \
  hexspinbox.h \
  ../common/guiddatabase.h \
  ../common/keydatabase.h \
- ../common/nvram.h \
  ../common/nvramparser.h \
  ../common/ffsops.h \
  ../common/basetypes.h \
@@ -214,7 +213,6 @@ SOURCES += uefitool_main.cpp \
  hexspinbox.cpp \
  ../common/guiddatabase.cpp \
  ../common/keydatabase.cpp \
- ../common/nvram.cpp \
  ../common/nvramparser.cpp \
  ../common/ffsops.cpp \
  ../common/addresses.cpp \

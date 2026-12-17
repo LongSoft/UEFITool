@@ -19,7 +19,7 @@
 
 #include "../../bytereader.h"
 #include "../../iteminfo.h"
-#include "../../nvram.h"
+#include "../../nvramparser.h"
 #include "../../parsercontext.h"
 #include "../../records.h"
 #include "../../types.h"

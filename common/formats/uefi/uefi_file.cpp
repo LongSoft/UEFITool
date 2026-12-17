@@ -28,7 +28,6 @@
 #include "../phoenix/phoenix_hash_file.h"
 #include "uefi_startup_ap.h"
 #include "../../iteminfo.h"
-#include "../../nvram.h"
 #include "../../records.h"
 #include "../../types.h"
 #include "../../utility.h"

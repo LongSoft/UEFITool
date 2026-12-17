@@ -31,13 +31,16 @@
 #include "uefi_vss.h"
 #include "../../guiddatabase.h"
 #include "../../iteminfo.h"
-#include "../../nvram.h"
 #include "../../records.h"
 #include "../../types.h"
 #include "../../utility.h"
 #include "../../nvramparser.h"
 #include "uefi_file.h"
 #include "../../parsercontext.h"
+
+// Intel's microcode volumes have a file system GUID of zeros
+static const UByteArray ZERO_GUID // 00000000-0000-0000-0000-000000000000
+    ("\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00", 16);
 
 // Standard file system GUIDs
 extern const UByteArray EFI_FIRMWARE_FILE_SYSTEM_GUID // 7A9354D9-0468-444A-81CE-0BF617D890DF

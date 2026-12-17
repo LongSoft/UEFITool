@@ -18,6 +18,16 @@ WITHOUT WARRANTIES OR REPRESENTATIONS OF ANY KIND, EITHER EXPRESS OR IMPLIED.
 #include "basetypes.h"
 #include "formats/ami/ami_nvar.h"
 #include "parsercontext.h"
+#include "ubytearray.h"
+
+// NVRAM is kept in flash, which erases to FFh whatever erase polarity the header of its volume states
+#define NVRAM_ERASED_BYTE 0xFF
+
+// The volumes of NVRAM stores
+extern const UByteArray NVRAM_MAIN_STORE_VOLUME_GUID;       // FFF12B8D-7696-4C8B-A985-2747075B4F50
+extern const UByteArray NVRAM_ADDITIONAL_STORE_VOLUME_GUID; // 00504624-8A59-4EEB-BD0F-6B36E96128E0
+// EDK's EFI_SYSTEM_NV_DATA_HOB_GUID, which some firmware writes as the file system GUID of its NVRAM volume
+extern const UByteArray NVRAM_SYSTEM_NV_DATA_VOLUME_GUID; // D6E5092D-C7B2-4872-AF66-FDC0E6F95E78
 
 // Parses the body of an item as the stores of an NVRAM volume, or of a store that holds others
 USTATUS parseNvramStores(ParserContext & context, const UModelIndex & index);

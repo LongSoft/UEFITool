@@ -16,7 +16,6 @@
 #include "messagenumbers.h"
 #include "formats/uefi/uefi_pe.h"
 #include "utility.h"
-#include "nvram.h"
 
 #include <cstring>
 
