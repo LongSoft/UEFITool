@@ -15,7 +15,7 @@ signed sections. A module that trusts a leaked key accepts whatever anyone signs
 The info of the PE32 section of a DXE core built with EDK2's test key:
 
 ```
-Trusted key is leaked: EDK2 RSA2048/SHA256 test signing key, private key published with EDK2
+Trusted key is leaked: EDK2 RSA2048/SHA256 test signing key
 ```
 
 ## Layout
