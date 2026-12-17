@@ -29,6 +29,13 @@ has its own way of being wrong, so each one comes with its test.
 - A map or directory in the same image may hold the size that the data itself lacks.
 - The same wrong checksum in unrelated images means that your rule is wrong, not the images. A hash that differs
   everywhere was made over other bytes: try each range before and after, and the same data with fields zeroed.
+- Take field offsets from the C structure, not from counting by hand.
+- A checksum is tried as an 8-, 16- and 32-bit sum and as CRC32, over the item, over its parent from the start,
+  and over the parent up to the item's end. One stored value over many different headers is no checksum of them.
+- Dates: tally how many are valid BCD, and compare the failures with another date of the same item.
+- Offsets: test each candidate origin against the item's own position.
+- A value that spells a word proves an encoding.
+- A probe of layouts is calibrated on every instance, and decides only where exactly one layout reads the data.
 
 ## Two copies
 
@@ -60,6 +67,9 @@ FFFFFFFFh, and test the finding with one copy changed on purpose. It has to fail
   core. Disassemble it at the address it is loaded to, not at its offset.
 - The code that loads the data tells offsets from sizes and gives the order of the checks. Search it for the tag as
   a constant, in both byte orders.
+- For an unknown packing, an unpacked release of another version is the plaintext, and the firmware's own decoder
+  gives the rules.
+- EDK2's build tools explain the records a build adds.
 
 ## Before it goes into the parser
 

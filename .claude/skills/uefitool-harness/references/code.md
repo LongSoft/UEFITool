@@ -20,6 +20,9 @@ Read this before writing parser code. `AGENTS.md` has the rules themselves.
     `// clang-format off` and `// clang-format on`. So does a macro with a cast of a
     negative number, `((UINT8) -1)`, which clang-format takes for a subtraction.
   - A long `+` chain gets one operand per line: build a long info text with one `info +=` per line.
+  - New `#define`s get a paragraph of their own, and a new entry of a hand-aligned block fits its column. Moving
+    defines out of such a block leaves the rest crooked, which only `lint --base` shows.
+  - `format` doesn't sort includes: keep the includes of a block in ASCII order by hand.
   - clang-format lays out an enum or a braced list as one block, so adding one entry can re-indent all of it.
   - Vendored code is never formatted; our C code is.
   - A reformat must change layout only: `harness.py same-code REF` compares every own source changed since REF
@@ -120,11 +123,28 @@ Read this before writing parser code. `AGENTS.md` has the rules themselves.
 - **The old code first:** for a format that moves, write the tests against the old code and see them pass there.
 - **Helpers** for images are in `tests/unit/image_helpers.h`: sections, files and volumes (`ffsSection`, `ffsFile`,
   `ffsVolume`), an image whose last volume has a reset vector and can have a FIT (`topVolume`), Intel and AMD
-  images (`intelImage`, `amdDirectory`), and questions to the result (`firstItem`, `childrenOf`, `hasMessage`,
-  `messageLevel`, `pinsOf`).
+  images (`intelImage`, `amdDirectory`), ME regions and CSE partitions, a whole PE image (`peWithSection`), a
+  PKCS#7 signature of the EDK2 test key (`pkcs7SignatureHolding`), bytes from a string (`toBytes`), and questions
+  to the result (`firstItem`, `childrenOf`, `hasMessage`, `messageLevel`, `pinsOf`).
 - Protected ranges are only checked in the second pass, which needs the reset vector of `topVolume`.
 - Raw areas of an image are fixed, so an item in one tests the fixed case only. Test the movable one as well.
 - An info text starts with the base, offset and size lines, so look for a label as `"\nLabel: "`.
+- **Messages of the shape:** a test image draws the messages its shape brings, such as a volume under 1000h, a
+  store in a bare raw area or a BIOS region without a volume. Count the one message the test is about, and look
+  status numbers up in `basetypes.h`. Data too short for a format is too short for every other one too: check the
+  message, not the status.
+- **Sizes and places:** a size meant to be too long exceeds the whole image. Test data stands at the offsets real
+  files have, as alignment counts from the address. An early return is reached through a whole image, so know the
+  checks in front of the parser.
+- **Globals:** reach a GUID global through a function or a literal, never a static copy, which may be made before
+  the global. A test that loads the GUID or the key database empties it again (`initGuidDatabase("")`): the other
+  tests run without one.
+- **doctest:** `-tc` splits its argument at commas. "THREW exception" with no failed assertion means a helper
+threw.
+- **Signatures:** EDK2's published test keys come first; `pkcs7SignatureHolding` makes a signature to break for the
+  invalid case, and a signer name of the same length put in its place tests rules on names. The vectors of a new
+  check come from a dump of what the parser hashes and a script that computes it apart from the parser, which is a
+  cross-check too. New crypto takes the vectors of its RFC, parsed from the text, and then mutations of them.
 
 ## Traps seen more than once
 
@@ -141,12 +161,21 @@ Read this before writing parser code. `AGENTS.md` has the rules themselves.
 - An info that ends in a line break gets more lines with `TreeModel::addInfoLine`.
 - Data that is encoded, not compressed, still gets an item below it: `setUncompressedData` and
   `setCompressed(true)`.
+- A lookup in a `std::map` uses `find`: `[]` adds an entry for every key it doesn't find.
+- Overloads that differ only in the element type of a vector are ambiguous with libstdc++ and MSVC.
+- `UByteArray` has no `append`, and `UString` no `trimmed`. `UByteArray(std::string)` fails with Qt 5; the tests
+  have `toBytes`.
+- Checksum functions take image bytes, never the words `readArray` gives.
+- Byte-order code that works alike on every host still gets a test that runs on a little-endian one. A change to
+  `littleendian.h`, to `LE_` field types or to their use in `?:`, `std::min` or varargs needs the MSVC build (the
+  CI's Win32 job) too.
 
 ## Third-party code
 
 - The copied libraries and their versions are listed in the README next to them. A change of ours is marked with
   `UEFITool:` in the code and listed there.
 - An update starts with a comparison of the copy with the release it came from. It finds changes without a mark.
+- Before copying a library in, tally what real data uses of it, and take only that.
 - A library that comes or goes changes `THIRD-PARTY-LICENSES.txt` as well, and the list in the GUI's About box: ask
   the user about that one. Search the code for workarounds that were only there for the library.
 
@@ -155,3 +184,7 @@ Read this before writing parser code. `AGENTS.md` has the rules themselves.
 - Every name, limit and result in a document or a comment is looked up in the code before it is committed.
 - Before a commit that changes a parser, search the documents and these references for what it touches, and correct
   them in the same commit.
+- Example info blocks are copied from a snapshot, never made up. "Where it is" and "Layout" are traced to the code,
+  and a README's claims of which format leads to which are searched for too.
+- Who wrote or changed data is stated only after updates, dumps and versions were all looked at; otherwise the
+  document describes the data.

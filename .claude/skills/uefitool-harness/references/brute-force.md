@@ -27,4 +27,8 @@ below them. Its detectors run at every offset of every leaf.
     detector's walk or accept rule.
 - **Review:** compare a `bruteforce-nonqt` work dir with the normal baselines (`--against qt`): `changes
   --superset` must leave nothing missing (items marked for removal count as kept), and
-  `kinds` and `parents` show what was found where.
+  `kinds` and `parents` show what was found where. A "lost" file with a random GUID inside a new item's body
+  is a false find that went away.
+- **Executables in sections:** a change to the normal parse that shows an executable in a section changes
+  `startsWithOwnImage` and `isExecutable` with it; check it with `compare HEAD --modes brute`. Unit tests of the
+  search need a whole PE image (`peWithSection`).

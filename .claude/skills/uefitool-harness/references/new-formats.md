@@ -33,6 +33,11 @@ calibrated on the corpus before it is final:
 - To find which images use a layout, or what a checksum covers, survey the image bytes, not the snapshots:
   a layout the parser doesn't know yet doesn't show in them. For a checksum, compute it over each candidate
   range in every image, then tally which range matches.
+- Before choosing where a format is dispatched, tally the kinds of section it comes in. Try a rule on dumps of
+  boards as well as on updates: a board rewrites data and leaves fill behind it.
+- Before designing items and info lines, count the entries of the worst image and measure the longest value.
+  After the check, tally every new info line and its empty values; an empty value shows as `empty`.
+- Before writing "no image holds X", search every image at hand, not only the corpus.
 
 ## What else a new format needs
 
@@ -42,8 +47,12 @@ Each of these was forgotten once, and showed only in a check of many minutes or 
   padding file, and compare in brute-force mode.
 - **The place behind the files of a volume:** a format of the raw area tables is found there as well, as an item
   of the volume. Test it.
-- **The size function** is asked at every hit. It reads headers and bounded sizes only, and asks `isBodyOfRawFile`
-  where the whole body of a raw file could be meant. Time it on an image full of hits.
+- **The size function** is asked at every hit. It reads headers and bounded sizes only, at the offset it is
+  given, and asks `isBodyOfRawFile` where the whole body of a raw file could be meant. Time it on an image full of
+  hits.
+- **Fixed or movable:** paddings a format adds inside a section body or unpacked data take
+  `fixedStateInRawArea`, as `addPadding` makes a fixed item and fixed climbs to the root. Test it with
+  `CHECK_FALSE(model.fixed(item))`.
 - **A format found by its GUID** still compares two of its fields with each other. The GUID alone can stand in
   front of other data.
 - **The fuzzers' dictionary:** its signature goes into `tests/fuzz/*.dict` in the same commit. `uefitool_seeds`
@@ -61,7 +70,8 @@ Each of these was forgotten once, and showed only in a check of many minutes or 
   - `uniqueItemName` in `common/utility.cpp`, which names extracted files (entry types add their text);
   - the GUI in `UEFITool/uefitool.cpp`: menu enabling, context menu, and the extract save dialog;
   - a line in the snapshot's record printer (`recordText` in `tests/snapshot/snapshot.cpp`) for each record
-    kind it adds.
+    kind it adds, and `integrityMechanismName` there for a new `IntegrityMechanisms` value;
+  - `isMovableInRawArea` in `common/rawarea.cpp`, when the type can stand in a raw area.
 
   The image parsers' info starts with a line break, as it is appended to the info of the section holding the
   image: a new item made from it would start with an empty line.
@@ -99,3 +109,18 @@ Each of these was forgotten once, and showed only in a check of many minutes or 
 - Signatures behind a table go into the tail of its item. Blank fill behind an item is its alignment.
 - What was unpacked has an item below it.
 - Bodies with code or data nobody parsed go through the brute-force search: `bruteForceSearchable` asks by type.
+
+## Signatures, keys and hashed ranges
+
+- "Invalid" only when the signed data is certain. A signature over data picked out of more data is "not
+  verified", with the reason.
+- Calibrate the sanity bounds of a signature format on the corpus.
+- An area a map lists twice is one record. Hashed ranges go through `isUsedRange`; a new table of them gets a
+  unit test with entries of size 0 and entries without an address.
+- After a new verifier, tally the reasons for "not verified" and read the DER of each kind (`openssl
+  asn1parse`). A count from an earlier search is no expectation.
+- A range nothing states is found by a search, and proven on every copy. A field that only agrees with the data
+  is noted, not relied on.
+- A module that holds a sample key can be a list of keys to refuse.
+- The public half of a key is searched for with `find-bytes`, in both byte orders (`--reversed`). A private key
+  file is never read: ask its owner for its public half (`openssl rsa -in KEY -pubout`).

@@ -24,6 +24,8 @@ directories in `amd_psp_directory`, the files in `amd_psp_file`, and the ROMs, b
   - There are flashes of 64 MB, with one EFS and flash offsets behind 32 MB. A ROM gets that span only when it
     leaves fewer entries out of range than 32 MB does.
   - An image longer than 16 MB and shorter than 32 MB is a 16 MB flash with bytes behind it (`amdFlashSize`).
+  - An image as large as its ROM maps every physical address inside itself: a test of a location outside the
+    image takes an image shorter than its ROM.
 - **Precheck:** before a candidate's ROM is copied and probed, `amdEfsMayPointToDirectory` reads the
   structure's PSP_Directory, NewPSP_Directory and BackupPSP_Directory pointers in place (physical addresses
   through `amdPhysicalOffset`) and looks for a directory cookie at one of them. The normal scan and the

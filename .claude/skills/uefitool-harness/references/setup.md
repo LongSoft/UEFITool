@@ -20,7 +20,8 @@ Read this to set the harness up, when a build is missing, or before adding a bui
   `images/` is named and left out.
 - **Data files the tests read:** `common/leakedkeys.pem`, the leaked-key list (`UEFITOOL_LEAKED_KEYS` names
   another). Editing it changes the snapshots of the images holding its keys, so check and record it like a
-  parser change.
+  parser change. The GUI embeds it as a Qt resource: run `build --only root` before opening the GUI after a
+  change, and never edit it while `land` runs.
 - **Tools to install:** `DEVELOPMENT.md` in the repository lists them.
 - **Builds:** `~/UEFITool-builds/{plain,qt,san,fuzz,cov}` by default (`UEFITOOL_BUILDS`). They are durable;
   scratchpad builds are lost.
@@ -41,7 +42,12 @@ Read this to set the harness up, when a build is missing, or before adding a bui
     in the repository root without littering the checkout, copy the tracked files into a scratch folder
     (`git ls-files -z | rsync -a --from0 --files-from=- . SCRATCH`) and run qmake there; `CONFIG-=app_bundle`
     gives the Linux output on macOS.
-  - `root` builds the GUI and tools from the repo root with Qt 6, and `meson` the tools with Meson.
+  - `root` builds the GUI and tools from the repo root with Qt 6, and `meson` the tools with Meson. An update
+    of the macOS SDK breaks the meson and gui-qt5 builds at their next configure: run `meson setup --wipe` in
+    the meson folder, and delete the gui-qt5 folder.
+  - A variant of the plain build is an entry of `BUILD_OPTIONS` in `harness.py`, run with `ctest --full --only
+    KIND`. A target built with cmake directly makes the next `check` refuse its build as stale until
+    `harness.py build` runs.
   - `wasm` builds the unit tests as WebAssembly, whose `size_t` is 32 bits as in the Windows release:
     `harness.py unit --only wasm` runs them with node. It needs Emscripten, so `--only all` leaves it out.
 - **Snapshot backends:**

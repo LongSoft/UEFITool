@@ -31,6 +31,9 @@ Read this before the first review of a change, and whenever a difference needs a
      crafted and fuzzregress whole. Before a commit, check the whole corpus.
    - Run `harness.py unit` before reviewing: a test that pins the old behavior belongs with the differences
      it explains.
+   - Settle labels and texts before a long check. A check started on a tree that changes meanwhile can't be
+     recorded: stop it and start again.
+   - `check --holds` matches any line of an image's qt baseline, so anchor the pattern on the item line.
 4. **Review every change:** `harness.py changes ~/UEFITool-builds/check-work/<set>-<backend>`. Per image:
    - the root type, before and after;
    - item, volume and file counts;
@@ -72,6 +75,24 @@ Read this before the first review of a change, and whenever a difference needs a
    - **Info moved to a new item:** neither proves it. Compare the full snapshots with the baselines: fold
      the old item's moved lines away, drop the new item's block, require the rest to be equal, and compare
      the moved fields with the new item's.
+   - **One message changed:** list the baselines that hold it (`reach REGEX`), compare those whole (`compare REF
+     --holds REGEX`), then compare everything with an `--expect` rule for its number. Crafted and fuzzregress may
+     hold no instance.
+   - **A preparatory commit** that should change nothing is proven inside the next commit's check, by a tally of
+     what that commit adds.
+   - **Recipes.** The lines of a snapshot have fixed shapes:
+     - an item is `[path] Type / Subtype | name | text`, its info lines are `  | Label: value` (never anchor a
+       rule with `^\|`), and a message is `[path] level CODE: text`, with `[-]` when it names no item;
+     - a snapshot's sections are `## tree`, `## messages`, `## brute force` (in that mode), `## security`,
+       `## addresses` and `## result`, so a script that stops at the first `## ` reads nothing.
+
+     `--added` and `--removed` see the lines before `--expect` rewrites them. Rules needed again and again:
+     - paths that shift: `--expect '^\[[0-9.]+\] (.*)$=>[] \1'`;
+     - the lines every new item brings:
+       `--added '^  \| (Base|Offset|Full size|Header size|Body size|Address|Header address|Data address): .*$'`;
+     - the brute-force summary: `--expect 'search found [0-9]+ items=>search found N items'`;
+     - renumbered integrity groups: `--expect 'group=[0-9]+=>group=N'`;
+     - a batch of kinds of change: one `changes` call with all their rules.
 
    After a probe change, look at the marking changes too (`BootGuardMarking` and the like): a probe that takes
    bytes over moves what other checks mark. To see what the old code made of an image, such as a crafted one for
@@ -113,6 +134,7 @@ messages, FIT entry types, security lines) that the whole corpus does, picked ch
   also takes the images added since the set was made.
 - **New images:** `distill --add NAME...` profiles them and the quick set on the current code. An image joins
   the set only when it brings a feature the set lacks, and the command says which.
+  It takes about twenty minutes: start it in the background.
 - **Distill again** when `check --quick` says so: the parser sources changed by more than a thousand lines
   since the set was made, or a whole-corpus check made a kind of change (the shape of a diff line) no image of
   the set shows. New branches and code moved around shift the set over time, and the full check notices the
@@ -157,6 +179,28 @@ parse the snapshot format again (`scripts/snapread.py` reads it, with items in c
   with zeros at its top, or a sum that wraps at 32 bits, shows in no other way.
 - **An image nobody understands:** find out what it is first. It can be cut, damaged, joined from chips in the
   wrong order, or hold no UEFI at all.
+- **Crash regression images** are damaged on purpose: set them apart when reading invalid results.
+- **`fixed=` that changes:** a raw area that gains a child makes its file and volume fixed, as `addPadding` adds
+  a fixed item and fixed climbs to the first compressed parent; drop the old line with `--removed`. Tally
+  `fixed=` per new item type: a type that comes out both fixed and movable needs a reason. A field masked in a
+  proof comes with a tally of that field.
+- **A proof or survey script** is tried on a case with a known answer first, and fails when it compared nothing.
+  A loop with fallbacks reports which one decided, and a surprising tally is checked on one image by hand.
+  - Write progress to a file, never through `tail`, which shows nothing until the end.
+  - A process pool needs a `__main__` guard, and `python3 -I` doesn't find modules next to the script
+    (`sys.path.insert`).
+  - `$TMPDIR` differs inside and outside an agent's sandbox: keep a step's scratch files under the builds folder.
+  - Machine data (DMI and SMBIOS values): print headers and sizes only. Masking printable runs doesn't hide binary
+    values.
 
 Baselines are gzipped, and their info lines start with `  | `. Read them with `snapread.py` or the commands above,
 as macOS's `zcat` doesn't take them.
+
+## UEFIFind's default mode
+
+UEFIFind parses UEFI PI and what leads to it (the context's `nonPiParsing` off), and everything with `deep`.
+- A new parser of raw areas decides whether it runs in that mode. Gate it by narrowing what the search looks for,
+  never by returning early from a shared function, and check every caller of `parseRawArea` that parses a part.
+- Parsers dispatched after the `nonPiParsing` check don't run in that mode.
+- `harness.py cli` pins the mode's results: run it. `compare HEAD --modes find` shows what the mode lost or
+  gained: tally the item types removed and added per image, and name each kind in the commit message.

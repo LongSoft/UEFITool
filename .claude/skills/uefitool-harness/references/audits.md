@@ -10,18 +10,23 @@ Read this when lint or an audit reports something you don't know, when a tool cr
   host's byte order (a plain integer of two bytes or more, or a named C++ bit field), lines over 115 columns added
   since `--base` (default `HEAD`, leaving out a line whose text was already that long there), changed lines that
   clang-format would change, changed files that clang-format lays out differently on a second pass, menu access
-  keys and shortcuts shared in `UEFITool/uefitool.ui`, and lists of sources of the build systems that don't agree
-  (`scripts/sourcelists.py`). Run it before staging; it must report nothing. Our C code (`common/crypto`,
-  `bounds_safety.h`) gets the line and format checks only. The line rule also reads Python scripts and CMake and
-  Meson files, and a spelling rule finds a term written the way the project doesn't, across line breaks and comment
-  marks: brute-force takes its dash everywhere but in the snapshot section header.
+  keys and shortcuts shared in `UEFITool/uefitool.ui`, lists of sources of the build systems that don't agree
+  (`scripts/sourcelists.py`), structures a header declares outside its packing, `toLocal8Bit()` given to
+  `usprintf`, unit tests outside one anonymous namespace, and message numbers used twice or not listed once (the
+  docstring of `scripts/lint.py` names each rule). Run it before staging; it must report nothing. Our C code
+  (`common/crypto`, `bounds_safety.h`) gets the line and format checks only. The line rule also reads Python
+  scripts and CMake and Meson files, and a spelling rule finds a term written the way the project doesn't, across
+  line breaks and comment marks: brute-force takes its dash everywhere but in the snapshot section header.
   - **Shape:** lint also checks changed C++ lines against the rules for readable code in `AGENTS.md`
     (`scripts/shape.py`). Numbers, parameters and levels are checked by clang-tidy, which needs the `root` build.
     A source that this build doesn't know yet is a finding.
     A "hint" line, about code more than 4 levels deep, isn't a finding. Lines of tests that only moved to another
     `*_tests.cpp` keep their shape; parser code that moves is checked.
   - `lint --no-shape` is for a commit that only moves code, and for checking a whole branch with older commits.
-- **Info texts and messages:** `harness.py audit` reads every qt and brute-force baseline in seconds,
+  - Levels count from the function body, which is level 1, and `case X: {` is a level of its own: leave each
+    case early. The initializers of a `static const` table are no unnamed numbers.
+- **Info texts and messages:** `harness.py audit` reads every qt and brute-force baseline in a minute or more
+  (longer next to a fuzzing campaign),
   reduces lines to shapes, and flags format leftovers, hex and decimal values that disagree, stray spaces, empty
   `()`, `0x` numbers, empty info lines and words not in the dictionary (`anomalies.txt` and `words.txt` in its
   out dir). Many rules are noisy, so read the anomalies by rule.
@@ -72,7 +77,8 @@ meaningless. `check` runs backends side by side, so its times can't show a slowd
 - **Against the commit before:** `harness.py time-compare REF [--largest N] [--brute-force]` builds REF's
   snapshot tool, runs it and the plain build's one after the other image by image, and lists the images whose
   time or peak memory grew the most. A new per-offset check needs this per-image view: a total hides it.
-  Without REF it times the plain build alone and lists the slowest images.
+  Without REF it times the plain build alone and lists the slowest images. Over the whole corpus it takes
+  hours, so give `--filter` or `--largest`. The sources may change while it runs; the builds may not.
 - **Worst cases:** `harness.py worst-case [REGEX]` times each worst case of `make_crafted.py` with its peak
   memory, and gives the ratios for cases made at two sizes, which must stay near the size ratio. Time is not
   the only cost: an item costs about 4 KB in the tree, and nested sections copy their bytes up to the nesting
