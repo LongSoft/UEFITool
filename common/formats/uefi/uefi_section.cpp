@@ -32,6 +32,7 @@
 #include "../ami/ami_hash_file.h"
 #include "../ami/ami_rom_layout.h"
 #include "../ami/ami_sign_on.h"
+#include "../dell/dell_component_list.h"
 #include "../hp/hp_boot_block.h"
 #include "../intel/intel_ppam.h"
 #include "../misc/smbios_table.h"
@@ -1176,6 +1177,8 @@ USTATUS parseRawSectionBody(ParserContext & context, const UModelIndex & index)
     if (parentFileGuid == INTEL_PPAM_MODULE_FILE_GUID && parseIntelPpamModule(context, index) == U_SUCCESS)
         return U_SUCCESS;
     if (parentFileGuid == INTEL_PPAM_MANIFEST_FILE_GUID && parseIntelPpamManifest(context, index) == U_SUCCESS)
+        return U_SUCCESS;
+    if (parentFileGuid == DELL_COMPONENT_LIST_FILE_GUID && parseDellComponentList(context, index) == U_SUCCESS)
         return U_SUCCESS;
     const bool hasSettings =
         parentFileGuid == DEFAULT_SETTINGS_FILE_GUID || parentFileGuid == SHORT_DEFAULT_SETTINGS_FILE_GUID;

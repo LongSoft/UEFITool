@@ -240,6 +240,8 @@ enum ItemTypes {
     PpamManifest,
     // The messages AMI's setup shows at start
     AmiSignOn,
+    // A firmware component of the machine in Dell's list of them
+    DellComponent,
 };
 }
 

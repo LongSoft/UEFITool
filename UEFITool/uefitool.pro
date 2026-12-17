@@ -78,6 +78,7 @@ HEADERS += uefitool.h \
  ../common/formats/controllers/smsc_firmware.h \
  ../common/formats/controllers/smsc_keyboard_firmware.h \
  ../common/formats/controllers/ti_firmware.h \
+ ../common/formats/dell/dell_component_list.h \
  ../common/formats/dell/dell_dvar.h \
  ../common/formats/dell/dell_hash_table.h \
  ../common/formats/dell/dell_record_table.h \
@@ -262,6 +263,7 @@ SOURCES += uefitool_main.cpp \
  ../common/formats/controllers/smsc_firmware.cpp \
  ../common/formats/controllers/smsc_keyboard_firmware.cpp \
  ../common/formats/controllers/ti_firmware.cpp \
+ ../common/formats/dell/dell_component_list.cpp \
  ../common/formats/dell/dell_dvar.cpp \
  ../common/formats/dell/dell_hash_table.cpp \
  ../common/formats/dell/dell_record_table.cpp \
