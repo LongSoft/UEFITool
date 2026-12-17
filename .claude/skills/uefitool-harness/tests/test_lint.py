@@ -81,6 +81,18 @@ class Rules(unittest.TestCase):
             ''')
         self.assertEqual(lint.c_casts(code), [(1, '(const UINT8*)')])
 
+    def test_c_casts_after_qualifier_macros_and_to_classes_with_conversions(self):
+        code = textwrap.dedent('''\
+            stream.next_in = (z_const Bytef*)input.data();
+            const unsigned char* u = (unsigned char*)p;
+            QRegularExpression regexp((QString)UString(digits));
+            void setPattern(QString);
+            bool operator==(QString) const;
+            Q_DECLARE_METATYPE(QString)
+            QString s = static_cast<QString>(name);
+            ''')
+        self.assertEqual(lint.c_casts(code), [(1, '(z_const Bytef*)'), (2, '(unsigned char*)'), (3, '(QString)')])
+
     def test_a_conditional_choosing_between_two_bit_fields_is_found(self):
         header = textwrap.dedent('''\
             typedef union {

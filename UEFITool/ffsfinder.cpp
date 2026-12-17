@@ -37,8 +37,7 @@ bool FfsFinder::matchHexDigits(const UModelIndex & index, const UByteArray & dat
 {
     const UString hexData = UString(data.toHex());
 #if QT_VERSION_MAJOR >= 6
-    QRegularExpression regexp((QString)UString(digits));
-    regexp.setPatternOptions(QRegularExpression::CaseInsensitiveOption);
+    const QRegularExpression regexp(UString(digits), QRegularExpression::CaseInsensitiveOption);
     INT32 offset = (INT32)hexData.indexOf(regexp);
 #else
     QRegExp regexp(UString(digits), Qt::CaseInsensitive);

@@ -4,17 +4,17 @@ Read this when lint or an audit reports something you don't know, when a tool cr
 
 ## Audits and static analysis
 
-- **Code:** `harness.py lint` lists C-style pointer casts in every own source, reads through a `reinterpret_cast`
-  to a multi-byte type that isn't packed, `?:` whose two results are `LittleEndianBits` fields, which MSVC refuses
-  (C2446), fields of packed structures in headers that keep the host's byte order (a plain integer of two bytes or
-  more, or a named C++ bit field), lines over 115 columns added since `--base` (default `HEAD`, leaving out a line
-  whose text was already that long there), changed lines that clang-format would change, changed files that
-  clang-format lays out differently on a second pass, menu access keys and shortcuts shared in
-  `UEFITool/uefitool.ui`, and lists of sources of the build systems that don't agree (`scripts/sourcelists.py`).
-  Run it before staging; it must report nothing. Our C code (`common/crypto`, `bounds_safety.h`) gets the line and
-  format checks only. The line rule also reads Python scripts and CMake and Meson files, and a spelling rule finds
-  a term written the way the project doesn't, across line breaks and comment marks: brute-force takes its dash
-  everywhere but in the snapshot section header.
+- **Code:** `harness.py lint` lists C-style pointer casts and conversions to string and byte array classes in every
+  own source, reads through a `reinterpret_cast` to a multi-byte type that isn't packed, `?:` whose two results are
+  `LittleEndianBits` fields, which MSVC refuses (C2446), fields of packed structures in headers that keep the
+  host's byte order (a plain integer of two bytes or more, or a named C++ bit field), lines over 115 columns added
+  since `--base` (default `HEAD`, leaving out a line whose text was already that long there), changed lines that
+  clang-format would change, changed files that clang-format lays out differently on a second pass, menu access
+  keys and shortcuts shared in `UEFITool/uefitool.ui`, and lists of sources of the build systems that don't agree
+  (`scripts/sourcelists.py`). Run it before staging; it must report nothing. Our C code (`common/crypto`,
+  `bounds_safety.h`) gets the line and format checks only. The line rule also reads Python scripts and CMake and
+  Meson files, and a spelling rule finds a term written the way the project doesn't, across line breaks and comment
+  marks: brute-force takes its dash everywhere but in the snapshot section header.
   - **Shape:** lint also checks changed C++ lines against the rules for readable code in `AGENTS.md`
     (`scripts/shape.py`). Numbers, parameters and levels are checked by clang-tidy, which needs the `root` build.
     A source that this build doesn't know yet is a finding.

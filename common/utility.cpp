@@ -716,6 +716,12 @@ bool isLzmaStream(const ByteReader & reader, const UINT64 offset, const UINT64 m
         && unpackedSize <= maxUnpackedSize;
 }
 
+// zlib takes its input through a pointer that isn't const, but never writes through it
+static Bytef* zlibInput(const UByteArray & input)
+{
+    return const_cast<Bytef*>(reinterpret_cast<const Bytef*>(input.constData()));
+}
+
 USTATUS gzipDecompress(const UByteArray & input, UByteArray & output)
 {
     output.clear();
@@ -724,7 +730,7 @@ USTATUS gzipDecompress(const UByteArray & input, UByteArray & output)
         return U_SUCCESS;
 
     z_stream stream = { };
-    stream.next_in = (z_const Bytef*)input.data();
+    stream.next_in = zlibInput(input);
     stream.avail_in = (uInt)input.size();
     stream.zalloc = Z_NULL;
     stream.zfree = Z_NULL;
@@ -763,7 +769,7 @@ USTATUS zlibDecompress(const UByteArray & input, UByteArray & output, UINT32* st
         return U_SUCCESS;
 
     z_stream stream = { };
-    stream.next_in = (z_const Bytef*)input.data();
+    stream.next_in = zlibInput(input);
     stream.avail_in = (uInt)input.size();
     stream.zalloc = Z_NULL;
     stream.zfree = Z_NULL;

@@ -1,7 +1,8 @@
 """Checks of the project's own sources that a review would otherwise do by eye. harness.py calls these.
 
-- c-cast: a C-style pointer cast, which a search can't tell from any other cast. Write reinterpret_cast, or
-  static_cast for void pointers, downcasts and conversion operators.
+- c-cast: a C-style pointer cast, or a C-style conversion to a string or byte array class, which a search can't
+  tell from any other cast. Write reinterpret_cast, or static_cast for void pointers, downcasts and conversion
+  operators. Qualifiers and macros such as z_const may stand before the type.
 - bits-ternary: a ?: whose two results are LittleEndianBits fields. MSVC finds no common type of two bit fields
   of different shifts or widths and stops (C2446), and GCC and Clang don't mind, so cast both results.
 - aligned-read: a reinterpret_cast to a pointer of a multi-byte type that isn't packed, then dereferenced,
@@ -52,7 +53,11 @@ SKIP = re.compile(r'(^|/)(common/third-party/|'
 C_CODE = re.compile(r'(\.c$|^common/crypto/|^common/bounds_safety\.h$)')
 # The major version .clang-format was written against; other versions break some lines differently
 CLANG_FORMAT_MAJOR = 23
-C_CAST = re.compile(r'\((?:const\s+)?[A-Za-z_][A-Za-z_0-9:]*(?:\s+const)?\s*\*+\s*\)\s*(?=[&*(A-Za-z_])')
+C_CAST = re.compile(r'\((?:[A-Za-z_][A-Za-z_0-9]*\s+)*[A-Za-z_][A-Za-z_0-9:]*(?:\s+const)?\s*\*+\s*\)'
+                    r'\s*(?=[&*(A-Za-z_])')
+# A conversion to a class, which a declaration's unnamed parameter or a macro's argument only looks like
+CLASS_CAST = re.compile(r'(?<![\w>)\]])\((?:const\s+)?(?:QString|QByteArray|UString|UByteArray|std::string)\)'
+                        r'(?=\s*[A-Za-z_(])(?!\s*(?:const|override|noexcept)\b)')
 CXX_CAST = re.compile(r'(\*\s*)?reinterpret_cast<\s*(?:const\s+)?([A-Za-z_][A-Za-z_0-9:]*)\s*\*\s*>\s*\(')
 BIT_FIELD = re.compile(r'LittleEndianBits<\s*\w+\s*,\s*\d+\s*,\s*\d+\s*>\s*(\w+)\s*;')
 TERNARY_RESULTS = re.compile(r'\?\s*([\w.\[\]>-]+?)\s*:\s*([\w.\[\]>-]+?)\s*[;,)]')
@@ -141,9 +146,10 @@ def bits_ternaries(text, names):
 
 
 def c_casts(text):
-    """(line, cast) of every C-style pointer cast"""
+    """(line, cast) of every C-style pointer cast and conversion to a class"""
     code = strip_code(text)
-    return [(line_of(code, m.start()), m.group().strip()) for m in C_CAST.finditer(code)]
+    found = list(C_CAST.finditer(code)) + list(CLASS_CAST.finditer(code))
+    return [(line_of(code, m.start()), m.group().strip()) for m in sorted(found, key=lambda m: m.start())]
 
 
 def aligned_reads(text, packed):
