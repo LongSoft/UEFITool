@@ -13,7 +13,9 @@
  */
 
 #include <cstddef>
+#include <cstdio>
 #include <string>
+#include <utility>
 #include <vector>
 
 #include "../../../tests/unit/image_helpers.h"
@@ -21,9 +23,11 @@
 #include "../../compression/tiano.h"
 #include "../../ffs.h"
 #include "../../ffsparser.h"
+#include "../../keydatabase.h"
 #include "../../parserinvariants.h"
 #include "../../treemodel.h"
 #include "../../types.h"
+#include "../../utility.h"
 #include "uefi_file.h"
 #include "uefi_section.h"
 #include "../../crypto/sha2.h"
@@ -241,6 +245,50 @@ TEST_CASE("The signature of a GUIDed section signed with RSA2048/SHA256 is verif
         const std::string erased(signature.size(), erasedByte);
         CHECK(rsa2048SectionInfo(sha256, 'r', erased).find("\nSignature: not set") != std::string::npos);
     }
+}
+
+TEST_CASE("An AMI key file that holds a leaked key, or the hash of its modulus, is reported")
+{
+    // A big-endian modulus whose top bit is set, as the key file and the leaked keys file hold it
+    const std::string modulus = std::string(1, '\xC5') + std::string(0xFF, '\x5A');
+    const char path[] = "uefi_section_tests.pem";
+    std::vector<std::pair<UString, UByteArray>> leaked;
+    leaked.push_back(std::make_pair(UString("Test key, not secret"),
+                                    rsa2048PublicKeyPem(reinterpret_cast<const UINT8*>(modulus.data()))));
+    REQUIRE(keyDatabaseExportToFile(path, leaked) == U_SUCCESS);
+    initKeyDatabase(path);
+    std::remove(path);
+
+    const std::string keyFile(AMI_FW_KEY_FILE_GUID.constData(), 16);
+    const std::string hashFile(AMI_FW_KEY_HASH_FILE_GUID.constData(), 16);
+    const struct {
+        std::string guid;
+        std::string body;
+        bool leaked;
+    } cases[] = {
+        { keyFile, modulus, true },
+        { hashFile, sha2(modulus, false), true },
+        { hashFile, sha2(std::string(0x100, '\x5A'), false), false },
+        { hashFile, modulus, false },
+    };
+    for (size_t i = 0; i < sizeof(cases) / sizeof(cases[0]); i++) {
+        CAPTURE(i);
+        const std::string file =
+            ffsFileWithGuid(cases[i].guid, EFI_FV_FILETYPE_FREEFORM, ffsSection(EFI_SECTION_RAW, cases[i].body));
+        TreeModel model;
+        FfsParser parser(&model);
+        REQUIRE(parser.parse(toBytes(ffsVolume({ file }, 0x1000))) == U_SUCCESS);
+        CHECK(
+            hasMessage(parser,
+                       "AMI firmware key is leaked (Test key, not secret), anyone can sign capsules this firmware "
+                       "accepts")
+            == cases[i].leaked);
+        const UModelIndex section = firstItem(model, Types::Section);
+        REQUIRE(section.isValid());
+        CHECK((str(model.info(section)).find("\nKey is leaked: Test key") != std::string::npos)
+              == cases[i].leaked);
+    }
+    initKeyDatabase(path); // Which is gone, so that the other tests have no leaked keys
 }
 
 TEST_SUITE_END();

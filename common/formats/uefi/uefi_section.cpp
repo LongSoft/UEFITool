@@ -53,6 +53,8 @@
 // AMI firmware key file GUID
 extern const UByteArray AMI_FW_KEY_FILE_GUID // 3FEEC852-F14C-4E7F-97FD-4C3A8C5BBECC
     ("\x52\xC8\xEE\x3F\x4C\xF1\x7F\x4E\x97\xFD\x4C\x3A\x8C\x5B\xBE\xCC", 16);
+extern const UByteArray AMI_FW_KEY_HASH_FILE_GUID // 5B85965C-455D-4CC6-9C4C-7F086967D2B0
+    ("\x5C\x96\x85\x5B\x5D\x45\xC6\x4C\x9C\x4C\x7F\x08\x69\x67\xD2\xB0", 16);
 // GUIDs of GUID-defined sections
 extern const UByteArray EFI_GUIDED_SECTION_CRC32 // FC1BCDB0-7D31-49AA-936A-A4600D9DD083
     ("\xB0\xCD\x1B\xFC\x31\x7D\xAA\x49\x93\x6A\xA4\x60\x0D\x9D\xD0\x83", 16);
@@ -1070,15 +1072,19 @@ static void parseAprioriFile(ParserContext & context, const UModelIndex & index,
     context.model->addInfo(index, aprioriFileList(context, context.model->body(index)));
 }
 
-// The firmware accepts capsules signed with the key in an AMI key file, or with keys it signs. The section is
-// then parsed as before, as nothing else is known about it
-static void checkAmiFirmwareKey(ParserContext & context, const UModelIndex & index)
+// The firmware accepts capsules signed with the key in an AMI key file, or with keys it signs. The file holds the
+// key, or the SHA-256 of its modulus. The section is then parsed as before, as nothing else is known about it
+static void checkAmiFirmwareKey(ParserContext & context, const UModelIndex & index, const UByteArray & fileGuid)
 {
     const UByteArray key = context.model->body(index);
-    if (key.size() != AMI_FIRMWARE_KEY_SIZE)
-        return;
-    const UString leakedKey =
-        leakedKeyLookup(rsa2048PublicKeyPem(reinterpret_cast<const UINT8*>(key.constData())));
+    UString leakedKey;
+    if (fileGuid == AMI_FW_KEY_FILE_GUID && key.size() == AMI_FIRMWARE_KEY_SIZE)
+        leakedKey = leakedKeyLookup(rsa2048PublicKeyPem(reinterpret_cast<const UINT8*>(key.constData())));
+    if (fileGuid == AMI_FW_KEY_HASH_FILE_GUID && key.size() == SHA256_HASH_SIZE) {
+        const std::vector<UString> leaked = leakedKeyHashesIn(key);
+        if (!leaked.empty())
+            leakedKey = leaked[0];
+    }
     if (leakedKey.isEmpty())
         return;
     context.model->addInfo(index, leakedKeyInfo("Key is leaked", leakedKey));
@@ -1128,8 +1134,9 @@ USTATUS parseRawSectionBody(ParserContext & context, const UModelIndex & index)
         return U_INVALID_RAW_AREA;
     const UByteArray parentFileGuid(model->header(parentFile).constData(), sizeof(EFI_GUID));
 
-    if (context.nonPiParsing && parentFileGuid == AMI_FW_KEY_FILE_GUID)
-        checkAmiFirmwareKey(context, index);
+    const bool amiKeyFile = parentFileGuid == AMI_FW_KEY_FILE_GUID || parentFileGuid == AMI_FW_KEY_HASH_FILE_GUID;
+    if (context.nonPiParsing && amiKeyFile)
+        checkAmiFirmwareKey(context, index, parentFileGuid);
     if (context.nonPiParsing && parentFileGuid == EFI_APPLE_ROM_INFO_FILE_GUID) {
         addAppleRomInformation(model, index, parentFile);
         return U_SUCCESS;

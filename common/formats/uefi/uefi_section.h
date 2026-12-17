@@ -27,6 +27,8 @@
 // AMI firmware key file: a raw section with the big-endian RSA-2048 modulus of the key the firmware trusts to
 // sign capsules, whose exponent is 65537
 extern const UByteArray AMI_FW_KEY_FILE_GUID; // 3FEEC852-F14C-4E7F-97FD-4C3A8C5BBECC
+// The same key as the SHA-256 of that modulus
+extern const UByteArray AMI_FW_KEY_HASH_FILE_GUID; // 5B85965C-455D-4CC6-9C4C-7F086967D2B0
 
 // Common section header
 typedef struct EFI_COMMON_SECTION_HEADER_ {
