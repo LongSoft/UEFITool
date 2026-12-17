@@ -124,10 +124,11 @@ UINT8 calculateSum8(const UINT8* buffer, UINT32 bufferSize);
 // 8bit checksum calculation routine
 UINT8 calculateChecksum8(const UINT8* buffer, UINT32 bufferSize);
 
-// 16bit checksum calculation routine
+// What makes the 16-bit words of image bytes sum to zero. The buffer holds the bytes as the image does, and each
+// word is read little-endian from them, so words already read as integers mustn't be passed
 UINT16 calculateChecksum16(const UINT16* buffer, UINT32 bufferSize);
 
-// 32bit checksum calculation routine
+// The same for 32-bit words
 UINT32 calculateChecksum32(const UINT32* buffer, UINT32 bufferSize);
 
 // Returns 0x00..0xFF if an array is filled by a single repeated value, and 0xFFFFFFFF if not

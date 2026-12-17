@@ -38,8 +38,9 @@ struct IntelMicrocode {
 static UINT32 sizeWithoutSizes(const ByteReader & reader, const UINT64 offset)
 {
     const UINT32 size = sizeof(INTEL_MICROCODE_HEADER) + INTEL_MICROCODE_REAL_DATA_SIZE_ON_ZERO;
-    std::vector<UINT32> words;
-    if (!reader.readArray(offset, size / sizeof(UINT32), words) || calculateChecksum32(&words[0], size) != 0)
+    std::vector<UINT8> bytes;
+    if (!reader.readArray(offset, size, bytes)
+        || calculateChecksum32(reinterpret_cast<const UINT32*>(&bytes[0]), size) != 0)
         return 0;
     return size;
 }

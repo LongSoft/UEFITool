@@ -56,13 +56,13 @@ static bool addChecksum(ParserContext & context, ItemInfo & info, const HP_VERSI
         return true;
     }
     const UByteArray volumeData = model->header(volume) + model->body(volume);
-    std::vector<UINT32> words;
+    std::vector<UINT8> bytes;
     const bool whole = end % sizeof(UINT32) == 0 && end <= (UINT64)volumeData.size();
-    if (!whole || !ByteReader(volumeData).readArray(0, end / sizeof(UINT32) - 1, words)) {
+    if (!whole || !ByteReader(volumeData).readArray(0, end - sizeof(UINT32), bytes)) {
         info.notVerified("Checksum", "the block doesn't end on a word of its volume");
         return true;
     }
-    const UINT32 computed = calculateChecksum32(&words[0], (UINT32)(words.size() * sizeof(UINT32)));
+    const UINT32 computed = calculateChecksum32(reinterpret_cast<const UINT32*>(&bytes[0]), (UINT32)bytes.size());
     if (block.Checksum == HP_VERSION_CHECKSUM_NOT_SET && computed != HP_VERSION_CHECKSUM_NOT_SET) {
         info.text("Checksum", UString("not set"));
         return true;
