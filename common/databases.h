@@ -24,8 +24,9 @@ WITHOUT WARRANTIES OR REPRESENTATIONS OF ANY KIND, EITHER EXPRESS OR IMPLIED.
 #include "ustring.h"
 #include "utility.h"
 
-// The GUID database names GUIDs, from guids.csv
+// The GUID database
 
+// GUIDs in the order of their bytes, for the map below
 struct OperatorLessForGuids {
     bool operator()(const EFI_GUID & lhs, const EFI_GUID & rhs) const
     {
@@ -33,11 +34,21 @@ struct OperatorLessForGuids {
     }
 };
 
+// Names of GUIDs, as guids.csv lists them: a GUID and its name on each line, separated by a comma
 typedef std::map<EFI_GUID, UString, OperatorLessForGuids> GuidDatabase;
 
+// The name of a GUID, or an empty string for a GUID the database doesn't name
 UString guidDatabaseLookup(const EFI_GUID guid);
+
+// Loads the database from the file at path, in place of what it held, and gives the number of names read. Lines
+// starting with # are comments; a file that can't be read leaves the database empty
 void initGuidDatabase(const UString & path = "", UINT32* numEntries = NULL);
+
+// The names of the files at and below an item, by their GUIDs: the text each file shows, such as the name in its
+// UI section. The GUI and UEFIExtract export them as the GUIDs an image names itself
 GuidDatabase guidDatabaseFromTreeRecursive(TreeModel* model, const UModelIndex index);
+
+// Writes a database to a file in the form of guids.csv
 USTATUS guidDatabaseExportToFile(const UString & outPath, GuidDatabase & db);
 
 // The leaked keys file holds public keys whose private keys are known to anyone, as PEM blocks of
