@@ -243,9 +243,10 @@ static void verifyModuleHashes(ParserContext & context, const UModelIndex & item
     const UByteArray bytes = model->header(module) + model->body(module);
     const bool sha256Invalid = hashInvalid("Module SHA-256", hashes.Sha256, sizeof(hashes.Sha256), bytes, info);
     const bool sha384Invalid = hashInvalid("Module SHA-384", hashes.Sha384, sizeof(hashes.Sha384), bytes, info);
+    // A warning only: vendors ship a newer module with the manifest of an older one
     if (sha256Invalid || sha384Invalid)
-        context.msgError(PpamMessages::ModuleHashInvalid,
-                         UString("PPAM module has an invalid hash in its manifest"), item);
+        context.msgWarning(PpamMessages::ModuleHashInvalid,
+                           UString("PPAM module has an invalid hash in its manifest"), item);
 }
 
 static UString hashLines(const INTEL_PPAM_MANIFEST_HASHES & hashes)

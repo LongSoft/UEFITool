@@ -93,7 +93,7 @@ After the whole image is parsed, each manifest verifies:
 
 | Number | Level | Message | Meaning |
 |--------|-------|---------|---------|
-| PPAM-001 | error | PPAM module has an invalid hash in its manifest | The module or the manifest was changed, or they are of different versions |
+| PPAM-001 | warning | PPAM module has an invalid hash in its manifest | The module or the manifest was changed, or they are of different versions |
 | PPAM-002 | error | PPAM manifest signature is invalid | The manifest was changed |
 
 ## Decisions
@@ -101,6 +101,8 @@ After the whole image is parsed, each manifest verifies:
 - **The manifest is of the module in its volume.** Nothing in either file points at the other. They lie next to each
   other in one volume, and a BIOS with two copies of that volume has a pair in each.
 - **Only spec version 1.1 has a vendor and version in the header.** Other spec versions show the fields they share.
+- **A hash that doesn't match is a warning.** Vendors ship a newer module with the manifest of an older one, so a
+  module whose version is later than its manifest's doesn't match it, and the image isn't damaged.
 - **No integrity records yet.** The files lie in compressed volumes, so the bytes the hashes cover aren't the image's.
 
 ## Not known

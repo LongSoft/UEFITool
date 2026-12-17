@@ -219,7 +219,8 @@ TEST_CASE("A PPAM manifest with the hashes of another module has invalid hashes,
     CHECK(holds(info, "\nModule SHA-384: invalid\n"));
     CHECK(holds(info, "Computed hash: "));
     CHECK(countMessages(parser, "PPAM module has an invalid hash in its manifest", item) == 1);
-    CHECK(messageLevel(parser, "PPAM module has an invalid hash in its manifest") == MessageLevels::Error);
+    // Vendors ship a newer module with the manifest of an older one, so this is no proof of damage
+    CHECK(messageLevel(parser, "PPAM module has an invalid hash in its manifest") == MessageLevels::Warning);
     CHECK(messagePosition(parser, PpamMessages::ModuleHashInvalid) >= 0);
 }
 
