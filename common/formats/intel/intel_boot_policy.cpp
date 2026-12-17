@@ -355,8 +355,8 @@ static UString elementInfo(const UByteArray & data, const IntelBootPolicyElement
 {
     const ByteReader reader(data);
     ItemInfo info;
-    info.text("Structure ID",
-              visibleAsciiOrHex(reinterpret_cast<const UINT8*>(&element.signature), sizeof(element.signature)));
+    const LE_UINT64 signature = element.signature;
+    info.text("Structure ID", visibleAsciiOrHex(reinterpret_cast<const UINT8*>(&signature), sizeof(signature)));
     info.hex("Version", element.version, 2);
     if (element.signature == INTEL_BOOT_POLICY_PMSG_SIGNATURE) {
         const IntelKeySignature & keySignature = policy.keySignature;
@@ -633,7 +633,8 @@ static UString policyText(const IntelBootPolicy & policy, const UINT32 base)
 
 static UString elementText(const IntelBootPolicyElement & element, const bool inVersion1)
 {
-    const char* const signature = reinterpret_cast<const char*>(&element.signature);
+    const LE_UINT64 signatureBytes = element.signature;
+    const char* const signature = reinterpret_cast<const char*>(&signatureBytes);
     ItemInfo info;
     info.text("Structure ID", UString("'") + uFromLatin1(signature, sizeof(element.signature)) + UString("'"));
     info.hex("Version", element.version, 2);

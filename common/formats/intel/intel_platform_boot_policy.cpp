@@ -62,7 +62,8 @@ static bool readBtgc(const IntelPlatformBootPolicyElement & element, INTEL_PLATF
 // The signatures are four letters each
 static UString elementName(const UINT32 signature)
 {
-    const UString letters = fieldText(reinterpret_cast<const char*>(&signature), sizeof(signature));
+    const LE_UINT32 letterBytes = signature;
+    const UString letters = fieldText(reinterpret_cast<const char*>(&letterBytes), sizeof(letterBytes));
     if (letters.size() == (int)sizeof(signature))
         return letters;
     return usprintf("%08Xh", signature);

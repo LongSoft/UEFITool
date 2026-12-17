@@ -268,7 +268,7 @@ static std::vector<UINT32> amdStructures(const UByteArray & amdImage, const bool
 {
     const UINT32 imageSize = (UINT32)amdImage.size();
     const UINT32 romSizeMax = AMD_ROM_SIZE_MAX;
-    const UINT32 efsSignature = AMD_EMBEDDED_FIRMWARE_SIGNATURE;
+    const LE_UINT32 efsSignature = AMD_EMBEDDED_FIRMWARE_SIGNATURE;
     const UByteArray signature(reinterpret_cast<const char*>(&efsSignature), sizeof(efsSignature));
     std::vector<UINT32> structures;
     const ByteReader reader(amdImage);

@@ -44,6 +44,8 @@ Read this before writing parser code. `AGENTS.md` has the rules themselves.
   - A class and a plain integer can't be the two results of `?:` or the arguments of `std::min`: cast the
     field to its integer type. Only a big-endian host fails to compile it otherwise, and
     `-DU_LITTLE_ENDIAN_AS_BYTES` builds the classes on any host to show it.
+  - An integer whose own bytes are used, as a signature to search for, data to hash or text to show, is an
+    `LE_` variable: `const LE_UINT32 signature = ...`, then the cast of its address.
 - **Casts:** pointer casts are `reinterpret_cast`, or `static_cast` for void pointers, downcasts and conversion
   operators (`toLocal8Bit()`); integer casts stay C-style. Keep `const`.
 - **Work per entry:** a check repeated for every table entry over data the entries share costs entries times

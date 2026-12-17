@@ -171,7 +171,7 @@ static UByteArray rsaModulus(const IntelKeySignature & keySignature)
 
 static UByteArray rsaExponent(const IntelKeySignature & keySignature)
 {
-    const UINT32 exponent = keySignature.exponent;
+    const LE_UINT32 exponent = keySignature.exponent;
     return UByteArray(reinterpret_cast<const char*>(&exponent), sizeof(exponent));
 }
 

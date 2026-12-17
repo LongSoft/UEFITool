@@ -108,7 +108,7 @@ USTATUS parseIntelVbt(ParserContext & context, const UByteArray & data, const UI
 bool findIntelVbt(const UByteArray & data, UINT32 & offset, UString & platform)
 {
     const ByteReader reader(data);
-    const UINT32 value = VIDEO_BIOS_TABLE_SIGNATURE;
+    const LE_UINT32 value = VIDEO_BIOS_TABLE_SIGNATURE;
     const UByteArray signature(reinterpret_cast<const char*>(&value), sizeof(value));
     for (int found = data.indexOf(signature); found >= 0; found = data.indexOf(signature, found + 1)) {
         IntelVbt table;

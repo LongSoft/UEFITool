@@ -215,7 +215,7 @@ bool CodeJoiner::copyRelativeOperand()
     if (!operands.read(operandsOffset, address))
         return false;
     const UINT32 end = (UINT32)joined.size() + OPERAND_SIZE;
-    const UINT32 distance = address - SPLIT_CODE_BASE_ADDRESS - end;
+    const LE_UINT32 distance = address - SPLIT_CODE_BASE_ADDRESS - end;
     const char* bytes = reinterpret_cast<const char*>(&distance);
     joined.insert(joined.end(), bytes, bytes + OPERAND_SIZE);
     operandsOffset += OPERAND_SIZE;

@@ -59,7 +59,7 @@ TEST_CASE("HP's version block holds a checksum that makes the words of its volum
     std::string volume(blank.constData(), (size_t)blank.size());
     UINT32 sum = 0;
     for (size_t offset = 0; offset < volume.size(); offset += sizeof(UINT32)) {
-        UINT32 word = 0;
+        LE_UINT32 word = 0;
         memcpy(&word, volume.data() + offset, sizeof(word));
         sum += word;
     }

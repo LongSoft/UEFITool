@@ -442,7 +442,7 @@ void splitExecutableAtBiosInfo(ParserContext & context, const UModelIndex & inde
     if (tables.empty())
         return;
 
-    const UINT64 fitSignatureValue = INTEL_FIT_SIGNATURE;
+    const LE_UINT64 fitSignatureValue = INTEL_FIT_SIGNATURE;
     const UByteArray fitSignature(reinterpret_cast<const char*>(&fitSignatureValue), sizeof(fitSignatureValue));
     RawAreaSearch search(context, body, index);
     for (int offset = (int)body.indexOf(fitSignature); offset >= 0;

@@ -227,7 +227,7 @@ static void findFit(ParserContext & context, const UModelIndex & index, FitTable
             return;
     }
 
-    const UINT64 value = INTEL_FIT_SIGNATURE;
+    const LE_UINT64 value = INTEL_FIT_SIGNATURE;
     const UByteArray signature(reinterpret_cast<const char*>(&value), sizeof(value));
     const UByteArray data = model->full(index);
     for (int offset = (int)data.indexOf(signature); offset >= 0;
