@@ -73,8 +73,8 @@ class Pairs(unittest.TestCase):
 
 class WorkDir(unittest.TestCase):
     def setUp(self):
-        self.work = os.path.join(tempfile.mkdtemp(), 'corpus-nonqt')
-        gold = os.path.join(CORPUS, 'snapshots', 'nonqt')
+        self.work = os.path.join(tempfile.mkdtemp(), 'corpus-qt')
+        gold = os.path.join(CORPUS, 'snapshots', 'qt')
         for d in (gold, os.path.join(self.work, 'diffs'), os.path.join(self.work, 'new')):
             os.makedirs(d, exist_ok=True)
         with gzip.open(os.path.join(gold, 'x.snap.gz'), 'wt') as f:
@@ -133,6 +133,33 @@ class WorkDir(unittest.TestCase):
         self.assertIn('x: 3 baseline lines missing', out)
         self.assertIn('- [0.0.1] parseVolumeBody: file skipped', out)
         self.assertIn('0 of 1 changed images keep every baseline line', out)
+
+    def test_a_backend_the_set_lost_is_refused_and_snapshot_at_reads_qt(self):
+        stale = os.path.join(os.path.dirname(self.work), 'corpus-nonqt')
+        shutil.copytree(self.work, stale)
+        with self.assertRaises(SystemExit) as stop:
+            harness.compared(stale)
+        self.assertIn('no nonqt backend any more', str(stop.exception))
+        at = os.path.join(os.path.dirname(self.work), 'corpus-at')
+        shutil.copytree(self.work, at)
+        backend, names, gold, _ = harness.compared(at)
+        self.assertEqual((backend, names), ('qt', ['x']))
+        self.assertTrue(gold.endswith(os.path.join('snapshots', 'qt')))
+
+    def test_changes_kinds_and_tally_read_a_compare_folder(self):
+        folder = os.path.join(os.path.dirname(self.work), 'corpus-compare-find')
+        os.makedirs(folder)
+        with open(os.path.join(folder, 'x.diff'), 'w') as f:
+            f.write(unified(OLD, NEW))
+        out = run_quietly(harness.cmd_changes, argparse.Namespace(workdir=folder, expect=[], show=20))
+        self.assertIn('1 images differ between the two builds', out)
+        args = argparse.Namespace(workdir=folder, expect=[r'Xh$=>h', r'\| unknown$=>| First'], show=20)
+        self.assertIn('2 changed line pairs match the rules, 1 do not', run_quietly(harness.cmd_changes, args))
+        self.assertIn('over 1 images', run_quietly(harness.cmd_kinds, argparse.Namespace(workdir=folder, show=20)))
+        args = argparse.Namespace(workdir=folder, regex=r'Destination: (\w+)', removed=False, show=10)
+        self.assertIn('1 matches, 1 values', run_quietly(harness.cmd_tally, args))
+        with self.assertRaises(SystemExit):
+            harness.compared(folder, 'qt')
 
     def test_superset_view_keeps_items_marked_for_removal(self):
         text = '[0.1] File / Raw | X\n  offset=18h base=18h fixed=0 compressed=0 marking=0 action=Remove\n'
@@ -211,7 +238,7 @@ class WorkDir(unittest.TestCase):
             missing = [m for m in harness.missing_baselines() if m[0] == 'corpus']
             # The corpus has no nonqt baselines any more: the brute-force ones hold its trees from the same build
             self.assertFalse([m for m in missing if m[1] == 'nonqt'])
-            self.assertIn(('corpus', 'qt', ['x', 'y']), missing)
+            self.assertIn(('corpus', 'qt', ['y']), missing)  # x has the qt baseline of setUp
             self.assertIn(('corpus', 'bruteforce-nonqt', ['x', 'y']), missing)
         finally:
             shutil.rmtree(images)

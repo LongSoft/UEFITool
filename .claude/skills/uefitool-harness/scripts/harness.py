@@ -869,6 +869,19 @@ def compared(workdir, against=None):
     the command, so that it never reads as one that found no difference"""
     work = workdir.rstrip('/')
     set_name, backend = os.path.basename(work).split('-', 1)
+    if set_name not in SETS:
+        sys.exit('%s is no work dir of a set (%s)' % (work, ', '.join(sorted(SETS))))
+    if backend.startswith('compare-'):
+        # compare writes one diff of two builds' output per image, flat in its folder, and no snapshots
+        if against:
+            sys.exit('%s holds differences of two builds, which --against can\'t compare with baselines' % work)
+        names = sorted(f[:-5] for f in os.listdir(work) if f.endswith('.diff')) if os.path.isdir(work) else []
+        return backend, names, None, work
+    if backend == 'at':
+        backend = 'qt'  # snapshot-at checks against the qt baselines
+    elif backend not in SETS[set_name][1]:
+        sys.exit('the %s set has no %s backend any more, so %s is left from an older check: its backends are %s'
+                 % (set_name, backend, work, ', '.join(SETS[set_name][1])))
     if not against:
         return (backend, work_names(work, ('changed',)), os.path.join(SETS[set_name][0], 'snapshots', backend),
                 os.path.join(work, 'diffs'))
@@ -920,10 +933,14 @@ def cmd_changes(a):
     removed = [re.compile(x) for x in getattr(a, 'removed', [])]
     multiset = bool(added or removed)
     lost, unexpected, confirmed, unexplained = [], [], 0, []
+    two_builds = gold_dir is None
     if getattr(a, 'superset', False) or getattr(a, 'section', None):
+        if two_builds:
+            sys.exit('--superset and --section read snapshots, which a compare folder lacks')
         return changes_kept(a, names, gold_dir, work)
-    print('%-56s %-28s %-12s %-9s %-11s %s' % ('image', 'root (old > new)', 'items', 'volumes', 'files',
-                                                 'skipped/overlaps/truncated messages'))
+    if not two_builds:
+        print('%-56s %-28s %-12s %-9s %-11s %s' % ('image', 'root (old > new)', 'items', 'volumes', 'files',
+                                                     'skipped/overlaps/truncated messages'))
     for n in names:
         if multiset:
             left = unexplained_lines(read_text(os.path.join(diff_dir, n + '.diff')), rules, added, removed)
@@ -934,6 +951,9 @@ def cmd_changes(a):
             bad = unexpected_pairs(diff, rules)
             unexpected += [(n, old, new) for old, new in bad]
             confirmed += len(changed_pairs(diff)) - len(bad)
+        if two_builds:
+            print('%-56s differs' % n[:56])
+            continue
         old = tree_summary(load_snapshot(os.path.join(gold_dir, n + '.snap')))
         new = tree_summary(load_snapshot(os.path.join(work, 'new', n + '.snap')))
         if not full_snapshots(backend):
@@ -950,8 +970,11 @@ def cmd_changes(a):
                 print('      lost %s' % item)
     for n in new_images:
         print('%-56s new image, no baseline yet' % n[:56])
-    print('%d changed, %d new; lost volumes or files: %s'
-          % (len(names), len(new_images), ', '.join(lost) or 'none'))
+    if two_builds:
+        print('%d images differ between the two builds' % len(names))
+    else:
+        print('%d changed, %d new; lost volumes or files: %s'
+              % (len(names), len(new_images), ', '.join(lost) or 'none'))
     if multiset:
         print('%d changed images hold only what the patterns and rules allow, %d hold more'
               % (len(names) - len(unexplained), len(unexplained)))

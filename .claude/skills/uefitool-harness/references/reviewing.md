@@ -61,6 +61,8 @@ Read this before the first review of a change, and whenever a difference needs a
      change that should only add must leave none.
    - **One section:** `changes --section NAME` lists the images whose other sections changed, for a change that
      adds or rewrites one section.
+   - **Compare folders:** `changes`, `kinds` and `tally` read the folders `compare` writes too, with their rules,
+     but have no snapshots to count items in. A work dir of a backend its set no longer has is refused.
    - **Thousands of changed images:** `harness.py review FOLDER` takes a check's work dir or a folder of `compare`
      and leaves out what only moved or was added. Read every image it names, the damaged ones too: a new message
      there is where a probe that takes too much shows first.
