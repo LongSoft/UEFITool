@@ -146,6 +146,18 @@ class Tidy(unittest.TestCase):
         self.assertFalse(shape.is_field_size('common/a.cpp', '    UINT8 Hash[48];', number))
         self.assertFalse(shape.is_field_size('common/a.h', '    return size + 48;', number))
 
+    def test_the_place_and_width_of_some_bits_of_a_field_need_no_name(self):
+        shift = '24 is a magic number; consider replacing it with a named constant'
+        width = '7 is a magic number; consider replacing it with a named constant'
+        line = '        LittleEndianBits<UINT32, 24, 7> Type; // One of the types'
+        self.assertTrue(shape.is_field_size('common/a.h', line, shift))
+        self.assertTrue(shape.is_field_size('common/a.h', line, width))
+        self.assertTrue(shape.is_field_size('common/a.h', '    LittleEndianBits<UINT32, 0, 24> Size; \\', shift))
+        # clang-format puts the name of a member with a long comment on the next line
+        self.assertTrue(shape.is_field_size('common/a.h', '        LittleEndianBits<UINT32, 0, 24>', shift))
+        self.assertFalse(shape.is_field_size('common/a.cpp', line, shift))
+        self.assertFalse(shape.is_field_size('common/a.h', '    const UINT32 type = (value >> 24) & 7;', shift))
+
     def test_a_changed_header_is_checked_through_the_source_of_its_name(self):
         compiled = {'common/a.cpp', 'common/b.cpp'}
         self.assertEqual(shape.sources_to_check({'common/a.h': {1}}, compiled), ['common/a.cpp'])

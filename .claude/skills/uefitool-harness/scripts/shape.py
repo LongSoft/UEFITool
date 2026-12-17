@@ -235,10 +235,15 @@ def read_tidy(repo, output):
 
 
 def is_field_size(path, line, text):
-    """Whether the number clang-tidy found is the size of a field, which the structure around it explains"""
+    """Whether the number clang-tidy found is the size of a field, which the structure around it explains: the
+    length of an array, or the place and width of some bits of an integer (LittleEndianBits)"""
     number = re.match(r'(\S+) is a magic number', text)
-    return bool(number and path.endswith('.h')
-                and re.match(r'\s*\w+ \w+\[%s\];' % re.escape(number.group(1)), line))
+    if not number or not path.endswith('.h'):
+        return False
+    value = re.escape(number.group(1))
+    bits = re.match(r'\s*LittleEndianBits<\w+, (\d+), (\d+)>(\s+\w+;|\s*$)', line)
+    return bool(re.match(r'\s*\w+ \w+\[%s\];' % value, line)
+                or (bits and number.group(1) in bits.groups()))
 
 
 def clang_tidy():
