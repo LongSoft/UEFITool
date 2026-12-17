@@ -67,9 +67,9 @@ MAX_INFO_LINE = 60
 LONG = 'info line over %d characters' % MAX_INFO_LINE
 ONE_HASH = re.compile(r'^ *[A-Za-z][^:]*: (?:[0-9A-Fa-f]{32,}|[0-9A-F]{8}(?:-[0-9A-F]{4}){3}-[0-9A-F]{12})$')
 DUMP_LINE = re.compile(r'^ *(?:[A-Za-z][^:]*: )?(?:[0-9A-F]{2} )+[0-9A-F]{2}$')
-IMAGE_TEXTS = {'Build', 'Build path', 'Compiler', 'Default text', 'Firmware name', 'Image ID name', 'Module name',
-               'Package version name', 'Text', 'Value', 'Variable name', 'Version name', 'Version string',
-               'Volume name'}
+IMAGE_TEXTS = {'Build', 'Build path', 'Compiler', 'Default text', 'Firmware name', 'First message',
+               'Image ID name', 'Module name', 'Package version name', 'Second message', 'Text', 'Value',
+               'Variable name', 'Version name', 'Version string', 'Volume name'}
 
 
 TITLES = [title for title, _ in RULES] + ['hex and decimal disagree', 'empty info line', LABELS, LONG]

@@ -62,6 +62,7 @@ HEADERS += uefitool.h \
  ../common/formats/ami/ami_microcode_table.h \
  ../common/formats/ami/ami_nvar.h \
  ../common/formats/ami/ami_rom_layout.h \
+ ../common/formats/ami/ami_sign_on.h \
  ../common/formats/apple/apple_sysf.h \
  ../common/formats/asus/asus_backup_store.h \
  ../common/formats/asus/asus_controller_firmware.h \
@@ -245,6 +246,7 @@ SOURCES += uefitool_main.cpp \
  ../common/formats/ami/ami_microcode_table.cpp \
  ../common/formats/ami/ami_nvar.cpp \
  ../common/formats/ami/ami_rom_layout.cpp \
+ ../common/formats/ami/ami_sign_on.cpp \
  ../common/formats/apple/apple_sysf.cpp \
  ../common/formats/asus/asus_backup_store.cpp \
  ../common/formats/asus/asus_controller_firmware.cpp \

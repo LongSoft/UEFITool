@@ -12,5 +12,6 @@ another one: its map of the signed areas is an AMI ROM layout.
 | [AMI firmware ID](ami_firmware_id.md) | which firmware the image holds, and when it was built |
 | [AMI hash files](ami_hash_file.md) | hashes of parts of the image, which the firmware verifies |
 | [AMI ROM layout](ami_rom_layout.md) | areas the image was built with |
+| [AMI sign-on](ami_sign_on.md) | the two messages the setup shows at start |
 | [Microcode patch description table](ami_microcode_table.md) | how the microcode file is laid out |
 | [NVAR stores](ami_nvar.md) | UEFI variables |

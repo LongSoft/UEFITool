@@ -76,6 +76,7 @@ class LongLines(unittest.TestCase):
         for line in ('Image hash: ' + 'AB' * 32, '  Stored hash: ' + 'ab' * 48, ' '.join(['0F'] * 32),
                      'SPI settings: ' + ' '.join(['00'] * 16), 'Version string: ' + 'v1.2, ' * 20,
                      '  Compiler:     ' + 'clang 3.0 ' * 8,
+                     'First message: Version %x.%02x.%04x. Copyright (C) 2012 American Megatrends, Inc.',
                      '  PcdFrontPageFormSetGuid: E58809F8-FBC1-48E2-883A-A30FDC4B441E',
                      '  PcdUefiVariableDefaultPlatformLangCodes: en-US;ja-JP;zh-Hans',
                      'String 12: ' + 'An SMBIOS string ' * 4):

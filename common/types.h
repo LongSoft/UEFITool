@@ -238,6 +238,8 @@ enum ItemTypes {
     // Intel's monitor in SMM that reports which resources SMM code can reach, and the manifest with its hashes
     PpamModule,
     PpamManifest,
+    // The messages AMI's setup shows at start
+    AmiSignOn,
 };
 }
 

@@ -31,6 +31,7 @@
 #include "../ami/ami_capsule_header.h"
 #include "../ami/ami_hash_file.h"
 #include "../ami/ami_rom_layout.h"
+#include "../ami/ami_sign_on.h"
 #include "../hp/hp_boot_block.h"
 #include "../intel/intel_ppam.h"
 #include "../misc/smbios_table.h"
@@ -794,6 +795,10 @@ USTATUS parseFreeformGuidedSectionBody(ParserContext & context, const UModelInde
     if (subtypeGuid == AMI_CAPSULE_HEADER_SECTION_GUID && parseAmiCapsuleHeader(context, index) == U_SUCCESS)
         return U_SUCCESS;
     if (subtypeGuid == SMBIOS_STATIC_DATA_SECTION_GUID && parseSmbiosTable(context, index) == U_SUCCESS)
+        return U_SUCCESS;
+    const bool isSignOnSection =
+        subtypeGuid == AMI_SIGN_ON_SECTION_GUID || subtypeGuid == AMI_SIGN_ON_SECTION_GUID2;
+    if (isSignOnSection && parseAmiSignOn(context, index) == U_SUCCESS)
         return U_SUCCESS;
     // AMI's store of option ROMs keeps a UEFI driver in a section of this kind as a bare executable, without an
     // option ROM around it. It is shown like one in a raw section, and the section keeps its GUID as its name

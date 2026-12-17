@@ -39,6 +39,7 @@ SET(COMMON_SOURCES
  formats/ami/ami_microcode_table.cpp
  formats/ami/ami_nvar.cpp
  formats/ami/ami_rom_layout.cpp
+ formats/ami/ami_sign_on.cpp
  formats/apple/apple_sysf.cpp
  formats/asus/asus_backup_store.cpp
  formats/asus/asus_controller_firmware.cpp
