@@ -40,7 +40,8 @@ Read this before writing parser code. `AGENTS.md` has the rules themselves.
   - A C++ bit field has its bits at the other end on a big-endian host, so the bits of an integer are
     `LittleEndianBits<type, shift, width>` members of a union, on every host. As an argument of `usprintf`
     one takes a cast to an integer, which `-Wformat` asks for. Two of them as the two results of `?:` take
-    one each: MSVC refuses them there (C2446) unless they have the same shift and width.
+    one each: MSVC refuses them there (C2446) unless they have the same shift and width, and GCC and Clang
+    don't mind, so lint's bits-ternary rule finds them.
   - A class and a plain integer can't be the two results of `?:` or the arguments of `std::min`: cast the
     field to its integer type. Only a big-endian host fails to compile it otherwise, and
     `-DU_LITTLE_ENDIAN_AS_BYTES` builds the classes on any host to show it (`harness.py build --only lebytes`).

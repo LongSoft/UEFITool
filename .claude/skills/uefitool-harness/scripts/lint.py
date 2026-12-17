@@ -2,6 +2,8 @@
 
 - c-cast: a C-style pointer cast, which a search can't tell from any other cast. Write reinterpret_cast, or
   static_cast for void pointers, downcasts and conversion operators.
+- bits-ternary: a ?: whose two results are LittleEndianBits fields. MSVC finds no common type of two bit fields
+  of different shifts or widths and stops (C2446), and GCC and Clang don't mind, so cast both results.
 - aligned-read: a reinterpret_cast to a pointer of a multi-byte type that isn't packed, then dereferenced,
   indexed or used with ->. Image data has no alignment, and UBSan doesn't report a misaligned copy of a whole
   structure, so image bytes are read through ByteReader, a packed type, or readUnaligned for plain integers.
@@ -52,6 +54,8 @@ C_CODE = re.compile(r'(\.c$|^common/crypto/|^common/bounds_safety\.h$)')
 CLANG_FORMAT_MAJOR = 23
 C_CAST = re.compile(r'\((?:const\s+)?[A-Za-z_][A-Za-z_0-9:]*(?:\s+const)?\s*\*+\s*\)\s*(?=[&*(A-Za-z_])')
 CXX_CAST = re.compile(r'(\*\s*)?reinterpret_cast<\s*(?:const\s+)?([A-Za-z_][A-Za-z_0-9:]*)\s*\*\s*>\s*\(')
+BIT_FIELD = re.compile(r'LittleEndianBits<\s*\w+\s*,\s*\d+\s*,\s*\d+\s*>\s*(\w+)\s*;')
+TERNARY_RESULTS = re.compile(r'\?\s*([\w.\[\]>-]+?)\s*:\s*([\w.\[\]>-]+?)\s*[;,)]')
 BYTE_TYPES = {'char', 'UINT8', 'INT8', 'CHAR8', 'BOOLEAN', 'uint8_t', 'int8_t', 'Bytef', 'void', 'VOID'}
 PACKED = re.compile(r'#pragma\s+pack\s*\(\s*push\s*,\s*1\s*\)(.*?)#pragma\s+pack\s*\(\s*pop\s*\)', re.S)
 
@@ -115,6 +119,25 @@ def host_integers(text):
 
 def line_of(text, pos):
     return text.count('\n', 0, pos) + 1
+
+
+def bit_field_names(headers):
+    """Names of the LittleEndianBits members declared in the headers"""
+    names = set()
+    for text in headers:
+        names.update(BIT_FIELD.findall(strip_code(text)))
+    return names
+
+
+def bits_ternaries(text, names):
+    """(line, results) of every ?: whose two results are bit fields, by their member names"""
+    code = strip_code(text)
+    found = []
+    for m in TERNARY_RESULTS.finditer(code):
+        first, second = (re.split(r'\.|->', result)[-1] for result in m.groups())
+        if first in names and second in names:
+            found.append((line_of(code, m.start()), '%s : %s' % m.groups()))
+    return found
 
 
 def c_casts(text):
@@ -525,11 +548,14 @@ def lint(repo, base='HEAD', check_shape=True):
     paths = own_sources(repo)
     texts = {p: open(os.path.join(repo, p), errors='surrogateescape').read() for p in paths}
     packed = packed_types(texts[p] for p in paths if p.endswith('.h'))
+    bit_fields = bit_field_names(texts[p] for p in paths if p.endswith('.h'))
     out = []
     for p in paths:
         if C_CODE.search(p):
             continue
         out += ['c-cast %s:%d: %s' % (p, n, cast) for n, cast in c_casts(texts[p])]
+        out += ['bits-ternary %s:%d: %s; cast both results to their integer type' % (p, n, results)
+                for n, results in bits_ternaries(texts[p], bit_fields)]
         out += ['aligned-read %s:%d: %s %s' % (p, n, name, how)
                 for n, name, how in aligned_reads(texts[p], packed)]
         if p.endswith('.h'):

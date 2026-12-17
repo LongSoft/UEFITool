@@ -81,6 +81,25 @@ class Rules(unittest.TestCase):
             ''')
         self.assertEqual(lint.c_casts(code), [(1, '(const UINT8*)')])
 
+    def test_a_conditional_choosing_between_two_bit_fields_is_found(self):
+        header = textwrap.dedent('''\
+            typedef union {
+                LittleEndianBits<UINT32, 0, 10> DirSize;
+                LittleEndianBits<UINT32, 10, 4>
+                    SpiBlockSize;
+            } V0;
+            ''')
+        names = lint.bit_field_names([header])
+        code = textwrap.dedent('''\
+            const UINT32 dirSize = hdr.Version ? hdr.v1.DirSize : hdr.DirSize;
+            const UINT32 size = hdr.Version ? (UINT32)hdr.v1.DirSize : (UINT32)hdr.DirSize;
+            const UINT32 shift = big ? hdr.SpiBlockSize : 0;
+            const UINT32 other = big ? a.Size : b->SpiBlockSize;
+            f(big ? hdr.SpiBlockSize : hdr.DirSize, 1);
+            ''')
+        self.assertEqual(lint.bits_ternaries(code, names),
+                         [(1, 'hdr.v1.DirSize : hdr.DirSize'), (5, 'hdr.SpiBlockSize : hdr.DirSize')])
+
     def test_usprintf_with_to_local_8_bit_is_found_across_lines(self):
         code = textwrap.dedent('''\
             msg(usprintf("%s: %s", a.toLocal8Bit(),

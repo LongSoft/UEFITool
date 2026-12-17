@@ -671,7 +671,7 @@ USTATUS pspParseBIOSEntries(ParserContext & context, const UByteArray & amdImage
     AMD_PSPBIOS_COMMON_HEADER dirHeader;
     if (!reader.read(offset, dirHeader))
         return U_BUFFER_TOO_SMALL;
-    const UINT8 dirMode = dirHeader.Version ? dirHeader.v1.AddrMode : dirHeader.AddrMode;
+    const UINT8 dirMode = dirHeader.Version ? (UINT8)dirHeader.v1.AddrMode : (UINT8)dirHeader.AddrMode;
     const Subtypes::DirectorySubtypes type = Subtypes::BIOSDirectory;
 
     for (UINT32 i = 0; i < numEntries; i++) {
@@ -729,7 +729,7 @@ USTATUS pspParsePSPEntries(ParserContext & context, const UByteArray & amdImage,
     AMD_PSPBIOS_COMMON_HEADER dirHeader;
     if (!reader.read(offset, dirHeader))
         return U_BUFFER_TOO_SMALL;
-    const UINT8 dirMode = dirHeader.Version ? dirHeader.v1.AddrMode : dirHeader.AddrMode;
+    const UINT8 dirMode = dirHeader.Version ? (UINT8)dirHeader.v1.AddrMode : (UINT8)dirHeader.AddrMode;
     const Subtypes::DirectorySubtypes type = Subtypes::PSPDirectory;
 
     for (UINT32 i = 0; i < numEntries; i++) {
@@ -902,7 +902,7 @@ USTATUS pspParseDirectory(ParserContext & context, const UByteArray & amdImage, 
         case Subtypes::BIOSDirectory: {
             AMD_PSPBIOS_COMMON_HEADER hdr;
             (void)reader.read(offset, hdr);
-            const UINT32 blockSizeShift = hdr.Version ? hdr.v1.SpiBlockSize : hdr.SpiBlockSize;
+            const UINT32 blockSizeShift = hdr.Version ? (UINT32)hdr.v1.SpiBlockSize : (UINT32)hdr.SpiBlockSize;
             spiEraseBlockSize = 4096 << blockSizeShift;
             additionalInfoValid = spiEraseBlockSize < (UINT32)amdImage.size() / 2;
             // The oldest directories have bit 31 set too, but their other fields aren't those of version 1: read
@@ -916,7 +916,7 @@ USTATUS pspParseDirectory(ParserContext & context, const UByteArray & amdImage, 
             if (type == Subtypes::PSPDirectory)
                 entrySize = sizeof(AMD_PSP_DIRECTORY_ENTRY);
             tableSize64 = headerSize + (UINT64)numEntries * entrySize;
-            const UINT32 dirSize = hdr.Version ? hdr.v1.DirSize : hdr.DirSize;
+            const UINT32 dirSize = hdr.Version ? (UINT32)hdr.v1.DirSize : (UINT32)hdr.DirSize;
             if (additionalInfoValid && additionalInfoKnown)
                 regionSize = dirSize << AMD_DIRECTORY_SIZE_SHIFT;
             break;
@@ -1028,7 +1028,7 @@ USTATUS pspParseDirectory(ParserContext & context, const UByteArray & amdImage, 
             info.text("Additional info", usprintf("%08Xh, invalid or not present", hdr.AdditionalInfo.raw));
         }
         else if (additionalInfo) {
-            const UINT8 addressMode = hdr.Version ? hdr.v1.AddrMode : hdr.AddrMode;
+            const UINT8 addressMode = hdr.Version ? (UINT8)hdr.v1.AddrMode : (UINT8)hdr.AddrMode;
             info.hex("Additional info", hdr.AdditionalInfo.raw, 8);
             info.number("  Info version", hdr.Version);
             info.size("  SPI erase block size", spiEraseBlockSize);
