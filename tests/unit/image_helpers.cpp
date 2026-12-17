@@ -29,7 +29,7 @@
 #include "../../common/formats/uefi/uefi_vss.h"
 #include "../../common/nvram.h"
 #include "../../common/parserinvariants.h"
-#include "../../common/peimage.h"
+#include "../../common/formats/uefi/uefi_pe.h"
 #include "../../common/resolver.h"
 #include "../../common/types.h"
 #include "../../common/third-party/zlib/zlib.h"

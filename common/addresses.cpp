@@ -32,7 +32,7 @@
 #include "formats/intel/intel_fit.h"
 #include "formats/intel/intel_pfr.h"
 #include "iteminfo.h"
-#include "peimage.h"
+#include "formats/uefi/uefi_pe.h"
 #include "records.h"
 #include "types.h"
 #include "utility.h"

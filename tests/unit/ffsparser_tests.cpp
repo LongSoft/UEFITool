@@ -29,7 +29,7 @@
 #include "../../common/formats/intel/intel_flash_descriptor.h"
 #include "../../common/crypto/sha2.h"
 #include "../../common/crypto/sm3.h"
-#include "../../common/peimage.h"
+#include "../../common/formats/uefi/uefi_pe.h"
 #include "../../common/ffsparser.h"
 #include "../../common/formats/intel/intel_cse_extension.h"
 #include "../../common/formats/intel/intel_key_signature.h"

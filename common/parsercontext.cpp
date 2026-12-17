@@ -17,8 +17,8 @@
 #include <algorithm>
 
 #include "bytereader.h"
+#include "formats/uefi/uefi_pe.h"
 #include "messagenumbers.h"
-#include "peimage.h"
 #include "rawarea.h"
 #include "resolver.h"
 #include "types.h"

@@ -33,7 +33,6 @@
 #include "formats/intel/intel_fit.h"
 #include "formats/intel/intel_me_code.h"
 #include "formats/phoenix/phoenix_volume.h"
-#include "peimage.h"
 #include "records.h"
 #include "types.h"
 #include "utility.h"

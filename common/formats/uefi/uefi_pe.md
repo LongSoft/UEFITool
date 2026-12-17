@@ -5,7 +5,7 @@ executable, PE32 or PE32+; a TE image is a PE32 image whose DOS and PE headers w
 to save space in PEI modules that run from the flash.
 
 - **Code:** `uefi_pe.h` has the message numbers, `uefi_pe.cpp` the parsers, `uefi_pe_tests.cpp` the tests. The
-  structures are EDK2's, in `common/peimage.h`.
+  structures are EDK2's, in `uefi_pe.h`.
 - **Items:** none of their own. The image section, or the executable image found outside of a section, gets the
   headers in its info.
 

@@ -20,7 +20,6 @@
 #include "../../../tests/unit/unit_tests.h"
 #include "../../ffsparser.h"
 #include "../../parserinvariants.h"
-#include "../../peimage.h"
 #include "../../records.h"
 #include "../../treemodel.h"
 #include "../../types.h"

@@ -29,7 +29,6 @@ HEADERS += uefitool.h \
  ../common/bytereader.h \
  ../common/littleendian.h \
  ../common/ffs.h \
- ../common/peimage.h \
  ../common/addresses.h \
  ../common/bruteforce.h \
  ../common/protectedranges.h \
@@ -224,7 +223,6 @@ SOURCES += uefitool_main.cpp \
  ../common/rawarea.cpp \
  ../common/types.cpp \
  ../common/ffs.cpp \
- ../common/peimage.cpp \
  ../common/utility.cpp \
  ../common/ffsbuilder.cpp \
  ../common/ffsparser.cpp \

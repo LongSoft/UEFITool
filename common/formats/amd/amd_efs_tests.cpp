@@ -38,7 +38,7 @@
 #include "../../guiddatabase.h"
 #include "../../nvram.h"
 #include "../../parserinvariants.h"
-#include "../../peimage.h"
+#include "../uefi/uefi_pe.h"
 #include "../../resolver.h"
 #include "../../third-party/zlib/zlib.h"
 #include "../../treemodel.h"

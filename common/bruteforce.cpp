@@ -33,7 +33,7 @@
 #include "formats/intel/intel_image.h"
 #include "messagenumbers.h"
 #include "nvramparser.h"
-#include "peimage.h"
+#include "formats/uefi/uefi_pe.h"
 #include "rawarea.h"
 #include "types.h"
 #include "utility.h"

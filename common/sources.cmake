@@ -16,7 +16,6 @@ SET(COMMON_SOURCES
  nvramparser.cpp
  parsercontext.cpp
  parserinvariants.cpp
- peimage.cpp
  protectedranges.cpp
  rawarea.cpp
  resolver.cpp

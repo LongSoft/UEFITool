@@ -4,7 +4,7 @@ The linker writes the path of the debug file into each PE image it makes, and th
 image. It tells the name of the module, and how the source of the firmware is arranged.
 
 - **Code:** `uefi_build_path.h` and `uefi_build_path.cpp` read the path, `uefi_build_path_tests.cpp` has the tests. The
-  structures are with those of PE images in `common/peimage.h`.
+  structures are with those of PE images in `uefi_pe.h`.
 - **Items:** none. The path is a line in the info of the image, and the name in it can become the text of the file.
 
 ## Example

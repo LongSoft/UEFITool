@@ -19,8 +19,8 @@
 
 #include "../../basetypes.h"
 #include "../../bytereader.h"
-#include "../../peimage.h"
 #include "../../treemodel.h"
+#include "uefi_pe.h"
 
 struct ParserContext;
 

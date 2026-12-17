@@ -14,7 +14,7 @@
 
 #include "formats/amd/amd_psp_directory.h"
 #include "messagenumbers.h"
-#include "peimage.h"
+#include "formats/uefi/uefi_pe.h"
 #include "utility.h"
 #include "nvram.h"
 
