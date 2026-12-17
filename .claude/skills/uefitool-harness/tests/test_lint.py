@@ -327,9 +327,9 @@ class MessageNumbers(Repo):
         files = dict(header=self.HEADER, letters=self.LETTERS, numbers=self.NUMBERS, code=self.CODE,
                      list=self.LIST)
         files.update(changed)
-        self.write('common/messages.h', files['header'])
+        # messages.h holds the formats and the numbers of the core's messages
+        self.write('common/messages.h', files['header'] + files['numbers'])
         self.write('common/messages.cpp', files['letters'])
-        self.write('common/messagenumbers.h', files['numbers'])
         self.write('common/volume.cpp', files['code'])
         self.write('common/messages.md', files['list'])
         # Tests name numbers to check them, which isn't a place that adds a message

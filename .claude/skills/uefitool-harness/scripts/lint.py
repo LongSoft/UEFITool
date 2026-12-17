@@ -13,7 +13,7 @@
   Python scripts, the CMake and Meson build files, and the texts for agents (tables and front matter left out).
 - spelling: an added line holding a term in a spelling the project doesn't use, such as brute-force without
   its dash, matched across a line break and the comment or string marks around it.
-- message-number: a number of a message (common/messagenumbers.h and the headers of formats) that two messages
+- message-number: a number of a message (common/messages.h and the headers of formats) that two messages
   have, that the code doesn't use in exactly one place, or that the .md files of common/ don't list exactly once
 - host-integer: a field of a packed structure in a header that keeps the host's byte order, a plain integer of
   two bytes or more or a named C++ bit field. Images are little-endian and a host may be big-endian, so such a
@@ -29,8 +29,13 @@
   repository's .clang-format. Older lines keep their style; format_changed formats only what changed.
 - format-unstable: a changed file that clang-format lays out differently on a second pass, as it does with
   some declarations followed by an overlong comment. No pass leaves it alone, so builds and diffs never show it.
-- gui-keys: two entries of one menu of UEFITool/uefitool.ui with the same access key (the letter after &), or
-  one shortcut held by two actions; Qt then picks one without a word.
+- gui-keys (reported as menu and shortcut): two entries of one menu of UEFITool/uefitool.ui with the same
+  access key (the letter after &), or one shortcut held by two actions; Qt then picks one without a word.
+- unpacked: a structure that a header with packed ones declares outside of its packing, which works only as long
+  as its fields happen to be aligned
+- qt-varargs: usprintf given toLocal8Bit(), a QByteArray in Qt builds, which can't go through varargs
+- test-namespace: a unit test source whose tests don't stand in one anonymous namespace, so local types of
+  tests in two files get the same name and share one destructor
 
 The cast rules skip C code (crypto, bounds_safety.h), which has no C++ casts.
 """
