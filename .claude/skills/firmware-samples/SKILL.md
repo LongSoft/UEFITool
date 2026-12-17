@@ -75,13 +75,23 @@ path per line. The corpus layout is in `references/corpus.md`.
    A `TEXT` line is a text file, such as hex records with a capsule header, which curate leaves out.
 
    Read the messages of the good ones as well: an error on an undamaged vendor image, or an offset that can't be,
-   is more often a mistake of the parser than of the image.
+   is more often a mistake of the parser than of the image. The descriptor's checks (IFD-012 and IFD-013) can be
+   right on a coreboot image: look at the bytes that differ.
+   - Two images are compared by their files, as a set of GUIDs and body hashes. A script that sums the data of
+     FFS files leaves out the 2-byte tail of FFSv1 files.
+   - Write a GUID as UEFITool shows it, never as the hex of its first bytes.
 5. **Pick:** `samples.py pick ROOT/candidates.txt`. It copies the files to
    `~/UEFITool-corpus/downloads/projects-picked/` as `<source>-<number>-<label>-<file>`, after its sample
    folder, and records where each came from in `meta/projects-picked-sources.json`. A file it picked before
    from the same path, with the same content, is skipped, so a list can be picked again after a stop.
    - Pick only the images: `collect` keeps ELF files (Qualcomm XBL images are ELF), so a Linux package's
      tools show up as candidates. Write the paths to keep into a list of their own.
+   - From a vendor package, take its BIOS image, never the package when the flash image can be taken out of
+     it. A signed container whose kind of signature the corpus lacks is a sample of the container too.
+   - No microcode updates alone, no controller firmware alone, and no recovery tools.
+   - A vendor's files of one flash, one per chip, are joined into one image of the whole flash; a dump of a
+     second chip alone stays unpicked (`NOFW`). BIOS Guard packages are joined by their block addresses,
+     without the backup copies.
    - A file on the corpus's exclusion list is left out, with the reason. Read it again when the parser has learned
      something since: a container that was replaced by the image in it is a sample of the container today. `pick
      --again` brings such a file back.
@@ -92,6 +102,7 @@ path per line. The corpus layout is in `references/corpus.md`.
    with the names left without baselines when recording does.
    - Stop before this step while a parser change is open: the new baselines would record the unfinished
      change. Curate when the working tree's parser is the committed one.
+   - Curate swaps `images/`, so no `check`, `record` or `distill` may run meanwhile.
    - It prints each new name with its source. Names never change once recorded, so read them now; an origin
      that starts with a known tag but has no number stops it before anything is named.
      Renaming images added by mistake is in `references/corpus.md`.
@@ -109,4 +120,5 @@ path per line. The corpus layout is in `references/corpus.md`.
 
 `samples.py`, `unpack.py` and `curate.py` have unit tests in `tests/`; run them with the harness skill's
 `harness.py selftest` after changing any of them, and add a test for the change. Corpus names must never
-change, so a test pins down how each kind of file is named.
+change, so a test pins down how each kind of file is named. A test of a format takes one real header as fixed
+bytes, not the constants the code under test uses.

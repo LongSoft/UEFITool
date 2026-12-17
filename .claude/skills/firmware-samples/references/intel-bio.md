@@ -104,6 +104,11 @@ each address from data that proves it:
 - **BIOS settings:** they are those of the dump. After a change of the version, load the defaults.
 - **Space between the parts:** it stays as it is in the dump, because the board keeps data there. Only a dump
   with another layout loses it.
+- **Versions of a dump:** a dump keeps the BIOS IDs of earlier flashes. Its version is that of the update that
+  gives it back with the fewest differing 4 KB blocks, never a BIOS ID found in it. Volume 1150E536 differs
+  between every update and dump of one version.
+- **Testing the script:** an update and a dump of the same version are its real test. Compare them block by
+  block, then the files of the volumes that differ, by GUID and hash.
 
 ## Newer updates, with a ROM layout
 

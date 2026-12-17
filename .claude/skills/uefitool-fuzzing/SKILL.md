@@ -49,6 +49,7 @@ their own watchers and word-split paths.
   3. A target that parses in another mode (as `bruteforce` does) also needs it in `verify`, which must run
      its images through that target with the mode on, and its own backends in `REGRESSION_BACKENDS`, or its
      images verify as "ok on old" and get no baseline in that mode.
+  4. The `DefaultSplit` test of `tests/test_fuzz.py`, which lists every target's share.
 
   `harness.py selftest` checks the first two: every target is built, and every image target replayed.
 
@@ -94,6 +95,8 @@ The same targets build with AFL++, a second engine with other mutations. `fuzz.p
    `uefitool_treecheck <image>` on it.
 3. **Backtrace of a crash:** `lldb --batch -k 'bt 12' -k quit -o run -- <binary> <input>`. Commands given with
    `-o` stop at the crash; `-k` ones run after it.
+4. **Counting by script:** look for the text each tool prints. `uefitool_treecheck` names the rule
+   (`R8-integrity`), the fuzzers print `PARSER INVARIANT VIOLATED`. Try such a script on a known bad file first.
 
 Patterns seen before:
 - **Short reads past a slice's end:** UByteArray keeps its bytes in a `std::vector`, so ASan sees a read even
