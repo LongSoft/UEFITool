@@ -14,7 +14,7 @@
 
 #include "uefi_section.h"
 
-#include "../../messagenumbers.h"
+#include "../../messages.h"
 #include "../../rawarea.h"
 #include "../../bytereader.h"
 #include <map>

@@ -13,7 +13,7 @@
 
 #include "addresses.h"
 
-#include "messagenumbers.h"
+#include "messages.h"
 #include "rawarea.h"
 #include "resolver.h"
 #include "bytereader.h"

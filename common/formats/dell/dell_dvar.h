@@ -16,7 +16,7 @@
 #define DELL_DVAR_H
 
 #include "../../basetypes.h"
-#include "../../messagenumbers.h"
+#include "../../messages.h"
 #include "../../treemodel.h"
 #include "../../ubytearray.h"
 

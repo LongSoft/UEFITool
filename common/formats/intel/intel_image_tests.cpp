@@ -18,11 +18,11 @@
 #include "../../../tests/unit/image_helpers.h"
 #include "../../../tests/unit/unit_tests.h"
 #include "../../ffsparser.h"
+#include "../../messages.h"
 #include "../../parserinvariants.h"
 #include "../../treemodel.h"
 #include "../../types.h"
 #include "intel_image.h"
-#include "../../messagenumbers.h"
 
 namespace {
 

@@ -20,7 +20,7 @@ The GUI shows the level and the number, and a double click leads to the item.
 
 - A new message gets the next number of its format. Numbers aren't moved to bring them into an order.
 - From version 1.0.0 on, the number of a message that was removed isn't used again, and its line stays in the list.
-- The numbers are constants in the header of the format, and in `messagenumbers.h` for the formats that have no folder
+- The numbers are constants in the header of the format, and in `messages.h` for the formats that have no folder
   in `common/formats` yet. Their letters are in `messages.cpp`.
 - Every number is used in one place of the code and listed in one table: here, or in the document of its format.
 

@@ -22,7 +22,7 @@
 #include "formats/hp/hp_range_table.h"
 #include "formats/intel/intel_pfr.h"
 #include "formats/phoenix/phoenix_hash_file.h"
-#include "messagenumbers.h"
+#include "messages.h"
 #include "records.h"
 #include "types.h"
 #include "utility.h"

@@ -30,7 +30,7 @@
 #include "formats/intel/intel_cpd.h"
 #include "formats/intel/intel_fpt.h"
 #include "formats/intel/intel_image.h"
-#include "messagenumbers.h"
+#include "messages.h"
 #include "nvramparser.h"
 #include "formats/uefi/uefi_pe.h"
 #include "rawarea.h"

@@ -18,7 +18,7 @@
 
 #include "bytereader.h"
 #include "formats/uefi/uefi_pe.h"
-#include "messagenumbers.h"
+#include "messages.h"
 #include "rawarea.h"
 #include "resolver.h"
 #include "types.h"

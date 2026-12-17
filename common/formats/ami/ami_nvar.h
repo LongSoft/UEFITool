@@ -16,7 +16,7 @@
 #define AMI_NVAR_H
 
 #include "../../basetypes.h"
-#include "../../messagenumbers.h"
+#include "../../messages.h"
 #include "../../treemodel.h"
 
 struct ParserContext;

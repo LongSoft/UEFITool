@@ -16,7 +16,7 @@
 #define INSYDE_FLASH_DEVICE_MAP_H
 
 #include "../../basetypes.h"
-#include "../../messagenumbers.h"
+#include "../../messages.h"
 #include "../../treemodel.h"
 #include "../../ubytearray.h"
 

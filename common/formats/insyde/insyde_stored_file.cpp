@@ -20,7 +20,7 @@
 #include "../../bytereader.h"
 #include "../../crypto/sha2.h"
 #include "../../iteminfo.h"
-#include "../../messagenumbers.h"
+#include "../../messages.h"
 #include "../../parsercontext.h"
 #include "../../rawarea.h"
 #include "../../types.h"

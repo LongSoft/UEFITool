@@ -13,8 +13,8 @@
 
 #include "rawarea.h"
 
-#include "messagenumbers.h"
 #include "bytereader.h"
+#include "messages.h"
 #include <map>
 #include <set>
 #include <algorithm>

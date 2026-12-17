@@ -15,7 +15,7 @@
 #include "uefi_volume.h"
 
 #include "../../ffsparser.h"
-#include "../../messagenumbers.h"
+#include "../../messages.h"
 #include "../../rawarea.h"
 #include "../../bytereader.h"
 #include <map>

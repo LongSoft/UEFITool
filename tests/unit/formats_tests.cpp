@@ -15,7 +15,7 @@
 #include "unit_tests.h"
 #include "image_helpers.h"
 #include "../../common/formats/formats.h"
-#include "../../common/messagenumbers.h"
+#include "../../common/messages.h"
 #include "../../common/parsercontext.h"
 
 namespace {

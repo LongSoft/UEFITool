@@ -20,7 +20,7 @@
 
 #include "../../bytereader.h"
 #include "../../iteminfo.h"
-#include "../../messagenumbers.h"
+#include "../../messages.h"
 #include "../../parsercontext.h"
 #include "../../third-party/zlib/zlib.h"
 #include "../../utility.h"

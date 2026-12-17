@@ -19,7 +19,7 @@
 #include "../../../tests/unit/unit_tests.h"
 #include "uefi_section.h"
 #include "../../ffsparser.h"
-#include "../../messagenumbers.h"
+#include "../../messages.h"
 #include "../../parserinvariants.h"
 #include "../../treemodel.h"
 #include "../../types.h"

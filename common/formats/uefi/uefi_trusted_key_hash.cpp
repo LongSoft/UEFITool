@@ -17,7 +17,7 @@
 #include <vector>
 
 #include "../../databases.h"
-#include "../../messagenumbers.h"
+#include "../../messages.h"
 #include "../../treemodel.h"
 #include "uefi_pe.h"
 #include "uefi_section.h"

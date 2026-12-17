@@ -21,7 +21,7 @@
 #include "../../bytereader.h"
 #include "../../crypto/sha2.h"
 #include "../../iteminfo.h"
-#include "../../messagenumbers.h"
+#include "../../messages.h"
 #include "../../parsercontext.h"
 #include "../../utility.h"
 #include "intel_ifwi.h"

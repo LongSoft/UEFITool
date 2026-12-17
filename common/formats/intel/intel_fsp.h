@@ -16,7 +16,7 @@
 #define INTEL_FSP_H
 
 #include "../../basetypes.h"
-#include "../../messagenumbers.h"
+#include "../../messages.h"
 #include "../../treemodel.h"
 #include "../../ubytearray.h"
 #include "intel_boot_guard.h"

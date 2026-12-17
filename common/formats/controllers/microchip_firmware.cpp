@@ -18,7 +18,7 @@
 
 #include "../../bytereader.h"
 #include "../../crypto/ecdsa.h"
-#include "../../messagenumbers.h"
+#include "../../messages.h"
 #include "../../parsercontext.h"
 #include "../../types.h"
 #include "../../utility.h"

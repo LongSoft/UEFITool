@@ -16,7 +16,7 @@
 #define UEFI_VOLUME_H
 
 #include "../../basetypes.h"
-#include "../../messagenumbers.h"
+#include "../../messages.h"
 #include "../../records.h"
 #include "../../treemodel.h"
 #include "../../ubytearray.h"

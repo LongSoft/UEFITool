@@ -18,7 +18,7 @@
 #define UEFI_PE_H
 
 #include "../../basetypes.h"
-#include "../../messagenumbers.h"
+#include "../../messages.h"
 #include "../../treemodel.h"
 #include "../../ustring.h"
 

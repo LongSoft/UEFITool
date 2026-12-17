@@ -20,7 +20,7 @@
 #include "formats/uefi/uefi_file.h"
 #include "formats/uefi/uefi_section.h"
 #include "formats/uefi/uefi_volume.h"
-#include "messagenumbers.h"
+#include "messages.h"
 #include "rawarea.h"
 #include "records.h"
 #include "types.h"

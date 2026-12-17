@@ -22,7 +22,7 @@
 #include "../../bytereader.h"
 #include "../../crypto/sha2.h"
 #include "../../ffsparser.h"
-#include "../../messagenumbers.h"
+#include "../../messages.h"
 #include "../../parserinvariants.h"
 #include "../../records.h"
 #include "../../treemodel.h"

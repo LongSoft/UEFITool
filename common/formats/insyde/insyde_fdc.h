@@ -16,7 +16,7 @@
 #define INSYDE_FDC_H
 
 #include "../../basetypes.h"
-#include "../../messagenumbers.h"
+#include "../../messages.h"
 #include "../../treemodel.h"
 #include "../../ubytearray.h"
 #include "../uefi/uefi_volume.h"

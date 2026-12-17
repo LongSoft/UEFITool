@@ -14,7 +14,7 @@
  */
 
 #include "unit_tests.h"
-#include "../../common/messagenumbers.h"
+#include "../../common/messages.h"
 #include "../../common/formats/intel/intel_pfr.h"
 #include "../../common/formats/uefi/uefi_section.h"
 

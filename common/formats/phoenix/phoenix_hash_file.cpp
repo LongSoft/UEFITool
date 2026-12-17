@@ -21,7 +21,7 @@
 
 #include "../../bytereader.h"
 #include "../../iteminfo.h"
-#include "../../messagenumbers.h"
+#include "../../messages.h"
 #include "../../protectedranges.h"
 #include "../../records.h"
 #include "../../types.h"

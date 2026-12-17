@@ -17,7 +17,7 @@
 #include <cstddef>
 
 #include "../../bytereader.h"
-#include "../../messagenumbers.h"
+#include "../../messages.h"
 #include "../../parsercontext.h"
 #include "../../types.h"
 #include "../../utility.h"

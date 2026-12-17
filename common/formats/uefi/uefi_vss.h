@@ -17,7 +17,7 @@
 
 #include "../../basetypes.h"
 #include "../../iteminfo.h"
-#include "../../messagenumbers.h"
+#include "../../messages.h"
 #include "../../treemodel.h"
 #include "../../ubytearray.h"
 

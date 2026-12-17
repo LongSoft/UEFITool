@@ -21,7 +21,7 @@
 
 #include "../../bytereader.h"
 #include "../../iteminfo.h"
-#include "../../messagenumbers.h"
+#include "../../messages.h"
 #include "../../parsercontext.h"
 #include "../../rawarea.h"
 #include "../../types.h"

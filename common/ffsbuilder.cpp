@@ -13,8 +13,8 @@
 #include "ffsbuilder.h"
 
 #include "formats/amd/amd_psp_directory.h"
-#include "messagenumbers.h"
 #include "formats/uefi/uefi_pe.h"
+#include "messages.h"
 #include "utility.h"
 
 #include <cstring>

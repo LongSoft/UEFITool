@@ -22,7 +22,7 @@
 
 #include "../../bytereader.h"
 #include "../../iteminfo.h"
-#include "../../messagenumbers.h"
+#include "../../messages.h"
 #include "../../parsercontext.h"
 #include "../../treemodel.h"
 #include "../../types.h"

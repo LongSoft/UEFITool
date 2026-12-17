@@ -12,7 +12,7 @@
 
 #include "ffsparser.h"
 #include "addresses.h"
-#include "messagenumbers.h"
+#include "messages.h"
 #include "rawarea.h"
 
 #include <map>

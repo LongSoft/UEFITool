@@ -17,7 +17,7 @@
 #include "../../../tests/unit/image_helpers.h"
 #include "../../../tests/unit/unit_tests.h"
 #include "../../ffsparser.h"
-#include "../../messagenumbers.h"
+#include "../../messages.h"
 #include "../../parserinvariants.h"
 #include "../../third-party/zlib/zlib.h"
 #include "../../treemodel.h"
