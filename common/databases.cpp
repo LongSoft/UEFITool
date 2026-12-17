@@ -25,41 +25,36 @@
 #include "ubytearray.h"
 #include "utility.h"
 
-static GuidDatabase gLocalGuidDatabase;
-
 #ifdef QT_CORE_LIB
-
 #include <QFile>
 #include <QTextStream>
 
-// This is required to be able to read Qt-embedded paths
-
-static std::string readGuidDatabase(const UString & path)
+// The text of a database file. Qt reads the copies built into the GUI's resources as well as files
+static std::string readDatabaseFile(const UString & path)
 {
-    QFile guids(path);
-    if (guids.open(QFile::ReadOnly | QFile::Text))
-        return QTextStream(&guids).readAll().toStdString();
-    return std::string { };
+    QFile file(path);
+    if (file.open(QFile::ReadOnly | QFile::Text))
+        return QTextStream(&file).readAll().toStdString();
+    return std::string();
 }
-
 #else
-
-static std::string readGuidDatabase(const UString & path)
+// The text of a database file
+static std::string readDatabaseFile(const UString & path)
 {
-    std::ifstream guids(path.toLocal8Bit());
-    std::stringstream ret;
-    if (ret)
-        ret << guids.rdbuf();
-    return ret.str();
+    std::ifstream file(path.toLocal8Bit());
+    std::stringstream text;
+    text << file.rdbuf();
+    return text.str();
 }
-
 #endif
+
+static GuidDatabase gLocalGuidDatabase;
 
 void initGuidDatabase(const UString & path, UINT32* numEntries)
 {
     gLocalGuidDatabase.clear();
 
-    std::stringstream file(readGuidDatabase(path));
+    std::stringstream file(readDatabaseFile(path));
 
     while (!file.eof()) {
         std::string line;
@@ -142,25 +137,6 @@ static std::map<std::string, UString> gLeakedKeys;
 // The SHA-256 of each leaked RSA key's modulus, with what the key is
 static std::vector<std::pair<UByteArray, UString>> gLeakedKeyHashes;
 
-#ifdef QT_CORE_LIB
-// Qt reads the copy built into the GUI's resources as well as files
-static std::string readKeyDatabase(const UString & path)
-{
-    QFile file(path);
-    if (file.open(QFile::ReadOnly | QFile::Text))
-        return QTextStream(&file).readAll().toStdString();
-    return std::string();
-}
-#else
-static std::string readKeyDatabase(const UString & path)
-{
-    std::ifstream file(path.toLocal8Bit());
-    std::stringstream text;
-    text << file.rdbuf();
-    return text.str();
-}
-#endif
-
 // A line without its line break and the spaces around it
 static std::string trimmed(const std::string & line)
 {
@@ -205,7 +181,7 @@ void initKeyDatabase(const UString & path, UINT32* numEntries)
 {
     gLeakedKeys.clear();
     gLeakedKeyHashes.clear();
-    std::stringstream file(readKeyDatabase(path));
+    std::stringstream file(readDatabaseFile(path));
     std::string line, description, base64;
     bool inKey = false;
     while (std::getline(file, line)) {
