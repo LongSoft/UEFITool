@@ -2,12 +2,13 @@
 
 A `WIN_CERTIFICATE_UEFI_GUID` of type 4AAFD29D-68DF-49EE-8AA9-347D375665A7 holds a PKCS#7 signature (RFC 2315, and
 SignedData of CMS, RFC 5652), written in DER. It signs data kept apart from it, which the format that holds the
-certificate names. The same code verifies signatures that hold the data they sign.
+certificate names. The same code verifies signatures that hold the data they sign, as PPAM manifests do.
 
 - **Code:** `uefi_pkcs7.h` and `uefi_pkcs7.cpp` read the DER and verify the signature, `uefi_pkcs7_tests.cpp` has the
   tests. The test signatures are made with the test certificate of EDK2.
 - **Items:** none. The format that holds the signature shows the result and the signer in its info.
-- **Used by:** [FMP capsules](uefi_fmp_capsule.md) and [FASR manifests](../misc/fasr_manifest.md).
+- **Used by:** [FMP capsules](uefi_fmp_capsule.md), [FASR manifests](../misc/fasr_manifest.md) and
+  [PPAM manifests](../intel/intel_ppam.md), whose signature holds the manifest.
 
 ## Example
 

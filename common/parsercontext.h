@@ -109,6 +109,8 @@ enum {
     PcdDatabases, // Their tokens count on from those of another one
     SlicPubkeys,
     SlicMarkers, // Signed by one of the keys
+    PpamModules,
+    PpamManifests, // Hold the hashes of the module in their volume
 };
 }
 

@@ -376,20 +376,6 @@ static std::vector<PIN_RECORD> pinsOfReason(const TreeModel & model, const UMode
     return found;
 }
 
-// A PE32 image with its code in a section of its own, so that the brute-force search can tell where it ends
-static std::string peWithSection()
-{
-    std::string pe = pe32Section(0, 0x0102, 0x10).substr(4);
-    const size_t fileHeader = 0x44;
-    const size_t sectionTable = fileHeader + sizeof(EFI_IMAGE_FILE_HEADER) + sizeof(EFI_IMAGE_OPTIONAL_HEADER32);
-    std::string section(sizeof(EFI_IMAGE_SECTION_HEADER), '\0');
-    put(section, offsetof(EFI_IMAGE_SECTION_HEADER, SizeOfRawData), pe.size() - sectionTable, 4);
-    put(section, offsetof(EFI_IMAGE_SECTION_HEADER, PointerToRawData), sectionTable + section.size(), 4);
-    put(pe, fileHeader + offsetof(EFI_IMAGE_FILE_HEADER, NumberOfSections), 1, 2);
-    pe.insert(sectionTable, section);
-    return pe;
-}
-
 TEST_CASE("The brute-force search finds no second executable in a Freeform section that shows one")
 {
     const std::string subtype(sizeof(EFI_GUID), '\x5A');

@@ -235,6 +235,9 @@ enum ItemTypes {
     AptioCapsuleHeader,
     // The settings of a component of Intel's firmware support package, which the boot loader can change
     FspSettings,
+    // Intel's monitor in SMM that reports which resources SMM code can reach, and the manifest with its hashes
+    PpamModule,
+    PpamManifest,
 };
 }
 
@@ -531,6 +534,12 @@ enum FspSettingsSubtypes {
     FspTSettings = 73,
     FspMSettings,
     FspSSettings,
+};
+
+// Whether the manifest is inside a PKCS#7 signature, or stands on its own
+enum PpamManifestSubtypes {
+    SignedPpamManifest = 76,
+    UnsignedPpamManifest,
 };
 
 enum AmiRomLayoutEntrySubtypes {

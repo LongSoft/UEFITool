@@ -76,6 +76,7 @@ static const MessageFormatLetters messageFormatLetters[] = {
     { MessageFormats::Pcd, "PCD" },
     { MessageFormats::Picture, "PIC" },
     { MessageFormats::Absolute, "ABS" },
+    { MessageFormats::Ppam, "PPAM" },
 };
 
 UString messageNumberToUString(const UINT32 number)

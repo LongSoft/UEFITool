@@ -261,6 +261,7 @@ static bool bruteForceSearchable(const ParserContext & context, const BruteForce
         case Types::BpdtPartition:
         case Types::PspFile:
         case Types::IntelAcm:
+        case Types::PpamModule:
         case Types::ExecutableImage: return true;
         case Types::Padding:         return subtype == Subtypes::DataPadding;
         case Types::Region:          return subtype != Subtypes::DescriptorRegion;

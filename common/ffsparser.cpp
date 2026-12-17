@@ -31,6 +31,7 @@
 #include "formats/insyde/insyde_stored_file.h"
 #include "formats/intel/intel_fsp.h"
 #include "formats/intel/intel_pfr.h"
+#include "formats/intel/intel_ppam.h"
 #include "formats/microsoft/microsoft_slic.h"
 #include "formats/uefi/uefi_pcd_database.h"
 #include "formats/uefi/uefi_build_path.h"
@@ -89,6 +90,7 @@ USTATUS FfsParser::parse(const UByteArray & buffer)
         verifyInsydeStoredFiles(context);
         verifyPfrBlocks(context, root);
         verifySlicMarkers(context);
+        verifyIntelPpamManifests(context);
         if (context.imageState.lastVtf.isValid() || context.imageState.cutFlashEnd != 0) {
             progressPhase = ParsePhaseSecondPass;
             (void)reportProgress(ParsePhaseSecondPass, 0, 1);

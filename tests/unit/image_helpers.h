@@ -104,6 +104,8 @@ extern const char* ecdsaTestKey;
 // A PE32 image section with the given image base and characteristics, a base relocation directory of the given
 // size, and some code after the headers
 std::string pe32Section(const UINT32 imageBase, const UINT16 characteristics, const UINT32 relocationsSize);
+// A PE32 image with its code in a section of its own, so that the brute-force search can tell where it ends
+std::string peWithSection();
 // A TE image section with the given image base and stripped size, a base relocation directory of the given size,
 // and some code after the header
 std::string teSection(const UINT64 imageBase, const UINT16 strippedSize, const UINT32 relocationsSize);

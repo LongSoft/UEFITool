@@ -295,6 +295,19 @@ std::string pe32Section(const UINT32 imageBase, const UINT16 characteristics, co
     return ffsSection(EFI_SECTION_PE32, pe + std::string(16, '\xC3'));
 }
 
+std::string peWithSection()
+{
+    std::string pe = pe32Section(0, 0x0102, 0x10).substr(4);
+    const size_t fileHeader = 0x44;
+    const size_t sectionTable = fileHeader + sizeof(EFI_IMAGE_FILE_HEADER) + sizeof(EFI_IMAGE_OPTIONAL_HEADER32);
+    std::string section(sizeof(EFI_IMAGE_SECTION_HEADER), '\0');
+    put(section, offsetof(EFI_IMAGE_SECTION_HEADER, SizeOfRawData), pe.size() - sectionTable, 4);
+    put(section, offsetof(EFI_IMAGE_SECTION_HEADER, PointerToRawData), sectionTable + section.size(), 4);
+    put(pe, fileHeader + offsetof(EFI_IMAGE_FILE_HEADER, NumberOfSections), 1, 2);
+    pe.insert(sectionTable, section);
+    return pe;
+}
+
 std::string teSection(const UINT64 imageBase, const UINT16 strippedSize, const UINT32 relocationsSize)
 {
     std::string te(sizeof(EFI_IMAGE_TE_HEADER), '\0');

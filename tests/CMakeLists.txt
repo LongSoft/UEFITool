@@ -239,6 +239,7 @@ ADD_EXECUTABLE(uefitool_unit_tests unit/unit_main.cpp unit/image_helpers.cpp uni
                ${COMMON}/formats/intel/intel_fsp_tests.cpp
                ${COMMON}/formats/intel/intel_fsp_info_tests.cpp
                ${COMMON}/formats/intel/intel_fsp_settings_tests.cpp
+               ${COMMON}/formats/intel/intel_ppam_tests.cpp
                ${COMMON}/formats/intel/intel_punit_firmware_tests.cpp
                ${COMMON}/formats/intel/intel_boot_policy_tests.cpp
                ${COMMON}/formats/intel/intel_key_manifest_tests.cpp

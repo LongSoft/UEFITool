@@ -164,6 +164,8 @@ UString itemTypeToUString(const UINT8 type)
         case Types::FspManifest:                return UString("FSP manifest");
         case Types::FspInfoHeader:              return UString("FSP info header");
         case Types::FspSettings:                return UString("FSP settings");
+        case Types::PpamModule:                 return UString("PPAM module");
+        case Types::PpamManifest:               return UString("PPAM manifest");
         case Types::ImageDescriptor:            return UString("Firmware image descriptor");
         case Types::FmpPayload:                 return UString("FMP payload");
         case Types::AsusBackupStore:            return UString("ASUS backup store");
@@ -530,6 +532,12 @@ UString itemSubtypeToUString(const UINT8 type, const UINT8 subtype)
                 case Subtypes::FspTSettings: return UString("FSP-T");
                 case Subtypes::FspMSettings: return UString("FSP-M");
                 case Subtypes::FspSSettings: return UString("FSP-S");
+            }
+            break;
+        case Types::PpamManifest:
+            switch (subtype) {
+                case Subtypes::SignedPpamManifest:   return UString("Signed");
+                case Subtypes::UnsignedPpamManifest: return UString("Unsigned");
             }
             break;
         case Types::AmiRomLayoutEntry:
