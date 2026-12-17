@@ -19,6 +19,7 @@ WITHOUT WARRANTIES OR REPRESENTATIONS OF ANY KIND, EITHER EXPRESS OR IMPLIED.
 #include "basetypes.h"
 #include "ubytearray.h"
 #include "ustring.h"
+#include "ffsparser.h"
 #include "messages.h"
 #include "treemodel.h"
 
@@ -45,6 +46,31 @@ private:
 
     // Utility functions
     USTATUS erase(const UModelIndex & index, UByteArray & erased);
+};
+
+class FfsOperations {
+public:
+    FfsOperations(TreeModel* treeModel) : model(treeModel) { }
+    ~FfsOperations() { };
+
+    std::vector<std::pair<UString, UModelIndex>> getMessages() const { return messagesVector; }
+    void clearMessages() { messagesVector.clear(); }
+
+    USTATUS extract(const UModelIndex & index, UString & name, UByteArray & extracted, const UINT8 mode);
+    USTATUS replace(const UModelIndex & index, UByteArray & data, const UINT8 mode);
+
+    USTATUS remove(const UModelIndex & index);
+    USTATUS rebuild(const UModelIndex & index);
+
+private:
+    TreeModel* model;
+
+    std::vector<std::pair<UString, UModelIndex>> messagesVector;
+
+    void msg(const UString & message, const UModelIndex & index = UModelIndex())
+    {
+        messagesVector.push_back(std::pair<UString, UModelIndex>(message, index));
+    }
 };
 
 #endif // FFSBUILDER_H

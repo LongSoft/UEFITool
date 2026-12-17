@@ -56,7 +56,7 @@ The engine is in `common/`. It builds with Qt types (`QByteArray`, `QString`) or
     children lie in the whole of its data, and the rest is also an item of its own at its place.
 
   A violation is a parser bug.
-- **Not implemented yet:** image reconstruction (`ffsbuilder.*`, `ffsops.*`).
+- **Not implemented yet:** image reconstruction (`ffsbuilder.*`).
 
 ## Building
 

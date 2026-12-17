@@ -199,7 +199,6 @@ SET(COMMON_NONQT_SOURCES
 
 # What only the GUI builds: the image builder, which packs data too
 SET(COMMON_BUILDER_SOURCES
- ffsops.cpp
  ffsbuilder.cpp
  third-party/LZMA/LzmaCompress.c
  third-party/LZMA/SDK/C/LzFind.c

@@ -21,7 +21,6 @@ HEADERS += uefitool.h \
  hexspinbox.h \
  ../common/databases.h \
  ../common/nvramparser.h \
- ../common/ffsops.h \
  ../common/basetypes.h \
  ../common/bounds_safety.h \
  ../common/bytereader.h \
@@ -212,7 +211,6 @@ SOURCES += uefitool_main.cpp \
  hexspinbox.cpp \
  ../common/databases.cpp \
  ../common/nvramparser.cpp \
- ../common/ffsops.cpp \
  ../common/addresses.cpp \
  ../common/protectedranges.cpp \
  ../common/rawarea.cpp \
