@@ -18,8 +18,8 @@
 
 #include "../../bytereader.h"
 #include "../../crypto/rsa.h"
+#include "../../databases.h"
 #include "../../iteminfo.h"
-#include "../../keydatabase.h"
 #include "../../messagenumbers.h"
 #include "../../parsercontext.h"
 #include "../../records.h"

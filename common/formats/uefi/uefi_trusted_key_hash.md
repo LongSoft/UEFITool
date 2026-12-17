@@ -6,7 +6,7 @@ and the build copies it into every module that links the check, such as the DXE 
 signed sections. A module that trusts a leaked key accepts whatever anyone signs with it.
 
 - **Code:** `uefi_trusted_key_hash.h` and `uefi_trusted_key_hash.cpp` check the image of a PE32 or TE section,
-  `uefi_trusted_key_hash_tests.cpp` has the tests. `common/keydatabase.cpp` hashes the moduli of the leaked keys
+  `uefi_trusted_key_hash_tests.cpp` has the tests. `common/databases.cpp` hashes the moduli of the leaked keys
   when it loads them.
 - **Items:** none. A leaked key is a line in the info of the image section, and a message.
 

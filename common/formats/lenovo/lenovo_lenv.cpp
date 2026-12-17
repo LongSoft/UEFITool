@@ -15,12 +15,12 @@
 #include "lenovo_lenv.h"
 
 #include "../../bytereader.h"
+#include "../../databases.h"
 #include "../../iteminfo.h"
 #include "../../parsercontext.h"
 #include "../../types.h"
 #include "../../utility.h"
 #include "../formats.h"
-#include "../../guiddatabase.h"
 
 // A copy of a store fills a block of the flash, and the signature anywhere else is text in code or data
 UINT32 lenovoLenvStoreSize(RawAreaSearch & search, const UINT32 offset)

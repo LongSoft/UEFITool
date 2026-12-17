@@ -20,7 +20,7 @@
 #include <vector>
 
 #include "../../bytereader.h"
-#include "../../guiddatabase.h"
+#include "../../databases.h"
 #include "../../iteminfo.h"
 #include "../../parsercontext.h"
 #include "../../types.h"

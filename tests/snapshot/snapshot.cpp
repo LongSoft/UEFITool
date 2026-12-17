@@ -36,8 +36,7 @@
 #include "../../common/records.h"
 #include "../../common/resolver.h"
 #include "../../common/bytereader.h"
-#include "../../common/guiddatabase.h"
-#include "../../common/keydatabase.h"
+#include "../../common/databases.h"
 #include "../../common/utility.h"
 
 #ifdef UEFITOOL_SNAPSHOT_MODELTEST

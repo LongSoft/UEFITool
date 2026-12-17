@@ -36,7 +36,7 @@
 #include "../../formats/intel/intel_key_signature.h"
 #include "../../formats/uefi/uefi_option_rom.h"
 #include "../../formats/uefi/uefi_vss.h"
-#include "../../guiddatabase.h"
+#include "../../databases.h"
 #include "../../parserinvariants.h"
 #include "../uefi/uefi_pe.h"
 #include "../../resolver.h"

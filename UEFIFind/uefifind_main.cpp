@@ -16,7 +16,7 @@ WITHOUT WARRANTIES OR REPRESENTATIONS OF ANY KIND, EITHER EXPRESS OR IMPLIED.
 #include <vector>
 
 #include "../version.h"
-#include "../common/guiddatabase.h"
+#include "../common/databases.h"
 #include "../common/utility.h"
 #include "uefifind.h"
 

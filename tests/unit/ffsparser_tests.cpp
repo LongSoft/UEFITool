@@ -34,7 +34,7 @@
 #include "../../common/formats/intel/intel_cse_extension.h"
 #include "../../common/formats/intel/intel_key_signature.h"
 #include "../../common/formats/uefi/uefi_option_rom.h"
-#include "../../common/guiddatabase.h"
+#include "../../common/databases.h"
 #include "../../common/ffsreport.h"
 #include "../../common/formats/intel/intel_fit.h"
 #include "../../common/formats/intel/intel_fpt.h"

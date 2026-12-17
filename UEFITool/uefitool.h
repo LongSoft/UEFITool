@@ -46,8 +46,7 @@
 #include "../common/ffsops.h"
 #include "../common/ffsbuilder.h"
 #include "../common/ffsreport.h"
-#include "../common/guiddatabase.h"
-#include "../common/keydatabase.h"
+#include "../common/databases.h"
 #include "../common/resolver.h"
 
 #include "searchdialog.h"

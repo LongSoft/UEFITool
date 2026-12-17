@@ -15,8 +15,8 @@
 #include "uefi_capsule.h"
 
 #include "../../bytereader.h"
+#include "../../databases.h"
 #include "../../iteminfo.h"
-#include "../../keydatabase.h"
 #include "../../parsercontext.h"
 #include "../../rawarea.h"
 #include "../../records.h"

@@ -21,8 +21,8 @@
 
 #include "../../bytereader.h"
 #include "../../crypto/sha2.h"
+#include "../../databases.h"
 #include "../../iteminfo.h"
-#include "../../keydatabase.h"
 #include "../../messagenumbers.h"
 #include "../../parsercontext.h"
 #include "../../rawarea.h"

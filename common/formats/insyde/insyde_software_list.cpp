@@ -18,7 +18,7 @@
 #include <vector>
 
 #include "../../bytereader.h"
-#include "../../guiddatabase.h"
+#include "../../databases.h"
 #include "../../iteminfo.h"
 #include "../../messagenumbers.h"
 #include "../../parsercontext.h"

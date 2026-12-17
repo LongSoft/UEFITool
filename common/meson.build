@@ -33,8 +33,7 @@ xz = static_library('xz',
 
 uefitoolcommon = static_library('uefitoolcommon',
   sources: [
-    'guiddatabase.cpp',
-    'keydatabase.cpp',
+    'databases.cpp',
     'addresses.cpp',
     'protectedranges.cpp',
     'rawarea.cpp',

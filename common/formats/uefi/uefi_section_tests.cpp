@@ -22,7 +22,7 @@
 #include "../../../tests/unit/unit_tests.h"
 #include "../../compression/tiano.h"
 #include "../../ffsparser.h"
-#include "../../keydatabase.h"
+#include "../../databases.h"
 #include "../../parserinvariants.h"
 #include "../../treemodel.h"
 #include "../../types.h"

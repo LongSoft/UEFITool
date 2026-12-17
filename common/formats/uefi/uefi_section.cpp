@@ -44,7 +44,7 @@
 #include "../../records.h"
 #include "../../types.h"
 #include "../../utility.h"
-#include "../../keydatabase.h"
+#include "../../databases.h"
 #include "../../nvramparser.h"
 #include "../../crypto/rsa.h"
 #include "uefi_volume.h"

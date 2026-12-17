@@ -19,8 +19,8 @@
 
 #include "../../../tests/unit/image_helpers.h"
 #include "../../../tests/unit/unit_tests.h"
+#include "../../databases.h"
 #include "../../ffsparser.h"
-#include "../../keydatabase.h"
 #include "../../treemodel.h"
 #include "../../types.h"
 #include "../../utility.h"

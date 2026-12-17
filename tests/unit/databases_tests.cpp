@@ -1,4 +1,4 @@
-/* keydatabase_tests.cpp
+/* databases_tests.cpp
 
  Copyright (c) 2026, Nikolaj Schlej. All rights reserved.
  This program and the accompanying materials
@@ -20,7 +20,7 @@
 #include <vector>
 
 #include "unit_tests.h"
-#include "../../common/keydatabase.h"
+#include "../../common/databases.h"
 #include "../../common/utility.h"
 
 namespace {
@@ -48,7 +48,7 @@ static std::string modulus()
 // Writes a keys file into the working directory and loads it
 static UINT32 load(const std::string & text)
 {
-    const char path[] = "keydatabase_tests.pem";
+    const char path[] = "databases_tests.pem";
     {
         std::ofstream file(path, std::ios::binary | std::ios::trunc);
         file << text;
@@ -104,7 +104,7 @@ TEST_CASE("exported keys load back as a leaked keys list with their descriptions
     std::vector<std::pair<UString, UByteArray>> keys;
     keys.push_back(std::make_pair(UString("Key Manifest key from image.bin"), rsaPublicKeyPem(modulus(), 17)));
     keys.push_back(std::make_pair(UString("Boot Policy key from image.bin"), rsaPublicKeyPem(modulus(), 0x10001)));
-    const char path[] = "keydatabase_tests_export.pem";
+    const char path[] = "databases_tests_export.pem";
     REQUIRE(keyDatabaseExportToFile(path, keys) == U_SUCCESS);
 
     UINT32 entries = 0;

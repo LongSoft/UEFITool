@@ -1,4 +1,4 @@
-/* keydatabase.h
+/* databases.h
 
 Copyright (c) 2026, Nikolaj Schlej. All rights reserved.
 This program and the accompanying materials
@@ -8,18 +8,37 @@ http://opensource.org/licenses/bsd-license.php
 
 THE PROGRAM IS DISTRIBUTED UNDER THE BSD LICENSE ON AN "AS IS" BASIS,
 WITHOUT WARRANTIES OR REPRESENTATIONS OF ANY KIND, EITHER EXPRESS OR IMPLIED.
-
 */
 
-#ifndef KEY_DATABASE_H
-#define KEY_DATABASE_H
+#ifndef DATABASES_H
+#define DATABASES_H
 
+#include <map>
+#include <string>
 #include <utility>
 #include <vector>
 
 #include "basetypes.h"
+#include "ffsparser.h"
 #include "ubytearray.h"
 #include "ustring.h"
+#include "utility.h"
+
+// The GUID database names GUIDs, from guids.csv
+
+struct OperatorLessForGuids {
+    bool operator()(const EFI_GUID & lhs, const EFI_GUID & rhs) const
+    {
+        return (memcmp(&lhs, &rhs, sizeof(EFI_GUID)) < 0);
+    }
+};
+
+typedef std::map<EFI_GUID, UString, OperatorLessForGuids> GuidDatabase;
+
+UString guidDatabaseLookup(const EFI_GUID guid);
+void initGuidDatabase(const UString & path = "", UINT32* numEntries = NULL);
+GuidDatabase guidDatabaseFromTreeRecursive(TreeModel* model, const UModelIndex index);
+USTATUS guidDatabaseExportToFile(const UString & outPath, GuidDatabase & db);
 
 // The leaked keys file holds public keys whose private keys are known to anyone, as PEM blocks of
 // SubjectPublicKeyInfo, each after a line that says what the key is. Firmware signed with such a key can be
@@ -41,4 +60,4 @@ UString leakedKeyInfo(const char* label, const UString & leakedKey);
 // be edited into a list and loaded
 USTATUS keyDatabaseExportToFile(const UString & path, const std::vector<std::pair<UString, UByteArray>> & keys);
 
-#endif // KEY_DATABASE_H
+#endif // DATABASES_H

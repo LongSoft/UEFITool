@@ -5,11 +5,10 @@
 SET(COMMON_SOURCES
  addresses.cpp
  bruteforce.cpp
+ databases.cpp
  ffsparser.cpp
  ffsreport.cpp
- guiddatabase.cpp
  iteminfo.cpp
- keydatabase.cpp
  messages.cpp
  nvramparser.cpp
  parsercontext.cpp

@@ -15,8 +15,8 @@
 #include "intel_boot_guard.h"
 
 #include "../../crypto/rsa.h"
+#include "../../databases.h"
 #include "../../iteminfo.h"
-#include "../../keydatabase.h"
 #include "../../parsercontext.h"
 #include "../../types.h"
 #include "../../utility.h"

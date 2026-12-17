@@ -19,8 +19,7 @@ HEADERS += uefitool.h \
  hexlineedit.h \
  ffsfinder.h \
  hexspinbox.h \
- ../common/guiddatabase.h \
- ../common/keydatabase.h \
+ ../common/databases.h \
  ../common/nvramparser.h \
  ../common/ffsops.h \
  ../common/basetypes.h \
@@ -211,8 +210,7 @@ SOURCES += uefitool_main.cpp \
  hexlineedit.cpp \
  ffsfinder.cpp \
  hexspinbox.cpp \
- ../common/guiddatabase.cpp \
- ../common/keydatabase.cpp \
+ ../common/databases.cpp \
  ../common/nvramparser.cpp \
  ../common/ffsops.cpp \
  ../common/addresses.cpp \

@@ -29,7 +29,7 @@
 #include "../phoenix/phoenix_hash_file.h"
 #include "uefi_volume_entry.h"
 #include "uefi_vss.h"
-#include "../../guiddatabase.h"
+#include "../../databases.h"
 #include "../../iteminfo.h"
 #include "../../records.h"
 #include "../../types.h"

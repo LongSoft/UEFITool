@@ -19,7 +19,7 @@
 #include "treemodel.h"
 #include "bytereader.h"
 #include "utility.h"
-#include "guiddatabase.h"
+#include "databases.h"
 #include "crypto/sha1.h"
 #include "crypto/sha2.h"
 #include "crypto/sm3.h"
