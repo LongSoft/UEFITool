@@ -161,6 +161,7 @@ static bool isMovableInRawArea(const UINT8 type)
         case Types::FasrManifest:
         case Types::FspManifest:
         case Types::FspInfoHeader:
+        case Types::FspSettings:
         case Types::ImageDescriptor:
         case Types::AmiFirmwareId:
         case Types::BiosId:

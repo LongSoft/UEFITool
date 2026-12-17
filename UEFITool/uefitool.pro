@@ -118,6 +118,7 @@ HEADERS += uefitool.h \
  ../common/formats/intel/intel_flash_descriptor.h \
  ../common/formats/intel/intel_fsp.h \
  ../common/formats/intel/intel_fsp_info.h \
+ ../common/formats/intel/intel_fsp_settings.h \
  ../common/formats/intel/intel_punit_firmware.h \
  ../common/formats/intel/intel_boot_policy.h \
  ../common/formats/intel/intel_key_manifest.h \
@@ -299,6 +300,7 @@ SOURCES += uefitool_main.cpp \
  ../common/formats/intel/intel_flash_descriptor.cpp \
  ../common/formats/intel/intel_fsp.cpp \
  ../common/formats/intel/intel_fsp_info.cpp \
+ ../common/formats/intel/intel_fsp_settings.cpp \
  ../common/formats/intel/intel_punit_firmware.cpp \
  ../common/formats/intel/intel_boot_policy.cpp \
  ../common/formats/intel/intel_key_manifest.cpp \

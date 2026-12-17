@@ -233,6 +233,8 @@ enum ItemTypes {
     DellWlanFirmware,
     // The copy of the Aptio capsule header in AMI's firmware
     AptioCapsuleHeader,
+    // The settings of a component of Intel's firmware support package, which the boot loader can change
+    FspSettings,
 };
 }
 
@@ -522,6 +524,13 @@ enum FspInfoHeaderSubtypes {
     FspMInfoHeader,
     FspSInfoHeader,
     FspOInfoHeader,
+};
+
+// The component the settings are of, by the last letter of their signature
+enum FspSettingsSubtypes {
+    FspTSettings = 73,
+    FspMSettings,
+    FspSSettings,
 };
 
 enum AmiRomLayoutEntrySubtypes {

@@ -63,6 +63,7 @@
 #include "intel/intel_fit.h"
 #include "intel/intel_fsp.h"
 #include "intel/intel_fsp_info.h"
+#include "intel/intel_fsp_settings.h"
 #include "intel/intel_punit_firmware.h"
 #include "intel/intel_key_manifest.h"
 #include "intel/intel_microcode.h"
@@ -181,6 +182,8 @@ static const RawAreaFormat formatTable[] = {
       intelPunitFirmwareSize, parseIntelPunitFirmware },
     { INTEL_FSP_INFO_SIGNATURE, WHOLE_VALUE, 0, Types::FspInfoHeader, 0,
       intelFspInfoSize, parseIntelFspInfo },
+    { INTEL_FSP_SETTINGS_VALUE, WHOLE_VALUE, INTEL_FSP_SETTINGS_VALUE_OFFSET, Types::FspSettings, 0,
+      intelFspSettingsSize, parseIntelFspSettings },
     { UEFI_IMAGE_DESCRIPTOR_SIGNATURE, WHOLE_VALUE, 0, Types::ImageDescriptor, 0,
       uefiImageDescriptorSize, parseUefiImageDescriptor },
     { PCD_DATABASE_VALUE, WHOLE_VALUE, 0, Types::PcdDatabase, 0,

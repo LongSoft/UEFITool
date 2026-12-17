@@ -35,6 +35,7 @@ Formats of Intel's platforms.
 | [Intel PFR blocks](intel_pfr.md) | signed blocks of the platform firmware resilience |
 | [Intel FSP boot manifest](intel_fsp.md) | hashes of the parts of the firmware support package |
 | [FSP info header](intel_fsp_info.md) | what a component of the firmware support package is |
+| [FSP settings](intel_fsp_settings.md) | the settings a component of the firmware support package was built with |
 | [Intel key signature](intel_key_signature.md) | public key and signature at the end of a manifest |
 | [BIOS ID](intel_bios_id.md) | board, version and build time of the BIOS |
 | [BIOS info table](intel_bios_info.md) | parts of the flash, for the BIOS itself |
