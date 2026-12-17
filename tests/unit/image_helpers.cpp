@@ -25,6 +25,7 @@
 #include "../../common/formats/intel/intel_bpdt.h"
 #include "../../common/formats/intel/intel_fit.h"
 #include "../../common/formats/uefi/uefi_acpi.h"
+#include "../../common/formats/uefi/uefi_pkcs7.h"
 #include "../../common/formats/uefi/uefi_vss.h"
 #include "../../common/nvram.h"
 #include "../../common/parserinvariants.h"
@@ -1199,6 +1200,53 @@ std::string pkcs7TestSignature(const bool withAttributes)
     if (withAttributes)
         return bytesOfHex(SIGNATURE_WITH_ATTRIBUTES);
     return bytesOfHex(SIGNATURE_WITHOUT_ATTRIBUTES);
+}
+
+// An element of DER, with a length of one byte below 128 and of two bytes from there on
+static std::string derElement(const UINT8 tag, const std::string & value)
+{
+    const size_t size = value.size();
+    if (size < DER_LENGTH_LONG)
+        return std::string(1, (char)tag) + std::string(1, (char)size) + value;
+    const char length[] = { (char)(DER_LENGTH_LONG | 2), (char)(size >> 8), (char)size };
+    return std::string(1, (char)tag) + std::string(length, sizeof(length)) + value;
+}
+
+// The elements one after another in the value of an element of DER, each with its tag and length
+static std::vector<std::string> derChildren(const std::string & element)
+{
+    std::vector<std::string> children;
+    size_t at = 2;
+    if ((UINT8)element[1] & DER_LENGTH_LONG)
+        at += (UINT8)element[1] & ~DER_LENGTH_LONG;
+    while (at < element.size()) {
+        const UINT8 first = (UINT8)element[at + 1];
+        size_t start = 2;
+        size_t size = first;
+        if (first & DER_LENGTH_LONG) {
+            start += first & ~DER_LENGTH_LONG;
+            size = 0;
+            for (size_t i = 2; i < start; i++)
+                size = size << 8 | (UINT8)element[at + i];
+        }
+        children.push_back(element.substr(at, start + size));
+        at += start + size;
+    }
+    return children;
+}
+
+std::string pkcs7SignatureHolding(const std::string & data)
+{
+    const std::vector<std::string> info = derChildren(pkcs7TestSignature(true));
+    std::vector<std::string> parts = derChildren(derChildren(info[1])[0]);
+    parts[2] = derElement(DER_TAG_SEQUENCE,
+                          derElement(DER_TAG_OID, bytesOfHex("2A864886F70D010701"))
+                              + derElement(DER_TAG_CONTEXT_0, derElement(DER_TAG_OCTET_STRING, data)));
+    std::string signedData;
+    for (size_t i = 0; i < parts.size(); i++)
+        signedData += parts[i];
+    return derElement(DER_TAG_SEQUENCE,
+                      info[0] + derElement(DER_TAG_CONTEXT_0, derElement(DER_TAG_SEQUENCE, signedData)));
 }
 
 std::vector<ADDRESS_MAPPING_RECORD> mappingsOf(const TreeModel & model, const UModelIndex & index)

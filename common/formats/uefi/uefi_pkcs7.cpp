@@ -173,9 +173,23 @@ struct SignedDataParts {
     bool hasCertificates;
     DerElement certificates;
     DerElement signer;
+    UByteArray content; // The data it signs, when it holds that data
 };
 
-static const char* readSignedData(const UByteArray & der, const DerElement & signedData, SignedDataParts & parts)
+// The data inside SignedData is the value of an OCTET STRING in the content's first optional field
+static bool readContent(const UByteArray & der, const DerElement & embedded, UByteArray & content)
+{
+    DerChildren children = childrenOf(der, embedded);
+    DerElement bytes;
+    if (!nextChild(children, DER_TAG_OCTET_STRING, bytes))
+        return false;
+    content = valueOf(der, bytes);
+    return true;
+}
+
+// The signed data is kept apart from the signature or held inside it, and the caller says which it expects
+static const char* readSignedData(const UByteArray & der, const DerElement & signedData, const bool dataInside,
+                                  SignedDataParts & parts)
 {
     DerChildren children = childrenOf(der, signedData);
     DerElement version;
@@ -190,8 +204,13 @@ static const char* readSignedData(const UByteArray & der, const DerElement & sig
     DerElement embedded;
     if (!nextChild(contentChildren, DER_TAG_OID, type))
         return CANT_BE_READ;
-    if (nextChild(contentChildren, DER_TAG_CONTEXT_0, embedded))
+    const bool hasContent = nextChild(contentChildren, DER_TAG_CONTEXT_0, embedded);
+    if (hasContent && !dataInside)
         return "it holds the signed data itself";
+    if (!hasContent && dataInside)
+        return "it doesn't hold the data it signs";
+    if (dataInside && !readContent(der, embedded, parts.content))
+        return CANT_BE_READ;
 
     DerElement revocations;
     DerElement signers;
@@ -449,7 +468,7 @@ static UINT8 checkSignature(const UByteArray & der, const SignerInfo & signer, c
     return IntegrityResults::Invalid;
 }
 
-Pkcs7Signature verifyPkcs7Signature(const UByteArray & signature, const UByteArray & data)
+static Pkcs7Signature verifySignature(const UByteArray & signature, const bool dataInside, const UByteArray & data)
 {
     Pkcs7Signature result;
     result.result = IntegrityResults::NotVerified;
@@ -459,7 +478,7 @@ Pkcs7Signature verifyPkcs7Signature(const UByteArray & signature, const UByteArr
     if (!signedDataOf(signature, signedData))
         return result;
     SignedDataParts parts;
-    result.notVerified = readSignedData(signature, signedData, parts);
+    result.notVerified = readSignedData(signature, signedData, dataInside, parts);
     if (result.notVerified)
         return result;
     SignerInfo signer;
@@ -472,6 +491,26 @@ Pkcs7Signature verifyPkcs7Signature(const UByteArray & signature, const UByteArr
     result.signer = key.name;
     if (result.notVerified)
         return result;
-    result.result = checkSignature(signature, signer, key, data, result.notVerified);
+    const UByteArray & signedBytes = dataInside ? parts.content : data;
+    result.result = checkSignature(signature, signer, key, signedBytes, result.notVerified);
     return result;
+}
+
+Pkcs7Signature verifyPkcs7Signature(const UByteArray & signature, const UByteArray & data)
+{
+    return verifySignature(signature, false, data);
+}
+
+Pkcs7Signature verifyPkcs7SignatureOfContent(const UByteArray & signature)
+{
+    return verifySignature(signature, true, UByteArray());
+}
+
+UByteArray pkcs7Content(const UByteArray & signature)
+{
+    DerElement signedData;
+    SignedDataParts parts;
+    if (!signedDataOf(signature, signedData) || readSignedData(signature, signedData, true, parts) != NULL)
+        return UByteArray();
+    return parts.content;
 }

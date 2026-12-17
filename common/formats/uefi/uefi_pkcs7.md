@@ -2,7 +2,7 @@
 
 A `WIN_CERTIFICATE_UEFI_GUID` of type 4AAFD29D-68DF-49EE-8AA9-347D375665A7 holds a PKCS#7 signature (RFC 2315, and
 SignedData of CMS, RFC 5652), written in DER. It signs data kept apart from it, which the format that holds the
-certificate names.
+certificate names. The same code verifies signatures that hold the data they sign.
 
 - **Code:** `uefi_pkcs7.h` and `uefi_pkcs7.cpp` read the DER and verify the signature, `uefi_pkcs7_tests.cpp` has the
   tests. The test signatures are made with the test certificate of EDK2.
@@ -26,7 +26,7 @@ Only these fields are read:
 
 | Field | What |
 |-------|------|
-| content | the type of the signed data, without the data itself |
+| content | the type of the signed data, and in its first optional field an OCTET STRING with the data, when the signature holds it |
 | certificates | X.509 certificates, one of which is the signer's |
 | signerInfos | one SignerInfo |
 
@@ -40,6 +40,8 @@ Only these fields are read:
 
 ## The signature
 
+- **The data:** kept apart from the signature, or the value of the OCTET STRING in its content. The caller says which
+  it expects.
 - **Without attributes:** the signature covers the data.
 - **With attributes:** the hash in their attribute 1.2.840.113549.1.9.4 must be the hash of the data, and the signature
   covers the DER of the attributes. They are signed as a SET, with the tag 31h, though SignerInfo tags them A0h as its
@@ -48,7 +50,7 @@ Only these fields are read:
   isn't checked against any other: the signature is verified with the key the signature names.
 - **Results:** valid; invalid, when the hash among the attributes is that of other data, or the signature doesn't
   verify with the key; not verified, with the reason, in every other case: DER that can't be read, the data inside the
-  signature, several signers or none, a signer named by the identifier of its key, its certificate missing, another
+  signature where it should be kept apart or the other way around, several signers or none, a signer named by the identifier of its key, its certificate missing, another
   hash, another signature algorithm, a key that isn't RSA, or a key the RSA code doesn't support.
 
 ## Decisions

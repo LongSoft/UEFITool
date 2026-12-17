@@ -16,8 +16,8 @@
  every run would spend the runs in the LZMA encoder, so it packs it into an image only when the image is to be
  saved (UEFITOOL_FUZZ_IMAGE), and then parses and checks that image as the others do.
 
- FUZZ_TARGET_PKCS7 verifies its input as a PKCS#7 signature of a fixed text. It puts it into an FMP capsule only
- when the image is to be saved, as the split-code target does.
+ FUZZ_TARGET_PKCS7 verifies its input as a PKCS#7 signature of a fixed text, and as one that holds the data it
+ signs. It puts it into an FMP capsule only when the image is to be saved, as the split-code target does.
  */
 
 #include "fuzz_common.h"
@@ -64,6 +64,7 @@ extern "C" int LLVMFuzzerTestOneInput(const unsigned char* data, size_t size)
         return 0;
     }
     (void)verifyPkcs7Signature(signature, FuzzImage::pkcs7SignedText() + UByteArray("\x01\0\0\0\0\0\0\0", 8));
+    (void)verifyPkcs7SignatureOfContent(signature);
 #else
 #error "Define one of FUZZ_TARGET_NVRAM, _ME, _FIT, _AMD, _SPLITCODE and _PKCS7"
 #endif

@@ -175,6 +175,31 @@ TEST_CASE("A signature that holds the signed data itself isn't verified")
     CHECK(std::string(result.notVerified) == "it holds the signed data itself");
 }
 
+TEST_CASE("A signature that holds the data it signs is valid for it, and gives it")
+{
+    const UByteArray signature = toBytes(pkcs7SignatureHolding(SIGNED_DATA));
+    const Pkcs7Signature result = verifyPkcs7SignatureOfContent(signature);
+    CHECK(result.result == IntegrityResults::Valid);
+    CHECK(str(result.signer) == "TestCert");
+    CHECK(pkcs7Content(signature) == toBytes(SIGNED_DATA));
+}
+
+TEST_CASE("A signature that holds other data than it signed is invalid")
+{
+    const std::string other = std::string("Payload of an update image signed for a tesT") + SIGNED_DATA.substr(45);
+    const Pkcs7Signature result = verifyPkcs7SignatureOfContent(toBytes(pkcs7SignatureHolding(other)));
+    CHECK(result.result == IntegrityResults::Invalid);
+}
+
+TEST_CASE("A signature without the data inside isn't verified as one that holds it, and gives no data")
+{
+    const UByteArray signature = toBytes(SIGNATURE_WITH_ATTRIBUTES);
+    const Pkcs7Signature result = verifyPkcs7SignatureOfContent(signature);
+    CHECK(result.result == IntegrityResults::NotVerified);
+    CHECK(std::string(result.notVerified) == "it doesn't hold the data it signs");
+    CHECK(pkcs7Content(signature).isEmpty());
+}
+
 TEST_SUITE_END();
 
 }

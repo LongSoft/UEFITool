@@ -296,6 +296,9 @@ std::string pkcs7SignedData();
 // A signature of pkcs7SignedData() with the test certificate of EDK2 (TestCert, issued by TestSub, serial number
 // 1003h): with attributes and SHA-256 in a ContentInfo, or without them and with SHA-384 as a bare SignedData
 std::string pkcs7TestSignature(const bool withAttributes);
+// The test signature with attributes, with the data given inside it. The attributes it signs hold the hash of
+// the data it signed, so it stays valid for that data only
+std::string pkcs7SignatureHolding(const std::string & data);
 
 std::vector<ADDRESS_MAPPING_RECORD> mappingsOf(const TreeModel & model, const UModelIndex & index);
 
