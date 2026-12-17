@@ -85,7 +85,8 @@ the section and holds a manifest. Data behind either is padding.
 ## Checks
 
 After the whole image is parsed, each manifest verifies:
-- its signature, which holds the signer's certificate;
+- its signature, which holds the signer's certificate. A signer whose name says it is a debug key, as in "PPAM 1.1 Debug
+  Signer Key", gets a warning;
 - its SHA-256 and SHA-384 hashes of the module in the same volume, those that are set. When the volume holds no
   module or several, they aren't verified.
 
@@ -95,6 +96,7 @@ After the whole image is parsed, each manifest verifies:
 |--------|-------|---------|---------|
 | PPAM-001 | warning | PPAM module has an invalid hash in its manifest | The module or the manifest was changed, or they are of different versions |
 | PPAM-002 | error | PPAM manifest signature is invalid | The manifest was changed |
+| PPAM-003 | warning | PPAM manifest is signed with a debug key | The manifest wasn't signed with a production key |
 
 ## Decisions
 
@@ -103,6 +105,8 @@ After the whole image is parsed, each manifest verifies:
 - **Only spec version 1.1 has a vendor and version in the header.** Other spec versions show the fields they share.
 - **A hash that doesn't match is a warning.** Vendors ship a newer module with the manifest of an older one, so a
   module whose version is later than its manifest's doesn't match it, and the image isn't damaged.
+- **A debug key is known by its name.** Intel names its keys after the builds they sign, and the parser has no key
+  of its own to compare with.
 - **No integrity records yet.** The files lie in compressed volumes, so the bytes the hashes cover aren't the image's.
 
 ## Not known

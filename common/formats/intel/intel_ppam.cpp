@@ -181,6 +181,8 @@ static void verifySignature(ParserContext & context, const UModelIndex & item, I
     const Pkcs7Signature result = verifyPkcs7SignatureOfContent(context.model->body(item));
     if (!result.signer.isEmpty())
         info.text("Signer", result.signer);
+    if (result.signer.contains(UString(INTEL_PPAM_DEBUG_SIGNER_WORD)))
+        context.msgWarning(PpamMessages::DebugSigned, UString("PPAM manifest is signed with a debug key"), item);
     if (result.notVerified) {
         info.notVerified("Signature", result.notVerified);
         return;

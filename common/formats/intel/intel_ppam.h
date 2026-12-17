@@ -32,6 +32,7 @@ namespace PpamMessages {
 enum PpamMessage {
     ModuleHashInvalid = MessageFormats::Ppam + 1,
     SignatureInvalid = MessageFormats::Ppam + 2,
+    DebugSigned = MessageFormats::Ppam + 3,
 };
 }
 
@@ -110,6 +111,9 @@ typedef struct INTEL_PPAM_MANIFEST_HASHES_ {
 #define INTEL_PPAM_MANIFEST_NAME          "PPAM_MANIFEST"
 #define INTEL_PPAM_MANIFEST_PREPRODUCTION 0x1 // The module isn't for production
 #define INTEL_PPAM_MANIFEST_DEBUG         0x2 // A debug build
+// Intel's keys say in their name what builds they sign, as in "PPAM 1.1 Debug Signer Key" and "PPAM 1.1 Production
+// Signer Key"
+#define INTEL_PPAM_DEBUG_SIGNER_WORD "Debug"
 
 // Restore previous packing rules
 #pragma pack(pop)

@@ -271,6 +271,31 @@ TEST_CASE("A signed PPAM manifest shows the manifest its signature holds, and th
     CHECK(ParserInvariants(&model).verify(image).empty());
 }
 
+TEST_CASE("A PPAM manifest signed with a key that its name says is a debug key gets a warning")
+{
+    const std::string moduleBytes = module();
+    const std::string signedBytes = signedManifest(manifest(moduleBytes, false));
+    // The test certificate's own name, and one of the same length that says it is a debug key
+    const std::string names[] = { "TestCert", "DebugKey" };
+    for (size_t i = 0; i < 2; i++) {
+        CAPTURE(i);
+        std::string bytes = signedBytes;
+        const size_t at = bytes.find("TestCert");
+        REQUIRE(at != std::string::npos);
+        bytes.replace(at, names[i].size(), names[i]);
+        TreeModel model;
+        FfsParser parser(&model);
+        REQUIRE(parser.parse(toBytes(ffsVolume({ moduleFile(moduleBytes), manifestFile(bytes) }))) == U_SUCCESS);
+        const UModelIndex item = firstItem(model, Types::PpamManifest);
+        CHECK(holds(str(model.info(item)), "\nSigner: " + names[i] + "\n"));
+        CHECK(countMessages(parser, "PPAM manifest is signed with a debug key", item) == i);
+        if (i == 1) {
+            CHECK(messageLevel(parser, "PPAM manifest is signed with a debug key") == MessageLevels::Warning);
+            CHECK(messagePosition(parser, PpamMessages::DebugSigned) >= 0);
+        }
+    }
+}
+
 TEST_CASE("A manifest file without a manifest, signed or not, holds no PPAM manifest")
 {
     std::string misnamed = manifest(module(), false);
