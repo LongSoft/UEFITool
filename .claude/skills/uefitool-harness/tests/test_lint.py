@@ -42,6 +42,35 @@ class Rules(unittest.TestCase):
         self.assertEqual(lint.unpacked_structs(
             HEADER + 'struct HelperType {\n};\nenum A {\n    ONE\n} A_KIND;\n'), [])
 
+    def test_integers_of_packed_structures_need_little_endian_types(self):
+        header = textwrap.dedent('''\
+            #pragma pack(push, 1)
+            typedef struct ENTRY_ {
+                LE_UINT32 Size; // fine
+                UINT8 Kind;
+                UINT8 Name[8];
+                UINT32 Offset;
+                CHAR16 Text[4];
+                UINT16 : 16;
+                union {
+                    LittleEndianBits<UINT32, 0, 24> Next;
+                    LittleEndianBits<UINT32, 24, 8> Attributes;
+                };
+                UINT32 Type : 7;
+                UINT8 a : 1, b : 7;
+            } ENTRY;
+            #define ENTRY_HEADER_DEF \\
+                LE_UINT32 Cookie;   \\
+                UINT32 NumEntries
+            #pragma pack(pop)
+            typedef struct LOOSE_ {
+                UINT32 a : 3;
+                UINT64 b;
+            } LOOSE;
+            ''')
+        self.assertEqual([(n, name) for n, name in lint.host_integers(header)],
+                         [(6, 'Offset'), (7, 'Text'), (13, 'Type'), (14, 'a'), (18, 'NumEntries')])
+
     def test_c_casts_outside_comments_and_strings(self):
         code = textwrap.dedent('''\
             const UINT8* p = (const UINT8*)data.constData();

@@ -12,6 +12,10 @@
   its dash, matched across a line break and the comment or string marks around it.
 - message-number: a number of a message (common/messagenumbers.h and the headers of formats) that two messages
   have, that the code doesn't use in exactly one place, or that the .md files of common/ don't list exactly once
+- host-integer: a field of a packed structure in a header that keeps the host's byte order, a plain integer of
+  two bytes or more or a named C++ bit field. Images are little-endian and a host may be big-endian, so such a
+  field has an LE_ type, and some bits of an integer are LittleEndianBits members of a union
+  (common/littleendian.h). Unnamed bit fields are padding and stay as they are.
 - source-list: the lists of sources of the build systems don't agree, a program builds tests, or a format lacks
   its header, its .md file or its tests (sourcelists.py)
 - label: an added line of common/ with an info label that isn't written as words (info_audit.label_fault), such
@@ -87,6 +91,26 @@ def unpacked_structs(text):
     blank = PACKED.sub(lambda m: re.sub(r'[^\n]', ' ', m.group(0)), strip_code(text))
     return [(line_of(blank, m.start(1)), m.group(1)) for m in IMAGE_STRUCT.finditer(blank)
             if not re.search(r'\benum\b[^;{}]*\{[^{}]*$', blank[:m.start()])]
+
+
+# A field of a packed structure that keeps the host's byte order: a plain integer of two bytes or more, or a
+# named C++ bit field, whose bits compilers put at the other end on a big-endian host. Padding has no value
+HOST_INTEGER = re.compile(r'^\s*(?:const\s+)?(?:U?INT(?:16|32|64)|CHAR16)\s+([A-Za-z_]\w*)'
+                          r'\s*(?:\[[^\]]*\]\s*)*(?:;|\\|$)')
+NAMED_BITS = re.compile(r'^\s*U?INT(?:8|16|32|64)\s+([A-Za-z_]\w*)\s*:\s*\w+\s*[;,\\]')
+
+
+def host_integers(text):
+    """(line, name) of the fields of packed structures that keep the host's byte order instead of the image's"""
+    code = strip_code(text)
+    found = []
+    for region in PACKED.finditer(code):
+        first = line_of(code, region.start(1))
+        for offset, line in enumerate(region.group(1).split('\n')):
+            match = HOST_INTEGER.match(line) or NAMED_BITS.match(line)
+            if match:
+                found.append((first + offset, match.group(1)))
+    return found
 
 
 def line_of(text, pos):
@@ -511,6 +535,9 @@ def lint(repo, base='HEAD', check_shape=True):
         if p.endswith('.h'):
             out += ['unpacked %s:%d: %s is declared outside of #pragma pack(push, 1)' % (p, n, name)
                     for n, name in unpacked_structs(texts[p])]
+            out += ['host-integer %s:%d: %s keeps the host\'s byte order; give it an LE_ type, or '
+                    'LittleEndianBits in a union for some bits of an integer' % (p, n, name)
+                    for n, name in host_integers(texts[p])]
         if p.startswith(QT_FOLDERS):
             out += ['qt-varargs %s:%d: usprintf gets toLocal8Bit(), a QByteArray in Qt builds' % (p, n)
                     for n in qt_varargs(texts[p])]
