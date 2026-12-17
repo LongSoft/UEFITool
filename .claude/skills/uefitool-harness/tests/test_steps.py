@@ -166,6 +166,15 @@ class Land(Repository):
                                       'ctest', 'cli', 'compare'])
         self.assertLess(self.out.index('unit --only wasm'), self.out.index('BUILDS DONE'))
 
+    def test_the_build_with_the_classes_of_a_big_endian_host_is_built_and_its_suites_run_in_full(self):
+        reading, running = steps.landing_steps('harness.py', 'main', None)
+        names = [name for name, _ in reading + running]
+        built = next(n for n in names if n.startswith('build '))
+        self.assertIn('lebytes', built.split()[-1].split(','))
+        full = next(n for n in names if n.startswith('ctest ') and '--full' in n)
+        self.assertIn('lebytes', full.split()[-1].split(','))
+        self.assertIn('lebytes', steps.TEST_BUILDS.split(','))
+
     def test_a_changed_image_keeps_the_branch_from_landing_but_the_rest_still_runs(self):
         with self.assertRaises(steps.Stopped):
             self.land('check')

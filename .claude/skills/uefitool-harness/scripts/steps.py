@@ -13,8 +13,8 @@ import time
 import commits
 
 MESSAGE_WIDTH = 72
-TEST_BUILDS = 'plain,qt,qt5,san'
-LANDING_BUILDS = 'plain,qt,san,qt5,gui-qt5,root,meson'
+TEST_BUILDS = 'plain,qt,qt5,san,lebytes'
+LANDING_BUILDS = 'plain,qt,san,qt5,lebytes,gui-qt5,root,meson'
 
 
 class Stopped(Exception):
@@ -135,7 +135,7 @@ def landing_steps(harness, base, ref):
                step('audit'), step('selftest'), step('build', '--only', LANDING_BUILDS),
                step('unit', '--only', 'wasm')]
     running = [step('check', '--strict', '--as-built'), step('ctest', '--no-build', '--only', 'plain,qt'),
-               step('ctest', '--no-build', '--full', '--only', 'qt5,san'), step('cli')]
+               step('ctest', '--no-build', '--full', '--only', 'qt5,san,lebytes'), step('cli')]
     if ref:
         running.append(step('compare', ref, '--as-built', '--modes', 'find'))
     return reading, running

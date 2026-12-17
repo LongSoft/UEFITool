@@ -7,7 +7,8 @@ is on PATH, unless CMAKE_GENERATOR is set. Qt 5 is the first Qt 5 qmake among UE
 qmake on PATH, and Homebrew's qt@5. The fuzz build uses CC and CXX, Homebrew's LLVM, or clang on PATH.
   build   [--only plain,qt,san,fuzz|all] [--clean]   configure (first time) and build the test builds; also qt5
                                            (tests with Qt 5), root (GUI and tools), gui-qt5 (GUI with qmake,
-                                           Qt 5), meson (the tools with Meson) and cov
+                                           Qt 5), meson (the tools with Meson), lebytes (the
+                                           integers as a big-endian host has them) and cov
                                            (coverage); fails when a build fails or warns
   check   [--sets S,S] [--backends B,B] [--work DIR] [--quick | --names N... | --filter RX] [--strict]
                                            check snapshot sets against their baselines;
@@ -114,6 +115,9 @@ BUILD_OPTIONS = {
     'plain': [],
     'qt': ['-DUEFITOOL_TESTS_USE_QT=ON'],
     'san': ['-DUEFITOOL_TESTS_SANITIZE=ON'],
+    # The integers of image structures as the classes a big-endian host has: its suites check the nonqt
+    # baselines, so a field read as the host's own integer fails here too
+    'lebytes': ['-DCMAKE_CXX_FLAGS=-DU_LITTLE_ENDIAN_AS_BYTES'],
     'fuzz': ['-DUEFITOOL_TESTS_FUZZ=ON', '-DUEFITOOL_TESTS_SANITIZE=ON'],
     # Source coverage, unoptimized so that line counts follow the source
     'cov': ['-DCMAKE_C_FLAGS=-fprofile-instr-generate -fcoverage-mapping',
@@ -271,7 +275,7 @@ def wasm_environment():
 # Build kinds that aren't CMake builds -> their build function
 OTHER_BUILDS = {'gui-qt5': build_gui_qt5, 'meson': build_meson, 'wasm': build_wasm}
 # Without wasm, as not everybody has Emscripten
-ALL_BUILDS = 'plain,qt,san,qt5,fuzz,cov,gui-qt5,root,meson'
+ALL_BUILDS = 'plain,qt,san,qt5,lebytes,fuzz,cov,gui-qt5,root,meson'
 
 
 def build_problems(output):

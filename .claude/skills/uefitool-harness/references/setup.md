@@ -33,6 +33,10 @@ Read this to set the harness up, when a build is missing, or before adding a bui
   - `fuzz` needs a clang with libFuzzer, which Apple's clang lacks: `CC` and `CXX`, Homebrew's LLVM, or clang
     on PATH.
   - `cov` is an unoptimized build with source coverage (`-fprofile-instr-generate`).
+  - `lebytes` is the plain test build with `-DU_LITTLE_ENDIAN_AS_BYTES`: the `LE_` integers of image structures
+    are the classes a big-endian host has. Its suites check the `nonqt` baselines on every set, so a field read
+    as the host's own integer, or a class where a plain integer is needed, fails here and not only on a
+    big-endian host. `commit` and `land` build it and run its suites.
   - `gui-qt5` builds the GUI with qmake and Qt 5, the way the Windows release is built. To try a qmake build
     in the repository root without littering the checkout, copy the tracked files into a scratch folder
     (`git ls-files -z | rsync -a --from0 --files-from=- . SCRATCH`) and run qmake there; `CONFIG-=app_bundle`
