@@ -1594,6 +1594,9 @@ def build_dirs(names):
 
 def cmd_compile_staged(a):
     sources = a.sources or commits.staged_sources(REPO)
+    if not a.sources:
+        for path in commits.staged_removals(REPO):
+            print('%s is removed by the commit, so it is not compiled' % path)
     results = commits.compile_staged(REPO, os.path.join(BUILDS, 'staged-export'), build_dirs(a.builds), sources)
     for build, src, ok, errors in results:
         print('%-6s %s: %s' % (build, src, 'ok' if ok else 'FAILED'))

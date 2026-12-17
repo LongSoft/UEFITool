@@ -399,6 +399,26 @@ class Plan(unittest.TestCase):
         self.assertIn('deleted file mode', read(self.log))
         self.assertIn('  removed 1 of 1 hunks of b.h', lines)
 
+    def test_a_removed_file_without_delete_is_named_with_the_way_out(self):
+        os.remove(os.path.join(self.repo.path, 'b.h'))
+        plan = self.plan([[dict(file='b.h')]])
+        with self.assertRaisesRegex(ValueError, r'b\.h \(commit 1, removed: stage that with "delete": true\)'):
+            commits.run_plan(self.repo.path, plan, [], os.path.join(self.dir, 'export'), log=lambda _: 0)
+
+    def test_a_staged_index_names_reset_and_delete(self):
+        git(self.repo.path, 'rm', '-q', 'b.h')
+        self.repo.write('a.cpp', SOURCE + 'int z;\n')
+        plan = self.plan([[dict(file='a.cpp')]])
+        with self.assertRaisesRegex(RuntimeError, r'git reset -q.*"delete": true'):
+            commits.run_plan(self.repo.path, plan, [], os.path.join(self.dir, 'export'), log=lambda _: 0)
+
+    def test_staged_sources_leave_out_removals(self):
+        self.repo.write('c.cpp', 'int c;\n')
+        git(self.repo.path, 'add', 'c.cpp')
+        git(self.repo.path, 'rm', '-q', 'b.h')
+        self.assertEqual(commits.staged_sources(self.repo.path), ['c.cpp'])
+        self.assertEqual(commits.staged_removals(self.repo.path), ['b.h'])
+
     def test_missing_files_stop_the_plan_before_staging(self):
         # A typo in the second commit's path must not leave the first commit made
         self.repo.write('b.h', 'int b = 2;\n')

@@ -255,7 +255,14 @@ def export_tree(repo, source, dest):
 
 
 def staged_sources(repo):
-    names = git(repo, 'diff', '--cached', '--name-only').decode().split('\n')
+    """The staged sources a commit holds, without the ones it removes"""
+    names = git(repo, 'diff', '--cached', '--name-only', '--diff-filter=d').decode().split('\n')
+    return [n for n in names if n.endswith(('.cpp', '.c', '.h'))]
+
+
+def staged_removals(repo):
+    """The staged sources a commit removes"""
+    names = git(repo, 'diff', '--cached', '--name-only', '--diff-filter=D').decode().split('\n')
     return [n for n in names if n.endswith(('.cpp', '.c', '.h'))]
 
 
@@ -308,8 +315,12 @@ def check_files(repo, commits):
             if s.get('delete'):
                 if not git(repo, 'ls-files', '--', s['file']).strip():
                     missing.append('%s (commit %d, not in the index)' % (s['file'], number))
-            elif not os.path.exists(s['from'] if 'from' in s else os.path.join(repo, s['file'])):
-                missing.append('%s (commit %d)' % (s.get('from', s['file']), number))
+            elif 'from' in s and not os.path.exists(s['from']):
+                missing.append('%s (commit %d)' % (s['from'], number))
+            elif 'from' not in s and not os.path.exists(os.path.join(repo, s['file'])):
+                removed = git(repo, 'ls-files', '--', s['file']).strip()
+                hint = ', removed: stage that with "delete": true' if removed else ''
+                missing.append('%s (commit %d%s)' % (s['file'], number, hint))
     if missing:
         raise ValueError('the plan names files that are not there: ' + ', '.join(missing))
 
@@ -369,7 +380,8 @@ def _run_plan(repo, commits, builds, export, first, dry_run, simulate, log, last
             break
         log('== %d %s' % (number, read_text(c['message']).split('\n', 1)[0]))
         if not (simulate and number > first) and git(repo, 'diff', '--cached', '--name-only').strip():
-            raise RuntimeError('the index already has staged changes')
+            raise RuntimeError('the index already has staged changes: run git reset -q, and stage a file that '
+                               'git rm or git mv removed with "delete": true')
         before = git(repo, 'write-tree').decode().strip()
         for s in c['stage']:
             if 'from' in s:
