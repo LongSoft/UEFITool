@@ -588,7 +588,24 @@ def cmd_pick(a):
     print(len(sources), 'picked files in total; add new source tags to meta/projects.json')
 
 
+def corpus_backends():
+    """The backends the harness records the corpus set on"""
+    import harness  # noqa: E402  (imported here: it reads its folders from the environment)
+    return harness.SETS['corpus'][1]
+
+
+def record_new(names):
+    """Records the baselines of new images; a failure ends the command with the images left without them"""
+    r = subprocess.run([sys.executable, '-I', HARNESS, 'record', '--set', 'corpus', '--backends',
+                        ','.join(corpus_backends())] + names)
+    if r.returncode:
+        sys.exit('record failed, so these images have no baselines yet: ' + ' '.join(names))
+
+
 def cmd_curate(a):
+    # Stale builds would make record refuse after images/ changed, leaving the new images without baselines
+    import harness  # noqa: E402
+    harness.require_current(corpus_backends())
     old = {c['name']: c['sha256'] for c in read_json(os.path.join(CORPUS, 'corpus.json'))}
     r = run([sys.executable, '-I', os.path.join(SCRIPTS, 'unpack.py'), 'downloads/projects-picked',
              'extracted/projects-picked', 'meta/manifest_projects.json'], cwd=CORPUS, timeout=7200)
@@ -618,8 +635,7 @@ def cmd_curate(a):
     for n in added:
         print('  %s  (%s)' % (n, projects.get(n) or 'no project'))
     if added:
-        subprocess.run([sys.executable, '-I', HARNESS, 'record', '--set', 'corpus', '--backends',
-                        'qt,modeltest-qt,bruteforce-nonqt'] + added)
+        record_new(added)
 
 
 def cmd_rehint(a):

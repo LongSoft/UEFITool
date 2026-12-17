@@ -419,6 +419,25 @@ class Files(unittest.TestCase):
             samples.cmd_pick(argparse.Namespace(list=listing, again=False))
         self.assertEqual(len([p for _, p in samples.read_json(sources) if p == path]), 2)
 
+    def test_new_images_are_recorded_on_the_corpus_backends_and_a_failure_names_them(self):
+        log = os.path.join(self.dir, 'args')
+        fake = os.path.join(self.dir, 'harness.py')
+        saved = samples.HARNESS
+        self.addCleanup(setattr, samples, 'HARNESS', saved)
+        samples.HARNESS = fake
+        for code in (0, 1):
+            with open(fake, 'w') as f:
+                f.write('import sys\nopen(%r, "w").write(" ".join(sys.argv[1:]))\nsys.exit(%d)\n' % (log, code))
+            if code:
+                with self.assertRaises(SystemExit) as stop:
+                    samples.record_new(['a.bin', 'b.bin'])
+                self.assertIn('no baselines yet: a.bin b.bin', str(stop.exception))
+            else:
+                samples.record_new(['a.bin'])
+            with open(log) as f:
+                self.assertIn('--backends ' + ','.join(samples.corpus_backends()), f.read())
+        self.assertIn('qt', samples.corpus_backends())
+
     def test_text_is_no_image(self):
         for data, expected in ((b'Intel HEX records\r\n' * 9, True), (b'', False), (b'\xFF' * 99, False),
                                (b'text ' * 18 + b'\0' * 10, False)):

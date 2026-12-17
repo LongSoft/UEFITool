@@ -86,9 +86,10 @@ path per line. The corpus layout is in `references/corpus.md`.
      something since: a container that was replaced by the image in it is a sample of the container today. `pick
      --again` brings such a file back.
    - A new source tag needs an entry in the corpus's `meta/projects.json`: `samples.py tag TAG DESCRIPTION`.
-6. **Curate:** `samples.py curate`. It rebuilds the manifest and `images/`, then checks every old name still
-   holds the same file; otherwise it restores `images/` and stops. Then it records baselines for the new
-   images on the corpus set's three backends.
+6. **Curate:** `samples.py curate`. It stops first when a build the corpus backends run is stale. It rebuilds
+   the manifest and `images/`, then checks every old name still holds the same file; otherwise it restores
+   `images/` and stops. Then it records baselines for the new images on the corpus set's backends, and fails
+   with the names left without baselines when recording does.
    - Stop before this step while a parser change is open: the new baselines would record the unfinished
      change. Curate when the working tree's parser is the committed one.
    - It prints each new name with its source. Names never change once recorded, so read them now; an origin
