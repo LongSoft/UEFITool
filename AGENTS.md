@@ -45,7 +45,7 @@ The engine is in `common/`. It builds with Qt types (`QByteArray`, `QString`) or
     decompression found, is a record of its own, with a kind of its own in `RecordKinds`.
   - A record structure names its kind and has no padding (the size asserts in `records.h` guard that).
   - A fact an item has once, such as its volume or file record, is added where the item is made. Records an
-    item may hold many of go through `FfsParser::addRecord`, which caps them per item, and placement facts
+    item may hold many of go through `ParserContext::addRecord`, which caps them per item, and placement facts
     through `addPin`, `addRecoveryPath` and `addIntegrity`. Pins go only on items with fixed addresses, never in
     data decompressed at run time. `common/resolver` resolves references to the items they lead to.
 - **Tree contract:** `parserinvariants.*` checks it on every parsed image:

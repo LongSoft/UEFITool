@@ -49,7 +49,7 @@ has its structures, and its `.md` file says what it verifies.
 - In some ME 11 images a debug launch module partition (DLMP) sits in the unused end of FTPR and runs into MFS.
 - A partition with modules (one starting with a CPD) that starts inside the partition before it becomes that
   partition's child, cut at the outer partition's end with a message. From its start on, it takes the place of
-  the outer partition's own contents, which are parsed only up to there (`MeParser::addFptPartition`).
+  the outer partition's own contents, which are parsed only up to there (`addFptPartition` in `intel_fpt.cpp`).
 - A partition covering the same range as the one before it is skipped as a copy. A partition without modules
   never displaces another, so MFS stays whole.
 
@@ -97,7 +97,8 @@ has its structures, and its `.md` file says what it verifies.
   header and its entries, with the CRC field zeroed.
 - **ME update images** can carry placeholder checksums. Those of ME 8 and later parse as ME regions, with any
   checksum when their ROM bypass vector is all FFh or zeros (`isMeRegionFile`). Those of ME 6 and 7 start with a
-  manifest instead of a partition table and parse as ME update images (`MeParser::parseMeUpdateImage`).
+  manifest instead of a partition table and parse as ME update images (`parseMeUpdateImage` in
+  `intel_me_code.cpp`).
 - These rules came from the bytes of real images. Survey the bytes before writing a checksum check, and test
   the branch no real image reaches by flipping a bit in a scratch copy.
 
