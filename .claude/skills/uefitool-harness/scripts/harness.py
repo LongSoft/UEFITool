@@ -48,7 +48,7 @@ qmake on PATH, and Homebrew's qt@5. The fuzz build uses CC and CXX, Homebrew's L
   snapshot-at REF|index [NAME...] [--set S] [--filter RX]
                                            build the snapshot tool from a git ref or the staged index in
                                            a scratch build and check it against the qt baselines
-  compare REF [--modes normal,brute,find] [--expect 'REGEX=>REPL']... [--set S] [--filter RX]
+  compare REF [--modes normal,brute,find] [--expect 'REGEX=>REPL']... [--set S] [--filter RX] [--holds RX]
                                            compare what the plain build and the parser at REF print of every
                                            image, for a commit that moves code; find is UEFIFind's mode, which
                                            no baseline holds
@@ -63,6 +63,9 @@ qmake on PATH, and Homebrew's qt@5. The fuzz build uses CC and CXX, Homebrew's L
   messages REGEX [--sets S,S] [--group image|chain|FIELD]   count the baselines' messages REGEX matches by
                                            image, by the item chain above the item, or by the value of an
                                            info field (such as 'Machine type') in the item's subtree
+  reach   REGEX... [--sets S,S] [--show N]   for each pattern, the images whose baselines have a line it
+                                           matches, by set: where a change to that line shows, before a long
+                                           check; check --holds and compare --holds then take only those
   query   EXPR [--sets S,S] [--show N]     the baselines' items a Python expression is true for, over the
                                            item's fields (type, subtype, name, base, offset, size, header,
                                            body, tail, records, pdata, info, messages, parent, image;
@@ -613,6 +616,9 @@ def cmd_compare(a):
     require_current(['nonqt'], a.as_built)
     old, new = snapshot_tool_at(a.ref, a.jobs), os.path.join(BUILDS, 'plain', 'uefitool_snapshot')
     images = [i for i in set_images(a.set) if not a.filter or re.search(a.filter, os.path.basename(i))]
+    if getattr(a, 'holds', None):
+        holding = set(baselines_holding(a.set, [os.path.basename(i) for i in images], a.holds))
+        images = [i for i in images if os.path.basename(i) in holding]
     rules, differs = parse_rules(a.expect), False
     for mode in a.modes.split(','):
         wdir = os.path.join(a.work, '%s-compare-%s' % (a.set, mode))
@@ -1166,6 +1172,24 @@ def cmd_messages(a):
         image, line = examples[key]
         print('%6d in %4d images  %s\n        e.g. %s: %s' % (count, len(images[key]), key[:150], image,
                                                             line[:150]))
+
+
+def cmd_reach(a):
+    """For each pattern, the images of each set whose baselines have a line it matches: where a change to that
+    line will show, and whether crafted and fuzzregress images reach it at all"""
+    for pattern in a.patterns:
+        re.compile(pattern)
+    for set_name in a.sets.split(','):
+        folder = os.path.join(SETS[set_name][0], 'snapshots', a.backend)
+        names = [n for n in (os.path.basename(i) for i in set_images(set_name))
+                 if os.path.exists(os.path.join(folder, n + '.snap.gz'))]
+        found = snapread.scan([os.path.join(folder, n + '.snap.gz') for n in names], snapread._holding_one,
+                              (a.patterns,), a.jobs)
+        for index, pattern in enumerate(a.patterns):
+            holding = [n for n, hits in zip(names, found) if index in hits]
+            print('%-11s %5d of %5d images  %s' % (set_name, len(holding), len(names), pattern))
+            for n in holding[:a.show]:
+                print('      ' + n)
 
 
 def cmd_query(a):
@@ -2144,6 +2168,7 @@ def main():
     s.add_argument('--modes', default='normal,brute,find', help='parse modes: normal, brute, find')
     s.add_argument('--expect', action='append', default=[], metavar="'REGEX=>REPLACEMENT'")
     s.add_argument('--set', default='corpus', choices=sorted(SETS)); s.add_argument('--filter')
+    s.add_argument('--holds', metavar='REGEX', help='only the images whose qt baseline has a line REGEX matches')
     s.add_argument('--work', default=os.path.join(BUILDS, 'check-work'))
     s.add_argument('--jobs', type=int, default=os.cpu_count()); s.add_argument('--show', type=int, default=10)
     s.add_argument('--as-built', action='store_true', help='also with a build of other sources')
@@ -2192,6 +2217,10 @@ def main():
     s.add_argument('--backend', default='qt', choices=sorted(BACKENDS))
     s = sub.add_parser('messages'); s.add_argument('regex'); s.add_argument('--sets', default='corpus')
     s.add_argument('--group', default='image'); s.add_argument('--show', type=int, default=30)
+    s.add_argument('--jobs', type=int, default=os.cpu_count())
+    s.add_argument('--backend', default='qt', choices=sorted(BACKENDS))
+    s = sub.add_parser('reach'); s.add_argument('patterns', nargs='+', metavar='REGEX')
+    s.add_argument('--sets', default='corpus,crafted,fuzzregress'); s.add_argument('--show', type=int, default=5)
     s.add_argument('--jobs', type=int, default=os.cpu_count())
     s.add_argument('--backend', default='qt', choices=sorted(BACKENDS))
     s = sub.add_parser('query'); s.add_argument('expr'); s.add_argument('--sets', default='corpus')

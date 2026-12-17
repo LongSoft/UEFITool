@@ -518,6 +518,20 @@ class Narrowed(unittest.TestCase):
         with self.assertRaises(SystemExit):
             harness.chosen_names('corpus', None, '^a', 'left out')
 
+    def test_reach_counts_the_images_holding_each_pattern_per_set(self):
+        folder = os.path.join(CORPUS, 'snapshots', 'qt')
+        os.makedirs(folder)
+        self.addCleanup(shutil.rmtree, os.path.join(CORPUS, 'snapshots'))
+        for name, text in (('a.bin', OLD), ('b.bin', OLD.replace('skipped', 'left out'))):
+            with gzip.open(os.path.join(folder, name + '.snap.gz'), 'wt') as f:
+                f.write(text)
+        args = argparse.Namespace(patterns=['skipped$', 'Destination: 1Xh', 'nowhere'], sets='corpus', show=5,
+                                  jobs=1, backend='qt')
+        out = run_quietly(harness.cmd_reach, args)
+        self.assertRegex(out, r'corpus +1 of +2 images  skipped\$\n +a\.bin\n')
+        self.assertIn('2 of     2 images  Destination: 1Xh', out)
+        self.assertIn('0 of     2 images  nowhere', out)
+
     def test_an_unknown_name_and_a_pattern_without_a_match_stop(self):
         for names, regex in ((['a.bin', 'gone.bin'], None), (None, '^x')):
             with self.assertRaises(SystemExit):
@@ -852,6 +866,17 @@ class Compare(unittest.TestCase):
 
     def test_the_filter_chooses_images(self):
         self.assertIn('1 images, 0 changed', run_quietly(self.compare, 'echo "$1"; cat "$2"', 'three'))
+
+    def test_holds_chooses_images_by_their_baselines(self):
+        folder = os.path.join(self.folder, 'snapshots', 'qt')
+        os.makedirs(folder)
+        for name in ('one.bin', 'two.bin'):
+            with gzip.open(os.path.join(folder, name + '.snap.gz'), 'wt') as f:
+                f.write('[0] Image / UEFI | %s\n' % name)
+        self.tool('plain', 'echo "$1"; cat "$2"')
+        a = argparse.Namespace(ref='REF', set='corpus', filter=None, jobs=2, show=5, modes='find', expect=(),
+                               as_built=True, work=os.path.join(self.folder, 'work'), holds='Image .*two')
+        self.assertIn('1 images, 0 changed', run_quietly(harness.cmd_compare, a))
 
 
 class BruteForceWork(unittest.TestCase):

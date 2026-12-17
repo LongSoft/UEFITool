@@ -321,6 +321,13 @@ def _survey_one(job):
                                  data[i['base']:i['base'] + after].hex(' ').upper()), describe(i)) for i in found]
 
 
+def _holding_one(job):
+    """The indexes of the patterns that match a line of one snapshot"""
+    path, patterns = job
+    text = read(path)
+    return [i for i, pattern in enumerate(patterns) if re.search(pattern, text, re.M)]
+
+
 def _messages_one(job):
     path, pattern, group = job
     image = os.path.basename(path).rsplit('.snap', 1)[0]

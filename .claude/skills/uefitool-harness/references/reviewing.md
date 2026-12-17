@@ -124,6 +124,9 @@ Questions about what the parser makes of the corpus are answered from the baseli
 parse the snapshot format again (`scripts/snapread.py` reads it, with items in compressed data at base `-`):
 - `harness.py tree SNAP [--depth N] [--grep RX]`: an image's items. SNAP is a snapshot file or an image name.
 - `harness.py item-at SNAP OFFSET...`: the items whose bytes hold each image offset, outermost first.
+- `harness.py reach REGEX...`: for each pattern, how many images of each set have a baseline line it matches,
+  with examples. Run it before a long check, to know where a change will show and whether crafted and
+  fuzzregress reach it; `check --holds` and `compare --holds` then take only those images.
 - `harness.py messages REGEX [--group chain|FIELD]`: the baselines' messages, counted by image, by the item
   chain above the item they name, or by an info field in its subtree (`--group 'Machine type'`).
 - `harness.py query EXPR`: the items a Python expression is true for, over their fields, such as
