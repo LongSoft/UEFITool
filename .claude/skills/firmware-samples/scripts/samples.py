@@ -21,7 +21,8 @@ flash images behind controller firmware) and bu2/ (BIOSUtilities over what x/ ho
   rehint                               recompute the hints in every manifest after a change of unpack.py's
                                        HINTS (curate rebuilds only the projects manifest); then run curate
 """
-import argparse, gzip, hashlib, json, lzma, os, re, shutil, struct, subprocess, sys, time, uuid, zipfile
+import argparse, collections, gzip, hashlib, json, lzma, os, re, shutil, struct, subprocess, sys, time, uuid
+import zipfile
 from concurrent.futures import ThreadPoolExecutor
 
 HOME = os.path.expanduser('~')
@@ -558,13 +559,20 @@ def cmd_pick(a):
             continue
         if excluded.pop(digest, None):
             write_json(excluded_path, excluded)
-        paths.append(path)
+        paths.append((path, digest))
     dest = os.path.join(CORPUS, 'downloads', 'projects-picked')
     os.makedirs(dest, exist_ok=True)
     sources_path = os.path.join(CORPUS, 'meta', 'projects-picked-sources.json')
     sources = read_json(sources_path) if os.path.exists(sources_path) else []
     names = {n for n, _ in sources}
-    for path in paths:
+    # A list picked again, such as after a stop, would copy every file a second time under a hashed name
+    copies = collections.defaultdict(list)
+    for n, p in sources:
+        copies[p].append(os.path.join(dest, n))
+    for path, digest in paths:
+        if any(os.path.exists(c) and sha256(c) == digest for c in copies[path]):
+            print('already picked: ' + path)
+            continue
         sample = next(part for part in path.split(os.sep) if re.match(r'^[a-z]+-\d+-', part))
         tag, issue = re.match(r'^([a-z]+)-(\d+)-', sample).groups()
         # The sample folder's label goes into the name: unpackers name every output of a package alike

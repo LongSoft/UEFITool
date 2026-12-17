@@ -401,6 +401,24 @@ class Files(unittest.TestCase):
         self.assertEqual(samples.read_json(excluded), {})
         self.assertIn('source-14-board-tool.bin', [n for n, _ in samples.read_json(sources)])
 
+    def test_pick_skips_a_file_it_picked_before_unless_it_changed(self):
+        path = os.path.join(self.dir, 'source-15-board', 'x', 'image.bin')
+        write(path, b'first')
+        listing = os.path.join(self.dir, 'list.txt')
+        samples.write_list(listing, [path])
+        sources = os.path.join(os.environ['UEFITOOL_CORPUS'], 'meta', 'projects-picked-sources.json')
+        self.addCleanup(os.remove, sources)
+        with contextlib.redirect_stdout(io.StringIO()):
+            samples.cmd_pick(argparse.Namespace(list=listing, again=False))
+        with contextlib.redirect_stdout(io.StringIO()) as out:
+            samples.cmd_pick(argparse.Namespace(list=listing, again=False))
+        self.assertIn('already picked: ' + path, out.getvalue())
+        self.assertEqual([n for n, p in samples.read_json(sources) if p == path], ['source-15-board-image.bin'])
+        write(path, b'second')
+        with contextlib.redirect_stdout(io.StringIO()):
+            samples.cmd_pick(argparse.Namespace(list=listing, again=False))
+        self.assertEqual(len([p for _, p in samples.read_json(sources) if p == path]), 2)
+
     def test_text_is_no_image(self):
         for data, expected in ((b'Intel HEX records\r\n' * 9, True), (b'', False), (b'\xFF' * 99, False),
                                (b'text ' * 18 + b'\0' * 10, False)):

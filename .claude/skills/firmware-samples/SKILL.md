@@ -78,7 +78,8 @@ path per line. The corpus layout is in `references/corpus.md`.
    is more often a mistake of the parser than of the image.
 5. **Pick:** `samples.py pick ROOT/candidates.txt`. It copies the files to
    `~/UEFITool-corpus/downloads/projects-picked/` as `<source>-<number>-<label>-<file>`, after its sample
-   folder, and records where each came from in `meta/projects-picked-sources.json`.
+   folder, and records where each came from in `meta/projects-picked-sources.json`. A file it picked before
+   from the same path, with the same content, is skipped, so a list can be picked again after a stop.
    - Pick only the images: `collect` keeps ELF files (Qualcomm XBL images are ELF), so a Linux package's
      tools show up as candidates. Write the paths to keep into a list of their own.
    - A file on the corpus's exclusion list is left out, with the reason. Read it again when the parser has learned
