@@ -175,6 +175,10 @@ class Land(Repository):
         self.assertIn('lebytes', full.split()[-1].split(','))
         self.assertIn('lebytes', steps.TEST_BUILDS.split(','))
 
+    def test_rules_go_to_the_comparison_in_find_mode(self):
+        _, running = steps.landing_steps('harness.py', 'main', 'main', ['a b=>c'])
+        self.assertIn('compare main --as-built --modes find --expect a b=>c', [name for name, _ in running])
+
     def test_a_changed_image_keeps_the_branch_from_landing_but_the_rest_still_runs(self):
         with self.assertRaises(steps.Stopped):
             self.land('check')

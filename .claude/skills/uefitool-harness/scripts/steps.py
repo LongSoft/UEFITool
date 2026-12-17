@@ -125,9 +125,10 @@ def commit(repo, harness, message, files, move=False):
     print(commits.git(repo, 'log', '-1', '--format=%h %s').decode().strip())
 
 
-def landing_steps(harness, base, ref):
+def landing_steps(harness, base, ref, expect=()):
     """The steps before a branch lands, in two lists: those that read or build the sources, and those that only
-    run what is built, so that the sources may change again meanwhile"""
+    run what is built, so that the sources may change again meanwhile. The rules of expect rewrite both sides of
+    the comparison in UEFIFind's mode, for a change to it that was reviewed"""
     def step(*args):
         return ' '.join(args), lambda: harness_step(harness, *args)
     # The audit reads the recorded baselines, which the check compares with later: it can end the run early
@@ -137,16 +138,17 @@ def landing_steps(harness, base, ref):
     running = [step('check', '--strict', '--as-built'), step('ctest', '--no-build', '--only', 'plain,qt'),
                step('ctest', '--no-build', '--full', '--only', 'qt5,san,lebytes'), step('cli')]
     if ref:
-        running.append(step('compare', ref, '--as-built', '--modes', 'find'))
+        rules = [arg for rule in expect for arg in ('--expect', rule)]
+        running.append(step('compare', ref, '--as-built', '--modes', 'find', *rules))
     return reading, running
 
 
-def land(repo, harness, base, ref, log_path, wasm=True):
+def land(repo, harness, base, ref, log_path, wasm=True, expect=()):
     """Everything a branch has to pass before it lands. It moves no branch"""
     print(commits.git(repo, 'log', '-1', '--format=%h %s').decode().strip())
     if commits.git(repo, 'status', '--porcelain').strip():
         raise Stopped('the working tree has changes, so the result would not be about the commit')
-    reading, running = landing_steps(harness, base, ref)
+    reading, running = landing_steps(harness, base, ref, expect)
     if not wasm:
         reading = [s for s in reading if 'wasm' not in s[0]]
     with open(log_path, 'w') as log:

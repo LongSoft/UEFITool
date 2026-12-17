@@ -54,7 +54,9 @@ qmake on PATH, and Homebrew's qt@5. The fuzz build uses CC and CXX, Homebrew's L
                                            no baseline holds
   commit  MESSAGE [FILE...] [--move]       one finished change as one commit: format, lint, builds and unit
                                            tests first, and nothing is committed when one fails
-  land    [--base REF] [--compare REF]     everything a branch has to pass before it lands; moves no branch
+  land    [--base REF] [--compare REF] [--expect 'REGEX=>REPL']...
+                                           everything a branch has to pass before it lands; moves no branch.
+                                           The rules go to the comparison in UEFIFind's mode
   mutate  FILE 'OLD=>NEW'... [--test NAME]   break new code in one place at a time; a unit test must notice
   tree    SNAP [--depth N] [--grep RX]     an image's items (SNAP: a snapshot file or a baseline's image name)
   item-at SNAP OFFSET...                   the items whose bytes hold each image offset (hex), outermost first
@@ -658,7 +660,7 @@ def cmd_commit(a):
 def cmd_land(a):
     os.makedirs(BUILDS, exist_ok=True)
     stopped_message(steps.land, REPO, os.path.abspath(__file__), a.base, a.compare,
-                    os.path.join(BUILDS, 'land.log'), not a.no_wasm)
+                    os.path.join(BUILDS, 'land.log'), not a.no_wasm, a.expect)
 
 
 def cmd_mutate(a):
@@ -2178,6 +2180,8 @@ def main():
     s = sub.add_parser('land'); s.add_argument('--base', default='main', help='what the branch grew from')
     s.add_argument('--compare', metavar='REF', help='also compare the mode of UEFIFind with the parser at REF')
     s.add_argument('--no-wasm', action='store_true', help='leave out the WebAssembly unit tests')
+    s.add_argument('--expect', action='append', default=[], metavar='REGEX=>REPL',
+                   help='a rule for the comparison in UEFIFind\'s mode, for a reviewed change to it')
     s = sub.add_parser('mutate'); s.add_argument('file'); s.add_argument('variants', nargs='+', metavar='OLD=>NEW')
     s.add_argument('--test', metavar='NAME*', help='only the unit tests with this name')
     s = sub.add_parser('time-compare'); s.add_argument('ref', nargs='?', help='git ref, or index')
