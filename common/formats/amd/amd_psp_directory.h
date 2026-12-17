@@ -39,14 +39,6 @@ struct ParserContext;
 // The size of a directory's region counts blocks of 4 KB
 #define AMD_DIRECTORY_SIZE_SHIFT 12
 
-// The x86 instructions the last 16 bytes of a BIOS binary start with: a cache flush (0F 09) and NOPs, then a jump
-#define AMD_X86_TWO_BYTE_OPCODE 0x0F
-#define AMD_X86_WBINVD          0x09
-#define AMD_X86_NOP             0x90
-#define AMD_X86_JMP_NEAR        0xE9
-#define AMD_X86_JMP_FAR         0xEA
-#define AMD_X86_JMP_SHORT       0xEB
-
 typedef enum AMD_ADDR_MODE_ {
     AMD_ADDR_PHYSICAL = 0, // Physical address
     AMD_ADDR_REL_BIOS,     // Relative to beginning of image

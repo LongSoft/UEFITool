@@ -193,14 +193,14 @@ typedef struct X86_RESET_VECTOR_DATA_ {
     LE_UINT32 BootFvBaseAddress; // Base: 0xfffffffc
 } X86_RESET_VECTOR_DATA;
 
-// The instructions the reset vector starts with
+// The instructions the reset vector starts with, here and at the end of AMD's BIOS binaries, and that the startup
+// code of a top swap block jumps with
 #define X86_NOP_OPCODE       0x90 // No operation
 #define X86_TWO_BYTE_OPCODE  0x0F // The first byte of WBINVD (0F 09), which writes back and empties the caches
 #define X86_WBINVD_OPCODE    0x09 // The second byte of WBINVD
 #define X86_JMP_NEAR_OPCODE  0xE9 // A jump by a 16-bit distance
+#define X86_JMP_FAR_OPCODE   0xEA // A jump to an offset in another segment
 #define X86_JMP_SHORT_OPCODE 0xEB // A jump by an 8-bit distance
-
-#define X86_RESET_VECTOR_DATA_UNPOPULATED 0x12345678
 
 #pragma pack(pop)
 
@@ -211,9 +211,6 @@ struct VolumeEntries;
 
 // The data alignment of a file takes bits 3 to 5 of its attributes
 #define FFS_ATTRIB_DATA_ALIGNMENT_SHIFT 3
-// The startup code of a top swap block jumps with one of these two x86 instructions
-#define TOP_SWAP_STARTUP_CODE_JMP_NEAR  0xE9
-#define TOP_SWAP_STARTUP_CODE_JMP_SHORT 0xEB
 
 // The name of a file type
 UString fileTypeToUString(const UINT8 type);

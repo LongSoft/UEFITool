@@ -544,7 +544,7 @@ static bool isTopSwapStartupCode(const UByteArray & data, const UINT64 distance)
     UINT8 jump = 0;
     if (!endsAtBlock || !reader.read(TOP_SWAP_STARTUP_CODE_JUMP_OFFSET, jump))
         return false;
-    const bool jumps = jump == TOP_SWAP_STARTUP_CODE_JMP_NEAR || jump == TOP_SWAP_STARTUP_CODE_JMP_SHORT;
+    const bool jumps = jump == X86_JMP_NEAR_OPCODE || jump == X86_JMP_SHORT_OPCODE;
     if (!jumps || !reader.fits(0, TOP_SWAP_STARTUP_CODE_SIZE))
         return false;
     const UByteArray protectedMode(TOP_SWAP_STARTUP_CODE_PROTECTED_MODE,

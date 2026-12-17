@@ -28,6 +28,7 @@
 #include "../../types.h"
 #include "../../utility.h"
 #include "../formats.h"
+#include "../uefi/uefi_file.h"
 #include "../uefi/uefi_option_rom.h"
 #include "amd_efs.h"
 #include "amd_image.h"
@@ -54,13 +55,13 @@ static bool endsInStartupJump(const UByteArray & data, const UINT32 offset, cons
     if (size < sizeof(vector) || !ByteReader(data).read((UINT64)offset + size - sizeof(vector), vector))
         return true; // a binary that isn't all there is reported when its file is added
     UINT32 jump = 0;
-    if (vector[0] == AMD_X86_TWO_BYTE_OPCODE && vector[1] == AMD_X86_WBINVD)
+    if (vector[0] == X86_TWO_BYTE_OPCODE && vector[1] == X86_WBINVD_OPCODE)
         jump = 2;
-    while (jump < 4 && vector[jump] == AMD_X86_NOP)
+    while (jump < 4 && vector[jump] == X86_NOP_OPCODE)
         jump++;
-    return vector[jump] == AMD_X86_JMP_NEAR
-        || vector[jump] == AMD_X86_JMP_FAR
-        || vector[jump] == AMD_X86_JMP_SHORT;
+    return vector[jump] == X86_JMP_NEAR_OPCODE
+        || vector[jump] == X86_JMP_FAR_OPCODE
+        || vector[jump] == X86_JMP_SHORT_OPCODE;
 }
 
 // A directory table at offset with a known cookie and a valid checksum, which proves one no pointer names
