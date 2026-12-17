@@ -140,6 +140,41 @@ typedef struct POSTCODE_SECTION_ {
     LE_UINT32 Postcode;
 } POSTCODE_SECTION;
 
+//*****************************************************************************
+// UEFI certificates
+//*****************************************************************************
+// Signed sections, Aptio capsules, volume entries and FMP capsules hold them
+#define WIN_CERT_TYPE_EFI_GUID 0x0EF1
+
+typedef struct WIN_CERTIFICATE_ {
+    LE_UINT32 Length;
+    LE_UINT16 Revision;
+    LE_UINT16 CertificateType;
+    //UINT8 CertData[];
+} WIN_CERTIFICATE;
+
+typedef struct WIN_CERTIFICATE_UEFI_GUID_ {
+    WIN_CERTIFICATE Header; // Standard WIN_CERTIFICATE
+    EFI_GUID CertType;      // Determines format of CertData
+    // UINT8        CertData[]; // Certificate data follows
+} WIN_CERTIFICATE_UEFI_GUID;
+
+// WIN_CERTIFICATE_UEFI_GUID.CertType
+extern const UByteArray EFI_CERT_TYPE_RSA2048_SHA256_GUID; // A7717414-C616-4977-9420-844712A735BF
+extern const UByteArray EFI_CERT_TYPE_RSA3072_SHA384_GUID; // 2F1D5145-AC95-4706-95DD-05B76E0AF02C
+extern const UByteArray EFI_CERT_TYPE_RSA4096_SHA384_GUID; // 455C098C-77AA-4FE2-A920-A8DC1239BBBA
+extern const UByteArray EFI_CERT_TYPE_PKCS7_GUID;          // 4AAFD29D-68DF-49EE-8AA9-347D375665A7
+
+// WIN_CERTIFICATE_UEFI_GUID.CertData
+typedef struct EFI_CERT_BLOCK_RSA2048_SHA256_ {
+    EFI_GUID HashType;
+    UINT8 PublicKey[256];
+    UINT8 Signature[256];
+} EFI_CERT_BLOCK_RSA2048_SHA256;
+#define RSA2048_SHA256_SECTION_EXPONENT 0x10001 // Of UEFI's RSA2048/SHA256 certificate keys, which store none
+
+extern const UByteArray EFI_HASH_ALGORITHM_SHA256_GUID; // 51AA59DE-FDF2-4EA3-BC63-875FB7842EE9
+
 #pragma pack(pop)
 
 struct ParserContext;
@@ -149,6 +184,9 @@ struct VolumeEntries;
 
 // An AMI firmware key file holds the modulus of an RSA2048 key alone, big-endian
 #define AMI_FIRMWARE_KEY_SIZE 256
+
+// The name of a section type
+UString sectionTypeToUString(const UINT8 type);
 
 namespace SectionMessages {
 enum SectionMessage {

@@ -19,7 +19,6 @@
 #include "../../bytereader.h"
 #include "../../crypto/rsa.h"
 #include "../../crypto/sha2.h"
-#include "../../ffs.h"
 #include "../../iteminfo.h"
 #include "../../records.h"
 #include "../../utility.h"

@@ -21,7 +21,6 @@
 #include <algorithm>
 #include <iostream>
 #include <iterator>
-#include "../../ffs.h"
 #include "uefi_acpi.h"
 #include "uefi_pe.h"
 #include "../hp/hp_rom_layout.h"
@@ -637,4 +636,28 @@ USTATUS parsePadFileBody(ParserContext & context, const UModelIndex & index)
     model->setName(index, UString("Non-empty padding file"));
     (void)parseRawArea(context, dataIndex);
     return U_SUCCESS;
+}
+
+UString fileTypeToUString(const UINT8 type)
+{
+    switch (type) {
+        case EFI_FV_FILETYPE_RAW:                   return UString("Raw");
+        case EFI_FV_FILETYPE_FREEFORM:              return UString("Freeform");
+        case EFI_FV_FILETYPE_SECURITY_CORE:         return UString("SEC core");
+        case EFI_FV_FILETYPE_PEI_CORE:              return UString("PEI core");
+        case EFI_FV_FILETYPE_DXE_CORE:              return UString("DXE core");
+        case EFI_FV_FILETYPE_PEIM:                  return UString("PEI module");
+        case EFI_FV_FILETYPE_DRIVER:                return UString("DXE driver");
+        case EFI_FV_FILETYPE_COMBINED_PEIM_DRIVER:  return UString("Combined PEI/DXE");
+        case EFI_FV_FILETYPE_APPLICATION:           return UString("Application");
+        case EFI_FV_FILETYPE_MM:                    return UString("SMM module");
+        case EFI_FV_FILETYPE_FIRMWARE_VOLUME_IMAGE: return UString("Volume image");
+        case EFI_FV_FILETYPE_COMBINED_MM_DXE:       return UString("Combined SMM/DXE");
+        case EFI_FV_FILETYPE_MM_CORE:               return UString("SMM core");
+        case EFI_FV_FILETYPE_MM_STANDALONE:         return UString("MM standalone module");
+        case EFI_FV_FILETYPE_MM_CORE_STANDALONE:    return UString("MM standalone core");
+        case EFI_FV_FILETYPE_PAD:                   return UString("Pad");
+        case PHOENIX_FILETYPE_FLASH_CODE:           return UString("Phoenix flash code");
+    };
+    return usprintf("Unknown %02Xh", type);
 }

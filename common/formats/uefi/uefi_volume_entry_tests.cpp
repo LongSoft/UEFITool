@@ -17,7 +17,7 @@
 
 #include "../../../tests/unit/image_helpers.h"
 #include "../../../tests/unit/unit_tests.h"
-#include "../../ffs.h"
+#include "uefi_section.h"
 #include "../../ffsparser.h"
 #include "../../messagenumbers.h"
 #include "../../parserinvariants.h"

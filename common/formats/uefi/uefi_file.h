@@ -180,6 +180,28 @@ extern const UByteArray AMI_ROM_HOLE_FILE_GUID_13; // 05CA0209-0FC1-11DC-9011-00
 extern const UByteArray AMI_ROM_HOLE_FILE_GUID_14; // 05CA020A-0FC1-11DC-9011-00173153EBA8
 extern const UByteArray AMI_ROM_HOLE_FILE_GUID_15; // 05CA020B-0FC1-11DC-9011-00173153EBA8
 
+//*****************************************************************************
+// X86 Reset Vector Data
+//*****************************************************************************
+typedef struct X86_RESET_VECTOR_DATA_ {
+    UINT8 ApEntryVector[8]; // Base: 0xffffffd0
+    UINT8 Reserved0[8];
+    LE_UINT32 PeiCoreEntryPoint; // Base: 0xffffffe0
+    UINT8 Reserved1[12];
+    UINT8 ResetVector[8];        // Base: 0xfffffff0
+    LE_UINT32 ApStartupSegment;  // Base: 0xfffffff8
+    LE_UINT32 BootFvBaseAddress; // Base: 0xfffffffc
+} X86_RESET_VECTOR_DATA;
+
+// The instructions the reset vector starts with
+#define X86_NOP_OPCODE       0x90 // No operation
+#define X86_TWO_BYTE_OPCODE  0x0F // The first byte of WBINVD (0F 09), which writes back and empties the caches
+#define X86_WBINVD_OPCODE    0x09 // The second byte of WBINVD
+#define X86_JMP_NEAR_OPCODE  0xE9 // A jump by a 16-bit distance
+#define X86_JMP_SHORT_OPCODE 0xEB // A jump by an 8-bit distance
+
+#define X86_RESET_VECTOR_DATA_UNPOPULATED 0x12345678
+
 #pragma pack(pop)
 
 struct ParserContext;
@@ -192,6 +214,9 @@ struct VolumeEntries;
 // The startup code of a top swap block jumps with one of these two x86 instructions
 #define TOP_SWAP_STARTUP_CODE_JMP_NEAR  0xE9
 #define TOP_SWAP_STARTUP_CODE_JMP_SHORT 0xEB
+
+// The name of a file type
+UString fileTypeToUString(const UINT8 type);
 
 namespace FileMessages {
 enum FileMessage {

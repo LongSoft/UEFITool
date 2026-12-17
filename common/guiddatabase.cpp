@@ -12,7 +12,7 @@
 
 #include "guiddatabase.h"
 #include "ubytearray.h"
-#include "ffs.h"
+#include "utility.h"
 #include "records.h"
 
 #include <cstdio>

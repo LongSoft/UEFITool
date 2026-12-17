@@ -5,7 +5,6 @@
 SET(COMMON_SOURCES
  addresses.cpp
  bruteforce.cpp
- ffs.cpp
  ffsparser.cpp
  ffsreport.cpp
  guiddatabase.cpp

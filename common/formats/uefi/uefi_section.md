@@ -4,8 +4,8 @@ The parts of a file's data: each has a header with its size and type, and holds 
 expression, a name, a version, raw data, a volume, or more sections, compressed or signed.
 
 - **Code:** `uefi_section.h` has the structures, GUIDs and message numbers, `uefi_section.cpp` the parser,
-  `uefi_section_tests.cpp` the tests. The certificates of signed sections are UEFI's, in `common/ffs.h`, with the
-  names of the section types. What sections hold are formats of their own:
+  `uefi_section_tests.cpp` the tests. The certificates of signed sections are UEFI's, and are in `uefi_section.h`
+  too, with the names of the section types. What sections hold are formats of their own:
   [volumes](uefi_volume.md), [PE32 and TE images](uefi_pe.md), [dependency expressions](uefi_depex.md), and the
   formats a raw section can hold.
 - **Items:** one for each section. Its subtype is the section's type, and its name the type with "section", or

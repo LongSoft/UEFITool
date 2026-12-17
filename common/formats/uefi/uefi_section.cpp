@@ -24,7 +24,6 @@
 #include <iterator>
 #include "../../compression/tiano.h"
 #include "../amd/amd_psp_file.h"
-#include "../../ffs.h"
 #include "uefi_acpi.h"
 #include "uefi_depex.h"
 #include "uefi_pe.h"
@@ -58,6 +57,18 @@ extern const UByteArray AMI_FW_KEY_FILE_GUID // 3FEEC852-F14C-4E7F-97FD-4C3A8C5B
     ("\x52\xC8\xEE\x3F\x4C\xF1\x7F\x4E\x97\xFD\x4C\x3A\x8C\x5B\xBE\xCC", 16);
 extern const UByteArray AMI_FW_KEY_HASH_FILE_GUID // 5B85965C-455D-4CC6-9C4C-7F086967D2B0
     ("\x5C\x96\x85\x5B\x5D\x45\xC6\x4C\x9C\x4C\x7F\x08\x69\x67\xD2\xB0", 16);
+// UEFI certificates
+extern const UByteArray EFI_CERT_TYPE_RSA2048_SHA256_GUID // A7717414-C616-4977-9420-844712A735BF
+    ("\x14\x74\x71\xA7\x16\xC6\x77\x49\x94\x20\x84\x47\x12\xA7\x35\xBF");
+extern const UByteArray EFI_CERT_TYPE_RSA3072_SHA384_GUID // 2F1D5145-AC95-4706-95DD-05B76E0AF02C
+    ("\x45\x51\x1D\x2F\x95\xAC\x06\x47\x95\xDD\x05\xB7\x6E\x0A\xF0\x2C", 16);
+extern const UByteArray EFI_CERT_TYPE_RSA4096_SHA384_GUID // 455C098C-77AA-4FE2-A920-A8DC1239BBBA
+    ("\x8C\x09\x5C\x45\xAA\x77\xE2\x4F\xA9\x20\xA8\xDC\x12\x39\xBB\xBA", 16);
+extern const UByteArray EFI_CERT_TYPE_PKCS7_GUID // 4AAFD29D-68DF-49EE-8AA9-347D375665A7
+    ("\x9D\xD2\xAF\x4A\xDF\x68\xEE\x49\x8A\xA9\x34\x7D\x37\x56\x65\xA7", 16);
+extern const UByteArray EFI_HASH_ALGORITHM_SHA256_GUID // 51AA59DE-FDF2-4EA3-BC63-875FB7842EE9
+    ("\xde\x59\xAA\x51\xF2\xFD\xA3\x4E\xBC\x63\x87\x5F\xB7\x84\x2E\xE9");
+
 // GUIDs of GUID-defined sections
 extern const UByteArray EFI_GUIDED_SECTION_CRC32 // FC1BCDB0-7D31-49AA-936A-A4600D9DD083
     ("\xB0\xCD\x1B\xFC\x31\x7D\xAA\x49\x93\x6A\xA4\x60\x0D\x9D\xD0\x83", 16);
@@ -1205,4 +1216,30 @@ USTATUS parseRawSectionBody(ParserContext & context, const UModelIndex & index)
     if (parseAcpiTableBody(context, index) == U_SUCCESS)
         return U_SUCCESS;
     return parseRawArea(context, index);
+}
+
+UString sectionTypeToUString(const UINT8 type)
+{
+    switch (type) {
+        case EFI_SECTION_COMPRESSION:           return UString("Compressed");
+        case EFI_SECTION_GUID_DEFINED:          return UString("GUID defined");
+        case EFI_SECTION_DISPOSABLE:            return UString("Disposable");
+        case EFI_SECTION_PE32:                  return UString("PE32 image");
+        case EFI_SECTION_PIC:                   return UString("PIC image");
+        case EFI_SECTION_TE:                    return UString("TE image");
+        case EFI_SECTION_DXE_DEPEX:             return UString("DXE dependency");
+        case EFI_SECTION_VERSION:               return UString("Version");
+        case EFI_SECTION_USER_INTERFACE:        return UString("UI");
+        case EFI_SECTION_COMPATIBILITY16:       return UString("16-bit image");
+        case EFI_SECTION_FIRMWARE_VOLUME_IMAGE: return UString("Volume image");
+        case EFI_SECTION_FREEFORM_SUBTYPE_GUID: return UString("Freeform subtype GUID");
+        case EFI_SECTION_RAW:                   return UString("Raw");
+        case EFI_SECTION_PEI_DEPEX:             return UString("PEI dependency");
+        case EFI_SECTION_MM_DEPEX:              return UString("MM dependency");
+        case INSYDE_SECTION_POSTCODE:           return UString("Insyde postcode");
+        case PHOENIX_SECTION_POSTCODE:          return UString("Phoenix postcode");
+        case PHOENIX_SECTION_PE32:              return UString("Phoenix PE32 image");
+        case PHOENIX_SECTION_CODE_REFERENCE:    return UString("Phoenix code reference");
+    }
+    return usprintf("Unknown %02Xh", type);
 }

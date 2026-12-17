@@ -23,7 +23,6 @@
 #include <algorithm>
 #include <iostream>
 #include <iterator>
-#include "../../ffs.h"
 #include "../formats.h"
 #include "../hp/hp_version_block.h"
 #include "../intel/intel_microcode.h"

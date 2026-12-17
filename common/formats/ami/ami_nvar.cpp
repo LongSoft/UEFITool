@@ -18,7 +18,6 @@
 #include <map>
 
 #include "../../bytereader.h"
-#include "../../ffs.h"
 #include "../../iteminfo.h"
 #include "../../nvram.h"
 #include "../../parsercontext.h"

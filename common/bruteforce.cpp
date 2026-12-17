@@ -27,7 +27,6 @@
 #include "formats/amd/amd_efs.h"
 #include "formats/formats.h"
 #include "formats/intel/intel_flash_descriptor.h"
-#include "ffs.h"
 #include "formats/intel/intel_cpd.h"
 #include "formats/intel/intel_fpt.h"
 #include "formats/intel/intel_image.h"

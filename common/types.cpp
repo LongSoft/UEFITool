@@ -12,7 +12,8 @@
 
 #include "ustring.h"
 #include "types.h"
-#include "ffs.h"
+#include "formats/uefi/uefi_section.h"
+#include "formats/uefi/uefi_file.h"
 
 UString regionTypeToUString(const UINT8 type)
 {

@@ -15,7 +15,6 @@
 #include "uefi_capsule.h"
 
 #include "../../bytereader.h"
-#include "../../ffs.h"
 #include "../../iteminfo.h"
 #include "../../keydatabase.h"
 #include "../../parsercontext.h"
@@ -26,6 +25,7 @@
 #include "../../utility.h"
 #include "../ami/ami_capsule_header.h"
 #include "uefi_fmp_capsule.h"
+#include "uefi_section.h"
 
 // Standard FMP capsule GUID
 extern const UByteArray EFI_FMP_CAPSULE_GUID // 6DCBD5ED-E82D-4C44-BDA1-7194199AD92A

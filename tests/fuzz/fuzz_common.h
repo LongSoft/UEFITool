@@ -25,7 +25,6 @@
 #include "../../common/formats/amd/amd_efs.h"
 #include "../../common/formats/amd/amd_psp_directory.h"
 #include "../../common/formats/intel/intel_flash_descriptor.h"
-#include "../../common/ffs.h"
 #include "../../common/ffsparser.h"
 #include "../../common/ffsreport.h"
 #include "../../common/formats/intel/intel_fit.h"

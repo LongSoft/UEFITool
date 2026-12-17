@@ -4,9 +4,10 @@ Formats that EDK2 or the UEFI specifications define and that any vendor can use.
 and sections hold volumes, executables, dependency expressions and the other formats here. Default settings and an NSDB store
 hold a VSS2 store, and an FMP capsule can hold a PKCS#7 signature.
 
-Each format's header has its structures and GUIDs. What several of them share is in `common/ffs.h`: the GUID
-helpers, 24-bit sizes, the names of file and section types, and UEFI's certificates, which signed sections,
-capsules and volume entries hold.
+Each format's header has its structures and GUIDs. UEFI's certificates, which signed sections, capsules and
+volume entries hold, are in `uefi_section.h`, with the names of the section types; the names of the file types
+and the reset vector at the end of the volume top file are in `uefi_file.h`. The GUID helpers and 24-bit sizes
+are in `common/utility.h`.
 
 ## Formats
 

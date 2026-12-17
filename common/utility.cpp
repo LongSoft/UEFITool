@@ -19,7 +19,7 @@
 #include "treemodel.h"
 #include "bytereader.h"
 #include "utility.h"
-#include "ffs.h"
+#include "guiddatabase.h"
 #include "crypto/sha1.h"
 #include "crypto/sha2.h"
 #include "crypto/sm3.h"
@@ -1127,4 +1127,54 @@ UByteArray eccPublicKeyPem(const std::string & qx, const std::string & qy, const
     const std::string point =
         std::string(1, '\x04') + std::string(qx.rbegin(), qx.rend()) + std::string(qy.rbegin(), qy.rend());
     return publicKeyPem(std::string(ecPublicKey, sizeof(ecPublicKey) - 1) + curve, point);
+}
+
+VOID uint32ToUint24(UINT32 size, UINT8* ffsSize)
+{
+    ffsSize[2] = (UINT8)((size) >> 16U);
+    ffsSize[1] = (UINT8)((size) >> 8U);
+    ffsSize[0] = (UINT8)((size));
+}
+
+UINT32 uint24ToUint32(const UINT8* ffsSize)
+{
+    return (UINT32)ffsSize[0] + ((UINT32)ffsSize[1] << 8U) + ((UINT32)ffsSize[2] << 16U);
+}
+
+UString guidToUString(const EFI_GUID guid, bool convertToString)
+{
+    if (convertToString) {
+        UString readableName = guidDatabaseLookup(guid);
+        if (!readableName.isEmpty())
+            return readableName;
+    }
+
+    return usprintf("%08X-%04X-%04X-%02X%02X-%02X%02X%02X%02X%02X%02X", guid.Data1, guid.Data2, guid.Data3,
+                    guid.Data4[0], guid.Data4[1], guid.Data4[2], guid.Data4[3], guid.Data4[4], guid.Data4[5],
+                    guid.Data4[6], guid.Data4[7]);
+}
+
+bool ustringToGuid(const UString & str, EFI_GUID & guid)
+{
+    unsigned long p0;
+    unsigned p1, p2, p3, p4, p5, p6, p7, p8, p9, p10;
+
+    int err = std::sscanf(str.toLocal8Bit(), "%08lX-%04X-%04X-%02X%02X-%02X%02X%02X%02X%02X%02X", &p0, &p1, &p2,
+                          &p3, &p4, &p5, &p6, &p7, &p8, &p9, &p10);
+    if (err == 0)
+        return false;
+
+    guid.Data1 = (UINT32)p0;
+    guid.Data2 = (UINT16)p1;
+    guid.Data3 = (UINT16)p2;
+    guid.Data4[0] = (UINT8)p3;
+    guid.Data4[1] = (UINT8)p4;
+    guid.Data4[2] = (UINT8)p5;
+    guid.Data4[3] = (UINT8)p6;
+    guid.Data4[4] = (UINT8)p7;
+    guid.Data4[5] = (UINT8)p8;
+    guid.Data4[6] = (UINT8)p9;
+    guid.Data4[7] = (UINT8)p10;
+
+    return true;
 }

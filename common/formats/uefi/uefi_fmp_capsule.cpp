@@ -18,7 +18,6 @@
 #include <vector>
 
 #include "../../bytereader.h"
-#include "../../ffs.h"
 #include "../../parsercontext.h"
 #include "../../rawarea.h"
 #include "../../records.h"
@@ -26,6 +25,7 @@
 #include "../../utility.h"
 #include "uefi_capsule.h"
 #include "uefi_pkcs7.h"
+#include "uefi_section.h"
 
 static bool readImageHeader(const ByteReader & reader, const UINT32 offset, UEFI_FMP_IMAGE_HEADER & header,
                             UINT32 & size)

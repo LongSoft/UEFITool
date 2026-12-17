@@ -4,7 +4,7 @@ The files of a firmware volume: a header with the GUID that names the file, its 
 which for most types is a run of [sections](uefi_section.md).
 
 - **Code:** `uefi_file.h` has the structures, GUIDs and message numbers, `uefi_file.cpp` the parser,
-  `uefi_file_tests.cpp` the tests. The names of the file types are in `common/ffs.h`. The [volume](uefi_volume.md)
+  `uefi_file_tests.cpp` the tests. The names of the file types are in `uefi_file.cpp`. The [volume](uefi_volume.md)
   parser finds the files.
 - **Items:** one for each file. Its subtype is the file's type, its name the GUID, and its text the name a section
   inside gives it, or what the parser recognized in a raw file.

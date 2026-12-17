@@ -62,6 +62,14 @@ UByteArray hashOf(const UINT16 algorithm, const UByteArray & data);
 // state more bytes than it has.
 UString hexBytes(const std::string & bytes, const bool lines = false, const size_t length = SIZE_MAX);
 
+// A GUID as text, or its name in the GUID database
+UString guidToUString(const EFI_GUID guid, bool convertToString = true);
+bool ustringToGuid(const UString & str, EFI_GUID & guid);
+
+// The 24-bit sizes of FFS files and sections
+VOID uint32ToUint24(UINT32 size, UINT8* ffsSize);
+UINT32 uint24ToUint32(const UINT8* ffsSize);
+
 // Bytes as hex, with a space between every two digits
 UString spacedHexBytes(const UByteArray & bytes);
 

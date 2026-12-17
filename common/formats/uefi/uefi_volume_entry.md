@@ -4,7 +4,7 @@ A firmware volume can have an extended header, which holds the GUID that names t
 about the volume.
 
 - **Code:** `uefi_volume_entry.h` and `uefi_volume_entry.cpp` have the parser, `uefi_volume_entry_tests.cpp` the tests. The
-  structures are in `uefi_volume_entry.h`, and the certificates of signatures in `common/ffs.h`.
+  structures are in `uefi_volume_entry.h`, and the certificates of signatures in `uefi_section.h`.
 - **Items:** none. The entries describe the volume, so they are lines in its info.
 
 ## Where it is

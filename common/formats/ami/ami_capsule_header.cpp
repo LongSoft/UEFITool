@@ -19,7 +19,6 @@
 
 #include "../../bytereader.h"
 #include "../../crypto/rsa.h"
-#include "../../ffs.h"
 #include "../../iteminfo.h"
 #include "../../keydatabase.h"
 #include "../../messagenumbers.h"
@@ -28,6 +27,7 @@
 #include "../../types.h"
 #include "../../utility.h"
 #include "../uefi/uefi_pkcs7.h"
+#include "../uefi/uefi_section.h"
 #include "ami_rom_layout.h"
 
 // AMI Aptio signed extended capsule GUID

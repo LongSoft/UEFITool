@@ -20,8 +20,7 @@ The engine is in `common/`. It builds with Qt types (`QByteArray`, `QString`) or
   - `addresses.*`: the second pass, which finds the image's addresses, and the records of where items lie.
   - `protectedranges.*`: the ranges Boot Guard and vendors protect, verified against the image.
   - `nvramparser.*`: the stores in NVRAM volumes; `bruteforce.*`: the brute-force search.
-  - `ffs.h`: what several UEFI formats share: GUID helpers, 24-bit sizes, the names of file and section types,
-    and UEFI's certificates.
+  - `utility.*`: helpers every part uses, such as GUID texts, 24-bit sizes, checksums and decompression.
 - **Formats:** `common/formats/<vendor>/` has a folder for each vendor, with one set of files per format:
   - the parser (`.cpp`, `.h`), its tests (`_tests.cpp`) and a document of the format (`.md`);
   - a `README.md` in folders with several formats, which says how they belong together;

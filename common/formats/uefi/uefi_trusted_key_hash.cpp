@@ -16,11 +16,11 @@
 
 #include <vector>
 
-#include "../../ffs.h"
 #include "../../keydatabase.h"
 #include "../../messagenumbers.h"
 #include "../../treemodel.h"
 #include "uefi_pe.h"
+#include "uefi_section.h"
 
 void checkTrustedKeyHashes(ParserContext & context, const UModelIndex & index, const UByteArray & image)
 {

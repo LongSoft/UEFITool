@@ -28,7 +28,6 @@ HEADERS += uefitool.h \
  ../common/bounds_safety.h \
  ../common/bytereader.h \
  ../common/littleendian.h \
- ../common/ffs.h \
  ../common/addresses.h \
  ../common/bruteforce.h \
  ../common/protectedranges.h \
@@ -222,7 +221,6 @@ SOURCES += uefitool_main.cpp \
  ../common/protectedranges.cpp \
  ../common/rawarea.cpp \
  ../common/types.cpp \
- ../common/ffs.cpp \
  ../common/utility.cpp \
  ../common/ffsbuilder.cpp \
  ../common/ffsparser.cpp \

@@ -19,7 +19,6 @@
 
 #include "../../bytereader.h"
 #include "../../crypto/sha2.h"
-#include "../../ffs.h"
 #include "../../iteminfo.h"
 #include "../../parsercontext.h"
 #include "../../protectedranges.h"

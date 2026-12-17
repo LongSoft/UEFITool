@@ -18,7 +18,6 @@
 #include <vector>
 
 #include "../../bytereader.h"
-#include "../../ffs.h"
 #include "../../nvram.h"
 #include "../../parsercontext.h"
 #include "../../types.h"

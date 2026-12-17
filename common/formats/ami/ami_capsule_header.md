@@ -6,7 +6,7 @@ signature of a whole Aptio capsule, whose header is the same, is verified by the
 
 - **Code:** `ami_capsule_header.h` has the capsule header, `APTIO_CAPSULE_HEADER`, with the GUIDs of Aptio capsules
   and of the section, `ami_capsule_header.cpp` the parser, `ami_capsule_header_tests.cpp` the tests. The certificate
-  is UEFI's, in `common/ffs.h`, and the map is read by the parser of the older [AMI ROM layout](ami_rom_layout.md).
+  is UEFI's, in `../uefi/uefi_section.h`, and the map is read by the parser of the older [AMI ROM layout](ami_rom_layout.md).
 - **Items:** an item for the copy, with the map below it as an AMI ROM layout. A padding holds the space behind the map.
 
 | Item type | Subtype | Shown as |
