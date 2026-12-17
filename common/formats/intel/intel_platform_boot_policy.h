@@ -41,13 +41,13 @@ enum PlatformBootPolicyMessage {
 
 // Its layout isn't published. The elements follow it, each a header and its data
 typedef struct INTEL_PLATFORM_BOOT_POLICY_HEADER_ {
-    UINT32 TotalSize;
+    LE_UINT32 TotalSize;
     UINT8 Reserved[16];
 } INTEL_PLATFORM_BOOT_POLICY_HEADER;
 
 typedef struct INTEL_PLATFORM_BOOT_POLICY_ELEMENT_ {
-    UINT32 Signature;
-    UINT32 Size; // Of the data behind this header
+    LE_UINT32 Signature;
+    LE_UINT32 Size; // Of the data behind this header
 } INTEL_PLATFORM_BOOT_POLICY_ELEMENT;
 #define INTEL_PLATFORM_BOOT_POLICY_MAX_ELEMENTS 64 // Real ones have one or two
 #define INTEL_PLATFORM_BOOT_POLICY_MAX_SIZE 0x1000 // Of one found without the FIT. Real ones have up to ECh bytes

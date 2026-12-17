@@ -32,7 +32,7 @@ struct ParserContext;
 // Flash descriptor header
 typedef struct FLASH_DESCRIPTOR_HEADER_ {
     UINT8 ReservedVector[16]; // Reserved for ARM ResetVector, 0xFFs on x86/x86-64 machines
-    UINT32 Signature;         // 0x0FF0A55A
+    LE_UINT32 Signature;      // 0x0FF0A55A
 } FLASH_DESCRIPTOR_HEADER;
 
 // Flash descriptor signature
@@ -55,44 +55,49 @@ typedef struct FLASH_DESCRIPTOR_HEADER_ {
 
 // Descriptor version present in Coffee Lake and newer
 typedef struct _FLASH_DESCRIPTOR_VERSION {
-    UINT32 Reserved : 14;
-    UINT32 Minor : 7;
-    UINT32 Major : 11;
+    union {
+        LittleEndianBits<UINT32, 0, 14> Reserved;
+        LittleEndianBits<UINT32, 14, 7> Minor;
+        LittleEndianBits<UINT32, 21, 11> Major;
+    };
 } FLASH_DESCRIPTOR_VERSION;
 
 // Descriptor map
 // Base fields are storing bits [11:4] of actual base addresses, all other bits are 0
 typedef struct FLASH_DESCRIPTOR_MAP_ {
     // FLMAP0
-    UINT32 ComponentBase : 8;
-    UINT32 NumberOfFlashChips : 2; // Zero-based number of flash chips installed on board
-    UINT32 : 6;
-    UINT32 RegionBase : 8;
-    UINT32 NumberOfRegions : 3; // Reserved in v2 descriptor
-    UINT32 : 5;
-    // FLMAP 1
-    UINT32 MasterBase : 8;
-    // Zero-based number of flash masters, three bits wide
-    UINT32 NumberOfMasters : 3;
-    UINT32 : 5;
-    UINT32 PchStrapsBase : 8;
-    UINT32 NumberOfPchStraps : 8; // One-based number of UINT32s to read as PCH straps, min=0, max=255 (1 Kb)
-    // FLMAP 2
-    UINT32 ProcStrapsBase : 8;
-    UINT32 NumberOfProcStraps
-        : 8; // One-based number of UINT32s to read as processor straps, min=0, max=255 (1 Kb)
-    UINT32 : 16;
+    union {
+        LittleEndianBits<UINT32, 0, 8> ComponentBase;
+        LittleEndianBits<UINT32, 8, 2> NumberOfFlashChips; // Zero-based number of flash chips installed on board
+        LittleEndianBits<UINT32, 16, 8> RegionBase;
+        LittleEndianBits<UINT32, 24, 3> NumberOfRegions; // Reserved in v2 descriptor
+    };
+    union {
+        // FLMAP 1
+        LittleEndianBits<UINT32, 0, 8> MasterBase;
+        // Zero-based number of flash masters, three bits wide
+        LittleEndianBits<UINT32, 8, 3> NumberOfMasters;
+        LittleEndianBits<UINT32, 16, 8> PchStrapsBase;
+        LittleEndianBits<UINT32, 24, 8>
+            NumberOfPchStraps; // One-based number of UINT32s to read as PCH straps, min=0, max=255 (1 Kb)
+    };
+    union {
+        // FLMAP 2
+        LittleEndianBits<UINT32, 0, 8> ProcStrapsBase;
+        LittleEndianBits<UINT32, 8, 8>
+            NumberOfProcStraps; // One-based number of UINT32s to read as processor straps, min=0, max=255 (1 Kb)
+    };
     // FLMAP 3
-    UINT32 DescriptorVersion; // Reserved prior to Coffee Lake
+    LE_UINT32 DescriptorVersion; // Reserved prior to Coffee Lake
 } FLASH_DESCRIPTOR_MAP;
 
 // Component section structure
 // Flash parameters DWORD structure
 typedef struct FLASH_PARAMETERS_ {
     UINT16 : 16;
-    UINT8 : 1;
-    UINT8 ReadClockFrequency : 3; // Hardcoded value of 20 Mhz (000b) in v1 descriptors
-    UINT8 : 4;
+    union {
+        LittleEndianBits<UINT8, 1, 3> ReadClockFrequency; // Hardcoded value of 20 Mhz (000b) in v1 descriptors
+    };
     UINT8 : 8;
 } FLASH_PARAMETERS;
 
@@ -105,7 +110,7 @@ typedef struct FLASH_DESCRIPTOR_COMPONENT_SECTION_ {
     UINT8 InvalidInstruction2; //
     UINT8 InvalidInstruction3; //
     // Upper 16 bit of partition boundary address. Default is 0x0000, which makes the boundary to be 0x00001000
-    UINT16 PartitionBoundary;
+    LE_UINT16 PartitionBoundary;
     UINT16 : 16;
 } FLASH_DESCRIPTOR_COMPONENT_SECTION;
 
@@ -113,38 +118,38 @@ typedef struct FLASH_DESCRIPTOR_COMPONENT_SECTION_ {
 // All base and limit register are storing upper part of actual UINT32 base and limit
 // If limit is zero - region is not present
 typedef struct FLASH_DESCRIPTOR_REGION_SECTION_ {
-    UINT16 DescriptorBase;  // Descriptor
-    UINT16 DescriptorLimit; //
-    UINT16 BiosBase;        // BIOS
-    UINT16 BiosLimit;       //
-    UINT16 MeBase;          // Management Engine
-    UINT16 MeLimit;         //
-    UINT16 GbeBase;         // Gigabit Ethernet
-    UINT16 GbeLimit;        //
-    UINT16 PdrBase;         // Platform Data
-    UINT16 PdrLimit;        //
-    UINT16 DevExp1Base;     // Device Expansion 1
-    UINT16 DevExp1Limit;    //
-    UINT16 Bios2Base;       // Secondary BIOS
-    UINT16 Bios2Limit;      //
-    UINT16 MicrocodeBase;   // CPU microcode
-    UINT16 MicrocodeLimit;  //
-    UINT16 EcBase;          // Embedded Controller
-    UINT16 EcLimit;         //
-    UINT16 DevExp2Base;     // Device Expansion 2
-    UINT16 DevExp2Limit;    //
-    UINT16 IeBase;          // Innovation Engine
-    UINT16 IeLimit;         //
-    UINT16 Tgbe1Base;       // 10 Gigabit Ethernet 1
-    UINT16 Tgbe1Limit;      //
-    UINT16 Tgbe2Base;       // 10 Gigabit Ethernet 2
-    UINT16 Tgbe2Limit;      //
-    UINT16 Reserved1Base;   // Reserved 1
-    UINT16 Reserved1Limit;  //
-    UINT16 Reserved2Base;   // Reserved 2
-    UINT16 Reserved2Limit;  //
-    UINT16 PttBase;         // Platform Trust Technology
-    UINT16 PttLimit;        //
+    LE_UINT16 DescriptorBase;  // Descriptor
+    LE_UINT16 DescriptorLimit; //
+    LE_UINT16 BiosBase;        // BIOS
+    LE_UINT16 BiosLimit;       //
+    LE_UINT16 MeBase;          // Management Engine
+    LE_UINT16 MeLimit;         //
+    LE_UINT16 GbeBase;         // Gigabit Ethernet
+    LE_UINT16 GbeLimit;        //
+    LE_UINT16 PdrBase;         // Platform Data
+    LE_UINT16 PdrLimit;        //
+    LE_UINT16 DevExp1Base;     // Device Expansion 1
+    LE_UINT16 DevExp1Limit;    //
+    LE_UINT16 Bios2Base;       // Secondary BIOS
+    LE_UINT16 Bios2Limit;      //
+    LE_UINT16 MicrocodeBase;   // CPU microcode
+    LE_UINT16 MicrocodeLimit;  //
+    LE_UINT16 EcBase;          // Embedded Controller
+    LE_UINT16 EcLimit;         //
+    LE_UINT16 DevExp2Base;     // Device Expansion 2
+    LE_UINT16 DevExp2Limit;    //
+    LE_UINT16 IeBase;          // Innovation Engine
+    LE_UINT16 IeLimit;         //
+    LE_UINT16 Tgbe1Base;       // 10 Gigabit Ethernet 1
+    LE_UINT16 Tgbe1Limit;      //
+    LE_UINT16 Tgbe2Base;       // 10 Gigabit Ethernet 2
+    LE_UINT16 Tgbe2Limit;      //
+    LE_UINT16 Reserved1Base;   // Reserved 1
+    LE_UINT16 Reserved1Limit;  //
+    LE_UINT16 Reserved2Base;   // Reserved 2
+    LE_UINT16 Reserved2Limit;  //
+    LE_UINT16 PttBase;         // Platform Trust Technology
+    LE_UINT16 PttLimit;        //
 } FLASH_DESCRIPTOR_REGION_SECTION;
 
 // A base and a limit both left erased mark an unused region entry
@@ -152,32 +157,36 @@ typedef struct FLASH_DESCRIPTOR_REGION_SECTION_ {
 
 // Master section
 typedef struct FLASH_DESCRIPTOR_MASTER_SECTION_ {
-    UINT16 BiosId;
+    LE_UINT16 BiosId;
     UINT8 BiosRead;
     UINT8 BiosWrite;
-    UINT16 MeId;
+    LE_UINT16 MeId;
     UINT8 MeRead;
     UINT8 MeWrite;
-    UINT16 GbeId;
+    LE_UINT16 GbeId;
     UINT8 GbeRead;
     UINT8 GbeWrite;
 } FLASH_DESCRIPTOR_MASTER_SECTION;
 
 // Master section v2 (Skylake+)
 typedef struct FLASH_DESCRIPTOR_MASTER_SECTION_V2_ {
-    UINT32 : 8;
-    UINT32 BiosRead : 12;
-    UINT32 BiosWrite : 12;
-    UINT32 : 8;
-    UINT32 MeRead : 12;
-    UINT32 MeWrite : 12;
-    UINT32 : 8;
-    UINT32 GbeRead : 12;
-    UINT32 GbeWrite : 12;
+    union {
+        LittleEndianBits<UINT32, 8, 12> BiosRead;
+        LittleEndianBits<UINT32, 20, 12> BiosWrite;
+    };
+    union {
+        LittleEndianBits<UINT32, 8, 12> MeRead;
+        LittleEndianBits<UINT32, 20, 12> MeWrite;
+    };
+    union {
+        LittleEndianBits<UINT32, 8, 12> GbeRead;
+        LittleEndianBits<UINT32, 20, 12> GbeWrite;
+    };
     UINT32 : 32;
-    UINT32 : 8;
-    UINT32 EcRead : 12;
-    UINT32 EcWrite : 12;
+    union {
+        LittleEndianBits<UINT32, 8, 12> EcRead;
+        LittleEndianBits<UINT32, 20, 12> EcWrite;
+    };
 } FLASH_DESCRIPTOR_MASTER_SECTION_V2;
 
 // The masters of legacy descriptors are BIOS, ME and GbE; later ones add a reserved one and EC
@@ -229,7 +238,7 @@ typedef struct VSCC_TABLE_ENTRY_ {
     UINT8 DeviceId0;          // JEDEC DeviceID first byte
     UINT8 DeviceId1;          // JEDEC DeviceID second byte
     UINT8 ReservedZero;       // Reserved, must be zero
-    UINT32 VsccRegisterValue; // VSCC register value
+    LE_UINT32 VsccRegisterValue; // VSCC register value
 } VSCC_TABLE_ENTRY;
 
 // The 16 KB descriptor region of Meteor Lake and later: the descriptor, its backup copy, a second backup slot and

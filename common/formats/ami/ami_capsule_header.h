@@ -30,10 +30,10 @@
 typedef struct APTIO_CAPSULE_HEADER_ {
     EFI_CAPSULE_HEADER CapsuleHeader;
     // offset in bytes from the beginning of the capsule header to the start of the capsule volume
-    UINT16 RomImageOffset;
+    LE_UINT16 RomImageOffset;
     // offset to the table of the module descriptors in the capsule's volume that are included in the signature
     // calculation
-    UINT16 RomLayoutOffset;
+    LE_UINT16 RomLayoutOffset;
     //FW_CERTIFICATE   FWCert;
     //ROM_AREA         RomAreaMap[];
 } APTIO_CAPSULE_HEADER;

@@ -35,9 +35,9 @@ enum CmdbMessage {
 #define PHOENIX_CMDB_SIGNATURE 0x42444D43UL // CMDB
 // Chunks of 3 and 5 bytes follow the header, then strings
 typedef struct PHOENIX_CMDB_HEADER_ {
-    UINT32 Signature;
-    UINT32 HeaderSize;
-    UINT32 TotalSize; // Of the header and the chunks, without the strings
+    LE_UINT32 Signature;
+    LE_UINT32 HeaderSize;
+    LE_UINT32 TotalSize; // Of the header and the chunks, without the strings
 } PHOENIX_CMDB_HEADER;
 #define PHOENIX_CMDB_STORE_SIZE 0x100
 

@@ -29,11 +29,11 @@ struct RawAreaSearch;
 #define HP_VERSION_SIGNATURE_SIZE 0x100        // Of the RSA signature that some volumes have in front of the block
 
 typedef struct HP_VERSION_BLOCK_ {
-    UINT32 Signature;
+    LE_UINT32 Signature;
     char Version[5]; // Such as 0F.0A
     char BoardId[7];
     UINT8 Zeros[12];
-    UINT32 Checksum; // Makes the 32-bit words of the volume up to here sum to zero
+    LE_UINT32 Checksum; // Makes the 32-bit words of the volume up to here sum to zero
 } HP_VERSION_BLOCK;
 
 #define HP_VERSION_CHECKSUM_NOT_SET 0xFFFFFFFFUL // Until the firmware sets it

@@ -30,14 +30,14 @@ struct RawAreaSearch;
 #define LENOVO_FLASH_MAP_SIZE       0x1000
 
 typedef struct LENOVO_FLASH_MAP_HEADER_ {
-    UINT32 Signature;
-    UINT32 Signature2;
+    LE_UINT32 Signature;
+    LE_UINT32 Signature2;
 } LENOVO_FLASH_MAP_HEADER;
 
 // The ranges follow the header. One of FFh bytes ends them, and such bytes fill the rest of the block
 typedef struct LENOVO_FLASH_RANGE_ {
-    UINT32 Offset; // From the start of the flash
-    UINT32 Size;
+    LE_UINT32 Offset; // From the start of the flash
+    LE_UINT32 Size;
 } LENOVO_FLASH_RANGE;
 
 // Restore previous packing rules

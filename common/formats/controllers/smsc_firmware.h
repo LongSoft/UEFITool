@@ -31,19 +31,19 @@ struct RawAreaSearch;
 
 // The code follows the header, and its signature follows the code. The key and both signatures are little-endian
 typedef struct SMSC_FIRMWARE_HEADER_ {
-    UINT32 Signature;
+    LE_UINT32 Signature;
     UINT8 Version;
     UINT8 Flags[3];
-    UINT32 LoadAddress;
-    UINT32 EntryPoint;
-    UINT16 CodeBlocks; // Of SMSC_CODE_BLOCK_SIZE bytes
-    UINT16 Unknown;
-    UINT32 CodeOffset;
-    UINT32 Unknown2[2];
-    UINT32 Exponent;
-    UINT32 Unknown3[3];
+    LE_UINT32 LoadAddress;
+    LE_UINT32 EntryPoint;
+    LE_UINT16 CodeBlocks; // Of SMSC_CODE_BLOCK_SIZE bytes
+    LE_UINT16 Unknown;
+    LE_UINT32 CodeOffset;
+    LE_UINT32 Unknown2[2];
+    LE_UINT32 Exponent;
+    LE_UINT32 Unknown3[3];
     UINT8 Modulus[SMSC_KEY_SIZE];
-    UINT32 Unknown4[4];
+    LE_UINT32 Unknown4[4];
     UINT8 HeaderSignature[SMSC_KEY_SIZE];
 } SMSC_FIRMWARE_HEADER;
 

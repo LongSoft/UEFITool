@@ -37,8 +37,8 @@ enum AbsoluteMessage {
 
 // An LZMA stream follows, with the header that EDK2's LZMA sections have too
 typedef struct ABSOLUTE_AGENT_HEADER_ {
-    UINT32 Size; // Of the whole agent, with this header
-    UINT32 Unknown;
+    LE_UINT32 Size; // Of the whole agent, with this header
+    LE_UINT32 Unknown;
 } ABSOLUTE_AGENT_HEADER;
 
 // Restore previous packing rules

@@ -45,21 +45,21 @@ enum FspMessage {
 #define INTEL_FSP_COMPONENT_COUNT 5 // Where the number of components is, from the end of the first list
 typedef struct INTEL_FSP_MANIFEST_HEADER_ {
     INTEL_BOOT_GUARD_MANIFEST_HEADER Header;
-    UINT16 Build; // The numbers of the FSP version are BCD
-    UINT16 Revision;
+    LE_UINT16 Build; // The numbers of the FSP version are BCD
+    LE_UINT16 Revision;
     UINT8 Minor;
     UINT8 Major;
 } INTEL_FSP_MANIFEST_HEADER;
 
 typedef struct INTEL_FSP_HASH_LIST_ {
     UINT8 Component; // One of the numbers below
-    UINT16 Size;     // Of the whole list
-    UINT16 Count;
+    LE_UINT16 Size;  // Of the whole list
+    LE_UINT16 Count;
 } INTEL_FSP_HASH_LIST;
 
 typedef struct INTEL_FSP_HASH_HEADER_ {
-    UINT16 Algorithm;
-    UINT16 Size;
+    LE_UINT16 Algorithm;
+    LE_UINT16 Size;
 } INTEL_FSP_HASH_HEADER;
 
 typedef struct INTEL_FSP_RANGE_LIST_ {
@@ -69,9 +69,9 @@ typedef struct INTEL_FSP_RANGE_LIST_ {
 
 #define INTEL_FSP_RANGE_NOT_HASHED 0x00010000
 typedef struct INTEL_FSP_RANGE_ {
-    UINT32 Flags;
-    UINT32 Base; // An address for the component that runs in place, an offset in the component for the others
-    UINT32 Size;
+    LE_UINT32 Flags;
+    LE_UINT32 Base; // An address for the component that runs in place, an offset in the component for the others
+    LE_UINT32 Size;
 } INTEL_FSP_RANGE;
 
 // The components by the numbers the manifest gives them. It has a hash of a fourth one, which isn't known

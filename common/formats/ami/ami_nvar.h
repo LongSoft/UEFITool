@@ -39,10 +39,13 @@ extern const UByteArray NVRAM_NVAR_BB_DEFAULTS_FILE_GUID;           // AF516361-
 #pragma pack(push, 1)
 
 typedef struct NVAR_ENTRY_HEADER_ {
-    UINT32 Signature;      // NVAR
-    UINT16 Size;           // Size of the entry including header
-    UINT32 Next : 24;      // Offset to the next entry in a list, or empty if the latest in the list
-    UINT32 Attributes : 8; // Attributes
+    LE_UINT32 Signature; // NVAR
+    LE_UINT16 Size;      // Size of the entry including header
+    union {
+        LittleEndianBits<UINT32, 0, 24>
+            Next; // Offset to the next entry in a list, or empty if the latest in the list
+        LittleEndianBits<UINT32, 24, 8> Attributes; // Attributes
+    };
 } NVAR_ENTRY_HEADER;
 
 // NVAR signature
@@ -72,7 +75,7 @@ typedef struct NVAR_ENTRY_HEADER_ {
 
 typedef struct NVAR_EXTENDED_HEADER_ {
     UINT8 Attributes;
-    UINT64 Timestamp;                     // With NVRAM_NVAR_ENTRY_EXT_TIME_BASED
+    LE_UINT64 Timestamp;                  // With NVRAM_NVAR_ENTRY_EXT_TIME_BASED
     UINT8 Hash[NVRAM_NVAR_EXT_HASH_SIZE]; // The same, in entries that aren't data only
     // UINT8 Checksum; with NVRAM_NVAR_ENTRY_EXT_CHECKSUM
     // UINT16 Size; of the whole extended header

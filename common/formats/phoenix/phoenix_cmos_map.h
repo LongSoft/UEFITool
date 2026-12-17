@@ -29,16 +29,16 @@ extern const UByteArray PHOENIX_CMOS_MAP_FILE_GUID; // C8F23B39-C95C-4318-9233-5
 // The offsets count from the start of the header. The GUIDs, the banks and the variables have their number in
 // front of them, as a UINT16, and one byte that is zero between them
 typedef struct PHOENIX_CMOS_MAP_HEADER_ {
-    UINT32 Size; // Of the map. Some maps leave the last byte of the last name out
-    UINT16 UnknownOffset;
-    UINT16 GuidsOffset;
-    UINT16 BanksOffset;
-    UINT16 VariablesOffset;
+    LE_UINT32 Size; // Of the map. Some maps leave the last byte of the last name out
+    LE_UINT16 UnknownOffset;
+    LE_UINT16 GuidsOffset;
+    LE_UINT16 BanksOffset;
+    LE_UINT16 VariablesOffset;
 } PHOENIX_CMOS_MAP_HEADER;
 
 typedef struct PHOENIX_CMOS_BANK_ {
-    UINT16 IndexPort;
-    UINT16 DataPort;
+    LE_UINT16 IndexPort;
+    LE_UINT16 DataPort;
     UINT8 FirstRegister;
     UINT8 LastRegister;
     UINT8 Unknown[3];
@@ -49,8 +49,8 @@ typedef struct PHOENIX_CMOS_VARIABLE_ {
     UINT8 GuidIndex;
     UINT8 Unknown1;
     UINT8 Unknown2;
-    UINT16 BitSize;
-    UINT16 BitOffset;
+    LE_UINT16 BitSize;
+    LE_UINT16 BitOffset;
     // The name follows, in UCS-2 with a zero at its end
 } PHOENIX_CMOS_VARIABLE;
 

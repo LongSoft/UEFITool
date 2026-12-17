@@ -31,19 +31,19 @@ struct RawAreaSearch;
 #define NUVOTON_MIN_CODE_SIZE      0x1000
 
 typedef struct NUVOTON_FIRMWARE_HEADER_ {
-    UINT32 Signature;
-    UINT16 Type;
+    LE_UINT32 Signature;
+    LE_UINT16 Type;
     UINT8 SpiClock;
     UINT8 ReadMode;
     UINT8 UseChecksums;
-    UINT32 LoadAddress;
-    UINT32 EntryPoint;
-    UINT32 CheckedStart; // The first and the last byte the checksum covers, from the end of the header on
-    UINT32 CheckedEnd;
-    UINT32 CodeSize;
+    LE_UINT32 LoadAddress;
+    LE_UINT32 EntryPoint;
+    LE_UINT32 CheckedStart; // The first and the last byte the checksum covers, from the end of the header on
+    LE_UINT32 CheckedEnd;
+    LE_UINT32 CodeSize;
     UINT8 Reserved[0x1B];
-    UINT32 HeaderChecksum; // Covers the header up to here
-    UINT32 CodeChecksum;
+    LE_UINT32 HeaderChecksum; // Covers the header up to here
+    LE_UINT32 CodeChecksum;
 } NUVOTON_FIRMWARE_HEADER;
 
 // Newer controllers have a header with another layout, of one of two sizes. What follows these fields isn't known
@@ -53,11 +53,11 @@ typedef struct NUVOTON_FIRMWARE_HEADER_ {
 #define NUVOTON_HEADER_SIZE_LARGE 0x120
 
 typedef struct NUVOTON_NEW_HEADER_ {
-    UINT32 Signature;
-    UINT32 Version;
-    UINT32 LoadAddress;
-    UINT32 EntryPoint;
-    UINT32 CodeSize;
+    LE_UINT32 Signature;
+    LE_UINT32 Version;
+    LE_UINT32 LoadAddress;
+    LE_UINT32 EntryPoint;
+    LE_UINT32 CodeSize;
 } NUVOTON_NEW_HEADER;
 
 // Firmware made with ChromeOS's sources has its version at this place of the code
@@ -66,11 +66,11 @@ typedef struct NUVOTON_NEW_HEADER_ {
 #define CHROME_EC_VERSION_SIGNATURE2 0xCEAABBDDUL
 
 typedef struct CHROME_EC_VERSION_ {
-    UINT32 Signature;
+    LE_UINT32 Signature;
     char Version[32];
-    UINT32 Size;
-    UINT32 Unknown;
-    UINT32 Signature2;
+    LE_UINT32 Size;
+    LE_UINT32 Unknown;
+    LE_UINT32 Signature2;
 } CHROME_EC_VERSION;
 
 // Restore previous packing rules

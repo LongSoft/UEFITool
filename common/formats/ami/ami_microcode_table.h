@@ -31,14 +31,14 @@ struct RawAreaSearch;
 // Updates start at multiples of the alignment, counted from the start of the file. It can be the size of a slot
 // for one update, so it isn't always a power of two
 typedef struct AMI_MICROCODE_TABLE_ {
-    UINT32 Signature;
+    LE_UINT32 Signature;
     UINT8 Revision;
     UINT8 Flags; // AMI_MICROCODE_TABLE_FLAG_*
     UINT8 CpuVendor;
     UINT8 Reserved0;
-    UINT32 Alignment;
-    UINT16 Reserved1;
-    UINT16 TableSize;
+    LE_UINT32 Alignment;
+    LE_UINT16 Reserved1;
+    LE_UINT16 TableSize;
 } AMI_MICROCODE_TABLE;
 #define AMI_MICROCODE_TABLE_FLAG_BOOT_BLOCK 0x01
 #define AMI_MICROCODE_TABLE_CPU_INTEL       0

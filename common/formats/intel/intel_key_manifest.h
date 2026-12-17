@@ -44,13 +44,13 @@ enum KeyManifestMessage {
 
 // The hash and the key signature follow it
 typedef struct INTEL_KEY_MANIFEST_V1_HEADER_ {
-    UINT64 Signature;
+    LE_UINT64 Signature;
     UINT8 Version;
     UINT8 KmVersion;
     UINT8 KmSvn;
     UINT8 KmId;
-    UINT16 HashAlgorithm;
-    UINT16 HashSize;
+    LE_UINT16 HashAlgorithm;
+    LE_UINT16 HashSize;
 } INTEL_KEY_MANIFEST_V1_HEADER;
 
 // The hashes follow it, and then the key signature
@@ -60,8 +60,8 @@ typedef struct INTEL_KEY_MANIFEST_V2_HEADER_ {
     UINT8 KmVersion;
     UINT8 KmSvn;
     UINT8 KmId;
-    UINT16 FpfHashAlgorithm;
-    UINT16 HashCount;
+    LE_UINT16 FpfHashAlgorithm;
+    LE_UINT16 HashCount;
 } INTEL_KEY_MANIFEST_V2_HEADER;
 
 // What the key of a hash signs, in version 2
@@ -72,9 +72,9 @@ typedef struct INTEL_KEY_MANIFEST_V2_HEADER_ {
 #define INTEL_KEY_MANIFEST_USAGE_PFR_ROOT_KEY 0x10
 
 typedef struct INTEL_KEY_MANIFEST_HASH_HEADER_ {
-    UINT64 Usage;
-    UINT16 HashAlgorithm;
-    UINT16 HashSize;
+    LE_UINT64 Usage;
+    LE_UINT16 HashAlgorithm;
+    LE_UINT16 HashSize;
 } INTEL_KEY_MANIFEST_HASH_HEADER;
 
 // Restore previous packing rules

@@ -36,10 +36,10 @@ extern const UByteArray HP_ROM_LAYOUT_FILE_GUID; // A2C45DA7-D068-48F7-8916-8D05
 #define HP_ROM_LAYOUT_SIGNATURE_SIZE 16
 
 typedef struct HP_ROM_LAYOUT_ENTRY_ {
-    UINT32 Type;
-    UINT32 Address;
-    UINT32 Size;
-    UINT32 Reserved;
+    LE_UINT32 Type;
+    LE_UINT32 Address;
+    LE_UINT32 Size;
+    LE_UINT32 Reserved;
 } HP_ROM_LAYOUT_ENTRY;
 
 // The types whose regions hold the same kind of item in every image. Others lead to different kinds

@@ -34,8 +34,8 @@ struct ParserContext;
 #define CPD_HEADER_VERSION_2 2
 
 typedef struct CPD_REV1_HEADER_ {
-    UINT32 Signature;
-    UINT32 NumEntries;
+    LE_UINT32 Signature;
+    LE_UINT32 NumEntries;
     UINT8 HeaderVersion; // 1
     UINT8 EntryVersion;
     UINT8 HeaderLength;
@@ -44,25 +44,25 @@ typedef struct CPD_REV1_HEADER_ {
 } CPD_REV1_HEADER;
 
 typedef struct CPD_REV2_HEADER_ {
-    UINT32 Signature;
-    UINT32 NumEntries;
+    LE_UINT32 Signature;
+    LE_UINT32 NumEntries;
     UINT8 HeaderVersion; // 2
     UINT8 EntryVersion;
     UINT8 HeaderLength;
     UINT8 Reserved;
     UINT8 ShortName[4];
-    UINT32 Checksum;
+    LE_UINT32 Checksum;
 } CPD_REV2_HEADER;
 
 typedef struct CPD_ENTRY_ {
     UINT8 EntryName[12];
-    struct {
-        UINT32 Offset : 25;
-        UINT32 HuffmanCompressed : 1;
-        UINT32 Reserved : 6;
+    union {
+        LittleEndianBits<UINT32, 0, 25> Offset;
+        LittleEndianBits<UINT32, 25, 1> HuffmanCompressed;
+        LittleEndianBits<UINT32, 26, 6> Reserved;
     } Offset;
-    UINT32 Length;
-    UINT32 Reserved;
+    LE_UINT32 Length;
+    LE_UINT32 Reserved;
 } CPD_ENTRY;
 
 // Restore previous packing rules

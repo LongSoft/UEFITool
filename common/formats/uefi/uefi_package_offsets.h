@@ -28,7 +28,7 @@ struct ParserContext;
 // offset in the file of the driver is the size of all its packages as a UINT32, and behind it the packages
 typedef struct PACKAGE_OFFSET_RECORD_ {
     EFI_GUID Kind;
-    UINT64 Offset;
+    LE_UINT64 Offset;
 } PACKAGE_OFFSET_RECORD;
 
 // Restore previous packing rules

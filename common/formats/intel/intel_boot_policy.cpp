@@ -82,13 +82,13 @@ static bool readNextHash(const ByteReader & reader, UINT64 & offset, const UINT1
     INTEL_BOOT_POLICY_HASH_HEADER header;
     if (!readNext(reader, offset, header))
         return false;
-    const UINT16 size = room == 0 ? header.HashSize : room;
+    const UINT16 size = room == 0 ? (UINT16)header.HashSize : room;
     std::vector<char> bytes;
     if (!reader.readArray(offset, size, bytes))
         return false;
     offset += size;
     hash.algorithm = header.HashAlgorithm;
-    hash.hash = UByteArray(bytes.data(), std::min(size, header.HashSize));
+    hash.hash = UByteArray(bytes.data(), std::min(size, (UINT16)header.HashSize));
     return true;
 }
 

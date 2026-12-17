@@ -32,26 +32,26 @@ struct RawAreaSearch;
 #define INFINEON_CODE_OFFSET         0x500 // From the start of the firmware
 
 typedef struct INFINEON_FIRMWARE_HEADER_ {
-    UINT32 Signature;
-    UINT32 Signature2;
-    UINT32 Unknown[8];
-    UINT32 Signature3;
-    UINT32 Unknown2[2];
+    LE_UINT32 Signature;
+    LE_UINT32 Signature2;
+    LE_UINT32 Unknown[8];
+    LE_UINT32 Signature3;
+    LE_UINT32 Unknown2[2];
     char Vendor[20];
 } INFINEON_FIRMWARE_HEADER;
 
 #define INFINEON_FOOTER_SIGNATURE 0x4946 // FI
 
 typedef struct INFINEON_FIRMWARE_FOOTER_ {
-    UINT32 CodeStart;
-    UINT32 CodeSize;
-    UINT32 Unknown;
-    UINT32 Start;
-    UINT32 Size;
-    UINT32 Index;
+    LE_UINT32 CodeStart;
+    LE_UINT32 CodeSize;
+    LE_UINT32 Unknown;
+    LE_UINT32 Start;
+    LE_UINT32 Size;
+    LE_UINT32 Index;
     UINT8 Unknown2[62];
-    UINT16 Signature;
-    UINT32 Unknown3;
+    LE_UINT16 Signature;
+    LE_UINT32 Unknown3;
 } INFINEON_FIRMWARE_FOOTER;
 
 // A flash image has one of two sizes, which tells where its first firmware starts. Its footers stand at the end

@@ -35,17 +35,17 @@ struct RawAreaSearch;
 #define ASUS_CONTROLLER_LOAD_ADDRESS_MASK 0xFFF00000UL
 
 typedef struct ASUS_CONTROLLER_HEADER_ {
-    UINT32 Signature;
-    UINT32 LoadAddress;
-    UINT16 HeaderSize;
-    UINT16 Zero;
-    UINT32 DataSize;
-    UINT32 Flags;
+    LE_UINT32 Signature;
+    LE_UINT32 LoadAddress;
+    LE_UINT16 HeaderSize;
+    LE_UINT16 Zero;
+    LE_UINT32 DataSize;
+    LE_UINT32 Flags;
     UINT8 VersionMajor; // All of the version is FFh when there is none
     UINT8 VersionMinor;
-    UINT16 VersionRevision;
-    UINT32 VersionBuild;
-    UINT32 Unknown;
+    LE_UINT16 VersionRevision;
+    LE_UINT32 VersionBuild;
+    LE_UINT32 Unknown;
 } ASUS_CONTROLLER_HEADER;
 
 // What follows the data of the signed part: the hash of the header and the data, an RSA key and an RSASSA-PSS
@@ -56,19 +56,19 @@ typedef struct ASUS_CONTROLLER_HEADER_ {
 #define ASUS_CONTROLLER_TRAILER_SIGNED    0x20
 
 typedef struct ASUS_CONTROLLER_TRAILER_ {
-    UINT16 Signature;
-    UINT16 Size;
-    UINT16 HashType;
-    UINT16 HashSize;
+    LE_UINT16 Signature;
+    LE_UINT16 Size;
+    LE_UINT16 HashType;
+    LE_UINT16 HashSize;
     UINT8 Hash[SHA256_HASH_SIZE];
-    UINT16 KeyType;
-    UINT16 KeySize;
+    LE_UINT16 KeyType;
+    LE_UINT16 KeySize;
     UINT8 KeyHeader[9];
     UINT8 Modulus[0x100];
     UINT8 ExponentHeader[2];
     UINT8 Exponent[3];
-    UINT16 SignatureType;
-    UINT16 SignatureSize;
+    LE_UINT16 SignatureType;
+    LE_UINT16 SignatureSize;
     UINT8 SignatureBytes[0x100];
 } ASUS_CONTROLLER_TRAILER;
 

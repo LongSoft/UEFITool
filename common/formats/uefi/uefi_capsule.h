@@ -25,9 +25,9 @@
 // Capsule header
 typedef struct EFI_CAPSULE_HEADER_ {
     EFI_GUID CapsuleGuid;
-    UINT32 HeaderSize;
-    UINT32 Flags;
-    UINT32 CapsuleImageSize;
+    LE_UINT32 HeaderSize;
+    LE_UINT32 Flags;
+    LE_UINT32 CapsuleImageSize;
 } EFI_CAPSULE_HEADER;
 
 // Capsule flags
@@ -56,9 +56,9 @@ extern const UByteArray LENOVO2_CAPSULE_GUID; // 25B5FE76-8243-4A5C-A9BD-7EE3246
 // Toshiba EFI Capsule header
 typedef struct TOSHIBA_CAPSULE_HEADER_ {
     EFI_GUID CapsuleGuid;
-    UINT32 HeaderSize;
-    UINT32 FullSize;
-    UINT32 Flags;
+    LE_UINT32 HeaderSize;
+    LE_UINT32 FullSize;
+    LE_UINT32 Flags;
 } TOSHIBA_CAPSULE_HEADER;
 
 // Toshiba capsule GUID

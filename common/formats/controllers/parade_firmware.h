@@ -32,7 +32,7 @@ struct RawAreaSearch;
 #define PARADE_FIRMWARE_SIZE  0xE000
 
 typedef struct PARADE_TEXTS_ {
-    UINT32 Signature;
+    LE_UINT32 Signature;
     char Customer[0x14]; // The texts end with a zero byte
     char Vendor[7];      // PAR
     char Loader[0x1E];

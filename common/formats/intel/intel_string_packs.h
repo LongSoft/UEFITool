@@ -27,12 +27,12 @@ struct ParserContext;
 // The header of a pack with the strings of one language. The offsets of the strings follow it, then the strings in
 // UTF-16. The offsets count from the start of the pack
 typedef struct FRAMEWORK_STRING_PACK_ {
-    UINT32 Length; // Of the whole pack, 0 in the header that ends the list
-    UINT16 Type;
-    UINT32 LanguageOffset; // Of the language code, such as "eng"
-    UINT32 PrintableLanguageOffset;
-    UINT32 StringCount;
-    UINT32 Attributes;
+    LE_UINT32 Length; // Of the whole pack, 0 in the header that ends the list
+    LE_UINT16 Type;
+    LE_UINT32 LanguageOffset; // Of the language code, such as "eng"
+    LE_UINT32 PrintableLanguageOffset;
+    LE_UINT32 StringCount;
+    LE_UINT32 Attributes;
 } FRAMEWORK_STRING_PACK;
 
 // Restore previous packing rules

@@ -40,14 +40,14 @@ enum FujitsuMessage {
 #define FUJITSU_PACKED_PIECE_SIZE 0x10000
 
 typedef struct FUJITSU_PACKED_HEADER_ {
-    UINT32 PieceCount;
-    UINT32 UnpackedSize;
-    UINT32 Size; // Of the whole block
+    LE_UINT32 PieceCount;
+    LE_UINT32 UnpackedSize;
+    LE_UINT32 Size; // Of the whole block
 } FUJITSU_PACKED_HEADER;
 
 typedef struct FUJITSU_PACKED_PIECE_ {
-    UINT32 UnpackedSize;
-    UINT32 StreamSize;
+    LE_UINT32 UnpackedSize;
+    LE_UINT32 StreamSize;
     TIANO_STREAM_HEADER Stream; // The start of the stream, which states both sizes too
 } FUJITSU_PACKED_PIECE;
 

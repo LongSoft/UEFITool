@@ -45,11 +45,11 @@ struct RawAreaSearch;
 #define AMD_XHCI_FIRST_PART_SIZE 0x8000
 
 typedef struct AMD_XHCI_HEADER_ {
-    UINT16 Magic;
-    UINT16 SignatureOffset;
-    UINT16 Unknown[2];
-    UINT16 CodeSize;
-    UINT16 Unknown2[2];
+    LE_UINT16 Magic;
+    LE_UINT16 SignatureOffset;
+    LE_UINT16 Unknown[2];
+    LE_UINT16 CodeSize;
+    LE_UINT16 Unknown2[2];
 } AMD_XHCI_HEADER;
 
 // The firmware of desktop chipsets has one of two sizes. The checksum is the sum of the bytes of the code
@@ -61,9 +61,9 @@ typedef struct AMD_XHCI_HEADER_ {
 #define AMD_PROMONTORY_SUFFIX     "_FW"
 
 typedef struct AMD_PROMONTORY_HEADER_ {
-    UINT32 Signature;
-    UINT32 Size;
-    UINT32 Checksum;
+    LE_UINT32 Signature;
+    LE_UINT32 Size;
+    LE_UINT32 Checksum;
     UINT8 Unknown[0x80]; // The checksum covers the code from here on
     UINT8 Date[3];       // BCD, the year first
     UINT8 Unknown2[4];

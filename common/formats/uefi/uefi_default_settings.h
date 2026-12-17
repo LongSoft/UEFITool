@@ -28,20 +28,20 @@ extern const UByteArray SHORT_DEFAULT_SETTINGS_FILE_GUID; // 003E7B41-98A2-4BE2-
 #pragma pack(push, 1)
 
 typedef struct DEFAULT_SETTINGS_ID_ {
-    UINT16 DefaultId;
-    UINT16 BoardId;
+    LE_UINT16 DefaultId;
+    LE_UINT16 BoardId;
 } DEFAULT_SETTINGS_ID;
 
 // The settings of the first section are a variable store with all of them. The other sections hold the changes to
 // it
 typedef struct DEFAULT_SETTINGS_HEADER_ {
-    UINT16 HeaderSize; // Size of this header with all its IDs
+    LE_UINT16 HeaderSize; // Size of this header with all its IDs
     DEFAULT_SETTINGS_ID FirstId;
     // DEFAULT_SETTINGS_ID Ids[]; other boards with the same settings
 } DEFAULT_SETTINGS_HEADER;
 
 typedef struct DEFAULT_SETTINGS_CHANGE_ {
-    UINT16 Offset; // In the variable store
+    LE_UINT16 Offset; // In the variable store
     UINT8 Value;
 } DEFAULT_SETTINGS_CHANGE;
 

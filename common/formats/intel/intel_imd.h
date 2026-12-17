@@ -29,21 +29,21 @@ struct ParserContext;
 #define IMD_SIGNATURE 0x444D4924 // "$IMD"
 
 typedef struct IMD_HEADER_ {
-    UINT32 Signature;
-    UINT32 Size; // The header and every record
-    UINT32 Unknown;
-    UINT32 Crc32; // CRC-32 of Size bytes, this field left out
+    LE_UINT32 Signature;
+    LE_UINT32 Size; // The header and every record
+    LE_UINT32 Unknown;
+    LE_UINT32 Crc32; // CRC-32 of Size bytes, this field left out
 } IMD_HEADER;
 
 // Records follow the header up to Size, one after another. Properties fill a record past this fixed part up to its
 // length: a key and a value, each a length byte and that many bytes
 typedef struct IMD_RECORD_ {
     UINT8 Type;
-    UINT16 Length; // The whole record
+    LE_UINT16 Length; // The whole record
     CHAR8 Name[32];
-    UINT16 Version[4];
-    UINT16 Unknown;
-    UINT16 Value;
+    LE_UINT16 Version[4];
+    LE_UINT16 Unknown;
+    LE_UINT16 Value;
 } IMD_RECORD;
 
 // Restore previous packing rules

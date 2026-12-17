@@ -26,15 +26,15 @@
 // terminated by ExtHeaderType EFI_FV_EXT_TYPE_END
 #define EFI_FV_EXT_TYPE_END 0x0000
 typedef struct EFI_FIRMWARE_VOLUME_EXT_ENTRY_ {
-    UINT16 ExtEntrySize;
-    UINT16 ExtEntryType;
+    LE_UINT16 ExtEntrySize;
+    LE_UINT16 ExtEntryType;
 } EFI_FIRMWARE_VOLUME_EXT_ENTRY;
 
 // GUID that maps OEM file types to GUIDs
 #define EFI_FV_EXT_TYPE_OEM_TYPE 0x0001
 typedef struct EFI_FIRMWARE_VOLUME_EXT_HEADER_OEM_TYPE_ {
     EFI_FIRMWARE_VOLUME_EXT_ENTRY Header;
-    UINT32 TypeMask;
+    LE_UINT32 TypeMask;
     //EFI_GUID                    Types[];
 } EFI_FIRMWARE_VOLUME_EXT_HEADER_OEM_TYPE;
 
@@ -49,7 +49,7 @@ typedef struct EFI_FIRMWARE_VOLUME_EXT_ENTRY_GUID_TYPE_ {
 #define EFI_FV_EXT_TYPE_USED_SIZE_TYPE 0x0003
 typedef struct EFI_FIRMWARE_VOLUME_EXT_ENTRY_USED_SIZE_TYPE_ {
     EFI_FIRMWARE_VOLUME_EXT_ENTRY Header;
-    UINT32 UsedSize;
+    LE_UINT32 UsedSize;
 } EFI_FIRMWARE_VOLUME_EXT_ENTRY_USED_SIZE_TYPE;
 
 #pragma pack(pop)

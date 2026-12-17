@@ -49,19 +49,19 @@ extern const UByteArray VSS2_WORKING_BLOCK_SIGNATURE_GUID;  // 9E58292B-7C68-497
 // bytes, so the size itself tells the header it is for
 typedef struct EFI_FAULT_TOLERANT_WORKING_BLOCK_HEADER32_ {
     EFI_GUID Signature;
-    UINT32 Crc; // Crc32 of the header with all bits of Crc and the two bits of State set
+    LE_UINT32 Crc; // Crc32 of the header with all bits of Crc and the two bits of State set
     UINT8 State;
     UINT8 Reserved[3];
-    UINT32 WriteQueueSize; // Size of the FTW block without the header
+    LE_UINT32 WriteQueueSize; // Size of the FTW block without the header
     //UINT8   WriteQueue[WriteQueueSize];
 } EFI_FAULT_TOLERANT_WORKING_BLOCK_HEADER32;
 
 typedef struct EFI_FAULT_TOLERANT_WORKING_BLOCK_HEADER64_ {
     EFI_GUID Signature;
-    UINT32 Crc; // Crc32 of the header with all bits of Crc and the two bits of State set
+    LE_UINT32 Crc; // Crc32 of the header with all bits of Crc and the two bits of State set
     UINT8 State;
     UINT8 Reserved[3];
-    UINT64 WriteQueueSize; // Size of the FTW block without the header
+    LE_UINT64 WriteQueueSize; // Size of the FTW block without the header
     //UINT8   WriteQueue[WriteQueueSize];
 } EFI_FAULT_TOLERANT_WORKING_BLOCK_HEADER64;
 #define FTW_SIZE_UNIT 0x10

@@ -43,8 +43,8 @@ const UByteArray PCD_DATABASE_GUID("\x3C\x19\x7D\x3C\x2C\x68\x14\x4C\xA6\x8F\x55
 // UINT64, and version 7 also the length with the differences of all SKUs. Versions 4 and 5 have the SKU at the end
 typedef struct PCD_DATABASE_START_ {
     EFI_GUID Signature;
-    UINT32 Version;
-    UINT32 Length; // Version 7 has the differences of the other SKUs behind it
+    LE_UINT32 Version;
+    LE_UINT32 Length; // Version 7 has the differences of the other SKUs behind it
 } PCD_DATABASE_START;
 #define PCD_DATABASE_VERSION_4 4
 #define PCD_DATABASE_VERSION_6 6
@@ -52,17 +52,17 @@ typedef struct PCD_DATABASE_START_ {
 
 // The offsets count from the start of the database, the sizes are in bytes
 typedef struct PCD_DATABASE_TABLES_ {
-    UINT32 NotStoredSize; // Of the values that are zero, whose offsets are behind the length
-    UINT32 LocalTokenOffset;
-    UINT32 PublicTokenOffset;
-    UINT32 GuidOffset;
-    UINT32 StringOffset;
-    UINT32 SizeOffset;
-    UINT32 SkuOffset;  // The number of SKUs and their numbers, each a UINT8 before version 6 and a UINT64 since
-    UINT32 NameOffset; // Of a table of names that no image is known to have
-    UINT16 LocalTokenCount;
-    UINT16 PublicTokenCount;
-    UINT16 GuidCount;
+    LE_UINT32 NotStoredSize; // Of the values that are zero, whose offsets are behind the length
+    LE_UINT32 LocalTokenOffset;
+    LE_UINT32 PublicTokenOffset;
+    LE_UINT32 GuidOffset;
+    LE_UINT32 StringOffset;
+    LE_UINT32 SizeOffset;
+    LE_UINT32 SkuOffset;  // The number of SKUs and their numbers, each a UINT8 before version 6 and a UINT64 since
+    LE_UINT32 NameOffset; // Of a table of names that no image is known to have
+    LE_UINT16 LocalTokenCount;
+    LE_UINT16 PublicTokenCount;
+    LE_UINT16 GuidCount;
 } PCD_DATABASE_TABLES;
 #define PCD_HEADER_SIZE_4 0x40
 #define PCD_HEADER_SIZE_6 0x48
@@ -70,9 +70,9 @@ typedef struct PCD_DATABASE_TABLES_ {
 
 // An entry of the map of public tokens, those that modules built at another time can ask for
 typedef struct PCD_PUBLIC_TOKEN_ {
-    UINT32 Number;     // In its token space
-    UINT16 LocalToken; // Counts from 1 in the PEI database, and goes on behind its last one in the DXE database
-    UINT16 GuidIndex;  // Of the token space
+    LE_UINT32 Number;     // In its token space
+    LE_UINT16 LocalToken; // Counts from 1 in the PEI database, and goes on behind its last one in the DXE database
+    LE_UINT16 GuidIndex;  // Of the token space
 } PCD_PUBLIC_TOKEN;
 
 // An entry of the table of local tokens: an offset in bits 19:0, whether a UINT8 is a BOOLEAN in bit 20, the size
@@ -92,24 +92,24 @@ typedef struct PCD_PUBLIC_TOKEN_ {
 
 // Each token that isn't a number has its sizes in the size table, in the order of the tokens
 typedef struct PCD_DATA_SIZE_ {
-    UINT16 MaxSize;
-    UINT16 Size;
+    LE_UINT16 MaxSize;
+    LE_UINT16 Size;
 } PCD_DATA_SIZE;
 
 // Since version 5, the attributes of the variable follow: a UINT32, a UINT16 of properties and 2 unused bytes
 typedef struct PCD_VARIABLE_ {
-    UINT32 NameOffset;    // In the string table, as UTF-16
-    UINT32 DefaultOffset; // Of the number, or of the offset of the data in the string table
-    UINT16 GuidIndex;
-    UINT16 Offset; // Of the setting in the variable
+    LE_UINT32 NameOffset;    // In the string table, as UTF-16
+    LE_UINT32 DefaultOffset; // Of the number, or of the offset of the data in the string table
+    LE_UINT16 GuidIndex;
+    LE_UINT16 Offset; // Of the setting in the variable
 } PCD_VARIABLE;
 
 // The differences of a SKU, each a UINT32: an offset in the database in bits 23:0, its new byte in 31:24. The next
 // SKU starts at a multiple of 8
 typedef struct PCD_SKU_DIFFERENCES_ {
-    UINT64 SkuId;
-    UINT64 ComparedSkuId;
-    UINT32 Length; // Including this header
+    LE_UINT64 SkuId;
+    LE_UINT64 ComparedSkuId;
+    LE_UINT32 Length; // Including this header
 } PCD_SKU_DIFFERENCES;
 #define PCD_DIFFERENCE_OFFSET_MASK 0xFFFFFF
 

@@ -40,8 +40,8 @@ enum DvarMessage {
 
 // All numbers are stored inverted, so a blank flash reads as zeros: those whose names end with C
 typedef struct _DVAR_STORE_HEADER {
-    UINT32 Signature;
-    UINT32 StoreSizeC; // Of the store, with this header
+    LE_UINT32 Signature;
+    LE_UINT32 StoreSizeC; // Of the store, with this header
     UINT8 FlagsC;
     // DVAR_ENTRY Entries[];
 } DVAR_STORE_HEADER;

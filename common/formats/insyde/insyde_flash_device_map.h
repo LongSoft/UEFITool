@@ -38,29 +38,29 @@ enum FdmMessage {
 #define INSYDE_FLASH_DEVICE_MAP_MAX_REVISION 4          // The newest one known
 
 typedef struct _INSYDE_FLASH_DEVICE_MAP_HEADER {
-    UINT32 Signature;
-    UINT32 Size;       // Of the map, with this header
-    UINT32 DataOffset; // Of the first entry
-    UINT32 EntrySize;
+    LE_UINT32 Signature;
+    LE_UINT32 Size;       // Of the map, with this header
+    LE_UINT32 DataOffset; // Of the first entry
+    LE_UINT32 EntrySize;
     UINT8 EntryFormat;
     UINT8 Revision;
     UINT8 ExtensionCount;
     UINT8 Checksum; // Makes the sum of the bytes of this header 0
-    UINT64 FdBaseAddress;
+    LE_UINT64 FdBaseAddress;
     //INSYDE_FLASH_DEVICE_MAP_EXTENSION Extensions[ExtensionCount];
 } INSYDE_FLASH_DEVICE_MAP_HEADER;
 
 typedef struct _INSYDE_FLASH_DEVICE_MAP_EXTENSION {
-    UINT16 EntryOffset;
-    UINT16 EntryCount;
+    LE_UINT16 EntryOffset;
+    LE_UINT16 EntryCount;
 } INSYDE_FLASH_DEVICE_MAP_EXTENSION;
 
 typedef struct _INSYDE_FLASH_DEVICE_MAP_ENTRY {
     EFI_GUID RegionTypeGuid;
     UINT8 RegionId[16];
-    UINT64 RegionOffset; // From FdBaseAddress on
-    UINT64 RegionSize;
-    UINT32 Attributes;
+    LE_UINT64 RegionOffset; // From FdBaseAddress on
+    LE_UINT64 RegionSize;
+    LE_UINT32 Attributes;
     //UINT8    Hash[]; // Size depends on EntryFormat and EntrySize of the header
 } INSYDE_FLASH_DEVICE_MAP_ENTRY;
 // The only entries known: their hash is a SHA-256

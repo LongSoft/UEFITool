@@ -58,7 +58,7 @@ static USTATUS parseGbeRegion(ParserContext & context, const UByteArray & gbe, c
         info.text("MAC",
                   usprintf("%02X:%02X:%02X:%02X:%02X:%02X", mac.vendor[0], mac.vendor[1], mac.vendor[2],
                            mac.device[0], mac.device[1], mac.device[2]));
-        info.text("Version", usprintf("%u.%u", version.major, version.minor));
+        info.text("Version", usprintf("%u.%u", (UINT32)version.major, (UINT32)version.minor));
     }
     index = context.model->addItem(localOffset, Types::Region, Subtypes::GbeRegion, UString("GbE region"),
                                    UString(), info.lines(), UByteArray(), gbe, UByteArray(), Fixed, parent);

@@ -30,11 +30,11 @@ struct RawAreaSearch;
 
 // An XZ stream follows the header, and the next entry follows the stream
 typedef struct DELL_WLAN_FIRMWARE_HEADER_ {
-    UINT32 Signature;
-    UINT32 Unknown1;
-    UINT32 Unknown2;
-    UINT32 CompressedSize; // Of the XZ stream
-    UINT32 UncompressedSize;
+    LE_UINT32 Signature;
+    LE_UINT32 Unknown1;
+    LE_UINT32 Unknown2;
+    LE_UINT32 CompressedSize; // Of the XZ stream
+    LE_UINT32 UncompressedSize;
 } DELL_WLAN_FIRMWARE_HEADER;
 
 // Restore previous packing rules

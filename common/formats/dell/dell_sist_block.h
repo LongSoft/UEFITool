@@ -31,9 +31,9 @@ struct RawAreaSearch;
 #define DELL_SIST_VERSION_1 1            // Signed like the hash tables, which version 2 isn't
 
 typedef struct DELL_SIST_HEADER_ {
-    UINT32 Signature;
-    UINT32 Version;
-    UINT32 Size; // Of this header and the data
+    LE_UINT32 Signature;
+    LE_UINT32 Version;
+    LE_UINT32 Size; // Of this header and the data
 } DELL_SIST_HEADER;
 
 // Restore previous packing rules

@@ -489,17 +489,17 @@ USTATUS readIntelDescriptor(ParserContext & context, const UByteArray & image, I
         || map.MasterBase == map.RegionBase
         || map.MasterBase == map.ComponentBase) {
         context.msgError(IntelImageMessages::MasterBaseInvalid,
-                         usprintf("Invalid descriptor master base %02Xh", map.MasterBase));
+                         usprintf("Invalid descriptor master base %02Xh", (UINT32)map.MasterBase));
         return U_INVALID_FLASH_DESCRIPTOR;
     }
     if (map.RegionBase > FLASH_DESCRIPTOR_MAX_BASE || map.RegionBase == map.ComponentBase) {
         context.msgError(IntelImageMessages::RegionBaseInvalid,
-                         usprintf("Invalid descriptor region base %02Xh", map.RegionBase));
+                         usprintf("Invalid descriptor region base %02Xh", (UINT32)map.RegionBase));
         return U_INVALID_FLASH_DESCRIPTOR;
     }
     if (map.ComponentBase > FLASH_DESCRIPTOR_MAX_BASE) {
         context.msgError(IntelImageMessages::ComponentBaseInvalid,
-                         usprintf("Invalid descriptor component base %02Xh", map.ComponentBase));
+                         usprintf("Invalid descriptor component base %02Xh", (UINT32)map.ComponentBase));
         return U_INVALID_FLASH_DESCRIPTOR;
     }
 
@@ -835,9 +835,10 @@ USTATUS addIntelDescriptorInfo(ParserContext & context, const UByteArray & image
         && version.Major == FLASH_DESCRIPTOR_VERSION_MAJOR
         && version.Minor == FLASH_DESCRIPTOR_VERSION_MINOR;
     if (knownVersion)
-        info.text("Flash descriptor version", usprintf("%d.%d", version.Major, version.Minor));
+        info.text("Flash descriptor version", usprintf("%d.%d", (UINT32)version.Major, (UINT32)version.Minor));
     else if (hasVersion)
-        info.text("Flash descriptor version", usprintf("%d.%d, unknown", version.Major, version.Minor));
+        info.text("Flash descriptor version",
+                  usprintf("%d.%d, unknown", (UINT32)version.Major, (UINT32)version.Minor));
     addDescriptorHeader(info, descriptor);
 
     // The offsets of the regions, not of the paddings between them
@@ -874,8 +875,9 @@ USTATUS addIntelDescriptorInfo(ParserContext & context, const UByteArray & image
     if (descriptor.version == 2 && !addMastersV2(info, reader, descriptor, resilient, osse))
         return U_INVALID_FLASH_DESCRIPTOR;
     if (hasVersion && !knownVersion)
-        context.msgWarning(IntelImageMessages::VersionUnknown,
-                           usprintf("Unknown flash descriptor version %d.%d", version.Major, version.Minor));
+        context.msgWarning(
+            IntelImageMessages::VersionUnknown,
+            usprintf("Unknown flash descriptor version %d.%d", (UINT32)version.Major, (UINT32)version.Minor));
     addVsccTable(context, info, reader, descriptor, imageIndex);
     return U_SUCCESS;
 }

@@ -35,7 +35,7 @@ struct RawAreaSearch;
 
 typedef struct HP_SIGNATURE_PAGE_HEADER_ {
     char Marker[8];
-    UINT64 Zero;
+    LE_UINT64 Zero;
     UINT8 Signature[HP_SIGNATURE_SIZE];
 } HP_SIGNATURE_PAGE_HEADER;
 

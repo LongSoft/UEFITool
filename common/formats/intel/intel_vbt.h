@@ -39,28 +39,28 @@ struct RawAreaSearch;
 #define VIDEO_BIOS_TABLE_BLOCK_SIZE      0x1000
 
 typedef struct VIDEO_BIOS_TABLE_BLOCK_HEADER_ {
-    UINT32 Signature;
+    LE_UINT32 Signature;
     UINT8 Unknown[12];
     char Name[16]; // Filled up with zeros
 } VIDEO_BIOS_TABLE_BLOCK_HEADER;
 
 typedef struct VIDEO_BIOS_TABLE_HEADER_ {
-    UINT32 Signature;
+    LE_UINT32 Signature;
     char Platform[16];
-    UINT16 Version; // 100 stands for 1.00
-    UINT16 HeaderSize;
-    UINT16 TableSize;
+    LE_UINT16 Version; // 100 stands for 1.00
+    LE_UINT16 HeaderSize;
+    LE_UINT16 TableSize;
     UINT8 Checksum; // Makes the table add up to 0, but many tables were changed without updating it
     UINT8 Reserved;
-    UINT32 DataOffset;
-    UINT32 Reserved1[4];
+    LE_UINT32 DataOffset;
+    LE_UINT32 Reserved1[4];
 } VIDEO_BIOS_TABLE_HEADER;
 
 typedef struct VIDEO_BIOS_TABLE_DATA_ {
     char Signature[16];
-    UINT16 Version;
-    UINT16 HeaderSize;
-    UINT16 Size;
+    LE_UINT16 Version;
+    LE_UINT16 HeaderSize;
+    LE_UINT16 Size;
 } VIDEO_BIOS_TABLE_DATA;
 
 // Restore previous packing rules

@@ -22,34 +22,39 @@ WITHOUT WARRANTIES OR REPRESENTATIONS OF ANY KIND, EITHER EXPRESS OR IMPLIED.
 
 #pragma pack(push, 1)
 typedef struct SPLIT_CODE_HEADER_ {
-    UINT32 TotalSize;              // Of the container
-    UINT32 JoinedSize;             // Of the data it stands for
-    UINT32 OpcodeTableOffset : 24; // A UINT16 for each opcode says what its instruction has behind it
-    UINT32 Unknown : 8;
-    UINT16 DataOffset;
-    UINT16 CodeTableOffset; // 0 in a container without 64-bit code
-    UINT32 Code32Offset;    // The 32-bit code without its operands
-    UINT32 Operands32Offset;
-    UINT32 RelocationsOffset;
-    UINT32 JoinedCode32Size;
+    LE_UINT32 TotalSize;  // Of the container
+    LE_UINT32 JoinedSize; // Of the data it stands for
+    union {
+        LittleEndianBits<UINT32, 0, 24>
+            OpcodeTableOffset; // A UINT16 for each opcode says what its instruction has behind it
+        LittleEndianBits<UINT32, 24, 8> Unknown;
+    };
+    LE_UINT16 DataOffset;
+    LE_UINT16 CodeTableOffset; // 0 in a container without 64-bit code
+    LE_UINT32 Code32Offset;    // The 32-bit code without its operands
+    LE_UINT32 Operands32Offset;
+    LE_UINT32 RelocationsOffset;
+    LE_UINT32 JoinedCode32Size;
     // SPLIT_CODE_PIECE Pieces[] up to the code table, or up to the data if there is none
 } SPLIT_CODE_HEADER;
 
 // The joined data is made of these pieces, which are taken from the stream of their kind. Without 64-bit code no
 // piece has a kind: they are data, code, data and relocations in turn
 typedef struct SPLIT_CODE_PIECE_ {
-    UINT32 Size : 24;
-    UINT32 Kind : 8;
+    union {
+        LittleEndianBits<UINT32, 0, 24> Size;
+        LittleEndianBits<UINT32, 24, 8> Kind;
+    };
 } SPLIT_CODE_PIECE;
 
 // Where the 64-bit code is
 typedef struct SPLIT_CODE_TABLE_ {
-    UINT32 Unknown;
-    UINT32 Reserved;
-    UINT32 CodeOffset;     // The code without its 32-bit operands
-    UINT32 OperandsOffset; // These operands, up to the relocations
-    UINT32 JoinedCodeSize;
-    UINT32 Reserved2;
+    LE_UINT32 Unknown;
+    LE_UINT32 Reserved;
+    LE_UINT32 CodeOffset;     // The code without its 32-bit operands
+    LE_UINT32 OperandsOffset; // These operands, up to the relocations
+    LE_UINT32 JoinedCodeSize;
+    LE_UINT32 Reserved2;
 } SPLIT_CODE_TABLE;
 #pragma pack(pop)
 

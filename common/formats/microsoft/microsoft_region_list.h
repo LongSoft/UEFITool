@@ -31,7 +31,7 @@ struct RawAreaSearch;
 #define SURFACE_REGION_MAX_COUNT      16           // Known lists have 4 or 7
 
 typedef struct SURFACE_REGION_LIST_HEADER_ {
-    UINT32 Signature;
+    LE_UINT32 Signature;
     UINT8 Version;
     UINT8 ListSize; // Of this header and the entries
     UINT8 Unknown;
@@ -39,14 +39,14 @@ typedef struct SURFACE_REGION_LIST_HEADER_ {
 } SURFACE_REGION_LIST_HEADER;
 
 typedef struct SURFACE_REGION_ {
-    UINT32 Offset; // From the end of the list
-    UINT32 Size;
+    LE_UINT32 Offset; // From the end of the list
+    LE_UINT32 Size;
 } SURFACE_REGION;
 
 typedef struct SURFACE_NAMED_REGION_ {
     char Name[4];
-    UINT32 Offset; // From the start of the list
-    UINT32 Size;
+    LE_UINT32 Offset; // From the start of the list
+    LE_UINT32 Size;
 } SURFACE_NAMED_REGION;
 
 // Restore previous packing rules

@@ -28,20 +28,20 @@
 // Firmware block map entry
 // FvBlockMap ends with an entry {0x00000000, 0x00000000}
 typedef struct EFI_FV_BLOCK_MAP_ENTRY_ {
-    UINT32 NumBlocks;
-    UINT32 Length;
+    LE_UINT32 NumBlocks;
+    LE_UINT32 Length;
 } EFI_FV_BLOCK_MAP_ENTRY;
 
 // Volume header
 typedef struct EFI_FIRMWARE_VOLUME_HEADER_ {
     UINT8 ZeroVector[16];
     EFI_GUID FileSystemGuid;
-    UINT64 FvLength;
-    UINT32 Signature;
-    UINT32 Attributes;
-    UINT16 HeaderLength;
-    UINT16 Checksum;
-    UINT16 ExtHeaderOffset; //Reserved in Revision 1
+    LE_UINT64 FvLength;
+    LE_UINT32 Signature;
+    LE_UINT32 Attributes;
+    LE_UINT16 HeaderLength;
+    LE_UINT16 Checksum;
+    LE_UINT16 ExtHeaderOffset; //Reserved in Revision 1
     UINT8 Reserved;
     UINT8 Revision;
     //EFI_FV_BLOCK_MAP_ENTRY FvBlockMap[2];
@@ -177,7 +177,7 @@ extern const std::vector<UByteArray> FFSv3Volumes;
 // Extended firmware volume header
 typedef struct EFI_FIRMWARE_VOLUME_EXT_HEADER_ {
     EFI_GUID FvName;
-    UINT32 ExtHeaderSize;
+    LE_UINT32 ExtHeaderSize;
 } EFI_FIRMWARE_VOLUME_EXT_HEADER;
 
 // The file of the main volume can hold this header, the encrypted data and an ECDSA signature. The size in the
@@ -192,8 +192,8 @@ typedef struct EFI_FIRMWARE_VOLUME_EXT_HEADER_ {
 #define ENCRYPTED_DATA_DER_INTEGER_MAX_SIZE 33 // Of the first integer
 
 typedef struct ENCRYPTED_DATA_HEADER_ {
-    UINT32 Signature;
-    UINT32 TotalSize; // With this header and the signature
+    LE_UINT32 Signature;
+    LE_UINT32 TotalSize; // With this header and the signature
     UINT8 Unknown[8];
 } ENCRYPTED_DATA_HEADER;
 

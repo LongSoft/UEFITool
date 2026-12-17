@@ -31,16 +31,16 @@ struct ParserContext;
 
 typedef struct BIOS_INFO_HEADER_ {
     UINT8 Signature[BIOS_INFO_SIGNATURE_SIZE];
-    UINT32 EntryCount;
-    UINT32 Reserved; // 0
+    LE_UINT32 EntryCount;
+    LE_UINT32 Reserved; // 0
 } BIOS_INFO_HEADER;
 
 typedef struct BIOS_INFO_ENTRY_ {
     UINT8 Type; // One of the FIT, such as INTEL_FIT_TYPE_MICROCODE
     UINT8 Attributes;
-    UINT16 Version;
-    UINT32 Size; // In bytes for every type, unlike in the FIT
-    UINT64 Address;
+    LE_UINT16 Version;
+    LE_UINT32 Size; // In bytes for every type, unlike in the FIT
+    LE_UINT64 Address;
 } BIOS_INFO_ENTRY;
 
 // Restore previous packing rules

@@ -38,7 +38,7 @@ typedef struct EFI_COMMON_SECTION_HEADER_ {
 typedef struct EFI_COMMON_SECTION_HEADER2_ {
     UINT8 Size[3]; // Must be 0xFFFFFF for this header to be used
     UINT8 Type;
-    UINT32 ExtendedSize;
+    LE_UINT32 ExtendedSize;
 } EFI_COMMON_SECTION_HEADER2;
 
 // Section2 usage indicator
@@ -74,7 +74,7 @@ typedef struct EFI_COMMON_SECTION_HEADER2_ {
 
 // Compression section
 typedef struct EFI_COMPRESSION_SECTION_ {
-    UINT32 UncompressedLength;
+    LE_UINT32 UncompressedLength;
     UINT8 CompressionType;
 } EFI_COMPRESSION_SECTION;
 
@@ -87,8 +87,8 @@ typedef struct EFI_COMPRESSION_SECTION_ {
 //GUID defined section
 typedef struct EFI_GUID_DEFINED_SECTION_ {
     EFI_GUID SectionDefinitionGuid;
-    UINT16 DataOffset;
-    UINT16 Attributes;
+    LE_UINT16 DataOffset;
+    LE_UINT16 Attributes;
 } EFI_GUID_DEFINED_SECTION;
 
 // Attributes for GUID defined section
@@ -111,21 +111,21 @@ extern const UByteArray EFI_FIRMWARE_CONTENTS_SIGNED_GUID; // 0F9D89E8-9259-4F76
 // AMD Zlib-compressed section header
 typedef struct EFI_AMD_ZLIB_SECTION_HEADER_ {
     UINT8 ZeroHeader[0x14];
-    UINT32 CompressedSize;
+    LE_UINT32 CompressedSize;
     UINT8 ZeroFooter[0x100 - sizeof(UINT32) - 0x14];
     //UINT8  CompressedData[]
 } EFI_AMD_ZLIB_SECTION_HEADER;
 
 // Brotli-compressed section header
 typedef struct EFI_BROTLI_SECTION_HEADER_ {
-    UINT64 DecompressedSize;
-    UINT64 ScratchBufferSize;
+    LE_UINT64 DecompressedSize;
+    LE_UINT64 ScratchBufferSize;
     //UINT8  CompressedData[]
 } EFI_BROTLI_SECTION_HEADER;
 
 // Version section
 typedef struct EFI_VERSION_SECTION_ {
-    UINT16 BuildNumber;
+    LE_UINT16 BuildNumber;
 } EFI_VERSION_SECTION;
 
 // Freeform subtype GUID section
@@ -135,7 +135,7 @@ typedef struct EFI_FREEFORM_SUBTYPE_GUID_SECTION_ {
 
 // Phoenix SCT and Insyde postcode section
 typedef struct POSTCODE_SECTION_ {
-    UINT32 Postcode;
+    LE_UINT32 Postcode;
 } POSTCODE_SECTION;
 
 #pragma pack(pop)

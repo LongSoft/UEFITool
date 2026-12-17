@@ -40,15 +40,15 @@ struct RawAreaSearch;
 
 typedef struct HP_FLASH_LOG_HEADER_ {
     char Marker[HP_FLASH_LOG_MARKER_SIZE];
-    UINT32 Unknown;
-    UINT32 Blank; // FFFFFFFFh
+    LE_UINT32 Unknown;
+    LE_UINT32 Blank; // FFFFFFFFh
 } HP_FLASH_LOG_HEADER;
 
 // The data follow, and a byte HP_FLASH_LOG_RECORD_END ends the record
 typedef struct HP_FLASH_LOG_RECORD_ {
     UINT8 Start;
     UINT8 Size; // Of the whole record
-    UINT16 Type;
+    LE_UINT16 Type;
 } HP_FLASH_LOG_RECORD;
 
 // All of it BCD

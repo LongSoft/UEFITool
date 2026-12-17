@@ -31,9 +31,9 @@ struct RawAreaSearch;
 #define AMI_FIRMWARE_ID_VERSION_SIZE 3
 
 typedef struct AMI_FIRMWARE_ID_HEADER_ {
-    UINT32 Signature;
+    LE_UINT32 Signature;
     UINT8 Version;
-    UINT16 Size; // Of the whole structure
+    LE_UINT16 Size; // Of the whole structure
     CHAR8 Tag[9];
     EFI_GUID Guid;
     CHAR8 CoreMajorVersion[AMI_FIRMWARE_ID_VERSION_SIZE];
@@ -46,7 +46,7 @@ typedef struct AMI_FIRMWARE_ID_HEADER_ {
 #define AMI_FIRMWARE_ID_VENDOR_VERSION_SIZE 19
 
 typedef struct AMI_FIRMWARE_ID_TIME_ {
-    UINT16 Year;
+    LE_UINT16 Year;
     UINT8 Month;
     UINT8 Day;
     UINT8 Hour;
@@ -56,14 +56,14 @@ typedef struct AMI_FIRMWARE_ID_TIME_ {
 
 // What the headers of the ACPI tables say
 typedef struct AMI_FIRMWARE_ID_ACPI_ {
-    UINT16 Reserved; // FFFFh
+    LE_UINT16 Reserved; // FFFFh
     CHAR8 OemId[6];
     CHAR8 OemTableId[8];
 } AMI_FIRMWARE_ID_ACPI;
 
 // What Microsoft's MSDM ACPI table holds, a Windows product key. All bytes are FFh without one
 typedef struct AMI_FIRMWARE_ID_LICENSE_ {
-    UINT32 DataSize;
+    LE_UINT32 DataSize;
     UINT8 DataHeader[20];
     CHAR8 ProductKey[29];
 } AMI_FIRMWARE_ID_LICENSE;

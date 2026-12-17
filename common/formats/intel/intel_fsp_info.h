@@ -29,8 +29,8 @@ struct RawAreaSearch;
 
 // Older headers end earlier, so what they don't have reads as zero. Offsets count from the start of the component
 typedef struct INTEL_FSP_INFO_HEADER_ {
-    UINT32 Signature;
-    UINT32 HeaderLength;
+    LE_UINT32 Signature;
+    LE_UINT32 HeaderLength;
     UINT8 Reserved1[2];
     UINT8 SpecVersion; // BCD, 23h is 2.3. Zero before revision 3
     UINT8 HeaderRevision;
@@ -39,25 +39,25 @@ typedef struct INTEL_FSP_INFO_HEADER_ {
     UINT8 ImageMinor;
     UINT8 ImageMajor;
     CHAR8 ImageId[8];
-    UINT32 ImageSize;
-    UINT32 ImageBase;
-    UINT16 ImageAttributes;
-    UINT16 ComponentAttributes;
-    UINT32 ConfigurationOffset;
-    UINT32 ConfigurationSize;
-    UINT32 Reserved2;
-    UINT32 TempRamInitOffset;
-    UINT32 FspInitOffset; // Only before revision 3
-    UINT32 NotifyPhaseOffset;
-    UINT32 MemoryInitOffset;
-    UINT32 TempRamExitOffset;
-    UINT32 SiliconInitOffset;
-    UINT32 MultiPhaseSiliconInitOffset; // From revision 5 on
+    LE_UINT32 ImageSize;
+    LE_UINT32 ImageBase;
+    LE_UINT16 ImageAttributes;
+    LE_UINT16 ComponentAttributes;
+    LE_UINT32 ConfigurationOffset;
+    LE_UINT32 ConfigurationSize;
+    LE_UINT32 Reserved2;
+    LE_UINT32 TempRamInitOffset;
+    LE_UINT32 FspInitOffset; // Only before revision 3
+    LE_UINT32 NotifyPhaseOffset;
+    LE_UINT32 MemoryInitOffset;
+    LE_UINT32 TempRamExitOffset;
+    LE_UINT32 SiliconInitOffset;
+    LE_UINT32 MultiPhaseSiliconInitOffset; // From revision 5 on
     UINT8 ImageBuildHigh;               // From revision 6 on, as the next one
     UINT8 ImageRevisionHigh;
-    UINT16 Reserved3;
-    UINT32 MultiPhaseMemoryInitOffset;
-    UINT32 SmmInitOffset;
+    LE_UINT16 Reserved3;
+    LE_UINT32 MultiPhaseMemoryInitOffset;
+    LE_UINT32 SmmInitOffset;
 } INTEL_FSP_INFO_HEADER;
 #define INTEL_FSP_INFO_MIN_SIZE           0x48
 #define INTEL_FSP_INFO_SPEC_MINOR_MASK    0x0F
@@ -76,23 +76,23 @@ typedef struct INTEL_FSP_INFO_HEADER_ {
 // Follows the info header, with data of the producer behind it
 #define INTEL_FSP_EXTENDED_SIGNATURE 0x45505346 // FSPE
 typedef struct INTEL_FSP_EXTENDED_HEADER_ {
-    UINT32 Signature;
-    UINT32 Length; // Including the data
+    LE_UINT32 Signature;
+    LE_UINT32 Length; // Including the data
     UINT8 Revision;
     UINT8 Reserved;
     CHAR8 ProducerId[6];
-    UINT32 ProducerRevision;
-    UINT32 ProducerDataSize;
+    LE_UINT32 ProducerRevision;
+    LE_UINT32 ProducerDataSize;
 } INTEL_FSP_EXTENDED_HEADER;
 
 // Follows the headers, with the place of each patch as a UINT32 behind it. The length covers them or not
 #define INTEL_FSP_PATCH_SIGNATURE 0x50505346 // FSPP
 typedef struct INTEL_FSP_PATCH_TABLE_ {
-    UINT32 Signature;
-    UINT16 HeaderLength;
+    LE_UINT32 Signature;
+    LE_UINT16 HeaderLength;
     UINT8 HeaderRevision;
     UINT8 Reserved;
-    UINT32 PatchCount;
+    LE_UINT32 PatchCount;
 } INTEL_FSP_PATCH_TABLE;
 
 // Restore previous packing rules

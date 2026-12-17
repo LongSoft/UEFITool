@@ -28,8 +28,8 @@
 
 // A pack of pictures counts them behind the signature, and has this in front of each
 typedef struct MSI_PICTURE_HEADER_ {
-    UINT16 Number; // From 1
-    UINT32 Size;
+    LE_UINT16 Number; // From 1
+    LE_UINT32 Size;
 } MSI_PICTURE_HEADER;
 
 // The data of a board has its name behind seven bytes and a zero

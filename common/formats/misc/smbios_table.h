@@ -33,7 +33,7 @@ extern const UByteArray SMBIOS_STATIC_DATA_SECTION_GUID; // AB56DC60-0057-11DA-A
 typedef struct SMBIOS_STRUCTURE_HEADER_ {
     UINT8 Type;
     UINT8 Length; // Of the formatted area, with this header
-    UINT16 Handle;
+    LE_UINT16 Handle;
 } SMBIOS_STRUCTURE_HEADER;
 
 #define SMBIOS_INACTIVE       126

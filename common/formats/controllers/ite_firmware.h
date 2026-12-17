@@ -38,14 +38,14 @@ struct RawAreaSearch;
 #define ITE_LONG_NAME_SIZE      64 // Without a header behind it
 
 typedef struct ITE_MARKER_ {
-    UINT32 Signature;
-    UINT16 Signature2;
-    UINT16 Unknown;
-    UINT16 Signature3;
-    UINT16 Unknown2;
+    LE_UINT32 Signature;
+    LE_UINT16 Signature2;
+    LE_UINT16 Unknown;
+    LE_UINT16 Signature3;
+    LE_UINT16 Unknown2;
     UINT8 Signature4;
     UINT8 Unknown3;
-    UINT16 Signature5;
+    LE_UINT16 Signature5;
 } ITE_MARKER;
 
 #define ITE_JUMP_TABLE_ENTRY_START 0x48 // The first byte of every entry
@@ -60,11 +60,11 @@ typedef struct ITE_MARKER_ {
 #define ITE_RSA_4096_SIZE         0x200
 
 typedef struct ITE_CODE_HEADER_ {
-    UINT32 Signature;
-    UINT32 Type;
-    UINT32 CodeOffset;
-    UINT32 CodeSize;
-    UINT32 SignatureSize; // In the header of a loader it is the offset of the signature
+    LE_UINT32 Signature;
+    LE_UINT32 Type;
+    LE_UINT32 CodeOffset;
+    LE_UINT32 CodeSize;
+    LE_UINT32 SignatureSize; // In the header of a loader it is the offset of the signature
 } ITE_CODE_HEADER;
 
 // Older firmware doesn't state its size. The controller maps its code in banks of this size

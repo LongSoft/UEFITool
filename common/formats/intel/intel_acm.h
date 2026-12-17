@@ -64,28 +64,28 @@ enum AcmMessage {
 // and the signature follow it, each of KeySize, with the exponent between them in version 0.0, then the XMSS key
 // and signature in versions 4.0 and 5.4. All sizes count dwords
 typedef struct INTEL_ACM_HEADER_ {
-    UINT16 ModuleType;
-    UINT16 ModuleSubtype;
-    UINT32 HeaderSize;
-    UINT32 HeaderVersion;
-    UINT16 ChipsetId;
-    UINT16 Flags;
-    UINT32 ModuleVendor;
+    LE_UINT16 ModuleType;
+    LE_UINT16 ModuleSubtype;
+    LE_UINT32 HeaderSize;
+    LE_UINT32 HeaderVersion;
+    LE_UINT16 ChipsetId;
+    LE_UINT16 Flags;
+    LE_UINT32 ModuleVendor;
     UINT8 DateDay;   // BCD
     UINT8 DateMonth; // BCD
-    UINT16 DateYear; // BCD
-    UINT32 ModuleSize;
-    UINT16 AcmSvn;
-    UINT16 SeSvn;
-    UINT32 CodeControlFlags;
-    UINT32 ErrorEntryPoint;
-    UINT32 GdtMax;
-    UINT32 GdtBase;
-    UINT32 SegmentSel;
-    UINT32 EntryPoint;
+    LE_UINT16 DateYear; // BCD
+    LE_UINT32 ModuleSize;
+    LE_UINT16 AcmSvn;
+    LE_UINT16 SeSvn;
+    LE_UINT32 CodeControlFlags;
+    LE_UINT32 ErrorEntryPoint;
+    LE_UINT32 GdtMax;
+    LE_UINT32 GdtBase;
+    LE_UINT32 SegmentSel;
+    LE_UINT32 EntryPoint;
     UINT8 Reserved[64];
-    UINT32 KeySize;
-    UINT32 ScratchSpaceSize;
+    LE_UINT32 KeySize;
+    LE_UINT32 ScratchSpaceSize;
 } INTEL_ACM_HEADER;
 
 // The key and the signature of XMSS-SHA2_16_256, which also follow the RSA signature of some CSE manifests. Each
@@ -96,7 +96,7 @@ typedef struct INTEL_ACM_HEADER_ {
 typedef struct INTEL_ACM_XMSS_ {
     UINT8 Root[32];
     UINT8 Seed[32];
-    UINT32 SignatureIndex;
+    LE_UINT32 SignatureIndex;
     UINT8 Randomizer[32];
     UINT8 WotsSignature[INTEL_ACM_XMSS_CHAINS][32];
     UINT8 AuthenticationPath[INTEL_ACM_XMSS_LEVELS][32];
@@ -113,37 +113,37 @@ typedef struct INTEL_ACM_INFO_TABLE_ {
     UINT8 Uuid[16];
     UINT8 ChipsetAcmType;
     UINT8 Version;
-    UINT16 Length;
-    UINT32 ChipsetListOffset;
-    UINT32 OsSinitDataVersion;
-    UINT32 MinMleHeaderVersion;
-    UINT32 Capabilities;
+    LE_UINT16 Length;
+    LE_UINT32 ChipsetListOffset;
+    LE_UINT32 OsSinitDataVersion;
+    LE_UINT32 MinMleHeaderVersion;
+    LE_UINT32 Capabilities;
     UINT8 AcmVersion;
     UINT8 AcmRevision[3];
-    UINT32 ProcessorListOffset;
-    UINT32 TpmListOffset;
+    LE_UINT32 ProcessorListOffset;
+    LE_UINT32 TpmListOffset;
 } INTEL_ACM_INFO_TABLE;
 
 // The lists of chipsets and of processors start with their number of entries, as a UINT32
 typedef struct INTEL_ACM_CHIPSET_ {
-    UINT32 Flags;
-    UINT16 VendorId;
-    UINT16 DeviceId;
-    UINT16 RevisionId;
+    LE_UINT32 Flags;
+    LE_UINT16 VendorId;
+    LE_UINT16 DeviceId;
+    LE_UINT16 RevisionId;
     UINT8 Reserved[6];
 } INTEL_ACM_CHIPSET;
 
 typedef struct INTEL_ACM_PROCESSOR_ {
-    UINT32 Fms;
-    UINT32 FmsMask;
-    UINT64 PlatformId;
-    UINT64 PlatformMask;
+    LE_UINT32 Fms;
+    LE_UINT32 FmsMask;
+    LE_UINT64 PlatformId;
+    LE_UINT64 PlatformMask;
 } INTEL_ACM_PROCESSOR;
 
 // The TPM algorithms follow it, as a UINT16 each
 typedef struct INTEL_ACM_TPM_LIST_ {
-    UINT32 Capabilities;
-    UINT16 Count;
+    LE_UINT32 Capabilities;
+    LE_UINT16 Count;
 } INTEL_ACM_TPM_LIST;
 
 // Restore previous packing rules

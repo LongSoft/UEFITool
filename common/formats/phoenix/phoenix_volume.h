@@ -40,47 +40,47 @@ typedef struct PHOENIX_FILE_HEADER_ {
 // The contents of the file "volumedir.bin2": a list of the ranges of the flash, which ends at 4 GB
 #define PHOENIX_DIRECTORY_REVISION 1
 typedef struct PHOENIX_DIRECTORY_HEADER_ {
-    UINT16 Revision;
-    UINT16 HeaderSize;
-    UINT32 Size; // Of the header and the entries
+    LE_UINT16 Revision;
+    LE_UINT16 HeaderSize;
+    LE_UINT32 Size; // Of the header and the entries
 } PHOENIX_DIRECTORY_HEADER;
 
 typedef struct PHOENIX_DIRECTORY_ENTRY_ {
     EFI_GUID Guid;
-    UINT32 Address;
-    UINT32 Size;
+    LE_UINT32 Address;
+    LE_UINT32 Size;
 } PHOENIX_DIRECTORY_ENTRY;
 
 // A section that names the file with the code of a module, which runs from the flash
 typedef struct PHOENIX_CODE_REFERENCE_SECTION_ {
     EFI_GUID File;
-    UINT32 Address;
-    UINT16 Unknown;
+    LE_UINT32 Address;
+    LE_UINT16 Unknown;
 } PHOENIX_CODE_REFERENCE_SECTION;
 
 // A range with variables starts with the vendor GUIDs of them all, behind the 16-bit size of that list with the
 // size field. Their 16-bit number follows, then the variables, and one byte that makes the range add up to 0
 typedef struct PHOENIX_VARIABLE_HEADER_ {
-    UINT16 Size;      // Of the variable with this header
+    LE_UINT16 Size;   // Of the variable with this header
     UINT8 Unknown;    // 1
     UINT8 DataOffset; // In the variable. Its name, in UCS-2 with a final zero, is in front of the data
     UINT8 Guid;       // Number of the vendor GUID in the list, from 1
-    UINT32 Attributes;
+    LE_UINT32 Attributes;
     UINT8 Checksum; // Makes the variable add up to 0
 } PHOENIX_VARIABLE_HEADER;
 
 // A range with named blocks of data starts with their directory
 #define PHOENIX_BLOCKS_SIGNATURE 0x4950414E // NAPI
 typedef struct PHOENIX_BLOCKS_HEADER_ {
-    UINT32 Signature;
-    UINT16 Size;    // Of the header and the entries
+    LE_UINT32 Signature;
+    LE_UINT16 Size; // Of the header and the entries
     UINT8 Checksum; // Makes them add up to 0
 } PHOENIX_BLOCKS_HEADER;
 
 typedef struct PHOENIX_BLOCK_ENTRY_ {
     char Name[4];
-    UINT16 Offset; // In the range
-    UINT16 Size;
+    LE_UINT16 Offset; // In the range
+    LE_UINT16 Size;
 } PHOENIX_BLOCK_ENTRY;
 
 // Restore previous packing rules

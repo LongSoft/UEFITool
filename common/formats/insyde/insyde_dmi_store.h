@@ -37,7 +37,7 @@ typedef struct INSYDE_DMI_RECORD_ {
     UINT8 StructureType;
     UINT8 FieldOffset;
     UINT8 State;
-    UINT16 Size; // With this header
+    LE_UINT16 Size; // With this header
 } INSYDE_DMI_RECORD;
 
 // Restore previous packing rules

@@ -39,8 +39,8 @@ enum FdcMessage {
 
 // The store holds the header of the NVRAM volume its settings belong to, and isn't that volume
 typedef struct INSYDE_FDC_STORE_HEADER_ {
-    UINT32 Signature;
-    UINT32 Size; // Of the store, with this header
+    LE_UINT32 Signature;
+    LE_UINT32 Size; // Of the store, with this header
     EFI_FIRMWARE_VOLUME_HEADER VolumeHeader;
     EFI_FV_BLOCK_MAP_ENTRY FvBlockMap[2];
 } INSYDE_FDC_STORE_HEADER;

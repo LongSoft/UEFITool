@@ -39,23 +39,23 @@ struct ParserContext;
 // The known fields of the header of a PSP file. The signed size counts from the end of the header
 typedef struct AMD_PSP_FILE_HEADER_ {
     UINT8 Unknown[16];
-    UINT32 Signature;
-    UINT32 SignedSize;
+    LE_UINT32 Signature;
+    LE_UINT32 SignedSize;
     UINT8 Unknown2[24];
-    UINT32 Signed;
-    UINT32 SignatureType;
+    LE_UINT32 Signed;
+    LE_UINT32 SignatureType;
     UINT8 KeyId[16];
-    UINT32 Compressed;
-    UINT32 Unknown3;
-    UINT32 UncompressedSize;
+    LE_UINT32 Compressed;
+    LE_UINT32 Unknown3;
+    LE_UINT32 UncompressedSize;
     UINT8 Unknown4[24];
-    UINT32 SizeInFlash;
+    LE_UINT32 SizeInFlash;
 } AMD_PSP_FILE_HEADER;
 
 // The header of a compressed BIOS binary, a zlib stream follows it. The rest of it is zeros
 typedef struct AMD_COMPRESSED_BIOS_HEADER_ {
     UINT8 Reserved[20];
-    UINT32 CompressedSize;
+    LE_UINT32 CompressedSize;
     UINT8 Reserved2[232];
 } AMD_COMPRESSED_BIOS_HEADER;
 
@@ -64,8 +64,8 @@ typedef struct AMD_COMPRESSED_BIOS_HEADER_ {
 #define AMD_PSP_FILE_MAX_PARTS 64 // Real tables have up to 24
 
 typedef struct AMD_PSP_FILE_PART_ {
-    UINT32 Number;
-    UINT32 Offset;
+    LE_UINT32 Number;
+    LE_UINT32 Offset;
 } AMD_PSP_FILE_PART;
 
 // Restore previous packing rules

@@ -31,8 +31,8 @@ typedef union {
         UINT8 Header;
         UINT8 File;
     } Checksum;
-    UINT16 TailReference; // Revision 1
-    UINT16 Checksum16;    // Revision 2
+    LE_UINT16 TailReference; // Revision 1
+    LE_UINT16 Checksum16;    // Revision 2
 } EFI_FFS_INTEGRITY_CHECK;
 // File header
 typedef struct EFI_FFS_FILE_HEADER_ {
@@ -52,7 +52,7 @@ typedef struct EFI_FFS_FILE_HEADER2_ {
     UINT8 Attributes;
     UINT8 Size[3]; // Set to 0xFFFFFF or 0x000000
     UINT8 State;
-    UINT64 ExtendedSize;
+    LE_UINT64 ExtendedSize;
 } EFI_FFS_FILE_HEADER2;
 
 // Lenovo large file header
@@ -63,7 +63,7 @@ typedef struct EFI_FFS_FILE_HEADER2_LENOVO_ {
     UINT8 Attributes;
     UINT8 Size[3]; // Set to 0x000000
     UINT8 State;
-    UINT32 ExtendedSize;
+    LE_UINT32 ExtendedSize;
 } EFI_FFS_FILE_HEADER2_LENOVO;
 
 // Standard data checksum, used if FFS_ATTRIB_CHECKSUM is clear

@@ -54,12 +54,17 @@ enum FitMessage {
 
 // https://cdrdv2-public.intel.com/599500/Firmware-Interface-Table-BIOS-Specification-r1p4.pdf
 typedef struct INTEL_FIT_ENTRY_ {
-    UINT64 Address;   // Of the component
-    UINT32 Size : 24; // Of the component, which many entries leave out. The header's counts the entries
-    UINT32 Reserved : 8;
-    UINT16 Version;          // Minor in the lower byte, major in the upper one
-    UINT8 Type : 7;          // One of INTEL_FIT_TYPE_*
-    UINT8 ChecksumValid : 1; // The checksum counts only if this is set
+    LE_UINT64 Address; // Of the component
+    union {
+        LittleEndianBits<UINT32, 0, 24>
+            Size; // Of the component, which many entries leave out. The header's counts the entries
+        LittleEndianBits<UINT32, 24, 8> Reserved;
+    };
+    LE_UINT16 Version; // Minor in the lower byte, major in the upper one
+    union {
+        LittleEndianBits<UINT8, 0, 7> Type;          // One of INTEL_FIT_TYPE_*
+        LittleEndianBits<UINT8, 7, 1> ChecksumValid; // The checksum counts only if this is set
+    };
     UINT8 Checksum; // All bytes of the component and this one add up to zero. The header's is of the table
 } INTEL_FIT_ENTRY;
 
@@ -108,11 +113,11 @@ typedef struct INTEL_FIT_ENTRY_ {
 // index register
 #define INTEL_FIT_POLICY_VERSION_INDEX_IO 0
 typedef struct INTEL_FIT_INDEX_IO_ADDRESS_ {
-    UINT16 IndexRegisterAddress;
-    UINT16 DataRegisterAddress;
+    LE_UINT16 IndexRegisterAddress;
+    LE_UINT16 DataRegisterAddress;
     UINT8 AccessWidthInBytes;
     UINT8 BitPosition;
-    UINT16 Index;
+    LE_UINT16 Index;
 } INTEL_FIT_INDEX_IO_ADDRESS;
 
 // Restore previous packing rules

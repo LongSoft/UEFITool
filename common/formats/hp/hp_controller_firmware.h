@@ -30,24 +30,24 @@ struct RawAreaSearch;
 
 // The loader of the newest type stands in front of the signed block it starts, and has no signature itself
 typedef struct HP_CONTROLLER_LOADER_HEADER_ {
-    UINT32 Signature;
-    UINT32 Type;
-    UINT32 Unknown[2];
-    UINT32 LoadAddress;
-    UINT32 EntryPoint;
-    UINT32 CodeSize;
-    UINT32 Unknown2[9];
+    LE_UINT32 Signature;
+    LE_UINT32 Type;
+    LE_UINT32 Unknown[2];
+    LE_UINT32 LoadAddress;
+    LE_UINT32 EntryPoint;
+    LE_UINT32 CodeSize;
+    LE_UINT32 Unknown2[9];
 } HP_CONTROLLER_LOADER_HEADER;
 
 // The load table of a signed block. Behind the code follow a small block and data, and the three sizes together
 // with the header's give the size of the whole block
 typedef struct HP_CONTROLLER_LOAD_TABLE_ {
-    UINT32 Version;
-    UINT32 LoadAddress;
-    UINT32 EntryPoint;
-    UINT32 CodeSize;
-    UINT32 SmallBlockSize;
-    UINT32 DataSize;
+    LE_UINT32 Version;
+    LE_UINT32 LoadAddress;
+    LE_UINT32 EntryPoint;
+    LE_UINT32 CodeSize;
+    LE_UINT32 SmallBlockSize;
+    LE_UINT32 DataSize;
 } HP_CONTROLLER_LOAD_TABLE;
 
 // Four HSS public keys (RFC 8554) stand in the header of the newest type, and two HSS signatures, each made with
@@ -68,15 +68,15 @@ typedef struct HP_CONTROLLER_LOAD_TABLE_ {
 #define HP_CONTROLLER_PARTS_MAX_COUNT 64
 
 typedef struct HP_CONTROLLER_PARTS_HEADER_ {
-    UINT32 Signature;
-    UINT32 Count;
+    LE_UINT32 Signature;
+    LE_UINT32 Count;
 } HP_CONTROLLER_PARTS_HEADER;
 
 // Each part starts with its own header, and the offset counts from the start of the parts
 typedef struct HP_CONTROLLER_PART_HEADER_ {
-    UINT32 Tag;
-    UINT32 Offset;
-    UINT32 Size;
+    LE_UINT32 Tag;
+    LE_UINT32 Offset;
+    LE_UINT32 Size;
 } HP_CONTROLLER_PART_HEADER;
 
 // Restore previous packing rules

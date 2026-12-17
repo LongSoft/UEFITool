@@ -81,6 +81,9 @@ The engine is in `common/`. It builds with Qt types (`QByteArray`, `QString`) or
 - **Reading image bytes:** read structures through `ByteReader` (`common/bytereader.h`), which checks the
   range, instead of casting pointers into the data. Structures read from images are packed, because image
   data has no alignment; `readUnaligned` is for plain integers.
+- **Byte order:** images are little-endian, and the host may be big-endian. In a structure read from an
+  image, a field of two bytes or more has an `LE_` type (`LE_UINT32`), and the bits of an integer are
+  `LittleEndianBits` in a union (`common/littleendian.h`).
 - **Casts:** write pointer casts as `reinterpret_cast` or `static_cast`, so a search finds them.
 - **Line length:** new code at most 115 columns. Comments are 2 to 4 lines and explain why.
 - **Layout:** `.clang-format` holds the style. Format the lines you change with `git clang-format` (the

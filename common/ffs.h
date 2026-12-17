@@ -36,9 +36,9 @@ extern UINT32 uint24ToUint32(const UINT8* ffsSize);
 #define WIN_CERT_TYPE_EFI_GUID 0x0EF1
 
 typedef struct WIN_CERTIFICATE_ {
-    UINT32 Length;
-    UINT16 Revision;
-    UINT16 CertificateType;
+    LE_UINT32 Length;
+    LE_UINT16 Revision;
+    LE_UINT16 CertificateType;
     //UINT8 CertData[];
 } WIN_CERTIFICATE;
 
@@ -70,11 +70,11 @@ extern const UByteArray EFI_HASH_ALGORITHM_SHA256_GUID; // 51AA59DE-FDF2-4EA3-BC
 typedef struct X86_RESET_VECTOR_DATA_ {
     UINT8 ApEntryVector[8]; // Base: 0xffffffd0
     UINT8 Reserved0[8];
-    UINT32 PeiCoreEntryPoint; // Base: 0xffffffe0
+    LE_UINT32 PeiCoreEntryPoint; // Base: 0xffffffe0
     UINT8 Reserved1[12];
     UINT8 ResetVector[8];     // Base: 0xfffffff0
-    UINT32 ApStartupSegment;  // Base: 0xfffffff8
-    UINT32 BootFvBaseAddress; // Base: 0xfffffffc
+    LE_UINT32 ApStartupSegment;  // Base: 0xfffffff8
+    LE_UINT32 BootFvBaseAddress; // Base: 0xfffffffc
 } X86_RESET_VECTOR_DATA;
 
 // The instructions the reset vector starts with

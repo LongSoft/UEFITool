@@ -37,17 +37,17 @@ struct ParserContext;
 // The embedded firmware structure, where the PSP starts. The SPI settings of each processor family lie in its
 // reserved fields, from AMD_EFS_SPI_SETTINGS_OFFSET on
 typedef struct AMD_EMBEDDED_FIRMWARE_ {
-    UINT32 Signature;        // 0x55AA55AA
-    UINT32 IMC_Firmware;     // Pointer to IMC blob
-    UINT32 GEC_Firmware;     // Pointer to GEC blob
-    UINT32 xHCI_Firmware;    // Pointer to xHCI blob
-    UINT32 PSP_Directory;    // Use NewPSP_Directory when 0 or erased
-    UINT32 NewPSP_Directory; // Could be upper 32-bit of PSP_Directory
-    UINT32 BIOS0_Entry;      // Unused?
-    UINT32 BIOS1_Entry;      // Used by EFS1.0
+    LE_UINT32 Signature;        // 0x55AA55AA
+    LE_UINT32 IMC_Firmware;     // Pointer to IMC blob
+    LE_UINT32 GEC_Firmware;     // Pointer to GEC blob
+    LE_UINT32 xHCI_Firmware;    // Pointer to xHCI blob
+    LE_UINT32 PSP_Directory;    // Use NewPSP_Directory when 0 or erased
+    LE_UINT32 NewPSP_Directory; // Could be upper 32-bit of PSP_Directory
+    LE_UINT32 BIOS0_Entry;      // Unused?
+    LE_UINT32 BIOS1_Entry;      // Used by EFS1.0
     // Might be a BIOS directory or Combo directory table
-    UINT32 BIOS2_Entry;    // Unused?
-    UINT32 EFS_Generation; // only used after RAVEN/PICASSO
+    LE_UINT32 BIOS2_Entry;    // Unused?
+    LE_UINT32 EFS_Generation; // only used after RAVEN/PICASSO
     // EFS 1.0
     //  PLATFORM_CARRIZO      15h (60-6fh)  10220B00h
     //  PLATFORM_STONEYRIDGE  15h (60-6fh)  10220B00h
@@ -62,11 +62,11 @@ typedef struct AMD_EMBEDDED_FIRMWARE_ {
     //  PLATFORM_GLINDA       17h
     //  PLATFORM_GENOA        19h           BC0C0111h
     //  PLATFORM_FAEGAN       19h           BC0E1000h
-    UINT32 BIOS3_Entry; // only used when not using A/B recovery
+    LE_UINT32 BIOS3_Entry; // only used when not using A/B recovery
     // Might be a BIOS directory or Combo directory table
-    UINT32 BackupPSP_Directory;
-    UINT32 Promontory_Firmware;
-    UINT32 Reserved_1[7];
+    LE_UINT32 BackupPSP_Directory;
+    LE_UINT32 Promontory_Firmware;
+    LE_UINT32 Reserved_1[7];
 } AMD_EMBEDDED_FIRMWARE;
 
 // Restore previous packing rules

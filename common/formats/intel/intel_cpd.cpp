@@ -390,7 +390,7 @@ USTATUS parseCpdRegion(ParserContext & context, const UByteArray & region, const
             // No need to parse further, all metadata partitions are parsed
             break;
         }
-        if (region.size() <= partitions[i].ptEntry.Offset.Offset) {
+        if ((UINT64)region.size() <= partitions[i].ptEntry.Offset.Offset) {
             break;
         }
 

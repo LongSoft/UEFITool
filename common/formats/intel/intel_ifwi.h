@@ -31,8 +31,8 @@ struct ParserContext;
 
 // IFWI
 typedef struct IFWI_HEADER_ENTRY_ {
-    UINT32 Offset;
-    UINT32 Size;
+    LE_UINT32 Offset;
+    LE_UINT32 Size;
 } IFWI_HEADER_ENTRY;
 
 // IFWI 1.6 (ME), 2.0 (BIOS)
@@ -40,16 +40,16 @@ typedef struct IFWI_16_LAYOUT_HEADER_ {
     UINT8 RomBypassVector[16];
     IFWI_HEADER_ENTRY DataPartition;
     IFWI_HEADER_ENTRY BootPartition[IFWI_BOOT_PARTITIONS];
-    UINT64 Checksum;
+    LE_UINT64 Checksum;
 } IFWI_16_LAYOUT_HEADER;
 
 // IFWI 1.7 (ME)
 typedef struct IFWI_17_LAYOUT_HEADER_ {
     UINT8 RomBypassVector[16];
-    UINT16 HeaderSize;
+    LE_UINT16 HeaderSize;
     UINT8 Flags;
     UINT8 Reserved;
-    UINT32 Checksum;
+    LE_UINT32 Checksum;
     IFWI_HEADER_ENTRY DataPartition;
     IFWI_HEADER_ENTRY BootPartition[IFWI_BOOT_PARTITIONS];
     IFWI_HEADER_ENTRY TempPage;

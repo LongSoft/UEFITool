@@ -40,11 +40,11 @@ enum BootGuardMessage {
 #define INTEL_BOOT_GUARD_MANIFEST_VERSION_2 0x20
 
 typedef struct INTEL_BOOT_GUARD_MANIFEST_HEADER_ {
-    UINT64 Signature;
+    LE_UINT64 Signature;
     UINT8 Version;
     UINT8 HeaderSpecific;
-    UINT16 TotalSize;          // 0 in a Key Manifest, the size of the header in a Boot Policy
-    UINT16 KeySignatureOffset; // From the start of the manifest
+    LE_UINT16 TotalSize;          // 0 in a Key Manifest, the size of the header in a Boot Policy
+    LE_UINT16 KeySignatureOffset; // From the start of the manifest
 } INTEL_BOOT_GUARD_MANIFEST_HEADER;
 
 // Restore previous packing rules

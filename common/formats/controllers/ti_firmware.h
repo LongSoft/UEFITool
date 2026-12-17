@@ -33,12 +33,12 @@ struct RawAreaSearch;
 #define TI_FIRMWARE_MAX_CODE_SIZE   0x100000
 
 typedef struct TI_FIRMWARE_HEADER_ {
-    UINT32 Signature;
-    UINT32 Signature2;
-    UINT32 CodeOffset;
-    UINT32 CodeSize;
-    UINT32 Unknown[9];
-    UINT32 Version;
+    LE_UINT32 Signature;
+    LE_UINT32 Signature2;
+    LE_UINT32 CodeOffset;
+    LE_UINT32 CodeSize;
+    LE_UINT32 Unknown[9];
+    LE_UINT32 Version;
 } TI_FIRMWARE_HEADER;
 
 // For newer controllers it is a chain of blocks, the last of which is the configuration
@@ -46,15 +46,15 @@ typedef struct TI_FIRMWARE_HEADER_ {
 #define TI_MAX_BLOCKS      64 // Real firmware has 11 and the configuration
 
 typedef struct TI_BLOCK_HEADER_ {
-    UINT16 Number;
-    UINT16 Size;
-    UINT16 Timeout;
-    UINT16 Address;
+    LE_UINT16 Number;
+    LE_UINT16 Size;
+    LE_UINT16 Timeout;
+    LE_UINT16 Address;
 } TI_BLOCK_HEADER;
 
 // The first block of a chain. Its number is how many blocks of data follow, and the hash covers the rest of it
 typedef struct TI_CHAIN_HEADER_ {
-    UINT32 Signature;
+    LE_UINT32 Signature;
     TI_BLOCK_HEADER Block;
     UINT8 Hash[SHA256_HASH_SIZE];
 } TI_CHAIN_HEADER;
@@ -64,17 +64,17 @@ typedef struct TI_CHAIN_HEADER_ {
 #define TI_CONFIGURATION_SIZE      0x800
 
 typedef struct TI_CONFIGURATION_ {
-    UINT32 Zero;
+    LE_UINT32 Zero;
     UINT8 Hash[SHA256_HASH_SIZE];
-    UINT32 Signature;
-    UINT16 Unknown;
-    UINT16 UsbVendorId;
-    UINT16 UsbProductId;
+    LE_UINT32 Signature;
+    LE_UINT16 Unknown;
+    LE_UINT16 UsbVendorId;
+    LE_UINT16 UsbProductId;
 } TI_CONFIGURATION;
 
 // A configuration also comes alone, with the signature once more in front and a hash of the whole block behind it
 typedef struct TI_CONFIGURATION_HEADER_ {
-    UINT32 Signature;
+    LE_UINT32 Signature;
     TI_BLOCK_HEADER Block;
     TI_CONFIGURATION Configuration;
 } TI_CONFIGURATION_HEADER;

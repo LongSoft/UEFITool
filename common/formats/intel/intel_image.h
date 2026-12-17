@@ -33,8 +33,10 @@ typedef struct GBE_MAC_ADDRESS_ {
 #define GBE_VERSION_OFFSET 10
 
 typedef struct GBE_VERSION_ {
-    UINT8 id : 4;
-    UINT8 minor : 4;
+    union {
+        LittleEndianBits<UINT8, 0, 4> id;
+        LittleEndianBits<UINT8, 4, 4> minor;
+    };
     UINT8 major;
 } GBE_VERSION;
 

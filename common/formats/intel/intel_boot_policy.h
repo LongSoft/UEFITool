@@ -55,14 +55,14 @@ enum BootPolicyMessage {
 #define INTEL_BOOT_POLICY_MAX_ELEMENTS 8
 
 typedef struct INTEL_BOOT_POLICY_V1_HEADER_ {
-    UINT64 Signature;
+    LE_UINT64 Signature;
     UINT8 Version;
     UINT8 Reserved0;
     UINT8 BpmRevision;
     UINT8 BpSvn;
     UINT8 AcmSvn;
     UINT8 Reserved1;
-    UINT16 NemDataSize;
+    LE_UINT16 NemDataSize;
 } INTEL_BOOT_POLICY_V1_HEADER;
 
 typedef struct INTEL_BOOT_POLICY_V2_HEADER_ {
@@ -71,39 +71,39 @@ typedef struct INTEL_BOOT_POLICY_V2_HEADER_ {
     UINT8 BpSvn;
     UINT8 AcmSvn;
     UINT8 Reserved;
-    UINT16 NemDataSize;
+    LE_UINT16 NemDataSize;
 } INTEL_BOOT_POLICY_V2_HEADER;
 
 // Version 1 says nowhere how large an element is, only what is in it tells
 typedef struct INTEL_BOOT_POLICY_V1_ELEMENT_HEADER_ {
-    UINT64 Signature;
+    LE_UINT64 Signature;
     UINT8 Version;
 } INTEL_BOOT_POLICY_V1_ELEMENT_HEADER;
 
 // The size of a PMSG element can be 0. It is this header only
 typedef struct INTEL_BOOT_POLICY_V2_ELEMENT_HEADER_ {
-    UINT64 Signature;
+    LE_UINT64 Signature;
     UINT8 Version;
     UINT8 HeaderSpecific;
-    UINT16 TotalSize;
+    LE_UINT16 TotalSize;
 } INTEL_BOOT_POLICY_V2_ELEMENT_HEADER;
 
 // A hash follows it. In version 1 it has room for 32 bytes, however many of them the size states
 typedef struct INTEL_BOOT_POLICY_HASH_HEADER_ {
-    UINT16 HashAlgorithm;
-    UINT16 HashSize;
+    LE_UINT16 HashAlgorithm;
+    LE_UINT16 HashSize;
 } INTEL_BOOT_POLICY_HASH_HEADER;
 #define INTEL_BOOT_POLICY_V1_HASH_SIZE 32
 
 // What both versions of an IBBS element have in common. The processor protects the two ranges against DMA
 typedef struct INTEL_BOOT_POLICY_IBB_SETTINGS_ {
-    UINT32 Flags;
-    UINT64 MchBar;
-    UINT64 VtdBar;
-    UINT32 DmaProtectionBase0;
-    UINT32 DmaProtectionLimit0;
-    UINT64 DmaProtectionBase1;
-    UINT64 DmaProtectionLimit1;
+    LE_UINT32 Flags;
+    LE_UINT64 MchBar;
+    LE_UINT64 VtdBar;
+    LE_UINT32 DmaProtectionBase0;
+    LE_UINT32 DmaProtectionLimit0;
+    LE_UINT64 DmaProtectionBase1;
+    LE_UINT64 DmaProtectionLimit1;
 } INTEL_BOOT_POLICY_IBB_SETTINGS;
 
 // An IBBS element of version 1, and its segments follow
@@ -113,7 +113,7 @@ typedef struct INTEL_BOOT_POLICY_V1_IBBS_ {
     INTEL_BOOT_POLICY_IBB_SETTINGS Settings;
     INTEL_BOOT_POLICY_HASH_HEADER PostIbbHash;
     UINT8 PostIbbHashData[INTEL_BOOT_POLICY_V1_HASH_SIZE];
-    UINT32 EntryPoint;
+    LE_UINT32 EntryPoint;
     INTEL_BOOT_POLICY_HASH_HEADER IbbHash;
     UINT8 IbbHashData[INTEL_BOOT_POLICY_V1_HASH_SIZE];
     UINT8 SegmentCount;
@@ -131,9 +131,9 @@ typedef struct INTEL_BOOT_POLICY_V2_IBBS_ {
 } INTEL_BOOT_POLICY_V2_IBBS;
 
 typedef struct INTEL_BOOT_POLICY_V2_IBB_HASHES_ {
-    UINT32 EntryPoint;
-    UINT16 HashesSize;
-    UINT16 HashCount;
+    LE_UINT32 EntryPoint;
+    LE_UINT16 HashesSize;
+    LE_UINT16 HashCount;
 } INTEL_BOOT_POLICY_V2_IBB_HASHES;
 
 typedef struct INTEL_BOOT_POLICY_V2_IBB_SEGMENTS_ {
@@ -142,35 +142,35 @@ typedef struct INTEL_BOOT_POLICY_V2_IBB_SEGMENTS_ {
 } INTEL_BOOT_POLICY_V2_IBB_SEGMENTS;
 
 typedef struct INTEL_BOOT_POLICY_IBB_SEGMENT_ {
-    UINT16 Reserved;
-    UINT16 Flags;
-    UINT32 Address;
-    UINT32 Size;
+    LE_UINT16 Reserved;
+    LE_UINT16 Flags;
+    LE_UINT32 Address;
+    LE_UINT32 Size;
 } INTEL_BOOT_POLICY_IBB_SEGMENT;
 #define INTEL_BOOT_POLICY_IBB_SEGMENT_HASHED 0 // Other segments aren't part of the IBB's hash
 
 // The ranges that Microsoft asks manufacturers to list. It follows the header of the element in version 1, and the
 // header and 2 reserved bytes in version 2
 typedef struct INTEL_BOOT_POLICY_PMDA_ {
-    UINT16 TotalSize;
-    UINT32 Version;
-    UINT32 EntryCount;
+    LE_UINT16 TotalSize;
+    LE_UINT32 Version;
+    LE_UINT32 EntryCount;
 } INTEL_BOOT_POLICY_PMDA;
 #define INTEL_BOOT_POLICY_PMDA_V1 1 // The hash is a bare SHA-256 one, only in policies of version 1
 #define INTEL_BOOT_POLICY_PMDA_V2 2 // The hash has a header
 #define INTEL_BOOT_POLICY_PMDA_V3 3 // The entries have tags, only in policies of version 2
 
 typedef struct INTEL_BOOT_POLICY_PMDA_ENTRY_ {
-    UINT32 Address;
-    UINT32 Size;
+    LE_UINT32 Address;
+    LE_UINT32 Size;
 } INTEL_BOOT_POLICY_PMDA_ENTRY;
 
 typedef struct INTEL_BOOT_POLICY_PMDA_ENTRY_V3_ {
     UINT8 Tag[4];
-    UINT32 Address;
-    UINT32 Size;
-    UINT16 EntrySize;
-    UINT16 Version;
+    LE_UINT32 Address;
+    LE_UINT32 Size;
+    LE_UINT16 EntrySize;
+    LE_UINT16 Version;
 } INTEL_BOOT_POLICY_PMDA_ENTRY_V3;
 
 // An address or a size that isn't set

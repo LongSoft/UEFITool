@@ -45,12 +45,12 @@ enum VssMessage {
 
 // Variable store header
 typedef struct VSS_VARIABLE_STORE_HEADER_ {
-    UINT32 Signature; // Signature
-    UINT32 Size;      // Size of variable store, including store header, or FFFFFFFFh when it was never written
+    LE_UINT32 Signature; // Signature
+    LE_UINT32 Size;      // Size of variable store, including store header, or FFFFFFFFh when it was never written
     UINT8 Format;     // Store format state
     UINT8 State;      // Store health state
-    UINT16 Reserved;  // Used in Apple $SVS varstores
-    UINT32 Reserved1; // Reserved
+    LE_UINT16 Reserved;  // Used in Apple $SVS varstores
+    LE_UINT32 Reserved1; // Reserved
 } VSS_VARIABLE_STORE_HEADER;
 
 // Variable start marker, the bytes AA 55 in the image
@@ -58,48 +58,48 @@ typedef struct VSS_VARIABLE_STORE_HEADER_ {
 
 // Normal variable header
 typedef struct VSS_VARIABLE_HEADER_ {
-    UINT16 StartId; // Variable start marker AA55
+    LE_UINT16 StartId; // Variable start marker AA55
     UINT8 State;    // Variable state
     UINT8 Reserved;
-    UINT32 Attributes;   // Variable attributes
-    UINT32 NameSize;     // Size of variable name, stored as null-terminated UCS2 string
-    UINT32 DataSize;     // Size of variable data without header and name
+    LE_UINT32 Attributes; // Variable attributes
+    LE_UINT32 NameSize;   // Size of variable name, stored as null-terminated UCS2 string
+    LE_UINT32 DataSize;   // Size of variable data without header and name
     EFI_GUID VendorGuid; // Variable vendor GUID
 } VSS_VARIABLE_HEADER;
 
 // Intel variable header
 typedef struct VSS_INTEL_VARIABLE_HEADER_ {
-    UINT16 StartId; // Variable start marker AA55
+    LE_UINT16 StartId; // Variable start marker AA55
     UINT8 State;    // Variable state
     UINT8 Reserved;
-    UINT32 Attributes;   // Variable attributes
-    UINT32 TotalSize;    // Size of variable including header
+    LE_UINT32 Attributes; // Variable attributes
+    LE_UINT32 TotalSize;  // Size of variable including header
     EFI_GUID VendorGuid; // Variable vendor GUID
 } VSS_INTEL_VARIABLE_HEADER;
 
 // Apple variation of normal variable header, with one new field
 typedef struct VSS_APPLE_VARIABLE_HEADER_ {
-    UINT16 StartId; // Variable start marker AA55
+    LE_UINT16 StartId; // Variable start marker AA55
     UINT8 State;    // Variable state
     UINT8 Reserved;
-    UINT32 Attributes;   // Variable attributes
-    UINT32 NameSize;     // Size of variable name, stored as null-terminated UCS2 string
-    UINT32 DataSize;     // Size of variable data without header and name
+    LE_UINT32 Attributes; // Variable attributes
+    LE_UINT32 NameSize;   // Size of variable name, stored as null-terminated UCS2 string
+    LE_UINT32 DataSize;   // Size of variable data without header and name
     EFI_GUID VendorGuid; // Variable vendor GUID
-    UINT32 DataCrc32;    // CRC32 of the data
+    LE_UINT32 DataCrc32; // CRC32 of the data
 } VSS_APPLE_VARIABLE_HEADER;
 
 // Authenticated variable header, used for SecureBoot vars
 typedef struct VSS_AUTH_VARIABLE_HEADER_ {
-    UINT16 StartId; // Variable start marker AA55
+    LE_UINT16 StartId; // Variable start marker AA55
     UINT8 State;    // Variable state
     UINT8 Reserved;
-    UINT32 Attributes;       // Variable attributes
-    UINT64 MonotonicCounter; // Monotonic counter against replay attack
+    LE_UINT32 Attributes;       // Variable attributes
+    LE_UINT64 MonotonicCounter; // Monotonic counter against replay attack
     EFI_TIME Timestamp;      // Time stamp against replay attack
-    UINT32 PubKeyIndex;      // Index in PubKey database
-    UINT32 NameSize;         // Size of variable name, stored as null-terminated UCS2 string
-    UINT32 DataSize;         // Size of variable data without header and name
+    LE_UINT32 PubKeyIndex;   // Index in PubKey database
+    LE_UINT32 NameSize;      // Size of variable name, stored as null-terminated UCS2 string
+    LE_UINT32 DataSize;      // Size of variable data without header and name
     EFI_GUID VendorGuid;     // Variable vendor GUID
 } VSS_AUTH_VARIABLE_HEADER;
 
@@ -132,11 +132,11 @@ extern const UByteArray NVRAM_FDC_STORE_GUID;                  // DDCF3616-3275-
 // Variable store header
 typedef struct VSS2_VARIABLE_STORE_HEADER_ {
     EFI_GUID Signature; // VSS2 Store Guid
-    UINT32 Size;        // Size of variable store, including store header
+    LE_UINT32 Size;     // Size of variable store, including store header
     UINT8 Format;       // Store format state
     UINT8 State;        // Store health state
-    UINT16 Reserved;
-    UINT32 Reserved1;
+    LE_UINT16 Reserved;
+    LE_UINT32 Reserved1;
 } VSS2_VARIABLE_STORE_HEADER;
 
 // VSS and VSS2 stores with default settings can end in this block behind the last variable. The upper half of the
@@ -145,9 +145,9 @@ typedef struct VSS2_VARIABLE_STORE_HEADER_ {
 #define NVRAM_VSS_TRAILER_SIGNATURE 0x53564524 // $EVS
 
 typedef struct VSS_STORE_TRAILER_ {
-    UINT32 Signature;
-    UINT16 Size;
-    UINT64 SkuId; // Of the board the settings are for
+    LE_UINT32 Signature;
+    LE_UINT16 Size;
+    LE_UINT64 SkuId; // Of the board the settings are for
 } VSS_STORE_TRAILER;
 
 // Restore previous packing rules

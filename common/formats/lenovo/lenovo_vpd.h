@@ -30,7 +30,7 @@ struct RawAreaSearch;
 #define LENOVO_VPD_SIZE      0x200
 
 typedef struct LENOVO_VPD_ {
-    UINT32 Signature;
+    LE_UINT32 Signature;
     char Text[9];
     char BiosId[8];
     UINT8 Unknown[5];

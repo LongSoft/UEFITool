@@ -472,7 +472,7 @@ static void cpdExtensionInfo(const UINT32 type, const bool inMetadata, const UBy
             UINT32 hashSize = attrHeader.HashSize;
             if (hashSize > sizeof(attrHeader.CompletePartitionHash)) {
                 warning = usprintf("IFWI Partition Manifest hash size is %u, maximum allowed is %u, truncated",
-                                   attrHeader.HashSize, (UINT32)sizeof(attrHeader.CompletePartitionHash));
+                                   (UINT32)attrHeader.HashSize, (UINT32)sizeof(attrHeader.CompletePartitionHash));
                 hashSize = sizeof(attrHeader.CompletePartitionHash);
             }
             info.text("Partition name",
@@ -798,7 +798,7 @@ static UINT32 cpdExtensionEntry(const UINT32 type, const bool inMetadata, const 
             }
             // Extended entries always end in a SHA-384 hash and leave its size zero
             const UINT32 hashSize =
-                (type == CPD_EXT_TYPE_SIGNED_PACKAGE_INFO_EXT) ? SHA384_HASH_SIZE : entry.HashSize;
+                (type == CPD_EXT_TYPE_SIGNED_PACKAGE_INFO_EXT) ? SHA384_HASH_SIZE : (UINT16)entry.HashSize;
             name = cpdNameToUstring(entry.Name, sizeof(entry.Name));
             info.hex("Type", entry.Type);
             info.hex("Hash algorithm", entry.HashAlgorithm);

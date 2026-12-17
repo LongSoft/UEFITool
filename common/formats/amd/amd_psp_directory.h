@@ -233,49 +233,41 @@ typedef enum AMD_BIOS_TYPE_ {
 } AMD_BIOS_TYPE;
 
 // clang-format off
-#define AMD_ADDITIONAL_INFO_V0_DEF \
-    UINT32               \
-        DirSize     : 10,\
-        SpiBlockSize: 4, \
-        BaseAddress : 15,\
-        AddrMode    : 2, \
-        Version     : 1
+#define AMD_ADDITIONAL_INFO_V0_DEF                  \
+    LittleEndianBits<UINT32, 0, 10> DirSize;        \
+    LittleEndianBits<UINT32, 10, 4> SpiBlockSize;   \
+    LittleEndianBits<UINT32, 14, 15> BaseAddress;   \
+    LittleEndianBits<UINT32, 29, 2> AddrMode;       \
+    LittleEndianBits<UINT32, 31, 1> Version
 // clang-format on
 
 // clang-format off
-#define AMD_ADDITIONAL_INFO_V1_DEF \
-    UINT32                \
-        DirSize      : 16,\
-        SpiBlockSize : 4, \
-        DirHeaderSize: 4, \
-        AddrMode     : 2, \
-        Reserved     : 5, \
-        Version      : 1
+#define AMD_ADDITIONAL_INFO_V1_DEF                  \
+    LittleEndianBits<UINT32, 0, 16> DirSize;        \
+    LittleEndianBits<UINT32, 16, 4> SpiBlockSize;   \
+    LittleEndianBits<UINT32, 20, 4> DirHeaderSize;  \
+    LittleEndianBits<UINT32, 24, 2> AddrMode;       \
+    LittleEndianBits<UINT32, 26, 5> Reserved;       \
+    LittleEndianBits<UINT32, 31, 1> Version
 // clang-format on
 
 #define AMD_ADDITIONAL_INFO_DEF                                                                                   \
+    AMD_ADDITIONAL_INFO_V0_DEF;                                                                                   \
     union {                                                                                                       \
-        struct {                                                                                                  \
-            AMD_ADDITIONAL_INFO_V0_DEF;                                                                           \
-        };                                                                                                        \
-        struct {                                                                                                  \
-            AMD_ADDITIONAL_INFO_V1_DEF;                                                                           \
-        } v1;                                                                                                     \
-    }
+        AMD_ADDITIONAL_INFO_V1_DEF;                                                                               \
+    } v1
 
 typedef struct AMD_ADDITIONAL_INFO_ {
     union {
-        UINT32 raw;
-        struct {
-            AMD_ADDITIONAL_INFO_DEF;
-        };
+        LE_UINT32 raw;
+        AMD_ADDITIONAL_INFO_DEF;
     };
 } AMD_ADDITIONAL_INFO;
 
 #define AMD_COMMON_HEADER_DEF                                                                                     \
-    UINT32 Cookie;                                                                                                \
-    UINT32 Checksum;                                                                                              \
-    UINT32 NumEntries
+    LE_UINT32 Cookie;                                                                                             \
+    LE_UINT32 Checksum;                                                                                           \
+    LE_UINT32 NumEntries
 
 // Common part of PSP/BIOS/Combo headers
 typedef struct AMD_COMMON_HEADER_ {
@@ -286,9 +278,7 @@ typedef struct AMD_COMMON_HEADER_ {
     AMD_COMMON_HEADER_DEF;                                                                                        \
     union {                                                                                                       \
         AMD_ADDITIONAL_INFO AdditionalInfo;                                                                       \
-        struct {                                                                                                  \
-            AMD_ADDITIONAL_INFO_DEF;                                                                              \
-        };                                                                                                        \
+        AMD_ADDITIONAL_INFO_DEF;                                                                                  \
     }
 
 // Common part of PSP/BIOS headers
@@ -302,30 +292,26 @@ typedef struct AMD_PSP_DIRECTORY_HEADER_ {
 } AMD_PSP_DIRECTORY_HEADER;
 
 #define AMD_ADDRESS_ADDRESSMODE_DEF                                                                               \
-    UINT64                                                                                                        \
-    Address:                                                                                                      \
-    62, AddrMode : 2
+    LittleEndianBits<UINT64, 0, 62> Address;                                                                      \
+    LittleEndianBits<UINT64, 62, 2> AddrMode
 
 typedef struct AMD_ADDRESS_ADDRESSMODE_ {
     union {
-        UINT64 raw;
-        struct {
-            AMD_ADDRESS_ADDRESSMODE_DEF;
-        };
+        LE_UINT64 raw;
+        AMD_ADDRESS_ADDRESSMODE_DEF;
     };
 } AMD_ADDRESS_ADDRESSMODE;
 
 #define AMD_PSP_DIRECTORY_ENTRY_FLAGS_DEF                                                                         \
-    UINT16                                                                                                        \
-    RomId:                                                                                                        \
-    2, Writable : 1, Instance : 4, Reserved : 9
+    LittleEndianBits<UINT16, 0, 2> RomId;                                                                         \
+    LittleEndianBits<UINT16, 2, 1> Writable;                                                                      \
+    LittleEndianBits<UINT16, 3, 4> Instance;                                                                      \
+    LittleEndianBits<UINT16, 7, 9> Reserved
 
 typedef struct AMD_PSP_DIRECTORY_ENTRY_FLAGS_ {
     union {
-        UINT16 raw;
-        struct {
-            AMD_PSP_DIRECTORY_ENTRY_FLAGS_DEF;
-        };
+        LE_UINT16 raw;
+        AMD_PSP_DIRECTORY_ENTRY_FLAGS_DEF;
     };
 } AMD_PSP_DIRECTORY_ENTRY_FLAGS;
 
@@ -334,31 +320,26 @@ typedef struct AMD_PSP_DIRECTORY_ENTRY_ {
     UINT8 SubProgram;
     union {
         AMD_PSP_DIRECTORY_ENTRY_FLAGS Flags;
-        struct {
-            AMD_PSP_DIRECTORY_ENTRY_FLAGS_DEF;
-        };
+        AMD_PSP_DIRECTORY_ENTRY_FLAGS_DEF;
     };
-    UINT32 Size;
+    LE_UINT32 Size;
     union {
         AMD_ADDRESS_ADDRESSMODE AddressMode;
-        struct {
-            AMD_ADDRESS_ADDRESSMODE_DEF;
-        };
+        AMD_ADDRESS_ADDRESSMODE_DEF;
     };
 } AMD_PSP_DIRECTORY_ENTRY;
-
 // PSP combo directory header
 typedef struct AMD_PSP_COMBO_DIRECTORY_HEADER_ {
     AMD_COMMON_HEADER_DEF; // cookie = 0x50535032
-    UINT32 Lookup;         // 0 - by PSP Id, 1 - by Family Id
-    UINT64 Reserved[2];
+    LE_UINT32 Lookup;      // 0 - by PSP Id, 1 - by Family Id
+    LE_UINT64 Reserved[2];
 } AMD_PSP_COMBO_DIRECTORY_HEADER;
 
 typedef struct AMD_PSP_COMBO_ENTRY_ {
-    UINT32 IdSel; // 0 - Id is PSP Id, 1 - Id is Family Id
-    UINT32 Id;
-    UINT32 L2Address;
-    UINT32 Reserved; // ???
+    LE_UINT32 IdSel; // 0 - Id is PSP Id, 1 - Id is Family Id
+    LE_UINT32 Id;
+    LE_UINT32 L2Address;
+    LE_UINT32 Reserved; // ???
 } AMD_PSP_COMBO_ENTRY;
 
 // BIOS directory header
@@ -367,17 +348,20 @@ typedef struct AMD_BIOS_DIRECTORY_HEADER_ {
 } AMD_BIOS_DIRECTORY_HEADER;
 
 #define AMD_BIOS_DIRECTORY_ENTRY_FLAGS_DEF                                                                        \
-    UINT16                                                                                                        \
-    ResetImage:                                                                                                   \
-    1, CopyImage : 1, ReadOnly : 1, Compressed : 1, Instance : 4, SubProgram : 3, RomId : 2, Writable : 1,        \
-        Reserved : 2
+    LittleEndianBits<UINT16, 0, 1> ResetImage;                                                                    \
+    LittleEndianBits<UINT16, 1, 1> CopyImage;                                                                     \
+    LittleEndianBits<UINT16, 2, 1> ReadOnly;                                                                      \
+    LittleEndianBits<UINT16, 3, 1> Compressed;                                                                    \
+    LittleEndianBits<UINT16, 4, 4> Instance;                                                                      \
+    LittleEndianBits<UINT16, 8, 3> SubProgram;                                                                    \
+    LittleEndianBits<UINT16, 11, 2> RomId;                                                                        \
+    LittleEndianBits<UINT16, 13, 1> Writable;                                                                     \
+    LittleEndianBits<UINT16, 14, 2> Reserved
 
 typedef struct AMD_BIOS_DIRECTORY_ENTRY_FLAGS_ {
     union {
-        UINT16 raw;
-        struct {
-            AMD_BIOS_DIRECTORY_ENTRY_FLAGS_DEF;
-        };
+        LE_UINT16 raw;
+        AMD_BIOS_DIRECTORY_ENTRY_FLAGS_DEF;
     };
 } AMD_BIOS_DIRECTORY_ENTRY_FLAGS;
 
@@ -386,30 +370,26 @@ typedef struct AMD_BIOS_DIRECTORY_ENTRY_ {
     UINT8 RegionType;
     union {
         AMD_BIOS_DIRECTORY_ENTRY_FLAGS Flags;
-        struct {
-            AMD_BIOS_DIRECTORY_ENTRY_FLAGS_DEF;
-        };
+        AMD_BIOS_DIRECTORY_ENTRY_FLAGS_DEF;
     };
-    UINT32 Size;
+    LE_UINT32 Size;
     union {
         AMD_ADDRESS_ADDRESSMODE AddressMode;
-        struct {
-            AMD_ADDRESS_ADDRESSMODE_DEF;
-        };
+        AMD_ADDRESS_ADDRESSMODE_DEF;
     };
-    UINT64 Destination;
+    LE_UINT64 Destination;
 } AMD_BIOS_DIRECTORY_ENTRY;
 
 typedef struct AMD_ISH_DIRECTORY_TABLE_ {
-    UINT32 Checksum;
-    UINT32 BootPriority; // AMD_ISH_PRIORITY_PRIMARY or AMD_ISH_PRIORITY_SECONDARY
-    UINT32 UpdateRetryCount;
+    LE_UINT32 Checksum;
+    LE_UINT32 BootPriority; // AMD_ISH_PRIORITY_PRIMARY or AMD_ISH_PRIORITY_SECONDARY
+    LE_UINT32 UpdateRetryCount;
     UINT8 GlitchRetryCount;
     UINT8 Reserved_1[3];
-    UINT32 L2Address;
-    UINT32 PspId;
-    UINT32 SlotMaxSize;
-    UINT32 Reserved_2;
+    LE_UINT32 L2Address;
+    LE_UINT32 PspId;
+    LE_UINT32 SlotMaxSize;
+    LE_UINT32 Reserved_2;
 } AMD_ISH_DIRECTORY_TABLE;
 
 // The slot of an image slot header boots first, A before B, or second, B before A

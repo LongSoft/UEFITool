@@ -30,7 +30,9 @@ UINT32 absoluteAgentSize(RawAreaSearch & search, const UINT32 offset)
         return 0;
     if (header.Size <= sizeof(header) || !reader.fits(offset, header.Size))
         return 0;
-    return isLzmaStream(reader, (UINT64)offset + sizeof(header), ABSOLUTE_AGENT_MAX_UNPACKED) ? header.Size : 0;
+    if (!isLzmaStream(reader, (UINT64)offset + sizeof(header), ABSOLUTE_AGENT_MAX_UNPACKED))
+        return 0;
+    return header.Size;
 }
 
 USTATUS parseAbsoluteAgent(ParserContext & context, const UByteArray & data, const UINT32 localOffset,

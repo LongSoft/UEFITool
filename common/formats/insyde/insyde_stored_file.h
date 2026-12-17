@@ -35,10 +35,10 @@ struct RawAreaSearch;
 
 // The name stands behind it, in UTF-16 with a zero at the end, and then the data
 typedef struct INSYDE_FILE_HEADER_ {
-    UINT32 Signature;
-    UINT32 DataSize;
-    UINT32 NameSize; // In bytes, with the zero
-    UINT32 State;    // FFFFFF3Fh in known images, the meaning isn't known
+    LE_UINT32 Signature;
+    LE_UINT32 DataSize;
+    LE_UINT32 NameSize; // In bytes, with the zero
+    LE_UINT32 State;    // FFFFFF3Fh in known images, the meaning isn't known
 } INSYDE_FILE_HEADER;
 
 // Restore previous packing rules

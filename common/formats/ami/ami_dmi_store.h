@@ -29,8 +29,8 @@ struct RawAreaSearch;
 #define AMI_DMI_RECORDS_END     0xFF         // In place of the structure type behind the last record
 
 typedef struct AMI_DMI_STORE_HEADER_ {
-    UINT32 Signature;
-    UINT32 Size; // Of the records and the blank space behind them, without this header
+    LE_UINT32 Signature;
+    LE_UINT32 Size; // Of the records and the blank space behind them, without this header
 } AMI_DMI_STORE_HEADER;
 
 // A record names a field by the type of its SMBIOS structure and the offset in it, or the number of the string for
@@ -41,8 +41,8 @@ typedef struct AMI_DMI_RECORD_ {
     UINT8 Reserved;
     UINT8 Flags;
     UINT8 HeaderSize; // Of this structure
-    UINT16 DataSize;
-    UINT16 Handle; // Of the structure
+    LE_UINT16 DataSize;
+    LE_UINT16 Handle; // Of the structure
 } AMI_DMI_RECORD;
 
 // Older firmware has records with shorter headers, which nothing in them tells apart: a store is in the one layout
@@ -50,21 +50,21 @@ typedef struct AMI_DMI_RECORD_ {
 typedef struct AMI_DMI_RECORD_4_ {
     UINT8 StructureType;
     UINT8 FieldOffset;
-    UINT16 DataSize;
+    LE_UINT16 DataSize;
 } AMI_DMI_RECORD_4;
 
 typedef struct AMI_DMI_RECORD_6_ {
     UINT8 StructureType;
-    UINT16 Unknown;
+    LE_UINT16 Unknown;
     UINT8 FieldOffset;
-    UINT16 DataSize;
+    LE_UINT16 DataSize;
 } AMI_DMI_RECORD_6;
 
 typedef struct AMI_DMI_RECORD_7_ {
     UINT8 StructureType;
-    UINT16 Unknown;
+    LE_UINT16 Unknown;
     UINT8 FieldOffset;
-    UINT16 DataSize;
+    LE_UINT16 DataSize;
     UINT8 Unknown2;
 } AMI_DMI_RECORD_7;
 

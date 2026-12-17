@@ -127,7 +127,7 @@ static void describeSignature(const UByteArray & firmware, const ITE_CODE_HEADER
                               ControllerFirmwareInfo & item)
 {
     const UINT32 keySize = header.Type == ITE_TYPE_RSA_4096 ? ITE_RSA_4096_SIZE : ITE_RSA_2048_SIZE;
-    const UINT32 signatureSize = std::min(header.SignatureSize, keySize);
+    const UINT32 signatureSize = std::min((UINT32)header.SignatureSize, keySize);
     item.tailSize = header.SignatureSize;
     item.info.size("Code size", header.CodeSize);
     item.addKey("RSA signature", byteString(firmware.mid(header.CodeSize, signatureSize)));

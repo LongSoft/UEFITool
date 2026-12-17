@@ -34,6 +34,16 @@ Read this before writing parser code. `AGENTS.md` has the rules themselves.
     out of the sum without a message.
 - **Byte order:** images are little-endian, whatever the host is. `ByteReader` and `readUnaligned` give a
   plain integer, or an array of them, as its value; a structure is copied as its bytes.
+  - The fields of two bytes or more of a structure read from an image are `LE_UINT16`, `LE_UINT32` and so on
+    (`common/littleendian.h`). On a little-endian host they are its own integers. On a big-endian one they are
+    classes that keep the bytes and give the value where it is used.
+  - A C++ bit field has its bits at the other end on a big-endian host, so the bits of an integer are
+    `LittleEndianBits<type, shift, width>` members of a union, on every host. As an argument of `usprintf`
+    one takes a cast to an integer, which `-Wformat` asks for. Two of them as the two results of `?:` take
+    one each: MSVC refuses them there (C2446) unless they have the same shift and width.
+  - A class and a plain integer can't be the two results of `?:` or the arguments of `std::min`: cast the
+    field to its integer type. Only a big-endian host fails to compile it otherwise, and
+    `-DU_LITTLE_ENDIAN_AS_BYTES` builds the classes on any host to show it.
 - **Casts:** pointer casts are `reinterpret_cast`, or `static_cast` for void pointers, downcasts and conversion
   operators (`toLocal8Bit()`); integer casts stay C-style. Keep `const`.
 - **Work per entry:** a check repeated for every table entry over data the entries share costs entries times

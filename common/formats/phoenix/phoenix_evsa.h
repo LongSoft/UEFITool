@@ -43,7 +43,7 @@ enum EvsaMessage {
 typedef struct EVSA_ENTRY_HEADER_ {
     UINT8 Type;
     UINT8 Checksum; // Makes the sum of the bytes behind it zero
-    UINT16 Size;    // Of the entry, or anything if it has an extended header
+    LE_UINT16 Size; // Of the entry, or anything if it has an extended header
 } EVSA_ENTRY_HEADER;
 #define EVSA_ENTRY_TYPE_STORE        0xEC
 #define EVSA_ENTRY_TYPE_GUID1        0xED
@@ -56,10 +56,10 @@ typedef struct EVSA_ENTRY_HEADER_ {
 
 typedef struct EVSA_STORE_ENTRY_ {
     EVSA_ENTRY_HEADER Header;
-    UINT32 Signature;
-    UINT32 Attributes;
-    UINT32 StoreSize;
-    UINT32 Reserved;
+    LE_UINT32 Signature;
+    LE_UINT32 Attributes;
+    LE_UINT32 StoreSize;
+    LE_UINT32 Reserved;
 } EVSA_STORE_ENTRY;
 #define EVSA_STORE_SIGNATURE 0x41535645UL // EVSA
 // The type and the size of the first entry, which the search looks for
@@ -68,28 +68,28 @@ typedef struct EVSA_STORE_ENTRY_ {
 
 typedef struct EVSA_GUID_ENTRY_ {
     EVSA_ENTRY_HEADER Header;
-    UINT16 GuidId;
+    LE_UINT16 GuidId;
     // The GUID follows
 } EVSA_GUID_ENTRY;
 
 typedef struct EVSA_NAME_ENTRY_ {
     EVSA_ENTRY_HEADER Header;
-    UINT16 VarId;
+    LE_UINT16 VarId;
     // The name follows in UCS-2
 } EVSA_NAME_ENTRY;
 
 // The GUID and the name of a variable are entries of their own, wherever they are in the store
 typedef struct EVSA_DATA_ENTRY_ {
     EVSA_ENTRY_HEADER Header;
-    UINT16 GuidId;
-    UINT16 VarId;
-    UINT32 Attributes;
+    LE_UINT16 GuidId;
+    LE_UINT16 VarId;
+    LE_UINT32 Attributes;
 } EVSA_DATA_ENTRY;
 #define EVSA_DATA_EXTENDED_HEADER 0x10000000UL // The attribute of an entry with this header
 
 typedef struct EVSA_DATA_ENTRY_EXTENDED_ {
     EVSA_DATA_ENTRY Entry;
-    UINT32 DataSize;
+    LE_UINT32 DataSize;
 } EVSA_DATA_ENTRY_EXTENDED;
 
 // Restore previous packing rules

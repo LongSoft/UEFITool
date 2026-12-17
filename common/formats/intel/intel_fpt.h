@@ -31,53 +31,59 @@ struct ParserContext;
 
 // Header version 1.0 or 2.0, default
 typedef struct FPT_HEADER_ {
-    UINT32 Signature;
-    UINT32 NumEntries;
+    LE_UINT32 Signature;
+    LE_UINT32 NumEntries;
     UINT8 HeaderVersion; // 0x10 or 0x20
     UINT8 EntryVersion;
     UINT8 HeaderLength;
     UINT8 HeaderChecksum;   // One bit for Redundant
-    UINT16 FlashCycleLife;  // Maybe also TicksToAdd
-    UINT16 FlashCycleLimit; // Maybe also TokensToAdd
-    UINT32 UmaSize;         // Maybe also Flags
-    UINT32 Flags;           // Maybe also FlashLayout
-    UINT16 FitcMajor;
-    UINT16 FitcMinor;
-    UINT16 FitcHotfix;
-    UINT16 FitcBuild;
+    LE_UINT16 FlashCycleLife;  // Maybe also TicksToAdd
+    LE_UINT16 FlashCycleLimit; // Maybe also TokensToAdd
+    LE_UINT32 UmaSize;         // Maybe also Flags
+    LE_UINT32 Flags;           // Maybe also FlashLayout
+    LE_UINT16 FitcMajor;
+    LE_UINT16 FitcMinor;
+    LE_UINT16 FitcHotfix;
+    LE_UINT16 FitcBuild;
 } FPT_HEADER;
 
 // Header version 2.1, special case
 #define FPT_HEADER_VERSION_21 0x21
 typedef struct FPT_HEADER_21_ {
-    UINT32 Signature;
-    UINT32 NumEntries;
+    LE_UINT32 Signature;
+    LE_UINT32 NumEntries;
     UINT8 HeaderVersion; // 0x21
     UINT8 EntryVersion;
     UINT8 HeaderLength;
     UINT8 Flags; // One bit for Redundant
-    UINT16 TicksToAdd;
-    UINT16 TokensToAdd;
-    UINT32 SPSFlags;
-    UINT32 HeaderCrc32; // CRC32 of the header and entries, with this field zeroed
-    UINT16 FitcMajor;
-    UINT16 FitcMinor;
-    UINT16 FitcHotfix;
-    UINT16 FitcBuild;
+    LE_UINT16 TicksToAdd;
+    LE_UINT16 TokensToAdd;
+    LE_UINT32 SPSFlags;
+    LE_UINT32 HeaderCrc32; // CRC32 of the header and entries, with this field zeroed
+    LE_UINT16 FitcMajor;
+    LE_UINT16 FitcMinor;
+    LE_UINT16 FitcHotfix;
+    LE_UINT16 FitcBuild;
 } FPT_HEADER_21;
 
 typedef struct FPT_HEADER_ENTRY_ {
     CHAR8 Name[4];
     CHAR8 Owner[4];
-    UINT32 Offset;
-    UINT32 Size;
-    UINT32 Reserved[3];
-    UINT8 Type : 7;
-    UINT8 CopyToDramCache : 1;
-    UINT8 Reserved1 : 7;
-    UINT8 BuiltWithLength1 : 1;
-    UINT8 BuiltWithLength2 : 1;
-    UINT8 Reserved2 : 7;
+    LE_UINT32 Offset;
+    LE_UINT32 Size;
+    LE_UINT32 Reserved[3];
+    union {
+        LittleEndianBits<UINT8, 0, 7> Type;
+        LittleEndianBits<UINT8, 7, 1> CopyToDramCache;
+    };
+    union {
+        LittleEndianBits<UINT8, 0, 7> Reserved1;
+        LittleEndianBits<UINT8, 7, 1> BuiltWithLength1;
+    };
+    union {
+        LittleEndianBits<UINT8, 0, 1> BuiltWithLength2;
+        LittleEndianBits<UINT8, 1, 7> Reserved2;
+    };
     UINT8 EntryValid;
 } FPT_HEADER_ENTRY;
 

@@ -39,7 +39,7 @@ enum MicrochipMessage {
 #define CONTROLLER_DIRECTORY_ENTRIES   3
 
 typedef struct CONTROLLER_DIRECTORY_HEADER_ {
-    UINT32 Signature;
+    LE_UINT32 Signature;
     UINT8 Version[4];
     UINT8 FirmwareMajorVersion[4]; // The firmware shows both parts of its version as hexadecimal numbers
     UINT8 FirmwareMinorVersion[4];
@@ -56,11 +56,11 @@ typedef struct CONTROLLER_DIRECTORY_ENTRY_ {
 #define CONTROLLER_MANIFEST_SIGNATURE 0x4E46504FUL // OPFN
 
 typedef struct CONTROLLER_MANIFEST_HEADER_ {
-    UINT32 Signature;
-    UINT16 Revision;
+    LE_UINT32 Signature;
+    LE_UINT16 Revision;
     UINT8 Unknown1[18];
-    UINT32 Size;
-    UINT32 Unknown2;
+    LE_UINT32 Size;
+    LE_UINT32 Unknown2;
 } CONTROLLER_MANIFEST_HEADER;
 
 // The first bytes of the ranges follow, then their last bytes, and then the key if the list has one
@@ -71,14 +71,14 @@ typedef struct CONTROLLER_MANIFEST_HEADER_ {
 #define CONTROLLER_MANIFEST_MAX_SIZE (CONTROLLER_RANGE_LIST_END_OFFSET + 0xFFFFUL)
 
 typedef struct CONTROLLER_RANGE_LIST_HEADER_ {
-    UINT16 Marker;
-    UINT16 End;
+    LE_UINT16 Marker;
+    LE_UINT16 End;
     UINT8 SignatureMethod; // CONTROLLER_SIGNATURE_...
     UINT8 Unknown1[2];
     UINT8 RangeCount;
-    UINT32 Unknown2;
-    UINT32 SignatureStart; // The first and the last byte of the signature in the flash
-    UINT32 SignatureEnd;
+    LE_UINT32 Unknown2;
+    LE_UINT32 SignatureStart; // The first and the last byte of the signature in the flash
+    LE_UINT32 SignatureEnd;
 } CONTROLLER_RANGE_LIST_HEADER;
 
 // The bits of a signature method. The hash and the padding are 0 for SHA-256 and PKCS#1, which the controller
@@ -99,7 +99,7 @@ typedef struct CONTROLLER_RANGE_LIST_HEADER_ {
 #define CONTROLLER_ROLLBACK_VERSION_DOT   17 // Where the dot in front of the two digits stands in the version
 
 typedef struct CONTROLLER_BIOS_VERSION_HEADER_ {
-    UINT32 Signature;
+    LE_UINT32 Signature;
     char Version[21];  // Ends with a zero
     char BuildTime[7]; // Six digits and a zero
 } CONTROLLER_BIOS_VERSION_HEADER;

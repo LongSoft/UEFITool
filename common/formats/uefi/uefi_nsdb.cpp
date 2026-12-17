@@ -37,7 +37,7 @@ UINT32 settingsStoreSize(const ByteReader & reader, const UINT64 offset)
         return 0;
     const UByteArray guid(reinterpret_cast<const char*>(&store.Signature), sizeof(store.Signature));
     const bool isKnown = guid == NVRAM_FDC_STORE_GUID || guid == NVRAM_VSS2_AUTH_VAR_KEY_DATABASE_GUID;
-    return isKnown ? store.Size : 0;
+    return isKnown ? (UINT32)store.Size : 0;
 }
 
 // The NVRAM parser takes its stores for ones at a fixed place, but default settings are only a copy to start from,
@@ -98,7 +98,7 @@ UINT32 nsdbStoreSize(RawAreaSearch & search, const UINT32 offset)
         || (UINT64)sizeof(header) + record.DataSize > header.Length)
         return 0;
     const UINT64 storeSize = settingsStoreSize(reader, recordOffset + sizeof(record));
-    return storeSize != 0 && storeSize + sizeof(record) == record.DataSize ? header.Length : 0;
+    return storeSize != 0 && storeSize + sizeof(record) == record.DataSize ? (UINT32)header.Length : 0;
 }
 
 // The changes of a record as a line each
@@ -124,7 +124,7 @@ static UINT32 recordSize(const ByteReader & reader, const UINT32 offset, const b
         || !reader.fits(offset, record.DataSize))
         return 0;
     const bool areChanges = (record.DataSize - sizeof(record)) % sizeof(UINT32) == 0;
-    return isFirst || areChanges ? record.DataSize : 0;
+    return isFirst || areChanges ? (UINT32)record.DataSize : 0;
 }
 
 // The variables of the first record are items, and the changes of the others are listed in their info, each with

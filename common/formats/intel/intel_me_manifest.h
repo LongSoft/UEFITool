@@ -29,36 +29,36 @@ struct ParserContext;
 #define ME_MANIFEST_HEADER_ID 0x324E4D24 //$MN2
 
 typedef struct CPD_MANIFEST_HEADER_ {
-    UINT32 HeaderType;
-    UINT32 HeaderLength;
-    UINT32 HeaderVersion;
-    UINT32 Flags;
-    UINT32 Vendor;
-    UINT32 Date;
-    UINT32 Size;
-    UINT32 HeaderId;
-    UINT32 Reserved1;
-    UINT16 VersionMajor;
-    UINT16 VersionMinor;
-    UINT16 VersionBugfix;
-    UINT16 VersionBuild;
-    UINT32 SecurityVersion;
+    LE_UINT32 HeaderType;
+    LE_UINT32 HeaderLength;
+    LE_UINT32 HeaderVersion;
+    LE_UINT32 Flags;
+    LE_UINT32 Vendor;
+    LE_UINT32 Date;
+    LE_UINT32 Size;
+    LE_UINT32 HeaderId;
+    LE_UINT32 Reserved1;
+    LE_UINT16 VersionMajor;
+    LE_UINT16 VersionMinor;
+    LE_UINT16 VersionBugfix;
+    LE_UINT16 VersionBuild;
+    LE_UINT32 SecurityVersion;
     UINT8 Reserved2[8];
     UINT8 Reserved3[64];
-    UINT32 ModulusSize;
-    UINT32 ExponentSize;
+    LE_UINT32 ModulusSize;
+    LE_UINT32 ExponentSize;
     //manifest_rsa_key_t public_key;
     //manifest_signature_t signature;
 } CPD_MANIFEST_HEADER;
 
 // The version behind the signature of an ME manifest, $MN2, or $MAN in older firmware
 typedef struct ME_VERSION_ {
-    UINT32 Signature;
-    UINT32 Reserved;
-    UINT16 Major;
-    UINT16 Minor;
-    UINT16 Bugfix;
-    UINT16 Build;
+    LE_UINT32 Signature;
+    LE_UINT32 Reserved;
+    LE_UINT16 Major;
+    LE_UINT16 Minor;
+    LE_UINT16 Bugfix;
+    LE_UINT16 Build;
 } ME_VERSION;
 
 #define ME_VERSION_SIGNATURE  0x4E414D24 //$MAN

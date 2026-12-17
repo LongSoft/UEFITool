@@ -33,22 +33,22 @@ struct RawAreaSearch;
 #define DELL_HASH_TABLE_HEADER_SIZE 0x20
 
 typedef struct DELL_HASH_TABLE_HEADER_ {
-    UINT32 Signature;
-    UINT32 Signature2;
-    UINT32 Version;
-    UINT32 Size;
-    UINT32 HeaderSize; // 8 bytes of zeros more than this structure
-    UINT32 EccOffset;
+    LE_UINT32 Signature;
+    LE_UINT32 Signature2;
+    LE_UINT32 Version;
+    LE_UINT32 Size;
+    LE_UINT32 HeaderSize; // 8 bytes of zeros more than this structure
+    LE_UINT32 EccOffset;
 } DELL_HASH_TABLE_HEADER;
 
 #define DELL_NO_ME_VERSION 0xFFFF // All four numbers of it for a range of the BIOS
 
 typedef struct DELL_HASH_RECORD_ {
-    UINT32 FirstPage; // The pages of all records in front of this one
-    UINT32 FlashOffset;
-    UINT32 PageCount;
-    UINT16 MeVersion[4]; // Major, minor, hotfix, build
-    UINT32 LastPage;     // 100000h less the hashed bytes of the last page, in the upper 20 bits
+    LE_UINT32 FirstPage; // The pages of all records in front of this one
+    LE_UINT32 FlashOffset;
+    LE_UINT32 PageCount;
+    LE_UINT16 MeVersion[4]; // Major, minor, hotfix, build
+    LE_UINT32 LastPage;     // 100000h less the hashed bytes of the last page, in the upper 20 bits
     UINT8 Hash[0x20];    // SHA-256
 } DELL_HASH_RECORD;
 
@@ -59,7 +59,7 @@ typedef struct DELL_HASH_RECORD_ {
 typedef struct DELL_PAGE_ECC_ {
     UINT8 BlockXor[DELL_ECC_BLOCK_SIZE];
     UINT8 Parity[DELL_PAGE_SIZE / DELL_ECC_BLOCK_SIZE / 8]; // a bit for each block, the lowest ones first
-    UINT32 Sum;                                             // of the 32-bit words
+    LE_UINT32 Sum;                                          // of the 32-bit words
 } DELL_PAGE_ECC;
 
 // Restore previous packing rules

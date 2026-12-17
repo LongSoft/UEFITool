@@ -33,14 +33,14 @@ struct RawAreaSearch;
 // Microchip bought SMSC, and its firmware starts with the same fields. What follows them and the code depends on
 // the version and on where the code starts
 typedef struct MICROCHIP_FIRMWARE_HEADER_ {
-    UINT32 Signature;
+    LE_UINT32 Signature;
     UINT8 Version;
     UINT8 Flags[3];
-    UINT32 LoadAddress;
-    UINT32 EntryPoint;
-    UINT16 CodeBlocks;
-    UINT16 Unknown;
-    UINT32 CodeOffset;
+    LE_UINT32 LoadAddress;
+    LE_UINT32 EntryPoint;
+    LE_UINT16 CodeBlocks;
+    LE_UINT16 Unknown;
+    LE_UINT32 CodeOffset;
 } MICROCHIP_FIRMWARE_HEADER;
 
 #define MICROCHIP_BLOCK_SIZE       64

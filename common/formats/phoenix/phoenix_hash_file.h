@@ -30,21 +30,21 @@ extern const UByteArray PHOENIX_HASH_FILE_GUID; // 389CC6F2-1EA8-467B-AB8A-78E76
 #define PHOENIX_HASH_FILE_SIGNATURE 0x4C42544853414824ULL // $HASHTBL
 
 typedef struct PHOENIX_HASH_FILE_HEADER_ {
-    UINT64 Signature;
-    UINT32 EntryCount;
+    LE_UINT64 Signature;
+    LE_UINT32 EntryCount;
     // The entries follow, all of one of the two structures below. Nothing in the file tells which
 } PHOENIX_HASH_FILE_HEADER;
 
 typedef struct PHOENIX_HASH_FILE_ENTRY_SHA256_ {
     UINT8 Hash[SHA256_HASH_SIZE];
-    UINT32 Offset; // From the start of the flash image
-    UINT32 Size;
+    LE_UINT32 Offset; // From the start of the flash image
+    LE_UINT32 Size;
 } PHOENIX_HASH_FILE_ENTRY_SHA256;
 
 typedef struct PHOENIX_HASH_FILE_ENTRY_SHA384_ {
     UINT8 Hash[SHA384_HASH_SIZE];
-    UINT32 Offset;
-    UINT32 Size;
+    LE_UINT32 Offset;
+    LE_UINT32 Size;
 } PHOENIX_HASH_FILE_ENTRY_SHA384;
 
 // Restore previous packing rules

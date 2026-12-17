@@ -30,17 +30,17 @@ extern const UByteArray PHOENIX_FLASH_MAP_SIGNATURE;   // _FLASH_MAP
 #define PHOENIX_FLASH_MAP_SIGNATURE_SIZE  10
 typedef struct PHOENIX_FLASH_MAP_HEADER_ {
     UINT8 Signature[PHOENIX_FLASH_MAP_SIGNATURE_SIZE];
-    UINT16 NumEntries;
-    UINT32 Reserved;
+    LE_UINT16 NumEntries;
+    LE_UINT32 Reserved;
 } PHOENIX_FLASH_MAP_HEADER;
 
 typedef struct PHOENIX_FLASH_MAP_ENTRY_ {
     EFI_GUID Guid; // Tells what the range holds
-    UINT16 DataType;
-    UINT16 EntryType;
-    UINT64 PhysicalAddress;
-    UINT32 Size;
-    UINT32 Offset;
+    LE_UINT16 DataType;
+    LE_UINT16 EntryType;
+    LE_UINT64 PhysicalAddress;
+    LE_UINT32 Size;
+    LE_UINT32 Offset;
 } PHOENIX_FLASH_MAP_ENTRY;
 #define PHOENIX_FLASH_MAP_MAX_ENTRIES          113 // As many as fit in 4 KB
 #define PHOENIX_FLASH_MAP_DATA_TYPE_VOLUME     0x0000

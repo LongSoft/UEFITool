@@ -45,31 +45,31 @@ enum FasrMessage {
 // The offsets count from the start of the manifest. At SignatureOffset is the size of the signature as a UINT32,
 // and then the signature
 typedef struct FASR_MANIFEST_HEADER_ {
-    UINT64 Signature;
-    UINT32 Version;
+    LE_UINT64 Signature;
+    LE_UINT32 Version;
     EFI_TIME BuildTime;
-    UINT32 SignatureOffset;
-    UINT32 PcrCount;
-    UINT32 PcrOffset;
-    UINT32 EventCount;
-    UINT32 EventOffset;
+    LE_UINT32 SignatureOffset;
+    LE_UINT32 PcrCount;
+    LE_UINT32 PcrOffset;
+    LE_UINT32 EventCount;
+    LE_UINT32 EventOffset;
 } FASR_MANIFEST_HEADER;
 
 // The value a PCR has behind all events. Only one hash, of SHA-256, is known to be used, here and in the events
 typedef struct FASR_PCR_VALUE_ {
-    UINT32 PcrIndex;
-    UINT32 HashCount;
-    UINT16 HashAlgorithm;
+    LE_UINT32 PcrIndex;
+    LE_UINT32 HashCount;
+    LE_UINT16 HashAlgorithm;
     UINT8 Hash[32];
 } FASR_PCR_VALUE;
 #define FASR_MAX_PCR_VALUES 24 // As many PCRs as a TPM has
 
 // Behind it are the hash, the size of the event's data as a UINT32, and the data
 typedef struct FASR_EVENT_HEADER_ {
-    UINT32 PcrIndex;
-    UINT32 EventType; // One of TCG_EV_*
-    UINT32 HashCount;
-    UINT16 HashAlgorithm;
+    LE_UINT32 PcrIndex;
+    LE_UINT32 EventType; // One of TCG_EV_*
+    LE_UINT32 HashCount;
+    LE_UINT16 HashAlgorithm;
 } FASR_EVENT_HEADER;
 #define FASR_MAX_EVENTS 1024 // Real manifests have about ten
 

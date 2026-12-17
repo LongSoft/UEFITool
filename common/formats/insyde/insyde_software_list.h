@@ -31,10 +31,10 @@ struct RawAreaSearch;
 
 // Behind it stand the vendor, the product and the version, each a size byte and a text with a zero at its end
 typedef struct INSYDE_SOFTWARE_LIST_HEADER_ {
-    UINT32 Signature;
-    UINT32 Signature2;
-    UINT16 HeaderSize; // With the texts and the uSWID header
-    UINT16 Version;
+    LE_UINT32 Signature;
+    LE_UINT32 Signature2;
+    LE_UINT16 HeaderSize; // With the texts and the uSWID header
+    LE_UINT16 Version;
     EFI_GUID Guid;
 } INSYDE_SOFTWARE_LIST_HEADER;
 
@@ -48,8 +48,8 @@ typedef struct INSYDE_SOFTWARE_LIST_HEADER_ {
 typedef struct USWID_HEADER_ {
     char Signature[USWID_SIGNATURE_SIZE];
     UINT8 Version;
-    UINT16 HeaderSize;
-    UINT32 DataSize;
+    LE_UINT16 HeaderSize;
+    LE_UINT32 DataSize;
     UINT8 Flags;
     UINT8 Compression;
 } USWID_HEADER;

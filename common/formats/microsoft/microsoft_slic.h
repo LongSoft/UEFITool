@@ -27,28 +27,28 @@ struct RawAreaSearch;
 
 #define SLIC_PUBKEY_TYPE 0x00000000
 typedef struct SLIC_PUBKEY_ {
-    UINT32 Type;
-    UINT32 Size; // Of the structure
+    LE_UINT32 Type;
+    LE_UINT32 Size; // Of the structure
     UINT8 KeyType;
     UINT8 Version;
-    UINT16 Reserved;
-    UINT32 Algorithm;
-    UINT32 Magic;
-    UINT32 BitLength;
-    UINT32 Exponent;
+    LE_UINT16 Reserved;
+    LE_UINT32 Algorithm;
+    LE_UINT32 Magic;
+    LE_UINT32 BitLength;
+    LE_UINT32 Exponent;
     UINT8 Modulus[128];
 } SLIC_PUBKEY;
 #define SLIC_PUBKEY_MAGIC 0x31415352 // RSA1
 
 #define SLIC_MARKER_TYPE 0x00000001
 typedef struct SLIC_MARKER_ {
-    UINT32 Type;
-    UINT32 Size; // Of the structure
-    UINT32 Version;
+    LE_UINT32 Type;
+    LE_UINT32 Size; // Of the structure
+    LE_UINT32 Version;
     CHAR8 OemId[6];
     CHAR8 OemTableId[8];
-    UINT64 WindowsFlag;
-    UINT32 SlicVersion;
+    LE_UINT64 WindowsFlag;
+    LE_UINT32 SlicVersion;
     UINT8 Reserved[16]; // Zeros
     UINT8 Signature[128];
 } SLIC_MARKER;

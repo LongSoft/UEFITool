@@ -703,8 +703,8 @@ USTATUS pspParseBIOSEntries(ParserContext & context, const UByteArray & amdImage
         if (fileThere && fileOffset == UINT32_MAX) {
             if (!probe && !context.imageState.amd.missingStart)
                 context.msgError(PspMessages::BiosFileLocationInvalid,
-                                 usprintf("Invalid location (%0" PRIX64 "h) or mode (%01Xh) for file: ", e.Address,
-                                          (UINT8)e.AddrMode)
+                                 usprintf("Invalid location (%0" PRIX64 "h) or mode (%01Xh) for file: ",
+                                          (UINT64)e.Address, (UINT8)e.AddrMode)
                                      + fileName,
                                  entryIndex);
         }
@@ -761,8 +761,8 @@ USTATUS pspParsePSPEntries(ParserContext & context, const UByteArray & amdImage,
         if (fileThere && fileOffset == UINT32_MAX) {
             if (!probe && !context.imageState.amd.missingStart)
                 context.msgError(PspMessages::PspFileLocationInvalid,
-                                 usprintf("Invalid location (%0" PRIX64 "h) or mode (%01Xh) for file: ", e.Address,
-                                          (UINT8)e.AddrMode)
+                                 usprintf("Invalid location (%0" PRIX64 "h) or mode (%01Xh) for file: ",
+                                          (UINT64)e.Address, (UINT8)e.AddrMode)
                                      + fileName,
                                  entryIndex);
         }

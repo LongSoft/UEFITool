@@ -158,7 +158,7 @@ UINT32 insydeFlashDeviceMapSize(RawAreaSearch & search, const UINT32 offset)
     if (!search.reader.read(offset, header) || !search.reader.fits(offset, header.Size))
         return 0;
     if (header.Revision <= INSYDE_FLASH_DEVICE_MAP_MAX_REVISION)
-        return areEntriesValid(header) ? header.Size : 0;
+        return areEntriesValid(header) ? (UINT32)header.Size : 0;
     if (!search.placeOnly && header.Size >= sizeof(header)) {
         search.context.msgWarning(
             FdmMessages::RevisionUnknown,

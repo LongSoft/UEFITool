@@ -53,7 +53,7 @@ UINT32 hpBootBlockSize(RawAreaSearch & search, const UINT32 offset)
         return header.Size;
     if (header.Size == HP_BOOT_BLOCK_MIN_SIZE && isFilledWith(reader, contentOffset, contentSize, ERASED_BYTE))
         return header.Size;
-    return isLzmaStream(reader, contentOffset, HP_BOOT_BLOCK_MAX_UNPACKED) ? header.Size : 0;
+    return isLzmaStream(reader, contentOffset, HP_BOOT_BLOCK_MAX_UNPACKED) ? (UINT32)header.Size : 0;
 }
 
 static void parsePackedVolumes(ParserContext & context, const UByteArray & data, const UModelIndex & index)

@@ -58,11 +58,11 @@ typedef struct INSYDE_VERSION_TABLE_ {
 
 // Two areas of the flash, each a start counted from the start of the BIOS and a size
 typedef struct INSYDE_VERSION_TABLE_RANGES_FIELD_ {
-    UINT32 TableOffset; // The area of this table
-    UINT32 TableSize;
+    LE_UINT32 TableOffset; // The area of this table
+    LE_UINT32 TableSize;
     char Separator;
-    UINT32 MicrocodeOffset; // The microcode updates of the processor
-    UINT32 MicrocodeSize;
+    LE_UINT32 MicrocodeOffset; // The microcode updates of the processor
+    LE_UINT32 MicrocodeSize;
     char Separator2;
     UINT8 Unknown; // 00h or 01h
 } INSYDE_VERSION_TABLE_RANGES_FIELD;
@@ -81,7 +81,7 @@ typedef struct INSYDE_VERSION_TABLE_DATE_ {
 #define INSYDE_VERSION_TABLE_LAST_DAY      31
 
 typedef struct INSYDE_VERSION_TABLE_ESRT_FIELD_ {
-    UINT32 Version;
+    LE_UINT32 Version;
     EFI_GUID Guid;
 } INSYDE_VERSION_TABLE_ESRT_FIELD;
 

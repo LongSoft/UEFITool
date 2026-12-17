@@ -32,7 +32,7 @@ struct RawAreaSearch;
 #define ENE_HARU_JUMP        0x80
 
 typedef struct ENE_HEADER_ {
-    UINT32 Signature;
+    LE_UINT32 Signature;
     UINT8 Version; // BCD
     UINT8 Date[4]; // BCD, the year in the first two bytes
     char ChipFamily[ENE_CHIP_FAMILY_SIZE];

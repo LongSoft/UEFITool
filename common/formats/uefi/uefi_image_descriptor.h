@@ -30,28 +30,28 @@ struct RawAreaSearch;
 // The fields are those the firmware management protocol of UEFI reports about an image. The names are offsets from
 // the start of the structure, of strings of 16-bit characters that end with a zero
 typedef struct UEFI_IMAGE_DESCRIPTOR_ {
-    UINT32 Signature;
-    UINT32 HeaderLength;   // Without the strings
-    UINT32 Length;         // With them
-    UINT32 PackageVersion; // FFFFFFFFh if there is none
-    UINT32 PackageVersionName;
+    LE_UINT32 Signature;
+    LE_UINT32 HeaderLength;   // Without the strings
+    LE_UINT32 Length;         // With them
+    LE_UINT32 PackageVersion; // FFFFFFFFh if there is none
+    LE_UINT32 PackageVersionName;
     UINT8 ImageIndex; // From 1 on
     UINT8 Reserved1[3];
     EFI_GUID ImageTypeId;
-    UINT64 ImageId;
-    UINT32 ImageIdName;
-    UINT32 Version;
-    UINT32 VersionName;
+    LE_UINT64 ImageId;
+    LE_UINT32 ImageIdName;
+    LE_UINT32 Version;
+    LE_UINT32 VersionName;
     UINT8 Reserved2[4];
-    UINT64 Size;
-    UINT64 AttributesSupported; // Which bits of the settings mean something
-    UINT64 AttributesSetting;
-    UINT64 Compatibilities;
-    UINT32 LowestSupportedVersion; // Older images are refused
-    UINT32 LastAttemptVersion;     // These two are filled in at run time
-    UINT32 LastAttemptStatus;
+    LE_UINT64 Size;
+    LE_UINT64 AttributesSupported; // Which bits of the settings mean something
+    LE_UINT64 AttributesSetting;
+    LE_UINT64 Compatibilities;
+    LE_UINT32 LowestSupportedVersion; // Older images are refused
+    LE_UINT32 LastAttemptVersion;     // These two are filled in at run time
+    LE_UINT32 LastAttemptStatus;
     UINT8 Reserved3[4];
-    UINT64 HardwareInstance; // Tells several devices of one type apart
+    LE_UINT64 HardwareInstance; // Tells several devices of one type apart
 } UEFI_IMAGE_DESCRIPTOR;
 
 // Restore previous packing rules

@@ -36,10 +36,10 @@ enum SysfMessage {
 #define APPLE_DIAG_STORE_SIGNATURE 0x64696147 // Gaid
 // The variables follow the header, then zeros, and the CRC32 of all that in the last 4 bytes of the store
 typedef struct APPLE_SYSF_STORE_HEADER_ {
-    UINT32 Signature;
+    LE_UINT32 Signature;
     UINT8 Unknown;
-    UINT32 Unknown1;
-    UINT16 Size; // Of the whole store
+    LE_UINT32 Unknown1;
+    LE_UINT16 Size; // Of the whole store
 } APPLE_SYSF_STORE_HEADER;
 
 // A variable is a byte with the length of its name, the name, the size of its data in 2 bytes and the data. The
