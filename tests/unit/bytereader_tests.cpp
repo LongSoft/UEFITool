@@ -13,10 +13,12 @@
  looks as if it fits.
  */
 
+#include <cstring>
 #include <vector>
 
 #include "unit_tests.h"
 #include "../../common/bytereader.h"
+#include "../../common/utility.h"
 
 namespace {
 
@@ -50,4 +52,20 @@ TEST_CASE("ByteReader reads an array only when all of it fits")
     CHECK_FALSE(reader.readArray(0, 0x8000000000000001ULL, values));
 }
 
+TEST_CASE("Integers are put together from little-endian bytes and back, whatever the host")
+{
+    const UINT8 bytes[] = { 0xFE, 0xFF, 0xFF, 0xFF, 0x05, 0x06, 0x07, 0x88, 0x09 };
+    CHECK(littleEndianValue<INT16>(bytes) == -2);
+    CHECK(littleEndianValue<INT32>(bytes) == -2);
+    CHECK(littleEndianValue<UINT64>(bytes + 1) == 0x0988070605FFFFFFULL);
+    // A pointer that isn't aligned for the type
+    CHECK(readUnaligned(reinterpret_cast<const UINT32*>(bytes + 3)) == 0x070605FFU);
+
+    UINT8 written[8] = { };
+    littleEndianBytes<INT16>(-2, written);
+    CHECK(written[0] == 0xFE);
+    CHECK(written[1] == 0xFF);
+    littleEndianBytes<UINT64>(0x0988070605FFFFFFULL, written);
+    CHECK(memcmp(written, bytes + 1, sizeof(written)) == 0);
+}
 }

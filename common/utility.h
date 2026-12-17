@@ -167,12 +167,20 @@ bool makePattern(const CHAR8* textPattern, std::vector<UINT8> & pattern, std::ve
 INTN findPattern(const UINT8* pattern, const UINT8* patternMask, UINTN patternSize, const UINT8* data,
                  UINTN dataSize, UINTN dataOff);
 
-// Safely dereferences misaligned pointers
-template <typename T> inline T readUnaligned(const T* v)
+// Safely dereferences misaligned pointers into an image, where an integer is little-endian
+template <typename T> inline T readUnaligned(const T* v, const std::true_type &)
+{
+    return littleEndianValue<T>(reinterpret_cast<const UINT8*>(v));
+}
+template <typename T> inline T readUnaligned(const T* v, const std::false_type &)
 {
     T tmp = { };
     memcpy(reinterpret_cast<void*>(&tmp), reinterpret_cast<const void*>(v), sizeof(T));
     return tmp;
+}
+template <typename T> inline T readUnaligned(const T* v)
+{
+    return readUnaligned(v, std::is_integral<T>());
 }
 
 // Fletcher checksum calculation routine

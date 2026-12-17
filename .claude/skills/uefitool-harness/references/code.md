@@ -32,6 +32,8 @@ Read this before writing parser code. `AGENTS.md` has the rules themselves.
     `readUnaligned` is for plain integers only.
   - A byte length read as 16- or 32-bit words must be a multiple of the word size, or the last bytes drop
     out of the sum without a message.
+- **Byte order:** images are little-endian, whatever the host is. `ByteReader` and `readUnaligned` give a
+  plain integer, or an array of them, as its value; a structure is copied as its bytes.
 - **Casts:** pointer casts are `reinterpret_cast`, or `static_cast` for void pointers, downcasts and conversion
   operators (`toLocal8Bit()`); integer casts stay C-style. Keep `const`.
 - **Work per entry:** a check repeated for every table entry over data the entries share costs entries times

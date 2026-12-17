@@ -13,6 +13,8 @@ WITHOUT WARRANTIES OR REPRESENTATIONS OF ANY KIND, EITHER EXPRESS OR IMPLIED.
 #ifndef USTRING_H
 #define USTRING_H
 
+#include "littleendian.h"
+
 #if defined(QT_CORE_LIB)
 // Use Qt class, if Qt is available
 #include <QString>
@@ -187,7 +189,17 @@ inline bool operator<(const UString & a, const UString & b)
 #define ATTRIBUTE_FORMAT_(t, f, a)
 #endif
 
+#ifdef U_LITTLE_ENDIAN_IS_CLASS
+// The integers of structures are classes here, which a variadic function can't take. Formats are checked
+// where usprintf is that function, which is on the little-endian hosts.
+UString usprintfOfValues(const char* fmt, ...);
+template <typename... Arguments> inline UString usprintf(const char* fmt, const Arguments... arguments)
+{
+    return usprintfOfValues(fmt, variadicValue(arguments)...);
+}
+#else
 UString usprintf(const char* fmt, ...) ATTRIBUTE_FORMAT_(printf, 1, 2);
+#endif
 UString urepeated(char c, int len);
 // Decodes UCS-2 LE from at most max_len bytes, UCS-2 strings in images aren't always NUL-terminated
 UString uFromUcs2(const char* str, size_t max_len);

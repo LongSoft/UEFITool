@@ -27,6 +27,7 @@ HEADERS += uefitool.h \
  ../common/basetypes.h \
  ../common/bounds_safety.h \
  ../common/bytereader.h \
+ ../common/littleendian.h \
  ../common/ffs.h \
  ../common/peimage.h \
  ../common/addresses.h \
