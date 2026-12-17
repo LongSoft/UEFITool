@@ -156,8 +156,7 @@ IF(UEFITOOL_TESTS_USE_QT)
 ENDIF()
 
 # doctest unit tests for the shared low-level code, built and run on both backends
-ADD_EXECUTABLE(uefitool_unit_tests unit/unit_main.cpp unit/image_helpers.cpp unit/amd_helpers.cpp
-               unit/me_helpers.cpp
+ADD_EXECUTABLE(uefitool_unit_tests unit/unit_main.cpp unit/image_helpers.cpp
                unit/ubytearray_tests.cpp unit/ustring_tests.cpp
                unit/treemodel_tests.cpp unit/parserinvariants_tests.cpp unit/utility_tests.cpp
                unit/crypto_tests.cpp unit/bytereader_tests.cpp unit/databases_tests.cpp

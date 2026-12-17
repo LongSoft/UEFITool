@@ -17,7 +17,6 @@
 #include <string>
 #include <vector>
 
-#include "../../../tests/unit/amd_helpers.h"
 #include "../../../tests/unit/image_helpers.h"
 #include "../../../tests/unit/unit_tests.h"
 #include "../../formats/uefi/uefi_acpi.h"

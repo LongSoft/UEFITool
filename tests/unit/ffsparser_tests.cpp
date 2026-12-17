@@ -17,9 +17,7 @@
 #include <string>
 #include <vector>
 
-#include "amd_helpers.h"
 #include "image_helpers.h"
-#include "me_helpers.h"
 #include "unit_tests.h"
 #include "../../common/formats/uefi/uefi_acpi.h"
 #include "../../common/compression/tiano.h"
