@@ -39,6 +39,12 @@ jobs:
         working-directory: ${{runner.workspace}}/build
         shell: bash
         run: cmake --build . --config Release
+      - name: Configure unit tests
+        run: cmake -S tests -B ${{runner.workspace}}/build-tests
+      - name: Build unit tests
+        run: cmake --build ${{runner.workspace}}/build-tests --parallel 4
+      - name: Run unit tests
+        run: ctest --test-dir ${{runner.workspace}}/build-tests --output-on-failure
       - name: Create dist directory
         run: cmake -E make_directory ${{runner.workspace}}/UEFITool/dist
       - name: Put the licenses into the application
@@ -109,6 +115,20 @@ jobs:
         working-directory: ${{runner.workspace}}/build
         shell: bash
         run: cmake --build . --config Release
+      - name: Configure unit tests
+        run: cmake -S tests -B ${{runner.workspace}}/build-tests
+      - name: Build unit tests
+        run: cmake --build ${{runner.workspace}}/build-tests --parallel 4
+      - name: Run unit tests
+        run: ctest --test-dir ${{runner.workspace}}/build-tests --output-on-failure
+      - name: Configure unit tests (Qt 6)
+        run: cmake -S tests -B ${{runner.workspace}}/build-tests-qt -DUEFITOOL_TESTS_USE_QT=ON
+      - name: Build unit tests (Qt 6)
+        run: cmake --build ${{runner.workspace}}/build-tests-qt --parallel 4
+      - name: Run unit tests (Qt 6)
+        env:
+          QT_QPA_PLATFORM: offscreen
+        run: ctest --test-dir ${{runner.workspace}}/build-tests-qt --output-on-failure
       - name: Create dist directory
         run: cmake -E make_directory ${{runner.workspace}}/UEFITool/dist
       - name: Archive everything
@@ -161,6 +181,10 @@ jobs:
             zip -qryj ../dist/UEFIExtract_${UEFITOOL_VER}_x64_freebsd.zip ./UEFIExtract/uefiextract ../LICENSE.md ../THIRD-PARTY-LICENSES.txt
             zip -qryj ../dist/UEFIFind_${UEFITOOL_VER}_x64_freebsd.zip ./UEFIFind/uefifind ../LICENSE.md ../THIRD-PARTY-LICENSES.txt
             zip -qryj ../dist/UEFITool_${UEFITOOL_VER}_x64_freebsd.zip ./UEFITool/uefitool ../LICENSE.md ../THIRD-PARTY-LICENSES.txt
+            cd ..
+            cmake -S tests -B build-tests
+            cmake --build build-tests --parallel 4
+            ctest --test-dir build-tests --output-on-failure
       - name: Upload to artifacts
         uses: actions/upload-artifact@v6
         with:
@@ -258,6 +282,20 @@ jobs:
         run: |
           UEFITOOL_VER=$(cat ../../../UEFITool/version.h | grep PROGRAM_VERSION | cut -d'"' -f2) ; \
           7z a ../../../UEFITool/dist/UEFITool_${UEFITOOL_VER}_win32.zip UEFITool.exe ../../../UEFITool/LICENSE.md ../../../UEFITool/THIRD-PARTY-LICENSES.txt
+      - name: Create unit tests build directory
+        run: cmake -E make_directory ${{runner.workspace}}/build/tests
+      - name: Configure unit tests
+        working-directory: ${{runner.workspace}}/build/tests
+        shell: bash
+        run: cmake -G "Visual Studio 17 2022" -A Win32 -T "v141_xp" ../../UEFITool/tests/
+      - name: Build unit tests
+        working-directory: ${{runner.workspace}}/build/tests
+        shell: bash
+        run: cmake --build . --config Release --parallel 4
+      - name: Run unit tests
+        working-directory: ${{runner.workspace}}/build/tests
+        shell: bash
+        run: ctest -C Release --output-on-failure
       - name: Upload to artifacts
         uses: actions/upload-artifact@v6
         with:
@@ -309,6 +347,20 @@ jobs:
           7z a ../UEFITool/dist/UEFIExtract_${UEFITOOL_VER}_win64.zip ./UEFIExtract/Release/UEFIExtract.exe ../UEFITool/LICENSE.md ../UEFITool/THIRD-PARTY-LICENSES.txt
           7z a ../UEFITool/dist/UEFIFind_${UEFITOOL_VER}_win64.zip ./UEFIFind/Release/UEFIFind.exe ../UEFITool/LICENSE.md ../UEFITool/THIRD-PARTY-LICENSES.txt
           7z a ../UEFITool/dist/UEFITool_${UEFITOOL_VER}_win64.zip ./UEFITool/Release/UEFITool.exe ../UEFITool/LICENSE.md ../UEFITool/THIRD-PARTY-LICENSES.txt
+      - name: Create unit tests build directory
+        run: cmake -E make_directory ${{runner.workspace}}/build/tests
+      - name: Configure unit tests
+        working-directory: ${{runner.workspace}}/build/tests
+        shell: bash
+        run: cmake -A x64 ../../UEFITool/tests/
+      - name: Build unit tests
+        working-directory: ${{runner.workspace}}/build/tests
+        shell: bash
+        run: cmake --build . --config Release --parallel 4
+      - name: Run unit tests
+        working-directory: ${{runner.workspace}}/build/tests
+        shell: bash
+        run: ctest -C Release --output-on-failure
       - name: Upload to artifacts
         uses: actions/upload-artifact@v6
         with:
@@ -338,6 +390,28 @@ jobs:
       - name: Build everything
         run: ninja -C build-meson
 
+  build_test_linux_big_endian:
+    name: Big-endian unit tests (s390x, GCC cross, QEMU user mode)
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v6
+      - name: Get the cross compiler and QEMU
+        run: |
+          sudo apt update
+          sudo apt-get install -qq g++-s390x-linux-gnu qemu-user
+      - name: Configure unit tests
+        run: >
+          cmake -S tests -B build-s390x
+          -DCMAKE_SYSTEM_NAME=Linux -DCMAKE_SYSTEM_PROCESSOR=s390x
+          -DCMAKE_C_COMPILER=s390x-linux-gnu-gcc -DCMAKE_CXX_COMPILER=s390x-linux-gnu-g++
+          "-DCMAKE_CROSSCOMPILING_EMULATOR=qemu-s390x;-L;/usr/s390x-linux-gnu"
+      - name: Build unit tests
+        run: cmake --build build-s390x --parallel 4
+      - name: Check that the tests are big-endian programs
+        run: file build-s390x/uefitool_unit_tests | grep 'MSB.*S/390'
+      - name: Run unit tests
+        run: ctest --test-dir build-s390x --output-on-failure
+
   build_test_windows_mingw:
     name: MinGW compiler test (shared Qt 6.5.0)
     runs-on: windows-2022
@@ -354,6 +428,20 @@ jobs:
         run: |
           cmake -G "MinGW Makefiles" -B build .
           cmake --build build --parallel
+      - name: Configure unit tests
+        run: cmake -G "MinGW Makefiles" -S tests -B build-tests
+      - name: Build unit tests
+        run: cmake --build build-tests --parallel 4
+      - name: Run unit tests
+        run: ctest --test-dir build-tests --output-on-failure
+      - name: Configure unit tests (Qt 6)
+        run: cmake -G "MinGW Makefiles" -S tests -B build-tests-qt -DUEFITOOL_TESTS_USE_QT=ON
+      - name: Build unit tests (Qt 6)
+        run: cmake --build build-tests-qt --parallel 4
+      - name: Run unit tests (Qt 6)
+        env:
+          QT_QPA_PLATFORM: offscreen
+        run: ctest --test-dir build-tests-qt --output-on-failure
 
   build_test_linux_fuzzer:
     name: Fuzzer build test (Clang, Linux x64)
