@@ -1,6 +1,7 @@
 /* ffsdumper.h
 
 Copyright (c) 2015, Nikolaj Schlej. All rights reserved.
+Copyright (c) 2018, LongSoft. All rights reserved.
 This program and the accompanying materials
 are licensed and made available under the terms and conditions of the BSD License
 which accompanies this distribution.  The full text of the license may be found at
@@ -20,6 +21,8 @@ WITHOUT WARRANTIES OR REPRESENTATIONS OF ANY KIND, EITHER EXPRESS OR IMPLIED.
 #include "../common/basetypes.h"
 #include "../common/ustring.h"
 #include "../common/treemodel.h"
+#include "../common/ffsparser.h"
+#include "../common/ffsreport.h"
 #include "../common/filesystem.h"
 #include "../common/utility.h"
 
@@ -62,4 +65,33 @@ private:
     std::set<UModelIndex> fileList;
     std::vector<UINT8> pattern, patternMask;
 };
+
+// Dumps every item of an image into a folder, with a report of the tree
+class UEFIDumper {
+public:
+    explicit UEFIDumper()
+        : model(),
+          ffsParser(&model),
+          ffsReport(&model),
+          currentBuffer(),
+          initialized(false),
+          dumped(false)
+    { }
+    ~UEFIDumper() { }
+
+    USTATUS dump(const UByteArray & buffer, const UString & path);
+    void setBruteForce(const bool enabled) { ffsParser.setBruteForce(enabled); }
+
+private:
+    USTATUS recursiveDump(const UModelIndex & root);
+
+    TreeModel model;
+    FfsParser ffsParser;
+    FfsReport ffsReport;
+
+    UByteArray currentBuffer;
+    bool initialized;
+    bool dumped;
+};
+
 #endif // FFSDUMPER_H

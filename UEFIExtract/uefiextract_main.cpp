@@ -22,7 +22,6 @@ WITHOUT WARRANTIES OR REPRESENTATIONS OF ANY KIND, EITHER EXPRESS OR IMPLIED.
 #include "../common/databases.h"
 #include "../common/utility.h"
 #include "ffsdumper.h"
-#include "uefidump.h"
 
 enum ReadType { READ_INPUT, READ_OUTPUT, READ_MODE, READ_SECTION, READ_PATTERN };
 

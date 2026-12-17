@@ -3,7 +3,6 @@ executable(
   sources: [
     'uefiextract_main.cpp',
     'ffsdumper.cpp',
-    'uefidump.cpp',
   ],
   link_with: [
     lzma,

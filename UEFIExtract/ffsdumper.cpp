@@ -1,6 +1,7 @@
 /* ffsdumper.cpp
 
 Copyright (c) 2015, Nikolaj Schlej. All rights reserved.
+Copyright (c) 2018, LongSoft. All rights reserved.
 This program and the accompanying materials
 are licensed and made available under the terms and conditions of the BSD License
 which accompanies this distribution.  The full text of the license may be found at
@@ -19,6 +20,9 @@ WITHOUT WARRANTIES OR REPRESENTATIONS OF ANY KIND, EITHER EXPRESS OR IMPLIED.
 
 #include <cctype>
 #include <fstream>
+#include <iomanip>
+#include <iostream>
+#include <sstream>
 #include <string>
 
 // The GUID in an item's header at the given offset, or an empty string when the header is too short for one.
@@ -344,5 +348,139 @@ USTATUS FfsDumper::writeFile(const UString & filename, const UByteArray & data, 
         fprintf(stderr, "Cannot write file \"%s\".\n", static_cast<const char*>(filename.toLocal8Bit()));
         return U_FILE_WRITE;
     }
+    return U_SUCCESS;
+}
+
+USTATUS UEFIDumper::dump(const UByteArray & buffer, const UString & inPath)
+{
+    UString path = UString(inPath) + UString(".dump");
+    UString reportPath = UString(inPath) + UString(".report.txt");
+
+    if (initialized) {
+        // Check if called with a different buffer as before
+        if (buffer != currentBuffer) {
+            // Reinitialize if so
+            initialized = false;
+        }
+    }
+
+    if (!initialized) {
+        // Fill currentBuffer
+        currentBuffer = buffer;
+
+        // Parse FFS structure
+        USTATUS result = ffsParser.parse(buffer);
+        if (result)
+            return result;
+
+        ffsParser.outputInfo();
+
+        // Create ffsReport
+        FfsReport ffsReport(&model);
+        std::vector<UString> report = ffsReport.generate(ffsParser.getBruteForceFinds());
+        if (report.size()) {
+            std::ofstream ofs;
+            ofs.open(reportPath.toLocal8Bit(), std::ofstream::out);
+            for (size_t i = 0; i < report.size(); i++) {
+                ofs << report[i].toLocal8Bit() << std::endl;
+            }
+            ofs.close();
+        }
+
+        initialized = true;
+    }
+
+    // Check for dump directory existence
+    if (isExistOnFs(path))
+        return U_DIR_ALREADY_EXIST;
+
+    // Create dump directory and cd to it
+    if (!makeDirectory(path))
+        return U_DIR_CREATE;
+
+    if (!changeDirectory(path))
+        return U_DIR_CHANGE;
+
+    dumped = false;
+    USTATUS result = recursiveDump(model.index(0, 0));
+    if (result)
+        return result;
+    else if (!dumped)
+        return U_ITEM_NOT_FOUND;
+
+    return U_SUCCESS;
+}
+
+USTATUS UEFIDumper::recursiveDump(const UModelIndex & index)
+{
+    if (!index.isValid())
+        return U_INVALID_PARAMETER;
+
+    // Construct file name
+    UString orgName = uniqueItemName(index);
+    UString name = orgName;
+    bool nameFound = false;
+    for (int i = 1; i < 1000; ++i) {
+        if (!isExistOnFs(name + UString("_info.txt"))) {
+            nameFound = true;
+            break;
+        }
+        name = orgName + UString("_") + usprintf("%03d", i);
+    }
+
+    if (!nameFound) {
+        printf("Cannot find unique name for \"%s\".\n", static_cast<const char*>(orgName.toLocal8Bit()));
+        return U_ITEM_NOT_FOUND;
+    }
+
+    // Add header and body only for leaf sections
+    if (model.rowCount(index) == 0) {
+        // Header
+        UByteArray data = model.header(index);
+        if (!data.isEmpty()) {
+            std::ofstream file;
+            UString str = name + UString("_header.bin");
+            file.open(str.toLocal8Bit(), std::ios::out | std::ios::binary);
+            file.write(data.constData(), data.size());
+            file.close();
+        }
+
+        // Body
+        data = model.body(index);
+        if (!data.isEmpty()) {
+            std::ofstream file;
+            UString str = name + UString("_body.bin");
+            file.open(str.toLocal8Bit(), std::ios::out | std::ios::binary);
+            file.write(data.constData(), data.size());
+            file.close();
+        }
+    }
+    // Info
+    UString info = "Type: "
+        + itemTypeToUString(model.type(index))
+        + "\n"
+        + "Subtype: "
+        + itemSubtypeToUString(model.type(index), model.subtype(index))
+        + "\n";
+    if (model.text(index).length() > 0)
+        info += "Text: " + model.text(index) + "\n";
+    info += model.info(index) + "\n";
+
+    std::ofstream file;
+    UString str = name + UString("_info.txt");
+    file.open(str.toLocal8Bit(), std::ios::out);
+    file.write(info.toLocal8Bit(), info.length());
+    file.close();
+
+    dumped = true;
+
+    // Process child items
+    USTATUS result;
+    for (int i = 0; i < model.rowCount(index); i++) {
+        result = recursiveDump(index.child(i, 0));
+        if (result)
+            return result;
+    }
+
     return U_SUCCESS;
 }

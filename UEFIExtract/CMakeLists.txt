@@ -11,7 +11,6 @@ INCLUDE(../common/sources.cmake)
 SET(PROJECT_SOURCES
  uefiextract_main.cpp
  ffsdumper.cpp
- uefidump.cpp
  ${COMMON_SOURCES}
  ${COMMON_NONQT_SOURCES}
 )
