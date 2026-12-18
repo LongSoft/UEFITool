@@ -10,6 +10,7 @@ Formats of AMD's platforms.
   the [firmware of the chipset](amd_chipset_firmware.md).
 - The directories lead to each other and to [files](amd_psp_file.md). The BIOS binary is one of them, and holds the
   UEFI volumes, compressed or not.
+- Keys among those files [sign](amd_psp_signature.md) the others, and certify each other.
 - [Microcode](amd_microcode.md) is a file a BIOS directory lists, and is also found in an executable of the BIOS
   and in raw areas.
 
@@ -21,5 +22,6 @@ Formats of AMD's platforms.
 | [Embedded firmware structure](amd_efs.md) | where the PSP starts, with pointers to the directories |
 | [Directories](amd_psp_directory.md) | tables of the files of the PSP and the BIOS |
 | [Files](amd_psp_file.md) | what the directories list, the BIOS binary among them |
+| [Signatures](amd_psp_signature.md) | the keys of the PSP, and the signatures of keys and files |
 | [Chipset firmware](amd_chipset_firmware.md) | firmware of the controllers in AMD's chipsets |
 | [Microcode](amd_microcode.md) | updates of the processor's microcode |

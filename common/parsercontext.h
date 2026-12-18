@@ -110,6 +110,7 @@ enum {
     PpamManifests,   // Hold the hashes of the module in their volume
     CseBootPolicies, // Hold the hashes of the BIOS parts in CSE partitions
     CseObbModules,   // Lie in other partitions than the policy
+    PspFiles,        // Signed by keys in other files
 };
 }
 

@@ -284,6 +284,8 @@ static UString integrityMechanismName(const UINT8 mechanism)
         case IntegrityMechanisms::PfrSignature:         return UString("Intel PFR block signature");
         case IntegrityMechanisms::InsydeCapsuleHash:    return UString("Insyde recovery capsule hash");
         case IntegrityMechanisms::CseBootPolicyHash:    return UString("CSE boot policy hash");
+        case IntegrityMechanisms::PspSignature:         return UString("PSP file signature");
+        case IntegrityMechanisms::PspKeySignature:      return UString("PSP key signature");
     }
     return usprintf("mechanism %u", (UINT32)mechanism);
 }

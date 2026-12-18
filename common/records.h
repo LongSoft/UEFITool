@@ -124,7 +124,9 @@ enum : UINT8 {
     PfrContentHash = 37,
     PfrSignature = 38,
     InsydeCapsuleHash = 39,
-    CseBootPolicyHash = 40
+    CseBootPolicyHash = 40,
+    PspSignature = 41,
+    PspKeySignature = 42
 };
 }
 

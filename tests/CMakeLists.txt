@@ -174,6 +174,7 @@ ADD_EXECUTABLE(uefitool_unit_tests unit/unit_main.cpp unit/image_helpers.cpp
                ${COMMON}/formats/amd/amd_microcode_tests.cpp
                ${COMMON}/formats/amd/amd_psp_directory_tests.cpp
                ${COMMON}/formats/amd/amd_psp_file_tests.cpp
+               ${COMMON}/formats/amd/amd_psp_signature_tests.cpp
                ${COMMON}/formats/ami/ami_capsule_header_tests.cpp
                ${COMMON}/formats/ami/ami_dmi_store_tests.cpp
                ${COMMON}/formats/ami/ami_firmware_id_tests.cpp

@@ -1,0 +1,60 @@
+# Signatures of PSP keys and files
+
+The PSP runs only firmware that is signed. A root key, whose hash is fixed in the processor, certifies other keys,
+and those sign the files that the directories list.
+
+- **Code:** `amd_psp_signature.h` has the structures of keys and key stores, `amd_psp_signature.cpp` verifies the
+  signatures, `amd_psp_signature_tests.cpp` has the tests.
+- **Items:** none of its own. The results are in the info of the `PspFile` items, and recorded there as
+  `PspKeySignature` and `PspSignature`.
+
+## Layout
+
+- **Key:** a header of 40h bytes, then the exponent and the modulus, both with the lowest byte first and as long as
+  the modulus.
+
+  | Offset | Size | Field |
+  |--------|------|-------|
+  | 00h | 4 | version, 1 |
+  | 04h | 16 | ID of the key |
+  | 14h | 16 | ID of the key that certifies it, its own for a root key |
+  | 24h | 4 | what the key signs: 0 AMD code, 1 BIOS code, 2 both, 8 platform secure boot |
+  | 38h | 4 | size of the exponent in bits |
+  | 3Ch | 4 | size of the modulus in bits, 2048 or 4096 |
+
+  The signature of the certifying key follows, with the lowest byte first. It covers everything in front of it. A
+  root key has none.
+- **Key store:** the signed data of a file can be a list of keys, with `$KDB` at 08h of its header of 50h bytes. Each
+  entry has a header of 50h bytes with the ID, the usage and the size of the key, then the modulus. The signature of
+  the file vouches for all of them.
+- **File:** the header of 100h bytes has the size of the signed data at 14h, whether the file is encrypted at 18h,
+  whether it is signed at 30h, and the ID of the key at 38h. The signature covers the header and the signed data.
+
+All signatures are RSASSA-PSS. The size of the signing key decides the hash: SHA-256 for 2048 bits, SHA-384 for
+4096 bits.
+
+## Where the signature of a file is
+
+- **Usually** right behind the signed data. In some files it is at the end of the size in the flash instead, behind
+  bytes that it doesn't cover.
+- **Signed before compressing:** the size of the signed data is then neither the size of the zlib stream nor that
+  size aligned to 16 bytes. The signature covers the header and the unpacked data, and lies behind the stream.
+- **A signed file in a compressed one:** the header has no size of the zlib stream. The stream holds a whole file
+  with a header and a signature of its own.
+
+## Decisions
+
+- **Both byte orders are tried:** files have the highest byte of the signature first, older ones the lowest. The
+  padding of the signature rules out that the wrong order fits.
+- **Keys are collected from the whole image first:** from key files, from stores, and from inside of other files,
+  such as the PSP's boot loader. Different keys can share an ID, so each of them is tried.
+- **A missing key isn't an error:** the signature is then not verified, and the info says so.
+- **An encrypted file is never invalid:** many have a signature that covers the encrypted bytes, and it is verified
+  like any other. What the signature covers in the others isn't known, so there it is not verified.
+- **Headers without `$PS1`** have a signature too, in the firmware of some controllers. Other data can look like such
+  a header, so the info speaks of a signature only when the image has the key it names.
+- **The root key isn't judged:** its hash is in the processor, not in the image.
+
+## Messages
+
+Listed with the messages of AMD images (PSP-...) in `common/messages.md`.

@@ -22,6 +22,7 @@
 #include <iterator>
 
 #include "formats/uefi/uefi_capsule.h"
+#include "formats/amd/amd_psp_signature.h"
 #include "formats/controllers/ene_firmware.h"
 #include "formats/dell/dell_hash_table.h"
 #include "formats/dell/dell_sist_block.h"
@@ -93,6 +94,7 @@ USTATUS FfsParser::parse(const UByteArray & buffer)
         verifySlicMarkers(context);
         verifyIntelPpamManifests(context);
         verifyCseBootPolicies(context);
+        verifyPspSignatures(context);
         if (context.imageState.lastVtf.isValid() || context.imageState.cutFlashEnd != 0) {
             progressPhase = ParsePhaseSecondPass;
             (void)reportProgress(ParsePhaseSecondPass, 0, 1);

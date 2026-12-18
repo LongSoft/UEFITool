@@ -230,6 +230,8 @@ static std::string integrityMechanismName(const UINT8 mechanism)
         case IntegrityMechanisms::PfrSignature:         return "pfr-signature";
         case IntegrityMechanisms::InsydeCapsuleHash:    return "insyde-capsule-hash";
         case IntegrityMechanisms::CseBootPolicyHash:    return "cse-boot-policy-hash";
+        case IntegrityMechanisms::PspSignature:         return "psp-signature";
+        case IntegrityMechanisms::PspKeySignature:      return "psp-key-signature";
     }
     std::ostringstream o;
     o << (unsigned)mechanism;

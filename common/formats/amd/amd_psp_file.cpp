@@ -382,6 +382,7 @@ void pspParseFile(ParserContext & context, const UByteArray & amdImage, const PS
 {
     TreeModel* model = context.model;
     UModelIndex dumbIndex;
+    context.verifyLater(ItemLists::PspFiles, fileIndex);
     if (!file.biosDirectory && file.type == AMD_EFS_BACKUP) {
         // A copy of the structure is parsed with lists of its own, the ones of the outer structure stay
         const UINT64 maxOffset = context.imageState.amd.maxOffset;
@@ -430,8 +431,10 @@ void pspAddFileParts(ParserContext & context, const UByteArray & data, const PSP
     ItemInfo countInfo;
     countInfo.number("Number of parts", parts.size());
     model->addInfo(fileIndex, countInfo.toString());
-    model->addItem(0, Types::PspFile, file.subtype, UString("Part table"), UString(), countInfo.toString(),
-                   UByteArray(), data.left(parts.front().Offset), UByteArray(), Fixed, fileIndex);
+    const UModelIndex table =
+        model->addItem(0, Types::PspFile, file.subtype, UString("Part table"), UString(), countInfo.toString(),
+                       UByteArray(), data.left(parts.front().Offset), UByteArray(), Fixed, fileIndex);
+    context.verifyLater(ItemLists::PspFiles, table);
     for (size_t i = 0; i < parts.size(); i++) {
         const UINT32 partOffset = parts[i].Offset;
         UINT32 partEnd = dataSize;
@@ -446,9 +449,10 @@ void pspAddFileParts(ParserContext & context, const UByteArray & data, const PSP
             ItemInfo info;
             info.hex("Part number", parts[i].Number);
             addPspFileHeader(info, header);
-            model->addItem(partOffset, Types::PspFile, file.subtype, file.name,
-                           usprintf("Part %Xh", parts[i].Number), info.toString(), UByteArray(),
-                           data.mid(partOffset, partSize), UByteArray(), Fixed, fileIndex);
+            const UModelIndex part = model->addItem(
+                partOffset, Types::PspFile, file.subtype, file.name, usprintf("Part %Xh", parts[i].Number),
+                info.toString(), UByteArray(), data.mid(partOffset, partSize), UByteArray(), Fixed, fileIndex);
+            context.verifyLater(ItemLists::PspFiles, part);
         }
         if (partSize < maxSize)
             addPadding(model, partOffset + partSize, data.mid(partOffset + partSize, maxSize - partSize),

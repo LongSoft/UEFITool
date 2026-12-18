@@ -394,6 +394,8 @@ enum PspMessage {
     FileWithoutSize = MessageFormats::Psp + 33,
     FileUnpackFailed = MessageFormats::Psp + 34,
     DirectoryNotListed = MessageFormats::Psp + 35,
+    FileSignatureInvalid = MessageFormats::Psp + 36,
+    KeySignatureInvalid = MessageFormats::Psp + 37,
 };
 }
 

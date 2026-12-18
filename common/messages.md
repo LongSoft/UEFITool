@@ -244,6 +244,8 @@ The GUI shows the level and the number, and a double click leads to the item.
 | PSP-033 | info | Skipping ... directory regular file with no size: ... |  |
 | PSP-034 | error | Decompression failed with error: ... | file of a directory |
 | PSP-035 | info | ... at offset ..., which no other table names |  |
+| PSP-036 | error | Signature of the PSP file is invalid | the file was changed, or signed with another key of the same ID |
+| PSP-037 | error | Signature of the PSP key is invalid | the key was changed, so nothing vouches for what it signs |
 
 ## AMI: AMI's keys and hash files
 
