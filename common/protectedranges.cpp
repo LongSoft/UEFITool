@@ -328,17 +328,21 @@ static void verifyIbbSet(ParserContext & context, const UModelIndex & index, con
     recordIbbSet(context, ibbSet, protectedRanges.size(), resultAlgorithm, result);
 }
 
-USTATUS checkProtectedRanges(ParserContext & context, const UModelIndex & index)
+void verifyVendorTables(ParserContext & context, const UModelIndex & index)
 {
-    if (!index.isValid())
-        return U_INVALID_PARAMETER;
-
     verifyHpRangeTables(context);
     verifyHpHashTables(context);
     verifyAmiHashedRomLayouts(context);
     verifyPfrRootKeys(context, index);
     verifyControllerManifests(context, index);
+}
 
+USTATUS checkProtectedRanges(ParserContext & context, const UModelIndex & index)
+{
+    if (!index.isValid())
+        return U_INVALID_PARAMETER;
+
+    verifyVendorTables(context, index);
     const std::vector<UINT8> ibbSets = placeIbbSegments(context, index);
     for (size_t i = 0; i < ibbSets.size(); i++)
         verifyIbbSet(context, index, ibbSets[i], ibbSets.size() > 1);

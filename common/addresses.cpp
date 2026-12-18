@@ -26,10 +26,7 @@
 #include "formats/uefi/uefi_file.h"
 #include "formats/uefi/uefi_section.h"
 #include "formats/uefi/uefi_volume.h"
-#include "formats/controllers/microchip_manifest.h"
-#include "formats/hp/hp_range_table.h"
 #include "formats/intel/intel_fit.h"
-#include "formats/intel/intel_pfr.h"
 #include "iteminfo.h"
 #include "formats/uefi/uefi_pe.h"
 #include "records.h"
@@ -456,9 +453,7 @@ USTATUS performSecondPass(ParserContext & context, const UModelIndex & index)
             if (context.deferredReferences[i].second.encoding == ReferenceEncodings::PhysicalAddress)
                 context.deferredReferences[i].second.encoding = ReferenceEncodings::BiosRegionAddress;
         }
-        verifyHpRangeTables(context);
-        verifyPfrRootKeys(context, index);
-        verifyControllerManifests(context, index);
+        verifyVendorTables(context, index);
         return U_SUCCESS;
     }
 

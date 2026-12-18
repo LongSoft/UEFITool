@@ -66,6 +66,25 @@ static std::string imageWith(const std::string & table, const std::string & volu
     return volume + padTo(table, topOffset - tableOffset, '\0') + topVolume(std::vector<std::string>());
 }
 
+TEST_CASE("HP's flash hash table is verified in an image whose IBB loader alone has addresses")
+{
+    const std::string volume = ffsVolume({ ffsFile(0x11, EFI_FV_FILETYPE_FREEFORM, "covered") }, 0x1000);
+    const std::string table = hashTable(tableEntry(0x1000, 0x1000, volume, firstGuid));
+    const std::vector<std::vector<UINT16>> regions = { region(0, 0, 0), region(1, 1, 8) };
+    const UByteArray image = toBytes(intelDescriptor(regions)
+                                     + volume
+                                     + padTo(table, 0x1000, '\0')
+                                     + splitBootPartition(bootPartition({ "IBBL" }), 0));
+    TreeModel model;
+    FfsParser parser(&model);
+    REQUIRE(parser.parse(image) == U_SUCCESS);
+    CHECK(ParserInvariants(&model).verify(image).empty());
+    REQUIRE(parser.getIndexesAddressDiffs().size() == 1);
+    REQUIRE(countItems(model, Types::HpHashTable) == 1);
+    CHECK(entryInfo(model, 0).find("Hash: valid") != std::string::npos);
+    CHECK(integrityOf(model, firstItem(model, Types::HpHashTable)).size() == 1);
+}
+
 TEST_CASE("The hashes of HP's flash hash table are verified with the ranges at their addresses")
 {
     const std::string volume = ffsVolume({ ffsFile(0x11, EFI_FV_FILETYPE_FREEFORM, "covered") }, tableOffset);
