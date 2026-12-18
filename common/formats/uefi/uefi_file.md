@@ -50,11 +50,25 @@ The header, 18h bytes:
 | 12h | 1 | the type |
 | 13h | 1 | attributes: 01h large file, 02h data alignment 2 (revision 2), 04h fixed, 38h data alignment, 40h checksum |
 | 14h | 3 | the size, header included |
-| 17h | 1 | the state, whose bits are cleared as the file is written; the top bit is the erase polarity |
+| 17h | 1 | the state, whose bits are set one after the other by writing the inverse of the empty byte to them |
 
 A large file in an FFSv3 volume has 0 or FFFFFFh at 14h and an 8-byte size at 18h. FFSv2 volumes of revision 2 hold
 large files too, with a 4-byte size at 18h. In a revision 1 volume, a file with the tail attribute (01h) ends with
 2 bytes that are the complement of its checksums.
+
+The highest bit set in the state counts:
+
+| Bit | Shown as | State of the file |
+|-----|----------|-------------------|
+| 01h | header not written | its header is being written |
+| 02h | data not written | the header is complete, the data aren't |
+| 04h | | valid |
+| 08h | marked for update | valid until a new file with its GUID is |
+| 10h | deleted | replaced by a newer one or removed; its size still leads to the next file |
+| 20h | header invalid | the write of the header was cut off |
+
+Bits 40h and 80h are never written, so they tell the erase polarity. A state where they don't match that of the
+volume is shown as one of the other erase polarity.
 
 ## How it is found
 
@@ -94,6 +108,8 @@ FILE-001 to FILE-006 come from the volume parser, which reads the files.
 
 ## Decisions
 
+- **Files that aren't valid are parsed like the others,** and the line of their state says what they are. Firmware
+  that keeps its NVRAM in two copies gives them different states as it writes to them.
 - **Raw files** hold what their GUID says: AMI's ROM holes, NVAR stores and their defaults, Phoenix hash files and
   CMOS maps, HP's ROM layout table. Other raw files are parsed as sections when they hold sections, and otherwise
   as an NVAR store, a PE32 or TE image or an ACPI table, before their data is searched as a raw area.

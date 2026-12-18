@@ -371,6 +371,70 @@ TEST_CASE("The items in an AMI ROM hole file are shown")
     CHECK(ParserInvariants(&model).verify(image).empty());
 }
 
+TEST_CASE("The state of a file that isn't simply valid has a name")
+{
+    const struct {
+        int state;
+        bool erasePolarity;
+        const char* line;
+    } cases[] = {
+        { 0xF8, true, "State: F8h\n" },
+        { 0xF0, true, "State: F0h (marked for update)\n" },
+        { 0xE0, true, "State: E0h (deleted)\n" },
+        { 0xE8, true, "State: E8h (deleted)\n" },
+        { 0xC0, true, "State: C0h (header invalid)\n" },
+        { 0xFC, true, "State: FCh (data not written)\n" },
+        { 0xFE, true, "State: FEh (header not written)\n" },
+        { 0xFF, true, "State: FFh (not written)\n" },
+        { 0x07, true, "State: 07h (of the other erase polarity)\n" },
+        { 0x07, false, "State: 07h\n" },
+        { 0x0F, false, "State: 0Fh (marked for update)\n" },
+        { 0x1F, false, "State: 1Fh (deleted)\n" },
+        { 0xF8, false, "State: F8h (of the other erase polarity)\n" },
+    };
+    for (size_t i = 0; i < sizeof(cases) / sizeof(cases[0]); i++) {
+        CAPTURE(cases[i].line);
+        std::string file = ffsFile(0x11, EFI_FV_FILETYPE_RAW, "abc");
+        file[offsetof(EFI_FFS_FILE_HEADER, State)] = (char)cases[i].state;
+        std::string volume = ffsVolume(std::vector<std::string>(1, file), 0x1000);
+        if (!cases[i].erasePolarity)
+            stateErasePolarity0(volume);
+        TreeModel model;
+        FfsParser parser(&model);
+        REQUIRE(parser.parse(toBytes(volume)) == U_SUCCESS);
+        const UModelIndex index = firstItem(model, Types::File);
+        REQUIRE(index.isValid());
+        CHECK(str(model.info(index)).find(cases[i].line) != std::string::npos);
+    }
+}
+
+TEST_CASE("The state of a file outside of a volume is read by its own erase polarity")
+{
+    const struct {
+        int state;
+        const char* line;
+    } cases[] = {
+        { 0xF8, "State: F8h\n" },
+        { 0x07, "State: 07h\n" },
+        { 0xF0, "State: F0h (marked for update)\n" },
+        { 0x0F, "State: 0Fh (marked for update)\n" },
+    };
+    for (size_t i = 0; i < sizeof(cases) / sizeof(cases[0]); i++) {
+        CAPTURE(cases[i].line);
+        std::string file = ffsFile(0x11, EFI_FV_FILETYPE_DRIVER, pe32Section(0, 0, 0));
+        file[offsetof(EFI_FFS_FILE_HEADER, State)] = (char)cases[i].state;
+        const std::string volume = ffsVolume(std::vector<std::string>(), 0x1000);
+        TreeModel model;
+        FfsParser parser(&model);
+        parser.setBruteForce(true);
+        REQUIRE(parser.parse(toBytes(volume + std::string(0x40, 'x') + file + std::string(0x40, 'x')))
+                == U_SUCCESS);
+        const UModelIndex index = firstItem(model, Types::File);
+        REQUIRE(index.isValid());
+        CHECK(str(model.info(index)).find(cases[i].line) != std::string::npos);
+    }
+}
+
 TEST_SUITE_END();
 
 }

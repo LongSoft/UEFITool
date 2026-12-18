@@ -174,6 +174,30 @@ static UINT32 fileAlignment(const UINT8 attributes, const UINT8 volumeRevision)
     return (UINT32)(1UL << alignmentPower);
 }
 
+// The state a file is in, or NULL for one that is simply valid. The bits are set one after the other, from the
+// creation of the file to its end, and the highest one counts. A bit is set when it differs from the empty byte
+static const char* fileStateName(const UINT8 state, const UINT8 emptyByte)
+{
+    const struct {
+        UINT8 bits;
+        const char* name;
+    } states[] = {
+        { EFI_FILE_UNUSED_STATE_BITS, "of the other erase polarity" },
+        { EFI_FILE_HEADER_INVALID, "header invalid" },
+        { EFI_FILE_DELETED, "deleted" },
+        { EFI_FILE_MARKED_FOR_UPDATE, "marked for update" },
+        { EFI_FILE_DATA_VALID, NULL },
+        { EFI_FILE_HEADER_VALID, "data not written" },
+        { EFI_FILE_HEADER_CONSTRUCTION, "header not written" },
+    };
+    const UINT8 set = state ^ emptyByte;
+    for (size_t i = 0; i < sizeof(states) / sizeof(states[0]); i++) {
+        if (set & states[i].bits)
+            return states[i].name;
+    }
+    return "not written";
+}
+
 // What the header of a file says about it, and what is wrong with it, in the order of its messages
 struct FileHeaderFacts {
     FileHeaderFacts()
@@ -297,6 +321,8 @@ USTATUS parseFileHeader(ParserContext & context, const UByteArray & file, const 
     const bool inVolume = volumeFacts(context, parent, volumeRecord);
     const UINT8 ffsVersion = inVolume ? volumeRecord.ffsVersion : FFS_VERSION_2;
     const UINT8 volumeRevision = inVolume ? volumeRecord.revision : 2;
+    const UINT8 ownEmptyByte = (fileHeader.State & EFI_FILE_ERASE_POLARITY) ? ERASED_BYTE : 0;
+    const UINT8 emptyByte = inVolume ? volumeRecord.emptyByte : ownEmptyByte;
     const UINT32 headerSize = fileHeaderSize(fileHeader.Attributes, ffsVersion, volumeRevision);
     if ((UINT32)file.size() < headerSize)
         return U_INVALID_FILE;
@@ -324,7 +350,11 @@ USTATUS parseFileHeader(ParserContext & context, const UByteArray & file, const 
     info.text("File GUID", guidToUString(fileHeader.Name, false));
     info.hex("Type", fileHeader.Type, 2);
     info.hex("Attributes", fileHeader.Attributes, 2);
-    info.hex("State", fileHeader.State, 2);
+    const char* stateName = fileStateName(fileHeader.State, emptyByte);
+    if (stateName)
+        info.named("State", fileHeader.State, UString(stateName), 2);
+    else
+        info.hex("State", fileHeader.State, 2);
     info.checksum("Header checksum", fileHeader.IntegrityCheck.Checksum.Header, facts.calculatedHeader, 2);
     info.checksum("Data checksum", fileHeader.IntegrityCheck.Checksum.File, facts.calculatedData, 2);
 
@@ -339,7 +369,7 @@ USTATUS parseFileHeader(ParserContext & context, const UByteArray & file, const 
                            fixed, parent);
 
     FILE_RECORD fileRecord = { };
-    fileRecord.emptyByte = (fileHeader.State & EFI_FILE_ERASE_POLARITY) ? ERASED_BYTE : 0;
+    fileRecord.emptyByte = ownEmptyByte;
     fileRecord.guid = fileHeader.Name;
     model->addRecord(index, fileRecord);
     if (fileHeader.Attributes & FFS_ATTRIB_FIXED)

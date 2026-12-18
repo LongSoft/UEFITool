@@ -103,6 +103,19 @@ TEST_CASE("HP's signed backup of the boot block is found with the files or the v
     }
 }
 
+TEST_CASE("The state of a file in HP's backup of the boot block is read by its own erase polarity")
+{
+    const UByteArray image =
+        toBytes(ffsVolume(std::vector<std::string>())
+                + hpBootBlock("$FVBBSIG", ffsFile(0x51, EFI_FV_FILETYPE_FREEFORM, "abc"), 0x1000));
+    TreeModel model;
+    FfsParser parser(&model);
+    REQUIRE(parser.parse(image) == U_SUCCESS);
+    const UModelIndex file = firstItem(model, Types::File);
+    REQUIRE(file.isValid());
+    CHECK(str(model.info(file)).find("State: F8h\n") != std::string::npos);
+}
+
 TEST_CASE("The end of an AMD flash in HP's backup of the boot block shows the directories in it")
 {
     // The last 4000h bytes of a 16 MB flash: a PSP directory with the addresses of a file at 2000h and of one in

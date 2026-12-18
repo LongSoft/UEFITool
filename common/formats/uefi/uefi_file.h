@@ -119,6 +119,7 @@ extern const UINT8 ffsAlignment2Table[];
 #define EFI_FILE_DELETED             0x10
 #define EFI_FILE_HEADER_INVALID      0x20
 #define EFI_FILE_ERASE_POLARITY      0x80 // Defined as "all other bits must be set to ERASE_POLARITY" in UEFI PI
+#define EFI_FILE_UNUSED_STATE_BITS   0xC0 // Never written, so they keep the erase polarity
 
 // PEI apriori file
 extern const UByteArray EFI_PEI_APRIORI_FILE_GUID; // 1B45CC0A-156A-428A-AF62-49864DA0E6E6
