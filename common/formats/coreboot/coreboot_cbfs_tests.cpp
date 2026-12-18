@@ -165,6 +165,23 @@ TEST_CASE("A wrong hash of a CBFS file is an error, and one of another kind isn'
     CHECK(records[0].size == data.size());
 }
 
+TEST_CASE("The hash of a CBFS file without data is verified, but covers no bytes")
+{
+    const std::string none;
+    const std::string files = aligned(cbfsFile(CBFS_FILE_RAW, "empty", none, hashAttribute(none)))
+        + aligned(cbfsFile(CBFS_FILE_RAW, "other", "data"));
+    const UByteArray image = imageWithControllerFirmware(files);
+    TreeModel model;
+    FfsParser parser(&model);
+    REQUIRE(parser.parse(image) == U_SUCCESS);
+    CHECK_FALSE(hasMessage(parser, "invariant"));
+    CHECK(ParserInvariants(&model).verify(image).empty());
+    const UModelIndex file = model.index(0, 0, firstItem(model, Types::CbfsFileSystem));
+    REQUIRE(file.isValid());
+    CHECK(str(model.info(file)).find("SHA256 data hash: valid") != std::string::npos);
+    CHECK(integrityOf(model, file).empty());
+}
+
 TEST_CASE("Attributes of a CBFS file that don't fit end the list of them")
 {
     const std::string position = attribute(CBFS_ATTRIBUTE_POSITION, number(0x1234));

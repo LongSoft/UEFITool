@@ -15,6 +15,7 @@
 #include "image_helpers.h"
 #include "unit_tests.h"
 #include "../../common/parsercontext.h"
+#include "../../common/parserinvariants.h"
 #include "../../common/records.h"
 
 namespace {
@@ -108,5 +109,31 @@ TEST_CASE("A hash an item has of itself is recorded in the image, and passed ove
     context.addOwnProtection(inside, protection);
     CHECK(ownProtections(model, inside) == "SHA-256 hash valid 0h+10h own 10h+20h\n");
     CHECK(integrityOf(model, inside)[0].offset == 0x10);
+}
+
+TEST_CASE("A hash or signature of no bytes isn't recorded, except for that of an OBB, whose bytes aren't named")
+{
+    TreeModel model;
+    ParserContext context(&model);
+    const UString none;
+    const UByteArray data(0x100, 'a');
+    const UModelIndex image =
+        model.addItem(0, Types::Image, 0, UString("image"), none, none, UByteArray(), data, UByteArray(), Fixed);
+    const ItemProtection protection = { IntegrityMechanisms::ControllerSignature,
+                                        TCG_HASH_ALGORITHM_ID_SHA256,
+                                        IntegrityResults::Valid,
+                                        { 0x10, 0 },
+                                        { 0x10, 0x20 } };
+    context.addOwnProtection(image, protection);
+    context.addIntegrity(image, IntegrityMechanisms::CbfsFileHash, TCG_HASH_ALGORITHM_ID_SHA256,
+                         IntegrityResults::Valid, 1, 0x20, 0);
+    CHECK(integrityOf(model, image).empty());
+    CHECK(model.records(image, RecordKinds::SignatureBlock).empty());
+    CHECK(ParserInvariants(&model).verify(data).empty());
+
+    context.addIntegrity(image, IntegrityMechanisms::BootGuardObb, TCG_HASH_ALGORITHM_ID_SHA256,
+                         IntegrityResults::Valid, 1, 0, 0);
+    CHECK(integrityOf(model, image).size() == 1);
+    CHECK(ParserInvariants(&model).verify(data).empty());
 }
 }

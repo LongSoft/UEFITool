@@ -313,7 +313,9 @@ static UString integrityMechanismName(const UINT8 mechanism)
 void ParserContext::addIntegrity(const UModelIndex & source, const UINT8 mechanism, const UINT16 algorithm,
                                  const UINT8 result, const UINT32 group, const UINT32 offset, const UINT32 size)
 {
-    if (!source.isValid())
+    // A hash of no bytes covers nothing. Only the one of the OBB has a record without bytes, as the Boot Guard
+    // policy doesn't name them
+    if (!source.isValid() || (size == 0 && mechanism != IntegrityMechanisms::BootGuardObb))
         return;
     if (!model->inImage(source)) {
         unrecordedRanges.push_back(std::make_pair((UINT64)offset, (UINT64)offset + size));
@@ -337,7 +339,7 @@ void ParserContext::addIntegrity(const UModelIndex & source, const UINT8 mechani
 
 void ParserContext::addOwnProtection(const UModelIndex & item, const ItemProtection & protection)
 {
-    if (!item.isValid() || !model->inImage(item))
+    if (!item.isValid() || !model->inImage(item) || protection.covered.size == 0)
         return;
     const UINT32 base = model->base(item);
     const UINT32 ownStart = base + protection.own.offset;

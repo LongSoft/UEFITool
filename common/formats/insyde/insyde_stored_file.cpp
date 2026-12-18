@@ -97,7 +97,7 @@ static void recordCapsuleHash(ParserContext & context, const UModelIndex & hashF
                               const bool valid)
 {
     const TreeModel* model = context.model;
-    if (!model->inImage(hashFile) || !model->inImage(capsule))
+    if (!model->inImage(hashFile) || !model->inImage(capsule) || model->bodySize(capsule) == 0)
         return;
     const UINT32 hashStart = model->base(hashFile) + (UINT32)model->headerSize(hashFile);
     context.integrityGroups++;
