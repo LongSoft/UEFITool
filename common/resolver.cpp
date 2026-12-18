@@ -151,6 +151,7 @@ static const char* referencePurposeName(const UINT8 purpose)
         case ReferencePurposes::PeiCoreEntryPoint: return "PEI core entry point: ";
         case ReferencePurposes::BootVolume:        return "Boot volume: ";
         case ReferencePurposes::ApStartupCode:     return "AP startup code: ";
+        case ReferencePurposes::MasterHeader:      return "Master header: ";
     }
     return "";
 }

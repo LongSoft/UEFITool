@@ -21,6 +21,7 @@
 #include "../../crypto/sha2.h"
 #include "../../ffsparser.h"
 #include "../../parserinvariants.h"
+#include "../../resolver.h"
 #include "../../records.h"
 #include "../../treemodel.h"
 #include "../../types.h"
@@ -268,13 +269,19 @@ TEST_CASE("A packed CBFS file and the code of an old stage are unpacked and sear
     CHECK(str(model.info(cut)).find("Load address") == std::string::npos);
 }
 
+// An LZ4 frame with one block that is stored
+static std::string storedLz4Frame(const std::string & data)
+{
+    std::string frame =
+        std::string("\x04\x22\x4D\x18\x60\x40\xC0", 7) + std::string(4, '\0') + data + std::string(4, '\0');
+    put(frame, 7, data.size() | 0x80000000, 4);
+    return frame;
+}
+
 TEST_CASE("A CBFS file packed with LZ4 is unpacked up to the size its attribute gives")
 {
-    // A frame with one block that is stored
     const std::string update = microcodeUpdate(0x3D0, 0x400);
-    std::string frame =
-        std::string("\x04\x22\x4D\x18\x60\x40\xC0", 7) + std::string(4, '\0') + update + std::string(4, '\0');
-    put(frame, 7, update.size() | 0x80000000, 4);
+    const std::string frame = storedLz4Frame(update);
     // A size no stream of this length can have doesn't count for what may be unpacked
     const UINT32 sizes[] = { (UINT32)update.size(), 0xFFFFFFFF, (UINT32)update.size() - 1 };
     for (size_t i = 0; i < sizeof(sizes) / sizeof(sizes[0]); i++) {
@@ -445,6 +452,157 @@ TEST_CASE("A CBFS ends behind its last file, with the blank bytes up to the next
         CHECK(ParserInvariants(&model).verify(image).empty());
         REQUIRE(countItems(model, Types::CbfsFileSystem) == cases[i].count);
         CHECK(model.fullSize(firstItem(model, Types::CbfsFileSystem)) == cases[i].size);
+    }
+}
+
+static std::string masterHeader(const UINT32 architecture = CBFS_ARCHITECTURE_NOT_SET)
+{
+    return number(CBFS_MASTER_HEADER_SIGNATURE)
+        + number(0x31313132)
+        + number(0x800000)
+        + number(4)
+        + number(CBFS_FILE_ALIGNMENT)
+        + number(0x100)
+        + number(architecture)
+        + number(0);
+}
+
+TEST_CASE("The info of a master header has its fields")
+{
+    const std::string headers[] = { masterHeader(), masterHeader(0x10), "?" + masterHeader().substr(1),
+                                    masterHeader().substr(0, sizeof(CBFS_MASTER_HEADER) - 1) };
+    const std::string fields = "Version: 31313132h\nFlash size: 800000h (8388608)\nBoot block size: 4h (4)\n"
+                               "Alignment: 40h (64)\nFiles offset: 100h\nArchitecture: ";
+    const std::string expected[] = { fields + "not set", fields + "10h", "", "" };
+    for (size_t i = 0; i < sizeof(headers) / sizeof(headers[0]); i++) {
+        CAPTURE(i);
+        const std::string file = cbfsFile(CBFS_FILE_MASTER_HEADER, "master header", headers[i]);
+        TreeModel model;
+        FfsParser parser(&model);
+        REQUIRE(parser.parse(imageWithControllerFirmware(file)) == U_SUCCESS);
+        const std::string info = str(model.info(firstItem(model, Types::CbfsFile)));
+        if (expected[i].empty())
+            CHECK(info.find("Architecture") == std::string::npos);
+        else
+            CHECK(info.find(expected[i]) != std::string::npos);
+    }
+}
+
+// A CBFS that ends with a boot block. The volume in it has two images, linked for another address. The block has a
+// FIT at its start, and the address of the master header at its end
+struct BootImage {
+    std::string header;
+    std::string volumeFile;
+    std::string block;
+    UINT32 masterHeaderAddress; // 0 for the right one
+    BootImage() : masterHeaderAddress(0)
+    {
+        const std::string firstImage = ffsFile(0x61, EFI_FV_FILETYPE_FREEFORM, teSection(0x200000, 0x28, 0x10));
+        const std::string secondImage = ffsFile(0x62, EFI_FV_FILETYPE_FREEFORM,
+                                                teSection(0x200000 + (firstImage.size() + 7) / 8 * 8, 0x28, 0x10));
+        header = aligned(cbfsFile(CBFS_FILE_MASTER_HEADER, "master", masterHeader()));
+        volumeFile = aligned(cbfsFile(CBFS_FILE_FSP, "fsps.bin", ffsVolume({ firstImage, secondImage }, 0x1000)));
+        const UINT32 fitAddress = (UINT32)(0x100000000ULL - blockSize);
+        block = fitTable(std::vector<std::pair<UINT64, UINT8>>(1, std::make_pair(0, INTEL_FIT_TYPE_EMPTY)));
+        block.resize(blockSize, '\x90');
+        put(block, blockSize - INTEL_FIT_POINTER_OFFSET, fitAddress, 4);
+        put(block, blockSize - 16, 0x00FFFDE9, 4); // Jumps to the start of the block
+        put(block, blockSize - 15, (UINT16)(16 - 3 - blockSize), 2);
+    }
+    std::string fileSystem() const
+    {
+        // Makes the block end at a boundary, as real ones do
+        const std::string padding = attribute(CBFS_ATTRIBUTE_PADDING, std::string(16, '\0'));
+        std::string data = header + volumeFile + cbfsFile(CBFS_FILE_BOOT_BLOCK, "bootblock", block, padding);
+        const UINT32 rightAddress = (UINT32)(0x100000000ULL - (data.size() - masterHeaderOffset));
+        const UINT32 address = masterHeaderAddress != 0 ? masterHeaderAddress : rightAddress;
+        put(data, data.size() - 4, address, 4);
+        return data;
+    }
+    static const UINT32 blockSize = 0x100;
+    static const UINT32 masterHeaderOffset = sizeof(CBFS_FILE_HEADER) + 16;
+};
+
+TEST_CASE("The boot block of a coreboot image that leads to the master header ends at 4 GB")
+{
+    const std::string volume = ffsVolume(std::vector<std::string>(), 0x1000);
+    const UByteArray image = toBytes(volume + BootImage().fileSystem());
+    TreeModel model;
+    FfsParser parser(&model);
+    REQUIRE(parser.parse(image) == U_SUCCESS);
+    CHECK(ParserInvariants(&model).verify(image).empty());
+    const std::vector<ADDRESS_MAPPING_RECORD> mappings = mappingsOf(model, model.index(0, 0));
+    REQUIRE(mappings.size() == 1);
+    CHECK(mappings[0].addressDiff == 0x100000000ULL - image.size());
+
+    const UModelIndex files = firstItem(model, Types::CbfsFileSystem);
+    const UModelIndex block = model.index(model.rowCount(files) - 1, 0, files);
+    REQUIRE(model.subtype(block) == CBFS_FILE_BOOT_BLOCK);
+    CHECK(recoveryPathCount(model, block, RecoveryPathReasons::BootBlock) == 1);
+    CHECK(str(model.info(block)).find("Reset vector: E9 0D FF 00 90 90 90 90\nMaster header address: FFFF")
+          != std::string::npos);
+    CHECK(countItems(model, Types::IntelFit) == 1);
+    const std::vector<REFERENCE_RECORD> references = referencesOf(model, block);
+    REQUIRE(references.size() == 3);
+    const UINT8 purposes[] = { ReferencePurposes::ResetVector, ReferencePurposes::MasterHeader,
+                               ReferencePurposes::FitPointer };
+    for (size_t i = 0; i < 3; i++) {
+        CAPTURE(i);
+        ReferenceTarget target;
+        CHECK(references[i].purpose == purposes[i]);
+        REQUIRE(resolveReference(&model, block, references[i], target));
+        if (purposes[i] == ReferencePurposes::MasterHeader)
+            CHECK(target.item == model.index(0, 0, files));
+        else
+            CHECK(model.type(target.item) == Types::IntelFit);
+    }
+
+    // Coreboot copies the volume to memory, so its images may be linked for any address
+    CHECK_FALSE(hasMessage(parser, "are linked for volume address"));
+    const UModelIndex copied = firstItem(model, Types::Volume, files);
+    CHECK(str(model.info(firstItem(model, Types::Section, copied))).find("but the image is at")
+          != std::string::npos);
+}
+
+TEST_CASE("A boot block that leads to no master header or isn't at the end of the image gives no addresses")
+{
+    const std::string volume = ffsVolume(std::vector<std::string>(), 0x1000);
+    BootImage elsewhere;
+    BootImage outside;
+    BootImage small;
+    elsewhere.masterHeaderAddress = 0xFFFFFFE0;
+    outside.masterHeaderAddress = 0xFF000000;
+    small.block = small.block.substr(BootImage::blockSize - sizeof(X86_RESET_VECTOR_DATA) + 1);
+    std::string otherType = BootImage().fileSystem();
+    put(otherType, otherType.rfind("LARCHIVE") + offsetof(CBFS_FILE_HEADER, Type) + 3, CBFS_FILE_RAW, 1);
+    // What is unpacked has no address
+    const std::string files = cbfsFile(CBFS_FILE_RAW, "middle", BootImage().fileSystem());
+    const std::string unpackedSize = number((UINT32)files.size());
+    const std::string packed =
+        cbfsFile(CBFS_FILE_RAW, "inner", storedLz4Frame(files),
+                 attribute(CBFS_ATTRIBUTE_COMPRESSION, number(CBFS_COMPRESSION_LZ4) + unpackedSize));
+    const struct {
+        std::string data;
+        bool hasInfo;
+    } cases[] = {
+        { volume + BootImage().fileSystem() + std::string(0x1000, '\xFF'), true },
+        { BootImage().fileSystem() + std::string(0x40, 'x') + volume, true },
+        { volume + elsewhere.fileSystem(), false },
+        { volume + outside.fileSystem(), false },
+        { volume + small.fileSystem(), false },
+        { volume + otherType, false },
+        { volume + packed, false },
+    };
+    for (size_t i = 0; i < sizeof(cases) / sizeof(cases[0]); i++) {
+        CAPTURE(i);
+        TreeModel model;
+        FfsParser parser(&model);
+        REQUIRE(parser.parse(toBytes(cases[i].data)) == U_SUCCESS);
+        CHECK(mappingsOf(model, model.index(0, 0)).empty());
+        const UModelIndex files = firstItem(model, Types::CbfsFileSystem);
+        const UModelIndex block = model.index(model.rowCount(files) - 1, 0, files);
+        const bool hasInfo = str(model.info(block)).find("Master header address") != std::string::npos;
+        CHECK(hasInfo == cases[i].hasInfo);
     }
 }
 

@@ -180,6 +180,7 @@ static std::string referencePurposeName(const UINT8 purpose)
         case ReferencePurposes::PeiCoreEntryPoint: return " purpose=pei-core-entry-point";
         case ReferencePurposes::BootVolume:        return " purpose=boot-volume";
         case ReferencePurposes::ApStartupCode:     return " purpose=ap-startup-code";
+        case ReferencePurposes::MasterHeader:      return " purpose=master-header";
     }
     std::ostringstream o;
     o << " purpose=" << (unsigned)purpose;
@@ -301,6 +302,7 @@ static std::string recoveryPathReasonName(const UINT8 reason)
         case RecoveryPathReasons::Acm:                 return "acm";
         case RecoveryPathReasons::AmdEmbeddedFirmware: return "amd-embedded-firmware";
         case RecoveryPathReasons::AmdDirectory:        return "amd-directory";
+        case RecoveryPathReasons::BootBlock:           return "boot-block";
     }
     std::ostringstream o;
     o << (unsigned)reason;

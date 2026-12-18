@@ -27,6 +27,7 @@
 #include "../../types.h"
 #include "../../utility.h"
 #include "../formats.h"
+#include "../uefi/uefi_file.h"
 #include "../uefi/uefi_section.h"
 
 #define CBFS_HASH_SIZE 32
@@ -320,6 +321,23 @@ static void readPayload(const ByteReader & reader, CbfsContents & contents)
     contents.info.hex("Entry point", bigEndian64(segment.AddressHigh, segment.AddressLow), 8);
 }
 
+static void readMasterHeader(const ByteReader & reader, CbfsContents & contents)
+{
+    CBFS_MASTER_HEADER header;
+    if (!reader.read(0, header) || bigEndian32(header.Signature) != CBFS_MASTER_HEADER_SIGNATURE)
+        return;
+    const UINT32 architecture = bigEndian32(header.Architecture);
+    contents.info.hex("Version", bigEndian32(header.Version));
+    contents.info.size("Flash size", bigEndian32(header.FlashSize));
+    contents.info.size("Boot block size", bigEndian32(header.BootBlockSize));
+    contents.info.size("Alignment", bigEndian32(header.Alignment));
+    contents.info.hex("Files offset", bigEndian32(header.FilesOffset));
+    if (architecture == CBFS_ARCHITECTURE_NOT_SET)
+        contents.info.text("Architecture", "not set");
+    else
+        contents.info.hex("Architecture", architecture);
+}
+
 static CbfsContents readContents(const UINT32 type, const UByteArray & body)
 {
     const ByteReader reader(body);
@@ -328,6 +346,8 @@ static CbfsContents readContents(const UINT32 type, const UByteArray & body)
         readOldStage(reader, contents);
     else if (type == CBFS_FILE_PAYLOAD)
         readPayload(reader, contents);
+    else if (type == CBFS_FILE_MASTER_HEADER)
+        readMasterHeader(reader, contents);
     return contents;
 }
 
@@ -457,6 +477,34 @@ static void addFile(ParserContext & context, const UByteArray & data, const Cbfs
         addSegments(context, body, contents, file.headerSize, index);
 }
 
+// A boot block ends at 4 GB, and the address in its last bytes is that of the master header. Where it leads there,
+// the block tells the addresses of the image, if nothing lies between it and the end of the BIOS region. Elsewhere
+// another program loads the block, so it tells nothing about the flash
+static void parseBootBlock(ParserContext & context, const ByteReader & reader, const UModelIndex & block)
+{
+    TreeModel* model = context.model;
+    X86_RESET_VECTOR_DATA resetData;
+    if (model->bodySize(block) < sizeof(resetData) || !reader.read(reader.size() - sizeof(resetData), resetData))
+        return;
+    const UINT32 address = resetData.BootFvBaseAddress;
+    const UINT64 distance = 0x100000000ULL - address;
+    CBFS_MASTER_HEADER header;
+    if (distance > reader.size()
+        || !reader.read(reader.size() - distance, header)
+        || bigEndian32(header.Signature) != CBFS_MASTER_HEADER_SIGNATURE)
+        return;
+
+    ItemInfo info;
+    const char* reset = reinterpret_cast<const char*>(resetData.ResetVector);
+    info.text("Reset vector", spacedHexBytes(UByteArray(reset, sizeof(resetData.ResetVector))));
+    info.hex("Master header address", address, 8);
+    model->addInfo(block, info.toString());
+    const UModelIndex area = model->parent(model->parent(block));
+    const UINT64 areaEnd = (UINT64)model->base(area) + model->headerSize(area) + model->bodySize(area);
+    if (!model->compressed(block) && (UINT64)model->base(block) + model->fullSize(block) == areaEnd)
+        context.imageState.bootBlock = block;
+}
+
 USTATUS parseCbfs(ParserContext & context, const UByteArray & data, const UINT32 localOffset,
                   const UModelIndex & parent)
 {
@@ -473,5 +521,7 @@ USTATUS parseCbfs(ParserContext & context, const UByteArray & data, const UINT32
         const UINT32 next = i + 1 < files.size() ? files[i + 1].offset : (UINT32)data.size();
         addFile(context, data, files[i], next - files[i].offset, index);
     }
+    if (files.back().type == CBFS_FILE_BOOT_BLOCK)
+        parseBootBlock(context, ByteReader(data), context.model->index((int)files.size() - 1, 0, index));
     return U_SUCCESS;
 }

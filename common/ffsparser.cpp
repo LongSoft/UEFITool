@@ -95,7 +95,10 @@ USTATUS FfsParser::parse(const UByteArray & buffer)
         verifyIntelPpamManifests(context);
         verifyCseBootPolicies(context);
         verifyPspSignatures(context);
-        if (context.imageState.lastVtf.isValid() || context.imageState.cutFlashEnd != 0) {
+        const bool hasAddresses = context.imageState.lastVtf.isValid()
+            || context.imageState.bootBlock.isValid()
+            || context.imageState.cutFlashEnd != 0;
+        if (hasAddresses) {
             progressPhase = ParsePhaseSecondPass;
             (void)reportProgress(ParsePhaseSecondPass, 0, 1);
             result = performSecondPass(context, root);
@@ -107,7 +110,7 @@ USTATUS FfsParser::parse(const UByteArray & buffer)
             context.msgError(ImageMessages::VolumeTopFileMissing,
                              UString("Not a single Volume Top File is found, the image may be corrupted"));
         }
-        if (!context.imageState.lastVtf.isValid() && context.imageState.cutFlashEnd == 0)
+        if (!hasAddresses)
             checkUnmappedProtectedRanges(context, root);
         verifyIntelFspManifests(context);
     }

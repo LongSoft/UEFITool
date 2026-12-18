@@ -127,6 +127,21 @@ typedef struct CBFS_STAGE_ATTRIBUTE_ {
     UINT8 MemorySize[4];
 } CBFS_STAGE_ATTRIBUTE;
 
+// The data of the file CBFS_FILE_MASTER_HEADER
+typedef struct CBFS_MASTER_HEADER_ {
+    UINT8 Signature[4];
+    UINT8 Version[4];
+    UINT8 FlashSize[4]; // Up to the end of the boot block
+    UINT8 BootBlockSize[4];
+    UINT8 Alignment[4];
+    UINT8 FilesOffset[4]; // From the start of the flash
+    UINT8 Architecture[4];
+    UINT8 Reserved[4];
+} CBFS_MASTER_HEADER;
+
+#define CBFS_MASTER_HEADER_SIGNATURE 0x4F524243UL // ORBC
+#define CBFS_ARCHITECTURE_NOT_SET    0xFFFFFFFFUL
+
 // In front of the data of an old stage. Its numbers have their lowest byte first
 typedef struct CBFS_OLD_STAGE_HEADER_ {
     LE_UINT32 Compression;

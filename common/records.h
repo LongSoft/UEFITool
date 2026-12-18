@@ -72,7 +72,8 @@ enum : UINT8 {
     Fit = 4,
     Acm = 5,
     AmdEmbeddedFirmware = 6,
-    AmdDirectory = 7
+    AmdDirectory = 7,
+    BootBlock = 8 // Of a coreboot image
 };
 }
 
@@ -161,7 +162,7 @@ enum : UINT8 {
 
 // What a reference is for, when its item has several
 namespace ReferencePurposes {
-enum : UINT8 { Unnamed, ResetVector, FitPointer, PeiCoreEntryPoint, BootVolume, ApStartupCode };
+enum : UINT8 { Unnamed, ResetVector, FitPointer, PeiCoreEntryPoint, BootVolume, ApStartupCode, MasterHeader };
 }
 
 // Gaps between fields are explicit reserved fields, so a record has no indeterminate bytes,
