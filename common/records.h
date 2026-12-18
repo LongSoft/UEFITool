@@ -110,7 +110,9 @@ enum : UINT8 {
     AcmXmss = 23,
     MeManifestXmss = 24,
     AptioSignature = 25,
-    AptioRootSignature = 26
+    AptioRootSignature = 26,
+    MeModuleHash = 27,
+    MePartitionHash = 28
 };
 }
 

@@ -325,6 +325,8 @@ enum CpdMessage {
     ModuleHashInvalid = MessageFormats::Cpd + 20,
     ExtensionHashTooBig = MessageFormats::Cpd + 21,
     ExtensionTypeUnknown = MessageFormats::Cpd + 22,
+    MetadataHashInvalid = MessageFormats::Cpd + 23,
+    StoredModuleHashInvalid = MessageFormats::Cpd + 24,
 };
 }
 

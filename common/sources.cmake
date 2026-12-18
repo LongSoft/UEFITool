@@ -84,6 +84,7 @@ SET(COMMON_SOURCES
  formats/intel/intel_bios_info.cpp
  formats/intel/intel_boot_guard.cpp
  formats/intel/intel_cpd.cpp
+ formats/intel/intel_cpd_hashes.cpp
  formats/intel/intel_bpdt.cpp
  formats/intel/intel_cse_extension.cpp
  formats/intel/intel_fit.cpp

@@ -216,6 +216,8 @@ static std::string integrityMechanismName(const UINT8 mechanism)
         case IntegrityMechanisms::MeManifestXmss:       return "me-manifest-xmss-signature";
         case IntegrityMechanisms::AptioSignature:       return "aptio-signature";
         case IntegrityMechanisms::AptioRootSignature:   return "aptio-root-signature";
+        case IntegrityMechanisms::MeModuleHash:         return "me-module-hash";
+        case IntegrityMechanisms::MePartitionHash:      return "me-partition-hash";
     }
     std::ostringstream o;
     o << (unsigned)mechanism;

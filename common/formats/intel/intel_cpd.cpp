@@ -29,6 +29,7 @@
 #include "../../records.h"
 #include "../../types.h"
 #include "../../utility.h"
+#include "intel_cpd_hashes.h"
 #include "intel_cse_extension.h"
 #include "intel_me_manifest.h"
 
@@ -39,6 +40,7 @@ typedef struct CPD_PARTITION_INFO_ {
     bool hasMetaData = false;
     UINT32 tableLength = 0; // As the partition table gives it, which is the unpacked size of a Huffman module
     UByteArray attributes;  // The module attributes extension of its metadata
+    UINT8 imageHashResult = 0; // One of IntegrityResults for an unpacked module with an image hash
     UModelIndex index;
     friend bool operator<(const struct CPD_PARTITION_INFO_ & lhs, const struct CPD_PARTITION_INFO_ & rhs)
     {
@@ -115,8 +117,8 @@ static void addSplitItemRest(ParserContext & context, const UModelIndex & index,
 
 // Adds the unpacked data of a compressed module to its item, and checks the image hash its metadata holds. Huffman
 // modules of newer partitions have no metadata. Returns false for a module left as it is, such as an encrypted one
-static bool unpackCpdModule(ParserContext & context, const UModelIndex & index,
-                            const CPD_PARTITION_INFO & partition, const CPD_MANIFEST_HEADER & manifest)
+static bool unpackCpdModule(ParserContext & context, const UModelIndex & index, CPD_PARTITION_INFO & partition,
+                            const CPD_MANIFEST_HEADER & manifest)
 {
     TreeModel* model = context.model;
     const UByteArray module = model->body(index);
@@ -170,7 +172,8 @@ static bool unpackCpdModule(ParserContext & context, const UModelIndex & index,
     UByteArray stored = partition.attributes.mid(CpdExtModuleImageHashOffset);
     std::reverse(stored.begin(), stored.end());
     model->addInfo(index, info.below());
-    addUnpackedMeModule(context, index, unpacked, stored);
+    const bool valid = addUnpackedMeModule(context, index, unpacked, stored);
+    partition.imageHashResult = valid ? IntegrityResults::Valid : IntegrityResults::Invalid;
     return true;
 }
 
@@ -545,6 +548,11 @@ USTATUS parseCpdRegion(ParserContext & context, const UByteArray & region, const
     }
 
     // Partition map is consistent
+    CpdItems directory;
+    directory.base = model->base(index);
+    directory.firstPartSize = firstPartSize;
+    if (secondPart.isValid())
+        directory.restBase = model->base(secondPart) + model->headerSize(secondPart);
     for (size_t i = 0; i < partitions.size(); i++) {
         // The items behind the cut of a split partition go into its second part
         const UINT32 start = partitions[i].ptEntry.Offset.Offset;
@@ -564,6 +572,11 @@ USTATUS parseCpdRegion(ParserContext & context, const UByteArray & region, const
 
         name = uFromLatin1(reinterpret_cast<const char*>(partitions[i].ptEntry.EntryName),
                            sizeof(partitions[i].ptEntry.EntryName));
+        CpdItem item;
+        item.name = name;
+        item.offset = start;
+        item.size = (UINT32)partition.size();
+        item.attributes = partitions[i].attributes;
         ItemInfo info;
         info.yesNo("Huffman compressed", partitions[i].ptEntry.Offset.HuffmanCompressed);
         // It's a manifest
@@ -582,6 +595,7 @@ USTATUS parseCpdRegion(ParserContext & context, const UByteArray & region, const
                                   header, body, partParent);
                 // The extensions follow the header, so the header's size is their local offset
                 parseCpdExtensionsArea(context, partitionIndex, (UINT32)header.size());
+                item.index = partitionIndex;
             }
             else {
                 // A manifest that can't be parsed still needs its bytes in the tree
@@ -592,6 +606,7 @@ USTATUS parseCpdRegion(ParserContext & context, const UByteArray & region, const
                     CpdMessages::ManifestUnreadable,
                     UString("CPD manifest partition is compressed or has an invalid header, not parsed"),
                     partitionIndex);
+                item.index = partitionIndex;
             }
         }
         // It's a metadata
@@ -603,6 +618,7 @@ USTATUS parseCpdRegion(ParserContext & context, const UByteArray & region, const
                 model->addItem(partOffset, Types::CpdPartition, Subtypes::MetadataCpdPartition, name, UString(),
                                info.lines(), UByteArray(), partition, UByteArray(), Fixed, partParent);
             parseCpdExtensionsArea(context, partitionIndex, 0);
+            item.index = partitionIndex;
         }
         // It's a code
         else {
@@ -642,8 +658,12 @@ USTATUS parseCpdRegion(ParserContext & context, const UByteArray & region, const
             else if (!isDirectory && (isCut || !unpackCpdModule(context, codeIndex, partitions[i], manifest))) {
                 (void)parseRawArea(context, codeIndex);
             }
+            item.index = codeIndex;
+            item.imageHashResult = partitions[i].imageHashResult;
         }
+        directory.items.push_back(item);
     }
+    verifyCpdHashes(context, region, directory);
 
     return U_SUCCESS;
 }

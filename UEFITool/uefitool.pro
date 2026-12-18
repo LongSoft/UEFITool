@@ -105,6 +105,7 @@ HEADERS += uefitool.h \
  ../common/formats/intel/intel_bios_info.h \
  ../common/formats/intel/intel_boot_guard.h \
  ../common/formats/intel/intel_cpd.h \
+ ../common/formats/intel/intel_cpd_hashes.h \
  ../common/formats/intel/intel_bpdt.h \
  ../common/formats/intel/intel_cse_extension.h \
  ../common/formats/intel/intel_fit.h \
@@ -286,6 +287,7 @@ SOURCES += uefitool_main.cpp \
  ../common/formats/intel/intel_bios_info.cpp \
  ../common/formats/intel/intel_boot_guard.cpp \
  ../common/formats/intel/intel_cpd.cpp \
+ ../common/formats/intel/intel_cpd_hashes.cpp \
  ../common/formats/intel/intel_bpdt.cpp \
  ../common/formats/intel/intel_cse_extension.cpp \
  ../common/formats/intel/intel_fit.cpp \

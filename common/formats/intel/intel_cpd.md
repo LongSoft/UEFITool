@@ -94,7 +94,8 @@ for each entry:
 - All versions but ME 11, SPS 4 and ME 14.5 use the second set of Huffman codes, which the version of the manifest
   tells.
 - **LZMA modules** have three zero bytes behind the 13-byte header.
-- **The hash of a module** in its metadata covers its packed or its unpacked data, and no field says which.
+- **The hash of a module** in its metadata covers its packed or its unpacked data, and no field says which. The other
+  hashes of a partition are in [Hashes of CSE partitions](intel_cpd_hashes.md).
 - A directory can list the same bytes under two names, so an entry inside another one isn't always a fault.
 
 ## Split partitions
@@ -114,6 +115,8 @@ rest is an item of its own in the second part (`SPLIT_ITEM_REST_RECORD`).
 - **Checksum:** version 2 keeps a CRC32 of the header and the entries, with the checksum field zeroed. Version 1
   keeps a checksum8 of the same bytes, which makes their sum zero; some directories cover the header alone, and
   that checksum is valid too. The result is in the directory's info.
+- **Hashes** of the partition, its metadata and its modules, see [Hashes of CSE partitions](intel_cpd_hashes.md), which
+  has the messages CPD-023 and CPD-024 too.
 
 ## Messages
 
@@ -158,6 +161,6 @@ Nothing.
 
 ## For the image builder
 
-- A changed module changes the hash its metadata holds, and the metadata is covered by the manifest's signature.
+- A changed module changes the hash its metadata holds, see [Hashes of CSE partitions](intel_cpd_hashes.md).
 - A module with unpacked data shows that data; the packed bytes are its body.
 - A split partition is put back as its two parts, from the record of the joined item and that of the rest.
