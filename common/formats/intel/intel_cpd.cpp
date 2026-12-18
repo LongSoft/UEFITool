@@ -173,7 +173,7 @@ static bool unpackCpdModule(ParserContext & context, const UModelIndex & index, 
     std::reverse(stored.begin(), stored.end());
     model->addInfo(index, info.below());
     const bool valid = addUnpackedMeModule(context, index, unpacked, stored);
-    partition.imageHashResult = valid ? IntegrityResults::Valid : IntegrityResults::Invalid;
+    partition.imageHashResult = integrityResultOf(valid);
     return true;
 }
 

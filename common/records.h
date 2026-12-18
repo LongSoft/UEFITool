@@ -122,6 +122,12 @@ namespace IntegrityResults {
 enum : UINT8 { Valid = 1, Invalid = 2, NotVerified = 3 };
 }
 
+// The result of a check that could be made
+inline UINT8 integrityResultOf(const bool valid)
+{
+    return valid ? IntegrityResults::Valid : IntegrityResults::Invalid;
+}
+
 // How a reference field holds its target: PhysicalAddress is a 32-bit address below 4 GB, in a field of 4
 // or 8 bytes. AmdPhysicalAddress is one the PSP reads the flash at, in the AMD ROM holding the item: the BIOS
 // runs at other addresses than the flash is read at there. BiosRegionAddress counts as if the BIOS region with

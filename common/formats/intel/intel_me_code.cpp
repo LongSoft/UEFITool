@@ -76,11 +76,6 @@ static void recordMeHash(ParserContext & context, const UModelIndex & source, co
                          size);
 }
 
-static UINT8 integrityResultOf(const bool valid)
-{
-    return valid ? IntegrityResults::Valid : IntegrityResults::Invalid;
-}
-
 static UString meModuleName(const ME_MODULE_ENTRY & entry)
 {
     return uFromLatin1(reinterpret_cast<const char*>(entry.Name), sizeof(entry.Name));

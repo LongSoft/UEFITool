@@ -271,7 +271,7 @@ static void verifyV3(ParserContext & context, const UModelIndex & root, std::vec
     UINT8 result = IntegrityResults::NotVerified;
     if (inImage.size() == ranges.size()) {
         const bool isValid = hashOf(TCG_HASH_ALGORITHM_ID_SHA256, data) == ranges[0].Hash;
-        result = isValid ? IntegrityResults::Valid : IntegrityResults::Invalid;
+        result = integrityResultOf(isValid);
     }
     if (result == IntegrityResults::Invalid)
         context.msgError(ProtectedRangeMessages::AmiV3HashInvalid,

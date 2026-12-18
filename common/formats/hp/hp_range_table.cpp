@@ -420,7 +420,7 @@ static void addCoveredRanges(ParserContext & context, const VerifiedTable & veri
 {
     const bool isRsa2048 = verified.table.start.SignatureSize == HP_RANGE_SIGNATURE_2048;
     const UINT16 algorithm = isRsa2048 ? TCG_HASH_ALGORITHM_ID_SHA256 : TCG_HASH_ALGORITHM_ID_SHA384;
-    const UINT8 result = covered.valid ? IntegrityResults::Valid : IntegrityResults::Invalid;
+    const UINT8 result = integrityResultOf(covered.valid);
     ItemInfo info;
     context.integrityGroups++;
     context.securityInfo += usprintf("Signature %u covers:\n", signature + 1);

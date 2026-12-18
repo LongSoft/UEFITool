@@ -57,7 +57,7 @@ UByteArray openHpSignature(const ParserContext & context, const std::string & si
 void addHpSignedRange(ParserContext & context, const UModelIndex & item, const UINT32 offset, const UINT32 size,
                       const bool valid)
 {
-    const UINT8 result = valid ? IntegrityResults::Valid : IntegrityResults::Invalid;
+    const UINT8 result = integrityResultOf(valid);
     context.integrityGroups++;
     context.addIntegrity(item, IntegrityMechanisms::HpSignature, TCG_HASH_ALGORITHM_ID_SHA256, result,
                          context.integrityGroups, offset, size);

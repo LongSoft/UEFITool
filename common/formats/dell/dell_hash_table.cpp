@@ -410,7 +410,7 @@ static void addHashedRange(ParserContext & context, const UModelIndex & item, co
     if (!valid && !isBiosRange(record))
         return;
     const UINT32 offset = (UINT32)(table.flashStart + record.FlashOffset);
-    const UINT8 result = valid ? IntegrityResults::Valid : IntegrityResults::Invalid;
+    const UINT8 result = integrityResultOf(valid);
     context.integrityGroups++;
     context.addIntegrity(item, IntegrityMechanisms::DellRanges, TCG_HASH_ALGORITHM_ID_SHA256, result,
                          context.integrityGroups, offset, hashedSize(record));

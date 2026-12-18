@@ -23,6 +23,7 @@
 #include "../../crypto/rsa.h"
 #include "../../iteminfo.h"
 #include "../../parsercontext.h"
+#include "../../records.h"
 #include "../../types.h"
 #include "../../utility.h"
 #include "../formats.h"
@@ -355,7 +356,7 @@ static const char* verifyControllerRanges(ParserContext & context, const UModelI
         reinterpret_cast<const UINT8*>(signature.data()), signatureSize, TCG_SIGNATURE_SCHEME_ID_RSASSA,
         TCG_HASH_ALGORITHM_ID_SHA256, reinterpret_cast<const UINT8*>(data.constData()), (UINT32)data.size());
     valid = result == RSA_SIGNATURE_VALID;
-    const UINT8 integrity = valid ? IntegrityResults::Valid : IntegrityResults::Invalid;
+    const UINT8 integrity = integrityResultOf(valid);
     context.integrityGroups++;
     for (size_t i = 0; i < places.size(); i++)
         context.addIntegrity(item, IntegrityMechanisms::ControllerRanges, TCG_HASH_ALGORITHM_ID_SHA256, integrity,

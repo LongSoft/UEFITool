@@ -155,7 +155,7 @@ static bool verifyMetadata(ParserContext & context, const UByteArray & partition
     ItemInfo info;
     info.hash("Hash in the manifest", match->first, computedHash(match->first, data));
     context.model->addInfo(metadata.index, info.below());
-    const UINT8 result = valid ? IntegrityResults::Valid : IntegrityResults::Invalid;
+    const UINT8 result = integrityResultOf(valid);
     recordHash(context, directory, match->second, IntegrityMechanisms::MeModuleHash, algorithmOf(match->first),
                result, rangeOf(metadata));
     if (!valid)

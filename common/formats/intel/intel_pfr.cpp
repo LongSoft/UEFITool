@@ -27,6 +27,7 @@
 #include "../../iteminfo.h"
 #include "../../parsercontext.h"
 #include "../../rawarea.h"
+#include "../../records.h"
 #include "../../types.h"
 #include "../../utility.h"
 #include "../formats.h"
@@ -753,7 +754,7 @@ static PfrRangeResults verifyPfrRanges(ParserContext & context, const UModelInde
         if (!valid)
             results.invalid++;
 
-        const UINT8 integrity = valid ? IntegrityResults::Valid : IntegrityResults::Invalid;
+        const UINT8 integrity = integrityResultOf(valid);
         context.integrityGroups++;
         context.addIntegrity(item, IntegrityMechanisms::PfrRanges, range.algorithm, integrity,
                              context.integrityGroups, (UINT32)offset, (UINT32)size);

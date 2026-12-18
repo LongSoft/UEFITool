@@ -90,7 +90,7 @@ UINT8 verifyRange(const ParserContext & context, const PROTECTED_RANGE & range)
     const UByteArray hash = hashOf(range.AlgorithmId, context.openedImage.mid(range.Offset, range.Size));
     if (hash.isEmpty())
         return IntegrityResults::NotVerified;
-    return hash == range.Hash ? IntegrityResults::Valid : IntegrityResults::Invalid;
+    return integrityResultOf(hash == range.Hash);
 }
 
 UString rangeText(const char* kind, const PROTECTED_RANGE & range)

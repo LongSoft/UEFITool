@@ -208,7 +208,7 @@ static void setResult(AptioSignature & signature, const bool valid, const bool i
         notVerified(signature, "the image it signs isn't certain");
         return;
     }
-    signature.result = valid ? IntegrityResults::Valid : IntegrityResults::Invalid;
+    signature.result = integrityResultOf(valid);
     signature.info.result("Signature", valid);
 }
 
@@ -237,7 +237,7 @@ static void verifyRoot(const UByteArray & header, const UINT32 flags, AptioSigna
         signature.info.notVerified("Root signature", "the key isn't supported");
         return;
     }
-    signature.rootResult = check == RSA_SIGNATURE_VALID ? IntegrityResults::Valid : IntegrityResults::Invalid;
+    signature.rootResult = integrityResultOf(check == RSA_SIGNATURE_VALID);
     signature.rootRanges.push_back(signedRange(true, offset, size));
     signature.info.result("Root signature", check == RSA_SIGNATURE_VALID);
 }
