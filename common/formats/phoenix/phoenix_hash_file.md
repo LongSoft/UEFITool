@@ -60,8 +60,8 @@ The numbers are listed in `../../messages.md`, as Phoenix's smaller formats shar
 
 - **A file whose header states only the size of its table gets the bytes behind it.** They are the end of the table, and
   zeros up to the free space of the volume, as files can have more room than their table needs.
-- **A range listed twice, the second time with the hash of blank bytes, gets no message.** The first entry proves it. The
-  second hash is still recorded as invalid.
+- **A range listed twice, the second time with the hash of blank bytes, is valid.** The first entry proves it. The second
+  hash was made before the data was there, so it gets no message and no record. The Security tab still lists it.
 - **Flash maps that disagree on the size aren't used.** The offsets then count from the start of the volumes.
 
 ## Not done yet

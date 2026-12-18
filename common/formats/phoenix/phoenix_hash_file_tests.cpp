@@ -263,11 +263,16 @@ TEST_CASE("A Phoenix hash file that states the size of its table as its own hold
         CHECK(hasMessage(otherParser, "Phoenix protected range [60h:70h] hash mismatch"));
         CHECK_FALSE(hasMessage(otherParser, "empty range"));
 
-        // The entry before this one proves the range, so it isn't reported
+        // The entry before this one proves the range, so it counts for nothing
         TreeModel twiceModel;
         FfsParser twiceParser(&twiceModel);
         REQUIRE(twiceParser.parse(toBytes(phoenixShortFileVolume(sha384Entries != 0, emptyHash))) == U_SUCCESS);
         CHECK_FALSE(hasMessage(twiceParser, "Phoenix protected range ["));
+        const UModelIndex twiceVolume = firstItem(twiceModel, Types::Volume);
+        const std::vector<INTEGRITY_RECORD> once = integrityOf(twiceModel, twiceModel.index(2, 0, twiceVolume));
+        REQUIRE(once.size() == 1);
+        CHECK(once[0].result == IntegrityResults::Valid);
+        CHECK(twiceModel.coverageResult(twiceVolume) == IntegrityResults::Valid);
     }
 }
 

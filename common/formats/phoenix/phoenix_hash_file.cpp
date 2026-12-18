@@ -243,8 +243,8 @@ static bool findFlashBase(const TreeModel* model, const UModelIndex & hashFile, 
     return false;
 }
 
-// Some files list a range twice, the second time with the hash of as many blank bytes. The first entry proves such
-// a range, so only one that no entry proves gets a message
+// Some files list a range twice, the second time with the hash of as many blank bytes, made before the data was
+// there. Where the first entry proves the range, the second one says nothing about it and counts for nothing
 void verifyPhoenixHashFile(ParserContext & context, const UModelIndex & root, std::vector<PROTECTED_RANGE> ranges)
 {
     INT64 base = 0;
@@ -264,8 +264,9 @@ void verifyPhoenixHashFile(ParserContext & context, const UModelIndex & root, st
         const UByteArray blank((int)range.Size, (char)ERASED_BYTE);
         const bool isInvalid = result == IntegrityResults::Invalid;
         const bool hasBlankHash = isInvalid && hashOf(range.AlgorithmId, blank) == range.Hash;
-        const bool isProven = hasBlankHash && validRanges.count(place) > 0;
-        if (isInvalid && !isProven) {
+        if (hasBlankHash && validRanges.count(place) > 0)
+            continue;
+        if (isInvalid) {
             UString text = rangeMismatchText("Phoenix", range);
             if (hasBlankHash)
                 text = rangeText("Phoenix", range)
