@@ -102,6 +102,51 @@ TEST_CASE("An opcode after END is an error, and an unknown one a warning that en
     }
 }
 
+TEST_CASE("An expression that doesn't work out to one value, or doesn't end, is shown and reported")
+{
+    const std::string push = std::string(1, EFI_DEP_PUSH) + firstGuid;
+    const struct {
+        const char* name;
+        std::string expression;
+        const char* message;
+        int level;
+    } cases[] = {
+        { "two values", push + push + "\x08", "DEPEX expression leaves 2 values, only the last one counts",
+          MessageLevels::Warning },
+        { "three values after SOR", "\x09" + push + "\x06\x05\x07\x08",
+          "DEPEX expression leaves 3 values, only the last one counts", MessageLevels::Warning },
+        { "AND with one value", push + "\x03\x08",
+          "DEPEX expression has an operator without its values, so it is always false", MessageLevels::Error },
+        { "OR with one value", "\x06\x04\x08",
+          "DEPEX expression has an operator without its values, so it is always false", MessageLevels::Error },
+        { "NOT without a value", "\x05\x08",
+          "DEPEX expression has an operator without its values, so it is always false", MessageLevels::Error },
+        { "no END", push + push + "\x04", "DEPEX section without END opcode", MessageLevels::Error },
+    };
+    for (size_t i = 0; i < sizeof(cases) / sizeof(cases[0]); i++) {
+        CAPTURE(cases[i].name);
+        TreeModel model;
+        FfsParser parser(&model);
+        CHECK(depexInfo(cases[i].expression, model, parser).find("Parsed expression") != std::string::npos);
+        CHECK(messageLevel(parser, cases[i].message) == cases[i].level);
+        CHECK(parser.getMessages().size() == 1);
+    }
+}
+
+TEST_CASE("An expression that works out to one value has no message")
+{
+    const std::string push = std::string(1, EFI_DEP_PUSH) + firstGuid;
+    const std::string expressions[] = { "\x06\x08", "\x09\x06\x08", push + push + "\x04\x05\x08",
+                                        push + push + push + "\x03\x04\x08" };
+    for (size_t i = 0; i < sizeof(expressions) / sizeof(expressions[0]); i++) {
+        CAPTURE(i);
+        TreeModel model;
+        FfsParser parser(&model);
+        CHECK(depexInfo(expressions[i], model, parser).find("Parsed expression") != std::string::npos);
+        CHECK(parser.getMessages().empty());
+    }
+}
+
 TEST_SUITE_END();
 
 }

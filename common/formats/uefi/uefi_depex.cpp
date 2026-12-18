@@ -66,6 +66,45 @@ static const char* plainOpcodeName(const UINT8 opcode)
     }
 }
 
+// The stack an expression is worked out on: how many values it holds, and whether an operator found too few
+struct DepexStack {
+    DepexStack() : values(0), valuesMissing(false) { }
+    UINT32 values;
+    bool valuesMissing;
+};
+
+// Every opcode but END leaves one value. AND and OR take two for it, and NOT takes one
+static void applyToStack(const UINT8 opcode, DepexStack & stack)
+{
+    UINT32 taken = 0;
+    if (opcode == EFI_DEP_AND || opcode == EFI_DEP_OR)
+        taken = 2;
+    else if (opcode == EFI_DEP_NOT)
+        taken = 1;
+    if (stack.values < taken) {
+        stack.valuesMissing = true;
+        return;
+    }
+    stack.values = stack.values - taken + 1;
+}
+
+// The last value is the result of the expression. One without END or with an operator that has too few values is
+// false, whatever is installed
+static void reportDepexResult(ParserContext & context, const DepexStack & stack, const bool hasEnd,
+                              const UModelIndex & index)
+{
+    if (!hasEnd)
+        context.msgError(DepexMessages::WithoutEnd, UString("DEPEX section without END opcode"), index);
+    if (stack.valuesMissing)
+        context.msgError(DepexMessages::ValuesMissing,
+                         UString("DEPEX expression has an operator without its values, so it is always false"),
+                         index);
+    else if (stack.values > 1)
+        context.msgWarning(DepexMessages::ValuesLeft,
+                           usprintf("DEPEX expression leaves %u values, only the last one counts", stack.values),
+                           index);
+}
+
 USTATUS parseDepexSectionBody(ParserContext & context, const UModelIndex & index)
 {
     TreeModel* model = context.model;
@@ -83,6 +122,8 @@ USTATUS parseDepexSectionBody(ParserContext & context, const UModelIndex & index
     const UINT32 size = (UINT32)body.size();
     UINT32 offset = 0;
     UINT8 opcode = 0;
+    bool hasEnd = false;
+    DepexStack stack;
     std::vector<UString> parsed;
 
     // BEFORE, AFTER and SOR can only be the first opcode
@@ -112,6 +153,7 @@ USTATUS parseDepexSectionBody(ParserContext & context, const UModelIndex & index
         const char* plain = plainOpcodeName(opcode);
         if (plain) {
             parsed.push_back(UString(plain));
+            applyToStack(opcode, stack);
             offset += EFI_DEP_OPCODE_SIZE;
             continue;
         }
@@ -138,11 +180,13 @@ USTATUS parseDepexSectionBody(ParserContext & context, const UModelIndex & index
                 EFI_GUID guid = { };
                 (void)reader.read(offset + EFI_DEP_OPCODE_SIZE, guid);
                 parsed.push_back(UString("PUSH ") + guidToUString(guid));
+                applyToStack(opcode, stack);
                 offset += EFI_DEP_OPCODE_SIZE + sizeof(EFI_GUID);
                 break;
             }
             case EFI_DEP_END:
                 parsed.push_back(UString("END"));
+                hasEnd = true;
                 offset += EFI_DEP_OPCODE_SIZE;
                 if (offset < size) {
                     context.msgError(DepexMessages::OpcodesAfterEnd,
@@ -157,6 +201,7 @@ USTATUS parseDepexSectionBody(ParserContext & context, const UModelIndex & index
         }
     }
 
+    reportDepexResult(context, stack, hasEnd, index);
     ItemInfo info;
     info.rows("Parsed expression", parsed);
     model->addInfo(index, info.below());

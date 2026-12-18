@@ -60,7 +60,8 @@ Framework's HII instead, which [their parser](../intel/intel_string_packs.md) re
 - SOR comes first, and something follows it.
 - BEFORE, AFTER and SOR don't come later in the expression.
 - A PUSH has its whole GUID.
-- END is the last opcode.
+- END is there, and it is the last opcode.
+- The expression works out to one value: every operator finds its values, and nothing is left over.
 
 ## Messages
 
@@ -78,16 +79,21 @@ Framework's HII instead, which [their parser](../intel/intel_string_packs.md) re
 | DEPEX-010 | error | The rest of DEPEX section too short for PUSH opcode | |
 | DEPEX-011 | error | DEPEX section has opcodes after END opcode | |
 | DEPEX-012 | warning | DEPEX section with unknown opcode ... | The parse stops there |
+| DEPEX-013 | warning | DEPEX expression leaves ... values, only the last one counts | AND or OR is missing between them, so the driver doesn't wait for the others |
+| DEPEX-014 | error | DEPEX expression has an operator without its values, so it is always false | AND and OR take two values, NOT takes one |
+| DEPEX-015 | error | DEPEX section without END opcode | Such an expression is always false |
 
 ## Decisions
 
-- **The expression is shown only when all of it is read.** After a message the section's info has no expression,
-  because a part of one would read as the whole condition.
+- **The expression is shown only when all of it is read.** After a message that ends the parse the section's info
+  has no expression, because a part of one would read as the whole condition.
+- **An expression that is whole but wrong is shown** with its message: what is left over or missing can be read in
+  it.
 - **An unknown opcode is a warning,** not an error: it can be one of a later specification.
 
 ## Not done yet
 
-- The stack isn't checked: an expression that leaves more or fewer than one value isn't reported.
+Nothing.
 
 ## Not known
 

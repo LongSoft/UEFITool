@@ -35,6 +35,9 @@ enum DepexMessage {
     PushTooShort = MessageFormats::Depex + 10,
     OpcodesAfterEnd = MessageFormats::Depex + 11,
     OpcodeUnknown = MessageFormats::Depex + 12,
+    ValuesLeft = MessageFormats::Depex + 13,
+    ValuesMissing = MessageFormats::Depex + 14,
+    WithoutEnd = MessageFormats::Depex + 15,
 };
 }
 
