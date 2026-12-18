@@ -33,6 +33,9 @@ public:
     void setItem(const UModelIndex & index, HexViewType dataType);
     void setFont(const QFont & font);
 
+private slots:
+    void showCopyMenu(const QPoint & position);
+
 private:
     QHexView* hexView;
     HexSearchBar* searchBar;

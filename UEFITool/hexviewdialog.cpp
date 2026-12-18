@@ -13,6 +13,10 @@
 
 #include "hexviewdialog.h"
 
+#include <QClipboard>
+#include <QMenu>
+#include <QMimeData>
+
 HexViewDialog::HexViewDialog(QWidget* parent)
     : QDialog(parent, Qt::WindowTitleHint | Qt::WindowSystemMenuHint | Qt::WindowCloseButtonHint),
       ui(new Ui::HexViewDialog),
@@ -23,6 +27,8 @@ HexViewDialog::HexViewDialog(QWidget* parent)
     ui->setupUi(this);
     hexView = new QHexView(this);
     hexView->setReadOnly(true);
+    hexView->setContextMenuPolicy(Qt::CustomContextMenu);
+    connect(hexView, SIGNAL(customContextMenuRequested(QPoint)), this, SLOT(showCopyMenu(QPoint)));
     searchBar = new HexSearchBar(hexView, this);
     ui->layout->addWidget(searchBar);
     ui->layout->addWidget(hexView);
@@ -38,6 +44,32 @@ HexViewDialog::~HexViewDialog()
 void HexViewDialog::setFont(const QFont & font)
 {
     hexView->setFont(font);
+}
+
+// Programs that know bytes on the clipboard get them as they are, the others a text with one character for each
+static void copyBytes(const QByteArray & bytes)
+{
+    QMimeData* const data = new QMimeData();
+    data->setData("application/octet-stream", bytes);
+    data->setText(QString::fromLatin1(bytes.constData(), (int)bytes.size()));
+    QApplication::clipboard()->setMimeData(data);
+}
+
+// Without a selection both entries are gray: a right click doesn't move the cursor, so nothing shows which byte
+// would be copied
+void HexViewDialog::showCopyMenu(const QPoint & position)
+{
+    const bool hasSelection = hexView->hexCursor()->hasSelection();
+    QMenu menu(this);
+    QAction* const copyAsHex = menu.addAction(tr("Copy as hex"));
+    QAction* const copyAsBytes = menu.addAction(tr("Copy as bytes"));
+    copyAsHex->setEnabled(hasSelection);
+    copyAsBytes->setEnabled(hasSelection);
+    const QAction* const chosen = menu.exec(hexView->viewport()->mapToGlobal(position));
+    if (chosen == copyAsHex)
+        hexView->copy(true);
+    else if (chosen == copyAsBytes)
+        copyBytes(hexView->selectedBytes());
 }
 
 void HexViewDialog::setItem(const UModelIndex & index, HexViewType type)
