@@ -758,6 +758,162 @@ TEST_CASE("The hashes of a CSE partition split over two boot partitions cover by
     CHECK(str(longerModel.info(longerInfo)).find("\nHash of partition data: valid") != std::string::npos);
 }
 
+// A part of a directory, by its name
+typedef std::pair<std::string, std::string> Part;
+
+// A boot partition with one directory of these parts, which start at 200h of it and follow each other
+static std::string bootPartition(const std::vector<Part> & parts)
+{
+    const size_t headerSize = sizeof(CPD_REV1_HEADER);
+    std::string directory(0x200, '\0');
+    directory.replace(0, 4, "$CPD");
+    put(directory, offsetof(CPD_REV1_HEADER, NumEntries), parts.size(), 4);
+    put(directory, offsetof(CPD_REV1_HEADER, HeaderVersion), CPD_HEADER_VERSION_1, 1);
+    put(directory, offsetof(CPD_REV1_HEADER, EntryVersion), 1, 1);
+    put(directory, offsetof(CPD_REV1_HEADER, HeaderLength), headerSize, 1);
+    directory.replace(offsetof(CPD_REV1_HEADER, ShortName), 4, "TEST");
+    for (size_t i = 0; i < parts.size(); i++) {
+        const size_t entry = headerSize + i * sizeof(CPD_ENTRY);
+        directory.replace(entry, parts[i].first.size(), parts[i].first);
+        put(directory, entry + offsetof(CPD_ENTRY, Offset), directory.size(), 4);
+        put(directory, entry + offsetof(CPD_ENTRY, Length), parts[i].second.size(), 4);
+        directory += parts[i].second;
+    }
+    directory.resize(0x1000, '\xFF');
+    return splitBootPartition(directory, 0);
+}
+
+static std::string sha256Of(const std::string & data)
+{
+    const std::string reversed = reversedHash(data, SHA256_HASH_SIZE);
+    return std::string(reversed.rbegin(), reversed.rend());
+}
+
+static std::string bootPolicy(const std::string & ibbl, const std::string & ibb, const std::string & obb)
+{
+    std::string policy(sizeof(CPD_EXT_BOOT_POLICY), '\0');
+    put(policy, offsetof(CPD_EXT_BOOT_POLICY, ExtensionType), CPD_EXT_TYPE_BOOT_POLICY, 4);
+    put(policy, offsetof(CPD_EXT_BOOT_POLICY, ExtensionLength), policy.size(), 4);
+    put(policy, offsetof(CPD_EXT_BOOT_POLICY, IbblHashAlgorithm), CPD_EXT_BOOT_POLICY_SHA256, 4);
+    put(policy, offsetof(CPD_EXT_BOOT_POLICY, IbbHashAlgorithm), CPD_EXT_BOOT_POLICY_SHA256, 4);
+    put(policy, offsetof(CPD_EXT_BOOT_POLICY, ObbHashAlgorithm), CPD_EXT_BOOT_POLICY_SHA256, 4);
+    policy.replace(offsetof(CPD_EXT_BOOT_POLICY, IbblHash), SHA256_HASH_SIZE, sha256Of(ibbl));
+    policy.replace(offsetof(CPD_EXT_BOOT_POLICY, IbbHash), SHA256_HASH_SIZE, sha256Of(ibb));
+    policy.replace(offsetof(CPD_EXT_BOOT_POLICY, ObbHash), SHA256_HASH_SIZE, sha256Of(obb));
+    return policy;
+}
+
+// The entry of the directory has the same name, and comes first
+static UModelIndex moduleNamed(const TreeModel & model, const char* name, const UModelIndex & parent)
+{
+    if (parent.isValid() && model.type(parent) == Types::CpdPartition && model.name(parent) == UString(name))
+        return parent;
+    UModelIndex found;
+    for (int row = 0; row < model.rowCount(parent) && !found.isValid(); row++)
+        found = moduleNamed(model, name, model.index(row, 0, parent));
+    return found;
+}
+
+TEST_CASE("The hashes of a CSE boot policy cover the modules with the BIOS")
+{
+    const std::string ibbl(0x100, 'l');
+    const std::string ibb(0x180, 'b');
+    const std::string align(0x40, 'a');
+    const std::string obb(0x200, 'o');
+    const std::string storage(0x80, 's');
+    const std::string first(0x280, 'f');
+    const struct {
+        const char* description;
+        bool hasTwo; // Partitions with an OBB
+        std::string hashed;
+        std::string ibbl;
+        size_t coveredParts; // Of the OBB hash
+        const char* obbResult;
+    } cases[] = {
+        { "all modules of the partition", false, align + obb + storage, ibbl, 3, "valid" },
+        { "the modules up to the OBB", false, align + obb, ibbl, 2, "valid" },
+        { "both partitions, the second one first", true, align + obb + storage + first, ibbl, 4, "valid" },
+        { "both partitions, the first one first", true, first + align + obb, ibbl, 3, "valid" },
+        { "changed variables", false, align + obb + std::string(0x80, 'v'), ibbl, 1, "not verified" },
+        { "another IBBL", false, align + obb, std::string(0x100, 'x'), 2, "valid" },
+    };
+    for (size_t i = 0; i < sizeof(cases) / sizeof(cases[0]); i++) {
+        CAPTURE(cases[i].description);
+        std::vector<Part> policyParts;
+        policyParts.push_back(Part("BPM.met", bootPolicy(ibbl, ibb, cases[i].hashed)));
+        policyParts.push_back(Part("IBBL", cases[i].ibbl));
+        policyParts.push_back(Part("IBB", ibb));
+        std::vector<Part> obbParts;
+        obbParts.push_back(Part("ALIGN", align));
+        obbParts.push_back(Part("OBB", obb));
+        obbParts.push_back(Part("NvStorage", storage));
+        std::string image = bootPartition(policyParts);
+        if (cases[i].hasTwo)
+            image += bootPartition(std::vector<Part>(1, Part("OBB", first)));
+        image += bootPartition(obbParts);
+
+        TreeModel model;
+        FfsParser parser(&model);
+        REQUIRE(parser.parse(toBytes(image)) == U_SUCCESS);
+        CHECK(ParserInvariants(&model).verify(toBytes(image)).empty());
+        const bool isIbblValid = cases[i].ibbl == ibbl;
+        const UModelIndex ibblModule = moduleNamed(model, "IBBL", UModelIndex());
+        const UModelIndex ibbModule = moduleNamed(model, "IBB", UModelIndex());
+        const UModelIndex obbModule = moduleNamed(model, "OBB", UModelIndex());
+        REQUIRE(ibblModule.isValid());
+        REQUIRE(ibbModule.isValid());
+        REQUIRE(obbModule.isValid());
+        const std::string ibblLine = isIbblValid ? "\nBoot policy hash: valid" : "\nBoot policy hash: invalid";
+        CHECK(str(model.info(ibblModule)).find(ibblLine) != std::string::npos);
+        CHECK(str(model.info(ibbModule)).find("\nBoot policy hash: valid") != std::string::npos);
+        CHECK(str(model.info(obbModule)).find(std::string("\nBoot policy hash: ") + cases[i].obbResult)
+              != std::string::npos);
+        CHECK(hasMessage(parser, "Module doesn't match its hash in the CSE boot policy") == !isIbblValid);
+
+        const std::vector<INTEGRITY_RECORD> covered = integrityOf(model, itemNamed(model, UString("Boot Policy")));
+        REQUIRE(covered.size() == 2 + cases[i].coveredParts);
+        CHECK(covered[0].offset == model.base(ibblModule));
+        CHECK(covered[0].size == ibbl.size());
+        CHECK(covered[0].result == integrityResultOf(isIbblValid));
+        CHECK(covered[1].offset == model.base(ibbModule));
+        CHECK(covered[1].size == ibb.size());
+        std::string hashed;
+        for (size_t j = 2; j < covered.size(); j++) {
+            CHECK(covered[j].group == covered[2].group);
+            hashed += image.substr(covered[j].offset, covered[j].size);
+        }
+        const bool isObbValid = std::string(cases[i].obbResult) == "valid";
+        CHECK((hashed == cases[i].hashed) == isObbValid);
+        const UINT8 obbResult = isObbValid ? IntegrityResults::Valid : IntegrityResults::NotVerified;
+        CHECK(covered[2].result == obbResult);
+    }
+}
+
+// Each policy makes the parser try many combinations of the four partitions with an OBB, and none has its hash
+TEST_CASE("CSE boot policies that are too much to hash aren't verified, and not called invalid")
+{
+    const std::string ibbl(0x100, 'l');
+    std::string policies;
+    for (int i = 0; i < MAX_VERIFIED_ITEMS; i++)
+        policies += bootPolicy(ibbl, std::string(), std::string());
+    std::vector<Part> policyParts;
+    policyParts.push_back(Part("BPM.met", policies));
+    policyParts.push_back(Part("IBBL", ibbl));
+    std::string image = bootPartition(policyParts);
+    for (int i = 0; i < 4; i++)
+        image += bootPartition(std::vector<Part>(1, Part("OBB", std::string(0xE00, (char)('a' + i)))));
+
+    TreeModel model;
+    FfsParser parser(&model);
+    REQUIRE(parser.parse(toBytes(image)) == U_SUCCESS);
+    const UModelIndex module = moduleNamed(model, "IBBL", UModelIndex());
+    REQUIRE(module.isValid());
+    const std::string info = str(model.info(module));
+    CHECK(info.find("\nBoot policy hash: valid") != std::string::npos);
+    CHECK(info.find("\nBoot policy hash: not verified, there is too much to hash") != std::string::npos);
+    CHECK_FALSE(hasMessage(parser, "Module doesn't match its hash in the CSE boot policy"));
+}
+
 TEST_SUITE_END();
 
 }

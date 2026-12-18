@@ -32,6 +32,13 @@
 #include "intel_cpd.h"
 #include "intel_cse_extension.h"
 
+// The modules with the BIOS that a boot policy has hashes of
+#define CSE_IBBL_MODULE "IBBL"
+#define CSE_IBB_MODULE  "IBB"
+#define CSE_OBB_MODULE  "OBB"
+
+#define MAX_OBB_MODULES 4 // Real images have one or two, each in a partition of its own
+
 // The hashes a manifest lists for the metadata of one module, each with the item that holds it
 typedef std::map<std::string, UModelIndex> ListedHashes;
 
@@ -384,8 +391,11 @@ void verifyCpdHashes(ParserContext & context, const UByteArray & partition, cons
     UINT32 itemsEnd = 0;
     for (size_t i = 0; i < items.size(); i++) {
         itemsEnd = std::max(itemsEnd, items[i].offset + items[i].size);
-        if (model->subtype(items[i].index) == Subtypes::CodeCpdPartition)
-            modules.insert(std::make_pair(items[i].name, i));
+        if (model->subtype(items[i].index) != Subtypes::CodeCpdPartition)
+            continue;
+        modules.insert(std::make_pair(items[i].name, i));
+        if (items[i].name == UString(CSE_OBB_MODULE))
+            context.verifyLater(ItemLists::CseObbModules, items[i].index);
     }
 
     bool isChanged = false;
@@ -417,5 +427,154 @@ void verifyCpdHashes(ParserContext & context, const UByteArray & partition, cons
         for (int row = 0; row < model->rowCount(items[i].index); row++)
             verifyPartitionHash(context, partition, directory, items[i], model->index(row, 0, items[i].index),
                                 itemsEnd, isChanged);
+    }
+}
+
+typedef std::vector<UModelIndex> Modules;
+
+// All modules in the directory of an item, in the order of their places
+static Modules modulesNextTo(const TreeModel* model, const UModelIndex & item)
+{
+    const UModelIndex directory = model->parent(item);
+    Modules modules;
+    for (int row = 0; row < model->rowCount(directory); row++) {
+        const UModelIndex index = model->index(row, 0, directory);
+        if (model->type(index) == Types::CpdPartition && model->subtype(index) == Subtypes::CodeCpdPartition)
+            modules.push_back(index);
+    }
+    return modules;
+}
+
+// Compares the hash of the modules, one behind the other, with a stored one. Returns one of IntegrityResults,
+// which is NotVerified when the image had too much data to hash already
+static UINT8 compareHash(ParserContext & context, const Modules & modules, const UByteArray & stored)
+{
+    const TreeModel* model = context.model;
+    UINT64 size = 0;
+    for (size_t i = 0; i < modules.size(); i++)
+        size += model->fullSize(modules[i]);
+    if (!context.takeHashingBudget(size))
+        return IntegrityResults::NotVerified;
+    UByteArray data;
+    for (size_t i = 0; i < modules.size(); i++)
+        data += model->header(modules[i]) + model->body(modules[i]);
+    return integrityResultOf(hashOf(TCG_HASH_ALGORITHM_ID_SHA256, data) == stored);
+}
+
+// A module split over two boot partitions is in two places, which no real one that a policy covers is
+static void recordBootPolicyHash(ParserContext & context, const UModelIndex & policy, const Modules & modules,
+                                 const UINT8 result)
+{
+    const TreeModel* model = context.model;
+    bool isRecorded = model->inImage(policy);
+    for (size_t i = 0; i < modules.size(); i++)
+        isRecorded = isRecorded && model->records(modules[i], RecordKinds::SplitItem).empty();
+    if (!isRecorded)
+        return;
+    context.integrityGroups++;
+    for (size_t i = 0; i < modules.size(); i++)
+        context.addIntegrity(policy, IntegrityMechanisms::CseBootPolicyHash, TCG_HASH_ALGORITHM_ID_SHA256, result,
+                             context.integrityGroups, model->base(modules[i]), model->fullSize(modules[i]));
+}
+
+static const char* const bootPolicyHashLabel = "Boot policy hash";
+
+// The first parts of the BIOS are next to the policy, and nothing changes them while the platform runs
+static void verifyIbbModules(ParserContext & context, const UModelIndex & policy, const char* name,
+                             const UByteArray & stored)
+{
+    const Modules modules = modulesNextTo(context.model, context.model->parent(policy));
+    for (size_t i = 0; i < modules.size(); i++) {
+        if (context.model->name(modules[i]) != UString(name))
+            continue;
+        const Modules covered(1, modules[i]);
+        const UINT8 result = compareHash(context, covered, stored);
+        ItemInfo line;
+        if (result == IntegrityResults::NotVerified)
+            line.notVerified(bootPolicyHashLabel, "there is too much to hash");
+        else
+            line.result(bootPolicyHashLabel, result == IntegrityResults::Valid);
+        context.model->addInfoLine(modules[i], line.toString());
+        recordBootPolicyHash(context, policy, covered, result);
+        if (result == IntegrityResults::Invalid)
+            context.msgError(CpdMessages::BootPolicyHashInvalid,
+                             UString("Module doesn't match its hash in the CSE boot policy"), modules[i]);
+    }
+}
+
+// What the hash of the last part of the BIOS can cover: the modules of its partition, all of them or those up to
+// the OBB. An image with two such partitions has the modules of the other one in front of them
+static std::vector<Modules> obbCandidates(const TreeModel* model, const Modules & obb)
+{
+    std::vector<Modules> candidates;
+    for (size_t last = 0; last < obb.size(); last++) {
+        const Modules all = modulesNextTo(model, obb[last]);
+        const Modules upToObb(all.begin(), std::find(all.begin(), all.end(), obb[last]) + 1);
+        candidates.push_back(upToObb);
+        candidates.push_back(all);
+        for (size_t first = 0; first < obb.size(); first++) {
+            if (first == last)
+                continue;
+            const Modules others = modulesNextTo(model, obb[first]);
+            candidates.push_back(others);
+            candidates.back().insert(candidates.back().end(), upToObb.begin(), upToObb.end());
+            candidates.push_back(others);
+            candidates.back().insert(candidates.back().end(), all.begin(), all.end());
+        }
+    }
+    return candidates;
+}
+
+// The covered modules, or none when no candidate has the hash
+static Modules findObbModules(ParserContext & context, const Modules & obb, const UByteArray & stored)
+{
+    const std::vector<Modules> candidates = obbCandidates(context.model, obb);
+    for (size_t i = 0; i < candidates.size(); i++) {
+        if (compareHash(context, candidates[i], stored) == IntegrityResults::Valid)
+            return candidates[i];
+    }
+    return Modules();
+}
+
+void verifyCseBootPolicies(ParserContext & context)
+{
+    const TreeModel* model = context.model;
+    const Modules & policies = context.itemsToVerify[ItemLists::CseBootPolicies];
+    const Modules & listed = context.itemsToVerify[ItemLists::CseObbModules];
+    const Modules obb(listed.begin(), listed.begin() + std::min(listed.size(), (size_t)MAX_OBB_MODULES));
+    std::vector<bool> isValid(obb.size(), false);
+    bool isObbHashed = false;
+    for (size_t i = 0; i < policies.size() && i < MAX_VERIFIED_ITEMS; i++) {
+        const UByteArray extension = extensionOf(model, policies[i]);
+        CPD_EXT_BOOT_POLICY policy;
+        if (!ByteReader(extension).read(0, policy))
+            continue;
+        if (policy.IbblHashAlgorithm == CPD_EXT_BOOT_POLICY_SHA256)
+            verifyIbbModules(context, policies[i], CSE_IBBL_MODULE,
+                             extension.mid(offsetof(CPD_EXT_BOOT_POLICY, IbblHash), SHA256_HASH_SIZE));
+        if (policy.IbbHashAlgorithm == CPD_EXT_BOOT_POLICY_SHA256)
+            verifyIbbModules(context, policies[i], CSE_IBB_MODULE,
+                             extension.mid(offsetof(CPD_EXT_BOOT_POLICY, IbbHash), SHA256_HASH_SIZE));
+        if (policy.ObbHashAlgorithm != CPD_EXT_BOOT_POLICY_SHA256)
+            continue;
+        isObbHashed = true;
+        const Modules covered =
+            findObbModules(context, obb, extension.mid(offsetof(CPD_EXT_BOOT_POLICY, ObbHash), SHA256_HASH_SIZE));
+        if (!covered.empty())
+            recordBootPolicyHash(context, policies[i], covered, IntegrityResults::Valid);
+        else if (!obb.empty())
+            recordBootPolicyHash(context, policies[i], obb, IntegrityResults::NotVerified);
+        for (size_t j = 0; j < obb.size(); j++)
+            isValid[j] = isValid[j] || std::find(covered.begin(), covered.end(), obb[j]) != covered.end();
+    }
+
+    // The covered modules can hold variables, so a hash that differs is no sign of damage
+    for (size_t i = 0; i < obb.size() && isObbHashed; i++) {
+        ItemInfo line;
+        if (isValid[i])
+            line.result(bootPolicyHashLabel, true);
+        else
+            line.notVerified(bootPolicyHashLabel, "it can cover data that changes in use");
+        context.model->addInfoLine(obb[i], line.toString());
     }
 }

@@ -46,5 +46,7 @@ struct CpdItems {
 
 // Verifies all hashes of a partition, once its items are in the tree
 void verifyCpdHashes(ParserContext & context, const UByteArray & partition, const CpdItems & directory);
+// Verifies the hashes of the BIOS parts in boot policies, once all partitions are in the tree
+void verifyCseBootPolicies(ParserContext & context);
 
 #endif // INTEL_CPD_HASHES_H

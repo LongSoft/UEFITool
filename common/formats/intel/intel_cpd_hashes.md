@@ -15,6 +15,7 @@ A [CPD partition](intel_cpd.md) of the CSE holds hashes of its parts, so that th
 | Metadata hash | an entry of the manifest's extension Signed Package Info, Extended Signed Package Info or Partition Info | the `.met` entry of a module |
 | Image hash | the extension Module Attributes of the `.met` entry | the module |
 | Partition hash | the manifest's extension Partition Info or IFWI Partition Manifest | the partition without its manifest |
+| Boot policy hashes | the extension Boot Policy of a `.met` entry | the modules with the BIOS: `IBBL`, `IBB`, and `OBB` with others |
 
 ## Example
 
@@ -45,6 +46,11 @@ partition that starts inside of this one, such as DLMP in FTPR. Some partitions 
 
 No field says which of these a partition has, so they are tried in this order.
 
+The hashes of a boot policy are SHA-256 and not reversed. Those of `IBBL` and `IBB` cover one module each, in the
+directory of the policy. That of `OBB` covers all modules of the partition with the `OBB`, one behind the other, or only
+those up to the `OBB`, which leaves out the storage of the variables behind it. When both boot partitions have an `OBB`,
+the modules of one partition come first and those of the other follow. No field says which, so all of these are tried.
+
 ## How it is found
 
 By the directory, once its manifest, metadata and modules are in the tree. Entries of the manifest are matched with
@@ -61,8 +67,11 @@ the metadata by the names of the modules, or by the full name of the metadata, s
   partition inside of it, or at the last item of one that brute-force search found. The rest is read from the image
   then, and the hash is not verified when the image has no such bytes.
 
-Each result is recorded at the item that holds the hash, as `MeModuleHash` or `MePartitionHash`, with the bytes the hash
-covers. A hash of a split partition can have ranges in both parts. Hashes in decompressed data are verified and not
+- **The modules with the BIOS** against the hashes in the boot policy. A hash of the `OBB` that matches none of the
+  above is not verified, because the modules it covers can hold variables, which change while the platform runs.
+
+Each result is recorded at the item that holds the hash, as `MeModuleHash`, `MePartitionHash` or `CseBootPolicyHash`,
+with the bytes the hash covers. A hash of a split partition can have ranges in both parts. Hashes in decompressed data are verified and not
 recorded, because records are about bytes of the image.
 
 ## Messages
@@ -71,6 +80,7 @@ recorded, because records are about bytes of the image.
 |---|---|---|---|
 | CPD-023 | error | Metadata doesn't match its hash in the manifest |  |
 | CPD-024 | error | Module doesn't match the hash in its metadata | a module that isn't unpacked |
+| CPD-025 | error | Module doesn't match its hash in the CSE boot policy | `IBBL` and `IBB` |
 
 A packed module that matches its hash neither way is CPD-020 of [CPD partitions](intel_cpd.md).
 

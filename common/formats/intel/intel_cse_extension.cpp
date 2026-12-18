@@ -987,6 +987,8 @@ USTATUS parseCpdExtensionsArea(ParserContext & context, const UModelIndex & inde
         if (headerSize > 0) {
             parseCpdExtensionEntries(context, extIndex, extHeader.Type, inMetadata);
         }
+        if (extHeader.Type == CPD_EXT_TYPE_BOOT_POLICY)
+            context.verifyLater(ItemLists::CseBootPolicies, extIndex);
         UINT32 instanceId = 0;
         if (needsInstance && cpdInstanceId(extHeader.Type, extension, instanceId)) {
             model->setText(partition, usprintf("Instance %Xh", instanceId));

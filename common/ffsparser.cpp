@@ -29,6 +29,7 @@
 #include "formats/hp/hp_copy_table.h"
 #include "formats/hp/hp_signature_page.h"
 #include "formats/insyde/insyde_stored_file.h"
+#include "formats/intel/intel_cpd_hashes.h"
 #include "formats/intel/intel_fsp.h"
 #include "formats/intel/intel_pfr.h"
 #include "formats/intel/intel_ppam.h"
@@ -91,6 +92,7 @@ USTATUS FfsParser::parse(const UByteArray & buffer)
         verifyPfrBlocks(context);
         verifySlicMarkers(context);
         verifyIntelPpamManifests(context);
+        verifyCseBootPolicies(context);
         if (context.imageState.lastVtf.isValid() || context.imageState.cutFlashEnd != 0) {
             progressPhase = ParsePhaseSecondPass;
             (void)reportProgress(ParsePhaseSecondPass, 0, 1);

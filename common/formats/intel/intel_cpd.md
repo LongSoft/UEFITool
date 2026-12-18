@@ -116,7 +116,7 @@ rest is an item of its own in the second part (`SPLIT_ITEM_REST_RECORD`).
   keeps a checksum8 of the same bytes, which makes their sum zero; some directories cover the header alone, and
   that checksum is valid too. The result is in the directory's info.
 - **Hashes** of the partition, its metadata and its modules, see [Hashes of CSE partitions](intel_cpd_hashes.md), which
-  has the messages CPD-023 and CPD-024 too.
+  has the messages CPD-023 to CPD-025 too.
 
 ## Messages
 
