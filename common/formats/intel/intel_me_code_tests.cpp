@@ -85,6 +85,37 @@ TEST_CASE("An ME 6 update image holds the glue partition its update partition pl
     CHECK(cutModel.subtype(cutModel.index(0, 0)) == Subtypes::UefiImage);
 }
 
+TEST_CASE("The only module of an ME 6 update partition has its first extension right behind its entry")
+{
+    const std::string entry = meModuleEntry("UPDATE", std::string(0x100, 'u'), 0x400, 0x100, 0, 0x60);
+    const std::string plain = me6UpdateImage();
+    // The extensions move by the size of the entry, and the offsets of the partitions count from them
+    std::string image = plain.substr(0, 0x290) + entry + plain.substr(0x290, 0x1000 - 0x290 - entry.size());
+    image += plain.substr(0x1000);
+    UINT32 manifestSize = 0;
+    memcpy(&manifestSize, plain.data() + offsetof(CPD_MANIFEST_HEADER, Size), sizeof(manifestSize));
+    put(image, offsetof(CPD_MANIFEST_HEADER, Size), manifestSize + entry.size() / 4, 4);
+    put(image, offsetof(CPD_MANIFEST_HEADER, Reserved1), 1, 4);
+    for (size_t i = 0; i < 2; i++) {
+        const size_t extension = 0x290 + entry.size() + i * sizeof(ME_UDC_ENTRY);
+        put(image, extension + offsetof(ME_UDC_ENTRY, Offset), 0x1000 * (i + 1) - extension, 4);
+    }
+    image.replace(0x400, 0x100, std::string(0x100, 'u'));
+    TreeModel model;
+    FfsParser parser(&model);
+    REQUIRE(parser.parse(toBytes(image)) == U_SUCCESS);
+    const std::vector<UModelIndex> partitions = childrenOf(model, model.index(0, 0));
+    REQUIRE(partitions.size() == 3);
+    const std::vector<std::string> entries = childItems(model, model.index(0, 0, partitions[0]));
+    REQUIRE(entries.size() == 4);
+    CHECK(entries[0] == "UPDATE 290h 60h");
+    CHECK(entries[1] == "$UDC 2F0h 44h");
+    CHECK(entries[2] == "$UDC 334h 44h");
+    CHECK(entries[3] == "$GLT 378h 10h");
+    CHECK(parser.getMessages().empty());
+    CHECK(ParserInvariants(&model).verify(toBytes(image)).empty());
+}
+
 TEST_CASE("An ME 7 update image holds its partitions by the code sizes of their manifests")
 {
     // FTPR's code ends at 1800h, and NFTP starts at the next 1000h boundary, after FFh bytes. The code size leaves

@@ -65,8 +65,8 @@ Image hash: ca82da0994b3390ba27b7dd03232b52f591627abb18e215a0092bda8be707bee
 
 The manifest has the header of the [ME manifest](intel_me_manifest.md), with the number of module entries in its
 Reserved1 field, then the RSA key and signature, the partition name and 8 bytes. The module entries follow, 60h
-bytes each (80h in TXE 1 and 2, which end with zeros), with a blank one behind them, then the extensions. The
-header length and the size count dwords.
+bytes each (80h in TXE 1 and 2, which end with zeros), with a blank one behind them, then the extensions. Update
+partitions of ME 6 have no blank entry. The header length and the size count dwords.
 
 | Offset | Size | Field | Meaning |
 |--------|------|-------|---------|

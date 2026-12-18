@@ -140,10 +140,11 @@ void parseMeCodePartition(ParserContext & context, const UByteArray & partition,
     modules.number("Modules", header.Reserved1);
     context.model->addInfo(manifest, modules.below());
 
-    // The place of the second entry, or of the blank one behind the last, tells how long entries are
+    // What stands behind a short entry tells how long entries are: the next one, a blank one, or an extension when
+    // there is only one module. Both have signatures that start alike
     UINT32 next = 0;
     const bool isTxe = reader.read((UINT64)offset + ME_MANIFEST_MODULE_SIZE, next)
-        && next != ME_MODULE_SIGNATURE
+        && (UINT8)next != ME_EXTENSION_SIGNATURE_START
         && next != 0xFFFFFFFF;
     const UINT32 entrySize = isTxe ? ME_MANIFEST_TXE_MODULE_SIZE : ME_MANIFEST_MODULE_SIZE;
     std::vector<MeCodePart> parts;
