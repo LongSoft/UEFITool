@@ -593,7 +593,7 @@ static USTATUS parseVolumeRest(ParserContext & context, const VolumeBody & volum
 }
 
 // Parses the header of the file at the offset, whose size can be wrong in two known ways: a Phoenix hash file can
-// state the size of its table, and a file with an encrypted volume the size of what stands before it
+// state only the size of its table, and a file with an encrypted volume the size of what stands before it
 static USTATUS parseVolumeFile(ParserContext & context, const VolumeBody & volume, const UINT32 offset,
                                UINT32 & fileSize, UModelIndex & fileIndex)
 {
@@ -609,9 +609,9 @@ static USTATUS parseVolumeFile(ParserContext & context, const VolumeBody & volum
     if (!volume.probe && shortBy > 0) {
         const UModelIndex messageIndex = fileIndex.isValid() ? fileIndex : volume.index;
         context.msgWarning(PhoenixMessages::HashFileSizeDiffers,
-                           usprintf("Phoenix protected ranges hash file states the size of its table, %Xh, as its "
-                                    "own, which is %Xh",
-                                    fileSize - shortBy, fileSize),
+                           usprintf("Phoenix protected ranges hash file has %Xh bytes, but its header states only "
+                                    "the size of its table, %Xh",
+                                    fileSize, fileSize - shortBy),
                            messageIndex);
     }
     if (result == U_SUCCESS)

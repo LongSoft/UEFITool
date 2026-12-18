@@ -36,6 +36,20 @@
 extern const UByteArray PHOENIX_HASH_FILE_GUID // 389CC6F2-1EA8-467B-AB8A-78E769AE2A15
     ("\xF2\xC6\x9C\x38\xA8\x1E\x7B\x46\xAB\x8A\x78\xE7\x69\xAE\x2A\x15", 16);
 
+// Files can have more room than their table needs, filled with zeros. Behind a table whose file has a short size,
+// zeros are such room when only free space follows them
+static UINT32 unusedRoom(const ByteReader & reader, const UINT64 tableEnd)
+{
+    UINT64 end = tableEnd;
+    UINT8 byte = 0;
+    while (reader.read(end, byte) && byte == 0)
+        end += 1;
+    const UINT64 rest = reader.size() - end;
+    if (rest == 0 || !isFilledWith(reader, end, (UINT32)rest, ERASED_BYTE))
+        return 0;
+    return (UINT32)(end - tableEnd);
+}
+
 // A right size is never taken for a short one: no number of entries makes the tables of the two layouts differ by
 // the header of a file
 UINT32 phoenixHashFileShortBy(const UByteArray & volumeBody, const UINT32 fileOffset, const UINT32 fileSize)
@@ -52,7 +66,10 @@ UINT32 phoenixHashFileShortBy(const UByteArray & volumeBody, const UINT32 fileOf
     if (fileSize != sizeof(header) + count * sizeof(PHOENIX_HASH_FILE_ENTRY_SHA256)
         && fileSize != sizeof(header) + count * sizeof(PHOENIX_HASH_FILE_ENTRY_SHA384))
         return 0;
-    return reader.fits(fileOffset, (UINT64)fileSize + fileHeaderSize) ? fileHeaderSize : 0;
+    const UINT64 wholeSize = (UINT64)fileSize + fileHeaderSize;
+    if (!reader.fits(fileOffset, wholeSize))
+        return 0;
+    return fileHeaderSize + unusedRoom(reader, fileOffset + wholeSize);
 }
 
 struct HashEntry {

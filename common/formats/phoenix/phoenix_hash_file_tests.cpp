@@ -177,6 +177,42 @@ TEST_CASE("Phoenix hash file entries hold SHA-384 hashes when only that layout p
     CHECK(ParserInvariants(&model).verify(image).empty());
 }
 
+TEST_CASE("Zeros between the table of a Phoenix hash file with a short size and the free space belong to the file")
+{
+    const std::string volume = phoenixShortFileVolume(false, std::string(SHA256_HASH_SIZE, 'h'));
+    const size_t tableEnd = volume.find_last_not_of('\xFF') + 1;
+    const int tableSize = 12 + 2 * (SHA256_HASH_SIZE + 8);
+    const std::string room(0x54, '\0');
+    const std::string toTheEnd(volume.size() - tableEnd, '\0');
+    const struct {
+        std::string behind;
+        int unused;
+        bool isFreeSpace; // What follows the file
+    } cases[] = {
+        { room, 0x54, true },
+        // Other data behind the zeros can be the next file, and zeros up to the end aren't free space here
+        { room + "x", 0, false },
+        { toTheEnd, 0, false },
+    };
+    for (size_t i = 0; i < sizeof(cases) / sizeof(cases[0]); i++) {
+        CAPTURE(i);
+        std::string changed = volume;
+        changed.replace(tableEnd, cases[i].behind.size(), cases[i].behind);
+        const UByteArray image = toBytes(changed);
+        TreeModel model;
+        FfsParser parser(&model);
+        REQUIRE(parser.parse(image) == U_SUCCESS);
+        CHECK(ParserInvariants(&model).verify(image).empty());
+        const UModelIndex parent = firstItem(model, Types::Volume);
+        const UModelIndex hashFile = model.index(2, 0, parent);
+        CHECK(model.body(hashFile).size() == tableSize + cases[i].unused);
+        REQUIRE(model.rowCount(parent) == 4);
+        CHECK((model.type(model.index(3, 0, parent)) == Types::FreeSpace) == cases[i].isFreeSpace);
+        CHECK(hasMessage(parser, "File header parsing failed") == !cases[i].isFreeSpace);
+        CHECK(hasMessage(parser, "but its header states only the size of its table, 5Ch"));
+    }
+}
+
 TEST_CASE("A Phoenix hash file that states the size of its table as its own holds the whole table")
 {
     for (int sha384Entries = 0; sha384Entries < 2; sha384Entries++) {
@@ -200,9 +236,9 @@ TEST_CASE("A Phoenix hash file that states the size of its table as its own hold
         const UModelIndex hashFile = model.index(2, 0, volume);
         CHECK(model.body(hashFile).size() == (int)tableSize);
         CHECK(hasMessage(parser,
-                         str(usprintf("Phoenix protected ranges hash file states the size of its table, "
-                                      "%Xh, as its own, which is %Xh",
-                                      tableSize, tableSize + 0x18))
+                         str(usprintf("Phoenix protected ranges hash file has %Xh bytes, but its header "
+                                      "states only the size of its table, %Xh",
+                                      tableSize + 0x18, tableSize))
                              .c_str()));
         CHECK_FALSE(hasMessage(parser, "File header parsing failed"));
         CHECK_FALSE(hasMessage(parser, "Unknown or corrupted Phoenix"));

@@ -272,7 +272,7 @@ The GUI shows the level and the number, and a double click leads to the item.
 
 | Number | Level | Message |
 |---|---|---|
-| PHX-001 | warning | Phoenix protected ranges hash file states the size of its table, ..., as its own, which is ... |
+| PHX-001 | warning | Phoenix protected ranges hash file has ... bytes, but its header states only the size of its table, ... |
 | PHX-002 | error | Unknown or corrupted Phoenix protected ranges hash file |
 | PHX-003 | warning | Phoenix protected ranges hash file entries fit ... layout, no hash is checked |
 | PHX-004 | error | Phoenix SCT flash map in variable data can't be parsed: ... |

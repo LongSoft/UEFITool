@@ -48,7 +48,7 @@ The hash of each range.
 
 | Number | Meaning |
 |--------|---------|
-| PHX-001 | the size of the file leaves out its header, and the end of the table lies behind it |
+| PHX-001 | the header of the file states only the size of the table, and the file is longer |
 | PHX-002 | the entries don't fit into the file |
 | PHX-003 | the hash size isn't clear, and no range is verified |
 | RANGE-001 | a range lies outside of the image, such as in a part that was cut off |
@@ -58,7 +58,8 @@ The numbers are listed in `../../messages.md`, as Phoenix's smaller formats shar
 
 ## Decisions
 
-- **A file whose size leaves out its header gets the bytes behind it.** They are the end of the table.
+- **A file whose header states only the size of its table gets the bytes behind it.** They are the end of the table, and
+  zeros up to the free space of the volume, as files can have more room than their table needs.
 - **A range listed twice, the second time with the hash of blank bytes, gets no message.** The first entry proves it. The
   second hash is still recorded as invalid.
 - **Flash maps that disagree on the size aren't used.** The offsets then count from the start of the volumes.
@@ -73,4 +74,4 @@ Why some files list a range twice.
 
 ## For the image builder
 
-A change in a range needs a new hash in the file. The size of the file can leave out its header.
+A change in a range needs a new hash in the file. The header of the file can state only the size of the table.

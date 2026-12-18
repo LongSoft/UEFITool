@@ -50,8 +50,8 @@ typedef struct PHOENIX_HASH_FILE_ENTRY_SHA384_ {
 // Restore previous packing rules
 #pragma pack(pop)
 
-// Some files state the size of the table as their own and leave out the header of the file, so that the end of the
-// table lies behind them. Returns by how many bytes the size of the file at the offset is short
+// The headers of some files state only the size of the table, so that its end and the unused room behind it lie
+// behind the file. Returns by how many bytes the size of the file at the offset is short
 UINT32 phoenixHashFileShortBy(const UByteArray & volumeBody, const UINT32 fileOffset, const UINT32 fileSize);
 
 // Parses a hash file, and keeps its ranges in ParserContext::protectedRanges
