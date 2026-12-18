@@ -690,11 +690,18 @@ static std::pair<UINT64, UINT64> firstUncovered(const ByteRanges & uncovered, co
     return std::make_pair(std::max(place, range->first), std::min(end, range->second));
 }
 
+// A place in a volume where an executable could be added
+struct RoomForFile {
+    UModelIndex item; // That begins there, invalid if there is no such place
+    UINT64 size;
+};
+
 // The firmware goes from header to header, so it finds an added file only where it looks for the next header. That
 // is at each file, whose place the added one can take, and where the free space begins
-static void reportRoomForFile(ParserContext & context, const UModelIndex & volume, const ByteRanges & uncovered)
+static RoomForFile findRoomForFile(const TreeModel* model, const UModelIndex & volume,
+                                   const ByteRanges & uncovered)
 {
-    const TreeModel* model = context.model;
+    RoomForFile found = { };
     const UINT64 end = (UINT64)model->base(volume) + model->fullSize(volume);
     bool isAtEnd = false;
     for (int i = 0; i < model->rowCount(volume) && !isAtEnd; i++) {
@@ -707,13 +714,68 @@ static void reportRoomForFile(ParserContext & context, const UModelIndex & volum
         const std::pair<UINT64, UINT64> room = firstUncovered(uncovered, base, end);
         if (room.first >= base + headerSize || room.second - room.first < SMALLEST_EXECUTABLE_FILE)
             continue;
-        context.msgWarning(ImageMessages::UncoveredRoomForFile,
-                           usprintf("Volume has room for another executable at base %Xh, ", (UINT32)base)
-                               + usprintf("%Xh bytes not covered by any known hash or signature",
-                                          (UINT32)(room.second - room.first)),
-                           item);
-        return;
+        found.item = item;
+        found.size = room.second - room.first;
+        break;
     }
+    return found;
+}
+
+static void reportRoomForFile(ParserContext & context, const UModelIndex & volume, const ByteRanges & uncovered)
+{
+    const RoomForFile room = findRoomForFile(context.model, volume, uncovered);
+    if (!room.item.isValid())
+        return;
+    context.msgWarning(
+        ImageMessages::UncoveredRoomForFile,
+        usprintf("Volume has room for another executable at base %Xh, ", context.model->base(room.item))
+            + usprintf("%Xh bytes not covered by any known hash or signature", (UINT32)room.size),
+        room.item);
+}
+
+// The volumes of the image with files or room for them. The firmware looks for no files in the others, and
+// those in compressed data can't be changed without changing the item that holds it
+static void findFileVolumes(const TreeModel* model, const UModelIndex & index, std::vector<UModelIndex> & volumes)
+{
+    if (model->compressed(index) || model->action(index) == Actions::Remove)
+        return;
+    const UINT8 subtype = model->subtype(index);
+    const bool hasFiles =
+        subtype == Subtypes::Ffs2Volume || subtype == Subtypes::Ffs3Volume || subtype == Subtypes::PhoenixVolume;
+    if (model->type(index) == Types::Volume && hasFiles)
+        volumes.push_back(index);
+    for (int i = 0; i < model->rowCount(index); i++)
+        findFileVolumes(model, model->index(i, 0, index), volumes);
+}
+
+// Most images have several of these volumes, so a message for each would hide those about volumes with executables
+static void reportOtherVolumes(ParserContext & context, const UModelIndex & root,
+                               const std::vector<VolumeWithExecutables> & withExecutables,
+                               const ByteRanges & uncovered)
+{
+    const TreeModel* model = context.model;
+    std::set<const void*> reported;
+    for (size_t i = 0; i < withExecutables.size(); i++)
+        reported.insert(withExecutables[i].volume.internalPointer());
+    std::vector<UModelIndex> volumes;
+    findFileVolumes(model, root, volumes);
+    UModelIndex first;
+    UINT32 count = 0;
+    for (size_t i = 0; i < volumes.size(); i++) {
+        if (reported.count(volumes[i].internalPointer()) > 0)
+            continue;
+        if (!findRoomForFile(model, volumes[i], uncovered).item.isValid())
+            continue;
+        if (count == 0)
+            first = volumes[i];
+        count += 1;
+    }
+    if (count > 0)
+        context.msgWarning(
+            ImageMessages::OtherVolumesNotCovered,
+            usprintf("Volumes without executables that no known hash or signature covers: %u, ", count)
+                + usprintf("the first at base %Xh", model->base(first)),
+            first);
 }
 
 // The bytes of the image that neither the records cover nor the hashes without one
@@ -788,4 +850,5 @@ void reportUncoveredVolumes(ParserContext & context, const UModelIndex & root)
                                + UString(" is not covered by any known hash or signature"),
                            volumes[i].volume);
     }
+    reportOtherVolumes(context, root, volumes, uncovered);
 }

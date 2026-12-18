@@ -62,7 +62,8 @@ void checkUnmappedProtectedRanges(ParserContext & context, const UModelIndex & i
 // where a valid signature wins over what can't be verified. Goes last, when the tree is whole
 void findCoveredItems(TreeModel* model, const UModelIndex & root);
 // Warns about the volumes with executables that nothing covers, if others in the image are covered, and about the
-// places in covered volumes where an executable could be added. Needs the results of findCoveredItems
+// places in covered volumes where an executable could be added. The other volumes that have such a place get one
+// message for all of them. Needs the results of findCoveredItems
 void reportUncoveredVolumes(ParserContext & context, const UModelIndex & root);
 // Warns about the volumes that hold executables next to a variable store
 void reportWritableExecutables(ParserContext & context);

@@ -753,4 +753,102 @@ TEST_CASE("Executables next to a variable store are reported, also in an image w
               == "Volume with 1 executable also holds a variable store, so it stays writable");
     }
 }
+
+// An image with a driver in a covered volume at 100h, and behind it the volumes of the test, 200h bytes each
+struct VolumesWithoutCode {
+    TreeModel model;
+    ParserContext context;
+    UModelIndex image;
+    UModelIndex table;
+
+    VolumesWithoutCode() : context(&model)
+    {
+        image = add(model, 0, 0x1000, UModelIndex(), Types::Image);
+        table = add(model, 0, 0x100, image);
+        const UModelIndex driver = addFile(addVolume(Subtypes::Ffs2Volume, 0x100), EFI_FV_FILETYPE_DRIVER);
+        context.verifyLater(ItemLists::EfiExecutables, add(model, 0, 0x40, driver, Types::Section));
+    }
+
+    UModelIndex addVolume(const UINT8 subtype, const UINT32 base)
+    {
+        return model.addItem(base, Types::Volume, subtype, UString("volume"), UString(), UString(), UByteArray(),
+                             UByteArray(0x200, '\x5A'), UByteArray(), Fixed, image);
+    }
+
+    UModelIndex addFile(const UModelIndex & volume, const UINT8 type)
+    {
+        const int headerSize = sizeof(EFI_FFS_FILE_HEADER);
+        return model.addItem(0, Types::File, type, UString("file"), UString(), UString(),
+                             UByteArray(headerSize, '\x5A'), UByteArray(0x200 - headerSize, '\x5A'), UByteArray(),
+                             Fixed, volume);
+    }
+
+    // The text of the message about the volumes, empty if there is none
+    std::string messageText(UModelIndex & index)
+    {
+        findCoveredItems(&model, image);
+        reportUncoveredVolumes(context, image);
+        std::string text;
+        const std::vector<Message> messages = context.getMessages();
+        for (size_t i = 0; i < messages.size(); i++) {
+            if (messages[i].number != ImageMessages::OtherVolumesNotCovered)
+                continue;
+            CHECK(text.empty());
+            CHECK(messages[i].level == MessageLevels::Warning);
+            text = str(messages[i].text);
+            index = messages[i].index;
+        }
+        return text;
+    }
+};
+
+TEST_CASE("Uncovered volumes without executables get one message for the image")
+{
+    const std::string text = "Volumes without executables that no known hash or signature covers: ";
+    VolumesWithoutCode test;
+    cover(test.model, test.table, 0x100, 0x200, IntegrityResults::Valid);
+    // Covered up to behind the header, where the firmware stops, so nothing can be added
+    (void)add(test.model, 0, 0x200, test.addVolume(Subtypes::Ffs2Volume, 0x300), Types::FreeSpace);
+    cover(test.model, test.table, 0x300, 0x18, IntegrityResults::Valid);
+    const UModelIndex empty = test.addVolume(Subtypes::Ffs3Volume, 0x500);
+    (void)add(test.model, 0, 0x200, empty, Types::FreeSpace);
+    (void)test.addFile(test.addVolume(Subtypes::PhoenixVolume, 0x700), EFI_FV_FILETYPE_RAW);
+    // The firmware looks for no files in these
+    (void)add(test.model, 0, 0x200, test.addVolume(Subtypes::NvramVolume, 0x900), Types::FreeSpace);
+    (void)add(test.model, 0, 0x200, test.addVolume(Subtypes::AppleMicrocodeVolume, 0xB00), Types::FreeSpace);
+    const UModelIndex removed = test.addVolume(Subtypes::Ffs2Volume, 0xD00);
+    (void)add(test.model, 0, 0x200, removed, Types::FreeSpace);
+    test.model.setAction(removed, Actions::Remove);
+    // A volume in compressed data belongs to the item that holds the data
+    const UModelIndex packed = add(test.model, 0xF00, 0x100, test.image, Types::Section);
+    test.model.setCompressed(packed, true);
+    test.model.setUncompressedData(packed, UByteArray(0x200, '\x5A'));
+    const UModelIndex inside =
+        test.model.addItem(0, Types::Volume, Subtypes::Ffs2Volume, UString("volume"), UString(), UString(),
+                           UByteArray(), UByteArray(0x200, '\x5A'), UByteArray(), Fixed, packed);
+    test.model.setCompressed(inside, true);
+    (void)add(test.model, 0, 0x200, inside, Types::FreeSpace);
+    UModelIndex index;
+    CHECK(test.messageText(index) == text + "2, the first at base 500h");
+    CHECK(index == empty);
+}
+
+TEST_CASE("Volumes without executables aren't reported when no executable of the image is covered")
+{
+    VolumesWithoutCode test;
+    (void)add(test.model, 0, 0x200, test.addVolume(Subtypes::Ffs2Volume, 0x300), Types::FreeSpace);
+    cover(test.model, test.table, 0x300, 0x10, IntegrityResults::Valid);
+    UModelIndex index;
+    CHECK(test.messageText(index).empty());
+}
+
+TEST_CASE("A volume with uncovered executables doesn't count as one without them")
+{
+    VolumesWithoutCode test;
+    cover(test.model, test.table, 0x100, 0x200, IntegrityResults::Valid);
+    const UModelIndex driver = test.addFile(test.addVolume(Subtypes::Ffs2Volume, 0x300), EFI_FV_FILETYPE_DRIVER);
+    test.context.verifyLater(ItemLists::EfiExecutables, add(test.model, 0, 0x40, driver, Types::Section));
+    UModelIndex index;
+    CHECK(test.messageText(index).empty());
+}
 }

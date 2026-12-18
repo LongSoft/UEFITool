@@ -100,6 +100,7 @@ The GUI shows the level and the number, and a double click leads to the item.
 | IMG-009 | warning | Volume with ... executables is not covered by any known hash or signature |
 | IMG-010 | warning | Volume has room for another executable at base ...h, ...h bytes not covered by any known hash or signature |
 | IMG-011 | warning | Volume with ... executables also holds a variable store, so it stays writable |
+| IMG-012 | warning | Volumes without executables that no known hash or signature covers: ..., the first at base ...h |
 
 IMG-009 comes only for images that have hashes or signatures over other volumes with executables. It counts the
 executables that the firmware runs itself, and leaves out copies of covered volumes. A check that UEFITool doesn't know can
@@ -112,6 +113,10 @@ safe, because the firmware never looks there.
 
 IMG-011 doesn't depend on hashes. The firmware changes variables while it runs, so the flash around their store can't be
 locked, and neither can the executables next to it.
+
+IMG-012 comes once for an image with covered executables. It counts the volumes that hold only data or nothing, but have
+room for an executable at a place as IMG-010 describes. Whether the firmware looks for files to run in such a volume can't
+be told from the image.
 
 ## RAW: data found by searching raw areas
 
