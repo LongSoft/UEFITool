@@ -27,6 +27,7 @@
 #include <QStyleHints>
 #endif
 #include <QProxyStyle>
+#include <QFontMetrics>
 #include <QHeaderView>
 #include <QStyledItemDelegate>
 
@@ -1680,17 +1681,20 @@ void UEFITool::readWindowSettings()
     }
 }
 
+// The columns from the name to the subtype keep the widths the user gives them, and the text takes the rest. Until
+// then they have room for this many characters, which fits the GUID of a file in a volume and most other values
+static const int startingCharacters[] = { 46, 9, 16, 13 };
+static const int savedColumns = sizeof(startingCharacters) / sizeof(startingCharacters[0]);
+static const int widthStep = 5; // Starting widths are rounded to a multiple of this many pixels
+
+static QString columnWidthKey(const int column)
+{
+    return QString("tree/columnWidth%1").arg(column);
+}
+
 void UEFITool::readSettings()
 {
     QSettings settings(this);
-    ui->structureTreeView->setColumnWidth(
-        0, settings.value("tree/columnWidth0", ui->structureTreeView->columnWidth(0)).toInt());
-    ui->structureTreeView->setColumnWidth(
-        1, settings.value("tree/columnWidth1", ui->structureTreeView->columnWidth(1)).toInt());
-    ui->structureTreeView->setColumnWidth(
-        2, settings.value("tree/columnWidth2", ui->structureTreeView->columnWidth(2)).toInt());
-    ui->structureTreeView->setColumnWidth(
-        3, settings.value("tree/columnWidth3", ui->structureTreeView->columnWidth(3)).toInt());
     // Docks are locked unless the user unlocked them, so a stray drag can't take one apart from the others
     ui->actionLockDocks->setChecked(settings.value("mainWindow/docksLocked", true).toBool());
     openImageDir = settings.value("paths/openImageDir", ".").toString();
@@ -1719,6 +1723,13 @@ void UEFITool::readSettings()
     hexFont.setStretch(QFont::SemiCondensed);
     selectedHexView.setFont(hexFont);
 
+    const int characterWidth = QFontMetrics(currentFont).averageCharWidth();
+    for (int i = 0; i < savedColumns; i++) {
+        const int steps = qRound(static_cast<double>(startingCharacters[i] * characterWidth) / widthStep);
+        const int startingWidth = steps * widthStep;
+        ui->structureTreeView->setColumnWidth(i, settings.value(columnWidthKey(i), startingWidth).toInt());
+    }
+
     // Update recent files list in menu
     updateRecentFilesMenu();
 }
@@ -1728,10 +1739,8 @@ void UEFITool::writeSettings()
     QSettings settings(this);
     settings.setValue("mainWindow/geometry", saveGeometry());
     settings.setValue("mainWindow/windowState", saveState(4)); // Version 4 dropped the Parser info tab
-    settings.setValue("tree/columnWidth0", ui->structureTreeView->columnWidth(0));
-    settings.setValue("tree/columnWidth1", ui->structureTreeView->columnWidth(1));
-    settings.setValue("tree/columnWidth2", ui->structureTreeView->columnWidth(2));
-    settings.setValue("tree/columnWidth3", ui->structureTreeView->columnWidth(3));
+    for (int i = 0; i < savedColumns; i++)
+        settings.setValue(columnWidthKey(i), ui->structureTreeView->columnWidth(i));
     settings.setValue("mainWindow/docksLocked", ui->actionLockDocks->isChecked());
     settings.setValue("mainWindow/fontName", currentFont.family());
     settings.setValue("mainWindow/fontSize", currentFont.pointSize());
