@@ -81,6 +81,7 @@
 #include "microsoft/microsoft_slic.h"
 #include "misc/fasr_manifest.h"
 #include "misc/pictures.h"
+#include "misc/sounds.h"
 #include "phoenix/phoenix_cmdb.h"
 #include "phoenix/phoenix_evsa.h"
 #include "phoenix/phoenix_flash_map.h"
@@ -185,6 +186,8 @@ static const RawAreaFormat formatTable[] = {
       jpegPictureSize, parsePicture },
     { PNG_SIGNATURE, WHOLE_VALUE, 0, Types::Picture, 0,
       pngPictureSize, parsePicture },
+    { RIFF_SIGNATURE, WHOLE_VALUE, 0, Types::Sound, 0,
+      waveSoundSize, parseWaveSound },
     { SONY_PICTURE_SIGNATURE, WHOLE_VALUE, 0, Types::SonyPicture, 0,
       sonyPictureSize, parseSonyPicture },
     { PCI_EXPANSION_ROM_SIGNATURE, PCI_EXPANSION_ROM_SIGNATURE_MASK, 0, Types::OptionRom, 0,

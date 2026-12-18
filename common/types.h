@@ -254,6 +254,8 @@ enum ItemTypes {
     // An archive in which coreboot images keep pictures, and a file of it
     CorebootArchive,
     CorebootArchiveFile,
+    // A sound, such as the one a board plays at startup
+    Sound,
 };
 }
 

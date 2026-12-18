@@ -265,6 +265,7 @@ ADD_EXECUTABLE(uefitool_unit_tests unit/unit_main.cpp unit/image_helpers.cpp
                ${COMMON}/formats/microsoft/microsoft_slic_tests.cpp
                ${COMMON}/formats/misc/fasr_manifest_tests.cpp
                ${COMMON}/formats/misc/pictures_tests.cpp
+               ${COMMON}/formats/misc/sounds_tests.cpp
                ${COMMON}/formats/misc/smbios_table_tests.cpp
                ${COMMON}/formats/msi/msi_data_tests.cpp
                ${COMMON}/formats/phoenix/phoenix_cmdb_tests.cpp
