@@ -424,6 +424,9 @@ jobs:
           host: 'windows'
           target: 'desktop'
           arch: 'win64_mingw'
+          # The compiler this Qt was built with. Programs find Qt's copy of the C++ library first, which is older
+          # than the one of the runner's own compiler and lacks functions its programs need
+          tools: 'tools_mingw90,qt.tools.win64_mingw900'
       - name: Build everything
         run: |
           cmake -G "MinGW Makefiles" -B build .
