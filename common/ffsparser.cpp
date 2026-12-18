@@ -35,6 +35,7 @@
 #include "formats/intel/intel_fsp.h"
 #include "formats/intel/intel_pfr.h"
 #include "formats/intel/intel_ppam.h"
+#include "formats/lenovo/lenovo_tcpa_block.h"
 #include "formats/microsoft/microsoft_slic.h"
 #include "formats/uefi/uefi_pcd_database.h"
 #include "formats/uefi/uefi_build_path.h"
@@ -115,6 +116,7 @@ USTATUS FfsParser::parse(const UByteArray & buffer)
             checkUnmappedProtectedRanges(context, root);
         verifyIntelFspManifests(context);
         verifyDellVolumeHashTables(context);
+        verifyLenovoTcpaBlocks(context);
     }
 
     // The brute-force search goes before the info, so its finds get their offsets and addresses too. Data the

@@ -78,6 +78,7 @@
 #include "lenovo/lenovo_area_table.h"
 #include "lenovo/lenovo_flash_map.h"
 #include "lenovo/lenovo_lenv.h"
+#include "lenovo/lenovo_tcpa_block.h"
 #include "lenovo/lenovo_vpd.h"
 #include "microsoft/microsoft_region_list.h"
 #include "microsoft/microsoft_slic.h"
@@ -177,6 +178,8 @@ static const RawAreaFormat formatTable[] = {
       lenovoFlashMapSize, parseLenovoFlashMap },
     { LENV_STORE_SIGNATURE, WHOLE_VALUE, 0, Types::LenvStore, 0,
       lenovoLenvStoreSize, parseLenovoLenvStore },
+    { LENOVO_TCPA_BLOCK_SIGNATURE, WHOLE_VALUE, 0, Types::LenovoTcpaBlock, 0,
+      lenovoTcpaBlockSize, parseLenovoTcpaBlock },
     { LENOVO_VPD_SIGNATURE, WHOLE_VALUE, 0, Types::LenovoVpd, 0,
       lenovoVpdSize, parseLenovoVpd },
     { SURFACE_REGION_LIST_SIGNATURE, WHOLE_VALUE, 0, Types::SurfaceRegionList, 0,

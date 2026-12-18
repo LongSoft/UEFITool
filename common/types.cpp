@@ -186,6 +186,8 @@ UString itemTypeToUString(const UINT8 type)
         case Types::HpHashTableEntry:           return UString("HP flash hash table entry");
         case Types::AmiHashedRomLayout:         return UString("AMI hashed ROM layout");
         case Types::AmiHashedRomLayoutEntry:    return UString("AMI hashed ROM layout entry");
+        case Types::LenovoTcpaBlock:            return UString("Lenovo TCPA block");
+        case Types::LenovoTcpaRecord:           return UString("Lenovo TCPA record");
         case Types::ImageDescriptor:            return UString("Firmware image descriptor");
         case Types::FmpPayload:                 return UString("FMP payload");
         case Types::AsusBackupStore:            return UString("ASUS backup store");

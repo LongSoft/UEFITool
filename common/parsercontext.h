@@ -102,6 +102,7 @@ enum {
     HpCopyTables,
     HpHashTables,
     AmiHashedRomLayouts,
+    LenovoTcpaBlocks,
     HpRangeTables,
     InsydeStoredHashes,
     IntelFspManifests,

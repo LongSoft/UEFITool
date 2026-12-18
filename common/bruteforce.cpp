@@ -614,6 +614,7 @@ static bool cutsRawArea(const UINT8 type)
         case Types::CorebootArchive:
         case Types::Sound:
         case Types::DellVolumeHashTable:
+        case Types::LenovoTcpaBlock:
         case Types::SurfaceRegionList:  return true;
         default:                        return false;
     }

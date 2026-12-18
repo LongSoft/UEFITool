@@ -133,7 +133,8 @@ enum : UINT8 {
     DellVolumeHash = 45,
     BootGuardBsis = 46,
     HpHashTable = 47,
-    AmiHashedRomLayout = 48
+    AmiHashedRomLayout = 48,
+    LenovoTcpaBlock = 49
 };
 }
 

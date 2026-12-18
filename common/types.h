@@ -265,6 +265,9 @@ enum ItemTypes {
     // The areas of an image with the hash of each, which newer AMI firmware signs, and one of the areas
     AmiHashedRomLayout,
     AmiHashedRomLayoutEntry,
+    // A block of ThinkPads with hashes of parts of the image, and one of its records
+    LenovoTcpaBlock,
+    LenovoTcpaRecord,
 };
 }
 
