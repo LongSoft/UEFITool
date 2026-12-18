@@ -199,6 +199,21 @@ TEST_CASE("A byte is a decimal number between two others, or not")
     CHECK_FALSE(isBcdDate(0x01, 0x01, 0x201A, 0x1990, 0x2049));
 }
 
+TEST_CASE("characters that a file name can't hold everywhere become underscores")
+{
+    // A control character and DEL, in octal, which ends after three digits
+    UString name("a/b:c\001d\177e ~f");
+    fixFileName(name, false);
+    CHECK(str(name) == "a_b_c_d_e ~f");
+    fixFileName(name, true);
+    CHECK(str(name) == "a_b_c_d_e_~f");
+
+    // A letter of two bytes is one character of Qt's strings, and two of ours
+    UString letter("\303\251");
+    fixFileName(letter, false);
+    CHECK(str(letter).find_first_not_of('_') == std::string::npos);
+}
+
 TEST_CASE("only a text that holds a whole GUID is read as one")
 {
     EFI_GUID guid = { };

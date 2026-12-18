@@ -263,8 +263,8 @@ void fixFileName(UString & name, bool replaceSpaces)
     for (int i = 0; i < nameLength; i++) {
         if (name[i] < (char)0x20
             || // ASCII control characters, banned in Windows, hard to work with in *nix
-            name[i] > (char)0x7f
-            ||                                // high ASCII characters
+            name[i] > '~'
+            ||                                // DEL and high ASCII characters
             (replaceSpaces && name[i] == ' ') // Provides better readability
         ) {
             name[i] = '_';
