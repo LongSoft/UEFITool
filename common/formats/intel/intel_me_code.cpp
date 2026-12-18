@@ -23,6 +23,7 @@
 #include "../../iteminfo.h"
 #include "../../messages.h"
 #include "../../parsercontext.h"
+#include "../../records.h"
 #include "../../utility.h"
 #include "../uefi/uefi_section.h"
 #include "intel_cpd.h"
@@ -64,6 +65,22 @@ static bool addMeHash(ItemInfo & info, const char* label, const UByteArray & sto
     return valid;
 }
 
+// Records the bytes of the image that a hash in the source covers
+static void recordMeHash(ParserContext & context, const UModelIndex & source, const UINT8 mechanism,
+                         const UINT8 result, const UINT32 base, const UINT32 size)
+{
+    if (!source.isValid() || !context.model->inImage(source))
+        return;
+    context.integrityGroups++;
+    context.addIntegrity(source, mechanism, TCG_HASH_ALGORITHM_ID_SHA256, result, context.integrityGroups, base,
+                         size);
+}
+
+static UINT8 integrityResultOf(const bool valid)
+{
+    return valid ? IntegrityResults::Valid : IntegrityResults::Invalid;
+}
+
 static UString meModuleName(const ME_MODULE_ENTRY & entry)
 {
     return uFromLatin1(reinterpret_cast<const char*>(entry.Name), sizeof(entry.Name));
@@ -101,16 +118,18 @@ static UINT32 meExtensionSize(const ByteReader & reader, const UINT64 offset, co
 
 static bool parseMeManifestExtensions(ParserContext & context, const UByteArray & partition, const UINT32 start,
                                       const UINT32 manifestSize, const UModelIndex & manifest);
-static bool addMeModule(ParserContext & context, const UByteArray & module, const UINT32 offset,
-                        const ME_MODULE_ENTRY & entry, const bool isTxe, const UModelIndex & parent);
 
 struct MeCodePart {
     UINT64 offset;
     UINT64 size;
     UINT8 subtype;
     ME_MODULE_ENTRY module;
+    UModelIndex entry; // The item of the manifest entry, which holds the hash
     friend bool operator<(const MeCodePart & lhs, const MeCodePart & rhs) { return lhs.offset < rhs.offset; }
 };
+
+static bool addMeModule(ParserContext & context, const UByteArray & module, const MeCodePart & part,
+                        const bool isTxe, const UModelIndex & parent);
 
 // The name of a module, or of the chunk table and the data that the Huffman modules share
 static UString meCodePartName(const MeCodePart & part)
@@ -164,9 +183,9 @@ void parseMeCodePartition(ParserContext & context, const UByteArray & partition,
         info.hex("Flags", entry.Flags, 8);
         info.hex("Unknown", entry.Unknown2[0]);
         info.text("Image hash", UString(meModuleHash(entry).toHex().constData()));
-        context.model->addItem(offset, Types::MeManifestEntry, Subtypes::ModuleMeManifestEntry,
-                               meModuleName(entry), UString(), info.lines(), UByteArray(),
-                               partition.mid(offset, entrySize), UByteArray(), Fixed, manifest);
+        const UModelIndex entryIndex = context.model->addItem(
+            offset, Types::MeManifestEntry, Subtypes::ModuleMeManifestEntry, meModuleName(entry), UString(),
+            info.lines(), UByteArray(), partition.mid(offset, entrySize), UByteArray(), Fixed, manifest);
         offset += entrySize;
 
         // Partitions of one name come once for each language or chip, and the name of their one module tells
@@ -179,7 +198,7 @@ void parseMeCodePartition(ParserContext & context, const UByteArray & partition,
 
         if (ME_MODULE_COMPRESSION(entry.Flags) != ME_MODULE_COMPRESSION_HUFFMAN) {
             const UINT32 size = entry.PackedSize != 0 ? entry.PackedSize : entry.CodeSize;
-            const MeCodePart part = { entry.Offset, size, Subtypes::CodeMeModule, entry };
+            const MeCodePart part = { entry.Offset, size, Subtypes::CodeMeModule, entry, entryIndex };
             parts.push_back(part);
             continue;
         }
@@ -191,9 +210,9 @@ void parseMeCodePartition(ParserContext & context, const UByteArray & partition,
             continue;
         chunkTableOffset = entry.Offset;
         const UINT64 tableSize = sizeof(table) + (UINT64)table.Count * sizeof(UINT32);
-        const MeCodePart tablePart = { entry.Offset, tableSize, Subtypes::ChunkTableMeModule, entry };
+        const MeCodePart tablePart = { entry.Offset, tableSize, Subtypes::ChunkTableMeModule, entry, entryIndex };
         const MeCodePart dataPart = { entry.Offset + tableSize, table.DataSize, Subtypes::HuffmanDataMeModule,
-                                      entry };
+                                      entry, entryIndex };
         parts.push_back(tablePart);
         parts.push_back(dataPart);
     }
@@ -222,8 +241,7 @@ void parseMeCodePartition(ParserContext & context, const UByteArray & partition,
         end = part.offset + part.size;
         const UByteArray data = partition.mid((int)part.offset, (int)part.size);
         if (part.subtype == Subtypes::CodeMeModule) {
-            modulesValid =
-                addMeModule(context, data, (UINT32)part.offset, part.module, isTxe, index) && modulesValid;
+            modulesValid = addMeModule(context, data, part, isTxe, index) && modulesValid;
             continue;
         }
         if (part.subtype == Subtypes::HuffmanDataMeModule) {
@@ -277,7 +295,8 @@ static bool parseMeManifestExtensions(ParserContext & context, const UByteArray 
         ME_EXTENSION_HEADER header = { };
         (void)reader.read(offset, header);
         UString info;
-        ME_MCP_EXTENSION sizes;
+        bool isCodeHash = false;
+        ME_MCP_EXTENSION sizes = { };
         ME_UPV_EXTENSION versions;
         if (header.Signature == ME_MCP_SIGNATURE && size >= sizeof(sizes) && reader.read(offset, sizes)) {
             ItemInfo lines;
@@ -293,6 +312,7 @@ static bool parseMeManifestExtensions(ParserContext & context, const UByteArray 
                 const UByteArray code = partition.mid(manifestSize, sizes.CodeSize);
                 codeHashValid = addMeHash(lines, "Code hash", hash, code);
                 codeHashChecked = true;
+                isCodeHash = true;
             }
             else {
                 lines.text("Code hash", UString(hash.toHex().constData()));
@@ -313,8 +333,14 @@ static bool parseMeManifestExtensions(ParserContext & context, const UByteArray 
         }
         const UString name =
             visibleAsciiOrHex(reinterpret_cast<const UINT8*>(&header.Signature), sizeof(header.Signature));
-        context.model->addItem(offset, Types::MeManifestEntry, Subtypes::ExtensionMeManifestEntry, name, UString(),
-                               info, UByteArray(), partition.mid(offset, size), UByteArray(), Fixed, manifest);
+        const UModelIndex extension = context.model->addItem(
+            offset, Types::MeManifestEntry, Subtypes::ExtensionMeManifestEntry, name, UString(), info,
+            UByteArray(), partition.mid(offset, size), UByteArray(), Fixed, manifest);
+        // The manifest is the first item of the partition, and the code follows it
+        if (isCodeHash)
+            recordMeHash(context, extension, IntegrityMechanisms::MePartitionHash,
+                         integrityResultOf(codeHashValid), context.model->base(manifest) + manifestSize,
+                         sizes.CodeSize);
         offset += size;
     }
     return codeHashValid;
@@ -322,22 +348,32 @@ static bool parseMeManifestExtensions(ParserContext & context, const UByteArray 
 
 // Adds a module that isn't a Huffman one, with its unpacked data below it, and checks its hash, which covers the
 // unpacked data. Returns false for a damaged or erased one
-static bool addMeModule(ParserContext & context, const UByteArray & module, const UINT32 offset,
-                        const ME_MODULE_ENTRY & entry, const bool isTxe, const UModelIndex & parent)
+static bool addMeModule(ParserContext & context, const UByteArray & module, const MeCodePart & part,
+                        const bool isTxe, const UModelIndex & parent)
 {
+    const ME_MODULE_ENTRY & entry = part.module;
     ItemInfo info;
     info.text("Compression algorithm", meCompressionToUString(entry.Flags));
     const UModelIndex index =
-        context.model->addItem(offset, Types::MeModule, Subtypes::CodeMeModule, meModuleName(entry), UString(),
-                               info.lines(), UByteArray(), module, UByteArray(), Fixed, parent);
-    if (isUniformByte(module, ERASED_BYTE))
+        context.model->addItem((UINT32)part.offset, Types::MeModule, Subtypes::CodeMeModule, meModuleName(entry),
+                               UString(), info.lines(), UByteArray(), module, UByteArray(), Fixed, parent);
+    const UINT32 base = context.model->base(index);
+    const UINT32 size = (UINT32)module.size();
+    if (isUniformByte(module, ERASED_BYTE)) {
+        ItemInfo erased;
+        erased.text("Image hash", UString("not verified, the module is erased"));
+        context.model->addInfo(index, erased.below());
+        recordMeHash(context, part.entry, IntegrityMechanisms::MeModuleHash, IntegrityResults::NotVerified, base,
+                     size);
         return false;
+    }
 
     const UByteArray hash = meModuleHash(entry);
     if (ME_MODULE_COMPRESSION(entry.Flags) == ME_MODULE_COMPRESSION_NONE) {
         ItemInfo hashInfo;
         const bool valid = addMeHash(hashInfo, "Image hash", hash, module);
         context.model->addInfo(index, hashInfo.below());
+        recordMeHash(context, part.entry, IntegrityMechanisms::MeModuleHash, integrityResultOf(valid), base, size);
         if (!valid)
             context.msgError(MeCodeMessages::ModuleHashInvalid, UString("Module doesn't match its image hash"),
                              index);
@@ -355,6 +391,9 @@ static bool addMeModule(ParserContext & context, const UByteArray & module, cons
         result = cseLzmaDecompress(module, dictionarySize, unpacked);
     else
         result = decompress(module, EFI_CUSTOMIZED_COMPRESSION, algorithm, dictionarySize, unpacked);
+    if (result || unpacked.isEmpty())
+        recordMeHash(context, part.entry, IntegrityMechanisms::MeModuleHash, IntegrityResults::NotVerified, base,
+                     size);
     if (result) {
         context.msgError(MeCodeMessages::ModuleUnpackFailed,
                          UString("Decompression failed with error ") + errorCodeToUString(result), index);
@@ -367,7 +406,10 @@ static bool addMeModule(ParserContext & context, const UByteArray & module, cons
     ItemInfo dictionary;
     dictionary.hex("LZMA dictionary size", dictionarySize);
     context.model->addInfo(index, dictionary.below());
-    return addUnpackedMeModule(context, index, unpacked, hash);
+    const bool unpackedValid = addUnpackedMeModule(context, index, unpacked, hash);
+    recordMeHash(context, part.entry, IntegrityMechanisms::MeModuleHash, integrityResultOf(unpackedValid), base,
+                 size);
+    return unpackedValid;
 }
 
 // The offsets of a manifest's extensions with the signature and length given, at dword offsets past its module
@@ -528,6 +570,13 @@ USTATUS parseMeUpdateImage(ParserContext & context, const UByteArray & image, co
         const UModelIndex partitionIndex =
             context.model->addItem(partition.offset, Types::MePartition, partition.subtype, partitionName,
                                    UString(), info.lines(), UByteArray(), body, UByteArray(), Fixed, index);
+        // The update partition comes first, so the item of the entry with the hash is in the tree already
+        if (partition.entryOffset != 0 && partition.codeSize == 0 && context.model->inImage(index)) {
+            const UINT32 entryBase = context.model->base(index) + (UINT32)partition.entryOffset;
+            recordMeHash(context, context.model->findByBase(entryBase, index),
+                         IntegrityMechanisms::MePartitionHash, integrityResultOf(hashValid),
+                         context.model->base(partitionIndex), partition.size);
+        }
         if (!hashValid)
             context.msgError(MeCodeMessages::UpdatePartitionHashInvalid,
                              partitionName + UString(" partition hash is invalid"), partitionIndex);

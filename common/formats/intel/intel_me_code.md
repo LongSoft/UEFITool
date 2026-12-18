@@ -116,6 +116,10 @@ partitions of ME 6 have no blank entry. The header length and the size count dwo
 - LZMA modules are unpacked below their item. The hash of a module covers its unpacked data, so it is checked for
   modules that aren't packed and for LZMA ones.
 - A manifest whose partitions can't be found makes no update image.
+- The result of each hash is recorded at the manifest entry that holds it, with the bytes it covers. The hash of a
+  module that is erased or can't be unpacked is not verified.
+- The hash of a Huffman module is only shown, without a result: the chunks of all Huffman modules are mixed, and the
+  `$MCP` hash covers them together.
 
 ## Not done yet
 
