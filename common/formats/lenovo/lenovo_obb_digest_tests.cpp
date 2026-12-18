@@ -146,6 +146,23 @@ TEST_CASE("The volumes in a volume aren't tried for an OBB digest")
     CHECK(countIntegrity(model, model.index(0, 0)) == 0);
 }
 
+TEST_CASE("A volume that the PSP of an AMD image unpacks isn't tried for an OBB digest")
+{
+    const std::string packed =
+        ffsVolume({ ffsFile(0x51, EFI_FV_FILETYPE_RAW, std::string(0x1000, 'x'), FFS_ATTRIB_FIXED) });
+    const std::string volume = ffsVolume({ digestFile(LENOVO_OBB_DIGEST_FILE_GUID, digestOf(packed)) });
+    std::string image = amdImageWithCompressedBios(0x9BFFFE0, false);
+    image.replace(0x30000, volume.size(), volume);
+    TreeModel model;
+    FfsParser parser(&model);
+    REQUIRE(parser.parse(toBytes(image)) == U_SUCCESS);
+    REQUIRE(countItems(model, Types::Volume) == 2);
+    CHECK(countIntegrity(model, model.index(0, 0)) == 0);
+    const UModelIndex section = firstItem(model, Types::Section);
+    CHECK(str(model.info(section)).find("Volume hash: not verified, no volume of the image has it")
+          != std::string::npos);
+}
+
 TEST_CASE("An OBB digest isn't verified when there is too much to hash")
 {
     TreeModel model;

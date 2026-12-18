@@ -59,7 +59,8 @@ USTATUS parseLenovoObbDigest(ParserContext & context, const UModelIndex & sectio
     return U_SUCCESS;
 }
 
-// The volumes of the image that lie in no other one, by the SHA-256 of all their bytes
+// The volumes of the image that lie in no other one, by the SHA-256 of all their bytes. Those in decompressed data
+// have no place in the image that a digest could cover
 struct HashedVolumes {
     std::map<std::string, std::vector<UModelIndex>> byHash;
     bool isComplete;
@@ -68,6 +69,8 @@ struct HashedVolumes {
 static void hashVolumes(ParserContext & context, const UModelIndex & index, HashedVolumes & volumes)
 {
     const TreeModel* model = context.model;
+    if (model->compressed(index))
+        return;
     if (model->type(index) == Types::Volume) {
         if (!context.takeHashingBudget(model->fullSize(index)))
             volumes.isComplete = false;
