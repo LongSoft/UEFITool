@@ -113,6 +113,9 @@ FILE-001 to FILE-006 come from the volume parser, which reads the files.
 - **Raw files** hold what their GUID says: AMI's ROM holes, NVAR stores and their defaults, Phoenix hash files and
   CMOS maps, HP's ROM layout table. Other raw files are parsed as sections when they hold sections, and otherwise
   as an NVAR store, a PE32 or TE image or an ACPI table, before their data is searched as a raw area.
+- **Files of other types** should hold sections. One whose data doesn't start with a section, such as a freeform file
+  with nothing but an ACM or an NVAR store, is parsed like a raw file. If nothing known is found in it, its data is
+  non-UEFI data.
 - **AMI's ROM holes** are fixed in the image, as the firmware finds them by their address.
 - **A pad file** is empty, or holds data behind its empty bytes: startup code at the top of the flash is shown as
   such, anything else is non-UEFI data.

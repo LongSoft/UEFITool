@@ -145,6 +145,19 @@ UINT32 getSectionSize(const UByteArray & file, const UINT32 sectionOffset, const
     return sectionHeader2.ExtendedSize;
 }
 
+// Whether the size of the section at an offset is at least its header and at most the rest of the data
+static bool sectionFits(const UByteArray & sections, const UINT32 sectionOffset, const UINT8 ffsVersion)
+{
+    const UINT32 sectionSize = getSectionSize(sections, sectionOffset, ffsVersion);
+    return sectionSize >= sizeof(EFI_COMMON_SECTION_HEADER)
+        && sectionSize <= (UINT32)sections.size() - sectionOffset;
+}
+
+bool startsWithSection(ParserContext & context, const UByteArray & sections, const UModelIndex & index)
+{
+    return sectionFits(sections, 0, parentFfsVersion(context, index));
+}
+
 // Sections are aligned to 4 bytes in their file, and the bytes that align them are 00h whatever the erase
 // polarity. They are kept with the section in front of them, and its info shows unexpected ones
 static void keepAlignmentBytes(ParserContext & context, const UByteArray & sections, const UINT32 sectionOffset,
@@ -199,9 +212,7 @@ USTATUS parseSections(ParserContext & context, const UByteArray & sections, cons
     const bool unaligned = isPhoenixFile(model, index);
     UINT32 sectionOffset = 0;
     while (sectionOffset < fileBodySize) {
-        const UINT32 sectionSize = getSectionSize(sections, sectionOffset, ffsVersion);
-        const bool fits =
-            sectionSize >= sizeof(EFI_COMMON_SECTION_HEADER) && sectionSize <= fileBodySize - sectionOffset;
+        const bool fits = sectionFits(sections, sectionOffset, ffsVersion);
         if (!fits && probe)
             return U_INVALID_SECTION;
         if (!fits) {
@@ -213,6 +224,7 @@ USTATUS parseSections(ParserContext & context, const UByteArray & sections, cons
             break;
         }
 
+        const UINT32 sectionSize = getSectionSize(sections, sectionOffset, ffsVersion);
         UModelIndex sectionIndex;
         const USTATUS result = parseSectionHeader(context, sections.mid(sectionOffset, sectionSize),
                                                   fileHeaderSize + sectionOffset, index, sectionIndex, probe);
@@ -251,10 +263,8 @@ USTATUS parseSections(ParserContext & context, const UByteArray & sections, cons
         UModelIndex current = index.model()->index(i, 0, index);
         switch (model->type(current)) {
             case Types::Section: parseSectionBody(context, current); break;
-            case Types::Padding:
-                // No parsing required
-                break;
-            default: return U_UNKNOWN_ITEM_TYPE;
+            case Types::Padding: (void)parseRawArea(context, current); break;
+            default:             return U_UNKNOWN_ITEM_TYPE;
         }
     }
     return U_SUCCESS;

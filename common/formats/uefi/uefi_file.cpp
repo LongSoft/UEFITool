@@ -561,6 +561,12 @@ USTATUS parseFileBody(ParserContext & context, const UModelIndex & index)
     const UByteArray body = model->body(index);
     if (parseEncryptedFileBody(model, index, body))
         return U_SUCCESS;
+    // Some vendors keep an ACM or a variable store in a file whose type says that it holds sections
+    const bool sectioned = startsWithSection(context, body, index);
+    if (!sectioned)
+        result = parseRawFileData(context, index);
+    if (!sectioned && result != U_STORES_NOT_FOUND)
+        return result;
     return parseSections(context, body, index);
 }
 

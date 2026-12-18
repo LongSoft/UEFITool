@@ -125,6 +125,8 @@ first, and taken for other data when they don't fit it.
 - **The packed sections of HP's backup of the boot block** hold areas of the flash, not sections, and are parsed as
   such.
 - **A section that fails to parse** stays in the tree as non-UEFI data, and the parser goes on behind it.
+- **Data that isn't sections** is non-UEFI data too, and is searched for known items like any other raw area. Some
+  images have a volume behind sections whose own section header is blank.
 - **Sections of older Phoenix files** follow each other without alignment, and are read where they are.
 
 ## Not done yet

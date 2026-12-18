@@ -23,6 +23,7 @@
 #include "../../treemodel.h"
 #include "../../types.h"
 #include "uefi_file.h"
+#include "uefi_section.h"
 #include "../ami/ami_nvar.h"
 
 namespace {
@@ -58,6 +59,77 @@ TEST_CASE("The data of a pad file is searched for items like any other raw area"
     REQUIRE(model.rowCount(otherFile) == 1);
     CHECK(model.rowCount(model.index(0, 0, otherFile)) == 0);
     CHECK(ParserInvariants(&model).verify(image).empty());
+}
+
+TEST_CASE("A file that should hold sections but holds another known item shows that item")
+{
+    const std::string update = microcodeUpdate(0x3D0, 0x400);
+    const struct {
+        UINT8 fileType;
+        std::string body;
+        int itemType; // Of the one item in the file
+    } cases[] = { { EFI_FV_FILETYPE_FREEFORM, update, Types::IntelMicrocode },
+                  { EFI_FV_FILETYPE_DRIVER, update, Types::IntelMicrocode },
+                  { EFI_FV_FILETYPE_FREEFORM, std::string(0x40, '\x5A'), Types::Padding },
+                  { EFI_FV_FILETYPE_FREEFORM, ffsSection(EFI_SECTION_RAW, update), Types::Section } };
+    for (size_t i = 0; i < sizeof(cases) / sizeof(cases[0]); i++) {
+        CAPTURE(i);
+        const UByteArray image = toBytes(
+            ffsVolume(std::vector<std::string>(1, ffsFile(0x22, cases[i].fileType, cases[i].body)), 0x1000));
+        TreeModel model;
+        FfsParser parser(&model);
+        REQUIRE(parser.parse(image) == U_SUCCESS);
+        CHECK(ParserInvariants(&model).verify(image).empty());
+        const UModelIndex file = firstItem(model, Types::File);
+        REQUIRE(model.rowCount(file) == 1);
+        const UModelIndex item = model.index(0, 0, file);
+        CHECK((int)model.type(item) == cases[i].itemType);
+        // Only data nothing is known of is worth a message
+        const bool unknown = cases[i].itemType == Types::Padding;
+        CHECK(hasMessage(parser, "Non-UEFI data found in sections area") == unknown);
+        CHECK((model.name(item) == UString("Non-UEFI data")) == unknown);
+    }
+}
+
+TEST_CASE("An empty file that should hold sections stays empty")
+{
+    const UByteArray image = toBytes(
+        ffsVolume(std::vector<std::string>(1, ffsFile(0x22, EFI_FV_FILETYPE_FREEFORM, std::string())), 0x1000));
+    TreeModel model;
+    FfsParser parser(&model);
+    REQUIRE(parser.parse(image) == U_SUCCESS);
+    const UModelIndex file = firstItem(model, Types::File);
+    REQUIRE(file.isValid());
+    CHECK(model.rowCount(file) == 0);
+    CHECK(model.text(file).isEmpty());
+    CHECK_FALSE(hasMessage(parser, "sections area"));
+}
+
+TEST_CASE("Data behind the sections of a file is searched for items like any other raw area")
+{
+    // The second data starts like a section of 410h bytes, more than the 408h that are left of the body's 414h
+    const std::string starts[] = { std::string(8, '\0'), std::string("\x10\x04\0\x19\0\0\0\0", 8) };
+    for (size_t i = 0; i < sizeof(starts) / sizeof(starts[0]); i++) {
+        CAPTURE(i);
+        const std::string data = starts[i] + microcodeUpdate(0x3D0, 0x400);
+        const std::string body = ffsSection(EFI_SECTION_RAW, std::string(8, '\x5A')) + data;
+        const UByteArray image =
+            toBytes(ffsVolume(std::vector<std::string>(1, ffsFile(0x22, EFI_FV_FILETYPE_FREEFORM, body)), 0x1000));
+        TreeModel model;
+        FfsParser parser(&model);
+        REQUIRE(parser.parse(image) == U_SUCCESS);
+        CHECK(ParserInvariants(&model).verify(image).empty());
+
+        const UModelIndex file = firstItem(model, Types::File);
+        REQUIRE(model.rowCount(file) == 2);
+        const UModelIndex dataItem = model.index(1, 0, file);
+        CHECK(model.name(dataItem) == UString("Non-UEFI data"));
+        CHECK(model.body(dataItem) == toBytes(data));
+        CHECK(hasMessage(parser, "Non-UEFI data found in sections area"));
+        REQUIRE(model.rowCount(dataItem) == 2);
+        CHECK(model.type(model.index(0, 0, dataItem)) == Types::Padding);
+        CHECK(model.type(model.index(1, 0, dataItem)) == Types::IntelMicrocode);
+    }
 }
 
 TEST_CASE("The address of the reset vector in a padding file has a name, if nothing else stands behind it")

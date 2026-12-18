@@ -223,6 +223,8 @@ enum SectionMessage {
 }
 
 UINT32 getSectionSize(const UByteArray & file, const UINT32 sectionOffset, const UINT8 ffsVersion);
+// Whether data that should be sections starts with one, by its size alone
+bool startsWithSection(ParserContext & context, const UByteArray & sections, const UModelIndex & index);
 USTATUS parseSections(ParserContext & context, const UByteArray & sections, const UModelIndex & index,
                       const bool probe = false, const UINT32 areaOffset = 0);
 USTATUS parseSectionHeader(ParserContext & context, const UByteArray & section, const UINT32 localOffset,
