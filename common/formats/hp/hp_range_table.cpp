@@ -414,12 +414,44 @@ static UModelIndex signedRangeItem(const TreeModel* model, const UModelIndex & i
     return model->index(HP_FIRST_SIGNED_RANGE + (int)signature, 0, index);
 }
 
+static UINT16 hashAlgorithmOf(const HpRangeTable & table)
+{
+    const bool isRsa2048 = table.start.SignatureSize == HP_RANGE_SIGNATURE_2048;
+    return isRsa2048 ? TCG_HASH_ALGORITHM_ID_SHA256 : TCG_HASH_ALGORITHM_ID_SHA384;
+}
+
+// Records what the two signatures behind the header cover: the start of the table with the signatures of the
+// ranges, and the header. Neither covers the reserved field that the table starts with
+static void recordTableSignatures(ParserContext & context, const VerifiedTable & verified, const UINT8 startResult,
+                                  const UINT8 headerResult)
+{
+    const HpRangeTable & table = verified.table;
+    const UINT16 algorithm = hashAlgorithmOf(table);
+    const UINT32 start = offsetof(HP_RANGE_TABLE_START, Version);
+    const UINT32 header = table.headerOffset + (UINT32)offsetof(HP_RANGE_TABLE_HEADER, Version);
+    const UINT32 signatures = header + table.layout->headerSize;
+    const UINT32 headerSignature = signatures + table.start.SignatureSize;
+    const ItemProtection protections[] = {
+        { IntegrityMechanisms::HpTableSignature,
+          algorithm,
+          startResult,
+          { start, header - start },
+          { signatures, table.start.SignatureSize } },
+        { IntegrityMechanisms::HpTableSignature,
+          algorithm,
+          headerResult,
+          { header, table.layout->headerSize },
+          { headerSignature, table.size - headerSignature } },
+    };
+    for (size_t i = 0; i < sizeof(protections) / sizeof(protections[0]); i++)
+        context.addOwnProtection(verified.index, protections[i]);
+}
+
 // Shows what a signature covers, as addresses like those in the table, and records it
 static void addCoveredRanges(ParserContext & context, const VerifiedTable & verified, const UINT32 signature,
                              const CoveredRanges & covered)
 {
-    const bool isRsa2048 = verified.table.start.SignatureSize == HP_RANGE_SIGNATURE_2048;
-    const UINT16 algorithm = isRsa2048 ? TCG_HASH_ALGORITHM_ID_SHA256 : TCG_HASH_ALGORITHM_ID_SHA384;
+    const UINT16 algorithm = hashAlgorithmOf(verified.table);
     const UINT8 result = integrityResultOf(covered.valid);
     ItemInfo info;
     context.integrityGroups++;
@@ -516,10 +548,16 @@ static void verifyTable(ParserContext & context, const UModelIndex & index)
     const bool isValid = keySearch == KeyFound
         && controllerSignatureValid(verified.key, headerSignature, verified.bytes.mid(headerStart, headerSize));
     ItemInfo results;
-    if (keySearch == KeyMissing)
+    if (keySearch == KeyMissing) {
         results.notVerified("Signature", "the image doesn't hold the key");
-    else
+        recordTableSignatures(context, verified, IntegrityResults::NotVerified, IntegrityResults::NotVerified);
+    }
+    else {
         results.result("Table signature", isValid);
+        const UINT8 startResult = integrityResultOf(keySearch == KeyFound);
+        const UINT8 headerResult = integrityResultOf(isValid);
+        recordTableSignatures(context, verified, startResult, headerResult);
+    }
     model->addInfoLine(index, results.lines());
 
     const UINT32 signatures = signatureCount(table, reader);

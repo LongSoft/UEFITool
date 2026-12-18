@@ -77,6 +77,9 @@ The public key comes from one of these places:
 
 Without a key, or with a wrong signature of the table, the flash ranges aren't verified.
 
+The bytes that each signature covers are recorded at the table. Its own two signatures leave out the reserved field in
+front of the version, so the table itself is covered in part only.
+
 ## Messages
 
 | Number | Meaning |

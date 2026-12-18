@@ -272,6 +272,8 @@ static UString integrityMechanismName(const UINT8 mechanism)
         case IntegrityMechanisms::AptioRootSignature:   return UString("Aptio capsule root signature");
         case IntegrityMechanisms::MeModuleHash:         return UString("ME module hash");
         case IntegrityMechanisms::MePartitionHash:      return UString("ME partition hash");
+        case IntegrityMechanisms::HpTableSignature:     return UString("HP range table signature");
+        case IntegrityMechanisms::DellSignature:        return UString("Dell signature");
     }
     return usprintf("mechanism %u", (UINT32)mechanism);
 }
@@ -298,6 +300,18 @@ void ParserContext::addIntegrity(const UModelIndex & source, const UINT8 mechani
     integrityRecord.mechanism = mechanism;
     integrityRecord.result = result;
     (void)addRecord(source, integrityRecord);
+}
+
+void ParserContext::addOwnProtection(const UModelIndex & item, const ItemProtection & protection)
+{
+    if (!item.isValid() || !model->inImage(item))
+        return;
+    const UINT32 base = model->base(item);
+    const UINT32 ownStart = base + protection.own.offset;
+    integrityGroups++;
+    addIntegrity(item, protection.mechanism, protection.algorithm, protection.result, integrityGroups,
+                 base + protection.covered.offset, protection.covered.size);
+    addSignatureBlock(item, ownStart, ownStart + protection.own.size);
 }
 
 void ParserContext::addSignatureBlock(const UModelIndex & source, const UINT32 start, const UINT32 end)

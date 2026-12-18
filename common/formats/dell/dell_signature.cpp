@@ -21,6 +21,7 @@
 #include "../../iteminfo.h"
 #include "../../messages.h"
 #include "../../parsercontext.h"
+#include "../../records.h"
 #include "../../utility.h"
 
 // clang-format off
@@ -50,6 +51,14 @@ void verifyDellSignature(ParserContext & context, const UModelIndex & item)
     ItemInfo info;
     info.result("Signature", valid);
     context.model->addInfoLine(item, info.toString());
+    if (bytes.size() > DELL_SIGNATURE_SIZE) {
+        const ItemProtection protection = { IntegrityMechanisms::DellSignature,
+                                            TCG_HASH_ALGORITHM_ID_SHA256,
+                                            integrityResultOf(valid),
+                                            { DELL_SIGNATURE_SIZE, (UINT32)bytes.size() - DELL_SIGNATURE_SIZE },
+                                            { 0, DELL_SIGNATURE_SIZE } };
+        context.addOwnProtection(item, protection);
+    }
     const std::string signature(bytes.constData(), DELL_SIGNATURE_SIZE);
     context.securityInfo += model->name(item) + usprintf(" found at base %Xh\n", model->base(item));
     context.securityInfo += UString("ECDSA signature:") + hexBytes(signature, true) + UString("\n");

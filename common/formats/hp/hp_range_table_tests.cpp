@@ -12,6 +12,7 @@
  The tests of the parser of HP's tables of signed flash ranges.
  */
 
+#include <algorithm>
 #include <string>
 #include <vector>
 
@@ -226,6 +227,25 @@ static void checkHpRangeItems(const TreeModel & model, const UModelIndex & table
     }
 }
 
+// Checks what the two signatures of a version 2 table cover of the table itself. They leave out the reserved field
+// in front of the version
+static void checkTableSignatures(const TreeModel & model, const UModelIndex & table, const UINT8 startResult,
+                                 const UINT8 headerResult)
+{
+    const std::vector<INTEGRITY_RECORD> found = integrityOf(model, table, IntegrityMechanisms::HpTableSignature);
+    REQUIRE(found.size() == 2);
+    const UINT32 base = model.base(table);
+    CHECK(found[0].offset == base + 4);
+    CHECK(found[0].size == 0x234);
+    CHECK(found[0].result == startResult);
+    CHECK(found[1].offset == base + 0x238);
+    CHECK(found[1].size == 0x140);
+    CHECK(found[1].result == headerResult);
+    CHECK(found[0].group != found[1].group);
+    CHECK(model.coverage(table) == ItemCoverage::Partial);
+    CHECK(model.coverageResult(table) == std::max(startResult, headerResult));
+}
+
 TEST_CASE("HP's signed range table is an item, and its signatures are checked over every range they cover")
 {
     const struct {
@@ -289,13 +309,16 @@ TEST_CASE("HP's signed range table is an item, and its signatures are checked ov
         CHECK(info.find(cases[i].table ? "Table signature: valid" : "Table signature: invalid")
               != std::string::npos);
         CHECK(hasMessage(parser, "HP signed range table has an invalid signature of its own") != cases[i].table);
+        const UINT8 headerResult = cases[i].table ? IntegrityResults::Valid : IntegrityResults::Invalid;
+        checkTableSignatures(model, item, IntegrityResults::Valid, headerResult);
         // Without a right signature of the table's own, nothing proves the key or the ranges
         CHECK((info.find("Signature 1: valid") != std::string::npos) == (cases[i].table && cases[i].first));
         CHECK((info.find("Signature 2: valid") != std::string::npos) == (cases[i].table && cases[i].second));
         CHECK(hasMessage(parser, "Signature 1 of the HP signed range table is invalid") != cases[i].first);
         CHECK(hasMessage(parser, "Signature 2 of the HP signed range table is invalid") != cases[i].second);
         if (cases[i].table) {
-            const std::vector<INTEGRITY_RECORD> integrity = integrityOf(model, item);
+            const std::vector<INTEGRITY_RECORD> integrity =
+                integrityOf(model, item, IntegrityMechanisms::HpRanges);
             REQUIRE(integrity.size() == 10);
             const UINT32 offsets[] = { 0x3000, 0x4000, 0x4A00, 0x4800, 0x4900 };
             for (size_t j = 0; j < integrity.size(); j++) {
@@ -356,7 +379,8 @@ TEST_CASE("HP's signed range table is not verified without a key, and only its r
         checkHpRangeItems(model, item, "Signature 1: not verified, the image doesn't hold the key",
                           "Signature 2: not verified, the image doesn't hold the key");
         CHECK_FALSE(hasMessage(parser, "HP signed range table"));
-        CHECK(integrityOf(model, item).empty());
+        CHECK(integrityOf(model, item, IntegrityMechanisms::HpRanges).empty());
+        checkTableSignatures(model, item, IntegrityResults::NotVerified, IntegrityResults::NotVerified);
     }
     SUBCASE("No controller firmware, but the last block of one of the tables is the key")
     {
@@ -422,7 +446,8 @@ TEST_CASE("A signed range without the table in front of it isn't in the image, b
                                : "Signature 2: valid")
               != std::string::npos);
         CHECK(hasMessage(parser, "of the HP signed range table is invalid") == (i == 1));
-        CHECK(integrityOf(model, item).size() == (i == 0 ? 5 : 10));
+        const size_t ranges = i == 0 ? 5 : 10;
+        CHECK(integrityOf(model, item, IntegrityMechanisms::HpRanges).size() == ranges);
     }
 }
 

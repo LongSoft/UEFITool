@@ -112,7 +112,9 @@ enum : UINT8 {
     AptioSignature = 25,
     AptioRootSignature = 26,
     MeModuleHash = 27,
-    MePartitionHash = 28
+    MePartitionHash = 28,
+    HpTableSignature = 29,
+    DellSignature = 30
 };
 }
 

@@ -906,6 +906,18 @@ std::vector<INTEGRITY_RECORD> integrityOf(const TreeModel & model, const UModelI
     return integrity;
 }
 
+std::vector<INTEGRITY_RECORD> integrityOf(const TreeModel & model, const UModelIndex & index,
+                                          const UINT8 mechanism)
+{
+    std::vector<INTEGRITY_RECORD> integrity;
+    const std::vector<INTEGRITY_RECORD> all = integrityOf(model, index);
+    for (size_t i = 0; i < all.size(); i++) {
+        if (all[i].mechanism == mechanism)
+            integrity.push_back(all[i]);
+    }
+    return integrity;
+}
+
 bool isCoveredBySignature(const TreeModel & model, const UModelIndex & index, const UINT32 blockOffset,
                           const UINT32 blockSize, const UINT8 result)
 {

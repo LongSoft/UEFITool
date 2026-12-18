@@ -12,6 +12,7 @@
  What the parsers of all formats share.
  */
 
+#include "image_helpers.h"
 #include "unit_tests.h"
 #include "../../common/parsercontext.h"
 #include "../../common/records.h"
@@ -79,5 +80,33 @@ TEST_CASE("Only an item in the image has a signature block, and only one with by
     CHECK(model.records(image, RecordKinds::SignatureBlock).empty());
     context.addSignatureBlock(image, 1, 3);
     CHECK(model.records(image, RecordKinds::SignatureBlock).size() == 1);
+}
+
+// A message for each would only repeat that the item lies in decompressed data
+TEST_CASE("A hash an item has of itself is recorded in the image, and passed over in decompressed data")
+{
+    TreeModel model;
+    ParserContext context(&model);
+    const UModelIndex image = model.addItem(0, Types::Image, Subtypes::UefiImage, "Image", UString(), UString(),
+                                            UByteArray(), UByteArray(0x40, 'x'), UByteArray(), Fixed);
+    const UModelIndex inside = model.addItem(0x10, Types::Padding, 0, "Firmware", UString(), UString(),
+                                             UByteArray(), UByteArray(0x30, 'x'), UByteArray(), Fixed, image);
+    const UModelIndex unpacked = model.addItem(0, Types::Padding, 0, "Firmware", UString(), UString(),
+                                               UByteArray(), UByteArray(0x30, 'x'), UByteArray(), Fixed, inside);
+    model.setCompressed(inside, true);
+    model.setCompressed(unpacked, true);
+    const ItemProtection protection = { IntegrityMechanisms::ControllerHash,
+                                        TCG_HASH_ALGORITHM_ID_SHA256,
+                                        IntegrityResults::Valid,
+                                        { 0, 0x10 },
+                                        { 0x10, 0x20 } };
+    context.addOwnProtection(unpacked, protection);
+    CHECK(integrityOf(model, unpacked).empty());
+    CHECK(model.records(unpacked, RecordKinds::SignatureBlock).empty());
+    CHECK(context.getMessages().empty());
+
+    context.addOwnProtection(inside, protection);
+    CHECK(ownProtections(model, inside) == "SHA-256 hash valid 0h+10h own 10h+20h\n");
+    CHECK(integrityOf(model, inside)[0].offset == 0x10);
 }
 }

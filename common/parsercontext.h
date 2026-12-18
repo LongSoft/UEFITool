@@ -120,6 +120,21 @@ enum {
 // are about 20 levels deep, so parsing stops well before the stack can run out
 #define FFS_PARSER_MAX_NESTING_LEVEL 64
 
+// Bytes of an item, by their offset in it
+struct ItemRange {
+    UINT32 offset;
+    UINT32 size;
+};
+
+// A hash or signature that lies in the item it protects: what it covers, and where it lies itself, with its key
+struct ItemProtection {
+    UINT8 mechanism;
+    UINT16 algorithm;
+    UINT8 result;
+    ItemRange covered;
+    ItemRange own;
+};
+
 struct ParserContext : public MessageSource {
     explicit ParserContext(TreeModel* treeModel)
         : model(treeModel),
@@ -266,6 +281,8 @@ struct ParserContext : public MessageSource {
     // Records the bytes from start to end that the signature with the records of the last group can't cover, as
     // they hold its key and the signature itself
     void addSignatureBlock(const UModelIndex & source, const UINT32 start, const UINT32 end);
+    // Records both for a hash or signature in the item itself. One in decompressed data gets no record
+    void addOwnProtection(const UModelIndex & item, const ItemProtection & protection);
     // The number of the last group of integrity records, and the sources in decompressed data already reported
     UINT32 integrityGroups;
     std::set<const void*> integrityRefusedSources;

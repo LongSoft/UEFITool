@@ -20,8 +20,10 @@
 #include "../../../tests/unit/unit_tests.h"
 #include "../../ffsparser.h"
 #include "../../parserinvariants.h"
+#include "../../records.h"
 #include "../../treemodel.h"
 #include "../../types.h"
+#include "dell_signature.h"
 #include "dell_sist_block.h"
 
 namespace {
@@ -66,6 +68,14 @@ TEST_CASE("Dell's SIST block is an item of its volume, and only version 1 of it 
         CHECK(model.base(index) == 0xFC0);
         CHECK(model.fullSize(index) == cases[i].block.size());
         CHECK(str(model.info(index)).find(cases[i].info) != std::string::npos);
+        const std::vector<INTEGRITY_RECORD> integrity = integrityOf(model, index);
+        REQUIRE(integrity.empty() == (cases[i].block != first));
+        if (integrity.empty())
+            continue;
+        CHECK(integrity[0].mechanism == IntegrityMechanisms::DellSignature);
+        CHECK(integrity[0].offset == 0xFC0 + DELL_SIGNATURE_SIZE);
+        CHECK(integrity[0].size == first.size() - DELL_SIGNATURE_SIZE);
+        CHECK(isCoveredBySignature(model, index, 0, DELL_SIGNATURE_SIZE, IntegrityResults::Invalid));
     }
 }
 

@@ -24,6 +24,7 @@
 #include "../../treemodel.h"
 #include "../../types.h"
 #include "dell_hash_table.h"
+#include "dell_signature.h"
 #include "../intel/intel_fit.h"
 #include "../uefi/uefi_file.h"
 
@@ -110,6 +111,14 @@ TEST_CASE("The ranges of Dell's hash table are checked against the image")
         // Dell's key didn't make the signature of this table
         CHECK(info.find("Signature: invalid\n") != std::string::npos);
         CHECK(hasMessage(parser, "Signature of the Dell hash table is invalid"));
+        const std::vector<INTEGRITY_RECORD> signature =
+            integrityOf(model, table, IntegrityMechanisms::DellSignature);
+        REQUIRE(signature.size() == 1);
+        CHECK(signature[0].result == IntegrityResults::Invalid);
+        CHECK(signature[0].offset == 0x1FC0 + DELL_SIGNATURE_SIZE);
+        CHECK(signature[0].size == 0x1040 - DELL_SIGNATURE_SIZE);
+        CHECK(model.coverage(table) == ItemCoverage::Full);
+        CHECK(model.coverageResult(table) == IntegrityResults::Invalid);
         CHECK((info + "\n").find(std::string("BIOS ranges: ") + cases[i].result + "\n") != std::string::npos);
         CHECK(hasMessage(parser, "Dell hash table has an invalid hash") == cases[i].message);
 
@@ -297,7 +306,7 @@ TEST_CASE("Dell's records of ME ranges tell how much of a page is hashed, and a 
         }
         CHECK(warnings == (mismatch ? 1 : 0));
         CHECK((info.find("Hash: valid\n") != std::string::npos) == (cases[i].verifiedSize != 0));
-        const std::vector<INTEGRITY_RECORD> integrity = integrityOf(model, table);
+        const std::vector<INTEGRITY_RECORD> integrity = integrityOf(model, table, IntegrityMechanisms::DellRanges);
         REQUIRE(integrity.size() == (cases[i].verifiedSize != 0 ? 2 : 1));
         if (cases[i].verifiedSize != 0)
             CHECK(integrity[1].size == cases[i].verifiedSize);
