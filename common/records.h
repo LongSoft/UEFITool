@@ -134,7 +134,8 @@ enum : UINT8 {
     BootGuardBsis = 46,
     HpHashTable = 47,
     AmiHashedRomLayout = 48,
-    LenovoTcpaBlock = 49
+    LenovoTcpaBlock = 49,
+    LenovoObbDigest = 50
 };
 }
 

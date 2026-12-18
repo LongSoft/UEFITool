@@ -238,6 +238,7 @@ static std::string integrityMechanismName(const UINT8 mechanism)
         case IntegrityMechanisms::HpHashTable:          return "hp-hash-table";
         case IntegrityMechanisms::AmiHashedRomLayout:   return "ami-hashed-rom-layout";
         case IntegrityMechanisms::LenovoTcpaBlock:      return "lenovo-tcpa-block";
+        case IntegrityMechanisms::LenovoObbDigest:      return "lenovo-obb-digest";
         case IntegrityMechanisms::BootGuardBsis:        return "boot-guard-bsis";
         case IntegrityMechanisms::DellVolumeHash:       return "dell-volume-hash";
     }

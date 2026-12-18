@@ -51,6 +51,7 @@
 #include "uefi_file.h"
 #include "../ami/ami_nvar.h"
 #include "../../parsercontext.h"
+#include "../lenovo/lenovo_obb_digest.h"
 
 // AMI firmware key file GUID
 extern const UByteArray AMI_FW_KEY_FILE_GUID // 3FEEC852-F14C-4E7F-97FD-4C3A8C5BBECC
@@ -1209,6 +1210,8 @@ USTATUS parseRawSectionBody(ParserContext & context, const UModelIndex & index)
     }
     if (isAmiHashFile(parentFileGuid))
         return parseAmiHashFile(context, parentFileGuid, index);
+    if (isLenovoObbDigestFile(parentFileGuid) && parseLenovoObbDigest(context, index) == U_SUCCESS)
+        return U_SUCCESS;
     if (parentFileGuid == PHOENIX_CMOS_MAP_FILE_GUID && parsePhoenixCmosMap(context, index) == U_SUCCESS)
         return U_SUCCESS;
     if (parentFileGuid == INTEL_PPAM_MODULE_FILE_GUID && parseIntelPpamModule(context, index) == U_SUCCESS)
