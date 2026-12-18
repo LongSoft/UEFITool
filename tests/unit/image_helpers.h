@@ -108,7 +108,8 @@ std::string pe32Section(const UINT32 imageBase, const UINT16 characteristics, co
 std::string peWithSection();
 // A TE image section with the given image base and stripped size, a base relocation directory of the given size,
 // and some code after the header
-std::string teSection(const UINT64 imageBase, const UINT16 strippedSize, const UINT32 relocationsSize);
+std::string teSection(const UINT64 imageBase, const UINT16 strippedSize, const UINT32 relocationsSize,
+                      const UINT32 relocationsAddress = 0);
 // A GUIDed section of LZMA compressed data that needs processing, its data right after its 24-byte header
 std::string lzmaSection(const std::string & compressed);
 // A compressed section with a stream in it that unpacks to this size

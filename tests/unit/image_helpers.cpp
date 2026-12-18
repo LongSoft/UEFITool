@@ -322,13 +322,15 @@ std::string peWithSection()
     return pe;
 }
 
-std::string teSection(const UINT64 imageBase, const UINT16 strippedSize, const UINT32 relocationsSize)
+std::string teSection(const UINT64 imageBase, const UINT16 strippedSize, const UINT32 relocationsSize,
+                      const UINT32 relocationsAddress)
 {
     std::string te(sizeof(EFI_IMAGE_TE_HEADER), '\0');
     put(te, offsetof(EFI_IMAGE_TE_HEADER, Signature), EFI_IMAGE_TE_SIGNATURE, 2);
     put(te, offsetof(EFI_IMAGE_TE_HEADER, Machine), EFI_IMAGE_FILE_MACHINE_I386, 2);
     put(te, offsetof(EFI_IMAGE_TE_HEADER, StrippedSize), strippedSize, 2);
     put(te, offsetof(EFI_IMAGE_TE_HEADER, ImageBase), imageBase, 8);
+    put(te, offsetof(EFI_IMAGE_TE_HEADER, DataDirectory), relocationsAddress, 4);
     put(te, offsetof(EFI_IMAGE_TE_HEADER, DataDirectory) + 4, relocationsSize, 4);
     return ffsSection(EFI_SECTION_TE, te + std::string(16, '\xC3'));
 }

@@ -421,7 +421,7 @@ TEST_CASE("A TE image that runs in place is pinned with its relocations")
     CHECK(pins[0].detail == ImageRelocations::Present);
 
     REQUIRE(model.record(elsewhere, relocationsRecord));
-    CHECK(relocationsRecord.relocations == ImageRelocations::None);
+    CHECK(relocationsRecord.relocations == ImageRelocations::Stripped);
     CHECK(pinsOfReason(model, elsewhere, PinReasons::RunsInPlace).empty());
     CHECK(ParserInvariants(&model).verify(image).empty());
 }

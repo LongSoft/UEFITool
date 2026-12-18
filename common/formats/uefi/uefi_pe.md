@@ -125,7 +125,9 @@ Nothing.
 
 - **PE32 images:** the image base, and whether relocations are there, stripped or missing, are records of the
   section.
-- **TE images:** the image base and the adjusted image base are a record of the section, with the relocations.
+- **TE images:** the image base and the adjusted image base are a record of the section, and the relocations another.
+  A relocation directory with an address and no size means that the image has none to apply and runs anywhere. One
+  without an address means that they were stripped, so the image runs only where it was linked.
 - An image that runs from the flash at the address it was linked for is pinned there, once the second pass knows
   where the image lies.
 - A scrambled image gets no records: its relocations don't apply to the bytes it has.

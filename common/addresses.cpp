@@ -266,7 +266,7 @@ static USTATUS checkImageBases(ParserContext & context, const UModelIndex & inde
                                            teRecord.originalImageBase, teRecord.adjustedImageBase };
                 linked.push_back(base);
             }
-            else if (imageRelocations(model, image) == ImageRelocations::None) {
+            else if (imageRelocations(model, image) != ImageRelocations::Present) {
                 model->addInfoLine(image, UString("Link address: 0h, no relocations"));
             }
             else {

@@ -326,9 +326,14 @@ USTATUS parseTeImageSectionBody(ParserContext & context, const UModelIndex & ind
     }
 
     noteSecCoreMachine(context, index, teHeader.Machine);
+    // The header has no flag for stripped relocations. An image without any to apply keeps the address of their
+    // directory, with a size of 0, and one that lost them has neither
+    const EFI_IMAGE_DATA_DIRECTORY relocations = teHeader.DataDirectory[EFI_IMAGE_TE_DIRECTORY_ENTRY_BASERELOC];
     IMAGE_RELOCATIONS_RECORD relocationsRecord = { };
-    if (teHeader.DataDirectory[EFI_IMAGE_TE_DIRECTORY_ENTRY_BASERELOC].Size != 0)
+    if (relocations.Size != 0)
         relocationsRecord.relocations = ImageRelocations::Present;
+    else if (relocations.VirtualAddress == 0)
+        relocationsRecord.relocations = ImageRelocations::Stripped;
     (void)context.addRecord(index, relocationsRecord);
 
     info.hex("Signature", teHeader.Signature, 4);

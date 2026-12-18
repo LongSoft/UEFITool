@@ -147,6 +147,34 @@ TEST_CASE("A PE32 section holding a legacy option ROM says so, with the ROM's si
     CHECK(shortInfo.find("Vendor ID") == std::string::npos);
 }
 
+TEST_CASE("The relocation directory of a TE image tells none to apply from stripped ones")
+{
+    const struct {
+        const char* name;
+        UINT32 address;
+        UINT32 size;
+        UINT8 relocations;
+    } cases[] = {
+        { "relocations", 0x1F8, 0x10, ImageRelocations::Present },
+        { "none to apply", 0x1F8, 0, ImageRelocations::None },
+        { "stripped", 0, 0, ImageRelocations::Stripped },
+    };
+    for (size_t i = 0; i < sizeof(cases) / sizeof(cases[0]); i++) {
+        CAPTURE(cases[i].name);
+        const std::string te = teSection(0, 0x1C0, cases[i].size, cases[i].address);
+        TreeModel model;
+        FfsParser parser(&model);
+        REQUIRE(parser.parse(toBytes(topVolume({ ffsFile(0x61, EFI_FV_FILETYPE_FREEFORM, te) }))) == U_SUCCESS);
+        const UModelIndex section = firstItem(model, Types::Section);
+        IMAGE_RELOCATIONS_RECORD relocationsRecord = { };
+        REQUIRE(model.record(section, relocationsRecord));
+        CHECK(relocationsRecord.relocations == cases[i].relocations);
+        const bool present = cases[i].relocations == ImageRelocations::Present;
+        CHECK((str(model.info(section)).find("Link address: 0h, no relocations") == std::string::npos) == present);
+        CHECK(hasMessage(parser, "TE image is linked at 0, but has relocations") == present);
+    }
+}
+
 TEST_CASE("A PE32 image with a broken PE or optional header shows what was read before it")
 {
     const std::string pe = pe32Section(0x10000, 0x0102, 0x10).substr(4);
