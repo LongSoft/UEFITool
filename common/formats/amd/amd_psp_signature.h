@@ -16,6 +16,7 @@
 #define AMD_PSP_SIGNATURE_H
 
 #include "../../basetypes.h"
+#include "../../ubytearray.h"
 
 struct ParserContext;
 
@@ -68,6 +69,8 @@ typedef struct AMD_PSP_STORED_KEY_HEADER_ {
 
 // Restore previous packing rules
 #pragma pack(pop)
+
+bool isPspKey(const UByteArray & file);
 
 // Verifies the signatures of the keys and files in the directories of AMD images, with the keys the image has
 void verifyPspSignatures(ParserContext & context);

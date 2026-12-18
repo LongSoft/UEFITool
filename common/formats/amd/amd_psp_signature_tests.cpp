@@ -619,5 +619,25 @@ TEST_CASE("A BIOS signature that an entry places inside of the BIOS isn't shown 
     CHECK(messageCount(parser, "Signature of the BIOS is invalid") == 0);
 }
 
+TEST_CASE("A file of an unknown type in a BIOS directory is named when it is a key")
+{
+    const std::string key = signingKey();
+    const UINT32 size = (UINT32)key.size();
+    const UINT8 unknownType = 0x76;
+    std::vector<std::string> entries;
+    entries.push_back(biosEntry(unknownType, 0, size, 0xFFFC0000 + 0x26000));
+    entries.push_back(biosEntry(unknownType, 0, size, 0xFFFC0000 + 0x27000));
+    std::string image(0x40000, '\xFF');
+    image.replace(0x26000, size, key);
+    image.replace(0x27000, size, std::string(size, 'k'));
+    placeAmdDirectories(image, entries, 0);
+    TreeModel model;
+    FfsParser parser(&model);
+    REQUIRE(parser.parse(toBytes(image)) == U_SUCCESS);
+    CHECK(model.name(model.findByBase(0x22010)) == UString("1 - PSP public key"));
+    CHECK(model.name(model.findByBase(0x26000)) == UString("PSP public key"));
+    CHECK(model.name(model.findByBase(0x27000)) == UString("unknown"));
+}
+
 TEST_SUITE_END();
 }

@@ -97,6 +97,13 @@ static UINT32 readPspKey(const UByteArray & data, const UINT64 offset, AMD_PSP_K
     return size;
 }
 
+bool isPspKey(const UByteArray & file)
+{
+    AMD_PSP_KEY_HEADER header;
+    PspKey key;
+    return readPspKey(file, 0, header, key) != 0;
+}
+
 static void addKey(PspKeys & keys, const PspKey & key)
 {
     if (keys.count(key.id) == 0 && keys.size() >= MAX_PSP_KEY_IDS)

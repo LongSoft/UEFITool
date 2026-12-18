@@ -33,6 +33,9 @@
 #include "amd_efs.h"
 #include "amd_image.h"
 #include "amd_psp_file.h"
+#include "amd_psp_signature.h"
+
+static const char UNKNOWN_FILE_NAME[] = "unknown";
 
 // Whether a dword is the cookie of a PSP, BIOS or combo directory table, which image slot headers don't have
 bool isAmdDirectoryCookie(const UINT32 cookie)
@@ -244,7 +247,7 @@ UString pspFileName(const UINT8 type)
         case AMD_FW_ASP_LIBROM_OVERLAY:     fileName = "ASP ROM library overlay firmware"; break;
         case AMD_FW_MPM_CONTEXT:            fileName = "MPM context"; break;
         // Unknown type
-        default: fileName = usprintf("unknown"); break;
+        default: fileName = UNKNOWN_FILE_NAME; break;
     }
 
     return fileName;
@@ -279,7 +282,7 @@ UString biosFileName(const UINT8 type)
         case AMD_BIOS_MP_RAS_TA:      fileName = "MP RAS trusted application"; break;
         case AMD_BIOS_OC_PROFILE:     fileName = "Overclocking sweet spot profile"; break;
         // Unknown type
-        default: fileName = usprintf("unknown"); break;
+        default: fileName = UNKNOWN_FILE_NAME; break;
     }
 
     return fileName;
@@ -680,6 +683,15 @@ static void collectSignedBios(AMD_SIGNED_BIOS & signedBios, const AMD_BIOS_DIREC
     }
 }
 
+static UString nameByContents(const UINT8 type, const UByteArray & file)
+{
+    if (type == AMD_BIOS_TYPE_99 && isVideoBios(file))
+        return UString("Video BIOS");
+    if (isPspKey(file))
+        return UString("PSP public key");
+    return UString(UNKNOWN_FILE_NAME);
+}
+
 USTATUS pspParseBIOSEntries(ParserContext & context, const UByteArray & amdImage, const UINT32 offset,
                             const UINT32 headerSize, const UINT32 numEntries, const UModelIndex & parent,
                             const UModelIndex & firstTable, const bool probe)
@@ -705,11 +717,9 @@ USTATUS pspParseBIOSEntries(ParserContext & context, const UByteArray & amdImage
                                                 dirMode, e.Size, e.AddressMode);
         if (!probe && fileOffset != UINT32_MAX)
             collectSignedBios(signedBios, e, reader, fileOffset, model->base(parent) - offset);
-        // Type 99h has no known name, so an entry of it is named after its file when that is a video BIOS
-        if (e.Type == AMD_BIOS_TYPE_99
-            && fileOffset != UINT32_MAX
-            && isVideoBios(amdImage.mid(fileOffset, e.Size)))
-            fileName = "Video BIOS";
+        // A type without a known name is named after its file, when that tells what it is
+        if (fileName == UNKNOWN_FILE_NAME && fileOffset != UINT32_MAX)
+            fileName = nameByContents(e.Type, amdImage.mid(fileOffset, e.Size));
         // Add BIOS table entry image tree item
         UModelIndex entryIndex;
         if (!probe)
