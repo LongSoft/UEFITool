@@ -577,12 +577,13 @@ static USTATUS parseVolumeFile(ParserContext & context, const VolumeBody & volum
     return U_SUCCESS;
 }
 
-// Reports a file once if an earlier file that isn't a pad file has its GUID, and keeps the GUIDs the pad files
-// use, as a pad file written anew must take its volume's one. The GUIDs seen so far are kept in a set, as
-// comparing every pair of files is quadratic, and a volume can hold thousands of small files
-static void checkFileGuids(ParserContext & context, const UModelIndex & index, const bool probe)
+// Reports a valid file once if an earlier valid one that isn't a pad file has its GUID, and keeps the GUIDs the
+// pad files use, as a pad file written anew must take its volume's one. The GUIDs seen so far are kept in a set,
+// as comparing every pair of files is quadratic, and a volume can hold thousands of small files
+static void checkFileGuids(ParserContext & context, const VolumeBody & volume)
 {
     TreeModel* model = context.model;
+    const UModelIndex & index = volume.index;
     std::set<EFI_GUID, OperatorLessForGuids> seenGuids;
     std::map<EFI_GUID, UINT32, OperatorLessForGuids> padFileGuidCounts;
     std::vector<EFI_GUID> padFileGuids; // in the order each first appears
@@ -591,15 +592,18 @@ static void checkFileGuids(ParserContext & context, const UModelIndex & index, c
         if (model->type(current) != Types::File)
             continue;
         const UByteArray fileHeader = model->header(current);
-        EFI_GUID guid;
-        if (!ByteReader(fileHeader).read(0, guid))
+        EFI_FFS_FILE_HEADER header;
+        if (!ByteReader(fileHeader).read(0, header))
             continue;
-        if (seenGuids.count(guid) > 0)
+        const EFI_GUID guid = header.Name;
+        const bool valid = isValidFileState(header.State, volume.emptyByte);
+        if (valid && seenGuids.count(guid) > 0)
             context.msgWarning(FileMessages::DuplicateGuid,
                                UString("File with duplicate GUID ") + guidToUString(guid), current);
         // Pad files usually share one GUID, so they are checked against earlier files, but not remembered
         if (model->subtype(current) != EFI_FV_FILETYPE_PAD) {
-            seenGuids.insert(guid);
+            if (valid)
+                seenGuids.insert(guid);
             continue;
         }
         UINT32 & count = padFileGuidCounts[guid];
@@ -608,7 +612,7 @@ static void checkFileGuids(ParserContext & context, const UModelIndex & index, c
         count++;
     }
 
-    for (size_t i = 0; i < padFileGuids.size() && !probe; i++) {
+    for (size_t i = 0; i < padFileGuids.size() && !volume.probe; i++) {
         PAD_FILE_GUID_RECORD padFileGuidRecord = { };
         padFileGuidRecord.guid = padFileGuids[i];
         padFileGuidRecord.count = padFileGuidCounts[padFileGuids[i]];
@@ -698,7 +702,7 @@ USTATUS parseVolumeBody(ParserContext & context, const UModelIndex & index, cons
         fileOffset = ALIGN8(fileOffset);
     }
 
-    checkFileGuids(context, index, probe);
+    checkFileGuids(context, volume);
     for (int i = 0; i < model->rowCount(index); i++) {
         const UModelIndex current = index.model()->index(i, 0, index);
         switch (model->type(current)) {

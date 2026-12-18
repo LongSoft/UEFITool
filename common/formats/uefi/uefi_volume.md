@@ -91,7 +91,8 @@ By the signature `_FVH` at 28h, in raw areas. The file system GUID decides what 
   weakly aligned.
 - An Apple CRC32 in the zero vector, which becomes the text AppleCRC32 when it matches.
 - Files follow each other aligned to 8 bytes, and free space holds only the empty byte.
-- No two files that aren't pad files share a GUID.
+- No two valid files share a GUID, apart from pad files. One that is deleted or marked for update can stand next to
+  the file that replaced it.
 - The signature among the entries of the extended header (see [volume entries](uefi_volume_entry.md)).
 
 ## Messages

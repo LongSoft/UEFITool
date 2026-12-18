@@ -198,6 +198,11 @@ static const char* fileStateName(const UINT8 state, const UINT8 emptyByte)
     return "not written";
 }
 
+bool isValidFileState(const UINT8 state, const UINT8 emptyByte)
+{
+    return fileStateName(state, emptyByte) == NULL;
+}
+
 // What the header of a file says about it, and what is wrong with it, in the order of its messages
 struct FileHeaderFacts {
     FileHeaderFacts()

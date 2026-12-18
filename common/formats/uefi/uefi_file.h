@@ -236,6 +236,9 @@ enum FileMessage {
 };
 }
 
+// Whether the state of a file, which is read by the empty byte of its volume, says that it is complete and neither
+// deleted nor waiting for the file that replaces it
+bool isValidFileState(const UINT8 state, const UINT8 emptyByte);
 UINT32 getFileSize(const UByteArray & volume, const UINT32 fileOffset, const UINT8 ffsVersion,
                    const UINT8 revision);
 USTATUS parseFileHeader(ParserContext & context, const UByteArray & file, const UINT32 localOffset,

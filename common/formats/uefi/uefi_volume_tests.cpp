@@ -349,6 +349,33 @@ TEST_CASE("Weak alignment is a fact of revision 2 volumes, as its bit is one of 
     }
 }
 
+TEST_CASE("Only valid files are reported for sharing a GUID")
+{
+    const struct {
+        const char* name;
+        int firstState;
+        int secondState;
+        bool reported;
+    } cases[] = {
+        { "both valid", 0xF8, 0xF8, true },
+        { "the first is marked for update", 0xF0, 0xF8, false },
+        { "the first is deleted", 0xE0, 0xF8, false },
+        { "the second is deleted", 0xF8, 0xE0, false },
+        { "the second isn't complete", 0xF8, 0xFC, false },
+    };
+    for (size_t i = 0; i < sizeof(cases) / sizeof(cases[0]); i++) {
+        CAPTURE(cases[i].name);
+        std::vector<std::string> files(2, ffsFile(0x51, EFI_FV_FILETYPE_RAW, "abc"));
+        files[0][offsetof(EFI_FFS_FILE_HEADER, State)] = (char)cases[i].firstState;
+        files[1][offsetof(EFI_FFS_FILE_HEADER, State)] = (char)cases[i].secondState;
+        TreeModel model;
+        FfsParser parser(&model);
+        REQUIRE(parser.parse(toBytes(ffsVolume(files, 0x1000))) == U_SUCCESS);
+        CHECK(countItems(model, Types::File) == 2);
+        CHECK(hasMessage(parser, "File with duplicate GUID") == cases[i].reported);
+    }
+}
+
 TEST_SUITE_END();
 
 }
