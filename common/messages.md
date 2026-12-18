@@ -165,6 +165,8 @@ The GUI shows the level and the number, and a double click leads to the item.
 | RANGE-015 | error | Microsoft PMDA protected range [...:...] hash mismatch, opened image may refuse to boot |  |
 | RANGE-016 | error | Insyde protected range [...:...] hash mismatch, opened image may refuse to boot |  |
 | RANGE-017 | warning | Protected ranges given by address (...) can't be verified, as no volume top file maps the image |  |
+| RANGE-018 | warning | Boot Guard BSIS protected range [...:...] uses unknown hash algorithm ... |  |
+| RANGE-019 | error | Boot Guard BSIS protected range [...:...] hash mismatch, opened image may refuse to boot |  |
 
 ## ADDR: addresses of the image and the copies of volumes
 

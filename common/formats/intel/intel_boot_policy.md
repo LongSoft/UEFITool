@@ -65,6 +65,8 @@ In version 1 only what is in an element tells where it ends, so an unknown eleme
 | `__PMDA__` | data of the platform manufacturer: ranges with a hash each, as Microsoft asks for |
 | `__PMSG__` | the key signature |
 
+The platform configuration data has parts in it, each with `INTEL_BOOT_POLICY_PCD_PART_HEADER`.
+
 ### The IBB
 
 - **Hashes:** version 1 has one, of SHA-256. Version 2 has one for each algorithm, and all of them cover the same
@@ -82,6 +84,11 @@ In version 1 only what is in an element tells where it ends, so an unknown eleme
 | 1 | 1 | address, size and a SHA-256 hash |
 | 2 | 1 and 2 | address, size and a hash with its algorithm |
 | 3 | 2 | a tag of 4 letters too |
+
+### The range of the platform configuration data
+
+The part `__BSIS__` holds settings for the FSP, such as those of FSP-T. An `INTEL_BOOT_POLICY_BSIS_RANGE` can follow them: a
+volume behind the IBB, with a hash of it for each algorithm. The part can end in front of the last hash, the one of SM3.
 
 ## How it is found
 
@@ -108,11 +115,14 @@ Those about its signature and its key are in [intel_boot_guard.md](intel_boot_gu
 
 ## Not done yet
 
-The elements for TXT, configuration data and PFR are shown without their fields.
+The elements for TXT and PFR are shown without their fields, and the configuration data only with the names of its parts
+and its hashed range.
 
 ## Not known
 
-The range of the OBB, so its hash isn't verified.
+- The range of the OBB, so its hash isn't verified.
+- What the settings in `__BSIS__` mean. They name the address of the volume with the PEI modules and FED40000h, but its
+  code can be linked for neither of them.
 
 ## For the image builder
 

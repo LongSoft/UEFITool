@@ -173,6 +173,25 @@ typedef struct INTEL_BOOT_POLICY_PMDA_ENTRY_V3_ {
     LE_UINT16 Version;
 } INTEL_BOOT_POLICY_PMDA_ENTRY_V3;
 
+// Platform configuration data is made of parts with this header, behind the header of the element and 4 bytes
+typedef struct INTEL_BOOT_POLICY_PCD_PART_HEADER_ {
+    LE_UINT64 Signature;
+    UINT8 Version;
+    UINT8 Reserved;
+    LE_UINT16 DataSize; // Without this header
+} INTEL_BOOT_POLICY_PCD_PART_HEADER;
+#define INTEL_BOOT_POLICY_BSIS_SIGNATURE  0x5F5F534953425F5FULL // "__BSIS__"
+#define INTEL_BOOT_POLICY_BSIS_VERSION    0x20
+#define INTEL_BOOT_POLICY_BSIS_FIXED_SIZE 0x135 // Of the settings for the FSP, which are in every BSIS part
+
+// What can follow the settings in a BSIS part, with the hashes of the range behind it, one for each algorithm
+typedef struct INTEL_BOOT_POLICY_BSIS_RANGE_ {
+    LE_UINT32 Reserved;
+    LE_UINT32 Address;
+    LE_UINT32 Size;
+} INTEL_BOOT_POLICY_BSIS_RANGE;
+#define INTEL_BOOT_POLICY_BSIS_MAX_HASHES 4 // SHA-384, SHA-1, SHA-256 and SM3
+
 // An address or a size that isn't set
 #define INTEL_BOOT_POLICY_NOT_SET 0xFFFFFFFF
 

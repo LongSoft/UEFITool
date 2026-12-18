@@ -184,6 +184,8 @@ enum ProtectedRangeMessage {
     MicrosoftHashInvalid = MessageFormats::ProtectedRange + 15,
     InsydeHashInvalid = MessageFormats::ProtectedRange + 16,
     WithoutVolumeTopFile = MessageFormats::ProtectedRange + 17,
+    BsisAlgorithmUnknown = MessageFormats::ProtectedRange + 18,
+    BsisHashInvalid = MessageFormats::ProtectedRange + 19,
 };
 }
 

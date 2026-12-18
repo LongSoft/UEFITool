@@ -56,10 +56,18 @@ struct PmdaElement {
     std::vector<PmdaEntry> entries;
 };
 
-// What is in an element of one of these two kinds
+// Platform configuration data. The range has no hashes if there is none
+struct PcdElement {
+    std::vector<UString> parts; // Their signatures without the underscores
+    INTEL_BOOT_POLICY_BSIS_RANGE range;
+    std::vector<PolicyHash> hashes;
+};
+
+// What is in an element of one of these three kinds
 struct ElementContents {
     IbbElement ibb;
     PmdaElement pmda;
+    PcdElement pcd;
 };
 
 static bool isVersion1(const IntelBootPolicy & policy)
@@ -305,6 +313,42 @@ static bool readPmdaElement(const ByteReader & reader, const bool inVersion1, Pm
     return true;
 }
 
+// The data can end in front of the last hash, which then isn't there
+static void readBsisRange(const UByteArray & data, PcdElement & pcd)
+{
+    const ByteReader reader(data);
+    UINT64 offset = INTEL_BOOT_POLICY_BSIS_FIXED_SIZE;
+    if (!readNext(reader, offset, pcd.range))
+        return;
+    PolicyHash hash;
+    while (pcd.hashes.size() < INTEL_BOOT_POLICY_BSIS_MAX_HASHES && readNextHash(reader, offset, 0, hash))
+        pcd.hashes.push_back(hash);
+}
+
+// Older versions have a part whose header tells no size, and what follows it isn't known
+static PcdElement readPcdElement(const UByteArray & data)
+{
+    const ByteReader reader(data);
+    const std::string mark = "__"; // In front of the name of a part and behind it
+    const size_t nameSize = sizeof(UINT64) - 2 * mark.size();
+    PcdElement pcd = { };
+    UINT64 offset = sizeof(INTEL_BOOT_POLICY_V2_ELEMENT_HEADER) + sizeof(UINT32);
+    INTEL_BOOT_POLICY_PCD_PART_HEADER header;
+    while (readNext(reader, offset, header)) {
+        const std::string signature(reinterpret_cast<const char*>(&header.Signature), sizeof(header.Signature));
+        const std::string name = signature.substr(mark.size(), nameSize);
+        if (signature != mark + name + mark)
+            break;
+        pcd.parts.push_back(visibleAsciiOrHex(reinterpret_cast<const UINT8*>(name.data()), (UINT32)nameSize));
+        const bool isBsis = header.Signature == INTEL_BOOT_POLICY_BSIS_SIGNATURE
+            && header.Version == INTEL_BOOT_POLICY_BSIS_VERSION;
+        if (isBsis && pcd.hashes.empty())
+            readBsisRange(data.mid((int)offset, header.DataSize), pcd);
+        offset += header.DataSize;
+    }
+    return pcd;
+}
+
 // Reads what is in the elements of the policy, which starts the data
 static bool readContents(const UByteArray & data, const IntelBootPolicy & policy,
                          std::vector<ElementContents> & contents)
@@ -322,6 +366,8 @@ static bool readContents(const UByteArray & data, const IntelBootPolicy & policy
             isRead = readIbbElementV1(reader, contents[i].ibb);
         else if (element.signature == INTEL_BOOT_POLICY_IBBS_SIGNATURE)
             isRead = readIbbElementV2(reader, contents[i].ibb);
+        else if (element.signature == INTEL_BOOT_POLICY_PCDS_SIGNATURE)
+            contents[i].pcd = readPcdElement(elementData);
         if (!isRead)
             return false;
     }
@@ -347,6 +393,13 @@ static const char* elementName(const UINT64 signature)
         case INTEL_BOOT_POLICY_PMSG_SIGNATURE: return "Key signature";
     }
     return "Unknown element";
+}
+
+static void addPcdLines(ItemInfo & info, const PcdElement & pcd)
+{
+    info.names("Parts", pcd.parts);
+    if (!pcd.hashes.empty())
+        info.text("Hashed range", usprintf("%08Xh, %Xh bytes", pcd.range.Address, pcd.range.Size));
 }
 
 // The main fields of an element
@@ -380,6 +433,9 @@ static UString elementInfo(const UByteArray & data, const IntelBootPolicyElement
             info.hex("Set number", ibbs.SetNumber, 2);
             info.hex("Flags", ibbs.Settings.Flags, 8);
         }
+    }
+    else if (element.signature == INTEL_BOOT_POLICY_PCDS_SIGNATURE) {
+        addPcdLines(info, readPcdElement(data));
     }
     return info.lines();
 }
@@ -615,6 +671,30 @@ static void keepPmdaRanges(ParserContext & context, const UModelIndex & item, co
     }
 }
 
+static UString pcdText(const PcdElement & pcd)
+{
+    ItemInfo info;
+    addPcdLines(info, pcd);
+    UString text = info.toString();
+    for (size_t i = 0; i < pcd.hashes.size(); i++)
+        text += hashTypeToUString(pcd.hashes[i].algorithm) + UString(": ") + hashText(pcd.hashes[i]) + "\n";
+    return text;
+}
+
+static void keepPcdRange(ParserContext & context, const UModelIndex & item, const PcdElement & pcd)
+{
+    if (!isRange(pcd.range.Address, pcd.range.Size))
+        return;
+    for (size_t i = 0; i < pcd.hashes.size(); i++) {
+        if (!isHash(pcd.hashes[i]))
+            continue;
+        PROTECTED_RANGE range = rangeOfPolicy(PROTECTED_RANGE_INTEL_BOOT_GUARD_BSIS, item, pcd.hashes[i]);
+        range.Offset = pcd.range.Address;
+        range.Size = pcd.range.Size;
+        context.protectedRanges.push_back(range);
+    }
+}
+
 static UString policyText(const IntelBootPolicy & policy, const UINT32 base)
 {
     ItemInfo info;
@@ -700,6 +780,11 @@ USTATUS showIntelBootPolicy(ParserContext & context, const UByteArray & data, co
             text += pmdaText(contents[i].pmda);
             if (place.checked)
                 keepPmdaRanges(context, place.item, contents[i].pmda, pmdaRanges);
+        }
+        else if (signature == INTEL_BOOT_POLICY_PCDS_SIGNATURE) {
+            text += pcdText(contents[i].pcd);
+            if (place.checked)
+                keepPcdRange(context, place.item, contents[i].pcd);
         }
         if (!inVersion1)
             text += UString("\n");

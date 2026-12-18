@@ -50,6 +50,7 @@ typedef struct PROTECTED_RANGE_ {
 #define PROTECTED_RANGE_VENDOR_HASH_AMI_V3         0x07
 #define PROTECTED_RANGE_VENDOR_HASH_MICROSOFT_PMDA 0x08
 #define PROTECTED_RANGE_VENDOR_HASH_INSYDE         0x09
+#define PROTECTED_RANGE_INTEL_BOOT_GUARD_BSIS      0x0A
 
 // What is known of the image being parsed. An image inside of another one changes it, and the parse of the outer
 // image gets its own state back afterwards. So everything that belongs to one image has its place here

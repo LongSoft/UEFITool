@@ -299,6 +299,7 @@ static UString integrityMechanismName(const UINT8 mechanism)
         case IntegrityMechanisms::PspKeySignature:      return UString("PSP key signature");
         case IntegrityMechanisms::PspBiosSignature:     return UString("PSP BIOS signature");
         case IntegrityMechanisms::CbfsFileHash:         return UString("CBFS file hash");
+        case IntegrityMechanisms::BootGuardBsis:        return UString("Boot Guard BSIS");
         case IntegrityMechanisms::DellVolumeHash:       return UString("Dell volume");
     }
     return usprintf("mechanism %u", (UINT32)mechanism);

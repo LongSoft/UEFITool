@@ -182,6 +182,159 @@ TEST_CASE("The Security tab shows the ranges of the platform manufacturer")
     }
 }
 
+// A part of the platform configuration data
+static std::string pcdPart(const std::string & signature, const UINT8 version, const std::string & data)
+{
+    std::string header = signature + std::string(4, '\0');
+    header[8] = (char)version;
+    put(header, 10, data.size(), 2);
+    return header + data;
+}
+
+static std::string pcdElement(const std::string & parts)
+{
+    std::string header = std::string("__PCDS__") + std::string(8, '\0');
+    header[8] = 0x30;
+    put(header, 10, header.size() + parts.size(), 2);
+    return header + parts;
+}
+
+static std::string hashWithHeader(const UINT16 algorithm, const std::string & hash)
+{
+    std::string header(4, '\0');
+    put(header, 0, algorithm, 2);
+    put(header, 2, hash.size(), 2);
+    return header + hash;
+}
+
+// The settings for the FSP, then the range of the 16 bytes that the segments of other tests have, with hashes
+static std::string bsisPart(const std::string & hashes)
+{
+    std::string range(12, '\0');
+    put(range, 4, topAddress(0x10000, 0x60), 4);
+    put(range, 8, 0x10, 4);
+    return pcdPart("__BSIS__", 0x20, std::string(0x135, '\x11') + range + hashes);
+}
+
+static std::string policyWithPcd(const std::string & parts)
+{
+    return bootPolicyV2(TCG_HASH_ALGORITHM_ID_SHA256, std::string(32, '\x5A'), HashList(), SegmentList(),
+                        pcdElement(parts));
+}
+
+TEST_CASE("The range of the platform configuration data is verified with each of its hashes")
+{
+    // The image is the same for all hashes, as they lie behind the range
+    const UByteArray pattern = policyImage(policyWithPcd(bsisPart(std::string(4 + 20 + 4 + 32, '\0'))));
+    const UINT32 offset = (UINT32)pattern.size() - 0x10000 + 0x60;
+    const UByteArray covered = pattern.mid((int)offset, 0x10);
+    const std::string sha1 = byteString(hashOf(TCG_HASH_ALGORITHM_ID_SHA1, covered));
+    const std::string sha256 = byteString(hashOf(TCG_HASH_ALGORITHM_ID_SHA256, covered));
+    const std::string wrong(32, '\x5A');
+    const std::string cutOff = hashWithHeader(TCG_HASH_ALGORITHM_ID_SM3, wrong).substr(0, 4);
+    const struct {
+        std::string hashes;
+        size_t records;
+        UINT8 lastResult;
+        size_t mismatches;
+        size_t unknown;
+    } cases[] = {
+        { hashWithHeader(TCG_HASH_ALGORITHM_ID_SHA1, sha1) + hashWithHeader(TCG_HASH_ALGORITHM_ID_SHA256, sha256),
+          2, IntegrityResults::Valid, 0, 0 },
+        { hashWithHeader(TCG_HASH_ALGORITHM_ID_SHA256, sha256) + cutOff, 1, IntegrityResults::Valid, 0, 0 },
+        { hashWithHeader(TCG_HASH_ALGORITHM_ID_SHA1, sha1) + hashWithHeader(TCG_HASH_ALGORITHM_ID_SHA256, wrong),
+          2, IntegrityResults::Invalid, 1, 0 },
+        { hashWithHeader(0x7777, wrong), 1, IntegrityResults::NotVerified, 0, 1 },
+        // A hash that isn't set protects nothing
+        { hashWithHeader(TCG_HASH_ALGORITHM_ID_SHA256, std::string(32, '\0')), 0, 0, 0, 0 },
+        { std::string(), 0, 0, 0, 0 },
+    };
+    for (size_t i = 0; i < sizeof(cases) / sizeof(cases[0]); i++) {
+        CAPTURE(i);
+        const UByteArray image = policyImage(policyWithPcd(bsisPart(cases[i].hashes)));
+        TreeModel model;
+        FfsParser parser(&model);
+        REQUIRE(parser.parse(image) == U_SUCCESS);
+        CHECK(ParserInvariants(&model).verify(image).empty());
+        const UModelIndex policy = firstItem(model, Types::BootGuardBootPolicy);
+        const std::vector<INTEGRITY_RECORD> records =
+            integrityOf(model, policy, IntegrityMechanisms::BootGuardBsis);
+        REQUIRE(records.size() == cases[i].records);
+        if (!records.empty()) {
+            CHECK(records.back().offset == (UINT32)image.size() - 0x10000 + 0x60);
+            CHECK(records.back().size == 0x10);
+            CHECK(records.back().result == cases[i].lastResult);
+        }
+        CHECK(messageCount(parser, "Boot Guard BSIS protected range") == cases[i].mismatches + cases[i].unknown);
+        CHECK(messageCount(parser, "hash mismatch, opened image may refuse to boot") == cases[i].mismatches);
+        CHECK(messageCount(parser, "uses unknown hash algorithm 7777h") == cases[i].unknown);
+        const bool isShown = str(parser.getSecurityInfo()).find("Hashed range: ") != std::string::npos;
+        CHECK(isShown == !cases[i].hashes.empty());
+    }
+}
+
+TEST_CASE("Platform configuration data has one range with at most four hashes")
+{
+    const std::string hash = hashWithHeader(TCG_HASH_ALGORITHM_ID_SHA256, std::string(32, '\x5A'));
+    const std::string one = bsisPart(hash);
+    const std::string five = bsisPart(hash + hash + hash + hash + hash);
+    std::string noSize = one;
+    put(noSize, noSize.size() - hash.size() - 4, 0, 4);
+    std::string noAddress = one;
+    put(noAddress, noAddress.size() - hash.size() - 8, 0xFFFFFFFF, 4);
+    std::string outside = one;
+    put(outside, outside.size() - hash.size() - 8, 0x80000000, 4);
+    const struct {
+        std::string parts;
+        size_t records;
+        size_t outside;
+    } cases[] = { { one, 1, 0 },    { five, 4, 0 },      { one + one, 1, 0 },
+                  { noSize, 0, 0 }, { noAddress, 0, 0 }, { outside, 0, 1 } };
+    for (size_t i = 0; i < sizeof(cases) / sizeof(cases[0]); i++) {
+        CAPTURE(i);
+        TreeModel model;
+        FfsParser parser(&model);
+        REQUIRE(parser.parse(policyImage(policyWithPcd(cases[i].parts))) == U_SUCCESS);
+        const UModelIndex policy = firstItem(model, Types::BootGuardBootPolicy);
+        CHECK(integrityOf(model, policy, IntegrityMechanisms::BootGuardBsis).size() == cases[i].records);
+        CHECK(messageCount(parser, "Boot Guard BSIS protected range") == cases[i].records + cases[i].outside);
+        CHECK(messageCount(parser, "is outside of the opened image") == cases[i].outside);
+    }
+}
+
+TEST_CASE("The info of platform configuration data names its parts and the hashed range")
+{
+    const std::string range = str(usprintf("%08Xh, 10h bytes", topAddress(0x10000, 0x60)));
+    const std::string hash = hashWithHeader(TCG_HASH_ALGORITHM_ID_SHA256, std::string(32, '\x5A'));
+    const std::string first = pcdPart("__PDRS__", 0x20, std::string(8, '\x22'));
+    std::string otherVersion = bsisPart(hash);
+    otherVersion[8] = 0x10;
+    const struct {
+        std::string parts;
+        std::string info;
+    } cases[] = {
+        { first + bsisPart(hash), "Version: 30h\nParts: PDRS, BSIS\nHashed range: " + range },
+        { first + bsisPart(std::string()), "Version: 30h\nParts: PDRS, BSIS\n" },
+        { first + otherVersion, "Version: 30h\nParts: PDRS, BSIS\n" },
+        // What isn't a part ends the list
+        { first + std::string(12, '\0') + bsisPart(hash), "Version: 30h\nParts: PDRS\n" },
+        { first + pcdPart("__ABCDEF", 0x20, hash), "Version: 30h\nParts: PDRS\n" },
+        { first + pcdPart("ABCDEF__", 0x20, hash), "Version: 30h\nParts: PDRS\n" },
+    };
+    for (size_t i = 0; i < sizeof(cases) / sizeof(cases[0]); i++) {
+        CAPTURE(i);
+        TreeModel model;
+        FfsParser parser(&model);
+        REQUIRE(parser.parse(componentImage(policyWithPcd(cases[i].parts))) == U_SUCCESS);
+        const UModelIndex element = model.index(1, 0, firstItem(model, Types::BootGuardBootPolicy));
+        REQUIRE(str(model.name(element)) == "Platform configuration data element");
+        const std::string info = str(model.info(element)) + "\n";
+        const size_t found = info.find(cases[i].info);
+        REQUIRE(found != std::string::npos);
+        CHECK((info.find("Hashed range") != std::string::npos) == (i == 0));
+    }
+}
+
 TEST_CASE("A boot policy without IBB hashes or segments is an error")
 {
     TreeModel model;

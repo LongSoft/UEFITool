@@ -162,6 +162,25 @@ static void verifyMicrosoftRange(ParserContext & context, const UModelIndex & ro
     keepRangeResult(context, range, IntegrityMechanisms::MicrosoftPmda, result);
 }
 
+// The range of the platform configuration data, once for each of its hashes
+static void verifyBsisRange(ParserContext & context, const UModelIndex & root, PROTECTED_RANGE range)
+{
+    const char* const kind = "Boot Guard BSIS";
+    placeRange(context, range);
+    if (!isRangeInImage(context, root, range, kind))
+        return;
+    const UINT8 result = verifyRange(context, range);
+    if (result == IntegrityResults::NotVerified)
+        context.msgWarning(ProtectedRangeMessages::BsisAlgorithmUnknown,
+                           rangeText(kind, range)
+                               + usprintf(" uses unknown hash algorithm %04Xh", range.AlgorithmId),
+                           context.model->findByBase(range.Offset));
+    if (result == IntegrityResults::Invalid)
+        context.msgError(ProtectedRangeMessages::BsisHashInvalid, rangeMismatchText(kind, range),
+                         context.model->findByBase(range.Offset));
+    keepRangeResult(context, range, IntegrityMechanisms::BootGuardBsis, result);
+}
+
 static void verifyInsydeRange(ParserContext & context, const UModelIndex & root, PROTECTED_RANGE range)
 {
     placeRange(context, range);
@@ -189,6 +208,7 @@ static void verifyRangesOfItem(ParserContext & context, const UModelIndex & root
             case PROTECTED_RANGE_INTEL_BOOT_GUARD_POST_IBB:  verifyPostIbbRange(context, root, ranges[i]); break;
             case PROTECTED_RANGE_VENDOR_HASH_MICROSOFT_PMDA: verifyMicrosoftRange(context, root, ranges[i]); break;
             case PROTECTED_RANGE_VENDOR_HASH_INSYDE:         verifyInsydeRange(context, root, ranges[i]); break;
+            case PROTECTED_RANGE_INTEL_BOOT_GUARD_BSIS:      verifyBsisRange(context, root, ranges[i]); break;
         }
     }
 }
