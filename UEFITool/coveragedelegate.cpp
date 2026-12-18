@@ -23,34 +23,27 @@
 #include "../common/types.h"
 
 static const int iconSize = 16;
-static const int iconMargin = 6;         // On both sides of the icon
-static const int darkestLightBase = 128; // A darker background has light text on it
+static const int iconMargin = 6; // On both sides of the icon
 
-// The colors are told apart by color-blind people too
-struct ResultColors {
-    const char* name; // In the names of the icon files
-    QRgb onLight;
-    QRgb onDark;
-};
-static const ResultColors validColors = { "valid", 0xFF0067B8, 0xFF62B4F7 };
-static const ResultColors invalidColors = { "invalid", 0xFFC23A12, 0xFFFF8B5E };
-static const ResultColors notVerifiedColors = { "not-verified", 0xFF68707C, 0xFFAAB2BD };
-
-static const ResultColors & colorsOf(const UINT8 result)
+// The icon of a result, as in the names of the files. Only a valid result has another one for a part of the item:
+// a wrong hash matters more than how much it covers, which the tooltip tells
+static QString iconName(const UINT8 coverage, const UINT8 result, const UINT8 kind)
 {
-    switch (result) {
-        case IntegrityResults::Valid:   return validColors;
-        case IntegrityResults::Invalid: return invalidColors;
-    }
-    return notVerifiedColors;
+    QString name = "not-verified";
+    if (result == IntegrityResults::Invalid)
+        name = "invalid";
+    else if (result == IntegrityResults::Valid)
+        name = coverage == ItemCoverage::Full ? "valid" : "partial";
+    if (kind == CoverageKinds::Hash)
+        name = "hash-" + name;
+    return name;
 }
 
-// The files hold the shape only, which takes the color here. The pixels are those of the screen, so that the icon
-// is sharp at any scale
-static QPixmap tintedIcon(const QString & name, const QColor & color, const qreal pixelRatio)
+// The pixels are those of the screen, so that the icon is sharp at any scale
+static QPixmap scaledIcon(const QString & name, const qreal pixelRatio)
 {
     const int pixels = qRound(iconSize * pixelRatio);
-    const QString key = QString("coverage-%1-%2-%3").arg(name, color.name(), QString::number(pixels));
+    const QString key = QString("coverage-%1-%2").arg(name, QString::number(pixels));
     QPixmap pixmap;
     if (QPixmapCache::find(key, &pixmap))
         return pixmap;
@@ -63,25 +56,10 @@ static QPixmap tintedIcon(const QString & name, const QColor & color, const qrea
     pixmap.fill(Qt::transparent);
     QPainter painter(&pixmap);
     icon.paint(&painter, pixmap.rect());
-    painter.setCompositionMode(QPainter::CompositionMode_SourceIn);
-    painter.fillRect(pixmap.rect(), color);
     painter.end();
     pixmap.setDevicePixelRatio(pixelRatio);
     QPixmapCache::insert(key, pixmap);
     return pixmap;
-}
-
-// A selected row has its icon in the color of its text, as the background can be any color
-static QColor iconColor(const QStyleOptionViewItem & option, const ResultColors & colors)
-{
-    if (option.state & QStyle::State_Selected) {
-        const bool isActive = option.state & QStyle::State_Active;
-        const QPalette::ColorGroup group = isActive ? QPalette::Active : QPalette::Inactive;
-        return option.palette.color(group, QPalette::HighlightedText);
-    }
-    const bool isDark = option.palette.color(QPalette::Base).lightness() < darkestLightBase;
-    const QRgb color = isDark ? colors.onDark : colors.onLight;
-    return QColor(color);
 }
 
 static void drawInTheMiddle(QPainter* painter, const QRect & rect, const Qt::LayoutDirection direction,
@@ -105,13 +83,9 @@ void CoverageDelegate::paint(QPainter* painter, const QStyleOptionViewItem & opt
     if (coverage == ItemCoverage::None)
         return;
 
-    const ResultColors & colors = colorsOf(model->coverageResult(index));
-    QString shape = coverage == ItemCoverage::Full ? "full-" : "partial-";
-    if (model->coverageKind(index) == CoverageKinds::Hash)
-        shape = "hash-" + shape;
-    const QPixmap icon =
-        tintedIcon(shape + colors.name, iconColor(option, colors), painter->device()->devicePixelRatioF());
-    drawInTheMiddle(painter, option.rect, option.direction, icon);
+    const QString name = iconName(coverage, model->coverageResult(index), model->coverageKind(index));
+    drawInTheMiddle(painter, option.rect, option.direction,
+                    scaledIcon(name, painter->device()->devicePixelRatioF()));
 }
 
 QSize CoverageDelegate::sizeHint(const QStyleOptionViewItem & option, const QModelIndex & index) const
@@ -139,7 +113,6 @@ void CoverageHeader::paintSection(QPainter* painter, const QRect & rect, int log
     if (logicalIndex != TreeColumns::Coverage || !rect.isValid())
         return;
 
-    const QColor color = palette().color(QPalette::ButtonText);
     drawInTheMiddle(painter, rect, layoutDirection(),
-                    tintedIcon("column", color, painter->device()->devicePixelRatioF()));
+                    scaledIcon("column", painter->device()->devicePixelRatioF()));
 }

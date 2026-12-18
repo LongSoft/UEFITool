@@ -17,8 +17,8 @@
 #include <QHeaderView>
 #include <QStyledItemDelegate>
 
-// Shows with an icon how much of an item hashes and signatures cover, and their worst result. The shape of the
-// icon tells both, so that nobody needs to see its color, and the model has the words for the tooltip
+// Shows with an icon how much of an item hashes and signatures cover, and their worst result. The mark on the icon
+// tells both, so that nobody needs to see its color, and the model has the words for the tooltip
 class CoverageDelegate : public QStyledItemDelegate {
 public:
     using QStyledItemDelegate::QStyledItemDelegate;
