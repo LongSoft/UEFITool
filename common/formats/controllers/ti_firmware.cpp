@@ -80,7 +80,7 @@ static const char* usbVendorName(const UINT16 id)
 // Shows the main fields of the configuration in the data of a block. Returns whether its hash is right
 static bool describeConfiguration(const UByteArray & data, ItemInfo & info)
 {
-    TI_CONFIGURATION configuration;
+    TI_CONFIGURATION configuration = { };
     (void)ByteReader(data).read(0, configuration);
     const UByteArray stored = data.mid(offsetof(TI_CONFIGURATION, Hash), SHA256_HASH_SIZE);
     const UByteArray hashed = data.mid(offsetof(TI_CONFIGURATION, Signature));

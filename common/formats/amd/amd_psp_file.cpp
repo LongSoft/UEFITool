@@ -438,7 +438,7 @@ void pspAddFileParts(ParserContext & context, const UByteArray & data, const PSP
         if (i + 1 < parts.size())
             partEnd = parts[i + 1].Offset;
         const UINT32 maxSize = partEnd - partOffset;
-        AMD_PSP_FILE_HEADER header;
+        AMD_PSP_FILE_HEADER header = { };
         (void)reader.read(partOffset, header);
         UINT32 partSize = 0;
         if (pspPartSize(header) >= AMD_PSP_FILE_HEADER_SIZE && pspPartSize(header) <= maxSize) {
@@ -472,7 +472,7 @@ bool pspNextUnlistedFile(const UByteArray & data, const UINT32 dataOffset, const
     for (UINT64 i = first; reader.fits(i, AMD_PSP_FILE_HEADER_SIZE); i += AMD_PSP_FILE_HEADER_SIZE) {
         const UINT32 offset = (UINT32)i;
         const UINT32 maxSize = dataSize - offset;
-        AMD_PSP_FILE_HEADER header;
+        AMD_PSP_FILE_HEADER header = { };
         (void)reader.read(i, header);
         if (header.Signature == AMD_PSP_FILE_HEADER_SIGNATURE) {
             const UINT64 size = pspPartSize(header);
@@ -494,7 +494,7 @@ bool pspNextUnlistedFile(const UByteArray & data, const UINT32 dataOffset, const
         }
         if (!searchBinaries || (dataOffset + i) % AMD_DIRECTORY_ALIGNMENT != 0)
             continue;
-        AMD_COMPRESSED_BIOS_HEADER binaryHeader;
+        AMD_COMPRESSED_BIOS_HEADER binaryHeader = { };
         AMD_COMPRESSED_BIOS_HEADER onlySize = AMD_COMPRESSED_BIOS_HEADER();
         (void)reader.read(i, binaryHeader);
         const UINT32 binarySize = binaryHeader.CompressedSize;

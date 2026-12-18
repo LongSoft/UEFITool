@@ -67,7 +67,7 @@ static void keepRange(ParserContext & context, const UModelIndex & section, cons
 
 static void parseV1(ParserContext & context, const UByteArray & data, const UModelIndex & section)
 {
-    AMI_HASH_FILE_V1 file;
+    AMI_HASH_FILE_V1 file = { };
     (void)ByteReader(data).read(0, file);
     ItemInfo info;
     info.hex("Size", file.Size);
@@ -78,7 +78,7 @@ static void parseV1(ParserContext & context, const UByteArray & data, const UMod
 
 static void parseV2(ParserContext & context, const UByteArray & data, const UModelIndex & section)
 {
-    AMI_HASH_FILE_V2 file;
+    AMI_HASH_FILE_V2 file = { };
     (void)ByteReader(data).read(0, file);
     ItemInfo info;
     for (size_t i = 0; i < AMI_HASH_FILE_V2_RANGES; i++) {
@@ -93,7 +93,7 @@ static void parseV2(ParserContext & context, const UByteArray & data, const UMod
 static void parseV3(ParserContext & context, const UByteArray & data, const UModelIndex & section)
 {
     // The short form reads as the long one with the reserved bytes it lacks
-    AMI_HASH_FILE_V3 file;
+    AMI_HASH_FILE_V3 file = { };
     const UByteArray whole = data + UByteArray((int)(sizeof(file) - data.size()), (char)ERASED_BYTE);
     (void)ByteReader(whole).read(0, file);
     static const char* const labels[AMI_HASH_FILE_V3_SEGMENTS] = {

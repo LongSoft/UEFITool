@@ -231,7 +231,7 @@ void parseMeCodePartition(ParserContext & context, const UByteArray & partition,
                                    Fixed, index);
             continue;
         }
-        ME_CHUNK_TABLE_HEADER table;
+        ME_CHUNK_TABLE_HEADER table = { };
         (void)reader.read(part.offset, table);
         ItemInfo info;
         info.number("Chunks", table.Count);
@@ -273,7 +273,7 @@ static bool parseMeManifestExtensions(ParserContext & context, const UByteArray 
             break;
 
         const UINT32 size = meExtensionSize(reader, offset, manifestSize);
-        ME_EXTENSION_HEADER header;
+        ME_EXTENSION_HEADER header = { };
         (void)reader.read(offset, header);
         UString info;
         ME_MCP_EXTENSION sizes;
@@ -518,7 +518,7 @@ USTATUS parseMeUpdateImage(ParserContext & context, const UByteArray & image, co
         }
         else if (partition.entryOffset != 0) {
             // The entry keeps the partition's SHA-256 byte-reversed, which the info shows in hash order
-            ME_UDC_ENTRY entry;
+            ME_UDC_ENTRY entry = { };
             (void)reader.read(partition.entryOffset, entry);
             UByteArray stored(reinterpret_cast<const char*>(entry.Hash), sizeof(entry.Hash));
             std::reverse(stored.begin(), stored.end());

@@ -125,7 +125,7 @@ USTATUS parseAsusControllerFirmware(ParserContext & context, const UByteArray & 
         verifyChecksum(data.mid(sizeof(header), header.DataSize), tail, item);
     }
     else if (header.Signature == ASUS_CONTROLLER_SIGNED) {
-        ASUS_CONTROLLER_TRAILER trailer;
+        ASUS_CONTROLLER_TRAILER trailer = { };
         (void)ByteReader(tail).read(0, trailer);
         verifyHash(data.left(dataEnd), tail.mid(offsetof(ASUS_CONTROLLER_TRAILER, Hash), SHA256_HASH_SIZE), item);
         verifySignature(data.left(dataEnd), trailer, item);

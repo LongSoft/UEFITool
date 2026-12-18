@@ -278,7 +278,7 @@ USTATUS parseVolumeHeader(ParserContext & context, const UByteArray & volume, co
         return U_INVALID_VOLUME;
     }
     const bool hasExtendedHeader = volumeHeader.Revision > 1 && volumeHeader.ExtHeaderOffset;
-    EFI_FIRMWARE_VOLUME_EXT_HEADER extendedHeader;
+    EFI_FIRMWARE_VOLUME_EXT_HEADER extendedHeader = { };
     const bool extendedHeaderFits = !hasExtendedHeader
         || ((UINT32)ALIGN8(volumeHeader.ExtHeaderOffset + sizeof(EFI_FIRMWARE_VOLUME_EXT_HEADER))
                 <= (UINT32)volume.size()

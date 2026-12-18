@@ -32,7 +32,7 @@ bool readIntelPlatformBootPolicy(const ByteReader & reader, const UINT64 offset,
     policy.damagedElement = 0;
 
     UINT32 position = sizeof(header);
-    INTEL_PLATFORM_BOOT_POLICY_ELEMENT element;
+    INTEL_PLATFORM_BOOT_POLICY_ELEMENT element = { };
     while (policy.size - position >= sizeof(element)) {
         if (policy.elements.size() == INTEL_PLATFORM_BOOT_POLICY_MAX_ELEMENTS)
             return false;

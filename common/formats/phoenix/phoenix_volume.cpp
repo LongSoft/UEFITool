@@ -269,7 +269,7 @@ static UINT8 computedChecksum(const UByteArray & data, const UINT8 stored)
 static UModelIndex addFile(TreeModel* model, const UByteArray & volume, const UINT32 offset,
                            const UModelIndex & parent)
 {
-    PHOENIX_FILE_HEADER header;
+    PHOENIX_FILE_HEADER header = { };
     (void)ByteReader(volume).read(offset, header);
     const UINT32 headerSize = sizeof(header);
     const UByteArray body = volume.mid(offset + headerSize, uint24ToUint32(header.Size) - headerSize);
@@ -432,7 +432,7 @@ static void parseVariables(TreeModel* model, const UByteArray & data, const Phoe
         const PHOENIX_VARIABLE_HEADER & header = headers[i];
         const UByteArray variable = data.mid(offset, header.Size);
         const UByteArray name = variable.mid(sizeof(header), header.DataOffset - (int)sizeof(header));
-        EFI_GUID guid;
+        EFI_GUID guid = { };
         (void)reader.read(sizeof(listSize) + (header.Guid - 1) * sizeof(EFI_GUID), guid);
         ItemInfo variableInfo;
         variableInfo.text("Vendor GUID", guidToUString(guid, false));
@@ -461,7 +461,7 @@ static bool readBlocks(const ByteReader & reader, PHOENIX_BLOCKS_HEADER & header
         return false;
     UINT32 end = header.Size;
     for (UINT32 at = sizeof(header); at < header.Size; at += sizeof(PHOENIX_BLOCK_ENTRY)) {
-        PHOENIX_BLOCK_ENTRY entry;
+        PHOENIX_BLOCK_ENTRY entry = { };
         (void)reader.read(at, entry);
         const std::string name(entry.Name, sizeof(entry.Name));
         if (entry.Offset != end || !reader.fits(end, entry.Size))

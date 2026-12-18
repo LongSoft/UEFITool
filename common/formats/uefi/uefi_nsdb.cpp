@@ -160,7 +160,7 @@ USTATUS parseNsdbStore(ParserContext & context, const UByteArray & data, const U
     UModelIndex store;
     for (size_t i = 0; i + 1 < offsets.size(); i++) {
         const UINT32 offset = offsets[i];
-        NSDB_RECORD_HEADER record;
+        NSDB_RECORD_HEADER record = { };
         (void)reader.read(offset, record);
         const UByteArray body = data.mid(offset + sizeof(record), record.DataSize - sizeof(record));
         const UString name = usprintf("SKU %" PRIX64 "h, default %Xh", record.SkuId, record.DefaultId);

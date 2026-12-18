@@ -42,7 +42,7 @@ static bool readDriverOrder(ParserContext & context, const ByteReader & reader, 
                          index);
         return false;
     }
-    EFI_GUID guid;
+    EFI_GUID guid = { };
     (void)reader.read(EFI_DEP_OPCODE_SIZE, guid);
     UINT8 next = 0;
     if (!reader.read(EFI_DEP_OPCODE_SIZE + sizeof(EFI_GUID), next) || next != EFI_DEP_END) {
@@ -135,7 +135,7 @@ USTATUS parseDepexSectionBody(ParserContext & context, const UModelIndex & index
                                      UString("The rest of DEPEX section too short for PUSH opcode"), index);
                     return U_SUCCESS;
                 }
-                EFI_GUID guid;
+                EFI_GUID guid = { };
                 (void)reader.read(offset + EFI_DEP_OPCODE_SIZE, guid);
                 parsed.push_back(UString("PUSH ") + guidToUString(guid));
                 offset += EFI_DEP_OPCODE_SIZE + sizeof(EFI_GUID);

@@ -313,7 +313,7 @@ AptioSignature verifyAptioSignature(const UByteArray & header, const UByteArray 
     AptioSignature signature;
     const ByteReader reader(header);
     APTIO_CAPSULE_HEADER capsuleHeader;
-    WIN_CERTIFICATE_UEFI_GUID certificate;
+    WIN_CERTIFICATE_UEFI_GUID certificate = { };
     if (!reader.read(0, capsuleHeader) || !reader.read(sizeof(capsuleHeader), certificate)) {
         notVerified(signature, "the header is cut short");
         return signature;
@@ -433,7 +433,7 @@ USTATUS parseAmiCapsuleHeader(ParserContext & context, const UModelIndex & index
     info.text("Capsule GUID", guidToUString(header.CapsuleHeader.CapsuleGuid, false));
     info.size("Capsule image size", header.CapsuleHeader.CapsuleImageSize);
     info.hex("Flags", header.CapsuleHeader.Flags, 8);
-    WIN_CERTIFICATE_UEFI_GUID certificate;
+    WIN_CERTIFICATE_UEFI_GUID certificate = { };
     const bool hasCertificate = reader.read(sizeof(header), certificate) && certificate.Header.Length != 0;
     const UByteArray certificateType =
         data.mid((int)(sizeof(header) + sizeof(certificate.Header)), sizeof(EFI_GUID));

@@ -25,7 +25,7 @@ bool resolvePhysicalAddress(const TreeModel* model, const UModelIndex & from, co
     for (UModelIndex index = from; index.isValid(); index = index.parent()) {
         if (!model->inImage(index))
             return false;
-        ADDRESS_MAPPING_RECORD mappingRecord;
+        ADDRESS_MAPPING_RECORD mappingRecord = { };
         if (!model->record(index, mappingRecord))
             continue;
         if (address < mappingRecord.addressDiff || address >= 0x100000000ULL)
@@ -103,7 +103,7 @@ static bool physicalAddress(const TreeModel* model, const UModelIndex & item, co
     for (UModelIndex index = item; index.isValid(); index = index.parent()) {
         if (!model->inImage(index))
             return false;
-        ADDRESS_MAPPING_RECORD mappingRecord;
+        ADDRESS_MAPPING_RECORD mappingRecord = { };
         if (!model->record(index, mappingRecord))
             continue;
         address = mappingRecord.addressDiff + (model->base(item) - model->base(index)) + offset;

@@ -497,7 +497,7 @@ static bool parseEncryptedFileBody(TreeModel* model, const UModelIndex & index, 
     info.size("Encrypted data size", dataSize);
     info.text("Encrypted data signature", UString("ECDSA"));
     const UByteArray header = model->header(index);
-    EFI_FFS_FILE_HEADER fileHeader;
+    EFI_FFS_FILE_HEADER fileHeader = { };
     (void)ByteReader(header).read(0, fileHeader);
     const UINT32 statedSize = uint24ToUint32(fileHeader.Size);
     if (header.size() == sizeof(fileHeader) && statedSize != sizeof(fileHeader) + encryptedSize)

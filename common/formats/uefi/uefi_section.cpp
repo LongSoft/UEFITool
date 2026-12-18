@@ -975,7 +975,7 @@ USTATUS parseGuidedSectionBody(ParserContext & context, const UModelIndex & inde
 
     // Obtain required information from the section's record
     EFI_GUID guid = { 0, 0, 0, { 0, 0, 0, 0, 0, 0, 0, 0 } };
-    GUIDED_SECTION_RECORD sectionRecord;
+    GUIDED_SECTION_RECORD sectionRecord = { };
     if (model->record(index, sectionRecord))
         guid = sectionRecord.guid;
     const UByteArray baGuid(reinterpret_cast<const char*>(&guid), sizeof(EFI_GUID));
