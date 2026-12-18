@@ -2052,6 +2052,37 @@ static bool reportHas(const std::vector<UString> & report, const std::string & t
     return false;
 }
 
+TEST_CASE("The report tells in words what hashes and signatures cover of each item")
+{
+    const struct {
+        UINT8 coverage;
+        UINT8 result;
+        std::string words;
+    } cases[] = {
+        { ItemCoverage::None, 0, "                      " },
+        { ItemCoverage::Full, IntegrityResults::Valid, "Full, valid           " },
+        { ItemCoverage::Partial, IntegrityResults::Invalid, "Partial, invalid      " },
+        { ItemCoverage::Partial, IntegrityResults::NotVerified, "Partial, not verified " },
+    };
+    for (size_t i = 0; i < sizeof(cases) / sizeof(cases[0]); i++) {
+        CAPTURE(i);
+        TreeModel model;
+        const UModelIndex image =
+            model.addItem(0, Types::Image, Subtypes::UefiImage, UString("UEFI image"), UString(), UString(),
+                          UByteArray(), toBytes("123456789"), UByteArray(), Fixed);
+        model.setCoverage(image, cases[i].coverage, cases[i].result);
+        const std::vector<UString> report = FfsReport(&model).generate();
+        REQUIRE(report.size() == 2);
+        CHECK(str(report[0])
+              == "        Type         |        Subtype        |   Base   |   Size   |  CRC32   |"
+                 "       Coverage        |   Name ");
+        CHECK(str(report[1])
+              == " Image               | UEFI                  | 00000000 | 00000009 | CBF43926 | "
+                  + cases[i].words
+                  + "|  UEFI image");
+    }
+}
+
 TEST_CASE("The report lists brute-force finds after the tree, with the item each was found in")
 {
     const std::string inner = ffsVolume(std::vector<std::string>(

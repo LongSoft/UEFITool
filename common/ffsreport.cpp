@@ -12,6 +12,7 @@
  */
 
 #include "ffsreport.h"
+#include "records.h"
 #include "utility.h"
 
 std::vector<UString> FfsReport::generate(const std::vector<UModelIndex> & bruteForceFinds)
@@ -33,7 +34,8 @@ std::vector<UString> FfsReport::generate(const std::vector<UModelIndex> & bruteF
 
     // Generate report recursive
     const UString header(
-        "        Type         |        Subtype        |   Base   |   Size   |  CRC32   |   Name ");
+        "        Type         |        Subtype        |   Base   |   Size   |  CRC32   |       Coverage        "
+        "|   Name ");
     report.push_back(header);
     USTATUS result = generateRecursive(report, root);
     if (result) {
@@ -62,6 +64,21 @@ std::vector<UString> FfsReport::generate(const std::vector<UModelIndex> & bruteF
     return report;
 }
 
+static const int coverageWidth = 22; // The longest text and a space
+
+// How much of the item hashes and signatures cover and the worst of their results, short enough for a column
+static UString coverageText(const UINT8 coverage, const UINT8 result)
+{
+    if (coverage == ItemCoverage::None)
+        return UString();
+    const UString text = coverage == ItemCoverage::Full ? "Full, " : "Partial, ";
+    if (result == IntegrityResults::Valid)
+        return text + UString("valid");
+    if (result == IntegrityResults::Invalid)
+        return text + UString("invalid");
+    return text + UString("not verified");
+}
+
 // The columns before an item's name, which the tree and the list of finds share
 UString FfsReport::itemColumns(const UModelIndex & index)
 {
@@ -79,7 +96,9 @@ UString FfsReport::itemColumns(const UModelIndex & index)
         + UString("| ")
         + itemSubtypeToUString(model->type(index), model->subtype(index)).leftJustified(22)
         + offset
-        + usprintf("| %08X | %08X | ", (UINT32)data.size(), crc);
+        + usprintf("| %08X | %08X | ", (UINT32)data.size(), crc)
+        + coverageText(model->coverage(index), model->coverageResult(index)).leftJustified(coverageWidth)
+        + UString("| ");
 }
 
 USTATUS FfsReport::generateRecursive(std::vector<UString> & report, const UModelIndex & index, const UINT32 level)
