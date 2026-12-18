@@ -46,6 +46,9 @@ source folders.
 - **UEFIExtract or UEFIFind alone:** `cmake -S UEFIExtract -B build-uefiextract && cmake --build
   build-uefiextract`, and the same for `UEFIFind`; or `meson setup build-meson && meson compile -C build-meson`.
 
+Programs built together link the same libraries, `uefitool_common` for the engine without Qt and `uefitool_c`
+for the C sources (`common/CMakeLists.txt`). The GUI compiles the engine's C++ sources itself, with Qt's types.
+
 The parsing engine in `common/` builds with Qt types or with its own replacements, `ubytearray.h` and
 `ustring.h`. Every change must build both ways: the GUI uses the first, the command-line tools the second.
 

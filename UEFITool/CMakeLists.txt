@@ -27,6 +27,13 @@ SET(PROJECT_HEADERS
 
 INCLUDE(../common/sources.cmake)
 
+IF(NOT TARGET uefitool_common)
+ ADD_SUBDIRECTORY(../common "${CMAKE_BINARY_DIR}/common")
+ENDIF()
+
+# The C sources are in a library, and the GUI compiles the others with the types of Qt
+LIST(FILTER COMMON_SOURCES EXCLUDE REGEX "\\.c$")
+
 SET(PROJECT_SOURCES
  icons/uefitool.icns
  uefitool.rc
@@ -51,7 +58,7 @@ ADD_EXECUTABLE(UEFITool ${PROJECT_HEADERS} ${PROJECT_FORMS} ${PROJECT_SOURCES})
 
 TARGET_INCLUDE_DIRECTORIES(UEFITool PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}")
 
-TARGET_LINK_LIBRARIES(UEFITool PRIVATE Qt6::Widgets)
+TARGET_LINK_LIBRARIES(UEFITool PRIVATE uefitool_c Qt6::Widgets)
 
 ADD_SUBDIRECTORY(QHexView)
 TARGET_LINK_LIBRARIES(UEFITool PRIVATE QHexView)
