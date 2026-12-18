@@ -25,8 +25,11 @@
 #include "../../types.h"
 #include "../../utility.h"
 #include "../formats.h"
+#include "../uefi/uefi_section.h"
 
 #define CBFS_HASH_SIZE 32
+// In the header of an LZMA stream, behind the properties and the size of the dictionary
+#define LZMA_UNPACKED_SIZE_OFFSET 5
 
 namespace {
 
@@ -159,23 +162,32 @@ static UString compressionName(const UINT32 algorithm)
     return usprintf("Unknown (%Xh)", algorithm);
 }
 
-static void addStageInfo(const CBFS_STAGE_ATTRIBUTE & stage, ItemInfo & info)
+static UINT64 bigEndian64(const UINT8* high, const UINT8* low)
 {
-    const UINT64 loadAddress =
-        (UINT64)bigEndian32(stage.LoadAddressHigh) << 32 | bigEndian32(stage.LoadAddressLow);
+    return (UINT64)bigEndian32(high) << 32 | bigEndian32(low);
+}
+
+static void addStageInfo(const UINT64 loadAddress, const UINT64 entryPoint, const UINT32 memorySize,
+                         ItemInfo & info)
+{
     info.hex("Load address", loadAddress, 8);
-    info.hex("Entry point", loadAddress + bigEndian32(stage.EntryOffset), 8);
-    info.size("Memory size", bigEndian32(stage.MemorySize));
+    info.hex("Entry point", entryPoint, 8);
+    info.size("Memory size", memorySize);
 }
 
 namespace {
 
 // What the attributes of a file say that its item needs after it was made
 struct CbfsAttributes {
-    CbfsAttributes() : packed(false), hashOffset(0), hashSize(0), hashResult(IntegrityResults::NotVerified) { }
+    CbfsAttributes()
+        : compression(CBFS_COMPRESSION_NONE),
+          hashOffset(0),
+          hashSize(0),
+          hashResult(IntegrityResults::NotVerified)
+    { }
 
     ItemInfo info;
-    bool packed;
+    UINT32 compression;
     UINT32 hashOffset; // Of the attribute, from the start of the header. Without a hash its size is 0
     UINT32 hashSize;
     UINT8 hashResult;
@@ -222,14 +234,16 @@ static CbfsAttributes readAttributes(const ByteReader & reader, const CbfsFile &
         CBFS_NUMBER_ATTRIBUTE number;
         CBFS_STAGE_ATTRIBUTE stage;
         if (tag == CBFS_ATTRIBUTE_COMPRESSION && size >= sizeof(compression) && reader.read(place, compression)) {
-            const UINT32 algorithm = bigEndian32(compression.Algorithm);
-            attributes.packed = algorithm != CBFS_COMPRESSION_NONE;
-            attributes.info.text("Compression algorithm", compressionName(algorithm));
-            if (attributes.packed)
+            attributes.compression = bigEndian32(compression.Algorithm);
+            attributes.info.text("Compression algorithm", compressionName(attributes.compression));
+            if (attributes.compression != CBFS_COMPRESSION_NONE)
                 attributes.info.size("Uncompressed size", bigEndian32(compression.UnpackedSize));
         }
-        else if (tag == CBFS_ATTRIBUTE_STAGE && size >= sizeof(stage) && reader.read(place, stage))
-            addStageInfo(stage, attributes.info);
+        else if (tag == CBFS_ATTRIBUTE_STAGE && size >= sizeof(stage) && reader.read(place, stage)) {
+            const UINT64 loadAddress = bigEndian64(stage.LoadAddressHigh, stage.LoadAddressLow);
+            addStageInfo(loadAddress, loadAddress + bigEndian32(stage.EntryOffset), bigEndian32(stage.MemorySize),
+                         attributes.info);
+        }
         else if (tag == CBFS_ATTRIBUTE_POSITION && size >= sizeof(number) && reader.read(place, number))
             attributes.info.hex("Fixed position", bigEndian32(number.Value));
         else if (tag == CBFS_ATTRIBUTE_ALIGNMENT && size >= sizeof(number) && reader.read(place, number))
@@ -248,12 +262,146 @@ static CbfsAttributes readAttributes(const ByteReader & reader, const CbfsFile &
     return attributes;
 }
 
+namespace {
+
+// What a stage or a payload holds in front of its code
+struct CbfsContents {
+    CbfsContents() : headerSize(0), compression(CBFS_COMPRESSION_NONE) { }
+
+    ItemInfo info;
+    UINT32 headerSize;
+    UINT32 compression;
+    std::vector<CBFS_PAYLOAD_SEGMENT> segments; // Those with data, in the order of it
+};
+
+}
+
+static void readOldStage(const ByteReader & reader, CbfsContents & contents)
+{
+    CBFS_OLD_STAGE_HEADER header;
+    if (!reader.read(0, header) || header.DataSize != reader.size() - sizeof(header))
+        return;
+    contents.headerSize = sizeof(header);
+    contents.compression = header.Compression;
+    contents.info.text("Compression algorithm", compressionName(header.Compression));
+    addStageInfo(header.LoadAddress, header.EntryPoint, header.MemorySize, contents.info);
+}
+
+// Segments whose data isn't behind the list in their order aren't taken apart
+static void readPayload(const ByteReader & reader, CbfsContents & contents)
+{
+    std::vector<CBFS_PAYLOAD_SEGMENT> segments;
+    CBFS_PAYLOAD_SEGMENT segment;
+    UINT32 offset = 0;
+    do {
+        if (!reader.read(offset, segment))
+            return;
+        if (bigEndian32(segment.DataSize) != 0)
+            segments.push_back(segment);
+        offset += sizeof(segment);
+    } while (bigEndian32(segment.Type) != CBFS_SEGMENT_ENTRY);
+
+    UINT64 end = offset;
+    for (size_t i = 0; i < segments.size(); i++) {
+        const UINT32 dataOffset = bigEndian32(segments[i].DataOffset);
+        const UINT32 dataSize = bigEndian32(segments[i].DataSize);
+        if (dataOffset < end || !reader.fits(dataOffset, dataSize))
+            return;
+        end = (UINT64)dataOffset + dataSize;
+    }
+    contents.headerSize = offset;
+    contents.segments = segments;
+    contents.info.hex("Entry point", bigEndian64(segment.AddressHigh, segment.AddressLow), 8);
+}
+
+static CbfsContents readContents(const UINT32 type, const UByteArray & body)
+{
+    const ByteReader reader(body);
+    CbfsContents contents;
+    if (type == CBFS_FILE_OLD_STAGE)
+        readOldStage(reader, contents);
+    else if (type == CBFS_FILE_PAYLOAD)
+        readPayload(reader, contents);
+    return contents;
+}
+
+// Searches the data of an item for known ones, and unpacks it first when it is packed with LZMA
+static void parseData(ParserContext & context, const UModelIndex & index, const UINT32 compression)
+{
+    if (compression == CBFS_COMPRESSION_NONE)
+        (void)parseRawArea(context, index);
+    if (compression != CBFS_COMPRESSION_LZMA)
+        return;
+
+    const UByteArray stream = context.model->body(index);
+    UINT64 unpackedSize = 0;
+    const bool hasSize = ByteReader(stream).read(LZMA_UNPACKED_SIZE_OFFSET, unpackedSize);
+    if (hasSize && unpackedSize <= maxDecompressedSize(stream.size()) && !context.mayUnpack(index, unpackedSize))
+        return;
+    UINT8 algorithm = COMPRESSION_ALGORITHM_UNKNOWN;
+    UINT32 dictionarySize = 0;
+    UByteArray unpacked;
+    const USTATUS result = decompress(stream, EFI_CUSTOMIZED_COMPRESSION, algorithm, dictionarySize, unpacked);
+    if (result != U_SUCCESS || unpacked.isEmpty()) {
+        context.msgError(CbfsMessages::UnpackFailed, context.model->name(index) + UString(" can't be unpacked"),
+                         index);
+        return;
+    }
+    context.setUnpackedData(index, unpacked);
+    context.searchUnpackedData(index);
+}
+
+static UINT8 segmentSubtype(const UINT32 type)
+{
+    if (type == CBFS_SEGMENT_CODE)
+        return Subtypes::CodeCbfsPayloadSegment;
+    if (type == CBFS_SEGMENT_DATA)
+        return Subtypes::DataCbfsPayloadSegment;
+    return Subtypes::UnknownCbfsPayloadSegment;
+}
+
+static void addSegments(ParserContext & context, const UByteArray & body, const CbfsContents & contents,
+                        const UINT32 bodyOffset, const UModelIndex & file)
+{
+    TreeModel* model = context.model;
+    UINT32 end = contents.headerSize;
+    for (size_t i = 0; i < contents.segments.size(); i++) {
+        const CBFS_PAYLOAD_SEGMENT & segment = contents.segments[i];
+        const UINT32 offset = bigEndian32(segment.DataOffset);
+        const UINT32 size = bigEndian32(segment.DataSize);
+        const UINT32 type = bigEndian32(segment.Type);
+        const UINT32 compression = bigEndian32(segment.Compression);
+        if (offset > end)
+            addPadding(model, bodyOffset + end, body.mid((int)end, (int)(offset - end)), file);
+
+        ItemInfo info;
+        info.hex("Segment type", type, 8);
+        info.text("Compression algorithm", compressionName(compression));
+        info.hex("Load address", bigEndian64(segment.AddressHigh, segment.AddressLow), 8);
+        info.size("Memory size", bigEndian32(segment.MemorySize));
+        const UModelIndex index =
+            model->addItem(bodyOffset + offset, Types::CbfsPayloadSegment, segmentSubtype(type),
+                           UString("CBFS payload segment"), UString(), info.toString(), UByteArray(),
+                           body.mid((int)offset, (int)size), UByteArray(), fixedStateInRawArea(model, file), file);
+        parseData(context, index, compression);
+        end = offset + size;
+    }
+    if (end < (UINT32)body.size())
+        addPadding(model, bodyOffset + end, body.mid((int)end), file);
+}
+
 static void addFile(ParserContext & context, const UByteArray & data, const CbfsFile & file, const UINT32 fullSize,
                     const UModelIndex & parent)
 {
     TreeModel* model = context.model;
     const UByteArray body = data.mid((int)(file.offset + file.headerSize), (int)file.dataSize);
     const CbfsAttributes attributes = readAttributes(ByteReader(data), file, body);
+    UINT32 compression = attributes.compression;
+    CbfsContents contents;
+    if (compression == CBFS_COMPRESSION_NONE) {
+        contents = readContents(file.type, body);
+        compression = contents.compression;
+    }
 
     const UString name(file.name.c_str());
     ItemInfo info;
@@ -261,11 +409,13 @@ static void addFile(ParserContext & context, const UByteArray & data, const Cbfs
         info.text("File name", name);
     info.hex("File type", file.type, 2);
     info.add(attributes.info);
-    const UModelIndex index =
-        model->addItem(file.offset, Types::CbfsFile, fileSubtype(file.type), UString("CBFS file"), name,
-                       info.toString(), data.mid((int)file.offset, (int)file.headerSize), body,
-                       data.mid((int)file.end(), (int)(fullSize - file.headerSize - file.dataSize)),
-                       fixedStateInRawArea(model, parent), parent);
+    info.add(contents.info);
+    const UINT32 headerSize = file.headerSize + contents.headerSize;
+    const UModelIndex index = model->addItem(
+        file.offset, Types::CbfsFile, fileSubtype(file.type), UString("CBFS file"), name, info.toString(),
+        data.mid((int)file.offset, (int)headerSize), body.mid((int)contents.headerSize),
+        data.mid((int)file.end(), (int)(fullSize - file.headerSize - file.dataSize)),
+        fixedStateInRawArea(model, parent), parent);
 
     if (attributes.hashSize > 0) {
         const ItemProtection protection = { IntegrityMechanisms::CbfsFileHash,
@@ -277,8 +427,10 @@ static void addFile(ParserContext & context, const UByteArray & data, const Cbfs
         if (attributes.hashResult == IntegrityResults::Invalid)
             context.msgError(CbfsMessages::FileHashInvalid, UString("Hash of the CBFS file is invalid"), index);
     }
-    if (!attributes.packed)
-        (void)parseRawArea(context, index);
+    if (contents.segments.empty())
+        parseData(context, index, compression);
+    else
+        addSegments(context, body, contents, file.headerSize, index);
 }
 
 USTATUS parseCbfs(ParserContext & context, const UByteArray & data, const UINT32 localOffset,

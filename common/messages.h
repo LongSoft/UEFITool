@@ -124,6 +124,7 @@ enum RawAreaMessage {
     AmdMicrocodeFailed = MessageFormats::RawArea + 4,
     BpdtStoreFailed = MessageFormats::RawArea + 5,
     TooMuchPackedData = MessageFormats::RawArea + 7,
+    TooMuchUnpackedData = MessageFormats::RawArea + 8,
 };
 }
 

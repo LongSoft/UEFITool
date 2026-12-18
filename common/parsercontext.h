@@ -148,6 +148,7 @@ struct ParserContext : public MessageSource {
           firstPassProgressOwner(NULL),
           hashingBudget(0),
           unpackedBlocks(0),
+          unpackingStopped(false),
           verifiedAcms(0),
           verifiedVolumes(0),
           verifiedManifests(0),
@@ -228,6 +229,9 @@ struct ParserContext : public MessageSource {
     // one more, with a message at the first one that may not
     bool mayUnpack(const UModelIndex & index);
     UINT32 unpackedBlocks;
+    // The same for formats with many packed blocks in real images: the size they unpack to counts for the budget
+    bool mayUnpack(const UModelIndex & index, const UINT64 unpackedSize);
+    bool unpackingStopped;
     UINT32 verifiedAcms;    // Of one image, as each takes an RSA operation
     UINT32 verifiedVolumes; // Of one image, as each takes an RSA operation and a hash of the volume
     UINT32 verifiedManifests; // Of one image, ME manifests, as each takes an RSA operation

@@ -247,9 +247,10 @@ enum ItemTypes {
     // The map of the areas of the flash that coreboot and some controller firmware use, and an area of it
     CorebootFlashMap,
     CorebootFlashMapArea,
-    // The file system of coreboot images, and a file of it
+    // The file system of coreboot images, a file of it, and a segment of a payload file
     CbfsFileSystem,
     CbfsFile,
+    CbfsPayloadSegment,
 };
 }
 
@@ -511,6 +512,13 @@ enum FlashDescriptorSubtypes {
     MainFlashDescriptor = 45,
     BackupFlashDescriptor,
     SpareFlashDescriptor,
+};
+
+// What a segment of a payload in a coreboot file system holds
+enum CbfsPayloadSegmentSubtypes {
+    UnknownCbfsPayloadSegment = 42,
+    CodeCbfsPayloadSegment,
+    DataCbfsPayloadSegment,
 };
 
 enum ExecutableImageSubtypes {

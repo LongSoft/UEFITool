@@ -12,6 +12,7 @@
  Tests of CBFS.
  */
 
+#include <cstddef>
 #include <string>
 #include <vector>
 
@@ -81,7 +82,7 @@ TEST_CASE("The files of a CBFS are items with their names, types and attributes"
     const std::string stage =
         attribute(CBFS_ATTRIBUTE_STAGE, number(1) + number(0x2000) + number(0x10) + number(0x800));
     const std::string packed =
-        attribute(CBFS_ATTRIBUTE_COMPRESSION, number(CBFS_COMPRESSION_LZMA) + number(0x5000));
+        attribute(CBFS_ATTRIBUTE_COMPRESSION, number(CBFS_COMPRESSION_LZ4) + number(0x5000));
     const std::string data = "data";
     const std::string files = aligned(cbfsFile(CBFS_FILE_RAW, "config", data, hashAttribute(data)))
         + aligned(cbfsFile(CBFS_FILE_STAGE, "fallback/stage", "code", stage), '\x5A') // Old data in the alignment
@@ -122,7 +123,7 @@ TEST_CASE("The files of a CBFS are items with their names, types and attributes"
                     "Memory size: 800h (2048)")
           != std::string::npos);
     CHECK(str(model.info(model.index(2, 0, index)))
-              .find("File type: 50h\nCompression algorithm: LZMA\nUncompressed size: 5000h (20480)")
+              .find("File type: 50h\nCompression algorithm: LZ4\nUncompressed size: 5000h (20480)")
           != std::string::npos);
 
     const UModelIndex empty = model.index(3, 0, index);
@@ -208,6 +209,146 @@ TEST_CASE("Data in a CBFS file is searched for known items, unless it is packed"
     REQUIRE(model.rowCount(model.index(0, 0, index)) == 1);
     CHECK(model.type(model.index(0, 0, model.index(0, 0, index))) == Types::IntelMicrocode);
     CHECK(model.rowCount(model.index(1, 0, index)) == 0);
+}
+
+static std::string oldStage(const UINT32 compression, const std::string & data)
+{
+    std::string header(sizeof(CBFS_OLD_STAGE_HEADER), '\0');
+    put(header, offsetof(CBFS_OLD_STAGE_HEADER, Compression), compression, 4);
+    put(header, offsetof(CBFS_OLD_STAGE_HEADER, EntryPoint), 0x100040, 8);
+    put(header, offsetof(CBFS_OLD_STAGE_HEADER, LoadAddress), 0x100000, 8);
+    put(header, offsetof(CBFS_OLD_STAGE_HEADER, DataSize), data.size(), 4);
+    put(header, offsetof(CBFS_OLD_STAGE_HEADER, MemorySize), 0x3000, 4);
+    return header + data;
+}
+
+static std::string segment(const UINT32 type, const UINT32 compression, const UINT32 offset, const UINT32 size)
+{
+    return number(type)
+        + number(compression)
+        + number(offset)
+        + number(0)
+        + number(0x800000)
+        + number(size)
+        + number(0x9000);
+}
+
+TEST_CASE("A packed CBFS file and the code of an old stage are unpacked and searched")
+{
+    // The attribute and the header of the stage give the compression
+    const std::string stream = compressedFixedFile();
+    const std::string packed =
+        attribute(CBFS_ATTRIBUTE_COMPRESSION, number(CBFS_COMPRESSION_LZMA) + number(0x1004));
+    const std::string files = aligned(cbfsFile(CBFS_FILE_FSP, "fspm.bin", stream, packed))
+        + aligned(cbfsFile(CBFS_FILE_OLD_STAGE, "ramstage", oldStage(CBFS_COMPRESSION_LZMA, stream)))
+        + aligned(cbfsFile(CBFS_FILE_OLD_STAGE, "cut", oldStage(CBFS_COMPRESSION_LZMA, stream) + "x"));
+    const UByteArray image = imageWithControllerFirmware(files);
+    TreeModel model;
+    FfsParser parser(&model);
+    REQUIRE(parser.parse(image) == U_SUCCESS);
+    CHECK(ParserInvariants(&model).verify(image).empty());
+    const UModelIndex index = firstItem(model, Types::CbfsFileSystem);
+    REQUIRE(model.rowCount(index) == 3);
+    for (int i = 0; i < 2; i++) {
+        CAPTURE(i);
+        const UModelIndex file = model.index(i, 0, index);
+        CHECK(model.compressed(file));
+        CHECK(model.body(file) == toBytes(stream));
+        CHECK(firstItem(model, Types::Volume, file).isValid());
+    }
+    const UModelIndex stage = model.index(1, 0, index);
+    CHECK(model.headerSize(stage) == sizeof(CBFS_FILE_HEADER) + 16 + sizeof(CBFS_OLD_STAGE_HEADER));
+    CHECK(str(model.info(stage))
+              .find("File type: 10h\nCompression algorithm: LZMA\nLoad address: 00100000h\n"
+                    "Entry point: 00100040h\nMemory size: 3000h (12288)")
+          != std::string::npos);
+    // Without its header the data aren't those of a stage
+    const UModelIndex cut = model.index(2, 0, index);
+    CHECK_FALSE(model.compressed(cut));
+    CHECK(str(model.info(cut)).find("Load address") == std::string::npos);
+}
+
+TEST_CASE("The segments of a payload are items, and packed ones are unpacked")
+{
+    const std::string stream = compressedFixedFile();
+    const UINT32 listSize = 4 * sizeof(CBFS_PAYLOAD_SEGMENT);
+    const UINT32 dataOffset = listSize + 8 + (UINT32)stream.size();
+    const std::string list = segment(CBFS_SEGMENT_CODE, CBFS_COMPRESSION_LZMA, listSize + 8, (UINT32)stream.size())
+        + segment(CBFS_SEGMENT_BSS, 0, 0, 0)
+        + segment(CBFS_SEGMENT_DATA, CBFS_COMPRESSION_NONE, dataOffset, 4)
+        + segment(CBFS_SEGMENT_ENTRY, 0, 0, 0);
+    const std::string payload = list + std::string(8, 'p') + stream + "data" + "rest";
+    const UByteArray image = imageWithControllerFirmware(aligned(cbfsFile(CBFS_FILE_PAYLOAD, "payload", payload)));
+    TreeModel model;
+    FfsParser parser(&model);
+    REQUIRE(parser.parse(image) == U_SUCCESS);
+    CHECK(ParserInvariants(&model).verify(image).empty());
+    const UModelIndex file = firstItem(model, Types::CbfsFile);
+    CHECK(str(model.info(file)).find("File type: 20h\nEntry point: 00800000h") != std::string::npos);
+    REQUIRE(model.rowCount(file) == 4);
+    CHECK(model.type(model.index(0, 0, file)) == Types::Padding);
+
+    const UModelIndex code = model.index(1, 0, file);
+    CHECK(model.name(code) == UString("CBFS payload segment"));
+    CHECK(itemTypeToUString(Types::CbfsPayloadSegment) == UString("CBFS payload segment"));
+    CHECK(itemSubtypeToUString(Types::CbfsPayloadSegment, model.subtype(code)) == UString("Code"));
+    CHECK(str(model.info(code))
+              .find("Segment type: 434F4445h\nCompression algorithm: LZMA\nLoad address: 00800000h\n"
+                    "Memory size: 9000h (36864)")
+          != std::string::npos);
+    CHECK(firstItem(model, Types::Volume, code).isValid());
+
+    const UModelIndex dataItem = model.index(2, 0, file);
+    CHECK(itemSubtypeToUString(Types::CbfsPayloadSegment, model.subtype(dataItem)) == UString("Data"));
+    CHECK(model.body(dataItem) == toBytes("data"));
+    CHECK(model.type(model.index(3, 0, file)) == Types::Padding);
+}
+
+TEST_CASE("A payload with a list of segments that doesn't fit its data stays whole")
+{
+    const UINT32 listSize = 2 * sizeof(CBFS_PAYLOAD_SEGMENT);
+    const std::string entry = segment(CBFS_SEGMENT_ENTRY, 0, 0, 0);
+    const std::string lists[] = {
+        segment(CBFS_SEGMENT_CODE, 0, listSize - 1, 4) + entry,      // The data are in the list
+        segment(CBFS_SEGMENT_CODE, 0, listSize, 0xFFFFFFFF) + entry, // More data than there is
+        segment(CBFS_SEGMENT_CODE, 0, listSize, 4),                  // No entry point
+    };
+    for (size_t i = 0; i < sizeof(lists) / sizeof(lists[0]); i++) {
+        CAPTURE(i);
+        const std::string payload = lists[i] + "data";
+        const UByteArray image =
+            imageWithControllerFirmware(aligned(cbfsFile(CBFS_FILE_PAYLOAD, "payload", payload)));
+        TreeModel model;
+        FfsParser parser(&model);
+        REQUIRE(parser.parse(image) == U_SUCCESS);
+        CHECK(ParserInvariants(&model).verify(image).empty());
+        CHECK(countItems(model, Types::CbfsPayloadSegment) == 0);
+        CHECK(model.body(firstItem(model, Types::CbfsFile)) == toBytes(payload));
+    }
+}
+
+TEST_CASE("A CBFS file whose data can't be unpacked is an error, and one that unpacks to too much stays packed")
+{
+    const std::string packed =
+        attribute(CBFS_ATTRIBUTE_COMPRESSION, number(CBFS_COMPRESSION_LZMA) + number(0x1004));
+    std::string large = compressedFixedFile();
+    put(large, 5, 100 << 20, 8); // More than 16 times the size of the image, and less than a stream may give
+    const std::string files = aligned(cbfsFile(CBFS_FILE_RAW, "damaged", std::string(0x40, '\x11'), packed))
+        + aligned(cbfsFile(CBFS_FILE_RAW, "large", large, packed))
+        + aligned(cbfsFile(CBFS_FILE_RAW, "large too", large, packed));
+    const UByteArray image = imageWithControllerFirmware(files);
+    TreeModel model;
+    FfsParser parser(&model);
+    REQUIRE(parser.parse(image) == U_SUCCESS);
+    CHECK(ParserInvariants(&model).verify(image).empty());
+    const UModelIndex index = firstItem(model, Types::CbfsFileSystem);
+    REQUIRE(model.rowCount(index) == 3);
+    CHECK(countMessages(parser, "CBFS file can't be unpacked", model.index(0, 0, index)) == 1);
+    // One message for all of them
+    CHECK(countMessages(parser, "Packed data unpacks to too much", model.index(1, 0, index)) == 1);
+    CHECK(countMessages(parser, "Packed data unpacks to too much", model.index(2, 0, index)) == 0);
+    for (int i = 0; i < 3; i++)
+        CHECK_FALSE(model.compressed(model.index(i, 0, index)));
 }
 
 TEST_CASE("A SEC core in a CBFS file is that of an FSP, so the image needs no volume top file")

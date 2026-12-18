@@ -27,6 +27,7 @@ struct RawAreaSearch;
 namespace CbfsMessages {
 enum CbfsMessage {
     FileHashInvalid = MessageFormats::Cbfs + 1,
+    UnpackFailed = MessageFormats::Cbfs + 2,
 };
 }
 
@@ -125,6 +126,31 @@ typedef struct CBFS_STAGE_ATTRIBUTE_ {
     UINT8 EntryOffset[4]; // From the load address
     UINT8 MemorySize[4];
 } CBFS_STAGE_ATTRIBUTE;
+
+// In front of the data of an old stage. Its numbers have their lowest byte first
+typedef struct CBFS_OLD_STAGE_HEADER_ {
+    LE_UINT32 Compression;
+    LE_UINT64 EntryPoint;
+    LE_UINT64 LoadAddress;
+    LE_UINT32 DataSize;
+    LE_UINT32 MemorySize;
+} CBFS_OLD_STAGE_HEADER;
+
+// The data of a payload start with the list of its segments, which the one with the entry point ends
+typedef struct CBFS_PAYLOAD_SEGMENT_ {
+    UINT8 Type[4];
+    UINT8 Compression[4];
+    UINT8 DataOffset[4]; // From the start of the list
+    UINT8 AddressHigh[4];
+    UINT8 AddressLow[4];
+    UINT8 DataSize[4];
+    UINT8 MemorySize[4];
+} CBFS_PAYLOAD_SEGMENT;
+
+#define CBFS_SEGMENT_CODE  0x434F4445UL // CODE
+#define CBFS_SEGMENT_DATA  0x44415441UL // DATA
+#define CBFS_SEGMENT_BSS   0x42535320UL // BSS, memory without data
+#define CBFS_SEGMENT_ENTRY 0x454E5452UL // ENTR
 
 // Restore previous packing rules
 #pragma pack(pop)

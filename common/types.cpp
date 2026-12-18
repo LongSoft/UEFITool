@@ -176,6 +176,7 @@ UString itemTypeToUString(const UINT8 type)
         case Types::CorebootFlashMapArea:       return UString("Flash map area");
         case Types::CbfsFileSystem:             return UString("CBFS");
         case Types::CbfsFile:                   return UString("CBFS file");
+        case Types::CbfsPayloadSegment:         return UString("CBFS payload segment");
         case Types::ImageDescriptor:            return UString("Firmware image descriptor");
         case Types::FmpPayload:                 return UString("FMP payload");
         case Types::AsusBackupStore:            return UString("ASUS backup store");
@@ -256,6 +257,12 @@ UString itemSubtypeToUString(const UINT8 type, const UINT8 subtype)
         case Types::Region:  return regionTypeToUString(subtype);
         case Types::File:    return fileTypeToUString(subtype);
         case Types::CbfsFile: return cbfsFileSubtypeToUString(subtype);
+        case Types::CbfsPayloadSegment:
+            if (subtype == Subtypes::CodeCbfsPayloadSegment)
+                return UString("Code");
+            if (subtype == Subtypes::DataCbfsPayloadSegment)
+                return UString("Data");
+            break;
         case Types::Section: return sectionTypeToUString(subtype);
         case Types::NvarEntry:
             if (subtype == Subtypes::InvalidNvarEntry)

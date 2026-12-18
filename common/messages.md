@@ -108,6 +108,7 @@ The GUI shows the level and the number, and a double click leads to the item.
 | RAW-004 | error | AMD microcode header parsing failed with error ... |  |
 | RAW-005 | error | BPDT store parsing failed with error ... |  |
 | RAW-007 | warning | Too many blocks of packed vendor data, the rest isn't searched |  |
+| RAW-008 | warning | Packed data unpacks to too much, the rest isn't searched |  |
 
 ## BRUTE: the brute-force search
 

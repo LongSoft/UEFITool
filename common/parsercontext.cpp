@@ -98,6 +98,17 @@ bool ParserContext::mayUnpack(const UModelIndex & index)
     return allowed;
 }
 
+bool ParserContext::mayUnpack(const UModelIndex & index, const UINT64 unpackedSize)
+{
+    if (takeHashingBudget(unpackedSize))
+        return true;
+    if (!unpackingStopped)
+        msgWarning(RawAreaMessages::TooMuchUnpackedData,
+                   UString("Packed data unpacks to too much, the rest isn't searched"), index);
+    unpackingStopped = true;
+    return false;
+}
+
 void ParserContext::setUnpackedData(const UModelIndex & index, const UByteArray & unpacked)
 {
     model->setUncompressedData(index, unpacked);
