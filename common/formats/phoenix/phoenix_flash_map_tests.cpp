@@ -118,7 +118,7 @@ TEST_CASE("A map takes as many entries as fit in 4 KB")
         TreeModel model;
         FfsParser parser(&model);
         REQUIRE(parser.parse(toBytes(nvramVolume(flashMap(entries, count)))) == U_SUCCESS);
-        CHECK(countItems(model, Types::PhoenixFlashMapStore) == (count <= PHOENIX_FLASH_MAP_MAX_ENTRIES));
+        CHECK(countItems(model, Types::PhoenixFlashMapStore) == (int)(count <= PHOENIX_FLASH_MAP_MAX_ENTRIES));
         CHECK(parser.getMessages().empty());
     }
 }
@@ -134,7 +134,7 @@ TEST_CASE("A map whose entries run past its volume is no item, and has a message
         TreeModel model;
         FfsParser parser(&model);
         REQUIRE(parser.parse(toBytes(volume)) == U_SUCCESS);
-        CHECK(countItems(model, Types::PhoenixFlashMapStore) == !isCut);
+        CHECK(countItems(model, Types::PhoenixFlashMapStore) == (int)!isCut);
         const std::string text = " can't be parsed: its 2 entries are larger than the rest of the volume";
         CHECK(messageCount(parser, text) == (size_t)isCut);
         if (isCut)

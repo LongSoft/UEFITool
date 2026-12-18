@@ -252,7 +252,7 @@ TEST_CASE("A map whose sizes contradict each other is no item")
         TreeModel model;
         FfsParser parser(&model);
         REQUIRE(parser.parse(image) == U_SUCCESS);
-        CHECK(countItems(model, Types::InsydeFlashDeviceMapStore) == cases[i].isMap);
+        CHECK(countItems(model, Types::InsydeFlashDeviceMapStore) == (int)cases[i].isMap);
         CHECK(parser.getMessages().empty());
         CHECK(ParserInvariants(&model).verify(image).empty());
     }
@@ -270,7 +270,7 @@ TEST_CASE("The entries of a map lie behind its header and in the map, whatever t
         FfsParser parser(&model);
         REQUIRE(parser.parse(imageWith(map)) == U_SUCCESS);
         const bool isMap = i == 1 || i == 2;
-        CHECK(countItems(model, Types::InsydeFlashDeviceMapStore) == isMap);
+        CHECK(countItems(model, Types::InsydeFlashDeviceMapStore) == (int)isMap);
         if (isMap)
             CHECK(model.headerSize(firstItem(model, Types::InsydeFlashDeviceMapStore)) == dataOffsets[i]);
     }

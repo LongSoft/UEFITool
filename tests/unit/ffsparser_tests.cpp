@@ -1851,7 +1851,7 @@ TEST_CASE("A Boot Guard manifest stays with its file outside a volume, which the
         parser.setBruteForce(bruteForce);
         REQUIRE(parser.parse(image) == U_SUCCESS);
         CHECK(countItems(model, Types::File) == countItems(normalModel, Types::File) + (valid && bruteForce));
-        REQUIRE(countItems(model, Types::BootGuardKeyManifest) == (!valid || bruteForce));
+        REQUIRE(countItems(model, Types::BootGuardKeyManifest) == (int)(!valid || bruteForce));
         if (valid && bruteForce) {
             const UModelIndex found = firstItem(model, Types::BootGuardKeyManifest).parent();
             CHECK(model.type(found) == Types::File);

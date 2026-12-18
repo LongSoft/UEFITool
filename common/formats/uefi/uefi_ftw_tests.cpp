@@ -188,7 +188,7 @@ TEST_CASE("A store begins with the GUID of its volume or of a working block")
         TreeModel model;
         FfsParser parser(&model);
         REQUIRE(parser.parse(image) == U_SUCCESS);
-        CHECK(countItems(model, Types::FtwStore) == cases[i].isStore);
+        CHECK(countItems(model, Types::FtwStore) == (int)cases[i].isStore);
         CHECK(parser.getMessages().empty());
         if (!cases[i].isStore)
             continue;
@@ -223,7 +223,7 @@ TEST_CASE("The size of the queue tells whether it has 4 or 8 bytes")
         FfsParser parser(&model);
         const std::string header = ftwStoreHeader(0x100 + sizeInUnit, queueSizeBytes);
         REQUIRE(parser.parse(toBytes(nvramVolume(header))) == U_SUCCESS);
-        CHECK(countItems(model, Types::FtwStore) == isKnown);
+        CHECK(countItems(model, Types::FtwStore) == (int)isKnown);
         const std::string text = "Can not determine FTW store size for candidate at offset 100h";
         CHECK(messageCount(parser, text) == (size_t)!isKnown);
         if (!isKnown) {
@@ -264,7 +264,7 @@ TEST_CASE("A store needs its whole header, and can consist of it alone")
             TreeModel model;
             FfsParser parser(&model);
             REQUIRE(parser.parse(image) == U_SUCCESS);
-            CHECK(countItems(model, Types::FtwStore) == (missing == 0));
+            CHECK(countItems(model, Types::FtwStore) == (int)(missing == 0));
             CHECK(ParserInvariants(&model).verify(image).empty());
         }
     }

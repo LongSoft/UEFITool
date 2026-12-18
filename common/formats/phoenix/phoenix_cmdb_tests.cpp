@@ -82,7 +82,7 @@ TEST_CASE("A store cut short by the end of its volume is no item")
         TreeModel model;
         FfsParser parser(&model);
         REQUIRE(parser.parse(toBytes(volume)) == U_SUCCESS);
-        CHECK(countItems(model, Types::CmdbStore) == !isCut);
+        CHECK(countItems(model, Types::CmdbStore) == (int)!isCut);
         CHECK(parser.getMessages().empty());
     }
 }

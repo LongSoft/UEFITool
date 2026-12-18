@@ -129,7 +129,7 @@ TEST_CASE("A store too small for its header is none, and has a message in an NVR
             FfsParser parser(&model);
             REQUIRE(parser.parse(image) == U_SUCCESS);
             const bool isStore = size == 0x51;
-            CHECK(countItems(model, Types::FdcStore) == isStore);
+            CHECK(countItems(model, Types::FdcStore) == (int)isStore);
             const std::string text =
                 "Insyde FDC store candidate at offset 100h can't be parsed: its size 50h is too small";
             CHECK(messageCount(parser, "Insyde FDC store") == (size_t)(isInVolume && !isStore));

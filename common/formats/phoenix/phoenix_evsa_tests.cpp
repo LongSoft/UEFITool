@@ -196,7 +196,7 @@ TEST_CASE("A variable without its GUID or its name in the store is invalid, and 
         CHECK(model.text(data).isEmpty());
         CHECK_FALSE(holds(model, data, "\nGUID: "));
         CHECK(holds(model, data, "\nVariable ID: 0202h\nGUID ID: 0101h\n"));
-        CHECK(parser.getMessages().size() == (cases[i].message != NULL));
+        CHECK(parser.getMessages().size() == (size_t)(cases[i].message != NULL));
         if (cases[i].message != NULL) {
             CHECK(str(parser.getMessages()[0].text) == cases[i].message);
             CHECK(parser.getMessages()[0].level == MessageLevels::Error);

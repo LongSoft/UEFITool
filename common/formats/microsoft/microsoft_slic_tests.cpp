@@ -132,7 +132,7 @@ TEST_CASE("A public key and a marker cut short by the end of their volume are no
         TreeModel model;
         FfsParser parser(&model);
         REQUIRE(parser.parse(toBytes(volume)) == U_SUCCESS);
-        CHECK(countItems(model, Types::SlicData) == !isCut);
+        CHECK(countItems(model, Types::SlicData) == (int)!isCut);
     }
 }
 
