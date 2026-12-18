@@ -16,13 +16,17 @@
 HexViewDialog::HexViewDialog(QWidget* parent)
     : QDialog(parent, Qt::WindowTitleHint | Qt::WindowSystemMenuHint | Qt::WindowCloseButtonHint),
       ui(new Ui::HexViewDialog),
-      hexView(NULL)
+      hexView(NULL),
+      searchBar(NULL)
 {
     // Create UI
     ui->setupUi(this);
     hexView = new QHexView(this);
     hexView->setReadOnly(true);
+    searchBar = new HexSearchBar(hexView, this);
+    ui->layout->addWidget(searchBar);
     ui->layout->addWidget(hexView);
+    hexView->setFocus();
 }
 
 HexViewDialog::~HexViewDialog()

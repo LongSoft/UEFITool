@@ -13,6 +13,7 @@ macx: QMAKE_MACOSX_DEPLOYMENT_TARGET = 11.0
 
 HEADERS += uefitool.h \
  searchdialog.h \
+ hexsearchbar.h \
  hexviewdialog.h \
  gotobasedialog.h \
  gotoaddressdialog.h \
@@ -215,6 +216,7 @@ HEADERS += uefitool.h \
 SOURCES += uefitool_main.cpp \
  uefitool.cpp \
  searchdialog.cpp \
+ hexsearchbar.cpp \
  hexviewdialog.cpp \
  hexlineedit.cpp \
  ffsfinder.cpp \

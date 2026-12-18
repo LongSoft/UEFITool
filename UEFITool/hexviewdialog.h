@@ -17,6 +17,7 @@
 #include <QDialog>
 #include <QHexView/qhexview.h>
 #include "../common/treemodel.h"
+#include "hexsearchbar.h"
 #include "ui_hexviewdialog.h"
 
 class HexViewDialog : public QDialog {
@@ -34,6 +35,7 @@ public:
 
 private:
     QHexView* hexView;
+    HexSearchBar* searchBar;
 };
 
 #endif // HEXVIEWDIALOG_H
