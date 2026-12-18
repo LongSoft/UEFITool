@@ -399,7 +399,7 @@ USTATUS parseBpdtRegion(ParserContext & context, const UByteArray & region, cons
         info.hex("Type", entry.Type);
         bpdtEntryFlags(info, entry);
         const UModelIndex partitionIndex =
-            model->addItem(localOffset + entry.Offset, Types::BpdtPartition, 0, name, name, info.lines(),
+            model->addItem(localOffset + entry.Offset, Types::BpdtPartition, 0, name, UString(), info.lines(),
                            UByteArray(), partition, UByteArray(), Fixed, parent);
         if (entry.Type == BPDT_ENTRY_TYPE_FTPR)
             meVersion = getMeVersionFromPartition(partition);

@@ -12,7 +12,7 @@ partitions hold a [code partition directory](intel_cpd.md).
 |-----------|---------|----------|
 | `BpdtStore` | | BPDT store, "BPDT partition table", or "BPDT region" for one found in a raw area |
 | `BpdtEntry` | | BPDT entry, named by its type |
-| `BpdtPartition` | | BPDT partition, named by its type, with the name as Text |
+| `BpdtPartition` | | BPDT partition, named by its type; the Text is the instance ID of a PCOD or DCOD partition |
 
 ## Where it is
 
@@ -36,10 +36,10 @@ BPDT partition table      BPDT store
   ROM Boot Extensions     BPDT entry
   PMC                     BPDT entry
 Padding                   Padding         Empty (FFh)
-ROM Boot Extensions       BPDT partition             ROM Boot Extensions
+ROM Boot Extensions       BPDT partition
   CPD partition table     CPD store
   ...
-PMC                       BPDT partition             PMC
+PMC                       BPDT partition
 ```
 
 The info of the table and of an entry:

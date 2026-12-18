@@ -30,7 +30,7 @@ namespace {
 
 TEST_SUITE_BEGIN("intel_bpdt");
 
-TEST_CASE("The instance ID of a PCOD or DCOD partition of a BPDT is its Text, others repeat their name there")
+TEST_CASE("The instance ID of a PCOD or DCOD partition of a BPDT is its Text, others have none")
 {
     const struct {
         UINT32 type;
@@ -40,7 +40,7 @@ TEST_CASE("The instance ID of a PCOD or DCOD partition of a BPDT is its Text, ot
     } cases[] = {
         { BPDT_ENTRY_TYPE_PCOD, "PCOD", "PCOD", "Instance 8102h" },
         { BPDT_ENTRY_TYPE_DCOD, "DCOD", "DCOD", "Instance 8102h" },
-        { BPDT_ENTRY_TYPE_NFTP, "NFTP", "Main", "Main" },
+        { BPDT_ENTRY_TYPE_NFTP, "NFTP", "Main", "" },
     };
     for (size_t i = 0; i < sizeof(cases) / sizeof(cases[0]); i++) {
         CAPTURE(i);
