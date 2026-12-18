@@ -259,6 +259,9 @@ enum ItemTypes {
     // The table with the hashes of the volumes in Dell images, and those of one volume
     DellVolumeHashTable,
     DellVolumeHashTableEntry,
+    // The table with the hashes of the flash in HP images, and one range of it
+    HpHashTable,
+    HpHashTableEntry,
 };
 }
 

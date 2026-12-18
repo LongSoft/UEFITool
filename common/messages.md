@@ -299,6 +299,7 @@ The GUI shows the level and the number, and a double click leads to the item.
 | HP-005 | error | No volume has the hash that the HP $FVMNSIG page signs |
 | HP-006 | error | Signature of the HP boot block ... is invalid |
 | HP-007 | error | Checksum of the HP version block is invalid |
+| HP-008 | error | HP flash hash table has an invalid hash of the range at ... |
 
 ## CTRL: firmware of controllers
 

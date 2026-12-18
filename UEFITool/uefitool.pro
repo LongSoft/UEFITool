@@ -90,6 +90,7 @@ HEADERS += uefitool.h \
  ../common/formats/hp/hp_controller_firmware.h \
  ../common/formats/hp/hp_copy_table.h \
  ../common/formats/hp/hp_flash_log.h \
+ ../common/formats/hp/hp_hash_table.h \
  ../common/formats/hp/hp_range_table.h \
  ../common/formats/hp/hp_rom_layout.h \
  ../common/formats/hp/hp_signature.h \
@@ -280,6 +281,7 @@ SOURCES += uefitool_main.cpp \
  ../common/formats/hp/hp_controller_firmware.cpp \
  ../common/formats/hp/hp_copy_table.cpp \
  ../common/formats/hp/hp_flash_log.cpp \
+ ../common/formats/hp/hp_hash_table.cpp \
  ../common/formats/hp/hp_range_table.cpp \
  ../common/formats/hp/hp_rom_layout.cpp \
  ../common/formats/hp/hp_signature.cpp \

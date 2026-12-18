@@ -1,0 +1,174 @@
+/* hp_hash_table.cpp
+
+ Copyright (c) 2026, Nikolaj Schlej. All rights reserved.
+ This program and the accompanying materials
+ are licensed and made available under the terms and conditions of the BSD License
+ which accompanies this distribution.  The full text of the license may be found at
+ http://opensource.org/licenses/bsd-license.php
+
+ THE PROGRAM IS DISTRIBUTED UNDER THE BSD LICENSE ON AN "AS IS" BASIS,
+ WITHOUT WARRANTIES OR REPRESENTATIONS OF ANY KIND, EITHER EXPRESS OR IMPLIED.
+
+ The parser of HP's tables of flash hashes, called through the table of formats.
+ */
+
+#include "hp_hash_table.h"
+
+#include <cstring>
+#include <string>
+#include <vector>
+
+#include "../../bytereader.h"
+#include "../../iteminfo.h"
+#include "../../messages.h"
+#include "../../parsercontext.h"
+#include "../../types.h"
+#include "../../utility.h"
+#include "../formats.h"
+
+// {97E43FB7-2EB9-6E41-8326-45AD0D270091}
+static const UByteArray firstRangeGuid("\xB7\x3F\xE4\x97\xB9\x2E\x41\x6E\x83\x26\x45\xAD\x0D\x27\x00\x91",
+                                       sizeof(EFI_GUID));
+
+UINT32 hpHashTableSize(RawAreaSearch & search, const UINT32 offset)
+{
+    const ByteReader & reader = search.reader;
+    HP_HASH_TABLE_HEADER header;
+    HP_HASH_TABLE_ENTRY entry;
+    if (!reader.read(offset, header) || !reader.read((UINT64)offset + sizeof(header), entry))
+        return 0;
+    const bool isHeader = header.Reserved == 0 && header.Version == HP_HASH_TABLE_VERSION && header.Reserved2 == 0;
+    if (!isHeader || memcmp(&entry.Guid, firstRangeGuid.constData(), sizeof(entry.Guid)) != 0)
+        return 0;
+    UINT32 size = sizeof(header);
+    for (UINT32 i = 0; i < HP_HASH_TABLE_MAX_ENTRIES; i++) {
+        if (!reader.read((UINT64)offset + size, entry) || entry.Used != HP_HASH_TABLE_ENTRY_USED)
+            break;
+        size += sizeof(entry);
+    }
+    return size == sizeof(header) ? 0 : size;
+}
+
+static bool isAddress(const HP_HASH_TABLE_ENTRY & entry)
+{
+    return entry.Address >= HP_HASH_TABLE_MIN_ADDRESS;
+}
+
+static ItemInfo entryInfo(const HP_HASH_TABLE_ENTRY & entry)
+{
+    const char* const label = isAddress(entry) ? "Range address" : "Range flash offset";
+    ItemInfo info;
+    info.hex(label, entry.Address, 8);
+    info.size("Range size", entry.Size);
+    info.text("Range GUID", guidToUString(entry.Guid, false));
+    return info;
+}
+
+USTATUS parseHpHashTable(ParserContext & context, const UByteArray & data, const UINT32 localOffset,
+                         const UModelIndex & parent)
+{
+    TreeModel* model = context.model;
+    const UINT32 headerSize = sizeof(HP_HASH_TABLE_HEADER);
+    const UINT32 entrySize = sizeof(HP_HASH_TABLE_ENTRY);
+    const UByteArray body = data.mid((int)headerSize);
+    const ByteReader reader(body);
+    const UINT32 count = (UINT32)body.size() / entrySize;
+    ItemInfo info;
+    info.number("Range count", count);
+    const ItemFixedState fixed = fixedStateInRawArea(model, parent);
+    const UModelIndex index =
+        model->addItem(localOffset, Types::HpHashTable, 0, UString("HP flash hash table"), UString(),
+                       info.toString(), data.left((int)headerSize), body, UByteArray(), fixed, parent);
+    for (UINT32 i = 0; i < count; i++) {
+        HP_HASH_TABLE_ENTRY entry;
+        if (!reader.read((UINT64)i * entrySize, entry))
+            return U_INVALID_PARAMETER;
+        model->addItem(headerSize + i * entrySize, Types::HpHashTableEntry, 0, UString("Flash range"),
+                       guidToUString(entry.Guid, false), entryInfo(entry).toString(), UByteArray(),
+                       body.mid((int)(i * entrySize), (int)entrySize), UByteArray(), fixed, index);
+    }
+    if (model->inImage(index))
+        context.verifyLater(ItemLists::HpHashTables, index);
+    return U_SUCCESS;
+}
+
+// What a range is as bytes of the opened image. One given by its offset in the flash is where it should be only if
+// the image starts where the flash does, as that of an AMD machine has to
+struct PlacedRange {
+    UINT64 offset;
+    bool certain;
+};
+
+static PlacedRange placeRange(const ParserContext & context, const UModelIndex & table,
+                              const HP_HASH_TABLE_ENTRY & entry)
+{
+    if (!isAddress(entry)) {
+        const PlacedRange range = { entry.Address,
+                                    context.addressEncoding(table) == ReferenceEncodings::AmdPhysicalAddress };
+        return range;
+    }
+    // An address in front of the image wraps around, and any address does when the place of the image isn't known,
+    // so the range doesn't fit into the image
+    const PlacedRange range = { (UINT64)entry.Address - context.imageState.addressDiff, true };
+    return range;
+}
+
+static ItemInfo verifyEntry(ParserContext & context, const UModelIndex & table, const UModelIndex & item,
+                            const HP_HASH_TABLE_ENTRY & entry)
+{
+    const char* const label = "Hash";
+    const PlacedRange range = placeRange(context, table, entry);
+    ItemInfo info;
+    if (entry.Size == 0 || !ByteReader(context.openedImage).fits(range.offset, entry.Size)) {
+        info.notVerified(label, "the image doesn't hold the range");
+        return info;
+    }
+    if (!context.takeHashingBudget(entry.Size)) {
+        info.notVerified(label, "there is too much to hash");
+        return info;
+    }
+    const UByteArray data = context.openedImage.mid((int)range.offset, (int)entry.Size);
+    const UByteArray stored(reinterpret_cast<const char*>(entry.Hash), sizeof(entry.Hash));
+    const bool valid = hashOf(TCG_HASH_ALGORITHM_ID_SHA512, data) == stored;
+    if (!valid && !range.certain) {
+        info.notVerified(label, "the image may not start where the flash does");
+        return info;
+    }
+    info.result(label, valid);
+    if (!valid)
+        context.msgError(
+            HpMessages::HashTableHashInvalid,
+            usprintf("HP flash hash table has an invalid hash of the range at %Xh", (UINT32)range.offset), item);
+    context.integrityGroups++;
+    context.addIntegrity(table, IntegrityMechanisms::HpHashTable, TCG_HASH_ALGORITHM_ID_SHA512,
+                         integrityResultOf(valid), context.integrityGroups, (UINT32)range.offset, entry.Size);
+    return info;
+}
+
+static void verifyTable(ParserContext & context, const UModelIndex & table)
+{
+    TreeModel* model = context.model;
+    const UByteArray body = model->body(table);
+    const ByteReader reader(body);
+    context.securityInfo += usprintf("HP flash hash table found at base %Xh\n", model->base(table));
+    for (int i = 0; i < model->rowCount(table); i++) {
+        HP_HASH_TABLE_ENTRY entry;
+        if (!reader.read((UINT64)i * sizeof(entry), entry))
+            return;
+        const UModelIndex item = model->index(i, 0, table);
+        const ItemInfo result = verifyEntry(context, table, item, entry);
+        model->addInfoLine(item, result.toString());
+        const std::string hash(reinterpret_cast<const char*>(entry.Hash), sizeof(entry.Hash));
+        ItemInfo info = entryInfo(entry);
+        info.add(result);
+        context.securityInfo += info.toString() + UString("SHA-512 hash:") + hexBytes(hash, true) + UString("\n");
+    }
+    context.securityInfo += UString("\n");
+}
+
+void verifyHpHashTables(ParserContext & context)
+{
+    const std::vector<UModelIndex> & tables = context.itemsToVerify[ItemLists::HpHashTables];
+    for (size_t i = 0; i < tables.size() && i < MAX_VERIFIED_ITEMS; i++)
+        verifyTable(context, tables[i]);
+}

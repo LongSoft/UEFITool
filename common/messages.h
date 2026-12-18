@@ -454,6 +454,7 @@ enum HpMessage {
     SignaturePageHashUnknown = MessageFormats::Hp + 5,
     BootBlockSignatureInvalid = MessageFormats::Hp + 6,
     VersionBlockChecksumInvalid = MessageFormats::Hp + 7,
+    HashTableHashInvalid = MessageFormats::Hp + 8,
 };
 }
 

@@ -100,6 +100,7 @@ enum {
     HpSignaturePages,
     HpBootBlocks,
     HpCopyTables,
+    HpHashTables,
     HpRangeTables,
     InsydeStoredHashes,
     IntelFspManifests,

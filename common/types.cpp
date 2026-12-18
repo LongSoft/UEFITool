@@ -182,6 +182,8 @@ UString itemTypeToUString(const UINT8 type)
         case Types::Sound:                      return UString("Sound");
         case Types::DellVolumeHashTable:        return UString("Dell volume hash table");
         case Types::DellVolumeHashTableEntry:   return UString("Dell volume hash table entry");
+        case Types::HpHashTable:                return UString("HP flash hash table");
+        case Types::HpHashTableEntry:           return UString("HP flash hash table entry");
         case Types::ImageDescriptor:            return UString("Firmware image descriptor");
         case Types::FmpPayload:                 return UString("FMP payload");
         case Types::AsusBackupStore:            return UString("ASUS backup store");

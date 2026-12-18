@@ -23,6 +23,7 @@
 #include "bytereader.h"
 #include "formats/ami/ami_hash_file.h"
 #include "formats/controllers/microchip_manifest.h"
+#include "formats/hp/hp_hash_table.h"
 #include "formats/hp/hp_range_table.h"
 #include "formats/intel/intel_pfr.h"
 #include "formats/phoenix/phoenix_hash_file.h"
@@ -330,6 +331,7 @@ USTATUS checkProtectedRanges(ParserContext & context, const UModelIndex & index)
         return U_INVALID_PARAMETER;
 
     verifyHpRangeTables(context);
+    verifyHpHashTables(context);
     verifyPfrRootKeys(context, index);
     verifyControllerManifests(context, index);
 

@@ -69,6 +69,7 @@ SET(COMMON_SOURCES
  formats/hp/hp_controller_firmware.cpp
  formats/hp/hp_copy_table.cpp
  formats/hp/hp_flash_log.cpp
+ formats/hp/hp_hash_table.cpp
  formats/hp/hp_range_table.cpp
  formats/hp/hp_rom_layout.cpp
  formats/hp/hp_signature.cpp

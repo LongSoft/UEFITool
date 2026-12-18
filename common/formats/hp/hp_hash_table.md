@@ -1,0 +1,79 @@
+# HP flash hash table
+
+The hashes of the parts of the flash, in newer HP machines. They cover the volumes that the hashes of Boot Guard
+or the signatures of the PSP leave out.
+
+- **Code:** `hp_hash_table.h` has the structures, `hp_hash_table.cpp` the parser, `hp_hash_table_tests.cpp` the tests.
+- **Items:** one item for the table and one for each of its ranges.
+
+| Item type | Subtype | Shown as |
+|-----------|---------|----------|
+| `HpHashTable` |  | HP flash hash table |
+| `HpHashTableEntry` |  | HP flash hash table entry |
+
+## Where it is
+
+At the start of a page of the flash, 4000h in front of its first range, the part with the volume the machine
+starts from.
+
+## Example
+
+```
+Name                  Type                        Text
+HP flash hash table   HP flash hash table
+  Flash range         HP flash hash table entry   97E43FB7-2EB9-6E41-8326-45AD0D270091
+  Flash range         HP flash hash table entry   67D581A8-B06C-EE4E-8435-2E72D33E45B5
+```
+
+The text is the GUID of the range. The info of an entry:
+
+```
+Range address: FFA1E000h
+Range size: 5E2000h (6168576)
+Range GUID: 97E43FB7-2EB9-6E41-8326-45AD0D270091
+Hash: valid
+```
+
+## Layout
+
+| Offset | What |
+|--------|------|
+| 0 | `HP_HASH_TABLE_HEADER` (12 bytes) |
+| 0Ch | `HP_HASH_TABLE_ENTRY` (100h bytes) for each range: address, size, SHA-512 hash, GUID |
+| behind the last one | zeros up to the end of the page |
+
+- **Address:** a value below 80000000h is the offset in the flash. In AMD images those are the parts of the PSP.
+- **GUID:** tells what a range is, and is the same for the same part in all machines.
+
+## How it is found
+
+By the GUID of the first range, 97E43FB7-2EB9-6E41-8326-45AD0D270091, as the table has no signature. The header
+has to fit too.
+
+## What is verified
+
+The hash of each range. One given by its offset in the flash is only certain in an AMD image, which starts where
+the flash does. Elsewhere a hash that doesn't match isn't called invalid.
+
+## Messages
+
+| Number | Meaning |
+|--------|---------|
+| HP-008 | the data of the range changed |
+
+## Decisions
+
+None.
+
+## Not done yet
+
+Nothing.
+
+## Not known
+
+- The flag in front of the GUID, and why the second field of the header is 4.
+- What protects the table itself. Two pages behind it is a table with signatures, whose layout isn't known.
+
+## For the image builder
+
+A change in a range needs a new hash in the table.

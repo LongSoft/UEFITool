@@ -215,6 +215,7 @@ ADD_EXECUTABLE(uefitool_unit_tests unit/unit_main.cpp unit/image_helpers.cpp
                ${COMMON}/formats/hp/hp_controller_firmware_tests.cpp
                ${COMMON}/formats/hp/hp_copy_table_tests.cpp
                ${COMMON}/formats/hp/hp_flash_log_tests.cpp
+               ${COMMON}/formats/hp/hp_hash_table_tests.cpp
                ${COMMON}/formats/hp/hp_range_table_tests.cpp
                ${COMMON}/formats/hp/hp_rom_layout_tests.cpp
                ${COMMON}/formats/hp/hp_signature_page_tests.cpp
