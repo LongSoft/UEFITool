@@ -114,6 +114,19 @@ TEST_CASE("The parts of ASUS controller firmware have a signature, a checksum or
         CHECK(hasMessage(parser, "ASUS controller firmware signature is invalid") == (i == 1));
         CHECK(hasMessage(parser, "ASUS controller firmware checksum is invalid") == (i == 4));
         CHECK((str(parser.getSecurityInfo()).find("RSA public key:") != std::string::npos) == (part == "KTLR"));
+        const std::string result = cases[i].damage < 0 ? "valid" : "invalid";
+        std::string protections;
+        if (part == "KTLR")
+            protections = "SHA-256 hash "
+                + result
+                + " 0h+1020h own 1028h+20h\nSHA-256 signature "
+                + result
+                + " 0h+1020h own 1020h+23Eh\n";
+        else if (part == "5911")
+            protections = "SHA-256 hash " + result + " 0h+1020h own 1020h+20h\n";
+        CHECK(ownProtections(model, item) == protections);
+        if (!protections.empty())
+            CHECK(model.coverage(item) == ItemCoverage::Full);
     }
 }
 

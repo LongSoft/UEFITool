@@ -95,6 +95,15 @@ TEST_CASE("A configuration of TI USB-C controllers is an item, and its hashes ar
                                      : "Configuration hash: valid\nBlock hash: valid")
               != std::string::npos);
         CHECK(hasMessage(parser, "TI USB-C controller configuration hash is invalid") == (i != 0));
+        const std::string result = i == 1 ? "invalid" : "valid";
+        const std::string blockResult = i == 0 ? "valid" : "invalid";
+        CHECK(ownProtections(model, item)
+              == "SHA-256 hash "
+                  + result
+                  + " 30h+7DCh own 10h+20h\nSHA-256 hash "
+                  + blockResult
+                  + " 0h+80Ch own 80Ch+20h\n");
+        CHECK(model.coverage(item) == ItemCoverage::Full);
     }
 }
 
@@ -138,6 +147,11 @@ TEST_CASE("TI USB-C controller firmware in blocks is one item up to its configur
         CHECK((info.find("Firmware hash: valid\n") != std::string::npos) == (i == 0));
         CHECK(hasMessage(parser, "TI USB-C controller firmware header hash is invalid") == (i == 2));
         CHECK(model.rowCount(item) == 0);
+        std::string protections = i == 2 ? "SHA-256 hash invalid" : "SHA-256 hash valid";
+        protections += " 2Ch+7E0h own Ch+20h\nSHA-256 hash valid F48h+7DCh own F28h+20h\n";
+        if (i == 0)
+            protections += "SHA-256 hash valid 0h+1724h own 1724h+20h\n";
+        CHECK(ownProtections(model, item) == protections);
     }
 }
 

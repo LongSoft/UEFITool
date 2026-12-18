@@ -239,6 +239,9 @@ std::vector<PIN_RECORD> pinsOf(const TreeModel & model, const UModelIndex & inde
 size_t countPins(const TreeModel & model, const UModelIndex & index = UModelIndex());
 std::vector<REFERENCE_RECORD> referencesOf(const TreeModel & model, const UModelIndex & index);
 std::vector<INTEGRITY_RECORD> integrityOf(const TreeModel & model, const UModelIndex & index);
+// What the hashes and signatures in an item cover and where they lie themselves, by offsets in the item, such as
+// "SHA-256 hash valid 0h+44h own 44h+20h", one per line
+std::string ownProtections(const TreeModel & model, const UModelIndex & item);
 // Those of one mechanism
 std::vector<INTEGRITY_RECORD> integrityOf(const TreeModel & model, const UModelIndex & index,
                                           const UINT8 mechanism);

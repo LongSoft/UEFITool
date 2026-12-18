@@ -20,6 +20,7 @@
 #include "../../bytereader.h"
 #include "../../messages.h"
 #include "../../parsercontext.h"
+#include "../../records.h"
 #include "../../types.h"
 #include "../../utility.h"
 #include "../ami/ami_capsule_header.h"
@@ -144,6 +145,15 @@ static void verifySignature(ParserContext & context, const UModelIndex & index,
     const UByteArray data = context.model->body(index).left(MSI_ENE_SIGNED_SIZE);
     std::string key = keyOfSignature(keys, signature, data);
     const bool valid = !key.empty();
+    // Neither the bytes between the signed ones and the signature nor the image's key are covered
+    ItemProtection protection = { IntegrityMechanisms::ControllerSignature,
+                                  TCG_HASH_ALGORITHM_ID_SHA256,
+                                  integrityResultOf(valid),
+                                  { 0, (UINT32)data.size() },
+                                  { (UINT32)context.model->body(index).size(), (UINT32)signature.size() } };
+    if (keys.empty())
+        protection.result = IntegrityResults::NotVerified;
+    context.addOwnProtection(index, protection);
     ItemInfo info;
     UString & security = context.securityInfo;
     security += context.model->name(index) + usprintf(" found at base %Xh\n", context.model->base(index));

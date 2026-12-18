@@ -60,6 +60,9 @@ TEST_CASE("SMSC controller firmware is an item, and the signature of its payload
         CHECK(security.find("RSA public key:\n6BFF67032A6B05BC") != std::string::npos);
         CHECK(security.find(check) != std::string::npos);
         CHECK(hasMessage(parser, "SMSC controller firmware signature is invalid") == changed);
+        const char* result = changed ? "invalid" : "valid";
+        CHECK(ownProtections(model, item)
+              == std::string("SHA-256 signature ") + result + " 240h+80h own 2C0h+100h\n");
         CHECK(ParserInvariants(&model).verify(image).empty());
     }
 }

@@ -20,6 +20,7 @@
 #include "../../crypto/lms.h"
 #include "../../messages.h"
 #include "../../parsercontext.h"
+#include "../../records.h"
 #include "../../types.h"
 #include "../../utility.h"
 #include "../controllers/controller_firmware.h"
@@ -325,6 +326,13 @@ static HpHssSignature verifyHpHssSignature(const UByteArray & firmware, const UI
     return result;
 }
 
+static UINT8 hssResult(const HpHssSignature & signature)
+{
+    if (!signature.verified)
+        return IntegrityResults::NotVerified;
+    return integrityResultOf(signature.key != 0);
+}
+
 static void addHssResult(ControllerFirmwareInfo & item, const HpHssSignature & signature, const char* label,
                          const char* signedLabel)
 {
@@ -354,6 +362,12 @@ static void verifyHssSignatures(const UByteArray & firmware, const HpControllerL
                                                      firmware.left(HP_CONTROLLER_HSS_KEYS_SIGNATURE));
     const HpHssSignature code =
         verifyHpHssSignature(firmware, HP_CONTROLLER_HSS_CODE_SIGNATURE, firmware.mid((int)layout.tableOffset));
+    const ItemRange keysCovered = { 0, HP_CONTROLLER_HSS_KEYS_SIGNATURE };
+    const ItemRange keysOwn = { HP_CONTROLLER_HSS_KEYS_SIGNATURE, HP_CONTROLLER_HSS_SIGNATURE_SIZE };
+    const ItemRange codeCovered = { layout.tableOffset, (UINT32)firmware.size() - layout.tableOffset };
+    const ItemRange codeOwn = { HP_CONTROLLER_HSS_CODE_SIGNATURE, HP_CONTROLLER_HSS_SIGNATURE_SIZE };
+    item.addSignature(TCG_HASH_ALGORITHM_ID_SHA512, hssResult(keys), keysCovered, keysOwn);
+    item.addSignature(TCG_HASH_ALGORITHM_ID_SHA512, hssResult(code), codeCovered, codeOwn);
     addHssResult(item, keys, "HSS signature of the keys", "Keys signed with");
     addHssResult(item, code, "HSS signature of the code", "Code signed with");
     if (keys.verified && keys.key == 0)
@@ -383,6 +397,12 @@ USTATUS parseHpControllerFirmware(ParserContext & context, const UByteArray & da
     const bool valid = controllerSignatureValid(item.publicKey, signature, data.mid(layout.signedOffset));
     item.addKey("RSA public key", item.publicKey);
     item.addKey("RSA signature", signature);
+    // Nothing covers the type in front of the key
+    const bool isRsa2048 = layout.keySize == RSA_2048_KEY_SIZE;
+    const UINT16 algorithm = isRsa2048 ? TCG_HASH_ALGORITHM_ID_SHA256 : TCG_HASH_ALGORITHM_ID_SHA384;
+    const ItemRange covered = { layout.signedOffset, (UINT32)data.size() - layout.signedOffset };
+    const ItemRange own = { layout.keyOffset, layout.signedOffset - layout.keyOffset };
+    item.addSignature(algorithm, integrityResultOf(valid), covered, own);
     item.results.result("Signature", valid);
     if (!valid)
         item.addError(ControllerMessages::HpSignatureInvalid, "signature is invalid");

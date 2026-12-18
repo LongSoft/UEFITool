@@ -316,6 +316,11 @@ TEST_CASE("HP controller firmware in non-UEFI data is an item, and its signature
         CHECK(security.find("RSA public key:\n6BFF67032A6B05BC") != std::string::npos);
         CHECK(security.find(check) != std::string::npos);
         CHECK(hasMessage(parser, "HP controller firmware signature is invalid") == changed);
+        const char* result = changed ? "invalid" : "valid";
+        CHECK(ownProtections(model, item)
+              == std::string("SHA-256 signature ") + result + " 308h+164h own 8h+300h\n");
+        // Nothing signs the type in front of the key
+        CHECK(model.coverage(item) == ItemCoverage::Partial);
         CHECK(ParserInvariants(&model).verify(image).empty());
     }
 }
@@ -560,13 +565,19 @@ TEST_CASE("The HSS signatures of HP controller firmware sign the keys and the co
         bool unsupported;
         const char* keys;
         const char* code;
+        const char* keysResult;
+        const char* codeResult;
     } cases[] = {
-        { 0, false, "HSS signature of the keys: valid\n", "HSS signature of the code: valid\n" },
-        { 0x2C60 + 0x10, false, "HSS signature of the keys: valid\n", "HSS signature of the code: invalid\n" },
-        { 0x2C2C, false, "HSS signature of the keys: valid\n", "HSS signature of the code: invalid\n" },
-        { 0xC + 5, false, "HSS signature of the keys: invalid\n", "HSS signature of the code: valid\n" },
+        { 0, false, "HSS signature of the keys: valid\n", "HSS signature of the code: valid\n", "valid", "valid" },
+        { 0x2C60 + 0x10, false, "HSS signature of the keys: valid\n", "HSS signature of the code: invalid\n",
+          "valid", "invalid" },
+        { 0x2C2C, false, "HSS signature of the keys: valid\n", "HSS signature of the code: invalid\n", "valid",
+          "invalid" },
+        { 0xC + 5, false, "HSS signature of the keys: invalid\n", "HSS signature of the code: valid\n", "invalid",
+          "valid" },
         { 0, true, "HSS signature of the keys: not verified\n  the keys aren't supported\n",
-          "HSS signature of the code: not verified\n  the keys aren't supported\n" },
+          "HSS signature of the code: not verified\n  the keys aren't supported\n", "not verified",
+          "not verified" },
     };
     for (size_t i = 0; i < sizeof(cases) / sizeof(cases[0]); i++) {
         CAPTURE(i);
@@ -602,6 +613,17 @@ TEST_CASE("The HSS signatures of HP controller firmware sign the keys and the co
         const bool codeValid = std::string(cases[i].code).find(": valid") != std::string::npos;
         CHECK((security.find("Keys signed with: HSS public key 1\n") != std::string::npos) == keysValid);
         CHECK((security.find("Code signed with: HSS public key 3\n") != std::string::npos) == codeValid);
+        const std::string protections = ownProtections(model, item);
+        const UINT32 size = model.fullSize(item);
+        const std::string rsa = str(usprintf("SHA-384 signature invalid 18CEh+%Xh own Ch+18C2h\n", size - 0x18CE));
+        const std::string code = str(usprintf(" 2C20h+%Xh own 18D0h+1350h\n", size - 0x2C20));
+        CHECK(protections
+              == rsa
+                  + "SHA-512 signature "
+                  + cases[i].keysResult
+                  + " 0h+27Eh own 27Eh+1350h\nSHA-512 signature "
+                  + cases[i].codeResult
+                  + code);
         const bool keysInvalid = std::string(cases[i].keys).find(": invalid") != std::string::npos;
         const bool codeInvalid = std::string(cases[i].code).find(": invalid") != std::string::npos;
         CHECK(hasMessage(parser, "HP controller firmware HSS signature of the keys is invalid") == keysInvalid);

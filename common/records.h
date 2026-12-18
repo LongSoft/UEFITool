@@ -114,7 +114,9 @@ enum : UINT8 {
     MeModuleHash = 27,
     MePartitionHash = 28,
     HpTableSignature = 29,
-    DellSignature = 30
+    DellSignature = 30,
+    ControllerHash = 31,
+    ControllerSignature = 32
 };
 }
 
@@ -313,9 +315,9 @@ typedef struct INTEGRITY_RECORD_ {
     enum { kind = RecordKinds::Integrity };
 } INTEGRITY_RECORD;
 
-// Added to an item that holds its own signature, for the bytes the signature can't cover: those of the key and of
-// the signature itself, and the room for checking it that some formats have next to them. The offset counts from
-// the start of the image, and the group is that of the signature's integrity records
+// Added to an item that holds its own signature or hash, for the bytes these can't cover: those of the key and
+// of the signature or hash itself, and the room for checking it that some formats have next to them. The offset
+// counts from the start of the image, and the group is that of the integrity records of the signature or hash
 typedef struct SIGNATURE_BLOCK_RECORD_ {
     UINT32   offset;
     UINT32   size;

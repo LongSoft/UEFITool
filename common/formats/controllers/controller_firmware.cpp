@@ -16,10 +16,9 @@
 
 #include "../../crypto/rsa.h"
 #include "../../parsercontext.h"
+#include "../../records.h"
 #include "../../types.h"
 #include "../../utility.h"
-
-#define RSA_2048_KEY_SIZE 0x100
 
 #define MIN_TEXT_SIZE 4
 
@@ -40,6 +39,22 @@ void ControllerFirmwareInfo::addKey(const char* label, const std::string & bytes
     keys += UString(label) + UString(":") + hexBytes(bytes, true) + UString("\n");
 }
 
+void ControllerFirmwareInfo::addHash(const UINT16 algorithm, const bool valid, const ItemRange & covered,
+                                     const ItemRange & own)
+{
+    const UINT8 result = integrityResultOf(valid);
+    const ItemProtection protection = { IntegrityMechanisms::ControllerHash, algorithm, result, covered, own };
+    protections.push_back(protection);
+}
+
+void ControllerFirmwareInfo::addSignature(const UINT16 algorithm, const UINT8 result, const ItemRange & covered,
+                                          const ItemRange & own)
+{
+    const ItemProtection protection = { IntegrityMechanisms::ControllerSignature, algorithm, result, covered,
+                                        own };
+    protections.push_back(protection);
+}
+
 UModelIndex addControllerFirmware(ParserContext & context, const UByteArray & firmware, const UINT32 localOffset,
                                   const UModelIndex & parent, const ControllerFirmwareInfo & item)
 {
@@ -53,6 +68,8 @@ UModelIndex addControllerFirmware(ParserContext & context, const UByteArray & fi
         context.addControllerKey(item.publicKey, index);
     if (model->inImage(index))
         context.verifyLater(ItemLists::ControllerFirmware, index);
+    for (size_t i = 0; i < item.protections.size(); i++)
+        context.addOwnProtection(index, item.protections[i]);
     if (!item.keys.isEmpty()) {
         context.securityInfo += item.name + usprintf(" found at base %Xh\n", model->base(index));
         context.securityInfo += item.info.toString() + item.keys;

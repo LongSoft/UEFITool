@@ -99,6 +99,9 @@ The formats share the letters CTRL. `messages.md` lists the numbers.
 
 - **Keys and signatures are only in the Security tab.** The info says whether a signature is valid.
 - **A valid signature says that the firmware fits its key.** Whether the controller accepts the key isn't in the image.
+- **The item records what its hashes and signatures cover,** with their own place, through `addHash` and `addSignature`.
+  Bytes that none of them covers, such as a type in front of the key, leave the item covered in part. ITE firmware has
+  no such record, because what its signature covers isn't known.
 - **The public keys are kept for HP's range tables**, which are signed with the key of the controller.
 
 ## Not done yet

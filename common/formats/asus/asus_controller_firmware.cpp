@@ -20,6 +20,7 @@
 #include "../../bytereader.h"
 #include "../../messages.h"
 #include "../../parsercontext.h"
+#include "../../records.h"
 #include "../../types.h"
 #include "../../utility.h"
 #include "../../third-party/zlib/zlib.h"
@@ -75,9 +76,15 @@ static void verifyChecksum(const UByteArray & data, const UByteArray & tail, Con
         item.addError(ControllerMessages::AsusChecksumInvalid, "checksum is invalid");
 }
 
-static void verifyHash(const UByteArray & hashed, const UByteArray & stored, ControllerFirmwareInfo & item)
+// Both the hash and the signature cover the firmware from its start
+static void verifyHash(const UByteArray & hashed, const UByteArray & tail, const UINT32 hashOffset,
+                       ControllerFirmwareInfo & item)
 {
+    const UByteArray stored = tail.mid(hashOffset, SHA256_HASH_SIZE);
     const bool valid = stored == hashOf(TCG_HASH_ALGORITHM_ID_SHA256, hashed);
+    const ItemRange covered = { 0, (UINT32)hashed.size() };
+    const ItemRange own = { (UINT32)hashed.size() + hashOffset, SHA256_HASH_SIZE };
+    item.addHash(TCG_HASH_ALGORITHM_ID_SHA256, valid, covered, own);
     item.results.result("Hash", valid);
     if (!valid)
         item.addError(ControllerMessages::AsusHashInvalid, "hash is invalid");
@@ -94,6 +101,9 @@ static void verifySignature(const UByteArray & signedData, const ASUS_CONTROLLER
     const bool valid = controllerPssSignatureValid(key, exponent, signature, signedData);
     item.addKey("RSA public key", key);
     item.addKey("RSA signature", signature);
+    const ItemRange covered = { 0, (UINT32)signedData.size() };
+    const ItemRange own = { (UINT32)signedData.size(), (UINT32)sizeof(trailer) };
+    item.addSignature(TCG_HASH_ALGORITHM_ID_SHA256, integrityResultOf(valid), covered, own);
     item.results.result("Signature", valid);
     if (!valid)
         item.addError(ControllerMessages::AsusSignatureInvalid, "signature is invalid");
@@ -127,11 +137,11 @@ USTATUS parseAsusControllerFirmware(ParserContext & context, const UByteArray & 
     else if (header.Signature == ASUS_CONTROLLER_SIGNED) {
         ASUS_CONTROLLER_TRAILER trailer = { };
         (void)ByteReader(tail).read(0, trailer);
-        verifyHash(data.left(dataEnd), tail.mid(offsetof(ASUS_CONTROLLER_TRAILER, Hash), SHA256_HASH_SIZE), item);
+        verifyHash(data.left(dataEnd), tail, (UINT32)offsetof(ASUS_CONTROLLER_TRAILER, Hash), item);
         verifySignature(data.left(dataEnd), trailer, item);
     }
     else {
-        verifyHash(data.left(dataEnd), tail, item);
+        verifyHash(data.left(dataEnd), tail, 0, item);
     }
     addControllerFirmware(context, data, localOffset, parent, item);
     return U_SUCCESS;

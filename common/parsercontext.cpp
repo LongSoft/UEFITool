@@ -274,6 +274,8 @@ static UString integrityMechanismName(const UINT8 mechanism)
         case IntegrityMechanisms::MePartitionHash:      return UString("ME partition hash");
         case IntegrityMechanisms::HpTableSignature:     return UString("HP range table signature");
         case IntegrityMechanisms::DellSignature:        return UString("Dell signature");
+        case IntegrityMechanisms::ControllerHash:       return UString("Controller firmware hash");
+        case IntegrityMechanisms::ControllerSignature:  return UString("Controller firmware signature");
     }
     return usprintf("mechanism %u", (UINT32)mechanism);
 }

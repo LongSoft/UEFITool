@@ -20,6 +20,7 @@
 #include "../../crypto/ecdsa.h"
 #include "../../messages.h"
 #include "../../parsercontext.h"
+#include "../../records.h"
 #include "../../types.h"
 #include "../../utility.h"
 #include "../../third-party/zlib/zlib.h"
@@ -163,6 +164,9 @@ static void describeChecksum(const UByteArray & code, const UByteArray & tail, c
 // A part of the firmware with a hash and a signature of its own, the header or the code
 struct MicrochipPart {
     UByteArray data; // What both of them cover
+    ItemRange covered;
+    ItemRange ownHash;
+    ItemRange ownSignature;
     UByteArray hash;
     std::string signature;
 };
@@ -174,6 +178,8 @@ static void describeHashes(const MicrochipLayout & layout, const MicrochipPart &
     const bool codeValid = code.hash == hashOf(layout.hashAlgorithm, code.data);
     item.addKey("Stored header hash", byteString(header.hash));
     item.addKey("Stored code hash", byteString(code.hash));
+    item.addHash(layout.hashAlgorithm, headerValid, header.covered, header.ownHash);
+    item.addHash(layout.hashAlgorithm, codeValid, code.covered, code.ownHash);
     item.results.result("Header hash", headerValid);
     item.results.result("Code hash", codeValid);
     if (!headerValid)
@@ -182,19 +188,25 @@ static void describeHashes(const MicrochipLayout & layout, const MicrochipPart &
         item.addError(ControllerMessages::MicrochipCodeHashInvalid, "code hash is invalid");
 }
 
-static void describeSignatures(const std::string & key, const MicrochipPart & header, const MicrochipPart & code,
+static void describeSignatures(const MicrochipLayout & layout, const std::string & key,
+                               const MicrochipPart & header, const MicrochipPart & code,
                                ControllerFirmwareInfo & item)
 {
     if (!key.empty())
         item.addKey("ECDSA public key", key);
     item.addKey("ECDSA header signature", header.signature);
     item.addKey("ECDSA code signature", code.signature);
+    const UINT16 algorithm = layout.hashAlgorithm;
     if (key.empty()) {
+        item.addSignature(algorithm, IntegrityResults::NotVerified, header.covered, header.ownSignature);
+        item.addSignature(algorithm, IntegrityResults::NotVerified, code.covered, code.ownSignature);
         item.results.notVerified("Signature", "the firmware doesn't hold the key");
         return;
     }
     const bool headerValid = isSignatureValid(key, header.signature, header.data);
     const bool codeValid = isSignatureValid(key, code.signature, code.data);
+    item.addSignature(algorithm, integrityResultOf(headerValid), header.covered, header.ownSignature);
+    item.addSignature(algorithm, integrityResultOf(codeValid), code.covered, code.ownSignature);
     item.results.result("Header signature", headerValid);
     item.results.result("Code signature", codeValid);
     if (!headerValid)
@@ -229,10 +241,17 @@ USTATUS parseMicrochipFirmware(ParserContext & context, const UByteArray & data,
     if (layout.hashSize == 0 && layout.signatureSize == 0)
         describeChecksum(code, tail, layout.encrypted, item);
 
+    const UINT32 tailOffset = layout.codeOffset + layout.codeSize;
     const MicrochipPart headerPart = { data.left(layout.headerHashOffset),
+                                       { 0, layout.headerHashOffset },
+                                       { layout.headerHashOffset, layout.hashSize },
+                                       { layout.headerSignatureOffset, layout.signatureSize },
                                        data.mid(layout.headerHashOffset, layout.hashSize),
                                        byteString(data.mid(layout.headerSignatureOffset, layout.signatureSize)) };
     const MicrochipPart codePart = { code + tail.left(layout.codeHashOffset),
+                                     { layout.codeOffset, layout.codeSize + layout.codeHashOffset },
+                                     { tailOffset + layout.codeHashOffset, layout.hashSize },
+                                     { tailOffset + layout.codeSignatureOffset, layout.signatureSize },
                                      tail.mid(layout.codeHashOffset, layout.hashSize),
                                      byteString(tail.mid(layout.codeSignatureOffset, layout.signatureSize)) };
     if (layout.otherHashes)
@@ -243,7 +262,7 @@ USTATUS parseMicrochipFirmware(ParserContext & context, const UByteArray & data,
         std::string key;
         if (layout.keyOffset != 0)
             key = byteString(data.mid(layout.keyOffset, layout.signatureSize));
-        describeSignatures(key, headerPart, codePart, item);
+        describeSignatures(layout, key, headerPart, codePart, item);
     }
     addControllerFirmware(context, data, localOffset, parent, item);
     return U_SUCCESS;

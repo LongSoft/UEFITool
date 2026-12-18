@@ -77,14 +77,19 @@ static const char* usbVendorName(const UINT16 id)
     }
 }
 
-// Shows the main fields of the configuration in the data of a block. Returns whether its hash is right
-static bool describeConfiguration(const UByteArray & data, ItemInfo & info)
+// Shows the main fields of the configuration in the data of a block at the offset of the firmware. Returns whether
+// its hash is right
+static bool describeConfiguration(const UByteArray & data, const UINT32 offset, ControllerFirmwareInfo & item)
 {
+    ItemInfo & info = item.info;
     TI_CONFIGURATION configuration = { };
     (void)ByteReader(data).read(0, configuration);
     const UByteArray stored = data.mid(offsetof(TI_CONFIGURATION, Hash), SHA256_HASH_SIZE);
     const UByteArray hashed = data.mid(offsetof(TI_CONFIGURATION, Signature));
     const bool valid = stored == hashOf(TCG_HASH_ALGORITHM_ID_SHA256, hashed);
+    const ItemRange covered = { offset + (UINT32)offsetof(TI_CONFIGURATION, Signature), (UINT32)hashed.size() };
+    const ItemRange own = { offset + (UINT32)offsetof(TI_CONFIGURATION, Hash), SHA256_HASH_SIZE };
+    item.addHash(TCG_HASH_ALGORITHM_ID_SHA256, valid, covered, own);
     const UINT16 vendorId = configuration.UsbVendorId;
     if (const char* vendor = usbVendorName(vendorId))
         info.named("USB vendor ID", vendorId, UString(vendor), 4);
@@ -117,9 +122,12 @@ USTATUS parseTiConfiguration(ParserContext & context, const UByteArray & data, c
         return U_INVALID_PARAMETER;
     ControllerFirmwareInfo item("TI USB-C controller configuration", Types::UsbcControllerFirmware,
                                 Subtypes::TiControllerFirmware);
-    const bool valid = describeConfiguration(data.mid(dataOffset, TI_CONFIGURATION_SIZE), item.info);
+    const bool valid = describeConfiguration(data.mid(dataOffset, TI_CONFIGURATION_SIZE), dataOffset, item);
     const UINT32 blockSize = dataOffset + TI_CONFIGURATION_SIZE;
     const bool blockValid = data.mid(blockSize) == hashOf(TCG_HASH_ALGORITHM_ID_SHA256, data.left(blockSize));
+    const ItemRange block = { 0, blockSize };
+    const ItemRange blockHash = { blockSize, SHA256_HASH_SIZE };
+    item.addHash(TCG_HASH_ALGORITHM_ID_SHA256, blockValid, block, blockHash);
     item.info.result("Block hash", blockValid);
     if (!valid || !blockValid)
         item.addError(ControllerMessages::TiConfigurationHashInvalid, "hash is invalid");
@@ -179,6 +187,9 @@ USTATUS parseTiChain(ParserContext & context, const UByteArray & data, const UIN
     const UByteArray stored = data.mid(offsetof(TI_CHAIN_HEADER, Hash), SHA256_HASH_SIZE);
     const UByteArray hashed = data.mid(sizeof(header), blocks[0] - (UINT32)sizeof(header));
     const bool headerValid = stored == hashOf(TCG_HASH_ALGORITHM_ID_SHA256, hashed);
+    const ItemRange covered = { (UINT32)sizeof(header), (UINT32)hashed.size() };
+    const ItemRange own = { (UINT32)offsetof(TI_CHAIN_HEADER, Hash), SHA256_HASH_SIZE };
+    item.addHash(TCG_HASH_ALGORITHM_ID_SHA256, headerValid, covered, own);
     item.info.result("Header hash", headerValid);
     if (!headerValid)
         item.addError(ControllerMessages::TiHeaderHashInvalid, "header hash is invalid");
@@ -186,11 +197,15 @@ USTATUS parseTiChain(ParserContext & context, const UByteArray & data, const UIN
     // The last block is the configuration, and its hash covers it up to its end
     const UINT32 configurationOffset = blocks.back() + (UINT32)sizeof(TI_BLOCK_HEADER);
     const UByteArray configuration = data.mid(configurationOffset, (UINT32)end - configurationOffset);
-    if (!describeConfiguration(configuration, item.info))
+    if (!describeConfiguration(configuration, configurationOffset, item))
         item.addError(ControllerMessages::TiConfigurationBlockHashInvalid, "configuration hash is invalid");
     // A hash of the whole firmware belongs to it only if it is right
-    if (end < (UINT64)data.size())
+    if (end < (UINT64)data.size()) {
+        const ItemRange firmware = { 0, (UINT32)end };
+        const ItemRange firmwareHash = { (UINT32)end, SHA256_HASH_SIZE };
+        item.addHash(TCG_HASH_ALGORITHM_ID_SHA256, true, firmware, firmwareHash);
         item.info.result("Firmware hash", true);
+    }
     addControllerFirmware(context, data, localOffset, parent, item);
     return U_SUCCESS;
 }

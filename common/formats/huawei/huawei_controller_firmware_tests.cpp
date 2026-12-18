@@ -57,6 +57,8 @@ TEST_CASE("The area table in front of Huawei controller firmware is an item with
         CHECK(str(model.info(item))
                   .find(std::string("Distance between copies: 5D000h\nHash: ") + (i == 0 ? "valid" : "invalid"))
               != std::string::npos);
+        const char* result = i == 0 ? "valid" : "invalid";
+        CHECK(ownProtections(model, item) == std::string("SHA-256 hash ") + result + " 0h+44h own 44h+20h\n");
     }
 }
 
@@ -109,6 +111,16 @@ TEST_CASE("Huawei controller firmware has two hashes, or two signatures when it 
         CHECK(hasMessage(parser, "Huawei controller firmware signature is invalid") == (i == 3));
         CHECK((str(parser.getSecurityInfo()).find("RSA public key of the firmware:") != std::string::npos)
               == cases[i].hasKey);
+        const std::string kind = cases[i].hasKey ? "SHA-256 signature " : "SHA-256 hash ";
+        const std::string firmwareResult = i == 0 ? "valid" : "invalid";
+        const std::string headerResult = i < 2 ? "valid" : "invalid";
+        CHECK(ownProtections(model, item)
+              == kind
+                  + firmwareResult
+                  + " 22Ch+1FDD4h own 2Ch+200h\n"
+                  + kind
+                  + headerResult
+                  + " 630h+20Ch own 22Ch+404h\n");
     }
 }
 

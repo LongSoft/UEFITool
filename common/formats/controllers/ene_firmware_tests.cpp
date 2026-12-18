@@ -144,6 +144,9 @@ TEST_CASE("MSI's signature of ENE controller firmware is checked with the key in
         CHECK(security.find(results[i]) != std::string::npos);
         CHECK((security.find("RSA public key:\nB9D12BAED86EB560") != std::string::npos) == (i != 2));
         CHECK(hasMessage(parser, "ENE controller firmware signature is invalid") == (i == 1));
+        const char* const recorded[] = { "valid", "invalid", "not verified" };
+        CHECK(ownProtections(model, item)
+              == std::string("SHA-256 signature ") + recorded[i] + " 0h+27C00h own 27F00h+100h\n");
         CHECK(ParserInvariants(&model).verify(image).empty());
     }
 }

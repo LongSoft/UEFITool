@@ -19,6 +19,7 @@
 #include "../../bytereader.h"
 #include "../../messages.h"
 #include "../../parsercontext.h"
+#include "../../records.h"
 #include "../../types.h"
 #include "../../utility.h"
 #include "../formats.h"
@@ -64,6 +65,9 @@ USTATUS parseSmscFirmware(ParserContext & context, const UByteArray & data, cons
     const bool valid = controllerSignatureValid(item.publicKey, signature, code);
     item.addKey("RSA public key", item.publicKey);
     item.addKey("RSA signature", signature);
+    const ItemRange covered = { (UINT32)sizeof(header), codeSize };
+    const ItemRange own = { (UINT32)sizeof(header) + codeSize, SMSC_KEY_SIZE };
+    item.addSignature(TCG_HASH_ALGORITHM_ID_SHA256, integrityResultOf(valid), covered, own);
     item.results.result("Signature", valid);
     if (!valid)
         item.addError(ControllerMessages::SmscSignatureInvalid, "signature is invalid");

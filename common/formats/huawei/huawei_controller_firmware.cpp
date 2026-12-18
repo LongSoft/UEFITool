@@ -21,6 +21,7 @@
 #include "../../bytereader.h"
 #include "../../messages.h"
 #include "../../parsercontext.h"
+#include "../../records.h"
 #include "../../types.h"
 #include "../../utility.h"
 #include "../controllers/controller_firmware.h"
@@ -49,6 +50,9 @@ USTATUS parseHuaweiAreaTable(ParserContext & context, const UByteArray & data, c
                                 Subtypes::HuaweiControllerFirmware);
     item.headerSize = sizeof(table);
     item.info.hex("Distance between copies", table.CopyDistance);
+    const ItemRange covered = { 0, hashOffset };
+    const ItemRange own = { hashOffset, SHA256_HASH_SIZE };
+    item.addHash(TCG_HASH_ALGORITHM_ID_SHA256, valid, covered, own);
     item.info.result("Hash", valid);
     if (!valid)
         item.addError(ControllerMessages::HuaweiAreaHashInvalid, "hash is invalid");
@@ -80,6 +84,8 @@ struct HuaweiVerification {
     const UINT8* key;
     UINT32 exponent; // 0 when the field holds a hash
     UByteArray data;
+    ItemRange covered; // Where the data is in the firmware
+    ItemRange own;     // The field itself, with the key when it is next to it
 };
 
 static void verify(const HuaweiVerification & verification, ControllerFirmwareInfo & item)
@@ -88,6 +94,7 @@ static void verify(const HuaweiVerification & verification, ControllerFirmwareIn
     if (verification.exponent == 0) {
         const UByteArray hash(field, SHA256_HASH_SIZE);
         const bool valid = hash == hashOf(TCG_HASH_ALGORITHM_ID_SHA256, verification.data);
+        item.addHash(TCG_HASH_ALGORITHM_ID_SHA256, valid, verification.covered, verification.own);
         item.results.result(verification.hashLabel, valid);
         if (!valid)
             item.addError(ControllerMessages::HuaweiHashInvalid, "hash is invalid");
@@ -98,6 +105,8 @@ static void verify(const HuaweiVerification & verification, ControllerFirmwareIn
     const bool valid = controllerPssSignatureValid(key, verification.exponent, signature, verification.data);
     item.addKey(verification.keyName, key);
     item.addKey(verification.signatureName, signature);
+    item.addSignature(TCG_HASH_ALGORITHM_ID_SHA256, integrityResultOf(valid), verification.covered,
+                      verification.own);
     item.results.result(verification.signatureLabel, valid);
     if (!valid)
         item.addError(ControllerMessages::HuaweiSignatureInvalid, "signature is invalid");
@@ -117,13 +126,29 @@ USTATUS parseHuaweiControllerFirmware(ParserContext & context, const UByteArray 
     item.info.size("Firmware size", (UINT32)code.size());
 
     const UINT32 restOfHeader = offsetof(HUAWEI_FIRMWARE_HEADER, Unknown);
+    const UINT32 firmwareField = offsetof(HUAWEI_FIRMWARE_HEADER, FirmwareVerification);
+    const UINT32 headerField = offsetof(HUAWEI_FIRMWARE_HEADER, HeaderVerification);
     const HuaweiVerification verifications[] = {
-        { "Firmware hash", "Firmware signature", "RSA public key of the firmware", "RSA signature of the firmware",
-          header.FirmwareVerification, header.FirmwareKey, bigEndian32(header.FirmwareExponent),
-          data.mid(offsetof(HUAWEI_FIRMWARE_HEADER, HeaderVerification)) },
-        { "Header hash", "Header signature", "RSA public key of the header", "RSA signature of the header",
-          header.HeaderVerification, header.HeaderKey, bigEndian32(header.HeaderExponent),
-          data.mid(restOfHeader, (UINT32)sizeof(header) - restOfHeader) },
+        { "Firmware hash",
+          "Firmware signature",
+          "RSA public key of the firmware",
+          "RSA signature of the firmware",
+          header.FirmwareVerification,
+          header.FirmwareKey,
+          bigEndian32(header.FirmwareExponent),
+          data.mid(headerField),
+          { headerField, (UINT32)data.size() - headerField },
+          { firmwareField, headerField - firmwareField } },
+        { "Header hash",
+          "Header signature",
+          "RSA public key of the header",
+          "RSA signature of the header",
+          header.HeaderVerification,
+          header.HeaderKey,
+          bigEndian32(header.HeaderExponent),
+          data.mid(restOfHeader, (UINT32)sizeof(header) - restOfHeader),
+          { restOfHeader, (UINT32)sizeof(header) - restOfHeader },
+          { headerField, restOfHeader - headerField } },
     };
     for (size_t i = 0; i < sizeof(verifications) / sizeof(verifications[0]); i++)
         verify(verifications[i], item);

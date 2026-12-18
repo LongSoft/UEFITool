@@ -918,6 +918,38 @@ std::vector<INTEGRITY_RECORD> integrityOf(const TreeModel & model, const UModelI
     return integrity;
 }
 
+static const char* hashAlgorithmName(const UINT16 algorithm)
+{
+    switch (algorithm) {
+        case TCG_HASH_ALGORITHM_ID_SHA256: return "SHA-256";
+        case TCG_HASH_ALGORITHM_ID_SHA384: return "SHA-384";
+        case TCG_HASH_ALGORITHM_ID_SHA512: return "SHA-512";
+        default:                           return "other";
+    }
+}
+
+std::string ownProtections(const TreeModel & model, const UModelIndex & item)
+{
+    static const char* const results[] = { "", "valid", "invalid", "not verified" };
+    const UINT32 base = model.base(item);
+    const std::vector<INTEGRITY_RECORD> covered = integrityOf(model, item);
+    const std::vector<ItemRecord> blocks = model.records(item, RecordKinds::SignatureBlock);
+    std::string lines;
+    for (size_t i = 0; i < covered.size(); i++) {
+        SIGNATURE_BLOCK_RECORD own = { };
+        for (size_t j = 0; j < blocks.size() && own.group != covered[i].group; j++)
+            (void)ByteReader(blocks[j].data).read(0, own);
+        REQUIRE(own.group == covered[i].group);
+        REQUIRE(covered[i].result <= IntegrityResults::NotVerified);
+        const bool isHash = covered[i].mechanism == IntegrityMechanisms::ControllerHash;
+        const char* kind = isHash ? "hash" : "signature";
+        lines += str(usprintf("%s %s %s %Xh+%Xh own %Xh+%Xh\n", hashAlgorithmName(covered[i].algorithm), kind,
+                              results[covered[i].result], covered[i].offset - base, covered[i].size,
+                              own.offset - base, own.size));
+    }
+    return lines;
+}
+
 bool isCoveredBySignature(const TreeModel & model, const UModelIndex & index, const UINT32 blockOffset,
                           const UINT32 blockSize, const UINT8 result)
 {

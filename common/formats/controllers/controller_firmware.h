@@ -23,6 +23,7 @@
 #include "../../basetypes.h"
 #include "../../iteminfo.h"
 #include "../../messages.h"
+#include "../../parsercontext.h"
 #include "../../treemodel.h"
 #include "../../ubytearray.h"
 #include "../../ustring.h"
@@ -30,6 +31,7 @@
 struct ParserContext;
 
 #define CONTROLLER_RSA_EXPONENT 0x10001 // Of every key that is stored without one
+#define RSA_2048_KEY_SIZE       0x100
 
 // What an item of controller firmware shows besides its bytes
 struct ControllerFirmwareInfo {
@@ -48,6 +50,10 @@ struct ControllerFirmwareInfo {
     }
     // Adds a key or a signature, which only the Security tab lists
     void addKey(const char* label, const std::string & bytes);
+    // Add what a hash or a signature covers, which is recorded with the item
+    void addHash(const UINT16 algorithm, const bool valid, const ItemRange & covered, const ItemRange & own);
+    void addSignature(const UINT16 algorithm, const UINT8 result, const ItemRange & covered,
+                      const ItemRange & own);
 
     UString name;
     UINT8 type;    // The kind of controller
@@ -60,6 +66,7 @@ struct ControllerFirmwareInfo {
     UINT32 tailSize;
     std::string publicKey; // An RSA key that HP's signed ranges may need
     std::vector<MessageText> errors;
+    std::vector<ItemProtection> protections;
 };
 
 // Adds the item with its messages and its part of the Security tab

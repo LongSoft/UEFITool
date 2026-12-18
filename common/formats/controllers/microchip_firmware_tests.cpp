@@ -59,6 +59,7 @@ struct MicrochipCase {
     UINT32 codeHashOffset; // From the end of the code
     UINT32 tailSize;
     const char* checks;
+    const char* protections; // What the hashes and signatures cover
 };
 
 static const char microchipHashes[] = "Header hash: valid\nCode hash: valid";
@@ -69,17 +70,28 @@ static const char microchipSigned[] =
     "Header hash: valid\nCode hash: valid\nHeader signature: valid\nCode signature: valid";
 
 static const MicrochipCase microchipCases[] = {
-    { 0, 0x40, 0x00, false, 0, 4, "Code checksum: " },
-    { 0, 0x40, 0x80, false, 0, 4, NULL },
-    { 0, 0x80, 0x00, false, 0, 0x20, microchipHashes },
-    { 0, 0x80, 0x80, false, 0x40, 0x60, microchipHashes },
-    { 0, 0x80, 0x80, true, 0x40, 0x80, microchipNoKey },
-    { 1, 0xC0, 0x80, false, 0x40, 0x60, microchipHashes },
-    { 1, 0xC0, 0x40, false, 0x40, 0x60, "Hashes: not verified, how they are made isn't known" },
-    { 2, 0x140, 0x00, false, 0xE0, 0x110, microchipHashes },
-    { 3, 0x140, 0x00, true, 0xE0, 0x170, microchipSigned },
-    { 3, 0x180, 0x80, true, 0x160, 0x1F0, microchipSigned },
-    { 3, 0x180, 0x80, false, 0x160, 0x1F0, microchipHashes },
+    { 0, 0x40, 0x00, false, 0, 4, "Code checksum: ", "" },
+    { 0, 0x40, 0x80, false, 0, 4, NULL, "" },
+    { 0, 0x80, 0x00, false, 0, 0x20, microchipHashes,
+      "SHA-256 hash valid 0h+40h own 40h+20h\nSHA-256 hash valid 80h+100h own 180h+20h\n" },
+    { 0, 0x80, 0x80, false, 0x40, 0x60, microchipHashes,
+      "SHA-256 hash valid 0h+40h own 40h+20h\nSHA-256 hash valid 80h+140h own 1C0h+20h\n" },
+    { 0, 0x80, 0x80, true, 0x40, 0x80, microchipNoKey,
+      "SHA-256 signature not verified 0h+40h own 40h+40h\n"
+      "SHA-256 signature not verified 80h+140h own 1C0h+40h\n" },
+    { 1, 0xC0, 0x80, false, 0x40, 0x60, microchipHashes,
+      "SHA-256 hash valid 0h+40h own 40h+20h\nSHA-256 hash valid C0h+140h own 200h+20h\n" },
+    { 1, 0xC0, 0x40, false, 0x40, 0x60, "Hashes: not verified, how they are made isn't known", "" },
+    { 2, 0x140, 0x00, false, 0xE0, 0x110, microchipHashes,
+      "SHA-384 hash valid 0h+B0h own B0h+30h\nSHA-384 hash valid 140h+1E0h own 320h+30h\n" },
+    { 3, 0x140, 0x00, true, 0xE0, 0x170, microchipSigned,
+      "SHA-384 hash valid 0h+B0h own B0h+30h\nSHA-384 hash valid 140h+1E0h own 320h+30h\n"
+      "SHA-384 signature valid 0h+B0h own E0h+60h\nSHA-384 signature valid 140h+1E0h own 350h+60h\n" },
+    { 3, 0x180, 0x80, true, 0x160, 0x1F0, microchipSigned,
+      "SHA-384 hash valid 0h+B0h own B0h+30h\nSHA-384 hash valid 180h+260h own 3E0h+30h\n"
+      "SHA-384 signature valid 0h+B0h own E0h+60h\nSHA-384 signature valid 180h+260h own 410h+60h\n" },
+    { 3, 0x180, 0x80, false, 0x160, 0x1F0, microchipHashes,
+      "SHA-384 hash valid 0h+B0h own B0h+30h\nSHA-384 hash valid 180h+260h own 3E0h+30h\n" },
 };
 
 // Microchip controller firmware: the fields of SMSC's, whose name the chips had before, and by version and payload
@@ -158,6 +170,7 @@ TEST_CASE("Microchip controller firmware is an item whose hashes are checked")
         CHECK((security.find("ECDSA public key:\nB96EE28CC55B50FE") != std::string::npos)
               == (expected.version == 3 && expected.isSigned));
         CHECK_FALSE(hasMessage(parser, "invalid"));
+        CHECK(ownProtections(model, item) == expected.protections);
         CHECK(ParserInvariants(&model).verify(image).empty());
     }
 }
@@ -224,6 +237,14 @@ TEST_CASE("The signatures of Microchip controller firmware are verified with the
         CHECK(str(model.info(item)).find(cases[i].info) != std::string::npos);
         CHECK(hasMessage(parser, "Microchip controller firmware header signature is invalid") == cases[i].header);
         CHECK(hasMessage(parser, "Microchip controller firmware code signature is invalid") == cases[i].code);
+        const std::string protections = ownProtections(model, item);
+        CHECK((protections.find("signature invalid 0h+B0h") != std::string::npos) == cases[i].header);
+        CHECK((protections.find("signature invalid 180h+260h") != std::string::npos) == cases[i].code);
+        const std::string info = cases[i].info;
+        CHECK((protections.find("hash invalid 0h+B0h") != std::string::npos)
+              == (info.find("Header hash: invalid") != std::string::npos));
+        CHECK((protections.find("hash invalid 180h+260h") != std::string::npos)
+              == (info.find("Code hash: invalid") != std::string::npos));
     }
 }
 
