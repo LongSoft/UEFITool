@@ -212,7 +212,8 @@ QVector<HexSearchPattern> HexSearchBar::patterns() const
     return result;
 }
 
-// The nearest match of any pattern in the direction of the search, from behind the match selected now
+// The nearest match of any pattern in the direction of the search, from behind the last match. Another pattern can
+// match at the same place again, as one does that goes on where the last one ended
 void HexSearchBar::find(const bool backward)
 {
     if (pattern->text().isEmpty())
@@ -223,7 +224,7 @@ void HexSearchBar::find(const bool backward)
     qint64 from = start;
     if (backward)
         from = start - 1;
-    else if (cursor->hasSelection() || start == foundOffset)
+    else if (start == foundOffset)
         from = start + 1;
 
     const QVector<HexSearchPattern> wanted = patterns();
