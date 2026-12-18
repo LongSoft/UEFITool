@@ -842,6 +842,25 @@ TEST_CASE("Volumes without executables aren't reported when no executable of the
     CHECK(test.messageText(index).empty());
 }
 
+TEST_CASE("Uncovered volumes aren't reported when the tables of hashes aren't parsed")
+{
+    for (int parsed = 0; parsed < 2; parsed++) {
+        CAPTURE(parsed);
+        VolumesWithoutCode test;
+        test.context.nonPiParsing = parsed != 0;
+        cover(test.model, test.table, 0x100, 0x200, IntegrityResults::Valid);
+        (void)add(test.model, 0, 0x200, test.addVolume(Subtypes::Ffs2Volume, 0x300), Types::FreeSpace);
+        const UModelIndex driver =
+            test.addFile(test.addVolume(Subtypes::Ffs2Volume, 0x500), EFI_FV_FILETYPE_DRIVER);
+        test.context.verifyLater(ItemLists::EfiExecutables, add(test.model, 0, 0x40, driver, Types::Section));
+        findCoveredItems(&test.model, test.image);
+        reportUncoveredVolumes(test.context, test.image);
+        // One about the volume with the driver and one about the other
+        const size_t expected = parsed != 0 ? 2 : 0;
+        CHECK(test.context.getMessages().size() == expected);
+    }
+}
+
 TEST_CASE("A volume with uncovered executables doesn't count as one without them")
 {
     VolumesWithoutCode test;
