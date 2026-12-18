@@ -222,6 +222,17 @@ static std::string integrityMechanismName(const UINT8 mechanism)
     return o.str();
 }
 
+static std::string coverageName(const UINT8 coverage)
+{
+    switch (coverage) {
+        case ItemCoverage::Partial: return "partial";
+        case ItemCoverage::Full:    return "full";
+    }
+    std::ostringstream o;
+    o << (unsigned)coverage;
+    return o.str();
+}
+
 static std::string integrityResultName(const UINT8 result)
 {
     switch (result) {
@@ -306,6 +317,7 @@ static std::string recordText(const TreeModel & model, const UModelIndex & index
     LAST_SECTION_PADDING_RECORD lastSectionPadding;
     PIN_RECORD pin;
     INTEGRITY_RECORD integrity;
+    SIGNATURE_BLOCK_RECORD signatureBlock;
     RECOVERY_PATH_RECORD recoveryPath;
     PE32_IMAGE_SECTION_RECORD pe32;
     IMAGE_RELOCATIONS_RECORD relocations;
@@ -425,6 +437,10 @@ static std::string recordText(const TreeModel & model, const UModelIndex & index
         else
             o << hex(integrity.offset) << '+' << hex(integrity.size);
     }
+    else if (decode(record, signatureBlock)) {
+        o << "signature-block group=" << signatureBlock.group;
+        o << " range=" << hex(signatureBlock.offset) << '+' << hex(signatureBlock.size);
+    }
     else if (decode(record, pin)) {
         o << "pin reason=" << pinReasonName(pin.reason);
         if (pin.reason == PinReasons::RunsInPlace)
@@ -469,17 +485,22 @@ static void dumpItem(std::ostream & out, const TreeModel & model, const UModelIn
     // Base is only valid for items physically present in the image, not for children of compressed ones
     const UModelIndex parent = index.parent();
     const bool hasBase = !model.compressed(index) || (parent.isValid() && !model.compressed(parent));
+    const std::string base = hasBase ? hex(model.base(index)) : "-";
     out
         << "  offset="
         << hex(model.offset(index))
         << " base="
-        << (hasBase ? hex(model.base(index)) : "-")
+        << base
         << " fixed="
-        << (model.fixed(index) ? 1 : 0)
+        << (unsigned)model.fixed(index)
         << " compressed="
-        << (model.compressed(index) ? 1 : 0)
-        << " marking="
-        << (unsigned)model.marking(index);
+        << (unsigned)model.compressed(index);
+    if (model.coverage(index) != ItemCoverage::None)
+        out
+            << " coverage="
+            << coverageName(model.coverage(index))
+            << ':'
+            << integrityResultName(model.coverageResult(index));
     if (model.action(index) != Actions::NoAction)
         out << " action=" << str(actionTypeToUString(model.action(index)));
     out << '\n';

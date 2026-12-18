@@ -12,28 +12,28 @@ SNAPSHOT = '''# uefitool_snapshot v1
 # size 3000h
 ## tree
 [0] Image / UEFI | UEFI image
-  offset=0h base=0h fixed=1 compressed=0 marking=0
+  offset=0h base=0h fixed=1 compressed=0
   header=0 body=3000h:0120F53C tail=0
   | Base: 0h
 [0.0] Volume / FFSv2 | 61C0F511-A691-4F54-974F-B9A42172CE53
-  offset=0h base=0h fixed=1 compressed=0 marking=0
+  offset=0h base=0h fixed=1 compressed=0 coverage=full:not-verified
   header=78h:9D6BACD9 body=1F88h:1943592B tail=0
   record: volume ffsVersion=2 usedSpace=0h
   record: volume-cut cutSize=20h
   | Revision: 2
 [0.0.0] File / PEI module | 1B45CC0A-156A-428A-AF62-49864DA0E6E6 | PeiCore
-  offset=78h base=78h fixed=0 compressed=0 marking=0
+  offset=78h base=78h fixed=0 compressed=0
   header=18h:1C4DBA8E body=C4h:CE24E532 tail=0 align=4h:FFFFFFFF
   | Machine type: x86
 [0.0.0.0] Section / GUID defined | LZMA
-  offset=18h base=90h fixed=0 compressed=0 marking=0
+  offset=18h base=90h fixed=0 compressed=0
   header=18h:29318D21 body=ACh:01490C53 tail=0 uncompressed=200h:CA1E48E1
 [0.0.0.0.0] Section / PE32 image | PE32 image section
-  offset=0h base=- fixed=1 compressed=1 marking=0
+  offset=0h base=- fixed=1 compressed=1
   header=4h:4549F112 body=1FCh:0367F44E tail=0
   | Machine type: x86-64
 [0.1] Padding / Empty (0xFF) | Padding
-  offset=2000h base=2000h fixed=0 compressed=0 marking=0
+  offset=2000h base=2000h fixed=0 compressed=0
   header=0 body=1000h:00000000 tail=0
 ## messages
 [0.0.0] parseFile: invalid data checksum 12h, should be 34h
@@ -60,6 +60,7 @@ class Parse(unittest.TestCase):
         self.assertEqual(volume['pdata'], 'volume ffsVersion=2 usedSpace=0h; volume-cut cutSize=20h')
         self.assertEqual(self.items[2]['records'], [])
         self.assertEqual(volume['info'], ['Revision: 2'])
+        self.assertEqual((volume['coverage'], self.items[0]['coverage']), ('full:not-verified', None))
         file_ = self.items[2]
         self.assertEqual((file_['name'], file_['align'], file_['messages']),
                          ('1B45CC0A-156A-428A-AF62-49864DA0E6E6 | PeiCore', 4,
@@ -104,16 +105,16 @@ class Parse(unittest.TestCase):
 # with the parent's header before the uncompressed data
 UNPACKED = '''## tree
 [0] Section / GUID defined | LZMA
-  offset=0h base=0h fixed=0 compressed=1 marking=0
+  offset=0h base=0h fixed=0 compressed=1
   header=18h:1 body=26h:2 tail=0 uncompressed=40h:3
 [0.0] Section / Raw | Raw section
-  offset=18h base=- fixed=0 compressed=1 marking=0
+  offset=18h base=- fixed=0 compressed=1
   header=4h:4 body=Ch:5 tail=0
 [0.1] Section / Compression | Compressed section
-  offset=28h base=- fixed=0 compressed=1 marking=0
+  offset=28h base=- fixed=0 compressed=1
   header=9h:6 body=Fh:7 tail=0 uncompressed=10h:8
 [0.1.0] Section / Raw | Raw section
-  offset=9h base=- fixed=0 compressed=1 marking=0
+  offset=9h base=- fixed=0 compressed=1
   header=4h:9 body=Ch:A tail=0
 ## messages
 '''

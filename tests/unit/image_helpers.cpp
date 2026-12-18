@@ -16,6 +16,7 @@
 
 #include <cstddef>
 #include <cstdlib>
+#include <set>
 #include <string>
 #include <vector>
 
@@ -903,6 +904,28 @@ std::vector<INTEGRITY_RECORD> integrityOf(const TreeModel & model, const UModelI
             integrity.push_back(integrityRecord);
     }
     return integrity;
+}
+
+bool isCoveredBySignature(const TreeModel & model, const UModelIndex & index, const UINT32 blockOffset,
+                          const UINT32 blockSize, const UINT8 result)
+{
+    std::set<UINT32> groups;
+    const std::vector<INTEGRITY_RECORD> parts = integrityOf(model, index);
+    for (size_t i = 0; i < parts.size(); i++)
+        groups.insert(parts[i].group);
+    const std::vector<ItemRecord> blocks = model.records(index, RecordKinds::SignatureBlock);
+    for (size_t i = 0; i < blocks.size(); i++) {
+        SIGNATURE_BLOCK_RECORD blockRecord = { };
+        if (!ByteReader(blocks[i].data).read(0, blockRecord)
+            || blockRecord.offset != model.base(index) + blockOffset
+            || blockRecord.size != blockSize
+            || groups.erase(blockRecord.group) != 1)
+            return false;
+    }
+    return !blocks.empty()
+        && groups.empty()
+        && model.coverage(index) == ItemCoverage::Full
+        && model.coverageResult(index) == result;
 }
 
 size_t countIntegrity(const TreeModel & model, const UModelIndex & index)

@@ -152,7 +152,7 @@ The raw area search finds a block by `PFR_BLOCK_SIGNATURE` (B6EAFD19h). `pfrBloc
 1. **Content hashes:** the content against the SHA-256 and the SHA-384 hash in the header. A hash that is zero is
    "not set". Blocks with P-384 keys have no SHA-256 hash, those with P-256 keys have both.
 2. **Signatures:** the root key signs the signing key, and the signing key signs the header. P-256 and P-384.
-3. **Flash ranges:** each range that has a hash against the flash. Such a range is marked as protected.
+3. **Flash ranges:** each range that has a hash against the flash. The items in such a range show as covered.
 4. **Root key:** the image can tell in two ways if the platform trusts it.
    - The key manifest of Boot Guard can have a hash with the usage 10h (PFR root key). It is the SHA-384 hash of
      both numbers of a P-384 key, each in little-endian order.
@@ -189,7 +189,7 @@ range that can't be verified says why in its info, and has no message.
 | A root key that isn't P-384, or has another hash, is "not verified" | how such a hash is made isn't known |
 | Without a flash descriptor, the manifests tell where the flash starts | the platform's names the places of the others |
 | The flash start isn't known if the manifests don't agree on it | a wrong one would call genuine ranges invalid |
-| A range with a wrong hash is marked as protected too | the controller watches it all the same |
+| The items in a range with a wrong hash show as covered too, with the result invalid | the controller watches it all the same |
 | Each definition is an item | each has fields of its own, and each range a result of its own |
 | An attestation manifest is read only with a P-384 key | only the size that this key takes is known |
 | The hash of the firmware in it is shown, but not verified | what exactly it covers isn't known |

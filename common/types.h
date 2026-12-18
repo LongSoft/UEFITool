@@ -561,12 +561,19 @@ enum AmiDmiStoreSubtypes {
 };
 }
 
+// How much of an item's bytes the hashes and signatures of the image cover
+namespace ItemCoverage {
+enum : UINT8 { None = 0, Partial = 1, Full = 2 };
+}
+
 // *ToUString conversion routines
 extern UString actionTypeToUString(const UINT8 action);
 extern UString itemTypeToUString(const UINT8 type);
 extern UString itemSubtypeToUString(const UINT8 type, const UINT8 subtype);
 extern UString compressionTypeToUString(const UINT8 algorithm);
 extern UString regionTypeToUString(const UINT8 type);
+// What hashes and signatures cover of an item and the worst of their results, nothing for an item without any
+extern UString coverageToUString(const UINT8 coverage, const UINT8 result);
 extern UString hashTypeToUString(const UINT16 hash_agorithm_id);
 extern UString tcgAlgorithmToUString(const UINT16 algorithm_id);
 

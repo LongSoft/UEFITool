@@ -124,4 +124,6 @@ information table.
 ## For the image builder
 
 A module is never changed, only replaced as a whole. The two parts that its signature covers are integrity records of its
-item, in one group, and once more in a group of their own for the XMSS signature. The entry of the FIT has to lead to its new place then.
+item, in one group, and once more in a group of their own for the XMSS signature. The bytes between them are a signature
+block record for each signature: the keys, the signatures and the scratch space, whose content the processor never uses.
+With these the item counts as covered in full. The entry of the FIT has to lead to the new place of a replaced module.

@@ -11,7 +11,7 @@ import distill  # noqa: E402
 
 SNAPSHOT = '''## tree
 [0] Image / Intel | Intel image
-  offset=0h base=0h fixed=1 compressed=0 marking=1
+  offset=0h base=0h fixed=1 compressed=0
   | Flash chips: 1
   | Text: BoardName 1.23
 [0.1] File / SEC core | 1BA0062E-C779-4582-8566-336AE8F78F09 | Volume Top File

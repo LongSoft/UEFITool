@@ -388,7 +388,7 @@ USTATUS performSecondPass(ParserContext & context, const UModelIndex & index)
             if (context.deferredReferences[i].second.encoding == ReferenceEncodings::PhysicalAddress)
                 context.deferredReferences[i].second.encoding = ReferenceEncodings::BiosRegionAddress;
         }
-        verifyHpRangeTables(context, index);
+        verifyHpRangeTables(context);
         verifyPfrRootKeys(context, index);
         verifyControllerManifests(context, index);
         return U_SUCCESS;

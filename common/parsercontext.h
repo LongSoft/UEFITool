@@ -50,9 +50,6 @@ typedef struct PROTECTED_RANGE_ {
 #define PROTECTED_RANGE_VENDOR_HASH_AMI_V3         0x07
 #define PROTECTED_RANGE_VENDOR_HASH_MICROSOFT_PMDA 0x08
 #define PROTECTED_RANGE_VENDOR_HASH_INSYDE         0x09
-#define PROTECTED_RANGE_VENDOR_SIGNED_HP           0x0A
-#define PROTECTED_RANGE_VENDOR_HASH_DELL           0x0B
-#define PROTECTED_RANGE_INTEL_PFR                  0x0C
 
 // What is known of the image being parsed. An image inside of another one changes it, and the parse of the outer
 // image gets its own state back afterwards. So everything that belongs to one image has its place here
@@ -227,10 +224,6 @@ struct ParserContext : public MessageSource {
     std::vector<PROTECTED_RANGE> protectedRanges;
     // The hashes of the initial boot block in the boot policy. Only the algorithm, the set and the hash are set
     std::vector<PROTECTED_RANGE> ibbHashes;
-    // Marks the items in a protected range, and keeps the range for the items the brute-force search adds later
-    void markProtectedRange(const UModelIndex & index, const PROTECTED_RANGE & range);
-    USTATUS markProtectedRangeRecursive(const UModelIndex & index, const PROTECTED_RANGE & range);
-    std::vector<PROTECTED_RANGE> markedProtectedRanges;
 
     // The address of the first byte of an item, 4 GB or above if none is known
     UINT64 itemAddress(const UModelIndex & index) const;
@@ -270,6 +263,9 @@ struct ParserContext : public MessageSource {
     // decompressed data has no place in the image a builder could update, so it gets none and a message
     void addIntegrity(const UModelIndex & source, const UINT8 mechanism, const UINT16 algorithm,
                       const UINT8 result, const UINT32 group, const UINT32 offset, const UINT32 size);
+    // Records the bytes from start to end that the signature with the records of the last group can't cover, as
+    // they hold its key and the signature itself
+    void addSignatureBlock(const UModelIndex & source, const UINT32 start, const UINT32 end);
     // The number of the last group of integrity records, and the sources in decompressed data already reported
     UINT32 integrityGroups;
     std::set<const void*> integrityRefusedSources;

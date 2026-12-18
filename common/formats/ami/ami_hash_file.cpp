@@ -207,7 +207,7 @@ static void verifyV1(ParserContext & context, const UModelIndex & root, PROTECTE
             text += usprintf(", the files of the volume end at %Xh", end);
         context.msgError(ProtectedRangeMessages::AmiV1HashInvalid, text, model->findByBase(range.Offset));
     }
-    keepRangeResult(context, root, range, IntegrityMechanisms::AmiV1, result);
+    keepRangeResult(context, range, IntegrityMechanisms::AmiV1, result);
 }
 
 // Firmware keeps a backup of its boot block at a lower address. Its range has the size of the boot block's, in
@@ -246,13 +246,13 @@ static void verifyV2(ParserContext & context, const UModelIndex & root, const PR
         context.model->addInfoLine(range.Source,
                                    usprintf("Boot block backup at %08Xh: %s", addressedRange.Offset, state));
         if (isPresent)
-            keepRangeResult(context, root, range, IntegrityMechanisms::AmiV2, result);
+            keepRangeResult(context, range, IntegrityMechanisms::AmiV2, result);
         return;
     }
     if (result == IntegrityResults::Invalid)
         context.msgError(ProtectedRangeMessages::AmiV2HashInvalid, rangeMismatchText("AMI v2", range),
                          context.model->findByBase(range.Offset));
-    keepRangeResult(context, root, range, IntegrityMechanisms::AmiV2, result);
+    keepRangeResult(context, range, IntegrityMechanisms::AmiV2, result);
 }
 
 // The ranges are one check, which can't be done when one of them lies outside the image
@@ -263,7 +263,6 @@ static void verifyV3(ParserContext & context, const UModelIndex & root, std::vec
     for (size_t i = 0; i < ranges.size(); i++) {
         PROTECTED_RANGE & range = ranges[i];
         placeRange(context, range);
-        context.markProtectedRange(root, range);
         if (!isRangeInImage(context, root, range, "AMI v3"))
             continue;
         data += context.openedImage.mid(range.Offset, range.Size);

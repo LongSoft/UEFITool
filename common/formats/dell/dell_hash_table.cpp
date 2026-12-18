@@ -401,29 +401,23 @@ static void addRangeMessage(ParserContext & context, const DELL_HASH_RECORD & re
         entry);
 }
 
-// Records the range and marks it, unless it is one of the ME with other data
-static void addHashedRange(ParserContext & context, const UModelIndex & root, const UModelIndex & item,
-                           const DellHashTable & table, const size_t number)
+// Records the range, unless it is one of the ME with other data
+static void addHashedRange(ParserContext & context, const UModelIndex & item, const DellHashTable & table,
+                           const size_t number)
 {
     const DELL_HASH_RECORD & record = table.records[number];
     const bool valid = table.results[number] == RangeValid;
     if (!valid && !isBiosRange(record))
         return;
-    PROTECTED_RANGE range = { };
-    range.Offset = (UINT32)(table.flashStart + record.FlashOffset);
-    range.Size = hashedSize(record);
-    range.AlgorithmId = TCG_HASH_ALGORITHM_ID_SHA256;
-    range.Type = PROTECTED_RANGE_VENDOR_HASH_DELL;
-    range.Source = item;
+    const UINT32 offset = (UINT32)(table.flashStart + record.FlashOffset);
     const UINT8 result = valid ? IntegrityResults::Valid : IntegrityResults::Invalid;
     context.integrityGroups++;
-    context.addIntegrity(item, IntegrityMechanisms::DellRanges, range.AlgorithmId, result, context.integrityGroups,
-                         range.Offset, range.Size);
-    context.markProtectedRange(root, range);
+    context.addIntegrity(item, IntegrityMechanisms::DellRanges, TCG_HASH_ALGORITHM_ID_SHA256, result,
+                         context.integrityGroups, offset, hashedSize(record));
 }
 
-static void showRange(ParserContext & context, const UModelIndex & root, const UModelIndex & item,
-                      const DellHashTable & table, const size_t number)
+static void showRange(ParserContext & context, const UModelIndex & item, const DellHashTable & table,
+                      const size_t number)
 {
     const DELL_HASH_RECORD & record = table.records[number];
     const UINT8 result = table.results[number];
@@ -444,7 +438,7 @@ static void showRange(ParserContext & context, const UModelIndex & root, const U
     if (result == RangeInvalid)
         addRangeMessage(context, record, entry);
     if (result == RangeValid || result == RangeInvalid)
-        addHashedRange(context, root, item, table, number);
+        addHashedRange(context, item, table, number);
 }
 
 static const char* biosRangesText(const DellHashTable & table)
@@ -460,7 +454,7 @@ static const char* biosRangesText(const DellHashTable & table)
     return verified ? "valid" : "not verified, no range fits the image";
 }
 
-static void verifyHashTable(ParserContext & context, const UModelIndex & root, const UModelIndex & item)
+static void verifyHashTable(ParserContext & context, const UModelIndex & item)
 {
     DellHashTable table;
     table.bytes = context.model->header(item) + context.model->body(item);
@@ -468,16 +462,16 @@ static void verifyHashTable(ParserContext & context, const UModelIndex & root, c
     verifyRanges(context, item, table);
     verifyDellSignature(context, item);
     for (size_t i = 0; i < table.records.size(); i++)
-        showRange(context, root, item, table, i);
+        showRange(context, item, table, i);
     ItemInfo info;
     info.text("BIOS ranges", UString(biosRangesText(table)));
     context.model->addInfoLine(item, info.toString());
     context.securityInfo += info.toString() + UString("\n");
 }
 
-void verifyDellHashTables(ParserContext & context, const UModelIndex & root)
+void verifyDellHashTables(ParserContext & context)
 {
     const std::vector<UModelIndex> & tables = context.itemsToVerify[ItemLists::DellHashTables];
     for (size_t i = 0; i < tables.size() && i < MAX_VERIFIED_ITEMS; i++)
-        verifyHashTable(context, root, tables[i]);
+        verifyHashTable(context, tables[i]);
 }

@@ -327,6 +327,9 @@ TEST_CASE("The signatures of an ACM are verified the way its header version has 
             CHECK(parts[j].result == IntegrityResults::Valid);
         }
         CHECK(parts[0].mechanism == IntegrityMechanisms::AcmSignature);
+        const UINT32 headerSize = (UINT32)sizeof(INTEL_ACM_HEADER);
+        CHECK(isCoveredBySignature(model, item, headerSize, (UINT32)acm.size() - codeSize - headerSize,
+                                   IntegrityResults::Valid));
         if (expectedParts == 4) {
             CHECK(parts[2].mechanism == IntegrityMechanisms::AcmXmss);
             CHECK(parts[2].group != parts[0].group);
@@ -429,6 +432,7 @@ TEST_CASE("The signature of each ACM has records of its own, and one in compress
     CHECK(integrityOf(model, items[0])[0].group != integrityOf(model, items[1])[0].group);
     CHECK(integrityOf(model, items[2]).empty());
     CHECK(integrityOf(model, items[3]).empty());
+    CHECK(model.records(items[2], RecordKinds::SignatureBlock).empty());
     CHECK_FALSE(hasMessage(parser, "decompressed data"));
 }
 

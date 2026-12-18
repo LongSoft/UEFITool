@@ -14,6 +14,7 @@
 
 #include "intel_me_manifest.h"
 
+#include <algorithm>
 #include <string>
 
 #include "../../bytereader.h"
@@ -173,6 +174,8 @@ static void addSignatureRecords(ParserContext & context, const CPD_MANIFEST_HEAD
     if (headerLength < manifestSize)
         context.addIntegrity(item, mechanism, signature.algorithm, result, context.integrityGroups,
                              base + headerLength, manifestSize - headerLength);
+    context.addSignatureBlock(item, base + (UINT32)sizeof(CPD_MANIFEST_HEADER),
+                              base + std::min(headerLength, manifestSize));
 }
 
 UModelIndex addMeManifest(ParserContext & context, const UINT32 offset, const UINT8 type, const UINT8 subtype,

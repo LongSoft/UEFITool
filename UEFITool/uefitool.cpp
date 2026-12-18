@@ -13,6 +13,7 @@
 
 #include "../version.h"
 #include "uefitool.h"
+#include "coveragedelegate.h"
 #include "ui_uefitool.h"
 
 #include "../common/resolver.h"
@@ -92,7 +93,7 @@ UEFITool::UEFITool(QWidget* parent)
     : QMainWindow(parent),
       ui(new Ui::UEFITool),
       version(tr(PROGRAM_VERSION)),
-      markingEnabled(false),
+      darkMode(false),
       bruteForceRequested(false),
       parsing(false)
 {
@@ -111,6 +112,8 @@ UEFITool::UEFITool(QWidget* parent)
     goToBaseDialog = new GoToBaseDialog(this);
     findsDelegate = new BruteForceFindsDelegate(this);
     ui->structureTreeView->setItemDelegate(findsDelegate);
+    ui->structureTreeView->setItemDelegateForColumn(TreeColumns::Coverage, new CoverageDelegate(this));
+    ui->structureTreeView->setHeader(new CoverageHeader(*ui->structureTreeView->header(), ui->structureTreeView));
     sortOnHeaderClick(ui->bruteForceTableWidget);
     model = NULL;
     ffsParser = NULL;
@@ -155,7 +158,6 @@ UEFITool::UEFITool(QWidget* parent)
     connect(ui->actionLoadDefaultKeyDatabase, SIGNAL(triggered()), this, SLOT(loadDefaultKeyDatabase()));
     connect(ui->actionExportDiscoveredKeys, SIGNAL(triggered()), this, SLOT(exportDiscoveredKeys()));
     connect(ui->actionGenerateReport, SIGNAL(triggered()), this, SLOT(generateReport()));
-    connect(ui->actionToggleBootGuardMarking, SIGNAL(toggled(bool)), this, SLOT(toggleBootGuardMarking(bool)));
     connect(ui->actionBruteForce, SIGNAL(triggered()), this, SLOT(bruteForceSearch()));
     connect(ui->actionCopyItemName, SIGNAL(triggered()), this, SLOT(copyItemName()));
     connect(ui->actionExpandItemRecursively, SIGNAL(triggered()), this, SLOT(expandItemRecursively()));
@@ -227,6 +229,7 @@ UEFITool::UEFITool(QWidget* parent)
 
     // Initialize non-persistent data
     init();
+    placeCoverageColumn();
 
     // Read stored settings
     readSettings();
@@ -249,6 +252,17 @@ UEFITool::~UEFITool()
     ui->statusBar
         ->deleteLater(); // with QDockWidget on macOS, causing exception EXC_BAD_ACCESS right after (or somewhere in) QMainWindow destructor
     delete ui;
+}
+
+// The icons stand next to the names. The column comes last in the model, and the view keeps its place when an
+// image is opened
+void UEFITool::placeCoverageColumn()
+{
+    QHeaderView* header = ui->structureTreeView->header();
+    header->setMinimumSectionSize(std::min(header->minimumSectionSize(), CoverageDelegate::columnWidth()));
+    header->moveSection(header->visualIndex(TreeColumns::Coverage), 1);
+    header->setSectionResizeMode(TreeColumns::Coverage, QHeaderView::Fixed);
+    header->resizeSection(TreeColumns::Coverage, CoverageDelegate::columnWidth());
 }
 
 void UEFITool::init()
@@ -314,10 +328,6 @@ void UEFITool::init()
     delete ffsReport;
     ffsReport = new FfsReport(model);
 
-    // Set proper marking state
-    model->setMarkingEnabled(markingEnabled);
-    ui->actionToggleBootGuardMarking->setChecked(markingEnabled);
-
     // Connect signals to slots
     connect(ui->structureTreeView->selectionModel(),
             SIGNAL(currentChanged(const QModelIndex &, const QModelIndex &)), this,
@@ -338,7 +348,7 @@ void UEFITool::init()
     QSettings settings("HKEY_CURRENT_USER\\Software\\Microsoft\\Windows\\CurrentVersion\\Themes\\Personalize",
                        QSettings::NativeFormat);
     if (settings.value("AppsUseLightTheme", 1).toInt() == 0) {
-        model->setMarkingDarkMode(true);
+        darkMode = true;
         QApplication::setStyle(QStyleFactory::create("Fusion"));
         QApplication::setPalette(QApplication::style()->standardPalette());
     }
@@ -346,14 +356,14 @@ void UEFITool::init()
     const QPalette palette = QApplication::palette();
     const QColor & color = palette.color(QPalette::Active, QPalette::Base);
     if (color.lightness() < 127) { // TreeView has dark background
-        model->setMarkingDarkMode(true);
+        darkMode = true;
     }
 #endif // defined Q_OS_WIN
 #else  // QT_VERSION_MINOR >= 5
     // Qt 6.5.0 added proper support for dark UI mode, including detection and notification on mode change
     // It also supposed to work in all OSes, but still requires changing the default style on Windows from Vista to Fusion
     auto styleHints = QGuiApplication::styleHints();
-    model->setMarkingDarkMode(styleHints->colorScheme() == Qt::ColorScheme::Dark);
+    darkMode = styleHints->colorScheme() == Qt::ColorScheme::Dark;
 
 #if defined Q_OS_WIN
     QApplication::setStyle(QStyleFactory::create("Fusion"));
@@ -366,12 +376,12 @@ void UEFITool::init()
 #if QT_VERSION_MAJOR >= 6 && QT_VERSION_MINOR >= 5
 void UEFITool::updateUiForNewColorScheme(Qt::ColorScheme scheme)
 {
-    model->setMarkingDarkMode(scheme == Qt::ColorScheme::Dark);
+    darkMode = scheme == Qt::ColorScheme::Dark;
     QApplication::setPalette(QApplication::style()->standardPalette());
 
     QModelIndex current = ui->structureTreeView->selectionModel()->currentIndex();
-    selectedHexView.setBackground(0, model->headerSize(current),
-                                  model->markingDarkMode() ? Qt::darkGreen : Qt::green);
+    const Qt::GlobalColor headerColor = darkMode ? Qt::darkGreen : Qt::green;
+    selectedHexView.setBackground(0, model->headerSize(current), headerColor);
 }
 #endif
 
@@ -448,8 +458,8 @@ void UEFITool::populateUi(const QModelIndex & current)
 
     // Set Hex view
     selectedHexView.clearMetadata();
-    selectedHexView.setBackground(0, model->headerSize(current),
-                                  model->markingDarkMode() ? Qt::darkGreen : Qt::green);
+    const Qt::GlobalColor headerColor = darkMode ? Qt::darkGreen : Qt::green;
+    selectedHexView.setBackground(0, model->headerSize(current), headerColor);
     selectedHexView.setData(model->full(current));
     enableDock(ui->hexViewDock, true);
 
@@ -1323,12 +1333,6 @@ void UEFITool::clearMessages()
     ui->actionMessagesCopy->setEnabled(false);
     ui->actionMessagesCopyAll->setEnabled(false);
     ui->actionMessagesClear->setEnabled(false);
-}
-
-void UEFITool::toggleBootGuardMarking(bool enabled)
-{
-    model->setMarkingEnabled(enabled);
-    markingEnabled = enabled;
 }
 
 // The search runs as part of a parse, so the image parsed last is parsed again with it, and the next image opened

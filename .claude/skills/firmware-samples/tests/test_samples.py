@@ -283,9 +283,9 @@ class Files(unittest.TestCase):
             os.remove(path)
 
     def test_snapshot_facts_find_no_firmware_and_leaked_keys(self):
-        root_only = ('## tree\n[0] Image / UEFI | UEFI image\n  offset=0h base=0h fixed=1 compressed=0 marking=0\n'
+        root_only = ('## tree\n[0] Image / UEFI | UEFI image\n  offset=0h base=0h fixed=1 compressed=0\n'
                      '  header=0 body=10000h:0 tail=0\n[0.0] Padding / Empty (0xFF) | Padding\n'
-                     '  offset=0h base=0h fixed=0 compressed=0 marking=0\n  header=0 body=10000h:0 tail=0\n'
+                     '  offset=0h base=0h fixed=0 compressed=0\n  header=0 body=10000h:0 tail=0\n'
                      '## messages\n[0] parseRawArea: Stores not found\n## result\nparse=39\n')
         self.assertEqual(samples.snapshot_facts(root_only), (True, 1, []))
         with_volume = root_only.replace('Padding / Empty (0xFF) | Padding', 'Volume / FFSv2 | X').replace(

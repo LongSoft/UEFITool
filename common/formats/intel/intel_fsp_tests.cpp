@@ -149,6 +149,12 @@ TEST_CASE("Intel's FSP boot manifest is an item with its signature and the hash 
         const UModelIndex index = firstItem(model, Types::FspManifest);
         CHECK(model.name(index) == UString("Intel FSP boot manifest"));
         CHECK(model.fullSize(index) == manifest.size());
+        // The key and the signature are all that the signature leaves out
+        const std::vector<INTEGRITY_RECORD> integrity = integrityOf(model, index);
+        REQUIRE(!integrity.empty());
+        CHECK(model.records(index, RecordKinds::SignatureBlock).size() == 1);
+        CHECK(model.coverage(index) == ItemCoverage::Full);
+        CHECK(model.coverageResult(index) == integrity[0].result);
         const std::string results =
             std::string("Signature: ") + cases[i].signatureCheck + "\nFSP-T hash: " + cases[i].hashCheck + "\n";
         CHECK((str(model.info(index)) + "\n").find("Version: 10h\nFSP version: 02.11.0026.1431\n" + results)

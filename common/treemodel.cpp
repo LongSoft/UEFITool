@@ -24,29 +24,13 @@ QVariant TreeModel::data(const UModelIndex & index, int role) const
 
     TreeItem* item = static_cast<TreeItem*>(index.internalPointer());
 
-    if (role == Qt::DisplayRole) {
+    if (role == Qt::DisplayRole)
         return item->data(index.column()).toLocal8Bit();
-    }
-#if defined(QT_GUI_LIB)
-    else if (role == Qt::BackgroundRole) {
-        if (markingEnabledFlag && marking(index) != BootGuardMarking::None) {
-            switch (marking(index)) {
-                case BootGuardMarking::BootGuardFullyInRange:
-                    return QBrush((Qt::GlobalColor)(markingDarkModeFlag ? Qt::darkRed : Qt::red));
-                    break;
-                case BootGuardMarking::VendorFullyInRange:
-                    return QBrush((Qt::GlobalColor)(markingDarkModeFlag ? Qt::darkCyan : Qt::cyan));
-                    break;
-                case BootGuardMarking::PartiallyInRange:
-                    return QBrush((Qt::GlobalColor)(markingDarkModeFlag ? Qt::darkYellow : Qt::yellow));
-                    break;
-            }
-        }
-    }
-#endif
-    else if (role == Qt::UserRole) {
+    if (role == Qt::UserRole)
         return item->info().toLocal8Bit();
-    }
+    const bool asksForWords = role == Qt::ToolTipRole || role == Qt::AccessibleTextRole;
+    if (asksForWords && index.column() == TreeColumns::Coverage)
+        return coverageToUString(item->coverage(), item->coverageResult()).toLocal8Bit();
 
     return QVariant();
 }
@@ -63,13 +47,16 @@ QVariant TreeModel::headerData(int section, Qt::Orientation orientation, int rol
 {
     if (orientation == Qt::Horizontal && role == Qt::DisplayRole) {
         switch (section) {
-            case 0: return tr("Name");
-            case 1: return tr("Action");
-            case 2: return tr("Type");
-            case 3: return tr("Subtype");
-            case 4: return tr("Text");
+            case TreeColumns::Name:    return tr("Name");
+            case TreeColumns::Action:  return tr("Action");
+            case TreeColumns::Type:    return tr("Type");
+            case TreeColumns::Subtype: return tr("Subtype");
+            case TreeColumns::Text:    return tr("Text");
         }
     }
+    // The column of the icons is too narrow for a title
+    if (orientation == Qt::Horizontal && role == Qt::ToolTipRole && section == TreeColumns::Coverage)
+        return tr("Coverage by hashes and signatures");
 
     return QVariant();
 }
@@ -94,11 +81,11 @@ UString TreeModel::headerData(int section, int orientation, int role) const
 {
     if (orientation == 1 && role == 0) {
         switch (section) {
-            case 0: return UString("Name");
-            case 1: return UString("Action");
-            case 2: return UString("Type");
-            case 3: return UString("Subtype");
-            case 4: return UString("Text");
+            case TreeColumns::Name:    return UString("Name");
+            case TreeColumns::Action:  return UString("Action");
+            case TreeColumns::Type:    return UString("Type");
+            case TreeColumns::Subtype: return UString("Subtype");
+            case TreeColumns::Text:    return UString("Text");
         }
     }
 
@@ -235,12 +222,20 @@ UINT8 TreeModel::subtype(const UModelIndex & index) const
     return item->subtype();
 }
 
-UINT8 TreeModel::marking(const UModelIndex & index) const
+UINT8 TreeModel::coverage(const UModelIndex & index) const
+{
+    if (!index.isValid())
+        return ItemCoverage::None;
+    TreeItem* item = static_cast<TreeItem*>(index.internalPointer());
+    return item->coverage();
+}
+
+UINT8 TreeModel::coverageResult(const UModelIndex & index) const
 {
     if (!index.isValid())
         return 0;
     TreeItem* item = static_cast<TreeItem*>(index.internalPointer());
-    return item->marking();
+    return item->coverageResult();
 }
 
 UByteArray TreeModel::full(const UModelIndex & index) const
@@ -442,31 +437,13 @@ void TreeModel::setCompressed(const UModelIndex & index, const bool compressed)
     emit dataChanged(index, index);
 }
 
-// Marking changes the colors of every item, the layout signals make views repaint all of them,
-// while dataChanged() must not be given invalid indexes
-void TreeModel::TreeModel::setMarkingEnabled(const bool enabled)
-{
-    markingEnabledFlag = enabled;
-
-    emit layoutAboutToBeChanged();
-    emit layoutChanged();
-}
-
-void TreeModel::TreeModel::setMarkingDarkMode(const bool enabled)
-{
-    markingDarkModeFlag = enabled;
-
-    emit layoutAboutToBeChanged();
-    emit layoutChanged();
-}
-
-void TreeModel::setMarking(const UModelIndex & index, const UINT8 marking)
+void TreeModel::setCoverage(const UModelIndex & index, const UINT8 coverage, const UINT8 result)
 {
     if (!index.isValid())
         return;
 
     TreeItem* item = static_cast<TreeItem*>(index.internalPointer());
-    item->setMarking(marking);
+    item->setCoverage(coverage, result);
 
     emit dataChanged(index, index);
 }

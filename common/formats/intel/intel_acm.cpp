@@ -15,6 +15,7 @@
 
 #include "intel_acm.h"
 
+#include <algorithm>
 #include <cstring>
 
 #include "../../bytereader.h"
@@ -280,6 +281,8 @@ static void addSignatureRecords(ParserContext & context, const IntelAcm & acm, c
     if (acm.codeOffset < acm.size)
         context.addIntegrity(item, mechanism, signature.algorithm, result, context.integrityGroups,
                              base + acm.codeOffset, acm.size - acm.codeOffset);
+    // The processor checks the signature in the scratch space, so nothing it holds before is used
+    context.addSignatureBlock(item, base + (UINT32)sizeof(acm.header), base + std::min(acm.codeOffset, acm.size));
 }
 
 USTATUS parseIntelAcm(ParserContext & context, const UByteArray & data, const UINT32 localOffset,

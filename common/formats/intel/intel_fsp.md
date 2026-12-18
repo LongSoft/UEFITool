@@ -81,4 +81,5 @@ What the first list of hashes is for, and who verifies it.
 
 ## For the image builder
 
-FSP-T can't change or move without a new manifest, which needs the key.
+FSP-T can't change or move without a new manifest, which needs the key. An integrity record covers the signed part of the
+manifest, and a signature block record the key and the signature behind it.

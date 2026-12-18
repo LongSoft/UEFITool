@@ -697,8 +697,7 @@ static const char* pfrUnverifiedReason(const bool flashStartKnown)
 
 // The ranges are places in the flash. A flash descriptor lies at the start of it, and without one the manifests
 // have to tell where that is
-static PfrRangeResults verifyPfrRanges(ParserContext & context, const UModelIndex & root, const UModelIndex & item,
-                                       PfrFlashStart flashStart)
+static PfrRangeResults verifyPfrRanges(ParserContext & context, const UModelIndex & item, PfrFlashStart flashStart)
 {
     TreeModel* model = context.model;
     const UByteArray & openedImage = context.openedImage;
@@ -754,17 +753,10 @@ static PfrRangeResults verifyPfrRanges(ParserContext & context, const UModelInde
         if (!valid)
             results.invalid++;
 
-        PROTECTED_RANGE protectedRange = { };
-        protectedRange.Offset = (UINT32)offset;
-        protectedRange.Size = (UINT32)size;
-        protectedRange.AlgorithmId = range.algorithm;
-        protectedRange.Type = PROTECTED_RANGE_INTEL_PFR;
-        protectedRange.Source = item;
         const UINT8 integrity = valid ? IntegrityResults::Valid : IntegrityResults::Invalid;
         context.integrityGroups++;
         context.addIntegrity(item, IntegrityMechanisms::PfrRanges, range.algorithm, integrity,
-                             context.integrityGroups, protectedRange.Offset, protectedRange.Size);
-        context.markProtectedRange(root, protectedRange);
+                             context.integrityGroups, (UINT32)offset, (UINT32)size);
 
         ItemInfo line;
         line.result("Hash", valid);
@@ -794,7 +786,7 @@ static PfrRangeResults verifyPfrRanges(ParserContext & context, const UModelInde
     return results;
 }
 
-void verifyPfrBlocks(ParserContext & context, const UModelIndex & root)
+void verifyPfrBlocks(ParserContext & context)
 {
     const std::vector<UModelIndex> & blocks = context.itemsToVerify[ItemLists::IntelPfrBlocks];
     std::vector<std::pair<UString, UINT32>> shownKeys;
@@ -822,7 +814,7 @@ void verifyPfrBlocks(ParserContext & context, const UModelIndex & root)
             context.securityInfo += location;
         }
         if (subtype == Subtypes::PlatformManifestPfrBlock || subtype == Subtypes::VolumeManifestPfrBlock) {
-            const PfrRangeResults results = verifyPfrRanges(context, root, item, flashStart);
+            const PfrRangeResults results = verifyPfrRanges(context, item, flashStart);
             all.hashes += results.hashes;
             all.verified += results.verified;
             all.flashStartKnown = all.flashStartKnown || results.flashStartKnown;

@@ -32,7 +32,8 @@ TreeItem::TreeItem(const UINT32 offset, const UINT8 type, const UINT8 subtype, c
       itemAction(Actions::NoAction),
       itemType(type),
       itemSubtype(subtype),
-      itemMarking(0),
+      itemCoverage(ItemCoverage::None),
+      itemCoverageResult(0),
       itemName(name),
       itemText(text),
       itemInfo(info),
@@ -118,17 +119,12 @@ UINT8 TreeItem::insertChildAfter(TreeItem* item, TreeItem* newItem)
 UString TreeItem::data(int column) const
 {
     switch (column) {
-        case 0: // Name
-            return itemName;
-        case 1: // Action
-            return actionTypeToUString(itemAction);
-        case 2: // Type
-            return itemTypeToUString(itemType);
-        case 3: // Subtype
-            return itemSubtypeToUString(itemType, itemSubtype);
-        case 4: // Text
-            return itemText;
-        default: return UString();
+        case TreeColumns::Name:    return itemName;
+        case TreeColumns::Action:  return actionTypeToUString(itemAction);
+        case TreeColumns::Type:    return itemTypeToUString(itemType);
+        case TreeColumns::Subtype: return itemSubtypeToUString(itemType, itemSubtype);
+        case TreeColumns::Text:    return itemText;
+        default:                   return UString(); // The coverage shows as an icon, and in words as its tooltip
     }
 }
 

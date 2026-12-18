@@ -81,14 +81,14 @@ USTATUS FfsParser::parse(const UByteArray & buffer)
     // Parse input buffer
     USTATUS result = performFirstPass(buffer, root);
     if (result == U_SUCCESS) {
-        // These checks need no addresses, and leave the ranges checked below their own marking
-        verifyDellHashTables(context, root);
+        // These checks need no addresses
+        verifyDellHashTables(context);
         verifyDellSistBlocks(context);
         verifyHpSignaturePages(context, root);
-        verifyHpBootBlocks(context, root);
+        verifyHpBootBlocks(context);
         verifyHpCopies(context);
         verifyInsydeStoredFiles(context);
-        verifyPfrBlocks(context, root);
+        verifyPfrBlocks(context);
         verifySlicMarkers(context);
         verifyIntelPpamManifests(context);
         if (context.imageState.lastVtf.isValid() || context.imageState.cutFlashEnd != 0) {
@@ -133,8 +133,10 @@ USTATUS FfsParser::parse(const UByteArray & buffer)
         findVolumeCopies(context, root);
 
     // The tree is whole here, brute-force finds included, so an item's place among its parents is final
-    if (root.isValid())
+    if (root.isValid()) {
         addPlacementRecords(context, root);
+        findCoveredItems(context.model, root);
+    }
 
     addInfoRecursive(context, root);
 

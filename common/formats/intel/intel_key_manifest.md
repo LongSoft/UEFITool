@@ -104,4 +104,5 @@ What the numbers `KmVersion` and `KmId` are used for beyond telling manifests ap
 
 ## For the image builder
 
-A change needs a new signature. The boot policy has to be signed with the key whose hash is in the manifest.
+A change needs a new signature. The boot policy has to be signed with the key whose hash is in the manifest. An integrity
+record covers the signed part, and a signature block record the key and the signature behind it.

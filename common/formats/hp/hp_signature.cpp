@@ -54,18 +54,11 @@ UByteArray openHpSignature(const ParserContext & context, const std::string & si
     return UByteArray();
 }
 
-void addHpSignedRange(ParserContext & context, const UModelIndex & root, const UModelIndex & item,
-                      const UINT32 offset, const UINT32 size, const bool valid)
+void addHpSignedRange(ParserContext & context, const UModelIndex & item, const UINT32 offset, const UINT32 size,
+                      const bool valid)
 {
-    PROTECTED_RANGE range = { };
-    range.Offset = offset;
-    range.Size = size;
-    range.AlgorithmId = TCG_HASH_ALGORITHM_ID_SHA256;
-    range.Type = PROTECTED_RANGE_VENDOR_SIGNED_HP;
-    range.Source = item;
     const UINT8 result = valid ? IntegrityResults::Valid : IntegrityResults::Invalid;
     context.integrityGroups++;
-    context.addIntegrity(item, IntegrityMechanisms::HpSignature, range.AlgorithmId, result,
+    context.addIntegrity(item, IntegrityMechanisms::HpSignature, TCG_HASH_ALGORITHM_ID_SHA256, result,
                          context.integrityGroups, offset, size);
-    context.markProtectedRange(root, range);
 }

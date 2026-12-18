@@ -16,6 +16,8 @@
 #include <vector>
 
 #include "../../common/ffsparser.h"
+#include "../../common/protectedranges.h"
+#include "../../common/records.h"
 #include "../../common/types.h"
 #include "image_helpers.h"
 #include "unit_tests.h"
@@ -61,17 +63,19 @@ TEST_CASE("A protected range outside of the image is named by its addresses")
 }
 
 // Boot Guard hashes the segments of a set one after another, so a set with a segment it can't read can't be
-// verified. The segments in front of that one are marked all the same
-TEST_CASE("An IBB set with a segment outside of the image isn't verified, and the segments before it are marked")
+// verified. The segments in front of that one are covered all the same
+TEST_CASE("An IBB set with a segment outside of the image isn't verified, and covers the segments before it")
 {
-    const std::pair<UINT32, UINT32> inside(0xFFFF0000, 0x1000);
+    const UINT32 segmentBase = 0x60; // In the body of the first file
+    const std::pair<UINT32, UINT32> inside(topAddress(0x10000, segmentBase), 8);
     const std::pair<UINT32, UINT32> outside(0xFFE80000, 0x80000);
     const struct {
         bool outsideFirst;
-        bool marked;
+        UINT8 coverage;
+        UINT8 result;
     } cases[] = {
-        { false, true },
-        { true, false },
+        { false, ItemCoverage::Partial, IntegrityResults::NotVerified },
+        { true, ItemCoverage::None, 0 },
     };
     for (size_t i = 0; i < sizeof(cases) / sizeof(cases[0]); i++) {
         CAPTURE(i);
@@ -88,7 +92,177 @@ TEST_CASE("An IBB set with a segment outside of the image isn't verified, and th
                            "IBB protected range at addresses [FFE80000h:FFF00000h] is outside of the opened image")
               == 1);
         CHECK(str(parser.getSecurityInfo()).find("Computed IBB hash") == std::string::npos);
-        CHECK((model.marking(model.index(0, 0)) != BootGuardMarking::None) == cases[i].marked);
+        const UModelIndex holder = model.findByBase(segmentBase);
+        REQUIRE(model.type(holder) == Types::File);
+        CHECK(model.coverage(holder) == cases[i].coverage);
+        CHECK(model.coverageResult(holder) == cases[i].result);
     }
+}
+
+// An item of a tree made by hand, at this offset in its parent
+static UModelIndex add(TreeModel & model, const UINT32 offset, const int size, const UModelIndex & parent,
+                       const UINT8 type = Types::Padding)
+{
+    return model.addItem(offset, type, 0, UString("item"), UString(), UString(), UByteArray(),
+                         UByteArray(size, '\x5A'), UByteArray(), Fixed, parent);
+}
+
+static void cover(TreeModel & model, const UModelIndex & source, const UINT32 offset, const UINT32 size,
+                  const UINT8 result)
+{
+    INTEGRITY_RECORD integrityRecord = { };
+    integrityRecord.offset = offset;
+    integrityRecord.size = size;
+    integrityRecord.mechanism = IntegrityMechanisms::DellRanges;
+    integrityRecord.result = result;
+    CHECK(model.addRecord(source, integrityRecord));
+}
+
+static void checkCoverage(const TreeModel & model, const UModelIndex & index, const UINT8 coverage,
+                          const UINT8 result)
+{
+    CHECK(model.coverage(index) == coverage);
+    CHECK(model.coverageResult(index) == result);
+}
+
+TEST_CASE("Ranges cover an item together, in full or in part")
+{
+    TreeModel model;
+    const UModelIndex image = add(model, 0, 0x100, UModelIndex(), Types::Image);
+    const UModelIndex table = add(model, 0, 0x10, image);
+    const UModelIndex joined = add(model, 0x10, 0x20, image);
+    const UModelIndex partial = add(model, 0x30, 0x10, image);
+    const UModelIndex gap = add(model, 0x40, 0x20, image);
+    const UModelIndex behind = add(model, 0x60, 0xA0, image);
+    // Two ranges that meet cover what lies across the border, and one that ends at an item doesn't touch it
+    cover(model, table, 0x20, 0x18, IntegrityResults::Valid);
+    cover(model, table, 0x10, 0x10, IntegrityResults::Valid);
+    // A byte is missing between these two
+    cover(model, table, 0x40, 0xF, IntegrityResults::Valid);
+    cover(model, table, 0x50, 0x10, IntegrityResults::Valid);
+    // A hash that names no range covers nothing
+    cover(model, table, 0x80, 0, IntegrityResults::Valid);
+    findCoveredItems(&model, image);
+
+    checkCoverage(model, image, ItemCoverage::Partial, IntegrityResults::Valid);
+    checkCoverage(model, table, ItemCoverage::None, 0);
+    checkCoverage(model, joined, ItemCoverage::Full, IntegrityResults::Valid);
+    checkCoverage(model, partial, ItemCoverage::Partial, IntegrityResults::Valid);
+    checkCoverage(model, gap, ItemCoverage::Partial, IntegrityResults::Valid);
+    checkCoverage(model, behind, ItemCoverage::None, 0);
+}
+
+// An invalid hash counts most, then one that can't be verified, however much of the item each of them covers
+TEST_CASE("The worst result of the ranges an item lies in counts")
+{
+    TreeModel model;
+    const UModelIndex image = add(model, 0, 0x40, UModelIndex(), Types::Image);
+    const UModelIndex valid = add(model, 0, 0x10, image);
+    const UModelIndex notVerified = add(model, 0x10, 0x10, image);
+    const UModelIndex invalid = add(model, 0x20, 0x20, image);
+    cover(model, valid, 0, 0x40, IntegrityResults::Valid);
+    cover(model, valid, 0x18, 0x10, IntegrityResults::NotVerified);
+    cover(model, valid, 0x3F, 1, IntegrityResults::Invalid);
+    findCoveredItems(&model, image);
+
+    checkCoverage(model, image, ItemCoverage::Full, IntegrityResults::Invalid);
+    checkCoverage(model, valid, ItemCoverage::Full, IntegrityResults::Valid);
+    checkCoverage(model, notVerified, ItemCoverage::Full, IntegrityResults::NotVerified);
+    checkCoverage(model, invalid, ItemCoverage::Full, IntegrityResults::Invalid);
+}
+
+TEST_CASE("Items in compressed data are covered as the item with their bytes is")
+{
+    TreeModel model;
+    const UModelIndex image = add(model, 0, 0x20, UModelIndex(), Types::Image);
+    const UModelIndex section = add(model, 0x10, 0x10, image);
+    model.setCompressed(section, true);
+    model.setUncompressedData(section, UByteArray(0x40, '\x5A'));
+    const UModelIndex inside = add(model, 0, 0x40, section);
+    const UModelIndex deeper = add(model, 0, 4, inside);
+    // Their places in the unpacked data mean nothing in the image, where the range starts behind the second one
+    cover(model, image, 0x18, 8, IntegrityResults::Valid);
+    findCoveredItems(&model, image);
+
+    checkCoverage(model, section, ItemCoverage::Partial, IntegrityResults::Valid);
+    checkCoverage(model, inside, ItemCoverage::Partial, IntegrityResults::Valid);
+    checkCoverage(model, deeper, ItemCoverage::Partial, IntegrityResults::Valid);
+}
+
+// The data of the partition goes on at 80h, so the entry lies at 18h and at 80h, with 8 bytes in each place
+TEST_CASE("An item in two places is covered in full only when both are")
+{
+    for (UINT32 rest = 0; rest < 2; rest++) {
+        CAPTURE(rest);
+        TreeModel model;
+        const UModelIndex image = add(model, 0, 0x100, UModelIndex(), Types::Image);
+        const UModelIndex partition = add(model, 0x10, 0x10, image, Types::CpdPartition);
+        SPLIT_ITEM_RECORD splitRecord = { };
+        splitRecord.firstSize = 0x10;
+        splitRecord.restBase = 0x80;
+        CHECK(model.addRecord(partition, splitRecord));
+        model.setUncompressedData(partition, UByteArray(0x20, '\x5A'));
+        const UModelIndex entry = add(model, 8, 0x10, partition, Types::CpdPartition);
+        cover(model, image, 0x18, 8, IntegrityResults::Valid);
+        if (rest == 1)
+            cover(model, image, 0x80, 8, IntegrityResults::NotVerified);
+        findCoveredItems(&model, image);
+
+        if (rest == 1)
+            checkCoverage(model, entry, ItemCoverage::Full, IntegrityResults::NotVerified);
+        else
+            checkCoverage(model, entry, ItemCoverage::Partial, IntegrityResults::Valid);
+    }
+}
+
+static void addBlock(TreeModel & model, const UModelIndex & item, const UINT32 offset, const UINT32 size,
+                     const UINT32 group)
+{
+    SIGNATURE_BLOCK_RECORD blockRecord = { };
+    blockRecord.offset = offset;
+    blockRecord.size = size;
+    blockRecord.group = group;
+    CHECK(model.addRecord(item, blockRecord));
+}
+
+// A signature can't cover its own bytes, and changing them makes it invalid all the same. The item can hold
+// another hash, of other bytes, whose result says nothing about the block
+TEST_CASE("The key and the signature count as covered by the signature")
+{
+    TreeModel model;
+    const UModelIndex image = add(model, 0, 0x100, UModelIndex(), Types::Image);
+    const UModelIndex manifest = add(model, 0x10, 0x30, image);
+    const UModelIndex key = add(model, 0x20, 0x10, manifest);
+    const UModelIndex other = add(model, 0x40, 0xC0, image);
+    INTEGRITY_RECORD integrityRecord = { };
+    integrityRecord.offset = 0x80;
+    integrityRecord.size = 0x10;
+    integrityRecord.group = 1;
+    integrityRecord.mechanism = IntegrityMechanisms::BootGuardIbb;
+    integrityRecord.result = IntegrityResults::Invalid;
+    CHECK(model.addRecord(manifest, integrityRecord));
+    integrityRecord.offset = 0x10;
+    integrityRecord.size = 0x20;
+    integrityRecord.group = 2;
+    integrityRecord.mechanism = IntegrityMechanisms::BootPolicySignature;
+    integrityRecord.result = IntegrityResults::NotVerified;
+    CHECK(model.addRecord(manifest, integrityRecord));
+    addBlock(model, manifest, 0x30, 0x10, 2);
+    findCoveredItems(&model, image);
+
+    checkCoverage(model, manifest, ItemCoverage::Full, IntegrityResults::NotVerified);
+    checkCoverage(model, key, ItemCoverage::Full, IntegrityResults::NotVerified);
+    checkCoverage(model, other, ItemCoverage::Partial, IntegrityResults::Invalid);
+}
+
+TEST_CASE("The coverage of an item is told in words")
+{
+    CHECK(str(coverageToUString(ItemCoverage::None, 0)).empty());
+    CHECK(str(coverageToUString(ItemCoverage::Full, IntegrityResults::Valid))
+          == "Covered in full by hashes or signatures, all valid");
+    CHECK(str(coverageToUString(ItemCoverage::Partial, IntegrityResults::Invalid))
+          == "Covered in part by hashes or signatures, at least one invalid");
+    CHECK(str(coverageToUString(ItemCoverage::Partial, IntegrityResults::NotVerified))
+          == "Covered in part by hashes or signatures, at least one not verified");
 }
 }

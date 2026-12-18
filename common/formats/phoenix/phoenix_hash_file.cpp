@@ -256,6 +256,6 @@ void verifyPhoenixHashFile(ParserContext & context, const UModelIndex & root, st
             context.msgError(ProtectedRangeMessages::PhoenixHashInvalid, text,
                              context.model->findByBase(range.Offset));
         }
-        keepRangeResult(context, root, range, IntegrityMechanisms::Phoenix, result);
+        keepRangeResult(context, range, IntegrityMechanisms::Phoenix, result);
     }
 }

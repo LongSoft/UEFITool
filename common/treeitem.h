@@ -24,6 +24,12 @@ WITHOUT WARRANTIES OR REPRESENTATIONS OF ANY KIND, EITHER EXPRESS OR IMPLIED.
 // The size of a record's data is stored in 16 bits, and the count is bounded, as input decides both
 #define MAX_ITEM_RECORDS 4096
 
+// The columns of the tree. A new one goes last, as other programs and the saved settings of the window know the
+// others by their numbers; the window can show it anywhere
+namespace TreeColumns {
+enum : int { Name, Action, Type, Subtype, Text, Coverage, Count };
+}
+
 struct ItemRecord {
     UINT16 kind;
     UByteArray data;
@@ -49,7 +55,7 @@ public:
     // Model support operations
     TreeItem* child(int row); // Non-trivial implementation in CPP file
     int childCount() const { return (int)childItems.size(); }
-    int columnCount() const { return 5; }
+    int columnCount() const { return TreeColumns::Count; }
     UString data(int column) const; // Non-trivial implementation in CPP file
     int row() const;                // Non-trivial implementation in CPP file
     TreeItem* parent() { return parentItem; }
@@ -120,8 +126,13 @@ public:
     std::vector<ItemRecord> records(const UINT16 kind, const bool firstOnly = false) const;
     UINT32 recordCount() const { return itemRecordCount; }
 
-    UINT8 marking() const { return itemMarking; }
-    void setMarking(const UINT8 marking) { itemMarking = marking; }
+    UINT8 coverage() const { return itemCoverage; }
+    UINT8 coverageResult() const { return itemCoverageResult; }
+    void setCoverage(const UINT8 coverage, const UINT8 result)
+    {
+        itemCoverage = coverage;
+        itemCoverageResult = result;
+    }
 
 private:
     std::vector<TreeItem*> childItems;
@@ -129,7 +140,8 @@ private:
     UINT8 itemAction;
     UINT8 itemType;
     UINT8 itemSubtype;
-    UINT8 itemMarking;
+    UINT8 itemCoverage;
+    UINT8 itemCoverageResult;
     UString itemName;
     UString itemText;
     UString itemInfo;

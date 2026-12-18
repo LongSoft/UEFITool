@@ -19,6 +19,7 @@ SET(PROJECT_FORMS
 SET(PROJECT_HEADERS
  uefitool.h
  hexspinbox.h
+ coveragedelegate.h
  searchdialog.h
  hexviewdialog.h
  gotobasedialog.h
@@ -44,6 +45,7 @@ SET(PROJECT_SOURCES
  hexlineedit.cpp
  ffsfinder.cpp
  hexspinbox.cpp
+ coveragedelegate.cpp
  ${COMMON_SOURCES}
  ${COMMON_BUILDER_SOURCES}
 )

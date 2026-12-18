@@ -94,8 +94,8 @@ Read this before the first review of a change, and whenever a difference needs a
      - renumbered integrity groups: `--expect 'group=[0-9]+=>group=N'`;
      - a batch of kinds of change: one `changes` call with all their rules.
 
-   After a probe change, look at the marking changes too (`BootGuardMarking` and the like): a probe that takes
-   bytes over moves what other checks mark. To see what the old code made of an image, such as a crafted one for
+   After a probe change, look at the changes of `coverage=` too: a probe that takes bytes over moves what the
+   ranges of other checks cover. To see what the old code made of an image, such as a crafted one for
    the fix, use `snapshot-at` (see Commits). For a change to names, types or texts the GUI shows, open an example
    image in the root build's GUI (`harness.py gui IMAGE`, see GUI changes) and let the user look before you
    finish: names that read well in a diff can still mislead in the tree.

@@ -1055,15 +1055,12 @@ static void bruteForceAddFind(ParserContext & context, BruteForceState & bruteFo
         return;
     }
 
-    // The finds lie in the bytes the normal items do, so the same protected ranges mark them
     for (int row = firstRow; row < model->rowCount(leaf); row++) {
         const UModelIndex index = model->index(row, 0, leaf);
         if (model->type(index) == Types::Padding) {
             bruteForceState.gaps.insert(index.internalPointer());
             continue;
         }
-        for (size_t i = 0; i < context.markedProtectedRanges.size(); i++)
-            context.markProtectedRangeRecursive(index, context.markedProtectedRanges[i]);
         bruteForceRecordFind(context, bruteForceState, index);
         found.push_back(index);
     }

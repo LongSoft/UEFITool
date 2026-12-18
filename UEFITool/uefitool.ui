@@ -563,8 +563,6 @@
     <property name="title">
      <string>&amp;View</string>
     </property>
-    <addaction name="actionToggleBootGuardMarking"/>
-    <addaction name="separator"/>
     <addaction name="actionResetDocks"/>
     <addaction name="actionLockDocks"/>
     <addaction name="separator"/>
@@ -865,23 +863,6 @@
    </property>
    <property name="shortcut">
     <string>Ctrl+Shift+G</string>
-   </property>
-  </action>
-  <action name="actionToggleBootGuardMarking">
-   <property name="checkable">
-    <bool>true</bool>
-   </property>
-   <property name="enabled">
-    <bool>false</bool>
-   </property>
-   <property name="visible">
-    <bool>false</bool>
-   </property>
-   <property name="text">
-    <string>BootGuard &amp;markings</string>
-   </property>
-   <property name="shortcut">
-    <string>Ctrl+Shift+B</string>
    </property>
   </action>
   <action name="actionBruteForce">

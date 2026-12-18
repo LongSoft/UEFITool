@@ -19,6 +19,7 @@ HEADERS += uefitool.h \
  hexlineedit.h \
  ffsfinder.h \
  hexspinbox.h \
+ coveragedelegate.h \
  ../common/databases.h \
  ../common/nvramparser.h \
  ../common/basetypes.h \
@@ -208,6 +209,7 @@ SOURCES += uefitool_main.cpp \
  hexlineedit.cpp \
  ffsfinder.cpp \
  hexspinbox.cpp \
+ coveragedelegate.cpp \
  ../common/databases.cpp \
  ../common/nvramparser.cpp \
  ../common/addresses.cpp \

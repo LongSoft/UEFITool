@@ -48,14 +48,18 @@ UINT8 verifyRange(const ParserContext & context, const PROTECTED_RANGE & range);
 UString rangeText(const char* kind, const PROTECTED_RANGE & range);
 UString rangeMismatchText(const char* kind, const PROTECTED_RANGE & range);
 
-// Records the result on the item with the hash, and marks the items in the range
-void keepRangeResult(ParserContext & context, const UModelIndex & root, const PROTECTED_RANGE & range,
-                     const UINT8 mechanism, const UINT8 result);
+// Records the result on the item with the hash
+void keepRangeResult(ParserContext & context, const PROTECTED_RANGE & range, const UINT8 mechanism,
+                     const UINT8 result);
 
 // Verifies the ranges the parsers found: HP's range tables, the root keys of PFR, the manifests of controllers,
 // the IBB sets of Boot Guard, and the ranges that hash files and the post-IBB entry list
 USTATUS checkProtectedRanges(ParserContext & context, const UModelIndex & index);
 // The same for an image that no volume top file maps, where only ranges that need no address can be found
 void checkUnmappedProtectedRanges(ParserContext & context, const UModelIndex & index);
+
+// Works out from all integrity records how much of each item hashes and signatures cover, and their worst result.
+// Goes last, when the tree is whole
+void findCoveredItems(TreeModel* model, const UModelIndex & root);
 
 #endif // PROTECTEDRANGES_H

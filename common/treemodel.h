@@ -16,22 +16,12 @@ WITHOUT WARRANTIES OR REPRESENTATIONS OF ANY KIND, EITHER EXPRESS OR IMPLIED.
 
 enum ItemFixedState { Movable, Fixed };
 
-enum BootGuardMarking {
-    None = 0, // Needs to be zero
-    PartiallyInRange,
-    BootGuardFullyInRange,
-    VendorFullyInRange
-};
-
 #if defined(QT_CORE_LIB)
 // Use Qt classes
 #include <QAbstractItemModel>
 #include <QModelIndex>
 #include <QVariant>
 #include <QObject>
-#if defined(QT_GUI_LIB)
-#include <QBrush>
-#endif
 
 #include "ustring.h"
 #include "ubytearray.h"
@@ -101,8 +91,6 @@ private:
 class TreeModel : public QAbstractItemModel {
 private:
     TreeItem* rootItem;
-    bool markingEnabledFlag;
-    bool markingDarkModeFlag;
     TreeItem* insertionPoint;
 
 public:
@@ -111,8 +99,6 @@ public:
     QVariant headerData(int section, Qt::Orientation orientation, int role = Qt::DisplayRole) const;
     TreeModel(QObject* parent = 0)
         : QAbstractItemModel(parent),
-          markingEnabledFlag(true),
-          markingDarkModeFlag(false),
           insertionPoint(NULL)
     {
         rootItem = new TreeItem(0, Types::Root, 0, UString(), UString(), UString(), UByteArray(), UByteArray(),
@@ -125,8 +111,6 @@ public:
 class TreeModel {
 private:
     TreeItem* rootItem;
-    bool markingEnabledFlag;
-    bool markingDarkModeFlag;
     TreeItem* insertionPoint;
 
     void dataChanged(const UModelIndex &, const UModelIndex &) { }
@@ -139,7 +123,7 @@ public:
     UString data(const UModelIndex & index, int role) const;
     UString headerData(int section, int orientation, int role = 0) const;
 
-    TreeModel() : markingEnabledFlag(false), markingDarkModeFlag(false), insertionPoint(NULL)
+    TreeModel() : insertionPoint(NULL)
     {
         rootItem = new TreeItem(0, Types::Root, 0, UString(), UString(), UString(), UByteArray(), UByteArray(),
                                 UByteArray(), true, false);
@@ -156,12 +140,6 @@ public:
 #endif
 
     ~TreeModel() { delete rootItem; }
-
-    bool markingEnabled() { return markingEnabledFlag; }
-    void setMarkingEnabled(const bool enabled);
-
-    bool markingDarkMode() { return markingDarkModeFlag; }
-    void setMarkingDarkMode(const bool enabled);
 
     UModelIndex index(int row, int column, const UModelIndex & parent = UModelIndex()) const;
     UModelIndex parent(const UModelIndex & index) const;
@@ -217,8 +195,11 @@ public:
     bool hasEmptyUncompressedData(const UModelIndex & index) const;
     void setUncompressedData(const UModelIndex & index, const UByteArray & ucdata);
 
-    UINT8 marking(const UModelIndex & index) const;
-    void setMarking(const UModelIndex & index, const UINT8 marking);
+    // How much of the item hashes and signatures cover, one of ItemCoverage, and the worst of their results, one
+    // of IntegrityResults, or 0 for an item none of them covers
+    UINT8 coverage(const UModelIndex & index) const;
+    UINT8 coverageResult(const UModelIndex & index) const;
+    void setCoverage(const UModelIndex & index, const UINT8 coverage, const UINT8 result);
 
     UByteArray full(const UModelIndex & index) const;
     UINT32 fullSize(const UModelIndex & index) const;

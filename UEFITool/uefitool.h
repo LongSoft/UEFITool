@@ -124,7 +124,6 @@ private slots:
     void expandItemRecursively();
     void collapseItemRecursively();
 
-    void toggleBootGuardMarking(bool enabled);
     void bruteForceSearch();
     void onDockStateChange();
     void enableDock(QDockWidget* const dock, const bool enable);
@@ -206,7 +205,7 @@ private:
     QString extractDir;
     QFont currentFont;
     const QString version;
-    bool markingEnabled;
+    bool darkMode;
     bool bruteForceRequested;
     bool parsing;
     QElapsedTimer progressTimer;
@@ -214,6 +213,7 @@ private:
 
     static bool parseProgress(void* context, const UINT8 phase, const UINT64 done, const UINT64 total);
     void parseImage(const QByteArray & buffer, const QString & path);
+    void placeCoverageColumn();
 
     bool eventFilter(QObject* obj, QEvent* event);
     void dragEnterEvent(QDragEnterEvent* event);

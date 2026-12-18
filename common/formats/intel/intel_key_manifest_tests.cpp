@@ -147,7 +147,10 @@ TEST_CASE("A key manifest signed with exponent 17 is valid, though its key state
               != std::string::npos);
         const std::vector<INTEGRITY_RECORD> integrity = integrityOf(model, manifest);
         REQUIRE(integrity.size() == 1);
-        CHECK(integrity[0].result == (cases[i].message ? IntegrityResults::Invalid : IntegrityResults::Valid));
+        const UINT8 result = cases[i].message ? IntegrityResults::Invalid : IntegrityResults::Valid;
+        CHECK(integrity[0].result == result);
+        CHECK(isCoveredBySignature(model, manifest, integrity[0].size,
+                                   model.fullSize(manifest) - integrity[0].size, result));
     }
 }
 

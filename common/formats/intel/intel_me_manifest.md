@@ -115,5 +115,6 @@ item's info says how it got known.
 ## For the image builder
 
 The header, key and signature are the item's header. A changed manifest needs a new signature, from a key the
-platform trusts. The two signed parts are an integrity record of their own, with the result of verifying them, and once more for the XMSS
-signature.
+platform trusts. The two signed parts have an integrity record each, with the result of verifying them, and once more for
+the XMSS signature. The keys and signatures between them are a signature block record of each signature, as no signature
+can cover itself.

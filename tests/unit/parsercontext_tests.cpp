@@ -14,6 +14,7 @@
 
 #include "unit_tests.h"
 #include "../../common/parsercontext.h"
+#include "../../common/records.h"
 
 namespace {
 
@@ -58,4 +59,25 @@ TEST_CASE("An image starts with nothing known of the one before it")
     CHECK(context.itemsToVerify[ItemLists::ControllerFirmware].empty());
 }
 
+// The block of a signature in decompressed data has no place in the image either
+TEST_CASE("Only an item in the image has a signature block, and only one with bytes")
+{
+    TreeModel model;
+    ParserContext context(&model);
+    const UModelIndex image = model.addItem(0, Types::Image, Subtypes::UefiImage, "Image", UString(), UString(),
+                                            UByteArray(), UByteArray("data"), UByteArray(), Fixed);
+    const UModelIndex section = model.addItem(0, Types::Section, 0, "Section", UString(), UString(), UByteArray(),
+                                              UByteArray("data"), UByteArray(), Fixed, image);
+    const UModelIndex unpacked = model.addItem(0, Types::FspManifest, 0, "Manifest", UString(), UString(),
+                                               UByteArray(), UByteArray("data"), UByteArray(), Fixed, section);
+    model.setCompressed(section, true);
+    model.setCompressed(unpacked, true);
+    context.addSignatureBlock(unpacked, 1, 3);
+    CHECK(model.records(unpacked, RecordKinds::SignatureBlock).empty());
+    context.addSignatureBlock(image, 3, 3);
+    context.addSignatureBlock(image, 3, 2);
+    CHECK(model.records(image, RecordKinds::SignatureBlock).empty());
+    context.addSignatureBlock(image, 1, 3);
+    CHECK(model.records(image, RecordKinds::SignatureBlock).size() == 1);
+}
 }

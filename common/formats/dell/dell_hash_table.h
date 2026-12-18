@@ -76,6 +76,6 @@ USTATUS parseDellEmptyHashTable(ParserContext & context, const UByteArray & data
                                 const UModelIndex & parent);
 
 // Verifies the signatures of the tables found, and compares the ranges of the image with their hashes
-void verifyDellHashTables(ParserContext & context, const UModelIndex & root);
+void verifyDellHashTables(ParserContext & context);
 
 #endif // DELL_HASH_TABLE_H

@@ -151,8 +151,8 @@ static SignedRange findSignedRange(const TreeModel* model, const UModelIndex & i
     return range;
 }
 
-static ItemInfo verifySignedRange(ParserContext & context, const UModelIndex & root, const UModelIndex & item,
-                                  const UByteArray & signedHash, const bool isBackup)
+static ItemInfo verifySignedRange(ParserContext & context, const UModelIndex & item, const UByteArray & signedHash,
+                                  const bool isBackup)
 {
     const char* label = "Signature";
     ItemInfo info;
@@ -168,7 +168,7 @@ static ItemInfo verifySignedRange(ParserContext & context, const UModelIndex & r
     const bool valid = memcmp(hash, signedHash.constData(), sizeof(hash)) == 0;
     info.result(label, valid);
     info.text("Signed data", usprintf("base %Xh, size %Xh (%u)", range.offset, size, size));
-    addHpSignedRange(context, root, item, range.offset, size, valid);
+    addHpSignedRange(context, item, range.offset, size, valid);
     if (!valid) {
         const char* backup = isBackup ? " backup" : "";
         context.msgError(HpMessages::BootBlockSignatureInvalid,
@@ -177,7 +177,7 @@ static ItemInfo verifySignedRange(ParserContext & context, const UModelIndex & r
     return info;
 }
 
-static void verifyBlock(ParserContext & context, const UModelIndex & root, const UModelIndex & item)
+static void verifyBlock(ParserContext & context, const UModelIndex & item)
 {
     TreeModel* model = context.model;
     const UByteArray header = model->header(item);
@@ -196,7 +196,7 @@ static void verifyBlock(ParserContext & context, const UModelIndex & root, const
     else {
         const UByteArray body = model->body(item);
         const bool isBackup = !isFilledWith(ByteReader(body), 0, (UINT32)body.size(), ERASED_BYTE);
-        info = verifySignedRange(context, root, item, signedHash, isBackup);
+        info = verifySignedRange(context, item, signedHash, isBackup);
     }
     model->addInfoLine(item, info.toString());
     context.securityInfo += model->name(item) + usprintf(" found at base %Xh\n", model->base(item));
@@ -205,11 +205,11 @@ static void verifyBlock(ParserContext & context, const UModelIndex & root, const
     context.securityInfo += info.toString() + UString("\n");
 }
 
-void verifyHpBootBlocks(ParserContext & context, const UModelIndex & root)
+void verifyHpBootBlocks(ParserContext & context)
 {
     const std::vector<UModelIndex> & blocks = context.itemsToVerify[ItemLists::HpBootBlocks];
     for (size_t i = 0; i < blocks.size() && i < MAX_VERIFIED_ITEMS; i++)
-        verifyBlock(context, root, blocks[i]);
+        verifyBlock(context, blocks[i]);
 }
 
 // The packed sections of the files in HP's boot block backup hold areas of the flash instead of more sections.

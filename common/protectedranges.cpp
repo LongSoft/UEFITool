@@ -15,8 +15,12 @@
 #include "protectedranges.h"
 
 #include <algorithm>
+#include <map>
 #include <set>
+#include <utility>
+#include <vector>
 
+#include "bytereader.h"
 #include "formats/ami/ami_hash_file.h"
 #include "formats/controllers/microchip_manifest.h"
 #include "formats/hp/hp_range_table.h"
@@ -99,13 +103,12 @@ UString rangeMismatchText(const char* kind, const PROTECTED_RANGE & range)
     return rangeText(kind, range) + UString(" hash mismatch, opened image may refuse to boot");
 }
 
-void keepRangeResult(ParserContext & context, const UModelIndex & root, const PROTECTED_RANGE & range,
-                     const UINT8 mechanism, const UINT8 result)
+void keepRangeResult(ParserContext & context, const PROTECTED_RANGE & range, const UINT8 mechanism,
+                     const UINT8 result)
 {
     context.integrityGroups++;
     context.addIntegrity(range.Source, mechanism, range.AlgorithmId, result, context.integrityGroups, range.Offset,
                          range.Size);
-    context.markProtectedRange(root, range);
 }
 
 // The range is the outermost volume with the DXE core
@@ -139,7 +142,7 @@ static void verifyPostIbbRange(ParserContext & context, const UModelIndex & root
     if (result != IntegrityResults::Valid)
         context.msgError(ProtectedRangeMessages::PostIbbHashInvalid, rangeMismatchText("Post-IBB", range),
                          model->findByBase(range.Offset));
-    keepRangeResult(context, root, range, IntegrityMechanisms::BootGuardPostIbb, result);
+    keepRangeResult(context, range, IntegrityMechanisms::BootGuardPostIbb, result);
 }
 
 static void verifyMicrosoftRange(ParserContext & context, const UModelIndex & root, PROTECTED_RANGE range)
@@ -156,7 +159,7 @@ static void verifyMicrosoftRange(ParserContext & context, const UModelIndex & ro
     if (result == IntegrityResults::Invalid)
         context.msgError(ProtectedRangeMessages::MicrosoftHashInvalid, rangeMismatchText("Microsoft PMDA", range),
                          context.model->findByBase(range.Offset));
-    keepRangeResult(context, root, range, IntegrityMechanisms::MicrosoftPmda, result);
+    keepRangeResult(context, range, IntegrityMechanisms::MicrosoftPmda, result);
 }
 
 static void verifyInsydeRange(ParserContext & context, const UModelIndex & root, PROTECTED_RANGE range)
@@ -168,7 +171,7 @@ static void verifyInsydeRange(ParserContext & context, const UModelIndex & root,
     if (result == IntegrityResults::Invalid)
         context.msgError(ProtectedRangeMessages::InsydeHashInvalid, rangeMismatchText("Insyde", range),
                          context.model->findByBase(range.Offset));
-    keepRangeResult(context, root, range, IntegrityMechanisms::Insyde, result);
+    keepRangeResult(context, range, IntegrityMechanisms::Insyde, result);
 }
 
 // Verifies the ranges of one item, all of one type. Those of the IBB were verified before
@@ -196,8 +199,27 @@ static bool isIbbSegmentOf(const PROTECTED_RANGE & range, const UINT8 set)
     return range.Type == PROTECTED_RANGE_INTEL_BOOT_GUARD_IBB && range.IbbSet == set;
 }
 
-// Places and marks the IBB segments, and returns the sets they belong to. A segment outside the image leaves no
-// set to verify, as each set is hashed as a whole; the segments in front of it stay marked
+// Records the result on the segments of a set, among the first ranges. They are one check, and a segment listed
+// twice is hashed twice, but its bytes are covered once
+static void recordIbbSet(ParserContext & context, const UINT8 ibbSet, const size_t rangeCount,
+                         const UINT16 algorithm, const UINT8 result)
+{
+    const std::vector<PROTECTED_RANGE> & protectedRanges = context.protectedRanges;
+    context.integrityGroups++;
+    const UINT32 group = context.integrityGroups;
+    std::set<std::pair<UINT32, UINT32>> covered;
+    for (size_t i = 0; i < rangeCount; i++) {
+        const std::pair<UINT32, UINT32> segment(protectedRanges[i].Offset, protectedRanges[i].Size);
+        if (!isIbbSegmentOf(protectedRanges[i], ibbSet) || covered.count(segment) > 0)
+            continue;
+        covered.insert(segment);
+        context.addIntegrity(protectedRanges[i].Source, IntegrityMechanisms::BootGuardIbb, algorithm, result,
+                             group, segment.first, segment.second);
+    }
+}
+
+// Places the IBB segments, and returns the sets they belong to. A segment outside the image leaves no set to
+// verify, as each set is hashed as a whole; the segments in front of it are recorded as not verified
 static std::vector<UINT8> placeIbbSegments(ParserContext & context, const UModelIndex & index)
 {
     std::vector<PROTECTED_RANGE> & protectedRanges = context.protectedRanges;
@@ -206,11 +228,13 @@ static std::vector<UINT8> placeIbbSegments(ParserContext & context, const UModel
         if (protectedRanges[i].Type != PROTECTED_RANGE_INTEL_BOOT_GUARD_IBB)
             continue;
         placeRange(context, protectedRanges[i]);
-        if (!isRangeInImage(context, index, protectedRanges[i], "IBB"))
+        if (!isRangeInImage(context, index, protectedRanges[i], "IBB")) {
+            for (size_t s = 0; s < ibbSets.size(); s++)
+                recordIbbSet(context, ibbSets[s], i, TCG_HASH_ALGORITHM_ID_NULL, IntegrityResults::NotVerified);
             return std::vector<UINT8>();
+        }
         if (std::find(ibbSets.begin(), ibbSets.end(), protectedRanges[i].IbbSet) == ibbSets.end())
             ibbSets.push_back(protectedRanges[i].IbbSet);
-        context.markProtectedRange(index, protectedRanges[i]);
     }
     return ibbSets;
 }
@@ -277,20 +301,7 @@ static void verifyIbbSet(ParserContext & context, const UModelIndex & index, con
         }
     }
     context.securityInfo += computedHashes + "\n";
-
-    // The segments of the set are one check. A segment listed twice is hashed twice, but its bytes are covered
-    // once
-    context.integrityGroups++;
-    const UINT32 group = context.integrityGroups;
-    std::set<std::pair<UINT32, UINT32>> covered;
-    for (size_t i = 0; i < protectedRanges.size(); i++) {
-        const std::pair<UINT32, UINT32> segment(protectedRanges[i].Offset, protectedRanges[i].Size);
-        if (!isIbbSegmentOf(protectedRanges[i], ibbSet) || covered.count(segment) > 0)
-            continue;
-        covered.insert(segment);
-        context.addIntegrity(protectedRanges[i].Source, IntegrityMechanisms::BootGuardIbb, resultAlgorithm, result,
-                             group, segment.first, segment.second);
-    }
+    recordIbbSet(context, ibbSet, protectedRanges.size(), resultAlgorithm, result);
 }
 
 USTATUS checkProtectedRanges(ParserContext & context, const UModelIndex & index)
@@ -298,8 +309,7 @@ USTATUS checkProtectedRanges(ParserContext & context, const UModelIndex & index)
     if (!index.isValid())
         return U_INVALID_PARAMETER;
 
-    // HP's ranges hold the whole BIOS, so they go first and leave the Boot Guard ones their own marking
-    verifyHpRangeTables(context, index);
+    verifyHpRangeTables(context);
     verifyPfrRootKeys(context, index);
     verifyControllerManifests(context, index);
 
@@ -342,4 +352,121 @@ void checkUnmappedProtectedRanges(ParserContext & context, const UModelIndex & i
             index);
     protectedRanges.swap(found);
     checkProtectedRanges(context, index);
+}
+
+// Ranges of image bytes by their start and end, in order, without any that meet or overlap
+typedef std::vector<std::pair<UINT64, UINT64>> ByteRanges;
+
+static ByteRanges joined(ByteRanges ranges)
+{
+    std::sort(ranges.begin(), ranges.end());
+    ByteRanges result;
+    for (size_t i = 0; i < ranges.size(); i++) {
+        if (!result.empty() && ranges[i].first <= result.back().second)
+            result.back().second = std::max(result.back().second, ranges[i].second);
+        else
+            result.push_back(ranges[i]);
+    }
+    return result;
+}
+
+// How much of the places of an item the joined ranges cover, one of ItemCoverage
+static UINT8 coverageOf(const std::vector<std::pair<UINT32, UINT32>> & places, const ByteRanges & ranges)
+{
+    bool some = false;
+    bool all = true;
+    for (size_t i = 0; i < places.size(); i++) {
+        const UINT64 start = places[i].first;
+        const UINT64 end = start + places[i].second;
+        // The first range that ends behind the start is the only one that can hold the whole place
+        const ByteRanges::const_iterator range = std::upper_bound(
+            ranges.begin(), ranges.end(), start,
+            [](const UINT64 value, const std::pair<UINT64, UINT64> & other) { return value < other.second; });
+        const bool found = range != ranges.end() && range->first < end;
+        some = some || found;
+        all = all && found && range->first <= start && range->second >= end;
+    }
+    if (!some)
+        return ItemCoverage::None;
+    return all ? ItemCoverage::Full : ItemCoverage::Partial;
+}
+
+// The ranges of all integrity records, and of those with the two results that are worse than valid
+struct CoveredBytes {
+    ByteRanges all;
+    ByteRanges notVerified;
+    ByteRanges invalid;
+};
+
+static void addCoveredRange(CoveredBytes & covered, const UINT32 offset, const UINT32 size, const UINT8 result)
+{
+    const UINT64 start = offset;
+    const std::pair<UINT64, UINT64> range(start, start + size);
+    covered.all.push_back(range);
+    if (result == IntegrityResults::Invalid)
+        covered.invalid.push_back(range);
+    else if (result != IntegrityResults::Valid)
+        covered.notVerified.push_back(range);
+}
+
+static void collectCoveredBytes(const TreeModel* model, const UModelIndex & index, CoveredBytes & covered)
+{
+    const std::vector<ItemRecord> records = model->records(index, RecordKinds::Integrity);
+    std::map<UINT32, UINT8> groupResults;
+    for (size_t i = 0; i < records.size(); i++) {
+        INTEGRITY_RECORD integrityRecord = { };
+        if (!ByteReader(records[i].data).read(0, integrityRecord))
+            continue;
+        groupResults[integrityRecord.group] = integrityRecord.result;
+        // Some hashes name no range
+        if (integrityRecord.size != 0)
+            addCoveredRange(covered, integrityRecord.offset, integrityRecord.size, integrityRecord.result);
+    }
+    // A signature can't cover its own bytes, but a change to them makes it invalid all the same
+    const std::vector<ItemRecord> blocks = model->records(index, RecordKinds::SignatureBlock);
+    for (size_t i = 0; i < blocks.size(); i++) {
+        SIGNATURE_BLOCK_RECORD blockRecord = { };
+        if (!ByteReader(blocks[i].data).read(0, blockRecord))
+            continue;
+        const std::map<UINT32, UINT8>::const_iterator result = groupResults.find(blockRecord.group);
+        if (result != groupResults.end())
+            addCoveredRange(covered, blockRecord.offset, blockRecord.size, result->second);
+    }
+    for (int i = 0; i < model->rowCount(index); i++)
+        collectCoveredBytes(model, model->index(i, 0, index), covered);
+}
+
+static void setCoverageRecursive(TreeModel* model, const UModelIndex & index, const CoveredBytes & covered)
+{
+    // Compressed data is covered as the bytes it was unpacked from
+    if (!model->inImage(index)) {
+        const UModelIndex parent = model->parent(index);
+        if (model->coverage(parent) != ItemCoverage::None)
+            model->setCoverage(index, model->coverage(parent), model->coverageResult(parent));
+    }
+    else {
+        const std::vector<std::pair<UINT32, UINT32>> places = model->imageRanges(index);
+        const UINT8 coverage = coverageOf(places, covered.all);
+        UINT8 result = IntegrityResults::Valid;
+        if (coverageOf(places, covered.invalid) != ItemCoverage::None)
+            result = IntegrityResults::Invalid;
+        else if (coverageOf(places, covered.notVerified) != ItemCoverage::None)
+            result = IntegrityResults::NotVerified;
+        if (coverage != ItemCoverage::None)
+            model->setCoverage(index, coverage, result);
+    }
+    for (int i = 0; i < model->rowCount(index); i++)
+        setCoverageRecursive(model, model->index(i, 0, index), covered);
+}
+
+void findCoveredItems(TreeModel* model, const UModelIndex & root)
+{
+    CoveredBytes covered;
+    collectCoveredBytes(model, root, covered);
+    if (covered.all.empty())
+        return;
+    covered.all = joined(covered.all);
+    covered.notVerified = joined(covered.notVerified);
+    covered.invalid = joined(covered.invalid);
+    setCoverageRecursive(model, root, covered);
 }

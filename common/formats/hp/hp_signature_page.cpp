@@ -112,7 +112,7 @@ static ItemInfo verifyFirstSignature(ParserContext & context, const UModelIndex 
         const UINT32 size = model->fullSize(volumes[i].index);
         info.result(label, true);
         info.text("Signed volume", usprintf("base %Xh, size %Xh (%u)", offset, size, size));
-        addHpSignedRange(context, root, item, offset, size, true);
+        addHpSignedRange(context, item, offset, size, true);
         return info;
     }
     info.text(label, UString("invalid, no volume has the signed hash"));

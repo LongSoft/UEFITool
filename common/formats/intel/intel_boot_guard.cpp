@@ -206,8 +206,11 @@ UString bootGuardSignatureText(ParserContext & context, const BootGuardPart & pa
     }
     addBootGuardInfo(context, manifest.item, line.lines());
     context.integrityGroups += 1;
+    const UINT32 base = context.model->base(manifest.item);
+    const UINT32 signedEnd = base + manifest.offset + (UINT32)signedData.size();
     context.addIntegrity(manifest.item, part.mechanism, header.HashAlgorithm, result, context.integrityGroups,
-                         context.model->base(manifest.item) + manifest.offset, (UINT32)signedData.size());
+                         base + manifest.offset, (UINT32)signedData.size());
+    context.addSignatureBlock(manifest.item, signedEnd, base + (UINT32)keySignature.end);
     return text + line.toString();
 }
 

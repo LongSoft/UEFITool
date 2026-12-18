@@ -29,8 +29,8 @@ Read this before changing `UEFITool/`.
   - Offscreen probing settles such questions in minutes: `QT_QPA_PLATFORM=offscreen` (also for `harness.py
     gui`) with a timeout, a temporary probe block driven by `QTimer::singleShot` steps, and a clean copy of the
     file kept outside the tree to restore. A `QTreeView` on a `TreeModel`, linked against the qt build's
-    `libuefitool_common.a` with `-DQT_CORE_LIB`, checks selection; that library has no `QT_GUI_LIB`, so read
-    markings with `model.marking()`.
+    `libuefitool_common.a` with `-DQT_CORE_LIB`, checks selection; that library has no `QT_GUI_LIB`, so ask
+    `model.coverage()` for what hashes cover.
 
 ## Actions
 

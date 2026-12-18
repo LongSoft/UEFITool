@@ -230,7 +230,7 @@ USTATUS parsePfrBlock(ParserContext & context, const UByteArray & block, const U
                       const UModelIndex & parent);
 
 // Verifies the signatures of all blocks and the hashes of the flash ranges in their manifests
-void verifyPfrBlocks(ParserContext & context, const UModelIndex & root);
+void verifyPfrBlocks(ParserContext & context);
 
 // Verifies the root keys of all blocks, once the key manifest that can have the hash of one is parsed
 void verifyPfrRootKeys(ParserContext & context, const UModelIndex & root);

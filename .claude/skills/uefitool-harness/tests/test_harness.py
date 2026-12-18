@@ -162,9 +162,9 @@ class WorkDir(unittest.TestCase):
             harness.compared(folder, 'qt')
 
     def test_superset_view_keeps_items_marked_for_removal(self):
-        text = '[0.1] File / Raw | X\n  offset=18h base=18h fixed=0 compressed=0 marking=0 action=Remove\n'
+        text = '[0.1] File / Raw | X\n  offset=18h base=18h fixed=0 compressed=0 action=Remove\n'
         self.assertEqual(harness.superset_view(text),
-                         '[0.1] File / Raw | X\n  offset=18h base=18h fixed=0 compressed=0 marking=0\n')
+                         '[0.1] File / Raw | X\n  offset=18h base=18h fixed=0 compressed=0\n')
         self.assertEqual(harness.superset_view('| action=Remove is text\n'), '| action=Remove is text\n')
 
     def test_changes_section_names_the_other_sections_that_changed(self):
@@ -193,7 +193,7 @@ class WorkDir(unittest.TestCase):
     def test_parents_counts_new_items_by_their_parent(self):
         with open(os.path.join(self.work, 'new', 'x.snap'), 'w') as f:
             f.write(OLD.replace('## messages', '[0.0.2] File / Raw | 11111111-0000-0000-0000-000000000003\n'
-                                               '  offset=40h base=40h fixed=0 compressed=0 marking=0\n'
+                                               '  offset=40h base=40h fixed=0 compressed=0\n'
                                                '## messages'))
         args = argparse.Namespace(workdir=self.work, type=None, offsets=True, show=10)
         out = run_quietly(harness.cmd_parents, args)

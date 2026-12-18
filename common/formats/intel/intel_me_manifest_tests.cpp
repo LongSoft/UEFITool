@@ -225,8 +225,11 @@ TEST_CASE("The RSA signature of a manifest covers its header up to the key and a
         const std::vector<INTEGRITY_RECORD> parts = integrityOf(model, item);
         const size_t expectedParts = cases[i].result == 0 ? 0 : 2;
         REQUIRE(parts.size() == expectedParts);
-        if (expectedParts == 0)
+        if (expectedParts == 0) {
+            CHECK(model.coverage(item) == ItemCoverage::None);
             continue;
+        }
+        CHECK(isCoveredBySignature(model, item, (UINT32)sizeof(CPD_MANIFEST_HEADER), 0x204, cases[i].result));
         const UINT32 expected[2][2] = {
             { model.base(item), (UINT32)sizeof(CPD_MANIFEST_HEADER) },
             { model.base(item) + 0x284, 0x10 + (UINT32)sizeof(CPD_EXT_PARTITION_INFO) },
@@ -289,6 +292,16 @@ TEST_CASE("The XMSS signature of a manifest covers the SHA-384 of what its RSA s
         const std::vector<INTEGRITY_RECORD> parts = integrityOf(model, item);
         REQUIRE(parts.size() == 4);
         const UINT32 signedEnd = cases[i].withXmss ? (UINT32)headerLength : 0x284;
+        const UINT32 keyOffset = (UINT32)sizeof(CPD_MANIFEST_HEADER);
+        const bool isInvalid = rsaInvalid || xmssInvalid;
+        const bool isValid =
+            cases[i].rsaResult == IntegrityResults::Valid && cases[i].xmssResult == IntegrityResults::Valid;
+        UINT8 worst = IntegrityResults::NotVerified;
+        if (isInvalid)
+            worst = IntegrityResults::Invalid;
+        else if (isValid)
+            worst = IntegrityResults::Valid;
+        CHECK(isCoveredBySignature(model, item, keyOffset, signedEnd - keyOffset, worst));
         const UINT32 expected[2][2] = {
             { model.base(item), (UINT32)sizeof(CPD_MANIFEST_HEADER) },
             { model.base(item) + signedEnd, 0x10 + (UINT32)sizeof(CPD_EXT_PARTITION_INFO) },

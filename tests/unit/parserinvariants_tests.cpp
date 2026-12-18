@@ -309,6 +309,55 @@ TEST_CASE("Ranges of one mechanism on an item are fine, two integrity records al
     CHECK(broken(model) == only("R5-facts"));
 }
 
+TEST_CASE("A signature block belongs to a signature of its item and lies in its bytes")
+{
+    const struct {
+        UINT32 offset;
+        UINT32 size;
+        UINT32 group;
+        std::string rule;
+    } cases[] = {
+        { 4, 4, 1, "" },
+        { 4, 5, 1, "R8-integrity" },  // Past the end of the item
+        { 16, 4, 1, "R8-integrity" }, // Behind it
+        { 4, 0, 1, "R8-integrity" },
+        { 4, 4, 2, "R8-integrity" }, // No signature has this number
+    };
+    for (size_t i = 0; i < sizeof(cases) / sizeof(cases[0]); i++) {
+        CAPTURE(i);
+        TreeModel model;
+        const UModelIndex first = model.index(0, 0, mappedImage(model));
+        REQUIRE(model.fullSize(first) == 8);
+        CHECK(model.addRecord(first, integrity(IntegrityMechanisms::AcmSignature, 0, 4)));
+        SIGNATURE_BLOCK_RECORD blockRecord = { };
+        blockRecord.offset = cases[i].offset;
+        blockRecord.size = cases[i].size;
+        blockRecord.group = cases[i].group;
+        CHECK(model.addRecord(first, blockRecord));
+        if (cases[i].rule.empty())
+            CHECK(broken(model).empty());
+        else
+            CHECK(broken(model) == only(cases[i].rule.c_str()));
+        // Two signatures of an item can leave out the same bytes, but each does so once
+        if (i == 0) {
+            CHECK(model.addRecord(first, blockRecord));
+            CHECK(broken(model) == only("R5-facts"));
+        }
+    }
+
+    // In front of the item
+    TreeModel model;
+    const UModelIndex second = model.index(1, 0, mappedImage(model));
+    REQUIRE(model.base(second) == 8);
+    CHECK(model.addRecord(second, integrity(IntegrityMechanisms::AcmSignature, 8, 4)));
+    SIGNATURE_BLOCK_RECORD blockRecord = { };
+    blockRecord.offset = 4;
+    blockRecord.size = 4;
+    blockRecord.group = 1;
+    CHECK(model.addRecord(second, blockRecord));
+    CHECK(broken(model) == only("R8-integrity"));
+}
+
 TEST_CASE("An integrity record past the image breaks R8")
 {
     TreeModel model;

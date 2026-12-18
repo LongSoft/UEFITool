@@ -69,6 +69,6 @@ USTATUS parseHpRangeTable(ParserContext & context, const UByteArray & data, cons
                           const UModelIndex & parent);
 
 // Verifies the signatures of all tables, once the place of the image in the address space is known
-void verifyHpRangeTables(ParserContext & context, const UModelIndex & root);
+void verifyHpRangeTables(ParserContext & context);
 
 #endif // HP_RANGE_TABLE_H

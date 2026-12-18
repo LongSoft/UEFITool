@@ -2,5 +2,26 @@
 <qresource>
     <file alias="guids.csv">../common/guids.csv</file>
     <file alias="leakedkeys.pem">../common/leakedkeys.pem</file>
+    <file alias="coverage/column-16.png">icons/coverage/column-16.png</file>
+    <file alias="coverage/column-32.png">icons/coverage/column-32.png</file>
+    <file alias="coverage/column-48.png">icons/coverage/column-48.png</file>
+    <file alias="coverage/full-valid-16.png">icons/coverage/full-valid-16.png</file>
+    <file alias="coverage/full-valid-32.png">icons/coverage/full-valid-32.png</file>
+    <file alias="coverage/full-valid-48.png">icons/coverage/full-valid-48.png</file>
+    <file alias="coverage/full-invalid-16.png">icons/coverage/full-invalid-16.png</file>
+    <file alias="coverage/full-invalid-32.png">icons/coverage/full-invalid-32.png</file>
+    <file alias="coverage/full-invalid-48.png">icons/coverage/full-invalid-48.png</file>
+    <file alias="coverage/full-not-verified-16.png">icons/coverage/full-not-verified-16.png</file>
+    <file alias="coverage/full-not-verified-32.png">icons/coverage/full-not-verified-32.png</file>
+    <file alias="coverage/full-not-verified-48.png">icons/coverage/full-not-verified-48.png</file>
+    <file alias="coverage/partial-valid-16.png">icons/coverage/partial-valid-16.png</file>
+    <file alias="coverage/partial-valid-32.png">icons/coverage/partial-valid-32.png</file>
+    <file alias="coverage/partial-valid-48.png">icons/coverage/partial-valid-48.png</file>
+    <file alias="coverage/partial-invalid-16.png">icons/coverage/partial-invalid-16.png</file>
+    <file alias="coverage/partial-invalid-32.png">icons/coverage/partial-invalid-32.png</file>
+    <file alias="coverage/partial-invalid-48.png">icons/coverage/partial-invalid-48.png</file>
+    <file alias="coverage/partial-not-verified-16.png">icons/coverage/partial-not-verified-16.png</file>
+    <file alias="coverage/partial-not-verified-32.png">icons/coverage/partial-not-verified-32.png</file>
+    <file alias="coverage/partial-not-verified-48.png">icons/coverage/partial-not-verified-48.png</file>
 </qresource>
 </RCC>

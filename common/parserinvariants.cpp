@@ -136,7 +136,7 @@ void ParserInvariants::checkItem(const UModelIndex & index, const bool removed)
     // R5: each kind of record once, each pad file GUID once, no two pins, recovery paths or integrity records
     // alike, one reference per field and one copy of a volume per place; R6: pins only on items with fixed
     // addresses; R7: reference fields in the item, found when they resolve; R8: integrity records on items in the
-    // image, of bytes of the image
+    // image, of bytes of the image, and signature blocks in the bytes of the item with the signature
     const std::vector<ItemRecord> records = it->records();
     std::map<UINT16, UINT32> kindCounts;
     std::set<std::string> padFileGuids;
@@ -145,6 +145,8 @@ void ParserInvariants::checkItem(const UModelIndex & index, const bool removed)
     std::set<UINT32> volumeCopies;
     std::set<UINT32> referenceFields;
     std::set<std::string> integrity;
+    std::set<UINT32> integrityGroups;
+    std::set<std::string> signatureBlocks;
     for (size_t i = 0; i < records.size(); i++) {
         const ItemRecord & record = records[i];
         if (record.kind == RecordKinds::PadFileGuid) {
@@ -190,6 +192,7 @@ void ParserInvariants::checkItem(const UModelIndex & index, const bool removed)
             INTEGRITY_RECORD integrityRecord = { };
             if (!ByteReader(record.data).read(0, integrityRecord))
                 continue;
+            integrityGroups.insert(integrityRecord.group);
             if (!integrity.insert(std::string(record.data.constData(), (size_t)record.data.size())).second)
                 report("R5-facts", index, "two integrity records alike");
             if (!model->inImage(index))
@@ -202,6 +205,22 @@ void ParserInvariants::checkItem(const UModelIndex & index, const bool removed)
                 && (integrityRecord.mechanism != IntegrityMechanisms::BootGuardObb || integrityRecord.offset != 0))
                 report("R8-integrity", index,
                        UString("an integrity record of size 0 at ") + hex(integrityRecord.offset));
+        }
+        else if (record.kind == RecordKinds::SignatureBlock) {
+            SIGNATURE_BLOCK_RECORD blockRecord = { };
+            if (!ByteReader(record.data).read(0, blockRecord))
+                continue;
+            if (!signatureBlocks.insert(std::string(record.data.constData(), (size_t)record.data.size())).second)
+                report("R5-facts", index, "two signature blocks alike");
+            const UINT64 start = model->base(index);
+            const UINT64 end = start + model->fullSize(index);
+            const bool inItem = model->inImage(index)
+                && blockRecord.offset >= start
+                && (UINT64)blockRecord.offset + blockRecord.size <= end;
+            if (!inItem || blockRecord.size == 0 || integrityGroups.count(blockRecord.group) == 0)
+                report("R8-integrity", index,
+                       UString("a signature block without bytes of the item or a signature at ")
+                           + hex(blockRecord.offset));
         }
         else {
             kindCounts[record.kind]++;

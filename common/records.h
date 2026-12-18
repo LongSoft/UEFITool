@@ -45,6 +45,7 @@ enum : UINT16 {
     PadFileGuid = 100,
     LastSectionPadding = 101,
     Integrity = 110,
+    SignatureBlock = 111,
     Reference = 120,
     Pin = 130,
     RecoveryPath = 140
@@ -302,6 +303,16 @@ typedef struct INTEGRITY_RECORD_ {
     enum { kind = RecordKinds::Integrity };
 } INTEGRITY_RECORD;
 
+// Added to an item that holds its own signature, for the bytes the signature can't cover: those of the key and of
+// the signature itself, and the room for checking it that some formats have next to them. The offset counts from
+// the start of the image, and the group is that of the signature's integrity records
+typedef struct SIGNATURE_BLOCK_RECORD_ {
+    UINT32   offset;
+    UINT32   size;
+    UINT32   group;
+    enum { kind = RecordKinds::SignatureBlock };
+} SIGNATURE_BLOCK_RECORD;
+
 // A field of an item that points at other bytes, such as the address of a FIT entry: where the field lies in
 // the item's bytes (header, body and tail) and how wide it is, its raw value and encoding, what it is for, and
 // whether the parser found no item at the target. A builder that moves the target writes the field anew
@@ -356,6 +367,7 @@ static_assert(sizeof(SPLIT_ITEM_REST_RECORD) == 4, "SPLIT_ITEM_REST_RECORD must 
 static_assert(sizeof(PAD_FILE_GUID_RECORD) == 20, "PAD_FILE_GUID_RECORD must not have padding");
 static_assert(sizeof(LAST_SECTION_PADDING_RECORD) == 4, "LAST_SECTION_PADDING_RECORD must not have padding");
 static_assert(sizeof(INTEGRITY_RECORD) == 16, "INTEGRITY_RECORD must not have padding");
+static_assert(sizeof(SIGNATURE_BLOCK_RECORD) == 4 + 4 + 4, "SIGNATURE_BLOCK_RECORD must not have padding");
 static_assert(sizeof(REFERENCE_RECORD) == 16, "REFERENCE_RECORD must not have padding");
 static_assert(sizeof(PIN_RECORD) == 4, "PIN_RECORD must not have padding");
 static_assert(sizeof(RECOVERY_PATH_RECORD) == 4, "RECOVERY_PATH_RECORD must not have padding");

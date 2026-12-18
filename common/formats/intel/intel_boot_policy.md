@@ -117,4 +117,5 @@ The range of the OBB, so its hash isn't verified.
 ## For the image builder
 
 A change in a range that the policy covers needs a new hash and a new signature. So without the private key nothing in
-these ranges can be changed.
+these ranges can be changed. Next to the integrity records of these ranges, the policy has one of its own signed part,
+and a signature block record of the key and the signature behind it.

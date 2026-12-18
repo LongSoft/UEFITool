@@ -41,7 +41,6 @@ void ParserContext::reset(const UByteArray & image)
     verifiedManifests = 0;
     protectedRanges.clear();
     ibbHashes.clear();
-    markedProtectedRanges.clear();
     deferredReferences.clear();
     builtModules.clear();
     integrityGroups = 0;
@@ -299,6 +298,17 @@ void ParserContext::addIntegrity(const UModelIndex & source, const UINT8 mechani
     (void)addRecord(source, integrityRecord);
 }
 
+void ParserContext::addSignatureBlock(const UModelIndex & source, const UINT32 start, const UINT32 end)
+{
+    if (!source.isValid() || !model->inImage(source) || start >= end)
+        return;
+    SIGNATURE_BLOCK_RECORD blockRecord = { };
+    blockRecord.offset = start;
+    blockRecord.size = end - start;
+    blockRecord.group = integrityGroups;
+    (void)addRecord(source, blockRecord);
+}
+
 // The address of an item's first byte: by the mapping of the IBB loader partition it lies in, the AMD bank, or the
 // whole image. A loader maps nothing behind it, and the address is 4 GB or above where none is known
 UINT64 ParserContext::itemAddress(const UModelIndex & index) const
@@ -314,60 +324,6 @@ UINT64 ParserContext::itemAddress(const UModelIndex & index) const
         address = imageState.indexesAddressDiffs.at(i).second + base;
     }
     return address;
-}
-
-void ParserContext::markProtectedRange(const UModelIndex & index, const PROTECTED_RANGE & range)
-{
-    markedProtectedRanges.push_back(range);
-    markProtectedRangeRecursive(index, range);
-}
-
-USTATUS ParserContext::markProtectedRangeRecursive(const UModelIndex & index, const PROTECTED_RANGE & range)
-{
-    if (!index.isValid())
-        return U_SUCCESS;
-
-    // Mark compressed items
-    UModelIndex parentIndex = model->parent(index);
-    if (parentIndex.isValid() && model->compressed(index) && model->compressed(parentIndex)) {
-        model->setMarking(index, model->marking(parentIndex));
-    }
-    // Mark normal items
-    else {
-        // An item across the cut of split data has two places, and is fully in range only with both
-        const std::vector<std::pair<UINT32, UINT32>> places = model->imageRanges(index);
-        bool partiallyInRange = false;
-        bool fullyInRange = true;
-        for (size_t i = 0; i < places.size(); i++) {
-            const UINT32 currentOffset = places[i].first;
-            const UINT32 currentSize = places[i].second;
-            if (std::min(currentOffset + currentSize, range.Offset + range.Size)
-                > std::max(currentOffset, range.Offset))
-                partiallyInRange = true;
-            if (range.Offset > currentOffset || currentOffset + currentSize > range.Offset + range.Size)
-                fullyInRange = false;
-        }
-
-        if (partiallyInRange) {
-            if (fullyInRange) { // Mark as fully in range
-                if (range.Type == PROTECTED_RANGE_INTEL_BOOT_GUARD_IBB) {
-                    model->setMarking(index, BootGuardMarking::BootGuardFullyInRange);
-                }
-                else {
-                    model->setMarking(index, BootGuardMarking::VendorFullyInRange);
-                }
-            }
-            else { // Mark as partially in range
-                model->setMarking(index, BootGuardMarking::PartiallyInRange);
-            }
-        }
-    }
-
-    for (int i = 0; i < model->rowCount(index); i++) {
-        markProtectedRangeRecursive(index.model()->index(i, 0, index), range);
-    }
-
-    return U_SUCCESS;
 }
 
 std::vector<ParserContext::AncestorState> ParserContext::saveAncestorStates(const UModelIndex & index) const

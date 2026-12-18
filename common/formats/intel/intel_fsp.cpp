@@ -254,6 +254,8 @@ static ItemInfo verifySignature(ParserContext & context, const UModelIndex & ite
     context.integrityGroups++;
     context.addIntegrity(item, IntegrityMechanisms::FspManifestSignature, algorithm, result,
                          context.integrityGroups, context.model->base(item), keyOffset);
+    context.addSignatureBlock(item, context.model->base(item) + keyOffset,
+                              context.model->base(item) + (UINT32)keySignature.end);
     if (result == IntegrityResults::Invalid) {
         context.msgError(FspMessages::ManifestSignatureInvalid,
                          UString("Intel FSP boot manifest signature is invalid"), item);

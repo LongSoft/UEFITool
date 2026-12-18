@@ -12,6 +12,7 @@
 
 #include "ustring.h"
 #include "types.h"
+#include "records.h"
 #include "formats/uefi/uefi_section.h"
 #include "formats/uefi/uefi_file.h"
 
@@ -606,6 +607,20 @@ UString actionTypeToUString(const UINT8 action)
     }
 
     return usprintf("Unknown %02Xh", action);
+}
+
+UString coverageToUString(const UINT8 coverage, const UINT8 result)
+{
+    if (coverage == ItemCoverage::None)
+        return UString();
+    UString text("Covered in full by hashes or signatures, ");
+    if (coverage == ItemCoverage::Partial)
+        text = UString("Covered in part by hashes or signatures, ");
+    if (result == IntegrityResults::Valid)
+        return text + UString("all valid");
+    if (result == IntegrityResults::Invalid)
+        return text + UString("at least one invalid");
+    return text + UString("at least one not verified");
 }
 
 UString hashTypeToUString(const UINT16 algorithm_id)

@@ -35,13 +35,14 @@
 // R5 An item holds at most one record of each kind, as records are never changed: a fact recorded twice
 //    means two parses disagree on it. The pad file GUIDs of a volume are the one list, one record per GUID,
 //    an item may have several pins, but no two alike, several references, but one per field, several
-//    recovery paths, but one per reason, and several integrity records, but no two alike.
+//    recovery paths, but one per reason, and several integrity records and signature blocks, but no two alike.
 // R6 Only items with fixed addresses have pins: those in the image, and in data the PSP decompresses before the
 //    x86 side starts. Data decompressed later goes wherever memory is free, so nothing in it can be pinned.
 // R7 A reference field lies within its item's bytes, and the reference is marked not found exactly when it
 //    leads to no item, so the builder knows which references it must update.
 // R8 Integrity records lie on items in the image and covers bytes of the image; only the OBB hash, whose range the
-//    policy doesn't name, has a record of size 0, at offset 0.
+//    policy doesn't name, has a record of size 0, at offset 0. A signature block lies in the bytes of its item,
+//    after the integrity records of the signature it belongs to.
 struct InvariantViolation {
     UString rule;
     UModelIndex index; // invalid for R1-roots

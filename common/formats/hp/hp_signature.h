@@ -39,8 +39,8 @@ bool hasHpMarker(const char* bytes, const char* marker);
 // where the key is
 UByteArray openHpSignature(const ParserContext & context, const std::string & signature, UString & keyLine);
 
-// Records the range a signature covers, and marks it
-void addHpSignedRange(ParserContext & context, const UModelIndex & root, const UModelIndex & item,
-                      const UINT32 offset, const UINT32 size, const bool valid);
+// Records the range a signature covers
+void addHpSignedRange(ParserContext & context, const UModelIndex & item, const UINT32 offset, const UINT32 size,
+                      const bool valid);
 
 #endif // HP_SIGNATURE_H
