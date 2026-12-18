@@ -129,7 +129,8 @@ enum : UINT8 {
     PspSignature = 41,
     PspKeySignature = 42,
     PspBiosSignature = 43,
-    CbfsFileHash = 44
+    CbfsFileHash = 44,
+    DellVolumeHash = 45
 };
 }
 

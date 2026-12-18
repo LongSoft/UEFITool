@@ -95,6 +95,7 @@ enum {
     IntelPfrBlocks,
     DellHashTables,
     DellSistBlocks,
+    DellVolumeHashTables,
     HpSignaturePages,
     HpBootBlocks,
     HpCopyTables,

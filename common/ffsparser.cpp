@@ -26,6 +26,7 @@
 #include "formats/controllers/ene_firmware.h"
 #include "formats/dell/dell_hash_table.h"
 #include "formats/dell/dell_sist_block.h"
+#include "formats/dell/dell_volume_hash_table.h"
 #include "formats/hp/hp_boot_block.h"
 #include "formats/hp/hp_copy_table.h"
 #include "formats/hp/hp_signature_page.h"
@@ -113,6 +114,7 @@ USTATUS FfsParser::parse(const UByteArray & buffer)
         if (!hasAddresses)
             checkUnmappedProtectedRanges(context, root);
         verifyIntelFspManifests(context);
+        verifyDellVolumeHashTables(context);
     }
 
     // The brute-force search goes before the info, so its finds get their offsets and addresses too. Data the

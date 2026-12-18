@@ -256,6 +256,9 @@ enum ItemTypes {
     CorebootArchiveFile,
     // A sound, such as the one a board plays at startup
     Sound,
+    // The table with the hashes of the volumes in Dell images, and those of one volume
+    DellVolumeHashTable,
+    DellVolumeHashTableEntry,
 };
 }
 

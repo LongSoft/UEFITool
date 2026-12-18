@@ -284,6 +284,7 @@ The GUI shows the level and the number, and a double click leads to the item.
 | DELL-002 | warning | ME range at flash offset ... in the Dell hash table has an invalid hash |
 | DELL-003 | error | Range at flash offset ... in the Dell hash table has an invalid hash |
 | DELL-004 | error | Dell WLAN firmware can't be unpacked to the size its header gives |
+| DELL-005 | warning | Dell volume hash table has the hashes of a volume that isn't there |
 
 ## HP: HP tables, signatures and the backup of the boot block
 

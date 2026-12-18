@@ -438,6 +438,7 @@ enum DellMessage {
     MeRangeHashInvalid = MessageFormats::Dell + 2,
     RangeHashInvalid = MessageFormats::Dell + 3,
     WlanFirmwareUnpackFailed = MessageFormats::Dell + 4,
+    VolumeHashesMatchNothing = MessageFormats::Dell + 5,
 };
 }
 
