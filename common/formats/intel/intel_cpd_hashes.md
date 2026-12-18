@@ -15,6 +15,7 @@ A [CPD partition](intel_cpd.md) of the CSE holds hashes of its parts, so that th
 | Metadata hash | an entry of the manifest's extension Signed Package Info, Extended Signed Package Info or Partition Info | the `.met` entry of a module |
 | Image hash | the extension Module Attributes of the `.met` entry | the module |
 | Partition hash | the manifest's extension Partition Info or IFWI Partition Manifest | the partition without its manifest |
+| Default files hash | the manifest's extension System Info | the module `intl.cfg` |
 | Boot policy hashes | the extension Boot Policy of a `.met` entry | the modules with the BIOS: `IBBL`, `IBB`, and `OBB` with others |
 
 ## Example
@@ -81,6 +82,7 @@ recorded, because records are about bytes of the image.
 | CPD-023 | error | Metadata doesn't match its hash in the manifest |  |
 | CPD-024 | error | Module doesn't match the hash in its metadata | a module that isn't unpacked |
 | CPD-025 | error | Module doesn't match its hash in the CSE boot policy | `IBBL` and `IBB` |
+| CPD-026 | error | Module doesn't match the default files hash in the manifest | `intl.cfg` |
 
 A packed module that matches its hash neither way is CPD-020 of [CPD partitions](intel_cpd.md).
 
@@ -97,6 +99,7 @@ Nothing.
 
 ## Not known
 
+- What the default files hash covers in a partition without the module `intl.cfg`. No item of the image has that hash.
 - What the partition hash covers in the FTPR partition of the small ME firmware of Macs, and in some Bring Up partitions
   of servers.
 

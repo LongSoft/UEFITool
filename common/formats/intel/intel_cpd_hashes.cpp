@@ -37,6 +37,9 @@
 #define CSE_IBB_MODULE  "IBB"
 #define CSE_OBB_MODULE  "OBB"
 
+// The module with the default files
+#define CSE_DEFAULT_FILES_MODULE "intl.cfg"
+
 #define MAX_OBB_MODULES 4 // Real images have one or two, each in a partition of its own
 
 // The hashes a manifest lists for the metadata of one module, each with the item that holds it
@@ -382,12 +385,39 @@ static void verifyPartitionHash(ParserContext & context, const UByteArray & part
                result, rangesOf(manifest, parts[covered]));
 }
 
+// The System Info of a manifest has the hash of the default files. What it covers in a partition without a module
+// for them isn't known
+static void verifyDefaultFiles(ParserContext & context, const UByteArray & partition, const CpdItems & directory,
+                               const UModelIndex & extension, const CpdItem & module)
+{
+    const TreeModel* model = context.model;
+    const UByteArray bytes = extensionOf(model, extension);
+    UINT32 type = 0;
+    if (!extensionType(model, extension, type) || type != CPD_EXT_TYPE_SYSTEM_INFO)
+        return;
+    const UINT32 hashSize = cpdSystemInfoHashSize((UINT32)bytes.size());
+    const std::string stored = storedHash(bytes, CpdExtSystemInfoHashOffset, hashSize);
+    if (stored.size() != hashSize || !context.takeHashingBudget(module.size))
+        return;
+    const std::string computed = computedHash(stored, partition.mid(module.offset, module.size));
+    const bool valid = stored == computed;
+    ItemInfo info;
+    info.hash("Default files hash", stored, computed);
+    context.model->addInfo(module.index, info.below());
+    recordHash(context, directory, extension, IntegrityMechanisms::MeModuleHash, algorithmOf(stored),
+               integrityResultOf(valid), rangeOf(module));
+    if (!valid)
+        context.msgError(CpdMessages::DefaultFilesHashInvalid,
+                         UString("Module doesn't match the default files hash in the manifest"), module.index);
+}
+
 void verifyCpdHashes(ParserContext & context, const UByteArray & partition, const CpdItems & directory)
 {
     const TreeModel* model = context.model;
     const std::vector<CpdItem> & items = directory.items;
     const std::map<UString, ListedHashes> listed = listedHashes(model, directory);
     std::map<UString, size_t> modules;
+    const CpdItem* defaultFiles = NULL;
     UINT32 itemsEnd = 0;
     for (size_t i = 0; i < items.size(); i++) {
         itemsEnd = std::max(itemsEnd, items[i].offset + items[i].size);
@@ -396,6 +426,8 @@ void verifyCpdHashes(ParserContext & context, const UByteArray & partition, cons
         modules.insert(std::make_pair(items[i].name, i));
         if (items[i].name == UString(CSE_OBB_MODULE))
             context.verifyLater(ItemLists::CseObbModules, items[i].index);
+        if (items[i].name == UString(CSE_DEFAULT_FILES_MODULE))
+            defaultFiles = &items[i];
     }
 
     bool isChanged = false;
@@ -424,9 +456,12 @@ void verifyCpdHashes(ParserContext & context, const UByteArray & partition, cons
     for (size_t i = 0; i < items.size(); i++) {
         if (model->subtype(items[i].index) != Subtypes::ManifestCpdPartition)
             continue;
-        for (int row = 0; row < model->rowCount(items[i].index); row++)
-            verifyPartitionHash(context, partition, directory, items[i], model->index(row, 0, items[i].index),
-                                itemsEnd, isChanged);
+        for (int row = 0; row < model->rowCount(items[i].index); row++) {
+            const UModelIndex extension = model->index(row, 0, items[i].index);
+            verifyPartitionHash(context, partition, directory, items[i], extension, itemsEnd, isChanged);
+            if (defaultFiles != NULL)
+                verifyDefaultFiles(context, partition, directory, extension, *defaultFiles);
+        }
     }
 }
 

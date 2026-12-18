@@ -161,6 +161,16 @@ static UString cpdHashToUstring(const UByteArray & data, const UINT32 offset, co
     return UString(hash.toHex().constData());
 }
 
+// The default configuration hash is 32 or 48 bytes, and entries are 12 bytes: the two sizes of the fixed part
+// leave different remainders of the size of an entry
+UINT32 cpdSystemInfoHashSize(const UINT32 length)
+{
+    const UINT32 entrySize = (UINT32)sizeof(CPD_EXT_SYSTEM_INFO_ENTRY);
+    if (length % entrySize == (CpdExtSystemInfoSizeWithoutHash + SHA384_HASH_SIZE) % entrySize)
+        return SHA384_HASH_SIZE;
+    return SHA256_HASH_SIZE;
+}
+
 static UString cpdNameToUstring(const UINT8* name, const size_t size)
 {
     return uFromLatin1(reinterpret_cast<const char*>(name), size);
@@ -254,12 +264,7 @@ static void cpdExtensionInfo(const UINT32 type, const bool inMetadata, const UBy
     headerSize = 0;
     switch (type) {
         case CPD_EXT_TYPE_SYSTEM_INFO: {
-            // The default configuration hash is 32 or 48 bytes, and entries are 12 bytes: the two sizes of the
-            // fixed part leave different remainders of the size of an entry
-            const UINT32 entrySize = (UINT32)sizeof(CPD_EXT_SYSTEM_INFO_ENTRY);
-            const bool sha384 =
-                length % entrySize == (CpdExtSystemInfoSizeWithoutHash + SHA384_HASH_SIZE) % entrySize;
-            const UINT32 hashSize = sha384 ? SHA384_HASH_SIZE : SHA256_HASH_SIZE;
+            const UINT32 hashSize = cpdSystemInfoHashSize(length);
             UINT32 umaSize = 0;
             UINT32 chipsetVersion = 0;
             UINT32 pageableUmaSize = 0;

@@ -328,6 +328,7 @@ enum CpdMessage {
     MetadataHashInvalid = MessageFormats::Cpd + 23,
     StoredModuleHashInvalid = MessageFormats::Cpd + 24,
     BootPolicyHashInvalid = MessageFormats::Cpd + 25,
+    DefaultFilesHashInvalid = MessageFormats::Cpd + 26,
 };
 }
 

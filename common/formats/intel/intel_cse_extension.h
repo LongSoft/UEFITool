@@ -161,6 +161,8 @@ static const UINT32 CpdExtSystemInfoUmaSizeOffset = 8;
 static const UINT32 CpdExtSystemInfoChipsetVersionOffset = 12;
 static const UINT32 CpdExtSystemInfoHashOffset = 16;
 static const UINT32 CpdExtSystemInfoSizeWithoutHash = 32;
+// The size of its hash, which its length tells
+UINT32 cpdSystemInfoHashSize(const UINT32 length);
 
 // Entries follow the fixed part of an extension; their count is in the fixed part or follows from the length
 typedef struct CPD_EXT_SYSTEM_INFO_ENTRY_ {

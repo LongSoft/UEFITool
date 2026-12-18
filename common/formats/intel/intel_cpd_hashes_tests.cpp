@@ -758,6 +758,43 @@ TEST_CASE("The hashes of a CSE partition split over two boot partitions cover by
     CHECK(str(longerModel.info(longerInfo)).find("\nHash of partition data: valid") != std::string::npos);
 }
 
+TEST_CASE("The default files hash in the manifest of a CSE partition covers the module with these files")
+{
+    for (int i = 0; i < 4; i++) {
+        CAPTURE(i);
+        const size_t hashSize = i < 2 ? SHA256_HASH_SIZE : SHA384_HASH_SIZE;
+        const bool isValid = i % 2 == 0;
+        PartitionOptions options;
+        std::string systemInfo(CpdExtSystemInfoSizeWithoutHash + hashSize, '\0');
+        put(systemInfo, 0, CPD_EXT_TYPE_SYSTEM_INFO, 4);
+        put(systemInfo, 4, systemInfo.size(), 4);
+        systemInfo.replace(CpdExtSystemInfoHashOffset, hashSize, reversedHash(options.module, hashSize));
+        options.moreExtensions = systemInfo;
+        std::string file = hashedPartition(options);
+        // The names of the module and its metadata, in the table and in the manifest
+        for (size_t at = file.find("kernel"); at != std::string::npos; at = file.find("kernel", at)) {
+            const std::string rest = file.substr(at + 6, 4);
+            const std::string name = rest == ".met" ? "intl.cfg.met" : "intl.cfg";
+            file.replace(at, name.size(), name);
+        }
+        if (!isValid)
+            file[MODULE] ^= 1;
+        TreeModel model;
+        FfsParser parser(&model);
+        REQUIRE(parser.parse(toBytes(file)) == U_SUCCESS);
+        const UModelIndex extension = itemNamed(model, UString("System Info"));
+        const UModelIndex table = itemNamed(model, UString("intl.cfg"));
+        REQUIRE(extension.isValid());
+        REQUIRE(table.isValid());
+        const std::vector<INTEGRITY_RECORD> covered = integrityOf(model, extension);
+        REQUIRE(covered.size() == 1);
+        CHECK(covered[0].offset == MODULE);
+        CHECK(covered[0].size == MODULE_SIZE);
+        CHECK(covered[0].result == integrityResultOf(isValid));
+        CHECK(hasMessage(parser, "Module doesn't match the default files hash in the manifest") == !isValid);
+    }
+}
+
 // A part of a directory, by its name
 typedef std::pair<std::string, std::string> Part;
 
