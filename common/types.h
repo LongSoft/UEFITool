@@ -251,6 +251,9 @@ enum ItemTypes {
     CbfsFileSystem,
     CbfsFile,
     CbfsPayloadSegment,
+    // An archive in which coreboot images keep pictures, and a file of it
+    CorebootArchive,
+    CorebootArchiveFile,
 };
 }
 

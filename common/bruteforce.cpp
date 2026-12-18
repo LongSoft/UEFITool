@@ -610,6 +610,7 @@ static bool cutsRawArea(const UINT8 type)
         case Types::PowerUnitFirmware:
         case Types::CorebootFlashMap:
         case Types::CbfsFileSystem:
+        case Types::CorebootArchive:
         case Types::SurfaceRegionList:  return true;
         default:                        return false;
     }

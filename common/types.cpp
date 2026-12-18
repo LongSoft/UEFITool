@@ -177,6 +177,8 @@ UString itemTypeToUString(const UINT8 type)
         case Types::CbfsFileSystem:             return UString("CBFS");
         case Types::CbfsFile:                   return UString("CBFS file");
         case Types::CbfsPayloadSegment:         return UString("CBFS payload segment");
+        case Types::CorebootArchive:            return UString("Coreboot archive");
+        case Types::CorebootArchiveFile:        return UString("Coreboot archive file");
         case Types::ImageDescriptor:            return UString("Firmware image descriptor");
         case Types::FmpPayload:                 return UString("FMP payload");
         case Types::AsusBackupStore:            return UString("ASUS backup store");

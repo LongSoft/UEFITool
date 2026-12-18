@@ -8,4 +8,5 @@ flash map too.
 | Format | What it is |
 |--------|------------|
 | [CBFS](coreboot_cbfs.md) | file system with the stages, the payload and their data |
+| [Coreboot archive](coreboot_archive.md) | files with names, such as pictures, in a CBFS file |
 | [Flash map](coreboot_flash_map.md) | names, places and sizes of the areas of the flash |

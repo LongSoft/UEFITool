@@ -216,6 +216,7 @@ UString uniqueItemName(const UModelIndex & index)
         case Types::PhoenixCmosVariable:
         case Types::CorebootFlashMapArea:
         case Types::CbfsFile:
+        case Types::CorebootArchiveFile:
         case Types::File:    name = itemText.isEmpty() ? itemName : itemName + '_' + itemText; break;
         case Types::Section: {
             // Get parent file name
