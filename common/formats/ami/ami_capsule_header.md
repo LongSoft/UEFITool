@@ -81,6 +81,8 @@ capsule header. The map is shown when it has the form of the older ROM layout.
   alone when the flag 4h is set. A root key of zeros means the firmware trusts the signing key.
 - **PKCS#7:** a bare SignedData of the signed data, verified as [PKCS#7 signatures](../uefi/uefi_pkcs7.md) are. It
   has no root key.
+- **Several copies in one image:** one can be from an earlier state of the image. Its invalid signature doesn't count for
+  the marks of areas that the signature of another copy fits.
 - **Results:** "valid", "invalid", or "not verified" with the reason: a table in place of the map, flags that aren't
   known, another certificate type or hash, a map without an end, an area outside the image, signed areas that add up
   to twice the image, a key the RSA code doesn't support, or an image the parser had to pick out of more data, over

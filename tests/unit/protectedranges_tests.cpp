@@ -361,6 +361,41 @@ TEST_CASE("What can't be verified doesn't count in bytes that a valid signature 
     checkCoverage(model, further, ItemCoverage::Full, notVerified);
 }
 
+TEST_CASE("A stale copy of AMI's capsule header says nothing against areas that another copy proves")
+{
+    TreeModel model;
+    const UModelIndex image = add(model, 0, 0x100, UModelIndex(), Types::Image);
+    const UModelIndex good = add(model, 0x00, 0x10, image, Types::AptioCapsuleHeader);
+    const UModelIndex stale = add(model, 0x10, 0x10, image, Types::AptioCapsuleHeader);
+    const UModelIndex other = add(model, 0x20, 0x10, image);
+    const UModelIndex proven = add(model, 0x30, 0x10, image);
+    const UModelIndex longer = add(model, 0x40, 0x20, image);
+    const UModelIndex alone = add(model, 0x60, 0x10, image);
+    const UModelIndex byOther = add(model, 0x70, 0x10, image);
+    const UModelIndex validByOther = add(model, 0x80, 0x10, image);
+    const UINT8 signature = IntegrityMechanisms::AptioSignature;
+    const UINT8 valid = IntegrityResults::Valid;
+    const UINT8 invalid = IntegrityResults::Invalid;
+    cover(model, good, 0x30, 0x10, valid, signature);
+    cover(model, stale, 0x30, 0x10, invalid, signature);
+    // The stale copy covers more than what the other one proves
+    cover(model, good, 0x40, 0x10, valid, signature);
+    cover(model, stale, 0x40, 0x20, invalid, signature);
+    cover(model, stale, 0x60, 0x10, invalid, signature);
+    // Only copies of the header are compared, not a whole capsule or another format
+    cover(model, good, 0x70, 0x10, valid, signature);
+    cover(model, other, 0x70, 0x10, invalid, signature);
+    cover(model, other, 0x80, 0x10, valid, signature);
+    cover(model, stale, 0x80, 0x10, invalid, signature);
+    findCoveredItems(&model, image);
+
+    checkCoverage(model, proven, ItemCoverage::Full, valid);
+    checkCoverage(model, longer, ItemCoverage::Full, invalid);
+    checkCoverage(model, alone, ItemCoverage::Full, invalid);
+    checkCoverage(model, byOther, ItemCoverage::Full, invalid);
+    checkCoverage(model, validByOther, ItemCoverage::Full, invalid);
+}
+
 // The unverified range starts before the signed bytes or ends behind them
 TEST_CASE("Bytes next to the signed ones still count as not verified")
 {

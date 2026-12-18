@@ -444,6 +444,7 @@ struct CoveredRange {
     std::pair<UINT64, UINT64> bytes;
     UINT8 result;
     bool isSigned;          // By the mechanism itself, or because the hash lies in signed bytes
+    bool isByHeaderCopy;    // By a copy of AMI's capsule header in the image
     ImagePlaces hashPlaces; // Of the hash if a record tells them, or else of the item that holds it
 };
 
@@ -477,6 +478,7 @@ static void collectCoveredRanges(const TreeModel* model, const UModelIndex & ind
         CoveredRange range = { };
         range.result = record.result;
         range.isSigned = isSignatureMechanism(record.mechanism);
+        range.isByHeaderCopy = model->type(index) == Types::AptioCapsuleHeader;
         range.hashPlaces = itemPlaces;
         const std::map<UINT32, ImagePlaces>::iterator own = blocks.find(record.group);
         if (own != blocks.end()) {
@@ -519,6 +521,24 @@ static ByteRanges signedRanges(std::vector<CoveredRange> & covered)
     return joined(result);
 }
 
+// An image can hold several copies of AMI's capsule header, each with a signature over the same areas. One of them
+// can be from an earlier state of the image, and says nothing against areas that the signature of another one fits
+static void dropStaleCopies(std::vector<CoveredRange> & covered)
+{
+    std::set<std::pair<UINT64, UINT64>> proven;
+    for (size_t i = 0; i < covered.size(); i++) {
+        if (covered[i].isByHeaderCopy && covered[i].result == IntegrityResults::Valid)
+            proven.insert(covered[i].bytes);
+    }
+    std::vector<CoveredRange> kept;
+    for (size_t i = 0; i < covered.size(); i++) {
+        const bool isStale = covered[i].isByHeaderCopy && covered[i].result == IntegrityResults::Invalid;
+        if (!isStale || proven.count(covered[i].bytes) == 0)
+            kept.push_back(covered[i]);
+    }
+    covered.swap(kept);
+}
+
 static void setCoverageRecursive(TreeModel* model, const UModelIndex & index, const CoveredBytes & covered)
 {
     // Compressed data is covered as the bytes it was unpacked from
@@ -552,6 +572,7 @@ void findCoveredItems(TreeModel* model, const UModelIndex & root)
     collectCoveredRanges(model, root, ranges);
     if (ranges.empty())
         return;
+    dropStaleCopies(ranges);
     std::vector<CoveredRange> validRanges;
     for (size_t i = 0; i < ranges.size(); i++) {
         if (ranges[i].result == IntegrityResults::Valid)
