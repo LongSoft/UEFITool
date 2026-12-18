@@ -2057,12 +2057,16 @@ TEST_CASE("The report tells in words what hashes and signatures cover of each it
     const struct {
         UINT8 coverage;
         UINT8 result;
+        UINT8 kind;
         std::string words;
     } cases[] = {
-        { ItemCoverage::None, 0, "                      " },
-        { ItemCoverage::Full, IntegrityResults::Valid, "Full, valid           " },
-        { ItemCoverage::Partial, IntegrityResults::Invalid, "Partial, invalid      " },
-        { ItemCoverage::Partial, IntegrityResults::NotVerified, "Partial, not verified " },
+        { ItemCoverage::None, 0, 0, "                              " },
+        { ItemCoverage::Full, IntegrityResults::Valid, CoverageKinds::Signature,
+          "Full, signed, valid           " },
+        { ItemCoverage::Partial, IntegrityResults::Invalid, CoverageKinds::Hash,
+          "Partial, hashed, invalid      " },
+        { ItemCoverage::Partial, IntegrityResults::NotVerified, CoverageKinds::Signature,
+          "Partial, signed, not verified " },
     };
     for (size_t i = 0; i < sizeof(cases) / sizeof(cases[0]); i++) {
         CAPTURE(i);
@@ -2070,12 +2074,12 @@ TEST_CASE("The report tells in words what hashes and signatures cover of each it
         const UModelIndex image =
             model.addItem(0, Types::Image, Subtypes::UefiImage, UString("UEFI image"), UString(), UString(),
                           UByteArray(), toBytes("123456789"), UByteArray(), Fixed);
-        model.setCoverage(image, cases[i].coverage, cases[i].result);
+        model.setCoverage(image, cases[i].coverage, cases[i].result, cases[i].kind);
         const std::vector<UString> report = FfsReport(&model).generate();
         REQUIRE(report.size() == 2);
         CHECK(str(report[0])
               == "        Type         |        Subtype        |   Base   |   Size   |  CRC32   |"
-                 "       Coverage        |   Name ");
+                 "           Coverage            |   Name ");
         CHECK(str(report[1])
               == " Image               | UEFI                  | 00000000 | 00000009 | CBF43926 | "
                   + cases[i].words

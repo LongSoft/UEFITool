@@ -136,6 +136,38 @@ enum : UINT8 {
 };
 }
 
+// Whether a mechanism is a signature, which nobody can make again without its private key. The others are hashes
+inline bool isSignatureMechanism(const UINT8 mechanism)
+{
+    switch (mechanism) {
+        case IntegrityMechanisms::KeyManifestSignature:
+        case IntegrityMechanisms::BootPolicySignature:
+        case IntegrityMechanisms::FspManifestSignature:
+        case IntegrityMechanisms::HpRanges:
+        case IntegrityMechanisms::HpSignature:
+        case IntegrityMechanisms::ControllerRanges:
+        case IntegrityMechanisms::AcmSignature:
+        case IntegrityMechanisms::VolumeSignature:
+        case IntegrityMechanisms::FmpSignature:
+        case IntegrityMechanisms::MeManifestSignature:
+        case IntegrityMechanisms::AcmXmss:
+        case IntegrityMechanisms::MeManifestXmss:
+        case IntegrityMechanisms::AptioSignature:
+        case IntegrityMechanisms::AptioRootSignature:
+        case IntegrityMechanisms::HpTableSignature:
+        case IntegrityMechanisms::DellSignature:
+        case IntegrityMechanisms::ControllerSignature:
+        case IntegrityMechanisms::SlicSignature:
+        case IntegrityMechanisms::FasrSignature:
+        case IntegrityMechanisms::SectionSignature:
+        case IntegrityMechanisms::PfrSignature:
+        case IntegrityMechanisms::PspSignature:
+        case IntegrityMechanisms::PspKeySignature:
+        case IntegrityMechanisms::PspBiosSignature:     return true;
+    }
+    return false;
+}
+
 // What verifying found. NotVerified stands for an algorithm, key or scheme the parser can't verify, which the
 // builder treats as valid, as it can't tell whether the platform accepts it
 namespace IntegrityResults {

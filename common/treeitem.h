@@ -128,10 +128,12 @@ public:
 
     UINT8 coverage() const { return itemCoverage; }
     UINT8 coverageResult() const { return itemCoverageResult; }
-    void setCoverage(const UINT8 coverage, const UINT8 result)
+    UINT8 coverageKind() const { return itemCoverageKind; }
+    void setCoverage(const UINT8 coverage, const UINT8 result, const UINT8 kind)
     {
         itemCoverage = coverage;
         itemCoverageResult = result;
+        itemCoverageKind = kind;
     }
 
 private:
@@ -142,6 +144,7 @@ private:
     UINT8 itemSubtype;
     UINT8 itemCoverage;
     UINT8 itemCoverageResult;
+    UINT8 itemCoverageKind;
     UString itemName;
     UString itemText;
     UString itemInfo;

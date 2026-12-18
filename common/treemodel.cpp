@@ -30,7 +30,7 @@ QVariant TreeModel::data(const UModelIndex & index, int role) const
         return item->info().toLocal8Bit();
     const bool asksForWords = role == Qt::ToolTipRole || role == Qt::AccessibleTextRole;
     if (asksForWords && index.column() == TreeColumns::Coverage)
-        return coverageToUString(item->coverage(), item->coverageResult()).toLocal8Bit();
+        return coverageToUString(item->coverage(), item->coverageResult(), item->coverageKind()).toLocal8Bit();
 
     return QVariant();
 }
@@ -238,6 +238,14 @@ UINT8 TreeModel::coverageResult(const UModelIndex & index) const
     return item->coverageResult();
 }
 
+UINT8 TreeModel::coverageKind(const UModelIndex & index) const
+{
+    if (!index.isValid())
+        return 0;
+    TreeItem* item = static_cast<TreeItem*>(index.internalPointer());
+    return item->coverageKind();
+}
+
 UByteArray TreeModel::full(const UModelIndex & index) const
 {
     if (!index.isValid())
@@ -437,13 +445,13 @@ void TreeModel::setCompressed(const UModelIndex & index, const bool compressed)
     emit dataChanged(index, index);
 }
 
-void TreeModel::setCoverage(const UModelIndex & index, const UINT8 coverage, const UINT8 result)
+void TreeModel::setCoverage(const UModelIndex & index, const UINT8 coverage, const UINT8 result, const UINT8 kind)
 {
     if (!index.isValid())
         return;
 
     TreeItem* item = static_cast<TreeItem*>(index.internalPointer());
-    item->setCoverage(coverage, result);
+    item->setCoverage(coverage, result, kind);
 
     emit dataChanged(index, index);
 }

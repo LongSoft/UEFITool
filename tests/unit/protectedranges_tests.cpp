@@ -108,12 +108,14 @@ static UModelIndex add(TreeModel & model, const UINT32 offset, const int size, c
 }
 
 static void cover(TreeModel & model, const UModelIndex & source, const UINT32 offset, const UINT32 size,
-                  const UINT8 result)
+                  const UINT8 result, const UINT8 mechanism = IntegrityMechanisms::DellRanges,
+                  const UINT32 group = 0)
 {
     INTEGRITY_RECORD integrityRecord = { };
     integrityRecord.offset = offset;
     integrityRecord.size = size;
-    integrityRecord.mechanism = IntegrityMechanisms::DellRanges;
+    integrityRecord.mechanism = mechanism;
+    integrityRecord.group = group;
     integrityRecord.result = result;
     CHECK(model.addRecord(source, integrityRecord));
 }
@@ -181,12 +183,15 @@ TEST_CASE("Items in compressed data are covered as the item with their bytes is"
     const UModelIndex inside = add(model, 0, 0x40, section);
     const UModelIndex deeper = add(model, 0, 4, inside);
     // Their places in the unpacked data mean nothing in the image, where the range starts behind the second one
-    cover(model, image, 0x18, 8, IntegrityResults::Valid);
+    cover(model, image, 0x18, 8, IntegrityResults::Valid, IntegrityMechanisms::VolumeSignature);
     findCoveredItems(&model, image);
 
-    checkCoverage(model, section, ItemCoverage::Partial, IntegrityResults::Valid);
-    checkCoverage(model, inside, ItemCoverage::Partial, IntegrityResults::Valid);
-    checkCoverage(model, deeper, ItemCoverage::Partial, IntegrityResults::Valid);
+    const UModelIndex items[] = { section, inside, deeper };
+    for (int i = 0; i < 3; i++) {
+        CAPTURE(i);
+        checkCoverage(model, items[i], ItemCoverage::Partial, IntegrityResults::Valid);
+        CHECK(model.coverageKind(items[i]) == CoverageKinds::Signature);
+    }
 }
 
 // The data of the partition goes on at 80h, so the entry lies at 18h and at 80h, with 8 bytes in each place
@@ -255,14 +260,59 @@ TEST_CASE("The key and the signature count as covered by the signature")
     checkCoverage(model, other, ItemCoverage::Partial, IntegrityResults::Invalid);
 }
 
+TEST_CASE("A hash that lies in signed bytes protects as the signature does")
+{
+    TreeModel model;
+    const UModelIndex image = add(model, 0, 0x200, UModelIndex(), Types::Image);
+    const UModelIndex table = add(model, 0x00, 0x20, image);
+    const UModelIndex data = add(model, 0x20, 0x20, image);
+    const UModelIndex further = add(model, 0x40, 0x20, image);
+    const UModelIndex looseTable = add(model, 0x60, 0x20, image);
+    const UModelIndex looseData = add(model, 0x80, 0x20, image);
+    const UModelIndex halfTable = add(model, 0xA0, 0x20, image);
+    const UModelIndex halfData = add(model, 0xC0, 0x20, image);
+    const UModelIndex block = add(model, 0xE0, 0x20, image);
+    const UModelIndex content = add(model, 0x10, 0x10, block);
+    const UModelIndex rest = add(model, 0x100, 0x20, image);
+    const UINT8 signature = IntegrityMechanisms::DellSignature;
+    // The signed table has the hash of the data, which has the hash of more data
+    cover(model, data, 0x40, 0x20, IntegrityResults::Valid);
+    cover(model, table, 0x20, 0x20, IntegrityResults::Valid);
+    cover(model, table, 0x00, 0x20, IntegrityResults::Valid, signature);
+    cover(model, looseTable, 0x80, 0x20, IntegrityResults::Valid);
+    // A signature of only a part of a table says nothing about the hashes in it
+    cover(model, halfTable, 0xA0, 0x10, IntegrityResults::Valid, signature);
+    cover(model, halfTable, 0xC0, 0x20, IntegrityResults::Valid);
+    // Unless a record tells that the hash lies in the signed part, as that of the content in a signed header does
+    cover(model, block, 0xE0, 0x10, IntegrityResults::Valid, signature);
+    cover(model, block, 0xF0, 0x10, IntegrityResults::Valid, IntegrityMechanisms::PfrContentHash, 1);
+    addBlock(model, block, 0xE8, 8, 1);
+    findCoveredItems(&model, image);
+
+    CHECK(model.coverageKind(table) == CoverageKinds::Signature);
+    CHECK(model.coverageKind(data) == CoverageKinds::Signature);
+    CHECK(model.coverageKind(further) == CoverageKinds::Signature);
+    CHECK(model.coverage(looseTable) == ItemCoverage::None);
+    CHECK(model.coverageKind(looseData) == CoverageKinds::Hash);
+    CHECK(model.coverageKind(halfTable) == CoverageKinds::Signature);
+    CHECK(model.coverageKind(halfData) == CoverageKinds::Hash);
+    CHECK(model.coverage(block) == ItemCoverage::Full);
+    CHECK(model.coverageKind(content) == CoverageKinds::Signature);
+    CHECK(model.coverage(rest) == ItemCoverage::None);
+    CHECK(model.coverage(image) == ItemCoverage::Partial);
+    CHECK(model.coverageKind(image) == CoverageKinds::Signature);
+}
+
 TEST_CASE("The coverage of an item is told in words")
 {
-    CHECK(str(coverageToUString(ItemCoverage::None, 0)).empty());
-    CHECK(str(coverageToUString(ItemCoverage::Full, IntegrityResults::Valid))
-          == "Covered in full by hashes or signatures, all valid");
-    CHECK(str(coverageToUString(ItemCoverage::Partial, IntegrityResults::Invalid))
-          == "Covered in part by hashes or signatures, at least one invalid");
-    CHECK(str(coverageToUString(ItemCoverage::Partial, IntegrityResults::NotVerified))
-          == "Covered in part by hashes or signatures, at least one not verified");
+    const UINT8 hash = CoverageKinds::Hash;
+    const UINT8 signature = CoverageKinds::Signature;
+    CHECK(str(coverageToUString(ItemCoverage::None, 0, 0)).empty());
+    CHECK(str(coverageToUString(ItemCoverage::Full, IntegrityResults::Valid, signature))
+          == "Covered in full by signatures, or by hashes they protect, all valid");
+    CHECK(str(coverageToUString(ItemCoverage::Partial, IntegrityResults::Invalid, hash))
+          == "Covered in part by hashes that no known signature protects, at least one invalid");
+    CHECK(str(coverageToUString(ItemCoverage::Partial, IntegrityResults::NotVerified, signature))
+          == "Covered in part by signatures, or by hashes they protect, at least one not verified");
 }
 }

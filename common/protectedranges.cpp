@@ -376,6 +376,8 @@ void checkUnmappedProtectedRanges(ParserContext & context, const UModelIndex & i
     checkProtectedRanges(context, index);
 }
 
+#define MAX_HASH_CHAIN 16 // Hashes of hashes, of which real images have a few
+
 // Ranges of image bytes by their start and end, in order, without any that meet or overlap
 typedef std::vector<std::pair<UINT64, UINT64>> ByteRanges;
 
@@ -413,49 +415,86 @@ static UINT8 coverageOf(const std::vector<std::pair<UINT32, UINT32>> & places, c
     return all ? ItemCoverage::Full : ItemCoverage::Partial;
 }
 
-// The ranges of all integrity records, and of those with the two results that are worse than valid
+// Where the parts of something lie in the image, each with its offset and size
+typedef std::vector<std::pair<UINT32, UINT32>> ImagePlaces;
+
+// Bytes that a hash or signature covers
+struct CoveredRange {
+    std::pair<UINT64, UINT64> bytes;
+    UINT8 result;
+    bool isSigned;          // By the mechanism itself, or because the hash lies in signed bytes
+    ImagePlaces hashPlaces; // Of the hash if a record tells them, or else of the item that holds it
+};
+
+// The ranges of all integrity records, of those with the two results that are worse than valid, and of those that
+// a signature protects
 struct CoveredBytes {
     ByteRanges all;
     ByteRanges notVerified;
     ByteRanges invalid;
+    ByteRanges isSigned;
 };
 
-static void addCoveredRange(CoveredBytes & covered, const UINT32 offset, const UINT32 size, const UINT8 result)
-{
-    const UINT64 start = offset;
-    const std::pair<UINT64, UINT64> range(start, start + size);
-    covered.all.push_back(range);
-    if (result == IntegrityResults::Invalid)
-        covered.invalid.push_back(range);
-    else if (result != IntegrityResults::Valid)
-        covered.notVerified.push_back(range);
-}
-
-static void collectCoveredBytes(const TreeModel* model, const UModelIndex & index, CoveredBytes & covered)
+static void collectCoveredRanges(const TreeModel* model, const UModelIndex & index,
+                                 std::vector<CoveredRange> & covered)
 {
     const std::vector<ItemRecord> records = model->records(index, RecordKinds::Integrity);
-    std::map<UINT32, UINT8> groupResults;
-    for (size_t i = 0; i < records.size(); i++) {
-        INTEGRITY_RECORD integrityRecord = { };
-        if (!ByteReader(records[i].data).read(0, integrityRecord))
-            continue;
-        groupResults[integrityRecord.group] = integrityRecord.result;
-        // Some hashes name no range
-        if (integrityRecord.size != 0)
-            addCoveredRange(covered, integrityRecord.offset, integrityRecord.size, integrityRecord.result);
+    const std::vector<ItemRecord> blockRecords = model->records(index, RecordKinds::SignatureBlock);
+    std::map<UINT32, ImagePlaces> blocks; // The bytes of each hash or signature itself, by group
+    for (size_t i = 0; i < blockRecords.size(); i++) {
+        SIGNATURE_BLOCK_RECORD block = { };
+        if (ByteReader(blockRecords[i].data).read(0, block))
+            blocks[block.group].push_back(std::make_pair((UINT32)block.offset, (UINT32)block.size));
     }
-    // A signature can't cover its own bytes, but a change to them makes it invalid all the same
-    const std::vector<ItemRecord> blocks = model->records(index, RecordKinds::SignatureBlock);
-    for (size_t i = 0; i < blocks.size(); i++) {
-        SIGNATURE_BLOCK_RECORD blockRecord = { };
-        if (!ByteReader(blocks[i].data).read(0, blockRecord))
+    const ImagePlaces itemPlaces = records.empty() ? ImagePlaces() : model->imageRanges(index);
+    for (size_t i = 0; i < records.size(); i++) {
+        INTEGRITY_RECORD record = { };
+        if (!ByteReader(records[i].data).read(0, record))
             continue;
-        const std::map<UINT32, UINT8>::const_iterator result = groupResults.find(blockRecord.group);
-        if (result != groupResults.end())
-            addCoveredRange(covered, blockRecord.offset, blockRecord.size, result->second);
+        ImagePlaces places(1, std::make_pair((UINT32)record.offset, (UINT32)record.size));
+        CoveredRange range = { };
+        range.result = record.result;
+        range.isSigned = isSignatureMechanism(record.mechanism);
+        range.hashPlaces = itemPlaces;
+        const std::map<UINT32, ImagePlaces>::iterator own = blocks.find(record.group);
+        if (own != blocks.end()) {
+            range.hashPlaces = own->second;
+            // A signature can't cover its own bytes, but a change to them makes it invalid all the same
+            places.insert(places.end(), own->second.begin(), own->second.end());
+        }
+        for (size_t j = 0; j < places.size(); j++) {
+            range.bytes = std::make_pair((UINT64)places[j].first, (UINT64)places[j].first + places[j].second);
+            // Some hashes name no range
+            if (places[j].second != 0)
+                covered.push_back(range);
+        }
     }
     for (int i = 0; i < model->rowCount(index); i++)
-        collectCoveredBytes(model, model->index(i, 0, index), covered);
+        collectCoveredRanges(model, model->index(i, 0, index), covered);
+}
+
+// A hash in signed bytes is as hard to change as the signature, and so is one that lies in what that hash covers
+static ByteRanges signedRanges(std::vector<CoveredRange> & covered)
+{
+    ByteRanges result;
+    for (size_t i = 0; i < covered.size(); i++) {
+        if (covered[i].isSigned)
+            result.push_back(covered[i].bytes);
+    }
+    bool isChanged = !result.empty();
+    for (int links = 0; links < MAX_HASH_CHAIN && isChanged; links++) {
+        isChanged = false;
+        result = joined(result);
+        const ByteRanges known = result;
+        for (size_t i = 0; i < covered.size(); i++) {
+            if (covered[i].isSigned || coverageOf(covered[i].hashPlaces, known) != ItemCoverage::Full)
+                continue;
+            covered[i].isSigned = true;
+            result.push_back(covered[i].bytes);
+            isChanged = true;
+        }
+    }
+    return joined(result);
 }
 
 static void setCoverageRecursive(TreeModel* model, const UModelIndex & index, const CoveredBytes & covered)
@@ -464,7 +503,8 @@ static void setCoverageRecursive(TreeModel* model, const UModelIndex & index, co
     if (!model->inImage(index)) {
         const UModelIndex parent = model->parent(index);
         if (model->coverage(parent) != ItemCoverage::None)
-            model->setCoverage(index, model->coverage(parent), model->coverageResult(parent));
+            model->setCoverage(index, model->coverage(parent), model->coverageResult(parent),
+                               model->coverageKind(parent));
     }
     else {
         const std::vector<std::pair<UINT32, UINT32>> places = model->imageRanges(index);
@@ -474,8 +514,11 @@ static void setCoverageRecursive(TreeModel* model, const UModelIndex & index, co
             result = IntegrityResults::Invalid;
         else if (coverageOf(places, covered.notVerified) != ItemCoverage::None)
             result = IntegrityResults::NotVerified;
+        UINT8 kind = CoverageKinds::Hash;
+        if (coverageOf(places, covered.isSigned) != ItemCoverage::None)
+            kind = CoverageKinds::Signature;
         if (coverage != ItemCoverage::None)
-            model->setCoverage(index, coverage, result);
+            model->setCoverage(index, coverage, result, kind);
     }
     for (int i = 0; i < model->rowCount(index); i++)
         setCoverageRecursive(model, model->index(i, 0, index), covered);
@@ -483,10 +526,19 @@ static void setCoverageRecursive(TreeModel* model, const UModelIndex & index, co
 
 void findCoveredItems(TreeModel* model, const UModelIndex & root)
 {
-    CoveredBytes covered;
-    collectCoveredBytes(model, root, covered);
-    if (covered.all.empty())
+    std::vector<CoveredRange> ranges;
+    collectCoveredRanges(model, root, ranges);
+    if (ranges.empty())
         return;
+    CoveredBytes covered;
+    covered.isSigned = signedRanges(ranges);
+    for (size_t i = 0; i < ranges.size(); i++) {
+        covered.all.push_back(ranges[i].bytes);
+        if (ranges[i].result == IntegrityResults::Invalid)
+            covered.invalid.push_back(ranges[i].bytes);
+        else if (ranges[i].result != IntegrityResults::Valid)
+            covered.notVerified.push_back(ranges[i].bytes);
+    }
     covered.all = joined(covered.all);
     covered.notVerified = joined(covered.notVerified);
     covered.invalid = joined(covered.invalid);

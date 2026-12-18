@@ -106,7 +106,9 @@ void CoverageDelegate::paint(QPainter* painter, const QStyleOptionViewItem & opt
         return;
 
     const ResultColors & colors = colorsOf(model->coverageResult(index));
-    const QString shape = coverage == ItemCoverage::Full ? "full-" : "partial-";
+    QString shape = coverage == ItemCoverage::Full ? "full-" : "partial-";
+    if (model->coverageKind(index) == CoverageKinds::Hash)
+        shape = "hash-" + shape;
     const QPixmap icon =
         tintedIcon(shape + colors.name, iconColor(option, colors), painter->device()->devicePixelRatioF());
     drawInTheMiddle(painter, option.rect, option.direction, icon);

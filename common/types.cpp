@@ -630,13 +630,17 @@ UString actionTypeToUString(const UINT8 action)
     return usprintf("Unknown %02Xh", action);
 }
 
-UString coverageToUString(const UINT8 coverage, const UINT8 result)
+UString coverageToUString(const UINT8 coverage, const UINT8 result, const UINT8 kind)
 {
     if (coverage == ItemCoverage::None)
         return UString();
-    UString text("Covered in full by hashes or signatures, ");
+    UString text("Covered in full ");
     if (coverage == ItemCoverage::Partial)
-        text = UString("Covered in part by hashes or signatures, ");
+        text = UString("Covered in part ");
+    if (kind == CoverageKinds::Signature)
+        text += UString("by signatures, or by hashes they protect, ");
+    else
+        text += UString("by hashes that no known signature protects, ");
     if (result == IntegrityResults::Valid)
         return text + UString("all valid");
     if (result == IntegrityResults::Invalid)

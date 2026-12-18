@@ -524,6 +524,8 @@ static void dumpItem(std::ostream & out, const TreeModel & model, const UModelIn
             << coverageName(model.coverage(index))
             << ':'
             << integrityResultName(model.coverageResult(index));
+    if (model.coverage(index) != ItemCoverage::None && model.coverageKind(index) == CoverageKinds::Hash)
+        out << ":hashed";
     if (model.action(index) != Actions::NoAction)
         out << " action=" << str(actionTypeToUString(model.action(index)));
     out << '\n';

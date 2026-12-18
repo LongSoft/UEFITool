@@ -199,7 +199,9 @@ public:
     // of IntegrityResults, or 0 for an item none of them covers
     UINT8 coverage(const UModelIndex & index) const;
     UINT8 coverageResult(const UModelIndex & index) const;
-    void setCoverage(const UModelIndex & index, const UINT8 coverage, const UINT8 result);
+    // One of CoverageKinds: Signature as soon as one protects some of the covered bytes
+    UINT8 coverageKind(const UModelIndex & index) const;
+    void setCoverage(const UModelIndex & index, const UINT8 coverage, const UINT8 result, const UINT8 kind);
 
     UByteArray full(const UModelIndex & index) const;
     UINT32 fullSize(const UModelIndex & index) const;

@@ -23,5 +23,23 @@
     <file alias="coverage/partial-not-verified-16.png">icons/coverage/partial-not-verified-16.png</file>
     <file alias="coverage/partial-not-verified-32.png">icons/coverage/partial-not-verified-32.png</file>
     <file alias="coverage/partial-not-verified-48.png">icons/coverage/partial-not-verified-48.png</file>
+    <file alias="coverage/hash-full-valid-16.png">icons/coverage/hash-full-valid-16.png</file>
+    <file alias="coverage/hash-full-valid-32.png">icons/coverage/hash-full-valid-32.png</file>
+    <file alias="coverage/hash-full-valid-48.png">icons/coverage/hash-full-valid-48.png</file>
+    <file alias="coverage/hash-full-invalid-16.png">icons/coverage/hash-full-invalid-16.png</file>
+    <file alias="coverage/hash-full-invalid-32.png">icons/coverage/hash-full-invalid-32.png</file>
+    <file alias="coverage/hash-full-invalid-48.png">icons/coverage/hash-full-invalid-48.png</file>
+    <file alias="coverage/hash-full-not-verified-16.png">icons/coverage/hash-full-not-verified-16.png</file>
+    <file alias="coverage/hash-full-not-verified-32.png">icons/coverage/hash-full-not-verified-32.png</file>
+    <file alias="coverage/hash-full-not-verified-48.png">icons/coverage/hash-full-not-verified-48.png</file>
+    <file alias="coverage/hash-partial-valid-16.png">icons/coverage/hash-partial-valid-16.png</file>
+    <file alias="coverage/hash-partial-valid-32.png">icons/coverage/hash-partial-valid-32.png</file>
+    <file alias="coverage/hash-partial-valid-48.png">icons/coverage/hash-partial-valid-48.png</file>
+    <file alias="coverage/hash-partial-invalid-16.png">icons/coverage/hash-partial-invalid-16.png</file>
+    <file alias="coverage/hash-partial-invalid-32.png">icons/coverage/hash-partial-invalid-32.png</file>
+    <file alias="coverage/hash-partial-invalid-48.png">icons/coverage/hash-partial-invalid-48.png</file>
+    <file alias="coverage/hash-partial-not-verified-16.png">icons/coverage/hash-partial-not-verified-16.png</file>
+    <file alias="coverage/hash-partial-not-verified-32.png">icons/coverage/hash-partial-not-verified-32.png</file>
+    <file alias="coverage/hash-partial-not-verified-48.png">icons/coverage/hash-partial-not-verified-48.png</file>
 </qresource>
 </RCC>

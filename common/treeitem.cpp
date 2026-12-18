@@ -34,6 +34,7 @@ TreeItem::TreeItem(const UINT32 offset, const UINT8 type, const UINT8 subtype, c
       itemSubtype(subtype),
       itemCoverage(ItemCoverage::None),
       itemCoverageResult(0),
+      itemCoverageKind(0),
       itemName(name),
       itemText(text),
       itemInfo(info),
