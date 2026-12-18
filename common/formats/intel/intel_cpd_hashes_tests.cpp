@@ -758,25 +758,32 @@ TEST_CASE("The hashes of a CSE partition split over two boot partitions cover by
     CHECK(str(longerModel.info(longerInfo)).find("\nHash of partition data: valid") != std::string::npos);
 }
 
+// A partition whose module is the one with the default files, and whose System Info has this hash of them
+static std::string defaultFilesPartition(PartitionOptions options, const std::string & hash)
+{
+    std::string systemInfo(CpdExtSystemInfoSizeWithoutHash + hash.size(), '\0');
+    put(systemInfo, 0, CPD_EXT_TYPE_SYSTEM_INFO, 4);
+    put(systemInfo, 4, systemInfo.size(), 4);
+    systemInfo.replace(CpdExtSystemInfoHashOffset, hash.size(), hash);
+    options.moreExtensions = systemInfo;
+    std::string file = hashedPartition(options);
+    // The names of the module and its metadata, in the table and in the manifest
+    for (size_t at = file.find("kernel"); at != std::string::npos; at = file.find("kernel", at)) {
+        const std::string rest = file.substr(at + 6, 4);
+        const std::string name = rest == ".met" ? "intl.cfg.met" : "intl.cfg";
+        file.replace(at, name.size(), name);
+    }
+    return file;
+}
+
 TEST_CASE("The default files hash in the manifest of a CSE partition covers the module with these files")
 {
     for (int i = 0; i < 4; i++) {
         CAPTURE(i);
         const size_t hashSize = i < 2 ? SHA256_HASH_SIZE : SHA384_HASH_SIZE;
         const bool isValid = i % 2 == 0;
-        PartitionOptions options;
-        std::string systemInfo(CpdExtSystemInfoSizeWithoutHash + hashSize, '\0');
-        put(systemInfo, 0, CPD_EXT_TYPE_SYSTEM_INFO, 4);
-        put(systemInfo, 4, systemInfo.size(), 4);
-        systemInfo.replace(CpdExtSystemInfoHashOffset, hashSize, reversedHash(options.module, hashSize));
-        options.moreExtensions = systemInfo;
-        std::string file = hashedPartition(options);
-        // The names of the module and its metadata, in the table and in the manifest
-        for (size_t at = file.find("kernel"); at != std::string::npos; at = file.find("kernel", at)) {
-            const std::string rest = file.substr(at + 6, 4);
-            const std::string name = rest == ".met" ? "intl.cfg.met" : "intl.cfg";
-            file.replace(at, name.size(), name);
-        }
+        const PartitionOptions options;
+        std::string file = defaultFilesPartition(options, reversedHash(options.module, hashSize));
         if (!isValid)
             file[MODULE] ^= 1;
         TreeModel model;
@@ -849,6 +856,38 @@ static UModelIndex moduleNamed(const TreeModel & model, const char* name, const 
     for (int row = 0; row < model.rowCount(parent) && !found.isValid(); row++)
         found = moduleNamed(model, name, model.index(row, 0, parent));
     return found;
+}
+
+TEST_CASE("A default files hash of zeros is not set, and that of an erased module is not verified")
+{
+    PartitionOptions erased;
+    erased.module = std::string(MODULE_SIZE, '\xFF');
+    const std::string other = reversedHash("other files", SHA256_HASH_SIZE);
+    const struct {
+        PartitionOptions options;
+        std::string hash;
+        const char* line;
+        size_t records;
+    } cases[] = {
+        { PartitionOptions(), std::string(SHA256_HASH_SIZE, '\0'), "Default files hash: not set", 0 },
+        { erased, other, "Default files hash: not verified, the module is erased", 1 },
+    };
+    for (size_t i = 0; i < 2; i++) {
+        CAPTURE(i);
+        TreeModel model;
+        FfsParser parser(&model);
+        REQUIRE(parser.parse(toBytes(defaultFilesPartition(cases[i].options, cases[i].hash))) == U_SUCCESS);
+        CHECK_FALSE(hasMessage(parser, "Module doesn't match the default files hash in the manifest"));
+        const UModelIndex extension = itemNamed(model, UString("System Info"));
+        REQUIRE(extension.isValid());
+        const std::vector<INTEGRITY_RECORD> covered = integrityOf(model, extension);
+        REQUIRE(covered.size() == cases[i].records);
+        if (!covered.empty())
+            CHECK(covered[0].result == IntegrityResults::NotVerified);
+        const UModelIndex module = moduleNamed(model, "intl.cfg", UModelIndex());
+        REQUIRE(module.isValid());
+        CHECK(str(model.info(module)).find(cases[i].line) != std::string::npos);
+    }
 }
 
 TEST_CASE("The hashes of a CSE boot policy cover the modules with the BIOS")

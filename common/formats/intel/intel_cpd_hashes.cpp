@@ -399,14 +399,28 @@ static void verifyDefaultFiles(ParserContext & context, const UByteArray & parti
     const std::string stored = storedHash(bytes, CpdExtSystemInfoHashOffset, hashSize);
     if (stored.size() != hashSize || !context.takeHashingBudget(module.size))
         return;
-    const std::string computed = computedHash(stored, partition.mid(module.offset, module.size));
-    const bool valid = stored == computed;
+    static const char* const label = "Default files hash";
     ItemInfo info;
-    info.hash("Default files hash", stored, computed);
+    if (stored == std::string(stored.size(), '\0')) {
+        info.text(label, UString("not set"));
+        context.model->addInfo(module.index, info.below());
+        return;
+    }
+
+    const UByteArray data = partition.mid(module.offset, module.size);
+    const std::string computed = computedHash(stored, data);
+    UINT8 result = integrityResultOf(stored == computed);
+    if (result == IntegrityResults::Invalid && isUniformByte(data, ERASED_BYTE)) {
+        result = IntegrityResults::NotVerified;
+        info.notVerified(label, "the module is erased");
+    }
+    else {
+        info.hash(label, stored, computed);
+    }
     context.model->addInfo(module.index, info.below());
-    recordHash(context, directory, extension, IntegrityMechanisms::MeModuleHash, algorithmOf(stored),
-               integrityResultOf(valid), rangeOf(module));
-    if (!valid)
+    recordHash(context, directory, extension, IntegrityMechanisms::MeModuleHash, algorithmOf(stored), result,
+               rangeOf(module));
+    if (result == IntegrityResults::Invalid)
         context.msgError(CpdMessages::DefaultFilesHashInvalid,
                          UString("Module doesn't match the default files hash in the manifest"), module.index);
 }
