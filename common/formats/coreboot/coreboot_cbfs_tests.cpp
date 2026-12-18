@@ -1,0 +1,304 @@
+/* coreboot_cbfs_tests.cpp
+
+ Copyright (c) 2026, Nikolaj Schlej. All rights reserved.
+ This program and the accompanying materials
+ are licensed and made available under the terms and conditions of the BSD License
+ which accompanies this distribution.  The full text of the license may be found at
+ http://opensource.org/licenses/bsd-license.php
+
+ THE PROGRAM IS DISTRIBUTED UNDER THE BSD LICENSE ON AN "AS IS" BASIS,
+ WITHOUT WARRANTIES OR REPRESENTATIONS OF ANY KIND, EITHER EXPRESS OR IMPLIED.
+
+ Tests of CBFS.
+ */
+
+#include <string>
+#include <vector>
+
+#include "../../../tests/unit/image_helpers.h"
+#include "../../../tests/unit/unit_tests.h"
+#include "../../crypto/sha2.h"
+#include "../../ffsparser.h"
+#include "../../parserinvariants.h"
+#include "../../records.h"
+#include "../../treemodel.h"
+#include "../../types.h"
+#include "../../utility.h"
+#include "../uefi/uefi_file.h"
+#include "../uefi/uefi_section.h"
+#include "coreboot_cbfs.h"
+
+namespace {
+
+TEST_SUITE_BEGIN("coreboot_cbfs");
+
+static std::string number(const UINT32 value)
+{
+    std::string bytes;
+    for (int shift = 24; shift >= 0; shift -= 8)
+        bytes += (char)(value >> shift & 0xFF);
+    return bytes;
+}
+
+static std::string attribute(const UINT32 tag, const std::string & data)
+{
+    return number(tag) + number((UINT32)(sizeof(CBFS_ATTRIBUTE) + data.size())) + data;
+}
+
+static std::string hashAttribute(const std::string & data)
+{
+    std::string hash(32, '\0');
+    sha256(data.data(), (unsigned long)data.size(), &hash[0]);
+    return attribute(CBFS_ATTRIBUTE_HASH, number(CBFS_HASH_SHA256) + hash);
+}
+
+// The name is padded with zeros to 16 bytes, and has none behind it when it fills them
+static std::string cbfsFile(const UINT32 type, const std::string & name, const std::string & data,
+                            const std::string & attributes = std::string())
+{
+    std::string paddedName = name;
+    paddedName.resize(16, '\0');
+    const UINT32 nameEnd = (UINT32)(sizeof(CBFS_FILE_HEADER) + paddedName.size());
+    const UINT32 attributesOffset = attributes.empty() ? 0 : nameEnd;
+    return "LARCHIVE"
+        + number((UINT32)data.size())
+        + number(type)
+        + number(attributesOffset)
+        + number(nameEnd + (UINT32)attributes.size())
+        + paddedName
+        + attributes
+        + data;
+}
+
+static std::string aligned(std::string data, const char fill = '\xFF')
+{
+    data.resize((data.size() + CBFS_FILE_ALIGNMENT - 1) / CBFS_FILE_ALIGNMENT * CBFS_FILE_ALIGNMENT, fill);
+    return data;
+}
+
+TEST_CASE("The files of a CBFS are items with their names, types and attributes")
+{
+    const std::string stage =
+        attribute(CBFS_ATTRIBUTE_STAGE, number(1) + number(0x2000) + number(0x10) + number(0x800));
+    const std::string packed =
+        attribute(CBFS_ATTRIBUTE_COMPRESSION, number(CBFS_COMPRESSION_LZMA) + number(0x5000));
+    const std::string data = "data";
+    const std::string files = aligned(cbfsFile(CBFS_FILE_RAW, "config", data, hashAttribute(data)))
+        + aligned(cbfsFile(CBFS_FILE_STAGE, "fallback/stage", "code", stage), '\x5A') // Old data in the alignment
+        + aligned(cbfsFile(CBFS_FILE_RAW, "locale", "xyz", packed + std::string(8, '\xFF')))
+        + aligned(cbfsFile(CBFS_FILE_EMPTY, "", std::string(0x30, '\xFF')))
+        + aligned(cbfsFile(CBFS_FILE_CMOS_LAYOUT, "cmos_layout.bin", "cmos"));
+    // It doesn't start at a boundary of the image
+    const UByteArray image = imageWithControllerFirmware("data" + files + "rest");
+    TreeModel model;
+    FfsParser parser(&model);
+    REQUIRE(parser.parse(image) == U_SUCCESS);
+    CHECK(ParserInvariants(&model).verify(image).empty());
+    CHECK_FALSE(hasMessage(parser, "CBFS"));
+
+    REQUIRE(countItems(model, Types::CbfsFileSystem) == 1);
+    const UModelIndex index = firstItem(model, Types::CbfsFileSystem);
+    CHECK(model.name(index) == UString("CBFS"));
+    CHECK(itemTypeToUString(Types::CbfsFileSystem) == UString("CBFS"));
+    CHECK(model.fullSize(index) == files.size());
+    CHECK(str(model.info(index)).find("File count: 5") != std::string::npos);
+    REQUIRE(model.rowCount(index) == 5);
+
+    const UModelIndex config = model.index(0, 0, index);
+    CHECK(model.name(config) == UString("CBFS file"));
+    CHECK(model.text(config) == UString("config"));
+    CHECK(itemTypeToUString(Types::CbfsFile) == UString("CBFS file"));
+    CHECK(itemSubtypeToUString(Types::CbfsFile, model.subtype(config)) == UString("Raw"));
+    CHECK(model.body(config) == toBytes(data));
+    CHECK(isUniformByte(model.tail(config), 0xFF) > 0);
+    CHECK(str(model.info(config)).find("File name: config\nFile type: 50h\nSHA256 data hash: valid")
+          != std::string::npos);
+    CHECK(str(uniqueItemName(config)) == "CBFS_file_Raw_CBFS_file_config");
+
+    const UModelIndex code = model.index(1, 0, index);
+    CHECK(itemSubtypeToUString(Types::CbfsFile, model.subtype(code)) == UString("Stage"));
+    CHECK(str(model.info(code))
+              .find("File type: 11h\nLoad address: 100002000h\nEntry point: 100002010h\n"
+                    "Memory size: 800h (2048)")
+          != std::string::npos);
+    CHECK(str(model.info(model.index(2, 0, index)))
+              .find("File type: 50h\nCompression algorithm: LZMA\nUncompressed size: 5000h (20480)")
+          != std::string::npos);
+
+    const UModelIndex empty = model.index(3, 0, index);
+    CHECK(itemSubtypeToUString(Types::CbfsFile, model.subtype(empty)) == UString("Empty"));
+    CHECK(model.text(empty).isEmpty());
+    CHECK(str(model.info(empty)).find("File name") == std::string::npos);
+    CHECK(itemSubtypeToUString(Types::CbfsFile, model.subtype(model.index(4, 0, index)))
+          == UString("CMOS layout"));
+}
+
+TEST_CASE("A wrong hash of a CBFS file is an error, and one of another kind isn't verified")
+{
+    const std::string data = "data";
+    std::string wrong = hashAttribute(data);
+    wrong[wrong.size() - 1] = (char)(wrong[wrong.size() - 1] ^ 1);
+    const std::string other = attribute(CBFS_ATTRIBUTE_HASH, number(1) + std::string(20, '\x11'));
+    const std::string files = aligned(cbfsFile(CBFS_FILE_RAW, "wrong", data, wrong))
+        + aligned(cbfsFile(CBFS_FILE_RAW, "other", data, other));
+    const UByteArray image = imageWithControllerFirmware(files);
+    TreeModel model;
+    FfsParser parser(&model);
+    REQUIRE(parser.parse(image) == U_SUCCESS);
+    CHECK(ParserInvariants(&model).verify(image).empty());
+    const UModelIndex index = firstItem(model, Types::CbfsFileSystem);
+    REQUIRE(model.rowCount(index) == 2);
+    CHECK(countMessages(parser, "Hash of the CBFS file is invalid", model.index(0, 0, index)) == 1);
+    CHECK(str(model.info(model.index(0, 0, index))).find("SHA256 data hash: invalid") != std::string::npos);
+    CHECK(str(model.info(model.index(1, 0, index))).find("Data hash: not verified, the algorithm isn't supported")
+          != std::string::npos);
+
+    // The hash covers the data of the file alone
+    const std::vector<INTEGRITY_RECORD> records = integrityOf(model, model.index(0, 0, index));
+    REQUIRE(records.size() == 1);
+    CHECK(records[0].mechanism == IntegrityMechanisms::CbfsFileHash);
+    CHECK(records[0].result == IntegrityResults::Invalid);
+    CHECK(records[0].offset
+          == model.base(model.index(0, 0, index)) + model.header(model.index(0, 0, index)).size());
+    CHECK(records[0].size == data.size());
+}
+
+TEST_CASE("Attributes of a CBFS file that don't fit end the list of them")
+{
+    const std::string position = attribute(CBFS_ATTRIBUTE_POSITION, number(0x1234));
+    const std::string alignment = attribute(CBFS_ATTRIBUTE_ALIGNMENT, number(0x40));
+    const struct {
+        std::string attributes;
+        bool alignmentShown;
+        bool hashShown;
+    } cases[] = {
+        { position + alignment, true, false },
+        { position + std::string(8, '\0') + alignment, false, false },                               // A size of 0
+        { position + number(CBFS_ATTRIBUTE_ALIGNMENT) + number(0x10) + number(0x40), false, false }, // Too large
+        { position + attribute(CBFS_ATTRIBUTE_HASH, number(CBFS_HASH_SHA256) + "cut"), false, true },
+    };
+    for (size_t i = 0; i < sizeof(cases) / sizeof(cases[0]); i++) {
+        CAPTURE(i);
+        const UByteArray image = imageWithControllerFirmware(
+            cbfsFile(CBFS_FILE_RAW, "config", std::string(0x40, 'D'), cases[i].attributes));
+        TreeModel model;
+        FfsParser parser(&model);
+        REQUIRE(parser.parse(image) == U_SUCCESS);
+        const std::string info = str(model.info(firstItem(model, Types::CbfsFile)));
+        CHECK(info.find("Fixed position: 1234h") != std::string::npos);
+        CHECK((info.find("Alignment: 40h") != std::string::npos) == cases[i].alignmentShown);
+        CHECK((info.find("Data hash: not verified") != std::string::npos) == cases[i].hashShown);
+    }
+}
+
+TEST_CASE("Data in a CBFS file is searched for known items, unless it is packed")
+{
+    const std::string update = microcodeUpdate(0x3D0, 0x400);
+    const std::string packed =
+        attribute(CBFS_ATTRIBUTE_COMPRESSION, number(CBFS_COMPRESSION_LZ4) + number(0x5000));
+    const std::string files = aligned(cbfsFile(CBFS_FILE_MICROCODE, "microcode", update))
+        + aligned(cbfsFile(CBFS_FILE_RAW, "packed", update, packed));
+    const UByteArray image = imageWithControllerFirmware(files);
+    TreeModel model;
+    FfsParser parser(&model);
+    REQUIRE(parser.parse(image) == U_SUCCESS);
+    CHECK(ParserInvariants(&model).verify(image).empty());
+    const UModelIndex index = firstItem(model, Types::CbfsFileSystem);
+    REQUIRE(model.rowCount(index) == 2);
+    REQUIRE(model.rowCount(model.index(0, 0, index)) == 1);
+    CHECK(model.type(model.index(0, 0, model.index(0, 0, index))) == Types::IntelMicrocode);
+    CHECK(model.rowCount(model.index(1, 0, index)) == 0);
+}
+
+TEST_CASE("A SEC core in a CBFS file is that of an FSP, so the image needs no volume top file")
+{
+    const std::string secCore = ffsFile(0x21, EFI_FV_FILETYPE_SECURITY_CORE, teSection(0, 0, 0));
+    const std::string volume = ffsVolume({ secCore }, 0x1000);
+    const bool inFile[] = { true, false };
+    for (size_t i = 0; i < 2; i++) {
+        CAPTURE(i);
+        TreeModel model;
+        FfsParser parser(&model);
+        const std::string data = inFile[i] ? cbfsFile(CBFS_FILE_FSP, "fspm.bin", volume) : volume;
+        REQUIRE(parser.parse(imageWithControllerFirmware(data)) == U_SUCCESS);
+        CHECK(countItems(model, Types::Volume) == 2);
+        CHECK(hasMessage(parser, "Not a single Volume Top File is found") == !inFile[i]);
+    }
+}
+
+TEST_CASE("Data with the signature of a CBFS file and fields that make no sense is none")
+{
+    const struct {
+        size_t offset;
+        std::string bytes;
+    } cases[] = {
+        { 4, "HIVX" },
+        { 8, "\x7F" },                  // More data than there is
+        { 16, number(0x18) },           // The attributes where the name is
+        { 16, number(0x28) },           // The attributes where the data is
+        { 20, number(0x18) },           // No room for a name
+        { 20, number(0xFFFFFFF0) },     // Wraps around with the size of the data
+        { 24, std::string(1, '\x01') }, // A name that isn't text
+        { 24, std::string(16, 'A') },   // A name without an end
+    };
+    for (size_t i = 0; i < sizeof(cases) / sizeof(cases[0]); i++) {
+        CAPTURE(i);
+        std::string file = cbfsFile(CBFS_FILE_RAW, "config", std::string(0x20, 'D'));
+        file.replace(cases[i].offset, cases[i].bytes.size(), cases[i].bytes);
+        const UByteArray image = imageWithControllerFirmware(file);
+        TreeModel model;
+        FfsParser parser(&model);
+        REQUIRE(parser.parse(image) == U_SUCCESS);
+        CHECK(ParserInvariants(&model).verify(image).empty());
+        CHECK(countItems(model, Types::CbfsFileSystem) == 0);
+    }
+}
+
+TEST_CASE("A CBFS ends behind its last file, with the blank bytes up to the next boundary")
+{
+    const std::string file = cbfsFile(CBFS_FILE_RAW, "config", "data");
+    const struct {
+        std::string data;
+        UINT32 size;
+        int count;
+    } cases[] = {
+        { file + "x", (UINT32)file.size(), 1 },
+        { aligned(file), (UINT32)aligned(file).size(), 1 },
+        { aligned(file, '\x5A'), (UINT32)file.size(), 1 },
+        // The second file isn't at a boundary
+        { aligned(file) + std::string(8, '\xFF') + file, (UINT32)aligned(file).size(), 2 },
+    };
+    for (size_t i = 0; i < sizeof(cases) / sizeof(cases[0]); i++) {
+        CAPTURE(i);
+        const UByteArray image = imageWithControllerFirmware(cases[i].data);
+        TreeModel model;
+        FfsParser parser(&model);
+        REQUIRE(parser.parse(image) == U_SUCCESS);
+        CHECK(ParserInvariants(&model).verify(image).empty());
+        REQUIRE(countItems(model, Types::CbfsFileSystem) == cases[i].count);
+        CHECK(model.fullSize(firstItem(model, Types::CbfsFileSystem)) == cases[i].size);
+    }
+}
+
+TEST_CASE("A CBFS stays with its file outside a volume, which the brute-force search finds")
+{
+    const std::string files = aligned(cbfsFile(CBFS_FILE_RAW, "config", "data"));
+    const std::string file = ffsFile(0x41, EFI_FV_FILETYPE_FREEFORM, ffsSection(EFI_SECTION_RAW, files));
+    // The data of a padding file is a raw area, in which the normal parse finds no files
+    const std::string data = std::string(8, '\x3C') + file + std::string(8, '\x3C');
+    const UByteArray image = toBytes(topVolume({ ffsFile(0xFF, EFI_FV_FILETYPE_PAD, data) }));
+    TreeModel normalModel, model;
+    FfsParser normal(&normalModel), parser(&model);
+    REQUIRE(normal.parse(image) == U_SUCCESS);
+    parser.setBruteForce(true);
+    REQUIRE(parser.parse(image) == U_SUCCESS);
+    REQUIRE(countItems(normalModel, Types::CbfsFileSystem) == 1);
+    // The item of the normal parse is marked for removal, and the one in the file follows it
+    CHECK(countItems(model, Types::CbfsFileSystem) == 2);
+    CHECK(countItems(model, Types::File) == countItems(normalModel, Types::File) + 1);
+    CHECK(ParserInvariants(&model).verify(image).empty());
+}
+
+TEST_SUITE_END();
+
+}

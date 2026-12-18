@@ -247,6 +247,9 @@ enum ItemTypes {
     // The map of the areas of the flash that coreboot and some controller firmware use, and an area of it
     CorebootFlashMap,
     CorebootFlashMapArea,
+    // The file system of coreboot images, and a file of it
+    CbfsFileSystem,
+    CbfsFile,
 };
 }
 

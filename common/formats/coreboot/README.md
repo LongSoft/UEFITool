@@ -7,4 +7,5 @@ flash map too.
 
 | Format | What it is |
 |--------|------------|
+| [CBFS](coreboot_cbfs.md) | file system with the stages, the payload and their data |
 | [Flash map](coreboot_flash_map.md) | names, places and sizes of the areas of the flash |

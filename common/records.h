@@ -127,7 +127,8 @@ enum : UINT8 {
     CseBootPolicyHash = 40,
     PspSignature = 41,
     PspKeySignature = 42,
-    PspBiosSignature = 43
+    PspBiosSignature = 43,
+    CbfsFileHash = 44
 };
 }
 

@@ -233,6 +233,7 @@ static std::string integrityMechanismName(const UINT8 mechanism)
         case IntegrityMechanisms::PspSignature:         return "psp-signature";
         case IntegrityMechanisms::PspKeySignature:      return "psp-key-signature";
         case IntegrityMechanisms::PspBiosSignature:     return "psp-bios-signature";
+        case IntegrityMechanisms::CbfsFileHash:         return "cbfs-file-hash";
     }
     std::ostringstream o;
     o << (unsigned)mechanism;

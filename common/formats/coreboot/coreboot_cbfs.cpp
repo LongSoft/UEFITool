@@ -1,0 +1,301 @@
+/* coreboot_cbfs.cpp
+
+ Copyright (c) 2026, Nikolaj Schlej. All rights reserved.
+ This program and the accompanying materials
+ are licensed and made available under the terms and conditions of the BSD License
+ which accompanies this distribution.  The full text of the license may be found at
+ http://opensource.org/licenses/bsd-license.php
+
+ THE PROGRAM IS DISTRIBUTED UNDER THE BSD LICENSE ON AN "AS IS" BASIS,
+ WITHOUT WARRANTIES OR REPRESENTATIONS OF ANY KIND, EITHER EXPRESS OR IMPLIED.
+
+ The parser of CBFS, called through the table of formats.
+ */
+
+#include "coreboot_cbfs.h"
+
+#include <string>
+#include <vector>
+
+#include "../../bytereader.h"
+#include "../../crypto/sha2.h"
+#include "../../iteminfo.h"
+#include "../../parsercontext.h"
+#include "../../rawarea.h"
+#include "../../types.h"
+#include "../../utility.h"
+#include "../formats.h"
+
+#define CBFS_HASH_SIZE 32
+
+namespace {
+
+struct CbfsFile {
+    UINT32 offset;     // Of the header
+    UINT32 headerSize; // With the name and the attributes
+    UINT32 dataSize;
+    UINT32 type;
+    UINT32 attributesOffset; // From the start of the header
+    std::string name;
+
+    UINT32 end() const { return offset + headerSize + dataSize; }
+};
+
+}
+
+UString cbfsFileSubtypeToUString(const UINT8 subtype)
+{
+    switch (subtype) {
+        case CBFS_FILE_DELETED:        return UString("Deleted");
+        case CBFS_FILE_BOOT_BLOCK:     return UString("Boot block");
+        case CBFS_FILE_MASTER_HEADER:  return UString("Master header");
+        case CBFS_FILE_CACHE:          return UString("Metadata cache");
+        case CBFS_FILE_OLD_STAGE:      return UString("Stage (old)");
+        case CBFS_FILE_STAGE:          return UString("Stage");
+        case CBFS_FILE_PAYLOAD:        return UString("Payload");
+        case CBFS_FILE_FIT_PAYLOAD:    return UString("FIT payload");
+        case CBFS_FILE_OPTION_ROM:     return UString("Option ROM");
+        case CBFS_FILE_BOOT_SPLASH:    return UString("Boot splash");
+        case CBFS_FILE_RAW:            return UString("Raw");
+        case CBFS_FILE_VSA:            return UString("VSA");
+        case CBFS_FILE_MBI:            return UString("MBI");
+        case CBFS_FILE_MICROCODE:      return UString("Microcode");
+        case CBFS_FILE_INTEL_FIT:      return UString("Intel FIT");
+        case CBFS_FILE_FSP:            return UString("FSP");
+        case CBFS_FILE_MRC:            return UString("MRC");
+        case CBFS_FILE_MMA:            return UString("MMA");
+        case CBFS_FILE_EFI:            return UString("EFI");
+        case CBFS_FILE_STRUCTURE:      return UString("Structure");
+        case CBFS_FILE_AMD_FIRMWARE:   return UString("AMD firmware");
+        case CBFS_FILE_CMOS_DEFAULT:   return UString("CMOS default");
+        case CBFS_FILE_SPD:            return UString("SPD");
+        case CBFS_FILE_MRC_CACHE:      return UString("MRC cache");
+        case CBFS_SUBTYPE_CMOS_LAYOUT: return UString("CMOS layout");
+        case CBFS_SUBTYPE_EMPTY:       return UString("Empty");
+    }
+    return UString("Unknown");
+}
+
+static UINT8 fileSubtype(const UINT32 type)
+{
+    if (type == CBFS_FILE_EMPTY)
+        return CBFS_SUBTYPE_EMPTY;
+    if (type == CBFS_FILE_CMOS_LAYOUT)
+        return CBFS_SUBTYPE_CMOS_LAYOUT;
+    return type < CBFS_SUBTYPE_UNKNOWN ? (UINT8)type : CBFS_SUBTYPE_UNKNOWN;
+}
+
+// The tools that write the file system hold the signature too, so the fields behind it have to make sense
+static bool readFile(const ByteReader & reader, const UINT64 offset, CbfsFile & file)
+{
+    CBFS_FILE_HEADER header;
+    if (!reader.read(offset, header)
+        || header.Signature != CBFS_FILE_SIGNATURE
+        || header.Signature2 != CBFS_FILE_SIGNATURE2)
+        return false;
+    file.offset = (UINT32)offset;
+    file.headerSize = bigEndian32(header.DataOffset);
+    file.dataSize = bigEndian32(header.DataSize);
+    file.type = bigEndian32(header.Type);
+    file.attributesOffset = bigEndian32(header.AttributesOffset);
+    if (file.headerSize <= sizeof(header) || !reader.fits(offset, (UINT64)file.headerSize + file.dataSize))
+        return false;
+    const bool hasAttributes = file.attributesOffset != 0;
+    if (hasAttributes && (file.attributesOffset <= sizeof(header) || file.attributesOffset >= file.headerSize))
+        return false;
+
+    file.name.clear();
+    const UINT32 nameEnd = hasAttributes ? file.attributesOffset : file.headerSize;
+    UINT8 c = 0;
+    for (UINT32 i = sizeof(header); i < nameEnd && reader.read(offset + i, c) && c != 0; i++) {
+        if (c < ' ' || c > '~')
+            return false;
+        file.name += (char)c;
+    }
+    return c == 0;
+}
+
+// The boundary at or behind the offset, counted from the start of the file system
+static UINT64 nextBoundary(const UINT32 start, const UINT32 offset)
+{
+    const UINT64 size = offset - start;
+    return start + (size + CBFS_FILE_ALIGNMENT - 1) / CBFS_FILE_ALIGNMENT * CBFS_FILE_ALIGNMENT;
+}
+
+// The files follow each other, each at the next boundary. Nothing tells how many there are
+static std::vector<CbfsFile> readFiles(const ByteReader & reader, const UINT32 start)
+{
+    std::vector<CbfsFile> files;
+    CbfsFile file;
+    UINT64 offset = start;
+    while (readFile(reader, offset, file)) {
+        files.push_back(file);
+        offset = nextBoundary(start, file.end());
+    }
+    return files;
+}
+
+// The blank bytes up to the next boundary belong to the last file, as those between two files to the first one
+UINT32 cbfsSize(RawAreaSearch & search, const UINT32 offset)
+{
+    const std::vector<CbfsFile> files = readFiles(search.reader, offset);
+    if (files.empty())
+        return 0;
+    const UINT32 end = files.back().end();
+    const UINT64 boundary = nextBoundary(offset, end);
+    const bool blankRest = search.reader.fits(end, boundary - end)
+        && isUniformByte(search.data.mid((int)end, (int)(boundary - end)), ERASED_BYTE);
+    return blankRest ? (UINT32)(boundary - offset) : end - offset;
+}
+
+static UString compressionName(const UINT32 algorithm)
+{
+    switch (algorithm) {
+        case CBFS_COMPRESSION_NONE: return UString("None");
+        case CBFS_COMPRESSION_LZMA: return UString("LZMA");
+        case CBFS_COMPRESSION_LZ4:  return UString("LZ4");
+        case CBFS_COMPRESSION_ZSTD: return UString("Zstandard");
+    }
+    return usprintf("Unknown (%Xh)", algorithm);
+}
+
+static void addStageInfo(const CBFS_STAGE_ATTRIBUTE & stage, ItemInfo & info)
+{
+    const UINT64 loadAddress =
+        (UINT64)bigEndian32(stage.LoadAddressHigh) << 32 | bigEndian32(stage.LoadAddressLow);
+    info.hex("Load address", loadAddress, 8);
+    info.hex("Entry point", loadAddress + bigEndian32(stage.EntryOffset), 8);
+    info.size("Memory size", bigEndian32(stage.MemorySize));
+}
+
+namespace {
+
+// What the attributes of a file say that its item needs after it was made
+struct CbfsAttributes {
+    CbfsAttributes() : packed(false), hashOffset(0), hashSize(0), hashResult(IntegrityResults::NotVerified) { }
+
+    ItemInfo info;
+    bool packed;
+    UINT32 hashOffset; // Of the attribute, from the start of the header. Without a hash its size is 0
+    UINT32 hashSize;
+    UINT8 hashResult;
+};
+
+}
+
+static void readHash(const ByteReader & reader, const CbfsFile & file, const UByteArray & body,
+                     CbfsAttributes & attributes)
+{
+    CBFS_HASH_ATTRIBUTE hash;
+    std::vector<UINT8> stored;
+    const UINT64 offset = (UINT64)file.offset + attributes.hashOffset;
+    const bool isSha256 = reader.read(offset, hash)
+        && bigEndian32(hash.Algorithm) == CBFS_HASH_SHA256
+        && attributes.hashSize >= sizeof(hash) + CBFS_HASH_SIZE
+        && reader.readArray(offset + sizeof(hash), CBFS_HASH_SIZE, stored);
+    if (!isSha256) {
+        attributes.info.notVerified("Data hash", "the algorithm isn't supported");
+        return;
+    }
+    UINT8 computed[CBFS_HASH_SIZE];
+    sha256(body.constData(), (unsigned long)body.size(), computed);
+    const std::string storedHash(stored.begin(), stored.end());
+    const std::string computedHash(computed, computed + sizeof(computed));
+    attributes.hashResult = storedHash == computedHash ? IntegrityResults::Valid : IntegrityResults::Invalid;
+    attributes.info.hash("SHA256 data hash", storedHash, computedHash);
+}
+
+static CbfsAttributes readAttributes(const ByteReader & reader, const CbfsFile & file, const UByteArray & body)
+{
+    CbfsAttributes attributes;
+    UINT32 offset = file.attributesOffset;
+    CBFS_ATTRIBUTE common;
+    while (offset != 0 && offset < file.headerSize && reader.read((UINT64)file.offset + offset, common)) {
+        const UINT32 tag = bigEndian32(common.Tag);
+        const UINT32 size = bigEndian32(common.Size);
+        // Blank bytes behind the last attribute give no size that fits either
+        if (size < sizeof(common) || size > file.headerSize - offset)
+            break;
+
+        const UINT64 place = (UINT64)file.offset + offset;
+        CBFS_COMPRESSION_ATTRIBUTE compression;
+        CBFS_NUMBER_ATTRIBUTE number;
+        CBFS_STAGE_ATTRIBUTE stage;
+        if (tag == CBFS_ATTRIBUTE_COMPRESSION && size >= sizeof(compression) && reader.read(place, compression)) {
+            const UINT32 algorithm = bigEndian32(compression.Algorithm);
+            attributes.packed = algorithm != CBFS_COMPRESSION_NONE;
+            attributes.info.text("Compression algorithm", compressionName(algorithm));
+            if (attributes.packed)
+                attributes.info.size("Uncompressed size", bigEndian32(compression.UnpackedSize));
+        }
+        else if (tag == CBFS_ATTRIBUTE_STAGE && size >= sizeof(stage) && reader.read(place, stage))
+            addStageInfo(stage, attributes.info);
+        else if (tag == CBFS_ATTRIBUTE_POSITION && size >= sizeof(number) && reader.read(place, number))
+            attributes.info.hex("Fixed position", bigEndian32(number.Value));
+        else if (tag == CBFS_ATTRIBUTE_ALIGNMENT && size >= sizeof(number) && reader.read(place, number))
+            attributes.info.hex("Alignment", bigEndian32(number.Value));
+        else if (tag == CBFS_ATTRIBUTE_BOOT_BLOCK)
+            attributes.info.yesNo("Initial boot block", true);
+        else if (tag == CBFS_ATTRIBUTE_HASH) {
+            attributes.hashOffset = offset;
+            attributes.hashSize = size;
+            readHash(reader, file, body, attributes);
+        }
+        else if (tag != CBFS_ATTRIBUTE_PADDING)
+            attributes.info.hex("Unknown attribute", tag, 8);
+        offset += size;
+    }
+    return attributes;
+}
+
+static void addFile(ParserContext & context, const UByteArray & data, const CbfsFile & file, const UINT32 fullSize,
+                    const UModelIndex & parent)
+{
+    TreeModel* model = context.model;
+    const UByteArray body = data.mid((int)(file.offset + file.headerSize), (int)file.dataSize);
+    const CbfsAttributes attributes = readAttributes(ByteReader(data), file, body);
+
+    const UString name(file.name.c_str());
+    ItemInfo info;
+    if (!file.name.empty())
+        info.text("File name", name);
+    info.hex("File type", file.type, 2);
+    info.add(attributes.info);
+    const UModelIndex index =
+        model->addItem(file.offset, Types::CbfsFile, fileSubtype(file.type), UString("CBFS file"), name,
+                       info.toString(), data.mid((int)file.offset, (int)file.headerSize), body,
+                       data.mid((int)file.end(), (int)(fullSize - file.headerSize - file.dataSize)),
+                       fixedStateInRawArea(model, parent), parent);
+
+    if (attributes.hashSize > 0) {
+        const ItemProtection protection = { IntegrityMechanisms::CbfsFileHash,
+                                            TCG_HASH_ALGORITHM_ID_SHA256,
+                                            attributes.hashResult,
+                                            { file.headerSize, file.dataSize },
+                                            { attributes.hashOffset, attributes.hashSize } };
+        context.addOwnProtection(index, protection);
+        if (attributes.hashResult == IntegrityResults::Invalid)
+            context.msgError(CbfsMessages::FileHashInvalid, UString("Hash of the CBFS file is invalid"), index);
+    }
+    if (!attributes.packed)
+        (void)parseRawArea(context, index);
+}
+
+USTATUS parseCbfs(ParserContext & context, const UByteArray & data, const UINT32 localOffset,
+                  const UModelIndex & parent)
+{
+    const std::vector<CbfsFile> files = readFiles(ByteReader(data), 0);
+    if (files.empty())
+        return U_INVALID_PARAMETER;
+
+    ItemInfo info;
+    info.number("File count", files.size());
+    const UModelIndex index = context.model->addItem(localOffset, Types::CbfsFileSystem, 0, UString("CBFS"),
+                                                     UString(), info.toString(), UByteArray(), data, UByteArray(),
+                                                     fixedStateInRawArea(context.model, parent), parent);
+    for (size_t i = 0; i < files.size(); i++) {
+        const UINT32 next = i + 1 < files.size() ? files[i + 1].offset : (UINT32)data.size();
+        addFile(context, data, files[i], next - files[i].offset, index);
+    }
+    return U_SUCCESS;
+}

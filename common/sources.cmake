@@ -40,6 +40,7 @@ SET(COMMON_SOURCES
  formats/apple/apple_sysf.cpp
  formats/asus/asus_backup_store.cpp
  formats/asus/asus_controller_firmware.cpp
+ formats/coreboot/coreboot_cbfs.cpp
  formats/coreboot/coreboot_flash_map.cpp
  formats/controllers/controller_firmware.cpp
  formats/controllers/cypress_firmware.cpp

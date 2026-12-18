@@ -93,6 +93,7 @@ enum MessageFormat {
     Picture = 56 * MESSAGES_PER_FORMAT,
     Absolute = 57 * MESSAGES_PER_FORMAT,
     Ppam = 58 * MESSAGES_PER_FORMAT,
+    Cbfs = 59 * MESSAGES_PER_FORMAT,
 };
 }
 

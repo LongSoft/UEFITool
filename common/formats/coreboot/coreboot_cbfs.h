@@ -1,0 +1,139 @@
+/* coreboot_cbfs.h
+
+ Copyright (c) 2026, Nikolaj Schlej. All rights reserved.
+ This program and the accompanying materials
+ are licensed and made available under the terms and conditions of the BSD License
+ which accompanies this distribution.  The full text of the license may be found at
+ http://opensource.org/licenses/bsd-license.php
+
+ THE PROGRAM IS DISTRIBUTED UNDER THE BSD LICENSE ON AN "AS IS" BASIS,
+ WITHOUT WARRANTIES OR REPRESENTATIONS OF ANY KIND, EITHER EXPRESS OR IMPLIED.
+
+ The file system of coreboot images.
+ */
+
+#ifndef COREBOOT_CBFS_H
+#define COREBOOT_CBFS_H
+
+#include "../../basetypes.h"
+#include "../../messages.h"
+#include "../../treemodel.h"
+#include "../../ubytearray.h"
+#include "../../ustring.h"
+
+struct ParserContext;
+struct RawAreaSearch;
+
+namespace CbfsMessages {
+enum CbfsMessage {
+    FileHashInvalid = MessageFormats::Cbfs + 1,
+};
+}
+
+// Make sure we use right packing rules
+#pragma pack(push, 1)
+
+#define CBFS_FILE_SIGNATURE  0x4352414CUL // LARC
+#define CBFS_FILE_SIGNATURE2 0x45564948UL // HIVE
+#define CBFS_FILE_ALIGNMENT  64           // From the start of the file system
+
+// All numbers of the file system have their highest byte first
+typedef struct CBFS_FILE_HEADER_ {
+    LE_UINT32 Signature;
+    LE_UINT32 Signature2;
+    UINT8 DataSize[4];
+    UINT8 Type[4];
+    UINT8 AttributesOffset[4]; // From the start of the header, 0 if there are none
+    UINT8 DataOffset[4];       // From the start of the header
+    // The name follows, up to a zero, and the attributes
+} CBFS_FILE_HEADER;
+
+#define CBFS_FILE_DELETED       0x00
+#define CBFS_FILE_BOOT_BLOCK    0x01
+#define CBFS_FILE_MASTER_HEADER 0x02
+#define CBFS_FILE_CACHE         0x03
+#define CBFS_FILE_OLD_STAGE     0x10
+#define CBFS_FILE_STAGE         0x11
+#define CBFS_FILE_PAYLOAD       0x20
+#define CBFS_FILE_FIT_PAYLOAD   0x21
+#define CBFS_FILE_OPTION_ROM    0x30
+#define CBFS_FILE_BOOT_SPLASH   0x40
+#define CBFS_FILE_RAW           0x50
+#define CBFS_FILE_VSA           0x51
+#define CBFS_FILE_MBI           0x52
+#define CBFS_FILE_MICROCODE     0x53
+#define CBFS_FILE_INTEL_FIT     0x54
+#define CBFS_FILE_FSP           0x60
+#define CBFS_FILE_MRC           0x61
+#define CBFS_FILE_MMA           0x62
+#define CBFS_FILE_EFI           0x63
+#define CBFS_FILE_STRUCTURE     0x70
+#define CBFS_FILE_AMD_FIRMWARE  0x80
+#define CBFS_FILE_CMOS_DEFAULT  0xAA
+#define CBFS_FILE_SPD           0xAB
+#define CBFS_FILE_MRC_CACHE     0xAC
+#define CBFS_FILE_CMOS_LAYOUT   0x1AA
+#define CBFS_FILE_EMPTY         0xFFFFFFFFUL // Free space
+
+// The subtype of a file is its type. These stand for types that don't fit into a byte
+#define CBFS_SUBTYPE_CMOS_LAYOUT 0xFE
+#define CBFS_SUBTYPE_EMPTY       0xFF
+#define CBFS_SUBTYPE_UNKNOWN     0xFD
+
+typedef struct CBFS_ATTRIBUTE_ {
+    UINT8 Tag[4];
+    UINT8 Size[4]; // With the tag and the size
+} CBFS_ATTRIBUTE;
+
+#define CBFS_ATTRIBUTE_COMPRESSION 0x42435A4CUL // BCZL
+#define CBFS_ATTRIBUTE_HASH        0x68736148UL // hsaH
+#define CBFS_ATTRIBUTE_POSITION    0x42435350UL // BCSP
+#define CBFS_ATTRIBUTE_ALIGNMENT   0x42434C41UL // BCLA
+#define CBFS_ATTRIBUTE_BOOT_BLOCK  0x32494242UL // 2IBB
+#define CBFS_ATTRIBUTE_PADDING     0x47444150UL // GDAP
+#define CBFS_ATTRIBUTE_STAGE       0x53746748UL // StgH
+
+typedef struct CBFS_COMPRESSION_ATTRIBUTE_ {
+    CBFS_ATTRIBUTE Common;
+    UINT8 Algorithm[4];
+    UINT8 UnpackedSize[4];
+} CBFS_COMPRESSION_ATTRIBUTE;
+
+#define CBFS_COMPRESSION_NONE 0
+#define CBFS_COMPRESSION_LZMA 1
+#define CBFS_COMPRESSION_LZ4  2
+#define CBFS_COMPRESSION_ZSTD 3
+
+typedef struct CBFS_HASH_ATTRIBUTE_ {
+    CBFS_ATTRIBUTE Common;
+    UINT8 Algorithm[4];
+    // The hash of the data follows
+} CBFS_HASH_ATTRIBUTE;
+
+#define CBFS_HASH_SHA256 2
+
+// Of the position, the alignment
+typedef struct CBFS_NUMBER_ATTRIBUTE_ {
+    CBFS_ATTRIBUTE Common;
+    UINT8 Value[4];
+} CBFS_NUMBER_ATTRIBUTE;
+
+typedef struct CBFS_STAGE_ATTRIBUTE_ {
+    CBFS_ATTRIBUTE Common;
+    UINT8 LoadAddressHigh[4];
+    UINT8 LoadAddressLow[4];
+    UINT8 EntryOffset[4]; // From the load address
+    UINT8 MemorySize[4];
+} CBFS_STAGE_ATTRIBUTE;
+
+// Restore previous packing rules
+#pragma pack(pop)
+
+UString cbfsFileSubtypeToUString(const UINT8 subtype);
+
+// The size of the file system at the offset, or 0 if there is none
+UINT32 cbfsSize(RawAreaSearch & search, const UINT32 offset);
+USTATUS parseCbfs(ParserContext & context, const UByteArray & data, const UINT32 localOffset,
+                  const UModelIndex & parent);
+
+#endif // COREBOOT_CBFS_H

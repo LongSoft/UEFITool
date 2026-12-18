@@ -13,6 +13,7 @@
 #include "ustring.h"
 #include "types.h"
 #include "records.h"
+#include "formats/coreboot/coreboot_cbfs.h"
 #include "formats/uefi/uefi_section.h"
 #include "formats/uefi/uefi_file.h"
 
@@ -173,6 +174,8 @@ UString itemTypeToUString(const UINT8 type)
         case Types::VolumeTemplate:             return UString("Volume template");
         case Types::CorebootFlashMap:           return UString("Flash map");
         case Types::CorebootFlashMapArea:       return UString("Flash map area");
+        case Types::CbfsFileSystem:             return UString("CBFS");
+        case Types::CbfsFile:                   return UString("CBFS file");
         case Types::ImageDescriptor:            return UString("Firmware image descriptor");
         case Types::FmpPayload:                 return UString("FMP payload");
         case Types::AsusBackupStore:            return UString("ASUS backup store");
@@ -252,6 +255,7 @@ UString itemSubtypeToUString(const UINT8 type, const UINT8 subtype)
             break;
         case Types::Region:  return regionTypeToUString(subtype);
         case Types::File:    return fileTypeToUString(subtype);
+        case Types::CbfsFile: return cbfsFileSubtypeToUString(subtype);
         case Types::Section: return sectionTypeToUString(subtype);
         case Types::NvarEntry:
             if (subtype == Subtypes::InvalidNvarEntry)

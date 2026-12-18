@@ -34,6 +34,7 @@
 #include "controllers/smsc_firmware.h"
 #include "controllers/smsc_keyboard_firmware.h"
 #include "controllers/ti_firmware.h"
+#include "coreboot/coreboot_cbfs.h"
 #include "coreboot/coreboot_flash_map.h"
 #include "dell/dell_dvar.h"
 #include "dell/dell_hash_table.h"
@@ -108,6 +109,8 @@ static const RawAreaFormat formatTable[] = {
       amiRomLayoutSize, parseAmiRomLayout },
     { ASUS_BACKUP_SIGNATURE, WHOLE_VALUE, 0, Types::AsusBackupStore, 0,
       asusBackupStoreSize, parseAsusBackupStore },
+    { CBFS_FILE_SIGNATURE, WHOLE_VALUE, 0, Types::CbfsFileSystem, 0,
+      cbfsSize, parseCbfs },
     { COREBOOT_FLASH_MAP_SIGNATURE, WHOLE_VALUE, 0, Types::CorebootFlashMap, 0,
       corebootFlashMapSize, parseCorebootFlashMap },
     { DELL_HASH_TABLE_SIGNATURE, WHOLE_VALUE, DELL_SIGNATURE_SIZE, Types::DellHashTable, 0,
