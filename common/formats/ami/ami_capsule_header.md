@@ -36,7 +36,7 @@ The info of the copy:
 ```
 Capsule GUID: 4A3CA68B-7723-48FB-803D-578CC1FEC44D
 Capsule image size: 1001000h (16781312)
-Flags: 00010000h
+Flags: 00010000h (persist across reset)
 Certificate type: RSA2048/SHA256
 Signature: valid
 Root signature: valid

@@ -152,6 +152,37 @@ static std::string unsignedAptioCapsule(const std::string & image)
     return header + image;
 }
 
+TEST_CASE("The flags of a capsule are named, those its GUID defines only when that is known")
+{
+    const std::string image = capsuleImage();
+    std::string aptio = unsignedAptioCapsule(image);
+    put(aptio, offsetof(EFI_CAPSULE_HEADER, Flags), 0x10005, 4);
+    std::string otherAptio = aptio;
+    put(otherAptio, offsetof(EFI_CAPSULE_HEADER, Flags), 0x1003A, 4);
+    const struct {
+        std::string data;
+        const char* line;
+    } cases[] = {
+        { uefiCapsule(uefiCapsuleGuid(), 0, image), "Flags: 00000000h (none)" },
+        { uefiCapsule(uefiCapsuleGuid(), 0x50000, image),
+          "Flags: 00050000h (persist across reset, initiate reset)" },
+        { uefiCapsule(uefiCapsuleGuid(), 0x70000, image),
+          "Flags: 00070000h\n  persist across reset\n  populate system table\n  initiate reset" },
+        { uefiCapsule(uefiCapsuleGuid(), 0x10005, image), "Flags: 00010005h (persist across reset, unknown 5h)" },
+        { aptio, "Flags: 00010005h\n  persist across reset\n  PSS padding\n  root signs modulus only" },
+        { otherAptio, "Flags: 0001003Ah\n  persist across reset\n  header signed\n  HMFT table\n  unknown 18h" },
+    };
+    for (size_t i = 0; i < sizeof(cases) / sizeof(cases[0]); i++) {
+        CAPTURE(cases[i].line);
+        TreeModel model;
+        FfsParser parser(&model);
+        REQUIRE(parser.parse(toBytes(cases[i].data)) == U_SUCCESS);
+        const UModelIndex root = firstItem(model, Types::Capsule);
+        REQUIRE(root.isValid());
+        CHECK(str(model.info(root)).find(cases[i].line) != std::string::npos);
+    }
+}
+
 TEST_CASE("Toshiba's and unsigned Aptio capsules show their headers like a UEFI one, and the image below")
 {
     const std::string image = capsuleImage();

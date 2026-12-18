@@ -34,7 +34,7 @@ The info of the capsule, after its sizes:
 ```
 Capsule GUID: 3B6686BD-0D76-4030-B70E-B5519E2FC5A0
 Image size: 410220h (4260384)
-Flags: 00000000h
+Flags: 00000000h (none)
 ```
 
 ## Layout
@@ -106,7 +106,7 @@ the reserved flags (FFF80000h) set.
 
 ## Not done yet
 
-- A capsule's flags are shown as a number.
+Nothing.
 
 ## Not known
 

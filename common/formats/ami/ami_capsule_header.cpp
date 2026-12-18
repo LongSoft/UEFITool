@@ -42,6 +42,19 @@ extern const UByteArray MSI_FW_CAPSULE_HEADER_FILE_GUID // 414D94AD-998D-47D2-BF
 extern const UByteArray AMI_CAPSULE_HEADER_SECTION_GUID // 5A88641B-BBB9-4AA6-80F7-498AE407C31F
     ("\x1B\x64\x88\x5A\xB9\xBB\xA6\x4A\x80\xF7\x49\x8A\xE4\x07\xC3\x1F", 16);
 
+std::vector<ItemInfo::BitName> aptioCapsuleFlagNames()
+{
+    const std::vector<ItemInfo::BitName> own = {
+        { APTIO_CAPSULE_FLAG_PSS, "PSS padding" },
+        { APTIO_CAPSULE_FLAG_HEADER_SIGNED, "header signed" },
+        { APTIO_CAPSULE_FLAG_KEY_SIGNED, "root signs modulus only" },
+        { APTIO_CAPSULE_FLAG_HMFT, "HMFT table" },
+    };
+    std::vector<ItemInfo::BitName> names = uefiCapsuleFlagNames();
+    names.insert(names.end(), own.begin(), own.end());
+    return names;
+}
+
 static UString certificateName(const UByteArray & type)
 {
     if (type == EFI_CERT_TYPE_RSA2048_SHA256_GUID)
@@ -432,7 +445,7 @@ USTATUS parseAmiCapsuleHeader(ParserContext & context, const UModelIndex & index
     ItemInfo info;
     info.text("Capsule GUID", guidToUString(header.CapsuleHeader.CapsuleGuid, false));
     info.size("Capsule image size", header.CapsuleHeader.CapsuleImageSize);
-    info.hex("Flags", header.CapsuleHeader.Flags, 8);
+    info.bitsByMask("Flags", header.CapsuleHeader.Flags, aptioCapsuleFlagNames(), 8);
     WIN_CERTIFICATE_UEFI_GUID certificate = { };
     const bool hasCertificate = reader.read(sizeof(header), certificate) && certificate.Header.Length != 0;
     const UByteArray certificateType =

@@ -76,13 +76,24 @@ static bool hasUefiLayout(const UByteArray & capsule, const EFI_CAPSULE_HEADER &
     return !capsule.startsWith(TOSHIBA_CAPSULE_GUID) && !isAptioCapsule(capsule);
 }
 
+std::vector<ItemInfo::BitName> uefiCapsuleFlagNames()
+{
+    const std::vector<ItemInfo::BitName> names = {
+        { EFI_CAPSULE_HEADER_FLAG_PERSIST_ACROSS_RESET, "persist across reset" },
+        { EFI_CAPSULE_HEADER_FLAG_POPULATE_SYSTEM_TABLE, "populate system table" },
+        { EFI_CAPSULE_HEADER_FLAG_INITIATE_RESET, "initiate reset" },
+    };
+    return names;
+}
+
 // The lines of the header that all capsules have
-static ItemInfo capsuleInfo(const EFI_GUID & guid, const UINT32 imageSize, const UINT32 flags)
+static ItemInfo capsuleInfo(const EFI_GUID & guid, const UINT32 imageSize, const UINT32 flags,
+                            const std::vector<ItemInfo::BitName> & flagNames = uefiCapsuleFlagNames())
 {
     ItemInfo info;
     info.text("Capsule GUID", guidToUString(guid, false));
     info.size("Image size", imageSize);
-    info.hex("Flags", flags, 8);
+    info.bitsByMask("Flags", flags, flagNames, 8);
     return info;
 }
 
@@ -249,7 +260,8 @@ static USTATUS parseAptioCapsule(ParserContext & context, const UByteArray & cap
     const UByteArray headerData = capsule.left(headerSize);
     const UByteArray body = capsule.mid(headerSize);
     const UINT32 imageSize = capsuleSize - headerSize;
-    ItemInfo info = capsuleInfo(header.CapsuleHeader.CapsuleGuid, imageSize, header.CapsuleHeader.Flags);
+    ItemInfo info = capsuleInfo(header.CapsuleHeader.CapsuleGuid, imageSize, header.CapsuleHeader.Flags,
+                                aptioCapsuleFlagNames());
     UString leakedSigningKey;
     UString leakedRootKey;
     const ByteReader headerReader(headerData);

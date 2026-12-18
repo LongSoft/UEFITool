@@ -15,7 +15,10 @@
 #ifndef UEFI_CAPSULE_H
 #define UEFI_CAPSULE_H
 
+#include <vector>
+
 #include "../../basetypes.h"
+#include "../../iteminfo.h"
 #include "../../messages.h"
 #include "../../treemodel.h"
 #include "../../ubytearray.h"
@@ -67,6 +70,9 @@ extern const UByteArray TOSHIBA_CAPSULE_GUID; // 3BE07062-1D51-45D2-832B-F093257
 #pragma pack(pop)
 
 struct ParserContext;
+
+// The names of the flags that capsules of every GUID share. The GUID says what the lower 16 bits mean
+std::vector<ItemInfo::BitName> uefiCapsuleFlagNames();
 
 namespace CapsuleMessages {
 enum CapsuleMessage {

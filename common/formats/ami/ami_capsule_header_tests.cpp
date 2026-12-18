@@ -100,7 +100,7 @@ TEST_CASE("The copy of the Aptio capsule header shows its certificate, and its m
     CHECK(str(model.name(index)) == "AMI Aptio capsule header");
     CHECK(str(model.info(index))
               .find("\nCapsule GUID: 4A3CA68B-7723-48FB-803D-578CC1FEC44D\nCapsule image size: 100800h (1050624)"
-                    "\nFlags: 00010008h\nCertificate type: RSA2048/SHA256")
+                    "\nFlags: 00010008h (persist across reset, unknown 8h)\nCertificate type: RSA2048/SHA256")
           != std::string::npos);
     CHECK(model.headerSize(index) == LAYOUT_OFFSET);
     CHECK(model.bodySize(index) == COPY_SIZE - LAYOUT_OFFSET);

@@ -62,6 +62,8 @@ struct ParserContext;
 #define APTIO_CAPSULE_FLAG_HMFT       0x00000020U // The header holds an HMFT table instead of the map
 #define APTIO_CAPSULE_FLAG_ALWAYS     0x00010000U // Set in every capsule
 #define APTIO_CAPSULE_KNOWN_FLAGS     0x0001003FU
+// The names of the flags of UEFI capsules and of those above whose meaning is known
+std::vector<ItemInfo::BitName> aptioCapsuleFlagNames();
 
 // The attribute of an area of the map that the signature covers
 #define AMI_ROM_AREA_SIGNED 0x00000200U
