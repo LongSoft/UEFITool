@@ -149,6 +149,9 @@ UINT32 getFileSize(const UByteArray & volume, const UINT32 fileOffset, const UIN
     EFI_FFS_FILE_HEADER2 fileHeader2;
     if (!reader.read(fileOffset, fileHeader2))
         return 0;
+    // No image holds a file of 4 GB, and the low half of such a size can look like that of a smaller one
+    if (fileHeader2.ExtendedSize > UINT32_MAX)
+        return 0;
     return (UINT32)fileHeader2.ExtendedSize;
 }
 

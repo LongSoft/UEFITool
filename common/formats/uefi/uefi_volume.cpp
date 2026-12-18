@@ -282,7 +282,8 @@ USTATUS parseVolumeHeader(ParserContext & context, const UByteArray & volume, co
     const bool extendedHeaderFits = !hasExtendedHeader
         || ((UINT32)ALIGN8(volumeHeader.ExtHeaderOffset + sizeof(EFI_FIRMWARE_VOLUME_EXT_HEADER))
                 <= (UINT32)volume.size()
-            && reader.read(volumeHeader.ExtHeaderOffset, extendedHeader));
+            && reader.read(volumeHeader.ExtHeaderOffset, extendedHeader)
+            && reader.fits(volumeHeader.ExtHeaderOffset, extendedHeader.ExtHeaderSize));
     if (!extendedHeaderFits) {
         context.msgError(VolumeMessages::ExtendedHeaderTooBig,
                          UString("Extended volume header overlaps the end of data"));

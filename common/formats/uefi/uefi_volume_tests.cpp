@@ -262,6 +262,53 @@ TEST_CASE("A file whose extended size can't hold its header is non-UEFI data, an
     CHECK(ParserInvariants(&model).verify(image).empty());
 }
 
+// Changes the checksum of a volume's header of 48h bytes to the one its fields add up to
+static void sumVolumeHeader(std::string & volume)
+{
+    put(volume, offsetof(EFI_FIRMWARE_VOLUME_HEADER, Checksum), 0, 2);
+    UINT16 sum = 0;
+    for (size_t i = 0; i < 0x48; i += 2)
+        sum = (UINT16)(sum + (UINT8)volume[i] + ((UINT8)volume[i + 1] << 8));
+    put(volume, offsetof(EFI_FIRMWARE_VOLUME_HEADER, Checksum), (UINT16)(0x10000 - sum), 2);
+}
+
+TEST_CASE("A large file whose size doesn't fit in 32 bits has an invalid size")
+{
+    // The low half of the size is that of the whole file, so a size cut to 32 bits looks right
+    const std::string extendedSize = std::string("\x40\0\0\0", 4) + std::string("\x01\0\0\0", 4);
+    const std::string body = extendedSize + std::string(0x20, 'D');
+    std::string volume = ffsVolume(
+        std::vector<std::string>(1, ffsFile(0x51, EFI_FV_FILETYPE_RAW, body, FFS_ATTRIB_LARGE_FILE)), 0x1000);
+    volume.replace(offsetof(EFI_FIRMWARE_VOLUME_HEADER, FileSystemGuid), sizeof(EFI_GUID),
+                   std::string(EFI_FIRMWARE_FILE_SYSTEM3_GUID.constData(), sizeof(EFI_GUID)));
+    sumVolumeHeader(volume);
+    const UByteArray image = toBytes(volume);
+    TreeModel model;
+    FfsParser parser(&model);
+    REQUIRE(parser.parse(image) == U_SUCCESS);
+    CHECK(countItems(model, Types::Volume) == 1);
+    CHECK(countItems(model, Types::File) == 0);
+    CHECK(hasMessage(parser, "File header parsing failed with invalid size"));
+    CHECK(ParserInvariants(&model).verify(image).empty());
+}
+
+TEST_CASE("A volume whose extended header ends past 32 bits isn't a volume")
+{
+    // The offset of the extended header and its size add up to 50h in 32 bits
+    std::string volume = ffsVolume(std::vector<std::string>(1, ffsFile(0x51, EFI_FV_FILETYPE_RAW, "abc")), 0x1000);
+    put(volume, offsetof(EFI_FIRMWARE_VOLUME_HEADER, ExtHeaderOffset), 0x100, 2);
+    put(volume, 0x100 + offsetof(EFI_FIRMWARE_VOLUME_EXT_HEADER, ExtHeaderSize), 0xFFFFFF50, 4);
+    sumVolumeHeader(volume);
+    const UByteArray image = toBytes(volume);
+    TreeModel model;
+    FfsParser parser(&model);
+    REQUIRE(parser.parse(image) == U_SUCCESS);
+    CHECK(countItems(model, Types::Volume) == 0);
+    CHECK(hasMessage(parser, "Extended volume header overlaps the end of data"));
+    CHECK(hasMessage(parser, "Volume header parsing failed with error Invalid UEFI volume"));
+    CHECK(ParserInvariants(&model).verify(image).empty());
+}
+
 TEST_SUITE_END();
 
 }
