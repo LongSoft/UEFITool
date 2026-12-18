@@ -18,6 +18,7 @@
 #include "../../bytereader.h"
 #include "../../iteminfo.h"
 #include "../../parsercontext.h"
+#include "../../records.h"
 #include "../../types.h"
 #include "../../utility.h"
 #include "../../crypto/sha2.h"
@@ -275,7 +276,7 @@ UINT32 fasrManifestSize(RawAreaSearch & search, const UINT32 offset)
 }
 
 // The signature is a PKCS#7 SignedData of everything in front of its size field
-static void addFasrSignature(ItemInfo & info, const UByteArray & data, const FasrManifest & manifest)
+static ItemProtection addFasrSignature(ItemInfo & info, const UByteArray & data, const FasrManifest & manifest)
 {
     const UINT32 signatureStart = manifest.header.SignatureOffset + (UINT32)sizeof(manifest.signatureSize);
     const UByteArray signature = data.mid((int)signatureStart, (int)manifest.signatureSize);
@@ -286,6 +287,13 @@ static void addFasrSignature(ItemInfo & info, const UByteArray & data, const Fas
         info.notVerified("Signature", result.notVerified);
     else
         info.result("Signature", result.result == IntegrityResults::Valid);
+    const ItemProtection protection = { IntegrityMechanisms::FasrSignature,
+                                        result.hashAlgorithm,
+                                        result.result,
+                                        { 0, manifest.header.SignatureOffset },
+                                        { manifest.header.SignatureOffset,
+                                          manifest.size - manifest.header.SignatureOffset } };
+    return protection;
 }
 
 USTATUS parseFasrManifest(ParserContext & context, const UByteArray & data, const UINT32 localOffset,
@@ -311,13 +319,14 @@ USTATUS parseFasrManifest(ParserContext & context, const UByteArray & data, cons
         info.result("PCR values", isValid);
     }
     info.hex("Signature size", manifest.signatureSize);
-    addFasrSignature(info, data, manifest);
+    const ItemProtection protection = addFasrSignature(info, data, manifest);
 
     const int headerSize = (int)sizeof(FASR_MANIFEST_HEADER);
     const UModelIndex item =
         context.model->addItem(localOffset, Types::FasrManifest, 0, UString("FASR manifest"), UString(),
                                info.lines(), data.left(headerSize), data.mid(headerSize), UByteArray(),
                                fixedStateInRawArea(context.model, parent), parent);
+    context.addOwnProtection(item, protection);
     if (isComplete(manifest))
         context.securityInfo += manifestText(context, manifest, computed, item);
     else

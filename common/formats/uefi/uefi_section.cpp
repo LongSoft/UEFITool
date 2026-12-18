@@ -381,9 +381,10 @@ USTATUS parseCompressedSectionHeader(ParserContext & context, const UByteArray &
 
 // A section signed with RSA2048/SHA256 keeps a PKCS#1 v1.5 signature with SHA-256 of all that follows the
 // certificate, made with the key in the certificate and the exponent 65537. Key and signature are big-endian. A
-// section built with room for a signature that was never made keeps erased bytes there
-static void addRsa2048Sha256Signature(const EFI_CERT_BLOCK_RSA2048_SHA256 & certificate,
-                                      const UByteArray & signedData, ItemInfo & info)
+// section built with room for a signature that was never made keeps erased bytes there. Returns the result, or 0
+// without a signature
+static UINT8 addRsa2048Sha256Signature(const EFI_CERT_BLOCK_RSA2048_SHA256 & certificate,
+                                       const UByteArray & signedData, ItemInfo & info)
 {
     const UByteArray signature(reinterpret_cast<const char*>(certificate.Signature),
                                sizeof(certificate.Signature));
@@ -391,26 +392,28 @@ static void addRsa2048Sha256Signature(const EFI_CERT_BLOCK_RSA2048_SHA256 & cert
         || signature == UByteArray(sizeof(certificate.Signature), '\xFF');
     if (erased) {
         info.text("Signature", UString("not set"));
-        return;
+        return 0;
     }
     const UByteArray hashType(reinterpret_cast<const char*>(&certificate.HashType), sizeof(EFI_GUID));
     if (hashType != EFI_HASH_ALGORITHM_SHA256_GUID) {
         info.notVerified("Signature", "its hash isn't SHA-256");
-        return;
+        return IntegrityResults::NotVerified;
     }
     if (signedData.isEmpty()) {
         info.notVerified("Signature", "the section holds no data");
-        return;
+        return IntegrityResults::NotVerified;
     }
     const rsa_signature_check check =
         rsa_check_signature(certificate.PublicKey, sizeof(certificate.PublicKey), RSA2048_SHA256_SECTION_EXPONENT,
                             certificate.Signature, sizeof(certificate.Signature), TCG_SIGNATURE_SCHEME_ID_RSASSA,
                             TCG_HASH_ALGORITHM_ID_SHA256, reinterpret_cast<const UINT8*>(signedData.constData()),
                             (UINT32)signedData.size());
-    if (check == RSA_SIGNATURE_NOT_SUPPORTED)
+    if (check == RSA_SIGNATURE_NOT_SUPPORTED) {
         info.notVerified("Signature", "the key isn't supported");
-    else
-        info.result("Signature", check == RSA_SIGNATURE_VALID);
+        return IntegrityResults::NotVerified;
+    }
+    info.result("Signature", check == RSA_SIGNATURE_VALID);
+    return integrityResultOf(check == RSA_SIGNATURE_VALID);
 }
 
 // What the header of a GUID defined section shows beyond its own fields, where its data starts, and what is
@@ -418,6 +421,7 @@ static void addRsa2048Sha256Signature(const EFI_CERT_BLOCK_RSA2048_SHA256 & cert
 struct GuidedSectionFacts {
     GuidedSectionFacts()
         : dataOffset(0),
+          signature(0),
           signedSection(false),
           noAuthStatus(false),
           noProcessingCompressed(false),
@@ -430,6 +434,7 @@ struct GuidedSectionFacts {
           invalidCompressedSize(false)
     { }
     UINT32 dataOffset;
+    UINT8 signature; // The result for the one in an RSA2048/SHA256 certificate, or 0
     ItemInfo info;
     UString leakedKey;
     bool signedSection;
@@ -509,7 +514,7 @@ static bool checkRsa2048Sha256Section(const UByteArray & section, const UINT32 h
     if (!ByteReader(section).read(headerSize, certificate))
         return true;
     facts.leakedKey = leakedKeyLookup(rsa2048PublicKeyPem(certificate.PublicKey));
-    addRsa2048Sha256Signature(certificate, section.mid(certificateEnd), facts.info);
+    facts.signature = addRsa2048Sha256Signature(certificate, section.mid(certificateEnd), facts.info);
     return true;
 }
 
@@ -674,6 +679,15 @@ USTATUS parseGuidedSectionHeader(ParserContext & context, const UByteArray & sec
     GUIDED_SECTION_RECORD sectionRecord = { };
     sectionRecord.guid = guid;
     model->addRecord(index, sectionRecord);
+    // The signature covers what follows its certificate, and not the header of the section
+    if (facts.signature != 0) {
+        const ItemProtection protection = { IntegrityMechanisms::SectionSignature,
+                                            TCG_HASH_ALGORITHM_ID_SHA256,
+                                            facts.signature,
+                                            { facts.dataOffset, (UINT32)section.size() - facts.dataOffset },
+                                            { headerSize, facts.dataOffset - headerSize } };
+        context.addOwnProtection(index, protection);
+    }
     reportGuidedSection(context, facts, guidDefinedSectionHeader.DataOffset, index);
     return U_SUCCESS;
 }

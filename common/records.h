@@ -116,7 +116,10 @@ enum : UINT8 {
     HpTableSignature = 29,
     DellSignature = 30,
     ControllerHash = 31,
-    ControllerSignature = 32
+    ControllerSignature = 32,
+    SlicSignature = 33,
+    FasrSignature = 34,
+    SectionSignature = 35
 };
 }
 

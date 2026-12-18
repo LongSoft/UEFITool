@@ -20,6 +20,7 @@
 #include "../../crypto/rsa.h"
 #include "../../iteminfo.h"
 #include "../../parsercontext.h"
+#include "../../records.h"
 #include "../../types.h"
 #include "../../utility.h"
 #include "../formats.h"
@@ -109,6 +110,19 @@ static rsa_signature_check slicSignatureCheck(const UByteArray & keyBytes, const
                                reinterpret_cast<const UINT8*>(signedData.constData()), (UINT32)signedData.size());
 }
 
+// The signature leaves out the type and the size of the marker
+static void recordSlicSignature(ParserContext & context, const UModelIndex & marker, const UINT8 result)
+{
+    const UINT32 signedOffset = offsetof(SLIC_MARKER, Version);
+    const UINT32 signatureOffset = offsetof(SLIC_MARKER, Signature);
+    const ItemProtection protection = { IntegrityMechanisms::SlicSignature,
+                                        TCG_HASH_ALGORITHM_ID_SHA256,
+                                        result,
+                                        { signedOffset, signatureOffset - signedOffset },
+                                        { signatureOffset, (UINT32)sizeof(SLIC_MARKER) - signatureOffset } };
+    context.addOwnProtection(marker, protection);
+}
+
 // A marker is valid when one of the image's keys verifies it. Real images hold one key, or a few
 static void verifySlicMarker(ParserContext & context, const UModelIndex & marker)
 {
@@ -122,6 +136,7 @@ static void verifySlicMarker(ParserContext & context, const UModelIndex & marker
             info.result("Signature", true);
             info.text("Signing key", usprintf("SLIC pubkey at base %Xh", model->base(keys[i])));
             context.model->addInfoLine(marker, info.toString());
+            recordSlicSignature(context, marker, IntegrityResults::Valid);
             return;
         }
         if (check == RSA_SIGNATURE_INVALID)
@@ -135,6 +150,10 @@ static void verifySlicMarker(ParserContext & context, const UModelIndex & marker
     else
         info.result("Signature", false);
     context.model->addInfoLine(marker, info.toString());
+    UINT8 result = IntegrityResults::NotVerified;
+    if (supported)
+        result = IntegrityResults::Invalid;
+    recordSlicSignature(context, marker, result);
 }
 
 void verifySlicMarkers(ParserContext & context)

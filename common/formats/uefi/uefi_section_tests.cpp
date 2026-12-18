@@ -46,7 +46,7 @@ static const char* rawSectionSignature =
     "B475521FA8CDF728ED4314768032DC38";
 
 // The info of a GUIDed section signed with RSA2048/SHA256, of the hash type and signature given, over a raw
-// section
+// section, and below it what the signature covers
 static std::string rsa2048SectionInfo(const UByteArray & hashType, const char data, const std::string & signature)
 {
     const std::string signedData = ffsSection(EFI_SECTION_RAW, std::string(0x20, data));
@@ -68,7 +68,7 @@ static std::string rsa2048SectionInfo(const UByteArray & hashType, const char da
     CHECK(ParserInvariants(&model).verify(image).empty());
     const UModelIndex index = firstItem(model, Types::Section);
     REQUIRE(index.isValid());
-    return str(model.info(index));
+    return str(model.info(index)) + "\n" + ownProtections(model, index);
 }
 
 TEST_CASE("The compressed sections of an image tell the format of a short one that fits both")
@@ -232,6 +232,14 @@ TEST_CASE("The signature of a GUIDed section signed with RSA2048/SHA256 is verif
     const std::string signature = bytesOfHex(rawSectionSignature);
     const UByteArray & sha256 = EFI_HASH_ALGORITHM_SHA256_GUID;
     CHECK(rsa2048SectionInfo(sha256, 'r', signature).find("\nSignature: valid") != std::string::npos);
+    const std::string covered = " 228h+24h own 18h+210h\n";
+    CHECK(rsa2048SectionInfo(sha256, 'r', signature).find("\nSHA-256 signature valid" + covered)
+          != std::string::npos);
+    CHECK(rsa2048SectionInfo(sha256, 's', signature).find("\nSHA-256 signature invalid" + covered)
+          != std::string::npos);
+    CHECK(rsa2048SectionInfo(EFI_CERT_TYPE_RSA2048_SHA256_GUID, 'r', signature)
+              .find("\nSHA-256 signature not verified" + covered)
+          != std::string::npos);
     CHECK(rsa2048SectionInfo(sha256, 's', signature).find("\nSignature: invalid") != std::string::npos);
     CHECK(rsa2048SectionInfo(EFI_CERT_TYPE_RSA2048_SHA256_GUID, 'r', signature)
               .find("\nSignature: not verified, its hash isn't SHA-256")
@@ -242,7 +250,9 @@ TEST_CASE("The signature of a GUIDed section signed with RSA2048/SHA256 is verif
         CAPTURE(i);
         const char erasedByte = i == 0 ? '\0' : '\xFF';
         const std::string erased(signature.size(), erasedByte);
-        CHECK(rsa2048SectionInfo(sha256, 'r', erased).find("\nSignature: not set") != std::string::npos);
+        const std::string info = rsa2048SectionInfo(sha256, 'r', erased);
+        CHECK(info.find("\nSignature: not set") != std::string::npos);
+        CHECK(info.find(covered) == std::string::npos);
     }
 }
 

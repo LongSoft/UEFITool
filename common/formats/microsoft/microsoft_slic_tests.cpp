@@ -136,7 +136,8 @@ TEST_CASE("A public key and a marker cut short by the end of their volume are no
     }
 }
 
-// The info of the marker of a volume holding the key and the marker given, or the marker alone
+// The info of the marker of a volume holding the key and the marker given, or the marker alone, and below it what
+// its signature covers
 static std::string slicMarkerInfo(const std::string & key, const std::string & marker)
 {
     const UByteArray image = toBytes(nvramVolume(key + marker));
@@ -147,7 +148,7 @@ static std::string slicMarkerInfo(const std::string & key, const std::string & m
     for (int i = 0; i < model.rowCount(volume); i++) {
         const UModelIndex item = model.index(i, 0, volume);
         if (model.subtype(item) == Subtypes::MarkerSlicData)
-            return str(model.info(item));
+            return str(model.info(item)) + "\n" + ownProtections(model, item);
     }
     FAIL("no marker");
     return std::string();
@@ -155,9 +156,10 @@ static std::string slicMarkerInfo(const std::string & key, const std::string & m
 
 TEST_CASE("The signature of a SLIC marker is verified with the key of the image")
 {
-    CHECK(slicMarkerInfo(std::string(), slicMarker())
-              .find("\nSignature: not verified, the image doesn't hold the key")
-          != std::string::npos);
+    const std::string covered = " 8h+2Eh own 36h+80h\n";
+    const std::string info = slicMarkerInfo(std::string(), slicMarker());
+    CHECK(info.find("\nSignature: not verified, the image doesn't hold the key") != std::string::npos);
+    CHECK(info.find("\nSHA-256 signature not verified" + covered) != std::string::npos);
 
     // A key whose modulus has its highest bit set opens the signature, which this key didn't make
     std::string key = slicPubkey();
@@ -165,6 +167,7 @@ TEST_CASE("The signature of a SLIC marker is verified with the key of the image"
     std::string marker = slicMarker();
     marker.replace(offsetof(SLIC_MARKER, Signature), sizeof(SLIC_MARKER::Signature), std::string(128, '\x21'));
     CHECK(slicMarkerInfo(key, marker).find("\nSignature: invalid") != std::string::npos);
+    CHECK(slicMarkerInfo(key, marker).find("\nSHA-256 signature invalid" + covered) != std::string::npos);
 }
 
 // A key made for this test, whose private half was deleted after it signed the marker of slicMarker(). The
@@ -188,6 +191,7 @@ TEST_CASE("A SLIC marker that the key of the image signed is valid")
     marker.replace(offsetof(SLIC_MARKER, Signature), sizeof(SLIC_MARKER::Signature),
                    bytesOfHex(TEST_MARKER_SIGNATURE));
     CHECK(slicMarkerInfo(key, marker).find("\nSignature: valid") != std::string::npos);
+    CHECK(slicMarkerInfo(key, marker).find("\nSHA-256 signature valid 8h+2Eh own 36h+80h\n") != std::string::npos);
 
     // One byte of the signed data changed
     marker[offsetof(SLIC_MARKER, OemId)] = 'X';

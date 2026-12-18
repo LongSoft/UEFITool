@@ -276,6 +276,9 @@ static UString integrityMechanismName(const UINT8 mechanism)
         case IntegrityMechanisms::DellSignature:        return UString("Dell signature");
         case IntegrityMechanisms::ControllerHash:       return UString("Controller firmware hash");
         case IntegrityMechanisms::ControllerSignature:  return UString("Controller firmware signature");
+        case IntegrityMechanisms::SlicSignature:        return UString("SLIC marker signature");
+        case IntegrityMechanisms::FasrSignature:        return UString("FASR manifest signature");
+        case IntegrityMechanisms::SectionSignature:     return UString("Section signature");
     }
     return usprintf("mechanism %u", (UINT32)mechanism);
 }

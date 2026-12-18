@@ -128,6 +128,11 @@ TEST_CASE("A FASR manifest in a raw area is an item, whether or not a FIT lists 
               .find("\nVersion: 100h\nBuild time: 2024-08-16 00:37:32\nEvent count: 4\nPCR count: 2\n"
                     "PCR values: valid\nSignature size: 8h\nSignature: not verified, ")
           != std::string::npos);
+    // The test signature is none that can be read, so nothing tells its hash algorithm
+    const UINT32 signatureOffset = (UINT32)manifest.size() - 12;
+    CHECK(ownProtections(model, item)
+          == str(usprintf("other signature not verified 0h+%Xh own %Xh+Ch\n", signatureOffset, signatureOffset)));
+    CHECK(model.coverage(item) == ItemCoverage::Full);
     CHECK_FALSE(model.fixed(item.parent()));
     CHECK(ParserInvariants(&model).verify(image).empty());
 }

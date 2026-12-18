@@ -222,6 +222,9 @@ static std::string integrityMechanismName(const UINT8 mechanism)
         case IntegrityMechanisms::DellSignature:        return "dell-signature";
         case IntegrityMechanisms::ControllerHash:       return "controller-hash";
         case IntegrityMechanisms::ControllerSignature:  return "controller-signature";
+        case IntegrityMechanisms::SlicSignature:        return "slic-signature";
+        case IntegrityMechanisms::FasrSignature:        return "fasr-signature";
+        case IntegrityMechanisms::SectionSignature:     return "section-signature";
     }
     std::ostringstream o;
     o << (unsigned)mechanism;
