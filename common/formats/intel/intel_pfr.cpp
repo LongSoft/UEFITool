@@ -462,6 +462,20 @@ static void addPfrHashLine(ItemInfo & info, const char* label, const PfrHashResu
         info.result(label, result == PfrHashValid);
 }
 
+static void recordPfrContentHash(ParserContext & context, const UModelIndex & item, const PfrHashResult result,
+                                 const UINT16 algorithm, const ItemRange & own)
+{
+    if (result == PfrHashNotSet)
+        return;
+    const ItemProtection protection = { IntegrityMechanisms::PfrContentHash,
+                                        algorithm,
+                                        integrityResultOf(result == PfrHashValid),
+                                        { PFR_BLOCK_CONTENT_OFFSET,
+                                          context.model->fullSize(item) - PFR_BLOCK_CONTENT_OFFSET },
+                                        own };
+    context.addOwnProtection(item, protection);
+}
+
 USTATUS parsePfrBlock(ParserContext & context, const UByteArray & block, const UINT32 localOffset,
                       const UModelIndex & parent)
 {
@@ -522,6 +536,10 @@ USTATUS parsePfrBlock(ParserContext & context, const UByteArray & block, const U
     const UModelIndex index = model->addItem(localOffset, Types::PfrBlock, subtype, UString("Intel PFR block"),
                                              UString(), info.toString(), block.left(headerSize),
                                              block.mid(headerSize), UByteArray(), Fixed, parent);
+    const ItemRange own256 = { offsetof(PFR_BLOCK_HEADER, Sha256), sizeof(blockHeader.Sha256) };
+    const ItemRange own384 = { offsetof(PFR_BLOCK_HEADER, Sha384), sizeof(blockHeader.Sha384) };
+    recordPfrContentHash(context, index, result256, TCG_HASH_ALGORITHM_ID_SHA256, own256);
+    recordPfrContentHash(context, index, result384, TCG_HASH_ALGORITHM_ID_SHA384, own384);
     if (result256 == PfrHashNotSet && result384 == PfrHashNotSet)
         context.msgError(PfrMessages::ContentHashMissing, UString("Intel PFR block has no content hash"), index);
     if (result256 == PfrHashInvalid || result384 == PfrHashInvalid)
@@ -568,6 +586,38 @@ static bool readPfrKeys(const UByteArray & header, PFR_BLOCK_KEYS & keys)
     return knownTags && pfrNumberSize(keys.RootKey) != 0 && pfrNumberSize(keys.SigningKey) != 0;
 }
 
+static UINT16 pfrHashAlgorithm(const PFR_KEY & key)
+{
+    if (pfrNumberSize(key) == ECDSA_P256_SIZE)
+        return TCG_HASH_ALGORITHM_ID_SHA256;
+    return TCG_HASH_ALGORITHM_ID_SHA384;
+}
+
+// The root key lies in front of the key it signs. Nothing in the block signs it, its hash is in the platform
+static void recordPfrSignatures(ParserContext & context, const UModelIndex & item, const PFR_BLOCK_KEYS & keys,
+                                const bool keyValid, const bool headerValid)
+{
+    const UINT32 signedKey =
+        PFR_BLOCK_KEYS_OFFSET + offsetof(PFR_BLOCK_KEYS, SigningKey) + offsetof(PFR_KEY, Curve);
+    const UINT32 keySignature = PFR_BLOCK_KEYS_OFFSET + offsetof(PFR_BLOCK_KEYS, SigningKeySignature);
+    const UINT32 headerSignature = PFR_BLOCK_KEYS_OFFSET + offsetof(PFR_BLOCK_KEYS, HeaderTag);
+    const UINT32 keysEnd = PFR_BLOCK_KEYS_OFFSET + sizeof(PFR_BLOCK_KEYS);
+    const ItemProtection ofKey = { IntegrityMechanisms::PfrSignature,
+                                   pfrHashAlgorithm(keys.RootKey),
+                                   integrityResultOf(keyValid),
+                                   { signedKey, keySignature - signedKey },
+                                   { keySignature, headerSignature - keySignature } };
+    context.addOwnProtection(item, ofKey);
+    const UINT32 base = context.model->base(item);
+    context.addSignatureBlock(item, base + PFR_BLOCK_KEYS_OFFSET, base + signedKey);
+    const ItemProtection ofHeader = { IntegrityMechanisms::PfrSignature,
+                                      pfrHashAlgorithm(keys.SigningKey),
+                                      integrityResultOf(headerValid),
+                                      { 0, sizeof(PFR_BLOCK_HEADER) },
+                                      { headerSignature, keysEnd - headerSignature } };
+    context.addOwnProtection(item, ofHeader);
+}
+
 // The root key signs the signing key, which signs the header with the hash of the content
 static void verifyPfrSignatures(ParserContext & context, const UModelIndex & item,
                                 std::vector<std::pair<UString, UINT32>> & shownKeys)
@@ -589,6 +639,7 @@ static void verifyPfrSignatures(ParserContext & context, const UModelIndex & ite
         header.mid(keyOffset + offsetof(PFR_KEY, Curve), sizeof(PFR_KEY) - offsetof(PFR_KEY, Curve)));
     const bool headerValid =
         pfrSignatureValid(keys.SigningKey, keys.HeaderSignature, header.left(sizeof(PFR_BLOCK_HEADER)));
+    recordPfrSignatures(context, item, keys, keyValid, headerValid);
     const UINT32 rootSize = pfrNumberSize(keys.RootKey);
     const UINT32 signingSize = pfrNumberSize(keys.SigningKey);
     const UINT32 base = model->base(item);

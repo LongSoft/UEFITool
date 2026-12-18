@@ -314,6 +314,13 @@ TEST_CASE("Each content hash that a firmware resilience block has is verified")
         "Content SHA-256 hash: invalid\nContent SHA-384 hash: valid",
         "Content SHA-256 hash: not set\nContent SHA-384 hash: not set",
     };
+    const std::string valid384 = "SHA-384 hash valid 400h+100h own 30h+30h\n";
+    const std::string records[] = {
+        valid384,
+        "SHA-256 hash valid 400h+100h own 10h+20h\n" + valid384,
+        "SHA-256 hash invalid 400h+100h own 10h+20h\n" + valid384,
+        "",
+    };
     for (int i = 0; i < 4; i++) {
         CAPTURE(i);
         TreeModel model;
@@ -322,6 +329,7 @@ TEST_CASE("Each content hash that a firmware resilience block has is verified")
         const UModelIndex block = firstItem(model, Types::PfrBlock);
         REQUIRE(block.isValid());
         CHECK(str(model.info(block)).find(results[i]) != std::string::npos);
+        CHECK(ownProtections(model, block) == records[i]);
         CHECK(hasMessage(parser, "Content hash of the Intel PFR block is invalid") == (i == 2));
         CHECK(hasMessage(parser, "Intel PFR block has no content hash") == (i == 3));
     }
@@ -676,7 +684,30 @@ TEST_CASE("The signatures of Intel's firmware resilience blocks and the flash ra
         CHECK(str(model.info(block)).find(cases[i].info) != std::string::npos);
         CHECK(hasMessage(parser, "Intel PFR") == (cases[i].message != NULL));
         CHECK((cases[i].message == NULL || hasMessage(parser, cases[i].message)));
-        const std::vector<INTEGRITY_RECORD> integrity = integrityOf(model, block);
+        // The signing key's signature, then the header's, each with the key or hash it covers
+        const std::vector<INTEGRITY_RECORD> signatures =
+            integrityOf(model, block, IntegrityMechanisms::PfrSignature);
+        REQUIRE(signatures.empty() == (i == 5));
+        if (i != 5) {
+            REQUIRE(signatures.size() == 2);
+            CHECK(signatures[0].offset == 0x3118);
+            CHECK(signatures[0].size == 0x80);
+            CHECK(signatures[0].result == integrityResultOf(i != 4));
+            CHECK(signatures[1].offset == 0x3000);
+            CHECK(signatures[1].size == 0x80);
+            CHECK(signatures[1].result == integrityResultOf(i != 3));
+            // The root key has no signature in the block, and a change to it makes that of the signing key invalid
+            bool hasRootKey = false;
+            const std::vector<ItemRecord> own = model.records(block, RecordKinds::SignatureBlock);
+            for (size_t j = 0; j < own.size(); j++) {
+                SIGNATURE_BLOCK_RECORD bytes = { };
+                REQUIRE(ByteReader(own[j].data).read(0, bytes));
+                if (bytes.offset == 0x3080 && bytes.size == 0x98 && bytes.group == signatures[0].group)
+                    hasRootKey = true;
+            }
+            CHECK(hasRootKey);
+        }
+        const std::vector<INTEGRITY_RECORD> integrity = integrityOf(model, block, IntegrityMechanisms::PfrRanges);
         REQUIRE(integrity.size() == (cases[i].results[0] != 0 ? 2 : 0));
         for (size_t j = 0; j < integrity.size(); j++) {
             CHECK(integrity[j].mechanism == IntegrityMechanisms::PfrRanges);

@@ -23,6 +23,7 @@
 #include "../../messages.h"
 #include "../../parsercontext.h"
 #include "../../rawarea.h"
+#include "../../records.h"
 #include "../../types.h"
 #include "../../utility.h"
 #include "../formats.h"
@@ -92,6 +93,20 @@ static UModelIndex findCapsule(const TreeModel* model, const UModelIndex & hashF
     return UModelIndex();
 }
 
+static void recordCapsuleHash(ParserContext & context, const UModelIndex & hashFile, const UModelIndex & capsule,
+                              const bool valid)
+{
+    const TreeModel* model = context.model;
+    if (!model->inImage(hashFile) || !model->inImage(capsule))
+        return;
+    const UINT32 hashStart = model->base(hashFile) + (UINT32)model->headerSize(hashFile);
+    context.integrityGroups++;
+    context.addIntegrity(hashFile, IntegrityMechanisms::InsydeCapsuleHash, TCG_HASH_ALGORITHM_ID_SHA256,
+                         integrityResultOf(valid), context.integrityGroups,
+                         model->base(capsule) + (UINT32)model->headerSize(capsule), model->bodySize(capsule));
+    context.addSignatureBlock(hashFile, hashStart, hashStart + SHA256_HASH_SIZE);
+}
+
 static void verifyCapsuleHash(ParserContext & context, const UModelIndex & hashFile)
 {
     TreeModel* model = context.model;
@@ -104,6 +119,7 @@ static void verifyCapsuleHash(ParserContext & context, const UModelIndex & hashF
     UINT8 hash[SHA256_HASH_SIZE];
     sha256(data.constData(), (size_t)data.size(), hash);
     const bool valid = memcmp(hash, model->body(hashFile).constData(), sizeof(hash)) == 0;
+    recordCapsuleHash(context, hashFile, capsule, valid);
     if (valid) {
         model->addInfoLine(hashFile, UString("Capsule hash: valid"));
         return;

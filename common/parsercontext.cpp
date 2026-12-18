@@ -280,6 +280,9 @@ static UString integrityMechanismName(const UINT8 mechanism)
         case IntegrityMechanisms::FasrSignature:        return UString("FASR manifest signature");
         case IntegrityMechanisms::SectionSignature:     return UString("Section signature");
         case IntegrityMechanisms::DescriptorHash:       return UString("Descriptor hash");
+        case IntegrityMechanisms::PfrContentHash:       return UString("Intel PFR block content hash");
+        case IntegrityMechanisms::PfrSignature:         return UString("Intel PFR block signature");
+        case IntegrityMechanisms::InsydeCapsuleHash:    return UString("Insyde recovery capsule hash");
     }
     return usprintf("mechanism %u", (UINT32)mechanism);
 }

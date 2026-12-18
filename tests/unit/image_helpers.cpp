@@ -942,7 +942,8 @@ std::string ownProtections(const TreeModel & model, const UModelIndex & item)
         REQUIRE(own.group == covered[i].group);
         REQUIRE(covered[i].result <= IntegrityResults::NotVerified);
         const bool isHash = covered[i].mechanism == IntegrityMechanisms::ControllerHash
-            || covered[i].mechanism == IntegrityMechanisms::DescriptorHash;
+            || covered[i].mechanism == IntegrityMechanisms::DescriptorHash
+            || covered[i].mechanism == IntegrityMechanisms::PfrContentHash;
         const char* kind = isHash ? "hash" : "signature";
         lines += str(usprintf("%s %s %s %Xh+%Xh own %Xh+%Xh\n", hashAlgorithmName(covered[i].algorithm), kind,
                               results[covered[i].result], covered[i].offset - base, covered[i].size,

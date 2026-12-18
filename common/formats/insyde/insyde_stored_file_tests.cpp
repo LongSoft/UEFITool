@@ -89,6 +89,11 @@ TEST_CASE("The files of Insyde's store are items, and the hash of the recovery c
         CHECK(model.headerSize(item) == 0x26);
         CHECK(str(model.info(item)).find("File name: MeHash.bin\nState: FFFFFF3Fh") != std::string::npos);
         CHECK(str(model.info(item)).find(cases[i].check) != std::string::npos);
+        const std::vector<INTEGRITY_RECORD> covered = integrityOf(model, item);
+        REQUIRE(covered.size() == 1);
+        CHECK(covered[0].result == integrityResultOf(i == 0));
+        CHECK(covered[0].size == capsule.size());
+        CHECK(image.mid((int)covered[0].offset, (int)covered[0].size) == toBytes(capsule));
         const UModelIndex last = model.index(model.rowCount(model.parent(item)) - 2, 0, model.parent(item));
         CHECK(str(model.text(last)) == "BackupSbb.bin");
         CHECK(model.type(model.index(0, 0, last)) == Types::Volume);

@@ -120,7 +120,10 @@ enum : UINT8 {
     SlicSignature = 33,
     FasrSignature = 34,
     SectionSignature = 35,
-    DescriptorHash = 36
+    DescriptorHash = 36,
+    PfrContentHash = 37,
+    PfrSignature = 38,
+    InsydeCapsuleHash = 39
 };
 }
 
