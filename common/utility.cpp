@@ -1154,14 +1154,17 @@ UString guidToUString(const EFI_GUID guid, bool convertToString)
                     guid.Data4[6], guid.Data4[7]);
 }
 
+// The numbers in the text of a GUID: three of 8, 4 and 4 digits, and eight of 2
+static const int GUID_TEXT_FIELDS = 11;
+
 bool ustringToGuid(const UString & str, EFI_GUID & guid)
 {
     unsigned long p0;
     unsigned p1, p2, p3, p4, p5, p6, p7, p8, p9, p10;
 
-    int err = std::sscanf(str.toLocal8Bit(), "%08lX-%04X-%04X-%02X%02X-%02X%02X%02X%02X%02X%02X", &p0, &p1, &p2,
-                          &p3, &p4, &p5, &p6, &p7, &p8, &p9, &p10);
-    if (err == 0)
+    const int fields = std::sscanf(str.toLocal8Bit(), "%08lX-%04X-%04X-%02X%02X-%02X%02X%02X%02X%02X%02X", &p0,
+                                   &p1, &p2, &p3, &p4, &p5, &p6, &p7, &p8, &p9, &p10);
+    if (fields != GUID_TEXT_FIELDS)
         return false;
 
     guid.Data1 = (UINT32)p0;

@@ -199,6 +199,21 @@ TEST_CASE("A byte is a decimal number between two others, or not")
     CHECK_FALSE(isBcdDate(0x01, 0x01, 0x201A, 0x1990, 0x2049));
 }
 
+TEST_CASE("only a text that holds a whole GUID is read as one")
+{
+    EFI_GUID guid = { };
+    REQUIRE(ustringToGuid(UString("8C8CE578-8A3D-4F1C-9935-896185C32DD3"), guid));
+    CHECK(str(guidToUString(guid, false)) == "8C8CE578-8A3D-4F1C-9935-896185C32DD3");
+
+    // A text without all its numbers leaves the GUID as it was
+    const char* incomplete[] = { "", " ", "name", "8C8CE578", "8C8CE578-8A3D-4F1C-9935-896185C32D" };
+    for (const char* text : incomplete) {
+        CAPTURE(std::string(text));
+        CHECK_FALSE(ustringToGuid(UString(text), guid));
+        CHECK(str(guidToUString(guid, false)) == "8C8CE578-8A3D-4F1C-9935-896185C32DD3");
+    }
+}
+
 TEST_CASE("The text of a field ends at the first byte that isn't printable, and has no spaces at its end")
 {
     CHECK(str(fieldText("ABCD", 4)) == "ABCD");

@@ -121,6 +121,8 @@ TEST_CASE("the GUID database names the GUIDs of its file and no others")
     {
         std::ofstream file(path, std::ios::binary | std::ios::trunc);
         file << "# GUID,name\n8C8CE578-8A3D-4F1C-9935-896185C32DD3,FFSv2 volume\n";
+        // Lines without a whole GUID are left out
+        file << ",no GUID\n7A9354D9-0468,a part of a GUID\n";
     }
     UINT32 entries = 0;
     initGuidDatabase(path, &entries);
