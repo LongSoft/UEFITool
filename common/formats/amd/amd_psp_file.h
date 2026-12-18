@@ -76,6 +76,8 @@ typedef struct AMD_PSP_FILE_PART_ {
 // Restore previous packing rules
 #pragma pack(pop)
 
+// The size of a compressed BIOS binary in the flash, by its header. Its directory entry states the unpacked size
+UINT32 compressedBiosSize(const ByteReader & reader, const UINT32 offset, const UINT32 unpackedSize);
 USTATUS decompressBios(const UByteArray & fileImage, UByteArray & decompressed);
 void pspAddListedFiles(ParserContext & context, const UByteArray & amdImage, const UModelIndex & index);
 USTATUS pspAddFile(ParserContext & context, const UByteArray & amdImage, const PSP_FILE_ITEM & file,

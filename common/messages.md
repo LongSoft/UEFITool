@@ -246,6 +246,7 @@ The GUI shows the level and the number, and a double click leads to the item.
 | PSP-035 | info | ... at offset ..., which no other table names |  |
 | PSP-036 | error | Signature of the PSP file is invalid | the file was changed, or signed with another key of the same ID |
 | PSP-037 | error | Signature of the PSP key is invalid | the key was changed, so nothing vouches for what it signs |
+| PSP-038 | error | Signature of the BIOS is invalid | the BIOS binary or a BIOS directory was changed |
 
 ## AMI: AMI's keys and hash files
 

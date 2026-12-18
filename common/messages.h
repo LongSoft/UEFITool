@@ -396,6 +396,7 @@ enum PspMessage {
     DirectoryNotListed = MessageFormats::Psp + 35,
     FileSignatureInvalid = MessageFormats::Psp + 36,
     KeySignatureInvalid = MessageFormats::Psp + 37,
+    BiosSignatureInvalid = MessageFormats::Psp + 38,
 };
 }
 

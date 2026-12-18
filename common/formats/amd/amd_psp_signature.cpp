@@ -39,6 +39,7 @@
 
 // Real images have about 400 files with a signature, and up to three keys that share an ID
 #define MAX_VERIFIED_PSP_FILES 2048
+#define MAX_VERIFIED_BIOSES    64
 #define MAX_PSP_KEYS_PER_ID    4
 #define MAX_PSP_KEY_IDS        256
 
@@ -458,8 +459,85 @@ static void addSecurityInfo(ParserContext & context, const UModelIndex & index, 
         + UString("\n");
 }
 
+// The BIOS binary, unpacked if it is compressed, and the tables of the directories that lead to it
+static const char* readSignedBios(ParserContext & context, const AMD_SIGNED_BIOS & signedBios, UByteArray & data)
+{
+    const UByteArray & image = context.openedImage;
+    if ((UINT64)signedBios.bios + signedBios.biosSize > (UINT64)image.size())
+        return "the end of the BIOS is missing";
+    data = image.mid((int)signedBios.bios, (int)signedBios.biosSize);
+    if (signedBios.biosCompressed) {
+        UByteArray unpacked;
+        if (decompressBios(data, unpacked) != U_SUCCESS)
+            return "the BIOS can't be unpacked";
+        data = unpacked;
+    }
+    for (size_t i = 0; i < signedBios.tables.size(); i++)
+        data += context.model->header(signedBios.tables[i]) + context.model->body(signedBios.tables[i]);
+    if (!context.takeHashingBudget((UINT64)data.size()))
+        return "there is too much to hash";
+    return NULL;
+}
+
+static void recordSignedBios(ParserContext & context, const UModelIndex & index,
+                             const AMD_SIGNED_BIOS & signedBios, const UINT8 result, const size_t signatureSize)
+{
+    const UINT8 mechanism = IntegrityMechanisms::PspBiosSignature;
+    const UINT16 algorithm = hashAlgorithmOf(signatureSize);
+    context.integrityGroups++;
+    context.addIntegrity(index, mechanism, algorithm, result, context.integrityGroups, signedBios.bios,
+                         signedBios.biosSize);
+    for (size_t i = 0; i < signedBios.tables.size(); i++)
+        context.addIntegrity(index, mechanism, algorithm, result, context.integrityGroups,
+                             context.model->base(signedBios.tables[i]),
+                             (UINT32)context.model->fullSize(signedBios.tables[i]));
+}
+
+// The signature of the BIOS is a file of its own. The level 2 directory, or the only one, names it
+static void verifyBiosSignature(ParserContext & context, const AMD_SIGNED_BIOS & signedBios)
+{
+    // The signature isn't an item when its entry leads into another one
+    const UModelIndex index = context.model->findByBase(signedBios.signature);
+    AMD_PSP_KEY_HEADER keyHeader;
+    PspKey key;
+    if (context.model->base(index) != signedBios.signature
+        || readPspKey(context.openedImage, signedBios.key, keyHeader, key) == 0)
+        return;
+    const int size = (int)key.modulus.size();
+    const PspSignedData stored = { UByteArray(), context.openedImage.mid((int)signedBios.signature, size),
+                                   ItemRange(), ItemRange() };
+    ItemInfo info;
+    const ByteReader reader(stored.signature);
+    if (isFilledWith(reader, 0, (UINT64)size, 0) || isFilledWith(reader, 0, (UINT64)size, ERASED_BYTE)) {
+        info.text("Signature", UString("not set"));
+        context.model->addInfoLine(index, info.lines());
+        return;
+    }
+    info.text("Signing key ID", keyIdText(key.id));
+    PspResult result = notVerifiedResult(NULL);
+    result.part = stored;
+    result.reason = readSignedBios(context, signedBios, result.part.data);
+    if (result.reason == NULL)
+        result.result = integrityResultOf(isValidSignature(key, result.part));
+    addResult(info, result);
+    // Copies of a directory can name the same signature. Each of them is covered, but the result is told once
+    const bool isRepeated = context.model->info(index).contains(info.lines());
+    if (!isRepeated)
+        context.model->addInfoLine(index, info.lines());
+    // What can't be unpacked isn't the BIOS, so its bytes have no signature
+    if (result.reason != NULL)
+        return;
+    recordSignedBios(context, index, signedBios, result.result, (size_t)size);
+    if (result.result == IntegrityResults::Invalid && !isRepeated)
+        context.msgError(PspMessages::BiosSignatureInvalid, UString("Signature of the BIOS is invalid"), index);
+}
+
 void verifyPspSignatures(ParserContext & context)
 {
+    const std::vector<AMD_SIGNED_BIOS> & signedBioses = context.imageState.amd.signedBioses;
+    for (size_t i = 0; i < signedBioses.size() && i < MAX_VERIFIED_BIOSES; i++)
+        verifyBiosSignature(context, signedBioses[i]);
+
     const std::vector<UModelIndex> files = filesToVerify(context, context.itemsToVerify[ItemLists::PspFiles]);
     if (files.empty())
         return;

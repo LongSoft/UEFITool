@@ -116,6 +116,16 @@ typedef struct PSP_FILE_ITEM_ {
     UINT8 subtype; // the directory of the file: PSP, BIOS or both (AnyDirectory)
 } PSP_FILE_ITEM;
 
+// Where a BIOS directory has the signature of the BIOS, its key, and what it covers, as bases in the image
+typedef struct AMD_SIGNED_BIOS_ {
+    UINT32 signature;
+    UINT32 key;
+    UINT32 bios;
+    UINT32 biosSize;
+    bool biosCompressed;
+    std::vector<UModelIndex> tables; // The level 1 directory table, then the level 2 one
+} AMD_SIGNED_BIOS;
+
 #define AMD_DEFAULT_ROM_SIZE 0x1000000 // Until the image tells its size
 
 struct AmdImageState {
@@ -140,6 +150,7 @@ struct AmdImageState {
     std::set<UINT32> probedDirectories;
     std::vector<PSP_FILE_SPEC> files;
     std::vector<PSP_FILE_ITEM> deferredFiles;
+    std::vector<AMD_SIGNED_BIOS> signedBioses; // Verified once the tree is complete
     // The image base and destination of each BIOS image the PSP decompresses before the x86 side starts
     std::vector<std::pair<UINT32, UINT64>> biosImages;
     std::vector<std::pair<UINT32, UINT32>> volumeRanges;

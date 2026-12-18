@@ -55,6 +55,20 @@ static const char encryptedSignature[] =
     "B46E62B8A1D11CDBBBE768A2CE3A187137198ADEE63FCBE0B7FF090508D095886C5056B8FCFD94CCE0A74C79B6AA6108"
     "5210C58FFA8F77D0222C1D5A8D9F9062CA059648008A7D16899C4D0C63B3D80E00F1F3151D7FAC3247DCD700483E44C2"
     "E1FBCBB108FCE1648B28CF533AEDFB75";
+static const char plainBiosSignature[] =
+    "81F56D847BE2C5EA217961773F57A51432F322A7119F4823F80D41D1B0771262E2812A6B0829E0690877CDD8A0E59D50"
+    "1FC918EBD4070BFA89555F07F328863014021D27FDF20D457CC5FA6345F03483CFC51CBE2FA7581BD46967F0289AE5C0"
+    "2F72279324321B5A50BCD751520B5F861BD069B0D11947F5FCF134843E0E54AC128D1AEFBB7240506BE39ABD619E35EF"
+    "8F8E34E067596D81637D7D3ADD47ED93E1458ED7F6A3397CDC544D1CC9F8DD0873E8D4E374F7760E00A4905822C1FF64"
+    "182ED72A5C1665174ECF2DBAEAE9D9108256EBC1735F81CCA45E49BC308C9B1CC6EF752D05DBBC89B61729C66C4D45DF"
+    "E7A588C6AC1FD3CCB975B00A8316D5E6";
+static const char packedBiosSignature[] =
+    "5A2B90447C2E8AE392BCE9B2D1033F6ECAFDD6B68D2143721052B0B978918D02B30E8AFFCEF6FDE5BE2AFEA9A18AB3EF"
+    "E913AC159B57FC7B28444573A05AF36E34C7B064C10D29FE089E64CD79753F8506BD1AFFC47F96240771684CE63111C7"
+    "5AC4C692EDCA28D4BBEBCA2E573EC2E1ACA9DD8F4144DC827E279CB3B495D31FE34DC38D1D07D6C93759F21F6C214624"
+    "8B7AE5D5D4127D230560BFB2E321311E6510268E4271F3A56D91818DA0F2830FA6680EEC8E7EF9C9B9BA29846E3651CA"
+    "C491CC74DB724FE4B8225395B6C2F672608D7480A9217A2FEC1252E2D87C51377751EE6066CE6CDEE2497678473B8902"
+    "923413EC1B4F6019903FB586DD622405";
 static const char packedFirstSignature[] =
     "3F7449C7610D41A951D2B5858CD65305A2C8D3384E52EAA2C51C33C70E3A5C1243F7D8DBDCC36915CD585DBCE3E5F51D"
     "CFC4CE0B3132AAF625BA0CD0EC52F5A958D14D6450B840B93D1E6B729C84ADF56C4A2777E7B100ADC7EE7E772F95FE5C"
@@ -124,12 +138,12 @@ static std::string plainFile()
 }
 
 // Stored without compression, so that every version of zlib makes the same stream
-static std::string zlibStream(const std::string & data)
+static std::string zlibStream(const std::string & data, const int level = Z_NO_COMPRESSION)
 {
     uLongf size = compressBound((uLong)data.size());
     std::string stream(size, '\0');
     REQUIRE(compress2(reinterpret_cast<Bytef*>(&stream[0]), &size, reinterpret_cast<const Bytef*>(data.data()),
-                      (uLong)data.size(), Z_NO_COMPRESSION)
+                      (uLong)data.size(), level)
             == Z_OK);
     return stream.substr(0, size);
 }
@@ -428,6 +442,181 @@ TEST_CASE("The parts of a PSP file have signatures of their own, and the whole f
         CHECK(str(model.info(part)).find("Signature: not verified, its key isn't in the image")
               != std::string::npos);
     }
+}
+
+static const UINT16 RESET_IMAGE = 1;
+static const UINT16 COMPRESSED = 8;
+
+static std::string biosEntry(const UINT8 type, const UINT16 flags, const UINT32 size, const UINT64 address)
+{
+    std::string entry(sizeof(AMD_BIOS_DIRECTORY_ENTRY), '\0');
+    entry[0] = (char)type;
+    put(entry, offsetof(AMD_BIOS_DIRECTORY_ENTRY, Flags), flags, 2);
+    put(entry, offsetof(AMD_BIOS_DIRECTORY_ENTRY, Size), size, 4);
+    put(entry, 8, address, 8);
+    put(entry, offsetof(AMD_BIOS_DIRECTORY_ENTRY, Destination), 0x9000000, 8);
+    return entry;
+}
+
+// The level 2 BIOS directory of the image below lists the key at 26000h, the signature at 27000h, a BIOS at 2F000h
+// that doesn't start the processor, and the signed BIOS at 28000h
+static const UINT32 SECOND_TABLE = 0x25000;
+static const UINT32 SIGNATURE_ENTRY = SECOND_TABLE + 0x10 + 1 * sizeof(AMD_BIOS_DIRECTORY_ENTRY);
+static const UINT32 BIOS_ENTRY = SECOND_TABLE + 0x10 + 3 * sizeof(AMD_BIOS_DIRECTORY_ENTRY);
+
+// An AMD image with a level 1 BIOS directory at 22000h that leads to the level 2 one
+static std::string amdImageWithSignedBios(const std::string & bios, const UINT32 size, const UINT16 flags,
+                                          const std::string & signature)
+{
+    const UINT32 imageAddress = 0xFFFC0000;
+    const std::string key = pspKey('B', 'B', AMD_PSP_KEY_USAGE_SECURE_BOOT);
+    std::vector<std::string> entries;
+    entries.push_back(biosEntry(AMD_BIOS_RTM_PUBKEY, 0, (UINT32)key.size(), imageAddress + 0x26000));
+    entries.push_back(biosEntry(AMD_BIOS_SIG, 0, 0x100, imageAddress + 0x27000));
+    entries.push_back(biosEntry(AMD_BIOS_BIN, 0, 0x100, imageAddress + 0x2F000));
+    entries.push_back(biosEntry(AMD_BIOS_BIN, flags, size, imageAddress + 0x28000));
+    const std::string second = amdDirectory(AMD_BHDL2_HEADER_SIGNATURE, entries);
+    std::string image(0x40000, '\xFF');
+    image.replace(SECOND_TABLE, second.size(), second);
+    image.replace(0x26000, key.size(), key);
+    image.replace(0x27000, signature.size(), signature);
+    image.replace(0x28000, bios.size(), bios);
+    placeAmdDirectories(
+        image, std::vector<std::string>(1, biosEntry(AMD_BIOS_L2_PTR, 0, 0x400, imageAddress + SECOND_TABLE)), 0);
+    return image;
+}
+
+// The BIOS is behind its signature, the tables are in front of it
+static std::string rangesOfSignedBios(const std::string & result, const UINT32 biosSize)
+{
+    const std::string range = "SHA-256 signature " + result;
+    return str(usprintf("%s\n%s 1000h+%Xh\n", result.c_str(), range.c_str(), biosSize))
+        + range
+        + " FFFFB000h+28h\n"
+        + range
+        + " FFFFE000h+70h\n";
+}
+
+// The processor starts at the last 16 bytes, so a jump has to be there
+static std::string biosOfSize(const size_t size)
+{
+    return std::string(size - 16, 'b') + "\x90\x90\xE9" + std::string(13, 'j');
+}
+
+static std::string packedBios(const std::string & bios)
+{
+    const std::string stream = zlibStream(bios, Z_BEST_COMPRESSION);
+    std::string packed(sizeof(AMD_COMPRESSED_BIOS_HEADER), '\0');
+    put(packed, offsetof(AMD_COMPRESSED_BIOS_HEADER, CompressedSize), stream.size(), 4);
+    return packed + stream;
+}
+
+TEST_CASE("The signature of the BIOS covers the unpacked BIOS and the tables of both directories")
+{
+    const std::string bios = biosOfSize(0x1000);
+    const std::string packed = packedBios(bios);
+    std::string broken = packed;
+    broken.replace(0x100, 4, "zzzz");
+    const std::string signer = "\nSigning key ID: 42424242424242424242424242424242\nSignature: ";
+    const struct {
+        std::string description;
+        std::string bios;
+        UINT16 flags;
+        std::string signature;
+        std::string expected;
+        int invalid;
+    } cases[] = {
+        { "plain", bios, RESET_IMAGE, littleEndianSignature(plainBiosSignature),
+          signer + rangesOfSignedBios("valid", 0x1000), 0 },
+        { "packed", packed, RESET_IMAGE | COMPRESSED, littleEndianSignature(packedBiosSignature),
+          signer + rangesOfSignedBios("valid", (UINT32)packed.size()), 0 },
+        { "of another BIOS", bios, RESET_IMAGE, littleEndianSignature(packedBiosSignature),
+          signer + rangesOfSignedBios("invalid", 0x1000), 1 },
+        { "not set", bios, RESET_IMAGE, std::string(0x100, '\xFF'), "\nSignature: not set\n", 0 },
+        { "zeros", bios, RESET_IMAGE, std::string(0x100, '\0'), "\nSignature: not set\n", 0 },
+        { "not unpacked", broken, RESET_IMAGE | COMPRESSED, littleEndianSignature(packedBiosSignature),
+          signer + "not verified, the BIOS can't be unpacked\n", 0 },
+    };
+    for (size_t i = 0; i < sizeof(cases) / sizeof(cases[0]); i++) {
+        CAPTURE(cases[i].description);
+        TreeModel model;
+        FfsParser parser(&model);
+        const std::string image =
+            amdImageWithSignedBios(cases[i].bios, (UINT32)bios.size(), cases[i].flags, cases[i].signature);
+        REQUIRE(parser.parse(toBytes(image)) == U_SUCCESS);
+        CHECK(infoAndRecords(model, 0x27000) == cases[i].expected);
+        CHECK(messageCount(parser, "Signature of the BIOS is invalid") == cases[i].invalid);
+    }
+}
+
+TEST_CASE("A BIOS signature without a BIOS that is all there isn't called invalid")
+{
+    const std::string signature = littleEndianSignature(plainBiosSignature);
+    const std::string signer = "\nSigning key ID: 42424242424242424242424242424242\nSignature: not verified, ";
+    const UINT32 size = offsetof(AMD_BIOS_DIRECTORY_ENTRY, Size);
+    const UINT32 address = offsetof(AMD_BIOS_DIRECTORY_ENTRY, AddressMode);
+    std::string images[4];
+    for (int i = 0; i < 3; i++)
+        images[i] = amdImageWithSignedBios(biosOfSize(0x1000), 0x1000, RESET_IMAGE, signature);
+    images[0][BIOS_ENTRY] = (char)AMD_BIOS_APOB_NV;
+    // Behind the image. Only entries of a directory that leaves the address mode to them can name such a place
+    put(images[1], SECOND_TABLE + offsetof(AMD_PSPBIOS_COMMON_HEADER, AdditionalInfo),
+        (UINT64)AMD_ADDR_REL_TABLE << 29, 4);
+    put(images[1], BIOS_ENTRY + address, ((UINT64)AMD_ADDR_REL_BIOS << 62) | 0x50000, 8);
+    put(images[2], BIOS_ENTRY + size, 0x20000, 4); // Past its end
+    // The limit is 16 times the size of the image
+    const UINT32 large = 17 * 0x40000;
+    images[3] = amdImageWithSignedBios(packedBios(biosOfSize(large)), large, RESET_IMAGE | COMPRESSED, signature);
+    const std::string expected[] = { "\n", "\n", signer + "the end of the BIOS is missing\n",
+                                     signer + "there is too much to hash\n" };
+    for (int i = 0; i < 4; i++) {
+        CAPTURE(i);
+        TreeModel model;
+        FfsParser parser(&model);
+        REQUIRE(parser.parse(toBytes(images[i])) == U_SUCCESS);
+        CHECK(infoAndRecords(model, 0x27000) == expected[i]);
+        CHECK(messageCount(parser, "Signature of the BIOS is invalid") == 0);
+    }
+}
+
+// The level 1 table has an entry more than the signed one, so the signature is invalid for both
+TEST_CASE("A BIOS signature that two copies of a directory name is told once, and covers both")
+{
+    const std::string signature = littleEndianSignature(plainBiosSignature);
+    std::string image = amdImageWithSignedBios(biosOfSize(0x1000), 0x1000, RESET_IMAGE, signature);
+    image.replace(0x2E000, 0x70, image.substr(SECOND_TABLE, 0x70));
+    std::vector<std::string> entries;
+    entries.push_back(biosEntry(AMD_BIOS_L2_PTR, 0, 0x400, 0xFFFC0000 + SECOND_TABLE));
+    entries.push_back(biosEntry(AMD_BIOS_L2_PTR, 0, 0x400, 0xFFFC0000 + 0x2E000));
+    placeAmdDirectories(image, entries, 0);
+    TreeModel model;
+    FfsParser parser(&model);
+    REQUIRE(parser.parse(toBytes(image)) == U_SUCCESS);
+    const std::string range = "SHA-256 signature invalid ";
+    const std::string both = range + "1000h+1000h\n" + range + "FFFFB000h+40h\n";
+    CHECK(infoAndRecords(model, 0x27000)
+          == "\nSigning key ID: 42424242424242424242424242424242\nSignature: invalid\n"
+              + both
+              + range
+              + "FFFFE000h+70h\n"
+              + both
+              + range
+              + "7000h+70h\n");
+    CHECK(messageCount(parser, "Signature of the BIOS is invalid") == 1);
+}
+
+TEST_CASE("A BIOS signature that an entry places inside of the BIOS isn't shown at the BIOS")
+{
+    std::string image = amdImageWithSignedBios(biosOfSize(0x1000), 0x1000, RESET_IMAGE, std::string());
+    put(image, SIGNATURE_ENTRY + offsetof(AMD_BIOS_DIRECTORY_ENTRY, AddressMode), 0xFFFC0000 + 0x28800, 8);
+    TreeModel model;
+    FfsParser parser(&model);
+    REQUIRE(parser.parse(toBytes(image)) == U_SUCCESS);
+    UModelIndex item = model.findByBase(0x28800);
+    CHECK(model.base(item) == 0x28000);
+    for (; item.isValid(); item = item.parent())
+        CHECK(str(model.info(item)).find("Signature: ") == std::string::npos);
+    CHECK(messageCount(parser, "Signature of the BIOS is invalid") == 0);
 }
 
 TEST_SUITE_END();

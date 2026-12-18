@@ -404,9 +404,10 @@ USTATUS pspParseISHDirectory(ParserContext & context, const UByteArray & amdImag
 USTATUS pspParseComboEntries(ParserContext & context, const UByteArray & amdImage, const UINT32 offset,
                              const UINT32 headerSize, const UINT32 numEntries, const UModelIndex & parent,
                              const bool probe = false);
+// The first table is the level 1 one that leads to this directory, if it is a level 2 one
 USTATUS pspParseBIOSEntries(ParserContext & context, const UByteArray & amdImage, const UINT32 offset,
                             const UINT32 headerSize, const UINT32 numEntries, const UModelIndex & parent,
-                            const bool probe = false);
+                            const UModelIndex & firstTable, const bool probe);
 USTATUS pspParsePSPEntries(ParserContext & context, const UByteArray & amdImage, const UINT32 offset,
                            const UINT32 headerSize, const UINT32 numEntries, const UModelIndex & parent,
                            const bool probe = false);

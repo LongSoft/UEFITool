@@ -6,7 +6,7 @@ and those sign the files that the directories list.
 - **Code:** `amd_psp_signature.h` has the structures of keys and key stores, `amd_psp_signature.cpp` verifies the
   signatures, `amd_psp_signature_tests.cpp` has the tests.
 - **Items:** none of its own. The results are in the info of the `PspFile` items, and recorded there as
-  `PspKeySignature` and `PspSignature`.
+  `PspKeySignature`, `PspSignature` and `PspBiosSignature`.
 
 ## Layout
 
@@ -41,6 +41,18 @@ All signatures are RSASSA-PSS. The size of the signing key decides the hash: SHA
   size aligned to 16 bytes. The signature covers the header and the unpacked data, and lies behind the stream.
 - **A signed file in a compressed one:** the header has no size of the zlib stream. The stream holds a whole file
   with a header and a signature of its own.
+
+## The signature of the BIOS
+
+A BIOS directory can list the key (type 05h) and the signature (type 07h) of the BIOS binary it lists as the one to
+start (type 62h with the reset flag). The signature has its lowest byte first and covers, one behind the other:
+
+- the BIOS binary, unpacked if it is compressed;
+- the table of the level 1 directory, if it leads to this one;
+- the table of the directory itself.
+
+A signature of only FFh or only zeros is not set. The entries of types 05h to 07h in PSP directories are an older
+kind. What the signature covers there isn't known, so nothing is said about it.
 
 ## Decisions
 

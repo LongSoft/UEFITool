@@ -126,7 +126,8 @@ enum : UINT8 {
     InsydeCapsuleHash = 39,
     CseBootPolicyHash = 40,
     PspSignature = 41,
-    PspKeySignature = 42
+    PspKeySignature = 42,
+    PspBiosSignature = 43
 };
 }
 

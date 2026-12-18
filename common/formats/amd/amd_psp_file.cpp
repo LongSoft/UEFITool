@@ -106,6 +106,16 @@ static UINT32 pspFileParts(const ByteReader & reader, const UINT32 offset, const
     return end <= size ? (UINT32)end : 0;
 }
 
+UINT32 compressedBiosSize(const ByteReader & reader, const UINT32 offset, const UINT32 unpackedSize)
+{
+    AMD_COMPRESSED_BIOS_HEADER header;
+    if (unpackedSize < sizeof(header) || !reader.read(offset, header))
+        return unpackedSize;
+    if (header.CompressedSize == 0 || header.CompressedSize > unpackedSize - sizeof(header))
+        return unpackedSize;
+    return (UINT32)sizeof(header) + header.CompressedSize;
+}
+
 USTATUS decompressBios(const UByteArray & fileImage, UByteArray & decompressed)
 {
     if ((UINT64)fileImage.size() < sizeof(AMD_COMPRESSED_BIOS_HEADER))
@@ -239,16 +249,9 @@ static ItemInfo listedFileInfo(const PSP_FILE_SPEC & ref, const FileSpecDifferen
 // the header of a compressed BIOS binary, whose entry states the uncompressed size
 static UINT32 listedFileSize(const ByteReader & reader, const PSP_FILE_SPEC & f)
 {
-    const bool hasHeader = f.size >= AMD_PSP_FILE_HEADER_SIZE && reader.fits(f.offset, AMD_PSP_FILE_HEADER_SIZE);
-    if (f.type == AMD_BIOS_BIN && f.comp) {
-        UINT32 dataSize = 0;
-        if (hasHeader)
-            (void)reader.read((UINT64)f.offset + offsetof(AMD_COMPRESSED_BIOS_HEADER, CompressedSize), dataSize);
-        if (dataSize > 0 && dataSize <= f.size - AMD_PSP_FILE_HEADER_SIZE)
-            return AMD_PSP_FILE_HEADER_SIZE + dataSize;
-        return f.size;
-    }
-    if (!hasHeader)
+    if (f.type == AMD_BIOS_BIN && f.comp)
+        return compressedBiosSize(reader, f.offset, f.size);
+    if (f.size < AMD_PSP_FILE_HEADER_SIZE || !reader.fits(f.offset, AMD_PSP_FILE_HEADER_SIZE))
         return f.size;
     std::vector<AMD_PSP_FILE_PART> parts;
     const UINT32 partsEnd = pspFileParts(reader, f.offset, f.size, parts);
