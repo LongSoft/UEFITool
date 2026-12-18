@@ -541,6 +541,9 @@ static void verifyBiosSignature(ParserContext & context, const AMD_SIGNED_BIOS &
 
 void verifyPspSignatures(ParserContext & context)
 {
+    // UEFIFind's default mode only looks for volumes in such an image, and the many files take long to verify
+    if (!context.nonPiParsing)
+        return;
     const std::vector<AMD_SIGNED_BIOS> & signedBioses = context.imageState.amd.signedBioses;
     for (size_t i = 0; i < signedBioses.size() && i < MAX_VERIFIED_BIOSES; i++)
         verifyBiosSignature(context, signedBioses[i]);

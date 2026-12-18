@@ -225,6 +225,19 @@ TEST_CASE("The keys of an AMD image are shown, and their signatures verified wit
           != std::string::npos);
 }
 
+TEST_CASE("The keys and signatures of an AMD image aren't verified when only volumes are looked for")
+{
+    const std::vector<std::string> files(1, pspKey('R', 'R', 0));
+    for (int parsed = 0; parsed < 2; parsed++) {
+        CAPTURE(parsed);
+        TreeModel model;
+        FfsParser parser(&model);
+        parser.setNonPiParsing(parsed != 0);
+        REQUIRE(parser.parse(toBytes(amdImageWithFiles(files))) == U_SUCCESS);
+        CHECK(str(parser.getSecurityInfo()).empty() == (parsed == 0));
+    }
+}
+
 TEST_CASE("The signatures of PSP files are verified over the bytes they were made of")
 {
     const std::string plain = plainFile();
