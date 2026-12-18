@@ -34,7 +34,9 @@ qmake on PATH, and Homebrew's qt@5. The fuzz build uses CC and CXX, Homebrew's L
   record  --set SET --backends B,B [--from-work DIR | NAMES... | --all]   record baselines (changed and new
                                            images, or all of a new backend's)
   ctest   [--only plain,qt,san] [--full]   run the CTest suites, leaving out the corpus tests the last check
-                                           proved and the sanitizer corpus tests; --full runs them all
+                                           proved and the sanitizer corpus tests; --full runs them all.
+                                           check, ctest and compare leave out what passed before on the same
+                                           sources and baselines, unless told --again
   time    [--set S] [--backend B] [--runs N]   time one backend over a set, N runs (use a quiet machine)
   audit   [--sets corpus,crafted] [--out DIR]  check info texts and messages in the qt and brute-force baselines;
                                            fails on labels not written as words
@@ -54,7 +56,7 @@ qmake on PATH, and Homebrew's qt@5. The fuzz build uses CC and CXX, Homebrew's L
                                            no baseline holds
   commit  MESSAGE [FILE...] [--move]       one finished change as one commit: format, lint, builds and unit
                                            tests first, and nothing is committed when one fails
-  land    [--base REF] [--compare REF] [--expect 'REGEX=>REPL']...
+  land    [--base REF] [--compare REF] [--expect 'REGEX=>REPL']... [--again]
                                            everything a branch has to pass before it lands; moves no branch.
                                            The rules go to the comparison in UEFIFind's mode
   mutate  FILE 'OLD=>NEW'... [--test NAME]   break new code in one place at a time; a unit test must notice
@@ -103,7 +105,7 @@ from concurrent.futures import ThreadPoolExecutor
 # no bytecode cache is left in the skill's folder
 sys.dont_write_bytecode = True
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-import buildstate, commits, coverage, distill, info_audit, lint, shape, snapread, steps  # noqa: E402
+import buildstate, commits, coverage, distill, info_audit, lint, passes, shape, snapread, steps  # noqa: E402
 
 HOME = os.path.expanduser('~')
 REPO = os.path.abspath(os.path.join(os.path.dirname(__file__), '..', '..', '..', '..'))
@@ -328,6 +330,28 @@ def require_current(backends, as_built=False, kinds=()):
                  % ','.join(k for k, _ in stale))
 
 
+def step_state(kinds, sets, *rest):
+    """What the result of a step depends on: the sources of the builds it runs, the images and baselines of the
+    sets, and the rest. None when it isn't known which sources a build was made from"""
+    sources = buildstate.common_sources(BUILDS, kinds)
+    if not sources:
+        return None
+    folders = [os.path.join(SETS[s][0], sub) for s in sorted(sets) for sub in ('images', 'snapshots')]
+    return passes.key(sources, passes.folder_state(folders), *rest)
+
+
+def passed_before(step, state, a):
+    """Why a step needn't run again, or None"""
+    when = None if state is None or getattr(a, 'again', False) else passes.when(BUILDS, step, state)
+    return when and 'passed before, %s, with the same sources and baselines (--again runs it)' % when
+
+
+def note_passed(step, state, state_now):
+    """A build or a baseline that changed while the step ran leaves unknown what it saw, so nothing is noted"""
+    if state is not None and state == state_now:
+        passes.note(BUILDS, step, state)
+
+
 def cmd_build(a):
     good = True
     for kind in (ALL_BUILDS if a.only == 'all' else a.only).split(','):
@@ -509,6 +533,15 @@ def cmd_check(a):
     pairs = check_pairs(','.join(s for s in a.sets.split(',') if chosen is None or s in chosen), a.backends)
     left_out = sorted(set('%s %s' % p for p in check_pairs(a.sets)) - set('%s %s' % p for p in pairs))
     require_current([run_backend(s, b) for s, b in pairs], a.as_built)
+    # Only a check of whole sets counts as one, and only it can be left out
+    sets = sorted(a.sets.split(','))
+    step, whole = 'check ' + ','.join(sets), chosen is None and not a.quick and not a.backends
+    state_now = lambda: step_state({BACKENDS[run_backend(s, b)][0] for s, b in pairs}, sets) if whole else None
+    state = state_now()
+    why = passed_before(step, state, a)
+    if why:
+        print('%s: %s' % (step, why))
+        return
     quick = quick_check_names() if a.quick and 'corpus' in a.sets.split(',') and chosen is None else None
     corpus_names = lambda set_name: chosen[set_name] if chosen else quick if set_name == 'corpus' else None
     # A model test the qt run of its set takes along doesn't run on its own
@@ -539,6 +572,8 @@ def cmd_check(a):
         print(line)
     differs = [r[2] for r in results if 'no result' in r[2] or work_names(
         os.path.join(a.work, '%s-%s' % (r[0], r[1])), ('changed', 'new', 'failed'))]
+    if not wrong and not differs:
+        note_passed(step, state, state_now())
     if wrong or (a.strict and differs):
         sys.exit(1)
 
@@ -616,6 +651,18 @@ def cmd_compare(a):
     commit that only moves or reshapes code: every image is compared, not only those showing what moved, because
     a shared function changed on the way shows up elsewhere"""
     require_current(['nonqt'], a.as_built)
+    built_from = buildstate.common_sources(BUILDS, ['plain'])
+    ref_sources = buildstate.source_hash_at(REPO, a.ref) if built_from else None
+    if built_from and built_from == ref_sources:
+        print('%s has the same sources as the plain build, nothing to compare' % a.ref)
+        return
+    whole = ref_sources and not a.filter and not getattr(a, 'holds', None)
+    state_now = lambda: step_state(['plain'], [a.set], ref_sources, list(a.expect)) if whole else None
+    state, step = state_now(), 'compare %s in modes %s' % (a.set, a.modes)
+    why = passed_before(step, state, a)
+    if why:
+        print('%s with %s: %s' % (step, a.ref, why))
+        return
     old, new = snapshot_tool_at(a.ref, a.jobs), os.path.join(BUILDS, 'plain', 'uefitool_snapshot')
     images = [i for i in set_images(a.set) if not a.filter or re.search(a.filter, os.path.basename(i))]
     if getattr(a, 'holds', None):
@@ -643,6 +690,7 @@ def cmd_compare(a):
             differs = True
     if differs:
         sys.exit(1)
+    note_passed(step, state, state_now())
 
 
 def stopped_message(func, *args, **kw):
@@ -660,7 +708,7 @@ def cmd_commit(a):
 def cmd_land(a):
     os.makedirs(BUILDS, exist_ok=True)
     stopped_message(steps.land, REPO, os.path.abspath(__file__), a.base, a.compare,
-                    os.path.join(BUILDS, 'land.log'), not a.no_wasm, a.expect)
+                    os.path.join(BUILDS, 'land.log'), not a.no_wasm, a.expect, a.again)
 
 
 def cmd_mutate(a):
@@ -1500,6 +1548,11 @@ def cmd_ctest(a):
     names = None
     good = True
     for kind in a.only.split(','):
+        step, state = 'ctest ' + kind, step_state([kind], SETS)
+        why = passed_before(step + ' --full', state, a) or (not full and passed_before(step, state, a))
+        if why:
+            print('%-6s %s' % (kind, why))
+            continue
         skip = {}
         for test, backends in sorted(CORPUS_TESTS.items()) if not full else []:
             build = BACKENDS[backends[0]][0]
@@ -1518,6 +1571,8 @@ def cmd_ctest(a):
         lines = [l for l in r.stdout.splitlines() if 'tests passed' in l or 'Failed' in l or '***' in l]
         print('%-6s %s' % (kind, ' | '.join(lines) or r.stdout[-300:]))
         good = good and r.returncode == 0
+        if r.returncode == 0:
+            note_passed(step + (' --full' if full else ''), state, step_state([kind], SETS))
         for test, why in sorted(skip.items()):
             print('       left out %s: %s' % (test, why))
     # The other suites run all the same, but a script that only reads the exit code has to see the failure
@@ -2151,6 +2206,7 @@ def cmd_analyze(a):
 def main():
     p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     sub = p.add_subparsers(dest='cmd', required=True)
+    again_help = 'run also what passed before on the same sources and baselines'
     s = sub.add_parser('build'); s.add_argument('--only', default='plain,qt,san', help='builds, or all')
     s.add_argument('--jobs', default=os.cpu_count() or 4)
     s.add_argument('--clean', action='store_true', help='compile everything again, to see all warnings')
@@ -2164,6 +2220,7 @@ def main():
     s.add_argument('--filter', metavar='REGEX', help='only the images whose names match')
     s.add_argument('--holds', metavar='REGEX', help='only the images whose qt baseline has a line like this')
     s.add_argument('--strict', action='store_true', help='fail when any image changed, is new or failed')
+    s.add_argument('--again', action='store_true', help=again_help)
     s.add_argument('--as-built', action='store_true', help='also with a build of other sources')
     s = sub.add_parser('snapshot-at'); s.add_argument('source'); s.add_argument('names', nargs='*')
     s.add_argument('--set', default='corpus', choices=sorted(SETS)); s.add_argument('--filter')
@@ -2174,6 +2231,7 @@ def main():
     s.add_argument('--expect', action='append', default=[], metavar="'REGEX=>REPLACEMENT'")
     s.add_argument('--set', default='corpus', choices=sorted(SETS)); s.add_argument('--filter')
     s.add_argument('--holds', metavar='REGEX', help='only the images whose qt baseline has a line REGEX matches')
+    s.add_argument('--again', action='store_true', help=again_help)
     s.add_argument('--work', default=os.path.join(BUILDS, 'check-work'))
     s.add_argument('--jobs', type=int, default=os.cpu_count()); s.add_argument('--show', type=int, default=10)
     s.add_argument('--as-built', action='store_true', help='also with a build of other sources')
@@ -2183,6 +2241,7 @@ def main():
     s = sub.add_parser('land'); s.add_argument('--base', default='main', help='what the branch grew from')
     s.add_argument('--compare', metavar='REF', help='also compare the mode of UEFIFind with the parser at REF')
     s.add_argument('--no-wasm', action='store_true', help='leave out the WebAssembly unit tests')
+    s.add_argument('--again', action='store_true', help=again_help)
     s.add_argument('--expect', action='append', default=[], metavar='REGEX=>REPL',
                    help='a rule for the comparison in UEFIFind\'s mode, for a reviewed change to it')
     s = sub.add_parser('mutate'); s.add_argument('file'); s.add_argument('variants', nargs='+', metavar='OLD=>NEW')
@@ -2262,6 +2321,7 @@ def main():
     s.add_argument('--full', action='store_true', help='every corpus test too, the sanitizer ones included: '
                    'before a branch lands')
     s.add_argument('--work', default=os.path.join(BUILDS, 'check-work'), help="the check's work dirs")
+    s.add_argument('--again', action='store_true', help=again_help)
     s = sub.add_parser('unit'); s.add_argument('--only', default='plain')
     s.add_argument('--as-built', action='store_true', help='run the tests as built, without building first')
     s.add_argument('args', nargs='*', help='doctest options, such as -tc="name*"')

@@ -136,12 +136,22 @@ process that `snapread.scan` has, and use a thread pool for work that runs other
    lands on. Without `--base` they see only the last change, and a table changed over several commits can come out
    crooked.
 2. `harness.py land --base REF [--compare REF]` runs everything: the audit, all builds, the unit tests in
-   WebAssembly, the whole check, the complete suites with Qt 6, Qt 5 and the sanitizers, the tools and the
-   comparison in UEFIFind's mode. It moves no branch. After "BUILDS DONE" the sources may change again.
+   WebAssembly, the tools, the comparison in UEFIFind's mode, the whole check, and last the complete suites with
+   Qt 6, Qt 5 and the sanitizers. It moves no branch. After "BUILDS DONE" the sources may change again, but no
+   build may run and no baseline may be recorded before the end.
    Wait for its exit and its READY TO LAND line; never grep its log for "failed", as the WebAssembly line reads
    "0 failed". A FAILED comparison in UEFIFind's mode lists differences to review, as `compare` does; once
    they are reviewed and meant, `land --expect 'REGEX=>REPL'` gives that comparison the rules that prove them.
 3. Move the branch with a fast-forward, when the user said so.
+
+**What passed isn't run again:** `check` of whole sets, `ctest` and `compare` remember what they passed on
+(`passed.json` in the builds folder): the sources of their builds, and the images and baselines. The same step on
+the same ones says when it passed and ends. So a landing that stopped goes on where it was after a review, one
+right behind a check by hand repeats nothing, and one that only changes documents or skills takes minutes.
+- `--again` runs a step all the same: after a fix to a script that overlooked failures, with a new compiler or
+  Qt, or when a result looks like chance.
+- When the comparison or the check finds something, the long suites don't start: the fix would need them again.
+- Land once per round of work, not once per commit.
 
 **Onto a new commit of the remote:** try every commit in memory first, with `git merge-tree --write-tree
 --merge-base=C^ NEW C`, which lists the conflicts and touches nothing. Then replay on a temporary branch and

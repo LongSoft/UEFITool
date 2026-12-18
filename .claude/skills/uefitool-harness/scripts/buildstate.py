@@ -32,6 +32,30 @@ def source_hash(repo):
     return total.hexdigest()
 
 
+def source_hash_at(repo, ref):
+    """The hash source_hash gives for a checkout of ref, or None when there is no such commit"""
+    r = subprocess.run(['git', '-C', repo, 'ls-tree', '-r', '-z', ref, '--'] + list(FOLDERS),
+                       stdout=subprocess.PIPE, stderr=subprocess.DEVNULL)
+    if r.returncode:
+        return None
+    blobs = {}
+    for entry in r.stdout.decode('utf-8', 'surrogateescape').split('\0'):
+        fields, _, name = entry.partition('\t')
+        if name and not name.endswith('.md'):
+            blobs[name] = fields.split()[2]
+    r = subprocess.run(['git', '-C', repo, 'cat-file', '--batch'], stdout=subprocess.PIPE, check=True,
+                       input=''.join(blobs[n] + '\n' for n in sorted(blobs)).encode())
+    total, at = hashlib.sha256(), 0
+    for name in sorted(blobs):
+        # Each object comes as a line with its hash, type and size, its bytes, and an end of line
+        start = r.stdout.index(b'\n', at) + 1
+        end = start + int(r.stdout[at:start].split()[2])
+        content = hashlib.sha256(r.stdout[start:end]).hexdigest()
+        total.update(('%s %s\n' % (content, name)).encode('utf-8', 'surrogateescape'))
+        at = end + 1
+    return total.hexdigest()
+
+
 def head(repo):
     r = subprocess.run(['git', '-C', repo, 'rev-parse', 'HEAD'], stdout=subprocess.PIPE, stderr=subprocess.DEVNULL)
     return r.stdout.decode().strip()
@@ -47,6 +71,18 @@ def forget(build):
     path = os.path.join(build, STAMP)
     if os.path.exists(path):
         os.remove(path)
+
+
+def common_sources(builds, kinds):
+    """The hash of the sources all these builds were made from, or None when it isn't known or not the same"""
+    found = set()
+    for kind in kinds:
+        try:
+            with open(os.path.join(builds, kind, STAMP)) as f:
+                found.add(json.load(f).get('sources'))
+        except (OSError, ValueError):
+            return None
+    return found.pop() if len(found) == 1 else None
 
 
 def problem(build, sources):

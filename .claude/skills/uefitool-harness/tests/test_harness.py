@@ -774,6 +774,133 @@ class FasterSuites(unittest.TestCase):
             os.rmdir(os.path.join(CORPUS, 'images'))
 
 
+class Passed(unittest.TestCase):
+    """check, ctest and compare leave out what passed before on the same sources, images and baselines"""
+    def setUp(self):
+        self.folder = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, self.folder)
+        for sub in ('images', os.path.join('snapshots', 'qt')):
+            os.makedirs(os.path.join(self.folder, sub))
+        self.put('images/a.bin', 'image')
+        self.put('snapshots/qt/a.bin.snap.gz', 'baseline')
+        names = 'BUILDS', 'SETS', 'CORPUS', 'run', 'check_one', 'missing_baselines', 'snapshot_tool_at'
+        saved = [getattr(harness, n) for n in names]
+        self.addCleanup(lambda: [setattr(harness, n, v) for n, v in zip(names, saved)])
+        harness.BUILDS, harness.CORPUS = self.folder, self.folder
+        harness.SETS = {'crafted': (self.folder, ['qt'])}
+        self.runs, self.result, self.code = [], 'check: same', 0
+        harness.missing_baselines = lambda: []
+        harness.run = lambda cmd, **kw: self.runs.append(cmd) or argparse.Namespace(
+            returncode=self.code, stdout='100% tests passed', stderr='')
+        harness.check_one = lambda s, b, work, jobs, names=None: self.runs.append(b) or (
+            s, b, self.result, [], [])
+        for kind in ('plain', 'qt', 'san'):
+            self.build(kind, 'first')
+
+    def put(self, path, text):
+        with open(os.path.join(self.folder, path), 'w') as f:
+            f.write(text)
+
+    def build(self, kind, sources):
+        os.makedirs(os.path.join(self.folder, kind), exist_ok=True)
+        harness.buildstate.write(os.path.join(self.folder, kind), sources, 'c')
+
+    def check(self, **kw):
+        a = dict(sets='crafted', backends=None, work=os.path.join(self.folder, 'work'), jobs=1, parallel=1, show=5,
+                 quick=False, names=None, filter=None, strict=True, holds=None, as_built=True, again=False)
+        a.update(kw)
+        del self.runs[:]
+        out = run_quietly(harness.cmd_check, argparse.Namespace(**a))
+        return len(self.runs), out
+
+    def ctest(self, only='qt', full=True, again=False):
+        del self.runs[:]
+        out = run_quietly(harness.cmd_ctest, argparse.Namespace(
+            only=only, no_build=True, full=full, again=again, work=os.path.join(self.folder, 'work')))
+        return len(self.runs), out
+
+    def test_a_check_that_passed_is_not_repeated_until_something_it_read_changes(self):
+        self.assertEqual(self.check()[0], 1)
+        ran, out = self.check()
+        self.assertEqual(ran, 0)
+        self.assertIn('passed before', out)
+        self.assertIn('--again', out)
+        self.assertEqual(self.check(again=True)[0], 1)
+        for change in (lambda: self.put('snapshots/qt/a.bin.snap.gz', 'BASELINE'),
+                       lambda: self.put('images/b.bin', 'a new image'), lambda: self.build('qt', 'second')):
+            change()
+            self.assertEqual(self.check()[0], 1)
+            self.assertEqual(self.check()[0], 0)
+        # Going back to sources that passed needs no new run either
+        self.build('qt', 'first')
+        self.assertEqual(self.check()[0], 0)
+
+    def test_a_check_that_found_something_or_saw_only_a_part_passes_nothing(self):
+        self.result = 'no result'
+        with self.assertRaises(SystemExit):
+            self.check()
+        self.result = 'check: same'
+        for part in (dict(filter='a'), dict(names=['a.bin']), dict(backends='qt')):
+            self.assertEqual(self.check(**part)[0], 1)
+        self.assertEqual(self.check()[0], 1)
+        # A part that is asked for runs, whatever passed
+        self.assertEqual(self.check(filter='a')[0], 1)
+
+    def test_nothing_is_remembered_for_a_build_of_unknown_sources(self):
+        harness.buildstate.forget(os.path.join(self.folder, 'qt'))
+        self.assertEqual([self.check()[0], self.check()[0]], [1, 1])
+
+    def test_a_suite_is_remembered_by_itself(self):
+        self.code = 8
+        with self.assertRaises(SystemExit):
+            self.ctest('san')
+        self.code = 0
+        self.assertEqual(self.ctest('qt')[0], 1)
+        ran, out = self.ctest('qt,san')
+        self.assertEqual(ran, 1)
+        self.assertIn('qt     passed before', out)
+        self.assertEqual(self.ctest('qt,san')[0], 0)
+        self.assertEqual(self.ctest('qt,san', again=True)[0], 2)
+
+    def test_a_full_run_stands_for_a_short_one_but_not_the_other_way_round(self):
+        self.assertEqual(self.ctest('san', full=False)[0], 1)
+        self.assertEqual(self.ctest('san', full=False)[0], 0)
+        self.assertEqual(self.ctest('san', full=True)[0], 1)
+        self.assertEqual(self.ctest('san', full=False)[0], 0)
+        self.build('san', 'second')
+        self.assertEqual(self.ctest('san', full=True)[0], 1)
+        self.assertEqual(self.ctest('san', full=False)[0], 0)
+
+    def test_a_build_that_changed_during_the_run_passes_nothing(self):
+        harness.run = lambda cmd, **kw: self.build('qt', 'third') or self.runs.append(cmd) or argparse.Namespace(
+            returncode=0, stdout='', stderr='')
+        self.ctest('qt')
+        self.build('qt', 'first')
+        self.assertEqual(self.ctest('qt')[0], 1)
+
+    def compare(self, ref, expect=()):
+        a = argparse.Namespace(ref=ref, set='crafted', filter=None, jobs=1, show=5, modes='find', expect=expect,
+                               as_built=True, again=False, work=os.path.join(self.folder, 'work'))
+        return run_quietly(harness.cmd_compare, a)
+
+    def test_a_comparison_is_remembered_for_the_sources_at_both_ends_and_the_rules(self):
+        saved = harness.buildstate.source_hash_at, harness.compared_output
+        self.addCleanup(lambda: [setattr(harness.buildstate, 'source_hash_at', saved[0]),
+                                 setattr(harness, 'compared_output', saved[1])])
+        sources = {'old': 'zero', 'older': 'minus', 'HEAD': 'first'}
+        harness.buildstate.source_hash_at = lambda repo, ref: sources[ref]
+        harness.snapshot_tool_at = lambda ref, jobs: ref
+        harness.compared_output = lambda job: None
+        self.assertIn('1 images, 0 changed', self.compare('old'))
+        self.assertIn('passed before', self.compare('old'))
+        self.assertIn('1 images, 0 changed', self.compare('older'))
+        self.assertIn('1 images, 0 changed', self.compare('old', ['a=>b']))
+        # The build has the sources of the commit it is compared with
+        out = self.compare('HEAD')
+        self.assertIn('same sources', out)
+        self.assertNotIn('changed', out)
+
+
 class Timing(unittest.TestCase):
     def test_measure_reads_the_childs_own_time_memory_and_exit_code(self):
         seconds, peak, code = harness.measure([sys.executable, '-I', '-c', 'x = bytearray(64 << 20); exit(3)'])

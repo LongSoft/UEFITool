@@ -69,6 +69,25 @@ class BuildState(Repository):
         os.rename(os.path.join(self.repo, 'common/three.cpp'), os.path.join(self.repo, 'common/four.cpp'))
         self.assertNotIn(buildstate.source_hash(self.repo), (before, added))
 
+    def test_a_commit_has_the_hash_its_checkout_had(self):
+        first, commit = buildstate.source_hash(self.repo), buildstate.head(self.repo)
+        self.write('common/one.cpp', 'int one = 7;\n')
+        self.write('tests/new test.cpp', 'int three;\n')
+        self.git('add', '-A')
+        self.git('commit', '-q', '-m', 'Second')
+        self.assertEqual(buildstate.source_hash_at(self.repo, commit), first)
+        self.assertEqual(buildstate.source_hash_at(self.repo, 'HEAD'), buildstate.source_hash(self.repo))
+        self.assertNotEqual(buildstate.source_hash_at(self.repo, 'HEAD'), first)
+        self.assertIsNone(buildstate.source_hash_at(self.repo, 'nowhere'))
+
+    def test_builds_have_common_sources_only_when_all_were_made_from_the_same(self):
+        for kind, sources in (('plain', 'a'), ('qt', 'a'), ('san', 'b')):
+            os.makedirs(os.path.join(self.folder, kind))
+            buildstate.write(os.path.join(self.folder, kind), sources, 'c')
+        self.assertEqual(buildstate.common_sources(self.folder, ['plain', 'qt']), 'a')
+        self.assertIsNone(buildstate.common_sources(self.folder, ['plain', 'san']))
+        self.assertIsNone(buildstate.common_sources(self.folder, ['plain', 'root']))
+
 
 class Commit(Repository):
     def setUp(self):
@@ -145,16 +164,18 @@ class Commit(Repository):
 
 
 class Land(Repository):
-    def land(self, failing=None):
-        calls = []
+    def land(self, failing=None, again=False):
+        calls, self.commands = [], []
 
         def step(harness, *args):
             calls.append(args[0])
+            self.commands.append(args)
             return (1, 'changed 3') if args[0] == failing else (0, 'fine')
         saved, steps.harness_step = steps.harness_step, step
         try:
             with contextlib.redirect_stdout(io.StringIO()) as out:
-                steps.land(self.repo, 'harness.py', 'HEAD', 'HEAD', os.path.join(self.folder, 'land.log'))
+                steps.land(self.repo, 'harness.py', 'HEAD', 'HEAD', os.path.join(self.folder, 'land.log'),
+                           again=again)
         finally:
             steps.harness_step = saved
             self.calls, self.out = calls, out.getvalue()
@@ -162,13 +183,12 @@ class Land(Repository):
     def test_all_steps_run_and_the_sources_are_free_after_the_builds(self):
         self.land()
         self.assertIn('READY TO LAND', self.out)
-        self.assertEqual(self.calls, ['format', 'lint', 'audit', 'selftest', 'build', 'unit', 'check', 'ctest',
-                                      'ctest', 'cli', 'compare'])
+        self.assertEqual(self.calls, ['format', 'lint', 'audit', 'selftest', 'build', 'unit', 'cli', 'compare',
+                                      'check', 'ctest', 'ctest'])
         self.assertLess(self.out.index('unit --only wasm'), self.out.index('BUILDS DONE'))
 
     def test_the_build_with_the_classes_of_a_big_endian_host_is_built_and_its_suites_run_in_full(self):
-        reading, running = steps.landing_steps('harness.py', 'main', None)
-        names = [name for name, _ in reading + running]
+        names = [name for group in steps.landing_steps('harness.py', 'main', None) for name, _ in group]
         built = next(n for n in names if n.startswith('build '))
         self.assertIn('lebytes', built.split()[-1].split(','))
         full = next(n for n in names if n.startswith('ctest ') and '--full' in n)
@@ -176,14 +196,22 @@ class Land(Repository):
         self.assertIn('lebytes', steps.TEST_BUILDS.split(','))
 
     def test_rules_go_to_the_comparison_in_find_mode(self):
-        _, running = steps.landing_steps('harness.py', 'main', 'main', ['a b=>c'])
-        self.assertIn('compare main --as-built --modes find --expect a b=>c', [name for name, _ in running])
+        _, images, _ = steps.landing_steps('harness.py', 'main', 'main', ['a b=>c'])
+        self.assertIn('compare main --as-built --modes find --expect a b=>c', [name for name, _ in images])
 
-    def test_a_changed_image_keeps_the_branch_from_landing_but_the_rest_still_runs(self):
-        with self.assertRaises(steps.Stopped):
-            self.land('check')
-        self.assertEqual(self.calls[-1], 'compare')
-        self.assertNotIn('READY', self.out)
+    def test_a_changed_image_shows_in_both_comparisons_but_the_long_suites_wait_for_the_fix(self):
+        for failing in ('compare', 'check'):
+            with self.assertRaises(steps.Stopped):
+                self.land(failing)
+            self.assertEqual(self.calls[-2:], ['compare', 'check'])
+            self.assertNotIn('READY', self.out)
+
+    def test_steps_that_remember_what_passed_are_told_to_run_again(self):
+        self.land(again=True)
+        told = {args[0] for args in self.commands if '--again' in args}
+        self.assertEqual(told, {'compare', 'check', 'ctest'})
+        self.land()
+        self.assertFalse([args for args in self.commands if '--again' in args])
 
     def test_a_failed_build_or_a_changed_tree_ends_it(self):
         with self.assertRaises(steps.Stopped):
