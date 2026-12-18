@@ -407,27 +407,85 @@ jobs:
           QT_QPA_PLATFORM: offscreen
         run: ctest --test-dir build-tests-qt5 --output-on-failure
 
-  build_test_linux_big_endian:
-    name: Big-endian unit tests (s390x, GCC cross, QEMU user mode)
+  build_release_linux_s390x:
+    name: Release build and big-endian unit tests (Linux s390x, GCC cross, QEMU user mode, shared Qt 6)
     runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    env:
+      CROSS: >-
+        -DCMAKE_SYSTEM_NAME=Linux -DCMAKE_SYSTEM_PROCESSOR=s390x
+        -DCMAKE_C_COMPILER=s390x-linux-gnu-gcc -DCMAKE_CXX_COMPILER=s390x-linux-gnu-g++
+      EMULATOR: -DCMAKE_CROSSCOMPILING_EMULATOR=qemu-s390x;-L;/usr/s390x-linux-gnu
+      QT_QPA_PLATFORM: offscreen
     steps:
       - uses: actions/checkout@v6
-      - name: Get the cross compiler and QEMU
+      # Ubuntu keeps the packages for s390x on a server of their own, the runner's servers have none
+      - name: Get the cross compiler, QEMU and Qt for s390x
         run: |
+          sudo sed -i '/^Types:/a Architectures: amd64' /etc/apt/sources.list.d/ubuntu.sources
+          sudo tee /etc/apt/sources.list.d/ubuntu-s390x.sources <<'END'
+          Types: deb
+          Architectures: s390x
+          URIs: http://ports.ubuntu.com/ubuntu-ports/
+          Suites: noble noble-updates noble-security
+          Components: main universe
+          Signed-By: /usr/share/keyrings/ubuntu-archive-keyring.gpg
+          END
+          sudo dpkg --add-architecture s390x
           sudo apt update
-          sudo apt-get install -qq g++-s390x-linux-gnu qemu-user
+          sudo apt-get install -qq --no-install-recommends \
+            g++-s390x-linux-gnu qemu-user zip qt6-base-dev:s390x qt6-base-dev-tools
+      # The command line tools are static, so they run on any distribution, however old its C library is
+      - name: Build everything
+        run: |
+          for tool in UEFIExtract UEFIFind; do
+            cmake -S $tool -B build/$tool $CROSS -DCMAKE_EXE_LINKER_FLAGS=-static
+            cmake --build build/$tool --parallel 4
+          done
+          cmake -S UEFITool -B build/UEFITool $CROSS
+          cmake --build build/UEFITool --parallel 4
+      # The GUI has no option that ends it, so it has to be still running when the time is up
+      - name: Check that the programs are big-endian and start
+        run: |
+          file build/UEFIExtract/uefiextract | grep 'MSB.*S/390.*statically linked'
+          file build/UEFIFind/uefifind | grep 'MSB.*S/390.*statically linked'
+          file build/UEFITool/uefitool | grep 'MSB.*S/390'
+          qemu-s390x build/UEFIExtract/uefiextract --version
+          qemu-s390x build/UEFIFind/uefifind --version
+          timeout 20 qemu-s390x -L /usr/s390x-linux-gnu build/UEFITool/uefitool || test $? -eq 124
       - name: Configure unit tests
-        run: >
-          cmake -S tests -B build-s390x
-          -DCMAKE_SYSTEM_NAME=Linux -DCMAKE_SYSTEM_PROCESSOR=s390x
-          -DCMAKE_C_COMPILER=s390x-linux-gnu-gcc -DCMAKE_CXX_COMPILER=s390x-linux-gnu-g++
-          "-DCMAKE_CROSSCOMPILING_EMULATOR=qemu-s390x;-L;/usr/s390x-linux-gnu"
+        run: cmake -S tests -B build-tests $CROSS "$EMULATOR"
       - name: Build unit tests
-        run: cmake --build build-s390x --parallel 4
-      - name: Check that the tests are big-endian programs
-        run: file build-s390x/uefitool_unit_tests | grep 'MSB.*S/390'
+        run: cmake --build build-tests --parallel 4
       - name: Run unit tests
-        run: ctest --test-dir build-s390x --output-on-failure
+        run: ctest --test-dir build-tests --output-on-failure
+      - name: Configure unit tests (Qt 6)
+        run: cmake -S tests -B build-tests-qt -DUEFITOOL_TESTS_USE_QT=ON $CROSS "$EMULATOR"
+      - name: Build unit tests (Qt 6)
+        run: cmake --build build-tests-qt --parallel 4
+      - name: Run unit tests (Qt 6)
+        run: ctest --test-dir build-tests-qt --output-on-failure
+      - name: Archive everything
+        run: |
+          mkdir -p dist
+          UEFITOOL_VER=$(cat version.h | grep PROGRAM_VERSION | cut -d'"' -f2)
+          zip -qryj dist/UEFIExtract_${UEFITOOL_VER}_s390x_linux.zip build/UEFIExtract/uefiextract LICENSE.md THIRD-PARTY-LICENSES.txt
+          zip -qryj dist/UEFIFind_${UEFITOOL_VER}_s390x_linux.zip build/UEFIFind/uefifind LICENSE.md THIRD-PARTY-LICENSES.txt
+          zip -qryj dist/UEFITool_${UEFITOOL_VER}_s390x_linux.zip build/UEFITool/uefitool LICENSE.md THIRD-PARTY-LICENSES.txt
+      - name: Upload to artifacts
+        uses: actions/upload-artifact@v6
+        with:
+          name: Linux s390x builds
+          path: dist/*.zip
+      - name: Upload to releases
+        if: github.event_name == 'release'
+        uses: svenstaro/upload-release-action@v2
+        with:
+          repo_token: ${{ secrets.GITHUB_TOKEN }}
+          file: dist/*.zip
+          tag: ${{ github.ref }}
+          file_glob: true
 
   build_test_windows_mingw:
     name: MinGW compiler test (shared Qt 6.5.0)
