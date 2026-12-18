@@ -274,21 +274,27 @@
     <property name="title">
      <string>&amp;File</string>
     </property>
+    <widget class="QMenu" name="menuDatabases">
+     <property name="title">
+      <string>&amp;Databases</string>
+     </property>
+     <addaction name="actionLoadGuidDatabase"/>
+     <addaction name="actionLoadDefaultGuidDatabase"/>
+     <addaction name="actionUnloadGuidDatabase"/>
+     <addaction name="actionExportDiscoveredGuids"/>
+     <addaction name="separator"/>
+     <addaction name="actionLoadKeyDatabase"/>
+     <addaction name="actionLoadDefaultKeyDatabase"/>
+     <addaction name="actionUnloadKeyDatabase"/>
+     <addaction name="actionExportDiscoveredKeys"/>
+    </widget>
     <addaction name="actionOpenImageFile"/>
     <addaction name="actionOpenImageFileInNewWindow"/>
     <addaction name="actionSaveImageFile"/>
     <addaction name="separator"/>
     <addaction name="actionGenerateReport"/>
     <addaction name="separator"/>
-    <addaction name="actionLoadGuidDatabase"/>
-    <addaction name="actionLoadDefaultGuidDatabase"/>
-    <addaction name="actionUnloadGuidDatabase"/>
-    <addaction name="actionExportDiscoveredGuids"/>
-    <addaction name="separator"/>
-    <addaction name="actionLoadKeyDatabase"/>
-    <addaction name="actionLoadDefaultKeyDatabase"/>
-    <addaction name="actionUnloadKeyDatabase"/>
-    <addaction name="actionExportDiscoveredKeys"/>
+    <addaction name="menuDatabases"/>
     <addaction name="separator"/>
     <addaction name="actionClearRecentlyOpenedFilesList"/>
     <addaction name="separator"/>
