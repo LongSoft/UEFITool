@@ -386,7 +386,7 @@ jobs:
 
 # Build Tests
   build_test_linux_meson:
-    name: Meson build system test (shared Qt 5)
+    name: Meson build system test and unit tests with Qt 5 (Linux x64)
     runs-on: ubuntu-22.04
     steps:
       - uses: actions/checkout@v6
@@ -398,6 +398,14 @@ jobs:
         run: mkdir build-meson && meson ./build-meson
       - name: Build everything
         run: ninja -C build-meson
+      - name: Configure unit tests (Qt 5)
+        run: cmake -S tests -B build-tests-qt5 -DUEFITOOL_TESTS_USE_QT=ON -DUEFITOOL_TESTS_QT_MAJOR=5
+      - name: Build unit tests (Qt 5)
+        run: cmake --build build-tests-qt5 --parallel 4
+      - name: Run unit tests (Qt 5)
+        env:
+          QT_QPA_PLATFORM: offscreen
+        run: ctest --test-dir build-tests-qt5 --output-on-failure
 
   build_test_linux_big_endian:
     name: Big-endian unit tests (s390x, GCC cross, QEMU user mode)
