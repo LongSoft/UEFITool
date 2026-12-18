@@ -14,10 +14,12 @@
 
 #include "coreboot_cbfs.h"
 
+#include <algorithm>
 #include <string>
 #include <vector>
 
 #include "../../bytereader.h"
+#include "../../compression/lz4.h"
 #include "../../crypto/sha2.h"
 #include "../../iteminfo.h"
 #include "../../parsercontext.h"
@@ -177,17 +179,20 @@ static void addStageInfo(const UINT64 loadAddress, const UINT64 entryPoint, cons
 
 namespace {
 
+struct CbfsCompression {
+    CbfsCompression() : algorithm(CBFS_COMPRESSION_NONE), unpackedSize(0) { }
+    CbfsCompression(const UINT32 packedWith, const UINT32 size) : algorithm(packedWith), unpackedSize(size) { }
+
+    UINT32 algorithm;
+    UINT32 unpackedSize; // In a payload and an old stage, where the memory for it can be larger, the size of that
+};
+
 // What the attributes of a file say that its item needs after it was made
 struct CbfsAttributes {
-    CbfsAttributes()
-        : compression(CBFS_COMPRESSION_NONE),
-          hashOffset(0),
-          hashSize(0),
-          hashResult(IntegrityResults::NotVerified)
-    { }
+    CbfsAttributes() : hashOffset(0), hashSize(0), hashResult(IntegrityResults::NotVerified) { }
 
     ItemInfo info;
-    UINT32 compression;
+    CbfsCompression compression;
     UINT32 hashOffset; // Of the attribute, from the start of the header. Without a hash its size is 0
     UINT32 hashSize;
     UINT8 hashResult;
@@ -234,10 +239,11 @@ static CbfsAttributes readAttributes(const ByteReader & reader, const CbfsFile &
         CBFS_NUMBER_ATTRIBUTE number;
         CBFS_STAGE_ATTRIBUTE stage;
         if (tag == CBFS_ATTRIBUTE_COMPRESSION && size >= sizeof(compression) && reader.read(place, compression)) {
-            attributes.compression = bigEndian32(compression.Algorithm);
-            attributes.info.text("Compression algorithm", compressionName(attributes.compression));
-            if (attributes.compression != CBFS_COMPRESSION_NONE)
-                attributes.info.size("Uncompressed size", bigEndian32(compression.UnpackedSize));
+            const UINT32 algorithm = bigEndian32(compression.Algorithm);
+            attributes.compression = CbfsCompression(algorithm, bigEndian32(compression.UnpackedSize));
+            attributes.info.text("Compression algorithm", compressionName(algorithm));
+            if (algorithm != CBFS_COMPRESSION_NONE)
+                attributes.info.size("Uncompressed size", attributes.compression.unpackedSize);
         }
         else if (tag == CBFS_ATTRIBUTE_STAGE && size >= sizeof(stage) && reader.read(place, stage)) {
             const UINT64 loadAddress = bigEndian64(stage.LoadAddressHigh, stage.LoadAddressLow);
@@ -266,11 +272,11 @@ namespace {
 
 // What a stage or a payload holds in front of its code
 struct CbfsContents {
-    CbfsContents() : headerSize(0), compression(CBFS_COMPRESSION_NONE) { }
+    CbfsContents() : headerSize(0) { }
 
     ItemInfo info;
     UINT32 headerSize;
-    UINT32 compression;
+    CbfsCompression compression;
     std::vector<CBFS_PAYLOAD_SEGMENT> segments; // Those with data, in the order of it
 };
 
@@ -282,7 +288,7 @@ static void readOldStage(const ByteReader & reader, CbfsContents & contents)
     if (!reader.read(0, header) || header.DataSize != reader.size() - sizeof(header))
         return;
     contents.headerSize = sizeof(header);
-    contents.compression = header.Compression;
+    contents.compression = CbfsCompression(header.Compression, header.MemorySize);
     contents.info.text("Compression algorithm", compressionName(header.Compression));
     addStageInfo(header.LoadAddress, header.EntryPoint, header.MemorySize, contents.info);
 }
@@ -325,24 +331,42 @@ static CbfsContents readContents(const UINT32 type, const UByteArray & body)
     return contents;
 }
 
-// Searches the data of an item for known ones, and unpacks it first when it is packed with LZMA
-static void parseData(ParserContext & context, const UModelIndex & index, const UINT32 compression)
+// An LZMA stream gives the size it unpacks to, or 0 is returned when that is too large to be true. An LZ4 stream
+// gives none, so it may reach the size the file system has for it
+static UINT64 expectedSize(const UByteArray & stream, const CbfsCompression & compression)
 {
-    if (compression == CBFS_COMPRESSION_NONE)
+    if (compression.algorithm == CBFS_COMPRESSION_LZ4)
+        return std::min((UINT64)compression.unpackedSize, (UINT64)stream.size() * LZ4_MAX_RATIO);
+    UINT64 size = 0;
+    (void)ByteReader(stream).read(LZMA_UNPACKED_SIZE_OFFSET, size);
+    return size <= maxDecompressedSize(stream.size()) ? size : 0;
+}
+
+static bool unpackData(const UByteArray & stream, const UINT32 algorithm, const UINT64 maxSize,
+                       UByteArray & unpacked)
+{
+    if (algorithm == CBFS_COMPRESSION_LZ4)
+        return lz4Decompress(stream, (UINT32)maxSize, unpacked) && !unpacked.isEmpty();
+    UINT8 lzmaAlgorithm = COMPRESSION_ALGORITHM_UNKNOWN;
+    UINT32 dictionarySize = 0;
+    const USTATUS result = decompress(stream, EFI_CUSTOMIZED_COMPRESSION, lzmaAlgorithm, dictionarySize, unpacked);
+    return result == U_SUCCESS && !unpacked.isEmpty();
+}
+
+// Searches the data of an item for known ones, and unpacks it first
+static void parseData(ParserContext & context, const UModelIndex & index, const CbfsCompression & compression)
+{
+    if (compression.algorithm == CBFS_COMPRESSION_NONE)
         (void)parseRawArea(context, index);
-    if (compression != CBFS_COMPRESSION_LZMA)
+    if (compression.algorithm != CBFS_COMPRESSION_LZMA && compression.algorithm != CBFS_COMPRESSION_LZ4)
         return;
 
     const UByteArray stream = context.model->body(index);
-    UINT64 unpackedSize = 0;
-    const bool hasSize = ByteReader(stream).read(LZMA_UNPACKED_SIZE_OFFSET, unpackedSize);
-    if (hasSize && unpackedSize <= maxDecompressedSize(stream.size()) && !context.mayUnpack(index, unpackedSize))
+    const UINT64 size = expectedSize(stream, compression);
+    if (!context.mayUnpack(index, size))
         return;
-    UINT8 algorithm = COMPRESSION_ALGORITHM_UNKNOWN;
-    UINT32 dictionarySize = 0;
     UByteArray unpacked;
-    const USTATUS result = decompress(stream, EFI_CUSTOMIZED_COMPRESSION, algorithm, dictionarySize, unpacked);
-    if (result != U_SUCCESS || unpacked.isEmpty()) {
+    if (!unpackData(stream, compression.algorithm, size, unpacked)) {
         context.msgError(CbfsMessages::UnpackFailed, context.model->name(index) + UString(" can't be unpacked"),
                          index);
         return;
@@ -370,15 +394,15 @@ static void addSegments(ParserContext & context, const UByteArray & body, const 
         const UINT32 offset = bigEndian32(segment.DataOffset);
         const UINT32 size = bigEndian32(segment.DataSize);
         const UINT32 type = bigEndian32(segment.Type);
-        const UINT32 compression = bigEndian32(segment.Compression);
+        const CbfsCompression compression(bigEndian32(segment.Compression), bigEndian32(segment.MemorySize));
         if (offset > end)
             addPadding(model, bodyOffset + end, body.mid((int)end, (int)(offset - end)), file);
 
         ItemInfo info;
         info.hex("Segment type", type, 8);
-        info.text("Compression algorithm", compressionName(compression));
+        info.text("Compression algorithm", compressionName(compression.algorithm));
         info.hex("Load address", bigEndian64(segment.AddressHigh, segment.AddressLow), 8);
-        info.size("Memory size", bigEndian32(segment.MemorySize));
+        info.size("Memory size", compression.unpackedSize);
         const UModelIndex index =
             model->addItem(bodyOffset + offset, Types::CbfsPayloadSegment, segmentSubtype(type),
                            UString("CBFS payload segment"), UString(), info.toString(), UByteArray(),
@@ -396,9 +420,9 @@ static void addFile(ParserContext & context, const UByteArray & data, const Cbfs
     TreeModel* model = context.model;
     const UByteArray body = data.mid((int)(file.offset + file.headerSize), (int)file.dataSize);
     const CbfsAttributes attributes = readAttributes(ByteReader(data), file, body);
-    UINT32 compression = attributes.compression;
+    CbfsCompression compression = attributes.compression;
     CbfsContents contents;
-    if (compression == CBFS_COMPRESSION_NONE) {
+    if (compression.algorithm == CBFS_COMPRESSION_NONE) {
         contents = readContents(file.type, body);
         compression = contents.compression;
     }

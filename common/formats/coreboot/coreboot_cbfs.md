@@ -80,7 +80,7 @@ hash.
 | Number | Level | Message | Cause |
 |--------|-------|---------|-------|
 | CBFS-001 | error | Hash of the CBFS file is invalid | the data doesn't have the hash in the attribute |
-| CBFS-002 | error | ... can't be unpacked | damaged LZMA data of a file or of a segment of a payload |
+| CBFS-002 | error | ... can't be unpacked | damaged data of a file or of a segment of a payload |
 
 ## Decisions
 
@@ -92,7 +92,7 @@ hash.
 
 ## Not done yet
 
-- Data packed with LZ4 or Zstandard aren't unpacked.
+- Data packed with Zstandard aren't unpacked.
 - The master header isn't decoded.
 - In an AMD image the items of the PSP directories cut the file system into parts, as they lie in one of its files.
 

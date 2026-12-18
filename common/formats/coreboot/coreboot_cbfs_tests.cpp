@@ -82,7 +82,7 @@ TEST_CASE("The files of a CBFS are items with their names, types and attributes"
     const std::string stage =
         attribute(CBFS_ATTRIBUTE_STAGE, number(1) + number(0x2000) + number(0x10) + number(0x800));
     const std::string packed =
-        attribute(CBFS_ATTRIBUTE_COMPRESSION, number(CBFS_COMPRESSION_LZ4) + number(0x5000));
+        attribute(CBFS_ATTRIBUTE_COMPRESSION, number(CBFS_COMPRESSION_ZSTD) + number(0x5000));
     const std::string data = "data";
     const std::string files = aligned(cbfsFile(CBFS_FILE_RAW, "config", data, hashAttribute(data)))
         + aligned(cbfsFile(CBFS_FILE_STAGE, "fallback/stage", "code", stage), '\x5A') // Old data in the alignment
@@ -123,7 +123,7 @@ TEST_CASE("The files of a CBFS are items with their names, types and attributes"
                     "Memory size: 800h (2048)")
           != std::string::npos);
     CHECK(str(model.info(model.index(2, 0, index)))
-              .find("File type: 50h\nCompression algorithm: LZ4\nUncompressed size: 5000h (20480)")
+              .find("File type: 50h\nCompression algorithm: Zstandard\nUncompressed size: 5000h (20480)")
           != std::string::npos);
 
     const UModelIndex empty = model.index(3, 0, index);
@@ -196,7 +196,7 @@ TEST_CASE("Data in a CBFS file is searched for known items, unless it is packed"
 {
     const std::string update = microcodeUpdate(0x3D0, 0x400);
     const std::string packed =
-        attribute(CBFS_ATTRIBUTE_COMPRESSION, number(CBFS_COMPRESSION_LZ4) + number(0x5000));
+        attribute(CBFS_ATTRIBUTE_COMPRESSION, number(CBFS_COMPRESSION_ZSTD) + number(0x5000));
     const std::string files = aligned(cbfsFile(CBFS_FILE_MICROCODE, "microcode", update))
         + aligned(cbfsFile(CBFS_FILE_RAW, "packed", update, packed));
     const UByteArray image = imageWithControllerFirmware(files);
@@ -266,6 +266,33 @@ TEST_CASE("A packed CBFS file and the code of an old stage are unpacked and sear
     const UModelIndex cut = model.index(2, 0, index);
     CHECK_FALSE(model.compressed(cut));
     CHECK(str(model.info(cut)).find("Load address") == std::string::npos);
+}
+
+TEST_CASE("A CBFS file packed with LZ4 is unpacked up to the size its attribute gives")
+{
+    // A frame with one block that is stored
+    const std::string update = microcodeUpdate(0x3D0, 0x400);
+    std::string frame =
+        std::string("\x04\x22\x4D\x18\x60\x40\xC0", 7) + std::string(4, '\0') + update + std::string(4, '\0');
+    put(frame, 7, update.size() | 0x80000000, 4);
+    // A size no stream of this length can have doesn't count for what may be unpacked
+    const UINT32 sizes[] = { (UINT32)update.size(), 0xFFFFFFFF, (UINT32)update.size() - 1 };
+    for (size_t i = 0; i < sizeof(sizes) / sizeof(sizes[0]); i++) {
+        CAPTURE(i);
+        const std::string packed =
+            attribute(CBFS_ATTRIBUTE_COMPRESSION, number(CBFS_COMPRESSION_LZ4) + number(sizes[i]));
+        const UByteArray image = imageWithControllerFirmware(
+            aligned(cbfsFile(CBFS_FILE_MICROCODE, "microcode", frame, packed)) + std::string(0x8000, 'x'));
+        TreeModel model;
+        FfsParser parser(&model);
+        REQUIRE(parser.parse(image) == U_SUCCESS);
+        CHECK(ParserInvariants(&model).verify(image).empty());
+        const UModelIndex file = firstItem(model, Types::CbfsFile);
+        const bool fits = i < 2;
+        CHECK(model.compressed(file) == fits);
+        CHECK(firstItem(model, Types::IntelMicrocode, file).isValid() == fits);
+        CHECK(hasMessage(parser, "CBFS file can't be unpacked") == !fits);
+    }
 }
 
 TEST_CASE("The segments of a payload are items, and packed ones are unpacked")
