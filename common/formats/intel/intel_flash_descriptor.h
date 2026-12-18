@@ -304,7 +304,8 @@ USTATUS addIntelDescriptorInfo(ParserContext & context, const UByteArray & image
                                const IntelDescriptor & descriptor, const std::vector<IntelRegion> & regions,
                                const UINT32 regionSize, const UINT32 localOffset, const UModelIndex & imageIndex,
                                ItemInfo & info);
-// The descriptor, its two backup slots and the spare space of the 16 KB layout, as items of the region
+// The descriptor, its two backup slots and the spare space of the 16 KB layout, as items of the region, and the
+// record of what the descriptor's hash covers
 void addResilientDescriptorParts(ParserContext & context, const UByteArray & region,
                                  const UModelIndex & regionIndex);
 

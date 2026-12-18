@@ -658,9 +658,8 @@ static void addBackupCopy(ParserContext & context, ItemInfo & info, const UByteA
 }
 
 // The 16 KB layout hashes the descriptor with SHA-256, over its dwords byte-swapped and with the hash field set to
-// FFh, and stores the hash byte-reversed. A zero field means the descriptor isn't hashed
-static void addDescriptorHash(ParserContext & context, ItemInfo & info, const UByteArray & image,
-                              const UINT32 localOffset, const UModelIndex & imageIndex)
+// FFh, and stores the hash byte-reversed
+static UByteArray calculateDescriptorHash(const UByteArray & image)
 {
     // The index of a byte with this mask flipped is that of its mirror in the same dword
     const UINT32 byteInDword = sizeof(UINT32) - 1;
@@ -674,11 +673,24 @@ static void addDescriptorHash(ParserContext & context, ItemInfo & info, const UB
     UByteArray expectedHash(FLASH_DESCRIPTOR_HASH_SIZE, '\x00');
     for (UINT32 i = 0; i < FLASH_DESCRIPTOR_HASH_SIZE; i++)
         expectedHash[i] = (char)hash[FLASH_DESCRIPTOR_HASH_SIZE - 1 - i];
+    return expectedHash;
+}
+
+// A zero field means the descriptor isn't hashed
+static bool isDescriptorHashSet(const UByteArray & storedHash)
+{
+    return storedHash != UByteArray(FLASH_DESCRIPTOR_HASH_SIZE, '\x00');
+}
+
+static void addDescriptorHash(ParserContext & context, ItemInfo & info, const UByteArray & image,
+                              const UINT32 localOffset, const UModelIndex & imageIndex)
+{
     const UByteArray storedHash = image.mid(FLASH_DESCRIPTOR_HASH_OFFSET, FLASH_DESCRIPTOR_HASH_SIZE);
-    if (storedHash == UByteArray(FLASH_DESCRIPTOR_HASH_SIZE, '\x00')) {
+    if (!isDescriptorHashSet(storedHash)) {
         info.text("Descriptor hash", UString("not set"));
         return;
     }
+    const UByteArray expectedHash = calculateDescriptorHash(image);
     if (storedHash == expectedHash) {
         info.result("Descriptor hash", true);
         info.text("  Stored hash", UString(storedHash.toHex().constData()));
@@ -885,6 +897,16 @@ USTATUS addIntelDescriptorInfo(ParserContext & context, const UByteArray & image
 void addResilientDescriptorParts(ParserContext & context, const UByteArray & region,
                                  const UModelIndex & regionIndex)
 {
+    const UByteArray storedHash = region.mid(FLASH_DESCRIPTOR_HASH_OFFSET, FLASH_DESCRIPTOR_HASH_SIZE);
+    if (isDescriptorHashSet(storedHash)) {
+        const ItemProtection protection = { IntegrityMechanisms::DescriptorHash,
+                                            TCG_HASH_ALGORITHM_ID_SHA256,
+                                            integrityResultOf(storedHash == calculateDescriptorHash(region)),
+                                            { 0, FLASH_DESCRIPTOR_SIZE },
+                                            { FLASH_DESCRIPTOR_HASH_OFFSET, FLASH_DESCRIPTOR_HASH_SIZE } };
+        context.addOwnProtection(regionIndex, protection);
+    }
+
     // The 16 KB layout splits the region into the descriptor, its backup copy, a second backup slot and spare
     // space, 4 KB each
     const UINT8 partSubtypes[] = { Subtypes::MainFlashDescriptor, Subtypes::BackupFlashDescriptor,

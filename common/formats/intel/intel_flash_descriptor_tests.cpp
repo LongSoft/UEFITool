@@ -13,10 +13,12 @@
  */
 
 #include <string>
+#include <vector>
 
 #include "../../../tests/unit/image_helpers.h"
 #include "../../../tests/unit/unit_tests.h"
 #include "../../ffsparser.h"
+#include "../../parserinvariants.h"
 #include "../../treemodel.h"
 #include "../../types.h"
 #include "intel_flash_descriptor.h"
@@ -289,6 +291,49 @@ TEST_CASE("An erased master of a legacy descriptor shows as erased")
     const std::string info = regionInfo(bytes, parser, model);
     CHECK(info.find("\nBIOS: 0Bh 0Ah ME: erased\nGbE:  00h 00h") != std::string::npos);
     CHECK(info.find("\nBIOS access table:\n") != std::string::npos);
+}
+
+// The hash of the descriptor in the image below, calculated apart from the parser
+static const char* const TEST_DESCRIPTOR_HASH = "D537EE60BABF34F75C167C62B9921421A604AC3C2B4EDAEE556C3257E31BF7E2";
+
+TEST_CASE("The hash of a descriptor in the 16 KB layout covers the descriptor, and not its backup slots")
+{
+    std::vector<std::vector<UINT16>> regions;
+    regions.push_back(region(0, 0, 3));
+    regions.push_back(region(1, 4, 5));
+    const std::string valid = bytesOfHex(TEST_DESCRIPTOR_HASH);
+    const std::string notSet(FLASH_DESCRIPTOR_HASH_SIZE, '\0');
+    const struct {
+        const std::string & hash;
+        char spare; // A byte of the descriptor that no structure uses
+        const char* shown;
+        const char* recorded;
+    } cases[] = {
+        { valid, '\xFF', "\nDescriptor hash: valid\n", "SHA-256 hash valid 0h+1000h own 320h+20h\n" },
+        { valid, '\x5A', "\nDescriptor hash: invalid", "SHA-256 hash invalid 0h+1000h own 320h+20h\n" },
+        { notSet, '\xFF', "\nDescriptor hash: not set\n", "" },
+    };
+    for (size_t i = 0; i < sizeof(cases) / sizeof(cases[0]); i++) {
+        CAPTURE(i);
+        std::string descriptor = intelDescriptor(regions);
+        descriptor.replace(FLASH_DESCRIPTOR_HASH_OFFSET, FLASH_DESCRIPTOR_HASH_SIZE, cases[i].hash);
+        descriptor[0xD00] = cases[i].spare;
+        const std::string image = descriptor
+            + descriptor
+            + std::string(2 * FLASH_DESCRIPTOR_SIZE, '\xFF')
+            + ffsVolume(std::vector<std::string>(), 0x2000);
+        TreeModel model;
+        FfsParser parser(&model);
+        CHECK(regionInfo(image, parser, model).find(cases[i].shown) != std::string::npos);
+        const UModelIndex index = model.index(0, 0, model.index(0, 0));
+        CHECK(ownProtections(model, index) == cases[i].recorded);
+        const bool isSet = cases[i].recorded[0] != '\0';
+        const UINT8 ofDescriptor = isSet ? ItemCoverage::Full : ItemCoverage::None;
+        REQUIRE(model.rowCount(index) == 4);
+        CHECK(model.coverage(model.index(0, 0, index)) == ofDescriptor);
+        CHECK(model.coverage(model.index(1, 0, index)) == ItemCoverage::None);
+        CHECK(ParserInvariants(&model).verify(toBytes(image)).empty());
+    }
 }
 
 TEST_SUITE_END();

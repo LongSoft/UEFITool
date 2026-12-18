@@ -119,7 +119,8 @@ enum : UINT8 {
     ControllerSignature = 32,
     SlicSignature = 33,
     FasrSignature = 34,
-    SectionSignature = 35
+    SectionSignature = 35,
+    DescriptorHash = 36
 };
 }
 
