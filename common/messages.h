@@ -113,6 +113,7 @@ enum ImageMessage {
     TooManyRecords = MessageFormats::Image + 7,
     HashInDecompressedData = MessageFormats::Image + 8,
     VolumeNotCovered = MessageFormats::Image + 9,
+    UncoveredRoomForFile = MessageFormats::Image + 10,
 };
 }
 

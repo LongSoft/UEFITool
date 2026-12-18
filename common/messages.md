@@ -98,10 +98,16 @@ The GUI shows the level and the number, and a double click leads to the item.
 | IMG-007 | warning | Too many records for one item, the rest are left out and the item stays where it is |
 | IMG-008 | info | The ... hash is held in decompressed data, the bytes it covers are not recorded |
 | IMG-009 | warning | Volume with ... executables is not covered by any known hash or signature |
+| IMG-010 | warning | Volume has room for another executable at base ...h, ...h bytes not covered by any known hash or signature |
 
 IMG-009 comes only for images that have hashes or signatures over other volumes with executables. It counts the
 executables that the firmware runs itself, and leaves out copies of covered volumes. A check that UEFITool doesn't know can
 still cover the volume.
+
+IMG-010 is about the other volumes, those with covered executables. The firmware finds the files of a volume by their
+headers, one behind the other, up to the free space. So a file can be added where it looks for a header, if nothing covers the
+bytes there. The message names the first such place of a volume that has room for a small executable. Other free space is
+safe, because the firmware never looks there.
 
 ## RAW: data found by searching raw areas
 

@@ -381,6 +381,9 @@ void checkUnmappedProtectedRanges(ParserContext & context, const UModelIndex & i
 
 #define MAX_HASH_CHAIN 16 // Hashes of hashes, of which real images have a few
 
+// The size of the smallest files in firmware that hold an executable, with their headers
+#define SMALLEST_EXECUTABLE_FILE 0x8C
+
 // Ranges of image bytes by their start and end, in order, without any that meet or overlap
 typedef std::vector<std::pair<UINT64, UINT64>> ByteRanges;
 
@@ -675,7 +678,57 @@ static UString executablesText(const UINT32 count)
     return count == 1 ? UString("1 executable") : usprintf("%u executables", count);
 }
 
-void reportUncoveredVolumes(ParserContext & context)
+// The first uncovered bytes from a place on, up to the end of the volume
+static std::pair<UINT64, UINT64> firstUncovered(const ByteRanges & uncovered, const UINT64 place, const UINT64 end)
+{
+    const ByteRanges::const_iterator range = std::upper_bound(
+        uncovered.begin(), uncovered.end(), place,
+        [](const UINT64 value, const std::pair<UINT64, UINT64> & other) { return value < other.second; });
+    if (range == uncovered.end() || range->first >= end)
+        return std::make_pair(end, end);
+    return std::make_pair(std::max(place, range->first), std::min(end, range->second));
+}
+
+// The firmware goes from header to header, so it finds an added file only where it looks for the next header. That
+// is at each file, whose place the added one can take, and where the free space begins
+static void reportRoomForFile(ParserContext & context, const UModelIndex & volume, const ByteRanges & uncovered)
+{
+    const TreeModel* model = context.model;
+    const UINT64 end = (UINT64)model->base(volume) + model->fullSize(volume);
+    bool isAtEnd = false;
+    for (int i = 0; i < model->rowCount(volume) && !isAtEnd; i++) {
+        const UModelIndex item = model->index(i, 0, volume);
+        isAtEnd = model->type(item) == Types::FreeSpace;
+        if (!isAtEnd && model->type(item) != Types::File)
+            continue;
+        const UINT64 base = model->base(item);
+        const UINT64 headerSize = isAtEnd ? sizeof(EFI_FFS_FILE_HEADER) : (UINT64)model->headerSize(item);
+        const std::pair<UINT64, UINT64> room = firstUncovered(uncovered, base, end);
+        if (room.first >= base + headerSize || room.second - room.first < SMALLEST_EXECUTABLE_FILE)
+            continue;
+        context.msgWarning(ImageMessages::UncoveredRoomForFile,
+                           usprintf("Volume has room for another executable at base %Xh, ", (UINT32)base)
+                               + usprintf("%Xh bytes not covered by any known hash or signature",
+                                          (UINT32)(room.second - room.first)),
+                           item);
+        return;
+    }
+}
+
+// The bytes of the image that neither the records cover nor the hashes without one
+static ByteRanges uncoveredBytes(const ParserContext & context, const UModelIndex & root)
+{
+    std::vector<CoveredRange> ranges;
+    collectCoveredRanges(context.model, root, ranges);
+    ByteRanges covered = context.unrecordedRanges;
+    for (size_t i = 0; i < ranges.size(); i++)
+        covered.push_back(ranges[i].bytes);
+    const UINT64 start = context.model->base(root);
+    const UINT64 end = start + context.model->fullSize(root);
+    return without(ByteRanges(1, std::make_pair(start, end)), joined(covered));
+}
+
+void reportUncoveredVolumes(ParserContext & context, const UModelIndex & root)
 {
     const TreeModel* model = context.model;
     const std::vector<VolumeWithExecutables> volumes = volumesWithExecutables(context);
@@ -687,7 +740,10 @@ void reportUncoveredVolumes(ParserContext & context)
     // Without any, the firmware either has no hashes at all or none that the parser knows
     if (covered.empty())
         return;
+    const ByteRanges uncovered = uncoveredBytes(context, root);
     for (size_t i = 0; i < volumes.size(); i++) {
+        if (volumes[i].isCovered)
+            reportRoomForFile(context, volumes[i].volume, uncovered);
         if (volumes[i].isCovered || isCopyOfOne(model, volumes[i].volume, covered))
             continue;
         context.msgWarning(ImageMessages::VolumeNotCovered,

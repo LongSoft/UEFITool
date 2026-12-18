@@ -580,8 +580,122 @@ TEST_CASE("Volumes that are marked for removal aren't reported")
             model.setAction(area, Actions::Remove);
         findCoveredItems(&model, image);
         const size_t before = context.messageCount();
-        reportUncoveredVolumes(context);
+        reportUncoveredVolumes(context, image);
         CHECK(context.messageCount() - before == 1 - (size_t)removed);
     }
+}
+
+// A volume at 80h with a driver at 100h, an item at 200h, free space at 300h, and behind it a file that the
+// brute-force search found
+struct VolumeForRoom {
+    TreeModel model;
+    ParserContext context;
+    UModelIndex image;
+    UModelIndex table;
+    std::vector<UModelIndex> items;
+
+    VolumeForRoom(const UINT8 type, const UINT32 headerSize) : context(&model)
+    {
+        image = add(model, 0, 0x600, UModelIndex(), Types::Image);
+        table = add(model, 0, 0x80, image);
+        const UModelIndex volume = add(model, 0x80, 0x480, image, Types::Volume);
+        addItem(volume, 0x100, Types::File, sizeof(EFI_FFS_FILE_HEADER), 0x100);
+        addItem(volume, 0x200, type, headerSize, 0x100);
+        addItem(volume, 0x300, Types::FreeSpace, 0, 0x100);
+        addItem(volume, 0x400, Types::File, sizeof(EFI_FFS_FILE_HEADER), 0x100);
+        context.verifyLater(ItemLists::EfiExecutables, add(model, 0, 0x40, items[0], Types::Section));
+    }
+
+    void addItem(const UModelIndex & volume, const UINT32 base, const UINT8 type, const UINT32 headerSize,
+                 const UINT32 size)
+    {
+        items.push_back(model.addItem(base - 0x80, type, EFI_FV_FILETYPE_DRIVER, UString("item"), UString(),
+                                      UString(), UByteArray(headerSize, '\x5A'),
+                                      UByteArray(size - headerSize, '\x5A'), UByteArray(), Fixed, volume));
+    }
+};
+
+TEST_CASE(
+    "Room for another executable is reported where the firmware looks for a file and nothing covers the bytes")
+{
+    const UINT8 file = Types::File;
+    const struct {
+        std::string name;
+        UINT8 type; // Of the item at 200h, with the size of its header
+        UINT32 headerSize;
+        std::vector<std::pair<UINT32, UINT32>> covered; // Start and end
+        int item;                                       // With the room, -1 for none
+        UINT32 size;
+    } cases[] = {
+        { "all covered", file, 0x18, { { 0x80, 0x500 } }, -1, 0 },
+        { "free space", file, 0x18, { { 0x80, 0x300 }, { 0x400, 0x500 } }, 2, 0x100 },
+        { "free space up to the end", file, 0x18, { { 0x80, 0x300 } }, 2, 0x200 },
+        { "free space behind a covered header", file, 0x18, { { 0x80, 0x318 } }, -1, 0 },
+        { "last byte of the header", file, 0x18, { { 0x80, 0x317 }, { 0x400, 0x500 } }, 2, 0xE9 },
+        { "file", file, 0x18, { { 0x80, 0x200 }, { 0x300, 0x500 } }, 1, 0x100 },
+        { "body of the file", file, 0x18, { { 0x80, 0x218 }, { 0x300, 0x500 } }, -1, 0 },
+        { "header of a large file", file, 0x20, { { 0x80, 0x218 }, { 0x300, 0x500 } }, 1, 0xE8 },
+        { "data that is no file", Types::Padding, 0x18, { { 0x80, 0x200 }, { 0x300, 0x500 } }, -1, 0 },
+        { "first of two places", file, 0x18, { { 0x80, 0x200 } }, 1, 0x300 },
+        { "least room", file, 0x18, { { 0x80, 0x200 }, { 0x28C, 0x500 } }, 1, 0x8C },
+        { "too little room", file, 0x18, { { 0x80, 0x200 }, { 0x28B, 0x500 } }, -1, 0 },
+        { "one byte of a header", file, 0x18, { { 0x80, 0x211 }, { 0x212, 0x500 } }, -1, 0 },
+    };
+    for (size_t i = 0; i < sizeof(cases) / sizeof(cases[0]); i++) {
+        CAPTURE(cases[i].name);
+        VolumeForRoom test(cases[i].type, cases[i].headerSize);
+        for (size_t c = 0; c < cases[i].covered.size(); c++) {
+            const std::pair<UINT32, UINT32> range = cases[i].covered[c];
+            cover(test.model, test.table, range.first, range.second - range.first, IntegrityResults::Valid);
+        }
+        findCoveredItems(&test.model, test.image);
+        const size_t before = test.context.messageCount();
+        reportUncoveredVolumes(test.context, test.image);
+        const std::vector<Message> messages = test.context.getMessages();
+        const size_t count = cases[i].item < 0 ? 0 : 1;
+        REQUIRE(messages.size() - before == count);
+        if (count == 0)
+            continue;
+        const Message message = messages.back();
+        CHECK(message.level == MessageLevels::Warning);
+        CHECK(message.number == ImageMessages::UncoveredRoomForFile);
+        CHECK(message.index == test.items[cases[i].item]);
+        const UString expected =
+            usprintf("Volume has room for another executable at base %Xh, ", 0x100 + cases[i].item * 0x100)
+            + usprintf("%Xh bytes not covered by any known hash or signature", cases[i].size);
+        CHECK(str(message.text) == str(expected));
+    }
+}
+
+// What lies behind such a volume isn't its free space, and the hash can end there
+TEST_CASE("Free space that can't hold the header of a file is no room for an executable")
+{
+    TreeModel model;
+    ParserContext context(&model);
+    const UModelIndex image = add(model, 0, 0x400, UModelIndex(), Types::Image);
+    const UModelIndex table = add(model, 0, 0x80, image);
+    const UModelIndex volume = add(model, 0x80, 0x108, image, Types::Volume);
+    const UModelIndex file =
+        model.addItem(0, Types::File, EFI_FV_FILETYPE_DRIVER, UString("file"), UString(), UString(),
+                      UByteArray(sizeof(EFI_FFS_FILE_HEADER), '\x5A'),
+                      UByteArray(0x100 - sizeof(EFI_FFS_FILE_HEADER), '\x5A'), UByteArray(), Fixed, volume);
+    (void)add(model, 0x100, 8, volume, Types::FreeSpace);
+    context.verifyLater(ItemLists::EfiExecutables, add(model, 0, 0x40, file, Types::Section));
+    cover(model, table, 0x80, 0x110, IntegrityResults::Valid);
+    findCoveredItems(&model, image);
+    const size_t before = context.messageCount();
+    reportUncoveredVolumes(context, image);
+    CHECK(context.messageCount() == before);
+}
+
+TEST_CASE("A hash without a record covers the room for another executable too")
+{
+    VolumeForRoom test(Types::File, sizeof(EFI_FFS_FILE_HEADER));
+    cover(test.model, test.table, 0x80, 0x280, IntegrityResults::Valid);
+    test.context.unrecordedRanges.push_back(std::make_pair(0x300, 0x500));
+    findCoveredItems(&test.model, test.image);
+    const size_t before = test.context.messageCount();
+    reportUncoveredVolumes(test.context, test.image);
+    CHECK(test.context.messageCount() == before);
 }
 }
