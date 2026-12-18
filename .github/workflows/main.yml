@@ -38,7 +38,7 @@ jobs:
       - name: Build everything
         working-directory: ${{runner.workspace}}/build
         shell: bash
-        run: cmake --build . --config Release
+        run: cmake --build . --config Release --parallel 4
       - name: Configure unit tests
         run: cmake -S tests -B ${{runner.workspace}}/build-tests
       - name: Build unit tests
@@ -114,7 +114,7 @@ jobs:
       - name: Build everything
         working-directory: ${{runner.workspace}}/build
         shell: bash
-        run: cmake --build . --config Release
+        run: cmake --build . --config Release --parallel 4
       - name: Configure unit tests
         run: cmake -S tests -B ${{runner.workspace}}/build-tests
       - name: Build unit tests
@@ -166,6 +166,7 @@ jobs:
         with:
           operating_system: freebsd
           version: '14.5'
+          cpu_count: 4
       - name: Build
         shell: cpa.sh {0}
         run: |
@@ -176,7 +177,7 @@ jobs:
             mkdir build
             cd build
             cmake ..
-            cmake --build . --config Release
+            cmake --build . --parallel 4
             UEFITOOL_VER=$(cat ../version.h | grep PROGRAM_VERSION | cut -d'"' -f2) ; \
             zip -qryj ../dist/UEFIExtract_${UEFITOOL_VER}_x64_freebsd.zip ./UEFIExtract/uefiextract ../LICENSE.md ../THIRD-PARTY-LICENSES.txt
             zip -qryj ../dist/UEFIFind_${UEFITOOL_VER}_x64_freebsd.zip ./UEFIFind/uefifind ../LICENSE.md ../THIRD-PARTY-LICENSES.txt
@@ -204,6 +205,10 @@ jobs:
     runs-on: windows-2022
     permissions:
       contents: write
+    # Visual Studio compiles the files of a project one after another, unless the compiler is told to take several
+    # at once. Written with a dash, because Git Bash would turn /MP into a path
+    env:
+      CL: -MP
     steps:
       - uses: actions/checkout@v6
       - name: Get Qt 5.6.3
@@ -315,6 +320,10 @@ jobs:
     runs-on: windows-2022
     permissions:
       contents: write
+    # Visual Studio compiles the files of a project one after another, unless the compiler is told to take several
+    # at once. Written with a dash, because Git Bash would turn /MP into a path
+    env:
+      CL: -MP
     steps:
       - uses: actions/checkout@v6
       - name: Get Qt 6.5.0
@@ -459,7 +468,7 @@ jobs:
       - name: Build everything
         working-directory: ${{runner.workspace}}/build
         shell: bash
-        run: cmake --build .
+        run: cmake --build . --parallel 4
       - name: Create dist directory
         run: cmake -E make_directory ${{runner.workspace}}/dist
       - name: Archive everything

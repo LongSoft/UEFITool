@@ -45,6 +45,7 @@ source folders.
   make`.
 - **UEFIExtract or UEFIFind alone:** `cmake -S UEFIExtract -B build-uefiextract && cmake --build
   build-uefiextract`, and the same for `UEFIFind`; or `meson setup build-meson && meson compile -C build-meson`.
+- **Speed:** add `--parallel 4` to `cmake --build` to compile several files at once.
 - **Build type:** programs are built as Release unless `-DCMAKE_BUILD_TYPE` or Meson's `--buildtype` names
   another type; the tests default to RelWithDebInfo. Visual Studio takes it from `cmake --build build --config
   Release` instead.
