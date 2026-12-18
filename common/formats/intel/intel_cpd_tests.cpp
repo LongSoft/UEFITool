@@ -285,6 +285,39 @@ TEST_CASE("A damaged Huffman module of a CSE partition gets a message, an encryp
     }
 }
 
+TEST_CASE("The contents of a code partition end at the length its manifest states or behind its last item")
+{
+    const size_t size = 0x1000;
+    const size_t manifestEnd = 0x40 + sizeof(CPD_MANIFEST_HEADER) + 0x10 + sizeof(CPD_EXT_PARTITION_INFO);
+    for (UINT8 version = CPD_HEADER_VERSION_1; version <= CPD_HEADER_VERSION_2; version++) {
+        CAPTURE(version);
+        const std::string stated = codePartition("FTPR", version, CPD_EXT_TYPE_PARTITION_INFO, 0x800, size);
+        CHECK(cpdContentsEnd(toBytes(stated)) == 0x800);
+        // Without a length, the manifest itself is the last item
+        const std::string unstated = codePartition("FTPR", version, CPD_EXT_TYPE_USER_INFO, 0x800, size);
+        CHECK(cpdContentsEnd(toBytes(unstated)) == manifestEnd);
+        // An item that runs past the partition ends with it
+        CHECK(cpdContentsEnd(toBytes(unstated.substr(0, 0x100))) == 0x100);
+        // A table that can't be read tells nothing
+        std::string unknown = stated;
+        unknown[offsetof(CPD_REV1_HEADER, HeaderVersion)] = 3;
+        CHECK(cpdContentsEnd(toBytes(unknown)) == size);
+        std::string tooMany = stated;
+        put(tooMany, offsetof(CPD_REV1_HEADER, NumEntries), 0x1000, 4);
+        CHECK(cpdContentsEnd(toBytes(tooMany)) == size);
+    }
+}
+
+TEST_CASE("The metadata of a packed module tells where the contents of its code partition end")
+{
+    const std::string module = huffmanModule(true);
+    const std::string packed = cseHuffmanFile(module, true, 11, 8, true);
+    CHECK(cpdContentsEnd(toBytes(packed)) == 0x200 + module.size());
+    // The table has the length of the unpacked module, so without metadata nothing tells
+    const std::string unknown = cseHuffmanFile(module, true, 11, 8, false);
+    CHECK(cpdContentsEnd(toBytes(unknown)) == unknown.size());
+}
+
 TEST_CASE("A partition split over two boot partitions is read as a whole, each item at its place in the image")
 {
     // The cut 3000h bytes into the partition goes through the OBB volume and its second file. The second part

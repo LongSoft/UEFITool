@@ -24,6 +24,7 @@
 #include "../../rawarea.h"
 #include "../../utility.h"
 #include "../formats.h"
+#include "intel_me_code.h"
 #include "intel_me_manifest.h"
 
 // BPDT partition info
@@ -386,13 +387,18 @@ USTATUS parseBpdtRegion(ParserContext & context, const UByteArray & region, cons
     // Partition map is consistent
     for (size_t i = 0; i < partitions.size(); i++) {
         const BPDT_ENTRY & entry = partitions[i].ptEntry;
-        const UByteArray partition = region.mid(entry.Offset, entry.Size);
+        UByteArray partition = region.mid(entry.Offset, entry.Size);
         if (partitions[i].type == Types::Padding) {
             addPadding(model, localOffset + entry.Offset, partition, parent);
             continue;
         }
         if (partitions[i].type != Types::BpdtPartition)
             continue;
+        // The contents of a split partition go on in its other part
+        UINT32 usedSize = entry.Size;
+        if (!entry.SplitSubPartitionFirstPart && !entry.SplitSubPartitionSecondPart)
+            usedSize = mePartitionUsedSize(partition);
+        partition = partition.left(usedSize);
 
         const UString name = bpdtEntryTypeToUString(entry.Type);
         ItemInfo info;
@@ -401,6 +407,8 @@ USTATUS parseBpdtRegion(ParserContext & context, const UByteArray & region, cons
         const UModelIndex partitionIndex =
             model->addItem(localOffset + entry.Offset, Types::BpdtPartition, 0, name, UString(), info.lines(),
                            UByteArray(), partition, UByteArray(), Fixed, parent);
+        if (usedSize < entry.Size)
+            model->addInfoLine(partitionIndex, meReservedSizeInfo(entry.Size));
         if (entry.Type == BPDT_ENTRY_TYPE_FTPR)
             meVersion = getMeVersionFromPartition(partition);
         parseBpdtPartition(context, partition, entry, partitionIndex, splitPartitions);
@@ -410,6 +418,12 @@ USTATUS parseBpdtRegion(ParserContext & context, const UByteArray & region, cons
             context.msgWarning(BpdtMessages::EntryTypeUnknown, UString("BPDT entry of unknown type found"),
                                partitionIndex);
         }
+        MePartitionGap gap = { entry.Offset + usedSize, entry.Offset + entry.Size, entry.Offset + entry.Size };
+        if (i + 1 < partitions.size() && partitions[i + 1].type == Types::Padding) {
+            i += 1;
+            gap.end += partitions[i].ptEntry.Size;
+        }
+        addMePartitionGap(model, region, gap, localOffset, parent);
     }
 
     // Without a Bring Up partition, the version comes from the ROM Boot Extensions, the last of them

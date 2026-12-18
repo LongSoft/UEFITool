@@ -38,6 +38,7 @@ struct ParserContext;
 #define ME_MANIFEST_TXE_MODULE_SIZE 0x80
 #define ME_MANIFEST_NAME_AREA_SIZE  0x0C
 #define ME_MODULE_SIGNATURE         0x454D4D24 //$MME
+#define ME_BLANK_ENTRY              0xFFFFFFFF // In place of the signature
 #define ME_UDC_SIGNATURE            0x43445524 //$UDC
 #define ME_MCP_SIGNATURE            0x50434D24 //$MCP
 #define ME_GLT_SIGNATURE            0x544C4724 //$GLT
@@ -156,5 +157,21 @@ void parseMeCodePartition(ParserContext & context, const UByteArray & partition,
 // returns an error when the data isn't one
 USTATUS parseMeUpdateImage(ParserContext & context, const UByteArray & image, const UINT32 localOffset,
                            const UModelIndex & parent, UModelIndex & index);
+
+// The size of a code partition of any ME version without the blank space its table reserves behind its contents
+UINT32 mePartitionUsedSize(const UByteArray & partition);
+
+// Adds what lies behind the contents of a partition: the blank rest of its reserved space, and the gap up to the
+// next partition. Both are one padding when they are blank alike. The places count from the start of the region
+struct MePartitionGap {
+    UINT32 start;       // Where the contents end
+    UINT32 reservedEnd; // Where the reserved space ends
+    UINT32 end;         // Where the next partition starts
+};
+void addMePartitionGap(TreeModel* model, const UByteArray & region, const MePartitionGap & gap,
+                       const UINT32 localOffset, const UModelIndex & parent);
+
+// The line for the info of a partition whose table reserves more space than it uses
+UString meReservedSizeInfo(const UINT32 reservedSize);
 
 #endif // INTEL_ME_CODE_H

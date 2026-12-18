@@ -136,6 +136,103 @@ static UString meCodePartName(const MeCodePart & part)
     return meModuleName(part.module);
 }
 
+// What stands behind a short entry tells how long entries are: the next one, a blank one, or an extension when
+// there is only one module. Both have signatures that start alike
+static bool hasTxeEntries(const ByteReader & reader, const UINT32 firstEntry)
+{
+    UINT32 next = 0;
+    return reader.read((UINT64)firstEntry + ME_MANIFEST_MODULE_SIZE, next)
+        && (UINT8)next != ME_EXTENSION_SIGNATURE_START
+        && next != ME_BLANK_ENTRY;
+}
+
+// Where the data of a module ends. Nothing tells that of Huffman modules without a chunk table
+static UINT64 meModuleEnd(const ByteReader & reader, const ME_MODULE_ENTRY & entry)
+{
+    if (ME_MODULE_COMPRESSION(entry.Flags) != ME_MODULE_COMPRESSION_HUFFMAN) {
+        const UINT32 size = entry.PackedSize != 0 ? entry.PackedSize : entry.CodeSize;
+        return (UINT64)entry.Offset + size;
+    }
+    ME_CHUNK_TABLE_HEADER table;
+    if (!reader.read(entry.Offset, table) || table.Signature != ME_CHUNK_TABLE_SIGNATURE)
+        return reader.size();
+    return (UINT64)entry.Offset + sizeof(table) + (UINT64)table.Count * sizeof(UINT32) + table.DataSize;
+}
+
+// Where the code ends that the hash in the manifest covers, or 0 without an extension that tells
+static UINT64 meHashedCodeEnd(const ByteReader & reader, const UINT64 firstExtension, const UINT64 manifestEnd)
+{
+    UINT64 offset = firstExtension;
+    while (offset < manifestEnd) {
+        const UINT32 size = meExtensionSize(reader, offset, manifestEnd);
+        ME_MCP_EXTENSION sizes;
+        if (size >= sizeof(sizes) && reader.read(offset, sizes) && sizes.Signature == ME_MCP_SIGNATURE)
+            return manifestEnd + sizes.CodeSize;
+        offset += std::max(size, (UINT32)sizeof(UINT32));
+    }
+    return 0;
+}
+
+static UINT64 meCodeContentsEnd(const UByteArray & partition)
+{
+    const ByteReader reader(partition);
+    CPD_MANIFEST_HEADER header;
+    UByteArray name;
+    if (!meManifestAt(partition, 0, header, name))
+        return reader.size();
+    const UINT64 manifestEnd = (UINT64)header.Size * sizeof(UINT32);
+    const UINT32 firstEntry = header.HeaderLength * (UINT32)sizeof(UINT32) + ME_MANIFEST_NAME_AREA_SIZE;
+    const bool isTxe = hasTxeEntries(reader, firstEntry);
+    const UINT32 entrySize = isTxe ? ME_MANIFEST_TXE_MODULE_SIZE : ME_MANIFEST_MODULE_SIZE;
+    UINT64 offset = firstEntry;
+    UINT64 end = manifestEnd;
+    for (UINT32 i = 0; i < header.Reserved1 && offset + entrySize <= manifestEnd; i++) {
+        ME_MODULE_ENTRY entry;
+        if (!reader.read(offset, entry) || entry.Signature != ME_MODULE_SIGNATURE)
+            break;
+        end = std::max(end, meModuleEnd(reader, entry));
+        offset += entrySize;
+    }
+    return std::max(end, meHashedCodeEnd(reader, offset, manifestEnd));
+}
+
+UINT32 mePartitionUsedSize(const UByteArray & partition)
+{
+    const UINT32 size = (UINT32)partition.size();
+    UINT32 signature = 0;
+    (void)ByteReader(partition).read(0, signature);
+    UINT64 end = 0;
+    if (signature == CPD_SIGNATURE)
+        end = cpdContentsEnd(partition);
+    else
+        end = meCodeContentsEnd(partition);
+    if (end >= size || getPaddingType(partition.mid((int)end)) == Subtypes::DataPadding)
+        return size;
+    return (UINT32)end;
+}
+
+void addMePartitionGap(TreeModel* model, const UByteArray & region, const MePartitionGap & gap,
+                       const UINT32 localOffset, const UModelIndex & parent)
+{
+    const UByteArray whole = region.mid(gap.start, gap.end - gap.start);
+    if (gap.start == gap.reservedEnd || getPaddingType(whole) != Subtypes::DataPadding) {
+        if (!whole.isEmpty())
+            addPadding(model, localOffset + gap.start, whole, parent);
+        return;
+    }
+    const UINT32 restSize = gap.reservedEnd - gap.start;
+    addPadding(model, localOffset + gap.start, whole.left(restSize), parent);
+    if (gap.end > gap.reservedEnd)
+        addPadding(model, localOffset + gap.reservedEnd, whole.mid(restSize), parent);
+}
+
+UString meReservedSizeInfo(const UINT32 reservedSize)
+{
+    ItemInfo info;
+    info.size("Reserved size", reservedSize);
+    return info.toString();
+}
+
 // The contents of an ME 6 to 10 or TXE 1 and 2 code partition: the manifest, the modules it lists, and in front of
 // them the chunk table and the data that all Huffman modules share
 void parseMeCodePartition(ParserContext & context, const UByteArray & partition, const UModelIndex & index)
@@ -154,12 +251,7 @@ void parseMeCodePartition(ParserContext & context, const UByteArray & partition,
     modules.number("Modules", header.Reserved1);
     context.model->addInfo(manifest, modules.below());
 
-    // What stands behind a short entry tells how long entries are: the next one, a blank one, or an extension when
-    // there is only one module. Both have signatures that start alike
-    UINT32 next = 0;
-    const bool isTxe = reader.read((UINT64)offset + ME_MANIFEST_MODULE_SIZE, next)
-        && (UINT8)next != ME_EXTENSION_SIGNATURE_START
-        && next != 0xFFFFFFFF;
+    const bool isTxe = hasTxeEntries(reader, offset);
     const UINT32 entrySize = isTxe ? ME_MANIFEST_TXE_MODULE_SIZE : ME_MANIFEST_MODULE_SIZE;
     std::vector<MeCodePart> parts;
     UINT32 chunkTableOffset = 0;

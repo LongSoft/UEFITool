@@ -63,6 +63,62 @@ TEST_CASE("The instance ID of a PCOD or DCOD partition of a BPDT is its Text, ot
     }
 }
 
+TEST_CASE("A partition of a BPDT ends with its contents, and the blank rest of its space is a padding behind it")
+{
+    const std::string code = codePartition("NFTP", 2, CPD_EXT_TYPE_IFWI_PARTITION_MANIFEST, 0x800, 0x800);
+    for (int i = 0; i < 3; i++) {
+        CAPTURE(i);
+        std::string file = meRegionFile(std::string(0x10, '\xFF'), 0x20).substr(0, 0x1000)
+            + bpdtPartition(padTo(code, 0x1000, '\xFF'));
+        file.replace(0x30, 4, "EPP1");
+        put(file, 0x3C, 0x2000, 4);
+        // Each part of a split partition keeps its size, as its contents go on in the other one
+        file[0x101A] = (char)i;
+        TreeModel model;
+        REQUIRE(regionItems(file, model).size() == 3);
+        const UModelIndex epp = model.index(2, 0, model.index(0, 0));
+        const bool isSplit = i > 0;
+        const int children = isSplit ? 3 : 4;
+        const UINT32 size = isSplit ? 0x1000 : 0x800;
+        REQUIRE(model.rowCount(epp) == children);
+        const UModelIndex partition = model.index(2, 0, epp);
+        CHECK(model.type(partition) == Types::BpdtPartition);
+        CHECK(model.fullSize(partition) == size);
+        const std::string info = str(model.info(partition));
+        CHECK((info.find("\nReserved size: 1000h (4096)") != std::string::npos) == !isSplit);
+        if (isSplit)
+            continue;
+        const UModelIndex padding = model.index(3, 0, epp);
+        CHECK(model.type(padding) == Types::Padding);
+        CHECK(model.subtype(padding) == Subtypes::OnePadding);
+        CHECK(model.offset(padding) == 0x1800);
+        CHECK(model.fullSize(padding) == 0x800);
+    }
+}
+
+TEST_CASE("The blank rest of a BPDT partition and the gap up to the next one are one padding")
+{
+    const std::string code = codePartition("NFTP", 2, CPD_EXT_TYPE_IFWI_PARTITION_MANIFEST, 0x800, 0x800);
+    std::string table = bpdtPartition(padTo(code, 0x1000, '\xFF'));
+    const size_t entry = sizeof(BPDT_HEADER) + sizeof(BPDT_ENTRY);
+    put(table, offsetof(BPDT_HEADER, NumEntries), 2, 2);
+    put(table, entry, BPDT_ENTRY_TYPE_ISHC, 4);
+    put(table, entry + 4, 0x3000, 4);
+    put(table, entry + 8, 0x800, 4);
+    table +=
+        std::string(0x1000, '\xFF') + codePartition("ISHC", 2, CPD_EXT_TYPE_IFWI_PARTITION_MANIFEST, 0x800, 0x800);
+    std::string file = meRegionFile(std::string(0x10, '\xFF'), 0x20).substr(0, 0x1000) + table;
+    file.replace(0x30, 4, "EPP1");
+    put(file, 0x3C, table.size(), 4);
+    TreeModel model;
+    REQUIRE(regionItems(file, model).size() == 3);
+    const std::vector<std::string> items = childItems(model, model.index(2, 0, model.index(0, 0)));
+    REQUIRE(items.size() == 5);
+    CHECK(items[2] == "Main 1000h 800h");
+    CHECK(items[3] == "Padding 1800h 1800h");
+    CHECK(items[4].find(" 3000h 800h") != std::string::npos);
+}
+
 TEST_CASE("A table in a raw area whose partition ends past the data is no BPDT there, also when its end wraps")
 {
     // The one partition of the table runs past the 2000h bytes of data, at 1000h and at FFFFF000h, where its end

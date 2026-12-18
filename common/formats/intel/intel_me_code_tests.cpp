@@ -259,6 +259,38 @@ static void checkRecordedHash(const TreeModel & model, const UModelIndex & sourc
     CHECK(found[0].size == size);
 }
 
+TEST_CASE("A code partition of ME 6 to 10 ends with its last module or the code that its hash covers")
+{
+    const size_t sizes = 0x470;
+    std::string partition = meCodePartition(false);
+    REQUIRE(partition.substr(sizes, 4) == "$MCP");
+    const UINT32 manifestSize = 0x4D8;
+    const struct {
+        UINT32 codeSize;
+        UINT32 huffmanSize; // Of the data behind the chunk table, which ends at 650h
+        UINT32 end;
+    } cases[] = { { 0x900 - manifestSize, 0x100, 0x980 },
+                  { 0xA00 - manifestSize, 0x100, 0xA00 },
+                  { 0x900 - manifestSize, 0x500, 0xB50 } };
+    for (size_t i = 0; i < 3; i++) {
+        CAPTURE(i);
+        put(partition, sizes + offsetof(ME_MCP_EXTENSION, CodeSize), cases[i].codeSize, 4);
+        put(partition, 0x600 + offsetof(ME_CHUNK_TABLE_HEADER, DataSize), cases[i].huffmanSize, 4);
+        TreeModel model;
+        std::vector<std::string> messages;
+        const UModelIndex index = parseMeCodePartition(partition, model, messages);
+        REQUIRE(index.isValid());
+        CHECK(model.fullSize(index) == cases[i].end);
+        CHECK(str(model.info(index)).find("\nReserved size: 1000h (4096)") != std::string::npos);
+    }
+
+    // Without the chunk table, nothing tells where the Huffman modules end
+    partition.replace(0x600, 4, "XXXX");
+    TreeModel model;
+    std::vector<std::string> messages;
+    CHECK(model.fullSize(parseMeCodePartition(partition, model, messages)) == 0x1000);
+}
+
 TEST_CASE("The entries of an ME code partition's manifest record what their hashes cover")
 {
     // As it is, with a changed byte in the stored module, with LZMA data that doesn't unpack or unpacks to

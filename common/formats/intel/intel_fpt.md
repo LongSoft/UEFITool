@@ -125,6 +125,11 @@ the entries, 20h bytes each.
   a debug launch module can sit in the unused end of FTPR. From its start on, it takes the place of the outer
   partition's own contents. Other partitions that start inside the one before are skipped with a message, as are
   copies of the one before.
+- The table often reserves more space for a code partition than it uses. The partition ends at the length its
+  manifest states, or behind its last item when that is further or the manifest states none. The blank rest is a
+  padding behind the partition, together with a gap up to the next one that is blank alike. The hashes and
+  signatures of a partition cover its contents and not that rest. The info shows the size in the table as
+  "Reserved size" where it differs. A rest that isn't blank stays in the partition.
 - Update images hold more code partitions behind the last one the table lists. Each starts at a 1000h boundary
   counted from the first of them, and has its size from its manifest, or in older firmware from the entry of the
   partition with the same name. Their info says the table has no entry for them.

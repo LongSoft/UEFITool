@@ -80,6 +80,14 @@ USTATUS parseCpdRegion(ParserContext & context, const UByteArray & region, const
                        const UModelIndex & parent, UModelIndex & index, const UINT32 firstPartSize = UINT32_MAX,
                        const UModelIndex & secondPart = UModelIndex());
 
+// The size of the code partition at the offset given, which the partition info in its manifest holds, in one
+// extension or a newer one. It is 0 without a manifest that gives one, or when the partition doesn't fit
+UINT32 cpdPartitionSize(const UByteArray & region, const UINT64 offset);
+
+// Where the contents of the code partition end: at the length its manifest states or behind its last item,
+// whichever is further. It is the end of the partition when the table can't be read or doesn't tell
+UINT64 cpdContentsEnd(const UByteArray & partition);
+
 // A file holding one CSE partition, which starts with its CPD
 USTATUS parseCpdFile(ParserContext & context, const UByteArray & file, const UINT32 localOffset,
                      const UModelIndex & parent, UModelIndex & index);

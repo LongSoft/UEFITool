@@ -116,6 +116,8 @@ BPDT-001 comes from the search in raw areas. A table found there that can't be p
   partition.
 - Partitions are placed in offset order. One that overlaps the table or the partition before it is skipped with a
   message, one that runs past the region's end is cut there, and the gaps between them are paddings.
+- A partition ends with its contents, as [FPT partitions](intel_fpt.md) do. The parts of a split partition keep
+  the sizes in the table, because their contents go on in the other part.
 - The version of the ME is taken from the manifest of the Bring Up partition (FTPR), or of the ROM Boot
   Extensions (RBEP) when there is none.
 - Nested tables stop at the nesting limit.

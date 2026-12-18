@@ -110,53 +110,6 @@ static bool startsWithBpdt(const UByteArray & partition)
     return knownSignature && knownVersion;
 }
 
-// The size of the code partition at the offset given, which the partition info in its manifest holds, in one
-// extension or a newer one. It is 0 without a manifest that gives one, or when the partition doesn't fit
-static UINT32 cpdPartitionSize(const UByteArray & region, const UINT64 offset)
-{
-    const ByteReader reader(region);
-    CPD_REV1_HEADER header;
-    if (!reader.read(offset, header)
-        || header.Signature != CPD_SIGNATURE
-        || (header.HeaderVersion != 1 && header.HeaderVersion != 2))
-        return 0;
-
-    // The manifest is the first module
-    const UINT64 tableHeaderSize = header.HeaderVersion == 2 ? sizeof(CPD_REV2_HEADER) : sizeof(CPD_REV1_HEADER);
-    const UINT64 tableSize = tableHeaderSize + (UINT64)header.NumEntries * sizeof(CPD_ENTRY);
-    CPD_ENTRY entry;
-    if (header.NumEntries == 0
-        || !reader.read(offset + tableHeaderSize, entry)
-        || !uFromLatin1(reinterpret_cast<const char*>(entry.EntryName), sizeof(entry.EntryName)).endsWith(".man"))
-        return 0;
-    const UINT64 manifest = offset + entry.Offset.Offset;
-    const UINT64 manifestEnd = manifest + entry.Length;
-    CPD_MANIFEST_HEADER manifestHeader;
-    if (!reader.read(manifest, manifestHeader) || manifestHeader.HeaderId != ME_MANIFEST_HEADER_ID)
-        return 0;
-
-    UINT32 size = 0;
-    UINT64 position = manifest + (UINT64)manifestHeader.HeaderLength * sizeof(UINT32);
-    CPD_EXTENTION_HEADER extension;
-    while (size == 0 && position + sizeof(extension) <= manifestEnd && reader.read(position, extension)) {
-        CPD_EXT_PARTITION_INFO partitionInfo;
-        CPD_EXT_IFWI_PARTITION_MANIFEST partitionManifest;
-        if (extension.Type == CPD_EXT_TYPE_PARTITION_INFO && reader.read(position, partitionInfo))
-            size = partitionInfo.PartitionLength;
-        else if (extension.Type == CPD_EXT_TYPE_IFWI_PARTITION_MANIFEST
-                 && reader.read(position, partitionManifest))
-            size = partitionManifest.CompletePartitionLength;
-        if (extension.Length < sizeof(extension))
-            break;
-        position += extension.Length;
-    }
-
-    // A partition holds its whole table and manifest
-    if (size < tableSize || offset + size < manifestEnd || offset + size > (UINT64)region.size())
-        return 0;
-    return size;
-}
-
 // A code partition behind the last one of the table, with no entry of its own. The manifest gives its size, or in
 // older firmware, the entry of the partition with the same name does
 static bool findUnlistedPartition(const UByteArray & region, const UINT64 offset,
@@ -275,6 +228,21 @@ static UModelIndex addFptPartition(ParserContext & context, const UByteArray & r
         }
     }
     return index;
+}
+
+// Adds a partition without others nested in it, which ends with its contents. Returns the size of the item
+static UINT32 addWholeFptPartition(ParserContext & context, const UByteArray & region,
+                                   const FptPartitionInfo & partition, const UINT32 offset,
+                                   const UModelIndex & parent, UString & meVersion)
+{
+    FPT_HEADER_ENTRY entry = partition.ptEntry;
+    if (entry.Type == 0)
+        entry.Size = mePartitionUsedSize(region.mid(entry.Offset, entry.Size));
+    const UModelIndex index =
+        addFptPartition(context, region, entry, entry.Size, offset, parent, meVersion, partition.unlisted);
+    if (entry.Size < partition.ptEntry.Size)
+        context.model->addInfoLine(index, meReservedSizeInfo(partition.ptEntry.Size));
+    return entry.Size;
 }
 
 // The fields of a header of version 21h, and its CRC32 of the header and the entries, with its own field zeroed.
@@ -624,28 +592,34 @@ USTATUS parseFptRegion(ParserContext & context, const UByteArray & region, const
         while (nextNested < nested.size() && nested[nextNested].container == i)
             nextNested++;
         const UINT32 start = entry.Offset;
-        UINT32 ownSize = entry.Size;
-        if (firstNested < nextNested)
-            ownSize = nested[firstNested].ptEntry.Offset - start;
+        if (firstNested == nextNested) {
+            const UINT32 usedSize =
+                addWholeFptPartition(context, region, partitions[i], localOffset + start, parent, meVersion);
+            MePartitionGap gap = { start + usedSize, start + entry.Size, start + entry.Size };
+            if (i + 1 < partitions.size() && partitions[i + 1].type == Types::Padding) {
+                i += 1;
+                gap.end += partitions[i].ptEntry.Size;
+            }
+            addMePartitionGap(context.model, region, gap, localOffset, parent);
+            continue;
+        }
+        const UINT32 ownSize = nested[firstNested].ptEntry.Offset - start;
         const UModelIndex partitionIndex = addFptPartition(context, region, entry, ownSize, localOffset + start,
                                                            parent, meVersion, partitions[i].unlisted);
-        if (firstNested == nextNested)
-            continue;
 
         // Without contents of its own, the start of the partition before the nested ones becomes a padding
         if (ownSize > 0 && context.model->rowCount(partitionIndex) == 0)
             addPadding(context.model, 0, region.mid(start, ownSize), partitionIndex);
-        UINT32 end = ownSize;
+        const UByteArray container = region.mid(start, entry.Size);
         for (size_t j = firstNested; j < nextNested; j++) {
             const UINT32 nestedOffset = nested[j].ptEntry.Offset - start;
-            if (nestedOffset > end)
-                addPadding(context.model, end, region.mid(start + end, nestedOffset - end), partitionIndex);
-            addFptPartition(context, region, nested[j].ptEntry, nested[j].ptEntry.Size, nestedOffset,
-                            partitionIndex, meVersion);
-            end = nestedOffset + nested[j].ptEntry.Size;
+            const UINT32 usedSize =
+                addWholeFptPartition(context, region, nested[j], nestedOffset, partitionIndex, meVersion);
+            MePartitionGap gap = { nestedOffset + usedSize, nestedOffset + nested[j].ptEntry.Size, entry.Size };
+            if (j + 1 < nextNested)
+                gap.end = nested[j + 1].ptEntry.Offset - start;
+            addMePartitionGap(context.model, container, gap, 0, partitionIndex);
         }
-        if (end < entry.Size)
-            addPadding(context.model, end, region.mid(start + end, entry.Size - end), partitionIndex);
     }
 
     // Without a version in FTPR, take the one of RBEP, or in firmware older than FTPR, of CODE

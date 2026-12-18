@@ -277,6 +277,103 @@ TEST_CASE("The second partition table of an IFWI 1.7 layout with the redundancy 
     }
 }
 
+// An ME region file whose only partition is a code partition of 1000h bytes with the bytes given
+static std::string meRegionFileWith(const std::string & partition)
+{
+    std::string file = meRegionFile(std::string(0x10, '\xFF'), 0x20);
+    file.replace(0x1000, 0x1000, padTo(partition, 0x1000, '\xFF'));
+    return file;
+}
+
+TEST_CASE("A code partition of an ME partition table ends with its contents, and the blank rest is a padding")
+{
+    const std::string code = codePartition("FTPR", 2, CPD_EXT_TYPE_PARTITION_INFO, 0x800, 0x800);
+    TreeModel model;
+    const std::vector<std::string> items = regionItems(meRegionFileWith(code), model);
+    REQUIRE(items.size() == 4);
+    CHECK(items[2] == "FTPR 1000h 800h");
+    CHECK(items[3] == "Padding 1800h 800h");
+    const UModelIndex root = model.index(0, 0);
+    CHECK(str(model.info(model.index(2, 0, root))).find("\nReserved size: 1000h (4096)") != std::string::npos);
+    const std::string entryInfo = str(model.info(firstItem(model, Types::FptEntry)));
+    CHECK(entryInfo.find("\nPartition length: 1000h") != std::string::npos);
+
+    // The blank space up to the length that the manifest states belongs to the partition
+    const std::string blankEnd = padTo(code.substr(0, 0x400), 0x800, '\xFF');
+    TreeModel blankModel;
+    const std::vector<std::string> blank = regionItems(meRegionFileWith(blankEnd), blankModel);
+    REQUIRE(blank.size() == 4);
+    CHECK(blank[2] == "FTPR 1000h 800h");
+
+    // Bytes that aren't blank stay in the partition, and so does everything in front of them
+    std::string data = meRegionFileWith(code);
+    data[0x1FFF] = 'd';
+    TreeModel dataModel;
+    const std::vector<std::string> whole = regionItems(data, dataModel);
+    REQUIRE(whole.size() == 3);
+    CHECK(whole[2] == "FTPR 1000h 1000h");
+    CHECK(str(dataModel.info(dataModel.index(2, 0, dataModel.index(0, 0)))).find("Reserved size")
+          == std::string::npos);
+}
+
+TEST_CASE("A data partition of an ME partition table keeps its size, whatever it starts with")
+{
+    std::string file = meRegionFileWith(codePartition("FTPR", 2, CPD_EXT_TYPE_PARTITION_INFO, 0x800, 0x800));
+    file[0x30 + 0x1C] = 1;
+    TreeModel model;
+    const std::vector<std::string> items = regionItems(file, model);
+    REQUIRE(items.size() == 3);
+    CHECK(items[2] == "FTPR 1000h 1000h");
+}
+
+TEST_CASE("Partitions inside another one end with their contents as well")
+{
+    // The update partition holds two others: one with 400h of its 800h bytes in use, and a full one at A00h
+    std::string file = meRegionFile(std::string(0x10, '\xFF'), 0x20);
+    file.replace(0x30, 4, "FTUP");
+    file.replace(0x50, 2 * sizeof(FPT_HEADER_ENTRY), std::string(2 * sizeof(FPT_HEADER_ENTRY), '\0'));
+    const char* const names[] = { "NFTP", "WCOD" };
+    const UINT32 offsets[] = { 0x1000, 0x1A00 };
+    const UINT32 reserved[] = { 0x800, 0x600 };
+    const UINT32 used[] = { 0x400, 0x600 };
+    for (size_t i = 0; i < 2; i++) {
+        const size_t entry = 0x50 + i * sizeof(FPT_HEADER_ENTRY);
+        file.replace(entry, 4, names[i]);
+        put(file, entry + offsetof(FPT_HEADER_ENTRY, Offset), offsets[i], 4);
+        put(file, entry + offsetof(FPT_HEADER_ENTRY, Size), reserved[i], 4);
+        file.replace(offsets[i], used[i],
+                     codePartition(names[i], 2, CPD_EXT_TYPE_PARTITION_INFO, used[i], used[i]));
+    }
+    put(file, 0x14, 3, 4);
+    TreeModel model;
+    const std::vector<std::string> items = regionItems(file, model);
+    REQUIRE(items.size() == 3);
+    CHECK(items[2] == "FTUP 1000h 1000h");
+    const std::vector<std::string> inside = childItems(model, model.index(2, 0, model.index(0, 0)));
+    REQUIRE(inside.size() == 3);
+    CHECK(inside[0] == "NFTP 0h 400h");
+    CHECK(inside[1] == "Padding 400h 600h");
+    CHECK(inside[2] == "WCOD A00h 600h");
+}
+
+TEST_CASE("The blank rest of a partition and the gap behind it are one padding only when they are blank alike")
+{
+    const std::string code = codePartition("FTPR", 2, CPD_EXT_TYPE_PARTITION_INFO, 0x800, 0x800);
+    const struct {
+        char gap;
+        std::vector<std::string> paddings;
+    } cases[] = { { '\xFF', { "Padding 1800h 1800h" } },
+                  { '\0', { "Padding 1800h 800h", "Padding 2000h 1000h" } } };
+    for (size_t i = 0; i < 2; i++) {
+        CAPTURE(i);
+        TreeModel model;
+        const std::vector<std::string> items =
+            regionItems(meRegionFileWith(code) + std::string(0x1000, cases[i].gap), model);
+        REQUIRE(items.size() == 3 + cases[i].paddings.size());
+        CHECK(std::vector<std::string>(items.begin() + 3, items.end()) == cases[i].paddings);
+    }
+}
+
 TEST_CASE("Bytes behind the last partition of an ME partition table without a size that fits stay padding")
 {
     // A partition running past the end of the file, one whose manifest gives no size, and one shorter than its
