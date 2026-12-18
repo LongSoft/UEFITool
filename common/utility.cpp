@@ -504,6 +504,14 @@ UINT8 calculateSum8(const UINT8* buffer, UINT32 bufferSize)
     return counter;
 }
 
+UByteArray withZeroedField(const UByteArray & data, const UINT32 offset, const UINT32 size)
+{
+    UByteArray zeroed = data;
+    if (size != 0 && (UINT64)offset + size <= (UINT64)data.size())
+        memset(zeroed.data() + offset, 0, size);
+    return zeroed;
+}
+
 // 8bit checksum calculation routine
 UINT8 calculateChecksum8(const UINT8* buffer, UINT32 bufferSize)
 {

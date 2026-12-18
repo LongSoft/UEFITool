@@ -129,6 +129,10 @@ USTATUS xzDecompress(const UByteArray & compressed, UByteArray & decompressed);
 // 8bit sum calculation routine
 UINT8 calculateSum8(const UINT8* buffer, UINT32 bufferSize);
 
+// A copy of data with size bytes at offset zeroed, which is what a checksum that covers its own field is taken of.
+// Bytes past the end of the data aren't there to zero, so then the copy is like the data
+UByteArray withZeroedField(const UByteArray & data, const UINT32 offset, const UINT32 size);
+
 // 8bit checksum calculation routine
 UINT8 calculateChecksum8(const UINT8* buffer, UINT32 bufferSize);
 

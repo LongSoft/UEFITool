@@ -286,8 +286,8 @@ static bool addFpt21Header(ItemInfo & info, const UByteArray & table, const FPT_
     info.hex("Tokens to add", header.TokensToAdd, 4);
     info.hex("SPS flags", header.SPSFlags);
     addFitcVersion(info, header.FitcMajor, header.FitcMinor, header.FitcHotfix, header.FitcBuild);
-    UByteArray covered = table;
-    memset(covered.data() + offsetof(FPT_HEADER_21, HeaderCrc32), 0, sizeof(header.HeaderCrc32));
+    const UByteArray covered =
+        withZeroedField(table, offsetof(FPT_HEADER_21, HeaderCrc32), sizeof(header.HeaderCrc32));
     const UINT32 calculated =
         (UINT32)crc32(0, reinterpret_cast<const UINT8*>(covered.constData()), (UINT32)covered.size());
     info.checksum("CRC32 checksum", header.HeaderCrc32, calculated, 8);
@@ -312,8 +312,9 @@ static bool addFptHeader(ItemInfo & info, const UByteArray & region, const UINT3
         return false;
     }
     const UINT32 bypassBytes = header.HeaderLength - sizeof(FPT_HEADER);
-    UByteArray covered = region.mid(romBypassVectorSize - bypassBytes, header.HeaderLength);
-    memset(covered.data() + bypassBytes + offsetof(FPT_HEADER, HeaderChecksum), 0, sizeof(header.HeaderChecksum));
+    const UByteArray covered =
+        withZeroedField(region.mid(romBypassVectorSize - bypassBytes, header.HeaderLength),
+                        bypassBytes + offsetof(FPT_HEADER, HeaderChecksum), sizeof(header.HeaderChecksum));
     const UINT8 calculated =
         calculateChecksum8(reinterpret_cast<const UINT8*>(covered.constData()), (UINT32)covered.size());
     info.checksum("Checksum", header.HeaderChecksum, calculated, 2);

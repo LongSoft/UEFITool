@@ -244,12 +244,12 @@ static UByteArray cpdModuleAttributes(const UByteArray & metadata)
 static void addCpdChecksum(ItemInfo & info, const UByteArray & table, const UINT8 headerVersion)
 {
     const ByteReader reader(table);
-    UByteArray covered = table;
     if (headerVersion == CPD_HEADER_VERSION_2) {
         CPD_REV2_HEADER header;
         if (!reader.read(0, header))
             return;
-        memset(covered.data() + offsetof(CPD_REV2_HEADER, Checksum), 0, sizeof(header.Checksum));
+        const UByteArray covered =
+            withZeroedField(table, offsetof(CPD_REV2_HEADER, Checksum), sizeof(header.Checksum));
         const UINT8* bytes = reinterpret_cast<const UINT8*>(covered.constData());
         info.checksum("Checksum", header.Checksum, (UINT32)crc32(0, bytes, (UINT32)covered.size()), 8);
         return;
@@ -258,7 +258,8 @@ static void addCpdChecksum(ItemInfo & info, const UByteArray & table, const UINT
     CPD_REV1_HEADER header;
     if (!reader.read(0, header))
         return;
-    covered.data()[offsetof(CPD_REV1_HEADER, HeaderChecksum)] = 0;
+    const UByteArray covered =
+        withZeroedField(table, offsetof(CPD_REV1_HEADER, HeaderChecksum), sizeof(header.HeaderChecksum));
     const UINT8* bytes = reinterpret_cast<const UINT8*>(covered.constData());
     UINT8 computed = calculateChecksum8(bytes, (UINT32)covered.size());
     const UINT8 headerAlone = calculateChecksum8(bytes, sizeof(CPD_REV1_HEADER));

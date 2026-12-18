@@ -214,6 +214,17 @@ TEST_CASE("characters that a file name can't hold everywhere become underscores"
     CHECK(str(letter).find_first_not_of('_') == std::string::npos);
 }
 
+TEST_CASE("a field is zeroed in a copy of the data, and only where the data holds all of it")
+{
+    const UByteArray data("\x01\x02\x03\x04", 4);
+    CHECK(withZeroedField(data, 1, 2) == UByteArray("\x01\x00\x00\x04", 4));
+    CHECK(withZeroedField(data, 0, 4) == UByteArray("\x00\x00\x00\x00", 4));
+    CHECK(withZeroedField(data, 3, 2) == data);
+    CHECK(withZeroedField(data, 0xFFFFFFFF, 1) == data);
+    CHECK(withZeroedField(UByteArray(), 0, 4).isEmpty());
+    CHECK(data == UByteArray("\x01\x02\x03\x04", 4));
+}
+
 TEST_CASE("only a text that holds a whole GUID is read as one")
 {
     EFI_GUID guid = { };

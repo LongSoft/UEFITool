@@ -126,8 +126,9 @@ static void bpdtEntryFlags(ItemInfo & info, const BPDT_ENTRY & entry)
 static UINT32 bpdtChecksum(const UByteArray & region, const BPDT_HEADER & header, const UINT32 tableSize)
 {
     const UINT32 coveredOffset = sizeof(header.Signature);
-    UByteArray covered = region.mid(coveredOffset, tableSize - coveredOffset);
-    memset(covered.data() + offsetof(BPDT_HEADER, Checksum) - coveredOffset, 0, sizeof(header.Checksum));
+    const UByteArray covered =
+        withZeroedField(region.mid(coveredOffset, tableSize - coveredOffset),
+                        offsetof(BPDT_HEADER, Checksum) - coveredOffset, sizeof(header.Checksum));
     return (UINT32)crc32(0, reinterpret_cast<const UINT8*>(covered.constData()), (UINT32)covered.size());
 }
 

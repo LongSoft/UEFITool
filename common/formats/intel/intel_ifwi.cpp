@@ -295,8 +295,9 @@ static void addIfwi17Checksum(ItemInfo & info, const UByteArray & region, const 
         return;
     }
 
-    UByteArray covered = region.mid(start, header.HeaderSize);
-    memset(covered.data() + offsetof(IFWI_17_LAYOUT_HEADER, Checksum) - start, 0, sizeof(header.Checksum));
+    const UByteArray covered =
+        withZeroedField(region.mid(start, header.HeaderSize), offsetof(IFWI_17_LAYOUT_HEADER, Checksum) - start,
+                        sizeof(header.Checksum));
     const UINT8* bytes = reinterpret_cast<const UINT8*>(covered.constData());
     info.checksum("Checksum", header.Checksum, (UINT32)crc32(0, bytes, (UINT32)covered.size()), 8);
 }
