@@ -114,6 +114,7 @@ enum ImageMessage {
     HashInDecompressedData = MessageFormats::Image + 8,
     VolumeNotCovered = MessageFormats::Image + 9,
     UncoveredRoomForFile = MessageFormats::Image + 10,
+    ExecutablesNextToVariables = MessageFormats::Image + 11,
 };
 }
 

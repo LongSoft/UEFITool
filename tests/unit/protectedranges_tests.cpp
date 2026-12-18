@@ -18,6 +18,7 @@
 #include "../../common/crypto/sha2.h"
 #include "../../common/ffsparser.h"
 #include "../../common/formats/ami/ami_hash_file.h"
+#include "../../common/formats/ami/ami_nvar.h"
 #include "../../common/formats/uefi/uefi_file.h"
 #include "../../common/formats/uefi/uefi_pe.h"
 #include "../../common/formats/uefi/uefi_section.h"
@@ -697,5 +698,59 @@ TEST_CASE("A hash without a record covers the room for another executable too")
     const size_t before = test.context.messageCount();
     reportUncoveredVolumes(test.context, test.image);
     CHECK(test.context.messageCount() == before);
+}
+
+TEST_CASE("Executables next to a variable store are reported, also in an image without hashes")
+{
+    const struct {
+        std::string name;
+        UByteArray guid; // Of the file with the store
+        UINT8 fileType;
+        UINT8 itemType; // Of what is in it
+        bool isNested;  // The executable is in a volume inside of the volume with the store
+        bool isReported;
+    } cases[] = {
+        { "store", NVRAM_NVAR_STORE_FILE_GUID, EFI_FV_FILETYPE_RAW, Types::NvarEntry, false, true },
+        { "other data", NVRAM_NVAR_STORE_FILE_GUID, EFI_FV_FILETYPE_RAW, Types::Padding, false, false },
+        { "default values", NVRAM_NVAR_PEI_EXTERNAL_DEFAULTS_FILE_GUID, EFI_FV_FILETYPE_RAW, Types::NvarEntry,
+          false, false },
+        { "default values of the boot block", NVRAM_NVAR_BB_DEFAULTS_FILE_GUID, EFI_FV_FILETYPE_RAW,
+          Types::NvarEntry, false, false },
+        { "default values in a section", NVRAM_NVAR_STORE_FILE_GUID, EFI_FV_FILETYPE_FREEFORM, Types::NvarEntry,
+          false, false },
+        { "executable in a volume of its own", NVRAM_NVAR_STORE_FILE_GUID, EFI_FV_FILETYPE_RAW, Types::NvarEntry,
+          true, false },
+    };
+    for (size_t i = 0; i < sizeof(cases) / sizeof(cases[0]); i++) {
+        CAPTURE(cases[i].name);
+        TreeModel model;
+        ParserContext context(&model);
+        const UModelIndex image = add(model, 0, 0x400, UModelIndex(), Types::Image);
+        const UModelIndex volume = add(model, 0x100, 0x300, image, Types::Volume);
+        const UModelIndex store =
+            model.addItem(0, Types::File, cases[i].fileType, UString("file"), UString(), UString(), cases[i].guid,
+                          UByteArray(0xF0, '\x5A'), UByteArray(), Fixed, volume);
+        (void)add(model, 0, 0x20, store, cases[i].itemType);
+        UModelIndex parent = volume;
+        if (cases[i].isNested)
+            parent = add(model, 0x100, 0x200, volume, Types::Volume);
+        const UINT32 offset = cases[i].isNested ? 0 : 0x100;
+        const UModelIndex driver =
+            model.addItem(offset, Types::File, EFI_FV_FILETYPE_DRIVER, UString("file"), UString(), UString(),
+                          UByteArray(), UByteArray(0x100, '\x5A'), UByteArray(), Fixed, parent);
+        context.verifyLater(ItemLists::EfiExecutables, add(model, 0, 0x40, driver, Types::Section));
+        const size_t before = context.messageCount();
+        reportWritableExecutables(context);
+        const std::vector<Message> messages = context.getMessages();
+        const size_t count = cases[i].isReported ? 1 : 0;
+        REQUIRE(messages.size() - before == count);
+        if (!cases[i].isReported)
+            continue;
+        CHECK(messages.back().level == MessageLevels::Warning);
+        CHECK(messages.back().number == ImageMessages::ExecutablesNextToVariables);
+        CHECK(messages.back().index == volume);
+        CHECK(str(messages.back().text)
+              == "Volume with 1 executable also holds a variable store, so it stays writable");
+    }
 }
 }

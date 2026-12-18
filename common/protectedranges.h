@@ -64,5 +64,7 @@ void findCoveredItems(TreeModel* model, const UModelIndex & root);
 // Warns about the volumes with executables that nothing covers, if others in the image are covered, and about the
 // places in covered volumes where an executable could be added. Needs the results of findCoveredItems
 void reportUncoveredVolumes(ParserContext & context, const UModelIndex & root);
+// Warns about the volumes that hold executables next to a variable store
+void reportWritableExecutables(ParserContext & context);
 
 #endif // PROTECTEDRANGES_H

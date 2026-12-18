@@ -148,6 +148,7 @@ USTATUS FfsParser::parse(const UByteArray & buffer)
         addPlacementRecords(context, root);
         findCoveredItems(context.model, root);
         reportUncoveredVolumes(context, root);
+        reportWritableExecutables(context);
     }
 
     addInfoRecursive(context, root);

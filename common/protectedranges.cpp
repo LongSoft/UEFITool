@@ -23,6 +23,7 @@
 #include "bytereader.h"
 #include "formats/ami/ami_hash_file.h"
 #include "formats/ami/ami_hashed_rom_layout.h"
+#include "formats/ami/ami_nvar.h"
 #include "formats/controllers/microchip_manifest.h"
 #include "formats/hp/hp_hash_table.h"
 #include "formats/hp/hp_range_table.h"
@@ -726,6 +727,41 @@ static ByteRanges uncoveredBytes(const ParserContext & context, const UModelInde
     const UINT64 start = context.model->base(root);
     const UINT64 end = start + context.model->fullSize(root);
     return without(ByteRanges(1, std::make_pair(start, end)), joined(covered));
+}
+
+// Files with default values have the same entries as a store, but the firmware only reads them
+static bool holdsDefaultVariables(const TreeModel* model, const UModelIndex & file)
+{
+    const UByteArray guid = model->header(file).left(sizeof(EFI_GUID));
+    return guid == NVRAM_NVAR_PEI_EXTERNAL_DEFAULTS_FILE_GUID || guid == NVRAM_NVAR_BB_DEFAULTS_FILE_GUID;
+}
+
+// Only a store right in the volume is the one in use. Those deeper in its files are default values too
+static bool hasVariableStore(const TreeModel* model, const UModelIndex & volume)
+{
+    for (int i = 0; i < model->rowCount(volume); i++) {
+        const UModelIndex file = model->index(i, 0, volume);
+        const bool isRawFile = model->type(file) == Types::File && model->subtype(file) == EFI_FV_FILETYPE_RAW;
+        if (!isRawFile || model->rowCount(file) == 0 || holdsDefaultVariables(model, file))
+            continue;
+        if (model->type(model->index(0, 0, file)) == Types::NvarEntry)
+            return true;
+    }
+    return false;
+}
+
+void reportWritableExecutables(ParserContext & context)
+{
+    const std::vector<VolumeWithExecutables> volumes = volumesWithExecutables(context);
+    for (size_t i = 0; i < volumes.size(); i++) {
+        if (!hasVariableStore(context.model, volumes[i].volume))
+            continue;
+        context.msgWarning(ImageMessages::ExecutablesNextToVariables,
+                           UString("Volume with ")
+                               + executablesText(volumes[i].executables)
+                               + UString(" also holds a variable store, so it stays writable"),
+                           volumes[i].volume);
+    }
 }
 
 void reportUncoveredVolumes(ParserContext & context, const UModelIndex & root)
