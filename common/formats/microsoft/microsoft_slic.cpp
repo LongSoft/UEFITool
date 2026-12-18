@@ -15,6 +15,8 @@
 #include "microsoft_slic.h"
 
 #include <algorithm>
+#include <cstddef>
+#include <cstring>
 
 #include "../../bytereader.h"
 #include "../../crypto/rsa.h"
@@ -28,7 +30,10 @@
 UINT32 slicPubkeySize(RawAreaSearch & search, const UINT32 offset)
 {
     SLIC_PUBKEY key;
-    if (!search.reader.read(offset, key) || key.Size != sizeof(key) || key.Magic != SLIC_PUBKEY_MAGIC)
+    if (!search.reader.read(offset, key)
+        || key.Type != SLIC_PUBKEY_TYPE
+        || key.Size != sizeof(key)
+        || key.Magic != SLIC_PUBKEY_MAGIC)
         return 0;
     return sizeof(key);
 }
@@ -36,9 +41,9 @@ UINT32 slicPubkeySize(RawAreaSearch & search, const UINT32 offset)
 UINT32 slicMarkerSize(RawAreaSearch & search, const UINT32 offset)
 {
     SLIC_MARKER marker;
-    if (!search.reader.read(offset, marker)
-        || marker.Size != sizeof(marker)
-        || marker.WindowsFlag != SLIC_MARKER_WINDOWS_FLAG
+    if (!search.reader.read(offset, marker) || marker.Type != SLIC_MARKER_TYPE || marker.Size != sizeof(marker))
+        return 0;
+    if (marker.WindowsFlag != SLIC_MARKER_WINDOWS_FLAG
         || !isFilledWith(search.reader, (UINT64)offset + offsetof(SLIC_MARKER, Reserved), sizeof(marker.Reserved),
                          0))
         return 0;
@@ -52,9 +57,16 @@ static USTATUS addSlicItem(ParserContext & context, const UByteArray & data, con
     const UINT8 list = subtype == Subtypes::PubkeySlicData ? ItemLists::SlicPubkeys : ItemLists::SlicMarkers;
     const UModelIndex index =
         context.model->addItem(localOffset, Types::SlicData, subtype, UString(name), UString(), info.lines(), data,
-                               UByteArray(), UByteArray(), Fixed, parent);
+                               UByteArray(), UByteArray(), fixedStateInRawArea(context.model, parent), parent);
     context.verifyLater(list, index);
     return U_SUCCESS;
+}
+
+// The product of two odd primes is odd, and the modulus has its lowest byte first. Firmware whose vendor didn't
+// set a key has other data there
+static bool isKeySet(const SLIC_PUBKEY & key)
+{
+    return (key.Modulus[0] & 1) != 0;
 }
 
 USTATUS parseSlicPubkey(ParserContext & context, const UByteArray & data, const UINT32 localOffset,
@@ -72,6 +84,8 @@ USTATUS parseSlicPubkey(ParserContext & context, const UByteArray & data, const 
     info.text("Magic", UString("RSA1"));
     info.hex("Bit length", key.BitLength, 8);
     info.hex("Exponent", key.Exponent, 8);
+    if (!isKeySet(key))
+        info.text("Modulus", UString("not set"));
     return addSlicItem(context, data, localOffset, parent, Subtypes::PubkeySlicData, info);
 }
 
@@ -123,18 +137,52 @@ static void recordSlicSignature(ParserContext & context, const UModelIndex & mar
     context.addOwnProtection(marker, protection);
 }
 
+// Finds the keys of the image that are set, and tells whether the marker's signature is. Where they aren't, both
+// have the same data, or the signature has bytes of one value
+static bool findSlicKeys(ParserContext & context, const UByteArray & signature, std::vector<UModelIndex> & keys)
+{
+    const std::vector<UModelIndex> & all = context.itemsToVerify[ItemLists::SlicPubkeys];
+    bool isSignatureSet = !isUniformByte(signature, (UINT8)signature.at(0));
+    for (size_t i = 0; i < all.size() && i < MAX_VERIFIED_ITEMS; i++) {
+        const UByteArray keyBytes = context.model->header(all[i]);
+        const ByteReader reader(keyBytes);
+        SLIC_PUBKEY key;
+        if (!reader.read(0, key))
+            continue;
+        if (isKeySet(key))
+            keys.push_back(all[i]);
+        else if (memcmp(key.Modulus, signature.constData(), sizeof(key.Modulus)) == 0)
+            isSignatureSet = false;
+    }
+    return isSignatureSet;
+}
+
+// Where a key is. In packed data it has no address, but the file that holds it has a name
+static UString slicKeyPlace(const TreeModel* model, const UModelIndex & key)
+{
+    FILE_RECORD fileRecord = { };
+    if (model->compressed(key) && model->record(model->findParentOfType(key, Types::File), fileRecord))
+        return UString("in file ") + guidToUString(fileRecord.guid, false);
+    return usprintf("SLIC pubkey at base %Xh", model->base(key));
+}
+
 // A marker is valid when one of the image's keys verifies it. Real images hold one key, or a few
 static void verifySlicMarker(ParserContext & context, const UModelIndex & marker)
 {
     const TreeModel* model = context.model;
-    const std::vector<UModelIndex> & keys = context.itemsToVerify[ItemLists::SlicPubkeys];
     ItemInfo info;
+    std::vector<UModelIndex> keys;
+    if (!findSlicKeys(context, model->header(marker).mid(offsetof(SLIC_MARKER, Signature)), keys)) {
+        info.text("Signature", UString("not set"));
+        context.model->addInfoLine(marker, info.toString());
+        return;
+    }
     bool supported = false;
-    for (size_t i = 0; i < keys.size() && i < MAX_VERIFIED_ITEMS; i++) {
+    for (size_t i = 0; i < keys.size(); i++) {
         const rsa_signature_check check = slicSignatureCheck(model->header(keys[i]), model->header(marker));
         if (check == RSA_SIGNATURE_VALID) {
             info.result("Signature", true);
-            info.text("Signing key", usprintf("SLIC pubkey at base %Xh", model->base(keys[i])));
+            info.text("Signing key", slicKeyPlace(model, keys[i]));
             context.model->addInfoLine(marker, info.toString());
             recordSlicSignature(context, marker, IntegrityResults::Valid);
             return;

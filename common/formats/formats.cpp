@@ -164,6 +164,11 @@ static const RawAreaFormat formatTable[] = {
       lenovoVpdSize, parseLenovoVpd },
     { SURFACE_REGION_LIST_SIGNATURE, WHOLE_VALUE, 0, Types::SurfaceRegionList, 0,
       surfaceRegionListSize, parseSurfaceRegionList },
+    // Their types, 0 and 1, are everywhere in other data, so it is their texts that mark them
+    { SLIC_PUBKEY_MAGIC, WHOLE_VALUE, offsetof(SLIC_PUBKEY, Magic), Types::SlicData, 0,
+      slicPubkeySize, parseSlicPubkey },
+    { SLIC_MARKER_WINDOWS_VALUE, WHOLE_VALUE, offsetof(SLIC_MARKER, WindowsFlag), Types::SlicData, 0,
+      slicMarkerSize, parseSlicMarker },
     { BMP_SIGNATURE, BMP_SIGNATURE_MASK, 0, Types::Picture, 0,
       bmpPictureSize, parsePicture },
     { JPEG_SIGNATURE, JPEG_SIGNATURE_MASK, 0, Types::Picture, 0,

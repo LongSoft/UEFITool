@@ -52,7 +52,8 @@ typedef struct SLIC_MARKER_ {
     UINT8 Reserved[16]; // Zeros
     UINT8 Signature[128];
 } SLIC_MARKER;
-#define SLIC_MARKER_WINDOWS_FLAG 0x2053574F444E4957ULL // WINDOWS and a space
+#define SLIC_MARKER_WINDOWS_FLAG  0x2053574F444E4957ULL // WINDOWS and a space
+#define SLIC_MARKER_WINDOWS_VALUE 0x444E4957U           // WIND, its start
 
 // Restore previous packing rules
 #pragma pack(pop)

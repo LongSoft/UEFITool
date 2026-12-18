@@ -18,10 +18,13 @@
 
 #include "../../../tests/unit/image_helpers.h"
 #include "../../../tests/unit/unit_tests.h"
+#include "../../compression/tiano.h"
 #include "../../ffsparser.h"
 #include "../../parserinvariants.h"
 #include "../../treemodel.h"
 #include "../../types.h"
+#include "../uefi/uefi_file.h"
+#include "../uefi/uefi_section.h"
 #include "microsoft_slic.h"
 
 namespace {
@@ -157,7 +160,9 @@ static std::string slicMarkerInfo(const std::string & key, const std::string & m
 TEST_CASE("The signature of a SLIC marker is verified with the key of the image")
 {
     const std::string covered = " 8h+2Eh own 36h+80h\n";
-    const std::string info = slicMarkerInfo(std::string(), slicMarker());
+    std::string unknown = slicMarker();
+    unknown.replace(offsetof(SLIC_MARKER, Signature), 4, "\x12\x34\x56\x78");
+    const std::string info = slicMarkerInfo(std::string(), unknown);
     CHECK(info.find("\nSignature: not verified, the image doesn't hold the key") != std::string::npos);
     CHECK(info.find("\nSHA-256 signature not verified" + covered) != std::string::npos);
 
@@ -165,7 +170,8 @@ TEST_CASE("The signature of a SLIC marker is verified with the key of the image"
     std::string key = slicPubkey();
     key.replace(offsetof(SLIC_PUBKEY, Modulus), sizeof(SLIC_PUBKEY::Modulus), std::string(128, '\xC5'));
     std::string marker = slicMarker();
-    marker.replace(offsetof(SLIC_MARKER, Signature), sizeof(SLIC_MARKER::Signature), std::string(128, '\x21'));
+    marker.replace(offsetof(SLIC_MARKER, Signature), sizeof(SLIC_MARKER::Signature),
+                   "\x22" + std::string(127, '\x21'));
     CHECK(slicMarkerInfo(key, marker).find("\nSignature: invalid") != std::string::npos);
     CHECK(slicMarkerInfo(key, marker).find("\nSHA-256 signature invalid" + covered) != std::string::npos);
 }
@@ -182,6 +188,61 @@ static const char* const TEST_MARKER_SIGNATURE =
     "6A5F7FEF417B1ABE6FD972191DFDC4374246EB2F55BD23A62B38855D769B4162"
     "633900E5559A17484DCA921B5D208FA31C4EF8CAC6027FEED0CB9EA9B6C15E1D";
 
+// The info of both items in the files of a volume, a file for each
+static std::string slicFilesInfo(const std::string & key, const std::string & marker)
+{
+    const UByteArray image = toBytes(topVolume(
+        { ffsFile(0x61, EFI_FV_FILETYPE_FREEFORM, ffsSection(EFI_SECTION_RAW, key)),
+          ffsFile(0x62, EFI_FV_FILETYPE_FREEFORM, ffsSection(EFI_SECTION_RAW, "Data" + marker + key)) }));
+    TreeModel model;
+    FfsParser parser(&model);
+    REQUIRE(parser.parse(image) == U_SUCCESS);
+    CHECK_FALSE(hasMessage(parser, "SLIC"));
+    CHECK(ParserInvariants(&model).verify(image).empty());
+    CHECK(countItems(model, Types::SlicData) == 3);
+    const UModelIndex volume = firstItem(model, Types::Volume);
+    const UModelIndex keyItem = firstItem(model, Types::SlicData, model.index(0, 0, volume));
+    const UModelIndex markerItem = firstItem(model, Types::SlicData, model.index(1, 0, volume));
+    CHECK(model.subtype(keyItem) == Subtypes::PubkeySlicData);
+    CHECK(model.subtype(markerItem) == Subtypes::MarkerSlicData);
+    // Nothing ties the files to their places, nor the items in them
+    CHECK_FALSE(model.fixed(markerItem));
+    CHECK_FALSE(model.fixed(model.index(1, 0, volume)));
+    return str(model.info(keyItem))
+        + "\n"
+        + str(model.info(markerItem))
+        + "\n"
+        + ownProtections(model, markerItem);
+}
+
+TEST_CASE("A SLIC key and marker in files are items too, and are not set when both hold the same data")
+{
+    const std::string filler = std::string(16, '\0') + std::string(112, '\x5A');
+    std::string key = slicPubkey();
+    std::string marker = slicMarker();
+    marker.replace(offsetof(SLIC_MARKER, Signature), filler.size(), filler);
+    key.replace(offsetof(SLIC_PUBKEY, Modulus), filler.size(), filler);
+    const std::string unset = slicFilesInfo(key, marker);
+    CHECK(unset.find("\nExponent: 00010001h\nModulus: not set") != std::string::npos);
+    CHECK(unset.find("\nSignature: not set") != std::string::npos);
+    CHECK(unset.find("signature") == std::string::npos);
+
+    // Other data than that of an unset key can be a signature, whose key isn't there
+    marker[sizeof(SLIC_MARKER) - 1] = '\1';
+    CHECK(slicFilesInfo(key, marker).find("\nSignature: not verified, the image doesn't hold the key")
+          != std::string::npos);
+
+    // An odd modulus is that of a key
+    key[offsetof(SLIC_PUBKEY, Modulus)] = '\1';
+    const std::string set = slicFilesInfo(key, marker);
+    CHECK(set.find("\nModulus: not set") == std::string::npos);
+    CHECK(set.find("\nSignature: invalid") != std::string::npos);
+
+    // Bytes of one value are no signature either
+    marker.replace(offsetof(SLIC_MARKER, Signature), filler.size(), std::string(filler.size(), '\xFF'));
+    CHECK(slicFilesInfo(key, marker).find("\nSignature: not set") != std::string::npos);
+}
+
 TEST_CASE("A SLIC marker that the key of the image signed is valid")
 {
     const std::string modulus = bytesOfHex(TEST_KEY_MODULUS);
@@ -192,6 +253,24 @@ TEST_CASE("A SLIC marker that the key of the image signed is valid")
                    bytesOfHex(TEST_MARKER_SIGNATURE));
     CHECK(slicMarkerInfo(key, marker).find("\nSignature: valid") != std::string::npos);
     CHECK(slicMarkerInfo(key, marker).find("\nSHA-256 signature valid 8h+2Eh own 36h+80h\n") != std::string::npos);
+
+    CHECK(slicFilesInfo(key, marker).find("\nSignature: valid\nSigning key: SLIC pubkey at base ")
+          != std::string::npos);
+
+    // A key in packed data is named by its file, as it has no address
+    const std::string packed = ffsSection(EFI_SECTION_RAW, key);
+    const UByteArray stream = tianoCompress(toBytes(packed), COMPRESSION_ALGORITHM_TIANO);
+    const std::string keyFile =
+        ffsFile(0x61, EFI_FV_FILETYPE_FREEFORM, compressedSection(stream, (UINT32)packed.size()));
+    const UByteArray image = toBytes(
+        topVolume({ keyFile, ffsFile(0x62, EFI_FV_FILETYPE_FREEFORM, ffsSection(EFI_SECTION_RAW, marker)) }));
+    TreeModel model;
+    FfsParser parser(&model);
+    REQUIRE(parser.parse(image) == U_SUCCESS);
+    const UModelIndex markerFile = model.index(1, 0, firstItem(model, Types::Volume));
+    CHECK(str(model.info(firstItem(model, Types::SlicData, markerFile)))
+              .find("\nSignature: valid\nSigning key: in file 61616161-6161-6161-6161-616161616161")
+          != std::string::npos);
 
     // One byte of the signed data changed
     marker[offsetof(SLIC_MARKER, OemId)] = 'X';

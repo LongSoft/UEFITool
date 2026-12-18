@@ -13,7 +13,8 @@ The two parts of the software licensing table (SLIC), by which Windows activates
 
 ## Where it is
 
-In NVRAM volumes, outside of the stores. They are found by their fixed fields.
+In NVRAM volumes, outside of the stores, and in files of their own, whose driver puts them into the table. Some files
+hold both. They are found by their fixed fields.
 
 ## Example
 
@@ -73,3 +74,7 @@ The type, the size, the two texts and the zeros. After the whole image is parsed
 verified with the SLIC keys of the image: an RSASSA-PKCS1-v1_5 signature with SHA-256 of the marker from its
 version to the end of its zeros. The key keeps its modulus least significant byte first. The info says which key
 made a valid signature, or why it wasn't verified: the image holds no key, or its key can't be used.
+
+Firmware whose vendor didn't set a key comes with the files all the same. The fields of the modulus and of the signature
+then hold the same data, which are whatever the build left there, such as the header of a volume. The modulus is even,
+which that of a key can't be. Both are shown as not set.
