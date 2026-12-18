@@ -30,6 +30,7 @@
 #include "../uefi/uefi_file.h"
 #include "../uefi/uefi_section.h"
 #include "ami_capsule_header.h"
+#include "ami_hash_file.h"
 #include "ami_hashed_rom_layout.h"
 #include "ami_rom_layout.h"
 
@@ -322,6 +323,75 @@ TEST_CASE(
     CHECK(resultOf(model, model.index(2, 0, layout)) == "not verified, the image doesn't hold the area");
     CHECK(integrityOf(model, layout).empty());
     CHECK(parser.getMessages().empty());
+}
+
+// The signed image in front of a volume with an older hash file, whose hash fits nothing
+static std::string imageWithOlderHash(const std::string & image, const size_t start, const size_t size)
+{
+    const size_t total = image.size() + 0x10000;
+    const std::string entries =
+        hashEntry(std::string(SHA256_HASH_SIZE, 'h'), topAddress(total, start), (UINT32)size)
+        + hashEntry(std::string(SHA256_HASH_SIZE, '\0'), 0, 0);
+    const std::string hashFile = ffsFileWithGuid(std::string(AMI_HASH_FILE_GUID.constData(), sizeof(EFI_GUID)),
+                                                 EFI_FV_FILETYPE_FREEFORM, ffsSection(EFI_SECTION_RAW, entries));
+    return image + topVolume(std::vector<std::string>(1, hashFile));
+}
+
+static UModelIndex hashSection(const TreeModel & model)
+{
+    const UModelIndex volume = model.index(1, 0, model.index(0, 0));
+    return model.index(0, 0, model.index(0, 0, volume));
+}
+
+TEST_CASE("An older hash that only the signed layout in its range makes wrong is no error")
+{
+    const std::string image = signedImage();
+    std::string changed = image;
+    changed[IMAGE_SIZE - 1] ^= 1;
+    std::string otherGuid = image;
+    otherGuid[image.find(std::string(sizeof(EFI_GUID), '1'))] ^= 1;
+    std::string otherSignature = image;
+    otherSignature[image.find(bytesOfHex(SIGNATURE))] ^= 1;
+    const std::string mismatch = "AMI v2 protected range";
+    const struct {
+        const char* name;
+        std::string image;
+        size_t start;
+        size_t size;
+        bool isError;
+    } cases[] = {
+        { "the whole image", image, 0, IMAGE_SIZE, false },
+        { "a range from the start", image, 0, IMAGE_SIZE - 0x10, false },
+        { "a range from the middle of an area", image, 0x10, IMAGE_SIZE - 0x10, false },
+        { "a byte behind the layout changed", changed, 0, IMAGE_SIZE, true },
+        { "a byte in front of the layout changed", otherGuid, 0, IMAGE_SIZE, true },
+        { "a wrong signature of the layout", otherSignature, 0, IMAGE_SIZE, true },
+        { "a range without the layout", image, fileEnd(), IMAGE_SIZE - fileEnd(), true },
+        { "a range that ends in the copy", image, 0, fileEnd() - 1, true },
+        { "a range that starts in the copy", image, copyStart() + 1, IMAGE_SIZE - copyStart() - 1, true },
+        { "a range with bytes behind the image", image, 0, IMAGE_SIZE + 0x10, true },
+    };
+    for (size_t i = 0; i < sizeof(cases) / sizeof(cases[0]); i++) {
+        CAPTURE(cases[i].name);
+        const UByteArray bytes = toBytes(imageWithOlderHash(cases[i].image, cases[i].start, cases[i].size));
+        TreeModel model;
+        FfsParser parser(&model);
+        REQUIRE(parser.parse(bytes) == U_SUCCESS);
+        CHECK(ParserInvariants(&model).verify(bytes).empty());
+        CHECK(hasMessage(parser, mismatch) == cases[i].isError);
+        const std::vector<INTEGRITY_RECORD> olderHash =
+            integrityOf(model, hashSection(model), IntegrityMechanisms::AmiV2);
+        const size_t expected = cases[i].isError ? 1 : 0;
+        CHECK(olderHash.size() == expected);
+    }
+
+    TreeModel model;
+    FfsParser parser(&model);
+    REQUIRE(parser.parse(toBytes(imageWithOlderHash(image, 0, IMAGE_SIZE))) == U_SUCCESS);
+    CHECK(str(model.info(hashSection(model)))
+              .find("\nRange address: FFFED000h\n"
+                    "Range hash: not verified\n  only the hashed ROM layout in it differs")
+          != std::string::npos);
 }
 
 TEST_CASE("A table of another layout behind an AMI capsule header isn't parsed, and the signature not verified")

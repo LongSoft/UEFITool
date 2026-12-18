@@ -25,6 +25,7 @@
 #include "../../types.h"
 #include "../../utility.h"
 #include "../uefi/uefi_volume.h"
+#include "ami_hashed_rom_layout.h"
 
 // The hash of version 1 covers the files of the volume up to the next multiple of this
 #define AMI_V1_SIZE_ALIGNMENT 0x400
@@ -247,6 +248,14 @@ static void verifyV2(ParserContext & context, const UModelIndex & root, const PR
                                    usprintf("Boot block backup at %08Xh: %s", addressedRange.Offset, state));
         if (isPresent)
             keepRangeResult(context, range, IntegrityMechanisms::AmiV2, result);
+        return;
+    }
+    // The signed layout went into the range after this hash was made, and what the layout was before isn't known
+    if (result == IntegrityResults::Invalid && onlyHashedRomLayoutDiffers(context, range.Offset, range.Size)) {
+        ItemInfo info;
+        info.hex("Range address", addressedRange.Offset);
+        info.notVerified("Range hash", "only the hashed ROM layout in it differs");
+        context.model->addInfoLine(range.Source, info.toString());
         return;
     }
     if (result == IntegrityResults::Invalid)

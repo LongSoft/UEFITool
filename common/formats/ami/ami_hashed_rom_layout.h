@@ -62,4 +62,7 @@ USTATUS parseAmiHashedRomLayout(ParserContext & context, const UModelIndex & ind
 // Compares the hashes with the areas of the image
 void verifyAmiHashedRomLayouts(ParserContext & context);
 
+// Whether a signed layout lies in this range of the opened image, and its hashes prove all the rest of the range
+bool onlyHashedRomLayoutDiffers(const ParserContext & context, const UINT32 start, const UINT32 size);
+
 #endif // AMI_HASHED_ROM_LAYOUT_H

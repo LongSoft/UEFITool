@@ -14,12 +14,16 @@
 
 #include "ami_hashed_rom_layout.h"
 
+#include <algorithm>
+#include <map>
+#include <utility>
 #include <vector>
 
 #include "../../bytereader.h"
 #include "../../iteminfo.h"
 #include "../../messages.h"
 #include "../../parsercontext.h"
+#include "../../records.h"
 #include "../../types.h"
 #include "../../utility.h"
 #include "ami_capsule_header.h"
@@ -223,4 +227,49 @@ void verifyAmiHashedRomLayouts(ParserContext & context)
     const std::vector<UModelIndex> & layouts = context.itemsToVerify[ItemLists::AmiHashedRomLayouts];
     for (size_t i = 0; i < layouts.size() && i < MAX_VERIFIED_ITEMS; i++)
         verifyLayout(context, layouts[i]);
+}
+
+// The ranges of the image that a valid hash or signature of the item covers, by their start and end
+static std::vector<std::pair<UINT64, UINT64>> validRanges(const TreeModel* model, const UModelIndex & index)
+{
+    std::vector<std::pair<UINT64, UINT64>> ranges;
+    const std::vector<ItemRecord> records = model->records(index, RecordKinds::Integrity);
+    for (size_t i = 0; i < records.size(); i++) {
+        INTEGRITY_RECORD integrityRecord;
+        if (!ByteReader(records[i].data).read(0, integrityRecord)
+            || integrityRecord.result != IntegrityResults::Valid)
+            continue;
+        const UINT64 start = integrityRecord.offset;
+        ranges.push_back(std::make_pair(start, start + integrityRecord.size));
+    }
+    return ranges;
+}
+
+bool onlyHashedRomLayoutDiffers(const ParserContext & context, const UINT32 start, const UINT32 size)
+{
+    const TreeModel* model = context.model;
+    const UINT64 end = (UINT64)start + size;
+    const std::map<UINT8, std::vector<UModelIndex>>::const_iterator found =
+        context.itemsToVerify.find(ItemLists::AmiHashedRomLayouts);
+    if (found == context.itemsToVerify.end())
+        return false;
+    const std::vector<UModelIndex> & layouts = found->second;
+    for (size_t i = 0; i < layouts.size() && i < MAX_VERIFIED_ITEMS; i++) {
+        const UModelIndex copy = layouts[i].parent();
+        const UINT64 copyStart = model->base(copy);
+        const UINT64 copyEnd = copyStart + model->fullSize(copy);
+        if (copyStart < start || copyEnd > end)
+            continue;
+        if (validRanges(model, copy).empty())
+            continue;
+        std::vector<std::pair<UINT64, UINT64>> ranges = validRanges(model, layouts[i]);
+        ranges.push_back(std::make_pair(copyStart, copyEnd));
+        std::sort(ranges.begin(), ranges.end());
+        UINT64 proven = start;
+        for (size_t j = 0; j < ranges.size() && ranges[j].first <= proven; j++)
+            proven = std::max(proven, ranges[j].second);
+        if (proven >= end)
+            return true;
+    }
+    return false;
 }
