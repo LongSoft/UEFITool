@@ -180,6 +180,7 @@ ADD_EXECUTABLE(uefitool_unit_tests unit/unit_main.cpp unit/image_helpers.cpp
                ${COMMON}/formats/ami/ami_dmi_store_tests.cpp
                ${COMMON}/formats/ami/ami_firmware_id_tests.cpp
                ${COMMON}/formats/ami/ami_hash_file_tests.cpp
+               ${COMMON}/formats/ami/ami_hashed_rom_layout_tests.cpp
                ${COMMON}/formats/ami/ami_microcode_table_tests.cpp
                ${COMMON}/formats/ami/ami_nvar_tests.cpp
                ${COMMON}/formats/ami/ami_rom_layout_tests.cpp

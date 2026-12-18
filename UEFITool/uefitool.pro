@@ -56,6 +56,7 @@ HEADERS += uefitool.h \
  ../common/formats/ami/ami_dmi_store.h \
  ../common/formats/ami/ami_firmware_id.h \
  ../common/formats/ami/ami_hash_file.h \
+ ../common/formats/ami/ami_hashed_rom_layout.h \
  ../common/formats/ami/ami_microcode_table.h \
  ../common/formats/ami/ami_nvar.h \
  ../common/formats/ami/ami_rom_layout.h \
@@ -248,6 +249,7 @@ SOURCES += uefitool_main.cpp \
  ../common/formats/ami/ami_dmi_store.cpp \
  ../common/formats/ami/ami_firmware_id.cpp \
  ../common/formats/ami/ami_hash_file.cpp \
+ ../common/formats/ami/ami_hashed_rom_layout.cpp \
  ../common/formats/ami/ami_microcode_table.cpp \
  ../common/formats/ami/ami_nvar.cpp \
  ../common/formats/ami/ami_rom_layout.cpp \

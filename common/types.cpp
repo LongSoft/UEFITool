@@ -184,6 +184,8 @@ UString itemTypeToUString(const UINT8 type)
         case Types::DellVolumeHashTableEntry:   return UString("Dell volume hash table entry");
         case Types::HpHashTable:                return UString("HP flash hash table");
         case Types::HpHashTableEntry:           return UString("HP flash hash table entry");
+        case Types::AmiHashedRomLayout:         return UString("AMI hashed ROM layout");
+        case Types::AmiHashedRomLayoutEntry:    return UString("AMI hashed ROM layout entry");
         case Types::ImageDescriptor:            return UString("Firmware image descriptor");
         case Types::FmpPayload:                 return UString("FMP payload");
         case Types::AsusBackupStore:            return UString("ASUS backup store");
@@ -566,6 +568,7 @@ UString itemSubtypeToUString(const UINT8 type, const UINT8 subtype)
             }
             break;
         case Types::AmiRomLayoutEntry:
+        case Types::AmiHashedRomLayoutEntry:
             switch (subtype) {
                 case Subtypes::UnknownAmiRomArea: return UString("Unknown");
                 case Subtypes::VolumeAmiRomArea:  return UString("Volume");

@@ -260,6 +260,7 @@ The GUI shows the level and the number, and a double click leads to the item.
 | AMI-002 | error | Unknown or corrupted AMI protected ranges hash file |
 | AMI-003 | warning | Aptio capsule header copy is signed with a leaked key (...), anyone can sign a modified image |
 | AMI-004 | warning | Aptio capsule header copy holds a leaked root key (...), anyone can sign capsules for firmware that trusts it |
+| AMI-005 | warning | AMI hashed ROM layout has the hash of other data for the area at ... |
 
 ## INS: Insyde's smaller formats
 

@@ -22,6 +22,7 @@
 
 #include "bytereader.h"
 #include "formats/ami/ami_hash_file.h"
+#include "formats/ami/ami_hashed_rom_layout.h"
 #include "formats/controllers/microchip_manifest.h"
 #include "formats/hp/hp_hash_table.h"
 #include "formats/hp/hp_range_table.h"
@@ -332,6 +333,7 @@ USTATUS checkProtectedRanges(ParserContext & context, const UModelIndex & index)
 
     verifyHpRangeTables(context);
     verifyHpHashTables(context);
+    verifyAmiHashedRomLayouts(context);
     verifyPfrRootKeys(context, index);
     verifyControllerManifests(context, index);
 

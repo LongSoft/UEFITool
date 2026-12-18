@@ -33,6 +33,7 @@ SET(COMMON_SOURCES
  formats/ami/ami_dmi_store.cpp
  formats/ami/ami_firmware_id.cpp
  formats/ami/ami_hash_file.cpp
+ formats/ami/ami_hashed_rom_layout.cpp
  formats/ami/ami_microcode_table.cpp
  formats/ami/ami_nvar.cpp
  formats/ami/ami_rom_layout.cpp

@@ -236,6 +236,7 @@ static std::string integrityMechanismName(const UINT8 mechanism)
         case IntegrityMechanisms::PspBiosSignature:     return "psp-bios-signature";
         case IntegrityMechanisms::CbfsFileHash:         return "cbfs-file-hash";
         case IntegrityMechanisms::HpHashTable:          return "hp-hash-table";
+        case IntegrityMechanisms::AmiHashedRomLayout:   return "ami-hashed-rom-layout";
         case IntegrityMechanisms::BootGuardBsis:        return "boot-guard-bsis";
         case IntegrityMechanisms::DellVolumeHash:       return "dell-volume-hash";
     }

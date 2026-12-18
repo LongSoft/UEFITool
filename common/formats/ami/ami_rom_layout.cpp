@@ -48,7 +48,7 @@ static UString areaTypeName(const UINT32 type)
     return UString();
 }
 
-static UINT8 areaSubtype(const UINT32 type)
+UINT8 amiRomAreaSubtype(const UINT32 type)
 {
     switch (type) {
         case AMI_ROM_AREA_VOLUME: return Subtypes::VolumeAmiRomArea;
@@ -57,7 +57,7 @@ static UINT8 areaSubtype(const UINT32 type)
     return Subtypes::UnknownAmiRomArea;
 }
 
-static void addAreaFields(const AMI_ROM_AREA & area, ItemInfo & info)
+void addAmiRomAreaFields(const AMI_ROM_AREA & area, ItemInfo & info)
 {
     info.hex("Address", area.Address);
     info.hex("Area offset", area.Offset);
@@ -97,10 +97,10 @@ USTATUS parseAmiRomLayout(ParserContext & context, const UByteArray & data, cons
         const AMI_ROM_LAYOUT_ENTRY & area = areas[i];
         ItemInfo areaInfo;
         areaInfo.text("GUID", guidToUString(area.Guid, false));
-        addAreaFields(area.Area, areaInfo);
-        model->addItem(offset, Types::AmiRomLayoutEntry, areaSubtype(area.Area.Type), areaName(area), UString(),
-                       areaInfo.toString(), data.mid(offset, sizeof(area)), UByteArray(), UByteArray(), fixed,
-                       index);
+        addAmiRomAreaFields(area.Area, areaInfo);
+        model->addItem(offset, Types::AmiRomLayoutEntry, amiRomAreaSubtype(area.Area.Type), areaName(area),
+                       UString(), areaInfo.toString(), data.mid(offset, sizeof(area)), UByteArray(), UByteArray(),
+                       fixed, index);
         offset += sizeof(area);
     }
     return U_SUCCESS;
@@ -139,10 +139,10 @@ USTATUS parseAmiOlderRomLayout(ParserContext & context, const UModelIndex & inde
     for (size_t i = 0; i < areas.size(); i++) {
         const UINT32 areaOffset = (UINT32)i * areaSize;
         ItemInfo areaInfo;
-        addAreaFields(areas[i], areaInfo);
-        model->addItem(areaOffset, Types::AmiRomLayoutEntry, areaSubtype(areas[i].Type), UString("Unnamed area"),
-                       UString(), areaInfo.lines(), data.mid(areaOffset, areaSize), UByteArray(), UByteArray(),
-                       Movable, layoutIndex);
+        addAmiRomAreaFields(areas[i], areaInfo);
+        model->addItem(areaOffset, Types::AmiRomLayoutEntry, amiRomAreaSubtype(areas[i].Type),
+                       UString("Unnamed area"), UString(), areaInfo.lines(), data.mid(areaOffset, areaSize),
+                       UByteArray(), UByteArray(), Movable, layoutIndex);
     }
     // The free space after the table moves with it: a padding of the raw area would fix the section, which can be
     // in compressed data

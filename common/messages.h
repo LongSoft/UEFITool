@@ -411,6 +411,7 @@ enum AmiMessage {
     HashFileUnknown = MessageFormats::Ami + 2,
     CapsuleSigningKeyLeaked = MessageFormats::Ami + 3,
     CapsuleRootKeyLeaked = MessageFormats::Ami + 4,
+    HashedAreaChanged = MessageFormats::Ami + 5,
 };
 }
 

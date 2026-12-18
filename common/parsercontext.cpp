@@ -300,6 +300,7 @@ static UString integrityMechanismName(const UINT8 mechanism)
         case IntegrityMechanisms::PspBiosSignature:     return UString("PSP BIOS signature");
         case IntegrityMechanisms::CbfsFileHash:         return UString("CBFS file hash");
         case IntegrityMechanisms::HpHashTable:          return UString("HP flash hash table");
+        case IntegrityMechanisms::AmiHashedRomLayout:   return UString("AMI hashed ROM layout");
         case IntegrityMechanisms::BootGuardBsis:        return UString("Boot Guard BSIS");
         case IntegrityMechanisms::DellVolumeHash:       return UString("Dell volume");
     }

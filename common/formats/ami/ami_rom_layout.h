@@ -19,6 +19,7 @@
 #include "../../treemodel.h"
 #include "../../ubytearray.h"
 
+class ItemInfo;
 struct ParserContext;
 struct RawAreaSearch;
 
@@ -53,6 +54,10 @@ typedef struct AMI_ROM_LAYOUT_ENTRY_ {
 
 // Restore previous packing rules
 #pragma pack(pop)
+
+// The subtype of the item of an area, and its lines in the info
+UINT8 amiRomAreaSubtype(const UINT32 type);
+void addAmiRomAreaFields(const AMI_ROM_AREA & area, ItemInfo & info);
 
 // The section with the older layout: areas without a header or GUIDs, and one of zeros at the end
 extern const UByteArray AMI_ROM_LAYOUT_SECTION_GUID; // 88A15A4F-977D-4682-B17C-DA1F316C1F32

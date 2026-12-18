@@ -101,6 +101,7 @@ enum {
     HpBootBlocks,
     HpCopyTables,
     HpHashTables,
+    AmiHashedRomLayouts,
     HpRangeTables,
     InsydeStoredHashes,
     IntelFspManifests,

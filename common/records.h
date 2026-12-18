@@ -132,7 +132,8 @@ enum : UINT8 {
     CbfsFileHash = 44,
     DellVolumeHash = 45,
     BootGuardBsis = 46,
-    HpHashTable = 47
+    HpHashTable = 47,
+    AmiHashedRomLayout = 48
 };
 }
 

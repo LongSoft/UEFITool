@@ -262,6 +262,9 @@ enum ItemTypes {
     // The table with the hashes of the flash in HP images, and one range of it
     HpHashTable,
     HpHashTableEntry,
+    // The areas of an image with the hash of each, which newer AMI firmware signs, and one of the areas
+    AmiHashedRomLayout,
+    AmiHashedRomLayoutEntry,
 };
 }
 

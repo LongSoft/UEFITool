@@ -59,7 +59,7 @@ struct ParserContext;
 #define APTIO_CAPSULE_FLAG_KEY_SIGNED 0x00000004U // The root key signs the modulus of the signing key alone
 #define APTIO_CAPSULE_FLAG_EMPTY      0x00000008U // Set in copies built without a signature
 #define APTIO_CAPSULE_FLAG_UNUSED     0x00000010U // Set in some capsules, with no effect on the signature
-#define APTIO_CAPSULE_FLAG_HMFT       0x00000020U // The header holds an HMFT table instead of the map
+#define APTIO_CAPSULE_FLAG_HMFT       0x00000020U // The header holds a hashed ROM layout instead of the map
 #define APTIO_CAPSULE_FLAG_ALWAYS     0x00010000U // Set in every capsule
 #define APTIO_CAPSULE_KNOWN_FLAGS     0x0001003FU
 // The names of the flags of UEFI capsules and of those above whose meaning is known
@@ -109,6 +109,14 @@ void addAptioSignatureFacts(ParserContext & context, const AptioSignature & sign
 // The subtype of the section with the copy, in the file 414D94AD-998D-47D2-BFCD-4E882241DE32. A firmware image
 // without a capsule around it keeps its certificate and the map of the areas it signs there
 extern const UByteArray AMI_CAPSULE_HEADER_SECTION_GUID; // 5A88641B-BBB9-4AA6-80F7-498AE407C31F
+// The one of the copy with a hashed ROM layout, in the file 68D1FED0-143E-479C-BF39-456E98B4FAC5
+extern const UByteArray AMI_HASHED_HEADER_SECTION_GUID; // 72A45C4B-F348-408F-B913-F7839F247CE2
+
+// The bytes of the image that the copy in an item belongs to, and the item they are from, the nearest around it
+// of the image's size. A file of the whole image with more data behind it, as some update files are, holds the
+// image at its start
+UByteArray aptioHeaderImage(const TreeModel* model, const UModelIndex & index, const APTIO_CAPSULE_HEADER & header,
+                            UModelIndex & image);
 
 // Parses the body of the section. Adds nothing to the tree and fails if it doesn't start with the header of a
 // signed Aptio capsule whose map of areas, if it has one, lies in the body

@@ -170,7 +170,8 @@ TEST_CASE("The flags of a capsule are named, those its GUID defines only when th
           "Flags: 00070000h\n  persist across reset\n  populate system table\n  initiate reset" },
         { uefiCapsule(uefiCapsuleGuid(), 0x10005, image), "Flags: 00010005h (persist across reset, unknown 5h)" },
         { aptio, "Flags: 00010005h\n  persist across reset\n  PSS padding\n  root signs modulus only" },
-        { otherAptio, "Flags: 0001003Ah\n  persist across reset\n  header signed\n  HMFT table\n  unknown 18h" },
+        { otherAptio,
+          "Flags: 0001003Ah\n  persist across reset\n  header signed\n  hashed ROM layout\n  unknown 18h" },
     };
     for (size_t i = 0; i < sizeof(cases) / sizeof(cases[0]); i++) {
         CAPTURE(cases[i].line);

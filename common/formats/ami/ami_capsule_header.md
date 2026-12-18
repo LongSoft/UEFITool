@@ -16,7 +16,8 @@ signature of a whole Aptio capsule, whose header is the same, is verified by the
 ## Where it is
 
 In a Freeform section of the subtype 5A88641B-BBB9-4AA6-80F7-498AE407C31F in the file
-414D94AD-998D-47D2-BFCD-4E882241DE32. The copy fills the section, which is as large as the header of a capsule: 800h,
+414D94AD-998D-47D2-BFCD-4E882241DE32, and in one of the subtype 72A45C4B-F348-408F-B913-F7839F247CE2 in the file
+68D1FED0-143E-479C-BF39-456E98B4FAC5, which newer images have as well. The copy fills the section, which is as large as the header of a capsule: 800h,
 1000h or 2000h bytes.
 
 ## Example
@@ -57,14 +58,15 @@ Root signature: valid
   map.
 - **Map:** the areas with the attribute 200h are the ones the signature covers.
 - **Flags:** 10000h is always set. 2h signs the header's first 38h bytes too, and 4h has the root key sign only the
-  modulus of the signing key. 20h puts a table into the header in place of the map.
+  modulus of the signing key. 20h puts a [hashed ROM layout](ami_hashed_rom_layout.md) into the header in place of
+  the map.
 - **Empty copies** have zeros as the certificate, or its header and the GUIDs of the hashes with zeros as the keys
   and signatures. The info then says that the certificate or the signature isn't set. Some have zero as the offset
   of the map, and others a map with one area of the size 0.
 
 ## How it is found
 
-By the subtype GUID of the section. The section has to start with the header of a signed Aptio capsule
+By the subtype GUIDs of the sections. The section has to start with the header of a signed Aptio capsule
 (4A3CA68B-7723-48FB-803D-578CC1FEC44D), and the offset of the map has to be zero or lie in the section, behind the
 capsule header. The map is shown when it has the form of the older ROM layout.
 
@@ -73,6 +75,7 @@ capsule header. The map is shown when it has the form of the older ROM layout.
 - **The signed data:** the areas of the map with the attribute 200h, in the order of the map, then the header's first
   38h bytes when the flag 2h is set, then the map with its end. The offsets of the areas count from the start of the
   image.
+- **With the flag 20h,** the hashed ROM layout alone, whose hashes cover the image.
 - **The image:** for a capsule, its body, or the end of it when the body holds more, as a capsule of a whole flash
   does. For a copy, the nearest item around it of the image's size, or the start of the image when a file holds more
   than the image.
@@ -83,7 +86,7 @@ capsule header. The map is shown when it has the form of the older ROM layout.
   has no root key.
 - **Several copies in one image:** one can be from an earlier state of the image. Its invalid signature doesn't count for
   the marks of areas that the signature of another copy fits.
-- **Results:** "valid", "invalid", or "not verified" with the reason: a table in place of the map, flags that aren't
+- **Results:** "valid", "invalid", or "not verified" with the reason: an unknown table in place of the map, flags that aren't
   known, another certificate type or hash, a map without an end, an area outside the image, signed areas that add up
   to twice the image, a key the RSA code doesn't support, or an image the parser had to pick out of more data, over
   which the signature fails. A signature of one repeated byte is "not set".
@@ -117,9 +120,7 @@ CAP-016 when its signature isn't verified, with the reason. A copy has none for 
 
 ## Not done yet
 
-- The table that the flag 20h puts into the header isn't known, so those signatures aren't verified.
-- Copies in other files, such as 78D5B05F-703C-4C38-9780-3AF0DA610E6E and 68D1FED0-143E-479C-BF39-456E98B4FAC5, aren't
-  parsed.
+- Copies in other files, such as 78D5B05F-703C-4C38-9780-3AF0DA610E6E, aren't parsed.
 
 ## Not known
 

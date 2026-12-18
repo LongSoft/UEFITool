@@ -1,7 +1,7 @@
 # Formats of AMI
 
 Formats of AMI's firmware, Aptio. All of them describe parts of the image. Only the Aptio capsule header copy leads to
-another one: its map of the signed areas is an AMI ROM layout.
+another one: its map of the signed areas is an AMI ROM layout, or a hashed ROM layout in newer images.
 
 ## Formats
 
@@ -11,6 +11,7 @@ another one: its map of the signed areas is an AMI ROM layout.
 | [Aptio capsule header copy](ami_capsule_header.md) | the certificate that signs the image, and the areas it covers; it also verifies whole Aptio capsules |
 | [AMI firmware ID](ami_firmware_id.md) | which firmware the image holds, and when it was built |
 | [AMI hash files](ami_hash_file.md) | hashes of parts of the image, which the firmware verifies |
+| [AMI hashed ROM layout](ami_hashed_rom_layout.md) | areas of the image with their hashes, which the signature covers |
 | [AMI ROM layout](ami_rom_layout.md) | areas the image was built with |
 | [AMI sign-on](ami_sign_on.md) | the two messages the setup shows at start |
 | [Microcode patch description table](ami_microcode_table.md) | how the microcode file is laid out |

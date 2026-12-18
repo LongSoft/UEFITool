@@ -828,7 +828,9 @@ USTATUS parseFreeformGuidedSectionBody(ParserContext & context, const UModelInde
     const UByteArray subtypeGuid = model->header(index).right(sizeof(EFI_GUID));
     if (subtypeGuid == AMI_ROM_LAYOUT_SECTION_GUID && parseAmiOlderRomLayout(context, index) == U_SUCCESS)
         return U_SUCCESS;
-    if (subtypeGuid == AMI_CAPSULE_HEADER_SECTION_GUID && parseAmiCapsuleHeader(context, index) == U_SUCCESS)
+    const bool hasCapsuleHeader =
+        subtypeGuid == AMI_CAPSULE_HEADER_SECTION_GUID || subtypeGuid == AMI_HASHED_HEADER_SECTION_GUID;
+    if (hasCapsuleHeader && parseAmiCapsuleHeader(context, index) == U_SUCCESS)
         return U_SUCCESS;
     if (subtypeGuid == SMBIOS_STATIC_DATA_SECTION_GUID && parseSmbiosTable(context, index) == U_SUCCESS)
         return U_SUCCESS;
