@@ -37,7 +37,8 @@ static std::string entryName(const COREBOOT_ARCHIVE_ENTRY & entry)
     return name.size() < sizeof(entry.Name) ? name : std::string();
 }
 
-// The files have to fill the archive behind the entries without gaps, as they do in every real one
+// The files have to fill the archive behind the entries without gaps, as they do in every real one. The entries
+// are read one by one up to the first wrong one, because the search tries this at every signature
 static bool readArchive(const ByteReader & reader, const UINT32 offset, COREBOOT_ARCHIVE_HEADER & header,
                         std::vector<COREBOOT_ARCHIVE_ENTRY> & entries)
 {
@@ -45,15 +46,19 @@ static bool readArchive(const ByteReader & reader, const UINT32 offset, COREBOOT
         || header.Signature != COREBOOT_ARCHIVE_SIGNATURE
         || header.Version != COREBOOT_ARCHIVE_VERSION)
         return false;
-    if (header.FileCount == 0
-        || !reader.fits(offset, header.Size)
-        || !reader.readArray((UINT64)offset + sizeof(header), header.FileCount, entries))
+    if (header.FileCount == 0 || !reader.fits(offset, header.Size))
         return false;
-    UINT64 end = sizeof(header) + (UINT64)entries.size() * sizeof(COREBOOT_ARCHIVE_ENTRY);
-    for (size_t i = 0; i < entries.size(); i++) {
-        if (entries[i].Offset != end || entryName(entries[i]).empty())
+    UINT64 end = sizeof(header) + (UINT64)header.FileCount * sizeof(COREBOOT_ARCHIVE_ENTRY);
+    if (end > header.Size)
+        return false;
+    UINT64 entryOffset = (UINT64)offset + sizeof(header);
+    COREBOOT_ARCHIVE_ENTRY entry;
+    for (UINT32 i = 0; i < header.FileCount; i++) {
+        if (!reader.read(entryOffset, entry) || entry.Offset != end || entryName(entry).empty())
             return false;
-        end += entries[i].Size;
+        entries.push_back(entry);
+        entryOffset += sizeof(entry);
+        end += entry.Size;
     }
     return end == header.Size;
 }

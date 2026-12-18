@@ -27,6 +27,7 @@ struct RawAreaSearch;
 
 #define COREBOOT_FLASH_MAP_SIGNATURE  0x4D465F5FUL // __FM
 #define COREBOOT_FLASH_MAP_SIGNATURE2 0x5F5F5041UL // AP__
+#define COREBOOT_FLASH_MAP_MAX_AREAS  256          // Real maps have a few dozen
 #define COREBOOT_FLASH_MAP_VERSION    1            // The minor version changes nothing in the layout
 
 typedef struct COREBOOT_FLASH_MAP_HEADER_ {

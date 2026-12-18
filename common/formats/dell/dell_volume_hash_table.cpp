@@ -30,14 +30,18 @@ static const UINT64 signatureSize = sizeof(DELL_VOLUME_HASH_TABLE_SIGNATURE);
 
 #define EQUAL_BYTES_IN_NO_HASH 8 // So many in a row don't occur in one
 
-// The programs that look for the table hold its signature too, with other data behind it
+// The programs that look for the table hold its signature too, with other data behind it. Where another signature
+// starts, the hashes are over, so the search reads no data again for each of many signatures in a row
 static bool holdsHashes(const ByteReader & reader, const UINT64 offset, const UINT32 size)
 {
     UINT8 previous = 0;
     UINT32 equal = 0;
     for (UINT32 i = 0; i < size; i++) {
         UINT8 byte = 0;
+        UINT64 signature = 0;
         if (!reader.read(offset + i, byte))
+            return false;
+        if (reader.read(offset + i, signature) && signature == DELL_VOLUME_HASH_TABLE_SIGNATURE)
             return false;
         if (byte != previous)
             equal = 0;

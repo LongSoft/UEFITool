@@ -44,6 +44,8 @@ typedef struct LENOVO_TCPA_RECORD_HEADER_ {
     UINT8 Size; // Of the whole record
 } LENOVO_TCPA_RECORD_HEADER;
 
+#define LENOVO_TCPA_MAX_RECORDS 512 // Up to the empty one. Real blocks have about a hundred
+
 #define LENOVO_TCPA_RECORD_EMPTY            0x00 // A hash record of zeros
 #define LENOVO_TCPA_RECORD_BOOT_BLOCK       0x42
 #define LENOVO_TCPA_RECORD_MICROCODE        0x43

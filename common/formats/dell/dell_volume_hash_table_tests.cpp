@@ -107,6 +107,9 @@ TEST_CASE("A Dell volume hash table ends at the first blank entry and has one en
     almostOther.replace(40, 9, "\x01" + std::string(7, '\0') + "\x01");
     std::string other = entry;
     other.replace(40, 10, "\x01" + std::string(8, '\0') + "\x01"); // No hash has so many equal bytes
+    std::string nextTable = entry;
+    nextTable.replace(40, 8, "__MHTS__"); // Or the signature of another table
+    const std::string lastBytes = entry.substr(0, entry.size() - 4) + "__MH";
     const struct {
         std::string data;
         int count;
@@ -119,6 +122,9 @@ TEST_CASE("A Dell volume hash table ends at the first blank entry and has one en
         { "__MHTS__" + entry + almostOther, 2 },
         { "__MHTS__" + other, 0 },
         { "__MHTS__" + entry + other, 0 },
+        { "__MHTS__" + entry + nextTable, 0 },
+        { "__MHTS__" + entry + lastBytes + "TS__" + entry.substr(4), 0 },
+        { "__MHTS__" + entry + lastBytes + entry, 3 },
     };
     for (size_t i = 0; i < sizeof(cases) / sizeof(cases[0]); i++) {
         CAPTURE(i);

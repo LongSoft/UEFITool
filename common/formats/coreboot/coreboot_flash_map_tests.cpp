@@ -123,6 +123,23 @@ TEST_CASE("Data with the signature of a flash map and fields that make no sense 
     }
 }
 
+TEST_CASE("A flash map with more areas than real ones have is none")
+{
+    for (int extra = 0; extra < 2; extra++) {
+        CAPTURE(extra);
+        const size_t count = COREBOOT_FLASH_MAP_MAX_AREAS + extra;
+        std::string map = flashMap();
+        put(map, offsetof(COREBOOT_FLASH_MAP_HEADER, AreaCount), count, 2);
+        for (size_t i = 2; i < count; i++)
+            map += mapArea(0, 0x1000, "AREA", 0);
+        const UByteArray image = imageWithControllerFirmware("data" + map + "data");
+        TreeModel model;
+        FfsParser parser(&model);
+        REQUIRE(parser.parse(image) == U_SUCCESS);
+        CHECK(countItems(model, Types::CorebootFlashMap) == 1 - extra);
+    }
+}
+
 TEST_CASE("In an AMD image, the areas of a flash map are references to the flash")
 {
     std::string bytes(0x40000, '\xFF');

@@ -46,6 +46,7 @@ static bool readMap(const ByteReader & reader, const UINT32 offset, COREBOOT_FLA
         || header.MajorVersion != COREBOOT_FLASH_MAP_VERSION)
         return false;
     if (header.AreaCount == 0
+        || header.AreaCount > COREBOOT_FLASH_MAP_MAX_AREAS
         || mapName(header.Name).empty()
         || !reader.readArray((UINT64)offset + sizeof(header), header.AreaCount, areas))
         return false;

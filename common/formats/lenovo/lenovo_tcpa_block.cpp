@@ -72,8 +72,10 @@ UINT32 lenovoTcpaBlockSize(RawAreaSearch & search, const UINT32 offset)
 
     UINT64 end = offset + sizeof(header);
     LENOVO_TCPA_RECORD_HEADER record;
+    UINT32 count = 0;
     do {
-        if (!readRecordHeader(reader, end, record))
+        count += 1;
+        if (count > LENOVO_TCPA_MAX_RECORDS || !readRecordHeader(reader, end, record))
             return 0;
         end += record.Size;
     } while (record.Type != LENOVO_TCPA_RECORD_EMPTY);

@@ -258,6 +258,9 @@ TEST_CASE("Data that only starts like a TCPA block is none")
     otherType[sizeof(LENOVO_TCPA_BLOCK_HEADER) + offsetof(LENOVO_TCPA_RECORD_HEADER, Type)] = 'A';
     std::string otherSize = good;
     otherSize[sizeof(LENOVO_TCPA_BLOCK_HEADER) + offsetof(LENOVO_TCPA_RECORD_HEADER, Size)] ^= 1;
+    std::string many;
+    for (int i = 1; i < LENOVO_TCPA_MAX_RECORDS; i++)
+        many += range;
     const struct {
         std::string data;
         size_t size;
@@ -275,6 +278,10 @@ TEST_CASE("Data that only starts like a TCPA block is none")
         { otherSize, 0 },
         { block("BIOS", recordHeader(0, 'A', 0) + range + emptyRecord()), 0 },
         { good.substr(0, sizeof(LENOVO_TCPA_BLOCK_HEADER) - 1), 0 },
+        // With as many records as there can be, and with one more
+        { block("BIOS", many + emptyRecord()),
+          sizeof(LENOVO_TCPA_BLOCK_HEADER) + LENOVO_TCPA_MAX_RECORDS * range.size() },
+        { block("BIOS", many + range + emptyRecord()), 0 },
     };
     for (size_t i = 0; i < sizeof(cases) / sizeof(cases[0]); i++) {
         CAPTURE(i);
