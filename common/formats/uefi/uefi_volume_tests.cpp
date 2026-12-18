@@ -309,6 +309,46 @@ TEST_CASE("A volume whose extended header ends past 32 bits isn't a volume")
     CHECK(ParserInvariants(&model).verify(image).empty());
 }
 
+TEST_CASE("A volume is reported as unaligned unless it is weakly aligned")
+{
+    // The volume lies at 1000h and asks for an alignment of 2000h
+    UINT32 attributes = 0xDFEFF;
+    bool reported = true;
+    SUBCASE("A volume that needs its alignment") { }
+    SUBCASE("A weakly aligned volume can lie anywhere")
+    {
+        attributes |= EFI_FVB2_WEAK_ALIGNMENT;
+        reported = false;
+    }
+    const std::vector<std::string> files(1, ffsFile(0x51, EFI_FV_FILETYPE_RAW, "abc"));
+    std::string volume = ffsVolume(files, 0x1000);
+    put(volume, offsetof(EFI_FIRMWARE_VOLUME_HEADER, Attributes), attributes, 4);
+    sumVolumeHeader(volume);
+    const UByteArray image = toBytes(ffsVolume(files, 0x1000) + volume);
+    TreeModel model;
+    FfsParser parser(&model);
+    REQUIRE(parser.parse(image) == U_SUCCESS);
+    CHECK(countItems(model, Types::Volume) == 2);
+    CHECK(hasMessage(parser, "Unaligned volume") == reported);
+}
+
+TEST_CASE("Weak alignment is a fact of revision 2 volumes, as its bit is one of the alignments in revision 1")
+{
+    for (UINT8 revision = 1; revision <= 2; revision++) {
+        CAPTURE((int)revision);
+        std::string volume = ffsVolume(std::vector<std::string>(), 0x1000);
+        volume[offsetof(EFI_FIRMWARE_VOLUME_HEADER, Revision)] = (char)revision;
+        put(volume, offsetof(EFI_FIRMWARE_VOLUME_HEADER, Attributes), EFI_FVB2_WEAK_ALIGNMENT | 0xFEFF, 4);
+        sumVolumeHeader(volume);
+        TreeModel model;
+        FfsParser parser(&model);
+        REQUIRE(parser.parse(toBytes(volume)) == U_SUCCESS);
+        VOLUME_RECORD volumeRecord = { };
+        REQUIRE(model.record(firstItem(model, Types::Volume), volumeRecord));
+        CHECK((volumeRecord.isWeakAligned != 0) == (revision == 2));
+    }
+}
+
 TEST_SUITE_END();
 
 }

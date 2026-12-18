@@ -317,7 +317,10 @@ USTATUS parseVolumeHeader(ParserContext & context, const UByteArray & volume, co
 
     // The alignment of revision 1 volumes isn't checked, as their alignment bits are seldom set right. Revision 2
     // volumes in compressed data are copied into memory before use, and whatever unpacks them is unlikely to
-    // misalign them, so their alignment isn't checked either
+    // misalign them, so their alignment isn't checked either. A weakly aligned volume can lie anywhere: it keeps
+    // its files aligned only at the address it was linked for
+    const bool isWeakAligned =
+        volumeHeader.Revision > 1 && (volumeHeader.Attributes & EFI_FVB2_WEAK_ALIGNMENT) != 0;
     VolumeHeaderFacts facts;
     UINT32 alignment = VOLUME_DEFAULT_ALIGNMENT;
     if (volumeHeader.Revision == 1) {
@@ -327,6 +330,7 @@ USTATUS parseVolumeHeader(ParserContext & context, const UByteArray & volume, co
     else if (volumeHeader.Revision == 2) {
         alignment = (UINT32)(1UL << ((volumeHeader.Attributes & EFI_FVB2_ALIGNMENT) >> 16));
         facts.unaligned = subtype != Subtypes::UnknownVolume
+            && !isWeakAligned
             && !model->compressed(parent)
             && ((model->base(parent) + localOffset - context.imageState.imageBase) % alignment) != 0;
     }
@@ -403,7 +407,7 @@ USTATUS parseVolumeHeader(ParserContext & context, const UByteArray & volume, co
     volumeRecord.revision = volumeHeader.Revision;
     volumeRecord.hasAppleCrc32 = hasAppleCrc32;
     volumeRecord.usedSpace = usedSpace;
-    volumeRecord.isWeakAligned = volumeHeader.Revision > 1 && (volumeHeader.Attributes & EFI_FVB2_WEAK_ALIGNMENT);
+    volumeRecord.isWeakAligned = isWeakAligned;
     model->addRecord(index, volumeRecord);
     addVolumeSignatureRecord(context, index, entries, signedOffset, volumeSize);
     reportVolumeHeader(context, volumeHeader, facts, entries, index);

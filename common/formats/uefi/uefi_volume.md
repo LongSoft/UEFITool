@@ -60,7 +60,7 @@ The header, 38h bytes, then the block map:
 | 10h | 16 | the GUID of the file system |
 | 20h | 8 | the size of the volume |
 | 28h | 4 | the signature `_FVH` |
-| 2Ch | 4 | attributes: bit 11 the erase polarity, bits 16 to 20 the alignment as a power of two (revision 2) |
+| 2Ch | 4 | attributes: bit 11 the erase polarity; in revision 2 bits 16 to 20 the alignment as a power of two, and bit 31 weak alignment |
 | 30h | 2 | the length of the header, block map included |
 | 32h | 2 | the checksum: the header sums to 0 as 16-bit words |
 | 34h | 2 | the offset of the extended header, or 0 |
@@ -87,7 +87,8 @@ By the signature `_FVH` at 28h, in raw areas. The file system GUID decides what 
 - The header checksum, over a header length that is at least 38h and even.
 - The size against the block map: the number of blocks or their length is shown as invalid, with the value that
   would match.
-- The alignment of a revision 2 volume against its address in the image, outside compressed data.
+- The alignment of a revision 2 volume against its address in the image, outside compressed data and unless it is
+  weakly aligned.
 - An Apple CRC32 in the zero vector, which becomes the text AppleCRC32 when it matches.
 - Files follow each other aligned to 8 bytes, and free space holds only the empty byte.
 - No two files that aren't pad files share a GUID.
@@ -121,6 +122,8 @@ VOL-001 to VOL-003 come from the search of raw areas, which decides the size of 
 
 - **The alignment of revision 1 volumes** isn't verified: their alignment bits are seldom set to match.
 - **Volumes in compressed data** aren't checked for alignment, because they are copied into memory before use.
+- **A weakly aligned volume** can lie at any address. Its files keep their alignment only where it was linked, so
+  it can't be moved.
 - **A volume with only a header** names an area that holds no files yet, and is kept as a volume.
 - **A file that fails to parse** stays in the tree as non-UEFI data, and the volume goes on behind it.
 
