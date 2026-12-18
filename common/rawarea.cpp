@@ -167,7 +167,8 @@ static bool isMovableInRawArea(const UINT8 type)
         case Types::NsdbStore:
         case Types::DellWlanFirmware:
         case Types::PcdDatabase:
-        case Types::SlicData:             return true;
+        case Types::SlicData:
+        case Types::VolumeTemplate:       return true;
         default:                          return false;
     }
 }

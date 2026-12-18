@@ -16,6 +16,7 @@
 #define UEFI_VSS_H
 
 #include "../../basetypes.h"
+#include "../../bytereader.h"
 #include "../../iteminfo.h"
 #include "../../messages.h"
 #include "../../treemodel.h"
@@ -138,6 +139,9 @@ typedef struct VSS2_VARIABLE_STORE_HEADER_ {
     LE_UINT16 Reserved;
     LE_UINT32 Reserved1;
 } VSS2_VARIABLE_STORE_HEADER;
+
+// Reads the header of a formatted VSS2 store
+bool readVss2StoreHeader(const ByteReader & reader, const UINT64 offset, VSS2_VARIABLE_STORE_HEADER & header);
 
 // VSS and VSS2 stores with default settings can end in this block behind the last variable. The upper half of the
 // header's Reserved1 is its size then, and Reserved tells apart the sets of defaults for one SKU. VSS2 entries

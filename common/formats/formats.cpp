@@ -88,6 +88,7 @@
 #include "uefi/uefi_option_rom.h"
 #include "uefi/uefi_pcd_database.h"
 #include "uefi/uefi_startup_ap.h"
+#include "uefi/uefi_volume_template.h"
 #include "uefi/uefi_vss.h"
 
 #define WHOLE_VALUE 0xFFFFFFFF // The mask of a format that all bits of its value mark
@@ -197,6 +198,8 @@ static const RawAreaFormat formatTable[] = {
       nsdbStoreSize, parseNsdbStore },
     { STARTUP_AP_DATA_SIGNATURE, WHOLE_VALUE, 0, Types::StartupApDataEntry, 0,
       startupApDataSize, parseStartupApData },
+    { EFI_FV_SIGNATURE, WHOLE_VALUE, EFI_FV_SIGNATURE_OFFSET, Types::VolumeTemplate, 0,
+      uefiVolumeTemplateSize, parseUefiVolumeTemplate },
     { (UINT32)INTEL_FIT_SIGNATURE, WHOLE_VALUE, 0, Types::IntelFit, 0,
       intelFitSize, parseIntelFit },
     { (UINT32)INTEL_FSP_MANIFEST_SIGNATURE, WHOLE_VALUE, 0, Types::FspManifest, 0,

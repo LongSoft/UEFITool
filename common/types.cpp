@@ -170,6 +170,7 @@ UString itemTypeToUString(const UINT8 type)
         case Types::PpamManifest:               return UString("PPAM manifest");
         case Types::AmiSignOn:                  return UString("AMI sign-on");
         case Types::DellComponent:              return UString("Dell component");
+        case Types::VolumeTemplate:             return UString("Volume template");
         case Types::ImageDescriptor:            return UString("Firmware image descriptor");
         case Types::FmpPayload:                 return UString("FMP payload");
         case Types::AsusBackupStore:            return UString("ASUS backup store");

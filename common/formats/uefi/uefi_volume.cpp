@@ -252,6 +252,38 @@ static void addBlockMapRuns(const std::vector<EFI_FV_BLOCK_MAP_ENTRY> & runs, co
     info.checksum("Block map size", blocksSize, volumeSize, 0);
 }
 
+UINT16 volumeHeaderChecksum(const UByteArray & volume, const EFI_FIRMWARE_VOLUME_HEADER & volumeHeader)
+{
+    UByteArray header = volume.left(volumeHeader.HeaderLength);
+    reinterpret_cast<EFI_FIRMWARE_VOLUME_HEADER*>(header.data())->Checksum = 0;
+    return calculateChecksum16(reinterpret_cast<const UINT16*>(header.constData()), volumeHeader.HeaderLength);
+}
+
+void addVolumeHeaderInfo(const UByteArray & volume, const EFI_FIRMWARE_VOLUME_HEADER & volumeHeader,
+                         const UINT32 volumeSize, ItemInfo & info)
+{
+    const UINT32 zeroVector = offsetof(EFI_FIRMWARE_VOLUME_HEADER, ZeroVector);
+    const UINT32 vectorRow = sizeof(volumeHeader.ZeroVector) / 2;
+    std::vector<UString> zeroVectorRows;
+    zeroVectorRows.push_back(spacedHexBytes(volume.mid(zeroVector, vectorRow)));
+    zeroVectorRows.push_back(spacedHexBytes(volume.mid(zeroVector + vectorRow, vectorRow)));
+    info.rows("Zero vector", zeroVectorRows);
+    info.text("File system GUID", guidToUString(volumeHeader.FileSystemGuid, false));
+    info.number("Revision", volumeHeader.Revision);
+    info.hex("Attributes", volumeHeader.Attributes, 8);
+    info.number("Erase polarity", (volumeHeader.Attributes & EFI_FVB_ERASE_POLARITY) != 0);
+    info.checksum("Checksum", volumeHeader.Checksum, volumeHeaderChecksum(volume, volumeHeader), 4);
+    const ByteReader reader(volume);
+    const std::vector<EFI_FV_BLOCK_MAP_ENTRY> runs = readBlockMap(reader, volumeHeader.HeaderLength);
+    if (runs.size() > 1) {
+        addBlockMapRuns(runs, volumeSize, info);
+        return;
+    }
+    EFI_FV_BLOCK_MAP_ENTRY entry = { };
+    (void)reader.read(sizeof(EFI_FIRMWARE_VOLUME_HEADER), entry);
+    addBlockMapInfo(entry, volumeSize, info);
+}
+
 // What is wrong with the header of a volume, in the order of its messages
 struct VolumeHeaderFacts {
     VolumeHeaderFacts() : invalidChecksum(false), alignmentBitsSet(false), unaligned(false), unknownRevision(false)
@@ -387,29 +419,10 @@ USTATUS parseVolumeHeader(ParserContext & context, const UByteArray & volume, co
         hasAppleCrc32 = crc == appleCrc32;
     }
 
-    UByteArray tempHeader = volume.left(volumeHeader.HeaderLength);
-    reinterpret_cast<EFI_FIRMWARE_VOLUME_HEADER*>(tempHeader.data())->Checksum = 0;
-    const UINT16 calculated =
-        calculateChecksum16(reinterpret_cast<const UINT16*>(tempHeader.constData()), volumeHeader.HeaderLength);
-    facts.invalidChecksum = volumeHeader.Checksum != calculated;
-
-    const UINT32 vectorRow = sizeof(volumeHeader.ZeroVector) / 2;
-    std::vector<UString> zeroVectorRows;
-    zeroVectorRows.push_back(spacedHexBytes(volume.mid(zeroVector, vectorRow)));
-    zeroVectorRows.push_back(spacedHexBytes(volume.mid(zeroVector + vectorRow, vectorRow)));
+    facts.invalidChecksum = volumeHeader.Checksum != volumeHeaderChecksum(volume, volumeHeader);
     const bool erasePolarity = (volumeHeader.Attributes & EFI_FVB_ERASE_POLARITY) != 0;
     ItemInfo info;
-    info.rows("Zero vector", zeroVectorRows);
-    info.text("File system GUID", guidToUString(volumeHeader.FileSystemGuid, false));
-    info.number("Revision", volumeHeader.Revision);
-    info.hex("Attributes", volumeHeader.Attributes, 8);
-    info.number("Erase polarity", erasePolarity);
-    info.checksum("Checksum", volumeHeader.Checksum, calculated, 4);
-    const std::vector<EFI_FV_BLOCK_MAP_ENTRY> runs = readBlockMap(reader, volumeHeader.HeaderLength);
-    if (runs.size() > 1)
-        addBlockMapRuns(runs, volumeSize, info);
-    else
-        addBlockMapInfo(entry, volumeSize, info);
+    addVolumeHeaderInfo(volume, volumeHeader, volumeSize, info);
 
     // The extended header names the volume, and its entries can name and sign it
     UString name = guidToUString(volumeHeader.FileSystemGuid);

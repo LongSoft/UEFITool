@@ -100,6 +100,13 @@ static bool isVss2Signature(const EFI_GUID & guid)
         || signature == NVRAM_FDC_STORE_GUID;
 }
 
+bool readVss2StoreHeader(const ByteReader & reader, const UINT64 offset, VSS2_VARIABLE_STORE_HEADER & header)
+{
+    return reader.read(offset, header)
+        && header.Format == NVRAM_VSS_VARIABLE_STORE_FORMATTED
+        && isVss2Signature(header.Signature);
+}
+
 static bool isVariableAt(const ByteReader & reader, const UINT64 offset)
 {
     UINT16 startId = 0;
@@ -130,13 +137,12 @@ static bool readStore(const ByteReader & reader, const UINT32 offset, VssStore &
     }
 
     VSS2_VARIABLE_STORE_HEADER vss2Header;
-    if (!reader.read(offset, vss2Header))
+    if (!readVss2StoreHeader(reader, offset, vss2Header))
         return false;
-    const EFI_GUID signature = vss2Header.Signature;
     takeFields(vss2Header, store);
     store.headerSize += vss2AlignmentSize(reader, (UINT64)offset + store.headerSize);
     store.name = UString("VSS2 store");
-    return store.format == NVRAM_VSS_VARIABLE_STORE_FORMATTED && isVss2Signature(signature);
+    return true;
 }
 
 struct VssVariable {

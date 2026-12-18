@@ -16,6 +16,7 @@
 #define UEFI_VOLUME_H
 
 #include "../../basetypes.h"
+#include "../../iteminfo.h"
 #include "../../messages.h"
 #include "../../records.h"
 #include "../../treemodel.h"
@@ -237,6 +238,12 @@ enum VolumeMessage {
     SignatureInvalid = MessageFormats::Volume + 17,
 };
 }
+
+// What the checksum field of a volume's header should hold
+UINT16 volumeHeaderChecksum(const UByteArray & volume, const EFI_FIRMWARE_VOLUME_HEADER & volumeHeader);
+// The fields of a volume's header up to its block map. The header and its block map are whole
+void addVolumeHeaderInfo(const UByteArray & volume, const EFI_FIRMWARE_VOLUME_HEADER & volumeHeader,
+                         const UINT32 volumeSize, ItemInfo & info);
 
 bool volumeFacts(ParserContext & context, const UModelIndex & index, VOLUME_RECORD & facts);
 // The size of an encrypted volume in the body of a file, or 0 when there is none. The signature behind the data is

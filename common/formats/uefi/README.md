@@ -31,6 +31,7 @@ are in `common/utility.h`.
 | [PCD databases](uefi_pcd_database.md) | settings the firmware was built with |
 | [Startup AP data](uefi_startup_ap.md) | jump that starts the other processors |
 | [VSS and VSS2 stores](uefi_vss.md) | UEFI variables |
+| [Volume templates](uefi_volume_template.md) | the headers of an empty NVRAM volume |
 | [Volume entries](uefi_volume_entry.md) | name, used size and signature of a volume |
 | [Build paths](uefi_build_path.md) | where a module was built, and its name |
 | [Trusted key hashes](uefi_trusted_key_hash.md) | the keys a module accepts for RSA2048/SHA256 signatures |

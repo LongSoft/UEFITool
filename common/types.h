@@ -242,6 +242,8 @@ enum ItemTypes {
     AmiSignOn,
     // A firmware component of the machine in Dell's list of them
     DellComponent,
+    // The headers that firmware writes to the flash to make an empty NVRAM volume
+    VolumeTemplate,
 };
 }
 
