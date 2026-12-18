@@ -244,6 +244,9 @@ enum ItemTypes {
     DellComponent,
     // The headers that firmware writes to the flash to make an empty NVRAM volume
     VolumeTemplate,
+    // The map of the areas of the flash that coreboot and some controller firmware use, and an area of it
+    CorebootFlashMap,
+    CorebootFlashMapArea,
 };
 }
 

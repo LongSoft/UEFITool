@@ -608,6 +608,7 @@ static bool cutsRawArea(const UINT8 type)
         case Types::FdcStore:
         case Types::DellDvarStore:
         case Types::PowerUnitFirmware:
+        case Types::CorebootFlashMap:
         case Types::SurfaceRegionList:  return true;
         default:                        return false;
     }

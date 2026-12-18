@@ -1,0 +1,170 @@
+/* coreboot_flash_map_tests.cpp
+
+ Copyright (c) 2026, Nikolaj Schlej. All rights reserved.
+ This program and the accompanying materials
+ are licensed and made available under the terms and conditions of the BSD License
+ which accompanies this distribution.  The full text of the license may be found at
+ http://opensource.org/licenses/bsd-license.php
+
+ THE PROGRAM IS DISTRIBUTED UNDER THE BSD LICENSE ON AN "AS IS" BASIS,
+ WITHOUT WARRANTIES OR REPRESENTATIONS OF ANY KIND, EITHER EXPRESS OR IMPLIED.
+
+ Tests of flash maps.
+ */
+
+#include <cstddef>
+#include <string>
+#include <vector>
+
+#include "../../../tests/unit/image_helpers.h"
+#include "../../../tests/unit/unit_tests.h"
+#include "../../ffsparser.h"
+#include "../../parserinvariants.h"
+#include "../../records.h"
+#include "../../resolver.h"
+#include "../../treemodel.h"
+#include "../../types.h"
+#include "../../utility.h"
+#include "../uefi/uefi_file.h"
+#include "../uefi/uefi_section.h"
+#include "coreboot_flash_map.h"
+
+namespace {
+
+TEST_SUITE_BEGIN("coreboot_flash_map");
+
+static std::string mapArea(const UINT32 offset, const UINT32 size, const std::string & name, const UINT16 flags)
+{
+    std::string area(sizeof(COREBOOT_FLASH_MAP_AREA), '\0');
+    put(area, offsetof(COREBOOT_FLASH_MAP_AREA, Offset), offset, 4);
+    put(area, offsetof(COREBOOT_FLASH_MAP_AREA, Size), size, 4);
+    area.replace(offsetof(COREBOOT_FLASH_MAP_AREA, Name), name.size(), name);
+    put(area, offsetof(COREBOOT_FLASH_MAP_AREA, Flags), flags, 2);
+    return area;
+}
+
+// A map of a flash of 256 KB, whose areas lie in each other
+static std::string flashMap()
+{
+    std::string map(sizeof(COREBOOT_FLASH_MAP_HEADER), '\0');
+    map.replace(0, 8, "__FMAP__");
+    map[offsetof(COREBOOT_FLASH_MAP_HEADER, MajorVersion)] = 1;
+    map[offsetof(COREBOOT_FLASH_MAP_HEADER, MinorVersion)] = 1;
+    put(map, offsetof(COREBOOT_FLASH_MAP_HEADER, BaseAddress), 0xFFFC0000, 8);
+    put(map, offsetof(COREBOOT_FLASH_MAP_HEADER, FlashSize), 0x40000, 4);
+    map.replace(offsetof(COREBOOT_FLASH_MAP_HEADER, Name), 5, "FLASH");
+    put(map, offsetof(COREBOOT_FLASH_MAP_HEADER, AreaCount), 2, 2);
+    return map + mapArea(0, 0x40000, "WP_RO", 0) + mapArea(0x21000, 0x1000, "COREBOOT", 5);
+}
+
+TEST_CASE("A flash map is an item with one for each area")
+{
+    const std::string map = flashMap();
+    const UByteArray image = imageWithControllerFirmware("data" + map + "data");
+    TreeModel model;
+    FfsParser parser(&model);
+    REQUIRE(parser.parse(image) == U_SUCCESS);
+    CHECK(ParserInvariants(&model).verify(image).empty());
+    REQUIRE(countItems(model, Types::CorebootFlashMap) == 1);
+    const UModelIndex index = firstItem(model, Types::CorebootFlashMap);
+    CHECK(model.name(index) == UString("Flash map"));
+    CHECK(model.text(index) == UString("FLASH"));
+    CHECK(itemTypeToUString(Types::CorebootFlashMap) == UString("Flash map"));
+    CHECK(model.fullSize(index) == map.size());
+    CHECK(str(model.info(index))
+              .find("Map name: FLASH\nVersion: 1.1\nFlash address: FFFC0000h\nFlash size: 40000h (262144)\n"
+                    "Area count: 2")
+          != std::string::npos);
+
+    REQUIRE(model.rowCount(index) == 2);
+    const UModelIndex area = model.index(1, 0, index);
+    CHECK(model.name(area) == UString("Flash area"));
+    CHECK(model.text(area) == UString("COREBOOT"));
+    CHECK(itemTypeToUString(Types::CorebootFlashMapArea) == UString("Flash map area"));
+    CHECK(str(model.info(area))
+              .find("Area name: COREBOOT\nArea offset: 21000h\nArea size: 1000h (4096)\n"
+                    "Flags: 0005h (static, read-only)")
+          != std::string::npos);
+    CHECK(str(uniqueItemName(area)) == "Flash_map_area_Flash_area_COREBOOT");
+    // Outside an AMD image the opened image needn't start where the flash does
+    CHECK(referencesOf(model, area).empty());
+}
+
+TEST_CASE("Data with the signature of a flash map and fields that make no sense is none")
+{
+    const size_t firstArea = sizeof(COREBOOT_FLASH_MAP_HEADER);
+    const size_t secondArea = firstArea + sizeof(COREBOOT_FLASH_MAP_AREA);
+    const struct {
+        size_t offset;
+        std::string bytes;
+    } cases[] = {
+        { 4, "AP_x" },
+        { offsetof(COREBOOT_FLASH_MAP_HEADER, MajorVersion), "\x02" },
+        { offsetof(COREBOOT_FLASH_MAP_HEADER, AreaCount), std::string(1, '\0') },
+        { offsetof(COREBOOT_FLASH_MAP_HEADER, AreaCount) + 1, "\x10" }, // More areas than there is data
+        { offsetof(COREBOOT_FLASH_MAP_HEADER, Name), std::string(1, '\0') },
+        { offsetof(COREBOOT_FLASH_MAP_HEADER, Name) + 1, "\x80" },
+        { offsetof(COREBOOT_FLASH_MAP_HEADER, Name) + 1, "\x7F" },
+        { offsetof(COREBOOT_FLASH_MAP_HEADER, Name), std::string(32, 'A') }, // No zero behind it
+        { secondArea + offsetof(COREBOOT_FLASH_MAP_AREA, Name), "\x01" },
+        { firstArea + offsetof(COREBOOT_FLASH_MAP_AREA, Offset), "\x01" }, // One byte behind the flash
+        { secondArea + offsetof(COREBOOT_FLASH_MAP_AREA, Size), "\xFF\xFF\xFF\xFF" },
+    };
+    for (size_t i = 0; i < sizeof(cases) / sizeof(cases[0]); i++) {
+        CAPTURE(i);
+        std::string map = flashMap();
+        map.replace(cases[i].offset, cases[i].bytes.size(), cases[i].bytes);
+        const UByteArray image = imageWithControllerFirmware("data" + map + "data");
+        TreeModel model;
+        FfsParser parser(&model);
+        REQUIRE(parser.parse(image) == U_SUCCESS);
+        CHECK(ParserInvariants(&model).verify(image).empty());
+        CHECK(countItems(model, Types::CorebootFlashMap) == 0);
+    }
+}
+
+TEST_CASE("In an AMD image, the areas of a flash map are references to the flash")
+{
+    std::string bytes(0x40000, '\xFF');
+    placeAmdDirectories(bytes, std::vector<std::string>());
+    const std::string map = flashMap();
+    bytes.replace(0x30000, map.size(), map);
+    const UByteArray image = toBytes(bytes);
+    TreeModel model;
+    FfsParser parser(&model);
+    REQUIRE(parser.parse(image) == U_SUCCESS);
+    CHECK(ParserInvariants(&model).verify(image).empty());
+    const UModelIndex index = firstItem(model, Types::CorebootFlashMap);
+    REQUIRE(index.isValid());
+    const UModelIndex area = model.index(1, 0, index);
+    const std::vector<REFERENCE_RECORD> references = referencesOf(model, area);
+    REQUIRE(references.size() == 1);
+    CHECK(references[0].field == offsetof(COREBOOT_FLASH_MAP_AREA, Offset));
+    CHECK(references[0].value == 0x21000);
+    ReferenceTarget target;
+    REQUIRE(resolveReference(&model, area, references[0], target));
+    CHECK(model.base(target.item) + target.offset == 0x21000);
+    CHECK(model.type(target.item) == Types::DirectoryTable);
+}
+
+TEST_CASE("A flash map stays with its file outside a volume, which the brute-force search finds")
+{
+    const std::string file = ffsFile(0x41, EFI_FV_FILETYPE_FREEFORM, ffsSection(EFI_SECTION_RAW, flashMap()));
+    // The data of a padding file is a raw area, in which the normal parse finds no files
+    const std::string data = std::string(8, '\x3C') + file + std::string(8, '\x3C');
+    const UByteArray image = toBytes(topVolume({ ffsFile(0xFF, EFI_FV_FILETYPE_PAD, data) }));
+    TreeModel normalModel, model;
+    FfsParser normal(&normalModel), parser(&model);
+    REQUIRE(normal.parse(image) == U_SUCCESS);
+    parser.setBruteForce(true);
+    REQUIRE(parser.parse(image) == U_SUCCESS);
+    REQUIRE(countItems(normalModel, Types::CorebootFlashMap) == 1);
+    // The item of the normal parse is marked for removal, and the one in the file follows it
+    CHECK(countItems(model, Types::CorebootFlashMap) == 2);
+    CHECK(countItems(model, Types::File) == countItems(normalModel, Types::File) + 1);
+    CHECK(ParserInvariants(&model).verify(image).empty());
+}
+
+TEST_SUITE_END();
+
+}

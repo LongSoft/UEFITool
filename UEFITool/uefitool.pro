@@ -62,6 +62,7 @@ HEADERS += uefitool.h \
  ../common/formats/apple/apple_sysf.h \
  ../common/formats/asus/asus_backup_store.h \
  ../common/formats/asus/asus_controller_firmware.h \
+ ../common/formats/coreboot/coreboot_flash_map.h \
  ../common/formats/controllers/controller_firmware.h \
  ../common/formats/controllers/cypress_firmware.h \
  ../common/formats/controllers/ene_firmware.h \
@@ -246,6 +247,7 @@ SOURCES += uefitool_main.cpp \
  ../common/formats/apple/apple_sysf.cpp \
  ../common/formats/asus/asus_backup_store.cpp \
  ../common/formats/asus/asus_controller_firmware.cpp \
+ ../common/formats/coreboot/coreboot_flash_map.cpp \
  ../common/formats/controllers/controller_firmware.cpp \
  ../common/formats/controllers/cypress_firmware.cpp \
  ../common/formats/controllers/ene_firmware.cpp \
