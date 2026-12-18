@@ -45,6 +45,9 @@ source folders.
   make`.
 - **UEFIExtract or UEFIFind alone:** `cmake -S UEFIExtract -B build-uefiextract && cmake --build
   build-uefiextract`, and the same for `UEFIFind`; or `meson setup build-meson && meson compile -C build-meson`.
+- **Build type:** programs are built as Release unless `-DCMAKE_BUILD_TYPE` or Meson's `--buildtype` names
+  another type; the tests default to RelWithDebInfo. Visual Studio takes it from `cmake --build build --config
+  Release` instead.
 
 Programs built together link the same libraries, `uefitool_common` for the engine without Qt and `uefitool_c`
 for the C sources (`common/CMakeLists.txt`). The GUI compiles the engine's C++ sources itself, with Qt's types.

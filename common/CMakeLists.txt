@@ -5,6 +5,12 @@ PROJECT(UEFITool_common LANGUAGES C CXX)
 # Libraries of the sources of common/, so programs that are built together compile them once. A program adds this
 # folder with ADD_SUBDIRECTORY, unless another one has done so already.
 
+# Makefiles and Ninja optimize nothing without a build type, and ignore the --config of cmake --build. The cache
+# entry makes Release the default of the whole build, programs included
+IF(NOT CMAKE_BUILD_TYPE AND NOT CMAKE_CONFIGURATION_TYPES)
+ SET(CMAKE_BUILD_TYPE Release CACHE STRING "Build type" FORCE)
+ENDIF()
+
 SET(CMAKE_CXX_STANDARD 11)
 SET(CMAKE_CXX_STANDARD_REQUIRED ON)
 SET(CMAKE_CXX_EXTENSIONS OFF)
