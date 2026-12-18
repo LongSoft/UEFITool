@@ -262,12 +262,12 @@ TEST_CASE("A file whose extended size can't hold its header is non-UEFI data, an
     CHECK(ParserInvariants(&model).verify(image).empty());
 }
 
-// Changes the checksum of a volume's header of 48h bytes to the one its fields add up to
-static void sumVolumeHeader(std::string & volume)
+// Changes the checksum of a volume's header to the one its fields add up to
+static void sumVolumeHeader(std::string & volume, const size_t headerSize = 0x48)
 {
     put(volume, offsetof(EFI_FIRMWARE_VOLUME_HEADER, Checksum), 0, 2);
     UINT16 sum = 0;
-    for (size_t i = 0; i < 0x48; i += 2)
+    for (size_t i = 0; i < headerSize; i += 2)
         sum = (UINT16)(sum + (UINT8)volume[i] + ((UINT8)volume[i + 1] << 8));
     put(volume, offsetof(EFI_FIRMWARE_VOLUME_HEADER, Checksum), (UINT16)(0x10000 - sum), 2);
 }
@@ -374,6 +374,81 @@ TEST_CASE("Only valid files are reported for sharing a GUID")
         CHECK(countItems(model, Types::File) == 2);
         CHECK(hasMessage(parser, "File with duplicate GUID") == cases[i].reported);
     }
+}
+
+// The info of an empty volume of 1000h bytes whose block map has the runs given, each a number of blocks and their
+// length. The header can end before the map does
+static std::string infoOfBlockMap(const std::vector<std::pair<UINT32, UINT32>> & runs, const size_t cutAfter = 0)
+{
+    std::string volume = ffsVolume(std::vector<std::string>(), 0x1000);
+    const size_t map = sizeof(EFI_FIRMWARE_VOLUME_HEADER);
+    const size_t mapSize = 8 * (runs.size() + 1);
+    size_t headerSize = map + mapSize;
+    if (cutAfter != 0)
+        headerSize = map + 8 * cutAfter;
+    put(volume, offsetof(EFI_FIRMWARE_VOLUME_HEADER, HeaderLength), headerSize, 2);
+    volume.replace(map, mapSize, std::string(mapSize, '\0'));
+    for (size_t i = 0; i < runs.size(); i++) {
+        put(volume, map + 8 * i, runs[i].first, 4);
+        put(volume, map + 8 * i + 4, runs[i].second, 4);
+    }
+    sumVolumeHeader(volume, headerSize);
+    TreeModel model;
+    FfsParser parser(&model);
+    REQUIRE(parser.parse(toBytes(volume)) == U_SUCCESS);
+    const UModelIndex index = firstItem(model, Types::Volume);
+    REQUIRE(index.isValid());
+    return str(model.info(index));
+}
+
+TEST_CASE("A block map of several runs is shown with all of them, and their sum is the size of the volume")
+{
+    std::vector<std::pair<UINT32, UINT32>> runs;
+    runs.push_back(std::make_pair(1, 0x800));
+    runs.push_back(std::make_pair(8, 0x100));
+    const std::string shown = "Block map:\n1h (1) blocks of 800h (2048)\n8h (8) blocks of 100h (256)\n";
+    CHECK(infoOfBlockMap(runs).find(shown + "Block map size: 1000h, valid") != std::string::npos);
+    runs[1].first = 7;
+    CHECK(infoOfBlockMap(runs).find("Block map size: F00h, invalid, should be 1000h") != std::string::npos);
+
+    // The runs add up in 64 bits: these would make 1000h in 32
+    runs[0] = std::make_pair(0x10000, 0x10000);
+    runs[1] = std::make_pair(1, 0x1000);
+    CHECK(infoOfBlockMap(runs).find("Block map size: 100001000h, invalid, should be 1000h") != std::string::npos);
+}
+
+TEST_CASE("A block map of one run is shown as its two fields, and one of many runs is cut short")
+{
+    std::vector<std::pair<UINT32, UINT32>> runs(1, std::make_pair(1, 0x1000));
+    const std::string one = infoOfBlockMap(runs);
+    CHECK(one.find("Number of blocks: 1h (1), valid\nLength: 1000h (4096), valid") != std::string::npos);
+    CHECK(one.find("Block map") == std::string::npos);
+
+    runs.assign(16, std::make_pair(1, 0x100));
+    std::string rows = "Block map:\n";
+    for (int i = 0; i < 8; i++)
+        rows += "1h (1) blocks of 100h (256)\n";
+    CHECK(infoOfBlockMap(runs).find(rows + "and 8 more\nBlock map size: 1000h, valid") != std::string::npos);
+}
+
+TEST_CASE("A block map ends at a run without blocks or length, or with the header")
+{
+    std::vector<std::pair<UINT32, UINT32>> runs(2, std::make_pair(1, 0x800));
+    size_t cutAfter = 0;
+    SUBCASE("A run without blocks")
+    {
+        runs.push_back(std::make_pair(0, 0x100));
+    }
+    SUBCASE("A run without a length")
+    {
+        runs.push_back(std::make_pair(8, 0));
+    }
+    SUBCASE("The end of the header")
+    {
+        cutAfter = 2;
+    }
+    runs.push_back(std::make_pair(1, 0x800));
+    CHECK(infoOfBlockMap(runs, cutAfter).find("Block map size: 1000h, valid") != std::string::npos);
 }
 
 TEST_SUITE_END();

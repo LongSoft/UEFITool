@@ -210,6 +210,8 @@ struct VolumeEntries;
 #define FFS_VERSION_3 3
 // A volume without an alignment field is taken as aligned to 64 KB
 #define VOLUME_DEFAULT_ALIGNMENT 0x10000
+// Flash chips have blocks of two or three sizes. A block map of more runs than this is shown cut short
+#define MAX_SHOWN_BLOCK_MAP_RUNS 8
 // Some firmware keeps an Apple CRC32 of the body and the used space of the volume in its zero vector
 #define VOLUME_ZERO_VECTOR_APPLE_CRC32_OFFSET 8
 #define VOLUME_ZERO_VECTOR_USED_SPACE_OFFSET  12

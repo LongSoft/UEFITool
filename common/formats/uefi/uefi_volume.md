@@ -85,8 +85,8 @@ By the signature `_FVH` at 28h, in raw areas. The file system GUID decides what 
 
 - The header, the first entry of its block map and the extended header lie in the data.
 - The header checksum, over a header length that is at least 38h and even.
-- The size against the block map: the number of blocks or their length is shown as invalid, with the value that
-  would match.
+- The size against the block map. In a map of one run, the number of blocks or their length is shown as invalid, with
+  the value that would match. A volume on blocks of different sizes has a run for each, and their sizes add up.
 - The alignment of a revision 2 volume against its address in the image, outside compressed data and unless it is
   weakly aligned.
 - An Apple CRC32 in the zero vector, which becomes the text AppleCRC32 when it matches.

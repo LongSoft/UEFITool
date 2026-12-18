@@ -188,8 +188,8 @@ static UINT8 volumeSubtype(const UByteArray & volume, const EFI_FIRMWARE_VOLUME_
     return Subtypes::UnknownVolume;
 }
 
-// The size of the first block map entry's blocks times their number should be that of the volume. When it isn't,
-// the field that the volume's size can be divided by is the one shown as right
+// In a block map of one run, the number of blocks times their length should be the size of the volume. When it
+// isn't, the field that the volume's size can be divided by is the one shown as right
 static void addBlockMapInfo(const EFI_FV_BLOCK_MAP_ENTRY & entry, const UINT32 volumeSize, ItemInfo & info)
 {
     UString numBlocks = usprintf("%Xh (%u)", entry.NumBlocks, entry.NumBlocks);
@@ -216,6 +216,40 @@ static void addBlockMapInfo(const EFI_FV_BLOCK_MAP_ENTRY & entry, const UINT32 v
     }
     info.text("Number of blocks", numBlocks);
     info.text("Length", length);
+}
+
+// The runs of a block map, up to one without blocks, which ends it, or to the end of the header
+static std::vector<EFI_FV_BLOCK_MAP_ENTRY> readBlockMap(const ByteReader & reader, const UINT16 headerLength)
+{
+    std::vector<EFI_FV_BLOCK_MAP_ENTRY> runs;
+    EFI_FV_BLOCK_MAP_ENTRY run;
+    UINT32 offset = sizeof(EFI_FIRMWARE_VOLUME_HEADER);
+    while (offset + sizeof(run) <= headerLength && reader.read(offset, run)) {
+        if (run.NumBlocks == 0 || run.Length == 0)
+            break;
+        runs.push_back(run);
+        offset += sizeof(run);
+    }
+    return runs;
+}
+
+// A volume on blocks of different sizes has a run for each, whose sizes add up to that of the volume
+static void addBlockMapRuns(const std::vector<EFI_FV_BLOCK_MAP_ENTRY> & runs, const UINT32 volumeSize,
+                            ItemInfo & info)
+{
+    std::vector<UString> rows;
+    UINT64 blocksSize = 0;
+    for (size_t i = 0; i < runs.size(); i++) {
+        const UINT32 blocks = runs[i].NumBlocks;
+        const UINT32 length = runs[i].Length;
+        blocksSize += (UINT64)blocks * length;
+        if (i < MAX_SHOWN_BLOCK_MAP_RUNS)
+            rows.push_back(usprintf("%Xh (%u) blocks of %Xh (%u)", blocks, blocks, length, length));
+    }
+    if (runs.size() > MAX_SHOWN_BLOCK_MAP_RUNS)
+        rows.push_back(usprintf("and %u more", (UINT32)(runs.size() - MAX_SHOWN_BLOCK_MAP_RUNS)));
+    info.rows("Block map", rows);
+    info.checksum("Block map size", blocksSize, volumeSize, 0);
 }
 
 // What is wrong with the header of a volume, in the order of its messages
@@ -371,7 +405,11 @@ USTATUS parseVolumeHeader(ParserContext & context, const UByteArray & volume, co
     info.hex("Attributes", volumeHeader.Attributes, 8);
     info.number("Erase polarity", erasePolarity);
     info.checksum("Checksum", volumeHeader.Checksum, calculated, 4);
-    addBlockMapInfo(entry, volumeSize, info);
+    const std::vector<EFI_FV_BLOCK_MAP_ENTRY> runs = readBlockMap(reader, volumeHeader.HeaderLength);
+    if (runs.size() > 1)
+        addBlockMapRuns(runs, volumeSize, info);
+    else
+        addBlockMapInfo(entry, volumeSize, info);
 
     // The extended header names the volume, and its entries can name and sign it
     UString name = guidToUString(volumeHeader.FileSystemGuid);
