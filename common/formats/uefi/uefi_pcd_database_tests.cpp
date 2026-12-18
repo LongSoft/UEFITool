@@ -160,7 +160,8 @@ static std::string databaseFile(const UINT8 guidByte, const UINT8 fileType, cons
 
 static UByteArray imageOf(const std::string & file, const std::string & file2 = std::string())
 {
-    std::vector<std::string> files(1, file);
+    std::vector<std::string> files;
+    files.push_back(file);
     if (!file2.empty())
         files.push_back(file2);
     return toBytes(ffsVolume(files));

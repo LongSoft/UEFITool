@@ -1188,6 +1188,7 @@ qint64 QHexView::positionFromLineCol(qint64 line, qint64 col,
                     m_hexdocument->length());
     }
 
+    adjcol = 0;
     return 0;
 }
 

@@ -898,6 +898,7 @@ void UEFITool::extract(const UINT8 mode)
                                                         tr("EFI executable files (*.efi *.bin);;All files (*)"));
                     break;
                 }
+                // Falls through - any other section is saved like an item of any other type
             default:
                 path = QFileDialog::getSaveFileName(this, tr("Save object body to file"), name + ".bin",
                                                     tr("Binary files (*.bin);;All files (*)"));

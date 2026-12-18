@@ -177,8 +177,8 @@ inline bool operator!=(const UString & a, const UString & b)
 // By the bytes of UTF-8, which is the order of the characters
 inline bool operator<(const UString & a, const UString & b)
 {
-    const size_t common = (size_t)std::min(a.size(), b.size());
-    const int order = memcmp(a.toLocal8Bit(), b.toLocal8Bit(), common);
+    const int common = std::min(a.size(), b.size());
+    const int order = common > 0 ? memcmp(a.toLocal8Bit(), b.toLocal8Bit(), (size_t)common) : 0;
     return order < 0 || (order == 0 && a.size() < b.size());
 }
 #endif // QT_CORE_LIB

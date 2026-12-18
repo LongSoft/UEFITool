@@ -985,10 +985,10 @@ USTATUS xzDecompress(const UByteArray & input, UByteArray & output)
 
 UString fourCC(const UINT32 value)
 {
-    const UINT8 byte0 = (const UINT8)(value & 0xFF);
-    const UINT8 byte1 = (const UINT8)((value & 0xFF00) >> 8);
-    const UINT8 byte2 = (const UINT8)((value & 0xFF0000) >> 16);
-    const UINT8 byte3 = (const UINT8)((value & 0xFF000000) >> 24);
+    const UINT8 byte0 = (UINT8)(value & 0xFF);
+    const UINT8 byte1 = (UINT8)((value & 0xFF00) >> 8);
+    const UINT8 byte2 = (UINT8)((value & 0xFF0000) >> 16);
+    const UINT8 byte3 = (UINT8)((value & 0xFF000000) >> 24);
     return usprintf("%c%c%c%c", byte0, byte1, byte2, byte3);
 }
 

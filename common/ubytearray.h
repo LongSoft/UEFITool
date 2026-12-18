@@ -43,8 +43,8 @@ public:
     UByteArray(const size_t n, char c)
     {
         if (n) {
-            d = std::make_shared<Bytes>(n + 1, c);
-            d->back() = '\0';
+            d = std::make_shared<Bytes>(n + 1, '\0');
+            std::fill_n(d->begin(), n, c);
         }
     }
     ~UByteArray() { }
@@ -162,6 +162,8 @@ public:
     }
     UByteArray mid(int32_t pos, int32_t len = -1) const
     {
+        if (isEmpty())
+            return UByteArray();
         const int64_t total = size();
         int64_t p = pos, l = len;
         if (p > total)

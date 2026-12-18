@@ -148,7 +148,7 @@ USTATUS UEFIFind::find(const UINT8 mode, const bool count, const UString & hexPa
 
     if (count) {
         if (!files.empty())
-            result += usprintf("%lu\n", files.size());
+            result += usprintf("%u\n", (UINT32)files.size());
         return U_SUCCESS;
     }
 
