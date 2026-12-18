@@ -15,7 +15,14 @@
 #include <string>
 #include <vector>
 
+#include "../../common/crypto/sha2.h"
 #include "../../common/ffsparser.h"
+#include "../../common/formats/ami/ami_hash_file.h"
+#include "../../common/formats/uefi/uefi_file.h"
+#include "../../common/formats/uefi/uefi_pe.h"
+#include "../../common/formats/uefi/uefi_section.h"
+#include "../../common/messages.h"
+#include "../../common/parsercontext.h"
 #include "../../common/protectedranges.h"
 #include "../../common/records.h"
 #include "../../common/types.h"
@@ -441,5 +448,140 @@ TEST_CASE("The coverage of an item is told in words")
           == "Covered in part by hashes that no known signature protects, at least one invalid");
     CHECK(str(coverageToUString(ItemCoverage::Partial, IntegrityResults::NotVerified, signature))
           == "Covered in part by signatures, or by hashes they protect, at least one not verified");
+}
+
+static const size_t TESTED_VOLUME_SIZE = 0x1000;
+
+// A PE32 section with an image for this subsystem
+static std::string executable(const UINT16 subsystem)
+{
+    const size_t peHeader = sizeof(EFI_COMMON_SECTION_HEADER) + 0x40;
+    const size_t optionalHeader = peHeader + sizeof(UINT32) + sizeof(EFI_IMAGE_FILE_HEADER);
+    std::string section = pe32Section(0, 0, 0);
+    put(section, optionalHeader + offsetof(EFI_IMAGE_OPTIONAL_HEADER32, Subsystem), subsystem, 2);
+    return section;
+}
+
+static std::string volumeOf(const std::string & files)
+{
+    return ffsVolume(std::vector<std::string>(1, files), TESTED_VOLUME_SIZE);
+}
+
+// A volume with a driver, then the other one, then a volume at the top of the flash with an AMI hash file. That
+// has the hash of one of the two, or of the first file of its own volume
+static UByteArray imageWithHash(const std::string & covered, const std::string & other, const size_t hashedVolume,
+                                const bool isPacked)
+{
+    const std::string volumes = covered + other;
+    const std::string data(0x10, 'x');
+    const size_t imageSize = volumes.size() + 0x10000;
+    const bool isOfVolume = hashedVolume < 2;
+    const size_t offset = isOfVolume ? hashedVolume * TESTED_VOLUME_SIZE : volumes.size() + 0x60;
+    const std::string hashed = isOfVolume ? volumes.substr(offset, TESTED_VOLUME_SIZE) : data;
+    UINT8 hash[SHA256_HASH_SIZE];
+    sha256(hashed.data(), (unsigned long)hashed.size(), hash);
+    const std::string entry = hashEntry(std::string(reinterpret_cast<const char*>(hash), SHA256_HASH_SIZE),
+                                        topAddress(imageSize, offset), (UINT32)hashed.size());
+    const std::string blankEntry = hashEntry(std::string(SHA256_HASH_SIZE, '\xFF'), 0xFFFFFFFF, 0xFFFFFFFF);
+    const std::string rawSection = ffsSection(EFI_SECTION_RAW, entry + blankEntry);
+    const std::string section = isPacked ? zlibSection(rawSection) : rawSection;
+    std::vector<std::string> files;
+    files.push_back(ffsFile(0x41, EFI_FV_FILETYPE_RAW, data));
+    files.push_back(ffsFileWithGuid(std::string(AMI_HASH_FILE_GUID.constData(), sizeof(EFI_GUID)),
+                                    EFI_FV_FILETYPE_FREEFORM, section));
+    return toBytes(volumes + topVolume(files));
+}
+
+TEST_CASE("A volume with executables that nothing covers is reported if another one is covered")
+{
+    const std::string driver = executable(EFI_IMAGE_SUBSYSTEM_EFI_BOOT_SERVICE_DRIVER);
+    const std::string first = ffsFile(0x51, EFI_FV_FILETYPE_DRIVER, driver);
+    const std::string second = ffsFile(0x52, EFI_FV_FILETYPE_DRIVER, driver);
+    std::string te = teSection(0, 0x40, 0);
+    put(te, sizeof(EFI_COMMON_SECTION_HEADER) + offsetof(EFI_IMAGE_TE_HEADER, Subsystem),
+        EFI_IMAGE_SUBSYSTEM_EFI_BOOT_SERVICE_DRIVER, 1);
+    const std::string nested = ffsSection(EFI_SECTION_FIRMWARE_VOLUME_IMAGE, volumeOf(second));
+    const std::string file = ffsFile(0x52, EFI_FV_FILETYPE_RAW, std::string(0x40, 'r'));
+    const std::string one = "Volume with 1 executable is not covered by any known hash or signature";
+    const std::string two = "Volume with 2 executables is not covered by any known hash or signature";
+    const struct {
+        std::string name;
+        std::string files;
+        size_t hashedVolume;
+        std::string message;
+    } cases[] = {
+        { "driver", second, 0, one },
+        { "two drivers", second + ffsFile(0x53, EFI_FV_FILETYPE_PEIM, driver), 0, two },
+        { "packed volume", ffsFile(0x54, EFI_FV_FILETYPE_FIRMWARE_VOLUME_IMAGE, zlibSection(nested)), 0, one },
+        { "first subsystem",
+          ffsFile(0x52, EFI_FV_FILETYPE_APPLICATION, executable(EFI_IMAGE_SUBSYSTEM_EFI_APPLICATION)), 0, one },
+        { "last subsystem",
+          ffsFile(0x52, EFI_FV_FILETYPE_DRIVER, executable(EFI_IMAGE_SUBSYSTEM_SAL_RUNTIME_DRIVER)), 0, one },
+        { "TE image", ffsFile(0x52, EFI_FV_FILETYPE_PEIM, te), 0, one },
+        { "type of the vendor's own", ffsFile(0x52, EFI_FV_FILETYPE_OEM_MIN, driver), 0, "" },
+        { "subsystem above those of EFI",
+          ffsFile(0x52, EFI_FV_FILETYPE_DRIVER, executable(EFI_IMAGE_SUBSYSTEM_SAL_RUNTIME_DRIVER + 1)), 0, "" },
+        { "Windows program", ffsFile(0x52, EFI_FV_FILETYPE_DRIVER, executable(EFI_IMAGE_SUBSYSTEM_WINDOWS_CUI)), 0,
+          "" },
+        { "executable as data", ffsFile(0x52, EFI_FV_FILETYPE_FREEFORM, driver), 0, "" },
+        { "no executable", file, 0, "" },
+        { "copy of the covered volume", first, 0, "" },
+        { "only the hash file's volume is covered", second, 2, "" },
+        { "volume without executables is covered", file, 1, "" },
+    };
+    for (size_t i = 0; i < sizeof(cases) / sizeof(cases[0]); i++) {
+        for (int packed = 0; packed < 2; packed++) {
+            CAPTURE(cases[i].name);
+            CAPTURE(packed);
+            TreeModel model;
+            FfsParser parser(&model);
+            const UByteArray image =
+                imageWithHash(volumeOf(first), volumeOf(cases[i].files), cases[i].hashedVolume, packed != 0);
+            REQUIRE(parser.parse(image) == U_SUCCESS);
+            REQUIRE(!hasMessage(parser, "hash mismatch"));
+            CHECK(hasMessage(parser, "is held in decompressed data") == (packed != 0));
+            const size_t expected = cases[i].message.empty() ? 0 : 1;
+            CHECK(messageCount(parser, "not covered by any known") == expected);
+            if (cases[i].message.empty())
+                continue;
+            CHECK(messageCount(parser, cases[i].message) == 1);
+            const std::vector<Message> messages = parser.getMessages();
+            for (size_t m = 0; m < messages.size(); m++) {
+                if (messages[m].number != ImageMessages::VolumeNotCovered)
+                    continue;
+                CHECK(messages[m].level == MessageLevels::Warning);
+                CHECK(model.type(messages[m].index) == Types::Volume);
+                CHECK(model.base(messages[m].index) == TESTED_VOLUME_SIZE);
+            }
+        }
+    }
+}
+
+// The brute-force search puts what it finds next to the items it replaces, so an executable can be there twice
+TEST_CASE("Volumes that are marked for removal aren't reported")
+{
+    for (int removed = 0; removed < 2; removed++) {
+        CAPTURE(removed);
+        TreeModel model;
+        ParserContext context(&model);
+        const UModelIndex image = add(model, 0, 0x300, UModelIndex(), Types::Image);
+        const UModelIndex table = add(model, 0x000, 0x100, image);
+        const UModelIndex area = add(model, 0x200, 0x100, image);
+        const UModelIndex volumes[] = { add(model, 0x100, 0x100, image, Types::Volume),
+                                        add(model, 0, 0x100, area, Types::Volume) };
+        for (int i = 0; i < 2; i++) {
+            const UModelIndex file =
+                model.addItem(0, Types::File, EFI_FV_FILETYPE_DRIVER, UString("file"), UString(), UString(),
+                              UByteArray(), UByteArray(0x80, '\x5A'), UByteArray(), Fixed, volumes[i]);
+            context.verifyLater(ItemLists::EfiExecutables, add(model, 0, 0x40, file, Types::Section));
+        }
+        cover(model, table, 0x100, 0x100, IntegrityResults::Valid);
+        if (removed != 0)
+            model.setAction(area, Actions::Remove);
+        findCoveredItems(&model, image);
+        const size_t before = context.messageCount();
+        reportUncoveredVolumes(context);
+        CHECK(context.messageCount() - before == 1 - (size_t)removed);
+    }
 }
 }

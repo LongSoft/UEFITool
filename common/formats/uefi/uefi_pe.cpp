@@ -68,6 +68,12 @@ static bool isScrambledPeImage(const UByteArray & body)
 
 // The file an image section belongs to says whether it is SEC code, and only x86 SEC code needs a VTF. Coreboot
 // images start from a boot block, and the SEC code in their files is that of an FSP
+// Whether an image runs in the firmware. Firmware also carries programs that it hands to an operating system
+static bool isEfiSubsystem(const UINT16 subsystem)
+{
+    return subsystem >= EFI_IMAGE_SUBSYSTEM_EFI_APPLICATION && subsystem <= EFI_IMAGE_SUBSYSTEM_SAL_RUNTIME_DRIVER;
+}
+
 static void noteSecCoreMachine(ParserContext & context, const UModelIndex & index, const UINT16 machine)
 {
     if (machine != EFI_IMAGE_FILE_MACHINE_I386 && machine != EFI_IMAGE_FILE_MACHINE_AMD64)
@@ -286,6 +292,8 @@ USTATUS parsePeImageSectionBody(ParserContext & context, const UModelIndex & ind
                  buildPathOfPe(reader, optionalHeaderOffset + imageFileHeader.SizeOfOptionalHeader,
                                imageFileHeader.NumberOfSections, optional.debug));
 
+    if (knownLayout && isEfiSubsystem(optional.subsystem))
+        context.verifyLater(ItemLists::EfiExecutables, index);
     // In a scrambled image the relocations don't apply to the bytes it has
     if (!scrambled && knownLayout)
         addPeRecords(context, index, imageFileHeader.Characteristics, optional);
@@ -350,6 +358,8 @@ USTATUS parseTeImageSectionBody(ParserContext & context, const UModelIndex & ind
     info.hex("Adjusted image base", adjustedImageBase);
     model->addInfo(index, info.below());
     addBuildPath(context, index, buildPathOfTe(ByteReader(body), teHeader));
+    if (isEfiSubsystem(teHeader.Subsystem))
+        context.verifyLater(ItemLists::EfiExecutables, index);
     parseImageData(context, index, body);
     return U_SUCCESS;
 }

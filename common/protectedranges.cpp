@@ -28,6 +28,7 @@
 #include "formats/hp/hp_range_table.h"
 #include "formats/intel/intel_pfr.h"
 #include "formats/phoenix/phoenix_hash_file.h"
+#include "formats/uefi/uefi_file.h"
 #include "messages.h"
 #include "records.h"
 #include "types.h"
@@ -593,4 +594,106 @@ void findCoveredItems(TreeModel* model, const UModelIndex & root)
     covered.notVerified = without(joined(covered.notVerified), signedRanges(validRanges));
     covered.invalid = joined(covered.invalid);
     setCoverageRecursive(model, root, covered);
+}
+
+// A volume of the image, with the executables in it that the firmware runs
+struct VolumeWithExecutables {
+    UModelIndex volume;
+    UINT32 executables;
+    bool isCovered; // At least one of them
+};
+
+// Files of the other types are data for the firmware, even those with an executable in them
+static bool holdsFirmwareCode(const UINT8 fileType)
+{
+    return fileType >= EFI_FV_FILETYPE_SECURITY_CORE && fileType <= EFI_FV_FILETYPE_MM_CORE_STANDALONE;
+}
+
+// The volume whose bytes an item lies in or was unpacked from
+static UModelIndex volumeInImage(const TreeModel* model, const UModelIndex & index)
+{
+    UModelIndex volume = model->findParentOfType(index, Types::Volume);
+    while (volume.isValid() && !model->inImage(volume))
+        volume = model->findParentOfType(volume, Types::Volume);
+    return volume;
+}
+
+// Such items are in the tree a second time, in the image that the brute-force search found at their place
+static bool isRemoved(const TreeModel* model, const UModelIndex & index)
+{
+    for (UModelIndex current = index; current.isValid(); current = current.parent()) {
+        if (model->action(current) == Actions::Remove)
+            return true;
+    }
+    return false;
+}
+
+static std::vector<VolumeWithExecutables> volumesWithExecutables(ParserContext & context)
+{
+    const TreeModel* model = context.model;
+    const ByteRanges unrecorded = joined(context.unrecordedRanges);
+    const std::vector<UModelIndex> & executables = context.itemsToVerify[ItemLists::EfiExecutables];
+    std::vector<VolumeWithExecutables> volumes;
+    std::map<const void*, size_t> positions;
+    for (size_t i = 0; i < executables.size(); i++) {
+        const UModelIndex file = model->findParentOfType(executables[i], Types::File);
+        if (!file.isValid() || !holdsFirmwareCode(model->subtype(file)))
+            continue;
+        const UModelIndex volume = volumeInImage(model, file);
+        if (!volume.isValid() || isRemoved(model, volume))
+            continue;
+        const void* const key = volume.internalPointer();
+        const std::pair<std::map<const void*, size_t>::iterator, bool> position =
+            positions.insert(std::make_pair(key, volumes.size()));
+        if (position.second) {
+            VolumeWithExecutables found = { };
+            found.volume = volume;
+            found.isCovered = coverageOf(model->imageRanges(volume), unrecorded) != ItemCoverage::None;
+            volumes.push_back(found);
+        }
+        VolumeWithExecutables & found = volumes[position.first->second];
+        found.executables += 1;
+        found.isCovered = found.isCovered || model->coverage(executables[i]) != ItemCoverage::None;
+    }
+    return volumes;
+}
+
+// Firmware restores a damaged volume from its copy, and checks the copy as the volume before it runs it
+static bool isCopyOfOne(const TreeModel* model, const UModelIndex & volume, const std::set<UINT32> & bases)
+{
+    const std::vector<ItemRecord> records = model->records(volume, RecordKinds::VolumeCopy);
+    for (size_t i = 0; i < records.size(); i++) {
+        VOLUME_COPY_RECORD copyRecord = { };
+        if (ByteReader(records[i].data).read(0, copyRecord) && bases.count(copyRecord.base) > 0)
+            return true;
+    }
+    return false;
+}
+
+static UString executablesText(const UINT32 count)
+{
+    return count == 1 ? UString("1 executable") : usprintf("%u executables", count);
+}
+
+void reportUncoveredVolumes(ParserContext & context)
+{
+    const TreeModel* model = context.model;
+    const std::vector<VolumeWithExecutables> volumes = volumesWithExecutables(context);
+    std::set<UINT32> covered;
+    for (size_t i = 0; i < volumes.size(); i++) {
+        if (volumes[i].isCovered)
+            covered.insert(model->base(volumes[i].volume));
+    }
+    // Without any, the firmware either has no hashes at all or none that the parser knows
+    if (covered.empty())
+        return;
+    for (size_t i = 0; i < volumes.size(); i++) {
+        if (volumes[i].isCovered || isCopyOfOne(model, volumes[i].volume, covered))
+            continue;
+        context.msgWarning(ImageMessages::VolumeNotCovered,
+                           UString("Volume with ")
+                               + executablesText(volumes[i].executables)
+                               + UString(" is not covered by any known hash or signature"),
+                           volumes[i].volume);
+    }
 }

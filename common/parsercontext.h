@@ -117,6 +117,7 @@ enum {
     CseBootPolicies, // Hold the hashes of the BIOS parts in CSE partitions
     CseObbModules,   // Lie in other partitions than the policy
     PspFiles,        // Signed by keys in other files
+    EfiExecutables,  // PE32 and TE images for the firmware, not for an operating system
 };
 }
 
@@ -299,6 +300,8 @@ struct ParserContext : public MessageSource {
     // The number of the last group of integrity records, and the sources in decompressed data already reported
     UINT32 integrityGroups;
     std::set<const void*> integrityRefusedSources;
+    // What the hashes in decompressed data cover, by its start and end in the image. They get no records
+    std::vector<std::pair<UINT64, UINT64>> unrecordedRanges;
 };
 
 #endif // PARSERCONTEXT_H

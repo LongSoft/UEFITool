@@ -45,6 +45,7 @@ void ParserContext::reset(const UByteArray & image)
     builtModules.clear();
     integrityGroups = 0;
     integrityRefusedSources.clear();
+    unrecordedRanges.clear();
     bruteForceImageBodies.clear();
     bruteForceFileFacts.clear();
     bruteForceImages.clear();
@@ -314,6 +315,7 @@ void ParserContext::addIntegrity(const UModelIndex & source, const UINT8 mechani
     if (!source.isValid())
         return;
     if (!model->inImage(source)) {
+        unrecordedRanges.push_back(std::make_pair((UINT64)offset, (UINT64)offset + size));
         if (integrityRefusedSources.insert(source.internalPointer()).second)
             msgInfo(ImageMessages::HashInDecompressedData,
                     UString("The ")

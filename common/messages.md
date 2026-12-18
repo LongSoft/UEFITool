@@ -97,6 +97,11 @@ The GUI shows the level and the number, and a double click leads to the item.
 | IMG-006 | warning | Tree item of zero size |
 | IMG-007 | warning | Too many records for one item, the rest are left out and the item stays where it is |
 | IMG-008 | info | The ... hash is held in decompressed data, the bytes it covers are not recorded |
+| IMG-009 | warning | Volume with ... executables is not covered by any known hash or signature |
+
+IMG-009 comes only for images that have hashes or signatures over other volumes with executables. It counts the
+executables that the firmware runs itself, and leaves out copies of covered volumes. A check that UEFITool doesn't know can
+still cover the volume.
 
 ## RAW: data found by searching raw areas
 

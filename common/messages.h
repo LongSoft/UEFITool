@@ -112,6 +112,7 @@ enum ImageMessage {
     ZeroSizeItem = MessageFormats::Image + 6,
     TooManyRecords = MessageFormats::Image + 7,
     HashInDecompressedData = MessageFormats::Image + 8,
+    VolumeNotCovered = MessageFormats::Image + 9,
 };
 }
 
