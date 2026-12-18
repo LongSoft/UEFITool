@@ -303,13 +303,105 @@ TEST_CASE("A hash that lies in signed bytes protects as the signature does")
     CHECK(model.coverageKind(image) == CoverageKinds::Signature);
 }
 
+TEST_CASE("What can't be verified doesn't count in bytes that a valid signature protects")
+{
+    TreeModel model;
+    const UModelIndex image = add(model, 0, 0x200, UModelIndex(), Types::Image);
+    const UModelIndex holder = add(model, 0x00, 0x10, image);
+    const UModelIndex whole = add(model, 0x10, 0x10, image);
+    const UModelIndex part = add(model, 0x20, 0x10, image);
+    const UModelIndex inside = add(model, 0x30, 0x20, image);
+    const UModelIndex table = add(model, 0x50, 0x10, image);
+    const UModelIndex listed = add(model, 0x60, 0x10, image);
+    const UModelIndex hashed = add(model, 0x70, 0x10, image);
+    const UModelIndex broken = add(model, 0x80, 0x10, image);
+    const UModelIndex brokenTable = add(model, 0x90, 0x10, image);
+    const UModelIndex brokenListed = add(model, 0xA0, 0x10, image);
+    const UModelIndex middle = add(model, 0xB0, 0x10, image);
+    const UModelIndex gap = add(model, 0xC0, 0x10, image);
+    const UModelIndex further = add(model, 0xD0, 0x10, image);
+    const UINT8 signature = IntegrityMechanisms::DellSignature;
+    const UINT8 valid = IntegrityResults::Valid;
+    const UINT8 notVerified = IntegrityResults::NotVerified;
+    const UINT8 invalid = IntegrityResults::Invalid;
+    cover(model, holder, 0x10, 0xB0, notVerified);
+    cover(model, holder, 0x10, 0x10, valid, signature);
+    // Half of the item is signed, the other half still can't be verified
+    cover(model, holder, 0x20, 0x08, valid, signature);
+    // Two signatures that meet
+    cover(model, holder, 0x30, 0x10, valid, signature);
+    cover(model, holder, 0x40, 0x10, valid, signature);
+    // A hash in signed bytes is as good as the signature, a hash without one isn't
+    cover(model, holder, 0x50, 0x10, valid, signature);
+    cover(model, table, 0x60, 0x10, valid);
+    cover(model, holder, 0x70, 0x10, valid);
+    // Invalid stays the worst result, and an invalid signature doesn't vouch for the hashes in its bytes
+    cover(model, holder, 0x80, 0x10, valid, signature);
+    cover(model, holder, 0x80, 0x01, invalid);
+    cover(model, holder, 0x90, 0x10, invalid, signature);
+    cover(model, brokenTable, 0xA0, 0x10, valid);
+    // What can't be verified lies on both sides of the signed bytes
+    cover(model, holder, 0xB4, 0x04, valid, signature);
+    // The next range that can't be verified begins behind a gap
+    cover(model, holder, 0xC0, 0x10, valid);
+    cover(model, holder, 0xD0, 0x10, notVerified);
+    findCoveredItems(&model, image);
+
+    checkCoverage(model, whole, ItemCoverage::Full, valid);
+    checkCoverage(model, part, ItemCoverage::Full, notVerified);
+    checkCoverage(model, inside, ItemCoverage::Full, valid);
+    checkCoverage(model, table, ItemCoverage::Full, valid);
+    checkCoverage(model, listed, ItemCoverage::Full, valid);
+    checkCoverage(model, hashed, ItemCoverage::Full, notVerified);
+    checkCoverage(model, broken, ItemCoverage::Full, invalid);
+    checkCoverage(model, brokenTable, ItemCoverage::Full, invalid);
+    checkCoverage(model, brokenListed, ItemCoverage::Full, notVerified);
+    checkCoverage(model, middle, ItemCoverage::Full, notVerified);
+    checkCoverage(model, gap, ItemCoverage::Full, valid);
+    checkCoverage(model, further, ItemCoverage::Full, notVerified);
+}
+
+// The unverified range starts before the signed bytes or ends behind them
+TEST_CASE("Bytes next to the signed ones still count as not verified")
+{
+    const struct {
+        UINT32 offset;
+        UINT32 size;
+        UINT8 before;
+        UINT8 behind;
+        UINT8 image;
+    } cases[] = {
+        { 0x10, 0x10, 0, 0, IntegrityResults::Valid },
+        { 0x0F, 0x11, IntegrityResults::NotVerified, 0, IntegrityResults::NotVerified },
+        { 0x10, 0x11, 0, IntegrityResults::NotVerified, IntegrityResults::NotVerified },
+        { 0x00, 0x30, IntegrityResults::NotVerified, IntegrityResults::NotVerified,
+          IntegrityResults::NotVerified },
+    };
+    for (size_t i = 0; i < 4; i++) {
+        CAPTURE(i);
+        TreeModel model;
+        const UModelIndex image = add(model, 0, 0x30, UModelIndex(), Types::Image);
+        const UModelIndex before = add(model, 0x00, 0x10, image);
+        const UModelIndex isSigned = add(model, 0x10, 0x10, image);
+        const UModelIndex behind = add(model, 0x20, 0x10, image);
+        cover(model, image, 0x10, 0x10, IntegrityResults::Valid, IntegrityMechanisms::DellSignature);
+        cover(model, image, cases[i].offset, cases[i].size, IntegrityResults::NotVerified);
+        findCoveredItems(&model, image);
+
+        CHECK(model.coverageResult(before) == cases[i].before);
+        checkCoverage(model, isSigned, ItemCoverage::Full, IntegrityResults::Valid);
+        CHECK(model.coverageResult(behind) == cases[i].behind);
+        CHECK(model.coverageResult(image) == cases[i].image);
+    }
+}
+
 TEST_CASE("The coverage of an item is told in words")
 {
     const UINT8 hash = CoverageKinds::Hash;
     const UINT8 signature = CoverageKinds::Signature;
     CHECK(str(coverageToUString(ItemCoverage::None, 0, 0)).empty());
     CHECK(str(coverageToUString(ItemCoverage::Full, IntegrityResults::Valid, signature))
-          == "Covered in full by signatures, or by hashes they protect, all valid");
+          == "Covered in full by signatures, or by hashes they protect, valid");
     CHECK(str(coverageToUString(ItemCoverage::Partial, IntegrityResults::Invalid, hash))
           == "Covered in part by hashes that no known signature protects, at least one invalid");
     CHECK(str(coverageToUString(ItemCoverage::Partial, IntegrityResults::NotVerified, signature))

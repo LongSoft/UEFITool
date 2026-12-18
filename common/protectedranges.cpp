@@ -394,6 +394,27 @@ static ByteRanges joined(ByteRanges ranges)
     return result;
 }
 
+// What the others leave of the ranges, both of them joined
+static ByteRanges without(const ByteRanges & ranges, const ByteRanges & others)
+{
+    ByteRanges result;
+    size_t next = 0;
+    for (size_t i = 0; i < ranges.size(); i++) {
+        UINT64 start = ranges[i].first;
+        const UINT64 end = ranges[i].second;
+        while (next < others.size() && others[next].second <= start)
+            next += 1;
+        for (size_t j = next; j < others.size() && others[j].first < end; j++) {
+            if (others[j].first > start)
+                result.push_back(std::make_pair(start, others[j].first));
+            start = others[j].second;
+        }
+        if (start < end)
+            result.push_back(std::make_pair(start, end));
+    }
+    return result;
+}
+
 // How much of the places of an item the joined ranges cover, one of ItemCoverage
 static UINT8 coverageOf(const std::vector<std::pair<UINT32, UINT32>> & places, const ByteRanges & ranges)
 {
@@ -427,7 +448,8 @@ struct CoveredRange {
 };
 
 // The ranges of all integrity records, of those with the two results that are worse than valid, and of those that
-// a signature protects
+// a signature protects. A check that can't be done says nothing about bytes a valid signature protects, so they
+// aren't among those not verified
 struct CoveredBytes {
     ByteRanges all;
     ByteRanges notVerified;
@@ -530,6 +552,11 @@ void findCoveredItems(TreeModel* model, const UModelIndex & root)
     collectCoveredRanges(model, root, ranges);
     if (ranges.empty())
         return;
+    std::vector<CoveredRange> validRanges;
+    for (size_t i = 0; i < ranges.size(); i++) {
+        if (ranges[i].result == IntegrityResults::Valid)
+            validRanges.push_back(ranges[i]);
+    }
     CoveredBytes covered;
     covered.isSigned = signedRanges(ranges);
     for (size_t i = 0; i < ranges.size(); i++) {
@@ -540,7 +567,7 @@ void findCoveredItems(TreeModel* model, const UModelIndex & root)
             covered.notVerified.push_back(ranges[i].bytes);
     }
     covered.all = joined(covered.all);
-    covered.notVerified = joined(covered.notVerified);
+    covered.notVerified = without(joined(covered.notVerified), signedRanges(validRanges));
     covered.invalid = joined(covered.invalid);
     setCoverageRecursive(model, root, covered);
 }

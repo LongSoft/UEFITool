@@ -58,8 +58,8 @@ USTATUS checkProtectedRanges(ParserContext & context, const UModelIndex & index)
 // The same for an image that no volume top file maps, where only ranges that need no address can be found
 void checkUnmappedProtectedRanges(ParserContext & context, const UModelIndex & index);
 
-// Works out from all integrity records how much of each item hashes and signatures cover, and their worst result.
-// Goes last, when the tree is whole
+// Works out from all integrity records how much of each item hashes and signatures cover, and their worst result,
+// where a valid signature wins over what can't be verified. Goes last, when the tree is whole
 void findCoveredItems(TreeModel* model, const UModelIndex & root);
 
 #endif // PROTECTEDRANGES_H

@@ -642,7 +642,7 @@ UString coverageToUString(const UINT8 coverage, const UINT8 result, const UINT8 
     else
         text += UString("by hashes that no known signature protects, ");
     if (result == IntegrityResults::Valid)
-        return text + UString("all valid");
+        return text + UString("valid");
     if (result == IntegrityResults::Invalid)
         return text + UString("at least one invalid");
     return text + UString("at least one not verified");
