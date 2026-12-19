@@ -120,7 +120,7 @@ TEST_CASE("The only module of an ME 6 update partition has its first extension r
     // The extensions move by the size of the entry, and the offsets of the partitions count from them
     std::string image = plain.substr(0, 0x290) + entry + plain.substr(0x290, 0x1000 - 0x290 - entry.size());
     image += plain.substr(0x1000);
-    UINT32 manifestSize = 0;
+    LE_UINT32 manifestSize = 0;
     memcpy(&manifestSize, plain.data() + offsetof(CPD_MANIFEST_HEADER, Size), sizeof(manifestSize));
     put(image, offsetof(CPD_MANIFEST_HEADER, Size), manifestSize + entry.size() / 4, 4);
     put(image, offsetof(CPD_MANIFEST_HEADER, Reserved1), 1, 4);
