@@ -755,11 +755,12 @@ void UEFITool::selectReferencedItem()
     }
 }
 
+// Goes to an item as a click on it does. The actions work on the current item, so it has to be the selected one
 void UEFITool::selectItem(const QModelIndex & index)
 {
     ui->structureTreeView->scrollTo(index, QAbstractItemView::PositionAtCenter);
-    ui->structureTreeView->selectionModel()->select(
-        index, QItemSelectionModel::Select | QItemSelectionModel::Rows | QItemSelectionModel::Clear);
+    ui->structureTreeView->selectionModel()->setCurrentIndex(
+        index, QItemSelectionModel::ClearAndSelect | QItemSelectionModel::Rows);
 }
 
 void UEFITool::insert(const UINT8 mode)
@@ -1257,9 +1258,7 @@ void UEFITool::parseImage(const QByteArray & buffer, const QString & path)
     // Update menu
     updateRecentFilesMenu(currentPath);
 
-    QModelIndex root = model->index(0, 0, QModelIndex());
-    ui->structureTreeView->selectionModel()->select(
-        root, QItemSelectionModel::Select | QItemSelectionModel::Rows | QItemSelectionModel::Clear);
+    selectItem(model->index(0, 0, QModelIndex()));
 
     // After a brute-force search its tab is in front, over the FIT and security ones filled after it, the tree
     // shows the first item it found, and the status bar how many items it found, as its last message does
