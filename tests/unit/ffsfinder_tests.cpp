@@ -22,9 +22,9 @@ namespace {
 static std::string found(FfsFinder & finder)
 {
     std::string all;
-    const std::vector<std::pair<UString, UModelIndex>> messages = finder.getMessages();
+    const std::vector<FinderMessage> messages = finder.getMessages();
     for (size_t i = 0; i < messages.size(); i++)
-        all += str(messages[i].first) + "\n";
+        all += str(messages[i].text) + "\n";
     finder.clearMessages();
     return all;
 }
@@ -105,5 +105,57 @@ TEST_CASE("A Unicode text search takes the low byte of a character first, as ima
     const UString omega = UString(QChar(0x03A9));
     CHECK(finder.findTextPattern(omega, SEARCH_MODE_BODY, true, Qt::CaseSensitive) == U_SUCCESS);
     CHECK(found(finder) == "Unicode text \"" + str(omega) + "\" found in omega at body-offset 00h\n");
+}
+
+// The offset and the size of the only message of a search
+static std::pair<UINT32, UINT32> place(FfsFinder & finder)
+{
+    const std::vector<FinderMessage> messages = finder.getMessages();
+    finder.clearMessages();
+    REQUIRE(messages.size() == 1);
+    return std::make_pair(messages[0].offset, messages[0].size);
+}
+
+TEST_CASE("A match tells its place in the whole data of its item")
+{
+    // A header of 8 bytes, and a body with a text, the same text in Unicode and a GUID
+    const char guid[] = "\x44\x33\x22\x11\x66\x55\x88\x77\x99\xAA\xBB\xCC\xDD\xEE\xFF\x00";
+    const UByteArray body = ba("...needle") + UByteArray("n\0e\0e\0d\0l\0e\0", 12) + UByteArray(guid, 16);
+    TreeModel model;
+    const UModelIndex root =
+        model.addItem(0, Types::Image, 0, UString("image"), UString(), UString(), UByteArray(),
+                      ba("headHEAD") + body, UByteArray(), Fixed, UModelIndex());
+    const UModelIndex module =
+        model.addItem(0, Types::CpdPartition, 0, UString("module"), UString(), UString("Info: told"),
+                      ba("headHEAD"), body, UByteArray(), Fixed, root);
+    model.setUncompressedData(module, ba(".....unpacked"));
+
+    typedef std::pair<UINT32, UINT32> Place;
+    FfsFinder finder(&model);
+    finder.findTextPattern(UString("HEAD"), SEARCH_MODE_HEADER, false, Qt::CaseSensitive);
+    CHECK(place(finder) == Place(4, 4));
+    // The same whether the offset in the message counts from the body or from the header
+    finder.findTextPattern(UString("needle"), SEARCH_MODE_BODY, false, Qt::CaseSensitive);
+    CHECK(place(finder) == Place(8 + 3, 6));
+    finder.findTextPattern(UString("needle"), SEARCH_MODE_ALL, false, Qt::CaseSensitive);
+    CHECK(place(finder) == Place(8 + 3, 6));
+    // A character takes two bytes in Unicode
+    finder.findTextPattern(UString("needle"), SEARCH_MODE_BODY, true, Qt::CaseSensitive);
+    CHECK(place(finder) == Place(8 + 9, 12));
+    finder.findGuidPattern(ba("11223344-5566-7788-99aa-bbccddeeff00"), SEARCH_MODE_BODY);
+    CHECK(place(finder) == Place(8 + 21, 16));
+    // Two digits are a byte, and half a byte is in a whole one
+    finder.findHexPattern(ba("2e6e6565"), SEARCH_MODE_BODY);
+    CHECK(place(finder) == Place(8 + 2, 4));
+    finder.findHexPattern(ba("2e6e6"), SEARCH_MODE_BODY);
+    CHECK(place(finder) == Place(8 + 2, 3));
+
+    // What is in the info text or in the unpacked data, or nowhere, has no place in the data of the item
+    finder.findTextPattern(UString("told"), SEARCH_MODE_INFO, false, Qt::CaseSensitive);
+    CHECK(place(finder) == Place(0, 0));
+    finder.findTextPattern(UString("unpacked"), SEARCH_MODE_BODY, false, Qt::CaseSensitive);
+    CHECK(place(finder) == Place(0, 0));
+    finder.findTextPattern(UString("missing"), SEARCH_MODE_ALL, false, Qt::CaseSensitive);
+    CHECK(place(finder) == Place(0, 0));
 }
 }

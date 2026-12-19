@@ -1406,12 +1406,16 @@ void UEFITool::dropEvent(QDropEvent* event)
     openImageFile(path);
 }
 
+// What a message in a list is about: an item, and for a search result the place of the match in the item's data
+enum MessageRoles { IndexRole = Qt::UserRole, OffsetRole, SizeRole };
+
 // Adds a message to a list. A double click on it opens the item it is about
-static void addMessage(QListWidget* list, const QString & text, const QModelIndex & index)
+static QListWidgetItem* addMessage(QListWidget* list, const QString & text, const QModelIndex & index)
 {
     QListWidgetItem* item = new QListWidgetItem(text, NULL, 0);
-    item->setData(Qt::UserRole, QByteArray(reinterpret_cast<const char*>(&index), sizeof(index)));
+    item->setData(IndexRole, QByteArray(reinterpret_cast<const char*>(&index), sizeof(index)));
     list->addItem(item);
+    return item;
 }
 
 // Errors stand first, then warnings, then facts. Messages of one level keep the order they were added in
@@ -1445,10 +1449,12 @@ void UEFITool::showFinderMessages()
     if (!ffsParser)
         return;
 
-    std::vector<std::pair<QString, QModelIndex>> messages = ffsFinder->getMessages();
+    const std::vector<FinderMessage> messages = ffsFinder->getMessages();
 
     for (const auto & msg : messages) {
-        addMessage(ui->finderMessagesListWidget, msg.first, msg.second);
+        QListWidgetItem* item = addMessage(ui->finderMessagesListWidget, msg.text, msg.index);
+        item->setData(OffsetRole, msg.offset);
+        item->setData(SizeRole, msg.size);
     }
 
     enableDock(ui->finderMessagesDock, true);
@@ -1536,13 +1542,19 @@ void UEFITool::scrollTreeView(QListWidgetItem* item)
     if (!item)
         return;
 
-    QByteArray second = item->data(Qt::UserRole).toByteArray();
+    QByteArray second = item->data(IndexRole).toByteArray();
     QModelIndex index = second.isEmpty()
         ? QModelIndex()
         : model->updatedIndex(reinterpret_cast<const QModelIndex*>(second.constData()));
-    if (index.isValid()) {
-        selectItem(index);
-    }
+    if (!index.isValid())
+        return;
+    selectItem(index);
+
+    // The hex view goes to the match of a search result, and to the start of the item for any other message. Its
+    // tab isn't raised, so who reads the information of each item found can go on
+    QHexCursor* cursor = selectedHexView.hexCursor();
+    cursor->move(item->data(OffsetRole).toLongLong());
+    cursor->selectSize(item->data(SizeRole).toLongLong());
 }
 
 void UEFITool::scrollTreeView(QTableWidgetItem* item)

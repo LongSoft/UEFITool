@@ -29,10 +29,31 @@ UString FfsFinder::itemPath(const UModelIndex & index) const
     return model->name(file) + UString(model->parent(index) == file ? "/" : "/.../") + model->name(index);
 }
 
+// Reports a match in an area of an item. The text gets the offset in the area, the message the one in all of the
+// item's data
+void FfsFinder::addMatch(const UModelIndex & index, const UString & text, const SearchArea area,
+                         const UINT32 offset, const UINT32 size)
+{
+    FinderMessage found = { UString(), index, offset, size };
+    UString areaName("header");
+    if (area == BodyArea) {
+        areaName = UString("body");
+        found.offset += model->headerSize(index);
+    }
+    else if (area == UncompressedArea) {
+        areaName = UString("uncompressed");
+        found.offset = 0;
+        found.size = 0;
+    }
+    found.text =
+        text + UString(" in ") + itemPath(index) + UString(" at ") + areaName + usprintf("-offset %02Xh", offset);
+    messagesVector.push_back(found);
+}
+
 // Reports every place in the data of an item that matches the hex digits and starts before the end offset. The
 // kind and the pattern are what the user searched for, the area names the data in the message
 bool FfsFinder::matchHexDigits(const UModelIndex & index, const UByteArray & data, const UByteArray & digits,
-                               const UString & kind, const UByteArray & pattern, const char* area,
+                               const UString & kind, const UByteArray & pattern, const SearchArea area,
                                const UINT32 end)
 {
     const UString hexData = UString(data.toHex());
@@ -43,18 +64,18 @@ bool FfsFinder::matchHexDigits(const UModelIndex & index, const UByteArray & dat
     QRegExp regexp(UString(digits), Qt::CaseInsensitive);
     INT32 offset = regexp.indexIn(hexData);
 #endif
+    // The last digit can be the first one of a byte
+    const UINT32 size = ((UINT32)digits.length() + 1) / 2;
     bool found = false;
     while (offset >= 0 && (UINT32)offset / 2 < end) {
         if (offset % 2 == 0) {
-            msg(kind
-                    + UString(" pattern \"")
-                    + UString(pattern)
-                    + UString("\" found as \"")
-                    + hexData.mid(offset, digits.length()).toUpper()
-                    + UString("\" in ")
-                    + itemPath(index)
-                    + usprintf(" at %s-offset %02Xh", area, offset / 2),
-                index);
+            const UString text = kind
+                + UString(" pattern \"")
+                + UString(pattern)
+                + UString("\" found as \"")
+                + hexData.mid(offset, digits.length()).toUpper()
+                + UString("\"");
+            addMatch(index, text, area, (UINT32)offset / 2, size);
             found = true;
         }
 #if QT_VERSION_MAJOR >= 6
@@ -83,19 +104,15 @@ static UString ucs2Bytes(const UString & text)
 // Reports every place in the data of an item that holds the text, given as the characters of its bytes
 bool FfsFinder::matchText(const UModelIndex & index, const UByteArray & data, const UString & bytes,
                           const UString & pattern, const bool unicode, const Qt::CaseSensitivity caseSensitive,
-                          const char* area)
+                          const SearchArea area)
 {
     const UString text = UString::fromLatin1(data.constData(), data.length());
+    const UString encoding = unicode ? UString("Unicode") : UString("ASCII");
+    const UString message = encoding + UString(" text \"") + pattern + UString("\" found");
     bool found = false;
     int offset = -1;
     while ((offset = (int)text.indexOf(bytes, (int)(offset + 1), caseSensitive)) >= 0) {
-        msg((unicode ? UString("Unicode") : UString("ASCII"))
-                + UString(" text \"")
-                + pattern
-                + UString("\" found in ")
-                + itemPath(index)
-                + usprintf(" at %s-offset %02Xh", area, offset),
-            index);
+        addMatch(index, message, area, (UINT32)offset, (UINT32)bytes.length());
         found = true;
     }
     return found;
@@ -148,14 +165,14 @@ USTATUS FfsFinder::findHexPattern(const UModelIndex & index, const UByteArray & 
 
     // A pattern may cross from the header into the body, but one entirely in the body of an item with children was
     // found in them already. The unpacked data of an item without children is in no other item
+    const SearchArea area = mode == SEARCH_MODE_BODY ? BodyArea : HeaderArea;
     const UINT32 end = hasChildren && mode == SEARCH_MODE_ALL ? model->headerSize(index) : (UINT32)data.size();
-    if (matchHexDigits(index, data, hexPattern, UString("Hex"), hexPattern,
-                       mode == SEARCH_MODE_BODY ? "body" : "header", end))
+    if (matchHexDigits(index, data, hexPattern, UString("Hex"), hexPattern, area, end))
         ret = U_SUCCESS;
     if (!hasChildren
         && mode != SEARCH_MODE_HEADER
         && matchHexDigits(index, model->uncompressedData(index), hexPattern, UString("Hex"), hexPattern,
-                          "uncompressed"))
+                          UncompressedArea))
         ret = U_SUCCESS;
     return ret;
 }
@@ -221,13 +238,13 @@ USTATUS FfsFinder::findGuidPattern(const UModelIndex & index, const UByteArray &
     if (isUniformByte(hexPattern, '.'))
         return U_SUCCESS;
 
-    if (matchHexDigits(index, data, hexPattern, UString("GUID"), guidPattern,
-                       mode == SEARCH_MODE_BODY ? "body" : "header"))
+    const SearchArea area = mode == SEARCH_MODE_BODY ? BodyArea : HeaderArea;
+    if (matchHexDigits(index, data, hexPattern, UString("GUID"), guidPattern, area))
         ret = U_SUCCESS;
     if (!hasChildren
         && mode != SEARCH_MODE_HEADER
         && matchHexDigits(index, model->uncompressedData(index), hexPattern, UString("GUID"), guidPattern,
-                          "uncompressed"))
+                          UncompressedArea))
         ret = U_SUCCESS;
     return ret;
 }
@@ -295,13 +312,13 @@ USTATUS FfsFinder::findTextPattern(const UModelIndex & index, const UString & pa
             body.append(model->header(index)).append(model->body(index));
     }
 
-    if (matchText(index, body, bytes, pattern, unicode, caseSensitive,
-                  mode == SEARCH_MODE_BODY ? "body" : "header"))
+    const SearchArea area = mode == SEARCH_MODE_BODY ? BodyArea : HeaderArea;
+    if (matchText(index, body, bytes, pattern, unicode, caseSensitive, area))
         ret = U_SUCCESS;
     if (!hasChildren
         && mode != SEARCH_MODE_HEADER
         && matchText(index, model->uncompressedData(index), bytes, pattern, unicode, caseSensitive,
-                     "uncompressed"))
+                     UncompressedArea))
         ret = U_SUCCESS;
     return ret;
 }

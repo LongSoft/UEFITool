@@ -21,12 +21,21 @@ WITHOUT WARRANTIES OR REPRESENTATIONS OF ANY KIND, EITHER EXPRESS OR IMPLIED.
 #include "../common/basetypes.h"
 #include "../common/treemodel.h"
 
+// What a search found. The offset is the one in the whole data of the item, which the hex view shows. A match in
+// the info text or in the unpacked data isn't in there, so its offset and size are 0
+struct FinderMessage {
+    UString text;
+    UModelIndex index;
+    UINT32 offset;
+    UINT32 size;
+};
+
 class FfsFinder {
 public:
     FfsFinder(const TreeModel* treeModel) : model(treeModel) { }
     ~FfsFinder() { }
 
-    std::vector<std::pair<UString, UModelIndex>> getMessages() const { return messagesVector; }
+    std::vector<FinderMessage> getMessages() const { return messagesVector; }
     void clearMessages() { messagesVector.clear(); }
 
     USTATUS findHexPattern(const UByteArray & hexPattern, const UINT8 mode);
@@ -35,21 +44,27 @@ public:
                             const Qt::CaseSensitivity caseSensitive);
 
 private:
+    // The data of an item a search looks through. What starts in the header goes on into the body
+    enum SearchArea { HeaderArea, BodyArea, UncompressedArea };
+
     const TreeModel* model;
-    std::vector<std::pair<UString, UModelIndex>> messagesVector;
+    std::vector<FinderMessage> messagesVector;
 
     void msg(const UString & message, const UModelIndex & index = UModelIndex())
     {
-        messagesVector.push_back(std::pair<UString, UModelIndex>(message, index));
+        const FinderMessage found = { message, index, 0, 0 };
+        messagesVector.push_back(found);
     }
 
     UString itemPath(const UModelIndex & index) const;
+    void addMatch(const UModelIndex & index, const UString & text, const SearchArea area, const UINT32 offset,
+                  const UINT32 size);
     bool matchHexDigits(const UModelIndex & index, const UByteArray & data, const UByteArray & digits,
-                        const UString & kind, const UByteArray & pattern, const char* area,
+                        const UString & kind, const UByteArray & pattern, const SearchArea area,
                         const UINT32 end = 0xFFFFFFFF);
     bool matchText(const UModelIndex & index, const UByteArray & data, const UString & bytes,
                    const UString & pattern, const bool unicode, const Qt::CaseSensitivity caseSensitive,
-                   const char* area);
+                   const SearchArea area);
     USTATUS findHexPattern(const UModelIndex & index, const UByteArray & hexPattern, const UINT8 mode);
     USTATUS findGuidPattern(const UModelIndex & index, const UByteArray & guidPattern, const UINT8 mode);
     USTATUS findTextPattern(const UModelIndex & index, const UString & pattern, const UINT8 mode,
