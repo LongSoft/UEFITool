@@ -118,6 +118,7 @@ enum ImageMessage {
     UncoveredRoomForFile = MessageFormats::Image + 10,
     ExecutablesNextToVariables = MessageFormats::Image + 11,
     OtherVolumesNotCovered = MessageFormats::Image + 12,
+    ResumeModules = MessageFormats::Image + 13,
 };
 }
 

@@ -164,6 +164,7 @@ ADD_EXECUTABLE(uefitool_unit_tests unit/unit_main.cpp unit/image_helpers.cpp
                unit/messages_tests.cpp unit/nvramparser_tests.cpp
                unit/parsercontext_tests.cpp
                unit/protectedranges_tests.cpp
+               unit/resumemodules_tests.cpp
                unit/iteminfo_tests.cpp
                ${COMMON}/compression/intel_split_code_tests.cpp
                ${COMMON}/compression/lz4_tests.cpp

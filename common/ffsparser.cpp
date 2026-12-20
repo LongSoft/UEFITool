@@ -46,6 +46,7 @@
 
 #include "parserinvariants.h"
 #include "protectedranges.h"
+#include "resumemodules.h"
 
 // Constructor
 FfsParser::FfsParser(TreeModel* treeModel)
@@ -156,6 +157,7 @@ USTATUS FfsParser::parse(const UByteArray & buffer)
         findCoveredItems(context.model, root);
         reportUncoveredVolumes(context, root);
         reportWritableExecutables(context);
+        reportResumeModules(context);
     }
 
     addInfoRecursive(context, root);

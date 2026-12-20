@@ -14,6 +14,7 @@ SET(COMMON_SOURCES
  parsercontext.cpp
  parserinvariants.cpp
  protectedranges.cpp
+ resumemodules.cpp
  rawarea.cpp
  resolver.cpp
  treeitem.cpp

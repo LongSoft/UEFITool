@@ -103,6 +103,7 @@ The GUI shows the level and the number, and a double click leads to the item.
 | IMG-010 | warning | Volume has room for another executable at base ...h, ...h bytes not covered by any known hash or signature |
 | IMG-011 | warning | Volume with ... executables also holds a variable store, so it stays writable |
 | IMG-012 | warning | ... volumes without executables are not covered by any known hash or signature, the first at base ...h |
+| IMG-013 | warning | DXE volume has a PEI module that a driver refers to, so S3 resume may run it: ... |
 
 IMG-009 comes only for images that have hashes or signatures over other volumes with executables. It counts the
 executables that the firmware runs itself, and leaves out copies of covered volumes. A check that UEFITool doesn't know can
@@ -119,6 +120,12 @@ locked, and neither can the executables next to it.
 IMG-012 comes once for an image with covered executables. It counts the volumes that hold only data or nothing, but have
 room for an executable at a place as IMG-010 describes. Whether the firmware looks for files to run in such a volume can't
 be told from the image.
+
+IMG-013 is about PEI modules next to drivers, in a volume without the PEI core. On the way to sleep (S3), firmware writes a
+boot script into memory, and on the way back it runs the script before it locks anything. A script can name code to run, and
+drivers load PEI modules into memory for that. An attacker who can change this memory has their own code run then, whatever
+protects the script itself. The message comes when an executable of the DXE phase has the GUID of such a module. That the
+driver does run it on resume can't be told from the image.
 
 ## RAW: data found by searching raw areas
 
