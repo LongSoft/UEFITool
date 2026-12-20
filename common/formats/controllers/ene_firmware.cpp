@@ -28,10 +28,12 @@
 #include "controller_firmware.h"
 
 // An empty text if it isn't a date
-static UString dateText(const UINT8* date)
+static UString dateText(const UINT8 date[4])
 {
-    const bool isDate =
-        date[0] == 0x20 && isBcd(date[1], 0x00, 0x99) && isBcd(date[2], 0x01, 0x12) && isBcd(date[3], 0x01, 0x31);
+    const bool isDate = date[0] == ENE_DATE_CENTURY
+        && isBcd(date[1], 0, BCD_LAST_BYTE)
+        && isBcd(date[2], 1, BCD_LAST_MONTH)
+        && isBcd(date[3], 1, BCD_LAST_DAY);
     if (!isDate)
         return UString();
     return usprintf("%02X.%02X.%02X%02X", date[3], date[2], date[0], date[1]);
@@ -65,7 +67,7 @@ UINT32 eneFirmwareSize(RawAreaSearch & search, const UINT32 offset)
     ENE_HARU_HEADER haru;
     if (!reader.read((UINT64)offset + ENE_HEADER_OFFSET, header)
         || !reader.read(offset, haru)
-        || !isBcd(header.Version, 0x00, 0x99)
+        || !isBcd(header.Version, 0x00, BCD_LAST_BYTE)
         || dateText(header.Date).isEmpty())
         return 0;
     UINT32 size = 0;

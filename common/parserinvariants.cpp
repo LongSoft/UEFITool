@@ -181,12 +181,12 @@ void ParserInvariants::checkItem(const UModelIndex & index, const bool removed)
                 report("R7-references", index,
                        UString("a reference field runs past the item at ") + hex(referenceRecord.field));
             ReferenceTarget target;
-            if (resolveReference(model, index, referenceRecord, target) == (referenceRecord.notFound != 0))
-                report("R7-references", index,
-                       UString("a reference at ")
-                           + hex(referenceRecord.field)
-                           + (referenceRecord.notFound ? UString(" marked not found resolves")
-                                                       : UString(" leads to no item")));
+            if (resolveReference(model, index, referenceRecord, target) == (referenceRecord.notFound != 0)) {
+                UString problem(" leads to no item");
+                if (referenceRecord.notFound)
+                    problem = UString(" marked not found resolves");
+                report("R7-references", index, UString("a reference at ") + hex(referenceRecord.field) + problem);
+            }
         }
         else if (record.kind == RecordKinds::Integrity) {
             INTEGRITY_RECORD integrityRecord = { };

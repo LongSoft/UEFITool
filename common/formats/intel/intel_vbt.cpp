@@ -88,7 +88,8 @@ USTATUS parseIntelVbt(ParserContext & context, const UByteArray & data, const UI
     const VIDEO_BIOS_TABLE_HEADER & header = table.header;
     ItemInfo info;
     info.text("Platform", table.platform);
-    info.text("Version", usprintf("%u.%02u", header.Version / 100, header.Version % 100));
+    const UINT16 version = header.Version;
+    info.text("Version", usprintf("%u.%02u", version / VBT_VERSION_MINORS, version % VBT_VERSION_MINORS));
     info.number("Data version", table.data.Version);
     const std::string bytes(data.constData() + table.offset, header.TableSize);
     const std::string label = VIDEO_BIOS_TABLE_BUILD;

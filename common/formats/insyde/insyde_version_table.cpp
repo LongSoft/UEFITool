@@ -89,9 +89,9 @@ UINT32 insydeVersionTableSize(RawAreaSearch & search, const UINT32 offset)
 
 static void addBuildDate(ItemInfo & info, const INSYDE_VERSION_TABLE & table)
 {
-    if (!isBcd(table.Date[0], 0x00, 0x99)
-        || !isBcd(table.Date[1], 0x01, 0x12)
-        || !isBcd(table.Date[2], 0x01, 0x31))
+    if (!isBcd(table.Date[0], 0x00, BCD_LAST_BYTE)
+        || !isBcd(table.Date[1], 0x01, BCD_LAST_MONTH)
+        || !isBcd(table.Date[2], 0x01, BCD_LAST_DAY))
         return;
     info.text("Build date",
               usprintf("%02X.%02X.20%02X %02X:%02X:%02X", table.Date[2], table.Date[1], table.Date[0],

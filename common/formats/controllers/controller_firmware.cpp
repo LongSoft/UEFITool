@@ -164,14 +164,18 @@ ItemInfo controllerKindInfo(const ControllerKind & kind)
 // Whether the text is a date as the compiler writes it, "Jul  4 2026"
 static bool isCompileDate(const std::string & text)
 {
+    // A month of three letters, then the day and the year, each behind a space. The day is a space and a digit
+    // before the 10th
+    const size_t daySpace = 3;
+    const size_t yearSpace = 6;
     for (size_t i = 0; i < text.size(); i++) {
         const char c = text[i];
         bool fits = c >= '0' && c <= '9';
-        if (i < 3)
+        if (i < daySpace)
             fits = (c >= 'A' && c <= 'Z') || (c >= 'a' && c <= 'z');
-        else if (i == 3 || i == 6)
+        else if (i == daySpace || i == yearSpace)
             fits = c == ' ';
-        else if (i == 4)
+        else if (i == daySpace + 1)
             fits = fits || c == ' ';
         if (!fits)
             return false;

@@ -26,7 +26,10 @@ UString FfsFinder::itemPath(const UModelIndex & index) const
     const UModelIndex file = model->findParentOfType(index, Types::File);
     if (!file.isValid())
         return model->name(index);
-    return model->name(file) + UString(model->parent(index) == file ? "/" : "/.../") + model->name(index);
+    UString separator("/.../");
+    if (model->parent(index) == file)
+        separator = UString("/");
+    return model->name(file) + separator + model->name(index);
 }
 
 // Reports a match in an area of an item. The text gets the offset in the area, the message the one in all of the
@@ -285,7 +288,10 @@ USTATUS FfsFinder::findTextPattern(const UModelIndex & index, const UString & pa
     if (mode == SEARCH_MODE_INFO || mode == SEARCH_MODE_ALL) {
         UString info = model->info(index);
         if (!info.isEmpty() && info.indexOf(bytes, 0, caseSensitive) >= 0) {
-            msg((unicode ? UString("Unicode") : UString("ASCII"))
+            UString encoding("ASCII");
+            if (unicode)
+                encoding = UString("Unicode");
+            msg(encoding
                     + UString(" text \"")
                     + UString(pattern)
                     + UString("\" found in ")

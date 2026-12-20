@@ -82,10 +82,8 @@ static void addBuildTime(const std::string & time, ItemInfo & info)
     const UINT8 day = numbers[2];
     const UINT8 hour = numbers[3];
     const UINT8 minute = numbers[4];
-    const UINT8 lastHour = 0x23;
-    const UINT8 lastMinute = 0x59;
-    const bool isDate = isBcd(month, 0x01, 0x12) && isBcd(day, 0x01, 0x31);
-    if (isDate && isBcd(hour, 0, lastHour) && isBcd(minute, 0, lastMinute))
+    const bool isDate = isBcd(month, 0x01, BCD_LAST_MONTH) && isBcd(day, 0x01, BCD_LAST_DAY);
+    if (isDate && isBcd(hour, 0, BCD_LAST_HOUR) && isBcd(minute, 0, BCD_LAST_MINUTE))
         info.text("Build time", usprintf("%02X.%02X.20%02X %02X:%02X", day, month, numbers[0], hour, minute));
 }
 

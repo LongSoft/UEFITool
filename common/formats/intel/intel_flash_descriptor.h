@@ -197,6 +197,14 @@ typedef struct FLASH_DESCRIPTOR_MASTER_SECTION_V2_ {
 #define FLASH_DESCRIPTOR_MASTER_6_INDEX 5
 #define FLASH_DESCRIPTOR_MASTER_7_INDEX 6
 
+// A master's access bits as one 32-bit word: legacy descriptors keep read and write in bytes 2 and 3, later
+// ones in 12 bits each from bit 8 and from bit 20
+#define FLASH_DESCRIPTOR_MASTER_V1_READ_SHIFT  16
+#define FLASH_DESCRIPTOR_MASTER_V1_WRITE_SHIFT 24
+#define FLASH_DESCRIPTOR_MASTER_V2_READ_SHIFT  8
+#define FLASH_DESCRIPTOR_MASTER_V2_WRITE_SHIFT 20
+#define FLASH_DESCRIPTOR_MASTER_V2_ACCESS_MASK 0xFFF
+
 // Region access bits in master section, one per region number
 #define FLASH_DESCRIPTOR_REGION_ACCESS_DESC 0x01
 #define FLASH_DESCRIPTOR_REGION_ACCESS_BIOS 0x02

@@ -829,9 +829,11 @@ USTATUS cseLzmaDecompress(const UByteArray & compressed, UINT32 & dictionarySize
 }
 
 #define CSE_HUFFMAN_PAGE_SIZE 0x1000
-// The bits above a page's offset
-#define CSE_HUFFMAN_CODE_PAGE 0x20
-#define CSE_HUFFMAN_DATA_PAGE 0x60
+// An entry of the table of pages: the page's offset in the low 25 bits, and its kind in the bits above them
+#define CSE_HUFFMAN_PAGE_OFFSET_MASK 0x1FFFFFF
+#define CSE_HUFFMAN_PAGE_KIND_SHIFT  25
+#define CSE_HUFFMAN_CODE_PAGE        0x20
+#define CSE_HUFFMAN_DATA_PAGE        0x60
 
 // A page of a CSE Huffman module is a stream of codewords, highest bit first, that gives exactly 1000h bytes. Bits
 // behind the last codeword are unused
@@ -842,11 +844,16 @@ static bool cseHuffmanPage(const UByteArray & packed, const CSE_HUFFMAN_TABLES &
     UINT64 position = 0;
     UINT32 filled = 0;
     while (filled < CSE_HUFFMAN_PAGE_SIZE) {
-        // The next 32 bits, with zeros behind the end of the data
+        // The next 32 bits, with zeros behind the end of the data. They begin at any bit of the first byte, so
+        // they lie in five bytes
+        const UINT32 windowBytes = 5;
         UINT64 window = 0;
-        for (UINT32 i = 0; i < 5; i++) {
+        for (UINT32 i = 0; i < windowBytes; i++) {
             const UINT64 byte = position / 8 + i;
-            window = window << 8 | (byte < (UINT64)packed.size() ? (UINT8)packed.at((int)byte) : 0);
+            UINT8 next = 0;
+            if (byte < (UINT64)packed.size())
+                next = (UINT8)packed.at((int)byte);
+            window = window << 8 | next;
         }
         const UINT32 bits = (UINT32)(window >> (8 - position % 8));
 
@@ -882,15 +889,18 @@ USTATUS cseHuffmanDecompress(const UByteArray & compressed, const UINT32 decompr
     const UByteArray packed = compressed.mid(pageCount * (int)sizeof(UINT32));
     UByteArray unpacked;
     for (UINT32 i = 0; i < pageCount; i++) {
-        const UINT32 start = pages[i] & 0x1FFFFFF;
-        const UINT32 end = i + 1 < pageCount ? pages[i + 1] & 0x1FFFFFF : (UINT32)packed.size();
-        const UINT32 kind = pages[i] >> 25;
+        const UINT32 start = pages[i] & CSE_HUFFMAN_PAGE_OFFSET_MASK;
+        const UINT32 end = i + 1 < pageCount ? pages[i + 1] & CSE_HUFFMAN_PAGE_OFFSET_MASK : (UINT32)packed.size();
+        const UINT32 kind = pages[i] >> CSE_HUFFMAN_PAGE_KIND_SHIFT;
+        const bool isKnownKind = kind == CSE_HUFFMAN_CODE_PAGE || kind == CSE_HUFFMAN_DATA_PAGE;
+        const UINT8* symbols = tables.dataSymbols;
+        if (kind == CSE_HUFFMAN_CODE_PAGE)
+            symbols = tables.codeSymbols;
         UINT8 page[CSE_HUFFMAN_PAGE_SIZE];
-        if ((kind != CSE_HUFFMAN_CODE_PAGE && kind != CSE_HUFFMAN_DATA_PAGE)
+        if (!isKnownKind
             || start >= end
             || end > (UINT32)packed.size()
-            || !cseHuffmanPage(packed.mid((int)start, (int)(end - start)), tables,
-                               kind == CSE_HUFFMAN_CODE_PAGE ? tables.codeSymbols : tables.dataSymbols, page))
+            || !cseHuffmanPage(packed.mid((int)start, (int)(end - start)), tables, symbols, page))
             return U_HUFFMAN_DECOMPRESSION_FAILED;
         unpacked += UByteArray(reinterpret_cast<const char*>(page), CSE_HUFFMAN_PAGE_SIZE);
     }
@@ -1186,25 +1196,20 @@ static const int GUID_TEXT_FIELDS = 11;
 
 bool ustringToGuid(const UString & str, EFI_GUID & guid)
 {
-    unsigned long p0;
-    unsigned p1, p2, p3, p4, p5, p6, p7, p8, p9, p10;
-
-    const int fields = std::sscanf(str.toLocal8Bit(), "%08lX-%04X-%04X-%02X%02X-%02X%02X%02X%02X%02X%02X", &p0,
-                                   &p1, &p2, &p3, &p4, &p5, &p6, &p7, &p8, &p9, &p10);
+    unsigned long data1 = 0;
+    unsigned data2 = 0;
+    unsigned data3 = 0;
+    unsigned bytes[8] = { }; // Data4
+    const int fields =
+        std::sscanf(str.toLocal8Bit(), "%08lX-%04X-%04X-%02X%02X-%02X%02X%02X%02X%02X%02X", &data1, &data2, &data3,
+                    &bytes[0], &bytes[1], &bytes[2], &bytes[3], &bytes[4], &bytes[5], &bytes[6], &bytes[7]);
     if (fields != GUID_TEXT_FIELDS)
         return false;
 
-    guid.Data1 = (UINT32)p0;
-    guid.Data2 = (UINT16)p1;
-    guid.Data3 = (UINT16)p2;
-    guid.Data4[0] = (UINT8)p3;
-    guid.Data4[1] = (UINT8)p4;
-    guid.Data4[2] = (UINT8)p5;
-    guid.Data4[3] = (UINT8)p6;
-    guid.Data4[4] = (UINT8)p7;
-    guid.Data4[5] = (UINT8)p8;
-    guid.Data4[6] = (UINT8)p9;
-    guid.Data4[7] = (UINT8)p10;
-
+    guid.Data1 = (UINT32)data1;
+    guid.Data2 = (UINT16)data2;
+    guid.Data3 = (UINT16)data3;
+    for (size_t i = 0; i < sizeof(guid.Data4); i++)
+        guid.Data4[i] = (UINT8)bytes[i];
     return true;
 }

@@ -37,6 +37,12 @@ UString visibleAsciiOrHex(const UINT8* bytes, UINT32 length);
 std::string byteString(const UByteArray & data);
 
 // Whether a byte holds a number of two decimal digits between the first and the last one
+// The highest values of a byte of packed BCD, and of the parts of a date and a time in one
+#define BCD_LAST_BYTE   0x99
+#define BCD_LAST_MONTH  0x12
+#define BCD_LAST_DAY    0x31
+#define BCD_LAST_HOUR   0x23
+#define BCD_LAST_MINUTE 0x59
 bool isBcd(const UINT8 value, const UINT8 first, const UINT8 last);
 // Whether a date in decimal digits makes sense, in a year between the first and the last one
 bool isBcdDate(const UINT8 day, const UINT8 month, const UINT16 year, const UINT16 firstYear,

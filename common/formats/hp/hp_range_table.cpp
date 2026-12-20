@@ -37,6 +37,9 @@
 #define HP_VOLUME_ALIGNMENT   0x1000
 #define ADDRESS_SPACE_SIZE    0x100000000ULL
 
+// A signature of version 1 covers the first two ranges of the header, or the first three
+#define HP_V1_SIGNED_HEADER_RANGES 3
+
 // Where the versions differ. The offsets count from the start of the header, and an offset of 0 marks a range the
 // version doesn't have. The ranges a signature covers besides its own stand in the order they are hashed in
 struct HpRangeTableLayout {
@@ -237,7 +240,7 @@ static std::vector<HP_RANGE> signedRanges(const VerifiedTable & verified, const 
         // The table of the main area repeats its first two ranges, and covers nothing else
         const bool isMainArea = own[0].Address == first.Address && own[0].Size == first.Size;
         if (!isMainArea)
-            count = lastRange ? 3 : 2;
+            count = lastRange ? HP_V1_SIGNED_HEADER_RANGES : HP_V1_SIGNED_HEADER_RANGES - 1;
     }
     else if (signatureCount(table, reader) > 1 || (UINT64)first.Address + first.Size == others[0].Address) {
         // The PSP and BIOS directories and the page with the pointers to them are covered when both are there

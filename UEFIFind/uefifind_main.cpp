@@ -202,7 +202,10 @@ int main(int argc, char* argv[])
 
             // Go find the supplied pattern
             UString found;
-            result = (deep ? deepTree : w).find(mode, count, list.at(2), found, sections);
+            UEFIFind* finder = &w;
+            if (deep)
+                finder = &deepTree;
+            result = finder->find(mode, count, list.at(2), found, sections);
             if (result) {
                 std::cout
                     << line

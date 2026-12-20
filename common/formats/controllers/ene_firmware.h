@@ -30,6 +30,7 @@ struct RawAreaSearch;
 #define ENE_CHIP_FAMILY_SIZE 4
 #define ENE_FIRMWARE_JUMP    0x02 // The first byte of the code
 #define ENE_HARU_JUMP        0x80
+#define ENE_DATE_CENTURY     0x20 // The first byte of a date, in BCD
 
 typedef struct ENE_HEADER_ {
     LE_UINT32 Signature;

@@ -157,9 +157,9 @@ USTATUS parseAmdPromontoryFirmware(ParserContext & context, const UByteArray & d
                                 Subtypes::AmdControllerFirmware);
     item.text = fieldText(header.Chip, sizeof(header.Chip));
     item.info.text("Chip", item.text);
-    const bool isDate = isBcd(header.Date[0], 0x00, 0x99)
-        && isBcd(header.Date[1], 0x01, 0x12)
-        && isBcd(header.Date[2], 0x01, 0x31);
+    const bool isDate = isBcd(header.Date[0], 0x00, BCD_LAST_BYTE)
+        && isBcd(header.Date[1], 0x01, BCD_LAST_MONTH)
+        && isBcd(header.Date[2], 0x01, BCD_LAST_DAY);
     if (isDate)
         item.info.text("Date", usprintf("%02X.%02X.20%02X", header.Date[2], header.Date[1], header.Date[0]));
     UINT32 codeSize = AMD_PROMONTORY_CODE_SIZE;

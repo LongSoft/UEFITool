@@ -111,7 +111,7 @@ static std::vector<DELL_HASH_RECORD> readRecords(const ByteReader & reader)
     DELL_HASH_RECORD record;
     UINT64 offset = header.HeaderSize;
     while (offset + sizeof(record) <= header.EccOffset && reader.read(DELL_SIGNATURE_SIZE + offset, record)) {
-        if (record.PageCount == 0 || record.PageCount > 0xFFFFFFFFUL / DELL_PAGE_SIZE)
+        if (record.PageCount == 0 || record.PageCount > UINT32_MAX / DELL_PAGE_SIZE)
             break;
         records.push_back(record);
         offset += sizeof(record);

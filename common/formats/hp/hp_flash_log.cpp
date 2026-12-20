@@ -58,14 +58,14 @@ static UString timeText(const std::vector<char> & data)
     if (data.size() != sizeof(time))
         return UString("invalid date");
     memcpy(&time, data.data(), sizeof(time));
-    const bool dateValid = isBcd(time.Century, 0x00, 0x99)
-        && isBcd(time.Year, 0x00, 0x99)
-        && isBcd(time.Month, 0x01, 0x12)
-        && isBcd(time.Day, 0x01, 0x31);
+    const bool dateValid = isBcd(time.Century, 0x00, BCD_LAST_BYTE)
+        && isBcd(time.Year, 0x00, BCD_LAST_BYTE)
+        && isBcd(time.Month, 0x01, BCD_LAST_MONTH)
+        && isBcd(time.Day, 0x01, BCD_LAST_DAY);
     if (!dateValid
-        || !isBcd(time.Hour, 0x00, 0x23)
-        || !isBcd(time.Minute, 0x00, 0x59)
-        || !isBcd(time.Second, 0x00, 0x59))
+        || !isBcd(time.Hour, 0x00, BCD_LAST_HOUR)
+        || !isBcd(time.Minute, 0x00, BCD_LAST_MINUTE)
+        || !isBcd(time.Second, 0x00, BCD_LAST_MINUTE))
         return UString("invalid date");
     return usprintf("%02X.%02X.%02X%02X %02X:%02X:%02X", time.Day, time.Month, time.Century, time.Year, time.Hour,
                     time.Minute, time.Second);

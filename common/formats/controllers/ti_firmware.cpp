@@ -49,7 +49,7 @@ USTATUS parseTiFirmware(ParserContext & context, const UByteArray & data, const 
     ControllerFirmwareInfo item("TI USB-C controller firmware", Types::UsbcControllerFirmware,
                                 Subtypes::TiControllerFirmware);
     item.text =
-        usprintf("%04X.%02X.%02X", header.Version >> 16, (header.Version >> 8) & 0xFF, header.Version & 0xFF);
+        usprintf("%04X.%02X.%02X", header.Version >> 16, (UINT8)(header.Version >> 8), (UINT8)header.Version);
     item.info.text("Version", item.text);
     item.info.hex("Code offset", header.CodeOffset);
     item.info.size("Code size", header.CodeSize);
@@ -69,12 +69,19 @@ static bool readConfiguration(const ByteReader & reader, const UINT64 offset, co
 // The vendors whose configurations are known
 static const char* usbVendorName(const UINT16 id)
 {
-    switch (id) {
-        case 0x03F0: return "HP";
-        case 0x0451: return "Texas Instruments";
-        case 0x17EF: return "Lenovo";
-        default:     return NULL;
+    static const struct {
+        UINT16 id;
+        const char* name;
+    } vendors[] = {
+        { 0x03F0, "HP" },
+        { 0x0451, "Texas Instruments" },
+        { 0x17EF, "Lenovo" },
+    };
+    for (size_t i = 0; i < sizeof(vendors) / sizeof(vendors[0]); i++) {
+        if (vendors[i].id == id)
+            return vendors[i].name;
     }
+    return NULL;
 }
 
 // Shows the main fields of the configuration in the data of a block at the offset of the firmware. Returns whether

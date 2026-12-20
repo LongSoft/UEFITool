@@ -106,15 +106,21 @@ static void describeHpBuild(const UByteArray & firmware, ControllerFirmwareInfo 
         return;
     const int start = std::max(0, end - HP_BUILD_MAX_TEXT_SIZE);
     const std::string line = byteString(firmware.mid(start, end - start));
+    // The date is "mm/dd/yy", counted here from its second slash, and the project follows a character behind it
+    const size_t monthBack = 5;
+    const size_t slashBack = 3;
+    const size_t projectAhead = 4;
     const size_t slash = line.rfind('/');
-    if (slash == std::string::npos || slash < 5 || slash + 4 > line.size() || line[slash - 3] != '/')
+    if (slash == std::string::npos || slash < monthBack || slash + projectAhead > line.size())
         return;
-    const std::string month = line.substr(slash - 5, 2);
+    if (line[slash - slashBack] != '/')
+        return;
+    const std::string month = line.substr(slash - monthBack, 2);
     const std::string day = line.substr(slash - 2, 2);
     const std::string year = line.substr(slash + 1, 2);
     if ((month + day + year).find_first_not_of("0123456789") != std::string::npos)
         return;
-    const UINT32 projectOffset = (UINT32)slash + 4;
+    const UINT32 projectOffset = (UINT32)(slash + projectAhead);
     item.text = printableText(firmware, start + projectOffset, (UINT32)line.size() - projectOffset);
     if (!item.text.isEmpty())
         item.info.text("Project", item.text);

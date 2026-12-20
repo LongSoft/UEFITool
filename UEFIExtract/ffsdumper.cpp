@@ -405,7 +405,7 @@ USTATUS UEFIDumper::dump(const UByteArray & buffer, const UString & inPath)
     USTATUS result = recursiveDump(model.index(0, 0));
     if (result)
         return result;
-    else if (!dumped)
+    if (!dumped)
         return U_ITEM_NOT_FOUND;
 
     return U_SUCCESS;
@@ -419,8 +419,10 @@ USTATUS UEFIDumper::recursiveDump(const UModelIndex & index)
     // Construct file name
     UString orgName = uniqueItemName(index);
     UString name = orgName;
+    // Names that are taken get a number of three digits
+    const int lastNumber = 999;
     bool nameFound = false;
-    for (int i = 1; i < 1000; ++i) {
+    for (int i = 1; i <= lastNumber; ++i) {
         if (!isExistOnFs(name + UString("_info.txt"))) {
             nameFound = true;
             break;

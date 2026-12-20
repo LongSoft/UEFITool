@@ -140,8 +140,8 @@ static UString partTag(const UINT32 tag)
 {
     const UINT32 letters = tag & 0x7FFFFFFF;
     std::string text;
-    for (int shift = 24; shift >= 0; shift -= 8) {
-        const char c = (char)(letters >> shift);
+    for (int byte = (int)sizeof(letters) - 1; byte >= 0; byte--) {
+        const char c = (char)(letters >> (8 * byte));
         const bool isLetter = c >= 'A' && c <= 'Z';
         const bool isDigit = c >= '0' && c <= '9';
         if (!isLetter && !isDigit)
@@ -252,7 +252,7 @@ static void describeVersion(const UINT32 version, const ControllerKind & kind, C
         return;
     }
     const char* format = kind.superIo ? "%X.%X.%X" : "%02X.%02X.%02X";
-    item.text = usprintf(format, version >> 16, (version >> 8) & 0xFF, version & 0xFF);
+    item.text = usprintf(format, version >> 16, (UINT8)(version >> 8), (UINT8)version);
     item.info.text("Version", item.text + usprintf(" (%08Xh)", version));
 }
 

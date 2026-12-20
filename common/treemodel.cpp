@@ -173,8 +173,9 @@ UINT32 TreeModel::base(const UModelIndex & current) const
     const UModelIndex splitItem = splitItemAbove(this, current, splitRecord, offset);
     if (!splitItem.isValid())
         return offset;
-    return offset < splitRecord.firstSize ? base(splitItem) + offset
-                                          : splitRecord.restBase + (offset - splitRecord.firstSize);
+    if (offset < splitRecord.firstSize)
+        return base(splitItem) + offset;
+    return splitRecord.restBase + (offset - splitRecord.firstSize);
 }
 
 UByteArray TreeModel::wholeBody(const UModelIndex & index) const

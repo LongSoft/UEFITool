@@ -231,7 +231,7 @@ USTATUS parseMicrochipFirmware(ParserContext & context, const UByteArray & data,
     item.headerSize = layout.codeOffset;
     item.tailSize = layout.tailSize;
     item.info.number("Header version", header.Version);
-    item.info.hex("Flags", littleEndian24(header.Flags), 6);
+    item.info.hex("Flags", littleEndian24(header.Flags), 2 * sizeof(header.Flags));
     item.info.text("Encrypted", encrypted);
     if (!layout.encrypted)
         describeControllerCode(code, item);

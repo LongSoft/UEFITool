@@ -44,10 +44,12 @@ typedef struct VIDEO_BIOS_TABLE_BLOCK_HEADER_ {
     char Name[16]; // Filled up with zeros
 } VIDEO_BIOS_TABLE_BLOCK_HEADER;
 
+// The header's version counts in hundredths
+#define VBT_VERSION_MINORS 100
 typedef struct VIDEO_BIOS_TABLE_HEADER_ {
     LE_UINT32 Signature;
     char Platform[16];
-    LE_UINT16 Version; // 100 stands for 1.00
+    LE_UINT16 Version; // In hundredths: 100 stands for 1.00
     LE_UINT16 HeaderSize;
     LE_UINT16 TableSize;
     UINT8 Checksum; // Makes the table add up to 0, but many tables were changed without updating it

@@ -56,7 +56,7 @@ TreeItem::~TreeItem()
 
 bool TreeItem::addRecord(const UINT16 kind, const UByteArray & data)
 {
-    if (itemRecordCount >= MAX_ITEM_RECORDS || (UINT64)data.size() > 0xFFFF)
+    if (itemRecordCount >= MAX_ITEM_RECORDS || (UINT64)data.size() > UINT16_MAX)
         return false;
     ITEM_RECORD_HEADER header;
     header.kind = kind;

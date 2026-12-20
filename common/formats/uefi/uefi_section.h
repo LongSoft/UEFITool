@@ -110,11 +110,13 @@ extern const UByteArray EFI_GUIDED_SECTION_ZLIB_AMD2;      // 991EFAC0-E260-416B
 extern const UByteArray EFI_GUIDED_SECTION_BROTLI;         // 3D532050-5CDA-4FD0-879E-0F7F630D5AFB
 extern const UByteArray EFI_FIRMWARE_CONTENTS_SIGNED_GUID; // 0F9D89E8-9259-4F76-A5AF-0C89E34023DF
 
-// AMD Zlib-compressed section header
+// AMD Zlib-compressed section header: 100h bytes, zeros but for the size of the stream behind them
+#define EFI_AMD_ZLIB_HEADER_SIZE  0x100
+#define EFI_AMD_ZLIB_HEADER_ZEROS 0x14
 typedef struct EFI_AMD_ZLIB_SECTION_HEADER_ {
-    UINT8 ZeroHeader[0x14];
+    UINT8 ZeroHeader[EFI_AMD_ZLIB_HEADER_ZEROS];
     LE_UINT32 CompressedSize;
-    UINT8 ZeroFooter[0x100 - sizeof(UINT32) - 0x14];
+    UINT8 ZeroFooter[EFI_AMD_ZLIB_HEADER_SIZE - sizeof(UINT32) - EFI_AMD_ZLIB_HEADER_ZEROS];
     //UINT8  CompressedData[]
 } EFI_AMD_ZLIB_SECTION_HEADER;
 

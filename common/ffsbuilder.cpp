@@ -699,12 +699,8 @@ USTATUS FfsOperations::replace(const UModelIndex & index, UByteArray & data, con
     if (!index.isValid())
         return U_INVALID_PARAMETER;
 
-    if (mode == REPLACE_MODE_AS_IS) {
+    if (mode == REPLACE_MODE_AS_IS || mode == REPLACE_MODE_BODY)
         return U_NOT_IMPLEMENTED;
-    }
-    else if (mode == REPLACE_MODE_BODY) {
-        return U_NOT_IMPLEMENTED;
-    }
 
     return U_UNKNOWN_REPLACE_MODE;
 }

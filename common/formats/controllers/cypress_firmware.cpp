@@ -65,8 +65,9 @@ static CypressRows cypressRows(const ByteReader & reader, const UINT32 offset)
         rowOffset += sizeof(CYPRESS_ROW_HEADER) + dataSize + sizeof(UINT8);
     }
 
-    // Some files end with the colon of a row that doesn't follow
-    UINT8 end[3] = { };
+    // Some files end with the colon of a row that doesn't follow, behind the line break of the last row
+    const size_t lineBreakAndColon = 3;
+    UINT8 end[lineBreakAndColon] = { };
     UINT8 next = ERASED_BYTE;
     if (reader.read(rowOffset, end) && end[2] == ':') {
         (void)reader.read(rowOffset + sizeof(end), next);

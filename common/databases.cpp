@@ -66,13 +66,14 @@ void initGuidDatabase(const UString & path, UINT32* numEntries)
 
         // GUID and name are comma-separated
         std::vector<UString> lineParts;
-        std::string::size_type prev = 0, curr = 0;
-        while ((curr = line.find(',', curr)) != std::string::npos) {
-            std::string substring(line.substr(prev, curr - prev));
-            lineParts.push_back(UString(substring.c_str()));
-            prev = ++curr;
+        std::string::size_type prev = 0;
+        std::string::size_type comma = line.find(',');
+        while (comma != std::string::npos) {
+            lineParts.push_back(UString(line.substr(prev, comma - prev).c_str()));
+            prev = comma + 1;
+            comma = line.find(',', prev);
         }
-        lineParts.push_back(UString(line.substr(prev, curr - prev).c_str()));
+        lineParts.push_back(UString(line.substr(prev).c_str()));
 
         if (lineParts.size() < 2)
             continue;
@@ -186,7 +187,9 @@ void initKeyDatabase(const UString & path, UINT32* numEntries)
     gLeakedKeys.clear();
     gLeakedKeyHashes.clear();
     std::stringstream file(readDatabaseFile(path));
-    std::string line, description, base64;
+    std::string line;
+    std::string description;
+    std::string base64;
     bool inKey = false;
     while (std::getline(file, line)) {
         line = trimmed(line);
@@ -234,7 +237,8 @@ UString leakedKeyLookup(const UByteArray & pem)
     if (gLeakedKeys.empty() || pem.isEmpty())
         return UString();
     std::stringstream text(std::string(pem.constData(), (size_t)pem.size()));
-    std::string line, base64;
+    std::string line;
+    std::string base64;
     bool inKey = false;
     while (std::getline(text, line)) {
         line = trimmed(line);

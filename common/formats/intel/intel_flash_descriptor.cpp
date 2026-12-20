@@ -25,6 +25,7 @@
 #include "../../parsercontext.h"
 #include "../../utility.h"
 #include "intel_ifwi.h"
+#include "../uefi/uefi_file.h"
 #include "intel_me_manifest.h"
 
 // Calculate offset of region using its base
@@ -45,25 +46,18 @@ UINT32 calculateRegionSize(const UINT16 base, const UINT16 limit)
 // byte of the maker follows
 static const char* jedecMaker(const UINT8 vendorId)
 {
-    switch (vendorId) {
-            // clang-format off
-        case 0x01: return "Spansion";
-        case 0x0B: return "XTX";
-        case 0x1C: return "EON";
-        case 0x1F: return "Atmel";
-        case 0x20: return "Micron or XMC";
-        case 0x37: return "AMIC";
-        case 0x85: return "Puya";
-        case 0x89: return "Intel";
-        case 0x8C: return "ESMT";
-        case 0x9D: return "ISSI";
-        case 0xA1: return "Fudan";
-        case 0xBF: return "Microchip";
-        case 0xC2: return "Macronix";
-        case 0xC8: return "GigaDevice";
-        case 0xEF: return "Winbond";
-        case 0xF8: return "Fidelix";
-            // clang-format on
+    static const struct {
+        UINT8 id;
+        const char* name;
+    } makers[] = {
+        { 0x01, "Spansion" },      { 0x0B, "XTX" },        { 0x1C, "EON" },     { 0x1F, "Atmel" },
+        { 0x20, "Micron or XMC" }, { 0x37, "AMIC" },       { 0x85, "Puya" },    { 0x89, "Intel" },
+        { 0x8C, "ESMT" },          { 0x9D, "ISSI" },       { 0xA1, "Fudan" },   { 0xBF, "Microchip" },
+        { 0xC2, "Macronix" },      { 0xC8, "GigaDevice" }, { 0xEF, "Winbond" }, { 0xF8, "Fidelix" },
+    };
+    for (size_t i = 0; i < sizeof(makers) / sizeof(makers[0]); i++) {
+        if (makers[i].id == vendorId)
+            return makers[i].name;
     }
     return NULL;
 }
@@ -327,9 +321,12 @@ static UString masterAccess(const UINT32 master, const UINT8 descriptorVersion)
 {
     if (master == FLASH_DESCRIPTOR_MAP_ERASED)
         return UString("erased");
-    if (descriptorVersion == 1)
-        return usprintf("%02Xh %02Xh", (master >> 16) & 0xFF, master >> 24);
-    return usprintf("%03Xh %03Xh", (master >> 8) & 0xFFF, master >> 20);
+    if (descriptorVersion == 1) {
+        const UINT8 read = (UINT8)(master >> FLASH_DESCRIPTOR_MASTER_V1_READ_SHIFT);
+        return usprintf("%02Xh %02Xh", read, master >> FLASH_DESCRIPTOR_MASTER_V1_WRITE_SHIFT);
+    }
+    const UINT32 read = (master >> FLASH_DESCRIPTOR_MASTER_V2_READ_SHIFT) & FLASH_DESCRIPTOR_MASTER_V2_ACCESS_MASK;
+    return usprintf("%03Xh %03Xh", read, master >> FLASH_DESCRIPTOR_MASTER_V2_WRITE_SHIFT);
 }
 
 // Where a strap layout, told by the count of its straps, keeps the size of the blocks a top swap exchanges: the
@@ -427,6 +424,12 @@ static UINT32 addTopSwapInfo(ItemInfo & info, const ByteReader & reader,
     return size;
 }
 
+// Whether a byte begins one of the jumps a processor can start with
+static bool isJumpOpcode(const UINT8 opcode)
+{
+    return opcode == X86_JMP_NEAR_OPCODE || opcode == X86_JMP_FAR_OPCODE || opcode == X86_JMP_SHORT_OPCODE;
+}
+
 // The distance from the end of the BIOS region to a copy of its reset vector, when a swap of blocks of the given
 // size leads to an erased reset vector instead. 0 when the size is right, or when there is no copy to tell by
 static UINT32 misplacedTopSwapCopy(const UByteArray & bios, const UINT32 size)
@@ -438,9 +441,7 @@ static UINT32 misplacedTopSwapCopy(const UByteArray & bios, const UINT32 size)
 
     // The processor starts with a jump, alone or after two bytes of other instructions
     const UByteArray vector = bios.right(vectorSize);
-    const UINT8 first = (UINT8)vector[0];
-    const UINT8 third = (UINT8)vector[2];
-    if (first != 0xE9 && first != 0xEA && first != 0xEB && third != 0xE9 && third != 0xEA && third != 0xEB)
+    if (!isJumpOpcode((UINT8)vector[0]) && !isJumpOpcode((UINT8)vector[2]))
         return 0;
 
     if (bios.mid(biosSize - size - vectorSize, vectorSize) != UByteArray(vectorSize, '\xFF'))

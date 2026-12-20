@@ -230,43 +230,43 @@ UString itemSubtypeToUString(const UINT8 type, const UINT8 subtype)
         case Types::Image:
             if (subtype == Subtypes::IntelImage)
                 return UString("Intel");
-            else if (subtype == Subtypes::UefiImage)
+            if (subtype == Subtypes::UefiImage)
                 return UString("UEFI");
-            else if (subtype == Subtypes::AmdImage)
+            if (subtype == Subtypes::AmdImage)
                 return UString("AMD");
-            else if (subtype == Subtypes::MeUpdateImage)
+            if (subtype == Subtypes::MeUpdateImage)
                 return UString("ME");
             break;
         case Types::Padding:
             if (subtype == Subtypes::ZeroPadding)
                 return UString("Empty (00h)");
-            else if (subtype == Subtypes::OnePadding)
+            if (subtype == Subtypes::OnePadding)
                 return UString("Empty (FFh)");
-            else if (subtype == Subtypes::DataPadding)
+            if (subtype == Subtypes::DataPadding)
                 return UString("Non-empty");
             break;
         case Types::Volume:
             if (subtype == Subtypes::UnknownVolume)
                 return UString("Unknown");
-            else if (subtype == Subtypes::Ffs2Volume)
+            if (subtype == Subtypes::Ffs2Volume)
                 return UString("FFSv2");
-            else if (subtype == Subtypes::Ffs3Volume)
+            if (subtype == Subtypes::Ffs3Volume)
                 return UString("FFSv3");
-            else if (subtype == Subtypes::NvramVolume)
+            if (subtype == Subtypes::NvramVolume)
                 return UString("NVRAM");
-            else if (subtype == Subtypes::AppleMicrocodeVolume)
+            if (subtype == Subtypes::AppleMicrocodeVolume)
                 return UString("Apple microcode");
-            else if (subtype == Subtypes::PhoenixVolume)
+            if (subtype == Subtypes::PhoenixVolume)
                 return UString("Phoenix");
             break;
         case Types::Capsule:
             if (subtype == Subtypes::AptioSignedCapsule)
                 return UString("Aptio signed");
-            else if (subtype == Subtypes::AptioUnsignedCapsule)
+            if (subtype == Subtypes::AptioUnsignedCapsule)
                 return UString("Aptio unsigned");
-            else if (subtype == Subtypes::UefiCapsule)
+            if (subtype == Subtypes::UefiCapsule)
                 return UString("UEFI 2.0");
-            else if (subtype == Subtypes::ToshibaCapsule)
+            if (subtype == Subtypes::ToshibaCapsule)
                 return UString("Toshiba");
             break;
         case Types::Region:  return regionTypeToUString(subtype);
@@ -282,136 +282,136 @@ UString itemSubtypeToUString(const UINT8 type, const UINT8 subtype)
         case Types::NvarEntry:
             if (subtype == Subtypes::InvalidNvarEntry)
                 return UString("Invalid");
-            else if (subtype == Subtypes::InvalidLinkNvarEntry)
+            if (subtype == Subtypes::InvalidLinkNvarEntry)
                 return UString("Invalid link");
-            else if (subtype == Subtypes::LinkNvarEntry)
+            if (subtype == Subtypes::LinkNvarEntry)
                 return UString("Link");
-            else if (subtype == Subtypes::DataNvarEntry)
+            if (subtype == Subtypes::DataNvarEntry)
                 return UString("Data");
-            else if (subtype == Subtypes::FullNvarEntry)
+            if (subtype == Subtypes::FullNvarEntry)
                 return UString("Full");
             break;
         case Types::VssEntry:
             if (subtype == Subtypes::InvalidVssEntry)
                 return UString("Invalid");
-            else if (subtype == Subtypes::StandardVssEntry)
+            if (subtype == Subtypes::StandardVssEntry)
                 return UString("Standard");
-            else if (subtype == Subtypes::AppleVssEntry)
+            if (subtype == Subtypes::AppleVssEntry)
                 return UString("Apple");
-            else if (subtype == Subtypes::AuthVssEntry)
+            if (subtype == Subtypes::AuthVssEntry)
                 return UString("Auth");
-            else if (subtype == Subtypes::IntelVssEntry)
+            if (subtype == Subtypes::IntelVssEntry)
                 return UString("Intel");
             break;
         case Types::SysFEntry:
             if (subtype == Subtypes::InvalidSysFEntry)
                 return UString("Invalid");
-            else if (subtype == Subtypes::NormalSysFEntry)
+            if (subtype == Subtypes::NormalSysFEntry)
                 return UString("Normal");
             break;
         case Types::EvsaEntry:
             if (subtype == Subtypes::InvalidEvsaEntry)
                 return UString("Invalid");
-            else if (subtype == Subtypes::UnknownEvsaEntry)
+            if (subtype == Subtypes::UnknownEvsaEntry)
                 return UString("Unknown");
-            else if (subtype == Subtypes::GuidEvsaEntry)
+            if (subtype == Subtypes::GuidEvsaEntry)
                 return UString("GUID");
-            else if (subtype == Subtypes::NameEvsaEntry)
+            if (subtype == Subtypes::NameEvsaEntry)
                 return UString("Name");
-            else if (subtype == Subtypes::DataEvsaEntry)
+            if (subtype == Subtypes::DataEvsaEntry)
                 return UString("Data");
             break;
         case Types::PhoenixFlashMapEntry:
             if (subtype == Subtypes::VolumeFlashMapEntry)
                 return UString("Volume");
-            else if (subtype == Subtypes::DataFlashMapEntry)
+            if (subtype == Subtypes::DataFlashMapEntry)
                 return UString("Data");
-            else if (subtype == Subtypes::UnknownFlashMapEntry)
+            if (subtype == Subtypes::UnknownFlashMapEntry)
                 return UString("Unknown");
             break;
         case Types::DellDvarEntry:
             if (subtype == Subtypes::InvalidDvarEntry)
                 return UString("Invalid");
-            else if (subtype == Subtypes::NamespaceGuidDvarEntry)
+            if (subtype == Subtypes::NamespaceGuidDvarEntry)
                 return UString("Namespace GUID");
-            else if (subtype == Subtypes::NameIdDvarEntry)
+            if (subtype == Subtypes::NameIdDvarEntry)
                 return UString("Name ID");
-            else if (subtype == Subtypes::NameStringDvarEntry)
+            if (subtype == Subtypes::NameStringDvarEntry)
                 return UString("Name");
-            else if (subtype == Subtypes::UnknownDvarEntry)
+            if (subtype == Subtypes::UnknownDvarEntry)
                 return UString("Unknown");
             break;
         case Types::FptEntry:
             if (subtype == Subtypes::ValidFptEntry)
                 return UString("Valid");
-            else if (subtype == Subtypes::InvalidFptEntry)
+            if (subtype == Subtypes::InvalidFptEntry)
                 return UString("Invalid");
             break;
         case Types::FptStore:
             if (subtype == Subtypes::PrimaryFptStore)
                 return UString("Primary");
-            else if (subtype == Subtypes::BackupFptStore)
+            if (subtype == Subtypes::BackupFptStore)
                 return UString("Backup");
             break;
         case Types::FptPartition:
         case Types::MePartition:
             if (subtype == Subtypes::CodeFptPartition)
                 return UString("Code");
-            else if (subtype == Subtypes::DataFptPartition)
+            if (subtype == Subtypes::DataFptPartition)
                 return UString("Data");
-            else if (subtype == Subtypes::GlutFptPartition)
+            if (subtype == Subtypes::GlutFptPartition)
                 return UString("GLUT");
-            else if (subtype == Subtypes::NvramFptPartition)
+            if (subtype == Subtypes::NvramFptPartition)
                 return UString("NVRAM");
-            else if (subtype == Subtypes::GenericFptPartition)
+            if (subtype == Subtypes::GenericFptPartition)
                 return UString("Generic");
-            else if (subtype == Subtypes::EffsFptPartition)
+            if (subtype == Subtypes::EffsFptPartition)
                 return UString("EFFS");
-            else if (subtype == Subtypes::UnknownFptPartition)
+            if (subtype == Subtypes::UnknownFptPartition)
                 return UString("Unknown");
-            else if (subtype == Subtypes::ZeroFptPartition)
+            if (subtype == Subtypes::ZeroFptPartition)
                 return UString("Empty (00h)");
-            else if (subtype == Subtypes::OneFptPartition)
+            if (subtype == Subtypes::OneFptPartition)
                 return UString("Empty (FFh)");
             break;
         case Types::IfwiPartition:
             if (subtype == Subtypes::BootIfwiPartition)
                 return UString("Boot");
-            else if (subtype == Subtypes::DataIfwiPartition)
+            if (subtype == Subtypes::DataIfwiPartition)
                 return UString("Data");
             break;
         case Types::CpdPartition:
             if (subtype == Subtypes::ManifestCpdPartition)
                 return UString("Manifest");
-            else if (subtype == Subtypes::MetadataCpdPartition)
+            if (subtype == Subtypes::MetadataCpdPartition)
                 return UString("Metadata");
-            else if (subtype == Subtypes::KeyCpdPartition)
+            if (subtype == Subtypes::KeyCpdPartition)
                 return UString("Key");
-            else if (subtype == Subtypes::CodeCpdPartition)
+            if (subtype == Subtypes::CodeCpdPartition)
                 return UString("Code");
             break;
         case Types::MeModule:
             if (subtype == Subtypes::ManifestMeModule)
                 return UString("Manifest");
-            else if (subtype == Subtypes::ChunkTableMeModule)
+            if (subtype == Subtypes::ChunkTableMeModule)
                 return UString("Chunk table");
-            else if (subtype == Subtypes::HuffmanDataMeModule)
+            if (subtype == Subtypes::HuffmanDataMeModule)
                 return UString("Huffman data");
-            else if (subtype == Subtypes::CodeMeModule)
+            if (subtype == Subtypes::CodeMeModule)
                 return UString("Code");
             break;
         case Types::MeManifestEntry:
             if (subtype == Subtypes::ModuleMeManifestEntry)
                 return UString("Module");
-            else if (subtype == Subtypes::ExtensionMeManifestEntry)
+            if (subtype == Subtypes::ExtensionMeManifestEntry)
                 return UString("Extension");
             break;
         case Types::IntelAcm:
             if (subtype == Subtypes::TxtAcm)
                 return UString("TXT");
-            else if (subtype == Subtypes::StartupAcm)
+            if (subtype == Subtypes::StartupAcm)
                 return UString("Startup");
-            else if (subtype == Subtypes::BootGuardAcm)
+            if (subtype == Subtypes::BootGuardAcm)
                 return UString("Boot Guard");
             break;
         case Types::Picture:

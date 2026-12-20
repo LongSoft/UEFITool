@@ -29,9 +29,10 @@
 static UINT32 nuvotonChecksum(const UByteArray & data)
 {
     const UINT32 crc = ~(UINT32)crc32(0, reinterpret_cast<const Bytef*>(data.constData()), (uInt)data.size());
+    const UINT32 bits = 32;
     UINT32 reversed = 0;
-    for (UINT32 i = 0; i < 32; i++)
-        reversed |= ((crc >> i) & 1) << (31 - i);
+    for (UINT32 i = 0; i < bits; i++)
+        reversed |= ((crc >> i) & 1) << (bits - 1 - i);
     return reversed;
 }
 

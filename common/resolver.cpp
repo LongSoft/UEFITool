@@ -31,7 +31,7 @@ bool resolvePhysicalAddress(const TreeModel* model, const UModelIndex & from, co
         if (address < mappingRecord.addressDiff || address >= 0x100000000ULL)
             return false;
         const UINT64 base = (UINT64)model->base(index) + (address - mappingRecord.addressDiff);
-        if (base > 0xFFFFFFFFULL)
+        if (base > UINT32_MAX)
             return false;
         UINT32 offset = 0;
         const UModelIndex item = model->findByBase((UINT32)base, index, &offset);
@@ -112,6 +112,12 @@ static bool physicalAddress(const TreeModel* model, const UModelIndex & item, co
     return false;
 }
 
+// The segment of the last 64 KB below 4 GB, which the processor starts in
+static const UINT64 TOP_SEGMENT_BASE = 0xFFFF0000ULL;
+// Startup pages are 4 KB pages in the last megabyte below 4 GB, counted from its start
+static const UINT64 STARTUP_PAGES_BASE = 0xFFF00000ULL;
+static const UINT64 STARTUP_PAGE_SIZE = 0x1000;
+
 // The processor starts in the last 64 KB below 4 GB in 16-bit mode, so a jump there wraps around at their end
 static bool resolveRelativeJump(const TreeModel* model, const UModelIndex & source,
                                 const REFERENCE_RECORD & reference, ReferenceTarget & target)
@@ -120,7 +126,7 @@ static bool resolveRelativeJump(const TreeModel* model, const UModelIndex & sour
     if (!physicalAddress(model, source, reference.field, address))
         return false;
     const UINT64 distance = reference.width == 1 ? (UINT64)(INT64)(INT8)reference.value : reference.value;
-    address = 0xFFFF0000ULL | ((address + reference.width + distance) & 0xFFFF);
+    address = TOP_SEGMENT_BASE | ((address + reference.width + distance) & UINT16_MAX);
     return resolvePhysicalAddress(model, source, address, target);
 }
 
@@ -137,8 +143,9 @@ bool resolveReference(const TreeModel* model, const UModelIndex & source, const 
         case ReferenceEncodings::RelativeJump: return resolveRelativeJump(model, source, reference, target);
         case ReferenceEncodings::StartupPage:
             return reference.value > 0
-                && reference.value <= 0xFF
-                && resolvePhysicalAddress(model, source, 0xFFF00000ULL + (reference.value << 12), target);
+                && reference.value <= UINT8_MAX
+                && resolvePhysicalAddress(model, source, STARTUP_PAGES_BASE + reference.value * STARTUP_PAGE_SIZE,
+                                          target);
         default: return false;
     }
 }

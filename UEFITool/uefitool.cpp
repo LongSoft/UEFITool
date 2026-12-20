@@ -714,7 +714,10 @@ void UEFITool::fillReferencedItems(const QModelIndex & current)
         connect(action, &QAction::triggered, this, [this, item]() { selectItem(item); }, Qt::QueuedConnection);
     }
     ui->actionSelectReferencedItem->setEnabled(!items.empty());
-    ui->actionSelectReferencedItem->setMenu(items.size() > 1 ? referencedItemsMenu : nullptr);
+    QMenu* menu = nullptr;
+    if (items.size() > 1)
+        menu = referencedItemsMenu;
+    ui->actionSelectReferencedItem->setMenu(menu);
 }
 
 void UEFITool::selectReferencedItem()
@@ -922,10 +925,10 @@ void UEFITool::extract(const UINT8 mode)
                                                      tr("Volume files (*.vol *.bin);;All files (*)"));
                     break;
                 }
-                else if (subtype == EFI_SECTION_PE32
-                         || subtype == EFI_SECTION_TE
-                         || subtype == EFI_SECTION_PIC
-                         || subtype == PHOENIX_SECTION_PE32) {
+                if (subtype == EFI_SECTION_PE32
+                    || subtype == EFI_SECTION_TE
+                    || subtype == EFI_SECTION_PIC
+                    || subtype == PHOENIX_SECTION_PE32) {
                     path = QFileDialog::getSaveFileName(this, tr("Save section body to EFI executable file"),
                                                         name + ".efi",
                                                         tr("EFI executable files (*.efi *.bin);;All files (*)"));
@@ -1258,7 +1261,7 @@ void UEFITool::parseImage(const QByteArray & buffer, const QString & path)
 
     // Enable goToBase and goToAddress
     ui->actionGoToBase->setEnabled(true);
-    if (ffsParser->getAddressDiff() <= 0xFFFFFFFFUL || !ffsParser->getIndexesAddressDiffs().empty())
+    if (ffsParser->getAddressDiff() <= UINT32_MAX || !ffsParser->getIndexesAddressDiffs().empty())
         ui->actionGoToAddress->setEnabled(true);
 
     // Enable generateReport
