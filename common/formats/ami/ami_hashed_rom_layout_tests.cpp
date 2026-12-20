@@ -196,6 +196,9 @@ TEST_CASE("The hashed ROM layout of an AMI image is signed, and its hashes cover
     CHECK(str(itemSubtypeToUString(Types::AmiHashedRomLayoutEntry, model.subtype(model.index(0, 0, layout))))
           == "Volume");
     CHECK(str(model.name(model.index(3, 0, layout))) == "Empty area");
+    CHECK(str(model.text(model.index(0, 0, layout))) == "Offset 0h");
+    CHECK(str(model.text(model.index(2, 0, layout))) == str(usprintf("Offset %Xh", (UINT32)fileEnd())));
+    CHECK(model.text(model.index(3, 0, layout)).isEmpty());
     CHECK(resultOf(model, model.index(0, 0, layout)) == "valid");
     CHECK(resultOf(model, model.index(1, 0, layout)) == "not verified, the area may change after the build");
     CHECK(resultOf(model, model.index(2, 0, layout)) == "valid");

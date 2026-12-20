@@ -20,11 +20,13 @@ such volumes has a table in each. In images for AMD processors the volume is pac
 ## Example
 
 ```
-Name                     Type
+Name                     Type                           Text
 Dell volume hash table   Dell volume hash table
-  Volume hashes          Dell volume hash table entry
-  Volume hashes          Dell volume hash table entry
+  Volume hashes          Dell volume hash table entry   4DD44308-DB45-49E2-87B9-DF48FB245909
+  Volume hashes          Dell volume hash table entry   ...
 ```
+
+The text is the name of the volume that has the hashes.
 
 The info of an entry:
 

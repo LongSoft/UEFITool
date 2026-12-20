@@ -161,6 +161,7 @@ static void verifyEntry(ParserContext & context, const UModelIndex & table, cons
     }
     else {
         info.result("Hashes", true);
+        model->setText(entry, model->name(found[0])); // Volumes with the same hashes have one name
     }
     model->addInfoLine(entry, info.toString());
     ItemInfo stored;

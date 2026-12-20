@@ -82,6 +82,12 @@ TEST_CASE("The entries of Dell's volume hash table are matched with the volumes 
     CHECK(info(model, table, 0).find(" at 3000h\nHashes: valid") != std::string::npos);
     CHECK(info(model, table, 1).find(" at 0h\nHashes: valid") != std::string::npos);
     CHECK(info(model, table, 2).find("Hashes: not verified, no volume has them") != std::string::npos);
+    // The text is the name of the volume, which the info gives too
+    const std::string volume = str(model.text(entry));
+    CHECK(volume == str(model.name(firstItem(model, Types::Volume))));
+    CHECK(info(model, table, 0).find("Volume: " + volume + " at 1000h\n") != std::string::npos);
+    CHECK(str(model.text(model.index(1, 0, table))) == volume);
+    CHECK(model.text(model.index(2, 0, table)).isEmpty());
     CHECK(messageCount(parser, "Dell volume hash table has the hashes of a volume that isn't there") == 1);
     const std::string hash = str(hexBytes(hashesOf(first).substr(offsetof(DELL_VOLUME_HASHES, Sha256), 32)));
     CHECK(str(parser.getSecurityInfo()).find(hash.substr(0, 32)) != std::string::npos);

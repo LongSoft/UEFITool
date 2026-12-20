@@ -23,17 +23,17 @@ offset where others have the offset of the map.
 ## Example
 
 ```
-Name                          Type                         Subtype
+Name                          Type                         Subtype                  Text
 72A45C4B-F348-408F-B913-...   Section                      Freeform subtype GUID
     AMI Aptio capsule header  Aptio capsule header
         AMI hashed ROM layout AMI hashed ROM layout
-            Hashed area       AMI hashed ROM layout entry  Volume
+            Hashed area       AMI hashed ROM layout entry  Volume                   Offset E20000h
             ...
             Empty area        AMI hashed ROM layout entry  Volume
         Padding               Padding                      Empty (00h)
 ```
 
-The info of the table and of an area:
+The text of an area is its offset in the image. The info of the table and of an area:
 
 ```
 Version: 2

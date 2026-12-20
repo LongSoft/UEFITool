@@ -83,6 +83,12 @@ static UString areaName(const AMI_ROM_AREA & area)
     return UString("Hashed area");
 }
 
+// All areas have one name, so the text tells them apart
+static UString areaText(const AMI_ROM_AREA & area)
+{
+    return area.Size == 0 ? UString() : usprintf("Offset %Xh", area.Offset);
+}
+
 USTATUS parseAmiHashedRomLayout(ParserContext & context, const UModelIndex & index)
 {
     TreeModel* model = context.model;
@@ -115,7 +121,7 @@ USTATUS parseAmiHashedRomLayout(ParserContext & context, const UModelIndex & ind
         ItemInfo areaInfo;
         addAmiRomAreaFields(area, areaInfo);
         model->addItem(areaOffset, Types::AmiHashedRomLayoutEntry, amiRomAreaSubtype(area.Type), areaName(area),
-                       UString(), areaInfo.lines(), data.mid((int)areaOffset, (int)entrySize), UByteArray(),
+                       areaText(area), areaInfo.lines(), data.mid((int)areaOffset, (int)entrySize), UByteArray(),
                        UByteArray(), Movable, layoutIndex);
     }
     if ((UINT32)data.size() > totalSize) {
