@@ -96,6 +96,8 @@ private slots:
     void bodyHexView();
     void uncompressedHexView();
     void selectReferencedItem();
+    void goBack();
+    void goForward();
 
     void extract(const UINT8 mode);
     void extractAsIs();
@@ -188,6 +190,8 @@ private:
     GoToBaseDialog* goToBaseDialog;
     GoToAddressDialog* goToAddressDialog;
     QMenu* referencedItemsMenu;
+    QList<QPersistentModelIndex> itemsBack; // That a jump to another item left, the last one at the end
+    QList<QPersistentModelIndex> itemsForward;
     QClipboard* clipboard;
     QWidget* contextEventWidget;
     QStringList recentFiles;
@@ -221,7 +225,10 @@ private:
     void contextMenuEvent(QContextMenuEvent* event);
     QMenu* itemMenu(const UINT8 type) const;
     void fillReferencedItems(const QModelIndex & current);
+    void showItem(const QModelIndex & index);
     void selectItem(const QModelIndex & index);
+    void goToVisitedItem(QList<QPersistentModelIndex> & from, QList<QPersistentModelIndex> & to);
+    void updateVisitedItemActions();
     void updateRecentFilesMenu(const QString & fileName = QString());
     bool checkDock(QDockWidget* const dock);
     void showParserMessages();

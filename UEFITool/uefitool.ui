@@ -542,6 +542,9 @@
     <addaction name="actionGoToAddress"/>
     <addaction name="actionSelectReferencedItem"/>
     <addaction name="separator"/>
+    <addaction name="actionGoBack"/>
+    <addaction name="actionGoForward"/>
+    <addaction name="separator"/>
     <addaction name="actionSearch"/>
     <addaction name="separator"/>
     <addaction name="actionBruteForce"/>
@@ -789,6 +792,22 @@
    </property>
    <property name="shortcut">
     <string>Ctrl+Alt+E</string>
+   </property>
+  </action>
+  <action name="actionGoBack">
+   <property name="enabled">
+    <bool>false</bool>
+   </property>
+   <property name="text">
+    <string>Go bac&amp;k</string>
+   </property>
+  </action>
+  <action name="actionGoForward">
+   <property name="enabled">
+    <bool>false</bool>
+   </property>
+   <property name="text">
+    <string>Go for&amp;ward</string>
    </property>
   </action>
   <action name="actionSelectReferencedItem">

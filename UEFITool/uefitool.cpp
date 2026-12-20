@@ -31,6 +31,8 @@
 #include <QHeaderView>
 #include <QStyledItemDelegate>
 
+static const int MAX_VISITED_ITEMS = 100; // To go back to
+
 class DockProxyStyle : public QProxyStyle {
 public:
     using QProxyStyle::QProxyStyle;
@@ -149,6 +151,10 @@ UEFITool::UEFITool(QWidget* parent)
     connect(ui->actionAboutQt, SIGNAL(triggered()), this, SLOT(aboutQt()));
     connect(ui->actionQuit, SIGNAL(triggered()), this, SLOT(exit()));
     connect(ui->actionSelectReferencedItem, SIGNAL(triggered()), this, SLOT(selectReferencedItem()));
+    connect(ui->actionGoBack, SIGNAL(triggered()), this, SLOT(goBack()));
+    connect(ui->actionGoForward, SIGNAL(triggered()), this, SLOT(goForward()));
+    ui->actionGoBack->setShortcuts(QKeySequence::Back);
+    ui->actionGoForward->setShortcuts(QKeySequence::Forward);
     connect(ui->actionGoToBase, SIGNAL(triggered()), this, SLOT(goToBase()));
     connect(ui->actionGoToAddress, SIGNAL(triggered()), this, SLOT(goToAddress()));
     connect(ui->actionLoadGuidDatabase, SIGNAL(triggered()), this, SLOT(loadGuidDatabase()));
@@ -297,6 +303,9 @@ void UEFITool::init()
     ui->actionBruteForce->setEnabled(false);
     ui->actionGoToBase->setEnabled(false);
     ui->actionGoToAddress->setEnabled(false);
+    itemsBack.clear();
+    itemsForward.clear();
+    updateVisitedItemActions();
     ui->actionExportDiscoveredKeys->setEnabled(false);
     ui->menuCapsuleActions->setEnabled(false);
     ui->menuImageActions->setEnabled(false);
@@ -756,11 +765,55 @@ void UEFITool::selectReferencedItem()
 }
 
 // Goes to an item as a click on it does. The actions work on the current item, so it has to be the selected one
-void UEFITool::selectItem(const QModelIndex & index)
+void UEFITool::showItem(const QModelIndex & index)
 {
     ui->structureTreeView->scrollTo(index, QAbstractItemView::PositionAtCenter);
     ui->structureTreeView->selectionModel()->setCurrentIndex(
         index, QItemSelectionModel::ClearAndSelect | QItemSelectionModel::Rows);
+}
+
+// Jumps to an item from anywhere but the tree, and remembers the item it leaves
+void UEFITool::selectItem(const QModelIndex & index)
+{
+    const QPersistentModelIndex left(ui->structureTreeView->selectionModel()->currentIndex());
+    showItem(index);
+    if (!left.isValid() || left == index)
+        return;
+    itemsBack.append(left);
+    if (itemsBack.size() > MAX_VISITED_ITEMS)
+        itemsBack.removeFirst();
+    itemsForward.clear();
+    updateVisitedItemActions();
+}
+
+void UEFITool::goToVisitedItem(QList<QPersistentModelIndex> & from, QList<QPersistentModelIndex> & to)
+{
+    const QPersistentModelIndex left(ui->structureTreeView->selectionModel()->currentIndex());
+    QModelIndex index;
+    while (!from.isEmpty() && (!index.isValid() || left == index))
+        index = from.takeLast();
+    if (index.isValid() && left != index) {
+        if (left.isValid())
+            to.append(left);
+        showItem(index);
+    }
+    updateVisitedItemActions();
+}
+
+void UEFITool::goBack()
+{
+    goToVisitedItem(itemsBack, itemsForward);
+}
+
+void UEFITool::goForward()
+{
+    goToVisitedItem(itemsForward, itemsBack);
+}
+
+void UEFITool::updateVisitedItemActions()
+{
+    ui->actionGoBack->setEnabled(!itemsBack.isEmpty());
+    ui->actionGoForward->setEnabled(!itemsForward.isEmpty());
 }
 
 void UEFITool::insert(const UINT8 mode)
@@ -1258,7 +1311,7 @@ void UEFITool::parseImage(const QByteArray & buffer, const QString & path)
     // Update menu
     updateRecentFilesMenu(currentPath);
 
-    selectItem(model->index(0, 0, QModelIndex()));
+    showItem(model->index(0, 0, QModelIndex()));
 
     // After a brute-force search its tab is in front, over the FIT and security ones filled after it, the tree
     // shows the first item it found, and the status bar how many items it found, as its last message does
