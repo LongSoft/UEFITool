@@ -270,11 +270,13 @@ class Summary(unittest.TestCase):
 
     def test_corpus_checks_full_qt_trees_the_qt_model_and_full_brute_force_trees(self):
         self.assertEqual(harness.check_pairs('corpus'),
-                         [('corpus', 'qt'), ('corpus', 'modeltest-qt'), ('corpus', 'bruteforce-nonqt')])
+                         [('corpus', 'qt'), ('corpus', 'modeltest-qt'), ('corpus', 'buildlog-qt'),
+                          ('corpus', 'bruteforce-nonqt')])
 
     def test_check_pairs_filter_backends(self):
         self.assertEqual(harness.check_pairs('crafted'),
-                         [('crafted', 'nonqt'), ('crafted', 'qt'), ('crafted', 'modeltest-qt'),
+                         [('crafted', 'nonqt'), ('crafted', 'buildlog-nonqt'), ('crafted', 'qt'),
+                          ('crafted', 'buildlog-qt'), ('crafted', 'modeltest-qt'),
                           ('crafted', 'bruteforce-nonqt'), ('crafted', 'bruteforce-modeltest-qt')])
         self.assertEqual(harness.check_pairs('corpus,crafted', 'qt'), [('corpus', 'qt'), ('crafted', 'qt')])
 
@@ -287,6 +289,14 @@ class BruteForceBackends(unittest.TestCase):
         self.assertEqual(harness.tool_options('nonqt'), [])
         self.assertTrue(harness.full_snapshots('bruteforce-nonqt'))
         self.assertFalse(harness.full_snapshots('bruteforce-treecheck-nonqt'))
+
+    def test_a_build_log_is_no_snapshot_and_counts_no_failures(self):
+        self.assertEqual(harness.tool_path('buildlog-nonqt'), harness.tool_path('nonqt'))
+        self.assertEqual(harness.tool_options('buildlog-nonqt'), ['--tool-arg=--rebuild'])
+        self.assertFalse(harness.full_snapshots('buildlog-nonqt'))
+        self.assertFalse(harness.counts_failures('buildlog-nonqt'))
+        self.assertFalse(harness.counts_failures('bruteforce-nonqt'))
+        self.assertTrue(harness.counts_failures('modeltest-qt'))
 
     def test_check_passes_the_option_to_snapshots_py(self):
         commands = []
@@ -348,7 +358,7 @@ class Against(unittest.TestCase):
         out, status = self.superset('nonqt')
         self.assertEqual(out, '')
         self.assertIn('the corpus set has no nonqt baselines', status)
-        self.assertIn('qt, modeltest-qt, bruteforce-nonqt', status)
+        self.assertIn('qt, modeltest-qt, buildlog-qt, bruteforce-nonqt', status)
 
     def test_a_failed_diff_is_an_error(self):
         os.remove(os.path.join(self.work, 'new', 'x.snap'))
@@ -382,8 +392,9 @@ class Against(unittest.TestCase):
 
 
 class ModelTestWithSnapshot(unittest.TestCase):
-    """snapshots.py --modeltest-work: one run of the snapshot tool writes the snapshot and the Qt model test of
-    the same parse, each checked against its own baselines into its own work dir"""
+    """snapshots.py --modeltest-work and --buildlog-work: one run of the snapshot tool writes the snapshot, the Qt
+    model test of the same parse and the log of the image built anew, each checked against its own baselines into
+    its own work dir"""
     def setUp(self):
         self.root = tempfile.mkdtemp()
         self.corpus = os.path.join(self.root, 'corpus')
@@ -398,31 +409,35 @@ class ModelTestWithSnapshot(unittest.TestCase):
                 open(args[args.index('-o') + 1], 'w').write('# snapshot\\n')
                 if '--modeltest' in args:
                     open(args[args.index('--modeltest') + 1], 'w').write('# failures=1\\n')
+                if '--build-log' in args:
+                    open(args[args.index('--build-log') + 1], 'w').write('# log\\n')
                 '''))
         os.chmod(self.tool, 0o755)
 
     def snapshots(self, command):
         return harness.run([sys.executable, '-I', harness.SNAPSHOTS_PY, command, '--tool', self.tool,
                             '--corpus', self.corpus, '--backend', 'qt', '--work', os.path.join(self.root, 'w'),
-                            '--modeltest-work', os.path.join(self.root, 'm')])
+                            '--modeltest-work', os.path.join(self.root, 'm'),
+                            '--buildlog-work', os.path.join(self.root, 'b')])
 
     def status(self, wdir):
         with open(os.path.join(self.root, wdir, 'results.json')) as f:
             return [r['status'] for r in json.load(f)]
 
-    def test_record_writes_both_baselines_and_check_compares_each_with_its_own(self):
+    def test_record_writes_all_baselines_and_check_compares_each_with_its_own(self):
         self.assertEqual(self.snapshots('record').returncode, 0)
-        for backend, text in (('qt', '# snapshot\n'), ('modeltest-qt', '# failures=1\n')):
+        for backend, text in (('qt', '# snapshot\n'), ('modeltest-qt', '# failures=1\n'),
+                              ('buildlog-qt', '# log\n')):
             with gzip.open(os.path.join(self.corpus, 'snapshots', backend, 'x.snap.gz'), 'rt') as f:
                 self.assertEqual(f.read(), text)
         self.assertEqual(self.snapshots('check').returncode, 0)
-        self.assertEqual((self.status('w'), self.status('m')), (['same'], ['same']))
+        self.assertEqual([self.status(d) for d in 'wmb'], [['same']] * 3)
 
         with gzip.open(os.path.join(self.corpus, 'snapshots', 'modeltest-qt', 'x.snap.gz'), 'wt') as f:
             f.write('# failures=0\n')
         r = self.snapshots('check')
         self.assertEqual(r.returncode, 1)
-        self.assertEqual((self.status('w'), self.status('m')), (['same'], ['changed']))
+        self.assertEqual([self.status(d) for d in 'wmb'], [['same'], ['changed'], ['same']])
         self.assertIn('modeltest-qt check: 1 images', r.stdout)
 
     def test_record_takes_the_snapshots_of_a_check_and_parses_only_the_other_images(self):
@@ -440,6 +455,65 @@ class ModelTestWithSnapshot(unittest.TestCase):
                 self.assertEqual(f.read(), text)
         # A second recording from the same check finds its snapshots again
         self.assertTrue(os.path.exists(os.path.join(kept, 'x.snap')))
+
+
+class RebuildCheck(unittest.TestCase):
+    """rebuild-check runs the snapshot tool on each image and compares its two outputs"""
+    def setUp(self):
+        self.dir = tempfile.mkdtemp()
+        self.saved = harness.BUILDS, harness.set_images
+        harness.BUILDS = self.dir
+        images = []
+        for name in ('right', 'wrong', 'broken'):
+            images.append(os.path.join(self.dir, name))
+            with open(images[-1], 'w') as f:
+                f.write(name)
+        harness.set_images = lambda set_name: images
+        os.makedirs(os.path.join(self.dir, 'san'))
+        tool = os.path.join(self.dir, 'san', 'uefitool_snapshot')
+        with open(tool, 'w') as f:
+            f.write('#!%s\n' % sys.executable + textwrap.dedent('''\
+                import sys
+                args = sys.argv[1:]
+                name = open(args[-1]).read()
+                if name == 'broken':
+                    sys.exit('no tree')
+                line = '[0.1] File header checksum: 5Ah, was 3Ch\\n' if name == 'wrong' else ''
+                open(args[args.index('-o') + 1], 'w').write('# v1\\n## tree\\n[0] Image\\n## result\\n')
+                open(args[args.index('--build-log') + 1], 'w').write(
+                    '# v1\\n# Image: the same\\n## build\\n' + line + '## result\\n')
+                '''))
+        os.chmod(tool, 0o755)
+
+    def tearDown(self):
+        harness.BUILDS, harness.set_images = self.saved
+        shutil.rmtree(self.dir)
+
+    def rebuild_check(self, names):
+        a = argparse.Namespace(sets='crafted', names=names, filter=None, only='san', jobs=2, show=5, as_built=True,
+                               work=os.path.join(self.dir, 'work'))
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out):
+            try:
+                harness.cmd_rebuild_check(a)
+            except SystemExit as e:
+                return out.getvalue(), e.code
+        return out.getvalue(), 0
+
+    def test_an_image_whose_lines_are_explained_passes_and_leaves_no_files(self):
+        out, code = self.rebuild_check(['right'])
+        self.assertEqual(code, 0)
+        self.assertIn('1 images, 0 with lines', out)
+        self.assertEqual(os.listdir(os.path.join(self.dir, 'work', 'crafted-san')), [])
+
+    def test_a_line_nothing_explains_and_a_tool_that_fails_are_shown(self):
+        out, code = self.rebuild_check([])
+        self.assertEqual(code, 1)
+        self.assertIn('3 images, 2 with lines', out)
+        self.assertIn('wrong: 1\n    [0.1] File header checksum: 5Ah, was 3Ch', out)
+        self.assertIn('broken: 1\n    tool exit 1: no tree', out)
+        self.assertEqual(sorted(os.listdir(os.path.join(self.dir, 'work', 'crafted-san'))),
+                         ['wrong.log', 'wrong.snap'])
 
 
 class BuildProblems(unittest.TestCase):
@@ -770,16 +844,17 @@ class FasterSuites(unittest.TestCase):
         self.assertIn('full corpus only: n1', out)
         self.assertIn('quick set: n2', out)
 
-    def test_the_corpus_qt_run_takes_the_model_test_of_the_same_parse_along(self):
+    def test_a_run_takes_the_other_outputs_of_the_same_parse_along(self):
         commands = []
 
         def fake_run(cmd, **kw):
             commands.append(cmd)
-            if '--modeltest-work' in cmd:
-                mdir = cmd[cmd.index('--modeltest-work') + 1]
-                os.makedirs(mdir, exist_ok=True)
-                with open(os.path.join(mdir, 'results.json'), 'w') as f:
-                    json.dump([dict(name='a', status='same'), dict(name='b', status='changed')], f)
+            for option in ('--modeltest-work', '--buildlog-work'):
+                if option in cmd:
+                    folder = cmd[cmd.index(option) + 1]
+                    os.makedirs(folder, exist_ok=True)
+                    with open(os.path.join(folder, 'results.json'), 'w') as f:
+                        json.dump([dict(name='a', status='same'), dict(name='b', status='changed')], f)
             return argparse.Namespace(stdout='check: 2 images in 1.0s: same 2', stderr='')
 
         saved = harness.run
@@ -794,6 +869,11 @@ class FasterSuites(unittest.TestCase):
         backends = [(c[c.index('--corpus') + 1] == CORPUS, c[c.index('--backend') + 1]) for c in commands]
         self.assertEqual(sorted(b for corpus, b in backends if corpus), ['bruteforce-nonqt', 'qt'])
         self.assertIn((False, 'modeltest-qt'), backends)  # the crafted set keeps its own model test run
+        self.assertEqual([b for _, b in backends if b.startswith('buildlog')], [])
+        logs = [c[c.index('--buildlog-work') + 1] for c in commands if '--buildlog-work' in c]
+        self.assertEqual(sorted(logs), [os.path.join(self.dir, folder) for folder in (
+            'corpus-buildlog-qt', 'crafted-buildlog-nonqt', 'crafted-buildlog-qt')])
+        self.assertRegex(out, r'crafted +buildlog-nonqt +check: 2 images with the nonqt run: changed 1, same 1')
         merged = [c for c in commands if '--modeltest-work' in c]
         self.assertEqual(len(merged), 1)
         self.assertEqual(merged[0][merged[0].index('--modeltest-work') + 1],
@@ -850,11 +930,11 @@ class Passed(unittest.TestCase):
             os.makedirs(os.path.join(self.folder, sub))
         self.put('images/a.bin', 'image')
         self.put('snapshots/qt/a.bin.snap.gz', 'baseline')
-        names = 'BUILDS', 'SETS', 'CORPUS', 'run', 'check_one', 'missing_baselines', 'snapshot_tool_at'
+        names = 'BUILDS', 'SETS', 'ALONG', 'CORPUS', 'run', 'check_one', 'missing_baselines', 'snapshot_tool_at'
         saved = [getattr(harness, n) for n in names]
         self.addCleanup(lambda: [setattr(harness, n, v) for n, v in zip(names, saved)])
         harness.BUILDS, harness.CORPUS = self.folder, self.folder
-        harness.SETS = {'crafted': (self.folder, ['qt'])}
+        harness.SETS, harness.ALONG = {'crafted': (self.folder, ['qt'])}, {}
         self.runs, self.result, self.code = [], 'check: same', 0
         harness.missing_baselines = lambda: []
         harness.run = lambda cmd, **kw: self.runs.append(cmd) or argparse.Namespace(

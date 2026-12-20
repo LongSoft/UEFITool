@@ -21,6 +21,9 @@ def parse_args():
     p.add_argument('--modeltest-work',
                    help='also check the Qt model test of the same parse (the tool\'s --modeltest output) '
                         'against the modeltest-qt baselines, with this scratch directory')
+    p.add_argument('--buildlog-work',
+                   help='also check the log of the image built anew from the same parse (the tool\'s --build-log '
+                        'output) against the buildlog-<backend> baselines, with this scratch directory')
     p.add_argument('--snapshots',
                    help='record: take the snapshots that a check left in this directory, and parse only the '
                         'images it has none of')
@@ -40,6 +43,9 @@ def parse_args():
     if a.modeltest_work:
         a.outputs.append(('--modeltest', os.path.join(a.corpus, 'snapshots', 'modeltest-qt'), a.modeltest_work,
                           'modeltest-qt'))
+    if a.buildlog_work:
+        backend = 'buildlog-' + a.backend
+        a.outputs.append(('--build-log', os.path.join(a.corpus, 'snapshots', backend), a.buildlog_work, backend))
     return a
 
 def select_images(a):

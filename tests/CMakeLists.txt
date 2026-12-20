@@ -333,9 +333,9 @@ IF(Python3_FOUND)
     COMMAND ${Python3_EXECUTABLE} -I ${CMAKE_CURRENT_SOURCE_DIR}/../version.py check)
 ENDIF()
 IF(Python3_FOUND AND UEFITOOL_CORPUS)
-  # Full corpus trees of the Qt builds, with the model test of the same parse where Qt Test is found. Every
-  # snapshot holds the parser's own tree contract check, and the plain builds' trees come from their brute-force
-  # run below, as a brute-force tree holds the normal one
+  # Full corpus trees of the Qt builds, with the model test of the same parse where Qt Test is found, and the log
+  # of each image built anew from its tree. Every snapshot holds the parser's own tree contract check, and the
+  # plain builds' trees come from their brute-force run below, as a brute-force tree holds the normal one
   IF(UEFITOOL_BACKEND STREQUAL qt)
     SET(MODELTEST_WORK)
     IF(TARGET uefitool_modeltest)
@@ -344,7 +344,8 @@ IF(Python3_FOUND AND UEFITOOL_CORPUS)
     ADD_TEST(NAME snapshot_qt
       COMMAND ${Python3_EXECUTABLE} -I ${CMAKE_CURRENT_SOURCE_DIR}/snapshot/snapshots.py check
               --tool $<TARGET_FILE:uefitool_snapshot> --backend qt
-              --work ${CMAKE_CURRENT_BINARY_DIR}/snapshot-work ${MODELTEST_WORK})
+              --work ${CMAKE_CURRENT_BINARY_DIR}/snapshot-work ${MODELTEST_WORK}
+              --buildlog-work ${CMAKE_CURRENT_BINARY_DIR}/buildlog-corpus-work)
     SET_TESTS_PROPERTIES(snapshot_qt PROPERTIES TIMEOUT 3600
       ENVIRONMENT "UEFITOOL_CORPUS=${UEFITOOL_CORPUS}")
   ENDIF()
@@ -371,7 +372,8 @@ IF(Python3_FOUND AND UEFITOOL_CORPUS)
     ADD_TEST(NAME crafted_${UEFITOOL_BACKEND}
       COMMAND ${Python3_EXECUTABLE} -I ${CMAKE_CURRENT_SOURCE_DIR}/snapshot/snapshots.py check
               --tool $<TARGET_FILE:uefitool_snapshot> --corpus ${CRAFTED} --backend ${UEFITOOL_BACKEND}
-              --timeout 300 --work ${CMAKE_CURRENT_BINARY_DIR}/crafted-work)
+              --timeout 300 --work ${CMAKE_CURRENT_BINARY_DIR}/crafted-work
+              --buildlog-work ${CMAKE_CURRENT_BINARY_DIR}/buildlog-crafted-work)
     SET_TESTS_PROPERTIES(crafted_${UEFITOOL_BACKEND} PROPERTIES TIMEOUT 3600)
   ENDIF()
   # Former fuzzer findings must stay free of invariant violations, crashes and hangs

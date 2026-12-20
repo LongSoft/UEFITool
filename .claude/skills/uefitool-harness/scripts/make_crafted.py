@@ -713,17 +713,18 @@ def intel_descriptor_v2_every_region():
     return bytes(b)
 
 
-def bpm_v1_with_pmda(data_addr, data):
-    """A Boot Guard v1 boot policy without IBB segments, with PMDA elements of versions 1 and 2."""
+def bpm_v1_with_pmda(data_addr, data, only_valid=False):
+    """A Boot Guard v1 boot policy without IBB segments, with PMDA elements of versions 1 and 2. The two hold
+    wrong and unknown hashes of the data besides the right ones, unless only valid ones are asked for."""
     sha256, sha1 = hashlib.sha256(data).digest(), hashlib.sha1(data).digest()
     acbp = b'__ACBP__' + struct.pack('<BBBBBBH', 0x10, 0, 1, 0, 0, 0, 0x10)
     ibbs = (b'__IBBS__\x01' + bytes(3) + struct.pack('<IQQIIQQ', 0, 0, 0, 0, 0, 0, 0)
             + struct.pack('<HH', 0x0B, 0) + bytes(32) + struct.pack('<I', 0xFFFFFFF0)
             + struct.pack('<HH', 0x0B, 32) + sha256 + b'\0')
-    v1 = [(sha256, ), (b'\x5a' * 32, )]
+    v1 = [(sha256, )] if only_valid else [(sha256, ), (b'\x5a' * 32, )]
     pmda1 = b'__PMDA__\x01' + struct.pack('<HII', 0, 1, len(v1)) + b''.join(
         struct.pack('<II', data_addr, len(data)) + h for h, in v1)
-    v2 = [(0x0004, 20, sha1 + bytes(12)), (0x000B, 32, sha256), (0x1234, 32, sha256)]
+    v2 = [(0x0004, 20, sha1 + bytes(12)), (0x000B, 32, sha256)] + ([] if only_valid else [(0x1234, 32, sha256)])
     pmda2 = b'__PMDA__\x01' + struct.pack('<HII', 0, 2, len(v2)) + b''.join(
         struct.pack('<IIHH', data_addr, len(data), alg, n) + h for alg, n, h in v2)
     pmsg = (b'__PMSG__\x01' + struct.pack('<BHBHI', 0x10, 1, 0x10, 2048, 0x10001) + b'\x11' * 256
@@ -731,18 +732,18 @@ def bpm_v1_with_pmda(data_addr, data):
     return acbp + ibbs + pmda1 + pmda2 + pmsg
 
 
-def boot_guard_v1_pmda():
-    """A 64 KB volume at the top of 4 GB with a FIT pointing to a Boot Guard v1 policy whose PMDA entries hash
-    the data of the first file: right and wrong SHA256 in version 1, and SHA1, SHA256 and an unknown algorithm
-    in version 2. A SHA1 digest was compared with the whole 32-byte hash field, and an unknown algorithm was
-    also reported as a hash mismatch."""
-    size = 0x10000
+PMDA_VOLUME_SIZE = 0x10000
+
+
+def volume_with_pmda(first_files, data_offset, data, only_valid=False):
+    """A 64 KB volume at the top of 4 GB that starts with the given files, with a FIT pointing to a Boot Guard v1
+    policy whose PMDA entries hash the data at an offset of the volume."""
+    size = PMDA_VOLUME_SIZE
     base = 0x100000000 - size
-    data = bytes(range(0x40))
-    data_file = ffs_file('44444444-0000-0000-0000-000000000001', 0x01, data)
-    bpm = bpm_v1_with_pmda(base + 0x48 + 24, data)
+    first = b''.join(f + b'\xff' * (-len(f) % 8) for f in first_files)
+    bpm = bpm_v1_with_pmda(base + data_offset, data, only_valid)
     bpm_file = ffs_file('44444444-0000-0000-0000-000000000002', 0x01, bpm)
-    bpm_offset = 0x48 + len(data_file) + (-len(data_file) % 8) + 24
+    bpm_offset = 0x48 + len(first) + 24
     fit_offset = bpm_offset - 24 + len(bpm_file) + (-len(bpm_file) % 8) + 24
     fit = (b'_FIT_   ' + struct.pack('<IHBB', 2, 0x0100, 0, 0)
            + struct.pack('<QIHBB', base + bpm_offset, len(bpm), 0x0100, 0x0C, 0))
@@ -750,10 +751,65 @@ def boot_guard_v1_pmda():
     vtf_body = bytearray(0xE8)
     struct.pack_into('<I', vtf_body, len(vtf_body) - 0x40, base + fit_offset)
     vtf = ffs_file('1BA0062E-C779-4582-8566-336AE8F78F09', 0x03, bytes(vtf_body))
-    files = b''.join(f + b'\xff' * (-len(f) % 8) for f in (data_file, bpm_file, fit_file))
+    files = first + b''.join(f + b'\xff' * (-len(f) % 8) for f in (bpm_file, fit_file))
     pad_size = size - 0x48 - len(files) - len(vtf) - 24
     pad = ffs_file('FFFFFFFF-FFFF-FFFF-FFFF-FFFFFFFFFFFF', 0xF0, b'\xff' * pad_size)
-    return volume([], size)[:0x48] + files + pad + vtf
+    image = volume([], size)[:0x48] + files + pad + vtf
+    assert image[data_offset:data_offset + len(data)] == data
+    return image
+
+
+def boot_guard_v1_pmda():
+    """A volume with a Boot Guard v1 policy whose PMDA entries hash the data of the first file: right and wrong
+    SHA256 in version 1, and SHA1, SHA256 and an unknown algorithm in version 2. A SHA1 digest was compared with
+    the whole 32-byte hash field, and an unknown algorithm was also reported as a hash mismatch."""
+    data = bytes(range(0x40))
+    data_file = ffs_file('44444444-0000-0000-0000-000000000001', 0x01, data)
+    return volume_with_pmda([data_file], 0x48 + 24, data)
+
+
+def revision_1_file(tag, attributes, body, wrong_header=False, wrong_data=False, wrong_tail=False):
+    """A freeform file of a revision 1 volume, with the checksums and the tail its attributes ask for, or with
+    wrong ones. The tail is the inverse of the two checksums."""
+    has_tail = attributes & 0x01
+    size = 24 + len(body) + (2 if has_tail else 0)
+    name = guid_bytes('55555555-0000-0000-0000-0000000000%02X' % tag)
+    hdr = bytearray(name + b'\0\0' + bytes([0x02, attributes]) + size.to_bytes(3, 'little') + b'\0')
+    hdr[16] = (-sum(hdr) + (0x21 if wrong_header else 0)) & 0xFF
+    hdr[17] = ((-sum(body) if attributes & 0x40 else 0x5A) + (0x43 if wrong_data else 0)) & 0xFF
+    hdr[23] = 0xF8
+    tail = bytes([~hdr[16] & 0xFF, ~hdr[17] & 0xFF ^ (0x65 if wrong_tail else 0)]) if has_tail else b''
+    return bytes(hdr) + body + tail
+
+
+def volume_with_wrong_fields(tag):
+    """A revision 1 volume whose header checksum is wrong, with a file for each field that can be: the CRC32 of a
+    section, the two checksums of a file and its tail."""
+    crc_section = guided('FC1BCDB0-7D31-49AA-936A-A4600D9DD083', 0x02, struct.pack('<I', 0x12345678 + tag),
+                         raw_section(b'crc!'))
+    files = [revision_1_file(tag, 0x00, crc_section),
+             revision_1_file(tag + 1, 0x00, raw_section(b'header'), wrong_header=True),
+             revision_1_file(tag + 2, 0x40, raw_section(b'data'), wrong_data=True),
+             revision_1_file(tag + 3, 0x01, raw_section(b'tail'), wrong_tail=True)]
+    image = bytearray(volume(files, 0x400))
+    image[0x37] = 1
+    struct.pack_into('<II', image, 0x38, 1, 0x400)
+    struct.pack_into('<H', image, 0x32, 0x1200 + tag)
+    return bytes(image)
+
+
+def wrong_fields_under_a_hash():
+    """Two volumes with every wrong size or checksum, each in a section with a valid CRC32, and the first of them
+    under the valid hashes of a Boot Guard v1 policy. A rebuild has to keep the fields of the first one, and to
+    calculate those of the second, with the CRC32 over them."""
+    volumes = volume_with_wrong_fields(0x10), volume_with_wrong_fields(0x20)
+    files = []
+    for i, v in enumerate(volumes):
+        image = section(0x17, v)
+        files.append(ffs_file('44444444-0000-0000-0000-00000000003%u' % i, 0x0B, guided(
+            'FC1BCDB0-7D31-49AA-936A-A4600D9DD083', 0x02, struct.pack('<I', zlib.crc32(image)), image)))
+    # The headers of the outer volume, the file and the CRC32 section with its checksum, and of the image section
+    return volume_with_pmda(files, 0x48 + 24 + 28 + 4, volumes[0], only_valid=True)
 
 
 def acm_v0_with_info_table(chipset_count):
@@ -965,6 +1021,7 @@ def builders(corpus):
         'crafted-intel-descriptor-backup-differs.bin': intel_descriptor_backup_differs,
         'crafted-intel-descriptor-16k-ese-and-fdv.bin': intel_descriptor_16k_ese_and_fdv,
         'crafted-boot-guard-v1-pmda.bin': boot_guard_v1_pmda,
+        'crafted-wrong-fields-under-a-hash.bin': wrong_fields_under_a_hash,
         'crafted-boot-guard-acm-lists-and-ecdsa-km.bin': boot_guard_acm_lists_and_ecdsa_km,
         'crafted-boot-guard-ecc-manifests.bin': boot_guard_ecc_manifests,
         'crafted-pad-files-erase-polarity-0.bin': pad_files_erase_polarity_0,

@@ -21,7 +21,7 @@ Read this before the first review of a change, and whenever a difference needs a
    - The corpus `qt` run checks the model test of the same parse too, through the Qt snapshot tool's
      `--modeltest`, so each build parses the corpus once. The model test keeps its own baselines and work dir
      (`corpus-modeltest-qt`); `record` still records it as its own backend, with `uefitool_modeltest`, whose
-     output is the same.
+     output is the same. The build log goes along in the same way (`corpus-buildlog-qt`, see The build log).
    - A check takes minutes: start it through the agent's background mode and wait for its notice, never with
      a shell `&` or `nohup`, which give none, nor on `pgrep -f` with the command's text, which matches the
      waiting shell itself.
@@ -162,6 +162,27 @@ parse the snapshot format again (`scripts/snapread.py` reads it, with items in c
   path, also inside compressed data, where the item has no place in the image.
 - `harness.py survey EXPR [--before N] [--after N]`: the items a query selects, grouped by the image bytes
   around their base, to settle what precedes or starts a structure across the corpus.
+
+## The build log
+
+The snapshot tool can also build the image anew from its tree (`--build-log FILE`, or `--rebuild` for the log in
+place of the snapshot), with every size and checksum of volumes, files and sections calculated by the builder's
+own code (`common/builderfields.*`). The log has a line for each thing that isn't as it was:
+
+- `File header checksum: 5Ah, was 3Ch`: the field was wrong by itself.
+- `..., as [0.2.11.4] changed`: it was right, and follows a change below it.
+- `kept 3Ch, calculated 5Ah, covered by [0.5.2]`: a hash or signature of that item covers the field.
+- `Unpacked data: changed at 1A0h, packed data kept`: nothing packs data, so nothing of it reaches the image.
+- `Copied, its state isn't valid`: a deleted or unfinished file, taken whole.
+- `Header copied, it states 20000h bytes of a volume of 10000h`: the header of a volume that ends early stays
+  whole, as a right checksum would make the parser believe its length.
+- `Copied, its items have 8h bytes of its Ch`: the items don't fill their parent, a bug of the parser.
+
+`harness.py rebuild-check` compares each log with the snapshot of the same parse. Every field wrong by itself must
+be "invalid" in the info of its item with the same two values, every "invalid" must have its line, and an image
+that was changed must parse again without a new message. A line that only one side has is a bug of the parser or of
+the builder, so never record a log before this check passes. It needs no baselines: `--only san` runs it with the
+sanitizers, and `--sets fuzzregress` on damaged images, which have no recorded logs.
 
 ## Judging a difference
 

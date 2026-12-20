@@ -57,14 +57,16 @@ Read this to set the harness up, when a build is missing, or before adding a bui
   - `nonqt` and `qt`: full trees and messages, from the plain and the Qt build.
   - `treecheck-nonqt` and `treecheck-qt`: parse status and invariant violations.
   - `modeltest-qt`: QAbstractItemModelTester failures.
+  - `buildlog-nonqt` and `buildlog-qt`: what isn't as it was when the image is built anew from its tree.
   - `bruteforce-nonqt`, `bruteforce-treecheck-nonqt` and `bruteforce-modeltest-qt`: the same tools with
     `--brute-force`, the mode that also searches the data no parser explained (`common/bruteforce.cpp`).
 - **Snapshot sets:**
-  - `corpus`: `qt` with `modeltest-qt` from the same run, and `bruteforce-nonqt`. The parser checks the tree
-    contract at the end of every parse and reports violations as messages, which every snapshot holds, so the
-    corpus needs no treecheck runs. A brute-force tree holds the normal one, so `bruteforce-nonqt` stands for
-    the plain build's normal trees too.
-  - `crafted`: `nonqt`, `qt`, `modeltest-qt`, `bruteforce-nonqt` and `bruteforce-modeltest-qt`.
+  - `corpus`: `qt` with `modeltest-qt` and `buildlog-qt` from the same run, and `bruteforce-nonqt`. The parser
+    checks the tree contract at the end of every parse and reports violations as messages, which every snapshot
+    holds, so the corpus needs no treecheck runs. A brute-force tree holds the normal one, so `bruteforce-nonqt`
+    stands for the plain build's normal trees too.
+  - `crafted`: `nonqt` and `qt`, each with its build log, `modeltest-qt`, `bruteforce-nonqt` and
+    `bruteforce-modeltest-qt`.
   - `fuzzregress`: the treecheck and modeltest backends of both modes.
 - **UEFIFind's mode** parses only UEFI PI and what leads to it, and has no baselines. `harness.py compare REF
   --modes find` compares its trees between the plain build and the parser at REF, which a commit that moves code

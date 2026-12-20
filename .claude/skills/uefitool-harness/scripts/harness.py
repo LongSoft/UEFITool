@@ -16,6 +16,9 @@ qmake on PATH, and Homebrew's qt@5. The fuzz build uses CC and CXX, Homebrew's L
                                            --quick takes only the corpus's quick set (see distill), --names
                                            and --filter only some images; --strict fails when any image
                                            changed; fails on a label in new lines that isn't written as words
+  rebuild-check [--sets S,S] [--only KIND] [NAME...] [--filter RX]   build every image anew from its tree and
+                                           compare what the builder changed with what the parser calls invalid;
+                                           fails on a line that only one of them has
   changes WORKDIR [--expect 'REGEX=>REPL']... [--added RX]... [--removed RX]... [--against B]
                                            summarise one check work dir; with --expect, check that every
                                            changed line pair is equal once the rules are applied to both lines;
@@ -112,7 +115,8 @@ from concurrent.futures import ThreadPoolExecutor
 # no bytecode cache is left in the skill's folder
 sys.dont_write_bytecode = True
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-import buildstate, commits, coverage, distill, info_audit, lint, passes, shape, snapread, steps  # noqa: E402
+import buildstate, commits, coverage, distill, info_audit, lint, passes  # noqa: E402
+import rebuildcheck, shape, snapread, steps  # noqa: E402
 
 HOME = os.path.expanduser('~')
 REPO = os.path.abspath(os.path.join(os.path.dirname(__file__), '..', '..', '..', '..'))
@@ -143,6 +147,9 @@ BACKENDS = {
     'nonqt': ('plain', 'uefitool_snapshot', []), 'qt': ('qt', 'uefitool_snapshot', []),
     'treecheck-nonqt': ('plain', 'uefitool_treecheck', []), 'treecheck-qt': ('qt', 'uefitool_treecheck', []),
     'modeltest-qt': ('qt', 'uefitool_modeltest', []),
+    # What isn't as it was when the image is built anew from its tree
+    'buildlog-nonqt': ('plain', 'uefitool_snapshot', ['--rebuild']),
+    'buildlog-qt': ('qt', 'uefitool_snapshot', ['--rebuild']),
     'bruteforce-nonqt': ('plain', 'uefitool_snapshot', ['--brute-force']),
     'bruteforce-treecheck-nonqt': ('plain', 'uefitool_treecheck', ['--brute-force']),
     'bruteforce-modeltest-qt': ('qt', 'uefitool_modeltest', ['--brute-force']),
@@ -151,19 +158,20 @@ BACKENDS = {
 SETS = {
     # The parser checks the tree contract itself and reports violations in every snapshot, and a brute-force
     # tree holds the normal one, so the corpus needs no treecheck runs and no normal snapshots of the plain build
-    'corpus': (CORPUS, ['qt', 'modeltest-qt', 'bruteforce-nonqt']),
-    'crafted': (os.path.join(CORPUS, 'crafted'), ['nonqt', 'qt', 'modeltest-qt', 'bruteforce-nonqt',
-                                                  'bruteforce-modeltest-qt']),
+    'corpus': (CORPUS, ['qt', 'modeltest-qt', 'buildlog-qt', 'bruteforce-nonqt']),
+    'crafted': (os.path.join(CORPUS, 'crafted'), ['nonqt', 'buildlog-nonqt', 'qt', 'buildlog-qt', 'modeltest-qt',
+                                                  'bruteforce-nonqt', 'bruteforce-modeltest-qt']),
     'fuzzregress': (os.path.join(CORPUS, 'fuzz-regressions'), ['treecheck-nonqt', 'treecheck-qt', 'modeltest-qt',
                                                                'bruteforce-treecheck-nonqt',
                                                                'bruteforce-modeltest-qt']),
 }
 
-# Sets whose qt run checks the Qt model test of the same parse too (the snapshot tool's --modeltest), so each
-# image is parsed once; the model test keeps its own baselines and work dir
-MODELTEST_WITH_QT = ('corpus',)
+# (Set, backend) -> the backends whose output the same run writes too, by the snapshot tool's --modeltest and
+# --build-log, so each image is parsed once; each keeps its own baselines and work dir
+ALONG = {('corpus', 'qt'): ('modeltest-qt', 'buildlog-qt'), ('crafted', 'qt'): ('buildlog-qt',),
+         ('crafted', 'nonqt'): ('buildlog-nonqt',)}
 # The suites' corpus tests and the backends whose check proves them
-CORPUS_TESTS = {'snapshot_qt': ('qt', 'modeltest-qt'), 'bruteforce_nonqt': ('bruteforce-nonqt',)}
+CORPUS_TESTS = {'snapshot_qt': ('qt', 'modeltest-qt', 'buildlog-qt'), 'bruteforce_nonqt': ('bruteforce-nonqt',)}
 
 def run(cmd, **kw):
     return subprocess.run(cmd, capture_output=True, text=True, errors='replace', **kw)
@@ -189,8 +197,14 @@ def tool_options(backend):
 
 
 def full_snapshots(backend):
-    """Whether the backend writes whole trees and messages, rather than a status and its violations or failures"""
-    return BACKENDS[backend][1] == 'uefitool_snapshot'
+    """Whether the backend writes whole trees and messages, rather than a status and its violations or failures,
+    or a build log"""
+    return BACKENDS[backend][1] == 'uefitool_snapshot' and '--rebuild' not in BACKENDS[backend][2]
+
+
+def counts_failures(backend):
+    """Whether the second line of the backend's output counts violations or failures, which are bugs"""
+    return BACKENDS[backend][1] != 'uefitool_snapshot'
 
 
 # Homebrew's prefix of a formula, for the keg-only ones (qt@5, llvm) that aren't on PATH
@@ -403,46 +417,46 @@ def write_stamp(wdir, backend, started, **extra):
                        **extra), f)
 
 
-def takes_model_test(set_name, backend):
-    """Whether this run of a set checks the set's model test too"""
-    return backend == 'qt' and set_name in MODELTEST_WITH_QT
-
-
 def run_backend(set_name, backend):
-    """The backend whose run checks this one in a set: the qt run, for a model test it takes along"""
-    return 'qt' if backend == 'modeltest-qt' and takes_model_test(set_name, 'qt') else backend
+    """The backend whose run checks this one in a set: another one, for an output it takes along"""
+    for (other_set, runs), along in ALONG.items():
+        if other_set == set_name and backend in along:
+            return runs
+    return backend
 
 
 def check_one(set_name, backend, work, jobs, names=None):
     root = SETS[set_name][0]
     wdir = os.path.join(work, '%s-%s' % (set_name, backend))
-    mdir = os.path.join(work, '%s-modeltest-qt' % set_name)
-    merged = takes_model_test(set_name, backend)
+    along = [(b, os.path.join(work, '%s-%s' % (set_name, b))) for b in ALONG.get((set_name, backend), ())]
+    along_options = []
+    for other, folder in along:
+        along_options += ['--modeltest-work' if other.startswith('modeltest') else '--buildlog-work', folder]
     started = time.time()
     r = run([sys.executable, '-I', SNAPSHOTS_PY, 'check', '--tool', tool_path(backend), '--corpus', root,
              '--backend', backend, '--work', wdir, '--jobs', str(jobs), '--timeout', '600']
-            + (['--modeltest-work', mdir] if merged else []) + tool_options(backend) + list(names or []))
+            + along_options + tool_options(backend) + list(names or []))
     line = [l for l in (r.stdout + r.stderr).splitlines() if l.startswith('check:')]
     result = line[-1].strip() if line else 'no result: ' + (r.stderr or r.stdout)[-300:]
     stray = [l for l in r.stderr.splitlines() if l.startswith('not in corpus.json')]
     write_stamp(wdir, backend, started)
-    if merged:
-        write_stamp(mdir, backend, started)
+    for _, folder in along:
+        write_stamp(folder, backend, started)
     return (set_name, backend, result + ''.join('\n      ' + l for l in stray[:1]), work_names(wdir, ('changed',)),
             work_names(wdir, ('new',)))
 
 
-def merged_model_test(set_name, work):
-    """The result of the model test a qt run took along, from its work dir"""
-    wdir = os.path.join(work, '%s-modeltest-qt' % set_name)
+def along_result(set_name, backend, work):
+    """The result of a backend that another one's run took along, from its work dir"""
+    wdir, runs = os.path.join(work, '%s-%s' % (set_name, backend)), run_backend(set_name, backend)
     try:
         with open(os.path.join(wdir, 'results.json')) as f:
             counts = collections.Counter(r['status'] for r in json.load(f))
-        line = 'check: %d images with the qt run: %s' % (
-            sum(counts.values()), ', '.join('%s %d' % (k, v) for k, v in sorted(counts.items())))
+        line = 'check: %d images with the %s run: %s' % (
+            sum(counts.values()), runs, ', '.join('%s %d' % (k, v) for k, v in sorted(counts.items())))
     except (OSError, ValueError):
-        line = 'no result: the qt run wrote none'
-    return set_name, 'modeltest-qt', line, work_names(wdir, ('changed',)), work_names(wdir, ('new',))
+        line = 'no result: the %s run wrote none' % runs
+    return set_name, backend, line, work_names(wdir, ('changed',)), work_names(wdir, ('new',))
 
 
 def check_pairs(sets, backends=None):
@@ -554,15 +568,15 @@ def cmd_check(a):
         return
     quick = quick_check_names() if a.quick and 'corpus' in a.sets.split(',') and chosen is None else None
     corpus_names = lambda set_name: chosen[set_name] if chosen else quick if set_name == 'corpus' else None
-    # A model test the qt run of its set takes along doesn't run on its own
-    runs = [p for p in pairs if run_backend(p[0], p[1]) == p[1] or (p[0], 'qt') not in pairs]
+    # What another run of its set takes along doesn't run on its own
+    runs = [p for p in pairs if run_backend(p[0], p[1]) == p[1] or (p[0], run_backend(p[0], p[1])) not in pairs]
     with ThreadPoolExecutor(a.parallel) as pool:
         done = list(pool.map(lambda p: check_one(p[0], p[1], a.work, a.jobs, corpus_names(p[0])), runs))
     for set_name, backend in runs:
-        if takes_model_test(set_name, backend):
-            done.append(merged_model_test(set_name, a.work))
-            if (set_name, 'modeltest-qt') not in pairs:
-                pairs.append((set_name, 'modeltest-qt'))
+        for along in ALONG.get((set_name, backend), ()):
+            done.append(along_result(set_name, along, a.work))
+            if (set_name, along) not in pairs:
+                pairs.append((set_name, along))
     order = {p: i for i, p in enumerate(pairs)}
     results = sorted(done, key=lambda r: order[(r[0], r[1])])
     for set_name, backend, line, changed, new in results:
@@ -585,6 +599,46 @@ def cmd_check(a):
     if not wrong and not differs:
         note_passed(step, state, state_now())
     if wrong or (a.strict and differs):
+        sys.exit(1)
+
+
+def rebuild_one(tool, work, image):
+    """The lines of an image's build log that the snapshot of the same parse doesn't explain"""
+    base = os.path.join(work, os.path.basename(image))
+    r = run([tool, '-o', base + '.snap', '--build-log', base + '.log', image], timeout=600)
+    if r.returncode:
+        return ['tool exit %d: %s' % (r.returncode, r.stderr.strip()[-300:])]
+    found = rebuildcheck.unexplained(read_text(base + '.snap'), read_text(base + '.log'))
+    # What has nothing to explain isn't kept, as the snapshots of all images take many gigabytes
+    for path in (base + '.snap', base + '.log') if not found else ():
+        os.remove(path)
+    return found
+
+
+def cmd_rebuild_check(a):
+    """Builds every image anew from its tree, and compares what the builder changed with what the parser calls
+    invalid. A line that only one of them has is a bug of the parser or of the builder"""
+    require_current([], a.as_built, [a.only])
+    tool = os.path.join(BUILDS, a.only, 'uefitool_snapshot')
+    chosen = chosen_names(a.sets, a.names, a.filter)
+    failed = 0
+    for set_name, names in chosen.items():
+        work = os.path.join(a.work, '%s-%s' % (set_name, a.only))
+        shutil.rmtree(work, ignore_errors=True)
+        os.makedirs(work)
+        images = [i for i in set_images(set_name) if os.path.basename(i) in set(names)]
+        with ThreadPoolExecutor(a.jobs) as pool:
+            found = list(pool.map(lambda image: rebuild_one(tool, work, image), images))
+        wrong = [(os.path.basename(i), lines) for i, lines in zip(images, found) if lines]
+        failed += len(wrong)
+        print('%-11s %d images, %d with lines that nothing explains' % (set_name, len(images), len(wrong)))
+        for name, lines in wrong[:a.show]:
+            print('  %s: %d' % (name, len(lines)))
+            for line in lines[:a.show]:
+                print('    ' + line)
+        if wrong:
+            print('  their snapshots and logs are in ' + work)
+    if failed:
         sys.exit(1)
 
 
@@ -1520,7 +1574,7 @@ def cmd_record(a):
                  '--backend', backend, '--work', os.path.join(a.work, 'record-' + backend), '--jobs', '4',
                  '--timeout', '600'] + kept + tool_options(backend) + names)
         print('%-26s %s' % (backend, ((r.stdout + r.stderr).strip().splitlines() or ['no output'])[-1]))
-        if not full_snapshots(backend):
+        if counts_failures(backend):
             # A violation or model failure is a bug to fix, recording it would make every later check accept it
             for n in names or [os.path.basename(i) for i in set_images(a.set)]:
                 status = load_snapshot(os.path.join(root, 'snapshots', backend, n + '.snap')).split('\n')[1]
@@ -2346,6 +2400,12 @@ def main():
     s.add_argument('--strict', action='store_true', help='fail when any image changed, is new or failed')
     s.add_argument('--again', action='store_true', help=again_help)
     s.add_argument('--as-built', action='store_true', help='also with a build of other sources')
+    s = sub.add_parser('rebuild-check'); s.add_argument('names', nargs='*')
+    s.add_argument('--sets', default='corpus,crafted,fuzzregress'); s.add_argument('--filter', metavar='REGEX')
+    s.add_argument('--only', default='plain', choices=('plain', 'qt', 'san', 'lebytes'), help='the build to run')
+    s.add_argument('--work', default=os.path.join(BUILDS, 'rebuild-work'))
+    s.add_argument('--jobs', type=int, default=6); s.add_argument('--show', type=int, default=20)
+    s.add_argument('--as-built', action='store_true')
     s = sub.add_parser('snapshot-at'); s.add_argument('source'); s.add_argument('names', nargs='*')
     s.add_argument('--set', default='corpus', choices=sorted(SETS)); s.add_argument('--filter')
     s.add_argument('--work', default=os.path.join(BUILDS, 'check-work'))
