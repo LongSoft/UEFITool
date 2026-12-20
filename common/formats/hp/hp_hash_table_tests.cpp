@@ -115,10 +115,10 @@ TEST_CASE("The hashes of HP's flash hash table are verified with the ranges at t
     REQUIRE(model.rowCount(item) == 7);
     const UModelIndex entry = model.index(0, 0, item);
     CHECK(model.name(entry) == UString("Flash range"));
-    CHECK(model.text(entry) == UString("97E43FB7-2EB9-6E41-8326-45AD0D270091"));
+    CHECK(model.text(entry) == UString("B73FE497-B92E-416E-8326-45AD0D270091"));
     CHECK(itemTypeToUString(Types::HpHashTableEntry) == UString("HP flash hash table entry"));
     CHECK(entryInfo(model, 1).find(str(usprintf("Range address: %08Xh\nRange size: 1000h (4096)\n"
-                                                "Range GUID: 67D581A8-B06C-EE4E-8435-2E72D33E45B5\n",
+                                                "Range GUID: A881D567-6CB0-4EEE-8435-2E72D33E45B5\n",
                                                 volumeAddress)))
           != std::string::npos);
     CHECK(entryInfo(model, 4).find("Range flash offset: 00000000h\n") != std::string::npos);
@@ -185,7 +185,7 @@ TEST_CASE("The ranges of HP's flash hash table aren't verified where their place
     } cases[] = {
         // No volume top file tells where the image lies
         { volume + padTo(table, 0x1000, '\0'), "Hash: not verified, the image doesn't hold the range" },
-        { topVolume({ packed }), "Range GUID: 97E43FB7-2EB9-6E41-8326-45AD0D270091" },
+        { topVolume({ packed }), "Range GUID: B73FE497-B92E-416E-8326-45AD0D270091" },
     };
     for (size_t i = 0; i < 2; i++) {
         CAPTURE(i);

@@ -39,14 +39,14 @@ typedef struct HP_HASH_TABLE_ENTRY_ {
     UINT8 Hash[SHA512_HASH_SIZE];
     UINT8 Reserved[64];
     UINT8 Flag;
-    EFI_GUID Guid;
+    UINT8 Guid[sizeof(EFI_GUID)]; // Its numbers are big-endian here
     UINT8 Used;
     UINT8 Reserved2[102];
 } HP_HASH_TABLE_ENTRY;
 #define HP_HASH_TABLE_ENTRY_USED   1
 #define HP_HASH_TABLE_MAX_ENTRIES  15          // As many as fit into a page of the flash
 #define HP_HASH_TABLE_MIN_ADDRESS  0x80000000U // Lower values are offsets in the flash
-#define HP_HASH_TABLE_VALUE        0x97E43FB7U // The start of the first GUID
+#define HP_HASH_TABLE_VALUE        0x97E43FB7U // The first 4 bytes of the first GUID
 #define HP_HASH_TABLE_VALUE_OFFSET (UINT32)(sizeof(HP_HASH_TABLE_HEADER) + offsetof(HP_HASH_TABLE_ENTRY, Guid))
 
 // Restore previous packing rules

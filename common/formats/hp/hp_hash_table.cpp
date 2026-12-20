@@ -26,7 +26,7 @@
 #include "../../utility.h"
 #include "../formats.h"
 
-// {97E43FB7-2EB9-6E41-8326-45AD0D270091}
+// {B73FE497-B92E-416E-8326-45AD0D270091}, big-endian
 static const UByteArray firstRangeGuid("\xB7\x3F\xE4\x97\xB9\x2E\x41\x6E\x83\x26\x45\xAD\x0D\x27\x00\x91",
                                        sizeof(EFI_GUID));
 
@@ -38,7 +38,7 @@ UINT32 hpHashTableSize(RawAreaSearch & search, const UINT32 offset)
     if (!reader.read(offset, header) || !reader.read((UINT64)offset + sizeof(header), entry))
         return 0;
     const bool isHeader = header.Reserved == 0 && header.Version == HP_HASH_TABLE_VERSION && header.Reserved2 == 0;
-    if (!isHeader || memcmp(&entry.Guid, firstRangeGuid.constData(), sizeof(entry.Guid)) != 0)
+    if (!isHeader || memcmp(entry.Guid, firstRangeGuid.constData(), sizeof(entry.Guid)) != 0)
         return 0;
     UINT32 size = sizeof(header);
     for (UINT32 i = 0; i < HP_HASH_TABLE_MAX_ENTRIES; i++) {
@@ -54,13 +54,24 @@ static bool isAddress(const HP_HASH_TABLE_ENTRY & entry)
     return entry.Address >= HP_HASH_TABLE_MIN_ADDRESS;
 }
 
+static UString rangeGuid(const HP_HASH_TABLE_ENTRY & entry)
+{
+    EFI_GUID guid;
+    memcpy(&guid, entry.Guid, sizeof(guid));
+    guid.Data1 = bigEndian32(entry.Guid);
+    const UINT32 middle = bigEndian32(entry.Guid + offsetof(EFI_GUID, Data2));
+    guid.Data2 = (UINT16)(middle >> 16);
+    guid.Data3 = (UINT16)middle;
+    return guidToUString(guid, false);
+}
+
 static ItemInfo entryInfo(const HP_HASH_TABLE_ENTRY & entry)
 {
     const char* const label = isAddress(entry) ? "Range address" : "Range flash offset";
     ItemInfo info;
     info.hex(label, entry.Address, 8);
     info.size("Range size", entry.Size);
-    info.text("Range GUID", guidToUString(entry.Guid, false));
+    info.text("Range GUID", rangeGuid(entry));
     return info;
 }
 
@@ -84,7 +95,7 @@ USTATUS parseHpHashTable(ParserContext & context, const UByteArray & data, const
         if (!reader.read((UINT64)i * entrySize, entry))
             return U_INVALID_PARAMETER;
         model->addItem(headerSize + i * entrySize, Types::HpHashTableEntry, 0, UString("Flash range"),
-                       guidToUString(entry.Guid, false), entryInfo(entry).toString(), UByteArray(),
+                       rangeGuid(entry), entryInfo(entry).toString(), UByteArray(),
                        body.mid((int)(i * entrySize), (int)entrySize), UByteArray(), fixed, index);
     }
     if (model->inImage(index))

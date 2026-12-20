@@ -21,8 +21,8 @@ starts from.
 ```
 Name                  Type                        Text
 HP flash hash table   HP flash hash table
-  Flash range         HP flash hash table entry   97E43FB7-2EB9-6E41-8326-45AD0D270091
-  Flash range         HP flash hash table entry   67D581A8-B06C-EE4E-8435-2E72D33E45B5
+  Flash range         HP flash hash table entry   B73FE497-B92E-416E-8326-45AD0D270091
+  Flash range         HP flash hash table entry   A881D567-6CB0-4EEE-8435-2E72D33E45B5
 ```
 
 The text is the GUID of the range. The info of an entry:
@@ -30,7 +30,7 @@ The text is the GUID of the range. The info of an entry:
 ```
 Range address: FFA1E000h
 Range size: 5E2000h (6168576)
-Range GUID: 97E43FB7-2EB9-6E41-8326-45AD0D270091
+Range GUID: B73FE497-B92E-416E-8326-45AD0D270091
 Hash: valid
 ```
 
@@ -44,10 +44,12 @@ Hash: valid
 
 - **Address:** a value below 80000000h is the offset in the flash. In AMD images those are the parts of the PSP.
 - **GUID:** tells what a range is, and is the same for the same part in all machines.
+  - Its numbers are big-endian, unlike those of other GUIDs. Read like this, the first two are the GUIDs of volumes: the
+    one the machine starts from, and the one with the drivers.
 
 ## How it is found
 
-By the GUID of the first range, 97E43FB7-2EB9-6E41-8326-45AD0D270091, as the table has no signature. The header
+By the GUID of the first range, B73FE497-B92E-416E-8326-45AD0D270091, as the table has no signature. The header
 has to fit too.
 
 ## What is verified
