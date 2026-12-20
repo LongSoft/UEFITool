@@ -174,6 +174,9 @@ own code (`common/builderfields.*`). The log has a line for each thing that isn'
 - `File data checksum: 3Dh is right now, as [0.2.11.4] changed`: it was wrong, and the change made it right.
 - `kept 3Ch, calculated 5Ah, covered by [0.5.2]`: a hash or signature of that item covers the field. The log
   names at most 16 such items. An item whose records didn't all fit covers everything.
+- `Copied, its File data checksum can't follow a change, covered by [0.5.2]`: something in the item could be
+  corrected, but the checksum over it has to stay for a hash. The whole item is as it was, and nothing in it has a
+  line of its own.
 - `Unpacked data: changed at 1A0h, packed data kept`: nothing packs data, so nothing of it reaches the image.
 - `Copied, its state isn't valid`: a deleted or unfinished file, taken whole.
 - `Header copied, it states 20000h bytes of a volume of 10000h`: the header of a volume that ends early stays
@@ -188,7 +191,9 @@ The second line says how many bytes of the image changed, and how many of them l
   its line.
 - A change is the reason only for fields that cover it. A header checksum doesn't cover the data behind the header.
 - A field is kept exactly where the hash and signature records of the snapshot cover it, and the log names the
-  items that hold them.
+  items that hold them. It was wrong before the rebuild too: a field that only a change below makes wrong can't be
+  kept, the item has to be copied.
+- An item copied for a hash has such a field, and something under the field that could be corrected.
 - No byte changed outside of the fields, and the changed image parses as before, without a new message.
 
 A line that only one side has is a bug of the parser or of the builder, so never record a log before this check

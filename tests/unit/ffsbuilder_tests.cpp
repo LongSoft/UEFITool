@@ -896,6 +896,121 @@ TEST_CASE("The checksums over a field that is kept stay as they are when an imag
     CHECK(log[0].result == BuildResults::Kept);
 }
 
+// A volume with two files: one whose header checksum is wrong, and one summed over a section with a wrong CRC32
+struct BlockedFile {
+    BlockedFile()
+    {
+        std::string section = crc32Section(ffsSection(EFI_SECTION_RAW, "abcde"));
+        section[24] = (char)(section[24] + 1);
+        const std::string summed = volumeWithSummedFile(section);
+        file = summed.substr(FIRST_FILE, 24 + section.size());
+        std::vector<std::string> files(1, ffsFile(0x41, EFI_FV_FILETYPE_RAW, "abcde"));
+        files.push_back(file);
+        image = withWrongFileChecksum(ffsVolume(files, 0x1000));
+        offset = (UINT32)image.find(file);
+    }
+    std::string file;
+    std::string image;
+    UINT32 offset; // Of the second file
+};
+
+TEST_CASE("An item is copied when a hash keeps its checksum from following a change in it")
+{
+    const BlockedFile blocked;
+    TreeModel model;
+    FfsParser parser(&model);
+    REQUIRE(parser.parse(toBytes(blocked.image)) == U_SUCCESS);
+    const UModelIndex root = model.index(0, 0);
+    const UModelIndex volume = model.index(0, 0, root);
+    addHash(model, root, blocked.offset + 17, 1, IntegrityResults::Valid);
+    FfsBuilder builder(&model);
+    UByteArray bytes;
+    REQUIRE(builder.rebuildAll(root, bytes) == U_SUCCESS);
+    const std::string result(bytes.constData(), (size_t)bytes.size());
+    // The first file is corrected, and nothing is said about what was wrong in the second one
+    CHECK(result.substr(0, FIRST_FILE + 16) == blocked.image.substr(0, FIRST_FILE + 16));
+    CHECK(result.substr(FIRST_FILE + 17) == blocked.image.substr(FIRST_FILE + 17));
+    CHECK(result[FIRST_FILE + 16] != blocked.image[FIRST_FILE + 16]);
+    const std::vector<BuildLogEntry> log = builder.log();
+    REQUIRE(log.size() == 2);
+    CHECK(log[0].index == model.index(0, 0, volume));
+    CHECK(log[0].result == BuildResults::Changed);
+    CHECK(log[1].index == model.index(1, 0, volume));
+    CHECK(log[1].result == BuildResults::Copied);
+    CHECK(log[1].text == UString("Copied, its File data checksum can't follow a change"));
+    CHECK(log[1].causes == std::vector<UModelIndex>(1, root));
+    CHECK(log[1].written.empty());
+    // The fields of the first file and of the volume
+    const BuildCounts counts = builder.counts();
+    CHECK(counts.same == 4);
+    CHECK(counts.changed == 1);
+    CHECK(counts.kept == 0);
+    CHECK(counts.files == 2);
+    CHECK(counts.sections == 0);
+}
+
+TEST_CASE("Nothing changes over an item that is copied for a hash when an image is built")
+{
+    const BlockedFile blocked;
+    std::vector<std::string> files(1, blocked.file);
+    const std::string inner = ffsSection(EFI_SECTION_FIRMWARE_VOLUME_IMAGE, ffsVolume(files));
+    const std::string image = volumeWithSummedFile(crc32Section(inner));
+    TreeModel model;
+    FfsParser parser(&model);
+    REQUIRE(parser.parse(toBytes(image)) == U_SUCCESS);
+    const UINT32 offset = (UINT32)image.find(blocked.file);
+    addHash(model, model.index(0, 0), offset + 17, 1, IntegrityResults::Valid);
+    std::vector<BuildLogEntry> log;
+    CHECK(built(model, &log) == image);
+    REQUIRE(log.size() == 1);
+    CHECK(log[0].result == BuildResults::Copied);
+}
+
+TEST_CASE("A change that a kept field doesn't cover is made when an image is built")
+{
+    // The header checksum, which doesn't cover the section, is wrong and under the hash
+    BlockedFile blocked;
+    blocked.image[blocked.offset + 16] = '\xFF';
+    TreeModel model;
+    FfsParser parser(&model);
+    REQUIRE(parser.parse(toBytes(blocked.image)) == U_SUCCESS);
+    addHash(model, model.index(0, 0), blocked.offset + 16, 1, IntegrityResults::Valid);
+    std::vector<BuildLogEntry> log;
+    const std::string result = built(model, &log);
+    REQUIRE(log.size() == 4);
+    CHECK(log[1].result == BuildResults::Changed);
+    CHECK(log[2].result == BuildResults::Changed);
+    CHECK(log[3].result == BuildResults::Kept);
+    CHECK(result[blocked.offset + 16] == '\xFF');
+    CHECK(result[blocked.offset + 17] != blocked.image[blocked.offset + 17]);
+}
+
+TEST_CASE("A file whose tail can't follow its header checksum is copied when an image is built")
+{
+    // The tail fits the wrong checksum, and 5Ah stands for data that isn't summed in revision 1
+    std::string file = fileWithTail();
+    file[16] = '\x11';
+    file[17] = '\x5A';
+    file[file.size() - 2] = '\xEE';
+    file[file.size() - 1] = '\xA5';
+    std::string image = ffsVolume(std::vector<std::string>(1, file), 0x1000);
+    image[0x37] = 1;
+    put(image, 0x32, 0, 2);
+    const UByteArray header = toBytes(image.substr(0, FIRST_FILE));
+    put(image, 0x32, calculateChecksum16(reinterpret_cast<const UINT16*>(header.constData()), FIRST_FILE), 2);
+    TreeModel model;
+    FfsParser parser(&model);
+    REQUIRE(parser.parse(toBytes(image)) == U_SUCCESS);
+    const UModelIndex root = model.index(0, 0);
+    std::vector<BuildLogEntry> log;
+    CHECK(built(model, &log) != image);
+    CHECK(log.size() == 2);
+    addHash(model, root, FIRST_FILE + (UINT32)file.size() - 2, 2, IntegrityResults::Valid);
+    CHECK(built(model, &log) == image);
+    REQUIRE(log.size() == 1);
+    CHECK(log[0].text == UString("Copied, its File tail can't follow a change"));
+}
+
 TEST_CASE("The fields of an item across the cut of split data are looked up at both places when an image is built")
 {
     // The file has a wrong header checksum in its first 20 bytes, at 20h, and a wrong tail in the last ones, at 0h
@@ -907,7 +1022,8 @@ TEST_CASE("The fields of an item across the cut of split data are looked up at b
     const UINT32 firstBase = 0x20;
     const std::string gap(firstBase - restSize, '.');
     const std::string bytes = file.substr(firstSize) + gap + file.substr(0, firstSize);
-    for (int i = 0; i < 2; i++) {
+    // A hash over one of the places at a time, and none
+    for (int i = 0; i < 3; i++) {
         CAPTURE(i);
         TreeModel model;
         const UString name("item");
@@ -934,23 +1050,29 @@ TEST_CASE("The fields of an item across the cut of split data are looked up at b
         FILE_RECORD fileRecord = { };
         fileRecord.emptyByte = 0xFF;
         REQUIRE(model.addRecord(fileIndex, fileRecord));
-        // A hash over one of the places at a time
         if (i == 0)
             addHash(model, root, 0, restSize, IntegrityResults::Valid);
-        else
+        else if (i == 1)
             addHash(model, root, firstBase, firstSize, IntegrityResults::Valid);
         std::vector<BuildLogEntry> log;
         (void)built(model, &log);
+        // The tail, which lies in the rest, can't follow the header checksum in the first part
+        if (i == 0) {
+            REQUIRE(log.size() == 1);
+            CHECK(log[0].result == BuildResults::Copied);
+            continue;
+        }
         REQUIRE(log.size() == 2);
-        CHECK((log[0].result == BuildResults::Kept) == (i == 1));
-        CHECK((log[1].result == BuildResults::Kept) == (i == 0));
-        // The header checksum lies in the first part, and the tail in the rest
-        const BuildLogEntry & changed = log[(size_t)i];
-        REQUIRE(changed.written.size() == 1);
-        const UINT32 starts[] = { firstBase + 16, restSize - 2 };
-        const UINT32 ends[] = { firstBase + 17, restSize };
-        CHECK(changed.written[0].first == starts[i]);
-        CHECK(changed.written[0].second == ends[i]);
+        REQUIRE(log[1].written.size() == 1);
+        CHECK(log[1].written[0].first == restSize - 2);
+        CHECK(log[1].written[0].second == restSize);
+        if (i == 1) {
+            CHECK(log[0].result == BuildResults::Kept);
+            continue;
+        }
+        REQUIRE(log[0].written.size() == 1);
+        CHECK(log[0].written[0].first == firstBase + 16);
+        CHECK(log[0].written[0].second == firstBase + 17);
     }
 }
 

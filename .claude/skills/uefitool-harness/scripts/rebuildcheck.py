@@ -45,6 +45,7 @@ CAUSE = re.compile(r'^, as \[([0-9.]+)\] changed$')
 COVERED = re.compile(r'^, covered by (\[[0-9.]+\](?:, \[[0-9.]+\])*)$')
 PACKED = re.compile(r'^\[([0-9.]+)\] Unpacked data: changed at [0-9A-F]+h, packed data kept(.*)$')
 STATE = re.compile(r"^\[([0-9.]+)\] Copied, its state isn't valid$")
+BLOCKED = re.compile(r"^\[([0-9.]+)\] Copied, its ([^']+) can't follow a change(.*)$")
 HEADER = re.compile(r'^\[([0-9.]+)\] Header copied, it states [0-9A-F]+h bytes of a volume of [0-9A-F]+h$')
 TOO_LONG = re.compile(r'Volume size stored in header [0-9A-F]+h (?:is cut short by|runs into the next volume)')
 VALUE = re.compile(r'^([^:]+): ([0-9A-F]+)h(?: \(\d+\))?, (?:valid|invalid, should be ([0-9A-F]+)h)')
@@ -97,9 +98,11 @@ class Changes:
                 break
 
     def reaches(self, change, path):
-        """Whether the change of an item changes bytes in the data of one above it, unpacked or not"""
-        if change not in self.items or not is_below(change, path):
-            return False
+        """Whether the log changed an item, and with it bytes in the data of one above it"""
+        return change in self.items and self.would_reach(change, path)
+
+    def would_reach(self, change, path):
+        """Whether a change of an item changes bytes in the data of one above it, unpacked or not"""
         for parent in parents(change):
             if parent == path:
                 return True
@@ -191,15 +194,41 @@ class Comparison:
     def info(self, path, key):
         return self.by_path.get(path, {}).get(key, [])
 
-    def calculated(self, path, field, known):
-        """The value the builder has to calculate, None if the snapshot can't tell"""
+    def calculated(self, path, field, known, changed):
+        """The value the builder has to calculate with the changes given, None if the snapshot can't tell"""
         if field == 'File tail':
             # The inverse of the two checksums in the header, as they are now
-            header, data = (self.changes.fields.get((path, f), self.values.get((path, f)))
+            header, data = (changed.get((path, f), self.values.get((path, f)))
                             for f in ('File header checksum', 'File data checksum'))
             return None if header is None or data is None else ~(data << 8 | header) & 0xFFFF
         # The parser calculated it over the bytes as they were
-        return None if known is None or self.changes.are_under(path, field) else known[1]
+        return None if known is None or changed and self.changes.are_under(path, field) else known[1]
+
+    def is_named(self, path, field, rest):
+        """Whether a line names all items whose hashes cover a field, and there are some"""
+        covered = COVERED.match(rest)
+        if not covered or path not in self.by_path:
+            return False
+        named = re.findall(r'[0-9.]+', covered.group(1))
+        hashes = protectors(self.protected, self.by_path[path], field)
+        return named == hashes or len(named) == MAX_NAMED_HASHES and set(named) < set(hashes)
+
+    def is_correctable(self, path, field):
+        """Whether the builder writes an invalid field: not under a hash, in a file with an invalid state, or in a
+        header that states too much"""
+        if (path, field) not in self.invalid or protectors(self.protected, self.by_path[path], field):
+            return False
+        if field == 'Volume header checksum' and any(map(TOO_LONG.search, self.info(path, 'messages'))):
+            return False
+        return not any(NAMED_STATE.match(line) for p in (path, *parents(path)) for line in self.info(p, 'info'))
+
+    def would_follow(self, path, field):
+        """Whether something can be corrected that the field covers"""
+        if field in OVER_DATA:
+            return path not in self.changes.packed and any(
+                self.changes.would_reach(p, path) and self.is_correctable(p, f) for p, f in self.invalid)
+        return any(self.is_correctable(path, other) or self.would_follow(path, other)
+                   for other in OVER_FIELDS.get(field, ()))
 
     def is_field_explained(self, m):
         """Whether the line of a field says what the snapshot lets expect. The field is no longer an open one"""
@@ -211,16 +240,17 @@ class Comparison:
             self.changes.add(path, field, value)
         if path not in self.by_path:
             return False
-        item = self.by_path[path]
-        self.has_changed_image = self.has_changed_image or not is_kept and item['base'] is not None
-        if self.calculated(path, field, known) not in (None, value) or known and known[0] != stored:
+        if known and known[0] != stored:
             return False
-        hashes, covered = protectors(self.protected, item, field), COVERED.match(rest)
         if is_kept:
-            named = re.findall(r'[0-9.]+', covered.group(1)) if covered else []
-            is_named = named == hashes or len(named) == MAX_NAMED_HASHES and set(named) < set(hashes)
-            return bool(named) and is_named and (known is not None or self.changes.are_under(path, field))
-        if hashes:
+            # One that a change below gives another value can't stay: the whole item has to
+            return bool(known) and self.calculated(path, field, known, {}) in (None, value) and self.is_named(
+                path, field, rest)
+        item = self.by_path[path]
+        self.has_changed_image = self.has_changed_image or item['base'] is not None
+        if self.calculated(path, field, known, self.changes.fields) not in (None, value):
+            return False
+        if protectors(self.protected, item, field):
             return False
         cause = CAUSE.match(rest)
         if cause:
@@ -241,6 +271,10 @@ class Comparison:
         if m:
             self.copied.add(m.group(1))
             return any(map(NAMED_STATE.match, self.info(m.group(1), 'info')))
+        m = BLOCKED.match(line)
+        if m:
+            self.copied.add(m.group(1))
+            return self.is_named(*m.groups()) and self.would_follow(m.group(1), m.group(2))
         m = HEADER.match(line)
         if m:
             self.invalid.pop((m.group(1), 'Volume header checksum'), None)

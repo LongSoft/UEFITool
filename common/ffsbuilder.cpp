@@ -364,18 +364,19 @@ std::vector<FieldCalculator> FfsBuilder::fieldsOf(const UModelIndex & index, Fie
     return std::vector<FieldCalculator>();
 }
 
-// Whether a field was right for the bytes of an item as the parser found them
+// Whether a value of a field was the right one for the bytes of an item as the parser found them
 bool FfsBuilder::wasRight(const UModelIndex & index, const FieldCalculator calculate, const FieldFacts & facts,
-                          const UINT64 stored) const
+                          const UINT64 value) const
 {
     DerivedField original = { };
-    return calculate(model->full(index), facts, original) && original.value == stored;
+    return calculate(model->full(index), facts, original) && original.value == value;
 }
 
 // Calculates the fields of an item in their order, each over the ones in front of it, and writes those that
 // differ. A field that was right for the bytes as they were names the item that changed them, and so does one
-// that is right only now
-void FfsBuilder::buildFields(const UModelIndex & index, BuiltBytes & item)
+// that is right only now. Returns false when a field has to follow a change and can't, as a hash covers it. The
+// entry says which one then
+bool FfsBuilder::buildFields(const UModelIndex & index, BuiltBytes & item, BuildLogEntry & blocked)
 {
     // A volume has less than its header states where the data ends early, or where the next volume begins. The
     // parser sees the second case by what else is wrong in the header, so a right checksum would hide the wrong
@@ -385,7 +386,7 @@ void FfsBuilder::buildFields(const UModelIndex & index, BuiltBytes & item)
         addLogEntry(index, BuildResults::Copied,
                     usprintf("Header copied, it states %llXh bytes of a volume of %Xh",
                              (unsigned long long)statedLength, model->fullSize(index)));
-        return;
+        return true;
     }
     FieldFacts facts = { };
     const std::vector<FieldCalculator> fields = fieldsOf(index, facts);
@@ -408,6 +409,12 @@ void FfsBuilder::buildFields(const UModelIndex & index, BuiltBytes & item)
         const ByteRanges places = placesOf(index, field);
         const std::vector<UModelIndex> protectors = protectorsOf(places);
         if (!protectors.empty()) {
+            // Wrong for the bytes as they were, so it has another value only because of a change
+            if (!wasRight(index, fields[i], facts, field.value)) {
+                blocked.text = usprintf("Copied, its %s can't follow a change", field.name);
+                blocked.causes = protectors;
+                return false;
+            }
             buildCounts.kept += 1;
             addLogEntry(index, BuildResults::Kept,
                         usprintf("%s: kept %0*llXh, calculated %0*llXh", field.name, field.digits,
@@ -429,10 +436,13 @@ void FfsBuilder::buildFields(const UModelIndex & index, BuiltBytes & item)
             cause = index;
     }
     item.changed = cause;
+    return true;
 }
 
 FfsBuilder::BuiltBytes FfsBuilder::buildItem(const UModelIndex & index)
 {
+    const size_t logSize = logEntries.size();
+    const BuildCounts counts = buildCounts;
     SPLIT_ITEM_RECORD splitRecord = { };
     if (model->record(index, splitRecord)) {
         countItem(index, true);
@@ -468,8 +478,17 @@ FfsBuilder::BuiltBytes FfsBuilder::buildItem(const UModelIndex & index)
             addLogEntry(index, BuildResults::NotPacked,
                         usprintf("Unpacked data: changed at %Xh, packed data kept", offset), causes);
     }
-    buildFields(index, item);
-    return item;
+    BuildLogEntry blocked = { };
+    if (buildFields(index, item, blocked))
+        return item;
+
+    // A corrected item under a checksum that no longer fits is worse than the fault it had: the firmware may take
+    // the file as broken now. So nothing in it changes, and the log says nothing about what is wrong in it
+    logEntries.resize(logSize);
+    buildCounts = counts;
+    countItem(index, false);
+    addLogEntry(index, BuildResults::Copied, blocked.text, blocked.causes);
+    return asIs(index);
 }
 
 USTATUS FfsOperations::extract(const UModelIndex & index, UString & name, UByteArray & extracted, const UINT8 mode)

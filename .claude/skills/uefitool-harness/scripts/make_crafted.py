@@ -817,6 +817,23 @@ def wrong_fields_under_a_hash():
     return volume_with_pmda(files, 0x48 + 24 + 28 + 4, volumes[0], only_valid=True)
 
 
+def file_headers_under_a_hash():
+    """Two files with right data checksums over sections with a wrong CRC32, the header of the first one under
+    the valid hashes of a Boot Guard v1 policy. A rebuild corrects the second file. It has to copy the first
+    one, as its data checksum can't follow the CRC32."""
+    crc_guid, files = 'FC1BCDB0-7D31-49AA-936A-A4600D9DD083', []
+    for i in range(2):
+        body = guided(crc_guid, 0x02, struct.pack('<I', 0x12345678), raw_section(b'crc!'))
+        size = 24 + len(body)
+        name = guid_bytes('55555555-0000-0000-0000-00000000004%u' % i)
+        hdr = bytearray(name + b'\0\0' + bytes([0x02, 0x40]) + size.to_bytes(3, 'little') + b'\0')
+        hdr[16] = -sum(hdr) & 0xFF
+        hdr[17] = -sum(body) & 0xFF
+        hdr[23] = 0xF8
+        files.append(bytes(hdr) + body)
+    return volume_with_pmda(files, 0x48, files[0][:24], only_valid=True)
+
+
 def acm_v0_with_info_table(chipset_count):
     """A startup ACM of header version 0 with a 2048-bit key, whose information table points to a chipset ID
     list of chipset_count entries right after it, and to no other list."""
@@ -1027,6 +1044,7 @@ def builders(corpus):
         'crafted-intel-descriptor-16k-ese-and-fdv.bin': intel_descriptor_16k_ese_and_fdv,
         'crafted-boot-guard-v1-pmda.bin': boot_guard_v1_pmda,
         'crafted-wrong-fields-under-a-hash.bin': wrong_fields_under_a_hash,
+        'crafted-file-headers-under-a-hash.bin': file_headers_under_a_hash,
         'crafted-boot-guard-acm-lists-and-ecdsa-km.bin': boot_guard_acm_lists_and_ecdsa_km,
         'crafted-boot-guard-ecc-manifests.bin': boot_guard_ecc_manifests,
         'crafted-pad-files-erase-polarity-0.bin': pad_files_erase_polarity_0,

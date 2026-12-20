@@ -189,13 +189,47 @@ class Unexplained(unittest.TestCase):
     def test_a_crc32_in_the_data_it_covers_has_no_right_value(self):
         self.check([('0.1', 'Section / no CRC32', ['Checksum: 00000001h, invalid, should be 00000002h'])], [], [])
 
-    def test_a_kept_field_over_a_change_is_explained_by_it(self):
+    def test_a_kept_field_over_a_change_is_found(self):
+        # The item has to be copied instead
         section = ('0.1.0', 'Section / GUID defined', ['Checksum: 00000001h, invalid, should be 00000002h'],
                    {'base': '40h'})
         holder = ('0.2', 'File / Raw', [], {'records': [integrity(0x11, 1)]})
-        self.check([RIGHT_FILE, section, holder],
-                   ['[0.1.0] Section checksum: 00000002h, was 00000001h',
-                    '[0.1] File data checksum: kept 11h, calculated 10h, covered by [0.2]'], [])
+        below = '[0.1.0] Section checksum: 00000002h, was 00000001h'
+        kept = '[0.1] File data checksum: kept 11h, calculated 10h, covered by [0.2]'
+        self.check([RIGHT_FILE, section, holder], [below, kept], [kept])
+        wrong = ('0.1', 'File / Raw', ['Data checksum: 11h, invalid, should be 12h'])
+        self.check([wrong, section, holder], [below, kept], [kept])
+        # The change left the value as it was
+        same = kept.replace('10h', '12h')
+        self.check([wrong, section, holder], [below, same], [])
+
+    def test_an_item_copied_for_a_hash_is_explained(self):
+        section = ('0.1.0', 'Section / GUID defined', ['Checksum: 00000001h, invalid, should be 00000002h'],
+                   {'base': '40h'})
+        holder = ('0.2', 'File / Raw', [], {'records': [integrity(0x11, 1)]})
+        line = "[0.1] Copied, its File data checksum can't follow a change, covered by [0.2]"
+        self.check([WRONG_FILE, section, holder], [line], [])
+        # Without a hash over the checksum, or with another one named
+        self.check([RIGHT_FILE, section], [line], [line])
+        other = line.replace('[0.2]', '[0.3]')
+        self.check([RIGHT_FILE, section, holder], [other], [other])
+        # Without anything in it to correct: nothing wrong, not in the data, under a hash too, or in packed data
+        right = ('0.1.0', 'Section / GUID defined', ['Checksum: 00000001h, valid'])
+        self.check([WRONG_FILE, right, holder], [line], [line])
+        wide = ('0.2', 'File / Raw', [], {'records': [integrity(0, 0x100)]})
+        self.check([RIGHT_FILE, section, wide], [line], [line])
+        packed = ('0.1.0', 'Section / Compressed', [], {'unpacked': True})
+        inner = ('0.1.0.0', 'File / Raw', ['Header checksum: 3Ch, invalid, should be 5Ah'], {'base': '-'})
+        self.check([RIGHT_FILE, packed, inner, holder], [line], [line])
+        deleted = ('0.1.0', 'File / Raw', ['State: E0h (deleted)'] + WRONG_FILE[2], {'base': '40h'})
+        self.check([RIGHT_FILE, deleted, holder], [line], [line])
+
+    def test_an_item_copied_for_its_tail_needs_another_field_to_correct(self):
+        # The tail lies behind the header and the body of 1Ch and C4h bytes, in the last two of them here
+        holder = ('0.2', 'File / Raw', [], {'records': [integrity(0xDE, 2)]})
+        line = "[0.1] Copied, its File tail can't follow a change, covered by [0.2]"
+        self.check([WRONG_FILE, holder], [line], [])
+        self.check([RIGHT_FILE, holder], [line], [line])
 
     def test_a_kept_field_is_no_reason(self):
         section = ('0.1.0', 'Section / GUID defined', ['Checksum: 00000001h, invalid, should be 00000002h'],

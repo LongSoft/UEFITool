@@ -647,7 +647,7 @@ static std::string buildCauses(const BuildLogEntry & entry)
     std::string items = '[' + path(entry.causes[0]) + ']';
     for (size_t i = 1; i < entry.causes.size(); i++)
         items += ", [" + path(entry.causes[i]) + ']';
-    if (entry.result == BuildResults::Kept)
+    if (entry.result == BuildResults::Kept || entry.result == BuildResults::Copied)
         return ", covered by " + items;
     return ", as " + items + " changed";
 }

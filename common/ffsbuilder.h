@@ -35,7 +35,8 @@ namespace BuildResults {
 enum : UINT8 {
     Changed = 1,
     NotPacked = 2, // Unpacked data that was built differently, with its packed bytes as they were
-    Copied = 3,    // An item that can't be built from the items in it, or a header that can't be made right
+    Copied = 3,    // An item that can't be built from the items in it, or a header that can't be made right, or
+                   // an item whose checksum can't follow a change in it, as a hash or signature covers it
     Kept = 4,      // Calculated differently, but a hash or signature covers the bytes
     RightNow = 5   // A wrong checksum that a change to the bytes it covers made right
 };
@@ -109,8 +110,8 @@ private:
     bool buildItemsIn(const UModelIndex & index, BuiltBytes & data);
     void buildSplitItems(const UModelIndex & index);
     bool wasRight(const UModelIndex & index, const FieldCalculator calculate, const FieldFacts & facts,
-                  const UINT64 stored) const;
-    void buildFields(const UModelIndex & index, BuiltBytes & item);
+                  const UINT64 value) const;
+    bool buildFields(const UModelIndex & index, BuiltBytes & item, BuildLogEntry & blocked);
     UByteArray buildAlignmentBytes(const UModelIndex & index, const UINT32 position) const;
     VOLUME_RECORD volumeAround(const UModelIndex & index) const;
     UINT32 startOfFreeSpace(const UModelIndex & volume) const;
