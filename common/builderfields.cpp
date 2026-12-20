@@ -1,0 +1,249 @@
+/* builderfields.cpp
+
+Copyright (c) 2026, Nikolaj Schlej. All rights reserved.
+This program and the accompanying materials
+are licensed and made available under the terms and conditions of the BSD License
+which accompanies this distribution.  The full text of the license may be found at
+http://opensource.org/licenses/bsd-license.php
+
+THE PROGRAM IS DISTRIBUTED UNDER THE BSD LICENSE ON AN "AS IS" BASIS,
+WITHOUT WARRANTIES OR REPRESENTATIONS OF ANY KIND, EITHER EXPRESS OR IMPLIED.
+
+*/
+
+#include "builderfields.h"
+
+#include <cstddef>
+
+#include "bytereader.h"
+#include "formats/phoenix/phoenix_hash_file.h"
+#include "formats/uefi/uefi_file.h"
+#include "formats/uefi/uefi_section.h"
+#include "formats/uefi/uefi_volume.h"
+#include "third-party/zlib/zlib.h"
+#include "utility.h"
+
+static const UINT8 BITS_PER_BYTE = 8;
+
+UINT64 storedValue(const UByteArray & item, const DerivedField & field)
+{
+    UINT64 value = 0;
+    for (UINT8 i = 0; i < field.width; i++)
+        value |= (UINT64)(UINT8)item.at((int)(field.offset + i)) << (BITS_PER_BYTE * i);
+    return value;
+}
+
+void writeField(UByteArray & item, const DerivedField & field)
+{
+    char* const bytes = item.data() + field.offset;
+    for (UINT8 i = 0; i < field.width; i++)
+        bytes[i] = (char)(UINT8)(field.value >> (BITS_PER_BYTE * i));
+}
+
+static UINT8 sumOfBytes(const UByteArray & item, const UINT32 offset, const UINT32 size)
+{
+    return calculateSum8(reinterpret_cast<const UINT8*>(item.constData()) + offset, size);
+}
+
+// Fills in a size, which is shown without zeros in front. Returns false when the item has no room for the field
+static bool setSize(const UByteArray & item, DerivedField & field, const char* name, const size_t offset,
+                    const UINT8 width, const UINT64 value)
+{
+    field.name = name;
+    field.offset = (UINT32)offset;
+    field.width = width;
+    field.digits = 1;
+    field.value = value;
+    return (UINT64)offset + width <= (UINT32)item.size();
+}
+
+// Fills in a checksum, which is shown with all of its digits
+static bool setChecksum(const UByteArray & item, DerivedField & field, const char* name, const size_t offset,
+                        const UINT8 width, const UINT64 value)
+{
+    const bool fits = setSize(item, field, name, offset, width, value);
+    field.digits = (UINT8)(2 * width);
+    return fits;
+}
+
+// The header of a section of version 3 goes on with a size of 32 bits when the one of 24 bits is all ones
+static bool isLargeSection(const EFI_COMMON_SECTION_HEADER & header, const FieldFacts & facts)
+{
+    return facts.ffsVersion == FFS_VERSION_3 && uint24ToUint32(header.Size) == EFI_SECTION2_IS_USED;
+}
+
+static bool sectionSize(const UByteArray & item, const FieldFacts & facts, DerivedField & field)
+{
+    EFI_COMMON_SECTION_HEADER header;
+    if (!ByteReader(item).read(0, header))
+        return false;
+    size_t offset = offsetof(EFI_COMMON_SECTION_HEADER, Size);
+    UINT8 width = sizeof(header.Size);
+    if (isLargeSection(header, facts)) {
+        offset = offsetof(EFI_COMMON_SECTION_HEADER2, ExtendedSize);
+        width = sizeof(UINT32);
+    }
+    return setSize(item, field, "Section size", offset, width, (UINT32)item.size());
+}
+
+// The CRC32 stands right behind the fields every GUIDed section has, and covers what follows the header
+static bool sectionCrc32(const UByteArray & item, const FieldFacts & facts, DerivedField & field)
+{
+    const ByteReader reader(item);
+    EFI_COMMON_SECTION_HEADER header;
+    if (!reader.read(0, header) || header.Type != EFI_SECTION_GUID_DEFINED)
+        return false;
+    UINT32 offset = sizeof(EFI_COMMON_SECTION_HEADER);
+    if (isLargeSection(header, facts))
+        offset = sizeof(EFI_COMMON_SECTION_HEADER2);
+    if (item.mid((int)offset, sizeof(EFI_GUID)) != EFI_GUIDED_SECTION_CRC32)
+        return false;
+    offset += sizeof(EFI_GUID_DEFINED_SECTION);
+    if ((UINT64)offset + sizeof(UINT32) > facts.headerSize || facts.headerSize > (UINT32)item.size())
+        return false;
+    const UINT8* const data = reinterpret_cast<const UINT8*>(item.constData()) + facts.headerSize;
+    const UINT32 crc = (UINT32)crc32(0, data, (uInt)((UINT32)item.size() - facts.headerSize));
+    return setChecksum(item, field, "Section checksum", offset, sizeof(UINT32), crc);
+}
+
+std::vector<FieldCalculator> sectionFields()
+{
+    const FieldCalculator fields[] = { sectionSize, sectionCrc32 };
+    return std::vector<FieldCalculator>(fields, fields + sizeof(fields) / sizeof(fields[0]));
+}
+
+// Two kinds of file state a size that is too small: one with an encrypted volume has the size from before the
+// encryption, and a Phoenix hash file can have the size of its table
+static bool statesTooLittle(const UByteArray & item, const UINT32 statedSize)
+{
+    if (statedSize >= (UINT32)item.size())
+        return false;
+    return encryptedDataSize(ByteReader(item), sizeof(EFI_FFS_FILE_HEADER)) > 0
+        || phoenixHashFileShortBy(item, 0, statedSize) > 0;
+}
+
+// A large file has its size behind the common header, with 64 bits in version 3 and 32 bits in the variant of
+// version 2 by Lenovo. The 24-bit size then stays as it is
+static bool fileSize(const UByteArray & item, const FieldFacts & facts, DerivedField & field)
+{
+    EFI_FFS_FILE_HEADER header;
+    if (!ByteReader(item).read(0, header))
+        return false;
+    if (statesTooLittle(item, uint24ToUint32(header.Size)))
+        return false;
+    size_t offset = offsetof(EFI_FFS_FILE_HEADER, Size);
+    UINT8 width = sizeof(header.Size);
+    if (facts.headerSize == sizeof(EFI_FFS_FILE_HEADER2)) {
+        offset = offsetof(EFI_FFS_FILE_HEADER2, ExtendedSize);
+        width = sizeof(UINT64);
+    }
+    else if (facts.headerSize == sizeof(EFI_FFS_FILE_HEADER2_LENOVO)) {
+        offset = offsetof(EFI_FFS_FILE_HEADER2_LENOVO, ExtendedSize);
+        width = sizeof(UINT32);
+    }
+    return setSize(item, field, "File size", offset, width, (UINT32)item.size());
+}
+
+static bool fileDataChecksum(const UByteArray & item, const FieldFacts & facts, DerivedField & field)
+{
+    EFI_FFS_FILE_HEADER header;
+    if (!ByteReader(item).read(0, header) || (UINT64)facts.headerSize + facts.tailSize >= (UINT32)item.size())
+        return false;
+    UINT8 checksum = FFS_FIXED_CHECKSUM2;
+    if (header.Attributes & FFS_ATTRIB_CHECKSUM) {
+        const UINT32 dataSize = (UINT32)item.size() - facts.headerSize - facts.tailSize;
+        checksum = (UINT8)-sumOfBytes(item, facts.headerSize, dataSize);
+    }
+    else if (facts.volumeRevision == 1) {
+        checksum = FFS_FIXED_CHECKSUM;
+    }
+    return setChecksum(item, field, "File data checksum",
+                       offsetof(EFI_FFS_FILE_HEADER, IntegrityCheck.Checksum.File), sizeof(UINT8), checksum);
+}
+
+// The whole header adds up to 0 with the data checksum and the state taken as 0
+static bool fileHeaderChecksum(const UByteArray & item, const FieldFacts & facts, DerivedField & field)
+{
+    EFI_FFS_FILE_HEADER header;
+    if (!ByteReader(item).read(0, header) || facts.headerSize > (UINT32)item.size())
+        return false;
+    const UINT8 leftOut =
+        (UINT8)(header.IntegrityCheck.Checksum.Header + header.IntegrityCheck.Checksum.File + header.State);
+    const UINT8 checksum = (UINT8)(leftOut - sumOfBytes(item, 0, facts.headerSize));
+    return setChecksum(item, field, "File header checksum",
+                       offsetof(EFI_FFS_FILE_HEADER, IntegrityCheck.Checksum.Header), sizeof(UINT8), checksum);
+}
+
+// The tail is the inverse of the two checksums, so it is the last field to write
+static bool fileTail(const UByteArray & item, const FieldFacts & facts, DerivedField & field)
+{
+    EFI_FFS_FILE_HEADER header;
+    if (facts.tailSize != sizeof(UINT16) || !ByteReader(item).read(0, header))
+        return false;
+    const UINT16 tail = (UINT16) ~(UINT16)header.IntegrityCheck.TailReference;
+    return setChecksum(item, field, "File tail", (UINT32)item.size() - facts.tailSize, sizeof(UINT16), tail);
+}
+
+std::vector<FieldCalculator> fileFields()
+{
+    const FieldCalculator fields[] = { fileSize, fileDataChecksum, fileHeaderChecksum, fileTail };
+    return std::vector<FieldCalculator>(fields, fields + sizeof(fields) / sizeof(fields[0]));
+}
+
+static bool volumeLength(const UByteArray & item, const FieldFacts & facts, DerivedField & field)
+{
+    if (facts.isCutVolume)
+        return false;
+    return setSize(item, field, "Volume length", offsetof(EFI_FIRMWARE_VOLUME_HEADER, FvLength), sizeof(UINT64),
+                   (UINT32)item.size());
+}
+
+static bool volumeUsedSpace(const UByteArray & item, const FieldFacts & facts, DerivedField & field)
+{
+    const size_t offset = offsetof(EFI_FIRMWARE_VOLUME_HEADER, ZeroVector) + VOLUME_ZERO_VECTOR_USED_SPACE_OFFSET;
+    return facts.hasUsedSpace
+        && setSize(item, field, "Volume used space", offset, sizeof(UINT32), facts.usedSpace);
+}
+
+// Reads the header of a volume whose header can be summed: its length is a multiple of 2 and fits into the volume
+static bool readVolumeHeader(const UByteArray & item, EFI_FIRMWARE_VOLUME_HEADER & header)
+{
+    return ByteReader(item).read(0, header)
+        && header.HeaderLength >= sizeof(header)
+        && header.HeaderLength % sizeof(UINT16) == 0
+        && header.HeaderLength <= (UINT32)item.size();
+}
+
+// The CRC32 covers all that follows the header without its extension
+static bool volumeCrc32(const UByteArray & item, const FieldFacts & facts, DerivedField & field)
+{
+    EFI_FIRMWARE_VOLUME_HEADER header;
+    if (!facts.hasAppleCrc32 || !readVolumeHeader(item, header))
+        return false;
+    const UINT8* const data = reinterpret_cast<const UINT8*>(item.constData()) + header.HeaderLength;
+    const UINT32 crc = (UINT32)crc32(0, data, (uInt)((UINT32)item.size() - header.HeaderLength));
+    const size_t offset = offsetof(EFI_FIRMWARE_VOLUME_HEADER, ZeroVector) + VOLUME_ZERO_VECTOR_APPLE_CRC32_OFFSET;
+    return setChecksum(item, field, "Volume CRC32", offset, sizeof(UINT32), crc);
+}
+
+// The 16-bit words of the header add up to 0
+static bool volumeHeaderSum(const UByteArray & item, const FieldFacts & facts, DerivedField & field)
+{
+    U_UNUSED_PARAMETER(facts);
+    EFI_FIRMWARE_VOLUME_HEADER header;
+    std::vector<LE_UINT16> words;
+    if (!readVolumeHeader(item, header)
+        || !ByteReader(item).readArray(0, header.HeaderLength / sizeof(UINT16), words))
+        return false;
+    UINT16 sum = 0;
+    for (size_t i = 0; i < words.size(); i++)
+        sum = (UINT16)(sum + words[i]);
+    return setChecksum(item, field, "Volume header checksum", offsetof(EFI_FIRMWARE_VOLUME_HEADER, Checksum),
+                       sizeof(UINT16), (UINT16)(header.Checksum - sum));
+}
+
+std::vector<FieldCalculator> volumeFields()
+{
+    const FieldCalculator fields[] = { volumeLength, volumeUsedSpace, volumeCrc32, volumeHeaderSum };
+    return std::vector<FieldCalculator>(fields, fields + sizeof(fields) / sizeof(fields[0]));
+}

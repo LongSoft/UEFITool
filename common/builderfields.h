@@ -1,0 +1,56 @@
+/* builderfields.h
+
+Copyright (c) 2026, Nikolaj Schlej. All rights reserved.
+This program and the accompanying materials
+are licensed and made available under the terms and conditions of the BSD License
+which accompanies this distribution.  The full text of the license may be found at
+http://opensource.org/licenses/bsd-license.php
+
+THE PROGRAM IS DISTRIBUTED UNDER THE BSD LICENSE ON AN "AS IS" BASIS,
+WITHOUT WARRANTIES OR REPRESENTATIONS OF ANY KIND, EITHER EXPRESS OR IMPLIED.
+
+*/
+
+#ifndef BUILDERFIELDS_H
+#define BUILDERFIELDS_H
+
+#include <vector>
+
+#include "basetypes.h"
+#include "ubytearray.h"
+
+// A field of an item whose value follows from the item's other bytes, such as a size or a checksum
+struct DerivedField {
+    const char* name;
+    UINT32 offset; // In the bytes of the item
+    UINT8 width;   // In bytes
+    UINT8 digits;  // To show at least
+    UINT64 value;
+};
+
+// What the fields of an item are calculated from, apart from its bytes
+struct FieldFacts {
+    UINT32 headerSize;
+    UINT32 tailSize;
+    UINT8 ffsVersion;
+    UINT8 volumeRevision;
+    bool isCutVolume;   // Its header states bytes that the image doesn't have
+    bool hasAppleCrc32; // In the zero vector
+    bool hasUsedSpace;  // In the zero vector too
+    UINT32 usedSpace;   // Where the files of the volume end
+};
+
+// Calculates one field over the item as it is. Returns false for an item that doesn't have the field.
+// The parser has code of its own for the same fields, so that the one can be checked against the other
+typedef bool (*FieldCalculator)(const UByteArray & item, const FieldFacts & facts, DerivedField & field);
+
+// The fields of an item in the order to write them in, as a later one can cover the ones in front of it
+std::vector<FieldCalculator> sectionFields();
+std::vector<FieldCalculator> fileFields();
+std::vector<FieldCalculator> volumeFields();
+
+// The value the item has in the place of the field, and the calculated one put there. Fields are little-endian
+UINT64 storedValue(const UByteArray & item, const DerivedField & field);
+void writeField(UByteArray & item, const DerivedField & field);
+
+#endif // BUILDERFIELDS_H

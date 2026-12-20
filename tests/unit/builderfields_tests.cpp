@@ -1,0 +1,319 @@
+/* builderfields_tests.cpp
+
+ Copyright (c) 2026, Nikolaj Schlej. All rights reserved.
+ This program and the accompanying materials
+ are licensed and made available under the terms and conditions of the BSD License
+ which accompanies this distribution.  The full text of the license may be found at
+ http://opensource.org/licenses/bsd-license.php
+
+ THE PROGRAM IS DISTRIBUTED UNDER THE BSD LICENSE ON AN "AS IS" BASIS,
+ WITHOUT WARRANTIES OR REPRESENTATIONS OF ANY KIND, EITHER EXPRESS OR IMPLIED.
+
+ The fields the builder calculates, on items whose bytes are written out here.
+ */
+
+#include <string>
+#include <vector>
+
+#include "image_helpers.h"
+#include "unit_tests.h"
+#include "../../common/builderfields.h"
+#include "../../common/formats/phoenix/phoenix_hash_file.h"
+#include "../../common/formats/uefi/uefi_file.h"
+#include "../../common/formats/uefi/uefi_section.h"
+#include "../../common/formats/uefi/uefi_volume.h"
+
+namespace {
+
+static FieldFacts factsOf(const UINT32 headerSize, const UINT8 ffsVersion, const UINT8 revision)
+{
+    FieldFacts facts = { };
+    facts.headerSize = headerSize;
+    facts.ffsVersion = ffsVersion;
+    facts.volumeRevision = revision;
+    return facts;
+}
+
+// Calculates the fields one after the other and writes each, as the builder does. Returns their names
+static std::vector<std::string> writeFields(std::string & bytes, const std::vector<FieldCalculator> & fields,
+                                            const FieldFacts & facts)
+{
+    UByteArray item = toBytes(bytes);
+    std::vector<std::string> names;
+    for (size_t i = 0; i < fields.size(); i++) {
+        DerivedField field = { };
+        if (!fields[i](item, facts, field))
+            continue;
+        names.push_back(field.name);
+        writeField(item, field);
+        CHECK(storedValue(item, field) == field.value);
+    }
+    bytes = std::string(item.constData(), (size_t)item.size());
+    return names;
+}
+
+// A file of 16 GUID bytes 41h, type 2 and state F8h. All that is calculated is FFh
+static std::string fileOf(const UINT8 attributes, const std::string & body)
+{
+    return std::string(16, 'A') + "\xFF\xFF\x02" + std::string(1, (char)attributes) + "\xFF\xFF\xFF\xF8" + body;
+}
+
+TEST_CASE("The size of a section is calculated over all of it")
+{
+    std::string section = "\xEE\xEE\xEE\x19"
+                          "abcde";
+    const std::vector<std::string> names = writeFields(section, sectionFields(), factsOf(4, FFS_VERSION_2, 2));
+    CHECK(names == std::vector<std::string>(1, "Section size"));
+    CHECK(section
+          == std::string("\x09\x00\x00\x19"
+                         "abcde",
+                         9));
+}
+
+TEST_CASE("The size of a large section is calculated in its extended header, in version 3 only")
+{
+    const std::string large = "\xFF\xFF\xFF\x19\xEE\xEE\xEE\xEE"
+                              "abcde";
+    std::string version3 = large;
+    (void)writeFields(version3, sectionFields(), factsOf(8, FFS_VERSION_3, 2));
+    CHECK(version3
+          == std::string("\xFF\xFF\xFF\x19\x0D\x00\x00\x00"
+                         "abcde",
+                         13));
+    std::string version2 = large;
+    (void)writeFields(version2, sectionFields(), factsOf(4, FFS_VERSION_2, 2));
+    CHECK(version2
+          == std::string("\x0D\x00\x00\x19\xEE\xEE\xEE\xEE"
+                         "abcde",
+                         13));
+}
+
+// A GUIDed section with a CRC32 of EEEEEEEEh behind its header and the data from the offset given on
+static std::string crc32Section(const std::string & start, const UINT8 dataOffset, const std::string & data)
+{
+    const std::string guid(EFI_GUIDED_SECTION_CRC32.constData(), 16);
+    return start
+        + guid
+        + std::string(1, (char)dataOffset)
+        + std::string("\x00\x02\x00", 3)
+        + "\xEE\xEE\xEE\xEE"
+        + data;
+}
+
+TEST_CASE("The CRC32 of a GUIDed section is calculated over its data")
+{
+    // The CRC32 of the digits 1 to 9 is CBF43926h
+    std::string section = crc32Section(std::string("\x25\x00\x00\x02", 4), 0x1C, "123456789");
+    const std::vector<std::string> names = writeFields(section, sectionFields(), factsOf(0x1C, FFS_VERSION_2, 2));
+    REQUIRE(names.size() == 2);
+    CHECK(names[1] == "Section checksum");
+    CHECK(section.substr(0x18, 4) == "\x26\x39\xF4\xCB");
+    CHECK(section.substr(0x1C) == "123456789");
+
+    std::string large = crc32Section("\xFF\xFF\xFF\x02\xEE\xEE\xEE\xEE", 0x20, "123456789");
+    CHECK(writeFields(large, sectionFields(), factsOf(0x20, FFS_VERSION_3, 2)).size() == 2);
+    CHECK(large.substr(0x1C, 4) == "\x26\x39\xF4\xCB");
+}
+
+TEST_CASE("Only a CRC32 section with room for it has a CRC32 to calculate")
+{
+    std::string other = crc32Section(std::string("\x25\x00\x00\x02", 4), 0x1C, "123456789");
+    other[4] = '?';
+    CHECK(writeFields(other, sectionFields(), factsOf(0x1C, FFS_VERSION_2, 2)).size() == 1);
+    // The data starts where the CRC32 should be
+    std::string noRoom = crc32Section(std::string("\x25\x00\x00\x02", 4), 0x18, "123456789");
+    CHECK(writeFields(noRoom, sectionFields(), factsOf(0x18, FFS_VERSION_2, 2)).size() == 1);
+    // A raw section whose data looks like the GUID
+    std::string raw = crc32Section(std::string("\x25\x00\x00\x19", 4), 0x1C, "123456789");
+    CHECK(writeFields(raw, sectionFields(), factsOf(0x1C, FFS_VERSION_2, 2)).size() == 1);
+}
+
+TEST_CASE("The size and the checksums of a file are calculated in their order")
+{
+    // The data sums up to 6, and the header to 410h for the GUID, 2, 40h and 1Bh
+    std::string file = fileOf(FFS_ATTRIB_CHECKSUM, "\x01\x02\x03");
+    const std::vector<std::string> names = writeFields(file, fileFields(), factsOf(24, FFS_VERSION_2, 2));
+    REQUIRE(names.size() == 3);
+    CHECK(names[0] == "File size");
+    CHECK(names[1] == "File data checksum");
+    CHECK(names[2] == "File header checksum");
+    const std::string header = std::string(16, 'A') + std::string("\x93\xFA\x02\x40\x1B\x00\x00\xF8", 8);
+    CHECK(file == header + "\x01\x02\x03");
+}
+
+TEST_CASE("The data checksum of a file that isn't summed is the fixed one of its revision")
+{
+    std::string revision1 = fileOf(0, "\x01\x02\x03");
+    std::string revision2 = revision1;
+    (void)writeFields(revision1, fileFields(), factsOf(24, FFS_VERSION_2, 1));
+    CHECK(revision1.substr(16, 2) == "\xD3\x5A");
+    (void)writeFields(revision2, fileFields(), factsOf(24, FFS_VERSION_2, 2));
+    CHECK(revision2.substr(16, 2) == "\xD3\xAA");
+}
+
+TEST_CASE("An empty file keeps its data checksum")
+{
+    const UINT8 attributes[] = { 0, FFS_ATTRIB_CHECKSUM };
+    for (size_t i = 0; i < 2; i++) {
+        std::string file = fileOf(attributes[i], "");
+        file[17] = 0x12;
+        CAPTURE(i);
+        CHECK(writeFields(file, fileFields(), factsOf(24, FFS_VERSION_2, 2)).size() == 2);
+        CHECK(file[17] == 0x12);
+    }
+}
+
+TEST_CASE("The tail of a file is the inverse of its two checksums, in revision 1 only")
+{
+    // 410h, 2, 1 and 1Dh in the header. The tail isn't part of the data the checksum is over
+    std::string file = fileOf(FFS_ATTRIB_TAIL_PRESENT, "\x01\x02\x03\xEE\xEE");
+    FieldFacts facts = factsOf(24, FFS_VERSION_2, 1);
+    facts.tailSize = 2;
+    const std::vector<std::string> names = writeFields(file, fileFields(), facts);
+    REQUIRE(names.size() == 4);
+    CHECK(names[3] == "File tail");
+    CHECK(file.substr(16, 2) == "\xD0\x5A");
+    CHECK(file.substr(24) == "\x01\x02\x03\x2F\xA5");
+
+    std::string summed = fileOf(FFS_ATTRIB_TAIL_PRESENT | FFS_ATTRIB_CHECKSUM, "\x01\x02\x03\xEE\xEE");
+    (void)writeFields(summed, fileFields(), facts);
+    CHECK(summed.substr(16, 2) == "\x90\xFA");
+    CHECK(summed.substr(24) == "\x01\x02\x03\x6F\x05");
+}
+
+TEST_CASE("The size of a large file is calculated behind its header, in the width of its version")
+{
+    // Version 3 has 8 bytes there, and the header checksum covers them: 410h, 2, 1, 2FDh and 23h
+    std::string version3 = fileOf(FFS_ATTRIB_LARGE_FILE, std::string(8, '\xEE') + "\x01\x02\x03");
+    const std::vector<std::string> names = writeFields(version3, fileFields(), factsOf(32, FFS_VERSION_3, 2));
+    CHECK(names.size() == 3);
+    CHECK(version3.substr(16, 8) == "\xCD\xAA\x02\x01\xFF\xFF\xFF\xF8");
+    CHECK(version3.substr(24) == std::string("\x23\x00\x00\x00\x00\x00\x00\x00\x01\x02\x03", 11));
+
+    // The one of Lenovo in version 2 has 4: 410h, 2, 1, 2FDh and 1Fh
+    std::string lenovo = fileOf(FFS_ATTRIB_LARGE_FILE, std::string(4, '\xEE') + "\x01\x02\x03");
+    (void)writeFields(lenovo, fileFields(), factsOf(28, FFS_VERSION_2, 2));
+    CHECK(lenovo.substr(16, 8) == "\xD1\xAA\x02\x01\xFF\xFF\xFF\xF8");
+    CHECK(lenovo.substr(24) == std::string("\x1F\x00\x00\x00\x01\x02\x03", 7));
+}
+
+TEST_CASE("A file known to state a size that is too small keeps it")
+{
+    // A Phoenix hash file with the size of its table, one entry of a SHA-256 hash
+    std::string table(12 + 40, 'h');
+    put(table, 0, PHOENIX_HASH_FILE_SIGNATURE, 8);
+    put(table, 8, 1, 4);
+    std::string hashFile = fileOf(0, table);
+    hashFile.replace(0, 16, PHOENIX_HASH_FILE_GUID.constData(), 16);
+    put(hashFile, 20, table.size(), 3);
+    const std::string stated = hashFile.substr(20, 3);
+    CHECK(writeFields(hashFile, fileFields(), factsOf(24, FFS_VERSION_2, 2)).size() == 2);
+    CHECK(hashFile.substr(20, 3) == stated);
+    // With any other size it is wrong
+    put(hashFile, 20, table.size() + 1, 3);
+    CHECK(writeFields(hashFile, fileFields(), factsOf(24, FFS_VERSION_2, 2)).size() == 3);
+    CHECK(hashFile.substr(20, 3) == std::string("\x4C\x00\x00", 3));
+
+    // A file with an encrypted volume of one block, whose signature is two integers of one byte
+    std::string encrypted(16 + 16 + ENCRYPTED_DATA_SIGNATURE_SIZE, '\0');
+    put(encrypted, 0, ENCRYPTED_DATA_SIGNATURE, 4);
+    put(encrypted, 4, encrypted.size(), 4);
+    encrypted.replace(32, 8, "\x30\x06\x02\x01r\x02\x01s");
+    std::string file = fileOf(0, encrypted);
+    put(file, 20, 0x40, 3);
+    CHECK(writeFields(file, fileFields(), factsOf(24, FFS_VERSION_2, 2)).size() == 2);
+    CHECK(file.substr(20, 3) == std::string("\x40\x00\x00", 3));
+    // A size that is too large is wrong
+    put(file, 20, 0x400, 3);
+    CHECK(writeFields(file, fileFields(), factsOf(24, FFS_VERSION_2, 2)).size() == 3);
+    CHECK(file.substr(20, 3) == std::string("\x80\x00\x00", 3));
+}
+
+// A volume of 48h bytes of header and the digits 1 to 9. All that can be calculated is EEh
+static std::string volumeOf(const UINT64 length)
+{
+    std::string volume = std::string(8, '\0') + std::string(8, '\xEE') + std::string(16, 'G');
+    volume += std::string(8, '\0') + "_FVH" + std::string(0x1C, '\0') + "123456789";
+    put(volume, 0x20, length, 8);
+    put(volume, 0x2C, 0x0004FEFF, 4);
+    put(volume, 0x30, 0x48, 2);
+    put(volume, 0x32, 0xEEEE, 2);
+    volume[0x37] = 2;
+    put(volume, 0x38, 1, 4);
+    put(volume, 0x3C, 0x51, 4);
+    return volume;
+}
+
+TEST_CASE("The length and the checksum of a volume are calculated, whatever its file system is")
+{
+    std::string volume = volumeOf(0x1000);
+    std::string expected = volumeOf(0x51);
+    put(expected, 0x32, 0x796D, 2);
+    const std::vector<std::string> names = writeFields(volume, volumeFields(), factsOf(0x48, 0, 2));
+    REQUIRE(names.size() == 2);
+    CHECK(names[0] == "Volume length");
+    CHECK(names[1] == "Volume header checksum");
+    CHECK(volume == expected);
+}
+
+TEST_CASE("A volume that is cut short keeps its length")
+{
+    std::string volume = volumeOf(0x1000);
+    std::string expected = volume;
+    put(expected, 0x32, 0x69BE, 2);
+    FieldFacts facts = factsOf(0x48, FFS_VERSION_2, 2);
+    facts.isCutVolume = true;
+    CHECK(writeFields(volume, volumeFields(), facts).size() == 1);
+    CHECK(volume == expected);
+}
+
+TEST_CASE("The used space and the CRC32 of a volume that has them come before its header checksum")
+{
+    // The CRC32 of the digits 1 to 9 is CBF43926h
+    std::string volume = volumeOf(0x51);
+    std::string expected = volume;
+    put(expected, 8, 0xCBF43926, 4);
+    put(expected, 12, 0x4D, 4);
+    put(expected, 0x32, 0x2FBE, 2);
+    FieldFacts facts = factsOf(0x48, FFS_VERSION_2, 2);
+    facts.hasAppleCrc32 = true;
+    facts.hasUsedSpace = true;
+    facts.usedSpace = 0x4D;
+    const std::vector<std::string> names = writeFields(volume, volumeFields(), facts);
+    REQUIRE(names.size() == 4);
+    CHECK(names[1] == "Volume used space");
+    CHECK(names[2] == "Volume CRC32");
+    CHECK(volume == expected);
+}
+
+TEST_CASE("A volume whose header can't be summed has no checksums to calculate")
+{
+    const UINT16 headerLengths[] = { 0x49, 0x36, 0x52 };
+    for (size_t i = 0; i < sizeof(headerLengths) / sizeof(headerLengths[0]); i++) {
+        std::string volume = volumeOf(0x51);
+        put(volume, 0x30, headerLengths[i], 2);
+        FieldFacts facts = factsOf(0x48, FFS_VERSION_2, 2);
+        facts.hasAppleCrc32 = true;
+        CAPTURE(i);
+        CHECK(writeFields(volume, volumeFields(), facts).size() == 1);
+    }
+}
+
+TEST_CASE("Bytes too short for a header have no fields to calculate")
+{
+    const std::string starts[] = { "", "\xFF\xFF\xFF", "\xFF\xFF\xFF\x02\xEE\xEE" };
+    for (size_t i = 0; i < sizeof(starts) / sizeof(starts[0]); i++) {
+        CAPTURE(i);
+        std::string bytes = starts[i];
+        FieldFacts facts = factsOf(32, FFS_VERSION_3, 1);
+        facts.tailSize = 2;
+        facts.hasAppleCrc32 = true;
+        facts.hasUsedSpace = true;
+        CHECK(writeFields(bytes, sectionFields(), facts).empty());
+        CHECK(writeFields(bytes, fileFields(), facts).empty());
+        CHECK(writeFields(bytes, volumeFields(), facts).empty());
+        CHECK(bytes == starts[i]);
+    }
+}
+
+}
