@@ -12,14 +12,16 @@
  Parses one image and writes a deterministic text dump of everything FfsParser produces.
  Usage: uefitool_snapshot [--brute-force] [--bf-work] [--find-mode] [--guids guids.csv]
                           [--keys leakedkeys.pem] [--unpacked DIR] [--modeltest FILE] [--build-log FILE]
-                          [--replace-log FILE] [--rebuild] [-o output.txt] image
+                          [--replace-log FILE] [--rebuild] [--replace-body PATH FILE]
+                          [--replace-item PATH FILE] [-o output.txt] image
  -o - writes to stdout, as no -o does. --bf-work writes the most work each brute-force detector did in one
  leaf to stderr, in hundredths of the leaf's size. --find-mode parses only UEFI PI and what leads to it, as
  UEFIFind does without its "deep" word. --modeltest, in Qt builds with Qt Test, also writes what
  uefitool_modeltest would of the same parse, so a corpus check parses each image once. --build-log also builds
  the image anew from its tree and writes what isn't as it was. --rebuild writes that in place of the snapshot.
  --replace-log changes one byte in an item of each kind, parses the result and puts the bytes back, and writes
- what each step changed.
+ what each step changed. --replace-body and --replace-item give one item other bytes, as 0.3.1 in the snapshot,
+ and write the changed image to the output, with the log of the build and the effects on stdout.
  */
 
 #include <algorithm>
@@ -791,6 +793,9 @@ int main(int argc, char* argv[])
     std::string imagePath, outPath, guidsPath, unpackedPath, modelTestPath;
     std::string buildLogPath;
     std::string replaceLogPath;
+    std::string replacedItem;
+    std::string replacementPath;
+    bool replacesBody = false;
 #ifdef UEFITOOL_LEAKED_KEYS
     std::string keysPath = UEFITOOL_LEAKED_KEYS;
 #else
@@ -822,6 +827,12 @@ int main(int argc, char* argv[])
             i++;
             replaceLogPath = argv[i];
         }
+        else if ((!strcmp(argv[i], "--replace-body") || !strcmp(argv[i], "--replace-item")) && i + 2 < argc) {
+            replacesBody = !strcmp(argv[i], "--replace-body");
+            replacedItem = argv[i + 1];
+            replacementPath = argv[i + 2];
+            i += 2;
+        }
         else if (!strcmp(argv[i], "--rebuild"))
             rebuild = true;
 #ifdef UEFITOOL_SNAPSHOT_MODELTEST
@@ -839,6 +850,7 @@ int main(int argc, char* argv[])
         std::cerr
             << "Usage: uefitool_snapshot [--brute-force] [--bf-work] [--find-mode] [--guids guids.csv] "
                "[--keys leakedkeys.pem] [--unpacked DIR] [--build-log FILE] [--replace-log FILE] [--rebuild] "
+               "[--replace-body PATH FILE] [--replace-item PATH FILE] "
 #ifdef UEFITOOL_SNAPSHOT_MODELTEST
                "[--modeltest FILE] "
 #endif
@@ -893,9 +905,17 @@ int main(int argc, char* argv[])
     if (!buildLogPath.empty() && !writeFile(buildLogPath, buildLog))
         return 2;
 
+    const std::vector<Message> messages = parser.getMessages();
+    const ParsedImage parsed = { image, model, messages };
+    if (!replacedItem.empty()) {
+        UByteArray bytes;
+        UByteArray changed;
+        if (!readFile(replacementPath, bytes)
+            || !replaceItem(std::cout, parsed, options, replacedItem, bytes, replacesBody, changed))
+            return 2;
+        return writeFile(outPath, std::string(changed.constData(), (size_t)changed.size())) ? 0 : 2;
+    }
     if (!replaceLogPath.empty()) {
-        const std::vector<Message> messages = parser.getMessages();
-        const ParsedImage parsed = { image, model, messages };
         std::ostringstream log;
         dumpReplacements(log, parsed, options);
         if (!writeFile(replaceLogPath, log.str()))

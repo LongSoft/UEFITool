@@ -27,4 +27,9 @@
 // volume of each kind by its own bytes, where only wrong fields may change
 void dumpReplacements(std::ostream & out, const ParsedImage & image, const ParseOptions & options);
 
+// Replaces the item with the given rows from the top, such as 0.3.1, or only its body. Writes the log of the build
+// and the effects of the change. Returns false when that can't be done, and says why
+bool replaceItem(std::ostream & out, const ParsedImage & image, const ParseOptions & options,
+                 const std::string & itemPath, const UByteArray & bytes, const bool isBody, UByteArray & result);
+
 #endif // REPLACELOG_H

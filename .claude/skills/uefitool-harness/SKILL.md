@@ -95,6 +95,7 @@ Any violation is a parser bug, never a baseline to record. Fix the parser.
    - "Invalid" on an undamaged vendor image puts the parser under suspicion first, not the image.
    - After a change of the builder, or of a size or checksum of volumes, files or sections: `harness.py
      rebuild-check` and `harness.py replace-check` (`references/reviewing.md`, The build log and Replaced items).
+     After a change of how the builder replaces items, also `harness.py boot-test`.
 6. **Record what you meant:** `harness.py record --from-check`, which takes every set and backend the last check
    changed images in.
 7. **Run the suites:** `harness.py ctest`.

@@ -23,6 +23,9 @@ qmake on PATH, and Homebrew's qt@5. The fuzz build uses CC and CXX, Homebrew's L
                                            every image and put it back; fails when other bytes change than
                                            that and the fields over it, the parser calls such a field wrong,
                                            or a hash breaks that the builder doesn't name
+  boot-test [--only KIND]                  change items of the firmware that comes with QEMU, and boot it: an
+                                           AArch64 and an x86-64 machine have to reach the shell. Skips a
+                                           machine that isn't installed
   changes WORKDIR [--expect 'REGEX=>REPL']... [--added RX]... [--removed RX]... [--against B]
                                            summarise one check work dir; with --expect, check that every
                                            changed line pair is equal once the rules are applied to both lines;
@@ -119,7 +122,7 @@ from concurrent.futures import ThreadPoolExecutor
 # no bytecode cache is left in the skill's folder
 sys.dont_write_bytecode = True
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-import buildstate, commits, coverage, distill, info_audit, lint, passes  # noqa: E402
+import boottest, buildstate, commits, coverage, distill, info_audit, lint, passes  # noqa: E402
 import rebuildcheck, replacecheck, shape, snapread, steps  # noqa: E402
 
 HOME = os.path.expanduser('~')
@@ -655,6 +658,13 @@ def cmd_replace_check(a):
     """Changes one byte in an item of each kind in every image, and puts it back. Only the fields over a change may
     follow it, the parser has to find them right, and every hash that breaks has to be one the builder names"""
     explain_logs(a, '--replace-log', replacecheck.unexplained)
+
+
+def cmd_boot_test(a):
+    """Boots firmware images the builder changed, as only a machine shows that they still work"""
+    require_current([], a.as_built, [a.only])
+    if not boottest.run(os.path.join(BUILDS, a.only, 'uefitool_snapshot')):
+        sys.exit(1)
 
 
 def snapshot_tool_at(source, jobs):
@@ -2423,6 +2433,9 @@ def main():
         s.add_argument('--work', default=os.path.join(BUILDS, folder))
         s.add_argument('--jobs', type=int, default=6); s.add_argument('--show', type=int, default=20)
         s.add_argument('--as-built', action='store_true')
+    s = sub.add_parser('boot-test')
+    s.add_argument('--only', default='plain', choices=('plain', 'qt', 'san', 'lebytes'), help='the build to run')
+    s.add_argument('--as-built', action='store_true')
     s = sub.add_parser('snapshot-at'); s.add_argument('source'); s.add_argument('names', nargs='*')
     s.add_argument('--set', default='corpus', choices=sorted(SETS)); s.add_argument('--filter')
     s.add_argument('--work', default=os.path.join(BUILDS, 'check-work'))

@@ -16,7 +16,9 @@
 
 #include <algorithm>
 #include <cstddef>
+#include <cstdlib>
 #include <map>
+#include <sstream>
 #include <string>
 #include <utility>
 #include <vector>
@@ -356,4 +358,40 @@ void dumpReplacements(std::ostream & out, const ParsedImage & image, const Parse
     out << "## own\n";
     dumpOwnBytes(out, image, withFields);
     out << "## result\ndone\n";
+}
+
+static UModelIndex itemAt(const TreeModel & model, const std::string & itemPath)
+{
+    std::istringstream rows(itemPath);
+    std::string row;
+    UModelIndex index;
+    while (std::getline(rows, row, '.')) {
+        const int number = std::atoi(row.c_str());
+        if (number < 0 || number >= model.rowCount(index))
+            return UModelIndex();
+        index = model.index(number, 0, index);
+    }
+    return index;
+}
+
+bool replaceItem(std::ostream & out, const ParsedImage & image, const ParseOptions & options,
+                 const std::string & itemPath, const UByteArray & bytes, const bool isBody, UByteArray & result)
+{
+    const ItemReplacement change = { itemAt(image.model, itemPath), bytes, isBody };
+    FfsBuilder builder(&image.model);
+    const ReplaceResult replaced =
+        builder.replace(image.model.index(0, 0), std::vector<ItemReplacement>(1, change), result);
+    dumpError(out, "replace", replaced);
+    if (replaced.error != ReplaceErrors::None)
+        return false;
+    const std::vector<BuildLogEntry> log = builder.log();
+    for (size_t i = 0; i < log.size(); i++)
+        out << buildLogLine(log[i]);
+    TreeModel changedModel;
+    FfsParser changedParser(&changedModel);
+    (void)parseImage(changedParser, options, result);
+    const std::vector<Message> messages = changedParser.getMessages();
+    const ParsedImage changed = { result, changedModel, messages };
+    dumpEffects(out, image, changed);
+    return true;
 }
