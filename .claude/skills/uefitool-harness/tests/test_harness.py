@@ -560,6 +560,37 @@ class Narrowed(unittest.TestCase):
                 harness.chosen_names('corpus,crafted', names, regex)
 
 
+class GuiProbe(unittest.TestCase):
+    COMPILE = ('/usr/bin/c++ -DQT_CORE_LIB -I/r/UEFITool -o UEFITool/CMakeFiles/UEFITool.dir/uefitool_main.cpp.o '
+               '-c /r/UEFITool/uefitool_main.cpp')
+    LINK = (': && /usr/bin/c++ -O2 UEFITool/CMakeFiles/UEFITool.dir/uefitool_main.cpp.o '
+            'UEFITool/CMakeFiles/UEFITool.dir/uefitool.cpp.o -o UEFITool/UEFITool common/libuefitool_c.a && :')
+
+    def test_the_probe_takes_the_place_of_the_main_source_and_nothing_else_changes(self):
+        built, linked = harness.probe_commands(self.COMPILE, self.LINK, '/s/gui_probe.cpp', '/b/probe')
+        self.assertEqual(built, ['/usr/bin/c++', '-DQT_CORE_LIB', '-I/r/UEFITool', '-o', '/b/probe.o', '-c',
+                                 '/s/gui_probe.cpp'])
+        self.assertEqual(linked, ['/usr/bin/c++', '-O2', '/b/probe.o',
+                                  'UEFITool/CMakeFiles/UEFITool.dir/uefitool.cpp.o', '-o', '/b/probe',
+                                  'common/libuefitool_c.a'])
+
+    def test_a_build_without_the_main_source_is_refused(self):
+        with self.assertRaises(SystemExit):
+            harness.probe_commands(self.COMPILE, ': && cc a.o -o b && :', '/s/gui_probe.cpp', '/b/probe')
+
+    def test_a_probe_that_ended_early_or_found_something_fails(self):
+        good = ('PROBE image 1 a.bin: [*Parser]\n'
+                'PROBE   table t: 3 rows, too narrow: none, empty: none\nPROBE done\n')
+        self.assertEqual(harness.probe_faults(good, 0), [])
+        early = good.replace('PROBE done\n', '')
+        self.assertEqual(harness.probe_faults(early, 0), ['it ended before it was done'])
+        self.assertEqual(harness.probe_faults(good, -11), ['it ended with exit code -11'])
+        bad = good.replace('narrow: none', 'narrow: Name')
+        bad = bad.replace('PROBE done', 'PROBE shortcut Ctrl+C is shared: a, b\nPROBE done')
+        self.assertEqual(harness.probe_faults(bad, 0), ['table t: 3 rows, too narrow: Name, empty: none',
+                                                        'shortcut Ctrl+C is shared: a, b'])
+
+
 class FailedTests(unittest.TestCase):
     OUTPUT = ('=====\n../tests/a_tests.cpp:10:\nTEST SUITE: Files\nTEST CASE:  A file is read\n\n'
               '../tests/a_tests.cpp:12: ERROR: CHECK( 1 == 2 ) is NOT correct!\n\n'

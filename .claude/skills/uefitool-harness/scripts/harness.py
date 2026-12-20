@@ -79,6 +79,10 @@ qmake on PATH, and Homebrew's qt@5. The fuzz build uses CC and CXX, Homebrew's L
                                            snapread.py)
   find-bytes HEX... [--sets S,S] [--reversed]   the image offsets of byte patterns, also reversed, and the
                                            items holding them
+  gui-probe IMAGE... [--do ACTION]... [--menus] [--out DIR] [--keep-settings]
+                                           opens images in the GUI without a screen, the first as one of the
+                                           command line: tabs, gray docks, cut and empty columns, shared
+                                           shortcuts, what actions do, the menus of each item type, pictures
   hunks   FILE                             list FILE's unstaged hunks, cut at every unchanged line (-U0)
   stage   FILE [N...] [--func RX] [--text RX] [--not-text RX] [--count N] [--from PATH]
                                            stage chosen -U0 hunks into the index (or PATH's content as FILE)
@@ -1684,6 +1688,67 @@ def cmd_gui(a):
     print('UEFITool started, process %d, log %s' % (p.pid, log))
 
 
+MAIN_SOURCE = 'uefitool_main.cpp'
+
+
+def probe_commands(compile_command, link_command, source, target):
+    """The commands that compile and link the root build's GUI with the probe in place of its main source, from
+    the commands of that build. Its objects are taken as they are, so it can't mix two states of the sources"""
+    built = [target + '.o' if w.endswith(MAIN_SOURCE + '.o') else source if w.endswith('/' + MAIN_SOURCE) else w
+             for w in shlex.split(compile_command)]
+    # Ninja wraps the command in others that do nothing: ": && c++ ... && :"
+    link = next((part for part in link_command.split(' && ') if MAIN_SOURCE + '.o' in part), None)
+    if not link:
+        sys.exit('the root build links no %s; build it with Ninja' % MAIN_SOURCE)
+    words = shlex.split(link)
+    linked = [target + '.o' if w.endswith(MAIN_SOURCE + '.o') else w for w in words]
+    linked[words.index('-o') + 1] = target
+    return built, linked
+
+
+def probe_faults(output, code):
+    """What is wrong in the window by the probe's own lines. No filter on its output may hide that it crashed"""
+    lines = [l[6:].strip() for l in output.splitlines() if l.startswith('PROBE ')]
+    faults = [l for l in lines if 'is shared: ' in l or ('too narrow: ' in l and 'too narrow: none' not in l)]
+    if code:
+        faults.append('it ended with exit code %d' % code)
+    elif lines[-1:] != ['done']:
+        faults.append('it ended before it was done')
+    return faults
+
+
+def cmd_gui_probe(a):
+    """Opens images in the window without a screen: the tabs, the gray docks, the widths of the tables, what
+    actions and menus do, and pictures of it all. No setting of the user's own UEFITool is read or changed"""
+    require_current([], a.as_built, ['root'])
+    root, out = os.path.join(BUILDS, 'root'), os.path.abspath(a.out)
+    with open(os.path.join(root, 'compile_commands.json')) as f:
+        commands = [c['command'] for c in json.load(f) if c['file'].endswith('/UEFITool/' + MAIN_SOURCE)]
+    links = run(['ninja', '-C', root, '-t', 'commands', 'UEFITool']).stdout.strip().splitlines()
+    target = os.path.join(BUILDS, 'gui-probe')
+    source = os.path.join(os.path.dirname(os.path.abspath(__file__)), 'gui_probe.cpp')
+    for command in probe_commands((commands or [''])[0], (links or [''])[-1], source, target):
+        r = run(command, cwd=root)
+        if r.returncode:
+            sys.exit('the probe doesn\'t build:\n' + (r.stdout + r.stderr)[-3000:])
+    if not a.keep_settings:
+        shutil.rmtree(os.path.join(out, 'settings'), ignore_errors=True)
+    os.makedirs(out, exist_ok=True)
+    options = (['--menus'] if a.menus else []) + [x for name in a.do for x in ('--do', name)]
+    env = dict(os.environ, QT_QPA_PLATFORM='offscreen')
+    try:
+        r = run([target, out] + options + [os.path.abspath(i) for i in a.images], env=env, timeout=a.timeout)
+    except subprocess.TimeoutExpired:
+        sys.exit('the probe was still running after %d seconds: a dialog may be open' % a.timeout)
+    print('\n'.join(l[6:] for l in r.stderr.splitlines() if l.startswith('PROBE ')))
+    faults = probe_faults(r.stderr, r.returncode)
+    for fault in faults:
+        print('look at: ' + fault)
+    print('pictures in %s: look at them, cut texts and empty boxes show only there' % out)
+    if faults:
+        sys.exit(1)
+
+
 def cmd_hunks(a):
     for i, h in enumerate(commits.file_hunks(REPO, a.file), 1):
         print('%3d  %s' % (i, commits.describe(h)))
@@ -2389,6 +2454,13 @@ def main():
     s.add_argument('--as-built', action='store_true', help='run the tests as built, without building first')
     s.add_argument('args', nargs='*', help='doctest options, such as -tc="name*"')
     s = sub.add_parser('gui'); s.add_argument('images', nargs='*'); s.add_argument('--log')
+    s = sub.add_parser('gui-probe'); s.add_argument('images', nargs='+')
+    s.add_argument('--do', action='append', default=[], metavar='ACTION', help='trigger it, by object name')
+    s.add_argument('--menus', action='store_true', help='the entries of the menus for an item of each type')
+    s.add_argument('--out', default=os.path.join(BUILDS, 'gui-probe-out'), help='folder for pictures and settings')
+    s.add_argument('--keep-settings', action='store_true', help='start with the settings of the last run')
+    s.add_argument('--timeout', type=int, default=300)
+    s.add_argument('--as-built', action='store_true', help='also with a build of other sources')
     s = sub.add_parser('hunks'); s.add_argument('file')
     s = sub.add_parser('stage'); s.add_argument('file'); s.add_argument('numbers', nargs='*', type=int)
     s.add_argument('--func'); s.add_argument('--text'); s.add_argument('--not-text')
