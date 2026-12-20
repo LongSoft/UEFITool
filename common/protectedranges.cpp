@@ -30,6 +30,7 @@
 #include "formats/intel/intel_pfr.h"
 #include "formats/phoenix/phoenix_hash_file.h"
 #include "formats/uefi/uefi_file.h"
+#include "iteminfo.h"
 #include "messages.h"
 #include "records.h"
 #include "types.h"
@@ -453,6 +454,7 @@ typedef std::vector<std::pair<UINT32, UINT32>> ImagePlaces;
 // Bytes that a hash or signature covers
 struct CoveredRange {
     std::pair<UINT64, UINT64> bytes;
+    UINT8 mechanism;
     UINT8 result;
     bool isSigned;          // By the mechanism itself, or because the hash lies in signed bytes
     bool isByHeaderCopy;    // By a copy of AMI's capsule header in the image
@@ -487,6 +489,7 @@ static void collectCoveredRanges(const TreeModel* model, const UModelIndex & ind
             continue;
         ImagePlaces places(1, std::make_pair((UINT32)record.offset, (UINT32)record.size));
         CoveredRange range = { };
+        range.mechanism = record.mechanism;
         range.result = record.result;
         range.isSigned = isSignatureMechanism(record.mechanism);
         range.isByHeaderCopy = model->type(index) == Types::AptioCapsuleHeader;
@@ -801,6 +804,83 @@ static ByteRanges uncoveredBytes(const ParserContext & context, const UModelInde
     const UINT64 start = context.model->base(root);
     const UINT64 end = start + context.model->fullSize(root);
     return without(ByteRanges(1, std::make_pair(start, end)), joined(covered));
+}
+
+// The volumes with executables that hashes or signatures cover, by what protects those hashes
+struct ProtectedVolumes {
+    UINT32 isSigned;
+    UINT32 hasUnknownSignature; // The table with the hash has a signature that can't be verified
+    UINT32 isHashed;
+    UModelIndex firstHashed;
+};
+
+static ProtectedVolumes countProtectedVolumes(ParserContext & context, const UModelIndex & root)
+{
+    const TreeModel* model = context.model;
+    std::vector<CoveredRange> ranges;
+    collectCoveredRanges(model, root, ranges);
+    ByteRanges unknown;
+    for (size_t i = 0; i < ranges.size(); i++) {
+        if (ranges[i].mechanism == IntegrityMechanisms::LenovoTcpaBlock)
+            unknown.push_back(ranges[i].bytes);
+    }
+    unknown = joined(unknown);
+
+    ProtectedVolumes result = { };
+    const std::vector<VolumeWithExecutables> volumes = volumesWithExecutables(context);
+    for (size_t i = 0; i < volumes.size(); i++) {
+        const UModelIndex & volume = volumes[i].volume;
+        if (model->coverage(volume) == ItemCoverage::None
+            || model->coverageResult(volume) != IntegrityResults::Valid)
+            continue;
+        if (model->coverageKind(volume) == CoverageKinds::Signature) {
+            result.isSigned += 1;
+        }
+        else if (coverageOf(model->imageRanges(volume), unknown) != ItemCoverage::None) {
+            result.hasUnknownSignature += 1;
+        }
+        else {
+            if (result.isHashed == 0)
+                result.firstHashed = volume;
+            result.isHashed += 1;
+        }
+    }
+    return result;
+}
+
+static UString volumesText(const UINT32 count)
+{
+    return count == 1 ? UString("1 volume with executables") : usprintf("%u volumes with executables", count);
+}
+
+void reportUnsignedHashes(ParserContext & context, const UModelIndex & root)
+{
+    if (!context.nonPiParsing)
+        return;
+    const ProtectedVolumes volumes = countProtectedVolumes(context, root);
+    ItemInfo info;
+    if (volumes.isSigned != 0)
+        info.text("Protected by a signature", volumesText(volumes.isSigned));
+    if (volumes.hasUnknownSignature != 0)
+        info.text("Protected by hashes with an unverified signature", volumesText(volumes.hasUnknownSignature));
+    if (volumes.isHashed != 0 && volumes.isSigned != 0)
+        info.text("Protected only by hashes that no known signature covers", volumesText(volumes.isHashed));
+    else if (volumes.isHashed != 0)
+        info.text("Protected by hashes in an image without known signatures", volumesText(volumes.isHashed));
+    if (!info.toString().isEmpty())
+        context.securityInfo = UString("Root of trust\n") + info.toString() + UString("\n") + context.securityInfo;
+    // Without any signature over executables, the image can be a part of one, or have a kind that isn't known
+    if (volumes.isHashed == 0 || volumes.isSigned == 0)
+        return;
+    const char* const verb = volumes.isHashed == 1 ? " is" : " are";
+    const char* const place = volumes.isHashed == 1 ? ", at base " : ", the first at base ";
+    context.msgWarning(ImageMessages::HashesNotSigned,
+                       volumesText(volumes.isHashed)
+                           + UString(verb)
+                           + UString(" protected only by hashes that no known signature covers")
+                           + UString(place)
+                           + usprintf("%Xh", context.model->base(volumes.firstHashed)),
+                       volumes.firstHashed);
 }
 
 // Files with default values have the same entries as a store, but the firmware only reads them

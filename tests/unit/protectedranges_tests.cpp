@@ -702,6 +702,67 @@ TEST_CASE("A hash without a record covers the room for another executable too")
     CHECK(test.context.messageCount() == before);
 }
 
+TEST_CASE("Volumes that only hashes protect are reported when signatures protect others")
+{
+    const std::string title = "Root of trust\n";
+    const struct {
+        std::string name;
+        UINT32 signedSize; // From the start of the image on, 0 without a signature
+        UINT8 mechanism;   // Of the table with the hash of the second volume
+        std::string info;
+        bool isReported;
+    } cases[] = {
+        { "a hash in unsigned bytes", 0x200, IntegrityMechanisms::DellRanges,
+          "Protected by a signature: 1 volume with executables\n"
+          "Protected only by hashes that no known signature covers: 1 volume with executables\n",
+          true },
+        { "a hash in signed bytes", 0x300, IntegrityMechanisms::DellRanges,
+          "Protected by a signature: 2 volumes with executables\n", false },
+        { "a table with a signature of its own", 0x200, IntegrityMechanisms::LenovoTcpaBlock,
+          "Protected by a signature: 1 volume with executables\n"
+          "Protected by hashes with an unverified signature: 1 volume with executables\n",
+          false },
+        { "no signature", 0, IntegrityMechanisms::DellRanges,
+          "Protected by hashes in an image without known signatures: 1 volume with executables\n", false },
+    };
+    for (size_t i = 0; i < sizeof(cases) / sizeof(cases[0]); i++) {
+        CAPTURE(cases[i].name);
+        TreeModel model;
+        ParserContext context(&model);
+        const UModelIndex image = add(model, 0, 0x400, UModelIndex(), Types::Image);
+        const UModelIndex first = add(model, 0, 0x200, image, Types::Volume);
+        const UModelIndex table = add(model, 0x200, 0x100, image);
+        const UModelIndex second = add(model, 0x300, 0x100, image, Types::Volume);
+        const UModelIndex volumes[] = { first, second };
+        for (int j = 0; j < 2; j++) {
+            const UModelIndex driver =
+                model.addItem(0, Types::File, EFI_FV_FILETYPE_DRIVER, UString("file"), UString(), UString(),
+                              UByteArray(), UByteArray(0x80, '\x5A'), UByteArray(), Fixed, volumes[j]);
+            context.verifyLater(ItemLists::EfiExecutables, add(model, 0, 0x40, driver, Types::Section));
+        }
+        if (cases[i].signedSize != 0)
+            cover(model, image, 0, cases[i].signedSize, IntegrityResults::Valid,
+                  IntegrityMechanisms::AcmSignature);
+        cover(model, table, 0x300, 0x100, IntegrityResults::Valid, cases[i].mechanism);
+        findCoveredItems(&model, image);
+        const size_t before = context.messageCount();
+        context.securityInfo = UString("Other texts\n");
+        reportUnsignedHashes(context, image);
+        CHECK(str(context.securityInfo) == title + cases[i].info + "\nOther texts\n");
+        const std::vector<Message> messages = context.getMessages();
+        const size_t count = cases[i].isReported ? 1 : 0;
+        REQUIRE(messages.size() - before == count);
+        if (!cases[i].isReported)
+            continue;
+        CHECK(messages.back().level == MessageLevels::Warning);
+        CHECK(messages.back().number == ImageMessages::HashesNotSigned);
+        CHECK(messages.back().index == second);
+        CHECK(str(messages.back().text)
+              == "1 volume with executables is protected only by hashes that no known signature covers, "
+                 "at base 300h");
+    }
+}
+
 TEST_CASE("Executables next to a variable store are reported, also in an image without hashes")
 {
     const struct {

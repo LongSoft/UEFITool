@@ -119,6 +119,7 @@ enum ImageMessage {
     ExecutablesNextToVariables = MessageFormats::Image + 11,
     OtherVolumesNotCovered = MessageFormats::Image + 12,
     ResumeModules = MessageFormats::Image + 13,
+    HashesNotSigned = MessageFormats::Image + 14,
 };
 }
 

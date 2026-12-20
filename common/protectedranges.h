@@ -68,6 +68,8 @@ void findCoveredItems(TreeModel* model, const UModelIndex & root);
 // places in covered volumes where an executable could be added. The other volumes that have such a place get one
 // message for all of them. Needs the results of findCoveredItems
 void reportUncoveredVolumes(ParserContext & context, const UModelIndex & root);
+// Tells whether signatures protect the hashes of the volumes with executables, and warns if they don't
+void reportUnsignedHashes(ParserContext & context, const UModelIndex & root);
 // Warns about the volumes that hold executables next to a variable store
 void reportWritableExecutables(ParserContext & context);
 
