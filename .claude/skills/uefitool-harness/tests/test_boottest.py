@@ -17,14 +17,26 @@ ITEM = {'path': '0.1', 'base': 4, 'header': 2, 'body': 40, 'tail': 0}
 
 class NewBytes(unittest.TestCase):
     def test_only_the_text_changes_in_the_body(self):
-        image = b'....HH' + (boottest.OLD_TEXT + b'1.0)').ljust(40) + b'....'
-        body = boottest.with_other_text(image, ITEM)
-        self.assertEqual(body, (boottest.NEW_TEXT + b'1.0)').ljust(40))
+        self.assertEqual(boottest.with_other_text(b'The old text', b'old', b'new'), b'The new text')
 
     def test_a_text_that_is_not_there_once_is_refused(self):
-        for text in (b'', boottest.OLD_TEXT * 2):
+        for body, new in ((b'', b'new'), (b'old and old', b'new'), (b'The old text', b'newer')):
             with self.assertRaises(ValueError):
-                boottest.with_other_text(b'....HH' + text.ljust(60) + b'....', dict(ITEM, body=60))
+                boottest.with_other_text(body, b'old', new)
+        for old, new in ((boottest.OLD_TEXT, boottest.NEW_TEXT),
+                         (boottest.OLD_PACKED_TEXT, boottest.NEW_PACKED_TEXT)):
+            self.assertEqual(len(old), len(new))
+
+    def test_a_text_is_found_in_the_packed_data_that_has_it(self):
+        items = [dict(path='0', offset=0, header=0, body=80, tail=0, uncompressed=None),
+                 dict(path='0.0', offset=0, header=4, body=30, tail=0, uncompressed=16),
+                 dict(path='0.1', offset=34, header=4, body=40, tail=0, uncompressed=16),
+                 dict(path='0.1.0', offset=4, header=2, body=6, tail=0, uncompressed=None),
+                 dict(path='0.1.1', offset=12, header=2, body=6, tail=0, uncompressed=None)]
+        unpacked = {'0.0': b'................', '0.1': b'HH......HH.text.'}
+        self.assertEqual(boottest.packed_item_at(items, unpacked, b'text')['path'], '0.1.1')
+        with self.assertRaises(ValueError):
+            boottest.packed_item_at(items, unpacked, b'other')
 
     def test_a_file_gets_another_first_byte_and_nothing_else(self):
         image = bytes(range(50))

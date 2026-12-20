@@ -14,6 +14,8 @@ import snapread
 
 MARKER = b'UEFITOOL-BOOT-OK'
 OLD_TEXT, NEW_TEXT = b'UEFI firmware (version ', b'UEFITool test (version '
+# What the shell shows when it starts. It lies in a packed volume
+OLD_PACKED_TEXT, NEW_PACKED_TEXT = 'Mapping table', 'UEFITool test'
 BOOT_SECONDS = 120
 # How much longer than a good boot to wait for one that must not come
 PATIENCE = 2
@@ -78,13 +80,20 @@ def item_at(items, image, position):
     return snapread.covering(items, position)[-1]
 
 
-def with_other_text(image, item):
+def with_other_text(body, old, new):
     """The body of an item with the new text in place of the old one"""
-    start = item['base'] + item['header']
-    body = image[start:start + item['body']]
-    if len(OLD_TEXT) != len(NEW_TEXT) or body.count(OLD_TEXT) != 1:
+    if len(old) != len(new) or body.count(old) != 1:
         raise ValueError('the text to change is not there once')
-    return body.replace(OLD_TEXT, NEW_TEXT)
+    return body.replace(old, new)
+
+
+def packed_item_at(items, unpacked, text):
+    """The innermost item with a text in the unpacked data of another one, {path: data}"""
+    for path, data in sorted(unpacked.items()):
+        if text in data:
+            parent = next(i for i in items if i['path'] == path)
+            return snapread.covering_unpacked(items, parent, data.index(text))[-1]
+    raise ValueError('the text to change is not in packed data')
 
 
 def with_other_guid(image, item):
@@ -103,9 +112,17 @@ class Images:
         self.path = os.path.join(self.folder, machine['code'])
         with open(self.path, 'rb') as f:
             self.image = f.read()
-        snapshot = os.path.join(work, 'tree.snap')
-        subprocess.run([tool, '-o', snapshot, self.path], check=True)
+        snapshot, folder = os.path.join(work, 'tree.snap'), os.path.join(work, 'unpacked')
+        os.mkdir(folder)
+        subprocess.run([tool, '--unpacked', folder, '-o', snapshot, self.path], check=True)
         self.items = snapread.parse(snapread.read(snapshot))
+        self.unpacked = {}
+        for name in os.listdir(folder):
+            with open(os.path.join(folder, name), 'rb') as f:
+                self.unpacked[os.path.splitext(name)[0]] = f.read()
+
+    def body(self, item):
+        return snapread.item_bytes(self.items, item, self.image, self.unpacked.get)
 
     def replaced(self, name, option, item, content):
         """The path of an image the builder made"""
@@ -135,13 +152,24 @@ def report(name, passed, seconds, text):
     return passed
 
 
+def boot_with_packed_text(images, machine):
+    """Whether the shell shows another text when the volume it is in had to be packed again"""
+    old, new = (text.encode('utf-16-le') for text in (OLD_PACKED_TEXT, NEW_PACKED_TEXT))
+    item = packed_item_at(images.items, images.unpacked, old)
+    content = with_other_text(images.body(item), old, new)
+    booted, seconds, text = images.boot('packed', images.replaced('packed', '--replace-body', item, content))
+    shows_new = NEW_PACKED_TEXT.encode() in text and OLD_PACKED_TEXT.encode() not in text
+    return report(machine + ', another text in packed data', booted and shows_new, seconds, text)
+
+
 def boot_arm(tool, work):
     """None without QEMU for this machine, else whether all images did what they should"""
     images = Images(tool, ARM, work)
     if not images.folder:
         return None
     text_item = item_at(images.items, images.image, images.image.index(OLD_TEXT))
-    changed = images.replaced('text', '--replace-body', text_item, with_other_text(images.image, text_item))
+    content = with_other_text(images.body(text_item), OLD_TEXT, NEW_TEXT)
+    changed = images.replaced('text', '--replace-body', text_item, content)
     booted, seconds, text = images.boot('text', changed)
     results = [report('AArch64, another text in an item', booted and NEW_TEXT in text and OLD_TEXT not in text,
                       seconds, text)]
@@ -153,6 +181,7 @@ def boot_arm(tool, work):
     broken = images.written('broken', module['base'], content)
     booted, waited, text = images.boot('broken', broken, max(seconds * PATIENCE, 10))
     results.append(report('AArch64, that file with a wrong checksum', not booted, waited, text))
+    results.append(boot_with_packed_text(images, 'AArch64'))
     return all(results)
 
 
@@ -163,7 +192,9 @@ def boot_x64(tool, work):
     core = next(i for i in images.items if (i['type'], i['subtype']) == ('File', 'SEC core'))
     content = with_other_guid(images.image, core)
     booted, seconds, text = images.boot('file', images.replaced('file', '--replace-item', core, content))
-    return report('x86-64, another file with the SEC core', booted, seconds, text)
+    results = [report('x86-64, another file with the SEC core', booted, seconds, text)]
+    results.append(boot_with_packed_text(images, 'x86-64'))
+    return all(results)
 
 
 def run(tool):

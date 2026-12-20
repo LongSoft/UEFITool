@@ -243,8 +243,8 @@ then finds other items there, the log says `other-tree`, and the bytes go back i
 is the same in both trees.
 
 `harness.py boot-test` shows that such an image also works. It gives items of the firmware that comes with QEMU
-other bytes, boots it, and waits for the shell. One of the images gets the same file with nothing corrected. It
-must not boot, or the test would prove nothing.
+other bytes, some of them in packed data, boots it, and waits for the shell. One of the images gets the same file
+with nothing corrected. It must not boot, or the test would prove nothing.
 
 To replace an item of any image by hand, use `uefitool_snapshot --replace-body PATH FILE -o NEWIMAGE IMAGE`, or
 `--replace-item` for the item with its header. PATH is the item's number in the snapshot, such as 0.3.1, and the
