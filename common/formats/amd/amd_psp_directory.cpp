@@ -51,15 +51,20 @@ bool isAmdDirectoryCookie(const UINT32 cookie)
     }
 }
 
-// The processor starts at the last 16 bytes of the BIOS binary, which hold a jump, after NOPs or a cache flush
+// The processor starts at the last 16 bytes of the BIOS binary. They hold a jump after two NOPs or a cache flush,
+// or a far jump to the last 64 KB. Any other jump is a byte that packed data has by chance as well
 static bool endsInStartupJump(const UByteArray & data, const UINT32 offset, const UINT32 size)
 {
     UINT8 vector[16] = { };
     if (size < sizeof(vector) || !ByteReader(data).read((UINT64)offset + size - sizeof(vector), vector))
         return true; // a binary that isn't all there is reported when its file is added
-    UINT32 jump = 0;
-    if (vector[0] == X86_TWO_BYTE_OPCODE && vector[1] == X86_WBINVD_OPCODE)
-        jump = 2;
+    const UINT8 topSegment[] = { 0x00, 0xF0 }; // F000h, behind the offset of a far jump
+    if (vector[0] == X86_JMP_FAR_OPCODE)
+        return memcmp(&vector[sizeof(UINT8) + sizeof(UINT16)], topSegment, sizeof(topSegment)) == 0;
+    const bool flushesCaches = vector[0] == X86_TWO_BYTE_OPCODE && vector[1] == X86_WBINVD_OPCODE;
+    if (!flushesCaches && (vector[0] != X86_NOP_OPCODE || vector[1] != X86_NOP_OPCODE))
+        return false;
+    UINT32 jump = 2;
     while (jump < 4 && vector[jump] == X86_NOP_OPCODE)
         jump++;
     return vector[jump] == X86_JMP_NEAR_OPCODE

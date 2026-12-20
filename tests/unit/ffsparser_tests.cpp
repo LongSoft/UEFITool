@@ -250,19 +250,30 @@ static std::string amdImageWithBiosBinary(const std::string & end)
 TEST_CASE("A BIOS binary the processor starts in is shown only where it ends in a jump")
 {
     // The directory's address is wrong when the data there ends in anything else, and what is there is parsed
-    // as if the entry didn't name it
-    const UByteArray wrong = toBytes(amdImageWithBiosBinary(std::string(16, '\x5A')));
-    TreeModel wrongModel;
-    FfsParser wrongParser(&wrongModel);
-    REQUIRE(wrongParser.parse(wrong) == U_SUCCESS);
-    CHECK(countItems(wrongModel, Types::PspFile) == 0);
-    CHECK(messageCount(wrongParser, "No BIOS binary at offset 24000h, the 8000h bytes there don't end in a jump")
-          == 1);
-    const UModelIndex volume = firstItem(wrongModel, Types::Volume);
-    REQUIRE(volume.isValid());
-    CHECK(wrongModel.base(volume) == 0x28000);
-    CHECK(wrongModel.subtype(wrongModel.parent(volume)) == Subtypes::AmdImage);
-    CHECK(ParserInvariants(&wrongModel).verify(wrong).empty());
+    // as if the entry didn't name it. In packed data any byte can be that of a jump
+    const std::string others[] = {
+        std::string(5, '\x5A'),
+        std::string("\xE9\x13\xFD\x5A\x5A", 5),
+        std::string("\x90\xE9\x13\xFD\x5A", 5),
+        std::string("\xEB\xFE\x5A\x5A\x5A", 5),
+        std::string("\xEA\xA4\xE5\xC9\x67", 5),
+    };
+    for (size_t i = 0; i < sizeof(others) / sizeof(others[0]); i++) {
+        CAPTURE(i);
+        const UByteArray wrong = toBytes(amdImageWithBiosBinary(others[i] + std::string(11, '\x5A')));
+        TreeModel wrongModel;
+        FfsParser wrongParser(&wrongModel);
+        REQUIRE(wrongParser.parse(wrong) == U_SUCCESS);
+        CHECK(countItems(wrongModel, Types::PspFile) == 0);
+        CHECK(
+            messageCount(wrongParser, "No BIOS binary at offset 24000h, the 8000h bytes there don't end in a jump")
+            == 1);
+        const UModelIndex volume = firstItem(wrongModel, Types::Volume);
+        REQUIRE(volume.isValid());
+        CHECK(wrongModel.base(volume) == 0x28000);
+        CHECK(wrongModel.subtype(wrongModel.parent(volume)) == Subtypes::AmdImage);
+        CHECK(ParserInvariants(&wrongModel).verify(wrong).empty());
+    }
 
     const std::string jumps[] = { std::string("\x90\x90\xE9\x13\xFD", 5), std::string("\x0F\x09\xE9\x13\xFD", 5),
                                   std::string("\xEA\xD0\xFF\x00\xF0", 5) };
