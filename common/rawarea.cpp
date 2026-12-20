@@ -174,6 +174,29 @@ static bool isMovableInRawArea(const UINT8 type)
     }
 }
 
+// Adds one padding for each part of the data that is in another area of a flash map, with the name of the area.
+// Unpacked data isn't in an area, and a CBFS has the name itself
+static void addAreaPaddings(ParserContext & context, const UINT32 offset, const UByteArray & data,
+                            const UModelIndex & index)
+{
+    TreeModel* model = context.model;
+    const bool isInFileSystem = model->type(index) == Types::CbfsFileSystem
+        || model->findParentOfType(index, Types::CbfsFileSystem).isValid();
+    if (context.flashAreas.empty() || model->compressed(index) || isInFileSystem) {
+        addPadding(model, offset, data, index);
+        return;
+    }
+    const UINT32 base = model->base(index) + offset;
+    const UINT32 size = (UINT32)data.size();
+    for (UINT32 start = 0; start < size;) {
+        UINT32 areaEnd = 0;
+        const UString name = context.flashAreaAt(base + start, areaEnd);
+        const UINT32 end = std::min(size, areaEnd - base);
+        model->setText(addPadding(model, offset + start, data.mid((int)start, (int)(end - start)), index), name);
+        start = end;
+    }
+}
+
 // Adds the bytes of a raw area that are in no item as padding. Between the items of an AMD image or of one of its
 // directory regions they can hold PSP files no directory lists
 static void addRawAreaPadding(ParserContext & context, const UINT32 offset, const UByteArray & data,
@@ -185,7 +208,7 @@ static void addRawAreaPadding(ParserContext & context, const UINT32 offset, cons
         PSP_FILE_ITEM file;
         while (pspNextUnlistedFile(data, offset, covered, file)) {
             if (file.offset > covered)
-                addPadding(model, offset + covered, data.mid(covered, file.offset - covered), index);
+                addAreaPaddings(context, offset + covered, data.mid(covered, file.offset - covered), index);
             const UModelIndex fileIndex =
                 model->addItem(offset + file.offset, Types::PspFile, file.subtype, file.name, UString(), file.info,
                                UByteArray(), data.mid(file.offset, file.size), UByteArray(), Fixed, index);
@@ -194,7 +217,7 @@ static void addRawAreaPadding(ParserContext & context, const UINT32 offset, cons
         }
     }
     if (covered < (UINT32)data.size())
-        addPadding(model, offset + covered, data.mid(covered), index);
+        addAreaPaddings(context, offset + covered, data.mid(covered), index);
 }
 
 USTATUS parseRawArea(ParserContext & context, const UModelIndex & index, const UINT32 areaOffset,

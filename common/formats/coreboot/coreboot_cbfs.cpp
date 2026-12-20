@@ -517,6 +517,10 @@ USTATUS parseCbfs(ParserContext & context, const UByteArray & data, const UINT32
     const UModelIndex index = context.model->addItem(localOffset, Types::CbfsFileSystem, 0, UString("CBFS"),
                                                      UString(), info.toString(), UByteArray(), data, UByteArray(),
                                                      fixedStateInRawArea(context.model, parent), parent);
+    if (context.model->inImage(index)) {
+        UINT32 areaEnd = 0;
+        context.model->setText(index, context.flashAreaAt(context.model->base(index), areaEnd));
+    }
     for (size_t i = 0; i < files.size(); i++) {
         const UINT32 next = i + 1 < files.size() ? files[i + 1].offset : (UINT32)data.size();
         addFile(context, data, files[i], next - files[i].offset, index);

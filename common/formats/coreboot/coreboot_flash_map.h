@@ -28,6 +28,7 @@ struct RawAreaSearch;
 #define COREBOOT_FLASH_MAP_SIGNATURE  0x4D465F5FUL // __FM
 #define COREBOOT_FLASH_MAP_SIGNATURE2 0x5F5F5041UL // AP__
 #define COREBOOT_FLASH_MAP_MAX_AREAS  256          // Real maps have a few dozen
+#define COREBOOT_FLASH_MAP_MAX_MAPS   4            // That areas are taken from. Real images have up to two
 #define COREBOOT_FLASH_MAP_VERSION    1            // The minor version changes nothing in the layout
 
 typedef struct COREBOOT_FLASH_MAP_HEADER_ {
@@ -62,5 +63,8 @@ typedef struct COREBOOT_FLASH_MAP_AREA_ {
 UINT32 corebootFlashMapSize(RawAreaSearch & search, const UINT32 offset);
 USTATUS parseCorebootFlashMap(ParserContext & context, const UByteArray & data, const UINT32 localOffset,
                               const UModelIndex & parent);
+
+// Finds the areas of all maps in the opened image, for the paddings and file systems in them
+void findCorebootFlashAreas(ParserContext & context);
 
 #endif // COREBOOT_FLASH_MAP_H

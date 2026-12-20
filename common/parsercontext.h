@@ -292,6 +292,11 @@ struct ParserContext : public MessageSource {
     // addresses are such offsets too. Elsewhere the opened image needn't start where the flash does
     void deferFlashOffsetReference(const UModelIndex & source, const UINT32 field, const UINT32 offset);
     std::vector<std::pair<UModelIndex, REFERENCE_RECORD>> deferredReferences;
+    // The names of the areas in the flash maps of the opened image, each by the offset in the image from which on
+    // it is the innermost one, up to the next offset. The name is empty where there is no area
+    std::map<UINT32, UString> flashAreas;
+    // The name of the area at an offset in the opened image, and where the next one starts, UINT32_MAX without one
+    UString flashAreaAt(const UINT32 offset, UINT32 & end) const;
     std::vector<std::pair<UModelIndex, UString>> builtModules; // With the names in their build paths
     // Records a range of image bytes a check covers on the item holding its hash or signature; a hash in
     // decompressed data has no place in the image a builder could update, so it gets none and a message

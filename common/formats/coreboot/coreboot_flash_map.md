@@ -57,7 +57,11 @@ None.
 
 ## Decisions
 
-- **The areas don't split the image.** They lie in each other, and the items found in them have places of their own.
+- **The areas split only paddings.** They lie in each other, and the items found in them have places of their own. A
+  padding of a raw area is cut where another area becomes the innermost one, and each part has the name of its area as
+  text. A [CBFS](coreboot_cbfs.md) has the name of the area it starts in, and the paddings in it don't repeat it.
+- **The map's own area tells where the flash starts in the image,** `FMAP`, as an update file can have other data in front.
+  Without that area, or when the image doesn't hold the whole flash, nothing is cut.
 
 ## Not done yet
 

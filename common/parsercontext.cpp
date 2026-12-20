@@ -42,6 +42,7 @@ void ParserContext::reset(const UByteArray & image)
     protectedRanges.clear();
     ibbHashes.clear();
     deferredReferences.clear();
+    flashAreas.clear();
     builtModules.clear();
     integrityGroups = 0;
     integrityRefusedSources.clear();
@@ -49,6 +50,16 @@ void ParserContext::reset(const UByteArray & image)
     bruteForceImageBodies.clear();
     bruteForceFileFacts.clear();
     bruteForceImages.clear();
+}
+
+UString ParserContext::flashAreaAt(const UINT32 offset, UINT32 & end) const
+{
+    std::map<UINT32, UString>::const_iterator next = flashAreas.upper_bound(offset);
+    end = next == flashAreas.end() ? UINT32_MAX : next->first;
+    if (next == flashAreas.begin())
+        return UString();
+    --next;
+    return next->second;
 }
 
 bool ParserContext::nestedTooDeep(const UModelIndex & index)

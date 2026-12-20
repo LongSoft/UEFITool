@@ -164,6 +164,120 @@ TEST_CASE("In an AMD image, the areas of a flash map are references to the flash
     CHECK(model.type(target.item) == Types::DirectoryTable);
 }
 
+// 100h bytes, and then a flash of 10000h bytes with a map at 1000h and a file system at 3000h
+static std::string flashWithAreas(const std::string & ownName, const UINT32 flashSize)
+{
+    const std::string areas = mapArea(0, 0x8000, "WP_RO", 0)
+        + mapArea(0x1000, 0x1000, ownName, 0)
+        + mapArea(0x2000, 0x1000, "RO_DATA", 0)
+        + mapArea(0x3000, 0x5000, "COREBOOT", 0)
+        + mapArea(0x8000, 0x4000, "RW", 0)
+        + mapArea(0x8000, 0x4000, "RW_SHARED", 0)
+        + mapArea(0x8000, 0x1000, "SHARED_DATA", 0);
+    std::string map = flashMap().substr(0, sizeof(COREBOOT_FLASH_MAP_HEADER)) + areas;
+    put(map, offsetof(COREBOOT_FLASH_MAP_HEADER, AreaCount), areas.size() / sizeof(COREBOOT_FLASH_MAP_AREA), 2);
+    put(map, offsetof(COREBOOT_FLASH_MAP_HEADER, FlashSize), flashSize, 4);
+    std::string flash(0x10000, '\x5A');
+    flash.replace(0x1000, map.size(), map);
+    const std::string file = std::string("LARCHIVE\0\0\0\x10\0\0\0\x50\0\0\0\0\0\0\0\x30", 24) + "config";
+    flash.replace(0x3000, 0x40, padTo(padTo(file, 0x30, '\0'), 0x40, 'c'));
+    return std::string(0x100, '\x11') + flash;
+}
+
+TEST_CASE("Paddings are cut at the areas of a flash map, and they and file systems have the name of the innermost")
+{
+    const UByteArray image = imageWithControllerFirmware(flashWithAreas("FMAP", 0x10000));
+    TreeModel model;
+    FfsParser parser(&model);
+    REQUIRE(parser.parse(image) == U_SUCCESS);
+    CHECK(ParserInvariants(&model).verify(image).empty());
+    const UModelIndex root = model.index(0, 0);
+    std::vector<std::string> items;
+    for (int i = 0; i < model.rowCount(root); i++) {
+        const UModelIndex item = model.index(i, 0, root);
+        items.push_back(
+            str(usprintf("%Xh ", model.base(item)) + model.name(item) + UString(" ") + model.text(item)));
+    }
+    const char* const expected[] = { "0h Padding ",
+                                     "100h Padding WP_RO",
+                                     "1100h Flash map FLASH",
+                                     "125Eh Padding FMAP",
+                                     "2100h Padding RO_DATA",
+                                     "3100h CBFS COREBOOT",
+                                     "3140h Padding COREBOOT",
+                                     "8100h Padding SHARED_DATA",
+                                     "9100h Padding RW_SHARED",
+                                     "C100h Padding " };
+    REQUIRE(items.size() == sizeof(expected) / sizeof(expected[0]) + 1);
+    for (size_t i = 0; i + 1 < items.size(); i++)
+        CHECK(items[i] == expected[i]);
+}
+
+// Counts the paddings below the item, and those of them with a text
+static void countPaddings(const TreeModel & model, const UModelIndex & index, int & count, int & named)
+{
+    for (int i = 0; i < model.rowCount(index); i++) {
+        const UModelIndex child = model.index(i, 0, index);
+        if (model.type(child) == Types::Padding) {
+            count++;
+            named += model.text(child).isEmpty() ? 0 : 1;
+        }
+        countPaddings(model, child, count, named);
+    }
+}
+
+TEST_CASE("Paddings in unpacked data and in a file system don't have the name of an area")
+{
+    const std::string data = std::string(0x40, 'Z') + jpegPicture() + std::string(0x40, 'Z');
+    const std::string sections[] = { ffsSection(EFI_SECTION_RAW, data),
+                                     zlibSection(ffsSection(EFI_SECTION_RAW, data)) };
+    for (int i = 0; i < 2; i++) {
+        CAPTURE(i);
+        std::string flash = flashWithAreas("FMAP", 0x10000); // With 100h bytes in front of it
+        const std::string volume = ffsVolume({ ffsFile(1, EFI_FV_FILETYPE_FREEFORM, sections[i]) });
+        REQUIRE(volume.size() <= 0x1000);
+        flash.replace(0x2100, volume.size(), volume);
+        const std::string header = std::string("LARCHIVE\0\0\2\0\0\0\0\x50\0\0\0\0\0\0\0\x30", 24) + "config";
+        flash.replace(0x3100, 0x230, padTo(padTo(header, 0x30, '\0') + data, 0x230, 'Z'));
+        const UByteArray image = imageWithControllerFirmware(flash);
+        TreeModel model;
+        FfsParser parser(&model);
+        REQUIRE(parser.parse(image) == U_SUCCESS);
+        CHECK(ParserInvariants(&model).verify(image).empty());
+
+        int count = 0;
+        int named = 0;
+        const UModelIndex fileSystem = firstItem(model, Types::CbfsFileSystem);
+        REQUIRE(str(model.text(fileSystem)) == "COREBOOT");
+        countPaddings(model, fileSystem, count, named);
+        CHECK(count > 0);
+        CHECK(named == 0);
+        count = 0;
+        named = 0;
+        countPaddings(model, firstItem(model, Types::Section), count, named);
+        CHECK(count == 2);
+        const int expectedNames = i == 0 ? 2 : 0; // Only those that aren't packed
+        CHECK(named == expectedNames);
+    }
+}
+
+TEST_CASE("A flash map that doesn't tell where the whole flash is in the image cuts no padding")
+{
+    const std::string images[] = { flashWithAreas("OTHER", 0x10000), flashWithAreas("FMAP", 0x20000),
+                                   flashWithAreas("FMAP", 0x10000).substr(0x200) };
+    for (size_t i = 0; i < 3; i++) {
+        CAPTURE(i);
+        const UByteArray image = imageWithControllerFirmware(images[i]);
+        TreeModel model;
+        FfsParser parser(&model);
+        REQUIRE(parser.parse(image) == U_SUCCESS);
+        CHECK(ParserInvariants(&model).verify(image).empty());
+        REQUIRE(countItems(model, Types::CorebootFlashMap) == 1);
+        CHECK(countItems(model, Types::Padding) == 3);
+        CHECK(model.text(firstItem(model, Types::CbfsFileSystem)).isEmpty());
+    }
+}
+
 TEST_CASE("A flash map stays with its file outside a volume, which the brute-force search finds")
 {
     const std::string file = ffsFile(0x41, EFI_FV_FILETYPE_FREEFORM, ffsSection(EFI_SECTION_RAW, flashMap()));

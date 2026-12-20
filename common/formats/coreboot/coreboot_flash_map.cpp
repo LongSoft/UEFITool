@@ -15,6 +15,7 @@
 #include "coreboot_flash_map.h"
 
 #include <cstddef>
+#include <set>
 #include <string>
 #include <vector>
 
@@ -107,4 +108,80 @@ USTATUS parseCorebootFlashMap(ParserContext & context, const UByteArray & data, 
         offset += sizeof(COREBOOT_FLASH_MAP_AREA);
     }
     return U_SUCCESS;
+}
+
+// An area with its place in the opened image
+struct PlacedArea {
+    UINT64 start;
+    UINT64 end;
+    UString name;
+};
+
+// The map has an area for itself, which tells where in the image its flash starts. The image can have other data
+// in front of the flash, but has to hold all of it
+static void placeAreas(const UINT32 mapOffset, const UINT64 imageSize, const COREBOOT_FLASH_MAP_HEADER & header,
+                       const std::vector<COREBOOT_FLASH_MAP_AREA> & areas, std::vector<PlacedArea> & placed)
+{
+    for (size_t own = 0; own < areas.size(); own++) {
+        if (mapName(areas[own].Name) != "FMAP")
+            continue;
+        if (areas[own].Offset > mapOffset)
+            return;
+        const UINT64 start = (UINT64)mapOffset - areas[own].Offset;
+        if (start + header.FlashSize > imageSize)
+            return;
+        for (size_t i = 0; i < areas.size(); i++) {
+            const PlacedArea area = { start + areas[i].Offset, start + areas[i].Offset + areas[i].Size,
+                                      UString(mapName(areas[i].Name).c_str()) };
+            placed.push_back(area);
+        }
+        return;
+    }
+}
+
+// The smallest area at the offset. Of two with the same place, the map has the inner one behind the other
+static const PlacedArea* innermostArea(const std::vector<PlacedArea> & areas, const UINT64 offset)
+{
+    const PlacedArea* found = NULL;
+    for (size_t i = 0; i < areas.size(); i++) {
+        if (offset < areas[i].start || offset >= areas[i].end)
+            continue;
+        if (found == NULL || areas[i].end - areas[i].start <= found->end - found->start)
+            found = &areas[i];
+    }
+    return found;
+}
+
+void findCorebootFlashAreas(ParserContext & context)
+{
+    if (!context.nonPiParsing)
+        return;
+    const UByteArray & image = context.openedImage;
+    const ByteReader reader(image);
+    const LE_UINT32 words[] = { COREBOOT_FLASH_MAP_SIGNATURE, COREBOOT_FLASH_MAP_SIGNATURE2 };
+    const UByteArray signature(reinterpret_cast<const char*>(words), sizeof(words));
+    std::vector<PlacedArea> areas;
+    UINT32 maps = 0;
+    for (int offset = (int)image.indexOf(signature); offset >= 0 && maps < COREBOOT_FLASH_MAP_MAX_MAPS;
+         offset = (int)image.indexOf(signature, offset + (int)signature.size())) {
+        COREBOOT_FLASH_MAP_HEADER header;
+        std::vector<COREBOOT_FLASH_MAP_AREA> mapAreas;
+        if (!readMap(reader, (UINT32)offset, header, mapAreas))
+            continue;
+        maps++;
+        placeAreas((UINT32)offset, reader.size(), header, mapAreas, areas);
+    }
+
+    std::set<UINT64> borders;
+    for (size_t i = 0; i < areas.size(); i++) {
+        borders.insert(areas[i].start);
+        borders.insert(areas[i].end);
+    }
+    const PlacedArea* previous = NULL;
+    for (std::set<UINT64>::const_iterator i = borders.begin(); i != borders.end(); ++i) {
+        const PlacedArea* const area = innermostArea(areas, *i);
+        if (area != previous)
+            context.flashAreas[(UINT32)*i] = area == NULL ? UString() : area->name;
+        previous = area;
+    }
 }

@@ -19,13 +19,14 @@ The subtype is the lowest byte of the type, except for the three `CBFS_SUBTYPE_`
 ## Where it is
 
 In areas of the [flash map](coreboot_flash_map.md), such as `COREBOOT`, `FW_MAIN_A` and `RW_LEGACY`. One image can have
-several. Older images have no flash map, and their file system ends at the end of the flash.
+several, and the text of each is the name of its area. Older images have no flash map, and their file system ends at the
+end of the flash.
 
 ## Example
 
 ```
 Name              Type       Subtype      Text
-CBFS              CBFS
+CBFS              CBFS                    COREBOOT
   CBFS file       CBFS file  Stage        fallback/romstage
   CBFS file       CBFS file  Microcode    cpu_microcode_blob.bin
   CBFS file       CBFS file  Empty
