@@ -136,6 +136,18 @@ class Rules(unittest.TestCase):
         self.assertEqual(found, [(1, 'UINT32', 'dereferenced'), (2, 'UINT16', 'indexed'),
                                  (3, 'LOOSE', 'member access')])
 
+    def test_zero_bytes_are_found(self):
+        self.assertEqual(lint.zero_bytes('int a;\nconst char* b = "x\0y";\n'), [2])
+        self.assertEqual(lint.zero_bytes('const char* b = "x\\0y";\n'), [])
+
+    def test_bytes_copied_into_an_integer_of_the_host_are_found(self):
+        code = ('UINT32 size = 0;\nmemcpy(&size, data.data() + 4, sizeof(size));\n'
+                'uint16_t word;\nstd::memcpy( &word, bytes, 2);\n'
+                '{\n    LE_UINT32 size;\n    memcpy(&size, data.data(), sizeof(size));\n}\n'
+                'UINT8 byte;\nmemcpy(&byte, data.data(), 1);\nHEADER header;\nmemcpy(&header, data.data(), 8);\n'
+                '// UINT32 old; memcpy(&old, data.data(), 4);\n')
+        self.assertEqual(lint.host_copies(code), [(2, 'size'), (4, 'word')])
+
     def test_shared_access_keys_and_shortcuts_in_a_ui_file(self):
         ui = textwrap.dedent('''\
             <ui><widget class="QMainWindow">
@@ -300,6 +312,17 @@ class Labels(Repo):
         self.write('UEFITool/window.cpp', 'setText("FileName: ");\n')
         self.assertEqual(lint.wrong_labels(self.repo, 'HEAD'),
                          [('common/a.cpp', 2, 'NumBlocks', 'NumBlocks'), ('common/a.cpp', 3, 'Region Id', 'Id')])
+
+    def test_labels_given_to_the_calls_of_an_info_are_judged(self):
+        self.write('common/a.cpp', 'item.info.text("NumBlocks", count);\n'
+                   'info.result("The key isn\'t known", false);\n'
+                   'info.named("Region ID", id, name);\n'
+                   'info.size(\n    "Region Id", size);\n'
+                   'results.notVerified("Signature", "the firmware doesn\'t hold the Key");\n')
+        self.assertEqual(lint.wrong_labels(self.repo, 'HEAD'),
+                         [('common/a.cpp', 1, 'NumBlocks', 'NumBlocks'),
+                          ('common/a.cpp', 2, "The key isn't known", "isn't"),
+                          ('common/a.cpp', 5, 'Region Id', 'Id')])
 
     def test_texts_in_tests_are_bytes_of_an_image(self):
         self.write('common/formats/maker/firmware_tests.cpp', 'const std::string code = "Compile Date:%s";\n')

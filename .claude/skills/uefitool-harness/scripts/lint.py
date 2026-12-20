@@ -22,8 +22,8 @@
 - source-list: the lists of sources of the build systems don't agree, a program builds tests, or a format lacks
   its header, its .md file or its tests (sourcelists.py)
 - label: an added line of common/ with an info label that isn't written as words (info_audit.label_fault), such
-  as "NumBlocks" or "Region id", tests left out. Labels that come from the image show only in a check's
-  brute-force run.
+  as "NumBlocks" or "Region id", or such a label given to a call of ItemInfo, tests left out. Labels that come
+  from the image show only in a check's brute-force run.
 - shape: changed lines that break the rules for code that is easy to read (shape.py)
 - format: lines changed since the base revision, or new files, that clang-format would change with the
   repository's .clang-format. Older lines keep their style; format_changed formats only what changed.
@@ -33,6 +33,9 @@
   access key (the letter after &), or one shortcut held by two actions; Qt then picks one without a word.
 - unpacked: a structure that a header with packed ones declares outside of its packing, which works only as long
   as its fields happen to be aligned
+- host-copy: memcpy of image bytes into a plain integer of two bytes or more, tests included. It gives the value on
+  a little-endian host only: copy into an LE_ type, or read with readUnaligned
+- zero-byte: a source that holds a real zero byte, as a script writes one for \\0. It compiles without a word
 - qt-varargs: usprintf given toLocal8Bit(), a QByteArray in Qt builds, which can't go through varargs
 - test-namespace: a unit test source whose tests don't stand in one anonymous namespace, so local types of
   tests in two files get the same name and share one destructor
@@ -125,6 +128,26 @@ def host_integers(text):
             if match:
                 found.append((first + offset, match.group(1)))
     return found
+
+
+COPY_INTO = re.compile(r'\bmemcpy\(\s*&(\w+)\s*,')
+HOST_TYPE = re.compile(r'(?:U?INT(?:16|32|64)|CHAR16|u?int(?:16|32|64)_t|size_t)')
+
+
+def host_copies(text):
+    """(line, name) of every memcpy into a plain integer, by the last declaration of its name above"""
+    code = strip_code(text)
+    found = []
+    for m in COPY_INTO.finditer(code):
+        declared = re.findall(r'\b([A-Za-z_]\w*)\s+%s\s*[=;{,)]' % m.group(1), code[:m.start()])
+        if declared and HOST_TYPE.fullmatch(declared[-1]):
+            found.append((line_of(code, m.start()), m.group(1)))
+    return found
+
+
+def zero_bytes(text):
+    """The lines that hold a real zero byte"""
+    return [n for n, line in enumerate(text.split('\n'), 1) if '\0' in line]
 
 
 def line_of(text, pos):
@@ -282,6 +305,20 @@ STRING_LABEL = re.compile(r'(?:^|\\n|, )([A-Z](?:[^:"\\%,(]|\([^)"\\%]*\)){0,80}
 MESSAGE_CALL = re.compile(r'\bmsg(?:Info|Warning|Error)\(')
 
 
+# The label is the first argument of these, on the line of the call or alone on the next one
+INFO_CALL = re.compile(r'\.(?:text|number|hex|size|range|yesNo|named|names|numbers|phrases|bits|bitsByMask|result|'
+                       r'notVerified|checksum|hash|rows|addKey)\(\s*$')
+
+
+def call_label(lines, number):
+    """The label that a call of ItemInfo gets on this line, or None"""
+    for m in STRING.finditer(lines[number - 1]):
+        before = lines[number - 1][:m.start()]
+        if INFO_CALL.search(before if before.strip() or number < 2 else lines[number - 2].rstrip()):
+            return m.group(1)
+    return None
+
+
 def in_message(lines, number):
     """Whether the line is part of a call that adds a message, whose text is a sentence and has no labels"""
     statement = '\n'.join(lines[max(0, number - 8):number])
@@ -301,11 +338,12 @@ def wrong_labels(repo, base):
                 sources[path] = f.read().split('\n')
         if in_message(sources[path], number):
             continue
-        for string in STRING.findall(text):
-            for label in STRING_LABEL.findall(string):
-                word = info_audit.label_fault(label)
-                if word:
-                    found.append((path, number, label, word))
+        labels = [label for string in STRING.findall(text) for label in STRING_LABEL.findall(string)]
+        given = call_label(sources[path], number)
+        for label in labels + ([given] if given else []):
+            word = info_audit.label_fault(label)
+            if word:
+                found.append((path, number, label, word))
     return sorted(found)
 
 
@@ -562,8 +600,11 @@ def lint(repo, base='HEAD', check_shape=True):
     bit_fields = bit_field_names(texts[p] for p in paths if p.endswith('.h'))
     out = []
     for p in paths:
+        out += ['zero-byte %s:%d: a real zero byte; write the escape' % (p, n) for n in zero_bytes(texts[p])]
         if C_CODE.search(p):
             continue
+        out += ['host-copy %s:%d: %s gets its value on a little-endian host only; give it an LE_ type, or use '
+                'readUnaligned' % (p, n, name) for n, name in host_copies(texts[p])]
         out += ['c-cast %s:%d: %s' % (p, n, cast) for n, cast in c_casts(texts[p])]
         out += ['bits-ternary %s:%d: %s; cast both results to their integer type' % (p, n, results)
                 for n, results in bits_ternaries(texts[p], bit_fields)]
