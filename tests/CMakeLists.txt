@@ -133,7 +133,7 @@ IF(UEFITOOL_TESTS_FUZZ)
 ENDIF()
 
 # Parses one image and writes a deterministic text dump of the parser output
-ADD_EXECUTABLE(uefitool_snapshot snapshot/snapshot.cpp)
+ADD_EXECUTABLE(uefitool_snapshot snapshot/snapshot.cpp snapshot/replacelog.cpp)
 TARGET_LINK_LIBRARIES(uefitool_snapshot PRIVATE uefitool_common)
 TARGET_COMPILE_DEFINITIONS(uefitool_snapshot PRIVATE UEFITOOL_LEAKED_KEYS="${COMMON}/leakedkeys.pem")
 

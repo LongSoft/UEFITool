@@ -19,6 +19,10 @@ qmake on PATH, and Homebrew's qt@5. The fuzz build uses CC and CXX, Homebrew's L
   rebuild-check [--sets S,S] [--only KIND] [NAME...] [--filter RX]   build every image anew from its tree and
                                            compare what the builder changed with what the parser calls invalid;
                                            fails on a line that only one of them has
+  replace-check [--sets S,S] [--only KIND] [NAME...] [--filter RX]   change a byte in an item of each kind in
+                                           every image and put it back; fails when other bytes change than
+                                           that and the fields over it, the parser calls such a field wrong,
+                                           or a hash breaks that the builder doesn't name
   changes WORKDIR [--expect 'REGEX=>REPL']... [--added RX]... [--removed RX]... [--against B]
                                            summarise one check work dir; with --expect, check that every
                                            changed line pair is equal once the rules are applied to both lines;
@@ -116,7 +120,7 @@ from concurrent.futures import ThreadPoolExecutor
 sys.dont_write_bytecode = True
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import buildstate, commits, coverage, distill, info_audit, lint, passes  # noqa: E402
-import rebuildcheck, shape, snapread, steps  # noqa: E402
+import rebuildcheck, replacecheck, shape, snapread, steps  # noqa: E402
 
 HOME = os.path.expanduser('~')
 REPO = os.path.abspath(os.path.join(os.path.dirname(__file__), '..', '..', '..', '..'))
@@ -602,22 +606,21 @@ def cmd_check(a):
         sys.exit(1)
 
 
-def rebuild_one(tool, work, image):
-    """The lines of an image's build log that the snapshot of the same parse doesn't explain"""
+def explain_one(tool, work, image, option, unexplained):
+    """The lines of a log the tool writes about an image that the snapshot of the same parse doesn't explain"""
     base = os.path.join(work, os.path.basename(image))
-    r = run([tool, '-o', base + '.snap', '--build-log', base + '.log', image], timeout=600)
+    r = run([tool, '-o', base + '.snap', option, base + '.log', image], timeout=600)
     if r.returncode:
         return ['tool exit %d: %s' % (r.returncode, r.stderr.strip()[-300:])]
-    found = rebuildcheck.unexplained(read_text(base + '.snap'), read_text(base + '.log'))
+    found = unexplained(read_text(base + '.snap'), read_text(base + '.log'))
     # What has nothing to explain isn't kept, as the snapshots of all images take many gigabytes
     for path in (base + '.snap', base + '.log') if not found else ():
         os.remove(path)
     return found
 
 
-def cmd_rebuild_check(a):
-    """Builds every image anew from its tree, and compares what the builder changed with what the parser calls
-    invalid. A line that only one of them has is a bug of the parser or of the builder"""
+def explain_logs(a, option, unexplained):
+    """Writes a log of every image with an option of the snapshot tool, and prints what nothing explains"""
     require_current([], a.as_built, [a.only])
     tool = os.path.join(BUILDS, a.only, 'uefitool_snapshot')
     chosen = chosen_names(a.sets, a.names, a.filter)
@@ -628,7 +631,7 @@ def cmd_rebuild_check(a):
         os.makedirs(work)
         images = [i for i in set_images(set_name) if os.path.basename(i) in set(names)]
         with ThreadPoolExecutor(a.jobs) as pool:
-            found = list(pool.map(lambda image: rebuild_one(tool, work, image), images))
+            found = list(pool.map(lambda image: explain_one(tool, work, image, option, unexplained), images))
         wrong = [(os.path.basename(i), lines) for i, lines in zip(images, found) if lines]
         failed += len(wrong)
         print('%-11s %d images, %d with lines that nothing explains' % (set_name, len(images), len(wrong)))
@@ -640,6 +643,18 @@ def cmd_rebuild_check(a):
             print('  their snapshots and logs are in ' + work)
     if failed:
         sys.exit(1)
+
+
+def cmd_rebuild_check(a):
+    """Builds every image anew from its tree, and compares what the builder changed with what the parser calls
+    invalid. A line that only one of them has is a bug of the parser or of the builder"""
+    explain_logs(a, '--build-log', rebuildcheck.unexplained)
+
+
+def cmd_replace_check(a):
+    """Changes one byte in an item of each kind in every image, and puts it back. Only the fields over a change may
+    follow it, the parser has to find them right, and every hash that breaks has to be one the builder names"""
+    explain_logs(a, '--replace-log', replacecheck.unexplained)
 
 
 def snapshot_tool_at(source, jobs):
@@ -2400,12 +2415,14 @@ def main():
     s.add_argument('--strict', action='store_true', help='fail when any image changed, is new or failed')
     s.add_argument('--again', action='store_true', help=again_help)
     s.add_argument('--as-built', action='store_true', help='also with a build of other sources')
-    s = sub.add_parser('rebuild-check'); s.add_argument('names', nargs='*')
-    s.add_argument('--sets', default='corpus,crafted,fuzzregress'); s.add_argument('--filter', metavar='REGEX')
-    s.add_argument('--only', default='plain', choices=('plain', 'qt', 'san', 'lebytes'), help='the build to run')
-    s.add_argument('--work', default=os.path.join(BUILDS, 'rebuild-work'))
-    s.add_argument('--jobs', type=int, default=6); s.add_argument('--show', type=int, default=20)
-    s.add_argument('--as-built', action='store_true')
+    for command, folder in (('rebuild-check', 'rebuild-work'), ('replace-check', 'replace-work')):
+        s = sub.add_parser(command); s.add_argument('names', nargs='*')
+        s.add_argument('--sets', default='corpus,crafted,fuzzregress'); s.add_argument('--filter', metavar='REGEX')
+        s.add_argument('--only', default='plain', choices=('plain', 'qt', 'san', 'lebytes'),
+                       help='the build to run')
+        s.add_argument('--work', default=os.path.join(BUILDS, folder))
+        s.add_argument('--jobs', type=int, default=6); s.add_argument('--show', type=int, default=20)
+        s.add_argument('--as-built', action='store_true')
     s = sub.add_parser('snapshot-at'); s.add_argument('source'); s.add_argument('names', nargs='*')
     s.add_argument('--set', default='corpus', choices=sorted(SETS)); s.add_argument('--filter')
     s.add_argument('--work', default=os.path.join(BUILDS, 'check-work'))

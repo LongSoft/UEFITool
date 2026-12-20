@@ -12,12 +12,14 @@
  Parses one image and writes a deterministic text dump of everything FfsParser produces.
  Usage: uefitool_snapshot [--brute-force] [--bf-work] [--find-mode] [--guids guids.csv]
                           [--keys leakedkeys.pem] [--unpacked DIR] [--modeltest FILE] [--build-log FILE]
-                          [--rebuild] [-o output.txt] image
+                          [--replace-log FILE] [--rebuild] [-o output.txt] image
  -o - writes to stdout, as no -o does. --bf-work writes the most work each brute-force detector did in one
  leaf to stderr, in hundredths of the leaf's size. --find-mode parses only UEFI PI and what leads to it, as
  UEFIFind does without its "deep" word. --modeltest, in Qt builds with Qt Test, also writes what
  uefitool_modeltest would of the same parse, so a corpus check parses each image once. --build-log also builds
  the image anew from its tree and writes what isn't as it was. --rebuild writes that in place of the snapshot.
+ --replace-log changes one byte in an item of each kind, parses the result and puts the bytes back, and writes
+ what each step changed.
  */
 
 #include <algorithm>
@@ -44,6 +46,8 @@
 #include "../../common/bytereader.h"
 #include "../../common/databases.h"
 #include "../../common/utility.h"
+#include "replacelog.h"
+#include "snapshottext.h"
 
 #ifdef UEFITOOL_SNAPSHOT_MODELTEST
 #include <memory>
@@ -51,8 +55,7 @@
 #include "../modeltest/modelchecks.h"
 #endif
 
-// Same conversion on both backends
-static std::string str(const UString & s)
+std::string str(const UString & s)
 {
 #if defined(QT_CORE_LIB)
     return s.toUtf8().toStdString();
@@ -61,8 +64,7 @@ static std::string str(const UString & s)
 #endif
 }
 
-// Escape control characters so every record stays on one line
-static std::string esc(const std::string & s)
+std::string esc(const std::string & s)
 {
     std::string out;
     out.reserve(s.size());
@@ -83,7 +85,7 @@ static std::string esc(const std::string & s)
     return out;
 }
 
-static std::string hex(UINT64 v)
+std::string hex(UINT64 v)
 {
     char buf[32];
     snprintf(buf, sizeof(buf), "%" PRIX64 "h", v);
@@ -106,8 +108,7 @@ static std::string guid(const EFI_GUID & g)
     return str(guidToUString(g, false));
 }
 
-// Rows from the top, e.g. 0.3.1; "-" for an invalid index
-static std::string path(const UModelIndex & index)
+std::string path(const UModelIndex & index)
 {
     if (!index.isValid())
         return "-";
@@ -193,8 +194,7 @@ static std::string referencePurposeName(const UINT8 purpose)
     return o.str();
 }
 
-// A mechanism or result the printer doesn't know prints as its number, so a new one shows in the snapshots
-static std::string integrityMechanismName(const UINT8 mechanism)
+std::string integrityMechanismName(const UINT8 mechanism)
 {
     switch (mechanism) {
         case IntegrityMechanisms::BootGuardIbb:         return "boot-guard-ibb";
@@ -266,7 +266,7 @@ static std::string coverageName(const UINT8 coverage)
     return o.str();
 }
 
-static std::string integrityResultName(const UINT8 result)
+std::string integrityResultName(const UINT8 result)
 {
     switch (result) {
         case IntegrityResults::Valid:       return "valid";
@@ -617,13 +617,7 @@ static bool writeUnpacked(const TreeModel & model, const UModelIndex & index, co
     return true;
 }
 
-// The options of a parse, for the image and for the one built from its tree
-struct ParseOptions {
-    bool bruteForce;
-    bool findMode;
-};
-
-static USTATUS parseImage(FfsParser & parser, const ParseOptions & options, const UByteArray & image)
+USTATUS parseImage(FfsParser & parser, const ParseOptions & options, const UByteArray & image)
 {
     parser.setBruteForce(options.bruteForce);
     parser.setNonPiParsing(!options.findMode);
@@ -639,7 +633,6 @@ static std::multiset<std::string> messageLines(const FfsParser & parser)
     return lines;
 }
 
-// The items a line of the build log names as its reason
 static std::string buildCauses(const BuildLogEntry & entry)
 {
     if (entry.causes.empty())
@@ -650,6 +643,11 @@ static std::string buildCauses(const BuildLogEntry & entry)
     if (entry.result == BuildResults::Kept || entry.result == BuildResults::Copied)
         return ", covered by " + items;
     return ", as " + items + " changed";
+}
+
+std::string buildLogLine(const BuildLogEntry & entry)
+{
+    return '[' + path(entry.index) + "] " + esc(str(entry.text)) + buildCauses(entry) + '\n';
 }
 
 // Parses an image that was built differently, and compares its messages with those of the original
@@ -737,7 +735,7 @@ static void dumpBuild(std::ostream & out, const TreeModel & model, const FfsPars
 
     out << "\n## build\n";
     for (size_t i = 0; i < log.size(); i++)
-        out << '[' << path(log[i].index) << "] " << esc(str(log[i].text)) << buildCauses(log[i]) << '\n';
+        out << buildLogLine(log[i]);
 
     const BuildCounts counts = builder.counts();
     out << "## result\nbuild=" << result << " (" << esc(str(errorCodeToUString(result))) << ")\n";
@@ -763,6 +761,22 @@ static void dumpBuild(std::ostream & out, const TreeModel & model, const FfsPars
         dumpSecondParse(out, parser, options, built);
 }
 
+static bool readFile(const std::string & filePath, UByteArray & bytes)
+{
+    std::ifstream file(filePath.c_str(), std::ios::binary);
+    if (!file) {
+        std::cerr << "Can't open " << filePath << std::endl;
+        return false;
+    }
+    const std::string content((std::istreambuf_iterator<char>(file)), std::istreambuf_iterator<char>());
+    if (content.size() > (size_t)INT32_MAX) {
+        std::cerr << "File too large: " << filePath << std::endl;
+        return false;
+    }
+    bytes = UByteArray(content.data(), (int32_t)content.size());
+    return true;
+}
+
 static bool writeFile(const std::string & filePath, const std::string & text)
 {
     std::ofstream file(filePath.c_str(), std::ios::binary | std::ios::trunc);
@@ -776,6 +790,7 @@ int main(int argc, char* argv[])
 {
     std::string imagePath, outPath, guidsPath, unpackedPath, modelTestPath;
     std::string buildLogPath;
+    std::string replaceLogPath;
 #ifdef UEFITOOL_LEAKED_KEYS
     std::string keysPath = UEFITOOL_LEAKED_KEYS;
 #else
@@ -803,6 +818,10 @@ int main(int argc, char* argv[])
             i++;
             buildLogPath = argv[i];
         }
+        else if (!strcmp(argv[i], "--replace-log") && i + 1 < argc) {
+            i++;
+            replaceLogPath = argv[i];
+        }
         else if (!strcmp(argv[i], "--rebuild"))
             rebuild = true;
 #ifdef UEFITOOL_SNAPSHOT_MODELTEST
@@ -819,7 +838,7 @@ int main(int argc, char* argv[])
     if (imagePath.empty()) {
         std::cerr
             << "Usage: uefitool_snapshot [--brute-force] [--bf-work] [--find-mode] [--guids guids.csv] "
-               "[--keys leakedkeys.pem] [--unpacked DIR] [--build-log FILE] [--rebuild] "
+               "[--keys leakedkeys.pem] [--unpacked DIR] [--build-log FILE] [--replace-log FILE] [--rebuild] "
 #ifdef UEFITOOL_SNAPSHOT_MODELTEST
                "[--modeltest FILE] "
 #endif
@@ -836,16 +855,9 @@ int main(int argc, char* argv[])
     if (!keysPath.empty())
         initKeyDatabase(UString(keysPath.c_str()));
 
-    std::ifstream in(imagePath.c_str(), std::ios::binary);
-    if (!in) {
-        std::cerr << "Can't open " << imagePath << std::endl;
+    UByteArray image;
+    if (!readFile(imagePath, image))
         return 2;
-    }
-    std::string bytes((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
-    if (bytes.size() > (size_t)INT32_MAX) {
-        std::cerr << "Image too large: " << imagePath << std::endl;
-        return 2;
-    }
 
     TreeModel model;
 #ifdef UEFITOOL_SNAPSHOT_MODELTEST
@@ -854,7 +866,6 @@ int main(int argc, char* argv[])
         modelChecks.reset(new ModelChecks(model));
 #endif
     FfsParser parser(&model);
-    const UByteArray image(bytes.data(), (int32_t)bytes.size());
     USTATUS result = parseImage(parser, options, image);
 
     // Apart from the snapshot, which stays the same with or without it
@@ -882,11 +893,20 @@ int main(int argc, char* argv[])
     if (!buildLogPath.empty() && !writeFile(buildLogPath, buildLog))
         return 2;
 
+    if (!replaceLogPath.empty()) {
+        const std::vector<Message> messages = parser.getMessages();
+        const ParsedImage parsed = { image, model, messages };
+        std::ostringstream log;
+        dumpReplacements(log, parsed, options);
+        if (!writeFile(replaceLogPath, log.str()))
+            return 2;
+    }
+
     std::ostringstream out;
     if (rebuild)
         out << buildLog;
     else
-        dump(out, model, parser, result, bytes.size());
+        dump(out, model, parser, result, (size_t)image.size());
     if (outPath.empty() || outPath == "-") {
         std::cout << out.str();
         return 0;

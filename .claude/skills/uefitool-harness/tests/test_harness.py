@@ -457,8 +457,8 @@ class ModelTestWithSnapshot(unittest.TestCase):
         self.assertTrue(os.path.exists(os.path.join(kept, 'x.snap')))
 
 
-class RebuildCheck(unittest.TestCase):
-    """rebuild-check runs the snapshot tool on each image and compares its two outputs"""
+class ExplainedLogs(unittest.TestCase):
+    """rebuild-check and replace-check run the snapshot tool on each image and compare its two outputs"""
     def setUp(self):
         self.dir = tempfile.mkdtemp()
         self.saved = harness.BUILDS, harness.set_images
@@ -479,9 +479,16 @@ class RebuildCheck(unittest.TestCase):
                 if name == 'broken':
                     sys.exit('no tree')
                 line = '[0.1] File header checksum: 5Ah, was 3Ch\\n' if name == 'wrong' else ''
-                open(args[args.index('-o') + 1], 'w').write('# v1\\n## tree\\n[0] Image\\n## result\\n')
-                open(args[args.index('--build-log') + 1], 'w').write(
-                    '# v1\\n# Image: the same\\n## build\\n' + line + '## result\\nbuild=0 (Success)\\n')
+                open(args[args.index('-o') + 1], 'w').write(
+                    '# v1\\n## tree\\n[0] Image\\n## result\\nparse=0 (Success)\\n')
+                if '--replace-log' in args:
+                    sections = ['replaced', 'build', 'changed', 'effects', 'hashes', 'back', 'parsed', 'own']
+                    lines = {'build': line, 'parsed': 'parse=0\\n'}
+                    open(args[args.index('--replace-log') + 1], 'w').write('# v1\\n' + ''.join(
+                        '## %s\\n%s' % (s, lines.get(s, '')) for s in sections) + '## result\\ndone\\n')
+                else:
+                    open(args[args.index('--build-log') + 1], 'w').write(
+                        '# v1\\n# Image: the same\\n## build\\n' + line + '## result\\nbuild=0 (Success)\\n')
                 '''))
         os.chmod(tool, 0o755)
 
@@ -489,31 +496,37 @@ class RebuildCheck(unittest.TestCase):
         harness.BUILDS, harness.set_images = self.saved
         shutil.rmtree(self.dir)
 
-    def rebuild_check(self, names):
+    def run_check(self, names, command=harness.cmd_rebuild_check):
         a = argparse.Namespace(sets='crafted', names=names, filter=None, only='san', jobs=2, show=5, as_built=True,
                                work=os.path.join(self.dir, 'work'))
         out = io.StringIO()
         with contextlib.redirect_stdout(out):
             try:
-                harness.cmd_rebuild_check(a)
+                command(a)
             except SystemExit as e:
                 return out.getvalue(), e.code
         return out.getvalue(), 0
 
     def test_an_image_whose_lines_are_explained_passes_and_leaves_no_files(self):
-        out, code = self.rebuild_check(['right'])
+        out, code = self.run_check(['right'])
         self.assertEqual(code, 0)
         self.assertIn('1 images, 0 with lines', out)
         self.assertEqual(os.listdir(os.path.join(self.dir, 'work', 'crafted-san')), [])
 
     def test_a_line_nothing_explains_and_a_tool_that_fails_are_shown(self):
-        out, code = self.rebuild_check([])
+        out, code = self.run_check([])
         self.assertEqual(code, 1)
         self.assertIn('3 images, 2 with lines', out)
         self.assertIn('wrong: 1\n    [0.1] File header checksum: 5Ah, was 3Ch', out)
         self.assertIn('broken: 1\n    tool exit 1: no tree', out)
         self.assertEqual(sorted(os.listdir(os.path.join(self.dir, 'work', 'crafted-san'))),
                          ['wrong.log', 'wrong.snap'])
+
+    def test_replace_check_reads_the_log_of_replaced_items(self):
+        out, code = self.run_check([], harness.cmd_replace_check)
+        self.assertEqual(code, 1)
+        self.assertIn('3 images, 2 with lines', out)
+        self.assertIn('wrong: 1\n    [0.1] File header checksum: 5Ah, was 3Ch', out)
 
 
 class BuildProblems(unittest.TestCase):

@@ -201,6 +201,30 @@ passes. It needs no baselines: `--only san` runs it with the sanitizers, and `--
 images, which have no recorded logs. One thing it can't tell is a checksum in unpacked data that should have
 followed a change below it and has no line, as unpacked data isn't parsed again.
 
+## Replaced items
+
+`harness.py replace-check` inverts the last body byte of one item of each kind in every image, all in one build,
+parses the result, puts the bytes back, and then replaces one file, section and volume of each kind by its own
+bytes with blank checksums. The log of `uefitool_snapshot --replace-log FILE` has a section for each step. All of
+this must hold:
+
+- The only bytes that change are the replaced ones and the fields over them, and the parser finds all these fields
+  right afterwards.
+- Every hash that was valid and isn't now is one the builder names in its effects, and every hash it calls broken
+  isn't valid any more. This proves the ranges of the integrity records: a hash that breaks without a word has a
+  range that is too short, and one that stays valid has a range that is too long. Only a hash of unpacked data can
+  stay valid, when the byte changes nothing in what the packed data gives. `moved` is a signature that is right for
+  either of two copies of the same bytes, and covers the other one now.
+- With the bytes back, the image is as it was. Only a field that had been wrong, and the ones over it, differ.
+- A hash that breaks with no change in its ranges has the replaced item below it, as its stored value changed. A
+  signature also breaks when the key it is verified with is the replaced item.
+- An item with its own bytes in its place, and zeros for its checksums, changes nothing but its wrong fields: the
+  builder calculates what the vendor did, with the sizes of header and tail read from the bytes.
+
+A changed byte can turn its item into another one: a directory with a wrong checksum isn't a directory. The parser
+then finds other items there, the log says `other-tree`, and the bytes go back into the nearest item around it that
+is the same in both trees.
+
 ## Judging a difference
 
 - **Invalid on a genuine image** is our mistake until proven otherwise. The same wrong checksum in unrelated
