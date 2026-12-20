@@ -60,7 +60,8 @@ TEST_CASE("Infineon USB-C controller firmware ends with its footer")
         CAPTURE(i);
         std::string file = start + firmware + std::string(0x324, '\x21');
         // The footer of other firmware doesn't count
-        file += infineonFooter(i == 1 ? 0x1900 : 0x1800, 0x1000, 0);
+        const int footerStart = i == 1 ? 0x1900 : 0x1800;
+        file += infineonFooter(footerStart, 0x1000, 0);
         const std::string before = i == 2 ? start + firmware : std::string();
         const UByteArray image = imageWithControllerFirmware(before + file);
         TreeModel model;

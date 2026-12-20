@@ -149,8 +149,8 @@ TEST_CASE("The address of the reset vector in a padding file has a name, if noth
         CHECK(hasMessage(parser, "Non-UEFI data found in padding file") == (i > 0));
         const UModelIndex file = firstItem(model, Types::File);
         REQUIRE(file.isValid());
-        CHECK(model.name(file)
-              == UString(i == 0 ? "Reset vector address padding file" : "Non-empty padding file"));
+        const char* fileName = i == 0 ? "Reset vector address padding file" : "Non-empty padding file";
+        CHECK(model.name(file) == UString(fileName));
         if (i > 0)
             continue;
         REQUIRE(model.rowCount(file) == 2);
@@ -195,8 +195,8 @@ TEST_CASE("Startup code for a swap of the top 64 KB blocks has a name")
         CHECK(hasMessage(parser, "Non-UEFI data found in padding file") == !cases[i].known);
         const UModelIndex file = firstItem(model, Types::File);
         REQUIRE(file.isValid());
-        CHECK(model.name(file)
-              == UString(cases[i].known ? "Top swap startup code padding file" : "Non-empty padding file"));
+        const char* fileName = cases[i].known ? "Top swap startup code padding file" : "Non-empty padding file";
+        CHECK(model.name(file) == UString(fileName));
         if (!cases[i].known)
             continue;
         REQUIRE(model.rowCount(file) == 3);

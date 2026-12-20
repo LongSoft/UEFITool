@@ -55,7 +55,8 @@ TEST_CASE("HP's page with the signatures of the main volume is found")
             continue;
         CHECK(str(model.name(item)) == "HP $FVMNSIG page");
         CHECK(model.fullSize(item) == 0x1000);
-        CHECK(str(model.info(item)).find(i == 0 ? "Signatures: 1" : "Signatures: 2") != std::string::npos);
+        const char* signaturesLine = i == 0 ? "Signatures: 1" : "Signatures: 2";
+        CHECK(str(model.info(item)).find(signaturesLine) != std::string::npos);
     }
 }
 

@@ -59,9 +59,8 @@ static std::vector<std::string> phoenixFiles(const std::string & maps, const boo
         sha256(data.data(), (unsigned long)data.size(), hash);
     std::string table = std::string("$HASHTBL") + std::string(4, '\0');
     put(table, 8, 1, 4);
-    table += hashEntry(
-        std::string(reinterpret_cast<const char*>(hash), sha384Entry ? SHA384_HASH_SIZE : SHA256_HASH_SIZE),
-        dataOffset, 0x10);
+    const int hashSize = sha384Entry ? SHA384_HASH_SIZE : SHA256_HASH_SIZE;
+    table += hashEntry(std::string(reinterpret_cast<const char*>(hash), hashSize), dataOffset, 0x10);
     std::vector<std::string> files;
     files.push_back(ffsFile(0x41, EFI_FV_FILETYPE_RAW, data));
     files.push_back(ffsFile(0x42, EFI_FV_FILETYPE_RAW, maps));
@@ -93,8 +92,10 @@ static std::string phoenixShortFileVolume(const bool sha384Entries, const std::s
     put(file, 0x14, tableSize, 3);
     file[0x10] = 0;
     UINT8 sum = 0;
-    for (size_t i = 0; i < 0x17; i++)
-        sum = (UINT8)(sum + (i == 0x11 ? 0 : (UINT8)file[i]));
+    for (size_t i = 0; i < 0x17; i++) {
+        const int summedByte = i == 0x11 ? 0 : (UINT8)file[i];
+        sum = (UINT8)(sum + summedByte);
+    }
     file[0x10] = (char)(0x100 - sum);
     return ffsVolume(files, 0x10000);
 }

@@ -32,7 +32,8 @@ TEST_CASE("A legacy option ROM in a raw area is an item named by its device")
 {
     for (int i = 0; i < 5; i++) {
         CAPTURE(i);
-        std::string rom = optionRom(i == 1 ? 2 : 3);
+        const int baseClass = i == 1 ? 2 : 3;
+        std::string rom = optionRom(baseClass);
         if (i == 2) // A wrong sum
             rom[0x200] = '\x12';
         if (i == 3) // The two sizes differ
@@ -44,11 +45,13 @@ TEST_CASE("A legacy option ROM in a raw area is an item named by its device")
         FfsParser parser(&model);
         REQUIRE(parser.parse(image) == U_SUCCESS);
         CHECK(ParserInvariants(&model).verify(image).empty());
-        REQUIRE(countItems(model, Types::OptionRom) == (i < 2 ? 1 : 0));
+        const int items = i < 2 ? 1 : 0;
+        REQUIRE(countItems(model, Types::OptionRom) == items);
         if (i >= 2)
             continue;
         const UModelIndex index = firstItem(model, Types::OptionRom);
-        CHECK(model.name(index) == UString(i == 0 ? "Video BIOS" : "Option ROM"));
+        const char* romName = i == 0 ? "Video BIOS" : "Option ROM";
+        CHECK(model.name(index) == UString(romName));
         CHECK(model.text(index) == UString("8086:0102"));
         CHECK(model.base(index) == 0x13);
         CHECK(model.fullSize(index) == 0x400);

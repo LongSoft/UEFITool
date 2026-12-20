@@ -115,8 +115,8 @@ TEST_CASE("HP's signatures of the main volume, the boot block and its backup are
     };
     for (size_t i = 0; i < sizeof(cases) / sizeof(cases[0]); i++) {
         CAPTURE(i);
-        std::string bytes = hpSignedImage(
-            cases[i].key ? bytesOfHex(manifestKeyModulus) : std::string(0x100, '\x99'), cases[i].block);
+        const std::string modulus = cases[i].key ? bytesOfHex(manifestKeyModulus) : std::string(0x100, '\x99');
+        std::string bytes = hpSignedImage(modulus, cases[i].block);
         if (cases[i].changed != 0)
             bytes[cases[i].changed] ^= 1;
         const UByteArray image = toBytes(bytes);
@@ -133,7 +133,8 @@ TEST_CASE("HP's signatures of the main volume, the boot block and its backup are
         CHECK(hasMessage(parser, "No volume has the hash that the HP $FVMNSIG page signs")
               == (cases[i].page == noVolume));
         const std::vector<INTEGRITY_RECORD> pageIntegrity = integrityOf(model, page);
-        REQUIRE(pageIntegrity.size() == (volumeValid ? 1 : 0));
+        const int pageIntegrityCount = volumeValid ? 1 : 0;
+        REQUIRE(pageIntegrity.size() == pageIntegrityCount);
         if (volumeValid) {
             CHECK(pageIntegrity[0].mechanism == IntegrityMechanisms::HpSignature);
             CHECK(pageIntegrity[0].offset == 0x4000);
@@ -142,19 +143,24 @@ TEST_CASE("HP's signatures of the main volume, the boot block and its backup are
 
         const UModelIndex item = model.index(page.row() + 1, 0, model.parent(page));
         const bool isBackup = cases[i].block == backup;
-        REQUIRE(str(model.name(item)) == (isBackup ? "HP boot block backup" : "HP boot block signature"));
+        const char* expectedName = isBackup ? "HP boot block backup" : "HP boot block signature";
+        REQUIRE(str(model.name(item)) == expectedName);
         CHECK(str(model.info(item)).find(cases[i].info) != std::string::npos);
         const bool failed = std::string(cases[i].info) == "Signature: invalid\n";
-        CHECK(hasMessage(parser,
-                         isBackup ? "Signature of the HP boot block backup is invalid"
-                                  : "Signature of the HP boot block is invalid")
-              == failed);
+        const char* invalidMessage;
+        if (isBackup)
+            invalidMessage = "Signature of the HP boot block backup is invalid";
+        else
+            invalidMessage = "Signature of the HP boot block is invalid";
+        CHECK(hasMessage(parser, invalidMessage) == failed);
         const std::vector<INTEGRITY_RECORD> integrity = integrityOf(model, item);
-        REQUIRE(integrity.size() == (cases[i].size != 0 ? 1 : 0));
+        const int integrityCount = cases[i].size != 0 ? 1 : 0;
+        REQUIRE(integrity.size() == integrityCount);
         if (cases[i].size != 0) {
             CHECK(integrity[0].offset == cases[i].offset);
             CHECK(integrity[0].size == cases[i].size);
-            CHECK(integrity[0].result == (failed ? IntegrityResults::Invalid : IntegrityResults::Valid));
+            const UINT8 expectedResult = failed ? IntegrityResults::Invalid : IntegrityResults::Valid;
+            CHECK(integrity[0].result == expectedResult);
         }
         const std::string security = str(parser.getSecurityInfo());
         CHECK((security.find("HP $FVMNSIG page found at base 2000h\n"

@@ -89,7 +89,8 @@ TEST_CASE("DVAR entries hold their name as an ID or a string, and a string one c
         CHECK(str(model.text(entry)) == expected[i].text);
         CHECK(model.header(entry).size() == expected[i].headerSize);
         CHECK(model.body(entry).size() == expected[i].bodySize);
-        CHECK(str(model.name(entry)) == (i == 3 ? "Invalid" : "4E4E4E4E-4E4E-4E4E-4E4E-4E4E4E4E4E4E"));
+        const char* expectedName = i == 3 ? "Invalid" : "4E4E4E4E-4E4E-4E4E-4E4E-4E4E4E4E4E4E";
+        CHECK(str(model.name(entry)) == expectedName);
     }
     CHECK(str(model.info(model.index(0, 0, store))).find("Name: TimeZone\n") != std::string::npos);
     CHECK(model.type(model.index(5, 0, store)) == Types::FreeSpace);

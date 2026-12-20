@@ -220,11 +220,12 @@ TEST_CASE("A directory no table of an AMD image names is parsed when it is align
         TreeModel model;
         FfsParser parser(&model);
         REQUIRE(parser.parse(image) == U_SUCCESS);
-        CHECK(countItems(model, Types::PspFile) == (cases[i].found ? 1 : 0));
+        const int foundCount = cases[i].found ? 1 : 0;
+        CHECK(countItems(model, Types::PspFile) == foundCount);
         const UModelIndex found = model.findByBase(cases[i].offset);
         CHECK((model.type(found) == Types::DirectoryTable) == cases[i].found);
         CHECK(messageCount(parser, "PSP directory table at offset 2A000h, which no other table names")
-              == (cases[i].found ? 1 : 0));
+              == foundCount);
         CHECK(ParserInvariants(&model).verify(image).empty());
     }
 }

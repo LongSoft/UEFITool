@@ -58,7 +58,8 @@ static std::string controllerRangeList(const size_t start, const std::vector<std
     std::string list(0x14 + 8 * ranges.size(), '\0');
     put(list, 0x00, 0xF701, 2);
     put(list, 0x02, start + list.size() + key.size() - 0x22, 2);
-    put(list, 0x04, key.empty() ? 0 : 2, 1);
+    const int signatureMethod = key.empty() ? 0 : 2;
+    put(list, 0x04, signatureMethod, 1);
     put(list, 0x07, ranges.size(), 1);
     put(list, 0x0C, signature, 4);
     put(list, 0x10, signature + 0xFF, 4);

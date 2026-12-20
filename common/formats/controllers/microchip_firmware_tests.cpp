@@ -106,7 +106,8 @@ static std::string microchipFirmware(const MicrochipCase & item)
     header[6] = (char)item.flags;
     put(header, 8, 0x000C0000, 4);
     put(header, 0xC, 0x000C0181, 4);
-    put(header, 0x10, code.size() / (large ? 128 : 64), 2);
+    const int codeSizeUnit = large ? 128 : 64;
+    put(header, 0x10, code.size() / codeSizeUnit, 2);
     put(header, 0x14, item.payloadOffset, 4);
     std::string tail(item.tailSize, '\x77');
     if (large && item.isSigned)
@@ -116,18 +117,19 @@ static std::string microchipFirmware(const MicrochipCase & item)
         return header + code + tail;
     }
     const size_t headerHash = large ? 0xB0 : 0x40;
+    const int hashSize = large ? 48 : 32;
     if (!large && item.isSigned)
         header.replace(0x40, 0x40, std::string(0x40, '\x55'));
     else if (item.flags != 0x40)
-        header.replace(headerHash, large ? 48 : 32, sha2(header.substr(0, headerHash), large));
+        header.replace(headerHash, hashSize, sha2(header.substr(0, headerHash), large));
     if (large || !item.isSigned)
-        tail.replace(item.codeHashOffset, large ? 48 : 32,
-                     sha2(code + tail.substr(0, item.codeHashOffset), large));
+        tail.replace(item.codeHashOffset, hashSize, sha2(code + tail.substr(0, item.codeHashOffset), large));
     if (large && item.isSigned) {
         const bool first = item.payloadOffset == 0x140;
-        header.replace(0xE0, 0x60, bytesOfHex(first ? microchipHeaderSignature1 : microchipHeaderSignature2));
-        tail.replace(item.codeHashOffset + 48, 0x60,
-                     bytesOfHex(first ? microchipCodeSignature1 : microchipCodeSignature2));
+        const char* headerSignature = first ? microchipHeaderSignature1 : microchipHeaderSignature2;
+        const char* codeSignature = first ? microchipCodeSignature1 : microchipCodeSignature2;
+        header.replace(0xE0, 0x60, bytesOfHex(headerSignature));
+        tail.replace(item.codeHashOffset + 48, 0x60, bytesOfHex(codeSignature));
     }
     return header + code + tail;
 }
@@ -148,16 +150,16 @@ TEST_CASE("Microchip controller firmware is an item whose hashes are checked")
         CHECK(model.subtype(item) == Subtypes::MicrochipControllerFirmware);
         CHECK(model.name(item) == UString("Microchip controller firmware"));
         CHECK(model.text(item).isEmpty());
-        CHECK(str(model.info(item))
-                  .find(encrypted ? "Encrypted: yes\n" : "Encrypted: no\nKind: Embedded controller\n")
-              != std::string::npos);
+        const char* encryptionInfo = encrypted ? "Encrypted: yes\n" : "Encrypted: no\nKind: Embedded controller\n";
+        CHECK(str(model.info(item)).find(encryptionInfo) != std::string::npos);
         CHECK(model.base(item) == 0x40);
         CHECK(model.headerSize(item) == expected.payloadOffset);
         CHECK(model.bodySize(item) == 0x100);
         CHECK(model.tailSize(item) == expected.tailSize);
         const std::string info = str(model.info(item));
+        const char* encryptedValue = encrypted ? "yes" : "no";
         CHECK(info.find(str(usprintf("Header version: %u\nFlags: 00%02X00h\nEncrypted: %s\n", expected.version,
-                                     expected.flags, encrypted ? "yes" : "no")))
+                                     expected.flags, encryptedValue)))
               != std::string::npos);
         CHECK(info.find("Load address: 000C0000h\nEntry point: 000C0181h\nCode size: 100h (256)\n")
               != std::string::npos);
@@ -183,7 +185,8 @@ TEST_CASE("A changed byte of Microchip controller firmware makes its hash or che
         const MicrochipCase & changed = microchipCases[indexes[i]];
         const bool inHeader = i > 4;
         std::string firmware = microchipFirmware(changed);
-        firmware[inHeader ? 0x0B : changed.payloadOffset + 0x80] ^= 1;
+        const UINT32 changedOffset = inHeader ? 0x0B : changed.payloadOffset + 0x80;
+        firmware[changedOffset] ^= 1;
         const UByteArray image = imageWithControllerFirmware(firmware);
         TreeModel model;
         FfsParser parser(&model);
@@ -191,14 +194,22 @@ TEST_CASE("A changed byte of Microchip controller firmware makes its hash or che
         const UModelIndex item = firstItem(model, Types::EmbeddedControllerFirmware);
         REQUIRE(item.isValid());
         const std::string info = str(model.info(item));
-        CHECK(info.find(i == 0         ? ", invalid, should be "
-                            : inHeader ? "Header hash: invalid"
-                                       : "Code hash: invalid")
-              != std::string::npos);
-        CHECK(hasMessage(parser,
-                         i == 0         ? "Microchip controller firmware code checksum is invalid"
-                             : inHeader ? "Microchip controller firmware header hash is invalid"
-                                        : "Microchip controller firmware code hash is invalid"));
+        const char* invalidInfo;
+        const char* invalidMessage;
+        if (i == 0) {
+            invalidInfo = ", invalid, should be ";
+            invalidMessage = "Microchip controller firmware code checksum is invalid";
+        }
+        else if (inHeader) {
+            invalidInfo = "Header hash: invalid";
+            invalidMessage = "Microchip controller firmware header hash is invalid";
+        }
+        else {
+            invalidInfo = "Code hash: invalid";
+            invalidMessage = "Microchip controller firmware code hash is invalid";
+        }
+        CHECK(info.find(invalidInfo) != std::string::npos);
+        CHECK(hasMessage(parser, invalidMessage));
         CHECK(ParserInvariants(&model).verify(image).empty());
     }
 }

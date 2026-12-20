@@ -112,10 +112,12 @@ TEST_CASE("Bytes behind the flash of an AMD image don't move its end from 4 GB")
     for (size_t i = 0; i < 2; i++) {
         CAPTURE(i);
         std::string bytes(0x1000000, '\xFF');
-        const std::string volume = i == 0
-            ? topVolume(std::vector<std::string>(), 0, 0x8000)
-            : ffsVolume(std::vector<std::string>(
-                  1, ffsFile(0x53, EFI_FV_FILETYPE_FREEFORM, ffsSection(EFI_SECTION_RAW, "data"))));
+        std::string volume;
+        if (i == 0)
+            volume = topVolume(std::vector<std::string>(), 0, 0x8000);
+        else
+            volume = ffsVolume(std::vector<std::string>(
+                1, ffsFile(0x53, EFI_FV_FILETYPE_FREEFORM, ffsSection(EFI_SECTION_RAW, "data"))));
         bytes.replace(0xFF8000, volume.size(), volume);
         bytes.replace(0xFFFFF0, 3, "\x90\x90\xE9");
         std::string entry(24, '\0');

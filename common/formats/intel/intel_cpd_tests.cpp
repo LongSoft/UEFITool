@@ -409,7 +409,8 @@ TEST_CASE("Parts of a split partition that don't make a whole are read on their 
         REQUIRE(parser.parse(image) == U_SUCCESS);
         CHECK(ParserInvariants(&model).verify(image).empty());
         // The volume of the first part that isn't cut, and the one in each second part
-        CHECK(countItems(model, Types::Volume) >= (i == 0 ? 1 : 2));
+        const int minimumVolumes = i == 0 ? 1 : 2;
+        CHECK(countItems(model, Types::Volume) >= minimumVolumes);
         bool truncated = false;
         const std::vector<Message> messages = parser.getMessages();
         for (size_t k = 0; k < messages.size(); k++) {

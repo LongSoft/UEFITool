@@ -285,8 +285,8 @@ TEST_CASE("The directory, variables and blocks of older Phoenix firmware are tab
         CHECK(model.fullSize(tables[1]) == 0x1000);
         CHECK(str(model.info(tables[1])).find("Address: FFFEE000h\nVendor GUIDs: 1\nVariables: 2\nChecksum: ")
               != std::string::npos);
-        CHECK(str(model.info(tables[1])).find(damaged ? "Checksum: invalid" : "Checksum: valid")
-              != std::string::npos);
+        const char* checksumText = damaged ? "Checksum: invalid" : "Checksum: valid";
+        CHECK(str(model.info(tables[1])).find(checksumText) != std::string::npos);
         REQUIRE(model.rowCount(tables[1]) == 3);
         const UModelIndex lang = model.index(0, 0, tables[1]);
         CHECK(str(model.name(lang)) == "Lang");

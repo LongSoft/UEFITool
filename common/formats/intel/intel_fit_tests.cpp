@@ -507,7 +507,8 @@ TEST_CASE("A FIT outside of files and one in a padding file are fixed at their p
     for (int i = 0; i < 2; i++) {
         CAPTURE(i);
         REQUIRE(tables[i].isValid());
-        CHECK(model.base(tables[i]) == (i == 0 ? 0 : 0x1000 + 0x48 + 0x18));
+        const int tableBase = i == 0 ? 0 : 0x1000 + 0x48 + 0x18;
+        CHECK(model.base(tables[i]) == tableBase);
         CHECK(model.fixed(tables[i]));
         CHECK(model.fixed(model.index(0, 0, tables[i])));
     }
@@ -640,13 +641,13 @@ TEST_CASE("A FIT inside of an executable is a table between paddings with the re
         executable.resize(0x200 - executableOffset, 'x');
         executable += fit + std::string(cases[i].behind, cases[i].fill);
         std::vector<std::string> files;
-        files.push_back(ffsFile(0x41, EFI_FV_FILETYPE_PEIM,
-                                ffsSection(cases[i].te ? EFI_SECTION_TE : EFI_SECTION_PE32, executable)));
+        const int sectionType = cases[i].te ? EFI_SECTION_TE : EFI_SECTION_PE32;
+        files.push_back(ffsFile(0x41, EFI_FV_FILETYPE_PEIM, ffsSection(sectionType, executable)));
         // The second time around the pointer leads elsewhere, and the executable stays whole
         for (int j = 0; j < 2; j++) {
             CAPTURE(j);
-            const UByteArray image =
-                toBytes(topVolume(files, topAddress(volumeSize, j == 0 ? 0x200 : 0x210), volumeSize));
+            const int fitOffset = j == 0 ? 0x200 : 0x210;
+            const UByteArray image = toBytes(topVolume(files, topAddress(volumeSize, fitOffset), volumeSize));
             TreeModel model;
             FfsParser parser(&model);
             REQUIRE(parser.parse(image) == U_SUCCESS);
@@ -661,7 +662,8 @@ TEST_CASE("A FIT inside of an executable is a table between paddings with the re
             }
             const UModelIndex parent = model.parent(fitItem);
             CHECK(model.type(parent) == Types::Section);
-            REQUIRE(model.rowCount(parent) == (cases[i].behind > 0 ? 3 : 2));
+            const int sectionChildren = cases[i].behind > 0 ? 3 : 2;
+            REQUIRE(model.rowCount(parent) == sectionChildren);
             const UModelIndex first = model.index(0, 0, parent);
             CHECK(model.type(first) == Types::Padding);
             CHECK(model.subtype(first) == Subtypes::DataPadding);

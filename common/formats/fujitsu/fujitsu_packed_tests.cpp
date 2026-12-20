@@ -81,7 +81,8 @@ TEST_CASE("Packed data of Fujitsu is unpacked and searched like other raw data")
         REQUIRE(item.isValid() == cases[i].found);
         CHECK(hasMessage(parser, "Fujitsu packed data can't be unpacked")
               == (cases[i].found && !cases[i].unpacked));
-        CHECK(countItems(model, Types::File) == (cases[i].unpacked ? 1 : 0));
+        const int unpackedItems = cases[i].unpacked ? 1 : 0;
+        CHECK(countItems(model, Types::File) == unpackedItems);
         if (!cases[i].found)
             continue;
         CHECK(str(model.name(item)) == "Fujitsu packed data");
@@ -89,7 +90,7 @@ TEST_CASE("Packed data of Fujitsu is unpacked and searched like other raw data")
         CHECK(model.fullSize(item) == block.size());
         CHECK(str(model.info(item)).find("Number of pieces: 2\nUnpacked size: 10800h (67584)")
               != std::string::npos);
-        REQUIRE(model.rowCount(item) == (cases[i].unpacked ? 1 : 0));
+        REQUIRE(model.rowCount(item) == unpackedItems);
         if (!cases[i].unpacked)
             continue;
         CHECK(model.uncompressedData(item).size() == 0x10800);

@@ -369,12 +369,17 @@ TEST_CASE("A code partition of TXE 1 and 2 shows its modules")
         REQUIRE(index.isValid());
         CHECK(messages.empty());
         const std::vector<UModelIndex> children = childrenOf(model, index);
-        REQUIRE(children.size() == (i == 0 ? 6 : 4));
+        const int childCount = i == 0 ? 6 : 4;
+        REQUIRE(children.size() == childCount);
         const std::vector<std::string> entries = childItems(model, children[0]);
-        REQUIRE(entries.size() == (i == 0 ? 5 : 4));
+        const int entryCount = i == 0 ? 5 : 4;
+        REQUIRE(entries.size() == entryCount);
         CHECK(entries[0] == "HOSTCOMM 290h 80h");
-        CHECK(entries[i == 0 ? 2 : 1] == (i == 0 ? "Padding 390h 80h" : "Padding 310h 100h"));
-        CHECK(entries[i == 0 ? 3 : 2] == "$MCP 410h 44h");
+        const int paddingEntry = i == 0 ? 2 : 1;
+        const char* expectedPadding = i == 0 ? "Padding 390h 80h" : "Padding 310h 100h";
+        CHECK(entries[paddingEntry] == expectedPadding);
+        const int mcpEntry = i == 0 ? 3 : 2;
+        CHECK(entries[mcpEntry] == "$MCP 410h 44h");
         CHECK(str(model.info(children[2])).find("\nImage hash: valid for the uncompressed data\n  Stored hash: ")
               != std::string::npos);
         CHECK(model.rowCount(children[2]) == 0);

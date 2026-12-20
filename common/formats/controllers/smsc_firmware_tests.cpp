@@ -49,7 +49,8 @@ TEST_CASE("SMSC controller firmware is an item, and the signature of its payload
         CHECK(model.bodySize(item) == 0x80);
         CHECK(model.tailSize(item) == 0x100);
         CHECK(model.text(item).isEmpty());
-        const std::string check = std::string("Signature: ") + (changed ? "invalid" : "valid");
+        const char* signatureResult = changed ? "invalid" : "valid";
+        const std::string check = std::string("Signature: ") + signatureResult;
         CHECK(str(model.info(item))
                   .find("Header version: 0\nFlags: 020300h\nLoad address: 00100000h\n"
                         "Entry point: 00100164h\nCode size: 80h (128)\n"

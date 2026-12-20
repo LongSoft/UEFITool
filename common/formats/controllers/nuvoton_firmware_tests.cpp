@@ -58,7 +58,8 @@ TEST_CASE("Nuvoton controller firmware has one of two headers, and its checksums
     };
     for (size_t i = 0; i < sizeof(cases) / sizeof(cases[0]); i++) {
         CAPTURE(i);
-        std::string header(cases[i].type != 0 ? 0x40 : 0xC0, '\0');
+        const int headerSize = cases[i].type != 0 ? 0x40 : 0xC0;
+        std::string header(headerSize, '\0');
         std::string code(0x2000, '\x5A');
         put(header, 0, 0x2A3B4D5E, 4);
         if (cases[i].type != 0) {
@@ -95,7 +96,8 @@ TEST_CASE("Nuvoton controller firmware has one of two headers, and its checksums
             continue;
         CHECK(model.subtype(item) == Subtypes::NuvotonControllerFirmware);
         CHECK(str(model.name(item)) == "Nuvoton controller firmware");
-        CHECK(str(model.text(item)) == (cases[i].type == 0x54E1 ? "azalea_v3.4.113376-ec:55046b,os" : ""));
+        const char* expectedText = cases[i].type == 0x54E1 ? "azalea_v3.4.113376-ec:55046b,os" : "";
+        CHECK(str(model.text(item)) == expectedText);
         CHECK(model.headerSize(item) == header.size());
         CHECK(model.bodySize(item) == code.size());
         CHECK(str(model.info(item)).find(cases[i].info) != std::string::npos);

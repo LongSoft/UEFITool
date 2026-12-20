@@ -98,15 +98,18 @@ TEST_CASE("HP's table of the differences between the two BIOS copies is an item 
         CHECK(model.base(index) == 0x12010);
         CHECK(model.fullSize(index) == cases[i].table.size());
         const std::string info = str(model.info(index)) + "\n";
-        CHECK(info.find(cases[i].table == more ? "Copy size: 12000h (73728)\n"
-                                                 "Place count: 252\n"
-                                                 "One-byte differences: 35h, 01h, FFh\n"
-                                                 "Two-byte differences: 0130h\n"
-                                               : "Copy size: 12000h (73728)\n"
-                                                 "Place count: 250\n"
-                                                 "One-byte differences: 35h\n"
-                                                 "Two-byte differences: 0130h\n")
-              != std::string::npos);
+        const char* tableInfo;
+        if (cases[i].table == more)
+            tableInfo = "Copy size: 12000h (73728)\n"
+                        "Place count: 252\n"
+                        "One-byte differences: 35h, 01h, FFh\n"
+                        "Two-byte differences: 0130h\n";
+        else
+            tableInfo = "Copy size: 12000h (73728)\n"
+                        "Place count: 250\n"
+                        "One-byte differences: 35h\n"
+                        "Two-byte differences: 0130h\n";
+        CHECK(info.find(tableInfo) != std::string::npos);
         CHECK(info.find(std::string(cases[i].result) + "\n") != std::string::npos);
     }
 }

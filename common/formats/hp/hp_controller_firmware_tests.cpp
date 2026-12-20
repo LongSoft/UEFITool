@@ -309,7 +309,8 @@ TEST_CASE("HP controller firmware in non-UEFI data is an item, and its signature
                         "Code size: 100h (256)\n")
               != std::string::npos);
         CHECK(model.text(item).isEmpty());
-        const std::string check = std::string("Signature: ") + (changed ? "invalid" : "valid");
+        const char* signatureResult = changed ? "invalid" : "valid";
+        const std::string check = std::string("Signature: ") + signatureResult;
         CHECK(info.find(check) != std::string::npos);
         const std::string security = str(parser.getSecurityInfo());
         CHECK(security.find("HP controller firmware found at base 100h\n") != std::string::npos);
@@ -376,14 +377,15 @@ TEST_CASE("The loader and the parts of HP controller firmware are items next to 
     for (int i = 0; i < 2; i++) {
         CAPTURE(i);
         const bool withParts = i == 0;
-        const UByteArray image =
-            toBytes(hpControllerFirmwareWithLoader(withParts ? hpControllerParts(tags) : std::string())
-                    + std::string(0x40, '\xFF')
-                    + ffsVolume(std::vector<std::string>(), 0x1000));
+        const std::string parts = withParts ? hpControllerParts(tags) : std::string();
+        const UByteArray image = toBytes(hpControllerFirmwareWithLoader(parts)
+                                         + std::string(0x40, '\xFF')
+                                         + ffsVolume(std::vector<std::string>(), 0x1000));
         TreeModel model;
         FfsParser parser(&model);
         REQUIRE(parser.parse(image) == U_SUCCESS);
-        REQUIRE(countItems(model, Types::ControllerFirmware) == (withParts ? 5 : 2));
+        const int firmwareItems = withParts ? 5 : 2;
+        REQUIRE(countItems(model, Types::ControllerFirmware) == firmwareItems);
         const UModelIndex loader = firstItem(model, Types::ControllerFirmware);
         CHECK(model.subtype(loader) == Subtypes::ControllerFirmwareLoader);
         CHECK(model.headerSize(loader) == 0x40);
@@ -461,7 +463,8 @@ TEST_CASE("The parts of HP controller firmware are found without the firmware, a
         TreeModel model;
         FfsParser parser(&model);
         REQUIRE(parser.parse(image) == U_SUCCESS);
-        CHECK(countItems(model, Types::ControllerFirmware) == (i == 0 ? 3 : 0));
+        const int firmwareItems = i == 0 ? 3 : 0;
+        CHECK(countItems(model, Types::ControllerFirmware) == firmwareItems);
         CHECK(ParserInvariants(&model).verify(image).empty());
     }
 }
@@ -495,10 +498,9 @@ TEST_CASE("Known controller firmware at the start of a part of HP controller fir
     block += hash;
     for (int i = 0; i < 3; i++) {
         CAPTURE(i);
-        const std::string data = (i == 2 ? std::string(4, '\x11') : std::string())
-            + block
-            + block
-            + (i == 1 ? std::string(5, '\x22') : std::string());
+        const std::string leadingBytes = i == 2 ? std::string(4, '\x11') : std::string();
+        const std::string trailingBytes = i == 1 ? std::string(5, '\x22') : std::string();
+        const std::string data = leadingBytes + block + block + trailingBytes;
         std::string parts(20, '\0');
         put(parts, 0, 0x4C4F4144, 4);
         put(parts, 4, 1, 4);
@@ -515,7 +517,14 @@ TEST_CASE("Known controller firmware at the start of a part of HP controller fir
         REQUIRE(model.subtype(list) == Subtypes::ControllerFirmwareParts);
         const UModelIndex part = model.index(0, 0, list);
         CHECK(str(model.name(part)) == "TDPT");
-        REQUIRE(model.rowCount(part) == (i == 0 ? 2 : i == 1 ? 3 : 0));
+        int partChildren;
+        if (i == 0)
+            partChildren = 2;
+        else if (i == 1)
+            partChildren = 3;
+        else
+            partChildren = 0;
+        REQUIRE(model.rowCount(part) == partChildren);
         if (i == 2)
             continue;
         CHECK(str(model.name(model.index(1, 0, part))) == "TI USB-C controller configuration");

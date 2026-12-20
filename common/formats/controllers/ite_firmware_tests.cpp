@@ -197,8 +197,8 @@ TEST_CASE("ITE controller firmware doesn't end at other firmware inside its code
     code.replace(0x4B01, block.size(), block);
     for (int i = 0; i < 2; i++) {
         CAPTURE(i);
-        const UByteArray image =
-            imageWithControllerFirmware(std::string(0x41, '\x11') + code + (i == 0 ? "" : block));
+        const std::string blockBehind = i == 0 ? "" : block;
+        const UByteArray image = imageWithControllerFirmware(std::string(0x41, '\x11') + code + blockBehind);
         TreeModel model;
         FfsParser parser(&model);
         REQUIRE(parser.parse(image) == U_SUCCESS);

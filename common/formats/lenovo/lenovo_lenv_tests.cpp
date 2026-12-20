@@ -47,7 +47,8 @@ static std::string lenvCopy(const UINT32 sequence, const UINT32 count, const UIN
     copy[0xD] = (char)key;
     UINT16 sum = 0;
     for (size_t i = 0x10; i < copy.size(); i++) {
-        copy[i] = (char)((i - 0x10 < records.size() ? (UINT8)records[i - 0x10] : 0) ^ key);
+        const int plainByte = i - 0x10 < records.size() ? (UINT8)records[i - 0x10] : 0;
+        copy[i] = (char)(plainByte ^ key);
         sum = (UINT16)(sum + (UINT8)copy[i]);
     }
     put(copy, 0xE, sum, 2);

@@ -92,7 +92,8 @@ TEST_CASE("An Intel image of which only a part is in the file shows the regions 
         CHECK(all == cases[i].items);
         const std::string hint = " the opened image. If your system uses dual-chip storage, please append";
         CHECK(messageCount(parser, "region is located outside of" + hint) == cases[i].outside);
-        CHECK(messageCount(parser, "region goes on behind the end of" + hint) == (cases[i].cut ? 1 : 0));
+        const int cutMessages = cases[i].cut ? 1 : 0;
+        CHECK(messageCount(parser, "region goes on behind the end of" + hint) == cutMessages);
         if (cases[i].cut)
             CHECK(hasMessage(parser, std::string(cases[i].cut) + " region goes on behind the end of"));
     }

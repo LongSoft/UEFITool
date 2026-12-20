@@ -62,7 +62,8 @@ TEST_CASE("ENE controller firmware is an item whose size follows from the chip f
     for (size_t i = 0; i < sizeof(cases) / sizeof(cases[0]); i++) {
         CAPTURE(i);
         const bool haru = std::string(cases[i].family) == "Haru";
-        std::string firmware = eneFirmware(haru ? "" : cases[i].family, cases[i].size);
+        const char* family = haru ? "" : cases[i].family;
+        std::string firmware = eneFirmware(family, cases[i].size);
         if (haru) {
             firmware.replace(0, 4, bytesOfHex("800E1300"));
             firmware.replace(4, 4, bytesOfHex("20131223"));
@@ -79,7 +80,8 @@ TEST_CASE("ENE controller firmware is an item whose size follows from the chip f
         const UModelIndex item = firstItem(model, Types::EmbeddedControllerFirmware);
         CHECK(model.subtype(item) == Subtypes::EneControllerFirmware);
         CHECK(model.name(item) == UString("ENE controller firmware"));
-        CHECK(model.text(item) == UString(haru ? "ENE Haru" : cases[i].family));
+        const char* expectedText = haru ? "ENE Haru" : cases[i].family;
+        CHECK(model.text(item) == UString(expectedText));
         CHECK(model.base(item) == 0x1000);
         CHECK(model.bodySize(item) == cases[i].size);
         const std::string info = str(model.info(item));
@@ -104,8 +106,11 @@ TEST_CASE("What only looks like ENE controller firmware stays padding")
     cases[4] = cases[4].substr(0, 0x27000); // Larger than the data
     for (int i = 0; i < 5; i++) {
         CAPTURE(i);
-        const UByteArray image = i == 4 ? toBytes(ffsVolume(std::vector<std::string>(), 0x1000) + cases[i])
-                                        : imageWithControllerFirmware(cases[i]);
+        UByteArray image;
+        if (i == 4)
+            image = toBytes(ffsVolume(std::vector<std::string>(), 0x1000) + cases[i]);
+        else
+            image = imageWithControllerFirmware(cases[i]);
         TreeModel model;
         FfsParser parser(&model);
         REQUIRE(parser.parse(image) == U_SUCCESS);
@@ -126,7 +131,8 @@ TEST_CASE("MSI's signature of ENE controller firmware is checked with the key in
         std::string block = firmware;
         if (i == 1)
             block[0x2000] = '\x5F';
-        const std::vector<std::string> files(i == 2 ? 0 : 1, keyFile);
+        const int keyFileCount = i == 2 ? 0 : 1;
+        const std::vector<std::string> files(keyFileCount, keyFile);
         const UByteArray image = toBytes(block + ffsVolume(files, 0x1000));
         TreeModel model;
         FfsParser parser(&model);

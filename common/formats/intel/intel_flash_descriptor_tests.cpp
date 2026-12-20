@@ -147,13 +147,14 @@ TEST_CASE("Two layouts of 90 straps keep the top swap block size in different on
 {
     for (int layout = 1; layout <= 2; layout++) {
         CAPTURE(layout);
-        std::string bytes = intelImageWithStrap(90, layout == 1 ? 0x148 : 0x38, 0x20);
+        const int strapOffset = layout == 1 ? 0x148 : 0x38;
+        std::string bytes = intelImageWithStrap(90, strapOffset, 0x20);
         put(bytes, 0x104, layout << 8, 4);
         TreeModel model;
         FfsParser parser(&model);
         const std::string info = regionInfo(bytes, parser, model);
-        CHECK(info.find(layout == 1 ? "256 KB\n  PCH strap 148h" : "256 KB\n  PCH strap 38h")
-              != std::string::npos);
+        const char* strapText = layout == 1 ? "256 KB\n  PCH strap 148h" : "256 KB\n  PCH strap 38h";
+        CHECK(info.find(strapText) != std::string::npos);
     }
 }
 

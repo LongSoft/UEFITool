@@ -88,13 +88,15 @@ TEST_CASE("Intel's signed firmware resilience blocks are items with their conten
         const UModelIndex block = firstItem(model, Types::PfrBlock);
         REQUIRE(block.isValid());
         CHECK(model.offset(block) == 0x40);
-        CHECK(model.headerSize(block) == (i < 2 ? 0x420 : 0x400));
+        const int headerSize = i < 2 ? 0x420 : 0x400;
+        CHECK(model.headerSize(block) == headerSize);
         CHECK(model.fullSize(block) == cases[i].block.size());
         CHECK(str(model.name(block)) == "Intel PFR block");
         CHECK(str(itemSubtypeToUString(Types::PfrBlock, model.subtype(block))) == cases[i].subtype);
         CHECK(str(model.text(block)) == "");
         CHECK(str(model.info(block)).find(cases[i].info) != std::string::npos);
-        CHECK(countItems(model, Types::Volume) == (i == 4 ? 1 : 0));
+        const int volumeCount = i == 4 ? 1 : 0;
+        CHECK(countItems(model, Types::Volume) == volumeCount);
     }
 
     // A manifest of nothing but ranges, of which the first ones are read
@@ -354,7 +356,8 @@ static std::string platformManifest(const std::string & flash, const UINT32 firs
         std::string place(0xC, '\0');
         place[0] = 3;
         place[1] = (char)(i + 1);
-        put(place, 8, i == 0 ? firstPlace : secondPlace, 4);
+        const UINT32 manifestPlace = i == 0 ? firstPlace : secondPlace;
+        put(place, 8, manifestPlace, 4);
         content += place;
     }
     return content + std::string(0x40, '\xFF');
@@ -493,7 +496,8 @@ TEST_CASE("The blank rest of the flash page a firmware resilience block ends in 
         CHECK(model.alignmentBytes(first).size() == cases[i].alignment);
         const UModelIndex next = model.index(first.row() + 1, 0, model.parent(first));
         const bool padding = next.isValid() && model.type(next) == Types::Padding;
-        CHECK((padding ? model.fullSize(next) : 0) == cases[i].padding);
+        const UINT32 paddingSize = padding ? model.fullSize(next) : 0;
+        CHECK(paddingSize == cases[i].padding);
     }
 }
 
@@ -521,8 +525,18 @@ static std::string signedPfrBlock(const std::string & image)
     for (UINT32 i = 1; i <= 3; i++) {
         std::string range(0x10, '\0');
         range[0] = 1;
-        range[1] = i == 1 ? 0x1D : i == 2 ? (char)0x9F : 0x03;
-        range[2] = i == 1 ? 2 : i == 2 ? 1 : 0;
+        if (i == 1) {
+            range[1] = 0x1D;
+            range[2] = 2;
+        }
+        else if (i == 2) {
+            range[1] = (char)0x9F;
+            range[2] = 1;
+        }
+        else {
+            range[1] = 0x03;
+            range[2] = 0;
+        }
         put(range, 0x8, i * 0x1000, 4);
         put(range, 0xC, (i + 1) * 0x1000, 4);
         UINT8 hash[SHA384_HASH_SIZE];
@@ -531,9 +545,9 @@ static std::string signedPfrBlock(const std::string & image)
         else
             sha256(image.data() + 0x2000, 0x1000, hash);
         content += range;
+        const int hashSize = i == 1 ? SHA384_HASH_SIZE : SHA256_HASH_SIZE;
         if (i != 3)
-            content +=
-                std::string(reinterpret_cast<const char*>(hash), i == 1 ? SHA384_HASH_SIZE : SHA256_HASH_SIZE);
+            content += std::string(reinterpret_cast<const char*>(hash), hashSize);
     }
     // A rule for a bus, the address of a volume's manifest, the capabilities of a volume and the address of the
     // attestation manifest
@@ -630,16 +644,22 @@ TEST_CASE("The signatures of Intel's firmware resilience blocks and the flash ra
         CHECK(model.base(block) == 0x3000);
         CHECK(model.headerSize(block) == 0x420);
         const bool checked = cases[i].results[0] != 0;
-        const std::string sha384 = std::string("Hash: ")
-            + (!checked                                             ? "not verified, the flash start isn't known"
-                   : cases[i].results[0] == IntegrityResults::Valid ? "valid"
-                                                                    : "invalid")
-            + "\n";
-        const std::string sha256 = std::string("Hash: ")
-            + (!checked                                             ? "not verified, the flash start isn't known"
-                   : cases[i].results[1] == IntegrityResults::Valid ? "valid"
-                                                                    : "invalid")
-            + "\n";
+        const char* sha384Result;
+        if (!checked)
+            sha384Result = "not verified, the flash start isn't known";
+        else if (cases[i].results[0] == IntegrityResults::Valid)
+            sha384Result = "valid";
+        else
+            sha384Result = "invalid";
+        const std::string sha384 = std::string("Hash: ") + sha384Result + "\n";
+        const char* sha256Result;
+        if (!checked)
+            sha256Result = "not verified, the flash start isn't known";
+        else if (cases[i].results[1] == IntegrityResults::Valid)
+            sha256Result = "valid";
+        else
+            sha256Result = "invalid";
+        const std::string sha256 = std::string("Hash: ") + sha256Result + "\n";
         const struct {
             UINT32 size;
             const char* name;
@@ -708,7 +728,8 @@ TEST_CASE("The signatures of Intel's firmware resilience blocks and the flash ra
             CHECK(hasRootKey);
         }
         const std::vector<INTEGRITY_RECORD> integrity = integrityOf(model, block, IntegrityMechanisms::PfrRanges);
-        REQUIRE(integrity.size() == (cases[i].results[0] != 0 ? 2 : 0));
+        const int integrityCount = cases[i].results[0] != 0 ? 2 : 0;
+        REQUIRE(integrity.size() == integrityCount);
         for (size_t j = 0; j < integrity.size(); j++) {
             CHECK(integrity[j].mechanism == IntegrityMechanisms::PfrRanges);
             CHECK(integrity[j].offset == 0x1000 * (j + 1));
@@ -778,15 +799,21 @@ TEST_CASE("The keys that Intel's firmware resilience blocks share are in the sec
         CHECK(firstText.find("ECDSA P-256 root key:\n11A40665") != std::string::npos);
         CHECK(firstText.find("ECDSA P-256 signing key 2h:\n11A40665") != std::string::npos);
         CHECK(firstText.find("Signing key signature:\n4E4C528B") != std::string::npos);
-        CHECK(secondText.find(i == 0 ? "ECDSA P-256 root key: same as in the block at base 3000h\n"
-                                     : "ECDSA P-256 root key:\n10A40665")
-              != std::string::npos);
+        const char* rootKeyLine;
+        if (i == 0)
+            rootKeyLine = "ECDSA P-256 root key: same as in the block at base 3000h\n";
+        else
+            rootKeyLine = "ECDSA P-256 root key:\n10A40665";
+        CHECK(secondText.find(rootKeyLine) != std::string::npos);
         CHECK(secondText.find("ECDSA P-256 signing key 2h: same as in the block at base 3000h\n"
                               "Signing key signature: same as in the block at base 3000h\n")
               != std::string::npos);
-        CHECK(secondText.find(i == 0 ? "Signing key signature: valid\nStored header signature:\n877E095C"
-                                     : "Signing key signature: invalid\nStored header signature:\n877E095C")
-              != std::string::npos);
+        const char* signatureLines;
+        if (i == 0)
+            signatureLines = "Signing key signature: valid\nStored header signature:\n877E095C";
+        else
+            signatureLines = "Signing key signature: invalid\nStored header signature:\n877E095C";
+        CHECK(secondText.find(signatureLines) != std::string::npos);
     }
 }
 
@@ -909,7 +936,8 @@ TEST_CASE("The root key of firmware resilience blocks is verified with its hash 
         CHECK((str(model.info(first)).find(line) != std::string::npos) == (cases[i].result != NULL));
         CHECK((str(model.info(second)).find(line) != std::string::npos) == (cases[i].result != NULL));
         // The blocks share the key, so one message and one line in the security text are enough
-        CHECK(messageCount(parser, "doesn't match its hash in the Boot Guard key manifest") == (i == 1 ? 1 : 0));
+        const int mismatchMessages = i == 1 ? 1 : 0;
+        CHECK(messageCount(parser, "doesn't match its hash in the Boot Guard key manifest") == mismatchMessages);
         // The messages of all parsers stand in the order in which they were found
         if (i == 1) {
             REQUIRE(messagePosition(parser, BootGuardMessages::ManifestSignatureInvalid) >= 0);
@@ -924,9 +952,12 @@ TEST_CASE("The root key of firmware resilience blocks is verified with its hash 
         if (cases[i].result != NULL)
             CHECK((security.find("Intel BootGuard Key manifest found") < security.find("Intel PFR root key")));
         CHECK(security.find("Usage flags: 0000000000000001h (boot policy), SHA256: ") != std::string::npos);
-        CHECK(security.find(i == 4 ? "Usage flags: 0000000000000008h (SDEV), SHA384: "
-                                   : "Usage flags: 0000000000000010h (PFR root key), SHA")
-              != std::string::npos);
+        const char* usageLine;
+        if (i == 4)
+            usageLine = "Usage flags: 0000000000000008h (SDEV), SHA384: ";
+        else
+            usageLine = "Usage flags: 0000000000000010h (PFR root key), SHA";
+        CHECK(security.find(usageLine) != std::string::npos);
     }
 }
 

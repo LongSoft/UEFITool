@@ -83,7 +83,8 @@ TEST_CASE("HP's signed backup of the boot block is found with the files or the v
             continue;
         const UINT8 subtype = i == 3 ? Subtypes::SignatureHpBootBlock : Subtypes::BackupHpBootBlock;
         CHECK(model.subtype(item) == subtype);
-        CHECK(str(model.name(item)) == (i == 3 ? "HP boot block signature" : "HP boot block backup"));
+        const char* blockName = i == 3 ? "HP boot block signature" : "HP boot block backup";
+        CHECK(str(model.name(item)) == blockName);
         CHECK(model.fullSize(item) == cases[i].block.size());
         CHECK(model.headerSize(item) == 0x110);
         CHECK(model.rowCount(item) == cases[i].children);

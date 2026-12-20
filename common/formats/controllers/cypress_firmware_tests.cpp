@@ -40,7 +40,8 @@ static std::string cypressFirmware(const size_t rows, const bool colon)
         row += std::string(0x80, (char)(i * 3));
         firmware += "\r\n:" + row + (char)(0x100 - (UINT8)sumOfBytes(row, 0, row.size()));
     }
-    return firmware + (colon ? "\r\n:" : "\r\n");
+    const char* ending = colon ? "\r\n:" : "\r\n";
+    return firmware + ending;
 }
 
 TEST_CASE("Cypress USB-C controller firmware ends behind its last valid row")
@@ -65,13 +66,16 @@ TEST_CASE("Cypress USB-C controller firmware ends behind its last valid row")
         CHECK(model.subtype(item) == Subtypes::CypressControllerFirmware);
         CHECK(model.name(item) == UString("Cypress USB-C controller firmware"));
         CHECK(model.base(item) == 0x40);
-        CHECK(model.bodySize(item) == (i == 2 ? 6 + 2 * 0x89 + 2 : firmware.size()));
-        CHECK(str(model.info(item))
-                  .find(i == 2 ? "Silicon ID: 300011C0h\nNumber of rows: 2\nFirst row: 76h\nLast row: 77h\n"
-                                 "Data size: 100h (256)"
-                               : "Silicon ID: 300011C0h\nNumber of rows: 5\nFirst row: 76h\nLast row: 7Ah\n"
-                                 "Data size: 280h (640)")
-              != std::string::npos);
+        const size_t bodySize = i == 2 ? 6 + 2 * 0x89 + 2 : firmware.size();
+        CHECK(model.bodySize(item) == bodySize);
+        const char* firmwareInfo;
+        if (i == 2)
+            firmwareInfo = "Silicon ID: 300011C0h\nNumber of rows: 2\nFirst row: 76h\nLast row: 77h\n"
+                           "Data size: 100h (256)";
+        else
+            firmwareInfo = "Silicon ID: 300011C0h\nNumber of rows: 5\nFirst row: 76h\nLast row: 7Ah\n"
+                           "Data size: 280h (640)";
+        CHECK(str(model.info(item)).find(firmwareInfo) != std::string::npos);
     }
 }
 

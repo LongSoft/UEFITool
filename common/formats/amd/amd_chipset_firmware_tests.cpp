@@ -31,11 +31,13 @@ TEST_SUITE_BEGIN("amd_chipset_firmware");
 static std::string promontoryFirmware(const bool large)
 {
     const size_t codeSize = large ? 0x20000 : 0x1C000;
-    std::string firmware(12 + codeSize + (large ? 0x40 : 0), '\x5A');
+    const int tailSize = large ? 0x40 : 0;
+    std::string firmware(12 + codeSize + tailSize, '\x5A');
     firmware.replace(0, 4, "_PT_");
     put(firmware, 4, firmware.size(), 4);
     firmware.replace(0x8C, 3, "\x21\x04\x28");
-    firmware.replace(0x93, 8, large ? "3328A_FW" : "3306B_FW");
+    const char* firmwareName = large ? "3328A_FW" : "3306B_FW";
+    firmware.replace(0x93, 8, firmwareName);
     put(firmware, 8, sumOfBytes(firmware, 12, codeSize), 4);
     return firmware;
 }
@@ -65,9 +67,11 @@ TEST_CASE("AMD IMC firmware is found by the marker in it")
             firmware[0x2007] = 'X'; // In the marker
         else if (i == 3)
             firmware.erase(0, 0x10); // The marker stands too close to the start of the area
-        const UByteArray image = i == 3
-            ? imageWithControllerFirmware(firmware)
-            : imageWithControllerFirmware(std::string(0x41, '\x11') + firmware + std::string(0x20, '\x22'));
+        UByteArray image;
+        if (i == 3)
+            image = imageWithControllerFirmware(firmware);
+        else
+            image = imageWithControllerFirmware(std::string(0x41, '\x11') + firmware + std::string(0x20, '\x22'));
         TreeModel model;
         FfsParser parser(&model);
         REQUIRE(parser.parse(image) == U_SUCCESS);
@@ -83,10 +87,11 @@ TEST_CASE("AMD IMC firmware is found by the marker in it")
         CHECK(str(model.text(item)) == "KABINI 1.0.3");
         CHECK(model.base(item) == 0x41);
         CHECK(model.bodySize(item) == 0x10000);
-        CHECK(str(model.info(item))
-                  .find(std::string("Chip: KABINI\nDate: 2013-02-01\nRevision: 1.0.3\nChecksum: ")
-                        + (i == 0 ? "valid" : "invalid"))
-              != std::string::npos);
+        const char* checksumResult = i == 0 ? "valid" : "invalid";
+        CHECK(
+            str(model.info(item))
+                .find(std::string("Chip: KABINI\nDate: 2013-02-01\nRevision: 1.0.3\nChecksum: ") + checksumResult)
+            != std::string::npos);
     }
 }
 
@@ -115,13 +120,18 @@ TEST_CASE("AMD Promontory firmware is checked by its size, chip and checksum")
         const UModelIndex item = firstItem(model, Types::ChipsetFirmware);
         CHECK(model.subtype(item) == Subtypes::AmdControllerFirmware);
         CHECK(str(model.name(item)) == "AMD Promontory firmware");
-        CHECK(str(model.text(item)) == (i == 1 ? "3328A" : "3306B"));
+        const char* chipName = i == 1 ? "3328A" : "3306B";
+        CHECK(str(model.text(item)) == chipName);
         CHECK(model.bodySize(item) == firmware.size());
         const std::string info = str(model.info(item));
-        CHECK(info.find(i == 1 ? "Chip: 3328A\nDate: 28.04.2021\nChecksum: "
-                               : "Chip: 3306B\nDate: 28.04.2021\nChecksum: ")
-              != std::string::npos);
-        CHECK((info.find(i == 2 ? "h, invalid" : "h, valid") != std::string::npos));
+        const char* chipInfo;
+        if (i == 1)
+            chipInfo = "Chip: 3328A\nDate: 28.04.2021\nChecksum: ";
+        else
+            chipInfo = "Chip: 3306B\nDate: 28.04.2021\nChecksum: ";
+        CHECK(info.find(chipInfo) != std::string::npos);
+        const char* checksumText = i == 2 ? "h, invalid" : "h, valid";
+        CHECK((info.find(checksumText) != std::string::npos));
     }
 }
 

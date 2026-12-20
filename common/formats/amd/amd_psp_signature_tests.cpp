@@ -286,7 +286,8 @@ TEST_CASE("The signatures of PSP files are verified over the bytes they were mad
         CHECK(infoAndRecords(model, 0x25000)
               == std::string("\nSigning key ID: 53535353535353535353535353535353\nSignature: ")
                   + cases[i].expected);
-        CHECK(messageCount(parser, "Signature of the PSP file is invalid") == (i == 8));
+        const int invalidMessages = i == 8 ? 1 : 0;
+        CHECK(messageCount(parser, "Signature of the PSP file is invalid") == invalidMessages);
     }
 }
 
@@ -336,7 +337,9 @@ TEST_CASE("A PSP file that isn't signed, is encrypted or has an unknown key isn'
             "\n",
         };
         CHECK(infoAndRecords(model, 0x25000) == expected[i]);
-        CHECK(messageCount(parser, "Signature of the PSP file is invalid") == (i == 4 || i == 5));
+        const bool invalid = i == 4 || i == 5;
+        const int invalidMessages = invalid ? 1 : 0;
+        CHECK(messageCount(parser, "Signature of the PSP file is invalid") == invalidMessages);
     }
 }
 

@@ -92,8 +92,10 @@ TEST_CASE("Files that follow each other without alignment are found")
             volume.replace(0x63, 5, std::string("\1\2\3\4\0", 5));
             volume.replace(0x68, second.size(), second);
             UINT8 sum = 0;
-            for (size_t j = 0; j < sizeof(EFI_FFS_FILE_HEADER) - 1; j++)
-                sum = (UINT8)(sum + (j == 17 ? 0 : (UINT8)volume[0x63 + j]));
+            for (size_t j = 0; j < sizeof(EFI_FFS_FILE_HEADER) - 1; j++) {
+                const int summedByte = j == 17 ? 0 : (UINT8)volume[0x63 + j];
+                sum = (UINT8)(sum + summedByte);
+            }
             volume[0x67] = (char)(0x100 - sum);
             volume.replace(0x68 + second.size(), 0x100, std::string(0x100, '\xFF'));
         }
@@ -109,7 +111,8 @@ TEST_CASE("Files that follow each other without alignment are found")
         CHECK(hasMessage(parser, "Invalid file header checksum") == (i == 2));
         if (i == 2)
             continue;
-        CHECK(countItems(model, Types::File) == (i == 0 ? 3 : 2));
+        const int fileCount = i == 0 ? 3 : 2;
+        CHECK(countItems(model, Types::File) == fileCount);
         CHECK(hasMessage(parser, "Unexpected bytes found in file alignment area") == (i == 1));
     }
 }

@@ -39,7 +39,8 @@ TEST_CASE("Startup AP data in a padding file is an item of its own, with the dat
     for (int i = 0; i < 2; i++) {
         CAPTURE(i);
         const bool withManifest = i != 0;
-        const std::string behind = std::string(0x30, '\xFF') + (withManifest ? manifest : std::string());
+        const std::string manifestBytes = withManifest ? manifest : std::string();
+        const std::string behind = std::string(0x30, '\xFF') + manifestBytes;
         const std::vector<std::string> files(
             1, ffsFile(0xFF, EFI_FV_FILETYPE_PAD, std::string(0x20, '\xFF') + startupApData() + behind));
         const UByteArray image = toBytes(topVolume(files));

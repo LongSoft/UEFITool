@@ -62,8 +62,11 @@ TEST_CASE("A BIOS image the PSP decompresses keeps its destination, and a fixed 
         REQUIRE(parser.parse(image) == U_SUCCESS);
 
         // The data begins in the item the BIOS directory entry points at, or in the section holding that place
-        const UModelIndex bios = inVolume ? firstItem(model, Types::Section, firstItem(model, Types::Volume))
-                                          : firstItem(model, Types::PspFile);
+        UModelIndex bios;
+        if (inVolume)
+            bios = firstItem(model, Types::Section, firstItem(model, Types::Volume));
+        else
+            bios = firstItem(model, Types::PspFile);
         REQUIRE(bios.isValid());
         REQUIRE(!model.hasEmptyUncompressedData(bios));
         PSP_DECOMPRESSION_RECORD pspRecord = { };
@@ -156,13 +159,15 @@ TEST_CASE("A signed PSP file no directory lists is an item")
     for (size_t i = 0; i < sizeof(cases) / sizeof(cases[0]); i++) {
         CAPTURE(i);
         std::string bytes = amdImageWithPspFile(pspFileWithHeader("listed", true, true), 0x1000);
-        bytes.replace(cases[i].offset, cases[i].withItemBehind ? cases[i].size : cases[i].file.size(),
-                      cases[i].file.substr(0, cases[i].withItemBehind ? cases[i].size : std::string::npos));
+        const size_t replacedSize = cases[i].withItemBehind ? cases[i].size : cases[i].file.size();
+        const size_t writtenSize = cases[i].withItemBehind ? cases[i].size : std::string::npos;
+        bytes.replace(cases[i].offset, replacedSize, cases[i].file.substr(0, writtenSize));
         const UByteArray image = toBytes(bytes);
         TreeModel model;
         FfsParser parser(&model);
         REQUIRE(parser.parse(image) == U_SUCCESS);
-        CHECK(countItems(model, Types::PspFile) == (cases[i].size != 0 ? 2 : 1));
+        const int pspFiles = cases[i].size != 0 ? 2 : 1;
+        CHECK(countItems(model, Types::PspFile) == pspFiles);
         const UModelIndex found = model.findByBase(cases[i].offset);
         if (cases[i].size != 0) {
             CHECK(model.type(found) == Types::PspFile);
@@ -206,7 +211,8 @@ TEST_CASE("The parts a PSP file lists in its signed data are its children")
         const bool withMark = i != 1;
         const bool withSize = i != 2;
         // The table ends with a pair of zeros, or with the signed data
-        std::string table(i == 3 ? 0x10 : 0x20, '\0');
+        const int tableSize = i == 3 ? 0x10 : 0x20;
+        std::string table(tableSize, '\0');
         const UINT32 first = 0x200 + (UINT32)table.size();
         put(table, 0, 0, 4); // The first part has number 0
         put(table, 4, first, 4);
@@ -220,7 +226,8 @@ TEST_CASE("The parts a PSP file lists in its signed data are its children")
         const std::string file = pspFileWithHeader(table, withMark, withSize)
             + parts
             + pspFileWithHeader(std::string(0x300, '\xA2'), withMark, withSize);
-        const UByteArray image = toBytes(amdImageWithPspFile(file, i == 0 ? 0x1000 : (UINT32)file.size()));
+        const UINT32 entrySize = i == 0 ? 0x1000 : (UINT32)file.size();
+        const UByteArray image = toBytes(amdImageWithPspFile(file, entrySize));
         TreeModel model;
         FfsParser parser(&model);
         REQUIRE(parser.parse(image) == U_SUCCESS);
@@ -237,7 +244,8 @@ TEST_CASE("The parts a PSP file lists in its signed data are its children")
         CHECK(model.fullSize(tableItem) == first);
         const UModelIndex firstPart = model.index(1, 0, item);
         CHECK(model.fullSize(firstPart) == 0x600);
-        CHECK(model.type(firstPart) == (i == 4 ? Types::Padding : Types::PspFile));
+        const Types::ItemTypes firstPartType = i == 4 ? Types::Padding : Types::PspFile;
+        CHECK(model.type(firstPart) == firstPartType);
         if (i != 4) {
             CHECK(model.name(firstPart) == model.name(item));
             CHECK(model.text(firstPart) == UString("Part 0h"));
@@ -261,9 +269,17 @@ TEST_CASE("Signed data that isn't a table of parts leaves a PSP file whole")
         CAPTURE(i);
         std::string table(0x20, '\0');
         put(table, 0, 0x10, 4);
-        put(table, 4, i == 0 ? 0x224 : 0x220, 4); // Not where the first file ends
+        const int firstOffset = i == 0 ? 0x224 : 0x220;
+        put(table, 4, firstOffset, 4); // Not where the first file ends
         put(table, 8, 0x11, 4);
-        put(table, 12, i == 1 ? 0x220 : i == 2 ? 0xF80 : 0x820, 4); // Doesn't grow, or no room for a header
+        int secondOffset;
+        if (i == 1)
+            secondOffset = 0x220;
+        else if (i == 2)
+            secondOffset = 0xF80;
+        else
+            secondOffset = 0x820;
+        put(table, 12, secondOffset, 4); // Doesn't grow, or no room for a header
         std::string file = pspFileWithHeader(table, true, true)
             + pspFileWithHeader(std::string(0x400, '\xA1'), true, true)
             + pspFileWithHeader(std::string(0x300, '\xA2'), true, true);

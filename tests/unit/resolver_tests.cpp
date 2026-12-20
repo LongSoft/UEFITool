@@ -194,11 +194,11 @@ TEST_CASE("An NVAR link leads to the last entry of its chain")
     TreeModel model;
     const UModelIndex root = add(model, 0, 0x1000, UModelIndex());
     UModelIndex entries[4];
-    for (UINT32 i = 0; i < 4; i++)
-        entries[i] =
-            model.addItem(i * 0x100, Types::NvarEntry, i == 3 ? Subtypes::DataNvarEntry : Subtypes::LinkNvarEntry,
-                          UString("Setup"), UString(), UString(), UByteArray(), UByteArray((size_t)0x100, '\0'),
-                          UByteArray(), Fixed, root);
+    for (UINT32 i = 0; i < 4; i++) {
+        const Subtypes::NvarEntrySubtypes subtype = i == 3 ? Subtypes::DataNvarEntry : Subtypes::LinkNvarEntry;
+        entries[i] = model.addItem(i * 0x100, Types::NvarEntry, subtype, UString("Setup"), UString(), UString(),
+                                   UByteArray(), UByteArray((size_t)0x100, '\0'), UByteArray(), Fixed, root);
+    }
     // The second entry is of another variable, and leads to no entry
     const UINT32 next[] = { 0x200, 0x80, 0x100, 0xFFFFFF };
     for (size_t i = 0; i < 4; i++) {
@@ -209,7 +209,8 @@ TEST_CASE("An NVAR link leads to the last entry of its chain")
     for (size_t i = 0; i < 4; i++) {
         CAPTURE(i);
         const std::vector<ReferencedItem> items = referencedItems(&model, entries[i]);
-        REQUIRE(items.size() == (i == 0 || i == 2 ? 1 : 0));
+        const int linkedEntries = i == 0 || i == 2 ? 1 : 0;
+        REQUIRE(items.size() == linkedEntries);
         if (!items.empty()) {
             CHECK(items[0].item == entries[3]);
             CHECK(str(items[0].text) == "Setup");

@@ -283,15 +283,11 @@ TEST_CASE("HP's signed range table is an item, and its signatures are checked ov
                                    "Signature covers: address FFFF4A00h, size 100h\n"
                                    "Signature covers: address FFFF4800h, size 100h\n"
                                    "Signature covers: address FFFF4900h, size 100h\n";
+        const char* firstResult = cases[i].first ? "valid" : "invalid";
+        const char* secondResult = cases[i].second ? "valid" : "invalid";
         const std::string checks[] = {
-            "Signature covers: address FFFF3000h, size 1000h\n"
-                + others
-                + "Signature 1: "
-                + (cases[i].first ? "valid" : "invalid"),
-            "Signature covers: address FFFF0000h, size 1000h\n"
-                + others
-                + "Signature 2: "
-                + (cases[i].second ? "valid" : "invalid"),
+            "Signature covers: address FFFF3000h, size 1000h\n" + others + "Signature 1: " + firstResult,
+            "Signature covers: address FFFF0000h, size 1000h\n" + others + "Signature 2: " + secondResult,
         };
         if (cases[i].changed != 0x2241 && cases[i].changed != 0x10)
             checkHpRangeItems(model, item, checks[0], checks[1]);
@@ -306,8 +302,8 @@ TEST_CASE("HP's signed range table is an item, and its signatures are checked ov
                            && messages[j].index.row() == 1 + k));
             }
         }
-        CHECK(info.find(cases[i].table ? "Table signature: valid" : "Table signature: invalid")
-              != std::string::npos);
+        const char* tableSignatureInfo = cases[i].table ? "Table signature: valid" : "Table signature: invalid";
+        CHECK(info.find(tableSignatureInfo) != std::string::npos);
         CHECK(hasMessage(parser, "HP signed range table has an invalid signature of its own") != cases[i].table);
         const UINT8 headerResult = cases[i].table ? IntegrityResults::Valid : IntegrityResults::Invalid;
         checkTableSignatures(model, item, IntegrityResults::Valid, headerResult);
@@ -324,9 +320,11 @@ TEST_CASE("HP's signed range table is an item, and its signatures are checked ov
             for (size_t j = 0; j < integrity.size(); j++) {
                 CHECK(integrity[j].mechanism == IntegrityMechanisms::HpRanges);
                 CHECK(integrity[j].group == integrity[j / 5 * 5].group);
-                CHECK(integrity[j].offset == (j == 5 ? 0 : offsets[j % 5]));
+                const UINT32 rangeOffset = j == 5 ? 0 : offsets[j % 5];
+                CHECK(integrity[j].offset == rangeOffset);
                 const bool valid = j < 5 ? cases[i].first : cases[i].second;
-                CHECK(integrity[j].result == (valid ? IntegrityResults::Valid : IntegrityResults::Invalid));
+                const UINT8 rangeResult = valid ? IntegrityResults::Valid : IntegrityResults::Invalid;
+                CHECK(integrity[j].result == rangeResult);
             }
             CHECK(str(parser.getSecurityInfo())
                       .find("Public key: in the controller firmware at base 1000h\nSignature 1 covers:\n"
@@ -359,7 +357,8 @@ TEST_CASE("HP's signed range table of version 1 finds its key in SMSC controller
         const std::string info = str(model.info(item));
         CHECK(info.find("Version: 1\n") != std::string::npos);
         CHECK(info.find("Signature 1: valid") != std::string::npos);
-        CHECK(info.find(i == 0 ? "Signature 2: valid" : "Signature 2: invalid") != std::string::npos);
+        const char* secondSignatureInfo = i == 0 ? "Signature 2: valid" : "Signature 2: invalid";
+        CHECK(info.find(secondSignatureInfo) != std::string::npos);
         CHECK(hasMessage(parser, "Signature 2 of the HP signed range table is invalid") == (i == 1));
     }
 }
@@ -431,7 +430,8 @@ TEST_CASE("A signed range without the table in front of it isn't in the image, b
     for (int i = 0; i < 2; i++) {
         CAPTURE(i);
         std::string bytes = hpRangeImage(hpControllerFirmware(), hpRangeTableV2(), false);
-        bytes[i == 0 ? 0x10 : 0x3010] ^= 1;
+        const int changedOffset = i == 0 ? 0x10 : 0x3010;
+        bytes[changedOffset] ^= 1;
         // A table with other ranges is no second copy
         const std::string other = hpRangeTable(2, { { 0x7000, 0x800 }, { 0, 0 }, { 0x7000, 0x1000 }, { 0, 0 } },
                                                { { 0x49, { 0xF000, 0x1000 } } }, { NULL, NULL, NULL, NULL });
@@ -441,10 +441,14 @@ TEST_CASE("A signed range without the table in front of it isn't in the image, b
         REQUIRE(parser.parse(toBytes(bytes)) == U_SUCCESS);
         const UModelIndex item = firstItem(model, Types::HpRangeTable);
         const std::string info = str(model.info(item));
-        CHECK(info.find(i == 0 ? "Signature 1: valid" : "Signature 1: invalid") != std::string::npos);
-        CHECK(info.find(i == 0 ? "Signature 2: not verified, the image doesn't hold this copy"
-                               : "Signature 2: valid")
-              != std::string::npos);
+        const char* firstSignatureInfo = i == 0 ? "Signature 1: valid" : "Signature 1: invalid";
+        CHECK(info.find(firstSignatureInfo) != std::string::npos);
+        const char* secondSignatureInfo;
+        if (i == 0)
+            secondSignatureInfo = "Signature 2: not verified, the image doesn't hold this copy";
+        else
+            secondSignatureInfo = "Signature 2: valid";
+        CHECK(info.find(secondSignatureInfo) != std::string::npos);
         CHECK(hasMessage(parser, "of the HP signed range table is invalid") == (i == 1));
         const size_t ranges = i == 0 ? 5 : 10;
         CHECK(integrityOf(model, item, IntegrityMechanisms::HpRanges).size() == ranges);
@@ -486,11 +490,13 @@ TEST_CASE("A signed range with another table inside covers two volumes, and a mi
               != std::string::npos);
         CHECK(str(model.info(model.index(2, 0, item))).find("Range address: FFFF3000h\nRange size: 1800h (6144)\n")
               != std::string::npos);
-        CHECK(str(model.info(model.index(2, 0, item)))
-                  .find(i == 0 ? "Signature covers: address FFFF3000h, size 1000h\n"
-                                 "Signature covers: address FFFF7000h, size 800h\n"
-                               : "Signature covers: address FFFF3000h, size 1800h\n")
-              != std::string::npos);
+        const char* coveredRanges;
+        if (i == 0)
+            coveredRanges = "Signature covers: address FFFF3000h, size 1000h\n"
+                            "Signature covers: address FFFF7000h, size 800h\n";
+        else
+            coveredRanges = "Signature covers: address FFFF3000h, size 1800h\n";
+        CHECK(str(model.info(model.index(2, 0, item))).find(coveredRanges) != std::string::npos);
         CHECK(str(model.name(model.index(3, 0, item))) == "Unused flash range");
         CHECK(info.find("Signature 2") == std::string::npos);
         CHECK_FALSE(hasMessage(parser, "of the HP signed range table is invalid"));

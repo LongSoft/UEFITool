@@ -134,12 +134,17 @@ TEST_CASE("A partition table whose tool version was never written says so")
         const size_t version = 0x10 + offsetof(FPT_HEADER, FitcMajor);
         file.replace(version, 8, std::string("\x0F\0\0\0\x0A\0\xA7\x05", 8));
         // One number of FFFFh alone is a value like any other
-        file.replace(version, i % 2 == 0 ? 8 : 2, std::string(i % 2 == 0 ? 8 : 2, '\xFF'));
+        const int erasedSize = i % 2 == 0 ? 8 : 2;
+        file.replace(version, erasedSize, std::string(erasedSize, '\xFF'));
         TreeModel model;
         (void)regionItems(file, model);
         const std::string info = str(model.info(firstItem(model, Types::FptStore)));
-        CHECK(info.find(i % 2 == 0 ? "\nFITC version: not set, all FFh\n" : "\nFITC version: 65535.0.10.1447\n")
-              != std::string::npos);
+        const char* versionLine;
+        if (i % 2 == 0)
+            versionLine = "\nFITC version: not set, all FFh\n";
+        else
+            versionLine = "\nFITC version: 65535.0.10.1447\n";
+        CHECK(info.find(versionLine) != std::string::npos);
     }
 }
 
@@ -266,7 +271,8 @@ TEST_CASE("The second partition table of an IFWI 1.7 layout with the redundancy 
         CHECK(countItems(model, Types::FptPartition) == 2);
         // The copy at 2000h of the layout lies between two paddings, and its entries lead to no more partitions
         const UModelIndex dataPartition = model.parent(firstItem(model, Types::FptStore));
-        REQUIRE(model.rowCount(dataPartition) == (cases[i].tables == 2 ? 8 : 6));
+        const int partitionRows = cases[i].tables == 2 ? 8 : 6;
+        REQUIRE(model.rowCount(dataPartition) == partitionRows);
         const UModelIndex copy = model.index(4, 0, dataPartition);
         CHECK((model.type(copy) == Types::FptStore) == (cases[i].tables == 2));
         if (cases[i].tables == 2) {

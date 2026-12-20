@@ -50,7 +50,8 @@ TEST_CASE("A video BIOS table in a raw area is an item named by its platform")
         REQUIRE(parser.parse(image) == U_SUCCESS);
         CHECK(ParserInvariants(&model).verify(image).empty());
         CHECK(messageCount(parser, "") == 0);
-        REQUIRE(countItems(model, Types::VideoBiosTable) == (i < 3 ? 1 : 0));
+        const int tableItems = i < 3 ? 1 : 0;
+        REQUIRE(countItems(model, Types::VideoBiosTable) == tableItems);
         if (i >= 3)
             continue;
         const UModelIndex index = firstItem(model, Types::VideoBiosTable);
@@ -91,9 +92,18 @@ TEST_CASE("A video BIOS table behind a header with its name is an item of the wh
         REQUIRE(countItems(model, Types::VideoBiosTable) == 1);
         const UModelIndex index = firstItem(model, Types::VideoBiosTable);
         CHECK(str(model.text(index)) == "CANTIGA");
-        CHECK(model.base(index) == (i < 2 ? 0x13 : 0x33));
-        CHECK(model.headerSize(index) == (i < 2 ? 0x50 : 0x30));
-        CHECK(model.fullSize(index) == (i < 2 ? 0x1000 : i == 2 ? 0x130 : 0xFE1));
+        const int tableBase = i < 2 ? 0x13 : 0x33;
+        CHECK(model.base(index) == tableBase);
+        const int tableHeaderSize = i < 2 ? 0x50 : 0x30;
+        CHECK(model.headerSize(index) == tableHeaderSize);
+        int tableSize;
+        if (i < 2)
+            tableSize = 0x1000;
+        else if (i == 2)
+            tableSize = 0x130;
+        else
+            tableSize = 0xFE1;
+        CHECK(model.fullSize(index) == tableSize);
         CHECK((str(model.info(index)).find("h, valid") != std::string::npos) == (i == 0));
     }
 }

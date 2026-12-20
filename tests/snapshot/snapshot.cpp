@@ -840,8 +840,10 @@ int main(int argc, char* argv[])
         else if (!strcmp(argv[i], "--rebuild"))
             rebuild = true;
 #ifdef UEFITOOL_SNAPSHOT_MODELTEST
-        else if (!strcmp(argv[i], "--modeltest") && i + 1 < argc)
-            modelTestPath = argv[++i];
+        else if (!strcmp(argv[i], "--modeltest") && i + 1 < argc) {
+            i++;
+            modelTestPath = argv[i];
+        }
 #endif
         else if (argv[i][0] != '-' && imagePath.empty())
             imagePath = argv[i];

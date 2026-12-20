@@ -236,7 +236,8 @@ TEST_CASE("The offsets of Dell's hash table count from the Intel descriptor")
     const std::string last = topVolume(std::vector<std::string>(), 0, 0x1000);
     for (int i = 0; i < 2; i++) {
         CAPTURE(i);
-        const std::string records = dellHashRecord(0, 0x1000, i == 0 ? first : std::string(0x1000, 'x'));
+        const std::string hashedRange = i == 0 ? first : std::string(0x1000, 'x');
+        const std::string records = dellHashRecord(0, 0x1000, hashedRange);
         const std::vector<std::pair<UINT32, std::string>> blocks(1, std::make_pair(0xFC0, dellHashTable(records)));
         const UByteArray image = toBytes(intelDescriptor(regions) + first + dellVolume(blocks) + last);
         TreeModel model;
@@ -244,8 +245,8 @@ TEST_CASE("The offsets of Dell's hash table count from the Intel descriptor")
         REQUIRE(parser.parse(image) == U_SUCCESS);
         const UModelIndex table = firstItem(model, Types::DellHashTable);
         REQUIRE(table.isValid());
-        CHECK(str(model.info(table)).find(i == 0 ? "BIOS ranges: valid" : "BIOS ranges: invalid")
-              != std::string::npos);
+        const char* biosRangesInfo = i == 0 ? "BIOS ranges: valid" : "BIOS ranges: invalid";
+        CHECK(str(model.info(table)).find(biosRangesInfo) != std::string::npos);
         CHECK(hasMessage(parser, "Dell hash table has an invalid hash") == (i == 1));
     }
 }
@@ -304,10 +305,12 @@ TEST_CASE("Dell's records of ME ranges tell how much of a page is hashed, and a 
             CHECK(messages[j].index == entry);
             CHECK(str(messages[j].text).find("ME range at flash offset 1000h in") != std::string::npos);
         }
-        CHECK(warnings == (mismatch ? 1 : 0));
+        const int mismatchWarnings = mismatch ? 1 : 0;
+        CHECK(warnings == mismatchWarnings);
         CHECK((info.find("Hash: valid\n") != std::string::npos) == (cases[i].verifiedSize != 0));
         const std::vector<INTEGRITY_RECORD> integrity = integrityOf(model, table, IntegrityMechanisms::DellRanges);
-        REQUIRE(integrity.size() == (cases[i].verifiedSize != 0 ? 2 : 1));
+        const int integrityRecords = cases[i].verifiedSize != 0 ? 2 : 1;
+        REQUIRE(integrity.size() == integrityRecords);
         if (cases[i].verifiedSize != 0)
             CHECK(integrity[1].size == cases[i].verifiedSize);
     }

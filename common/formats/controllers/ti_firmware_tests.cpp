@@ -35,7 +35,8 @@ TEST_CASE("TI USB-C controller firmware ends behind its code")
         CAPTURE(i);
         std::string firmware(0x480 + 0x300, '\x5A');
         put(firmware, 0, 0xACE00001, 4);
-        put(firmware, 4, i == 2 ? 0xFFFFFFFF : 0xFFFFFFFE, 4);
+        const UINT32 secondSignature = i == 2 ? 0xFFFFFFFF : 0xFFFFFFFE;
+        put(firmware, 4, secondSignature, 4);
         put(firmware, 8, 0x480, 4);
         put(firmware, 12, codeSizes[i], 4);
         put(firmware, 0x34, 0xF7071005, 4);
@@ -90,10 +91,14 @@ TEST_CASE("A configuration of TI USB-C controllers is an item, and its hashes ar
         CHECK(model.bodySize(item) == 0x82C);
         const std::string info = str(model.info(item));
         CHECK(info.find("USB vendor ID: 17EFh (Lenovo)\nUSB product ID: A5D7h\n") != std::string::npos);
-        CHECK(info.find(i == 1       ? "Configuration hash: invalid\nBlock hash: invalid"
-                            : i == 2 ? "Configuration hash: valid\nBlock hash: invalid"
-                                     : "Configuration hash: valid\nBlock hash: valid")
-              != std::string::npos);
+        const char* hashResults;
+        if (i == 1)
+            hashResults = "Configuration hash: invalid\nBlock hash: invalid";
+        else if (i == 2)
+            hashResults = "Configuration hash: valid\nBlock hash: invalid";
+        else
+            hashResults = "Configuration hash: valid\nBlock hash: valid";
+        CHECK(info.find(hashResults) != std::string::npos);
         CHECK(hasMessage(parser, "TI USB-C controller configuration hash is invalid") == (i != 0));
         const std::string result = i == 1 ? "invalid" : "valid";
         const std::string blockResult = i == 0 ? "valid" : "invalid";
@@ -116,7 +121,8 @@ TEST_CASE("TI USB-C controller firmware in blocks is one item up to its configur
         sha256(data.data(), (unsigned long)data.size(), &hash[0]);
         std::string firmware = std::string("\x03\0\xEF\xAC", 4) + tiBlockHeader(2, 0x800) + hash + data;
         firmware += tiBlockHeader(1, 0x400) + std::string(0x400, '\x55');
-        firmware += tiBlockHeader(i == 3 ? 3 : 2, 0x300) + std::string(0x300, '\x66');
+        const int thirdBlockNumber = i == 3 ? 3 : 2;
+        firmware += tiBlockHeader(thirdBlockNumber, 0x300) + std::string(0x300, '\x66');
         firmware += tiBlockHeader(3, 0x800) + tiConfiguration(0x03F0, 0);
         sha256(firmware.data(), (unsigned long)firmware.size(), &hash[0]);
         if (i == 1)
@@ -138,10 +144,12 @@ TEST_CASE("TI USB-C controller firmware in blocks is one item up to its configur
         const UModelIndex item = firstItem(model, Types::UsbcControllerFirmware);
         REQUIRE(item.isValid());
         CHECK(str(model.name(item)) == "TI USB-C controller firmware");
-        CHECK(model.bodySize(item) == firmware.size() - (i == 0 ? 0 : SHA256_HASH_SIZE));
+        const int bytesAfterBody = i == 0 ? 0 : SHA256_HASH_SIZE;
+        CHECK(model.bodySize(item) == firmware.size() - bytesAfterBody);
         const std::string info = str(model.info(item));
+        const char* headerHashResult = i == 2 ? "invalid" : "valid";
         CHECK(info.find(std::string("Number of data blocks: 2\nHeader hash: ")
-                        + (i == 2 ? "invalid" : "valid")
+                        + headerHashResult
                         + "\nUSB vendor ID: 03F0h (HP)\nUSB product ID: 0000h\nConfiguration hash: valid\n")
               != std::string::npos);
         CHECK((info.find("Firmware hash: valid\n") != std::string::npos) == (i == 0));

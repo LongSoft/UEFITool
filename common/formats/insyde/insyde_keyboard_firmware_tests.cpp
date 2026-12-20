@@ -66,8 +66,9 @@ TEST_CASE("Keyboard controller firmware is an item with the size its header stat
         CAPTURE(i);
         const bool insyde = i % 2 == 0;
         const UINT32 ids[] = { 0x1678, 0x8761, 0xF1008761, 0x8761 };
-        std::string firmware =
-            keyboardFirmware(ids[i], insyde ? texts : "", insyde ? code : std::string(0x1000, '\x35'));
+        const std::string firmwareTexts = insyde ? texts : "";
+        const std::string firmwareCode = insyde ? code : std::string(0x1000, '\x35');
+        std::string firmware = keyboardFirmware(ids[i], firmwareTexts, firmwareCode);
         if (i == 3)
             firmware[0x200] = '\x36';
         const UByteArray image = imageWithControllerFirmware(std::string(0x40, '\x11') + firmware + "data");
@@ -79,7 +80,8 @@ TEST_CASE("Keyboard controller firmware is an item with the size its header stat
         const UINT8 maker = insyde ? Subtypes::InsydeControllerFirmware : Subtypes::UnknownControllerFirmware;
         CHECK(model.subtype(item) == maker);
         CHECK(model.name(item) == UString("Keyboard controller firmware"));
-        CHECK(model.text(item) == UString(insyde ? "0W.02ML.01.05" : ""));
+        const char* versionText = insyde ? "0W.02ML.01.05" : "";
+        CHECK(model.text(item) == UString(versionText));
         CHECK(model.base(item) == 0x40);
         CHECK(model.headerSize(item) == 0x100);
         CHECK(model.bodySize(item) == firmware.size() - 0x100);
@@ -87,7 +89,8 @@ TEST_CASE("Keyboard controller firmware is an item with the size its header stat
         CHECK((info.find("Vendor: Insyde\nProject: ML0W.02.ML\nVersion: 0W.02ML.01.05\n") != std::string::npos)
               == insyde);
         CHECK(info.find(str(usprintf("Header ID: %Xh\nFlags: 4Eh\n", ids[i]))) != std::string::npos);
-        CHECK(info.find(i == 3 ? ", invalid, should be 35001h" : ", valid") != std::string::npos);
+        const char* checksumText = i == 3 ? ", invalid, should be 35001h" : ", valid";
+        CHECK(info.find(checksumText) != std::string::npos);
         CHECK(hasMessage(parser, "Keyboard controller firmware code checksum is invalid") == (i == 3));
         CHECK(ParserInvariants(&model).verify(image).empty());
     }
@@ -99,7 +102,8 @@ TEST_CASE("The second block of Insyde's keyboard controller firmware is an item 
     for (int i = 0; i < 4; i++) {
         CAPTURE(i);
         // Without blank bytes behind them, nothing tells where the tables end
-        std::string second = insydeKeyboardFirmware(0x1234, i == 1 ? 0 : 0x321);
+        const int tablesSize = i == 1 ? 0 : 0x321;
+        std::string second = insydeKeyboardFirmware(0x1234, tablesSize);
         if (i == 2)
             second[0x1000] = '\x22';
         const std::string rest = i == 3 ? std::string(0x3000, '\x42') : std::string(0x1000, '\xFF');
@@ -115,10 +119,11 @@ TEST_CASE("The second block of Insyde's keyboard controller firmware is an item 
         CHECK(model.text(item).isEmpty());
         CHECK(str(model.info(item)).find("Vendor: Insyde\n") != std::string::npos);
         CHECK(model.base(item) == first.size());
-        CHECK(model.bodySize(item) == (i == 3 ? 0x1234 : second.size()));
+        const size_t bodySize = i == 3 ? 0x1234 : second.size();
+        CHECK(model.bodySize(item) == bodySize);
+        const char* checksumResult = i == 2 ? "invalid" : "valid";
         CHECK(str(model.info(item))
-                  .find(std::string("Vendor: Insyde\nChecked size: 1234h (4660)\nChecksum: ")
-                        + (i == 2 ? "invalid" : "valid"))
+                  .find(std::string("Vendor: Insyde\nChecked size: 1234h (4660)\nChecksum: ") + checksumResult)
               != std::string::npos);
         CHECK(hasMessage(parser, "Keyboard controller firmware checksum is invalid") == (i == 2));
         CHECK(ParserInvariants(&model).verify(image).empty());

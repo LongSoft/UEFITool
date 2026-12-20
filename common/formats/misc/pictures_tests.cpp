@@ -48,7 +48,8 @@ TEST_CASE("A JPEG picture in a raw area is an item that ends with its last marke
         FfsParser parser(&model);
         REQUIRE(parser.parse(image) == U_SUCCESS);
         CHECK(ParserInvariants(&model).verify(image).empty());
-        REQUIRE(countItems(model, Types::Picture) == (i < 2 ? 1 : 0));
+        const int pictureCount = i < 2 ? 1 : 0;
+        REQUIRE(countItems(model, Types::Picture) == pictureCount);
         if (i >= 2)
             continue;
         const UModelIndex index = firstItem(model, Types::Picture);
@@ -92,7 +93,8 @@ TEST_CASE("A BMP picture in a raw area is an item when its size is that of its p
         FfsParser parser(&model);
         REQUIRE(parser.parse(image) == U_SUCCESS);
         CHECK(ParserInvariants(&model).verify(image).empty());
-        REQUIRE(countItems(model, Types::Picture) == (i < 2 ? 1 : 0));
+        const int pictureCount = i < 2 ? 1 : 0;
+        REQUIRE(countItems(model, Types::Picture) == pictureCount);
         if (i >= 2)
             continue;
         const UModelIndex index = firstItem(model, Types::Picture);

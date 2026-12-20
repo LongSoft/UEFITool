@@ -54,10 +54,9 @@ TEST_CASE("The area table in front of Huawei controller firmware is an item with
         CHECK(str(model.name(item)) == "Huawei controller area table");
         CHECK(model.headerSize(item) == 0x64);
         CHECK(model.fullSize(item) == 0x1000);
-        CHECK(str(model.info(item))
-                  .find(std::string("Distance between copies: 5D000h\nHash: ") + (i == 0 ? "valid" : "invalid"))
-              != std::string::npos);
         const char* result = i == 0 ? "valid" : "invalid";
+        CHECK(str(model.info(item)).find(std::string("Distance between copies: 5D000h\nHash: ") + result)
+              != std::string::npos);
         CHECK(ownProtections(model, item) == std::string("SHA-256 hash ") + result + " 0h+44h own 44h+20h\n");
     }
 }

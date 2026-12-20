@@ -104,7 +104,8 @@ TEST_CASE("An FTW header written over the 32-bit one of the same store without a
     const std::string over32 = ftwStoreHeader(0x1FE4, 4) + std::string(4, '\xFF');
     for (int sameStore = 0; sameStore < 2; sameStore++) {
         CAPTURE(sameStore);
-        std::string header = ftwStoreHeader(sameStore ? 0x1FE0 : 0x2000, 8);
+        const int queueSize = sameStore ? 0x1FE0 : 0x2000;
+        std::string header = ftwStoreHeader(queueSize, 8);
         const UINT32 right = (UINT32)((UINT8)header[0x10]
                                       | (UINT8)header[0x11] << 8
                                       | (UINT8)header[0x12] << 16

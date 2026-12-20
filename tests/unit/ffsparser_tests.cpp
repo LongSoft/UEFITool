@@ -115,7 +115,8 @@ TEST_CASE(
         FfsParser parser(&model);
         // Without its firmware table the image holds nothing to parse
         CHECK((parser.parse(toBytes(image)) == U_SUCCESS) == cases[i].amd);
-        CHECK(countItems(model, Types::DirectoryTable) == (cases[i].amd ? 3 : 0));
+        const int directoryTables = cases[i].amd ? 3 : 0;
+        CHECK(countItems(model, Types::DirectoryTable) == directoryTables);
     }
 }
 
@@ -317,9 +318,11 @@ TEST_CASE("A copy of the embedded firmware structure is shown only where one is 
         TreeModel model;
         FfsParser parser(&model);
         REQUIRE(parser.parse(image) == U_SUCCESS);
-        CHECK(countItems(model, Types::PspFile) == (cases[i].shown ? 1 : 0));
+        const int shownFiles = cases[i].shown ? 1 : 0;
+        CHECK(countItems(model, Types::PspFile) == shownFiles);
+        const int otherDataMessages = cases[i].shown ? 0 : 1;
         CHECK(messageCount(parser, "No embedded firmware structure at offset 30000h, other data is there")
-              == (cases[i].shown ? 0 : 1));
+              == otherDataMessages);
         CHECK(ParserInvariants(&model).verify(image).empty());
     }
 }
@@ -352,8 +355,10 @@ TEST_CASE("A compressed BIOS binary no directory lists is unpacked when its stre
         TreeModel model;
         FfsParser parser(&model);
         REQUIRE(parser.parse(image) == U_SUCCESS);
-        CHECK(countItems(model, Types::PspFile) == (cases[i].found ? 2 : 1));
-        CHECK(countItems(model, Types::Volume) == (cases[i].found ? 2 : 1));
+        const int pspFiles = cases[i].found ? 2 : 1;
+        CHECK(countItems(model, Types::PspFile) == pspFiles);
+        const int volumes = cases[i].found ? 2 : 1;
+        CHECK(countItems(model, Types::Volume) == volumes);
         const UModelIndex found = model.findByBase(cases[i].offset);
         if (cases[i].found) {
             CHECK(model.type(found) == Types::PspFile);
@@ -476,9 +481,12 @@ static std::string volumeOfTeImages(const std::vector<TeImage> & images, const U
         for (size_t i = 0; i < images.size(); i++) {
             found = volume.find(std::string("VZ\x4C\x01", 4), found + 1);
             const UINT32 linkedAt = 0xFFFE0000 - above + (UINT32)found + images[i].distance;
-            bases[i] = images[i].atZero ? 0
-                : images[i].byOriginal  ? linkedAt
-                                        : linkedAt - (images[i].strippedSize - 0x28);
+            if (images[i].atZero)
+                bases[i] = 0;
+            else if (images[i].byOriginal)
+                bases[i] = linkedAt;
+            else
+                bases[i] = linkedAt - (images[i].strippedSize - 0x28);
         }
     }
     return std::string();
@@ -819,21 +827,23 @@ TEST_CASE("Volumes that hold the same files are copies of each other, also when 
             const std::vector<VOLUME_COPY_RECORD> copies = copiesOf(model, volume);
             // The line is the last one of the info here, so it ends with the text
             const std::string info = str(model.info(volume)) + "\n";
-            REQUIRE(copies.size() == (cases[i].copy ? 1 : 0));
+            const int copyRecords = cases[i].copy ? 1 : 0;
+            REQUIRE(copies.size() == copyRecords);
             if (cases[i].copy) {
-                CHECK(copies[0].base == (v == 0 ? size : 0));
+                const size_t copyBase = v == 0 ? size : 0;
+                CHECK(copies[0].base == copyBase);
                 CHECK((copies[0].relocated != 0) == cases[i].relocated);
-                CHECK(info.find(std::string("\nCopy of the volume at base ")
-                                + (v == 0 ? "1000h" : "0h")
-                                + (cases[i].relocated ? ", relocated\n" : "\n"))
+                const char* baseText = v == 0 ? "1000h" : "0h";
+                const char* relocationText = cases[i].relocated ? ", relocated\n" : "\n";
+                CHECK(info.find(std::string("\nCopy of the volume at base ") + baseText + relocationText)
                       != std::string::npos);
             }
             else {
                 CHECK(info.find("Copy of the volume") == std::string::npos);
             }
         }
-        CHECK(messageCount(parser, "The image holds copies of 1 volume, 1000h bytes apart")
-              == (cases[i].copy ? 1 : 0));
+        const int copyMessages = cases[i].copy ? 1 : 0;
+        CHECK(messageCount(parser, "The image holds copies of 1 volume, 1000h bytes apart") == copyMessages);
         CHECK(hasMessage(parser, "holds copies") == cases[i].copy);
         CHECK(ParserInvariants(&model).verify(image).empty());
     }
@@ -1008,13 +1018,12 @@ static bool keepsNormalItems(const TreeModel & normal, const UModelIndex & norma
     for (int i = 0; i < normal.rowCount(normalIndex); i++) {
         const UModelIndex a = normal.index(i, 0, normalIndex);
         const UModelIndex b = bf.index(i, 0, bfIndex);
-        if (normal.type(a) != bf.type(b)
-            || normal.subtype(a) != bf.subtype(b)
-            || normal.name(a) != bf.name(b)
-            || normal.offset(a) != bf.offset(b)
+        const bool kindOrNameDiffers =
+            normal.type(a) != bf.type(b) || normal.subtype(a) != bf.subtype(b) || normal.name(a) != bf.name(b);
+        const bool rangeOrFixedDiffers = normal.offset(a) != bf.offset(b)
             || normal.fullSize(a) != bf.fullSize(b)
-            || normal.fixed(a) != bf.fixed(b)
-            || !keepsNormalItems(normal, a, bf, b))
+            || normal.fixed(a) != bf.fixed(b);
+        if (kindOrNameDiffers || rangeOrFixedDiffers || !keepsNormalItems(normal, a, bf, b))
             return false;
     }
     return true;
@@ -1203,7 +1212,8 @@ static std::string nvramVolumeBeforeFfs(const UINT32 length, const UINT32 blockM
     UINT16 sum = 0;
     for (size_t i = 0; i < 0x48; i += 2)
         sum = (UINT16)(sum + (UINT8)image[i] + ((UINT8)image[i + 1] << 8));
-    put(image, 0x32, (UINT16)(0x10000 - sum + (checksumValid ? 0 : 1)), 2);
+    const int checksumError = checksumValid ? 0 : 1;
+    put(image, 0x32, (UINT16)(0x10000 - sum + checksumError), 2);
     return image + ffsVolume({ ffsFile(0x51, EFI_FV_FILETYPE_RAW, std::string(0x10, 'x')) }, 0x4000);
 }
 
@@ -1380,7 +1390,8 @@ TEST_CASE("Only the IBB loader partitions are mapped below 4 GB, each by its own
         partitions++;
         const bool loader = str(model.name(partition)) == "IBBL";
         const std::vector<ADDRESS_MAPPING_RECORD> mappings = mappingsOf(model, partition);
-        REQUIRE(mappings.size() == (loader ? 1 : 0));
+        const int mappingCount = loader ? 1 : 0;
+        REQUIRE(mappings.size() == mappingCount);
         const UModelIndex volume = model.index(0, 0, partition);
         REQUIRE(model.type(volume) == Types::Volume);
         const std::string info = str(model.info(volume));
@@ -1430,8 +1441,10 @@ TEST_CASE("The brute-force search takes the cut entry of a split partition as a 
         const UModelIndex rest = model.index(0, 0, second);
         REQUIRE(str(model.name(rest)) == "OBB");
         CHECK(model.rowCount(rest) == 0);
-        CHECK(countItems(model, Types::File, obb) == (i == 0 ? 3 : 2));
-        CHECK(parser.getBruteForceFinds().size() == (i == 0 ? 0 : 2));
+        const int obbFiles = i == 0 ? 3 : 2;
+        CHECK(countItems(model, Types::File, obb) == obbFiles);
+        const int bruteForceFinds = i == 0 ? 0 : 2;
+        CHECK(parser.getBruteForceFinds().size() == bruteForceFinds);
     }
 }
 
@@ -1688,7 +1701,8 @@ TEST_CASE("Without the parsers of data that isn't UEFI PI, NVRAM, ME and FIT dat
         parser.setNonPiParsing(enabled != 0);
         REQUIRE(parser.parse(image) == U_SUCCESS);
         CHECK(ParserInvariants(&model).verify(image).empty());
-        CHECK(countItems(model, Types::DellDvarStore) == (enabled ? 2 : 0));
+        const int dvarStores = enabled ? 2 : 0;
+        CHECK(countItems(model, Types::DellDvarStore) == dvarStores);
         // The volume in the raw file leads to files, so it is there either way
         CHECK(countItems(model, Types::Volume) == 2);
         CHECK(firstItem(model, Types::IntelFit).isValid() == (enabled != 0));
@@ -1854,7 +1868,8 @@ TEST_CASE("A Boot Guard manifest stays with its file outside a volume, which the
     for (int i = 0; i < 4; i++) {
         CAPTURE(i);
         const bool bruteForce = (i & 1) != 0, valid = i < 2;
-        const std::string data = std::string(8, '\x3C') + (valid ? file : broken) + std::string(8, '\x3C');
+        const std::string placedFile = valid ? file : broken;
+        const std::string data = std::string(8, '\x3C') + placedFile + std::string(8, '\x3C');
         const UByteArray image =
             toBytes(topVolume(std::vector<std::string>(1, ffsFile(0xFF, EFI_FV_FILETYPE_PAD, data))));
         TreeModel normalModel, model;
@@ -2246,7 +2261,8 @@ TEST_CASE("The brute-force search finds files and NVAR stores around data the no
         const UModelIndex data = firstItem(model, cases[i].dataType);
         CHECK(model.offset(data) == normal.offset(firstItem(normal, cases[i].dataType)));
         CHECK((model.action(data) == Actions::Remove) == cut);
-        CHECK(countItems(model, cases[i].dataType) == (cut ? 2 : 1));
+        const int dataItems = cut ? 2 : 1;
+        CHECK(countItems(model, cases[i].dataType) == dataItems);
         CHECK(countItems(model, Types::Volume) == 1);
     }
 }
