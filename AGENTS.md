@@ -30,8 +30,9 @@ The engine is in `common/`. It builds with Qt types (`QByteArray`, `QString`) or
   - `ParserContext`, through which they use the rest of the parser.
 
   A format has item types of its own. A subtype only tells variants apart that the parser decides between.
-- **Compression:** `common/compression/` unpacks and packs EFI 1.1 and Tiano streams, with code of our own. The
-  libraries in `common/third-party/` are copies: its `README.md` lists their versions and our changes to them.
+- **Compression:** `common/compression/` unpacks and packs EFI 1.1 and Tiano streams, with code of our own.
+  `packing.*` packs data in any format the parser unpacks into the place of an old stream. The libraries in
+  `common/third-party/` are copies: its `README.md` lists their versions and our changes to them.
 - **Tree:** `treemodel.*` and `treeitem.*`.
   - An item's header, body and tail never change after it is created; there are deliberately no methods to
     update them.

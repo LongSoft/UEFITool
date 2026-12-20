@@ -116,8 +116,9 @@ USTATUS cseLzmaDecompress(const UByteArray & compressed, UINT32 & dictionarySize
 USTATUS cseHuffmanDecompress(const UByteArray & compressed, const UINT32 decompressedSize, const bool me11Codes,
                              UByteArray & decompressed);
 
-// Brotli decompression routine
-USTATUS brotliDecompress(const UByteArray & compressed, UByteArray & decompressed);
+// Brotli decompression routine. The memory is the sum of all blocks the unpacker asks for, not the most it has at
+// a time: firmware takes them from one block of a size stated next to the stream, and gives none back
+USTATUS brotliDecompress(const UByteArray & compressed, UByteArray & decompressed, UINT64* memory = NULL);
 
 // Whether an XZ stream starts at the offset, by the magic bytes of its header
 bool isXzStream(const ByteReader & reader, const UINT64 offset);

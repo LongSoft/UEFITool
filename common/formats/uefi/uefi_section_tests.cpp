@@ -99,6 +99,7 @@ TEST_CASE("The compressed sections of an image tell the format of a short one th
             COMPRESSED_SECTION_BODY_RECORD record;
             REQUIRE(model.record(section, record));
             CHECK(record.algorithm == algorithms[i]);
+            CHECK(compressionOfSection(&model, section) == algorithms[i]);
             const std::string & packedText = file == 0 ? large : small;
             CHECK(model.uncompressedData(section) == toBytes(packedText));
         }

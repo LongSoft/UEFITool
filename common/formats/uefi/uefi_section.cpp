@@ -924,74 +924,87 @@ USTATUS parseCompressedSectionBody(ParserContext & context, const UModelIndex & 
 // What unpacking the data of a GUID defined section found. A GUID that names no compression leaves the data as it
 // is, and the algorithm none
 struct GuidedUnpacking {
-    GuidedUnpacking() : compression(false), algorithm(COMPRESSION_ALGORITHM_NONE), dictionarySize(0), damage(NULL)
-    { }
-    bool compression;
+    GuidedUnpacking() : algorithm(COMPRESSION_ALGORITHM_NONE), dictionarySize(0), damage(NULL) { }
     UINT8 algorithm;
     UINT32 dictionarySize;
     UByteArray data;
     const char* damage;
 };
 
-// The message of a failure, for each compression a GUID can name; the rest are those of LZMA
-static UINT32 unpackFailedMessage(const UByteArray & guid)
+// The message of a failure, for each compression a GUID can name
+static UINT32 unpackFailedMessage(const UINT8 compression)
 {
-    if (guid == EFI_GUIDED_SECTION_TIANO)
-        return SectionMessages::TianoUnpackFailed;
-    if (guid == EFI_GUIDED_SECTION_LZMAF86)
-        return SectionMessages::Lzmaf86UnpackFailed;
-    if (guid == EFI_GUIDED_SECTION_GZIP)
-        return SectionMessages::GzipUnpackFailed;
-    if (guid == EFI_GUIDED_SECTION_ZLIB_AMD)
-        return SectionMessages::ZlibUnpackFailed;
-    if (guid == EFI_GUIDED_SECTION_BROTLI)
-        return SectionMessages::BrotliUnpackFailed;
-    return SectionMessages::LzmaUnpackFailed;
+    switch (compression) {
+        case COMPRESSION_ALGORITHM_TIANO:   return SectionMessages::TianoUnpackFailed;
+        case COMPRESSION_ALGORITHM_LZMAF86: return SectionMessages::Lzmaf86UnpackFailed;
+        case COMPRESSION_ALGORITHM_GZIP:    return SectionMessages::GzipUnpackFailed;
+        case COMPRESSION_ALGORITHM_ZLIB:    return SectionMessages::ZlibUnpackFailed;
+        case COMPRESSION_ALGORITHM_BROTLI:  return SectionMessages::BrotliUnpackFailed;
+        default:                            return SectionMessages::LzmaUnpackFailed;
+    }
 }
 
-static USTATUS unpackGuidedSection(const UByteArray & guid, GuidedUnpacking & unpacking)
+UINT8 compressionOfGuid(const EFI_GUID & guid)
+{
+    const UByteArray name(reinterpret_cast<const char*>(&guid), (int)sizeof(guid));
+    if (name == EFI_GUIDED_SECTION_TIANO)
+        return COMPRESSION_ALGORITHM_TIANO;
+    if (name == EFI_GUIDED_SECTION_LZMA
+        || name == EFI_GUIDED_SECTION_LZMA_HP
+        || name == EFI_GUIDED_SECTION_LZMA_MS)
+        return COMPRESSION_ALGORITHM_LZMA;
+    if (name == EFI_GUIDED_SECTION_LZMAF86)
+        return COMPRESSION_ALGORITHM_LZMAF86;
+    if (name == EFI_GUIDED_SECTION_GZIP)
+        return COMPRESSION_ALGORITHM_GZIP;
+    if (name == EFI_GUIDED_SECTION_ZLIB_AMD)
+        return COMPRESSION_ALGORITHM_ZLIB;
+    if (name == EFI_GUIDED_SECTION_BROTLI)
+        return COMPRESSION_ALGORITHM_BROTLI;
+    return COMPRESSION_ALGORITHM_NONE;
+}
+
+UINT8 compressionOfSection(const TreeModel* model, const UModelIndex & index)
+{
+    COMPRESSED_SECTION_BODY_RECORD compressedRecord = { };
+    if (model->record(index, compressedRecord))
+        return compressedRecord.algorithm;
+    GUIDED_SECTION_RECORD guidedRecord = { };
+    if (model->record(index, guidedRecord))
+        return compressionOfGuid(guidedRecord.guid);
+    return COMPRESSION_ALGORITHM_NONE;
+}
+
+UINT64 statedUnpackerMemory(const TreeModel* model, const UModelIndex & index)
+{
+    const UByteArray header = model->header(index);
+    EFI_BROTLI_SECTION_HEADER brotliHeader;
+    if (compressionOfSection(model, index) != COMPRESSION_ALGORITHM_BROTLI
+        || (size_t)header.size() < sizeof(brotliHeader)
+        || !ByteReader(header).read((size_t)header.size() - sizeof(brotliHeader), brotliHeader))
+        return 0;
+    return brotliHeader.ScratchBufferSize;
+}
+
+static USTATUS unpackGuidedSection(const UINT8 compression, GuidedUnpacking & unpacking)
 {
     const UByteArray body = unpacking.data;
-    unpacking.compression = true;
-    if (guid == EFI_GUIDED_SECTION_TIANO) {
-        unpacking.algorithm = COMPRESSION_ALGORITHM_TIANO;
-        return decompress(body, EFI_STANDARD_COMPRESSION, unpacking.algorithm, unpacking.dictionarySize,
-                          unpacking.data, &unpacking.damage);
+    unpacking.algorithm = compression;
+    switch (compression) {
+        case COMPRESSION_ALGORITHM_TIANO:
+            return decompress(body, EFI_STANDARD_COMPRESSION, unpacking.algorithm, unpacking.dictionarySize,
+                              unpacking.data, &unpacking.damage);
+        case COMPRESSION_ALGORITHM_LZMA:
+            return decompress(body, EFI_CUSTOMIZED_COMPRESSION, unpacking.algorithm, unpacking.dictionarySize,
+                              unpacking.data);
+        case COMPRESSION_ALGORITHM_LZMAF86:
+            return decompress(body, EFI_CUSTOMIZED_COMPRESSION_LZMAF86, unpacking.algorithm,
+                              unpacking.dictionarySize, unpacking.data);
+        case COMPRESSION_ALGORITHM_GZIP:   return gzipDecompress(body, unpacking.data);
+        case COMPRESSION_ALGORITHM_ZLIB:   return zlibDecompress(body, unpacking.data);
+        case COMPRESSION_ALGORITHM_BROTLI: return brotliDecompress(body, unpacking.data);
+        default:                           return U_SUCCESS;
     }
-    const bool lzma = guid == EFI_GUIDED_SECTION_LZMA
-        || guid == EFI_GUIDED_SECTION_LZMA_HP
-        || guid == EFI_GUIDED_SECTION_LZMA_MS;
-    if (lzma)
-        return decompress(body, EFI_CUSTOMIZED_COMPRESSION, unpacking.algorithm, unpacking.dictionarySize,
-                          unpacking.data);
-    if (guid == EFI_GUIDED_SECTION_LZMAF86)
-        return decompress(body, EFI_CUSTOMIZED_COMPRESSION_LZMAF86, unpacking.algorithm, unpacking.dictionarySize,
-                          unpacking.data);
-    if (guid == EFI_GUIDED_SECTION_GZIP) {
-        unpacking.algorithm = COMPRESSION_ALGORITHM_GZIP;
-        return gzipDecompress(body, unpacking.data);
-    }
-    if (guid == EFI_GUIDED_SECTION_ZLIB_AMD) {
-        unpacking.algorithm = COMPRESSION_ALGORITHM_ZLIB;
-        return zlibDecompress(body, unpacking.data);
-    }
-    if (guid == EFI_GUIDED_SECTION_BROTLI) {
-        unpacking.algorithm = COMPRESSION_ALGORITHM_BROTLI;
-        return brotliDecompress(body, unpacking.data);
-    }
-    unpacking.compression = false;
-    return U_SUCCESS;
-}
-
-// Of the LZMA GUIDs, those of plain LZMA can only hold LZMA, and the one of LZMA with the x86 filter only that
-static bool unpackedAsNamed(const UByteArray & guid, const UINT8 algorithm)
-{
-    if (guid == EFI_GUIDED_SECTION_LZMAF86)
-        return algorithm == COMPRESSION_ALGORITHM_LZMAF86;
-    const bool lzma = guid == EFI_GUIDED_SECTION_LZMA
-        || guid == EFI_GUIDED_SECTION_LZMA_HP
-        || guid == EFI_GUIDED_SECTION_LZMA_MS;
-    return !lzma || algorithm == COMPRESSION_ALGORITHM_LZMA;
 }
 
 USTATUS parseGuidedSectionBody(ParserContext & context, const UModelIndex & index)
@@ -1005,13 +1018,13 @@ USTATUS parseGuidedSectionBody(ParserContext & context, const UModelIndex & inde
     GUIDED_SECTION_RECORD sectionRecord = { };
     if (model->record(index, sectionRecord))
         guid = sectionRecord.guid;
-    const UByteArray baGuid(reinterpret_cast<const char*>(&guid), sizeof(EFI_GUID));
+    const UINT8 compression = compressionOfGuid(guid);
 
     GuidedUnpacking unpacking;
     unpacking.data = model->body(index);
-    const USTATUS result = unpackGuidedSection(baGuid, unpacking);
+    const USTATUS result = unpackGuidedSection(compression, unpacking);
     if (result) {
-        context.msgError(unpackFailedMessage(baGuid),
+        context.msgError(unpackFailedMessage(compression),
                          UString("Decompression failed with error ") + errorCodeToUString(result), index);
         return U_SUCCESS;
     }
@@ -1020,12 +1033,13 @@ USTATUS parseGuidedSectionBody(ParserContext & context, const UModelIndex & inde
                          usprintf("Compressed data is damaged: %s", unpacking.damage), index);
 
     // A GUID of LZMA whose data holds another compression can't be processed
-    const bool processable = unpackedAsNamed(baGuid, unpacking.algorithm);
+    const bool isLzma = compression == COMPRESSION_ALGORITHM_LZMA || compression == COMPRESSION_ALGORITHM_LZMAF86;
+    const bool processable = !isLzma || unpacking.algorithm == compression;
     ItemInfo info;
-    if (unpacking.compression && !processable) {
+    if (!processable) {
         info.text("Compression algorithm", UString("unknown"));
     }
-    else if (unpacking.compression) {
+    else if (compression != COMPRESSION_ALGORITHM_NONE) {
         info.text("Compression algorithm", compressionTypeToUString(unpacking.algorithm));
         info.size("Decompressed size", (UINT32)unpacking.data.size());
     }

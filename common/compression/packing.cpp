@@ -1,0 +1,485 @@
+/* packing.cpp
+
+ Copyright (c) 2026, Nikolaj Schlej. All rights reserved.
+ This program and the accompanying materials
+ are licensed and made available under the terms and conditions of the BSD License
+ which accompanies this distribution.  The full text of the license may be found at
+ http://opensource.org/licenses/bsd-license.php
+
+ THE PROGRAM IS DISTRIBUTED UNDER THE BSD LICENSE ON AN "AS IS" BASIS,
+ WITHOUT WARRANTIES OR REPRESENTATIONS OF ANY KIND, EITHER EXPRESS OR IMPLIED.
+
+ Packing data into the place of a stream it takes over from.
+ */
+
+#include "packing.h"
+
+#include <algorithm>
+#include <cstdlib>
+#include <vector>
+
+#include "../bytereader.h"
+#include "../formats/uefi/uefi_section.h"
+#include "../third-party/LZMA/LzmaDecompress.h"
+#include "../third-party/LZMA/SDK/C/Bra.h"
+#include "../third-party/LZMA/SDK/C/LzmaDec.h"
+#include "../third-party/LZMA/SDK/C/LzmaEnc.h"
+#include "../third-party/brotli/include/brotli/encode.h"
+#include "../third-party/zlib/zlib.h"
+#include "../utility.h"
+#include "intel_split_code.h"
+#include "tiano.h"
+#include "tiano_tight.h"
+
+// In front of an LZMA stream stand its settings, the size of the dictionary and the size of the data
+static const UINT32 LZMA_STREAM_HEADER_SIZE = LZMA_PROPS_SIZE + (UINT32)sizeof(UINT64);
+static const int LZMA_LEVEL = 9;
+// Intel's legacy LZMA has one more header in front
+static const int LEGACY_HEADER_SIZE = (int)sizeof(UINT32);
+
+// The numbers of an LzmaContext are packed as digits: the first one is at most 8, the others are at most 4
+static const UINT32 LITERAL_BITS_VALUES = 9;
+static const UINT32 POSITION_BITS_VALUES = 5;
+
+// The header of a Zlib stream, whose first byte has the size of the window, 8 less than its number of bits
+static const int ZLIB_HEADER_SIZE = 2;
+static const int ZLIB_WINDOW_SHIFT = 4;
+static const int ZLIB_WINDOW_BASE = 8;
+// The header of a GZip stream up to the fields that its flags ask for
+static const UINT32 GZIP_HEADER_SIZE = 10;
+static const UINT32 GZIP_FLAGS_OFFSET = 3;
+static const UINT8 GZIP_HAS_CHECKSUM = 0x02;
+static const UINT8 GZIP_HAS_EXTRA = 0x04;
+static const UINT8 GZIP_HAS_NAME = 0x08;
+static const UINT8 GZIP_HAS_COMMENT = 0x10;
+
+// The levels Brotli is packed with. Most streams of firmware are made with the first one, and the last is the
+// tightest
+static const int brotliQualities[] = { 9, BROTLI_MAX_QUALITY };
+// How much of the memory that a section states stays free. EDK2's unpacker takes two buffers of 10000h bytes out
+// of it, and the rest is for unpackers of other versions and processors, which need a little more than ours
+static const UINT64 BROTLI_MEMORY_RESERVE = 0x30000;
+
+namespace {
+
+// How a byte of LZMA data depends on the ones in front of it, and on its place. They are packed into one byte
+struct LzmaContext {
+    UINT8 literalBits;         // Of the byte in front
+    UINT8 literalPositionBits; // Of the place of a byte
+    UINT8 positionBits;        // Of the place of a match
+};
+
+// One way to pack data with LZMA
+struct LzmaAttempt {
+    UINT8 matchBytes; // That a match is looked up by
+    UINT16 fastBytes; // A match of this length is taken without a look at others
+    bool hasOldContext;
+    LzmaContext context; // Without the old one
+};
+
+} // namespace
+
+// From the one that is the best for most data on. Those after the first three help data that isn't code for x86
+static const LzmaAttempt lzmaAttempts[] = {
+    { 4, 273, true, { } },          { 3, 273, true, { } },          { 2, 273, true, { } },
+    { 2, 273, false, { 3, 0, 0 } }, { 2, 273, false, { 3, 0, 1 } }, { 2, 273, false, { 2, 0, 2 } },
+    { 2, 273, false, { 1, 0, 2 } }, { 2, 273, false, { 0, 0, 2 } }, { 2, 273, false, { 0, 0, 0 } },
+    { 2, 273, false, { 2, 0, 0 } }, { 2, 273, false, { 2, 1, 2 } }, { 2, 273, false, { 2, 1, 1 } },
+    { 2, 273, false, { 1, 2, 2 } }, { 4, 128, false, { 3, 0, 0 } }, { 4, 273, false, { 3, 0, 1 } },
+    { 2, 32, false, { 3, 0, 0 } },  { 4, 128, false, { 0, 1, 1 } },
+};
+
+// One way to pack data with Deflate
+struct DeflateAttempt {
+    int memoryLevel; // The more memory, the larger the blocks, and not all data is better off with large ones
+    int strategy;
+};
+
+static const DeflateAttempt deflateAttempts[] = {
+    { 8, Z_DEFAULT_STRATEGY }, { 9, Z_DEFAULT_STRATEGY }, { 7, Z_DEFAULT_STRATEGY }, { 6, Z_DEFAULT_STRATEGY },
+    { 8, Z_FILTERED },         { 9, Z_FILTERED },         { 7, Z_FILTERED },         { 5, Z_DEFAULT_STRATEGY },
+};
+
+static void* allocateForLzma(ISzAllocPtr, size_t size)
+{
+    return malloc(size);
+}
+
+static void freeForLzma(ISzAllocPtr, void* bytes)
+{
+    free(bytes);
+}
+
+static const ISzAlloc lzmaAllocator = { &allocateForLzma, &freeForLzma };
+
+static bool readLzmaContext(const UINT8 packed, LzmaContext & context)
+{
+    const UINT32 bothPositionBits = packed / LITERAL_BITS_VALUES;
+    if (bothPositionBits >= POSITION_BITS_VALUES * POSITION_BITS_VALUES)
+        return false;
+    context.literalBits = (UINT8)(packed % LITERAL_BITS_VALUES);
+    context.literalPositionBits = (UINT8)(bothPositionBits % POSITION_BITS_VALUES);
+    context.positionBits = (UINT8)(bothPositionBits / POSITION_BITS_VALUES);
+    return true;
+}
+
+static UINT8 packLzmaContext(const LzmaContext & context)
+{
+    const UINT32 bothPositionBits = context.literalPositionBits + POSITION_BITS_VALUES * context.positionBits;
+    return (UINT8)(context.literalBits + LITERAL_BITS_VALUES * bothPositionBits);
+}
+
+// Older packers end a stream with a mark, although its header says where the data ends
+static bool hasEndMark(const UByteArray & stream)
+{
+    const UINT8* const bytes = reinterpret_cast<const UINT8*>(stream.constData());
+    UINT32 dataSize = 0;
+    if (LzmaGetInfo(bytes, (UINT32)stream.size(), &dataSize) != U_SUCCESS
+        || dataSize == 0
+        || dataSize > maxDecompressedSize((UINT64)stream.size()))
+        return false;
+    std::vector<Byte> data(dataSize);
+    SizeT unpackedSize = dataSize;
+    SizeT packedSize = (SizeT)stream.size() - LZMA_STREAM_HEADER_SIZE;
+    ELzmaStatus status = LZMA_STATUS_NOT_SPECIFIED;
+    const SRes result = LzmaDecode(data.data(), &unpackedSize, bytes + LZMA_STREAM_HEADER_SIZE, &packedSize, bytes,
+                                   LZMA_PROPS_SIZE, LZMA_FINISH_END, &status, &lzmaAllocator);
+    return result == SZ_OK && status == LZMA_STATUS_FINISHED_WITH_MARK;
+}
+
+// The codes alone, empty when they can't be made
+static UByteArray lzmaCodes(const UByteArray & data, const UINT32 dictionarySize, const LzmaContext & context,
+                            const LzmaAttempt & attempt, const bool withEndMark)
+{
+    CLzmaEncProps settings;
+    LzmaEncProps_Init(&settings);
+    settings.level = LZMA_LEVEL;
+    settings.fb = attempt.fastBytes;
+    settings.dictSize = dictionarySize;
+    settings.reduceSize = (UINT64)data.size(); // No match reaches farther, and the packer needs less memory
+    settings.lc = context.literalBits;
+    settings.lp = context.literalPositionBits;
+    settings.pb = context.positionBits;
+    settings.btMode = 1;
+    settings.numHashBytes = attempt.matchBytes;
+    settings.numThreads = 1;
+    // More than data can take that doesn't get smaller
+    std::vector<Byte> codes((size_t)data.size() + (size_t)data.size() / 2 + 0x80);
+    SizeT codesSize = (SizeT)codes.size();
+    Byte packedSettings[LZMA_PROPS_SIZE];
+    SizeT settingsSize = sizeof(packedSettings);
+    const int endMark = withEndMark ? 1 : 0;
+    const SRes result =
+        LzmaEncode(codes.data(), &codesSize, reinterpret_cast<const Byte*>(data.constData()), (SizeT)data.size(),
+                   &settings, packedSettings, &settingsSize, endMark, NULL, &lzmaAllocator, &lzmaAllocator);
+    if (result != SZ_OK)
+        return UByteArray();
+    return UByteArray(reinterpret_cast<const char*>(codes.data()), (int)codesSize);
+}
+
+// The shortest stream of all attempts up to the first one that fits
+static UByteArray packLzma(const UByteArray & data, const UByteArray & oldStream)
+{
+    const ByteReader reader(oldStream);
+    UINT8 oldContextByte = 0;
+    LE_UINT32 dictionarySize;
+    LzmaContext oldContext = { };
+    if (!reader.read(0, oldContextByte)
+        || !reader.read(sizeof(UINT8), dictionarySize)
+        || !readLzmaContext(oldContextByte, oldContext))
+        return UByteArray();
+
+    const bool withEndMark = hasEndMark(oldStream);
+    UByteArray shortest;
+    for (size_t i = 0; i < sizeof(lzmaAttempts) / sizeof(lzmaAttempts[0]); i++) {
+        const LzmaAttempt & attempt = lzmaAttempts[i];
+        LzmaContext context = attempt.context;
+        if (attempt.hasOldContext)
+            context = oldContext;
+        // The sum decides how much memory an unpacker needs, and firmware gives it a fixed amount
+        if (context.literalBits + context.literalPositionBits
+            > oldContext.literalBits + oldContext.literalPositionBits)
+            continue;
+        const UByteArray codes = lzmaCodes(data, dictionarySize, context, attempt, withEndMark);
+        if (codes.isEmpty()
+            || (!shortest.isEmpty() && codes.size() + (int)LZMA_STREAM_HEADER_SIZE >= shortest.size()))
+            continue;
+        shortest = oldStream.left(LZMA_PROPS_SIZE);
+        shortest[0] = (char)packLzmaContext(context);
+        const LE_UINT64 dataSize((UINT64)data.size());
+        shortest += UByteArray(reinterpret_cast<const char*>(&dataSize), (int)sizeof(dataSize)) + codes;
+        if (shortest.size() <= oldStream.size())
+            break;
+    }
+    return shortest;
+}
+
+// LZMA of code for x86, whose calls and jumps were given absolute addresses before
+static UByteArray packLzmaX86(const UByteArray & data, const UByteArray & oldStream)
+{
+    UByteArray filtered = data;
+    UINT32 state = Z7_BRANCH_CONV_ST_X86_STATE_INIT_VAL;
+    z7_BranchConvSt_X86_Enc(reinterpret_cast<Byte*>(filtered.data()), (SizeT)filtered.size(), 0, &state);
+    return packLzma(filtered, oldStream);
+}
+
+static UByteArray packIntelLzma(const UByteArray & data, const bool isSplitCode, const UByteArray & oldStream)
+{
+    const UByteArray oldLzma = oldStream.mid(LEGACY_HEADER_SIZE);
+    UByteArray oldData;
+    UINT8 algorithm = COMPRESSION_ALGORITHM_UNKNOWN;
+    UINT32 dictionarySize = 0;
+    if (decompress(oldLzma, EFI_CUSTOMIZED_COMPRESSION, algorithm, dictionarySize, oldData) != U_SUCCESS)
+        return UByteArray();
+    UByteArray header = oldStream.left(LEGACY_HEADER_SIZE);
+    UByteArray packedData = data;
+    if (isSplitCode && !splitJoinedCode(data, oldData, packedData))
+        return UByteArray();
+    // Without split code it is a copy of the header of the first section, which can be another one now
+    if (!isSplitCode && header == oldData.left(LEGACY_HEADER_SIZE))
+        header = data.left(LEGACY_HEADER_SIZE);
+    const UByteArray stream = packLzma(packedData, oldLzma);
+    return stream.isEmpty() ? stream : header + stream;
+}
+
+// The codes alone, the shortest of all attempts up to the first one that fits. Empty when they can't be made
+static UByteArray packDeflate(const UByteArray & data, const int windowBits, const int room)
+{
+    UByteArray shortest;
+    for (size_t i = 0; i < sizeof(deflateAttempts) / sizeof(deflateAttempts[0]); i++) {
+        z_stream stream = { };
+        // A negative number of bits stands for codes without a header
+        if (deflateInit2(&stream, Z_BEST_COMPRESSION, Z_DEFLATED, -windowBits, deflateAttempts[i].memoryLevel,
+                         deflateAttempts[i].strategy)
+            != Z_OK)
+            return UByteArray();
+        std::vector<Bytef> codes((size_t)deflateBound(&stream, (uLong)data.size()));
+        stream.next_in = reinterpret_cast<z_const Bytef*>(const_cast<char*>(data.constData()));
+        stream.avail_in = (uInt)data.size();
+        stream.next_out = codes.data();
+        stream.avail_out = (uInt)codes.size();
+        const int result = deflate(&stream, Z_FINISH);
+        const int size = (int)stream.total_out;
+        deflateEnd(&stream);
+        if (result != Z_STREAM_END)
+            return UByteArray();
+        if (shortest.isEmpty() || size < shortest.size())
+            shortest = UByteArray(reinterpret_cast<const char*>(codes.data()), size);
+        if (shortest.size() <= room)
+            break;
+    }
+    return shortest;
+}
+
+// The header stays, and behind the codes stands the checksum of the data with its highest byte first
+static UByteArray packZlib(const UByteArray & data, const UByteArray & oldStream)
+{
+    const int windowBits = (((UINT8)oldStream.at(0)) >> ZLIB_WINDOW_SHIFT) + ZLIB_WINDOW_BASE;
+    const uLong sum =
+        adler32(adler32(0, Z_NULL, 0), reinterpret_cast<const Bytef*>(data.constData()), (uInt)data.size());
+    char trailer[sizeof(UINT32)];
+    for (size_t i = 0; i < sizeof(trailer); i++)
+        trailer[i] = (char)(UINT8)(sum >> (8 * (sizeof(trailer) - 1 - i)));
+    const int room = oldStream.size() - ZLIB_HEADER_SIZE - (int)sizeof(trailer);
+    const UByteArray codes = packDeflate(data, windowBits, room);
+    if (codes.isEmpty())
+        return codes;
+    return oldStream.left(ZLIB_HEADER_SIZE) + codes + UByteArray(trailer, (int)sizeof(trailer));
+}
+
+// The size of the header of a GZip stream with the fields that its flags ask for, 0 if it goes on behind the end
+static UINT32 gzipHeaderSize(const UByteArray & stream)
+{
+    const ByteReader reader(stream);
+    UINT8 flags = 0;
+    if (!reader.read(GZIP_FLAGS_OFFSET, flags))
+        return 0;
+    UINT32 size = GZIP_HEADER_SIZE;
+    if (flags & GZIP_HAS_EXTRA) {
+        LE_UINT16 extraSize;
+        if (!reader.read(size, extraSize))
+            return 0;
+        size += (UINT32)sizeof(extraSize) + extraSize;
+    }
+    const UINT8 texts[] = { GZIP_HAS_NAME, GZIP_HAS_COMMENT };
+    for (size_t i = 0; i < sizeof(texts); i++) {
+        if ((flags & texts[i]) == 0)
+            continue;
+        UINT8 letter = 0;
+        do {
+            if (!reader.read(size, letter))
+                return 0;
+            size++;
+        } while (letter != 0);
+    }
+    if (flags & GZIP_HAS_CHECKSUM)
+        size += sizeof(UINT16);
+    return reader.fits(0, size) ? size : 0;
+}
+
+// The header stays, and behind the codes stand the checksum and the size of the data
+static UByteArray packGzip(const UByteArray & data, const UByteArray & oldStream)
+{
+    const UINT32 headerSize = gzipHeaderSize(oldStream);
+    if (headerSize == 0)
+        return UByteArray();
+    const LE_UINT32 trailer[] = {
+        (UINT32)crc32(0, reinterpret_cast<const Bytef*>(data.constData()), (uInt)data.size()),
+        (UINT32)data.size(),
+    };
+    const int room = oldStream.size() - (int)headerSize - (int)sizeof(trailer);
+    const UByteArray codes = packDeflate(data, MAX_WBITS, room);
+    if (codes.isEmpty())
+        return codes;
+    return oldStream.left((int)headerSize)
+        + codes
+        + UByteArray(reinterpret_cast<const char*>(trailer), (int)sizeof(trailer));
+}
+
+// The size of the window stands in the first bits of a stream: one bit, then two numbers of three bits each, which
+// are only there if what is in front of them says nothing else
+static int brotliWindowBits(const UINT8 start)
+{
+    static const int DEFAULT_BITS = 16;
+    static const int LARGE_BITS = 17; // With the first number on top
+    static const int SMALL_BITS = 8;  // With the second one on top
+    const int large = (start >> 1) & 7;
+    const int small = (start >> 4) & 7;
+    if ((start & 1) == 0)
+        return DEFAULT_BITS;
+    if (large != 0 || small == 0)
+        return LARGE_BITS + large;
+    // The one number left stands for a window larger than the standard ones
+    return small == 1 ? BROTLI_MAX_WINDOW_BITS : SMALL_BITS + small;
+}
+
+// The shortest stream of all levels up to the first one that fits. Those whose unpacker needs too much memory are
+// left out, as the firmware couldn't unpack them
+static UByteArray packBrotli(const UByteArray & data, const UByteArray & oldStream, const UINT64 statedMemory)
+{
+    UByteArray unpacked;
+    UINT64 memoryLimit = 0;
+    if (brotliDecompress(oldStream, unpacked, &memoryLimit) != U_SUCCESS)
+        return UByteArray();
+    if (statedMemory > BROTLI_MEMORY_RESERVE)
+        memoryLimit = std::max(memoryLimit, statedMemory - BROTLI_MEMORY_RESERVE);
+
+    UByteArray shortest;
+    std::vector<uint8_t> codes(BrotliEncoderMaxCompressedSize((size_t)data.size()));
+    for (size_t i = 0; i < sizeof(brotliQualities) / sizeof(brotliQualities[0]); i++) {
+        size_t size = codes.size();
+        if (BrotliEncoderCompress(brotliQualities[i], brotliWindowBits((UINT8)oldStream.at(0)),
+                                  BROTLI_MODE_GENERIC, (size_t)data.size(),
+                                  reinterpret_cast<const uint8_t*>(data.constData()), &size, codes.data())
+            != BROTLI_TRUE)
+            return UByteArray();
+        if (!shortest.isEmpty() && size >= (size_t)shortest.size())
+            continue;
+        const UByteArray stream(reinterpret_cast<const char*>(codes.data()), (int)size);
+        UINT64 memory = 0;
+        if (brotliDecompress(stream, unpacked, &memory) != U_SUCCESS || memory > memoryLimit)
+            continue;
+        shortest = stream;
+        if (shortest.size() <= oldStream.size())
+            break;
+    }
+    return shortest;
+}
+
+// The stream of EDK2's packer if it fits, so that data that is as it was gets its old stream back
+static UByteArray packTiano(const UByteArray & data, const UINT8 algorithm, const UByteArray & oldStream)
+{
+    const UByteArray stream = tianoCompress(data, algorithm);
+    if (stream.size() <= oldStream.size())
+        return stream;
+    const UByteArray tight = tianoCompressTight(data, algorithm);
+    if (tight.isEmpty() || tight.size() >= stream.size())
+        return stream;
+    return tight;
+}
+
+bool canPack(const UINT8 algorithm)
+{
+    switch (algorithm) {
+        case COMPRESSION_ALGORITHM_EFI11:
+        case COMPRESSION_ALGORITHM_TIANO:
+        case COMPRESSION_ALGORITHM_LZMA:
+        case COMPRESSION_ALGORITHM_LZMA_INTEL_LEGACY:
+        case COMPRESSION_ALGORITHM_LZMA_SPLIT_CODE:
+        case COMPRESSION_ALGORITHM_LZMAF86:
+        case COMPRESSION_ALGORITHM_GZIP:
+        case COMPRESSION_ALGORITHM_ZLIB:
+        case COMPRESSION_ALGORITHM_BROTLI:            return true;
+        default:                                      return false;
+    }
+}
+
+static UByteArray pack(const UByteArray & data, const UINT8 algorithm, const UByteArray & oldStream,
+                       const UINT64 statedMemory)
+{
+    switch (algorithm) {
+        case COMPRESSION_ALGORITHM_LZMA:              return packLzma(data, oldStream);
+        case COMPRESSION_ALGORITHM_LZMA_INTEL_LEGACY: return packIntelLzma(data, false, oldStream);
+        case COMPRESSION_ALGORITHM_LZMA_SPLIT_CODE:   return packIntelLzma(data, true, oldStream);
+        case COMPRESSION_ALGORITHM_LZMAF86:           return packLzmaX86(data, oldStream);
+        case COMPRESSION_ALGORITHM_GZIP:              return packGzip(data, oldStream);
+        case COMPRESSION_ALGORITHM_ZLIB:              return packZlib(data, oldStream);
+        case COMPRESSION_ALGORITHM_BROTLI:            return packBrotli(data, oldStream, statedMemory);
+        default:                                      return packTiano(data, algorithm, oldStream);
+    }
+}
+
+static bool isTianoOrEfi11(const UINT8 algorithm)
+{
+    return algorithm == COMPRESSION_ALGORITHM_EFI11 || algorithm == COMPRESSION_ALGORITHM_TIANO;
+}
+
+// Puts the size of the filled stream into the header of a Tiano one, which has to fill its section
+static void setTianoSize(UByteArray & stream)
+{
+    const LE_UINT32 packedSize((UINT32)stream.size() - (UINT32)sizeof(TIANO_STREAM_HEADER));
+    const char* const bytes = reinterpret_cast<const char*>(&packedSize);
+    std::copy(bytes, bytes + sizeof(packedSize), stream.data());
+}
+
+static bool unpacksTo(const UByteArray & stream, const UINT8 algorithm, const UByteArray & data)
+{
+    UByteArray unpacked;
+    if (algorithm == COMPRESSION_ALGORITHM_GZIP)
+        return gzipDecompress(stream, unpacked) == U_SUCCESS && unpacked == data;
+    if (algorithm == COMPRESSION_ALGORITHM_ZLIB)
+        return zlibDecompress(stream, unpacked) == U_SUCCESS && unpacked == data;
+    if (algorithm == COMPRESSION_ALGORITHM_BROTLI)
+        return brotliDecompress(stream, unpacked) == U_SUCCESS && unpacked == data;
+    UINT8 type = EFI_CUSTOMIZED_COMPRESSION;
+    if (isTianoOrEfi11(algorithm))
+        type = EFI_STANDARD_COMPRESSION;
+    else if (algorithm == COMPRESSION_ALGORITHM_LZMAF86)
+        type = EFI_CUSTOMIZED_COMPRESSION_LZMAF86;
+    UINT8 foundAlgorithm = algorithm;
+    UINT32 dictionarySize = 0;
+    return decompress(stream, type, foundAlgorithm, dictionarySize, unpacked) == U_SUCCESS
+        && foundAlgorithm == algorithm
+        && unpacked == data;
+}
+
+PackedData packLike(const UByteArray & data, const UINT8 algorithm, const UByteArray & oldStream,
+                    const UINT64 statedMemory)
+{
+    PackedData packed = { UByteArray(), 0 };
+    if (!canPack(algorithm) || data.isEmpty() || oldStream.size() <= (int)sizeof(TIANO_STREAM_HEADER))
+        return packed;
+
+    UByteArray stream = pack(data, algorithm, oldStream, statedMemory);
+    if (stream.size() > oldStream.size())
+        packed.missing = (UINT32)(stream.size() - oldStream.size());
+    if (stream.isEmpty() || packed.missing > 0)
+        return packed;
+
+    stream += UByteArray((size_t)(oldStream.size() - stream.size()), '\0');
+    if (isTianoOrEfi11(algorithm))
+        setTianoSize(stream);
+    if (unpacksTo(stream, algorithm, data))
+        packed.bytes = stream;
+    return packed;
+}

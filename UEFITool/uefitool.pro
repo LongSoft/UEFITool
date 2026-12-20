@@ -192,6 +192,7 @@ HEADERS += uefitool.h \
  ../common/third-party/LZMA/LzmaDecompress.h \
  ../common/compression/intel_split_code.h \
  ../common/compression/lz4.h \
+ ../common/compression/packing.h \
  ../common/compression/tiano.h \
  ../common/compression/tiano_blocks.h \
  ../common/compression/tiano_tight.h \
@@ -443,6 +444,7 @@ SOURCES += uefitool_main.cpp \
  ../common/third-party/LZMA/SDK/C/LzmaEnc.c \
  ../common/compression/intel_split_code.cpp \
  ../common/compression/lz4.cpp \
+ ../common/compression/packing.cpp \
  ../common/compression/tiano.cpp \
  ../common/compression/tiano_blocks.cpp \
  ../common/compression/tiano_tight.cpp \

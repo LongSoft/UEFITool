@@ -103,3 +103,6 @@ is 2 to 3 percent shorter:
   fewest bits. What a symbol costs comes from the codes of the round before, so it goes over the data many times.
 - **Blocks where the data changes:** the symbols are cut into small pieces, and neighbours are joined as long as one
   block takes fewer bits than two.
+
+A stream that is shorter than the old one is filled up with zeros (`packing.cpp`). Unpackers stop when the data is
+complete and don't look at them.

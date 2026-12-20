@@ -54,7 +54,8 @@ header:
 - **Compressed (01h):** the size of the data unpacked, 4 bytes, and the kind of compression, 1 byte: none, the
   standard one (EFI 1.1 or Tiano), or LZMA.
 - **GUID defined (02h):** the GUID that says how the data is processed, the offset of the data from the start of the
-  section, 2 bytes, and attributes, 2 bytes: 01h processing required, 02h authentication status valid.
+  section, 2 bytes, and attributes, 2 bytes: 01h processing required, 02h authentication status valid. The data of
+  a Brotli section begins with the size of the data unpacked and the memory its unpacker gets, 8 bytes each.
 - **Freeform subtype GUID (18h):** a GUID.
 - **Version (14h):** a build number, 2 bytes, then the version as a UCS-2 string.
 - **UI (15h):** the name as a UCS-2 string.

@@ -246,6 +246,12 @@ USTATUS parseSectionBody(ParserContext & context, const UModelIndex & index);
 USTATUS parseFreeformGuidedSectionBody(ParserContext & context, const UModelIndex & index);
 USTATUS parseCompressedSectionBody(ParserContext & context, const UModelIndex & index);
 USTATUS parseGuidedSectionBody(ParserContext & context, const UModelIndex & index);
+// The compression the GUID of a section names, COMPRESSION_ALGORITHM_NONE for one that names none
+UINT8 compressionOfGuid(const EFI_GUID & guid);
+// The compression of the data in a section, none for other items
+UINT8 compressionOfSection(const TreeModel* model, const UModelIndex & index);
+// The memory a Brotli section states for its unpacker, 0 for other items
+UINT64 statedUnpackerMemory(const TreeModel* model, const UModelIndex & index);
 USTATUS parseVersionSectionBody(ParserContext & context, const UModelIndex & index);
 USTATUS parseUiSectionBody(ParserContext & context, const UModelIndex & index);
 USTATUS parseRawSectionBody(ParserContext & context, const UModelIndex & index);

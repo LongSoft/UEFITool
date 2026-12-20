@@ -898,9 +898,23 @@ USTATUS cseHuffmanDecompress(const UByteArray & compressed, const UINT32 decompr
     return U_SUCCESS;
 }
 
-USTATUS brotliDecompress(const UByteArray & input, UByteArray & output)
+static void* allocateForBrotli(void* memory, size_t size)
+{
+    *static_cast<UINT64*>(memory) += size;
+    return malloc(size);
+}
+
+static void freeForBrotli(void*, void* bytes)
+{
+    free(bytes);
+}
+
+USTATUS brotliDecompress(const UByteArray & input, UByteArray & output, UINT64* memory)
 {
     output.clear();
+    UINT64 allocated = 0;
+    if (memory)
+        *memory = 0;
 
     if (input.size() == 0)
         return U_SUCCESS;
@@ -908,7 +922,7 @@ USTATUS brotliDecompress(const UByteArray & input, UByteArray & output)
     const uint8_t* next_in = reinterpret_cast<const uint8_t*>(input.data());
     size_t avail_in = input.size();
 
-    BrotliDecoderStateStruct* decoder = BrotliDecoderCreateInstance(nullptr, nullptr, nullptr);
+    BrotliDecoderStateStruct* decoder = BrotliDecoderCreateInstance(allocateForBrotli, freeForBrotli, &allocated);
     if (decoder == nullptr)
         return U_BROTLI_DECOMPRESSION_FAILED;
 
@@ -933,6 +947,8 @@ USTATUS brotliDecompress(const UByteArray & input, UByteArray & output)
     }
 
     BrotliDecoderDestroyInstance(decoder);
+    if (memory)
+        *memory = allocated;
 
     return ret == BROTLI_DECODER_RESULT_SUCCESS ? U_SUCCESS : U_BROTLI_DECOMPRESSION_FAILED;
 }
