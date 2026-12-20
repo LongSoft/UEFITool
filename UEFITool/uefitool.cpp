@@ -29,6 +29,7 @@
 #include <QStyledItemDelegate>
 
 static const int MAX_VISITED_ITEMS = 100; // To go back to
+static const int DOCKS_LAYOUT_VERSION = 5; // Raised with each dock that comes or goes, as an older layout lacks it
 
 class DockProxyStyle : public QProxyStyle {
 public:
@@ -118,7 +119,7 @@ UEFITool::UEFITool(QWidget* parent)
     ui->structureTreeView->setItemDelegateForColumn(TreeColumns::Coverage, new CoverageDelegate(this));
     ui->structureTreeView->setHeader(new CoverageHeader(*ui->structureTreeView->header(), ui->structureTreeView));
     sortOnHeaderClick(ui->bruteForceTableWidget);
-    sortOnHeaderClick(ui->securityTableWidget);
+    sortOnHeaderClick(ui->verificationTableWidget);
     model = NULL;
     ffsParser = NULL;
     ffsFinder = NULL;
@@ -194,7 +195,7 @@ UEFITool::UEFITool(QWidget* parent)
             SLOT(scrollTreeView(QListWidgetItem*)));
     connect(ui->builderMessagesListWidget, SIGNAL(itemEntered(QListWidgetItem*)), this,
             SLOT(enableMessagesCopyActions(QListWidgetItem*)));
-    connect(ui->securityTableWidget, SIGNAL(itemDoubleClicked(QTableWidgetItem*)), this,
+    connect(ui->verificationTableWidget, SIGNAL(itemDoubleClicked(QTableWidgetItem*)), this,
             SLOT(scrollTreeView(QTableWidgetItem*)));
     // The brute-force table is there to find items, so a click or a move to another row selects the item
     connect(ui->bruteForceTableWidget, SIGNAL(itemClicked(QTableWidgetItem*)), this,
@@ -271,10 +272,10 @@ void UEFITool::init()
     ui->bruteForceTableWidget->horizontalHeader()->setSortIndicator(-1, Qt::AscendingOrder);
     ui->infoEdit->clear();
     ui->securityEdit->clear();
-    ui->securityTableWidget->clear();
-    ui->securityTableWidget->setRowCount(0);
-    ui->securityTableWidget->setColumnCount(0);
-    ui->securityTableWidget->horizontalHeader()->setSortIndicator(-1, Qt::AscendingOrder);
+    ui->verificationTableWidget->clear();
+    ui->verificationTableWidget->setRowCount(0);
+    ui->verificationTableWidget->setColumnCount(0);
+    ui->verificationTableWidget->horizontalHeader()->setSortIndicator(-1, Qt::AscendingOrder);
     contextEventWidget = nullptr;
     bool wayland = QGuiApplication::platformName().contains("wayland", Qt::CaseInsensitive);
     for (auto dock : findChildren<QDockWidget*>()) {
@@ -1137,7 +1138,8 @@ void UEFITool::resetDocks()
     addDockWidget(Qt::RightDockWidgetArea, ui->infoDock);
     addDockWidget(Qt::BottomDockWidgetArea, ui->parserMessagesDock);
     tabifyDockWidget(ui->parserMessagesDock, ui->securityDock);
-    tabifyDockWidget(ui->securityDock, ui->finderMessagesDock);
+    tabifyDockWidget(ui->securityDock, ui->verificationDock);
+    tabifyDockWidget(ui->verificationDock, ui->finderMessagesDock);
     tabifyDockWidget(ui->finderMessagesDock, ui->bruteForceDock);
     tabifyDockWidget(ui->bruteForceDock, ui->builderMessagesDock);
     ui->parserMessagesDock->raise();
@@ -1256,7 +1258,8 @@ void UEFITool::parseImage(const QByteArray & buffer, const QString & path)
     ffsParser->outputInfo();
     enableDock(ui->structureTreeDock, true);
 
-    // Enable or disable Security tab
+    // Enable or disable the Security and Verification tabs
+    showVerification();
     showSecurityInfo();
 
     // Enable search
@@ -1290,8 +1293,8 @@ void UEFITool::parseImage(const QByteArray & buffer, const QString & path)
 
     showItem(model->index(0, 0, QModelIndex()));
 
-    // After a brute-force search its tab is in front, over the FIT and security ones filled after it, the tree
-    // shows the first item it found, and the status bar how many items it found, as its last message does
+    // The Parser tab is the one in front, whatever the others have. Only after a brute-force search it is the tab
+    // of the search, the tree shows the first item it found, and the status bar how many, as its last message does
     if (ffsParser->getBruteForce()) {
         ui->bruteForceDock->raise();
         if (ui->bruteForceTableWidget->rowCount() > 0)
@@ -1657,7 +1660,7 @@ void UEFITool::contextMenuEvent(QContextMenuEvent* event)
     }
 
     // The tables copy their rows as text with the same menu. A right click makes its row the current one
-    for (QTableWidget* table : { ui->bruteForceTableWidget, ui->securityTableWidget }) {
+    for (QTableWidget* table : { ui->bruteForceTableWidget, ui->verificationTableWidget }) {
         if (!table->isVisible() || !table->rect().contains(table->mapFromGlobal(gp)))
             continue;
         contextEventWidget = table;
@@ -1715,9 +1718,7 @@ void UEFITool::readWindowSettings()
 {
     QSettings settings(this);
     restoreGeometry(settings.value("mainWindow/geometry").toByteArray());
-    if (false
-        == restoreState(settings.value("mainWindow/windowState").toByteArray(),
-                        4)) { // Version 4 dropped the Parser info tab, which an older layout has
+    if (false == restoreState(settings.value("mainWindow/windowState").toByteArray(), DOCKS_LAYOUT_VERSION)) {
         // We need to reset the UI for state version transition here to prevent a possible crash
         resetDocks();
     }
@@ -1780,7 +1781,7 @@ void UEFITool::writeSettings()
 {
     QSettings settings(this);
     settings.setValue("mainWindow/geometry", saveGeometry());
-    settings.setValue("mainWindow/windowState", saveState(4)); // Version 4 dropped the Parser info tab
+    settings.setValue("mainWindow/windowState", saveState(DOCKS_LAYOUT_VERSION));
     for (int i = 0; i < savedColumns; i++)
         settings.setValue(columnWidthKey(i), ui->structureTreeView->columnWidth(i));
     settings.setValue("mainWindow/docksLocked", ui->actionLockDocks->isChecked());
@@ -1797,19 +1798,13 @@ void UEFITool::showSecurityInfo()
 {
     // Get security info
     UString secInfo = ffsParser->getSecurityInfo();
-    fillSecurityTable();
-    if (secInfo.isEmpty() && ui->securityTableWidget->rowCount() == 0) {
+    if (secInfo.isEmpty()) {
         enableDock(ui->securityDock, false);
         return;
     }
 
-    // Either part can be empty, and leaves its room to the other one then
-    ui->securityTableWidget->setVisible(ui->securityTableWidget->rowCount() != 0);
-    ui->securityEdit->setVisible(!secInfo.isEmpty());
     enableDock(ui->securityDock, true);
     ui->securityEdit->setPlainText(secInfo);
-    ui->securityDock->raise();
-    resizeTableColumns(ui->securityTableWidget); // Not before it is shown, as it gets its font then
 }
 
 // What a check covers, for its column
@@ -1823,12 +1818,15 @@ static QString coveredText(const IntegrityCheck & check)
                     check.offset);
 }
 
-// The table has a row for each hash and signature that was checked, and the text under it all the rest, such as
-// keys and values
-void UEFITool::fillSecurityTable()
+// The table has a row for each hash and signature that was checked
+void UEFITool::showVerification()
 {
-    QTableWidget* const table = ui->securityTableWidget;
+    QTableWidget* const table = ui->verificationTableWidget;
     const std::vector<IntegrityCheck> checks = integrityChecks(model);
+    if (checks.empty()) {
+        enableDock(ui->verificationDock, false);
+        return;
+    }
     // The items with checks have a text in some images only, and an empty column would tell nothing
     bool hasTexts = false;
     for (size_t i = 0; i < checks.size() && !hasTexts; i++)
@@ -1860,6 +1858,9 @@ void UEFITool::fillSecurityTable()
             table->setItem((int)i, j, item);
         }
     }
+    enableDock(ui->verificationDock, true);
+    table->ensurePolished(); // It gets its font only when it is shown otherwise, and the widths depend on it
+    resizeTableColumns(table);
 }
 
 void UEFITool::loadGuidDatabase()
