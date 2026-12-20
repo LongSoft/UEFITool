@@ -1803,9 +1803,13 @@ void UEFITool::showSecurityInfo()
         return;
     }
 
+    // Either part can be empty, and leaves its room to the other one then
+    ui->securityTableWidget->setVisible(ui->securityTableWidget->rowCount() != 0);
+    ui->securityEdit->setVisible(!secInfo.isEmpty());
     enableDock(ui->securityDock, true);
     ui->securityEdit->setPlainText(secInfo);
     ui->securityDock->raise();
+    resizeTableColumns(ui->securityTableWidget); // Not before it is shown, as it gets its font then
 }
 
 // What a check covers, for its column
@@ -1854,7 +1858,6 @@ void UEFITool::fillSecurityTable()
             table->setItem((int)i, j, item);
         }
     }
-    resizeTableColumns(table);
 }
 
 void UEFITool::loadGuidDatabase()
