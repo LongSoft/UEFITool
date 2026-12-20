@@ -170,6 +170,27 @@ TEST_CASE("Data that doesn't fit with the settings of the old LZMA stream is pac
     CHECK(few.bytes[0] == 0);
 }
 
+TEST_CASE("Data that lacks more room than other LZMA settings gain isn't packed with them")
+{
+    std::string letters;
+    UINT32 state = 1;
+    while (letters.size() < 0x8000) {
+        state = state * 1103515245U + 12345U;
+        letters += (char)('A' + (state >> 16 & 0xF));
+    }
+    const UByteArray data(letters.data(), (int)letters.size());
+    const UByteArray best = lzmaStream(data);
+    const UByteArray places[] = { best.left(best.size() - 0x1000), best.left(0x20) };
+    UINT32 needed[2] = { };
+    for (size_t i = 0; i < 2; i++) {
+        const PackedData packed = packLike(data, COMPRESSION_ALGORITHM_LZMA, places[i]);
+        CHECK(packed.bytes.isEmpty());
+        needed[i] = packed.missing + (UINT32)places[i].size();
+    }
+    CHECK(needed[0] < needed[1]);
+    CHECK(needed[1] <= (UINT32)best.size());
+}
+
 TEST_CASE("Data that would only fit with more contexts than the old LZMA stream had doesn't fit")
 {
     // The highest 3 bits of a byte follow from those of the one in front of it, and the others from nothing

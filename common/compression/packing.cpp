@@ -79,7 +79,11 @@ struct LzmaAttempt {
 
 } // namespace
 
-// From the one that is the best for most data on. Those after the first three help data that isn't code for x86
+// From the one that is the best for most data on. Those after the first three help data that isn't code for
+// x86, by so many bytes and this share of the stream at most. Large data that lacks more isn't worth their time
+static const size_t LZMA_ATTEMPTS_FOR_MOST = 3;
+static const int LZMA_GAIN_OF_SHORT = 0x2000;
+static const int LZMA_GAIN_SHARE = 128;
 static const LzmaAttempt lzmaAttempts[] = {
     { 4, 273, true, { } },          { 3, 273, true, { } },          { 2, 273, true, { } },
     { 2, 273, false, { 3, 0, 0 } }, { 2, 273, false, { 3, 0, 1 } }, { 2, 273, false, { 2, 0, 2 } },
@@ -200,8 +204,11 @@ static UByteArray packLzma(const UByteArray & data, const UByteArray & oldStream
         return UByteArray();
 
     const bool withEndMark = hasEndMark(oldStream);
+    const int largestGain = LZMA_GAIN_OF_SHORT + oldStream.size() / LZMA_GAIN_SHARE;
     UByteArray shortest;
     for (size_t i = 0; i < sizeof(lzmaAttempts) / sizeof(lzmaAttempts[0]); i++) {
+        if (i >= LZMA_ATTEMPTS_FOR_MOST && shortest.size() - oldStream.size() > largestGain)
+            break;
         const LzmaAttempt & attempt = lzmaAttempts[i];
         LzmaContext context = attempt.context;
         if (attempt.hasOldContext)
