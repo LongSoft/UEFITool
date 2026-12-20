@@ -133,6 +133,16 @@ TEST_CASE("A change breaks every hash and signature that covers it and was right
     }
 }
 
+TEST_CASE("A change that begins in front of a hash is told by the first byte the hash covers")
+{
+    PlainImage image;
+    image.addHash(IntegrityResults::Valid, 0x08, 0x10);
+    const UINT32 offsets[] = { 6, 7, 8, 9 };
+    const std::vector<BuildEffect> found = image.changedAt(std::vector<UINT32>(offsets, offsets + 4));
+    REQUIRE(found.size() == 1);
+    CHECK(found[0].text == UString("Dell protected range hash covers the change at 8h"));
+}
+
 TEST_CASE("Several changes break a hash once, and each hash on its own")
 {
     PlainImage image;

@@ -57,8 +57,8 @@ private:
 
     void findChanges();
     const std::pair<UINT64, UINT64>* changeIn(const UINT64 start, const UINT64 end) const;
-    const std::pair<UINT64, UINT64>* changeIn(const ByteRanges & ranges) const;
-    const std::pair<UINT64, UINT64>* changeInItem(const UModelIndex & index) const;
+    bool firstChangedByte(const ByteRanges & ranges, UINT64 & place) const;
+    bool firstChangedByteOf(const UModelIndex & index, UINT64 & place) const;
     void addEffect(const UINT8 kind, const UModelIndex & index, const UString & text, const UINT32 group = 0);
     bool findHashOverChange(const HashFacts & hash);
     void findDroppedHashes(const UModelIndex & index);
@@ -132,26 +132,30 @@ const std::pair<UINT64, UINT64>* EffectFinder::changeIn(const UINT64 start, cons
     return found == changes.end() || found->first >= end ? NULL : &*found;
 }
 
-const std::pair<UINT64, UINT64>* EffectFinder::changeIn(const ByteRanges & ranges) const
+// The first changed byte of the first of the ranges with a change, so a change that begins in front of it counts
+// from its start
+bool EffectFinder::firstChangedByte(const ByteRanges & ranges, UINT64 & place) const
 {
     for (size_t i = 0; i < ranges.size(); i++) {
         const std::pair<UINT64, UINT64>* const change = changeIn(ranges[i].first, ranges[i].second);
-        if (change)
-            return change;
+        if (!change)
+            continue;
+        place = std::max(change->first, ranges[i].first);
+        return true;
     }
-    return NULL;
+    return false;
 }
 
 // Unpacked data has no bytes in the image
-const std::pair<UINT64, UINT64>* EffectFinder::changeInItem(const UModelIndex & index) const
+bool EffectFinder::firstChangedByteOf(const UModelIndex & index, UINT64 & place) const
 {
     if (!before.model.inImage(index))
-        return NULL;
+        return false;
     const std::vector<std::pair<UINT32, UINT32>> places = before.model.imageRanges(index);
     ByteRanges ranges;
     for (size_t i = 0; i < places.size(); i++)
         ranges.push_back(std::make_pair((UINT64)places[i].first, (UINT64)places[i].first + places[i].second));
-    return changeIn(ranges);
+    return firstChangedByte(ranges, place);
 }
 
 // Adds the hashes and signatures of an item and of those in it, in the order of the tree
@@ -224,20 +228,22 @@ static HashesByIdentity byIdentity(const TreeModel & model, const std::vector<Ha
 // verify it
 bool EffectFinder::findHashOverChange(const HashFacts & hash)
 {
-    const std::pair<UINT64, UINT64>* const change = changeIn(hash.covered);
-    const std::pair<UINT64, UINT64>* const ownChange = changeIn(hash.own);
+    UINT64 place = 0;
+    UINT64 ownPlace = 0;
+    const bool isCoveredChanged = firstChangedByte(hash.covered, place);
+    const bool isOwnChanged = firstChangedByte(hash.own, ownPlace);
     const UString name = integrityMechanismToUString(hash.mechanism);
     UINT8 kind = BuildEffectKinds::MayBreakHash;
     UString text;
-    if (change) {
-        text = usprintf(" covers the change at %llXh", (unsigned long long)change->first);
+    if (isCoveredChanged) {
+        text = usprintf(" covers the change at %llXh", (unsigned long long)place);
         if (hash.result == IntegrityResults::Valid)
             kind = BuildEffectKinds::BreaksHash;
     }
     else if (hash.namesNoRange && !changes.empty())
         text = UString(" doesn't say what it covers");
-    else if (ownChange && hash.result == IntegrityResults::NotVerified)
-        text = usprintf(" itself changed at %llXh", (unsigned long long)ownChange->first);
+    else if (isOwnChanged && hash.result == IntegrityResults::NotVerified)
+        text = usprintf(" itself changed at %llXh", (unsigned long long)ownPlace);
     else
         return false;
     // One that was wrong already can't break
@@ -320,15 +326,14 @@ static const char* recoveryPathName(const UINT8 reason)
 void EffectFinder::compareRecoveryPaths(const UModelIndex & index)
 {
     const std::vector<ItemRecord> records = before.model.records(index, RecordKinds::RecoveryPath);
-    const std::pair<UINT64, UINT64>* change = NULL;
-    if (!records.empty())
-        change = changeInItem(index);
-    for (size_t i = 0; change && i < records.size(); i++) {
+    UINT64 place = 0;
+    const bool isChanged = !records.empty() && firstChangedByteOf(index, place);
+    for (size_t i = 0; isChanged && i < records.size(); i++) {
         RECOVERY_PATH_RECORD pathRecord = { };
         if (ByteReader(records[i].data).read(0, pathRecord))
             addEffect(BuildEffectKinds::RecoveryPath, index,
                       usprintf("%s on the recovery path changed at %llXh", recoveryPathName(pathRecord.reason),
-                               (unsigned long long)change->first));
+                               (unsigned long long)place));
     }
     for (int i = 0; i < before.model.rowCount(index); i++)
         compareRecoveryPaths(before.model.index(i, 0, index));
