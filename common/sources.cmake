@@ -218,6 +218,7 @@ SET(COMMON_NONQT_SOURCES
 
 # What only the GUI builds: the image builder, which packs data too
 SET(COMMON_BUILDER_SOURCES
+ compression/tiano_tight.cpp
  builderfields.cpp
  buildeffects.cpp
  ffsbuilder.cpp

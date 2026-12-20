@@ -174,6 +174,7 @@ ADD_EXECUTABLE(uefitool_unit_tests unit/unit_main.cpp unit/image_helpers.cpp
                ${COMMON}/compression/intel_split_code_tests.cpp
                ${COMMON}/compression/lz4_tests.cpp
                ${COMMON}/compression/tiano_tests.cpp
+               ${COMMON}/compression/tiano_tight_tests.cpp
                ${COMMON}/formats/absolute/absolute_agent_tests.cpp
                ${COMMON}/formats/amd/amd_chipset_firmware_tests.cpp
                ${COMMON}/formats/amd/amd_efs_tests.cpp
