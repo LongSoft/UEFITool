@@ -1829,13 +1829,14 @@ void UEFITool::fillSecurityTable()
 {
     QTableWidget* const table = ui->securityTableWidget;
     const std::vector<IntegrityCheck> checks = integrityChecks(model);
-    const QStringList columns = QStringList()
-        << tr("Check")
-        << tr("Result")
-        << tr("Algorithm")
-        << tr("Item")
-        << tr("Text")
-        << tr("Covers");
+    // The items with checks have a text in some images only, and an empty column would tell nothing
+    bool hasTexts = false;
+    for (size_t i = 0; i < checks.size() && !hasTexts; i++)
+        hasTexts = !model->text(checks[i].item).isEmpty();
+    QStringList columns = QStringList() << tr("Check") << tr("Result") << tr("Algorithm") << tr("Item");
+    if (hasTexts)
+        columns << tr("Text");
+    columns << tr("Covers");
     table->setRowCount((int)checks.size());
     table->setColumnCount((int)columns.size());
     table->setHorizontalHeaderLabels(columns);
@@ -1845,13 +1846,14 @@ void UEFITool::fillSecurityTable()
     table->horizontalHeader()->setStretchLastSection(true);
     for (size_t i = 0; i < checks.size(); i++) {
         const QModelIndex index = checks[i].item;
-        const QStringList texts = QStringList()
+        QStringList texts = QStringList()
             << integrityMechanismToUString(checks[i].mechanism)
             << integrityResultToUString(checks[i].result)
             << hashTypeToUString(checks[i].algorithm)
-            << model->name(index)
-            << model->text(index)
-            << coveredText(checks[i]);
+            << model->name(index);
+        if (hasTexts)
+            texts << model->text(index);
+        texts << coveredText(checks[i]);
         for (int j = 0; j < texts.size(); j++) {
             QTableWidgetItem* const item = new QTableWidgetItem(texts[j]);
             item->setData(Qt::UserRole, QByteArray(reinterpret_cast<const char*>(&index), sizeof(index)));
