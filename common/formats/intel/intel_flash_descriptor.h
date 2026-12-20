@@ -234,10 +234,10 @@ typedef struct FLASH_DESCRIPTOR_UPPER_MAP_ {
 
 // VSCC table entry structure
 typedef struct VSCC_TABLE_ENTRY_ {
-    UINT8 VendorId;           // JEDEC VendorID byte
-    UINT8 DeviceId0;          // JEDEC DeviceID first byte
-    UINT8 DeviceId1;          // JEDEC DeviceID second byte
-    UINT8 ReservedZero;       // Reserved, must be zero
+    UINT8 VendorId;              // JEDEC VendorID byte
+    UINT8 DeviceId0;             // JEDEC DeviceID first byte
+    UINT8 DeviceId1;             // JEDEC DeviceID second byte
+    UINT8 ReservedZero;          // Reserved, must be zero
     LE_UINT32 VsccRegisterValue; // VSCC register value
 } VSCC_TABLE_ENTRY;
 

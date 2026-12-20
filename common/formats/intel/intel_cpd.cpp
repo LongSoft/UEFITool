@@ -38,8 +38,8 @@ typedef struct CPD_PARTITION_INFO_ {
     CPD_ENTRY ptEntry = { };
     UINT8 type = 0;
     bool hasMetaData = false;
-    UINT32 tableLength = 0; // As the partition table gives it, which is the unpacked size of a Huffman module
-    UByteArray attributes;  // The module attributes extension of its metadata
+    UINT32 tableLength = 0;    // As the partition table gives it, which is the unpacked size of a Huffman module
+    UByteArray attributes;     // The module attributes extension of its metadata
     UINT8 imageHashResult = 0; // One of IntegrityResults for an unpacked module with an image hash
     UModelIndex index;
     friend bool operator<(const struct CPD_PARTITION_INFO_ & lhs, const struct CPD_PARTITION_INFO_ & rhs)

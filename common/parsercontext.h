@@ -244,8 +244,8 @@ struct ParserContext : public MessageSource {
     // The same for formats with many packed blocks in real images: the size they unpack to counts for the budget
     bool mayUnpack(const UModelIndex & index, const UINT64 unpackedSize);
     bool unpackingStopped;
-    UINT32 verifiedAcms;    // Of one image, as each takes an RSA operation
-    UINT32 verifiedVolumes; // Of one image, as each takes an RSA operation and a hash of the volume
+    UINT32 verifiedAcms;      // Of one image, as each takes an RSA operation
+    UINT32 verifiedVolumes;   // Of one image, as each takes an RSA operation and a hash of the volume
     UINT32 verifiedManifests; // Of one image, ME manifests, as each takes an RSA operation
     void setUnpackedData(const UModelIndex & index, const UByteArray & unpacked);
     // Searches the unpacked data of an item, which becomes a padding below the item if nothing in it is known. A

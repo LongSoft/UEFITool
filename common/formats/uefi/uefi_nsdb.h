@@ -49,7 +49,7 @@ typedef struct NSDB_STORE_HEADER_ {
 #define NSDB_CHANGE_VALUE_SHIFT 24
 typedef struct NSDB_RECORD_HEADER_ {
     LE_UINT32 DataSize; // Size of the record, including this header
-    UINT8 HeaderSize; // Size of the header after DataSize
+    UINT8 HeaderSize;   // Size of the header after DataSize
     UINT8 Reserved[3];
     LE_UINT64 SkuId;
     LE_UINT16 DefaultId;

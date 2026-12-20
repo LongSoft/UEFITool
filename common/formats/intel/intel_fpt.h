@@ -36,7 +36,7 @@ typedef struct FPT_HEADER_ {
     UINT8 HeaderVersion; // 0x10 or 0x20
     UINT8 EntryVersion;
     UINT8 HeaderLength;
-    UINT8 HeaderChecksum;   // One bit for Redundant
+    UINT8 HeaderChecksum;      // One bit for Redundant
     LE_UINT16 FlashCycleLife;  // Maybe also TicksToAdd
     LE_UINT16 FlashCycleLimit; // Maybe also TokensToAdd
     LE_UINT32 UmaSize;         // Maybe also Flags

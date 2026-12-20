@@ -617,8 +617,8 @@ static bool cutsRawArea(const UINT8 type)
         case Types::Sound:
         case Types::DellVolumeHashTable:
         case Types::LenovoTcpaBlock:
-        case Types::SurfaceRegionList:  return true;
-        default:                        return false;
+        case Types::SurfaceRegionList:    return true;
+        default:                          return false;
     }
 }
 

@@ -38,8 +38,8 @@ typedef struct INTEL_MICROCODE_HEADER_ {
     LE_UINT32 HeaderType; // 0x00000001 for Microcode (we do not need to support IFS yet)
     LE_UINT32 UpdateRevision;
     LE_UINT16 DateYear; // BCD
-    UINT8 DateDay;   // BCD
-    UINT8 DateMonth; // BCD
+    UINT8 DateDay;      // BCD
+    UINT8 DateMonth;    // BCD
     LE_UINT32 ProcessorSignature;
     // Checksum of Update Data and Header. Used to verify the integrity of the update header and data.
     // Checksum is correct when the summation of all the DWORDs (including the extended Processor Signature Table)

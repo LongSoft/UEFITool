@@ -119,7 +119,7 @@ typedef struct ME_MCP_EXTENSION_ {
     LE_UINT32 CodeSize; // Of all that follows the manifest
     LE_UINT32 ManifestSize;
     LE_UINT32 PartitionOffset; // From the start of the ME region
-    UINT8 CodeHash[32];     // SHA-256 of all that follows the manifest
+    UINT8 CodeHash[32];        // SHA-256 of all that follows the manifest
     LE_UINT32 Unknown;
 } ME_MCP_EXTENSION;
 

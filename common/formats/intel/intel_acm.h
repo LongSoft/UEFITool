@@ -71,8 +71,8 @@ typedef struct INTEL_ACM_HEADER_ {
     LE_UINT16 ChipsetId;
     LE_UINT16 Flags;
     LE_UINT32 ModuleVendor;
-    UINT8 DateDay;   // BCD
-    UINT8 DateMonth; // BCD
+    UINT8 DateDay;      // BCD
+    UINT8 DateMonth;    // BCD
     LE_UINT16 DateYear; // BCD
     LE_UINT32 ModuleSize;
     LE_UINT16 AcmSvn;

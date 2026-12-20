@@ -53,7 +53,7 @@ typedef struct INTEL_FSP_INFO_HEADER_ {
     LE_UINT32 TempRamExitOffset;
     LE_UINT32 SiliconInitOffset;
     LE_UINT32 MultiPhaseSiliconInitOffset; // From revision 5 on
-    UINT8 ImageBuildHigh;               // From revision 6 on, as the next one
+    UINT8 ImageBuildHigh;                  // From revision 6 on, as the next one
     UINT8 ImageRevisionHigh;
     LE_UINT16 Reserved3;
     LE_UINT32 MultiPhaseMemoryInitOffset;

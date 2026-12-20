@@ -105,8 +105,8 @@ The engine is in `common/`. It builds with Qt types (`QByteArray`, `QString`) or
   - `msgError`: data that contradicts itself or its format, such as a wrong checksum or a size that doesn't fit.
   - The text begins with a capital letter and says what it is about, without the name of the function.
   - Every place that adds a message has a number of its own, such as `PfrMessages::ContentHashInvalid`, because
-    programs act on the numbers (`common/messages.md`). A new one is the next of its format, goes into the header of
-    the format or `common/messages.h`, and into the table of messages in the `.md` file.
+    programs act on the numbers (`common/messages.md`). A new one is the next of its format, goes into the header
+    of the format or `common/messages.h`, and into the table of messages in the `.md` file.
 - **Issue numbers:** don't put them in code.
 - **Readable code:** most of this is checked on changed lines by the harness's `lint`:
   - A ternary is one plain choice on one line, as the whole right side of an assignment or a `return`. Anything

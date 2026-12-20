@@ -56,9 +56,10 @@ bool isAmdDirectoryCookie(const UINT32 cookie)
 // of which the processor reads 16. Any other jump is a byte that packed data has by chance as well
 static bool endsInStartupJump(const UByteArray & data, const UINT32 offset, const UINT32 size)
 {
+    // A binary that isn't all there is reported when its file is added
     UINT8 vector[16] = { };
     if (size < sizeof(vector) || !ByteReader(data).read((UINT64)offset + size - sizeof(vector), vector))
-        return true; // a binary that isn't all there is reported when its file is added
+        return true;
     const UINT8 topSegment[] = { 0x00, 0xF0 }; // F000h, behind the offset of a far jump
     const UINT8 backward[] = { 0xFF, 0xFF };   // The highest bytes of a negative distance
     const UINT8* const behindOffset = &vector[sizeof(UINT8) + sizeof(UINT16)];

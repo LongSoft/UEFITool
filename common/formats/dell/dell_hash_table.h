@@ -49,7 +49,7 @@ typedef struct DELL_HASH_RECORD_ {
     LE_UINT32 PageCount;
     LE_UINT16 MeVersion[4]; // Major, minor, hotfix, build
     LE_UINT32 LastPage;     // 100000h less the hashed bytes of the last page, in the upper 20 bits
-    UINT8 Hash[0x20];    // SHA-256
+    UINT8 Hash[0x20];       // SHA-256
 } DELL_HASH_RECORD;
 
 // An entry of the page ECC table, one for each page of all records. It is enough to find and undo a change of a
