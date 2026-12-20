@@ -31,7 +31,7 @@ namespace BuildResults {
 enum : UINT8 {
     Changed = 1,
     NotPacked = 2, // Unpacked data that was built differently, with its packed bytes as they were
-    Copied = 3,    // An item that can't be built from the items in it
+    Copied = 3,    // An item that can't be built from the items in it, or a header that can't be made right
     Kept = 4       // Calculated differently, but a hash or signature covers the bytes
 };
 }
@@ -100,6 +100,7 @@ private:
     UByteArray buildAlignmentBytes(const UModelIndex & index, const UINT32 position) const;
     VOLUME_RECORD volumeAround(const UModelIndex & index) const;
     UINT32 endOfFiles(const UModelIndex & volume) const;
+    UINT64 statedVolumeLength(const UModelIndex & index) const;
     std::vector<FieldCalculator> fieldsOf(const UModelIndex & index, FieldFacts & facts) const;
     bool hasValidFileState(const UModelIndex & index) const;
     void countItem(const UModelIndex & index, const bool hasItems);

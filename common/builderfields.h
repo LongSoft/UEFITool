@@ -34,7 +34,6 @@ struct FieldFacts {
     UINT32 tailSize;
     UINT8 ffsVersion;
     UINT8 volumeRevision;
-    bool isCutVolume;   // Its header states more bytes than it has
     bool hasAppleCrc32; // In the zero vector
     bool hasUsedSpace;  // In the zero vector too
     UINT32 usedSpace;   // Where the files of the volume end

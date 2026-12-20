@@ -192,8 +192,7 @@ std::vector<FieldCalculator> fileFields()
 
 static bool volumeLength(const UByteArray & item, const FieldFacts & facts, DerivedField & field)
 {
-    if (facts.isCutVolume)
-        return false;
+    U_UNUSED_PARAMETER(facts);
     return setSize(item, field, "Volume length", offsetof(EFI_FIRMWARE_VOLUME_HEADER, FvLength), sizeof(UINT64),
                    (UINT32)item.size());
 }

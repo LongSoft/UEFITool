@@ -256,17 +256,6 @@ TEST_CASE("The length and the checksum of a volume are calculated, whatever its 
     CHECK(volume == expected);
 }
 
-TEST_CASE("A volume that is cut short keeps its length")
-{
-    std::string volume = volumeOf(0x1000);
-    std::string expected = volume;
-    put(expected, 0x32, 0x69BE, 2);
-    FieldFacts facts = factsOf(0x48, FFS_VERSION_2, 2);
-    facts.isCutVolume = true;
-    CHECK(writeFields(volume, volumeFields(), facts).size() == 1);
-    CHECK(volume == expected);
-}
-
 TEST_CASE("The used space and the CRC32 of a volume that has them come before its header checksum")
 {
     // The CRC32 of the digits 1 to 9 is CBF43926h

@@ -438,8 +438,10 @@ TEST_CASE("The wrong checksum of a volume is put right when its image is built")
     CHECK(log.empty());
 }
 
-TEST_CASE("A volume that runs into the next one keeps its length when its image is built")
+TEST_CASE("A volume that runs into the next one keeps its header when its image is built")
 {
+    // Its checksum is wrong, too. With a right one the parser would believe the length, and the first volume would
+    // take the second one in
     std::string image =
         ffsVolume(std::vector<std::string>(), 0x1000) + ffsVolume(std::vector<std::string>(), 0x2000);
     put(image, 0x20, 0x2000, 8);
@@ -450,24 +452,26 @@ TEST_CASE("A volume that runs into the next one keeps its length when its image 
     REQUIRE(model.type(firstVolume) == Types::Volume);
     REQUIRE(model.fullSize(firstVolume) == 0x1000);
     std::vector<BuildLogEntry> log;
-    const std::string result = built(model, &log);
-    // Only the checksum over the length it states is right now
-    CHECK(result.substr(0, 0x32) == image.substr(0, 0x32));
-    CHECK(result.substr(0x34) == image.substr(0x34));
+    CHECK(built(model, &log) == image);
     REQUIRE(log.size() == 1);
     CHECK(log[0].index == firstVolume);
-    CHECK(log[0].text.left(22) == UString("Volume header checksum"));
+    CHECK(log[0].result == BuildResults::Copied);
+    CHECK(log[0].text == UString("Header copied, it states 2000h bytes of a volume of 1000h"));
+    CHECK(log[0].causes.empty());
 }
 
-TEST_CASE("A volume cut short keeps its length when its image is built")
+TEST_CASE("A volume cut short keeps its header when its image is built")
 {
     // The image ends in the free space of the volume
-    const std::string image = ffsVolume(std::vector<std::string>(), 0x10000).substr(0, 0x8000);
+    std::string image = ffsVolume(std::vector<std::string>(), 0x10000).substr(0, 0x8000);
+    put(image, 0x32, 0x1234, 2);
     std::vector<BuildLogEntry> log;
     BuildCounts counts = { };
     CHECK(rebuilt(image, log, counts) == image);
-    CHECK(log.empty());
+    REQUIRE(log.size() == 1);
+    CHECK(log[0].text == UString("0.0 Header copied, it states 10000h bytes of a volume of 8000h"));
     CHECK(counts.volumes == 1);
+    CHECK(counts.same + counts.changed == 0);
 }
 
 // Sets the two fields in the zero vector of a volume without other wrong fields, and its header checksum

@@ -260,6 +260,19 @@ UINT32 FfsBuilder::endOfFiles(const UModelIndex & volume) const
     return model->headerSize(volume);
 }
 
+// The length in the header of a volume of the UEFI format, 0 for every other item
+UINT64 FfsBuilder::statedVolumeLength(const UModelIndex & index) const
+{
+    VOLUME_RECORD volumeRecord = { };
+    const UByteArray header = model->header(index);
+    EFI_FIRMWARE_VOLUME_HEADER volumeHeader = { };
+    if (model->type(index) != Types::Volume
+        || !model->record(index, volumeRecord)
+        || !ByteReader(header).read(0, volumeHeader))
+        return 0;
+    return volumeHeader.FvLength;
+}
+
 // What the fields of an item are calculated from. Returns the fields, none for an item of another format
 std::vector<FieldCalculator> FfsBuilder::fieldsOf(const UModelIndex & index, FieldFacts & facts) const
 {
@@ -272,11 +285,6 @@ std::vector<FieldCalculator> FfsBuilder::fieldsOf(const UModelIndex & index, Fie
     facts.volumeRevision = volumeRecord.revision;
     if (isUefiVolume) {
         VOLUME_USED_SPACE_RECORD usedSpaceRecord = { };
-        // A volume has less than the length it states where the data ends early, or where the next volume begins
-        const UByteArray header = model->header(index);
-        EFI_FIRMWARE_VOLUME_HEADER volumeHeader = { };
-        (void)ByteReader(header).read(0, volumeHeader);
-        facts.isCutVolume = volumeHeader.FvLength > model->fullSize(index);
         facts.hasAppleCrc32 = volumeRecord.hasAppleCrc32 != FALSE;
         facts.hasUsedSpace = model->record(index, usedSpaceRecord);
         facts.usedSpace = endOfFiles(index);
@@ -293,6 +301,16 @@ std::vector<FieldCalculator> FfsBuilder::fieldsOf(const UModelIndex & index, Fie
 // differ. A field that was right for the bytes as they were names the item that changed them
 void FfsBuilder::buildFields(const UModelIndex & index, BuiltBytes & item)
 {
+    // A volume has less than its header states where the data ends early, or where the next volume begins. The
+    // parser sees the second case by what else is wrong in the header, so a right checksum would hide the wrong
+    // length
+    const UINT64 statedLength = statedVolumeLength(index);
+    if (statedLength > model->fullSize(index)) {
+        addLogEntry(index, BuildResults::Copied,
+                    usprintf("Header copied, it states %llXh bytes of a volume of %Xh",
+                             (unsigned long long)statedLength, model->fullSize(index)));
+        return;
+    }
     FieldFacts facts = { };
     const std::vector<FieldCalculator> fields = fieldsOf(index, facts);
     UModelIndex cause = item.changed;
