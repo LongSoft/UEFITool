@@ -7,7 +7,9 @@
 - text: a text of the engine with a line break in its middle. Info texts are built line by line, with ItemInfo.
 - clang-tidy's checks for numbers without a name, functions with more than 8 parameters, several variables in one
   declaration, else behind a return, goto, and assignments in conditions. Where code goes more than 4 levels deep
-  it gives a hint, which isn't a finding.
+  it gives a hint, which isn't a finding. A number that its place explains needs no name: the length of a field
+  in a header, the size a structure is asserted to have, and an index inside an array whose declaration gives its
+  length as a number.
 
 Every rule looks at lines changed since the base revision only, so older code stays as it is until it is changed.
 """
@@ -211,7 +213,13 @@ OPTIONS = {
     'readability-function-size.ParameterThreshold': str(MAX_PARAMETERS),
     'readability-function-size.NestingThreshold': str(MAX_LEVELS),
 }
-DIAGNOSTIC = re.compile(r'^(.+?):(\d+):\d+: (warning|error|note): (.*?)(?: \[([\w.,-]+)\])?$')
+DIAGNOSTIC = re.compile(r'^(.+?):(\d+):(\d+): (warning|error|note): (.*?)(?: \[([\w.,-]+)\])?$')
+NUMBER = r'0[xX][0-9A-Fa-f]+|\d+'
+# An array with a number for its length, as a field, a variable or a parameter: its type, name and length. A
+# statement such as "return table[5];" has a keyword where the type would be
+ARRAY = re.compile(r'(?:^|[(,;{])[ \t]*(?:(?:const|static|struct|unsigned|signed)\s+)*([A-Za-z_][\w:<>]*)\s*[*&]?'
+                   r'\s+(\w+)\s*\[\s*(%s)[uUlL]*\s*\]\s*(?=[;,)={\[])' % NUMBER, re.M)
+KEYWORDS = ('return', 'case', 'else', 'delete', 'throw', 'sizeof', 'new', 'goto')
 
 
 def read_tidy(repo, output):
@@ -221,14 +229,15 @@ def read_tidy(repo, output):
         m = DIAGNOSTIC.match(line)
         if not m or not m.group(1).startswith(repo + '/'):
             continue
-        path, number, kind, text, check = (os.path.relpath(m.group(1), repo), int(m.group(2))) + m.groups()[2:]
+        path, number, column = os.path.relpath(m.group(1), repo), int(m.group(2)), int(m.group(3))
+        kind, text, check = m.groups()[3:]
         if check == 'readability-function-size':
             function = re.search(r"'([^']*)'", text).group(1)
         elif kind != 'note':
-            found.append((path, number, text))
+            found.append((path, number, text, column))
         elif re.match(r'\d+ parameters', text) and function not in MANY_PARAMETERS:
             found.append((path, number, "function '%s' has %s parameters, at most %d are allowed"
-                          % (function, text.split()[0], MAX_PARAMETERS)))
+                          % (function, text.split()[0], MAX_PARAMETERS), column))
         elif text.startswith('nesting level'):
             hints.append((path, number, "function '%s' has more than %d levels here" % (function, MAX_LEVELS)))
     return sorted(set(found)), sorted(set(hints))
@@ -242,8 +251,51 @@ def is_field_size(path, line, text):
         return False
     value = re.escape(number.group(1))
     bits = re.match(r'\s*LittleEndianBits<\w+, (\d+), (\d+)>(\s+\w+;|\s*$)', line)
-    return bool(re.match(r'\s*\w+ \w+\[%s\];' % value, line)
+    field = re.match(r'\s*(\w+)\s+\w+\[%s\];' % value, line)
+    return bool((field and field.group(1) not in KEYWORDS)
                 or (bits and number.group(1) in bits.groups()))
+
+
+def is_structure_size(line, text):
+    """Whether the number clang-tidy found is the size that a static_assert says a structure has"""
+    number = re.match(r'(\S+) is a magic number', text)
+    return bool(number) and bool(re.match(r'\s*static_assert\(sizeof\(\w+\) == %s,' % re.escape(number.group(1)),
+                                          line))
+
+
+def integer(spelling):
+    """The value of a number as C++ writes it, without the suffix"""
+    digits = spelling.rstrip('uUlL')
+    return int(digits, 16) if digits[:2] in ('0x', '0X') else int(digits)
+
+
+def array_lengths(texts):
+    """The lengths that declarations in the texts give arrays as numbers, by the arrays' names"""
+    lengths = collections.defaultdict(list)
+    for text in texts:
+        for kind, name, length in ARRAY.findall(text):
+            if kind not in KEYWORDS:
+                lengths[name].append(integer(length))
+    return dict(lengths)
+
+
+def is_index_inside(line, column, text, in_file, in_headers):
+    """Whether the number clang-tidy found at the column is an index inside an array of a fixed length, whose
+    declaration explains it. A field of a structure behind its name may be declared in any header, another array
+    only in the file itself, so that an array of another function elsewhere doesn't count"""
+    number = re.match(r'(\S+) is a magic number', text)
+    if not number or not re.fullmatch(NUMBER, number.group(1).rstrip('uUlL')):
+        return False
+    start, spelling = column - 1, number.group(1)
+    before = re.search(r'(\.|->)?\s*(\w+)\s*\[\s*$', line[:start])
+    if line[start:start + len(spelling)] != spelling or not before:
+        return False
+    if not re.match(r'\s*\]', line[start + len(spelling):]):
+        return False
+    lengths = list(in_file.get(before.group(2), []))
+    if before.group(1):
+        lengths += in_headers.get(before.group(2), [])
+    return bool(lengths) and integer(spelling) < min(lengths)
 
 
 def clang_tidy():
@@ -266,6 +318,17 @@ def unknown_sources(added, compiled):
                   and not path.startswith('tests/') and not path.endswith('_tests.cpp'))
 
 
+def header_texts(repo):
+    """The texts of the repository's headers, where the fields of its structures are declared"""
+    listed = subprocess.run(['git', '-C', repo, 'ls-files', '--', '*.h'], capture_output=True, text=True).stdout
+    texts = []
+    for path in listed.split('\n'):
+        if path:
+            with open(os.path.join(repo, path), errors='surrogateescape') as f:
+                texts.append(f.read())
+    return texts
+
+
 def tidy_findings(repo, build, added):
     """(findings, hints) of clang-tidy on the changed lines, as texts. build holds compile_commands.json"""
     tool, database = clang_tidy(), os.path.join(build, 'compile_commands.json')
@@ -284,13 +347,20 @@ def tidy_findings(repo, build, added):
         outputs = pool.map(lambda path: subprocess.run(command + [os.path.join(repo, path)], capture_output=True,
                                                        text=True).stdout, sources_to_check(added, compiled))
         found, hints = read_tidy(repo, '\n'.join(outputs))
-    lines = {}
+    texts = {}
     for path in added:
         with open(os.path.join(repo, path), errors='surrogateescape') as f:
-            lines[path] = f.read().split('\n')
-    found = [f for f in found if f[1] in added.get(f[0], ())
-             and not is_field_size(f[0], lines[f[0]][f[1] - 1], f[2])]
+            texts[path] = f.read()
+    found = [f for f in found if f[1] in added.get(f[0], ())]
+    in_headers = array_lengths(header_texts(repo)) if found else {}
+    kept = set()
+    for path, number, text, column in found:
+        line = texts[path].split('\n')[number - 1]
+        explained = (is_field_size(path, line, text) or is_structure_size(line, text)
+                     or is_index_inside(line, column, text, array_lengths([texts[path]]), in_headers))
+        if not explained:
+            kept.add((path, number, text))
     unknown = ['shape %s:1: not in the root build, so its numbers, parameters and levels are not checked: run '
                'harness.py build --only root' % path for path in unknown_sources(added, compiled)]
-    return (unknown + ['shape %s:%d: %s' % f for f in found],
+    return (unknown + ['shape %s:%d: %s' % f for f in sorted(kept)],
             ['hint %s:%d: %s' % h for h in hints if h[1] in added.get(h[0], ())])

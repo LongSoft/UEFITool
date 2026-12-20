@@ -24,7 +24,9 @@ Read this when lint or an audit reports something you don't know, when a tool cr
     `*_tests.cpp` keep their shape; parser code that moves is checked.
   - `lint --no-shape` is for a commit that only moves code, and for checking a whole branch with older commits.
   - Levels count from the function body, which is level 1, and `case X: {` is a level of its own: leave each
-    case early. The initializers of a `static const` table are no unnamed numbers.
+    case early. The initializers of a `static const` table are no unnamed numbers, and neither are the length of
+    a field in a header, the size a `static_assert` gives a structure, and an index inside an array whose
+    declaration gives its length as a number (a field behind a structure's name, or an array of the same file).
 - **Info texts and messages:** `harness.py audit` reads every qt and brute-force baseline in a minute or more
   (longer next to a fuzzing campaign),
   reduces lines to shapes, and flags format leftovers, hex and decimal values that disagree, stray spaces, empty

@@ -129,15 +129,15 @@ class Tidy(unittest.TestCase):
     def test_findings_are_read_with_their_lines(self):
         found, hints = shape.read_tidy('/r', self.OUTPUT)
         self.assertEqual(found, [
-            ('common/a.cpp', 10, '37 is a magic number'),
-            ('common/a.cpp', 12, "function 'parse' has 9 parameters, at most 8 are allowed"),
-            ('common/a.cpp', 70, "do not use 'else' after 'return'")])
+            ('common/a.cpp', 10, '37 is a magic number', 5),
+            ('common/a.cpp', 12, "function 'parse' has 9 parameters, at most 8 are allowed", 1),
+            ('common/a.cpp', 70, "do not use 'else' after 'return'", 1)])
         self.assertEqual(hints, [('common/a.cpp', 61, "function 'walk' has more than 4 levels here")])
 
     def test_an_error_of_the_compiler_is_a_finding(self):
         found, _ = shape.read_tidy('/r', "/r/common/a.cpp:3:1: error: unknown type name 'X' "
                                          '[clang-diagnostic-error]\n')
-        self.assertEqual(found, [('common/a.cpp', 3, "unknown type name 'X'")])
+        self.assertEqual(found, [('common/a.cpp', 3, "unknown type name 'X'", 1)])
 
 
     def test_the_size_of_a_field_in_a_header_needs_no_name(self):
@@ -145,6 +145,9 @@ class Tidy(unittest.TestCase):
         self.assertTrue(shape.is_field_size('common/a.h', '    UINT8 Hash[48]; // SHA-384', number))
         self.assertFalse(shape.is_field_size('common/a.cpp', '    UINT8 Hash[48];', number))
         self.assertFalse(shape.is_field_size('common/a.h', '    return size + 48;', number))
+        # Fields lined up under each other
+        self.assertTrue(shape.is_field_size('common/a.h', '    UINT8    Hash[48];', number))
+        self.assertFalse(shape.is_field_size('common/a.h', '    return table[48];', number))
 
     def test_the_place_and_width_of_some_bits_of_a_field_need_no_name(self):
         shift = '24 is a magic number; consider replacing it with a named constant'
@@ -157,6 +160,38 @@ class Tidy(unittest.TestCase):
         self.assertTrue(shape.is_field_size('common/a.h', '        LittleEndianBits<UINT32, 0, 24>', shift))
         self.assertFalse(shape.is_field_size('common/a.cpp', line, shift))
         self.assertFalse(shape.is_field_size('common/a.h', '    const UINT32 type = (value >> 24) & 7;', shift))
+
+    def test_the_size_that_a_structure_is_asserted_to_have_needs_no_name(self):
+        number = '20 is a magic number; consider replacing it with a named constant'
+        line = 'static_assert(sizeof(FILE_RECORD) == 20, "FILE_RECORD must not have padding");'
+        self.assertTrue(shape.is_structure_size(line, number))
+        self.assertFalse(shape.is_structure_size('static_assert(sizeof(A) == 20 + 3, "");', number))
+        self.assertFalse(shape.is_structure_size('    if (sizeof(A) == 20)', number))
+
+    def test_an_index_inside_an_array_of_a_fixed_length_needs_no_name(self):
+        header = shape.array_lengths(['typedef struct {\n    UINT32 Data1;\n    UINT8  Data4[8];\n} EFI_GUID;\n'])
+        source = shape.array_lengths(['static UString dateText(const UINT8 date[4])\n{\n'
+                                      '    UINT8 buffer[0x10] = { };\n    return table[5];\n'])
+        self.assertEqual(header, {'Data4': [8]})
+        self.assertEqual(source, {'date': [4], 'buffer': [0x10]})
+        line = '    f(guid.Data4[3], x->Data4[ 7 ], date[3], buffer[0xC], data[3], guid.Data4[9], g(3), Data4[3]);'
+
+        def at(text, number, nth=0):
+            column = -1
+            for _ in range(nth + 1):
+                column = line.index(text, column + 1)
+            return shape.is_index_inside(line, column + text.index(number) + 1, number + ' is a magic number',
+                                         source, header)
+        self.assertTrue(at('guid.Data4[3]', '3'))
+        self.assertTrue(at('Data4[ 7 ]', '7'))
+        self.assertTrue(at('date[3]', '3'))
+        self.assertTrue(at('buffer[0xC]', '0xC'))
+        # An array whose length isn't known, an index outside the array and a number that isn't an index
+        self.assertFalse(at('data[3]', '3'))
+        self.assertFalse(at('guid.Data4[9]', '9'))
+        self.assertFalse(at('g(3)', '3'))
+        # The fields of a structure are only known behind its name
+        self.assertFalse(at('Data4[3]', '3', 1))
 
     def test_a_changed_header_is_checked_through_the_source_of_its_name(self):
         compiled = {'common/a.cpp', 'common/b.cpp'}
