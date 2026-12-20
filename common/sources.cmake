@@ -225,6 +225,29 @@ SET(COMMON_BUILDER_SOURCES
  third-party/LZMA/LzmaCompress.c
  third-party/LZMA/SDK/C/LzFind.c
  third-party/LZMA/SDK/C/LzmaEnc.c
+ third-party/brotli/enc/backward_references.c
+ third-party/brotli/enc/backward_references_hq.c
+ third-party/brotli/enc/bit_cost.c
+ third-party/brotli/enc/block_splitter.c
+ third-party/brotli/enc/brotli_bit_stream.c
+ third-party/brotli/enc/cluster.c
+ third-party/brotli/enc/command.c
+ third-party/brotli/enc/compound_dictionary.c
+ third-party/brotli/enc/compress_fragment.c
+ third-party/brotli/enc/compress_fragment_two_pass.c
+ third-party/brotli/enc/dictionary_hash.c
+ third-party/brotli/enc/encode.c
+ third-party/brotli/enc/encoder_dict.c
+ third-party/brotli/enc/encoder_static_init.c
+ third-party/brotli/enc/entropy_encode.c
+ third-party/brotli/enc/fast_log.c
+ third-party/brotli/enc/histogram.c
+ third-party/brotli/enc/literal_cost.c
+ third-party/brotli/enc/memory.c
+ third-party/brotli/enc/metablock.c
+ third-party/brotli/enc/static_dict.c
+ third-party/brotli/enc/static_dict_lut.c
+ third-party/brotli/enc/utf8_util.c
 )
 
 FOREACH(LIST_NAME COMMON_SOURCES COMMON_NONQT_SOURCES COMMON_BUILDER_SOURCES)

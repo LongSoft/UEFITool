@@ -35,8 +35,8 @@ An update of a library is a commit of its own.
 ## brotli
 
 The folders `common`, `dec`, `enc` and `include` of the project's `c` folder. `common/dictionary.bin` and its
-compressed copy, `fuzz` and `tools` are left out. Only `common` and `dec` are built: nothing compresses with Brotli
-yet.
+compressed copy, `fuzz` and `tools` are left out. Only builds with the image builder need `enc`, which
+it packs with, and `enc/static_init_lazy.cc` isn't built.
 
 - **Include paths:** the project's `<brotli/...>` includes are relative paths here, so that no build needs an
   include folder for it.
@@ -44,6 +44,8 @@ yet.
   `BROTLI_COLD` is defined again when the build defines it. This is upstream's commit
   [`e230f47`](https://github.com/google/brotli/commit/e230f474b87134e8c6c85b630084c612057f253e), which came after
   the release.
+- **`enc/encoder_static_init.c`:** a file of ours that includes `enc/static_init.c`. The decoder has a file of that
+  name too, and qmake would give both the same object.
 
 ## csehuffman
 

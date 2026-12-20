@@ -8,7 +8,7 @@
 #define BROTLI_ENC_ENCODER_DICT_H_
 
 #include "../common/dictionary.h"
-#include "shared_dictionary.h"
+#include "../include/brotli/shared_dictionary.h"
 #include "../common/platform.h"
 #include "compound_dictionary.h"
 #include "memory.h"

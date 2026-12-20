@@ -410,6 +410,29 @@ SOURCES += uefitool_main.cpp \
  ../common/third-party/brotli/dec/prefix.c \
  ../common/third-party/brotli/dec/state.c \
  ../common/third-party/brotli/dec/static_init.c \
+ ../common/third-party/brotli/enc/backward_references.c \
+ ../common/third-party/brotli/enc/backward_references_hq.c \
+ ../common/third-party/brotli/enc/bit_cost.c \
+ ../common/third-party/brotli/enc/block_splitter.c \
+ ../common/third-party/brotli/enc/brotli_bit_stream.c \
+ ../common/third-party/brotli/enc/cluster.c \
+ ../common/third-party/brotli/enc/command.c \
+ ../common/third-party/brotli/enc/compound_dictionary.c \
+ ../common/third-party/brotli/enc/compress_fragment.c \
+ ../common/third-party/brotli/enc/compress_fragment_two_pass.c \
+ ../common/third-party/brotli/enc/dictionary_hash.c \
+ ../common/third-party/brotli/enc/encode.c \
+ ../common/third-party/brotli/enc/encoder_dict.c \
+ ../common/third-party/brotli/enc/encoder_static_init.c \
+ ../common/third-party/brotli/enc/entropy_encode.c \
+ ../common/third-party/brotli/enc/fast_log.c \
+ ../common/third-party/brotli/enc/histogram.c \
+ ../common/third-party/brotli/enc/literal_cost.c \
+ ../common/third-party/brotli/enc/memory.c \
+ ../common/third-party/brotli/enc/metablock.c \
+ ../common/third-party/brotli/enc/static_dict.c \
+ ../common/third-party/brotli/enc/static_dict_lut.c \
+ ../common/third-party/brotli/enc/utf8_util.c \
  ../common/third-party/LZMA/LzmaCompress.c \
  ../common/third-party/LZMA/LzmaDecompress.c \
  ../common/third-party/LZMA/SDK/C/CpuArch.c \
