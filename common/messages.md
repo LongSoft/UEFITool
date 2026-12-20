@@ -98,7 +98,6 @@ The GUI shows the level and the number, and a double click leads to the item.
 | IMG-005 | error | ... parser invariant violation(s) found. This is a bug in UEFITool, please report it ... |
 | IMG-006 | warning | Tree item of zero size |
 | IMG-007 | warning | Too many records for one item, the rest are left out and the item stays where it is |
-| IMG-008 | info | The ... hash is held in decompressed data, the bytes it covers are not recorded |
 | IMG-009 | warning | Volume with ... executables is not covered by any known hash or signature |
 | IMG-010 | warning | Volume has room for another executable at base ...h, ...h bytes not covered by any known hash or signature |
 | IMG-011 | warning | Volume with ... executables also holds a variable store, so it stays writable |

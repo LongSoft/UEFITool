@@ -202,6 +202,27 @@ TEST_CASE("Items in compressed data are covered as the item with their bytes is"
     }
 }
 
+TEST_CASE("A hash in compressed data protects as a signature over the compressed data does")
+{
+    for (UINT32 signedSize = 8; signedSize <= 0x10; signedSize += 8) {
+        CAPTURE(signedSize);
+        TreeModel model;
+        const UModelIndex image = add(model, 0, 0x40, UModelIndex(), Types::Image);
+        const UModelIndex section = add(model, 0x10, 0x10, image);
+        model.setCompressed(section, true);
+        model.setUncompressedData(section, UByteArray(0x80, '\x5A'));
+        // In the image, the place of the table in the unpacked data is another item's
+        const UModelIndex table = add(model, 0, 8, add(model, 0, 0x80, section));
+        const UModelIndex data = add(model, 0x20, 0x10, image);
+        cover(model, image, 0x10, signedSize, IntegrityResults::Valid, IntegrityMechanisms::VolumeSignature, 1);
+        cover(model, table, 0x20, 0x10, IntegrityResults::Valid, IntegrityMechanisms::DellRanges, 2);
+        findCoveredItems(&model, image);
+        checkCoverage(model, data, ItemCoverage::Full, IntegrityResults::Valid);
+        const bool isSigned = model.coverageKind(data) == CoverageKinds::Signature;
+        CHECK(isSigned == (signedSize == 0x10));
+    }
+}
+
 // The data of the partition goes on at 80h, so the entry lies at 18h and at 80h, with 8 bytes in each place
 TEST_CASE("An item in two places is covered in full only when both are")
 {
@@ -540,7 +561,7 @@ TEST_CASE("A volume with executables that nothing covers is reported if another 
                 imageWithHash(volumeOf(first), volumeOf(cases[i].files), cases[i].hashedVolume, packed != 0);
             REQUIRE(parser.parse(image) == U_SUCCESS);
             REQUIRE(!hasMessage(parser, "hash mismatch"));
-            CHECK(hasMessage(parser, "is held in decompressed data") == (packed != 0));
+            CHECK_FALSE(hasMessage(parser, "decompressed data"));
             const size_t expected = cases[i].message.empty() ? 0 : 1;
             // The message about the volumes without executables has the same words in it
             const size_t others = messageCount(parser, "without executables");
@@ -689,17 +710,6 @@ TEST_CASE("Free space that can't hold the header of a file is no room for an exe
     const size_t before = context.messageCount();
     reportUncoveredVolumes(context, image);
     CHECK(context.messageCount() == before);
-}
-
-TEST_CASE("A hash without a record covers the room for another executable too")
-{
-    VolumeForRoom test(Types::File, sizeof(EFI_FFS_FILE_HEADER));
-    cover(test.model, test.table, 0x80, 0x280, IntegrityResults::Valid);
-    test.context.unrecordedRanges.push_back(std::make_pair(0x300, 0x500));
-    findCoveredItems(&test.model, test.image);
-    const size_t before = test.context.messageCount();
-    reportUncoveredVolumes(test.context, test.image);
-    CHECK(test.context.messageCount() == before);
 }
 
 TEST_CASE("Volumes that only hashes protect are reported when signatures protect others")

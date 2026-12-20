@@ -165,7 +165,13 @@ TEST_CASE("A packed Dell volume hash table is matched with the volumes of the fl
     CHECK(model.compressed(found));
     CHECK(info(model, found, 0).find("Hashes: not verified, no volume has them") != std::string::npos);
     CHECK(info(model, found, 1).find(" at 0h\nHashes: valid") != std::string::npos);
-    CHECK(integrityOf(model, found).empty());
+    const std::vector<INTEGRITY_RECORD> integrity = integrityOf(model, found);
+    REQUIRE(integrity.size() == 1);
+    CHECK(integrity[0].mechanism == IntegrityMechanisms::DellVolumeHash);
+    CHECK(integrity[0].result == IntegrityResults::Valid);
+    CHECK(integrity[0].offset == 0);
+    CHECK(integrity[0].size == inFlash.size());
+    CHECK(model.coverage(model.index(0, 0, model.index(0, 0))) == ItemCoverage::Full);
     CHECK(str(parser.getSecurityInfo()).find("Dell volume hash table found\n") != std::string::npos);
 }
 

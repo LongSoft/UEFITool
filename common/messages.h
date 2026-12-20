@@ -113,7 +113,6 @@ enum ImageMessage {
     InvariantReport = MessageFormats::Image + 5,
     ZeroSizeItem = MessageFormats::Image + 6,
     TooManyRecords = MessageFormats::Image + 7,
-    HashInDecompressedData = MessageFormats::Image + 8,
     VolumeNotCovered = MessageFormats::Image + 9,
     UncoveredRoomForFile = MessageFormats::Image + 10,
     ExecutablesNextToVariables = MessageFormats::Image + 11,

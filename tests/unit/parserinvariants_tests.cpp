@@ -369,7 +369,7 @@ TEST_CASE("An integrity record past the image breaks R8")
     CHECK(broken(model) == only("R8-integrity"));
 }
 
-TEST_CASE("An integrity record on an item inside compressed data breaks R8")
+TEST_CASE("An item inside compressed data can have integrity records, as they cover bytes of the image")
 {
     TreeModel model;
     const UModelIndex root = add(model, 0, image(), UModelIndex());
@@ -382,6 +382,9 @@ TEST_CASE("An integrity record on an item inside compressed data breaks R8")
     CHECK(broken(model).empty());
 
     CHECK(model.addRecord(inside, integrity(IntegrityMechanisms::Phoenix, 0, 16)));
+    CHECK(broken(model).empty());
+
+    CHECK(model.addRecord(inside, integrity(IntegrityMechanisms::Phoenix, 8, 9)));
     CHECK(broken(model) == only("R8-integrity"));
 }
 

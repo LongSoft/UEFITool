@@ -19,6 +19,7 @@
 #include "../../../tests/unit/unit_tests.h"
 #include "../../crypto/sha2.h"
 #include "../../ffsparser.h"
+#include "../../integritychecks.h"
 #include "../../messages.h"
 #include "../../parserinvariants.h"
 #include "../../records.h"
@@ -92,15 +93,25 @@ TEST_CASE("An AMI v2 hash file records the bytes each of its hashes covers")
     CHECK(ParserInvariants(&model).verify(image).empty());
 }
 
-TEST_CASE("A hash file in decompressed data gets no integrity record and says so")
+TEST_CASE("A hash file in decompressed data gets records of the ranges in the image that it covers")
 {
     const UByteArray image = toBytes(topVolume(amiV2HashedFiles(true)));
     TreeModel model;
     FfsParser parser(&model);
     REQUIRE(parser.parse(image) == U_SUCCESS);
     CHECK(hasMessage(parser, "AMI v2 protected range [60h:70h] hash mismatch"));
-    CHECK(countIntegrity(model, model.index(0, 0)) == 0);
-    CHECK(messageCount(parser, "The AMI v2 hash is held in decompressed data") == 1);
+    const std::vector<IntegrityCheck> checks = integrityChecks(&model);
+    REQUIRE(checks.size() == 2);
+    CHECK_FALSE(model.inImage(checks[0].item));
+    const std::vector<INTEGRITY_RECORD> integrity = integrityOf(model, checks[0].item);
+    REQUIRE(integrity.size() == 2);
+    for (size_t i = 0; i < integrity.size(); i++) {
+        CHECK(integrity[i].offset == 0x60);
+        CHECK(integrity[i].size == 0x10);
+    }
+    CHECK(integrity[0].result == IntegrityResults::Valid);
+    CHECK(integrity[1].result == IntegrityResults::Invalid);
+    CHECK_FALSE(hasMessage(parser, "decompressed data"));
     CHECK(ParserInvariants(&model).verify(image).empty());
 }
 

@@ -298,8 +298,8 @@ struct ParserContext : public MessageSource {
     // The name of the area at an offset in the opened image, and where the next one starts, UINT32_MAX without one
     UString flashAreaAt(const UINT32 offset, UINT32 & end) const;
     std::vector<std::pair<UModelIndex, UString>> builtModules; // With the names in their build paths
-    // Records a range of image bytes a check covers on the item holding its hash or signature; a hash in
-    // decompressed data has no place in the image a builder could update, so it gets none and a message
+    // Records a range of image bytes a check covers on the item holding its hash or signature. That item can lie
+    // in decompressed data, the bytes can't
     void addIntegrity(const UModelIndex & source, const UINT8 mechanism, const UINT16 algorithm,
                       const UINT8 result, const UINT32 group, const UINT32 offset, const UINT32 size);
     // Records the bytes from start to end that the signature with the records of the last group can't cover, as
@@ -307,11 +307,8 @@ struct ParserContext : public MessageSource {
     void addSignatureBlock(const UModelIndex & source, const UINT32 start, const UINT32 end);
     // Records both for a hash or signature in the item itself. One in decompressed data gets no record
     void addOwnProtection(const UModelIndex & item, const ItemProtection & protection);
-    // The number of the last group of integrity records, and the sources in decompressed data already reported
+    // The number of the last group of integrity records
     UINT32 integrityGroups;
-    std::set<const void*> integrityRefusedSources;
-    // What the hashes in decompressed data cover, by its start and end in the image. They get no records
-    std::vector<std::pair<UINT64, UINT64>> unrecordedRanges;
 };
 
 #endif // PARSERCONTEXT_H

@@ -198,11 +198,8 @@ The second line says how many bytes of the image changed, and how many of them l
 
 A line that only one side has is a bug of the parser or of the builder, so never record a log before this check
 passes. It needs no baselines: `--only san` runs it with the sanitizers, and `--sets fuzzregress` on damaged
-images, which have no recorded logs. Two things it can't tell:
-
-- A checksum in unpacked data that should have followed a change below it and has no line, as unpacked data isn't
-  parsed again.
-- What a hash held in unpacked data covers. An image with one (IMG-008) fails as soon as a rebuild changes it.
+images, which have no recorded logs. One thing it can't tell is a checksum in unpacked data that should have
+followed a change below it and has no line, as unpacked data isn't parsed again.
 
 ## Judging a difference
 

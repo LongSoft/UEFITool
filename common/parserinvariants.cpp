@@ -135,8 +135,8 @@ void ParserInvariants::checkItem(const UModelIndex & index, const bool removed)
 
     // R5: each kind of record once, each pad file GUID once, no two pins, recovery paths or integrity records
     // alike, one reference per field and one copy of a volume per place; R6: pins only on items with fixed
-    // addresses; R7: reference fields in the item, found when they resolve; R8: integrity records on items in the
-    // image, of bytes of the image, and signature blocks in the bytes of the item with the signature
+    // addresses; R7: reference fields in the item, found when they resolve; R8: integrity records of bytes of the
+    // image, and signature blocks in the bytes of the item with the signature
     const std::vector<ItemRecord> records = it->records();
     std::map<UINT16, UINT32> kindCounts;
     std::set<std::string> padFileGuids;
@@ -195,8 +195,6 @@ void ParserInvariants::checkItem(const UModelIndex & index, const bool removed)
             integrityGroups.insert(integrityRecord.group);
             if (!integrity.insert(std::string(record.data.constData(), (size_t)record.data.size())).second)
                 report("R5-facts", index, "two integrity records alike");
-            if (!model->inImage(index))
-                report("R8-integrity", index, "integrity record on an item in decompressed data");
             if ((UINT64)integrityRecord.offset + integrityRecord.size
                 > (UINT64)model->fullSize(model->index(0, 0)))
                 report("R8-integrity", index,

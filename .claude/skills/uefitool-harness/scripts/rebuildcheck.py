@@ -59,8 +59,6 @@ CHANGED_IMAGE = re.compile(r'^# Image: (\d+ bytes changed)$')
 NEW_MESSAGE = re.compile(r'^new message: (.*)$')
 # The block map of a damaged volume can run on into bytes that were changed, so its size is another wrong one
 BLOCK_MAP = re.compile(r'^\[[0-9.]+\] error VOL-003: ')
-# A hash in unpacked data, whose range the snapshot doesn't have
-UNKNOWN_RANGE = re.compile(r'^\[[0-9.]+\] \w+ IMG-008: ', re.MULTILINE)
 
 # The header of a GUIDed section, without the CRC32 that follows it in one with a checksum
 GUIDED_HEADER_SIZE = 0x18
@@ -335,6 +333,4 @@ def unexplained(snapshot, log):
     found += [line for line in lines if not comparison.is_explained(line)] + comparison.without_line()
     if status == UNCHANGED_IMAGE and comparison.has_changed_image:
         found.append('a field in the image changed, and the image is the same')
-    if changed and comparison.has_changed_image and UNKNOWN_RANGE.search(snapshot):
-        found.append('%s, and a hash in unpacked data can cover them' % changed.group(1))
     return found

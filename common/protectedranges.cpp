@@ -468,6 +468,16 @@ struct CoveredBytes {
     ByteRanges isSigned;
 };
 
+// Where the bytes of an item lie in the image. Those of one in decompressed data are in the item that holds the
+// compressed data
+static ImagePlaces placesInImage(const TreeModel* model, const UModelIndex & index)
+{
+    UModelIndex holder = index;
+    while (!model->inImage(holder))
+        holder = model->parent(holder);
+    return model->imageRanges(holder);
+}
+
 static void collectCoveredRanges(const TreeModel* model, const UModelIndex & index,
                                  std::vector<CoveredRange> & covered)
 {
@@ -479,7 +489,7 @@ static void collectCoveredRanges(const TreeModel* model, const UModelIndex & ind
         if (ByteReader(blockRecords[i].data).read(0, block))
             blocks[block.group].push_back(std::make_pair((UINT32)block.offset, (UINT32)block.size));
     }
-    const ImagePlaces itemPlaces = records.empty() ? ImagePlaces() : model->imageRanges(index);
+    const ImagePlaces itemPlaces = records.empty() ? ImagePlaces() : placesInImage(model, index);
     for (size_t i = 0; i < records.size(); i++) {
         INTEGRITY_RECORD record = { };
         if (!ByteReader(records[i].data).read(0, record))
@@ -639,7 +649,6 @@ static bool isRemoved(const TreeModel* model, const UModelIndex & index)
 static std::vector<VolumeWithExecutables> volumesWithExecutables(ParserContext & context)
 {
     const TreeModel* model = context.model;
-    const ByteRanges unrecorded = joined(context.unrecordedRanges);
     const std::vector<UModelIndex> & executables = context.itemsToVerify[ItemLists::EfiExecutables];
     std::vector<VolumeWithExecutables> volumes;
     std::map<const void*, size_t> positions;
@@ -656,7 +665,6 @@ static std::vector<VolumeWithExecutables> volumesWithExecutables(ParserContext &
         if (position.second) {
             VolumeWithExecutables found = { };
             found.volume = volume;
-            found.isCovered = coverageOf(model->imageRanges(volume), unrecorded) != ItemCoverage::None;
             volumes.push_back(found);
         }
         VolumeWithExecutables & found = volumes[position.first->second];
@@ -790,12 +798,12 @@ static void reportOtherVolumes(ParserContext & context, const UModelIndex & root
                        first);
 }
 
-// The bytes of the image that neither the records cover nor the hashes without one
+// The bytes of the image that no record covers
 static ByteRanges uncoveredBytes(const ParserContext & context, const UModelIndex & root)
 {
     std::vector<CoveredRange> ranges;
     collectCoveredRanges(context.model, root, ranges);
-    ByteRanges covered = context.unrecordedRanges;
+    ByteRanges covered;
     for (size_t i = 0; i < ranges.size(); i++)
         covered.push_back(ranges[i].bytes);
     const UINT64 start = context.model->base(root);

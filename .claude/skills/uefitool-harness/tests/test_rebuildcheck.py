@@ -136,14 +136,11 @@ class Unexplained(unittest.TestCase):
         kept = '[0.1] File header checksum: kept 3Ch, calculated 5Ah, covered by [0.2]'
         self.check([item, holder], [kept], [kept])
 
-    def test_a_change_beside_hashes_nobody_knows_of_is_found(self):
-        message = ['[0.2] info IMG-008: The Dell ranges hash is held in decompressed data, the bytes it covers '
-                   'are not recorded']
-        changed = {'status': 'Image: 1 bytes changed', 'result': ['Parsed again: Success, 1 messages gone, 0 new']}
-        self.check([WRONG_FILE], [FIXED], ['1 bytes changed, and a hash in unpacked data can cover them'], message,
-                   **changed)
-        self.check([WRONG_FILE], [FIXED], [], (), **changed)
-        self.check([WRONG_FILE + ({'base': '-'},)], [FIXED], [], message)
+    def test_a_hash_in_unpacked_data_covers_bytes_of_the_image(self):
+        holder = ('0.2.0', 'File / Raw', [], {'base': '-', 'records': [integrity(0, 0x1000)]})
+        kept = '[0.1] File header checksum: kept 3Ch, calculated 5Ah, covered by [0.2.0]'
+        self.check([WRONG_FILE, holder], [kept], [])
+        self.check([WRONG_FILE, holder], [FIXED], [FIXED])
 
     def test_an_invalid_field_that_a_change_below_made_right_needs_its_line(self):
         wrong = ('0.1', 'File / Raw', ['Data checksum: 11h, invalid, should be 12h'])

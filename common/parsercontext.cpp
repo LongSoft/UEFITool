@@ -45,8 +45,6 @@ void ParserContext::reset(const UByteArray & image)
     flashAreas.clear();
     builtModules.clear();
     integrityGroups = 0;
-    integrityRefusedSources.clear();
-    unrecordedRanges.clear();
     bruteForceImageBodies.clear();
     bruteForceFileFacts.clear();
     bruteForceImages.clear();
@@ -263,66 +261,6 @@ void ParserContext::dropRecord(const UModelIndex & index)
                index);
 }
 
-// The name of a mechanism in messages
-static UString integrityMechanismName(const UINT8 mechanism)
-{
-    switch (mechanism) {
-        case IntegrityMechanisms::BootGuardIbb:         return UString("Boot Guard IBB");
-        case IntegrityMechanisms::BootGuardPostIbb:     return UString("Boot Guard post-IBB");
-        case IntegrityMechanisms::BootGuardObb:         return UString("Boot Guard OBB");
-        case IntegrityMechanisms::KeyManifestSignature: return UString("Key Manifest signature");
-        case IntegrityMechanisms::BootPolicySignature:  return UString("Boot Policy signature");
-        case IntegrityMechanisms::MicrosoftPmda:        return UString("Microsoft PMDA");
-        case IntegrityMechanisms::AmiV1:                return UString("AMI v1");
-        case IntegrityMechanisms::AmiV2:                return UString("AMI v2");
-        case IntegrityMechanisms::AmiV3:                return UString("AMI v3");
-        case IntegrityMechanisms::Phoenix:              return UString("Phoenix");
-        case IntegrityMechanisms::Insyde:               return UString("Insyde");
-        case IntegrityMechanisms::HpRanges:             return UString("HP signed ranges");
-        case IntegrityMechanisms::DellRanges:           return UString("Dell hashed ranges");
-        case IntegrityMechanisms::FspManifestSignature: return UString("Intel FSP boot manifest signature");
-        case IntegrityMechanisms::FspHash:              return UString("Intel FSP hash");
-        case IntegrityMechanisms::HpSignature:          return UString("HP signature");
-        case IntegrityMechanisms::PfrRanges:            return UString("Intel PFR flash ranges");
-        case IntegrityMechanisms::ControllerRanges:     return UString("Microchip signed ranges");
-        case IntegrityMechanisms::AcmSignature:         return UString("Intel ACM signature");
-        case IntegrityMechanisms::VolumeSignature:      return UString("Volume signature");
-        case IntegrityMechanisms::FmpSignature:         return UString("FMP payload signature");
-        case IntegrityMechanisms::MeManifestSignature:  return UString("ME manifest signature");
-        case IntegrityMechanisms::AcmXmss:              return UString("Intel ACM XMSS signature");
-        case IntegrityMechanisms::MeManifestXmss:       return UString("ME manifest XMSS signature");
-        case IntegrityMechanisms::AptioSignature:       return UString("Aptio capsule signature");
-        case IntegrityMechanisms::AptioRootSignature:   return UString("Aptio capsule root signature");
-        case IntegrityMechanisms::MeModuleHash:         return UString("ME module hash");
-        case IntegrityMechanisms::MePartitionHash:      return UString("ME partition hash");
-        case IntegrityMechanisms::HpTableSignature:     return UString("HP range table signature");
-        case IntegrityMechanisms::DellSignature:        return UString("Dell signature");
-        case IntegrityMechanisms::ControllerHash:       return UString("Controller firmware hash");
-        case IntegrityMechanisms::ControllerSignature:  return UString("Controller firmware signature");
-        case IntegrityMechanisms::SlicSignature:        return UString("SLIC marker signature");
-        case IntegrityMechanisms::FasrSignature:        return UString("FASR manifest signature");
-        case IntegrityMechanisms::SectionSignature:     return UString("Section signature");
-        case IntegrityMechanisms::DescriptorHash:       return UString("Descriptor hash");
-        case IntegrityMechanisms::PfrContentHash:       return UString("Intel PFR block content hash");
-        case IntegrityMechanisms::PfrSignature:         return UString("Intel PFR block signature");
-        case IntegrityMechanisms::InsydeCapsuleHash:    return UString("Insyde recovery capsule hash");
-        case IntegrityMechanisms::CseBootPolicyHash:    return UString("CSE boot policy hash");
-        case IntegrityMechanisms::PspSignature:         return UString("PSP file signature");
-        case IntegrityMechanisms::PspKeySignature:      return UString("PSP key signature");
-        case IntegrityMechanisms::PspBiosSignature:     return UString("PSP BIOS signature");
-        case IntegrityMechanisms::CbfsFileHash:         return UString("CBFS file hash");
-        case IntegrityMechanisms::HpHashTable:          return UString("HP flash hash table");
-        case IntegrityMechanisms::HpHashTableSignature: return UString("HP flash hash table signature");
-        case IntegrityMechanisms::AmiHashedRomLayout:   return UString("AMI hashed ROM layout");
-        case IntegrityMechanisms::LenovoTcpaBlock:      return UString("Lenovo TCPA block");
-        case IntegrityMechanisms::LenovoObbDigest:      return UString("Lenovo OBB digest");
-        case IntegrityMechanisms::BootGuardBsis:        return UString("Boot Guard BSIS");
-        case IntegrityMechanisms::BiosGuardSignature:   return UString("BIOS Guard script signature");
-        case IntegrityMechanisms::DellVolumeHash:       return UString("Dell volume");
-    }
-    return usprintf("mechanism %u", (UINT32)mechanism);
-}
-
 void ParserContext::addIntegrity(const UModelIndex & source, const UINT8 mechanism, const UINT16 algorithm,
                                  const UINT8 result, const UINT32 group, const UINT32 offset, const UINT32 size)
 {
@@ -330,16 +268,6 @@ void ParserContext::addIntegrity(const UModelIndex & source, const UINT8 mechani
     // policy doesn't name them
     if (!source.isValid() || (size == 0 && mechanism != IntegrityMechanisms::BootGuardObb))
         return;
-    if (!model->inImage(source)) {
-        unrecordedRanges.push_back(std::make_pair((UINT64)offset, (UINT64)offset + size));
-        if (integrityRefusedSources.insert(source.internalPointer()).second)
-            msgInfo(ImageMessages::HashInDecompressedData,
-                    UString("The ")
-                        + integrityMechanismName(mechanism)
-                        + UString(" hash is held in decompressed data, the bytes it covers are not recorded"),
-                    source);
-        return;
-    }
     INTEGRITY_RECORD integrityRecord = { };
     integrityRecord.offset = offset;
     integrityRecord.size = size;
