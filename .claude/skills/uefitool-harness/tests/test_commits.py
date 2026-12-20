@@ -185,6 +185,20 @@ class Stage(unittest.TestCase):
         self.assertEqual(self.repo.staged('src/new.cpp'), 'int n;\n')
         self.assertTrue(git(self.repo.path, 'ls-files', '-s', 'src/new.cpp').startswith('100644 '))
 
+    def test_a_file_without_text_goes_in_whole(self):
+        picture = bytes(range(256)) * 4
+        for name, intent in (('new.png', True), ('b.h', False)):
+            with open(os.path.join(self.repo.path, name), 'wb') as f:
+                f.write(picture)
+            if intent:
+                git(self.repo.path, 'add', '-N', name)
+            self.assertEqual(commits.stage(self.repo.path, name), (1, 1))
+            stored = subprocess.run(['git', '-C', self.repo.path, 'show', ':' + name], capture_output=True).stdout
+            self.assertEqual(stored, picture)
+        # Hunks of one can't be chosen
+        with self.assertRaises(ValueError):
+            commits.stage(self.repo.path, 'new.png', numbers=(1,))
+
     def test_whitespace_errors_are_reported(self):
         self.repo.write('src/a.cpp', SOURCE.replace('return 1;', 'return 1; '))
         commits.stage(self.repo.path, 'src/a.cpp')
@@ -427,6 +441,18 @@ class Plan(unittest.TestCase):
             commits.run_plan(self.repo.path, plan, [], os.path.join(self.dir, 'export'), log=lambda _: 0)
         self.assertFalse(os.path.exists(self.log))
         self.assertEqual(git(self.repo.path, 'diff', '--cached', '--name-only'), '')
+
+    def test_a_message_too_wide_stops_the_plan_before_staging(self):
+        self.repo.write('b.h', 'int b = 2;\n')
+        self.repo.write('a.cpp', SOURCE.replace('return 1;', 'return 10;'))
+        plan = self.plan([[dict(file='b.h')], [dict(file='a.cpp')]])
+        with open(plan[1]['message'], 'a') as f:
+            f.write('w' * 73 + '\n')
+        with self.assertRaises(ValueError) as stopped:
+            commits.run_plan(self.repo.path, plan, [], os.path.join(self.dir, 'export'), log=lambda line: None)
+        self.assertIn('2.txt: line 4 has 73 characters', str(stopped.exception))
+        self.assertEqual(git(self.repo.path, 'diff', '--cached', '--name-only'), '')
+        self.assertFalse(os.path.exists(self.log))
 
     def test_unwritable_export_folder_stops_the_plan(self):
         locked = os.path.join(self.dir, 'locked')

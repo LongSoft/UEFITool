@@ -28,9 +28,12 @@ qmake on PATH, and Homebrew's qt@5. The fuzz build uses CC and CXX, Homebrew's L
   itemdiff WORKDIR [--show N] [--against B]   compare the old and new trees of a work dir's changed images
                                            by item (kind, name, base, offset, size) instead of by path, so
                                            items an insertion renumbers don't count as changed
-  review  FOLDER [--show N]                of the differences in a check's work dir or a folder of compare, only
+  review  FOLDER [--show N] [--marks]      of the differences in a check's work dir or a folder of compare, only
                                            the images where an item or message went away without a
-                                           counterpart, or a message or parse status is new
+                                           counterpart, or a message or parse status is new; --marks counts
+                                           the coverage marks that changed instead, old and new, by item kind
+  unrecorded [--sets S,S]                  the hashes and signatures whose result an item's info shows without
+                                           an integrity record of what they cover
   record  --set SET --backends B,B [--from-work DIR | NAMES... | --all]   record baselines (changed and new
                                            images, or all of a new backend's)
   ctest   [--only plain,qt,san] [--full]   run the CTest suites, leaving out the corpus tests the last check
@@ -497,27 +500,26 @@ def info_findings(work, results):
     return [line for _, line in sorted(found.items())]
 
 
-def baselines_holding(set_name, names, pattern):
-    """Those of the named images of a set whose qt baseline has a line the pattern matches"""
-    folder = os.path.join(SETS[set_name][0], 'snapshots', 'qt')
+def baselines_holding(set_name, names, pattern, backends=('qt',)):
+    """Those of the named images of a set with a line the pattern matches in a baseline of one of the backends"""
     rx, out = re.compile(pattern, re.M), []
     for n in names:
-        path = os.path.join(folder, n + '.snap.gz')
-        if os.path.exists(path) and rx.search(snapread.read(path)):
+        paths = [os.path.join(SETS[set_name][0], 'snapshots', b, n + '.snap.gz') for b in backends]
+        if any(os.path.exists(path) and rx.search(snapread.read(path)) for path in paths):
             out.append(n)
     return out
 
 
-def chosen_names(sets, names, regex, holds=None):
-    """The images of each set that a check is narrowed to, by name or by pattern, and by what their baselines
-    hold; a set without one is left out"""
+def chosen_names(sets, names, regex, holds=None, backends=('qt',)):
+    """The images of each set that a check is narrowed to, by name or by pattern, and by what their baselines of
+    these backends hold; a set without one is left out"""
     wanted, out = set(names or ()), {}
     for set_name in sets.split(','):
         found = [os.path.basename(i) for i in set_images(set_name)]
         if names or regex:
             found = [n for n in found if n in wanted or (regex and re.search(regex, n))]
         if holds:
-            found = baselines_holding(set_name, found, holds)
+            found = baselines_holding(set_name, found, holds, backends)
         if found:
             out[set_name] = found
     missing = wanted - set(n for found in out.values() for n in found)
@@ -529,7 +531,11 @@ def chosen_names(sets, names, regex, holds=None):
 
 
 def cmd_check(a):
-    chosen = chosen_names(a.sets, a.names, a.filter, a.holds) if a.names or a.filter or a.holds else None
+    chosen = None
+    if a.names or a.filter or a.holds:
+        # An item that only the brute-force search finds stands in the baselines of that mode alone
+        ran = {run_backend(s, b) for s, b in check_pairs(a.sets, a.backends)}
+        chosen = chosen_names(a.sets, a.names, a.filter, a.holds, sorted(filter(full_snapshots, ran)))
     pairs = check_pairs(','.join(s for s in a.sets.split(',') if chosen is None or s in chosen), a.backends)
     left_out = sorted(set('%s %s' % p for p in check_pairs(a.sets)) - set('%s %s' % p for p in pairs))
     require_current([run_backend(s, b) for s, b in pairs], a.as_built)
@@ -666,7 +672,8 @@ def cmd_compare(a):
     old, new = snapshot_tool_at(a.ref, a.jobs), os.path.join(BUILDS, 'plain', 'uefitool_snapshot')
     images = [i for i in set_images(a.set) if not a.filter or re.search(a.filter, os.path.basename(i))]
     if getattr(a, 'holds', None):
-        holding = set(baselines_holding(a.set, [os.path.basename(i) for i in images], a.holds))
+        backends = ['qt'] + (['bruteforce-nonqt'] if 'brute' in a.modes.split(',') else [])
+        holding = set(baselines_holding(a.set, [os.path.basename(i) for i in images], a.holds, backends))
         images = [i for i in images if os.path.basename(i) in holding]
     rules, differs = parse_rules(a.expect), False
     for mode in a.modes.split(','):
@@ -1106,6 +1113,8 @@ def cmd_kinds(a):
 def cmd_review(a):
     """Names the images a change took something from, or gave a new message or parse status: what is left to read
     of thousands of differences once everything that only moved or was added is out of the way"""
+    if a.marks:
+        return review_marks(a)
     folder = os.path.join(a.folder, 'diffs')
     folder = folder if os.path.isdir(folder) else a.folder
     names = sorted(f[:-5] for f in os.listdir(folder) if f.endswith('.diff'))
@@ -1116,6 +1125,38 @@ def cmd_review(a):
         for mark, counts in zip('-+', sides):
             for key, count in sorted(counts.items(), key=lambda kv: (-kv[1], kv[0]))[:a.show]:
                 print('%-50s %s %s%s' % (name[:50], mark, key[:120], ' x%d' % count if count > 1 else ''))
+
+
+def review_marks(a):
+    """The items that got another coverage mark, by kind, old and new mark: a change to what hashes cover turns
+    marks of items that no message names"""
+    _, names, gold_dir, _ = compared(a.folder.rstrip('/'))
+    if gold_dir is None:
+        sys.exit('--marks reads snapshots, which a compare folder lacks')
+    counts, images = collections.Counter(), collections.Counter()
+    for n in names:
+        found = snapread.changed_marks(load_snapshot(os.path.join(gold_dir, n + '.snap')),
+                                       load_snapshot(os.path.join(a.folder, 'new', n + '.snap')))
+        counts.update(found)
+        images.update(found.keys())
+    for key, count in sorted(counts.items(), key=lambda kv: (-kv[1], kv[0])):
+        print('%7d in %5d images  %-40s %s => %s' % ((count, images[key]) + key))
+    print('%d changed images, %d items with another mark' % (len(names), sum(counts.values())))
+
+
+def cmd_unrecorded(a):
+    """Hashes and signatures whose result the info shows without a record of what they cover: their items show no
+    mark, and nothing counts as protected by them"""
+    paths = baseline_files(a.sets, a.backend)
+    counts, images, example = collections.Counter(), collections.Counter(), {}
+    for path, found in zip(paths, snapread.scan(paths, snapread._unrecorded_one, (), a.jobs)):
+        counts.update(found)
+        images.update(found.keys())
+        for key in found:
+            example.setdefault(key, os.path.basename(path)[:-8])
+    for key, count in sorted(counts.items()):
+        print('%7d in %5d images  %s | %s: %s, such as %s' % ((count, images[key]) + key + (example[key],)))
+    print('%d snapshots, %d kinds of results without a record' % (len(paths), len(counts)))
 
 
 def cmd_parents(a):
@@ -1179,7 +1220,7 @@ def baseline_files(sets, backend='qt'):
     out = []
     for s in sets.split(','):
         d = os.path.join(SETS[s][0], 'snapshots', backend)
-        out += [os.path.join(d, f) for f in sorted(os.listdir(d)) if f.endswith('.snap.gz')]
+        out += [os.path.join(d, f) for f in sorted(os.listdir(d)) if f.endswith('.snap.gz') and f[0] != '.']
     return out
 
 
@@ -1580,10 +1621,23 @@ def cmd_ctest(a):
         sys.exit(1)
 
 
+def failed_tests(output):
+    """Each failed test of doctest's output once, with the place of its first failure"""
+    found, name = {}, None
+    for line in output.splitlines():
+        case = re.match(r'TEST CASE:\s+(.*)', line)
+        error = re.match(r'(\S+):(\d+): (?:FATAL )?ERROR:', line)
+        if case:
+            name = case.group(1)
+        elif error and name not in found:
+            found[name] = '%s (%s:%s)' % (name, os.path.basename(error.group(1)), error.group(2))
+    return list(found.values())
+
+
 def cmd_unit(a):
     """Builds the unit test binary of each build and runs it: seconds, where the suites take many minutes, so a
     new test is run right after it is written"""
-    good = True
+    good, failed = True, []
     for kind in a.only.split(','):
         bdir = os.path.join(BUILDS, kind)
         jobs = os.cpu_count() or 4
@@ -1604,6 +1658,10 @@ def cmd_unit(a):
         if r.returncode:
             print(r.stdout[-3000:])
             good = False
+            failed += ['%-6s %s' % (kind, test) for test in failed_tests(r.stdout)]
+    # Last, as whoever reads only the end of the output has to see them
+    for line in failed[:20]:
+        print('failed: ' + line)
     if not good:
         sys.exit(1)
 
@@ -2218,7 +2276,8 @@ def main():
     s.add_argument('--quick', action='store_true', help='take only the quick set of the corpus (distill)')
     s.add_argument('--names', nargs='+', metavar='NAME', help='only these images, of whatever set')
     s.add_argument('--filter', metavar='REGEX', help='only the images whose names match')
-    s.add_argument('--holds', metavar='REGEX', help='only the images whose qt baseline has a line like this')
+    s.add_argument('--holds', metavar='REGEX',
+                   help='only the images with such a line in a baseline of these backends')
     s.add_argument('--strict', action='store_true', help='fail when any image changed, is new or failed')
     s.add_argument('--again', action='store_true', help=again_help)
     s.add_argument('--as-built', action='store_true', help='also with a build of other sources')
@@ -2230,7 +2289,8 @@ def main():
     s.add_argument('--modes', default='normal,brute,find', help='parse modes: normal, brute, find')
     s.add_argument('--expect', action='append', default=[], metavar="'REGEX=>REPLACEMENT'")
     s.add_argument('--set', default='corpus', choices=sorted(SETS)); s.add_argument('--filter')
-    s.add_argument('--holds', metavar='REGEX', help='only the images whose qt baseline has a line REGEX matches')
+    s.add_argument('--holds', metavar='REGEX',
+                   help='only the images with a line REGEX matches in a baseline of these modes')
     s.add_argument('--again', action='store_true', help=again_help)
     s.add_argument('--work', default=os.path.join(BUILDS, 'check-work'))
     s.add_argument('--jobs', type=int, default=os.cpu_count()); s.add_argument('--show', type=int, default=10)
@@ -2267,6 +2327,9 @@ def main():
     s = sub.add_parser('kinds'); s.add_argument('workdir'); s.add_argument('--show', type=int, default=60)
     s.add_argument('--against', choices=sorted(BACKENDS))
     s = sub.add_parser('review'); s.add_argument('folder'); s.add_argument('--show', type=int, default=6)
+    s.add_argument('--marks', action='store_true', help='coverage marks that changed, by kind of item')
+    s = sub.add_parser('unrecorded'); s.add_argument('--sets', default='corpus')
+    s.add_argument('--backend', default='qt'); s.add_argument('--jobs', type=int, default=os.cpu_count())
     s = sub.add_parser('parents'); s.add_argument('workdir')
     s.add_argument('type', nargs='?', metavar='TYPE_REGEX')
     s.add_argument('--offsets', action='store_true', help='count by the offset in the parent too')

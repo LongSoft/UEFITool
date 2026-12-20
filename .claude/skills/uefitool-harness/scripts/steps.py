@@ -12,7 +12,8 @@ import time
 
 import commits
 
-MESSAGE_WIDTH = 72
+# A variant that runs this many times as long as the unbroken code, and at least these seconds, never ends
+ENDLESS_FACTOR, ENDLESS_SECONDS = 5, 10
 TEST_BUILDS = 'plain,qt,qt5,san,lebytes'
 LANDING_BUILDS = 'plain,qt,san,qt5,lebytes,gui-qt5,root,meson'
 
@@ -54,17 +55,6 @@ def run_steps(steps, log=None, keep_going=False):
     return good
 
 
-def message_faults(text):
-    """What keeps a commit message from being used: lines too wide, no title, or no empty line below it"""
-    lines = text.rstrip('\n').split('\n')
-    faults = ['line %d has %d characters' % (n, len(l)) for n, l in enumerate(lines, 1) if len(l) > MESSAGE_WIDTH]
-    if not lines[0].strip():
-        faults.append('no title')
-    if len(lines) > 1 and lines[1].strip():
-        faults.append('no empty line below the title')
-    return faults
-
-
 def changed_files(repo):
     """Every path the working tree changes, adds or removes, both names of a renamed file included"""
     out = commits.git(repo, 'status', '--porcelain', '-z', '--untracked-files=all').decode('utf-8', 'replace')
@@ -97,7 +87,7 @@ def stage(repo, chosen):
 
 def commit(repo, harness, message, files, move=False):
     """One finished change as one commit: format, lint, the builds and their unit tests come first"""
-    faults = message_faults(commits.read_text(message))
+    faults = commits.message_faults(commits.read_text(message))
     if faults:
         raise Stopped('the message: ' + ', '.join(faults))
     everything = changed_files(repo)
@@ -152,6 +142,8 @@ def land(repo, harness, base, ref, log_path, wasm=True, expect=(), again=False):
     """Everything a branch has to pass before it lands. It moves no branch. A run after a fix or a review leaves
     out the steps that passed before on the same sources"""
     print(commits.git(repo, 'log', '-1', '--format=%h %s').decode().strip())
+    if not ref:
+        print('left out: the comparison in UEFIFind\'s mode, as no --compare names a commit')
     if commits.git(repo, 'status', '--porcelain').strip():
         raise Stopped('the working tree has changes, so the result would not be about the commit')
     reading, outputs, suites = landing_steps(harness, base, ref, expect, again)
@@ -181,26 +173,29 @@ def parse_variants(texts):
 
 def mutate(repo, build, path, variants, tests, jobs, run=subprocess.run):
     """Breaks the code in one place at a time and runs the unit tests: a variant no test notices is missed.
-    The file gets its own content back whatever happens"""
+    One whose tests don't end is stopped, and counts as noticed: it would take all memory there is. The file gets
+    its own content back whatever happens"""
     target = os.path.join(repo, path)
     original, missed = commits.read_text(target), []
 
-    def output_of(cmd):
-        result = run(cmd, stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
+    def output_of(cmd, limit=None):
+        result = run(cmd, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, timeout=limit)
         return result.returncode, result.stdout.decode('utf-8', 'replace')
 
     def build_tests():
         return output_of(['cmake', '--build', build, '--target', 'uefitool_unit_tests', '-j', str(jobs)])[0]
 
-    def run_tests():
-        return output_of([os.path.join(build, 'uefitool_unit_tests')] + (['-tc=' + tests] if tests else []))
+    def run_tests(limit=None):
+        return output_of([os.path.join(build, 'uefitool_unit_tests')] + (['-tc=' + tests] if tests else []), limit)
 
     for old, _ in variants:
         if original.count(old) != 1:
             raise Stopped('%d places in %s read: %s' % (original.count(old), path, old))
     if build_tests():
         raise Stopped('the unit tests don\'t build')
+    started = time.time()
     failed, text = run_tests()
+    limit = max(ENDLESS_SECONDS, ENDLESS_FACTOR * (time.time() - started))
     if failed:
         raise Stopped('the tests fail before anything is broken')
     if re.search(r'test cases:\s+0 ', text):
@@ -214,8 +209,11 @@ def mutate(repo, build, path, variants, tests, jobs, run=subprocess.run):
                 print('doesn\'t build  ' + label)
                 missed.append(label)
                 continue
-            noticed = run_tests()[0]
-            print('%-14s %s' % ('noticed' if noticed else 'MISSED', label), flush=True)
+            try:
+                noticed = 'noticed' if run_tests(limit)[0] else ''
+            except subprocess.TimeoutExpired:
+                noticed = 'endless'
+            print('%-14s %s' % (noticed or 'MISSED', label), flush=True)
             if not noticed:
                 missed.append(label)
     finally:

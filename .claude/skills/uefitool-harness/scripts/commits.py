@@ -20,6 +20,7 @@ import lint
 HUNK_HEAD = re.compile(r'^@@ -(\d+)(?:,(\d+))? \+(\d+)(?:,(\d+))? @@ ?(.*)$')
 NO_NEWLINE = '\\ No newline at end of file'
 ENCODING = dict(encoding='utf-8', errors='surrogateescape')  # keeps any byte as it is
+MESSAGE_WIDTH = 72
 
 
 def git(repo, *args, data=None, check=True):
@@ -124,6 +125,11 @@ def stage(repo, path, numbers=(), func=None, text=None, not_text=None, count=Non
         return 1, 1
     if not git(repo, 'ls-files', '--', path).strip():
         git(repo, 'add', '--', path)  # a new file goes in whole
+        return 1, 1
+    if git(repo, 'diff', '--numstat', '--', path).startswith(b'-\t-\t'):
+        if numbers or func or text or not_text:
+            raise ValueError('%s: not a text, so it has no hunks to choose' % path)
+        git(repo, 'add', '--', path)  # a picture, say
         return 1, 1
     hunks = file_hunks(repo, path)
     chosen = select(hunks, numbers, func, text, not_text)
@@ -273,6 +279,17 @@ def commit_command(message):
     return (shlex.split(cmd) if cmd else ['git', 'commit', '-q', '-F']) + [message]
 
 
+def message_faults(text):
+    """What keeps a commit message from being used: lines too wide, no title, or no empty line below it"""
+    lines = text.rstrip('\n').split('\n')
+    faults = ['line %d has %d characters' % (n, len(l)) for n, l in enumerate(lines, 1) if len(l) > MESSAGE_WIDTH]
+    if not lines[0].strip():
+        faults.append('no title')
+    if len(lines) > 1 and lines[1].strip():
+        faults.append('no empty line below the title')
+    return faults
+
+
 def load_plan(path):
     """A plan is JSON: {"commits": [{"message": FILE, "stage": [STEP...], "compile": [SOURCE...]}]}, where a
     step is {"file": PATH} with optional "numbers", "func", "text", "not_text", "count", "from" (a file whose
@@ -305,7 +322,8 @@ def check_plan(commits):
 
 
 def check_files(repo, commits):
-    """Refuses a plan whose steps name files that aren't there, before anything is staged. A file to delete
+    """Refuses a plan whose steps name files that aren't there, or whose messages can't be used, before anything is
+    staged. A file to delete
     must be in the index; a step with "from" may name a file the working tree doesn't hold yet."""
     missing = []
     for number, c in enumerate(commits, 1):
@@ -323,6 +341,10 @@ def check_files(repo, commits):
                 missing.append('%s (commit %d%s)' % (s['file'], number, hint))
     if missing:
         raise ValueError('the plan names files that are not there: ' + ', '.join(missing))
+    for c in commits:
+        faults = message_faults(read_text(c['message']))
+        if faults:
+            raise ValueError('%s: %s' % (c['message'], ', '.join(faults)))
 
 
 def check_writable(path):

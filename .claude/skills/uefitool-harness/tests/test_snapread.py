@@ -221,6 +221,34 @@ class ItemDiff(unittest.TestCase):
         self.assertEqual([i['path'] for i in changed], ['0.0'])
 
 
+class Marks(unittest.TestCase):
+    def test_changed_marks_are_counted_by_what_they_were_and_are(self):
+        new = SNAPSHOT.replace('coverage=full:not-verified', 'coverage=full:valid')
+        new = new.replace('offset=78h base=78h fixed=0 compressed=0',
+                          'offset=78h base=78h fixed=0 compressed=0 coverage=partial:valid')
+        self.assertEqual(snapread.changed_marks(SNAPSHOT, new),
+                         {('Volume/FFSv2', 'full:not-verified', 'full:valid'): 1,
+                          ('File/PEI module', '-', 'partial:valid'): 1})
+        self.assertEqual(snapread.changed_marks(SNAPSHOT, SNAPSHOT), {})
+
+    def test_an_item_that_moved_to_another_path_keeps_its_mark(self):
+        new = SNAPSHOT.replace('[0.0', '[0.5')
+        self.assertEqual(snapread.changed_marks(SNAPSHOT, new), {})
+
+
+class Unrecorded(unittest.TestCase):
+    def test_a_result_without_a_record_of_its_item_or_one_below_is_named(self):
+        text = SNAPSHOT.replace('  | Revision: 2\n', '  | Body hash: valid\n')
+        self.assertEqual(snapread.unrecorded(snapread.parse(text)), [('Volume/FFSv2', 'Body hash', 'valid')])
+        below = text.replace('  | Machine type: x86\n',
+                             '  record: integrity mechanism=x group=1 result=valid\n  | Machine type: x86\n')
+        self.assertEqual(snapread.unrecorded(snapread.parse(below)), [])
+        # A checksum is no protection, and neither is a text that only speaks of a hash
+        other = SNAPSHOT.replace('  | Revision: 2\n',
+                                 '  | Header checksum: 12h, valid\n  | Hash algorithm: SHA-256\n')
+        self.assertEqual(snapread.unrecorded(snapread.parse(other)), [])
+
+
 class Unpaired(unittest.TestCase):
     """What went away without a counterpart, and which messages are new: the rest of a difference is only moved"""
 

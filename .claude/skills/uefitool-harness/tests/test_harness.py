@@ -181,13 +181,13 @@ class WorkDir(unittest.TestCase):
         self.assertRegex(out, r'- +1  item File/DXE driver')
 
     def test_review_names_what_has_no_counterpart(self):
-        out = run_quietly(harness.cmd_review, argparse.Namespace(folder=self.work, show=20))
+        out = run_quietly(harness.cmd_review, argparse.Namespace(folder=self.work, show=20, marks=False))
         self.assertIn('1 changed images, 1 to look at', out)
         self.assertRegex(out, r'x +- parseVolumeBody: file skipped')
         folder = tempfile.mkdtemp(dir=self.work)
         with open(os.path.join(folder, 'moved.bin.diff'), 'w') as f:
             f.write('-[0.1] Padding / Data | Padding\n+[0.2] Padding / Data | Padding\n')
-        out = run_quietly(harness.cmd_review, argparse.Namespace(folder=folder, show=20))
+        out = run_quietly(harness.cmd_review, argparse.Namespace(folder=folder, show=20, marks=False))
         self.assertEqual(out, '1 changed images, 0 to look at\n')
 
     def test_parents_counts_new_items_by_their_parent(self):
@@ -518,6 +518,28 @@ class Narrowed(unittest.TestCase):
         with self.assertRaises(SystemExit):
             harness.chosen_names('corpus', None, '^a', 'left out')
 
+    def test_a_line_only_the_brute_force_search_shows_chooses_an_image_too(self):
+        self.addCleanup(shutil.rmtree, os.path.join(CORPUS, 'snapshots'))
+        for backend, found in (('qt', ''), ('bruteforce-nonqt', '[0.0.2] File / PEI module | found\n')):
+            folder = os.path.join(CORPUS, 'snapshots', backend)
+            os.makedirs(folder)
+            for name, text in (('a.bin', OLD), ('b.bin', OLD + found)):
+                with gzip.open(os.path.join(folder, name + '.snap.gz'), 'wt') as f:
+                    f.write(text)
+        with self.assertRaises(SystemExit):
+            harness.chosen_names('corpus', None, None, 'PEI module', ['qt'])
+        self.assertEqual(harness.chosen_names('corpus', None, None, 'PEI module', ['qt', 'bruteforce-nonqt']),
+                         {'corpus': ['b.bin']})
+
+    def test_files_that_start_with_a_dot_are_no_baselines(self):
+        folder = os.path.join(CORPUS, 'snapshots', 'qt')
+        os.makedirs(folder)
+        self.addCleanup(shutil.rmtree, os.path.join(CORPUS, 'snapshots'))
+        for name in ('a.bin.snap.gz', '.a.bin.snap.gz', '.cc-writes'):
+            with open(os.path.join(folder, name), 'w'):
+                pass
+        self.assertEqual([os.path.basename(p) for p in harness.baseline_files('corpus')], ['a.bin.snap.gz'])
+
     def test_reach_counts_the_images_holding_each_pattern_per_set(self):
         folder = os.path.join(CORPUS, 'snapshots', 'qt')
         os.makedirs(folder)
@@ -536,6 +558,20 @@ class Narrowed(unittest.TestCase):
         for names, regex in ((['a.bin', 'gone.bin'], None), (None, '^x')):
             with self.assertRaises(SystemExit):
                 harness.chosen_names('corpus,crafted', names, regex)
+
+
+class FailedTests(unittest.TestCase):
+    OUTPUT = ('=====\n../tests/a_tests.cpp:10:\nTEST SUITE: Files\nTEST CASE:  A file is read\n\n'
+              '../tests/a_tests.cpp:12: ERROR: CHECK( 1 == 2 ) is NOT correct!\n\n'
+              '../tests/a_tests.cpp:14: ERROR: CHECK( 1 == 3 ) is NOT correct!\n\n=====\n'
+              '../tests/b_tests.cpp:20:\nTEST CASE:  A store is read\n  With a key\n\n'
+              '../tests/b_tests.cpp:22: ERROR: test case THREW exception: no\n\n=====\n'
+              '[doctest] test cases: 9 | 7 passed | 2 failed | 0 skipped\n')
+
+    def test_each_failed_test_is_named_once_with_its_first_line(self):
+        self.assertEqual(harness.failed_tests(self.OUTPUT),
+                         ['A file is read (a_tests.cpp:12)', 'A store is read (b_tests.cpp:22)'])
+        self.assertEqual(harness.failed_tests('[doctest] test cases: 9 | 9 passed\n'), [])
 
 
 class BuildStamps(unittest.TestCase):

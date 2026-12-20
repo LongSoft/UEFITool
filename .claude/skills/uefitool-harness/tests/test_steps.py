@@ -164,7 +164,7 @@ class Commit(Repository):
 
 
 class Land(Repository):
-    def land(self, failing=None, again=False):
+    def land(self, failing=None, again=False, ref='HEAD'):
         calls, self.commands = [], []
 
         def step(harness, *args):
@@ -174,7 +174,7 @@ class Land(Repository):
         saved, steps.harness_step = steps.harness_step, step
         try:
             with contextlib.redirect_stdout(io.StringIO()) as out:
-                steps.land(self.repo, 'harness.py', 'HEAD', 'HEAD', os.path.join(self.folder, 'land.log'),
+                steps.land(self.repo, 'harness.py', 'HEAD', ref, os.path.join(self.folder, 'land.log'),
                            again=again)
         finally:
             steps.harness_step = saved
@@ -212,6 +212,13 @@ class Land(Repository):
         self.assertEqual(told, {'compare', 'check', 'ctest'})
         self.land()
         self.assertFalse([args for args in self.commands if '--again' in args])
+
+    def test_a_landing_without_a_comparison_says_so(self):
+        self.land()
+        self.assertNotIn('left out', self.out)
+        self.land(ref=None)
+        self.assertNotIn('compare', self.calls)
+        self.assertIn('left out: the comparison in UEFIFind\'s mode, as no --compare names a commit', self.out)
 
     def test_a_failed_build_or_a_changed_tree_ends_it(self):
         with self.assertRaises(steps.Stopped):
@@ -258,6 +265,22 @@ class Mutate(Repository):
         with self.assertRaises(steps.Stopped) as stopped:
             self.mutate('limit = 5=>limit = 6')
         self.assertIn('before anything is broken', str(stopped.exception))
+
+    def test_a_variant_that_never_ends_is_stopped_and_counts_as_noticed(self):
+        # A loop that no longer moves on takes all memory there is before anybody looks
+        self.write('common/one.cpp', 'int one = 1;\nint limit = 5;\n')
+        run, limits = self.run_tool, []
+
+        def endless(cmd, **kw):
+            limits.append(kw.get('timeout'))
+            if cmd[0] != 'cmake' and 'endless' in self.read('common/one.cpp'):
+                raise subprocess.TimeoutExpired(cmd, kw['timeout'])
+            return run(cmd, **kw)
+        self.run_tool = endless
+        missed, out = self.mutate('limit = 5=>endless', 'limit = 5=>limit = 6')
+        self.assertEqual(missed, ['limit = 5 => limit = 6'])
+        self.assertIn('endless', out)
+        self.assertGreaterEqual(min(l for l in limits if l), 10)
 
     def test_a_place_must_be_there_once(self):
         for variant in ('absent=>x', 'n=>m', 'no arrow'):

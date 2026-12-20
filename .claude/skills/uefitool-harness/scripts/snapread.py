@@ -194,6 +194,51 @@ def unpaired(diff):
     return dict(removed - added), {k: n for k, n in news.items() if ':' in k.split(' | ')[0] or k[:6] == 'parse='}
 
 
+def changed_marks(old_text, new_text):
+    """How many items got another coverage mark, by (kind, old mark, new mark), '-' for none. Items are matched by
+    kind, name and place, so one that only moved to another path keeps its mark"""
+    marks = {}
+    for item in parse(old_text):
+        marks.setdefault(item_key(item), []).append(item['coverage'] or '-')
+    changed = collections.Counter()
+    for item in parse(new_text):
+        before = marks.get(item_key(item))
+        if not before:
+            continue
+        old, new = before.pop(0), item['coverage'] or '-'
+        if old != new:
+            changed[kind(item), old, new] += 1
+    return dict(changed)
+
+
+# A line of the info that says whether a hash or signature is right
+RESULT_LINE = re.compile(r'\s*([^:]*(?:[Hh]ash|[Ss]ignature|[Dd]igest|HMAC|SHA)[^:]*): '
+                         r'(valid|invalid|not verified)\b')
+
+
+def unrecorded(items):
+    """(kind, label, result) of the hashes and signatures whose result an item's info shows, while no integrity
+    record of the item or of one below it says which bytes they cover. Items in unpacked data can't have records"""
+    recorded = set()
+    for item in items:
+        path = item['path'] if any(r.startswith('integrity ') for r in item['records']) else ''
+        while path:
+            recorded.add(path)
+            path = path.rpartition('.')[0]
+    found = []
+    for item in items:
+        if item['path'] in recorded or item['base'] is None:
+            continue
+        results = [RESULT_LINE.match(line) for line in item['info']]
+        found += [(kind(item), m.group(1).strip(), m.group(2)) for m in results if m]
+    return found
+
+
+def _unrecorded_one(job):
+    return collections.Counter((k, re.sub(r'[0-9]+', 'N', label), result)
+                               for k, label, result in unrecorded(parse(read(job[0]))))
+
+
 def line_kind(line):
     """What a snapshot line is, for counting the lines a change adds or removes: an item line by its type, a
     message by its function and its text with numbers, hex values and GUIDs taken out, an info line by its key"""
