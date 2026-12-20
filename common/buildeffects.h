@@ -25,8 +25,8 @@ WITHOUT WARRANTIES OR REPRESENTATIONS OF ANY KIND, EITHER EXPRESS OR IMPLIED.
 // What a change to an image does apart from changing the bytes it was made for
 namespace BuildEffectKinds {
 enum : UINT8 {
-    BreaksHash = 1,   // A hash or signature that was right covers bytes that changed, or its stored value did
-    MayBreakHash = 2, // One that can't be verified does, or it can't be told whether one does
+    BreaksHash = 1,   // A hash or signature that was right covers a change, is wrong now or isn't found
+    MayBreakHash = 2, // The same for one that couldn't be verified, or one that can't be any more
     RecoveryPath = 3, // An item on a recovery path changed
     NewMessage = 4,   // The parser warns about something, or finds an error, that wasn't there
     OtherTree = 5     // The parser finds other items than those that were there
@@ -36,6 +36,7 @@ enum : UINT8 {
 struct BuildEffect {
     UINT8 kind;
     UModelIndex index; // In the tree from before the change, for a new message in the one from after it
+    UINT32 group;      // Of the integrity records of the hash, 0 for an effect on none
     UString text;
 };
 

@@ -32,6 +32,9 @@ ByteRanges joined(ByteRanges ranges);
 // Whether an entry of a table of ranges is used. The others are blank or have no size
 bool isUsedRange(const UINT32 base, const UINT32 size);
 
+// Whether the parser left out records of an item that has too many of them. They can be hashes of any bytes
+bool hasDroppedRecords(const TreeModel* model, const UModelIndex & index);
+
 // The ranges one item lists, which follow each other, from the first of them on
 std::vector<PROTECTED_RANGE> rangesOfOneItem(const std::vector<PROTECTED_RANGE> & ranges, const size_t first);
 

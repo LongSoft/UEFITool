@@ -150,20 +150,6 @@ ReplaceResult FfsBuilder::replace(const UModelIndex & root, const std::vector<It
     return result;
 }
 
-// Whether the parser left out records of an item that has too many of them. They can be hashes of any bytes
-static bool hasDroppedRecords(const TreeModel* model, const UModelIndex & index)
-{
-    const std::vector<ItemRecord> pins = model->records(index, RecordKinds::Pin);
-    for (size_t i = 0; i < pins.size(); i++) {
-        PIN_RECORD pinRecord = { };
-        if (ByteReader(pins[i].data).read(0, pinRecord)
-            && pinRecord.reason == PinReasons::NotUnderstood
-            && pinRecord.detail == NotUnderstoodCauses::RecordsDropped)
-            return true;
-    }
-    return false;
-}
-
 // A hash that is wrong already protects nothing, while one that can't be checked may well be right. A change to
 // the bytes of a signature makes it as invalid as one to the bytes it covers
 void FfsBuilder::collectProtectedBytes(const UModelIndex & index)

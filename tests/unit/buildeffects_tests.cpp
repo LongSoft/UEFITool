@@ -167,70 +167,193 @@ TEST_CASE("A hash that names no range may break with any change")
     REQUIRE(found.size() == 1);
     CHECK(found[0].kind == BuildEffectKinds::MayBreakHash);
     CHECK(found[0].text == UString("Boot Guard OBB hash doesn't say what it covers"));
+    CHECK(image.changedAt(std::vector<UINT32>()).empty());
 }
 
-TEST_CASE("A change to the bytes of a signature breaks it as one to the bytes it covers")
+static std::vector<BuildEffect> effects(const PlainImage & before, const PlainImage & after)
 {
-    PlainImage image;
-    image.addHash(IntegrityResults::Valid, 0x00, 0x08, 3, IntegrityMechanisms::AcmSignature);
-    SIGNATURE_BLOCK_RECORD blockRecord = { };
-    blockRecord.offset = 0x10;
-    blockRecord.size = 4;
-    blockRecord.group = 3;
-    REQUIRE(image.model.addRecord(image.item, blockRecord));
-    blockRecord.offset = 0x18;
-    blockRecord.group = 4; // Of no hash
-    REQUIRE(image.model.addRecord(image.item, blockRecord));
-    REQUIRE(image.changedAt(0x13).size() == 1);
-    CHECK(image.changedAt(0x13)[0].kind == BuildEffectKinds::BreaksHash);
-    CHECK(image.changedAt(0x18).empty());
+    const ParsedImage imageBefore = { before.bytes, before.model, before.messages };
+    const ParsedImage imageAfter = { after.bytes, after.model, after.messages };
+    return effectsOf(imageBefore, imageAfter);
+}
+
+TEST_CASE("A change to the bytes of a signature breaks it unless the parser still finds it right")
+{
+    // Some formats have room next to the signature, which belongs to its bytes as well
+    const struct {
+        UINT8 before;
+        UINT8 after;
+        UINT32 offset;
+        UINT8 kind;
+        const char* text;
+    } cases[] = {
+        { IntegrityResults::Valid, IntegrityResults::Valid, 0x13, 0, NULL },
+        { IntegrityResults::Valid, IntegrityResults::Invalid, 0x13, BuildEffectKinds::BreaksHash,
+          "ACM signature is wrong now" },
+        { IntegrityResults::Invalid, IntegrityResults::Invalid, 0x13, 0, NULL },
+        { IntegrityResults::NotVerified, IntegrityResults::NotVerified, 0x13, BuildEffectKinds::MayBreakHash,
+          "ACM signature itself changed at 13h" },
+        { IntegrityResults::NotVerified, IntegrityResults::NotVerified, 0x14, 0, NULL },
+        // In the bytes of a signature that has no record
+        { IntegrityResults::NotVerified, IntegrityResults::NotVerified, 0x18, 0, NULL },
+    };
+    for (size_t i = 0; i < sizeof(cases) / sizeof(cases[0]); i++) {
+        CAPTURE(i);
+        PlainImage images[2];
+        for (int j = 0; j < 2; j++) {
+            const UINT8 result = j == 0 ? cases[i].before : cases[i].after;
+            images[j].addHash(result, 0x00, 0x08, 3, IntegrityMechanisms::AcmSignature);
+            SIGNATURE_BLOCK_RECORD blockRecord = { };
+            blockRecord.offset = 0x10;
+            blockRecord.size = 4;
+            blockRecord.group = 3;
+            REQUIRE(images[j].model.addRecord(images[j].item, blockRecord));
+            blockRecord.offset = 0x18;
+            blockRecord.group = 4;
+            REQUIRE(images[j].model.addRecord(images[j].item, blockRecord));
+        }
+        images[1].bytes[(int)cases[i].offset] = 'X';
+        const std::vector<BuildEffect> found = effects(images[0], images[1]);
+        if (!cases[i].text) {
+            CHECK(found.empty());
+            continue;
+        }
+        REQUIRE(found.size() == 1);
+        CHECK(found[0].kind == cases[i].kind);
+        CHECK(found[0].group == 3);
+        CHECK(found[0].text == UString(cases[i].text));
+    }
 }
 
 TEST_CASE("A hash breaks when its stored value changes, which the parser finds out")
 {
-    // Two hashes over the same bytes, which don't change. The results are those after the change
+    const UINT8 valid = IntegrityResults::Valid;
+    const UINT8 invalid = IntegrityResults::Invalid;
+    const UINT8 unverified = IntegrityResults::NotVerified;
+    const UINT8 none = 0xFF;
+    const UINT8 breaks = BuildEffectKinds::BreaksHash;
+    const UINT8 mayBreak = BuildEffectKinds::MayBreakHash;
+    const char* const wrong = "Dell protected range hash is wrong now";
+    const char* const unclear = "Dell protected range hash can't be verified any more";
+    const char* const gone = "Dell protected range hash isn't found any more";
+    // The results of two hashes over the same bytes, which don't change, and what is said about each
     const struct {
-        UINT8 first;
-        UINT8 second;
-        UINT8 secondMechanism;
-        size_t broken;
+        UINT8 before[2];
+        UINT8 after[2];
+        UINT8 kinds[2];
+        const char* texts[2];
     } cases[] = {
-        { IntegrityResults::Valid, IntegrityResults::Valid, IntegrityMechanisms::DellRanges, 0 },
-        { IntegrityResults::Valid, IntegrityResults::Invalid, IntegrityMechanisms::DellRanges, 1 },
-        { IntegrityResults::Invalid, IntegrityResults::Invalid, IntegrityMechanisms::DellRanges, 2 },
-        // What can't be verified now may still be right, and another hash isn't the one that was there
-        { IntegrityResults::NotVerified, IntegrityResults::Valid, IntegrityMechanisms::DellRanges, 0 },
-        { IntegrityResults::Valid, IntegrityResults::Invalid, IntegrityMechanisms::Phoenix, 0 },
+        { { valid, valid }, { valid, valid }, { 0, 0 }, { NULL, NULL } },
+        { { valid, valid }, { valid, invalid }, { 0, breaks }, { NULL, wrong } },
+        { { valid, valid }, { invalid, valid }, { 0, breaks }, { NULL, wrong } },
+        { { valid, valid }, { invalid, invalid }, { breaks, breaks }, { wrong, wrong } },
+        { { valid, valid }, { unverified, valid }, { 0, mayBreak }, { NULL, unclear } },
+        { { valid, valid }, { valid, none }, { 0, breaks }, { NULL, gone } },
+        { { valid, valid }, { none, none }, { breaks, breaks }, { gone, gone } },
+        // One that was wrong can't break, and it isn't known whether one was right that couldn't be verified
+        { { invalid, invalid }, { none, invalid }, { 0, 0 }, { NULL, NULL } },
+        { { valid, invalid }, { invalid, invalid }, { breaks, 0 }, { wrong, NULL } },
+        { { valid, unverified }, { valid, valid }, { 0, 0 }, { NULL, NULL } },
+        { { valid, unverified }, { valid, unverified }, { 0, 0 }, { NULL, NULL } },
+        { { valid, unverified }, { valid, invalid }, { 0, mayBreak }, { NULL, wrong } },
+        { { valid, unverified }, { valid, none }, { 0, mayBreak }, { NULL, gone } },
     };
     for (size_t i = 0; i < sizeof(cases) / sizeof(cases[0]); i++) {
         CAPTURE(i);
         PlainImage before;
-        before.addHash(IntegrityResults::Valid, 0, 0x10, 1);
-        before.addHash(IntegrityResults::Valid, 0, 0x10, 2);
         PlainImage after;
-        after.addHash(cases[i].first, 0, 0x10, 5);
-        after.addHash(cases[i].second, 0, 0x10, 6, cases[i].secondMechanism);
-        const ParsedImage parsedBefore = { before.bytes, before.model, before.messages };
-        const ParsedImage parsedAfter = { after.bytes, after.model, after.messages };
-        const std::vector<BuildEffect> found = effectsOf(parsedBefore, parsedAfter);
-        REQUIRE(found.size() == cases[i].broken);
-        for (size_t j = 0; j < found.size(); j++) {
-            CHECK(found[j].kind == BuildEffectKinds::BreaksHash);
-            CHECK(found[j].index == before.item);
-            CHECK(found[j].text == UString("Dell protected range hash isn't right any more"));
+        for (UINT32 j = 0; j < 2; j++) {
+            before.addHash(cases[i].before[j], 0, 0x10, 1 + j);
+            if (cases[i].after[j] != none)
+                after.addHash(cases[i].after[j], 0, 0x10, 5 + j);
         }
-        // One that covers the change is told once
-        UByteArray changed = after.bytes;
-        changed[5] = 'X';
-        const ParsedImage changedAfter = { changed, after.model, after.messages };
-        CHECK(effectsOf(parsedBefore, changedAfter).size() == 2);
+        const std::vector<BuildEffect> found = effects(before, after);
+        size_t next = 0;
+        for (UINT32 j = 0; j < 2; j++) {
+            if (!cases[i].texts[j])
+                continue;
+            REQUIRE(next < found.size());
+            CHECK(found[next].kind == cases[i].kinds[j]);
+            CHECK(found[next].index == before.item);
+            CHECK(found[next].group == 1 + j);
+            CHECK(found[next].text == UString(cases[i].texts[j]));
+            next++;
+        }
+        CHECK(found.size() == next);
     }
+}
+
+TEST_CASE("A hash of the same bytes is another one with another mechanism, algorithm, item or range")
+{
     PlainImage before;
     before.addHash(IntegrityResults::Valid, 0, 0x10);
-    const PlainImage after;
-    const ParsedImage parsedBefore = { before.bytes, before.model, before.messages };
-    const ParsedImage parsedAfter = { after.bytes, after.model, after.messages };
-    CHECK(effectsOf(parsedBefore, parsedAfter).empty());
+    INTEGRITY_RECORD same = { };
+    same.size = 0x10;
+    same.group = 1;
+    same.mechanism = IntegrityMechanisms::DellRanges;
+    same.result = IntegrityResults::Valid;
+    for (int i = 0; i < 6; i++) {
+        CAPTURE(i);
+        INTEGRITY_RECORD integrityRecord = same;
+        PlainImage after;
+        UModelIndex holder = after.item;
+        if (i == 1)
+            integrityRecord.mechanism = IntegrityMechanisms::Phoenix;
+        else if (i == 2)
+            integrityRecord.algorithm = 0x0B;
+        else if (i == 3)
+            holder = after.root;
+        else if (i == 4)
+            integrityRecord.offset = 1;
+        else if (i == 5)
+            integrityRecord.size = 0x11;
+        REQUIRE(after.model.addRecord(holder, integrityRecord));
+        const std::vector<BuildEffect> found = effects(before, after);
+        if (i == 0) {
+            CHECK(found.empty());
+        }
+        else {
+            REQUIRE(found.size() == 1);
+            CHECK(found[0].text == UString("Dell protected range hash isn't found any more"));
+        }
+        // One that covers a change is told once
+        after.bytes[5] = 'X';
+        const std::vector<BuildEffect> foundOver = effects(before, after);
+        REQUIRE(foundOver.size() == 1);
+        CHECK(foundOver[0].text == UString("Dell protected range hash covers the change at 5h"));
+        CHECK(foundOver[0].group == 1);
+    }
+}
+
+TEST_CASE("A hash is gone with the item that holds it")
+{
+    PlainImage before;
+    before.addHash(IntegrityResults::Valid, 0, 0x10);
+    TreeModel modelAfter;
+    (void)modelAfter.addItem(0, Types::Image, Subtypes::UefiImage, UString("image"), UString(), UString(),
+                             UByteArray(), before.bytes, UByteArray(), Fixed);
+    const ParsedImage imageBefore = { before.bytes, before.model, before.messages };
+    const ParsedImage imageAfter = { before.bytes, modelAfter, before.messages };
+    const std::vector<BuildEffect> found = effectsOf(imageBefore, imageAfter);
+    REQUIRE(found.size() == 2);
+    CHECK(found[0].kind == BuildEffectKinds::BreaksHash);
+    CHECK(found[0].index == before.item);
+    CHECK(found[1].kind == BuildEffectKinds::OtherTree);
+}
+
+TEST_CASE("Any change may break the hashes that were left out of an item with too many of them")
+{
+    PlainImage image;
+    PIN_RECORD pinRecord = { };
+    pinRecord.reason = PinReasons::NotUnderstood;
+    pinRecord.detail = NotUnderstoodCauses::RecordsDropped;
+    REQUIRE(image.model.addRecord(image.item, pinRecord));
+    const std::vector<BuildEffect> found = image.changedAt(0x3F);
+    REQUIRE(found.size() == 1);
+    CHECK(found[0].kind == BuildEffectKinds::MayBreakHash);
+    CHECK(found[0].index == image.item);
+    CHECK(found[0].text == UString("Hashes left out of the list, as there are too many, can cover the change"));
+    CHECK(effects(image, image).empty());
 }
 
 TEST_CASE("A change to an item on a recovery path is named with each of its reasons")

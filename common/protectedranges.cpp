@@ -41,6 +41,19 @@ bool isUsedRange(const UINT32 base, const UINT32 size)
     return base != UINT32_MAX && size != 0 && size != UINT32_MAX;
 }
 
+bool hasDroppedRecords(const TreeModel* model, const UModelIndex & index)
+{
+    const std::vector<ItemRecord> pins = model->records(index, RecordKinds::Pin);
+    for (size_t i = 0; i < pins.size(); i++) {
+        PIN_RECORD pinRecord = { };
+        if (ByteReader(pins[i].data).read(0, pinRecord)
+            && pinRecord.reason == PinReasons::NotUnderstood
+            && pinRecord.detail == NotUnderstoodCauses::RecordsDropped)
+            return true;
+    }
+    return false;
+}
+
 std::vector<PROTECTED_RANGE> rangesOfOneItem(const std::vector<PROTECTED_RANGE> & ranges, const size_t first)
 {
     std::vector<PROTECTED_RANGE> found;

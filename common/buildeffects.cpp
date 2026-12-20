@@ -24,13 +24,21 @@ WITHOUT WARRANTIES OR REPRESENTATIONS OF ANY KIND, EITHER EXPRESS OR IMPLIED.
 
 namespace {
 
-// What one hash or signature covers, and its own bytes
+// A hash or signature with the item that holds it
 struct HashFacts {
+    UModelIndex holder;
+    UINT32 group;
     UINT8 mechanism;
+    UINT16 algorithm;
     UINT8 result;
     bool namesNoRange;
-    ByteRanges ranges;
+    ByteRanges covered;
+    ByteRanges own; // The bytes of a signature itself
 };
+
+// What tells a hash from the others in either image: the place of its item, what it is, and the bytes it covers
+typedef std::pair<std::pair<UINT32, bool>, std::pair<std::pair<UINT8, UINT16>, ByteRanges>> HashIdentity;
+typedef std::map<HashIdentity, std::vector<HashFacts>> HashesByIdentity;
 
 // A message by its number and the place of its item, as the text can quote values that changed
 typedef std::pair<UINT32, std::pair<bool, UINT32>> MessagePlace;
@@ -51,9 +59,11 @@ private:
     const std::pair<UINT64, UINT64>* changeIn(const UINT64 start, const UINT64 end) const;
     const std::pair<UINT64, UINT64>* changeIn(const ByteRanges & ranges) const;
     const std::pair<UINT64, UINT64>* changeInItem(const UModelIndex & index) const;
-    void addEffect(const UINT8 kind, const UModelIndex & index, const UString & text);
-    void findHashesOverChanges(const UModelIndex & index);
-    void compareHashes(const UModelIndex & oldItem, const UModelIndex & newItem);
+    void addEffect(const UINT8 kind, const UModelIndex & index, const UString & text, const UINT32 group = 0);
+    bool findHashOverChange(const HashFacts & hash);
+    void findDroppedHashes(const UModelIndex & index);
+    void compareHash(const HashFacts & hash, const HashFacts* hashNow);
+    void compareHashes();
     void compareRecoveryPaths(const UModelIndex & index);
     void compareMessages();
     void compareItems(const UModelIndex & oldParent, const UModelIndex & newParent);
@@ -86,9 +96,9 @@ EffectFinder::EffectFinder(const ParsedImage & imageBefore, const ParsedImage & 
       after(imageAfter)
 { }
 
-void EffectFinder::addEffect(const UINT8 kind, const UModelIndex & index, const UString & text)
+void EffectFinder::addEffect(const UINT8 kind, const UModelIndex & index, const UString & text, const UINT32 group)
 {
-    const BuildEffect effect = { kind, index, text };
+    const BuildEffect effect = { kind, index, group, text };
     effects.push_back(effect);
 }
 
@@ -144,79 +154,151 @@ const std::pair<UINT64, UINT64>* EffectFinder::changeInItem(const UModelIndex & 
     return changeIn(ranges);
 }
 
-// The hashes and signatures of an item by their groups. The bytes of a signature itself belong to what it covers,
-// as a change to them breaks it all the same
-static std::map<UINT32, HashFacts> hashesOf(const TreeModel & model, const UModelIndex & index)
+// Adds the hashes and signatures of an item and of those in it, in the order of the tree
+static void collectHashes(const TreeModel & model, const UModelIndex & index, std::vector<HashFacts> & hashes)
 {
-    std::map<UINT32, HashFacts> hashes;
+    std::map<UINT32, HashFacts> groups;
     const std::vector<ItemRecord> records = model.records(index, RecordKinds::Integrity);
     for (size_t i = 0; i < records.size(); i++) {
         INTEGRITY_RECORD integrityRecord = { };
         if (!ByteReader(records[i].data).read(0, integrityRecord))
             continue;
-        HashFacts & hash = hashes[integrityRecord.group];
+        HashFacts & hash = groups[integrityRecord.group];
+        hash.holder = index;
+        hash.group = integrityRecord.group;
         hash.mechanism = integrityRecord.mechanism;
+        hash.algorithm = integrityRecord.algorithm;
         hash.result = integrityRecord.result;
         hash.namesNoRange = hash.namesNoRange || integrityRecord.size == 0;
         const UINT64 start = integrityRecord.offset;
-        hash.ranges.push_back(std::make_pair(start, start + integrityRecord.size));
+        hash.covered.push_back(std::make_pair(start, start + integrityRecord.size));
     }
     const std::vector<ItemRecord> blocks = model.records(index, RecordKinds::SignatureBlock);
     for (size_t i = 0; i < blocks.size(); i++) {
         SIGNATURE_BLOCK_RECORD blockRecord = { };
         if (!ByteReader(blocks[i].data).read(0, blockRecord))
             continue;
-        const std::map<UINT32, HashFacts>::iterator hash = hashes.find(blockRecord.group);
+        const std::map<UINT32, HashFacts>::iterator hash = groups.find(blockRecord.group);
         const UINT64 start = blockRecord.offset;
-        if (hash != hashes.end())
-            hash->second.ranges.push_back(std::make_pair(start, start + blockRecord.size));
+        if (hash != groups.end())
+            hash->second.own.push_back(std::make_pair(start, start + blockRecord.size));
     }
-    return hashes;
+    for (std::map<UINT32, HashFacts>::const_iterator it = groups.begin(); it != groups.end(); ++it)
+        hashes.push_back(it->second);
+    for (int i = 0; i < model.rowCount(index); i++)
+        collectHashes(model, model.index(i, 0, index), hashes);
 }
 
-void EffectFinder::findHashesOverChanges(const UModelIndex & index)
+// How much is known for a hash, the most for one that is right
+static int rankOf(const HashFacts & hash)
 {
-    const std::map<UINT32, HashFacts> hashes = hashesOf(before.model, index);
-    for (std::map<UINT32, HashFacts>::const_iterator it = hashes.begin(); it != hashes.end(); ++it) {
-        const HashFacts & hash = it->second;
-        // One that was wrong already can't break
-        if (hash.result == IntegrityResults::Invalid)
-            continue;
-        const UString name = integrityMechanismToUString(hash.mechanism);
-        if (const std::pair<UINT64, UINT64>* const change = changeIn(hash.ranges)) {
-            UINT8 kind = BuildEffectKinds::BreaksHash;
-            if (hash.result != IntegrityResults::Valid)
-                kind = BuildEffectKinds::MayBreakHash;
-            addEffect(kind, index,
-                      name + usprintf(" covers the change at %llXh", (unsigned long long)change->first));
-        }
-        else if (hash.namesNoRange) {
-            addEffect(BuildEffectKinds::MayBreakHash, index, name + UString(" doesn't say what it covers"));
-        }
+    switch (hash.result) {
+        case IntegrityResults::Valid:       return 2;
+        case IntegrityResults::NotVerified: return 1;
+        default:                            return 0;
     }
+}
+
+static bool isBetterKnown(const HashFacts & left, const HashFacts & right)
+{
+    return rankOf(left) > rankOf(right);
+}
+
+// The hashes of one identity go from the best known to the wrong ones, to pair them with those of the other image
+static HashesByIdentity byIdentity(const TreeModel & model, const std::vector<HashFacts> & hashes)
+{
+    HashesByIdentity found;
+    for (size_t i = 0; i < hashes.size(); i++) {
+        const HashFacts & hash = hashes[i];
+        const std::pair<UINT32, bool> place(model.base(hash.holder), model.inImage(hash.holder));
+        const std::pair<UINT8, UINT16> kind(hash.mechanism, hash.algorithm);
+        found[std::make_pair(place, std::make_pair(kind, hash.covered))].push_back(hash);
+    }
+    for (HashesByIdentity::iterator it = found.begin(); it != found.end(); ++it)
+        std::stable_sort(it->second.begin(), it->second.end(), isBetterKnown);
+    return found;
+}
+
+// Returns whether the change alone tells what becomes of a hash, and adds the effect then. The bytes of a
+// signature can have room next to it, so the parser tells whether a change to them breaks it, unless it can't
+// verify it
+bool EffectFinder::findHashOverChange(const HashFacts & hash)
+{
+    const std::pair<UINT64, UINT64>* const change = changeIn(hash.covered);
+    const std::pair<UINT64, UINT64>* const ownChange = changeIn(hash.own);
+    const UString name = integrityMechanismToUString(hash.mechanism);
+    UINT8 kind = BuildEffectKinds::MayBreakHash;
+    UString text;
+    if (change) {
+        text = usprintf(" covers the change at %llXh", (unsigned long long)change->first);
+        if (hash.result == IntegrityResults::Valid)
+            kind = BuildEffectKinds::BreaksHash;
+    }
+    else if (hash.namesNoRange && !changes.empty())
+        text = UString(" doesn't say what it covers");
+    else if (ownChange && hash.result == IntegrityResults::NotVerified)
+        text = usprintf(" itself changed at %llXh", (unsigned long long)ownChange->first);
+    else
+        return false;
+    // One that was wrong already can't break
+    if (hash.result != IntegrityResults::Invalid)
+        addEffect(kind, hash.holder, name + text, hash.group);
+    return true;
+}
+
+void EffectFinder::findDroppedHashes(const UModelIndex & index)
+{
+    if (hasDroppedRecords(&before.model, index))
+        addEffect(BuildEffectKinds::MayBreakHash, index,
+                  UString("Hashes left out of the list, as there are too many, can cover the change"));
     for (int i = 0; i < before.model.rowCount(index); i++)
-        findHashesOverChanges(before.model.index(i, 0, index));
+        findDroppedHashes(before.model.index(i, 0, index));
 }
 
-// A hash also breaks when its stored value changes, and only the parser knows where that lies. So this compares
-// what it says about the hashes of both items. Those over a change are known already
-void EffectFinder::compareHashes(const UModelIndex & oldItem, const UModelIndex & newItem)
+// What the parser says about a hash after the change, if it finds it at all
+void EffectFinder::compareHash(const HashFacts & hash, const HashFacts* const hashNow)
 {
-    const std::map<UINT32, HashFacts> oldHashes = hashesOf(before.model, oldItem);
-    const std::map<UINT32, HashFacts> newHashes = hashesOf(after.model, newItem);
-    if (oldHashes.size() != newHashes.size())
+    const bool wasRight = hash.result == IntegrityResults::Valid;
+    const UString name = integrityMechanismToUString(hash.mechanism);
+    if (hash.result == IntegrityResults::Invalid || (hashNow && rankOf(*hashNow) >= rankOf(hash)))
         return;
-    std::map<UINT32, HashFacts>::const_iterator next = newHashes.begin();
-    for (std::map<UINT32, HashFacts>::const_iterator it = oldHashes.begin(); it != oldHashes.end(); ++it) {
-        const HashFacts & hash = it->second;
-        const HashFacts & hashNow = next->second;
-        ++next;
-        if (hash.mechanism == hashNow.mechanism
-            && hash.result == IntegrityResults::Valid
-            && hashNow.result == IntegrityResults::Invalid
-            && !changeIn(hash.ranges))
-            addEffect(BuildEffectKinds::BreaksHash, oldItem,
-                      integrityMechanismToUString(hash.mechanism) + UString(" isn't right any more"));
+    if (hashNow && hashNow->result == IntegrityResults::NotVerified) {
+        addEffect(BuildEffectKinds::MayBreakHash, hash.holder, name + UString(" can't be verified any more"),
+                  hash.group);
+        return;
+    }
+    UINT8 kind = BuildEffectKinds::BreaksHash;
+    if (!wasRight)
+        kind = BuildEffectKinds::MayBreakHash;
+    UString text(" isn't found any more");
+    if (hashNow)
+        text = UString(" is wrong now");
+    addEffect(kind, hash.holder, name + text, hash.group);
+}
+
+// A hash also breaks when its stored value changes, and only the parser knows where that lies. Some formats have
+// no record of a hash that is wrong, so one that is gone is broken too. Those over a change are told as that
+void EffectFinder::compareHashes()
+{
+    std::vector<HashFacts> oldHashes;
+    std::vector<HashFacts> newHashes;
+    collectHashes(before.model, before.model.index(0, 0), oldHashes);
+    collectHashes(after.model, after.model.index(0, 0), newHashes);
+    std::vector<HashFacts> hashes;
+    for (size_t i = 0; i < oldHashes.size(); i++) {
+        if (!findHashOverChange(oldHashes[i]))
+            hashes.push_back(oldHashes[i]);
+    }
+    const HashesByIdentity known = byIdentity(before.model, hashes);
+    const HashesByIdentity found = byIdentity(after.model, newHashes);
+    for (HashesByIdentity::const_iterator it = known.begin(); it != known.end(); ++it) {
+        const HashesByIdentity::const_iterator same = found.find(it->first);
+        for (size_t i = 0; i < it->second.size(); i++) {
+            const HashFacts* hashNow = NULL;
+            if (same != found.end() && i < same->second.size())
+                hashNow = &same->second[i];
+            compareHash(it->second[i], hashNow);
+        }
     }
 }
 
@@ -287,7 +369,6 @@ void EffectFinder::compareItems(const UModelIndex & oldParent, const UModelIndex
         if (newOffset <= oldOffset)
             newRow++;
         if (oldOffset == newOffset && isSameKind(before.model, oldItem, after.model, newItem)) {
-            compareHashes(oldItem, newItem);
             compareItems(oldItem, newItem);
             continue;
         }
@@ -309,7 +390,9 @@ std::vector<BuildEffect> EffectFinder::find()
 {
     const UModelIndex root = before.model.index(0, 0);
     findChanges();
-    findHashesOverChanges(root);
+    compareHashes();
+    if (!changes.empty())
+        findDroppedHashes(root);
     compareRecoveryPaths(root);
     compareMessages();
     compareItems(UModelIndex(), UModelIndex());
