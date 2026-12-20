@@ -275,8 +275,9 @@ TEST_CASE("A BIOS binary the processor starts in is shown only where it ends in 
         CHECK(ParserInvariants(&wrongModel).verify(wrong).empty());
     }
 
+    // coreboot's jump comes first, with a distance of 32 bits back, of which the processor reads 16
     const std::string jumps[] = { std::string("\x90\x90\xE9\x13\xFD", 5), std::string("\x0F\x09\xE9\x13\xFD", 5),
-                                  std::string("\xEA\xD0\xFF\x00\xF0", 5) };
+                                  std::string("\xEA\xD0\xFF\x00\xF0", 5), std::string("\xE9\x13\xFD\xFF\xFF", 5) };
     for (size_t i = 0; i < sizeof(jumps) / sizeof(jumps[0]); i++) {
         CAPTURE(i);
         const UByteArray right = toBytes(amdImageWithBiosBinary(jumps[i] + std::string(11, '\0')));
