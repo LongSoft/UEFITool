@@ -148,31 +148,6 @@ enum BruteForceMessage {
 };
 }
 
-// The image builder, not used yet
-namespace BuilderMessages {
-enum BuilderMessage {
-    CapsuleItemsNotSupported = MessageFormats::Builder + 1,
-    CapsuleSubtypeUnexpected = MessageFormats::Builder + 2,
-    CapsuleImageFailed = MessageFormats::Builder + 3,
-    CapsuleTypeUnexpected = MessageFormats::Builder + 4,
-    CapsuleTooBig = MessageFormats::Builder + 5,
-    CapsuleTooSmall = MessageFormats::Builder + 6,
-    CapsuleActionUnexpected = MessageFormats::Builder + 7,
-    RegionFailed = MessageFormats::Builder + 8,
-    RegionTypeUnknown = MessageFormats::Builder + 9,
-    IntelImageTooBig = MessageFormats::Builder + 10,
-    IntelImageTooSmall = MessageFormats::Builder + 11,
-    IntelImageActionUnexpected = MessageFormats::Builder + 12,
-    RawAreaTypeUnexpected = MessageFormats::Builder + 13,
-    RawAreaItemFailed = MessageFormats::Builder + 14,
-    RawAreaTooBig = MessageFormats::Builder + 15,
-    RawAreaTooSmall = MessageFormats::Builder + 16,
-    RawAreaActionUnexpected = MessageFormats::Builder + 17,
-    PaddingActionUnexpected = MessageFormats::Builder + 18,
-    NonUefiDataActionUnexpected = MessageFormats::Builder + 19,
-};
-}
-
 // Ranges of the flash with stored hashes
 namespace ProtectedRangeMessages {
 enum ProtectedRangeMessage {

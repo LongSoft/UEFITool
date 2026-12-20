@@ -1,4 +1,4 @@
-/* fssbuilder.cpp
+/* ffsbuilder.cpp
 
  Copyright (c) 2015, Nikolaj Schlej. All rights reserved.
  This program and the accompanying materials
@@ -12,450 +12,295 @@
  */
 #include "ffsbuilder.h"
 
-#include "formats/amd/amd_psp_directory.h"
-#include "formats/uefi/uefi_pe.h"
-#include "messages.h"
+#include <algorithm>
+
+#include "builderfields.h"
+#include "bytereader.h"
+#include "formats/uefi/uefi_file.h"
+#include "formats/uefi/uefi_volume.h"
+#include "records.h"
+#include "types.h"
 #include "utility.h"
 
-#include <cstring>
+// Files are aligned to 8 bytes in their volume, and sections to 4 bytes in what holds them
+static const UINT32 FILE_ALIGNMENT = 8;
+static const UINT32 SECTION_ALIGNMENT = 4;
 
-USTATUS FfsBuilder::erase(const UModelIndex & index, UByteArray & erased)
+// The offset of the first byte that differs between two pieces of data of the same size, or that size
+static UINT32 firstDifference(const UByteArray & left, const UByteArray & right)
 {
-    // Sanity check
-    if (!index.isValid())
-        return U_INVALID_PARAMETER;
-
-    // Try to get emptyByte value from the item's record
-    UINT8 emptyByte = 0xFF;
-    VOLUME_RECORD volumeRecord;
-    FILE_RECORD fileRecord;
-    if (model->type(index) == Types::Volume && model->record(index, volumeRecord)) {
-        emptyByte = volumeRecord.emptyByte;
-    }
-    else if (model->type(index) == Types::File && model->record(index, fileRecord)) {
-        emptyByte = fileRecord.emptyByte;
-    }
-
-    erased = UByteArray(model->fullSize(index), emptyByte);
-
-    return U_SUCCESS;
+    const UINT32 size = (UINT32)left.size();
+    const char* const leftBytes = left.constData();
+    return (UINT32)(std::mismatch(leftBytes, leftBytes + size, right.constData()).first - leftBytes);
 }
 
-USTATUS FfsBuilder::build(const UModelIndex & root, UByteArray & image)
+FfsBuilder::FfsBuilder(const TreeModel* treeModel) : model(treeModel), buildCounts() { }
+
+USTATUS FfsBuilder::rebuildAll(const UModelIndex & root, UByteArray & image)
 {
-    // Sanity check
+    logEntries.clear();
+    buildCounts = BuildCounts();
+    splitData.clear();
+    image.clear();
     if (!root.isValid())
         return U_INVALID_PARAMETER;
-
-    if (model->type(root) == Types::Capsule) {
-        return buildCapsule(root, image);
-    }
-    else if (model->type(root) == Types::Image) {
-        if (model->subtype(root) == Subtypes::IntelImage) {
-            return buildIntelImage(root, image);
-        }
-        else if (model->subtype(root) == Subtypes::UefiImage) {
-            return buildRawArea(root, image);
-        }
-    }
-
-    return U_NOT_IMPLEMENTED;
-}
-
-USTATUS FfsBuilder::buildCapsule(const UModelIndex & index, UByteArray & capsule)
-{
-    // Sanity check
-    if (!index.isValid())
-        return U_INVALID_PARAMETER;
-
-    // No action
-    if (model->action(index) == Actions::NoAction) {
-        // Use original item data
-        capsule = model->full(index);
-        return U_SUCCESS;
-    }
-
-    // Rebuild or Replace
-    else if (model->action(index) == Actions::Rebuild || model->action(index) == Actions::Replace) {
-        if (model->rowCount(index)) {
-            // Clear the supplied UByteArray
-            capsule.clear();
-
-            // Right now there is only one capsule image element supported
-            if (model->rowCount(index) != 1) {
-                msgError(
-                    BuilderMessages::CapsuleItemsNotSupported,
-                    usprintf("Building of capsules with %d items is not yet supported", model->rowCount(index)),
-                    index);
-                return U_NOT_IMPLEMENTED;
-            }
-
-            // Build image
-            UModelIndex imageIndex = index.model()->index(0, 0, index);
-            UByteArray imageData;
-
-            // Check image type
-            if (model->type(imageIndex) == Types::Image) {
-                USTATUS result = U_SUCCESS;
-                if (model->subtype(imageIndex) == Subtypes::IntelImage) {
-                    result = buildIntelImage(imageIndex, imageData);
-                }
-                else if (model->subtype(imageIndex) == Subtypes::UefiImage) {
-                    result = buildRawArea(imageIndex, imageData);
-                }
-                else {
-                    msgError(BuilderMessages::CapsuleSubtypeUnexpected,
-                             UString("Unexpected item subtype ")
-                                 + itemSubtypeToUString(model->type(imageIndex), model->subtype(imageIndex)),
-                             imageIndex);
-                    return U_UNKNOWN_ITEM_TYPE;
-                }
-
-                // Check build result
-                if (result) {
-                    msgError(BuilderMessages::CapsuleImageFailed,
-                             UString("Building of ")
-                                 + model->name(imageIndex)
-                                 + UString(" failed with error ")
-                                 + errorCodeToUString(result),
-                             imageIndex);
-                    return result;
-                }
-                else
-                    capsule += imageData;
-            }
-            else {
-                msgError(BuilderMessages::CapsuleTypeUnexpected,
-                         UString("Unexpected item type ") + itemTypeToUString(model->type(imageIndex)),
-                         imageIndex);
-                return U_UNKNOWN_ITEM_TYPE;
-            }
-
-            // Check size of reconstructed capsule body, it must remain the same
-            UINT32 newSize = (UINT32)capsule.size();
-            UINT32 oldSize = model->bodySize(index);
-            if (newSize > oldSize) {
-                msgError(BuilderMessages::CapsuleTooBig,
-                         usprintf("New capsule size %Xh (%u) is bigger than the original %Xh (%u)", newSize,
-                                  newSize, oldSize, oldSize),
-                         index);
-                return U_INVALID_CAPSULE;
-            }
-            else if (newSize < oldSize) {
-                msgError(BuilderMessages::CapsuleTooSmall,
-                         usprintf("New capsule size %Xh (%u) is smaller than the original %Xh (%u)", newSize,
-                                  newSize, oldSize, oldSize),
-                         index);
-                return U_INVALID_CAPSULE;
-            }
-        }
-        else
-            capsule = model->body(index);
-
-        // Build successful, append header and tail
-        capsule = model->header(index) + capsule + model->tail(index);
-        return U_SUCCESS;
-    }
-
-    msgError(BuilderMessages::CapsuleActionUnexpected,
-             UString("Unexpected action " + actionTypeToUString(model->action(index))), index);
-    return U_NOT_IMPLEMENTED;
-}
-
-USTATUS FfsBuilder::buildIntelImage(const UModelIndex & index, UByteArray & intelImage)
-{
-    // Sanity check
-    if (!index.isValid())
-        return U_SUCCESS;
-
-    // No action
-    if (model->action(index) == Actions::NoAction) {
-        intelImage = model->full(index);
-        return U_SUCCESS;
-    }
-    // Remove
-    else if (model->action(index) == Actions::Remove) {
-        intelImage.clear();
-        return U_SUCCESS;
-    }
-    // Rebuild
-    else if (model->action(index) == Actions::Rebuild) {
-        // First child will always be descriptor for this type of image, and it's read only for now
-        intelImage = model->full(index.model()->index(0, 0, index));
-
-        // Process other regions
-        for (int i = 1; i < model->rowCount(index); i++) {
-            UModelIndex currentRegion = index.model()->index(i, 0, index);
-
-            // Skip regions with Remove action
-            if (model->action(currentRegion) == Actions::Remove)
-                continue;
-
-            // Check item type to be either region or padding
-            UINT8 type = model->type(currentRegion);
-            if (type == Types::Padding) {
-                // Add padding as is
-                intelImage += model->full(currentRegion);
-                continue;
-            }
-
-            // Check region subtype
-            USTATUS result;
-            UByteArray region;
-            UINT8 regionType = model->subtype(currentRegion);
-            switch (regionType) {
-                case Subtypes::BiosRegion:
-                case Subtypes::PdrRegion:
-                    result = buildRawArea(currentRegion, region);
-                    if (result) {
-                        msgError(BuilderMessages::RegionFailed,
-                                 UString("Building of region ")
-                                     + regionTypeToUString(regionType)
-                                     + UString(" failed with error ")
-                                     + errorCodeToUString(result),
-                                 currentRegion);
-                        return result;
-                    }
-                    break;
-                case Subtypes::MeRegion:
-                case Subtypes::GbeRegion:
-                case Subtypes::DevExp1Region:
-                case Subtypes::Bios2Region:
-                case Subtypes::MicrocodeRegion:
-                case Subtypes::EcRegion:
-                case Subtypes::DevExp2Region:
-                case Subtypes::IeRegion:
-                case Subtypes::Tgbe1Region:
-                case Subtypes::Tgbe2Region:
-                case Subtypes::Reserved1Region:
-                case Subtypes::Reserved2Region:
-                case Subtypes::PttRegion:
-                case Subtypes::OsseRegion:
-                case Subtypes::PaddingRegion:
-                case Subtypes::EseRegion:
-                case Subtypes::ImdRegion:
-                    // Add region as is
-                    region = model->header(currentRegion) + model->body(currentRegion);
-                    break;
-                default:
-                    msgError(BuilderMessages::RegionTypeUnknown, UString("Unknown region type"), currentRegion);
-                    return U_UNKNOWN_ITEM_TYPE;
-            }
-
-            // Append the resulting region
-            intelImage += region;
-        }
-
-        // Check size of new image, it must be same as old one
-        UINT32 newSize = (UINT32)intelImage.size();
-        UINT32 oldSize = model->bodySize(index);
-        if (newSize > oldSize) {
-            msgError(BuilderMessages::IntelImageTooBig,
-                     usprintf("New image size %Xh (%u) is bigger than the original %Xh (%u)", newSize, newSize,
-                              oldSize, oldSize),
-                     index);
-            return U_INVALID_IMAGE;
-        }
-        else if (newSize < oldSize) {
-            msgError(BuilderMessages::IntelImageTooSmall,
-                     usprintf("New image size %Xh (%u) is smaller than the original %Xh (%u)", newSize, newSize,
-                              oldSize, oldSize),
-                     index);
-            return U_INVALID_IMAGE;
-        }
-
-        // Build successful, append header and tail
-        intelImage = model->header(index) + intelImage + model->tail(index);
-        return U_SUCCESS;
-    }
-
-    msgError(BuilderMessages::IntelImageActionUnexpected,
-             UString("Unexpected action " + actionTypeToUString(model->action(index))), index);
-    return U_NOT_IMPLEMENTED;
-}
-
-USTATUS FfsBuilder::buildRawArea(const UModelIndex & index, UByteArray & rawArea)
-{
-    // Sanity check
-    if (!index.isValid())
-        return U_INVALID_PARAMETER;
-
-    // No action required
-    if (model->action(index) == Actions::NoAction) {
-        rawArea = model->full(index);
-        return U_SUCCESS;
-    }
-    // Remove
-    else if (model->action(index) == Actions::Remove) {
-        rawArea.clear();
-        return U_SUCCESS;
-    }
-    // Rebuild or Replace
-    else if (model->action(index) == Actions::Rebuild || model->action(index) == Actions::Replace) {
-        // Rebuild if there is at least 1 child
-        if (model->rowCount(index)) {
-            // Clear the supplied UByteArray
-            rawArea.clear();
-
-            // Build children
-            for (int i = 0; i < model->rowCount(index); i++) {
-                USTATUS result = U_SUCCESS;
-                UModelIndex currentChild = index.model()->index(i, 0, index);
-                UByteArray currentData;
-
-                // Check child type
-                if (model->type(currentChild) == Types::Volume) {
-                    result = buildVolume(currentChild, currentData);
-                }
-                else if (model->type(currentChild) == Types::Padding) {
-                    result = buildPadding(currentChild, currentData);
-                }
-                else {
-                    msgError(BuilderMessages::RawAreaTypeUnexpected,
-                             UString("Unexpected item type ") + itemTypeToUString(model->type(currentChild)),
-                             currentChild);
-                    return U_UNKNOWN_ITEM_TYPE;
-                }
-                // Check build result
-                if (result) {
-                    msgError(BuilderMessages::RawAreaItemFailed,
-                             UString("Building of ")
-                                 + model->name(currentChild)
-                                 + UString(" failed with error ")
-                                 + errorCodeToUString(result),
-                             currentChild);
-                    return result;
-                }
-                // Append current data
-                rawArea += currentData;
-            }
-
-            // Check size of new raw area, it must be same as original one
-            UINT32 newSize = (UINT32)rawArea.size();
-            UINT32 oldSize = model->bodySize(index);
-            if (newSize > oldSize) {
-                msgError(BuilderMessages::RawAreaTooBig,
-                         usprintf("New area size %Xh (%u) is bigger than the original %Xh (%u)", newSize, newSize,
-                                  oldSize, oldSize),
-                         index);
-                return U_INVALID_RAW_AREA;
-            }
-            else if (newSize < oldSize) {
-                msgError(BuilderMessages::RawAreaTooSmall,
-                         usprintf("New area size %Xh (%u) is smaller than the original %Xh (%u)", newSize, newSize,
-                                  oldSize, oldSize),
-                         index);
-                return U_INVALID_RAW_AREA;
-            }
-        }
-        // No need to rebuild a raw area with no children
-        else {
-            rawArea = model->body(index);
-        }
-
-        // Build successful, add header if needed
-        rawArea = model->header(index) + rawArea + model->tail(index);
-        return U_SUCCESS;
-    }
-
-    msgError(BuilderMessages::RawAreaActionUnexpected,
-             UString("Unexpected action " + actionTypeToUString(model->action(index))), index);
-    return U_NOT_IMPLEMENTED;
-}
-
-USTATUS FfsBuilder::buildPadding(const UModelIndex & index, UByteArray & padding)
-{
-    // Sanity check
-    if (!index.isValid())
-        return U_INVALID_PARAMETER;
-
-    // No action required
-    if (model->action(index) == Actions::NoAction) {
-        padding = model->full(index);
-        return U_SUCCESS;
-    }
-    // Remove
-    else if (model->action(index) == Actions::Remove) {
-        padding.clear();
-        return U_SUCCESS;
-    }
-    // Erase
-    else if (model->action(index) == Actions::Erase) {
-        return erase(index, padding);
-    }
-
-    msgError(BuilderMessages::PaddingActionUnexpected,
-             UString("Unexpected action " + actionTypeToUString(model->action(index))), index);
-    return U_NOT_IMPLEMENTED;
-}
-
-USTATUS FfsBuilder::buildNonUefiData(const UModelIndex & index, UByteArray & data)
-{
-    // Sanity check
-    if (!index.isValid())
-        return U_INVALID_PARAMETER;
-
-    // No action required
-    if (model->action(index) == Actions::NoAction) {
-        data = model->full(index);
-        return U_SUCCESS;
-    }
-    // Remove
-    else if (model->action(index) == Actions::Remove) {
-        data.clear();
-        return U_SUCCESS;
-    }
-    // Erase
-    else if (model->action(index) == Actions::Erase) {
-        return erase(index, data);
-    }
-
-    msgError(BuilderMessages::NonUefiDataActionUnexpected,
-             UString("Unexpected action " + actionTypeToUString(model->action(index))), index);
-    return U_NOT_IMPLEMENTED;
-}
-
-USTATUS FfsBuilder::buildFreeSpace(const UModelIndex & index, UByteArray & freeSpace)
-{
-    // Sanity check
-    if (!index.isValid())
-        return U_INVALID_PARAMETER;
-
-    // No actions possible for free space
-    freeSpace = model->full(index);
+    buildSplitItems(root);
+    image = buildItem(root).bytes;
     return U_SUCCESS;
 }
 
-USTATUS FfsBuilder::buildVolume(const UModelIndex & index, UByteArray & volume)
+void FfsBuilder::addLogEntry(const UModelIndex & index, const UINT8 result, const UString & text,
+                             const std::vector<UModelIndex> & causes)
 {
-    U_UNUSED_PARAMETER(index);
-    U_UNUSED_PARAMETER(volume);
-
-    return U_NOT_IMPLEMENTED;
+    BuildLogEntry entry;
+    entry.index = index;
+    entry.result = result;
+    entry.text = text;
+    entry.causes = causes;
+    logEntries.push_back(entry);
 }
 
-USTATUS FfsBuilder::buildPadFile(const UModelIndex & index, UByteArray & padFile)
+void FfsBuilder::countItem(const UModelIndex & index, const bool hasItems)
 {
-    U_UNUSED_PARAMETER(index);
-    U_UNUSED_PARAMETER(padFile);
-
-    return U_NOT_IMPLEMENTED;
+    switch (model->type(index)) {
+        case Types::Volume:  buildCounts.volumes += 1; break;
+        case Types::File:    buildCounts.files += 1; break;
+        case Types::Section: buildCounts.sections += 1; break;
+        default:
+            if (hasItems)
+                buildCounts.others += 1;
+    }
 }
 
-USTATUS FfsBuilder::buildFile(const UModelIndex & index, UByteArray & file)
+// The item with the rest of split data can come before the one that has the items of the whole, so split data
+// is built before everything else
+void FfsBuilder::buildSplitItems(const UModelIndex & index)
 {
-    U_UNUSED_PARAMETER(index);
-    U_UNUSED_PARAMETER(file);
-
-    return U_NOT_IMPLEMENTED;
+    for (int i = 0; i < model->rowCount(index); i++) {
+        const UModelIndex child = model->index(i, 0, index);
+        if (model->action(child) != Actions::Remove)
+            buildSplitItems(child);
+    }
+    SPLIT_ITEM_RECORD splitRecord = { };
+    BuiltBytes data;
+    if (model->record(index, splitRecord) && buildItemsIn(index, data))
+        splitData[model->base(index)] = data;
 }
 
-USTATUS FfsBuilder::buildSection(const UModelIndex & index, UByteArray & section)
+FfsBuilder::BuiltBytes FfsBuilder::asIs(const UModelIndex & index) const
 {
-    U_UNUSED_PARAMETER(index);
-    U_UNUSED_PARAMETER(section);
+    BuiltBytes item;
+    item.bytes = model->full(index);
+    return item;
+}
 
-    return U_NOT_IMPLEMENTED;
+// The start of split data, or the rest of it, by the base of the item that has the items of the whole. Both
+// stay as they are when the whole can't be built
+FfsBuilder::BuiltBytes FfsBuilder::buildSplitPart(const UModelIndex & index, const UINT32 itemBase,
+                                                  const bool isRest) const
+{
+    const std::map<UINT32, BuiltBytes>::const_iterator whole = splitData.find(itemBase);
+    if (whole == splitData.end())
+        return asIs(index);
+    const UByteArray & data = whole->second.bytes;
+    const int size = (int)model->bodySize(index);
+    const UByteArray part = isRest ? data.right(size) : data.left(size);
+    BuiltBytes item;
+    item.bytes = model->header(index) + part + model->tail(index);
+    item.changed = whole->second.changed;
+    return item;
+}
+
+// Puts the items in an item one after the other, with the bytes that align them. Returns false when there are
+// none, or when they don't fill the item
+bool FfsBuilder::buildItemsIn(const UModelIndex & index, BuiltBytes & data)
+{
+    data = BuiltBytes();
+    bool hasItems = false;
+    for (int i = 0; i < model->rowCount(index); i++) {
+        const UModelIndex child = model->index(i, 0, index);
+        if (model->action(child) == Actions::Remove)
+            continue;
+        hasItems = true;
+        const BuiltBytes item = buildItem(child);
+        data.bytes += item.bytes;
+        data.bytes += buildAlignmentBytes(child, (UINT32)data.bytes.size());
+        if (!data.changed.isValid())
+            data.changed = item.changed;
+    }
+    if (!hasItems)
+        return false;
+    const UINT32 size = (UINT32)model->wholeBody(index).size();
+    if ((UINT32)data.bytes.size() != size) {
+        addLogEntry(index, BuildResults::Copied,
+                    usprintf("Copied, its items have %Xh bytes of its %Xh", (UINT32)data.bytes.size(), size));
+        return false;
+    }
+    return true;
+}
+
+// The bytes between an item that ends at the position given and the next one. They are calculated anew when they
+// are the ones the format asks for, and kept when they aren't
+UByteArray FfsBuilder::buildAlignmentBytes(const UModelIndex & index, const UINT32 position) const
+{
+    const UByteArray original = model->alignmentBytes(index);
+    const UModelIndex parent = model->parent(index);
+    UINT8 fill = 0;
+    UINT32 alignment = SECTION_ALIGNMENT;
+    if (model->type(index) == Types::File) {
+        VOLUME_RECORD volumeRecord = { };
+        if (!model->record(parent, volumeRecord))
+            return original;
+        fill = volumeRecord.emptyByte;
+        alignment = FILE_ALIGNMENT;
+    }
+    else if (model->type(index) != Types::Section) {
+        return original;
+    }
+    if (original.isEmpty() || !isUniformByte(original, fill))
+        return original;
+    const UINT32 toBoundary = (alignment - position % alignment) % alignment;
+    const UINT32 toEnd = (UINT32)model->wholeBody(parent).size() - position;
+    return UByteArray((size_t)std::min(toBoundary, toEnd), (char)fill);
+}
+
+// The facts of the volume an item is in. An item outside of all volumes is taken as one of version 2, as by the
+// parser, and one in a volume of another format has no version
+VOLUME_RECORD FfsBuilder::volumeAround(const UModelIndex & index) const
+{
+    VOLUME_RECORD volumeRecord = { };
+    const UModelIndex volume = model->findParentOfType(index, Types::Volume);
+    if (model->record(volume, volumeRecord))
+        return volumeRecord;
+    FILE_RECORD fileRecord = { };
+    (void)model->record(index, fileRecord);
+    volumeRecord.emptyByte = fileRecord.emptyByte;
+    volumeRecord.ffsVersion = volume.isValid() ? 0 : FFS_VERSION_2;
+    volumeRecord.revision = 2;
+    return volumeRecord;
+}
+
+bool FfsBuilder::hasValidFileState(const UModelIndex & index) const
+{
+    const UByteArray header = model->header(index);
+    const VOLUME_RECORD volumeRecord = volumeAround(index);
+    EFI_FFS_FILE_HEADER fileHeader;
+    return volumeRecord.ffsVersion == 0
+        || !ByteReader(header).read(0, fileHeader)
+        || isValidFileState(fileHeader.State, volumeRecord.emptyByte);
+}
+
+// The end of the files of a volume from its start on, where its free space begins
+UINT32 FfsBuilder::endOfFiles(const UModelIndex & volume) const
+{
+    for (int i = model->rowCount(volume) - 1; i >= 0; i--) {
+        const UModelIndex child = model->index(i, 0, volume);
+        if (model->type(child) == Types::File)
+            return model->offset(child) + model->fullSize(child) + (UINT32)model->alignmentBytes(child).size();
+    }
+    return model->headerSize(volume);
+}
+
+// What the fields of an item are calculated from. Returns the fields, none for an item of another format
+std::vector<FieldCalculator> FfsBuilder::fieldsOf(const UModelIndex & index, FieldFacts & facts) const
+{
+    const UINT8 type = model->type(index);
+    VOLUME_RECORD volumeRecord = volumeAround(index);
+    const bool isUefiVolume = type == Types::Volume && model->record(index, volumeRecord);
+    facts.headerSize = model->headerSize(index);
+    facts.tailSize = model->tailSize(index);
+    facts.ffsVersion = volumeRecord.ffsVersion;
+    facts.volumeRevision = volumeRecord.revision;
+    if (isUefiVolume) {
+        VOLUME_USED_SPACE_RECORD usedSpaceRecord = { };
+        // A volume has less than the length it states where the data ends early, or where the next volume begins
+        const UByteArray header = model->header(index);
+        EFI_FIRMWARE_VOLUME_HEADER volumeHeader = { };
+        (void)ByteReader(header).read(0, volumeHeader);
+        facts.isCutVolume = volumeHeader.FvLength > model->fullSize(index);
+        facts.hasAppleCrc32 = volumeRecord.hasAppleCrc32 != FALSE;
+        facts.hasUsedSpace = model->record(index, usedSpaceRecord);
+        facts.usedSpace = endOfFiles(index);
+        return volumeFields();
+    }
+    if (type == Types::File && volumeRecord.ffsVersion != 0)
+        return fileFields();
+    if (type == Types::Section)
+        return sectionFields();
+    return std::vector<FieldCalculator>();
+}
+
+// Calculates the fields of an item in their order, each over the ones in front of it, and writes those that
+// differ. A field that was right for the bytes as they were names the item that changed them
+void FfsBuilder::buildFields(const UModelIndex & index, BuiltBytes & item)
+{
+    FieldFacts facts = { };
+    const std::vector<FieldCalculator> fields = fieldsOf(index, facts);
+    UModelIndex cause = item.changed;
+    for (size_t i = 0; i < fields.size(); i++) {
+        DerivedField field = { };
+        if (!fields[i](item.bytes, facts, field))
+            continue;
+        const UINT64 stored = storedValue(item.bytes, field);
+        if (stored == field.value) {
+            buildCounts.same += 1;
+            continue;
+        }
+        writeField(item.bytes, field);
+        buildCounts.changed += 1;
+        DerivedField original = { };
+        std::vector<UModelIndex> causes;
+        if (fields[i](model->full(index), facts, original) && original.value == stored)
+            causes.push_back(cause);
+        addLogEntry(index, BuildResults::Changed,
+                    usprintf("%s: %0*llXh, was %0*llXh", field.name, field.digits, (unsigned long long)field.value,
+                             field.digits, (unsigned long long)stored),
+                    causes);
+        if (!cause.isValid())
+            cause = index;
+    }
+    item.changed = cause;
+}
+
+FfsBuilder::BuiltBytes FfsBuilder::buildItem(const UModelIndex & index)
+{
+    SPLIT_ITEM_RECORD splitRecord = { };
+    if (model->record(index, splitRecord)) {
+        countItem(index, true);
+        return buildSplitPart(index, model->base(index), false);
+    }
+    SPLIT_ITEM_REST_RECORD restRecord = { };
+    if (model->record(index, restRecord)) {
+        countItem(index, false);
+        return buildSplitPart(index, restRecord.itemBase, true);
+    }
+    if (model->type(index) == Types::File && !hasValidFileState(index)) {
+        countItem(index, false);
+        addLogEntry(index, BuildResults::Copied, UString("Copied, its state isn't valid"));
+        return asIs(index);
+    }
+
+    BuiltBytes data;
+    const bool isBuilt = buildItemsIn(index, data);
+    countItem(index, isBuilt);
+    BuiltBytes item = asIs(index);
+    if (isBuilt && model->hasEmptyUncompressedData(index)) {
+        item.bytes = model->header(index) + data.bytes + model->tail(index);
+        item.changed = data.changed;
+    }
+    else if (isBuilt) {
+        // Nothing packs data yet, so a change in unpacked data ends at the item it was unpacked from
+        const UByteArray unpacked = model->uncompressedData(index);
+        const UINT32 offset = firstDifference(data.bytes, unpacked);
+        std::vector<UModelIndex> causes;
+        if (data.changed.isValid())
+            causes.push_back(data.changed);
+        if (offset < (UINT32)unpacked.size())
+            addLogEntry(index, BuildResults::NotPacked,
+                        usprintf("Unpacked data: changed at %Xh, packed data kept", offset), causes);
+    }
+    buildFields(index, item);
+    return item;
 }
 
 USTATUS FfsOperations::extract(const UModelIndex & index, UString & name, UByteArray & extracted, const UINT8 mode)

@@ -29,7 +29,7 @@ The GUI shows the level and the number, and a double click leads to the item.
 | IMG | The image as a whole, and limits of the parser | below |
 | RAW | Data found by searching raw areas | below |
 | BRUTE | The brute-force search | below |
-| BUILD | The image builder, not used yet | below |
+| BUILD | The image builder | below |
 | RANGE | Ranges of the flash with stored hashes | below |
 | ADDR | Addresses of the image and the copies of volumes | below |
 | CAP | UEFI, Toshiba and AMI capsules | [uefi_capsule.md](formats/uefi/uefi_capsule.md) |
@@ -157,29 +157,9 @@ be told.
 | BRUTE-005 | error | Image parsing failed with error ... after the image was added |  |
 | BRUTE-006 | error | Image size ... is cut short by ... bytes ... | PE32 and TE images |
 
-## BUILD: the image builder, not used yet
+## BUILD: the image builder
 
-| Number | Level | Message | Where |
-|---|---|---|---|
-| BUILD-001 | error | Building of capsules with ... items is not yet supported |  |
-| BUILD-002 | error | Unexpected item subtype ... | capsule |
-| BUILD-003 | error | Building of ... failed with error ... | capsule |
-| BUILD-004 | error | Unexpected item type ... | capsule |
-| BUILD-005 | error | New capsule size ... (...) is bigger than the original ... (...) |  |
-| BUILD-006 | error | New capsule size ... (...) is smaller than the original ... (...) |  |
-| BUILD-007 | error | Unexpected action ... | capsule |
-| BUILD-008 | error | Building of region ... failed with error ... |  |
-| BUILD-009 | error | Unknown region type |  |
-| BUILD-010 | error | New image size ... (...) is bigger than the original ... (...) | Intel image |
-| BUILD-011 | error | New image size ... (...) is smaller than the original ... (...) | Intel image |
-| BUILD-012 | error | Unexpected action ... | Intel image |
-| BUILD-013 | error | Unexpected item type ... | raw area |
-| BUILD-014 | error | Building of ... failed with error ... | raw area |
-| BUILD-015 | error | New area size ... (...) is bigger than the original ... (...) | raw area |
-| BUILD-016 | error | New area size ... (...) is smaller than the original ... (...) | raw area |
-| BUILD-017 | error | Unexpected action ... | raw area |
-| BUILD-018 | error | Unexpected action ... | padding |
-| BUILD-019 | error | Unexpected action ... | non-UEFI data |
+The builder has no messages yet. An earlier one used the numbers 001 to 019, so the next free number is 020.
 
 ## RANGE: ranges of the flash with stored hashes
 

@@ -169,7 +169,7 @@ ADD_EXECUTABLE(uefitool_unit_tests unit/unit_main.cpp unit/image_helpers.cpp
                unit/protectedranges_tests.cpp
                unit/resumemodules_tests.cpp
                unit/iteminfo_tests.cpp
-               unit/builderfields_tests.cpp
+               unit/ffsbuilder_tests.cpp unit/builderfields_tests.cpp
                ${COMMON}/compression/intel_split_code_tests.cpp
                ${COMMON}/compression/lz4_tests.cpp
                ${COMMON}/compression/tiano_tests.cpp

@@ -1,0 +1,615 @@
+/* ffsbuilder_tests.cpp
+
+ Copyright (c) 2026, Nikolaj Schlej. All rights reserved.
+ This program and the accompanying materials
+ are licensed and made available under the terms and conditions of the BSD License
+ which accompanies this distribution.  The full text of the license may be found at
+ http://opensource.org/licenses/bsd-license.php
+
+ THE PROGRAM IS DISTRIBUTED UNDER THE BSD LICENSE ON AN "AS IS" BASIS,
+ WITHOUT WARRANTIES OR REPRESENTATIONS OF ANY KIND, EITHER EXPRESS OR IMPLIED.
+
+ Images built again from the items of their trees.
+ */
+
+#include <string>
+#include <vector>
+
+#include "image_helpers.h"
+#include "unit_tests.h"
+#include "../../common/ffsbuilder.h"
+#include "../../common/ffsparser.h"
+#include "../../common/formats/uefi/uefi_file.h"
+#include "../../common/formats/uefi/uefi_section.h"
+#include "../../common/parserinvariants.h"
+#include "../../common/records.h"
+#include "../../common/third-party/zlib/zlib.h"
+#include "../../common/treemodel.h"
+#include "../../common/types.h"
+#include "../../common/utility.h"
+
+namespace {
+
+// Where the first file of a volume starts, right behind the header
+static const UINT32 FIRST_FILE = 0x48;
+
+// An item with a header of 4 bytes 'H' and the body given, of a type whose fields the builder doesn't know
+static UModelIndex addItem(TreeModel & model, const UINT8 type, const UINT32 offset, const std::string & body,
+                           const UModelIndex & parent = UModelIndex())
+{
+    return model.addItem(offset, type, 0, UString("item"), UString(), UString(), toBytes("HHHH"), toBytes(body),
+                         UByteArray(), Movable, parent);
+}
+
+// A file or section as it stands in an image, with the bytes behind it that align the next one
+static UModelIndex addBytes(TreeModel & model, const UINT8 type, const UINT32 offset, const std::string & bytes,
+                            const std::string & alignmentBytes, const UModelIndex & parent)
+{
+    size_t headerSize = 4;
+    if (type == Types::File)
+        headerSize = 24;
+    const UModelIndex index =
+        model.addItem(offset, type, 0, UString("item"), UString(), UString(), toBytes(bytes.substr(0, headerSize)),
+                      toBytes(bytes.substr(headerSize)), UByteArray(), Movable, parent);
+    model.setAlignmentBytes(index, toBytes(alignmentBytes));
+    return index;
+}
+
+static std::string built(const TreeModel & model, std::vector<BuildLogEntry>* log = NULL)
+{
+    FfsBuilder builder(&model);
+    UByteArray image;
+    REQUIRE(builder.rebuildAll(model.index(0, 0), image) == U_SUCCESS);
+    if (log)
+        *log = builder.log();
+    return std::string(image.constData(), (size_t)image.size());
+}
+
+// A volume of the body given. Its header, which comes first in the image, has the right size and checksum
+static UModelIndex addVolume(TreeModel & model, const std::string & body, std::string & header,
+                             const UINT8 emptyByte, const UINT8 ffsVersion, const UINT8 revision)
+{
+    header = ffsVolume(std::vector<std::string>(), FIRST_FILE + body.size()).substr(0, FIRST_FILE);
+    const UModelIndex volume = model.addItem(0, Types::Volume, 0, UString("volume"), UString(), UString(),
+                                             toBytes(header), toBytes(body), UByteArray(), Movable);
+    VOLUME_RECORD volumeRecord = { };
+    volumeRecord.emptyByte = emptyByte;
+    volumeRecord.ffsVersion = ffsVersion;
+    volumeRecord.revision = revision;
+    REQUIRE(model.addRecord(volume, volumeRecord));
+    return volume;
+}
+
+TEST_CASE("An item without items in it is built from its own bytes")
+{
+    TreeModel model;
+    const UModelIndex root = model.addItem(0, Types::Image, Subtypes::UefiImage, UString("image"), UString(),
+                                           UString(), toBytes("head"), toBytes("body"), toBytes("tail"), Fixed);
+    REQUIRE(root.isValid());
+    CHECK(built(model) == "headbodytail");
+}
+
+TEST_CASE("No item to build is an error")
+{
+    TreeModel model;
+    FfsBuilder builder(&model);
+    UByteArray image = toBytes("old");
+    CHECK(builder.rebuildAll(UModelIndex(), image) == U_INVALID_PARAMETER);
+    CHECK(image.isEmpty());
+}
+
+TEST_CASE("An image is built from the items the parser found in it")
+{
+    std::vector<std::string> files;
+    files.push_back(ffsFile(0x41, EFI_FV_FILETYPE_FREEFORM, ffsSection(EFI_SECTION_RAW, "abcde")));
+    files.push_back(ffsFile(0x42, EFI_FV_FILETYPE_FREEFORM, ffsSection(EFI_SECTION_RAW, "xyz")));
+    const UByteArray image = toBytes(std::string(0x40, '\x11') + topVolume(files));
+    TreeModel model;
+    FfsParser parser(&model);
+    REQUIRE(parser.parse(image) == U_SUCCESS);
+
+    FfsBuilder builder(&model);
+    UByteArray result;
+    REQUIRE(builder.rebuildAll(model.index(0, 0), result) == U_SUCCESS);
+    CHECK(result == image);
+    CHECK(builder.log().empty());
+    const BuildCounts counts = builder.counts();
+    CHECK(counts.volumes == 1);
+    // The volume top file and the padding file hold no sections, and count as files all the same
+    CHECK(counts.files == 4);
+    CHECK(counts.sections == 2);
+    // The image. The padding in front of the volume has no items in it
+    CHECK(counts.others == 1);
+}
+
+TEST_CASE("An item is built from the items in it, not from its own body")
+{
+    TreeModel model;
+    const UModelIndex root = addItem(model, Types::Image, 0, "????????");
+    (void)addItem(model, Types::Padding, 4, "abcd", root);
+    CHECK(built(model) == "HHHHHHHHabcd");
+}
+
+TEST_CASE("The bytes that align a file are built from the empty byte of its volume")
+{
+    const UINT8 emptyBytes[] = { 0xFF, 0 };
+    for (size_t i = 0; i < 2; i++) {
+        // Files of 1Dh bytes. The volume ends before the last one is aligned to 8 bytes
+        const std::string blank(3, (char)emptyBytes[i]);
+        std::string file = ffsFile(0x41, EFI_FV_FILETYPE_RAW, "abcde");
+        file[23] = (char)(emptyBytes[i] ^ 7);
+        const std::string body = file + blank + file + blank.substr(1);
+        TreeModel model;
+        std::string header;
+        const UModelIndex volume = addVolume(model, body, header, emptyBytes[i], 2, 2);
+        (void)addBytes(model, Types::File, FIRST_FILE, file, blank, volume);
+        (void)addBytes(model, Types::File, FIRST_FILE + 32, file, blank.substr(1), volume);
+        std::vector<BuildLogEntry> log;
+        CAPTURE(i);
+        CHECK(built(model, &log) == header + body);
+        CHECK(log.empty());
+    }
+}
+
+TEST_CASE("The bytes that align a section are built as zeros, to 4 bytes")
+{
+    // The first section ends at Ch with its zeros, which 8 bytes don't divide
+    const std::string zeros(3, '\0');
+    const std::string first = ffsSection(EFI_SECTION_RAW, "abcde");
+    const std::string last = ffsSection(EFI_SECTION_RAW, "b");
+    const std::string body = first + zeros + last + zeros.substr(1);
+    TreeModel model;
+    const UModelIndex parent = addItem(model, Types::Image, 0, body);
+    (void)addBytes(model, Types::Section, 4, first, zeros, parent);
+    (void)addBytes(model, Types::Section, 16, last, zeros.substr(1), parent);
+    std::vector<BuildLogEntry> log;
+    CHECK(built(model, &log) == "HHHH" + body);
+    CHECK(log.empty());
+}
+
+TEST_CASE("A wrong number of bytes to align an item is found when its image is built")
+{
+    // Two zeros align a section of 6 bytes, and three times FFh a file of 1Dh bytes
+    const std::string section = ffsSection(EFI_SECTION_RAW, "ab");
+    const std::string sections = section + std::string(1, '\0') + section;
+    TreeModel sectionModel;
+    const UModelIndex image = addItem(sectionModel, Types::Image, 0, sections);
+    (void)addBytes(sectionModel, Types::Section, 4, section, std::string(1, '\0'), image);
+    (void)addBytes(sectionModel, Types::Section, 11, section, "", image);
+    std::vector<BuildLogEntry> log;
+    CHECK(built(sectionModel, &log) == "HHHH" + sections);
+    REQUIRE(log.size() == 1);
+    CHECK(log[0].result == BuildResults::Copied);
+
+    const std::string file = ffsFile(0x41, EFI_FV_FILETYPE_RAW, "abcde");
+    const std::string files = file + "\xFF" + file;
+    TreeModel fileModel;
+    std::string header;
+    const UModelIndex volume = addVolume(fileModel, files, header, 0xFF, 2, 2);
+    (void)addBytes(fileModel, Types::File, FIRST_FILE, file, "\xFF", volume);
+    (void)addBytes(fileModel, Types::File, FIRST_FILE + 30, file, "", volume);
+    CHECK(built(fileModel, &log) == header + files);
+    REQUIRE(log.size() == 1);
+    CHECK(log[0].result == BuildResults::Copied);
+}
+
+TEST_CASE("Unexpected alignment bytes, and those of other items, are kept when an image is built")
+{
+    // Neither item has a pin, as nothing in unpacked data has
+    const std::string section = ffsSection(EFI_SECTION_RAW, "ab");
+    TreeModel model;
+    const UModelIndex image = addItem(model, Types::Image, 0, section + "??HHHHcd??");
+    (void)addBytes(model, Types::Section, 4, section, "??", image);
+    const UModelIndex store = addItem(model, Types::NsdbStore, 12, "cd", image);
+    model.setAlignmentBytes(store, toBytes("??"));
+    std::vector<BuildLogEntry> log;
+    CHECK(built(model, &log) == "HHHH" + section + "??HHHHcd??");
+    CHECK(log.empty());
+}
+
+TEST_CASE("Unpacked data that is built differently is logged, and the packed bytes stay")
+{
+    TreeModel model;
+    const UModelIndex root = addItem(model, Types::Image, 0, "HHHHpacked");
+    const UModelIndex packed = addItem(model, Types::Padding, 4, "packed", root);
+    model.setCompressed(packed, true);
+    model.setUncompressedData(packed, toBytes("HHHHab??"));
+    (void)addItem(model, Types::Padding, 4, "abcd", packed);
+    std::vector<BuildLogEntry> log;
+    CHECK(built(model, &log) == "HHHHHHHHpacked");
+    REQUIRE(log.size() == 1);
+    CHECK(log[0].index == packed);
+    CHECK(log[0].result == BuildResults::NotPacked);
+    CHECK(log[0].text == UString("Unpacked data: changed at 6h, packed data kept"));
+}
+
+TEST_CASE("Unpacked data that is built the same leaves the packed bytes and no word in the log")
+{
+    TreeModel model;
+    const UModelIndex packed = addItem(model, Types::Padding, 0, "packed");
+    model.setCompressed(packed, true);
+    model.setUncompressedData(packed, toBytes("HHHHabcd"));
+    (void)addItem(model, Types::Padding, 4, "abcd", packed);
+    std::vector<BuildLogEntry> log;
+    CHECK(built(model, &log) == "HHHHpacked");
+    CHECK(log.empty());
+}
+
+// An image of 4 header bytes and data that is split over two places of 8 bytes, at 4h and Ch. The two items
+// that fill it have other bytes than the two places. The item with the whole data is the second one when the rest
+// lies in front
+static void addSplitItems(TreeModel & model, const bool restFirst)
+{
+    const UByteArray first = toBytes("HHHH????");
+    const UByteArray rest = toBytes("HHHH....");
+    const UINT32 firstBase = restFirst ? 12 : 4;
+    const UINT32 restBase = restFirst ? 4 : 12;
+    const UByteArray body = restFirst ? rest + first : first + rest;
+    const UString name("part");
+    const UString none;
+    const UModelIndex root =
+        model.addItem(0, Types::Image, 0, name, none, none, toBytes("HHHH"), body, UByteArray(), Fixed);
+    const UModelIndex restItem = model.addItem(restBase, Types::CpdPartition, 0, name, none, none, UByteArray(),
+                                               rest, UByteArray(), Fixed, root);
+    SPLIT_ITEM_REST_RECORD restRecord = { };
+    restRecord.itemBase = firstBase;
+    REQUIRE(model.addRecord(restItem, restRecord));
+    if (!restFirst)
+        model.setInsertionPoint(restItem);
+    const UModelIndex item = model.addItem(firstBase, Types::CpdPartition, 0, name, none, none, UByteArray(),
+                                           first, UByteArray(), Fixed, root);
+    model.setInsertionPoint(UModelIndex());
+    SPLIT_ITEM_RECORD splitRecord = { };
+    splitRecord.firstSize = 8;
+    splitRecord.restBase = restBase;
+    REQUIRE(model.addRecord(item, splitRecord));
+    model.setUncompressedData(item, first + rest);
+    (void)addItem(model, Types::Padding, 0, "abcd", item);
+    (void)addItem(model, Types::Padding, 8, "efgh", item);
+}
+
+TEST_CASE("Split data is built once and goes back to both of its places")
+{
+    TreeModel inOrder;
+    addSplitItems(inOrder, false);
+    CHECK(built(inOrder) == "HHHHHHHHabcdHHHHefgh");
+    TreeModel turnedAround;
+    addSplitItems(turnedAround, true);
+    CHECK(built(turnedAround) == "HHHHHHHHefghHHHHabcd");
+}
+
+// Parses the image, builds it again and returns the bytes of the result
+static std::string rebuilt(const std::string & image, std::vector<BuildLogEntry> & log, BuildCounts & counts)
+{
+    TreeModel model;
+    FfsParser parser(&model);
+    REQUIRE(parser.parse(toBytes(image)) == U_SUCCESS);
+    FfsBuilder builder(&model);
+    UByteArray result;
+    REQUIRE(builder.rebuildAll(model.index(0, 0), result) == U_SUCCESS);
+    log = builder.log();
+    counts = builder.counts();
+    for (size_t i = 0; i < log.size(); i++) {
+        // The tree is gone when the caller looks at the log, so the items go as their paths
+        log[i].text = ParserInvariants::itemPath(log[i].index) + UString(" ") + log[i].text;
+        for (size_t j = 0; j < log[i].causes.size(); j++)
+            log[i].text += UString(" as ") + ParserInvariants::itemPath(log[i].causes[j]);
+    }
+    return std::string(result.constData(), (size_t)result.size());
+}
+
+// The FFh in the header checksum of the first file of a volume makes a wrong one of a right one
+static std::string withWrongFileChecksum(std::string volume)
+{
+    volume[FIRST_FILE + 16] = '\xFF';
+    return volume;
+}
+
+TEST_CASE("The wrong checksums of a file are put right when its image is built")
+{
+    const std::string section = ffsSection(EFI_SECTION_RAW, "abcde");
+    const std::string right =
+        ffsVolume(std::vector<std::string>(1, ffsFile(0x41, EFI_FV_FILETYPE_FREEFORM, section)));
+    std::string wrong = withWrongFileChecksum(right);
+    wrong[FIRST_FILE + 17] = '\x11';
+    std::vector<BuildLogEntry> log;
+    BuildCounts counts = { };
+    CHECK(rebuilt(wrong, log, counts) == right);
+    REQUIRE(log.size() == 2);
+    CHECK(log[0].text == UString("0.0.0 File data checksum: AAh, was 11h"));
+    CHECK(log[1].text == usprintf("0.0.0 File header checksum: %02Xh, was FFh", (UINT8)right[FIRST_FILE + 16]));
+    CHECK(log[0].result == BuildResults::Changed);
+    CHECK(counts.changed == 2);
+    // The sizes of the section, the file and the volume, and the checksum of the volume
+    CHECK(counts.same == 4);
+    CHECK(rebuilt(right, log, counts) == right);
+    CHECK(log.empty());
+    CHECK(counts.changed == 0);
+    CHECK(counts.same == 6);
+}
+
+// A volume with a file whose data is summed, holding the section
+static std::string volumeWithSummedFile(const std::string & section)
+{
+    std::string file = ffsFile(0x42, EFI_FV_FILETYPE_FIRMWARE_VOLUME_IMAGE, section, FFS_ATTRIB_CHECKSUM);
+    UINT8 sum = 0;
+    for (size_t i = 0; i < section.size(); i++)
+        sum = (UINT8)(sum + (UINT8)section[i]);
+    file[17] = (char)(0x100 - sum);
+    return ffsVolume(std::vector<std::string>(1, file));
+}
+
+// A GUIDed section with the CRC32 of the section in it
+static std::string crc32Section(const std::string & section)
+{
+    std::string fields(EFI_GUIDED_SECTION_CRC32.constData(), 16);
+    fields += std::string("\x1C\x00\x02\x00", 4) + std::string(4, '\0');
+    const UINT8* const data = reinterpret_cast<const UINT8*>(section.data());
+    put(fields, 20, crc32(0, data, (uInt)section.size()), 4);
+    return ffsSection(EFI_SECTION_GUID_DEFINED, fields + section);
+}
+
+TEST_CASE("A field put right changes the checksums over it when an image is built, and the log says why")
+{
+    const std::string section = ffsSection(EFI_SECTION_RAW, "abcde");
+    const std::string inner =
+        ffsVolume(std::vector<std::string>(1, ffsFile(0x41, EFI_FV_FILETYPE_FREEFORM, section)));
+    const std::string innerSection = ffsSection(EFI_SECTION_FIRMWARE_VOLUME_IMAGE, inner);
+    const std::string wrongSection = ffsSection(EFI_SECTION_FIRMWARE_VOLUME_IMAGE, withWrongFileChecksum(inner));
+    const std::string right = volumeWithSummedFile(innerSection);
+    std::string wrong = volumeWithSummedFile(wrongSection);
+    std::vector<BuildLogEntry> log;
+    BuildCounts counts = { };
+    CHECK(rebuilt(wrong, log, counts) == right);
+    REQUIRE(log.size() == 2);
+    const UINT8 innerChecksum = (UINT8)inner[FIRST_FILE + 16];
+    const UINT8 wrongData = (UINT8)wrong[FIRST_FILE + 17];
+    const UINT8 rightData = (UINT8)right[FIRST_FILE + 17];
+    CHECK(log[0].text == usprintf("0.0.0.0.0.0 File header checksum: %02Xh, was FFh", innerChecksum));
+    CHECK(log[1].text
+          == usprintf("0.0.0 File data checksum: %02Xh, was %02Xh as 0.0.0.0.0.0", rightData, wrongData));
+
+    // The outer checksum was wrong by itself, whatever changed below it
+    wrong[FIRST_FILE + 17] = (char)(wrongData + 1);
+    CHECK(rebuilt(wrong, log, counts) == right);
+    REQUIRE(log.size() == 2);
+    CHECK(log[1].causes.empty());
+}
+
+TEST_CASE("The innermost item is the reason for all that changes over it when an image is built")
+{
+    const std::string inner = ffsVolume(std::vector<std::string>(1, ffsFile(0x41, EFI_FV_FILETYPE_RAW, "abcde")));
+    const std::string right =
+        volumeWithSummedFile(crc32Section(ffsSection(EFI_SECTION_FIRMWARE_VOLUME_IMAGE, inner)));
+    const std::string wrong = volumeWithSummedFile(
+        crc32Section(ffsSection(EFI_SECTION_FIRMWARE_VOLUME_IMAGE, withWrongFileChecksum(inner))));
+    std::vector<BuildLogEntry> log;
+    BuildCounts counts = { };
+    CHECK(rebuilt(wrong, log, counts) == right);
+    REQUIRE(log.size() == 3);
+    CHECK(log[1].index != log[2].index);
+    CHECK(log[1].causes == std::vector<UModelIndex>(1, log[0].index));
+    CHECK(log[2].causes == std::vector<UModelIndex>(1, log[0].index));
+}
+
+TEST_CASE("A field over another one of the same item that was wrong names that item when an image is built")
+{
+    // The header checksum is right for the header with the wrong size
+    TreeModel model;
+    std::string file = ffsFile(0x41, EFI_FV_FILETYPE_RAW, "abcde");
+    file[20] = (char)(file[20] + 1);
+    file[16] = (char)(file[16] - 1);
+    const UModelIndex index =
+        model.addItem(0, Types::File, EFI_FV_FILETYPE_RAW, UString("file"), UString(), UString(),
+                      toBytes(file.substr(0, 24)), toBytes("abcde"), UByteArray(), Movable);
+    FILE_RECORD fileRecord = { };
+    fileRecord.emptyByte = 0xFF;
+    REQUIRE(model.addRecord(index, fileRecord));
+    std::vector<BuildLogEntry> log;
+    CHECK(built(model, &log) == ffsFile(0x41, EFI_FV_FILETYPE_RAW, "abcde"));
+    REQUIRE(log.size() == 2);
+    CHECK(log[0].text == UString("File size: 1Dh, was 1Eh"));
+    CHECK(log[0].causes.empty());
+    CHECK(log[1].causes == std::vector<UModelIndex>(1, index));
+}
+
+TEST_CASE("The wrong checksum of a volume is put right when its image is built")
+{
+    const std::string right = ffsVolume(std::vector<std::string>(), 0x1000);
+    std::string wrong = right;
+    put(wrong, 0x32, 0x1234, 2);
+    const unsigned checksum = (UINT8)right[0x32] + ((unsigned)(UINT8)right[0x33] << 8);
+    std::vector<BuildLogEntry> log;
+    BuildCounts counts = { };
+    CHECK(rebuilt(wrong, log, counts) == right);
+    REQUIRE(log.size() == 1);
+    CHECK(log[0].text == usprintf("0.0 Volume header checksum: %04Xh, was 1234h", checksum));
+    CHECK(log[0].causes.empty());
+    CHECK(rebuilt(right, log, counts) == right);
+    CHECK(log.empty());
+}
+
+TEST_CASE("A volume that runs into the next one keeps its length when its image is built")
+{
+    std::string image =
+        ffsVolume(std::vector<std::string>(), 0x1000) + ffsVolume(std::vector<std::string>(), 0x2000);
+    put(image, 0x20, 0x2000, 8);
+    TreeModel model;
+    FfsParser parser(&model);
+    REQUIRE(parser.parse(toBytes(image)) == U_SUCCESS);
+    const UModelIndex firstVolume = model.findByBase(0);
+    REQUIRE(model.type(firstVolume) == Types::Volume);
+    REQUIRE(model.fullSize(firstVolume) == 0x1000);
+    std::vector<BuildLogEntry> log;
+    const std::string result = built(model, &log);
+    // Only the checksum over the length it states is right now
+    CHECK(result.substr(0, 0x32) == image.substr(0, 0x32));
+    CHECK(result.substr(0x34) == image.substr(0x34));
+    REQUIRE(log.size() == 1);
+    CHECK(log[0].index == firstVolume);
+    CHECK(log[0].text.left(22) == UString("Volume header checksum"));
+}
+
+TEST_CASE("A volume cut short keeps its length when its image is built")
+{
+    // The image ends in the free space of the volume
+    const std::string image = ffsVolume(std::vector<std::string>(), 0x10000).substr(0, 0x8000);
+    std::vector<BuildLogEntry> log;
+    BuildCounts counts = { };
+    CHECK(rebuilt(image, log, counts) == image);
+    CHECK(log.empty());
+    CHECK(counts.volumes == 1);
+}
+
+// Sets the two fields in the zero vector of a volume without other wrong fields, and its header checksum
+static std::string withZeroVector(std::string volume, const UINT32 crc, const UINT32 usedSpace)
+{
+    put(volume, 8, crc, 4);
+    put(volume, 12, usedSpace, 4);
+    put(volume, 0x32, 0, 2);
+    const UByteArray header = toBytes(volume.substr(0, FIRST_FILE));
+    put(volume, 0x32, calculateChecksum16(reinterpret_cast<const UINT16*>(header.constData()), FIRST_FILE), 2);
+    return volume;
+}
+
+static UINT32 bodyCrc32(const std::string & volume)
+{
+    const UINT8* const data = reinterpret_cast<const UINT8*>(volume.data()) + FIRST_FILE;
+    return (UINT32)crc32(0, data, (uInt)(volume.size() - FIRST_FILE));
+}
+
+TEST_CASE("The CRC32 of a volume is put right after what changed in it when its image is built")
+{
+    const std::string plain =
+        ffsVolume(std::vector<std::string>(1, ffsFile(0x41, EFI_FV_FILETYPE_RAW, "abcde")), 0x1000);
+    const std::string right = withZeroVector(plain, bodyCrc32(plain), 0x68);
+    const std::string wrongFile = withWrongFileChecksum(plain);
+    const std::string wrong = withZeroVector(wrongFile, bodyCrc32(wrongFile), 0x68);
+    std::vector<BuildLogEntry> log;
+    BuildCounts counts = { };
+    CHECK(rebuilt(wrong, log, counts) == right);
+    REQUIRE(log.size() == 3);
+    CHECK(log[1].causes == std::vector<UModelIndex>(1, log[0].index));
+    CHECK(log[2].causes == std::vector<UModelIndex>(1, log[0].index));
+    // The file has three fields and the volume four
+    CHECK(counts.same + counts.changed == 7);
+    CHECK(rebuilt(right, log, counts) == right);
+    CHECK(log.empty());
+}
+
+TEST_CASE("The used space of a volume without files is its header when its image is built")
+{
+    const std::string empty = ffsVolume(std::vector<std::string>(), 0x1000);
+    const std::string image = withZeroVector(empty, 0, FIRST_FILE);
+    std::vector<BuildLogEntry> log;
+    BuildCounts counts = { };
+    CHECK(rebuilt(image, log, counts) == image);
+    CHECK(log.empty());
+    CHECK(counts.same == 3);
+}
+
+TEST_CASE("Other data in the zero vector of a volume stays as it is when its image is built")
+{
+    // Neither the CRC32 of the volume, nor the end of its files at 68h
+    const std::string volume =
+        ffsVolume(std::vector<std::string>(1, ffsFile(0x41, EFI_FV_FILETYPE_RAW, "abcde")), 0x1000);
+    const std::string image = withZeroVector(volume, 0x12345678, 0x70);
+    std::vector<BuildLogEntry> log;
+    BuildCounts counts = { };
+    CHECK(rebuilt(image, log, counts) == image);
+    CHECK(log.empty());
+    CHECK(counts.same == 5);
+}
+
+TEST_CASE("A file whose state isn't valid is copied when an image is built")
+{
+    const std::string section = ffsSection(EFI_SECTION_RAW, "abcde");
+    const std::string volume =
+        ffsVolume(std::vector<std::string>(1, ffsFile(0x41, EFI_FV_FILETYPE_FREEFORM, section)));
+    std::string deleted = withWrongFileChecksum(volume);
+    deleted[FIRST_FILE + 23] = '\xE8';
+    std::vector<BuildLogEntry> log;
+    BuildCounts counts = { };
+    CHECK(rebuilt(deleted, log, counts) == deleted);
+    REQUIRE(log.size() == 1);
+    CHECK(log[0].result == BuildResults::Copied);
+    CHECK(log[0].text == UString("0.0.0 Copied, its state isn't valid"));
+    CHECK(counts.files == 1);
+    CHECK(counts.sections == 0);
+}
+
+TEST_CASE("The version and revision of the volume decide on the fields of what is built in it")
+{
+    // Version 3 has large sections, and the checksum of data that isn't summed is 5Ah in revision 1
+    TreeModel model;
+    const std::string section = std::string("\xFF\xFF\xFF\x19\xEE\xEE\xEE\xEE", 8) + "abcd";
+    const std::string file = ffsFile(0x41, EFI_FV_FILETYPE_FREEFORM, section);
+    std::string header;
+    const UModelIndex volume = addVolume(model, file, header, 0xFF, 3, 1);
+    const UModelIndex fileIndex =
+        model.addItem(FIRST_FILE, Types::File, EFI_FV_FILETYPE_FREEFORM, UString("file"), UString(), UString(),
+                      toBytes(file.substr(0, 24)), toBytes(section), UByteArray(), Movable, volume);
+    (void)model.addItem(24, Types::Section, EFI_SECTION_RAW, UString("section"), UString(), UString(),
+                        toBytes(section.substr(0, 8)), toBytes("abcd"), UByteArray(), Movable, fileIndex);
+    const std::string result = built(model);
+    CHECK(result.substr(FIRST_FILE + 24, 12)
+          == std::string("\xFF\xFF\xFF\x19\x0C\x00\x00\x00"
+                         "abcd",
+                         12));
+    CHECK(result[FIRST_FILE + 17] == '\x5A');
+}
+
+TEST_CASE("The file of a Phoenix volume, whose header is another one, is built from its own bytes")
+{
+    TreeModel model;
+    const std::string file(40, 'p');
+    const UModelIndex volume =
+        model.addItem(0, Types::Volume, Subtypes::PhoenixVolume, UString("volume"), UString(), UString(),
+                      UByteArray(), toBytes(file), UByteArray(), Fixed);
+    (void)addBytes(model, Types::File, 0, file, "", volume);
+    std::vector<BuildLogEntry> log;
+    CHECK(built(model, &log) == file);
+    CHECK(log.empty());
+}
+
+TEST_CASE("Items marked for removal are left out when an image is built")
+{
+    TreeModel model;
+    const UModelIndex root = addItem(model, Types::Image, 0, "HHHHabcd");
+    const UModelIndex removed = addItem(model, Types::Padding, 4, "1234", root);
+    model.setAction(removed, Actions::Remove);
+    (void)addItem(model, Types::Padding, 4, "abcd", root);
+    std::vector<BuildLogEntry> log;
+    CHECK(built(model, &log) == "HHHHHHHHabcd");
+    CHECK(log.empty());
+}
+
+TEST_CASE("An item whose items don't fill it is copied when an image is built, and the log says so")
+{
+    TreeModel model;
+    const UModelIndex root = addItem(model, Types::Image, 0, "HHHHabcd----");
+    (void)addItem(model, Types::Padding, 4, "abcd", root);
+    std::vector<BuildLogEntry> log;
+    CHECK(built(model, &log) == "HHHHHHHHabcd----");
+    REQUIRE(log.size() == 1);
+    CHECK(log[0].index == root);
+    CHECK(log[0].result == BuildResults::Copied);
+    CHECK(log[0].text == UString("Copied, its items have 8h bytes of its Ch"));
+}
+
+TEST_CASE("A tree as deep as the parser nests items is built")
+{
+    // Only the innermost item has bytes of its own
+    TreeModel model;
+    UModelIndex parent;
+    UINT32 offset = 0;
+    for (size_t left = FFS_PARSER_MAX_NESTING_LEVEL; left > 0; left--) {
+        parent = addItem(model, Types::Padding, offset, std::string(4 * left, '?'), parent);
+        offset = 4;
+    }
+    (void)model.addItem(4, Types::Padding, 0, UString("item"), UString(), UString(), UByteArray(), toBytes("leaf"),
+                        UByteArray(), Movable, parent);
+    CHECK(built(model) == std::string(4 * FFS_PARSER_MAX_NESTING_LEVEL, 'H') + "leaf");
+}
+
+}

@@ -1,4 +1,4 @@
-/* fssbuilder.h
+/* ffsbuilder.h
 
 Copyright (c) 2016, Nikolaj Schlej. All rights reserved.
 This program and the accompanying materials
@@ -14,38 +14,85 @@ WITHOUT WARRANTIES OR REPRESENTATIONS OF ANY KIND, EITHER EXPRESS OR IMPLIED.
 #ifndef FFSBUILDER_H
 #define FFSBUILDER_H
 
+#include <map>
 #include <vector>
 
 #include "basetypes.h"
+#include "builderfields.h"
+#include "records.h"
 #include "ubytearray.h"
 #include "ustring.h"
 #include "ffsparser.h"
 #include "messages.h"
 #include "treemodel.h"
 
+// What became of an item, or of a field in it, when its image was built again
+namespace BuildResults {
+enum : UINT8 {
+    Changed = 1,
+    NotPacked = 2, // Unpacked data that was built differently, with its packed bytes as they were
+    Copied = 3     // An item that can't be built from the items in it
+};
+}
+
+// A line of the build log: an item, what is said about it, and the items that are the reason for it, such as the
+// one that changed the bytes of a checksum
+struct BuildLogEntry {
+    UModelIndex index;
+    UINT8 result;
+    UString text;
+    std::vector<UModelIndex> causes;
+};
+
+// How many items were built, and what became of the fields calculated for them
+struct BuildCounts {
+    UINT32 volumes;
+    UINT32 files;
+    UINT32 sections;
+    UINT32 others; // Other items with items in them
+    UINT32 same;
+    UINT32 changed;
+};
+
+// Builds an image from the items of its tree, from the innermost ones outwards. An item is built from the items in
+// it, and everything else is the bytes the parser kept
 class FfsBuilder : public MessageSource {
 public:
-    FfsBuilder(const TreeModel* treeModel) : model(treeModel) { }
-    ~FfsBuilder() { }
+    explicit FfsBuilder(const TreeModel* treeModel);
 
-    USTATUS build(const UModelIndex & root, UByteArray & image);
+    // Builds every item anew, whatever its action says, to prove the builder and the parser against each other
+    USTATUS rebuildAll(const UModelIndex & root, UByteArray & image);
+
+    // What isn't as it was, each item after the ones in it
+    std::vector<BuildLogEntry> log() const { return logEntries; }
+    BuildCounts counts() const { return buildCounts; }
 
 private:
+    // The bytes of an item built anew, and the first item in it whose fields changed some of them, if any
+    struct BuiltBytes {
+        UByteArray bytes;
+        UModelIndex changed;
+    };
+
     const TreeModel* model;
+    std::vector<BuildLogEntry> logEntries;
+    BuildCounts buildCounts;
+    std::map<UINT32, BuiltBytes> splitData; // The whole data of each split item, by the base of the item
 
-    USTATUS buildCapsule(const UModelIndex & index, UByteArray & capsule);
-    USTATUS buildIntelImage(const UModelIndex & index, UByteArray & intelImage);
-    USTATUS buildRawArea(const UModelIndex & index, UByteArray & rawArea);
-    USTATUS buildPadding(const UModelIndex & index, UByteArray & padding);
-    USTATUS buildVolume(const UModelIndex & index, UByteArray & volume);
-    USTATUS buildNonUefiData(const UModelIndex & index, UByteArray & data);
-    USTATUS buildFreeSpace(const UModelIndex & index, UByteArray & freeSpace);
-    USTATUS buildPadFile(const UModelIndex & index, UByteArray & padFile);
-    USTATUS buildFile(const UModelIndex & index, UByteArray & file);
-    USTATUS buildSection(const UModelIndex & index, UByteArray & section);
-
-    // Utility functions
-    USTATUS erase(const UModelIndex & index, UByteArray & erased);
+    BuiltBytes asIs(const UModelIndex & index) const;
+    BuiltBytes buildItem(const UModelIndex & index);
+    BuiltBytes buildSplitPart(const UModelIndex & index, const UINT32 itemBase, const bool isRest) const;
+    bool buildItemsIn(const UModelIndex & index, BuiltBytes & data);
+    void buildSplitItems(const UModelIndex & index);
+    void buildFields(const UModelIndex & index, BuiltBytes & item);
+    UByteArray buildAlignmentBytes(const UModelIndex & index, const UINT32 position) const;
+    VOLUME_RECORD volumeAround(const UModelIndex & index) const;
+    UINT32 endOfFiles(const UModelIndex & volume) const;
+    std::vector<FieldCalculator> fieldsOf(const UModelIndex & index, FieldFacts & facts) const;
+    bool hasValidFileState(const UModelIndex & index) const;
+    void countItem(const UModelIndex & index, const bool hasItems);
+    void addLogEntry(const UModelIndex & index, const UINT8 result, const UString & text,
+                     const std::vector<UModelIndex> & causes = std::vector<UModelIndex>());
 };
 
 class FfsOperations {

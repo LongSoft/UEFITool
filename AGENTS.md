@@ -59,7 +59,10 @@ The engine is in `common/`. It builds with Qt types (`QByteArray`, `QString`) or
     children lie in the whole of its data, and the rest is also an item of its own at its place.
 
   A violation is a parser bug.
-- **Not implemented yet:** image reconstruction (`ffsbuilder.*`).
+- **Builder:** `ffsbuilder.*` builds an image anew from the items of its tree, and `builderfields.*` calculates the
+  sizes and checksums of volumes, files and sections with code of its own, so that builder and parser check each
+  other. Only the tests use it.
+- **Not implemented yet:** replacing, inserting and removing items, and packing data.
 
 ## Building
 
