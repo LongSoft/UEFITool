@@ -28,7 +28,7 @@
 #include <QHeaderView>
 #include <QStyledItemDelegate>
 
-static const int MAX_VISITED_ITEMS = 100; // To go back to
+static const int MAX_VISITED_ITEMS = 100;  // To go back to
 static const int DOCKS_LAYOUT_VERSION = 5; // Raised with each dock that comes or goes, as an older layout lacks it
 
 class DockProxyStyle : public QProxyStyle {
