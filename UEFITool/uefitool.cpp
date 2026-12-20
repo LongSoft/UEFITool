@@ -1815,7 +1815,6 @@ void UEFITool::showVerification()
         }
     }
     enableDock(ui->verificationDock, true);
-    table->ensurePolished(); // It gets its font only when it is shown otherwise, and the widths depend on it
     resizeTableColumns(table);
 }
 
