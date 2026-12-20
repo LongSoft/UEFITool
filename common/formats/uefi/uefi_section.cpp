@@ -637,6 +637,10 @@ static void reportGuidedSection(ParserContext & context, const GuidedSectionFact
     if (facts.invalidCrc)
         context.msgError(SectionMessages::Crc32Invalid, UString("CRC32 GUIDed section with invalid checksum"),
                          index);
+    // A section in packed data has no place in the image, and only the message tells that a change broke it
+    if (facts.signature == IntegrityResults::Invalid)
+        context.msgError(SectionMessages::SignatureInvalid,
+                         UString("RSA2048/SHA256 signature of the GUIDed section is invalid"), index);
     if (facts.unknownCertificateType)
         context.msgWarning(SectionMessages::CertificateTypeUnknown,
                            UString("Signed GUIDed section with unknown certificate type"), index);

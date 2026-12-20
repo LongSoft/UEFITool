@@ -68,7 +68,11 @@ static std::string rsa2048SectionInfo(const UByteArray & hashType, const char da
     CHECK(ParserInvariants(&model).verify(image).empty());
     const UModelIndex index = firstItem(model, Types::Section);
     REQUIRE(index.isValid());
-    return str(model.info(index)) + "\n" + ownProtections(model, index);
+    std::string messages;
+    const std::vector<Message> found = parser.getMessages();
+    for (size_t i = 0; i < found.size(); i++)
+        messages += "message: " + str(found[i].text) + "\n";
+    return str(model.info(index)) + "\n" + ownProtections(model, index) + messages;
 }
 
 TEST_CASE("The compressed sections of an image tell the format of a short one that fits both")
@@ -242,6 +246,12 @@ TEST_CASE("The signature of a GUIDed section signed with RSA2048/SHA256 is verif
               .find("\nSHA-256 signature not verified" + covered)
           != std::string::npos);
     CHECK(rsa2048SectionInfo(sha256, 's', signature).find("\nSignature: invalid") != std::string::npos);
+    // A section in packed data has no place in the image, and only the message tells that a change broke it
+    CHECK(rsa2048SectionInfo(sha256, 's', signature)
+              .find("\nmessage: RSA2048/SHA256 signature of the GUIDed section is invalid\n")
+          != std::string::npos);
+    CHECK(rsa2048SectionInfo(sha256, 'r', signature).find("of the GUIDed section is invalid")
+          == std::string::npos);
     CHECK(rsa2048SectionInfo(EFI_CERT_TYPE_RSA2048_SHA256_GUID, 'r', signature)
               .find("\nSignature: not verified, its hash isn't SHA-256")
           != std::string::npos);

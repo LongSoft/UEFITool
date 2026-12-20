@@ -16,6 +16,7 @@
 #define MICROSOFT_SLIC_H
 
 #include "../../basetypes.h"
+#include "../../messages.h"
 #include "../../treemodel.h"
 #include "../../ubytearray.h"
 
@@ -68,5 +69,11 @@ USTATUS parseSlicMarker(ParserContext & context, const UByteArray & data, const 
 
 // Verifies the signature of every marker with the keys of the image, once the whole image is parsed
 void verifySlicMarkers(ParserContext & context);
+
+namespace SlicMessages {
+enum SlicMessage {
+    MarkerSignatureInvalid = MessageFormats::Slic + 1,
+};
+}
 
 #endif // MICROSOFT_SLIC_H

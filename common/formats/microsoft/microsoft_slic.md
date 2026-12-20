@@ -78,3 +78,9 @@ made a valid signature, or why it wasn't verified: the image holds no key, or it
 Firmware whose vendor didn't set a key comes with the files all the same. The fields of the modulus and of the signature
 then hold the same data, which are whatever the build left there, such as the header of a volume. The modulus is even,
 which that of a key can't be. Both are shown as not set.
+
+## Messages
+
+| Number | Level | Message | Meaning |
+|--------|-------|---------|---------|
+| SLIC-001 | error | Signature of the SLIC marker is invalid | The marker was changed, or it was signed with another key than the image's |

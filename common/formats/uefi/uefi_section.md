@@ -117,6 +117,7 @@ first, and taken for other data when they don't fit it.
 | SEC-027 | error | Decompressed data is empty | GUIDed section |
 | SEC-028 | error | GUID defined section can not be processed |  |
 | SEC-029 | error | Apriori file has size that is not a multiple of 16 |  |
+| SEC-030 | error | RSA2048/SHA256 signature of the GUIDed section is invalid |  |
 
 ## Decisions
 

@@ -84,6 +84,7 @@ The GUI shows the level and the number, and a double click leads to the item.
 | BGS | BIOS Guard scripts | [intel_bios_guard.md](formats/intel/intel_bios_guard.md) |
 | CSEFS | CSE file systems | [intel_cse_fs.md](formats/intel/intel_cse_fs.md) |
 | CBFS | CBFS, the file system of coreboot images | [coreboot_cbfs.md](formats/coreboot/coreboot_cbfs.md) |
+| SLIC | SLIC public keys and markers | [microsoft_slic.md](formats/microsoft/microsoft_slic.md) |
 | CTRL | Firmware of controllers | below |
 | MCHP | Manifests of Microchip controllers | [microchip_manifest.md](formats/controllers/microchip_manifest.md) |
 

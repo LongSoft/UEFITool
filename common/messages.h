@@ -96,6 +96,7 @@ enum MessageFormat {
     Cbfs = 59 * MESSAGES_PER_FORMAT,
     BiosGuard = 60 * MESSAGES_PER_FORMAT,
     CseFs = 61 * MESSAGES_PER_FORMAT,
+    Slic = 62 * MESSAGES_PER_FORMAT,
 };
 }
 

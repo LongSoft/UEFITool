@@ -219,6 +219,7 @@ enum SectionMessage {
     GuidedDataEmpty = MessageFormats::Section + 27,
     GuidedNotProcessed = MessageFormats::Section + 28,
     AprioriSizeInvalid = MessageFormats::Section + 29,
+    SignatureInvalid = MessageFormats::Section + 30,
 };
 }
 

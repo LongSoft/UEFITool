@@ -202,6 +202,10 @@ static void verifySlicMarker(ParserContext & context, const UModelIndex & marker
     if (supported)
         result = IntegrityResults::Invalid;
     recordSlicSignature(context, marker, result);
+    // A marker in packed data has no place in the image, and only the message tells that a change broke it
+    if (result == IntegrityResults::Invalid)
+        context.msgError(SlicMessages::MarkerSignatureInvalid, UString("Signature of the SLIC marker is invalid"),
+                         marker);
 }
 
 void verifySlicMarkers(ParserContext & context)

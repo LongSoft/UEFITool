@@ -141,6 +141,16 @@ TEST_CASE("A public key and a marker cut short by the end of their volume are no
 
 // The info of the marker of a volume holding the key and the marker given, or the marker alone, and below it what
 // its signature covers
+// The texts of the parser's messages, each on a line of its own
+static std::string messageLines(const FfsParser & parser)
+{
+    std::string lines;
+    const std::vector<Message> messages = parser.getMessages();
+    for (size_t i = 0; i < messages.size(); i++)
+        lines += "message: " + str(messages[i].text) + "\n";
+    return lines;
+}
+
 static std::string slicMarkerInfo(const std::string & key, const std::string & marker)
 {
     const UByteArray image = toBytes(nvramVolume(key + marker));
@@ -151,7 +161,7 @@ static std::string slicMarkerInfo(const std::string & key, const std::string & m
     for (int i = 0; i < model.rowCount(volume); i++) {
         const UModelIndex item = model.index(i, 0, volume);
         if (model.subtype(item) == Subtypes::MarkerSlicData)
-            return str(model.info(item)) + "\n" + ownProtections(model, item);
+            return str(model.info(item)) + "\n" + ownProtections(model, item) + messageLines(parser);
     }
     FAIL("no marker");
     return std::string();
@@ -165,6 +175,7 @@ TEST_CASE("The signature of a SLIC marker is verified with the key of the image"
     const std::string info = slicMarkerInfo(std::string(), unknown);
     CHECK(info.find("\nSignature: not verified, the image doesn't hold the key") != std::string::npos);
     CHECK(info.find("\nSHA-256 signature not verified" + covered) != std::string::npos);
+    CHECK(info.find("message: ") == std::string::npos);
 
     // A key whose modulus has its highest bit set opens the signature, which this key didn't make
     std::string key = slicPubkey();
@@ -174,6 +185,8 @@ TEST_CASE("The signature of a SLIC marker is verified with the key of the image"
                    "\x22" + std::string(127, '\x21'));
     CHECK(slicMarkerInfo(key, marker).find("\nSignature: invalid") != std::string::npos);
     CHECK(slicMarkerInfo(key, marker).find("\nSHA-256 signature invalid" + covered) != std::string::npos);
+    CHECK(slicMarkerInfo(key, marker).find("\nmessage: Signature of the SLIC marker is invalid\n")
+          != std::string::npos);
 }
 
 // A key made for this test, whose private half was deleted after it signed the marker of slicMarker(). The
@@ -197,7 +210,6 @@ static std::string slicFilesInfo(const std::string & key, const std::string & ma
     TreeModel model;
     FfsParser parser(&model);
     REQUIRE(parser.parse(image) == U_SUCCESS);
-    CHECK_FALSE(hasMessage(parser, "SLIC"));
     CHECK(ParserInvariants(&model).verify(image).empty());
     CHECK(countItems(model, Types::SlicData) == 3);
     const UModelIndex volume = firstItem(model, Types::Volume);
@@ -212,7 +224,8 @@ static std::string slicFilesInfo(const std::string & key, const std::string & ma
         + "\n"
         + str(model.info(markerItem))
         + "\n"
-        + ownProtections(model, markerItem);
+        + ownProtections(model, markerItem)
+        + messageLines(parser);
 }
 
 TEST_CASE("A SLIC key and marker in files are items too, and are not set when both hold the same data")
@@ -226,6 +239,7 @@ TEST_CASE("A SLIC key and marker in files are items too, and are not set when bo
     CHECK(unset.find("\nExponent: 00010001h\nModulus: not set") != std::string::npos);
     CHECK(unset.find("\nSignature: not set") != std::string::npos);
     CHECK(unset.find("signature") == std::string::npos);
+    CHECK(unset.find("SLIC marker is invalid") == std::string::npos);
 
     // Other data than that of an unset key can be a signature, whose key isn't there
     marker[sizeof(SLIC_MARKER) - 1] = '\1';
@@ -237,6 +251,7 @@ TEST_CASE("A SLIC key and marker in files are items too, and are not set when bo
     const std::string set = slicFilesInfo(key, marker);
     CHECK(set.find("\nModulus: not set") == std::string::npos);
     CHECK(set.find("\nSignature: invalid") != std::string::npos);
+    CHECK(set.find("\nmessage: Signature of the SLIC marker is invalid\n") != std::string::npos);
 
     // Bytes of one value are no signature either
     marker.replace(offsetof(SLIC_MARKER, Signature), filler.size(), std::string(filler.size(), '\xFF'));
@@ -256,6 +271,7 @@ TEST_CASE("A SLIC marker that the key of the image signed is valid")
 
     CHECK(slicFilesInfo(key, marker).find("\nSignature: valid\nSigning key: SLIC pubkey at base ")
           != std::string::npos);
+    CHECK(slicFilesInfo(key, marker).find("SLIC marker is invalid") == std::string::npos);
 
     // A key in packed data is named by its file, as it has no address
     const std::string packed = ffsSection(EFI_SECTION_RAW, key);

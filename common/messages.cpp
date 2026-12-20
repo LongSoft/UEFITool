@@ -80,6 +80,7 @@ static const MessageFormatLetters messageFormatLetters[] = {
     { MessageFormats::Cbfs, "CBFS" },
     { MessageFormats::BiosGuard, "BGS" },
     { MessageFormats::CseFs, "CSEFS" },
+    { MessageFormats::Slic, "SLIC" },
 };
 
 UString messageNumberToUString(const UINT32 number)
