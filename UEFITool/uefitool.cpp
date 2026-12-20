@@ -16,6 +16,7 @@
 #include "coveragedelegate.h"
 #include "ui_uefitool.h"
 
+#include "../common/integritychecks.h"
 #include "../common/resolver.h"
 #include "../common/third-party/zlib/zlib.h"
 #include "../common/crypto/sha1.h"
@@ -120,6 +121,7 @@ UEFITool::UEFITool(QWidget* parent)
     ui->structureTreeView->setItemDelegateForColumn(TreeColumns::Coverage, new CoverageDelegate(this));
     ui->structureTreeView->setHeader(new CoverageHeader(*ui->structureTreeView->header(), ui->structureTreeView));
     sortOnHeaderClick(ui->bruteForceTableWidget);
+    sortOnHeaderClick(ui->securityTableWidget);
     model = NULL;
     ffsParser = NULL;
     ffsFinder = NULL;
@@ -212,6 +214,8 @@ UEFITool::UEFITool(QWidget* parent)
             SLOT(scrollTreeView(QListWidgetItem*)));
     connect(ui->builderMessagesListWidget, SIGNAL(itemEntered(QListWidgetItem*)), this,
             SLOT(enableMessagesCopyActions(QListWidgetItem*)));
+    connect(ui->securityTableWidget, SIGNAL(itemDoubleClicked(QTableWidgetItem*)), this,
+            SLOT(scrollTreeView(QTableWidgetItem*)));
     // The brute-force table is there to find items, so a click or a move to another row selects the item
     connect(ui->bruteForceTableWidget, SIGNAL(itemClicked(QTableWidgetItem*)), this,
             SLOT(scrollTreeView(QTableWidgetItem*)));
@@ -287,6 +291,10 @@ void UEFITool::init()
     ui->bruteForceTableWidget->horizontalHeader()->setSortIndicator(-1, Qt::AscendingOrder);
     ui->infoEdit->clear();
     ui->securityEdit->clear();
+    ui->securityTableWidget->clear();
+    ui->securityTableWidget->setRowCount(0);
+    ui->securityTableWidget->setColumnCount(0);
+    ui->securityTableWidget->horizontalHeader()->setSortIndicator(-1, Qt::AscendingOrder);
     contextEventWidget = nullptr;
     bool wayland = QGuiApplication::platformName().contains("wayland", Qt::CaseInsensitive);
     for (auto dock : findChildren<QDockWidget*>()) {
@@ -1680,9 +1688,10 @@ void UEFITool::contextMenuEvent(QContextMenuEvent* event)
         }
     }
 
-    // The table copies its rows as text with the same menu. A right click makes its row the current one
-    QTableWidget* table = ui->bruteForceTableWidget;
-    if (table->isVisible() && table->rect().contains(table->mapFromGlobal(gp))) {
+    // The tables copy their rows as text with the same menu. A right click makes its row the current one
+    for (QTableWidget* table : { ui->bruteForceTableWidget, ui->securityTableWidget }) {
+        if (!table->isVisible() || !table->rect().contains(table->mapFromGlobal(gp)))
+            continue;
         contextEventWidget = table;
         QTableWidgetItem* item = table->itemAt(table->viewport()->mapFromGlobal(gp));
         if (item)
@@ -1820,7 +1829,8 @@ void UEFITool::showSecurityInfo()
 {
     // Get security info
     UString secInfo = ffsParser->getSecurityInfo();
-    if (secInfo.isEmpty()) {
+    fillSecurityTable();
+    if (secInfo.isEmpty() && ui->securityTableWidget->rowCount() == 0) {
         enableDock(ui->securityDock, false);
         return;
     }
@@ -1828,6 +1838,55 @@ void UEFITool::showSecurityInfo()
     enableDock(ui->securityDock, true);
     ui->securityEdit->setPlainText(secInfo);
     ui->securityDock->raise();
+}
+
+// What a check covers, for its column
+static QString coveredText(const IntegrityCheck & check)
+{
+    if (check.rangeCount == 0)
+        return QString();
+    if (check.rangeCount == 1)
+        return usprintf("%Xh bytes at base %Xh", (UINT32)check.size, check.offset);
+    return usprintf("%Xh bytes in %u ranges, the first at base %Xh", (UINT32)check.size, check.rangeCount,
+                    check.offset);
+}
+
+// The table has a row for each hash and signature that was checked, and the text under it all the rest, such as
+// keys and values
+void UEFITool::fillSecurityTable()
+{
+    QTableWidget* const table = ui->securityTableWidget;
+    const std::vector<IntegrityCheck> checks = integrityChecks(model);
+    const QStringList columns = QStringList()
+        << tr("Check")
+        << tr("Result")
+        << tr("Algorithm")
+        << tr("Item")
+        << tr("Text")
+        << tr("Covers");
+    table->setRowCount((int)checks.size());
+    table->setColumnCount((int)columns.size());
+    table->setHorizontalHeaderLabels(columns);
+    table->setEditTriggers(QAbstractItemView::NoEditTriggers);
+    table->setSelectionBehavior(QAbstractItemView::SelectRows);
+    table->setSelectionMode(QAbstractItemView::SingleSelection);
+    table->horizontalHeader()->setStretchLastSection(true);
+    for (size_t i = 0; i < checks.size(); i++) {
+        const QModelIndex index = checks[i].item;
+        const QStringList texts = QStringList()
+            << integrityMechanismToUString(checks[i].mechanism)
+            << integrityResultToUString(checks[i].result)
+            << hashTypeToUString(checks[i].algorithm)
+            << model->name(index)
+            << model->text(index)
+            << coveredText(checks[i]);
+        for (int j = 0; j < texts.size(); j++) {
+            QTableWidgetItem* const item = new QTableWidgetItem(texts[j]);
+            item->setData(Qt::UserRole, QByteArray(reinterpret_cast<const char*>(&index), sizeof(index)));
+            table->setItem((int)i, j, item);
+        }
+    }
+    resizeTableColumns(table);
 }
 
 void UEFITool::loadGuidDatabase()

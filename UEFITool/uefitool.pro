@@ -30,6 +30,7 @@ HEADERS += uefitool.h \
  ../common/littleendian.h \
  ../common/addresses.h \
  ../common/bruteforce.h \
+ ../common/integritychecks.h \
  ../common/protectedranges.h \
  ../common/resumemodules.h \
  ../common/rawarea.h \
@@ -234,6 +235,7 @@ SOURCES += uefitool_main.cpp \
  ../common/databases.cpp \
  ../common/nvramparser.cpp \
  ../common/addresses.cpp \
+ ../common/integritychecks.cpp \
  ../common/protectedranges.cpp \
  ../common/resumemodules.cpp \
  ../common/rawarea.cpp \

@@ -163,16 +163,25 @@
    <widget class="QWidget" name="securityWidgetContents">
     <layout class="QVBoxLayout" name="verticalLayout_5">
      <item>
-      <widget class="QPlainTextEdit" name="securityEdit">
-       <property name="acceptDrops">
+      <widget class="QSplitter" name="securitySplitter">
+       <property name="orientation">
+        <enum>Qt::Vertical</enum>
+       </property>
+       <property name="childrenCollapsible">
         <bool>false</bool>
        </property>
-       <property name="undoRedoEnabled">
-        <bool>false</bool>
-       </property>
-       <property name="readOnly">
-        <bool>true</bool>
-       </property>
+       <widget class="QTableWidget" name="securityTableWidget"/>
+       <widget class="QPlainTextEdit" name="securityEdit">
+        <property name="acceptDrops">
+         <bool>false</bool>
+        </property>
+        <property name="undoRedoEnabled">
+         <bool>false</bool>
+        </property>
+        <property name="readOnly">
+         <bool>true</bool>
+        </property>
+       </widget>
       </widget>
      </item>
     </layout>

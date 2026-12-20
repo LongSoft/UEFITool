@@ -19,6 +19,7 @@ The engine is in `common/`. It builds with Qt types (`QByteArray`, `QString`) or
   - `rawarea.*`: raw areas, the gaps between items, executables and images.
   - `addresses.*`: the second pass, which finds the image's addresses, and the records of where items lie.
   - `protectedranges.*`: the ranges Boot Guard and vendors protect, verified against the image.
+  - `integritychecks.*`: the list of all hashes and signatures of the tree, for the Security tab.
   - `resumemodules.*`: the PEI modules that drivers can run on the resume from S3.
   - `nvramparser.*`: the stores in NVRAM volumes; `bruteforce.*`: the brute-force search.
   - `utility.*`: helpers every part uses, such as GUID texts, 24-bit sizes, checksums and decompression.

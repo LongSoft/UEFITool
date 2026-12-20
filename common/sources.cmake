@@ -13,6 +13,7 @@ SET(COMMON_SOURCES
  nvramparser.cpp
  parsercontext.cpp
  parserinvariants.cpp
+ integritychecks.cpp
  protectedranges.cpp
  resumemodules.cpp
  rawarea.cpp

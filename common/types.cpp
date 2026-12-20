@@ -657,6 +657,75 @@ UString coverageToUString(const UINT8 coverage, const UINT8 result, const UINT8 
     return text + UString("at least one not verified");
 }
 
+UString integrityMechanismToUString(const UINT8 mechanism)
+{
+    switch (mechanism) {
+        case IntegrityMechanisms::BootGuardIbb:         return UString("Boot Guard IBB hash");
+        case IntegrityMechanisms::BootGuardPostIbb:     return UString("Boot Guard post-IBB hash");
+        case IntegrityMechanisms::BootGuardObb:         return UString("Boot Guard OBB hash");
+        case IntegrityMechanisms::KeyManifestSignature: return UString("Boot Guard key manifest signature");
+        case IntegrityMechanisms::BootPolicySignature:  return UString("Boot Guard boot policy signature");
+        case IntegrityMechanisms::MicrosoftPmda:        return UString("Microsoft PMDA hash");
+        case IntegrityMechanisms::AmiV1:                return UString("AMI v1 protected range hash");
+        case IntegrityMechanisms::AmiV2:                return UString("AMI v2 protected range hash");
+        case IntegrityMechanisms::AmiV3:                return UString("AMI v3 protected range hash");
+        case IntegrityMechanisms::Phoenix:              return UString("Phoenix protected range hash");
+        case IntegrityMechanisms::Insyde:               return UString("Insyde flash map hash");
+        case IntegrityMechanisms::HpRanges:             return UString("HP signed range table");
+        case IntegrityMechanisms::DellRanges:           return UString("Dell protected range hash");
+        case IntegrityMechanisms::FspManifestSignature: return UString("FSP manifest signature");
+        case IntegrityMechanisms::FspHash:              return UString("FSP hash");
+        case IntegrityMechanisms::HpSignature:          return UString("HP signature");
+        case IntegrityMechanisms::PfrRanges:            return UString("PFR protected range hash");
+        case IntegrityMechanisms::ControllerRanges:     return UString("Controller range signature");
+        case IntegrityMechanisms::AcmSignature:         return UString("ACM signature");
+        case IntegrityMechanisms::VolumeSignature:      return UString("Volume signature");
+        case IntegrityMechanisms::FmpSignature:         return UString("Capsule payload signature");
+        case IntegrityMechanisms::MeManifestSignature:  return UString("ME manifest signature");
+        case IntegrityMechanisms::AcmXmss:              return UString("ACM XMSS signature");
+        case IntegrityMechanisms::MeManifestXmss:       return UString("ME manifest XMSS signature");
+        case IntegrityMechanisms::AptioSignature:       return UString("Aptio capsule signature");
+        case IntegrityMechanisms::AptioRootSignature:   return UString("Aptio root key signature");
+        case IntegrityMechanisms::MeModuleHash:         return UString("ME module hash");
+        case IntegrityMechanisms::MePartitionHash:      return UString("ME partition hash");
+        case IntegrityMechanisms::HpTableSignature:     return UString("HP range table signature");
+        case IntegrityMechanisms::DellSignature:        return UString("Dell signature");
+        case IntegrityMechanisms::ControllerHash:       return UString("Controller firmware hash");
+        case IntegrityMechanisms::ControllerSignature:  return UString("Controller firmware signature");
+        case IntegrityMechanisms::SlicSignature:        return UString("SLIC marker signature");
+        case IntegrityMechanisms::FasrSignature:        return UString("FASR manifest signature");
+        case IntegrityMechanisms::SectionSignature:     return UString("Section signature");
+        case IntegrityMechanisms::DescriptorHash:       return UString("Flash descriptor hash");
+        case IntegrityMechanisms::PfrContentHash:       return UString("PFR block hash");
+        case IntegrityMechanisms::PfrSignature:         return UString("PFR signature");
+        case IntegrityMechanisms::InsydeCapsuleHash:    return UString("Insyde capsule hash");
+        case IntegrityMechanisms::CseBootPolicyHash:    return UString("CSE boot policy hash");
+        case IntegrityMechanisms::PspSignature:         return UString("PSP file signature");
+        case IntegrityMechanisms::PspKeySignature:      return UString("PSP key signature");
+        case IntegrityMechanisms::PspBiosSignature:     return UString("PSP BIOS signature");
+        case IntegrityMechanisms::CbfsFileHash:         return UString("CBFS file hash");
+        case IntegrityMechanisms::DellVolumeHash:       return UString("Dell volume hash");
+        case IntegrityMechanisms::BootGuardBsis:        return UString("Boot Guard BSIS hash");
+        case IntegrityMechanisms::HpHashTable:          return UString("HP flash range hash");
+        case IntegrityMechanisms::AmiHashedRomLayout:   return UString("AMI hashed area");
+        case IntegrityMechanisms::LenovoTcpaBlock:      return UString("Lenovo TCPA hash");
+        case IntegrityMechanisms::LenovoObbDigest:      return UString("Lenovo OBB digest");
+        case IntegrityMechanisms::BiosGuardSignature:   return UString("BIOS Guard script signature");
+        case IntegrityMechanisms::HpHashTableSignature: return UString("HP flash hash table signature");
+    }
+
+    return usprintf("Unknown %02Xh", mechanism);
+}
+
+UString integrityResultToUString(const UINT8 result)
+{
+    switch (result) {
+        case IntegrityResults::Valid:   return UString("valid");
+        case IntegrityResults::Invalid: return UString("invalid");
+        default:                        return UString("not verified");
+    }
+}
+
 UString hashTypeToUString(const UINT16 algorithm_id)
 {
     switch (algorithm_id) {

@@ -235,6 +235,7 @@ private:
     void showFinderMessages();
     void showBruteForceFinds();
     void showSecurityInfo();
+    void fillSecurityTable();
     void showBuilderMessages();
 
     void recursivelyUpdateItemExpandedState(QModelIndex root, bool state);

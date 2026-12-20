@@ -619,5 +619,7 @@ extern UString regionTypeToUString(const UINT8 type);
 extern UString coverageToUString(const UINT8 coverage, const UINT8 result, const UINT8 kind);
 extern UString hashTypeToUString(const UINT16 hash_agorithm_id);
 extern UString tcgAlgorithmToUString(const UINT16 algorithm_id);
+extern UString integrityMechanismToUString(const UINT8 mechanism);
+extern UString integrityResultToUString(const UINT8 result);
 
 #endif // TYPES_H
