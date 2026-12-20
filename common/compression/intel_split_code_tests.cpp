@@ -151,7 +151,8 @@ static std::string containerOf(const PieceList & pieces, const Streams & streams
     return header + table + streams.data + streams.code + streams.operands + streams.relocations + opcodes;
 }
 
-// The code of a container that holds nothing else, in hex digits, or "none" if it can't be joined
+// The code of a container that holds nothing else, in hex digits, or "none" if it can't be joined. Splitting it
+// gives the container back
 static std::string joinedCode(const char* code, const char* operands, const CodeKind kind = Code64)
 {
     Streams streams;
@@ -162,8 +163,12 @@ static std::string joinedCode(const char* code, const char* operands, const Code
     if (kind == Code32)
         pieces = { { SPLIT_CODE_PIECE_BY_PLACE, 0 }, { SPLIT_CODE_PIECE_BY_PLACE, size } };
     UByteArray joined;
-    if (!joinSplitCode(toBytes(containerOf(pieces, streams, opcodeTable(), kind)), joined))
+    const UByteArray container = toBytes(containerOf(pieces, streams, opcodeTable(), kind));
+    if (!joinSplitCode(container, joined))
         return "none";
+    UByteArray splitAgain;
+    CHECK(splitJoinedCode(joined, container, splitAgain));
+    CHECK((splitAgain == container));
     std::string digits;
     for (int i = 0; i < joined.size(); i++)
         digits += str(usprintf("%02X", (UINT8)joined.constData()[i]));
@@ -189,6 +194,16 @@ static PieceList smallPieces()
     };
 }
 
+// The same pieces as above, with empty ones where a kind is missing
+static PieceList smallPieces32()
+{
+    const UINT32 sizes[] = { 4, 3, 4, 4, 0, 4, 0, 4 };
+    PieceList pieces;
+    for (size_t i = 0; i < sizeof(sizes) / sizeof(sizes[0]); i++)
+        pieces.push_back(std::make_pair((UINT8)SPLIT_CODE_PIECE_BY_PLACE, sizes[i]));
+    return pieces;
+}
+
 TEST_CASE("The pieces of split code come from their streams, and an instruction can go on in the next piece")
 {
     UByteArray joined;
@@ -198,14 +213,55 @@ TEST_CASE("The pieces of split code come from their streams, and an instruction 
     CHECK((joined == toBytes(expected)));
 }
 
-// The same pieces as above, with empty ones where a kind is missing
-static PieceList smallPieces32()
+TEST_CASE("Data that is split like an old container has other streams of the same size together")
 {
-    const UINT32 sizes[] = { 4, 3, 4, 4, 0, 4, 0, 4 };
-    PieceList pieces;
-    for (size_t i = 0; i < sizeof(sizes) / sizeof(sizes[0]); i++)
-        pieces.push_back(std::make_pair((UINT8)SPLIT_CODE_PIECE_BY_PLACE, sizes[i]));
-    return pieces;
+    // The call becomes two instructions without an operand, and one that has its operand in the next piece
+    const std::string changed = "Data" + bytesOfHex("C390B8") + "More" + "Relo" + bytesOfHex("11223344") + "Cate";
+    Streams streams;
+    streams.data = "DataMore";
+    streams.code = bytesOfHex("C390B8CC");
+    streams.operands = bytesOfHex("11223344");
+    streams.relocations = "ReloCate";
+    const CodeKind kinds[] = { Code64, Code32 };
+    for (size_t i = 0; i < 2; i++) {
+        PieceList pieces = smallPieces();
+        if (kinds[i] == Code32)
+            pieces = smallPieces32();
+        const std::string old = containerOf(pieces, smallStreams(), opcodeTable(), kinds[i]);
+        UByteArray container;
+        REQUIRE(splitJoinedCode(toBytes(changed), toBytes(old), container));
+        CHECK((container == toBytes(containerOf(pieces, streams, opcodeTable(), kinds[i]))));
+        UByteArray joined;
+        REQUIRE(joinSplitCode(container, joined));
+        CHECK((joined == toBytes(changed)));
+    }
+    // Without any operand the streams have other sizes
+    const std::string noOperands = changed.substr(0, 4)
+        + bytesOfHex("909090")
+        + changed.substr(7, 8)
+        + bytesOfHex("90909090")
+        + changed.substr(19);
+    streams.code = bytesOfHex("90909090909090CC");
+    streams.operands.clear();
+    UByteArray container;
+    REQUIRE(splitJoinedCode(toBytes(noOperands), toBytes(containerOf(smallPieces(), smallStreams())), container));
+    CHECK((container == toBytes(containerOf(smallPieces(), streams))));
+}
+
+TEST_CASE("Data that can't be split like the old container is left")
+{
+    const std::string old = containerOf(smallPieces(), smallStreams());
+    UByteArray joined;
+    REQUIRE(joinSplitCode(toBytes(old), joined));
+    UByteArray container = toBytes("as it was");
+    CHECK_FALSE(splitJoinedCode(joined.left(joined.size() - 1), toBytes(old), container));
+    CHECK_FALSE(splitJoinedCode(joined, toBytes(old.substr(1)), container));
+    CHECK_FALSE(splitJoinedCode(joined, joined, container));
+    // The operand of the last instruction would begin in the byte that is left over, and end behind it
+    UByteArray cut = joined;
+    cut[18] = (char)0xB8;
+    CHECK_FALSE(splitJoinedCode(cut, toBytes(old), container));
+    CHECK((container == toBytes("as it was")));
 }
 
 static std::string smallContainer32()

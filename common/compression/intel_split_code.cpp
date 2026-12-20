@@ -14,6 +14,7 @@ WITHOUT WARRANTIES OR REPRESENTATIONS OF ANY KIND, EITHER EXPRESS OR IMPLIED.
 #include "intel_split_code.h"
 
 #include <algorithm>
+#include <cstddef>
 #include <cstring>
 #include <vector>
 
@@ -124,32 +125,22 @@ UINT32 distanceSize(const Opcode & opcode, const Prefixes & prefixes)
     return prefixes.hasOperandSize ? sizeof(UINT16) : sizeof(UINT32);
 }
 
-// Puts the operands back into the code, which is read as instructions from its first byte to its last one, with
-// all data between them
-class CodeJoiner {
+// Reads code as instructions from its first byte to its last one, with all data between them, and copies it. What
+// derives from it says where the bytes of the code and the operands are, and where they go
+class CodeCopier {
 public:
-    CodeJoiner(const UByteArray & codeStream, const UByteArray & operandStream,
-               const std::vector<UINT16> & opcodeTable, const bool is64BitCode)
-        : code(codeStream),
-          operands(operandStream),
-          opcodes(opcodeTable),
-          is64Bit(is64BitCode),
-          codeOffset(0),
-          operandsOffset(0)
-    {
-        joined.reserve((size_t)codeStream.size() + (size_t)operandStream.size());
-    }
+    CodeCopier(const std::vector<UINT16> & opcodeTable, const bool is64BitCode)
+        : opcodes(opcodeTable),
+          is64Bit(is64BitCode)
+    { }
+    virtual ~CodeCopier() { }
+    bool copyInstruction();
 
-    bool join()
-    {
-        while (codeOffset < code.size()) {
-            if (!joinInstruction())
-                return false;
-        }
-        return operandsOffset == operands.size();
-    }
-
-    UByteArray result() const { return UByteArray(joined.data(), (int)joined.size()); }
+protected:
+    virtual bool peekByte(UINT8 & byte) const = 0;
+    virtual bool copyByte(UINT8 & byte) = 0;
+    virtual bool copyOperand() = 0;
+    virtual bool copyRelativeOperand() = 0;
 
 private:
     UINT32 addressSize(const Prefixes & prefixes) const
@@ -160,26 +151,89 @@ private:
     }
 
     bool copyCode(UINT32 size);
-    bool copyByte(UINT8 & byte);
-    bool copyOperand();
-    bool copyRelativeOperand();
     bool copyValue(UINT32 size);
     bool copyDistance(UINT32 size);
     bool copyPrefixes(Prefixes & prefixes);
     bool copyModRm(const Opcode & opcode, const Prefixes & prefixes);
     bool findEntry(Opcode & opcode) const;
-    bool joinInstruction();
+
+    const std::vector<UINT16> & opcodes;
+    const bool is64Bit;
+};
+
+// Puts the operands back into the code
+class CodeJoiner : public CodeCopier {
+public:
+    CodeJoiner(const UByteArray & codeStream, const UByteArray & operandStream,
+               const std::vector<UINT16> & opcodeTable, const bool is64BitCode)
+        : CodeCopier(opcodeTable, is64BitCode),
+          code(codeStream),
+          operands(operandStream),
+          codeOffset(0),
+          operandsOffset(0)
+    {
+        joined.reserve((size_t)codeStream.size() + (size_t)operandStream.size());
+    }
+
+    bool join()
+    {
+        while (codeOffset < code.size()) {
+            if (!copyInstruction())
+                return false;
+        }
+        return operandsOffset == operands.size();
+    }
+
+    UByteArray result() const { return UByteArray(joined.data(), (int)joined.size()); }
+
+private:
+    bool peekByte(UINT8 & byte) const { return code.read(codeOffset, byte); }
+    bool copyByte(UINT8 & byte);
+    bool copyOperand();
+    bool copyRelativeOperand();
 
     const ByteReader code;
     const ByteReader operands;
-    const std::vector<UINT16> & opcodes;
-    const bool is64Bit;
     UINT32 codeOffset;
     UINT32 operandsOffset;
     std::vector<char> joined;
 };
 
-bool CodeJoiner::copyCode(const UINT32 size)
+// Takes the operands out of the code
+class CodeSplitter : public CodeCopier {
+public:
+    CodeSplitter(const UByteArray & joinedCode, const std::vector<UINT16> & opcodeTable, const bool is64BitCode)
+        : CodeCopier(opcodeTable, is64BitCode),
+          joined(joinedCode),
+          offset(0)
+    { }
+
+    // Returns false when the last instruction goes on behind the end
+    bool split()
+    {
+        while (offset < joined.size()) {
+            if (!copyInstruction())
+                return false;
+        }
+        return true;
+    }
+
+    UByteArray codeStream() const { return UByteArray(code.data(), (int)code.size()); }
+    UByteArray operandStream() const { return UByteArray(operands.data(), (int)operands.size()); }
+
+private:
+    bool peekByte(UINT8 & byte) const { return joined.read(offset, byte); }
+    bool copyByte(UINT8 & byte);
+    bool copyOperand();
+    bool copyRelativeOperand();
+
+    const ByteReader joined;
+    UINT32 offset;
+    std::vector<char> code;
+    std::vector<char> operands;
+};
+
+bool CodeCopier::copyCode(const UINT32 size)
 {
     UINT8 byte;
     for (UINT32 i = 0; i < size; i++) {
@@ -222,8 +276,40 @@ bool CodeJoiner::copyRelativeOperand()
     return true;
 }
 
+bool CodeSplitter::copyByte(UINT8 & byte)
+{
+    if (!joined.read(offset, byte))
+        return false;
+    code.push_back((char)byte);
+    offset++;
+    return true;
+}
+
+bool CodeSplitter::copyOperand()
+{
+    char bytes[OPERAND_SIZE];
+    if (!joined.read(offset, bytes))
+        return false;
+    operands.insert(operands.end(), bytes, bytes + OPERAND_SIZE);
+    offset += OPERAND_SIZE;
+    return true;
+}
+
+// The distance from the end of the operand becomes the address it leads to
+bool CodeSplitter::copyRelativeOperand()
+{
+    UINT32 distance;
+    if (!joined.read(offset, distance))
+        return false;
+    offset += OPERAND_SIZE;
+    const LE_UINT32 address = SPLIT_CODE_BASE_ADDRESS + offset + distance;
+    const char* bytes = reinterpret_cast<const char*>(&address);
+    operands.insert(operands.end(), bytes, bytes + OPERAND_SIZE);
+    return true;
+}
+
 // All of a value that fills whole operands is in their stream, and what is left of it in the code
-bool CodeJoiner::copyValue(const UINT32 size)
+bool CodeCopier::copyValue(const UINT32 size)
 {
     for (UINT32 i = 0; i < size / OPERAND_SIZE; i++) {
         if (!copyOperand())
@@ -232,7 +318,7 @@ bool CodeJoiner::copyValue(const UINT32 size)
     return copyCode(size % OPERAND_SIZE);
 }
 
-bool CodeJoiner::copyDistance(const UINT32 size)
+bool CodeCopier::copyDistance(const UINT32 size)
 {
     if (size == OPERAND_SIZE)
         return copyRelativeOperand();
@@ -240,19 +326,19 @@ bool CodeJoiner::copyDistance(const UINT32 size)
 }
 
 // Copies the prefixes in front of an opcode. A REX prefix is always the last one, and only 64-bit code has it
-bool CodeJoiner::copyPrefixes(Prefixes & prefixes)
+bool CodeCopier::copyPrefixes(Prefixes & prefixes)
 {
     prefixes = Prefixes();
     UINT8 byte;
     for (UINT32 i = 0; i < MAX_PREFIXES; i++) {
-        if (!code.read(codeOffset, byte) || memchr(PREFIXES, byte, sizeof(PREFIXES) - 1) == NULL)
+        if (!peekByte(byte) || memchr(PREFIXES, byte, sizeof(PREFIXES) - 1) == NULL)
             break;
         prefixes.hasOperandSize |= byte == OPERAND_SIZE_PREFIX;
         prefixes.hasAddressSize |= byte == ADDRESS_SIZE_PREFIX;
         if (!copyByte(byte))
             return false;
     }
-    if (!code.read(codeOffset, byte))
+    if (!peekByte(byte))
         return false;
     if (!is64Bit || (byte & REX_PREFIX_MASK) != REX_PREFIX)
         return true;
@@ -261,7 +347,7 @@ bool CodeJoiner::copyPrefixes(Prefixes & prefixes)
 }
 
 // Copies a ModRM byte with its SIB byte and displacement
-bool CodeJoiner::copyModRm(const Opcode & opcode, const Prefixes & prefixes)
+bool CodeCopier::copyModRm(const Opcode & opcode, const Prefixes & prefixes)
 {
     UINT8 modRm;
     if (!copyByte(modRm))
@@ -294,7 +380,7 @@ bool CodeJoiner::copyModRm(const Opcode & opcode, const Prefixes & prefixes)
 }
 
 // Looks the opcode up, and in its group the instruction that the ModRM byte behind it means
-bool CodeJoiner::findEntry(Opcode & opcode) const
+bool CodeCopier::findEntry(Opcode & opcode) const
 {
     const size_t index = opcode.isTwoByte ? TWO_BYTE_OPCODES + opcode.byte : opcode.byte;
     opcode.entry = opcodes[index];
@@ -302,7 +388,7 @@ bool CodeJoiner::findEntry(Opcode & opcode) const
         return true;
 
     UINT8 modRm;
-    if (!code.read(codeOffset, modRm))
+    if (!peekByte(modRm))
         return false;
     const size_t group = (opcode.entry >> OPCODE_GROUP_SHIFT) & OPCODE_GROUP_MASK;
     const size_t position = OPCODE_GROUPS + group * GROUP_SIZE + ((modRm >> EXTENSION_SHIFT) & REGISTER_MASK);
@@ -312,7 +398,7 @@ bool CodeJoiner::findEntry(Opcode & opcode) const
     return true;
 }
 
-bool CodeJoiner::joinInstruction()
+bool CodeCopier::copyInstruction()
 {
     Prefixes prefixes;
     Opcode opcode;
@@ -322,7 +408,7 @@ bool CodeJoiner::joinInstruction()
     if (opcode.isTwoByte) {
         // A byte that is no opcode behind 0Fh begins the next instruction
         UINT8 second;
-        if (!code.read(codeOffset, second))
+        if (!peekByte(second))
             return false;
         if ((opcodes[TWO_BYTE_OPCODES + second] & OPCODE_UNDEFINED) != 0)
             return true;
@@ -466,27 +552,35 @@ bool isSplitCodeValid(const SplitCode & split)
     return header.OpcodeTableOffset == relocationsOffset + sizes.relocations;
 }
 
+// The code of all pieces, with its operands
+bool joinCode(const UByteArray & container, const SplitCode & split, UByteArray & code)
+{
+    const UINT32 relocationsOffset = split.header.RelocationsOffset;
+    const UByteArray codeStream =
+        container.mid((int)split.codeOffset, (int)(split.operandsOffset - split.codeOffset));
+    const UByteArray operandStream =
+        container.mid((int)split.operandsOffset, (int)(relocationsOffset - split.operandsOffset));
+    CodeJoiner joiner(codeStream, operandStream, split.opcodes, split.is64Bit);
+    if (!joiner.join())
+        return false;
+    code = joiner.result();
+    return true;
+}
+
 } // namespace
 
 bool joinSplitCode(const UByteArray & container, UByteArray & joined)
 {
     const ByteReader reader(container);
     SplitCode split;
-    if (!readSplitCode(reader, split) || !isSplitCodeValid(split))
-        return false;
-    const UINT32 operandsOffset = split.operandsOffset;
-    UINT32 dataOffset = split.header.DataOffset;
-    UINT32 codeOffset = split.codeOffset;
-    UINT32 relocationsOffset = split.header.RelocationsOffset;
-    const UByteArray codeStream = container.mid((int)codeOffset, (int)(operandsOffset - codeOffset));
-    const UByteArray operandStream = container.mid((int)operandsOffset, (int)(relocationsOffset - operandsOffset));
-    CodeJoiner joiner(codeStream, operandStream, split.opcodes, split.is64Bit);
-    if (!joiner.join())
+    UByteArray code;
+    if (!readSplitCode(reader, split) || !isSplitCodeValid(split) || !joinCode(container, split, code))
         return false;
 
     // The code was split as a whole, so its pieces can end inside of an instruction
-    const UByteArray code = joiner.result();
-    codeOffset = 0;
+    UINT32 dataOffset = split.header.DataOffset;
+    UINT32 codeOffset = 0;
+    UINT32 relocationsOffset = split.header.RelocationsOffset;
     UByteArray result;
     for (size_t i = 0; i < split.pieces.size(); i++) {
         const UINT32 size = split.pieces[i].Size;
@@ -506,5 +600,51 @@ bool joinSplitCode(const UByteArray & container, UByteArray & joined)
         }
     }
     joined = result;
+    return true;
+}
+
+bool splitJoinedCode(const UByteArray & joined, const UByteArray & oldContainer, UByteArray & container)
+{
+    SplitCode split;
+    UByteArray oldCode;
+    if (!readSplitCode(ByteReader(oldContainer), split)
+        || !isSplitCodeValid(split)
+        || split.header.JoinedSize != (UINT32)joined.size()
+        || !joinCode(oldContainer, split, oldCode))
+        return false;
+
+    UByteArray data;
+    UByteArray code;
+    UByteArray relocations;
+    UINT32 offset = 0;
+    for (size_t i = 0; i < split.pieces.size(); i++) {
+        const UByteArray piece = joined.mid((int)offset, (int)split.pieces[i].Size);
+        offset += (UINT32)piece.size();
+        switch (split.pieces[i].Kind) {
+            case SPLIT_CODE_PIECE_DATA: data += piece; break;
+            case SPLIT_CODE_PIECE_CODE: code += piece; break;
+            default:                    relocations += piece; break;
+        }
+    }
+    // No piece takes what is left at the end of the code
+    code += oldCode.mid(code.size());
+    CodeSplitter splitter(code, split.opcodes, split.is64Bit);
+    if (!splitter.split())
+        return false;
+
+    // The code and its operands have the size they had together, so only the place between them moves
+    UByteArray result = oldContainer.left((int)(UINT32)split.header.DataOffset)
+        + data
+        + splitter.codeStream()
+        + splitter.operandStream()
+        + relocations
+        + oldContainer.mid((int)(UINT32)split.header.OpcodeTableOffset);
+    const LE_UINT32 operandsOffset = split.codeOffset + (UINT32)splitter.codeStream().size();
+    UINT32 place = (UINT32)offsetof(SPLIT_CODE_HEADER, Operands32Offset);
+    if (split.is64Bit)
+        place = split.header.CodeTableOffset + (UINT32)offsetof(SPLIT_CODE_TABLE, OperandsOffset);
+    const char* const bytes = reinterpret_cast<const char*>(&operandsOffset);
+    std::copy(bytes, bytes + sizeof(operandsOffset), result.data() + place);
+    container = result;
     return true;
 }

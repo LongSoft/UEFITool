@@ -112,3 +112,10 @@ displacement isn't counted. In 32-bit code such a displacement is an address, wh
 The data is joined only if everything fits: all sizes and offsets above, and both streams of the code, which have
 to be used up together with the last instruction. If it doesn't, the container stays as it is and is parsed as
 the data of the section. The section then has a message that the size in its header differs (SEC-017).
+
+## Splitting it again
+
+Changed data is split like the container it was joined from: into pieces of the same kinds and sizes, with the same
+table of opcodes. Only the two streams of each piece of code have other sizes when other instructions stand in it.
+The sum of both is the size of the piece, so the container keeps its size. Data that has another size, or whose last
+instruction goes on behind the end of a piece, can't be split.

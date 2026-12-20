@@ -71,4 +71,8 @@ typedef struct SPLIT_CODE_TABLE_ {
 // Puts the data together again. Returns false if it isn't such a container, or if the pieces don't fit exactly
 bool joinSplitCode(const UByteArray & container, UByteArray & joined);
 
+// Splits data of the same size the way an old container did. Returns false if the old one isn't valid, or if the
+// last instruction of the new code goes on behind its end
+bool splitJoinedCode(const UByteArray & joined, const UByteArray & oldContainer, UByteArray & container);
+
 #endif // INTEL_SPLIT_CODE_H
