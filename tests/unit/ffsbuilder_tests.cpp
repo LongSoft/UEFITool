@@ -21,6 +21,7 @@
 #include "../../common/ffsparser.h"
 #include "../../common/formats/uefi/uefi_file.h"
 #include "../../common/formats/uefi/uefi_section.h"
+#include "../../common/formats/uefi/uefi_volume.h"
 #include "../../common/parserinvariants.h"
 #include "../../common/records.h"
 #include "../../common/third-party/zlib/zlib.h"
@@ -519,6 +520,28 @@ TEST_CASE("The used space of a volume without files is its header when its image
     CHECK(rebuilt(image, log, counts) == image);
     CHECK(log.empty());
     CHECK(counts.same == 3);
+}
+
+TEST_CASE("The used space of a volume reaches to its free space, behind a file the parser refuses")
+{
+    // A large file has a header of 20h bytes, and this one states 1Bh for all of it
+    std::string refused = ffsFile(0x42, EFI_FV_FILETYPE_RAW, std::string("\x1B\0\0", 3), FFS_ATTRIB_LARGE_FILE);
+    put(refused, 20, 0, 3);
+    std::vector<std::string> files(1, ffsFile(0x41, EFI_FV_FILETYPE_RAW, "abcde"));
+    files.push_back(refused + std::string(5, '\0'));
+    std::string volume = ffsVolume(files, 0x1000);
+    volume.replace(0x10, 16, std::string(EFI_FIRMWARE_FILE_SYSTEM3_GUID.constData(), 16));
+    const std::string image = withZeroVector(volume, 0, 0x88);
+    TreeModel model;
+    FfsParser parser(&model);
+    REQUIRE(parser.parse(toBytes(image)) == U_SUCCESS);
+    const UModelIndex index = model.index(0, 0, model.index(0, 0));
+    VOLUME_USED_SPACE_RECORD usedSpaceRecord = { };
+    REQUIRE(model.record(index, usedSpaceRecord));
+    REQUIRE(model.type(model.index(1, 0, index)) == Types::Padding);
+    std::vector<BuildLogEntry> log;
+    CHECK(built(model, &log) == image);
+    CHECK(log.empty());
 }
 
 TEST_CASE("Other data in the zero vector of a volume stays as it is when its image is built")

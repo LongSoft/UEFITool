@@ -249,15 +249,16 @@ bool FfsBuilder::hasValidFileState(const UModelIndex & index) const
         || isValidFileState(fileHeader.State, volumeRecord.emptyByte);
 }
 
-// The end of the files of a volume from its start on, where its free space begins
-UINT32 FfsBuilder::endOfFiles(const UModelIndex & volume) const
+// Where the free space of a volume begins, behind its files and what the parser refused as one. A volume without
+// free space is used up to its end
+UINT32 FfsBuilder::startOfFreeSpace(const UModelIndex & volume) const
 {
-    for (int i = model->rowCount(volume) - 1; i >= 0; i--) {
+    for (int i = 0; i < model->rowCount(volume); i++) {
         const UModelIndex child = model->index(i, 0, volume);
-        if (model->type(child) == Types::File)
-            return model->offset(child) + model->fullSize(child) + (UINT32)model->alignmentBytes(child).size();
+        if (model->type(child) == Types::FreeSpace)
+            return model->offset(child);
     }
-    return model->headerSize(volume);
+    return model->fullSize(volume);
 }
 
 // The length in the header of a volume of the UEFI format, 0 for every other item
@@ -287,7 +288,7 @@ std::vector<FieldCalculator> FfsBuilder::fieldsOf(const UModelIndex & index, Fie
         VOLUME_USED_SPACE_RECORD usedSpaceRecord = { };
         facts.hasAppleCrc32 = volumeRecord.hasAppleCrc32 != FALSE;
         facts.hasUsedSpace = model->record(index, usedSpaceRecord);
-        facts.usedSpace = endOfFiles(index);
+        facts.usedSpace = startOfFreeSpace(index);
         return volumeFields();
     }
     if (type == Types::File && volumeRecord.ffsVersion != 0)

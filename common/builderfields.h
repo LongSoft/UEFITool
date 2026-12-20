@@ -36,7 +36,7 @@ struct FieldFacts {
     UINT8 volumeRevision;
     bool hasAppleCrc32; // In the zero vector
     bool hasUsedSpace;  // In the zero vector too
-    UINT32 usedSpace;   // Where the files of the volume end
+    UINT32 usedSpace;   // Where the free space of the volume begins
 };
 
 // Calculates one field over the item as it is. Returns false for an item that doesn't have the field.

@@ -99,7 +99,7 @@ private:
     void buildFields(const UModelIndex & index, BuiltBytes & item);
     UByteArray buildAlignmentBytes(const UModelIndex & index, const UINT32 position) const;
     VOLUME_RECORD volumeAround(const UModelIndex & index) const;
-    UINT32 endOfFiles(const UModelIndex & volume) const;
+    UINT32 startOfFreeSpace(const UModelIndex & volume) const;
     UINT64 statedVolumeLength(const UModelIndex & index) const;
     std::vector<FieldCalculator> fieldsOf(const UModelIndex & index, FieldFacts & facts) const;
     bool hasValidFileState(const UModelIndex & index) const;
