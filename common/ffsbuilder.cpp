@@ -13,6 +13,7 @@
 #include "ffsbuilder.h"
 
 #include <algorithm>
+#include <set>
 
 #include "builderfields.h"
 #include "bytereader.h"
@@ -41,12 +42,70 @@ USTATUS FfsBuilder::rebuildAll(const UModelIndex & root, UByteArray & image)
     logEntries.clear();
     buildCounts = BuildCounts();
     splitData.clear();
+    protectedBytes.clear();
     image.clear();
     if (!root.isValid())
         return U_INVALID_PARAMETER;
+    collectProtectedBytes(root);
     buildSplitItems(root);
     image = buildItem(root).bytes;
     return U_SUCCESS;
+}
+
+// A hash that is wrong already protects nothing, while one that can't be checked may well be right. A change to
+// the bytes of a signature makes it as invalid as one to the bytes it covers
+void FfsBuilder::collectProtectedBytes(const UModelIndex & index)
+{
+    std::set<UINT32> groups;
+    const std::vector<ItemRecord> hashes = model->records(index, RecordKinds::Integrity);
+    for (size_t i = 0; i < hashes.size(); i++) {
+        INTEGRITY_RECORD integrityRecord = { };
+        if (!ByteReader(hashes[i].data).read(0, integrityRecord)
+            || integrityRecord.result == IntegrityResults::Invalid)
+            continue;
+        groups.insert(integrityRecord.group);
+        const UINT64 start = integrityRecord.offset;
+        const ProtectedBytes bytes = { start, start + integrityRecord.size, index };
+        protectedBytes.push_back(bytes);
+    }
+    const std::vector<ItemRecord> blocks = model->records(index, RecordKinds::SignatureBlock);
+    for (size_t i = 0; i < blocks.size(); i++) {
+        SIGNATURE_BLOCK_RECORD blockRecord = { };
+        if (!ByteReader(blocks[i].data).read(0, blockRecord) || groups.count(blockRecord.group) == 0)
+            continue;
+        const UINT64 start = blockRecord.offset;
+        const ProtectedBytes bytes = { start, start + blockRecord.size, index };
+        protectedBytes.push_back(bytes);
+    }
+    for (int i = 0; i < model->rowCount(index); i++)
+        collectProtectedBytes(model->index(i, 0, index));
+}
+
+// The items whose hashes and signatures cover some bytes of a field, each once. A field in unpacked data has no
+// bytes in the image. One of an item across the cut of split data can lie at either of its places
+std::vector<UModelIndex> FfsBuilder::protectorsOf(const UModelIndex & index, const DerivedField & field) const
+{
+    std::vector<UModelIndex> holders;
+    if (!model->inImage(index))
+        return holders;
+    const std::vector<std::pair<UINT32, UINT32>> places = model->imageRanges(index);
+    UINT64 placeOffset = 0; // Of the place in the item
+    for (size_t i = 0; i < places.size(); i++) {
+        const UINT64 first = std::max((UINT64)field.offset, placeOffset);
+        const UINT64 last = std::min((UINT64)field.offset + field.width, placeOffset + places[i].second);
+        const UINT64 start = places[i].first + first - placeOffset;
+        const UINT64 end = places[i].first + last - placeOffset;
+        placeOffset += places[i].second;
+        if (first >= last)
+            continue;
+        for (size_t j = 0; j < protectedBytes.size(); j++) {
+            const ProtectedBytes & bytes = protectedBytes[j];
+            const bool isKnown = std::find(holders.begin(), holders.end(), bytes.holder) != holders.end();
+            if (bytes.start < end && start < bytes.end && !isKnown)
+                holders.push_back(bytes.holder);
+        }
+    }
+    return holders;
 }
 
 void FfsBuilder::addLogEntry(const UModelIndex & index, const UINT8 result, const UString & text,
@@ -244,6 +303,15 @@ void FfsBuilder::buildFields(const UModelIndex & index, BuiltBytes & item)
         const UINT64 stored = storedValue(item.bytes, field);
         if (stored == field.value) {
             buildCounts.same += 1;
+            continue;
+        }
+        const std::vector<UModelIndex> protectors = protectorsOf(index, field);
+        if (!protectors.empty()) {
+            buildCounts.kept += 1;
+            addLogEntry(index, BuildResults::Kept,
+                        usprintf("%s: kept %0*llXh, calculated %0*llXh", field.name, field.digits,
+                                 (unsigned long long)stored, field.digits, (unsigned long long)field.value),
+                        protectors);
             continue;
         }
         writeField(item.bytes, field);

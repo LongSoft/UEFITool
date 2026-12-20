@@ -278,6 +278,15 @@ TEST_CASE("Split data is built once and goes back to both of its places")
     CHECK(built(turnedAround) == "HHHHHHHHefghHHHHabcd");
 }
 
+// A file of revision 1 with its tail, the inverse of the two checksums in its header
+static std::string fileWithTail()
+{
+    std::string file = ffsFile(0x41, EFI_FV_FILETYPE_RAW, "abcdef", FFS_ATTRIB_TAIL_PRESENT);
+    file[file.size() - 2] = (char)~file[16];
+    file[file.size() - 1] = (char)~file[17];
+    return file;
+}
+
 // Parses the image, builds it again and returns the bytes of the result
 static std::string rebuilt(const std::string & image, std::vector<BuildLogEntry> & log, BuildCounts & counts)
 {
@@ -570,6 +579,210 @@ TEST_CASE("The file of a Phoenix volume, whose header is another one, is built f
     std::vector<BuildLogEntry> log;
     CHECK(built(model, &log) == file);
     CHECK(log.empty());
+}
+
+// An image of a volume with a file whose header checksum is wrong, for hashes over some of its bytes
+struct ProtectedFile {
+    ProtectedFile()
+        : right(ffsVolume(std::vector<std::string>(1, ffsFile(0x41, EFI_FV_FILETYPE_RAW, "abcde")), 0x1000)),
+          wrong(withWrongFileChecksum(right))
+    {
+        FfsParser parser(&model);
+        REQUIRE(parser.parse(toBytes(wrong)) == U_SUCCESS);
+        file = model.findByBase(FIRST_FILE);
+        REQUIRE(model.type(file) == Types::File);
+    }
+    std::string right;
+    std::string wrong;
+    TreeModel model;
+    UModelIndex file;
+};
+
+// Adds a hash over a range of the image to an item, as a parser does for the item that holds it
+static void addHash(TreeModel & model, const UModelIndex & holder, const UINT32 offset, const UINT32 size,
+                    const UINT8 result)
+{
+    INTEGRITY_RECORD integrityRecord = { };
+    integrityRecord.offset = offset;
+    integrityRecord.size = size;
+    integrityRecord.group = 7;
+    integrityRecord.result = result;
+    REQUIRE(model.addRecord(holder, integrityRecord));
+}
+
+TEST_CASE("A wrong field that a hash covers is kept when an image is built, unless the hash is wrong too")
+{
+    const struct {
+        UINT32 offset;
+        UINT32 size;
+        UINT8 result;
+        bool isKept;
+    } cases[] = {
+        { 0, 0x1000, IntegrityResults::Valid, true },
+        { 0, 0x1000, IntegrityResults::NotVerified, true },
+        { 0, 0x1000, IntegrityResults::Invalid, false },
+        // The byte of the checksum alone, and all up to it and behind it
+        { FIRST_FILE + 16, 1, IntegrityResults::Valid, true },
+        { 0, FIRST_FILE + 16, IntegrityResults::Valid, false },
+        { FIRST_FILE + 17, 0x100, IntegrityResults::Valid, false },
+        // A hash that names no range
+        { FIRST_FILE + 16, 0, IntegrityResults::Valid, false },
+    };
+    for (size_t i = 0; i < sizeof(cases) / sizeof(cases[0]); i++) {
+        CAPTURE(i);
+        ProtectedFile image;
+        const UModelIndex root = image.model.index(0, 0);
+        addHash(image.model, root, cases[i].offset, cases[i].size, cases[i].result);
+        std::vector<BuildLogEntry> log;
+        const std::string result = built(image.model, &log);
+        REQUIRE(log.size() == 1);
+        if (!cases[i].isKept) {
+            CHECK(result == image.right);
+            CHECK(log[0].result == BuildResults::Changed);
+            continue;
+        }
+        CHECK(result == image.wrong);
+        CHECK(log[0].index == image.file);
+        CHECK(log[0].result == BuildResults::Kept);
+        const unsigned checksum = (UINT8)image.right[FIRST_FILE + 16];
+        CHECK(log[0].text == usprintf("File header checksum: kept FFh, calculated %02Xh", checksum));
+        CHECK(log[0].causes == std::vector<UModelIndex>(1, root));
+    }
+}
+
+TEST_CASE("A field that is partly covered is kept when an image is built, and every hash over it is named once")
+{
+    std::string wrong = ffsVolume(std::vector<std::string>(), 0x1000);
+    put(wrong, 0x32, 0x1234, 2);
+    TreeModel model;
+    FfsParser parser(&model);
+    REQUIRE(parser.parse(toBytes(wrong)) == U_SUCCESS);
+    const UModelIndex root = model.index(0, 0);
+    const UModelIndex volume = model.index(0, 0, root);
+    // The second byte of the checksum
+    addHash(model, root, 0x33, 0x100, IntegrityResults::Valid);
+    std::vector<BuildLogEntry> log;
+    CHECK(built(model, &log) == wrong);
+    REQUIRE(log.size() == 1);
+    CHECK(log[0].causes == std::vector<UModelIndex>(1, root));
+    // The first one
+    addHash(model, root, 0, 0x33, IntegrityResults::Valid);
+    addHash(model, volume, 0x20, 0x13, IntegrityResults::NotVerified);
+    CHECK(built(model, &log) == wrong);
+    REQUIRE(log.size() == 1);
+    REQUIRE(log[0].causes.size() == 2);
+    CHECK(log[0].causes[0] == root);
+    CHECK(log[0].causes[1] == volume);
+}
+
+TEST_CASE("A field in unpacked data isn't kept for a hash over the packed bytes when an image is built")
+{
+    std::string file = ffsFile(0x41, EFI_FV_FILETYPE_RAW, "abcde");
+    file[16] = '\xFF';
+    TreeModel model;
+    const UModelIndex packed = addItem(model, Types::Padding, 0, "packed");
+    model.setCompressed(packed, true);
+    model.setUncompressedData(packed, toBytes(file));
+    const UModelIndex fileIndex = addBytes(model, Types::File, 4, file, "", packed);
+    FILE_RECORD fileRecord = { };
+    fileRecord.emptyByte = 0xFF;
+    REQUIRE(model.addRecord(fileIndex, fileRecord));
+    addHash(model, packed, 0, 0x1000, IntegrityResults::Valid);
+    std::vector<BuildLogEntry> log;
+    CHECK(built(model, &log) == "HHHHpacked");
+    REQUIRE(log.size() == 2);
+    CHECK(log[0].result == BuildResults::Changed);
+    CHECK(log[1].result == BuildResults::NotPacked);
+    CHECK(log[1].causes == std::vector<UModelIndex>(1, fileIndex));
+}
+
+TEST_CASE("The bytes of a signature are kept as those it covers when an image is built")
+{
+    const UINT8 results[] = { IntegrityResults::Valid, IntegrityResults::Invalid };
+    for (size_t i = 0; i < 2; i++) {
+        CAPTURE(i);
+        ProtectedFile image;
+        const UModelIndex root = image.model.index(0, 0);
+        // The signature itself lies over the checksum, and what it covers is elsewhere
+        addHash(image.model, root, 0x800, 0x100, results[i]);
+        SIGNATURE_BLOCK_RECORD blockRecord = { };
+        blockRecord.offset = FIRST_FILE;
+        blockRecord.size = 0x18;
+        blockRecord.group = 7;
+        REQUIRE(image.model.addRecord(root, blockRecord));
+        const std::string result = built(image.model);
+        if (results[i] == IntegrityResults::Valid)
+            CHECK(result == image.wrong);
+        else
+            CHECK(result == image.right);
+    }
+}
+
+TEST_CASE("The checksums over a field that is kept stay as they are when an image is built")
+{
+    const std::string inner = ffsVolume(std::vector<std::string>(1, ffsFile(0x41, EFI_FV_FILETYPE_RAW, "abcde")));
+    const std::string section = ffsSection(EFI_SECTION_FIRMWARE_VOLUME_IMAGE, withWrongFileChecksum(inner));
+    const std::string image = volumeWithSummedFile(crc32Section(section));
+    TreeModel model;
+    FfsParser parser(&model);
+    REQUIRE(parser.parse(toBytes(image)) == U_SUCCESS);
+    const UINT32 innerFile = (UINT32)image.find(std::string(16, 'A'));
+    addHash(model, model.index(0, 0), innerFile, 0x18, IntegrityResults::Valid);
+    std::vector<BuildLogEntry> log;
+    CHECK(built(model, &log) == image);
+    REQUIRE(log.size() == 1);
+    CHECK(log[0].result == BuildResults::Kept);
+}
+
+TEST_CASE("The fields of an item across the cut of split data are looked up at both places when an image is built")
+{
+    // The file has a wrong header checksum in its first 20 bytes, at 20h, and a wrong tail in the last ones, at 0h
+    std::string file = fileWithTail();
+    file[16] = '\x11';
+    file[file.size() - 1] = '\x22';
+    const UINT32 firstSize = 20;
+    const UINT32 restSize = (UINT32)file.size() - firstSize;
+    const UINT32 firstBase = 0x20;
+    const std::string gap(firstBase - restSize, '.');
+    const std::string bytes = file.substr(firstSize) + gap + file.substr(0, firstSize);
+    for (int i = 0; i < 2; i++) {
+        CAPTURE(i);
+        TreeModel model;
+        const UString name("item");
+        const UString none;
+        const UModelIndex root =
+            model.addItem(0, Types::Image, 0, name, none, none, UByteArray(), toBytes(bytes), UByteArray(), Fixed);
+        const UModelIndex rest = model.addItem(0, Types::CpdPartition, 0, name, none, none, UByteArray(),
+                                               toBytes(file.substr(firstSize)), UByteArray(), Fixed, root);
+        SPLIT_ITEM_REST_RECORD restRecord = { };
+        restRecord.itemBase = firstBase;
+        REQUIRE(model.addRecord(rest, restRecord));
+        (void)model.addItem(restSize, Types::Padding, 0, name, none, none, UByteArray(), toBytes(gap),
+                            UByteArray(), Fixed, root);
+        const UModelIndex split = model.addItem(firstBase, Types::CpdPartition, 0, name, none, none, UByteArray(),
+                                                toBytes(file.substr(0, firstSize)), UByteArray(), Fixed, root);
+        SPLIT_ITEM_RECORD splitRecord = { };
+        splitRecord.firstSize = firstSize;
+        splitRecord.restBase = 0;
+        REQUIRE(model.addRecord(split, splitRecord));
+        model.setUncompressedData(split, toBytes(file));
+        const UModelIndex fileIndex = model.addItem(
+            0, Types::File, EFI_FV_FILETYPE_RAW, name, none, none, toBytes(file.substr(0, 24)),
+            toBytes(file.substr(24, file.size() - 26)), toBytes(file.substr(file.size() - 2)), Movable, split);
+        FILE_RECORD fileRecord = { };
+        fileRecord.emptyByte = 0xFF;
+        REQUIRE(model.addRecord(fileIndex, fileRecord));
+        // A hash over one of the places at a time
+        if (i == 0)
+            addHash(model, root, 0, restSize, IntegrityResults::Valid);
+        else
+            addHash(model, root, firstBase, firstSize, IntegrityResults::Valid);
+        std::vector<BuildLogEntry> log;
+        (void)built(model, &log);
+        REQUIRE(log.size() == 2);
+        CHECK((log[0].result == BuildResults::Kept) == (i == 1));
+        CHECK((log[1].result == BuildResults::Kept) == (i == 0));
+    }
 }
 
 TEST_CASE("Items marked for removal are left out when an image is built")

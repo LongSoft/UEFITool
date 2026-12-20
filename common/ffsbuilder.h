@@ -31,12 +31,13 @@ namespace BuildResults {
 enum : UINT8 {
     Changed = 1,
     NotPacked = 2, // Unpacked data that was built differently, with its packed bytes as they were
-    Copied = 3     // An item that can't be built from the items in it
+    Copied = 3,    // An item that can't be built from the items in it
+    Kept = 4       // Calculated differently, but a hash or signature covers the bytes
 };
 }
 
-// A line of the build log: an item, what is said about it, and the items that are the reason for it, such as the
-// one that changed the bytes of a checksum
+// A line of the build log: an item, what is said about it, and the items that are the reason for it: the one that
+// changed the bytes of a checksum, or those whose hashes and signatures cover a field
 struct BuildLogEntry {
     UModelIndex index;
     UINT8 result;
@@ -52,6 +53,7 @@ struct BuildCounts {
     UINT32 others; // Other items with items in them
     UINT32 same;
     UINT32 changed;
+    UINT32 kept;
 };
 
 // Builds an image from the items of its tree, from the innermost ones outwards. An item is built from the items in
@@ -74,11 +76,21 @@ private:
         UModelIndex changed;
     };
 
+    // Bytes of the image that a hash or signature covers, or that are one, and the item that holds it
+    struct ProtectedBytes {
+        UINT64 start;
+        UINT64 end;
+        UModelIndex holder;
+    };
+
     const TreeModel* model;
+    std::vector<ProtectedBytes> protectedBytes;
     std::vector<BuildLogEntry> logEntries;
     BuildCounts buildCounts;
     std::map<UINT32, BuiltBytes> splitData; // The whole data of each split item, by the base of the item
 
+    void collectProtectedBytes(const UModelIndex & index);
+    std::vector<UModelIndex> protectorsOf(const UModelIndex & index, const DerivedField & field) const;
     BuiltBytes asIs(const UModelIndex & index) const;
     BuiltBytes buildItem(const UModelIndex & index);
     BuiltBytes buildSplitPart(const UModelIndex & index, const UINT32 itemBase, const bool isRest) const;
