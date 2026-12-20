@@ -714,6 +714,28 @@ TEST_CASE("The signatures of Intel's firmware resilience blocks and the flash ra
             CHECK(integrity[j].offset == 0x1000 * (j + 1));
             CHECK(integrity[j].size == 0x1000);
             CHECK(integrity[j].result == cases[i].results[j]);
+            // The definition of the range, with its hash
+            const UModelIndex definition = model.index((int)j, 0, block);
+            int places = 0;
+            const std::vector<ItemRecord> own = model.records(block, RecordKinds::SignatureBlock);
+            for (size_t k = 0; k < own.size(); k++) {
+                SIGNATURE_BLOCK_RECORD place = { };
+                REQUIRE(ByteReader(own[k].data).read(0, place));
+                if (place.group != integrity[j].group)
+                    continue;
+                places++;
+                CHECK(place.offset == model.base(definition));
+                CHECK(place.size == model.fullSize(definition));
+            }
+            CHECK(places == 1);
+        }
+        // The hashes lie in the signed content, so the signature protects the ranges too, and the volume in one
+        const UModelIndex volume = firstItem(model, Types::Volume);
+        REQUIRE(volume.isValid());
+        CHECK((model.coverage(volume) == ItemCoverage::None) == integrity.empty());
+        if (!integrity.empty()) {
+            const UINT8 kind = signatures.empty() ? CoverageKinds::Hash : CoverageKinds::Signature;
+            CHECK(model.coverageKind(volume) == kind);
         }
         const std::string security = str(parser.getSecurityInfo());
         CHECK(security.find("Intel PFR block found at base 3000h\nContent: Platform firmware manifest\n")

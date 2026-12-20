@@ -153,6 +153,7 @@ The raw area search finds a block by `PFR_BLOCK_SIGNATURE` (B6EAFD19h). `pfrBloc
    "not set". Blocks with P-384 keys have no SHA-256 hash, those with P-256 keys have both.
 2. **Signatures:** the root key signs the signing key, and the signing key signs the header. P-256 and P-384.
 3. **Flash ranges:** each range that has a hash against the flash. The items in such a range show as covered.
+   With a signature that can be checked, they count as covered by it, as the signed content has the hashes.
 4. **Root key:** the image can tell in two ways if the platform trusts it.
    - The key manifest of Boot Guard can have a hash with the usage 10h (PFR root key). It is the SHA-384 hash of
      both numbers of a P-384 key, each in little-endian order.
@@ -229,5 +230,6 @@ range -> its hash in the manifest -> content hashes in the header -> signature o
   definitions of type 3 (volume manifests) and type 5 (attestation manifests). With a manifest at another place,
   the platform manifest would have to be changed and signed again.
 - An update capsule holds copies of the manifests and of the flash, so any change makes it out of date.
-- **Records:** each range with a hash has an `INTEGRITY_RECORD` with the mechanism `IntegrityMechanisms::PfrRanges` (17).
-  The content hashes, the signatures and the places of the other manifests have no records yet.
+- **Records:** each range with a hash has an `INTEGRITY_RECORD` with the mechanism `IntegrityMechanisms::PfrRanges` (17),
+  and a `SIGNATURE_BLOCK_RECORD` with the place of its definition and hash. The content hashes and the signatures have
+  records of both kinds too. The places of the other manifests have none yet.

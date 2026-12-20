@@ -809,6 +809,9 @@ static PfrRangeResults verifyPfrRanges(ParserContext & context, const UModelInde
         context.integrityGroups++;
         context.addIntegrity(item, IntegrityMechanisms::PfrRanges, range.algorithm, integrity,
                              context.integrityGroups, (UINT32)offset, (UINT32)size);
+        // The signed content has the definition with its hash, but the block has bytes that nothing covers
+        const UINT32 base = model->base(child);
+        context.addSignatureBlock(item, base, base + (UINT32)bytes.size());
 
         ItemInfo line;
         line.result("Hash", valid);
