@@ -100,7 +100,7 @@ The GUI shows the level and the number, and a double click leads to the item.
 | IMG-009 | warning | Volume with ... executables is not covered by any known hash or signature |
 | IMG-010 | warning | Volume has room for another executable at base ...h, ...h bytes not covered by any known hash or signature |
 | IMG-011 | warning | Volume with ... executables also holds a variable store, so it stays writable |
-| IMG-012 | warning | Volumes without executables that no known hash or signature covers: ..., the first at base ...h |
+| IMG-012 | warning | ... volumes without executables are not covered by any known hash or signature, the first at base ...h |
 
 IMG-009 comes only for images that have hashes or signatures over other volumes with executables. It counts the
 executables that the firmware runs itself, and leaves out copies of covered volumes. A check that UEFITool doesn't know can
@@ -280,7 +280,7 @@ be told from the image.
 | AMI-002 | error | Unknown or corrupted AMI protected ranges hash file |
 | AMI-003 | warning | Aptio capsule header copy is signed with a leaked key (...), anyone can sign a modified image |
 | AMI-004 | warning | Aptio capsule header copy holds a leaked root key (...), anyone can sign capsules for firmware that trusts it |
-| AMI-005 | warning | AMI hashed ROM layout has the hash of other data for the area at ... |
+| AMI-005 | warning | Area at ... doesn't match its hash in the AMI hashed ROM layout |
 
 ## INS: Insyde's smaller formats
 

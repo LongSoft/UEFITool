@@ -542,7 +542,9 @@ TEST_CASE("A volume with executables that nothing covers is reported if another 
             REQUIRE(!hasMessage(parser, "hash mismatch"));
             CHECK(hasMessage(parser, "is held in decompressed data") == (packed != 0));
             const size_t expected = cases[i].message.empty() ? 0 : 1;
-            CHECK(messageCount(parser, "not covered by any known") == expected);
+            // The message about the volumes without executables has the same words in it
+            const size_t others = messageCount(parser, "without executables");
+            CHECK(messageCount(parser, "not covered by any known") == expected + others);
             if (cases[i].message.empty())
                 continue;
             CHECK(messageCount(parser, cases[i].message) == 1);
@@ -804,7 +806,6 @@ struct VolumesWithoutCode {
 
 TEST_CASE("Uncovered volumes without executables get one message for the image")
 {
-    const std::string text = "Volumes without executables that no known hash or signature covers: ";
     VolumesWithoutCode test;
     cover(test.model, test.table, 0x100, 0x200, IntegrityResults::Valid);
     // Covered up to behind the header, where the firmware stops, so nothing can be added
@@ -829,8 +830,20 @@ TEST_CASE("Uncovered volumes without executables get one message for the image")
     test.model.setCompressed(inside, true);
     (void)add(test.model, 0, 0x200, inside, Types::FreeSpace);
     UModelIndex index;
-    CHECK(test.messageText(index) == text + "2, the first at base 500h");
+    CHECK(
+        test.messageText(index)
+        == "2 volumes without executables are not covered by any known hash or signature, the first at base 500h");
     CHECK(index == empty);
+}
+
+TEST_CASE("The message about a single uncovered volume without executables is in the singular")
+{
+    VolumesWithoutCode test;
+    cover(test.model, test.table, 0x100, 0x200, IntegrityResults::Valid);
+    (void)add(test.model, 0, 0x200, test.addVolume(Subtypes::Ffs2Volume, 0x300), Types::FreeSpace);
+    UModelIndex index;
+    CHECK(test.messageText(index)
+          == "1 volume without executables is not covered by any known hash or signature, at base 300h");
 }
 
 TEST_CASE("Volumes without executables aren't reported when no executable of the image is covered")

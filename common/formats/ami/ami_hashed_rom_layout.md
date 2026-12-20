@@ -88,7 +88,7 @@ the sizes and one of the algorithms above, and the hashes have to follow the are
 
 | Number | Meaning |
 |--------|---------|
-| AMI-005 | a signed area of the image holds other data than the hash is of |
+| AMI-005 | a signed area of the image doesn't match its hash |
 
 ## Decisions
 

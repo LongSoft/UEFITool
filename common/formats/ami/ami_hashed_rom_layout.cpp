@@ -184,7 +184,7 @@ static ItemInfo verifyArea(ParserContext & context, const UModelIndex & layout, 
     info.result(label, valid);
     if (!valid)
         context.msgWarning(AmiMessages::HashedAreaChanged,
-                           usprintf("AMI hashed ROM layout has the hash of other data for the area at %Xh", base),
+                           usprintf("Area at %Xh doesn't match its hash in the AMI hashed ROM layout", base),
                            item);
     context.integrityGroups++;
     context.addIntegrity(layout, IntegrityMechanisms::AmiHashedRomLayout, algorithm, integrityResultOf(valid),

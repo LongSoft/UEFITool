@@ -280,6 +280,8 @@ TEST_CASE("Other data in an area of a hashed ROM layout is reported only for a s
             found++;
             CHECK(messages[j].level == MessageLevels::Warning);
             CHECK(messages[j].index == area);
+            CHECK(str(messages[j].text).find("h doesn't match its hash in the AMI hashed ROM layout")
+                  != std::string::npos);
         }
         CHECK(found == cases[i].messages);
     }

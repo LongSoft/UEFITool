@@ -774,12 +774,20 @@ static void reportOtherVolumes(ParserContext & context, const UModelIndex & root
             first = volumes[i];
         count += 1;
     }
-    if (count > 0)
-        context.msgWarning(
-            ImageMessages::OtherVolumesNotCovered,
-            usprintf("Volumes without executables that no known hash or signature covers: %u, ", count)
-                + usprintf("the first at base %Xh", model->base(first)),
-            first);
+    if (count == 0)
+        return;
+    UString subject("1 volume without executables is");
+    UString place("at base ");
+    if (count > 1) {
+        subject = usprintf("%u volumes without executables are", count);
+        place = UString("the first at base ");
+    }
+    context.msgWarning(ImageMessages::OtherVolumesNotCovered,
+                       subject
+                           + UString(" not covered by any known hash or signature, ")
+                           + place
+                           + usprintf("%Xh", model->base(first)),
+                       first);
 }
 
 // The bytes of the image that neither the records cover nor the hashes without one
