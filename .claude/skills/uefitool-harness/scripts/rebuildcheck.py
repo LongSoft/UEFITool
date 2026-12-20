@@ -1,7 +1,8 @@
 """Compares the log of an image built anew (uefitool_snapshot --build-log) with the snapshot of the same image.
 The builder and the parser calculate the same fields with code of their own. So every field the builder changed
 must be one the parser calls invalid, with the same two values, and the other way around. A field can also change
-because something below it did, which the log names. harness.py rebuild-check calls this.
+because something it covers did, which the log names. The hashes in the snapshot say which fields have to stay as
+they are. harness.py rebuild-check calls this.
 """
 import re
 
@@ -15,21 +16,50 @@ LABELS = {
     ('Section', 'Section checksum'): 'Checksum',
     ('Volume', 'Volume header checksum'): 'Checksum',
 }
+# The fields that cover the data of their item, so a change of the items in it changes them
+OVER_DATA = ('File data checksum', 'Section checksum', 'Volume CRC32')
+# The others follow from fields of the same item alone
+OVER_FIELDS = {
+    'File header checksum': ('File size',),
+    'File tail': ('File header checksum', 'File data checksum'),
+    'Volume header checksum': ('Volume length', 'Volume used space', 'Volume CRC32'),
+}
+# Where a field lies in its item, and its width. The tail counts from the end
+PLACES = {
+    'File header checksum': (0x10, 1),
+    'File data checksum': (0x11, 1),
+    'File tail': (-2, 2),
+    'Section checksum': (0x18, 4),
+    'Volume CRC32': (0x08, 4),
+    'Volume used space': (0x0C, 4),
+    'Volume header checksum': (0x32, 2),
+}
+LARGE_SECTION = 0xFFFFFF  # bytes, and from that size on the header has 4 more in front of the checksum
+# The log names at most as many hashes over a field
+MAX_NAMED_HASHES = 16
+
 FIELD = re.compile(r'^\[([0-9.]+)\] ([^:]+): (?:([0-9A-F]+)h, was ([0-9A-F]+)h|'
                    r'kept ([0-9A-F]+)h, calculated ([0-9A-F]+)h)(.*)$')
+RIGHT_NOW = re.compile(r'^\[([0-9.]+)\] ([^:]+): ([0-9A-F]+)h is right now(.*)$')
 CAUSE = re.compile(r'^, as \[([0-9.]+)\] changed$')
-COVERED = re.compile(r'^, covered by \[[0-9.]+\](?:, \[[0-9.]+\])*$')
+COVERED = re.compile(r'^, covered by (\[[0-9.]+\](?:, \[[0-9.]+\])*)$')
 PACKED = re.compile(r'^\[([0-9.]+)\] Unpacked data: changed at [0-9A-F]+h, packed data kept(.*)$')
 STATE = re.compile(r"^\[([0-9.]+)\] Copied, its state isn't valid$")
 HEADER = re.compile(r'^\[([0-9.]+)\] Header copied, it states [0-9A-F]+h bytes of a volume of [0-9A-F]+h$')
 TOO_LONG = re.compile(r'Volume size stored in header [0-9A-F]+h (?:is cut short by|runs into the next volume)')
-INVALID = re.compile(r'^([^:]+): ([0-9A-F]+)h(?: \(\d+\))?, invalid, should be ([0-9A-F]+)h')
+VALUE = re.compile(r'^([^:]+): ([0-9A-F]+)h(?: \(\d+\))?, (?:valid|invalid, should be ([0-9A-F]+)h)')
 NAMED_STATE = re.compile(r'^State: [0-9A-F]+h \(')
 WRONG_TAIL = re.compile(r'Invalid file tail value ([0-9A-F]+)h')
-WHOLE_IMAGE = re.compile(r'^# Image: (?:the same|\d+ bytes changed)$')
+INTEGRITY = re.compile(r'^integrity .*result=(\S+) group=(\d+) range=([0-9A-F]+)h\+([0-9A-F]+)h$')
+SIGNATURE = re.compile(r'^signature-block group=(\d+) range=([0-9A-F]+)h\+([0-9A-F]+)h$')
+DROPPED = 'pin reason=not-understood cause=records-dropped'
+UNCHANGED_IMAGE = '# Image: the same'
+CHANGED_IMAGE = re.compile(r'^# Image: (\d+ bytes changed)$')
 NEW_MESSAGE = re.compile(r'^new message: (.*)$')
 # The block map of a damaged volume can run on into bytes that were changed, so its size is another wrong one
 BLOCK_MAP = re.compile(r'^\[[0-9.]+\] error VOL-003: ')
+# A hash in unpacked data, whose range the snapshot doesn't have
+UNKNOWN_RANGE = re.compile(r'^\[[0-9.]+\] \w+ IMG-008: ', re.MULTILINE)
 
 # The header of a GUIDed section, without the CRC32 that follows it in one with a checksum
 GUIDED_HEADER_SIZE = 0x18
@@ -39,112 +69,238 @@ def is_below(path, parent):
     return path.startswith(parent + '.')
 
 
+def parents(path):
+    """The paths of the items above one, from the innermost outwards"""
+    while '.' in path:
+        path = path.rsplit('.', 1)[0]
+        yield path
+
+
 class Changes:
-    """The items whose fields changed, and those whose packed data stayed, which no change in them gets past"""
-    def __init__(self):
-        self.changed, self.packed = set(), set()
+    """What the log changed so far: its lines go from the innermost items outwards. No change in unpacked data
+    gets past the item it was unpacked from, as the packed data stays"""
+    def __init__(self, items):
+        # The data of an item that goes on at another place of the image isn't packed
+        self.packed = {i['path'] for i in items if i['uncompressed'] is not None
+                       and not any(r.startswith('split-item ') for r in i['records'])}
+        self.fields, self.items, self.above = {}, set(), set()
+
+    def add(self, path, field, value):
+        self.fields[path, field] = value
+        self.items.add(path)
+        for parent in parents(path):
+            # Those above it are known already
+            if parent in self.above:
+                break
+            self.above.add(parent)
+            if parent in self.packed:
+                break
 
     def reaches(self, change, path):
-        """Whether the change of one item changes the bytes of another one, or of itself"""
-        if change not in self.changed or change != path and not is_below(change, path):
+        """Whether the change of an item changes bytes in the data of one above it, unpacked or not"""
+        if change not in self.items or not is_below(change, path):
             return False
-        return not any(is_below(change, p) and (p == path or is_below(p, path)) for p in self.packed)
+        for parent in parents(change):
+            if parent == path:
+                return True
+            if parent in self.packed:
+                return False
+        return False
 
-    def any_in(self, path):
-        return any(self.reaches(c, path) for c in self.changed)
+    def are_under(self, path, field):
+        """Whether something changed that the field covers"""
+        if field in OVER_DATA:
+            return path in self.above and path not in self.packed
+        return any((path, other) in self.fields for other in OVER_FIELDS.get(field, ()))
+
+    def is_cause(self, change, path, field):
+        """Whether the log can name the change as the reason for another value of the field"""
+        is_own = change == path and field not in OVER_DATA
+        return self.are_under(path, field) and (is_own or self.reaches(change, path))
 
 
-def invalid_fields(items):
-    """{(path, the field as the log names it): (stored, calculated)} of the fields the parser calls invalid.
-    The calculated value is None where the snapshot doesn't say it"""
-    fields = {}
+def protected_bytes(items):
+    """[(start, end, path)] of the image bytes that hashes and signatures cover, with the item that holds each, in
+    the order of the tree. A hash that is wrong protects nothing"""
+    found = []
+    for item in items:
+        groups = set()
+        for m in filter(None, map(INTEGRITY.match, item['records'])):
+            if m.group(1) != 'invalid':
+                groups.add(m.group(2))
+                start = int(m.group(3), 16)
+                found.append((start, start + int(m.group(4), 16), item['path']))
+        for m in filter(None, map(SIGNATURE.match, item['records'])):
+            if m.group(1) in groups:
+                start = int(m.group(2), 16)
+                found.append((start, start + int(m.group(3), 16), item['path']))
+        # What was left out can be a hash over any bytes
+        if DROPPED in item['records']:
+            found.append((0, float('inf'), item['path']))
+    return found
+
+
+def protectors(protected, item, field):
+    """The paths of the items whose hashes cover some bytes of a field, each once"""
+    if item['base'] is None or field not in PLACES:
+        return []
+    offset, width = PLACES[field]
+    if offset < 0:
+        offset += snapread.size(item)
+    if field == 'Section checksum' and snapread.size(item) >= LARGE_SECTION:
+        offset += 4
+    start = item['base'] + offset
+    return list(dict.fromkeys(p for first, last, p in protected if first < start + width and start < last))
+
+
+def stored_fields(items):
+    """{(path, the field as the log names it): (stored, calculated)} of the fields the parser tells the value of,
+    without a calculated value for the valid ones, and those of them that are invalid"""
+    values, invalid = {}, {}
     for item in items:
         # A file that has a name in place of a GUID is one of an older Phoenix volume, with a header of another
         # format, which the builder takes as it is
         if item['type'] == 'File' and any(line.startswith('File name: ') for line in item['info']):
             continue
         for line in item['info']:
-            m = INVALID.match(line)
+            m = VALUE.match(line)
+            field = m and next((f for (kind, f), label in LABELS.items()
+                                if kind == item['type'] and label == m.group(1)), None)
             # A CRC32 behind the header lies in the data it covers, so no value of it is right
-            if not m or item['type'] == 'Section' and item['header'] <= GUIDED_HEADER_SIZE:
+            if not field or item['type'] == 'Section' and item['header'] <= GUIDED_HEADER_SIZE:
                 continue
-            for (kind, field), label in LABELS.items():
-                if kind == item['type'] and label == m.group(1):
-                    fields[item['path'], field] = (int(m.group(2), 16), int(m.group(3), 16))
+            values[item['path'], field] = int(m.group(2), 16)
+            if m.group(3):
+                invalid[item['path'], field] = (int(m.group(2), 16), int(m.group(3), 16))
         for text in item['messages']:
             m = WRONG_TAIL.search(text)
             if m:
-                fields[item['path'], 'File tail'] = (int(m.group(1), 16), None)
-    return fields
+                invalid[item['path'], 'File tail'] = (int(m.group(1), 16), None)
+    return values, invalid
+
+
+class Comparison:
+    """The fields of one image, and what the lines of its log say about them"""
+    def __init__(self, items):
+        self.by_path = {i['path']: i for i in items}
+        self.values, self.invalid = stored_fields(items)
+        self.changes, self.protected = Changes(items), protected_bytes(items)
+        self.copied = set()
+        self.has_changed_image = False
+
+    def info(self, path, key):
+        return self.by_path.get(path, {}).get(key, [])
+
+    def calculated(self, path, field, known):
+        """The value the builder has to calculate, None if the snapshot can't tell"""
+        if field == 'File tail':
+            # The inverse of the two checksums in the header, as they are now
+            header, data = (self.changes.fields.get((path, f), self.values.get((path, f)))
+                            for f in ('File header checksum', 'File data checksum'))
+            return None if header is None or data is None else ~(data << 8 | header) & 0xFFFF
+        # The parser calculated it over the bytes as they were
+        return None if known is None or self.changes.are_under(path, field) else known[1]
+
+    def is_field_explained(self, m):
+        """Whether the line of a field says what the snapshot lets expect. The field is no longer an open one"""
+        path, field, rest = m.group(1), m.group(2), m.group(7)
+        is_kept = m.group(5) is not None
+        stored, value = int(m.group(4) or m.group(5), 16), int(m.group(3) or m.group(6), 16)
+        known = self.invalid.pop((path, field), None)
+        if not is_kept:
+            self.changes.add(path, field, value)
+        if path not in self.by_path:
+            return False
+        item = self.by_path[path]
+        self.has_changed_image = self.has_changed_image or not is_kept and item['base'] is not None
+        if self.calculated(path, field, known) not in (None, value) or known and known[0] != stored:
+            return False
+        hashes, covered = protectors(self.protected, item, field), COVERED.match(rest)
+        if is_kept:
+            named = re.findall(r'[0-9.]+', covered.group(1)) if covered else []
+            is_named = named == hashes or len(named) == MAX_NAMED_HASHES and set(named) < set(hashes)
+            return bool(named) and is_named and (known is not None or self.changes.are_under(path, field))
+        if hashes:
+            return False
+        cause = CAUSE.match(rest)
+        if cause:
+            # It was right for the bytes as they were
+            return known is None and self.changes.is_cause(cause.group(1), path, field)
+        return known is not None and not rest
+
+    def is_right_now_explained(self, m):
+        """Whether a change below a field the parser calls invalid can have made it right"""
+        path, field, cause = m.group(1), m.group(2), CAUSE.match(m.group(4))
+        known = self.invalid.pop((path, field), None)
+        if not known or not cause or known[0] != int(m.group(3), 16):
+            return False
+        return self.changes.is_cause(cause.group(1), path, field)
+
+    def is_explained(self, line):
+        m = STATE.match(line)
+        if m:
+            self.copied.add(m.group(1))
+            return any(map(NAMED_STATE.match, self.info(m.group(1), 'info')))
+        m = HEADER.match(line)
+        if m:
+            self.invalid.pop((m.group(1), 'Volume header checksum'), None)
+            return any(map(TOO_LONG.search, self.info(m.group(1), 'messages')))
+        m = PACKED.match(line)
+        if m:
+            cause = CAUSE.match(m.group(2))
+            return bool(cause) and self.changes.reaches(cause.group(1), m.group(1))
+        m = RIGHT_NOW.match(line)
+        if m:
+            return self.is_right_now_explained(m)
+        m = FIELD.match(line)
+        return bool(m) and self.is_field_explained(m)
+
+    def without_line(self):
+        """What the log should have said. A file that is copied whole keeps all that is wrong in it"""
+        return ['[%s] %s: %Xh is invalid, and the log has no line for it' % (path, field, stored)
+                for (path, field), (stored, _) in sorted(self.invalid.items())
+                if path not in self.copied and not self.copied.intersection(parents(path))]
+
+
+def unexplained_result(status, result, snapshot):
+    """The lines about the image as a whole that can't be right: its size, bytes that changed in no field, and
+    what the parser says about the result"""
+    found = [l for l in result if l.startswith('build=') and not l.startswith('build=0 ')]
+    if CHANGED_IMAGE.match(status):
+        again = [l for l in result if l.startswith('Parsed again: ')]
+        parsed = re.search(r'^parse=\d+ \((.*)\)$', snapshot, re.MULTILINE)
+        if not again:
+            found.append('the changed image was not parsed again')
+        elif not parsed or not again[0].startswith('Parsed again: %s, ' % parsed.group(1)):
+            found += again
+    elif status != UNCHANGED_IMAGE:
+        found.append(status[2:])
+    for m in filter(None, map(NEW_MESSAGE.match, result)):
+        block_map = BLOCK_MAP.match(m.group(1))
+        if not block_map or '\n' + block_map.group(0) not in snapshot:
+            found.append(m.group(0))
+    return found
 
 
 def unexplained(snapshot, log):
     """The lines of a build log that the snapshot of the image doesn't explain, and the invalid fields of the
     snapshot that the log says nothing about"""
     parts = snapread.sections(log)
-    if 'build' not in parts or 'result' not in parts:
+    if 'build' not in parts or not any(l.startswith('build=') for l in parts.get('result', [])):
         return ['the build log is incomplete']
-    found = [line[2:] for line in log.split('\n')[1:2] if not WHOLE_IMAGE.match(line)]
-    for m in filter(None, map(NEW_MESSAGE.match, parts['result'])):
-        block_map = BLOCK_MAP.match(m.group(1))
-        if not block_map or '\n' + block_map.group(0) not in snapshot:
-            found.append(m.group(0))
+    status = log.split('\n')[1]
+    found = unexplained_result(status, parts['result'], snapshot)
+    lines = list(filter(None, parts['build']))
+    changed = CHANGED_IMAGE.match(status)
+    if changed and not lines:
+        found.append('the image changed, and the log has no line for it')
     # Most images have nothing to compare, and reading the items of their large snapshots takes the longest
-    if not any(parts['build']) and ', invalid' not in snapshot and not WRONG_TAIL.search(snapshot):
+    if not lines and ', invalid' not in snapshot and not WRONG_TAIL.search(snapshot):
         return found
-    items = snapread.parse(snapshot)
-    by_path = {i['path']: i for i in items}
-    expected = invalid_fields(items)
-    changes, copied = Changes(), set()
-    for line in filter(None, parts['build']):
-        m = STATE.match(line)
-        if m:
-            copied.add(m.group(1))
-            if not any(NAMED_STATE.match(i) for i in by_path.get(m.group(1), {'info': []})['info']):
-                found.append(line)
-            continue
-        m = HEADER.match(line)
-        if m:
-            expected.pop((m.group(1), 'Volume header checksum'), None)
-            if not any(TOO_LONG.search(text) for text in by_path.get(m.group(1), {'messages': []})['messages']):
-                found.append(line)
-            continue
-        m = PACKED.match(line)
-        if m:
-            cause = CAUSE.match(m.group(2))
-            if not cause or cause.group(1) == m.group(1) or not changes.reaches(cause.group(1), m.group(1)):
-                found.append(line)
-            changes.packed.add(m.group(1))
-            continue
-        m = FIELD.match(line)
-        if not m or not explained(m, expected, changes):
-            found.append(line)
-        if m and m.group(3):
-            changes.changed.add(m.group(1))
-    for (path, field), (stored, calculated) in sorted(expected.items()):
-        # A file that is copied whole keeps all that is wrong in it, and a change below a wrong checksum can
-        # make it right
-        is_copied = path in copied or any(is_below(path, c) for c in copied)
-        if not is_copied and not changes.any_in(path):
-            found.append('[%s] %s: %Xh is invalid, and the log has no line for it' % (path, field, stored))
+    comparison = Comparison(snapread.parse(snapshot))
+    found += [line for line in lines if not comparison.is_explained(line)] + comparison.without_line()
+    if status == UNCHANGED_IMAGE and comparison.has_changed_image:
+        found.append('a field in the image changed, and the image is the same')
+    if changed and comparison.has_changed_image and UNKNOWN_RANGE.search(snapshot):
+        found.append('%s, and a hash in unpacked data can cover them' % changed.group(1))
     return found
-
-
-def explained(m, expected, changes):
-    """Whether the line of a field says what the snapshot lets expect. Takes the field out of the expected ones"""
-    path, field, rest = m.group(1), m.group(2), m.group(7)
-    stored, value = int(m.group(4) or m.group(5), 16), int(m.group(3) or m.group(6), 16)
-    known = expected.pop((path, field), None)
-    is_over_change = changes.any_in(path)
-    cause = CAUSE.match(rest)
-    if cause:
-        # It was right for the bytes as they were
-        return known is None and changes.reaches(cause.group(1), path)
-    is_kept = m.group(5) is not None
-    if is_kept != bool(COVERED.match(rest)) or not is_kept and rest:
-        return False
-    if known is None:
-        # It was right for the bytes as they were, and stays although some below it changed
-        return is_kept and is_over_change
-    # The parser calculated it over the bytes as they were, so a change below leads to another value
-    return known[0] == stored and (known[1] in (None, value) or is_over_change)

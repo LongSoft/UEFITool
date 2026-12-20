@@ -315,6 +315,35 @@ static std::string withWrongFileChecksum(std::string volume)
     return volume;
 }
 
+// An image of a volume with a file whose header checksum is wrong, for hashes over some of its bytes
+struct ProtectedFile {
+    ProtectedFile()
+        : right(ffsVolume(std::vector<std::string>(1, ffsFile(0x41, EFI_FV_FILETYPE_RAW, "abcde")), 0x1000)),
+          wrong(withWrongFileChecksum(right))
+    {
+        FfsParser parser(&model);
+        REQUIRE(parser.parse(toBytes(wrong)) == U_SUCCESS);
+        file = model.findByBase(FIRST_FILE);
+        REQUIRE(model.type(file) == Types::File);
+    }
+    std::string right;
+    std::string wrong;
+    TreeModel model;
+    UModelIndex file;
+};
+
+// Adds a hash over a range of the image to an item, as a parser does for the item that holds it
+static void addHash(TreeModel & model, const UModelIndex & holder, const UINT32 offset, const UINT32 size,
+                    const UINT8 result)
+{
+    INTEGRITY_RECORD integrityRecord = { };
+    integrityRecord.offset = offset;
+    integrityRecord.size = size;
+    integrityRecord.group = 7;
+    integrityRecord.result = result;
+    REQUIRE(model.addRecord(holder, integrityRecord));
+}
+
 TEST_CASE("The wrong checksums of a file are put right when its image is built")
 {
     const std::string section = ffsSection(EFI_SECTION_RAW, "abcde");
@@ -400,6 +429,41 @@ TEST_CASE("The innermost item is the reason for all that changes over it when an
     CHECK(log[1].index != log[2].index);
     CHECK(log[1].causes == std::vector<UModelIndex>(1, log[0].index));
     CHECK(log[2].causes == std::vector<UModelIndex>(1, log[0].index));
+}
+
+TEST_CASE("A wrong checksum that a change below makes right is in the log of a rebuild")
+{
+    // The file was summed over the section with its right CRC32, which was damaged later
+    const std::string section = crc32Section(ffsSection(EFI_SECTION_RAW, "abcde"));
+    const std::string right = volumeWithSummedFile(section);
+    std::string wrong = right;
+    wrong[FIRST_FILE + 24 + 24] = (char)(wrong[FIRST_FILE + 24 + 24] + 1);
+    std::vector<BuildLogEntry> log;
+    BuildCounts counts = { };
+    CHECK(rebuilt(wrong, log, counts) == right);
+    REQUIRE(log.size() == 2);
+    CHECK(log[0].result == BuildResults::Changed);
+    CHECK(log[1].result == BuildResults::RightNow);
+    CHECK(log[1].text
+          == usprintf("0.0.0 File data checksum: %02Xh is right now as 0.0.0.0", (UINT8)right[FIRST_FILE + 17]));
+    CHECK(log[1].written.empty());
+    CHECK(counts.changed == 1);
+}
+
+TEST_CASE("The log of a rebuild tells where the bytes of a changed field lie in the image")
+{
+    ProtectedFile image;
+    std::vector<BuildLogEntry> log;
+    (void)built(image.model, &log);
+    REQUIRE(log.size() == 1);
+    REQUIRE(log[0].written.size() == 1);
+    CHECK(log[0].written[0].first == FIRST_FILE + 16);
+    CHECK(log[0].written[0].second == FIRST_FILE + 17);
+    // Not for one that is kept
+    addHash(image.model, image.file, 0, 0x1000, IntegrityResults::Valid);
+    (void)built(image.model, &log);
+    REQUIRE(log.size() == 1);
+    CHECK(log[0].written.empty());
 }
 
 TEST_CASE("A field over another one of the same item that was wrong names that item when an image is built")
@@ -608,35 +672,6 @@ TEST_CASE("The file of a Phoenix volume, whose header is another one, is built f
     CHECK(log.empty());
 }
 
-// An image of a volume with a file whose header checksum is wrong, for hashes over some of its bytes
-struct ProtectedFile {
-    ProtectedFile()
-        : right(ffsVolume(std::vector<std::string>(1, ffsFile(0x41, EFI_FV_FILETYPE_RAW, "abcde")), 0x1000)),
-          wrong(withWrongFileChecksum(right))
-    {
-        FfsParser parser(&model);
-        REQUIRE(parser.parse(toBytes(wrong)) == U_SUCCESS);
-        file = model.findByBase(FIRST_FILE);
-        REQUIRE(model.type(file) == Types::File);
-    }
-    std::string right;
-    std::string wrong;
-    TreeModel model;
-    UModelIndex file;
-};
-
-// Adds a hash over a range of the image to an item, as a parser does for the item that holds it
-static void addHash(TreeModel & model, const UModelIndex & holder, const UINT32 offset, const UINT32 size,
-                    const UINT8 result)
-{
-    INTEGRITY_RECORD integrityRecord = { };
-    integrityRecord.offset = offset;
-    integrityRecord.size = size;
-    integrityRecord.group = 7;
-    integrityRecord.result = result;
-    REQUIRE(model.addRecord(holder, integrityRecord));
-}
-
 TEST_CASE("A wrong field that a hash covers is kept when an image is built, unless the hash is wrong too")
 {
     const struct {
@@ -818,6 +853,7 @@ TEST_CASE("A field in unpacked data isn't kept for a hash over the packed bytes 
     CHECK(built(model, &log) == "HHHHpacked");
     REQUIRE(log.size() == 2);
     CHECK(log[0].result == BuildResults::Changed);
+    CHECK(log[0].written.empty());
     CHECK(log[1].result == BuildResults::NotPacked);
     CHECK(log[1].causes == std::vector<UModelIndex>(1, fileIndex));
 }
@@ -908,6 +944,13 @@ TEST_CASE("The fields of an item across the cut of split data are looked up at b
         REQUIRE(log.size() == 2);
         CHECK((log[0].result == BuildResults::Kept) == (i == 1));
         CHECK((log[1].result == BuildResults::Kept) == (i == 0));
+        // The header checksum lies in the first part, and the tail in the rest
+        const BuildLogEntry & changed = log[(size_t)i];
+        REQUIRE(changed.written.size() == 1);
+        const UINT32 starts[] = { firstBase + 16, restSize - 2 };
+        const UINT32 ends[] = { firstBase + 17, restSize };
+        CHECK(changed.written[0].first == starts[i]);
+        CHECK(changed.written[0].second == ends[i]);
     }
 }
 

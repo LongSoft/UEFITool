@@ -677,6 +677,38 @@ static void dumpSecondParse(std::ostream & out, const FfsParser & parser, const 
         out << "new message: " << added[i] << '\n';
 }
 
+// How many bytes of an image a rebuild changed, and how many of them lie in no field the log calls changed
+struct ImageChanges {
+    size_t bytes;
+    size_t bytesElsewhere;
+    size_t firstElsewhere;
+};
+
+static ImageChanges compareImages(const UByteArray & image, const UByteArray & built,
+                                  const std::vector<BuildLogEntry> & log)
+{
+    const size_t size = (size_t)image.size();
+    std::vector<bool> isField(size);
+    for (size_t i = 0; i < log.size(); i++) {
+        for (size_t j = 0; j < log[i].written.size(); j++) {
+            for (UINT64 k = log[i].written[j].first; k < log[i].written[j].second && k < size; k++)
+                isField[(size_t)k] = true;
+        }
+    }
+    ImageChanges changes = { };
+    for (size_t i = 0; i < size; i++) {
+        if (built.constData()[i] == image.constData()[i])
+            continue;
+        changes.bytes++;
+        if (isField[i])
+            continue;
+        if (changes.bytesElsewhere == 0)
+            changes.firstElsewhere = i;
+        changes.bytesElsewhere++;
+    }
+    return changes;
+}
+
 // Builds the image anew from its tree, and writes everything that isn't as it was
 static void dumpBuild(std::ostream & out, const TreeModel & model, const FfsParser & parser,
                       const ParseOptions & options, const UByteArray & image)
@@ -684,20 +716,26 @@ static void dumpBuild(std::ostream & out, const TreeModel & model, const FfsPars
     FfsBuilder builder(&model);
     UByteArray built;
     const USTATUS result = builder.rebuildAll(model.index(0, 0), built);
+    const std::vector<BuildLogEntry> log = builder.log();
     const bool isComparable = result == U_SUCCESS && built.size() == image.size();
-    size_t changed = 0;
-    for (int i = 0; isComparable && i < image.size(); i++)
-        changed += built.constData()[i] != image.constData()[i] ? 1 : 0;
+    ImageChanges changes = { };
+    if (isComparable)
+        changes = compareImages(image, built, log);
     out << "# uefitool_snapshot build log v1\n# ";
     if (!isComparable)
         out << "Image: " << hex(built.size()) << " bytes, was " << hex(image.size());
-    else if (changed == 0)
+    else if (changes.bytes == 0)
         out << "Image: the same";
     else
-        out << "Image: " << changed << " bytes changed";
+        out << "Image: " << changes.bytes << " bytes changed";
+    if (changes.bytesElsewhere != 0)
+        out
+            << ", "
+            << changes.bytesElsewhere
+            << " of them in no field, the first at "
+            << hex(changes.firstElsewhere);
 
     out << "\n## build\n";
-    const std::vector<BuildLogEntry> log = builder.log();
     for (size_t i = 0; i < log.size(); i++)
         out << '[' << path(log[i].index) << "] " << esc(str(log[i].text)) << buildCauses(log[i]) << '\n';
 
@@ -721,7 +759,7 @@ static void dumpBuild(std::ostream & out, const TreeModel & model, const FfsPars
         << " changed, "
         << counts.kept
         << " kept\n";
-    if (changed != 0)
+    if (changes.bytes != 0)
         dumpSecondParse(out, parser, options, built);
 }
 

@@ -481,7 +481,7 @@ class RebuildCheck(unittest.TestCase):
                 line = '[0.1] File header checksum: 5Ah, was 3Ch\\n' if name == 'wrong' else ''
                 open(args[args.index('-o') + 1], 'w').write('# v1\\n## tree\\n[0] Image\\n## result\\n')
                 open(args[args.index('--build-log') + 1], 'w').write(
-                    '# v1\\n# Image: the same\\n## build\\n' + line + '## result\\n')
+                    '# v1\\n# Image: the same\\n## build\\n' + line + '## result\\nbuild=0 (Success)\\n')
                 '''))
         os.chmod(tool, 0o755)
 

@@ -170,19 +170,34 @@ place of the snapshot), with every size and checksum of volumes, files and secti
 own code (`common/builderfields.*`). The log has a line for each thing that isn't as it was:
 
 - `File header checksum: 5Ah, was 3Ch`: the field was wrong by itself.
-- `..., as [0.2.11.4] changed`: it was right, and follows a change below it.
-- `kept 3Ch, calculated 5Ah, covered by [0.5.2]`: a hash or signature of that item covers the field.
+- `..., as [0.2.11.4] changed`: it was right, and follows a change of that item.
+- `File data checksum: 3Dh is right now, as [0.2.11.4] changed`: it was wrong, and the change made it right.
+- `kept 3Ch, calculated 5Ah, covered by [0.5.2]`: a hash or signature of that item covers the field. The log
+  names at most 16 such items. An item whose records didn't all fit covers everything.
 - `Unpacked data: changed at 1A0h, packed data kept`: nothing packs data, so nothing of it reaches the image.
 - `Copied, its state isn't valid`: a deleted or unfinished file, taken whole.
 - `Header copied, it states 20000h bytes of a volume of 10000h`: the header of a volume that ends early stays
   whole, as a right checksum would make the parser believe its length.
 - `Copied, its items have 8h bytes of its Ch`: the items don't fill their parent, a bug of the parser.
 
-`harness.py rebuild-check` compares each log with the snapshot of the same parse. Every field wrong by itself must
-be "invalid" in the info of its item with the same two values, every "invalid" must have its line, and an image
-that was changed must parse again without a new message. A line that only one side has is a bug of the parser or of
-the builder, so never record a log before this check passes. It needs no baselines: `--only san` runs it with the
-sanitizers, and `--sets fuzzregress` on damaged images, which have no recorded logs.
+The second line says how many bytes of the image changed, and how many of them lie in no field the log names.
+
+`harness.py rebuild-check` compares each log with the snapshot of the same parse. All of this must hold:
+
+- A field wrong by itself is "invalid" in the info of its item, with the same two values, and every "invalid" has
+  its line.
+- A change is the reason only for fields that cover it. A header checksum doesn't cover the data behind the header.
+- A field is kept exactly where the hash and signature records of the snapshot cover it, and the log names the
+  items that hold them.
+- No byte changed outside of the fields, and the changed image parses as before, without a new message.
+
+A line that only one side has is a bug of the parser or of the builder, so never record a log before this check
+passes. It needs no baselines: `--only san` runs it with the sanitizers, and `--sets fuzzregress` on damaged
+images, which have no recorded logs. Two things it can't tell:
+
+- A checksum in unpacked data that should have followed a change below it and has no line, as unpacked data isn't
+  parsed again.
+- What a hash held in unpacked data covers. An image with one (IMG-008) fails as soon as a rebuild changes it.
 
 ## Judging a difference
 

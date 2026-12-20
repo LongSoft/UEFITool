@@ -768,15 +768,15 @@ def boot_guard_v1_pmda():
     return volume_with_pmda([data_file], 0x48 + 24, data)
 
 
-def revision_1_file(tag, attributes, body, wrong_header=False, wrong_data=False, wrong_tail=False):
+def revision_1_file(tag, attributes, body, wrong_header=False, wrong_data=False, wrong_tail=False, summed=None):
     """A freeform file of a revision 1 volume, with the checksums and the tail its attributes ask for, or with
-    wrong ones. The tail is the inverse of the two checksums."""
+    wrong ones, such as a sum over other data than its body. The tail is the inverse of the two checksums."""
     has_tail = attributes & 0x01
     size = 24 + len(body) + (2 if has_tail else 0)
     name = guid_bytes('55555555-0000-0000-0000-0000000000%02X' % tag)
     hdr = bytearray(name + b'\0\0' + bytes([0x02, attributes]) + size.to_bytes(3, 'little') + b'\0')
     hdr[16] = (-sum(hdr) + (0x21 if wrong_header else 0)) & 0xFF
-    hdr[17] = ((-sum(body) if attributes & 0x40 else 0x5A) + (0x43 if wrong_data else 0)) & 0xFF
+    hdr[17] = ((-sum(summed or body) if attributes & 0x40 else 0x5A) + (0x43 if wrong_data else 0)) & 0xFF
     hdr[23] = 0xF8
     tail = bytes([~hdr[16] & 0xFF, ~hdr[17] & 0xFF ^ (0x65 if wrong_tail else 0)]) if has_tail else b''
     return bytes(hdr) + body + tail
@@ -784,13 +784,18 @@ def revision_1_file(tag, attributes, body, wrong_header=False, wrong_data=False,
 
 def volume_with_wrong_fields(tag):
     """A revision 1 volume whose header checksum is wrong, with a file for each field that can be: the CRC32 of a
-    section, the two checksums of a file and its tail."""
-    crc_section = guided('FC1BCDB0-7D31-49AA-936A-A4600D9DD083', 0x02, struct.pack('<I', 0x12345678 + tag),
-                         raw_section(b'crc!'))
+    section, the two checksums of a file and its tail. Behind them come one whose tail fits its two wrong
+    checksums, and two that are summed over a section with a wrong CRC32, one of them as if it were right."""
+    crc_guid, inner = 'FC1BCDB0-7D31-49AA-936A-A4600D9DD083', raw_section(b'crc!')
+    crc_section = guided(crc_guid, 0x02, struct.pack('<I', 0x12345678 + tag), inner)
+    right_section = guided(crc_guid, 0x02, struct.pack('<I', zlib.crc32(inner)), inner)
     files = [revision_1_file(tag, 0x00, crc_section),
              revision_1_file(tag + 1, 0x00, raw_section(b'header'), wrong_header=True),
              revision_1_file(tag + 2, 0x40, raw_section(b'data'), wrong_data=True),
-             revision_1_file(tag + 3, 0x01, raw_section(b'tail'), wrong_tail=True)]
+             revision_1_file(tag + 3, 0x01, raw_section(b'tail'), wrong_tail=True),
+             revision_1_file(tag + 4, 0x41, raw_section(b'both'), wrong_header=True, wrong_data=True),
+             revision_1_file(tag + 5, 0x40, crc_section),
+             revision_1_file(tag + 6, 0x40, crc_section, summed=right_section)]
     image = bytearray(volume(files, 0x400))
     image[0x37] = 1
     struct.pack_into('<II', image, 0x38, 1, 0x400)
@@ -799,7 +804,7 @@ def volume_with_wrong_fields(tag):
 
 
 def wrong_fields_under_a_hash():
-    """Two volumes with every wrong size or checksum, each in a section with a valid CRC32, and the first of them
+    """Two volumes with every wrong checksum, each in a section with a valid CRC32, and the first of them
     under the valid hashes of a Boot Guard v1 policy. A rebuild has to keep the fields of the first one, and to
     calculate those of the second, with the CRC32 over them."""
     volumes = volume_with_wrong_fields(0x10), volume_with_wrong_fields(0x20)

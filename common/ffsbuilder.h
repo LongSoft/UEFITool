@@ -24,6 +24,7 @@ WITHOUT WARRANTIES OR REPRESENTATIONS OF ANY KIND, EITHER EXPRESS OR IMPLIED.
 #include "ustring.h"
 #include "ffsparser.h"
 #include "messages.h"
+#include "protectedranges.h"
 #include "treemodel.h"
 
 // How many hashes over a field the log names. An image can have as many over each of its fields as it likes
@@ -35,7 +36,8 @@ enum : UINT8 {
     Changed = 1,
     NotPacked = 2, // Unpacked data that was built differently, with its packed bytes as they were
     Copied = 3,    // An item that can't be built from the items in it, or a header that can't be made right
-    Kept = 4       // Calculated differently, but a hash or signature covers the bytes
+    Kept = 4,      // Calculated differently, but a hash or signature covers the bytes
+    RightNow = 5   // A wrong checksum that a change to the bytes it covers made right
 };
 }
 
@@ -46,6 +48,7 @@ struct BuildLogEntry {
     UINT8 result;
     UString text;
     std::vector<UModelIndex> causes;
+    ByteRanges written; // The bytes of a changed field in the image, none for one in unpacked data
 };
 
 // How many items were built, and what became of the fields calculated for them
@@ -65,7 +68,7 @@ class FfsBuilder : public MessageSource {
 public:
     explicit FfsBuilder(const TreeModel* treeModel);
 
-    // Builds every item anew, whatever its action says, to prove the builder and the parser against each other
+    // Builds every item anew but those marked for removal, to prove the builder and the parser against each other
     USTATUS rebuildAll(const UModelIndex & root, UByteArray & image);
 
     // What isn't as it was, each item after the ones in it
@@ -98,12 +101,15 @@ private:
     UINT64 findLastEnds(const size_t first, const size_t last);
     void findProtectedBytes(const size_t first, const size_t last, const UINT64 start, const UINT64 end,
                             std::vector<const ProtectedBytes*> & found) const;
-    std::vector<UModelIndex> protectorsOf(const UModelIndex & index, const DerivedField & field) const;
+    ByteRanges placesOf(const UModelIndex & index, const DerivedField & field) const;
+    std::vector<UModelIndex> protectorsOf(const ByteRanges & places) const;
     BuiltBytes asIs(const UModelIndex & index) const;
     BuiltBytes buildItem(const UModelIndex & index);
     BuiltBytes buildSplitPart(const UModelIndex & index, const UINT32 itemBase, const bool isRest) const;
     bool buildItemsIn(const UModelIndex & index, BuiltBytes & data);
     void buildSplitItems(const UModelIndex & index);
+    bool wasRight(const UModelIndex & index, const FieldCalculator calculate, const FieldFacts & facts,
+                  const UINT64 stored) const;
     void buildFields(const UModelIndex & index, BuiltBytes & item);
     UByteArray buildAlignmentBytes(const UModelIndex & index, const UINT32 position) const;
     VOLUME_RECORD volumeAround(const UModelIndex & index) const;

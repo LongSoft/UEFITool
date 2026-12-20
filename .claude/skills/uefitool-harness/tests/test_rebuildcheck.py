@@ -1,5 +1,6 @@
 """Tests of rebuildcheck.py: build logs against the snapshots of the same images. Run: harness.py selftest"""
 import os
+import re
 import sys
 import unittest
 
@@ -7,22 +8,33 @@ sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), '..'
 import rebuildcheck  # noqa: E402
 
 ITEM = '''[%s] %s | item
-  offset=0h base=0h fixed=0 compressed=0
-  header=%s:1C4DBA8E body=C4h:CE24E532 tail=0
-%s'''
+  offset=0h base=%s fixed=0 compressed=0
+  header=%s:1C4DBA8E body=C4h:CE24E532 tail=0%s
+%s%s'''
+BUILT = 'build=0 (Success)'
 
 
 def snapshot(items, messages=()):
-    """A snapshot of (path, type, info lines) and messages"""
-    tree = ''.join(ITEM % (path, kind, '18h' if kind.endswith('no CRC32') else '1Ch',
-                           ''.join('  | %s\n' % line for line in info)) for path, kind, info in items)
+    """A snapshot of messages and (path, type, info lines, {'records': [...], 'base': ..., 'unpacked': True})"""
+    tree = ''
+    for path, kind, info, *more in items:
+        more = more[0] if more else {}
+        tree += ITEM % (path, kind, more.get('base', '0h'), '18h' if kind.endswith('no CRC32') else '1Ch',
+                        ' uncompressed=40h:1C45ECFA' if more.get('unpacked') else '',
+                        ''.join('  record: %s\n' % r for r in more.get('records', ())),
+                        ''.join('  | %s\n' % line for line in info))
     return '# uefitool_snapshot v1\n## tree\n%s## messages\n%s## result\nparse=0 (Success)\n' % (
         tree, ''.join(m + '\n' for m in messages))
 
 
 def log(*lines, result=(), status='Image: the same'):
     return '# uefitool_snapshot build log v1\n# %s\n## build\n%s## result\n%s' % (
-        status, ''.join(l + '\n' for l in lines), ''.join(l + '\n' for l in result))
+        status, ''.join(l + '\n' for l in lines), ''.join(l + '\n' for l in (BUILT,) + tuple(result)))
+
+
+def integrity(start, size, result='valid', group=1):
+    return 'integrity mechanism=ami-v3 algorithm=Bh result=%s group=%d range=%Xh+%Xh' % (
+        result, group, start, size)
 
 
 WRONG_FILE = ('0.1', 'File / Raw', ['Header checksum: 3Ch, invalid, should be 5Ah', 'Data checksum: AAh, valid'])
@@ -31,9 +43,16 @@ FIXED = '[0.1] File header checksum: 5Ah, was 3Ch'
 
 
 class Unexplained(unittest.TestCase):
-    def check(self, items, entries, expected, messages=(), result=()):
-        self.assertEqual(rebuildcheck.unexplained(snapshot(items, messages), log(*entries, result=result)),
-                         expected)
+    def check(self, items, entries, expected, messages=(), result=None, status=None):
+        # The image of most of these has changed, and is parsed again without new messages
+        if status is None and any(re.search(r'h, was ', e) for e in entries) and any(
+                len(i) < 4 or i[3].get('base') != '-' for i in items):
+            status = 'Image: 1 bytes changed'
+        if result is None:
+            result = ['Parsed again: Success, 0 messages gone, 0 new'] if status else []
+        status = status or 'Image: the same'
+        self.assertEqual(rebuildcheck.unexplained(snapshot(items, messages),
+                                                  log(*entries, result=result, status=status)), expected)
 
     def test_a_change_of_an_invalid_field_is_explained(self):
         self.check([WRONG_FILE], [FIXED], [])
@@ -75,14 +94,94 @@ class Unexplained(unittest.TestCase):
 
     def test_a_kept_field_is_explained_by_the_hash_over_it(self):
         kept = '[0.1] File header checksum: kept 3Ch, calculated 5Ah'
-        self.check([WRONG_FILE], [kept + ', covered by [0.2], [0.3]'], [])
-        self.check([WRONG_FILE], [kept], [kept])
-        self.check([RIGHT_FILE], [kept + ', covered by [0.2]'], [kept + ', covered by [0.2]'])
+        def holder(path, *records):
+            return (path, 'File / Raw', [], {'records': records})
+        over, beside = integrity(0x10, 1), integrity(0x11, 1)
+        self.check([WRONG_FILE, holder('0.2', over)], [kept + ', covered by [0.2]'], [])
+        self.check([WRONG_FILE, holder('0.2', over), holder('0.3', over)],
+                   [kept + ', covered by [0.2], [0.3]'], [])
+        # Those named have to be the ones over the field, and all of them
+        for items, names in (([], ', covered by [0.2]'),
+                             ([holder('0.2', over)], ''),
+                             ([holder('0.2', over), holder('0.3', over)], ', covered by [0.2]'),
+                             ([holder('0.2', over), holder('0.3', beside)], ', covered by [0.2], [0.3]'),
+                             ([holder('0.2', integrity(0x10, 1, 'invalid'))], ', covered by [0.2]')):
+            self.check([WRONG_FILE] + items, [kept + names], [kept + names])
+        right = [RIGHT_FILE, holder('0.2', over)]
+        self.check(right, [kept + ', covered by [0.2]'], [kept + ', covered by [0.2]'])
 
-    def test_an_invalid_field_that_a_change_below_made_right_needs_no_line(self):
+    def test_a_change_under_a_hash_is_found(self):
+        for result in ('valid', 'not-verified'):
+            holder = ('0.2', 'File / Raw', [], {'records': [integrity(0, 0x100, result)]})
+            self.check([WRONG_FILE, holder], [FIXED], [FIXED])
+        self.check([WRONG_FILE, ('0.2', 'File / Raw', [], {'records': [integrity(0, 0x100, 'invalid')]})], [FIXED],
+                   [])
+
+    def test_the_bytes_of_a_signature_are_covered_too(self):
+        block = 'signature-block group=2 range=10h+1h'
+        for result, expected in (('valid', [FIXED]), ('invalid', [])):
+            records = [integrity(0x800, 0x10, result, group=2), block]
+            self.check([WRONG_FILE, ('0.2', 'File / Raw', [], {'records': records})], [FIXED], expected)
+
+    def test_an_item_with_dropped_records_covers_everything(self):
+        kept = '[0.1] File header checksum: kept 3Ch, calculated 5Ah, covered by [0.2]'
+        item = ('0.2', 'File / Raw', [], {'records': ['pin reason=not-understood cause=records-dropped']})
+        self.check([WRONG_FILE, item], [kept], [])
+        self.check([WRONG_FILE, item], [FIXED], [FIXED])
+
+    def test_a_field_in_unpacked_data_has_no_hash_over_it(self):
+        item = WRONG_FILE + ({'base': '-'},)
+        holder = ('0.2', 'File / Raw', [], {'records': [integrity(0, 0x1000)]})
+        self.check([item, holder], [FIXED], [])
+        kept = '[0.1] File header checksum: kept 3Ch, calculated 5Ah, covered by [0.2]'
+        self.check([item, holder], [kept], [kept])
+
+    def test_a_change_beside_hashes_nobody_knows_of_is_found(self):
+        message = ['[0.2] info IMG-008: The Dell ranges hash is held in decompressed data, the bytes it covers '
+                   'are not recorded']
+        changed = {'status': 'Image: 1 bytes changed', 'result': ['Parsed again: Success, 1 messages gone, 0 new']}
+        self.check([WRONG_FILE], [FIXED], ['1 bytes changed, and a hash in unpacked data can cover them'], message,
+                   **changed)
+        self.check([WRONG_FILE], [FIXED], [], (), **changed)
+        self.check([WRONG_FILE + ({'base': '-'},)], [FIXED], [], message)
+
+    def test_an_invalid_field_that_a_change_below_made_right_needs_its_line(self):
         wrong = ('0.1', 'File / Raw', ['Data checksum: 11h, invalid, should be 12h'])
         section = ('0.1.0', 'Section / GUID defined', ['Checksum: 00000001h, invalid, should be 00000002h'])
-        self.check([wrong, section], ['[0.1.0] Section checksum: 00000002h, was 00000001h'], [])
+        below = '[0.1.0] Section checksum: 00000002h, was 00000001h'
+        line = '[0.1] File data checksum: 11h is right now, as [0.1.0] changed'
+        self.check([wrong, section], [below, line], [])
+        missing = '[0.1] File data checksum: 11h is invalid, and the log has no line for it'
+        self.check([wrong, section], [below], [missing])
+        # Without the change, with another value, or for one that was right before
+        self.check([wrong, section], [line, below], [line])
+        other = line.replace('11h', '13h')
+        self.check([wrong, section], [below, other], [other])
+        self.check([RIGHT_FILE, section], [below, line], [line])
+
+    def test_a_change_below_is_no_reason_for_a_header_checksum(self):
+        # They cover neither the data of a file nor the files of a volume
+        section = ('0.1.0', 'Section / GUID defined', ['Checksum: 00000001h, invalid, should be 00000002h'])
+        below = '[0.1.0] Section checksum: 00000002h, was 00000001h'
+        missing = '[0.1] File header checksum: 3Ch is invalid, and the log has no line for it'
+        self.check([WRONG_FILE, section], [below], [missing])
+        for line in ('[0.1] File header checksum: 5Bh, was 3Ch',
+                     '[0.1] File header checksum: 3Ch is right now, as [0.1.0] changed'):
+            self.check([WRONG_FILE, section], [below, line], [line])
+        volume = ('0.1', 'Volume / FFSv2', ['Checksum: 4CB1h, invalid, should be CA97h'])
+        line = '[0.1] Volume header checksum: DEADh, was 4CB1h'
+        self.check([volume, section], [below, line], [line])
+        volume = ('0.1', 'Volume / FFSv2', ['Checksum: 4CB1h, valid'])
+        line = '[0.1] Volume header checksum: DEADh, was 4CB1h, as [0.1.0] changed'
+        self.check([volume, section], [below, line], [line])
+
+    def test_a_header_checksum_follows_a_changed_crc32_in_the_header(self):
+        volume = ('0.1', 'Volume / FFSv2', ['Checksum: 4CB1h, valid'])
+        file = ('0.1.0', 'File / Raw', ['Header checksum: 3Ch, invalid, should be 5Ah'])
+        self.check([volume, file],
+                   ['[0.1.0] File header checksum: 5Ah, was 3Ch',
+                    '[0.1] Volume CRC32: 00000001h, was 00000002h, as [0.1.0] changed',
+                    '[0.1] Volume header checksum: CA97h, was 4CB1h, as [0.1.0] changed'], [])
 
     def test_a_file_with_a_header_of_another_format_is_left_out(self):
         self.check([('0.1', 'File / Raw', ['File name: _P00'] + WRONG_FILE[2])], [], [])
@@ -91,23 +190,42 @@ class Unexplained(unittest.TestCase):
         self.check([('0.1', 'Section / no CRC32', ['Checksum: 00000001h, invalid, should be 00000002h'])], [], [])
 
     def test_a_kept_field_over_a_change_is_explained_by_it(self):
-        section = ('0.1.0', 'Section / GUID defined', ['Checksum: 00000001h, invalid, should be 00000002h'])
-        self.check([RIGHT_FILE, section],
+        section = ('0.1.0', 'Section / GUID defined', ['Checksum: 00000001h, invalid, should be 00000002h'],
+                   {'base': '40h'})
+        holder = ('0.2', 'File / Raw', [], {'records': [integrity(0x11, 1)]})
+        self.check([RIGHT_FILE, section, holder],
                    ['[0.1.0] Section checksum: 00000002h, was 00000001h',
                     '[0.1] File data checksum: kept 11h, calculated 10h, covered by [0.2]'], [])
 
     def test_a_kept_field_is_no_reason(self):
-        section = ('0.1.0', 'Section / GUID defined', ['Checksum: 00000001h, invalid, should be 00000002h'])
+        section = ('0.1.0', 'Section / GUID defined', ['Checksum: 00000001h, invalid, should be 00000002h'],
+                   {'base': '40h'})
+        holder = ('0.2', 'File / Raw', [], {'records': [integrity(0x58, 4)]})
         line = '[0.1] File data checksum: 10h, was 11h, as [0.1.0] changed'
-        self.check([RIGHT_FILE, section],
+        self.check([RIGHT_FILE, section, holder],
                    ['[0.1.0] Section checksum: kept 00000001h, calculated 00000002h, covered by [0.2]', line],
                    [line])
 
     def test_a_tail_is_explained_by_its_message(self):
-        item = ('0.1', 'File / Raw', [])
+        item = ('0.1', 'File / Raw', ['Header checksum: 7Bh, valid', 'Data checksum: A2h, valid'])
         line = '[0.1] File tail: 5D84h, was A384h'
-        self.check([item], [line], [], ['[0.1] error FILE-005: Invalid file tail value A384h'])
+        message = ['[0.1] error FILE-005: Invalid file tail value A384h']
+        self.check([item], [line], [], message)
         self.check([item], [line], [line])
+        other = '[0.1] File tail: 5D85h, was A384h'
+        self.check([item], [other], [other], message)
+
+    def test_a_tail_follows_the_checksums_of_its_file(self):
+        # It is their inverse
+        item = ('0.1', 'File / Raw', ['Header checksum: 3Ch, invalid, should be 5Ah', 'Data checksum: 11h, valid'])
+        self.check([item], [FIXED, '[0.1] File tail: EEA5h, was EEC3h, as [0.1] changed'], [])
+        for line in ('[0.1] File tail: EEA4h, was EEC3h, as [0.1] changed',
+                     '[0.1] File tail: EEA5h, was EEC3h, as [0.2] changed'):
+            self.check([item], [FIXED, line], [line])
+        right = ('0.1', 'File / Raw', ['Header checksum: 3Ch, valid', 'Data checksum: 11h, valid'])
+        section = ('0.1.0', 'Section / GUID defined', ['Checksum: 00000001h, invalid, should be 00000002h'])
+        line = '[0.1] File tail: EEC3h, was EEC4h, as [0.1.0] changed'
+        self.check([right, section], ['[0.1.0] Section checksum: 00000002h, was 00000001h', line], [line])
 
     def test_a_changed_length_of_a_volume_is_found(self):
         # The info's "Length" is the one of the blocks
@@ -137,13 +255,13 @@ class Unexplained(unittest.TestCase):
     def test_unpacked_data_needs_a_change_in_it(self):
         line = '[0.1] Unpacked data: changed at 10h, packed data kept'
         inner = ('0.1.0', 'File / Raw', ['Header checksum: 3Ch, invalid, should be 5Ah'])
-        items = [('0.1', 'Section / Compressed', []), inner]
+        items = [('0.1', 'Section / Compressed', [], {'unpacked': True}), inner]
         self.check(items, ['[0.1.0] File header checksum: 5Ah, was 3Ch', line + ', as [0.1.0] changed'], [])
         self.check([('0.1', 'Section / Compressed', [])], [line], [line])
 
     def test_a_change_in_packed_data_explains_nothing_above_it(self):
         items = [('0.1', 'File / Raw', ['Data checksum: 11h, invalid, should be 12h']),
-                 ('0.1.0', 'Section / Compressed', []),
+                 ('0.1.0', 'Section / Compressed', [], {'unpacked': True}),
                  ('0.1.0.0', 'File / Raw', ['Header checksum: 3Ch, invalid, should be 5Ah'])]
         inner = ['[0.1.0.0] File header checksum: 5Ah, was 3Ch',
                  '[0.1.0] Unpacked data: changed at 10h, packed data kept, as [0.1.0.0] changed']
@@ -166,9 +284,29 @@ class Unexplained(unittest.TestCase):
         self.check([], [], ['new message: ' + now], [was.replace('0.1', '0.2')], ['new message: ' + now])
 
     def test_an_image_of_another_size_is_found(self):
-        status = 'Image: 10h bytes, was 20h'
-        self.assertEqual(rebuildcheck.unexplained(snapshot([]), log(status=status)), [status])
-        self.assertEqual(rebuildcheck.unexplained(snapshot([]), log(status='Image: 2 bytes changed')), [])
+        self.check([], [], ['Image: 10h bytes, was 20h'], status='Image: 10h bytes, was 20h')
+
+    def test_changed_bytes_outside_of_the_fields_are_found(self):
+        again = ['Parsed again: Success, 0 messages gone, 0 new']
+        self.check([WRONG_FILE], [FIXED], [], status='Image: 1 bytes changed', result=again)
+        status = 'Image: 4097 bytes changed, 4096 of them in no field, the first at 1000h'
+        self.check([WRONG_FILE], [FIXED], [status], status=status, result=again)
+        self.check([], [], ['the image changed, and the log has no line for it'], status='Image: 1 bytes changed',
+                   result=again)
+
+    def test_a_change_that_does_not_reach_the_image_is_found(self):
+        self.check([WRONG_FILE], [FIXED], ['a field in the image changed, and the image is the same'],
+                   status='Image: the same')
+
+    def test_an_image_that_is_parsed_differently_now_is_found(self):
+        for again, expected in ((['Parsed again: Invalid image, 1 messages gone, 0 new'],
+                                 ['Parsed again: Invalid image, 1 messages gone, 0 new']),
+                                ([], ['the changed image was not parsed again'])):
+            self.check([WRONG_FILE], [FIXED], expected, status='Image: 1 bytes changed', result=again)
+
+    def test_a_build_that_fails_is_found(self):
+        failed = log(result=()).replace(BUILT, 'build=1 (Invalid parameter)')
+        self.assertEqual(rebuildcheck.unexplained(snapshot([]), failed), ['build=1 (Invalid parameter)'])
 
     def test_an_incomplete_log_is_found(self):
         self.assertEqual(rebuildcheck.unexplained(snapshot([]), '## build\n'), ['the build log is incomplete'])

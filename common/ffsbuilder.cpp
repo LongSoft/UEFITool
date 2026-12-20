@@ -138,28 +138,35 @@ void FfsBuilder::findProtectedBytes(const size_t first, const size_t last, const
     findProtectedBytes(middle + 1, last, start, end, found);
 }
 
-// The items whose hashes and signatures cover some bytes of a field, each once, in the order of the tree. A field
-// in unpacked data has no bytes in the image. One of an item across the cut of split data can lie at either of its
-// places
-std::vector<UModelIndex> FfsBuilder::protectorsOf(const UModelIndex & index, const DerivedField & field) const
+// Where the bytes of a field lie in the image. One in unpacked data has none there, and one of an item across the
+// cut of split data can lie at either of its places, or at both
+ByteRanges FfsBuilder::placesOf(const UModelIndex & index, const DerivedField & field) const
 {
-    std::vector<UModelIndex> holders;
+    ByteRanges fieldPlaces;
     if (!model->inImage(index))
-        return holders;
-    std::vector<const ProtectedBytes*> found;
+        return fieldPlaces;
     const std::vector<std::pair<UINT32, UINT32>> places = model->imageRanges(index);
     UINT64 placeOffset = 0; // Of the place in the item
     for (size_t i = 0; i < places.size(); i++) {
         const UINT64 first = std::max((UINT64)field.offset, placeOffset);
         const UINT64 last = std::min((UINT64)field.offset + field.width, placeOffset + places[i].second);
-        const UINT64 start = places[i].first + first - placeOffset;
-        const UINT64 end = places[i].first + last - placeOffset;
-        placeOffset += places[i].second;
+        const UINT64 base = places[i].first;
         if (first < last)
-            findProtectedBytes(0, protectedBytes.size(), start, end, found);
+            fieldPlaces.push_back(std::make_pair(base + first - placeOffset, base + last - placeOffset));
+        placeOffset += places[i].second;
     }
+    return fieldPlaces;
+}
+
+// The items whose hashes and signatures cover some bytes at the places, each once, in the order of the tree
+std::vector<UModelIndex> FfsBuilder::protectorsOf(const ByteRanges & places) const
+{
+    std::vector<const ProtectedBytes*> found;
+    for (size_t i = 0; i < places.size(); i++)
+        findProtectedBytes(0, protectedBytes.size(), places[i].first, places[i].second, found);
     std::sort(found.begin(), found.end(),
               [](const ProtectedBytes* left, const ProtectedBytes* right) { return left->order < right->order; });
+    std::vector<UModelIndex> holders;
     for (size_t i = 0; i < found.size(); i++) {
         if (holders.empty() || !(holders.back() == found[i]->holder))
             holders.push_back(found[i]->holder);
@@ -357,8 +364,17 @@ std::vector<FieldCalculator> FfsBuilder::fieldsOf(const UModelIndex & index, Fie
     return std::vector<FieldCalculator>();
 }
 
+// Whether a field was right for the bytes of an item as the parser found them
+bool FfsBuilder::wasRight(const UModelIndex & index, const FieldCalculator calculate, const FieldFacts & facts,
+                          const UINT64 stored) const
+{
+    DerivedField original = { };
+    return calculate(model->full(index), facts, original) && original.value == stored;
+}
+
 // Calculates the fields of an item in their order, each over the ones in front of it, and writes those that
-// differ. A field that was right for the bytes as they were names the item that changed them
+// differ. A field that was right for the bytes as they were names the item that changed them, and so does one
+// that is right only now
 void FfsBuilder::buildFields(const UModelIndex & index, BuiltBytes & item)
 {
     // A volume has less than its header states where the data ends early, or where the next volume begins. The
@@ -379,11 +395,18 @@ void FfsBuilder::buildFields(const UModelIndex & index, BuiltBytes & item)
         if (!fields[i](item.bytes, facts, field))
             continue;
         const UINT64 stored = storedValue(item.bytes, field);
+        const std::vector<UModelIndex> firstChange(1, cause);
         if (stored == field.value) {
             buildCounts.same += 1;
+            if (cause.isValid() && !wasRight(index, fields[i], facts, stored))
+                addLogEntry(
+                    index, BuildResults::RightNow,
+                    usprintf("%s: %0*llXh is right now", field.name, field.digits, (unsigned long long)stored),
+                    firstChange);
             continue;
         }
-        const std::vector<UModelIndex> protectors = protectorsOf(index, field);
+        const ByteRanges places = placesOf(index, field);
+        const std::vector<UModelIndex> protectors = protectorsOf(places);
         if (!protectors.empty()) {
             buildCounts.kept += 1;
             addLogEntry(index, BuildResults::Kept,
@@ -394,14 +417,14 @@ void FfsBuilder::buildFields(const UModelIndex & index, BuiltBytes & item)
         }
         writeField(item.bytes, field);
         buildCounts.changed += 1;
-        DerivedField original = { };
         std::vector<UModelIndex> causes;
-        if (fields[i](model->full(index), facts, original) && original.value == stored)
-            causes.push_back(cause);
+        if (wasRight(index, fields[i], facts, stored))
+            causes = firstChange;
         addLogEntry(index, BuildResults::Changed,
                     usprintf("%s: %0*llXh, was %0*llXh", field.name, field.digits, (unsigned long long)field.value,
                              field.digits, (unsigned long long)stored),
                     causes);
+        logEntries.back().written = places;
         if (!cause.isValid())
             cause = index;
     }
