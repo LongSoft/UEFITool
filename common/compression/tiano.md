@@ -1,7 +1,8 @@
 # EFI 1.1 and Tiano compression
 
 The compression of the UEFI specification, and the variant of it that EDK2 calls Tiano. Both replace repeated text by
-matches, which copy earlier data, and pack everything in Huffman codes. `tiano.cpp` unpacks and packs both.
+matches, which copy earlier data, and pack everything in Huffman codes. `tiano.cpp` unpacks and packs both, and
+`tiano_blocks.cpp` writes the blocks.
 
 ## Where it is found
 

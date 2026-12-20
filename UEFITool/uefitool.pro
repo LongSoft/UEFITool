@@ -193,6 +193,7 @@ HEADERS += uefitool.h \
  ../common/compression/intel_split_code.h \
  ../common/compression/lz4.h \
  ../common/compression/tiano.h \
+ ../common/compression/tiano_blocks.h \
  ../common/ustring.h \
  ../common/ubytearray.h \
  ../common/crypto/sha1.h \
@@ -419,6 +420,7 @@ SOURCES += uefitool_main.cpp \
  ../common/compression/intel_split_code.cpp \
  ../common/compression/lz4.cpp \
  ../common/compression/tiano.cpp \
+ ../common/compression/tiano_blocks.cpp \
  ../common/ustring.cpp \
  ../common/crypto/sha1.c \
  ../common/crypto/sha256.c \

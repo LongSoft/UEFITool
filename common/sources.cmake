@@ -181,6 +181,7 @@ SET(COMMON_SOURCES
  compression/intel_split_code.cpp
  compression/lz4.cpp
  compression/tiano.cpp
+ compression/tiano_blocks.cpp
  crypto/sha1.c
  crypto/sha256.c
  crypto/sha512.c
