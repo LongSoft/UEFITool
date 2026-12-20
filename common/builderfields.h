@@ -39,6 +39,11 @@ struct FieldFacts {
     UINT32 usedSpace;   // Where the free space of the volume begins
 };
 
+// Reads the sizes of the header and the tail from the bytes of a file or section, as a new item can have others
+// than the one in the tree
+void readFileSizes(const UByteArray & file, FieldFacts & facts);
+void readSectionSizes(const UByteArray & section, FieldFacts & facts);
+
 // Calculates one field over the item as it is. Returns false for an item that doesn't have the field.
 // The parser has code of its own for the same fields, so that the one can be checked against the other
 typedef bool (*FieldCalculator)(const UByteArray & item, const FieldFacts & facts, DerivedField & field);

@@ -288,6 +288,66 @@ TEST_CASE("A volume whose header can't be summed has no checksums to calculate")
     }
 }
 
+TEST_CASE("The sizes of the header and the tail are read from the bytes of a file")
+{
+    const struct {
+        UINT8 attributes;
+        UINT8 ffsVersion;
+        UINT8 revision;
+        UINT32 headerSize;
+        UINT32 tailSize;
+    } cases[] = {
+        { 0, 2, 2, 24, 0 },
+        { 0, 2, 1, 24, 0 },
+        { 0, 3, 2, 24, 0 },
+        { FFS_ATTRIB_CHECKSUM, 3, 2, 24, 0 },
+        { FFS_ATTRIB_LARGE_FILE, 3, 2, 32, 0 },
+        { FFS_ATTRIB_LARGE_FILE, 2, 2, 28, 0 },
+        { FFS_ATTRIB_TAIL_PRESENT, 2, 1, 24, 2 },
+        { FFS_ATTRIB_LARGE_FILE, 3, 1, 32, 2 },
+    };
+    for (size_t i = 0; i < sizeof(cases) / sizeof(cases[0]); i++) {
+        CAPTURE(i);
+        FieldFacts facts = factsOf(99, cases[i].ffsVersion, cases[i].revision);
+        facts.tailSize = 99;
+        readFileSizes(toBytes(fileOf(cases[i].attributes, "abcde")), facts);
+        CHECK(facts.headerSize == cases[i].headerSize);
+        CHECK(facts.tailSize == cases[i].tailSize);
+    }
+    FieldFacts facts = factsOf(99, 2, 1);
+    readFileSizes(toBytes(std::string(23, '\xFF')), facts);
+    CHECK(facts.headerSize == 24);
+    CHECK(facts.tailSize == 0);
+}
+
+TEST_CASE("The size of the header is read from the bytes of a section")
+{
+    const std::string guid(16, 'G');
+    const std::string small("\x40\0\0\x02", 4);
+    const std::string large("\xFF\xFF\xFF\x02\x40\0\0\0", 8);
+    const std::string dataOffset("\x1C\0\x02\0", 4);
+    const struct {
+        std::string section;
+        UINT8 ffsVersion;
+        UINT32 headerSize;
+    } cases[] = {
+        { std::string("\x40\0\0\x19", 4) + guid + dataOffset, 3, 4 },
+        { std::string("\xFF\xFF\xFF\x19\x40\0\0\0", 8) + guid + dataOffset, 3, 8 },
+        { std::string("\xFF\xFF\xFF\x19\x40\0\0\0", 8) + guid + dataOffset, 2, 4 },
+        { small + guid + dataOffset, 2, 0x1C },
+        { large + guid + dataOffset, 3, 0x1C },
+        // No room for the fields of a GUIDed section, and none for a header
+        { small + guid, 2, 4 },
+        { "abc", 2, 4 },
+    };
+    for (size_t i = 0; i < sizeof(cases) / sizeof(cases[0]); i++) {
+        CAPTURE(i);
+        FieldFacts facts = factsOf(99, cases[i].ffsVersion, 2);
+        readSectionSizes(toBytes(cases[i].section), facts);
+        CHECK(facts.headerSize == cases[i].headerSize);
+    }
+}
+
 TEST_CASE("Bytes too short for a header have no fields to calculate")
 {
     const std::string starts[] = { "", "\xFF\xFF\xFF", "\xFF\xFF\xFF\x02\xEE\xEE" };

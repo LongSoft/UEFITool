@@ -72,6 +72,21 @@ static bool isLargeSection(const EFI_COMMON_SECTION_HEADER & header, const Field
     return facts.ffsVersion == FFS_VERSION_3 && uint24ToUint32(header.Size) == EFI_SECTION2_IS_USED;
 }
 
+// A GUIDed section says where its data begins. The header of every other kind covers no field
+void readSectionSizes(const UByteArray & section, FieldFacts & facts)
+{
+    const ByteReader reader(section);
+    EFI_COMMON_SECTION_HEADER header;
+    EFI_GUID_DEFINED_SECTION guidedHeader;
+    facts.headerSize = sizeof(EFI_COMMON_SECTION_HEADER);
+    if (!reader.read(0, header))
+        return;
+    if (isLargeSection(header, facts))
+        facts.headerSize = sizeof(EFI_COMMON_SECTION_HEADER2);
+    if (header.Type == EFI_SECTION_GUID_DEFINED && reader.read(facts.headerSize, guidedHeader))
+        facts.headerSize = guidedHeader.DataOffset;
+}
+
 static bool sectionSize(const UByteArray & item, const FieldFacts & facts, DerivedField & field)
 {
     EFI_COMMON_SECTION_HEADER header;
@@ -110,6 +125,23 @@ std::vector<FieldCalculator> sectionFields()
 {
     const FieldCalculator fields[] = { sectionSize, sectionCrc32 };
     return std::vector<FieldCalculator>(fields, fields + sizeof(fields) / sizeof(fields[0]));
+}
+
+// The same attribute stands for a tail in revision 1, and for a size behind the header in version 3 and in later
+// revisions
+void readFileSizes(const UByteArray & file, FieldFacts & facts)
+{
+    EFI_FFS_FILE_HEADER header;
+    facts.headerSize = sizeof(header);
+    facts.tailSize = 0;
+    if (!ByteReader(file).read(0, header) || (header.Attributes & FFS_ATTRIB_LARGE_FILE) == 0)
+        return;
+    if (facts.volumeRevision == 1)
+        facts.tailSize = sizeof(UINT16);
+    if (facts.ffsVersion == FFS_VERSION_3)
+        facts.headerSize = sizeof(EFI_FFS_FILE_HEADER2);
+    else if (facts.volumeRevision != 1)
+        facts.headerSize = sizeof(EFI_FFS_FILE_HEADER2_LENOVO);
 }
 
 // Two kinds of file state a size that is too small: one with an encrypted volume has the size from before the

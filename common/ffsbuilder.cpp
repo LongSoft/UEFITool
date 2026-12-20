@@ -36,14 +36,24 @@ static UINT32 firstDifference(const UByteArray & left, const UByteArray & right)
     return (UINT32)(std::mismatch(leftBytes, leftBytes + size, right.constData()).first - leftBytes);
 }
 
-FfsBuilder::FfsBuilder(const TreeModel* treeModel) : model(treeModel), buildCounts() { }
+FfsBuilder::FfsBuilder(const TreeModel* treeModel) : model(treeModel), buildCounts(), buildsAll(true) { }
 
-USTATUS FfsBuilder::rebuildAll(const UModelIndex & root, UByteArray & image)
+void FfsBuilder::reset()
 {
     logEntries.clear();
     buildCounts = BuildCounts();
     splitData.clear();
     protectedBytes.clear();
+    replacements.clear();
+    changedItems.clear();
+    splitRests.clear();
+    unfilledItem = UModelIndex();
+}
+
+USTATUS FfsBuilder::rebuildAll(const UModelIndex & root, UByteArray & image)
+{
+    reset();
+    buildsAll = true;
     image.clear();
     if (!root.isValid())
         return U_INVALID_PARAMETER;
@@ -56,6 +66,88 @@ USTATUS FfsBuilder::rebuildAll(const UModelIndex & root, UByteArray & image)
     buildSplitItems(root);
     image = buildItem(root).bytes;
     return U_SUCCESS;
+}
+
+UINT8 FfsBuilder::checkReplacement(const ItemReplacement & change)
+{
+    if (!change.index.isValid() || model->action(change.index) == Actions::Remove)
+        return ReplaceErrors::NoSuchItem;
+    if (!model->inImage(change.index))
+        return ReplaceErrors::InPackedData;
+    const UINT32 size = change.isBody ? model->bodySize(change.index) : model->fullSize(change.index);
+    if ((UINT32)change.bytes.size() != size)
+        return ReplaceErrors::OtherSize;
+    const void* const item = change.index.internalPointer();
+    if (!replacements.insert(std::make_pair(item, &change)).second)
+        return ReplaceErrors::Overlapping;
+    changedItems.insert(item);
+    return ReplaceErrors::None;
+}
+
+void FfsBuilder::collectSplitRests(const UModelIndex & index)
+{
+    SPLIT_ITEM_REST_RECORD restRecord = { };
+    if (model->record(index, restRecord))
+        splitRests[restRecord.itemBase] = index;
+    for (int i = 0; i < model->rowCount(index); i++)
+        collectSplitRests(model->index(i, 0, index));
+}
+
+// Marks the items that hold the bytes of another one, which are in two of them where split data goes on at another
+// place. Returns false when one of them is replaced as well
+bool FfsBuilder::markHolders(const UModelIndex & index)
+{
+    for (UModelIndex holder = model->parent(index); holder.isValid(); holder = model->parent(holder)) {
+        if (replacementOf(holder))
+            return false;
+        changedItems.insert(holder.internalPointer());
+        SPLIT_ITEM_RECORD splitRecord = { };
+        if (!model->record(holder, splitRecord))
+            continue;
+        const UModelIndex rest = splitRests[model->base(holder)];
+        if (replacementOf(rest))
+            return false;
+        if (rest.isValid() && changedItems.insert(rest.internalPointer()).second && !markHolders(rest))
+            return false;
+    }
+    return true;
+}
+
+const ItemReplacement* FfsBuilder::replacementOf(const UModelIndex & index) const
+{
+    const std::map<const void*, const ItemReplacement*>::const_iterator found =
+        replacements.find(index.internalPointer());
+    return found == replacements.end() ? NULL : found->second;
+}
+
+ReplaceResult FfsBuilder::replace(const UModelIndex & root, const std::vector<ItemReplacement> & changes,
+                                  UByteArray & image)
+{
+    reset();
+    buildsAll = false;
+    image.clear();
+    ReplaceResult result = { ReplaceErrors::None, UModelIndex() };
+    for (size_t i = 0; i < changes.size() && result.error == ReplaceErrors::None; i++) {
+        result.error = checkReplacement(changes[i]);
+        result.index = changes[i].index;
+    }
+    collectSplitRests(root);
+    for (size_t i = 0; i < changes.size() && result.error == ReplaceErrors::None; i++) {
+        result.index = changes[i].index;
+        if (!markHolders(changes[i].index))
+            result.error = ReplaceErrors::Overlapping;
+    }
+    if (result.error != ReplaceErrors::None)
+        return result;
+
+    buildSplitItems(root);
+    image = buildItem(root).bytes;
+    result.index = unfilledItem;
+    if (unfilledItem.isValid()) {
+        result.error = ReplaceErrors::ItemsDontFill;
+        image.clear();
+    }
+    return result;
 }
 
 // Whether the parser left out records of an item that has too many of them. They can be hashes of any bytes
@@ -138,9 +230,9 @@ void FfsBuilder::findProtectedBytes(const size_t first, const size_t last, const
     findProtectedBytes(middle + 1, last, start, end, found);
 }
 
-// Where the bytes of a field lie in the image. One in unpacked data has none there, and one of an item across the
-// cut of split data can lie at either of its places, or at both
-ByteRanges FfsBuilder::placesOf(const UModelIndex & index, const DerivedField & field) const
+// Where some bytes of an item lie in the image. Those in unpacked data have no place there, and those of an item
+// across the cut of split data can lie at either of its places, or at both
+ByteRanges FfsBuilder::placesOf(const UModelIndex & index, const UINT32 offset, const UINT32 size) const
 {
     ByteRanges fieldPlaces;
     if (!model->inImage(index))
@@ -148,8 +240,8 @@ ByteRanges FfsBuilder::placesOf(const UModelIndex & index, const DerivedField & 
     const std::vector<std::pair<UINT32, UINT32>> places = model->imageRanges(index);
     UINT64 placeOffset = 0; // Of the place in the item
     for (size_t i = 0; i < places.size(); i++) {
-        const UINT64 first = std::max((UINT64)field.offset, placeOffset);
-        const UINT64 last = std::min((UINT64)field.offset + field.width, placeOffset + places[i].second);
+        const UINT64 first = std::max((UINT64)offset, placeOffset);
+        const UINT64 last = std::min((UINT64)offset + size, placeOffset + places[i].second);
         const UINT64 base = places[i].first;
         if (first < last)
             fieldPlaces.push_back(std::make_pair(base + first - placeOffset, base + last - placeOffset));
@@ -206,6 +298,8 @@ void FfsBuilder::buildSplitItems(const UModelIndex & index)
         if (model->action(child) != Actions::Remove)
             buildSplitItems(child);
     }
+    if (!buildsAll && (replacementOf(index) || changedItems.count(index.internalPointer()) == 0))
+        return;
     SPLIT_ITEM_RECORD splitRecord = { };
     BuiltBytes data;
     if (model->record(index, splitRecord) && buildItemsIn(index, data))
@@ -259,6 +353,8 @@ bool FfsBuilder::buildItemsIn(const UModelIndex & index, BuiltBytes & data)
     if ((UINT32)data.bytes.size() != size) {
         addLogEntry(index, BuildResults::Copied,
                     usprintf("Copied, its items have %Xh bytes of its %Xh", (UINT32)data.bytes.size(), size));
+        if (!unfilledItem.isValid())
+            unfilledItem = index;
         return false;
     }
     return true;
@@ -350,17 +446,26 @@ std::vector<FieldCalculator> FfsBuilder::fieldsOf(const UModelIndex & index, Fie
     facts.tailSize = model->tailSize(index);
     facts.ffsVersion = volumeRecord.ffsVersion;
     facts.volumeRevision = volumeRecord.revision;
+    const ItemReplacement* const replacement = replacementOf(index);
     if (isUefiVolume) {
+        // The tree doesn't show where the free space of a new volume begins
         VOLUME_USED_SPACE_RECORD usedSpaceRecord = { };
         facts.hasAppleCrc32 = volumeRecord.hasAppleCrc32 != FALSE;
-        facts.hasUsedSpace = model->record(index, usedSpaceRecord);
+        facts.hasUsedSpace = !replacement && model->record(index, usedSpaceRecord);
         facts.usedSpace = startOfFreeSpace(index);
         return volumeFields();
     }
-    if (type == Types::File && volumeRecord.ffsVersion != 0)
+    const bool hasOtherHeader = replacement && !replacement->isBody;
+    if (type == Types::File && volumeRecord.ffsVersion != 0) {
+        if (hasOtherHeader)
+            readFileSizes(replacement->bytes, facts);
         return fileFields();
-    if (type == Types::Section)
+    }
+    if (type == Types::Section) {
+        if (hasOtherHeader)
+            readSectionSizes(replacement->bytes, facts);
         return sectionFields();
+    }
     return std::vector<FieldCalculator>();
 }
 
@@ -383,11 +488,14 @@ bool FfsBuilder::buildFields(const UModelIndex & index, BuiltBytes & item, Build
     // length
     const UINT64 statedLength = statedVolumeLength(index);
     if (statedLength > model->fullSize(index)) {
-        addLogEntry(index, BuildResults::Copied,
-                    usprintf("Header copied, it states %llXh bytes of a volume of %Xh",
-                             (unsigned long long)statedLength, model->fullSize(index)));
+        if (buildsAll)
+            addLogEntry(index, BuildResults::Copied,
+                        usprintf("Header copied, it states %llXh bytes of a volume of %Xh",
+                                 (unsigned long long)statedLength, model->fullSize(index)));
         return true;
     }
+    const ItemReplacement* const replacement = replacementOf(index);
+    const bool isOtherItem = replacement && !replacement->isBody;
     FieldFacts facts = { };
     const std::vector<FieldCalculator> fields = fieldsOf(index, facts);
     UModelIndex cause = item.changed;
@@ -399,14 +507,17 @@ bool FfsBuilder::buildFields(const UModelIndex & index, BuiltBytes & item, Build
         const std::vector<UModelIndex> firstChange(1, cause);
         if (stored == field.value) {
             buildCounts.same += 1;
-            if (cause.isValid() && !wasRight(index, fields[i], facts, stored))
+            if (cause.isValid() && !isOtherItem && !wasRight(index, fields[i], facts, stored))
                 addLogEntry(
                     index, BuildResults::RightNow,
                     usprintf("%s: %0*llXh is right now", field.name, field.digits, (unsigned long long)stored),
                     firstChange);
             continue;
         }
-        const ByteRanges places = placesOf(index, field);
+        // A change that doesn't give the field another value lies outside of what it covers
+        if (!buildsAll && !isOtherItem && wasRight(index, fields[i], facts, field.value))
+            continue;
+        const ByteRanges places = placesOf(index, field.offset, field.width);
         const std::vector<UModelIndex> protectors = protectorsOf(places);
         if (!protectors.empty()) {
             // Wrong for the bytes as they were, so it has another value only because of a change
@@ -425,7 +536,7 @@ bool FfsBuilder::buildFields(const UModelIndex & index, BuiltBytes & item, Build
         writeField(item.bytes, field);
         buildCounts.changed += 1;
         std::vector<UModelIndex> causes;
-        if (wasRight(index, fields[i], facts, stored))
+        if (!isOtherItem && wasRight(index, fields[i], facts, stored))
             causes = firstChange;
         addLogEntry(index, BuildResults::Changed,
                     usprintf("%s: %0*llXh, was %0*llXh", field.name, field.digits, (unsigned long long)field.value,
@@ -439,8 +550,33 @@ bool FfsBuilder::buildFields(const UModelIndex & index, BuiltBytes & item, Build
     return true;
 }
 
+FfsBuilder::BuiltBytes FfsBuilder::buildReplacement(const UModelIndex & index, const ItemReplacement & replacement)
+{
+    BuiltBytes item;
+    item.bytes = replacement.bytes;
+    UINT32 offset = 0;
+    UString text("Replaced");
+    if (replacement.isBody) {
+        item.bytes = model->header(index) + replacement.bytes + model->tail(index);
+        offset = model->headerSize(index);
+        text = UString("Body replaced");
+    }
+    item.changed = index;
+    countItem(index, false);
+    addLogEntry(index, BuildResults::Replaced, text);
+    logEntries.back().written = placesOf(index, offset, (UINT32)replacement.bytes.size());
+    BuildLogEntry blocked = { };
+    (void)buildFields(index, item, blocked); // Nothing is kept for a hash here
+    return item;
+}
+
 FfsBuilder::BuiltBytes FfsBuilder::buildItem(const UModelIndex & index)
 {
+    if (!buildsAll && changedItems.count(index.internalPointer()) == 0)
+        return asIs(index);
+    if (const ItemReplacement* const replacement = replacementOf(index))
+        return buildReplacement(index, *replacement);
+
     const size_t logSize = logEntries.size();
     const BuildCounts counts = buildCounts;
     SPLIT_ITEM_RECORD splitRecord = { };
@@ -453,7 +589,7 @@ FfsBuilder::BuiltBytes FfsBuilder::buildItem(const UModelIndex & index)
         countItem(index, false);
         return buildSplitPart(index, restRecord.itemBase, true);
     }
-    if (model->type(index) == Types::File && !hasValidFileState(index)) {
+    if (buildsAll && model->type(index) == Types::File && !hasValidFileState(index)) {
         countItem(index, false);
         addLogEntry(index, BuildResults::Copied, UString("Copied, its state isn't valid"));
         return asIs(index);

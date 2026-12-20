@@ -15,6 +15,7 @@ WITHOUT WARRANTIES OR REPRESENTATIONS OF ANY KIND, EITHER EXPRESS OR IMPLIED.
 #define FFSBUILDER_H
 
 #include <map>
+#include <set>
 #include <vector>
 
 #include "basetypes.h"
@@ -38,9 +39,35 @@ enum : UINT8 {
     Copied = 3,    // An item that can't be built from the items in it, or a header that can't be made right, or
                    // an item whose checksum can't follow a change in it, as a hash or signature covers it
     Kept = 4,      // Calculated differently, but a hash or signature covers the bytes
-    RightNow = 5   // A wrong checksum that a change to the bytes it covers made right
+    RightNow = 5,  // A wrong checksum that a change to the bytes it covers made right
+    Replaced = 6   // An item that got other bytes
 };
 }
+
+// Other bytes for an item, or only for its body
+struct ItemReplacement {
+    UModelIndex index;
+    UByteArray bytes;
+    bool isBody;
+};
+
+// Why items can't be replaced
+namespace ReplaceErrors {
+enum : UINT8 {
+    None = 0,
+    NoSuchItem = 1,
+    InPackedData = 2, // Nothing packs data yet
+    OtherSize = 3,    // It would move what follows the item
+    Overlapping = 4,  // With another replacement, so that one of them would be lost
+    ItemsDontFill = 5 // An item above can't be built from the items in it
+};
+}
+
+// What became of a replacement, and the item an error is about
+struct ReplaceResult {
+    UINT8 error;
+    UModelIndex index;
+};
 
 // A line of the build log: an item, what is said about it, and the items that are the reason for it: the one that
 // changed the bytes of a checksum, or those whose hashes and signatures cover a field
@@ -49,7 +76,7 @@ struct BuildLogEntry {
     UINT8 result;
     UString text;
     std::vector<UModelIndex> causes;
-    ByteRanges written; // The bytes of a changed field in the image, none for one in unpacked data
+    ByteRanges written; // The bytes of a changed field or new item in the image, none for one in unpacked data
 };
 
 // How many items were built, and what became of the fields calculated for them
@@ -71,6 +98,12 @@ public:
 
     // Builds every item anew but those marked for removal, to prove the builder and the parser against each other
     USTATUS rebuildAll(const UModelIndex & root, UByteArray & image);
+
+    // Builds the image with other bytes of the same size in some of its items, whatever hashes and signatures
+    // cover them. Above a change, only the fields that it gives another value are written, and all else stays as
+    // it was, wrong checksums included. An item that is replaced as a whole gets all of its fields calculated
+    ReplaceResult replace(const UModelIndex & root, const std::vector<ItemReplacement> & changes,
+                          UByteArray & image);
 
     // What isn't as it was, each item after the ones in it
     std::vector<BuildLogEntry> log() const { return logEntries; }
@@ -97,15 +130,26 @@ private:
     std::vector<BuildLogEntry> logEntries;
     BuildCounts buildCounts;
     std::map<UINT32, BuiltBytes> splitData; // The whole data of each split item, by the base of the item
+    bool buildsAll;                         // And not only what holds a change
+    std::map<const void*, const ItemReplacement*> replacements; // By item
+    std::set<const void*> changedItems;                         // Those replaced, and all that hold bytes of them
+    std::map<UINT32, UModelIndex> splitRests; // The items with the rest of split data, by the split item's base
+    UModelIndex unfilledItem;                 // The first one that can't be built from the items in it
 
+    void reset();
+    UINT8 checkReplacement(const ItemReplacement & change);
+    void collectSplitRests(const UModelIndex & index);
+    bool markHolders(const UModelIndex & index);
+    const ItemReplacement* replacementOf(const UModelIndex & index) const;
     void collectProtectedBytes(const UModelIndex & index);
     UINT64 findLastEnds(const size_t first, const size_t last);
     void findProtectedBytes(const size_t first, const size_t last, const UINT64 start, const UINT64 end,
                             std::vector<const ProtectedBytes*> & found) const;
-    ByteRanges placesOf(const UModelIndex & index, const DerivedField & field) const;
+    ByteRanges placesOf(const UModelIndex & index, const UINT32 offset, const UINT32 size) const;
     std::vector<UModelIndex> protectorsOf(const ByteRanges & places) const;
     BuiltBytes asIs(const UModelIndex & index) const;
     BuiltBytes buildItem(const UModelIndex & index);
+    BuiltBytes buildReplacement(const UModelIndex & index, const ItemReplacement & replacement);
     BuiltBytes buildSplitPart(const UModelIndex & index, const UINT32 itemBase, const bool isRest) const;
     bool buildItemsIn(const UModelIndex & index, BuiltBytes & data);
     void buildSplitItems(const UModelIndex & index);

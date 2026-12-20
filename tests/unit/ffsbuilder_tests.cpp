@@ -1116,4 +1116,446 @@ TEST_CASE("A tree as deep as the parser nests items is built")
     CHECK(built(model) == std::string(4 * FFS_PARSER_MAX_NESTING_LEVEL, 'H') + "leaf");
 }
 
+
+static ItemReplacement withBody(const UModelIndex & index, const std::string & body)
+{
+    const ItemReplacement change = { index, toBytes(body), true };
+    return change;
+}
+
+static ItemReplacement withItem(const UModelIndex & index, const std::string & item)
+{
+    const ItemReplacement change = { index, toBytes(item), false };
+    return change;
+}
+
+// The image with the changes made, which have to be possible
+static std::string changed(const TreeModel & model, const std::vector<ItemReplacement> & changes,
+                           std::vector<BuildLogEntry>* log = NULL)
+{
+    FfsBuilder builder(&model);
+    UByteArray image;
+    const ReplaceResult result = builder.replace(model.index(0, 0), changes, image);
+    REQUIRE(result.error == ReplaceErrors::None);
+    if (log)
+        *log = builder.log();
+    return std::string(image.constData(), (size_t)image.size());
+}
+
+static std::string changed(const TreeModel & model, const ItemReplacement & change,
+                           std::vector<BuildLogEntry>* log = NULL)
+{
+    return changed(model, std::vector<ItemReplacement>(1, change), log);
+}
+
+// The offsets at which two strings of the same size differ
+static std::vector<size_t> differences(const std::string & left, const std::string & right)
+{
+    REQUIRE(left.size() == right.size());
+    std::vector<size_t> offsets;
+    for (size_t i = 0; i < left.size(); i++) {
+        if (left[i] != right[i])
+            offsets.push_back(i);
+    }
+    return offsets;
+}
+
+// A volume with a file summed over a CRC32 section, which holds a raw section with the data, and the file's place
+static std::string volumeWithCrc32Section(const std::string & data)
+{
+    return volumeWithSummedFile(crc32Section(ffsSection(EFI_SECTION_RAW, data)));
+}
+
+TEST_CASE("Only the new bytes and the fields over them change when an item is replaced")
+{
+    const std::string image = volumeWithCrc32Section("abcde");
+    const std::string expected = volumeWithCrc32Section("vwxyz");
+    TreeModel model;
+    FfsParser parser(&model);
+    REQUIRE(parser.parse(toBytes(image)) == U_SUCCESS);
+    const UModelIndex file = model.index(0, 0, model.index(0, 0, model.index(0, 0)));
+    const UModelIndex crc = model.index(0, 0, file);
+    const UModelIndex raw = model.index(0, 0, crc);
+    std::vector<BuildLogEntry> log;
+    CHECK(changed(model, withBody(raw, "vwxyz"), &log) == expected);
+    REQUIRE(log.size() == 3);
+    CHECK(log[0].index == raw);
+    CHECK(log[0].result == BuildResults::Replaced);
+    CHECK(log[0].text == UString("Body replaced"));
+    REQUIRE(log[0].written.size() == 1);
+    CHECK(log[0].written[0].first == image.find("abcde"));
+    CHECK(log[0].written[0].second == image.find("abcde") + 5);
+    CHECK(log[1].index == crc);
+    CHECK(log[1].causes == std::vector<UModelIndex>(1, raw));
+    CHECK(log[2].index == file);
+    CHECK(log[2].causes == std::vector<UModelIndex>(1, raw));
+
+    // As a whole, with the header the section had, and with one that states another size
+    CHECK(changed(model, withItem(raw, ffsSection(EFI_SECTION_RAW, "vwxyz")), &log) == expected);
+    CHECK(log[0].text == UString("Replaced"));
+    CHECK(log[0].written[0].first == image.find("abcde") - 4);
+    std::string shorter = ffsSection(EFI_SECTION_RAW, "vwxyz");
+    shorter[0] = 5;
+    CHECK(changed(model, withItem(raw, shorter), &log) == expected);
+    REQUIRE(log.size() == 4);
+    CHECK(log[1].index == raw);
+    CHECK(log[1].text == UString("Section size: 9h, was 5h"));
+    CHECK(log[1].causes.empty());
+}
+
+TEST_CASE("Putting the old bytes back gives the image as it was")
+{
+    const std::string image = volumeWithCrc32Section("abcde");
+    TreeModel model;
+    FfsParser parser(&model);
+    REQUIRE(parser.parse(toBytes(image)) == U_SUCCESS);
+    const UModelIndex volume = model.index(0, 0, model.index(0, 0));
+    const UModelIndex raw = model.index(0, 0, model.index(0, 0, model.index(0, 0, volume)));
+    const std::string other = changed(model, withBody(raw, "vwxyz"));
+    CHECK(other != image);
+    TreeModel otherModel;
+    FfsParser otherParser(&otherModel);
+    REQUIRE(otherParser.parse(toBytes(other)) == U_SUCCESS);
+    CHECK(otherParser.getMessages().size() == parser.getMessages().size());
+    const UModelIndex otherVolume = otherModel.index(0, 0, otherModel.index(0, 0));
+    const UModelIndex otherRaw =
+        otherModel.index(0, 0, otherModel.index(0, 0, otherModel.index(0, 0, otherVolume)));
+    CHECK(changed(otherModel, withBody(otherRaw, "abcde")) == image);
+    // The item as it is changes nothing
+    CHECK(changed(model, withBody(raw, "abcde")) == image);
+    CHECK(changed(model, withItem(volume, byteString(model.full(volume)))) == image);
+}
+
+TEST_CASE("Wrong fields that don't cover a change stay wrong when an item is replaced")
+{
+    // Both files have a wrong header checksum, and so does the volume. The data of the second file is summed
+    const BlockedFile files;
+    std::string image = files.image;
+    image[files.offset + 16] = '\xFE';
+    image[0x32] = '\xFD';
+    TreeModel model;
+    FfsParser parser(&model);
+    REQUIRE(parser.parse(toBytes(image)) == U_SUCCESS);
+    const UModelIndex volume = model.index(0, 0, model.index(0, 0));
+    const UModelIndex first = model.index(0, 0, volume);
+    std::vector<BuildLogEntry> log;
+    std::string expected = image;
+    expected.replace(FIRST_FILE + 24, 5, "vwxyz");
+    CHECK(changed(model, withBody(first, "vwxyz"), &log) == expected);
+    CHECK(log.size() == 1);
+
+    // A wrong checksum that covers the change becomes right, and the header checksum still isn't touched
+    const UModelIndex second = model.index(1, 0, volume);
+    const UModelIndex crc = model.index(0, 0, second);
+    const std::string result = changed(model, withBody(model.index(0, 0, crc), "vwxyz"), &log);
+    REQUIRE(log.size() == 3);
+    CHECK(log[1].index == crc);
+    CHECK(log[1].causes.empty());
+    CHECK(log[2].index == second);
+    CHECK(result[files.offset + 16] == '\xFE');
+    CHECK(result.substr(0, files.offset) == image.substr(0, files.offset));
+    const std::string right = crc32Section(ffsSection(EFI_SECTION_RAW, "vwxyz"));
+    CHECK(result.substr(files.offset + 24, right.size()) == right);
+}
+
+TEST_CASE("A file that is replaced as a whole gets right checksums")
+{
+    const std::string image = ffsVolume(std::vector<std::string>(1, ffsFile(0x41, EFI_FV_FILETYPE_RAW, "abcde")));
+    TreeModel model;
+    FfsParser parser(&model);
+    REQUIRE(parser.parse(toBytes(image)) == U_SUCCESS);
+    const UModelIndex file = model.index(0, 0, model.index(0, 0, model.index(0, 0)));
+    const std::string right = ffsFile(0x42, EFI_FV_FILETYPE_FREEFORM, "vwxyz");
+    std::string wrong = right;
+    wrong[16] = '\x11';
+    wrong[17] = '\x22';
+    wrong[20] = '\x33';
+    std::vector<BuildLogEntry> log;
+    const std::string result = changed(model, withItem(file, wrong), &log);
+    CHECK(result.substr(FIRST_FILE, right.size()) == right);
+    CHECK(result.substr(0, FIRST_FILE) == image.substr(0, FIRST_FILE));
+    REQUIRE(log.size() == 4);
+    CHECK(log[1].text == UString("File size: 1Dh, was 33h"));
+    for (size_t i = 1; i < log.size(); i++)
+        CHECK(log[i].causes.empty());
+
+    // Nothing is said about checksums that are right from the start
+    (void)changed(model, withItem(file, right), &log);
+    CHECK(log.size() == 1);
+}
+
+TEST_CASE("A checksum of the old item in a new one is wrong from the start, and not for a change")
+{
+    const std::string image = volumeWithCrc32Section("abcde");
+    TreeModel model;
+    FfsParser parser(&model);
+    REQUIRE(parser.parse(toBytes(image)) == U_SUCCESS);
+    const UModelIndex file = model.index(0, 0, model.index(0, 0, model.index(0, 0)));
+    std::string other = byteString(model.full(file));
+    other.back() = 'X';
+    std::vector<BuildLogEntry> log;
+    (void)changed(model, withItem(file, other), &log);
+    REQUIRE(log.size() == 2);
+    REQUIRE(log[1].written.size() == 1);
+    CHECK(log[1].written[0].first == FIRST_FILE + 17); // The data checksum
+    CHECK(log[1].causes.empty());
+}
+
+TEST_CASE("A new volume keeps the used space it states, as the tree has the free space of the old one")
+{
+    const std::string plain =
+        ffsVolume(std::vector<std::string>(1, ffsFile(0x41, EFI_FV_FILETYPE_RAW, "abcde")), 0x1000);
+    const std::string image = withZeroVector(plain, bodyCrc32(plain), 0x68);
+    std::vector<std::string> files(1, ffsFile(0x41, EFI_FV_FILETYPE_RAW, "abcde"));
+    files.push_back(ffsFile(0x42, EFI_FV_FILETYPE_RAW, "fghij"));
+    const std::string otherPlain = ffsVolume(files, 0x1000);
+    const std::string other = withZeroVector(otherPlain, bodyCrc32(otherPlain), 0x88);
+    TreeModel model;
+    FfsParser parser(&model);
+    REQUIRE(parser.parse(toBytes(image)) == U_SUCCESS);
+    const UModelIndex volume = model.index(0, 0, model.index(0, 0));
+    VOLUME_USED_SPACE_RECORD usedSpaceRecord = { };
+    REQUIRE(model.record(volume, usedSpaceRecord));
+    CHECK(changed(model, withItem(volume, other)) == other);
+    // The body alone leaves the field as it is, and the CRC32 covers the new body
+    CHECK(changed(model, withBody(volume, other.substr(FIRST_FILE)))
+          == withZeroVector(otherPlain, bodyCrc32(otherPlain), 0x68));
+}
+
+TEST_CASE("The header of the new file tells how its checksums are calculated")
+{
+    // In version 3, the header of a large file has 8 bytes more, which are data in the old file
+    std::string image =
+        ffsVolume(std::vector<std::string>(1, ffsFile(0x41, EFI_FV_FILETYPE_RAW, "12345678abcde")));
+    const UByteArray version3 = EFI_FIRMWARE_FILE_SYSTEM3_GUID;
+    image.replace(16, 16, version3.constData(), 16);
+    put(image, 0x32, 0, 2);
+    const UByteArray header = toBytes(image.substr(0, FIRST_FILE));
+    put(image, 0x32, calculateChecksum16(reinterpret_cast<const UINT16*>(header.constData()), FIRST_FILE), 2);
+    TreeModel model;
+    FfsParser parser(&model);
+    REQUIRE(parser.parse(toBytes(image)) == U_SUCCESS);
+    REQUIRE(parser.getMessages().size() == 1); // No volume top file
+    const UModelIndex file = model.index(0, 0, model.index(0, 0, model.index(0, 0)));
+    std::string large = image.substr(FIRST_FILE, 24) + std::string(8, '\xEE') + "vwxyz";
+    large[19] = FFS_ATTRIB_LARGE_FILE | FFS_ATTRIB_CHECKSUM;
+    const std::string result = changed(model, withItem(file, large));
+    TreeModel otherModel;
+    FfsParser otherParser(&otherModel);
+    REQUIRE(otherParser.parse(toBytes(result)) == U_SUCCESS);
+    CHECK(otherParser.getMessages().size() == 1);
+    const UModelIndex otherFile = otherModel.index(0, 0, otherModel.index(0, 0, otherModel.index(0, 0)));
+    CHECK(otherModel.headerSize(otherFile) == 32);
+    CHECK(byteString(otherModel.body(otherFile)) == "vwxyz");
+}
+
+TEST_CASE("Several items are replaced in one build, also next to each other")
+{
+    std::vector<std::string> files(1, ffsFile(0x41, EFI_FV_FILETYPE_RAW, "abcde"));
+    files.push_back(ffsFile(0x42, EFI_FV_FILETYPE_RAW, "fghij"));
+    files.push_back(ffsFile(0x43, EFI_FV_FILETYPE_RAW, "klmno"));
+    const std::string image = ffsVolume(files);
+    TreeModel model;
+    FfsParser parser(&model);
+    REQUIRE(parser.parse(toBytes(image)) == U_SUCCESS);
+    const UModelIndex volume = model.index(0, 0, model.index(0, 0));
+    std::vector<ItemReplacement> changes(1, withBody(model.index(1, 0, volume), "FGHIJ"));
+    changes.push_back(withBody(model.index(0, 0, volume), "ABCDE"));
+    std::string expected = image;
+    expected.replace(image.find("abcde"), 5, "ABCDE");
+    expected.replace(image.find("fghij"), 5, "FGHIJ");
+    CHECK(changed(model, changes) == expected);
+    CHECK(changed(model, std::vector<ItemReplacement>()) == image);
+}
+
+TEST_CASE("A change is made and corrected under a hash, as the hash is for the caller to look at")
+{
+    const std::string image = volumeWithCrc32Section("abcde");
+    TreeModel model;
+    FfsParser parser(&model);
+    REQUIRE(parser.parse(toBytes(image)) == U_SUCCESS);
+    const UModelIndex root = model.index(0, 0);
+    addHash(model, root, 0, (UINT32)image.size(), IntegrityResults::Valid);
+    const UModelIndex file = model.index(0, 0, model.index(0, 0, root));
+    const UModelIndex raw = model.index(0, 0, model.index(0, 0, file));
+    CHECK(changed(model, withBody(raw, "vwxyz")) == volumeWithCrc32Section("vwxyz"));
+}
+
+TEST_CASE("A change in a file whose state isn't valid is made as well")
+{
+    std::string image = ffsVolume(std::vector<std::string>(1, ffsFile(0x41, EFI_FV_FILETYPE_RAW, "abcde")));
+    image[FIRST_FILE + 23] = '\xE0';
+    TreeModel model;
+    FfsParser parser(&model);
+    REQUIRE(parser.parse(toBytes(image)) == U_SUCCESS);
+    const UModelIndex file = model.index(0, 0, model.index(0, 0, model.index(0, 0)));
+    const std::vector<size_t> offsets = differences(image, changed(model, withBody(file, "abXde")));
+    CHECK(offsets == std::vector<size_t>(1, FIRST_FILE + 24 + 2));
+
+    // Also when it lies in an item of the file
+    TreeModel otherModel;
+    std::string header;
+    const std::string section = ffsSection(EFI_SECTION_RAW, "abcde");
+    std::string bytes = ffsFile(0x41, EFI_FV_FILETYPE_FREEFORM, section);
+    bytes[23] = '\xE0';
+    const UModelIndex volume = addVolume(otherModel, bytes, header, 0xFF, 2, 2);
+    const UModelIndex otherFile = addBytes(otherModel, Types::File, FIRST_FILE, bytes, "", volume);
+    const UModelIndex raw = addBytes(otherModel, Types::Section, 24, section, "", otherFile);
+    std::string expected = header + bytes;
+    expected.replace(expected.find("abcde"), 5, "abXde");
+    CHECK(changed(otherModel, withBody(raw, "abXde")) == expected);
+}
+
+TEST_CASE("Items in split data are replaced at both of its places")
+{
+    for (int i = 0; i < 2; i++) {
+        CAPTURE(i);
+        TreeModel model;
+        addSplitItems(model, i == 1);
+        const UModelIndex root = model.index(0, 0);
+        // The rest comes first in the second image
+        const UModelIndex split = model.index(i, 0, root);
+        const UModelIndex rest = model.index(1 - i, 0, root);
+        const std::string places[] = { "HHHHHHHHABCDHHHHefgh", "HHHHHHHHefghHHHHABCD" };
+        CHECK(changed(model, withBody(model.index(0, 0, split), "ABCD")) == places[i]);
+        const std::string others[] = { "HHHHHHHHabcdHHHHEFGH", "HHHHHHHHEFGHHHHHabcd" };
+        CHECK(changed(model, withBody(model.index(1, 0, split), "EFGH")) == others[i]);
+
+        // The item with the rest has the same bytes as one in the whole data, so both can't be replaced at once
+        std::vector<ItemReplacement> changes(1, withBody(model.index(0, 0, split), "ABCD"));
+        changes.push_back(withBody(rest, "RRRRRRRR"));
+        FfsBuilder builder(&model);
+        UByteArray image;
+        CHECK(builder.replace(root, changes, image).error == ReplaceErrors::Overlapping);
+        CHECK(image.isEmpty());
+        const std::string alone[] = { "HHHHHHHH????RRRRRRRR", "HHHHRRRRRRRRHHHH????" };
+        CHECK(changed(model, changes[1]) == alone[i]);
+    }
+}
+
+TEST_CASE("The item around the rest of split data is built with a change in it")
+{
+    TreeModel model;
+    const UString name("part");
+    const UString none;
+    const UByteArray first = toBytes("abcd");
+    const UByteArray rest = toBytes("efgh");
+    const UModelIndex root = model.addItem(0, Types::Image, 0, name, none, none, UByteArray(),
+                                           toBytes("HHHHabcdHHHHefgh"), UByteArray(), Fixed);
+    const UModelIndex front = addItem(model, Types::Padding, 0, "abcd", root);
+    const UModelIndex back = addItem(model, Types::Padding, 8, "efgh", root);
+    const UModelIndex split = model.addItem(4, Types::CpdPartition, 0, name, none, none, UByteArray(), first,
+                                            UByteArray(), Fixed, front);
+    SPLIT_ITEM_RECORD splitRecord = { };
+    splitRecord.firstSize = 4;
+    splitRecord.restBase = 12;
+    REQUIRE(model.addRecord(split, splitRecord));
+    model.setUncompressedData(split, first + rest);
+    const UModelIndex restItem =
+        model.addItem(4, Types::CpdPartition, 0, name, none, none, UByteArray(), rest, UByteArray(), Fixed, back);
+    SPLIT_ITEM_REST_RECORD restRecord = { };
+    restRecord.itemBase = 4;
+    REQUIRE(model.addRecord(restItem, restRecord));
+    const UModelIndex item = addItem(model, Types::Padding, 0, "efgh", split);
+    model.setUncompressedData(split, toBytes("HHHHefgh"));
+    CHECK(changed(model, withBody(item, "EFGH")) == "HHHHHHHHHHHHEFGH");
+}
+
+TEST_CASE("Items that can't be replaced are named with the reason")
+{
+    TreeModel model;
+    const UModelIndex root = addItem(model, Types::Image, 0, std::string(24, '?'));
+    const UModelIndex plain = addItem(model, Types::Padding, 4, "abcd", root);
+    const UModelIndex packed = addItem(model, Types::Padding, 12, "pack", root);
+    const UModelIndex removed = addItem(model, Types::Padding, 20, "gone", root);
+    const UModelIndex last = addItem(model, Types::Padding, 20, "last", root);
+    model.setAction(removed, Actions::Remove);
+    model.setCompressed(packed, true);
+    model.setUncompressedData(packed, toBytes("HHHHabcd"));
+    const UModelIndex unpacked = addItem(model, Types::Padding, 0, "abcd", packed);
+    model.setCompressed(unpacked, true);
+    const struct {
+        ItemReplacement first;
+        ItemReplacement second;
+        UINT8 error;
+    } cases[] = {
+        { withBody(last, "good"), withBody(UModelIndex(), "good"), ReplaceErrors::NoSuchItem },
+        { withBody(last, "good"), withBody(removed, "good"), ReplaceErrors::NoSuchItem },
+        { withBody(last, "good"), withBody(unpacked, "good"), ReplaceErrors::InPackedData },
+        { withBody(last, "good"), withBody(plain, "long!"), ReplaceErrors::OtherSize },
+        { withBody(last, "good"), withItem(plain, "good"), ReplaceErrors::OtherSize },
+        { withBody(last, "good"), withItem(last, "goodgood"), ReplaceErrors::Overlapping },
+        { withBody(root, std::string(24, 'x')), withBody(plain, "good"), ReplaceErrors::Overlapping },
+    };
+    for (size_t i = 0; i < sizeof(cases) / sizeof(cases[0]); i++) {
+        CAPTURE(i);
+        std::vector<ItemReplacement> changes(1, cases[i].first);
+        changes.push_back(cases[i].second);
+        FfsBuilder builder(&model);
+        UByteArray image = toBytes("old");
+        const ReplaceResult result = builder.replace(root, changes, image);
+        CHECK(result.error == cases[i].error);
+        CHECK(result.index == cases[i].second.index);
+        CHECK(image.isEmpty());
+    }
+    // The packed item itself is in the image
+    CHECK(changed(model, withBody(packed, "PACK")) == "HHHHHHHHabcdHHHHPACKHHHHlast");
+}
+
+TEST_CASE("An item in one that its items don't fill can't be replaced")
+{
+    TreeModel model;
+    const UModelIndex root = addItem(model, Types::Image, 0, "????????....");
+    const UModelIndex item = addItem(model, Types::Padding, 4, "abcd", root);
+    FfsBuilder builder(&model);
+    UByteArray image;
+    const std::vector<ItemReplacement> changes(1, withBody(item, "good"));
+    const ReplaceResult result = builder.replace(root, changes, image);
+    CHECK(result.error == ReplaceErrors::ItemsDontFill);
+    CHECK(result.index == root);
+    CHECK(image.isEmpty());
+}
+
+TEST_CASE("Items that aren't filled elsewhere don't keep an item from being replaced")
+{
+    // Split data and a padding with 4 bytes more than the item in them has
+    TreeModel model;
+    const UModelIndex root = addItem(model, Types::Image, 0, std::string(48, '?'));
+    const UModelIndex split = addItem(model, Types::CpdPartition, 4, "split", root);
+    SPLIT_ITEM_RECORD splitRecord = { };
+    splitRecord.firstSize = 9;
+    splitRecord.restBase = 13;
+    REQUIRE(model.addRecord(split, splitRecord));
+    model.setUncompressedData(split, toBytes("HHHHabcd...."));
+    (void)addItem(model, Types::Padding, 0, "abcd", split);
+    const UModelIndex rest = addItem(model, Types::CpdPartition, 13, "rest!", root);
+    SPLIT_ITEM_REST_RECORD restRecord = { };
+    restRecord.itemBase = 4;
+    REQUIRE(model.addRecord(rest, restRecord));
+    const UModelIndex unfilled = addItem(model, Types::Padding, 22, "HHHHabcd....", root);
+    (void)addItem(model, Types::Padding, 4, "abcd", unfilled);
+    const UModelIndex last = addItem(model, Types::Padding, 38, "goes here!", root);
+    std::vector<BuildLogEntry> log;
+    const std::string expected = "HHHHHHHHsplitHHHHrest!HHHHHHHHabcd....HHHH";
+    CHECK(changed(model, withBody(last, "is changed"), &log) == expected + "is changed");
+    CHECK(log.size() == 1);
+}
+
+TEST_CASE("The same builder rebuilds an image as before after it replaced an item")
+{
+    const std::string right = volumeWithCrc32Section("abcde");
+    const std::string image = withWrongFileChecksum(right);
+    TreeModel model;
+    FfsParser parser(&model);
+    REQUIRE(parser.parse(toBytes(image)) == U_SUCCESS);
+    const UModelIndex root = model.index(0, 0);
+    const UModelIndex file = model.index(0, 0, model.index(0, 0, root));
+    FfsBuilder builder(&model);
+    UByteArray result;
+    const std::vector<ItemReplacement> changes(1, withBody(model.index(0, 0, model.index(0, 0, file)), "vwxyz"));
+    CHECK(builder.replace(root, changes, result).error == ReplaceErrors::None);
+    CHECK(builder.rebuildAll(root, result) == U_SUCCESS);
+    CHECK(byteString(result) == right);
+    CHECK(builder.log().size() == 1);
+}
 }
