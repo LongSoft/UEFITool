@@ -68,9 +68,21 @@ USTATUS FfsBuilder::rebuildAll(const UModelIndex & root, UByteArray & image)
     return U_SUCCESS;
 }
 
-UINT8 FfsBuilder::checkReplacement(const ItemReplacement & change)
+// Whether the build comes to an item: it lies in the root, and no item on the way there is left out
+bool FfsBuilder::isInBuild(const UModelIndex & root, const UModelIndex & index) const
 {
-    if (!change.index.isValid() || model->action(change.index) == Actions::Remove)
+    for (UModelIndex current = index; current.isValid(); current = model->parent(current)) {
+        if (model->action(current) == Actions::Remove)
+            return false;
+        if (current == root)
+            return true;
+    }
+    return false;
+}
+
+UINT8 FfsBuilder::checkReplacement(const UModelIndex & root, const ItemReplacement & change)
+{
+    if (!isInBuild(root, change.index))
         return ReplaceErrors::NoSuchItem;
     if (!model->inImage(change.index))
         return ReplaceErrors::InPackedData;
@@ -127,8 +139,10 @@ ReplaceResult FfsBuilder::replace(const UModelIndex & root, const std::vector<It
     buildsAll = false;
     image.clear();
     ReplaceResult result = { ReplaceErrors::None, UModelIndex() };
+    if (!root.isValid())
+        result.error = ReplaceErrors::NoSuchItem;
     for (size_t i = 0; i < changes.size() && result.error == ReplaceErrors::None; i++) {
-        result.error = checkReplacement(changes[i]);
+        result.error = checkReplacement(root, changes[i]);
         result.index = changes[i].index;
     }
     collectSplitRests(root);
@@ -433,15 +447,17 @@ std::vector<FieldCalculator> FfsBuilder::fieldsOf(const UModelIndex & index, Fie
     facts.ffsVersion = volumeRecord.ffsVersion;
     facts.volumeRevision = volumeRecord.revision;
     const ItemReplacement* const replacement = replacementOf(index);
+    const bool hasOtherHeader = replacement && !replacement->isBody;
     if (isUefiVolume) {
         // The tree doesn't show where the free space of a new volume begins
         VOLUME_USED_SPACE_RECORD usedSpaceRecord = { };
         facts.hasAppleCrc32 = volumeRecord.hasAppleCrc32 != FALSE;
+        if (hasOtherHeader)
+            facts.hasAppleCrc32 = facts.hasAppleCrc32 && statesAppleCrc32(replacement->bytes);
         facts.hasUsedSpace = !replacement && model->record(index, usedSpaceRecord);
         facts.usedSpace = startOfFreeSpace(index);
         return volumeFields();
     }
-    const bool hasOtherHeader = replacement && !replacement->isBody;
     if (type == Types::File && volumeRecord.ffsVersion != 0) {
         if (hasOtherHeader)
             readFileSizes(replacement->bytes, facts);
@@ -469,19 +485,19 @@ bool FfsBuilder::wasRight(const UModelIndex & index, const FieldCalculator calcu
 // entry says which one then
 bool FfsBuilder::buildFields(const UModelIndex & index, BuiltBytes & item, BuildLogEntry & blocked)
 {
+    const ItemReplacement* const replacement = replacementOf(index);
+    const bool isOtherItem = replacement && !replacement->isBody;
     // A volume has less than its header states where the data ends early, or where the next volume begins. The
     // parser sees the second case by what else is wrong in the header, so a right checksum would hide the wrong
-    // length
+    // length. A new volume gets a right length as well
     const UINT64 statedLength = statedVolumeLength(index);
-    if (statedLength > model->fullSize(index)) {
+    if (!isOtherItem && statedLength > model->fullSize(index)) {
         if (buildsAll)
             addLogEntry(index, BuildResults::Copied,
                         usprintf("Header copied, it states %llXh bytes of a volume of %Xh",
                                  (unsigned long long)statedLength, model->fullSize(index)));
         return true;
     }
-    const ItemReplacement* const replacement = replacementOf(index);
-    const bool isOtherItem = replacement && !replacement->isBody;
     FieldFacts facts = { };
     const std::vector<FieldCalculator> fields = fieldsOf(index, facts);
     UModelIndex cause = item.changed;

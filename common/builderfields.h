@@ -44,6 +44,9 @@ struct FieldFacts {
 void readFileSizes(const UByteArray & file, FieldFacts & facts);
 void readSectionSizes(const UByteArray & section, FieldFacts & facts);
 
+// Whether a volume has something in the place of its CRC32. Other data can lie there too
+bool statesAppleCrc32(const UByteArray & volume);
+
 // Calculates one field over the item as it is. Returns false for an item that doesn't have the field.
 // The parser has code of its own for the same fields, so that the one can be checked against the other
 typedef bool (*FieldCalculator)(const UByteArray & item, const FieldFacts & facts, DerivedField & field);

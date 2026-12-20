@@ -1322,6 +1322,76 @@ TEST_CASE("A new volume keeps the used space it states, as the tree has the free
           == withZeroVector(otherPlain, bodyCrc32(otherPlain), 0x68));
 }
 
+TEST_CASE("A new volume gets a CRC32 when it states one, and the old one had it too")
+{
+    const std::string plain =
+        ffsVolume(std::vector<std::string>(1, ffsFile(0x41, EFI_FV_FILETYPE_RAW, "abcde")), 0x1000);
+    const std::string otherPlain =
+        ffsVolume(std::vector<std::string>(1, ffsFile(0x42, EFI_FV_FILETYPE_RAW, "fghij")), 0x1000);
+    const std::string with = withZeroVector(plain, bodyCrc32(plain), 0x68);
+    const std::string without = withZeroVector(plain, 0, 0x68);
+    const struct {
+        std::string image;
+        UINT32 stated;
+        UINT32 expected;
+    } cases[] = {
+        { with, bodyCrc32(otherPlain), bodyCrc32(otherPlain) },
+        { with, bodyCrc32(plain), bodyCrc32(otherPlain) },
+        { with, 0, 0 },
+        // What isn't the CRC32 is other data for the parser as well
+        { without, 0, 0 },
+        { without, 0x12345678, 0x12345678 },
+        { without, bodyCrc32(otherPlain), bodyCrc32(otherPlain) },
+    };
+    for (size_t i = 0; i < sizeof(cases) / sizeof(cases[0]); i++) {
+        CAPTURE(i);
+        TreeModel model;
+        FfsParser parser(&model);
+        REQUIRE(parser.parse(toBytes(cases[i].image)) == U_SUCCESS);
+        const UModelIndex volume = model.index(0, 0, model.index(0, 0));
+        CHECK(changed(model, withItem(volume, withZeroVector(otherPlain, cases[i].stated, 0x68)))
+              == withZeroVector(otherPlain, cases[i].expected, 0x68));
+    }
+}
+
+TEST_CASE("A new volume in the place of one cut short gets its length and checksum")
+{
+    const std::string image = ffsVolume(std::vector<std::string>(), 0x10000).substr(0, 0x8000);
+    const std::string right = ffsVolume(std::vector<std::string>(), 0x8000);
+    std::string wrong = right;
+    put(wrong, 0x20, 0x10000, 8);
+    put(wrong, 0x32, 0x1234, 2);
+    TreeModel model;
+    FfsParser parser(&model);
+    REQUIRE(parser.parse(toBytes(image)) == U_SUCCESS);
+    const UModelIndex volume = model.index(0, 0, model.index(0, 0));
+    std::vector<BuildLogEntry> log;
+    CHECK(changed(model, withItem(volume, wrong), &log) == right);
+    CHECK(log.size() == 3);
+    // With another body, the header stays as it is
+    const std::string body(image.size() - FIRST_FILE, 'x');
+    CHECK(changed(model, withBody(volume, body), &log) == image.substr(0, FIRST_FILE) + body);
+    CHECK(log.size() == 1);
+}
+
+TEST_CASE("A new file without room for the tail its header asks for gets none")
+{
+    std::string image = ffsVolume(std::vector<std::string>(1, ffsFile(0x41, EFI_FV_FILETYPE_RAW, "")));
+    image[0x37] = 1; // The revision, in which large files are files with a tail
+    put(image, 0x32, 0, 2);
+    const UByteArray header = toBytes(image.substr(0, FIRST_FILE));
+    put(image, 0x32, calculateChecksum16(reinterpret_cast<const UINT16*>(header.constData()), FIRST_FILE), 2);
+    TreeModel model;
+    FfsParser parser(&model);
+    REQUIRE(parser.parse(toBytes(image)) == U_SUCCESS);
+    const UModelIndex file = model.index(0, 0, model.index(0, 0, model.index(0, 0)));
+    REQUIRE(model.fullSize(file) == 24);
+    std::string tailed = byteString(model.full(file));
+    tailed[19] = FFS_ATTRIB_LARGE_FILE;
+    const std::string result = changed(model, withItem(file, tailed)).substr(FIRST_FILE, 24);
+    CHECK(result.substr(20) == tailed.substr(20)); // The size and the state
+}
+
 TEST_CASE("The header of the new file tells how its checksums are calculated")
 {
     // In version 3, the header of a large file has 8 bytes more, which are data in the old file
@@ -1474,6 +1544,7 @@ TEST_CASE("Items that can't be replaced are named with the reason")
     model.setUncompressedData(packed, toBytes("HHHHabcd"));
     const UModelIndex unpacked = addItem(model, Types::Padding, 0, "abcd", packed);
     model.setCompressed(unpacked, true);
+    const UModelIndex inRemoved = addItem(model, Types::Padding, 0, "gone", removed);
     const struct {
         ItemReplacement first;
         ItemReplacement second;
@@ -1481,6 +1552,7 @@ TEST_CASE("Items that can't be replaced are named with the reason")
     } cases[] = {
         { withBody(last, "good"), withBody(UModelIndex(), "good"), ReplaceErrors::NoSuchItem },
         { withBody(last, "good"), withBody(removed, "good"), ReplaceErrors::NoSuchItem },
+        { withBody(last, "good"), withBody(inRemoved, "good"), ReplaceErrors::NoSuchItem },
         { withBody(last, "good"), withBody(unpacked, "good"), ReplaceErrors::InPackedData },
         { withBody(last, "good"), withBody(plain, "long!"), ReplaceErrors::OtherSize },
         { withBody(last, "good"), withItem(plain, "good"), ReplaceErrors::OtherSize },
@@ -1500,6 +1572,39 @@ TEST_CASE("Items that can't be replaced are named with the reason")
     }
     // The packed item itself is in the image
     CHECK(changed(model, withBody(packed, "PACK")) == "HHHHHHHHabcdHHHHPACKHHHHlast");
+}
+
+TEST_CASE("Only items in the one that is built can be replaced")
+{
+    TreeModel model;
+    const UModelIndex image = addItem(model, Types::Image, 0, "????????");
+    const UModelIndex root = addItem(model, Types::Padding, 0, "abcd", image);
+    const UModelIndex other = addItem(model, Types::Padding, 4, "efgh", image);
+    const struct {
+        UModelIndex root;
+        UModelIndex item;
+        UINT8 error;
+        const char* result;
+    } cases[] = {
+        { root, root, ReplaceErrors::None, "HHHHgood" },
+        { root, other, ReplaceErrors::NoSuchItem, "" },
+        { root, image, ReplaceErrors::NoSuchItem, "" },
+        { UModelIndex(), root, ReplaceErrors::NoSuchItem, "" },
+    };
+    for (size_t i = 0; i < sizeof(cases) / sizeof(cases[0]); i++) {
+        CAPTURE(i);
+        FfsBuilder builder(&model);
+        UByteArray result = toBytes("old");
+        const std::vector<ItemReplacement> changes(1, withBody(cases[i].item, "good"));
+        CHECK(builder.replace(cases[i].root, changes, result).error == cases[i].error);
+        CHECK(byteString(result) == cases[i].result);
+    }
+    FfsBuilder builder(&model);
+    UByteArray result;
+    const std::vector<ItemReplacement> none;
+    CHECK(builder.replace(UModelIndex(), none, result).error == ReplaceErrors::NoSuchItem);
+    CHECK(builder.replace(root, none, result).error == ReplaceErrors::None);
+    CHECK(byteString(result) == "HHHHabcd");
 }
 
 TEST_CASE("An item in one that its items don't fill can't be replaced")

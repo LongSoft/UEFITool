@@ -210,7 +210,9 @@ static bool fileHeaderChecksum(const UByteArray & item, const FieldFacts & facts
 static bool fileTail(const UByteArray & item, const FieldFacts & facts, DerivedField & field)
 {
     EFI_FFS_FILE_HEADER header;
-    if (facts.tailSize != sizeof(UINT16) || !ByteReader(item).read(0, header))
+    const bool hasTail =
+        facts.tailSize == sizeof(UINT16) && (UINT64)facts.headerSize + facts.tailSize <= (UINT32)item.size();
+    if (!hasTail || !ByteReader(item).read(0, header))
         return false;
     const UINT16 tail = (UINT16) ~(UINT16)header.IntegrityCheck.TailReference;
     return setChecksum(item, field, "File tail", (UINT32)item.size() - facts.tailSize, sizeof(UINT16), tail);
@@ -245,6 +247,15 @@ static bool readVolumeHeader(const UByteArray & item, EFI_FIRMWARE_VOLUME_HEADER
         && header.HeaderLength <= (UINT32)item.size();
 }
 
+static const UINT32 APPLE_CRC32_OFFSET =
+    (UINT32)offsetof(EFI_FIRMWARE_VOLUME_HEADER, ZeroVector) + VOLUME_ZERO_VECTOR_APPLE_CRC32_OFFSET;
+
+bool statesAppleCrc32(const UByteArray & volume)
+{
+    UINT32 crc = 0;
+    return ByteReader(volume).read(APPLE_CRC32_OFFSET, crc) && crc != 0;
+}
+
 // The CRC32 covers all that follows the header without its extension
 static bool volumeCrc32(const UByteArray & item, const FieldFacts & facts, DerivedField & field)
 {
@@ -253,8 +264,7 @@ static bool volumeCrc32(const UByteArray & item, const FieldFacts & facts, Deriv
         return false;
     const UINT8* const data = reinterpret_cast<const UINT8*>(item.constData()) + header.HeaderLength;
     const UINT32 crc = (UINT32)crc32(0, data, (uInt)((UINT32)item.size() - header.HeaderLength));
-    const size_t offset = offsetof(EFI_FIRMWARE_VOLUME_HEADER, ZeroVector) + VOLUME_ZERO_VECTOR_APPLE_CRC32_OFFSET;
-    return setChecksum(item, field, "Volume CRC32", offset, sizeof(UINT32), crc);
+    return setChecksum(item, field, "Volume CRC32", APPLE_CRC32_OFFSET, sizeof(UINT32), crc);
 }
 
 // The 16-bit words of the header add up to 0

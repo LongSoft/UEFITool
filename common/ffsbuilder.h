@@ -55,7 +55,7 @@ struct ItemReplacement {
 namespace ReplaceErrors {
 enum : UINT8 {
     None = 0,
-    NoSuchItem = 1,
+    NoSuchItem = 1,   // Or it is in no item that is built
     InPackedData = 2, // Nothing packs data yet
     OtherSize = 3,    // It would move what follows the item
     Overlapping = 4,  // With another replacement, so that one of them would be lost
@@ -137,7 +137,8 @@ private:
     UModelIndex unfilledItem;                 // The first one that can't be built from the items in it
 
     void reset();
-    UINT8 checkReplacement(const ItemReplacement & change);
+    bool isInBuild(const UModelIndex & root, const UModelIndex & index) const;
+    UINT8 checkReplacement(const UModelIndex & root, const ItemReplacement & change);
     void collectSplitRests(const UModelIndex & index);
     bool markHolders(const UModelIndex & index);
     const ItemReplacement* replacementOf(const UModelIndex & index) const;
