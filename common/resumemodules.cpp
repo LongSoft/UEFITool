@@ -102,7 +102,7 @@ static void findGuids(const UByteArray & data, FoundGuids & guids)
 {
     std::vector<bool> firstBytes((size_t)UINT16_MAX + 1, false);
     for (FoundGuids::const_iterator it = guids.begin(); it != guids.end(); ++it) {
-        UINT16 start = 0;
+        LE_UINT16 start = 0;
         if (it->second || it->first.size() != sizeof(EFI_GUID))
             continue;
         memcpy(&start, it->first.data(), sizeof(start));
@@ -111,7 +111,7 @@ static void findGuids(const UByteArray & data, FoundGuids & guids)
     const char* const bytes = data.constData();
     const size_t size = (size_t)data.size();
     for (size_t offset = 0; offset + sizeof(EFI_GUID) <= size; offset++) {
-        UINT16 start = 0;
+        LE_UINT16 start = 0;
         memcpy(&start, bytes + offset, sizeof(start));
         if (!firstBytes[start])
             continue;
