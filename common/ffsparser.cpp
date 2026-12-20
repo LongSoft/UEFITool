@@ -101,6 +101,7 @@ USTATUS FfsParser::parse(const UByteArray & buffer)
         verifyIntelPpamManifests(context);
         verifyIntelBiosGuardScripts(context);
         verifyCseBootPolicies(context);
+        verifyCseDefaultFiles(context);
         verifyPspSignatures(context);
         const bool hasAddresses = context.imageState.lastVtf.isValid()
             || context.imageState.bootBlock.isValid()

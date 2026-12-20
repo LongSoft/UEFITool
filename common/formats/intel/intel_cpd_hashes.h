@@ -48,5 +48,7 @@ struct CpdItems {
 void verifyCpdHashes(ParserContext & context, const UByteArray & partition, const CpdItems & directory);
 // Verifies the hashes of the BIOS parts in boot policies, once all partitions are in the tree
 void verifyCseBootPolicies(ParserContext & context);
+// Verifies the default files in the CSE file system, whose hash is in a manifest, once both are in the tree
+void verifyCseDefaultFiles(ParserContext & context);
 
 #endif // INTEL_CPD_HASHES_H

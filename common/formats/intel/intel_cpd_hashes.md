@@ -15,7 +15,7 @@ A [CPD partition](intel_cpd.md) of the CSE holds hashes of its parts, so that th
 | Metadata hash | an entry of the manifest's extension Signed Package Info, Extended Signed Package Info or Partition Info | the `.met` entry of a module |
 | Image hash | the extension Module Attributes of the `.met` entry | the module |
 | Partition hash | the manifest's extension Partition Info or IFWI Partition Manifest | the partition without its manifest |
-| Default files hash | the manifest's extension System Info | the module `intl.cfg` |
+| Default files hash | the manifest's extension System Info | the module `intl.cfg`, or without one file 6 of the [CSE file system](intel_cse_fs.md) |
 | Boot policy hashes | the extension Boot Policy of a `.met` entry | the modules with the BIOS: `IBBL`, `IBB`, and `OBB` with others |
 
 ## Example
@@ -99,7 +99,7 @@ Nothing.
 
 ## Not known
 
-- What the default files hash covers in a partition without the module `intl.cfg`. No item of the image has that hash.
+- What the default files hash covers when there is neither a module `intl.cfg` nor a file 6 in the CSE file system.
 - What the partition hash covers in the FTPR partition of the small ME firmware of Macs, and in some Bring Up partitions
   of servers.
 

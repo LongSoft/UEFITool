@@ -18,6 +18,7 @@
 #include <algorithm>
 #include <cstddef>
 #include <map>
+#include <set>
 #include <string>
 #include <utility>
 
@@ -385,24 +386,29 @@ static void verifyPartitionHash(ParserContext & context, const UByteArray & part
                result, rangesOf(manifest, parts[covered]));
 }
 
-// The System Info of a manifest has the hash of the default files. What it covers in a partition without a module
-// for them isn't known
-static void verifyDefaultFiles(ParserContext & context, const UByteArray & partition, const CpdItems & directory,
-                               const UModelIndex & extension, const CpdItem & module)
+static const char* const defaultFilesHashLabel = "Default files hash";
+
+// The hash of the default files, which the System Info of a manifest has. Other extensions have none
+static std::string defaultFilesHash(const TreeModel* model, const UModelIndex & extension)
 {
-    const TreeModel* model = context.model;
     const UByteArray bytes = extensionOf(model, extension);
     UINT32 type = 0;
     if (!extensionType(model, extension, type) || type != CPD_EXT_TYPE_SYSTEM_INFO)
-        return;
+        return std::string();
     const UINT32 hashSize = cpdSystemInfoHashSize((UINT32)bytes.size());
     const std::string stored = storedHash(bytes, CpdExtSystemInfoHashOffset, hashSize);
-    if (stored.size() != hashSize || !context.takeHashingBudget(module.size))
+    return stored.size() == hashSize ? stored : std::string();
+}
+
+static void verifyDefaultFiles(ParserContext & context, const UByteArray & partition, const CpdItems & directory,
+                               const UModelIndex & extension, const CpdItem & module)
+{
+    const std::string stored = defaultFilesHash(context.model, extension);
+    if (stored.empty() || !context.takeHashingBudget(module.size))
         return;
-    static const char* const label = "Default files hash";
     ItemInfo info;
     if (stored == std::string(stored.size(), '\0')) {
-        info.text(label, UString("not set"));
+        info.text(defaultFilesHashLabel, UString("not set"));
         context.model->addInfo(module.index, info.below());
         return;
     }
@@ -412,10 +418,10 @@ static void verifyDefaultFiles(ParserContext & context, const UByteArray & parti
     UINT8 result = integrityResultOf(stored == computed);
     if (result == IntegrityResults::Invalid && isUniformByte(data, ERASED_BYTE)) {
         result = IntegrityResults::NotVerified;
-        info.notVerified(label, "the module is erased");
+        info.notVerified(defaultFilesHashLabel, "the module is erased");
     }
     else {
-        info.hash(label, stored, computed);
+        info.hash(defaultFilesHashLabel, stored, computed);
     }
     context.model->addInfo(module.index, info.below());
     recordHash(context, directory, extension, IntegrityMechanisms::MeModuleHash, algorithmOf(stored), result,
@@ -475,6 +481,8 @@ void verifyCpdHashes(ParserContext & context, const UByteArray & partition, cons
             verifyPartitionHash(context, partition, directory, items[i], extension, itemsEnd, isChanged);
             if (defaultFiles != NULL)
                 verifyDefaultFiles(context, partition, directory, extension, *defaultFiles);
+            else if (!defaultFilesHash(model, extension).empty())
+                context.verifyLater(ItemLists::CseDefaultFilesHashes, extension);
         }
     }
 }
@@ -625,5 +633,35 @@ void verifyCseBootPolicies(ParserContext & context)
         else
             line.notVerified(bootPolicyHashLabel, "it can cover data that changes in use");
         context.model->addInfoLine(obb[i], line.toString());
+    }
+}
+
+void verifyCseDefaultFiles(ParserContext & context)
+{
+    const TreeModel* model = context.model;
+    const Modules & extensions = context.itemsToVerify[ItemLists::CseDefaultFilesHashes];
+    const Modules & files = context.itemsToVerify[ItemLists::CseDefaultFiles];
+    std::set<std::string> hashes;
+    for (size_t i = 0; i < extensions.size(); i++) {
+        const std::string stored = defaultFilesHash(model, extensions[i]);
+        if (stored != std::string(stored.size(), '\0'))
+            hashes.insert(stored);
+    }
+    if (hashes.empty())
+        return;
+
+    // Both algorithms are tried, as a manifest has the hash of only one of them
+    for (size_t i = 0; i < files.size() && i < MAX_VERIFIED_ITEMS; i++) {
+        const UByteArray data = model->body(files[i]);
+        if (!context.takeHashingBudget((UINT64)data.size() * 2))
+            return;
+        const bool isListed = hashes.count(computedHash(std::string(SHA256_HASH_SIZE, '\0'), data)) > 0
+            || hashes.count(computedHash(std::string(SHA384_HASH_SIZE, '\0'), data)) > 0;
+        ItemInfo line;
+        if (isListed)
+            line.result(defaultFilesHashLabel, true);
+        else
+            line.notVerified(defaultFilesHashLabel, "no manifest has this one");
+        context.model->addInfo(files[i], line.below());
     }
 }

@@ -24,7 +24,8 @@ Formats of Intel's platforms.
   both tables lead to [CPD partitions](intel_cpd.md), and on ME 6 to 10 to [code partitions](intel_me_code.md) that
   start with a manifest.
 - A CPD partition holds a [manifest](intel_me_manifest.md), whose [extensions](intel_cse_extension.md) say what the
-  partition and its modules are, and hold [hashes](intel_cpd_hashes.md) of both.
+  partition and its modules are, and hold [hashes](intel_cpd_hashes.md) of both. One of them covers a file of the [CSE
+  file system](intel_cse_fs.md), which is in a data partition.
 - Server flash without a PCH keeps an [$IMD image directory](intel_imd.md) in region 2 instead of an ME region.
 
 ## Formats
@@ -57,6 +58,7 @@ Formats of Intel's platforms.
 | [Intel ME manifests](intel_me_manifest.md) | signed manifests of ME, TXE and CSE firmware |
 | [Hashes of CSE partitions](intel_cpd_hashes.md) | hashes a CSE partition holds of itself and its modules |
 | [CSE manifest extensions](intel_cse_extension.md) | what a CSE manifest says about its partition and modules |
+| [CSE file system](intel_cse_fs.md) | the files with the settings and the state of the CSE |
 | [ME 6 to 10 code partitions](intel_me_code.md) | manifests and modules of code partitions before CSE |
 | [Intel image](intel_image.md) | the regions of an Intel flash and the data between them |
 | [Flash descriptor](intel_flash_descriptor.md) | the regions, masters, straps and flash chips of an Intel image |

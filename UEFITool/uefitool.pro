@@ -118,6 +118,7 @@ HEADERS += uefitool.h \
  ../common/formats/intel/intel_cpd_hashes.h \
  ../common/formats/intel/intel_bpdt.h \
  ../common/formats/intel/intel_cse_extension.h \
+ ../common/formats/intel/intel_cse_fs.h \
  ../common/formats/intel/intel_fit.h \
  ../common/formats/intel/intel_fpt.h \
  ../common/formats/intel/intel_ifwi.h \
@@ -315,6 +316,7 @@ SOURCES += uefitool_main.cpp \
  ../common/formats/intel/intel_cpd_hashes.cpp \
  ../common/formats/intel/intel_bpdt.cpp \
  ../common/formats/intel/intel_cse_extension.cpp \
+ ../common/formats/intel/intel_cse_fs.cpp \
  ../common/formats/intel/intel_fit.cpp \
  ../common/formats/intel/intel_fpt.cpp \
  ../common/formats/intel/intel_ifwi.cpp \

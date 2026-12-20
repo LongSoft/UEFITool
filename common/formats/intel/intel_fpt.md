@@ -6,7 +6,8 @@ as MFS, and others. It also starts the data partition of IFWI layouts, and newer
 - **Code:** `intel_fpt.h` has the layouts, `intel_fpt.cpp` the parser, `intel_fpt_tests.cpp` the tests.
 - **Items:** the table with an item for each entry, then the partitions in offset order, with paddings between
   them. What a code partition holds is parsed below it: a [CPD](intel_cpd.md), the manifest and modules of
-  [ME 6 to 10](intel_me_code.md), or a [BPDT](intel_bpdt.md).
+  [ME 6 to 10](intel_me_code.md), or a [BPDT](intel_bpdt.md). A data partition can hold a [CSE file
+  system](intel_cse_fs.md).
 
 | Item type | Subtype | Shown as |
 |-----------|---------|----------|

@@ -116,11 +116,13 @@ enum {
     SlicMarkers, // Signed by one of the keys
     BiosGuardScripts,
     PpamModules,
-    PpamManifests,   // Hold the hashes of the module in their volume
-    CseBootPolicies, // Hold the hashes of the BIOS parts in CSE partitions
-    CseObbModules,   // Lie in other partitions than the policy
-    PspFiles,        // Signed by keys in other files
-    EfiExecutables,  // PE32 and TE images for the firmware, not for an operating system
+    PpamManifests,         // Hold the hashes of the module in their volume
+    CseBootPolicies,       // Hold the hashes of the BIOS parts in CSE partitions
+    CseObbModules,         // Lie in other partitions than the policy
+    CseDefaultFilesHashes, // Extensions of manifests without a module for these files
+    CseDefaultFiles,       // Lie in the file system
+    PspFiles,              // Signed by keys in other files
+    EfiExecutables,        // PE32 and TE images for the firmware, not for an operating system
 };
 }
 

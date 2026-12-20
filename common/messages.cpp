@@ -79,6 +79,7 @@ static const MessageFormatLetters messageFormatLetters[] = {
     { MessageFormats::Ppam, "PPAM" },
     { MessageFormats::Cbfs, "CBFS" },
     { MessageFormats::BiosGuard, "BGS" },
+    { MessageFormats::CseFs, "CSEFS" },
 };
 
 UString messageNumberToUString(const UINT32 number)

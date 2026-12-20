@@ -27,6 +27,7 @@
 #include "intel_bpdt.h"
 #include "intel_cpd.h"
 #include "intel_cse_extension.h"
+#include "intel_cse_fs.h"
 #include "intel_me_code.h"
 #include "intel_me_manifest.h"
 
@@ -226,6 +227,9 @@ static UModelIndex addFptPartition(ParserContext & context, const UByteArray & r
             if (backupTable.size() < contents.size())
                 addPadding(context.model, (UINT32)backupTable.size(), contents.mid(backupTable.size()), index);
         }
+    }
+    else if (entry.Type != 0) {
+        parseCseFileSystem(context, contents, index);
     }
     return index;
 }

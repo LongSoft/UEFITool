@@ -242,6 +242,7 @@ ADD_EXECUTABLE(uefitool_unit_tests unit/unit_main.cpp unit/image_helpers.cpp
                ${COMMON}/formats/intel/intel_cpd_hashes_tests.cpp
                ${COMMON}/formats/intel/intel_bpdt_tests.cpp
                ${COMMON}/formats/intel/intel_cse_extension_tests.cpp
+               ${COMMON}/formats/intel/intel_cse_fs_tests.cpp
                ${COMMON}/formats/intel/intel_fit_tests.cpp
                ${COMMON}/formats/intel/intel_fpt_tests.cpp
                ${COMMON}/formats/intel/intel_ifwi_tests.cpp

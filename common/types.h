@@ -270,6 +270,8 @@ enum ItemTypes {
     LenovoTcpaRecord,
     BiosGuardScript,
     HpHashTableSignature,
+    CseFileSystem,
+    CseFile,
 };
 }
 
