@@ -362,13 +362,31 @@ TEST_CASE("Data packed into the place of a Zlib stream fills it and can be unpac
         const PackedData packed = packLike(shorter, COMPRESSION_ALGORITHM_ZLIB, old);
         REQUIRE(packed.bytes.size() == old.size());
         CHECK(packed.bytes.left(2) == old.left(2));
-        CHECK(endsWithZeros(packed.bytes, 0x100));
+        CHECK(packed.bytes.right(4) == deflateStream(shorter, windows[i]).right(4));
         UByteArray unpacked;
         REQUIRE(zlibDecompress(packed.bytes, unpacked) == U_SUCCESS);
         CHECK(unpacked == shorter);
         const PackedData noise = packLike(noiseOf(0x8000), COMPRESSION_ALGORITHM_ZLIB, old);
         CHECK(noise.bytes.isEmpty());
         CHECK(noise.missing > 0x8000U - (UINT32)old.size());
+    }
+}
+
+// Some firmware reads the size of the data from the last bytes of the section, so nothing may stand behind it
+TEST_CASE("A GZip stream of any size ends at the end of the old one")
+{
+    const UByteArray data = textOf(0x2000, 1);
+    const UByteArray packed = deflateStream(data, 15 + 16);
+    for (int more = 0; more < 40; more++) {
+        CAPTURE(more);
+        // Bytes behind the old stream only make its place larger
+        const UByteArray old = packed + UByteArray(more, '\0');
+        const PackedData result = packLike(data, COMPRESSION_ALGORITHM_GZIP, old);
+        REQUIRE(result.bytes.size() == old.size());
+        CHECK(result.bytes.right(8) == packed.right(8));
+        UByteArray unpacked;
+        REQUIRE(gzipDecompress(result.bytes, unpacked) == U_SUCCESS);
+        CHECK(unpacked == data);
     }
 }
 

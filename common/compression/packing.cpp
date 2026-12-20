@@ -100,6 +100,16 @@ static const DeflateAttempt deflateAttempts[] = {
     { 8, Z_FILTERED },         { 9, Z_FILTERED },         { 7, Z_FILTERED },         { 5, Z_DEFAULT_STRATEGY },
 };
 
+// Blocks of Deflate without data, which start and end with a whole byte. The last one of each is a stored block,
+// whose size stands at the start of a byte, and the ones in front of it are only the end of a block in the
+// standard codes
+static const UINT8 oneEmptyBlock[] = { 0x00, 0x00, 0x00, 0xFF, 0xFF };
+static const UINT8 twoEmptyBlocks[] = { 0x02, 0x00, 0x00, 0x00, 0xFF, 0xFF };
+static const UINT8 threeEmptyBlocks[] = { 0x02, 0x08, 0x00, 0x00, 0x00, 0xFF, 0xFF };
+// The bits of an empty block in the standard codes
+static const int EMPTY_BLOCK_BITS = 10;
+static const int EMPTY_BLOCK_CODE = 2;
+
 static void* allocateForLzma(ISzAllocPtr, size_t size)
 {
     return malloc(size);
@@ -242,33 +252,71 @@ static UByteArray packIntelLzma(const UByteArray & data, const bool isSplitCode,
     return stream.isEmpty() ? stream : header + stream;
 }
 
-// The codes alone, the shortest of all attempts up to the first one that fits. Empty when they can't be made
+// Empty blocks of so many bytes, none when there are no such blocks. These sizes are 1 to 4, 8 and 9
+static UByteArray emptyBlocks(const int size)
+{
+    const int rest = size % (int)sizeof(oneEmptyBlock);
+    UByteArray blocks;
+    if (rest % 2 != 0)
+        blocks = UByteArray(reinterpret_cast<const char*>(twoEmptyBlocks), (int)sizeof(twoEmptyBlocks));
+    for (int i = 0; i < rest / 2; i++)
+        blocks += UByteArray(reinterpret_cast<const char*>(threeEmptyBlocks), (int)sizeof(threeEmptyBlocks));
+    if (blocks.size() > size)
+        return UByteArray();
+    while (blocks.size() < size)
+        blocks += UByteArray(reinterpret_cast<const char*>(oneEmptyBlock), (int)sizeof(oneEmptyBlock));
+    return blocks;
+}
+
+// The codes of one attempt behind some empty blocks that aren't whole bytes. Empty when they can't be made
+static UByteArray deflateCodes(const UByteArray & data, const int windowBits, const DeflateAttempt & attempt,
+                               const int emptyBlocksInFront)
+{
+    z_stream stream = { };
+    // A negative number of bits stands for codes without a header
+    if (deflateInit2(&stream, Z_BEST_COMPRESSION, Z_DEFLATED, -windowBits, attempt.memoryLevel, attempt.strategy)
+        != Z_OK)
+        return UByteArray();
+    int result = Z_OK;
+    for (int i = 0; i < emptyBlocksInFront && result == Z_OK; i++)
+        result = deflatePrime(&stream, EMPTY_BLOCK_BITS, EMPTY_BLOCK_CODE);
+    std::vector<Bytef> codes((size_t)deflateBound(&stream, (uLong)data.size())
+                             + (size_t)(emptyBlocksInFront * EMPTY_BLOCK_BITS));
+    stream.next_in = reinterpret_cast<z_const Bytef*>(const_cast<char*>(data.constData()));
+    stream.avail_in = (uInt)data.size();
+    stream.next_out = codes.data();
+    stream.avail_out = (uInt)codes.size();
+    if (result == Z_OK)
+        result = deflate(&stream, Z_FINISH);
+    const int size = (int)stream.total_out;
+    deflateEnd(&stream);
+    if (result != Z_STREAM_END)
+        return UByteArray();
+    return UByteArray(reinterpret_cast<const char*>(codes.data()), size);
+}
+
+// Codes that fill their room, so that what stands behind them stays at the end. Less codes get empty blocks in
+// front, first some that aren't whole bytes, as whole ones don't come in all sizes. The shortest codes of all
+// attempts when none fits, and none when they can't be made
 static UByteArray packDeflate(const UByteArray & data, const int windowBits, const int room)
 {
+    static const int MAX_EMPTY_BLOCKS = 3; // One more takes as many bits as a whole number of bytes
     UByteArray shortest;
     for (size_t i = 0; i < sizeof(deflateAttempts) / sizeof(deflateAttempts[0]); i++) {
-        z_stream stream = { };
-        // A negative number of bits stands for codes without a header
-        if (deflateInit2(&stream, Z_BEST_COMPRESSION, Z_DEFLATED, -windowBits, deflateAttempts[i].memoryLevel,
-                         deflateAttempts[i].strategy)
-            != Z_OK)
-            return UByteArray();
-        std::vector<Bytef> codes((size_t)deflateBound(&stream, (uLong)data.size()));
-        stream.next_in = reinterpret_cast<z_const Bytef*>(const_cast<char*>(data.constData()));
-        stream.avail_in = (uInt)data.size();
-        stream.next_out = codes.data();
-        stream.avail_out = (uInt)codes.size();
-        const int result = deflate(&stream, Z_FINISH);
-        const int size = (int)stream.total_out;
-        deflateEnd(&stream);
-        if (result != Z_STREAM_END)
-            return UByteArray();
-        if (shortest.isEmpty() || size < shortest.size())
-            shortest = UByteArray(reinterpret_cast<const char*>(codes.data()), size);
-        if (shortest.size() <= room)
-            break;
+        for (int blocks = 0; blocks <= MAX_EMPTY_BLOCKS; blocks++) {
+            const UByteArray codes = deflateCodes(data, windowBits, deflateAttempts[i], blocks);
+            if (codes.isEmpty())
+                return codes;
+            if (shortest.isEmpty() || codes.size() < shortest.size())
+                shortest = codes;
+            if (codes.size() > room)
+                break;
+            const UByteArray filled = emptyBlocks(room - codes.size()) + codes;
+            if (filled.size() == room)
+                return filled;
+        }
     }
-    return shortest;
+    return shortest.size() > room ? shortest : UByteArray();
 }
 
 // The header stays, and behind the codes stands the checksum of the data with its highest byte first
