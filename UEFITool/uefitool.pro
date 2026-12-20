@@ -108,6 +108,7 @@ HEADERS += uefitool.h \
  ../common/formats/insyde/insyde_stored_file.h \
  ../common/formats/insyde/insyde_version_table.h \
  ../common/formats/intel/intel_acm.h \
+ ../common/formats/intel/intel_bios_guard.h \
  ../common/formats/intel/intel_bios_id.h \
  ../common/formats/intel/intel_string_packs.h \
  ../common/formats/intel/intel_bios_info.h \
@@ -303,6 +304,7 @@ SOURCES += uefitool_main.cpp \
  ../common/formats/insyde/insyde_stored_file.cpp \
  ../common/formats/insyde/insyde_version_table.cpp \
  ../common/formats/intel/intel_acm.cpp \
+ ../common/formats/intel/intel_bios_guard.cpp \
  ../common/formats/intel/intel_bios_id.cpp \
  ../common/formats/intel/intel_string_packs.cpp \
  ../common/formats/intel/intel_bios_info.cpp \

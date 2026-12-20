@@ -34,6 +34,7 @@
 #include "formats/intel/intel_cpd_hashes.h"
 #include "formats/intel/intel_fsp.h"
 #include "formats/intel/intel_pfr.h"
+#include "formats/intel/intel_bios_guard.h"
 #include "formats/intel/intel_ppam.h"
 #include "formats/lenovo/lenovo_obb_digest.h"
 #include "formats/lenovo/lenovo_tcpa_block.h"
@@ -96,6 +97,7 @@ USTATUS FfsParser::parse(const UByteArray & buffer)
         verifyPfrBlocks(context);
         verifySlicMarkers(context);
         verifyIntelPpamManifests(context);
+        verifyIntelBiosGuardScripts(context);
         verifyCseBootPolicies(context);
         verifyPspSignatures(context);
         const bool hasAddresses = context.imageState.lastVtf.isValid()

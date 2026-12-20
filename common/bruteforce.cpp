@@ -600,6 +600,7 @@ static bool cutsRawArea(const UINT8 type)
         case Types::PcdDatabase:
         case Types::FspInfoHeader:
         case Types::FspSettings:
+        case Types::BiosGuardScript:
         case Types::ImageDescriptor:
         case Types::AmiFirmwareId:
         case Types::AmiDmiStore:

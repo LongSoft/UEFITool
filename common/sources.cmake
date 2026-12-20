@@ -86,6 +86,7 @@ SET(COMMON_SOURCES
  formats/insyde/insyde_stored_file.cpp
  formats/insyde/insyde_version_table.cpp
  formats/intel/intel_acm.cpp
+ formats/intel/intel_bios_guard.cpp
  formats/intel/intel_bios_id.cpp
  formats/intel/intel_string_packs.cpp
  formats/intel/intel_bios_info.cpp

@@ -38,6 +38,7 @@ Formats of Intel's platforms.
 | [FSP settings](intel_fsp_settings.md) | the settings a component of the firmware support package was built with |
 | [PPAM](intel_ppam.md) | the monitor in SMM that reports what SMM code can reach, and its signed manifest |
 | [Intel key signature](intel_key_signature.md) | public key and signature at the end of a manifest |
+| [BIOS Guard script](intel_bios_guard.md) | signed script the processor runs to write to the flash |
 | [BIOS ID](intel_bios_id.md) | board, version and build time of the BIOS |
 | [BIOS info table](intel_bios_info.md) | parts of the flash, for the BIOS itself |
 | [HII string packs](intel_string_packs.md) | strings of older drivers, in sections of type 1Ch |

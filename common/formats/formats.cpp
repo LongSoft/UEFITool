@@ -63,6 +63,7 @@
 #include "insyde/insyde_stored_file.h"
 #include "insyde/insyde_version_table.h"
 #include "intel/intel_acm.h"
+#include "intel/intel_bios_guard.h"
 #include "intel/intel_bios_id.h"
 #include "intel/intel_boot_policy.h"
 #include "intel/intel_fit.h"
@@ -211,6 +212,8 @@ static const RawAreaFormat formatTable[] = {
       intelFspInfoSize, parseIntelFspInfo },
     { INTEL_FSP_SETTINGS_VALUE, WHOLE_VALUE, INTEL_FSP_SETTINGS_VALUE_OFFSET, Types::FspSettings, 0,
       intelFspSettingsSize, parseIntelFspSettings },
+    { BIOS_GUARD_VERSION, WHOLE_VALUE, 0, Types::BiosGuardScript, 0,
+      intelBiosGuardScriptSize, parseIntelBiosGuardScript },
     { UEFI_IMAGE_DESCRIPTOR_SIGNATURE, WHOLE_VALUE, 0, Types::ImageDescriptor, 0,
       uefiImageDescriptorSize, parseUefiImageDescriptor },
     { PCD_DATABASE_VALUE, WHOLE_VALUE, 0, Types::PcdDatabase, 0,

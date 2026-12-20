@@ -1,0 +1,234 @@
+/* intel_bios_guard_tests.cpp
+
+ Copyright (c) 2026, Nikolaj Schlej. All rights reserved.
+ This program and the accompanying materials
+ are licensed and made available under the terms and conditions of the BSD License
+ which accompanies this distribution.  The full text of the license may be found at
+ http://opensource.org/licenses/bsd-license.php
+
+ THE PROGRAM IS DISTRIBUTED UNDER THE BSD LICENSE ON AN "AS IS" BASIS,
+ WITHOUT WARRANTIES OR REPRESENTATIONS OF ANY KIND, EITHER EXPRESS OR IMPLIED.
+
+ Tests of the BIOS Guard scripts.
+ */
+
+#include <string>
+#include <vector>
+
+#include "../../../tests/unit/image_helpers.h"
+#include "../../../tests/unit/unit_tests.h"
+#include "../../ffsparser.h"
+#include "../../parserinvariants.h"
+#include "../../treemodel.h"
+#include "../../types.h"
+#include "../../utility.h"
+#include "../uefi/uefi_file.h"
+#include "../uefi/uefi_section.h"
+#include "intel_bios_guard.h"
+
+namespace {
+
+TEST_SUITE_BEGIN("intel_bios_guard");
+
+// Of the script below, made with the published test key. Big-endian
+static const char* scriptSignature =
+    "755F34184EE5903E92A2840AE08BF03A678D4FB6E7EBC387C6D23B851A8D1D02CA9E3CE2AFF16CCDABCB37698DC6C927"
+    "AAA501B399D0EF574B4AE94008D3A2A09EAD20D1BCEBD9E56E1ED99A27757E37D969722293B4643B5C26F67DB2CA92E5"
+    "B653F18BF8369AF0EBEB356D828B279F66D9D9C2793120897B190D768BF0A8D8D3779F37D0AE7F91CAFB128539B50DD8"
+    "8B204F0D403368D264B528155CE929824D57EC2F2817579B1F4086FE12F7FDA87B453CF14406D9C57D94227255DB5388"
+    "38D9A1CC12519E90A4BA6A2F4A60FA98752402A5218E5AE01430C7853B69051CC18DE41450F94A41CF9EA0CD4D89F048"
+    "4A7117E1A1B0484F549936FA1E8EF6CE";
+
+static const size_t SCRIPT_SIZE = 3 * BIOS_GUARD_INSTRUCTION_SIZE;
+
+static std::string scriptWithHeader()
+{
+    std::string header(sizeof(BIOS_GUARD_HEADER), '\0');
+    put(header, offsetof(BIOS_GUARD_HEADER, VersionMajor), 2, 2);
+    header.replace(offsetof(BIOS_GUARD_HEADER, Platform), 10, "MeteorLake");
+    put(header, offsetof(BIOS_GUARD_HEADER, Attributes), BIOS_GUARD_ATTRIBUTE_SIGNED, 4);
+    put(header, offsetof(BIOS_GUARD_HEADER, ScriptVersionMajor), 2, 2);
+    put(header, offsetof(BIOS_GUARD_HEADER, ScriptSize), SCRIPT_SIZE, 4);
+    put(header, offsetof(BIOS_GUARD_HEADER, BiosSvn), 0x12345678, 4);
+    put(header, offsetof(BIOS_GUARD_HEADER, EcSvn), 0xFFFFFFFF, 4);
+    return header + bytesOfHex("01000000000000005100080000000001FF00000000000000");
+}
+
+static std::string certificate(const UINT32 keyType, const UINT32 signatureType, const std::string & modulus,
+                               const std::string & signature)
+{
+    std::string header(sizeof(BIOS_GUARD_CERTIFICATE_HEADER), '\0');
+    put(header, offsetof(BIOS_GUARD_CERTIFICATE_HEADER, KeyType), keyType, 4);
+    put(header, offsetof(BIOS_GUARD_CERTIFICATE_HEADER, SignatureType), signatureType, 4);
+    std::string exponent(4, '\0');
+    put(exponent, 0, 0x10001, 4);
+    return header + std::string(modulus.rbegin(), modulus.rend()) + exponent + signature;
+}
+
+static std::string testCertificate()
+{
+    return certificate(1, 1, bytesOfHex(manifestKeyModulus), bytesOfHex(scriptSignature));
+}
+
+TEST_CASE("A signed BIOS Guard script is an item with the certificate as its tail")
+{
+    const std::string script = scriptWithHeader();
+    const std::string signedScript = script + testCertificate();
+    const UByteArray image = imageWithControllerFirmware("data" + signedScript + "data");
+    TreeModel model;
+    FfsParser parser(&model);
+    REQUIRE(parser.parse(image) == U_SUCCESS);
+    CHECK(ParserInvariants(&model).verify(image).empty());
+    CHECK(messageCount(parser, "BIOS Guard") == 0);
+    REQUIRE(countItems(model, Types::BiosGuardScript) == 1);
+    const UModelIndex index = firstItem(model, Types::BiosGuardScript);
+    CHECK(str(model.name(index)) == "BIOS Guard script");
+    CHECK(str(model.text(index)) == "MeteorLake");
+    CHECK(str(itemTypeToUString(Types::BiosGuardScript)) == "BIOS Guard script");
+    CHECK(model.headerSize(index) == sizeof(BIOS_GUARD_HEADER));
+    CHECK(model.bodySize(index) == SCRIPT_SIZE);
+    CHECK(model.tailSize(index) == signedScript.size() - script.size());
+    CHECK(str(model.info(index))
+              .find("Version: 2.0\nPlatform: MeteorLake\nAttributes: 00000001h (signed)\nScript version: 2.0\n"
+                    "Script size: 18h (24)\nBIOS SVN: 12345678h\nEC SVN: FFFFFFFFh\nVendor info: 00000000h\n")
+          != std::string::npos);
+    CHECK(str(model.info(index)).find("Signature scheme: RSA-2048 with SHA256\nSignature: valid")
+          != std::string::npos);
+    CHECK(ownProtections(model, index) == "SHA-256 signature valid 0h+48h own 48h+20Ch\n");
+    const std::string security = str(parser.getSecurityInfo());
+    CHECK(security.find("BIOS Guard script found at base ") != std::string::npos);
+    CHECK(security.find("Platform: MeteorLake\n") != std::string::npos);
+    CHECK(security.find(std::string(manifestKeyModulus, 64)) != std::string::npos);
+}
+
+TEST_CASE("The signature of a BIOS Guard script covers its header and its instructions")
+{
+    const size_t offsets[] = { offsetof(BIOS_GUARD_HEADER, VendorInfo),
+                               sizeof(BIOS_GUARD_HEADER) + BIOS_GUARD_INSTRUCTION_SIZE + 4 };
+    for (size_t i = 0; i < sizeof(offsets) / sizeof(offsets[0]); i++) {
+        CAPTURE(i);
+        std::string script = scriptWithHeader();
+        script[offsets[i]] ^= 0x10;
+        const UByteArray image = imageWithControllerFirmware(script + testCertificate());
+        TreeModel model;
+        FfsParser parser(&model);
+        REQUIRE(parser.parse(image) == U_SUCCESS);
+        REQUIRE(countItems(model, Types::BiosGuardScript) == 1);
+        const UModelIndex index = firstItem(model, Types::BiosGuardScript);
+        CHECK(str(model.info(index)).find("Signature: invalid") != std::string::npos);
+        CHECK(ownProtections(model, index) == "SHA-256 signature invalid 0h+48h own 48h+20Ch\n");
+        const std::vector<Message> messages = parser.getMessages();
+        size_t found = 0;
+        for (size_t j = 0; j < messages.size(); j++) {
+            if (messages[j].number != BiosGuardMessages::SignatureInvalid)
+                continue;
+            found++;
+            CHECK(str(messages[j].text) == "BIOS Guard script signature is invalid");
+            CHECK(messages[j].level == MessageLevels::Error);
+            CHECK(messages[j].index == index);
+        }
+        CHECK(found == 1);
+    }
+}
+
+TEST_CASE("The type of its certificate tells the key and hash of a BIOS Guard script")
+{
+    const std::string small(0x100, '\x5A');
+    const std::string large(0x180, '\x5A');
+    const struct {
+        std::string behind;
+        size_t tailSize;
+        const char* info;
+    } cases[] = {
+        { certificate(1, 1, small, small), 0x20C, "Signature scheme: RSA-2048 with SHA256\n" },
+        { certificate(2, 3, large, large), 0x30C, "Signature scheme: RSA-3072 with SHA256\n" },
+        { certificate(3, 5, large, large), 0x30C, "Signature scheme: RSA-3072 with SHA384\n" },
+        { certificate(1, 3, large, large), 0,
+          "Signature: not verified\n  no known certificate follows the script" },
+        { certificate(4, 5, large, large), 0,
+          "Signature: not verified\n  no known certificate follows the script" },
+        { std::string(), 0, "Signature: not verified\n  no known certificate follows the script" },
+    };
+    for (size_t i = 0; i < sizeof(cases) / sizeof(cases[0]); i++) {
+        CAPTURE(i);
+        const UByteArray image = imageWithControllerFirmware(scriptWithHeader() + cases[i].behind);
+        TreeModel model;
+        FfsParser parser(&model);
+        REQUIRE(parser.parse(image) == U_SUCCESS);
+        CHECK(ParserInvariants(&model).verify(image).empty());
+        REQUIRE(countItems(model, Types::BiosGuardScript) == 1);
+        const UModelIndex index = firstItem(model, Types::BiosGuardScript);
+        CHECK(model.tailSize(index) == cases[i].tailSize);
+        CHECK(str(model.info(index)).find(cases[i].info) != std::string::npos);
+        CHECK(ownProtections(model, index).empty() == (cases[i].tailSize == 0));
+    }
+}
+
+TEST_CASE("A BIOS Guard script without the attribute has no signature")
+{
+    std::string script = scriptWithHeader();
+    script[offsetof(BIOS_GUARD_HEADER, Attributes)] = 0;
+    const UByteArray image = imageWithControllerFirmware(script + testCertificate());
+    TreeModel model;
+    FfsParser parser(&model);
+    REQUIRE(parser.parse(image) == U_SUCCESS);
+    REQUIRE(countItems(model, Types::BiosGuardScript) == 1);
+    const UModelIndex index = firstItem(model, Types::BiosGuardScript);
+    CHECK(model.tailSize(index) == 0);
+    CHECK(str(model.info(index)).find("Signature") == std::string::npos);
+}
+
+TEST_CASE("Data that only starts like a BIOS Guard script is none")
+{
+    const size_t scriptStart = sizeof(BIOS_GUARD_HEADER);
+    const struct {
+        size_t offset;
+        std::string bytes;
+    } cases[] = {
+        { offsetof(BIOS_GUARD_HEADER, VersionMinor), "\x01" },
+        { offsetof(BIOS_GUARD_HEADER, Platform), std::string(1, '\0') },
+        { offsetof(BIOS_GUARD_HEADER, Platform) + 1, "\x1F" },
+        { offsetof(BIOS_GUARD_HEADER, Platform) + 1, "\x7F" },
+        { offsetof(BIOS_GUARD_HEADER, Platform) + 12, "A" }, // Behind the zero that ends the name
+        { offsetof(BIOS_GUARD_HEADER, DataSize), "\x01" },   // A part of an update package
+        { offsetof(BIOS_GUARD_HEADER, ScriptSize), std::string(1, '\0') },
+        { offsetof(BIOS_GUARD_HEADER, ScriptSize), "\x14" },
+        { offsetof(BIOS_GUARD_HEADER, ScriptSize), "\x10" }, // It ends with another instruction
+        { offsetof(BIOS_GUARD_HEADER, ScriptSize) + 3, "\x7F" },
+        { scriptStart + SCRIPT_SIZE - 1, "\x01" },
+    };
+    for (size_t i = 0; i < sizeof(cases) / sizeof(cases[0]); i++) {
+        CAPTURE(i);
+        std::string script = scriptWithHeader();
+        script.replace(cases[i].offset, cases[i].bytes.size(), cases[i].bytes);
+        const UByteArray image = imageWithControllerFirmware(script + testCertificate());
+        TreeModel model;
+        FfsParser parser(&model);
+        REQUIRE(parser.parse(image) == U_SUCCESS);
+        CHECK(ParserInvariants(&model).verify(image).empty());
+        CHECK(countItems(model, Types::BiosGuardScript) == 0);
+    }
+}
+
+TEST_CASE("A BIOS Guard script stays with its file outside a volume, which the brute-force search finds")
+{
+    const std::string section = ffsSection(EFI_SECTION_RAW, scriptWithHeader() + testCertificate());
+    const std::string file = ffsFile(0x41, EFI_FV_FILETYPE_FREEFORM, section);
+    // The data of a padding file is a raw area, in which the normal parse finds no files
+    const std::string data = std::string(8, '\x3C') + file + std::string(8, '\x3C');
+    const UByteArray image = toBytes(topVolume({ ffsFile(0xFF, EFI_FV_FILETYPE_PAD, data) }));
+    TreeModel normalModel, model;
+    FfsParser normal(&normalModel), parser(&model);
+    REQUIRE(normal.parse(image) == U_SUCCESS);
+    parser.setBruteForce(true);
+    REQUIRE(parser.parse(image) == U_SUCCESS);
+    REQUIRE(countItems(normalModel, Types::BiosGuardScript) == 1);
+    // The item of the normal parse is marked for removal, and the one in the file follows it
+    CHECK(countItems(model, Types::BiosGuardScript) == 2);
+    CHECK(countItems(model, Types::File) == countItems(normalModel, Types::File) + 1);
+    CHECK(ParserInvariants(&model).verify(image).empty());
+}
+
+TEST_SUITE_END();
+
+}

@@ -268,6 +268,7 @@ enum ItemTypes {
     // A block of ThinkPads with hashes of parts of the image, and one of its records
     LenovoTcpaBlock,
     LenovoTcpaRecord,
+    BiosGuardScript,
 };
 }
 
