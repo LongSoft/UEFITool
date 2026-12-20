@@ -36,13 +36,13 @@ The engine is in `common/`. It builds with Qt types (`QByteArray`, `QString`) or
   - An item's header, body and tail never change after it is created; there are deliberately no methods to
     update them.
   - Changes to the tree add new items and mark the old ones for removal (item actions), which keeps the tree's
-    state easy to reason about and the future builder simpler to write.
+    state easy to reason about and the builder simpler to write.
   - Parsers create items from the bytes they find; they never rewrite the bytes of one already in the tree.
 - **Records:** the `*_RECORD` structures of `records.h`, added with `TreeModel::addRecord` and read with
   `record` and `records`.
   - They keep facts found while parsing an item, such as a volume's empty byte, FFS version, used space or the
     free space cut off its end, or a file's empty byte.
-  - The future image builder reads them from there instead of parsing items again.
+  - The image builder reads them from there instead of parsing items again.
   - Records are only added, never changed. A fact learned after an item's record was added, such as what a
     decompression found, is a record of its own, with a kind of its own in `RecordKinds`.
   - A record structure names its kind and has no padding (the size asserts in `records.h` guard that).
@@ -62,7 +62,10 @@ The engine is in `common/`. It builds with Qt types (`QByteArray`, `QString`) or
 - **Builder:** `ffsbuilder.*` builds an image anew from the items of its tree, and `builderfields.*` calculates the
   sizes and checksums of volumes, files and sections with code of its own, so that builder and parser check each
   other. Only the tests use it.
-- **Not implemented yet:** replacing, inserting and removing items, and packing data.
+  - It replaces items in the image by others of the same size, and corrects the fields over them.
+  - `buildeffects.*` compares the parsed result with the image as it was: the hashes and signatures that break,
+    the recovery paths that changed, and the messages and items that are new.
+- **Not implemented yet:** replacing items in packed data, changes of size, and inserting and removing items.
 
 ## Building
 
