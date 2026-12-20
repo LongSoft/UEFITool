@@ -322,6 +322,8 @@ be told from the image.
 | HP-006 | error | Signature of the HP boot block ... is invalid |
 | HP-007 | error | Checksum of the HP version block is invalid |
 | HP-008 | error | HP flash hash table has an invalid hash of the range at ... |
+| HP-009 | error | HSS signature of the HP flash hash table is invalid |
+| HP-010 | error | RSA signature of the HP flash hash table is invalid |
 
 ## CTRL: firmware of controllers
 

@@ -65,7 +65,8 @@ the flash does. Elsewhere a hash that doesn't match isn't called invalid.
 
 ## Decisions
 
-None.
+- **The signatures of the table are an item of their own**, the [HP flash hash table signature](hp_hash_table_signature.md),
+  as they stand two pages behind it.
 
 ## Not done yet
 
@@ -74,8 +75,7 @@ Nothing.
 ## Not known
 
 - The flag in front of the GUID, and why the second field of the header is 4.
-- What protects the table itself. Two pages behind it is a table with signatures, whose layout isn't known.
 
 ## For the image builder
 
-A change in a range needs a new hash in the table.
+A change in a range needs a new hash in the table, and that needs new signatures, which only HP can make.

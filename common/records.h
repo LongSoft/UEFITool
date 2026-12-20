@@ -136,7 +136,8 @@ enum : UINT8 {
     AmiHashedRomLayout = 48,
     LenovoTcpaBlock = 49,
     LenovoObbDigest = 50,
-    BiosGuardSignature = 51
+    BiosGuardSignature = 51,
+    HpHashTableSignature = 52
 };
 }
 
@@ -150,6 +151,7 @@ inline bool isSignatureMechanism(const UINT8 mechanism)
         case IntegrityMechanisms::HpRanges:
         case IntegrityMechanisms::BiosGuardSignature:
         case IntegrityMechanisms::HpSignature:
+        case IntegrityMechanisms::HpHashTableSignature:
         case IntegrityMechanisms::ControllerRanges:
         case IntegrityMechanisms::AcmSignature:
         case IntegrityMechanisms::VolumeSignature:

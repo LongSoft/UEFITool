@@ -461,6 +461,8 @@ enum HpMessage {
     BootBlockSignatureInvalid = MessageFormats::Hp + 6,
     VersionBlockChecksumInvalid = MessageFormats::Hp + 7,
     HashTableHashInvalid = MessageFormats::Hp + 8,
+    HashTableHssSignatureInvalid = MessageFormats::Hp + 9,
+    HashTableRsaSignatureInvalid = MessageFormats::Hp + 10,
 };
 }
 

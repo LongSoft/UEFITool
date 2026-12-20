@@ -8,7 +8,8 @@ data for that. The others are blocks that the BIOS itself uses.
 - **The controller verifies ranges of the flash.** The [firmware of the controller](hp_controller_firmware.md) holds the key,
   and the [range tables](hp_range_table.md) hold the ranges and their signatures. The table stands in front of the range it
   is about.
-- **Newer machines have a hash of every part of the flash.** The [hash table](hp_hash_table.md) holds them.
+- **Newer machines have a hash of every part of the flash.** The [hash table](hp_hash_table.md) holds them, and
+  the keys of the controller firmware [sign](hp_hash_table_signature.md) that table.
 - **The main volume and the boot block have signatures.** The [signature page](hp_signature_page.md) holds the signatures
   of the main volume, and the [boot block](hp_boot_block.md) behind it has its own in its header. Both are made with the key
   that a file in one of the volumes holds, see [HP signatures](hp_signature.md).
@@ -21,6 +22,7 @@ data for that. The others are blocks that the BIOS itself uses.
 | [HP firmware of embedded controllers and Super I/O chips](hp_controller_firmware.md) | holds the key for the range tables |
 | [HP signed range table](hp_range_table.md) | flash ranges with their signatures |
 | [HP flash hash table](hp_hash_table.md) | flash ranges with their hashes |
+| [HP flash hash table signature](hp_hash_table_signature.md) | two signatures of that table, and the version of the BIOS |
 | [HP signature page](hp_signature_page.md) | signatures of the main volume |
 | [HP boot block](hp_boot_block.md) | backup of the boot block, or its signature |
 | [HP signatures](hp_signature.md) | how the signatures of the two above are verified |

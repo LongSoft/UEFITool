@@ -189,6 +189,7 @@ UString itemTypeToUString(const UINT8 type)
         case Types::LenovoTcpaBlock:            return UString("Lenovo TCPA block");
         case Types::LenovoTcpaRecord:           return UString("Lenovo TCPA record");
         case Types::BiosGuardScript:            return UString("BIOS Guard script");
+        case Types::HpHashTableSignature:       return UString("HP flash hash table signature");
         case Types::ImageDescriptor:            return UString("Firmware image descriptor");
         case Types::FmpPayload:                 return UString("FMP payload");
         case Types::AsusBackupStore:            return UString("ASUS backup store");

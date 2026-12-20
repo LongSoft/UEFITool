@@ -153,6 +153,8 @@ static ItemInfo verifyEntry(ParserContext & context, const UModelIndex & table, 
     context.integrityGroups++;
     context.addIntegrity(table, IntegrityMechanisms::HpHashTable, TCG_HASH_ALGORITHM_ID_SHA512,
                          integrityResultOf(valid), context.integrityGroups, (UINT32)range.offset, entry.Size);
+    // The signature of the table covers its entries, but not the first bytes of its header
+    context.addSignatureBlock(table, context.model->base(item), context.model->base(item) + (UINT32)sizeof(entry));
     return info;
 }
 

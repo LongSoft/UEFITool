@@ -101,6 +101,7 @@ enum {
     HpBootBlocks,
     HpCopyTables,
     HpHashTables,
+    HpHashTableSignatures,
     AmiHashedRomLayouts,
     LenovoTcpaBlocks,
     LenovoObbDigests,

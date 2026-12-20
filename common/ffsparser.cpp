@@ -29,6 +29,7 @@
 #include "formats/dell/dell_volume_hash_table.h"
 #include "formats/hp/hp_boot_block.h"
 #include "formats/hp/hp_copy_table.h"
+#include "formats/hp/hp_hash_table_signature.h"
 #include "formats/hp/hp_signature_page.h"
 #include "formats/insyde/insyde_stored_file.h"
 #include "formats/intel/intel_cpd_hashes.h"
@@ -93,6 +94,7 @@ USTATUS FfsParser::parse(const UByteArray & buffer)
         verifyHpSignaturePages(context, root);
         verifyHpBootBlocks(context);
         verifyHpCopies(context);
+        verifyHpHashTableSignatures(context);
         verifyInsydeStoredFiles(context);
         verifyPfrBlocks(context);
         verifySlicMarkers(context);

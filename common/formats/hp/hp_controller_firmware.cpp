@@ -295,22 +295,24 @@ static void describeHssFields(const ByteReader & reader, ControllerFirmwareInfo 
         item.info.hex("Code key mask", codeKeyMask, 4);
 }
 
-// The number of the key that made an HSS signature, from 1, or 0 if none did. Nothing in the block names the
-// key, so each is tried; a key whose types aren't supported can't tell, and those alone leave it not verified
-struct HpHssSignature {
-    UINT32 key;
-    bool verified;
-};
+UByteArray hpControllerHssKeys(const UByteArray & header)
+{
+    HpControllerBlock block;
+    if (!readBlock(ByteReader(header), 0, block) || !block.layout->hssKeys)
+        return UByteArray();
+    return header.mid(HP_CONTROLLER_HSS_KEY_OFFSET, HP_CONTROLLER_HSS_KEYS * HP_CONTROLLER_HSS_KEY_SIZE);
+}
 
-static HpHssSignature verifyHpHssSignature(const UByteArray & firmware, const UINT32 signatureOffset,
-                                           const UByteArray & signedData)
+// A key whose types aren't supported can't tell, and those alone leave the signature not verified
+HpHssSignature verifyHpHssSignature(const UByteArray & keys, const UByteArray & signature,
+                                    const UByteArray & signedData)
 {
     HpHssSignature result = { 0, false };
-    const UByteArray signature = firmware.mid((int)signatureOffset, HP_CONTROLLER_HSS_SIGNATURE_SIZE);
+    if (keys.size() != HP_CONTROLLER_HSS_KEYS * HP_CONTROLLER_HSS_KEY_SIZE)
+        return result;
     const UByteArray digest = hashOf(TCG_HASH_ALGORITHM_ID_SHA512, signedData);
     for (UINT32 i = 0; i < HP_CONTROLLER_HSS_KEYS; i++) {
-        const UINT32 keyOffset = HP_CONTROLLER_HSS_KEY_OFFSET + i * HP_CONTROLLER_HSS_KEY_SIZE;
-        const UByteArray key = firmware.mid((int)keyOffset, HSS_PUBLIC_KEY_SIZE);
+        const UByteArray key = keys.mid((int)(i * HP_CONTROLLER_HSS_KEY_SIZE), HSS_PUBLIC_KEY_SIZE);
         const hss_signature_check check = hss_check_signature(
             reinterpret_cast<const uint8_t*>(key.constData()),
             reinterpret_cast<const uint8_t*>(signature.constData()), (uint32_t)signature.size(),
@@ -358,10 +360,13 @@ static void verifyHssSignatures(const UByteArray & firmware, const HpControllerL
         const UINT32 keyOffset = HP_CONTROLLER_HSS_KEY_OFFSET + i * HP_CONTROLLER_HSS_KEY_SIZE;
         item.addKey(labels[i], byteString(firmware.mid(keyOffset, HP_CONTROLLER_HSS_KEY_SIZE)));
     }
-    const HpHssSignature keys = verifyHpHssSignature(firmware, HP_CONTROLLER_HSS_KEYS_SIGNATURE,
-                                                     firmware.left(HP_CONTROLLER_HSS_KEYS_SIGNATURE));
-    const HpHssSignature code =
-        verifyHpHssSignature(firmware, HP_CONTROLLER_HSS_CODE_SIGNATURE, firmware.mid((int)layout.tableOffset));
+    const UByteArray publicKeys = hpControllerHssKeys(firmware);
+    const HpHssSignature keys = verifyHpHssSignature(
+        publicKeys, firmware.mid(HP_CONTROLLER_HSS_KEYS_SIGNATURE, HP_CONTROLLER_HSS_SIGNATURE_SIZE),
+        firmware.left(HP_CONTROLLER_HSS_KEYS_SIGNATURE));
+    const HpHssSignature code = verifyHpHssSignature(
+        publicKeys, firmware.mid(HP_CONTROLLER_HSS_CODE_SIGNATURE, HP_CONTROLLER_HSS_SIGNATURE_SIZE),
+        firmware.mid((int)layout.tableOffset));
     const ItemRange keysCovered = { 0, HP_CONTROLLER_HSS_KEYS_SIGNATURE };
     const ItemRange keysOwn = { HP_CONTROLLER_HSS_KEYS_SIGNATURE, HP_CONTROLLER_HSS_SIGNATURE_SIZE };
     const ItemRange codeCovered = { layout.tableOffset, (UINT32)firmware.size() - layout.tableOffset };

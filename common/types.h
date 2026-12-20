@@ -269,6 +269,7 @@ enum ItemTypes {
     LenovoTcpaBlock,
     LenovoTcpaRecord,
     BiosGuardScript,
+    HpHashTableSignature,
 };
 }
 

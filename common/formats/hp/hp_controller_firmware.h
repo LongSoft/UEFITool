@@ -97,4 +97,17 @@ UINT32 hpControllerPartsSize(RawAreaSearch & search, const UINT32 offset);
 USTATUS parseHpControllerParts(ParserContext & context, const UByteArray & data, const UINT32 localOffset,
                                const UModelIndex & parent);
 
+// The HSS public keys in the header of a signed block, one after the other, or no bytes if its type has none
+UByteArray hpControllerHssKeys(const UByteArray & header);
+
+// The number of the key that made an HSS signature, from 1, or 0 if none did
+struct HpHssSignature {
+    UINT32 key;
+    bool verified;
+};
+
+// Tries each of the keys of hpControllerHssKeys, as a signature doesn't name its own
+HpHssSignature verifyHpHssSignature(const UByteArray & keys, const UByteArray & signature,
+                                    const UByteArray & signedData);
+
 #endif // HP_CONTROLLER_FIRMWARE_H

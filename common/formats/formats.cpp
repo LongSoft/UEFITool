@@ -49,6 +49,7 @@
 #include "hp/hp_copy_table.h"
 #include "hp/hp_flash_log.h"
 #include "hp/hp_hash_table.h"
+#include "hp/hp_hash_table_signature.h"
 #include "hp/hp_range_table.h"
 #include "hp/hp_signature_page.h"
 #include "hp/hp_version_block.h"
@@ -143,6 +144,9 @@ static const RawAreaFormat formatTable[] = {
       hpFlashLogSize, parseHpFlashLog },
     { HP_HASH_TABLE_VALUE, WHOLE_VALUE, HP_HASH_TABLE_VALUE_OFFSET, Types::HpHashTable, 0,
       hpHashTableSize, parseHpHashTable },
+    { HP_HASH_TABLE_SIGNATURE_VALUE, WHOLE_VALUE, HP_HASH_TABLE_SIGNATURE_VALUE_OFFSET,
+      Types::HpHashTableSignature, 0,
+      hpHashTableSignatureSize, parseHpHashTableSignature },
     { HP_SIGNATURE_PAGE_VALUE, WHOLE_VALUE, 0, Types::HpSignaturePage, 0,
       hpSignaturePageSize, parseHpSignaturePage },
     { HP_RANGE_SIGNATURE_2048, HP_RANGE_SIGNATURE_MASK, offsetof(HP_RANGE_TABLE_START, SignatureSize),

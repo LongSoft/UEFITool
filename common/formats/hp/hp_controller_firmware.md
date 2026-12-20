@@ -117,8 +117,9 @@ CTRL-002 for the RSA signature, CTRL-023 and CTRL-024 for the HSS signatures, li
 - **The kind comes from the texts in the code**, as the type in the block doesn't tell it. A block with nothing but
   parts says so in its info.
 - **The version is written as HP does it**: as in 9.8.26 for a Super I/O, and as in 07.52.00 for an embedded controller.
-- **Every HSS key is tried for each signature**, as an LMS signature doesn't name its key and the mask at 18CEh isn't known
-  to mean it. A valid signature was made with one of the block's keys; whether HP's, only the controller can tell.
+- **Every HSS key is tried for each signature**, as an LMS signature doesn't name its key. The mask at 18CEh does, but a
+  change there would hide a valid signature. A valid signature was made with one of the block's keys; whether HP's, only
+  the controller can tell.
 
 ## Not done yet
 
