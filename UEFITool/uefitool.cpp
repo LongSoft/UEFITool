@@ -297,15 +297,7 @@ void UEFITool::init()
     itemsForward.clear();
     updateVisitedItemActions();
     ui->actionExportDiscoveredKeys->setEnabled(false);
-    ui->menuCapsuleActions->setEnabled(false);
-    ui->menuImageActions->setEnabled(false);
-    ui->menuRegionActions->setEnabled(false);
-    ui->menuPaddingActions->setEnabled(false);
-    ui->menuVolumeActions->setEnabled(false);
-    ui->menuFileActions->setEnabled(false);
-    ui->menuSectionActions->setEnabled(false);
-    ui->menuStoreActions->setEnabled(false);
-    ui->menuEntryActions->setEnabled(false);
+    ui->menuItemActions->setEnabled(false);
     fillReferencedItems(QModelIndex());
     ui->menuMessageActions->setEnabled(false);
     ui->actionHashes->setEnabled(false);
@@ -462,12 +454,9 @@ void UEFITool::populateUi(const QModelIndex & current)
     selectedHexView.setData(model->full(current));
     enableDock(ui->hexViewDock, true);
 
-    // Enable menus
-    const QMenu* currentMenu = itemMenu(type);
-    for (QMenu* menu : { ui->menuCapsuleActions, ui->menuImageActions, ui->menuRegionActions,
-                         ui->menuPaddingActions, ui->menuVolumeActions, ui->menuFileActions,
-                         ui->menuSectionActions, ui->menuStoreActions, ui->menuEntryActions })
-        menu->setEnabled(menu == currentMenu);
+    // The item menu is the same for all types, and entries for what an item doesn't have are gray. With free space
+    // there is nothing to do
+    ui->menuItemActions->setEnabled(type != Types::FreeSpace);
 
     bool empty = model->hasEmptyHeader(current) && model->hasEmptyBody(current) && model->hasEmptyTail(current);
     ui->actionHashes->setDisabled(empty);
@@ -1604,38 +1593,6 @@ void UEFITool::scrollTreeView(QTableWidgetItem* item)
     }
 }
 
-// The menu with the actions for an item of the type, in the menu bar and as its context menu
-QMenu* UEFITool::itemMenu(const UINT8 type) const
-{
-    switch (type) {
-        case Types::Capsule:                   return ui->menuCapsuleActions;
-        case Types::Image:                     return ui->menuImageActions;
-        case Types::Region:
-        case Types::DirectoryRegion:
-        case Types::PspFile:                   return ui->menuRegionActions;
-        case Types::Padding:                   return ui->menuPaddingActions;
-        case Types::Volume:                    return ui->menuVolumeActions;
-        case Types::File:                      return ui->menuFileActions;
-        case Types::Section:                   return ui->menuSectionActions;
-        case Types::VssStore:
-        case Types::Vss2Store:
-        case Types::FdcStore:
-        case Types::SysFStore:
-        case Types::EvsaStore:
-        case Types::FtwStore:
-        case Types::PhoenixFlashMapStore:
-        case Types::InsydeFlashDeviceMapStore:
-        case Types::DellDvarStore:
-        case Types::NvarGuidStore:
-        case Types::CmdbStore:
-        case Types::FptStore:
-        case Types::CpdStore:
-        case Types::BpdtStore:                 return ui->menuStoreActions;
-        case Types::FreeSpace:                 return nullptr; // Nothing to do with it
-        default:                               return ui->menuEntryActions;
-    }
-}
-
 void UEFITool::contextMenuEvent(QContextMenuEvent* event)
 {
     if (!event)
@@ -1696,14 +1653,13 @@ void UEFITool::contextMenuEvent(QContextMenuEvent* event)
         return;
     }
 
-    QMenu* menu = itemMenu(model->type(index));
-    if (menu) {
+    if (model->type(index) != Types::FreeSpace) {
         QAction itemSeparator(nullptr);
         itemSeparator.setSeparator(true);
         QAction treeSeparator(nullptr);
         treeSeparator.setSeparator(true);
         // The referenced items are used often, so they come right after the hex views, before the hashes
-        QList<QAction*> actions = menu->actions();
+        QList<QAction*> actions = ui->menuItemActions->actions();
         const int hashes = (int)actions.indexOf(ui->actionHashes);
         actions.insert(hashes, ui->actionSelectReferencedItem);
         actions.insert(hashes + 1, &itemSeparator);

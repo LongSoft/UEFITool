@@ -205,7 +205,6 @@ private:
     void dragEnterEvent(QDragEnterEvent* event);
     void dropEvent(QDropEvent* event);
     void contextMenuEvent(QContextMenuEvent* event);
-    QMenu* itemMenu(const UINT8 type) const;
     void fillReferencedItems(const QModelIndex & current);
     void showItem(const QModelIndex & index);
     void selectItem(const QModelIndex & index);
