@@ -16,6 +16,7 @@ HEADERS += uefitool.h \
  hexsearchbar.h \
  hexoffsetbar.h \
  hexviewdialog.h \
+ hashesdialog.h \
  gotobasedialog.h \
  gotoaddressdialog.h \
  hexlineedit.h \
@@ -228,6 +229,7 @@ SOURCES += uefitool_main.cpp \
  hexsearchbar.cpp \
  hexoffsetbar.cpp \
  hexviewdialog.cpp \
+ hashesdialog.cpp \
  hexlineedit.cpp \
  ffsfinder.cpp \
  hexspinbox.cpp \

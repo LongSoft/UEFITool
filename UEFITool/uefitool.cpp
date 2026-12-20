@@ -18,10 +18,6 @@
 
 #include "../common/integritychecks.h"
 #include "../common/resolver.h"
-#include "../common/third-party/zlib/zlib.h"
-#include "../common/crypto/sha1.h"
-#include "../common/crypto/sha2.h"
-#include "../common/crypto/sm3.h"
 #include "../common/formats/uefi/uefi_section.h"
 
 #if QT_VERSION_MAJOR >= 6
@@ -113,6 +109,7 @@ UEFITool::UEFITool(QWidget* parent)
     dockTimer.setSingleShot(true);
     searchDialog = new SearchDialog(this);
     hexViewDialog = new HexViewDialog(this);
+    hashesDialog = new HashesDialog(this);
     goToAddressDialog = new GoToAddressDialog(this);
     referencedItemsMenu = new QMenu(this);
     goToBaseDialog = new GoToBaseDialog(this);
@@ -137,6 +134,7 @@ UEFITool::UEFITool(QWidget* parent)
     connect(ui->actionHexView, SIGNAL(triggered()), this, SLOT(hexView()));
     connect(ui->actionBodyHexView, SIGNAL(triggered()), this, SLOT(bodyHexView()));
     connect(ui->actionUncompressedHexView, SIGNAL(triggered()), this, SLOT(uncompressedHexView()));
+    connect(ui->actionHashes, SIGNAL(triggered()), this, SLOT(showHashes()));
     connect(ui->actionExtract, SIGNAL(triggered()), this, SLOT(extractAsIs()));
     connect(ui->actionExtractBody, SIGNAL(triggered()), this, SLOT(extractBody()));
     connect(ui->actionExtractUncompressed, SIGNAL(triggered()), this, SLOT(extractUncompressed()));
@@ -175,24 +173,6 @@ UEFITool::UEFITool(QWidget* parent)
     connect(ui->actionCollapseItemRecursively, SIGNAL(triggered()), this, SLOT(collapseItemRecursively()));
     connect(ui->actionClearRecentlyOpenedFilesList, SIGNAL(triggered()), this,
             SLOT(clearRecentlyOpenedFilesList()));
-    connect(ui->actionHashCrc32, SIGNAL(triggered()), this, SLOT(hashCrc32()));
-    connect(ui->actionHashSha1, SIGNAL(triggered()), this, SLOT(hashSha1()));
-    connect(ui->actionHashSha256, SIGNAL(triggered()), this, SLOT(hashSha256()));
-    connect(ui->actionHashSha384, SIGNAL(triggered()), this, SLOT(hashSha384()));
-    connect(ui->actionHashSha512, SIGNAL(triggered()), this, SLOT(hashSha512()));
-    connect(ui->actionHashSm3, SIGNAL(triggered()), this, SLOT(hashSm3()));
-    connect(ui->actionBodyHashCrc32, SIGNAL(triggered()), this, SLOT(hashBodyCrc32()));
-    connect(ui->actionBodyHashSha1, SIGNAL(triggered()), this, SLOT(hashBodySha1()));
-    connect(ui->actionBodyHashSha256, SIGNAL(triggered()), this, SLOT(hashBodySha256()));
-    connect(ui->actionBodyHashSha384, SIGNAL(triggered()), this, SLOT(hashBodySha384()));
-    connect(ui->actionBodyHashSha512, SIGNAL(triggered()), this, SLOT(hashBodySha512()));
-    connect(ui->actionBodyHashSm3, SIGNAL(triggered()), this, SLOT(hashBodySm3()));
-    connect(ui->actionUncompressedHashCrc32, SIGNAL(triggered()), this, SLOT(hashUncompressedCrc32()));
-    connect(ui->actionUncompressedHashSha1, SIGNAL(triggered()), this, SLOT(hashUncompressedSha1()));
-    connect(ui->actionUncompressedHashSha256, SIGNAL(triggered()), this, SLOT(hashUncompressedSha256()));
-    connect(ui->actionUncompressedHashSha384, SIGNAL(triggered()), this, SLOT(hashUncompressedSha384()));
-    connect(ui->actionUncompressedHashSha512, SIGNAL(triggered()), this, SLOT(hashUncompressedSha512()));
-    connect(ui->actionUncompressedHashSm3, SIGNAL(triggered()), this, SLOT(hashUncompressedSm3()));
     connect(ui->actionResetDocks, SIGNAL(triggered()), this, SLOT(resetDocks()));
     connect(ui->actionLockDocks, SIGNAL(toggled(bool)), this, SLOT(lockDocks(bool)));
     for (auto dock : findChildren<QDockWidget*>()) {
@@ -327,9 +307,7 @@ void UEFITool::init()
     ui->menuEntryActions->setEnabled(false);
     fillReferencedItems(QModelIndex());
     ui->menuMessageActions->setEnabled(false);
-    ui->menuHashActions->setEnabled(false);
-    ui->menuHashBodyActions->setEnabled(false);
-    ui->menuHashUncompressedActions->setEnabled(false);
+    ui->actionHashes->setEnabled(false);
 
     // Create new model ...
     delete model;
@@ -491,9 +469,7 @@ void UEFITool::populateUi(const QModelIndex & current)
         menu->setEnabled(menu == currentMenu);
 
     bool empty = model->hasEmptyHeader(current) && model->hasEmptyBody(current) && model->hasEmptyTail(current);
-    ui->menuHashActions->setDisabled(empty);
-    ui->menuHashBodyActions->setDisabled(model->hasEmptyBody(current));
-    ui->menuHashUncompressedActions->setDisabled(model->hasEmptyUncompressedData(current));
+    ui->actionHashes->setDisabled(empty);
 
     // Enable actions
     ui->actionHexView->setDisabled(empty);
@@ -504,24 +480,6 @@ void UEFITool::populateUi(const QModelIndex & current)
     ui->actionCopyItemName->setDisabled(model->name(current).isEmpty());
     ui->actionExpandItemRecursively->setEnabled(model->rowCount(current) > 0);
     ui->actionCollapseItemRecursively->setEnabled(model->rowCount(current) > 0);
-    ui->actionHashCrc32->setDisabled(empty);
-    ui->actionHashSha1->setDisabled(empty);
-    ui->actionHashSha256->setDisabled(empty);
-    ui->actionHashSha384->setDisabled(empty);
-    ui->actionHashSha512->setDisabled(empty);
-    ui->actionHashSm3->setDisabled(empty);
-    ui->actionBodyHashCrc32->setDisabled(model->hasEmptyBody(current));
-    ui->actionBodyHashSha1->setDisabled(model->hasEmptyBody(current));
-    ui->actionBodyHashSha256->setDisabled(model->hasEmptyBody(current));
-    ui->actionBodyHashSha384->setDisabled(model->hasEmptyBody(current));
-    ui->actionBodyHashSha512->setDisabled(model->hasEmptyBody(current));
-    ui->actionBodyHashSm3->setDisabled(model->hasEmptyBody(current));
-    ui->actionUncompressedHashCrc32->setDisabled(model->hasEmptyUncompressedData(current));
-    ui->actionUncompressedHashSha1->setDisabled(model->hasEmptyUncompressedData(current));
-    ui->actionUncompressedHashSha256->setDisabled(model->hasEmptyUncompressedData(current));
-    ui->actionUncompressedHashSha384->setDisabled(model->hasEmptyUncompressedData(current));
-    ui->actionUncompressedHashSha512->setDisabled(model->hasEmptyUncompressedData(current));
-    ui->actionUncompressedHashSm3->setDisabled(model->hasEmptyUncompressedData(current));
 
     // Disable rebuild for now
     //ui->actionRebuild->setDisabled(type == Types::Region && subtype == Subtypes::DescriptorRegion);
@@ -675,6 +633,16 @@ void UEFITool::uncompressedHexView()
 
     hexViewDialog->setItem(index, HexViewDialog::HexViewType::uncompressedHexView);
     hexViewDialog->exec();
+}
+
+void UEFITool::showHashes()
+{
+    const QModelIndex index = ui->structureTreeView->selectionModel()->currentIndex();
+    if (!index.isValid())
+        return;
+
+    hashesDialog->setItem(index);
+    hashesDialog->exec();
 }
 
 void UEFITool::goToBase()
@@ -1733,7 +1701,7 @@ void UEFITool::contextMenuEvent(QContextMenuEvent* event)
         treeSeparator.setSeparator(true);
         // The referenced items are used often, so they come right after the hex views, before the hashes
         QList<QAction*> actions = menu->actions();
-        const int hashes = (int)actions.indexOf(ui->menuHashActions->menuAction());
+        const int hashes = (int)actions.indexOf(ui->actionHashes);
         actions.insert(hashes, ui->actionSelectReferencedItem);
         actions.insert(hashes + 1, &itemSeparator);
         QMenu::exec(
@@ -2065,275 +2033,4 @@ void UEFITool::recursivelyUpdateItemExpandedState(QModelIndex index, bool state)
         UModelIndex current = model->index(i, 0, index);
         recursivelyUpdateItemExpandedState(current, state);
     }
-}
-
-void UEFITool::hashCrc32()
-{
-    QModelIndex index = ui->structureTreeView->selectionModel()->currentIndex();
-    if (!index.isValid())
-        return;
-
-    QByteArray data = model->full(index);
-    doCrc32(data);
-}
-
-void UEFITool::hashSha1()
-{
-    QModelIndex index = ui->structureTreeView->selectionModel()->currentIndex();
-    if (!index.isValid())
-        return;
-
-    QByteArray data = model->full(index);
-    doSha1(data);
-}
-
-void UEFITool::hashSha256()
-{
-    QModelIndex index = ui->structureTreeView->selectionModel()->currentIndex();
-    if (!index.isValid())
-        return;
-
-    QByteArray data = model->full(index);
-    doSha256(data);
-}
-
-void UEFITool::hashSha384()
-{
-    QModelIndex index = ui->structureTreeView->selectionModel()->currentIndex();
-    if (!index.isValid())
-        return;
-
-    QByteArray data = model->full(index);
-    doSha384(data);
-}
-
-void UEFITool::hashSha512()
-{
-    QModelIndex index = ui->structureTreeView->selectionModel()->currentIndex();
-    if (!index.isValid())
-        return;
-
-    QByteArray data = model->full(index);
-    doSha512(data);
-}
-
-void UEFITool::hashSm3()
-{
-    QModelIndex index = ui->structureTreeView->selectionModel()->currentIndex();
-    if (!index.isValid())
-        return;
-
-    QByteArray data = model->full(index);
-    doSm3(data);
-}
-
-void UEFITool::hashBodyCrc32()
-{
-    QModelIndex index = ui->structureTreeView->selectionModel()->currentIndex();
-    if (!index.isValid())
-        return;
-
-    QByteArray data = model->body(index);
-    doCrc32(data);
-}
-
-void UEFITool::hashBodySha1()
-{
-    QModelIndex index = ui->structureTreeView->selectionModel()->currentIndex();
-    if (!index.isValid())
-        return;
-
-    QByteArray data = model->body(index);
-    doSha1(data);
-}
-
-void UEFITool::hashBodySha256()
-{
-    QModelIndex index = ui->structureTreeView->selectionModel()->currentIndex();
-    if (!index.isValid())
-        return;
-
-    QByteArray data = model->body(index);
-    doSha256(data);
-}
-
-void UEFITool::hashBodySha384()
-{
-    QModelIndex index = ui->structureTreeView->selectionModel()->currentIndex();
-    if (!index.isValid())
-        return;
-
-    QByteArray data = model->body(index);
-    doSha384(data);
-}
-
-void UEFITool::hashBodySha512()
-{
-    QModelIndex index = ui->structureTreeView->selectionModel()->currentIndex();
-    if (!index.isValid())
-        return;
-
-    QByteArray data = model->body(index);
-    doSha512(data);
-}
-
-void UEFITool::hashBodySm3()
-{
-    QModelIndex index = ui->structureTreeView->selectionModel()->currentIndex();
-    if (!index.isValid())
-        return;
-
-    QByteArray data = model->body(index);
-    doSm3(data);
-}
-
-void UEFITool::hashUncompressedCrc32()
-{
-    QModelIndex index = ui->structureTreeView->selectionModel()->currentIndex();
-    if (!index.isValid())
-        return;
-
-    QByteArray data = model->uncompressedData(index);
-    doCrc32(data);
-}
-
-void UEFITool::hashUncompressedSha1()
-{
-    QModelIndex index = ui->structureTreeView->selectionModel()->currentIndex();
-    if (!index.isValid())
-        return;
-
-    QByteArray data = model->uncompressedData(index);
-    doSha1(data);
-}
-
-void UEFITool::hashUncompressedSha256()
-{
-    QModelIndex index = ui->structureTreeView->selectionModel()->currentIndex();
-    if (!index.isValid())
-        return;
-
-    QByteArray data = model->uncompressedData(index);
-    doSha256(data);
-}
-
-void UEFITool::hashUncompressedSha384()
-{
-    QModelIndex index = ui->structureTreeView->selectionModel()->currentIndex();
-    if (!index.isValid())
-        return;
-
-    QByteArray data = model->uncompressedData(index);
-    doSha384(data);
-}
-
-void UEFITool::hashUncompressedSha512()
-{
-    QModelIndex index = ui->structureTreeView->selectionModel()->currentIndex();
-    if (!index.isValid())
-        return;
-
-    QByteArray data = model->uncompressedData(index);
-    doSha512(data);
-}
-
-void UEFITool::hashUncompressedSm3()
-{
-    QModelIndex index = ui->structureTreeView->selectionModel()->currentIndex();
-    if (!index.isValid())
-        return;
-
-    QByteArray data = model->uncompressedData(index);
-    doSm3(data);
-}
-
-void UEFITool::doCrc32(QByteArray data)
-{
-    uint32_t crc =
-        (uint32_t)crc32(0, reinterpret_cast<const uint8_t*>(data.constData()), (unsigned int)data.size());
-    QString value = usprintf("%08X", crc);
-
-    clipboard->clear();
-    clipboard->setText(value);
-    QMessageBox::information(this, tr("CRC32"), value, QMessageBox::Ok);
-}
-
-void UEFITool::doSha1(QByteArray data)
-{
-    UINT8 hash[SHA1_HASH_SIZE] = { };
-    QString value;
-
-    // SHA1
-    sha1(data.constData(), data.size(), hash);
-    for (UINT8 i = 0; i < SHA1_HASH_SIZE; i++) {
-        value += usprintf("%02X", hash[i]);
-    }
-
-    clipboard->clear();
-    clipboard->setText(value);
-    QMessageBox::information(this, tr("SHA1"), value, QMessageBox::Ok);
-}
-
-void UEFITool::doSha256(QByteArray data)
-{
-    UINT8 hash[SHA256_HASH_SIZE] = { };
-    QString value;
-
-    // SHA2-256
-    sha256(data.constData(), data.size(), hash);
-    for (UINT8 i = 0; i < SHA256_HASH_SIZE; i++) {
-        value += usprintf("%02X", hash[i]);
-    }
-
-    clipboard->clear();
-    clipboard->setText(value);
-    QMessageBox::information(this, tr("SHA2-256"), value, QMessageBox::Ok);
-}
-
-void UEFITool::doSha384(QByteArray data)
-{
-    UINT8 hash[SHA384_HASH_SIZE] = { };
-    QString value;
-
-    // SHA2-384
-    sha384(data.constData(), data.size(), hash);
-    for (UINT8 i = 0; i < SHA384_HASH_SIZE; i++) {
-        value += usprintf("%02X", hash[i]);
-    }
-
-    clipboard->clear();
-    clipboard->setText(value);
-    QMessageBox::information(this, tr("SHA2-384"), value, QMessageBox::Ok);
-}
-
-void UEFITool::doSha512(QByteArray data)
-{
-    UINT8 hash[SHA512_HASH_SIZE] = { };
-    QString value;
-
-    // SHA2-512
-    sha512(data.constData(), data.size(), hash);
-    for (UINT8 i = 0; i < SHA512_HASH_SIZE; i++) {
-        value += usprintf("%02X", hash[i]);
-    }
-
-    clipboard->clear();
-    clipboard->setText(value);
-    QMessageBox::information(this, tr("SHA2-512"), value, QMessageBox::Ok);
-}
-
-void UEFITool::doSm3(QByteArray data)
-{
-    UINT8 hash[SM3_HASH_SIZE] = { };
-    QString value;
-
-    // SM3
-    sm3(data.constData(), data.size(), hash);
-    for (UINT8 i = 0; i < SM3_HASH_SIZE; i++) {
-        value += usprintf("%02X", hash[i]);
-    }
-
-    clipboard->clear();
-    clipboard->setText(value);
-    QMessageBox::information(this, tr("SM3"), value, QMessageBox::Ok);
 }

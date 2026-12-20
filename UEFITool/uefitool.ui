@@ -320,48 +320,6 @@
     <property name="title">
      <string>&amp;Action</string>
     </property>
-    <widget class="QMenu" name="menuHashActions">
-     <property name="title">
-      <string>&amp;Hash</string>
-     </property>
-     <addaction name="actionHashCrc32"/>
-     <addaction name="separator"/>
-     <addaction name="actionHashSha1"/>
-     <addaction name="separator"/>
-     <addaction name="actionHashSha256"/>
-     <addaction name="actionHashSha384"/>
-     <addaction name="actionHashSha512"/>
-     <addaction name="separator"/>
-     <addaction name="actionHashSm3"/>
-    </widget>
-    <widget class="QMenu" name="menuHashBodyActions">
-     <property name="title">
-      <string>Hash bo&amp;dy</string>
-     </property>
-     <addaction name="actionBodyHashCrc32"/>
-     <addaction name="separator"/>
-     <addaction name="actionBodyHashSha1"/>
-     <addaction name="separator"/>
-     <addaction name="actionBodyHashSha256"/>
-     <addaction name="actionBodyHashSha384"/>
-     <addaction name="actionBodyHashSha512"/>
-     <addaction name="separator"/>
-     <addaction name="actionBodyHashSm3"/>
-    </widget>
-    <widget class="QMenu" name="menuHashUncompressedActions">
-     <property name="title">
-      <string>Hash u&amp;ncompressed</string>
-     </property>
-     <addaction name="actionUncompressedHashCrc32"/>
-     <addaction name="separator"/>
-     <addaction name="actionUncompressedHashSha1"/>
-     <addaction name="separator"/>
-     <addaction name="actionUncompressedHashSha256"/>
-     <addaction name="actionUncompressedHashSha384"/>
-     <addaction name="actionUncompressedHashSha512"/>
-     <addaction name="separator"/>
-     <addaction name="actionUncompressedHashSm3"/>
-    </widget>
     <widget class="QMenu" name="menuCapsuleActions">
      <property name="title">
       <string>&amp;Capsule</string>
@@ -370,9 +328,7 @@
      <addaction name="actionBodyHexView"/>
      <addaction name="actionUncompressedHexView"/>
      <addaction name="separator"/>
-     <addaction name="menuHashActions"/>
-     <addaction name="menuHashBodyActions"/>
-     <addaction name="menuHashUncompressedActions"/>
+     <addaction name="actionHashes"/>
      <addaction name="separator"/>
      <addaction name="actionExtract"/>
      <addaction name="actionExtractBody"/>
@@ -383,7 +339,7 @@
      </property>
      <addaction name="actionHexView"/>
      <addaction name="separator"/>
-     <addaction name="menuHashActions"/>
+     <addaction name="actionHashes"/>
      <addaction name="separator"/>
      <addaction name="actionExtract"/>
     </widget>
@@ -393,7 +349,7 @@
      </property>
      <addaction name="actionHexView"/>
      <addaction name="separator"/>
-     <addaction name="menuHashActions"/>
+     <addaction name="actionHashes"/>
      <addaction name="separator"/>
      <addaction name="actionExtract"/>
      <addaction name="separator"/>
@@ -407,7 +363,7 @@
      </property>
      <addaction name="actionHexView"/>
      <addaction name="separator"/>
-     <addaction name="menuHashActions"/>
+     <addaction name="actionHashes"/>
      <addaction name="separator"/>
      <addaction name="actionExtract"/>
     </widget>
@@ -419,9 +375,7 @@
      <addaction name="actionBodyHexView"/>
      <addaction name="actionUncompressedHexView"/>
      <addaction name="separator"/>
-     <addaction name="menuHashActions"/>
-     <addaction name="menuHashBodyActions"/>
-     <addaction name="menuHashUncompressedActions"/>
+     <addaction name="actionHashes"/>
      <addaction name="separator"/>
      <addaction name="actionExtract"/>
      <addaction name="actionExtractBody"/>
@@ -441,9 +395,7 @@
      <addaction name="actionBodyHexView"/>
      <addaction name="actionUncompressedHexView"/>
      <addaction name="separator"/>
-     <addaction name="menuHashActions"/>
-     <addaction name="menuHashBodyActions"/>
-     <addaction name="menuHashUncompressedActions"/>
+     <addaction name="actionHashes"/>
      <addaction name="separator"/>
      <addaction name="actionExtract"/>
      <addaction name="actionExtractBody"/>
@@ -467,9 +419,7 @@
      <addaction name="actionBodyHexView"/>
      <addaction name="actionUncompressedHexView"/>
      <addaction name="separator"/>
-     <addaction name="menuHashActions"/>
-     <addaction name="menuHashBodyActions"/>
-     <addaction name="menuHashUncompressedActions"/>
+     <addaction name="actionHashes"/>
      <addaction name="separator"/>
      <addaction name="actionExtract"/>
      <addaction name="actionExtractBody"/>
@@ -506,9 +456,7 @@
      <addaction name="actionBodyHexView"/>
      <addaction name="actionUncompressedHexView"/>
      <addaction name="separator"/>
-     <addaction name="menuHashActions"/>
-     <addaction name="menuHashBodyActions"/>
-     <addaction name="menuHashUncompressedActions"/>
+     <addaction name="actionHashes"/>
      <addaction name="separator"/>
      <addaction name="actionExtract"/>
      <addaction name="actionExtractBody"/>
@@ -531,9 +479,7 @@
      <addaction name="actionBodyHexView"/>
      <addaction name="actionUncompressedHexView"/>
      <addaction name="separator"/>
-     <addaction name="menuHashActions"/>
-     <addaction name="menuHashBodyActions"/>
-     <addaction name="menuHashUncompressedActions"/>
+     <addaction name="actionHashes"/>
      <addaction name="separator"/>
      <addaction name="actionExtract"/>
      <addaction name="actionExtractBody"/>
@@ -1024,202 +970,15 @@
     <string>Ctrl+Shift+Backspace</string>
    </property>
   </action>
-  <action name="actionUncompressedHashCrc32">
+  <action name="actionHashes">
    <property name="enabled">
     <bool>false</bool>
    </property>
    <property name="text">
-    <string>CRC32</string>
+    <string>Ha&amp;shes...</string>
    </property>
    <property name="shortcut">
-    <string>Ctrl+Alt+Shift+1</string>
-   </property>
-  </action>
-  <action name="actionUncompressedHashSha256">
-   <property name="enabled">
-    <bool>false</bool>
-   </property>
-   <property name="text">
-    <string>SHA2-256</string>
-   </property>
-   <property name="shortcut">
-    <string>Ctrl+Alt+Shift+3</string>
-   </property>
-  </action>
-  <action name="actionUncompressedHashSha384">
-   <property name="enabled">
-    <bool>false</bool>
-   </property>
-   <property name="text">
-    <string>SHA2-384</string>
-   </property>
-   <property name="shortcut">
-    <string>Ctrl+Alt+Shift+4</string>
-   </property>
-  </action>
-  <action name="actionUncompressedHashSha512">
-   <property name="enabled">
-    <bool>false</bool>
-   </property>
-   <property name="text">
-    <string>SHA2-512</string>
-   </property>
-   <property name="shortcut">
-    <string>Ctrl+Alt+Shift+5</string>
-   </property>
-  </action>
-  <action name="actionUncompressedHashSha1">
-   <property name="enabled">
-    <bool>false</bool>
-   </property>
-   <property name="text">
-    <string>SHA1</string>
-   </property>
-   <property name="shortcut">
-    <string>Ctrl+Alt+Shift+2</string>
-   </property>
-  </action>
-  <action name="actionUncompressedHashSm3">
-   <property name="enabled">
-    <bool>false</bool>
-   </property>
-   <property name="text">
-    <string>SM3</string>
-   </property>
-   <property name="shortcut">
-    <string>Ctrl+Alt+Shift+6</string>
-   </property>
-  </action>
-  <action name="actionBodyHashCrc32">
-   <property name="enabled">
-    <bool>false</bool>
-   </property>
-   <property name="text">
-    <string>CRC32</string>
-   </property>
-   <property name="shortcut">
-    <string>Ctrl+Alt+1</string>
-   </property>
-  </action>
-  <action name="actionBodyHashSha256">
-   <property name="enabled">
-    <bool>false</bool>
-   </property>
-   <property name="text">
-    <string>SHA2-256</string>
-   </property>
-   <property name="shortcut">
-    <string>Ctrl+Alt+3</string>
-   </property>
-  </action>
-  <action name="actionBodyHashSha384">
-   <property name="enabled">
-    <bool>false</bool>
-   </property>
-   <property name="text">
-    <string>SHA2-384</string>
-   </property>
-   <property name="shortcut">
-    <string>Ctrl+Alt+4</string>
-   </property>
-  </action>
-  <action name="actionBodyHashSha512">
-   <property name="enabled">
-    <bool>false</bool>
-   </property>
-   <property name="text">
-    <string>SHA2-512</string>
-   </property>
-   <property name="shortcut">
-    <string>Ctrl+Alt+5</string>
-   </property>
-  </action>
-  <action name="actionBodyHashSha1">
-   <property name="enabled">
-    <bool>false</bool>
-   </property>
-   <property name="text">
-    <string>SHA1</string>
-   </property>
-   <property name="shortcut">
-    <string>Ctrl+Alt+2</string>
-   </property>
-  </action>
-  <action name="actionBodyHashSm3">
-   <property name="enabled">
-    <bool>false</bool>
-   </property>
-   <property name="text">
-    <string>SM3</string>
-   </property>
-   <property name="shortcut">
-    <string>Ctrl+Alt+6</string>
-   </property>
-  </action>
-  <action name="actionHashCrc32">
-   <property name="enabled">
-    <bool>false</bool>
-   </property>
-   <property name="text">
-    <string>CRC32</string>
-   </property>
-   <property name="shortcut">
-    <string>Ctrl+1</string>
-   </property>
-  </action>
-  <action name="actionHashSha256">
-   <property name="enabled">
-    <bool>false</bool>
-   </property>
-   <property name="text">
-    <string>SHA2-256</string>
-   </property>
-   <property name="shortcut">
-    <string>Ctrl+3</string>
-   </property>
-  </action>
-  <action name="actionHashSha384">
-   <property name="enabled">
-    <bool>false</bool>
-   </property>
-   <property name="text">
-    <string>SHA2-384</string>
-   </property>
-   <property name="shortcut">
-    <string>Ctrl+4</string>
-   </property>
-  </action>
-  <action name="actionHashSha512">
-   <property name="enabled">
-    <bool>false</bool>
-   </property>
-   <property name="text">
-    <string>SHA2-512</string>
-   </property>
-   <property name="shortcut">
-    <string>Ctrl+5</string>
-   </property>
-  </action>
-  <action name="actionHashSha1">
-   <property name="enabled">
-    <bool>false</bool>
-   </property>
-   <property name="text">
-    <string>SHA1</string>
-   </property>
-   <property name="shortcut">
-    <string>Ctrl+2</string>
-   </property>
-  </action>
-  <action name="actionHashSm3">
-   <property name="enabled">
-    <bool>false</bool>
-   </property>
-   <property name="text">
-    <string>SM3</string>
-   </property>
-   <property name="shortcut">
-    <string>Ctrl+6</string>
+    <string>Ctrl+Shift+H</string>
    </property>
   </action>
   <action name="actionResetDocks">

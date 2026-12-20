@@ -24,6 +24,7 @@ SET(PROJECT_HEADERS
  hexsearchbar.h
  hexoffsetbar.h
  hexviewdialog.h
+ hashesdialog.h
  gotobasedialog.h
  gotoaddressdialog.h
 )
@@ -46,6 +47,7 @@ SET(PROJECT_SOURCES
  hexsearchbar.cpp
  hexoffsetbar.cpp
  hexviewdialog.cpp
+ hashesdialog.cpp
  hexlineedit.cpp
  ffsfinder.cpp
  hexspinbox.cpp
