@@ -12,6 +12,7 @@
 #if defined(_WIN32) && _MSC_VER <= 1916 // v141_xp
 #include <ctype.h>
 namespace std {
+using ::isspace;
 using ::tolower;
 }
 #else
