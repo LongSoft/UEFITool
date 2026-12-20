@@ -45,6 +45,7 @@
 #include "../../common/nvramparser.h"
 #include "../../common/parserinvariants.h"
 #include "../../common/resolver.h"
+#include "../../common/third-party/brotli/include/brotli/encode.h"
 #include "../../common/third-party/zlib/zlib.h"
 #include "../../common/types.h"
 #include "../../common/utility.h"
@@ -685,6 +686,27 @@ std::string zlibSection(const std::string & payload)
     std::string amdHeader(0x100, '\0');
     put(amdHeader, 0x14, stream.size(), 4);
     return ffsSection(EFI_SECTION_GUID_DEFINED, header + amdHeader + stream);
+}
+
+std::string brotliSection(const std::string & stream, const size_t unpackedSize, const UINT64 memory)
+{
+    std::string header(20 + sizeof(EFI_BROTLI_SECTION_HEADER), '\0');
+    header.replace(0, 16, std::string(EFI_GUIDED_SECTION_BROTLI.constData(), 16));
+    put(header, 16, 0x18, 2);
+    put(header, 18, EFI_GUIDED_SECTION_PROCESSING_REQUIRED, 2);
+    put(header, 20, unpackedSize, 8);
+    put(header, 28, memory, 8);
+    return ffsSection(EFI_SECTION_GUID_DEFINED, header + stream);
+}
+
+std::string brotliStream(const std::string & data, const int quality)
+{
+    std::vector<uint8_t> stream(BrotliEncoderMaxCompressedSize(data.size()));
+    size_t size = stream.size();
+    const uint8_t* const bytes = reinterpret_cast<const uint8_t*>(data.data());
+    REQUIRE(BrotliEncoderCompress(quality, 18, BROTLI_MODE_GENERIC, data.size(), bytes, &size, stream.data())
+            == BROTLI_TRUE);
+    return std::string(reinterpret_cast<const char*>(stream.data()), size);
 }
 
 std::string hashEntry(const std::string & hash, const UINT32 base, const UINT32 size)

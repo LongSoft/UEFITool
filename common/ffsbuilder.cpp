@@ -17,7 +17,9 @@
 
 #include "builderfields.h"
 #include "bytereader.h"
+#include "compression/packing.h"
 #include "formats/uefi/uefi_file.h"
+#include "formats/uefi/uefi_section.h"
 #include "formats/uefi/uefi_volume.h"
 #include "protectedranges.h"
 #include "records.h"
@@ -47,7 +49,17 @@ void FfsBuilder::reset()
     replacements.clear();
     changedItems.clear();
     splitRests.clear();
-    unfilledItem = UModelIndex();
+    failure = ReplaceResult();
+}
+
+// Only the innermost item that can't be built tells the reason, those around it follow
+void FfsBuilder::setFailure(const UINT8 error, const UModelIndex & index, const UINT32 missing)
+{
+    if (failure.error != ReplaceErrors::None)
+        return;
+    failure.error = error;
+    failure.index = index;
+    failure.missing = missing;
 }
 
 USTATUS FfsBuilder::rebuildAll(const UModelIndex & root, UByteArray & image)
@@ -84,8 +96,6 @@ UINT8 FfsBuilder::checkReplacement(const UModelIndex & root, const ItemReplaceme
 {
     if (!isInBuild(root, change.index))
         return ReplaceErrors::NoSuchItem;
-    if (!model->inImage(change.index))
-        return ReplaceErrors::InPackedData;
     const UINT32 size = change.isBody ? model->bodySize(change.index) : model->fullSize(change.index);
     if ((UINT32)change.bytes.size() != size)
         return ReplaceErrors::OtherSize;
@@ -138,7 +148,7 @@ ReplaceResult FfsBuilder::replace(const UModelIndex & root, const std::vector<It
     reset();
     buildsAll = false;
     image.clear();
-    ReplaceResult result = { ReplaceErrors::None, UModelIndex() };
+    ReplaceResult result = { ReplaceErrors::None, UModelIndex(), 0 };
     if (!root.isValid())
         result.error = ReplaceErrors::NoSuchItem;
     for (size_t i = 0; i < changes.size() && result.error == ReplaceErrors::None; i++) {
@@ -156,12 +166,9 @@ ReplaceResult FfsBuilder::replace(const UModelIndex & root, const std::vector<It
 
     buildSplitItems(root);
     image = buildItem(root).bytes;
-    result.index = unfilledItem;
-    if (unfilledItem.isValid()) {
-        result.error = ReplaceErrors::ItemsDontFill;
+    if (failure.error != ReplaceErrors::None)
         image.clear();
-    }
-    return result;
+    return failure;
 }
 
 // A hash that is wrong already protects nothing, while one that can't be checked may well be right. A change to
@@ -353,8 +360,7 @@ bool FfsBuilder::buildItemsIn(const UModelIndex & index, BuiltBytes & data)
     if ((UINT32)data.bytes.size() != size) {
         addLogEntry(index, BuildResults::Copied,
                     usprintf("Copied, its items have %Xh bytes of its %Xh", (UINT32)data.bytes.size(), size));
-        if (!unfilledItem.isValid())
-            unfilledItem = index;
+        setFailure(ReplaceErrors::ItemsDontFill, index, 0);
         return false;
     }
     return true;
@@ -572,6 +578,27 @@ FfsBuilder::BuiltBytes FfsBuilder::buildReplacement(const UModelIndex & index, c
     return item;
 }
 
+// An item whose unpacked data has a change in it. Data that came out as it was keeps its packed bytes
+FfsBuilder::BuiltBytes FfsBuilder::buildPacked(const UModelIndex & index, const BuiltBytes & data)
+{
+    BuiltBytes item = asIs(index);
+    if (data.bytes == model->uncompressedData(index))
+        return item;
+    const PackedData packed = packLike(data.bytes, compressionOfSection(model, index), model->body(index),
+                                       statedUnpackerMemory(model, index));
+    if (packed.missing > 0)
+        setFailure(ReplaceErrors::PackedTooLarge, index, packed.missing);
+    else if (packed.bytes.isEmpty())
+        setFailure(ReplaceErrors::NotPackable, index, 0);
+    if (packed.bytes.isEmpty())
+        return item;
+    item.bytes = model->header(index) + packed.bytes + model->tail(index);
+    item.changed = data.changed;
+    addLogEntry(index, BuildResults::Packed, UString("Packed again"), std::vector<UModelIndex>(1, data.changed));
+    logEntries.back().written = placesOf(index, model->headerSize(index), model->bodySize(index));
+    return item;
+}
+
 FfsBuilder::BuiltBytes FfsBuilder::buildItem(const UModelIndex & index)
 {
     if (!buildsAll && changedItems.count(index.internalPointer()) == 0)
@@ -605,8 +632,11 @@ FfsBuilder::BuiltBytes FfsBuilder::buildItem(const UModelIndex & index)
         item.bytes = model->header(index) + data.bytes + model->tail(index);
         item.changed = data.changed;
     }
+    else if (isBuilt && !buildsAll) {
+        item = buildPacked(index, data);
+    }
     else if (isBuilt) {
-        // Nothing packs data yet, so a change in unpacked data ends at the item it was unpacked from
+        // The packer gives other bytes than the vendor's even for the same data, so nothing is packed without need
         const UByteArray unpacked = model->uncompressedData(index);
         const UINT32 offset = firstDifference(data.bytes, unpacked);
         std::vector<UModelIndex> causes;

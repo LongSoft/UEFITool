@@ -200,6 +200,11 @@ std::string smscControllerFirmware();
 // A GUIDed section of zlib compressed data, behind the 100h-byte header of AMD's zlib sections
 std::string zlibSection(const std::string & payload);
 
+// A section with a Brotli stream that states how much memory its unpacker gets
+std::string brotliSection(const std::string & stream, const size_t unpackedSize, const UINT64 memory);
+
+std::string brotliStream(const std::string & data, const int quality = 9);
+
 // An entry of a vendor hash file: the SHA-256 hash, then the address and size of the bytes it covers
 std::string hashEntry(const std::string & hash, const UINT32 base, const UINT32 size);
 UINT32 sumOfBytes(const std::string & data, const size_t offset, const size_t size);

@@ -17,6 +17,7 @@
 
 #include "image_helpers.h"
 #include "unit_tests.h"
+#include "../../common/compression/tiano.h"
 #include "../../common/ffsbuilder.h"
 #include "../../common/ffsparser.h"
 #include "../../common/formats/uefi/uefi_file.h"
@@ -24,6 +25,7 @@
 #include "../../common/formats/uefi/uefi_volume.h"
 #include "../../common/parserinvariants.h"
 #include "../../common/records.h"
+#include "../../common/third-party/LZMA/LzmaCompress.h"
 #include "../../common/third-party/zlib/zlib.h"
 #include "../../common/treemodel.h"
 #include "../../common/types.h"
@@ -1531,6 +1533,221 @@ TEST_CASE("The item around the rest of split data is built with a change in it")
     CHECK(changed(model, withBody(item, "EFGH")) == "HHHHHHHHHHHHEFGH");
 }
 
+// A GUIDed section with the data packed the way EDK2 does it, and bytes to spare behind the stream
+static std::string lzmaSectionOf(const std::string & data)
+{
+    std::vector<UINT8> stream(data.size() * 2 + 0x100);
+    UINT32 size = (UINT32)stream.size();
+    REQUIRE(LzmaCompress(reinterpret_cast<const UINT8*>(data.data()), (UINT32)data.size(), stream.data(), &size,
+                         0x800000)
+            == U_SUCCESS);
+    return lzmaSection(std::string(reinterpret_cast<const char*>(stream.data()), size));
+}
+
+static std::string tianoSectionOf(const std::string & data, const UINT8 algorithm = COMPRESSION_ALGORITHM_TIANO)
+{
+    return compressedSection(tianoCompress(toBytes(data), algorithm), (UINT32)data.size());
+}
+
+// The first raw section with the text, wherever it is
+static UModelIndex rawWith(const TreeModel & model, const UModelIndex & index, const std::string & text)
+{
+    if (model.subtype(index) == EFI_SECTION_RAW && byteString(model.body(index)) == text)
+        return index;
+    UModelIndex found;
+    for (int i = 0; i < model.rowCount(index) && !found.isValid(); i++)
+        found = rawWith(model, model.index(i, 0, index), text);
+    return found;
+}
+
+// A parsed image with its messages
+struct Parsed {
+    TreeModel model;
+    std::vector<std::string> messages;
+    explicit Parsed(const std::string & image)
+    {
+        FfsParser parser(&model);
+        REQUIRE(parser.parse(toBytes(image)) == U_SUCCESS);
+        const std::vector<Message> found = parser.getMessages();
+        for (size_t i = 0; i < found.size(); i++)
+            messages.push_back(std::string(messageToUString(&model, found[i]).toLocal8Bit()));
+    }
+    UModelIndex raw(const std::string & text) const
+    {
+        const UModelIndex found = rawWith(model, model.index(0, 0), text);
+        REQUIRE(found.isValid());
+        return found;
+    }
+};
+
+TEST_CASE("An item in packed data is replaced, and the data is packed into its place")
+{
+    const std::string inner = volumeWithSummedFile(ffsSection(EFI_SECTION_RAW, "abcdefgh"));
+    const std::string inVolume = ffsSection(EFI_SECTION_FIRMWARE_VOLUME_IMAGE, inner);
+    const std::string packed[] = {
+        lzmaSectionOf(inVolume),
+        tianoSectionOf(inVolume),
+        tianoSectionOf(inVolume, COMPRESSION_ALGORITHM_EFI11),
+        zlibSection(inVolume),
+        brotliSection(brotliStream(inVolume) + std::string(0x20, '\0'), inVolume.size(), 0x100000),
+    };
+    for (size_t i = 0; i < sizeof(packed) / sizeof(packed[0]); i++) {
+        CAPTURE(i);
+        const std::string image = volumeWithSummedFile(packed[i]);
+        const Parsed before(image);
+        const UModelIndex raw = before.raw("abcdefgh");
+        std::vector<BuildLogEntry> log;
+        const std::string result = changed(before.model, withBody(raw, "abcdefgx"), &log);
+        const Parsed after(result);
+        CHECK(after.raw("abcdefgx").isValid());
+        CHECK(after.messages == before.messages);
+
+        // The raw section, the file around it, the packed section, and the file around that
+        REQUIRE(log.size() == 4);
+        CHECK(log[0].index == raw);
+        CHECK(log[0].written.empty());
+        CHECK(log[1].index == before.model.parent(raw));
+        CHECK(log[1].written.empty());
+        const UModelIndex section = log[2].index;
+        CHECK(log[2].result == BuildResults::Packed);
+        CHECK(log[2].text == UString("Packed again"));
+        CHECK(log[2].causes == std::vector<UModelIndex>(1, raw));
+        const UINT64 start = before.model.base(section) + before.model.headerSize(section);
+        CHECK(log[2].written == ByteRanges(1, std::make_pair(start, start + before.model.bodySize(section))));
+        CHECK(log[3].index == before.model.parent(section));
+        CHECK(log[3].causes == std::vector<UModelIndex>(1, raw));
+
+        // Nothing moved, and only the packed data and the checksum over it changed
+        const std::vector<size_t> offsets = differences(image, result);
+        const size_t checksum =
+            before.model.base(log[3].index) + offsetof(EFI_FFS_FILE_HEADER, IntegrityCheck) + 1;
+        for (size_t k = 0; k < offsets.size(); k++)
+            CHECK((offsets[k] == checksum || (offsets[k] >= start && offsets[k] < log[2].written[0].second)));
+    }
+}
+
+TEST_CASE("Unpacked data that comes out as it was keeps its packed bytes when an item is replaced")
+{
+    // A stream that our packer wouldn't make
+    const std::string section = ffsSection(EFI_SECTION_RAW, "abcdefgh");
+    std::string packed = lzmaSectionOf(section) + std::string(3, '\0');
+    packed[0] = (char)packed.size();
+    const std::string image = volumeWithSummedFile(packed);
+    const Parsed before(image);
+    std::vector<BuildLogEntry> log;
+    CHECK(changed(before.model, withBody(before.raw("abcdefgh"), "abcdefgh"), &log) == image);
+    CHECK(log.size() == 1);
+}
+
+TEST_CASE("Packed data in packed data is packed from the inside out, for several changes at once")
+{
+    const std::string sections = ffsSection(EFI_SECTION_RAW, "abcdefgh") + ffsSection(EFI_SECTION_RAW, "stuvwxyz");
+    std::string inner = tianoSectionOf(sections);
+    inner.resize((inner.size() + 3) / 4 * 4);
+    inner += tianoSectionOf(ffsSection(EFI_SECTION_RAW, "12345678"));
+    inner.resize((inner.size() + 3) / 4 * 4);
+    inner += ffsSection(EFI_SECTION_RAW, "The quick brown fox jumps over it");
+    const Parsed before(volumeWithSummedFile(lzmaSectionOf(inner)));
+    std::vector<ItemReplacement> changes(1, withBody(before.raw("abcdefgh"), "abcdefgg"));
+    changes.push_back(withBody(before.raw("stuvwxyz"), "stuvwxyy"));
+    changes.push_back(withBody(before.raw("12345678"), "12341234"));
+    // This one makes room for the inner streams, which the outer one can't pack
+    changes.push_back(withBody(before.raw("The quick brown fox jumps over it"), std::string(33, 'a')));
+    std::vector<BuildLogEntry> log;
+    const Parsed after(changed(before.model, changes, &log));
+    CHECK(after.messages == before.messages);
+    CHECK(after.raw("abcdefgg").isValid());
+    CHECK(after.raw("stuvwxyy").isValid());
+    CHECK(after.raw("12341234").isValid());
+    size_t count = 0;
+    for (size_t i = 0; i < log.size(); i++)
+        count += log[i].result == BuildResults::Packed;
+    CHECK(count == 3);
+}
+
+TEST_CASE("Packed data that can't take a change names the item it is in and the bytes it lacks")
+{
+    const std::string section = ffsSection(EFI_SECTION_RAW, std::string(0x100, 'a'));
+    std::string noise;
+    UINT32 state = 1;
+    while (noise.size() < 0x100) {
+        state = state * 1103515245U + 12345U;
+        noise += (char)(state >> 16 & 0xFF);
+    }
+    const struct {
+        std::string packed;
+        UINT8 error;
+    } cases[] = {
+        { lzmaSectionOf(section), ReplaceErrors::PackedTooLarge },
+        { tianoSectionOf(section), ReplaceErrors::PackedTooLarge },
+        { zlibSection(section), ReplaceErrors::PackedTooLarge },
+    };
+    for (size_t i = 0; i < sizeof(cases) / sizeof(cases[0]); i++) {
+        CAPTURE(i);
+        const Parsed before(volumeWithSummedFile(cases[i].packed));
+        const UModelIndex raw = before.raw(std::string(0x100, 'a'));
+        FfsBuilder builder(&before.model);
+        UByteArray image;
+        const std::vector<ItemReplacement> changes(1, withBody(raw, noise));
+        const ReplaceResult result = builder.replace(before.model.index(0, 0), changes, image);
+        CHECK(result.error == cases[i].error);
+        CHECK(result.index == before.model.parent(raw));
+        CHECK(result.missing > 0x80);
+        CHECK(image.isEmpty());
+    }
+
+    // Of several the first one is named
+    std::string sections = lzmaSectionOf(section);
+    sections.resize((sections.size() + 3) / 4 * 4);
+    const Parsed before(volumeWithSummedFile(sections + tianoSectionOf(section)));
+    std::vector<ItemReplacement> changes;
+    const UModelIndex file = before.model.parent(before.model.parent(before.raw(std::string(0x100, 'a'))));
+    for (int i = 0; i < 2; i++)
+        changes.push_back(withBody(before.model.index(0, 0, before.model.index(i, 0, file)), noise));
+    FfsBuilder builder(&before.model);
+    UByteArray image;
+    const ReplaceResult result = builder.replace(before.model.index(0, 0), changes, image);
+    CHECK(result.error == ReplaceErrors::PackedTooLarge);
+    CHECK(result.index == before.model.index(0, 0, file));
+}
+
+TEST_CASE("A Brotli section is packed again only so that the memory it states is enough")
+{
+    // The old stream needs little memory and has enough room behind it
+    const std::string simple = ffsSection(EFI_SECTION_RAW, std::string(0x4000, 'a'));
+    // Parts that are coded in other ways, each with tables of its own
+    std::string mixed;
+    for (int i = 0; mixed.size() < 0x4000; i++) {
+        const int number = i * 7919 % 1009;
+        if (mixed.size() % 0x2000 < 0x1000)
+            mixed += "Module " + std::to_string(number) + " of the volume, ";
+        else
+            mixed += std::string(1, (char)(number & 0xFF)) + std::string(1, (char)(number >> 3)) + "\x48\x8B";
+    }
+    mixed.resize(0x4000);
+    const std::string stream = brotliStream(simple) + std::string(0x3000, '\0');
+    const struct {
+        UINT64 memory;
+        UINT8 error;
+    } cases[] = { { 0x8000, ReplaceErrors::NotPackable }, { 0x100000, ReplaceErrors::None } };
+    for (size_t i = 0; i < sizeof(cases) / sizeof(cases[0]); i++) {
+        CAPTURE(i);
+        const Parsed before(volumeWithSummedFile(brotliSection(stream, simple.size(), cases[i].memory)));
+        const UModelIndex raw = before.raw(std::string(0x4000, 'a'));
+        CHECK(statedUnpackerMemory(&before.model, before.model.parent(raw)) == cases[i].memory);
+        CHECK(statedUnpackerMemory(&before.model, raw) == 0);
+        FfsBuilder builder(&before.model);
+        UByteArray image;
+        const ReplaceResult result = builder.replace(before.model.index(0, 0),
+                                                     std::vector<ItemReplacement>(1, withBody(raw, mixed)), image);
+        CHECK(result.error == cases[i].error);
+        if (result.error == ReplaceErrors::None)
+            CHECK(Parsed(std::string(image.constData(), (size_t)image.size())).raw(mixed).isValid());
+        else
+            CHECK(result.index == before.model.parent(raw));
+    }
+}
+
 TEST_CASE("Items that can't be replaced are named with the reason")
 {
     TreeModel model;
@@ -1553,7 +1770,6 @@ TEST_CASE("Items that can't be replaced are named with the reason")
         { withBody(last, "good"), withBody(UModelIndex(), "good"), ReplaceErrors::NoSuchItem },
         { withBody(last, "good"), withBody(removed, "good"), ReplaceErrors::NoSuchItem },
         { withBody(last, "good"), withBody(inRemoved, "good"), ReplaceErrors::NoSuchItem },
-        { withBody(last, "good"), withBody(unpacked, "good"), ReplaceErrors::InPackedData },
         { withBody(last, "good"), withBody(plain, "long!"), ReplaceErrors::OtherSize },
         { withBody(last, "good"), withItem(plain, "good"), ReplaceErrors::OtherSize },
         { withBody(last, "good"), withItem(last, "goodgood"), ReplaceErrors::Overlapping },
@@ -1570,6 +1786,14 @@ TEST_CASE("Items that can't be replaced are named with the reason")
         CHECK(result.index == cases[i].second.index);
         CHECK(image.isEmpty());
     }
+    // Only sections have data in a compression that can be packed again
+    FfsBuilder builder(&model);
+    UByteArray image = toBytes("old");
+    const ReplaceResult result =
+        builder.replace(root, std::vector<ItemReplacement>(1, withBody(unpacked, "good")), image);
+    CHECK(result.error == ReplaceErrors::NotPackable);
+    CHECK(result.index == packed);
+    CHECK(image.isEmpty());
     // The packed item itself is in the image
     CHECK(changed(model, withBody(packed, "PACK")) == "HHHHHHHHabcdHHHHPACKHHHHlast");
 }

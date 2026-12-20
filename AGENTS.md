@@ -63,10 +63,11 @@ The engine is in `common/`. It builds with Qt types (`QByteArray`, `QString`) or
 - **Builder:** `ffsbuilder.*` builds an image anew from the items of its tree, and `builderfields.*` calculates the
   sizes and checksums of volumes, files and sections with code of its own, so that builder and parser check each
   other. Only the tests use it.
-  - It replaces items in the image by others of the same size, and corrects the fields over them.
+  - It replaces items by others of the same size, and corrects the fields over them. Packed data with a change in
+    it is packed again into the place it had, or the build fails and says how many bytes it lacks.
   - `buildeffects.*` compares the parsed result with the image as it was: the hashes and signatures that break,
     the recovery paths that changed, and the messages and items that are new.
-- **Not implemented yet:** replacing items in packed data, changes of size, and inserting and removing items.
+- **Not implemented yet:** changes of size, and inserting and removing items.
 
 ## Building
 

@@ -40,7 +40,8 @@ enum : UINT8 {
                    // an item whose checksum can't follow a change in it, as a hash or signature covers it
     Kept = 4,      // Calculated differently, but a hash or signature covers the bytes
     RightNow = 5,  // A wrong checksum that a change to the bytes it covers made right
-    Replaced = 6   // An item that got other bytes
+    Replaced = 6,  // An item that got other bytes
+    Packed = 7     // Unpacked data with a change in it, packed into the place of the old data
 };
 }
 
@@ -55,11 +56,12 @@ struct ItemReplacement {
 namespace ReplaceErrors {
 enum : UINT8 {
     None = 0,
-    NoSuchItem = 1,   // Or it is in no item that is built
-    InPackedData = 2, // Nothing packs data yet
-    OtherSize = 3,    // It would move what follows the item
-    Overlapping = 4,  // With another replacement, so that one of them would be lost
-    ItemsDontFill = 5 // An item above can't be built from the items in it
+    NoSuchItem = 1,    // Or it is in no item that is built
+    OtherSize = 2,     // It would move what follows the item
+    Overlapping = 3,   // With another replacement, so that one of them would be lost
+    ItemsDontFill = 4, // An item above can't be built from the items in it
+    NotPackable = 5,   // An item above has data nothing packs, or only so that its unpacker lacks memory
+    PackedTooLarge = 6 // The data of an item above needs more room with the change in it than it had
 };
 }
 
@@ -67,6 +69,7 @@ enum : UINT8 {
 struct ReplaceResult {
     UINT8 error;
     UModelIndex index;
+    UINT32 missing; // How many bytes packed data that is too large would need more
 };
 
 // A line of the build log: an item, what is said about it, and the items that are the reason for it: the one that
@@ -101,7 +104,8 @@ public:
 
     // Builds the image with other bytes of the same size in some of its items, whatever hashes and signatures
     // cover them. Above a change, only the fields that it gives another value are written, and all else stays as
-    // it was, wrong checksums included. An item that is replaced as a whole gets all of its fields calculated
+    // it was, wrong checksums included. An item that is replaced as a whole gets all of its fields calculated.
+    // Packed data with a change in it is packed again into the place it had
     ReplaceResult replace(const UModelIndex & root, const std::vector<ItemReplacement> & changes,
                           UByteArray & image);
 
@@ -134,9 +138,10 @@ private:
     std::map<const void*, const ItemReplacement*> replacements; // By item
     std::set<const void*> changedItems;                         // Those replaced, and all that hold bytes of them
     std::map<UINT32, UModelIndex> splitRests; // The items with the rest of split data, by the split item's base
-    UModelIndex unfilledItem;                 // The first one that can't be built from the items in it
+    ReplaceResult failure;                    // The first item above a change that can't be built
 
     void reset();
+    void setFailure(const UINT8 error, const UModelIndex & index, const UINT32 missing);
     bool isInBuild(const UModelIndex & root, const UModelIndex & index) const;
     UINT8 checkReplacement(const UModelIndex & root, const ItemReplacement & change);
     void collectSplitRests(const UModelIndex & index);
@@ -151,6 +156,7 @@ private:
     BuiltBytes asIs(const UModelIndex & index) const;
     BuiltBytes buildItem(const UModelIndex & index);
     BuiltBytes buildReplacement(const UModelIndex & index, const ItemReplacement & replacement);
+    BuiltBytes buildPacked(const UModelIndex & index, const BuiltBytes & data);
     BuiltBytes buildSplitPart(const UModelIndex & index, const UINT32 itemBase, const bool isRest) const;
     bool buildItemsIn(const UModelIndex & index, BuiltBytes & data);
     void buildSplitItems(const UModelIndex & index);
