@@ -59,6 +59,17 @@ public:
     }
     bool isPastEnd() const { return bit > (UINT64)size * 8; }
     UINT64 bitsLeft() const { return isPastEnd() ? 0 : (UINT64)size * 8 - bit; }
+    bool hasOnlyZerosLeft() const
+    {
+        size_t next = (size_t)(bit / BYTE_BITS);
+        if (next < size && (UINT8)(bytes[next] << bit % BYTE_BITS) != 0)
+            return false;
+        for (next++; next < size; next++) {
+            if (bytes[next] != 0)
+                return false;
+        }
+        return true;
+    }
 
 private:
     const UINT8* bytes;
@@ -164,8 +175,9 @@ public:
     UByteArray data() const { return UByteArray(bytes.data(), (int)bytes.size()); }
     size_t unpackedSize() const { return bytes.size(); }
     const char* whatIsWrong() const { return damage; }
-    // A packer fills up the last byte of the codes with zeros and adds one more byte
-    bool endsLikePacked() const { return bits.bitsLeft() >= 8 && bits.bitsLeft() < 16; }
+    // A packer fills up the last byte of the codes with zeros and adds one more byte. More zeros fill a place
+    // that is larger than the stream
+    bool endsLikePacked() const { return bits.bitsLeft() >= BYTE_BITS && bits.hasOnlyZerosLeft(); }
 
 private:
     const Format & format;
@@ -629,6 +641,14 @@ private:
     }
 };
 
+// Whether EDK2's packer gives the codes of a stream for its data. Bytes can follow them
+bool isPackedFrom(const UByteArray & stream, const UByteArray & data, UINT8 algorithm)
+{
+    const int headerSize = (int)sizeof(TIANO_STREAM_HEADER);
+    const UByteArray codes = tianoCompress(data, algorithm).mid(headerSize);
+    return stream.mid(headerSize, codes.size()) == codes;
+}
+
 // Which of the two formats a stream has that was unpacked in both
 UINT8 findAlgorithm(const UByteArray & stream, const Unpacker & tiano, const Unpacker & efi11,
                     UINT8 likelyAlgorithm)
@@ -648,8 +668,8 @@ UINT8 findAlgorithm(const UByteArray & stream, const Unpacker & tiano, const Unp
     if (!fitsTiano) // A damaged stream gets further in its own format
         isEfi11 = efi11.unpackedSize() > tiano.unpackedSize();
     else // Packing the data again gives the same stream only in its own format
-        isEfi11 = tianoCompress(tiano.data(), COMPRESSION_ALGORITHM_TIANO) != stream
-            && tianoCompress(efi11.data(), COMPRESSION_ALGORITHM_EFI11) == stream;
+        isEfi11 = !isPackedFrom(stream, tiano.data(), COMPRESSION_ALGORITHM_TIANO)
+            && isPackedFrom(stream, efi11.data(), COMPRESSION_ALGORITHM_EFI11);
     return isEfi11 ? COMPRESSION_ALGORITHM_EFI11 : COMPRESSION_ALGORITHM_TIANO;
 }
 

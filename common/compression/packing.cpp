@@ -441,18 +441,6 @@ static UByteArray packBrotli(const UByteArray & data, const UByteArray & oldStre
     return shortest;
 }
 
-// The stream of EDK2's packer if it fits, so that data that is as it was gets its old stream back
-static UByteArray packTiano(const UByteArray & data, const UINT8 algorithm, const UByteArray & oldStream)
-{
-    const UByteArray stream = tianoCompress(data, algorithm);
-    if (stream.size() <= oldStream.size())
-        return stream;
-    const UByteArray tight = tianoCompressTight(data, algorithm);
-    if (tight.isEmpty() || tight.size() >= stream.size())
-        return stream;
-    return tight;
-}
-
 bool canPack(const UINT8 algorithm)
 {
     switch (algorithm) {
@@ -480,7 +468,7 @@ static UByteArray pack(const UByteArray & data, const UINT8 algorithm, const UBy
         case COMPRESSION_ALGORITHM_GZIP:              return packGzip(data, oldStream);
         case COMPRESSION_ALGORITHM_ZLIB:              return packZlib(data, oldStream);
         case COMPRESSION_ALGORITHM_BROTLI:            return packBrotli(data, oldStream, statedMemory);
-        default:                                      return packTiano(data, algorithm, oldStream);
+        default:                                      return UByteArray();
     }
 }
 
@@ -497,7 +485,9 @@ static void setTianoSize(UByteArray & stream)
     std::copy(bytes, bytes + sizeof(packedSize), stream.data());
 }
 
-static bool unpacksTo(const UByteArray & stream, const UINT8 algorithm, const UByteArray & data)
+// Tiano and EFI 1.1 look alike, and the format of another stream of the image can tell which one it likely is
+static bool unpacksTo(const UByteArray & stream, const UINT8 algorithm, const UINT8 likelyAlgorithm,
+                      const UByteArray & data)
 {
     UByteArray unpacked;
     if (algorithm == COMPRESSION_ALGORITHM_GZIP)
@@ -511,11 +501,41 @@ static bool unpacksTo(const UByteArray & stream, const UINT8 algorithm, const UB
         type = EFI_STANDARD_COMPRESSION;
     else if (algorithm == COMPRESSION_ALGORITHM_LZMAF86)
         type = EFI_CUSTOMIZED_COMPRESSION_LZMAF86;
-    UINT8 foundAlgorithm = algorithm;
+    UINT8 foundAlgorithm = likelyAlgorithm;
     UINT32 dictionarySize = 0;
     return decompress(stream, type, foundAlgorithm, dictionarySize, unpacked) == U_SUCCESS
         && foundAlgorithm == algorithm
         && unpacked == data;
+}
+
+// The stream of EDK2's packer if it fits, so that data that is as it was gets its old stream back, else a
+// tighter one. A few short streams are valid in both formats, and the parser takes them for one of the other
+// format when no stream in front of them tells it which one the image has. They get the other packer's stream
+static PackedData packTiano(const UByteArray & data, const UINT8 algorithm, const int room)
+{
+    PackedData packed = { UByteArray(), 0 };
+    UINT32 missing = 0;
+    for (int tight = 0; tight < 2; tight++) {
+        UByteArray stream = tight ? tianoCompressTight(data, algorithm) : tianoCompress(data, algorithm);
+        if (stream.isEmpty())
+            continue;
+        if (stream.size() > room) {
+            const UINT32 more = (UINT32)(stream.size() - room);
+            missing = missing == 0 ? more : std::min(missing, more);
+            continue;
+        }
+        stream += UByteArray(room - stream.size(), '\0');
+        setTianoSize(stream);
+        if (unpacksTo(stream, algorithm, COMPRESSION_ALGORITHM_UNKNOWN, data)) {
+            packed.bytes = stream;
+            return packed;
+        }
+        if (packed.bytes.isEmpty() && unpacksTo(stream, algorithm, algorithm, data))
+            packed.bytes = stream;
+    }
+    if (packed.bytes.isEmpty())
+        packed.missing = missing;
+    return packed;
 }
 
 PackedData packLike(const UByteArray & data, const UINT8 algorithm, const UByteArray & oldStream,
@@ -524,6 +544,8 @@ PackedData packLike(const UByteArray & data, const UINT8 algorithm, const UByteA
     PackedData packed = { UByteArray(), 0 };
     if (!canPack(algorithm) || data.isEmpty() || oldStream.size() <= (int)sizeof(TIANO_STREAM_HEADER))
         return packed;
+    if (isTianoOrEfi11(algorithm))
+        return packTiano(data, algorithm, oldStream.size());
 
     UByteArray stream = pack(data, algorithm, oldStream, statedMemory);
     if (stream.size() > oldStream.size())
@@ -532,9 +554,7 @@ PackedData packLike(const UByteArray & data, const UINT8 algorithm, const UByteA
         return packed;
 
     stream += UByteArray((size_t)(oldStream.size() - stream.size()), '\0');
-    if (isTianoOrEfi11(algorithm))
-        setTianoSize(stream);
-    if (unpacksTo(stream, algorithm, data))
+    if (unpacksTo(stream, algorithm, algorithm, data))
         packed.bytes = stream;
     return packed;
 }

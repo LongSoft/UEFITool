@@ -153,7 +153,7 @@ TEST_CASE("A repetition is found at the far end of each window")
 
 TEST_CASE("Other streams of an image tell the format of a short one that fits both")
 {
-    const char* const texts[] = { "cbcbacaa", "cbadbaad", "babbbdad", "dbbebcfd" };
+    const char* const texts[] = { "cbcbacaa", "facdefba", "daecfecc", "fcdaebdc" };
     for (size_t i = 0; i < sizeof(texts) / sizeof(texts[0]); i++) {
         for (size_t format = 0; format < 2; format++) {
             CAPTURE(i);
@@ -168,6 +168,27 @@ TEST_CASE("Other streams of an image tell the format of a short one that fits bo
             // Without any others, packing the data again tells it
             REQUIRE(tianoDecompress(stream, unpacked));
             CHECK(unpacked.algorithm == FORMATS[format]);
+        }
+    }
+}
+
+// A stream that fills a larger place than it needs has zeros behind it
+TEST_CASE("A short stream with zeros behind it is taken for its own format")
+{
+    const char* const texts[] = { "cbadbaad", "babbbdad", "dbbebcfd" };
+    for (size_t i = 0; i < sizeof(texts) / sizeof(texts[0]); i++) {
+        for (size_t format = 0; format < 2; format++) {
+            for (int zeros = 0; zeros < 20; zeros++) {
+                CAPTURE(i);
+                CAPTURE(format);
+                CAPTURE(zeros);
+                UByteArray stream = tianoCompress(ba(texts[i]), FORMATS[format]) + UByteArray(zeros, '\0');
+                stream[0] = (char)(stream.size() - 8);
+                TianoData unpacked;
+                REQUIRE(tianoDecompress(stream, unpacked));
+                CHECK(unpacked.algorithm == FORMATS[format]);
+                CHECK((unpacked.data == ba(texts[i])));
+            }
         }
     }
 }

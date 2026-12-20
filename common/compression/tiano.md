@@ -60,11 +60,12 @@ Nothing in a stream names its format. The parser unpacks it in both and finds th
 
 1. Read in the wrong format, nearly every stream breaks a rule in its first block: a code is incomplete, a match begins
    before the data, or the stream ends too early.
-2. If it is valid in both, the right one leaves 8 to 15 bits.
+2. If it is valid in both, the right one leaves at least 8 bits, all of them zeros. A stream in a place larger than it
+   needs has more zeros behind it.
 3. A few very short streams pass both tests, and damaged ones fail in both formats. They have the format of the other
    sections of the image, or the one their GUID names.
-4. If there are no others yet, packing the data again gives the same stream only in the right format. A damaged stream
-   has the format in which more of it can be unpacked.
+4. If there are no others yet, packing the data again gives the codes of the stream only in the right format. A
+   damaged stream has the format in which more of it can be unpacked.
 
 ## Damaged streams
 
@@ -105,4 +106,6 @@ is 2 to 3 percent shorter:
   block takes fewer bits than two.
 
 A stream that is shorter than the old one is filled up with zeros (`packing.cpp`). Unpackers stop when the data is
-complete and don't look at them.
+complete and don't look at them. A few short streams are valid in both formats, and EDK2's packer gives their codes
+for the data of both. With no other stream in front of them, the parser can only take them for Tiano, so a stream of
+EFI 1.1 is made with the other packer then, if it fits.

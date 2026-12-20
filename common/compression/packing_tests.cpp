@@ -247,6 +247,41 @@ TEST_CASE("Data packed into the place of a Tiano or EFI 1.1 stream fills it and 
     }
 }
 
+// What a stream of Tiano's and EFI 1.1's is taken for that is the first one of its image
+static UINT8 formatWithoutOthers(const UByteArray & stream)
+{
+    UINT8 algorithm = COMPRESSION_ALGORITHM_UNKNOWN;
+    UINT32 dictionarySize = 0;
+    UByteArray data;
+    REQUIRE(decompress(stream, EFI_STANDARD_COMPRESSION, algorithm, dictionarySize, data) == U_SUCCESS);
+    return algorithm;
+}
+
+TEST_CASE("A short Tiano or EFI 1.1 stream with bytes behind it isn't taken for the other format")
+{
+    const UINT8 formats[] = { COMPRESSION_ALGORITHM_EFI11, COMPRESSION_ALGORITHM_TIANO };
+    // A few streams of both packers are valid in both formats, and they rely on the format of other streams
+    int takenForOther = 0;
+    for (UINT32 seed = 0; seed < 400; seed++) {
+        CAPTURE(seed);
+        // Letters that are seldom repeated, so that most are packed one by one
+        std::string letters;
+        UINT32 state = seed;
+        while (letters.size() < 0x10 + seed % 0xF0) {
+            state = state * 1103515245U + 12345U;
+            letters += (char)('A' + (state >> 16) % 26);
+        }
+        const UINT8 format = formats[seed % 2];
+        const UByteArray data(letters.data(), (int)letters.size());
+        const UByteArray old = tianoCompress(data, format) + UByteArray((int)(1 + seed % 11), '\0');
+        const PackedData packed = packLike(data, format, old);
+        REQUIRE(packed.bytes.size() == old.size());
+        takenForOther += formatWithoutOthers(packed.bytes) != format ? 1 : 0;
+        CHECK(unpackedOf(packed.bytes, EFI_STANDARD_COMPRESSION, format) == data);
+    }
+    CHECK(takenForOther <= 2);
+}
+
 TEST_CASE("Data that EDK2's packer leaves too long for the old Tiano or EFI 1.1 stream is packed tighter")
 {
     const UINT8 formats[] = { COMPRESSION_ALGORITHM_EFI11, COMPRESSION_ALGORITHM_TIANO };
