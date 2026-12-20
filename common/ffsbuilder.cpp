@@ -19,6 +19,7 @@
 #include "bytereader.h"
 #include "formats/uefi/uefi_file.h"
 #include "formats/uefi/uefi_volume.h"
+#include "protectedranges.h"
 #include "records.h"
 #include "types.h"
 #include "utility.h"
@@ -47,15 +48,35 @@ USTATUS FfsBuilder::rebuildAll(const UModelIndex & root, UByteArray & image)
     if (!root.isValid())
         return U_INVALID_PARAMETER;
     collectProtectedBytes(root);
+    std::sort(protectedBytes.begin(), protectedBytes.end(),
+              [](const ProtectedBytes & left, const ProtectedBytes & right) {
+                  return std::make_pair(left.start, left.order) < std::make_pair(right.start, right.order);
+              });
+    (void)findLastEnds(0, protectedBytes.size());
     buildSplitItems(root);
     image = buildItem(root).bytes;
     return U_SUCCESS;
+}
+
+// Whether the parser left out records of an item that has too many of them. They can be hashes of any bytes
+static bool hasDroppedRecords(const TreeModel* model, const UModelIndex & index)
+{
+    const std::vector<ItemRecord> pins = model->records(index, RecordKinds::Pin);
+    for (size_t i = 0; i < pins.size(); i++) {
+        PIN_RECORD pinRecord = { };
+        if (ByteReader(pins[i].data).read(0, pinRecord)
+            && pinRecord.reason == PinReasons::NotUnderstood
+            && pinRecord.detail == NotUnderstoodCauses::RecordsDropped)
+            return true;
+    }
+    return false;
 }
 
 // A hash that is wrong already protects nothing, while one that can't be checked may well be right. A change to
 // the bytes of a signature makes it as invalid as one to the bytes it covers
 void FfsBuilder::collectProtectedBytes(const UModelIndex & index)
 {
+    ByteRanges ranges;
     std::set<UINT32> groups;
     const std::vector<ItemRecord> hashes = model->records(index, RecordKinds::Integrity);
     for (size_t i = 0; i < hashes.size(); i++) {
@@ -65,8 +86,8 @@ void FfsBuilder::collectProtectedBytes(const UModelIndex & index)
             continue;
         groups.insert(integrityRecord.group);
         const UINT64 start = integrityRecord.offset;
-        const ProtectedBytes bytes = { start, start + integrityRecord.size, index };
-        protectedBytes.push_back(bytes);
+        if (integrityRecord.size > 0)
+            ranges.push_back(std::make_pair(start, start + integrityRecord.size));
     }
     const std::vector<ItemRecord> blocks = model->records(index, RecordKinds::SignatureBlock);
     for (size_t i = 0; i < blocks.size(); i++) {
@@ -74,20 +95,58 @@ void FfsBuilder::collectProtectedBytes(const UModelIndex & index)
         if (!ByteReader(blocks[i].data).read(0, blockRecord) || groups.count(blockRecord.group) == 0)
             continue;
         const UINT64 start = blockRecord.offset;
-        const ProtectedBytes bytes = { start, start + blockRecord.size, index };
+        ranges.push_back(std::make_pair(start, start + blockRecord.size));
+    }
+    if (hasDroppedRecords(model, index))
+        ranges.push_back(std::make_pair((UINT64)0, UINT64_MAX));
+    ranges = joined(ranges);
+    for (size_t i = 0; i < ranges.size(); i++) {
+        const ProtectedBytes bytes = { ranges[i].first, ranges[i].second, 0, protectedBytes.size(), index };
         protectedBytes.push_back(bytes);
     }
     for (int i = 0; i < model->rowCount(index); i++)
         collectProtectedBytes(model->index(i, 0, index));
 }
 
-// The items whose hashes and signatures cover some bytes of a field, each once. A field in unpacked data has no
-// bytes in the image. One of an item across the cut of split data can lie at either of its places
+// The ranges are sorted by their start. The one in the middle also keeps the last end of them all, and so do those
+// in the middle of each half, down to single ones, so a search leaves out every half that ends too early
+UINT64 FfsBuilder::findLastEnds(const size_t first, const size_t last)
+{
+    if (first >= last)
+        return 0;
+    const size_t middle = first + (last - first) / 2;
+    const UINT64 lastEnd = std::max(findLastEnds(first, middle), findLastEnds(middle + 1, last));
+    protectedBytes[middle].lastEnd = std::max(lastEnd, protectedBytes[middle].end);
+    return protectedBytes[middle].lastEnd;
+}
+
+// Finds the ranges that hold some of the bytes from start to end, as many as a field names
+void FfsBuilder::findProtectedBytes(const size_t first, const size_t last, const UINT64 start, const UINT64 end,
+                                    std::vector<const ProtectedBytes*> & found) const
+{
+    if (first >= last || found.size() >= MAX_FIELD_PROTECTORS)
+        return;
+    const size_t middle = first + (last - first) / 2;
+    const ProtectedBytes & bytes = protectedBytes[middle];
+    if (bytes.lastEnd <= start)
+        return;
+    findProtectedBytes(first, middle, start, end, found);
+    if (bytes.start >= end)
+        return;
+    if (start < bytes.end && found.size() < MAX_FIELD_PROTECTORS)
+        found.push_back(&bytes);
+    findProtectedBytes(middle + 1, last, start, end, found);
+}
+
+// The items whose hashes and signatures cover some bytes of a field, each once, in the order of the tree. A field
+// in unpacked data has no bytes in the image. One of an item across the cut of split data can lie at either of its
+// places
 std::vector<UModelIndex> FfsBuilder::protectorsOf(const UModelIndex & index, const DerivedField & field) const
 {
     std::vector<UModelIndex> holders;
     if (!model->inImage(index))
         return holders;
+    std::vector<const ProtectedBytes*> found;
     const std::vector<std::pair<UINT32, UINT32>> places = model->imageRanges(index);
     UINT64 placeOffset = 0; // Of the place in the item
     for (size_t i = 0; i < places.size(); i++) {
@@ -96,14 +155,14 @@ std::vector<UModelIndex> FfsBuilder::protectorsOf(const UModelIndex & index, con
         const UINT64 start = places[i].first + first - placeOffset;
         const UINT64 end = places[i].first + last - placeOffset;
         placeOffset += places[i].second;
-        if (first >= last)
-            continue;
-        for (size_t j = 0; j < protectedBytes.size(); j++) {
-            const ProtectedBytes & bytes = protectedBytes[j];
-            const bool isKnown = std::find(holders.begin(), holders.end(), bytes.holder) != holders.end();
-            if (bytes.start < end && start < bytes.end && !isKnown)
-                holders.push_back(bytes.holder);
-        }
+        if (first < last)
+            findProtectedBytes(0, protectedBytes.size(), start, end, found);
+    }
+    std::sort(found.begin(), found.end(),
+              [](const ProtectedBytes* left, const ProtectedBytes* right) { return left->order < right->order; });
+    for (size_t i = 0; i < found.size(); i++) {
+        if (holders.empty() || !(holders.back() == found[i]->holder))
+            holders.push_back(found[i]->holder);
     }
     return holders;
 }

@@ -702,6 +702,105 @@ TEST_CASE("A field that is partly covered is kept when an image is built, and ev
     CHECK(log[0].causes[1] == volume);
 }
 
+TEST_CASE("Every wrong field is kept when an image is built while an item has hashes nobody knows of")
+{
+    const UINT8 causes[] = { NotUnderstoodCauses::RecordsDropped, NotUnderstoodCauses::UnknownRegion };
+    for (size_t i = 0; i < 2; i++) {
+        CAPTURE(i);
+        ProtectedFile image;
+        // What the parser adds to an item in place of the records that don't fit
+        PIN_RECORD pinRecord = { };
+        pinRecord.reason = PinReasons::NotUnderstood;
+        pinRecord.detail = causes[i];
+        REQUIRE(image.model.addRecord(image.file, pinRecord));
+        std::vector<BuildLogEntry> log;
+        const std::string result = built(image.model, &log);
+        REQUIRE(log.size() == 1);
+        if (causes[i] == NotUnderstoodCauses::UnknownRegion) {
+            CHECK(result == image.right);
+            continue;
+        }
+        CHECK(result == image.wrong);
+        CHECK(log[0].result == BuildResults::Kept);
+        CHECK(log[0].causes == std::vector<UModelIndex>(1, image.file));
+    }
+}
+
+TEST_CASE("The hashes over a field are found among many, whatever their order and size")
+{
+    // Each file holds a hash, and both the volume and the last file have a wrong checksum
+    const size_t count = 12;
+    std::vector<std::string> files;
+    for (size_t i = 0; i < count; i++)
+        files.push_back(ffsFile((UINT8)(0x41 + i), EFI_FV_FILETYPE_RAW, "abcde"));
+    files.back()[16] = '\xFF';
+    std::string image = ffsVolume(files, 0x1000);
+    put(image, 0x32, 0x1234, 2);
+    const UINT32 fields[] = { FIRST_FILE + 0x20 * (UINT32)(count - 1) + 16, 0x32 };
+    const UINT32 widths[] = { 1, 2 };
+    for (UINT32 seed = 1; seed < 60; seed++) {
+        CAPTURE(seed);
+        TreeModel model;
+        FfsParser parser(&model);
+        REQUIRE(parser.parse(toBytes(image)) == U_SUCCESS);
+        const UModelIndex volume = model.index(0, 0, model.index(0, 0));
+        UINT32 largestSize = 0x1C0;
+        if (seed % 4 == 0)
+            largestSize = 0x10;
+        std::vector<UModelIndex> expected[2];
+        for (UINT32 i = 0; i < count; i++) {
+            UINT32 start = (seed * 7919 + i * 104729) % 0x1B0;
+            UINT32 size = 1 + (seed * 31 + i * i * 1299709) % largestSize;
+            // Two of them end right in front of a field
+            if (i < 2) {
+                start = 0x10;
+                size = fields[i] - start;
+            }
+            const UModelIndex holder = model.index((int)i, 0, volume);
+            addHash(model, holder, start, size, IntegrityResults::Valid);
+            for (size_t j = 0; j < 2; j++) {
+                if (start < fields[j] + widths[j] && fields[j] < start + size)
+                    expected[j].push_back(holder);
+            }
+        }
+        std::vector<BuildLogEntry> log;
+        (void)built(model, &log);
+        REQUIRE(log.size() == 2);
+        CHECK(log[0].causes == expected[0]);
+        CHECK(log[1].causes == expected[1]);
+    }
+}
+
+TEST_CASE("A field under a great many hashes names only some of them when an image is built")
+{
+    std::vector<std::string> files(40, ffsFile(0x41, EFI_FV_FILETYPE_RAW, "abcde"));
+    files[0][16] = '\xFF';
+    const std::string image = ffsVolume(files, 0x1000);
+    TreeModel model;
+    FfsParser parser(&model);
+    REQUIRE(parser.parse(toBytes(image)) == U_SUCCESS);
+    const UModelIndex volume = model.index(0, 0, model.index(0, 0));
+    const UModelIndex firstFile = model.index(0, 0, volume);
+    const UModelIndex lastFile = model.index(39, 0, volume);
+    // Those of one item count once
+    for (int i = 0; i < 40; i++)
+        addHash(model, firstFile, 0, 0x1000, IntegrityResults::Valid);
+    addHash(model, lastFile, 0x10, 0x1000, IntegrityResults::Valid);
+    std::vector<BuildLogEntry> log;
+    CHECK(built(model, &log) == image);
+    REQUIRE(log.size() == 1);
+    REQUIRE(log[0].causes.size() == 2);
+    CHECK(log[0].causes[0] == firstFile);
+    CHECK(log[0].causes[1] == lastFile);
+
+    for (int i = 0; i < 40; i++)
+        addHash(model, model.index(i, 0, volume), 0, 0x1000, IntegrityResults::Valid);
+    CHECK(built(model, &log) == image);
+    REQUIRE(log.size() == 1);
+    CHECK(log[0].result == BuildResults::Kept);
+    CHECK(log[0].causes.size() == MAX_FIELD_PROTECTORS);
+}
+
 TEST_CASE("A field in unpacked data isn't kept for a hash over the packed bytes when an image is built")
 {
     std::string file = ffsFile(0x41, EFI_FV_FILETYPE_RAW, "abcde");

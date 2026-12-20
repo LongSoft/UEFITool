@@ -390,10 +390,7 @@ void checkUnmappedProtectedRanges(ParserContext & context, const UModelIndex & i
 // The size of the smallest files in firmware that hold an executable, with their headers
 #define SMALLEST_EXECUTABLE_FILE 0x8C
 
-// Ranges of image bytes by their start and end, in order, without any that meet or overlap
-typedef std::vector<std::pair<UINT64, UINT64>> ByteRanges;
-
-static ByteRanges joined(ByteRanges ranges)
+ByteRanges joined(ByteRanges ranges)
 {
     std::sort(ranges.begin(), ranges.end());
     ByteRanges result;

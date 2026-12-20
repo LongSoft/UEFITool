@@ -26,6 +26,9 @@ WITHOUT WARRANTIES OR REPRESENTATIONS OF ANY KIND, EITHER EXPRESS OR IMPLIED.
 #include "messages.h"
 #include "treemodel.h"
 
+// How many hashes over a field the log names. An image can have as many over each of its fields as it likes
+#define MAX_FIELD_PROTECTORS 16
+
 // What became of an item, or of a field in it, when its image was built again
 namespace BuildResults {
 enum : UINT8 {
@@ -80,6 +83,8 @@ private:
     struct ProtectedBytes {
         UINT64 start;
         UINT64 end;
+        UINT64 lastEnd; // Of all ranges the search has left when it comes to this one
+        size_t order;   // In the tree
         UModelIndex holder;
     };
 
@@ -90,6 +95,9 @@ private:
     std::map<UINT32, BuiltBytes> splitData; // The whole data of each split item, by the base of the item
 
     void collectProtectedBytes(const UModelIndex & index);
+    UINT64 findLastEnds(const size_t first, const size_t last);
+    void findProtectedBytes(const size_t first, const size_t last, const UINT64 start, const UINT64 end,
+                            std::vector<const ProtectedBytes*> & found) const;
     std::vector<UModelIndex> protectorsOf(const UModelIndex & index, const DerivedField & field) const;
     BuiltBytes asIs(const UModelIndex & index) const;
     BuiltBytes buildItem(const UModelIndex & index);

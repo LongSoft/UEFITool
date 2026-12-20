@@ -16,12 +16,18 @@
 #ifndef PROTECTEDRANGES_H
 #define PROTECTEDRANGES_H
 
+#include <utility>
 #include <vector>
 
 #include "basetypes.h"
 #include "parsercontext.h"
 #include "ubytearray.h"
 #include "ustring.h"
+
+// Ranges of image bytes by their start and end
+typedef std::vector<std::pair<UINT64, UINT64>> ByteRanges;
+// The same bytes in order, without ranges that meet or overlap
+ByteRanges joined(ByteRanges ranges);
 
 // Whether an entry of a table of ranges is used. The others are blank or have no size
 bool isUsedRange(const UINT32 base, const UINT32 size);
