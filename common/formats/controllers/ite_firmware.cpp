@@ -112,7 +112,7 @@ UINT32 iteFirmwareSize(RawAreaSearch & search, const UINT32 offset)
     const UINT32 marker = markerOffset(search.reader, offset);
     if (marker == 0)
         return 0;
-    ITE_CODE_HEADER header;
+    ITE_CODE_HEADER header = { };
     if (!readCodeHeader(search.reader, (UINT64)offset + marker, header))
         return sizeUpToBlankBank(search.data, offset, findNextItem(search, offset, marker));
     UINT64 size = header.CodeOffset;
@@ -141,7 +141,7 @@ USTATUS parseIteFirmware(ParserContext & context, const UByteArray & data, const
     const UINT32 marker = markerOffset(reader, 0);
     if (marker == 0)
         return U_INVALID_PARAMETER;
-    ITE_CODE_HEADER header;
+    ITE_CODE_HEADER header = { };
     const bool hasHeader = readCodeHeader(reader, marker, header);
     const UINT32 nameOffset = marker + (UINT32)sizeof(ITE_MARKER);
     const UINT32 nameSize = hasHeader ? ITE_NAME_SIZE : ITE_LONG_NAME_SIZE;
