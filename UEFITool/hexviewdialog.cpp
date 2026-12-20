@@ -14,6 +14,7 @@
 #include "hexviewdialog.h"
 
 #include <QClipboard>
+#include <QHBoxLayout>
 #include <QMenu>
 #include <QMimeData>
 
@@ -30,7 +31,10 @@ HexViewDialog::HexViewDialog(QWidget* parent)
     hexView->setContextMenuPolicy(Qt::CustomContextMenu);
     connect(hexView, SIGNAL(customContextMenuRequested(QPoint)), this, SLOT(showCopyMenu(QPoint)));
     searchBar = new HexSearchBar(hexView, this);
-    ui->layout->addWidget(searchBar);
+    QHBoxLayout* const bars = new QHBoxLayout();
+    bars->addWidget(searchBar, 1);
+    bars->addWidget(new HexOffsetBar(hexView, this));
+    ui->layout->addLayout(bars);
     ui->layout->addWidget(hexView);
     hexView->setFocus();
 }

@@ -22,6 +22,7 @@ SET(PROJECT_HEADERS
  coveragedelegate.h
  searchdialog.h
  hexsearchbar.h
+ hexoffsetbar.h
  hexviewdialog.h
  gotobasedialog.h
  gotoaddressdialog.h
@@ -43,6 +44,7 @@ SET(PROJECT_SOURCES
  uefitool.cpp
  searchdialog.cpp
  hexsearchbar.cpp
+ hexoffsetbar.cpp
  hexviewdialog.cpp
  hexlineedit.cpp
  ffsfinder.cpp

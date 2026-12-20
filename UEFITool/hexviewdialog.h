@@ -17,6 +17,7 @@
 #include <QDialog>
 #include <QHexView/qhexview.h>
 #include "../common/treemodel.h"
+#include "hexoffsetbar.h"
 #include "hexsearchbar.h"
 #include "ui_hexviewdialog.h"
 
