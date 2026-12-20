@@ -42,6 +42,8 @@ no real image has shown stays until a sample is found or the support is dropped;
 so list such cases for them rather than removing code.
 
 - A worst case proves that it reaches the loop it is made for: look at its item counts, not only at its time.
+- When a test of an image fails, print its items before you guess why. A part made by a helper may not be found
+  alone: a partition of a BPDT needs its header (`splitBootPartition`, not `bpdtPartition`).
 - Headers have the values that real images have (algorithms, versions, sizes), not any that pass today. A stricter
   reader refuses the others, and the image doesn't reach its code any more.
 - Two fields never hold the same value, and a list has at least two items of a kind. A mix-up shows only then.

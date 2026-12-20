@@ -39,9 +39,13 @@ Read this before splitting work into commits, rewriting a branch, landing it, or
     from the last back, undoing one commit's change at a time in a scratch copy, by removing named blocks.
     `commit-plan` warns when a `"from"` version adds lines the working tree lacks, the sign of a version
     written before another change.
-- **The next step while a long one runs:** freeze the finished step as a Git tree and go on. Copy the index file,
-  then run `git add` and `git write-tree` with `GIT_INDEX_FILE` set to the copy; `git read-tree TREE` brings the
-  step back for its commit. One comparison of the last step covers those below it.
+- **The next step while a long one runs:** a check refuses sources that change under it, so draft the next step
+  in a copy of the files with a build folder of its own (`UEFITOOL_BUILDS`), and bring it over when the check is
+  done and recorded. What only the copy's build shows, such as a crash or cut texts, can come from mixed old and
+  new objects: prove it in a clean build first.
+- **Several finished steps in one tree:** freeze each as a Git tree before the next one comes in. Copy the index
+  file, then run `git add` and `git write-tree` with `GIT_INDEX_FILE` set to the copy. `git read-tree TREE`
+  brings the step back for its commit. One comparison of the last step covers those below it.
 - **Output of an intermediate commit:** compiling proves little about what a commit parses.
   `harness.py snapshot-at index [NAME...]`, after staging it, or `snapshot-at REF` builds the snapshot tool
   from those sources in a scratch build (`~/UEFITool-builds/at`, seconds when little changed) and checks it
@@ -81,6 +85,8 @@ A move changes no behavior: lint it with `--no-shape`, and prove it with a check
   continuations, `tests/CMakeLists.txt` and the tools' own), the include guard and the test suite's name. Message
   rows move to the format's `.md`, and every `.md` is searched for the moved names. `cmake --build DIR -- -k 0`
   lists every error at once.
+- Search the tests of the skills for the old file names as well, and run `harness.py selftest` at once: a
+  fixture that writes a renamed file can write one file twice.
 - Rewrap moved lines over 115 columns, and run `lint --no-shape` before the check.
 - A merged file keeps every copyright line of the code moved into it.
 - Search the moved constants' values and the helpers' bodies for twins elsewhere, and merge those in a commit of
@@ -144,6 +150,10 @@ process that `snapread.scan` has, and use a thread pool for work that runs other
    they are reviewed and meant, `land --expect 'REGEX=>REPL'` gives that comparison the rules that prove them.
 3. Move the branch with a fast-forward, when the user said so.
 
+`land` runs each step as a new process, so a script of the skill that is edited meanwhile changes what its later
+steps run. Documents may change. Without `--compare` it leaves out the comparison in UEFIFind's mode and says so:
+give it when `common/` changed. The branch isn't ready to be pushed before its commits have their final author.
+
 **What passed isn't run again:** `check` of whole sets, `ctest` and `compare` remember what they passed on
 (`passed.json` in the builds folder): the sources of their builds, and the images and baselines. The same step on
 the same ones says when it passed and ends. So a landing that stopped goes on where it was after a review, one
@@ -160,6 +170,9 @@ remote's commit alone. The same comparison proves that dropping a commit took no
 
 ## More about messages
 
-- Every claim about old behavior, and every "because", is checked against real output or left out.
-- `harness.py commit` refuses lines over 72 characters. Let a script wrap them.
-- New files need `git add -N` before `lint` and `format` see them. Name the new paths only.
+- Every claim about old behavior, and every "because", is checked against real output or left out. The same goes
+  for a sentence about what a specification says or what other firmware does.
+- A cause is proven by taking the fix out again and seeing the fault come back, in a clean build.
+- `harness.py commit` and `commit-plan` refuse lines over 72 characters. Let a script wrap them.
+- `lint`, `format` and `commit` see new files by themselves. A new source needs `harness.py build --only root`
+  before lint can judge its shape.

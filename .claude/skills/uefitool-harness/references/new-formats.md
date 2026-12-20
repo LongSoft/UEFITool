@@ -38,13 +38,24 @@ calibrated on the corpus before it is final:
 - Before designing items and info lines, count the entries of the worst image and measure the longest value.
   After the check, tally every new info line and its empty values; an empty value shows as `empty`.
 - Before writing "no image holds X", search every image at hand, not only the corpus.
+- A probe runs at every hit of its signature, so what it reads behind the header needs a bound: the next
+  signature, a limit of entries, or reading one by one up to the first wrong entry. `readArray` before any check
+  copies everything each time. Time it on a file full of the signature, at two sizes.
+- A table of record sizes that gives 0 for an unknown type refuses a record of size 0, or the walk never ends.
+- Find embedded structures by their shape, not by a list of wanted IDs: IDs read from doubtful headers fill the
+  list and push the real ones out.
+- A tag stands inside programs too. Count the finds of the normal and of the brute-force mode apart, and read
+  those that only one mode has.
+- A GUID in a table of a vendor can have big-endian numbers. Search the images for it in both byte orders: the
+  right one is the name of another item.
 
 ## What else a new format needs
 
 Each of these was forgotten once, and showed only in a check of many minutes or not at all:
 - **The brute-force search:** a format that can lie inside a file goes into `cutsRawArea` of
   `common/bruteforce.cpp`, or the search loses the file around it. Test it with the format in a file in a
-  padding file, and compare in brute-force mode.
+  padding file, and compare in brute-force mode. A type the search doesn't look into takes its finds away: look at
+  the images that lose volumes or files in that mode.
 - **The place behind the files of a volume:** a format of the raw area tables is found there as well, as an item
   of the volume. Test it.
 - **The size function** is asked at every hit. It reads headers and bounded sizes only, at the offset it is
@@ -57,7 +68,8 @@ Each of these was forgotten once, and showed only in a check of many minutes or 
   front of other data.
 - **The fuzzers' dictionary:** its signature goes into `tests/fuzz/*.dict` in the same commit. `uefitool_seeds`
   makes seeds of every item type by itself.
-- **The audit:** run `harness.py audit` on the new texts before the commit. The check runs a part of it only.
+- **The audit:** run `harness.py audit` on the new texts, after recording and before the commit, as it reads the
+  baselines. The check runs a part of it only.
 - **What is left over:** once the format is done, list the paddings with data inside and behind its items. Many
   that begin or end alike are a part of the format nobody parsed.
 - **Old tests and scripts:** when an item gets another type or text, search the tests for counts of the old one
@@ -122,5 +134,39 @@ Each of these was forgotten once, and showed only in a check of many minutes or 
 - A range nothing states is found by a search, and proven on every copy. A field that only agrees with the data
   is noted, not relied on.
 - A module that holds a sample key can be a list of keys to refuse.
+- Nothing fits? Try starts and ends a few bytes off, as a header can be left out, then a hash as the signed
+  message, then other hash functions.
+- Before the first check: an item in unpacked data (`compressed=1`) has no place in the image, so it gets
+  results in its info and no records.
 - The public half of a key is searched for with `find-bytes`, in both byte orders (`--reversed`). A private key
   file is never read: ask its owner for its public half (`openssl rsa -in KEY -pubout`).
+
+## What a check records
+
+A result in the info tells nothing to the rest of the parser. The marks of the tree, the Verification tab and
+the warnings about missing protection read the records. A snapshot shows them as `record:` lines, and the mark
+of each item as `coverage=full:valid`: covered in full by a signature, or by hashes that one protects. `partial`
+covers a part of the item, `invalid` and `not-verified` say that at least one of its checks is so, and `:hashed`
+at the end that no known signature protects the hashes.
+
+- `addIntegrity` names the bytes a hash or signature covers, with the result. `addSignatureBlock`, right behind
+  the records of its group, names the place of the hash, key or signature itself. `parsercontext.h` has both.
+- A hash without a place of its own counts as lying in its whole item. One byte of that item which nothing
+  covers makes all its ranges count as hashed only, though the table is signed. So the parser of a table records
+  the place of each entry.
+- Read the marks in the snapshot of a real image before you say that hashes count as signed: `:hashed` means
+  they don't.
+- `harness.py unrecorded` lists the results without a record. Every kind in it has a reason.
+- Hashes over other parts of the image are verified at the end of the parse: keep the item with `verifyLater`,
+  and call the check where the group numbers of the records before it stay the same, or every snapshot with a
+  record changes. Where the order of checks matters (`intel-boot-guard.md`), that order comes first.
+- What turns from "not verified" into "valid" changes items elsewhere. List them with `harness.py review WORK
+  --marks`.
+
+Cases to test of each new check, as each was wrong once:
+- a range of no bytes, a hash of zeros (not set) and an erased item: none of them is valid or invalid;
+- the limit of hashed bytes used up (`takeHashingBudget`): the answer is "not verified". A helper that returns
+  false for "differs" and for "not hashed" calls genuine data invalid;
+- a damaged key, a second signature block, and the same structure twice;
+- UEFIFind's default mode (`nonPiParsing` off), where most tables stay whole: a report of what nothing covers is
+  wrong there, and signatures double its time.

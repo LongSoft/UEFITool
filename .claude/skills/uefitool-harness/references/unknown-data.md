@@ -50,8 +50,26 @@ FFFFFFFFh, and test the finding with one copy changed on purpose. It has to fail
 - A modulus is odd and has its top bit set. Look for one at every multiple of 4 bytes, in both byte orders.
 - An ECDSA signature and its message give two possible public keys. The key that two signatures share is the right
   one.
-- The field that names the scheme can be wrong or old. What verifies counts, and the info says both.
-- Never choose a layout because its hash verifies: name the layout first, then say whether the hash is valid.
+- The field that names the scheme can be wrong or old. Find out on real images what verifies, and give the
+  parser that as its rule. The info says both.
+- The parser never chooses a layout because its hash verifies: it names the layout first, then says whether the
+  hash is valid. A search by hashing, as below, only finds a candidate for the rule. The rule is proven by a
+  field that states the range, or by every image that has the structure.
+
+## What protects a range
+
+- Hash every range that nothing covers (volumes, regions, the room between them) with SHA-1, SHA-256, SHA-384,
+  SHA-512 and SM3, and search the image and all unpacked data for the digests. The place of a hit is the table.
+  The search has to find a hash you know already, or it proves nothing.
+- For the range of a stored hash, hash from every item boundary to every other one, with the table in front and
+  with single fields blanked. Then tally the rule over all images.
+- Compare an unexplained hash with the hash of no data first (SHA-256: `e3b0c442...`).
+- A hash can be that of an earlier state. Try the same range of other versions of the image before you call it
+  wrong.
+- A budget of hashed bytes that a search shares with its checks turns into false "not found" results.
+- Key or signature? Look at the block over all images: a modulus is always odd and has its top bit set.
+- Before the parser says "not verified" for a reason, such as encrypted data, try the check without the
+  exception and tally: the reason is often wrong.
 
 ## Compression
 
@@ -69,11 +87,15 @@ FFFFFFFFh, and test the finding with one copy changed on purpose. It has to fail
   a constant, in both byte orders.
 - For an unknown packing, an unpacked release of another version is the plaintext, and the firmware's own decoder
   gives the rules.
+- A comparison with another parser over all images finds the files that nobody looked into.
 - EDK2's build tools explain the records a build adds.
 
 ## Before it goes into the parser
 
 - Walk the whole structure before you name it by its first part.
+- Count again on today's images before planning from an old note: they were added, replaced and unpacked since.
+- Measure each rule of a specification over all images, with a small program linked against the parser's
+  library, so packed data counts too. The numbers say whether the parser or the images are wrong.
 - Count the finding over all images, with one value in it that has to be plausible. Try the survey on an image with
   a known answer first, and print how many images it could read: one that finds nothing at all has a fault.
 - Say what isn't known. A field without a proven meaning is shown with its value and no explanation.

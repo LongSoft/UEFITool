@@ -15,12 +15,13 @@ rules for the code; this page has the way a change goes, and the references have
 |---|---|
 | write parser code | `references/code.md` |
 | teach the parser a new format, probe or item type | `references/new-formats.md` |
+| add a check of a hash or signature, or read a `coverage=` mark | `references/new-formats.md`, What a check records |
 | try to find out what unknown data is | `references/unknown-data.md` |
 | review differences or ask the baselines something | `references/reviewing.md` |
 | touch the brute-force search | `references/brute-force.md` |
 | change the GUI | `references/gui.md` |
 | make an image for a rare branch or a worst case | `references/crafted-images.md` |
-| split, rewrite or land commits, or change a script of a skill | `references/commits.md` |
+| name a cause in a message, split, rewrite or land commits, or change a script of a skill | `references/commits.md` |
 | time a change, or read a lint, audit or crash report you don't know | `references/audits.md` |
 | set up the corpus or the builds | `references/setup.md` |
 | touch `pspParse*`, `parseAMDImage` or the AMD fuzz target | `references/amd-psp.md` |
@@ -33,8 +34,9 @@ The formats in `common/formats/` have a document of their own next to the code: 
 ## Ground rules
 
 - **One tool:** every step is a command of `scripts/harness.py`, run with `python3 -I`. `--help` lists them all.
-- **No shell loops:** write anything longer than one command as a Python script. zsh doesn't split `$LIST` into
-  words, and a glob without a match ends the whole line.
+- **No shell loops:** write anything longer than one command as a Python script that stops at the first failure.
+  zsh doesn't split `$LIST` into words, a glob without a match ends the whole line, a chain with `;` goes on
+  after a failed step, and `| tail` hides its exit code.
 - **The corpus is private:** `~/UEFITool-corpus` (`UEFITOOL_CORPUS`) holds vendor binaries. Nothing of it is
   uploaded, committed or named in the repository. Never print serial numbers, MAC addresses or product keys
   found in it.
@@ -43,7 +45,8 @@ The formats in `common/formats/` have a document of their own next to the code: 
 - **Builds** are in `~/UEFITool-builds` (`UEFITOOL_BUILDS`). Each one knows which sources it was made from, and the
   steps that judge its output refuse one of other sources. Build again instead of passing `--as-built`.
 - **Long steps:** a whole check takes minutes. Start it through the agent's background mode and wait for its
-  notice. Don't change sources while a build reads them.
+  notice. Don't change sources while a build or a check reads them: draft the next step in a copy
+  (`references/commits.md`).
 - **Specifications:** uefi.org and several vendors refuse scripts. Ask the user for the PDF or the passage
   instead of guessing from memory.
 
@@ -67,11 +70,21 @@ Any violation is a parser bug, never a baseline to record. Fix the parser.
 2. **Write the test first,** and see it fail for the reason you mean. Then change the code, and run `harness.py
    unit` (seconds; `unit -- -tc='NAME*'` picks tests). Expected values come from a known answer, never from the
    function being tested.
+   - A test that touches strings runs with both string types: `unit --only plain,qt`. Those of the text search are
+     in the Qt builds only.
+   - Then break the new code: `harness.py mutate FILE 'OLD=>NEW'...`. Each variant no test notices is a missing
+     test, or a condition that isn't needed.
+   - Last, `harness.py format` and `harness.py lint`. A test or a line changed after step 4 makes the long check
+     run again.
 3. **Try it on real images:** `check --names IMAGE...` or `check --holds 'REGEX'` (by a line of their baselines)
-   for the images the change is about, `check --quick` for a small set that shows everything the corpus does. A
+   for the images the change is about, `check --quick` for a small set with every branch and kind of item. A
    fix found on the way starts this step again.
+   - Count apart from the parser what the change should show, with a script, `query` or `reach`, before the long
+     check: its result is compared with that number, image by image.
 4. **Check everything:** `harness.py build && harness.py check`. It lists the changed images and the new ones
-   without a baseline. It ends with 0 also when images changed, unless you give `--strict`: read its lines.
+   without a baseline. It ends with 0 also when images changed, unless you give `--strict`: read its lines. It
+   names labels and info lines that break the rules as well, so leave out no line but the `changed:` ones. The
+   folders of a check that still runs hold a part of the images: take no number from them.
 5. **Review every change:** `harness.py changes ~/UEFITool-builds/check-work/<set>-<backend>`.
    - An image that lost a volume or file is a regression, unless you can say why the old tree was wrong.
    - Prove the rest with rules: `--expect 'REGEX=>REPLACEMENT'` for rewritten text, `--added` and `--removed`
@@ -83,17 +96,19 @@ Any violation is a parser bug, never a baseline to record. Fix the parser.
 6. **Record what you meant:** `harness.py record --from-check`, which takes every set and backend the last check
    changed images in.
 7. **Run the suites:** `harness.py ctest`.
-8. **Lint:** `harness.py format`, then `harness.py lint`, which must report nothing.
-9. **Commit,** only when the user asks: `harness.py commit MESSAGE`. It checks format and lint, builds and runs
-   the unit tests first, and commits nothing when one of them fails.
+8. **Lint again** when anything changed since step 2: it must report nothing. A source it makes you change goes
+   back to step 4.
+9. **Commit,** only when the user asks: `harness.py commit MESSAGE`. It checks format and lint, builds every test
+   build and the GUI, and runs the unit tests first, and commits nothing when one of them fails.
 
 For a commit that only moves code, `harness.py compare REF` compares what the parser at REF and the new one
 print, in UEFIFind's mode too, which no baseline holds. Nothing may differ. Run it before the commit, not after
 it. It ends with 1 when images changed, and takes the corpus alone: run it again with `--set crafted` and `--set
 fuzzregress`.
 
-Break the new code before you call it tested: `harness.py mutate FILE 'OLD=>NEW'...`. Before a branch lands,
-`harness.py land --base REF` runs every step there is, so don't put a landing together by hand.
+Before a branch lands, read its whole range of commits once more, as a reviewer who asks what the author assumed
+in the code and in the tests alike: no suite shows that. Then `harness.py land --base REF` runs every step there
+is, so don't put a landing together by hand.
 
 ## What the user decides
 

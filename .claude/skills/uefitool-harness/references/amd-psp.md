@@ -4,6 +4,10 @@ The parsers and structures are in `common/formats/amd/`: the embedded firmware s
 directories in `amd_psp_directory`, the files in `amd_psp_file`, and the ROMs, banks and address helpers in
 `amd_image`. Its `README.md` says how they belong together.
 
+The signatures of keys and files, and what encrypted files have of them, are in `amd_psp_signature.md`. The copies
+of a directory name the same files: a pass over the directories meets such a file more than once, and has to add
+its result once.
+
 ## Finding ROMs
 
 - **Signature:** the embedded firmware structure (EFS, or FET) is `AA55AA55`. Most builders leave four `00` or

@@ -27,7 +27,7 @@ Read this to set the harness up, when a build is missing, or before adding a bui
   scratchpad builds are lost.
   - CMake builds use Ninja when it is on PATH, and find Qt 6 the usual way (`CMAKE_PREFIX_PATH` or PATH).
   - With libc++ (macOS), the test builds run it in extensive hardening mode, and with Apple clang they compile
-    the C decompressors and hashes with `-fbounds-safety`. Both trap on a bad access (see Triage).
+    the C decompressors and hashes with `-fbounds-safety`. Both trap on a bad access (Triage in `audits.md`).
   - `qt5` is the Qt test build against Qt 5: the first Qt 5 qmake among `UEFITOOL_QMAKE5`, `qmake-qt5` and
     `qmake` on PATH, and Homebrew's `qt@5`. Its CTest checks the same `qt` baselines, so Qt 5 and Qt 6 must
     parse alike; the Windows release is built with Qt 5.
@@ -37,11 +37,14 @@ Read this to set the harness up, when a build is missing, or before adding a bui
   - `lebytes` is the plain test build with `-DU_LITTLE_ENDIAN_AS_BYTES`: the `LE_` integers of image structures
     are the classes a big-endian host has. Its suites check the `nonqt` baselines on every set, so a field read
     as the host's own integer, or a class where a plain integer is needed, fails here and not only on a
-    big-endian host. `commit` and `land` build it and run its suites.
+    big-endian host. `commit` runs its unit tests, and `land` its suites.
   - `gui-qt5` builds the GUI with qmake and Qt 5, the way the Windows release is built. To try a qmake build
     in the repository root without littering the checkout, copy the tracked files into a scratch folder
     (`git ls-files -z | rsync -a --from0 --files-from=- . SCRATCH`) and run qmake there; `CONFIG-=app_bundle`
     gives the Linux output on macOS.
+  - On Windows, the same qmake build needs a Qt 5 made with that compiler. One that was unpacked instead of
+    installed still holds the paths of the machine it was built on: write a `qt.conf` next to its `qmake`, and
+    replace the paths in its `.pri` and `.prl` files.
   - `root` builds the GUI and tools from the repo root with Qt 6, and `meson` the tools with Meson. An update
     of the macOS SDK breaks the meson and gui-qt5 builds at their next configure: run `meson setup --wipe` in
     the meson folder, and delete the gui-qt5 folder.

@@ -6,7 +6,28 @@ Read this before changing `UEFITool/`.
   agent's sandbox blocks `open` and gives the binary no window server, so run it outside the sandbox. Don't
   pipe its output into `head`: SIGPIPE ends the app.
 - **Show it before committing** a GUI task, and let the user try it.
+- **Look at it yourself first:** `harness.py build --only root`, then `harness.py gui-probe IMAGE...`. It opens the
+  images in the window without a screen, the first as one of the command line, and prints the tabs, the gray docks,
+  cut ("too narrow") and empty columns and shared shortcuts.
+  - `--do ACTION` triggers an action by its object name (`actionHashes`), with a picture of the dialog it opens.
+    `--menus` lists the entries of the Item menu and of the right-click menu for an item of each type: compare the
+    output before and after a change of the menus.
+  - It saves pictures. Look at each one, as empty boxes and cut texts in lists show only there.
+  - Open an image, another one, and the first again: much of the window is made once and filled many times.
+  - `--keep-settings` starts with the settings of the last run, such as a layout an older version saved. Without it
+    the window is the one of a new user, which nobody with saved settings ever sees.
+  - For a question it doesn't ask, change `scripts/gui_probe.cpp`. It is linked from the objects of the root build.
+    A copy of the sources with a build folder of its own can mix old and new objects, whose crashes and cut texts
+    are no faults of the program: prove such a fault in a clean
+    build (`harness.py build --only root --clean`) before you fix it.
 - **Checklist:**
+  - The Parser tab is in front after an image is opened, whatever the others hold. Only an action the user started,
+    such as a search, brings its own tab to the front.
+  - One kind of content per tab: a table and a text don't share one. A tab without content is gray, not hidden.
+  - No column that is empty for a whole image. Count over the baselines how often a column or an entry has
+    something to show before you add it or take it out.
+  - Code that goes to an item calls `selectItem`: `selectionModel()->select()` leaves the current item as it was,
+    and the actions work on that one. Compare what an action gives with the item that is highlighted.
   - Something run on the opened image is an Action menu item with a separator and a free hotkey, not a View
     toggle or a setting.
   - Results go in a table with the tree's columns and where each item was found, never as lines of prose,
@@ -26,23 +47,33 @@ Read this before changing `UEFITool/`.
     `setStretchLastSection(false)` and back after sizing.
   - Header-click sorting with a row that stays first: a `QTableWidgetItem` subclass whose `operator<` reads
     the header's sort order, as Qt sorts descending by swapping the operands.
-  - Offscreen probing settles such questions in minutes: `QT_QPA_PLATFORM=offscreen` (also for `harness.py
-    gui`) with a timeout, a temporary probe block driven by `QTimer::singleShot` steps, and a clean copy of the
-    file kept outside the tree to restore. A `QTreeView` on a `TreeModel`, linked against the qt build's
-    `libuefitool_common.a` with `-DQT_CORE_LIB`, checks selection; that library has no `QT_GUI_LIB`, so ask
-    `model.coverage()` for what hashes cover.
+  - Characters are wider on the offscreen platform than on a desktop. A column that `gui-probe` calls cut is cut
+    everywhere, as it compares widths and texts in one font. Widths given in pixels are judged on the real
+    platform, with `Qt::WA_DontShowOnScreen`, so that no window opens in front of the user.
+  - A `QTreeView` on a `TreeModel`, linked against the qt build's `libuefitool_common.a` with `-DQT_CORE_LIB`,
+    checks selection; that library has no `QT_GUI_LIB`, so ask `model.coverage()` for what hashes cover.
+  - A change of `uefitool.ui` or a new source needs `harness.py build --only root` before `lint`, which reports
+    members that don't exist otherwise.
+  - The tests of the text search (`UEFITool/ffsfinder.*`) are in the Qt builds: `harness.py unit --only qt`.
+
+## Icons and screenshots
+
+- A picture comes with its original (SVG), and the files of the program are drawn from that one. Look at an icon at
+  16 pixels on a light, a dark and a selected row before you build anything.
+- A macOS screenshot holds the display's color profile and a comment with metadata. Keep the pixels and drop every
+  chunk but IHDR, IDAT and IEND: a conversion of the colors shifts them.
 
 ## Actions
 
 - **GUI actions:** exports use a save dialog per item (`QFileDialog::getSaveFileName`), not a folder picker. A
   new action is disabled in `UEFITool::init()`, which runs before every parse, and enabled only when there is
   something to act on. Menu texts built from data double their ampersands. A shortcut joins the family of its
-  group (Ctrl+Shift for the variants of an action); lint reports shared access keys and shortcuts. See GUI
-  changes for the rest.
+  group (Ctrl+Shift for the variants of an action); lint reports shared access keys and shortcuts.
 
 ## More rules
 
 - A menu entry ends in "..." only if it opens a window.
-- A shortcut must not be one of the system's. Both menus that show an action come from one list.
+- A shortcut must not be one of the system's, such as Ctrl+H, which hides a program on macOS. Both menus that show
+  an action come from one list.
 - What an action computes is a function in `common/` with a test. The window only shows it.
 - An open window keeps the build it was started from: start it again after a build.

@@ -23,7 +23,8 @@ them.
 - **Byte order:** a modulus shows its own: it is odd, and its top bit is set, but for the rare key that is a few
   bits shorter than its field.
 - **A signature check** refuses a wrong byte anywhere in the padding: one that skips some accepts forgeries. Test
-  each byte. The scheme follows from a version or an algorithm field, and is never found out by trying.
+  each byte. The scheme follows from a version or an algorithm field, or from a rule of the format where that field
+  is wrong. The parser never tries one scheme after the other.
 - **RSA costs time,** so an item has a limit of signatures that are verified. Time the worst image that the
   limits allow.
 - **The second boot block** of a top swap has a FIT of its own, whose pointer lies 40h below the end of that block.
@@ -38,8 +39,8 @@ them.
 ## Protected ranges
 
 - **Two paths:** `performSecondPass` returns early for images whose IBB is a loader in a BPDT (Apollo Lake, Gemini
-  Lake) and never gets to `checkProtectedRanges`. The checks that don't need the last VTF are called there once
-  more, so add a new one at both places.
+  Lake) and never gets to `checkProtectedRanges`. Checks that don't need the last VTF go into `verifyVendorTables`
+  (`protectedranges.cpp`), which both ways call.
 - **The address mapping** comes from the last VTF, so a test of ranges needs a volume that ends at 4 GB.
 - **Order:** ranges of a vendor that hold the whole BIOS are marked before the Boot Guard ones, or they hide them.
 - **A second attempt** at a check, with another mapping, may only confirm. In an image that was cut, its mismatch

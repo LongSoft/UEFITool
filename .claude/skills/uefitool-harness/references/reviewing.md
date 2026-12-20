@@ -6,8 +6,8 @@ Read this before the first review of a change, and whenever a difference needs a
 
 1. **Build:** `harness.py build`. The first run configures plain, Qt 6 and sanitizer builds. Every build
    turns on `-Wall -Wextra` and is kept free of warnings, so `build` fails on a warning as on an error. It only
-   sees what it compiles: `build --only all --clean` compiles all nine builds again, to see every warning.
-2. **Change the code.** Mind the constraints below, then run `harness.py format` to lay out the lines you
+   sees what it compiles: `build --only all --clean` compiles every build again, to see every warning.
+2. **Change the code** by the rules of `code.md`, then run `harness.py format` to lay out the lines you
    changed, instead of wrapping and aligning them by hand.
    - Make an edit across several places from a script that reads the files from disk and checks every anchor
      before writing any: an edit that stops halfway leaves a header changed and its source not. Anchor a block
@@ -81,8 +81,9 @@ Read this before the first review of a change, and whenever a difference needs a
    - **A preparatory commit** that should change nothing is proven inside the next commit's check, by a tally of
      what that commit adds.
    - **Recipes.** The lines of a snapshot have fixed shapes:
-     - an item is `[path] Type / Subtype | name | text`, its info lines are `  | Label: value` (never anchor a
-       rule with `^\|`), and a message is `[path] level CODE: text`, with `[-]` when it names no item;
+     - an item is `[path] Type / Subtype | name | text`, with its base and marks on the next line; its info lines
+       are `  | Label: value` (never anchor a rule with `^\|`), and a message is `[path] level CODE: text`, with
+       `[-]` when it names no item;
      - a snapshot's sections are `## tree`, `## messages`, `## brute force` (in that mode), `## security`,
        `## addresses` and `## result`, so a script that stops at the first `## ` reads nothing.
 
@@ -94,11 +95,12 @@ Read this before the first review of a change, and whenever a difference needs a
      - renumbered integrity groups: `--expect 'group=[0-9]+=>group=N'`;
      - a batch of kinds of change: one `changes` call with all their rules.
 
-   After a probe change, look at the changes of `coverage=` too: a probe that takes bytes over moves what the
-   ranges of other checks cover. To see what the old code made of an image, such as a crafted one for
-   the fix, use `snapshot-at` (see Commits). For a change to names, types or texts the GUI shows, open an example
-   image in the root build's GUI (`harness.py gui IMAGE`, see GUI changes) and let the user look before you
-   finish: names that read well in a diff can still mislead in the tree.
+   After a change of a probe or a check, run `harness.py review WORK --marks`: it counts the items with another
+   `coverage=` by kind, old and new mark. A probe that takes bytes over moves what the ranges of other checks
+   cover, and hundreds of items can turn invalid without one message. To see what the old code made of an image,
+   such as a crafted one for the fix, use `snapshot-at` (`commits.md`). For a change to names, types or texts the
+   GUI shows, open an example image in the root build's GUI (`harness.py gui IMAGE`, `gui.md`) and let
+   the user look before you finish: names that read well in a diff can still mislead in the tree.
 5. **Record intended changes:** `harness.py record --from-check` takes the snapshots of the last check for every
    set and backend it changed or has new images in, so nothing is parsed again. `record --set SET --backends B
    --from-work <work dir>` records one of them alone.
@@ -110,7 +112,7 @@ Read this before the first review of a change, and whenever a difference needs a
      others can't.
    - Record new crafted images first, or their suites fail for want of a baseline.
    - ASan uses `detect_leaks=0`, because LeakSanitizer doesn't run on macOS arm64.
-7. **Commit,** only when the user asks. See Commits.
+7. **Commit,** only when the user asks, by `commits.md`.
 
 **Alternatives:** when a fix can go more than one way, prototype one at a time: save each as a patch, measure
 it alone against the same base with `check` and `changes`, undo it, and bring the numbers to the user.
@@ -163,8 +165,20 @@ parse the snapshot format again (`scripts/snapread.py` reads it, with items in c
 
 ## Judging a difference
 
-- **Invalid on a genuine image** is our mistake until proven otherwise. The same wrong checksum in unrelated images
-  means a wrong rule.
+- **Invalid on a genuine image** is our mistake until proven otherwise. The same wrong checksum in unrelated
+  images means a wrong rule. Count the valid ones of the same layout in other images, then try other choices of
+  the covered data. Only then is it the image, and one such image gets a note, not a rule.
+- **A message in many good images:** group the hits by the file or item that holds the bytes. Most come from one
+  or two kinds, and those are data the parser misreads.
+- **New records** are tallied by the type and name of the item they land on, not only by result: two valid
+  hashes on the wrong items look fine in a total.
+- **A comparison with a script of yours** goes item by item, by image and base. Totals that nearly agree can
+  hide two gaps.
+- **Protected or not** is counted with the parser's own marks, not with the records: a signature over a few
+  bytes makes no volume protected.
+- **Bytes that move** between neighbouring items, as a partition that ends earlier, are proven by the union of
+  their bytes per image.
+- **New lines in front of a statement** can cut it off from its comment. Read the diff for that.
 - **A file of invalid size:** look at the file in front of it.
 - **A mismatch that moves** with the item means a wrong base.
 - **A fix that hands data to another parser** can show a bug of that parser. Fix that one in its own commit, first.
@@ -185,6 +199,9 @@ parse the snapshot format again (`scripts/snapread.py` reads it, with items in c
   `fixed=` per new item type: a type that comes out both fixed and movable needs a reason. A field masked in a
   proof comes with a tally of that field.
 - **A proof or survey script** is tried on a case with a known answer first, and fails when it compared nothing.
+  - It reads the list of its images after what writes the list has ended.
+  - After a change of the snapshot's format, every image differs from what an older parser prints. Take the new
+    fields out of both sides before you compare.
   A loop with fallbacks reports which one decided, and a surprising tally is checked on one image by hand.
   - Write progress to a file, never through `tail`, which shows nothing until the end.
   - A process pool needs a `__main__` guard, and `python3 -I` doesn't find modules next to the script
@@ -201,6 +218,7 @@ as macOS's `zcat` doesn't take them.
 UEFIFind parses UEFI PI and what leads to it (the context's `nonPiParsing` off), and everything with `deep`.
 - A new parser of raw areas decides whether it runs in that mode. Gate it by narrowing what the search looks for,
   never by returning early from a shared function, and check every caller of `parseRawArea` that parses a part.
-- Parsers dispatched after the `nonPiParsing` check don't run in that mode.
+- Parsers dispatched after the `nonPiParsing` check don't run in that mode. Checks at the end of the parse do: ask
+  of each new one whether it makes sense while most tables stay whole.
 - `harness.py cli` pins the mode's results: run it. `compare HEAD --modes find` shows what the mode lost or
   gained: tally the item types removed and added per image, and name each kind in the commit message.

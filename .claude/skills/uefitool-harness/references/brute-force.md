@@ -29,6 +29,10 @@ below them. Its detectors run at every offset of every leaf.
   --superset` must leave nothing missing (items marked for removal count as kept), and
   `kinds` and `parents` show what was found where. A "lost" file with a random GUID inside a new item's body
   is a false find that went away.
+- **What a find lacks:** an item found may be shorter than its structure says, as it ends where the leaf or the
+  next find does. A hash over the whole structure is "not verified" then. Tally new results of each mode apart.
+- **Files** are taken only with a valid header and valid data. A test of other file states needs another way to
+  the file parser.
 - **Executables in sections:** a change to the normal parse that shows an executable in a section changes
   `startsWithOwnImage` and `isExecutable` with it; check it with `compare HEAD --modes brute`. Unit tests of the
   search need a whole PE image (`peWithSection`).

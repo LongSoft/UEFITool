@@ -50,6 +50,8 @@ Read this before writing parser code. `AGENTS.md` has the rules themselves.
     `-DU_LITTLE_ENDIAN_AS_BYTES` builds the classes on any host to show it (`harness.py build --only lebytes`).
   - An integer whose own bytes are used, as a signature to search for, data to hash or text to show, is an
     `LE_` variable: `const LE_UINT32 signature = ...`, then the cast of its address.
+  - `memcpy` from image bytes into a plain integer is right on a little-endian host only, and tests do it as
+    easily as parsers. No suite on such a host shows it, `lebytes` neither; lint's host-copy rule does.
 - **Casts:** pointer casts are `reinterpret_cast`, or `static_cast` for void pointers, downcasts and conversion
   operators (`toLocal8Bit()`); integer casts stay C-style. Keep `const`.
 - **Work per entry:** a check repeated for every table entry over data the entries share costs entries times
@@ -57,6 +59,8 @@ Read this before writing parser code. `AGENTS.md` has the rules themselves.
   the worst case the size limits allow.
   - A copy per candidate is the same cost: a `mid()` of a whole ROM before a probe that reads a few fields.
     Read the fields in place first (`amdEfsMayPointToDirectory` reads an AMD structure's directory pointers).
+  - A question asked for every item, such as which ranges don't cover it, gets its answer sorted once and searched
+    with a binary search.
   - A worst case satisfies every check the scan makes before its per-candidate work, the normal parser's own
     preconditions included; time it on the base branch too, to tell an old cost from a new one.
 - **Patterns:** `makePattern` only resizes its output vectors and ORs mask bits into them, so give it empty
@@ -111,6 +115,8 @@ Read this before writing parser code. `AGENTS.md` has the rules themselves.
   precondition first. If it passes at once, it tests what was there already.
 - **Take each new guard out once** and see its test fail: `harness.py mutate FILE 'OLD=>NEW'`. A test that
   something does NOT appear passes silently after a rename, so it needs this most.
+  - A guard whose loss no test can show is first a question: can the case happen at all? If not, take it out.
+  - While `mutate` runs, the working tree holds broken code: copy from a commit, not from the files.
 - **Expected values** of hashes, checksums and codecs come from other software (Python's `hashlib` has SM3, too).
 - **Values** look like those of real images: two fields never get the same value, and a derived one differs from
   what it is derived from. Name a made-up value as made up.
@@ -140,7 +146,9 @@ Read this before writing parser code. `AGENTS.md` has the rules themselves.
   the global. A test that loads the GUID or the key database empties it again (`initGuidDatabase("")`): the other
   tests run without one.
 - **doctest:** `-tc` splits its argument at commas. "THREW exception" with no failed assertion means a helper
-threw.
+  threw. A test case with subcases runs once for each of them and never without one, so what happens outside of
+  all needs a subcase too.
+- **Letters of two bytes** are one character of a `QString` and two of ours. Test names and texts with one.
 - **Signatures:** EDK2's published test keys come first; `pkcs7SignatureHolding` makes a signature to break for the
   invalid case, and a signer name of the same length put in its place tests rules on names. The vectors of a new
   check come from a dump of what the parser hashes and a script that computes it apart from the parser, which is a
@@ -152,6 +160,9 @@ threw.
 - `ByteReader` keeps a reference to its data: it can't be made from a temporary.
 - `getPaddingType` takes an empty array for data. Ask `isEmpty()` first.
 - `findByBase` gives the deepest item with the first byte. For a field, go up until the item holds all of it.
+  Where an item has to begin there, compare its `base` with the address, or a result lands on another item.
+- An item that holds packed data is itself in the image, its children aren't: ask `compressed(parent)` before
+  anything of them is taken for a place in the image. A search for an item by its hash skips them as well.
 - A lookup of an ancestor, or of its records, for every item costs as much as a copy for every item.
 - A hit with a count in it, such as a signature with a number of entries, is bounded twice: hits and entries.
 - Checks that hash data named by a table go through `takeHashingBudget`.

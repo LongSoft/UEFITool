@@ -34,7 +34,8 @@ Read this when lint or an audit reports something you don't know, when a tool cr
   entries", "Region ID", "Platform_ID". `audit` fails on any other label in the baselines, `check` on one that its
   brute-force runs show for the first time, and `lint` on one in an added line of `common/`. A name with a
   spelling of its own, such as GbE, goes into `LABEL_NAMES` of `info_audit.py`, a new acronym into `ACRONYMS`.
-  The FIT and Security tabs follow the same rule: "KM SVN", not the specification's KmSvn.
+  The FIT and Security tabs follow the same rule: "KM SVN", not the specification's KmSvn. A label has no
+  contraction and no comma, as the text behind a comma reads as a second label.
 - **Length of info lines:** at most 60 characters. `ItemInfo` breaks lists, flags, results and phrases by itself;
   details go on lines of their own below, indented by two spaces. `audit` fails on a longer line in the baselines,
   and `check` on one that its brute-force runs show for the first time. A hash or key alone on its line and hex
@@ -58,6 +59,21 @@ Read this when lint or an audit reports something you don't know, when a tool cr
   - UEFIFind searches an item's children rather than its uncompressed data, so it misses a match that crosses
     two sections in decompressed data; UEFIExtract `-p` finds it. This difference is known.
 
+## Warnings about what is missing
+
+A warning that nothing protects something is wrong as soon as one check is unknown to the parser:
+- **Wording:** "no known signature covers", never "no signature covers".
+- **Who could cover it?** Search all unpacked data for hashes of the range, and look at the unknown files next
+  to the table, before the warning lands.
+- **Tally it by what it names** (`harness.py tally WORK 'REGEX'` before recording), with the names of
+  `guids.csv`: that shows at once whether the hits are of the right kind. Look at each group of hits. One of
+  them can be a fault of older code, such as a parser that records no places for its hashes.
+- **Compare it** with an independent count over the baselines, image by image. Unit tests pass while an
+  exception is missing that only real images have, such as files of default variables.
+
+**A rewording:** search all tests for each phrase of the new text first. A test that counts messages by a part
+of their text also counts another message that now has the same words.
+
 ## Triage
 
 - **"crashed (signal 5)"** in `check` or a suite is a trap, not a signal from the parser: a failed libc++
@@ -67,6 +83,8 @@ Read this when lint or an audit reports something you don't know, when a tool cr
   - Bounds: build the C file with `-fbounds-safety -O0` and a driver without the flag; lldb then stops with
     "Bounds check failed: ..." at the line.
 - Fuzzer findings become regression images through the `uefitool-fuzzing` skill.
+- **A fault of a big-endian host only:** put `__builtin_bswap32` behind the suspected read. It fails on this
+  host with the same counts then.
 
 ## Timing
 
