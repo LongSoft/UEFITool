@@ -196,7 +196,7 @@ static std::string referencePurposeName(const UINT8 purpose)
     return o.str();
 }
 
-std::string integrityMechanismName(const UINT8 mechanism)
+static std::string integrityMechanismName(const UINT8 mechanism)
 {
     switch (mechanism) {
         case IntegrityMechanisms::BootGuardIbb:         return "boot-guard-ibb";
@@ -268,7 +268,7 @@ static std::string coverageName(const UINT8 coverage)
     return o.str();
 }
 
-std::string integrityResultName(const UINT8 result)
+static std::string integrityResultName(const UINT8 result)
 {
     switch (result) {
         case IntegrityResults::Valid:       return "valid";
@@ -513,7 +513,7 @@ static void itemHead(std::ostream & out, const TreeModel & model, const UModelIn
     out << '\n';
 }
 
-static void dumpItem(std::ostream & out, const TreeModel & model, const UModelIndex & index)
+void dumpItem(std::ostream & out, const TreeModel & model, const UModelIndex & index)
 {
     const TreeItem* item = static_cast<const TreeItem*>(index.internalPointer());
     itemHead(out, model, index);
@@ -554,12 +554,16 @@ static void dumpItem(std::ostream & out, const TreeModel & model, const UModelIn
     for (size_t i = 0; i < records.size(); i++)
         out << "  record: " << recordText(model, index, records[i]) << '\n';
     lines(out, "  | ", str(model.info(index)));
-
-    for (int i = 0; i < model.rowCount(index); i++)
-        dumpItem(out, model, model.index(i, 0, index));
 }
 
-static std::string messageLine(const Message & message)
+static void dumpTree(std::ostream & out, const TreeModel & model, const UModelIndex & index)
+{
+    dumpItem(out, model, index);
+    for (int i = 0; i < model.rowCount(index); i++)
+        dumpTree(out, model, model.index(i, 0, index));
+}
+
+std::string messageLine(const Message & message)
 {
     return '['
         + path(message.index)
@@ -576,7 +580,7 @@ static void dump(std::ostream & out, const TreeModel & model, const FfsParser & 
 {
     out << "# uefitool_snapshot v1\n# size " << hex(size) << "\n## tree\n";
     for (int i = 0; i < model.rowCount(); i++)
-        dumpItem(out, model, model.index(i, 0));
+        dumpTree(out, model, model.index(i, 0));
 
     out << "## messages\n";
     const std::vector<Message> messages = parser.getMessages();

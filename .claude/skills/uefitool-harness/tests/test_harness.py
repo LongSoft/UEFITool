@@ -482,7 +482,8 @@ class ExplainedLogs(unittest.TestCase):
                 open(args[args.index('-o') + 1], 'w').write(
                     '# v1\\n## tree\\n[0] Image\\n## result\\nparse=0 (Success)\\n')
                 if '--replace-log' in args:
-                    sections = ['replaced', 'build', 'changed', 'effects', 'hashes', 'back', 'parsed', 'own']
+                    sections = ['replaced', 'build', 'changed', 'effects', 'items', 'wrong tails', 'back',
+                                'parsed', 'own']
                     lines = {'build': line, 'parsed': 'parse=0\\n'}
                     open(args[args.index('--replace-log') + 1], 'w').write('# v1\\n' + ''.join(
                         '## %s\\n%s' % (s, lines.get(s, '')) for s in sections) + '## result\\ndone\\n')

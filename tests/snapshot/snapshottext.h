@@ -15,11 +15,13 @@
 #ifndef SNAPSHOTTEXT_H
 #define SNAPSHOTTEXT_H
 
+#include <ostream>
 #include <string>
 
 #include "../../common/basetypes.h"
 #include "../../common/ffsbuilder.h"
 #include "../../common/ffsparser.h"
+#include "../../common/messages.h"
 #include "../../common/treemodel.h"
 #include "../../common/ubytearray.h"
 #include "../../common/ustring.h"
@@ -32,9 +34,9 @@ std::string hex(UINT64 v);
 // Rows from the top, e.g. 0.3.1; "-" for an invalid index
 std::string path(const UModelIndex & index);
 
-// A mechanism or result the printer doesn't know prints as its number, so a new one shows in the snapshots
-std::string integrityMechanismName(const UINT8 mechanism);
-std::string integrityResultName(const UINT8 result);
+// All lines a snapshot has about an item, without the items in it, and the one about a message
+void dumpItem(std::ostream & out, const TreeModel & model, const UModelIndex & index);
+std::string messageLine(const Message & message);
 
 // A line of a build log, with the items it names as its reason
 std::string buildLogLine(const BuildLogEntry & entry);

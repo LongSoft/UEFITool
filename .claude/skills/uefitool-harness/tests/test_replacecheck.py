@@ -6,8 +6,8 @@ import unittest
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', 'scripts'))
 import replacecheck  # noqa: E402
 
-# A file summed over a CRC32 section, which holds the raw section that is replaced, and a file beside it. Sizes:
-# the sections have 1Ch and 4h bytes of header, the files 18h
+# A file summed over a CRC32 section, which holds the raw section that is replaced, and a file beside it with a
+# section of the same kind. Sizes: the sections have 1Ch and 4h bytes of header, the files 18h
 ITEMS = (
     ('0', 'Image / UEFI', 0, 0, 0x200, (), ()),
     ('0.0', 'Volume / FFSv2', 0, 0x48, 0x1B8, ('Checksum: 1111h, valid',), ()),
@@ -16,17 +16,19 @@ ITEMS = (
     ('0.0.0.0', 'Section / GUID defined', 0x60, 0x1C, 0xC, ('Checksum: 44444444h, valid',), ()),
     ('0.0.0.0.0', 'Section / Raw', 0x7C, 4, 8, (), ()),
     ('0.0.1', 'File / Raw', 0x88, 0x18, 8, ('Header checksum: 55h, valid', 'Data checksum: AAh, valid'), ()),
+    ('0.0.1.0', 'Section / Raw', 0xA0, 4, 4, (), ()),
 )
 REPLACED = ['[0.0.0.0.0] byte at 87h']
 BUILD = ['[0.0.0.0.0] Body replaced',
          '[0.0.0.0] Section checksum: 99999999h, was 44444444h, as [0.0.0.0.0] changed',
          '[0.0.0] File data checksum: 77h, was 33h, as [0.0.0.0.0] changed']
 CHANGED = ['59h+1h', '78h+4h', '87h+1h']
-DEFAULT = dict(replaced=REPLACED, build=BUILD, changed=CHANGED, effects=[], hashes=[],
-               back=['[0.0.0.0.0] put back'], parsed=['parse=0'], own=['[0.0.0] own bytes'], result=['done'])
+DEFAULT = {'replaced': REPLACED, 'build': BUILD, 'changed': CHANGED, 'effects': [], 'items': [], 'wrong tails': [],
+           'back': ['[0.0.0.0.0] put back'], 'parsed': ['parse=0'], 'own': ['[0.0.0] own bytes'],
+           'result': ['done']}
 
 
-def snapshot(items=ITEMS, result='parse=0 (Success)'):
+def tree_of(items):
     tree = ''
     for path, kind, base, header, body, info, records in items:
         unpacked = ' uncompressed=40h:1C45ECFA' if 'packed' in records else ''
@@ -34,25 +36,38 @@ def snapshot(items=ITEMS, result='parse=0 (Success)'):
         tree += '  header=%Xh:1C4DBA8E body=%Xh:CE24E532 tail=0%s\n' % (header, body, unpacked)
         tree += ''.join('  record: %s\n' % r for r in records if r != 'packed')
         tree += ''.join('  | %s\n' % line for line in info)
-    return '# uefitool_snapshot v1\n## tree\n%s## messages\n## result\n%s\n' % (tree, result)
+    return tree
 
 
-def with_item(path, info=None, records=None):
+def snapshot(items=ITEMS, result='parse=0 (Success)', messages=''):
+    return '# uefitool_snapshot v1\n## tree\n%s## messages\n%s## result\n%s\n' % (
+        tree_of(items), messages, result)
+
+
+def with_item(path, info=None, records=None, items=ITEMS):
     """The items with other info lines or records in one of them"""
     return tuple(i[:5] + (i[5] if info is None else info, i[6] if records is None else records)
-                 if i[0] == path else i for i in ITEMS)
+                 if i[0] == path else i for i in items)
 
 
-def integrity(start, size, result='valid'):
-    return 'integrity mechanism=ami-v3 algorithm=Bh result=%s group=1 range=%Xh+%Xh' % (result, start, size)
+def changed_item(path, info=None, records=None):
+    """The lines of the log about one item of the changed image"""
+    return tree_of(i for i in with_item(path, info, records) if i[0] == path).split('\n')[:-1]
+
+
+def integrity(start, size, result='valid', group=1, mechanism='ami-v3'):
+    return 'integrity mechanism=%s algorithm=Bh result=%s group=%d range=%Xh+%Xh' % (
+        mechanism, result, group, start, size)
 
 
 class Unexplained(unittest.TestCase):
-    def check(self, expected, items=ITEMS, image=None, **sections):
-        parts = dict(DEFAULT, **sections)
+    def check(self, expected, items=ITEMS, image=None, items_=(), **sections):
+        """The section of the log with the items of the changed image is items_ here"""
+        parts = {name.replace('_', ' '): lines for name, lines in dict(DEFAULT, **sections).items()}
+        parts['items'] = items_
         log = '# uefitool_snapshot replace log v1\n' + ''.join(
-            '## %s\n%s' % (name, ''.join(l + '\n' for l in lines)) for name, lines in parts.items()
-            if lines is not None)
+            '## %s\n%s' % (name, ''.join(l + '\n' for l in lines))
+            for name, lines in parts.items() if lines is not None)
         self.assertEqual(replacecheck.unexplained(image or snapshot(items), log), expected)
 
     def test_a_change_with_the_fields_over_it_is_explained(self):
@@ -64,7 +79,7 @@ class Unexplained(unittest.TestCase):
 
     def test_an_error_of_the_builder_is_found(self):
         self.check(['replace error 5 at [0.0]'], replaced=REPLACED + ['replace error 5 at [0.0]'], changed=None,
-                   effects=None, hashes=None, back=None, parsed=None)
+                   effects=None, items_=None, back=None, parsed=None)
         self.check(['own error 5 at [0.0.0]'], own=['[0.0.0] own bytes', 'own error 5 at [0.0.0]'])
 
     def test_bytes_that_change_elsewhere_are_found(self):
@@ -77,9 +92,17 @@ class Unexplained(unittest.TestCase):
         self.check(['[0.0.0.0.0] the byte at 87h is the same'], changed=CHANGED[:2])
         self.check(['[0.0.0.0.0] was not replaced'], build=BUILD[1:])
 
-    def test_a_field_that_touches_the_replaced_byte_is_one_range_with_it(self):
-        items = ITEMS[:5] + (('0.0.1', 'File / Raw', 0x88, 0x18, 8, (), ()),)
-        self.check([], items=items, changed=['59h+1h', '78h+4h', '87h+1h'])
+    def test_a_kind_of_item_that_isnt_replaced_is_found(self):
+        self.check(['no item of the kind Section / Raw was replaced'], replaced=[], build=[], changed=[], back=[])
+        split = with_item('0.0.1', records=('split-item-rest itemBase=48h',), items=ITEMS[:6])
+        self.check([], items=split)
+        self.check(['no item of the kind File / Raw was replaced'], items=ITEMS[:6])
+
+    def test_a_range_can_lie_in_places_that_touch(self):
+        places = [(0x59, 0x5A), (0x58, 0x59), (0x5B, 0x5C)]
+        self.assertTrue(replacecheck.is_inside(0x58, 0x5A, places))
+        self.assertFalse(replacecheck.is_inside(0x58, 0x5C, places))
+        self.assertFalse(replacecheck.is_inside(0x57, 0x59, places))
 
     def test_a_field_that_isnt_over_the_change_is_found(self):
         line = '[0.0.1] File data checksum: 12h, was AAh, as [0.0.0.0.0] changed'
@@ -103,63 +126,161 @@ class Unexplained(unittest.TestCase):
         self.check([], build=BUILD[:2] + [line], changed=CHANGED[1:],
                    items=with_item('0.0.0', info=('Data checksum: 33h, invalid, should be 34h',)))
 
-    def test_a_field_the_parser_calls_wrong_after_the_change_is_found(self):
-        text = 'new-message [0.0.0] error FILE-010 at 48h: Invalid file data checksum 33h, should be 77h'
-        self.check([text], effects=[text])
-        self.check([text], effects=[text, 'other-tree [0] 1 item differs'])
+    def test_a_field_that_is_wrong_after_the_change_is_found(self):
+        wrong = ('Header checksum: 22h, valid', 'Data checksum: 33h, invalid, should be 77h')
+        unexplained = ['[0.0.0] File data checksum: 33h is wrong after the change']
+        self.check(unexplained, items_=changed_item('0.0.0', info=wrong))
+        # It was wrong before too, and now in another way
+        before = with_item('0.0.0', info=('Data checksum: 33h, invalid, should be 34h',))
+        build = BUILD[:2]
+        self.check(unexplained, items=before, build=build, changed=CHANGED[1:],
+                   items_=changed_item('0.0.0', info=wrong))
+        self.check([], items=before, build=build, changed=CHANGED[1:],
+                   items_=changed_item('0.0.0', info=before[2][5]))
         # An item that wasn't there before has fields of its own
-        self.check([], effects=[text.replace('at 48h', 'at 4Ah'), 'other-tree [0] 1 item differs'])
-        self.check([], effects=['new-message [0.0.1] warning NVRAM-001 at 88h: Something else'])
+        other = [line.replace('offset=0h', 'offset=8h') for line in changed_item('0.0.0', info=wrong)]
+        self.check([], items_=other)
 
-    def test_a_hash_that_breaks_has_to_be_announced(self):
-        items = with_item('0.0.1', records=(integrity(0x80, 8),))
-        broken = ['[0.0.1] ami-v3: invalid']
-        effect = '%s [0.0.1] AMI v3 protected range hash covers the change at 87h'
-        self.check([], items=items, hashes=broken, effects=[effect % 'breaks-hash'])
-        self.check([], items=items, hashes=broken, effects=[effect % 'may-break-hash'])
-        self.check(['the hash of [0.0.1] is invalid now, and no effect says so'], items=items, hashes=broken)
+    def test_a_wrong_tail_is_found_by_its_message(self):
+        message = '[0.0.0] error FILE-011: Invalid file tail value 1234h'
+        unexplained = ['[0.0.0] File tail: 1234h is wrong after the change']
+        item = changed_item('0.0.0')
+        self.check(unexplained, items_=item, wrong_tails=[message])
+        image = snapshot(messages=message + '\n')
+        # One that was wrong follows the data checksum
+        self.check(unexplained, image=image, items_=item, wrong_tails=[message])
+        self.check([], image=image, items_=item, wrong_tails=[message], build=BUILD[:2], changed=CHANGED[1:])
+
+    def test_the_crc32_of_a_volume_has_to_be_there_after_the_change(self):
+        items = with_item('0.0', records=('volume hasAppleCrc32=1',))
+        self.check([], items=items, items_=changed_item('0.0', records=('volume hasAppleCrc32=1',)))
+        self.check(['[0.0] Volume CRC32 is wrong after the change'], items=items,
+                   items_=changed_item('0.0', records=('volume hasAppleCrc32=0',)))
+
+    def check_hash(self, expected, before, after, effects, path='0.0.1', **sections):
+        """One item with a hash before and after the change"""
+        self.check(expected, items=with_item(path, records=before), items_=changed_item(path, records=after),
+                   effects=effects, **sections)
+
+    def test_a_hash_over_a_change_has_to_be_named(self):
+        effect = '%s [0.0.1] group=1 AMI v3 protected range hash covers the change at %s'
+        broken = (integrity(0x80, 8, 'invalid'),)
+        for result, kind in (('valid', 'breaks-hash'), ('not-verified', 'may-break-hash')):
+            before = (integrity(0x80, 8, result),)
+            self.check_hash([], before, broken, [effect % (kind, '87h')])
+            found = 'the ami-v3 hash of [0.0.1] has a change, and the effect is '
+            self.check_hash([found + 'None '], before, broken, [])
+            for wrong in (effect % (kind, '86h'), effect % (kind, '59h'), effect % ('other-hash', '87h'),
+                          effect.replace('covers the change at %s', 'is wrong now%.0s') % (kind, '')):
+                text = wrong.split(' ', 3)
+                self.check_hash([found + text[0] + ' ' + text[3]], before, broken, [wrong])
+
+    def test_each_hash_of_an_item_is_compared(self):
+        before = (integrity(0x80, 8), integrity(0x84, 4, group=2))
+        after = (integrity(0x80, 8, 'invalid'), integrity(0x84, 4, 'invalid', group=2))
+        effects = ['breaks-hash [0.0.1] group=%d AMI v3 protected range hash covers the change at 87h' % group
+                   for group in (1, 2)]
+        self.check_hash([], before, after, effects)
+        self.check_hash(['the ami-v3 hash of [0.0.1] has a change, and the effect is None '], before, after,
+                        effects[:1])
+        self.check_hash([effects[1].replace('=2', '=3').replace('group=3 ', '') + ', and there is no such hash'],
+                        before[:1], after[:1], [effects[0], effects[1].replace('=2', '=3')])
+
+    def test_a_hash_over_a_change_that_is_still_valid_covers_less(self):
+        before, effects = (integrity(0x80, 8),), [
+            'breaks-hash [0.0.1] group=1 AMI v3 protected range hash covers the change at 87h']
+        self.check_hash(['the ami-v3 hash of [0.0.1] covers a change, and is still valid'], before, before,
+                        effects)
+        # A signature that is right for the other copy of the bytes covers that one now
+        self.check_hash([], before, (integrity(0x180, 8),), effects)
+        # One of the unpacked data can stay right when a byte of the packed data changes
+        items = with_item('0.0.0.0.0', records=('packed',), items=with_item('0.0.1', records=before))
+        self.check([], items=items, items_=changed_item('0.0.1', records=before), effects=effects)
 
     def test_a_hash_that_breaks_outside_of_its_ranges_has_its_value_among_the_changes(self):
-        effects = ["breaks-hash [0.0.1] AMI v3 protected range hash isn't right any more"]
-        hashes = ['[0.0.1] ami-v3: invalid']
-        self.check([effects[0] + ', and none of its items changed'], effects=effects, hashes=hashes)
-        for path in ('0.0.0.0.0', '0.0.0'):
-            self.check([], effects=[e.replace('0.0.1', path) for e in effects],
-                       hashes=[h.replace('0.0.1', path) for h in hashes])
+        before = (integrity(0x100, 8),)
+        for after, kind, text in (
+                ((integrity(0x100, 8, 'invalid'),), 'breaks-hash', 'is wrong now'),
+                ((integrity(0x100, 8, 'not-verified'),), 'may-break-hash', "can't be verified any more"),
+                ((), 'breaks-hash', "isn't found any more")):
+            effect = '%s [%%s] group=1 AMI v3 protected range hash %s' % (kind, text)
+            for path in ('0.0.0.0.0', '0.0.0'):
+                self.check_hash([], before, after, [effect % path], path)
+                self.check_hash(['the ami-v3 hash of [%s] has the effects [], not [(\'%s\', %r)]' % (
+                    path, kind, ' ' + text)], before, after, [], path)
+            self.check_hash([effect.replace('group=1 ', '') % '0.0.1' + ', and none of its items changed'],
+                            before, after, [effect % '0.0.1'])
+            # With other items in the tree, the hash can be gone, but not wrong
+            tree = 'other-tree [0.0.0] 1 item differs'
+            expected = [effect.replace('group=1 ', '') % '0.0.1' + ', and none of its items changed']
+            self.check_hash(expected if 'wrong' in text else [], before, after, [effect % '0.0.1', tree])
+
+    def test_a_hash_that_is_still_valid_isnt_called_broken(self):
+        before = (integrity(0x100, 8),)
+        self.check_hash(["the ami-v3 hash of [0.0.0] has the effects [('breaks-hash', ' is wrong now')], not []"],
+                        before, before, ['breaks-hash [0.0.0] group=1 AMI v3 protected range hash is wrong now'],
+                        '0.0.0')
+        wrong = (integrity(0x80, 8, 'invalid'),)
+        self.check_hash([], wrong, wrong, [])
+        effect = 'breaks-hash [0.0.1] %sAMI v3 protected range hash covers the change at 87h'
+        self.check_hash([effect % '' + ', and it was wrong before'], wrong, wrong, [effect % 'group=1 '])
+
+    def test_the_bytes_of_a_signature_can_have_room_next_to_it(self):
+        own = 'signature-block group=1 range=84h+4h'
+        # The parser tells whether a valid one is still right
+        self.check_hash([], (integrity(0x100, 8), own), (integrity(0x100, 8), own), [])
+        unverified = (integrity(0x100, 8, 'not-verified'), own)
+        effect = 'may-break-hash [0.0.1] group=1 AMI v3 protected range hash itself changed at %s'
+        self.check_hash([], unverified, unverified, [effect % '87h'])
+        self.check_hash(['the ami-v3 hash of [0.0.1] has a change, and the effect is None '], unverified,
+                        unverified, [])
+
+    def test_a_hash_without_a_range_may_break_with_any_change(self):
+        record = ('integrity mechanism=boot-guard-obb algorithm=Bh result=not-verified group=1 range=unknown',)
+        effect = "may-break-hash [0.0.1] group=1 Boot Guard OBB hash doesn't say what it covers"
+        self.check_hash([], record, record, [effect])
+        self.check_hash(['the boot-guard-obb hash of [0.0.1] names no range, and the effect is None '], record,
+                        record, [])
 
     def test_a_signature_also_breaks_when_its_key_changes(self):
-        image = snapshot().replace('Section / Raw | item', 'Section / Raw | AMD public key')
         for name, is_explained in (('PSP file signature', True), ('PSP file hash', False)):
-            effect = "breaks-hash [0.0.1] %s isn't right any more" % name
-            hashes = ['[0.0.1] psp: invalid']
-            unexplained = [effect + ', and none of its items changed']
-            self.check([] if is_explained else unexplained, image=image, effects=[effect], hashes=hashes)
-            self.check(unexplained, effects=[effect], hashes=hashes)
+            effect = 'breaks-hash [0.0.1] %%s%s is wrong now' % name
+            for key in (True, False):
+                before = snapshot(with_item('0.0.1', records=(integrity(0x100, 8),)))
+                if key:
+                    before = before.replace('Section / Raw | item', 'Section / Raw | AMD public key')
+                found = [] if key and is_explained else [effect % '' + ', and none of its items changed']
+                self.check(found, image=before, effects=[effect % 'group=1 '],
+                           items_=changed_item('0.0.1', records=(integrity(0x100, 8, 'invalid'),)))
+
+    def test_an_unverified_hash_of_a_partition_is_wrong_when_another_one_in_it_is(self):
+        # Only a known change in the partition tells the parser that no range it doesn't know matches
+        effect = 'may-break-hash [0.0.1.0] %s hash is wrong now'
+        wrong = effect % 'ME partition' + ', and none of its items changed'
+        for mechanism, path, found in (('me-partition-hash', '0.0.0.0', []), ('me-partition-hash', '0', [wrong]),
+                                       ('ami-v3', '0.0.0.0', [wrong])):
+            before, after = ITEMS, []
+            for item, number, kind, results in (('0.0.1.0', 1, mechanism, ('not-verified', 'invalid')),
+                                                (path, 2, 'me-module-hash', ('valid', 'invalid'))):
+                old, new = (integrity(0x100 + 8 * number, 8, result, number, kind) for result in results)
+                before = with_item(item, records=(old,), items=before)
+                after += changed_item(item, records=(new,))
+            self.check(found, items=before, items_=after, effects=[
+                (effect % 'ME partition').replace('] ', '] group=1 '),
+                'breaks-hash [%s] group=2 ME module hash is wrong now' % path])
+
+    def test_a_change_on_a_recovery_path_has_to_be_named(self):
+        record = ('recovery-path reason=boot-block',)
+        effect = 'recovery-path [0.0.0] Boot block on the recovery path changed at 59h'
+        self.check([], items=with_item('0.0.0', records=record), effects=[effect])
+        self.check(['[0.0.0] has 0 effects on recovery paths, not 1'], items=with_item('0.0.0', records=record))
+        self.check(['[0.0.1] has 1 effects on recovery paths, not 0'], items=with_item('0.0.1', records=record),
+                   effects=[effect.replace('0.0.0', '0.0.1')])
 
     def test_a_wrong_field_that_doesnt_cover_the_change_stays(self):
         items = with_item('0.0.0', info=('Header checksum: 22h, invalid, should be 23h',))
         line = '[0.0.0] File header checksum: 23h, was 22h'
         self.check([line], items=items, build=BUILD + [line], changed=['58h+2h'] + CHANGED[1:])
-
-    def test_a_hash_can_be_gone_with_its_item(self):
-        gone = ['[0.0.1] ami-v3: gone']
-        self.check(['the hash of [0.0.1] is gone now, and no effect says so'], hashes=gone)
-        self.check([], hashes=gone, effects=['other-tree [0.0] 1 item differs'])
-        self.check(['the hash of [0.0.1] is invalid now, and no effect says so'],
-                   hashes=['[0.0.1] ami-v3: invalid'], effects=['other-tree [0.0] 1 item differs'])
-
-    def test_a_hash_that_is_announced_as_broken_has_to_be_it(self):
-        effects = ['breaks-hash [0.0.1] AMI v3 protected range hash covers the change at 87h']
-        records = (integrity(0x80, 8),)
-        self.check(['the hash of [0.0.1] is called broken, and is still valid'],
-                   items=with_item('0.0.1', records=records), effects=effects)
-        # A signature that is right for the other copy of the bytes isn't right for these any more
-        self.check([], items=with_item('0.0.1', records=records), effects=effects,
-                   hashes=['[0.0.1] ami-v3: moved'])
-        # One of the unpacked data can stay right when a byte of the packed data changes
-        items = tuple(i[:6] + (('packed',),) if i[0] == '0.0.0.0.0' else i
-                      for i in with_item('0.0.1', records=records))
-        self.check([], items=items, effects=effects)
 
     def test_bytes_that_dont_come_back_are_found(self):
         self.check(['put back: 59h+1h'], back=['[0.0.0.0.0] put back', '59h+1h'])
@@ -177,6 +298,13 @@ class Unexplained(unittest.TestCase):
         items = with_item('0.0.1', info=('Header checksum: 55h, invalid, should be 56h',))
         self.check([], items=items, own=['[0.0.1] own bytes', '98h+1h', '[0.0.0] own bytes'])
         self.check(['own bytes: 98h+1h'], items=items, own=['[0.0.1] own bytes', '[0.0.0] own bytes', '98h+1h'])
+
+    def test_a_volume_cut_short_gets_a_new_header_with_its_own_bytes(self):
+        image = snapshot(messages='[0.0] error VOL-004: Volume size stored in header 400h is cut short by 200h\n')
+        own = ['[0.0] own bytes', '20h+2h', '32h+2h']
+        self.check([], image=image, own=own)
+        self.check(['own bytes: 20h+2h', 'own bytes: 32h+2h'], own=own)
+        self.check(['own bytes: 20h+2h'], image=image, own=['[0.0.0] own bytes', '20h+2h'])
 
     def test_the_changed_image_is_parsed_with_the_same_result(self):
         self.check(['the changed image is parsed with parse=39'], parsed=['parse=39'])

@@ -208,18 +208,26 @@ parses the result, puts the bytes back, and then replaces one file, section and 
 bytes with blank checksums. The log of `uefitool_snapshot --replace-log FILE` has a section for each step. All of
 this must hold:
 
-- The only bytes that change are the replaced ones and the fields over them, and the parser finds all these fields
-  right afterwards.
-- Every hash that was valid and isn't now is one the builder names in its effects, and every hash it calls broken
-  isn't valid any more. This proves the ranges of the integrity records: a hash that breaks without a word has a
-  range that is too short, and one that stays valid has a range that is too long. Only a hash of unpacked data can
-  stay valid, when the byte changes nothing in what the packed data gives. `moved` is a signature that is right for
-  either of two copies of the same bytes, and covers the other one now.
+- One item of each kind is replaced, and only its byte and the fields over it change.
+- No field is wrong in the changed image that wasn't wrong before with the same two values. A wrong one over the
+  change has to become right. The CRC32 of a volume has no such line, as the parser only knows a right one, so a
+  volume that had one must still have it.
+- The check compares the hashes and signatures of both images one by one, by their kind and the bytes they cover,
+  and the builder has to name the same effects: each hash over a change, and each that is wrong, gone or can't be
+  verified any more. This proves the ranges of the integrity records. A hash that breaks with no change in its
+  ranges has a range that is too short, and one that stays valid over a change has a range that is too long.
+  - A stored value lies in the item that holds the hash, so one can break when the replaced item is that one or
+    lies in it. A signature also breaks when the key it is verified with is the replaced item.
+  - A hash of unpacked data can stay valid when the byte changes nothing in what the packed data gives.
+  - The bytes of a signature can have room next to it. The parser tells whether a change there breaks it.
+- The changes of items on a recovery path are the ones the builder names.
 - With the bytes back, the image is as it was. Only a field that had been wrong, and the ones over it, differ.
-- A hash that breaks with no change in its ranges has the replaced item below it, as its stored value changed. A
-  signature also breaks when the key it is verified with is the replaced item.
 - An item with its own bytes in its place, and zeros for its checksums, changes nothing but its wrong fields: the
-  builder calculates what the vendor did, with the sizes of header and tail read from the bytes.
+  builder calculates what the vendor did, with the sizes of header and tail read from the bytes. A volume that
+  states more than its place has also gets another length.
+
+After a change to the check, try it on builders with a fault: leave out a field, an effect, or a part of a range.
+A check that still passes proves nothing about that part.
 
 A changed byte can turn its item into another one: a directory with a wrong checksum isn't a directory. The parser
 then finds other items there, the log says `other-tree`, and the bytes go back into the nearest item around it that

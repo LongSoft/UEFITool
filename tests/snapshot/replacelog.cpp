@@ -46,6 +46,8 @@ static bool isSplitRest(const TreeModel & model, const UModelIndex & index)
 static void collectItems(const TreeModel & model, const UModelIndex & index, ItemsByKind & leaves,
                          ItemsByKind & withFields)
 {
+    if (model.action(index) == Actions::Remove)
+        return;
     const UINT8 type = model.type(index);
     const std::pair<UINT8, UINT8> kind(type, model.subtype(index));
     if (model.inImage(index)) {
@@ -114,14 +116,12 @@ static std::string effectKindName(const UINT8 kind)
 static void dumpEffects(std::ostream & out, const ParsedImage & image, const ParsedImage & changed)
 {
     const std::vector<BuildEffect> effects = effectsOf(image, changed);
-    for (size_t i = 0; i < effects.size(); i++)
-        out
-            << effectKindName(effects[i].kind)
-            << " ["
-            << path(effects[i].index)
-            << "] "
-            << esc(str(effects[i].text))
-            << '\n';
+    for (size_t i = 0; i < effects.size(); i++) {
+        out << effectKindName(effects[i].kind) << " [" << path(effects[i].index) << "] ";
+        if (effects[i].group != 0)
+            out << "group=" << effects[i].group << ' ';
+        out << esc(str(effects[i].text)) << '\n';
+    }
 }
 
 // The item with the same rows in another tree, if it has the same kind, place and sizes there
@@ -148,73 +148,26 @@ static UModelIndex sameItem(const TreeModel & model, const UModelIndex & index, 
     return found;
 }
 
-// A hash or signature with the bytes it covers
-struct HashFacts {
-    UINT8 mechanism;
-    UINT8 result;
-    std::vector<std::pair<UINT32, UINT32>> ranges;
-};
-
-// The hashes of an item, in the order of their groups
-static std::vector<HashFacts> hashesOf(const TreeModel & model, const UModelIndex & index)
+// The items of the changed image whose hashes and checksums are compared with those before the change: the ones
+// with hashes, with a wrong checksum, and the volumes, whose CRC32 the parser only knows when it is right
+static void dumpCheckedItems(std::ostream & out, const TreeModel & model, const UModelIndex & index)
 {
-    std::map<UINT32, HashFacts> groups;
-    const std::vector<ItemRecord> records = model.records(index, RecordKinds::Integrity);
-    for (size_t i = 0; i < records.size(); i++) {
-        INTEGRITY_RECORD integrityRecord = { };
-        if (!ByteReader(records[i].data).read(0, integrityRecord))
-            continue;
-        HashFacts & hash = groups[integrityRecord.group];
-        hash.mechanism = integrityRecord.mechanism;
-        hash.result = integrityRecord.result;
-        const UINT32 offset = integrityRecord.offset;
-        hash.ranges.push_back(std::make_pair(offset, (UINT32)integrityRecord.size));
-    }
-    std::vector<HashFacts> hashes;
-    for (std::map<UINT32, HashFacts>::const_iterator it = groups.begin(); it != groups.end(); ++it)
-        hashes.push_back(it->second);
-    return hashes;
-}
-
-// What became of a hash that was valid, nothing for one that still is. A signature can be right for either of two
-// copies of the same bytes. When one of them changes, it covers the other
-static std::string changeOf(const HashFacts & hash, const std::vector<HashFacts> & hashesNow, const size_t number)
-{
-    if (number >= hashesNow.size() || hashesNow[number].mechanism != hash.mechanism)
-        return "gone";
-    if (hashesNow[number].result != IntegrityResults::Valid)
-        return integrityResultName(hashesNow[number].result);
-    return hashesNow[number].ranges == hash.ranges ? "" : "moved";
-}
-
-// Every hash that was valid and isn't now, by what the parser says about both images. One whose item isn't found
-// again, or has other hashes now, is gone
-static void dumpBrokenHashes(std::ostream & out, const TreeModel & model, const UModelIndex & index,
-                             const TreeModel & changedModel)
-{
-    const std::vector<HashFacts> hashes = hashesOf(model, index);
-    std::vector<HashFacts> hashesNow;
-    if (!hashes.empty()) {
-        const UModelIndex changedItem = sameItem(model, index, changedModel);
-        if (changedItem.isValid())
-            hashesNow = hashesOf(changedModel, changedItem);
-    }
-    for (size_t i = 0; i < hashes.size(); i++) {
-        if (hashes[i].result != IntegrityResults::Valid)
-            continue;
-        const std::string change = changeOf(hashes[i], hashesNow, i);
-        if (!change.empty())
-            out
-                << '['
-                << path(index)
-                << "] "
-                << integrityMechanismName(hashes[i].mechanism)
-                << ": "
-                << change
-                << '\n';
-    }
+    const bool isChecked = model.type(index) == Types::Volume
+        || !model.records(index, RecordKinds::Integrity).empty()
+        || str(model.info(index)).find(", invalid") != std::string::npos;
+    if (isChecked)
+        dumpItem(out, model, index);
     for (int i = 0; i < model.rowCount(index); i++)
-        dumpBrokenHashes(out, model, model.index(i, 0, index), changedModel);
+        dumpCheckedItems(out, model, model.index(i, 0, index));
+}
+
+// A wrong tail has only a message
+static void dumpWrongTails(std::ostream & out, const std::vector<Message> & messages)
+{
+    for (size_t i = 0; i < messages.size(); i++) {
+        if (messages[i].number == FileMessages::TailInvalid)
+            out << messageLine(messages[i]) << '\n';
+    }
 }
 
 static bool isInside(const TreeModel & model, const UModelIndex & index, const std::vector<UModelIndex> & items)
@@ -269,7 +222,7 @@ static std::vector<std::pair<UINT32, UINT32>> checksumsOf(const TreeModel & mode
     const UByteArray header = model.header(index);
     if (model.type(index) == Types::Volume) {
         EFI_FIRMWARE_VOLUME_HEADER volumeHeader = { };
-        if (ByteReader(header).read(0, volumeHeader) && volumeHeader.FvLength <= model.fullSize(index))
+        if (ByteReader(header).read(0, volumeHeader))
             places.push_back(std::make_pair((UINT32)offsetof(EFI_FIRMWARE_VOLUME_HEADER, Checksum), 2U));
     }
     if (model.type(index) == Types::File) {
@@ -349,8 +302,10 @@ void dumpReplacements(std::ostream & out, const ParsedImage & image, const Parse
         const ParsedImage changed = { built, changedModel, messages };
         out << "## effects\n";
         dumpEffects(out, image, changed);
-        out << "## hashes\n";
-        dumpBrokenHashes(out, image.model, root, changedModel);
+        out << "## items\n";
+        dumpCheckedItems(out, changedModel, changedModel.index(0, 0));
+        out << "## wrong tails\n";
+        dumpWrongTails(out, messages);
         out << "## back\n";
         dumpBack(out, image, changed, changes);
         out << "## parsed\nparse=" << parseResult << '\n';
