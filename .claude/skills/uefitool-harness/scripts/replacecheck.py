@@ -2,22 +2,31 @@
 The tool changes one byte in an item of each kind, all in one build, parses the result and puts the bytes back.
 So the only bytes that may change are those and the fields over them, and no field may be wrong now that wasn't
 before. The hashes and signatures of both images are compared here too, one by one, and the builder has to name
-the same effects. With the bytes put back the image is as it was, but for fields that had been wrong. harness.py
-replace-check calls this.
+the same effects. With the bytes put back the image is as it was, but for fields that had been wrong.
+
+A second build does the same to one item in the packed data of each compression. The packed bytes differ all over
+after a change, so the data of each packed section is compared with what it was too. Data that gets too long for
+its place with the change is listed, and isn't a fault. harness.py replace-check calls this.
 """
+import bisect
 import collections
 import re
 
 import rebuildcheck, snapread
 
 REPLACED = re.compile(r'^\[([0-9.]+)\] byte at ([0-9A-F]+)h$')
+REPLACED_IN_DATA = re.compile(r'^\[([0-9.]+)\] last byte of the body, in the data of \[([0-9.]+)\]$')
+PACKED_AGAIN = re.compile(r'^\[([0-9.]+)\] Packed again(, as \[[0-9.]+\] changed)$')
+DATA = re.compile(r'^\[([0-9.]+)\] data$')
+TOO_LARGE = re.compile(r"^\[([0-9.]+)\] (?:needs [0-9A-F]+h more|can't be packed) in \[([0-9.]+)\]$")
+SPLIT = re.compile(r'^split-item firstSize=([0-9A-F]+)h restBase=([0-9A-F]+)h$')
 ITEM = re.compile(r'^\[([0-9.]+)\] (put back|own bytes)$')
 RANGE = re.compile(r'^([0-9A-F]+)h\+([0-9A-F]+)h$')
 BODY = re.compile(r'^\[([0-9.]+)\] Body replaced$')
 EFFECT = re.compile(r'^([a-z-]+) \[([0-9.]+|-)\] (?:group=(\d+) )?(.*)$')
 INTEGRITY = re.compile(r'^integrity mechanism=(\S+) algorithm=(\S+) result=(\S+) group=(\d+) '
                        r'range=(?:unknown|([0-9A-F]+)h\+([0-9A-F]+)h)$')
-ERROR = re.compile(r'^(?:replace|back|own) error ')
+ERROR = re.compile(r'^(?:replace|back|own|packed) error ')
 # The ends of the effects on a hash, by what became of it
 CHANGED = {'covered': re.compile(r' covers the change at ([0-9A-F]+)h$'),
            'own': re.compile(r' itself changed at ([0-9A-F]+)h$')}
@@ -31,18 +40,15 @@ VOLUME_LENGTH = 0x20, 8
 # The name of an item with a key
 KEY = re.compile(r'\bkey\b', re.IGNORECASE)
 SECTIONS = ('replaced', 'build', 'changed', 'effects', 'items', 'wrong tails', 'back', 'parsed', 'own', 'result')
+# The sections of the second build have this in front of their names
+PACKED = 'packed '
+PACKED_SECTIONS = ('replaced', 'build', 'changed', 'data', 'effects', 'items', 'wrong tails', 'parsed')
 
 
-def field_place(item, field):
-    """(start, end) of a field in the image, None for one whose place isn't known"""
-    if item['base'] is None or field not in rebuildcheck.PLACES:
-        return None
-    offset, width = rebuildcheck.PLACES[field]
-    if offset < 0:
-        offset += snapread.size(item)
-    if field == 'Section checksum' and snapread.size(item) >= rebuildcheck.LARGE_SECTION:
-        offset += 4
-    return item['base'] + offset, item['base'] + offset + width
+def in_range(m):
+    """(start, end) of a line with a range"""
+    start = int(m.group(1), 16)
+    return start, start + int(m.group(2), 16)
 
 
 def is_inside(start, end, places):
@@ -55,8 +61,18 @@ def is_inside(start, end, places):
     return start >= end
 
 
-def overlap(ranges, others):
-    return any(start < last and first < end for start, end in ranges for first, last in others)
+class Changes:
+    """The ranges that changed in the image, which can be very many in packed data"""
+    def __init__(self, lines):
+        self.ranges = sorted(in_range(m) for m in filter(None, map(RANGE.match, lines)))
+        self.ends = [end for _, end in self.ranges]
+
+    def are_in(self, ranges):
+        for start, end in ranges:
+            first = bisect.bisect_right(self.ends, start)
+            if first < len(self.ranges) and self.ranges[first][0] < end:
+                return True
+        return False
 
 
 class Hash:
@@ -72,8 +88,9 @@ class Hash:
     def is_told(self, part, kind, text, changes):
         """Whether an effect names a change in the bytes the hash covers or in its own"""
         m = CHANGED[part].search(text)
-        place = m and [(int(m.group(1), 16), int(m.group(1), 16) + 1)]
-        return bool(m) and overlap(place, changes) and overlap(place, getattr(self, part)) and (
+        place = m and int(m.group(1), 16)
+        return bool(m) and changes.are_in([(place, place + 1)]) and any(
+            start <= place < end for start, end in getattr(self, part)) and (
             kind == ('breaks-hash' if self.result == 'valid' and part == 'covered' else 'may-break-hash'))
 
 
@@ -112,6 +129,8 @@ def shape(item):
 
 
 class Comparison:
+    """One build of an image. A place is (the packed item in whose data it lies, start, end), with None for the
+    image"""
     def __init__(self, snapshot, parts):
         items = snapread.parse(snapshot)
         self.items = items
@@ -119,15 +138,77 @@ class Comparison:
         self.values, self.invalid = rebuildcheck.stored_fields(items)
         self.parts, self.parsed = parts, snapread.sections(snapshot).get('result', [''])[0].split(' ')[0]
         self.protected = rebuildcheck.protected_bytes(items)
-        self.replaced = {m.group(1): int(m.group(2), 16)
+        self.replaced = {m.group(1): (None, int(m.group(2), 16), int(m.group(2), 16) + 1)
                          for m in map(REPLACED.match, parts['replaced']) if m}
+        for m in filter(None, map(REPLACED_IN_DATA.match, parts['replaced'])):
+            holder, start = self.start(m.group(1))
+            item = self.by_path[m.group(1)]
+            end = start + (item['header'] or 0) + (item['body'] or 0)
+            self.replaced[m.group(1)] = holder, end - 1, end
         self.over = {p for path in self.replaced for p in rebuildcheck.parents(path)}
+        # The packed items around the changes, whose bodies are packed again
+        self.packed = {holder for path in self.replaced for holder in self.holders(path)}
+        self.changes = Changes(parts['changed'])
         self.effects = [m.groups() for m in map(EFFECT.match, parts['effects']) if m]
         # The parents of the items that aren't the same in the changed image
         self.other_trees = {path.rpartition('.')[0] for kind, path, _, _ in self.effects if kind == 'other-tree'}
         self.other_trees |= {path for kind, path, _, _ in self.effects if kind == 'other-tree'}
         # Volumes with less than they state keep their header, unless they are replaced as a whole
         self.cut_short = {i['path'] for i in items if any(map(rebuildcheck.TOO_LONG.search, i['messages']))}
+
+    def start(self, path):
+        """(the packed item in whose data an item lies or None, where it begins there or in the image)"""
+        item = self.by_path[path]
+        if item['base'] is not None:
+            return None, item['base']
+        start = item['offset']
+        for holder in rebuildcheck.parents(path):
+            if self.by_path[holder]['uncompressed'] is not None:
+                # The offsets in it count from its header on
+                return holder, start - (self.by_path[holder]['header'] or 0)
+            start += self.by_path[holder]['offset']
+        return None, start
+
+    def holders(self, path):
+        """The packed items around an item, from the innermost outwards"""
+        holder = self.start(path)[0]
+        while holder:
+            yield holder
+            holder = self.start(holder)[0]
+
+    def field_place(self, path, field):
+        """The place of a field, None for one that isn't known"""
+        if field not in rebuildcheck.PLACES:
+            return None
+        item = self.by_path[path]
+        holder, start = self.start(path)
+        offset, width = rebuildcheck.PLACES[field]
+        if offset < 0:
+            offset += snapread.size(item)
+        if field == 'Section checksum' and snapread.size(item) >= rebuildcheck.LARGE_SECTION:
+            offset += 4
+        return holder, start + offset, start + offset + width
+
+    def packed_places(self):
+        """The places of the bytes that are packed again"""
+        for path in self.packed:
+            holder, start = self.start(path)
+            start += self.by_path[path]['header'] or 0
+            end = start + (self.by_path[path]['body'] or 0)
+            first_end, rest = self.cut(path)
+            if first_end is None or not start < first_end < end:
+                yield holder, start, end
+            else:
+                yield holder, start, first_end
+                yield holder, rest, rest + end - first_end
+
+    def cut(self, path):
+        """Where split data around an item ends at its first place, and where it goes on. None for both without"""
+        for parent in rebuildcheck.parents(path):
+            for m in filter(None, map(SPLIT.match, self.by_path[parent]['records'])):
+                if self.by_path[path]['base'] is not None:
+                    return self.by_path[parent]['base'] + int(m.group(1), 16), int(m.group(2), 16)
+        return None, None
 
     def corrected_places(self, paths):
         """The places of the fields that can change when all of those in some items are right: the ones that had
@@ -136,17 +217,23 @@ class Comparison:
         for path, _ in self.invalid:
             if path in paths:
                 fields |= {(p, f) for p in (path, *rebuildcheck.parents(path)) for f in rebuildcheck.PLACES}
-        found = [field_place(self.by_path[path], field) for path, field in fields]
-        return [place for place in found if place]
+        found = [self.field_place(path, field) for path, field in fields if path in self.by_path]
+        return [place[1:] for place in found if place and place[0] is None]
 
     def build_lines(self):
         """The lines of the build that can't be right, and the places of the fields it changed"""
-        found, places, named, changed = [], [], set(), set()
+        found, places, named, changed, packed = [], [], set(), set(), set()
         for line in filter(None, self.parts['build']):
             body = BODY.match(line)
             field = rebuildcheck.FIELD.match(line)
             right_now = rebuildcheck.RIGHT_NOW.match(line)
-            if body:
+            packed_again = PACKED_AGAIN.match(line)
+            if packed_again:
+                path, cause = packed_again.group(1), rebuildcheck.CAUSE.match(packed_again.group(2))
+                packed.add(path)
+                if cause.group(1) not in self.replaced or path not in self.holders(cause.group(1)):
+                    found.append(line)
+            elif body:
                 named.add(body.group(1))
                 if body.group(1) not in self.replaced:
                     found.append(line)
@@ -162,7 +249,7 @@ class Comparison:
                 is_explained = is_explained and (name in rebuildcheck.OVER_DATA or any(
                     (path, other) in changed for other in rebuildcheck.OVER_FIELDS.get(name, ())))
                 changed.add((path, name))
-                place = path in self.by_path and field_place(self.by_path[path], name)
+                place = path in self.by_path and self.field_place(path, name)
                 if place:
                     places.append(place)
                 if not is_explained or not place:
@@ -173,9 +260,7 @@ class Comparison:
             else:
                 found.append(line)
         found += ['[%s] was not replaced' % path for path in self.replaced if path not in named]
-        kinds = leaf_kinds(self.items) - {(self.by_path[p]['type'], self.by_path[p]['subtype'])
-                                          for p in self.replaced if p in self.by_path}
-        found += ['no item of the kind %s / %s was replaced' % kind for kind in sorted(kinds)]
+        found += ['[%s] was not packed again' % path for path in sorted(self.packed - packed)]
         return found + self.wrong_fields(changed), places
 
     def wrong_fields(self, changed):
@@ -196,26 +281,31 @@ class Comparison:
         return found + ['[%s] Volume CRC32 is wrong after the change' % path
                         for path in sorted((has_crc32[0] - has_crc32[1]) & same)]
 
+    def kinds_left_out(self):
+        """The kinds of items with bytes in the image of which none was replaced"""
+        kinds = leaf_kinds(self.items) - {(self.by_path[p]['type'], self.by_path[p]['subtype'])
+                                          for p in self.replaced if p in self.by_path}
+        return ['no item of the kind %s / %s was replaced' % kind for kind in sorted(kinds)]
+
     def changed_bytes(self, places):
         """What changed outside the replaced bytes and the fields, and the bytes that should have changed"""
-        found, ranges = [], []
-        allowed = places + [(offset, offset + 1) for offset in self.replaced.values()]
-        for line in filter(None, self.parts['changed']):
-            m = RANGE.match(line)
-            start = m and int(m.group(1), 16)
-            if not m or not is_inside(start, start + int(m.group(2), 16), allowed):
-                found.append('changed: ' + line)
+        found, ranges, holder = [], [], None
+        allowed = places + list(self.replaced.values()) + list(self.packed_places())
+        seen = {None}
+        for line in filter(None, self.parts['changed'] + self.parts.get('data', [])):
+            data, m = DATA.match(line), RANGE.match(line)
+            if data:
+                holder = data.group(1)
+                seen.add(holder)
+                continue
             if m:
-                ranges.append((start, start + int(m.group(2), 16)))
-        return found + ['[%s] the byte at %Xh is the same' % (path, offset)
-                        for path, offset in self.replaced.items() if not is_inside(offset, offset + 1, ranges)]
-
-    def changed_ranges(self):
-        found = []
-        for m in filter(None, map(RANGE.match, self.parts['changed'])):
-            start = int(m.group(1), 16)
-            found.append((start, start + int(m.group(2), 16)))
-        return found
+                ranges.append((holder, *in_range(m)))
+            if not m or not is_inside(*in_range(m), [p[1:] for p in allowed if p[0] == holder]):
+                found.append('%s: %s' % ('changed in [%s]' % holder if holder else 'changed', line))
+        found += ['[%s] the byte at %Xh is the same' % (path, start)
+                  for path, (holder, start, end) in self.replaced.items()
+                  if not is_inside(start, end, [r[1:] for r in ranges if r[0] == holder])]
+        return found + ['the data of [%s] is missing' % path for path in sorted(self.packed - seen)]
 
     def hash_effects(self):
         """The effects on hashes that the two images don't show, and those that the builder says nothing about"""
@@ -224,7 +314,7 @@ class Comparison:
         for known in hashes_of(snapread.parse('## tree\n' + '\n'.join(self.parts['items']))).values():
             after[known.key].append(known.result)
         told = {group: (kind, path, text) for kind, path, group, text in self.effects if group}
-        ranges, found, by_key = self.changed_ranges(), [], collections.defaultdict(list)
+        found, by_key = [], collections.defaultdict(list)
         for group, known in before.items():
             kind, path, text = told.get(group, (None, known.path, ''))
             if known.result == 'invalid':
@@ -232,12 +322,12 @@ class Comparison:
                     found.append('%s [%s] %s, and it was wrong before' % (kind, path, text))
                 continue
             # The parser tells whether a change to the bytes of a signature breaks it, if it can verify it
-            part = 'covered' if overlap(known.covered, ranges) else 'own'
-            if part == 'covered' or known.result == 'not-verified' and overlap(known.own, ranges):
-                if not known.is_told(part, kind, text, ranges):
+            part = 'covered' if self.changes.are_in(known.covered) else 'own'
+            if part == 'covered' or known.result == 'not-verified' and self.changes.are_in(known.own):
+                if not known.is_told(part, kind, text, self.changes):
                     found.append('the %s hash of [%s] has a change, and the effect is %s %s' % (
                         known.kind[0], known.path, kind, text))
-            elif known.has_no_range and ranges:
+            elif known.has_no_range and self.changes.ranges:
                 if kind != 'may-break-hash' or not text.endswith(NO_RANGE):
                     found.append('the %s hash of [%s] names no range, and the effect is %s %s' % (
                         known.kind[0], known.path, kind, text))
@@ -247,7 +337,7 @@ class Comparison:
             found.append('%s [%s] %s, and there is no such hash' % told[group])
         for key, hashes in by_key.items():
             found += self.stored_value_effects(hashes, after.get(key, []))
-        return found + self.still_valid(before, after, ranges)
+        return found + self.still_valid(before, after)
 
     def stored_value_effects(self, hashes, results):
         """Compares the hashes of the same bytes, which didn't change, from the best result to the worst"""
@@ -268,11 +358,11 @@ class Comparison:
                 hashes[0][0].kind[0], hashes[0][0].path, sorted(named.elements()), sorted(expected.elements())))
         return found
 
-    def still_valid(self, before, after, ranges):
+    def still_valid(self, before, after):
         """Hashes over a change that are as right as before it, so they cover less than their records say"""
         over = collections.defaultdict(list)
         for known in before.values():
-            if known.result == 'valid' and overlap(known.covered, ranges):
+            if known.result == 'valid' and self.changes.are_in(known.covered):
                 over[known.key].append(known)
         return ['the %s hash of [%s] covers a change, and is still valid' % (known[0].kind[0], known[0].path)
                 for key, known in over.items()
@@ -280,13 +370,12 @@ class Comparison:
 
     def other_effects(self):
         """The effects on recovery paths that differ from what the two images show"""
-        ranges = self.changed_ranges()
         split = {i['path'] for i in self.items if any(r.startswith('split-item ') for r in i['records'])}
         expected = collections.Counter()
         for item in self.items:
             count = sum(r.startswith('recovery-path ') for r in item['records'])
-            if count and item['base'] is not None and overlap(
-                    [(item['base'], item['base'] + snapread.size(item))], ranges):
+            if count and item['base'] is not None and self.changes.are_in(
+                    [(item['base'], item['base'] + snapread.size(item))]):
                 expected[item['path']] += count
         named = collections.Counter(path for kind, path, _, _ in self.effects if kind == 'recovery-path')
         return ['[%s] has %d effects on recovery paths, not %d' % (path, named[path], expected[path])
@@ -304,6 +393,14 @@ class Comparison:
         is_wrong = text.endswith(EFFECTS_NOW['invalid'])
         return not is_wrong and bool(self.other_trees.intersection((path, *rebuildcheck.parents(path))))
 
+    def other_result(self):
+        """The result of parsing the changed image, when it isn't that of the image. One that is recognized by an
+        item that was changed can have any"""
+        has_other_root = any(line.startswith('other-tree [0] ') for line in self.parts['effects'])
+        if self.parts['parsed'][0] == self.parsed or has_other_root:
+            return []
+        return ['the changed image is parsed with ' + ' '.join(self.parts['parsed'])]
+
     def is_in_broken_partition(self, known):
         """The parser can't verify a hash of an ME partition whose range it doesn't know. When another hash in the
         partition breaks, the partition has changed, and the parser calls this one wrong as well"""
@@ -316,7 +413,8 @@ class Comparison:
         """Whether the hashes of an item cover changes in packed data alone. A hash of the unpacked data stays
         right when the byte changes nothing there, as the last one often does"""
         ranges = [(start, end) for start, end, holder in self.protected if holder == path]
-        under = [p for p, offset in self.replaced.items() if any(start <= offset < end for start, end in ranges)]
+        under = [p for p, (holder, offset, _) in self.replaced.items()
+                 if not holder and any(start <= offset < end for start, end in ranges)]
         return bool(under) and all(self.by_path[p]['uncompressed'] is not None for p in under)
 
     def differences(self, label, ranges, paths, extra=()):
@@ -326,8 +424,7 @@ class Comparison:
         places, found = self.corrected_places(around) + list(extra), []
         for line in ranges:
             m = RANGE.match(line)
-            start = m and int(m.group(1), 16)
-            if not m or not is_inside(start, start + int(m.group(2), 16), places):
+            if not m or not is_inside(*in_range(m), places):
                 found.append('%s: %s' % (label, line))
         return found
 
@@ -341,8 +438,14 @@ class Comparison:
         base = self.by_path[path]['base'] if path in self.cut_short else None
         if base is None:
             return []
-        checksum = field_place(self.by_path[path], 'Volume header checksum')
-        return [(base + VOLUME_LENGTH[0], base + sum(VOLUME_LENGTH)), checksum]
+        checksum = self.field_place(path, 'Volume header checksum')
+        return [(base + VOLUME_LENGTH[0], base + sum(VOLUME_LENGTH)), checksum[1:]]
+
+    def unexplained(self):
+        """What the replaced items and their effects have that the two images don't explain"""
+        found, places = self.build_lines()
+        return (found + self.changed_bytes(places) + self.hash_effects() + self.other_effects()
+                + self.other_result())
 
     def own_bytes(self):
         """Each item stands in front of what differs with its own bytes in its place"""
@@ -356,6 +459,23 @@ class Comparison:
         return found
 
 
+def too_large(log):
+    """The lines about packed data that has no room for the change"""
+    return list(filter(TOO_LARGE.match, snapread.sections(log).get(PACKED + 'too large', [])))
+
+
+def unexplained_in_packed(snapshot, parts):
+    """The same for the build with changes in packed data, which is missing when no change fits or there is none"""
+    parts = {name[len(PACKED):]: part for name, part in parts.items() if name.startswith(PACKED)}
+    found = [line for line in filter(None, parts.get('too large', ())) if not TOO_LARGE.match(line)]
+    if 'replaced' not in parts:
+        return found
+    missing = [p for p in PACKED_SECTIONS if p not in parts]
+    if missing:
+        return found + ['the log has no section ' + ', '.join(PACKED + p for p in missing)]
+    return found + Comparison(snapshot, parts).unexplained()
+
+
 def unexplained(snapshot, log):
     """The lines of a log of replaced items that the snapshot of the image doesn't explain"""
     parts = snapread.sections(log)
@@ -367,10 +487,5 @@ def unexplained(snapshot, log):
     if missing:
         return errors or ['the log has no section ' + ', '.join(missing)]
     comparison = Comparison(snapshot, parts)
-    found, places = comparison.build_lines()
-    found += comparison.changed_bytes(places) + comparison.hash_effects() + comparison.other_effects()
-    # An image can be recognized by an item that was changed
-    has_other_root = any(line.startswith('other-tree [0] ') for line in parts['effects'])
-    if parts['parsed'][0] != comparison.parsed and not has_other_root:
-        found.append('the changed image is parsed with ' + ' '.join(parts['parsed']))
-    return errors + found + comparison.put_back() + comparison.own_bytes()
+    return (errors + comparison.unexplained() + comparison.kinds_left_out() + comparison.put_back()
+            + comparison.own_bytes() + unexplained_in_packed(snapshot, parts))

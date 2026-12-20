@@ -609,21 +609,24 @@ def cmd_check(a):
         sys.exit(1)
 
 
-def explain_one(tool, work, image, option, unexplained):
-    """The lines of a log the tool writes about an image that the snapshot of the same parse doesn't explain"""
+def explain_one(tool, work, image, option, unexplained, noted):
+    """The lines of a log the tool writes about an image that the snapshot of the same parse doesn't explain, and
+    those that are worth a note"""
     base = os.path.join(work, os.path.basename(image))
     r = run([tool, '-o', base + '.snap', option, base + '.log', image], timeout=600)
     if r.returncode:
-        return ['tool exit %d: %s' % (r.returncode, r.stderr.strip()[-300:])]
-    found = unexplained(read_text(base + '.snap'), read_text(base + '.log'))
+        return ['tool exit %d: %s' % (r.returncode, r.stderr.strip()[-300:])], []
+    log = read_text(base + '.log')
+    found = unexplained(read_text(base + '.snap'), log)
     # What has nothing to explain isn't kept, as the snapshots of all images take many gigabytes
     for path in (base + '.snap', base + '.log') if not found else ():
         os.remove(path)
-    return found
+    return found, noted(log)
 
 
-def explain_logs(a, option, unexplained):
-    """Writes a log of every image with an option of the snapshot tool, and prints what nothing explains"""
+def explain_logs(a, option, unexplained, noted=lambda log: [], note=''):
+    """Writes a log of every image with an option of the snapshot tool, and prints what nothing explains, and how
+    many images have lines that are worth a note"""
     require_current([], a.as_built, [a.only])
     tool = os.path.join(BUILDS, a.only, 'uefitool_snapshot')
     chosen = chosen_names(a.sets, a.names, a.filter)
@@ -634,8 +637,10 @@ def explain_logs(a, option, unexplained):
         os.makedirs(work)
         images = [i for i in set_images(set_name) if os.path.basename(i) in set(names)]
         with ThreadPoolExecutor(a.jobs) as pool:
-            found = list(pool.map(lambda image: explain_one(tool, work, image, option, unexplained), images))
-        wrong = [(os.path.basename(i), lines) for i, lines in zip(images, found) if lines]
+            found = list(pool.map(lambda image: explain_one(tool, work, image, option, unexplained, noted),
+                                  images))
+        wrong = [(os.path.basename(i), lines) for i, (lines, _) in zip(images, found) if lines]
+        notes = [(os.path.basename(i), lines) for i, (_, lines) in zip(images, found) if lines]
         failed += len(wrong)
         print('%-11s %d images, %d with lines that nothing explains' % (set_name, len(images), len(wrong)))
         for name, lines in wrong[:a.show]:
@@ -644,6 +649,10 @@ def explain_logs(a, option, unexplained):
                 print('    ' + line)
         if wrong:
             print('  their snapshots and logs are in ' + work)
+        if notes:
+            print('  %d images %s' % (len(notes), note))
+        for name, lines in notes[:a.show]:
+            print('  %s: %s' % (name, '; '.join(lines)))
     if failed:
         sys.exit(1)
 
@@ -656,8 +665,10 @@ def cmd_rebuild_check(a):
 
 def cmd_replace_check(a):
     """Changes one byte in an item of each kind in every image, and puts it back. Only the fields over a change may
-    follow it, the parser has to find them right, and every hash that breaks has to be one the builder names"""
-    explain_logs(a, '--replace-log', replacecheck.unexplained)
+    follow it, the parser has to find them right, and every hash that breaks has to be one the builder names. The
+    same in packed data, which is packed again into its old place"""
+    explain_logs(a, '--replace-log', replacecheck.unexplained, replacecheck.too_large,
+                 'have packed data without room for the change')
 
 
 def cmd_boot_test(a):

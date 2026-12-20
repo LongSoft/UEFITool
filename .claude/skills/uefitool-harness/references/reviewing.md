@@ -226,6 +226,15 @@ this must hold:
   builder calculates what the vendor did, with the sizes of header and tail read from the bytes. A volume that
   states more than its place has also gets another length.
 
+A second build does the same to an item in packed data, one for each compression that can be packed. Its sections
+of the log begin with `packed`:
+
+- The data of each packed section around the change is compared as the image is: only the byte and the fields over
+  it may differ. In the image, the packed bytes may differ too, as the packer is another one than the vendor's.
+- Data that gets too long for its place is listed under `packed too large` and left out of the build. That is no
+  fault: the command prints how many images have some. Many of them at once mean that a packer got worse.
+- Hashes, fields and recovery paths are compared as above.
+
 After a change to the check, try it on builders with a fault: leave out a field, an effect, or a part of a range.
 A check that still passes proves nothing about that part.
 

@@ -24,6 +24,7 @@
 #include <vector>
 
 #include "../../common/bytereader.h"
+#include "../../common/compression/packing.h"
 #include "../../common/formats/uefi/uefi_file.h"
 #include "../../common/formats/uefi/uefi_section.h"
 #include "../../common/formats/uefi/uefi_volume.h"
@@ -31,8 +32,10 @@
 #include "../../common/types.h"
 
 typedef std::map<std::pair<UINT8, UINT8>, std::vector<UModelIndex>> ItemsByKind;
+typedef std::map<UINT8, std::vector<UModelIndex>> ItemsByCompression;
 
-// More ranges than this are a fault anyway, as an image has fewer kinds of items and fields over them
+// More ranges than this are a fault anyway, as an image has fewer kinds of items and fields over them. Only
+// packed data has more, which differs all over after a change
 static const size_t MAX_RANGES = 5000;
 
 static bool isSplitRest(const TreeModel & model, const UModelIndex & index)
@@ -60,6 +63,32 @@ static void collectItems(const TreeModel & model, const UModelIndex & index, Ite
         collectItems(model, model.index(i, 0, index), leaves, withFields);
 }
 
+// The item whose unpacked data the item lies in, invalid for one in the image
+static UModelIndex packedItemAround(const TreeModel & model, const UModelIndex & index)
+{
+    if (model.inImage(index))
+        return UModelIndex();
+    UModelIndex holder = model.parent(index);
+    while (holder.isValid() && !model.holdsUnpackedData(holder))
+        holder = model.parent(holder);
+    return holder;
+}
+
+// The items without items in them that lie in packed data, by its compression
+static void collectPackedItems(const TreeModel & model, const UModelIndex & index, const UINT8 compression,
+                               ItemsByCompression & items)
+{
+    if (model.action(index) == Actions::Remove)
+        return;
+    UINT8 compressionBelow = compression;
+    if (model.holdsUnpackedData(index))
+        compressionBelow = compressionOfSection(&model, index);
+    if (canPack(compression) && model.rowCount(index) == 0 && model.bodySize(index) > 0)
+        items[compression].push_back(index);
+    for (int i = 0; i < model.rowCount(index); i++)
+        collectPackedItems(model, model.index(i, 0, index), compressionBelow, items);
+}
+
 // The place in the image of the last byte in the body of an item
 static UINT32 lastBodyByte(const TreeModel & model, const UModelIndex & index)
 {
@@ -73,7 +102,8 @@ static UINT32 lastBodyByte(const TreeModel & model, const UModelIndex & index)
     return places[i].first + offset;
 }
 
-static void dumpDifferences(std::ostream & out, const UByteArray & before, const UByteArray & after)
+static void dumpDifferences(std::ostream & out, const UByteArray & before, const UByteArray & after,
+                            const size_t maxRanges = MAX_RANGES)
 {
     if (before.size() != after.size()) {
         out << "size " << hex((UINT64)after.size()) << ", was " << hex((UINT64)before.size()) << '\n';
@@ -88,11 +118,11 @@ static void dumpDifferences(std::ostream & out, const UByteArray & before, const
         if (i == start)
             continue;
         count++;
-        if (count <= MAX_RANGES)
+        if (count <= maxRanges)
             out << hex(start) << '+' << hex(i - start) << '\n';
     }
-    if (count > MAX_RANGES)
-        out << count - MAX_RANGES << " more ranges\n";
+    if (count > maxRanges)
+        out << count - maxRanges << " more ranges\n";
 }
 
 static void dumpError(std::ostream & out, const char* step, const ReplaceResult & result)
@@ -266,6 +296,126 @@ static void dumpOwnBytes(std::ostream & out, const ParsedImage & image, const It
     }
 }
 
+static ItemReplacement withLastByteInverted(const TreeModel & model, const UModelIndex & index)
+{
+    ItemReplacement change = { index, model.body(index), true };
+    change.bytes[change.bytes.size() - 1] = (char)~change.bytes.at(change.bytes.size() - 1);
+    return change;
+}
+
+static void dumpBuildLog(std::ostream & out, const FfsBuilder & builder)
+{
+    const std::vector<BuildLogEntry> log = builder.log();
+    for (size_t i = 0; i < log.size(); i++)
+        out << buildLogLine(log[i]);
+}
+
+// Builds the image with the changes. Those that make packed data too long for its place are left out and listed
+static ReplaceResult buildWhatFits(std::ostream & out, FfsBuilder & builder, const TreeModel & model,
+                                   std::vector<ItemReplacement> & changes, UByteArray & built)
+{
+    for (;;) {
+        const ReplaceResult result = builder.replace(model.index(0, 0), changes, built);
+        if (result.error != ReplaceErrors::PackedTooLarge && result.error != ReplaceErrors::NotPackable)
+            return result;
+        std::vector<ItemReplacement> others;
+        for (size_t i = 0; i < changes.size(); i++) {
+            if (!isInside(model, changes[i].index, std::vector<UModelIndex>(1, result.index))) {
+                others.push_back(changes[i]);
+                continue;
+            }
+            out << '[' << path(changes[i].index) << "] ";
+            if (result.error == ReplaceErrors::NotPackable)
+                out << "can't be packed in [";
+            else
+                out << "needs " << hex((UINT64)result.missing) << " more in [";
+            out << path(result.index) << "]\n";
+        }
+        // An error about an item that holds no change would come again
+        if (others.size() == changes.size())
+            return result;
+        changes = others;
+    }
+}
+
+// The packed sections around the changes, those in other packed data included
+static std::vector<UModelIndex> packedItemsAround(const TreeModel & model,
+                                                  const std::vector<ItemReplacement> & changes)
+{
+    std::vector<UModelIndex> holders;
+    for (size_t i = 0; i < changes.size(); i++) {
+        UModelIndex holder = packedItemAround(model, changes[i].index);
+        for (; holder.isValid(); holder = packedItemAround(model, holder)) {
+            if (std::find(holders.begin(), holders.end(), holder) == holders.end())
+                holders.push_back(holder);
+        }
+    }
+    return holders;
+}
+
+// What changed in the data of each of the packed sections
+static void dumpDataDifferences(std::ostream & out, const ParsedImage & image, const ParsedImage & changed,
+                                const std::vector<UModelIndex> & holders)
+{
+    for (size_t i = 0; i < holders.size(); i++) {
+        const UModelIndex found = sameItem(image.model, holders[i], changed.model);
+        out << '[' << path(holders[i]) << "] data";
+        if (!found.isValid()) {
+            out << " gone\n";
+            continue;
+        }
+        out << '\n';
+        dumpDifferences(out, image.model.uncompressedData(holders[i]), changed.model.uncompressedData(found),
+                        SIZE_MAX);
+    }
+}
+
+// Changes a byte in the packed data of each compression that can be packed, all in one build. The packed bytes
+// differ from the vendor's after any change, so the data is compared instead
+static void dumpPackedReplacements(std::ostream & out, const ParsedImage & image, const ParseOptions & options)
+{
+    ItemsByCompression items;
+    collectPackedItems(image.model, image.model.index(0, 0), COMPRESSION_ALGORITHM_NONE, items);
+    std::vector<ItemReplacement> changes;
+    for (ItemsByCompression::const_iterator it = items.begin(); it != items.end(); ++it)
+        changes.push_back(withLastByteInverted(image.model, it->second[it->second.size() / 2]));
+
+    out << "## packed too large\n";
+    FfsBuilder builder(&image.model);
+    UByteArray built;
+    const ReplaceResult result = buildWhatFits(out, builder, image.model, changes, built);
+    dumpError(out, "packed", result);
+    if (changes.empty() || result.error != ReplaceErrors::None)
+        return;
+    out << "## packed replaced\n";
+    for (size_t i = 0; i < changes.size(); i++)
+        out
+            << '['
+            << path(changes[i].index)
+            << "] last byte of the body, in the data of ["
+            << path(packedItemAround(image.model, changes[i].index))
+            << "]\n";
+    out << "## packed build\n";
+    dumpBuildLog(out, builder);
+    out << "## packed changed\n";
+    const std::vector<UModelIndex> holders = packedItemsAround(image.model, changes);
+    dumpDifferences(out, image.bytes, built, SIZE_MAX);
+    TreeModel changedModel;
+    FfsParser changedParser(&changedModel);
+    const USTATUS parseResult = parseImage(changedParser, options, built);
+    const std::vector<Message> messages = changedParser.getMessages();
+    const ParsedImage changed = { built, changedModel, messages };
+    out << "## packed data\n";
+    dumpDataDifferences(out, image, changed, holders);
+    out << "## packed effects\n";
+    dumpEffects(out, image, changed);
+    out << "## packed items\n";
+    dumpCheckedItems(out, changedModel, changedModel.index(0, 0));
+    out << "## packed wrong tails\n";
+    dumpWrongTails(out, messages);
+    out << "## packed parsed\nparse=" << parseResult << '\n';
+}
+
 void dumpReplacements(std::ostream & out, const ParsedImage & image, const ParseOptions & options)
 {
     const UModelIndex root = image.model.index(0, 0);
@@ -277,9 +427,7 @@ void dumpReplacements(std::ostream & out, const ParsedImage & image, const Parse
     std::vector<ItemReplacement> changes;
     for (ItemsByKind::const_iterator it = leaves.begin(); it != leaves.end(); ++it) {
         const UModelIndex index = it->second[it->second.size() / 2];
-        ItemReplacement change = { index, image.model.body(index), true };
-        change.bytes[change.bytes.size() - 1] = (char)~change.bytes.at(change.bytes.size() - 1);
-        changes.push_back(change);
+        changes.push_back(withLastByteInverted(image.model, index));
         out << '[' << path(index) << "] byte at " << hex(lastBodyByte(image.model, index)) << '\n';
     }
 
@@ -288,9 +436,7 @@ void dumpReplacements(std::ostream & out, const ParsedImage & image, const Parse
     const ReplaceResult result = builder.replace(root, changes, built);
     dumpError(out, "replace", result);
     out << "## build\n";
-    const std::vector<BuildLogEntry> log = builder.log();
-    for (size_t i = 0; i < log.size(); i++)
-        out << buildLogLine(log[i]);
+    dumpBuildLog(out, builder);
 
     if (result.error == ReplaceErrors::None) {
         out << "## changed\n";
@@ -312,6 +458,7 @@ void dumpReplacements(std::ostream & out, const ParsedImage & image, const Parse
     }
     out << "## own\n";
     dumpOwnBytes(out, image, withFields);
+    dumpPackedReplacements(out, image, options);
     out << "## result\ndone\n";
 }
 
@@ -339,9 +486,7 @@ bool replaceItem(std::ostream & out, const ParsedImage & image, const ParseOptio
     dumpError(out, "replace", replaced);
     if (replaced.error != ReplaceErrors::None)
         return false;
-    const std::vector<BuildLogEntry> log = builder.log();
-    for (size_t i = 0; i < log.size(); i++)
-        out << buildLogLine(log[i]);
+    dumpBuildLog(out, builder);
     TreeModel changedModel;
     FfsParser changedParser(&changedModel);
     (void)parseImage(changedParser, options, result);

@@ -314,5 +314,143 @@ class Unexplained(unittest.TestCase):
         self.check([], image=snapshot(result='parse=39 (Volumes not found)'), parsed=['parse=39'])
 
 
+# A file with a packed section. Its data of 60h bytes is a file with a section, which has packed data of its own:
+# two raw sections of 4h + 8h and 4h + 4h bytes. Items in packed data have no base, and their offsets count from
+# the header of the item around them on
+PACKED_TREE = """# uefitool_snapshot v1
+## tree
+[0] Image / UEFI | image
+  offset=0h base=0h fixed=0 compressed=0
+  header=0 body=200h:1C4DBA8E tail=0
+[0.0] File / Freeform | outer
+  offset=40h base=40h fixed=0 compressed=0
+  header=18h:1C4DBA8E body=68h:CE24E532 tail=0
+  | Data checksum: 33h, valid
+[0.0.0] Section / Compressed | packed
+  offset=18h base=58h fixed=0 compressed=1
+  header=8h:1C4DBA8E body=60h:CE24E532 tail=0 uncompressed=80h:1C45ECFA
+[0.0.0.0] File / Freeform | inner
+  offset=8h base=- fixed=0 compressed=1
+  header=18h:1C4DBA8E body=68h:CE24E532 tail=0
+  | Data checksum: 44h, valid
+[0.0.0.0.0] Section / Compressed | packed again
+  offset=18h base=- fixed=0 compressed=1
+  header=8h:1C4DBA8E body=60h:CE24E532 tail=0 uncompressed=14h:1C45ECFA
+[0.0.0.0.0.0] Section / Raw | first
+  offset=8h base=- fixed=0 compressed=1
+  header=4h:1C4DBA8E body=8h:CE24E532 tail=0
+[0.0.0.0.0.1] Section / Raw | second
+  offset=14h base=- fixed=0 compressed=1
+  header=4h:1C4DBA8E body=4h:CE24E532 tail=0
+## messages
+## result
+parse=0 (Success)
+"""
+LEAF = '0.0.0.0.0.1'
+PACKED_BUILD = ['[%s] Body replaced' % LEAF, '[0.0.0.0.0] Packed again, as [%s] changed' % LEAF,
+                '[0.0.0.0] File data checksum: 55h, was 44h, as [%s] changed' % LEAF,
+                '[0.0.0] Packed again, as [%s] changed' % LEAF,
+                '[0.0] File data checksum: 66h, was 33h, as [%s] changed' % LEAF]
+PACKED_DATA = ['[0.0.0.0.0] data', '13h+1h', '[0.0.0] data', '11h+1h', '20h+30h', '51h+2Fh']
+PACKED = {'replaced': ['[%s] last byte of the body, in the data of [0.0.0.0.0]' % LEAF], 'build': PACKED_BUILD,
+          'changed': ['51h+1h', '60h+3h', '65h+5Bh'], 'data': PACKED_DATA, 'effects': [], 'items': [],
+          'wrong tails': [], 'parsed': ['parse=0']}
+UNTOUCHED = {'replaced': [], 'build': [], 'changed': [], 'effects': [], 'items': [], 'wrong tails': [], 'back': [],
+             'parsed': ['parse=0'], 'own': []}
+
+
+class UnexplainedInPackedData(unittest.TestCase):
+    def check(self, expected, image=PACKED_TREE, too_large=(), untouched=(), **sections):
+        """The items of the other build, in which nothing changes, are those untouched"""
+        parts = dict(UNTOUCHED, items=untouched)
+        parts['packed too large'] = too_large
+        parts.update({'packed ' + name: lines for name, lines in dict(PACKED, **sections).items()})
+        parts['result'] = ['done']
+        self.log = ''.join('## %s\n%s' % (name, ''.join(l + '\n' for l in lines))
+                           for name, lines in parts.items() if lines is not None)
+        self.assertEqual(replacecheck.unexplained(image, self.log), expected)
+
+    def test_a_change_with_the_fields_over_it_in_each_data_is_explained(self):
+        self.check([])
+
+    def test_no_change_in_packed_data_is_explained(self):
+        self.check([], **{name: None for name in PACKED})
+
+    def test_a_part_that_is_missing_is_found(self):
+        self.check(['the log has no section packed data, packed parsed'], data=None, parsed=None)
+
+    def test_an_error_of_the_builder_is_found(self):
+        self.check(['packed error 5 at [0.0.0]'], too_large=['packed error 5 at [0.0.0]'],
+                   **{name: None for name in PACKED})
+
+    def test_data_without_room_is_no_fault_and_listed(self):
+        line = '[%s] needs 3h more in [0.0.0]' % LEAF
+        self.check([], too_large=[line])
+        self.assertEqual(replacecheck.too_large(self.log), [line])
+        line = "[%s] can't be packed in [0.0.0]" % LEAF
+        self.check([], too_large=[line])
+        self.assertEqual(replacecheck.too_large(self.log), [line])
+        self.check(['something else'], too_large=['something else'])
+        self.assertEqual(replacecheck.too_large(self.log), [])
+
+    def test_bytes_that_change_elsewhere_in_the_data_are_found(self):
+        self.check(['changed in [0.0.0.0.0]: 12h+2h'], data=['[0.0.0.0.0] data', '12h+2h'] + PACKED_DATA[2:])
+        self.check(['changed in [0.0.0]: 10h+2h'], data=PACKED_DATA[:3] + ['10h+2h'] + PACKED_DATA[4:])
+        self.check(['changed in [0.0.0]: 1Fh+1h'], data=PACKED_DATA + ['1Fh+1h'])
+        self.check(['changed in [0.0.0]: size 81h, was 80h'], data=PACKED_DATA + ['size 81h, was 80h'])
+        # A place in the data isn't one in the image
+        self.check(['changed: 20h+30h'], changed=['20h+30h', '51h+1h', '60h+60h'])
+        # The packed bytes end where the body does
+        self.check(['changed: 60h+61h'], changed=['51h+1h', '60h+61h'])
+
+    def test_packed_bytes_can_go_on_at_another_place(self):
+        outer = '  header=18h:1C4DBA8E body=68h:CE24E532 tail=0\n'
+        image = PACKED_TREE.replace(outer, outer + '  record: split-item firstSize=40h restBase=120h\n', 1)
+        # 60h to C0h is cut at 80h
+        self.check([], image=image, changed=['51h+1h', '60h+20h', '120h+40h'])
+        self.check(['changed: 80h+1h', 'changed: 160h+1h'], image=image, changed=['51h+1h', '80h+1h', '160h+1h'])
+
+    def test_a_byte_that_stays_in_the_data_is_found(self):
+        self.check(['[%s] the byte at 13h is the same' % LEAF], data=PACKED_DATA[:1] + PACKED_DATA[2:])
+
+    def test_data_that_is_gone_is_found(self):
+        self.check(['changed in [0.0.0.0.0]: 11h+1h', 'changed in [0.0.0.0.0]: 20h+30h',
+                    'changed in [0.0.0.0.0]: 51h+2Fh', 'the data of [0.0.0] is missing'],
+                   data=PACKED_DATA[:2] + PACKED_DATA[3:])
+        self.check(['changed in [0.0.0.0.0]: [0.0.0] data gone', 'the data of [0.0.0] is missing'],
+                   data=PACKED_DATA[:2] + ['[0.0.0] data gone'])
+
+    def test_every_packed_item_around_the_change_is_packed_again(self):
+        self.check(['[0.0.0] was not packed again'], build=PACKED_BUILD[:3] + PACKED_BUILD[4:])
+        other = '[0.0] Packed again, as [%s] changed' % LEAF
+        self.check([other], build=PACKED_BUILD + [other])
+        other = '[0.0.0] Packed again, as [0.0.0.0.0.0] changed'
+        self.check([other], build=PACKED_BUILD + [other])
+
+    def test_a_field_in_packed_data_that_is_wrong_after_the_change_is_found(self):
+        item = PACKED_TREE[PACKED_TREE.index('[0.0.0.0] '):PACKED_TREE.index('[0.0.0.0.0] ')]
+        item = item.replace('44h, valid', '44h, invalid, should be 55h')
+        self.check(['[0.0.0.0] File data checksum: 44h is wrong after the change'], items=item.split('\n')[:-1])
+
+    def test_a_hash_over_packed_bytes_that_changed_has_to_be_named(self):
+        outer = PACKED_TREE[PACKED_TREE.index('[0.0] '):PACKED_TREE.index('[0.0.0] ')]
+        found = 'the ami-v3 hash of [0.0] has a change, and the effect is '
+        effect = 'breaks-hash [0.0] group=1 AMI v3 protected range hash covers the change at 62h'
+
+        def with_hash(size, result):
+            return outer + '  record: %s\n' % integrity(0x62, size, result)
+
+        def check(expected, size, result, effects):
+            valid = with_hash(size, 'valid')
+            self.check(expected, image=PACKED_TREE.replace(outer, valid), untouched=valid.split('\n')[:-1],
+                       items=with_hash(size, result).split('\n')[:-1], effects=effects)
+
+        check([], 2, 'invalid', [effect])
+        check([found + 'None '], 2, 'invalid', [])
+        # The packed bytes don't all change
+        check([found + 'breaks-hash AMI v3 protected range hash covers the change at 63h'], 2, 'invalid',
+              [effect.replace('62h', '63h')])
+
+
 if __name__ == '__main__':
     unittest.main()
