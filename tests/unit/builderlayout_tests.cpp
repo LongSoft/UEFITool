@@ -395,6 +395,40 @@ TEST_CASE("The last file of a volume ends with it, and can't get a size that wou
     }
 }
 
+TEST_CASE("The last file of a volume keeps its size when it has to stay, or when another one breaks its alignment")
+{
+    const std::string section = ffsSection(EFI_SECTION_RAW, std::string(0x1C, 'v'));
+    const std::string top = std::string(EFI_FFS_VOLUME_TOP_FILE_GUID.constData(), 16);
+    const UINT8 aligned16 = 0x08; // Its data begins at a multiple of 10h
+    const struct {
+        UINT8 attributes;
+        size_t bodySize;
+        UINT8 error;
+    } cases[] = { { aligned16, 0x1C, ReplaceErrors::None },
+                  { aligned16, 0x2C, ReplaceErrors::None },
+                  { aligned16, 0x0C, ReplaceErrors::None },
+                  { aligned16, 0x24, ReplaceErrors::OtherSize },
+                  { aligned16, 0x14, ReplaceErrors::OtherSize },
+                  { FFS_ATTRIB_FIXED, 0x1C, ReplaceErrors::None },
+                  { FFS_ATTRIB_FIXED, 0x24, ReplaceErrors::OtherSize } };
+    for (size_t i = 0; i < sizeof(cases) / sizeof(cases[0]); i++) {
+        CAPTURE(i);
+        const std::string file = ffsFileWithGuid(top, EFI_FV_FILETYPE_FREEFORM, section, cases[i].attributes);
+        std::string files[] = { fileWith('A', 0x20), padFile(0x200), file };
+        const size_t size = 0x48 + 0x40 + 0x200 + file.size();
+        const Parsed before(ffsVolume(std::vector<std::string>(files, files + 3), size));
+        const char letter = top[0];
+        std::string image;
+        const ReplaceResult result = resized(before, letter, cases[i].bodySize, image);
+        CHECK(result.error == cases[i].error);
+        if (result.error != ReplaceErrors::None) {
+            CHECK(result.index == before.file(letter));
+            continue;
+        }
+        CHECK(Parsed(image).messages == before.messages);
+    }
+}
+
 // A TE image linked for its address, and for the address of one of its own bytes. Its relocations name that one
 static const UINT32 TE_STRIPPED = 0x100;
 static const size_t TE_ADDRESS = 0x40; // In the image

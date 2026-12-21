@@ -874,9 +874,13 @@ bool FfsBuilder::placeFiles(const UModelIndex & index, const std::vector<VolumeP
             break;
         layout = larger;
     }
-    if (layout.unaligned.isValid()) {
-        setFailure(ReplaceErrors::OtherSize, layout.unaligned,
-                   UString("Has to end with its volume, so its size has to be a multiple of 8 bytes"));
+    if (layout.keepsSize.isValid()) {
+        UString text("Has to end with its volume, so its size has to be a multiple of 8 bytes");
+        if (layout.endProblem == EndProblems::Unaligned)
+            text = UString("Has to end with its volume, so its size can change only by the alignment of its data");
+        else if (layout.endProblem == EndProblems::Pinned)
+            text = UString("Has to end with its volume and stay where it begins, so it has to keep its size");
+        setFailure(ReplaceErrors::OtherSize, layout.keepsSize, text);
         return false;
     }
     if (layout.missing > 0) {

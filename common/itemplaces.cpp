@@ -397,6 +397,11 @@ bool ItemPlaces::hasToStay(const UModelIndex & index, const UModelIndex & moved,
     return false;
 }
 
+bool ItemPlaces::isPinned(const UModelIndex & index) const
+{
+    return hasPin(model, index, false);
+}
+
 bool ItemPlaces::isKnownToParser(const StayReason & reason) const
 {
     const bool isOwnRule = reason.reason == StayReasons::Core

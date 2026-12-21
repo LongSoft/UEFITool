@@ -161,6 +161,24 @@ static LayoutItem layoutItemOf(const TreeModel* model, const StayReason & reason
     return item;
 }
 
+// An item that keeps its distance to the end of the volume begins elsewhere with another size. It has to begin
+// at a place of files, with its data aligned as it asks, and not move at all if the parser pinned it. Items in it
+// that have to stay can keep their places, as they keep their distance to the end too
+static UINT8 endProblemOf(const LayoutItem & item, const UINT32 oldOffset, const bool isPinned)
+{
+    if (item.offset % FILE_GRANULARITY != 0)
+        return EndProblems::BetweenPlaces;
+    if (item.offset == oldOffset)
+        return EndProblems::None;
+    if (isPinned)
+        return EndProblems::Pinned;
+    const bool isAligned =
+        item.alignment <= FILE_GRANULARITY || (item.offset + item.alignedOffset) % item.alignment == 0;
+    if (!isAligned)
+        return EndProblems::Unaligned;
+    return EndProblems::None;
+}
+
 VolumeLayout layOutVolume(const TreeModel* model, ItemPlaces & places, const UModelIndex & volume,
                           const std::vector<VolumePart> & parts, const UINT32 bodySize)
 {
@@ -205,8 +223,11 @@ VolumeLayout layOutVolume(const TreeModel* model, ItemPlaces & places, const UMo
     for (size_t i = 0; i < placed.size(); i++) {
         const VolumePart & part = parts[placed[i]];
         const bool hasOtherSize = part.index.isValid() && (UINT32)part.bytes.size() != model->fullSize(part.index);
-        if (hasOtherSize && items[i].isFixed && items[i].offset % FILE_GRANULARITY != 0) {
-            layout.unaligned = part.index;
+        if (!hasOtherSize || !items[i].isFixed)
+            continue;
+        layout.endProblem = endProblemOf(items[i], model->offset(part.index), places.isPinned(part.index));
+        if (layout.endProblem != EndProblems::None) {
+            layout.keepsSize = part.index;
             return layout;
         }
     }

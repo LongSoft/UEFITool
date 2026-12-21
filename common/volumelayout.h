@@ -41,13 +41,24 @@ struct StayingPart {
     StayReason reason;
 };
 
+// Why an item that ends with its volume can't have its new size, as its start moves with it
+namespace EndProblems {
+enum : UINT8 {
+    None = 0,
+    BetweenPlaces = 1, // Its start would lie between two places of files
+    Unaligned = 2,     // Its data would lose the alignment it asks for
+    Pinned = 3         // Its start would move, and the parser pinned it
+};
+}
+
 struct VolumeLayout {
     UByteArray body;              // Empty when the items don't fit
     UINT32 usedSpace;             // Where the free space begins, counted from the start of the volume
     std::vector<MovedPart> moved; // From the first to the last
     UINT32 missing;               // How many bytes are too few
     UModelIndex blockedBy;        // The item that stays and is in the way, invalid for the end of the volume
-    UModelIndex unaligned;        // One that has to end with the volume, and has a size that isn't a multiple of 8
+    UModelIndex keepsSize;        // One that has to end with the volume, and can't with its new size
+    UINT8 endProblem;             // Why not
     std::vector<StayingPart> staying;
     UINT32 oldRoom; // What the empty pad files of the volume took, and what the new ones do
     UINT32 newRoom;

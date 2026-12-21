@@ -75,6 +75,9 @@ public:
     // Whether an item is code that runs in place, and all its addresses are known
     bool canBeLinked(const UModelIndex & index);
 
+    // Whether the parser pinned the item itself, for another reason than code in it
+    bool isPinned(const UModelIndex & index) const;
+
     // Why an item has to stay where it is, for itself or for one in it
     StayReason stayReason(const UModelIndex & index);
 
