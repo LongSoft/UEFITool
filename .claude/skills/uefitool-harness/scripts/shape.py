@@ -247,6 +247,7 @@ def read_tidy(repo, output):
             continue
         path, number, column = os.path.relpath(m.group(1), repo), int(m.group(2)), int(m.group(3))
         kind, text, check = m.groups()[3:]
+        following = diagnostics[i + 1] if i + 1 < len(diagnostics) else None
         if check == 'readability-function-size':
             function = re.search(r"'([^']*)'", text).group(1)
         elif kind != 'note':
@@ -254,7 +255,7 @@ def read_tidy(repo, output):
         elif re.match(r'\d+ parameters', text) and function not in MANY_PARAMETERS:
             found.append((path, number, "function '%s' has %s parameters, at most %d are allowed"
                           % (function, text.split()[0], MAX_PARAMETERS), column))
-        elif text.startswith('nesting level') and not opened_by_doctest(next(iter(diagnostics[i + 1:]), None)):
+        elif text.startswith('nesting level') and not opened_by_doctest(following):
             hints.append((path, number, "function '%s' has more than %d levels here" % (function, MAX_LEVELS)))
     return sorted(set(found)), sorted(set(hints))
 

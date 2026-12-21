@@ -2182,7 +2182,6 @@ def cmd_lint(a):
     sys.exit(1 if found else 0)
 
 
-
 def cmd_platforms(a):
     """Runs CI's jobs on the machines of the config that UEFITOOL_PLATFORMS names, for HEAD"""
     shown = run(['git', '-C', REPO, 'show', 'HEAD:.github/workflows/main.yml'])

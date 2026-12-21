@@ -9,7 +9,7 @@ import unittest
 
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', 'scripts'))
 import platforms  # noqa: E402
-from platforms import Allowed, Config, ConfigError, Job, Machine, Place, Result, Step, Warning  # noqa: E402
+from platforms import Allowed, Config, ConfigError, Job, LogWarning, Machine, Place, Result, Step  # noqa: E402
 
 WORKFLOW = ('name: CI\non:\n  push:\njobs:\n\n  job_a:\n    runs-on: x\n    steps:\n      - run: a  \n\n'
             '  job_b:\n    steps:\n      - run: b\n\n#  job_c:\n#    steps:\n')
@@ -251,7 +251,7 @@ class Warnings(unittest.TestCase):
         self.assertIsNotNone(platforms.allowed_by(warnings[1], 'job', allowed))
 
     def test_only_listed_warnings_are_allowed(self):
-        brotli = Warning('common/third-party/brotli/dec/bit_reader.c', 29, 'C4028', '')
+        brotli = LogWarning('common/third-party/brotli/dec/bit_reader.c', 29, 'C4028', '')
         self.assertIsNotNone(platforms.allowed_by(brotli, 'build_release_windows_32'))
         self.assertIsNone(platforms.allowed_by(brotli, 'build_release_windows_64'))
         self.assertIsNone(platforms.allowed_by(brotli._replace(key='C4029'), 'build_release_windows_32'))

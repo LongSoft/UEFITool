@@ -29,7 +29,7 @@ Job = collections.namedtuple('Job', 'shell env steps fingerprint')
 Machine = collections.namedtuple('Machine', 'name shell run copy dir up start stop values')
 Place = collections.namedtuple('Place', 'machine values env')
 Config = collections.namedtuple('Config', 'machines places')
-Warning = collections.namedtuple('Warning', 'path line key text')
+LogWarning = collections.namedtuple('LogWarning', 'path line key text')
 # A warning that a job may have: jobs it may have it in, a path pattern in the tree, its flag or code, and why
 Allowed = collections.namedtuple('Allowed', 'jobs path key reason')
 # status is ok, failed, changed, not mirrored or skipped; log the path of the job's log, or None
@@ -437,11 +437,11 @@ def warning_of(line):
     """The warning that a line of a log reports, or None"""
     m = MSVC_WARNING.match(line) or GCC_WARNING.match(line)
     if m:
-        return Warning(tree_path(m.group('path')), int(m.group('line')), m.group('key') or 'warning',
-                       m.group('text'))
+        return LogWarning(tree_path(m.group('path')), int(m.group('line')), m.group('key') or 'warning',
+                          m.group('text'))
     m = LINK_WARNING.search(line) or CMDLINE_WARNING.search(line)
     if m:
-        return Warning('', 0, m.group('key'), m.group('text'))
+        return LogWarning('', 0, m.group('key'), m.group('text'))
     # A message without a place or a code has its kind in the key, what it says before its first colon: the allow
     # list names one kind, and different ones are found apart
     m = LD_WARNING.match(line)
@@ -454,13 +454,13 @@ def warning_of(line):
             kind, _, detail = detail.partition(': ')
         if file:
             detail = file + (': ' + detail if detail else '')
-        return Warning('', 0, 'ld: ' + kind, detail)
+        return LogWarning('', 0, 'ld: ' + kind, detail)
     m = DRIVER_WARNING.match(line)
     if m and m.group('key'):
-        return Warning('', 0, m.group('key'), m.group('text'))
+        return LogWarning('', 0, m.group('key'), m.group('text'))
     if m:
         kind, _, detail = m.group('text').partition(': ')
-        return Warning('', 0, kind, detail)
+        return LogWarning('', 0, kind, detail)
     return None
 
 
