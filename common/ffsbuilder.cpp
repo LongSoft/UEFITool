@@ -363,6 +363,21 @@ bool FfsBuilder::markMovedCode(const UModelIndex & index, const Distance & aroun
     return isFound;
 }
 
+// The alignment a volume that moves by the distance given loses, or 0. The parser checks the alignment of volumes
+// of revision 2 at their places in the image, unless they are weakly aligned or of an unknown file system
+static UINT32 lostAlignment(const TreeModel* model, const UModelIndex & index, const UINT32 distance)
+{
+    VOLUME_RECORD volumeRecord = { };
+    if (model->type(index) != Types::Volume || !model->record(index, volumeRecord))
+        return 0;
+    const bool isChecked = volumeRecord.revision == 2
+        && !volumeRecord.isWeakAligned
+        && model->subtype(index) != Subtypes::UnknownVolume;
+    if (!isChecked || volumeRecord.alignment <= 1 || distance % volumeRecord.alignment == 0)
+        return 0;
+    return volumeRecord.alignment;
+}
+
 // The layout keeps the files in place that have to stay, or finds no room. A section can still move in its file,
 // and the last file of a volume begins elsewhere when it gets another size. Moved is the outermost item that went
 // the same way
@@ -392,6 +407,12 @@ bool FfsBuilder::checkPlaces(const UModelIndex & index, const Distance & around,
             setFailure(ReplaceErrors::HasToStay, index,
                        UString("Would move, but has to stay, as ") + places.stayReasonToUString(reason), 0,
                        reason.source);
+            return false;
+        }
+        const UINT32 alignment = lostAlignment(model, index, own.inImage);
+        if (alignment != 0) {
+            setFailure(ReplaceErrors::HasToStay, index,
+                       usprintf("Would move, but has to keep its alignment of %Xh", alignment));
             return false;
         }
     }

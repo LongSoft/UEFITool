@@ -524,6 +524,39 @@ static std::string joinSections(const std::vector<std::string> & sections)
     return joined;
 }
 
+TEST_CASE("A volume in a section doesn't lose its alignment when a section in front of it grows")
+{
+    // The volume asks for an alignment of 10h, and an empty raw section in front of it gives it that
+    const std::string inner = ffsVolume(std::vector<std::string>(1, fileWith('V', 0x20)), 0x100);
+    const std::string sections[] = { ffsSection(EFI_SECTION_RAW, std::string(0x1C, 'F')),
+                                     ffsSection(EFI_SECTION_RAW, std::string(8, '\0')),
+                                     ffsSection(EFI_SECTION_FIRMWARE_VOLUME_IMAGE, inner) };
+    const std::string file = ffsFile('F', EFI_FV_FILETYPE_FIRMWARE_VOLUME_IMAGE,
+                                     joinSections(std::vector<std::string>(sections, sections + 3)));
+    const Parsed before(volumeOf(file, padFile(0x200)));
+    const UModelIndex volume = before.model.index(0, 0, before.model.index(2, 0, before.file('F')));
+    REQUIRE(before.model.type(volume) == Types::Volume);
+    REQUIRE(before.model.base(volume) % 0x10 == 0);
+    const struct {
+        size_t bodySize;
+        UINT8 error;
+    } cases[] = { { 0x2C, ReplaceErrors::None },
+                  { 0x0C, ReplaceErrors::None },
+                  { 0x24, ReplaceErrors::HasToStay },
+                  { 0x20, ReplaceErrors::HasToStay } };
+    for (size_t i = 0; i < sizeof(cases) / sizeof(cases[0]); i++) {
+        CAPTURE(i);
+        std::string image;
+        const ReplaceResult result = resized(before, 'F', cases[i].bodySize, image);
+        CHECK(result.error == cases[i].error);
+        if (result.error != ReplaceErrors::None) {
+            CHECK(result.index == volume);
+            continue;
+        }
+        CHECK(Parsed(image).messages == before.messages);
+    }
+}
+
 // A volume that ends at 4 GB with a file whose code lies between two sections without any
 static std::string volumeWithLastFile(const size_t before, const size_t behind, const bool hasRelocations,
                                       const UINT8 type)
