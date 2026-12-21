@@ -314,12 +314,40 @@ static void dumpBuildLog(std::ostream & out, const FfsBuilder & builder, const b
     }
 }
 
+// Finds packed data that got more bytes with a change. It had no room for them before items could get another
+// size, and this check is about changes of the same size, so such changes are left out as they were then
+static bool findGrownPackedData(const TreeModel & model, const FfsBuilder & builder, ReplaceResult & result)
+{
+    static const std::string SIZE_LINE = "Section size: ";
+    static const std::string WAS = ", was ";
+    const std::vector<BuildLogEntry> log = builder.log();
+    for (size_t i = 0; i < log.size(); i++) {
+        const std::string text = str(log[i].text);
+        const size_t was = text.find(WAS);
+        const bool isSize =
+            log[i].result == BuildResults::Changed && text.compare(0, SIZE_LINE.size(), SIZE_LINE) == 0;
+        if (!isSize || was == std::string::npos || !model.holdsUnpackedData(log[i].index))
+            continue;
+        const unsigned long size = std::strtoul(text.c_str() + SIZE_LINE.size(), NULL, 16);
+        const unsigned long oldSize = std::strtoul(text.c_str() + was + WAS.size(), NULL, 16);
+        if (size <= oldSize)
+            continue;
+        result.error = ReplaceErrors::NoRoom;
+        result.index = log[i].index;
+        result.missing = (UINT32)(size - oldSize);
+        return true;
+    }
+    return false;
+}
+
 // Builds the image with the changes. Those that make packed data too long for its place are left out and listed
 static ReplaceResult buildWhatFits(std::ostream & out, FfsBuilder & builder, const TreeModel & model,
                                    std::vector<ItemReplacement> & changes, UByteArray & built)
 {
     for (;;) {
-        const ReplaceResult result = builder.replace(model.index(0, 0), changes, built);
+        ReplaceResult result = builder.replace(model.index(0, 0), changes, built);
+        if (result.error == ReplaceErrors::None)
+            (void)findGrownPackedData(model, builder, result);
         if (result.error != ReplaceErrors::NoRoom && result.error != ReplaceErrors::NotPackable)
             return result;
         std::vector<ItemReplacement> others;
