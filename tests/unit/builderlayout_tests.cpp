@@ -25,6 +25,7 @@
 #include "../../common/formats/uefi/uefi_section.h"
 #include "../../common/formats/uefi/uefi_volume.h"
 #include "../../common/parserinvariants.h"
+#include "../../common/utility.h"
 #include "image_helpers.h"
 #include "unit_tests.h"
 
@@ -1091,6 +1092,45 @@ TEST_CASE("Data behind the free space of a volume keeps free space in front of i
     const ReplaceResult result = resized(before, 'A', 0x100 + free, image);
     CHECK(result.error == ReplaceErrors::NoRoom);
     CHECK(result.missing == sizeof(EFI_FFS_FILE_HEADER));
+}
+
+// The volume with the used space given in its zero vector, as Apple's volumes state it, and a right checksum
+static std::string withUsedSpace(std::string volume, const UINT32 usedSpace)
+{
+    const size_t headerSize = 0x48;
+    put(volume, 12, usedSpace, 4);
+    put(volume, 0x32, 0, 2);
+    const UByteArray header = toBytes(volume.substr(0, headerSize));
+    put(volume, 0x32, calculateChecksum16(reinterpret_cast<const UINT16*>(header.constData()), headerSize), 2);
+    return volume;
+}
+
+// Where the free space of the volume of an image begins
+static UINT32 freeSpaceIn(const Parsed & parsed)
+{
+    const UModelIndex volume = firstItem(parsed.model, Types::Volume);
+    const UModelIndex free = firstItem(parsed.model, Types::FreeSpace, volume);
+    REQUIRE(free.isValid());
+    return parsed.model.offset(free);
+}
+
+TEST_CASE("A volume with data behind its free space states the used space up to that free space")
+{
+    const std::string data = "TAILDATA";
+    std::string volume = volumeOf(fileWith('A', 0x100), fileWith('B', 0x100));
+    volume.replace(volume.size() - data.size(), data.size(), data);
+    const Parsed before(withUsedSpace(volume, freeSpaceIn(Parsed(volume))));
+    REQUIRE(!before.model.records(firstItem(before.model, Types::Volume), RecordKinds::VolumeUsedSpace).empty());
+    std::string image;
+    REQUIRE(resized(before, 'A', 0x120, image).error == ReplaceErrors::None);
+    const Parsed after(image);
+    const UModelIndex newVolume = firstItem(after.model, Types::Volume);
+    const UByteArray header = after.model.header(newVolume);
+    UINT32 stated = 0;
+    REQUIRE(ByteReader(header).read(12, stated));
+    CHECK(stated == freeSpaceIn(after));
+    CHECK(!after.model.records(newVolume, RecordKinds::VolumeUsedSpace).empty());
+    CHECK(after.messages == before.messages);
 }
 
 TEST_CASE("A file that states less than its size keeps its size")

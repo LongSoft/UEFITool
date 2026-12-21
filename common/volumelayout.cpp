@@ -247,10 +247,13 @@ VolumeLayout layOutVolume(const TreeModel* model, ItemPlaces & places, const UMo
 
     const UByteArray oldVolume = model->full(volume);
     UINT32 position = facts.headerSize;
+    UINT32 freeSpace = 0; // Where it begins, when data follows it
     for (size_t i = 0; i < items.size(); i++) {
         layout.newRoom += found.offsets[i] - position;
         // Room in front of data behind the free space is that free space, and a pad file would end it
         const bool isFreeSpace = i < placed.size() && items[i].needsRoom;
+        if (isFreeSpace)
+            freeSpace = position;
         if (found.offsets[i] > position && isFreeSpace)
             layout.body += UByteArray((int)(found.offsets[i] - position), (char)facts.emptyByte);
         else if (found.offsets[i] > position)
@@ -273,7 +276,10 @@ VolumeLayout layOutVolume(const TreeModel* model, ItemPlaces & places, const UMo
         layout.body += alignmentBytes;
         position += toBoundary;
     }
-    layout.usedSpace = facts.headerSize + (UINT32)layout.body.size();
-    layout.body += UByteArray((int)(facts.newSize - layout.usedSpace), (char)facts.emptyByte);
+    const UINT32 itemsEnd = facts.headerSize + (UINT32)layout.body.size();
+    layout.body += UByteArray((int)(facts.newSize - itemsEnd), (char)facts.emptyByte);
+    layout.usedSpace = itemsEnd;
+    if (freeSpace != 0)
+        layout.usedSpace = freeSpace;
     return layout;
 }
