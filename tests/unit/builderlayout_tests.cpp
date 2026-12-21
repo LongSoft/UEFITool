@@ -574,6 +574,50 @@ TEST_CASE("A file that has to stay doesn't move with the volume in a section aro
     CHECK(result.index == before.file('V'));
 }
 
+// A top volume with a PEI module of a raw section of the size given and a PE32 image that asks for an alignment of
+// 20h and is linked for its place
+static std::string volumeWithAlignedCode(const size_t rawSize)
+{
+    const size_t optional =
+        sizeof(EFI_COMMON_SECTION_HEADER) + 0x40 + sizeof(EFI_IMAGE_PE_HEADER) + sizeof(EFI_IMAGE_FILE_HEADER);
+    std::vector<std::string> sections(1, ffsSection(EFI_SECTION_RAW, std::string(rawSize, 'A')));
+    sections.push_back(pe32Section(0, 0, 0));
+    const Parsed probe(
+        topVolume(std::vector<std::string>(1, ffsFile('A', EFI_FV_FILETYPE_PEIM, joinSections(sections)))));
+    const UModelIndex code = probe.model.index(1, 0, probe.file('A'));
+    const UINT32 address = 0U - 0x10000U + probe.model.base(code) + (UINT32)sizeof(EFI_COMMON_SECTION_HEADER);
+    sections[1] = pe32Section(address, 0, 0);
+    put(sections[1], optional + offsetof(EFI_IMAGE_OPTIONAL_HEADER32, SectionAlignment), 0x20, 4);
+    return topVolume(std::vector<std::string>(1, ffsFile('A', EFI_FV_FILETYPE_PEIM, joinSections(sections))));
+}
+
+TEST_CASE("Code that runs in place doesn't move to an address its section alignment doesn't allow")
+{
+    const struct {
+        size_t rawSize;
+        size_t newSize;
+        UINT8 error;
+    } cases[] = { { 0x18, 0x1C, ReplaceErrors::HasToStay },
+                  { 0x18, 0x38, ReplaceErrors::None },
+                  // Where it didn't have the alignment before, it has nothing to lose
+                  { 0x14, 0x18, ReplaceErrors::None } };
+    for (size_t i = 0; i < sizeof(cases) / sizeof(cases[0]); i++) {
+        CAPTURE(i);
+        const Parsed before(volumeWithAlignedCode(cases[i].rawSize));
+        const UModelIndex code = before.model.index(1, 0, before.file('A'));
+        REQUIRE(before.model.subtype(code) == EFI_SECTION_PE32);
+        std::string image;
+        std::vector<BuildLogEntry> log;
+        const ReplaceResult result = resized(before, 'A', cases[i].newSize, image, &log);
+        CHECK(result.error == cases[i].error);
+        if (result.error != ReplaceErrors::None) {
+            CHECK(result.index == code);
+            continue;
+        }
+        CHECK(countOf(log, BuildResults::Linked) == 1);
+    }
+}
+
 // A volume that ends at 4 GB with a file whose code lies between two sections without any
 static std::string volumeWithLastFile(const size_t before, const size_t behind, const bool hasRelocations,
                                       const UINT8 type)

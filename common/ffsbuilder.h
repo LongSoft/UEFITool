@@ -219,6 +219,7 @@ private:
     Distance distanceOf(const UModelIndex & index, const Distance & around) const;
     Distance distanceIn(const UModelIndex & index, const Distance & own) const;
     UINT32 linkDistance(const UModelIndex & index, const Distance & own);
+    UINT32 lostCodeAlignment(const UModelIndex & index, const Distance & own);
     bool markMovedCode(const UModelIndex & index, const Distance & around);
     bool checkPlaces(const UModelIndex & index, const Distance & around, const UModelIndex & moved,
                      const bool isInCore);

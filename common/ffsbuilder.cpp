@@ -378,6 +378,23 @@ static UINT32 lostAlignment(const TreeModel* model, const UModelIndex & index, c
     return volumeRecord.alignment;
 }
 
+// The section alignment that a PE32 image running in place loses when it moves, or 0. Firmware doesn't load one
+// at an address that its alignment doesn't allow. One that didn't have it before has nothing to lose
+UINT32 FfsBuilder::lostCodeAlignment(const UModelIndex & index, const Distance & own)
+{
+    const UINT32 moved = linkDistance(index, own);
+    if (moved == 0 || model->type(index) != Types::Section)
+        return 0;
+    const UByteArray image = model->body(index);
+    const UINT32 alignment = imageAlignment(image);
+    if (alignment <= 1 || moved % alignment == 0)
+        return 0;
+    UINT64 base = 0;
+    if (!imageBaseOf(image, base) || base % alignment != 0)
+        return 0;
+    return alignment;
+}
+
 // The layout keeps the files in place that have to stay, or finds no room. A section can still move in its file,
 // the last file of a volume begins elsewhere when it gets another size, and the files of a volume in a section
 // move with it, where no layout placed them. Moved is the outermost item that went the same way
@@ -410,7 +427,9 @@ bool FfsBuilder::checkPlaces(const UModelIndex & index, const Distance & around,
                        reason.source);
             return false;
         }
-        const UINT32 alignment = lostAlignment(model, index, own.inImage);
+        UINT32 alignment = lostAlignment(model, index, own.inImage);
+        if (alignment == 0)
+            alignment = lostCodeAlignment(index, own);
         if (alignment != 0) {
             setFailure(ReplaceErrors::HasToStay, index,
                        usprintf("Would move, but has to keep its alignment of %Xh", alignment));
