@@ -379,8 +379,8 @@ static UINT32 lostAlignment(const TreeModel* model, const UModelIndex & index, c
 }
 
 // The layout keeps the files in place that have to stay, or finds no room. A section can still move in its file,
-// and the last file of a volume begins elsewhere when it gets another size. Moved is the outermost item that went
-// the same way
+// the last file of a volume begins elsewhere when it gets another size, and the files of a volume in a section
+// move with it, where no layout placed them. Moved is the outermost item that went the same way
 bool FfsBuilder::checkPlaces(const UModelIndex & index, const Distance & around, const UModelIndex & moved,
                              const bool isInCore)
 {
@@ -392,9 +392,10 @@ bool FfsBuilder::checkPlaces(const UModelIndex & index, const Distance & around,
         return true;
     const bool isFile = model->type(index) == Types::File;
     UModelIndex movedWith = moved;
-    if (own.inImage != around.inImage || own.inVolume != around.inVolume)
+    const bool isMovedAlone = own.inImage != around.inImage || own.inVolume != around.inVolume;
+    if (isMovedAlone)
         movedWith = index;
-    if (isMoved && !isFile) {
+    if (isMoved && (!isFile || !isMovedAlone)) {
         StayReason reason = places.ownStayReason(index, movedWith);
         const UINT8 subtype = model->subtype(index);
         const bool isCode =

@@ -557,6 +557,23 @@ TEST_CASE("A volume in a section doesn't lose its alignment when a section in fr
     }
 }
 
+TEST_CASE("A file that has to stay doesn't move with the volume in a section around it")
+{
+    const std::string inner = ffsVolume(std::vector<std::string>(1, fileWith('V', 0x20, FFS_ATTRIB_FIXED)), 0x100);
+    const std::string sections[] = { ffsSection(EFI_SECTION_RAW, std::string(0x1C, 'F')),
+                                     ffsSection(EFI_SECTION_RAW, std::string(8, '\0')),
+                                     ffsSection(EFI_SECTION_FIRMWARE_VOLUME_IMAGE, inner) };
+    const std::string file = ffsFile('F', EFI_FV_FILETYPE_FIRMWARE_VOLUME_IMAGE,
+                                     joinSections(std::vector<std::string>(sections, sections + 3)));
+    const Parsed before(volumeOf(file, padFile(0x200)));
+    REQUIRE(!before.model.records(before.file('V'), RecordKinds::Pin).empty());
+    // The volume keeps its alignment of 10h, and moves with the raw section in front of it
+    std::string image;
+    const ReplaceResult result = resized(before, 'F', 0x2C, image);
+    CHECK(result.error == ReplaceErrors::HasToStay);
+    CHECK(result.index == before.file('V'));
+}
+
 // A volume that ends at 4 GB with a file whose code lies between two sections without any
 static std::string volumeWithLastFile(const size_t before, const size_t behind, const bool hasRelocations,
                                       const UINT8 type)
