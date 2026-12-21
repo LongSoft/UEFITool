@@ -390,6 +390,10 @@ class Runner(unittest.TestCase):
         # What the script said last tells why it ended, such as a shell the machine lacks
         self.assertIn('bash: not found', result.note)
 
+    def test_a_script_that_ends_early_without_output_says_only_how(self):
+        result = self.run_job('echo hi', self.machine(run=['sh', '-c', 'exit 3']))
+        self.assertEqual(result.note, 'the script ended early (exit 3)')
+
     def test_ci_jobs_that_arent_here_fail_the_run(self):
         results = platforms.run_jobs(self.repo, None, None, self.logs, {}, RUNNER_WORKFLOW)
         self.assertEqual([(r.job, r.status) for r in results], [('job_a', 'not mirrored')])

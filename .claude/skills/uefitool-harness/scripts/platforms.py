@@ -604,8 +604,9 @@ def run_job(repo, commit, key, ready, out):
     note = ''
     if not passed:
         step = failed_step(text)
-        last = next((line for line in reversed(text.split('\n')) if line.strip()), '')
-        note = 'step %s failed' % step if step else 'the script ended early (exit %d): %s' % (status, last.strip())
+        last = next((line.strip() for line in reversed(text.split('\n')) if line.strip()), '')
+        said = ': ' + last if last else ''
+        note = 'step %s failed' % step if step else 'the script ended early (exit %d)%s' % (status, said)
     status = 'ok' if passed and not bad else 'failed'
     return Result(key, status, len(warnings), len(warnings) - len(bad), path, note)
 
