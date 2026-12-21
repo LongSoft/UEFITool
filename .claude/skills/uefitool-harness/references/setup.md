@@ -88,7 +88,10 @@ the machines for CI's jobs (Platforms).
     and `_ . / : \ -`, as it goes into the machine's commands unquoted.
   - `copy`: a command that reads a tar on its input and unpacks it into `@@workspace@@`, emptied first. The tar
     holds the commit's tree as `UEFITool/`, the job's script and a script for each step.
-  - `run`: a command that runs `@@script@@` on the machine and passes its output on.
+  - `run`: a command that runs `@@script@@` on the machine and passes its output on. A run waits for it as long
+    as the job takes, which can be hours, so only the connection notices a machine that froze: give ssh
+    `ServerAliveInterval` and `ServerAliveCountMax` for `run` and `copy`, with `-o` or in the host's entry of
+    the ssh config, and it gives up on such a machine.
   - `up`, `start` and `stop`, all optional: a command that ends with 0 when the machine runs, and commands that
     start and stop it. `start` and `stop` go together. A run starts a machine whose `up` fails or is missing, and
     stops only what it started.
@@ -131,13 +134,16 @@ For example, with made-up machines:
   "machines": {
     "linux-vm": {
       "shell": "bash", "dir": "/var/tmp/platforms",
-      "run": ["ssh", "linux-vm", "bash --noprofile --norc @@script@@"],
-      "copy": ["ssh", "linux-vm", "rm -rf @@workspace@@ && mkdir -p @@workspace@@ && tar -x -f - -C @@workspace@@"]
+      "run": ["ssh", "-o", "ServerAliveInterval=30", "-o", "ServerAliveCountMax=4", "linux-vm",
+              "bash --noprofile --norc @@script@@"],
+      "copy": ["ssh", "-o", "ServerAliveInterval=30", "-o", "ServerAliveCountMax=4", "linux-vm",
+               "rm -rf @@workspace@@ && mkdir -p @@workspace@@ && tar -x -f - -C @@workspace@@"]
     },
     "windows-vm": {
       "shell": "powershell", "dir": "C:/p",
-      "run": ["ssh", "windows-vm", "powershell -NoProfile -ExecutionPolicy Bypass -File @@script@@"],
-      "copy": ["ssh", "windows-vm",
+      "run": ["ssh", "-o", "ServerAliveInterval=30", "-o", "ServerAliveCountMax=4", "windows-vm",
+              "powershell -NoProfile -ExecutionPolicy Bypass -File @@script@@"],
+      "copy": ["ssh", "-o", "ServerAliveInterval=30", "-o", "ServerAliveCountMax=4", "windows-vm",
                "rm -r -fo -ea 0 @@workspace@@; mkdir -fo @@workspace@@ > $null; tar -x -f - -C @@workspace@@"],
       "up": ["ssh", "-o", "ConnectTimeout=5", "windows-vm", "exit"],
       "start": ["~/vms/windows.py", "start"],
