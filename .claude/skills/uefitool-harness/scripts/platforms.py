@@ -379,8 +379,14 @@ GCC_WARNING = re.compile(r'^\s*(?P<path>(?:[A-Za-z]:)?[^:\n]+?):(?P<line>\d+):(?
 MSVC_WARNING = re.compile(r'^\s*(?P<path>.+?)\((?P<line>\d+)(?:,\d+)?\)\s*: warning (?P<key>C\d{4}): (?P<text>.*?)'
                           r'(?: \[[^\]]*\])?\s*$')
 LINK_WARNING = re.compile(r'warning (?P<key>LNK\d{4}): (?P<text>.*?)(?: \[[^\]]*\])?\s*$')
-LD_WARNING = re.compile(r'^(?:\S*/)?(?:ld|ld64|lld|ld\.lld|ld\.gold|ld\.bfd)(?:\.exe)?: warning: '
-                        r'(?P<text>.*?)\s*$')
+# Warnings without a place: MSVC's command line, linkers and compiler drivers by any name and in any folder, such
+# as a cross linker or MinGW's ld.exe in a folder with spaces. GNU ld may name the file before the word warning
+CMDLINE_WARNING = re.compile(r'command line warning (?P<key>D\d{4}): (?P<text>.*?)(?: \[[^\]]*\])?\s*$')
+TOOL_FOLDER = r'^(?:[A-Za-z]:)?(?:[^:\n]*[/\\])?(?:[\w.+-]*-)?'
+LD_WARNING = re.compile(TOOL_FOLDER + r'(?:ld|ld64|lld|ld\.lld|ld\.gold|ld\.bfd)(?:\.exe)?: '
+                        r'(?:(?P<file>(?:[A-Za-z]:)?[^:\n]+): )?warning: (?P<text>.*?)\s*$')
+DRIVER_WARNING = re.compile(TOOL_FOLDER + r'(?:gcc|g\+\+|cc|c\+\+|cc1|cc1plus|clang|clang\+\+)(?:-\d+(?:\.\d+)*)?'
+                            r'(?:\.exe)?: warning: (?P<text>.*?)(?: \[(?P<key>-W[^\]]+)\])?\s*$')
 # MSVC prints some paths in lower case, and on Windows they are the same file in any case
 IN_TREE = re.compile(r'(?:^|/)UEFITool/(.*)$', re.IGNORECASE)
 
@@ -392,23 +398,38 @@ def tree_path(path):
     return m.group(1) if m else path
 
 
+def warning_of(line):
+    """The warning that a line of a log reports, or None"""
+    m = MSVC_WARNING.match(line) or GCC_WARNING.match(line)
+    if m:
+        return Warning(tree_path(m.group('path')), int(m.group('line')), m.group('key') or 'warning',
+                       m.group('text'))
+    m = LINK_WARNING.search(line) or CMDLINE_WARNING.search(line)
+    if m:
+        return Warning('', 0, m.group('key'), m.group('text'))
+    # A message without a place or a code has its kind in the key, what it says before its first colon: the allow
+    # list names one kind, and different ones are found apart
+    m = LD_WARNING.match(line)
+    if m:
+        kind, _, detail = m.group('text').partition(': ')
+        if m.group('file'):
+            detail = m.group('file') + (': ' + detail if detail else '')
+        return Warning('', 0, 'ld: ' + kind, detail)
+    m = DRIVER_WARNING.match(line)
+    if m and m.group('key'):
+        return Warning('', 0, m.group('key'), m.group('text'))
+    if m:
+        kind, _, detail = m.group('text').partition(': ')
+        return Warning('', 0, kind, detail)
+    return None
+
+
 def find_warnings(log):
     """The compiler's and linker's warnings in a log, each place and kind once, in the order they came"""
     found, seen = [], set()
     for line in log.split('\n'):
-        m = MSVC_WARNING.match(line) or GCC_WARNING.match(line)
-        if m:
-            warning = Warning(tree_path(m.group('path')), int(m.group('line')), m.group('key') or 'warning',
-                              m.group('text'))
-        elif LINK_WARNING.search(line):
-            m = LINK_WARNING.search(line)
-            warning = Warning('', 0, m.group('key'), m.group('text'))
-        elif LD_WARNING.match(line):
-            # A linker message has no place, so its kind goes into the key: the allow list names one kind,
-            # and different ones are found apart
-            kind, _, detail = LD_WARNING.match(line).group('text').partition(': ')
-            warning = Warning('', 0, 'ld: ' + kind, detail)
-        else:
+        warning = warning_of(line)
+        if warning is None:
             continue
         place = (warning.path.lower(), warning.line, warning.key)
         if place not in seen:

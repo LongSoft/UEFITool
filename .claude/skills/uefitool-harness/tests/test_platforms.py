@@ -153,6 +153,30 @@ class Warnings(unittest.TestCase):
         allowed = [Allowed(('job',), '', 'ld: ignoring duplicate libraries', '')]
         self.assertEqual([platforms.allowed_by(w, 'job', allowed) is not None for w in warnings], [True, False])
 
+    def test_warnings_without_a_place_are_found_too(self):
+        # Compiler drivers, MSVC's command line and linkers of any name or folder print warnings without a place
+        cases = [
+            ("clang: warning: argument unused during compilation: '-pthread' [-Wunused-command-line-argument]",
+             '-Wunused-command-line-argument'),
+            ("cc1plus: warning: command-line option '-Wno-x' is valid for C/ObjC but not for C++",
+             "command-line option '-Wno-x' is valid for C/ObjC but not for C++"),
+            ("cl : command line warning D9025: overriding '/W3' with '/W4' [C:\\w\\build\\x.vcxproj]", 'D9025'),
+            ('/usr/bin/s390x-linux-gnu-ld: warning: creating DT_TEXTREL in a PIE',
+             'ld: creating DT_TEXTREL in a PIE'),
+            ("/usr/bin/ld: libx.a(y.o): warning: the use of `tmpnam' is dangerous, better use `mkstemp'",
+             "ld: the use of `tmpnam' is dangerous, better use `mkstemp'"),
+            ('C:\\Program Files\\mingw64\\bin/../x86_64-w64-mingw32/bin/ld.exe: warning: cannot find entry '
+             'symbol mainCRTStartup', 'ld: cannot find entry symbol mainCRTStartup'),
+        ]
+        for line, key in cases:
+            with self.subTest(line):
+                self.assertEqual([(w.path, w.line, w.key) for w in platforms.find_warnings(line + '\n')],
+                                 [('', 0, key)])
+        others = ('-- Check for working CXX compiler: /usr/bin/c++ - skipped\n'
+                  '[ 15%] Building CXX object common/CMakeFiles/x.dir/warning.cpp.o\n'
+                  'ld: 2 duplicate symbols for architecture arm64\n')
+        self.assertEqual(platforms.find_warnings(others), [])
+
     def test_a_path_in_another_case_is_the_same_file(self):
         # MSVC prints some paths in lower case, and Windows' paths are the same file in any case
         log = ('C:\\w\\job\\UEFITool\\common\\third-party\\brotli\\dec\\bit_reader.c(29): warning C4028: formal '

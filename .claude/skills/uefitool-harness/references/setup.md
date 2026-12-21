@@ -117,7 +117,9 @@ the machines for CI's jobs (Platforms).
   - macOS with Xcode's tools and the static Qt.
   - `s390x_system`, which isn't one of CI's: a big-endian Linux with CMake, Ninja and Qt 6.
 - **Warnings:** a job fails on a compiler or linker warning that `ALLOWED` in `platforms.py` doesn't name. An
-  entry names the jobs, the path in the tree, the flag or code of the warning, and why it stays.
+  entry names the jobs, the path in the tree, the flag or code of the warning, and why it stays. A warning
+  without a place, such as a linker's or a compiler driver's, has the path `''` and its kind as the key
+  (`ld: ignoring duplicate libraries`), or its flag or code when it has one.
 - **CI changes:** a job whose block in `main.yml` changed since its steps were copied doesn't run. Copy its
   steps again, and put in the fingerprint that `harness.py platforms --fingerprints` prints.
 
