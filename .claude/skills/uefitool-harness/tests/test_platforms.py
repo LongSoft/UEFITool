@@ -83,6 +83,10 @@ class ConfigFile(unittest.TestCase):
                                              {'job_a': {'machine': 'vm'}}),
             'a folder named like the tree in another case': ({'vm': dict(MACHINE, dir='C:\\w\\uefitool')},
                                                              {'job_a': {'machine': 'vm'}}),
+            # The folder goes into remote shell commands as it is, where a space would split it
+            'a folder with a space': ({'vm': dict(MACHINE, dir='/var/tmp/my dir')}, {'job_a': {'machine': 'vm'}}),
+            'a folder with a shell character': ({'vm': dict(MACHINE, dir='/w/$(x)')},
+                                                {'job_a': {'machine': 'vm'}}),
         }
         for name, (machines, places) in cases.items():
             with self.subTest(name), tempfile.TemporaryDirectory() as d:
@@ -272,11 +276,26 @@ class Runner(unittest.TestCase):
         self.assertFalse(os.path.exists(self.marker('ran')))
         self.assertEqual(platforms.exit_status([result]), 1)
 
-    def test_a_job_with_a_missing_value_fails_before_anything_runs(self):
-        result = self.run_job('touch %s; echo @@qt@@' % self.marker('ran'))
-        self.assertEqual(result.status, 'failed')
-        self.assertIn('job_a, step Hello: no value for @@qt@@', result.note)
+    def test_a_missing_value_stops_the_run_before_any_machine_starts(self):
+        # A run takes hours, so a value that the last job lacks must not cost the jobs before it
+        workflow = RUNNER_WORKFLOW + '  job_b:\n    steps:\n      - run: echo b\n'
+        blocks = platforms.job_blocks(workflow)
+        jobs = {'job_a': Job('bash', {}, [Step('A', 'UEFITool', 'touch %s' % self.marker('ran'))],
+                             platforms.fingerprint(blocks['job_a'])),
+                'job_b': Job('bash', {}, [Step('B', 'UEFITool', 'echo @@qt@@')],
+                             platforms.fingerprint(blocks['job_b']))}
+        machine = self.machine(up=['false'], start=['touch', self.marker('started')], stop=['true'])
+        config = Config({'here': machine}, {key: Place('here', {}, {}) for key in jobs})
+        with self.assertRaisesRegex(ConfigError, 'job_b, step B: no value for @@qt@@'):
+            platforms.run_jobs(self.repo, None, config, self.logs, jobs, workflow)
+        self.assertFalse(os.path.exists(self.marker('started')))
         self.assertFalse(os.path.exists(self.marker('ran')))
+
+    def test_a_job_on_a_machine_of_another_shell_stops_the_run(self):
+        jobs = {'job_a': Job('powershell', {}, [Step('Hello', 'UEFITool', 'echo hi')], self.current)}
+        config = Config({'here': self.machine()}, {'job_a': Place('here', {}, {})})
+        with self.assertRaisesRegex(ConfigError, 'job_a: its steps are powershell, machine here runs bash'):
+            platforms.run_jobs(self.repo, None, config, self.logs, jobs, RUNNER_WORKFLOW)
 
     def test_output_that_isnt_utf8_is_read(self):
         self.assertEqual(self.run_job("printf 'a\\377b\\n'").status, 'ok')

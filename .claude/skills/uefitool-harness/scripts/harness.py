@@ -2210,8 +2210,11 @@ def cmd_platforms(a):
         print('UEFITOOL_PLATFORMS names no config, so every job is skipped: references/setup.md says how to '
               'write one')
     out = os.path.join(BUILDS, 'platforms', head.split()[0])
-    results = platforms.run_jobs(REPO, keys, config, out, platforms.JOBS, shown.stdout,
-                                 lambda r: print(platforms.result_line(r), flush=True))
+    try:
+        results = platforms.run_jobs(REPO, keys, config, out, platforms.JOBS, shown.stdout,
+                                     lambda r: print(platforms.result_line(r), flush=True))
+    except platforms.ConfigError as error:
+        sys.exit('platforms: %s: %s' % (path, error))
     print('platforms: ' + platforms.summary(results))
     sys.exit(platforms.exit_status(results))
 

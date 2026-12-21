@@ -200,6 +200,7 @@ ALLOWED = [
 
 SHELLS = ('bash', 'powershell')
 PLACEHOLDER = re.compile(r'@@([A-Za-z0-9_]+)@@')
+FOLDER = re.compile(r'^[A-Za-z0-9_./:\\-]+$')
 JOB_KEY = re.compile(r'^  ([A-Za-z_][\w-]*):\s*$')
 
 
@@ -270,8 +271,11 @@ def read_machine(name, machine):
     if machine.get('shell') not in SHELLS:
         raise ConfigError('machine %s: shell must be one of %s' % (name, ', '.join(SHELLS)))
     folder = machine.get('dir')
-    if not isinstance(folder, str) or not folder:
-        raise ConfigError('machine %s: dir must be a folder' % name)
+    # The folder goes into the machine's shell commands as it is, so a space or a shell character would split it
+    # or run something: rm -rf of a folder with a space empties two others
+    if not isinstance(folder, str) or not FOLDER.match(folder):
+        raise ConfigError('machine %s: dir must be a folder named with letters, digits and _ . / : \\ - only'
+                          % name)
     # Warnings are found in the tree by its folder's name, in any case, as Windows' paths are
     if '/uefitool/' in (folder.replace('\\', '/') + '/').lower():
         raise ConfigError('machine %s: dir must not be in a folder named UEFITool' % name)
@@ -495,18 +499,28 @@ def job_values(machine, place, key):
     return values
 
 
-def run_job(repo, commit, key, job, machine, place, out):
-    """Copies the tree and the job's scripts to its machine, runs them and reads the log. A Result"""
-    values = job_values(machine, place, key)
-    try:
-        files = job_files(job, values, place.env, key)
-        copy = [fill(word, values, key) for word in machine.copy]
-        command = [fill(word, values, key) for word in machine.run]
-    except ConfigError as error:
-        return Result(key, 'failed', 0, 0, None, str(error))
+def prepared(key, job, machine, place):
+    """(files, copy, run): the scripts of a job and the commands that copy and run them on its machine, with
+    every placeholder filled. ConfigError when the config doesn't give what the job needs"""
     if job.shell != machine.shell:
-        return Result(key, 'failed', 0, 0, None, 'its steps are %s, machine %s runs %s'
-                      % (job.shell, machine.name, machine.shell))
+        raise ConfigError('job %s: its steps are %s, machine %s runs %s'
+                          % (key, job.shell, machine.name, machine.shell))
+    values = job_values(machine, place, key)
+    return (job_files(job, values, place.env, key), [fill(word, values, key) for word in machine.copy],
+            [fill(word, values, key) for word in machine.run])
+
+
+def machine_commands(machine):
+    """(up, start, stop) of a machine with their placeholders filled, each None when the config has none"""
+    values = dict(machine.values)
+    return [[fill(word, values, 'machine ' + machine.name) for word in command] if command else None
+            for command in (machine.up, machine.start, machine.stop)]
+
+
+def run_job(repo, commit, key, ready, out):
+    """Copies the tree and the job's scripts to its machine, runs them and reads the log. ready is what prepared()
+    made of the job. A Result"""
+    files, copy, command = ready
     note = call('copy', copy, tree_archive(repo, commit, files))
     if note:
         return Result(key, 'failed', 0, 0, None, note)
@@ -544,15 +558,11 @@ def reported(result, report):
     return result
 
 
-def run_machine(repo, commit, machine, keys, jobs, config, out, report):
+def run_machine(repo, commit, machine, commands, ready, out, report):
     """Runs the jobs of one machine, starting it first when it isn't up, and stopping it after when this run
-    started it"""
-    values = dict(machine.values)
-    try:
-        up, start, stop = [[fill(word, values, 'machine ' + machine.name) for word in command] if command else None
-                           for command in (machine.up, machine.start, machine.stop)]
-    except ConfigError as error:
-        return reported([Result(key, 'failed', 0, 0, None, str(error)) for key in keys], report)
+    started it. commands are machine_commands(machine), and ready holds what prepared() made of each job"""
+    up, start, stop = commands
+    keys = list(ready)
     started = False
     if (up is None or call('up', up) is not None) and start:
         note = call('start', start)
@@ -561,8 +571,7 @@ def run_machine(repo, commit, machine, keys, jobs, config, out, report):
                              for key in keys], report)
         started = True
     try:
-        return [reported(run_job(repo, commit, key, jobs[key], machine, config.places[key], out), report)
-                for key in keys]
+        return [reported(run_job(repo, commit, key, ready[key], out), report) for key in keys]
     finally:
         if started:
             call('stop', stop)
@@ -594,12 +603,20 @@ def run_jobs(repo, keys, config, out, jobs=JOBS, workflow=None, report=None):
             results[key] = Result(key, 'skipped', 0, 0, None, 'no machine in the config')
             continue
         by_machine.setdefault(config.places[key].machine, []).append(key)
+    # Everything the jobs need from the config is filled in before any machine starts, as a run takes hours and a
+    # value that the last job lacks mustn't cost the jobs before it
+    plans = collections.OrderedDict()
+    for name, machine_keys in by_machine.items():
+        machine = config.machines[name]
+        ready = collections.OrderedDict((key, prepared(key, jobs[key], machine, config.places[key]))
+                                        for key in machine_keys)
+        plans[name] = (machine_commands(machine), ready)
     for key in wanted:
         if key in results:
             report(results[key])
     os.makedirs(out, exist_ok=True)
-    for name, machine_keys in by_machine.items():
-        for result in run_machine(repo, commit, config.machines[name], machine_keys, jobs, config, out, report):
+    for name, (commands, ready) in plans.items():
+        for result in run_machine(repo, commit, config.machines[name], commands, ready, out, report):
             results[result.job] = result
     return [results[key] for key in wanted]
 

@@ -84,7 +84,8 @@ the machines for CI's jobs (Platforms).
 - **machines**, by names of your own:
   - `shell`: `bash` or `powershell`, the shell of the jobs' steps; Windows jobs need `powershell`.
   - `dir`: an absolute folder on the machine, which holds a folder for each job. It must not lie in a folder named
-    `UEFITool`, because warnings are matched to the tree by that name.
+    `UEFITool`, because warnings are matched to the tree by that name, and its name holds only letters, digits
+    and `_ . / : \ -`, as it goes into the machine's commands unquoted.
   - `copy`: a command that reads a tar on its input and unpacks it into `@@workspace@@`, emptied first. The tar
     holds the commit's tree as `UEFITool/`, the job's script and a script for each step.
   - `run`: a command that runs `@@script@@` on the machine and passes its output on.
@@ -103,7 +104,8 @@ the machines for CI's jobs (Platforms).
     `vcvars32.bat` of the Visual Studio that has the v141_xp toolset.
   - `build_release_windows_64`: `@@qt@@`, the static Qt 6.5.0 for x64 and MSVC 2022.
 
-  A job whose placeholder has no value fails before anything runs, and says which.
+  A placeholder without a value, or a job on a machine of another shell, stops the run before any machine
+  starts, and the message names the job and the placeholder.
 - **What the machines need** is what CI's setup steps install, which the copies leave out:
   - Ubuntu 22.04 for `build_release_linux`, `build_test_linux_meson` and `build_test_linux_fuzzer`: the
     packages of their `Get Qt` and `Get Deps` steps, Ninja and clang.
