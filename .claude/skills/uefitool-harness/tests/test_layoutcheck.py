@@ -43,6 +43,15 @@ class LayoutCheck(unittest.TestCase):
         self.check([behind], 'grow by 1h [0.1.2] file in the image', BUILT, inside, behind)
         self.check([inside], 'remove [0.1.2] file in the image', BUILT, inside)
 
+    def test_a_message_about_the_copy_of_a_doubled_item_is_about_its_bytes(self):
+        # The copy goes behind the item, at a place its parts may not be aligned for
+        copy = 'message [0.19.6.4.0] warning VOL-012 at 5244C4h: Unaligned volume'
+        behind = 'message [0.19.6.5.0] warning VOL-012 at 10h: Unaligned volume'
+        self.check([behind], 'double [0.19.6.3] section in the image', BUILT, copy, behind)
+        inside = 'message [0.1.3.0.1.0.0.0.0] warning IMG-013 inside 10h: DXE volume has PEI modules'
+        self.check([], 'double [0.1.3.0.0] file in the image', BUILT, inside)
+        self.check([inside], 'grow by 1h [0.1.3.0.0] file in the image', BUILT, inside)
+
     def test_data_that_is_read_as_a_whole_can_be_wrong_next_to_the_change(self):
         apriori = 'message [-] error SEC-029: Apriori file has size that is not a multiple of 16'
         near = 'message [0.1.2.1.0] warning VOL-012 at 10h: Unaligned volume'

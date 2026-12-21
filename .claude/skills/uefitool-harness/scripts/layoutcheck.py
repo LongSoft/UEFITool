@@ -3,8 +3,8 @@ files and sections of an image, each in a build of its own, parses the result an
 builder's help. It writes what it can't explain as a problem, and every message that is new as it is.
 
 A build may fail for a lack of room or an item that has to stay, and has to say so then. A new message is fine only
-when the change asks for it: a hash over the change, a second file of the same name, or data that isn't whole any
-more. harness.py layout-check calls this.
+when the change asks for it: a hash over the change, a second file of the same name, data that isn't whole any
+more, or the copy of a doubled item at its place. harness.py layout-check calls this.
 """
 import collections
 import re
@@ -32,6 +32,12 @@ def around(path):
     return path.rpartition('.')[0]
 
 
+def copy_of(path):
+    """Where the copy of a doubled item lies: right behind it"""
+    holder, _, number = path.rpartition('.')
+    return '%s.%d' % (holder, int(number) + 1)
+
+
 def is_expected(step, path, text):
     """Whether a change like this one brings such a message"""
     operation, item = step.group(1), step.group(2)
@@ -39,6 +45,9 @@ def is_expected(step, path, text):
         return True
     if DUPLICATE.search(text):
         return operation == 'double'
+    # The copy is new bytes at a place of their own, which its parts may not be aligned for
+    if operation == 'double' and path != '-' and is_in(path, copy_of(item)):
+        return True
     if WHOLE_DATA.search(text):
         return operation != 'double' and (path == '-' or is_in(path, around(item)))
     # What the parser says about the changed item itself is about its new bytes
