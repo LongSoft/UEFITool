@@ -2,6 +2,10 @@
 this. A changed text on the serial console shows that the new bytes run, and the firmware's shell that the rest
 still works. A file with a wrong header checksum keeps the firmware from booting. The same file boots when the
 builder put it in, so the checksum is right for the firmware as well, and not only for the parser.
+
+Other images get items of other sizes: a larger shell, a new driver and a new PEI module that write a line to the
+console, a driver less, and a PEI module so much larger that the ones behind it move and have to be linked for
+their new places. The same moved modules with their old bytes must not boot.
 """
 import os
 import re
@@ -10,6 +14,7 @@ import subprocess
 import tempfile
 import time
 
+import bootcode
 import snapread
 
 MARKER = b'UEFITOOL-BOOT-OK'
@@ -19,6 +24,14 @@ OLD_PACKED_TEXT, NEW_PACKED_TEXT = 'Mapping table', 'UEFITool test'
 BOOT_SECONDS = 120
 # How much longer than a good boot to wait for one that must not come
 PATIENCE = 2
+# How much the packed shell grows, and a PEI module: more than the pad files behind it hold, so the modules behind
+# it move
+SHELL_GROWTH, MODULE_GROWTH = 0x1000, 0x3000
+# Drivers that the shell can do without
+NOT_NEEDED = ('RamDiskDxe', 'VirtioScsiDxe', 'UdfDxe')
+FFS_ATTRIBUTES, FFS_FIXED = 0x13, 0x04  # The firmware finds a file with that mark at its place
+FFS_HEADER_SIZE, RAW_SECTION = 0x18, 0x19
+MOVE = re.compile(r'^\[([0-9.]+)\] Moved from ([0-9A-F]+)h to ([0-9A-F]+)h', re.M)
 
 ARM = dict(
     program='qemu-system-aarch64', code='edk2-aarch64-code.fd', variables='edk2-arm-vars.fd',
@@ -102,6 +115,34 @@ def with_other_guid(image, item):
     return bytes([image[start] ^ 0xFF]) + image[start + 1:start + snapread.size(item)]
 
 
+def without_fixed_mark(file):
+    """An FFS file that may move, with its header checksum left to the builder"""
+    data = bytearray(file)
+    data[FFS_ATTRIBUTES] &= ~FFS_FIXED
+    return bytes(data)
+
+
+def grown(file, growth):
+    """A file with a raw section of so many bytes behind its sections. Its size is left to the builder"""
+    section = (4 + growth).to_bytes(3, 'little') + bytes([RAW_SECTION]) + b'\x5A' * growth
+    return file + b'\0' * (-len(file) % 4) + section
+
+
+def moves_in(log):
+    """(path, old offset, new offset) of each item that a build moved"""
+    return [(path, int(old, 16), int(new, 16)) for path, old, new in MOVE.findall(log)]
+
+
+def unlinked(built, old, items, moves):
+    """The image a build made, with the old bytes of each moved item at its new place"""
+    image = bytearray(built)
+    for path, start, end in moves:
+        item = next(i for i in items if i['path'] == path)
+        size = snapread.size(item)
+        image[item['base'] + end - start:item['base'] + end - start + size] = old[item['base']:item['base'] + size]
+    return bytes(image)
+
+
 class Images:
     """The firmware of one machine, and the images made of it"""
     def __init__(self, tool, machine, work):
@@ -126,12 +167,21 @@ class Images:
 
     def replaced(self, name, option, item, content):
         """The path of an image the builder made"""
-        path, new = os.path.join(self.work, name + '.fd'), os.path.join(self.work, name + '.bin')
-        with open(new, 'wb') as f:
+        return self.built(name, [option, item['path'], self.new_bytes(name, content)])[0]
+
+    def new_bytes(self, name, content):
+        """The path of a file with these bytes, for an option of the builder"""
+        path = os.path.join(self.work, name + '.bin')
+        with open(path, 'wb') as f:
             f.write(content)
-        subprocess.run([self.tool, option, item['path'], new, '-o', path, self.path], check=True,
-                       stdout=subprocess.DEVNULL)
         return path
+
+    def built(self, name, options, image=None):
+        """(the path of an image the builder made of this one or another, the log of the build)"""
+        path = os.path.join(self.work, name + '.fd')
+        r = subprocess.run([self.tool, *options, '-o', path, image or self.path], check=True,
+                           stdout=subprocess.PIPE, text=True)
+        return path, r.stdout
 
     def written(self, name, offset, content):
         """The path of an image with other bytes and nothing corrected"""
@@ -162,6 +212,72 @@ def boot_with_packed_text(images, machine):
     return report(machine + ', another text in packed data', booted and shows_new, seconds, text)
 
 
+def boot_larger(images, machine):
+    """Whether the shell shows another text when it is larger, and the volume it is in had to be packed again"""
+    old, new = (text.encode('utf-16-le') for text in (OLD_PACKED_TEXT, NEW_PACKED_TEXT))
+    item = packed_item_at(images.items, images.unpacked, old)
+    while item['type'] != 'Section':
+        item = next(i for i in images.items if i['path'] == item['path'].rsplit('.', 1)[0])
+    content = with_other_text(images.body(item), old, new) + b'\x5A' * SHELL_GROWTH
+    booted, seconds, text = images.boot('larger', images.replaced('larger', '--replace-body', item, content))
+    shows_new = NEW_PACKED_TEXT.encode() in text and OLD_PACKED_TEXT.encode() not in text
+    return report(machine + ', a larger shell in packed data', booted and shows_new, seconds, text)
+
+
+def boot_inserted(images, machine, number):
+    """Whether a new driver in the volume of the others runs, and a new PEI module behind the last one, which
+    finds its line by an address the builder links"""
+    drivers = [i for i in images.items if i['subtype'] == 'DXE driver']
+    volume = drivers[0]['path'].rsplit('.', 1)[0]
+    driver = images.new_bytes('driver', bootcode.driver(number))
+    booted, seconds, text = images.boot('driver', images.built('driver', ['--insert-into', volume, driver])[0])
+    results = [report(machine + ', a new driver', booted and bootcode.DRIVER_LINE in text, seconds, text)]
+    last = [i for i in images.items if (i['type'], i['subtype']) == ('File', 'PEI module')][-1]
+    for name, relocations in (('a new PEI module', True), ('that module without relocations', False)):
+        module = images.new_bytes('module', bootcode.pei_module(number, relocations))
+        path = images.built('module', ['--insert-behind', last['path'], module])[0]
+        booted, seconds, text = images.boot('module', path)
+        # Without relocations the builder can't link it, and it reads other bytes than its line
+        shows_line = bootcode.MODULE_LINE in text
+        results.append(report(machine + ', ' + name, booted and shows_line == relocations, seconds, text))
+    return all(results)
+
+
+def boot_removed(images, machine):
+    """Whether the shell starts without a driver it doesn't need"""
+    driver = next(i for i in images.items if i['subtype'] == 'DXE driver' and i['name'].endswith(NOT_NEEDED))
+    booted, seconds, text = images.boot('removed', images.built('removed', ['--remove', driver['path']])[0])
+    return report(machine + ', without ' + driver['name'].rsplit(' ', 1)[-1], booted, seconds, text)
+
+
+def boot_moved(images, machine):
+    """Whether PEI modules that run in place still run when they moved, as the builder linked them for their new
+    places, and keep the firmware from booting with their old bytes there. The modules are marked fixed, so a
+    build without that mark comes first"""
+    volume = next(i for i in images.items if (i['type'], i['subtype']) == ('File', 'PEI module'))['path']
+    volume = volume.rsplit('.', 1)[0]
+    modules = [i for i in images.items if (i['type'], i['subtype']) == ('File', 'PEI module')
+               and i['path'].rsplit('.', 1)[0] == volume]
+    options = []
+    for n, module in enumerate(modules):
+        free = without_fixed_mark(images.image[module['base']:module['base'] + snapread.size(module)])
+        options += ['--replace-item', module['path'], images.new_bytes('free%d' % n, free)]
+    free, _ = images.built('free', options)
+    with open(free, 'rb') as f:
+        free_image = f.read()
+    first = modules[0]
+    content = grown(free_image[first['base']:first['base'] + snapread.size(first)], MODULE_GROWTH)
+    moved, log = images.built('moved', ['--replace-item', first['path'], images.new_bytes('moved', content)], free)
+    moves = moves_in(log)
+    booted, seconds, text = images.boot('moved', moved)
+    results = [report('%s, %d modules moved' % (machine, len(moves)), booted and len(moves) > 0, seconds, text)]
+    with open(moved, 'rb') as f:
+        control = images.written('unlinked', 0, unlinked(f.read(), free_image, images.items, moves))
+    booted, waited, text = images.boot('unlinked', control, max(seconds * PATIENCE, 10))
+    results.append(report(machine + ', those modules without linking', not booted, waited, text))
+    return all(results)
+
+
 def boot_arm(tool, work):
     """None without QEMU for this machine, else whether all images did what they should"""
     images = Images(tool, ARM, work)
@@ -182,6 +298,10 @@ def boot_arm(tool, work):
     booted, waited, text = images.boot('broken', broken, max(seconds * PATIENCE, 10))
     results.append(report('AArch64, that file with a wrong checksum', not booted, waited, text))
     results.append(boot_with_packed_text(images, 'AArch64'))
+    results.append(boot_larger(images, 'AArch64'))
+    results.append(boot_inserted(images, 'AArch64', bootcode.ARM64))
+    results.append(boot_removed(images, 'AArch64'))
+    results.append(boot_moved(images, 'AArch64'))
     return all(results)
 
 
@@ -194,6 +314,9 @@ def boot_x64(tool, work):
     booted, seconds, text = images.boot('file', images.replaced('file', '--replace-item', core, content))
     results = [report('x86-64, another file with the SEC core', booted, seconds, text)]
     results.append(boot_with_packed_text(images, 'x86-64'))
+    results.append(boot_larger(images, 'x86-64'))
+    results.append(boot_inserted(images, 'x86-64', bootcode.X64))
+    results.append(boot_removed(images, 'x86-64'))
     return all(results)
 
 

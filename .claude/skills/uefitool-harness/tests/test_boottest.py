@@ -4,12 +4,14 @@ import io
 import os
 import shutil
 import sys
+import struct
 import tempfile
 import textwrap
 import unittest
 
 sys.dont_write_bytecode = True
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', 'scripts'))
+import bootcode  # noqa: E402
 import boottest  # noqa: E402
 
 ITEM = {'path': '0.1', 'base': 4, 'header': 2, 'body': 40, 'tail': 0}
@@ -41,6 +43,57 @@ class NewBytes(unittest.TestCase):
     def test_a_file_gets_another_first_byte_and_nothing_else(self):
         image = bytes(range(50))
         self.assertEqual(boottest.with_other_guid(image, ITEM), b'\xFB' + image[5:46])
+
+    def test_a_file_loses_its_fixed_mark_and_nothing_else(self):
+        header = bytearray(range(0x18))
+        header[0x13] = 0x47
+        cleared = boottest.without_fixed_mark(bytes(header) + b'body')
+        self.assertEqual(cleared[0x13], 0x43)
+        self.assertEqual(cleared[:0x13] + cleared[0x14:], bytes(header[:0x13] + header[0x14:]) + b'body')
+
+    def test_a_module_grows_by_a_raw_section_behind_its_others(self):
+        grown = boottest.grown(b'file with 21 bytes...', 0x10)
+        self.assertEqual(grown[:21], b'file with 21 bytes...')
+        self.assertEqual(grown[21:28], b'\0\0\0' + b'\x14\0\0\x19')
+        self.assertEqual(len(grown), 24 + 4 + 0x10)
+
+    def test_the_moves_of_a_build_log_are_read(self):
+        log = ('[0.1.5] Replaced\n[0.1.7] Moved from 24FE8h to 27FE8h, as [0.1.5] changed\n'
+               '[0.1.7.2] Linked for an address 3000h further up\n'
+               '[0.1.9] Moved from 29FE8h to 2CFE8h, as [0.1.5] changed\n')
+        self.assertEqual(boottest.moves_in(log), [('0.1.7', 0x24FE8, 0x27FE8), ('0.1.9', 0x29FE8, 0x2CFE8)])
+        self.assertEqual(boottest.moves_in('[0.1] Fits\n'), [])
+
+    def test_moved_files_without_linking_have_their_old_bytes_at_their_new_places(self):
+        items = [dict(path='0.1', base=2, header=1, body=2, tail=0),
+                 dict(path='0.2', base=6, header=1, body=1, tail=0)]
+        old = b'..ABC.DE....'
+        built = b'..XYZ...FG..'
+        control = boottest.unlinked(built, old, items, [('0.2', 6, 8)])
+        self.assertEqual(control, b'..XYZ...DE..')
+
+
+class BootCode(unittest.TestCase):
+    def test_the_address_in_the_new_module_leads_to_its_line(self):
+        for machine in (bootcode.X64, bootcode.ARM64):
+            image = bootcode.pei_module(machine)[0x18 + 4:]
+            table = struct.unpack_from('<IIH', image, 2 * bootcode.SECTION_SIZE)
+            self.assertEqual(table[:2], (0, 12))
+            self.assertEqual(table[2] >> 12, bootcode.RELOCATED_64_BIT)
+            address = struct.unpack_from('<Q', image, table[2] & 0xFFF)[0]
+            self.assertEqual(image[address:address + len(bootcode.MODULE_LINE)], bootcode.MODULE_LINE)
+
+    def test_a_module_without_relocations_says_so_and_the_driver_loads_anywhere(self):
+        for file, stripped in ((bootcode.pei_module(bootcode.X64, has_relocations=False), True),
+                               (bootcode.pei_module(bootcode.X64), False), (bootcode.driver(bootcode.X64), False)):
+            characteristics = struct.unpack_from('<H', file[0x18 + 4:], 0x40 + 22)[0]
+            self.assertEqual(bool(characteristics & bootcode.HAS_NO_RELOCATIONS), stripped)
+
+    def test_the_files_leave_their_sizes_and_checksums_to_the_builder(self):
+        for file in (bootcode.driver(bootcode.ARM64), bootcode.pei_module(bootcode.ARM64)):
+            self.assertEqual(file[0x10:0x12], b'\x12\x34')
+            self.assertEqual(file[0x14:0x17], b'\0\0\0')
+            self.assertEqual(file[0x18 + 3], bootcode.PE32_SECTION)
 
 
 class Boots(unittest.TestCase):
