@@ -57,7 +57,8 @@ public:
     LayoutComparison(const TreeModel & before, const TreeModel & after, const LayoutStep & layoutStep)
         : oldModel(before),
           newModel(after),
-          step(layoutStep)
+          step(layoutStep),
+          oldPlaces(&before)
     { }
     std::vector<std::string> find();
 
@@ -65,6 +66,7 @@ private:
     const TreeModel & oldModel;
     const TreeModel & newModel;
     const LayoutStep & step;
+    ItemPlaces oldPlaces;
     std::vector<std::string> problems;
 
     void add(const UModelIndex & oldItem, const UModelIndex & newItem, const std::string & text);
@@ -142,26 +144,36 @@ bool LayoutComparison::hasBody(const UModelIndex & oldItem, const UModelIndex & 
                                const UByteArray & expected)
 {
     const UByteArray found = newModel.body(newItem);
-    if (found == expected)
-        return true;
     if (oldModel.type(oldItem) == Types::HpVersionBlock)
-        return hasOtherChecksumOnly(expected, found);
+        return found == expected || hasOtherChecksumOnly(expected, found);
     const UINT8 subtype = oldModel.subtype(oldItem);
     const bool isCode =
         oldModel.type(oldItem) == Types::Section && (subtype == EFI_SECTION_PE32 || subtype == EFI_SECTION_TE);
+    if (!isCode)
+        return found == expected;
     const UINT32 inImage = newModel.base(newItem) - oldModel.base(oldItem);
     const UINT32 inVolume = inImage
         - newModel.base(newModel.findParentOfType(newItem, Types::Volume))
         + oldModel.base(oldModel.findParentOfType(oldItem, Types::Volume));
+    // Code linked for its place has to be linked for the new one, where it can be
+    const UINT8 scope = oldPlaces.scopeOf(oldItem);
+    UINT32 distance = 0;
+    if (scope == LinkScopes::Image)
+        distance = inImage;
+    else if (scope == LinkScopes::Volume)
+        distance = inVolume;
+    UByteArray relinked = expected;
+    if (distance != 0 && rebaseImage(relinked, distance))
+        return relinked == found;
+    if (found == expected)
+        return true;
     const UINT32 distances[] = { inImage, inVolume };
-    for (size_t i = 0; isCode && i < 2; i++) {
+    for (size_t i = 0; i < 2; i++) {
         UByteArray linked = expected;
         if (rebaseImage(linked, distances[i]) && linked == found)
             return true;
     }
-    if (isCode && subtype == EFI_SECTION_TE)
-        return hasOtherBaseOnly(expected, found);
-    return false;
+    return subtype == EFI_SECTION_TE && hasOtherBaseOnly(expected, found);
 }
 
 void LayoutComparison::compareBodies(const UModelIndex & oldItem, const UModelIndex & newItem,
