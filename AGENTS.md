@@ -113,7 +113,8 @@ The engine is in `common/`. It builds with Qt types (`QByteArray`, `QString`) or
     else is an `if`.
   - Numbers have names. A value of a format is a constant in the format's header, with a comment that says what
     it means. 0, 1, powers of two, the sizes of a structure and its fields, and an index inside an array whose
-    length is a number need none.
+    length is a number need none. Test cases (`*_tests.cpp`) spell out the bytes they expect, so their numbers
+    need none either; the helpers of the tests name theirs.
   - Info texts are built line by line with `ItemInfo` (`common/iteminfo.h`). It knows the words for results and
     keeps lines to 60 characters.
   - Leave early: what can't be parsed returns or continues at once, so the normal case isn't indented. Code goes

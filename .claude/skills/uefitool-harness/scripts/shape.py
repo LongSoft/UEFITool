@@ -9,7 +9,9 @@
   declaration, else behind a return, goto, and assignments in conditions. Where code goes more than 4 levels deep
   it gives a hint, which isn't a finding. A number that its place explains needs no name: the length of a field
   in a header, the size a structure is asserted to have, and an index inside an array whose declaration gives its
-  length as a number.
+  length as a number. Test cases (*_tests.cpp) spell out the bytes they expect, so their numbers need no name; the
+  helpers and tools of the tests are held to the rule. A level that one of doctest's macros opens isn't counted.
+  Each source is checked with the compile commands of the first build that compiles it: root, plain, qt, fuzz.
 
 Every rule looks at lines changed since the base revision only, so older code stays as it is until it is changed.
 """
@@ -27,6 +29,10 @@ MAX_LEVELS = 4
 
 # The tree's order of an item's fields is known from all its calls, so this one keeps its twelve parameters
 MANY_PARAMETERS = ('addItem',)
+
+# The builds whose compile commands clang-tidy uses: the GUI and tools, then the tests, with and without Qt, and
+# the fuzzers
+BUILD_NAMES = 'root,plain,qt,fuzz'
 
 INSIDE = 'a ternary inside of a call or an expression'
 NESTED = 'one ternary inside of another'
@@ -222,12 +228,22 @@ ARRAY = re.compile(r'(?:^|[(,;{])[ \t]*(?:(?:const|static|struct|unsigned|signed
 KEYWORDS = ('return', 'case', 'else', 'delete', 'throw', 'sizeof', 'new', 'goto')
 
 
+def opened_by_doctest(diagnostic):
+    """Whether a nesting level begins in a macro of doctest: clang-tidy names the macro in the note after it.
+    CHECK and REQUIRE expand to blocks of their own, so a test with two loops would be counted five deep"""
+    if not diagnostic or diagnostic.group(4) != 'note':
+        return False
+    if not diagnostic.group(5).startswith('expanded from macro'):
+        return False
+    return '/tests/third_party/doctest/' in os.path.normpath(diagnostic.group(1))
+
+
 def read_tidy(repo, output):
     """(findings, hints) of clang-tidy's output, each (path, line, text), with every one listed once"""
     found, hints, function = [], [], None
-    for line in output.split('\n'):
-        m = DIAGNOSTIC.match(line)
-        if not m or not m.group(1).startswith(repo + '/'):
+    diagnostics = [m for m in map(DIAGNOSTIC.match, output.split('\n')) if m]
+    for i, m in enumerate(diagnostics):
+        if not m.group(1).startswith(repo + '/'):
             continue
         path, number, column = os.path.relpath(m.group(1), repo), int(m.group(2)), int(m.group(3))
         kind, text, check = m.groups()[3:]
@@ -238,7 +254,7 @@ def read_tidy(repo, output):
         elif re.match(r'\d+ parameters', text) and function not in MANY_PARAMETERS:
             found.append((path, number, "function '%s' has %s parameters, at most %d are allowed"
                           % (function, text.split()[0], MAX_PARAMETERS), column))
-        elif text.startswith('nesting level'):
+        elif text.startswith('nesting level') and not opened_by_doctest(next(iter(diagnostics[i + 1:]), None)):
             hints.append((path, number, "function '%s' has more than %d levels here" % (function, MAX_LEVELS)))
     return sorted(set(found)), sorted(set(hints))
 
@@ -313,9 +329,37 @@ def sources_to_check(added, compiled):
 
 
 def unknown_sources(added, compiled):
-    """The changed sources that the build doesn't compile, so nothing checks them. The tests are never in it"""
-    return sorted(path for path in added if path.endswith(('.c', '.cpp')) and path not in compiled
-                  and not path.startswith('tests/') and not path.endswith('_tests.cpp'))
+    """The changed sources that none of the builds compiles, so nothing checks them"""
+    return sorted(path for path in added if path.endswith(('.c', '.cpp')) and path not in compiled)
+
+
+def first_builds(repo, builds):
+    """Each source the builds compile, as a path in the repository, with the first of the builds that compiles it.
+    A build without compile commands is passed over"""
+    found = {}
+    for build in builds:
+        database = os.path.join(build, 'compile_commands.json')
+        if not os.path.exists(database):
+            continue
+        with open(database) as f:
+            for entry in json.load(f):
+                path = os.path.relpath(os.path.join(entry['directory'], entry['file']), repo)
+                found.setdefault(path, build)
+    return found
+
+
+def is_test_case(path):
+    """Whether the source holds test cases, which spell out the bytes they expect"""
+    return path.endswith('_tests.cpp')
+
+
+def is_explained(path, line, column, text, in_file, in_headers):
+    """Whether the place of a number explains it, so it needs no name. in_file and in_headers map the arrays of
+    the source and of the headers to their lengths"""
+    if is_test_case(path) and 'is a magic number' in text:
+        return True
+    return (is_field_size(path, line, text) or is_structure_size(line, text)
+            or is_index_inside(line, column, text, in_file, in_headers))
 
 
 def header_texts(repo):
@@ -329,23 +373,25 @@ def header_texts(repo):
     return texts
 
 
-def tidy_findings(repo, build, added):
-    """(findings, hints) of clang-tidy on the changed lines, as texts. build holds compile_commands.json"""
-    tool, database = clang_tidy(), os.path.join(build, 'compile_commands.json')
-    if not tool or not os.path.exists(database):
-        missing = 'no %s, run harness.py build --only root' % database if tool else 'clang-tidy not found'
+def tidy_findings(repo, builds, added):
+    """(findings, hints) of clang-tidy on the changed lines, as texts. builds are the folders of the builds whose
+    compile commands are used, in this order: root, plain, qt, fuzz"""
+    tool, compiled = clang_tidy(), first_builds(repo, builds)
+    if not tool or not compiled:
+        missing = 'clang-tidy not found'
+        if tool:
+            missing = 'no compile commands, run harness.py build --only %s' % BUILD_NAMES
         return [], ['shape: %s, so numbers, parameters and levels are not checked' % missing]
-    with open(database) as f:
-        compiled = {os.path.relpath(os.path.join(e['directory'], e['file']), repo) for e in json.load(f)}
-    command = [tool, '-p', build, '--quiet', '--checks=-*,' + ','.join(CHECKS), '--header-filter=' + repo + '/.*',
+    command = [tool, '--quiet', '--checks=-*,' + ','.join(CHECKS), '--header-filter=' + repo + '/.*',
                '--config=' + json.dumps({'CheckOptions': OPTIONS})]
     if shutil.which('xcrun'):
         # Another clang than Apple's doesn't know where the system's headers are
         sdk = subprocess.run(['xcrun', '--show-sdk-path'], capture_output=True, text=True).stdout.strip()
         command += ['--extra-arg=-isysroot', '--extra-arg=' + sdk]
     with ThreadPoolExecutor(os.cpu_count()) as pool:
-        outputs = pool.map(lambda path: subprocess.run(command + [os.path.join(repo, path)], capture_output=True,
-                                                       text=True).stdout, sources_to_check(added, compiled))
+        outputs = pool.map(lambda path: subprocess.run(command + ['-p', compiled[path], os.path.join(repo, path)],
+                                                       capture_output=True, text=True).stdout,
+                           sources_to_check(added, compiled))
         found, hints = read_tidy(repo, '\n'.join(outputs))
     texts = {}
     for path in added:
@@ -356,11 +402,9 @@ def tidy_findings(repo, build, added):
     kept = set()
     for path, number, text, column in found:
         line = texts[path].split('\n')[number - 1]
-        explained = (is_field_size(path, line, text) or is_structure_size(line, text)
-                     or is_index_inside(line, column, text, array_lengths([texts[path]]), in_headers))
-        if not explained:
+        if not is_explained(path, line, column, text, array_lengths([texts[path]]), in_headers):
             kept.add((path, number, text))
-    unknown = ['shape %s:1: not in the root build, so its numbers, parameters and levels are not checked: run '
-               'harness.py build --only root' % path for path in unknown_sources(added, compiled)]
+    unknown = ['shape %s:1: no build compiles it, so its numbers, parameters and levels are not checked: run '
+               'harness.py build --only %s' % (path, BUILD_NAMES) for path in unknown_sources(added, compiled)]
     return (unknown + ['shape %s:%d: %s' % f for f in sorted(kept)],
             ['hint %s:%d: %s' % h for h in hints if h[1] in added.get(h[0], ())])

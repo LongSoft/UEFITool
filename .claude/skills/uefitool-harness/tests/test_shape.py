@@ -1,6 +1,8 @@
 """Tests of shape.py on synthetic sources. Run: harness.py selftest"""
+import json
 import os
 import sys
+import tempfile
 import textwrap
 import unittest
 
@@ -197,10 +199,42 @@ class Tidy(unittest.TestCase):
         compiled = {'common/a.cpp', 'common/b.cpp'}
         self.assertEqual(shape.sources_to_check({'common/a.h': {1}}, compiled), ['common/a.cpp'])
 
-    def test_a_source_that_an_old_build_does_not_know_is_a_finding(self):
+    def test_a_source_that_no_build_knows_is_a_finding_also_in_the_tests(self):
         added = {path: {1} for path in ('common/a.cpp', 'common/new.cpp', 'common/new.h', 'common/new_tests.cpp',
                                         'tests/unit/new_tests.cpp', 'tests/snapshot/new.cpp')}
-        self.assertEqual(shape.unknown_sources(added, {'common/a.cpp'}), ['common/new.cpp'])
+        self.assertEqual(shape.unknown_sources(added, {'common/a.cpp'}),
+                         ['common/new.cpp', 'common/new_tests.cpp', 'tests/snapshot/new.cpp',
+                          'tests/unit/new_tests.cpp'])
+
+    def test_a_number_in_a_test_case_needs_no_name_but_one_in_a_helper_does(self):
+        text = '0x35 is a magic number; consider replacing it with a named constant'
+        test_case = 'common/formats/hp/hp_copy_table_tests.cpp'
+        self.assertTrue(shape.is_explained(test_case, 'f(0x35);', 3, text, {}, {}))
+        self.assertFalse(shape.is_explained('tests/unit/image_helpers.cpp', 'f(0x35);', 3, text, {}, {}))
+        self.assertFalse(shape.is_explained('tests/unit/a_tests.cpp', 'int a, b;', 1,
+                                            'multiple declarations in a single statement reduces readability', {},
+                                            {}))
+
+    def test_a_level_that_a_doctest_macro_opens_is_no_hint(self):
+        out = '\n'.join((
+            "/r/common/a_tests.cpp:5:1: warning: function 'DOCTEST_ANON_FUNC_5' " + self.SIZE,
+            '/r/common/a_tests.cpp:9:13: note: nesting level 5 starts here (threshold 4)',
+            "/r/common/../tests/third_party/doctest/doctest.h:3790:22: note: expanded from macro 'REQUIRE'",
+            '/r/common/a_tests.cpp:12:13: note: nesting level 5 starts here (threshold 4)'))
+        found, hints = shape.read_tidy('/r', out)
+        self.assertEqual(found, [])
+        self.assertEqual([h[1] for h in hints], [12])
+
+    def test_each_source_is_checked_with_the_first_build_that_compiles_it(self):
+        with tempfile.TemporaryDirectory() as repo:
+            root, qt, plain = (os.path.join(repo, 'b', name) for name in ('root', 'qt', 'plain'))
+            for build, sources in ((root, ['common/a.cpp']), (plain, ['common/a_tests.cpp', 'common/a.cpp'])):
+                os.makedirs(build)
+                with open(os.path.join(build, 'compile_commands.json'), 'w') as f:
+                    json.dump([{'directory': build, 'file': os.path.join(repo, s), 'command': 'c++'}
+                               for s in sources], f)
+            self.assertEqual(shape.first_builds(repo, [root, qt, plain]),
+                             {'common/a.cpp': root, 'common/a_tests.cpp': plain})
 
 
 class ChangedLines(unittest.TestCase):

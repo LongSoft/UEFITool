@@ -49,6 +49,18 @@ def unified(old, new):
     return ''.join(difflib.unified_diff(old.splitlines(True), new.splitlines(True), 'golden/x', 'new/x', n=1))
 
 
+class Configure(unittest.TestCase):
+    CACHE = 'CMAKE_BUILD_TYPE:STRING=Release\nUEFITOOL_TESTS_USE_QT:BOOL=ON\nCMAKE_CXX_FLAGS:STRING=-a -b\n'
+
+    def test_options_that_the_cache_of_a_build_lacks_are_found(self):
+        options = ['-DUEFITOOL_TESTS_USE_QT=ON', '-DCMAKE_EXPORT_COMPILE_COMMANDS=ON', '-DCMAKE_CXX_FLAGS=-a -b']
+        self.assertEqual(harness.missing_options(self.CACHE, options), ['-DCMAKE_EXPORT_COMPILE_COMMANDS=ON'])
+
+    def test_an_option_with_another_value_in_the_cache_is_missing(self):
+        self.assertEqual(harness.missing_options(self.CACHE, ['-DUEFITOOL_TESTS_USE_QT=OFF']),
+                         ['-DUEFITOOL_TESTS_USE_QT=OFF'])
+
+
 class Pairs(unittest.TestCase):
     def test_runs_pair_up(self):
         diff = '--- a\n+++ b\n@@ -1,4 +1,4 @@\n same\n-a\n-b\n+A\n+B\n same\n-c\n+C\n'

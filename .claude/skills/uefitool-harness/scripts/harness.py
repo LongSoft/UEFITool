@@ -137,13 +137,15 @@ BUILD_OPTIONS = {
     'root': ['-DCMAKE_EXPORT_COMPILE_COMMANDS=ON'],
     # Qt 5: its CTest checks the qt baselines, so Qt 5 and Qt 6 must parse the same
     'qt5': ['-DUEFITOOL_TESTS_USE_QT=ON', '-DUEFITOOL_TESTS_QT_MAJOR=5'],
-    'plain': [],
-    'qt': ['-DUEFITOOL_TESTS_USE_QT=ON'],
+    # These three and root give lint the compile commands of every source: the tests with and without Qt, and
+    # the fuzzers
+    'plain': ['-DCMAKE_EXPORT_COMPILE_COMMANDS=ON'],
+    'qt': ['-DUEFITOOL_TESTS_USE_QT=ON', '-DCMAKE_EXPORT_COMPILE_COMMANDS=ON'],
     'san': ['-DUEFITOOL_TESTS_SANITIZE=ON'],
     # The integers of image structures as the classes a big-endian host has: its suites check the nonqt
     # baselines, so a field read as the host's own integer fails here too
     'lebytes': ['-DCMAKE_CXX_FLAGS=-DU_LITTLE_ENDIAN_AS_BYTES'],
-    'fuzz': ['-DUEFITOOL_TESTS_FUZZ=ON', '-DUEFITOOL_TESTS_SANITIZE=ON'],
+    'fuzz': ['-DUEFITOOL_TESTS_FUZZ=ON', '-DUEFITOOL_TESTS_SANITIZE=ON', '-DCMAKE_EXPORT_COMPILE_COMMANDS=ON'],
     # Source coverage, unoptimized so that line counts follow the source
     'cov': ['-DCMAKE_C_FLAGS=-fprofile-instr-generate -fcoverage-mapping',
             '-DCMAKE_CXX_FLAGS=-fprofile-instr-generate -fcoverage-mapping'],
@@ -380,6 +382,12 @@ def note_passed(step, state, state_now):
         passes.note(BUILDS, step, state)
 
 
+def missing_options(cache, options):
+    """The -DNAME=VALUE options that a build's CMakeCache.txt doesn't hold with that value"""
+    held = dict(re.findall(r'^([^#/\n:]+):[A-Z]+=(.*)$', cache, re.M))
+    return [o for o in options if held.get(o[2:].partition('=')[0]) != o.partition('=')[2]]
+
+
 def cmd_build(a):
     good = True
     for kind in (ALL_BUILDS if a.only == 'all' else a.only).split(','):
@@ -398,6 +406,14 @@ def cmd_build(a):
                     + BUILD_OPTIONS[kind] + located_options(kind))
             if r.returncode:
                 sys.exit('configure %s failed:\n%s' % (kind, r.stdout[-2000:] + r.stderr[-2000:]))
+        else:
+            # A build made before one of its kind's options was added gets it now
+            with open(os.path.join(bdir, 'CMakeCache.txt'), errors='replace') as f:
+                missing = missing_options(f.read(), BUILD_OPTIONS.get(kind, []))
+            if missing:
+                r = run(['cmake'] + missing + [bdir])
+                if r.returncode:
+                    sys.exit('configure %s failed:\n%s' % (kind, r.stdout[-2000:] + r.stderr[-2000:]))
         r = run(['cmake', '--build', bdir, '-j', str(a.jobs)] + (['--clean-first'] if a.clean else []))
         built = report_build(kind, r)
         stamp_build(bdir, sources, built)
@@ -2154,7 +2170,8 @@ def cmd_lint(a):
     found, hints = lint.lint(REPO, a.base, a.shape), []
     added = lint.added_numbers(REPO, a.base)
     if a.shape and added:
-        tidy, hints = shape.tidy_findings(REPO, os.path.join(BUILDS, 'root'), added)
+        builds = [os.path.join(BUILDS, name) for name in shape.BUILD_NAMES.split(',')]
+        tidy, hints = shape.tidy_findings(REPO, builds, added)
         found += tidy
     for line in hints + found:
         print(line)

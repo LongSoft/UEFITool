@@ -18,8 +18,9 @@ Read this when lint or an audit reports something you don't know, when a tool cr
   scripts and CMake and Meson files, and a spelling rule finds a term written the way the project doesn't, across
   line breaks and comment marks: brute-force takes its dash everywhere but in the snapshot section header.
   - **Shape:** lint also checks changed C++ lines against the rules for readable code in `AGENTS.md`
-    (`scripts/shape.py`). Numbers, parameters and levels are checked by clang-tidy, which needs the `root` build.
-    A source that this build doesn't know yet is a finding.
+    (`scripts/shape.py`). Numbers, parameters and levels are checked by clang-tidy, which takes each source's
+    compile commands from the first of the `root`, `plain`, `qt` and `fuzz` builds that compiles it, so the
+    tests are checked too. A source that none of them knows yet is a finding.
     A "hint" line, about code more than 4 levels deep, isn't a finding. Lines of tests that only moved to another
     `*_tests.cpp` keep their shape; parser code that moves is checked.
   - `lint --no-shape` is for a commit that only moves code, and for checking a whole branch with older commits.
@@ -27,6 +28,8 @@ Read this when lint or an audit reports something you don't know, when a tool cr
     case early. The initializers of a `static const` table are no unnamed numbers, and neither are the length of
     a field in a header, the size a `static_assert` gives a structure, and an index inside an array whose
     declaration gives its length as a number (a field behind a structure's name, or an array of the same file).
+    Test cases (`*_tests.cpp`) spell out the bytes they expect and need no names; the tests' helpers do. A
+    level that one of doctest's macros opens (`CHECK`, `REQUIRE`) isn't counted.
 - **Info texts and messages:** `harness.py audit` reads every qt and brute-force baseline in a minute or more
   (longer next to a fuzzing campaign),
   reduces lines to shapes, and flags format leftovers, hex and decimal values that disagree, stray spaces, empty
