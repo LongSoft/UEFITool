@@ -607,6 +607,202 @@ TEST_CASE("The log tells how a volume grew, and how well its data was packed")
     CHECK(packing.find("h bytes, ") != std::string::npos);
 }
 
+// Builds the image with items inserted and removed
+static ReplaceResult built(const Parsed & before, const ItemChanges & changes, std::string & image,
+                           std::vector<BuildLogEntry>* log = NULL)
+{
+    FfsBuilder builder(&before.model);
+    UByteArray bytes;
+    const ReplaceResult result = builder.build(before.model.index(0, 0), changes, bytes);
+    image = textOf(bytes);
+    if (log)
+        *log = builder.log();
+    return result;
+}
+
+static ItemChanges inserting(const UModelIndex & index, const UINT8 place, const std::string & bytes)
+{
+    const ItemInsertion insertion = { index, place, toBytes(bytes) };
+    ItemChanges changes;
+    changes.insertions.push_back(insertion);
+    return changes;
+}
+
+static ItemChanges removing(const UModelIndex & index)
+{
+    ItemChanges changes;
+    changes.removals.push_back(index);
+    return changes;
+}
+
+static std::string letters(const Parsed & parsed, const UModelIndex & volume)
+{
+    std::string names;
+    for (int i = 0; i < parsed.model.rowCount(volume); i++) {
+        const UModelIndex item = parsed.model.index(i, 0, volume);
+        if (parsed.model.type(item) == Types::FreeSpace)
+            names += '.';
+        else if (parsed.model.subtype(item) == EFI_FV_FILETYPE_PAD)
+            names += '_';
+        else
+            names += parsed.model.header(item).at(0);
+    }
+    return names;
+}
+
+TEST_CASE("A new file goes in front of or behind another one, or into the volume")
+{
+    const Parsed before(volumeOf(fileWith('A', 0x21), padFile(0x200), fileWith('B', 0x20), fileWith('C', 0x20)));
+    const UModelIndex volume = before.model.parent(before.file('A'));
+    const struct {
+        UModelIndex index;
+        UINT8 place;
+        std::string letters;
+    } cases[] = {
+        { before.file('A'), InsertPlaces::Before, "NA_BC." }, { before.file('A'), InsertPlaces::Behind, "AN_BC." },
+        { before.file('B'), InsertPlaces::Before, "AN_BC." }, { before.file('B'), InsertPlaces::Behind, "ABN_C." },
+        { before.file('C'), InsertPlaces::Behind, "A_BCN." }, { volume, InsertPlaces::Into, "A_BCN." },
+    };
+    for (size_t i = 0; i < sizeof(cases) / sizeof(cases[0]); i++) {
+        CAPTURE(i);
+        std::string image;
+        std::vector<BuildLogEntry> log;
+        const ItemChanges changes = inserting(cases[i].index, cases[i].place, fileWith('N', 0x21));
+        REQUIRE(built(before, changes, image, &log).error == ReplaceErrors::None);
+        const Parsed after(image);
+        CHECK(after.messages == before.messages);
+        CHECK(letters(after, after.model.parent(after.file('N'))) == cases[i].letters);
+        CHECK(after.dataSize('N') == 0x21);
+        CHECK(after.dataSize('A') == 0x21);
+        CHECK(countOf(log, BuildResults::Inserted) == 1);
+    }
+}
+
+TEST_CASE("A new file gets the sizes, checksums and the state that the volume needs")
+{
+    std::string file = fileWith('N', 0x20);
+    file[0x10] = '\x11'; // Both checksums
+    file[0x11] = '\x22';
+    file[0x17] = (char)~file[0x17]; // As in a volume whose empty bytes are 00h
+    put(file, 0x14, 0x123456, 3);   // The size
+    const Parsed before(volumeOf(fileWith('A', 0x20), fileWith('B', 0x20)));
+    std::string image;
+    REQUIRE(built(before, inserting(before.file('A'), InsertPlaces::Behind, file), image).error
+            == ReplaceErrors::None);
+    const Parsed after(image);
+    CHECK(after.messages == before.messages);
+    CHECK(after.model.fullSize(after.file('N')) == file.size());
+}
+
+TEST_CASE("A file that is removed leaves a pad file or free space")
+{
+    const Parsed before(volumeOf(fileWith('A', 0x100), fileWith('B', 0x100), fileWith('C', 0x100)));
+    const struct {
+        char file;
+        std::string letters;
+    } cases[] = { { 'A', "_BC." }, { 'B', "A_C." }, { 'C', "AB." } };
+    for (size_t i = 0; i < sizeof(cases) / sizeof(cases[0]); i++) {
+        CAPTURE(i);
+        std::string image;
+        std::vector<BuildLogEntry> log;
+        REQUIRE(built(before, removing(before.file(cases[i].file)), image, &log).error == ReplaceErrors::None);
+        const Parsed after(image);
+        CHECK(after.messages == before.messages);
+        CHECK(letters(after, firstItem(after.model, Types::Volume)) == cases[i].letters);
+        CHECK(countOf(log, BuildResults::Removed) == 1);
+        CHECK(countOf(log, BuildResults::Moved) == 0);
+    }
+
+    // All of them at once leave an empty volume, and a new one can go into it
+    ItemChanges all = removing(before.file('A'));
+    all.removals.push_back(before.file('B'));
+    all.removals.push_back(before.file('C'));
+    std::string image;
+    REQUIRE(built(before, all, image).error == ReplaceErrors::None);
+    const Parsed empty(image);
+    const UModelIndex volume = firstItem(empty.model, Types::Volume);
+    CHECK(letters(empty, volume) == ".");
+    REQUIRE(built(empty, inserting(volume, InsertPlaces::Into, fileWith('N', 0x20)), image).error
+            == ReplaceErrors::None);
+    const Parsed refilled(image);
+    CHECK(letters(refilled, firstItem(refilled.model, Types::Volume)) == "N.");
+}
+
+TEST_CASE("Sections are inserted into and removed from files and packed sections")
+{
+    const std::string sections =
+        ffsSection(EFI_SECTION_RAW, "abcde") + std::string(3, '\0') + ffsSection(EFI_SECTION_RAW, "fghijk");
+    const std::string files[] = { ffsFile('A', EFI_FV_FILETYPE_FREEFORM, sections),
+                                  ffsFile('A', EFI_FV_FILETYPE_FREEFORM, zlibSection(sections)) };
+    for (size_t i = 0; i < 2; i++) {
+        CAPTURE(i);
+        const Parsed before(volumeOf(files[i], padFile(0x200), fileWith('B', 0x20)));
+        UModelIndex holder = before.file('A');
+        if (i == 1)
+            holder = before.model.index(0, 0, holder);
+        const std::string section = ffsSection(EFI_SECTION_RAW, "NEW");
+        const struct {
+            ItemChanges changes;
+            std::string bodies;
+        } cases[] = {
+            { inserting(before.model.index(0, 0, holder), InsertPlaces::Before, section), "NEW abcde fghijk " },
+            { inserting(before.model.index(0, 0, holder), InsertPlaces::Behind, section), "abcde NEW fghijk " },
+            { inserting(before.model.index(1, 0, holder), InsertPlaces::Behind, section), "abcde fghijk NEW " },
+            { inserting(holder, InsertPlaces::Into, section), "abcde fghijk NEW " },
+            { removing(before.model.index(0, 0, holder)), "fghijk " },
+            { removing(before.model.index(1, 0, holder)), "abcde " },
+        };
+        for (size_t k = 0; k < sizeof(cases) / sizeof(cases[0]); k++) {
+            CAPTURE(k);
+            std::string image;
+            REQUIRE(built(before, cases[k].changes, image).error == ReplaceErrors::None);
+            const Parsed after(image);
+            CHECK(after.messages == before.messages);
+            CHECK(after.place('B') == before.place('B'));
+            UModelIndex found = after.file('A');
+            if (i == 1)
+                found = after.model.index(0, 0, found);
+            std::string bodies;
+            for (int row = 0; row < after.model.rowCount(found); row++)
+                bodies += textOf(after.model.body(after.model.index(row, 0, found))) + " ";
+            CHECK(bodies == cases[k].bodies);
+        }
+    }
+}
+
+TEST_CASE("Items are inserted and removed only where files and sections follow each other")
+{
+    const std::string volume = volumeOf(fileWith('A', 0x20), fileWith('B', 0x20));
+    const Parsed before(std::string(0x1000, '\x5A') + volume);
+    const UModelIndex file = before.file('A');
+    const UModelIndex inVolume = before.model.parent(file);
+    const UModelIndex image = before.model.index(0, 0);
+    ItemChanges twice = removing(file);
+    twice.removals.push_back(file);
+    ItemChanges within = removing(file);
+    within.removals.push_back(before.raw('A'));
+    const struct {
+        ItemChanges changes;
+        UINT8 error;
+    } cases[] = {
+        { removing(inVolume), ReplaceErrors::NotPlaceable },
+        { inserting(inVolume, InsertPlaces::Behind, fileWith('N', 0x20)), ReplaceErrors::NotPlaceable },
+        { inserting(before.raw('A'), InsertPlaces::Into, ffsSection(EFI_SECTION_RAW, "a")),
+          ReplaceErrors::NotPlaceable },
+        { inserting(file, InsertPlaces::Behind, "too short"), ReplaceErrors::NotPlaceable },
+        { removing(image), ReplaceErrors::NotPlaceable },
+        { removing(UModelIndex()), ReplaceErrors::NoSuchItem },
+        { twice, ReplaceErrors::Overlapping },
+        { within, ReplaceErrors::Overlapping },
+    };
+    for (size_t i = 0; i < sizeof(cases) / sizeof(cases[0]); i++) {
+        CAPTURE(i);
+        std::string bytes;
+        CHECK(built(before, cases[i].changes, bytes).error == cases[i].error);
+        CHECK(bytes.empty());
+    }
+}
+
 TEST_CASE("An item that nothing can move for keeps its size")
 {
     const Parsed before(volumeOf(fileWith('A', 0x100), fileWith('B', 0x100)) + std::string(0x100, '\xFF'));

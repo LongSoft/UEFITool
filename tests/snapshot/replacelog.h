@@ -17,6 +17,7 @@
 
 #include <ostream>
 #include <string>
+#include <vector>
 
 #include "../../common/buildeffects.h"
 #include "snapshottext.h"
@@ -27,9 +28,21 @@
 // volume of each kind by its own bytes, where only wrong fields may change
 void dumpReplacements(std::ostream & out, const ParsedImage & image, const ParseOptions & options);
 
-// Replaces the item with the given rows from the top, such as 0.3.1, or only its body. Writes the log of the build
-// and the effects of the change. Returns false when that can't be done, and says why
-bool replaceItem(std::ostream & out, const ParsedImage & image, const ParseOptions & options,
-                 const std::string & itemPath, const UByteArray & bytes, const bool isBody, UByteArray & result);
+// One change of an image: what to do, to the item with the given rows from the top, such as 0.3.1, and the new
+// bytes
+struct ItemCommand {
+    std::string option; // As on the command line, such as --replace-body
+    std::string itemPath;
+    UByteArray bytes;
+};
+
+// How many arguments an option of the command line for such a change takes: the path of the item, and the file
+// with the new bytes unless it removes the item. 0 for any other option
+int itemCommandArguments(const std::string & option);
+
+// Builds the image with all changes at once. Writes the log of the build and the effects of the changes. Returns
+// false when that can't be done, and says why
+bool changeItems(std::ostream & out, const ParsedImage & image, const ParseOptions & options,
+                 const std::vector<ItemCommand> & commands, UByteArray & result);
 
 #endif // REPLACELOG_H

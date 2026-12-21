@@ -48,11 +48,13 @@ enum : UINT8 {
     Moved = 8,     // A file that gave room to another one
     Grown = 9,     // A volume that got more blocks
     Linked = 10,   // Code that runs in place and moved, linked for its new address
-    Stays = 11,  // From here on it isn't what the build did, but what it decided on the way and why: an item that
+    Inserted = 11,
+    Removed = 12,
+    Stays = 13,  // From here on it isn't what the build did, but what it decided on the way and why: an item that
                  // has to stay where it is
-    Tried = 12,  // What a build tried, and how far that led
-    Failed = 13, // Why there is no image
-    Unchanged = 14 // A field over a change that has the value it had
+    Tried = 14,  // What a build tried, and how far that led
+    Failed = 15, // Why there is no image
+    Unchanged = 16 // A field over a change that has the value it had
 };
 }
 
@@ -69,7 +71,30 @@ struct ItemReplacement {
     bool isBody;
 };
 
-// Why items can't be replaced
+// Where a new file or section goes
+namespace InsertPlaces {
+enum : UINT8 {
+    Before = 1,
+    Behind = 2,
+    Into = 3 // Behind the last section, or in front of the free space or the last large room of a volume
+};
+}
+
+// A file or section that the tree doesn't have
+struct ItemInsertion {
+    UModelIndex index;
+    UINT8 place;
+    UByteArray bytes; // All of it. Its sizes and checksums are calculated anew
+};
+
+// What one build changes. All indexes are those of the tree as it is
+struct ItemChanges {
+    std::vector<ItemReplacement> replacements;
+    std::vector<ItemInsertion> insertions;
+    std::vector<UModelIndex> removals;
+};
+
+// Why items can't be changed
 namespace ReplaceErrors {
 enum : UINT8 {
     None = 0,
@@ -80,11 +105,12 @@ enum : UINT8 {
     NotPackable = 5,   // An item above has data in a compression that nothing packs
     NoRoom = 6,        // A volume above has too little room, and can't grow
     SizeTooLarge = 7,  // The size of an item above doesn't fit into its header
-    PlacesChange = 8   // Items move anew each time the code in them is linked for its new place
+    PlacesChange = 8,  // Items move anew each time the code in them is linked for its new place
+    NotPlaceable = 9   // Only files of a volume and sections can be inserted and removed, and only whole ones
 };
 }
 
-// What became of a replacement, and the item an error is about
+// What became of a build, and the item an error is about
 struct ReplaceResult {
     UINT8 error;
     UModelIndex index;
@@ -122,11 +148,12 @@ public:
     // Builds every item anew but those marked for removal, to prove the builder and the parser against each other
     USTATUS rebuildAll(const UModelIndex & root, UByteArray & image);
 
-    // Builds the image with other bytes in some of its items, whatever hashes and signatures cover them. Above a
-    // change, only the fields that it gives another value are written, and all else stays as it was, wrong
+    // Builds the image with items replaced, inserted and removed, whatever hashes and signatures cover them. Above
+    // a change, only the fields that it gives another value are written, and all else stays as it was, wrong
     // checksums included. An item that is replaced as a whole gets all of its fields calculated. Packed data with
     // a change in it is packed again, into the place it had if it fits. An item of another size moves what follows
     // it in its file and volume, up to the next room. The image keeps its size
+    ReplaceResult build(const UModelIndex & root, const ItemChanges & changes, UByteArray & image);
     ReplaceResult replace(const UModelIndex & root, const std::vector<ItemReplacement> & changes,
                           UByteArray & image);
 
@@ -171,7 +198,9 @@ private:
     std::map<UINT32, BuiltBytes> splitData; // The whole data of each split item, by the base of the item
     bool buildsAll;                         // And not only what holds a change
     std::map<const void*, const ItemReplacement*> replacements; // By item
-    std::set<const void*> changedItems;                         // Those replaced, and all that hold bytes of them
+    std::map<const void*, std::vector<const ItemInsertion*>> insertions; // By the item they go to
+    std::set<const void*> removedItems;
+    std::set<const void*> changedItems;       // Those replaced, and all that hold bytes of changed ones
     std::map<UINT32, UModelIndex> splitRests; // The items with the rest of split data, by the split item's base
     ReplaceResult failure;                    // The first item above a change that can't be built
     std::map<const void*, UINT32> distances;  // That items move in the one around them, modulo 4 GB
@@ -193,7 +222,13 @@ private:
     void logLayout(const UModelIndex & index, const std::vector<VolumePart> & parts, const VolumeLayout & layout);
     void logPacking(const UModelIndex & index, const PackedData & packed);
     bool isInBuild(const UModelIndex & root, const UModelIndex & index) const;
+    ReplaceResult collectChanges(const UModelIndex & root, const ItemChanges & changes);
     UINT8 checkReplacement(const UModelIndex & root, const ItemReplacement & change);
+    UINT8 checkInsertion(const UModelIndex & root, const ItemInsertion & insertion);
+    UINT8 checkRemoval(const UModelIndex & root, const UModelIndex & index);
+    bool holdsFiles(const UModelIndex & index) const;
+    bool holdsSections(const UModelIndex & index) const;
+    bool isOtherwiseChanged(const UModelIndex & index) const;
     void collectSplitRests(const UModelIndex & index);
     bool markHolders(const UModelIndex & index);
     const ItemReplacement* replacementOf(const UModelIndex & index) const;
@@ -210,6 +245,9 @@ private:
     BuiltBytes buildPacked(const UModelIndex & index, const BuiltBytes & data);
     BuiltBytes buildSplitPart(const UModelIndex & index, const UINT32 itemBase, const bool isRest) const;
     bool buildItemsIn(const UModelIndex & index, BuiltBytes & data);
+    bool insertItems(const UModelIndex & index, const UINT8 place, std::vector<VolumePart> & parts);
+    bool insertInto(const UModelIndex & index, std::vector<VolumePart> & parts);
+    UByteArray buildNewItem(const UModelIndex & holder, const UByteArray & bytes);
     bool placeFiles(const UModelIndex & index, const std::vector<VolumePart> & parts, BuiltBytes & data);
     bool joinItems(const UModelIndex & index, const std::vector<VolumePart> & parts, BuiltBytes & data);
     void buildSplitItems(const UModelIndex & index);

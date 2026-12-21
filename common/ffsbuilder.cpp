@@ -54,6 +54,8 @@ void FfsBuilder::reset()
     clearResults();
     protectedBytes.clear();
     replacements.clear();
+    insertions.clear();
+    removedItems.clear();
     changedItems.clear();
     splitRests.clear();
     distances.clear();
@@ -128,6 +130,66 @@ UINT8 FfsBuilder::checkReplacement(const UModelIndex & root, const ItemReplaceme
     return ReplaceErrors::None;
 }
 
+// Whether an item holds files that follow each other, or has room for the first one
+bool FfsBuilder::holdsFiles(const UModelIndex & index) const
+{
+    VOLUME_RECORD volumeRecord = { };
+    return model->type(index) == Types::Volume
+        && model->record(index, volumeRecord)
+        && volumeRecord.ffsVersion != 0;
+}
+
+// The same for sections
+bool FfsBuilder::holdsSections(const UModelIndex & index) const
+{
+    const UINT8 type = model->type(index);
+    SPLIT_ITEM_RECORD splitRecord = { };
+    if ((type != Types::File && type != Types::Section) || model->record(index, splitRecord))
+        return false;
+    if (model->rowCount(index) == 0)
+        return type == Types::File && model->bodySize(index) == 0;
+    return model->type(model->index(0, 0, index)) == Types::Section;
+}
+
+UINT8 FfsBuilder::checkInsertion(const UModelIndex & root, const ItemInsertion & insertion)
+{
+    const UModelIndex & index = insertion.index;
+    if (!isInBuild(root, index))
+        return ReplaceErrors::NoSuchItem;
+    UModelIndex holder = index;
+    if (insertion.place != InsertPlaces::Into)
+        holder = model->parent(index);
+    const bool isFile = holdsFiles(holder);
+    size_t smallest = sizeof(EFI_COMMON_SECTION_HEADER);
+    if (isFile)
+        smallest = sizeof(EFI_FFS_FILE_HEADER);
+    if ((!isFile && !holdsSections(holder)) || (size_t)insertion.bytes.size() < smallest)
+        return ReplaceErrors::NotPlaceable;
+    insertions[index.internalPointer()].push_back(&insertion);
+    changedItems.insert(holder.internalPointer());
+    return ReplaceErrors::None;
+}
+
+UINT8 FfsBuilder::checkRemoval(const UModelIndex & root, const UModelIndex & index)
+{
+    if (!isInBuild(root, index))
+        return ReplaceErrors::NoSuchItem;
+    const UModelIndex holder = model->parent(index);
+    const bool isFile = model->type(index) == Types::File && holdsFiles(holder);
+    const bool isSection = model->type(index) == Types::Section && holdsSections(holder);
+    if (!isFile && !isSection)
+        return ReplaceErrors::NotPlaceable;
+    if (replacementOf(index) || !removedItems.insert(index.internalPointer()).second)
+        return ReplaceErrors::Overlapping;
+    return ReplaceErrors::None;
+}
+
+// Whether an item gets other bytes or goes, so that a change in it would be lost
+bool FfsBuilder::isOtherwiseChanged(const UModelIndex & index) const
+{
+    return replacementOf(index) || removedItems.count(index.internalPointer()) > 0;
+}
+
 void FfsBuilder::collectSplitRests(const UModelIndex & index)
 {
     SPLIT_ITEM_REST_RECORD restRecord = { };
@@ -142,7 +204,7 @@ void FfsBuilder::collectSplitRests(const UModelIndex & index)
 bool FfsBuilder::markHolders(const UModelIndex & index)
 {
     for (UModelIndex holder = model->parent(index); holder.isValid(); holder = model->parent(holder)) {
-        if (replacementOf(holder))
+        if (isOtherwiseChanged(holder))
             return false;
         changedItems.insert(holder.internalPointer());
         SPLIT_ITEM_RECORD splitRecord = { };
@@ -167,22 +229,50 @@ const ItemReplacement* FfsBuilder::replacementOf(const UModelIndex & index) cons
 ReplaceResult FfsBuilder::replace(const UModelIndex & root, const std::vector<ItemReplacement> & changes,
                                   UByteArray & image)
 {
-    reset();
-    buildsAll = false;
-    image.clear();
+    ItemChanges replacementsOnly;
+    replacementsOnly.replacements = changes;
+    return build(root, replacementsOnly, image);
+}
+
+// Checks the changes and finds the items to build. The item of the result is the one a change is about
+ReplaceResult FfsBuilder::collectChanges(const UModelIndex & root, const ItemChanges & changes)
+{
     ReplaceResult result = { ReplaceErrors::None, UModelIndex(), 0, UModelIndex() };
     if (!root.isValid())
         result.error = ReplaceErrors::NoSuchItem;
-    for (size_t i = 0; i < changes.size() && result.error == ReplaceErrors::None; i++) {
-        result.error = checkReplacement(root, changes[i]);
-        result.index = changes[i].index;
+    std::vector<UModelIndex> changed;
+    for (size_t i = 0; i < changes.replacements.size() && result.error == ReplaceErrors::None; i++) {
+        result.index = changes.replacements[i].index;
+        result.error = checkReplacement(root, changes.replacements[i]);
+        changed.push_back(result.index);
     }
-    collectSplitRests(root);
-    for (size_t i = 0; i < changes.size() && result.error == ReplaceErrors::None; i++) {
-        result.index = changes[i].index;
-        if (!markHolders(changes[i].index))
+    for (size_t i = 0; i < changes.removals.size() && result.error == ReplaceErrors::None; i++) {
+        result.index = changes.removals[i];
+        result.error = checkRemoval(root, changes.removals[i]);
+        changed.push_back(result.index);
+    }
+    for (size_t i = 0; i < changes.insertions.size() && result.error == ReplaceErrors::None; i++) {
+        result.index = changes.insertions[i].index;
+        result.error = checkInsertion(root, changes.insertions[i]);
+        changed.push_back(result.index);
+        if (changes.insertions[i].place == InsertPlaces::Into && isOtherwiseChanged(result.index))
             result.error = ReplaceErrors::Overlapping;
     }
+    collectSplitRests(root);
+    for (size_t i = 0; i < changed.size() && result.error == ReplaceErrors::None; i++) {
+        result.index = changed[i];
+        if (!markHolders(changed[i]))
+            result.error = ReplaceErrors::Overlapping;
+    }
+    return result;
+}
+
+ReplaceResult FfsBuilder::build(const UModelIndex & root, const ItemChanges & changes, UByteArray & image)
+{
+    reset();
+    buildsAll = false;
+    image.clear();
+    const ReplaceResult result = collectChanges(root, changes);
     if (result.error != ReplaceErrors::None)
         return result;
 
@@ -456,6 +546,104 @@ FfsBuilder::BuiltBytes FfsBuilder::buildSplitPart(const UModelIndex & index, con
     return item;
 }
 
+// A new file or section with its sizes and checksums calculated, as they can't be known before
+UByteArray FfsBuilder::buildNewItem(const UModelIndex & holder, const UByteArray & bytes)
+{
+    UByteArray item = bytes;
+    VOLUME_RECORD volumeRecord = volumeAround(holder);
+    const bool isFile = model->type(holder) == Types::Volume;
+    if (isFile)
+        (void)model->record(holder, volumeRecord);
+    FieldFacts facts = { };
+    facts.ffsVersion = volumeRecord.ffsVersion;
+    facts.volumeRevision = volumeRecord.revision;
+    std::vector<FieldCalculator> fields = sectionFields();
+    if (isFile) {
+        fields = fileFields();
+        readFileSizes(item, facts);
+        // The bits of the state are inverted where empty bytes are FFh
+        const size_t stateOffset = offsetof(EFI_FFS_FILE_HEADER, State);
+        const UINT8 inverted = (UINT8)~item.at((int)stateOffset);
+        if (!isValidFileState((UINT8)item.at((int)stateOffset), volumeRecord.emptyByte)
+            && isValidFileState(inverted, volumeRecord.emptyByte))
+            item[(int)stateOffset] = (char)inverted;
+    }
+    else {
+        readSectionSizes(item, facts);
+    }
+    for (size_t i = 0; i < fields.size(); i++) {
+        DerivedField field = { };
+        if (!fields[i](item, facts, field))
+            continue;
+        const UINT64 stored = storedValue(item, field);
+        if (stored == field.value)
+            continue;
+        writeField(item, field);
+        addLogEntry(holder, BuildResults::Tried,
+                    usprintf("New item: %s: %0*llXh, was %0*llXh", field.name, field.digits,
+                             (unsigned long long)field.value, field.digits, (unsigned long long)stored));
+    }
+    return item;
+}
+
+static const char* insertPlaceName(const UINT8 place)
+{
+    switch (place) {
+        case InsertPlaces::Before: return "in front of it";
+        case InsertPlaces::Behind: return "behind it";
+    }
+    return "in it";
+}
+
+// Adds the new items that go to one place of an item
+bool FfsBuilder::insertItems(const UModelIndex & index, const UINT8 place, std::vector<VolumePart> & parts)
+{
+    const std::map<const void*, std::vector<const ItemInsertion*>>::const_iterator found =
+        insertions.find(index.internalPointer());
+    if (found == insertions.end())
+        return false;
+    UModelIndex holder = index;
+    if (place != InsertPlaces::Into)
+        holder = model->parent(index);
+    const size_t count = parts.size();
+    for (size_t i = 0; i < found->second.size(); i++) {
+        const ItemInsertion & insertion = *found->second[i];
+        if (insertion.place != place)
+            continue;
+        const VolumePart part = { UModelIndex(), buildNewItem(holder, insertion.bytes) };
+        parts.push_back(part);
+        addLogEntry(index, BuildResults::Inserted,
+                    usprintf("New item of %Xh bytes ", (UINT32)part.bytes.size())
+                        + UString(insertPlaceName(place)));
+    }
+    return parts.size() > count;
+}
+
+// Adds the new items that go into an item behind the last section, or where a volume has room
+bool FfsBuilder::insertInto(const UModelIndex & index, std::vector<VolumePart> & parts)
+{
+    std::vector<VolumePart> added;
+    if (!insertItems(index, InsertPlaces::Into, added))
+        return false;
+    size_t position = parts.size();
+    UINT32 mostRoom = 0;
+    for (size_t i = 0; i < parts.size() && model->type(index) == Types::Volume; i++) {
+        if (!parts[i].index.isValid())
+            continue;
+        if (model->type(parts[i].index) == Types::FreeSpace) {
+            position = i;
+            break;
+        }
+        const bool isPad = model->subtype(parts[i].index) == EFI_FV_FILETYPE_PAD;
+        if (isPad && (UINT32)parts[i].bytes.size() > mostRoom) {
+            mostRoom = (UINT32)parts[i].bytes.size();
+            position = i + 1;
+        }
+    }
+    parts.insert(parts.begin() + (std::ptrdiff_t)position, added.begin(), added.end());
+    return true;
+}
+
 // Puts the items in an item one after the other, with the bytes that align them. Returns false when there are
 // none, or when they don't fill the item
 bool FfsBuilder::buildItemsIn(const UModelIndex & index, BuiltBytes & data)
@@ -463,10 +651,21 @@ bool FfsBuilder::buildItemsIn(const UModelIndex & index, BuiltBytes & data)
     data = BuiltBytes();
     std::vector<VolumePart> parts;
     bool hasOtherSizes = false;
+    bool hasOtherItems = false;
     for (int i = 0; i < model->rowCount(index); i++) {
         const UModelIndex child = model->index(i, 0, index);
         if (model->action(child) == Actions::Remove)
             continue;
+        const bool isRemoved = removedItems.count(child.internalPointer()) > 0;
+        const bool isInserted = insertItems(child, InsertPlaces::Before, parts);
+        if ((isRemoved || isInserted) && !data.changed.isValid())
+            data.changed = child;
+        hasOtherItems = hasOtherItems || isRemoved || isInserted;
+        if (isRemoved) {
+            addLogEntry(child, BuildResults::Removed, UString("Removed"));
+            (void)insertItems(child, InsertPlaces::Behind, parts);
+            continue;
+        }
         const BuiltBytes item = buildItem(child);
         const VolumePart part = { child, item.bytes };
         parts.push_back(part);
@@ -475,9 +674,20 @@ bool FfsBuilder::buildItemsIn(const UModelIndex & index, BuiltBytes & data)
         data.bytes += buildAlignmentBytes(child, (UINT32)data.bytes.size());
         if (!data.changed.isValid())
             data.changed = item.changed;
+        if (insertItems(child, InsertPlaces::Behind, parts)) {
+            hasOtherItems = true;
+            if (!data.changed.isValid())
+                data.changed = child;
+        }
     }
-    if (parts.empty())
+    if (insertInto(index, parts)) {
+        hasOtherItems = true;
+        if (!data.changed.isValid())
+            data.changed = index;
+    }
+    if (parts.empty() && !hasOtherItems)
         return false;
+    hasOtherSizes = hasOtherSizes || hasOtherItems;
     if (hasOtherSizes && failure.error != ReplaceErrors::None)
         return false;
     if (hasOtherSizes && model->type(index) == Types::Volume)
@@ -552,6 +762,10 @@ bool FfsBuilder::placeFiles(const UModelIndex & index, const std::vector<VolumeP
     const std::vector<UModelIndex> causes(1, data.changed);
     for (size_t i = 0; i < layout.moved.size(); i++) {
         const MovedPart & moved = layout.moved[i];
+        if (!parts[moved.part].index.isValid()) {
+            addLogEntry(index, BuildResults::Tried, usprintf("New item: placed at %Xh", moved.to));
+            continue;
+        }
         setDistance(parts[moved.part].index, moved.from, moved.to);
         addLogEntry(parts[moved.part].index, BuildResults::Moved,
                     usprintf("Moved from %Xh to %Xh", moved.from, moved.to), causes);
@@ -578,21 +792,26 @@ bool FfsBuilder::joinItems(const UModelIndex & index, const std::vector<VolumePa
         return false;
     }
     data.bytes.clear();
-    UINT32 position = 0; // In the item around them as it was
     for (size_t i = 0; i < parts.size(); i++) {
         const UModelIndex & item = parts[i].index;
-        const UByteArray oldBytes = model->alignmentBytes(item);
-        const bool isAsItWas = (UINT32)data.bytes.size() == position && parts[i].bytes == model->full(item);
-        setDistance(item, position, (UINT32)data.bytes.size());
-        position += model->fullSize(item) + (UINT32)oldBytes.size();
+        const bool isNew = !item.isValid();
+        UByteArray oldBytes;
+        bool isAsItWas = false;
+        if (!isNew) {
+            const UINT32 position = model->offset(item) - model->headerSize(index); // As it was
+            oldBytes = model->alignmentBytes(item);
+            isAsItWas = (UINT32)data.bytes.size() == position && parts[i].bytes == model->full(item);
+            setDistance(item, position, (UINT32)data.bytes.size());
+        }
         data.bytes += parts[i].bytes;
         const UINT32 end = (UINT32)data.bytes.size();
         // The last section is followed by such bytes only in some files
         const bool isFollowed = i + 1 < parts.size() || !oldBytes.isEmpty();
-        if (isAsItWas)
+        const UINT32 toBoundary = ALIGN4(end) - end;
+        if (isAsItWas && (UINT32)oldBytes.size() == toBoundary)
             data.bytes += oldBytes;
-        else if (model->type(item) == Types::Section && isFollowed)
-            data.bytes += UByteArray((int)(ALIGN4(end) - end), '\0');
+        else if ((isNew || model->type(item) == Types::Section) && isFollowed)
+            data.bytes += UByteArray((int)toBoundary, '\0');
     }
     return true;
 }

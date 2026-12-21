@@ -13,7 +13,8 @@
  Usage: uefitool_snapshot [--brute-force] [--bf-work] [--find-mode] [--guids guids.csv]
                           [--keys leakedkeys.pem] [--unpacked DIR] [--modeltest FILE] [--build-log FILE]
                           [--replace-log FILE] [--rebuild] [--replace-body PATH FILE]
-                          [--replace-item PATH FILE] [-o output.txt] image
+                          [--replace-item PATH FILE] [--insert-before PATH FILE] [--insert-behind PATH FILE]
+                          [--insert-into PATH FILE] [--remove PATH] [-o output.txt] image
  -o - writes to stdout, as no -o does. --bf-work writes the most work each brute-force detector did in one
  leaf to stderr, in hundredths of the leaf's size. --find-mode parses only UEFI PI and what leads to it, as
  UEFIFind does without its "deep" word. --modeltest, in Qt builds with Qt Test, also writes what
@@ -21,7 +22,9 @@
  the image anew from its tree and writes what isn't as it was. --rebuild writes that in place of the snapshot.
  --replace-log changes one byte in an item of each kind, parses the result and puts the bytes back, and writes
  what each step changed. --replace-body and --replace-item give one item other bytes, as 0.3.1 in the snapshot,
- and write the changed image to the output, with the log of the build and the effects on stdout.
+ --insert-before, --insert-behind and --insert-into add a file or section, and --remove takes one away. All of
+ them, as many as there are, go into one build, and the changed image into the output, with the log of the build
+ and the effects on stdout.
  */
 
 #include <algorithm>
@@ -803,9 +806,8 @@ int main(int argc, char* argv[])
     std::string modelTestPath;
     std::string buildLogPath;
     std::string replaceLogPath;
-    std::string replacedItem;
-    std::string replacementPath;
-    bool replacesBody = false;
+    std::vector<ItemCommand> itemCommands;
+    std::vector<std::string> itemCommandFiles; // With the new bytes, empty for a command without any
 #ifdef UEFITOOL_LEAKED_KEYS
     std::string keysPath = UEFITOOL_LEAKED_KEYS;
 #else
@@ -837,11 +839,15 @@ int main(int argc, char* argv[])
             i++;
             replaceLogPath = argv[i];
         }
-        else if ((!strcmp(argv[i], "--replace-body") || !strcmp(argv[i], "--replace-item")) && i + 2 < argc) {
-            replacesBody = !strcmp(argv[i], "--replace-body");
-            replacedItem = argv[i + 1];
-            replacementPath = argv[i + 2];
-            i += 2;
+        else if (itemCommandArguments(argv[i]) > 0 && i + itemCommandArguments(argv[i]) < argc) {
+            const int arguments = itemCommandArguments(argv[i]);
+            const ItemCommand command = { argv[i], argv[i + 1], UByteArray() };
+            itemCommands.push_back(command);
+            std::string file;
+            if (arguments > 1)
+                file = argv[i + 2];
+            itemCommandFiles.push_back(file);
+            i += arguments;
         }
         else if (!strcmp(argv[i], "--rebuild"))
             rebuild = true;
@@ -862,7 +868,8 @@ int main(int argc, char* argv[])
         std::cerr
             << "Usage: uefitool_snapshot [--brute-force] [--bf-work] [--find-mode] [--guids guids.csv] "
                "[--keys leakedkeys.pem] [--unpacked DIR] [--build-log FILE] [--replace-log FILE] [--rebuild] "
-               "[--replace-body PATH FILE] [--replace-item PATH FILE] "
+               "[--replace-body PATH FILE] [--replace-item PATH FILE] [--insert-before PATH FILE] "
+               "[--insert-behind PATH FILE] [--insert-into PATH FILE] [--remove PATH] "
 #ifdef UEFITOOL_SNAPSHOT_MODELTEST
                "[--modeltest FILE] "
 #endif
@@ -919,11 +926,13 @@ int main(int argc, char* argv[])
 
     const std::vector<Message> messages = parser.getMessages();
     const ParsedImage parsed = { image, model, messages };
-    if (!replacedItem.empty()) {
-        UByteArray bytes;
+    if (!itemCommands.empty()) {
         UByteArray changed;
-        if (!readFile(replacementPath, bytes)
-            || !replaceItem(std::cout, parsed, options, replacedItem, bytes, replacesBody, changed))
+        for (size_t i = 0; i < itemCommands.size(); i++) {
+            if (!itemCommandFiles[i].empty() && !readFile(itemCommandFiles[i], itemCommands[i].bytes))
+                return 2;
+        }
+        if (!changeItems(std::cout, parsed, options, itemCommands, changed))
             return 2;
         return writeFile(outPath, std::string(changed.constData(), (size_t)changed.size())) ? 0 : 2;
     }

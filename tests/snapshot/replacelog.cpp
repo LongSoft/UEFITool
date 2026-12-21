@@ -481,13 +481,45 @@ static UModelIndex itemAt(const TreeModel & model, const std::string & itemPath)
     return index;
 }
 
-bool replaceItem(std::ostream & out, const ParsedImage & image, const ParseOptions & options,
-                 const std::string & itemPath, const UByteArray & bytes, const bool isBody, UByteArray & result)
+int itemCommandArguments(const std::string & option)
 {
-    const ItemReplacement change = { itemAt(image.model, itemPath), bytes, isBody };
+    static const char* const withBytes[] = {
+        "--replace-body", "--replace-item", "--insert-before", "--insert-behind", "--insert-into",
+    };
+    if (option == "--remove")
+        return 1;
+    for (size_t i = 0; i < sizeof(withBytes) / sizeof(withBytes[0]); i++) {
+        if (option == withBytes[i])
+            return 2;
+    }
+    return 0;
+}
+
+static void addChange(const TreeModel & model, const ItemCommand & command, ItemChanges & changes)
+{
+    const UModelIndex index = itemAt(model, command.itemPath);
+    const ItemReplacement replacement = { index, command.bytes, command.option == "--replace-body" };
+    ItemInsertion insertion = { index, InsertPlaces::Into, command.bytes };
+    if (command.option == "--insert-before")
+        insertion.place = InsertPlaces::Before;
+    else if (command.option == "--insert-behind")
+        insertion.place = InsertPlaces::Behind;
+    if (command.option == "--remove")
+        changes.removals.push_back(index);
+    else if (command.option.find("--insert") == 0)
+        changes.insertions.push_back(insertion);
+    else
+        changes.replacements.push_back(replacement);
+}
+
+bool changeItems(std::ostream & out, const ParsedImage & image, const ParseOptions & options,
+                 const std::vector<ItemCommand> & commands, UByteArray & result)
+{
+    ItemChanges changes;
+    for (size_t i = 0; i < commands.size(); i++)
+        addChange(image.model, commands[i], changes);
     FfsBuilder builder(&image.model);
-    const ReplaceResult replaced =
-        builder.replace(image.model.index(0, 0), std::vector<ItemReplacement>(1, change), result);
+    const ReplaceResult replaced = builder.build(image.model.index(0, 0), changes, result);
     const std::vector<BuildLogEntry> log = builder.log();
     for (size_t i = 0; i < log.size(); i++)
         out << buildLogLine(log[i]);
