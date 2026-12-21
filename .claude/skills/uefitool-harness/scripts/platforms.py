@@ -399,6 +399,9 @@ def job_files(job, values, env, where='job'):
     else:
         lines.append("Write-Output '== job ok'")
         files['job.ps1'] = '\n'.join(lines) + '\n'
+        # Windows PowerShell reads a script without a byte-order mark in the ANSI code page, which garbles a value
+        # that isn't ASCII, and with one in UTF-8, as the files are written
+        files = {name: '\ufeff' + text for name, text in files.items()}
     return files
 
 

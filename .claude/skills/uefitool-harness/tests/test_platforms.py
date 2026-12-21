@@ -120,11 +120,20 @@ class Scripts(unittest.TestCase):
     def test_powershell_steps_fail_like_on_the_runner(self):
         job = Job('powershell', {}, [Step('Build', 'build', 'cmake --build .')], 'x')
         files = platforms.job_files(job, {'workspace': 'C:/w'}, {})
-        lines = files['steps/01.ps1'].strip().splitlines()
+        lines = files['steps/01.ps1'].lstrip('\ufeff').strip().splitlines()
         self.assertEqual(lines[0], "$ErrorActionPreference = 'stop'")
         self.assertIn('cmake --build .', lines)
         self.assertEqual(lines[-1], 'if ((Test-Path -LiteralPath variable:\\LASTEXITCODE)) { exit $LASTEXITCODE }')
         self.assertIn("'C:/w/build'", files['job.ps1'])
+
+    def test_powershell_scripts_start_with_a_byte_order_mark(self):
+        # Windows PowerShell reads a script without one in the ANSI code page, which garbles a value like grüße
+        job = Job('powershell', {}, [Step('Build', 'build', 'cmake --build .')], 'x')
+        files = platforms.job_files(job, {'workspace': 'C:/w'}, {})
+        self.assertEqual(sorted(name for name, text in files.items() if text.startswith('\ufeff')),
+                         ['job.ps1', 'steps/01.ps1'])
+        files = platforms.job_files(job._replace(shell='bash'), {'workspace': '/w'}, {})
+        self.assertEqual([name for name, text in files.items() if text.startswith('\ufeff')], [])
 
     def test_powershell_quotes_of_every_kind_are_escaped(self):
         # PowerShell also takes the typographic quotes for quotes, so they are escaped like the plain ones
