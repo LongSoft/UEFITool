@@ -248,13 +248,24 @@ bool ItemPlaces::hasToStay(const UModelIndex & index, const UModelIndex & moved,
     return false;
 }
 
+bool ItemPlaces::isKnownToParser(const StayReason & reason) const
+{
+    const bool isOwnRule = reason.reason == StayReasons::Core
+        || reason.reason == StayReasons::UnknownAddress
+        || (reason.reason == StayReasons::NotLinkable && !hasPin(model, reason.item, true));
+    return !isOwnRule;
+}
+
 static UString pinToUString(const PIN_RECORD & pinRecord)
 {
+    if (pinRecord.reason == PinReasons::NotUnderstood && pinRecord.detail == NotUnderstoodCauses::UnknownPointer)
+        return UString("nothing tells how firmware finds it");
     switch (pinRecord.reason) {
         case PinReasons::RomHole:           return UString("it is a hole in the ROM that firmware counts on");
         case PinReasons::FfsFixedAttribute: return UString("its file attributes say so");
         case PinReasons::LocatedByAddress:  return UString("firmware finds it by its address");
         case PinReasons::NotUnderstood:     return UString("the parser doesn't understand all of it");
+        case PinReasons::WrittenAtRunTime:  return UString("firmware writes to it at run time");
     }
     return usprintf("it has a pin of reason %u", pinRecord.reason);
 }

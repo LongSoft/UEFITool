@@ -487,6 +487,126 @@ TEST_CASE("Code that is linked for no place keeps its addresses when it moves")
     }
 }
 
+// What a build decided about an item, one line for each entry, with the files and other items that are the cause
+static std::string decisionsOn(const TreeModel & model, const std::vector<BuildLogEntry> & log,
+                               const UModelIndex & index)
+{
+    std::string text;
+    for (size_t i = 0; i < log.size(); i++) {
+        if (!isDecision(log[i].result) || log[i].index != index)
+            continue;
+        text += log[i].text.toLocal8Bit();
+        for (size_t k = 0; k < log[i].causes.size(); k++) {
+            const UModelIndex & cause = log[i].causes[k];
+            text += k == 0 ? ": " : ", ";
+            if (model.type(cause) == Types::File)
+                text += std::string(1, model.header(cause).at(0));
+            else
+                text += std::string(model.name(cause).toLocal8Bit());
+        }
+        text += "\n";
+    }
+    return text;
+}
+
+TEST_CASE("The log of a build that fails says what was tried, what stays and what is missing")
+{
+    const Parsed before(volumeOf(padFile(0x80), fileWith('A', 0x100), fileWith('B', 0x100),
+                                 fileWith('C', 0x100, FFS_ATTRIB_FIXED)));
+    const UModelIndex volume = before.model.parent(before.file('A'));
+    std::string image;
+    std::vector<BuildLogEntry> log;
+    REQUIRE(resized(before, 'B', 0x188, image, &log).error == ReplaceErrors::NoRoom);
+    CHECK(decisionsOn(before.model, log, before.file('A')).empty());
+    CHECK(decisionsOn(before.model, log, before.file('C')) == "Stays, as its file attributes say so\n");
+    CHECK(decisionsOn(before.model, log, volume)
+          == "Laid out anew: items 5, staying 1, room in empty pad files 80h\n"
+             "Lacks 8h bytes in front of an item that stays: C\n");
+    REQUIRE_FALSE(log.empty());
+    CHECK(log.back().result == BuildResults::Failed);
+
+    log.clear();
+    REQUIRE(resized(before, 'B', 0x180, image, &log).error == ReplaceErrors::None);
+    CHECK(decisionsOn(before.model, log, volume)
+          == "Laid out anew: items 5, staying 1, room in empty pad files 80h\n"
+             "Fits, 0h bytes between items are empty now\n"
+             "Volume length: 500h is still right\n"
+             "Volume header checksum: ECCEh is still right\n");
+}
+
+TEST_CASE("An item that a reference leads to stays, and the log names what points at it")
+{
+    const std::string update = microcodeUpdate(0x3D0, 0x400);
+    std::vector<std::string> files(1, fileWith('A', 0x2C));
+    files.push_back(ffsFile('U', EFI_FV_FILETYPE_RAW, update));
+    const UINT32 updateAt = 0x48 + (UINT32)ALIGN8(files[0].size()) + 0x18;
+    const std::vector<std::pair<UINT64, UINT8>> entries(
+        1, std::make_pair((UINT64)topAddress(0x10000, updateAt), (UINT8)INTEL_FIT_TYPE_MICROCODE));
+    files.push_back(ffsFile('F', EFI_FV_FILETYPE_RAW, fitTable(entries)));
+    const Parsed before(topVolume(files, topAddress(0x10000, updateAt + 0x400 + 0x18)));
+    std::string image;
+    std::vector<BuildLogEntry> log;
+    const ReplaceResult result = resized(before, 'A', 0x80, image, &log);
+    CHECK(result.error == ReplaceErrors::NoRoom);
+    CHECK(result.blockedBy == before.file('U'));
+    const std::string microcode(before.model.name(before.raw('U')).toLocal8Bit());
+    CHECK(decisionsOn(before.model, log, before.file('U'))
+          == "Stays, as something points at it: " + microcode + ", Microcode\n");
+}
+
+TEST_CASE("The log tells which items stay for a reason that the parser has no pin for")
+{
+    const struct {
+        std::string image;
+        std::string text;
+    } cases[] = {
+        { volumeWithModule(0x100, false), "Stays, as its code can't be linked for another address: " },
+        { volumeWithModule(0x100, true, EFI_FV_FILETYPE_PEI_CORE),
+          "Stays, as its address may be kept where nobody looks, which the parser has no pin for\n" },
+        { volumeWithModules(0x100, 0x820000, false),
+          "Stays, as its code can't be linked for another address, which the parser has no pin for: " },
+    };
+    for (size_t i = 0; i < sizeof(cases) / sizeof(cases[0]); i++) {
+        CAPTURE(i);
+        const Parsed before(cases[i].image);
+        std::string image;
+        std::vector<BuildLogEntry> log;
+        (void)resized(before, 'A', 0x180, image, &log);
+        CHECK(decisionsOn(before.model, log, before.file('M')).find(cases[i].text) == 0);
+    }
+}
+
+TEST_CASE("The log names the fields over a change that keep their value, right or wrong")
+{
+    std::string volume = volumeOf(fileWith('A', 0x100), fileWith('B', 0x100));
+    put(volume, 0x32, 0x1234, 2);
+    const Parsed before(volume);
+    std::string image;
+    std::vector<BuildLogEntry> log;
+    REQUIRE(resized(before, 'A', 0x120, image, &log).error == ReplaceErrors::None);
+    const std::string decisions = decisionsOn(before.model, log, before.model.parent(before.file('A')));
+    CHECK(decisions.find("hecksum: left at 1234h, as wrong as it was, ") != std::string::npos);
+}
+
+TEST_CASE("The log tells how a volume grew, and how well its data was packed")
+{
+    const std::string section = ffsSection(EFI_SECTION_FIRMWARE_VOLUME_IMAGE,
+                                           withSmallBlocks(volumeOf(fileWith('A', 0x100), fileWith('B', 0x100))));
+    const std::string packed = ffsFile('P', EFI_FV_FILETYPE_FIRMWARE_VOLUME_IMAGE, zlibSection(section));
+    const Parsed before(volumeOf(packed, padFile(0x1000)));
+    std::vector<BuildLogEntry> log;
+    const UModelIndex volume = before.model.parent(before.file('A'));
+    const UINT32 free = before.model.bodySize(before.model.index(2, 0, volume));
+    const Parsed after(withSize(before, 'A', 0x100 + free + 8, &log));
+    const std::string size(usprintf("%X", before.model.bodySize(volume)).toLocal8Bit());
+    const std::string decisions = decisionsOn(before.model, log, volume);
+    CHECK(decisions.find("Body of " + size + "h bytes: lacks 8h\n") != std::string::npos);
+    const UModelIndex zlib = before.model.index(0, 0, before.file('P'));
+    const std::string packing = decisionsOn(before.model, log, zlib);
+    CHECK(packing.find("Packing with ") == 0);
+    CHECK(packing.find("h bytes, ") != std::string::npos);
+}
+
 TEST_CASE("An item that nothing can move for keeps its size")
 {
     const Parsed before(volumeOf(fileWith('A', 0x100), fileWith('B', 0x100)) + std::string(0x100, '\xFF'));

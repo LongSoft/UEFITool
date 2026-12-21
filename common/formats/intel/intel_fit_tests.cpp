@@ -543,6 +543,31 @@ TEST_CASE("The FIT signature alone makes no table")
     }
 }
 
+TEST_CASE("Microcode that no FIT entry names is pinned, as nothing tells how firmware finds it")
+{
+    const std::string update = microcodeUpdate(0x3D0, 0x400);
+    std::vector<std::string> files;
+    files.push_back(ffsFile(0x41, EFI_FV_FILETYPE_RAW, update + update));
+    files.push_back(
+        ffsFile(0x46, EFI_FV_FILETYPE_RAW,
+                fitTable(std::vector<std::pair<UINT64, UINT8>>(
+                    1, std::make_pair((UINT64)topAddress(0x10000, 0x60), (UINT8)INTEL_FIT_TYPE_MICROCODE)))));
+    const UByteArray image = toBytes(topVolume(files, topAddress(0x10000, 0x48 + 0x18 + 0x800 + 0x18)));
+    TreeModel model;
+    FfsParser parser(&model);
+    REQUIRE(parser.parse(image) == U_SUCCESS);
+    const UModelIndex file = firstItem(model, Types::File);
+    REQUIRE(model.rowCount(file) == 2);
+    for (int i = 0; i < 2; i++) {
+        CAPTURE(i);
+        REQUIRE(model.type(model.index(i, 0, file)) == Types::IntelMicrocode);
+        const size_t pins = pinCount(model, model.index(i, 0, file), PinReasons::NotUnderstood,
+                                     NotUnderstoodCauses::UnknownPointer);
+        const size_t expected = i == 0 ? 0 : 1;
+        CHECK(pins == expected);
+    }
+}
+
 TEST_CASE("An OEM FIT entry at a whole microcode update is read as one, and one with a bad checksum isn't")
 {
     // The good update's file body is at 60h, the broken one's at 478h, and the FIT's at 890h

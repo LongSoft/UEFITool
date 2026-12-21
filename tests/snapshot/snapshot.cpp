@@ -155,6 +155,7 @@ static std::string pinReasonName(const UINT8 reason)
         case PinReasons::FfsFixedAttribute: return "ffs-fixed-attribute";
         case PinReasons::LocatedByAddress:  return "located-by-address";
         case PinReasons::NotUnderstood:     return "not-understood";
+        case PinReasons::WrittenAtRunTime:  return "written-at-run-time";
     }
     std::ostringstream o;
     o << (unsigned)reason;
@@ -301,6 +302,7 @@ static std::string notUnderstoodCauseName(const UINT8 cause)
         case NotUnderstoodCauses::DataPadding:    return "data-padding";
         case NotUnderstoodCauses::UnknownRegion:  return "unknown-region";
         case NotUnderstoodCauses::RecordsDropped: return "records-dropped";
+        case NotUnderstoodCauses::UnknownPointer: return "unknown-pointer";
     }
     std::ostringstream o;
     o << (unsigned)cause;

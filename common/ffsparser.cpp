@@ -156,6 +156,7 @@ USTATUS FfsParser::parse(const UByteArray & buffer)
     // The tree is whole here, brute-force finds included, so an item's place among its parents is final
     if (root.isValid()) {
         addPlacementRecords(context, root);
+        pinUnknownMicrocode(context, root);
         findCoveredItems(context.model, root);
         reportUncoveredVolumes(context, root);
         reportUnsignedHashes(context, root);

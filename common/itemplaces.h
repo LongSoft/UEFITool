@@ -69,6 +69,9 @@ public:
     // The reason in words, for the log of a build
     UString stayReasonToUString(const StayReason & reason) const;
 
+    // Whether the parser recorded the reason, or only the rules here found it
+    bool isKnownToParser(const StayReason & reason) const;
+
     void clear();
 
 private:

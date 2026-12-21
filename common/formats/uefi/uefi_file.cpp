@@ -440,6 +440,8 @@ static bool parseNamedRawFile(ParserContext & context, const UByteArray & fileGu
                               USTATUS & result)
 {
     TreeModel* model = context.model;
+    if (fileGuid == NVRAM_NVAR_STORE_FILE_GUID)
+        context.addPin(index, PinReasons::WrittenAtRunTime);
     // A file of the NVAR store GUID that holds something else, such as a DVAR store after erased bytes, is parsed
     // as other raw files
     if (fileGuid == NVRAM_NVAR_STORE_FILE_GUID && nvarStoreOrErased(model->body(index))) {
@@ -478,6 +480,9 @@ static USTATUS parseRawFileData(ParserContext & context, const UModelIndex & ind
         return parseRawArea(context, index);
     if (parseAmiNvar(context, index, true) == U_SUCCESS) {
         model->setText(index, UString("NVAR store"));
+        // Files of other types hold default values, which firmware only reads
+        if (model->subtype(index) == EFI_FV_FILETYPE_RAW)
+            context.addPin(index, PinReasons::WrittenAtRunTime);
         return U_SUCCESS;
     }
     if (parsePeImageSectionBody(context, index, true) == U_SUCCESS) {
@@ -661,8 +666,10 @@ USTATUS parsePadFileBody(ParserContext & context, const UModelIndex & index)
     if (fileEnd <= volumeSize && isStartupCodeData(padding, volumeSize - fileEnd, emptyByte, found)) {
         model->setName(index, UString(found.name) + UString(" padding file"));
         const UINT32 foundOffset = headerSize + dataOffset;
-        model->addItem(foundOffset, Types::Padding, Subtypes::DataPadding, UString(found.name), UString(),
-                       found.info, UByteArray(), padding.left(found.size), UByteArray(), Fixed, index);
+        const UModelIndex code =
+            model->addItem(foundOffset, Types::Padding, Subtypes::DataPadding, UString(found.name), UString(),
+                           found.info, UByteArray(), padding.left(found.size), UByteArray(), Fixed, index);
+        context.addPin(code, PinReasons::LocatedByAddress);
         if ((UINT32)padding.size() > found.size)
             model->addItem(foundOffset + found.size, Types::FreeSpace, 0, UString("Free space"), UString(),
                            UString(), UByteArray(), padding.mid(found.size), UByteArray(), Movable, index);
@@ -673,6 +680,7 @@ USTATUS parsePadFileBody(ParserContext & context, const UModelIndex & index)
     const UModelIndex dataIndex =
         model->addItem(headerSize + dataOffset, Types::Padding, Subtypes::DataPadding, UString("Non-UEFI data"),
                        UString(), UString(), UByteArray(), padding, UByteArray(), Fixed, index);
+    context.addPin(dataIndex, PinReasons::NotUnderstood, NotUnderstoodCauses::DataPadding);
     context.msgWarning(FileMessages::NonUefiDataInPadFile, UString("Non-UEFI data found in padding file"),
                        dataIndex);
     model->setName(index, UString("Non-empty padding file"));

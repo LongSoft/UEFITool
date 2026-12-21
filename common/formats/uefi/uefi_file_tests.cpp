@@ -151,6 +151,10 @@ TEST_CASE("The address of the reset vector in a padding file has a name, if noth
         REQUIRE(file.isValid());
         const char* fileName = i == 0 ? "Reset vector address padding file" : "Non-empty padding file";
         CHECK(model.name(file) == UString(fileName));
+        const size_t unknownData =
+            pinCount(model, model.index(0, 0, file), PinReasons::NotUnderstood, NotUnderstoodCauses::DataPadding);
+        const size_t expected = i == 0 ? 0 : 1;
+        CHECK(unknownData == expected);
         if (i > 0)
             continue;
         REQUIRE(model.rowCount(file) == 2);
@@ -159,6 +163,7 @@ TEST_CASE("The address of the reset vector in a padding file has a name, if noth
         CHECK(model.name(data) == UString("Reset vector address"));
         CHECK(model.body(data) == toBytes(address));
         CHECK(str(model.info(data)).find("Address: FFFFFFF0h") != std::string::npos);
+        CHECK(pinCount(model, data, PinReasons::LocatedByAddress) == 1);
         CHECK(model.type(model.index(1, 0, file)) == Types::FreeSpace);
     }
 }
@@ -205,6 +210,7 @@ TEST_CASE("Startup code for a swap of the top 64 KB blocks has a name")
         CHECK(model.name(data) == UString("Top swap startup code"));
         CHECK(model.body(data) == toBytes(code));
         CHECK(str(model.info(data)).find("Top swap block size: 10000h (65536)") != std::string::npos);
+        CHECK(pinCount(model, data, PinReasons::LocatedByAddress) == 1);
         CHECK(model.type(model.index(2, 0, file)) == Types::FreeSpace);
     }
 }
@@ -369,10 +375,11 @@ TEST_CASE("A raw file of an NVAR store GUID is named for its store")
     const struct {
         const UByteArray* guid;
         const char* text;
+        size_t pins; // Firmware writes the store where it is, and only reads the default values
     } cases[] = {
-        { &NVRAM_NVAR_STORE_FILE_GUID, "NVAR store" },
-        { &NVRAM_NVAR_PEI_EXTERNAL_DEFAULTS_FILE_GUID, "NVRAM external defaults" },
-        { &NVRAM_NVAR_BB_DEFAULTS_FILE_GUID, "NVAR BB defaults" },
+        { &NVRAM_NVAR_STORE_FILE_GUID, "NVAR store", 1 },
+        { &NVRAM_NVAR_PEI_EXTERNAL_DEFAULTS_FILE_GUID, "NVRAM external defaults", 0 },
+        { &NVRAM_NVAR_BB_DEFAULTS_FILE_GUID, "NVAR BB defaults", 0 },
     };
     for (size_t i = 0; i < sizeof(cases) / sizeof(cases[0]); i++) {
         CAPTURE(i);
@@ -387,6 +394,7 @@ TEST_CASE("A raw file of an NVAR store GUID is named for its store")
         const UModelIndex file = firstItem(model, Types::File);
         REQUIRE(file.isValid());
         CHECK(str(model.text(file)) == cases[i].text);
+        CHECK(pinCount(model, file, PinReasons::WrittenAtRunTime) == cases[i].pins);
     }
 }
 
@@ -403,6 +411,7 @@ TEST_CASE("A file of the NVAR store GUID that holds a DVAR store after erased by
     FfsParser parser(&model);
     REQUIRE(parser.parse(image) == U_SUCCESS);
     CHECK(countItems(model, Types::DellDvarStore) == 1);
+    CHECK(pinCount(model, firstItem(model, Types::File), PinReasons::WrittenAtRunTime) == 1);
     CHECK_FALSE(hasMessage(parser, "can't be parsed as NVAR variable store"));
     CHECK(ParserInvariants(&model).verify(image).empty());
 

@@ -54,12 +54,25 @@ enum : UINT16 {
 
 // Why an item must stay at its address
 namespace PinReasons {
-enum : UINT8 { RunsInPlace = 1, RomHole = 2, FfsFixedAttribute = 3, LocatedByAddress = 4, NotUnderstood = 5 };
+enum : UINT8 {
+    RunsInPlace = 1,
+    RomHole = 2,
+    FfsFixedAttribute = 3,
+    LocatedByAddress = 4,
+    NotUnderstood = 5,
+    WrittenAtRunTime = 6 // A store that firmware writes to, and keeps its address or its erase blocks for that
+};
 }
 
 // The detail of a NotUnderstood pin: what the parser couldn't account for, so the builder can't move the item
 namespace NotUnderstoodCauses {
-enum : UINT8 { AlignmentBytes = 1, DataPadding = 2, UnknownRegion = 3, RecordsDropped = 4 };
+enum : UINT8 {
+    AlignmentBytes = 1,
+    DataPadding = 2,
+    UnknownRegion = 3,
+    RecordsDropped = 4,
+    UnknownPointer = 5 // Firmware needs it before there is memory, and nothing the parser knows points at it
+};
 }
 
 // What the firmware or the platform reads on its way to a working system, so a builder keeps it intact; the

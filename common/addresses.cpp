@@ -556,6 +556,20 @@ void addDeferredReferences(ParserContext & context)
     context.deferredReferences.clear();
 }
 
+// Firmware loads microcode before there is memory. Without a FIT that names it, or an address to follow the FIT
+// by, nothing tells whether it looks for the update or keeps its address
+void pinUnknownMicrocode(ParserContext & context, const UModelIndex & index)
+{
+    const TreeModel* model = context.model;
+    if (!index.isValid() || context.bruteForceImages.count(index.internalPointer()) > 0)
+        return;
+    const bool isMicrocode = model->type(index) == Types::IntelMicrocode;
+    if (isMicrocode && context.referencedItems.count(index.internalPointer()) == 0)
+        context.addPin(index, PinReasons::NotUnderstood, NotUnderstoodCauses::UnknownPointer);
+    for (int i = 0; i < model->rowCount(index); i++)
+        pinUnknownMicrocode(context, model->index(i, 0, index));
+}
+
 // The AMD directories the PSP reads first: those the embedded firmware structure or a combo directory names
 static bool isFirstLevelDirectoryCookie(const UINT32 cookie)
 {

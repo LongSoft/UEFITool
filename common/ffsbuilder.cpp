@@ -497,8 +497,6 @@ bool FfsBuilder::buildItemsIn(const UModelIndex & index, BuiltBytes & data)
     return true;
 }
 
-// Gives the files of a volume their places after one of them got another size. A volume in a file grows when it
-// has too little room, by whole blocks
 void FfsBuilder::logLayout(const UModelIndex & index, const std::vector<VolumePart> & parts,
                            const VolumeLayout & layout)
 {
@@ -509,14 +507,18 @@ void FfsBuilder::logLayout(const UModelIndex & index, const std::vector<VolumePa
             causes.push_back(reason.item);
         if (reason.source.isValid())
             causes.push_back(reason.source);
-        addLogEntry(parts[layout.staying[i].part].index, BuildResults::Stays,
-                    UString("Stays, as ") + places.stayReasonToUString(reason), causes);
+        UString text = UString("Stays, as ") + places.stayReasonToUString(reason);
+        if (!places.isKnownToParser(reason))
+            text += UString(", which the parser has no pin for");
+        addLogEntry(parts[layout.staying[i].part].index, BuildResults::Stays, text, causes);
     }
     addLogEntry(index, BuildResults::Tried,
-                usprintf("Laid out anew: %u items, of which %u stay, and %Xh bytes of room in empty pad files",
-                         (UINT32)parts.size(), (UINT32)layout.staying.size(), layout.oldRoom));
+                usprintf("Laid out anew: items %u, staying %u, room in empty pad files %Xh", (UINT32)parts.size(),
+                         (UINT32)layout.staying.size(), layout.oldRoom));
 }
 
+// Gives the files of a volume their places after one of them got another size. A volume in a file grows when it
+// has too little room, by whole blocks
 bool FfsBuilder::placeFiles(const UModelIndex & index, const std::vector<VolumePart> & parts, BuiltBytes & data)
 {
     const UINT8 around = model->type(model->parent(index));
@@ -529,12 +531,11 @@ bool FfsBuilder::placeFiles(const UModelIndex & index, const std::vector<VolumeP
     VolumeLayout layout = layOutVolume(model, places, index, parts, oldSize);
     logLayout(index, parts, layout);
     while (layout.missing > 0 && canGrow && blocks.Length != 0) {
+        addLogEntry(index, BuildResults::Tried,
+                    usprintf("Body of %Xh bytes: lacks %Xh", (UINT32)size, layout.missing));
         size += ((UINT64)layout.missing + blocks.Length - 1) / blocks.Length * blocks.Length;
         if (size > INT32_MAX)
             break;
-        addLogEntry(index, BuildResults::Tried,
-                    usprintf("Body of %Xh bytes: lacks %Xh, so %llXh is next", oldSize, layout.missing,
-                             (unsigned long long)size));
         layout = layOutVolume(model, places, index, parts, (UINT32)size);
     }
     if (layout.missing > 0) {
@@ -770,11 +771,21 @@ bool FfsBuilder::buildFields(const UModelIndex & index, BuiltBytes & item, Build
                     index, BuildResults::RightNow,
                     usprintf("%s: %0*llXh is right now", field.name, field.digits, (unsigned long long)stored),
                     firstChange);
+            else if (cause.isValid() && !buildsAll)
+                addLogEntry(
+                    index, BuildResults::Unchanged,
+                    usprintf("%s: %0*llXh is still right", field.name, field.digits, (unsigned long long)stored));
             continue;
         }
         // A change that doesn't give the field another value lies outside of what it covers
-        if (!buildsAll && !isOtherItem && wasRight(index, fields[i], oldFacts, field.value))
+        if (!buildsAll && !isOtherItem && wasRight(index, fields[i], oldFacts, field.value)) {
+            if (cause.isValid())
+                addLogEntry(index, BuildResults::Unchanged,
+                            usprintf("%s: left at %0*llXh, as wrong as it was, %0*llXh would be right", field.name,
+                                     field.digits, (unsigned long long)stored, field.digits,
+                                     (unsigned long long)field.value));
             continue;
+        }
         const ByteRanges places = placesOf(index, field.offset, field.width);
         const std::vector<UModelIndex> protectors = protectorsOf(places);
         if (!protectors.empty()) {
@@ -828,7 +839,6 @@ FfsBuilder::BuiltBytes FfsBuilder::buildReplacement(const UModelIndex & index, c
     return item;
 }
 
-// An item whose unpacked data has a change in it. Data that came out as it was keeps its packed bytes
 void FfsBuilder::logPacking(const UModelIndex & index, const PackedData & packed)
 {
     for (size_t i = 0; i < packed.attempts.size(); i++) {
@@ -844,6 +854,7 @@ void FfsBuilder::logPacking(const UModelIndex & index, const PackedData & packed
     }
 }
 
+// An item whose unpacked data has a change in it. Data that came out as it was keeps its packed bytes
 FfsBuilder::BuiltBytes FfsBuilder::buildPacked(const UModelIndex & index, const BuiltBytes & data)
 {
     BuiltBytes item = asIs(index);

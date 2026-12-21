@@ -292,6 +292,7 @@ struct ParserContext : public MessageSource {
     // addresses are such offsets too. Elsewhere the opened image needn't start where the flash does
     void deferFlashOffsetReference(const UModelIndex & source, const UINT32 field, const UINT32 offset);
     std::vector<std::pair<UModelIndex, REFERENCE_RECORD>> deferredReferences;
+    std::set<const void*> referencedItems; // Those a reference leads to
     // The names of the areas in the flash maps of the opened image, each by the offset in the image from which on
     // it is the innermost one, up to the next offset. The name is empty where there is no area
     std::map<UINT32, UString> flashAreas;

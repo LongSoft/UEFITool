@@ -26,6 +26,9 @@
 USTATUS performSecondPass(ParserContext & context, const UModelIndex & index);
 // Adds the references the parsers kept until the tree is whole, as they can lead to an item found later
 void addDeferredReferences(ParserContext & context);
+
+// Pins the microcode in the image that no reference leads to, once all references are known
+void pinUnknownMicrocode(ParserContext & context, const UModelIndex & index);
 // Records which volumes with files are copies of each other, and says so in their info
 void findVolumeCopies(ParserContext & context, const UModelIndex & index);
 // Pins the items the firmware finds by their address and adds the recovery paths, from the item given on

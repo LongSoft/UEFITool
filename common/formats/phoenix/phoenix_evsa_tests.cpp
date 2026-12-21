@@ -21,6 +21,8 @@
 #include "../../treemodel.h"
 #include "../../types.h"
 #include "../../utility.h"
+#include "../uefi/uefi_file.h"
+#include "../uefi/uefi_section.h"
 #include "phoenix_evsa.h"
 #include "phoenix_flash_map.h"
 
@@ -108,6 +110,25 @@ static std::string evsaStore(const std::string & entries, const UINT32 size = TE
 static bool holds(const TreeModel & model, const UModelIndex & index, const std::string & text)
 {
     return str(model.info(index)).find(text) != std::string::npos;
+}
+
+TEST_CASE("A file with a store is pinned, as firmware writes to it where it is")
+{
+    const std::string guid(PHOENIX_EVSA_FILE_GUID.constData(), sizeof(EFI_GUID));
+    const std::string guids[] = { guid, std::string(sizeof(EFI_GUID), '\x61') };
+    for (size_t i = 0; i < 2; i++) {
+        CAPTURE(i);
+        const std::string section = ffsSection(EFI_SECTION_RAW, evsaStore(dataEntry("abc")));
+        const UByteArray image = toBytes(
+            ffsVolume(std::vector<std::string>(1, ffsFileWithGuid(guids[i], EFI_FV_FILETYPE_FREEFORM, section))));
+        TreeModel model;
+        FfsParser parser(&model);
+        REQUIRE(parser.parse(image) == U_SUCCESS);
+        // Only the file with the GUID of a store holds one, and only that file is pinned
+        const int stores = i == 0 ? 1 : 0;
+        CHECK(countItems(model, Types::EvsaStore) == stores);
+        CHECK(pinCount(model, firstItem(model, Types::File), PinReasons::WrittenAtRunTime) == (size_t)stores);
+    }
 }
 
 TEST_CASE("A variable gets its GUID and its name from the entries with its IDs, wherever they are")

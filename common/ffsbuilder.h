@@ -48,10 +48,11 @@ enum : UINT8 {
     Moved = 8,     // A file that gave room to another one
     Grown = 9,     // A volume that got more blocks
     Linked = 10,   // Code that runs in place and moved, linked for its new address
-    Stays = 11, // From here on it isn't what the build did, but what it decided on the way and why: an item that
-                // has to stay where it is
-    Tried = 12, // What a build tried, and how far that led
-    Failed = 13 // Why there is no image
+    Stays = 11,  // From here on it isn't what the build did, but what it decided on the way and why: an item that
+                 // has to stay where it is
+    Tried = 12,  // What a build tried, and how far that led
+    Failed = 13, // Why there is no image
+    Unchanged = 14 // A field over a change that has the value it had
 };
 }
 

@@ -246,6 +246,8 @@ bool ParserContext::addReference(const UModelIndex & source, const UINT32 field,
     referenceRecord.purpose = purpose;
     ReferenceTarget target;
     referenceRecord.notFound = !resolveReference(model, source, referenceRecord, target);
+    if (!referenceRecord.notFound)
+        referencedItems.insert(target.item.internalPointer());
     return addRecord(source, referenceRecord);
 }
 
