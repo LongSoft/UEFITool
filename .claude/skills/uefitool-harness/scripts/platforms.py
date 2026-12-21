@@ -447,8 +447,13 @@ def warning_of(line):
     m = LD_WARNING.match(line)
     if m:
         kind, _, detail = m.group('text').partition(': ')
-        if m.group('file'):
-            detail = m.group('file') + (': ' + detail if detail else '')
+        # GNU ld may also name the file after the word warning. A message has spaces, a file name doesn't
+        file = m.group('file')
+        if file is None and detail and not any(c.isspace() for c in kind):
+            file = kind
+            kind, _, detail = detail.partition(': ')
+        if file:
+            detail = file + (': ' + detail if detail else '')
         return Warning('', 0, 'ld: ' + kind, detail)
     m = DRIVER_WARNING.match(line)
     if m and m.group('key'):

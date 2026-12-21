@@ -202,6 +202,16 @@ class Warnings(unittest.TestCase):
         allowed = [Allowed(('job',), '', 'ld: ignoring duplicate libraries', '')]
         self.assertEqual([platforms.allowed_by(w, 'job', allowed) is not None for w in warnings], [True, False])
 
+    def test_a_linker_message_that_names_a_file_first_is_keyed_by_the_message(self):
+        # GNU ld names the file after the word warning, so two messages about one file are two kinds
+        log = ('/usr/bin/ld: warning: x.o: missing .note.GNU-stack section implies executable stack\n'
+               '/usr/bin/ld: warning: x.o: requires executable stack\n'
+               "ld: warning: ignoring duplicate libraries: '/q/a.a'\n")
+        self.assertEqual([(w.key, w.text) for w in platforms.find_warnings(log)],
+                         [('ld: missing .note.GNU-stack section implies executable stack', 'x.o'),
+                          ('ld: requires executable stack', 'x.o'),
+                          ('ld: ignoring duplicate libraries', "'/q/a.a'")])
+
     def test_warnings_without_a_place_are_found_too(self):
         # Compiler drivers, MSVC's command line and linkers of any name or folder print warnings without a place
         cases = [
