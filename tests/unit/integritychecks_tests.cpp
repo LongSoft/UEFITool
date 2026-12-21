@@ -29,7 +29,7 @@ TEST_SUITE_BEGIN("integritychecks");
 static UModelIndex addItem(TreeModel & model, const UModelIndex & parent)
 {
     return model.addItem(0, Types::Padding, 0, UString("item"), UString(), UString(), UByteArray(),
-                         UByteArray(0x100, '\x00'), UByteArray(), Fixed, parent);
+                         UByteArray(0x100, '\x00'), UByteArray(), parent);
 }
 
 static void addRange(TreeModel & model, const UModelIndex & item, const UINT32 group, const UINT32 offset,

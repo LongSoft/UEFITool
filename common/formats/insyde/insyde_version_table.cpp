@@ -172,7 +172,6 @@ USTATUS parseInsydeVersionTable(ParserContext & context, const UByteArray & data
     addEsrtEntry(info, data);
     addAreas(info, data);
     context.model->addItem(localOffset, Types::InsydeVersionTable, 0, UString("Insyde version table"), version,
-                           info.toString(), UByteArray(), data, UByteArray(),
-                           fixedStateInRawArea(context.model, parent), parent);
+                           info.toString(), UByteArray(), data, UByteArray(), parent);
     return U_SUCCESS;
 }

@@ -436,7 +436,7 @@ void pspAddFileParts(ParserContext & context, const UByteArray & data, const PSP
     model->addInfo(fileIndex, countInfo.toString());
     const UModelIndex table =
         model->addItem(0, Types::PspFile, file.subtype, UString("Part table"), UString(), countInfo.toString(),
-                       UByteArray(), data.left(parts.front().Offset), UByteArray(), Fixed, fileIndex);
+                       UByteArray(), data.left(parts.front().Offset), UByteArray(), fileIndex);
     context.verifyLater(ItemLists::PspFiles, table);
     for (size_t i = 0; i < parts.size(); i++) {
         const UINT32 partOffset = parts[i].Offset;
@@ -454,7 +454,7 @@ void pspAddFileParts(ParserContext & context, const UByteArray & data, const PSP
             addPspFileHeader(info, header);
             const UModelIndex part = model->addItem(
                 partOffset, Types::PspFile, file.subtype, file.name, usprintf("Part %Xh", parts[i].Number),
-                info.toString(), UByteArray(), data.mid(partOffset, partSize), UByteArray(), Fixed, fileIndex);
+                info.toString(), UByteArray(), data.mid(partOffset, partSize), UByteArray(), fileIndex);
             context.verifyLater(ItemLists::PspFiles, part);
         }
         if (partSize < maxSize)

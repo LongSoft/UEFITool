@@ -115,6 +115,6 @@ USTATUS parseIntelBiosId(ParserContext & context, const UByteArray & data, const
     info.text("BIOS ID", shownText);
     addFields(text, info);
     context.model->addItem(localOffset, Types::BiosId, 0, UString("BIOS ID"), shownText, info.lines(), data,
-                           UByteArray(), UByteArray(), fixedStateInRawArea(context.model, parent), parent);
+                           UByteArray(), UByteArray(), parent);
     return U_SUCCESS;
 }

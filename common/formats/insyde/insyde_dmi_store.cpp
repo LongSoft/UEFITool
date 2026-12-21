@@ -71,11 +71,10 @@ USTATUS parseInsydeDmiStore(ParserContext & context, const UByteArray & data, co
     ItemInfo info;
     info.number("Records", records.size());
     info.number("Replaced records", replaced);
-    const ItemFixedState fixed = fixedStateInRawArea(model, parent);
     UINT32 offset = sizeof(UINT32);
     const UModelIndex index =
         model->addItem(localOffset, Types::InsydeDmiStore, 0, UString("Insyde DMI store"), UString(),
-                       info.toString(), data.left(offset), data.mid(offset), UByteArray(), fixed, parent);
+                       info.toString(), data.left(offset), data.mid(offset), UByteArray(), parent);
     for (size_t i = 0; i < records.size(); i++) {
         const INSYDE_DMI_RECORD & record = records[i];
         const char* state = record.State == INSYDE_DMI_RECORD_REPLACED ? "replaced" : "valid";
@@ -87,7 +86,7 @@ USTATUS parseInsydeDmiStore(ParserContext & context, const UByteArray & data, co
         recordInfo.text("Value", smbiosValueText(record.StructureType, record.FieldOffset, value));
         model->addItem(offset, Types::InsydeDmiEntry, 0,
                        UString(smbiosFieldName(record.StructureType, record.FieldOffset)), UString(),
-                       recordInfo.toString(), data.mid(offset, sizeof(record)), value, UByteArray(), fixed, index);
+                       recordInfo.toString(), data.mid(offset, sizeof(record)), value, UByteArray(), index);
         offset += record.Size;
     }
     if (!records.empty() && end < (UINT32)data.size())

@@ -113,11 +113,10 @@ USTATUS parseSurfaceRegionList(ParserContext & context, const UByteArray & data,
     ItemInfo info;
     info.number("Version", list.header.Version);
     info.number("Entry count", list.regions.size());
-    const ItemFixedState fixed = fixedStateInRawArea(model, parent);
     const UINT32 headerSize = sizeof(list.header);
     const UModelIndex index =
         model->addItem(localOffset, Types::SurfaceRegionList, 0, UString("Surface region list"), UString(),
-                       info.toString(), data.left(headerSize), data.mid(headerSize), UByteArray(), fixed, parent);
+                       info.toString(), data.left(headerSize), data.mid(headerSize), UByteArray(), parent);
     for (size_t i = 0; i < list.regions.size(); i++) {
         const Region & region = list.regions[i];
         const UINT32 entryOffset = headerSize + (UINT32)i * list.entrySize;
@@ -127,7 +126,7 @@ USTATUS parseSurfaceRegionList(ParserContext & context, const UByteArray & data,
         regionInfo.hex("Region base", model->base(index) + region.start);
         model->addItem(entryOffset, Types::SurfaceRegionListEntry, 0, region.name, UString(),
                        regionInfo.toString(), data.mid(entryOffset, list.entrySize), UByteArray(), UByteArray(),
-                       fixed, index);
+                       index);
     }
     return U_SUCCESS;
 }

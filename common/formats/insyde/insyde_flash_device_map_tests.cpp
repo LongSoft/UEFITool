@@ -94,7 +94,6 @@ TEST_CASE("The entries of a map are named by their GUID, or have the GUID as the
         CHECK(holds(model, index,
                     "\nEntry size: 54h (84)\nEntry format: 00h\nRevision: 04h\nExtension count: 0\n"
                     "Flash descriptor base address: FF000000h\nChecksum: 00h, invalid, should be "));
-        CHECK(model.fixed(index));
 
         REQUIRE(model.rowCount(index) == 2);
         const UModelIndex entry = model.index(0, 0, index);

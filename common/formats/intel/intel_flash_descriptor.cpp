@@ -917,6 +917,6 @@ void addResilientDescriptorParts(ParserContext & context, const UByteArray & reg
         const UINT32 partOffset = i * FLASH_DESCRIPTOR_SIZE;
         context.model->addItem(partOffset, Types::FlashDescriptor, partSubtypes[i], UString(partNames[i]),
                                UString(), UString(), UByteArray(), region.mid(partOffset, FLASH_DESCRIPTOR_SIZE),
-                               UByteArray(), Fixed, regionIndex);
+                               UByteArray(), regionIndex);
     }
 }

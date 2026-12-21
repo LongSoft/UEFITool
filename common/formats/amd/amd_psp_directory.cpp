@@ -476,10 +476,10 @@ USTATUS pspParseComboEntries(ParserContext & context, const UByteArray & amdImag
             info.named("ID select", e.IdSel, UString("by ") + UString(idKind) + UString("Id"), 8);
             info.hex("ID", e.Id, 8);
             info.phrases("L2 location", usprintf("%Xh, ", e.L2Address) + pspLocation(context, parent, dirOffset));
-            entryIndex = model->addItem(entryOffset - offset, Types::DirectoryTableEntry, type,
-                                        usprintf("%u - ", i + 1), entryText, info.toString(), UByteArray(),
-                                        amdImage.mid(entryOffset, sizeof(AMD_PSP_COMBO_ENTRY)), UByteArray(),
-                                        Fixed, parent);
+            entryIndex =
+                model->addItem(entryOffset - offset, Types::DirectoryTableEntry, type, usprintf("%u - ", i + 1),
+                               entryText, info.toString(), UByteArray(),
+                               amdImage.mid(entryOffset, sizeof(AMD_PSP_COMBO_ENTRY)), UByteArray(), parent);
         }
         UModelIndex childIndex;
         if (dirOffset < UINT32_MAX)
@@ -734,11 +734,10 @@ USTATUS pspParseBIOSEntries(ParserContext & context, const UByteArray & amdImage
         // Add BIOS table entry image tree item
         UModelIndex entryIndex;
         if (!probe)
-            entryIndex = model->addItem(entryOffset - offset, Types::DirectoryTableEntry, type,
-                                        usprintf("%u - ", i + 1), entryText(e.Type, e.SubProgram, e.Instance),
-                                        biosEntryInfo(context, parent, e, fileOffset), UByteArray(),
-                                        amdImage.mid(entryOffset, sizeof(AMD_BIOS_DIRECTORY_ENTRY)), UByteArray(),
-                                        Fixed, parent);
+            entryIndex = model->addItem(
+                entryOffset - offset, Types::DirectoryTableEntry, type, usprintf("%u - ", i + 1),
+                entryText(e.Type, e.SubProgram, e.Instance), biosEntryInfo(context, parent, e, fileOffset),
+                UByteArray(), amdImage.mid(entryOffset, sizeof(AMD_BIOS_DIRECTORY_ENTRY)), UByteArray(), parent);
 
         UString nameTail = entryNameTail(fileName, e.SubProgram, e.Instance);
         // A value entry holds a value in its location field, there is no file
@@ -798,11 +797,10 @@ USTATUS pspParsePSPEntries(ParserContext & context, const UByteArray & amdImage,
         // Add PSP table entry image tree item
         UModelIndex entryIndex;
         if (!probe)
-            entryIndex = model->addItem(entryOffset - offset, Types::DirectoryTableEntry, type,
-                                        usprintf("%u - ", i + 1), entryText(e.Type, e.SubProgram, e.Instance),
-                                        pspEntryInfo(context, parent, e, fileOffset), UByteArray(),
-                                        amdImage.mid(entryOffset, sizeof(AMD_PSP_DIRECTORY_ENTRY)), UByteArray(),
-                                        Fixed, parent);
+            entryIndex = model->addItem(
+                entryOffset - offset, Types::DirectoryTableEntry, type, usprintf("%u - ", i + 1),
+                entryText(e.Type, e.SubProgram, e.Instance), pspEntryInfo(context, parent, e, fileOffset),
+                UByteArray(), amdImage.mid(entryOffset, sizeof(AMD_PSP_DIRECTORY_ENTRY)), UByteArray(), parent);
 
         UString nameTail = entryNameTail(fileName, e.SubProgram, e.Instance);
         // The soft fuse chain and other value entries hold a value in their location field, there is no file

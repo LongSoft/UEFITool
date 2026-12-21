@@ -174,9 +174,9 @@ USTATUS parseHpCopyTable(ParserContext & context, const UByteArray & data, const
     if (!words.empty())
         info.numbers("Two-byte differences", words);
 
-    const UModelIndex index = context.model->addItem(
-        localOffset, Types::HpCopyTable, 0, UString("HP copy difference table"), UString(), info.toString(),
-        UByteArray(), data, UByteArray(), fixedStateInRawArea(context.model, parent), parent);
+    const UModelIndex index =
+        context.model->addItem(localOffset, Types::HpCopyTable, 0, UString("HP copy difference table"), UString(),
+                               info.toString(), UByteArray(), data, UByteArray(), parent);
     if (context.model->inImage(index))
         context.verifyLater(ItemLists::HpCopyTables, index);
     return U_SUCCESS;

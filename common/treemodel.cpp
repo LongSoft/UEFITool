@@ -367,14 +367,6 @@ UINT8 TreeModel::action(const UModelIndex & index) const
     return item->action();
 }
 
-bool TreeModel::fixed(const UModelIndex & index) const
-{
-    if (!index.isValid())
-        return false;
-    TreeItem* item = static_cast<TreeItem*>(index.internalPointer());
-    return item->fixed();
-}
-
 bool TreeModel::compressed(const UModelIndex & index) const
 {
     if (!index.isValid())
@@ -410,30 +402,6 @@ bool TreeModel::hasFixedAddress(const UModelIndex & index) const
     return false;
 }
 
-void TreeModel::setFixed(const UModelIndex & index, const bool fixed)
-{
-    if (!index.isValid())
-        return;
-
-    TreeItem* item = static_cast<TreeItem*>(index.internalPointer());
-    item->setFixed(fixed);
-
-    if (!item->parent())
-        return;
-
-    if (fixed) {
-        // Special handling for uncompressed to compressed boundary
-        if (item->compressed() && item->parent()->compressed() == FALSE) {
-            item->setFixed(item->parent()->fixed());
-            return;
-        }
-
-        // Propagate fixed flag until root
-        setFixed(index.parent(), true);
-    }
-
-    emit dataChanged(index, index);
-}
 
 void TreeModel::setCompressed(const UModelIndex & index, const bool compressed)
 {
@@ -645,8 +613,8 @@ void TreeModel::setUncompressedData(const UModelIndex & index, const UByteArray 
 
 UModelIndex TreeModel::addItem(const UINT32 offset, const UINT8 type, const UINT8 subtype, const UString & name,
                                const UString & text, const UString & info, const UByteArray & header,
-                               const UByteArray & body, const UByteArray & tail, const ItemFixedState fixed,
-                               const UModelIndex & parent, const UINT8 requestedMode)
+                               const UByteArray & body, const UByteArray & tail, const UModelIndex & parent,
+                               const UINT8 requestedMode)
 {
     TreeItem* item = 0;
     TreeItem* parentItem = 0;
@@ -694,7 +662,7 @@ UModelIndex TreeModel::addItem(const UINT32 offset, const UINT8 type, const UINT
     else
         return UModelIndex();
 
-    TreeItem* newItem = new TreeItem(offset, type, subtype, name, text, info, header, body, tail, Movable,
+    TreeItem* newItem = new TreeItem(offset, type, subtype, name, text, info, header, body, tail,
                                      this->compressed(parent), parentItem);
     const UModelIndex parentIndex =
         parentItem == rootItem ? UModelIndex() : createIndex(parentItem->row(), 0, parentItem);
@@ -710,7 +678,6 @@ UModelIndex TreeModel::addItem(const UINT32 offset, const UINT8 type, const UINT
     endInsertRows();
 
     UModelIndex created = createIndex(newItem->row(), parentColumn, newItem);
-    setFixed(created, (bool)fixed); // Non-trivial logic requires additional call
     return created;
 }
 

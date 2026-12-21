@@ -78,10 +78,8 @@ USTATUS parseLenovoAreaTable(ParserContext & context, const UByteArray & data, c
 
     ItemInfo info;
     info.number("Entry count", areas.size());
-    const ItemFixedState fixed = fixedStateInRawArea(model, parent);
-    const UModelIndex index =
-        model->addItem(localOffset, Types::LenovoAreaTable, 0, UString("Lenovo area table"), UString(),
-                       info.toString(), UByteArray(), data, UByteArray(), fixed, parent);
+    const UModelIndex index = model->addItem(localOffset, Types::LenovoAreaTable, 0, UString("Lenovo area table"),
+                                             UString(), info.toString(), UByteArray(), data, UByteArray(), parent);
     UINT32 end = 0;
     for (size_t i = 0; i < areas.size(); i++) {
         const LENOVO_AREA & area = areas[i];
@@ -92,7 +90,7 @@ USTATUS parseLenovoAreaTable(ParserContext & context, const UByteArray & data, c
         areaInfo.hex("Unknown", area.Unknown);
         const UModelIndex entry =
             model->addItem(end, Types::LenovoAreaTableEntry, 0, areaName(area), UString(), areaInfo.toString(),
-                           data.mid(end, sizeof(area)), UByteArray(), UByteArray(), fixed, index);
+                           data.mid(end, sizeof(area)), UByteArray(), UByteArray(), index);
         context.deferFlashOffsetReference(entry, offsetof(LENOVO_AREA, Offset), area.Offset);
         end += sizeof(area);
     }
@@ -101,8 +99,7 @@ USTATUS parseLenovoAreaTable(ParserContext & context, const UByteArray & data, c
         if (end < dataOffset)
             addPadding(model, end, data.mid(end, dataOffset - end), index);
         model->addItem(dataOffset, Types::LenovoArea, 0, areaName(areas[i]) + UString(" data"), UString(),
-                       UString(), UByteArray(), data.mid(dataOffset, LENOVO_AREA_DATA_SIZE), UByteArray(), fixed,
-                       index);
+                       UString(), UByteArray(), data.mid(dataOffset, LENOVO_AREA_DATA_SIZE), UByteArray(), index);
         end = dataOffset + LENOVO_AREA_DATA_SIZE;
     }
     return U_SUCCESS;

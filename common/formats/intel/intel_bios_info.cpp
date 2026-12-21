@@ -113,12 +113,11 @@ void parseBiosInfoTable(ParserContext & context, const UByteArray & table, const
     (void)ByteReader(table).readArray(headerSize, count, entries);
 
     TreeModel* model = context.model;
-    const ItemFixedState fixed = fixedStateInRawArea(model, parent);
     ItemInfo info;
     info.number("Entries", entries.size());
     const UModelIndex index =
         model->addItem(localOffset, Types::BiosInfoTable, 0, UString("BIOSIF table"), UString(), info.toString(),
-                       table.left(headerSize), table.mid(headerSize), UByteArray(), fixed, parent);
+                       table.left(headerSize), table.mid(headerSize), UByteArray(), parent);
     for (size_t i = 0; i < entries.size(); i++) {
         const BIOS_INFO_ENTRY & entry = entries[i];
         const UINT32 offset = headerSize + (UINT32)(i * sizeof(entry));
@@ -127,7 +126,7 @@ void parseBiosInfoTable(ParserContext & context, const UByteArray & table, const
             name = intelFitEntryTypeName(INTEL_FIT_TYPE_EMPTY);
         const UModelIndex entryIndex = model->addItem(
             offset, Types::BiosInfoEntry, biosInfoEntrySubtype(entry), name, UString(), biosInfoEntryInfo(entry),
-            table.mid(offset, sizeof(entry)), UByteArray(), UByteArray(), fixed, index);
+            table.mid(offset, sizeof(entry)), UByteArray(), UByteArray(), index);
         // The address of a part this BIOS doesn't have is 0
         if (entry.Address != 0) {
             context.deferReference(entryIndex, offsetof(BIOS_INFO_ENTRY, Address), sizeof(entry.Address),

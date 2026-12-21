@@ -356,7 +356,6 @@ TEST_CASE("What follows the entries of a DVAR store is free space only when it i
         CHECK(model.type(rest) == cases[i].type);
         CHECK(model.offset(rest) == restOffset);
         CHECK(model.fullSize(rest) == 0x20);
-        CHECK(model.fixed(rest));
         CHECK(ParserInvariants(&model).verify(image).empty());
     }
 

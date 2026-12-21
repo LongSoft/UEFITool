@@ -339,11 +339,11 @@ TEST_CASE("The hashes of an ME code partition in decompressed data are verified,
     const UByteArray packed = toBytes(std::string(0x100, 'p'));
     context.reset(packed);
     const UModelIndex section = model.addItem(0, Types::Section, 0, UString("section"), UString(), UString(),
-                                              UByteArray(), packed, UByteArray(), Fixed);
+                                              UByteArray(), packed, UByteArray());
     model.setUncompressedData(section, partition);
     model.setCompressed(section, true);
     const UModelIndex unpacked = model.addItem(0, Types::MePartition, 0, UString("unpacked"), UString(), UString(),
-                                               UByteArray(), partition, UByteArray(), Movable, section);
+                                               UByteArray(), partition, UByteArray(), section);
     model.setCompressed(unpacked, true);
     parseMeCodePartition(context, partition, unpacked);
     const std::vector<UModelIndex> children = childrenOf(model, unpacked);

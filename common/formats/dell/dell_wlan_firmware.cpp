@@ -54,9 +54,9 @@ USTATUS parseDellWlanFirmware(ParserContext & context, const UByteArray & data, 
     info.hex("Unknown 2", header.Unknown2);
     info.text("Compression algorithm", UString("XZ"));
     info.size("Uncompressed size", header.UncompressedSize);
-    const UModelIndex index = model->addItem(
-        localOffset, Types::DellWlanFirmware, 0, UString("Dell WLAN firmware"), UString(), info.toString(),
-        data.left(sizeof(header)), stream, UByteArray(), fixedStateInRawArea(model, parent), parent);
+    const UModelIndex index =
+        model->addItem(localOffset, Types::DellWlanFirmware, 0, UString("Dell WLAN firmware"), UString(),
+                       info.toString(), data.left(sizeof(header)), stream, UByteArray(), parent);
     if (isUnpacked)
         context.parseUnpackedData(index, unpacked);
     else

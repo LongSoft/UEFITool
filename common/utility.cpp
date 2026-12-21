@@ -621,7 +621,7 @@ UModelIndex addPadding(TreeModel* model, const UINT32 offset, const UByteArray &
                        const UModelIndex & parent)
 {
     return model->addItem(offset, Types::Padding, getPaddingType(padding), UString("Padding"), UString(),
-                          UString(), UByteArray(), padding, UByteArray(), Fixed, parent);
+                          UString(), UByteArray(), padding, UByteArray(), parent);
 }
 
 void addStoreRest(TreeModel* model, const UINT32 offset, const UByteArray & rest, const UModelIndex & store)
@@ -633,14 +633,7 @@ void addStoreRest(TreeModel* model, const UINT32 offset, const UByteArray & rest
         return;
     }
     model->addItem(offset, Types::FreeSpace, 0, UString("Free space"), UString(), UString(), UByteArray(), rest,
-                   UByteArray(), Fixed, store);
-}
-
-ItemFixedState fixedStateInRawArea(const TreeModel* model, const UModelIndex & parent)
-{
-    const UINT8 parentType = model->type(parent);
-    const bool paddingFile = parentType == Types::File && model->subtype(parent) == EFI_FV_FILETYPE_PAD;
-    return ((parentType == Types::File && !paddingFile) || parentType == Types::Section) ? Movable : Fixed;
+                   UByteArray(), store);
 }
 
 static inline int char2hex(char c)

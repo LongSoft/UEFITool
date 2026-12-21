@@ -284,8 +284,7 @@ USTATUS parseAmdMicrocodeHeader(ParserContext & context, const UByteArray & micr
 
     // Add tree item
     index = model->addItem(localOffset, Types::AmdMicrocode, 0, UString("AMD microcode"), UString(), info.lines(),
-                           microcode.left(tagSize), microcode.mid(tagSize, microcodeSize), UByteArray(), Fixed,
-                           parent);
+                           microcode.left(tagSize), microcode.mid(tagSize, microcodeSize), UByteArray(), parent);
 
     // No need to parse the body further for now
     return U_SUCCESS;

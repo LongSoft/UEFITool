@@ -48,7 +48,6 @@ USTATUS parseLenovoVpd(ParserContext & context, const UByteArray & data, const U
     if (!controllerId.isEmpty())
         info.text("Controller firmware ID", controllerId);
     context.model->addItem(localOffset, Types::LenovoVpd, 0, UString("Lenovo vital product data"), biosId,
-                           info.toString(), UByteArray(), data, UByteArray(),
-                           fixedStateInRawArea(context.model, parent), parent);
+                           info.toString(), UByteArray(), data, UByteArray(), parent);
     return U_SUCCESS;
 }

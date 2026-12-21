@@ -78,14 +78,13 @@ USTATUS parseDellVolumeHashTable(ParserContext & context, const UByteArray & dat
     const UINT32 count = (UINT32)body.size() / entrySize;
     ItemInfo info;
     info.number("Volume count", count);
-    const ItemFixedState fixed = fixedStateInRawArea(model, parent);
     const UModelIndex index =
         model->addItem(localOffset, Types::DellVolumeHashTable, 0, UString("Dell volume hash table"), UString(),
-                       info.toString(), data.left((int)signatureSize), body, UByteArray(), fixed, parent);
+                       info.toString(), data.left((int)signatureSize), body, UByteArray(), parent);
     for (UINT32 i = 0; i < count; i++)
         model->addItem((UINT32)signatureSize + i * entrySize, Types::DellVolumeHashTableEntry, 0,
                        UString("Volume hashes"), UString(), UString(), UByteArray(),
-                       body.mid((int)(i * entrySize), (int)entrySize), UByteArray(), fixed, index);
+                       body.mid((int)(i * entrySize), (int)entrySize), UByteArray(), index);
     context.verifyLater(ItemLists::DellVolumeHashTables, index);
     return U_SUCCESS;
 }

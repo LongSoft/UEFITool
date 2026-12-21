@@ -83,9 +83,9 @@ USTATUS parseHpVersionBlock(ParserContext & context, const UByteArray & data, co
     info.text("Version", version);
     info.text("Board ID", fieldText(block.BoardId, sizeof(block.BoardId)));
     const bool valid = addChecksum(context, info, block, localOffset, parent);
-    const UModelIndex index = context.model->addItem(
-        localOffset, Types::HpVersionBlock, 0, UString("HP version block"), version, info.toString(), UByteArray(),
-        data, UByteArray(), fixedStateInRawArea(context.model, parent), parent);
+    const UModelIndex index =
+        context.model->addItem(localOffset, Types::HpVersionBlock, 0, UString("HP version block"), version,
+                               info.toString(), UByteArray(), data, UByteArray(), parent);
     if (!valid)
         context.msgError(HpMessages::VersionBlockChecksumInvalid,
                          UString("Checksum of the HP version block is invalid"), index);

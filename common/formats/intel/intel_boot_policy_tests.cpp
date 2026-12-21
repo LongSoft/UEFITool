@@ -57,8 +57,6 @@ TEST_CASE("A boot policy in a raw area is an item, whether or not a FIT lists it
         // Keys, signatures and lists are for the Security tab, which tells only of a policy the FIT lists
         CHECK((str(model.info(item)) + "\n").find(cases[i].info) != std::string::npos);
         CHECK(str(model.info(item)).find("public key") == std::string::npos);
-        CHECK_FALSE(model.fixed(item));
-        CHECK_FALSE(model.fixed(item.parent()));
         CHECK(parser.getSecurityInfo().isEmpty());
         CHECK(parser.getPublicKeys().empty());
         CHECK(ParserInvariants(&model).verify(image).empty());

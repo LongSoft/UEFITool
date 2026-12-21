@@ -423,10 +423,9 @@ static void addSegments(ParserContext & context, const UByteArray & body, const 
         info.text("Compression algorithm", compressionName(compression.algorithm));
         info.hex("Load address", bigEndian64(segment.AddressHigh, segment.AddressLow), 8);
         info.size("Memory size", compression.unpackedSize);
-        const UModelIndex index =
-            model->addItem(bodyOffset + offset, Types::CbfsPayloadSegment, segmentSubtype(type),
-                           UString("CBFS payload segment"), UString(), info.toString(), UByteArray(),
-                           body.mid((int)offset, (int)size), UByteArray(), fixedStateInRawArea(model, file), file);
+        const UModelIndex index = model->addItem(
+            bodyOffset + offset, Types::CbfsPayloadSegment, segmentSubtype(type), UString("CBFS payload segment"),
+            UString(), info.toString(), UByteArray(), body.mid((int)offset, (int)size), UByteArray(), file);
         parseData(context, index, compression);
         end = offset + size;
     }
@@ -458,8 +457,7 @@ static void addFile(ParserContext & context, const UByteArray & data, const Cbfs
     const UModelIndex index = model->addItem(
         file.offset, Types::CbfsFile, fileSubtype(file.type), UString("CBFS file"), name, info.toString(),
         data.mid((int)file.offset, (int)headerSize), body.mid((int)contents.headerSize),
-        data.mid((int)file.end(), (int)(fullSize - file.headerSize - file.dataSize)),
-        fixedStateInRawArea(model, parent), parent);
+        data.mid((int)file.end(), (int)(fullSize - file.headerSize - file.dataSize)), parent);
 
     if (attributes.hashSize > 0) {
         const ItemProtection protection = { IntegrityMechanisms::CbfsFileHash,
@@ -514,9 +512,9 @@ USTATUS parseCbfs(ParserContext & context, const UByteArray & data, const UINT32
 
     ItemInfo info;
     info.number("File count", files.size());
-    const UModelIndex index = context.model->addItem(localOffset, Types::CbfsFileSystem, 0, UString("CBFS"),
-                                                     UString(), info.toString(), UByteArray(), data, UByteArray(),
-                                                     fixedStateInRawArea(context.model, parent), parent);
+    const UModelIndex index =
+        context.model->addItem(localOffset, Types::CbfsFileSystem, 0, UString("CBFS"), UString(), info.toString(),
+                               UByteArray(), data, UByteArray(), parent);
     if (context.model->inImage(index)) {
         UINT32 areaEnd = 0;
         context.model->setText(index, context.flashAreaAt(context.model->base(index), areaEnd));

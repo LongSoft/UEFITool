@@ -277,7 +277,7 @@ USTATUS parseBpdtRegion(ParserContext & context, const UByteArray & region, cons
         "FITC version",
         usprintf("%u.%u.%u.%u", ptHeader.FitcMajor, ptHeader.FitcMinor, ptHeader.FitcHotfix, ptHeader.FitcBuild));
     index = model->addItem(localOffset, Types::BpdtStore, 0, UString("BPDT partition table"), UString(),
-                           tableInfo.lines(), header, body, UByteArray(), Fixed, parent);
+                           tableInfo.lines(), header, body, UByteArray(), parent);
 
     // Adjust offset
     UINT32 offset = sizeof(BPDT_HEADER);
@@ -296,7 +296,7 @@ USTATUS parseBpdtRegion(ParserContext & context, const UByteArray & region, cons
         UByteArray entry(reinterpret_cast<const char*>(&ptEntry), sizeof(BPDT_ENTRY));
         UModelIndex entryIndex =
             model->addItem(localOffset + offset, Types::BpdtEntry, 0, bpdtEntryTypeToUString(ptEntry.Type),
-                           UString(), entryInfo.lines(), UByteArray(), entry, UByteArray(), Fixed, index);
+                           UString(), entryInfo.lines(), UByteArray(), entry, UByteArray(), index);
 
         // Adjust offset
         offset += sizeof(BPDT_ENTRY);
@@ -406,7 +406,7 @@ USTATUS parseBpdtRegion(ParserContext & context, const UByteArray & region, cons
         bpdtEntryFlags(info, entry);
         const UModelIndex partitionIndex =
             model->addItem(localOffset + entry.Offset, Types::BpdtPartition, 0, name, UString(), info.lines(),
-                           UByteArray(), partition, UByteArray(), Fixed, parent);
+                           UByteArray(), partition, UByteArray(), parent);
         if (usedSize < entry.Size)
             model->addInfoLine(partitionIndex, meReservedSizeInfo(entry.Size));
         if (entry.Type == BPDT_ENTRY_TYPE_FTPR)

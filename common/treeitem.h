@@ -39,7 +39,7 @@ class TreeItem {
 public:
     TreeItem(const UINT32 offset, const UINT8 type, const UINT8 subtype, const UString & name,
              const UString & text, const UString & info, const UByteArray & header, const UByteArray & body,
-             const UByteArray & tail, const bool fixed, const bool compressed, TreeItem* parent = 0);
+             const UByteArray & tail, const bool compressed, TreeItem* parent = 0);
     ~TreeItem(); // Non-trivial implementation in CPP file
 
     // Operations with items
@@ -104,8 +104,6 @@ public:
     UINT8 action() const { return itemAction; }
     void setAction(const UINT8 action) { itemAction = action; }
 
-    bool fixed() const { return itemFixed; }
-    void setFixed(const bool fixed) { itemFixed = fixed; }
 
     bool compressed() const { return itemCompressed; }
     void setCompressed(const bool compressed) { itemCompressed = compressed; }
@@ -151,7 +149,6 @@ private:
     UByteArray itemHeader;
     UByteArray itemBody;
     UByteArray itemTail;
-    bool itemFixed;
     bool itemCompressed;
     UByteArray itemUncompressedData;
     UByteArray itemAlignmentBytes;

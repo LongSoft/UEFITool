@@ -97,7 +97,6 @@ static std::string updateInfo(TreeModel & model, FfsParser & parser, const std::
     REQUIRE(item.isValid());
     CHECK(model.base(item) == 0);
     CHECK((model.body(item) == toBytes(update)));
-    CHECK(model.fixed(item));
     const std::string info = str(model.info(item));
     return info.substr(info.find("Date: "));
 }

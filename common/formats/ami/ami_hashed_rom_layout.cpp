@@ -114,7 +114,7 @@ USTATUS parseAmiHashedRomLayout(ParserContext & context, const UModelIndex & ind
     const UModelIndex layoutIndex =
         model->addItem(offset, Types::AmiHashedRomLayout, 0, UString("AMI hashed ROM layout"), UString(),
                        info.lines(), data.left((int)headerSize), data.mid((int)headerSize, (int)entriesSize),
-                       data.mid((int)header.HashOffset, (int)(totalSize - header.HashOffset)), Movable, index);
+                       data.mid((int)header.HashOffset, (int)(totalSize - header.HashOffset)), index);
     for (size_t i = 0; i < layout.areas.size(); i++) {
         const AMI_ROM_AREA & area = layout.areas[i];
         const UINT32 areaOffset = headerSize + (UINT32)i * entrySize;
@@ -122,12 +122,12 @@ USTATUS parseAmiHashedRomLayout(ParserContext & context, const UModelIndex & ind
         addAmiRomAreaFields(area, areaInfo);
         model->addItem(areaOffset, Types::AmiHashedRomLayoutEntry, amiRomAreaSubtype(area.Type), areaName(area),
                        areaText(area), areaInfo.lines(), data.mid((int)areaOffset, (int)entrySize), UByteArray(),
-                       UByteArray(), Movable, layoutIndex);
+                       UByteArray(), layoutIndex);
     }
     if ((UINT32)data.size() > totalSize) {
         const UByteArray rest = data.mid((int)totalSize);
         model->addItem(offset + totalSize, Types::Padding, getPaddingType(rest), UString("Padding"), UString(),
-                       UString(), UByteArray(), rest, UByteArray(), Movable, index);
+                       UString(), UByteArray(), rest, UByteArray(), index);
     }
     if (model->inImage(layoutIndex))
         context.verifyLater(ItemLists::AmiHashedRomLayouts, layoutIndex);

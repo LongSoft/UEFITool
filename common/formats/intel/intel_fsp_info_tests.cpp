@@ -101,7 +101,6 @@ TEST_CASE("An FSP info header shows its fields with those of the headers behind 
     CHECK(str(itemSubtypeToUString(Types::FspInfoHeader, model.subtype(item))) == "FSP-T");
     CHECK(model.headerSize(item) == header.size());
     CHECK(model.bodySize(item) == 0);
-    CHECK_FALSE(model.fixed(item));
     CHECK(holds(str(model.info(item)),
                 "\nSpec version: 2.3\nHeader revision: 6\nImage ID: $ABCFSP$\nImage revision: 12.1.361.608\n"
                 "Image size: 10000h (65536)\nImage base: FFFF0000h\n"

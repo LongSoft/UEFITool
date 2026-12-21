@@ -216,8 +216,8 @@ UModelIndex addMeManifest(ParserContext & context, const UINT32 offset, const UI
     if (!leakedKey.isEmpty())
         info.phrases("Signing key is leaked", leakedKey);
 
-    const UModelIndex index = model->addItem(offset, type, subtype, name, UString(), info.lines(), header, body,
-                                             UByteArray(), Fixed, parent);
+    const UModelIndex index =
+        model->addItem(offset, type, subtype, name, UString(), info.lines(), header, body, UByteArray(), parent);
     addSignatureRecords(context, manifestHeader, signature, IntegrityMechanisms::MeManifestSignature, index);
     if (signature.check == RSA_SIGNATURE_INVALID)
         context.msgError(MeMessages::ManifestSignatureInvalid,

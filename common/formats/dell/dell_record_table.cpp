@@ -52,6 +52,6 @@ USTATUS parseDellRecordTable(ParserContext & context, const UByteArray & data, c
     info.number("Record count", header.RecordCount);
     context.model->addItem(localOffset, Types::DellRecordTable, 0, UString("Dell record table"), UString(),
                            info.toString(), data.left(sizeof(header)), data.mid(sizeof(header)), UByteArray(),
-                           fixedStateInRawArea(context.model, parent), parent);
+                           parent);
     return U_SUCCESS;
 }

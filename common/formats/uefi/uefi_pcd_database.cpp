@@ -166,10 +166,9 @@ USTATUS parsePcdDatabase(ParserContext & context, const UByteArray & data, const
     info.number("Public tokens", tables.PublicTokenCount);
     info.size("Values not stored", tables.NotStoredSize);
 
-    const UModelIndex index =
-        context.model->addItem(localOffset, Types::PcdDatabase, 0, UString("PCD database"), UString(),
-                               info.toString(), data.left(header.size), data.mid(header.size), UByteArray(),
-                               fixedStateInRawArea(context.model, parent), parent);
+    const UModelIndex index = context.model->addItem(localOffset, Types::PcdDatabase, 0, UString("PCD database"),
+                                                     UString(), info.toString(), data.left(header.size),
+                                                     data.mid(header.size), UByteArray(), parent);
     if (outside != NULL) {
         context.msgError(PcdMessages::TableOutside,
                          UString(outside) + UString(" of the PCD database doesn't fit in it"), index);

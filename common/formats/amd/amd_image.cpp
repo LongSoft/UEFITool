@@ -226,7 +226,7 @@ USTATUS insertByRange(ParserContext & context, const UINT32 offset, const AmdIte
     const UByteArray containerImage = model->full(containerIndex);
     index = model->addItem(hdrOffset, item.type, item.subtype, name, item.text, itemInfo,
                            containerImage.mid(hdrOffset, realHdrSize),
-                           containerImage.mid(bodyOffset, realBodySize), UByteArray(), Fixed, insertIndex, mode);
+                           containerImage.mid(bodyOffset, realBodySize), UByteArray(), insertIndex, mode);
 
     return U_SUCCESS;
 }
@@ -409,7 +409,7 @@ static void parseAmdBank(ParserContext & context, const UByteArray & amdImage, c
     const UByteArray bankImage = amdImage.mid(rom.start, rom.end - rom.start);
     if (banks)
         bankIndex = model->addItem(rom.start, Types::Image, Subtypes::AmdImage, usprintf("Bank %u", number),
-                                   UString(), UString(), UByteArray(), bankImage, UByteArray(), Fixed, amdIndex);
+                                   UString(), UString(), UByteArray(), bankImage, UByteArray(), amdIndex);
     context.imageState.amd.romSize = amdRomSize((UINT32)bankImage.size());
     context.imageState.amd.slotBase = 0;
     context.imageState.amd.hpRegions.clear();
@@ -487,7 +487,7 @@ USTATUS parseAMDImage(ParserContext & context, const UByteArray & amdImage, cons
 
     // Add AMD image tree item
     index = model->addItem(localOffset, Types::Image, Subtypes::AmdImage, "AMD image", UString(), UString(),
-                           UByteArray(), amdImage, UByteArray(), Fixed, parent);
+                           UByteArray(), amdImage, UByteArray(), parent);
     const UModelIndex amdIndex = index;
     // HP's ROM layout table can lie outside the bank whose regions it names
     std::vector<std::pair<UINT32, UINT32>> hpRegions;
@@ -530,7 +530,7 @@ USTATUS parseAmdFlashEnd(ParserContext & context, const UByteArray & image, cons
     context.imageState.amd.slotBase = 0;
     index = model->addItem(localOffset, Types::Image, Subtypes::AmdImage, "AMD image", UString(),
                            usprintf("Flash offset: %Xh", context.imageState.amd.missingStart), UByteArray(), image,
-                           UByteArray(), Fixed, parent);
+                           UByteArray(), parent);
     findAmdVolumes(context, image, index);
     context.imageState.amd.deferredFiles.clear();
     context.imageState.amd.files.clear();

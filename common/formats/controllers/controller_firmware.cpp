@@ -60,10 +60,10 @@ UModelIndex addControllerFirmware(ParserContext & context, const UByteArray & fi
 {
     TreeModel* model = context.model;
     const UINT32 bodySize = (UINT32)firmware.size() - item.headerSize - item.tailSize;
-    const UModelIndex index = model->addItem(
-        localOffset, item.type, item.subtype, item.name, item.text, item.info.toString() + item.results.toString(),
-        firmware.left(item.headerSize), firmware.mid(item.headerSize, bodySize),
-        firmware.mid(item.headerSize + bodySize), fixedStateInRawArea(model, parent), parent);
+    const UModelIndex index =
+        model->addItem(localOffset, item.type, item.subtype, item.name, item.text,
+                       item.info.toString() + item.results.toString(), firmware.left(item.headerSize),
+                       firmware.mid(item.headerSize, bodySize), firmware.mid(item.headerSize + bodySize), parent);
     if (!item.publicKey.empty())
         context.addControllerKey(item.publicKey, index);
     if (model->inImage(index))

@@ -73,7 +73,7 @@ USTATUS parseInsydeFdc(ParserContext & context, const UByteArray & data, const U
         return U_INVALID_STORE;
     const UModelIndex index =
         context.model->addItem(localOffset, Types::FdcStore, 0, UString("Insyde FDC store"), UString(), UString(),
-                               data.left(sizeof(header)), data.mid(sizeof(header)), UByteArray(), Fixed, parent);
+                               data.left(sizeof(header)), data.mid(sizeof(header)), UByteArray(), parent);
     if (header.Size > (UINT32)data.size()) {
         context.msgError(FdcMessages::CutShort,
                          usprintf("Insyde FDC store at offset %Xh is cut at the end of the volume: its size is "

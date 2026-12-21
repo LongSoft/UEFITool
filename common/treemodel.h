@@ -14,7 +14,6 @@ WITHOUT WARRANTIES OR REPRESENTATIONS OF ANY KIND, EITHER EXPRESS OR IMPLIED.
 #ifndef TREEMODEL_H
 #define TREEMODEL_H
 
-enum ItemFixedState { Movable, Fixed };
 
 #if defined(QT_CORE_LIB)
 // Use Qt classes
@@ -102,7 +101,7 @@ public:
           insertionPoint(NULL)
     {
         rootItem = new TreeItem(0, Types::Root, 0, UString(), UString(), UString(), UByteArray(), UByteArray(),
-                                UByteArray(), true, false);
+                                UByteArray(), false);
     }
 
 #else
@@ -126,7 +125,7 @@ public:
     TreeModel() : insertionPoint(NULL)
     {
         rootItem = new TreeItem(0, Types::Root, 0, UString(), UString(), UString(), UByteArray(), UByteArray(),
-                                UByteArray(), true, false);
+                                UByteArray(), false);
     }
 
     bool hasIndex(int row, int column, const UModelIndex & parent = UModelIndex()) const
@@ -177,8 +176,6 @@ public:
     // in a row show as an empty line, also after the size lines prepended to every info once parsing ends
     void addInfoLine(const UModelIndex & index, const UString & line);
 
-    bool fixed(const UModelIndex & index) const;
-    void setFixed(const UModelIndex & index, const bool fixed);
 
     bool compressed(const UModelIndex & index) const;
     // The items below the item lie in the data unpacked from it, so their offsets aren't offsets in the data
@@ -242,7 +239,7 @@ public:
 
     UModelIndex addItem(const UINT32 offset, const UINT8 type, const UINT8 subtype, const UString & name,
                         const UString & text, const UString & info, const UByteArray & header,
-                        const UByteArray & body, const UByteArray & tail, const ItemFixedState fixed,
+                        const UByteArray & body, const UByteArray & tail,
                         const UModelIndex & parent = UModelIndex(), const UINT8 mode = CREATE_MODE_APPEND);
 
     // While set, items appended to the parent of this item are inserted right before it instead,

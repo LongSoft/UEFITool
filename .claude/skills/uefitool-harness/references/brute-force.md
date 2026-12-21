@@ -5,11 +5,10 @@ Read this before touching `common/bruteforce.cpp`, a detector, or anything the s
 `common/bruteforce.cpp` searches the leaves no parser explained, after both passes, and adds what it finds
 below them. Its detectors run at every offset of every leaf.
 
-- **Finds are read-only for what is above them.** `TreeModel::setFixed` fixes every ancestor, a UI section
-  renames its file, raw sections under the apriori, NVRAM defaults and EVSA file GUIDs rename theirs, and AMD
-  directories extend their parent's name. The search saves and restores the fixed flags and texts of the leaf
-  and its ancestors; other code that adds items below existing ones must do the same. In a diff, the item
-  lines above a find are where a slip shows.
+- **Finds are read-only for what is above them.** A UI section renames its file, raw sections under the apriori,
+  NVRAM defaults and EVSA file GUIDs rename theirs, and AMD directories extend their parent's name. The search
+  saves and restores the texts of the leaf and its ancestors; other code that adds items below existing ones
+  must do the same. In a diff, the item lines above a find are where a slip shows.
 - **The detector and the adder agree on a find's extent.** An adder that parses a find again uses the
   detector's origin, or takes its result: a run of files stepped from another start ends elsewhere, leaving
   an R2 gap.

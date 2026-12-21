@@ -147,9 +147,7 @@ void ParserContext::searchUnpackedData(const UModelIndex & index)
     parseRawArea(*this, index);
     if (model->rowCount(index) > 0)
         return;
-    // Unpacked data are made at run time and have no place in the flash, so the padding fixes nothing above it
-    model->addItem(model->headerSize(index), Types::Padding, getPaddingType(unpacked), UString("Padding"),
-                   UString(), UString(), UByteArray(), unpacked, UByteArray(), Movable, index);
+    addPadding(model, model->headerSize(index), unpacked, index);
 }
 
 void ParserContext::parseUnpackedData(const UModelIndex & index, const UByteArray & unpacked)
@@ -320,25 +318,21 @@ UINT64 ParserContext::itemAddress(const UModelIndex & index) const
     return address;
 }
 
-std::vector<ParserContext::AncestorState> ParserContext::saveAncestorStates(const UModelIndex & index) const
+std::vector<ParserContext::AncestorText> ParserContext::saveAncestorTexts(const UModelIndex & index) const
 {
-    std::vector<AncestorState> states;
+    std::vector<AncestorText> states;
     for (UModelIndex current = index; current.isValid(); current = current.parent()) {
-        AncestorState state;
+        AncestorText state;
         state.index = current;
-        state.fixed = model->fixed(current);
         state.text = model->text(current);
         states.push_back(state);
     }
     return states;
 }
 
-// Restored from the item up: fixing an item fixes the items above it again, which are restored after it. A find
-// stays fixed under an item that is not, so the order from the root down would leave the find's flag above it
-void ParserContext::restoreAncestorStates(const std::vector<AncestorState> & states)
+void ParserContext::restoreAncestorTexts(const std::vector<AncestorText> & states)
 {
     for (size_t i = 0; i < states.size(); i++) {
-        model->setFixed(states[i].index, states[i].fixed);
         model->setText(states[i].index, states[i].text);
     }
 }

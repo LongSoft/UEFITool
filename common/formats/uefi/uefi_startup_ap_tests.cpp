@@ -53,7 +53,6 @@ TEST_CASE("Startup AP data in a padding file is an item of its own, with the dat
         CHECK(model.rowCount(data) == 0);
         CHECK(model.bodySize(data) == STARTUP_AP_DATA_SIZE);
         CHECK(str(model.info(data)).find("Jump target: F000:FFD0") != std::string::npos);
-        CHECK(model.fixed(data));
         const UModelIndex file = data.parent();
         CHECK(model.name(file) == UString("Startup AP data padding file"));
         REQUIRE(model.rowCount(file) == 3 + withManifest);
@@ -63,7 +62,6 @@ TEST_CASE("Startup AP data in a padding file is an item of its own, with the dat
         if (withManifest) {
             // Nothing finds a padding file by its GUID, so what it holds stays at its address
             CHECK(model.type(model.index(3, 0, file)) == Types::BootGuardKeyManifest);
-            CHECK(model.fixed(model.index(3, 0, file)));
         }
         CHECK(ParserInvariants(&model).verify(image).empty());
     }

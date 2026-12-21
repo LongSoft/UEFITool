@@ -28,7 +28,7 @@ static UModelIndex add(TreeModel & model, const UINT32 offset, const UINT32 size
 {
     const UINT8 type = parent.isValid() ? (UINT8)Types::Padding : (UINT8)Types::Image;
     return model.addItem(offset, type, 0, UString("item"), UString(), UString(), UByteArray(),
-                         UByteArray((size_t)size, '\0'), UByteArray(), Fixed, parent);
+                         UByteArray((size_t)size, '\0'), UByteArray(), parent);
 }
 
 TEST_CASE("An address resolves through the mapping above it")
@@ -92,7 +92,7 @@ TEST_CASE("An AMD address resolves in the 16 MB below 4 GB and in the window of 
     TreeModel model;
     const UModelIndex root =
         model.addItem(0, Types::Image, Subtypes::AmdImage, UString("AMD image"), UString(), UString(),
-                      UByteArray(), UByteArray((size_t)0x40000, '\0'), UByteArray(), Fixed, UModelIndex());
+                      UByteArray(), UByteArray((size_t)0x40000, '\0'), UByteArray(), UModelIndex());
     const UModelIndex child = add(model, 0x21000, 0x1000, root);
     const struct {
         UINT64 address;
@@ -197,7 +197,7 @@ TEST_CASE("An NVAR link leads to the last entry of its chain")
     for (UINT32 i = 0; i < 4; i++) {
         const Subtypes::NvarEntrySubtypes subtype = i == 3 ? Subtypes::DataNvarEntry : Subtypes::LinkNvarEntry;
         entries[i] = model.addItem(i * 0x100, Types::NvarEntry, subtype, UString("Setup"), UString(), UString(),
-                                   UByteArray(), UByteArray((size_t)0x100, '\0'), UByteArray(), Fixed, root);
+                                   UByteArray(), UByteArray((size_t)0x100, '\0'), UByteArray(), root);
     }
     // The second entry is of another variable, and leads to no entry
     const UINT32 next[] = { 0x200, 0x80, 0x100, 0xFFFFFF };

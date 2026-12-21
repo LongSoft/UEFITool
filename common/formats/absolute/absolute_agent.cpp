@@ -57,9 +57,9 @@ USTATUS parseAbsoluteAgent(ParserContext & context, const UByteArray & data, con
         info.hex("LZMA dictionary size", dictionarySize);
         info.size("Uncompressed size", (UINT32)unpacked.size());
     }
-    const UModelIndex index = model->addItem(localOffset, Types::AbsoluteAgent, 0, UString("Absolute agent"),
-                                             UString(), info.toString(), data.left(sizeof(header)), stream,
-                                             UByteArray(), fixedStateInRawArea(model, parent), parent);
+    const UModelIndex index =
+        model->addItem(localOffset, Types::AbsoluteAgent, 0, UString("Absolute agent"), UString(), info.toString(),
+                       data.left(sizeof(header)), stream, UByteArray(), parent);
     if (isUnpacked)
         context.parseUnpackedData(index, unpacked);
     else

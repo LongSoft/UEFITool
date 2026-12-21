@@ -193,7 +193,7 @@ static UModelIndex addEntry(ParserContext & context, const UByteArray & data, co
     const UByteArray header = data.mid(entry.offset, entry.headerSize);
     const UByteArray body = data.mid(entry.offset + entry.headerSize, entry.bodySize);
     return context.model->addItem(entry.offset, Types::EvsaEntry, subtype, name, text, info.lines(), header, body,
-                                  UByteArray(), Fixed, parent);
+                                  UByteArray(), parent);
 }
 
 static void addGuidOrName(ParserContext & context, const UByteArray & data, const EvsaEntry & entry,
@@ -272,7 +272,7 @@ USTATUS parsePhoenixEvsa(ParserContext & context, const UByteArray & data, const
     info.checksum("Checksum", header.Header.Checksum, checksumAt(data, 0, header.Header.Size), 2);
     const UModelIndex index = context.model->addItem(
         localOffset, Types::EvsaStore, 0, UString("Phoenix EVSA store"), UString(), info.lines(),
-        data.left(sizeof(header)), data.mid(sizeof(header)), UByteArray(), Fixed, parent);
+        data.left(sizeof(header)), data.mid(sizeof(header)), UByteArray(), parent);
 
     for (size_t i = 0; i < store.entries.size(); i++) {
         if (store.entries[i].subtype == Subtypes::DataEvsaEntry)

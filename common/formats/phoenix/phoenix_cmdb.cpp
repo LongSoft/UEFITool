@@ -41,6 +41,6 @@ USTATUS parsePhoenixCmdb(ParserContext & context, const UByteArray & data, const
     if (!ByteReader(data).read(0, header) || header.TotalSize > (UINT32)data.size())
         return U_INVALID_STORE;
     context.model->addItem(localOffset, Types::CmdbStore, 0, UString("Phoenix CMDB store"), UString(), UString(),
-                           data.left(header.TotalSize), data.mid(header.TotalSize), UByteArray(), Fixed, parent);
+                           data.left(header.TotalSize), data.mid(header.TotalSize), UByteArray(), parent);
     return U_SUCCESS;
 }

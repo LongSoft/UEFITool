@@ -28,7 +28,7 @@ static UModelIndex add(TreeModel & model, const char* name, const UModelIndex & 
                        UINT8 mode = CREATE_MODE_APPEND)
 {
     return model.addItem(0, Types::Padding, 0, UString(name), UString(), UString(), UByteArray(), ba("x"),
-                         UByteArray(), Fixed, at, mode);
+                         UByteArray(), at, mode);
 }
 
 static std::string childNames(const TreeModel & model, const UModelIndex & parent)

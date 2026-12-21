@@ -57,7 +57,7 @@ static USTATUS addSlicItem(ParserContext & context, const UByteArray & data, con
     const UINT8 list = subtype == Subtypes::PubkeySlicData ? ItemLists::SlicPubkeys : ItemLists::SlicMarkers;
     const UModelIndex index =
         context.model->addItem(localOffset, Types::SlicData, subtype, UString(name), UString(), info.lines(), data,
-                               UByteArray(), UByteArray(), fixedStateInRawArea(context.model, parent), parent);
+                               UByteArray(), UByteArray(), parent);
     context.verifyLater(list, index);
     return U_SUCCESS;
 }

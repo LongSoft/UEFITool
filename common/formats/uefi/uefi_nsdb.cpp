@@ -40,13 +40,9 @@ UINT32 settingsStoreSize(const ByteReader & reader, const UINT64 offset)
     return isKnown ? (UINT32)store.Size : 0;
 }
 
-// The NVRAM parser takes its stores for ones at a fixed place, but default settings are only a copy to start from,
-// so the items above them can still move
 UModelIndex parseSettingsStore(ParserContext & context, const UModelIndex & settings)
 {
-    const std::vector<ParserContext::AncestorState> states = context.saveAncestorStates(settings);
     parseNvramStores(context, settings);
-    context.restoreAncestorStates(states);
     return context.model->index(0, 0, settings);
 }
 
@@ -151,10 +147,9 @@ USTATUS parseNsdbStore(ParserContext & context, const UByteArray & data, const U
     info.size("Max length", header.MaxLength);
     info.hex("Reserved", header.Reserved);
     info.number("Records", offsets.size());
-    const ItemFixedState fixed = fixedStateInRawArea(model, parent);
     const UModelIndex index =
         model->addItem(localOffset, Types::NsdbStore, 0, UString("NSDB store"), UString(), info.toString(),
-                       data.left(sizeof(header)), data.mid(sizeof(header)), UByteArray(), fixed, parent);
+                       data.left(sizeof(header)), data.mid(sizeof(header)), UByteArray(), parent);
     offsets.push_back(end);
 
     UModelIndex store;
@@ -175,7 +170,7 @@ USTATUS parseNsdbStore(ParserContext & context, const UByteArray & data, const U
         }
         const UModelIndex recordIndex =
             model->addItem(offset, Types::NsdbEntry, 0, name, UString(), recordInfo.lines() + changes,
-                           data.mid(offset, sizeof(record)), body, UByteArray(), fixed, index);
+                           data.mid(offset, sizeof(record)), body, UByteArray(), index);
         const UINT32 recordEnd = offset + record.DataSize;
         if (offsets[i + 1] > recordEnd)
             model->setAlignmentBytes(recordIndex, data.mid(recordEnd, offsets[i + 1] - recordEnd));

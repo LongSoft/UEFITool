@@ -64,10 +64,9 @@ USTATUS parseControllerDirectory(ParserContext & context, const UByteArray & dat
     info.text(
         "Firmware version",
         usprintf("%X.%X", bigEndian32(header.FirmwareMajorVersion), bigEndian32(header.FirmwareMinorVersion)));
-    const UModelIndex index =
-        model->addItem(localOffset, Types::ControllerDirectory, Subtypes::MicrochipControllerTable,
-                       UString("NFHM directory"), UString(), info.toString(), data.left(sizeof(header)),
-                       data.mid(sizeof(header)), UByteArray(), Fixed, parent);
+    const UModelIndex index = model->addItem(
+        localOffset, Types::ControllerDirectory, Subtypes::MicrochipControllerTable, UString("NFHM directory"),
+        UString(), info.toString(), data.left(sizeof(header)), data.mid(sizeof(header)), UByteArray(), parent);
     // The location of an entry tells what it leads to
     static const char* const names[CONTROLLER_DIRECTORY_ENTRIES] = { "Main firmware", "Backup firmware",
                                                                      "Manifest" };
@@ -83,7 +82,7 @@ USTATUS parseControllerDirectory(ParserContext & context, const UByteArray & dat
         entryInfo.size("PFR header size", bigEndian32(entry.PfrHeaderSize));
         model->addItem(offset, Types::ControllerDirectoryEntry, Subtypes::MicrochipControllerTable,
                        UString(names[i]), UString(), entryInfo.toString(), data.mid(offset, sizeof(entry)),
-                       UByteArray(), UByteArray(), Fixed, index);
+                       UByteArray(), UByteArray(), index);
     }
     return U_SUCCESS;
 }
@@ -174,7 +173,7 @@ USTATUS parseControllerManifest(ParserContext & context, const UByteArray & data
     info.number("Range lists", lists.size());
     const UModelIndex index = model->addItem(
         localOffset, Types::ControllerManifest, Subtypes::MicrochipControllerTable, UString("OPFN manifest"),
-        UString(), info.toString(), data.left(headerSize), data.mid(headerSize), UByteArray(), Fixed, parent);
+        UString(), info.toString(), data.left(headerSize), data.mid(headerSize), UByteArray(), parent);
     UINT32 offset = headerSize;
     for (size_t i = 0; i < lists.size(); i++) {
         const ControllerRangeList & list = lists[i];
@@ -189,8 +188,7 @@ USTATUS parseControllerManifest(ParserContext & context, const UByteArray & data
         listInfo.range("Signature location", list.header.SignatureStart, list.header.SignatureEnd);
         model->addItem(offset, Types::ControllerRangeList, Subtypes::MicrochipControllerTable,
                        UString("Flash ranges"), UString(), listInfo.toString(), data.mid(offset, list.headerSize),
-                       data.mid(offset + list.headerSize, list.size - list.headerSize), UByteArray(), Fixed,
-                       index);
+                       data.mid(offset + list.headerSize, list.size - list.headerSize), UByteArray(), index);
         offset += list.size;
     }
     if (model->inImage(index))
@@ -244,7 +242,7 @@ USTATUS parseControllerBiosVersion(ParserContext & context, const UByteArray & d
     info.text("Build time", UString(shownTime.c_str()));
     context.model->addItem(localOffset, Types::ControllerBiosVersion, Subtypes::MicrochipControllerTable,
                            UString("SGVI BIOS version"), version, info.toString(), data.left(sizeof(header)),
-                           data.mid(sizeof(header)), UByteArray(), Fixed, parent);
+                           data.mid(sizeof(header)), UByteArray(), parent);
     return U_SUCCESS;
 }
 

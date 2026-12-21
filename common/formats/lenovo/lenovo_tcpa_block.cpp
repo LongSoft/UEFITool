@@ -158,11 +158,10 @@ USTATUS parseLenovoTcpaBlock(ParserContext & context, const UByteArray & data, c
     info.text("Block kind", kind);
     info.text("Version", fieldText(header.Version, sizeof(header.Version)));
     info.text("Date", fieldText(header.Date, sizeof(header.Date)));
-    const ItemFixedState fixed = fixedStateInRawArea(model, parent);
     const int headerSize = sizeof(header);
     const UModelIndex index =
         model->addItem(localOffset, Types::LenovoTcpaBlock, 0, UString("Lenovo TCPA block"), kind, info.toString(),
-                       data.left(headerSize), data.mid(headerSize), UByteArray(), fixed, parent);
+                       data.left(headerSize), data.mid(headerSize), UByteArray(), parent);
     UINT32 offset = sizeof(header);
     LENOVO_TCPA_RECORD_HEADER record;
     while (readRecordHeader(reader, offset, record)) {
@@ -170,7 +169,7 @@ USTATUS parseLenovoTcpaBlock(ParserContext & context, const UByteArray & data, c
         ItemInfo recordInfo;
         addRecordFields(recordInfo, body, header);
         model->addItem(offset, Types::LenovoTcpaRecord, 0, recordName(record), UString(), recordInfo.toString(),
-                       UByteArray(), body, UByteArray(), fixed, index);
+                       UByteArray(), body, UByteArray(), index);
         offset += record.Size;
     }
     context.verifyLater(ItemLists::LenovoTcpaBlocks, index);

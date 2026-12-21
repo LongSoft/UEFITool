@@ -110,14 +110,13 @@ USTATUS parseIntelPunitFirmware(ParserContext & context, const UByteArray & data
     const UModelIndex index = addControllerFirmware(context, data, localOffset, parent, item);
 
     // The first page runs where it is loaded, and each of the others in the window behind it when it is called
-    const ItemFixedState fixed = fixedStateInRawArea(model, parent);
     for (UINT32 page = 0; page < PUNIT_CODE_PAGES; page++) {
         const UINT32 runsAt = page == 0 ? 0 : PUNIT_OVERLAY_START;
         ItemInfo info;
         info.range("Runs at", runsAt, runsAt + PUNIT_PAGE_SIZE - 1);
         model->addItem(page * PUNIT_PAGE_SIZE, Types::ControllerFirmware, Subtypes::ControllerFirmwarePage,
                        usprintf("Page %u", page), UString(), info.toString(), UByteArray(),
-                       data.mid(page * PUNIT_PAGE_SIZE, PUNIT_PAGE_SIZE), UByteArray(), fixed, index);
+                       data.mid(page * PUNIT_PAGE_SIZE, PUNIT_PAGE_SIZE), UByteArray(), index);
     }
     return U_SUCCESS;
 }

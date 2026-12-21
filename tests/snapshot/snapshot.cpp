@@ -529,8 +529,6 @@ void dumpItem(std::ostream & out, const TreeModel & model, const UModelIndex & i
         << hex(model.offset(index))
         << " base="
         << base
-        << " fixed="
-        << (unsigned)model.fixed(index)
         << " compressed="
         << (unsigned)model.compressed(index);
     if (model.coverage(index) != ItemCoverage::None)

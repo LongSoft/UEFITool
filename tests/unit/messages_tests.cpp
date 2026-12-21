@@ -36,13 +36,12 @@ TEST_CASE("A number outside of the blocks of the formats is still shown")
 TEST_CASE("A message line holds the level, the number and the place of the item in the image")
 {
     TreeModel model;
-    const UModelIndex image =
-        model.addItem(0, Types::Image, Subtypes::UefiImage, UString("Image"), UString(), UString(), UByteArray(),
-                      UByteArray(0x200, '\0'), UByteArray(), Movable);
+    const UModelIndex image = model.addItem(0, Types::Image, Subtypes::UefiImage, UString("Image"), UString(),
+                                            UString(), UByteArray(), UByteArray(0x200, '\0'), UByteArray());
     const UModelIndex section = model.addItem(0x100, Types::Section, 0, UString("Section"), UString(), UString(),
-                                              UByteArray(), UByteArray(0x80, '\0'), UByteArray(), Movable, image);
+                                              UByteArray(), UByteArray(0x80, '\0'), UByteArray(), image);
     const UModelIndex unpacked = model.addItem(0x40, Types::Section, 0, UString("Unpacked"), UString(), UString(),
-                                               UByteArray(), UByteArray(4, '\0'), UByteArray(), Movable, section);
+                                               UByteArray(), UByteArray(4, '\0'), UByteArray(), section);
     const UINT32 number = SectionMessages::Crc32Invalid;
 
     const Message inImage = { MessageLevels::Error, number, UString("Wrong"), section };

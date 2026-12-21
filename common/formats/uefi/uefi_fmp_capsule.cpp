@@ -186,13 +186,13 @@ USTATUS parseFmpPayload(ParserContext & context, const FmpCapsule & fmp, const U
     const UINT32 headerSize = fmp.imageOffset - fmp.payloadOffset;
     const UByteArray image = body.mid(headerSize, fmp.imageSize);
     const UINT32 size = headerSize + fmp.imageSize + fmp.vendorCodeSize;
-    const UModelIndex payload = model->addItem(
-        bodyOffset, Types::FmpPayload, 0, UString("FMP payload"), UString(), fmp.payloadInfo.lines(),
-        body.left(headerSize), image, body.mid(headerSize + fmp.imageSize, fmp.vendorCodeSize), Fixed, capsule);
+    const UModelIndex payload = model->addItem(bodyOffset, Types::FmpPayload, 0, UString("FMP payload"), UString(),
+                                               fmp.payloadInfo.lines(), body.left(headerSize), image,
+                                               body.mid(headerSize + fmp.imageSize, fmp.vendorCodeSize), capsule);
     const UByteArray behind = body.mid(size);
     if (!behind.isEmpty())
         (void)model->addItem(bodyOffset + size, Types::Padding, getPaddingType(behind), UString("Padding"),
-                             UString(), UString(), UByteArray(), behind, UByteArray(), Fixed, capsule);
+                             UString(), UString(), UByteArray(), behind, UByteArray(), capsule);
     addFmpSignatureRecord(context, fmp, payload);
     if (fmp.signature == IntegrityResults::Invalid)
         context.msgError(CapsuleMessages::FmpSignatureInvalid,

@@ -488,9 +488,9 @@ USTATUS parseAmiCapsuleHeader(ParserContext & context, const UModelIndex & index
             signature = verifyAptioSignature(data, imageData, imageIsCertain);
     }
     info.add(signature.info);
-    const UModelIndex headerIndex = model->addItem(
-        model->headerSize(index), Types::AptioCapsuleHeader, 0, UString("AMI Aptio capsule header"), UString(),
-        info.lines(), data.left(headerSize), data.mid(headerSize), UByteArray(), Movable, index);
+    const UModelIndex headerIndex =
+        model->addItem(model->headerSize(index), Types::AptioCapsuleHeader, 0, UString("AMI Aptio capsule header"),
+                       UString(), info.lines(), data.left(headerSize), data.mid(headerSize), UByteArray(), index);
     // Without its image a copy has no signed ranges, and the Security tab lists its result alone
     const UINT32 imageBase = image.isValid() ? model->base(image) : 0;
     addAptioSignatureFacts(context, signature, headerIndex, model->base(headerIndex), imageBase);

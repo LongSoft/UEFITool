@@ -43,13 +43,13 @@ struct ResumeImage {
     {
         context.hashingBudget = 0x10000;
         image = model.addItem(0, Types::Image, 0, UString("image"), UString(), UString(), UByteArray(),
-                              UByteArray(0x1000, '\x5A'), UByteArray(), Fixed, UModelIndex());
+                              UByteArray(0x1000, '\x5A'), UByteArray(), UModelIndex());
     }
 
     UModelIndex addVolume(const UINT32 base)
     {
         return model.addItem(base, Types::Volume, 0, UString("volume"), UString(), UString(), UByteArray(),
-                             UByteArray(0x400, '\x5A'), UByteArray(), Fixed, image);
+                             UByteArray(0x400, '\x5A'), UByteArray(), image);
     }
 
     // A file whose executable has these bytes
@@ -58,10 +58,9 @@ struct ResumeImage {
     {
         const UModelIndex file = model.addItem(
             0, Types::File, type, UString("name ") + UString(std::string(1, letter).c_str()), UString(text),
-            UString(), toBytes(guidOf(letter) + "more"), UByteArray(0x80, '\x5A'), UByteArray(), Fixed, volume);
-        const UModelIndex section =
-            model.addItem(0, Types::Section, 0, UString("PE32 image section"), UString(), UString(), UByteArray(),
-                          toBytes(bytes), UByteArray(), Fixed, file);
+            UString(), toBytes(guidOf(letter) + "more"), UByteArray(0x80, '\x5A'), UByteArray(), volume);
+        const UModelIndex section = model.addItem(0, Types::Section, 0, UString("PE32 image section"), UString(),
+                                                  UString(), UByteArray(), toBytes(bytes), UByteArray(), file);
         context.verifyLater(ItemLists::EfiExecutables, section);
     }
 

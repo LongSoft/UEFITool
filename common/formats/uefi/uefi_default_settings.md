@@ -66,7 +66,7 @@ None.
 
 ## Decisions
 
-- **The settings aren't fixed in place.** The firmware finds the file by its GUID, and the variables in it are only a
+- **The settings have no pin.** The firmware finds the file by its GUID, and the variables in it are only a
   copy to start from.
 
 ## Not known

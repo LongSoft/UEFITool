@@ -74,7 +74,6 @@ USTATUS parseUefiImageDescriptor(ParserContext & context, const UByteArray & dat
         info.hex("Hardware instance", descriptor.HardwareInstance);
 
     context.model->addItem(localOffset, Types::ImageDescriptor, 0, UString("Firmware image descriptor"), name,
-                           info.lines(), data, UByteArray(), UByteArray(),
-                           fixedStateInRawArea(context.model, parent), parent);
+                           info.lines(), data, UByteArray(), UByteArray(), parent);
     return U_SUCCESS;
 }

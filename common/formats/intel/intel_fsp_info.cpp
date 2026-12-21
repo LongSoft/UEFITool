@@ -184,6 +184,6 @@ USTATUS parseIntelFspInfo(ParserContext & context, const UByteArray & data, cons
 
     context.model->addItem(localOffset, Types::FspInfoHeader, subtypeOfComponent(header),
                            UString("FSP info header"), imageId, info.lines(), data, UByteArray(), UByteArray(),
-                           fixedStateInRawArea(context.model, parent), parent);
+                           parent);
     return U_SUCCESS;
 }

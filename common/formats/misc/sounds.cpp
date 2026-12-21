@@ -81,7 +81,6 @@ USTATUS parseWaveSound(ParserContext & context, const UByteArray & data, const U
     info.text("Sample rate", usprintf("%u Hz", (UINT32)format.SampleRate));
     info.number("Bits per sample", format.BitsPerSample);
     (void)context.model->addItem(localOffset, Types::Sound, 0, UString("WAVE sound"), duration, info.toString(),
-                                 UByteArray(), data, UByteArray(), fixedStateInRawArea(context.model, parent),
-                                 parent);
+                                 UByteArray(), data, UByteArray(), parent);
     return U_SUCCESS;
 }

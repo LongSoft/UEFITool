@@ -221,7 +221,7 @@ static void addEntry(ParserContext & context, const UByteArray & store, const UI
 
     const UModelIndex index = context.model->addItem(
         offset, Types::DellDvarEntry, subtype, name, text, info.lines(), store.mid(offset, entry.headerSize),
-        store.mid(offset + entry.headerSize, entry.dataSize), UByteArray(), Fixed, storeIndex);
+        store.mid(offset + entry.headerSize, entry.dataSize), UByteArray(), storeIndex);
     if (isOrphan) {
         context.msgError(DvarMessages::NamespaceGuidInvalid,
                          itemSubtypeToUString(Types::DellDvarEntry, subtype)
@@ -240,7 +240,7 @@ USTATUS parseDellDvar(ParserContext & context, const UByteArray & data, const UI
     info.hex("Flags", (UINT8)~header.FlagsC, 2);
     const UModelIndex index = context.model->addItem(
         localOffset, Types::DellDvarStore, 0, UString("Dell DVAR Store"), UString(), info.lines(),
-        data.left(sizeof(header)), data.mid(sizeof(header)), UByteArray(), Fixed, parent);
+        data.left(sizeof(header)), data.mid(sizeof(header)), UByteArray(), parent);
 
     // A variable can stand in front of the one with the GUID of its namespace
     std::vector<DvarEntry> entries;

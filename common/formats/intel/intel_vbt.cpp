@@ -101,8 +101,7 @@ USTATUS parseIntelVbt(ParserContext & context, const UByteArray & data, const UI
 
     const UINT32 headerSize = table.offset + header.DataOffset;
     context.model->addItem(localOffset, Types::VideoBiosTable, 0, UString("Video BIOS table"), table.platform,
-                           info.toString(), data.left(headerSize), data.mid(headerSize), UByteArray(),
-                           fixedStateInRawArea(context.model, parent), parent);
+                           info.toString(), data.left(headerSize), data.mid(headerSize), UByteArray(), parent);
     return U_SUCCESS;
 }
 

@@ -107,7 +107,6 @@ USTATUS parseHpFlashLog(ParserContext & context, const UByteArray & data, const 
     info.add(updateLines);
     const UINT32 headerSize = sizeof(HP_FLASH_LOG_HEADER);
     context.model->addItem(localOffset, Types::HpFlashLog, 0, UString("HP flash log"), UString(), info.toString(),
-                           data.left(headerSize), data.mid(headerSize), UByteArray(),
-                           fixedStateInRawArea(context.model, parent), parent);
+                           data.left(headerSize), data.mid(headerSize), UByteArray(), parent);
     return U_SUCCESS;
 }

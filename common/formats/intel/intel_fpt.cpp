@@ -196,7 +196,7 @@ static UModelIndex addFptPartition(ParserContext & context, const UByteArray & r
     if (hasManifest)
         addMeManifestInfo(info, manifest);
     UModelIndex index = context.model->addItem(offset, Types::FptPartition, subtype, name, UString(), info.lines(),
-                                               UByteArray(), partition, UByteArray(), Fixed, parent);
+                                               UByteArray(), partition, UByteArray(), parent);
 
     // Populate ME version from FTPR partition
     if (name == UString("FTPR")) {
@@ -336,7 +336,7 @@ static UModelIndex addFptStore(ParserContext & context, const UByteArray & regio
 
     const UINT8 subtype = primaryTable != NULL ? Subtypes::BackupFptStore : Subtypes::PrimaryFptStore;
     return context.model->addItem(localOffset, Types::FptStore, subtype, UString("FPT partition table"), UString(),
-                                  info.lines(), header, body, UByteArray(), Fixed, parent);
+                                  info.lines(), header, body, UByteArray(), parent);
 }
 
 // An entry names the owner of its partition only in some tables; the others leave the field blank
@@ -371,7 +371,7 @@ static UModelIndex addFptEntry(ParserContext & context, const FPT_HEADER_ENTRY &
     return context.model->addItem(
         offset, Types::FptEntry, subtype, visibleAsciiOrHex(reinterpret_cast<const UINT8*>(entry.Name), 4),
         UString(), info.lines(), UByteArray(),
-        UByteArray(reinterpret_cast<const char*>(&entry), sizeof(FPT_HEADER_ENTRY)), UByteArray(), Fixed, table);
+        UByteArray(reinterpret_cast<const char*>(&entry), sizeof(FPT_HEADER_ENTRY)), UByteArray(), table);
 }
 
 // Adds a backup of the partition table with its entries. The partitions come from the primary table only

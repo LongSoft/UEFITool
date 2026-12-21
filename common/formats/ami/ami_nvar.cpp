@@ -337,7 +337,7 @@ static void addEntry(NvarStore & store, const NvarEntry & entry)
     const UModelIndex index = model->addItem(
         store.localOffset + entry.offset, Types::NvarEntry, subtype, name, text,
         entryInfo(store, entry, text, knownGuid), store.bytes.mid(entry.offset, entry.headerSize), body,
-        store.bytes.mid(entry.offset + entry.size - entry.extendedSize, entry.extendedSize), Fixed, store.index);
+        store.bytes.mid(entry.offset + entry.size - entry.extendedSize, entry.extendedSize), store.index);
     model->addRecord(index, entryRecord);
     if (isLink(entry))
         store.targets[(UINT64)entry.offset + entry.next] = index;
@@ -397,7 +397,7 @@ static void addStoreEnd(const NvarStore & store, const UINT32 offset, const bool
     ItemInfo info;
     info.number("GUIDs in store", guidCount);
     model->addItem(store.localOffset + offset + size, Types::NvarGuidStore, 0, UString("GUID store"), UString(),
-                   info.lines(), UByteArray(), store.bytes.mid(offset + size, guidsSize), UByteArray(), Fixed,
+                   info.lines(), UByteArray(), store.bytes.mid(offset + size, guidsSize), UByteArray(),
                    store.index);
 }
 

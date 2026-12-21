@@ -127,7 +127,7 @@ static void addImdRecord(ParserContext & context, const UByteArray & directory, 
     const UModelIndex index = context.model->addItem(
         entry.offset, Types::ImdRecord, 0, name, UString(), info.lines(),
         directory.mid(entry.offset, sizeof(IMD_RECORD)),
-        directory.mid(entry.offset + sizeof(IMD_RECORD), record.Length - sizeof(IMD_RECORD)), UByteArray(), Fixed,
+        directory.mid(entry.offset + sizeof(IMD_RECORD), record.Length - sizeof(IMD_RECORD)), UByteArray(),
         parent);
     if (!propertiesFit)
         context.msgError(ImdMessages::PropertiesTooBig,
@@ -169,7 +169,7 @@ USTATUS parseImdRegionBody(ParserContext & context, const UModelIndex & index)
     info.number("Records", records.size());
     const UModelIndex directoryIndex = context.model->addItem(
         0, Types::ImdDirectory, 0, UString("$IMD directory"), UString(), info.lines(),
-        directory.left(sizeof(IMD_HEADER)), directory.mid(sizeof(IMD_HEADER)), UByteArray(), Fixed, index);
+        directory.left(sizeof(IMD_HEADER)), directory.mid(sizeof(IMD_HEADER)), UByteArray(), index);
     for (size_t i = 0; i < records.size(); i++)
         addImdRecord(context, directory, records[i], directoryIndex);
     if (offset < header.Size) {

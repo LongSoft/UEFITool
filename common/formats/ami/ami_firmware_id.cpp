@@ -120,6 +120,6 @@ USTATUS parseAmiFirmwareId(ParserContext & context, const UByteArray & data, con
     }
 
     context.model->addItem(localOffset, Types::AmiFirmwareId, 0, UString("AMI firmware ID"), tag, info.lines(),
-                           data, UByteArray(), UByteArray(), fixedStateInRawArea(context.model, parent), parent);
+                           data, UByteArray(), UByteArray(), parent);
     return U_SUCCESS;
 }

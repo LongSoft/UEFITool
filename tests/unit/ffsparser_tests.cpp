@@ -1008,8 +1008,8 @@ TEST_CASE("The boot path of an image found by the brute-force search in a file i
     CHECK(ParserInvariants(&model).verify(image).empty());
 }
 
-// Every item of the normal tree is at the same place in the brute-force tree, with the same kind, name, range
-// and fixed flag. The brute-force tree may hold more: children of normal leaves, and items after normal children
+// Every item of the normal tree is at the same place in the brute-force tree, with the same kind, name, text
+// and range. The brute-force tree may hold more: children of normal leaves, and items after normal children
 static bool keepsNormalItems(const TreeModel & normal, const UModelIndex & normalIndex, const TreeModel & bf,
                              const UModelIndex & bfIndex)
 {
@@ -1018,12 +1018,12 @@ static bool keepsNormalItems(const TreeModel & normal, const UModelIndex & norma
     for (int i = 0; i < normal.rowCount(normalIndex); i++) {
         const UModelIndex a = normal.index(i, 0, normalIndex);
         const UModelIndex b = bf.index(i, 0, bfIndex);
-        const bool kindOrNameDiffers =
-            normal.type(a) != bf.type(b) || normal.subtype(a) != bf.subtype(b) || normal.name(a) != bf.name(b);
-        const bool rangeOrFixedDiffers = normal.offset(a) != bf.offset(b)
-            || normal.fullSize(a) != bf.fullSize(b)
-            || normal.fixed(a) != bf.fixed(b);
-        if (kindOrNameDiffers || rangeOrFixedDiffers || !keepsNormalItems(normal, a, bf, b))
+        const bool kindOrNameDiffers = normal.type(a) != bf.type(b)
+            || normal.subtype(a) != bf.subtype(b)
+            || normal.name(a) != bf.name(b)
+            || normal.text(a) != bf.text(b);
+        const bool rangeDiffers = normal.offset(a) != bf.offset(b) || normal.fullSize(a) != bf.fullSize(b);
+        if (kindOrNameDiffers || rangeDiffers || !keepsNormalItems(normal, a, bf, b))
             return false;
     }
     return true;
@@ -1081,11 +1081,11 @@ TEST_CASE("Brute-force mode parses a raw file holding an image normally, then ma
     CHECK(model.action(found) == Actions::NoAction);
 }
 
-TEST_CASE("A find inside an image parsed from a raw file leaves the fixed flags of the normal items alone")
+TEST_CASE("A find inside an image parsed from a raw file leaves the normal items as they are")
 {
     // The image's BIOS region holds a section of unknown type 30h with a volume in it, which the search finds
     // after the image is parsed. The descriptor's first bytes, which the image parser skips, read as a section
-    // of that type over the whole body, so the normal parse fixes nothing in the raw file. The image is fixed
+    // of that type over the whole body
     const std::string inner = ffsVolume(std::vector<std::string>(
         1, ffsFile(0x22, EFI_FV_FILETYPE_FREEFORM, ffsSection(EFI_SECTION_RAW, std::string(64, 'x')))));
     const std::string bios =
@@ -1107,8 +1107,6 @@ TEST_CASE("A find inside an image parsed from a raw file leaves the fixed flags 
     const UModelIndex rawFile = firstItem(model, Types::File);
     const UModelIndex found = model.index(model.rowCount(rawFile) - 1, 0, rawFile);
     REQUIRE(model.type(found) == Types::Image);
-    CHECK(model.fixed(found));
-    CHECK_FALSE(model.fixed(rawFile));
     CHECK(countItems(model, Types::Volume) == 3);
 }
 
@@ -1891,38 +1889,6 @@ TEST_CASE("A Boot Guard manifest stays with its file outside a volume, which the
     }
 }
 
-// The brute-force search only adds items below leaves, so the items of the normal parse keep their rows
-static bool sameFixedFlags(const TreeModel & normalModel, const UModelIndex & normalIndex,
-                           const TreeModel & bfModel, const UModelIndex & bfIndex)
-{
-    if (normalIndex.isValid() && normalModel.fixed(normalIndex) != bfModel.fixed(bfIndex))
-        return false;
-    for (int i = 0; i < normalModel.rowCount(normalIndex); i++)
-        if (!sameFixedFlags(normalModel, normalModel.index(i, 0, normalIndex), bfModel,
-                            bfModel.index(i, 0, bfIndex)))
-            return false;
-    return true;
-}
-
-TEST_CASE("The brute-force search leaves the fixed flags of the normal items alone")
-{
-    // The padding before the find is fixed, which would fix the section and everything above it
-    const std::string inner = ffsVolume(std::vector<std::string>(
-        1, ffsFile(0x22, EFI_FV_FILETYPE_FREEFORM, ffsSection(EFI_SECTION_RAW, std::string(64, 'x')))));
-    const UByteArray image = toBytes(ffsVolume(std::vector<std::string>(
-        1, ffsFile(0x11, EFI_FV_FILETYPE_FREEFORM, ffsSection(0x30, std::string(16, 'j') + inner)))));
-
-    TreeModel normalModel;
-    FfsParser normal(&normalModel);
-    REQUIRE(normal.parse(image) == U_SUCCESS);
-    TreeModel bfModel;
-    FfsParser bf(&bfModel);
-    bf.setBruteForce(true);
-    REQUIRE(bf.parse(image) == U_SUCCESS);
-    REQUIRE(countItems(bfModel, Types::Volume) == 2);
-    CHECK(sameFixedFlags(normalModel, UModelIndex(), bfModel, UModelIndex()));
-}
-
 TEST_CASE("The brute-force search skips a volume header whose checksum is wrong")
 {
     // Drivers carry volume header templates they fill in at run time, with a checksum that doesn't match
@@ -2103,7 +2069,7 @@ TEST_CASE("The report tells in words what hashes and signatures cover of each it
         TreeModel model;
         const UModelIndex image =
             model.addItem(0, Types::Image, Subtypes::UefiImage, UString("UEFI image"), UString(), UString(),
-                          UByteArray(), toBytes("123456789"), UByteArray(), Fixed);
+                          UByteArray(), toBytes("123456789"), UByteArray());
         model.setCoverage(image, cases[i].coverage, cases[i].result, cases[i].kind);
         const std::vector<UString> report = FfsReport(&model).generate();
         REQUIRE(report.size() == 2);

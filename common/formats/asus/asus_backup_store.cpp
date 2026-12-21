@@ -35,7 +35,6 @@ USTATUS parseAsusBackupStore(ParserContext & context, const UByteArray & data, c
                              const UModelIndex & parent)
 {
     context.model->addItem(localOffset, Types::AsusBackupStore, 0, UString("ASUS backup store"), UString(),
-                           UString(), UByteArray(), data, UByteArray(), fixedStateInRawArea(context.model, parent),
-                           parent);
+                           UString(), UByteArray(), data, UByteArray(), parent);
     return U_SUCCESS;
 }

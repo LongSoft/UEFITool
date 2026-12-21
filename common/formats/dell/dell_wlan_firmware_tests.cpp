@@ -139,9 +139,6 @@ TEST_CASE("Dell's WLAN firmware moves with its section, also in compressed data"
         const UModelIndex file = model.index(i, 0, volume);
         const UModelIndex index = firstItem(model, Types::DellWlanFirmware, file);
         REQUIRE(model.rowCount(index) == 1);
-        CHECK_FALSE(model.fixed(file));
-        CHECK_FALSE(model.fixed(index));
-        CHECK_FALSE(model.fixed(model.index(0, 0, index)));
     }
 }
 

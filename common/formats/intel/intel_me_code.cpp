@@ -272,7 +272,7 @@ void parseMeCodePartition(ParserContext & context, const UByteArray & partition,
         info.text("Image hash", UString(meModuleHash(entry).toHex().constData()));
         const UModelIndex entryIndex = context.model->addItem(
             offset, Types::MeManifestEntry, Subtypes::ModuleMeManifestEntry, meModuleName(entry), UString(),
-            info.lines(), UByteArray(), partition.mid(offset, entrySize), UByteArray(), Fixed, manifest);
+            info.lines(), UByteArray(), partition.mid(offset, entrySize), UByteArray(), manifest);
         offset += entrySize;
 
         // Partitions of one name come once for each language or chip, and the name of their one module tells
@@ -334,7 +334,7 @@ void parseMeCodePartition(ParserContext & context, const UByteArray & partition,
         if (part.subtype == Subtypes::HuffmanDataMeModule) {
             context.model->addItem((UINT32)part.offset, Types::MeModule, part.subtype, name, UString(),
                                    UString("Compression algorithm: Huffman"), UByteArray(), data, UByteArray(),
-                                   Fixed, index);
+                                   index);
             continue;
         }
         ME_CHUNK_TABLE_HEADER table = { };
@@ -347,7 +347,7 @@ void parseMeCodePartition(ParserContext & context, const UByteArray & partition,
         info.size("Data size", table.DataSize);
         info.text("Chipset", uFromLatin1(reinterpret_cast<const char*>(table.Chipset), sizeof(table.Chipset)));
         context.model->addItem((UINT32)part.offset, Types::MeModule, part.subtype, name, UString(), info.lines(),
-                               data.left(sizeof(table)), data.mid(sizeof(table)), UByteArray(), Fixed, index);
+                               data.left(sizeof(table)), data.mid(sizeof(table)), UByteArray(), index);
     }
     if (end < (UINT64)partition.size())
         addPadding(context.model, (UINT32)end, partition.mid((int)end), index);
@@ -422,7 +422,7 @@ static bool parseMeManifestExtensions(ParserContext & context, const UByteArray 
             visibleAsciiOrHex(reinterpret_cast<const UINT8*>(&header.Signature), sizeof(header.Signature));
         const UModelIndex extension = context.model->addItem(
             offset, Types::MeManifestEntry, Subtypes::ExtensionMeManifestEntry, name, UString(), info,
-            UByteArray(), partition.mid(offset, size), UByteArray(), Fixed, manifest);
+            UByteArray(), partition.mid(offset, size), UByteArray(), manifest);
         // The manifest is the first item of the partition, and the code follows it
         if (isCodeHash)
             recordMeHash(context, extension, IntegrityMechanisms::MePartitionHash,
@@ -443,7 +443,7 @@ static bool addMeModule(ParserContext & context, const UByteArray & module, cons
     info.text("Compression algorithm", meCompressionToUString(entry.Flags));
     const UModelIndex index =
         context.model->addItem((UINT32)part.offset, Types::MeModule, Subtypes::CodeMeModule, meModuleName(entry),
-                               UString(), info.lines(), UByteArray(), module, UByteArray(), Fixed, parent);
+                               UString(), info.lines(), UByteArray(), module, UByteArray(), parent);
     const UINT32 base = context.model->base(index);
     const UINT32 size = (UINT32)module.size();
     if (isUniformByte(module, ERASED_BYTE)) {
@@ -627,7 +627,7 @@ USTATUS parseMeUpdateImage(ParserContext & context, const UByteArray & image, co
     }
     index = context.model->addItem(localOffset, Types::Image, Subtypes::MeUpdateImage, UString("ME update image"),
                                    UString(), UString("Version: ") + version, UByteArray(), image, UByteArray(),
-                                   Fixed, parent);
+                                   parent);
 
     UINT32 end = 0;
     for (size_t i = 0; i < partitions.size(); i++) {
@@ -656,7 +656,7 @@ USTATUS parseMeUpdateImage(ParserContext & context, const UByteArray & image, co
         }
         const UModelIndex partitionIndex =
             context.model->addItem(partition.offset, Types::MePartition, partition.subtype, partitionName,
-                                   UString(), info.lines(), UByteArray(), body, UByteArray(), Fixed, index);
+                                   UString(), info.lines(), UByteArray(), body, UByteArray(), index);
         // The update partition comes first, so the item of the entry with the hash is in the tree already
         if (partition.entryOffset != 0 && partition.codeSize == 0 && context.model->inImage(index)) {
             const UINT32 entryBase = context.model->base(index) + (UINT32)partition.entryOffset;

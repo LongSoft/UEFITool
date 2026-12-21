@@ -133,7 +133,6 @@ TEST_CASE("A FASR manifest in a raw area is an item, whether or not a FIT lists 
     CHECK(ownProtections(model, item)
           == str(usprintf("other signature not verified 0h+%Xh own %Xh+Ch\n", signatureOffset, signatureOffset)));
     CHECK(model.coverage(item) == ItemCoverage::Full);
-    CHECK_FALSE(model.fixed(item.parent()));
     CHECK(ParserInvariants(&model).verify(image).empty());
 }
 

@@ -75,7 +75,6 @@ TEST_CASE("A public key and a marker in an NVRAM volume are items, with the byte
     CHECK(model.name(keyItem) == UString("SLIC pubkey"));
     CHECK(itemSubtypeToUString(Types::SlicData, Subtypes::PubkeySlicData) == UString("Public key"));
     CHECK((model.header(keyItem) == toBytes(key)));
-    CHECK(model.fixed(keyItem));
     CHECK(str(model.info(keyItem))
               .find("\nType: 0h\nKey type: 06h\nVersion: 02h\nAlgorithm: 00002400h\n"
                     "Magic: RSA1\nBit length: 00000400h\nExponent: 00010001h")
@@ -90,7 +89,6 @@ TEST_CASE("A public key and a marker in an NVRAM volume are items, with the byte
     CHECK(model.name(markerItem) == UString("SLIC marker"));
     CHECK(itemSubtypeToUString(Types::SlicData, Subtypes::MarkerSlicData) == UString("Marker"));
     CHECK((model.header(markerItem) == toBytes(marker)));
-    CHECK(model.fixed(markerItem));
     CHECK(str(model.info(markerItem))
               .find("\nType: 1h\nVersion: 00020000h\nOEM ID: VENDOR\nOEM table ID: BOARD   \n"
                     "Windows flag: WINDOWS \nSLIC version: 00020001h")
@@ -218,8 +216,6 @@ static std::string slicFilesInfo(const std::string & key, const std::string & ma
     CHECK(model.subtype(keyItem) == Subtypes::PubkeySlicData);
     CHECK(model.subtype(markerItem) == Subtypes::MarkerSlicData);
     // Nothing ties the files to their places, nor the items in them
-    CHECK_FALSE(model.fixed(markerItem));
-    CHECK_FALSE(model.fixed(model.index(1, 0, volume)));
     return str(model.info(keyItem))
         + "\n"
         + str(model.info(markerItem))

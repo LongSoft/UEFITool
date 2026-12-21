@@ -96,7 +96,6 @@ TEST_CASE("A Platform Boot Policy in a raw area is an item, whether or not a FIT
     CHECK(str(model.info(item))
               .find("\nTotal size: ECh (236)\nElement: BTGC, data size 3Ch\nElement: NACC, data size 8Ch")
           != std::string::npos);
-    CHECK_FALSE(model.fixed(item.parent()));
     CHECK(parser.getSecurityInfo().isEmpty());
     CHECK(ParserInvariants(&model).verify(image).empty());
 }
@@ -141,7 +140,6 @@ TEST_CASE("The key hash of a Platform Boot Policy is compared with the key of th
     const UModelIndex policy = fitTarget(model, 1);
     CHECK(model.type(policy) == Types::PlatformBootPolicy);
     CHECK((str(model.info(policy)) + "\n").find("\nKey hash: valid\n") != std::string::npos);
-    CHECK(model.fixed(policy.parent()));
     CHECK(ParserInvariants(&model).verify(image).empty());
 
     const UByteArray other = policyImage(platformBootPolicy(btgcElement(std::string(SHA384_HASH_SIZE, 'Z'))));

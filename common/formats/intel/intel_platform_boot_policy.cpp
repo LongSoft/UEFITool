@@ -123,8 +123,7 @@ USTATUS parseIntelPlatformBootPolicy(ParserContext & context, const UByteArray &
         info.text("Element", elementText(policy.elements[i]));
     const int headerSize = (int)sizeof(INTEL_PLATFORM_BOOT_POLICY_HEADER);
     context.model->addItem(localOffset, Types::PlatformBootPolicy, 0, UString("Platform boot policy"), UString(),
-                           info.lines(), data.left(headerSize), data.mid(headerSize), UByteArray(),
-                           fixedStateInRawArea(context.model, parent), parent);
+                           info.lines(), data.left(headerSize), data.mid(headerSize), UByteArray(), parent);
     return U_SUCCESS;
 }
 

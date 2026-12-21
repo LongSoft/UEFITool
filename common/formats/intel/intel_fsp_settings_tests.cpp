@@ -79,7 +79,6 @@ TEST_CASE("FSP-M settings show their header and the stack of their architecture 
     CHECK(str(itemSubtypeToUString(Types::FspSettings, model.subtype(item))) == "FSP-M");
     CHECK(model.headerSize(item) == 0x40);
     CHECK(model.bodySize(item) == platformPart().size());
-    CHECK_FALSE(model.fixed(item));
     CHECK(holds(str(model.info(item)),
                 "\nSignature: ADLUPD_M\nHeader revision: 2\nArchitecture revision: 1\n"
                 "Stack base: FEF17F00h\nStack size: 28000h (163840)"));

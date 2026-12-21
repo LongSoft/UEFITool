@@ -133,7 +133,6 @@ Read this before writing parser code. `AGENTS.md` has the rules themselves.
   PKCS#7 signature of the EDK2 test key (`pkcs7SignatureHolding`), bytes from a string (`toBytes`), and questions
   to the result (`firstItem`, `childrenOf`, `hasMessage`, `messageLevel`, `pinsOf`).
 - Protected ranges are only checked in the second pass, which needs the reset vector of `topVolume`.
-- Raw areas of an image are fixed, so an item in one tests the fixed case only. Test the movable one as well.
 - An info text starts with the base, offset and size lines, so look for a label as `"\nLabel: "`.
 - **Messages of the shape:** a test image draws the messages its shape brings, such as a volume under 1000h, a
   store in a bare raw area or a BIOS region without a volume. Count the one message the test is about, and look
@@ -166,7 +165,6 @@ Read this before writing parser code. `AGENTS.md` has the rules themselves.
 - A lookup of an ancestor, or of its records, for every item costs as much as a copy for every item.
 - A hit with a count in it, such as a signature with a number of entries, is bounded twice: hits and entries.
 - Checks that hash data named by a table go through `takeHashingBudget`.
-- `setFixed(true)` goes up to the root. Code that undoes it starts at the item and goes up, too.
 - A `std::map` with an index as its key is for looking up only. Its order differs between builds, so never print
   it.
 - An info that ends in a line break gets more lines with `TreeModel::addInfoLine`.

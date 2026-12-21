@@ -84,7 +84,6 @@ TEST_CASE("A store has its variables and the zeros behind them as items")
         CHECK(str(model.name(index)) == name);
         CHECK((model.header(index) + model.body(index) == toBytes(store)));
         CHECK(model.headerSize(index) == sizeof(APPLE_SYSF_STORE_HEADER));
-        CHECK(model.fixed(index));
         CHECK(str(model.info(index)).find("\nUnknown: 01h\nUnknown1: 00000058h\nCRC32: ") != std::string::npos);
         CHECK(str(model.info(index)).find("h, valid") != std::string::npos);
 
@@ -109,7 +108,6 @@ TEST_CASE("A store has its variables and the zeros behind them as items")
             CHECK(str(model.name(entry)) == expected[row].name);
             CHECK(model.headerSize(entry) == expected[row].headerSize);
             CHECK(model.bodySize(entry) == expected[row].bodySize);
-            CHECK(model.fixed(entry));
         }
         CHECK(model.type(model.index(4, 0, index)) == Types::FreeSpace);
         CHECK(ParserInvariants(&model).verify(image).empty());

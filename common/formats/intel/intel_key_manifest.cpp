@@ -121,7 +121,7 @@ USTATUS parseIntelKeyManifest(ParserContext & context, const UByteArray & data, 
     TreeModel* model = context.model;
     model->addItem(localOffset, Types::BootGuardKeyManifest, 0, UString("Boot Guard key manifest"), UString(),
                    info.lines(), data.left((int)manifest.headerSize), data.mid((int)manifest.headerSize),
-                   UByteArray(), fixedStateInRawArea(model, parent), parent);
+                   UByteArray(), parent);
     return U_SUCCESS;
 }
 

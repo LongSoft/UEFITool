@@ -109,7 +109,7 @@ static void addSplitItemRest(ParserContext & context, const UModelIndex & index,
     const UModelIndex restIndex = model->addItem(
         model->headerSize(secondPart), Types::CpdPartition, Subtypes::CodeCpdPartition, model->name(index),
         UString(), info.toString() + usprintf("The whole contents are shown at base %Xh", itemBase), UByteArray(),
-        whole.mid((int)firstSize), UByteArray(), Fixed, secondPart);
+        whole.mid((int)firstSize), UByteArray(), secondPart);
     SPLIT_ITEM_REST_RECORD restRecord = { };
     restRecord.itemBase = itemBase;
     model->addRecord(restIndex, restRecord);
@@ -428,7 +428,7 @@ USTATUS parseCpdRegion(ParserContext & context, const UByteArray & region, const
     storeInfo.number("Entry version", cpdHeader.EntryVersion);
     addCpdChecksum(storeInfo, region.left(ptSize), cpdHeader.HeaderVersion);
     index = model->addItem(localOffset, Types::CpdStore, 0, name, UString(), storeInfo.lines(), header, body,
-                           UByteArray(), Fixed, parent);
+                           UByteArray(), parent);
 
     // Add partition table entries
     std::vector<CPD_PARTITION_INFO> partitions;
@@ -442,7 +442,7 @@ USTATUS parseCpdRegion(ParserContext & context, const UByteArray & region, const
         entryInfo.hex("Entry length", cpdEntry.Length);
         entryInfo.yesNo("Huffman compressed", cpdEntry.Offset.HuffmanCompressed);
         UModelIndex entryIndex = model->addItem(offset, Types::CpdEntry, 0, name, UString(), entryInfo.lines(),
-                                                UByteArray(), entry, UByteArray(), Fixed, index);
+                                                UByteArray(), entry, UByteArray(), index);
 
         // Adjust offset
         offset += sizeof(CPD_ENTRY);
@@ -702,9 +702,9 @@ USTATUS parseCpdRegion(ParserContext & context, const UByteArray & region, const
             }
             else {
                 // A manifest that can't be parsed still needs its bytes in the tree
-                const UModelIndex partitionIndex = model->addItem(
-                    partOffset, Types::CpdPartition, Subtypes::ManifestCpdPartition, name, UString(), info.lines(),
-                    UByteArray(), partition, UByteArray(), Fixed, partParent);
+                const UModelIndex partitionIndex =
+                    model->addItem(partOffset, Types::CpdPartition, Subtypes::ManifestCpdPartition, name,
+                                   UString(), info.lines(), UByteArray(), partition, UByteArray(), partParent);
                 context.msgError(
                     CpdMessages::ManifestUnreadable,
                     UString("CPD manifest partition is compressed or has an invalid header, not parsed"),
@@ -719,7 +719,7 @@ USTATUS parseCpdRegion(ParserContext & context, const UByteArray & region, const
             info.text("Metadata hash", UString(hash.toHex().constData()));
             const UModelIndex partitionIndex =
                 model->addItem(partOffset, Types::CpdPartition, Subtypes::MetadataCpdPartition, name, UString(),
-                               info.lines(), UByteArray(), partition, UByteArray(), Fixed, partParent);
+                               info.lines(), UByteArray(), partition, UByteArray(), partParent);
             parseCpdExtensionsArea(context, partitionIndex, 0);
             item.index = partitionIndex;
         }
@@ -739,7 +739,7 @@ USTATUS parseCpdRegion(ParserContext & context, const UByteArray & region, const
             const UByteArray body = isCut ? partition.left(firstPartSize - start) : partition;
             const UModelIndex codeIndex =
                 model->addItem(partOffset, Types::CpdPartition, Subtypes::CodeCpdPartition, name, UString(),
-                               info.lines(), UByteArray(), body, UByteArray(), Fixed, partParent);
+                               info.lines(), UByteArray(), body, UByteArray(), partParent);
             if (isCut)
                 addSplitItemRest(context, codeIndex, partition, secondPart);
             if (!leakedKey.isEmpty()) {
@@ -836,7 +836,7 @@ USTATUS parseCpdFile(ParserContext & context, const UByteArray & file, const UIN
     // The partition is named as its CPD, and the CPD's items go into it, as in a partition of a table
     const UString name = visibleAsciiOrHex(cpdHeader.ShortName, sizeof(cpdHeader.ShortName));
     index = model->addItem(localOffset, Types::MePartition, Subtypes::CodeFptPartition, name, UString(), UString(),
-                           UByteArray(), file, UByteArray(), Fixed, parent);
+                           UByteArray(), file, UByteArray(), parent);
     UModelIndex cpdIndex;
     return parseCpdRegion(context, file, 0, index, cpdIndex);
 }

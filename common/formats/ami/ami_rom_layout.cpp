@@ -88,11 +88,10 @@ USTATUS parseAmiRomLayout(ParserContext & context, const UByteArray & data, cons
     info.number("Version", header.Version);
     info.size("Entry size", header.EntrySize);
     info.number("Entry count", header.EntryCount);
-    const ItemFixedState fixed = fixedStateInRawArea(model, parent);
     UINT32 offset = sizeof(header);
     const UModelIndex index =
         model->addItem(localOffset, Types::AmiRomLayout, 0, UString("AMI ROM layout"), UString(), info.toString(),
-                       data.left(offset), data.mid(offset), UByteArray(), fixed, parent);
+                       data.left(offset), data.mid(offset), UByteArray(), parent);
     for (size_t i = 0; i < areas.size(); i++) {
         const AMI_ROM_LAYOUT_ENTRY & area = areas[i];
         ItemInfo areaInfo;
@@ -100,7 +99,7 @@ USTATUS parseAmiRomLayout(ParserContext & context, const UByteArray & data, cons
         addAmiRomAreaFields(area.Area, areaInfo);
         model->addItem(offset, Types::AmiRomLayoutEntry, amiRomAreaSubtype(area.Area.Type), areaName(area),
                        UString(), areaInfo.toString(), data.mid(offset, sizeof(area)), UByteArray(), UByteArray(),
-                       fixed, index);
+                       index);
         offset += sizeof(area);
     }
     return U_SUCCESS;
@@ -135,14 +134,14 @@ USTATUS parseAmiOlderRomLayout(ParserContext & context, const UModelIndex & inde
     const UINT32 offset = model->headerSize(index);
     const UModelIndex layoutIndex =
         model->addItem(offset, Types::AmiRomLayout, 0, UString("AMI ROM layout"), UString(), info.lines(),
-                       UByteArray(), data.left(areasSize), data.mid(areasSize, areaSize), Movable, index);
+                       UByteArray(), data.left(areasSize), data.mid(areasSize, areaSize), index);
     for (size_t i = 0; i < areas.size(); i++) {
         const UINT32 areaOffset = (UINT32)i * areaSize;
         ItemInfo areaInfo;
         addAmiRomAreaFields(areas[i], areaInfo);
         model->addItem(areaOffset, Types::AmiRomLayoutEntry, amiRomAreaSubtype(areas[i].Type),
                        UString("Unnamed area"), UString(), areaInfo.lines(), data.mid(areaOffset, areaSize),
-                       UByteArray(), UByteArray(), Movable, layoutIndex);
+                       UByteArray(), UByteArray(), layoutIndex);
     }
     // The free space after the table moves with it: a padding of the raw area would fix the section, which can be
     // in compressed data
@@ -150,7 +149,7 @@ USTATUS parseAmiOlderRomLayout(ParserContext & context, const UModelIndex & inde
     if ((UINT32)data.size() > layoutSize) {
         const UByteArray rest = data.mid(layoutSize);
         model->addItem(offset + layoutSize, Types::Padding, getPaddingType(rest), UString("Padding"), UString(),
-                       UString(), UByteArray(), rest, UByteArray(), Movable, index);
+                       UString(), UByteArray(), rest, UByteArray(), index);
     }
     return U_SUCCESS;
 }

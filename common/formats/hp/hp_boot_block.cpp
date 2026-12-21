@@ -111,8 +111,7 @@ USTATUS parseHpBootBlock(ParserContext & context, const UByteArray & data, const
     }
     const UModelIndex index =
         context.model->addItem(localOffset, Types::HpBootBlock, subtype, UString(name), UString(), info.toString(),
-                               data.left(sizeof(header)), data.mid(sizeof(header)), UByteArray(),
-                               fixedStateInRawArea(context.model, parent), parent);
+                               data.left(sizeof(header)), data.mid(sizeof(header)), UByteArray(), parent);
     if (isLzmaStream(reader, sizeof(header), HP_BOOT_BLOCK_MAX_UNPACKED))
         parsePackedVolumes(context, data, index);
     else

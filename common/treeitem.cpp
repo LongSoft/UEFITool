@@ -27,7 +27,7 @@ typedef struct ITEM_RECORD_HEADER_ {
 
 TreeItem::TreeItem(const UINT32 offset, const UINT8 type, const UINT8 subtype, const UString & name,
                    const UString & text, const UString & info, const UByteArray & header, const UByteArray & body,
-                   const UByteArray & tail, const bool fixed, const bool compressed, TreeItem* parent)
+                   const UByteArray & tail, const bool compressed, TreeItem* parent)
     : itemOffset(offset),
       itemAction(Actions::NoAction),
       itemType(type),
@@ -41,7 +41,6 @@ TreeItem::TreeItem(const UINT32 offset, const UINT8 type, const UINT8 subtype, c
       itemHeader(header),
       itemBody(body),
       itemTail(tail),
-      itemFixed(fixed),
       itemCompressed(compressed),
       itemRecordCount(0),
       parentItem(parent),

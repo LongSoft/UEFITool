@@ -61,9 +61,9 @@ Each of these was forgotten once, and showed only in a check of many minutes or 
 - **The size function** is asked at every hit. It reads headers and bounded sizes only, at the offset it is
   given, and asks `isBodyOfRawFile` where the whole body of a raw file could be meant. Time it on an image full of
   hits.
-- **Fixed or movable:** paddings a format adds inside a section body or unpacked data take
-  `fixedStateInRawArea`, as `addPadding` makes a fixed item and fixed climbs to the root. Test it with
-  `CHECK_FALSE(model.fixed(item))`.
+- **What has to stay in its place** gets a pin where the parser learns it: data that firmware finds by its address,
+  writes to at run time, or that the parser can't explain. Data found by a GUID needs none. Test it with
+  `pinCount`.
 - **A format found by its GUID** still compares two of its fields with each other. The GUID alone can stand in
   front of other data.
 - **The fuzzers' dictionary:** its signature goes into `tests/fuzz/*.dict` in the same commit. `uefitool_seeds`

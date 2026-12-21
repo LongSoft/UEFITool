@@ -144,6 +144,6 @@ USTATUS parseIntelFspSettings(ParserContext & context, const UByteArray & data, 
 
     context.model->addItem(localOffset, Types::FspSettings, settings.subtype, UString("FSP settings"), signature,
                            info.lines(), data.left(settings.headerSize), data.mid(settings.headerSize),
-                           UByteArray(), fixedStateInRawArea(context.model, parent), parent);
+                           UByteArray(), parent);
     return U_SUCCESS;
 }

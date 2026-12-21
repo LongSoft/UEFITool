@@ -84,8 +84,7 @@ static void addRecords(ParserContext & context, const UByteArray & decoded, cons
         info.size("Data size", dataSize);
         info.add(recordData(data));
         context.model->addItem(headerSize + offset, Types::LenvEntry, 0, guidToUString(record.Guid), UString(),
-                               info.toString(), decoded.mid(offset, sizeof(record)), data, UByteArray(), Fixed,
-                               index);
+                               info.toString(), decoded.mid(offset, sizeof(record)), data, UByteArray(), index);
         offset = (UINT32)dataOffset + dataSize;
         count++;
     }
@@ -102,7 +101,7 @@ static void addRecords(ParserContext & context, const UByteArray & decoded, cons
         return;
     }
     context.model->addItem(headerSize + offset, Types::FreeSpace, 0, UString("Free space"), UString(), UString(),
-                           UByteArray(), rest, UByteArray(), Fixed, index);
+                           UByteArray(), rest, UByteArray(), index);
 }
 
 // The records are XORed with the key in the header. The decoded ones are the uncompressed data of the copy, so
@@ -134,10 +133,10 @@ USTATUS parseLenovoLenvStore(ParserContext & context, const UByteArray & data, c
         info.checksum("Checksum", header.Checksum, checksum, 4);
     const UModelIndex index =
         model->addItem(localOffset, Types::LenvStore, 0, UString("LENV store"), UString(), info.toString(),
-                       data.left(sizeof(header)), body, UByteArray(), Fixed, parent);
+                       data.left(sizeof(header)), body, UByteArray(), parent);
     if (isEmpty) {
         model->addItem(sizeof(header), Types::FreeSpace, 0, UString("Free space"), UString(), UString(),
-                       UByteArray(), body, UByteArray(), Fixed, index);
+                       UByteArray(), body, UByteArray(), index);
         return U_SUCCESS;
     }
     if (checksum != header.Checksum)

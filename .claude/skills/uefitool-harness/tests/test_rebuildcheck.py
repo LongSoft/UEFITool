@@ -8,7 +8,7 @@ sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), '..'
 import rebuildcheck  # noqa: E402
 
 ITEM = '''[%s] %s | item
-  offset=0h base=%s fixed=0 compressed=0
+  offset=0h base=%s compressed=0
   header=%s:1C4DBA8E body=C4h:CE24E532 tail=0%s
 %s%s'''
 BUILT = 'build=0 (Success)'

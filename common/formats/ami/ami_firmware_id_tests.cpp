@@ -136,7 +136,6 @@ TEST_CASE("A firmware ID is named by its tag, and what is around it stays data")
     CHECK(str(model.text(index)) == "BOARD012");
     CHECK((model.header(index) == toBytes(id)));
     CHECK(model.offset(index) == sizeof(EFI_COMMON_SECTION_HEADER) + 16);
-    CHECK_FALSE(model.fixed(index));
     CHECK(model.rowCount(model.parent(index)) == 3);
     CHECK(ParserInvariants(&model).verify(image).empty());
 }

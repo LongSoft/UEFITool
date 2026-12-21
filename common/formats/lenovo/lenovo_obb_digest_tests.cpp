@@ -169,12 +169,12 @@ TEST_CASE("An OBB digest isn't verified when there is too much to hash")
     ParserContext context(&model);
     const UString empty;
     const UModelIndex image = model.addItem(0, Types::Image, 0, UString("image"), empty, empty, UByteArray(),
-                                            UByteArray(0x200, 'a'), UByteArray(), Fixed);
+                                            UByteArray(0x200, 'a'), UByteArray());
     (void)model.addItem(0, Types::Volume, 0, UString("volume"), empty, empty, UByteArray(), UByteArray(0x100, 'a'),
-                        UByteArray(), Fixed, image);
+                        UByteArray(), image);
     const UModelIndex section =
         model.addItem(0x100, Types::Section, 0, UString("section"), empty, empty, UByteArray(),
-                      toBytes(digestOf(std::string(0x100, 'a'))), UByteArray(), Fixed, image);
+                      toBytes(digestOf(std::string(0x100, 'a'))), UByteArray(), image);
     context.verifyLater(ItemLists::LenovoObbDigests, section);
     context.hashingBudget = 0xFF;
     verifyLenovoObbDigests(context);

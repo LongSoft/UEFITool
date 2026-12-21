@@ -219,7 +219,7 @@ USTATUS parseSections(ParserContext & context, const UByteArray & sections, cons
         if (!fits) {
             const UModelIndex dataIndex = model->addItem(
                 fileHeaderSize + sectionOffset, Types::Padding, Subtypes::DataPadding, UString("Non-UEFI data"),
-                UString(), UString(), UByteArray(), sections.mid(sectionOffset), UByteArray(), Fixed, index);
+                UString(), UString(), UByteArray(), sections.mid(sectionOffset), UByteArray(), index);
             context.msgWarning(SectionMessages::NonUefiData, UString("Non-UEFI data found in sections area"),
                                dataIndex);
             break;
@@ -240,7 +240,7 @@ USTATUS parseSections(ParserContext & context, const UByteArray & sections, cons
                 sectionIndex =
                     model->addItem(fileHeaderSize + sectionOffset, Types::Padding, Subtypes::DataPadding,
                                    UString("Non-UEFI data"), UString(), UString(), UByteArray(),
-                                   sections.mid(sectionOffset, sectionSize), UByteArray(), Fixed, index);
+                                   sections.mid(sectionOffset, sectionSize), UByteArray(), index);
             }
         }
 
@@ -339,9 +339,8 @@ USTATUS parseCommonSectionHeader(ParserContext & context, const UByteArray & sec
     const UINT8 type = start.header.Type;
     ItemInfo info;
     info.hex("Type", type, 2);
-    index =
-        context.model->addItem(localOffset, Types::Section, type, sectionName(type), UString(), info.lines(),
-                               section.left(headerSize), section.mid(headerSize), UByteArray(), Movable, parent);
+    index = context.model->addItem(localOffset, Types::Section, type, sectionName(type), UString(), info.lines(),
+                                   section.left(headerSize), section.mid(headerSize), UByteArray(), parent);
     return U_SUCCESS;
 }
 
@@ -381,7 +380,7 @@ USTATUS parseCompressedSectionHeader(ParserContext & context, const UByteArray &
     info.size("Decompressed size", compressedSectionHeader.UncompressedLength);
     index = model->addItem(localOffset, Types::Section, type, sectionName(type), UString(), info.lines(),
                            section.left(headerSize), section.mid(headerSize, (int)(sectionEnd - headerSize)),
-                           section.mid((int)sectionEnd), Movable, parent);
+                           section.mid((int)sectionEnd), parent);
 
     COMPRESSED_SECTION_RECORD sectionRecord = { };
     sectionRecord.compressionType = compressedSectionHeader.CompressionType;
@@ -688,8 +687,7 @@ USTATUS parseGuidedSectionHeader(ParserContext & context, const UByteArray & sec
     if (!facts.leakedKey.isEmpty())
         text += leakedKeyInfo("Signing key is leaked", facts.leakedKey);
     index = model->addItem(localOffset, Types::Section, start.header.Type, guidToUString(guid), UString(), text,
-                           section.left(facts.dataOffset), section.mid(facts.dataOffset), UByteArray(), Movable,
-                           parent);
+                           section.left(facts.dataOffset), section.mid(facts.dataOffset), UByteArray(), parent);
 
     GUIDED_SECTION_RECORD sectionRecord = { };
     sectionRecord.guid = guid;
@@ -729,7 +727,7 @@ USTATUS parseFreeformGuidedSectionHeader(ParserContext & context, const UByteArr
     info.hex("Type", type, 2);
     info.text("Subtype GUID", guidToUString(guid, false));
     index = model->addItem(localOffset, Types::Section, type, guidToUString(guid), UString(), info.lines(),
-                           section.left(headerSize), section.mid(headerSize), UByteArray(), Movable, parent);
+                           section.left(headerSize), section.mid(headerSize), UByteArray(), parent);
 
     FREEFORM_GUIDED_SECTION_RECORD sectionRecord = { };
     sectionRecord.guid = guid;
@@ -755,9 +753,8 @@ USTATUS parseVersionSectionHeader(ParserContext & context, const UByteArray & se
     ItemInfo info;
     info.hex("Type", type, 2);
     info.number("Build number", versionHeader.BuildNumber);
-    index =
-        context.model->addItem(localOffset, Types::Section, type, sectionName(type), UString(), info.lines(),
-                               section.left(headerSize), section.mid(headerSize), UByteArray(), Movable, parent);
+    index = context.model->addItem(localOffset, Types::Section, type, sectionName(type), UString(), info.lines(),
+                                   section.left(headerSize), section.mid(headerSize), UByteArray(), parent);
     return U_SUCCESS;
 }
 
@@ -779,9 +776,8 @@ USTATUS parsePostcodeSectionHeader(ParserContext & context, const UByteArray & s
     ItemInfo info;
     info.hex("Type", type, 2);
     info.hex("Postcode", postcodeHeader.Postcode);
-    index =
-        context.model->addItem(localOffset, Types::Section, type, sectionName(type), UString(), info.lines(),
-                               section.left(headerSize), section.mid(headerSize), UByteArray(), Movable, parent);
+    index = context.model->addItem(localOffset, Types::Section, type, sectionName(type), UString(), info.lines(),
+                                   section.left(headerSize), section.mid(headerSize), UByteArray(), parent);
     return U_SUCCESS;
 }
 

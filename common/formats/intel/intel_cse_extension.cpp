@@ -932,7 +932,7 @@ static USTATUS parseCpdExtensionEntries(ParserContext & context, const UModelInd
             break;
         }
         model->addItem(headerSize + offset, Types::CpdExtensionEntry, 0, name, UString(), info.lines(),
-                       UByteArray(), body.mid(offset, entrySize), UByteArray(), Fixed, index);
+                       UByteArray(), body.mid(offset, entrySize), UByteArray(), index);
         offset += entrySize;
     }
 
@@ -988,7 +988,7 @@ USTATUS parseCpdExtensionsArea(ParserContext & context, const UModelIndex & inde
         cpdExtensionInfo(extHeader.Type, inMetadata, extension, info, headerSize, warning);
         UModelIndex extIndex =
             model->addItem(offset + localOffset, Types::CpdExtension, 0, name, UString(), info.lines(),
-                           extension.left(headerSize), extension.mid(headerSize), UByteArray(), Fixed, index);
+                           extension.left(headerSize), extension.mid(headerSize), UByteArray(), index);
         if (headerSize > 0) {
             parseCpdExtensionEntries(context, extIndex, extHeader.Type, inMetadata);
         }

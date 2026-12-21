@@ -157,7 +157,6 @@ TEST_CASE("A variable gets its GUID and its name from the entries with its IDs, 
         CHECK(holds(model, store, "\nAttributes: FFFFFFFFh\nReserved: 00000010h\nChecksum: "));
         CHECK(holds(model, store, "h, valid"));
         CHECK(model.headerSize(store) == sizeof(EVSA_STORE_ENTRY));
-        CHECK(model.fixed(store));
         REQUIRE(model.rowCount(store) == 6);
 
         const std::string guid = "22222222-2222-2222-2222-222222222222";

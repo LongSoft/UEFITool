@@ -324,8 +324,7 @@ USTATUS parseFasrManifest(ParserContext & context, const UByteArray & data, cons
     const int headerSize = (int)sizeof(FASR_MANIFEST_HEADER);
     const UModelIndex item =
         context.model->addItem(localOffset, Types::FasrManifest, 0, UString("FASR manifest"), UString(),
-                               info.lines(), data.left(headerSize), data.mid(headerSize), UByteArray(),
-                               fixedStateInRawArea(context.model, parent), parent);
+                               info.lines(), data.left(headerSize), data.mid(headerSize), UByteArray(), parent);
     context.addOwnProtection(item, protection);
     if (isComplete(manifest))
         context.securityInfo += manifestText(context, manifest, computed, item);

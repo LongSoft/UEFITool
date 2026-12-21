@@ -130,7 +130,7 @@ static void addVariable(TreeModel* model, const UByteArray & data, const CmosMap
     info.hex("Unknown 1", fields.Unknown1, 2);
     info.hex("Unknown 2", fields.Unknown2, 2);
     model->addItem(variable.offset, Types::PhoenixCmosVariable, 0, guidToUString(guid), name, info.lines(), header,
-                   UByteArray(), UByteArray(), Movable, parent);
+                   UByteArray(), UByteArray(), parent);
 }
 
 USTATUS parsePhoenixCmosMap(ParserContext & context, const UModelIndex & index)
@@ -143,9 +143,9 @@ USTATUS parsePhoenixCmosMap(ParserContext & context, const UModelIndex & index)
 
     const UINT32 headerSize = map.variables[0].offset;
     const UINT32 offset = model->headerSize(index);
-    const UModelIndex mapIndex = model->addItem(
-        offset, Types::PhoenixCmosMap, 0, UString("Phoenix CMOS map"), UString(), mapInfo(map),
-        data.left(headerSize), data.mid(headerSize, map.size - headerSize), UByteArray(), Movable, index);
+    const UModelIndex mapIndex =
+        model->addItem(offset, Types::PhoenixCmosMap, 0, UString("Phoenix CMOS map"), UString(), mapInfo(map),
+                       data.left(headerSize), data.mid(headerSize, map.size - headerSize), UByteArray(), index);
     for (size_t i = 0; i < map.variables.size(); i++)
         addVariable(model, data, map, map.variables[i], mapIndex);
 

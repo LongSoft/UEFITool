@@ -83,11 +83,10 @@ USTATUS parseCorebootFlashMap(ParserContext & context, const UByteArray & data, 
     info.hex("Flash address", header.BaseAddress, 8);
     info.size("Flash size", header.FlashSize);
     info.number("Area count", areas.size());
-    const ItemFixedState fixed = fixedStateInRawArea(model, parent);
     UINT32 offset = sizeof(header);
     const UModelIndex index =
         model->addItem(localOffset, Types::CorebootFlashMap, 0, UString("Flash map"), mapText, info.toString(),
-                       data.left(offset), data.mid(offset), UByteArray(), fixed, parent);
+                       data.left(offset), data.mid(offset), UByteArray(), parent);
 
     std::vector<const char*> flagNames;
     flagNames.push_back("static");
@@ -103,7 +102,7 @@ USTATUS parseCorebootFlashMap(ParserContext & context, const UByteArray & data, 
         areaInfo.bits("Flags", areas[i].Flags, flagNames, 4);
         const UModelIndex area = model->addItem(
             offset, Types::CorebootFlashMapArea, 0, UString("Flash area"), areaText, areaInfo.toString(),
-            data.mid(offset, sizeof(COREBOOT_FLASH_MAP_AREA)), UByteArray(), UByteArray(), fixed, index);
+            data.mid(offset, sizeof(COREBOOT_FLASH_MAP_AREA)), UByteArray(), UByteArray(), index);
         context.deferFlashOffsetReference(area, offsetof(COREBOOT_FLASH_MAP_AREA, Offset), areas[i].Offset);
         offset += sizeof(COREBOOT_FLASH_MAP_AREA);
     }

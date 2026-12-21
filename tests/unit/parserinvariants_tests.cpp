@@ -35,7 +35,7 @@ static UModelIndex add(TreeModel & model, UINT32 offset, const UByteArray & body
 {
     const UINT8 type = parent.isValid() ? (UINT8)Types::Padding : (UINT8)Types::Image;
     return model.addItem(offset, type, 0, UString("item"), UString(), UString(), UByteArray(), body, UByteArray(),
-                         Fixed, parent);
+                         parent);
 }
 
 // A pad file GUID record of a GUID of 16 copies of one byte

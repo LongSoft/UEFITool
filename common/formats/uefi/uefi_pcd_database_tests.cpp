@@ -230,8 +230,6 @@ TEST_CASE("A PCD database shows the values of the tokens that EDK2 names")
         REQUIRE(database.isValid());
         CHECK(str(model.name(database)) == "PCD database");
         CHECK(str(model.text(database)).empty());
-        CHECK_FALSE(model.fixed(database));
-        CHECK_FALSE(model.fixed(firstItem(model, Types::File)));
         CHECK(model.headerSize(database) == headerSize(versions[i]));
         CHECK(model.headerSize(database) + model.bodySize(database) == bytes.size());
         CHECK(model.rowCount(database) == 0);

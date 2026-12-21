@@ -41,7 +41,7 @@ static UModelIndex addItem(TreeModel & model, const UINT8 type, const UINT32 off
                            const UModelIndex & parent = UModelIndex())
 {
     return model.addItem(offset, type, 0, UString("item"), UString(), UString(), toBytes("HHHH"), toBytes(body),
-                         UByteArray(), Movable, parent);
+                         UByteArray(), parent);
 }
 
 // A file or section as it stands in an image, with the bytes behind it that align the next one
@@ -53,7 +53,7 @@ static UModelIndex addBytes(TreeModel & model, const UINT8 type, const UINT32 of
         headerSize = 24;
     const UModelIndex index =
         model.addItem(offset, type, 0, UString("item"), UString(), UString(), toBytes(bytes.substr(0, headerSize)),
-                      toBytes(bytes.substr(headerSize)), UByteArray(), Movable, parent);
+                      toBytes(bytes.substr(headerSize)), UByteArray(), parent);
     model.setAlignmentBytes(index, toBytes(alignmentBytes));
     return index;
 }
@@ -74,7 +74,7 @@ static UModelIndex addVolume(TreeModel & model, const std::string & body, std::s
 {
     header = ffsVolume(std::vector<std::string>(), FIRST_FILE + body.size()).substr(0, FIRST_FILE);
     const UModelIndex volume = model.addItem(0, Types::Volume, 0, UString("volume"), UString(), UString(),
-                                             toBytes(header), toBytes(body), UByteArray(), Movable);
+                                             toBytes(header), toBytes(body), UByteArray());
     VOLUME_RECORD volumeRecord = { };
     volumeRecord.emptyByte = emptyByte;
     volumeRecord.ffsVersion = ffsVersion;
@@ -87,7 +87,7 @@ TEST_CASE("An item without items in it is built from its own bytes")
 {
     TreeModel model;
     const UModelIndex root = model.addItem(0, Types::Image, Subtypes::UefiImage, UString("image"), UString(),
-                                           UString(), toBytes("head"), toBytes("body"), toBytes("tail"), Fixed);
+                                           UString(), toBytes("head"), toBytes("body"), toBytes("tail"));
     REQUIRE(root.isValid());
     CHECK(built(model) == "headbodytail");
 }
@@ -251,16 +251,16 @@ static void addSplitItems(TreeModel & model, const bool restFirst)
     const UString name("part");
     const UString none;
     const UModelIndex root =
-        model.addItem(0, Types::Image, 0, name, none, none, toBytes("HHHH"), body, UByteArray(), Fixed);
-    const UModelIndex restItem = model.addItem(restBase, Types::CpdPartition, 0, name, none, none, UByteArray(),
-                                               rest, UByteArray(), Fixed, root);
+        model.addItem(0, Types::Image, 0, name, none, none, toBytes("HHHH"), body, UByteArray());
+    const UModelIndex restItem =
+        model.addItem(restBase, Types::CpdPartition, 0, name, none, none, UByteArray(), rest, UByteArray(), root);
     SPLIT_ITEM_REST_RECORD restRecord = { };
     restRecord.itemBase = firstBase;
     REQUIRE(model.addRecord(restItem, restRecord));
     if (!restFirst)
         model.setInsertionPoint(restItem);
     const UModelIndex item = model.addItem(firstBase, Types::CpdPartition, 0, name, none, none, UByteArray(),
-                                           first, UByteArray(), Fixed, root);
+                                           first, UByteArray(), root);
     model.setInsertionPoint(UModelIndex());
     SPLIT_ITEM_RECORD splitRecord = { };
     splitRecord.firstSize = 8;
@@ -477,7 +477,7 @@ TEST_CASE("A field over another one of the same item that was wrong names that i
     file[16] = (char)(file[16] - 1);
     const UModelIndex index =
         model.addItem(0, Types::File, EFI_FV_FILETYPE_RAW, UString("file"), UString(), UString(),
-                      toBytes(file.substr(0, 24)), toBytes("abcde"), UByteArray(), Movable);
+                      toBytes(file.substr(0, 24)), toBytes("abcde"), UByteArray());
     FILE_RECORD fileRecord = { };
     fileRecord.emptyByte = 0xFF;
     REQUIRE(model.addRecord(index, fileRecord));
@@ -650,9 +650,9 @@ TEST_CASE("The version and revision of the volume decide on the fields of what i
     const UModelIndex volume = addVolume(model, file, header, 0xFF, 3, 1);
     const UModelIndex fileIndex =
         model.addItem(FIRST_FILE, Types::File, EFI_FV_FILETYPE_FREEFORM, UString("file"), UString(), UString(),
-                      toBytes(file.substr(0, 24)), toBytes(section), UByteArray(), Movable, volume);
+                      toBytes(file.substr(0, 24)), toBytes(section), UByteArray(), volume);
     (void)model.addItem(24, Types::Section, EFI_SECTION_RAW, UString("section"), UString(), UString(),
-                        toBytes(section.substr(0, 8)), toBytes("abcd"), UByteArray(), Movable, fileIndex);
+                        toBytes(section.substr(0, 8)), toBytes("abcd"), UByteArray(), fileIndex);
     const std::string result = built(model);
     CHECK(result.substr(FIRST_FILE + 24, 12)
           == std::string("\xFF\xFF\xFF\x19\x0C\x00\x00\x00"
@@ -665,9 +665,8 @@ TEST_CASE("The file of a Phoenix volume, whose header is another one, is built f
 {
     TreeModel model;
     const std::string file(40, 'p');
-    const UModelIndex volume =
-        model.addItem(0, Types::Volume, Subtypes::PhoenixVolume, UString("volume"), UString(), UString(),
-                      UByteArray(), toBytes(file), UByteArray(), Fixed);
+    const UModelIndex volume = model.addItem(0, Types::Volume, Subtypes::PhoenixVolume, UString("volume"),
+                                             UString(), UString(), UByteArray(), toBytes(file), UByteArray());
     (void)addBytes(model, Types::File, 0, file, "", volume);
     std::vector<BuildLogEntry> log;
     CHECK(built(model, &log) == file);
@@ -1031,16 +1030,16 @@ TEST_CASE("The fields of an item across the cut of split data are looked up at b
         const UString name("item");
         const UString none;
         const UModelIndex root =
-            model.addItem(0, Types::Image, 0, name, none, none, UByteArray(), toBytes(bytes), UByteArray(), Fixed);
+            model.addItem(0, Types::Image, 0, name, none, none, UByteArray(), toBytes(bytes), UByteArray());
         const UModelIndex rest = model.addItem(0, Types::CpdPartition, 0, name, none, none, UByteArray(),
-                                               toBytes(file.substr(firstSize)), UByteArray(), Fixed, root);
+                                               toBytes(file.substr(firstSize)), UByteArray(), root);
         SPLIT_ITEM_REST_RECORD restRecord = { };
         restRecord.itemBase = firstBase;
         REQUIRE(model.addRecord(rest, restRecord));
         (void)model.addItem(restSize, Types::Padding, 0, name, none, none, UByteArray(), toBytes(gap),
-                            UByteArray(), Fixed, root);
+                            UByteArray(), root);
         const UModelIndex split = model.addItem(firstBase, Types::CpdPartition, 0, name, none, none, UByteArray(),
-                                                toBytes(file.substr(0, firstSize)), UByteArray(), Fixed, root);
+                                                toBytes(file.substr(0, firstSize)), UByteArray(), root);
         SPLIT_ITEM_RECORD splitRecord = { };
         splitRecord.firstSize = firstSize;
         splitRecord.restBase = 0;
@@ -1048,7 +1047,7 @@ TEST_CASE("The fields of an item across the cut of split data are looked up at b
         model.setUncompressedData(split, toBytes(file));
         const UModelIndex fileIndex = model.addItem(
             0, Types::File, EFI_FV_FILETYPE_RAW, name, none, none, toBytes(file.substr(0, 24)),
-            toBytes(file.substr(24, file.size() - 26)), toBytes(file.substr(file.size() - 2)), Movable, split);
+            toBytes(file.substr(24, file.size() - 26)), toBytes(file.substr(file.size() - 2)), split);
         FILE_RECORD fileRecord = { };
         fileRecord.emptyByte = 0xFF;
         REQUIRE(model.addRecord(fileIndex, fileRecord));
@@ -1114,7 +1113,7 @@ TEST_CASE("A tree as deep as the parser nests items is built")
         offset = 4;
     }
     (void)model.addItem(4, Types::Padding, 0, UString("item"), UString(), UString(), UByteArray(), toBytes("leaf"),
-                        UByteArray(), Movable, parent);
+                        UByteArray(), parent);
     CHECK(built(model) == std::string(4 * FFS_PARSER_MAX_NESTING_LEVEL, 'H') + "leaf");
 }
 
@@ -1524,18 +1523,18 @@ TEST_CASE("The item around the rest of split data is built with a change in it")
     const UByteArray first = toBytes("abcd");
     const UByteArray rest = toBytes("efgh");
     const UModelIndex root = model.addItem(0, Types::Image, 0, name, none, none, UByteArray(),
-                                           toBytes("HHHHabcdHHHHefgh"), UByteArray(), Fixed);
+                                           toBytes("HHHHabcdHHHHefgh"), UByteArray());
     const UModelIndex front = addItem(model, Types::Padding, 0, "abcd", root);
     const UModelIndex back = addItem(model, Types::Padding, 8, "efgh", root);
-    const UModelIndex split = model.addItem(4, Types::CpdPartition, 0, name, none, none, UByteArray(), first,
-                                            UByteArray(), Fixed, front);
+    const UModelIndex split =
+        model.addItem(4, Types::CpdPartition, 0, name, none, none, UByteArray(), first, UByteArray(), front);
     SPLIT_ITEM_RECORD splitRecord = { };
     splitRecord.firstSize = 4;
     splitRecord.restBase = 12;
     REQUIRE(model.addRecord(split, splitRecord));
     model.setUncompressedData(split, first + rest);
     const UModelIndex restItem =
-        model.addItem(4, Types::CpdPartition, 0, name, none, none, UByteArray(), rest, UByteArray(), Fixed, back);
+        model.addItem(4, Types::CpdPartition, 0, name, none, none, UByteArray(), rest, UByteArray(), back);
     SPLIT_ITEM_REST_RECORD restRecord = { };
     restRecord.itemBase = 4;
     REQUIRE(model.addRecord(restItem, restRecord));

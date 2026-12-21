@@ -197,7 +197,6 @@ TEST_CASE("A store begins with the GUID of its volume or of a working block")
         CHECK(str(model.name(store)) == "FTW store");
         CHECK(model.offset(store) == 0x100);
         CHECK(model.bodySize(store) == 0x1E0);
-        CHECK(model.fixed(store));
         // A size that fits isn't worth a line, and a wrong checksum is no reason to reject the store
         CHECK_FALSE(str(model.info(store)).find("Write queue size") != std::string::npos);
         const std::string info = str(model.info(store));

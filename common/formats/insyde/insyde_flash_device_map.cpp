@@ -220,7 +220,7 @@ static void addEntry(ParserContext & context, const INSYDE_FLASH_DEVICE_MAP_HEAD
     info.text("SHA256", hexBytes(byteString(hash)));
     const UModelIndex index =
         context.model->addItem(offset, Types::InsydeFlashDeviceMapEntry, 0, regionName(guid), UString(),
-                               info.lines(), data.mid(offset, sizeof(entry)), hash, UByteArray(), Fixed, parent);
+                               info.lines(), data.mid(offset, sizeof(entry)), hash, UByteArray(), parent);
     if (isModifiable || !isUsedRange(address, (UINT32)entry.RegionSize))
         return;
     if (!hasProtectedRanges) {
@@ -253,7 +253,7 @@ USTATUS parseInsydeFlashDeviceMap(ParserContext & context, const UByteArray & da
     info.checksum("Checksum", header.Checksum, checksum, 2);
     const UModelIndex index = context.model->addItem(
         localOffset, Types::InsydeFlashDeviceMapStore, 0, UString("Insyde H2O FlashDeviceMap"), UString(),
-        info.lines(), data.left(header.DataOffset), data.mid(header.DataOffset), UByteArray(), Fixed, parent);
+        info.lines(), data.left(header.DataOffset), data.mid(header.DataOffset), UByteArray(), parent);
     if (!hasKnownEntries(header)) {
         context.msgWarning(FdmMessages::EntryFormatUnknown,
                            UString("FlashDeviceMap store with unknown entry format or size"), index);

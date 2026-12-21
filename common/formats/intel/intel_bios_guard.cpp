@@ -126,11 +126,11 @@ USTATUS parseIntelBiosGuardScript(ParserContext & context, const UByteArray & da
         return U_INVALID_PARAMETER;
     TreeModel* model = context.model;
     const UINT32 headerSize = sizeof(header);
-    const UModelIndex index = model->addItem(
-        localOffset, Types::BiosGuardScript, 0, UString("BIOS Guard script"),
-        UString(platformName(header).c_str()), scriptInfo(header).toString(), data.left((int)headerSize),
-        data.mid((int)headerSize, (int)(UINT32)header.ScriptSize), data.mid((int)(headerSize + header.ScriptSize)),
-        fixedStateInRawArea(model, parent), parent);
+    const UModelIndex index =
+        model->addItem(localOffset, Types::BiosGuardScript, 0, UString("BIOS Guard script"),
+                       UString(platformName(header).c_str()), scriptInfo(header).toString(),
+                       data.left((int)headerSize), data.mid((int)headerSize, (int)(UINT32)header.ScriptSize),
+                       data.mid((int)(headerSize + header.ScriptSize)), parent);
     if (header.Attributes & BIOS_GUARD_ATTRIBUTE_SIGNED)
         context.verifyLater(ItemLists::BiosGuardScripts, index);
     return U_SUCCESS;

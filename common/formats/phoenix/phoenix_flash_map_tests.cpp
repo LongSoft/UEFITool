@@ -66,7 +66,6 @@ TEST_CASE("The entries of a map are named by their GUID, and their data type is 
     CHECK(str(model.name(index)) == "Phoenix SCT flash map");
     CHECK(str(model.info(index)).find("\nEntries: 3\nReserved: 00000077h") != std::string::npos);
     CHECK(model.headerSize(index) == sizeof(PHOENIX_FLASH_MAP_HEADER));
-    CHECK(model.fixed(index));
 
     struct ExpectedEntry {
         UINT8 subtype;

@@ -89,10 +89,9 @@ USTATUS parseHpHashTableSignature(ParserContext & context, const UByteArray & da
     TreeModel* model = context.model;
     const int headerSize = (int)sizeof(header);
     const UString text = fieldText(header.Platform, sizeof(header.Platform)) + UString(" ") + biosVersion(header);
-    const UModelIndex index =
-        model->addItem(localOffset, Types::HpHashTableSignature, 0, UString("HP flash hash table signature"), text,
-                       signatureInfo(header).toString(), data.left(headerSize), data.mid(headerSize), UByteArray(),
-                       fixedStateInRawArea(model, parent), parent);
+    const UModelIndex index = model->addItem(
+        localOffset, Types::HpHashTableSignature, 0, UString("HP flash hash table signature"), text,
+        signatureInfo(header).toString(), data.left(headerSize), data.mid(headerSize), UByteArray(), parent);
     if (model->inImage(index))
         context.verifyLater(ItemLists::HpHashTableSignatures, index);
     return U_SUCCESS;

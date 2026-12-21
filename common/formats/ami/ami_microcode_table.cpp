@@ -47,7 +47,6 @@ USTATUS parseAmiMicrocodeTable(ParserContext & context, const UByteArray & data,
     info.named("CPU vendor", table.CpuVendor, vendor);
     info.hex("Microcode alignment", table.Alignment);
     context.model->addItem(localOffset, Types::AmiMicrocodeTable, 0, UString("Microcode patch description table"),
-                           UString(), info.toString(), data, UByteArray(), UByteArray(),
-                           fixedStateInRawArea(context.model, parent), parent);
+                           UString(), info.toString(), data, UByteArray(), UByteArray(), parent);
     return U_SUCCESS;
 }

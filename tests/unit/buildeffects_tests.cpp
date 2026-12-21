@@ -33,9 +33,9 @@ struct PlainImage {
     PlainImage()
         : bytes(toBytes(std::string(0x40, '.'))),
           root(model.addItem(0, Types::Image, Subtypes::UefiImage, UString("image"), UString(), UString(),
-                             UByteArray(), bytes, UByteArray(), Fixed)),
+                             UByteArray(), bytes, UByteArray())),
           item(model.addItem(0x20, Types::Padding, 0, UString("padding"), UString(), UString(), UByteArray(),
-                             bytes.mid(0x20, 0x10), UByteArray(), Fixed, root))
+                             bytes.mid(0x20, 0x10), UByteArray(), root))
     { }
     // What changes at an offset do, with the same tree and messages after it
     std::vector<BuildEffect> changedAt(const std::vector<UINT32> & offsets) const
@@ -341,7 +341,7 @@ TEST_CASE("A hash is gone with the item that holds it")
     before.addHash(IntegrityResults::Valid, 0, 0x10);
     TreeModel modelAfter;
     (void)modelAfter.addItem(0, Types::Image, Subtypes::UefiImage, UString("image"), UString(), UString(),
-                             UByteArray(), before.bytes, UByteArray(), Fixed);
+                             UByteArray(), before.bytes, UByteArray());
     const ParsedImage imageBefore = { before.bytes, before.model, before.messages };
     const ParsedImage imageAfter = { before.bytes, modelAfter, before.messages };
     const std::vector<BuildEffect> found = effectsOf(imageBefore, imageAfter);
@@ -386,7 +386,7 @@ TEST_CASE("A change to an item on a recovery path is named with each of its reas
     // Unpacked data counts its offsets from its own start, so one in it lies at no place of the image
     const UModelIndex unpacked =
         image.model.addItem(0, Types::Padding, 0, UString("unpacked"), UString(), UString(), UByteArray(),
-                            toBytes("1234"), UByteArray(), Fixed, image.item);
+                            toBytes("1234"), UByteArray(), image.item);
     image.model.setCompressed(image.item, true);
     image.model.setCompressed(unpacked, true);
     REQUIRE(image.model.addRecord(unpacked, pathRecord));
@@ -441,7 +441,7 @@ TEST_CASE("A message is another one with another number, at another item, or in 
     PlainImage image;
     const UModelIndex unpacked =
         image.model.addItem(0, Types::Padding, 0, UString("unpacked"), UString(), UString(), UByteArray(),
-                            toBytes("1234"), UByteArray(), Fixed, image.item);
+                            toBytes("1234"), UByteArray(), image.item);
     image.model.setCompressed(image.item, true);
     image.model.setCompressed(unpacked, true);
     const struct {
@@ -472,11 +472,11 @@ static void addItems(TreeModel & model, const std::string & items, const UModelI
     UModelIndex holder = parent;
     if (!holder.isValid())
         holder = model.addItem(0, Types::Image, Subtypes::UefiImage, UString("image"), UString(), UString(),
-                               UByteArray(), toBytes(std::string(0x40, '.')), UByteArray(), Fixed);
+                               UByteArray(), toBytes(std::string(0x40, '.')), UByteArray());
     for (size_t i = 0; i + 1 < items.size(); i += 3) {
         const UINT32 offset = (UINT32)(items[i] - '0');
         (void)model.addItem(offset, Types::Padding, (UINT8)(items[i + 1] - 'a'), UString("padding"), UString(),
-                            UString(), UByteArray(), toBytes("...."), UByteArray(), Fixed, holder);
+                            UString(), UByteArray(), toBytes("...."), UByteArray(), holder);
     }
 }
 
@@ -546,7 +546,7 @@ TEST_CASE("Items are the same with their type, subtype and the sizes of their pa
     for (size_t i = 0; i < count; i++) {
         CAPTURE(i);
         (void)models[i].addItem(0, cases[i].type, cases[i].subtype, UString("item"), UString(), UString(),
-                                toBytes(cases[i].header), toBytes(cases[i].body), toBytes(cases[i].tail), Fixed);
+                                toBytes(cases[i].header), toBytes(cases[i].body), toBytes(cases[i].tail));
         const ParsedImage before = { bytes, models[0], messages };
         const ParsedImage after = { bytes, models[i], messages };
         CHECK(effectsOf(before, after).size() == cases[i].expected);

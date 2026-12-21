@@ -95,7 +95,7 @@ USTATUS parseHpRomLayoutFile(ParserContext & context, const UModelIndex & index)
         model->addItem(model->headerSize(index), Types::HpRomLayout, 0, UString("HP ROM layout table"), UString(),
                        info.toString(), body.left(HP_ROM_LAYOUT_SIGNATURE_SIZE),
                        body.mid(HP_ROM_LAYOUT_SIGNATURE_SIZE, entriesEnd - HP_ROM_LAYOUT_SIGNATURE_SIZE),
-                       body.mid(entriesEnd, tableSize - entriesEnd), Movable, index);
+                       body.mid(entriesEnd, tableSize - entriesEnd), index);
     for (size_t i = 0; i < entries.size(); i++) {
         const HP_ROM_LAYOUT_ENTRY & entry = entries[i];
         const UINT32 offset = HP_ROM_LAYOUT_SIGNATURE_SIZE + (UINT32)i * entrySize;
@@ -111,7 +111,7 @@ USTATUS parseHpRomLayoutFile(ParserContext & context, const UModelIndex & index)
         const UString name = typeName.isEmpty() ? usprintf("Type %02Xh", entry.Type) : typeName;
         const UModelIndex item =
             model->addItem(offset, Types::HpRomLayoutEntry, 0, name, UString(), entryInfo.toString(),
-                           body.mid(offset, entrySize), UByteArray(), UByteArray(), Movable, table);
+                           body.mid(offset, entrySize), UByteArray(), UByteArray(), table);
         context.deferReference(item, offsetof(HP_ROM_LAYOUT_ENTRY, Address), sizeof(entry.Address), entry.Address,
                                encoding);
     }

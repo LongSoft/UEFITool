@@ -87,10 +87,10 @@ USTATUS parseIntelPpamModule(ParserContext & context, const UModelIndex & index)
 
     const UINT32 size = software.StaticImageSize;
     const UINT32 offset = model->headerSize(index);
-    const UModelIndex module = model->addItem(offset, Types::PpamModule, 0, UString("PPAM module"), UString(),
-                                              moduleInfo(hardware, software), data.left(INTEL_PPAM_HEADER_SIZE),
-                                              data.mid(INTEL_PPAM_HEADER_SIZE, size - INTEL_PPAM_HEADER_SIZE),
-                                              UByteArray(), Movable, index);
+    const UModelIndex module =
+        model->addItem(offset, Types::PpamModule, 0, UString("PPAM module"), UString(),
+                       moduleInfo(hardware, software), data.left(INTEL_PPAM_HEADER_SIZE),
+                       data.mid(INTEL_PPAM_HEADER_SIZE, size - INTEL_PPAM_HEADER_SIZE), UByteArray(), index);
     context.verifyLater(ItemLists::PpamModules, module);
     addRest(model, offset + size, data.mid(size), index);
     return U_SUCCESS;
@@ -158,10 +158,10 @@ USTATUS parseIntelPpamManifest(ParserContext & context, const UModelIndex & inde
         return U_INVALID_STORE;
 
     const UINT32 offset = model->headerSize(index);
-    const UModelIndex item = model->addItem(
-        offset, Types::PpamManifest, manifest.subtype, UString("PPAM manifest"), UString(),
-        manifestInfo(manifest.header), data.left(manifest.headerSize),
-        data.mid(manifest.headerSize, manifest.size - manifest.headerSize), UByteArray(), Movable, index);
+    const UModelIndex item =
+        model->addItem(offset, Types::PpamManifest, manifest.subtype, UString("PPAM manifest"), UString(),
+                       manifestInfo(manifest.header), data.left(manifest.headerSize),
+                       data.mid(manifest.headerSize, manifest.size - manifest.headerSize), UByteArray(), index);
     context.verifyLater(ItemLists::PpamManifests, item);
     addRest(model, offset + manifest.size, data.mid(manifest.size), index);
     return U_SUCCESS;

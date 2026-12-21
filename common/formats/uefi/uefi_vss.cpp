@@ -402,7 +402,7 @@ static void addVariable(ParserContext & context, const UByteArray & variables, c
         text = variable.name;
     }
     const UModelIndex index = context.model->addItem(offset, Types::VssEntry, subtype, name, text, info.lines(),
-                                                     header, body, UByteArray(), Fixed, storeIndex);
+                                                     header, body, UByteArray(), storeIndex);
     if (variable.alignmentSize > 0) {
         const UINT32 end = offset + variable.headerSize + variable.dataSize;
         context.model->setAlignmentBytes(index, variables.mid(end, variable.alignmentSize));
@@ -433,7 +433,7 @@ USTATUS parseVssStore(ParserContext & context, const UByteArray & data, const UI
     const UINT8 type = store.isVss2 ? Types::Vss2Store : Types::VssStore;
     const UModelIndex index = context.model->addItem(localOffset, type, 0, store.name, UString(), info.lines(),
                                                      data.left(store.headerSize), variables.mid(store.headerSize),
-                                                     data.mid(variables.size()), Fixed, parent);
+                                                     data.mid(variables.size()), parent);
 
     UINT32 offset = store.headerSize;
     while (isVariableAt(ByteReader(variables), offset)) {

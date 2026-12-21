@@ -62,7 +62,6 @@ USTATUS parseUefiVolumeTemplate(ParserContext & context, const UByteArray & data
     info.hex("Store format", store.Format, 2);
     info.hex("Store state", store.State, 2);
     context.model->addItem(localOffset, Types::VolumeTemplate, 0, UString("NVRAM volume template"), UString(),
-                           info.lines(), data, UByteArray(), UByteArray(),
-                           fixedStateInRawArea(context.model, parent), parent);
+                           info.lines(), data, UByteArray(), UByteArray(), parent);
     return U_SUCCESS;
 }

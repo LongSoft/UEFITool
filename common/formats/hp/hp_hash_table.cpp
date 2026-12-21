@@ -86,17 +86,16 @@ USTATUS parseHpHashTable(ParserContext & context, const UByteArray & data, const
     const UINT32 count = (UINT32)body.size() / entrySize;
     ItemInfo info;
     info.number("Range count", count);
-    const ItemFixedState fixed = fixedStateInRawArea(model, parent);
     const UModelIndex index =
         model->addItem(localOffset, Types::HpHashTable, 0, UString("HP flash hash table"), UString(),
-                       info.toString(), data.left((int)headerSize), body, UByteArray(), fixed, parent);
+                       info.toString(), data.left((int)headerSize), body, UByteArray(), parent);
     for (UINT32 i = 0; i < count; i++) {
         HP_HASH_TABLE_ENTRY entry;
         if (!reader.read((UINT64)i * entrySize, entry))
             return U_INVALID_PARAMETER;
         model->addItem(headerSize + i * entrySize, Types::HpHashTableEntry, 0, UString("Flash range"),
                        rangeGuid(entry), entryInfo(entry).toString(), UByteArray(),
-                       body.mid((int)(i * entrySize), (int)entrySize), UByteArray(), fixed, index);
+                       body.mid((int)(i * entrySize), (int)entrySize), UByteArray(), index);
     }
     if (model->inImage(index))
         context.verifyLater(ItemLists::HpHashTables, index);

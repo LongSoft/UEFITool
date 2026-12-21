@@ -32,7 +32,7 @@ def tree_of(items):
     tree = ''
     for path, kind, base, header, body, info, records in items:
         unpacked = ' uncompressed=40h:1C45ECFA' if 'packed' in records else ''
-        tree += '[%s] %s | item\n  offset=0h base=%Xh fixed=0 compressed=0\n' % (path, kind, base)
+        tree += '[%s] %s | item\n  offset=0h base=%Xh compressed=0\n' % (path, kind, base)
         tree += '  header=%Xh:1C4DBA8E body=%Xh:CE24E532 tail=0%s\n' % (header, body, unpacked)
         tree += ''.join('  record: %s\n' % r for r in records if r != 'packed')
         tree += ''.join('  | %s\n' % line for line in info)
@@ -320,27 +320,27 @@ class Unexplained(unittest.TestCase):
 PACKED_TREE = """# uefitool_snapshot v1
 ## tree
 [0] Image / UEFI | image
-  offset=0h base=0h fixed=0 compressed=0
+  offset=0h base=0h compressed=0
   header=0 body=200h:1C4DBA8E tail=0
 [0.0] File / Freeform | outer
-  offset=40h base=40h fixed=0 compressed=0
+  offset=40h base=40h compressed=0
   header=18h:1C4DBA8E body=68h:CE24E532 tail=0
   | Data checksum: 33h, valid
 [0.0.0] Section / Compressed | packed
-  offset=18h base=58h fixed=0 compressed=1
+  offset=18h base=58h compressed=1
   header=8h:1C4DBA8E body=60h:CE24E532 tail=0 uncompressed=80h:1C45ECFA
 [0.0.0.0] File / Freeform | inner
-  offset=8h base=- fixed=0 compressed=1
+  offset=8h base=- compressed=1
   header=18h:1C4DBA8E body=68h:CE24E532 tail=0
   | Data checksum: 44h, valid
 [0.0.0.0.0] Section / Compressed | packed again
-  offset=18h base=- fixed=0 compressed=1
+  offset=18h base=- compressed=1
   header=8h:1C4DBA8E body=60h:CE24E532 tail=0 uncompressed=14h:1C45ECFA
 [0.0.0.0.0.0] Section / Raw | first
-  offset=8h base=- fixed=0 compressed=1
+  offset=8h base=- compressed=1
   header=4h:1C4DBA8E body=8h:CE24E532 tail=0
 [0.0.0.0.0.1] Section / Raw | second
-  offset=14h base=- fixed=0 compressed=1
+  offset=14h base=- compressed=1
   header=4h:1C4DBA8E body=4h:CE24E532 tail=0
 ## messages
 ## result

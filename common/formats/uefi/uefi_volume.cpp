@@ -442,7 +442,7 @@ USTATUS parseVolumeHeader(ParserContext & context, const UByteArray & volume, co
     if (hasAppleCrc32)
         text = UString("AppleCRC32");
     index = model->addItem(localOffset, Types::Volume, subtype, name, text, info.lines(), volume.left(headerSize),
-                           volume.mid(headerSize), UByteArray(), Movable, parent);
+                           volume.mid(headerSize), UByteArray(), parent);
 
     VOLUME_RECORD volumeRecord = { };
     volumeRecord.emptyByte = erasePolarity ? ERASED_BYTE : 0;
@@ -501,7 +501,7 @@ USTATUS parseVolumeNonUefiData(ParserContext & context, const UByteArray & data,
     // Other data is kept in a padding item, which is searched like other raw areas
     const UModelIndex paddingIndex =
         model->addItem(localOffset, Types::Padding, Subtypes::DataPadding, UString("Non-UEFI data"), UString(),
-                       UString(), UByteArray(), data, UByteArray(), Fixed, index);
+                       UString(), UByteArray(), data, UByteArray(), index);
     context.msgWarning(VolumeMessages::NonUefiDataInFreeSpace, UString("Non-UEFI data found in volume free space"),
                        paddingIndex);
     return parseRawArea(context, paddingIndex);
@@ -535,7 +535,7 @@ static USTATUS parseVolumeFreeSpace(ParserContext & context, const VolumeBody & 
     const UByteArray freeSpace = volume.data.mid(offset);
     if (isUniformByte(freeSpace, volume.emptyByte)) {
         model->addItem(volume.headerSize + offset, Types::FreeSpace, 0, UString("Volume free space"), UString(),
-                       UString(), UByteArray(), freeSpace, UByteArray(), Movable, volume.index);
+                       UString(), UByteArray(), freeSpace, UByteArray(), volume.index);
         return U_SUCCESS;
     }
     const UINT32 size = (UINT32)freeSpace.size();
@@ -547,7 +547,7 @@ static USTATUS parseVolumeFreeSpace(ParserContext & context, const VolumeBody & 
         return U_STORES_NOT_FOUND;
     if (dataOffset > 0)
         model->addItem(volume.headerSize + offset, Types::FreeSpace, 0, UString("Volume free space"), UString(),
-                       UString(), UByteArray(), freeSpace.left(dataOffset), UByteArray(), Movable, volume.index);
+                       UString(), UByteArray(), freeSpace.left(dataOffset), UByteArray(), volume.index);
     parseVolumeNonUefiData(context, freeSpace.mid(dataOffset), volume.headerSize + offset + dataOffset,
                            volume.index);
     return U_SUCCESS;
@@ -624,7 +624,7 @@ static USTATUS parseVolumeFile(ParserContext & context, const VolumeBody & volum
     if (!fileIndex.isValid())
         fileIndex = model->addItem(volume.headerSize + offset, Types::Padding, Subtypes::DataPadding,
                                    UString("Non-UEFI data"), UString(), UString(), UByteArray(),
-                                   volume.data.mid(offset, fileSize), UByteArray(), Fixed, volume.index);
+                                   volume.data.mid(offset, fileSize), UByteArray(), volume.index);
     return U_SUCCESS;
 }
 

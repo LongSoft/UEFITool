@@ -174,11 +174,9 @@ USTATUS parseAmiDmiStore(ParserContext & context, const UByteArray & data, const
 
     ItemInfo info;
     info.number("Records", records.size());
-    const ItemFixedState fixed = fixedStateInRawArea(model, parent);
-    const UModelIndex index =
-        model->addItem(localOffset, Types::AmiDmiStore, storeSubtype(layout, !records.empty()),
-                       UString("AMI DMI store"), UString(), info.toString(), data.left(sizeof(header)),
-                       data.mid(sizeof(header)), UByteArray(), fixed, parent);
+    const UModelIndex index = model->addItem(
+        localOffset, Types::AmiDmiStore, storeSubtype(layout, !records.empty()), UString("AMI DMI store"),
+        UString(), info.toString(), data.left(sizeof(header)), data.mid(sizeof(header)), UByteArray(), parent);
     UINT32 offset = sizeof(header);
     for (size_t i = 0; i < records.size(); i++) {
         const AmiDmiRecord & record = records[i];
@@ -197,7 +195,7 @@ USTATUS parseAmiDmiStore(ParserContext & context, const UByteArray & data, const
         recordInfo.text("Value", smbiosValueText(record.structureType, record.fieldOffset, value));
         const UString name(smbiosFieldName(record.structureType, record.fieldOffset));
         model->addItem(offset, Types::AmiDmiEntry, 0, name, UString(), recordInfo.toString(),
-                       data.mid(offset, layout), value, UByteArray(), fixed, index);
+                       data.mid(offset, layout), value, UByteArray(), index);
         offset += layout + record.dataSize;
     }
     addStoreRest(model, offset, data.mid(offset), index);

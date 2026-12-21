@@ -54,11 +54,6 @@ TEST_CASE("An NSDB store shows its records, the variables of the first and the c
         CHECK(str(model.name(store)) == "NSDB store");
         CHECK(model.headerSize(store) == 0x10);
         CHECK(str(model.info(store)).find("Records: 3") != std::string::npos);
-        // The file is found by its GUID, so the store fixes neither it nor the volume in place
-        CHECK_FALSE(model.fixed(store));
-        CHECK_FALSE(model.fixed(model.index(0, 0, store)));
-        CHECK_FALSE(model.fixed(firstItem(model, Types::File)));
-        CHECK_FALSE(model.fixed(firstItem(model, Types::Volume)));
         REQUIRE(model.rowCount(store) == 3);
 
         const UModelIndex settings = model.index(0, 0, store);
@@ -82,7 +77,7 @@ TEST_CASE("An NSDB store shows its records, the variables of the first and the c
     }
 }
 
-TEST_CASE("An NSDB store outside of files is fixed at its place in the image")
+TEST_CASE("An NSDB store is shown outside of files, too")
 {
     const UByteArray image =
         toBytes(nsdbStore(nsdbRecord(0, 0, nsdbSettings())) + ffsVolume(std::vector<std::string>()));
@@ -91,8 +86,6 @@ TEST_CASE("An NSDB store outside of files is fixed at its place in the image")
     REQUIRE(parser.parse(image) == U_SUCCESS);
     const UModelIndex store = firstItem(model, Types::NsdbStore);
     REQUIRE(store.isValid());
-    CHECK(model.fixed(store));
-    CHECK(model.fixed(model.index(0, 0, store)));
     CHECK(ParserInvariants(&model).verify(image).empty());
 }
 

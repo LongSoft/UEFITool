@@ -344,7 +344,9 @@ static void bruteForceSearchLeaf(ParserContext & context, BruteForceState & brut
         leafIndex.facts.ffsVersion = FFS_VERSION_2;
         leafIndex.facts.emptyByte = ERASED_BYTE;
     }
-    const std::vector<ParserContext::AncestorState> ancestorStates = context.saveAncestorStates(leaf);
+    // A UI section names the file it is in, but a find says nothing about the items above it, which keep the texts
+    // the normal parse gave them
+    const std::vector<ParserContext::AncestorText> ancestorTexts = context.saveAncestorTexts(leaf);
     bool anyFind = false;
     UINT32 gapOffset = 0;
     UINT32 offset = 0;
@@ -396,12 +398,9 @@ static void bruteForceSearchLeaf(ParserContext & context, BruteForceState & brut
                 leaf);
     }
     if (anyFind)
-        context.restoreAncestorStates(ancestorStates);
+        context.restoreAncestorTexts(ancestorTexts);
 }
 
-// A fixed item fixes its ancestors in place, and a UI section names the file it is in, but finds are read-only,
-// so the item a find is added to and the items above it keep the state and text the normal parse gave them
-// An NSDB store keeps them too, as it lies in a file that is found by its GUID
 // The kinds of candidate that may start at an offset of a leaf, from the first bytes each detector checks, found
 // in one pass over the leaf. The search calls only the detectors of the kinds marked at an offset, which still
 // check the candidate in full, as calling each of them at every offset would take most of the search's time
@@ -653,13 +652,11 @@ static void bruteForceJoinCutAreas(ParserContext & context, const UModelIndex & 
         if (!places.empty())
             area = model->wholeBody(index).mid(start - model->headerSize(index), end - start);
         if (!places.empty() && bruteForceCutAt(area, places)) {
-            const std::vector<ParserContext::AncestorState> ancestorStates = context.saveAncestorStates(index);
             const UModelIndex last = model->index(row - 1, 0, index);
             model->addItem(start, Types::Padding, getPaddingType(area), UString("Padding"), UString(), UString(),
-                           UByteArray(), area, UByteArray(), Fixed, last, CREATE_MODE_AFTER);
+                           UByteArray(), area, UByteArray(), last, CREATE_MODE_AFTER);
             for (int i = first; i < row; i++)
                 model->setAction(model->index(i, 0, index), Actions::Remove);
-            context.restoreAncestorStates(ancestorStates);
             row++;
         }
         first = std::max(row, first + 1);
@@ -1000,9 +997,8 @@ static bool bruteForceRawItemValid(ParserContext & scanner, const UByteArray & c
         }
         return false;
     }
-    const UModelIndex area =
-        scratchModel.addItem(0, Types::Padding, Subtypes::DataPadding, UString(), UString(), UString(),
-                             UByteArray(), candidate, UByteArray(), Fixed, UModelIndex());
+    const UModelIndex area = scratchModel.addItem(0, Types::Padding, Subtypes::DataPadding, UString(), UString(),
+                                                  UString(), UByteArray(), candidate, UByteArray(), UModelIndex());
     (void)parseRawArea(scratchParser, area);
     const UModelIndex first = scratchModel.index(0, 0, area);
     return first.isValid() && scratchModel.type(first) != Types::Padding;
@@ -1133,7 +1129,7 @@ static USTATUS bruteForceParseBodyAsImage(ParserContext & context, BruteForceSta
     imageIndex = UModelIndex();
     const UByteArray body = model->body(index);
     const int normalRows = model->rowCount(index);
-    const std::vector<ParserContext::AncestorState> ancestorStates = context.saveAncestorStates(index);
+    const std::vector<ParserContext::AncestorText> ancestorTexts = context.saveAncestorTexts(index);
     for (int vendor = 0; vendor < 2; vendor++) {
         TreeModel scratchModel;
         ParserContext scratchParser(&scratchModel);
@@ -1152,7 +1148,7 @@ static USTATUS bruteForceParseBodyAsImage(ParserContext & context, BruteForceSta
             return result;
         for (int row = 0; row < normalRows; row++)
             model->setAction(model->index(row, 0, index), Actions::Remove);
-        context.restoreAncestorStates(ancestorStates);
+        context.restoreAncestorTexts(ancestorTexts);
         if (result != U_SUCCESS)
             context.msgError(BruteForceMessages::ImageParsingFailed,
                              UString("Image parsing failed with error ")
@@ -1389,7 +1385,7 @@ static bool bruteForceNvarStoreAt(const UByteArray & data, const UINT32 offset, 
     ParserContext scratchParser(&scratchModel);
     const UModelIndex area =
         scratchModel.addItem(0, Types::Padding, Subtypes::DataPadding, UString(), UString(), UString(),
-                             UByteArray(), data.mid(offset, end - offset), UByteArray(), Fixed, UModelIndex());
+                             UByteArray(), data.mid(offset, end - offset), UByteArray(), UModelIndex());
     if (parseAmiNvar(scratchParser, area, true, 0, end - offset) != U_SUCCESS
         || (UINT32)scratchModel.rowCount(area) != entries)
         return false;
@@ -1833,9 +1829,8 @@ static bool bruteForceSectionValid(const UByteArray & data, const UINT32 offset,
     TreeModel scratchModel;
     ParserContext scratchParser(&scratchModel);
     const UByteArray section = data.mid(offset, size);
-    const UModelIndex root =
-        scratchModel.addItem(0, Types::Padding, Subtypes::DataPadding, UString(), UString(), UString(),
-                             UByteArray(), section, UByteArray(), Fixed, UModelIndex());
+    const UModelIndex root = scratchModel.addItem(0, Types::Padding, Subtypes::DataPadding, UString(), UString(),
+                                                  UString(), UByteArray(), section, UByteArray(), UModelIndex());
     scratchParser.bruteForceFileFacts[root.internalPointer()] = leafIndex.facts;
     (void)parseSections(scratchParser, section, root);
     const UModelIndex first = scratchModel.index(0, 0, root);
@@ -1902,7 +1897,7 @@ static bool bruteForceSectionsAt(const UByteArray & data, const UINT32 offset, B
     ParserContext scratchParser(&scratchModel);
     const UModelIndex root =
         scratchModel.addItem(0, Types::Padding, Subtypes::DataPadding, UString(), UString(), UString(),
-                             UByteArray(), UByteArray(), UByteArray(), Fixed, UModelIndex());
+                             UByteArray(), UByteArray(), UByteArray(), UModelIndex());
     scratchParser.bruteForceFileFacts[root.internalPointer()] = leafIndex.facts;
     for (size_t i = 0; i < starts.size(); i++) {
         const UINT32 start = starts[i];

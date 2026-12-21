@@ -281,10 +281,8 @@ effects of the change go to stdout.
 - **An image nobody understands:** find out what it is first. It can be cut, damaged, joined from chips in the
   wrong order, or hold no UEFI at all.
 - **Crash regression images** are damaged on purpose: set them apart when reading invalid results.
-- **`fixed=` that changes:** a raw area that gains a child makes its file and volume fixed, as `addPadding` adds
-  a fixed item and fixed climbs to the first compressed parent; drop the old line with `--removed`. Tally
-  `fixed=` per new item type: a type that comes out both fixed and movable needs a reason. A field masked in a
-  proof comes with a tally of that field.
+- **A pin that comes or goes** needs a reason for each kind of item it is on: tally the pins per item type. A field
+  masked in a proof comes with a tally of that field.
 - **A proof or survey script** is tried on a case with a known answer first, and fails when it compared nothing.
   - It reads the list of its images after what writes the list has ended.
   - After a change of the snapshot's format, every image differs from what an older parser prints. Take the new

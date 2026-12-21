@@ -102,6 +102,6 @@ USTATUS parseOptionRom(ParserContext & context, const UByteArray & data, const U
     if (findIntelVbt(data, tableOffset, platform))
         info.text("Video BIOS table", platform + usprintf(", at offset %Xh", tableOffset));
     context.model->addItem(localOffset, Types::OptionRom, 0, UString(name), device, info.toString(), UByteArray(),
-                           data, UByteArray(), fixedStateInRawArea(context.model, parent), parent);
+                           data, UByteArray(), parent);
     return U_SUCCESS;
 }

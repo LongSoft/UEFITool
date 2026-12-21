@@ -87,7 +87,7 @@ USTATUS parseGenericImage(ParserContext & context, const UByteArray & buffer, co
 
     // Add tree item
     index = model->addItem(localOffset, Types::Image, Subtypes::UefiImage, name, UString(), UString(),
-                           UByteArray(), buffer, UByteArray(), Fixed, parent);
+                           UByteArray(), buffer, UByteArray(), parent);
 
     // Parse the image as raw area
     context.imageState.imageBase = model->base(parent) + localOffset;
@@ -147,32 +147,6 @@ static UINT32 volumeSizeBeforeNextVolume(const UByteArray & data, const UINT32 o
     return size;
 }
 
-// Whether nothing ties items of the type to their place in a raw area: the FIT points to some, and the others are
-// searched for
-static bool isMovableInRawArea(const UINT8 type)
-{
-    switch (type) {
-        case Types::IntelFit:
-        case Types::IntelAcm:
-        case Types::BootGuardKeyManifest:
-        case Types::BootGuardBootPolicy:
-        case Types::PlatformBootPolicy:
-        case Types::FasrManifest:
-        case Types::FspManifest:
-        case Types::FspInfoHeader:
-        case Types::FspSettings:
-        case Types::BiosGuardScript:
-        case Types::ImageDescriptor:
-        case Types::AmiFirmwareId:
-        case Types::BiosId:
-        case Types::NsdbStore:
-        case Types::DellWlanFirmware:
-        case Types::PcdDatabase:
-        case Types::SlicData:
-        case Types::VolumeTemplate:       return true;
-        default:                          return false;
-    }
-}
 
 // Adds one padding for each part of the data that is in another area of a flash map, with the name of the area.
 // Unpacked data isn't in an area, and a CBFS has the name itself
@@ -211,7 +185,7 @@ static void addRawAreaPadding(ParserContext & context, const UINT32 offset, cons
                 addAreaPaddings(context, offset + covered, data.mid(covered, file.offset - covered), index);
             const UModelIndex fileIndex =
                 model->addItem(offset + file.offset, Types::PspFile, file.subtype, file.name, UString(), file.info,
-                               UByteArray(), data.mid(file.offset, file.size), UByteArray(), Fixed, index);
+                               UByteArray(), data.mid(file.offset, file.size), UByteArray(), index);
             pspParseFile(context, data, file, fileIndex);
             covered = file.offset + file.size;
         }
@@ -252,10 +226,6 @@ USTATUS parseRawArea(ParserContext & context, const UModelIndex & index, const U
         context.imageState.protectedRegionsBase = (UINT64)model->base(index) + areaOffset + found.offset;
     }
 
-    // Paddings fix the items above them in place, which an area of nothing but NSDB stores, FITs and components a
-    // FIT can list doesn't need. Those the FIT does list are fixed once it is parsed
-    const std::vector<ParserContext::AncestorState> ancestorStates = context.saveAncestorStates(index);
-
     // First item is not at the beginning of this raw area
     if (found.offset > 0) {
         UByteArray padding = data.left(found.offset);
@@ -266,14 +236,12 @@ USTATUS parseRawArea(ParserContext & context, const UModelIndex & index, const U
     // Search for and parse all items
     UINT32 itemsEnd = found.offset; // Of the items added so far
     std::vector<SplitPartitionPart> splitPartitions;
-    bool onlyMovableItems = true;
 
     while (!result) {
         const UINT8 itemType = found.type;
         const UINT32 itemOffset = found.offset;
         const UINT32 itemAltSize = found.alternativeSize;
         UINT32 itemSize = found.size;
-        onlyMovableItems = onlyMovableItems && isMovableInRawArea(itemType);
 
         // Padding between items
         if (itemOffset > itemsEnd)
@@ -393,7 +361,7 @@ USTATUS parseRawArea(ParserContext & context, const UModelIndex & index, const U
             // Add tree item
             UModelIndex bpdtIndex =
                 model->addItem(headerSize + itemOffset, Types::BpdtStore, 0, UString("BPDT region"), UString(),
-                               UString(), UByteArray(), bpdtStore, UByteArray(), Fixed, index);
+                               UString(), UByteArray(), bpdtStore, UByteArray(), index);
 
             // Parse BPDT region
             UModelIndex bpdtPtIndex;
@@ -421,8 +389,6 @@ USTATUS parseRawArea(ParserContext & context, const UModelIndex & index, const U
     if ((UINT32)data.size() > itemsEnd)
         addRawAreaPadding(context, headerSize + itemsEnd, data.mid(itemsEnd), index);
 
-    if (onlyMovableItems)
-        context.restoreAncestorStates(ancestorStates);
     parseSplitPartitions(context, splitPartitions);
     return U_SUCCESS;
 }
@@ -643,7 +609,7 @@ UModelIndex addExecutableImage(ParserContext & context, const UByteArray & image
     const UINT8 subtype = te ? Subtypes::TeExecutableImage : Subtypes::Pe32ExecutableImage;
     const UString name = te ? UString("TE image") : UString("PE32 image");
     return model->addItem(localOffset, Types::ExecutableImage, subtype, name, UString(), UString(), UByteArray(),
-                          image, UByteArray(), Movable, parent);
+                          image, UByteArray(), parent);
 }
 
 void parseExecutable(ParserContext & context, const UByteArray & image, const UINT32 localOffset,

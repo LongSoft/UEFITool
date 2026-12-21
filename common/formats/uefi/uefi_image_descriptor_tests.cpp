@@ -90,7 +90,6 @@ TEST_CASE("The descriptor of a firmware image shows what an update is matched ag
     CHECK(str(model.text(item)) == "BoardFd");
     CHECK(model.headerSize(item) == descriptor.size());
     CHECK(model.bodySize(item) == 0);
-    CHECK_FALSE(model.fixed(item));
     CHECK(holds(str(model.info(item)),
                 "\nImage type ID: 22222222-2222-2222-2222-222222222222\nImage index: 1\nImage ID: 1234h\n"
                 "Image ID name: BoardFd\nVersion: 14h (20)\nVersion name: 20\n"

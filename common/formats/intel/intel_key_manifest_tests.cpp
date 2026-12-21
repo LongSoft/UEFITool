@@ -53,8 +53,6 @@ TEST_CASE("A key manifest in a raw area is an item, whether or not a FIT lists i
         // Keys, signatures and lists are for the Security tab, which tells only of a manifest the FIT lists
         CHECK((str(model.info(item)) + "\n").find(cases[i].info) != std::string::npos);
         CHECK(str(model.info(item)).find("public key") == std::string::npos);
-        CHECK_FALSE(model.fixed(item));
-        CHECK_FALSE(model.fixed(item.parent()));
         CHECK(parser.getSecurityInfo().isEmpty());
         CHECK(parser.getPublicKeys().empty());
         CHECK(ParserInvariants(&model).verify(image).empty());
@@ -142,7 +140,6 @@ TEST_CASE("A key manifest signed with exponent 17 is valid, though its key state
         CHECK(hasMessage(parser, "Boot Guard Key Manifest signature is invalid") == cases[i].message);
         const UModelIndex manifest = fitTarget(model, 1);
         CHECK(model.type(manifest) == Types::BootGuardKeyManifest);
-        CHECK(model.fixed(manifest));
         CHECK((str(model.info(manifest)) + "\n").find(std::string("\nKey manifest signature: ") + cases[i].check)
               != std::string::npos);
         const std::vector<INTEGRITY_RECORD> integrity = integrityOf(model, manifest);

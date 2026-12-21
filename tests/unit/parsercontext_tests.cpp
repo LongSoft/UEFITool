@@ -45,7 +45,7 @@ TEST_CASE("An image starts with nothing known of the one before it")
     TreeModel model;
     ParserContext context(&model);
     const UModelIndex item = model.addItem(0, Types::Image, Subtypes::UefiImage, "Image", UString(), UString(),
-                                           UByteArray(), UByteArray("data"), UByteArray(), Fixed);
+                                           UByteArray(), UByteArray("data"), UByteArray());
     context.reset(UByteArray(0x100, '\xFF'));
     context.imageState.lastVtf = item;
     context.imageState.addressDiff = 0xFFFFF000;
@@ -67,11 +67,11 @@ TEST_CASE("Only an item in the image has a signature block, and only one with by
     TreeModel model;
     ParserContext context(&model);
     const UModelIndex image = model.addItem(0, Types::Image, Subtypes::UefiImage, "Image", UString(), UString(),
-                                            UByteArray(), UByteArray("data"), UByteArray(), Fixed);
+                                            UByteArray(), UByteArray("data"), UByteArray());
     const UModelIndex section = model.addItem(0, Types::Section, 0, "Section", UString(), UString(), UByteArray(),
-                                              UByteArray("data"), UByteArray(), Fixed, image);
+                                              UByteArray("data"), UByteArray(), image);
     const UModelIndex unpacked = model.addItem(0, Types::FspManifest, 0, "Manifest", UString(), UString(),
-                                               UByteArray(), UByteArray("data"), UByteArray(), Fixed, section);
+                                               UByteArray(), UByteArray("data"), UByteArray(), section);
     model.setCompressed(section, true);
     model.setCompressed(unpacked, true);
     context.addSignatureBlock(unpacked, 1, 3);
@@ -89,11 +89,11 @@ TEST_CASE("A hash an item has of itself is recorded in the image, and passed ove
     TreeModel model;
     ParserContext context(&model);
     const UModelIndex image = model.addItem(0, Types::Image, Subtypes::UefiImage, "Image", UString(), UString(),
-                                            UByteArray(), UByteArray(0x40, 'x'), UByteArray(), Fixed);
+                                            UByteArray(), UByteArray(0x40, 'x'), UByteArray());
     const UModelIndex inside = model.addItem(0x10, Types::Padding, 0, "Firmware", UString(), UString(),
-                                             UByteArray(), UByteArray(0x30, 'x'), UByteArray(), Fixed, image);
+                                             UByteArray(), UByteArray(0x30, 'x'), UByteArray(), image);
     const UModelIndex unpacked = model.addItem(0, Types::Padding, 0, "Firmware", UString(), UString(),
-                                               UByteArray(), UByteArray(0x30, 'x'), UByteArray(), Fixed, inside);
+                                               UByteArray(), UByteArray(0x30, 'x'), UByteArray(), inside);
     model.setCompressed(inside, true);
     model.setCompressed(unpacked, true);
     const ItemProtection protection = { IntegrityMechanisms::ControllerHash,
@@ -118,7 +118,7 @@ TEST_CASE("A hash or signature of no bytes isn't recorded, except for that of an
     const UString none;
     const UByteArray data(0x100, 'a');
     const UModelIndex image =
-        model.addItem(0, Types::Image, 0, UString("image"), none, none, UByteArray(), data, UByteArray(), Fixed);
+        model.addItem(0, Types::Image, 0, UString("image"), none, none, UByteArray(), data, UByteArray());
     const ItemProtection protection = { IntegrityMechanisms::ControllerSignature,
                                         TCG_HASH_ALGORITHM_ID_SHA256,
                                         IntegrityResults::Valid,

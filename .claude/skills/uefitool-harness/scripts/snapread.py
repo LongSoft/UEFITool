@@ -2,7 +2,7 @@
 offset, and searches over every baseline of a set. harness.py calls these.
 
 An item is a dict: path ('0.2.11'), depth, type, subtype, name (the rest of its tree line), offset, base
-(None inside compressed data), header, body, tail and uncompressed sizes, align, fixed, compressed, coverage
+(None inside compressed data), header, body, tail and uncompressed sizes, align, compressed, coverage
 ('full:valid', None for an item no hash or signature covers), records (the texts of its record lines), pdata
 (those joined with '; ', or the parsing-data line of a snapshot older than the record lines), info (its info
 lines) and messages (the texts of its messages).
@@ -57,7 +57,7 @@ def parse(text):
             kind = fields[0].split(' / ', 1)
             item = dict(path=m.group(1), depth=m.group(1).count('.'), type=kind[0].strip(),
                         subtype=kind[1].strip() if len(kind) > 1 else '', name=' | '.join(fields[1:]).strip(),
-                        offset=0, base=None, header=0, body=0, tail=0, uncompressed=None, align=None, fixed=0,
+                        offset=0, base=None, header=0, body=0, tail=0, uncompressed=None, align=None,
                         compressed=0, coverage=None, records=[], pdata='', info=[], messages=[])
             items.append(item)
             by_path[item['path']] = item

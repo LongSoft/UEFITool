@@ -229,7 +229,7 @@ static void addFile(ParserContext & context, const CseFile & file, const UByteAr
         info.text("Contents", text);
     const UModelIndex index = context.model->addItem(
         file.offset, Types::CseFile, 0, usprintf("File %u", file.number), text, info.lines(), UByteArray(),
-        data.mid((int)file.offset, (int)file.size), UByteArray(), Movable, parent);
+        data.mid((int)file.offset, (int)file.size), UByteArray(), parent);
     if (file.number == CSE_FS_DEFAULT_FILES)
         context.verifyLater(ItemLists::CseDefaultFiles, index);
 }
@@ -272,7 +272,7 @@ void parseCseFileSystem(ParserContext & context, const UByteArray & partition, c
     const UINT32 size = fileSystem.pageCount * CSE_FS_PAGE_SIZE;
     const UModelIndex index =
         context.model->addItem(0, Types::CseFileSystem, 0, UString("CSE file system"), UString(), info.lines(),
-                               UByteArray(), partition.left((int)size), UByteArray(), Fixed, parent);
+                               UByteArray(), partition.left((int)size), UByteArray(), parent);
     if ((UINT32)partition.size() > size)
         addPadding(context.model, size, partition.mid((int)size), parent);
     if (fileSystem.damagedChunks > 0)

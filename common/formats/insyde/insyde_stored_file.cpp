@@ -71,9 +71,9 @@ USTATUS parseInsydeStoredFile(ParserContext & context, const UByteArray & data, 
     ItemInfo info;
     info.text("File name", name);
     info.hex("State", header.State, 8);
-    const UModelIndex index = model->addItem(
-        localOffset, Types::InsydeStoredFile, 0, UString("Insyde stored file"), name, info.toString(),
-        data.left(headerSize), data.mid(headerSize), UByteArray(), fixedStateInRawArea(model, parent), parent);
+    const UModelIndex index =
+        model->addItem(localOffset, Types::InsydeStoredFile, 0, UString("Insyde stored file"), name,
+                       info.toString(), data.left(headerSize), data.mid(headerSize), UByteArray(), parent);
     if (name == UString(INSYDE_BIOS_BACKUP_FILE))
         parseRawArea(context, index);
     if (name == UString(INSYDE_ME_HASH_FILE) && header.DataSize == SHA256_HASH_SIZE && model->inImage(index))

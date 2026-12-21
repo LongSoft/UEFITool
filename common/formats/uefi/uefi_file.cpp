@@ -368,9 +368,8 @@ USTATUS parseFileHeader(ParserContext & context, const UByteArray & file, const 
     const bool isVtf = fileGuid == EFI_FFS_VOLUME_TOP_FILE_GUID;
     const UString name = isPad ? UString("Padding file") : guidToUString(fileHeader.Name);
     const UString text = isVtf ? UString("Volume Top File") : UString();
-    const ItemFixedState fixed = (ItemFixedState)((fileHeader.Attributes & FFS_ATTRIB_FIXED) != 0);
     index = model->addItem(localOffset, Types::File, fileHeader.Type, name, text, info.lines(), header, body, tail,
-                           fixed, parent);
+                           parent);
 
     FILE_RECORD fileRecord = { };
     fileRecord.emptyByte = ownEmptyByte;
@@ -510,7 +509,6 @@ static bool parseRawFileBody(ParserContext & context, const UModelIndex & index,
     // parses UEFI PI and what leads to it, parses it too
     if (isAmiRomHoleGuid(fileGuid)) {
         model->setText(index, UString("AMI ROM hole"));
-        model->setFixed(index, Fixed);
         context.addPin(index, PinReasons::RomHole);
         result = parseRawArea(context, index);
         return true;
@@ -648,7 +646,7 @@ USTATUS parsePadFileBody(ParserContext & context, const UModelIndex & index)
     const UINT32 headerSize = model->headerSize(index);
     if (dataOffset > 0)
         model->addItem(headerSize, Types::FreeSpace, 0, UString("Free space"), UString(), UString(), UByteArray(),
-                       body.left(dataOffset), UByteArray(), Movable, index);
+                       body.left(dataOffset), UByteArray(), index);
     const UByteArray padding = body.mid(dataOffset);
 
     // Check for that data to be recovery startup AP data for x86
@@ -668,18 +666,18 @@ USTATUS parsePadFileBody(ParserContext & context, const UModelIndex & index)
         const UINT32 foundOffset = headerSize + dataOffset;
         const UModelIndex code =
             model->addItem(foundOffset, Types::Padding, Subtypes::DataPadding, UString(found.name), UString(),
-                           found.info, UByteArray(), padding.left(found.size), UByteArray(), Fixed, index);
+                           found.info, UByteArray(), padding.left(found.size), UByteArray(), index);
         context.addPin(code, PinReasons::LocatedByAddress);
         if ((UINT32)padding.size() > found.size)
             model->addItem(foundOffset + found.size, Types::FreeSpace, 0, UString("Free space"), UString(),
-                           UString(), UByteArray(), padding.mid(found.size), UByteArray(), Movable, index);
+                           UString(), UByteArray(), padding.mid(found.size), UByteArray(), index);
         return U_SUCCESS;
     }
 
     // Some vendors keep microcode updates and other items in padding files, so the data is parsed as a raw area
     const UModelIndex dataIndex =
         model->addItem(headerSize + dataOffset, Types::Padding, Subtypes::DataPadding, UString("Non-UEFI data"),
-                       UString(), UString(), UByteArray(), padding, UByteArray(), Fixed, index);
+                       UString(), UString(), UByteArray(), padding, UByteArray(), index);
     context.addPin(dataIndex, PinReasons::NotUnderstood, NotUnderstoodCauses::DataPadding);
     context.msgWarning(FileMessages::NonUefiDataInPadFile, UString("Non-UEFI data found in padding file"),
                        dataIndex);

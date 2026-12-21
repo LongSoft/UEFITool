@@ -184,12 +184,11 @@ USTATUS parseHpRangeTable(ParserContext & context, const UByteArray & data, cons
     info.text("Platform", platform);
     info.text("BIOS version", version);
     info.text("Date", usprintf("%02u.%02u.%04u", table.header.Day, table.header.Month, table.header.Year));
-    const ItemFixedState fixed = fixedStateInRawArea(model, parent);
     const UINT32 rangesOffset = offsetof(HP_RANGE_TABLE_START, Ranges);
-    const UModelIndex index = model->addItem(
-        localOffset, Types::HpRangeTable, 0, UString("HP signed range table"), platform + UString(" ") + version,
-        info.toString(), data.left(rangesOffset), data.mid(rangesOffset, sizeof(table.start.Ranges)),
-        data.mid(sizeof(table.start)), fixed, parent);
+    const UModelIndex index =
+        model->addItem(localOffset, Types::HpRangeTable, 0, UString("HP signed range table"),
+                       platform + UString(" ") + version, info.toString(), data.left(rangesOffset),
+                       data.mid(rangesOffset, sizeof(table.start.Ranges)), data.mid(sizeof(table.start)), parent);
 
     const UINT32 signedEnd = HP_FIRST_SIGNED_RANGE + signatureCount(table, reader);
     for (UINT32 i = 0; i < HP_RANGE_COUNT; i++) {
@@ -200,8 +199,7 @@ USTATUS parseHpRangeTable(ParserContext & context, const UByteArray & data, cons
         rangeInfo.hex("Range address", range.Address, 8);
         rangeInfo.size("Range size", range.Size);
         model->addItem(offset, Types::HpRangeTableEntry, 0, UString(rangeName(range, isSigned)), UString(),
-                       rangeInfo.toString(), data.mid(offset, sizeof(range)), UByteArray(), UByteArray(), fixed,
-                       index);
+                       rangeInfo.toString(), data.mid(offset, sizeof(range)), UByteArray(), UByteArray(), index);
     }
     if (model->inImage(index))
         context.verifyLater(ItemLists::HpRangeTables, index);

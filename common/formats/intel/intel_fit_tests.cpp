@@ -461,7 +461,6 @@ TEST_CASE("A FIT in a raw area is a table with an item for each entry")
     CHECK(model.text(tableItem).isEmpty());
     CHECK(model.header(tableItem).size() == 0x10);
     CHECK(str(model.info(tableItem)).find("Entry count: 2\n") != std::string::npos);
-    CHECK(model.fixed(tableItem));
     REQUIRE(model.rowCount(tableItem) == 2);
     const UModelIndex entryItem = model.index(0, 0, tableItem);
     CHECK(model.type(entryItem) == Types::IntelFitEntry);
@@ -483,15 +482,14 @@ TEST_CASE("A FIT in a raw area is a table with an item for each entry")
     REQUIRE(references.size() == 1);
     CHECK(references[0].field == 0);
 
-    // The table nothing points to is shown the same way and doesn't fix its file
+    // The table nothing points to is shown the same way
     const UModelIndex otherFile = model.index(2, 0, volume);
     REQUIRE(model.rowCount(otherFile) == 2);
     CHECK(model.type(model.index(0, 0, otherFile)) == Types::IntelFit);
-    CHECK_FALSE(model.fixed(otherFile));
     CHECK(ParserInvariants(&model).verify(image).empty());
 }
 
-TEST_CASE("A FIT outside of files and one in a padding file are fixed at their places")
+TEST_CASE("A FIT is shown outside of files and in a padding file")
 {
     const std::vector<std::pair<UINT64, UINT8>> entries(1, std::make_pair((UINT64)0, (UINT8)INTEL_FIT_TYPE_EMPTY));
     const std::string table = fitTable(entries);
@@ -509,8 +507,6 @@ TEST_CASE("A FIT outside of files and one in a padding file are fixed at their p
         REQUIRE(tables[i].isValid());
         const int tableBase = i == 0 ? 0 : 0x1000 + 0x48 + 0x18;
         CHECK(model.base(tables[i]) == tableBase);
-        CHECK(model.fixed(tables[i]));
-        CHECK(model.fixed(model.index(0, 0, tables[i])));
     }
     CHECK(ParserInvariants(&model).verify(image).empty());
 }

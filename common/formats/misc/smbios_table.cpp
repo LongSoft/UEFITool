@@ -231,7 +231,7 @@ USTATUS parseSmbiosTable(ParserContext & context, const UModelIndex & index)
     const UINT32 offset = model->headerSize(index);
     const UModelIndex tableIndex =
         model->addItem(offset, Types::SmbiosTable, 0, UString("SMBIOS table"), UString(), info.toString(),
-                       UByteArray(), data.left(size), UByteArray(), Movable, index);
+                       UByteArray(), data.left(size), UByteArray(), index);
     for (size_t i = 0; i < structures.size(); i++) {
         const SmbiosStructure & structure = structures[i];
         ItemInfo structureInfo;
@@ -243,7 +243,7 @@ USTATUS parseSmbiosTable(ParserContext & context, const UModelIndex & index)
                         structureInfo);
         model->addItem(structure.offset, Types::SmbiosStructure, 0, UString(smbiosTypeName(structure.header.Type)),
                        UString(), structureInfo.toString(), data.mid(structure.offset, structure.header.Length),
-                       data.mid(structure.offset + structure.header.Length, stringsSize), UByteArray(), Movable,
+                       data.mid(structure.offset + structure.header.Length, stringsSize), UByteArray(),
                        tableIndex);
     }
     // The free space after the table moves with it, as the table does: a padding of the raw area would fix the
@@ -251,7 +251,7 @@ USTATUS parseSmbiosTable(ParserContext & context, const UModelIndex & index)
     if (size < (UINT32)data.size()) {
         const UByteArray rest = data.mid(size);
         model->addItem(offset + size, Types::Padding, getPaddingType(rest), UString("Padding"), UString(),
-                       UString(), UByteArray(), rest, UByteArray(), Movable, index);
+                       UString(), UByteArray(), rest, UByteArray(), index);
     }
     return U_SUCCESS;
 }

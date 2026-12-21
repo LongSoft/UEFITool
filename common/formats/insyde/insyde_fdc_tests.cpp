@@ -71,7 +71,6 @@ TEST_CASE("A store outside an NVRAM volume isn't taken for the volume whose head
     CHECK(str(model.name(index)) == "Insyde FDC store");
     CHECK(model.fullSize(index) == TEST_STORE_SIZE);
     CHECK(model.headerSize(index) == sizeof(INSYDE_FDC_STORE_HEADER));
-    CHECK(model.fixed(index));
     CHECK(countItems(model, Types::VssEntry) == 1);
     CHECK(str(model.text(firstItem(model, Types::VssEntry))) == "Setup");
     CHECK(countItems(model, Types::Volume) == 2);

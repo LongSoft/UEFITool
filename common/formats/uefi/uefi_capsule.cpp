@@ -138,7 +138,7 @@ static USTATUS parseUefiCapsule(ParserContext & context, const UByteArray & caps
     }
     index = context.model->addItem(localOffset, Types::Capsule, Subtypes::UefiCapsule, UString("UEFI capsule"),
                                    UString(), info.lines(), capsule.left(headerSize), capsule.mid(headerSize),
-                                   UByteArray(), Fixed, parent);
+                                   UByteArray(), parent);
     if (!isFmp)
         return parseCapsuleImage(context, capsule, headerSize, index);
     if (fmp.result == FmpCapsule::Valid)
@@ -179,7 +179,7 @@ static USTATUS parseToshibaCapsule(ParserContext & context, const UByteArray & c
     const ItemInfo info = capsuleInfo(header.CapsuleGuid, header.FullSize - header.HeaderSize, header.Flags);
     index = context.model->addItem(
         localOffset, Types::Capsule, Subtypes::ToshibaCapsule, UString("Toshiba capsule"), UString(), info.lines(),
-        capsule.left(header.HeaderSize), capsule.mid(header.HeaderSize), UByteArray(), Fixed, parent);
+        capsule.left(header.HeaderSize), capsule.mid(header.HeaderSize), UByteArray(), parent);
     return parseCapsuleImage(context, capsule, header.HeaderSize, index);
 }
 
@@ -281,7 +281,7 @@ static USTATUS parseAptioCapsule(ParserContext & context, const UByteArray & cap
     }
     const UINT8 subtype = signedCapsule ? Subtypes::AptioSignedCapsule : Subtypes::AptioUnsignedCapsule;
     index = context.model->addItem(localOffset, Types::Capsule, subtype, UString("AMI Aptio capsule"), UString(),
-                                   info.lines(), headerData, body, UByteArray(), Fixed, parent);
+                                   info.lines(), headerData, body, UByteArray(), parent);
     const UINT32 capsuleBase = context.model->base(index);
     addAptioSignatureFacts(context, signature, index, capsuleBase, capsuleBase + headerSize + imageOffset);
     reportAptioCapsule(context, index, signedCapsule, leakedSigningKey, leakedRootKey, signature);

@@ -148,7 +148,7 @@ USTATUS parseIntelFspManifest(ParserContext & context, const UByteArray & data, 
     const UModelIndex index =
         model->addItem(localOffset, Types::FspManifest, 0, UString("Intel FSP boot manifest"), UString(),
                        manifestInfo(header).toString(), data.left(sizeof(header)), data.mid(sizeof(header)),
-                       UByteArray(), fixedStateInRawArea(model, parent), parent);
+                       UByteArray(), parent);
     if (model->inImage(index))
         context.verifyLater(ItemLists::IntelFspManifests, index);
     return U_SUCCESS;

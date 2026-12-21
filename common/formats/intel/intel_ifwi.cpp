@@ -244,7 +244,7 @@ static void addIfwiPartitions(ParserContext & context, const UByteArray & region
             info.text("State", usprintf("empty (%02Xh)", emptyByte));
         const UModelIndex partitionIndex =
             context.model->addItem(entry.ptEntry.Offset, entry.type, entry.subtype, name, UString(), info.lines(),
-                                   UByteArray(), partition, UByteArray(), Fixed, parent);
+                                   UByteArray(), partition, UByteArray(), parent);
 
         UModelIndex tableIndex;
         UINT32 signature = 0;
@@ -274,7 +274,7 @@ static USTATUS parseIfwi16Region(ParserContext & context, const UByteArray & reg
     addIfwiPartitionEntries(info, header.DataPartition, header.BootPartition);
     info.hex("Checksum", header.Checksum);
     index = context.model->addItem(0, Types::IfwiHeader, 0, UString("IFWI 1.6 header"), UString(), info.lines(),
-                                   UByteArray(), region.left(sizeof(header)), UByteArray(), Fixed, parent);
+                                   UByteArray(), region.left(sizeof(header)), UByteArray(), parent);
 
     const std::vector<IfwiPartitionInfo> map =
         ifwiPartitionMap(context, ifwiPartitions(header.DataPartition, header.BootPartition), sizeof(header),
@@ -340,7 +340,7 @@ static USTATUS parseIfwi17Region(ParserContext & context, const UByteArray & reg
         info.hex("Error log size", errorLog.Size);
     }
     index = context.model->addItem(0, Types::IfwiHeader, 0, UString("IFWI 1.7 header"), UString(), info.lines(),
-                                   UByteArray(), region.left(headerSize), UByteArray(), Fixed, parent);
+                                   UByteArray(), region.left(headerSize), UByteArray(), parent);
 
     std::vector<IfwiPartitionInfo> partitions = ifwiPartitions(header.DataPartition, header.BootPartition);
     if (ifwiEntryUsed(header.TempPage))

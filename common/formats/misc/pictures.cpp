@@ -273,10 +273,9 @@ USTATUS parsePicture(ParserContext & context, const UByteArray & data, const UIN
         return U_INVALID_PARAMETER;
     if (picture.subtype == Subtypes::PngPicture)
         picture.checksumsValid = pngChecksumsValid(data);
-    const UModelIndex index =
-        context.model->addItem(localOffset, Types::Picture, picture.subtype, pictureName(picture),
-                               dimensions(picture), pictureInfo(picture).toString(), UByteArray(), data,
-                               UByteArray(), fixedStateInRawArea(context.model, parent), parent);
+    const UModelIndex index = context.model->addItem(
+        localOffset, Types::Picture, picture.subtype, pictureName(picture), dimensions(picture),
+        pictureInfo(picture).toString(), UByteArray(), data, UByteArray(), parent);
     const bool checksumInvalid = picture.subtype == Subtypes::PngPicture && !picture.checksumsValid;
     if (checksumInvalid)
         context.msgError(PictureMessages::PngChecksumInvalid,

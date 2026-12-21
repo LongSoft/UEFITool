@@ -274,7 +274,6 @@ static UModelIndex addFile(TreeModel* model, const UByteArray & volume, const UI
     const UINT32 headerSize = sizeof(header);
     const UByteArray body = volume.mid(offset + headerSize, uint24ToUint32(header.Size) - headerSize);
     const bool isPadding = header.Type == EFI_FV_FILETYPE_PAD;
-    const bool isCode = header.Type == PHOENIX_FILETYPE_FLASH_CODE;
     const UString fileName = fileNameText(header.Name);
 
     ItemInfo info;
@@ -300,9 +299,8 @@ static UModelIndex addFile(TreeModel* model, const UByteArray & volume, const UI
         name = UString("Padding file");
     else if (fileName.isEmpty())
         name = guidToUString(header.Name);
-    const ItemFixedState fixed = isCode ? Fixed : Movable;
     const UModelIndex index = model->addItem(offset, Types::File, header.Type, name, UString(), info.toString(),
-                                             volume.mid(offset, headerSize), body, UByteArray(), fixed, parent);
+                                             volume.mid(offset, headerSize), body, UByteArray(), parent);
     FILE_RECORD fileRecord = { };
     fileRecord.emptyByte = ERASED_BYTE;
     fileRecord.guid = header.Name;
@@ -320,7 +318,7 @@ static void addFiles(TreeModel* model, const UByteArray & volume, const UModelIn
         const UByteArray blank = volume.mid(offset, next - offset);
         if (next == size) {
             model->addItem(offset, Types::FreeSpace, 0, UString("Volume free space"), UString(), UString(),
-                           UByteArray(), blank, UByteArray(), Movable, index);
+                           UByteArray(), blank, UByteArray(), index);
             return;
         }
         // A few blank bytes align the data of the next file
@@ -350,15 +348,14 @@ static void parseDirectory(TreeModel* model, const UModelIndex & file,
     const UModelIndex index =
         model->addItem(fileHeaderSize, Types::PhoenixFlashDirectory, 0, UString("Phoenix flash directory"),
                        UString(), info.toString(), body.left(sizeof(header)),
-                       body.mid(sizeof(header), tableSize - (int)sizeof(header)), UByteArray(), Movable, file);
+                       body.mid(sizeof(header), tableSize - (int)sizeof(header)), UByteArray(), file);
     for (size_t i = 0; i < entries.size(); i++) {
         const UINT32 offset = (UINT32)(sizeof(header) + i * entrySize);
         ItemInfo entryInfo;
         entryInfo.hex("Address", entries[i].Address, 8);
         entryInfo.size("Size", entries[i].Size);
         model->addItem(offset, Types::PhoenixFlashDirectoryEntry, 0, guidToUString(entries[i].Guid), UString(),
-                       entryInfo.toString(), body.mid(offset, entrySize), UByteArray(), UByteArray(), Movable,
-                       index);
+                       entryInfo.toString(), body.mid(offset, entrySize), UByteArray(), UByteArray(), index);
     }
     if (tableSize < (UINT32)body.size())
         addPadding(model, fileHeaderSize + tableSize, body.mid(tableSize), file);
@@ -373,7 +370,7 @@ static void parseVolume(ParserContext & context, const UByteArray & volume, cons
     info.hex("Address", range.address, 8);
     const UModelIndex index =
         model->addItem(localOffset, Types::Volume, Subtypes::PhoenixVolume, guidToUString(range.guid), UString(),
-                       info.toString(), UByteArray(), volume, UByteArray(), Fixed, parent);
+                       info.toString(), UByteArray(), volume, UByteArray(), parent);
     addFiles(model, volume, index);
     for (int i = 0; i < model->rowCount(index); i++) {
         const UModelIndex child = model->index(i, 0, index);
@@ -426,7 +423,7 @@ static void parseVariables(TreeModel* model, const UByteArray & data, const Phoe
     info.result("Checksum", computedChecksum(data, 0) == 0);
     const UModelIndex index =
         model->addItem(localOffset, Types::PhoenixVariableStore, 0, UString("Phoenix variable store"), UString(),
-                       info.toString(), data.left(start), data.mid(start), UByteArray(), Fixed, parent);
+                       info.toString(), data.left(start), data.mid(start), UByteArray(), parent);
     UINT32 offset = start;
     for (size_t i = 0; i < headers.size(); i++) {
         const PHOENIX_VARIABLE_HEADER & header = headers[i];
@@ -441,7 +438,7 @@ static void parseVariables(TreeModel* model, const UByteArray & data, const Phoe
         variableInfo.checksum("Checksum", header.Checksum, computedChecksum(variable, header.Checksum), 2);
         model->addItem(offset, Types::PhoenixVariableEntry, 0, uFromUcs2(name.constData(), (size_t)name.size()),
                        UString(), variableInfo.toString(), variable.left(header.DataOffset),
-                       variable.mid(header.DataOffset), UByteArray(), Fixed, index);
+                       variable.mid(header.DataOffset), UByteArray(), index);
         offset += header.Size;
     }
     if (offset < (UINT32)data.size())
@@ -489,7 +486,7 @@ static void parseBlocks(TreeModel* model, const UByteArray & data, const UINT32 
     info.checksum("Directory checksum", header.Checksum, computedChecksum(directory, header.Checksum), 2);
     info.checksum("Checksum", checksum, computedChecksum(data, checksum), 2);
     model->addItem(localOffset, Types::PhoenixBlockDirectory, 0, UString("Phoenix block directory"), UString(),
-                   info.toString(), directory, data.mid(header.Size), UByteArray(), Fixed, parent);
+                   info.toString(), directory, data.mid(header.Size), UByteArray(), parent);
 }
 
 // Adds the ranges with files as volumes, and those with variables and named blocks as tables. The others are
@@ -540,6 +537,6 @@ USTATUS parsePhoenixCodeReference(ParserContext & context, const UByteArray & se
     index = context.model->addItem(localOffset, Types::Section, PHOENIX_SECTION_CODE_REFERENCE,
                                    sectionTypeToUString(PHOENIX_SECTION_CODE_REFERENCE) + UString(" section"),
                                    UString(), info.toString(), section.left(headerSize), section.mid(headerSize),
-                                   UByteArray(), Movable, parent);
+                                   UByteArray(), parent);
     return U_SUCCESS;
 }

@@ -112,7 +112,7 @@ static UModelIndex add(TreeModel & model, const UINT32 offset, const int size, c
                        const UINT8 type = Types::Padding)
 {
     return model.addItem(offset, type, 0, UString("item"), UString(), UString(), UByteArray(),
-                         UByteArray(size, '\x5A'), UByteArray(), Fixed, parent);
+                         UByteArray(size, '\x5A'), UByteArray(), parent);
 }
 
 static void cover(TreeModel & model, const UModelIndex & source, const UINT32 offset, const UINT32 size,
@@ -596,7 +596,7 @@ TEST_CASE("Volumes that are marked for removal aren't reported")
         for (int i = 0; i < 2; i++) {
             const UModelIndex file =
                 model.addItem(0, Types::File, EFI_FV_FILETYPE_DRIVER, UString("file"), UString(), UString(),
-                              UByteArray(), UByteArray(0x80, '\x5A'), UByteArray(), Fixed, volumes[i]);
+                              UByteArray(), UByteArray(0x80, '\x5A'), UByteArray(), volumes[i]);
             context.verifyLater(ItemLists::EfiExecutables, add(model, 0, 0x40, file, Types::Section));
         }
         cover(model, table, 0x100, 0x100, IntegrityResults::Valid);
@@ -635,7 +635,7 @@ struct VolumeForRoom {
     {
         items.push_back(model.addItem(base - 0x80, type, EFI_FV_FILETYPE_DRIVER, UString("item"), UString(),
                                       UString(), UByteArray(headerSize, '\x5A'),
-                                      UByteArray(size - headerSize, '\x5A'), UByteArray(), Fixed, volume));
+                                      UByteArray(size - headerSize, '\x5A'), UByteArray(), volume));
     }
 };
 
@@ -702,7 +702,7 @@ TEST_CASE("Free space that can't hold the header of a file is no room for an exe
     const UModelIndex file =
         model.addItem(0, Types::File, EFI_FV_FILETYPE_DRIVER, UString("file"), UString(), UString(),
                       UByteArray(sizeof(EFI_FFS_FILE_HEADER), '\x5A'),
-                      UByteArray(0x100 - sizeof(EFI_FFS_FILE_HEADER), '\x5A'), UByteArray(), Fixed, volume);
+                      UByteArray(0x100 - sizeof(EFI_FFS_FILE_HEADER), '\x5A'), UByteArray(), volume);
     (void)add(model, 0x100, 8, volume, Types::FreeSpace);
     context.verifyLater(ItemLists::EfiExecutables, add(model, 0, 0x40, file, Types::Section));
     cover(model, table, 0x80, 0x110, IntegrityResults::Valid);
@@ -747,7 +747,7 @@ TEST_CASE("Volumes that only hashes protect are reported when signatures protect
         for (int j = 0; j < 2; j++) {
             const UModelIndex driver =
                 model.addItem(0, Types::File, EFI_FV_FILETYPE_DRIVER, UString("file"), UString(), UString(),
-                              UByteArray(), UByteArray(0x80, '\x5A'), UByteArray(), Fixed, volumes[j]);
+                              UByteArray(), UByteArray(0x80, '\x5A'), UByteArray(), volumes[j]);
             context.verifyLater(ItemLists::EfiExecutables, add(model, 0, 0x40, driver, Types::Section));
         }
         if (cases[i].signedSize != 0)
@@ -802,7 +802,7 @@ TEST_CASE("Executables next to a variable store are reported, also in an image w
         const UModelIndex volume = add(model, 0x100, 0x300, image, Types::Volume);
         const UModelIndex store =
             model.addItem(0, Types::File, cases[i].fileType, UString("file"), UString(), UString(), cases[i].guid,
-                          UByteArray(0xF0, '\x5A'), UByteArray(), Fixed, volume);
+                          UByteArray(0xF0, '\x5A'), UByteArray(), volume);
         (void)add(model, 0, 0x20, store, cases[i].itemType);
         UModelIndex parent = volume;
         if (cases[i].isNested)
@@ -810,7 +810,7 @@ TEST_CASE("Executables next to a variable store are reported, also in an image w
         const UINT32 offset = cases[i].isNested ? 0 : 0x100;
         const UModelIndex driver =
             model.addItem(offset, Types::File, EFI_FV_FILETYPE_DRIVER, UString("file"), UString(), UString(),
-                          UByteArray(), UByteArray(0x100, '\x5A'), UByteArray(), Fixed, parent);
+                          UByteArray(), UByteArray(0x100, '\x5A'), UByteArray(), parent);
         context.verifyLater(ItemLists::EfiExecutables, add(model, 0, 0x40, driver, Types::Section));
         const size_t before = context.messageCount();
         reportWritableExecutables(context);
@@ -845,7 +845,7 @@ struct VolumesWithoutCode {
     UModelIndex addVolume(const UINT8 subtype, const UINT32 base)
     {
         return model.addItem(base, Types::Volume, subtype, UString("volume"), UString(), UString(), UByteArray(),
-                             UByteArray(0x200, '\x5A'), UByteArray(), Fixed, image);
+                             UByteArray(0x200, '\x5A'), UByteArray(), image);
     }
 
     UModelIndex addFile(const UModelIndex & volume, const UINT8 type)
@@ -853,7 +853,7 @@ struct VolumesWithoutCode {
         const int headerSize = sizeof(EFI_FFS_FILE_HEADER);
         return model.addItem(0, Types::File, type, UString("file"), UString(), UString(),
                              UByteArray(headerSize, '\x5A'), UByteArray(0x200 - headerSize, '\x5A'), UByteArray(),
-                             Fixed, volume);
+                             volume);
     }
 
     // The text of the message about the volumes, empty if there is none
@@ -897,7 +897,7 @@ TEST_CASE("Uncovered volumes without executables get one message for the image")
     test.model.setUncompressedData(packed, UByteArray(0x200, '\x5A'));
     const UModelIndex inside =
         test.model.addItem(0, Types::Volume, Subtypes::Ffs2Volume, UString("volume"), UString(), UString(),
-                           UByteArray(), UByteArray(0x200, '\x5A'), UByteArray(), Fixed, packed);
+                           UByteArray(), UByteArray(0x200, '\x5A'), UByteArray(), packed);
     test.model.setCompressed(inside, true);
     (void)add(test.model, 0, 0x200, inside, Types::FreeSpace);
     UModelIndex index;

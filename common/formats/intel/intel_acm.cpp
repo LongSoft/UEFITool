@@ -310,10 +310,10 @@ USTATUS parseIntelAcm(ParserContext & context, const UByteArray & data, const UI
         addSignatureLine(info, xmss, "XMSS signature");
     }
     TreeModel* model = context.model;
-    const UModelIndex item = model->addItem(
-        localOffset, Types::IntelAcm, subtype, itemSubtypeToUString(Types::IntelAcm, subtype) + UString(" ACM"),
-        UString(), info.lines(), data.left((int)acm.headerSize), data.mid((int)acm.headerSize), UByteArray(),
-        fixedStateInRawArea(model, parent), parent);
+    const UModelIndex item =
+        model->addItem(localOffset, Types::IntelAcm, subtype,
+                       itemSubtypeToUString(Types::IntelAcm, subtype) + UString(" ACM"), UString(), info.lines(),
+                       data.left((int)acm.headerSize), data.mid((int)acm.headerSize), UByteArray(), parent);
     reportInvalidSignatures(context, signature, xmss, item);
     addSignatureRecords(context, acm, signature, IntegrityMechanisms::AcmSignature, item);
     if (withXmss && acm.hasXmss)

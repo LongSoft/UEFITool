@@ -82,11 +82,10 @@ USTATUS parseCorebootArchive(ParserContext & context, const UByteArray & data, c
     ItemInfo info;
     info.hex("Version", header.Version);
     info.number("File count", entries.size());
-    const ItemFixedState fixed = fixedStateInRawArea(model, parent);
     const UINT32 headerSize = entries[0].Offset;
     const UModelIndex index = model->addItem(localOffset, Types::CorebootArchive, 0, UString("Coreboot archive"),
                                              UString(), info.toString(), data.left((int)headerSize),
-                                             data.mid((int)headerSize), UByteArray(), fixed, parent);
+                                             data.mid((int)headerSize), UByteArray(), parent);
     for (size_t i = 0; i < entries.size(); i++) {
         if (entries[i].Size == 0)
             continue;
@@ -95,7 +94,7 @@ USTATUS parseCorebootArchive(ParserContext & context, const UByteArray & data, c
         fileInfo.text("File name", name);
         const UModelIndex file = model->addItem(
             entries[i].Offset, Types::CorebootArchiveFile, 0, UString("Archive file"), name, fileInfo.toString(),
-            UByteArray(), data.mid((int)entries[i].Offset, (int)entries[i].Size), UByteArray(), fixed, index);
+            UByteArray(), data.mid((int)entries[i].Offset, (int)entries[i].Size), UByteArray(), index);
         (void)parseRawArea(context, file);
     }
     return U_SUCCESS;

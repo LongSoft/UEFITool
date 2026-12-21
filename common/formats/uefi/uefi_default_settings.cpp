@@ -109,7 +109,7 @@ USTATUS parseDefaultSettings(ParserContext & context, const UModelIndex & sectio
     }
     const UModelIndex settings =
         model->addItem(model->headerSize(section), Types::DefaultSettings, 0, name, UString(),
-                       info.lines() + changes, body.left(headerSize), data, UByteArray(), Movable, section);
+                       info.lines() + changes, body.left(headerSize), data, UByteArray(), section);
     if (storeSize == 0)
         return U_SUCCESS;
     (void)parseSettingsStore(context, settings);

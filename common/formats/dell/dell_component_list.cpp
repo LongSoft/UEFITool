@@ -131,7 +131,7 @@ USTATUS parseDellComponentList(ParserContext & context, const UModelIndex & inde
         info.text("Version", version);
         model->addItem(sectionHeaderSize + component.offset, Types::DellComponent, 0, UString("Dell component"),
                        name, info.lines(), data.mid(component.offset, headerSize),
-                       data.mid(nameOffset, component.size - headerSize), UByteArray(), Movable, index);
+                       data.mid(nameOffset, component.size - headerSize), UByteArray(), index);
     }
     return U_SUCCESS;
 }

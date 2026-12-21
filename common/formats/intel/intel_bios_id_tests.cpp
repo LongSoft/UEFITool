@@ -89,7 +89,6 @@ TEST_CASE("A BIOS ID shows the board, the version and the build time in it")
     CHECK(str(model.name(index)) == "BIOS ID");
     CHECK(str(model.text(index)) == "BOARDID1.R00.4043.A07.2112020541");
     CHECK((model.header(index) == toBytes(intel)));
-    CHECK_FALSE(model.fixed(index));
     CHECK(model.rowCount(model.parent(index)) == 2);
 }
 

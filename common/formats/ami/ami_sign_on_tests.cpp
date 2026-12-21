@@ -101,7 +101,6 @@ TEST_CASE("What follows the sign-on in its section is padding that moves with it
     CHECK(model.type(padding) == Types::Padding);
     CHECK(model.subtype(padding) == Subtypes::DataPadding);
     CHECK((model.body(padding) == toBytes(rest)));
-    CHECK_FALSE(model.fixed(section));
 }
 
 TEST_CASE("Only a whole sign-on of the known version in a section of its GUID is shown as one")

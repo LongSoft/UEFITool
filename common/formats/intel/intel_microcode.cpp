@@ -166,7 +166,7 @@ USTATUS addIntelMicrocode(ParserContext & context, const UByteArray & data, cons
 
     const UModelIndex index =
         context.model->addItem(localOffset, Types::IntelMicrocode, 0, UString("Intel microcode"), UString(), text,
-                               UByteArray(), update.bytes, UByteArray(), Fixed, parent);
+                               UByteArray(), update.bytes, UByteArray(), parent);
     if (header.Checksum != checksum)
         context.msgError(MicrocodeMessages::ChecksumInvalid,
                          usprintf("Invalid microcode checksum %08Xh, should be %08Xh", header.Checksum, checksum),

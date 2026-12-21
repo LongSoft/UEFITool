@@ -266,8 +266,6 @@ TEST_CASE("An ACM in a raw area is an item, whether or not a FIT lists it")
         CHECK(str(model.info(item)).find("\nHeader version: 00030000h\n") != std::string::npos);
         // Keys, signatures and lists are for the Security tab, which tells only of a module the FIT lists
         CHECK(str(model.info(item)).find("public key") == std::string::npos);
-        CHECK_FALSE(model.fixed(item));
-        CHECK_FALSE(model.fixed(item.parent()));
         CHECK(parser.getSecurityInfo().isEmpty());
         CHECK(parser.getPublicKeys().empty());
         CHECK(ParserInvariants(&model).verify(image).empty());

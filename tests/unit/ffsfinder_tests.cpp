@@ -35,11 +35,10 @@ TEST_CASE("The searches look into the unpacked data of an item without children"
     const char guid[] = "\x44\x33\x22\x11\x66\x55\x88\x77\x99\xAA\xBB\xCC\xDD\xEE\xFF\x00";
     const UByteArray unpacked = ba("..needle") + UByteArray(guid, 16);
     TreeModel model;
-    const UModelIndex root =
-        model.addItem(0, Types::Image, 0, UString("image"), UString(), UString(), UByteArray(),
-                      ba("needle") + ba("packed"), UByteArray(), Fixed, UModelIndex());
+    const UModelIndex root = model.addItem(0, Types::Image, 0, UString("image"), UString(), UString(),
+                                           UByteArray(), ba("needle") + ba("packed"), UByteArray(), UModelIndex());
     const UModelIndex module = model.addItem(0, Types::CpdPartition, 0, UString("module"), UString(), UString(),
-                                             ba("needle"), ba("packed"), UByteArray(), Fixed, root);
+                                             ba("needle"), ba("packed"), UByteArray(), root);
     model.setUncompressedData(module, unpacked);
     model.setCompressed(module, true);
 
@@ -65,7 +64,7 @@ TEST_CASE("The searches look into the unpacked data of an item without children"
 
     // With children, what was unpacked is found in them only
     model.addItem(0, Types::Padding, 0, UString("child"), UString(), UString(), UByteArray(), unpacked,
-                  UByteArray(), Fixed, module);
+                  UByteArray(), module);
     CHECK(finder.findTextPattern(UString("needle"), SEARCH_MODE_BODY, false, Qt::CaseSensitive) == U_SUCCESS);
     CHECK(found(finder) == "ASCII text \"needle\" found in child at body-offset 02h\n");
     // ...and the packed data isn't searched, not even for what crosses into it from the header
@@ -84,11 +83,11 @@ TEST_CASE("A Unicode text search takes the low byte of a character first, as ima
     const UByteArray highFirst("\0S\0e\0t\0u\0p!", 11);
     TreeModel model;
     const UModelIndex root = model.addItem(0, Types::Image, 0, UString("image"), UString(), UString(),
-                                           UByteArray(), inImage + highFirst, UByteArray(), Fixed, UModelIndex());
+                                           UByteArray(), inImage + highFirst, UByteArray(), UModelIndex());
     model.addItem(0, Types::Padding, 0, UString("low first"), UString(), UString(), UByteArray(), inImage,
-                  UByteArray(), Fixed, root);
+                  UByteArray(), root);
     model.addItem(13, Types::Padding, 0, UString("high first"), UString(), UString(), UByteArray(), highFirst,
-                  UByteArray(), Fixed, root);
+                  UByteArray(), root);
 
     FfsFinder finder(&model);
     CHECK(finder.findTextPattern(UString("Setup"), SEARCH_MODE_BODY, true, Qt::CaseSensitive) == U_SUCCESS);
@@ -101,7 +100,7 @@ TEST_CASE("A Unicode text search takes the low byte of a character first, as ima
     // A character whose high byte is not zero
     const UByteArray greek("\xA9\x03\x00\x00", 4);
     model.addItem(24, Types::Padding, 0, UString("omega"), UString(), UString(), UByteArray(), greek, UByteArray(),
-                  Fixed, root);
+                  root);
     const UString omega = UString(QChar(0x03A9));
     CHECK(finder.findTextPattern(omega, SEARCH_MODE_BODY, true, Qt::CaseSensitive) == U_SUCCESS);
     CHECK(found(finder) == "Unicode text \"" + str(omega) + "\" found in omega at body-offset 00h\n");
@@ -122,12 +121,10 @@ TEST_CASE("A match tells its place in the whole data of its item")
     const char guid[] = "\x44\x33\x22\x11\x66\x55\x88\x77\x99\xAA\xBB\xCC\xDD\xEE\xFF\x00";
     const UByteArray body = ba("...needle") + UByteArray("n\0e\0e\0d\0l\0e\0", 12) + UByteArray(guid, 16);
     TreeModel model;
-    const UModelIndex root =
-        model.addItem(0, Types::Image, 0, UString("image"), UString(), UString(), UByteArray(),
-                      ba("headHEAD") + body, UByteArray(), Fixed, UModelIndex());
-    const UModelIndex module =
-        model.addItem(0, Types::CpdPartition, 0, UString("module"), UString(), UString("Info: told"),
-                      ba("headHEAD"), body, UByteArray(), Fixed, root);
+    const UModelIndex root = model.addItem(0, Types::Image, 0, UString("image"), UString(), UString(),
+                                           UByteArray(), ba("headHEAD") + body, UByteArray(), UModelIndex());
+    const UModelIndex module = model.addItem(0, Types::CpdPartition, 0, UString("module"), UString(),
+                                             UString("Info: told"), ba("headHEAD"), body, UByteArray(), root);
     model.setUncompressedData(module, ba(".....unpacked"));
 
     typedef std::pair<UINT32, UINT32> Place;

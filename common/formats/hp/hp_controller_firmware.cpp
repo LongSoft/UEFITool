@@ -130,8 +130,7 @@ USTATUS parseHpControllerLoader(ParserContext & context, const UByteArray & data
     info.size("Code size", loader.CodeSize);
     context.model->addItem(localOffset, Types::ControllerFirmware, Subtypes::ControllerFirmwareLoader,
                            UString("HP controller loader"), version, info.toString(), data.left(sizeof(loader)),
-                           data.mid(sizeof(loader)), UByteArray(), fixedStateInRawArea(context.model, parent),
-                           parent);
+                           data.mid(sizeof(loader)), UByteArray(), parent);
     return U_SUCCESS;
 }
 
@@ -201,13 +200,11 @@ USTATUS parseHpControllerParts(ParserContext & context, const UByteArray & data,
     if (!reader.read(0, header))
         return U_INVALID_PARAMETER;
     TreeModel* model = context.model;
-    const ItemFixedState fixed = fixedStateInRawArea(model, parent);
     ItemInfo info;
     info.number("Number of parts", header.Count);
-    const UModelIndex index =
-        model->addItem(localOffset, Types::ControllerFirmware, Subtypes::ControllerFirmwareParts,
-                       UString("HP controller parts"), UString(), info.toString(), data.left(sizeof(header)),
-                       data.mid(sizeof(header)), UByteArray(), fixed, parent);
+    const UModelIndex index = model->addItem(
+        localOffset, Types::ControllerFirmware, Subtypes::ControllerFirmwareParts, UString("HP controller parts"),
+        UString(), info.toString(), data.left(sizeof(header)), data.mid(sizeof(header)), UByteArray(), parent);
     UINT32 offset = sizeof(header);
     HP_CONTROLLER_PART_HEADER part;
     while (reader.read(offset, part)) {
@@ -218,7 +215,7 @@ USTATUS parseHpControllerParts(ParserContext & context, const UByteArray & data,
         partInfo.size("Data size", part.Size);
         const UModelIndex partIndex = model->addItem(
             offset, Types::ControllerFirmware, Subtypes::ControllerFirmwarePart, partTag(part.Tag), UString(),
-            partInfo.toString(), data.mid(offset, sizeof(part)), partData, UByteArray(), fixed, index);
+            partInfo.toString(), data.mid(offset, sizeof(part)), partData, UByteArray(), index);
         parsePart(context, partData, partIndex);
         offset = part.Offset + part.Size;
     }

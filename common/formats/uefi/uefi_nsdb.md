@@ -71,8 +71,8 @@ That the records follow each other up to the end of the store. It has no checksu
 
 ## Decisions
 
-- **The store isn't fixed in a file.** The firmware finds the file by its GUID, and the variables in it are only a copy
-  to start from. So neither the store nor the items above it are fixed, although other variable stores are.
+- **The store has no pin.** The firmware finds the file by its GUID, and the variables in it are only a copy to start
+  from. Files with the variable store in use have a pin, as the firmware writes to them where they are.
 - **A change shows at most 64 characters of the variable's name**, because a crafted store could repeat a very long one
   thousands of times.
 

@@ -43,7 +43,7 @@ USTATUS parseStartupApData(ParserContext & context, const UByteArray & data, con
     info.text("Jump target", UString("F000:FFD0"));
     const UModelIndex index = context.model->addItem(
         localOffset, Types::StartupApDataEntry, Subtypes::x86128kStartupApDataEntry, UString("Startup AP data"),
-        UString(), info.toString(), UByteArray(), data, UByteArray(), Fixed, parent);
+        UString(), info.toString(), UByteArray(), data, UByteArray(), parent);
     context.addPin(index, PinReasons::LocatedByAddress);
     return U_SUCCESS;
 }

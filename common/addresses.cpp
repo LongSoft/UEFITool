@@ -868,9 +868,6 @@ USTATUS addInfoRecursive(ParserContext & context, const UModelIndex & index, boo
         model->addInfo(index, usprintf("Base: %Xh\n", model->base(index)), false);
     }
 
-    // TODO: add Fixed information once the new builder is ready
-    // model->addInfo(index, usprintf("Fixed: %s\n", model->fixed(index) ? "Yes" : "No"), false);
-
     // Process child items
     for (int i = 0; i < model->rowCount(index); i++) {
         addInfoRecursive(context, index.model()->index(i, 0, index), enableCpuAddresses, cpuAddressesAllowed);

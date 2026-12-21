@@ -592,11 +592,11 @@ TEST_CASE("The hashes of a CSE partition in decompressed data are verified, but 
     const UByteArray packed = toBytes(std::string(4 * FILE_SIZE, 'p'));
     context.reset(packed);
     const UModelIndex section = model.addItem(0, Types::Section, 0, UString("section"), UString(), UString(),
-                                              UByteArray(), packed, UByteArray(), Fixed);
+                                              UByteArray(), packed, UByteArray());
     model.setUncompressedData(section, file);
     model.setCompressed(section, true);
     const UModelIndex unpacked = model.addItem(0, Types::MePartition, 0, UString("unpacked"), UString(), UString(),
-                                               UByteArray(), file, UByteArray(), Movable, section);
+                                               UByteArray(), file, UByteArray(), section);
     model.setCompressed(unpacked, true);
     UModelIndex table;
     CHECK(parseCpdRegion(context, file, 0, unpacked, table) == U_SUCCESS);
@@ -614,7 +614,7 @@ TEST_CASE("Reading the rest of a CSE partition from the image counts as hashing 
     const UByteArray file = toBytes(hashedPartition(PartitionOptions()));
     context.reset(file);
     const UModelIndex area = model.addItem(0, Types::Padding, Subtypes::DataPadding, UString("area"), UString(),
-                                           UString(), UByteArray(), file, UByteArray(), Fixed);
+                                           UString(), UByteArray(), file, UByteArray());
     const UINT64 budget = context.hashingBudget;
     UModelIndex table;
     CHECK(parseCpdRegion(context, file.left(MODULE + MODULE_SIZE), 0, area, table) == U_SUCCESS);

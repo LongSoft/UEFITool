@@ -213,15 +213,14 @@ struct ParserContext : public MessageSource {
             firstPassProgress(firstPassProgressOwner, index);
     }
 
-    // The fixed flag and text of an item and those above it, which a parser changes when it adds items. They are
-    // saved and restored around a parser that adds items whose place doesn't matter
-    struct AncestorState {
+    // The texts of an item and those above it, which a parser changes when it adds items. They are saved and
+    // restored around a parser whose items say nothing about the ones around them
+    struct AncestorText {
         UModelIndex index;
-        bool fixed;
         UString text;
     };
-    std::vector<AncestorState> saveAncestorStates(const UModelIndex & index) const;
-    void restoreAncestorStates(const std::vector<AncestorState> & states);
+    std::vector<AncestorText> saveAncestorTexts(const UModelIndex & index) const;
+    void restoreAncestorTexts(const std::vector<AncestorText> & states);
 
     // Whether an item is too deep in the tree for its contents to be parsed, with a warning when it is
     bool nestedTooDeep(const UModelIndex & index);

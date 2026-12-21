@@ -219,8 +219,7 @@ static void parsePfrManifest(ParserContext & context, const UModelIndex & index)
         if (body.at(offset) == PFR_DEFINITION_RANGE)
             rangeCount++;
         model->addItem(headerSize + offset, Types::PfrBlockEntry, Subtypes::DefinitionPfrBlockEntry, name,
-                       UString(), info.toString(), body.mid(offset, size), UByteArray(), UByteArray(), Fixed,
-                       index);
+                       UString(), info.toString(), body.mid(offset, size), UByteArray(), UByteArray(), index);
         offset += size;
     }
     ItemInfo count;
@@ -432,8 +431,7 @@ static void parsePfrMeasurements(TreeModel* model, const UModelIndex & index, co
         }
         model->addItem(headerSize + offset, Types::PfrBlockEntry, Subtypes::MeasurementPfrBlockEntry,
                        UString(name), UString(), info.toString(), body.mid(offset, sizeof(measurement)),
-                       body.mid(offset + sizeof(measurement), size - sizeof(measurement)), UByteArray(), Fixed,
-                       index);
+                       body.mid(offset + sizeof(measurement), size - sizeof(measurement)), UByteArray(), index);
         offset += size;
     }
     if (offset < (UINT32)body.size())
@@ -533,9 +531,9 @@ USTATUS parsePfrBlock(ParserContext & context, const UByteArray & block, const U
     UINT32 headerSize = PFR_BLOCK_CONTENT_OFFSET + attestationSize;
     if (isManifest)
         headerSize = PFR_BLOCK_CONTENT_OFFSET + (UINT32)sizeof(manifest);
-    const UModelIndex index = model->addItem(localOffset, Types::PfrBlock, subtype, UString("Intel PFR block"),
-                                             UString(), info.toString(), block.left(headerSize),
-                                             block.mid(headerSize), UByteArray(), Fixed, parent);
+    const UModelIndex index =
+        model->addItem(localOffset, Types::PfrBlock, subtype, UString("Intel PFR block"), UString(),
+                       info.toString(), block.left(headerSize), block.mid(headerSize), UByteArray(), parent);
     const ItemRange own256 = { offsetof(PFR_BLOCK_HEADER, Sha256), sizeof(blockHeader.Sha256) };
     const ItemRange own384 = { offsetof(PFR_BLOCK_HEADER, Sha384), sizeof(blockHeader.Sha384) };
     recordPfrContentHash(context, index, result256, TCG_HASH_ALGORITHM_ID_SHA256, own256);

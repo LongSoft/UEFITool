@@ -111,8 +111,6 @@ TEST_CASE("The copy of the Aptio capsule header shows its certificate, and its m
     CHECK(model.type(layout) == Types::AmiRomLayout);
     CHECK(model.rowCount(layout) == 2);
     CHECK(model.type(model.index(1, 0, index)) == Types::Padding);
-    CHECK_FALSE(model.fixed(model.index(1, 0, index)));
-    CHECK_FALSE(model.fixed(model.parent(index)));
 }
 
 TEST_CASE("A copy without a signature or a map shows what it has")

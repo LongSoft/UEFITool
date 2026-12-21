@@ -126,7 +126,7 @@ static void addVariable(ParserContext & context, const UByteArray & data, const 
     const UByteArray header = data.mid(offset, variable.headerSize);
     const UByteArray body = data.mid(offset + variable.headerSize, variable.dataSize);
     context.model->addItem(offset, Types::SysFEntry, subtype, name, UString(), UString(), header, body,
-                           UByteArray(), Fixed, parent);
+                           UByteArray(), parent);
 }
 
 USTATUS parseAppleSysfStore(ParserContext & context, const UByteArray & data, const UINT32 localOffset,
@@ -147,7 +147,7 @@ USTATUS parseAppleSysfStore(ParserContext & context, const UByteArray & data, co
     const char* name = isDiag ? "Apple Diag store" : "Apple SysF store";
     const UModelIndex index = context.model->addItem(localOffset, Types::SysFStore, 0, UString(name), UString(),
                                                      info.lines(), data.left(sizeof(store.header)),
-                                                     data.mid(sizeof(store.header)), UByteArray(), Fixed, parent);
+                                                     data.mid(sizeof(store.header)), UByteArray(), parent);
 
     UINT32 offset = sizeof(store.header);
     for (size_t i = 0; i < store.variables.size(); i++) {
@@ -159,7 +159,7 @@ USTATUS parseAppleSysfStore(ParserContext & context, const UByteArray & data, co
     const UByteArray rest = data.mid(offset);
     if (isUniformByte(data.mid(offset, crcOffset - offset), 0))
         context.model->addItem(offset, Types::FreeSpace, 0, UString("Free space"), UString(), UString(),
-                               UByteArray(), rest, UByteArray(), Fixed, index);
+                               UByteArray(), rest, UByteArray(), index);
     else
         addPadding(context.model, offset, rest, index);
     return U_SUCCESS;

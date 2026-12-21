@@ -162,7 +162,7 @@ USTATUS parseFtwStore(ParserContext & context, const UByteArray & data, const UI
     }
     const UModelIndex index =
         context.model->addItem(localOffset, Types::FtwStore, 0, UString("FTW store"), UString(), info.lines(),
-                               header.bytes, queue, UByteArray(), Fixed, parent);
+                               header.bytes, queue, UByteArray(), parent);
     if (!isCut)
         return U_SUCCESS;
     context.msgError(FtwMessages::CutShort,

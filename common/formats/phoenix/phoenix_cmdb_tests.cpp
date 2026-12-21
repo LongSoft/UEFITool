@@ -51,7 +51,6 @@ TEST_CASE("The header of a store includes its chunks, and the strings are its bo
         CHECK(model.offset(index) == 0x100);
         CHECK(model.headerSize(index) == sizes[i]);
         CHECK(model.bodySize(index) == PHOENIX_CMDB_STORE_SIZE - sizes[i]);
-        CHECK(model.fixed(index));
         CHECK(ParserInvariants(&model).verify(image).empty());
     }
 }

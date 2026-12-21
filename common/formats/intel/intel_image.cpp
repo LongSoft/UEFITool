@@ -61,7 +61,7 @@ static USTATUS parseGbeRegion(ParserContext & context, const UByteArray & gbe, c
         info.text("Version", usprintf("%u.%u", (UINT32)version.major, (UINT32)version.minor));
     }
     index = context.model->addItem(localOffset, Types::Region, Subtypes::GbeRegion, UString("GbE region"),
-                                   UString(), info.lines(), UByteArray(), gbe, UByteArray(), Fixed, parent);
+                                   UString(), info.lines(), UByteArray(), gbe, UByteArray(), parent);
     return U_SUCCESS;
 }
 
@@ -74,7 +74,7 @@ USTATUS parseMeRegion(ParserContext & context, const UByteArray & me, const UINT
     ItemInfo info;
     const bool empty = addEmptyState(info, me);
     index = context.model->addItem(localOffset, Types::Region, Subtypes::MeRegion, UString("ME region"), UString(),
-                                   info.lines(), UByteArray(), me, UByteArray(), Fixed, parent);
+                                   info.lines(), UByteArray(), me, UByteArray(), parent);
     if (empty) {
         context.msgWarning(MeMessages::RegionEmpty, UString("ME region is empty"), index);
         return U_SUCCESS;
@@ -89,7 +89,7 @@ static USTATUS parseOsseRegion(ParserContext & context, const UByteArray & osse,
     // The region was told from an Innovation Engine one by its layout, so it is never empty, and the ME parser
     // reads its partitions
     index = context.model->addItem(localOffset, Types::Region, Subtypes::OsseRegion, UString("OSSE region"),
-                                   UString(), UString(), UByteArray(), osse, UByteArray(), Fixed, parent);
+                                   UString(), UString(), UByteArray(), osse, UByteArray(), parent);
     parseOsseRegionBody(context, index);
     return U_SUCCESS;
 }
@@ -98,7 +98,7 @@ static USTATUS parseImdRegion(ParserContext & context, const UByteArray & imd, c
                               const UModelIndex & parent, UModelIndex & index)
 {
     index = context.model->addItem(localOffset, Types::Region, Subtypes::ImdRegion, UString("IMD region"),
-                                   UString(), UString(), UByteArray(), imd, UByteArray(), Fixed, parent);
+                                   UString(), UString(), UByteArray(), imd, UByteArray(), parent);
     return parseImdRegionBody(context, index);
 }
 
@@ -111,7 +111,7 @@ static USTATUS parsePdrRegion(ParserContext & context, const UByteArray & pdr, c
     ItemInfo info;
     const bool empty = addEmptyState(info, pdr);
     index = context.model->addItem(localOffset, Types::Region, Subtypes::PdrRegion, UString("PDR region"),
-                                   UString(), info.lines(), UByteArray(), pdr, UByteArray(), Fixed, parent);
+                                   UString(), info.lines(), UByteArray(), pdr, UByteArray(), parent);
     if (empty)
         return U_SUCCESS;
 
@@ -131,7 +131,7 @@ static USTATUS parseDevExp1Region(ParserContext & context, const UByteArray & de
     ItemInfo info;
     const bool empty = addEmptyState(info, devExp1);
     index = context.model->addItem(localOffset, Types::Region, Subtypes::DevExp1Region, UString("DevExp1 region"),
-                                   UString(), info.lines(), UByteArray(), devExp1, UByteArray(), Fixed, parent);
+                                   UString(), info.lines(), UByteArray(), devExp1, UByteArray(), parent);
     if (empty)
         return U_SUCCESS;
 
@@ -158,7 +158,7 @@ static USTATUS parseGenericRegion(ParserContext & context, const UINT8 subtype, 
     (void)addEmptyState(info, region);
     const UString name = itemSubtypeToUString(Types::Region, subtype) + UString(" region");
     index = context.model->addItem(localOffset, Types::Region, subtype, name, UString(), info.lines(),
-                                   UByteArray(), region, UByteArray(), Fixed, parent);
+                                   UByteArray(), region, UByteArray(), parent);
     return U_SUCCESS;
 }
 
@@ -169,7 +169,7 @@ static USTATUS parseBiosRegion(ParserContext & context, const UByteArray & bios,
         return U_EMPTY_REGION;
 
     index = context.model->addItem(localOffset, Types::Region, Subtypes::BiosRegion, UString("BIOS region"),
-                                   UString(), UString(), UByteArray(), bios, UByteArray(), Fixed, parent);
+                                   UString(), UString(), UByteArray(), bios, UByteArray(), parent);
     return parseRawArea(context, index);
 }
 
@@ -483,9 +483,8 @@ USTATUS parseIntelImage(ParserContext & context, const UByteArray & intelImage, 
     context.imageState.imageBase = context.model->base(parent) + localOffset;
     if (map.flashEnd > (UINT64)intelImage.size())
         context.imageState.cutFlashEnd = context.imageState.imageBase + map.flashEnd;
-    index =
-        context.model->addItem(localOffset, Types::Image, Subtypes::IntelImage, UString("Intel image"), UString(),
-                               imageInfo.lines(), UByteArray(), intelImage, UByteArray(), Fixed, parent);
+    index = context.model->addItem(localOffset, Types::Image, Subtypes::IntelImage, UString("Intel image"),
+                                   UString(), imageInfo.lines(), UByteArray(), intelImage, UByteArray(), parent);
     addRegionMessages(context, map, index);
     // Only the Gigabyte layout can leave the BIOS region no bytes, when the ME region ends at the end of the image
     if (map.biosRegionEmpty)
@@ -503,7 +502,7 @@ USTATUS parseIntelImage(ParserContext & context, const UByteArray & intelImage, 
     const UByteArray body = intelImage.left(map.descriptorRegionSize);
     UModelIndex regionIndex =
         context.model->addItem(0, Types::Region, Subtypes::DescriptorRegion, UString("Descriptor region"),
-                               UString(), descriptorInfo.lines(), UByteArray(), body, UByteArray(), Fixed, index);
+                               UString(), descriptorInfo.lines(), UByteArray(), body, UByteArray(), index);
     if (map.resilientLayout)
         addResilientDescriptorParts(context, body, regionIndex);
 

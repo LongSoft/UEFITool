@@ -163,15 +163,14 @@ USTATUS parseIntelFit(ParserContext & context, const UByteArray & data, const UI
         info.checksum("Checksum", header.Checksum, (UINT8)(header.Checksum + sum), 2);
     else
         info.text("Checksum", usprintf("%02Xh, not used", header.Checksum));
-    const ItemFixedState fixed = fixedStateInRawArea(context.model, parent);
     const UModelIndex table =
         context.model->addItem(localOffset, Types::IntelFit, 0, UString("FIT"), UString(), info.toString(),
-                               data.left(entrySize), data.mid(entrySize), UByteArray(), fixed, parent);
+                               data.left(entrySize), data.mid(entrySize), UByteArray(), parent);
     for (size_t i = 1; i < entries.size(); i++) {
         const UINT32 offset = (UINT32)i * entrySize;
         context.model->addItem(offset, Types::IntelFitEntry, 0, intelFitEntryTypeName(entries[i].Type), UString(),
                                entryInfo(entries[i]).toString(), data.mid(offset, entrySize), UByteArray(),
-                               UByteArray(), fixed, table);
+                               UByteArray(), table);
     }
     return U_SUCCESS;
 }
@@ -566,7 +565,6 @@ static FitComponent followEntry(ParserContext & context, const FitTable & table,
     if (resolvePhysicalAddress(context.model, table.image, entry.Address, target)) {
         component.item = target.item;
         followComponent(context, table, number, target.offset, component, bootGuard);
-        context.model->setFixed(target.item, true);
     }
     else if (inImage) {
         context.msgError(FitMessages::EntryMissing, usprintf("FIT entry #%u not found in the image", number),
@@ -685,7 +683,6 @@ void followIntelFit(ParserContext & context, const UModelIndex & image)
     if (!table.item.isValid())
         return;
 
-    context.model->setFixed(table.item, true);
     // The CPU reads the FIT before it runs any code, and runs the startup ACM it names before the BIOS
     context.addRecoveryPath(table.item, RecoveryPathReasons::Fit);
     // The parser followed the pointer to the FIT, which the builder updates when it moves the FIT

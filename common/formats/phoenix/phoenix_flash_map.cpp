@@ -135,9 +135,9 @@ static void addEntry(ParserContext & context, const UByteArray & data, const UIN
     info.hex("Offset", entry.Offset, 8);
     info.hex("Physical address", entry.PhysicalAddress);
     const EFI_GUID guid = entry.Guid;
-    const UModelIndex item = context.model->addItem(
-        offset, Types::PhoenixFlashMapEntry, subtype, guidToUString(guid), rangeName(guid), info.lines(),
-        data.mid(offset, sizeof(entry)), UByteArray(), UByteArray(), Fixed, parent);
+    const UModelIndex item =
+        context.model->addItem(offset, Types::PhoenixFlashMapEntry, subtype, guidToUString(guid), rangeName(guid),
+                               info.lines(), data.mid(offset, sizeof(entry)), UByteArray(), UByteArray(), parent);
 
     // The address is a reference to the range, added once the image's place in the address space is known. An
     // entry without a GUID is unused
@@ -162,7 +162,7 @@ USTATUS parsePhoenixFlashMap(ParserContext & context, const UByteArray & data, c
     info.hex("Reserved", header.Reserved, 8);
     const UModelIndex index = context.model->addItem(
         localOffset, Types::PhoenixFlashMapStore, 0, UString("Phoenix SCT flash map"), UString(), info.lines(),
-        data.left(sizeof(header)), data.mid(sizeof(header)), UByteArray(), Fixed, parent);
+        data.left(sizeof(header)), data.mid(sizeof(header)), UByteArray(), parent);
     for (size_t i = 0; i < entries.size(); i++)
         addEntry(context, data, (UINT32)(sizeof(header) + i * sizeof(entries[i])), entries[i], index);
     return U_SUCCESS;

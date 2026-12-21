@@ -83,6 +83,6 @@ USTATUS parseAcpiTable(ParserContext & context, const UByteArray & table, const 
     }
 
     index = model->addItem(localOffset, Types::AcpiTable, subtype, UString("ACPI table"), text, info.toString(),
-                           table.left(headerSize), table.mid(headerSize), UByteArray(), Movable, parent);
+                           table.left(headerSize), table.mid(headerSize), UByteArray(), parent);
     return U_SUCCESS;
 }
