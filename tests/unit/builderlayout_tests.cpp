@@ -1236,8 +1236,10 @@ TEST_CASE("Code that states the base of the code it replaces is left as it is")
     const size_t optional =
         sizeof(EFI_COMMON_SECTION_HEADER) + 0x40 + sizeof(EFI_IMAGE_PE_HEADER) + sizeof(EFI_IMAGE_FILE_HEADER);
     put(pe, optional + offsetof(EFI_IMAGE_OPTIONAL_HEADER32, SectionAlignment), 0x1000, 4);
-    // One that states its base the other way than module N, and one without relocations
-    const std::string modules[] = { teStatingPlace(address), teLinkedFor(address, false), pe };
+    // One that states its base the other way than module N, one without relocations, and one too short to state
+    // a base, as the old one was
+    const std::string broken = ffsSection(EFI_SECTION_TE, "VZ" + std::string(0x10, 'x'));
+    const std::string modules[] = { teStatingPlace(address), teLinkedFor(address, false), pe, broken };
     for (size_t i = 0; i < sizeof(modules) / sizeof(modules[0]); i++) {
         CAPTURE(i);
         const Parsed before(volumeWithModuleM(volumeAddress, modules[i]));

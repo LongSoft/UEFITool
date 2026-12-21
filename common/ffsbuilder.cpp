@@ -456,17 +456,19 @@ void FfsBuilder::linkCode(const UModelIndex & index, BuiltBytes & item)
 }
 
 // Whether an image states the base that the one at the same offset of the item it replaces stated. That one was
-// linked for its place, so this one is too, as when some bytes of a module changed
+// linked for its place, so this one is too, as when some bytes of a module changed. Code too broken to state a
+// base, where the old code was as broken, runs where it did too
 static bool keepsOldBase(const UByteArray & oldItem, const std::vector<NewImage> & oldImages,
                          const NewImage & image, const UByteArray & bytes)
 {
     UINT64 base = 0;
-    if (!imageBaseOf(bytes, base))
-        return false;
+    const bool hasBase = imageBaseOf(bytes, base);
     for (size_t i = 0; i < oldImages.size(); i++) {
+        if (oldImages[i].offset != image.offset)
+            continue;
         UINT64 oldBase = 0;
-        const UByteArray old = oldItem.mid((int)oldImages[i].offset, (int)oldImages[i].size);
-        if (oldImages[i].offset == image.offset && imageBaseOf(old, oldBase) && oldBase == base)
+        const bool hadBase = imageBaseOf(oldItem.mid((int)oldImages[i].offset, (int)oldImages[i].size), oldBase);
+        if (hasBase == hadBase && oldBase == base)
             return true;
     }
     return false;
