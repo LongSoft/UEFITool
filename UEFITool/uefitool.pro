@@ -44,6 +44,7 @@ HEADERS += uefitool.h \
  ../common/buildeffects.h \
  ../common/ffsbuilder.h \
  ../common/layout.h \
+ ../common/rebaseimage.h \
  ../common/ffsparser.h \
  ../common/parserinvariants.h \
  ../common/resolver.h \
@@ -253,6 +254,7 @@ SOURCES += uefitool_main.cpp \
  ../common/buildeffects.cpp \
  ../common/ffsbuilder.cpp \
  ../common/layout.cpp \
+ ../common/rebaseimage.cpp \
  ../common/ffsparser.cpp \
  ../common/bruteforce.cpp \
  ../common/messages.cpp \

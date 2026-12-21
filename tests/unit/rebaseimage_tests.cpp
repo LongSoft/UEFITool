@@ -1,0 +1,205 @@
+/* rebaseimage_tests.cpp
+
+ Copyright (c) 2026, Nikolaj Schlej. All rights reserved.
+ This program and the accompanying materials
+ are licensed and made available under the terms and conditions of the BSD License
+ which accompanies this distribution.  The full text of the license may be found at
+ http://opensource.org/licenses/bsd-license.php
+
+ THE PROGRAM IS DISTRIBUTED UNDER THE BSD LICENSE ON AN "AS IS" BASIS,
+ WITHOUT WARRANTIES OR REPRESENTATIONS OF ANY KIND, EITHER EXPRESS OR IMPLIED.
+
+ Images built again from the items of their trees.
+ */
+
+#include <string>
+#include <vector>
+
+#include "../../common/formats/uefi/uefi_pe.h"
+#include "../../common/rebaseimage.h"
+#include "image_helpers.h"
+#include "unit_tests.h"
+
+namespace {
+
+TEST_SUITE_BEGIN("rebase image");
+
+static const size_t SECTION_START = 0x200;
+static const size_t ADDRESS_32 = 0x210;
+static const size_t ADDRESS_64 = 0x218;
+static const size_t RELOCATIONS = 0x300;
+static const UINT32 LINKED_AT = 0xFFE00000;
+
+// The relocations of both addresses, with one that fills the block up
+static std::string relocations(const UINT16 otherKind = EFI_IMAGE_REL_BASED_ABSOLUTE)
+{
+    std::string block(0x10, '\0');
+    put(block, 4, 0x10, 4);
+    put(block, 8, (EFI_IMAGE_REL_BASED_HIGHLOW << 12) | ADDRESS_32, 2);
+    put(block, 10, (EFI_IMAGE_REL_BASED_DIR64 << 12) | ADDRESS_64, 2);
+    put(block, 12, otherKind << 12 | 0x230, 2);
+    return block;
+}
+
+static std::string sectionHeader(const size_t address, const size_t fileOffset)
+{
+    std::string header(sizeof(EFI_IMAGE_SECTION_HEADER), '\0');
+    put(header, offsetof(EFI_IMAGE_SECTION_HEADER, VirtualAddress), address, 4);
+    put(header, offsetof(EFI_IMAGE_SECTION_HEADER, PointerToRawData), fileOffset, 4);
+    put(header, offsetof(EFI_IMAGE_SECTION_HEADER, SizeOfRawData), 0x200, 4);
+    return header;
+}
+
+// What follows the headers: code with two addresses in it, and the relocations
+static void addData(std::string & image, const std::string & block)
+{
+    image.resize(0x400, '\0');
+    put(image, ADDRESS_32, LINKED_AT + 0x234, 4);
+    put(image, ADDRESS_64, LINKED_AT + 0x238, 8);
+    image.replace(RELOCATIONS, block.size(), block);
+}
+
+static const size_t PE_BASE_32 = 0x40 + 24 + offsetof(EFI_IMAGE_OPTIONAL_HEADER32, ImageBase);
+static const size_t PE_BASE_64 = 0x40 + 24 + offsetof(EFI_IMAGE_OPTIONAL_HEADER64, ImageBase);
+
+template <typename T>
+static std::string peImage(const UINT16 magic, const std::string & block, const size_t fileOffset = SECTION_START,
+                           const UINT16 characteristics = 0)
+{
+    const size_t optional = 0x40 + sizeof(EFI_IMAGE_PE_HEADER) + sizeof(EFI_IMAGE_FILE_HEADER);
+    const size_t directory = optional
+        + offsetof(T, DataDirectory)
+        + EFI_IMAGE_DIRECTORY_ENTRY_BASERELOC * sizeof(EFI_IMAGE_DATA_DIRECTORY);
+    std::string image(optional + sizeof(T), '\0');
+    put(image, 0, EFI_IMAGE_DOS_SIGNATURE, 2);
+    put(image, offsetof(EFI_IMAGE_DOS_HEADER, e_lfanew), 0x40, 4);
+    put(image, 0x40, EFI_IMAGE_PE_SIGNATURE, 4);
+    put(image, 0x44 + offsetof(EFI_IMAGE_FILE_HEADER, NumberOfSections), 1, 2);
+    put(image, 0x44 + offsetof(EFI_IMAGE_FILE_HEADER, SizeOfOptionalHeader), sizeof(T), 2);
+    put(image, 0x44 + offsetof(EFI_IMAGE_FILE_HEADER, Characteristics), characteristics, 2);
+    put(image, optional, magic, 2);
+    put(image, optional + offsetof(T, ImageBase), LINKED_AT, sizeof(T::ImageBase));
+    put(image, optional + offsetof(T, NumberOfRvaAndSizes), EFI_IMAGE_NUMBER_OF_DIRECTORY_ENTRIES, 4);
+    put(image, directory, RELOCATIONS, 4);
+    put(image, directory + 4, block.size(), 4);
+    image += sectionHeader(SECTION_START, fileOffset);
+    addData(image, block);
+    return image;
+}
+
+static std::string pe32(const std::string & block, const size_t fileOffset = SECTION_START,
+                        const UINT16 characteristics = 0)
+{
+    return peImage<EFI_IMAGE_OPTIONAL_HEADER32>(EFI_IMAGE_PE_OPTIONAL_HDR32_MAGIC, block, fileOffset,
+                                                characteristics);
+}
+
+// The same image as TE, with the first bytes taken off
+static const UINT16 STRIPPED = 0x100;
+static const size_t TE_SHIFT = STRIPPED - sizeof(EFI_IMAGE_TE_HEADER);
+
+static std::string teImage(const std::string & block)
+{
+    std::string whole;
+    addData(whole, block);
+    std::string image(sizeof(EFI_IMAGE_TE_HEADER), '\0');
+    put(image, offsetof(EFI_IMAGE_TE_HEADER, Signature), EFI_IMAGE_TE_SIGNATURE, 2);
+    put(image, offsetof(EFI_IMAGE_TE_HEADER, NumberOfSections), 1, 1);
+    put(image, offsetof(EFI_IMAGE_TE_HEADER, StrippedSize), STRIPPED, 2);
+    put(image, offsetof(EFI_IMAGE_TE_HEADER, ImageBase), LINKED_AT, 8);
+    put(image, offsetof(EFI_IMAGE_TE_HEADER, DataDirectory), RELOCATIONS, 4);
+    put(image, offsetof(EFI_IMAGE_TE_HEADER, DataDirectory) + 4, block.size(), 4);
+    const std::string section = sectionHeader(SECTION_START, SECTION_START);
+    image += section;
+    return image + whole.substr(STRIPPED + section.size());
+}
+
+static bool rebased(std::string & image, const UINT32 distance)
+{
+    UByteArray bytes = toBytes(image);
+    const bool isDone = rebaseImage(bytes, distance);
+    image = std::string(bytes.constData(), (size_t)bytes.size());
+    return isDone;
+}
+
+TEST_CASE("An image that runs in place is linked for another address")
+{
+    const UINT32 distances[] = { 0x1000, (UINT32)-0x2340, 0 };
+    for (size_t i = 0; i < sizeof(distances) / sizeof(distances[0]); i++) {
+        CAPTURE(i);
+        const UINT32 at = LINKED_AT + distances[i];
+        const struct {
+            std::string image;
+            size_t base;
+            size_t baseWidth;
+            size_t shift;
+        } cases[] = {
+            { pe32(relocations()), PE_BASE_32, 4, 0 },
+            { peImage<EFI_IMAGE_OPTIONAL_HEADER64>(EFI_IMAGE_PE_OPTIONAL_HDR64_MAGIC, relocations()), PE_BASE_64,
+              8, 0 },
+            { teImage(relocations()), offsetof(EFI_IMAGE_TE_HEADER, ImageBase), 8, TE_SHIFT },
+        };
+        for (size_t k = 0; k < sizeof(cases) / sizeof(cases[0]); k++) {
+            CAPTURE(k);
+            std::string expected = cases[k].image;
+            put(expected, cases[k].base, at, cases[k].baseWidth);
+            put(expected, ADDRESS_32 - cases[k].shift, at + 0x234, 4);
+            put(expected, ADDRESS_64 - cases[k].shift, at + 0x238, 8);
+            std::string image = cases[k].image;
+            CHECK(rebased(image, distances[i]));
+            CHECK(image == expected);
+        }
+    }
+}
+
+TEST_CASE("An image without anything to relocate only gets another base")
+{
+    std::string image = pe32("");
+    std::string expected = image;
+    put(expected, PE_BASE_32, LINKED_AT + 0x1000, 4);
+    CHECK(rebased(image, 0x1000));
+    CHECK(image == expected);
+}
+
+TEST_CASE("An image that isn't understood in full stays as it was")
+{
+    std::string longBlock = relocations();
+    put(longBlock, 4, 0x20, 4);
+    std::string shortBlock = relocations();
+    put(shortBlock, 4, 6, 4);
+    std::string farBlock = relocations();
+    put(farBlock, 0, 0x1000, 4);
+    std::string twice = relocations();
+    put(twice, 10, (EFI_IMAGE_REL_BASED_HIGHLOW << 12) | (ADDRESS_32 + 2), 2);
+    std::string inHeader = relocations();
+    put(inHeader, 8, (EFI_IMAGE_REL_BASED_HIGHLOW << 12) | 0x44, 2);
+    std::string lostTe = teImage("");
+    put(lostTe, offsetof(EFI_IMAGE_TE_HEADER, DataDirectory), 0, 4);
+    std::string manySections = pe32(relocations());
+    put(manySections, 0x44 + offsetof(EFI_IMAGE_FILE_HEADER, NumberOfSections), 0xFFFF, 2);
+    const std::string images[] = {
+        "",
+        std::string(0x400, 'x'),
+        pe32(relocations()).substr(0, 0x80),
+        pe32(relocations(EFI_IMAGE_REL_BASED_HIGH)),
+        pe32(relocations(), SECTION_START + 0x20), // Not where it lies in memory
+        pe32(relocations(), SECTION_START, EFI_IMAGE_FILE_RELOCS_STRIPPED),
+        pe32(longBlock),
+        pe32(shortBlock),
+        pe32(farBlock),
+        pe32(twice),
+        pe32(inHeader),
+        lostTe,
+        manySections,
+    };
+    for (size_t i = 0; i < sizeof(images) / sizeof(images[0]); i++) {
+        CAPTURE(i);
+        std::string image = images[i];
+        CHECK_FALSE(rebased(image, 0x1000));
+        CHECK(image == images[i]);
+    }
+}
+
+TEST_SUITE_END();
+
+}
