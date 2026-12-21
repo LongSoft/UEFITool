@@ -306,6 +306,13 @@ class Unexplained(unittest.TestCase):
         self.check([], items=items, own=['[0.0.1] own bytes', '98h+1h', '[0.0.0] own bytes'])
         self.check(['own bytes: 98h+1h'], items=items, own=['[0.0.1] own bytes', '[0.0.0] own bytes', '98h+1h'])
 
+    def test_own_bytes_correct_the_size_in_amds_zlib_header(self):
+        # AMD's header of 100h bytes ends the header of its section, and states the size of the stream at 14h
+        items = tuple(i[:3] + (0x118,) + i[4:] if i[0] == '0.0.0.0' else i for i in ITEMS)
+        message = '[0.0.0.0] error SEC-015: AMD Zlib-compressed section with invalid compressed size\n'
+        self.check([], image=snapshot(items, messages=message), own=['[0.0.0.0] own bytes', '8Ch+4h'])
+        self.check(['own bytes: 8Ch+4h'], items=items, own=['[0.0.0.0] own bytes', '8Ch+4h'])
+
     def test_a_volume_cut_short_gets_a_new_header_with_its_own_bytes(self):
         image = snapshot(messages='[0.0] error VOL-004: Volume size stored in header 400h is cut short by 200h\n')
         own = ['[0.0] own bytes', '20h+2h', '32h+2h']

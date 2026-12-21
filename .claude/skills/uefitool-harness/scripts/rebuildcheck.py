@@ -25,7 +25,8 @@ OVER_FIELDS = {
     'File tail': ('File header checksum', 'File data checksum'),
     'Volume header checksum': ('Volume length', 'Volume used space', 'Volume CRC32'),
 }
-# Where a field lies in its item, and its width. The tail counts from the end
+# Where a field lies in its item, and its width. The tail counts from the end, and the fields of FROM_HEADER_END
+# from the end of the header
 PLACES = {
     'File header checksum': (0x10, 1),
     'File data checksum': (0x11, 1),
@@ -35,7 +36,10 @@ PLACES = {
     'Volume used space': (0x0C, 4),
     'Volume header checksum': (0x32, 2),
     'HP version block checksum': (-4, 4),
+    # AMD's Zlib header of 100h bytes ends the header of its section, and states the size of the stream at 14h
+    'Compressed size': (0x14 - 0x100, 4),
 }
+FROM_HEADER_END = ('Compressed size',)
 LARGE_SECTION = 0xFFFFFF  # bytes, and from that size on the header has 4 more in front of the checksum
 # The log names at most as many hashes over a field
 MAX_NAMED_HASHES = 16
@@ -145,15 +149,28 @@ def protected_bytes(items):
     return found
 
 
-def protectors(protected, item, field):
-    """The paths of the items whose hashes cover some bytes of a field, each once"""
-    if item['base'] is None or field not in PLACES:
-        return []
+def field_offset(item, field):
+    """Where a field lies in its item and its width, None for one that isn't known or has no room in it"""
+    if field not in PLACES:
+        return None
     offset, width = PLACES[field]
-    if offset < 0:
+    if field in FROM_HEADER_END:
+        offset += item['header'] or 0
+    elif offset < 0:
         offset += snapread.size(item)
     if field == 'Section checksum' and snapread.size(item) >= LARGE_SECTION:
         offset += 4
+    if offset < 0:
+        return None
+    return offset, width
+
+
+def protectors(protected, item, field):
+    """The paths of the items whose hashes cover some bytes of a field, each once"""
+    place = field_offset(item, field)
+    if item['base'] is None or place is None:
+        return []
+    offset, width = place
     start = item['base'] + offset
     return list(dict.fromkeys(p for first, last, p in protected if first < start + width and start < last))
 

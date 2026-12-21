@@ -178,15 +178,11 @@ class Comparison:
 
     def field_place(self, path, field):
         """The place of a field, None for one that isn't known"""
-        if field not in rebuildcheck.PLACES:
+        place = rebuildcheck.field_offset(self.by_path[path], field)
+        if place is None:
             return None
-        item = self.by_path[path]
         holder, start = self.start(path)
-        offset, width = rebuildcheck.PLACES[field]
-        if offset < 0:
-            offset += snapread.size(item)
-        if field == 'Section checksum' and snapread.size(item) >= rebuildcheck.LARGE_SECTION:
-            offset += 4
+        offset, width = place
         return holder, start + offset, start + offset + width
 
     def packed_places(self):
