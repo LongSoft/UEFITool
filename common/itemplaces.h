@@ -78,6 +78,9 @@ public:
     // Why an item has to stay where it is, for itself or for one in it
     StayReason stayReason(const UModelIndex & index);
 
+    // The same for the item alone, without those in it. What moves with it is the item given or one around it
+    StayReason ownStayReason(const UModelIndex & index, const UModelIndex & moved);
+
     // The reason in words, for the log of a build
     UString stayReasonToUString(const StayReason & reason) const;
 
@@ -99,7 +102,8 @@ private:
     const TreeModel* model;
     std::map<const void*, ImageCounts> volumes;
     std::map<const void*, std::vector<Relation>> relations;
-    bool hasReferences; // Whether they were collected
+    std::map<const void*, StayReason> knownReasons; // Of items that were asked for
+    bool hasReferences;                             // Whether they were collected
 
     std::vector<UINT32> distancesOf(const UModelIndex & index) const;
     void countImages(const UModelIndex & index, ImageCounts & counts) const;
@@ -110,6 +114,8 @@ private:
     bool isLinkedInVolume(const UModelIndex & index);
     bool holdsLinkedCode(const UModelIndex & index);
     void collectReferences(const UModelIndex & index);
+    void collectAllReferences();
+    bool hasOwnReason(const UModelIndex & index, const UModelIndex & moved, StayReason & reason);
     bool hasToStay(const UModelIndex & index, const UModelIndex & moved, StayReason & reason);
     bool isReferenced(const UModelIndex & index, const UModelIndex & moved, StayReason & reason);
 };

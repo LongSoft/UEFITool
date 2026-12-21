@@ -317,6 +317,21 @@ TEST_CASE("Packed data that grows makes its section, its file and the volumes ar
     }
 }
 
+TEST_CASE("A volume in a file doesn't grow for an item in it that stays in the way")
+{
+    const std::string staying = ffsFile('F', EFI_FV_FILETYPE_RAW, std::string(0x20, 'F'), FFS_ATTRIB_FIXED);
+    const std::string inner = withSmallBlocks(volumeOf(fileWith('A', 0x20), staying, fileWith('B', 0x20)));
+    const std::string section = ffsSection(EFI_SECTION_FIRMWARE_VOLUME_IMAGE, inner);
+    const Parsed before(volumeOf(ffsFile('P', EFI_FV_FILETYPE_FIRMWARE_VOLUME_IMAGE, section), padFile(0x1000)));
+    std::string image;
+    std::vector<BuildLogEntry> log;
+    const ReplaceResult result = resized(before, 'A', 0x40, image, &log);
+    CHECK(result.error == ReplaceErrors::NoRoom);
+    CHECK(result.missing == 0x20);
+    CHECK(result.blockedBy == before.file('F'));
+    CHECK(countOf(log, BuildResults::Tried) < 8);
+}
+
 TEST_CASE("A section with data that isn't compressed states the new size of the data")
 {
     const std::string section = ffsSection(EFI_SECTION_RAW, std::string(0x20, 'a'));
@@ -461,6 +476,95 @@ TEST_CASE("Code behind a section that grows is linked for its new address in the
     const UModelIndex te = after.model.index(1, 0, after.file('A'));
     const std::string wanted = teLinkedFor(address + 0x20);
     CHECK(textOf(after.model.full(te)) == wanted);
+}
+
+// Sections one after the other, each at a multiple of 4
+static std::string joinSections(const std::vector<std::string> & sections)
+{
+    std::string joined;
+    for (size_t i = 0; i < sections.size(); i++) {
+        joined.resize(ALIGN4(joined.size()), '\0');
+        joined += sections[i];
+    }
+    return joined;
+}
+
+// A volume that ends at 4 GB with a file whose code lies between two sections without any
+static std::string volumeWithLastFile(const size_t before, const size_t behind, const bool hasRelocations,
+                                      const UINT8 type)
+{
+    const std::string first = ffsSection(EFI_SECTION_RAW, std::string(before, 'a'));
+    const std::string last = ffsSection(EFI_SECTION_RAW, std::string(behind, 'b'));
+    const size_t teSize = teLinkedFor(0, hasRelocations).size();
+    const size_t start = ALIGN4(first.size()) + sizeof(EFI_COMMON_SECTION_HEADER);
+    const size_t size = start - sizeof(EFI_COMMON_SECTION_HEADER) + ALIGN4(teSize) + last.size();
+    const UINT32 address = 0U - (UINT32)(size - start);
+    const std::string sections[] = { first, teLinkedFor(address, hasRelocations), last };
+    std::string file = ffsFile('V', type, joinSections(std::vector<std::string>(sections, sections + 3)));
+    file.replace(0, EFI_FFS_VOLUME_TOP_FILE_GUID.size(),
+                 std::string(EFI_FFS_VOLUME_TOP_FILE_GUID.constData(), EFI_FFS_VOLUME_TOP_FILE_GUID.size()));
+    const std::string files[] = { padFile(0x400), file };
+    const size_t volumeSize = 0x48 + ALIGN8(files[0].size()) + file.size();
+    return ffsVolume(std::vector<std::string>(files, files + 2), volumeSize);
+}
+
+TEST_CASE("Code that has to stay isn't moved by another section of its file")
+{
+    const struct {
+        int section;
+        bool hasRelocations;
+        UINT8 type;
+        UINT8 error;
+    } cases[] = {
+        { 0, false, EFI_FV_FILETYPE_PEIM,
+          ReplaceErrors::None }, // The file ends where it did, and so does its code
+        { 2, false, EFI_FV_FILETYPE_PEIM, ReplaceErrors::HasToStay },
+        { 2, true, EFI_FV_FILETYPE_PEIM, ReplaceErrors::None },
+        { 0, true, EFI_FV_FILETYPE_SECURITY_CORE, ReplaceErrors::None },
+        { 2, true, EFI_FV_FILETYPE_SECURITY_CORE, ReplaceErrors::HasToStay },
+    };
+    for (size_t i = 0; i < sizeof(cases) / sizeof(cases[0]); i++) {
+        CAPTURE(i);
+        const Parsed before(volumeWithLastFile(0x20, 0x24, cases[i].hasRelocations, cases[i].type));
+        const UModelIndex file = before.file(EFI_FFS_VOLUME_TOP_FILE_GUID.constData()[0]);
+        REQUIRE(before.model.rowCount(file) == 3);
+        const UModelIndex code = before.model.index(1, 0, file);
+        const UModelIndex section = before.model.index(cases[i].section, 0, file);
+        const int size = before.model.body(section).size() + 0x10;
+        const ItemReplacement change = { section, UByteArray(size, 'n'), true };
+        FfsBuilder builder(&before.model);
+        UByteArray built;
+        const ReplaceResult result =
+            builder.replace(before.model.index(0, 0), std::vector<ItemReplacement>(1, change), built);
+        CHECK(result.error == cases[i].error);
+        if (cases[i].error != ReplaceErrors::None) {
+            CHECK(result.index == code);
+            continue;
+        }
+        const Parsed after(textOf(built));
+        const UModelIndex newFile = after.file(EFI_FFS_VOLUME_TOP_FILE_GUID.constData()[0]);
+        const size_t sizes[] = { (size_t)after.model.body(after.model.index(0, 0, newFile)).size(),
+                                 (size_t)after.model.body(after.model.index(2, 0, newFile)).size() };
+        const Parsed wanted(volumeWithLastFile(sizes[0], sizes[1], cases[i].hasRelocations, cases[i].type));
+        const UModelIndex wantedFile = wanted.file(EFI_FFS_VOLUME_TOP_FILE_GUID.constData()[0]);
+        CHECK(after.model.full(after.model.index(1, 0, newFile))
+              == wanted.model.full(wanted.model.index(1, 0, wantedFile)));
+    }
+}
+
+TEST_CASE("Code in a file isn't moved by a section in front of it when it can't be linked")
+{
+    const std::string text = ffsSection(EFI_SECTION_RAW, std::string(0x20, 'A'));
+    const UINT32 address = 0U
+        - 0x10000U
+        + (UINT32)(0x48 + sizeof(EFI_FFS_FILE_HEADER) + text.size() + sizeof(EFI_COMMON_SECTION_HEADER));
+    const std::string file = ffsFile('A', EFI_FV_FILETYPE_PEIM, text + teLinkedFor(address, false));
+    const Parsed before(topVolume(std::vector<std::string>(1, file)));
+    std::string image;
+    const ReplaceResult result = resized(before, 'A', 0x40, image);
+    CHECK(result.error == ReplaceErrors::HasToStay);
+    CHECK(result.index == before.model.index(1, 0, before.file('A')));
+    CHECK(image.empty());
 }
 
 // Two modules behind a file, linked for a volume at an address. The second one has its base in the header of the
@@ -943,6 +1047,98 @@ TEST_CASE("New code is left as it is where nothing runs in place, and reported w
         CHECK(textOf(after.model.full(after.file('X'))) == cases[i].file);
         CHECK(countOf(log, BuildResults::NotLinked) == cases[i].notLinked);
     }
+}
+
+TEST_CASE("A module that takes the place of another one is linked like that one, whatever most of the others are")
+{
+    const UINT32 volumeAddress = 0x820000;
+    const UINT32 otherAddress = volumeAddress + 0x10000;
+    const size_t headers = sizeof(EFI_FFS_FILE_HEADER) + sizeof(EFI_COMMON_SECTION_HEADER);
+    const char names[] = { 'K', 'L', 'M', 'N' };
+    std::vector<std::string> files;
+    UINT32 place = 0x48;
+    for (size_t i = 0; i < sizeof(names); i++) {
+        const UINT32 address = i == 0 ? otherAddress : volumeAddress;
+        files.push_back(ffsFile(names[i], EFI_FV_FILETYPE_PEIM, teLinkedFor(address + place + (UINT32)headers)));
+        place += (UINT32)ALIGN8(files.back().size());
+    }
+    files.push_back(padFile(0x800));
+    const Parsed before(ffsVolume(files));
+    const UINT32 addresses[] = { otherAddress, volumeAddress };
+    for (size_t i = 0; i < 2; i++) {
+        CAPTURE(i);
+        const std::string file = ffsFile(names[i], EFI_FV_FILETYPE_PEIM, teLinkedFor(0x1000));
+        ItemChanges changes;
+        const ItemReplacement change = { before.file(names[i]), toBytes(file), false };
+        changes.replacements.push_back(change);
+        std::string image;
+        REQUIRE(built(before, changes, image).error == ReplaceErrors::None);
+        const Parsed after(image);
+        CHECK(textOf(after.model.full(after.raw(names[i])))
+              == teLinkedFor(addressOf(after, names[i], addresses[i])));
+    }
+}
+
+TEST_CASE("The log names new code that asks for more alignment than its place has")
+{
+    const Parsed before(roomyVolumeWithModules(0x820000));
+    const size_t optional =
+        sizeof(EFI_COMMON_SECTION_HEADER) + 0x40 + sizeof(EFI_IMAGE_PE_HEADER) + sizeof(EFI_IMAGE_FILE_HEADER);
+    const UINT32 alignments[] = { 4, 0x1000 };
+    for (size_t i = 0; i < 2; i++) {
+        CAPTURE(i);
+        std::string pe = pe32Section(0x1000, 0, 0);
+        put(pe, optional + offsetof(EFI_IMAGE_OPTIONAL_HEADER32, SectionAlignment), alignments[i], 4);
+        std::string image;
+        std::vector<BuildLogEntry> log;
+        const ItemChanges changes =
+            inserting(before.file('N'), InsertPlaces::Behind, ffsFile('X', EFI_FV_FILETYPE_PEIM, pe));
+        REQUIRE(built(before, changes, image, &log).error == ReplaceErrors::None);
+        size_t count = 0;
+        for (size_t k = 0; k < log.size(); k++) {
+            if (str(log[k].text).find("alignment of 1000h") != std::string::npos)
+                count += 1;
+        }
+        CHECK(count == i);
+    }
+}
+
+TEST_CASE("New code in a packed section keeps its addresses, as firmware unpacks it elsewhere")
+{
+    const std::string section = zlibSection(ffsSection(EFI_SECTION_RAW, std::string(0x200, 'p')));
+    const UINT32 volumeAddress = 0x820000;
+    const size_t module = sizeof(EFI_FFS_FILE_HEADER) + sizeof(EFI_COMMON_SECTION_HEADER);
+    const size_t first = ALIGN8(sizeof(EFI_FFS_FILE_HEADER) + section.size());
+    const size_t second = first + ALIGN8(module - 4 + teLinkedFor(0).size());
+    const std::string files[] = {
+        ffsFile('A', EFI_FV_FILETYPE_PEIM, section),
+        ffsFile('M', EFI_FV_FILETYPE_PEIM, teLinkedFor(volumeAddress + 0x48 + (UINT32)(first + module))),
+        ffsFile('N', EFI_FV_FILETYPE_PEIM, teLinkedFor(volumeAddress + 0x48 + (UINT32)(second + module))),
+        padFile(0x800),
+    };
+    const Parsed before(ffsVolume(std::vector<std::string>(files, files + 4)));
+    const UModelIndex raw = before.model.index(0, 0, before.model.index(0, 0, before.file('A')));
+    REQUIRE(before.model.compressed(raw));
+    const std::string te = teLinkedFor(0x1000);
+    const UINT8 places[] = { InsertPlaces::Before, InsertPlaces::Behind };
+    for (size_t i = 0; i < 2; i++) {
+        CAPTURE(i);
+        std::string image;
+        std::vector<BuildLogEntry> log;
+        REQUIRE(built(before, inserting(raw, places[i], te), image, &log).error == ReplaceErrors::None);
+        const Parsed after(image);
+        const UModelIndex added = after.model.index((int)i, 0, after.model.index(0, 0, after.file('A')));
+        CHECK(textOf(after.model.full(added)) == te);
+        CHECK(countOf(log, BuildResults::NotLinked) == 0);
+    }
+    // The same code in a file of the volume is linked
+    std::string image;
+    REQUIRE(built(before,
+                  inserting(before.file('N'), InsertPlaces::Behind, ffsFile('X', EFI_FV_FILETYPE_PEIM, te)), image)
+                .error
+            == ReplaceErrors::None);
+    const Parsed after(image);
+    CHECK(textOf(after.model.full(after.raw('X'))) != te);
 }
 
 TEST_CASE("Sections are inserted into and removed from files and packed sections")

@@ -283,6 +283,8 @@ ReplaceResult FfsBuilder::build(const UModelIndex & root, const ItemChanges & ch
         return result;
 
     buildUntilPlacesStay(root, image);
+    if (failure.error == ReplaceErrors::None)
+        (void)checkPlaces(root, Distance(), root, false);
     if (failure.error != ReplaceErrors::None)
         image.clear();
     return failure;
@@ -361,6 +363,49 @@ bool FfsBuilder::markMovedCode(const UModelIndex & index, const Distance & aroun
     return isFound;
 }
 
+// The layout keeps the files in place that have to stay, or finds no room. A section can still move in its file,
+// and the last file of a volume begins elsewhere when it gets another size. Moved is the outermost item that went
+// the same way
+bool FfsBuilder::checkPlaces(const UModelIndex & index, const Distance & around, const UModelIndex & moved,
+                             const bool isInCore)
+{
+    if (replacementOf(index) || removedItems.count(index.internalPointer()) > 0)
+        return true;
+    const Distance own = distanceOf(index, around);
+    const bool isMoved = own.inImage != 0 || own.inVolume != 0;
+    if (!isMoved && changedItems.count(index.internalPointer()) == 0)
+        return true;
+    const bool isFile = model->type(index) == Types::File;
+    UModelIndex movedWith = moved;
+    if (own.inImage != around.inImage || own.inVolume != around.inVolume)
+        movedWith = index;
+    if (isMoved && !isFile) {
+        StayReason reason = places.ownStayReason(index, movedWith);
+        const UINT8 subtype = model->subtype(index);
+        const bool isCode =
+            model->type(index) == Types::Section && (subtype == EFI_SECTION_PE32 || subtype == EFI_SECTION_TE);
+        if (reason.reason == StayReasons::None && isInCore && isCode) {
+            reason.reason = StayReasons::Core;
+            reason.item = index;
+        }
+        if (reason.reason != StayReasons::None) {
+            setFailure(ReplaceErrors::HasToStay, index,
+                       UString("Would move, but has to stay, as ") + places.stayReasonToUString(reason), 0,
+                       reason.source);
+            return false;
+        }
+    }
+    const UINT8 fileType = model->subtype(index);
+    const bool isCore =
+        isFile && (fileType == EFI_FV_FILETYPE_SECURITY_CORE || fileType == EFI_FV_FILETYPE_PEI_CORE);
+    const bool holdsCore = (isInCore || isCore) && !isPacked(model, index);
+    for (int i = 0; i < model->rowCount(index); i++) {
+        if (!checkPlaces(model->index(i, 0, index), distanceIn(index, own), movedWith, holdsCore))
+            return false;
+    }
+    return true;
+}
+
 void FfsBuilder::setDistance(const UModelIndex & index, const UINT32 from, const UINT32 to)
 {
     if (from == to)
@@ -390,10 +435,12 @@ void FfsBuilder::linkCode(const UModelIndex & index, BuiltBytes & item)
 }
 
 // Links the code in a new item that gets a place. The images next to it tell for which address. Those that can't
-// be linked stay as they are
+// be linked stay as they are, and so does code in packed data, which firmware unpacks elsewhere and relocates
 void FfsBuilder::linkNewCode(const UModelIndex & index, const UModelIndex & holder, const UINT32 place,
                              const bool isFile, UByteArray & item)
 {
+    if (isPacked(model, holder))
+        return;
     UModelIndex volume = holder;
     if (model->type(holder) != Types::Volume)
         volume = volumeWithBytesOf(model, holder);
@@ -430,6 +477,13 @@ void FfsBuilder::linkNewCode(const UModelIndex & index, const UModelIndex & hold
         UByteArray image = item.mid((int)images[i].offset, (int)images[i].size);
         const UByteArray oldImage = image;
         const UINT32 start = address + images[i].offset;
+        const UINT32 alignment = imageAlignment(image);
+        if (alignment > 1 && start % alignment != 0) {
+            addLogEntry(
+                index, BuildResults::NotLinked,
+                usprintf("Code at %Xh of the new bytes: asks for an alignment of %Xh, and would run at %Xh",
+                         images[i].offset, alignment, start));
+        }
         if (!linkImageAt(image, start, link.statesPlace)) {
             addLogEntry(index, BuildResults::NotLinked,
                         usprintf("Code at %Xh of the new bytes: would run at %Xh, but can't be linked for it",
@@ -814,7 +868,11 @@ bool FfsBuilder::placeFiles(const UModelIndex & index, const std::vector<VolumeP
         size += ((UINT64)layout.missing + blocks.Length - 1) / blocks.Length * blocks.Length;
         if (size > INT32_MAX)
             break;
-        layout = layOutVolume(model, places, index, parts, (UINT32)size);
+        // More room at the end is no help when the item in the way lies in front of it
+        const VolumeLayout larger = layOutVolume(model, places, index, parts, (UINT32)size);
+        if (larger.missing >= layout.missing)
+            break;
+        layout = larger;
     }
     if (layout.unaligned.isValid()) {
         setFailure(ReplaceErrors::OtherSize, layout.unaligned,

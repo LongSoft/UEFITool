@@ -50,7 +50,7 @@ enum : UINT8 {
     Linked = 10,   // Code that runs in place and moved, linked for its new address
     Inserted = 11,
     Removed = 12,
-    NotLinked = 13, // New code that would have to be linked for its place, and can't
+    NotLinked = 13, // New code that can't run in its place, as it can't be linked or aligned for it
     Stays = 14,  // From here on it isn't what the build did, but what it decided on the way and why: an item that
                  // has to stay where it is
     Tried = 15,  // What a build tried, and how far that led
@@ -107,7 +107,8 @@ enum : UINT8 {
     NoRoom = 6,        // A volume above has too little room, and can't grow
     SizeTooLarge = 7,  // The size of an item above doesn't fit into its header
     PlacesChange = 8,  // Items move anew each time the code in them is linked for its new place
-    NotPlaceable = 9   // Only files of a volume and sections can be inserted and removed, and only whole ones
+    NotPlaceable = 9,  // Only files of a volume and sections can be inserted and removed, and only whole ones
+    HasToStay = 10     // An item would move in its file, or with it, and something counts on its place
 };
 }
 
@@ -219,6 +220,8 @@ private:
     Distance distanceIn(const UModelIndex & index, const Distance & own) const;
     UINT32 linkDistance(const UModelIndex & index, const Distance & own);
     bool markMovedCode(const UModelIndex & index, const Distance & around);
+    bool checkPlaces(const UModelIndex & index, const Distance & around, const UModelIndex & moved,
+                     const bool isInCore);
     void setDistance(const UModelIndex & index, const UINT32 from, const UINT32 to);
     void linkCode(const UModelIndex & index, BuiltBytes & item);
     void linkNewCode(const UModelIndex & index, const UModelIndex & holder, const UINT32 place, const bool isFile,

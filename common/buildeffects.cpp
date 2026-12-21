@@ -464,6 +464,11 @@ void EffectFinder::compareReferences()
         for (size_t i = 0; i < std::min(it->second.size(), now.size()); i++) {
             const ReferenceTarget & oldTarget = it->second[i].target;
             const ReferenceTarget & newTarget = now[i].target;
+            // Free space holds nothing an address could lead to, wherever it starts
+            const bool isFreeSpace = before.model.type(oldTarget.item) == Types::FreeSpace
+                && after.model.type(newTarget.item) == Types::FreeSpace;
+            if (isFreeSpace)
+                continue;
             if (oldTarget.offset == newTarget.offset
                 && before.model.type(oldTarget.item) == after.model.type(newTarget.item)
                 && before.model.subtype(oldTarget.item) == after.model.subtype(newTarget.item))

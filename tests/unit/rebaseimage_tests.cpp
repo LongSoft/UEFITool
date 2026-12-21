@@ -122,6 +122,27 @@ static bool rebased(std::string & image, const UINT32 distance)
     return isDone;
 }
 
+TEST_CASE("The alignment that an image asks for is the one of its sections, and a TE image has none")
+{
+    const size_t optional = 0x40 + sizeof(EFI_IMAGE_PE_HEADER) + sizeof(EFI_IMAGE_FILE_HEADER);
+    const std::string block = relocations();
+    std::string images[] = {
+        pe32(block),
+        peImage<EFI_IMAGE_OPTIONAL_HEADER64>(EFI_IMAGE_PE_OPTIONAL_HDR64_MAGIC, block),
+        teImage(block),
+        "none",
+    };
+    const UINT32 alignments[] = { 0x200, 0x1000, 0, 0 };
+    // Without relocations it can't be linked, and still asks for it
+    put(images[0], 0x44 + offsetof(EFI_IMAGE_FILE_HEADER, Characteristics), EFI_IMAGE_FILE_RELOCS_STRIPPED, 2);
+    put(images[0], optional + offsetof(EFI_IMAGE_OPTIONAL_HEADER32, SectionAlignment), 0x200, 4);
+    put(images[1], optional + offsetof(EFI_IMAGE_OPTIONAL_HEADER64, SectionAlignment), 0x1000, 4);
+    for (size_t i = 0; i < sizeof(alignments) / sizeof(alignments[0]); i++) {
+        CAPTURE(i);
+        CHECK(imageAlignment(toBytes(images[i])) == alignments[i]);
+    }
+}
+
 TEST_CASE("An image that runs in place is linked for another address")
 {
     const UINT32 distances[] = { 0x1000, (UINT32)-0x2340, 0 };

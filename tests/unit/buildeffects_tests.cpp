@@ -620,6 +620,17 @@ TEST_CASE("A reference that leads to something else now is an effect of the chan
         CHECK(references[0].text == UString(cases[i].text));
         CHECK(references[0].index == oldModel.index(0, 0, oldModel.index(0, 0)));
     }
+
+    // Free space holds nothing an address could lead to, wherever it starts
+    TreeModel freeBefore;
+    addReferencedItems(freeBefore, 0x20, Types::FreeSpace);
+    TreeModel freeAfter;
+    addReferencedItems(freeAfter, 0x10, Types::FreeSpace);
+    const ParsedImage withFreeSpace = { bytes, freeBefore, messages };
+    const ParsedImage withLessFreeSpace = { bytes, freeAfter, messages };
+    const std::vector<BuildEffect> found = effectsOf(withFreeSpace, withLessFreeSpace);
+    for (size_t k = 0; k < found.size(); k++)
+        CHECK(found[k].kind != BuildEffectKinds::OtherTarget);
 }
 
 TEST_CASE("Items are the same with their type, subtype and the sizes of their parts")

@@ -28,4 +28,8 @@ bool rebaseImage(UByteArray & image, const UINT32 distance);
 // one states is told by the addresses in it, and which one it has to state by the images it will lie next to
 bool linkImageAt(UByteArray & image, const UINT32 address, const bool statesPlace);
 
+// What the address of a PE32 image has to be a multiple of, for firmware to run it in place. TE images have no
+// such field, so it is 0 for them, as it is for other data
+UINT32 imageAlignment(const UByteArray & image);
+
 #endif // REBASEIMAGE_H

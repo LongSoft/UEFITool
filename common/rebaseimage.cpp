@@ -34,6 +34,7 @@ struct ImageLinks {
     UINT64 sectionTable;
     UINT32 sectionCount;
     EFI_IMAGE_DATA_DIRECTORY relocations;
+    UINT32 alignment; // Of the address, 0 for none
 };
 
 // The offset and width of an address in the file
@@ -49,6 +50,7 @@ static bool readOptionalHeader(const ByteReader & reader, const UINT64 offset, I
         return false;
     links.baseOffset = offset + offsetof(T, ImageBase);
     links.baseWidth = sizeof(header.ImageBase);
+    links.alignment = header.SectionAlignment;
     if (header.NumberOfRvaAndSizes > EFI_IMAGE_DIRECTORY_ENTRY_BASERELOC)
         links.relocations = header.DataDirectory[EFI_IMAGE_DIRECTORY_ENTRY_BASERELOC];
     return true;
@@ -71,14 +73,14 @@ static bool readPeLinks(const ByteReader & reader, ImageLinks & links)
         || !reader.read(offset + sizeof(peHeader), fileHeader)
         || !reader.read(optionalHeader, magic))
         return false;
-    if (fileHeader.Characteristics & EFI_IMAGE_FILE_RELOCS_STRIPPED)
-        return false;
     links.sectionTable = optionalHeader + fileHeader.SizeOfOptionalHeader;
     links.sectionCount = fileHeader.NumberOfSections;
+    bool isRead = false;
     if (magic == EFI_IMAGE_PE_OPTIONAL_HDR64_MAGIC)
-        return readOptionalHeader<EFI_IMAGE_OPTIONAL_HEADER64>(reader, optionalHeader, links);
-    return magic == EFI_IMAGE_PE_OPTIONAL_HDR32_MAGIC
-        && readOptionalHeader<EFI_IMAGE_OPTIONAL_HEADER32>(reader, optionalHeader, links);
+        isRead = readOptionalHeader<EFI_IMAGE_OPTIONAL_HEADER64>(reader, optionalHeader, links);
+    else if (magic == EFI_IMAGE_PE_OPTIONAL_HDR32_MAGIC)
+        isRead = readOptionalHeader<EFI_IMAGE_OPTIONAL_HEADER32>(reader, optionalHeader, links);
+    return isRead && !(fileHeader.Characteristics & EFI_IMAGE_FILE_RELOCS_STRIPPED);
 }
 
 static bool readTeLinks(const ByteReader & reader, ImageLinks & links)
@@ -264,4 +266,11 @@ bool linkImageAt(UByteArray & image, const UINT32 address, const bool statesPlac
         newBase -= strippedSize;
     writeAddress(image, base, newBase);
     return true;
+}
+
+UINT32 imageAlignment(const UByteArray & image)
+{
+    ImageLinks links = { };
+    (void)readPeLinks(ByteReader(image), links);
+    return links.alignment;
 }

@@ -189,6 +189,13 @@ static UINT32 alignmentOf(const UINT32 address)
     return address == 0 ? UINT32_MAX : address & (0U - address);
 }
 
+// How many images of a volume are linked at a distance
+static UINT32 countAt(const std::map<UINT32, UINT32> & counts, const UINT32 distance)
+{
+    const std::map<UINT32, UINT32>::const_iterator found = counts.find(distance);
+    return found == counts.end() ? 0 : found->second;
+}
+
 // The distances most images of a volume share, or those of the replaced one that most share with it. Images that
 // don't run in place are linked for nothing and share none. A single one is taken at its word
 std::vector<UINT32> ItemPlaces::commonDistances(const UModelIndex & volume, const UModelIndex & replaced)
@@ -209,10 +216,10 @@ std::vector<UINT32> ItemPlaces::commonDistances(const UModelIndex & volume, cons
         distances = distancesOf(findLinkedImage(volume));
     UINT32 mostImages = 0;
     for (size_t i = 0; i < distances.size(); i++)
-        mostImages = std::max(mostImages, counts.at(distances[i]));
+        mostImages = std::max(mostImages, countAt(counts, distances[i]));
     std::vector<UINT32> common;
     for (size_t i = 0; i < distances.size(); i++) {
-        if (counts.at(distances[i]) == mostImages)
+        if (countAt(counts, distances[i]) == mostImages)
             common.push_back(distances[i]);
     }
     return common;
@@ -275,6 +282,7 @@ void ItemPlaces::clear()
 {
     volumes.clear();
     relations.clear();
+    knownReasons.clear();
     hasReferences = false;
 }
 
@@ -324,17 +332,34 @@ bool ItemPlaces::isReferenced(const UModelIndex & index, const UModelIndex & mov
     return false;
 }
 
-StayReason ItemPlaces::stayReason(const UModelIndex & index)
+void ItemPlaces::collectAllReferences()
 {
     if (!hasReferences)
         collectReferences(model->index(0, 0));
     hasReferences = true;
+}
+
+StayReason ItemPlaces::stayReason(const UModelIndex & index)
+{
+    const std::map<const void*, StayReason>::const_iterator known = knownReasons.find(index.internalPointer());
+    if (known != knownReasons.end())
+        return known->second;
+    collectAllReferences();
     StayReason reason;
     (void)hasToStay(index, index, reason);
+    knownReasons[index.internalPointer()] = reason;
     return reason;
 }
 
-bool ItemPlaces::hasToStay(const UModelIndex & index, const UModelIndex & moved, StayReason & reason)
+StayReason ItemPlaces::ownStayReason(const UModelIndex & index, const UModelIndex & moved)
+{
+    collectAllReferences();
+    StayReason reason;
+    (void)hasOwnReason(index, moved, reason);
+    return reason;
+}
+
+bool ItemPlaces::hasOwnReason(const UModelIndex & index, const UModelIndex & moved, StayReason & reason)
 {
     const UINT8 subtype = model->subtype(index);
     const bool isCore = model->type(index) == Types::File
@@ -357,11 +382,18 @@ bool ItemPlaces::hasToStay(const UModelIndex & index, const UModelIndex & moved,
         reason.reason = StayReasons::UnknownAddress;
     if (reason.reason != StayReasons::None || isReferenced(index, moved, reason))
         return true;
+    reason.item = UModelIndex();
+    return false;
+}
+
+bool ItemPlaces::hasToStay(const UModelIndex & index, const UModelIndex & moved, StayReason & reason)
+{
+    if (hasOwnReason(index, moved, reason))
+        return true;
     for (int i = 0; i < model->rowCount(index); i++) {
         if (hasToStay(model->index(i, 0, index), moved, reason))
             return true;
     }
-    reason.item = UModelIndex();
     return false;
 }
 
