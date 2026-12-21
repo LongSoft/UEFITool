@@ -538,7 +538,8 @@ bool pspNextUnlistedFile(const UByteArray & data, const UINT32 dataOffset, const
 
 // Adds the PSP files in volumes once the volumes are parsed: into the deepest item that holds each, padded
 // around. Padding of exactly its range becomes the file. Another item of its range, or one holding it with
-// decompressed contents, which already show what the file holds, gets a note about it.
+// decompressed contents, which already show what the file holds, gets a note about it. The directories give the
+// addresses of them all, so they are pinned.
 void pspAddDeferredFiles(ParserContext & context, const UByteArray & amdImage, const UModelIndex & index)
 {
     TreeModel* model = context.model;
@@ -555,8 +556,10 @@ void pspAddDeferredFiles(ParserContext & context, const UByteArray & amdImage, c
             || !found.isValid()
             || model->type(found) == Types::PspFile) {
             UModelIndex fileIndex;
-            if (U_SUCCESS == pspAddFile(context, amdImage, file, index, fileIndex))
+            if (U_SUCCESS == pspAddFile(context, amdImage, file, index, fileIndex)) {
+                context.addPin(fileIndex, PinReasons::LocatedByAddress);
                 parseGaps(context, model->parent(fileIndex), false, false);
+            }
             continue;
         }
         const bool exact = model->base(found) == base && model->fullSize(found) == file.size;
@@ -567,8 +570,10 @@ void pspAddDeferredFiles(ParserContext & context, const UByteArray & amdImage, c
             model->setText(found, file.text);
             model->setInfo(found, file.info);
             pspParseFile(context, amdImage, file, found);
+            context.addPin(found, PinReasons::LocatedByAddress);
         }
         else if (exact || (model->rowCount(found) > 0 && model->compressed(model->index(0, 0, found)))) {
+            context.addPin(found, PinReasons::LocatedByAddress);
             if (file.offset != notedOffset || file.size != notedSize) {
                 const UString label = itemSubtypeToUString(Types::PspFile, file.subtype) + UString(" file");
                 const UString value =
@@ -583,8 +588,10 @@ void pspAddDeferredFiles(ParserContext & context, const UByteArray & amdImage, c
         }
         else {
             UModelIndex fileIndex;
-            if (U_SUCCESS == pspAddFile(context, amdImage, file, index, fileIndex))
+            if (U_SUCCESS == pspAddFile(context, amdImage, file, index, fileIndex)) {
+                context.addPin(fileIndex, PinReasons::LocatedByAddress);
                 parseGaps(context, model->parent(fileIndex), false, false);
+            }
         }
     }
     context.imageState.amd.insertAnywhere = false;

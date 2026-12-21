@@ -204,6 +204,39 @@ TEST_CASE("A signed PSP file in a volume of an AMD image stays in its file")
     CHECK(ParserInvariants(&model).verify(image).empty());
 }
 
+TEST_CASE("What a directory of an AMD image finds in a volume is pinned to its address")
+{
+    const std::string listed = pspFileWithHeader(std::string(0x400, '\xA1'), true, true);
+    const std::string exact = ffsFile(0x53, EFI_FV_FILETYPE_RAW, std::string(0x100, 'x'));
+    const struct {
+        std::string file;
+        UINT32 volume;
+        UINT32 entrySize;
+        UINT8 type;
+    } cases[] = {
+        // In a file of the volume, and a file of its own
+        { ffsFile(0x53, EFI_FV_FILETYPE_RAW, std::string(0xFA0, 'x') + listed), 0x23000, 0x600, Types::PspFile },
+        { exact, 0x24000 - 0x48, (UINT32)exact.size(), Types::File },
+    };
+    for (size_t i = 0; i < sizeof(cases) / sizeof(cases[0]); i++) {
+        CAPTURE(i);
+        std::string bytes = amdImageWithPspFile(listed, cases[i].entrySize);
+        const std::string volume = ffsVolume(std::vector<std::string>(1, cases[i].file));
+        bytes.replace(cases[i].volume, volume.size(), volume);
+        const UByteArray image = toBytes(bytes);
+        TreeModel model;
+        FfsParser parser(&model);
+        REQUIRE(parser.parse(image) == U_SUCCESS);
+        REQUIRE(countItems(model, Types::Volume) == 1);
+        const UModelIndex found = model.findByBase(0x24000);
+        REQUIRE(model.type(found) == cases[i].type);
+        const std::vector<PIN_RECORD> pins = pinsOf(model, found);
+        REQUIRE(pins.size() == 1);
+        CHECK(pins[0].reason == PinReasons::LocatedByAddress);
+        CHECK(ParserInvariants(&model).verify(image).empty());
+    }
+}
+
 TEST_CASE("The parts a PSP file lists in its signed data are its children")
 {
     for (int i = 0; i < 5; i++) {
