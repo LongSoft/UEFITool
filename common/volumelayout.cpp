@@ -140,7 +140,7 @@ static UByteArray fillRoom(const UByteArray & oldVolume, const std::vector<OldPa
 static LayoutItem layoutItemOf(const TreeModel* model, const StayReason & reason, const VolumePart & part,
                                const VolumeFacts & facts, const bool isBehindFreeSpace)
 {
-    LayoutItem item = { (UINT32)part.bytes.size(), FILE_GRANULARITY, 0, UINT32_MAX, false };
+    LayoutItem item = { (UINT32)part.bytes.size(), FILE_GRANULARITY, 0, UINT32_MAX, false, false };
     EFI_FFS_FILE_HEADER header;
     const bool isFile = !part.index.isValid() || model->type(part.index) == Types::File;
     if (isFile && ByteReader(part.bytes).read(0, header)) {
@@ -172,6 +172,7 @@ VolumeLayout layOutVolume(const TreeModel* model, ItemPlaces & places, const UMo
     std::vector<LayoutItem> items;
     std::vector<OldPad> pads;
     bool isBehindFreeSpace = false;
+    bool hasDataBehind = false; // An item behind the free space got a place
     bool endsWithPad = false;
     for (size_t i = 0; i < parts.size(); i++) {
         const UModelIndex & index = parts[i].index;
@@ -196,6 +197,9 @@ VolumeLayout layOutVolume(const TreeModel* model, ItemPlaces & places, const UMo
             layout.staying.push_back(staying);
         placed.push_back(i);
         items.push_back(layoutItemOf(model, staying.reason, parts[i], facts, isBehindFreeSpace));
+        // The parser ends the files where a file header is empty, and only then finds the data behind it
+        items.back().needsRoom = isBehindFreeSpace && !hasDataBehind;
+        hasDataBehind = isBehindFreeSpace;
     }
 
     for (size_t i = 0; i < placed.size(); i++) {
@@ -208,7 +212,7 @@ VolumeLayout layOutVolume(const TreeModel* model, ItemPlaces & places, const UMo
     }
 
     // Room at the end of a volume without free space needs a pad file, as if an item stood behind it
-    const LayoutItem end = { 0, FILE_GRANULARITY, 0, facts.newSize, true };
+    const LayoutItem end = { 0, FILE_GRANULARITY, 0, facts.newSize, true, false };
     if (endsWithPad)
         items.push_back(end);
     const LayoutRules rules = { facts.headerSize, facts.newSize, FILE_GRANULARITY, sizeof(EFI_FFS_FILE_HEADER) };
@@ -224,7 +228,11 @@ VolumeLayout layOutVolume(const TreeModel* model, ItemPlaces & places, const UMo
     UINT32 position = facts.headerSize;
     for (size_t i = 0; i < items.size(); i++) {
         layout.newRoom += found.offsets[i] - position;
-        if (found.offsets[i] > position)
+        // Room in front of data behind the free space is that free space, and a pad file would end it
+        const bool isFreeSpace = i < placed.size() && items[i].needsRoom;
+        if (found.offsets[i] > position && isFreeSpace)
+            layout.body += UByteArray((int)(found.offsets[i] - position), (char)facts.emptyByte);
+        else if (found.offsets[i] > position)
             layout.body += fillRoom(oldVolume, pads, facts, position, found.offsets[i]);
         if (i == placed.size())
             break;

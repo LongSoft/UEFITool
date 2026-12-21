@@ -25,6 +25,8 @@ struct LayoutItem {
     UINT32 alignedOffset; // Where the data of a file begins, which is what the alignment is about
     UINT32 offset;        // Where it was, aligned or not. A new item has UINT32_MAX
     bool isFixed;         // It has to stay where it was
+    bool needsRoom;       // Room has to be in front of it, as much as a pad file takes, as for data behind the
+                          // free space of a volume, where the parser has to find that free space first
 };
 
 // The container's own rules

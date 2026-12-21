@@ -130,7 +130,10 @@ static Placements placeNext(const std::vector<LayoutItem> & items, const size_t 
             const UINT64 offset = places[place];
             const bool isInPlace = offset == items[i].offset;
             const bool isAligned = isInPlace || firstPlace(items[i], offset, rules) == offset;
-            if (offset == NOWHERE || offset < position || !isAligned || !canFill(offset - position, rules))
+            if (offset == NOWHERE || offset < position || !isAligned)
+                continue;
+            const UINT64 room = offset - position;
+            if (!canFill(room, rules) || (room == 0 && items[i].needsRoom))
                 continue;
             const size_t moved = isInPlace ? before[previous].moved : before[previous].moved + 1;
             const Placement placement = { behind(items[i], offset, rules), offset, moved, previous };

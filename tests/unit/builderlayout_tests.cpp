@@ -910,6 +910,41 @@ TEST_CASE("A file that is removed leaves a pad file or free space")
     CHECK(letters(refilled, firstItem(refilled.model, Types::Volume)) == "N.");
 }
 
+// The last two items of the volume of an image: its free space, and the data the parser found behind it
+static void checkDataBehindFreeSpace(const Parsed & parsed, const std::string & data)
+{
+    const UModelIndex volume = firstItem(parsed.model, Types::Volume);
+    const int count = parsed.model.rowCount(volume);
+    REQUIRE(count >= 2);
+    CHECK(parsed.model.type(parsed.model.index(count - 2, 0, volume)) == Types::FreeSpace);
+    const UModelIndex padding = parsed.model.index(count - 1, 0, volume);
+    CHECK(parsed.model.type(padding) == Types::Padding);
+    CHECK(textOf(parsed.model.body(padding)) == data);
+}
+
+TEST_CASE("Data behind the free space of a volume keeps free space in front of it")
+{
+    const std::string data = "TAILDATA";
+    std::string volume = volumeOf(fileWith('A', 0x100), fileWith('B', 0x100));
+    volume.replace(volume.size() - data.size(), data.size(), data);
+    const Parsed before(volume);
+    checkDataBehindFreeSpace(before, data);
+    const UModelIndex parent = firstItem(before.model, Types::Volume);
+    const UINT32 free = before.model.bodySize(before.model.index(before.model.rowCount(parent) - 2, 0, parent));
+
+    // The parser takes free space for the end of the files only when a whole file header of it is empty
+    checkDataBehindFreeSpace(Parsed(withSize(before, 'A', 0x120)), data);
+    checkDataBehindFreeSpace(Parsed(withSize(before, 'A', 0x100 + free - sizeof(EFI_FFS_FILE_HEADER))), data);
+    std::string image;
+    REQUIRE(built(before, removing(before.file('B')), image).error == ReplaceErrors::None);
+    const Parsed removed(image);
+    CHECK(removed.messages == before.messages);
+    checkDataBehindFreeSpace(removed, data);
+    const ReplaceResult result = resized(before, 'A', 0x100 + free, image);
+    CHECK(result.error == ReplaceErrors::NoRoom);
+    CHECK(result.missing == sizeof(EFI_FFS_FILE_HEADER));
+}
+
 // The address a module of a volume lies at, when the volume lies at one
 static UINT32 addressOf(const Parsed & parsed, const char file, const UINT32 volumeAddress)
 {

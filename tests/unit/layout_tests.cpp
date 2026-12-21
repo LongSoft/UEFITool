@@ -24,7 +24,7 @@ TEST_SUITE_BEGIN("layout");
 
 static LayoutItem itemAt(const UINT32 offset, const UINT32 size, const bool isFixed = false)
 {
-    const LayoutItem item = { size, 8, 0, offset, isFixed };
+    const LayoutItem item = { size, 8, 0, offset, isFixed, false };
     return item;
 }
 
@@ -94,6 +94,20 @@ TEST_CASE("Items in front make room when one behind stays")
     const Layout layout = placeItems(items, volumeRules);
     CHECK(layout.offsets.empty());
     CHECK(layout.missing == 8);
+    CHECK(layout.blockedBy == 3);
+}
+
+TEST_CASE("An item that needs room in front of it gets as much as a pad file takes")
+{
+    std::vector<LayoutItem> items = volumeFiles();
+    items[3].isFixed = true;
+    items[3].needsRoom = true;
+    items[2].size = 0x1E8; // Leaves 18h in front of the last one
+    CHECK(placesOf(items) == numbers(0x48, 0x148, 0x248, 0x448));
+    items[2].size = 0x200;
+    const Layout layout = placeItems(items, volumeRules);
+    CHECK(layout.offsets.empty());
+    CHECK(layout.missing == 24);
     CHECK(layout.blockedBy == 3);
 }
 
