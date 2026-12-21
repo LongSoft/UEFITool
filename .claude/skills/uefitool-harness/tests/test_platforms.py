@@ -9,7 +9,7 @@ import unittest
 
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', 'scripts'))
 import platforms  # noqa: E402
-from platforms import Config, ConfigError, Job, Machine, Place, Step, Warning  # noqa: E402
+from platforms import Allowed, Config, ConfigError, Job, Machine, Place, Step, Warning  # noqa: E402
 
 WORKFLOW = ('name: CI\non:\n  push:\njobs:\n\n  job_a:\n    runs-on: x\n    steps:\n      - run: a  \n\n'
             '  job_b:\n    steps:\n      - run: b\n\n#  job_c:\n#    steps:\n')
@@ -81,6 +81,8 @@ class ConfigFile(unittest.TestCase):
             'start without stop': ({'vm': dict(MACHINE, start=['true'])}, {'job_a': {'machine': 'vm'}}),
             'a folder named like the tree': ({'vm': dict(MACHINE, dir='/w/UEFITool/x')},
                                              {'job_a': {'machine': 'vm'}}),
+            'a folder named like the tree in another case': ({'vm': dict(MACHINE, dir='C:\\w\\uefitool')},
+                                                             {'job_a': {'machine': 'vm'}}),
         }
         for name, (machines, places) in cases.items():
             with self.subTest(name), tempfile.TemporaryDirectory() as d:
@@ -126,12 +128,40 @@ class Warnings(unittest.TestCase):
                '  C:\\w\\UEFITool\\common\\third-party\\brotli\\dec\\bit_reader.c(29): warning C4028: formal '
                'parameter 1 different from declaration [C:\\w\\build\\x.vcxproj]\n'
                'LINK : warning LNK4098: defaultlib conflicts\n'
-               'ld: warning: ignoring duplicate libraries\n'
+               "ld: warning: ignoring duplicate libraries: '/q/a.a'\n"
                'a line that mentions a warning: but is none\n')
         self.assertEqual([(w.path, w.line, w.key) for w in platforms.find_warnings(log)],
                          [('common/a.cpp', 3, '-Wunused-variable'), ('UEFITool/b.cpp', 7, 'warning'),
                           ('common/third-party/brotli/dec/bit_reader.c', 29, 'C4028'), ('', 0, 'LNK4098'),
-                          ('', 0, 'ld')])
+                          ('', 0, 'ld: ignoring duplicate libraries')])
+
+    def test_each_kind_of_linker_message_is_a_warning_of_its_own(self):
+        # A linker message has no place, so its kind is in the key, and the allow list can name one kind
+        log = ("ld: warning: ignoring duplicate libraries: '/q/a.a', '/q/b.a'\n"
+               "ld: warning: ignoring duplicate libraries: '/q/c.a'\n"
+               'ld: warning: ignoring file /q/d.a, building for macOS-arm64 but attempting to link with file '
+               'built for macOS-x86_64\n')
+        warnings = platforms.find_warnings(log)
+        self.assertEqual([(w.key, w.text) for w in warnings],
+                         [('ld: ignoring duplicate libraries', "'/q/a.a', '/q/b.a'"),
+                          ('ld: ignoring file /q/d.a, building for macOS-arm64 but attempting to link with file '
+                           'built for macOS-x86_64', '')])
+        allowed = [Allowed(('job',), '', 'ld: ignoring duplicate libraries', '')]
+        self.assertEqual([platforms.allowed_by(w, 'job', allowed) is not None for w in warnings], [True, False])
+
+    def test_a_path_in_another_case_is_the_same_file(self):
+        # MSVC prints some paths in lower case, and Windows' paths are the same file in any case
+        log = ('C:\\w\\job\\UEFITool\\common\\third-party\\brotli\\dec\\bit_reader.c(29): warning C4028: formal '
+               'parameter 1 different from declaration\n'
+               'c:/w/job/uefitool/common/third-party/brotli/dec/bit_reader.c(29): warning C4028: formal '
+               'parameter 1 different from declaration\n'
+               'c:/w/job/uefitool/common/lzma/a.c(3): warning C4100: unused\n')
+        warnings = platforms.find_warnings(log)
+        self.assertEqual([(w.path, w.line, w.key) for w in warnings],
+                         [('common/third-party/brotli/dec/bit_reader.c', 29, 'C4028'),
+                          ('common/lzma/a.c', 3, 'C4100')])
+        allowed = [Allowed(('job',), 'common/LZMA/*.c', 'C4100', '')]
+        self.assertIsNotNone(platforms.allowed_by(warnings[1], 'job', allowed))
 
     def test_only_listed_warnings_are_allowed(self):
         brotli = Warning('common/third-party/brotli/dec/bit_reader.c', 29, 'C4028', '')
@@ -204,6 +234,12 @@ class Runner(unittest.TestCase):
         self.assertEqual((result.status, result.warnings, result.allowed), ('failed', 1, 0))
         self.assertIn('common/a.cpp:1 -Wx', self.log())
         self.assertEqual(platforms.exit_status([result]), 1)
+
+    def test_a_linker_message_is_listed_by_its_kind(self):
+        result = self.run_job("echo 'ld: warning: ignoring duplicate libraries: a.a'; "
+                              "echo 'ld: warning: dylib was built for newer macOS'")
+        self.assertEqual(result.warnings, 2)
+        self.assertIn('\nld: ignoring duplicate libraries: a.a\nld: dylib was built for newer macOS\n', self.log())
 
     def test_a_job_without_a_machine_is_skipped_and_doesnt_fail_the_run(self):
         jobs = {'job_a': Job('bash', {}, [Step('Hello', 'UEFITool', 'echo hi')], self.current)}

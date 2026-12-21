@@ -187,6 +187,15 @@ ALLOWED = [
     Allowed(('build_release_windows_32',), 'common/third-party/brotli/dec/bit_reader.c', 'C4028',
             "Brotli's own code declares a parameter const in one place and not in the other; the copy stays as "
             'upstream has it'),
+    Allowed(('build_release_windows_32',), 'common/third-party/brotli/dec/bit_reader.h', 'C4100',
+            "Qt 5's qmake turns this warning on, and Brotli uses the parameter only in 64-bit builds; the copy "
+            'stays as upstream has it'),
+    Allowed(('build_release_windows_32',), 'common/third-party/brotli/enc/hash_longest_match_quickly_inc.h',
+            'C4189', "Qt 5's qmake turns this warning on, and only some of the variants Brotli builds from this "
+            'header read the variable; the copy stays as upstream has it'),
+    Allowed(('build_release_macos',), '', 'ld: ignoring duplicate libraries',
+            "Qt's static CMake package names some plugin libraries twice when it links them; the linker uses "
+            'each once'),
 ]
 
 SHELLS = ('bash', 'powershell')
@@ -263,8 +272,8 @@ def read_machine(name, machine):
     folder = machine.get('dir')
     if not isinstance(folder, str) or not folder:
         raise ConfigError('machine %s: dir must be a folder' % name)
-    # Warnings are found in the tree by its folder's name
-    if '/UEFITool/' in folder.replace('\\', '/') + '/':
+    # Warnings are found in the tree by its folder's name, in any case, as Windows' paths are
+    if '/uefitool/' in (folder.replace('\\', '/') + '/').lower():
         raise ConfigError('machine %s: dir must not be in a folder named UEFITool' % name)
     start, stop = command_list(name, machine, 'start', False), command_list(name, machine, 'stop', False)
     if (start is None) != (stop is None):
@@ -368,7 +377,8 @@ MSVC_WARNING = re.compile(r'^\s*(?P<path>.+?)\((?P<line>\d+)(?:,\d+)?\)\s*: warn
 LINK_WARNING = re.compile(r'warning (?P<key>LNK\d{4}): (?P<text>.*?)(?: \[[^\]]*\])?\s*$')
 LD_WARNING = re.compile(r'^(?:\S*/)?(?:ld|ld64|lld|ld\.lld|ld\.gold|ld\.bfd)(?:\.exe)?: warning: '
                         r'(?P<text>.*?)\s*$')
-IN_TREE = re.compile(r'(?:^|/)UEFITool/(.*)$')
+# MSVC prints some paths in lower case, and on Windows they are the same file in any case
+IN_TREE = re.compile(r'(?:^|/)UEFITool/(.*)$', re.IGNORECASE)
 
 
 def tree_path(path):
@@ -390,19 +400,24 @@ def find_warnings(log):
             m = LINK_WARNING.search(line)
             warning = Warning('', 0, m.group('key'), m.group('text'))
         elif LD_WARNING.match(line):
-            warning = Warning('', 0, 'ld', LD_WARNING.match(line).group('text'))
+            # A linker message has no place, so its kind goes into the key: the allow list names one kind,
+            # and different ones are found apart
+            kind, _, detail = LD_WARNING.match(line).group('text').partition(': ')
+            warning = Warning('', 0, 'ld: ' + kind, detail)
         else:
             continue
-        if warning[:3] not in seen:
-            seen.add(warning[:3])
+        place = (warning.path.lower(), warning.line, warning.key)
+        if place not in seen:
+            seen.add(place)
             found.append(warning)
     return found
 
 
 def allowed_by(warning, job, allowed=ALLOWED):
     """The entry of the allow list that lets the job have the warning, or None"""
+    path = warning.path.lower()
     matches = (a for a in allowed
-               if job in a.jobs and a.key == warning.key and fnmatch.fnmatch(warning.path, a.path))
+               if job in a.jobs and a.key == warning.key and fnmatch.fnmatchcase(path, a.path.lower()))
     return next(matches, None)
 
 
@@ -507,7 +522,8 @@ def run_job(repo, commit, key, job, machine, place, out):
         log.write('\n== warnings: %d, %d of them allowed\n' % (len(warnings), len(warnings) - len(bad)))
         for warning, entry in allowed:
             where = '%s:%d ' % (warning.path, warning.line) if warning.path else ''
-            log.write('%s%s%s: %s\n' % ('allowed ' if entry else '', where, warning.key, warning.text))
+            what = '%s: %s' % (warning.key, warning.text) if warning.text else warning.key
+            log.write('%s%s%s\n' % ('allowed ' if entry else '', where, what))
     passed = status == 0 and JOB_OK in text.split('\n')
     if not passed:
         step = failed_step(text)
