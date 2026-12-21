@@ -1257,6 +1257,50 @@ TEST_CASE("Code that states the base of the code it replaces is left as it is")
     }
 }
 
+// A PE32 module linked for the address given that asks for an alignment of 1000h, as many in firmware do
+static std::string peAskingForPage(const UINT32 address)
+{
+    std::string pe = pe32Section(address, 0, 0);
+    const size_t optional =
+        sizeof(EFI_COMMON_SECTION_HEADER) + 0x40 + sizeof(EFI_IMAGE_PE_HEADER) + sizeof(EFI_IMAGE_FILE_HEADER);
+    put(pe, optional + offsetof(EFI_IMAGE_OPTIONAL_HEADER32, SectionAlignment), 0x1000, 4);
+    return pe;
+}
+
+TEST_CASE("Code that states the base of the code it replaces is linked for the place it moves to")
+{
+    const UINT32 volumeAddress = 0x820000;
+    const size_t headers = sizeof(EFI_FFS_FILE_HEADER) + sizeof(EFI_COMMON_SECTION_HEADER);
+    const UINT32 address = volumeAddress + 0x48 + (UINT32)(ALIGN8(fileWith('A', 0x100).size()) + headers);
+    for (size_t i = 0; i < 2; i++) {
+        CAPTURE(i);
+        std::string module = teLinkedFor(address);
+        if (i == 1)
+            module = peAskingForPage(address);
+        const Parsed before(volumeWithModuleM(volumeAddress, module));
+        REQUIRE(textOf(before.model.full(before.raw('M'))) == module);
+        std::string body = module.substr(sizeof(EFI_COMMON_SECTION_HEADER));
+        body[body.size() - 1] = 'z';
+        // A file in front of it grows, so the module moves
+        ItemChanges changes = replacing(before.raw('M'), body, true);
+        const ItemReplacement grow = { before.raw('A'), toBytes(std::string(0x180, 'A')), true };
+        changes.replacements.push_back(grow);
+        std::string image;
+        std::vector<BuildLogEntry> log;
+        REQUIRE(built(before, changes, image, &log).error == ReplaceErrors::None);
+        const Parsed after(image);
+        const UINT32 newAddress = addressOf(after, 'M', volumeAddress);
+        REQUIRE(newAddress != address);
+        std::string wanted = teLinkedFor(newAddress);
+        if (i == 1)
+            wanted = peAskingForPage(newAddress);
+        wanted[wanted.size() - 1] = 'z';
+        CHECK(textOf(after.model.full(after.raw('M'))) == wanted);
+        // It didn't have the alignment it asks for before either
+        CHECK(countOf(log, BuildResults::NotLinked) == 0);
+    }
+}
+
 TEST_CASE("The log names new code that asks for more alignment than its place has")
 {
     const Parsed before(roomyVolumeWithModules(0x820000));

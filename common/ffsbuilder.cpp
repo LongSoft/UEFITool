@@ -516,23 +516,33 @@ void FfsBuilder::linkNewCode(const UModelIndex & index, const UModelIndex & hold
     if (link.scope == LinkScopes::Nothing)
         return;
     hasNewCode = true;
-    UINT32 address = place + link.distance + distance.inVolume;
+    // How far the item moves, for the code it keeps from the item it replaces
+    UINT32 moved = distance.inVolume;
     if (link.scope == LinkScopes::Image)
-        address = place + link.distance + distance.inImage;
+        moved = distance.inImage;
+    const UINT32 address = place + link.distance + moved;
     for (size_t i = 0; i < images.size(); i++) {
         UByteArray image = item.mid((int)images[i].offset, (int)images[i].size);
-        if (keepsOldBase(oldItem, oldImages, images[i], image))
+        const bool isLinkedBefore = keepsOldBase(oldItem, oldImages, images[i], image);
+        if (isLinkedBefore && moved == 0)
             continue;
         const UByteArray oldImage = image;
         const UINT32 start = address + images[i].offset;
         const UINT32 alignment = imageAlignment(image);
-        if (alignment > 1 && start % alignment != 0) {
+        // Code that keeps its linking loses an alignment only if it had it
+        const bool hadAlignment = !isLinkedBefore || alignment <= 1 || (start - moved) % alignment == 0;
+        if (alignment > 1 && start % alignment != 0 && hadAlignment) {
             addLogEntry(
                 index, BuildResults::NotLinked,
                 usprintf("Code at %Xh of the new bytes: asks for an alignment of %Xh, and would run at %Xh",
                          images[i].offset, alignment, start));
         }
-        if (!linkImageAt(image, start, link.statesPlace)) {
+        bool isLinked = false;
+        if (isLinkedBefore)
+            isLinked = rebaseImage(image, moved);
+        else
+            isLinked = linkImageAt(image, start, link.statesPlace);
+        if (!isLinked) {
             addLogEntry(index, BuildResults::NotLinked,
                         usprintf("Code at %Xh of the new bytes: would run at %Xh, but can't be linked for it",
                                  images[i].offset, start));
