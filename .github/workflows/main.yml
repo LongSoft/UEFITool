@@ -505,7 +505,7 @@ jobs:
       - name: Build everything
         run: |
           cmake -G "MinGW Makefiles" -B build .
-          cmake --build build --parallel
+          cmake --build build --parallel 4
       - name: Configure unit tests
         run: cmake -G "MinGW Makefiles" -S tests -B build-tests
       - name: Build unit tests

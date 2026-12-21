@@ -152,7 +152,7 @@ JOBS = {
     # Qt and its compiler come from install-qt-action in CI: the config puts them on the PATH
     'build_test_windows_mingw': Job('powershell', {}, [
         Step('Build everything', TREE, 'cmake -G "MinGW Makefiles" -B build .\n'
-                                       'cmake --build build --parallel'),
+                                       'cmake --build build --parallel 4'),
         Step('Configure unit tests', TREE, 'cmake -G "MinGW Makefiles" -S tests -B build-tests'),
         Step('Build unit tests', TREE, 'cmake --build build-tests --parallel 4'),
         Step('Run unit tests', TREE, 'ctest --test-dir build-tests --output-on-failure'),
@@ -161,7 +161,7 @@ JOBS = {
         Step('Build unit tests (Qt 6)', TREE, 'cmake --build build-tests-qt --parallel 4'),
         Step('Run unit tests (Qt 6)', TREE, "$env:QT_QPA_PLATFORM = 'offscreen'\n"
                                             'ctest --test-dir build-tests-qt --output-on-failure'),
-    ], 'ae69beb8dfda31242375eac3038201b2d7b9a87c1fa3733c8347187a9340e461'),
+    ], '6802fb9a200ef221ac92e2248a85f6872f9b55446cae40e3e2be6c72ee4ad3c1'),
     'build_test_linux_fuzzer': Job('bash', {}, [
         Step('Create build directory', TREE, 'cmake -E make_directory @@workspace@@/build'),
         Step('Configure everything', 'build',
