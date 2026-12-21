@@ -1005,6 +1005,25 @@ TEST_CASE("A new file gets the sizes, checksums and the state that the volume ne
     CHECK(after.model.fullSize(after.file('N')) == file.size());
 }
 
+TEST_CASE("A new file too large for the size field of its header isn't inserted")
+{
+    const Parsed before(ffsVolume(std::vector<std::string>(1, fileWith('A', 0x20)), 0x1100000));
+    // 1000028h bytes with the header, which 24 bits can't hold
+    const std::string file = ffsFile('X', EFI_FV_FILETYPE_RAW, std::string(0x1000010, 'x'));
+    std::string image;
+    std::vector<BuildLogEntry> log;
+    const ReplaceResult result =
+        built(before, inserting(before.file('A'), InsertPlaces::Behind, file), image, &log);
+    CHECK(result.error == ReplaceErrors::SizeTooLarge);
+    CHECK(result.index == before.file('A'));
+    std::string failed;
+    for (size_t i = 0; i < log.size(); i++) {
+        if (log[i].result == BuildResults::Failed)
+            failed = str(log[i].text);
+    }
+    CHECK(failed == "New item: File size: 1000028h is too large for it");
+}
+
 TEST_CASE("A file that is removed leaves a pad file or free space")
 {
     const Parsed before(volumeOf(fileWith('A', 0x100), fileWith('B', 0x100), fileWith('C', 0x100)));

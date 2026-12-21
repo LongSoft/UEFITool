@@ -775,6 +775,12 @@ UByteArray FfsBuilder::buildNewItem(const UModelIndex & index, const UModelIndex
         DerivedField field = { };
         if (!fields[i](item, facts, field))
             continue;
+        if (field.width < sizeof(UINT64) && field.value >> (8 * field.width) != 0) {
+            setFailure(
+                ReplaceErrors::SizeTooLarge, index,
+                usprintf("New item: %s: %llXh is too large for it", field.name, (unsigned long long)field.value));
+            continue;
+        }
         const UINT64 stored = storedValue(item, field);
         if (stored == field.value)
             continue;
