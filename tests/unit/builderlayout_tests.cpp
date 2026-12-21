@@ -19,6 +19,7 @@
 #include "../../common/compression/tiano.h"
 #include "../../common/ffsbuilder.h"
 #include "../../common/ffsparser.h"
+#include "../../common/formats/phoenix/phoenix_hash_file.h"
 #include "../../common/formats/uefi/uefi_file.h"
 #include "../../common/formats/uefi/uefi_pe.h"
 #include "../../common/formats/uefi/uefi_section.h"
@@ -943,6 +944,36 @@ TEST_CASE("Data behind the free space of a volume keeps free space in front of i
     const ReplaceResult result = resized(before, 'A', 0x100 + free, image);
     CHECK(result.error == ReplaceErrors::NoRoom);
     CHECK(result.missing == sizeof(EFI_FFS_FILE_HEADER));
+}
+
+TEST_CASE("A file that states less than its size keeps its size")
+{
+    // A Phoenix hash file of one entry, which states the size of its table, with zeros up to the free space
+    std::string table = std::string("$HASHTBL") + std::string(4, '\0');
+    put(table, 8, 1, 4);
+    table += hashEntry(std::string(SHA256_HASH_SIZE, 'h'), 0, 0x10);
+    const std::string guid(PHOENIX_HASH_FILE_GUID.constData(), sizeof(EFI_GUID));
+    std::string file = ffsFileWithGuid(guid, EFI_FV_FILETYPE_RAW, table + std::string(0x20, '\0'));
+    put(file, 0x14, table.size(), 3);
+    file[0x10] = 0;
+    UINT8 sum = 0;
+    for (size_t i = 0; i < 0x17; i++) {
+        const int summedByte = i == 0x11 ? 0 : (UINT8)file[i];
+        sum = (UINT8)(sum + summedByte);
+    }
+    file[0x10] = (char)(0x100 - sum);
+    const Parsed before(volumeOf(fileWith('A', 0x100), file));
+    const UModelIndex hashFile = before.model.index(1, 0, firstItem(before.model, Types::Volume));
+    REQUIRE(before.model.bodySize(hashFile) == table.size() + 0x20);
+
+    const std::string body = textOf(before.model.body(hashFile));
+    std::string image;
+    const ReplaceResult result = built(before, replacing(hashFile, body + "Z", true), image);
+    CHECK(result.error == ReplaceErrors::OtherSize);
+    CHECK(result.index == hashFile);
+    // With its size it is built as it was
+    REQUIRE(built(before, replacing(hashFile, body, true), image).error == ReplaceErrors::None);
+    CHECK(Parsed(image).messages == before.messages);
 }
 
 // The address a module of a volume lies at, when the volume lies at one

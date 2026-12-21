@@ -1102,6 +1102,14 @@ bool FfsBuilder::buildFields(const UModelIndex & index, BuiltBytes & item, Build
                                  (unsigned long long)statedLength, model->fullSize(index)));
         return true;
     }
+    // Its vendor's way of stating its size tells nothing about how it states another one
+    const bool hasOtherSize = (UINT32)item.bytes.size() != model->fullSize(index);
+    if (hasOtherSize && model->type(index) == Types::File && statesTooLittle(model->full(index))) {
+        setFailure(ReplaceErrors::OtherSize, index,
+                   usprintf("Has %Xh bytes now, but states less than its size, in a way that can't follow it",
+                            (UINT32)item.bytes.size()));
+        return true;
+    }
     FieldFacts facts = { };
     const std::vector<FieldCalculator> fields = fieldsOf(index, facts);
     const FieldFacts oldFacts = facts;

@@ -207,12 +207,16 @@ void readFileSizes(const UByteArray & file, FieldFacts & facts)
 
 // Two kinds of file state a size that is too small: one with an encrypted volume has the size from before the
 // encryption, and a Phoenix hash file can have the size of its table
-static bool statesTooLittle(const UByteArray & item, const UINT32 statedSize)
+bool statesTooLittle(const UByteArray & file)
 {
-    if (statedSize >= (UINT32)item.size())
+    EFI_FFS_FILE_HEADER header;
+    if (!ByteReader(file).read(0, header))
         return false;
-    return encryptedDataSize(ByteReader(item), sizeof(EFI_FFS_FILE_HEADER)) > 0
-        || phoenixHashFileShortBy(item, 0, statedSize) > 0;
+    const UINT32 statedSize = uint24ToUint32(header.Size);
+    if (statedSize >= (UINT32)file.size())
+        return false;
+    return encryptedDataSize(ByteReader(file), sizeof(EFI_FFS_FILE_HEADER)) > 0
+        || phoenixHashFileShortBy(file, 0, statedSize) > 0;
 }
 
 // A large file has its size behind the common header, with 64 bits in version 3 and 32 bits in the variant of
@@ -220,9 +224,7 @@ static bool statesTooLittle(const UByteArray & item, const UINT32 statedSize)
 static bool fileSize(const UByteArray & item, const FieldFacts & facts, DerivedField & field)
 {
     EFI_FFS_FILE_HEADER header;
-    if (!ByteReader(item).read(0, header))
-        return false;
-    if (statesTooLittle(item, uint24ToUint32(header.Size)))
+    if (!ByteReader(item).read(0, header) || statesTooLittle(item))
         return false;
     size_t offset = offsetof(EFI_FFS_FILE_HEADER, Size);
     UINT8 width = sizeof(header.Size);
