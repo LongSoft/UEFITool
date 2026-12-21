@@ -493,7 +493,13 @@ class ExplainedLogs(unittest.TestCase):
                 line = '[0.1] File header checksum: 5Ah, was 3Ch\\n' if name == 'wrong' else ''
                 open(args[args.index('-o') + 1], 'w').write(
                     '# v1\\n## tree\\n[0] Image\\n## result\\nparse=0 (Success)\\n')
-                if '--replace-log' in args:
+                if '--layout-log' in args:
+                    at = args.index('--layout-log')
+                    steps = '# remove [0.1] file in the image\\nerror 6 missing 8h\\nwhy\\n' * int(args[at + 1])
+                    problem = '# shrink [0.2] file in the image\\nbuilt moved=0 linked=0 notLinked=0 grown=0\\n'
+                    open(args[at + 2], 'w').write(
+                        steps + (problem + 'problem [0.3] gone\\n' if name == 'wrong' else '') + 'done\\n')
+                elif '--replace-log' in args:
                     sections = ['replaced', 'build', 'changed', 'effects', 'items', 'wrong tails', 'back',
                                 'parsed', 'own']
                     lines = {'build': line, 'parsed': 'parse=0\\n'}
@@ -509,9 +515,9 @@ class ExplainedLogs(unittest.TestCase):
         harness.BUILDS, harness.set_images = self.saved
         shutil.rmtree(self.dir)
 
-    def run_check(self, names, command=harness.cmd_rebuild_check):
+    def run_check(self, names, command=harness.cmd_rebuild_check, every=1):
         a = argparse.Namespace(sets='crafted', names=names, filter=None, only='san', jobs=2, show=5, as_built=True,
-                               work=os.path.join(self.dir, 'work'))
+                               work=os.path.join(self.dir, 'work'), steps=2, every=every)
         out = io.StringIO()
         with contextlib.redirect_stdout(out):
             try:
@@ -540,6 +546,18 @@ class ExplainedLogs(unittest.TestCase):
         self.assertEqual(code, 1)
         self.assertIn('3 images, 2 with lines', out)
         self.assertIn('wrong: 1\n    [0.1] File header checksum: 5Ah, was 3Ch', out)
+
+    def test_layout_check_tries_the_steps_and_counts_those_without_room(self):
+        out, code = self.run_check([], harness.cmd_layout_check)
+        self.assertEqual(code, 1)
+        self.assertIn('3 images, 2 with lines', out)
+        self.assertIn('wrong: 1\n    shrink [0.2] file in the image: problem [0.3] gone', out)
+        self.assertIn('  right: lacks room 2\n', out)
+
+    def test_layout_check_can_take_a_part_of_the_images(self):
+        out, code = self.run_check([], harness.cmd_layout_check, every=3)
+        self.assertEqual(code, 0)
+        self.assertIn('1 images, 0 with lines', out)
 
 
 class BuildProblems(unittest.TestCase):

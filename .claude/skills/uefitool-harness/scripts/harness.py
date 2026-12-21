@@ -23,6 +23,10 @@ qmake on PATH, and Homebrew's qt@5. The fuzz build uses CC and CXX, Homebrew's L
                                            every image and put it back; fails when other bytes change than
                                            that and the fields over it, the parser calls such a field wrong,
                                            or a hash breaks that the builder doesn't name
+  layout-check [--steps N] [--every N] [--sets S,S] [--only KIND] [NAME...] [--filter RX]   grow, shrink, remove
+                                           and double files and sections of every image, each in a build of its
+                                           own; fails when anything else changes, code isn't linked for its new
+                                           place, or an item that has to stay moved
   boot-test [--only KIND]                  change items of the firmware that comes with QEMU, and boot it: an
                                            AArch64 and an x86-64 machine have to reach the shell. Skips a
                                            machine that isn't installed
@@ -126,7 +130,7 @@ from concurrent.futures import ThreadPoolExecutor
 sys.dont_write_bytecode = True
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import boottest, buildstate, commits, coverage, distill, info_audit, lint, passes  # noqa: E402
-import platforms, rebuildcheck, replacecheck, shape, snapread, steps  # noqa: E402
+import layoutcheck, platforms, rebuildcheck, replacecheck, shape, snapread, steps  # noqa: E402
 
 HOME = os.path.expanduser('~')
 REPO = os.path.abspath(os.path.join(os.path.dirname(__file__), '..', '..', '..', '..'))
@@ -632,7 +636,7 @@ def explain_one(tool, work, image, option, unexplained, noted):
     """The lines of a log the tool writes about an image that the snapshot of the same parse doesn't explain, and
     those that are worth a note"""
     base = os.path.join(work, os.path.basename(image))
-    r = run([tool, '-o', base + '.snap', option, base + '.log', image], timeout=600)
+    r = run([tool, '-o', base + '.snap'] + option + [base + '.log', image], timeout=1800)
     if r.returncode:
         return ['tool exit %d: %s' % (r.returncode, r.stderr.strip()[-300:])], []
     log = read_text(base + '.log')
@@ -643,9 +647,9 @@ def explain_one(tool, work, image, option, unexplained, noted):
     return found, noted(log)
 
 
-def explain_logs(a, option, unexplained, noted=lambda log: [], note=''):
-    """Writes a log of every image with an option of the snapshot tool, and prints what nothing explains, and how
-    many images have lines that are worth a note"""
+def explain_logs(a, option, unexplained, noted=lambda log: [], note='', every=1):
+    """Writes a log of every image, or every few, with an option of the snapshot tool. Prints what nothing
+    explains, and how many images have lines that are worth a note"""
     require_current([], a.as_built, [a.only])
     tool = os.path.join(BUILDS, a.only, 'uefitool_snapshot')
     chosen = chosen_names(a.sets, a.names, a.filter)
@@ -654,7 +658,7 @@ def explain_logs(a, option, unexplained, noted=lambda log: [], note=''):
         work = os.path.join(a.work, '%s-%s' % (set_name, a.only))
         shutil.rmtree(work, ignore_errors=True)
         os.makedirs(work)
-        images = [i for i in set_images(set_name) if os.path.basename(i) in set(names)]
+        images = [i for i in set_images(set_name) if os.path.basename(i) in set(names)][::every]
         with ThreadPoolExecutor(a.jobs) as pool:
             found = list(pool.map(lambda image: explain_one(tool, work, image, option, unexplained, noted),
                                   images))
@@ -679,15 +683,23 @@ def explain_logs(a, option, unexplained, noted=lambda log: [], note=''):
 def cmd_rebuild_check(a):
     """Builds every image anew from its tree, and compares what the builder changed with what the parser calls
     invalid. A line that only one of them has is a bug of the parser or of the builder"""
-    explain_logs(a, '--build-log', rebuildcheck.unexplained)
+    explain_logs(a, ['--build-log'], rebuildcheck.unexplained)
 
 
 def cmd_replace_check(a):
     """Changes one byte in an item of each kind in every image, and puts it back. Only the fields over a change may
     follow it, the parser has to find them right, and every hash that breaks has to be one the builder names. The
     same in packed data, which is packed again into its old place"""
-    explain_logs(a, '--replace-log', replacecheck.unexplained, replacecheck.too_large,
+    explain_logs(a, ['--replace-log'], replacecheck.unexplained, replacecheck.too_large,
                  'have packed data without room for the change')
+
+
+def cmd_layout_check(a):
+    """Grows, shrinks, removes and doubles files and sections of every image, each in a build of its own. The
+    parser has to find everything else as it was, with its code linked for where it lies, and what has to stay in
+    place"""
+    explain_logs(a, ['--layout-log', str(a.steps)], layoutcheck.unexplained, layoutcheck.not_built,
+                 'have changes that can\'t be made', a.every)
 
 
 def cmd_boot_test(a):
@@ -2492,14 +2504,16 @@ def main():
     s.add_argument('--strict', action='store_true', help='fail when any image changed, is new or failed')
     s.add_argument('--again', action='store_true', help=again_help)
     s.add_argument('--as-built', action='store_true', help='also with a build of other sources')
-    for command, folder in (('rebuild-check', 'rebuild-work'), ('replace-check', 'replace-work')):
+    for command in ('rebuild-check', 'replace-check', 'layout-check'):
         s = sub.add_parser(command); s.add_argument('names', nargs='*')
         s.add_argument('--sets', default='corpus,crafted,fuzzregress'); s.add_argument('--filter', metavar='REGEX')
         s.add_argument('--only', default='plain', choices=('plain', 'qt', 'san', 'lebytes'),
                        help='the build to run')
-        s.add_argument('--work', default=os.path.join(BUILDS, folder))
+        s.add_argument('--work', default=os.path.join(BUILDS, command.replace('check', 'work')))
         s.add_argument('--jobs', type=int, default=6); s.add_argument('--show', type=int, default=20)
         s.add_argument('--as-built', action='store_true')
+    s.add_argument('--steps', type=int, default=4, help='how many changes to try in each image, up to 24')
+    s.add_argument('--every', type=int, default=1, help='take only each Nth image')
     s = sub.add_parser('boot-test')
     s.add_argument('--only', default='plain', choices=('plain', 'qt', 'san', 'lebytes'), help='the build to run')
     s.add_argument('--as-built', action='store_true')

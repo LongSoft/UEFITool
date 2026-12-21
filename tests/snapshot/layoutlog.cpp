@@ -19,12 +19,15 @@
 #include <vector>
 
 #include "../../common/bytereader.h"
+#include "../../common/formats/hp/hp_version_block.h"
 #include "../../common/formats/uefi/uefi_file.h"
+#include "../../common/formats/uefi/uefi_pe.h"
 #include "../../common/formats/uefi/uefi_section.h"
 #include "../../common/itemplaces.h"
 #include "../../common/parserinvariants.h"
 #include "../../common/rebaseimage.h"
 #include "../../common/records.h"
+#include "../../common/resolver.h"
 #include "../../common/types.h"
 #include "../../common/utility.h"
 
@@ -120,12 +123,29 @@ void LayoutComparison::add(const UModelIndex & oldItem, const UModelIndex & newI
 }
 
 // Code that runs in place has other addresses in it when it moved, in its volume or with it
+// An image with nothing to relocate only states another base. The parser has a message for a wrong one
+static bool hasOtherBaseOnly(const UByteArray & left, const UByteArray & right)
+{
+    const int from = (int)offsetof(EFI_IMAGE_TE_HEADER, ImageBase);
+    const int to = from + (int)sizeof(UINT64);
+    return left.size() == right.size() && left.left(from) == right.left(from) && left.mid(to) == right.mid(to);
+}
+
+// The block ends with a checksum over its volume
+static bool hasOtherChecksumOnly(const UByteArray & left, const UByteArray & right)
+{
+    const int size = (int)offsetof(HP_VERSION_BLOCK, Checksum);
+    return left.size() == right.size() && left.left(size) == right.left(size);
+}
+
 bool LayoutComparison::hasBody(const UModelIndex & oldItem, const UModelIndex & newItem,
                                const UByteArray & expected)
 {
     const UByteArray found = newModel.body(newItem);
     if (found == expected)
         return true;
+    if (oldModel.type(oldItem) == Types::HpVersionBlock)
+        return hasOtherChecksumOnly(expected, found);
     const UINT8 subtype = oldModel.subtype(oldItem);
     const bool isCode =
         oldModel.type(oldItem) == Types::Section && (subtype == EFI_SECTION_PE32 || subtype == EFI_SECTION_TE);
@@ -139,6 +159,8 @@ bool LayoutComparison::hasBody(const UModelIndex & oldItem, const UModelIndex & 
         if (rebaseImage(linked, distances[i]) && linked == found)
             return true;
     }
+    if (isCode && subtype == EFI_SECTION_TE)
+        return hasOtherBaseOnly(expected, found);
     return false;
 }
 
@@ -161,6 +183,10 @@ void LayoutComparison::compareItems(const UModelIndex & oldItem, const UModelInd
         compareBodies(oldItem, newItem, step.newBody);
         return;
     }
+    // The parser keeps the used space a volume states only where the files end
+    const bool hadUsedSpace = !oldModel.records(oldItem, RecordKinds::VolumeUsedSpace).empty();
+    if (hadUsedSpace && newModel.records(newItem, RecordKinds::VolumeUsedSpace).empty())
+        add(oldItem, newItem, "states another used space than its files take");
     const bool holdsChange = isIn(oldModel, step.item, oldItem);
     const bool hasSameHeader = oldModel.header(oldItem) == newModel.header(newItem);
     if (!holdsChange && hasSameHeader && hasBody(oldItem, newItem, oldModel.body(oldItem)))
@@ -303,6 +329,24 @@ static void dumpFailure(std::ostream & out, const FfsBuilder & builder, const Re
     }
 }
 
+// How many references lead into an item. In other bytes their target can lie elsewhere
+static size_t countReferencesInto(const TreeModel & model, const UModelIndex & index, const UModelIndex & target)
+{
+    size_t count = 0;
+    const std::vector<ItemRecord> records = model.records(index, RecordKinds::Reference);
+    for (size_t i = 0; i < records.size(); i++) {
+        REFERENCE_RECORD reference = { };
+        ReferenceTarget found = { };
+        if (ByteReader(records[i].data).read(0, reference)
+            && resolveReference(&model, index, reference, found)
+            && isIn(model, found.item, target))
+            count += 1;
+    }
+    for (int i = 0; i < model.rowCount(index); i++)
+        count += countReferencesInto(model, model.index(i, 0, index), target);
+    return count;
+}
+
 static void dumpStep(std::ostream & out, const ParsedImage & image, const ParseOptions & options,
                      LayoutStep & step)
 {
@@ -346,8 +390,12 @@ static void dumpStep(std::ostream & out, const ParsedImage & image, const ParseO
     const std::vector<Message> messages = parser.getMessages();
     const ParsedImage changed = { built, newModel, messages };
     const std::vector<BuildEffect> effects = effectsOf(image, changed);
+    size_t expected = countReferencesInto(image.model, image.model.index(0, 0), step.item);
     for (size_t i = 0; i < effects.size(); i++) {
-        if (effects[i].kind == BuildEffectKinds::OtherTarget)
+        const bool isTarget = effects[i].kind == BuildEffectKinds::OtherTarget;
+        if (isTarget && expected > 0)
+            expected -= 1;
+        else if (isTarget)
             out << "problem [" << path(effects[i].index) << "] " << esc(str(effects[i].text)) << '\n';
         else if (effects[i].kind == BuildEffectKinds::NewMessage)
             out << "message [" << path(effects[i].index) << "] " << esc(str(effects[i].text)) << '\n';
