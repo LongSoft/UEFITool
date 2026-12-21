@@ -52,6 +52,20 @@ TEST_CASE("ByteReader reads an array only when all of it fits")
     CHECK_FALSE(reader.readArray(0, 0x8000000000000001ULL, values));
 }
 
+TEST_CASE("ByteReader reads nothing from an empty array but an empty run at its start")
+{
+    const UByteArray data;
+    const ByteReader reader(data);
+    UINT8 byte = 0;
+    std::vector<UINT16> values(1);
+    CHECK_FALSE(reader.read(0, byte));
+    CHECK_FALSE(reader.readArray(0, 1, values));
+    CHECK(reader.readArray(0, 0, values));
+    CHECK(values.empty());
+    CHECK(reader.fits(0, 0));
+    CHECK_FALSE(reader.fits(1, 0));
+}
+
 TEST_CASE("Integers are put together from little-endian bytes and back, whatever the host")
 {
     const UINT8 bytes[] = { 0xFE, 0xFF, 0xFF, 0xFF, 0x05, 0x06, 0x07, 0x88, 0x09 };

@@ -50,6 +50,7 @@ public:
     ~UByteArray() { }
 
     bool isEmpty() const { return size() == 0; }
+    bool isNull() const { return !d; }
 
     char* data()
     {

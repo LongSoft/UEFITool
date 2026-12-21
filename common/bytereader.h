@@ -42,7 +42,9 @@ public:
     template <typename T> bool read(const UINT64 offset, T & value) const
     {
         static_assert(std::is_trivially_copyable<T>::value, "only plain values can be copied from the data");
-        if (!fits(offset, sizeof(T)))
+        // A null array has no bytes, and its data is a placeholder of one byte. Nothing fits into it anyway, but
+        // compilers can't tell that from its size and warn about a copy from the placeholder
+        if (data.isNull() || !fits(offset, sizeof(T)))
             return false;
         copy(data.constData() + (size_t)offset, value, IsWideInteger<T>());
         return true;
@@ -56,7 +58,8 @@ public:
         if (count > size() / sizeof(T) || !fits(offset, count * sizeof(T)))
             return false;
         values.resize((size_t)count);
-        if (count > 0)
+        // Nothing is copied from a null array, as in read()
+        if (count > 0 && !data.isNull())
             copyArray(data.constData() + (size_t)offset, &values[0], (size_t)count, IsWideInteger<T>());
         return true;
     }

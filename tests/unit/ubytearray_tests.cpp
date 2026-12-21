@@ -61,6 +61,15 @@ TEST_CASE("indexOf and lastIndexOf with a non-empty pattern")
     CHECK(!a.startsWith(ba("bc")));
 }
 
+// The byte reader copies nothing from a null array, whose data points to no bytes of its own
+TEST_CASE("An array made without bytes is null, one with bytes isn't")
+{
+    const UByteArray none;
+    CHECK(none.isNull());
+    CHECK(none.isEmpty());
+    CHECK_FALSE(ba("a").isNull());
+}
+
 TEST_CASE("Writing to a copy leaves the original unchanged")
 {
     const UByteArray original = ba("abcdef");
