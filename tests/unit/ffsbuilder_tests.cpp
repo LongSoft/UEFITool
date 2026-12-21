@@ -1665,53 +1665,7 @@ TEST_CASE("Packed data in packed data is packed from the inside out, for several
     CHECK(count == 3);
 }
 
-TEST_CASE("Packed data that can't take a change names the item it is in and the bytes it lacks")
-{
-    const std::string section = ffsSection(EFI_SECTION_RAW, std::string(0x100, 'a'));
-    std::string noise;
-    UINT32 state = 1;
-    while (noise.size() < 0x100) {
-        state = state * 1103515245U + 12345U;
-        noise += (char)(state >> 16 & 0xFF);
-    }
-    const struct {
-        std::string packed;
-        UINT8 error;
-    } cases[] = {
-        { lzmaSectionOf(section), ReplaceErrors::PackedTooLarge },
-        { tianoSectionOf(section), ReplaceErrors::PackedTooLarge },
-        { zlibSection(section), ReplaceErrors::PackedTooLarge },
-    };
-    for (size_t i = 0; i < sizeof(cases) / sizeof(cases[0]); i++) {
-        CAPTURE(i);
-        const Parsed before(volumeWithSummedFile(cases[i].packed));
-        const UModelIndex raw = before.raw(std::string(0x100, 'a'));
-        FfsBuilder builder(&before.model);
-        UByteArray image;
-        const std::vector<ItemReplacement> changes(1, withBody(raw, noise));
-        const ReplaceResult result = builder.replace(before.model.index(0, 0), changes, image);
-        CHECK(result.error == cases[i].error);
-        CHECK(result.index == before.model.parent(raw));
-        CHECK(result.missing > 0x80);
-        CHECK(image.isEmpty());
-    }
-
-    // Of several the first one is named
-    std::string sections = lzmaSectionOf(section);
-    sections.resize((sections.size() + 3) / 4 * 4);
-    const Parsed before(volumeWithSummedFile(sections + tianoSectionOf(section)));
-    std::vector<ItemReplacement> changes;
-    const UModelIndex file = before.model.parent(before.model.parent(before.raw(std::string(0x100, 'a'))));
-    for (int i = 0; i < 2; i++)
-        changes.push_back(withBody(before.model.index(0, 0, before.model.index(i, 0, file)), noise));
-    FfsBuilder builder(&before.model);
-    UByteArray image;
-    const ReplaceResult result = builder.replace(before.model.index(0, 0), changes, image);
-    CHECK(result.error == ReplaceErrors::PackedTooLarge);
-    CHECK(result.index == before.model.index(0, 0, file));
-}
-
-TEST_CASE("A Brotli section is packed again only so that the memory it states is enough")
+TEST_CASE("A Brotli section states more memory when its unpacker needs more")
 {
     // The old stream needs little memory and has enough room behind it
     const std::string simple = ffsSection(EFI_SECTION_RAW, std::string(0x4000, 'a'));
@@ -1726,25 +1680,20 @@ TEST_CASE("A Brotli section is packed again only so that the memory it states is
     }
     mixed.resize(0x4000);
     const std::string stream = brotliStream(simple) + std::string(0x3000, '\0');
-    const struct {
-        UINT64 memory;
-        UINT8 error;
-    } cases[] = { { 0x8000, ReplaceErrors::NotPackable }, { 0x100000, ReplaceErrors::None } };
-    for (size_t i = 0; i < sizeof(cases) / sizeof(cases[0]); i++) {
+    const UINT64 sizes[] = { 0x8000, 0x100000 };
+    for (size_t i = 0; i < sizeof(sizes) / sizeof(sizes[0]); i++) {
         CAPTURE(i);
-        const Parsed before(volumeWithSummedFile(brotliSection(stream, simple.size(), cases[i].memory)));
+        const Parsed before(volumeWithSummedFile(brotliSection(stream, simple.size(), sizes[i])));
         const UModelIndex raw = before.raw(std::string(0x4000, 'a'));
-        CHECK(statedUnpackerMemory(&before.model, before.model.parent(raw)) == cases[i].memory);
+        CHECK(statedUnpackerMemory(&before.model, before.model.parent(raw)) == sizes[i]);
         CHECK(statedUnpackerMemory(&before.model, raw) == 0);
-        FfsBuilder builder(&before.model);
-        UByteArray image;
-        const ReplaceResult result = builder.replace(before.model.index(0, 0),
-                                                     std::vector<ItemReplacement>(1, withBody(raw, mixed)), image);
-        CHECK(result.error == cases[i].error);
-        if (result.error == ReplaceErrors::None)
-            CHECK(Parsed(std::string(image.constData(), (size_t)image.size())).raw(mixed).isValid());
-        else
-            CHECK(result.index == before.model.parent(raw));
+        const Parsed after(changed(before.model, withBody(raw, mixed)));
+        const UModelIndex section = after.model.parent(after.raw(mixed));
+        UByteArray unpacked;
+        UINT64 needed = 0;
+        CHECK(brotliDecompress(after.model.body(section), unpacked, &needed) == U_SUCCESS);
+        const UINT64 stated = sizes[i] > needed ? sizes[i] : needed + 0x30000;
+        CHECK(statedUnpackerMemory(&after.model, section) == stated);
     }
 }
 

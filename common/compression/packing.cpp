@@ -408,9 +408,10 @@ static int brotliWindowBits(const UINT8 start)
     return small == 1 ? BROTLI_MAX_WINDOW_BITS : SMALL_BITS + small;
 }
 
-// The shortest stream of all levels up to the first one that fits. Those whose unpacker needs too much memory are
-// left out, as the firmware couldn't unpack them
-static UByteArray packBrotli(const UByteArray & data, const UByteArray & oldStream, const UINT64 statedMemory)
+// The first stream that fits and gets along with the memory the section states, or else the shortest one. The
+// memory is what the section has to state for that one
+static UByteArray packBrotli(const UByteArray & data, const UByteArray & oldStream, const UINT64 statedMemory,
+                             UINT64 & memory)
 {
     UByteArray unpacked;
     UINT64 memoryLimit = 0;
@@ -420,22 +421,23 @@ static UByteArray packBrotli(const UByteArray & data, const UByteArray & oldStre
         memoryLimit = std::max(memoryLimit, statedMemory - BROTLI_MEMORY_RESERVE);
 
     UByteArray shortest;
+    const int windowBits = brotliWindowBits((UINT8)oldStream.at(0));
     std::vector<uint8_t> codes(BrotliEncoderMaxCompressedSize((size_t)data.size()));
     for (size_t i = 0; i < sizeof(brotliQualities) / sizeof(brotliQualities[0]); i++) {
         size_t size = codes.size();
-        if (BrotliEncoderCompress(brotliQualities[i], brotliWindowBits((UINT8)oldStream.at(0)),
-                                  BROTLI_MODE_GENERIC, (size_t)data.size(),
+        if (BrotliEncoderCompress(brotliQualities[i], windowBits, BROTLI_MODE_GENERIC, (size_t)data.size(),
                                   reinterpret_cast<const uint8_t*>(data.constData()), &size, codes.data())
             != BROTLI_TRUE)
             return UByteArray();
         if (!shortest.isEmpty() && size >= (size_t)shortest.size())
             continue;
         const UByteArray stream(reinterpret_cast<const char*>(codes.data()), (int)size);
-        UINT64 memory = 0;
-        if (brotliDecompress(stream, unpacked, &memory) != U_SUCCESS || memory > memoryLimit)
+        UINT64 needed = 0;
+        if (brotliDecompress(stream, unpacked, &needed) != U_SUCCESS)
             continue;
         shortest = stream;
-        if (shortest.size() <= oldStream.size())
+        memory = needed > memoryLimit ? needed + BROTLI_MEMORY_RESERVE : 0;
+        if (memory == 0 && shortest.size() <= oldStream.size())
             break;
     }
     return shortest;
@@ -458,7 +460,7 @@ bool canPack(const UINT8 algorithm)
 }
 
 static UByteArray pack(const UByteArray & data, const UINT8 algorithm, const UByteArray & oldStream,
-                       const UINT64 statedMemory)
+                       const UINT64 statedMemory, UINT64 & memory)
 {
     switch (algorithm) {
         case COMPRESSION_ALGORITHM_LZMA:              return packLzma(data, oldStream);
@@ -467,7 +469,7 @@ static UByteArray pack(const UByteArray & data, const UINT8 algorithm, const UBy
         case COMPRESSION_ALGORITHM_LZMAF86:           return packLzmaX86(data, oldStream);
         case COMPRESSION_ALGORITHM_GZIP:              return packGzip(data, oldStream);
         case COMPRESSION_ALGORITHM_ZLIB:              return packZlib(data, oldStream);
-        case COMPRESSION_ALGORITHM_BROTLI:            return packBrotli(data, oldStream, statedMemory);
+        case COMPRESSION_ALGORITHM_BROTLI:            return packBrotli(data, oldStream, statedMemory, memory);
         default:                                      return UByteArray();
     }
 }
@@ -509,52 +511,59 @@ static bool unpacksTo(const UByteArray & stream, const UINT8 algorithm, const UI
 }
 
 // The stream of EDK2's packer if it fits, so that data that is as it was gets its old stream back, else a
-// tighter one. A few short streams are valid in both formats, and the parser takes them for one of the other
-// format when no stream in front of them tells it which one the image has. They get the other packer's stream
+// tighter one, and the shorter one when neither fits. A few short streams are valid in both formats, and the
+// parser takes them for one of the other format when no stream in front of them tells it which one the image
+// has. They get the other packer's stream
 static PackedData packTiano(const UByteArray & data, const UINT8 algorithm, const int room)
 {
-    PackedData packed = { UByteArray(), 0 };
-    UINT32 missing = 0;
+    PackedData packed = { UByteArray(), 0, 0 };
+    UByteArray needsHint;
+    UByteArray shortest;
     for (int tight = 0; tight < 2; tight++) {
         UByteArray stream = tight ? tianoCompressTight(data, algorithm) : tianoCompress(data, algorithm);
         if (stream.isEmpty())
             continue;
+        if (stream.size() < room)
+            stream += UByteArray(room - stream.size(), '\0');
+        setTianoSize(stream);
+        const bool readsRight = unpacksTo(stream, algorithm, COMPRESSION_ALGORITHM_UNKNOWN, data);
+        if (!readsRight && !unpacksTo(stream, algorithm, algorithm, data))
+            continue;
         if (stream.size() > room) {
-            const UINT32 more = (UINT32)(stream.size() - room);
-            missing = missing == 0 ? more : std::min(missing, more);
+            if (shortest.isEmpty() || stream.size() < shortest.size())
+                shortest = stream;
             continue;
         }
-        stream += UByteArray(room - stream.size(), '\0');
-        setTianoSize(stream);
-        if (unpacksTo(stream, algorithm, COMPRESSION_ALGORITHM_UNKNOWN, data)) {
+        if (readsRight) {
             packed.bytes = stream;
             return packed;
         }
-        if (packed.bytes.isEmpty() && unpacksTo(stream, algorithm, algorithm, data))
-            packed.bytes = stream;
+        if (needsHint.isEmpty())
+            needsHint = stream;
     }
-    if (packed.bytes.isEmpty())
-        packed.missing = missing;
+    packed.bytes = needsHint.isEmpty() ? shortest : needsHint;
+    if (packed.bytes.size() > room)
+        packed.missing = (UINT32)(packed.bytes.size() - room);
     return packed;
 }
 
 PackedData packLike(const UByteArray & data, const UINT8 algorithm, const UByteArray & oldStream,
                     const UINT64 statedMemory)
 {
-    PackedData packed = { UByteArray(), 0 };
+    PackedData packed = { UByteArray(), 0, 0 };
     if (!canPack(algorithm) || data.isEmpty() || oldStream.size() <= (int)sizeof(TIANO_STREAM_HEADER))
         return packed;
     if (isTianoOrEfi11(algorithm))
         return packTiano(data, algorithm, oldStream.size());
 
-    UByteArray stream = pack(data, algorithm, oldStream, statedMemory);
-    if (stream.size() > oldStream.size())
-        packed.missing = (UINT32)(stream.size() - oldStream.size());
-    if (stream.isEmpty() || packed.missing > 0)
+    UByteArray stream = pack(data, algorithm, oldStream, statedMemory, packed.memory);
+    if (stream.isEmpty())
         return packed;
-
-    stream += UByteArray((size_t)(oldStream.size() - stream.size()), '\0');
-    if (unpacksTo(stream, algorithm, algorithm, data))
-        packed.bytes = stream;
+    if (stream.size() < oldStream.size())
+        stream += UByteArray((size_t)(oldStream.size() - stream.size()), '\0');
+    if (!unpacksTo(stream, algorithm, algorithm, data))
+        return packed;
+    packed.bytes = stream;
+    packed.missing = (UINT32)(stream.size() - oldStream.size());
     return packed;
 }

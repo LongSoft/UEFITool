@@ -20,8 +20,9 @@
 
 // Data in the place of a stream that had other data
 struct PackedData {
-    UByteArray bytes; // As long as the old stream, empty when the data doesn't fit or can't be packed
-    UINT32 missing;   // How many more bytes the data would need to fit, 0 when it fits or can't be packed
+    UByteArray bytes; // As long as the old stream or longer, empty when the data can't be packed
+    UINT32 missing;   // How much longer it is
+    UINT64 memory; // What the section has to state for the unpacker of Brotli now, 0 when that is enough already
 };
 
 // Whether there is a packer for a compression, one of COMPRESSION_ALGORITHM_*
@@ -31,8 +32,8 @@ bool canPack(const UINT8 algorithm);
 // has to move. GZip and Zlib streams get empty blocks, as firmware can read the size of the data from the end of a
 // GZip one. The others get zeros behind their end, where unpackers stop. The result is unpacked again, as a stream
 // that gives other data would be worse than none.
-// Brotli sections state how much memory their unpacker gets, and no stream that needs more is made. Without that
-// size none needs more than the old one
+// Brotli sections state how much memory their unpacker gets, and a stream that gets along with it goes first.
+// Without that size it is as much as the old one needed
 PackedData packLike(const UByteArray & data, const UINT8 algorithm, const UByteArray & oldStream,
                     const UINT64 statedMemory = 0);
 

@@ -24,9 +24,11 @@ WITHOUT WARRANTIES OR REPRESENTATIONS OF ANY KIND, EITHER EXPRESS OR IMPLIED.
 #include "ubytearray.h"
 #include "ustring.h"
 #include "ffsparser.h"
+#include "linkedimages.h"
 #include "messages.h"
 #include "protectedranges.h"
 #include "treemodel.h"
+#include "volumelayout.h"
 
 // How many hashes over a field the log names. An image can have as many over each of its fields as it likes
 #define MAX_FIELD_PROTECTORS 16
@@ -41,7 +43,10 @@ enum : UINT8 {
     Kept = 4,      // Calculated differently, but a hash or signature covers the bytes
     RightNow = 5,  // A wrong checksum that a change to the bytes it covers made right
     Replaced = 6,  // An item that got other bytes
-    Packed = 7     // Unpacked data with a change in it, packed into the place of the old data
+    Packed = 7,    // Unpacked data with a change in it, packed into the place of the old data
+    Moved = 8,     // A file that gave room to another one
+    Grown = 9,     // A volume that got more blocks
+    Linked = 10    // Code that runs in place and moved, linked for its new address
 };
 }
 
@@ -57,11 +62,13 @@ namespace ReplaceErrors {
 enum : UINT8 {
     None = 0,
     NoSuchItem = 1,    // Or it is in no item that is built
-    OtherSize = 2,     // It would move what follows the item
+    OtherSize = 2,     // The item can't have another size, as the one around it can't move what follows
     Overlapping = 3,   // With another replacement, so that one of them would be lost
     ItemsDontFill = 4, // An item above can't be built from the items in it
-    NotPackable = 5,   // An item above has data nothing packs, or only so that its unpacker lacks memory
-    PackedTooLarge = 6 // The data of an item above needs more room with the change in it than it had
+    NotPackable = 5,   // An item above has data in a compression that nothing packs
+    NoRoom = 6,        // A volume above has too little room, and can't grow
+    SizeTooLarge = 7,  // The size of an item above doesn't fit into its header
+    PlacesChange = 8   // Items move anew each time the code in them is linked for its new place
 };
 }
 
@@ -69,7 +76,8 @@ enum : UINT8 {
 struct ReplaceResult {
     UINT8 error;
     UModelIndex index;
-    UINT32 missing; // How many bytes packed data that is too large would need more
+    UINT32 missing;        // How many bytes of room are too few
+    UModelIndex blockedBy; // The item that has to stay where it is and is in the way, if it isn't the end
 };
 
 // A line of the build log: an item, what is said about it, and the items that are the reason for it: the one that
@@ -102,10 +110,11 @@ public:
     // Builds every item anew but those marked for removal, to prove the builder and the parser against each other
     USTATUS rebuildAll(const UModelIndex & root, UByteArray & image);
 
-    // Builds the image with other bytes of the same size in some of its items, whatever hashes and signatures
-    // cover them. Above a change, only the fields that it gives another value are written, and all else stays as
-    // it was, wrong checksums included. An item that is replaced as a whole gets all of its fields calculated.
-    // Packed data with a change in it is packed again into the place it had
+    // Builds the image with other bytes in some of its items, whatever hashes and signatures cover them. Above a
+    // change, only the fields that it gives another value are written, and all else stays as it was, wrong
+    // checksums included. An item that is replaced as a whole gets all of its fields calculated. Packed data with
+    // a change in it is packed again, into the place it had if it fits. An item of another size moves what follows
+    // it in its file and volume, up to the next room. The image keeps its size
     ReplaceResult replace(const UModelIndex & root, const std::vector<ItemReplacement> & changes,
                           UByteArray & image);
 
@@ -118,6 +127,11 @@ private:
     struct BuiltBytes {
         UByteArray bytes;
         UModelIndex changed;
+        UINT32 usedSpace;      // Of a volume whose files were placed anew, 0 for any other item
+        UINT32 unpackedSize;   // Of a section whose data got another size, 0 for any other item
+        UINT64 unpackerMemory; // That a section has to state now, 0 for any other item
+
+        BuiltBytes() : usedSpace(0), unpackedSize(0), unpackerMemory(0) { }
     };
 
     // Bytes of the image that a hash or signature covers, or that are one, and the item that holds it
@@ -127,6 +141,14 @@ private:
         UINT64 lastEnd; // Of all ranges the search has left when it comes to this one
         size_t order;   // In the tree
         UModelIndex holder;
+    };
+
+    // How far an item moves, modulo 4 GB
+    struct Distance {
+        UINT32 inImage;
+        UINT32 inVolume;
+
+        Distance() : inImage(0), inVolume(0) { }
     };
 
     const TreeModel* model;
@@ -139,9 +161,22 @@ private:
     std::set<const void*> changedItems;                         // Those replaced, and all that hold bytes of them
     std::map<UINT32, UModelIndex> splitRests; // The items with the rest of split data, by the split item's base
     ReplaceResult failure;                    // The first item above a change that can't be built
+    std::map<const void*, UINT32> distances;  // That items move in the one around them, modulo 4 GB
+    Distance distance;                        // That the item being built moves
+    LinkedImages links;
 
     void reset();
-    void setFailure(const UINT8 error, const UModelIndex & index, const UINT32 missing);
+    void clearResults();
+    UByteArray buildRoot(const UModelIndex & root);
+    void buildUntilPlacesStay(const UModelIndex & root, UByteArray & image);
+    Distance distanceOf(const UModelIndex & index, const Distance & around) const;
+    Distance distanceIn(const UModelIndex & index, const Distance & own) const;
+    UINT32 linkDistance(const UModelIndex & index, const Distance & own);
+    bool markMovedCode(const UModelIndex & index, const Distance & around);
+    void setDistance(const UModelIndex & index, const UINT32 from, const UINT32 to);
+    void linkCode(const UModelIndex & index, BuiltBytes & item);
+    void setFailure(const UINT8 error, const UModelIndex & index, const UINT32 missing = 0,
+                    const UModelIndex & blockedBy = UModelIndex());
     bool isInBuild(const UModelIndex & root, const UModelIndex & index) const;
     UINT8 checkReplacement(const UModelIndex & root, const ItemReplacement & change);
     void collectSplitRests(const UModelIndex & index);
@@ -155,10 +190,13 @@ private:
     std::vector<UModelIndex> protectorsOf(const ByteRanges & places) const;
     BuiltBytes asIs(const UModelIndex & index) const;
     BuiltBytes buildItem(const UModelIndex & index);
+    BuiltBytes buildChanged(const UModelIndex & index);
     BuiltBytes buildReplacement(const UModelIndex & index, const ItemReplacement & replacement);
     BuiltBytes buildPacked(const UModelIndex & index, const BuiltBytes & data);
     BuiltBytes buildSplitPart(const UModelIndex & index, const UINT32 itemBase, const bool isRest) const;
     bool buildItemsIn(const UModelIndex & index, BuiltBytes & data);
+    bool placeFiles(const UModelIndex & index, const std::vector<VolumePart> & parts, BuiltBytes & data);
+    bool joinItems(const UModelIndex & index, const std::vector<VolumePart> & parts, BuiltBytes & data);
     void buildSplitItems(const UModelIndex & index);
     bool wasRight(const UModelIndex & index, const FieldCalculator calculate, const FieldFacts & facts,
                   const UINT64 value) const;
@@ -168,6 +206,7 @@ private:
     UINT32 startOfFreeSpace(const UModelIndex & volume) const;
     UINT64 statedVolumeLength(const UModelIndex & index) const;
     std::vector<FieldCalculator> fieldsOf(const UModelIndex & index, FieldFacts & facts) const;
+    void addBuiltFacts(const UModelIndex & index, const BuiltBytes & item, FieldFacts & facts) const;
     bool hasValidFileState(const UModelIndex & index) const;
     void countItem(const UModelIndex & index, const bool hasItems);
     void addLogEntry(const UModelIndex & index, const UINT8 result, const UString & text,

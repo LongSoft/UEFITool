@@ -1,0 +1,233 @@
+/* volumelayout.cpp
+
+Copyright (c) 2026, Nikolaj Schlej. All rights reserved.
+This program and the accompanying materials
+are licensed and made available under the terms and conditions of the BSD License
+which accompanies this distribution.  The full text of the license may be found at
+http://opensource.org/licenses/bsd-license.php
+
+THE PROGRAM IS DISTRIBUTED UNDER THE BSD LICENSE ON AN "AS IS" BASIS,
+WITHOUT WARRANTIES OR REPRESENTATIONS OF ANY KIND, EITHER EXPRESS OR IMPLIED.
+
+*/
+
+#include "volumelayout.h"
+
+#include <algorithm>
+
+#include "builderfields.h"
+#include "bytereader.h"
+#include "formats/uefi/uefi_file.h"
+#include "formats/uefi/uefi_volume.h"
+#include "layout.h"
+#include "records.h"
+#include "types.h"
+#include "utility.h"
+
+// Files begin at multiples of 8 bytes
+static const UINT32 FILE_GRANULARITY = 8;
+// The largest size that fits into the header of a pad file, and is a multiple of 8
+static const UINT32 LARGEST_PAD_FILE = 0xFFFFF8;
+
+namespace {
+
+// What is the same for all files of a volume
+struct VolumeFacts {
+    UINT32 headerSize;
+    UINT32 oldSize;
+    UINT32 newSize;
+    UINT8 emptyByte;
+    UINT8 ffsVersion;
+    UINT8 revision;
+    EFI_GUID padFileGuid;
+};
+
+// The pad files between two items that can be taken for room
+struct OldPad {
+    UINT32 start;
+    UINT32 end;
+};
+
+} // namespace
+
+static VolumeFacts factsOf(const TreeModel* model, const UModelIndex & volume, const UINT32 bodySize)
+{
+    VolumeFacts facts = { };
+    VOLUME_RECORD volumeRecord = { };
+    (void)model->record(volume, volumeRecord);
+    facts.headerSize = model->headerSize(volume);
+    facts.oldSize = model->fullSize(volume);
+    facts.newSize = facts.headerSize + bodySize;
+    facts.emptyByte = volumeRecord.emptyByte;
+    facts.ffsVersion = volumeRecord.ffsVersion;
+    facts.revision = volumeRecord.revision;
+
+    // The GUID most of its pad files have, as some firmware starts only with the one it knows
+    const UByteArray noGuid(sizeof(EFI_GUID), (char)ERASED_BYTE);
+    (void)ByteReader(noGuid).read(0, facts.padFileGuid);
+    UINT32 mostFiles = 0;
+    const std::vector<ItemRecord> guids = model->records(volume, RecordKinds::PadFileGuid);
+    for (size_t i = 0; i < guids.size(); i++) {
+        PAD_FILE_GUID_RECORD guidRecord = { };
+        if (ByteReader(guids[i].data).read(0, guidRecord) && guidRecord.count > mostFiles) {
+            mostFiles = guidRecord.count;
+            facts.padFileGuid = guidRecord.guid;
+        }
+    }
+    return facts;
+}
+
+static bool isEmptyPadFile(const TreeModel* model, LinkedImages & links, const UModelIndex & index,
+                           const UINT8 emptyByte)
+{
+    return model->type(index) == Types::File
+        && model->subtype(index) == EFI_FV_FILETYPE_PAD
+        && isUniformByte(model->body(index), emptyByte)
+        && !links.hasToStay(index);
+}
+
+// Writes a pad file of a size. The fields over it are those of every other file
+static UByteArray padFile(const VolumeFacts & facts, const UINT32 size)
+{
+    EFI_FFS_FILE_HEADER header = { };
+    header.Name = facts.padFileGuid;
+    header.Type = EFI_FV_FILETYPE_PAD;
+    header.State = EFI_FILE_HEADER_CONSTRUCTION | EFI_FILE_HEADER_VALID | EFI_FILE_DATA_VALID;
+    if (facts.emptyByte == ERASED_BYTE)
+        header.State = (UINT8)~header.State;
+    UByteArray file(reinterpret_cast<const char*>(&header), (int)sizeof(header));
+    file += UByteArray((int)(size - sizeof(header)), (char)facts.emptyByte);
+
+    FieldFacts fieldFacts = { };
+    fieldFacts.headerSize = sizeof(header);
+    fieldFacts.ffsVersion = facts.ffsVersion;
+    fieldFacts.volumeRevision = facts.revision;
+    const std::vector<FieldCalculator> fields = fileFields();
+    for (size_t i = 0; i < fields.size(); i++) {
+        DerivedField field = { };
+        if (fields[i](file, fieldFacts, field))
+            writeField(file, field);
+    }
+    return file;
+}
+
+// Fills the room between two items. Pad files that fill it already stay as they are
+static UByteArray fillRoom(const UByteArray & oldVolume, const std::vector<OldPad> & pads,
+                           const VolumeFacts & facts, const UINT32 start, const UINT32 end)
+{
+    UINT32 position = start;
+    for (size_t i = 0; i < pads.size(); i++) {
+        if (pads[i].start == position)
+            position = pads[i].end;
+    }
+    if (position == end)
+        return oldVolume.mid((int)start, (int)(end - start));
+
+    UByteArray room;
+    UINT32 left = end - start;
+    while (left > LARGEST_PAD_FILE) {
+        // What is left has to hold a pad file as well
+        UINT32 size = LARGEST_PAD_FILE;
+        if (left - LARGEST_PAD_FILE < sizeof(EFI_FFS_FILE_HEADER))
+            size = LARGEST_PAD_FILE - FILE_GRANULARITY * 4;
+        room += padFile(facts, size);
+        left -= size;
+    }
+    return room + padFile(facts, left);
+}
+
+// What the layout has to know about an item. What follows the free space keeps its distance to the end
+static LayoutItem layoutItemOf(const TreeModel* model, LinkedImages & links, const VolumePart & part,
+                               const VolumeFacts & facts, const bool isBehindFreeSpace)
+{
+    LayoutItem item = { (UINT32)part.bytes.size(), FILE_GRANULARITY, 0, UINT32_MAX, false };
+    EFI_FFS_FILE_HEADER header;
+    const bool isFile = !part.index.isValid() || model->type(part.index) == Types::File;
+    if (isFile && ByteReader(part.bytes).read(0, header)) {
+        item.alignment = fileAlignment(header.Attributes, facts.revision);
+        item.alignedOffset = fileHeaderSize(header.Attributes, facts.ffsVersion, facts.revision);
+    }
+    if (!part.index.isValid())
+        return item;
+    const UINT32 oldEnd = model->offset(part.index) + model->fullSize(part.index);
+    item.offset = model->offset(part.index);
+    item.isFixed = !isFile || isBehindFreeSpace || links.hasToStay(part.index);
+    const UByteArray name = part.bytes.left(sizeof(EFI_GUID));
+    if (isBehindFreeSpace || (name == EFI_FFS_VOLUME_TOP_FILE_GUID && oldEnd == facts.oldSize)) {
+        const UINT32 oldSize = model->fullSize(part.index);
+        item.offset = facts.newSize - (facts.oldSize - item.offset) + oldSize - item.size;
+        item.isFixed = true;
+    }
+    return item;
+}
+
+VolumeLayout layOutVolume(const TreeModel* model, LinkedImages & links, const UModelIndex & volume,
+                          const std::vector<VolumePart> & parts, const UINT32 bodySize)
+{
+    const VolumeFacts facts = factsOf(model, volume, bodySize);
+    VolumeLayout layout = { UByteArray(), facts.newSize, std::vector<MovedPart>(), 0, UModelIndex() };
+
+    std::vector<size_t> placed; // The parts that get a place, by number
+    std::vector<LayoutItem> items;
+    std::vector<OldPad> pads;
+    bool isBehindFreeSpace = false;
+    bool endsWithPad = false;
+    for (size_t i = 0; i < parts.size(); i++) {
+        const UModelIndex & index = parts[i].index;
+        endsWithPad = false;
+        if (index.isValid() && model->type(index) == Types::FreeSpace) {
+            isBehindFreeSpace = true;
+            continue;
+        }
+        if (index.isValid() && isEmptyPadFile(model, links, index, facts.emptyByte)) {
+            const UINT32 start = model->offset(index);
+            const OldPad pad = { start,
+                                 start + model->fullSize(index) + (UINT32)model->alignmentBytes(index).size() };
+            pads.push_back(pad);
+            endsWithPad = true;
+            continue;
+        }
+        placed.push_back(i);
+        items.push_back(layoutItemOf(model, links, parts[i], facts, isBehindFreeSpace));
+    }
+
+    // Room at the end of a volume without free space needs a pad file, as if an item stood behind it
+    const LayoutItem end = { 0, FILE_GRANULARITY, 0, facts.newSize, true };
+    if (endsWithPad)
+        items.push_back(end);
+    const LayoutRules rules = { facts.headerSize, facts.newSize, FILE_GRANULARITY, sizeof(EFI_FFS_FILE_HEADER) };
+    const Layout places = placeItems(items, rules);
+    if (places.missing > 0) {
+        layout.missing = places.missing;
+        if (places.blockedBy < placed.size())
+            layout.blockedBy = parts[placed[places.blockedBy]].index;
+        return layout;
+    }
+
+    const UByteArray oldVolume = model->full(volume);
+    UINT32 position = facts.headerSize;
+    for (size_t i = 0; i < items.size(); i++) {
+        if (places.offsets[i] > position)
+            layout.body += fillRoom(oldVolume, pads, facts, position, places.offsets[i]);
+        if (i == placed.size())
+            break;
+        const VolumePart & part = parts[placed[i]];
+        const UINT32 from = part.index.isValid() ? model->offset(part.index) : UINT32_MAX;
+        const bool isAsItWas = from == places.offsets[i] && part.bytes == model->full(part.index);
+        if (from != places.offsets[i]) {
+            const MovedPart moved = { placed[i], from, places.offsets[i] };
+            layout.moved.push_back(moved);
+        }
+        layout.body += part.bytes;
+        position = facts.headerSize + (UINT32)layout.body.size();
+        const UINT32 toBoundary = std::min((UINT32)ALIGN8(position), facts.newSize) - position;
+        UByteArray alignmentBytes(toBoundary, (char)facts.emptyByte);
+        if (isAsItWas && (UINT32)model->alignmentBytes(part.index).size() == toBoundary)
+            alignmentBytes = model->alignmentBytes(part.index);
+        layout.body += alignmentBytes;
+        position += toBoundary;
+    }
+    layout.usedSpace = facts.headerSize + (UINT32)layout.body.size();
+    layout.body += UByteArray((int)(facts.newSize - layout.usedSpace), (char)facts.emptyByte);
+    return layout;
+}

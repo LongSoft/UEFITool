@@ -184,7 +184,7 @@ TEST_CASE("Data that lacks more room than other LZMA settings gain isn't packed 
     UINT32 needed[2] = { };
     for (size_t i = 0; i < 2; i++) {
         const PackedData packed = packLike(data, COMPRESSION_ALGORITHM_LZMA, places[i]);
-        CHECK(packed.bytes.isEmpty());
+        CHECK((UINT32)packed.bytes.size() == (UINT32)places[i].size() + packed.missing);
         needed[i] = packed.missing + (UINT32)places[i].size();
     }
     CHECK(needed[0] < needed[1]);
@@ -206,8 +206,9 @@ TEST_CASE("Data that would only fit with more contexts than the old LZMA stream 
     UByteArray fewContexts = best;
     fewContexts[0] = 0;
     const PackedData few = packLike(data, COMPRESSION_ALGORITHM_LZMA, fewContexts);
-    CHECK(few.bytes.isEmpty());
     CHECK(few.missing > 0);
+    CHECK((UINT32)few.bytes.size() == (UINT32)best.size() + few.missing);
+    CHECK(unlzma(few.bytes) == data);
 }
 
 TEST_CASE("Data that needs more room than the old stream says how much")
@@ -215,7 +216,8 @@ TEST_CASE("Data that needs more room than the old stream says how much")
     const UByteArray noise = noiseOf(0x1000);
     const UByteArray lzma = lzmaStream(textOf(0x1000, 1));
     const PackedData packed = packLike(noise, COMPRESSION_ALGORITHM_LZMA, lzma);
-    CHECK(packed.bytes.isEmpty());
+    CHECK(unlzma(packed.bytes) == noise);
+    CHECK((UINT32)packed.bytes.size() == (UINT32)lzma.size() + packed.missing);
     CHECK(packed.missing > 0x1000 - (UINT32)lzma.size());
     CHECK(packed.missing <= (UINT32)(lzmaStream(noise).size() - lzma.size()));
 
@@ -223,7 +225,7 @@ TEST_CASE("Data that needs more room than the old stream says how much")
     for (size_t i = 0; i < 2; i++) {
         const UByteArray old = tianoCompress(textOf(0x1000, 1), formats[i]);
         const PackedData tiano = packLike(noise, formats[i], old);
-        CHECK(tiano.bytes.isEmpty());
+        CHECK(unpackedOf(tiano.bytes, EFI_STANDARD_COMPRESSION, formats[i]) == noise);
         CHECK(tiano.missing > 0x1000 - (UINT32)old.size());
         CHECK(tiano.missing <= (UINT32)(tianoCompress(noise, formats[i]).size() - old.size()));
     }
@@ -423,7 +425,7 @@ TEST_CASE("Data packed into the place of a Zlib stream fills it and can be unpac
         REQUIRE(zlibDecompress(packed.bytes, unpacked) == U_SUCCESS);
         CHECK(unpacked == shorter);
         const PackedData noise = packLike(noiseOf(0x8000), COMPRESSION_ALGORITHM_ZLIB, old);
-        CHECK(noise.bytes.isEmpty());
+        CHECK((UINT32)noise.bytes.size() == (UINT32)old.size() + noise.missing);
         CHECK(noise.missing > 0x8000U - (UINT32)old.size());
     }
 }
@@ -545,11 +547,11 @@ TEST_CASE("Data that doesn't fit the way most Brotli streams are made is packed 
     REQUIRE(tight.size() < brotliStream(data, 9, 18).size());
     CHECK(packLike(data, COMPRESSION_ALGORITHM_BROTLI, tight).bytes == tight);
     const PackedData packed = packLike(noiseOf(0x4000), COMPRESSION_ALGORITHM_BROTLI, tight);
-    CHECK(packed.bytes.isEmpty());
+    CHECK(unbrotli(packed.bytes) == noiseOf(0x4000));
     CHECK(packed.missing > 0x4000 - (UINT32)tight.size());
 }
 
-TEST_CASE("A Brotli stream that needs more memory than the firmware gives its unpacker isn't used")
+TEST_CASE("A Brotli stream that needs more memory than its section states says how much")
 {
     // A short stream in the same room, whose unpacker needs little
     const UByteArray data = textOf(0x8000, 1);
@@ -562,15 +564,19 @@ TEST_CASE("A Brotli stream that needs more memory than the firmware gives its un
     (void)unbrotli(room, &given);
     REQUIRE(given < needed);
 
-    const PackedData refused = packLike(data, COMPRESSION_ALGORITHM_BROTLI, room);
-    CHECK(refused.bytes.isEmpty());
-    CHECK(refused.missing == 0);
     // Two buffers of 10000h bytes come out of what the section states, and as much is left for other unpackers
     const UINT64 stated = needed + 0x30000;
-    CHECK(packLike(data, COMPRESSION_ALGORITHM_BROTLI, room, stated).bytes == tight);
-    CHECK(packLike(data, COMPRESSION_ALGORITHM_BROTLI, room, stated - 1).bytes.isEmpty());
+    const UINT64 sizes[] = { 0, stated - 1, stated };
+    for (size_t i = 0; i < sizeof(sizes) / sizeof(sizes[0]); i++) {
+        CAPTURE(i);
+        const PackedData packed = packLike(data, COMPRESSION_ALGORITHM_BROTLI, room, sizes[i]);
+        CHECK(packed.bytes == tight);
+        CHECK(packed.missing == 0);
+        const UINT64 memory = sizes[i] == stated ? 0 : stated;
+        CHECK(packed.memory == memory);
+    }
     // What a section states is at least what its stream needs
-    CHECK(packLike(data, COMPRESSION_ALGORITHM_BROTLI, tight, 1).bytes == tight);
+    CHECK(packLike(data, COMPRESSION_ALGORITHM_BROTLI, tight, 1).memory == 0);
 }
 
 TEST_CASE("What can't be packed gives nothing")

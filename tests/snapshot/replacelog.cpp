@@ -316,7 +316,7 @@ static ReplaceResult buildWhatFits(std::ostream & out, FfsBuilder & builder, con
 {
     for (;;) {
         const ReplaceResult result = builder.replace(model.index(0, 0), changes, built);
-        if (result.error != ReplaceErrors::PackedTooLarge && result.error != ReplaceErrors::NotPackable)
+        if (result.error != ReplaceErrors::NoRoom && result.error != ReplaceErrors::NotPackable)
             return result;
         std::vector<ItemReplacement> others;
         for (size_t i = 0; i < changes.size(); i++) {

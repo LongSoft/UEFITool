@@ -241,6 +241,10 @@ enum FileMessage {
 bool isValidFileState(const UINT8 state, const UINT8 emptyByte);
 UINT32 getFileSize(const UByteArray & volume, const UINT32 fileOffset, const UINT8 ffsVersion,
                    const UINT8 revision);
+// The size of the header of a file, which has another field behind it for the size of a large one
+UINT32 fileHeaderSize(const UINT8 attributes, const UINT8 ffsVersion, const UINT8 volumeRevision);
+// The alignment of the data of a file. Volumes from revision 2 on can give a larger one from a second table
+UINT32 fileAlignment(const UINT8 attributes, const UINT8 volumeRevision);
 USTATUS parseFileHeader(ParserContext & context, const UByteArray & file, const UINT32 localOffset,
                         const UModelIndex & parent, UModelIndex & index);
 USTATUS parseFile(ParserContext & context, const UByteArray & file, const UINT32 localOffset,

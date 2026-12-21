@@ -1,0 +1,50 @@
+/* volumelayout.h
+
+Copyright (c) 2026, Nikolaj Schlej. All rights reserved.
+This program and the accompanying materials
+are licensed and made available under the terms and conditions of the BSD License
+which accompanies this distribution.  The full text of the license may be found at
+http://opensource.org/licenses/bsd-license.php
+
+THE PROGRAM IS DISTRIBUTED UNDER THE BSD LICENSE ON AN "AS IS" BASIS,
+WITHOUT WARRANTIES OR REPRESENTATIONS OF ANY KIND, EITHER EXPRESS OR IMPLIED.
+
+*/
+
+#ifndef VOLUMELAYOUT_H
+#define VOLUMELAYOUT_H
+
+#include <vector>
+
+#include "basetypes.h"
+#include "linkedimages.h"
+#include "treemodel.h"
+#include "ubytearray.h"
+
+// An item of a volume with the bytes it was built with. A new one has no item in the tree
+struct VolumePart {
+    UModelIndex index;
+    UByteArray bytes;
+};
+
+// An item that isn't where it was
+struct MovedPart {
+    size_t part;
+    UINT32 from;
+    UINT32 to;
+};
+
+struct VolumeLayout {
+    UByteArray body;              // Empty when the items don't fit
+    UINT32 usedSpace;             // Where the free space begins, counted from the start of the volume
+    std::vector<MovedPart> moved; // From the first to the last
+    UINT32 missing;               // How many bytes are too few
+    UModelIndex blockedBy;        // The item that stays and is in the way, invalid for the end of the volume
+};
+
+// Puts the items of a volume into a body of a size. Empty pad files give room and fill what is left of it, and
+// free space ends the volume. The items that have to stay do so, and what stands at the end
+VolumeLayout layOutVolume(const TreeModel* model, LinkedImages & links, const UModelIndex & volume,
+                          const std::vector<VolumePart> & parts, const UINT32 bodySize);
+
+#endif // VOLUMELAYOUT_H

@@ -22,6 +22,7 @@
 #include "formats/uefi/uefi_section.h"
 #include "formats/uefi/uefi_volume.h"
 #include "protectedranges.h"
+#include "rebaseimage.h"
 #include "records.h"
 #include "types.h"
 #include "utility.h"
@@ -38,28 +39,46 @@ static UINT32 firstDifference(const UByteArray & left, const UByteArray & right)
     return (UINT32)(std::mismatch(leftBytes, leftBytes + size, right.constData()).first - leftBytes);
 }
 
-FfsBuilder::FfsBuilder(const TreeModel* treeModel) : model(treeModel), buildCounts(), buildsAll(true) { }
+// Each round of linking moves less than the one before, if at all
+static const size_t MAX_LINK_ROUNDS = 8;
+
+FfsBuilder::FfsBuilder(const TreeModel* treeModel)
+    : model(treeModel),
+      buildCounts(),
+      buildsAll(true),
+      links(treeModel)
+{ }
 
 void FfsBuilder::reset()
 {
-    logEntries.clear();
-    buildCounts = BuildCounts();
-    splitData.clear();
+    clearResults();
     protectedBytes.clear();
     replacements.clear();
     changedItems.clear();
     splitRests.clear();
+    distances.clear();
+    links.clear();
+}
+
+void FfsBuilder::clearResults()
+{
+    logEntries.clear();
+    buildCounts = BuildCounts();
+    splitData.clear();
     failure = ReplaceResult();
+    distance = Distance();
 }
 
 // Only the innermost item that can't be built tells the reason, those around it follow
-void FfsBuilder::setFailure(const UINT8 error, const UModelIndex & index, const UINT32 missing)
+void FfsBuilder::setFailure(const UINT8 error, const UModelIndex & index, const UINT32 missing,
+                            const UModelIndex & blockedBy)
 {
     if (failure.error != ReplaceErrors::None)
         return;
     failure.error = error;
     failure.index = index;
     failure.missing = missing;
+    failure.blockedBy = blockedBy;
 }
 
 USTATUS FfsBuilder::rebuildAll(const UModelIndex & root, UByteArray & image)
@@ -96,9 +115,6 @@ UINT8 FfsBuilder::checkReplacement(const UModelIndex & root, const ItemReplaceme
 {
     if (!isInBuild(root, change.index))
         return ReplaceErrors::NoSuchItem;
-    const UINT32 size = change.isBody ? model->bodySize(change.index) : model->fullSize(change.index);
-    if ((UINT32)change.bytes.size() != size)
-        return ReplaceErrors::OtherSize;
     const void* const item = change.index.internalPointer();
     if (!replacements.insert(std::make_pair(item, &change)).second)
         return ReplaceErrors::Overlapping;
@@ -148,7 +164,7 @@ ReplaceResult FfsBuilder::replace(const UModelIndex & root, const std::vector<It
     reset();
     buildsAll = false;
     image.clear();
-    ReplaceResult result = { ReplaceErrors::None, UModelIndex(), 0 };
+    ReplaceResult result = { ReplaceErrors::None, UModelIndex(), 0, UModelIndex() };
     if (!root.isValid())
         result.error = ReplaceErrors::NoSuchItem;
     for (size_t i = 0; i < changes.size() && result.error == ReplaceErrors::None; i++) {
@@ -164,11 +180,108 @@ ReplaceResult FfsBuilder::replace(const UModelIndex & root, const std::vector<It
     if (result.error != ReplaceErrors::None)
         return result;
 
-    buildSplitItems(root);
-    image = buildItem(root).bytes;
+    buildUntilPlacesStay(root, image);
     if (failure.error != ReplaceErrors::None)
         image.clear();
     return failure;
+}
+
+UByteArray FfsBuilder::buildRoot(const UModelIndex & root)
+{
+    buildSplitItems(root);
+    return buildItem(root).bytes;
+}
+
+// Code gets its new address only once all sizes are known. Where it lies in packed data, its new addresses can
+// give that another size, which may move items once more
+void FfsBuilder::buildUntilPlacesStay(const UModelIndex & root, UByteArray & image)
+{
+    for (size_t i = 0; i < MAX_LINK_ROUNDS; i++) {
+        const std::map<const void*, UINT32> oldDistances = distances;
+        clearResults();
+        image = buildRoot(root);
+        if (failure.error != ReplaceErrors::None || !markMovedCode(root, Distance()) || distances == oldDistances)
+            return;
+    }
+    setFailure(ReplaceErrors::PlacesChange, root);
+}
+
+// How far an item moves with all that is around it
+FfsBuilder::Distance FfsBuilder::distanceOf(const UModelIndex & index, const Distance & around) const
+{
+    Distance own = around;
+    const std::map<const void*, UINT32>::const_iterator moved = distances.find(index.internalPointer());
+    if (moved != distances.end()) {
+        own.inImage += moved->second;
+        own.inVolume += moved->second;
+    }
+    return own;
+}
+
+// How far the items in an item move with it. Packed data is unpacked to the same address wherever it lies
+FfsBuilder::Distance FfsBuilder::distanceIn(const UModelIndex & index, const Distance & own) const
+{
+    Distance inside = own;
+    if (model->type(index) == Types::Volume)
+        inside.inVolume = 0;
+    if (isPacked(model, index))
+        inside = Distance();
+    return inside;
+}
+
+// How far the addresses in an item have to move, 0 for all but code that runs in place
+UINT32 FfsBuilder::linkDistance(const UModelIndex & index, const Distance & own)
+{
+    const UINT8 scope = links.scopeOf(index);
+    if (scope == LinkScopes::Image)
+        return own.inImage;
+    return scope == LinkScopes::Volume ? own.inVolume : 0;
+}
+
+// Finds the code that runs in place in items that moved, so that the next build links it. What was replaced stays
+// as it is
+bool FfsBuilder::markMovedCode(const UModelIndex & index, const Distance & around)
+{
+    const Distance own = distanceOf(index, around);
+    const bool isMoved = own.inImage != 0 || own.inVolume != 0;
+    if ((!isMoved && changedItems.count(index.internalPointer()) == 0) || replacementOf(index))
+        return false;
+    bool isFound = linkDistance(index, own) != 0;
+    for (int i = 0; i < model->rowCount(index); i++) {
+        if (markMovedCode(model->index(i, 0, index), distanceIn(index, own)))
+            isFound = true;
+    }
+    if (isFound)
+        changedItems.insert(index.internalPointer());
+    return isFound;
+}
+
+void FfsBuilder::setDistance(const UModelIndex & index, const UINT32 from, const UINT32 to)
+{
+    if (from == to)
+        distances.erase(index.internalPointer());
+    else
+        distances[index.internalPointer()] = to - from;
+}
+
+// Links code for the address it moved to
+void FfsBuilder::linkCode(const UModelIndex & index, BuiltBytes & item)
+{
+    const UINT32 headerSize = model->headerSize(index);
+    UByteArray body = item.bytes.mid((int)headerSize, (int)model->bodySize(index));
+    const UINT32 linkedFurther = linkDistance(index, distance);
+    if (linkedFurther == 0 || !rebaseImage(body, linkedFurther))
+        return;
+    item.bytes = item.bytes.left((int)headerSize) + body + item.bytes.mid((int)headerSize + body.size());
+    UString text = usprintf("Linked for an address %Xh further up", linkedFurther);
+    if (linkedFurther > INT32_MAX)
+        text = usprintf("Linked for an address %Xh further down", 0 - linkedFurther);
+    std::vector<UModelIndex> causes;
+    if (item.changed.isValid())
+        causes.push_back(item.changed);
+    else
+        item.changed = index;
+    addLogEntry(index, BuildResults::Linked, text, causes);
 }
 
 // A hash that is wrong already protects nothing, while one that can't be checked may well be right. A change to
@@ -342,26 +455,107 @@ FfsBuilder::BuiltBytes FfsBuilder::buildSplitPart(const UModelIndex & index, con
 bool FfsBuilder::buildItemsIn(const UModelIndex & index, BuiltBytes & data)
 {
     data = BuiltBytes();
-    bool hasItems = false;
+    std::vector<VolumePart> parts;
+    bool hasOtherSizes = false;
     for (int i = 0; i < model->rowCount(index); i++) {
         const UModelIndex child = model->index(i, 0, index);
         if (model->action(child) == Actions::Remove)
             continue;
-        hasItems = true;
         const BuiltBytes item = buildItem(child);
+        const VolumePart part = { child, item.bytes };
+        parts.push_back(part);
+        hasOtherSizes = hasOtherSizes || (UINT32)item.bytes.size() != model->fullSize(child);
         data.bytes += item.bytes;
         data.bytes += buildAlignmentBytes(child, (UINT32)data.bytes.size());
         if (!data.changed.isValid())
             data.changed = item.changed;
     }
-    if (!hasItems)
+    if (parts.empty())
         return false;
+    if (hasOtherSizes && failure.error != ReplaceErrors::None)
+        return false;
+    if (hasOtherSizes && model->type(index) == Types::Volume)
+        return placeFiles(index, parts, data);
+    if (hasOtherSizes)
+        return joinItems(index, parts, data);
+    for (size_t i = 0; i < parts.size(); i++)
+        distances.erase(parts[i].index.internalPointer());
     const UINT32 size = (UINT32)model->wholeBody(index).size();
     if ((UINT32)data.bytes.size() != size) {
         addLogEntry(index, BuildResults::Copied,
                     usprintf("Copied, its items have %Xh bytes of its %Xh", (UINT32)data.bytes.size(), size));
         setFailure(ReplaceErrors::ItemsDontFill, index, 0);
         return false;
+    }
+    return true;
+}
+
+// Gives the files of a volume their places after one of them got another size. A volume in a file grows when it
+// has too little room, by whole blocks
+bool FfsBuilder::placeFiles(const UModelIndex & index, const std::vector<VolumePart> & parts, BuiltBytes & data)
+{
+    const UINT8 around = model->type(model->parent(index));
+    const bool canGrow = around == Types::Section || around == Types::File;
+    EFI_FV_BLOCK_MAP_ENTRY blocks = { };
+    const UByteArray header = model->header(index);
+    (void)ByteReader(header).read(sizeof(EFI_FIRMWARE_VOLUME_HEADER), blocks);
+    const UINT32 oldSize = model->bodySize(index);
+    UINT64 size = oldSize;
+    VolumeLayout layout = layOutVolume(model, links, index, parts, oldSize);
+    while (layout.missing > 0 && canGrow && blocks.Length != 0) {
+        size += ((UINT64)layout.missing + blocks.Length - 1) / blocks.Length * blocks.Length;
+        if (size > INT32_MAX)
+            break;
+        layout = layOutVolume(model, links, index, parts, (UINT32)size);
+    }
+    if (layout.missing > 0) {
+        setFailure(ReplaceErrors::NoRoom, index, layout.missing, layout.blockedBy);
+        return false;
+    }
+    data.bytes = layout.body;
+    data.usedSpace = layout.usedSpace;
+    const std::vector<UModelIndex> causes(1, data.changed);
+    for (size_t i = 0; i < layout.moved.size(); i++) {
+        const MovedPart & moved = layout.moved[i];
+        setDistance(parts[moved.part].index, moved.from, moved.to);
+        addLogEntry(parts[moved.part].index, BuildResults::Moved,
+                    usprintf("Moved from %Xh to %Xh", moved.from, moved.to), causes);
+    }
+    if (size != oldSize)
+        addLogEntry(index, BuildResults::Grown, usprintf("Body grown from %Xh to %Xh", oldSize, (UINT32)size),
+                    causes);
+    return true;
+}
+
+// Puts sections, or what else a file or section holds, one after the other, so that the item around them gets
+// another size. Nothing else can
+bool FfsBuilder::joinItems(const UModelIndex & index, const std::vector<VolumePart> & parts, BuiltBytes & data)
+{
+    const UINT8 type = model->type(index);
+    SPLIT_ITEM_RECORD splitRecord = { };
+    if ((type != Types::File && type != Types::Section) || model->record(index, splitRecord)) {
+        for (size_t i = 0; i < parts.size(); i++) {
+            if ((UINT32)parts[i].bytes.size() != model->fullSize(parts[i].index))
+                setFailure(ReplaceErrors::OtherSize, parts[i].index);
+        }
+        return false;
+    }
+    data.bytes.clear();
+    UINT32 position = 0; // In the item around them as it was
+    for (size_t i = 0; i < parts.size(); i++) {
+        const UModelIndex & item = parts[i].index;
+        const UByteArray oldBytes = model->alignmentBytes(item);
+        const bool isAsItWas = (UINT32)data.bytes.size() == position && parts[i].bytes == model->full(item);
+        setDistance(item, position, (UINT32)data.bytes.size());
+        position += model->fullSize(item) + (UINT32)oldBytes.size();
+        data.bytes += parts[i].bytes;
+        const UINT32 end = (UINT32)data.bytes.size();
+        // The last section is followed by such bytes only in some files
+        const bool isFollowed = i + 1 < parts.size() || !oldBytes.isEmpty();
+        if (isAsItWas)
+            data.bytes += oldBytes;
+        else if (model->type(item) == Types::Section && isFollowed)
+            data.bytes += UByteArray((int)(ALIGN4(end) - end), '\0');
     }
     return true;
 }
@@ -477,6 +671,19 @@ std::vector<FieldCalculator> FfsBuilder::fieldsOf(const UModelIndex & index, Fie
     return std::vector<FieldCalculator>();
 }
 
+// What the build found out about an item and the tree doesn't know
+void FfsBuilder::addBuiltFacts(const UModelIndex & index, const BuiltBytes & item, FieldFacts & facts) const
+{
+    if (item.usedSpace != 0)
+        facts.usedSpace = item.usedSpace;
+    facts.hasOtherSize = (UINT32)item.bytes.size() != model->fullSize(index);
+    if (model->type(index) == Types::Section) {
+        facts.hasOtherSize = item.unpackedSize != 0;
+        facts.unpackedSize = item.unpackedSize;
+        facts.unpackerMemory = item.unpackerMemory;
+    }
+}
+
 // Whether a value of a field was the right one for the bytes of an item as the parser found them
 bool FfsBuilder::wasRight(const UModelIndex & index, const FieldCalculator calculate, const FieldFacts & facts,
                           const UINT64 value) const
@@ -506,16 +713,22 @@ bool FfsBuilder::buildFields(const UModelIndex & index, BuiltBytes & item, Build
     }
     FieldFacts facts = { };
     const std::vector<FieldCalculator> fields = fieldsOf(index, facts);
+    const FieldFacts oldFacts = facts;
+    addBuiltFacts(index, item, facts);
     UModelIndex cause = item.changed;
     for (size_t i = 0; i < fields.size(); i++) {
         DerivedField field = { };
         if (!fields[i](item.bytes, facts, field))
             continue;
+        if (field.width < sizeof(UINT64) && field.value >> (8 * field.width) != 0) {
+            setFailure(ReplaceErrors::SizeTooLarge, index);
+            continue;
+        }
         const UINT64 stored = storedValue(item.bytes, field);
         const std::vector<UModelIndex> firstChange(1, cause);
         if (stored == field.value) {
             buildCounts.same += 1;
-            if (cause.isValid() && !isOtherItem && !wasRight(index, fields[i], facts, stored))
+            if (cause.isValid() && !isOtherItem && !wasRight(index, fields[i], oldFacts, stored))
                 addLogEntry(
                     index, BuildResults::RightNow,
                     usprintf("%s: %0*llXh is right now", field.name, field.digits, (unsigned long long)stored),
@@ -523,13 +736,13 @@ bool FfsBuilder::buildFields(const UModelIndex & index, BuiltBytes & item, Build
             continue;
         }
         // A change that doesn't give the field another value lies outside of what it covers
-        if (!buildsAll && !isOtherItem && wasRight(index, fields[i], facts, field.value))
+        if (!buildsAll && !isOtherItem && wasRight(index, fields[i], oldFacts, field.value))
             continue;
         const ByteRanges places = placesOf(index, field.offset, field.width);
         const std::vector<UModelIndex> protectors = protectorsOf(places);
         if (!protectors.empty()) {
             // Wrong for the bytes as they were, so it has another value only because of a change
-            if (!wasRight(index, fields[i], facts, field.value)) {
+            if (!wasRight(index, fields[i], oldFacts, field.value)) {
                 blocked.text = usprintf("Copied, its %s can't follow a change", field.name);
                 blocked.causes = protectors;
                 return false;
@@ -544,7 +757,7 @@ bool FfsBuilder::buildFields(const UModelIndex & index, BuiltBytes & item, Build
         writeField(item.bytes, field);
         buildCounts.changed += 1;
         std::vector<UModelIndex> causes;
-        if (!isOtherItem && wasRight(index, fields[i], facts, stored))
+        if (!isOtherItem && wasRight(index, fields[i], oldFacts, stored))
             causes = firstChange;
         addLogEntry(index, BuildResults::Changed,
                     usprintf("%s: %0*llXh, was %0*llXh", field.name, field.digits, (unsigned long long)field.value,
@@ -586,20 +799,30 @@ FfsBuilder::BuiltBytes FfsBuilder::buildPacked(const UModelIndex & index, const 
         return item;
     const PackedData packed = packLike(data.bytes, compressionOfSection(model, index), model->body(index),
                                        statedUnpackerMemory(model, index));
-    if (packed.missing > 0)
-        setFailure(ReplaceErrors::PackedTooLarge, index, packed.missing);
-    else if (packed.bytes.isEmpty())
-        setFailure(ReplaceErrors::NotPackable, index, 0);
-    if (packed.bytes.isEmpty())
+    if (packed.bytes.isEmpty()) {
+        setFailure(ReplaceErrors::NotPackable, index);
         return item;
+    }
     item.bytes = model->header(index) + packed.bytes + model->tail(index);
     item.changed = data.changed;
+    if (data.bytes.size() != model->uncompressedData(index).size())
+        item.unpackedSize = (UINT32)data.bytes.size();
+    item.unpackerMemory = packed.memory;
     addLogEntry(index, BuildResults::Packed, UString("Packed again"), std::vector<UModelIndex>(1, data.changed));
     logEntries.back().written = placesOf(index, model->headerSize(index), model->bodySize(index));
     return item;
 }
 
 FfsBuilder::BuiltBytes FfsBuilder::buildItem(const UModelIndex & index)
+{
+    const Distance around = distance;
+    distance = distanceOf(index, around);
+    const BuiltBytes item = buildChanged(index);
+    distance = around;
+    return item;
+}
+
+FfsBuilder::BuiltBytes FfsBuilder::buildChanged(const UModelIndex & index)
 {
     if (!buildsAll && changedItems.count(index.internalPointer()) == 0)
         return asIs(index);
@@ -625,12 +848,16 @@ FfsBuilder::BuiltBytes FfsBuilder::buildItem(const UModelIndex & index)
     }
 
     BuiltBytes data;
+    const Distance own = distance;
+    distance = distanceIn(index, own);
     const bool isBuilt = buildItemsIn(index, data);
+    distance = own;
     countItem(index, isBuilt);
     BuiltBytes item = asIs(index);
     if (isBuilt && model->hasEmptyUncompressedData(index)) {
         item.bytes = model->header(index) + data.bytes + model->tail(index);
         item.changed = data.changed;
+        item.usedSpace = data.usedSpace;
     }
     else if (isBuilt && !buildsAll) {
         item = buildPacked(index, data);
@@ -646,6 +873,8 @@ FfsBuilder::BuiltBytes FfsBuilder::buildItem(const UModelIndex & index)
             addLogEntry(index, BuildResults::NotPacked,
                         usprintf("Unpacked data: changed at %Xh, packed data kept", offset), causes);
     }
+    if (!buildsAll)
+        linkCode(index, item);
     BuildLogEntry blocked = { };
     if (buildFields(index, item, blocked))
         return item;

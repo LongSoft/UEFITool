@@ -1,0 +1,506 @@
+/* builderlayout_tests.cpp
+
+ Copyright (c) 2026, Nikolaj Schlej. All rights reserved.
+ This program and the accompanying materials
+ are licensed and made available under the terms and conditions of the BSD License
+ which accompanies this distribution.  The full text of the license may be found at
+ http://opensource.org/licenses/bsd-license.php
+
+ THE PROGRAM IS DISTRIBUTED UNDER THE BSD LICENSE ON AN "AS IS" BASIS,
+ WITHOUT WARRANTIES OR REPRESENTATIONS OF ANY KIND, EITHER EXPRESS OR IMPLIED.
+
+ Images built again from the items of their trees.
+ */
+
+#include <string>
+#include <vector>
+
+#include "../../common/bytereader.h"
+#include "../../common/compression/tiano.h"
+#include "../../common/ffsbuilder.h"
+#include "../../common/ffsparser.h"
+#include "../../common/formats/uefi/uefi_file.h"
+#include "../../common/formats/uefi/uefi_pe.h"
+#include "../../common/formats/uefi/uefi_section.h"
+#include "../../common/formats/uefi/uefi_volume.h"
+#include "../../common/parserinvariants.h"
+#include "image_helpers.h"
+#include "unit_tests.h"
+
+namespace {
+
+TEST_SUITE_BEGIN("builder layout");
+
+static std::string textOf(const UByteArray & bytes)
+{
+    return std::string(bytes.constData(), (size_t)bytes.size());
+}
+
+// A file with one raw section of a size, filled with a letter
+static std::string fileWith(const char letter, const size_t size, const UINT8 attributes = 0)
+{
+    return ffsFile((UINT8)letter, EFI_FV_FILETYPE_FREEFORM, ffsSection(EFI_SECTION_RAW, std::string(size, letter)),
+                   attributes);
+}
+
+static std::string padFile(const size_t size, const UINT8 guidByte = 0xFF)
+{
+    return ffsFile(guidByte, EFI_FV_FILETYPE_PAD, std::string(size - sizeof(EFI_FFS_FILE_HEADER), '\xFF'));
+}
+
+static std::string volumeOf(const std::string & first, const std::string & second, const std::string & third = "",
+                            const std::string & fourth = "")
+{
+    std::vector<std::string> files;
+    const std::string all[] = { first, second, third, fourth };
+    for (size_t i = 0; i < 4; i++) {
+        if (!all[i].empty())
+            files.push_back(all[i]);
+    }
+    return ffsVolume(files);
+}
+
+// The same volume with blocks of 100h bytes
+static std::string withSmallBlocks(std::string volume)
+{
+    const size_t count = volume.size() / 0x100;
+    put(volume, 0x38, count, 4);
+    put(volume, 0x3C, 0x100, 4);
+    put(volume, 0x32, 0, 2);
+    UINT16 sum = 0;
+    for (size_t i = 0; i < 0x48; i += 2)
+        sum = (UINT16)(sum + (UINT8)volume[i] + ((UINT8)volume[i + 1] << 8));
+    put(volume, 0x32, (UINT16)(0x10000 - sum), 2);
+    return volume;
+}
+
+// The first file with raw data of a letter, wherever it is
+static UModelIndex fileOf(const TreeModel & model, const UModelIndex & index, const char letter)
+{
+    if (model.type(index) == Types::File && model.header(index).at(0) == letter)
+        return index;
+    UModelIndex found;
+    for (int i = 0; i < model.rowCount(index) && !found.isValid(); i++)
+        found = fileOf(model, model.index(i, 0, index), letter);
+    return found;
+}
+
+struct Parsed {
+    TreeModel model;
+    std::vector<std::string> messages;
+    explicit Parsed(const std::string & image)
+    {
+        FfsParser parser(&model);
+        const UByteArray bytes = toBytes(image);
+        REQUIRE(parser.parse(bytes) == U_SUCCESS);
+        CHECK(ParserInvariants(&model).verify(bytes).empty());
+        const std::vector<Message> found = parser.getMessages();
+        for (size_t i = 0; i < found.size(); i++)
+            messages.push_back(std::string(messageToUString(&model, found[i]).toLocal8Bit()));
+    }
+    UModelIndex file(const char letter) const
+    {
+        const UModelIndex found = fileOf(model, model.index(0, 0), letter);
+        REQUIRE(found.isValid());
+        return found;
+    }
+    UModelIndex raw(const char letter) const { return model.index(0, 0, file(letter)); }
+    UINT32 place(const char letter) const { return model.offset(file(letter)); }
+    size_t dataSize(const char letter) const { return (size_t)model.bodySize(raw(letter)); }
+};
+
+static ReplaceResult resized(const Parsed & before, const char letter, const size_t size, std::string & image,
+                             std::vector<BuildLogEntry>* log = NULL)
+{
+    const ItemReplacement change = { before.raw(letter), toBytes(std::string(size, letter)), true };
+    FfsBuilder builder(&before.model);
+    UByteArray built;
+    const ReplaceResult result =
+        builder.replace(before.model.index(0, 0), std::vector<ItemReplacement>(1, change), built);
+    image = textOf(built);
+    if (log)
+        *log = builder.log();
+    return result;
+}
+
+// The image with the data of one file in another size, which has to be possible and leave the image as right as it
+// was
+static std::string withSize(const Parsed & before, const char letter, const size_t size,
+                            std::vector<BuildLogEntry>* log = NULL)
+{
+    std::string image;
+    REQUIRE(resized(before, letter, size, image, log).error == ReplaceErrors::None);
+    const Parsed after(image);
+    CHECK(after.dataSize(letter) == size);
+    CHECK(after.messages == before.messages);
+    return image;
+}
+
+static size_t countOf(const std::vector<BuildLogEntry> & log, const UINT8 result)
+{
+    size_t count = 0;
+    for (size_t i = 0; i < log.size(); i++)
+        count += log[i].result == result ? 1 : 0;
+    return count;
+}
+
+TEST_CASE("A file that grows takes the next pad file, and nothing else moves")
+{
+    const std::string image =
+        volumeOf(fileWith('A', 0x100), padFile(0x200, 0x77), fileWith('B', 0x100), fileWith('C', 0x100));
+    const Parsed before(image);
+    std::vector<BuildLogEntry> log;
+    const std::string result = withSize(before, 'A', 0x180, &log);
+    CHECK(result.size() == image.size());
+    CHECK(countOf(log, BuildResults::Moved) == 0);
+    const Parsed after(result);
+    CHECK(after.place('B') == before.place('B'));
+    CHECK(after.place('C') == before.place('C'));
+    // The rest of the room is a pad file with the GUID of the others in the volume
+    const UModelIndex pad = after.model.index(1, 0, after.model.parent(after.file('A')));
+    CHECK(after.model.subtype(pad) == EFI_FV_FILETYPE_PAD);
+    CHECK(after.model.fullSize(pad) == 0x180);
+    CHECK(after.model.header(pad).at(0) == 0x77);
+
+    // Room that is just right needs none, and what is smaller than a pad file can't be filled
+    const Parsed exact(withSize(before, 'A', 0x300));
+    CHECK(exact.place('B') == before.place('B'));
+    CHECK(exact.model.subtype(exact.model.index(1, 0, exact.model.parent(exact.file('A'))))
+          != EFI_FV_FILETYPE_PAD);
+    log.clear();
+    const Parsed close(withSize(before, 'A', 0x2F0, &log));
+    CHECK(countOf(log, BuildResults::Moved) > 0);
+}
+
+TEST_CASE("Files behind a larger one move into the free space of the volume")
+{
+    const std::string image = volumeOf(fileWith('A', 0x100), fileWith('B', 0xFD), fileWith('C', 0x100));
+    const Parsed before(image);
+    std::vector<BuildLogEntry> log;
+    const std::string result = withSize(before, 'A', 0x121, &log);
+    CHECK(result.size() == image.size());
+    const Parsed after(result);
+    CHECK(after.place('B') == before.place('B') + 0x20);
+    CHECK(after.place('C') == before.place('C') + 0x20);
+    CHECK(after.model.full(after.file('B')) == before.model.full(before.file('B')));
+    REQUIRE(countOf(log, BuildResults::Moved) == 2);
+    for (size_t i = 0; i < log.size(); i++) {
+        if (log[i].index == before.file('B'))
+            CHECK(log[i].text == UString("Moved from 168h to 188h"));
+    }
+
+    // A smaller file leaves a pad file behind
+    log.clear();
+    const Parsed smaller(withSize(before, 'A', 0x80, &log));
+    CHECK(countOf(log, BuildResults::Moved) == 0);
+    CHECK(smaller.model.rowCount(smaller.model.parent(smaller.file('A')))
+          == before.model.rowCount(before.model.parent(before.file('A'))) + 1);
+}
+
+TEST_CASE("A volume without room says what is missing")
+{
+    const Parsed before(volumeOf(fileWith('A', 0x100), fileWith('B', 0x100)));
+    std::string image;
+    const UModelIndex volume = before.model.parent(before.file('A'));
+    const UINT32 free = before.model.bodySize(before.model.index(2, 0, volume));
+    const ReplaceResult result = resized(before, 'A', 0x100 + free + 8, image);
+    CHECK(result.error == ReplaceErrors::NoRoom);
+    CHECK(result.index == volume);
+    CHECK(result.missing == 8);
+    CHECK_FALSE(result.blockedBy.isValid());
+    CHECK(image.empty());
+    std::string full;
+    CHECK(resized(before, 'A', 0x100 + free, full).error == ReplaceErrors::None);
+}
+
+TEST_CASE("A file that has to stay is in the way, and those in front of it make room")
+{
+    const std::string image = volumeOf(padFile(0x80), fileWith('A', 0x100), fileWith('B', 0x100),
+                                       fileWith('C', 0x100, FFS_ATTRIB_FIXED));
+    const Parsed before(image);
+    const Parsed after(withSize(before, 'B', 0x140));
+    CHECK(after.place('C') == before.place('C'));
+    CHECK(after.place('A') < before.place('A'));
+    std::string none;
+    const ReplaceResult result = resized(before, 'B', 0x188, none);
+    CHECK(result.error == ReplaceErrors::NoRoom);
+    CHECK(result.blockedBy == before.file('C'));
+    CHECK(result.missing == 8);
+}
+
+TEST_CASE("The data of a file keeps its alignment")
+{
+    // 2 stands for 128 bytes
+    const std::string header(0x100 - 0x48 - sizeof(EFI_FFS_FILE_HEADER), 'A');
+    const std::string image =
+        volumeOf(ffsFile('A', EFI_FV_FILETYPE_RAW, header.substr(0x18)),
+                 fileWith('B', 0x104, 2 << FFS_ATTRIB_DATA_ALIGNMENT_SHIFT), fileWith('C', 0x20));
+    const Parsed before(image);
+    REQUIRE((before.place('B') + sizeof(EFI_FFS_FILE_HEADER)) % 0x80 == 0);
+    const ItemReplacement change = { before.file('A'), toBytes(ffsFile('A', EFI_FV_FILETYPE_RAW, header)), false };
+    FfsBuilder builder(&before.model);
+    UByteArray built;
+    const ReplaceResult result =
+        builder.replace(before.model.index(0, 0), std::vector<ItemReplacement>(1, change), built);
+    REQUIRE(result.error == ReplaceErrors::None);
+    const Parsed after(textOf(built));
+    CHECK(after.place('B') == before.place('B') + 0x80);
+}
+
+TEST_CASE("Sections behind a larger one move in their file")
+{
+    const std::string sections = ffsSection(EFI_SECTION_RAW, std::string(5, 'A'))
+        + std::string(3, '\0')
+        + ffsSection(EFI_SECTION_USER_INTERFACE, std::string("N\0\0\0", 4));
+    const std::string image =
+        volumeOf(ffsFile('A', EFI_FV_FILETYPE_FREEFORM, sections), padFile(0x100), fileWith('B', 0x100));
+    const Parsed before(image);
+    const Parsed after(withSize(before, 'A', 0x3D));
+    const UModelIndex name = after.model.index(1, 0, after.file('A'));
+    CHECK(after.model.subtype(name) == EFI_SECTION_USER_INTERFACE);
+    CHECK(after.model.offset(name) % 4 == 0);
+    CHECK(after.place('B') == before.place('B'));
+    // Nothing follows the last section
+    CHECK(after.model.bodySize(after.file('A')) == 0x44 + 8);
+}
+
+TEST_CASE("Packed data that grows makes its section, its file and the volumes around it grow")
+{
+    const std::string inner = withSmallBlocks(volumeOf(fileWith('A', 0x100), fileWith('B', 0x100)));
+    const std::string section = ffsSection(EFI_SECTION_FIRMWARE_VOLUME_IMAGE, inner);
+    const std::string packed[] = {
+        compressedSection(tianoCompress(toBytes(section), COMPRESSION_ALGORITHM_TIANO), (UINT32)section.size()),
+        zlibSection(section),
+        brotliSection(brotliStream(section), section.size(), 0x100000),
+    };
+    // Data that packs badly, so that the stream gets longer
+    std::string noise;
+    UINT32 state = 1;
+    while (noise.size() < 0x500) {
+        state = state * 1103515245U + 12345U;
+        noise += (char)(state >> 16 & 0xFF);
+    }
+    for (size_t i = 0; i < sizeof(packed) / sizeof(packed[0]); i++) {
+        CAPTURE(i);
+        const std::string image = volumeOf(ffsFile('P', EFI_FV_FILETYPE_FIRMWARE_VOLUME_IMAGE, packed[i]),
+                                           padFile(0x1000), fileWith('C', 0x20));
+        const Parsed before(image);
+        const ItemReplacement change = { before.raw('A'), toBytes(noise), true };
+        FfsBuilder builder(&before.model);
+        UByteArray built;
+        const ReplaceResult result =
+            builder.replace(before.model.index(0, 0), std::vector<ItemReplacement>(1, change), built);
+        REQUIRE(result.error == ReplaceErrors::None);
+        CHECK(countOf(builder.log(), BuildResults::Grown) == 1);
+        CHECK((size_t)built.size() == image.size());
+
+        const Parsed after(textOf(built));
+        CHECK(after.messages == before.messages);
+        CHECK(textOf(after.model.body(after.raw('A'))) == noise);
+        CHECK(after.place('C') == before.place('C'));
+        const UModelIndex oldVolume = before.model.parent(before.file('A'));
+        const UModelIndex volume = after.model.parent(after.file('A'));
+        CHECK(after.model.fullSize(volume) > before.model.fullSize(oldVolume));
+        const UByteArray header = after.model.header(volume);
+        CHECK((UINT32)(UINT8)header.at(0x38) * 0x100 == after.model.fullSize(volume));
+
+        // The header of the packed section has to say how much there is to unpack
+        const UModelIndex holder = after.model.parent(after.model.parent(volume));
+        const UINT32 unpackedSize = (UINT32)after.model.uncompressedData(holder).size();
+        const size_t offsets[] = { sizeof(EFI_COMMON_SECTION_HEADER), 0, 0x18 };
+        if (offsets[i] == 0)
+            continue;
+        LE_UINT32 stated;
+        const UByteArray sectionHeader = after.model.header(holder);
+        REQUIRE(ByteReader(sectionHeader).read(offsets[i], stated));
+        CHECK(stated == unpackedSize);
+    }
+}
+
+// A TE image linked for its address, and for the address of one of its own bytes. Its relocations name that one
+static const UINT32 TE_STRIPPED = 0x100;
+static const size_t TE_ADDRESS = 0x40; // In the image
+static std::string teLinkedFor(const UINT32 address, const bool hasRelocations = true)
+{
+    const UINT32 base = address + (UINT32)sizeof(EFI_IMAGE_TE_HEADER) - TE_STRIPPED;
+    const UINT32 relocationsSize = hasRelocations ? 12 : 0;
+    const UINT32 relocationsAddress = hasRelocations ? 0x200 : 0;
+    std::string te = teSection(base, TE_STRIPPED, relocationsSize, relocationsAddress);
+    const size_t start = sizeof(EFI_COMMON_SECTION_HEADER);
+    te.resize(start + 0x140, '\0');
+    put(te, start + TE_ADDRESS, address + 0x123, 4);
+    const UINT32 place = (UINT32)(TE_ADDRESS + TE_STRIPPED - sizeof(EFI_IMAGE_TE_HEADER));
+    const size_t relocations = start + 0x200 - TE_STRIPPED + sizeof(EFI_IMAGE_TE_HEADER);
+    put(te, relocations + 4, 12, 4);
+    put(te, relocations + 8, (EFI_IMAGE_REL_BASED_HIGHLOW << 12) | place, 2);
+    put(te, 0, te.size(), 3);
+    return te;
+}
+
+// A volume that ends at 4 GB, with a file in front of a module that runs in place
+static std::string volumeWithModule(const size_t size, const bool hasRelocations = true,
+                                    const UINT8 type = EFI_FV_FILETYPE_PEIM)
+{
+    const std::string first = fileWith('A', size);
+    const size_t module = 0x48 + ALIGN8(first.size());
+    const UINT32 address =
+        0U - 0x10000U + (UINT32)(module + sizeof(EFI_FFS_FILE_HEADER) + sizeof(EFI_COMMON_SECTION_HEADER));
+    const std::string files[] = { first, ffsFile('M', type, teLinkedFor(address, hasRelocations)) };
+    return topVolume(std::vector<std::string>(files, files + 2));
+}
+
+TEST_CASE("Code that runs in place is linked for the address it moves to")
+{
+    const Parsed before(volumeWithModule(0x100));
+    REQUIRE(LinkedImages(&before.model).canBeLinked(before.raw('M')));
+    std::vector<BuildLogEntry> log;
+    const size_t sizes[] = { 0x180, 0x300 };
+    for (size_t i = 0; i < sizeof(sizes) / sizeof(sizes[0]); i++) {
+        CAPTURE(i);
+        // What the module would be if it had been built there
+        const std::string image = withSize(before, 'A', sizes[i], &log);
+        CHECK(countOf(log, BuildResults::Linked) == 1);
+        const Parsed wanted(volumeWithModule(sizes[i]));
+        const Parsed after(image);
+        CHECK(after.place('M') == wanted.place('M'));
+        CHECK(after.model.full(after.file('M')) == wanted.model.full(wanted.file('M')));
+        CHECK(LinkedImages(&after.model).canBeLinked(after.raw('M')));
+    }
+}
+
+TEST_CASE("Code that can't be linked for another address stays, and so do the cores")
+{
+    const std::string images[] = {
+        volumeWithModule(0x100, false),
+        volumeWithModule(0x100, true, EFI_FV_FILETYPE_PEI_CORE),
+        volumeWithModule(0x100, true, EFI_FV_FILETYPE_SECURITY_CORE),
+    };
+    for (size_t i = 0; i < sizeof(images) / sizeof(images[0]); i++) {
+        CAPTURE(i);
+        const Parsed before(images[i]);
+        std::string image;
+        const ReplaceResult result = resized(before, 'A', 0x180, image);
+        CHECK(result.error == ReplaceErrors::NoRoom);
+        CHECK(result.blockedBy == before.file('M'));
+    }
+}
+
+TEST_CASE("Code behind a section that grows is linked for its new address in the file")
+{
+    const std::string text = ffsSection(EFI_SECTION_RAW, std::string(0x20, 'A'));
+    const UINT32 address = 0U
+        - 0x10000U
+        + (UINT32)(0x48 + sizeof(EFI_FFS_FILE_HEADER) + text.size() + sizeof(EFI_COMMON_SECTION_HEADER));
+    const std::string file = ffsFile('A', EFI_FV_FILETYPE_PEIM, text + teLinkedFor(address));
+    const Parsed before(topVolume(std::vector<std::string>(1, file)));
+    std::vector<BuildLogEntry> log;
+    const Parsed after(withSize(before, 'A', 0x40, &log));
+    CHECK(countOf(log, BuildResults::Linked) == 1);
+    const UModelIndex te = after.model.index(1, 0, after.file('A'));
+    const std::string wanted = teLinkedFor(address + 0x20);
+    CHECK(textOf(after.model.full(te)) == wanted);
+}
+
+// Two modules behind a file, linked for a volume at an address. The second one has its base in the header of the
+// image it was made from, like modules of older tools
+static std::string volumeWithModules(const size_t size, const UINT32 address, const bool hasRelocations = true)
+{
+    const std::string first = fileWith('A', size);
+    const size_t headers = sizeof(EFI_FFS_FILE_HEADER) + sizeof(EFI_COMMON_SECTION_HEADER);
+    const size_t moduleM = 0x48 + ALIGN8(first.size());
+    const std::string fileM =
+        ffsFile('M', EFI_FV_FILETYPE_PEIM, teLinkedFor(address + (UINT32)(moduleM + headers), hasRelocations));
+    const size_t moduleN = moduleM + ALIGN8(fileM.size());
+    const std::string fileN =
+        ffsFile('N', EFI_FV_FILETYPE_PEIM, teLinkedFor(address + (UINT32)(moduleN + headers)));
+    return volumeOf(first, fileM, fileN, fileWith('C', 0x20));
+}
+
+// Checks that the modules of a volume are what they would be if it had been built with a first file of another
+// size
+static void checkModules(const Parsed & after, const std::string & wantedVolume)
+{
+    const Parsed wanted(wantedVolume);
+    const char names[] = { 'M', 'N' };
+    for (size_t i = 0; i < sizeof(names); i++) {
+        CAPTURE(names[i]);
+        const UModelIndex file = after.file(names[i]);
+        CHECK(after.model.offset(file) == wanted.model.offset(wanted.file(names[i])));
+        CHECK(after.model.full(file) == wanted.model.full(wanted.file(names[i])));
+    }
+}
+
+TEST_CASE("Code in a volume without known addresses is linked for its new place in the volume")
+{
+    const UINT32 addresses[] = { 0x1000, 0x820000, 0xFEF51000 };
+    for (size_t i = 0; i < sizeof(addresses) / sizeof(addresses[0]); i++) {
+        CAPTURE(i);
+        const Parsed before(volumeWithModules(0x100, addresses[i]));
+        CHECK(LinkedImages(&before.model).scopeOf(before.raw('M')) == LinkScopes::Volume);
+        std::vector<BuildLogEntry> log;
+        const Parsed after(withSize(before, 'A', 0x180, &log));
+        CHECK(countOf(log, BuildResults::Linked) == 2);
+        checkModules(after, volumeWithModules(0x180, addresses[i]));
+    }
+}
+
+TEST_CASE("Code in packed data is linked for its new place in the volume it is unpacked to")
+{
+    const std::string section = ffsSection(EFI_SECTION_FIRMWARE_VOLUME_IMAGE, volumeWithModules(0x100, 0x820000));
+    const std::string packed = ffsFile('P', EFI_FV_FILETYPE_FIRMWARE_VOLUME_IMAGE, zlibSection(section));
+    const Parsed before(volumeOf(fileWith('Q', 0x100), packed, padFile(0x1000)));
+    std::vector<BuildLogEntry> log;
+    const Parsed after(withSize(before, 'A', 0x180, &log));
+    CHECK(countOf(log, BuildResults::Linked) == 2);
+    checkModules(after, volumeWithModules(0x180, 0x820000));
+
+    // Where the packed data lies doesn't matter
+    const Parsed moved(withSize(before, 'Q', 0x200, &log));
+    CHECK(countOf(log, BuildResults::Linked) == 0);
+    checkModules(moved, volumeWithModules(0x100, 0x820000));
+}
+
+TEST_CASE("Code that can't be linked stays in a volume without known addresses")
+{
+    const Parsed before(volumeWithModules(0x100, 0x820000, false));
+    std::string image;
+    const ReplaceResult result = resized(before, 'A', 0x180, image);
+    CHECK(result.error == ReplaceErrors::NoRoom);
+    CHECK(result.blockedBy == before.file('M'));
+}
+
+TEST_CASE("Code that is linked for no place keeps its addresses when it moves")
+{
+    // Every image has the base that linkers give, or none
+    const UINT32 strip = TE_STRIPPED - (UINT32)sizeof(EFI_IMAGE_TE_HEADER);
+    const UINT32 bases[] = { 0x10000000, 0 };
+    for (size_t i = 0; i < sizeof(bases) / sizeof(bases[0]); i++) {
+        CAPTURE(i);
+        const std::string module = teLinkedFor(bases[i] + strip);
+        const Parsed before(volumeOf(fileWith('A', 0x100), ffsFile('M', EFI_FV_FILETYPE_PEIM, module),
+                                     ffsFile('N', EFI_FV_FILETYPE_PEIM, module)));
+        CHECK(LinkedImages(&before.model).scopeOf(before.raw('M')) == LinkScopes::Nothing);
+        std::vector<BuildLogEntry> log;
+        const Parsed after(withSize(before, 'A', 0x180, &log));
+        CHECK(countOf(log, BuildResults::Linked) == 0);
+        CHECK(after.model.full(after.file('M')) == before.model.full(before.file('M')));
+    }
+}
+
+TEST_CASE("An item that nothing can move for keeps its size")
+{
+    const Parsed before(volumeOf(fileWith('A', 0x100), fileWith('B', 0x100)) + std::string(0x100, '\xFF'));
+    const UModelIndex volume = before.model.parent(before.file('A'));
+    const ItemReplacement change = { volume, before.model.full(volume) + toBytes(std::string(8, '\xFF')), false };
+    FfsBuilder builder(&before.model);
+    UByteArray built;
+    const ReplaceResult result =
+        builder.replace(before.model.index(0, 0), std::vector<ItemReplacement>(1, change), built);
+    CHECK(result.error == ReplaceErrors::OtherSize);
+    CHECK(result.index == volume);
+    CHECK(built.isEmpty());
+}
+
+TEST_SUITE_END();
+
+}

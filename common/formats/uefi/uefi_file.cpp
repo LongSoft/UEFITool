@@ -155,7 +155,7 @@ UINT32 getFileSize(const UByteArray & volume, const UINT32 fileOffset, const UIN
     return (UINT32)fileHeader2.ExtendedSize;
 }
 
-static UINT32 fileHeaderSize(const UINT8 attributes, const UINT8 ffsVersion, const UINT8 volumeRevision)
+UINT32 fileHeaderSize(const UINT8 attributes, const UINT8 ffsVersion, const UINT8 volumeRevision)
 {
     if (!hasExtendedSize(attributes, ffsVersion, volumeRevision))
         return sizeof(EFI_FFS_FILE_HEADER);
@@ -164,8 +164,7 @@ static UINT32 fileHeaderSize(const UINT8 attributes, const UINT8 ffsVersion, con
     return sizeof(EFI_FFS_FILE_HEADER2);
 }
 
-// The alignment of the data of a file. Volumes from revision 2 on can give a larger one from a second table
-static UINT32 fileAlignment(const UINT8 attributes, const UINT8 volumeRevision)
+UINT32 fileAlignment(const UINT8 attributes, const UINT8 volumeRevision)
 {
     const UINT8 entry = (attributes & FFS_ATTRIB_DATA_ALIGNMENT) >> FFS_ATTRIB_DATA_ALIGNMENT_SHIFT;
     UINT8 alignmentPower = ffsAlignmentTable[entry];

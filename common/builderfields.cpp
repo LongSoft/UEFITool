@@ -121,9 +121,69 @@ static bool sectionCrc32(const UByteArray & item, const FieldFacts & facts, Deri
     return setChecksum(item, field, "Section checksum", offset, sizeof(UINT32), crc);
 }
 
+// A compressed section states the size of its data. It follows the data only when that gets another size, so that
+// a wrong one isn't taken for a change
+static bool sectionUnpackedSize(const UByteArray & item, const FieldFacts & facts, DerivedField & field)
+{
+    EFI_COMMON_SECTION_HEADER header;
+    if (!facts.hasOtherSize || !ByteReader(item).read(0, header) || header.Type != EFI_SECTION_COMPRESSION)
+        return false;
+    size_t offset = sizeof(EFI_COMMON_SECTION_HEADER);
+    if (isLargeSection(header, facts))
+        offset = sizeof(EFI_COMMON_SECTION_HEADER2);
+    return setSize(item, field, "Uncompressed size", offset, sizeof(UINT32), facts.unpackedSize);
+}
+
+// Where the data of a section with a GUID begins by its header, 0 for a section with another one. Some kinds have
+// a header of their own there, which belongs to the header of the item
+static UINT32 dataOffsetOf(const UByteArray & item, const FieldFacts & facts, const UByteArray & guid)
+{
+    const ByteReader reader(item);
+    EFI_COMMON_SECTION_HEADER header;
+    EFI_GUID_DEFINED_SECTION guidedHeader;
+    if (!reader.read(0, header) || header.Type != EFI_SECTION_GUID_DEFINED)
+        return 0;
+    UINT32 offset = sizeof(EFI_COMMON_SECTION_HEADER);
+    if (isLargeSection(header, facts))
+        offset = sizeof(EFI_COMMON_SECTION_HEADER2);
+    if (!reader.read(offset, guidedHeader) || item.mid((int)offset, sizeof(EFI_GUID)) != guid)
+        return 0;
+    return guidedHeader.DataOffset;
+}
+
+static bool brotliUnpackedSize(const UByteArray & item, const FieldFacts & facts, DerivedField & field)
+{
+    const UINT32 ownHeader = dataOffsetOf(item, facts, EFI_GUIDED_SECTION_BROTLI);
+    const size_t offset = ownHeader + offsetof(EFI_BROTLI_SECTION_HEADER, DecompressedSize);
+    return facts.hasOtherSize
+        && ownHeader != 0
+        && setSize(item, field, "Uncompressed size", offset, sizeof(UINT64), facts.unpackedSize);
+}
+
+static bool brotliMemory(const UByteArray & item, const FieldFacts & facts, DerivedField & field)
+{
+    const UINT32 ownHeader = dataOffsetOf(item, facts, EFI_GUIDED_SECTION_BROTLI);
+    const size_t offset = ownHeader + offsetof(EFI_BROTLI_SECTION_HEADER, ScratchBufferSize);
+    return facts.unpackerMemory != 0
+        && ownHeader != 0
+        && setSize(item, field, "Memory for unpacking", offset, sizeof(UINT64), facts.unpackerMemory);
+}
+
+// The size of the stream in AMD's Zlib section, which reaches to the end of the section
+static bool amdZlibSize(const UByteArray & item, const FieldFacts & facts, DerivedField & field)
+{
+    const UINT32 ownHeader = dataOffsetOf(item, facts, EFI_GUIDED_SECTION_ZLIB_AMD);
+    const size_t offset = ownHeader + offsetof(EFI_AMD_ZLIB_SECTION_HEADER, CompressedSize);
+    const UINT64 stream = (UINT64)ownHeader + sizeof(EFI_AMD_ZLIB_SECTION_HEADER);
+    return ownHeader != 0
+        && stream <= (UINT32)item.size()
+        && setSize(item, field, "Compressed size", offset, sizeof(UINT32), (UINT32)item.size() - stream);
+}
+
 std::vector<FieldCalculator> sectionFields()
 {
-    const FieldCalculator fields[] = { sectionSize, sectionCrc32 };
+    const FieldCalculator fields[] = { sectionSize,  sectionUnpackedSize, brotliUnpackedSize,
+                                       brotliMemory, amdZlibSize,         sectionCrc32 };
     return std::vector<FieldCalculator>(fields, fields + sizeof(fields) / sizeof(fields[0]));
 }
 
@@ -231,6 +291,30 @@ static bool volumeLength(const UByteArray & item, const FieldFacts & facts, Deri
                    (UINT32)item.size());
 }
 
+// The first entry of the block map takes what the size of the volume changed by
+static bool volumeBlocks(const UByteArray & item, const FieldFacts & facts, DerivedField & field)
+{
+    EFI_FIRMWARE_VOLUME_HEADER header;
+    const ByteReader reader(item);
+    if (!facts.hasOtherSize || !reader.read(0, header))
+        return false;
+    UINT64 others = 0;
+    EFI_FV_BLOCK_MAP_ENTRY first = { };
+    EFI_FV_BLOCK_MAP_ENTRY entry = { };
+    for (UINT32 offset = sizeof(header); offset + sizeof(entry) <= header.HeaderLength; offset += sizeof(entry)) {
+        if (!reader.read(offset, entry) || entry.Length == 0)
+            break;
+        if (offset == sizeof(header))
+            first = entry;
+        else
+            others += (UINT64)entry.NumBlocks * entry.Length;
+    }
+    if (first.Length == 0 || others > (UINT32)item.size() || ((UINT32)item.size() - others) % first.Length != 0)
+        return false;
+    return setSize(item, field, "Volume blocks", sizeof(header), sizeof(UINT32),
+                   ((UINT32)item.size() - others) / first.Length);
+}
+
 static bool volumeUsedSpace(const UByteArray & item, const FieldFacts & facts, DerivedField & field)
 {
     const size_t offset = offsetof(EFI_FIRMWARE_VOLUME_HEADER, ZeroVector) + VOLUME_ZERO_VECTOR_USED_SPACE_OFFSET;
@@ -285,6 +369,6 @@ static bool volumeHeaderSum(const UByteArray & item, const FieldFacts & facts, D
 
 std::vector<FieldCalculator> volumeFields()
 {
-    const FieldCalculator fields[] = { volumeLength, volumeUsedSpace, volumeCrc32, volumeHeaderSum };
+    const FieldCalculator fields[] = { volumeLength, volumeBlocks, volumeUsedSpace, volumeCrc32, volumeHeaderSum };
     return std::vector<FieldCalculator>(fields, fields + sizeof(fields) / sizeof(fields[0]));
 }
