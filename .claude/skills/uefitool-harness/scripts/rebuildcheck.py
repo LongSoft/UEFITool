@@ -16,8 +16,9 @@ LABELS = {
     ('Section', 'Section checksum'): 'Checksum',
     ('Volume', 'Volume header checksum'): 'Checksum',
 }
-# The fields that cover the data of their item, so a change of the items in it changes them
-OVER_DATA = ('File data checksum', 'Section checksum', 'Volume CRC32')
+# The fields that cover the data of their item, so a change of the items in it changes them. The checksum of HP's
+# version block makes the words of its volume sum to zero
+OVER_DATA = ('File data checksum', 'Section checksum', 'Volume CRC32', 'HP version block checksum')
 # The others follow from fields of the same item alone
 OVER_FIELDS = {
     'File header checksum': ('File size',),
@@ -33,6 +34,7 @@ PLACES = {
     'Volume CRC32': (0x08, 4),
     'Volume used space': (0x0C, 4),
     'Volume header checksum': (0x32, 2),
+    'HP version block checksum': (-4, 4),
 }
 LARGE_SECTION = 0xFFFFFF  # bytes, and from that size on the header has 4 more in front of the checksum
 # The log names at most as many hashes over a field

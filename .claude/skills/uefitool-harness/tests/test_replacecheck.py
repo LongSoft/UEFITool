@@ -108,6 +108,13 @@ class Unexplained(unittest.TestCase):
         line = '[0.0.1] File data checksum: 12h, was AAh, as [0.0.0.0.0] changed'
         self.check([line], build=BUILD + [line], changed=CHANGED + ['99h+1h'])
 
+    def test_the_checksum_of_hps_version_block_follows_a_change_in_its_volume(self):
+        # It is the last word of the volume
+        line = '[0.0] HP version block checksum: 12345678h, was 9ABCDEF0h, as [0.0.0.0.0] changed'
+        self.check([], build=BUILD + [line], changed=CHANGED + ['1FCh+4h'])
+        other = '[0.0] HP version block checksum: 12345678h, was 9ABCDEF0h'
+        self.check([other], build=BUILD + [other], changed=CHANGED + ['1FCh+4h'])
+
     def test_a_field_that_was_right_has_to_name_the_change(self):
         line = '[0.0.0] File data checksum: 77h, was 33h'
         self.check([line], build=BUILD[:2] + [line])
