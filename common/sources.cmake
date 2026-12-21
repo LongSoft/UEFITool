@@ -224,7 +224,7 @@ SET(COMMON_BUILDER_SOURCES
  buildeffects.cpp
  ffsbuilder.cpp
  layout.cpp
- linkedimages.cpp
+ itemplaces.cpp
  rebaseimage.cpp
  volumelayout.cpp
  third-party/LZMA/LzmaCompress.c

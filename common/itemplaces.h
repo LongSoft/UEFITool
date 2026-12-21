@@ -1,4 +1,4 @@
-/* linkedimages.h
+/* itemplaces.h
 
 Copyright (c) 2026, Nikolaj Schlej. All rights reserved.
 This program and the accompanying materials
@@ -11,14 +11,15 @@ WITHOUT WARRANTIES OR REPRESENTATIONS OF ANY KIND, EITHER EXPRESS OR IMPLIED.
 
 */
 
-#ifndef LINKEDIMAGES_H
-#define LINKEDIMAGES_H
+#ifndef ITEMPLACES_H
+#define ITEMPLACES_H
 
 #include <map>
 #include <vector>
 
 #include "basetypes.h"
 #include "treemodel.h"
+#include "ustring.h"
 
 // What the addresses in a PE32 or TE image follow when items move
 namespace LinkScopes {
@@ -29,37 +30,72 @@ enum : UINT8 {
 };
 }
 
+// Why an item has to stay where it is
+namespace StayReasons {
+enum : UINT8 {
+    None = 0,
+    Core = 1,           // Some firmware keeps the addresses of the SEC core and the PEI core where nobody looks
+    SplitData = 2,      // Its data goes on elsewhere, and both parts are found by their places
+    Pinned = 3,         // The parser says so
+    NotLinkable = 4,    // Code that runs in place, with addresses in it that nothing lists
+    UnknownAddress = 5, // A volume with code in it that runs in place or where it is copied to, nobody knows
+    Referenced = 6      // Something points at it
+};
+}
+
+struct StayReason {
+    UINT8 reason;
+    UModelIndex item;   // The one that has to stay, or one in it
+    UModelIndex source; // What points at it
+
+    StayReason() : reason(StayReasons::None) { }
+};
+
 // Finds the code that is linked for where it lies, and the items that have to stay for that or another reason. The
 // parser pins such code only where it knows the addresses. In all other volumes the images give it away: their
 // link addresses lie as far from each other as they do
-class LinkedImages {
+class ItemPlaces {
 public:
-    explicit LinkedImages(const TreeModel* treeModel) : model(treeModel) { }
+    explicit ItemPlaces(const TreeModel* treeModel) : model(treeModel), hasReferences(false) { }
 
     UINT8 scopeOf(const UModelIndex & index);
 
     // Whether an item is code that runs in place, and all its addresses are known
     bool canBeLinked(const UModelIndex & index);
 
-    // Whether an item has to stay where it is, for itself or for one in it
-    bool hasToStay(const UModelIndex & index);
+    // Why an item has to stay where it is, for itself or for one in it
+    StayReason stayReason(const UModelIndex & index);
 
-    void clear() { volumes.clear(); }
+    // The reason in words, for the log of a build
+    UString stayReasonToUString(const StayReason & reason) const;
+
+    void clear();
 
 private:
     // How many images of a volume are linked at each distance from their place
     typedef std::map<UINT32, UINT32> ImageCounts;
 
+    // The other end of a reference, and whether it only holds for both ends together
+    struct Relation {
+        UModelIndex other;
+        bool isRelative;
+    };
+
     const TreeModel* model;
     std::map<const void*, ImageCounts> volumes;
+    std::map<const void*, std::vector<Relation>> relations;
+    bool hasReferences; // Whether they were collected
 
     std::vector<UINT32> distancesOf(const UModelIndex & index) const;
     void countImages(const UModelIndex & index, ImageCounts & counts) const;
     bool isLinkedInVolume(const UModelIndex & index);
     bool holdsLinkedCode(const UModelIndex & index);
+    void collectReferences(const UModelIndex & index);
+    bool hasToStay(const UModelIndex & index, const UModelIndex & moved, StayReason & reason);
+    bool isReferenced(const UModelIndex & index, const UModelIndex & moved, StayReason & reason);
 };
 
 // Whether the items in an item come out of packed data
 bool isPacked(const TreeModel* model, const UModelIndex & index);
 
-#endif // LINKEDIMAGES_H
+#endif // ITEMPLACES_H

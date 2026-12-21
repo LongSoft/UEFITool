@@ -1,4 +1,4 @@
-/* linkedimages.cpp
+/* itemplaces.cpp
 
 Copyright (c) 2026, Nikolaj Schlej. All rights reserved.
 This program and the accompanying materials
@@ -11,13 +11,14 @@ WITHOUT WARRANTIES OR REPRESENTATIONS OF ANY KIND, EITHER EXPRESS OR IMPLIED.
 
 */
 
-#include "linkedimages.h"
+#include "itemplaces.h"
 
 #include "bytereader.h"
 #include "formats/uefi/uefi_file.h"
 #include "formats/uefi/uefi_section.h"
 #include "rebaseimage.h"
 #include "records.h"
+#include "resolver.h"
 #include "types.h"
 
 // Volumes lie at whole pages, and linkers give images bases of whole 64 KB when they are told none
@@ -72,7 +73,7 @@ static bool hasAddress(const TreeModel* model, const UModelIndex & index)
 }
 
 // How far from its place an image is linked. The base of a TE image can count the bytes taken off its start or not
-std::vector<UINT32> LinkedImages::distancesOf(const UModelIndex & index) const
+std::vector<UINT32> ItemPlaces::distancesOf(const UModelIndex & index) const
 {
     std::vector<UINT32> distances;
     if (!isExecutable(model, index))
@@ -90,7 +91,7 @@ std::vector<UINT32> LinkedImages::distancesOf(const UModelIndex & index) const
     return distances;
 }
 
-void LinkedImages::countImages(const UModelIndex & index, ImageCounts & counts) const
+void ItemPlaces::countImages(const UModelIndex & index, ImageCounts & counts) const
 {
     for (int i = 0; i < model->rowCount(index); i++) {
         const UModelIndex item = model->index(i, 0, index);
@@ -103,7 +104,7 @@ void LinkedImages::countImages(const UModelIndex & index, ImageCounts & counts) 
 }
 
 // An image that nothing can be compared with is linked for its place if its volume would lie at a whole page then
-bool LinkedImages::isLinkedInVolume(const UModelIndex & index)
+bool ItemPlaces::isLinkedInVolume(const UModelIndex & index)
 {
     const std::vector<UINT32> distances = distancesOf(index);
     const UModelIndex volume = volumeOf(model, index);
@@ -123,7 +124,7 @@ bool LinkedImages::isLinkedInVolume(const UModelIndex & index)
     return false;
 }
 
-UINT8 LinkedImages::scopeOf(const UModelIndex & index)
+UINT8 ItemPlaces::scopeOf(const UModelIndex & index)
 {
     if (!isExecutable(model, index))
         return LinkScopes::Nothing;
@@ -132,7 +133,7 @@ UINT8 LinkedImages::scopeOf(const UModelIndex & index)
     return isLinkedInVolume(index) ? LinkScopes::Volume : LinkScopes::Nothing;
 }
 
-bool LinkedImages::canBeLinked(const UModelIndex & index)
+bool ItemPlaces::canBeLinked(const UModelIndex & index)
 {
     if (scopeOf(index) == LinkScopes::Nothing || hasPin(model, index, false))
         return false;
@@ -140,7 +141,7 @@ bool LinkedImages::canBeLinked(const UModelIndex & index)
     return rebaseImage(image, 0);
 }
 
-bool LinkedImages::holdsLinkedCode(const UModelIndex & index)
+bool ItemPlaces::holdsLinkedCode(const UModelIndex & index)
 {
     if (scopeOf(index) == LinkScopes::Volume)
         return true;
@@ -153,30 +154,126 @@ bool LinkedImages::holdsLinkedCode(const UModelIndex & index)
     return false;
 }
 
-bool LinkedImages::hasToStay(const UModelIndex & index)
+void ItemPlaces::clear()
 {
-    // Some firmware keeps the addresses of the SEC core and the PEI core in places the parser doesn't know
+    volumes.clear();
+    relations.clear();
+    hasReferences = false;
+}
+
+void ItemPlaces::collectReferences(const UModelIndex & index)
+{
+    const std::vector<ItemRecord> records = model->records(index, RecordKinds::Reference);
+    for (size_t i = 0; i < records.size(); i++) {
+        REFERENCE_RECORD reference = { };
+        ReferenceTarget target = { };
+        if (!ByteReader(records[i].data).read(0, reference) || !resolveReference(model, index, reference, target))
+            continue;
+        const bool isRelative = reference.encoding == ReferenceEncodings::RelativeJump;
+        const Relation relation = { index, isRelative };
+        relations[target.item.internalPointer()].push_back(relation);
+        if (isRelative) {
+            const Relation back = { target.item, true };
+            relations[index.internalPointer()].push_back(back);
+        }
+    }
+    for (int i = 0; i < model->rowCount(index); i++)
+        collectReferences(model->index(i, 0, index));
+}
+
+static bool isIn(const TreeModel* model, const UModelIndex & index, const UModelIndex & holder)
+{
+    UModelIndex item = index;
+    while (item.isValid() && item != holder)
+        item = model->parent(item);
+    return item.isValid();
+}
+
+// Whether something points at an item that would move. A jump to an item that moves along stays right
+bool ItemPlaces::isReferenced(const UModelIndex & index, const UModelIndex & moved, StayReason & reason)
+{
+    const std::map<const void*, std::vector<Relation>>::const_iterator found =
+        relations.find(index.internalPointer());
+    if (found == relations.end())
+        return false;
+    for (size_t i = 0; i < found->second.size(); i++) {
+        const Relation & relation = found->second[i];
+        if (relation.isRelative && isIn(model, relation.other, moved))
+            continue;
+        reason.reason = StayReasons::Referenced;
+        reason.source = relation.other;
+        return true;
+    }
+    return false;
+}
+
+StayReason ItemPlaces::stayReason(const UModelIndex & index)
+{
+    if (!hasReferences)
+        collectReferences(model->index(0, 0));
+    hasReferences = true;
+    StayReason reason;
+    (void)hasToStay(index, index, reason);
+    return reason;
+}
+
+bool ItemPlaces::hasToStay(const UModelIndex & index, const UModelIndex & moved, StayReason & reason)
+{
     const UINT8 subtype = model->subtype(index);
     const bool isCore = model->type(index) == Types::File
         && (subtype == EFI_FV_FILETYPE_SECURITY_CORE || subtype == EFI_FV_FILETYPE_PEI_CORE);
-    if (isCore && !model->compressed(index))
-        return true;
-    // Data that goes on elsewhere is found by the places of its parts
     SPLIT_ITEM_RECORD splitRecord = { };
     SPLIT_ITEM_REST_RECORD restRecord = { };
-    if (model->record(index, splitRecord) || model->record(index, restRecord) || hasPin(model, index, false))
-        return true;
-    if (scopeOf(index) != LinkScopes::Nothing && !canBeLinked(index))
-        return true;
-    // Code in a volume may run where it lies in an image without known addresses, or where the volume is copied to
-    if (model->type(index) == Types::Volume
-        && !model->compressed(index)
-        && !hasAddress(model, index)
-        && holdsLinkedCode(index))
+    reason.item = index;
+    if (isCore && !model->compressed(index))
+        reason.reason = StayReasons::Core;
+    else if (model->record(index, splitRecord) || model->record(index, restRecord))
+        reason.reason = StayReasons::SplitData;
+    else if (hasPin(model, index, false))
+        reason.reason = StayReasons::Pinned;
+    else if (scopeOf(index) != LinkScopes::Nothing && !canBeLinked(index))
+        reason.reason = StayReasons::NotLinkable;
+    else if (model->type(index) == Types::Volume
+             && !model->compressed(index)
+             && !hasAddress(model, index)
+             && holdsLinkedCode(index))
+        reason.reason = StayReasons::UnknownAddress;
+    if (reason.reason != StayReasons::None || isReferenced(index, moved, reason))
         return true;
     for (int i = 0; i < model->rowCount(index); i++) {
-        if (hasToStay(model->index(i, 0, index)))
+        if (hasToStay(model->index(i, 0, index), moved, reason))
             return true;
     }
+    reason.item = UModelIndex();
     return false;
+}
+
+static UString pinToUString(const PIN_RECORD & pinRecord)
+{
+    switch (pinRecord.reason) {
+        case PinReasons::RomHole:           return UString("it is a hole in the ROM that firmware counts on");
+        case PinReasons::FfsFixedAttribute: return UString("its file attributes say so");
+        case PinReasons::LocatedByAddress:  return UString("firmware finds it by its address");
+        case PinReasons::NotUnderstood:     return UString("the parser doesn't understand all of it");
+    }
+    return usprintf("it has a pin of reason %u", pinRecord.reason);
+}
+
+UString ItemPlaces::stayReasonToUString(const StayReason & reason) const
+{
+    switch (reason.reason) {
+        case StayReasons::None:           return UString("it can move");
+        case StayReasons::Core:           return UString("its address may be kept where nobody looks");
+        case StayReasons::SplitData:      return UString("its data goes on elsewhere");
+        case StayReasons::NotLinkable:    return UString("its code can't be linked for another address");
+        case StayReasons::UnknownAddress: return UString("nobody knows where the code in it runs");
+        case StayReasons::Referenced:     return UString("something points at it");
+    }
+    const std::vector<ItemRecord> pins = model->records(reason.item, RecordKinds::Pin);
+    for (size_t i = 0; i < pins.size(); i++) {
+        PIN_RECORD pinRecord = { };
+        if (ByteReader(pins[i].data).read(0, pinRecord) && pinRecord.reason != PinReasons::RunsInPlace)
+            return pinToUString(pinRecord);
+    }
+    return UString("it has a pin");
 }

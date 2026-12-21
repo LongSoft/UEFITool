@@ -20,11 +20,12 @@ WITHOUT WARRANTIES OR REPRESENTATIONS OF ANY KIND, EITHER EXPRESS OR IMPLIED.
 
 #include "basetypes.h"
 #include "builderfields.h"
+#include "compression/packing.h"
 #include "records.h"
 #include "ubytearray.h"
 #include "ustring.h"
 #include "ffsparser.h"
-#include "linkedimages.h"
+#include "itemplaces.h"
 #include "messages.h"
 #include "protectedranges.h"
 #include "treemodel.h"
@@ -46,8 +47,18 @@ enum : UINT8 {
     Packed = 7,    // Unpacked data with a change in it, packed into the place of the old data
     Moved = 8,     // A file that gave room to another one
     Grown = 9,     // A volume that got more blocks
-    Linked = 10    // Code that runs in place and moved, linked for its new address
+    Linked = 10,   // Code that runs in place and moved, linked for its new address
+    Stays = 11, // From here on it isn't what the build did, but what it decided on the way and why: an item that
+                // has to stay where it is
+    Tried = 12, // What a build tried, and how far that led
+    Failed = 13 // Why there is no image
 };
+}
+
+// Whether an entry of the log tells what a build decided on the way, and not what is other than before
+inline bool isDecision(const UINT8 result)
+{
+    return result >= BuildResults::Stays;
 }
 
 // Other bytes for an item, or only for its body
@@ -118,7 +129,8 @@ public:
     ReplaceResult replace(const UModelIndex & root, const std::vector<ItemReplacement> & changes,
                           UByteArray & image);
 
-    // What isn't as it was, each item after the ones in it
+    // What isn't as it was, each item after the ones in it, with what the build decided in between. It is there
+    // for a build that failed, too
     std::vector<BuildLogEntry> log() const { return logEntries; }
     BuildCounts counts() const { return buildCounts; }
 
@@ -163,7 +175,7 @@ private:
     ReplaceResult failure;                    // The first item above a change that can't be built
     std::map<const void*, UINT32> distances;  // That items move in the one around them, modulo 4 GB
     Distance distance;                        // That the item being built moves
-    LinkedImages links;
+    ItemPlaces places;
 
     void reset();
     void clearResults();
@@ -175,8 +187,10 @@ private:
     bool markMovedCode(const UModelIndex & index, const Distance & around);
     void setDistance(const UModelIndex & index, const UINT32 from, const UINT32 to);
     void linkCode(const UModelIndex & index, BuiltBytes & item);
-    void setFailure(const UINT8 error, const UModelIndex & index, const UINT32 missing = 0,
+    void setFailure(const UINT8 error, const UModelIndex & index, const UString & text, const UINT32 missing = 0,
                     const UModelIndex & blockedBy = UModelIndex());
+    void logLayout(const UModelIndex & index, const std::vector<VolumePart> & parts, const VolumeLayout & layout);
+    void logPacking(const UModelIndex & index, const PackedData & packed);
     bool isInBuild(const UModelIndex & root, const UModelIndex & index) const;
     UINT8 checkReplacement(const UModelIndex & root, const ItemReplacement & change);
     void collectSplitRests(const UModelIndex & index);

@@ -1131,7 +1131,18 @@ static ItemReplacement withItem(const UModelIndex & index, const std::string & i
     return change;
 }
 
-// The image with the changes made, which have to be possible
+// The entries of a log about what was built, without those about what was tried and why
+static std::vector<BuildLogEntry> withoutDecisions(const std::vector<BuildLogEntry> & log)
+{
+    std::vector<BuildLogEntry> results;
+    for (size_t i = 0; i < log.size(); i++) {
+        if (!isDecision(log[i].result))
+            results.push_back(log[i]);
+    }
+    return results;
+}
+
+// The image with the changes made, which have to be possible, and the log of what is other than before
 static std::string changed(const TreeModel & model, const std::vector<ItemReplacement> & changes,
                            std::vector<BuildLogEntry>* log = NULL)
 {
@@ -1140,7 +1151,7 @@ static std::string changed(const TreeModel & model, const std::vector<ItemReplac
     const ReplaceResult result = builder.replace(model.index(0, 0), changes, image);
     REQUIRE(result.error == ReplaceErrors::None);
     if (log)
-        *log = builder.log();
+        *log = withoutDecisions(builder.log());
     return std::string(image.constData(), (size_t)image.size());
 }
 

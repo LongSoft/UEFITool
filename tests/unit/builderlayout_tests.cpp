@@ -352,7 +352,7 @@ static std::string volumeWithModule(const size_t size, const bool hasRelocations
 TEST_CASE("Code that runs in place is linked for the address it moves to")
 {
     const Parsed before(volumeWithModule(0x100));
-    REQUIRE(LinkedImages(&before.model).canBeLinked(before.raw('M')));
+    REQUIRE(ItemPlaces(&before.model).canBeLinked(before.raw('M')));
     std::vector<BuildLogEntry> log;
     const size_t sizes[] = { 0x180, 0x300 };
     for (size_t i = 0; i < sizeof(sizes) / sizeof(sizes[0]); i++) {
@@ -364,7 +364,7 @@ TEST_CASE("Code that runs in place is linked for the address it moves to")
         const Parsed after(image);
         CHECK(after.place('M') == wanted.place('M'));
         CHECK(after.model.full(after.file('M')) == wanted.model.full(wanted.file('M')));
-        CHECK(LinkedImages(&after.model).canBeLinked(after.raw('M')));
+        CHECK(ItemPlaces(&after.model).canBeLinked(after.raw('M')));
     }
 }
 
@@ -436,7 +436,7 @@ TEST_CASE("Code in a volume without known addresses is linked for its new place 
     for (size_t i = 0; i < sizeof(addresses) / sizeof(addresses[0]); i++) {
         CAPTURE(i);
         const Parsed before(volumeWithModules(0x100, addresses[i]));
-        CHECK(LinkedImages(&before.model).scopeOf(before.raw('M')) == LinkScopes::Volume);
+        CHECK(ItemPlaces(&before.model).scopeOf(before.raw('M')) == LinkScopes::Volume);
         std::vector<BuildLogEntry> log;
         const Parsed after(withSize(before, 'A', 0x180, &log));
         CHECK(countOf(log, BuildResults::Linked) == 2);
@@ -479,7 +479,7 @@ TEST_CASE("Code that is linked for no place keeps its addresses when it moves")
         const std::string module = teLinkedFor(bases[i] + strip);
         const Parsed before(volumeOf(fileWith('A', 0x100), ffsFile('M', EFI_FV_FILETYPE_PEIM, module),
                                      ffsFile('N', EFI_FV_FILETYPE_PEIM, module)));
-        CHECK(LinkedImages(&before.model).scopeOf(before.raw('M')) == LinkScopes::Nothing);
+        CHECK(ItemPlaces(&before.model).scopeOf(before.raw('M')) == LinkScopes::Nothing);
         std::vector<BuildLogEntry> log;
         const Parsed after(withSize(before, 'A', 0x180, &log));
         CHECK(countOf(log, BuildResults::Linked) == 0);

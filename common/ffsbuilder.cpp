@@ -46,7 +46,7 @@ FfsBuilder::FfsBuilder(const TreeModel* treeModel)
     : model(treeModel),
       buildCounts(),
       buildsAll(true),
-      links(treeModel)
+      places(treeModel)
 { }
 
 void FfsBuilder::reset()
@@ -57,7 +57,7 @@ void FfsBuilder::reset()
     changedItems.clear();
     splitRests.clear();
     distances.clear();
-    links.clear();
+    places.clear();
 }
 
 void FfsBuilder::clearResults()
@@ -70,9 +70,15 @@ void FfsBuilder::clearResults()
 }
 
 // Only the innermost item that can't be built tells the reason, those around it follow
-void FfsBuilder::setFailure(const UINT8 error, const UModelIndex & index, const UINT32 missing,
-                            const UModelIndex & blockedBy)
+void FfsBuilder::setFailure(const UINT8 error, const UModelIndex & index, const UString & text,
+                            const UINT32 missing, const UModelIndex & blockedBy)
 {
+    std::vector<UModelIndex> causes;
+    if (blockedBy.isValid())
+        causes.push_back(blockedBy);
+    // A build of everything goes on with the item as it was, and says so itself
+    if (!buildsAll)
+        addLogEntry(index, BuildResults::Failed, text, causes);
     if (failure.error != ReplaceErrors::None)
         return;
     failure.error = error;
@@ -203,7 +209,7 @@ void FfsBuilder::buildUntilPlacesStay(const UModelIndex & root, UByteArray & ima
         if (failure.error != ReplaceErrors::None || !markMovedCode(root, Distance()) || distances == oldDistances)
             return;
     }
-    setFailure(ReplaceErrors::PlacesChange, root);
+    setFailure(ReplaceErrors::PlacesChange, root, UString("Items move anew each time code is linked"));
 }
 
 // How far an item moves with all that is around it
@@ -232,7 +238,7 @@ FfsBuilder::Distance FfsBuilder::distanceIn(const UModelIndex & index, const Dis
 // How far the addresses in an item have to move, 0 for all but code that runs in place
 UINT32 FfsBuilder::linkDistance(const UModelIndex & index, const Distance & own)
 {
-    const UINT8 scope = links.scopeOf(index);
+    const UINT8 scope = places.scopeOf(index);
     if (scope == LinkScopes::Image)
         return own.inImage;
     return scope == LinkScopes::Volume ? own.inVolume : 0;
@@ -484,7 +490,8 @@ bool FfsBuilder::buildItemsIn(const UModelIndex & index, BuiltBytes & data)
     if ((UINT32)data.bytes.size() != size) {
         addLogEntry(index, BuildResults::Copied,
                     usprintf("Copied, its items have %Xh bytes of its %Xh", (UINT32)data.bytes.size(), size));
-        setFailure(ReplaceErrors::ItemsDontFill, index, 0);
+        setFailure(ReplaceErrors::ItemsDontFill, index,
+                   usprintf("Its items have %Xh bytes of its %Xh", (UINT32)data.bytes.size(), size));
         return false;
     }
     return true;
@@ -492,6 +499,24 @@ bool FfsBuilder::buildItemsIn(const UModelIndex & index, BuiltBytes & data)
 
 // Gives the files of a volume their places after one of them got another size. A volume in a file grows when it
 // has too little room, by whole blocks
+void FfsBuilder::logLayout(const UModelIndex & index, const std::vector<VolumePart> & parts,
+                           const VolumeLayout & layout)
+{
+    for (size_t i = 0; i < layout.staying.size(); i++) {
+        const StayReason & reason = layout.staying[i].reason;
+        std::vector<UModelIndex> causes;
+        if (reason.item != parts[layout.staying[i].part].index)
+            causes.push_back(reason.item);
+        if (reason.source.isValid())
+            causes.push_back(reason.source);
+        addLogEntry(parts[layout.staying[i].part].index, BuildResults::Stays,
+                    UString("Stays, as ") + places.stayReasonToUString(reason), causes);
+    }
+    addLogEntry(index, BuildResults::Tried,
+                usprintf("Laid out anew: %u items, of which %u stay, and %Xh bytes of room in empty pad files",
+                         (UINT32)parts.size(), (UINT32)layout.staying.size(), layout.oldRoom));
+}
+
 bool FfsBuilder::placeFiles(const UModelIndex & index, const std::vector<VolumePart> & parts, BuiltBytes & data)
 {
     const UINT8 around = model->type(model->parent(index));
@@ -501,19 +526,28 @@ bool FfsBuilder::placeFiles(const UModelIndex & index, const std::vector<VolumeP
     (void)ByteReader(header).read(sizeof(EFI_FIRMWARE_VOLUME_HEADER), blocks);
     const UINT32 oldSize = model->bodySize(index);
     UINT64 size = oldSize;
-    VolumeLayout layout = layOutVolume(model, links, index, parts, oldSize);
+    VolumeLayout layout = layOutVolume(model, places, index, parts, oldSize);
+    logLayout(index, parts, layout);
     while (layout.missing > 0 && canGrow && blocks.Length != 0) {
         size += ((UINT64)layout.missing + blocks.Length - 1) / blocks.Length * blocks.Length;
         if (size > INT32_MAX)
             break;
-        layout = layOutVolume(model, links, index, parts, (UINT32)size);
+        addLogEntry(index, BuildResults::Tried,
+                    usprintf("Body of %Xh bytes: lacks %Xh, so %llXh is next", oldSize, layout.missing,
+                             (unsigned long long)size));
+        layout = layOutVolume(model, places, index, parts, (UINT32)size);
     }
     if (layout.missing > 0) {
-        setFailure(ReplaceErrors::NoRoom, index, layout.missing, layout.blockedBy);
+        UString text = usprintf("Lacks %Xh bytes in front of its end", layout.missing);
+        if (layout.blockedBy.isValid())
+            text = usprintf("Lacks %Xh bytes in front of an item that stays", layout.missing);
+        setFailure(ReplaceErrors::NoRoom, index, text, layout.missing, layout.blockedBy);
         return false;
     }
     data.bytes = layout.body;
     data.usedSpace = layout.usedSpace;
+    addLogEntry(index, BuildResults::Tried,
+                usprintf("Fits, %Xh bytes between items are empty now", layout.newRoom));
     const std::vector<UModelIndex> causes(1, data.changed);
     for (size_t i = 0; i < layout.moved.size(); i++) {
         const MovedPart & moved = layout.moved[i];
@@ -536,7 +570,9 @@ bool FfsBuilder::joinItems(const UModelIndex & index, const std::vector<VolumePa
     if ((type != Types::File && type != Types::Section) || model->record(index, splitRecord)) {
         for (size_t i = 0; i < parts.size(); i++) {
             if ((UINT32)parts[i].bytes.size() != model->fullSize(parts[i].index))
-                setFailure(ReplaceErrors::OtherSize, parts[i].index);
+                setFailure(ReplaceErrors::OtherSize, parts[i].index,
+                           usprintf("Has %Xh bytes now, but the item around it can't move what follows",
+                                    (UINT32)parts[i].bytes.size()));
         }
         return false;
     }
@@ -721,7 +757,8 @@ bool FfsBuilder::buildFields(const UModelIndex & index, BuiltBytes & item, Build
         if (!fields[i](item.bytes, facts, field))
             continue;
         if (field.width < sizeof(UINT64) && field.value >> (8 * field.width) != 0) {
-            setFailure(ReplaceErrors::SizeTooLarge, index);
+            setFailure(ReplaceErrors::SizeTooLarge, index,
+                       usprintf("%s: %llXh is too large for it", field.name, (unsigned long long)field.value));
             continue;
         }
         const UINT64 stored = storedValue(item.bytes, field);
@@ -792,6 +829,21 @@ FfsBuilder::BuiltBytes FfsBuilder::buildReplacement(const UModelIndex & index, c
 }
 
 // An item whose unpacked data has a change in it. Data that came out as it was keeps its packed bytes
+void FfsBuilder::logPacking(const UModelIndex & index, const PackedData & packed)
+{
+    for (size_t i = 0; i < packed.attempts.size(); i++) {
+        const PackingAttempt & attempt = packed.attempts[i];
+        UString text = UString("Packing with ") + attempt.settings + usprintf(": %Xh bytes", attempt.size);
+        if (attempt.size > attempt.room)
+            text += usprintf(", %Xh too many", attempt.size - attempt.room);
+        else
+            text += usprintf(", %Xh to spare", attempt.room - attempt.size);
+        if (attempt.memory != 0)
+            text += usprintf(", unpacked with %llXh bytes of memory", (unsigned long long)attempt.memory);
+        addLogEntry(index, BuildResults::Tried, text);
+    }
+}
+
 FfsBuilder::BuiltBytes FfsBuilder::buildPacked(const UModelIndex & index, const BuiltBytes & data)
 {
     BuiltBytes item = asIs(index);
@@ -799,8 +851,9 @@ FfsBuilder::BuiltBytes FfsBuilder::buildPacked(const UModelIndex & index, const 
         return item;
     const PackedData packed = packLike(data.bytes, compressionOfSection(model, index), model->body(index),
                                        statedUnpackerMemory(model, index));
+    logPacking(index, packed);
     if (packed.bytes.isEmpty()) {
-        setFailure(ReplaceErrors::NotPackable, index);
+        setFailure(ReplaceErrors::NotPackable, index, UString("Not packed: ") + packed.problem);
         return item;
     }
     item.bytes = model->header(index) + packed.bytes + model->tail(index);
@@ -881,7 +934,14 @@ FfsBuilder::BuiltBytes FfsBuilder::buildChanged(const UModelIndex & index)
 
     // A corrected item under a checksum that no longer fits is worse than the fault it had: the firmware may take
     // the file as broken now. So nothing in it changes, and the log says nothing about what is wrong in it
-    logEntries.resize(logSize);
+    size_t kept = logSize;
+    for (size_t i = logSize; i < logEntries.size(); i++) {
+        if (!isDecision(logEntries[i].result))
+            continue;
+        logEntries[kept] = logEntries[i];
+        kept += 1;
+    }
+    logEntries.resize(kept);
     buildCounts = counts;
     countItem(index, false);
     addLogEntry(index, BuildResults::Copied, blocked.text, blocked.causes);

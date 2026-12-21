@@ -303,11 +303,14 @@ static ItemReplacement withLastByteInverted(const TreeModel & model, const UMode
     return change;
 }
 
-static void dumpBuildLog(std::ostream & out, const FfsBuilder & builder)
+// What a build changed, or what it decided on the way
+static void dumpBuildLog(std::ostream & out, const FfsBuilder & builder, const bool isAboutDecisions)
 {
     const std::vector<BuildLogEntry> log = builder.log();
-    for (size_t i = 0; i < log.size(); i++)
-        out << buildLogLine(log[i]);
+    for (size_t i = 0; i < log.size(); i++) {
+        if (isDecision(log[i].result) == isAboutDecisions)
+            out << buildLogLine(log[i]);
+    }
 }
 
 // Builds the image with the changes. Those that make packed data too long for its place are left out and listed
@@ -385,6 +388,8 @@ static void dumpPackedReplacements(std::ostream & out, const ParsedImage & image
     UByteArray built;
     const ReplaceResult result = buildWhatFits(out, builder, image.model, changes, built);
     dumpError(out, "packed", result);
+    out << "## packed decisions\n";
+    dumpBuildLog(out, builder, true);
     if (changes.empty() || result.error != ReplaceErrors::None)
         return;
     out << "## packed replaced\n";
@@ -396,7 +401,7 @@ static void dumpPackedReplacements(std::ostream & out, const ParsedImage & image
             << path(packedItemAround(image.model, changes[i].index))
             << "]\n";
     out << "## packed build\n";
-    dumpBuildLog(out, builder);
+    dumpBuildLog(out, builder, false);
     out << "## packed changed\n";
     const std::vector<UModelIndex> holders = packedItemsAround(image.model, changes);
     dumpDifferences(out, image.bytes, built, SIZE_MAX);
@@ -436,7 +441,7 @@ void dumpReplacements(std::ostream & out, const ParsedImage & image, const Parse
     const ReplaceResult result = builder.replace(root, changes, built);
     dumpError(out, "replace", result);
     out << "## build\n";
-    dumpBuildLog(out, builder);
+    dumpBuildLog(out, builder, false);
 
     if (result.error == ReplaceErrors::None) {
         out << "## changed\n";
@@ -483,10 +488,12 @@ bool replaceItem(std::ostream & out, const ParsedImage & image, const ParseOptio
     FfsBuilder builder(&image.model);
     const ReplaceResult replaced =
         builder.replace(image.model.index(0, 0), std::vector<ItemReplacement>(1, change), result);
+    const std::vector<BuildLogEntry> log = builder.log();
+    for (size_t i = 0; i < log.size(); i++)
+        out << buildLogLine(log[i]);
     dumpError(out, "replace", replaced);
     if (replaced.error != ReplaceErrors::None)
         return false;
-    dumpBuildLog(out, builder);
     TreeModel changedModel;
     FfsParser changedParser(&changedModel);
     (void)parseImage(changedParser, options, result);

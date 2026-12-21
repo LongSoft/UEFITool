@@ -648,6 +648,8 @@ static std::string buildCauses(const BuildLogEntry & entry)
         items += ", [" + path(entry.causes[i]) + ']';
     if (entry.result == BuildResults::Kept || entry.result == BuildResults::Copied)
         return ", covered by " + items;
+    if (isDecision(entry.result))
+        return ": " + items;
     return ", as " + items + " changed";
 }
 

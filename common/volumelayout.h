@@ -17,7 +17,7 @@ WITHOUT WARRANTIES OR REPRESENTATIONS OF ANY KIND, EITHER EXPRESS OR IMPLIED.
 #include <vector>
 
 #include "basetypes.h"
-#include "linkedimages.h"
+#include "itemplaces.h"
 #include "treemodel.h"
 #include "ubytearray.h"
 
@@ -34,17 +34,26 @@ struct MovedPart {
     UINT32 to;
 };
 
+// An item that has to stay, and why
+struct StayingPart {
+    size_t part;
+    StayReason reason;
+};
+
 struct VolumeLayout {
     UByteArray body;              // Empty when the items don't fit
     UINT32 usedSpace;             // Where the free space begins, counted from the start of the volume
     std::vector<MovedPart> moved; // From the first to the last
     UINT32 missing;               // How many bytes are too few
     UModelIndex blockedBy;        // The item that stays and is in the way, invalid for the end of the volume
+    std::vector<StayingPart> staying;
+    UINT32 oldRoom; // What the empty pad files of the volume took, and what the new ones do
+    UINT32 newRoom;
 };
 
 // Puts the items of a volume into a body of a size. Empty pad files give room and fill what is left of it, and
 // free space ends the volume. The items that have to stay do so, and what stands at the end
-VolumeLayout layOutVolume(const TreeModel* model, LinkedImages & links, const UModelIndex & volume,
+VolumeLayout layOutVolume(const TreeModel* model, ItemPlaces & places, const UModelIndex & volume,
                           const std::vector<VolumePart> & parts, const UINT32 bodySize);
 
 #endif // VOLUMELAYOUT_H
