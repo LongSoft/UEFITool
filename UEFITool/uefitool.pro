@@ -43,6 +43,7 @@ HEADERS += uefitool.h \
  ../common/builderfields.h \
  ../common/buildeffects.h \
  ../common/ffsbuilder.h \
+ ../common/layout.h \
  ../common/ffsparser.h \
  ../common/parserinvariants.h \
  ../common/resolver.h \
@@ -251,6 +252,7 @@ SOURCES += uefitool_main.cpp \
  ../common/builderfields.cpp \
  ../common/buildeffects.cpp \
  ../common/ffsbuilder.cpp \
+ ../common/layout.cpp \
  ../common/ffsparser.cpp \
  ../common/bruteforce.cpp \
  ../common/messages.cpp \

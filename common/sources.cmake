@@ -223,6 +223,7 @@ SET(COMMON_BUILDER_SOURCES
  builderfields.cpp
  buildeffects.cpp
  ffsbuilder.cpp
+ layout.cpp
  third-party/LZMA/LzmaCompress.c
  third-party/LZMA/SDK/C/LzFind.c
  third-party/LZMA/SDK/C/LzmaEnc.c
