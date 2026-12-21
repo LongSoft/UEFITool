@@ -328,14 +328,21 @@ def bash_word(text):
     return shlex.quote(text)
 
 
+# PowerShell takes the typographic quotes for quotes too, single and double
+POWERSHELL_SINGLE_QUOTES = "'\u2018\u2019\u201a\u201b"
+POWERSHELL_DOUBLE_QUOTES = '"\u201c\u201d\u201e'
+
+
 def powershell_word(text):
-    return "'%s'" % text.replace("'", "''")
+    """text as a single-quoted PowerShell string, where a quote of any kind is doubled"""
+    return "'%s'" % ''.join(c + c if c in POWERSHELL_SINGLE_QUOTES else c for c in text)
 
 
 def double_quoted(text, shell):
     """A value in double quotes, so that it can name variables of the shell, such as a PATH it adds to"""
-    escape = '\\"' if shell == 'bash' else '`"'
-    return '"%s"' % text.replace('"', escape)
+    if shell == 'bash':
+        return '"%s"' % text.replace('"', '\\"')
+    return '"%s"' % ''.join('`' + c if c in POWERSHELL_DOUBLE_QUOTES else c for c in text)
 
 
 def job_files(job, values, env, where='job'):

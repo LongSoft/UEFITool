@@ -126,6 +126,14 @@ class Scripts(unittest.TestCase):
         self.assertEqual(lines[-1], 'if ((Test-Path -LiteralPath variable:\\LASTEXITCODE)) { exit $LASTEXITCODE }')
         self.assertIn("'C:/w/build'", files['job.ps1'])
 
+    def test_powershell_quotes_of_every_kind_are_escaped(self):
+        # PowerShell also takes the typographic quotes for quotes, so they are escaped like the plain ones
+        self.assertEqual(platforms.powershell_word("it\u2019s \u2018a\u201b \u201a'"),
+                         "'it\u2019\u2019s \u2018\u2018a\u201b\u201b \u201a\u201a'''")
+        self.assertEqual(platforms.double_quoted('say \u201chi\u201d \u201e"', 'powershell'),
+                         '"say `\u201chi`\u201d `\u201e`""')
+        self.assertEqual(platforms.double_quoted('say \u201chi\u201d "', 'bash'), '"say \u201chi\u201d \\""')
+
     def test_bash_steps_run_in_their_folder_and_stop_at_the_first_failure(self):
         job = Job('bash', {'GREETING': 'hi'}, [Step('First', 'build', 'pwd; echo "$GREETING $PLACE"; @@stop@@'),
                                                Step('Second', 'build', 'echo second')], 'x')
