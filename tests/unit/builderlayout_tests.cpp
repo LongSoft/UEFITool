@@ -737,7 +737,7 @@ static std::string decisionsOn(const TreeModel & model, const std::vector<BuildL
     for (size_t i = 0; i < log.size(); i++) {
         if (!isDecision(log[i].result) || log[i].index != index)
             continue;
-        text += log[i].text.toLocal8Bit();
+        text += std::string(log[i].text.toLocal8Bit());
         for (size_t k = 0; k < log[i].causes.size(); k++) {
             const UModelIndex & cause = log[i].causes[k];
             text += k == 0 ? ": " : ", ";
