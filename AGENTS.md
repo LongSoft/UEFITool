@@ -64,10 +64,10 @@ The engine is in `common/`. It builds with Qt types (`QByteArray`, `QString`) or
   sizes and checksums of volumes, files and sections with code of its own, so that builder and parser check each
   other. Only the tests use it.
   - It replaces items by others of any size, inserts and removes files and sections, and corrects the fields over
-    them. Packed data with a change in it is packed again into the place it had, or the build fails and says how
-    many bytes it lacks.
+    them. Packed data with a change in it is packed again, and its section gets the size of the new stream; where
+    nothing around it has the room, the build fails and says how many bytes it lacks.
   - `volumelayout.*` and `layout.*` give the files of a volume new places when sizes change, with pad files in
-    the room between them. A volume in a file grows by whole blocks when it lacks room.
+    the room between them. A volume in a file or section grows by whole blocks when it lacks room.
   - `itemplaces.*` tells which items have to stay where they are, and why: the parser's pins, cores, code that
     can't be linked anew, and items whose addresses others keep. `rebaseimage.*` and `newcode.*` link code that
     moved or is new for the place it runs at.
