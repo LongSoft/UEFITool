@@ -136,11 +136,12 @@ private:
         d.insert(d.end(), s, s + n);
         d.push_back('\0');
     }
+    // The size as a 32-bit count, so that compilers see that it can't be more than an object holds
     bool matches(int pos, const UString & s) const
     {
         return pos >= 0
             && s.size() <= size() - pos
-            && memcmp(toLocal8Bit() + pos, s.toLocal8Bit(), (size_t)s.size()) == 0;
+            && memcmp(toLocal8Bit() + pos, s.toLocal8Bit(), (uint32_t)s.size()) == 0;
     }
     int find(const UString & s, int from) const
     {

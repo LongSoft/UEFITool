@@ -85,7 +85,8 @@ public:
 
     bool startsWith(const UByteArray & ba) const
     {
-        return ba.size() <= size() && 0 == memcmp(constData(), ba.constData(), (size_t)ba.size());
+        // The size as a 32-bit count, so that compilers see that it can't be more than an object holds
+        return ba.size() <= size() && 0 == memcmp(constData(), ba.constData(), (uint32_t)ba.size());
     }
     // A negative from counts from the end, as in QByteArray
     int indexOf(const UByteArray & ba, int from = 0) const

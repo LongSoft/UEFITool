@@ -1777,8 +1777,8 @@ TEST_CASE("Items that can't be replaced are named with the reason")
     };
     for (size_t i = 0; i < sizeof(cases) / sizeof(cases[0]); i++) {
         CAPTURE(i);
-        std::vector<ItemReplacement> changes(1, cases[i].first);
-        changes.push_back(cases[i].second);
+        const ItemReplacement both[] = { cases[i].first, cases[i].second };
+        const std::vector<ItemReplacement> changes(std::begin(both), std::end(both));
         FfsBuilder builder(&model);
         UByteArray image = toBytes("old");
         const ReplaceResult result = builder.replace(root, changes, image);
