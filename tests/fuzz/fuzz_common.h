@@ -190,8 +190,8 @@ const UINT32 SPLIT_CODE_INPUT_MAX_SIZE = 0x10000;
 inline UByteArray section(UINT8 type, const UByteArray & body)
 {
     UByteArray s(sizeof(EFI_COMMON_SECTION_HEADER), '\0');
-    put(s, 0, s.size() + body.size(), 3);
-    put(s, 3, type, 1);
+    put(s, 0, s.size() + body.size(), sizeof(EFI_COMMON_SECTION_HEADER::Size));
+    put(s, offsetof(EFI_COMMON_SECTION_HEADER, Type), type, 1);
     return s + body;
 }
 
@@ -238,23 +238,24 @@ inline UByteArray fmpCapsule(const UByteArray & signature)
     UByteArray authentication(sizeof(UEFI_FMP_AUTHENTICATION), '\0');
     put(authentication, 0, 1, countSize);
     put(authentication, countSize, authentication.size() - countSize + signature.size(), 4);
-    put(authentication, countSize + 4, 0x0200, 2); // Revision of the certificate
-    put(authentication, countSize + 6, WIN_CERT_TYPE_EFI_GUID, 2);
-    putBytes(authentication, countSize + 8, pkcs7Type);
+    put(authentication, offsetof(UEFI_FMP_AUTHENTICATION, Revision), 0x0200, 2); // Revision of the certificate
+    put(authentication, offsetof(UEFI_FMP_AUTHENTICATION, CertificateType), WIN_CERT_TYPE_EFI_GUID, 2);
+    putBytes(authentication, offsetof(UEFI_FMP_AUTHENTICATION, CertificateGuid), pkcs7Type);
     const UByteArray image = authentication + signature + pkcs7SignedText();
 
     UByteArray payload(UEFI_FMP_IMAGE_VERSION_2_SIZE, '\0');
     put(payload, 0, UEFI_FMP_IMAGE_VERSION_2, 4);
-    put(payload, 20, 1, 1); // Image index
-    put(payload, 24, image.size(), 4);
+    put(payload, offsetof(UEFI_FMP_IMAGE_HEADER, UpdateImageIndex), 1, 1);
+    put(payload, offsetof(UEFI_FMP_IMAGE_HEADER, UpdateImageSize), image.size(), 4);
     UByteArray list(sizeof(UEFI_FMP_CAPSULE_HEADER) + sizeof(UINT64), '\0');
     put(list, 0, UEFI_FMP_CAPSULE_VERSION, 4);
-    put(list, 6, 1, 2); // One payload
+    put(list, offsetof(UEFI_FMP_CAPSULE_HEADER, PayloadItemCount), 1, 2);
     put(list, sizeof(UEFI_FMP_CAPSULE_HEADER), list.size(), sizeof(UINT64));
     UByteArray header(sizeof(EFI_CAPSULE_HEADER), '\0');
     putBytes(header, 0, EFI_FMP_CAPSULE_GUID);
-    put(header, 16, header.size(), 4);
-    put(header, 24, header.size() + list.size() + payload.size() + image.size(), 4);
+    put(header, offsetof(EFI_CAPSULE_HEADER, HeaderSize), header.size(), 4);
+    put(header, offsetof(EFI_CAPSULE_HEADER, CapsuleImageSize),
+        header.size() + list.size() + payload.size() + image.size(), 4);
     return header + list + payload + image;
 }
 

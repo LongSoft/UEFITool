@@ -794,7 +794,11 @@ static bool writeFile(const std::string & filePath, const std::string & text)
 
 int main(int argc, char* argv[])
 {
-    std::string imagePath, outPath, guidsPath, unpackedPath, modelTestPath;
+    std::string imagePath;
+    std::string outPath;
+    std::string guidsPath;
+    std::string unpackedPath;
+    std::string modelTestPath;
     std::string buildLogPath;
     std::string replaceLogPath;
     std::string replacedItem;

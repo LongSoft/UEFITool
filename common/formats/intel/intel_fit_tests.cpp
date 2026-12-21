@@ -519,7 +519,11 @@ TEST_CASE("The FIT signature alone makes no table")
 {
     std::vector<std::pair<UINT64, UINT8>> entries(2, std::make_pair((UINT64)0, (UINT8)INTEL_FIT_TYPE_EMPTY));
     const std::string table = fitTable(entries);
-    std::string version = table, type = table, size = table, header = table, count = table;
+    std::string version = table;
+    std::string type = table;
+    std::string size = table;
+    std::string header = table;
+    std::string count = table;
     put(version, 12, 0x4C3B, 2);
     version.append(16, '\0');
     type[14] = 0x0D;

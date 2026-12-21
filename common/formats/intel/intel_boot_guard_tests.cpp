@@ -123,11 +123,13 @@ TEST_CASE("The hash in the Key Manifest is checked against the key the Boot Poli
     const std::string policyV2 = bootPolicyV2(TCG_HASH_ALGORITHM_ID_SHA256, std::string(32, '\x5A'));
     const std::string otherV1 = keyManifestV1(keyManifestSignature65537);
     const std::string otherV2 = keyManifestV2();
-    std::string rightV1 = otherV1, rightV2 = otherV2;
+    std::string rightV1 = otherV1;
+    std::string rightV2 = otherV2;
     rightV1.replace(16, hash.size(), hash);
     rightV2.replace(36, hash.size(), hash);
     // A hash algorithm that isn't known, and a hash for something else than the Boot Policy
-    std::string unknown = rightV2, unrelated = rightV2;
+    std::string unknown = rightV2;
+    std::string unrelated = rightV2;
     put(unknown, 32, 0x99, 2);
     put(unrelated, 24, 0x10, 8);
 

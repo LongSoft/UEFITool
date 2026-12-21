@@ -217,8 +217,10 @@ TEST_CASE("A BIOS Guard script stays with its file outside a volume, which the b
     // The data of a padding file is a raw area, in which the normal parse finds no files
     const std::string data = std::string(8, '\x3C') + file + std::string(8, '\x3C');
     const UByteArray image = toBytes(topVolume({ ffsFile(0xFF, EFI_FV_FILETYPE_PAD, data) }));
-    TreeModel normalModel, model;
-    FfsParser normal(&normalModel), parser(&model);
+    TreeModel normalModel;
+    TreeModel model;
+    FfsParser normal(&normalModel);
+    FfsParser parser(&model);
     REQUIRE(normal.parse(image) == U_SUCCESS);
     parser.setBruteForce(true);
     REQUIRE(parser.parse(image) == U_SUCCESS);

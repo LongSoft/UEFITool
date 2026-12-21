@@ -24,23 +24,40 @@
 #include "../../common/crypto/sha2.h"
 #include "../../common/ffsparser.h"
 #include "../../common/formats/amd/amd_efs.h"
+#include "../../common/formats/amd/amd_image.h"
 #include "../../common/formats/amd/amd_psp_directory.h"
 #include "../../common/formats/amd/amd_psp_file.h"
+#include "../../common/formats/controllers/controller_firmware.h"
+#include "../../common/formats/controllers/smsc_firmware.h"
+#include "../../common/formats/controllers/ti_firmware.h"
+#include "../../common/formats/dell/dell_hash_table.h"
+#include "../../common/formats/hp/hp_boot_block.h"
+#include "../../common/formats/hp/hp_controller_firmware.h"
+#include "../../common/formats/intel/intel_acm.h"
 #include "../../common/formats/intel/intel_boot_guard.h"
+#include "../../common/formats/intel/intel_boot_policy.h"
 #include "../../common/formats/intel/intel_bpdt.h"
+#include "../../common/formats/intel/intel_cpd.h"
 #include "../../common/formats/intel/intel_cse_extension.h"
 #include "../../common/formats/intel/intel_fit.h"
 #include "../../common/formats/intel/intel_flash_descriptor.h"
 #include "../../common/formats/intel/intel_fpt.h"
 #include "../../common/formats/intel/intel_ifwi.h"
 #include "../../common/formats/intel/intel_imd.h"
+#include "../../common/formats/intel/intel_key_manifest.h"
+#include "../../common/formats/intel/intel_key_signature.h"
 #include "../../common/formats/intel/intel_me_code.h"
 #include "../../common/formats/intel/intel_me_manifest.h"
+#include "../../common/formats/intel/intel_microcode.h"
+#include "../../common/formats/intel/intel_vbt.h"
 #include "../../common/formats/uefi/uefi_acpi.h"
 #include "../../common/formats/uefi/uefi_file.h"
+#include "../../common/formats/uefi/uefi_nsdb.h"
+#include "../../common/formats/uefi/uefi_option_rom.h"
 #include "../../common/formats/uefi/uefi_pe.h"
 #include "../../common/formats/uefi/uefi_pkcs7.h"
 #include "../../common/formats/uefi/uefi_section.h"
+#include "../../common/formats/uefi/uefi_volume.h"
 #include "../../common/formats/uefi/uefi_vss.h"
 #include "../../common/nvramparser.h"
 #include "../../common/parserinvariants.h"
@@ -54,7 +71,7 @@
 void put(std::string & bytes, const size_t offset, const UINT64 value, const size_t size)
 {
     for (size_t i = 0; i < size; i++)
-        bytes[offset + i] = (char)((value >> (8 * i)) & 0xFF);
+        bytes[offset + i] = (char)(UINT8)(value >> (8 * i));
 }
 
 UByteArray toBytes(const std::string & bytes)
@@ -64,26 +81,30 @@ UByteArray toBytes(const std::string & bytes)
 
 std::string ffsSection(const UINT8 type, const std::string & body)
 {
-    std::string section(4, '\0');
-    put(section, 0, 4 + body.size(), 3);
-    section[3] = (char)type;
+    std::string section(sizeof(EFI_COMMON_SECTION_HEADER), '\0');
+    put(section, offsetof(EFI_COMMON_SECTION_HEADER, Size), section.size() + body.size(),
+        sizeof(EFI_COMMON_SECTION_HEADER::Size));
+    section[offsetof(EFI_COMMON_SECTION_HEADER, Type)] = (char)type;
     return section + body;
 }
 
 std::string ffsFileWithGuid(const std::string & guid, const UINT8 type, const std::string & body,
                             const UINT8 attributes)
 {
-    std::string header(24, '\0');
+    std::string header(sizeof(EFI_FFS_FILE_HEADER), '\0');
     header.replace(0, 16, guid.substr(0, 16));
-    header[18] = (char)type;
-    header[19] = (char)attributes;
-    put(header, 20, 24 + body.size(), 3);
+    header[offsetof(EFI_FFS_FILE_HEADER, Type)] = (char)type;
+    header[offsetof(EFI_FFS_FILE_HEADER, Attributes)] = (char)attributes;
+    put(header, offsetof(EFI_FFS_FILE_HEADER, Size), header.size() + body.size(),
+        sizeof(EFI_FFS_FILE_HEADER::Size));
     UINT8 sum = 0;
     for (size_t i = 0; i < header.size(); i++)
         sum = (UINT8)(sum + (UINT8)header[i]);
-    header[16] = (char)(0x100 - sum);
-    header[17] = (char)0xAA;
-    header[23] = (char)0xF8;
+    header[offsetof(EFI_FFS_FILE_HEADER, IntegrityCheck.Checksum.Header)] = (char)(0x100 - sum);
+    header[offsetof(EFI_FFS_FILE_HEADER, IntegrityCheck.Checksum.File)] = (char)FFS_FIXED_CHECKSUM2;
+    // Erase polarity 1 inverts the bits of the state
+    header[offsetof(EFI_FFS_FILE_HEADER, State)] =
+        (char)~(EFI_FILE_HEADER_CONSTRUCTION | EFI_FILE_HEADER_VALID | EFI_FILE_DATA_VALID);
     return header + body;
 }
 
@@ -92,41 +113,48 @@ std::string ffsFile(const UINT8 guidByte, const UINT8 type, const std::string & 
     return ffsFileWithGuid(std::string(16, (char)guidByte), type, body, attributes);
 }
 
+// The volumes here have a block map of one entry, and the entry of zeros that ends it
+static const size_t VOLUME_HEADER_SIZE = sizeof(EFI_FIRMWARE_VOLUME_HEADER) + 2 * sizeof(EFI_FV_BLOCK_MAP_ENTRY);
+// Their attributes: every defined bit below the alignment, erase polarity 1 among them, and an alignment of 16
+static const UINT32 VOLUME_ATTRIBUTES = 0x0004FEFF;
+
 std::string ffsVolume(const std::vector<std::string> & files, const size_t volumeSize)
 {
     std::string body;
     for (size_t i = 0; i < files.size(); i++)
         body += files[i] + std::string((8 - files[i].size() % 8) % 8, '\xFF');
-    const size_t size = volumeSize ? volumeSize : (0x48 + body.size() + 0x40 + 0xFF) & ~(size_t)0xFF;
+    const size_t size = volumeSize ? volumeSize : (VOLUME_HEADER_SIZE + body.size() + 0x40 + 0xFF) & ~(size_t)0xFF;
 
-    std::string header(0x48, '\0');
+    std::string header(VOLUME_HEADER_SIZE, '\0');
     const UINT8 ffs2Guid[16] = { 0x78, 0xE5, 0x8C, 0x8C, 0x3D, 0x8A, 0x1C, 0x4F,
                                  0x99, 0x35, 0x89, 0x61, 0x85, 0xC3, 0x2D, 0xD3 };
     for (size_t i = 0; i < 16; i++)
-        header[0x10 + i] = (char)ffs2Guid[i];
-    put(header, 0x20, size, 8);
-    header.replace(0x28, 4, "_FVH");
-    put(header, 0x2C, 0x0004FEFF, 4);
-    put(header, 0x30, 0x48, 2);
-    header[0x37] = 2;
-    put(header, 0x38, 1, 4);
-    put(header, 0x3C, size, 4);
+        header[offsetof(EFI_FIRMWARE_VOLUME_HEADER, FileSystemGuid) + i] = (char)ffs2Guid[i];
+    put(header, offsetof(EFI_FIRMWARE_VOLUME_HEADER, FvLength), size, 8);
+    header.replace(offsetof(EFI_FIRMWARE_VOLUME_HEADER, Signature), 4, "_FVH");
+    put(header, offsetof(EFI_FIRMWARE_VOLUME_HEADER, Attributes), VOLUME_ATTRIBUTES, 4);
+    put(header, offsetof(EFI_FIRMWARE_VOLUME_HEADER, HeaderLength), VOLUME_HEADER_SIZE, 2);
+    header[offsetof(EFI_FIRMWARE_VOLUME_HEADER, Revision)] = 2;
+    // One block of the size of the volume
+    const size_t blockMap = sizeof(EFI_FIRMWARE_VOLUME_HEADER);
+    put(header, blockMap + offsetof(EFI_FV_BLOCK_MAP_ENTRY, NumBlocks), 1, 4);
+    put(header, blockMap + offsetof(EFI_FV_BLOCK_MAP_ENTRY, Length), size, 4);
     UINT16 sum = 0;
     for (size_t i = 0; i < header.size(); i += 2)
         sum = (UINT16)(sum + (UINT8)header[i] + ((UINT8)header[i + 1] << 8));
-    put(header, 0x32, (UINT16)(0x10000 - sum), 2);
-    return header + body + std::string(size - 0x48 - body.size(), '\xFF');
+    put(header, offsetof(EFI_FIRMWARE_VOLUME_HEADER, Checksum), (UINT16)(0x10000 - sum), 2);
+    return header + body + std::string(size - VOLUME_HEADER_SIZE - body.size(), '\xFF');
 }
 
 std::string volumeWithDataAt100h(const std::string & guid, const std::string & data)
 {
     std::string volume = ffsVolume(std::vector<std::string>(), 0x2000);
-    volume.replace(0x10, 16, guid);
-    put(volume, 0x32, 0, 2);
+    volume.replace(offsetof(EFI_FIRMWARE_VOLUME_HEADER, FileSystemGuid), 16, guid);
+    put(volume, offsetof(EFI_FIRMWARE_VOLUME_HEADER, Checksum), 0, 2);
     UINT16 sum = 0;
-    for (size_t i = 0; i < 0x48; i += 2)
+    for (size_t i = 0; i < VOLUME_HEADER_SIZE; i += 2)
         sum = (UINT16)(sum + (UINT8)volume[i] + ((UINT8)volume[i + 1] << 8));
-    put(volume, 0x32, (UINT16)(0x10000 - sum), 2);
+    put(volume, offsetof(EFI_FIRMWARE_VOLUME_HEADER, Checksum), (UINT16)(0x10000 - sum), 2);
     volume.replace(0x100, data.size(), data);
     return volume;
 }
@@ -138,20 +166,21 @@ std::string nvramVolume(const std::string & store)
 
 void stateErasePolarity0(std::string & volume)
 {
-    put(volume, 0x2C, 0, 4);
-    put(volume, 0x32, 0, 2);
+    put(volume, offsetof(EFI_FIRMWARE_VOLUME_HEADER, Attributes), 0, 4);
+    put(volume, offsetof(EFI_FIRMWARE_VOLUME_HEADER, Checksum), 0, 2);
     UINT16 sum = 0;
-    for (size_t i = 0; i < 0x48; i += 2)
+    for (size_t i = 0; i < VOLUME_HEADER_SIZE; i += 2)
         sum = (UINT16)(sum + (UINT8)volume[i] + ((UINT8)volume[i + 1] << 8));
-    put(volume, 0x32, (UINT16)(0x10000 - sum), 2);
+    put(volume, offsetof(EFI_FIRMWARE_VOLUME_HEADER, Checksum), (UINT16)(0x10000 - sum), 2);
 }
 
 std::string vss2Variable(const std::string & name, const std::string & data)
 {
     std::string variable("\xAA\x55\x3F\0\7\0\0\0", 8);
-    variable += std::string(28, '\0') + std::string(8, '\0') + std::string(16, '\x21');
-    put(variable, 36, 2 * name.size() + 2, 4);
-    put(variable, 40, data.size(), 4);
+    variable.resize(offsetof(VSS_AUTH_VARIABLE_HEADER, VendorGuid), '\0');
+    variable += std::string(16, '\x21');
+    put(variable, offsetof(VSS_AUTH_VARIABLE_HEADER, NameSize), 2 * name.size() + 2, 4);
+    put(variable, offsetof(VSS_AUTH_VARIABLE_HEADER, DataSize), data.size(), 4);
     for (size_t i = 0; i < name.size(); i++)
         variable += std::string(1, name[i]) + '\0';
     return variable + std::string(2, '\0') + data;
@@ -162,36 +191,45 @@ UINT32 topAddress(const size_t size, const size_t offset)
     return (UINT32)(0x100000000ULL - size + offset);
 }
 
+// A FIT entry's size takes the low 3 bytes of its field, and the entries here are of version 1.0, as most are
+static const size_t FIT_ENTRY_SIZE_BYTES = 3;
+static const UINT16 FIT_ENTRY_VERSION = 0x0100;
+
 std::string fitTable(const std::vector<std::pair<UINT64, UINT8>> & entries, const UINT32 size)
 {
     std::string fit(16 * (entries.size() + 1), '\0');
     fit.replace(0, 8, "_FIT_   ");
-    put(fit, 8, entries.size() + 1, 3);
-    put(fit, 12, 0x0100, 2);
+    put(fit, offsetof(INTEL_FIT_ENTRY, Size), entries.size() + 1, FIT_ENTRY_SIZE_BYTES);
+    put(fit, offsetof(INTEL_FIT_ENTRY, Version), INTEL_FIT_HEADER_VERSION, 2);
     for (size_t i = 0; i < entries.size(); i++) {
         put(fit, 16 * (i + 1), entries[i].first, 8);
-        put(fit, 16 * (i + 1) + 8, size, 3);
-        put(fit, 16 * (i + 1) + 12, 0x0100, 2);
-        fit[16 * (i + 1) + 14] = (char)entries[i].second;
+        put(fit, 16 * (i + 1) + offsetof(INTEL_FIT_ENTRY, Size), size, FIT_ENTRY_SIZE_BYTES);
+        put(fit, 16 * (i + 1) + offsetof(INTEL_FIT_ENTRY, Version), FIT_ENTRY_VERSION, 2);
+        fit[16 * (i + 1) + offsetof(INTEL_FIT_ENTRY, Type)] = (char)entries[i].second;
     }
     return fit;
 }
 
+// The pad file that fills a volume up to its volume top file has a GUID of FFh bytes
+static const UINT8 PAD_FILE_GUID_BYTE = 0xFF;
+
 std::string topVolume(const std::vector<std::string> & files, const UINT32 fitAddress, const size_t size)
 {
-    std::string vtfBody(0xE8, '\0');
+    // The volume top file takes the last 100h bytes of the volume
+    std::string vtfBody(0x100 - sizeof(EFI_FFS_FILE_HEADER), '\0');
     put(vtfBody, vtfBody.size() - INTEL_FIT_POINTER_OFFSET, fitAddress, 4);
     const UINT8 vtfGuid[16] = { 0x2E, 0x06, 0xA0, 0x1B, 0x79, 0xC7, 0x82, 0x45,
                                 0x85, 0x66, 0x33, 0x6A, 0xE8, 0xF7, 0x8F, 0x09 };
     const std::string vtf = ffsFileWithGuid(std::string(reinterpret_cast<const char*>(vtfGuid), 16),
                                             EFI_FV_FILETYPE_SECURITY_CORE, vtfBody);
     std::vector<std::string> all;
-    size_t used = 0x48;
+    size_t used = VOLUME_HEADER_SIZE;
     for (size_t i = 0; i < files.size(); i++) {
         all.push_back(files[i]);
-        used += (files[i].size() + 7) & ~(size_t)7;
+        used += ALIGN8(files[i].size());
     }
-    all.push_back(ffsFile(0xFF, EFI_FV_FILETYPE_PAD, std::string(size - used - 0x18 - vtf.size(), '\xFF')));
+    const std::string padding(size - used - sizeof(EFI_FFS_FILE_HEADER) - vtf.size(), '\xFF');
+    all.push_back(ffsFile(PAD_FILE_GUID_BYTE, EFI_FV_FILETYPE_PAD, padding));
     all.push_back(vtf);
     return ffsVolume(all, size);
 }
@@ -205,36 +243,53 @@ std::vector<UINT16> region(const UINT16 number, const UINT16 first, const UINT16
     return entry;
 }
 
+// The descriptors here put their component section at 30h, their region section at 40h and their master section
+// at 80h
+static const UINT32 DESCRIPTOR_COMPONENT_SECTION = 0x30;
+static const UINT32 DESCRIPTOR_REGION_SECTION = 0x40;
+static const UINT32 DESCRIPTOR_MASTER_SECTION = 0x80;
+// Flash parameters with a read clock frequency other than 0, which marks a descriptor of version 2
+static const UINT32 DESCRIPTOR_V2_FLASH_PARAMETERS = 0x00020000;
+// A base above the limit, which is 0, leaves a region unused
+static const UINT16 DESCRIPTOR_UNUSED_REGION_BASE = 0x7FFF;
+// In version 2, the bits of each master let it read regions 0 to 7 and write none
+static const UINT32 DESCRIPTOR_MASTER_ACCESS = 0xFFFF;
+
 std::string intelDescriptor(const std::vector<std::vector<UINT16>> & regions)
 {
     std::string descriptor(0x1000, '\xFF');
     put(descriptor, 0x10, FLASH_DESCRIPTOR_SIGNATURE, 4);
-    // The component section at 30h, the region section at 40h and the master section at 80h
-    put(descriptor, 0x14, 0x00040003, 4);
-    put(descriptor, 0x18, 0x80 >> 4, 4);
-    put(descriptor, 0x1C, 0, 4);
-    put(descriptor, 0x30, 0x00020000, 4);
+    // The map follows the header, and keeps bits 11:4 of the offsets of the sections
+    const size_t map = sizeof(FLASH_DESCRIPTOR_HEADER);
+    put(descriptor, map + offsetof(FLASH_DESCRIPTOR_MAP, ComponentBase),
+        (DESCRIPTOR_COMPONENT_SECTION >> 4) | ((DESCRIPTOR_REGION_SECTION >> 4) << 16), 4);
+    put(descriptor, map + offsetof(FLASH_DESCRIPTOR_MAP, MasterBase), DESCRIPTOR_MASTER_SECTION >> 4, 4);
+    put(descriptor, map + offsetof(FLASH_DESCRIPTOR_MAP, ProcStrapsBase), 0, 4);
+    put(descriptor, DESCRIPTOR_COMPONENT_SECTION, DESCRIPTOR_V2_FLASH_PARAMETERS, 4);
     for (size_t k = 0; k < 16; k++) {
-        put(descriptor, 0x40 + 4 * k, 0x7FFF, 2);
-        put(descriptor, 0x42 + 4 * k, 0, 2);
+        put(descriptor, DESCRIPTOR_REGION_SECTION + 4 * k, DESCRIPTOR_UNUSED_REGION_BASE, 2);
+        put(descriptor, DESCRIPTOR_REGION_SECTION + 4 * k + 2, 0, 2);
     }
     for (size_t i = 0; i < regions.size(); i++) {
-        put(descriptor, 0x40 + 4 * regions[i][0], regions[i][1], 2);
-        put(descriptor, 0x42 + 4 * regions[i][0], regions[i][2], 2);
+        put(descriptor, DESCRIPTOR_REGION_SECTION + 4 * regions[i][0], regions[i][1], 2);
+        put(descriptor, DESCRIPTOR_REGION_SECTION + 4 * regions[i][0] + 2, regions[i][2], 2);
     }
     for (size_t k = 0; k < 4; k++)
-        put(descriptor, 0x80 + 4 * k, 0xFFFF, 4);
+        put(descriptor, DESCRIPTOR_MASTER_SECTION + 4 * k, DESCRIPTOR_MASTER_ACCESS, 4);
     return descriptor;
 }
+
+// The BIOS region of the image below takes its 4 KB blocks 2 to this one
+static const UINT16 INTEL_IMAGE_BIOS_LAST_BLOCK = 3;
 
 std::string intelImage(const bool reserved)
 {
     std::vector<std::vector<UINT16>> regions;
-    regions.push_back(region(0, 0, 0));
-    regions.push_back(region(2, 1, 1));
-    regions.push_back(region(1, 2, 3));
+    regions.push_back(region(Subtypes::DescriptorRegion, 0, 0));
+    regions.push_back(region(Subtypes::MeRegion, 1, 1));
+    regions.push_back(region(Subtypes::BiosRegion, 2, INTEL_IMAGE_BIOS_LAST_BLOCK));
     if (reserved)
-        regions.push_back(region(13, 4, 4));
+        regions.push_back(region(Subtypes::Reserved1Region, 4, 4));
     std::string image = intelDescriptor(regions);
     image += std::string(0x1000, '\x5A');
     image += ffsVolume(std::vector<std::string>(), 0x2000);
@@ -312,7 +367,8 @@ std::string pe32Section(const UINT32 imageBase, const UINT16 characteristics, co
 
 std::string peWithSection()
 {
-    std::string pe = pe32Section(0, 0x0102, 0x10).substr(4);
+    std::string pe =
+        pe32Section(0, EFI_IMAGE_FILE_EXECUTABLE_IMAGE | EFI_IMAGE_FILE_32BIT_MACHINE, 0x10).substr(4);
     const size_t fileHeader = 0x44;
     const size_t sectionTable = fileHeader + sizeof(EFI_IMAGE_FILE_HEADER) + sizeof(EFI_IMAGE_OPTIONAL_HEADER32);
     std::string section(sizeof(EFI_IMAGE_SECTION_HEADER), '\0');
@@ -336,20 +392,24 @@ std::string teSection(const UINT64 imageBase, const UINT16 strippedSize, const U
     return ffsSection(EFI_SECTION_TE, te + std::string(16, '\xC3'));
 }
 
+// The data of the GUIDed sections here follows their headers
+static const size_t GUIDED_SECTION_DATA_OFFSET =
+    sizeof(EFI_COMMON_SECTION_HEADER) + sizeof(EFI_GUID_DEFINED_SECTION);
+
 std::string lzmaSection(const std::string & compressed)
 {
-    std::string header(20, '\0');
+    std::string header(sizeof(EFI_GUID_DEFINED_SECTION), '\0');
     header.replace(0, 16, std::string(EFI_GUIDED_SECTION_LZMA.constData(), 16));
-    put(header, 16, 0x18, 2);
-    put(header, 18, EFI_GUIDED_SECTION_PROCESSING_REQUIRED, 2);
+    put(header, offsetof(EFI_GUID_DEFINED_SECTION, DataOffset), GUIDED_SECTION_DATA_OFFSET, 2);
+    put(header, offsetof(EFI_GUID_DEFINED_SECTION, Attributes), EFI_GUIDED_SECTION_PROCESSING_REQUIRED, 2);
     return ffsSection(EFI_SECTION_GUID_DEFINED, header + compressed);
 }
 
 std::string compressedSection(const UByteArray & stream, const UINT32 unpackedSize)
 {
-    std::string header(5, '\0');
-    put(header, 0, unpackedSize, 4);
-    put(header, 4, EFI_STANDARD_COMPRESSION, 1);
+    std::string header(sizeof(EFI_COMPRESSION_SECTION), '\0');
+    put(header, offsetof(EFI_COMPRESSION_SECTION, UncompressedLength), unpackedSize, 4);
+    put(header, offsetof(EFI_COMPRESSION_SECTION, CompressionType), EFI_STANDARD_COMPRESSION, 1);
     return ffsSection(EFI_SECTION_COMPRESSION, header + std::string(stream.constData(), (size_t)stream.size()));
 }
 
@@ -364,33 +424,41 @@ std::string compressedFixedFile()
     return std::string(bytes, sizeof(bytes) - 1);
 }
 
+// Both sums of Fletcher-32 start at FFFFh, and fold their carries back in at least every 359 words, before
+// they can overflow 32 bits
+static const UINT32 FLETCHER32_START = 0xFFFF;
+static const size_t FLETCHER32_BLOCK_WORDS = 359;
+
 UINT32 fletcher32(const std::string & bytes)
 {
-    UINT32 c0 = 0xFFFF, c1 = 0xFFFF;
+    UINT32 c0 = FLETCHER32_START;
+    UINT32 c1 = FLETCHER32_START;
     const size_t words = bytes.size() / 2;
-    for (size_t start = 0; start < words; start += 359) {
-        for (size_t w = start; w < words && w < start + 359; w++) {
+    for (size_t start = 0; start < words; start += FLETCHER32_BLOCK_WORDS) {
+        for (size_t w = start; w < words && w < start + FLETCHER32_BLOCK_WORDS; w++) {
             c0 += (UINT8)bytes[2 * w] | ((UINT32)(UINT8)bytes[2 * w + 1] << 8);
             c1 += c0;
         }
-        c0 = (c0 & 0xFFFF) + (c0 >> 16);
-        c1 = (c1 & 0xFFFF) + (c1 >> 16);
+        c0 = (UINT16)c0 + (c0 >> 16);
+        c1 = (UINT16)c1 + (c1 >> 16);
     }
-    c0 = (c0 & 0xFFFF) + (c0 >> 16);
-    c1 = (c1 & 0xFFFF) + (c1 >> 16);
+    c0 = (UINT16)c0 + (c0 >> 16);
+    c1 = (UINT16)c1 + (c1 >> 16);
     return (c1 << 16) | c0;
 }
 
 std::string amdDirectory(const UINT32 cookie, const std::vector<std::string> & entries,
                          const UINT32 additionalInfo)
 {
-    std::string table(16, '\0');
-    put(table, 0, cookie, 4);
-    put(table, 8, entries.size(), 4);
-    put(table, 12, additionalInfo, 4);
+    std::string table(sizeof(AMD_PSPBIOS_COMMON_HEADER), '\0');
+    put(table, offsetof(AMD_PSPBIOS_COMMON_HEADER, Cookie), cookie, 4);
+    put(table, offsetof(AMD_PSPBIOS_COMMON_HEADER, NumEntries), entries.size(), 4);
+    put(table, offsetof(AMD_PSPBIOS_COMMON_HEADER, AdditionalInfo), additionalInfo, 4);
     for (size_t i = 0; i < entries.size(); i++)
         table += entries[i];
-    put(table, 4, fletcher32(table.substr(8)), 4);
+    // The checksum covers all behind it
+    const size_t checked = offsetof(AMD_PSPBIOS_COMMON_HEADER, NumEntries);
+    put(table, offsetof(AMD_PSPBIOS_COMMON_HEADER, Checksum), fletcher32(table.substr(checked)), 4);
     return table;
 }
 
@@ -407,22 +475,26 @@ std::string hpBootBlock(const std::string & marker, const std::string & content,
 {
     std::string block = marker;
     block.resize(0x10, '\x05');
-    put(block, 0x0C, size, 4);
+    put(block, offsetof(HP_BOOT_BLOCK_HEADER, Size), size, 4);
     block += std::string(0x100, '\x5A') + content;
     block.resize(size, '\xFF');
     return block;
 }
 
+// The Dell hash tables here are of version 13, and keep their page ECC table at 5D0h
+static const UINT32 DELL_HASH_TABLE_VERSION = 13;
+static const UINT32 DELL_HASH_TABLE_ECC_OFFSET = 0x5D0;
+
 std::string dellHashTable(const std::string & records)
 {
     std::string table("ECCMBIST", 8);
-    table += std::string(0x18, '\0');
-    put(table, 0x08, 13, 4);
-    put(table, 0x0C, 0x1000, 4);
-    put(table, 0x10, 0x20, 4);
-    put(table, 0x14, 0x5D0, 4);
+    table.resize(DELL_HASH_TABLE_HEADER_SIZE, '\0');
+    put(table, offsetof(DELL_HASH_TABLE_HEADER, Version), DELL_HASH_TABLE_VERSION, 4);
+    put(table, offsetof(DELL_HASH_TABLE_HEADER, Size), DELL_PAGE_SIZE, 4);
+    put(table, offsetof(DELL_HASH_TABLE_HEADER, HeaderSize), DELL_HASH_TABLE_HEADER_SIZE, 4);
+    put(table, offsetof(DELL_HASH_TABLE_HEADER, EccOffset), DELL_HASH_TABLE_ECC_OFFSET, 4);
     table += records;
-    return std::string(0x40, '\xA5') + table + std::string(0x1000 - table.size(), '\0');
+    return std::string(DELL_SIGNATURE_SIZE, '\xA5') + table + std::string(DELL_PAGE_SIZE - table.size(), '\0');
 }
 
 std::string dellVolume(const std::vector<std::pair<UINT32, std::string>> & blocks)
@@ -435,15 +507,19 @@ std::string dellVolume(const std::vector<std::pair<UINT32, std::string>> & block
 
 std::string optionRom(const UINT8 baseClass)
 {
+    // A PCI data structure of 18h bytes for an image of two blocks, the last one
+    static const char pcir[] = "PCIR\x86\x80\x02\x01\0\0\x18\0\0\0\0\0\x02\0\0\0\0\x80\0\0";
+    const size_t pcirOffset = 0x40;
     std::string rom(0x400, '\x11');
-    rom.replace(0, 3, "\x55\xAA\x02");
-    put(rom, 0x18, 0x40, 2);
-    rom.replace(0x40, 24, std::string("PCIR\x86\x80\x02\x01\0\0\x18\0\0\0\0\0\x02\0\0\0\0\x80\0\0", 24));
-    rom[0x4F] = (char)baseClass;
+    put(rom, 0, PCI_EXPANSION_ROM_SIGNATURE, 2);
+    rom[2] = (char)(rom.size() / PCI_EXPANSION_ROM_BLOCK_SIZE);
+    put(rom, PCI_EXPANSION_ROM_PCIR_OFFSET, pcirOffset, 2);
+    rom.replace(pcirOffset, sizeof(pcir) - 1, std::string(pcir, sizeof(pcir) - 1));
+    rom[pcirOffset + offsetof(PCI_DATA_STRUCTURE, BaseClass)] = (char)baseClass;
     UINT8 sum = 0;
     for (size_t i = 0; i < rom.size(); i++)
         sum = (UINT8)(sum + (UINT8)rom[i]);
-    rom[0x3FF] = (char)(rom[0x3FF] - sum);
+    rom[rom.size() - 1] = (char)(rom[rom.size() - 1] - sum);
     return rom;
 }
 
@@ -457,44 +533,49 @@ void putChecksum8(std::string & data, const size_t offset)
 
 std::string videoBiosTable()
 {
-    std::string data = std::string("BIOS_DATA_BLOCK \x8E\0\x16\0\0\0\xFE\x40\0", 25)
+    // The header of the data, then the first of its blocks: its ID and size
+    static const char start[] = "BIOS_DATA_BLOCK \x8E\0\x16\0\0\0\xFE\x40\0";
+    std::string data = std::string(start, sizeof(start) - 1)
         + "1654Intel PCI Accelerated SVGA BIOS\r\nBuild Number: 1654 PC 14.34  06/12/2008\r\n";
     data.resize(0x100, '\0');
-    put(data, 0x14, data.size(), 2);
+    put(data, offsetof(VIDEO_BIOS_TABLE_DATA, Size), data.size(), 2);
     std::string table("$VBT CANTIGA        \x64\0\x30\0\0\0\0\0\x30\0\0\0", 32);
-    table.resize(0x30, '\0');
+    table.resize(sizeof(VIDEO_BIOS_TABLE_HEADER), '\0');
     table += data;
-    put(table, 0x18, table.size(), 2);
-    putChecksum8(table, 0x1A);
+    put(table, offsetof(VIDEO_BIOS_TABLE_HEADER, TableSize), table.size(), 2);
+    putChecksum8(table, offsetof(VIDEO_BIOS_TABLE_HEADER, Checksum));
     return table;
 }
 
 std::string jpegPicture()
 {
-    return std::string("\xFF\xD8\xFF\xE0\x00\x10JFIF\0\x01\x01\0\0\x01\0\x01\0\0", 20)
-        + std::string("\xFF\xC0\x00\x0B\x08\x00\xC8\x01\x2C\x01\x01\x11\0", 13)
-        + std::string("\xFF\xDA\x00\x08\x01\x01\0\0\x3F\0", 10)
-        + std::string("code\xFF\0code\xFF\xD0"
-                      "code\xFF\xD9",
-                      18);
+    // The start of the image and a JFIF header, the frame header, the scan header, and the scan, with a stuffed
+    // FFh byte and a restart marker in it, up to the end of the image
+    static const char bytes[] = "\xFF\xD8\xFF\xE0\x00\x10JFIF\0\x01\x01\0\0\x01\0\x01\0\0"
+                                "\xFF\xC0\x00\x0B\x08\x00\xC8\x01\x2C\x01\x01\x11\0"
+                                "\xFF\xDA\x00\x08\x01\x01\0\0\x3F\0"
+                                "code\xFF\0code\xFF\xD0"
+                                "code\xFF\xD9";
+    return std::string(bytes, sizeof(bytes) - 1);
 }
 
 std::string nsdbRecord(const UINT64 skuId, const UINT16 defaultId, const std::string & data)
 {
-    std::string record(0x18, '\0');
-    put(record, 0, record.size() + data.size(), 4);
-    put(record, 4, 0x14, 1);
-    put(record, 8, skuId, 8);
-    put(record, 16, defaultId, 2);
+    std::string record(sizeof(NSDB_RECORD_HEADER), '\0');
+    put(record, offsetof(NSDB_RECORD_HEADER, DataSize), record.size() + data.size(), 4);
+    put(record, offsetof(NSDB_RECORD_HEADER, HeaderSize), NSDB_RECORD_HEADER_SIZE, 1);
+    put(record, offsetof(NSDB_RECORD_HEADER, SkuId), skuId, 8);
+    put(record, offsetof(NSDB_RECORD_HEADER, DefaultId), defaultId, 2);
     record += data;
     return record + std::string((8 - record.size() % 8) % 8, '\0');
 }
 
 std::string nsdbStore(const std::string & records)
 {
-    std::string header("NSDB" + std::string(12, '\0'));
-    put(header, 4, header.size() + records.size(), 4);
-    put(header, 8, header.size() + records.size(), 4);
+    std::string header("NSDB");
+    header.resize(sizeof(NSDB_STORE_HEADER), '\0');
+    put(header, offsetof(NSDB_STORE_HEADER, Length), header.size() + records.size(), 4);
+    put(header, offsetof(NSDB_STORE_HEADER, MaxLength), header.size() + records.size(), 4);
     return header + records;
 }
 
@@ -504,25 +585,31 @@ std::string nsdbSettings(const std::string & name)
     for (size_t i = 0; i < name.size(); i++)
         wideName += std::string(1, name[i]) + std::string(1, '\0');
     wideName += std::string(2, '\0');
-    std::string variable(0x20, '\0');
-    put(variable, 0, NVRAM_VSS_VARIABLE_START_ID, 2);
-    put(variable, 2, 0x3F, 1);
-    put(variable, 4, 7, 4);
-    put(variable, 8, wideName.size(), 4);
-    put(variable, 12, 5, 4);
-    variable.replace(16, 16, std::string(16, 'V'));
-    variable += wideName + "12345";
+    const std::string data = "12345";
+    std::string variable(sizeof(VSS_VARIABLE_HEADER), '\0');
+    put(variable, offsetof(VSS_VARIABLE_HEADER, StartId), NVRAM_VSS_VARIABLE_START_ID, 2);
+    put(variable, offsetof(VSS_VARIABLE_HEADER, State), NVRAM_VSS_VARIABLE_ADDED, 1);
+    const UINT32 attributes = NVRAM_VSS_VARIABLE_NON_VOLATILE
+        | NVRAM_VSS_VARIABLE_BOOTSERVICE_ACCESS
+        | NVRAM_VSS_VARIABLE_RUNTIME_ACCESS;
+    put(variable, offsetof(VSS_VARIABLE_HEADER, Attributes), attributes, 4);
+    put(variable, offsetof(VSS_VARIABLE_HEADER, NameSize), wideName.size(), 4);
+    put(variable, offsetof(VSS_VARIABLE_HEADER, DataSize), data.size(), 4);
+    variable.replace(offsetof(VSS_VARIABLE_HEADER, VendorGuid), 16, std::string(16, 'V'));
+    variable += wideName + data;
     variable += std::string((4 - variable.size() % 4) % 4, '\0');
-    std::string store(std::string(NVRAM_FDC_STORE_GUID.constData(), 16) + std::string(12, '\0') + variable);
-    put(store, 16, store.size(), 4);
-    store[20] = (char)NVRAM_VSS_VARIABLE_STORE_FORMATTED;
-    store[21] = (char)NVRAM_VSS_VARIABLE_STORE_HEALTHY;
+    std::string store(NVRAM_FDC_STORE_GUID.constData(), 16);
+    store.resize(sizeof(VSS2_VARIABLE_STORE_HEADER), '\0');
+    store += variable;
+    put(store, offsetof(VSS2_VARIABLE_STORE_HEADER, Size), store.size(), 4);
+    store[offsetof(VSS2_VARIABLE_STORE_HEADER, Format)] = (char)NVRAM_VSS_VARIABLE_STORE_FORMATTED;
+    store[offsetof(VSS2_VARIABLE_STORE_HEADER, State)] = (char)NVRAM_VSS_VARIABLE_STORE_HEALTHY;
     return store;
 }
 
 UByteArray nsdbImage(const std::string & body)
 {
-    return toBytes(ffsVolume(std::vector<std::string>(1, ffsFile(0x51, EFI_FV_FILETYPE_RAW, body))));
+    return toBytes(ffsVolume(std::vector<std::string>(1, ffsFile('Q', EFI_FV_FILETYPE_RAW, body))));
 }
 
 size_t pinCount(const TreeModel & model, const UModelIndex & index, const UINT8 reason, const UINT8 detail)
@@ -536,35 +623,41 @@ size_t pinCount(const TreeModel & model, const UModelIndex & index, const UINT8 
     return count;
 }
 
+// The AMD images here keep their PSP directory and their BIOS directory in the 4 KB blocks behind the embedded
+// firmware structure
+static const UINT32 PSP_DIRECTORY_OFFSET = 0x21000;
+static const UINT32 BIOS_DIRECTORY_OFFSET = 0x22000;
+
 void placeAmdDirectories(std::string & image, const std::vector<std::string> & biosEntries,
                          const UINT32 biosDirectoryInfo)
 {
     const UINT32 imageAddress = 0xFFFC0000;
     const std::string pspDirectory = amdDirectory(AMD_PSP_DIRECTORY_HEADER_SIGNATURE, std::vector<std::string>());
     const std::string biosDirectory = amdDirectory(AMD_BIOS_HEADER_SIGNATURE, biosEntries, biosDirectoryInfo);
-    image.replace(0x21000, pspDirectory.size(), pspDirectory);
-    image.replace(0x22000, biosDirectory.size(), biosDirectory);
+    image.replace(PSP_DIRECTORY_OFFSET, pspDirectory.size(), pspDirectory);
+    image.replace(BIOS_DIRECTORY_OFFSET, biosDirectory.size(), biosDirectory);
     const UINT32 efs = AMD_EMBEDDED_FIRMWARE_OFFSET;
     put(image, efs, AMD_EMBEDDED_FIRMWARE_SIGNATURE, 4);
-    put(image, efs + offsetof(AMD_EMBEDDED_FIRMWARE, PSP_Directory), imageAddress + 0x21000, 4);
-    put(image, efs + offsetof(AMD_EMBEDDED_FIRMWARE, BIOS1_Entry), imageAddress + 0x22000, 4);
+    put(image, efs + offsetof(AMD_EMBEDDED_FIRMWARE, PSP_Directory), imageAddress + PSP_DIRECTORY_OFFSET, 4);
+    put(image, efs + offsetof(AMD_EMBEDDED_FIRMWARE, BIOS1_Entry), imageAddress + BIOS_DIRECTORY_OFFSET, 4);
 }
 
 std::string bootPartition(const std::vector<std::string> & names)
 {
     std::string file(0x1000, '\xFF');
-    file.replace(0, 0x14 + 24 * names.size(), std::string(0x14 + 24 * names.size(), '\0'));
+    const size_t tableSize = sizeof(CPD_REV2_HEADER) + sizeof(CPD_ENTRY) * names.size();
+    file.replace(0, tableSize, std::string(tableSize, '\0'));
     file.replace(0x00, 4, "$CPD");
-    put(file, 0x04, names.size(), 4);
-    put(file, 0x08, 2, 1);
-    put(file, 0x09, 1, 1);
-    put(file, 0x0A, 0x14, 1);
-    file.replace(0x0C, 4, "IBBP");
+    put(file, offsetof(CPD_REV2_HEADER, NumEntries), names.size(), 4);
+    put(file, offsetof(CPD_REV2_HEADER, HeaderVersion), CPD_HEADER_VERSION_2, 1);
+    put(file, offsetof(CPD_REV2_HEADER, EntryVersion), 1, 1);
+    put(file, offsetof(CPD_REV2_HEADER, HeaderLength), sizeof(CPD_REV2_HEADER), 1);
+    file.replace(offsetof(CPD_REV2_HEADER, ShortName), 4, "IBBP");
     for (size_t i = 0; i < names.size(); i++) {
-        const size_t entry = 0x14 + 24 * i;
+        const size_t entry = sizeof(CPD_REV2_HEADER) + sizeof(CPD_ENTRY) * i;
         file.replace(entry, names[i].size(), names[i]);
-        put(file, entry + 12, 0x1000 + 0x4000 * i, 4);
-        put(file, entry + 16, 0x4000, 4);
+        put(file, entry + offsetof(CPD_ENTRY, Offset), 0x1000 + 0x4000 * i, 4);
+        put(file, entry + offsetof(CPD_ENTRY, Length), 0x4000, 4);
         file += topVolume(std::vector<std::string>(), 0, 0x4000);
     }
     return file;
@@ -573,13 +666,14 @@ std::string bootPartition(const std::vector<std::string> & names)
 std::string splitBootPartition(const std::string & data, const UINT32 flags)
 {
     std::string partition(0x1000, '\xFF');
-    partition.replace(0, 0x24, std::string(0x24, '\0'));
-    put(partition, 0x00, BPDT_GREEN_SIGNATURE, 4);
-    put(partition, 0x04, 1, 2);
-    put(partition, 0x06, BPDT_HEADER_VERSION_1, 1);
-    put(partition, 0x18, BPDT_ENTRY_TYPE_OBBP | flags << 16, 4);
-    put(partition, 0x1C, 0x1000, 4);
-    put(partition, 0x20, data.size(), 4);
+    const size_t entry = sizeof(BPDT_HEADER);
+    partition.replace(0, entry + sizeof(BPDT_ENTRY), std::string(entry + sizeof(BPDT_ENTRY), '\0'));
+    put(partition, offsetof(BPDT_HEADER, Signature), BPDT_GREEN_SIGNATURE, 4);
+    put(partition, offsetof(BPDT_HEADER, NumEntries), 1, 2);
+    put(partition, offsetof(BPDT_HEADER, HeaderVersion), BPDT_HEADER_VERSION_1, 1);
+    put(partition, entry + offsetof(BPDT_ENTRY, Type), BPDT_ENTRY_TYPE_OBBP | flags << 16, 4);
+    put(partition, entry + offsetof(BPDT_ENTRY, Offset), 0x1000, 4);
+    put(partition, entry + offsetof(BPDT_ENTRY, Size), data.size(), 4);
     return partition + data;
 }
 
@@ -598,17 +692,22 @@ std::string hpLayoutFile(const std::string & entries, const char* signature)
     return ffsFileWithGuid(std::string(guid, 16), EFI_FV_FILETYPE_RAW, std::string(signature, 16) + entries);
 }
 
+// HP keeps a copy of both AMD directories in the 8 KB at 24000h, which its layout file in a volume at 30000h lists
+static const UINT32 HP_PSP_DIRECTORY_COPY = 0x24000;
+static const UINT32 HP_BIOS_DIRECTORY_COPY = 0x25000;
+static const UINT32 HP_LAYOUT_VOLUME_OFFSET = 0x30000;
+
 std::string amdImageWithHpCopy(const UINT32 copySize)
 {
     std::string bytes(0x40000, '\xFF');
     placeAmdDirectories(bytes, std::vector<std::string>());
-    bytes.replace(0x24000, 0x1000, bytes.substr(0x21000, 0x1000));
-    bytes.replace(0x25000, 0x1000, bytes.substr(0x22000, 0x1000));
+    bytes.replace(HP_PSP_DIRECTORY_COPY, 0x1000, bytes.substr(PSP_DIRECTORY_OFFSET, 0x1000));
+    bytes.replace(HP_BIOS_DIRECTORY_COPY, 0x1000, bytes.substr(BIOS_DIRECTORY_OFFSET, 0x1000));
     const std::string entries = hpLayoutEntry(0x05, 0xFFFE1000, 0x2000)
         + hpLayoutEntry(0x12, 0xFFFE4000, copySize)
         + std::string(16, '\0');
     const std::string volume = ffsVolume(std::vector<std::string>(1, hpLayoutFile(entries)));
-    bytes.replace(0x30000, volume.size(), volume);
+    bytes.replace(HP_LAYOUT_VOLUME_OFFSET, volume.size(), volume);
     return bytes;
 }
 
@@ -628,22 +727,39 @@ const char* hpControllerSignature =
     "46983CF7A9BCFA6773783DCF5CC66C873B878D2AD5BC8D66CD44F7D4CBF40D160C45B5CF0211497BE04D4AB51C87233D"
     "836F39542B7F8AD7218437346BDB52A1";
 
+// A type of HP's signed blocks: a 2048-bit key at 8, its signature at 208h, the load table at 308h and the code
+// at 330h
+static const UINT32 HP_BLOCK_TYPE = 0x01F14444;
+static const size_t HP_BLOCK_SIGNATURE_OFFSET = 0x208;
+static const size_t HP_BLOCK_TABLE_OFFSET = 0x308;
+static const size_t HP_BLOCK_CODE_OFFSET = 0x330;
+// The version, load address and entry point of the block here, which the parser only shows, and the size of
+// its small block
+static const UINT32 HP_BLOCK_TABLE_VERSION = 0x00041329;
+static const UINT32 HP_BLOCK_LOAD_ADDRESS = 0x10040000;
+static const UINT32 HP_BLOCK_ENTRY_POINT = 0x10040010;
+static const UINT32 HP_BLOCK_SMALL_BLOCK_SIZE = 0x1C;
+
 std::string hpControllerFirmware()
 {
     const std::string modulus = bytesOfHex(manifestKeyModulus);
     const std::string signature = bytesOfHex(hpControllerSignature);
-    std::string header(0x330, '\0');
-    put(header, 0, 0x16788761, 4);
-    put(header, 4, 0x01F14444, 4);
+    std::string header(HP_BLOCK_CODE_OFFSET, '\0');
+    put(header, 0, HP_CONTROLLER_SIGNATURE, 4);
+    put(header, 4, HP_BLOCK_TYPE, 4);
     header.replace(0x8, modulus.size(), std::string(modulus.rbegin(), modulus.rend()));
-    header.replace(0x208, signature.size(), std::string(signature.rbegin(), signature.rend()));
-    put(header, 0x308, 0x00041329, 4);
-    put(header, 0x30C, 0x10040000, 4);
-    put(header, 0x310, 0x10040010, 4);
-    put(header, 0x314, 0x100, 4);
-    put(header, 0x318, 0x1C, 4);
-    put(header, 0x31C, 0x20, 4);
-    return header + std::string(0x100, '\x3C') + std::string(0x1C, '\x5A') + std::string(0x20, '\xC3');
+    header.replace(HP_BLOCK_SIGNATURE_OFFSET, signature.size(), std::string(signature.rbegin(), signature.rend()));
+    const size_t table = HP_BLOCK_TABLE_OFFSET;
+    put(header, table + offsetof(HP_CONTROLLER_LOAD_TABLE, Version), HP_BLOCK_TABLE_VERSION, 4);
+    put(header, table + offsetof(HP_CONTROLLER_LOAD_TABLE, LoadAddress), HP_BLOCK_LOAD_ADDRESS, 4);
+    put(header, table + offsetof(HP_CONTROLLER_LOAD_TABLE, EntryPoint), HP_BLOCK_ENTRY_POINT, 4);
+    put(header, table + offsetof(HP_CONTROLLER_LOAD_TABLE, CodeSize), 0x100, 4);
+    put(header, table + offsetof(HP_CONTROLLER_LOAD_TABLE, SmallBlockSize), HP_BLOCK_SMALL_BLOCK_SIZE, 4);
+    put(header, table + offsetof(HP_CONTROLLER_LOAD_TABLE, DataSize), 0x20, 4);
+    return header
+        + std::string(0x100, '\x3C')
+        + std::string(HP_BLOCK_SMALL_BLOCK_SIZE, '\x5A')
+        + std::string(0x20, '\xC3');
 }
 
 const char smscControllerSignature[] =
@@ -654,19 +770,24 @@ const char smscControllerSignature[] =
     "D710DE50AD0FFD49DDDE91908602056638886A867A7343D8E89A446A8AC6937DEDFC9D684F1A22C7CC0CFB032E89803C"
     "A24196245998D2C67CD8A3A8A59884CF";
 
+// Flags and an entry point of SMSC firmware, which the parser only shows
+static const UINT32 SMSC_FLAGS = 0x020300;
+static const UINT32 SMSC_ENTRY_POINT = 0x00100164;
+
 std::string smscControllerFirmware()
 {
     const std::string modulus = bytesOfHex(manifestKeyModulus);
     const std::string signature = bytesOfHex(smscControllerSignature);
-    std::string header(0x240, '\0');
-    put(header, 0, 0x534D5343, 4);
-    put(header, 5, 0x020300, 3);
-    put(header, 0x8, 0x00100000, 4);
-    put(header, 0xC, 0x00100164, 4);
-    put(header, 0x10, 2, 2);
-    put(header, 0x14, 0x240, 4);
-    put(header, 0x20, 0x10001, 4);
-    header.replace(0x30, modulus.size(), std::string(modulus.rbegin(), modulus.rend()));
+    std::string header(sizeof(SMSC_FIRMWARE_HEADER), '\0');
+    put(header, offsetof(SMSC_FIRMWARE_HEADER, Signature), SMSC_FIRMWARE_SIGNATURE, 4);
+    put(header, offsetof(SMSC_FIRMWARE_HEADER, Flags), SMSC_FLAGS, sizeof(SMSC_FIRMWARE_HEADER::Flags));
+    put(header, offsetof(SMSC_FIRMWARE_HEADER, LoadAddress), 0x00100000, 4);
+    put(header, offsetof(SMSC_FIRMWARE_HEADER, EntryPoint), SMSC_ENTRY_POINT, 4);
+    put(header, offsetof(SMSC_FIRMWARE_HEADER, CodeBlocks), 2, 2);
+    put(header, offsetof(SMSC_FIRMWARE_HEADER, CodeOffset), header.size(), 4);
+    put(header, offsetof(SMSC_FIRMWARE_HEADER, Exponent), CONTROLLER_RSA_EXPONENT, 4);
+    header.replace(offsetof(SMSC_FIRMWARE_HEADER, Modulus), modulus.size(),
+                   std::string(modulus.rbegin(), modulus.rend()));
     return header + std::string(0x80, '\x3C') + std::string(signature.rbegin(), signature.rend());
 }
 
@@ -675,27 +796,28 @@ std::string zlibSection(const std::string & payload)
     uLongf streamSize = compressBound((uLong)payload.size());
     std::string stream(streamSize, '\0');
     if (compress2(reinterpret_cast<Bytef*>(&stream[0]), &streamSize,
-                  reinterpret_cast<const Bytef*>(payload.data()), (uLong)payload.size(), 9)
+                  reinterpret_cast<const Bytef*>(payload.data()), (uLong)payload.size(), Z_BEST_COMPRESSION)
         != Z_OK)
         return std::string();
     stream.resize(streamSize);
-    std::string header(20, '\0');
+    std::string header(sizeof(EFI_GUID_DEFINED_SECTION), '\0');
     header.replace(0, 16, std::string(EFI_GUIDED_SECTION_ZLIB_AMD.constData(), 16));
-    put(header, 16, 0x18, 2);
-    put(header, 18, EFI_GUIDED_SECTION_PROCESSING_REQUIRED, 2);
-    std::string amdHeader(0x100, '\0');
-    put(amdHeader, 0x14, stream.size(), 4);
+    put(header, offsetof(EFI_GUID_DEFINED_SECTION, DataOffset), GUIDED_SECTION_DATA_OFFSET, 2);
+    put(header, offsetof(EFI_GUID_DEFINED_SECTION, Attributes), EFI_GUIDED_SECTION_PROCESSING_REQUIRED, 2);
+    std::string amdHeader(EFI_AMD_ZLIB_HEADER_SIZE, '\0');
+    put(amdHeader, offsetof(EFI_AMD_ZLIB_SECTION_HEADER, CompressedSize), stream.size(), 4);
     return ffsSection(EFI_SECTION_GUID_DEFINED, header + amdHeader + stream);
 }
 
 std::string brotliSection(const std::string & stream, const size_t unpackedSize, const UINT64 memory)
 {
-    std::string header(20 + sizeof(EFI_BROTLI_SECTION_HEADER), '\0');
+    const size_t brotli = sizeof(EFI_GUID_DEFINED_SECTION);
+    std::string header(brotli + sizeof(EFI_BROTLI_SECTION_HEADER), '\0');
     header.replace(0, 16, std::string(EFI_GUIDED_SECTION_BROTLI.constData(), 16));
-    put(header, 16, 0x18, 2);
-    put(header, 18, EFI_GUIDED_SECTION_PROCESSING_REQUIRED, 2);
-    put(header, 20, unpackedSize, 8);
-    put(header, 28, memory, 8);
+    put(header, offsetof(EFI_GUID_DEFINED_SECTION, DataOffset), GUIDED_SECTION_DATA_OFFSET, 2);
+    put(header, offsetof(EFI_GUID_DEFINED_SECTION, Attributes), EFI_GUIDED_SECTION_PROCESSING_REQUIRED, 2);
+    put(header, brotli + offsetof(EFI_BROTLI_SECTION_HEADER, DecompressedSize), unpackedSize, 8);
+    put(header, brotli + offsetof(EFI_BROTLI_SECTION_HEADER, ScratchBufferSize), memory, 8);
     return ffsSection(EFI_SECTION_GUID_DEFINED, header + stream);
 }
 
@@ -725,25 +847,33 @@ UINT32 sumOfBytes(const std::string & data, const size_t offset, const size_t si
     return sum;
 }
 
+// A setting in the TI configuration, which its hash covers, and the timeout and address of a block, which the
+// parser doesn't read
+static const UINT32 TI_CONFIGURATION_SETTING = 0x12345678;
+static const UINT16 TI_BLOCK_TIMEOUT = 100;
+static const UINT16 TI_BLOCK_ADDRESS = 0x77;
+
 std::string tiConfiguration(const UINT16 vendorId, const UINT16 productId)
 {
-    std::string data(0x7DC, '\0');
-    put(data, 0, 0xACEA0003, 4);
-    put(data, 6, vendorId, 2);
-    put(data, 8, productId, 2);
-    put(data, 0x100, 0x12345678, 4);
+    // The hash covers the configuration from its signature on
+    const size_t hashed = offsetof(TI_CONFIGURATION, Signature);
+    std::string data(TI_CONFIGURATION_SIZE - hashed, '\0');
+    put(data, 0, TI_CONFIGURATION_SIGNATURE, 4);
+    put(data, offsetof(TI_CONFIGURATION, UsbVendorId) - hashed, vendorId, 2);
+    put(data, offsetof(TI_CONFIGURATION, UsbProductId) - hashed, productId, 2);
+    put(data, 0x100, TI_CONFIGURATION_SETTING, 4);
     std::string hash(SHA256_HASH_SIZE, '\0');
     sha256(data.data(), (unsigned long)data.size(), &hash[0]);
-    return std::string(4, '\0') + hash + data;
+    return std::string(offsetof(TI_CONFIGURATION, Hash), '\0') + hash + data;
 }
 
 std::string tiBlockHeader(const UINT16 number, const UINT16 size)
 {
-    std::string header(8, '\0');
-    put(header, 0, number, 2);
-    put(header, 2, size, 2);
-    put(header, 4, 100, 2);
-    put(header, 6, 0x77, 2);
+    std::string header(sizeof(TI_BLOCK_HEADER), '\0');
+    put(header, offsetof(TI_BLOCK_HEADER, Number), number, 2);
+    put(header, offsetof(TI_BLOCK_HEADER, Size), size, 2);
+    put(header, offsetof(TI_BLOCK_HEADER, Timeout), TI_BLOCK_TIMEOUT, 2);
+    put(header, offsetof(TI_BLOCK_HEADER, Address), TI_BLOCK_ADDRESS, 2);
     return header;
 }
 
@@ -809,26 +939,31 @@ std::vector<UModelIndex> childrenOf(const TreeModel & model, const UModelIndex &
     return children;
 }
 
+// The microcode updates here are dated 15 June 2020, in BCD, for the processor of family 6, model 9Ah and
+// stepping 3. The bytes of their data grow by 7 from one to the next, so that neighbors differ
+static const UINT16 MICROCODE_YEAR = 0x2020;
+static const UINT8 MICROCODE_DAY = 0x15;
+static const UINT8 MICROCODE_MONTH = 0x06;
+static const UINT32 MICROCODE_PROCESSOR = 0x000906A3;
+static const size_t MICROCODE_DATA_STEP = 7;
+
 std::string microcodeUpdate(const UINT32 dataSize, const UINT32 totalSize)
 {
     std::string update(totalSize, '\0');
-    put(update, 0, 1, 4);
-    put(update, 8, 0x2020, 2);
-    update[10] = 0x15;
-    update[11] = 0x06;
-    put(update, 12, 0x000906A3, 4);
-    put(update, 20, 1, 4);
-    put(update, 28, dataSize, 4);
-    put(update, 32, totalSize, 4);
-    for (size_t i = 48; i < 48 + dataSize; i++)
-        update[i] = (char)(i * 7);
+    put(update, offsetof(INTEL_MICROCODE_HEADER, HeaderType), INTEL_MICROCODE_HEADER_VERSION_1, 4);
+    put(update, offsetof(INTEL_MICROCODE_HEADER, DateYear), MICROCODE_YEAR, 2);
+    update[offsetof(INTEL_MICROCODE_HEADER, DateDay)] = MICROCODE_DAY;
+    update[offsetof(INTEL_MICROCODE_HEADER, DateMonth)] = MICROCODE_MONTH;
+    put(update, offsetof(INTEL_MICROCODE_HEADER, ProcessorSignature), MICROCODE_PROCESSOR, 4);
+    put(update, offsetof(INTEL_MICROCODE_HEADER, LoaderRevision), INTEL_MICROCODE_LOADER_REVISION_1, 4);
+    put(update, offsetof(INTEL_MICROCODE_HEADER, DataSize), dataSize, 4);
+    put(update, offsetof(INTEL_MICROCODE_HEADER, TotalSize), totalSize, 4);
+    for (size_t i = sizeof(INTEL_MICROCODE_HEADER); i < sizeof(INTEL_MICROCODE_HEADER) + dataSize; i++)
+        update[i] = (char)(i * MICROCODE_DATA_STEP);
     UINT32 sum = 0;
     for (size_t i = 0; i < update.size(); i += 4)
-        sum += (UINT32)((UINT8)update[i]
-                        | ((UINT8)update[i + 1] << 8)
-                        | ((UINT8)update[i + 2] << 16)
-                        | ((UINT32)(UINT8)update[i + 3] << 24));
-    put(update, 16, (UINT32)(0 - sum), 4);
+        sum += littleEndianValue<UINT32>(reinterpret_cast<const uint8_t*>(&update[i]));
+    put(update, offsetof(INTEL_MICROCODE_HEADER, Checksum), (UINT32)(0 - sum), 4);
     return update;
 }
 
@@ -1007,6 +1142,9 @@ size_t countIntegrity(const TreeModel & model, const UModelIndex & index)
     return count;
 }
 
+// The exponent of the RSA keys here, 65537, which nearly every RSA key has
+static const UINT32 RSA_KEY_EXPONENT = 0x10001;
+
 // A Boot Guard v2 key signature: a 2048-bit RSA key of modulus bytes C3h and exponent 10001h, and a signature
 // that doesn't verify
 std::string keySignatureV2()
@@ -1016,33 +1154,42 @@ std::string keySignatureV2()
         + std::string(2, '\0')
         + std::string(1 + 2 + 2, '\0')
         + std::string(256, '\x3C');
-    signature[0] = 0x10;
-    put(signature, 1, 1, 2);
-    signature[3] = 0x10;
-    put(signature, 4, 2048, 2);
-    put(signature, 6, 0x10001, 4);
-    put(signature, 10 + 256, TCG_SIGNATURE_SCHEME_ID_RSASSA, 2);
-    signature[12 + 256] = 0x10;
-    put(signature, 13 + 256, 2048, 2);
-    put(signature, 15 + 256, TCG_HASH_ALGORITHM_ID_SHA256, 2);
+    signature[offsetof(INTEL_BOOT_GUARD_KEY_HEADER, Version)] = INTEL_BOOT_GUARD_KEY_VERSION;
+    put(signature, offsetof(INTEL_BOOT_GUARD_KEY_HEADER, KeyAlgorithm), INTEL_BOOT_GUARD_KEY_ALGORITHM_RSA, 2);
+    signature[offsetof(INTEL_BOOT_GUARD_KEY_HEADER, KeyVersion)] = INTEL_BOOT_GUARD_KEY_VERSION;
+    put(signature, offsetof(INTEL_BOOT_GUARD_KEY_HEADER, KeySize), 2048, 2);
+    put(signature, sizeof(INTEL_BOOT_GUARD_KEY_HEADER), RSA_KEY_EXPONENT, 4);
+    // The header of the signature follows the exponent and the modulus
+    const size_t at = sizeof(INTEL_BOOT_GUARD_KEY_HEADER) + sizeof(UINT32) + 256;
+    put(signature, at + offsetof(INTEL_BOOT_GUARD_SIGNATURE_HEADER, Scheme), TCG_SIGNATURE_SCHEME_ID_RSASSA, 2);
+    signature[at + offsetof(INTEL_BOOT_GUARD_SIGNATURE_HEADER, Version)] = INTEL_BOOT_GUARD_KEY_VERSION;
+    put(signature, at + offsetof(INTEL_BOOT_GUARD_SIGNATURE_HEADER, KeySize), 2048, 2);
+    put(signature, at + offsetof(INTEL_BOOT_GUARD_SIGNATURE_HEADER, HashAlgorithm), TCG_HASH_ALGORITHM_ID_SHA256,
+        2);
     return signature;
 }
+
+// The Key Manifest here is of version 2.1, and of security version 3
+static const UINT8 KEY_MANIFEST_V2_VERSION = 0x21;
+static const UINT8 KEY_MANIFEST_SVN = 3;
 
 // A Boot Guard v2 Key Manifest with one hash and a 2048-bit key signature that doesn't verify
 std::string keyManifestV2()
 {
-    std::string manifest =
-        std::string("__KEYM__") + std::string(16 + 12, '\0') + std::string(SHA256_HASH_SIZE, '\x5A');
-    manifest[8] = 0x21;
-    put(manifest, 12, manifest.size(), 2);
-    manifest[17] = 1;
-    manifest[18] = 3;
-    manifest[19] = 1;
-    put(manifest, 20, TCG_HASH_ALGORITHM_ID_SHA256, 2);
-    put(manifest, 22, 1, 2);
-    put(manifest, 24, 1, 8);
-    put(manifest, 32, TCG_HASH_ALGORITHM_ID_SHA256, 2);
-    put(manifest, 34, SHA256_HASH_SIZE, 2);
+    std::string manifest("__KEYM__");
+    manifest.resize(sizeof(INTEL_KEY_MANIFEST_V2_HEADER) + sizeof(INTEL_KEY_MANIFEST_HASH_HEADER), '\0');
+    manifest += std::string(SHA256_HASH_SIZE, '\x5A');
+    manifest[offsetof(INTEL_KEY_MANIFEST_V2_HEADER, Header.Version)] = KEY_MANIFEST_V2_VERSION;
+    put(manifest, offsetof(INTEL_KEY_MANIFEST_V2_HEADER, Header.KeySignatureOffset), manifest.size(), 2);
+    manifest[offsetof(INTEL_KEY_MANIFEST_V2_HEADER, KmVersion)] = 1;
+    manifest[offsetof(INTEL_KEY_MANIFEST_V2_HEADER, KmSvn)] = KEY_MANIFEST_SVN;
+    manifest[offsetof(INTEL_KEY_MANIFEST_V2_HEADER, KmId)] = 1;
+    put(manifest, offsetof(INTEL_KEY_MANIFEST_V2_HEADER, FpfHashAlgorithm), TCG_HASH_ALGORITHM_ID_SHA256, 2);
+    put(manifest, offsetof(INTEL_KEY_MANIFEST_V2_HEADER, HashCount), 1, 2);
+    const size_t hash = sizeof(INTEL_KEY_MANIFEST_V2_HEADER);
+    put(manifest, hash + offsetof(INTEL_KEY_MANIFEST_HASH_HEADER, Usage), INTEL_KEY_MANIFEST_USAGE_BOOT_POLICY, 8);
+    put(manifest, hash + offsetof(INTEL_KEY_MANIFEST_HASH_HEADER, HashAlgorithm), TCG_HASH_ALGORITHM_ID_SHA256, 2);
+    put(manifest, hash + offsetof(INTEL_KEY_MANIFEST_HASH_HEADER, HashSize), SHA256_HASH_SIZE, 2);
     return manifest + keySignatureV2();
 }
 
@@ -1066,16 +1213,19 @@ UModelIndex fitTarget(const TreeModel & model, const int number)
     return target.item;
 }
 
+// The RSA key of the ACMs of version 3.0 here, of 3072 bits
+static const UINT32 ACM_V3_KEY_DWORDS = 0x60;
+
 std::string acmV3(const UINT32 moduleDwords, const size_t length)
 {
     std::string acm(length, '\0');
-    put(acm, 0, 2, 2);
-    put(acm, 2, 1, 2);
-    put(acm, 4, ACM_V3_HEADER_DWORDS, 4);
-    put(acm, 8, 0x30000, 4);
-    put(acm, 0x10, 0x8086, 4);
-    put(acm, 0x18, moduleDwords, 4);
-    put(acm, 0x78, 0x60, 4);
+    put(acm, offsetof(INTEL_ACM_HEADER, ModuleType), INTEL_ACM_MODULE_TYPE, 2);
+    put(acm, offsetof(INTEL_ACM_HEADER, ModuleSubtype), INTEL_ACM_SUBTYPE_STARTUP, 2);
+    put(acm, offsetof(INTEL_ACM_HEADER, HeaderSize), ACM_V3_HEADER_DWORDS, 4);
+    put(acm, offsetof(INTEL_ACM_HEADER, HeaderVersion), INTEL_ACM_HEADER_VERSION_3_0, 4);
+    put(acm, offsetof(INTEL_ACM_HEADER, ModuleVendor), INTEL_ACM_VENDOR, 4);
+    put(acm, offsetof(INTEL_ACM_HEADER, ModuleSize), moduleDwords, 4);
+    put(acm, offsetof(INTEL_ACM_HEADER, KeySize), ACM_V3_KEY_DWORDS, 4);
     return acm;
 }
 
@@ -1083,27 +1233,27 @@ UByteArray componentImage(const std::string & component)
 {
     const std::string data(8, '\x3C');
     return toBytes(
-        topVolume(std::vector<std::string>(1, ffsFile(0x47, EFI_FV_FILETYPE_RAW, data + component + data))));
+        topVolume(std::vector<std::string>(1, ffsFile('G', EFI_FV_FILETYPE_RAW, data + component + data))));
 }
 
 UByteArray manifestImage(const std::vector<std::string> & manifests, const std::vector<size_t> & listed,
                          const UINT8 type, const UINT32 entrySize)
 {
     std::vector<std::string> files;
-    files.push_back(ffsFile(0x41, EFI_FV_FILETYPE_RAW, std::string(16, 'x')));
+    files.push_back(ffsFile('A', EFI_FV_FILETYPE_RAW, std::string(16, 'x')));
     std::vector<size_t> bodies;
-    size_t offset = 0x70;
+    size_t offset = VOLUME_HEADER_SIZE + files[0].size();
     for (size_t i = 0; i < manifests.size(); i++) {
-        files.push_back(ffsFile((UINT8)(0x42 + i), EFI_FV_FILETYPE_RAW, manifests[i]));
-        bodies.push_back(offset + 0x18);
-        offset += (0x18 + manifests[i].size() + 7) & ~(size_t)7;
+        files.push_back(ffsFile((UINT8)('B' + i), EFI_FV_FILETYPE_RAW, manifests[i]));
+        bodies.push_back(offset + sizeof(EFI_FFS_FILE_HEADER));
+        offset += ALIGN8(sizeof(EFI_FFS_FILE_HEADER) + manifests[i].size());
     }
     std::vector<std::pair<UINT64, UINT8>> entries;
     for (size_t i = 0; i < listed.size(); i++)
         entries.push_back(std::make_pair((UINT64)topAddress(0x10000, bodies[listed[i]]), type));
     const UINT32 size = entrySize ? entrySize : (UINT32)manifests[0].size();
-    files.push_back(ffsFile(0x46, EFI_FV_FILETYPE_RAW, fitTable(entries, size)));
-    return toBytes(topVolume(files, topAddress(0x10000, offset + 0x18)));
+    files.push_back(ffsFile('F', EFI_FV_FILETYPE_RAW, fitTable(entries, size)));
+    return toBytes(topVolume(files, topAddress(0x10000, offset + sizeof(EFI_FFS_FILE_HEADER))));
 }
 
 const char* const keyManifestSignature17 =
@@ -1125,52 +1275,60 @@ std::string keyManifestV1(const char* signatureHex)
 {
     const std::string modulus = bytesOfHex(manifestKeyModulus);
     std::string manifest = std::string("__KEYM__") + std::string(8, '\0') + std::string(SHA256_HASH_SIZE, '\x5A');
-    manifest[8] = 0x10;
-    manifest[9] = 1;
-    manifest[11] = 1;
-    put(manifest, 12, TCG_HASH_ALGORITHM_ID_SHA256, 2);
-    put(manifest, 14, SHA256_HASH_SIZE, 2);
-    std::string key(10, '\0');
-    key[0] = 0x10;
-    put(key, 1, INTEL_BOOT_GUARD_KEY_ALGORITHM_RSA, 2);
-    key[3] = 0x10;
-    put(key, 4, modulus.size() * 8, 2);
-    put(key, 6, 0x10001, 4);
-    std::string signature(7, '\0');
-    put(signature, 0, TCG_SIGNATURE_SCHEME_ID_RSASSA, 2);
-    signature[2] = 0x10;
-    put(signature, 3, modulus.size() * 8, 2);
-    put(signature, 5, TCG_HASH_ALGORITHM_ID_SHA256, 2);
+    manifest[offsetof(INTEL_KEY_MANIFEST_V1_HEADER, Version)] = 0x10;
+    manifest[offsetof(INTEL_KEY_MANIFEST_V1_HEADER, KmVersion)] = 1;
+    manifest[offsetof(INTEL_KEY_MANIFEST_V1_HEADER, KmId)] = 1;
+    put(manifest, offsetof(INTEL_KEY_MANIFEST_V1_HEADER, HashAlgorithm), TCG_HASH_ALGORITHM_ID_SHA256, 2);
+    put(manifest, offsetof(INTEL_KEY_MANIFEST_V1_HEADER, HashSize), SHA256_HASH_SIZE, 2);
+    // The key header and the exponent
+    std::string key(sizeof(INTEL_BOOT_GUARD_KEY_HEADER) + sizeof(UINT32), '\0');
+    key[offsetof(INTEL_BOOT_GUARD_KEY_HEADER, Version)] = INTEL_BOOT_GUARD_KEY_VERSION;
+    put(key, offsetof(INTEL_BOOT_GUARD_KEY_HEADER, KeyAlgorithm), INTEL_BOOT_GUARD_KEY_ALGORITHM_RSA, 2);
+    key[offsetof(INTEL_BOOT_GUARD_KEY_HEADER, KeyVersion)] = INTEL_BOOT_GUARD_KEY_VERSION;
+    put(key, offsetof(INTEL_BOOT_GUARD_KEY_HEADER, KeySize), modulus.size() * 8, 2);
+    put(key, sizeof(INTEL_BOOT_GUARD_KEY_HEADER), RSA_KEY_EXPONENT, 4);
+    std::string signature(sizeof(INTEL_BOOT_GUARD_SIGNATURE_HEADER), '\0');
+    put(signature, offsetof(INTEL_BOOT_GUARD_SIGNATURE_HEADER, Scheme), TCG_SIGNATURE_SCHEME_ID_RSASSA, 2);
+    signature[offsetof(INTEL_BOOT_GUARD_SIGNATURE_HEADER, Version)] = INTEL_BOOT_GUARD_KEY_VERSION;
+    put(signature, offsetof(INTEL_BOOT_GUARD_SIGNATURE_HEADER, KeySize), modulus.size() * 8, 2);
+    put(signature, offsetof(INTEL_BOOT_GUARD_SIGNATURE_HEADER, HashAlgorithm), TCG_HASH_ALGORITHM_ID_SHA256, 2);
     return manifest + key + std::string(modulus.rbegin(), modulus.rend()) + signature + bytesOfHex(signatureHex);
 }
 
 std::string bootPolicyV1(const std::string & ibbHash, const SegmentList & segments)
 {
     std::string policy = std::string("__ACBP__") + std::string(8, '\0');
-    policy[8] = 0x10;
-    put(policy, 14, 0x10, 2);
-    std::string ibbs = std::string("__IBBS__") + std::string(125 + 12 * segments.size(), '\0');
-    ibbs[8] = 1;
-    put(ibbs, 56, TCG_HASH_ALGORITHM_ID_SHA256, 2);
-    put(ibbs, 96, TCG_HASH_ALGORITHM_ID_SHA256, 2);
-    put(ibbs, 98, SHA256_HASH_SIZE, 2);
-    ibbs.replace(100, SHA256_HASH_SIZE, ibbHash);
-    ibbs[132] = (char)segments.size();
+    policy[offsetof(INTEL_BOOT_POLICY_V1_HEADER, Version)] = 0x10;
+    put(policy, offsetof(INTEL_BOOT_POLICY_V1_HEADER, NemDataSize), 0x10, 2);
+    std::string ibbs("__IBBS__");
+    ibbs.resize(sizeof(INTEL_BOOT_POLICY_V1_IBBS) + sizeof(INTEL_BOOT_POLICY_IBB_SEGMENT) * segments.size(), '\0');
+    ibbs[offsetof(INTEL_BOOT_POLICY_V1_IBBS, Header.Version)] = 1;
+    put(ibbs, offsetof(INTEL_BOOT_POLICY_V1_IBBS, PostIbbHash.HashAlgorithm), TCG_HASH_ALGORITHM_ID_SHA256, 2);
+    put(ibbs, offsetof(INTEL_BOOT_POLICY_V1_IBBS, IbbHash.HashAlgorithm), TCG_HASH_ALGORITHM_ID_SHA256, 2);
+    put(ibbs, offsetof(INTEL_BOOT_POLICY_V1_IBBS, IbbHash.HashSize), SHA256_HASH_SIZE, 2);
+    ibbs.replace(offsetof(INTEL_BOOT_POLICY_V1_IBBS, IbbHashData), SHA256_HASH_SIZE, ibbHash);
+    ibbs[offsetof(INTEL_BOOT_POLICY_V1_IBBS, SegmentCount)] = (char)segments.size();
     for (size_t i = 0; i < segments.size(); i++) {
-        put(ibbs, 133 + 12 * i + 4, segments[i].first, 4);
-        put(ibbs, 133 + 12 * i + 8, segments[i].second, 4);
+        const size_t segment = sizeof(INTEL_BOOT_POLICY_V1_IBBS) + sizeof(INTEL_BOOT_POLICY_IBB_SEGMENT) * i;
+        put(ibbs, segment + offsetof(INTEL_BOOT_POLICY_IBB_SEGMENT, Address), segments[i].first, 4);
+        put(ibbs, segment + offsetof(INTEL_BOOT_POLICY_IBB_SEGMENT, Size), segments[i].second, 4);
     }
     return policy + ibbs + std::string("__PMSG__\x10") + keySignatureV2();
 }
 
+// The Boot Policy here is of version 2.3
+static const UINT8 BOOT_POLICY_V2_VERSION = 0x23;
+
 std::string bootPolicyV2(const UINT16 postIbbAlgorithm, const std::string & postIbbHash,
                          const HashList & ibbHashes, const SegmentList & segments, const std::string & elements)
 {
-    std::string ibbs = std::string("__IBBS__") + std::string(4 + 48, '\0');
-    ibbs[8] = 0x20;
+    std::string ibbs("__IBBS__");
+    ibbs.resize(sizeof(INTEL_BOOT_POLICY_V2_IBBS), '\0');
+    ibbs[offsetof(INTEL_BOOT_POLICY_V2_IBBS, Header.Version)] = 0x20;
     ibbs += std::string(4, '\0') + postIbbHash + std::string(4 + 2 + 2, '\0');
-    put(ibbs, 12 + 48, postIbbAlgorithm, 2);
-    put(ibbs, 12 + 48 + 2, postIbbHash.size(), 2);
+    const size_t postIbb = sizeof(INTEL_BOOT_POLICY_V2_IBBS);
+    put(ibbs, postIbb + offsetof(INTEL_BOOT_POLICY_HASH_HEADER, HashAlgorithm), postIbbAlgorithm, 2);
+    put(ibbs, postIbb + offsetof(INTEL_BOOT_POLICY_HASH_HEADER, HashSize), postIbbHash.size(), 2);
     std::string hashes;
     for (size_t i = 0; i < ibbHashes.size(); i++) {
         std::string hash(4, '\0');
@@ -1180,23 +1338,27 @@ std::string bootPolicyV2(const UINT16 postIbbAlgorithm, const std::string & post
     }
     put(ibbs, ibbs.size() - 4, hashes.size(), 2);
     put(ibbs, ibbs.size() - 2, ibbHashes.size(), 2);
-    ibbs += hashes + std::string(4 + 3 + 1, '\0');
+    // The empty hash of the OBB, then the segments
+    const size_t obbHash = sizeof(INTEL_BOOT_POLICY_HASH_HEADER);
+    ibbs += hashes + std::string(obbHash + sizeof(INTEL_BOOT_POLICY_V2_IBB_SEGMENTS), '\0');
     ibbs[ibbs.size() - 1] = (char)segments.size();
     for (size_t i = 0; i < segments.size(); i++) {
-        std::string segment(12, '\0');
-        put(segment, 4, segments[i].first, 4);
-        put(segment, 8, segments[i].second, 4);
+        std::string segment(sizeof(INTEL_BOOT_POLICY_IBB_SEGMENT), '\0');
+        put(segment, offsetof(INTEL_BOOT_POLICY_IBB_SEGMENT, Address), segments[i].first, 4);
+        put(segment, offsetof(INTEL_BOOT_POLICY_IBB_SEGMENT, Size), segments[i].second, 4);
         ibbs += segment;
     }
-    put(ibbs, 10, ibbs.size(), 2);
+    put(ibbs, offsetof(INTEL_BOOT_POLICY_V2_ELEMENT_HEADER, TotalSize), ibbs.size(), 2);
     std::string pmsg = std::string("__PMSG__") + std::string(4, '\0');
-    pmsg[8] = 0x20;
-    put(pmsg, 10, pmsg.size(), 2);
+    pmsg[offsetof(INTEL_BOOT_POLICY_V2_ELEMENT_HEADER, Version)] = 0x20;
+    put(pmsg, offsetof(INTEL_BOOT_POLICY_V2_ELEMENT_HEADER, TotalSize), pmsg.size(), 2);
     const std::string signature = keySignatureV2();
-    std::string header = std::string("__ACBP__") + std::string(12, '\0');
-    header[8] = 0x23;
-    put(header, 10, 0x14, 2);
-    put(header, 12, header.size() + ibbs.size() + elements.size() + pmsg.size(), 2);
+    std::string header("__ACBP__");
+    header.resize(sizeof(INTEL_BOOT_POLICY_V2_HEADER), '\0');
+    header[offsetof(INTEL_BOOT_POLICY_V2_HEADER, Header.Version)] = BOOT_POLICY_V2_VERSION;
+    put(header, offsetof(INTEL_BOOT_POLICY_V2_HEADER, Header.TotalSize), sizeof(INTEL_BOOT_POLICY_V2_HEADER), 2);
+    put(header, offsetof(INTEL_BOOT_POLICY_V2_HEADER, Header.KeySignatureOffset),
+        header.size() + ibbs.size() + elements.size() + pmsg.size(), 2);
     return header + ibbs + elements + pmsg + signature;
 }
 
@@ -1209,7 +1371,9 @@ std::string ibbPolicy(const size_t listed, const bool right)
     sha256(ibb.data(), (unsigned long)ibb.size(), computed);
     const std::string hash =
         right ? std::string(reinterpret_cast<const char*>(computed), SHA256_HASH_SIZE) : std::string(32, '\x5A');
-    return bootPolicyV1(hash, SegmentList(listed, std::make_pair(topAddress(0x10000, 0x60), (UINT32)0x10)));
+    // The segments cover the body of the volume's first file
+    const UINT32 body = (UINT32)(VOLUME_HEADER_SIZE + sizeof(EFI_FFS_FILE_HEADER));
+    return bootPolicyV1(hash, SegmentList(listed, std::make_pair(topAddress(0x10000, body), (UINT32)0x10)));
 }
 
 std::vector<INTEGRITY_RECORD> ibbRecords(const TreeModel & model, const int entry)
@@ -1225,21 +1389,26 @@ std::vector<INTEGRITY_RECORD> ibbRecords(const TreeModel & model, const int entr
 
 std::string pmdaElement(const std::string & tag, const UINT32 address, const UINT32 size)
 {
-    std::string entry(16 + 4, '\0');
+    // The entry, then the header of its hash
+    const size_t hash = sizeof(INTEL_BOOT_POLICY_PMDA_ENTRY_V3);
+    std::string entry(hash + sizeof(INTEL_BOOT_POLICY_HASH_HEADER), '\0');
     entry.replace(0, 4, tag);
-    put(entry, 4, address, 4);
-    put(entry, 8, size, 4);
-    put(entry, 12, entry.size() + SHA256_HASH_SIZE, 2);
-    put(entry, 14, 1, 2);
-    put(entry, 16, TCG_HASH_ALGORITHM_ID_SHA256, 2);
-    put(entry, 18, SHA256_HASH_SIZE, 2);
-    std::string body = std::string(12, '\0') + entry + std::string(SHA256_HASH_SIZE, '\x5A');
-    put(body, 2, body.size() - 4, 2);
-    put(body, 4, 3, 4);
-    put(body, 8, 1, 4);
+    put(entry, offsetof(INTEL_BOOT_POLICY_PMDA_ENTRY_V3, Address), address, 4);
+    put(entry, offsetof(INTEL_BOOT_POLICY_PMDA_ENTRY_V3, Size), size, 4);
+    put(entry, offsetof(INTEL_BOOT_POLICY_PMDA_ENTRY_V3, EntrySize), entry.size() + SHA256_HASH_SIZE, 2);
+    put(entry, offsetof(INTEL_BOOT_POLICY_PMDA_ENTRY_V3, Version), 1, 2);
+    put(entry, hash + offsetof(INTEL_BOOT_POLICY_HASH_HEADER, HashAlgorithm), TCG_HASH_ALGORITHM_ID_SHA256, 2);
+    put(entry, hash + offsetof(INTEL_BOOT_POLICY_HASH_HEADER, HashSize), SHA256_HASH_SIZE, 2);
+    // The ranges follow 2 reserved bytes
+    const size_t pmda = 2;
+    std::string body = std::string(pmda + sizeof(INTEL_BOOT_POLICY_PMDA), '\0') + entry;
+    body += std::string(SHA256_HASH_SIZE, '\x5A');
+    put(body, pmda + offsetof(INTEL_BOOT_POLICY_PMDA, TotalSize), body.size() - 4, 2);
+    put(body, pmda + offsetof(INTEL_BOOT_POLICY_PMDA, Version), INTEL_BOOT_POLICY_PMDA_V3, 4);
+    put(body, pmda + offsetof(INTEL_BOOT_POLICY_PMDA, EntryCount), 1, 4);
     std::string element = std::string("__PMDA__") + std::string(4, '\0');
-    element[8] = 0x20;
-    put(element, 10, element.size() + body.size(), 2);
+    element[offsetof(INTEL_BOOT_POLICY_V2_ELEMENT_HEADER, Version)] = 0x20;
+    put(element, offsetof(INTEL_BOOT_POLICY_V2_ELEMENT_HEADER, TotalSize), element.size() + body.size(), 2);
     return element + body;
 }
 
@@ -1409,7 +1578,10 @@ std::string acpiTable(const std::string & signature, const size_t size, const UI
                       const std::string & oemIds, const std::string & oemRevision, const std::string & creatorId,
                       const std::string & creatorRevision)
 {
-    std::string table = signature + std::string(6, '\0') + oemIds + oemRevision + creatorId + creatorRevision;
+    // The length, the revision and the checksum lie between the signature and the OEM IDs
+    const size_t fields =
+        offsetof(EFI_ACPI_DESCRIPTION_HEADER, OemId) - offsetof(EFI_ACPI_DESCRIPTION_HEADER, Length);
+    std::string table = signature + std::string(fields, '\0') + oemIds + oemRevision + creatorId + creatorRevision;
     REQUIRE(table.size() == sizeof(EFI_ACPI_DESCRIPTION_HEADER));
     table.resize(size, '\0');
     put(table, offsetof(EFI_ACPI_DESCRIPTION_HEADER, Length), size, 4);
@@ -1422,6 +1594,11 @@ std::string acpiTable(const std::string & signature, const size_t size, const UI
 }
 
 // AMD flash images
+
+// Where the image keeps the BIOS image when it isn't in a volume, and the flags of its entry: reset image (bit 0),
+// copy image (bit 1) and compressed (bit 3)
+static const UINT32 COMPRESSED_BIOS_OFFSET = 0x23000;
+static const UINT16 COMPRESSED_BIOS_FLAGS = 0x000B;
 
 // A 256 KB AMD image whose BIOS directory names one BIOS image that the PSP decompresses to the destination:
 // the zlib data of a volume with a file of the fixed attribute, behind a header of 100h bytes. The data is a
@@ -1439,38 +1616,39 @@ std::string amdImageWithCompressedBios(const UINT64 destination, const bool inVo
     uLongf streamSize = compressBound((uLong)payload.size());
     std::string stream(streamSize, '\0');
     if (compress2(reinterpret_cast<Bytef*>(&stream[0]), &streamSize,
-                  reinterpret_cast<const Bytef*>(payload.data()), (uLong)payload.size(), 9)
+                  reinterpret_cast<const Bytef*>(payload.data()), (uLong)payload.size(), Z_BEST_COMPRESSION)
         != Z_OK)
         return std::string();
     stream.resize(streamSize);
-    std::string bios(0x100, '\0');
-    put(bios, 0x14, stream.size(), 4);
+    std::string bios(EFI_AMD_ZLIB_HEADER_SIZE, '\0');
+    put(bios, offsetof(EFI_AMD_ZLIB_SECTION_HEADER, CompressedSize), stream.size(), 4);
     bios += stream;
 
     std::string image(0x40000, '\xFF');
-    UINT32 biosOffset = 0x23000;
+    UINT32 biosOffset = COMPRESSED_BIOS_OFFSET;
     if (inVolume) {
-        std::string guided(20, '\0');
+        std::string guided(sizeof(EFI_GUID_DEFINED_SECTION), '\0');
         guided.replace(0, 16, std::string(EFI_GUIDED_SECTION_ZLIB_AMD.constData(), 16));
-        put(guided, 16, 0x18, 2);
-        put(guided, 18, EFI_GUIDED_SECTION_PROCESSING_REQUIRED, 2);
+        put(guided, offsetof(EFI_GUID_DEFINED_SECTION, DataOffset), GUIDED_SECTION_DATA_OFFSET, 2);
+        put(guided, offsetof(EFI_GUID_DEFINED_SECTION, Attributes), EFI_GUIDED_SECTION_PROCESSING_REQUIRED, 2);
         const std::string section = ffsSection(EFI_SECTION_GUID_DEFINED, guided + bios);
         const std::string volume =
-            ffsVolume(std::vector<std::string>(1, ffsFile(0x52, EFI_FV_FILETYPE_FREEFORM, section)));
+            ffsVolume(std::vector<std::string>(1, ffsFile('R', EFI_FV_FILETYPE_FREEFORM, section)));
         image.replace(volumeOffset, volume.size(), volume);
         // The PSP reads the data from the header on: past the volume, file and section headers
-        biosOffset = volumeOffset + 0x48 + 0x18 + 0x18;
+        biosOffset =
+            (UINT32)(volumeOffset + VOLUME_HEADER_SIZE + sizeof(EFI_FFS_FILE_HEADER) + GUIDED_SECTION_DATA_OFFSET);
     }
     else {
         image.replace(biosOffset, bios.size(), bios);
     }
 
-    std::string entry(24, '\0');
-    entry[0] = (char)AMD_BIOS_BIN;
-    put(entry, 2, 0x000B, 2); // reset image, copy image, compressed
-    put(entry, 4, bios.size(), 4);
-    put(entry, 8, imageAddress + biosOffset, 8);
-    put(entry, 16, destination, 8);
+    std::string entry(sizeof(AMD_BIOS_DIRECTORY_ENTRY), '\0');
+    entry[offsetof(AMD_BIOS_DIRECTORY_ENTRY, Type)] = (char)AMD_BIOS_BIN;
+    put(entry, offsetof(AMD_BIOS_DIRECTORY_ENTRY, Flags), COMPRESSED_BIOS_FLAGS, 2);
+    put(entry, offsetof(AMD_BIOS_DIRECTORY_ENTRY, Size), bios.size(), 4);
+    put(entry, offsetof(AMD_BIOS_DIRECTORY_ENTRY, AddressMode), imageAddress + biosOffset, 8);
+    put(entry, offsetof(AMD_BIOS_DIRECTORY_ENTRY, Destination), destination, 8);
     placeAmdDirectories(image, std::vector<std::string>(1, entry), biosDirectoryInfo);
     return image;
 }
@@ -1479,15 +1657,18 @@ std::string amdImageWithCompressedBios(const UINT64 destination, const bool inVo
 // header, as some files do
 std::string pspFileWithHeader(const std::string & signedData, const bool withMark, const bool withSize)
 {
-    std::string file(0x100, '\0');
+    std::string file(AMD_PSP_FILE_HEADER_SIZE, '\0');
     if (withMark)
-        put(file, 0x10, AMD_PSP_FILE_HEADER_SIGNATURE, 4);
-    put(file, 0x14, signedData.size(), 4);
-    put(file, 0x30, 1, 4);
+        put(file, offsetof(AMD_PSP_FILE_HEADER, Signature), AMD_PSP_FILE_HEADER_SIGNATURE, 4);
+    put(file, offsetof(AMD_PSP_FILE_HEADER, SignedSize), signedData.size(), 4);
+    put(file, offsetof(AMD_PSP_FILE_HEADER, Signed), 1, 4);
     if (withSize)
-        put(file, 0x6C, 0x200 + signedData.size(), 4);
+        put(file, offsetof(AMD_PSP_FILE_HEADER, SizeInFlash), 0x200 + signedData.size(), 4);
     return file + signedData + std::string(0x100, '\x5A');
 }
+
+// The image below keeps its PSP file in a 4 KB block of its own behind the directories
+static const UINT32 PSP_FILE_OFFSET = 0x24000;
 
 // A 256 KB AMD image whose PSP directory names the file at 24000h as the first stage of AMD's boot loader
 std::string amdImageWithPspFile(const std::string & file, const UINT32 entrySize)
@@ -1496,58 +1677,70 @@ std::string amdImageWithPspFile(const std::string & file, const UINT32 entrySize
     std::string bytes(0x40000, '\xFF');
     const std::string directory =
         amdDirectory(AMD_PSP_DIRECTORY_HEADER_SIGNATURE,
-                     std::vector<std::string>(1, pspEntry(AMD_ABL0, entrySize, imageAddress + 0x24000)));
-    bytes.replace(0x21000, directory.size(), directory);
-    bytes.replace(0x24000, file.size(), file);
+                     std::vector<std::string>(1, pspEntry(AMD_ABL0, entrySize, imageAddress + PSP_FILE_OFFSET)));
+    bytes.replace(PSP_DIRECTORY_OFFSET, directory.size(), directory);
+    bytes.replace(PSP_FILE_OFFSET, file.size(), file);
     put(bytes, AMD_EMBEDDED_FIRMWARE_OFFSET, AMD_EMBEDDED_FIRMWARE_SIGNATURE, 4);
     put(bytes, AMD_EMBEDDED_FIRMWARE_OFFSET + offsetof(AMD_EMBEDDED_FIRMWARE, PSP_Directory),
-        imageAddress + 0x21000, 4);
+        imageAddress + PSP_DIRECTORY_OFFSET, 4);
     return bytes;
 }
+
+// An image of 40 MB, more than a ROM of 32 MB, and the destination of an entry that isn't copied to memory
+static const size_t LARGE_AMD_IMAGE_SIZE = 0x2800000;
+static const UINT64 NO_DESTINATION = 0xFFFFFFFFFFFFFFFFULL;
 
 // A 40 MB AMD image with its structure at 20000h, its PSP directory at 21000h and a BIOS directory at 22000h
 // whose entries are flash offsets, with an APCB of 1000h bytes at the offset given
 std::string amdImageWithApcbAt(const UINT32 apcbOffset)
 {
-    std::string bytes(0x2800000, '\xFF');
+    std::string bytes(LARGE_AMD_IMAGE_SIZE, '\xFF');
     bytes.replace(apcbOffset, 0x1000, std::string(0x1000, 'a'));
-    std::string entry(24, '\0');
-    entry[0] = (char)AMD_BIOS_APCB;
-    put(entry, 4, 0x1000, 4);
-    put(entry, 8, apcbOffset, 8);
-    put(entry, 16, 0xFFFFFFFFFFFFFFFFULL, 8);
+    std::string entry(sizeof(AMD_BIOS_DIRECTORY_ENTRY), '\0');
+    entry[offsetof(AMD_BIOS_DIRECTORY_ENTRY, Type)] = (char)AMD_BIOS_APCB;
+    put(entry, offsetof(AMD_BIOS_DIRECTORY_ENTRY, Size), 0x1000, 4);
+    put(entry, offsetof(AMD_BIOS_DIRECTORY_ENTRY, AddressMode), apcbOffset, 8);
+    put(entry, offsetof(AMD_BIOS_DIRECTORY_ENTRY, Destination), NO_DESTINATION, 8);
     const std::string pspDirectory = amdDirectory(AMD_PSP_DIRECTORY_HEADER_SIGNATURE, std::vector<std::string>());
     const std::string biosDirectory =
         amdDirectory(AMD_BIOS_HEADER_SIGNATURE, std::vector<std::string>(1, entry), 1u << 29);
-    bytes.replace(0x21000, pspDirectory.size(), pspDirectory);
-    bytes.replace(0x22000, biosDirectory.size(), biosDirectory);
+    bytes.replace(PSP_DIRECTORY_OFFSET, pspDirectory.size(), pspDirectory);
+    bytes.replace(BIOS_DIRECTORY_OFFSET, biosDirectory.size(), biosDirectory);
     const UINT32 efs = 0x20000;
     put(bytes, efs, AMD_EMBEDDED_FIRMWARE_SIGNATURE, 4);
-    put(bytes, efs + offsetof(AMD_EMBEDDED_FIRMWARE, PSP_Directory), 0xFF021000, 4);
-    put(bytes, efs + offsetof(AMD_EMBEDDED_FIRMWARE, BIOS1_Entry), 0xFF022000, 4);
+    // Addresses in the top window, which maps the first 16 MB of the flash
+    const UINT32 window = AMD_FLASH_MAPPING_BASE;
+    put(bytes, efs + offsetof(AMD_EMBEDDED_FIRMWARE, PSP_Directory), window + PSP_DIRECTORY_OFFSET, 4);
+    put(bytes, efs + offsetof(AMD_EMBEDDED_FIRMWARE, BIOS1_Entry), window + BIOS_DIRECTORY_OFFSET, 4);
     return bytes;
 }
 
 // Intel ME regions and CSE partitions
 
+// The partition table of an ME region follows the ROM bypass vector, and its entries follow its header
+static const size_t FPT_ENTRIES_OFFSET = ME_ROM_BYPASS_VECTOR_SIZE + sizeof(FPT_HEADER);
+
 // An ME region file of 2000h bytes: the ROM bypass vector given, then a partition table of one code partition,
 // FTPR at 1000h and 1000h long, with a header of the length given and a checksum making its bytes add up to 0
 std::string meRegionFile(const std::string & vector, const UINT8 headerLength)
 {
+    const size_t fpt = ME_ROM_BYPASS_VECTOR_SIZE;
+    const size_t entry = FPT_ENTRIES_OFFSET;
     std::string file(0x2000, '\xFF');
-    file.replace(0, 0x10, vector);
-    file.replace(0x10, 0x20, std::string(0x20, '\0'));
-    put(file, 0x10, FPT_HEADER_SIGNATURE, 4);
-    put(file, 0x14, 1, 4);
-    file[0x18] = 0x20;
-    file[0x19] = 0x10;
-    file[0x1A] = (char)headerLength;
-    file.replace(0x30, 0x20, std::string(0x20, '\0'));
-    file.replace(0x30, 4, "FTPR");
-    put(file, 0x38, 0x1000, 4);
-    put(file, 0x3C, 0x1000, 4);
-    const size_t start = 0x30 - headerLength;
-    file[0x1B] = (char)calculateChecksum8(reinterpret_cast<const UINT8*>(file.data() + start), headerLength);
+    file.replace(0, fpt, vector);
+    file.replace(fpt, sizeof(FPT_HEADER), std::string(sizeof(FPT_HEADER), '\0'));
+    put(file, fpt + offsetof(FPT_HEADER, Signature), FPT_HEADER_SIGNATURE, 4);
+    put(file, fpt + offsetof(FPT_HEADER, NumEntries), 1, 4);
+    file[fpt + offsetof(FPT_HEADER, HeaderVersion)] = 0x20;
+    file[fpt + offsetof(FPT_HEADER, EntryVersion)] = 0x10;
+    file[fpt + offsetof(FPT_HEADER, HeaderLength)] = (char)headerLength;
+    file.replace(entry, sizeof(FPT_HEADER_ENTRY), std::string(sizeof(FPT_HEADER_ENTRY), '\0'));
+    file.replace(entry + offsetof(FPT_HEADER_ENTRY, Name), 4, "FTPR");
+    put(file, entry + offsetof(FPT_HEADER_ENTRY, Offset), 0x1000, 4);
+    put(file, entry + offsetof(FPT_HEADER_ENTRY, Size), 0x1000, 4);
+    const size_t start = entry - headerLength;
+    file[fpt + offsetof(FPT_HEADER, HeaderChecksum)] =
+        (char)calculateChecksum8(reinterpret_cast<const UINT8*>(file.data() + start), headerLength);
     return file;
 }
 
@@ -1566,23 +1759,31 @@ UINT8 rootSubtype(const std::string & file)
     return model.type(root) == Types::Region || model.type(root) == Types::Image ? model.subtype(root) : 0;
 }
 
+// An ME 6 manifest keeps a 2048-bit key, its exponent of 4 bytes and the signature behind its header, then the
+// partition's name. The manifests here are of version 6.2.50.1062
+static const size_t ME6_MANIFEST_NAME_OFFSET = sizeof(CPD_MANIFEST_HEADER) + 0x100 + sizeof(UINT32) + 0x100;
+static const size_t ME6_MANIFEST_SIZE = ME6_MANIFEST_NAME_OFFSET + ME_MANIFEST_NAME_AREA_SIZE;
+static const UINT16 ME6_VERSION_MAJOR = 6;
+static const UINT16 ME6_VERSION_BUGFIX = 50;
+static const UINT16 ME6_VERSION_BUILD = 1062;
+
 // The manifest an ME 6 or 7 code partition starts with: the header, version 6.2.50.1062, the partition name and
 // 8 bytes, no module entries, then the extensions given, with the manifest's size covering them
 std::string meManifest(const std::string & name, const std::string & extensions)
 {
-    std::string manifest(0x290, '\0');
-    put(manifest, 0x00, 4, 4);
-    put(manifest, 0x04, 0x284 / 4, 4);
-    put(manifest, 0x08, 0x10000, 4);
-    put(manifest, 0x10, 0x8086, 4);
-    manifest.replace(0x1C, 4, "$MN2");
-    put(manifest, 0x24, 6, 2);
-    put(manifest, 0x26, 2, 2);
-    put(manifest, 0x28, 50, 2);
-    put(manifest, 0x2A, 1062, 2);
-    manifest.replace(0x284, 4, name);
+    std::string manifest(ME6_MANIFEST_SIZE, '\0');
+    put(manifest, offsetof(CPD_MANIFEST_HEADER, HeaderType), ME_MANIFEST_HEADER_TYPE, 4);
+    put(manifest, offsetof(CPD_MANIFEST_HEADER, HeaderLength), ME6_MANIFEST_NAME_OFFSET / 4, 4);
+    put(manifest, offsetof(CPD_MANIFEST_HEADER, HeaderVersion), ME_MANIFEST_HEADER_VERSION_PKCS1, 4);
+    put(manifest, offsetof(CPD_MANIFEST_HEADER, Vendor), ME_MANIFEST_VENDOR_INTEL, 4);
+    manifest.replace(offsetof(CPD_MANIFEST_HEADER, HeaderId), 4, "$MN2");
+    put(manifest, offsetof(CPD_MANIFEST_HEADER, VersionMajor), ME6_VERSION_MAJOR, 2);
+    put(manifest, offsetof(CPD_MANIFEST_HEADER, VersionMinor), 2, 2);
+    put(manifest, offsetof(CPD_MANIFEST_HEADER, VersionBugfix), ME6_VERSION_BUGFIX, 2);
+    put(manifest, offsetof(CPD_MANIFEST_HEADER, VersionBuild), ME6_VERSION_BUILD, 2);
+    manifest.replace(ME6_MANIFEST_NAME_OFFSET, 4, name);
     manifest += extensions;
-    put(manifest, 0x18, manifest.size() / 4, 4);
+    put(manifest, offsetof(CPD_MANIFEST_HEADER, Size), manifest.size() / 4, 4);
     return manifest;
 }
 
@@ -1590,40 +1791,43 @@ std::string meManifest(const std::string & name, const std::string & extensions)
 // SHA-256 stored byte-reversed
 std::string udcEntry(const std::string & name, const UINT32 offset, const std::string & partition)
 {
-    std::string entry(0x44, '\0');
+    std::string entry(sizeof(ME_UDC_ENTRY), '\0');
     entry.replace(0, 4, "$UDC");
-    put(entry, 0x04, 0x44 / 4, 4);
-    entry.replace(0x08, 4, name);
-    UINT8 hash[32];
+    put(entry, offsetof(ME_UDC_ENTRY, Length), sizeof(ME_UDC_ENTRY) / 4, 4);
+    entry.replace(offsetof(ME_UDC_ENTRY, Name), 4, name);
+    UINT8 hash[SHA256_HASH_SIZE];
     sha256(partition.data(), (unsigned long)partition.size(), hash);
-    for (size_t i = 0; i < 32; i++)
-        entry[0x0C + i] = (char)hash[31 - i];
-    entry.replace(0x2C, 4, name);
-    put(entry, 0x3C, offset, 4);
-    put(entry, 0x40, partition.size(), 4);
+    for (size_t i = 0; i < SHA256_HASH_SIZE; i++)
+        entry[offsetof(ME_UDC_ENTRY, Hash) + i] = (char)hash[SHA256_HASH_SIZE - 1 - i];
+    entry.replace(offsetof(ME_UDC_ENTRY, Name2), 4, name);
+    put(entry, offsetof(ME_UDC_ENTRY, Offset), offset, 4);
+    put(entry, offsetof(ME_UDC_ENTRY, Size), partition.size(), 4);
     return entry;
 }
 
 // An update partition's entry giving the glue partition's place from the entry, or offset and size 0 for none
 std::string gltExtension(const UINT32 offset, const UINT32 size)
 {
-    std::string extension(0x10, '\0');
+    std::string extension(sizeof(ME_GLT_ENTRY), '\0');
     extension.replace(0, 4, "$GLT");
-    put(extension, 0x04, 0x10 / 4, 4);
-    put(extension, 0x08, offset, 4);
-    put(extension, 0x0C, size, 4);
+    put(extension, offsetof(ME_GLT_ENTRY, Length), sizeof(ME_GLT_ENTRY) / 4, 4);
+    put(extension, offsetof(ME_GLT_ENTRY, Offset), offset, 4);
+    put(extension, offsetof(ME_GLT_ENTRY, Size), size, 4);
     return extension;
 }
 
 std::string mcpExtension(const UINT32 codeSize, const UINT32 manifestSize)
 {
-    std::string extension(0x38, '\0');
+    std::string extension(sizeof(ME_MCP_EXTENSION), '\0');
     extension.replace(0, 4, "$MCP");
-    put(extension, 0x04, 0x38 / 4, 4);
-    put(extension, 0x08, codeSize, 4);
-    put(extension, 0x0C, manifestSize, 4);
+    put(extension, offsetof(ME_MCP_EXTENSION, Length), sizeof(ME_MCP_EXTENSION) / 4, 4);
+    put(extension, offsetof(ME_MCP_EXTENSION, CodeSize), codeSize, 4);
+    put(extension, offsetof(ME_MCP_EXTENSION, ManifestSize), manifestSize, 4);
     return extension;
 }
+
+// The GLUT partition of the update image below follows the update partition, FTPR and NFTP, 1000h bytes each
+static const UINT32 ME6_GLUT_OFFSET = 0x3000;
 
 // An ME 6 update image: the update partition at 0, whose entries name FTPR at 1000h and NFTP at 2000h, and
 // with glue, an 800h-byte GLUT partition at 3000h
@@ -1634,7 +1838,9 @@ std::string me6UpdateImage(const bool glue)
     std::string glt = gltExtension(0, 0);
     std::string glut;
     if (glue) {
-        glt = gltExtension(0x3000 - 0x318, 0x800);
+        // The glue entry follows the manifest and the two entries of the code partitions
+        const size_t entry = ME6_MANIFEST_SIZE + 2 * sizeof(ME_UDC_ENTRY);
+        glt = gltExtension((UINT32)(ME6_GLUT_OFFSET - entry), 0x800);
         glut = padTo("GLUT", 0x800, 'g');
     }
     const std::string updp =
@@ -1648,14 +1854,15 @@ std::string cpdFile(const UINT8 headerVersion, const UINT32 entries)
     std::string file(0x1000, '\xFF');
     file.replace(0, 0x40, std::string(0x40, '\0'));
     file.replace(0x00, 4, "$CPD");
-    put(file, 0x04, entries, 4);
-    put(file, 0x08, headerVersion, 1);
-    put(file, 0x09, 1, 1);
-    put(file, 0x0A, 0x14, 1);
-    file.replace(0x0C, 4, "TEST");
-    file.replace(0x14, 4, "data");
-    put(file, 0x14 + 12, 0x40, 4);
-    put(file, 0x14 + 16, 0x100, 4);
+    put(file, offsetof(CPD_REV2_HEADER, NumEntries), entries, 4);
+    put(file, offsetof(CPD_REV2_HEADER, HeaderVersion), headerVersion, 1);
+    put(file, offsetof(CPD_REV2_HEADER, EntryVersion), 1, 1);
+    put(file, offsetof(CPD_REV2_HEADER, HeaderLength), sizeof(CPD_REV2_HEADER), 1);
+    file.replace(offsetof(CPD_REV2_HEADER, ShortName), 4, "TEST");
+    const size_t entry = sizeof(CPD_REV2_HEADER);
+    file.replace(entry, 4, "data");
+    put(file, entry + offsetof(CPD_ENTRY, Offset), 0x40, 4);
+    put(file, entry + offsetof(CPD_ENTRY, Length), 0x100, 4);
     file.replace(0x40, 0x100, std::string(0x100, 'd'));
     return file;
 }
@@ -1672,35 +1879,40 @@ std::string codePartition(const char* name, const UINT8 headerVersion, const UIN
     std::string partition(size, 'c');
     partition.replace(0, manifest + manifestSize, std::string(manifest + manifestSize, '\0'));
     partition.replace(0, 4, "$CPD");
-    put(partition, 0x04, 1, 4);
-    put(partition, 0x08, headerVersion, 1);
-    put(partition, 0x09, 1, 1);
-    put(partition, 0x0A, tableHeader, 1);
-    partition.replace(0x0C, 4, name);
+    put(partition, offsetof(CPD_REV1_HEADER, NumEntries), 1, 4);
+    put(partition, offsetof(CPD_REV1_HEADER, HeaderVersion), headerVersion, 1);
+    put(partition, offsetof(CPD_REV1_HEADER, EntryVersion), 1, 1);
+    put(partition, offsetof(CPD_REV1_HEADER, HeaderLength), tableHeader, 1);
+    partition.replace(offsetof(CPD_REV1_HEADER, ShortName), 4, name);
     partition.replace(tableHeader, 8, std::string(name) + ".man");
-    put(partition, tableHeader + 12, manifest, 4);
-    put(partition, tableHeader + 16, manifestSize, 4);
+    put(partition, tableHeader + offsetof(CPD_ENTRY, Offset), manifest, 4);
+    put(partition, tableHeader + offsetof(CPD_ENTRY, Length), manifestSize, 4);
     put(partition, manifest + offsetof(CPD_MANIFEST_HEADER, HeaderType), ME_MANIFEST_HEADER_TYPE, 4);
     put(partition, manifest + offsetof(CPD_MANIFEST_HEADER, HeaderLength), sizeof(CPD_MANIFEST_HEADER) / 4, 4);
     put(partition, manifest + offsetof(CPD_MANIFEST_HEADER, Vendor), ME_MANIFEST_VENDOR_INTEL, 4);
     put(partition, manifest + offsetof(CPD_MANIFEST_HEADER, Size), manifestSize / 4, 4);
     put(partition, manifest + offsetof(CPD_MANIFEST_HEADER, HeaderId), ME_MANIFEST_HEADER_ID, 4);
-    put(partition, extensions, CPD_EXT_TYPE_FEATURE_PERMISSIONS, 4);
-    put(partition, extensions + 4, 0x10, 4);
-    put(partition, extensions + 8, 1, 4);
-    put(partition, extensions + 0x10, extensionType, 4);
-    put(partition, extensions + 0x14, sizeof(CPD_EXT_PARTITION_INFO), 4);
-    partition.replace(extensions + 0x18, 4, name);
-    put(partition, extensions + 0x1C, partitionLength, 4);
+    put(partition, extensions + offsetof(CPD_EXT_FEATURE_PERMISSIONS, ExtensionType),
+        CPD_EXT_TYPE_FEATURE_PERMISSIONS, 4);
+    put(partition, extensions + offsetof(CPD_EXT_FEATURE_PERMISSIONS, ExtensionLength), 0x10, 4);
+    put(partition, extensions + offsetof(CPD_EXT_FEATURE_PERMISSIONS, EntryCount), 1, 4);
+    const size_t info = extensions + 0x10;
+    put(partition, info + offsetof(CPD_EXT_PARTITION_INFO, ExtensionType), extensionType, 4);
+    put(partition, info + offsetof(CPD_EXT_PARTITION_INFO, ExtensionLength), sizeof(CPD_EXT_PARTITION_INFO), 4);
+    partition.replace(info + offsetof(CPD_EXT_PARTITION_INFO, PartitionName), 4, name);
+    put(partition, info + offsetof(CPD_EXT_PARTITION_INFO, PartitionLength), partitionLength, 4);
     return partition;
 }
+
+// The size of FTPR in the ME update file below, which ends at 1F40h, short of the region file's 2000h bytes
+static const UINT32 ME_UPDATE_FTPR_SIZE = 0xF40;
 
 // An ME update file whose only listed partition ends at 1F40h, with the bytes given behind it
 std::string meUpdateFileWith(const std::string & unlisted)
 {
     std::string file = meRegionFile(std::string(0x10, '\xFF'), 0x20);
-    put(file, 0x3C, 0xF40, 4);
-    return file.substr(0, 0x1F40) + unlisted;
+    put(file, FPT_ENTRIES_OFFSET + offsetof(FPT_HEADER_ENTRY, Size), ME_UPDATE_FTPR_SIZE, 4);
+    return file.substr(0, 0x1000 + ME_UPDATE_FTPR_SIZE) + unlisted;
 }
 
 // The name, offset and size of each item in an ME region file's root
@@ -1725,40 +1937,49 @@ std::string bpdtPartition(const std::string & partition)
     std::string data(0x1000, '\xFF');
     data.replace(0, sizeof(BPDT_HEADER) + sizeof(BPDT_ENTRY),
                  std::string(sizeof(BPDT_HEADER) + sizeof(BPDT_ENTRY), '\0'));
-    put(data, 0x00, BPDT_GREEN_SIGNATURE, 4);
-    put(data, 0x04, 1, 2);
-    put(data, 0x06, BPDT_HEADER_VERSION_2, 1);
-    put(data, 0x18, BPDT_ENTRY_TYPE_NFTP, 4);
-    put(data, 0x1C, 0x1000, 4);
-    put(data, 0x20, partition.size(), 4);
+    put(data, offsetof(BPDT_HEADER, Signature), BPDT_GREEN_SIGNATURE, 4);
+    put(data, offsetof(BPDT_HEADER, NumEntries), 1, 2);
+    put(data, offsetof(BPDT_HEADER, HeaderVersion), BPDT_HEADER_VERSION_2, 1);
+    const size_t entry = sizeof(BPDT_HEADER);
+    put(data, entry + offsetof(BPDT_ENTRY, Type), BPDT_ENTRY_TYPE_NFTP, 4);
+    put(data, entry + offsetof(BPDT_ENTRY, Offset), 0x1000, 4);
+    put(data, entry + offsetof(BPDT_ENTRY, Size), partition.size(), 4);
     return data + partition;
 }
+
+// The ME region of the image below takes the 4 KB blocks 1 to this one, and the BIOS region the two behind it.
+// RSTR lies at F80h from the data partition and is 18h bytes long
+static const UINT16 IFWI_ME_LAST_BLOCK = 5;
+static const UINT32 IFWI_RSTR_OFFSET = 0xF80;
+static const UINT32 IFWI_RSTR_SIZE = 0x18;
 
 // An Intel image whose ME region at 1000h is an IFWI 1.7 layout with the flags given. Its data partition starts
 // with a partition table of two entries, FTPR at 2000h and RSTR behind the table, and has a copy of the table
 // 1000h behind it when asked for
 std::string ifwi17Image(const UINT8 flags, const bool copy)
 {
-    std::string region(0x5000, '\xFF');
+    std::string region(IFWI_ME_LAST_BLOCK * 0x1000, '\xFF');
     region.replace(0, 0x1000, std::string(0x1000, '\0'));
-    put(region, 0x10, sizeof(IFWI_17_LAYOUT_HEADER) - 0x10, 2);
-    put(region, 0x12, flags, 1);
-    put(region, 0x18, 0x1000, 4);
-    put(region, 0x1C, 0x4000, 4);
+    put(region, offsetof(IFWI_17_LAYOUT_HEADER, HeaderSize), sizeof(IFWI_17_LAYOUT_HEADER) - 0x10, 2);
+    put(region, offsetof(IFWI_17_LAYOUT_HEADER, Flags), flags, 1);
+    put(region, offsetof(IFWI_17_LAYOUT_HEADER, DataPartition.Offset), 0x1000, 4);
+    put(region, offsetof(IFWI_17_LAYOUT_HEADER, DataPartition.Size), 0x4000, 4);
     std::string table = meRegionFile(std::string(0x10, '\xFF'), 0x20).substr(0x10, 0x40);
-    put(table, 0x04, 2, 4);
-    put(table, 0x28, 0x2000, 4);
+    put(table, offsetof(FPT_HEADER, NumEntries), 2, 4);
+    put(table, sizeof(FPT_HEADER) + offsetof(FPT_HEADER_ENTRY, Offset), 0x2000, 4);
     table += table.substr(0x20);
     table.replace(0x40, 4, "RSTR");
-    put(table, 0x48, 0xF80, 4);
-    put(table, 0x4C, 0x18, 4);
+    const size_t rstr = sizeof(FPT_HEADER) + sizeof(FPT_HEADER_ENTRY);
+    put(table, rstr + offsetof(FPT_HEADER_ENTRY, Offset), IFWI_RSTR_OFFSET, 4);
+    put(table, rstr + offsetof(FPT_HEADER_ENTRY, Size), IFWI_RSTR_SIZE, 4);
     region.replace(0x1000, table.size(), table);
     if (copy)
         region.replace(0x2000, table.size(), table);
-    region.replace(0x3000, 0x1000, std::string(0x1000, 'f'));
+    // FTPR, at its offset from the data partition
+    region.replace(0x1000 + 0x2000, 0x1000, std::string(0x1000, 'f'));
     std::vector<std::vector<UINT16>> regions;
-    regions.push_back(::region(1, 6, 7));
-    regions.push_back(::region(2, 1, 5));
+    regions.push_back(::region(Subtypes::BiosRegion, IFWI_ME_LAST_BLOCK + 1, IFWI_ME_LAST_BLOCK + 2));
+    regions.push_back(::region(Subtypes::MeRegion, 1, IFWI_ME_LAST_BLOCK));
     return intelDescriptor(regions) + region + ffsVolume(std::vector<std::string>(), 0x2000);
 }
 
@@ -1776,12 +1997,15 @@ std::string cseModule()
     return std::string(compressedCseModule, sizeof(compressedCseModule) - 1);
 }
 
+// The size the CSE module above unpacks to
+static const size_t CSE_MODULE_UNPACKED_SIZE = 0x300;
+
 std::string unpackedCseModule()
 {
     std::string data;
     for (UINT32 i = 0; i < 32; i++)
         data += str(usprintf("CSE module line %02u\n", i));
-    return padTo(data, 0x300, '\0');
+    return padTo(data, CSE_MODULE_UNPACKED_SIZE, '\0');
 }
 
 // A hash of the size given, in the reversed byte order module metadata keeps it in
@@ -1796,35 +2020,40 @@ std::string reversedHash(const std::string & data, const size_t size)
     return std::string(ordered.rbegin(), ordered.rend());
 }
 
+// The manifest of a CSE module file lies at 60h, behind the CPD's header and entries
+static const size_t CSE_FILE_MANIFEST = 0x60;
+
 // A file holding one CSE partition of a manifest, the metadata of a module and the module itself at 200h. The
 // metadata holds the module attributes given, with an uncompressed size of 300h
 std::string cseModuleFile(const std::string & module, const UINT8 compression, const UINT8 encryption,
                           const std::string & hash)
 {
     const char* const names[] = { "TEST.man", "kernel.met", "kernel" };
-    const size_t offsets[] = { 0x60, 0x100, 0x200 };
+    const size_t offsets[] = { CSE_FILE_MANIFEST, 0x100, 0x200 };
     const size_t sizes[] = { sizeof(CPD_MANIFEST_HEADER), sizeof(CPD_EXT_MODULE_ATTRIBUTES) + hash.size(),
                              module.size() };
+    const size_t count = sizeof(names) / sizeof(names[0]);
     std::string file(0x1000, '\xFF');
     file.replace(0, 0x200, std::string(0x200, '\0'));
     file.replace(0x00, 4, "$CPD");
-    put(file, 0x04, 3, 4);
-    put(file, 0x08, 2, 1);
-    put(file, 0x09, 1, 1);
-    put(file, 0x0A, 0x14, 1);
-    file.replace(0x0C, 4, "TEST");
-    for (size_t i = 0; i < 3; i++) {
-        file.replace(0x14 + 24 * i, std::string(names[i]).size(), names[i]);
-        put(file, 0x14 + 24 * i + 12, offsets[i], 4);
-        put(file, 0x14 + 24 * i + 16, sizes[i], 4);
+    put(file, offsetof(CPD_REV2_HEADER, NumEntries), count, 4);
+    put(file, offsetof(CPD_REV2_HEADER, HeaderVersion), CPD_HEADER_VERSION_2, 1);
+    put(file, offsetof(CPD_REV2_HEADER, EntryVersion), 1, 1);
+    put(file, offsetof(CPD_REV2_HEADER, HeaderLength), sizeof(CPD_REV2_HEADER), 1);
+    file.replace(offsetof(CPD_REV2_HEADER, ShortName), 4, "TEST");
+    for (size_t i = 0; i < count; i++) {
+        const size_t entry = sizeof(CPD_REV2_HEADER) + sizeof(CPD_ENTRY) * i;
+        file.replace(entry, std::string(names[i]).size(), names[i]);
+        put(file, entry + offsetof(CPD_ENTRY, Offset), offsets[i], 4);
+        put(file, entry + offsetof(CPD_ENTRY, Length), sizes[i], 4);
     }
-    put(file, 0x60 + offsetof(CPD_MANIFEST_HEADER, HeaderLength), sizeof(CPD_MANIFEST_HEADER) / 4, 4);
-    put(file, 0x60 + offsetof(CPD_MANIFEST_HEADER, HeaderId), ME_MANIFEST_HEADER_ID, 4);
+    put(file, CSE_FILE_MANIFEST + offsetof(CPD_MANIFEST_HEADER, HeaderLength), sizeof(CPD_MANIFEST_HEADER) / 4, 4);
+    put(file, CSE_FILE_MANIFEST + offsetof(CPD_MANIFEST_HEADER, HeaderId), ME_MANIFEST_HEADER_ID, 4);
     put(file, 0x100 + offsetof(CPD_EXT_MODULE_ATTRIBUTES, ExtensionType), CPD_EXT_TYPE_MODULE_ATTRIBUTES, 4);
     put(file, 0x100 + offsetof(CPD_EXT_MODULE_ATTRIBUTES, ExtensionLength), sizes[1], 4);
     put(file, 0x100 + offsetof(CPD_EXT_MODULE_ATTRIBUTES, CompressionType), compression, 1);
     put(file, 0x100 + offsetof(CPD_EXT_MODULE_ATTRIBUTES, Encryption), encryption, 1);
-    put(file, 0x100 + offsetof(CPD_EXT_MODULE_ATTRIBUTES, UncompressedSize), 0x300, 4);
+    put(file, 0x100 + offsetof(CPD_EXT_MODULE_ATTRIBUTES, UncompressedSize), CSE_MODULE_UNPACKED_SIZE, 4);
     put(file, 0x100 + offsetof(CPD_EXT_MODULE_ATTRIBUTES, CompressedSize), module.size(), 4);
     file.replace(0x100 + sizeof(CPD_EXT_MODULE_ATTRIBUTES), hash.size(), hash);
     file.replace(0x200, module.size(), module);
@@ -1850,24 +2079,47 @@ UModelIndex parseCseModule(const std::string & file, TreeModel & model, std::vec
     return UModelIndex();
 }
 
+// Fields of the module entries here that the parser only shows: where the module runs, the bits of its flags
+// other than the compression, and the first of the unknown dwords at the end
+static const UINT32 ME_MODULE_MEMORY_ADDRESS = 0x20040000;
+static const UINT32 ME_MODULE_MEMORY_SIZE = 0x1234;
+static const UINT32 ME_MODULE_ENTRY_POINT = 0x20041000;
+static const UINT32 ME_MODULE_OTHER_FLAGS = 0x3C006;
+static const UINT32 ME_MODULE_UNKNOWN = 3;
+
 // An entry of an ME 6 to 10 manifest describing a module, whose flags hold its compression in bits 4 to 6
 std::string meModuleEntry(const std::string & name, const std::string & unpacked, const UINT32 offset,
                           const size_t packedSize, const UINT8 compression, const size_t entrySize)
 {
     std::string entry(entrySize, '\0');
     entry.replace(0x00, 4, "$MME");
-    entry.replace(0x04, name.size(), name);
-    entry.replace(0x14, SHA256_HASH_SIZE, reversedHash(unpacked, SHA256_HASH_SIZE));
-    put(entry, 0x34, 0x20040000, 4);
-    put(entry, 0x38, offset, 4);
-    put(entry, 0x3C, unpacked.size(), 4);
-    put(entry, 0x40, packedSize, 4);
-    put(entry, 0x44, 0x1234, 4);
-    put(entry, 0x4C, 0x20041000, 4);
-    put(entry, 0x50, 0x3C006 | compression << 4, 4);
-    put(entry, 0x54, 3, 4);
+    entry.replace(offsetof(ME_MODULE_ENTRY, Name), name.size(), name);
+    entry.replace(offsetof(ME_MODULE_ENTRY, Hash), SHA256_HASH_SIZE, reversedHash(unpacked, SHA256_HASH_SIZE));
+    put(entry, offsetof(ME_MODULE_ENTRY, MemoryAddress), ME_MODULE_MEMORY_ADDRESS, 4);
+    put(entry, offsetof(ME_MODULE_ENTRY, Offset), offset, 4);
+    put(entry, offsetof(ME_MODULE_ENTRY, CodeSize), unpacked.size(), 4);
+    put(entry, offsetof(ME_MODULE_ENTRY, PackedSize), packedSize, 4);
+    put(entry, offsetof(ME_MODULE_ENTRY, MemorySize), ME_MODULE_MEMORY_SIZE, 4);
+    put(entry, offsetof(ME_MODULE_ENTRY, EntryPoint), ME_MODULE_ENTRY_POINT, 4);
+    put(entry, offsetof(ME_MODULE_ENTRY, Flags), ME_MODULE_OTHER_FLAGS | compression << 4, 4);
+    put(entry, offsetof(ME_MODULE_ENTRY, Unknown2), ME_MODULE_UNKNOWN, 4);
     return entry;
 }
+
+// The places of the modules in the code partition below, the 13 bytes of LZMA header that a CSE module's LZMA
+// stream starts with, and the 3 zero bytes that follow them in TXE
+static const UINT32 ME_CODE_HUFFMAN_OFFSET = 0x600;
+static const UINT32 ME_CODE_LZMA_OFFSET = 0x750;
+static const UINT32 ME_CODE_STORED_OFFSET = 0x900;
+static const size_t CSE_LZMA_HEADER_SIZE = 13;
+static const size_t CSE_LZMA_GAP_SIZE = 3;
+// The versions extension of the partition has room for three entries, of which it uses two. The version of MDMV
+// and of the partition is 1.1, its major and minor in the high and low 16 bits
+static const size_t ME_VERSIONS_SIZE = sizeof(ME_UPV_EXTENSION) + 3 * sizeof(ME_UPV_ENTRY);
+static const UINT32 ME_MDMV_VERSION = 0x10001;
+static const UINT32 ME_PARTITION_VERSION = 0x10001;
+// The memory address its chunk table gives, which the parser only shows
+static const UINT32 ME_CHUNK_MEMORY_ADDRESS = 0x10D00000;
 
 // The code partition of meRegionFile with the modules of ME 6 to 10: two Huffman ones with their chunk table at
 // 600h and data at 650h, an LZMA one at 750h and a stored one at 900h. In TXE, entries are longer, LZMA streams
@@ -1878,52 +2130,58 @@ std::string meCodePartition(const bool txe)
     const std::string stored(0x80, 's');
     std::string lzma = cseModule();
     if (!txe)
-        lzma.erase(13, 3);
+        lzma.erase(CSE_LZMA_HEADER_SIZE, CSE_LZMA_GAP_SIZE);
     std::string entries;
     if (!txe) {
-        entries += meModuleEntry("BUP", std::string(0x400, 'b'), 0x600, 0x80, 1, entrySize);
-        entries += meModuleEntry("KERNEL", std::string(0x800, 'k'), 0x600, 0x80, 1, entrySize);
+        entries += meModuleEntry("BUP", std::string(0x400, 'b'), ME_CODE_HUFFMAN_OFFSET, 0x80, 1, entrySize);
+        entries += meModuleEntry("KERNEL", std::string(0x800, 'k'), ME_CODE_HUFFMAN_OFFSET, 0x80, 1, entrySize);
     }
-    entries += meModuleEntry("HOSTCOMM", unpackedCseModule(), 0x750, lzma.size(), 2, entrySize);
-    entries += meModuleEntry("TDT", stored, 0x900, 0, 0, entrySize);
+    entries += meModuleEntry("HOSTCOMM", unpackedCseModule(), ME_CODE_LZMA_OFFSET, lzma.size(), 2, entrySize);
+    entries += meModuleEntry("TDT", stored, ME_CODE_STORED_OFFSET, 0, 0, entrySize);
     const UINT32 count = (UINT32)(entries.size() / entrySize);
 
-    std::string versions(0x24, '\0');
+    std::string versions(ME_VERSIONS_SIZE, '\0');
     versions.replace(0, 4, "$UPV");
-    put(versions, 0x04, 0x24 / 4, 4);
-    put(versions, 0x08, 2, 4);
-    versions.replace(0x0C, 4, "LOCL");
-    put(versions, 0x10, 1, 4);
-    versions.replace(0x14, 4, "MDMV");
-    put(versions, 0x18, 0x10001, 4);
-    std::string sizes = mcpExtension(0, 0) + std::string(0xC, '\0');
-    put(sizes, 0x04, 0x44 / 4, 4);
-    const size_t sizesOffset = 0x290 + entries.size() + entrySize;
+    put(versions, offsetof(ME_UPV_EXTENSION, Length), ME_VERSIONS_SIZE / 4, 4);
+    put(versions, offsetof(ME_UPV_EXTENSION, Count), 2, 4);
+    const size_t locl = sizeof(ME_UPV_EXTENSION);
+    versions.replace(locl + offsetof(ME_UPV_ENTRY, Name), 4, "LOCL");
+    put(versions, locl + offsetof(ME_UPV_ENTRY, Version), 1, 4);
+    const size_t mdmv = locl + sizeof(ME_UPV_ENTRY);
+    versions.replace(mdmv + offsetof(ME_UPV_ENTRY, Name), 4, "MDMV");
+    put(versions, mdmv + offsetof(ME_UPV_ENTRY, Version), ME_MDMV_VERSION, 4);
+    std::string sizes = mcpExtension(0, 0) + std::string(sizeof(ME_MCP_EXTENSION_VERSION), '\0');
+    put(sizes, offsetof(ME_MCP_EXTENSION, Length), sizes.size() / 4, 4);
+    const size_t sizesOffset = ME6_MANIFEST_SIZE + entries.size() + entrySize;
     std::string partition = meManifest("FTPR", entries + std::string(entrySize, '\xFF') + sizes + versions);
     const size_t manifestSize = partition.size();
     put(partition, 0x20, count, 4);
 
     partition.resize(0x1000, '\xFF');
     if (!txe) {
-        std::string table(0x50, '\0');
+        // The table with the entries of its four chunks, and the packed data behind it at 650h
+        std::string table(sizeof(ME_CHUNK_TABLE_HEADER) + 4 * sizeof(UINT32), '\0');
         table.replace(0, 4, "LLUT");
-        put(table, 0x04, 4, 4);
-        put(table, 0x08, 0x10D00000, 4);
-        put(table, 0x10, 0x100, 4);
-        put(table, 0x14, 0x1650, 4);
-        put(table, 0x30, 0x400, 4);
-        table.replace(0x38, 6, "PCH A0");
-        partition.replace(0x600, 0x150, table + std::string(0x100, 'h'));
+        put(table, offsetof(ME_CHUNK_TABLE_HEADER, Count), 4, 4);
+        put(table, offsetof(ME_CHUNK_TABLE_HEADER, MemoryAddress), ME_CHUNK_MEMORY_ADDRESS, 4);
+        put(table, offsetof(ME_CHUNK_TABLE_HEADER, DataSize), 0x100, 4);
+        put(table, offsetof(ME_CHUNK_TABLE_HEADER, DataOffset), 0x1000 + ME_CODE_HUFFMAN_OFFSET + table.size(), 4);
+        put(table, offsetof(ME_CHUNK_TABLE_HEADER, ChunkSize), 0x400, 4);
+        const std::string chipset = "PCH A0";
+        table.replace(offsetof(ME_CHUNK_TABLE_HEADER, Chipset), chipset.size(), chipset);
+        partition.replace(ME_CODE_HUFFMAN_OFFSET, table.size() + 0x100, table + std::string(0x100, 'h'));
     }
-    partition.replace(0x750, lzma.size(), lzma);
-    partition.replace(0x900, stored.size(), stored);
+    partition.replace(ME_CODE_LZMA_OFFSET, lzma.size(), lzma);
+    partition.replace(ME_CODE_STORED_OFFSET, stored.size(), stored);
 
-    put(partition, sizesOffset + 0x08, 0x1000 - manifestSize, 4);
-    put(partition, sizesOffset + 0x0C, manifestSize, 4);
-    put(partition, sizesOffset + 0x10, 0x1000, 4);
+    put(partition, sizesOffset + offsetof(ME_MCP_EXTENSION, CodeSize), 0x1000 - manifestSize, 4);
+    put(partition, sizesOffset + offsetof(ME_MCP_EXTENSION, ManifestSize), manifestSize, 4);
+    put(partition, sizesOffset + offsetof(ME_MCP_EXTENSION, PartitionOffset), 0x1000, 4);
     const std::string hash = reversedHash(partition.substr(manifestSize), SHA256_HASH_SIZE);
-    partition.replace(sizesOffset + 0x14, hash.size(), std::string(hash.rbegin(), hash.rend()));
-    put(partition, sizesOffset + 0x3C, 0x10001, 4);
+    partition.replace(sizesOffset + offsetof(ME_MCP_EXTENSION, CodeHash), hash.size(),
+                      std::string(hash.rbegin(), hash.rend()));
+    const size_t version = sizesOffset + sizeof(ME_MCP_EXTENSION);
+    put(partition, version + offsetof(ME_MCP_EXTENSION_VERSION, PartitionVersion), ME_PARTITION_VERSION, 4);
     return partition;
 }
 
@@ -1963,7 +2221,7 @@ std::vector<std::string> childItems(const TreeModel & model, const UModelIndex &
 // Huffman codewords, given as digits, as bytes with the highest bit first
 std::string packBits(const std::string & bits)
 {
-    std::string packed((bits.size() + 7) / 8, '\0');
+    std::string packed(ALIGN8(bits.size()) / 8, '\0');
     for (size_t i = 0; i < bits.size(); i++) {
         if (bits[i] == '1')
             packed[i / 8] = (char)(packed[i / 8] | 0x80 >> (i % 8));
@@ -1979,22 +2237,36 @@ std::string repeated(const std::string & codeword, const size_t count)
     return bits;
 }
 
+// The length of the longest codewords of the codes of ME 12 and ME 11, and how many of the codeword 1111111,
+// which stands for zero bytes in both, follow them
+static const size_t ME12_LONGEST_CODEWORD = 17;
+static const size_t ME11_LONGEST_CODEWORD = 15;
+static const size_t ME12_ZERO_CODEWORDS = 1361;
+static const size_t ME11_ZERO_CODEWORDS = 1022;
+// An entry of a Huffman module's table of pages: the page's offset in the low 25 bits, and above them whether
+// it is packed as code or as data
+static const UINT32 HUFFMAN_PAGE_KIND_SHIFT = 25;
+static const UINT32 HUFFMAN_CODE_PAGE = 0x20;
+static const UINT32 HUFFMAN_DATA_PAGE = 0x60;
+
 // A Huffman module of two 1000h-byte pages, the first packed as code and the second as data, with the codes of
 // ME 11 or ME 12: some symbols, among them those of the longest codewords, then zeros
 std::string huffmanModule(const bool me11)
 {
-    std::string code =
-        std::string(17, '0') + std::string(16, '0') + "1" + "1111101" + repeated("1111111", 1361) + "10101111";
-    std::string data =
-        std::string(17, '0') + std::string(16, '0') + "1" + "1111101" + repeated("1111111", 1361) + "011100010";
+    const std::string longest(ME12_LONGEST_CODEWORD, '0');
+    const std::string zeros = repeated("1111111", ME12_ZERO_CODEWORDS);
+    std::string code = longest + std::string(16, '0') + "1" + "1111101" + zeros + "10101111";
+    std::string data = longest + std::string(16, '0') + "1" + "1111101" + zeros + "011100010";
     if (me11) {
-        code = std::string(15, '0') + "1111101" + repeated("1111111", 1022) + "1111110";
-        data = std::string(15, '0') + "1111100" + repeated("1111111", 1022) + "1111110";
+        const std::string longest11(ME11_LONGEST_CODEWORD, '0');
+        const std::string zeros11 = repeated("1111111", ME11_ZERO_CODEWORDS);
+        code = longest11 + "1111101" + zeros11 + "1111110";
+        data = longest11 + "1111100" + zeros11 + "1111110";
     }
     const std::string codePage = packBits(code);
     std::string table(8, '\0');
-    put(table, 0, 0x40000000, 4);
-    put(table, 4, 0xC0000000 + codePage.size(), 4);
+    put(table, 0, HUFFMAN_CODE_PAGE << HUFFMAN_PAGE_KIND_SHIFT, 4);
+    put(table, 4, (HUFFMAN_DATA_PAGE << HUFFMAN_PAGE_KIND_SHIFT) + codePage.size(), 4);
     return table + codePage + packBits(data);
 }
 
@@ -2007,6 +2279,9 @@ std::string unpackedHuffmanModule(const bool me11)
     return padTo(code, 0x1000, '\0') + padTo(data, 0x1000, '\0');
 }
 
+// The bit of a CPD entry's offset that marks a Huffman-packed module, above the 25 bits of the offset
+static const UINT32 CPD_ENTRY_HUFFMAN_SHIFT = 25;
+
 // A CSE partition file of the version given, holding a Huffman module with the codes of ME 11 or ME 12 that
 // unpacks to the size given. Without metadata, its item runs past its data into FFh bytes
 std::string cseHuffmanFile(const std::string & module, const bool me11, const UINT16 major, const UINT16 minor,
@@ -2015,15 +2290,20 @@ std::string cseHuffmanFile(const std::string & module, const bool me11, const UI
     const std::string hash = reversedHash(unpackedHuffmanModule(me11), SHA256_HASH_SIZE);
     std::string file = cseModuleFile(module, CPD_EXT_MODULE_COMPRESSION_TYPE_HUFFMAN, encryption, hash)
         + std::string(0x2000, '\xFF');
-    put(file, 0x60 + offsetof(CPD_MANIFEST_HEADER, VersionMajor), major, 2);
-    put(file, 0x60 + offsetof(CPD_MANIFEST_HEADER, VersionMinor), minor, 2);
+    put(file, CSE_FILE_MANIFEST + offsetof(CPD_MANIFEST_HEADER, VersionMajor), major, 2);
+    put(file, CSE_FILE_MANIFEST + offsetof(CPD_MANIFEST_HEADER, VersionMinor), minor, 2);
     put(file, 0x100 + offsetof(CPD_EXT_MODULE_ATTRIBUTES, UncompressedSize), size, 4);
-    put(file, 0x14 + 24 * 2 + 12, 0x200 | 1U << 25, 4);
-    put(file, 0x14 + 24 * 2 + 16, size, 4);
+    // The entry of the module, the third, marks it as Huffman-packed
+    const size_t entry = sizeof(CPD_REV2_HEADER) + 2 * sizeof(CPD_ENTRY);
+    put(file, entry + offsetof(CPD_ENTRY, Offset), 0x200 | 1U << CPD_ENTRY_HUFFMAN_SHIFT, 4);
+    put(file, entry + offsetof(CPD_ENTRY, Length), size, 4);
     if (!metadata)
-        put(file, 0x14 + 24 + 12, 0, 4);
+        put(file, sizeof(CPD_REV2_HEADER) + sizeof(CPD_ENTRY) + offsetof(CPD_ENTRY, Offset), 0, 4);
     return file;
 }
+
+// The body of the large file in the middle of the OBB volume below
+static const size_t OBB_LARGE_FILE_SIZE = 0x1800;
 
 // An OBB partition of 5000h bytes: volumes named IBBR at 1000h, OBB at 1800h and NvStorage at 4800h. The files of
 // the second one lie at 48h, 460h and 1C78h
@@ -2032,23 +2312,26 @@ std::string obbPartition()
     const char* names[] = { "IBBR", "OBB", "NvStorage" };
     const UINT32 offsets[] = { 0x1000, 0x1800, 0x4800 };
     const UINT32 sizes[] = { 0x800, 0x3000, 0x800 };
+    const size_t count = sizeof(names) / sizeof(names[0]);
     std::vector<std::string> files;
-    files.push_back(ffsFile(0x41, EFI_FV_FILETYPE_RAW, std::string(0x400, 'a')));
-    files.push_back(ffsFile(0x42, EFI_FV_FILETYPE_RAW, std::string(0x1800, 'b')));
-    files.push_back(ffsFile(0x43, EFI_FV_FILETYPE_RAW, std::string(0x400, 'c')));
+    files.push_back(ffsFile('A', EFI_FV_FILETYPE_RAW, std::string(0x400, 'a')));
+    files.push_back(ffsFile('B', EFI_FV_FILETYPE_RAW, std::string(OBB_LARGE_FILE_SIZE, 'b')));
+    files.push_back(ffsFile('C', EFI_FV_FILETYPE_RAW, std::string(0x400, 'c')));
 
     std::string partition(0x1000, '\xFF');
-    partition.replace(0, 0x58, std::string(0x58, '\0'));
+    const size_t tableSize = sizeof(CPD_REV1_HEADER) + sizeof(CPD_ENTRY) * count;
+    partition.replace(0, tableSize, std::string(tableSize, '\0'));
     partition.replace(0x00, 4, "$CPD");
-    put(partition, 0x04, 3, 4);
-    put(partition, 0x08, 1, 1);
-    put(partition, 0x09, 1, 1);
-    put(partition, 0x0A, 0x10, 1);
-    partition.replace(0x0C, 4, "OBBP");
-    for (size_t i = 0; i < 3; i++) {
-        partition.replace(0x10 + 24 * i, strlen(names[i]), names[i]);
-        put(partition, 0x10 + 24 * i + 12, offsets[i], 4);
-        put(partition, 0x10 + 24 * i + 16, sizes[i], 4);
+    put(partition, offsetof(CPD_REV1_HEADER, NumEntries), count, 4);
+    put(partition, offsetof(CPD_REV1_HEADER, HeaderVersion), CPD_HEADER_VERSION_1, 1);
+    put(partition, offsetof(CPD_REV1_HEADER, EntryVersion), 1, 1);
+    put(partition, offsetof(CPD_REV1_HEADER, HeaderLength), sizeof(CPD_REV1_HEADER), 1);
+    partition.replace(offsetof(CPD_REV1_HEADER, ShortName), 4, "OBBP");
+    for (size_t i = 0; i < count; i++) {
+        const size_t entry = sizeof(CPD_REV1_HEADER) + sizeof(CPD_ENTRY) * i;
+        partition.replace(entry, strlen(names[i]), names[i]);
+        put(partition, entry + offsetof(CPD_ENTRY, Offset), offsets[i], 4);
+        put(partition, entry + offsetof(CPD_ENTRY, Length), sizes[i], 4);
         std::vector<std::string> volumeFiles(1, files[i]);
         if (i == 1)
             volumeFiles = files;
@@ -2057,17 +2340,23 @@ std::string obbPartition()
     return partition;
 }
 
+// The version of the $IMD records here, 5.9.69.0
+static const UINT16 IMD_RECORD_MAJOR = 5;
+static const UINT16 IMD_RECORD_MINOR = 9;
+static const UINT16 IMD_RECORD_HOTFIX = 69;
+
 // An $IMD record of the given name, version 5.9.69.0 and value, followed by its properties
 std::string imdRecord(const std::string & name, const UINT16 value, const std::string & properties)
 {
     std::string record(sizeof(IMD_RECORD), '\0');
-    put(record, 0, 2, 1);
-    put(record, 1, record.size() + properties.size(), 2);
-    record.replace(3, name.size(), name);
-    put(record, 0x23, 5, 2);
-    put(record, 0x25, 9, 2);
-    put(record, 0x27, 69, 2);
-    put(record, 0x2D, value, 2);
+    put(record, offsetof(IMD_RECORD, Type), 2, 1);
+    put(record, offsetof(IMD_RECORD, Length), record.size() + properties.size(), 2);
+    record.replace(offsetof(IMD_RECORD, Name), name.size(), name);
+    const size_t version = offsetof(IMD_RECORD, Version);
+    put(record, version, IMD_RECORD_MAJOR, 2);
+    put(record, version + sizeof(UINT16), IMD_RECORD_MINOR, 2);
+    put(record, version + 2 * sizeof(UINT16), IMD_RECORD_HOTFIX, 2);
+    put(record, offsetof(IMD_RECORD, Value), value, 2);
     return record + properties;
 }
 
@@ -2085,9 +2374,9 @@ std::string imdImage(const std::vector<std::string> & records)
         directory += records[i];
     put(directory, 4, directory.size(), 4);
     const Bytef* bytes = reinterpret_cast<const Bytef*>(directory.data());
-    uLong crc = crc32(0, bytes, 12);
+    uLong crc = crc32(0, bytes, offsetof(IMD_HEADER, Crc32));
     crc = crc32(crc, bytes + sizeof(IMD_HEADER), (uInt)(directory.size() - sizeof(IMD_HEADER)));
-    put(directory, 12, crc, 4);
+    put(directory, offsetof(IMD_HEADER, Crc32), crc, 4);
     std::string image = intelImage(false);
     image.replace(0x1000, 0x1000, directory + std::string(0x1000 - directory.size(), '\xFF'));
     return image;

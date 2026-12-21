@@ -188,7 +188,9 @@ TEST_CASE("Data that only looks like a BIOS info table leaves the executable who
 {
     const std::string entry = biosInfoEntry(INTEL_FIT_TYPE_BIOS_STARTUP_MODULE, 0, 0x10000, 0xFFFF0000);
     const std::string good = biosInfoTable(std::vector<std::string>(2, entry));
-    std::string reserved = good, none = good, tooMany = good;
+    std::string reserved = good;
+    std::string none = good;
+    std::string tooMany = good;
     put(reserved, 0x0C, 1, 4);
     put(none, 0x08, 0, 4);
     put(tooMany, 0x08, BIOS_INFO_MAX_ENTRIES + 1, 4);

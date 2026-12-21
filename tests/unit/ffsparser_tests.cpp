@@ -1867,13 +1867,16 @@ TEST_CASE("A Boot Guard manifest stays with its file outside a volume, which the
     broken[0] = (char)(broken[0] ^ 1);
     for (int i = 0; i < 4; i++) {
         CAPTURE(i);
-        const bool bruteForce = (i & 1) != 0, valid = i < 2;
+        const bool bruteForce = (i & 1) != 0;
+        const bool valid = i < 2;
         const std::string placedFile = valid ? file : broken;
         const std::string data = std::string(8, '\x3C') + placedFile + std::string(8, '\x3C');
         const UByteArray image =
             toBytes(topVolume(std::vector<std::string>(1, ffsFile(0xFF, EFI_FV_FILETYPE_PAD, data))));
-        TreeModel normalModel, model;
-        FfsParser normal(&normalModel), parser(&model);
+        TreeModel normalModel;
+        TreeModel model;
+        FfsParser normal(&normalModel);
+        FfsParser parser(&model);
         REQUIRE(normal.parse(image) == U_SUCCESS);
         parser.setBruteForce(bruteForce);
         REQUIRE(parser.parse(image) == U_SUCCESS);

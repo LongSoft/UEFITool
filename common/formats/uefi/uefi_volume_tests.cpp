@@ -174,7 +174,8 @@ TEST_CASE("A volume records the GUIDs its pad files use, with their counts")
     REQUIRE(parser.parse(toBytes(ffsVolume(files))) == U_SUCCESS);
     const std::vector<ItemRecord> pads = model.records(firstItem(model, Types::Volume), RecordKinds::PadFileGuid);
     REQUIRE(pads.size() == 2);
-    PAD_FILE_GUID_RECORD first, second;
+    PAD_FILE_GUID_RECORD first;
+    PAD_FILE_GUID_RECORD second;
     REQUIRE(ByteReader(pads[0].data).read(0, first));
     REQUIRE(ByteReader(pads[1].data).read(0, second));
     CHECK(first.guid.Data1 == 0x22222222);
