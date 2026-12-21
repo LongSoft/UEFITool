@@ -514,6 +514,28 @@ TEST_CASE("A message of an item that moved isn't new, and one of another item in
     }
 }
 
+TEST_CASE("The new message of a copy is the copy's, also where the copy takes the place of an item that moved")
+{
+    // Files with a section of an unknown type each, and a copy of the third behind it, with another name
+    const char* const bodies[] = { "aaaa", "bbbb", "cccc", "dddd" };
+    std::vector<std::string> files;
+    for (size_t i = 0; i < 4; i++)
+        files.push_back(ffsFile((UINT8)(0x41 + i), EFI_FV_FILETYPE_FREEFORM, ffsSection(0x30, bodies[i])));
+    std::vector<std::string> doubled = files;
+    doubled.insert(doubled.begin() + 3, ffsFile(0x45, EFI_FV_FILETYPE_FREEFORM, ffsSection(0x30, "cccc")));
+    const ParsedBytes before(ffsVolume(files, 0x200));
+    const ParsedBytes after(ffsVolume(doubled, 0x200));
+    REQUIRE(after.messages.size() == before.messages.size() + 1);
+    std::vector<BuildEffect> found = effects(before, after);
+    found.erase(
+        std::remove_if(found.begin(), found.end(),
+                       [](const BuildEffect & effect) { return effect.kind != BuildEffectKinds::NewMessage; }),
+        found.end());
+    REQUIRE(found.size() == 1);
+    const UModelIndex volume = after.model.index(0, 0, after.model.index(0, 0));
+    CHECK(found[0].index == after.model.index(0, 0, after.model.index(3, 0, volume)));
+}
+
 TEST_CASE("All items that differ in one parent are one effect, on the first one from before the change")
 {
     const struct {

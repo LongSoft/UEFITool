@@ -14,6 +14,7 @@ WITHOUT WARRANTIES OR REPRESENTATIONS OF ANY KIND, EITHER EXPRESS OR IMPLIED.
 #include "buildeffects.h"
 
 #include <algorithm>
+#include <cstring>
 #include <map>
 #include <utility>
 
@@ -57,6 +58,17 @@ typedef std::pair<UINT32, std::pair<bool, UINT32>> MessagePlace;
 // The same by what the item is, for one that moved
 typedef std::pair<UINT32, std::pair<std::pair<UINT8, UINT8>, UString>> MessageItem;
 
+// How a message now is taken for one from before, in the order they are tried
+namespace MessageMatches {
+enum : UINT8 {
+    Unchanged, // At the same place, which no byte of the change is in
+    Moved,     // At an item of the same kind with the same bytes
+    AtPlace,   // At the same place, where the item changed
+    SameKind,  // At an item of the same kind
+    Count
+};
+}
+
 // Compares an image with the one a change made of it
 class EffectFinder {
 public:
@@ -79,6 +91,10 @@ private:
     void compareHash(const HashFacts & hash, const HashFacts* hashNow);
     void compareHashes();
     void compareRecoveryPaths(const UModelIndex & index);
+    bool isUnchanged(const UModelIndex & oldItem, const UModelIndex & newItem) const;
+    bool hasSameBytes(const UModelIndex & oldItem, const UModelIndex & newItem) const;
+    bool takeMessage(const Message & message, const UINT8 match, const std::vector<size_t> & candidates,
+                     std::vector<bool> & isTaken) const;
     void compareMessages();
     void compareItems(const UModelIndex & oldParent, const UModelIndex & newParent);
     void compareReferences();
@@ -360,34 +376,100 @@ void EffectFinder::compareRecoveryPaths(const UModelIndex & index)
         compareRecoveryPaths(before.model.index(i, 0, index));
 }
 
-// An item can have several messages of one number. The items that are where they were come first, as more than one
-// can have the same name
+// Whether the item of an old message is still there: of the same kind, and its place in the image has no change
+bool EffectFinder::isUnchanged(const UModelIndex & oldItem, const UModelIndex & newItem) const
+{
+    UModelIndex holder = oldItem;
+    while (holder.isValid() && !before.model.inImage(holder))
+        holder = before.model.parent(holder);
+    const UINT64 start = before.model.base(holder);
+    const UINT64 size =
+        (UINT64)before.model.headerSize(holder) + before.model.bodySize(holder) + before.model.tailSize(holder);
+    return isSameKind(before.model, oldItem, after.model, newItem) && changeIn(start, start + size) == NULL;
+}
+
+// Whether an item has the same bytes as one from before, wherever it is now
+bool EffectFinder::hasSameBytes(const UModelIndex & oldItem, const UModelIndex & newItem) const
+{
+    if (!isSameKind(before.model, oldItem, after.model, newItem))
+        return false;
+    const bool isInImages = before.model.inImage(oldItem) && after.model.inImage(newItem);
+    if (!isInImages) {
+        return before.model.header(oldItem) == after.model.header(newItem)
+            && before.model.body(oldItem) == after.model.body(newItem)
+            && before.model.tail(oldItem) == after.model.tail(newItem);
+    }
+    const UINT64 size =
+        (UINT64)before.model.headerSize(oldItem) + before.model.bodySize(oldItem) + before.model.tailSize(oldItem);
+    const UINT64 oldStart = before.model.base(oldItem);
+    const UINT64 newStart = after.model.base(newItem);
+    const bool fits =
+        oldStart + size <= (UINT64)before.bytes.size() && newStart + size <= (UINT64)after.bytes.size();
+    return fits
+        && memcmp(before.bytes.constData() + oldStart, after.bytes.constData() + newStart, (size_t)size) == 0;
+}
+
+// Takes the first message from before that is still left and that a message now is, by one way of matching them
+bool EffectFinder::takeMessage(const Message & message, const UINT8 match, const std::vector<size_t> & candidates,
+                               std::vector<bool> & isTaken) const
+{
+    for (size_t i = 0; i < candidates.size(); i++) {
+        if (isTaken[candidates[i]])
+            continue;
+        const UModelIndex & oldItem = before.messages[candidates[i]].index;
+        bool isMatch = true;
+        if (match == MessageMatches::Unchanged)
+            isMatch = isUnchanged(oldItem, message.index);
+        else if (match == MessageMatches::Moved)
+            isMatch = hasSameBytes(oldItem, message.index);
+        if (isMatch) {
+            isTaken[candidates[i]] = true;
+            return true;
+        }
+    }
+    return false;
+}
+
+// An item can have several messages of one number, and more than one item can have the same name. The items that
+// are as they were come first, then those that moved, so that a copy that takes the place of an item that moved
+// doesn't take its messages too
 void EffectFinder::compareMessages()
 {
-    std::map<MessagePlace, std::vector<MessageItem>> known;
-    for (size_t i = 0; i < before.messages.size(); i++)
-        known[placeOf(before.model, before.messages[i])].push_back(itemOf(before.model, before.messages[i]));
-    std::vector<Message> others;
+    std::map<MessagePlace, std::vector<size_t>> byPlace;
+    std::map<MessageItem, std::vector<size_t>> byItem;
+    for (size_t i = 0; i < before.messages.size(); i++) {
+        byPlace[placeOf(before.model, before.messages[i])].push_back(i);
+        byItem[itemOf(before.model, before.messages[i])].push_back(i);
+    }
+    std::vector<bool> isTaken(before.messages.size(), false);
+    std::vector<size_t> left;
     for (size_t i = 0; i < after.messages.size(); i++) {
-        const Message & message = after.messages[i];
-        std::vector<MessageItem> & left = known[placeOf(after.model, message)];
-        if (!left.empty())
-            left.pop_back();
-        else if (message.level != MessageLevels::Info)
-            others.push_back(message);
+        if (after.messages[i].level != MessageLevels::Info)
+            left.push_back(i);
     }
-    std::map<MessageItem, size_t> moved;
-    for (std::map<MessagePlace, std::vector<MessageItem>>::const_iterator it = known.begin(); it != known.end();
-         ++it) {
-        for (size_t i = 0; i < it->second.size(); i++)
-            moved[it->second[i]] += 1;
+    const std::vector<size_t> none;
+    for (UINT8 match = 0; match < MessageMatches::Count; match++) {
+        const bool isByPlace = match == MessageMatches::Unchanged || match == MessageMatches::AtPlace;
+        std::vector<size_t> unmatched;
+        for (size_t i = 0; i < left.size(); i++) {
+            const Message & message = after.messages[left[i]];
+            const std::vector<size_t>* candidates = &none;
+            const std::map<MessagePlace, std::vector<size_t>>::const_iterator place =
+                byPlace.find(placeOf(after.model, message));
+            const std::map<MessageItem, std::vector<size_t>>::const_iterator item =
+                byItem.find(itemOf(after.model, message));
+            if (isByPlace && place != byPlace.end())
+                candidates = &place->second;
+            else if (!isByPlace && item != byItem.end())
+                candidates = &item->second;
+            if (!takeMessage(message, match, *candidates, isTaken))
+                unmatched.push_back(left[i]);
+        }
+        left.swap(unmatched);
     }
-    for (size_t i = 0; i < others.size(); i++) {
-        size_t & left = moved[itemOf(after.model, others[i])];
-        if (left > 0)
-            left -= 1;
-        else
-            addEffect(BuildEffectKinds::NewMessage, others[i].index, messageToUString(&after.model, others[i]));
+    for (size_t i = 0; i < left.size(); i++) {
+        const Message & message = after.messages[left[i]];
+        addEffect(BuildEffectKinds::NewMessage, message.index, messageToUString(&after.model, message));
     }
 }
 
