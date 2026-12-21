@@ -201,6 +201,7 @@ ALLOWED = [
 SHELLS = ('bash', 'powershell')
 PLACEHOLDER = re.compile(r'@@([A-Za-z0-9_]+)@@')
 FOLDER = re.compile(r'^[A-Za-z0-9_./:\\-]+$')
+ENV_NAME = re.compile(r'^[A-Za-z_][A-Za-z0-9_]*$')
 JOB_KEY = re.compile(r'^  ([A-Za-z_][\w-]*):\s*$')
 
 
@@ -267,7 +268,22 @@ def command_list(name, machine, key, required):
     return [os.path.expanduser(word) if word.startswith('~/') else word for word in command]
 
 
+def object_of(value, what):
+    """value when it is a JSON object, or a ConfigError that says what should be one"""
+    if not isinstance(value, dict):
+        raise ConfigError('%s must be an object' % what)
+    return value
+
+
+def strings_of(value, what):
+    """A JSON object whose values are all strings, as a dict, or a ConfigError"""
+    if not isinstance(value, dict) or not all(isinstance(item, str) for item in value.values()):
+        raise ConfigError('%s must be an object of strings' % what)
+    return dict(value)
+
+
 def read_machine(name, machine):
+    object_of(machine, 'machine %s' % name)
     if machine.get('shell') not in SHELLS:
         raise ConfigError('machine %s: shell must be one of %s' % (name, ', '.join(SHELLS)))
     folder = machine.get('dir')
@@ -284,21 +300,27 @@ def read_machine(name, machine):
         raise ConfigError('machine %s: start and stop go together' % name)
     return Machine(name, machine['shell'], command_list(name, machine, 'run', True),
                    command_list(name, machine, 'copy', True), folder, command_list(name, machine, 'up', False),
-                   start, stop, dict(machine.get('values', {})))
+                   start, stop, strings_of(machine.get('values', {}), 'machine %s: values' % name))
 
 
 def load_config(path, jobs):
     """The machines of the config file and the place of each job in it. jobs are the jobs there are"""
     with open(path) as f:
-        data = json.load(f)
-    machines = {name: read_machine(name, machine) for name, machine in data.get('machines', {}).items()}
+        data = object_of(json.load(f), 'the config')
+    machines = {name: read_machine(name, machine)
+                for name, machine in object_of(data.get('machines', {}), 'machines').items()}
     places = {}
-    for key, place in data.get('jobs', {}).items():
+    for key, place in object_of(data.get('jobs', {}), 'jobs').items():
         if key not in jobs:
             raise ConfigError('job %s: there is no such job' % key)
-        if place.get('machine') not in machines:
+        if object_of(place, 'job %s' % key).get('machine') not in machines:
             raise ConfigError('job %s: no machine %s' % (key, place.get('machine')))
-        places[key] = Place(place['machine'], dict(place.get('values', {})), dict(place.get('env', {})))
+        env = strings_of(place.get('env', {}), 'job %s: env' % key)
+        # The names go into the scripts as they are, as in export NAME= and $env:NAME =
+        names = [name for name in env if not ENV_NAME.match(name)]
+        if names:
+            raise ConfigError('job %s: env names no variable: %s' % (key, ', '.join(names)))
+        places[key] = Place(place['machine'], strings_of(place.get('values', {}), 'job %s: values' % key), env)
     return Config(machines, places)
 
 

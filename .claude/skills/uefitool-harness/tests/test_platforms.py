@@ -87,11 +87,33 @@ class ConfigFile(unittest.TestCase):
             'a folder with a space': ({'vm': dict(MACHINE, dir='/var/tmp/my dir')}, {'job_a': {'machine': 'vm'}}),
             'a folder with a shell character': ({'vm': dict(MACHINE, dir='/w/$(x)')},
                                                 {'job_a': {'machine': 'vm'}}),
+            # Wrong types are config errors too, not a traceback halfway through a run
+            'machines as a list': ([MACHINE], {'job_a': {'machine': 'vm'}}),
+            'a machine that is a string': ({'vm': 'linux'}, {'job_a': {'machine': 'vm'}}),
+            'a job that is a string': ({'vm': MACHINE}, {'job_a': 'vm'}),
+            'a number in the values of a machine': ({'vm': dict(MACHINE, values={'qt': 6})},
+                                                    {'job_a': {'machine': 'vm'}}),
+            'a number in the values of a job': ({'vm': MACHINE},
+                                                {'job_a': {'machine': 'vm', 'values': {'qt': 6}}}),
+            'a number in env': ({'vm': MACHINE}, {'job_a': {'machine': 'vm', 'env': {'A': 1}}}),
+            'env as a list': ({'vm': MACHINE}, {'job_a': {'machine': 'vm', 'env': ['A']}}),
+            # A name goes into the script as it is, as in export NAME= and $env:NAME =
+            'an env name with a space': ({'vm': MACHINE}, {'job_a': {'machine': 'vm', 'env': {'A B': 'x'}}}),
+            'an env name with a shell character': ({'vm': MACHINE},
+                                                   {'job_a': {'machine': 'vm', 'env': {'A;rm': 'x'}}}),
         }
         for name, (machines, places) in cases.items():
             with self.subTest(name), tempfile.TemporaryDirectory() as d:
                 with self.assertRaises(ConfigError):
                     platforms.load_config(config_file(d, machines, places), self.JOBS)
+
+    def test_a_config_that_isnt_an_object_is_an_error(self):
+        with tempfile.TemporaryDirectory() as d:
+            path = os.path.join(d, 'platforms.json')
+            with open(path, 'w') as f:
+                f.write('[]')
+            with self.assertRaises(ConfigError):
+                platforms.load_config(path, self.JOBS)
 
 
 class Scripts(unittest.TestCase):
