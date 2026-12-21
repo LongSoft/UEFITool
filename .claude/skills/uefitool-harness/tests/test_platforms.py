@@ -126,6 +126,16 @@ class Scripts(unittest.TestCase):
         self.assertEqual(lines[-1], 'if ((Test-Path -LiteralPath variable:\\LASTEXITCODE)) { exit $LASTEXITCODE }')
         self.assertIn("'C:/w/build'", files['job.ps1'])
 
+    def test_a_powershell_step_whose_folder_is_missing_fails(self):
+        # As in CI and the bash steps. Push-Location alone only writes an error, and the step runs in the job's
+        # folder
+        job = Job('powershell', {}, [Step('Build', 'build', 'cmake --build .')], 'x')
+        script = platforms.job_files(job, {'workspace': 'C:/w'}, {})['job.ps1']
+        check = script.find('Test-Path -LiteralPath $folder -PathType Container')
+        enter = script.find('Push-Location -LiteralPath $folder')
+        self.assertTrue(0 <= check < enter)
+        self.assertIn('Write-Output "== failed $name"; exit 1', script[check:enter])
+
     def test_powershell_scripts_start_with_a_byte_order_mark(self):
         # Windows PowerShell reads a script without one in the ANSI code page, which garbles a value like grüße
         job = Job('powershell', {}, [Step('Build', 'build', 'cmake --build .')], 'x')

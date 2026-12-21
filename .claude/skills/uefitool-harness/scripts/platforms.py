@@ -371,6 +371,9 @@ def job_files(job, values, env, where='job'):
                      "if (Get-Command pwsh -ErrorAction SilentlyContinue) { $shell = 'pwsh' }\n"
                      'function Step($name, $folder, $file) {\n'
                      '    Write-Output "== step $name"\n'
+                     '    if (-not (Test-Path -LiteralPath $folder -PathType Container)) {\n'
+                     '        Write-Output "no folder $folder"; Write-Output "== failed $name"; exit 1\n'
+                     '    }\n'
                      '    Push-Location -LiteralPath $folder\n'
                      '    & $shell -NoProfile -ExecutionPolicy Bypass -File $file\n'
                      '    $code = $LASTEXITCODE\n'
