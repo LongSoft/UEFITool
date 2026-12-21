@@ -246,6 +246,17 @@ class Unexplained(unittest.TestCase):
         other = '[0.1] File tail: 5D85h, was A384h'
         self.check([item], [other], [other], message)
 
+    def test_the_size_in_amd_zlib_header_is_explained_by_its_message(self):
+        # The message tells no value: the stream fills the body of the section
+        item = ('0.1', 'Section / GUID defined', [])
+        line = '[0.1] Compressed size: C4h, was 7281C687h'
+        message = ['[0.1] error SEC-015: AMD Zlib-compressed section with invalid compressed size']
+        self.check([item], [line], [], message)
+        self.check([item], [line], [line])
+        other = '[0.1] Compressed size: C5h, was 7281C687h'
+        self.check([item], [other], [other], message)
+        self.check([item], [], ['[0.1] Compressed size is invalid, and the log has no line for it'], message)
+
     def test_a_tail_follows_the_checksums_of_its_file(self):
         # It is their inverse
         item = ('0.1', 'File / Raw', ['Header checksum: 3Ch, invalid, should be 5Ah', 'Data checksum: 11h, valid'])

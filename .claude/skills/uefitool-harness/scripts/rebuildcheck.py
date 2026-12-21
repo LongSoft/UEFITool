@@ -51,6 +51,8 @@ TOO_LONG = re.compile(r'Volume size stored in header [0-9A-F]+h (?:is cut short 
 VALUE = re.compile(r'^([^:]+): ([0-9A-F]+)h(?: \(\d+\))?, (?:valid|invalid, should be ([0-9A-F]+)h)')
 NAMED_STATE = re.compile(r'^State: [0-9A-F]+h \(')
 WRONG_TAIL = re.compile(r'Invalid file tail value ([0-9A-F]+)h')
+# AMD's Zlib header states the size of the stream, which fills the body of its section. The message has no value
+WRONG_AMD_ZLIB_SIZE = 'AMD Zlib-compressed section with invalid compressed size'
 INTEGRITY = re.compile(r'^integrity .*result=(\S+) group=(\d+) range=([0-9A-F]+)h\+([0-9A-F]+)h$')
 SIGNATURE = re.compile(r'^signature-block group=(\d+) range=([0-9A-F]+)h\+([0-9A-F]+)h$')
 DROPPED = 'pin reason=not-understood cause=records-dropped'
@@ -177,6 +179,8 @@ def stored_fields(items):
             m = WRONG_TAIL.search(text)
             if m:
                 invalid[item['path'], 'File tail'] = (int(m.group(1), 16), None)
+            if WRONG_AMD_ZLIB_SIZE in text:
+                invalid[item['path'], 'Compressed size'] = (None, item['body'] or 0)
     return values, invalid
 
 
@@ -238,7 +242,7 @@ class Comparison:
             self.changes.add(path, field, value)
         if path not in self.by_path:
             return False
-        if known and known[0] != stored:
+        if known and known[0] not in (None, stored):
             return False
         if is_kept:
             # One that a change below gives another value can't stay: the whole item has to
@@ -289,7 +293,8 @@ class Comparison:
 
     def without_line(self):
         """What the log should have said. A file that is copied whole keeps all that is wrong in it"""
-        return ['[%s] %s: %Xh is invalid, and the log has no line for it' % (path, field, stored)
+        return ['[%s] %s%s is invalid, and the log has no line for it' % (
+                    path, field, '' if stored is None else ': %Xh' % stored)
                 for (path, field), (stored, _) in sorted(self.invalid.items())
                 if path not in self.copied and not self.copied.intersection(parents(path))]
 
@@ -327,7 +332,8 @@ def unexplained(snapshot, log):
     if changed and not lines:
         found.append('the image changed, and the log has no line for it')
     # Most images have nothing to compare, and reading the items of their large snapshots takes the longest
-    if not lines and ', invalid' not in snapshot and not WRONG_TAIL.search(snapshot):
+    is_wrong = ', invalid' in snapshot or WRONG_TAIL.search(snapshot) or WRONG_AMD_ZLIB_SIZE in snapshot
+    if not lines and not is_wrong:
         return found
     comparison = Comparison(snapread.parse(snapshot))
     found += [line for line in lines if not comparison.is_explained(line)] + comparison.without_line()
