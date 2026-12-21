@@ -1126,6 +1126,15 @@ void FfsBuilder::addBuiltFacts(const UModelIndex & index, const BuiltBytes & ite
 }
 
 // Whether a value of a field was the right one for the bytes of an item as the parser found them
+// Whether the item had the field before the change. Some only begin to exist with one, such as a checksum that
+// says it isn't set until it is
+bool FfsBuilder::hadField(const UModelIndex & index, const FieldCalculator calculate,
+                          const FieldFacts & facts) const
+{
+    DerivedField original = { };
+    return calculate(model->full(index), facts, original);
+}
+
 bool FfsBuilder::wasRight(const UModelIndex & index, const FieldCalculator calculate, const FieldFacts & facts,
                           const UINT64 value) const
 {
@@ -1217,7 +1226,8 @@ bool FfsBuilder::buildFields(const UModelIndex & index, BuiltBytes & item, Build
         writeField(item.bytes, field);
         buildCounts.changed += 1;
         std::vector<UModelIndex> causes;
-        if (!isOtherItem && wasRight(index, fields[i], oldFacts, stored))
+        const bool isNew = !hadField(index, fields[i], oldFacts);
+        if (!isOtherItem && (isNew || wasRight(index, fields[i], oldFacts, stored)))
             causes = firstChange;
         addLogEntry(index, BuildResults::Changed,
                     usprintf("%s: %0*llXh, was %0*llXh", field.name, field.digits, (unsigned long long)field.value,

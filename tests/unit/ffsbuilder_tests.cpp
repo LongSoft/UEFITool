@@ -1313,6 +1313,29 @@ TEST_CASE("A checksum of the old item in a new one is wrong from the start, and 
     CHECK(log[1].causes.empty());
 }
 
+TEST_CASE("A field that a change brings about names that change")
+{
+    // HP's version block states no checksum until firmware sets one
+    const std::string block = std::string("$SIG0F.0A68PVI") + std::string(14, '\0') + std::string(4, '\xFF');
+    TreeModel model;
+    FfsParser parser(&model);
+    REQUIRE(parser.parse(volumeEndingWith(block, 0)) == U_SUCCESS);
+    const UModelIndex index = firstItem(model, Types::HpVersionBlock);
+    REQUIRE(index.isValid());
+    std::string body = byteString(model.body(index));
+    body[body.size() - 1] = '\0';
+    std::vector<BuildLogEntry> log;
+    (void)changed(model, withBody(index, body), &log);
+    size_t found = 0;
+    for (size_t i = 0; i < log.size(); i++) {
+        if (str(log[i].text).find("HP version block checksum: ") != 0)
+            continue;
+        found += 1;
+        CHECK(log[i].causes == std::vector<UModelIndex>(1, index));
+    }
+    CHECK(found == 1);
+}
+
 TEST_CASE("A new volume keeps the used space it states, as the tree has the free space of the old one")
 {
     const std::string plain =

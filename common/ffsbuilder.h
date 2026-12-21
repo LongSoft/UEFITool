@@ -260,6 +260,7 @@ private:
     bool placeFiles(const UModelIndex & index, const std::vector<VolumePart> & parts, BuiltBytes & data);
     bool joinItems(const UModelIndex & index, const std::vector<VolumePart> & parts, BuiltBytes & data);
     void buildSplitItems(const UModelIndex & index);
+    bool hadField(const UModelIndex & index, const FieldCalculator calculate, const FieldFacts & facts) const;
     bool wasRight(const UModelIndex & index, const FieldCalculator calculate, const FieldFacts & facts,
                   const UINT64 value) const;
     bool buildFields(const UModelIndex & index, BuiltBytes & item, BuildLogEntry & blocked);
