@@ -9,7 +9,7 @@ import unittest
 
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', 'scripts'))
 import platforms  # noqa: E402
-from platforms import Allowed, Config, ConfigError, Job, Machine, Place, Step, Warning  # noqa: E402
+from platforms import Allowed, Config, ConfigError, Job, Machine, Place, Result, Step, Warning  # noqa: E402
 
 WORKFLOW = ('name: CI\non:\n  push:\njobs:\n\n  job_a:\n    runs-on: x\n    steps:\n      - run: a  \n\n'
             '  job_b:\n    steps:\n      - run: b\n\n#  job_c:\n#    steps:\n')
@@ -336,6 +336,25 @@ class Runner(unittest.TestCase):
         self.assertEqual([(r.job, r.status) for r in results], [('job_a', 'not mirrored')])
         self.assertEqual(platforms.exit_status(results), 1)
         self.assertIn('not mirrored', platforms.result_line(results[0]))
+
+
+class Report(unittest.TestCase):
+    def test_a_result_line_gives_the_warnings_and_how_many_are_allowed(self):
+        line = platforms.result_line
+        self.assertIn('ok: warnings 0', line(Result('job_a', 'ok', 0, 0, '/l/a.log', '')))
+        self.assertIn('ok: warnings 5, all allowed', line(Result('job_a', 'ok', 5, 5, '/l/a.log', '')))
+        self.assertIn('failed: warnings 3, none allowed (log: /l/b.log)',
+                      line(Result('job_b', 'failed', 3, 0, '/l/b.log', '')))
+        self.assertIn('failed: step Build failed; warnings 3, 2 allowed (log: /l/b.log)',
+                      line(Result('job_b', 'failed', 3, 2, '/l/b.log', 'step Build failed')))
+        self.assertIn('skipped: no machine in the config',
+                      line(Result('job_c', 'skipped', 0, 0, None, 'no machine in the config')))
+
+    def test_the_summary_counts_the_jobs_that_passed_out_of_all(self):
+        statuses = ('ok', 'ok', 'failed', 'changed', 'skipped')
+        results = [Result('job_%d' % i, status, 0, 0, None, '') for i, status in enumerate(statuses)]
+        self.assertEqual(platforms.summary(results),
+                         '2 of 5 jobs ok, 1 failed, 1 changed in CI, 1 skipped (not verified)')
 
 
 REPO = os.path.abspath(os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', '..', '..', '..'))

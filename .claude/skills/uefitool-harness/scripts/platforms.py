@@ -560,14 +560,12 @@ def run_job(repo, commit, key, ready, out):
             what = '%s: %s' % (warning.key, warning.text) if warning.text else warning.key
             log.write('%s%s%s\n' % ('allowed ' if entry else '', where, what))
     passed = status == 0 and JOB_OK in text.split('\n')
+    # The result line gives the warnings, so a job that failed only on them needs no note
+    note = ''
     if not passed:
         step = failed_step(text)
         last = next((line for line in reversed(text.split('\n')) if line.strip()), '')
         note = 'step %s failed' % step if step else 'the script ended early (exit %d): %s' % (status, last.strip())
-    elif bad:
-        note = '%d warning%s outside the allow list' % (len(bad), '' if len(bad) == 1 else 's')
-    else:
-        note = ''
     status = 'ok' if passed and not bad else 'failed'
     return Result(key, status, len(warnings), len(warnings) - len(bad), path, note)
 
@@ -642,11 +640,25 @@ def run_jobs(repo, keys, config, out, jobs=JOBS, workflow=None, report=None):
     return [results[key] for key in wanted]
 
 
+def warning_counts(r):
+    """How many warnings a job's log has, and how many of them the allow list lets the job have"""
+    if r.warnings == 0:
+        return 'warnings 0'
+    if r.allowed == r.warnings:
+        return 'warnings %d, all allowed' % r.warnings
+    if r.allowed == 0:
+        return 'warnings %d, none allowed' % r.warnings
+    return 'warnings %d, %d allowed' % (r.warnings, r.allowed)
+
+
 def result_line(r):
-    """One line for a job's result: its key, status and why, and where its log is"""
+    """One line for a job's result: its key, status and why, its warnings when it ran, and where its log is"""
+    details = [r.note] if r.note else []
+    if r.log:
+        details.append(warning_counts(r))
     text = '%-32s %s' % (r.job, r.status)
-    if r.note:
-        text += ': ' + r.note
+    if details:
+        text += ': ' + '; '.join(details)
     if r.log and r.status != 'ok':
         text += ' (log: %s)' % r.log
     return text
@@ -655,9 +667,10 @@ def result_line(r):
 def summary(results):
     """How many jobs ended how. Skipped jobs are named as not verified, so they aren't taken for passed"""
     counts = collections.Counter(r.status for r in results)
-    names = {'skipped': 'skipped (not verified)'}
-    order = ('ok', 'failed', 'changed', 'not mirrored', 'skipped')
-    return ', '.join('%d %s' % (counts[status], names.get(status, status)) for status in order if counts[status])
+    names = {'changed': 'changed in CI', 'skipped': 'skipped (not verified)'}
+    others = ['%d %s' % (counts[status], names.get(status, status))
+              for status in ('failed', 'changed', 'not mirrored', 'skipped') if counts[status]]
+    return ', '.join(['%d of %d jobs ok' % (counts['ok'], len(results))] + others)
 
 
 def exit_status(results):

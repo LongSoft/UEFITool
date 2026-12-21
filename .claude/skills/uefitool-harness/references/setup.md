@@ -119,7 +119,8 @@ the machines for CI's jobs (Platforms).
 - **Warnings:** a job fails on a compiler or linker warning that `ALLOWED` in `platforms.py` doesn't name. An
   entry names the jobs, the path in the tree, the flag or code of the warning, and why it stays. A warning
   without a place, such as a linker's or a compiler driver's, has the path `''` and its kind as the key
-  (`ld: ignoring duplicate libraries`), or its flag or code when it has one.
+  (`ld: ignoring duplicate libraries`), or its flag or code when it has one. The result line gives the count of
+  warnings and how many the list allows.
 - **CI changes:** a job whose block in `main.yml` changed since its steps were copied doesn't run. Copy its
   steps again, and put in the fingerprint that `harness.py platforms --fingerprints` prints.
 
