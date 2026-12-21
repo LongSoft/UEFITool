@@ -42,9 +42,7 @@ public:
     template <typename T> bool read(const UINT64 offset, T & value) const
     {
         static_assert(std::is_trivially_copyable<T>::value, "only plain values can be copied from the data");
-        // A null array has no bytes, and its data is a placeholder of one byte. Nothing fits into it anyway, but
-        // compilers can't tell that from its size and warn about a copy from the placeholder
-        if (data.isNull() || !fits(offset, sizeof(T)))
+        if (isPlaceholder() || !fits(offset, sizeof(T)))
             return false;
         copy(data.constData() + (size_t)offset, value, IsWideInteger<T>());
         return true;
@@ -58,13 +56,18 @@ public:
         if (count > size() / sizeof(T) || !fits(offset, count * sizeof(T)))
             return false;
         values.resize((size_t)count);
-        // Nothing is copied from a null array, as in read()
-        if (count > 0 && !data.isNull())
+        // Nothing is copied from the placeholder of a null array, as in read()
+        if (count > 0 && !isPlaceholder())
             copyArray(data.constData() + (size_t)offset, &values[0], (size_t)count, IsWideInteger<T>());
         return true;
     }
 
 private:
+    // A null array has no bytes, and its data is a placeholder of one byte. Nothing fits into it anyway, but
+    // compilers can't tell that from its size and warn about a copy from the placeholder. They see its address
+    // also where isNull() is out of line, as in Qt 6.2
+    bool isPlaceholder() const { return data.constData() == UByteArray().constData(); }
+
     // An integer of two bytes or more is little-endian in an image, and the host gets its value, also for each
     // integer of an array. A structure is made of such integers, which the LE_ types of its fields say, so its
     // bytes are copied as they are, like single bytes.
