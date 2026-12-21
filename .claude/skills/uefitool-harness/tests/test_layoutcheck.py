@@ -29,7 +29,9 @@ class LayoutCheck(unittest.TestCase):
 
     def test_a_broken_hash_is_expected(self):
         for text in ('BG-012 at 10h: Hash of the range is invalid', 'HP-004: Signature is invalid',
-                     'BG-1: Bytes not covered by any known hash'):
+                     'BG-1: Bytes not covered by any known hash',
+                     "RANGE-017 at 0h: Protected ranges given by address (16) can't be verified, as no volume "
+                     'top file maps the image'):
             self.check([], 'shrink [0.1.2] section in the image', BUILT, 'message [0.4] error ' + text)
 
     def test_a_duplicate_is_expected_only_after_doubling(self):

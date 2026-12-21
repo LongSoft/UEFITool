@@ -18,7 +18,9 @@ BUILT = re.compile(r'^built moved=\d+ linked=\d+ notLinked=\d+ grown=\d+$')
 OTHER_SIZE, NOT_PACKABLE, NO_ROOM, SIZE_TOO_LARGE, HAS_TO_STAY = 2, 5, 6, 7, 10
 EXPECTED_ERRORS = {OTHER_SIZE: 'has to keep its size', NOT_PACKABLE: "can't be packed", NO_ROOM: 'lacks room',
                    SIZE_TOO_LARGE: 'too large for its header', HAS_TO_STAY: 'would move what has to stay'}
-HASHES = re.compile(r'\b(?:hash|hashes|signature|signed)\b', re.I)
+# What a hash or signature covers, or a range that can't be verified any more, as the item that gave its
+# addresses is gone
+HASHES = re.compile(r'\b(?:hash|hashes|signature|signed|verified)\b', re.I)
 DUPLICATE = re.compile(r'\bduplicate GUID\b')
 # Data that is read as a whole, so that it is wrong with bytes more or less
 WHOLE_DATA = re.compile(r'\b(?:Apriori file has size|Unaligned volume)\b')
