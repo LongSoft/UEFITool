@@ -1,0 +1,611 @@
+"""CI's jobs on local machines: the build and test steps of every job of .github/workflows/main.yml, run on a
+commit by `harness.py platforms`, so that what fails in CI fails here first.
+
+- Jobs: CI's build and test steps are copied into JOBS, by their step names, with placeholders (@@name@@) where a
+  machine differs from CI's runner. Steps that only set up the runner (getting Qt, actions, installing packages)
+  are left to the machine, and packaging and uploads are left out. Each job keeps a fingerprint of its block in
+  main.yml: when CI changes the job, it is reported as changed and not run until the copy is brought up to date.
+- Machines: a local JSON file named by UEFITOOL_PLATFORMS says how to reach each machine and which jobs it runs.
+  The repository holds no host, user or path of anyone's machines. references/setup.md describes the file.
+- Results: a job is ok when every step passed and the log has no compiler warning that ALLOWED doesn't name.
+  A job without a machine is skipped, which is never counted as passed.
+"""
+import collections
+import fnmatch
+import functools
+import hashlib
+import io
+import json
+import os
+import re
+import shlex
+import subprocess
+import tarfile
+
+# A step runs from a folder of the job's folder: 'UEFITool' is the tree, 'build' CI's ${{runner.workspace}}/build
+Step = collections.namedtuple('Step', 'name directory command')
+# shell is 'bash' or 'powershell'; env the job's env: of main.yml; fingerprint None for a job that CI doesn't have
+Job = collections.namedtuple('Job', 'shell env steps fingerprint')
+Machine = collections.namedtuple('Machine', 'name shell run copy dir up start stop values')
+Place = collections.namedtuple('Place', 'machine values env')
+Config = collections.namedtuple('Config', 'machines places')
+Warning = collections.namedtuple('Warning', 'path line key text')
+# A warning that a job may have: jobs it may have it in, a path pattern in the tree, its flag or code, and why
+Allowed = collections.namedtuple('Allowed', 'jobs path key reason')
+# status is ok, failed, changed, not mirrored or skipped; log the path of the job's log, or None
+Result = collections.namedtuple('Result', 'job status warnings allowed log note')
+
+# CI's jobs, by their keys in main.yml: each step that builds or tests, by its name there, with its folder and its
+# commands as CI has them. CI's ${{runner.workspace}} is @@workspace@@, and what CI's runners and the machines
+# don't share, such as where Qt is, is a placeholder that the config fills. Windows steps all run in PowerShell,
+# the cmd one through cmd /c; a step's own env: is set in front of its commands. When CI changes a job, the
+# command reports it as changed and doesn't run it: copy its steps again, and put in the new fingerprint that
+# `harness.py platforms --fingerprints` prints
+TREE = 'UEFITool'
+JOBS = {
+    'build_release_macos': Job('bash', {}, [
+        Step('Create build directory', TREE, 'cmake -E make_directory @@workspace@@/build'),
+        Step('Configure everything', 'build',
+             'cmake -DCMAKE_PREFIX_PATH="@@qt@@" -DCMAKE_OSX_ARCHITECTURES="x86_64;arm64" '
+             '-DCMAKE_OSX_DEPLOYMENT_TARGET="11.0" ../UEFITool'),
+        Step('Build everything', 'build', 'cmake --build . --config Release --parallel 4'),
+        Step('Configure unit tests', TREE, 'cmake -S tests -B @@workspace@@/build-tests'),
+        Step('Build unit tests', TREE, 'cmake --build @@workspace@@/build-tests --parallel 4'),
+        Step('Run unit tests', TREE, 'ctest --test-dir @@workspace@@/build-tests --output-on-failure'),
+    ], '750171f2f77845f7fed1fdced6eecfd6da0a679dbe822f17056ab26113e26d33'),
+    'build_release_linux': Job('bash', {}, [
+        Step('Create build directory', TREE, 'cmake -E make_directory @@workspace@@/build'),
+        Step('Configure everything', 'build', 'cmake ../UEFITool'),
+        Step('Build everything', 'build', 'cmake --build . --config Release --parallel 4'),
+        Step('Configure unit tests', TREE, 'cmake -S tests -B @@workspace@@/build-tests'),
+        Step('Build unit tests', TREE, 'cmake --build @@workspace@@/build-tests --parallel 4'),
+        Step('Run unit tests', TREE, 'ctest --test-dir @@workspace@@/build-tests --output-on-failure'),
+        Step('Configure unit tests (Qt 6)', TREE,
+             'cmake -S tests -B @@workspace@@/build-tests-qt -DUEFITOOL_TESTS_USE_QT=ON'),
+        Step('Build unit tests (Qt 6)', TREE, 'cmake --build @@workspace@@/build-tests-qt --parallel 4'),
+        Step('Run unit tests (Qt 6)', TREE,
+             'QT_QPA_PLATFORM=offscreen ctest --test-dir @@workspace@@/build-tests-qt --output-on-failure'),
+    ], '4dee61576666b10c71710dff39b8d888c55f558b7810963ef8c1476c962d882a'),
+    # The one step of CI, without installing the packages and packing the programs
+    'build_release_freebsd': Job('bash', {}, [
+        Step('Build', TREE, "sh << 'EOF'\n"
+                            'set -e\n'
+                            'mkdir build\n'
+                            'cd build\n'
+                            'cmake ..\n'
+                            'cmake --build . --parallel 4\n'
+                            'cd ..\n'
+                            'cmake -S tests -B build-tests\n'
+                            'cmake --build build-tests --parallel 4\n'
+                            'ctest --test-dir build-tests --output-on-failure\n'
+                            'EOF'),
+    ], '73b028139a39cc9f36ceb6a037f54a6de6fbf2fdfa68e15b7448634a253d7a95'),
+    'build_release_windows_32': Job('powershell', {'CL': '-MP'}, [
+        Step('Create UEFIExtract build directory', TREE,
+             'cmake -E make_directory @@workspace@@/build/UEFIExtract'),
+        Step('Configure UEFIExtract', 'build/UEFIExtract',
+             'cmake -G "Visual Studio 17 2022" -A Win32 -T "v141_xp" -DCMAKE_MSVC_RUNTIME_LIBRARY="MultiThreaded" '
+             '../../UEFITool/UEFIExtract/'),
+        Step('Build UEFIExtract', 'build/UEFIExtract', 'cmake --build . --config Release'),
+        Step('Create UEFIFind build directory', TREE, 'cmake -E make_directory @@workspace@@/build/UEFIFind'),
+        Step('Configure UEFIFind', 'build/UEFIFind',
+             'cmake -G "Visual Studio 17 2022" -A Win32 -T "v141_xp" -DCMAKE_MSVC_RUNTIME_LIBRARY="MultiThreaded" '
+             '../../UEFITool/UEFIFind/'),
+        Step('Build UEFIFind', 'build/UEFIFind', 'cmake --build . --config Release'),
+        Step('Create UEFITool build directory', TREE, 'cmake -E make_directory @@workspace@@/build/UEFITool'),
+        Step('Configure UEFITool', 'build/UEFITool', '@@qt5@@/bin/qmake.exe -tp vc ../../UEFITool/UEFITool/'),
+        Step('Build UEFITool', 'build/UEFITool',
+             'cmd /c "call `"@@vcvars32@@`" && '
+             'msbuild -t:Rebuild -p:PlatformToolset=v141_xp;Configuration=Release"'),
+        Step('Create unit tests build directory', TREE, 'cmake -E make_directory @@workspace@@/build/tests'),
+        Step('Configure unit tests', 'build/tests',
+             'cmake -G "Visual Studio 17 2022" -A Win32 -T "v141_xp" ../../UEFITool/tests/'),
+        Step('Build unit tests', 'build/tests', 'cmake --build . --config Release --parallel 4'),
+        Step('Run unit tests', 'build/tests', 'ctest -C Release --output-on-failure'),
+    ], 'fc2fe867e3456d6def51d032b4d51ac25416f8a2a4a1d3661064eb5045ccf78b'),
+    'build_release_windows_64': Job('powershell', {'CL': '-MP'}, [
+        Step('Create build directory', TREE, 'cmake -E make_directory @@workspace@@/build'),
+        Step('Configure everything', 'build',
+             'cmake -DCMAKE_PREFIX_PATH="@@qt@@" -DCMAKE_MSVC_RUNTIME_LIBRARY="MultiThreaded" -A x64 ../UEFITool'),
+        Step('Build everything', 'build', 'cmake --build . --config Release'),
+        Step('Create unit tests build directory', TREE, 'cmake -E make_directory @@workspace@@/build/tests'),
+        Step('Configure unit tests', 'build/tests', 'cmake -A x64 ../../UEFITool/tests/'),
+        Step('Build unit tests', 'build/tests', 'cmake --build . --config Release --parallel 4'),
+        Step('Run unit tests', 'build/tests', 'ctest -C Release --output-on-failure'),
+    ], '91f91fe9bdc86c1936b91312b4e685dfd6421c643114138c1e52533f6f9cb2ad'),
+    'build_test_linux_meson': Job('bash', {}, [
+        Step('Configure build', TREE, 'mkdir build-meson && meson ./build-meson'),
+        Step('Build everything', TREE, 'ninja -C build-meson'),
+        Step('Configure unit tests (Qt 5)', TREE,
+             'cmake -S tests -B build-tests-qt5 -DUEFITOOL_TESTS_USE_QT=ON -DUEFITOOL_TESTS_QT_MAJOR=5'),
+        Step('Build unit tests (Qt 5)', TREE, 'cmake --build build-tests-qt5 --parallel 4'),
+        Step('Run unit tests (Qt 5)', TREE,
+             'QT_QPA_PLATFORM=offscreen ctest --test-dir build-tests-qt5 --output-on-failure'),
+    ], '378f6f1366e0a5ed82ca85b1cbe3c5255d6680d8b041baf9362335d1c23384b9'),
+    'build_release_linux_s390x': Job('bash', {
+        'CROSS': '-DCMAKE_SYSTEM_NAME=Linux -DCMAKE_SYSTEM_PROCESSOR=s390x '
+                 '-DCMAKE_C_COMPILER=s390x-linux-gnu-gcc -DCMAKE_CXX_COMPILER=s390x-linux-gnu-g++',
+        'EMULATOR': '-DCMAKE_CROSSCOMPILING_EMULATOR=qemu-s390x;-L;/usr/s390x-linux-gnu',
+        'QT_QPA_PLATFORM': 'offscreen',
+    }, [
+        Step('Build everything', TREE, 'for tool in UEFIExtract UEFIFind; do\n'
+                                       '  cmake -S $tool -B build/$tool $CROSS -DCMAKE_EXE_LINKER_FLAGS=-static\n'
+                                       '  cmake --build build/$tool --parallel 4\n'
+                                       'done\n'
+                                       'cmake -S UEFITool -B build/UEFITool $CROSS\n'
+                                       'cmake --build build/UEFITool --parallel 4'),
+        Step('Check that the programs are big-endian and start', TREE,
+             "file build/UEFIExtract/uefiextract | grep 'MSB.*S/390.*statically linked'\n"
+             "file build/UEFIFind/uefifind | grep 'MSB.*S/390.*statically linked'\n"
+             "file build/UEFITool/uefitool | grep 'MSB.*S/390'\n"
+             'qemu-s390x build/UEFIExtract/uefiextract --version\n'
+             'qemu-s390x build/UEFIFind/uefifind --version\n'
+             'timeout 20 qemu-s390x -L /usr/s390x-linux-gnu build/UEFITool/uefitool || test $? -eq 124'),
+        Step('Configure unit tests', TREE, 'cmake -S tests -B build-tests $CROSS "$EMULATOR"'),
+        Step('Build unit tests', TREE, 'cmake --build build-tests --parallel 4'),
+        Step('Run unit tests', TREE, 'ctest --test-dir build-tests --output-on-failure'),
+        Step('Configure unit tests (Qt 6)', TREE,
+             'cmake -S tests -B build-tests-qt -DUEFITOOL_TESTS_USE_QT=ON $CROSS "$EMULATOR"'),
+        Step('Build unit tests (Qt 6)', TREE, 'cmake --build build-tests-qt --parallel 4'),
+        Step('Run unit tests (Qt 6)', TREE, 'ctest --test-dir build-tests-qt --output-on-failure'),
+    ], 'cb4e1e9770a95ba3c8e2d72b4523a3c8b7f5bc23841c29c7f075497b7748bed9'),
+    # Qt and its compiler come from install-qt-action in CI: the config puts them on the PATH
+    'build_test_windows_mingw': Job('powershell', {}, [
+        Step('Build everything', TREE, 'cmake -G "MinGW Makefiles" -B build .\n'
+                                       'cmake --build build --parallel'),
+        Step('Configure unit tests', TREE, 'cmake -G "MinGW Makefiles" -S tests -B build-tests'),
+        Step('Build unit tests', TREE, 'cmake --build build-tests --parallel 4'),
+        Step('Run unit tests', TREE, 'ctest --test-dir build-tests --output-on-failure'),
+        Step('Configure unit tests (Qt 6)', TREE,
+             'cmake -G "MinGW Makefiles" -S tests -B build-tests-qt -DUEFITOOL_TESTS_USE_QT=ON'),
+        Step('Build unit tests (Qt 6)', TREE, 'cmake --build build-tests-qt --parallel 4'),
+        Step('Run unit tests (Qt 6)', TREE, "$env:QT_QPA_PLATFORM = 'offscreen'\n"
+                                            'ctest --test-dir build-tests-qt --output-on-failure'),
+    ], 'ae69beb8dfda31242375eac3038201b2d7b9a87c1fa3733c8347187a9340e461'),
+    'build_test_linux_fuzzer': Job('bash', {}, [
+        Step('Create build directory', TREE, 'cmake -E make_directory @@workspace@@/build'),
+        Step('Configure everything', 'build',
+             'CC=/usr/bin/clang CXX=/usr/bin/clang++ cmake -DUEFITOOL_TESTS_FUZZ=ON -DUEFITOOL_TESTS_SANITIZE=ON '
+             '../UEFITool/tests'),
+        Step('Build everything', 'build', 'cmake --build . --parallel 4'),
+    ], '2d198254530495ba2043a37884142ebc44773a8c83610c3fd4e2e1159ee06d64'),
+    # Not one of CI's: both test builds on a real big-endian system, built as releases are, where the cross job
+    # only emulates one in user mode
+    's390x_system': Job('bash', {}, [
+        Step('Configure unit tests', TREE, 'cmake -S tests -B build-nonqt -G Ninja -DCMAKE_BUILD_TYPE=Release'),
+        Step('Build unit tests', TREE, 'cmake --build build-nonqt --parallel 4'),
+        Step('Run unit tests', TREE, 'ctest --test-dir build-nonqt --output-on-failure'),
+        Step('Configure unit tests (Qt 6)', TREE,
+             'cmake -S tests -B build-qt -G Ninja -DCMAKE_BUILD_TYPE=Release -DUEFITOOL_TESTS_USE_QT=ON'),
+        Step('Build unit tests (Qt 6)', TREE, 'cmake --build build-qt --parallel 4'),
+        Step('Run unit tests (Qt 6)', TREE,
+             'QT_QPA_PLATFORM=offscreen ctest --test-dir build-qt --output-on-failure'),
+    ], None),
+}
+
+ALLOWED = [
+    Allowed(('build_release_windows_32',), 'common/third-party/brotli/dec/bit_reader.c', 'C4028',
+            "Brotli's own code declares a parameter const in one place and not in the other; the copy stays as "
+            'upstream has it'),
+]
+
+SHELLS = ('bash', 'powershell')
+PLACEHOLDER = re.compile(r'@@([A-Za-z0-9_]+)@@')
+JOB_KEY = re.compile(r'^  ([A-Za-z_][\w-]*):\s*$')
+
+
+class ConfigError(Exception):
+    pass
+
+
+def job_blocks(workflow):
+    """Each job of a workflow with the text of its block: from its key, indented by two spaces under jobs:, to the
+    next key or the next line at the left edge, such as a job that is commented out"""
+    blocks, key, lines, in_jobs = {}, None, [], False
+    for line in workflow.split('\n'):
+        if not in_jobs:
+            in_jobs = line.rstrip() == 'jobs:'
+            continue
+        m = JOB_KEY.match(line)
+        ends = m or (line[:1] not in ('', ' '))
+        if ends and key:
+            blocks[key] = '\n'.join(lines)
+            key, lines = None, []
+        if m:
+            key = m.group(1)
+        if key:
+            lines.append(line)
+    if key:
+        blocks[key] = '\n'.join(lines)
+    return blocks
+
+
+def fingerprint(block):
+    """The SHA-256 of a job's block, without trailing spaces and blank lines at its ends"""
+    text = '\n'.join(line.rstrip() for line in block.split('\n')).strip('\n')
+    return hashlib.sha256(text.encode()).hexdigest()
+
+
+def drift(workflow, jobs):
+    """(changed, not mirrored): jobs whose block in the workflow isn't the one they were copied from, and CI's jobs
+    that jobs doesn't have. A job without a fingerprint isn't one of CI's"""
+    blocks = job_blocks(workflow)
+    changed = [key for key, job in jobs.items() if job.fingerprint is not None
+               and (key not in blocks or fingerprint(blocks[key]) != job.fingerprint)]
+    return sorted(changed), sorted(key for key in blocks if key not in jobs)
+
+
+def fill(text, values, where):
+    """text with its placeholders replaced by their values. A placeholder without a value is a mistake of the
+    config, named by where"""
+    def value(m):
+        if m.group(1) not in values:
+            raise ConfigError('%s: no value for @@%s@@' % (where, m.group(1)))
+        return values[m.group(1)]
+    return PLACEHOLDER.sub(value, text)
+
+
+def command_list(name, machine, key, required):
+    """A command of a machine in the config: a list of strings, or None for an optional one that is missing"""
+    command = machine.get(key)
+    if command is None and not required:
+        return None
+    valid = isinstance(command, list) and command and all(isinstance(word, str) for word in command)
+    if not valid:
+        raise ConfigError('machine %s: %s must be a list of strings' % (name, key))
+    # The commands run here, so a word that starts with ~/ is a path on this computer, and the config names no home
+    return [os.path.expanduser(word) if word.startswith('~/') else word for word in command]
+
+
+def read_machine(name, machine):
+    if machine.get('shell') not in SHELLS:
+        raise ConfigError('machine %s: shell must be one of %s' % (name, ', '.join(SHELLS)))
+    folder = machine.get('dir')
+    if not isinstance(folder, str) or not folder:
+        raise ConfigError('machine %s: dir must be a folder' % name)
+    # Warnings are found in the tree by its folder's name
+    if '/UEFITool/' in folder.replace('\\', '/') + '/':
+        raise ConfigError('machine %s: dir must not be in a folder named UEFITool' % name)
+    start, stop = command_list(name, machine, 'start', False), command_list(name, machine, 'stop', False)
+    if (start is None) != (stop is None):
+        raise ConfigError('machine %s: start and stop go together' % name)
+    return Machine(name, machine['shell'], command_list(name, machine, 'run', True),
+                   command_list(name, machine, 'copy', True), folder, command_list(name, machine, 'up', False),
+                   start, stop, dict(machine.get('values', {})))
+
+
+def load_config(path, jobs):
+    """The machines of the config file and the place of each job in it. jobs are the jobs there are"""
+    with open(path) as f:
+        data = json.load(f)
+    machines = {name: read_machine(name, machine) for name, machine in data.get('machines', {}).items()}
+    places = {}
+    for key, place in data.get('jobs', {}).items():
+        if key not in jobs:
+            raise ConfigError('job %s: there is no such job' % key)
+        if place.get('machine') not in machines:
+            raise ConfigError('job %s: no machine %s' % (key, place.get('machine')))
+        places[key] = Place(place['machine'], dict(place.get('values', {})), dict(place.get('env', {})))
+    return Config(machines, places)
+
+
+def bash_word(text):
+    return shlex.quote(text)
+
+
+def powershell_word(text):
+    return "'%s'" % text.replace("'", "''")
+
+
+def double_quoted(text, shell):
+    """A value in double quotes, so that it can name variables of the shell, such as a PATH it adds to"""
+    escape = '\\"' if shell == 'bash' else '`"'
+    return '"%s"' % text.replace('"', escape)
+
+
+def job_files(job, values, env, where='job'):
+    """The scripts of a job, by their names in the job's folder: job.sh or job.ps1, which runs the steps in order,
+    each in a shell of its own from its folder, and stops at the first that fails, and one file per step.
+    values fill the placeholders (workspace is the job's folder), env adds environment variables to the job's"""
+    workspace = values['workspace']
+    variables = dict(job.env)
+    variables.update(env)
+    files = {}
+    if job.shell == 'bash':
+        lines = ['cd %s || exit 1' % bash_word(workspace)]
+        lines += ['export %s=%s' % (name, double_quoted(fill(value, values, where), 'bash'))
+                  for name, value in sorted(variables.items())]
+        lines.append('step() {\n'
+                     '    echo "== step $1"\n'
+                     '    (cd "$2" && bash --noprofile --norc -eo pipefail "$3") ||\n'
+                     '        { echo "== failed $1"; exit 1; }\n'
+                     '}')
+    else:
+        lines = ["$ErrorActionPreference = 'Continue'",
+                 'Set-Location -LiteralPath %s' % powershell_word(workspace)]
+        lines += ['$env:%s = %s' % (name, double_quoted(fill(value, values, where), 'powershell'))
+                  for name, value in sorted(variables.items())]
+        lines.append("$shell = 'powershell'\n"
+                     "if (Get-Command pwsh -ErrorAction SilentlyContinue) { $shell = 'pwsh' }\n"
+                     'function Step($name, $folder, $file) {\n'
+                     '    Write-Output "== step $name"\n'
+                     '    Push-Location -LiteralPath $folder\n'
+                     '    & $shell -NoProfile -ExecutionPolicy Bypass -File $file\n'
+                     '    $code = $LASTEXITCODE\n'
+                     '    Pop-Location\n'
+                     '    if ($code -ne 0) { Write-Output "== failed $name"; exit 1 }\n'
+                     '}')
+    for number, step in enumerate(job.steps, 1):
+        here = '%s, step %s' % (where, step.name)
+        command = fill(step.command, values, here)
+        folder = workspace + '/' + fill(step.directory, values, here)
+        if job.shell == 'bash':
+            name = 'steps/%02d.sh' % number
+            files[name] = command + '\n'
+            lines.append('step %s %s %s' % (bash_word(step.name), bash_word(folder),
+                                            bash_word(workspace + '/' + name)))
+        else:
+            name = 'steps/%02d.ps1' % number
+            # What CI's runner puts around a PowerShell step: it fails on an error, and on the last exit code
+            files[name] = ("$ErrorActionPreference = 'stop'\n" + command + '\n'
+                           'if ((Test-Path -LiteralPath variable:\\LASTEXITCODE)) { exit $LASTEXITCODE }\n')
+            lines.append('Step %s %s %s' % (powershell_word(step.name), powershell_word(folder),
+                                            powershell_word(workspace + '/' + name)))
+    if job.shell == 'bash':
+        lines.append("echo '== job ok'")
+        files['job.sh'] = '\n'.join(lines) + '\n'
+    else:
+        lines.append("Write-Output '== job ok'")
+        files['job.ps1'] = '\n'.join(lines) + '\n'
+    return files
+
+
+# GCC, Clang and MinGW: path:line[:column]: warning: text [-Wflag]; MSVC: path(line[,column]): warning C1234: text
+GCC_WARNING = re.compile(r'^\s*(?P<path>(?:[A-Za-z]:)?[^:\n]+?):(?P<line>\d+):(?:\d+:)? warning: (?P<text>.*?)'
+                         r'(?: \[(?P<key>-W[^\]]+)\])?\s*$')
+MSVC_WARNING = re.compile(r'^\s*(?P<path>.+?)\((?P<line>\d+)(?:,\d+)?\)\s*: warning (?P<key>C\d{4}): (?P<text>.*?)'
+                          r'(?: \[[^\]]*\])?\s*$')
+LINK_WARNING = re.compile(r'warning (?P<key>LNK\d{4}): (?P<text>.*?)(?: \[[^\]]*\])?\s*$')
+LD_WARNING = re.compile(r'^(?:\S*/)?(?:ld|ld64|lld|ld\.lld|ld\.gold|ld\.bfd)(?:\.exe)?: warning: '
+                        r'(?P<text>.*?)\s*$')
+IN_TREE = re.compile(r'(?:^|/)UEFITool/(.*)$')
+
+
+def tree_path(path):
+    """A path of the log as a path in the tree, when it is in the tree"""
+    path = path.replace('\\', '/')
+    m = IN_TREE.search(path)
+    return m.group(1) if m else path
+
+
+def find_warnings(log):
+    """The compiler's and linker's warnings in a log, each place and kind once, in the order they came"""
+    found, seen = [], set()
+    for line in log.split('\n'):
+        m = MSVC_WARNING.match(line) or GCC_WARNING.match(line)
+        if m:
+            warning = Warning(tree_path(m.group('path')), int(m.group('line')), m.group('key') or 'warning',
+                              m.group('text'))
+        elif LINK_WARNING.search(line):
+            m = LINK_WARNING.search(line)
+            warning = Warning('', 0, m.group('key'), m.group('text'))
+        elif LD_WARNING.match(line):
+            warning = Warning('', 0, 'ld', LD_WARNING.match(line).group('text'))
+        else:
+            continue
+        if warning[:3] not in seen:
+            seen.add(warning[:3])
+            found.append(warning)
+    return found
+
+
+def allowed_by(warning, job, allowed=ALLOWED):
+    """The entry of the allow list that lets the job have the warning, or None"""
+    matches = (a for a in allowed
+               if job in a.jobs and a.key == warning.key and fnmatch.fnmatch(warning.path, a.path))
+    return next(matches, None)
+
+
+# The statuses that fail a run. Skipped isn't one: a job without a machine says nothing either way
+FAILING = ('failed', 'changed', 'not mirrored')
+JOB_OK = '== job ok'
+
+
+@functools.lru_cache(maxsize=1)
+def git_archive(repo, commit):
+    """The tree of a commit as a tar, with its files under UEFITool/, as in CI's checkout"""
+    return subprocess.run(['git', '-C', repo, 'archive', '--format=tar', '--prefix=UEFITool/', commit],
+                          capture_output=True, check=True).stdout
+
+
+def tree_archive(repo, commit, files):
+    """A tar of the tree of a commit and the files of a job, by their names in the job's folder"""
+    out = io.BytesIO()
+    with tarfile.open(fileobj=io.BytesIO(git_archive(repo, commit))) as tree, \
+            tarfile.open(fileobj=out, mode='w', format=tarfile.PAX_FORMAT) as tar:
+        for member in tree.getmembers():
+            tar.addfile(member, tree.extractfile(member) if member.isfile() else None)
+        for name, text in sorted(files.items()):
+            data = text.encode()
+            info = tarfile.TarInfo(name)
+            info.size, info.mode = len(data), 0o644
+            tar.addfile(info, io.BytesIO(data))
+    return out.getvalue()
+
+
+def start_failure(what, command, error):
+    return '%s: %s can\'t be started (%s)' % (what, command[0], error.strerror or error)
+
+
+def call(what, command, data=None):
+    """Runs a command of a machine to its end. None when it succeeded, otherwise why not"""
+    try:
+        r = subprocess.run(command, input=data, stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
+    except OSError as error:
+        return start_failure(what, command, error)
+    if r.returncode == 0:
+        return None
+    last = r.stdout.decode(errors='replace').strip().split('\n')[-1].strip()
+    return '%s failed (exit %d)%s' % (what, r.returncode, ': ' + last if last else '')
+
+
+def stream(command, log):
+    """Runs a job's script, writing its output to the log line by line as it comes. (exit status, text), or
+    (None, why it couldn't start). Output in the machine's code page is read with replacement characters"""
+    try:
+        proc = subprocess.Popen(command, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
+                                stderr=subprocess.STDOUT)
+    except OSError as error:
+        return None, start_failure('run', command, error)
+    lines = []
+    with proc.stdout:
+        for raw in proc.stdout:
+            line = raw.decode(errors='replace').rstrip('\r\n') + '\n'
+            lines.append(line)
+            log.write(line)
+            log.flush()
+    return proc.wait(), ''.join(lines)
+
+
+def failed_step(text):
+    return next((line[len('== failed '):].strip() for line in reversed(text.split('\n'))
+                 if line.startswith('== failed ')), None)
+
+
+def job_values(machine, place, key):
+    values = dict(machine.values)
+    values.update(place.values)
+    values['workspace'] = machine.dir.rstrip('/\\') + '/' + key
+    values['script'] = values['workspace'] + ('/job.sh' if machine.shell == 'bash' else '/job.ps1')
+    return values
+
+
+def run_job(repo, commit, key, job, machine, place, out):
+    """Copies the tree and the job's scripts to its machine, runs them and reads the log. A Result"""
+    values = job_values(machine, place, key)
+    try:
+        files = job_files(job, values, place.env, key)
+        copy = [fill(word, values, key) for word in machine.copy]
+        command = [fill(word, values, key) for word in machine.run]
+    except ConfigError as error:
+        return Result(key, 'failed', 0, 0, None, str(error))
+    if job.shell != machine.shell:
+        return Result(key, 'failed', 0, 0, None, 'its steps are %s, machine %s runs %s'
+                      % (job.shell, machine.name, machine.shell))
+    note = call('copy', copy, tree_archive(repo, commit, files))
+    if note:
+        return Result(key, 'failed', 0, 0, None, note)
+    path = os.path.join(out, key + '.log')
+    with open(path, 'w', encoding='utf-8') as log:
+        status, text = stream(command, log)
+        if status is None:
+            log.write(text + '\n')
+            return Result(key, 'failed', 0, 0, path, text)
+        warnings = find_warnings(text)
+        allowed = [(w, allowed_by(w, key)) for w in warnings]
+        bad = [w for w, entry in allowed if entry is None]
+        log.write('\n== warnings: %d, %d of them allowed\n' % (len(warnings), len(warnings) - len(bad)))
+        for warning, entry in allowed:
+            where = '%s:%d ' % (warning.path, warning.line) if warning.path else ''
+            log.write('%s%s%s: %s\n' % ('allowed ' if entry else '', where, warning.key, warning.text))
+    passed = status == 0 and JOB_OK in text.split('\n')
+    if not passed:
+        step = failed_step(text)
+        last = next((line for line in reversed(text.split('\n')) if line.strip()), '')
+        note = 'step %s failed' % step if step else 'the script ended early (exit %d): %s' % (status, last.strip())
+    elif bad:
+        note = '%d warning%s outside the allow list' % (len(bad), '' if len(bad) == 1 else 's')
+    else:
+        note = ''
+    status = 'ok' if passed and not bad else 'failed'
+    return Result(key, status, len(warnings), len(warnings) - len(bad), path, note)
+
+
+def reported(result, report):
+    """result, after report got it, or each of a list of them"""
+    for one in result if isinstance(result, list) else [result]:
+        report(one)
+    return result
+
+
+def run_machine(repo, commit, machine, keys, jobs, config, out, report):
+    """Runs the jobs of one machine, starting it first when it isn't up, and stopping it after when this run
+    started it"""
+    values = dict(machine.values)
+    try:
+        up, start, stop = [[fill(word, values, 'machine ' + machine.name) for word in command] if command else None
+                           for command in (machine.up, machine.start, machine.stop)]
+    except ConfigError as error:
+        return reported([Result(key, 'failed', 0, 0, None, str(error)) for key in keys], report)
+    started = False
+    if (up is None or call('up', up) is not None) and start:
+        note = call('start', start)
+        if note:
+            return reported([Result(key, 'failed', 0, 0, None, 'machine %s: %s' % (machine.name, note))
+                             for key in keys], report)
+        started = True
+    try:
+        return [reported(run_job(repo, commit, key, jobs[key], machine, config.places[key], out), report)
+                for key in keys]
+    finally:
+        if started:
+            call('stop', stop)
+
+
+def run_jobs(repo, keys, config, out, jobs=JOBS, workflow=None, report=None):
+    """Runs the jobs (keys, or all of CI's and the mirrored ones) of HEAD on their machines. Jobs that CI
+    changed since they were copied, and CI's jobs without a copy, aren't run. A list of Result, in the order
+    of jobs and then of the workflow. report gets each result as soon as it is known, as a run takes hours"""
+    report = report or (lambda result: None)
+    commit = subprocess.run(['git', '-C', repo, 'rev-parse', 'HEAD'], capture_output=True, text=True,
+                            check=True).stdout.strip()
+    if workflow is None:
+        workflow = subprocess.run(['git', '-C', repo, 'show', 'HEAD:.github/workflows/main.yml'],
+                                  capture_output=True, text=True, check=True).stdout
+    changed, missing = drift(workflow, jobs)
+    wanted = list(jobs) + [key for key in job_blocks(workflow) if key not in jobs]
+    if keys is not None:
+        wanted = [key for key in wanted if key in keys]
+    results = {key: Result(key, 'changed', 0, 0, None, 'CI changed it since it was copied: update its copy in '
+                           'platforms.py') for key in changed}
+    results.update((key, Result(key, 'not mirrored', 0, 0, None, 'CI has it, platforms.py has no copy'))
+                   for key in missing)
+    by_machine = collections.OrderedDict()
+    for key in wanted:
+        if key in results:
+            continue
+        if config is None or key not in config.places:
+            results[key] = Result(key, 'skipped', 0, 0, None, 'no machine in the config')
+            continue
+        by_machine.setdefault(config.places[key].machine, []).append(key)
+    for key in wanted:
+        if key in results:
+            report(results[key])
+    os.makedirs(out, exist_ok=True)
+    for name, machine_keys in by_machine.items():
+        for result in run_machine(repo, commit, config.machines[name], machine_keys, jobs, config, out, report):
+            results[result.job] = result
+    return [results[key] for key in wanted]
+
+
+def result_line(r):
+    """One line for a job's result: its key, status and why, and where its log is"""
+    text = '%-32s %s' % (r.job, r.status)
+    if r.note:
+        text += ': ' + r.note
+    if r.log and r.status != 'ok':
+        text += ' (log: %s)' % r.log
+    return text
+
+
+def summary(results):
+    """How many jobs ended how. Skipped jobs are named as not verified, so they aren't taken for passed"""
+    counts = collections.Counter(r.status for r in results)
+    names = {'skipped': 'skipped (not verified)'}
+    order = ('ok', 'failed', 'changed', 'not mirrored', 'skipped')
+    return ', '.join('%d %s' % (counts[status], names.get(status, status)) for status in order if counts[status])
+
+
+def exit_status(results):
+    """1 when a job failed, or CI's jobs and their copies differ, otherwise 0"""
+    return 1 if any(r.status in FAILING for r in results) else 0

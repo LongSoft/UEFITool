@@ -1,0 +1,272 @@
+"""Tests of platforms.py: CI's jobs on local machines. Run: harness.py selftest"""
+import json
+import os
+import shutil
+import subprocess
+import sys
+import tempfile
+import unittest
+
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', 'scripts'))
+import platforms  # noqa: E402
+from platforms import Config, ConfigError, Job, Machine, Place, Step, Warning  # noqa: E402
+
+WORKFLOW = ('name: CI\non:\n  push:\njobs:\n\n  job_a:\n    runs-on: x\n    steps:\n      - run: a  \n\n'
+            '  job_b:\n    steps:\n      - run: b\n\n#  job_c:\n#    steps:\n')
+
+
+class Workflow(unittest.TestCase):
+    def test_job_blocks_run_from_their_key_to_the_next(self):
+        blocks = platforms.job_blocks(WORKFLOW)
+        self.assertEqual(sorted(blocks), ['job_a', 'job_b'])
+        self.assertIn('- run: a', blocks['job_a'])
+        self.assertNotIn('job_b', blocks['job_a'])
+        # A job that is commented out is no job, and isn't part of the one in front of it either
+        self.assertNotIn('job_c', blocks['job_b'])
+
+    def test_trailing_spaces_dont_change_a_fingerprint(self):
+        self.assertEqual(platforms.fingerprint('a  \nb\n\n'), platforms.fingerprint('a\nb'))
+        self.assertNotEqual(platforms.fingerprint('a\nb'), platforms.fingerprint('a\nc'))
+
+    def test_a_changed_job_and_one_without_steps_here_are_found(self):
+        jobs = {'job_a': Job('bash', {}, [], 'stale'), 's390x_system': Job('bash', {}, [], None)}
+        self.assertEqual(platforms.drift(WORKFLOW, jobs), (['job_a'], ['job_b']))
+        current = platforms.fingerprint(platforms.job_blocks(WORKFLOW)['job_a'])
+        jobs['job_a'] = Job('bash', {}, [], current)
+        self.assertEqual(platforms.drift(WORKFLOW, jobs), ([], ['job_b']))
+
+
+MACHINE = {'shell': 'bash', 'dir': '/w', 'run': ['bash', '@@script@@'],
+           'copy': ['tar', '-x', '-C', '@@workspace@@']}
+
+
+def config_file(directory, machines, places):
+    path = os.path.join(directory, 'platforms.json')
+    with open(path, 'w') as f:
+        json.dump({'machines': machines, 'jobs': places}, f)
+    return path
+
+
+class ConfigFile(unittest.TestCase):
+    JOBS = {'job_a': Job('bash', {}, [], 'x')}
+
+    def test_a_missing_placeholder_names_the_job(self):
+        with self.assertRaisesRegex(ConfigError, 'job_a: no value for @@qt@@'):
+            platforms.fill('cmake -DQT=@@qt@@', {}, 'job_a')
+        self.assertEqual(platforms.fill('cmake -DQT=@@qt@@ @@qt@@', {'qt': '/q'}, 'job_a'), 'cmake -DQT=/q /q')
+
+    def test_a_good_config_is_read(self):
+        with tempfile.TemporaryDirectory() as d:
+            config = platforms.load_config(config_file(d, {'vm': dict(MACHINE, values={'qt': '/q'})},
+                                                       {'job_a': {'machine': 'vm', 'env': {'A': 'b'}}}), self.JOBS)
+        self.assertEqual(config.machines['vm'].values, {'qt': '/q'})
+        self.assertEqual(config.places['job_a'].machine, 'vm')
+        self.assertEqual(config.places['job_a'].env, {'A': 'b'})
+
+    def test_a_command_word_that_starts_with_a_tilde_is_a_path_here(self):
+        machine = dict(MACHINE, run=['~/vm.py', 'run', '@@script@@'], up=['ssh', 'host', 'test -d ~/x', 'a~/b'])
+        with tempfile.TemporaryDirectory() as d:
+            path = config_file(d, {'vm': machine}, {'job_a': {'machine': 'vm'}})
+            config = platforms.load_config(path, self.JOBS)
+        self.assertEqual(config.machines['vm'].run, [os.path.expanduser('~/vm.py'), 'run', '@@script@@'])
+        self.assertEqual(config.machines['vm'].up, ['ssh', 'host', 'test -d ~/x', 'a~/b'])
+        self.assertEqual(config.machines['vm'].dir, '/w')
+
+    def test_config_errors(self):
+        cases = {
+            'unknown machine': ({'vm': MACHINE}, {'job_a': {'machine': 'other'}}),
+            'no run': ({'vm': {k: v for k, v in MACHINE.items() if k != 'run'}}, {'job_a': {'machine': 'vm'}}),
+            'unknown shell': ({'vm': dict(MACHINE, shell='cmd')}, {'job_a': {'machine': 'vm'}}),
+            'unknown job': ({'vm': MACHINE}, {'job_z': {'machine': 'vm'}}),
+            'start without stop': ({'vm': dict(MACHINE, start=['true'])}, {'job_a': {'machine': 'vm'}}),
+            'a folder named like the tree': ({'vm': dict(MACHINE, dir='/w/UEFITool/x')},
+                                             {'job_a': {'machine': 'vm'}}),
+        }
+        for name, (machines, places) in cases.items():
+            with self.subTest(name), tempfile.TemporaryDirectory() as d:
+                with self.assertRaises(ConfigError):
+                    platforms.load_config(config_file(d, machines, places), self.JOBS)
+
+
+class Scripts(unittest.TestCase):
+    def test_powershell_steps_fail_like_on_the_runner(self):
+        job = Job('powershell', {}, [Step('Build', 'build', 'cmake --build .')], 'x')
+        files = platforms.job_files(job, {'workspace': 'C:/w'}, {})
+        lines = files['steps/01.ps1'].strip().splitlines()
+        self.assertEqual(lines[0], "$ErrorActionPreference = 'stop'")
+        self.assertIn('cmake --build .', lines)
+        self.assertEqual(lines[-1], 'if ((Test-Path -LiteralPath variable:\\LASTEXITCODE)) { exit $LASTEXITCODE }')
+        self.assertIn("'C:/w/build'", files['job.ps1'])
+
+    def test_bash_steps_run_in_their_folder_and_stop_at_the_first_failure(self):
+        job = Job('bash', {'GREETING': 'hi'}, [Step('First', 'build', 'pwd; echo "$GREETING $PLACE"; @@stop@@'),
+                                               Step('Second', 'build', 'echo second')], 'x')
+        with tempfile.TemporaryDirectory() as w:
+            w = os.path.realpath(w)
+            os.makedirs(os.path.join(w, 'build'))
+            for stop, ok in (('true', True), ('false', False)):
+                files = platforms.job_files(job, {'workspace': w, 'stop': stop}, {'PLACE': 'here'})
+                for name, text in files.items():
+                    os.makedirs(os.path.dirname(os.path.join(w, name)), exist_ok=True)
+                    with open(os.path.join(w, name), 'w') as f:
+                        f.write(text)
+                r = subprocess.run(['bash', os.path.join(w, 'job.sh')], capture_output=True, text=True)
+                self.assertIn(os.path.join(w, 'build') + '\nhi here\n', r.stdout)
+                self.assertEqual('== step Second' in r.stdout, ok)
+                self.assertEqual('== failed First' in r.stdout, not ok)
+                self.assertEqual(r.stdout.rstrip().endswith('== job ok'), ok)
+                self.assertEqual(r.returncode == 0, ok)
+
+
+class Warnings(unittest.TestCase):
+    def test_warnings_of_each_compiler_are_found_once(self):
+        log = ('/w/UEFITool/common/a.cpp:3:5: warning: unused [-Wunused-variable]\n'
+               '/w/UEFITool/common/a.cpp:3:5: warning: unused [-Wunused-variable]\n'
+               'C:/w/UEFITool/UEFITool/b.cpp:7: warning: odd\n'
+               '  C:\\w\\UEFITool\\common\\third-party\\brotli\\dec\\bit_reader.c(29): warning C4028: formal '
+               'parameter 1 different from declaration [C:\\w\\build\\x.vcxproj]\n'
+               'LINK : warning LNK4098: defaultlib conflicts\n'
+               'ld: warning: ignoring duplicate libraries\n'
+               'a line that mentions a warning: but is none\n')
+        self.assertEqual([(w.path, w.line, w.key) for w in platforms.find_warnings(log)],
+                         [('common/a.cpp', 3, '-Wunused-variable'), ('UEFITool/b.cpp', 7, 'warning'),
+                          ('common/third-party/brotli/dec/bit_reader.c', 29, 'C4028'), ('', 0, 'LNK4098'),
+                          ('', 0, 'ld')])
+
+    def test_only_listed_warnings_are_allowed(self):
+        brotli = Warning('common/third-party/brotli/dec/bit_reader.c', 29, 'C4028', '')
+        self.assertIsNotNone(platforms.allowed_by(brotli, 'build_release_windows_32'))
+        self.assertIsNone(platforms.allowed_by(brotli, 'build_release_windows_64'))
+        self.assertIsNone(platforms.allowed_by(brotli._replace(key='C4029'), 'build_release_windows_32'))
+
+
+ROOT_COMMIT = ('tree %s\nauthor Test <test@example.invalid> 0 +0000\n'
+               'committer Test <test@example.invalid> 0 +0000\n\nbase\n')
+RUNNER_WORKFLOW = 'jobs:\n  job_a:\n    steps:\n      - run: echo hi\n'
+
+
+def git(repo, *args, data=None):
+    return subprocess.run(['git', '-C', repo] + list(args), input=data, capture_output=True, text=True,
+                          check=True).stdout
+
+
+class Runner(unittest.TestCase):
+    """Jobs run on a machine that is this computer, from a throwaway repository"""
+
+    def setUp(self):
+        self.dir = os.path.realpath(tempfile.mkdtemp())
+        self.addCleanup(shutil.rmtree, self.dir)
+        self.repo = os.path.join(self.dir, 'repo')
+        os.makedirs(os.path.join(self.repo, '.github', 'workflows'))
+        with open(os.path.join(self.repo, 'README'), 'w') as f:
+            f.write('the tree\n')
+        with open(os.path.join(self.repo, '.github', 'workflows', 'main.yml'), 'w') as f:
+            f.write(RUNNER_WORKFLOW)
+        git(self.repo, 'init', '-q')
+        git(self.repo, 'add', '-A')
+        tree = git(self.repo, 'write-tree').strip()
+        commit = git(self.repo, 'hash-object', '-t', 'commit', '-w', '--stdin', data=ROOT_COMMIT % tree).strip()
+        git(self.repo, 'update-ref', 'HEAD', commit)
+        self.logs = os.path.join(self.dir, 'logs')
+        self.current = platforms.fingerprint(platforms.job_blocks(RUNNER_WORKFLOW)['job_a'])
+
+    def marker(self, name):
+        return os.path.join(self.dir, name)
+
+    def machine(self, **changes):
+        fields = dict(name='here', shell='bash', run=['bash', '--noprofile', '--norc', '@@script@@'],
+                      copy=['sh', '-c', 'rm -rf "$0" && mkdir -p "$0" && tar -x -C "$0"', '@@workspace@@'],
+                      dir=os.path.join(self.dir, 'machine'), up=None, start=None, stop=None, values={})
+        fields.update(changes)
+        return Machine(**fields)
+
+    def run_job(self, command, machine=None, fingerprint=None):
+        jobs = {'job_a': Job('bash', {}, [Step('Hello', 'UEFITool', command)], fingerprint or self.current)}
+        config = Config({'here': machine or self.machine()}, {'job_a': Place('here', {}, {})})
+        results = platforms.run_jobs(self.repo, None, config, self.logs, jobs, RUNNER_WORKFLOW)
+        self.assertEqual([r.job for r in results], ['job_a'])
+        return results[0]
+
+    def log(self):
+        with open(os.path.join(self.logs, 'job_a.log'), encoding='utf-8') as f:
+            return f.read()
+
+    def test_a_job_runs_on_its_machine_and_passes(self):
+        result = self.run_job('echo hi; cat README')
+        self.assertEqual(result.status, 'ok')
+        self.assertEqual(platforms.exit_status([result]), 0)
+        log = self.log()
+        self.assertIn('hi\nthe tree\n', log)
+        self.assertIn('== job ok', log)
+
+    def test_a_warning_that_isnt_allowed_fails_the_job(self):
+        result = self.run_job("echo 'UEFITool/common/a.cpp:1:1: warning: x [-Wx]'")
+        self.assertEqual((result.status, result.warnings, result.allowed), ('failed', 1, 0))
+        self.assertIn('common/a.cpp:1 -Wx', self.log())
+        self.assertEqual(platforms.exit_status([result]), 1)
+
+    def test_a_job_without_a_machine_is_skipped_and_doesnt_fail_the_run(self):
+        jobs = {'job_a': Job('bash', {}, [Step('Hello', 'UEFITool', 'echo hi')], self.current)}
+        results = platforms.run_jobs(self.repo, None, None, self.logs, jobs, RUNNER_WORKFLOW)
+        self.assertEqual([r.status for r in results], ['skipped'])
+        self.assertEqual(platforms.exit_status(results), 0)
+        self.assertIn('1 skipped (not verified)', platforms.summary(results))
+
+    def test_a_machine_that_doesnt_answer_fails_its_jobs(self):
+        result = self.run_job('echo hi', self.machine(run=['false']))
+        self.assertEqual(result.status, 'failed')
+        result = self.run_job('echo hi', self.machine(run=['no-such-program-here']))
+        self.assertEqual(result.status, 'failed')
+        self.assertIn('no-such-program-here', result.note)
+        result = self.run_job('echo hi', self.machine(start=['false'], stop=['touch', self.marker('stopped')]))
+        self.assertEqual(result.status, 'failed')
+        self.assertIn('start', result.note)
+        self.assertFalse(os.path.exists(self.marker('stopped')))
+
+    def test_a_machine_is_stopped_only_when_this_run_started_it(self):
+        start, stop = ['touch', self.marker('started')], ['touch', self.marker('stopped')]
+        self.assertEqual(self.run_job('echo hi', self.machine(up=['true'], start=start, stop=stop)).status, 'ok')
+        self.assertFalse(os.path.exists(self.marker('started')) or os.path.exists(self.marker('stopped')))
+        self.assertEqual(self.run_job('echo hi', self.machine(up=['false'], start=start, stop=stop)).status, 'ok')
+        self.assertTrue(os.path.exists(self.marker('started')) and os.path.exists(self.marker('stopped')))
+
+    def test_a_changed_job_is_not_run(self):
+        result = self.run_job('touch %s' % self.marker('ran'), fingerprint='stale')
+        self.assertEqual(result.status, 'changed')
+        self.assertFalse(os.path.exists(self.marker('ran')))
+        self.assertEqual(platforms.exit_status([result]), 1)
+
+    def test_a_job_with_a_missing_value_fails_before_anything_runs(self):
+        result = self.run_job('touch %s; echo @@qt@@' % self.marker('ran'))
+        self.assertEqual(result.status, 'failed')
+        self.assertIn('job_a, step Hello: no value for @@qt@@', result.note)
+        self.assertFalse(os.path.exists(self.marker('ran')))
+
+    def test_output_that_isnt_utf8_is_read(self):
+        self.assertEqual(self.run_job("printf 'a\\377b\\n'").status, 'ok')
+        self.assertIn('a\ufffdb', self.log())
+
+    def test_the_last_marker_is_needed(self):
+        result = self.run_job('echo hi', self.machine(run=['sh', '-c', 'echo partial; echo bash: not found']))
+        self.assertEqual(result.status, 'failed')
+        # What the script said last tells why it ended, such as a shell the machine lacks
+        self.assertIn('bash: not found', result.note)
+
+    def test_ci_jobs_that_arent_here_fail_the_run(self):
+        results = platforms.run_jobs(self.repo, None, None, self.logs, {}, RUNNER_WORKFLOW)
+        self.assertEqual([(r.job, r.status) for r in results], [('job_a', 'not mirrored')])
+        self.assertEqual(platforms.exit_status(results), 1)
+        self.assertIn('not mirrored', platforms.result_line(results[0]))
+
+
+REPO = os.path.abspath(os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', '..', '..', '..'))
+
+
+class Mirror(unittest.TestCase):
+    def test_every_ci_job_is_mirrored_and_up_to_date(self):
+        with open(os.path.join(REPO, '.github', 'workflows', 'main.yml')) as f:
+            self.assertEqual(platforms.drift(f.read(), platforms.JOBS), ([], []))
+
+
+if __name__ == '__main__':
+    unittest.main()

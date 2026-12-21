@@ -72,6 +72,9 @@ qmake on PATH, and Homebrew's qt@5. The fuzz build uses CC and CXX, Homebrew's L
   land    [--base REF] [--compare REF] [--expect 'REGEX=>REPL']... [--again]
                                            everything a branch has to pass before it lands; moves no branch.
                                            The rules go to the comparison in UEFIFind's mode
+  platforms [--only JOB,...] [--fingerprints]
+                                           CI's build and test steps of every job, for HEAD, on the machines
+                                           of the config UEFITOOL_PLATFORMS names (references/setup.md)
   mutate  FILE 'OLD=>NEW'... [--test NAME]   break new code in one place at a time; a unit test must notice
   tree    SNAP [--depth N] [--grep RX]     an image's items (SNAP: a snapshot file or a baseline's image name)
   item-at SNAP OFFSET...                   the items whose bytes hold each image offset (hex), outermost first
@@ -123,7 +126,7 @@ from concurrent.futures import ThreadPoolExecutor
 sys.dont_write_bytecode = True
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import boottest, buildstate, commits, coverage, distill, info_audit, lint, passes  # noqa: E402
-import rebuildcheck, replacecheck, shape, snapread, steps  # noqa: E402
+import platforms, rebuildcheck, replacecheck, shape, snapread, steps  # noqa: E402
 
 HOME = os.path.expanduser('~')
 REPO = os.path.abspath(os.path.join(os.path.dirname(__file__), '..', '..', '..', '..'))
@@ -2179,6 +2182,40 @@ def cmd_lint(a):
     sys.exit(1 if found else 0)
 
 
+
+def cmd_platforms(a):
+    """Runs CI's jobs on the machines of the config that UEFITOOL_PLATFORMS names, for HEAD"""
+    shown = run(['git', '-C', REPO, 'show', 'HEAD:.github/workflows/main.yml'])
+    if shown.returncode:
+        sys.exit('platforms: HEAD has no .github/workflows/main.yml')
+    blocks = platforms.job_blocks(shown.stdout)
+    if a.fingerprints:
+        for key, block in blocks.items():
+            print(key, platforms.fingerprint(block))
+        return
+    keys = a.only.split(',') if a.only else None
+    unknown = [key for key in keys or [] if key not in platforms.JOBS and key not in blocks]
+    if unknown:
+        sys.exit('platforms: no such job: ' + ', '.join(unknown))
+    config, path = None, os.environ.get('UEFITOOL_PLATFORMS')
+    if path:
+        try:
+            config = platforms.load_config(path, platforms.JOBS)
+        except (OSError, ValueError, platforms.ConfigError) as error:
+            sys.exit('platforms: %s: %s' % (path, error))
+    head = run(['git', '-C', REPO, 'log', '-1', '--format=%h %s']).stdout.strip()
+    dirty = run(['git', '-C', REPO, 'status', '--porcelain']).stdout.strip()
+    print('platforms at %s%s' % (head, ' (uncommitted changes left out)' if dirty else ''))
+    if config is None:
+        print('UEFITOOL_PLATFORMS names no config, so every job is skipped: references/setup.md says how to '
+              'write one')
+    out = os.path.join(BUILDS, 'platforms', head.split()[0])
+    results = platforms.run_jobs(REPO, keys, config, out, platforms.JOBS, shown.stdout,
+                                 lambda r: print(platforms.result_line(r), flush=True))
+    print('platforms: ' + platforms.summary(results))
+    sys.exit(platforms.exit_status(results))
+
+
 def folder_sources(repo, folder):
     """The sources of a folder of common/ and of the folders in it, their tests left out"""
     out = []
@@ -2612,6 +2649,10 @@ def main():
     s.add_argument('--as-built', action='store_true', help='also with a build of other sources')
     s.add_argument('--jobs', type=int, default=os.cpu_count())
     sub.add_parser('selftest')
+    s = sub.add_parser('platforms', help="run CI's jobs on local machines for HEAD")
+    s.add_argument('--only', help='jobs, by their keys in main.yml')
+    s.add_argument('--fingerprints', action='store_true',
+                   help="print each CI job's fingerprint, for its copy in platforms.py")
     s = sub.add_parser('analyze'); s.add_argument('--jobs', type=int, default=2)
     s.add_argument('--only', default='clang,spell')
     a = p.parse_args()

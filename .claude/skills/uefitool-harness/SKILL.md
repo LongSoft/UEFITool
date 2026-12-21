@@ -23,7 +23,7 @@ rules for the code; this page has the way a change goes, and the references have
 | make an image for a rare branch or a worst case | `references/crafted-images.md` |
 | name a cause in a message, split, rewrite or land commits, or change a script of a skill | `references/commits.md` |
 | time a change, or read a lint, audit or crash report you don't know | `references/audits.md` |
-| set up the corpus or the builds | `references/setup.md` |
+| set up the corpus, the builds or the machines for CI's jobs | `references/setup.md` |
 | touch `pspParse*`, `parseAMDImage` or the AMD fuzz target | `references/amd-psp.md` |
 | touch the ME region, FPT, BPDT or CPD parsers in `common/formats/intel/` | `references/intel-me.md` |
 | touch the FIT, Boot Guard or protected ranges | `references/intel-boot-guard.md` |
@@ -112,6 +112,16 @@ fuzzregress`.
 Before a branch lands, read its whole range of commits once more, as a reviewer who asks what the author assumed
 in the code and in the tests alike: no suite shows that. Then `harness.py land --base REF` runs every step there
 is, so don't put a landing together by hand.
+
+CI builds on systems this computer isn't: Windows with MSVC and MinGW, Linux with older compilers and Qt, FreeBSD
+and big-endian s390x. Before a branch lands, `harness.py platforms` runs every CI job's build and test steps for
+HEAD on the machines of a local config (`references/setup.md`, Platforms), and puts the logs in
+`UEFITOOL_BUILDS/platforms/HASH/`. Each job ends as one of:
+- `ok`: every step passed, with no compiler warning that `ALLOWED` in `platforms.py` doesn't name;
+- `failed`: a step failed, a warning outside the list came up, or the machine didn't answer;
+- `changed`: CI changed the job since its steps were copied, so it didn't run: copy them again;
+- `not mirrored`: CI has a job that `platforms.py` lacks;
+- `skipped`: no machine runs it. That is not a pass: name the skipped jobs when you report.
 
 ## What the user decides
 

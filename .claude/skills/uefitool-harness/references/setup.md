@@ -1,6 +1,7 @@
 # Corpus, builds and backends
 
-Read this to set the harness up, when a build is missing, or before adding a build, backend or set.
+Read this to set the harness up, when a build is missing, before adding a build, backend or set, or to set up
+the machines for CI's jobs (Platforms).
 
 - **Repo:** the checkout this skill is in. Tests are a separate CMake project in `tests/`.
 - **Corpus:** `~/UEFITool-corpus` by default (`UEFITOOL_CORPUS`). It holds vendor binaries, so it stays local
@@ -74,3 +75,81 @@ Read this to set the harness up, when a build is missing, or before adding a bui
 - **Brute-force snapshots against the normal ones:** `changes`, `tally` and `itemdiff` take `--against qt`
   to compare a `bruteforce-nonqt` work dir with the normal baselines, which shows what the search adds. A new
   backend is recorded whole with `record --all`.
+
+## Platforms
+
+`harness.py platforms` runs CI's jobs on machines that a JSON file outside the repository describes, named by
+`UEFITOOL_PLATFORMS`. Without one, every job is skipped. The repository holds no machine of anyone's.
+
+- **machines**, by names of your own:
+  - `shell`: `bash` or `powershell`, the shell of the jobs' steps; Windows jobs need `powershell`.
+  - `dir`: an absolute folder on the machine, which holds a folder for each job. It must not lie in a folder named
+    `UEFITool`, because warnings are matched to the tree by that name.
+  - `copy`: a command that reads a tar on its input and unpacks it into `@@workspace@@`, emptied first. The tar
+    holds the commit's tree as `UEFITool/`, the job's script and a script for each step.
+  - `run`: a command that runs `@@script@@` on the machine and passes its output on.
+  - `up`, `start` and `stop`, all optional: a command that ends with 0 when the machine runs, and commands that
+    start and stop it. `start` and `stop` go together. A run starts a machine whose `up` fails or is missing, and
+    stops only what it started.
+  - `values`: the placeholders of the jobs' steps on this machine.
+  - The commands run on this computer and are lists of words. A word that starts with `~/` is a path in the
+    home folder here.
+- **jobs**, by their keys in `main.yml`, and `s390x_system`: `machine`; `values`, which add to the machine's and
+  win over them; `env`, variables for the job's steps, whose values may name the shell's own (`$PATH`,
+  `$env:PATH`).
+- **Placeholders:** `@@workspace@@` (the job's folder, `DIR/JOB`) and `@@script@@` are given. The jobs need:
+  - `build_release_macos`: `@@qt@@`, the static universal Qt 6.5.0 that CI unpacks to `/opt`.
+  - `build_release_windows_32`: `@@qt5@@`, the static Qt 5.6.3 for x86 and MSVC 2017, and `@@vcvars32@@`, the
+    `vcvars32.bat` of the Visual Studio that has the v141_xp toolset.
+  - `build_release_windows_64`: `@@qt@@`, the static Qt 6.5.0 for x64 and MSVC 2022.
+
+  A job whose placeholder has no value fails before anything runs, and says which.
+- **What the machines need** is what CI's setup steps install, which the copies leave out:
+  - Ubuntu 22.04 for `build_release_linux`, `build_test_linux_meson` and `build_test_linux_fuzzer`: the
+    packages of their `Get Qt` and `Get Deps` steps, Ninja and clang.
+  - Ubuntu 24.04 for `build_release_linux_s390x`: the packages of its first step, the s390x cross compiler,
+    QEMU in user mode and Qt for s390x.
+  - FreeBSD 14 with bash, CMake and qt6-base.
+  - Windows with Visual Studio 2022 or its Build Tools and the v141_xp toolset, CMake, and both static Qts. For
+    MinGW: Qt 6.5.0 for MinGW and its compiler, put on `PATH` through `env`.
+  - macOS with Xcode's tools and the static Qt.
+  - `s390x_system`, which isn't one of CI's: a big-endian Linux with CMake, Ninja and Qt 6.
+- **Warnings:** a job fails on a compiler or linker warning that `ALLOWED` in `platforms.py` doesn't name. An
+  entry names the jobs, the path in the tree, the flag or code of the warning, and why it stays.
+- **CI changes:** a job whose block in `main.yml` changed since its steps were copied doesn't run. Copy its
+  steps again, and put in the fingerprint that `harness.py platforms --fingerprints` prints.
+
+For example, with made-up machines:
+
+```json
+{
+  "machines": {
+    "linux-vm": {
+      "shell": "bash", "dir": "/var/tmp/platforms",
+      "run": ["ssh", "linux-vm", "bash --noprofile --norc @@script@@"],
+      "copy": ["ssh", "linux-vm", "rm -rf @@workspace@@ && mkdir -p @@workspace@@ && tar -x -f - -C @@workspace@@"]
+    },
+    "windows-vm": {
+      "shell": "powershell", "dir": "C:/p",
+      "run": ["ssh", "windows-vm", "powershell -NoProfile -ExecutionPolicy Bypass -File @@script@@"],
+      "copy": ["ssh", "windows-vm",
+               "rm -r -fo -ea 0 @@workspace@@; mkdir -fo @@workspace@@ > $null; tar -x -f - -C @@workspace@@"],
+      "up": ["ssh", "-o", "ConnectTimeout=5", "windows-vm", "exit"],
+      "start": ["~/vms/windows.py", "start"],
+      "stop": ["~/vms/windows.py", "stop"],
+      "values": {"vcvars32": "C:/BuildTools/VC/Auxiliary/Build/vcvars32.bat"}
+    }
+  },
+  "jobs": {
+    "build_release_linux_s390x": {"machine": "linux-vm"},
+    "build_release_windows_32": {
+      "machine": "windows-vm",
+      "values": {"qt5": "C:/qt/qt-5.6.3-static-x86-msvc2017"}
+    },
+    "build_test_windows_mingw": {
+      "machine": "windows-vm",
+      "env": {"PATH": "C:/Qt/Tools/mingw1120_64/bin;C:/Qt/6.5.0/mingw_64/bin;$env:PATH"}
+    }
+  }
+}
+```
