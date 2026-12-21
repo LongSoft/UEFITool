@@ -308,9 +308,13 @@ static ItemChanges changesOf(const TreeModel & model, LayoutStep & step)
         changes.insertions.push_back(insertion);
         return changes;
     }
-    step.newBody = model.body(step.item);
+    const UByteArray body = model.body(step.item);
+    step.newBody = body;
+    // A shrunk body keeps its first and last quarters, so that what ends an item still does, such as the jump
+    // of a reset vector at the end of a volume
+    const int half = body.size() / 2;
     if (step.operation == Operations::Shrink)
-        step.newBody = step.newBody.left(step.newBody.size() / 2);
+        step.newBody = body.left(half / 2) + body.right(half - half / 2);
     else
         step.newBody += UByteArray((int)GROWTHS[step.operation], 'Z');
     const ItemReplacement replacement = { step.item, step.newBody, true };
