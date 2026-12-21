@@ -29,7 +29,8 @@ enum : UINT8 {
     MayBreakHash = 2, // The same for one that couldn't be verified, or one that can't be any more
     RecoveryPath = 3, // An item on a recovery path changed
     NewMessage = 4,   // The parser warns about something, or finds an error, that wasn't there
-    OtherTree = 5     // The parser finds other items than those that were there
+    OtherTree = 5,    // The parser finds other items than those that were there
+    OtherTarget = 6   // An address leads to an item of another kind now, or to another place in it
 };
 }
 

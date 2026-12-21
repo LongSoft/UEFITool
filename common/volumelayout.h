@@ -25,6 +25,7 @@ WITHOUT WARRANTIES OR REPRESENTATIONS OF ANY KIND, EITHER EXPRESS OR IMPLIED.
 struct VolumePart {
     UModelIndex index;
     UByteArray bytes;
+    size_t newItem; // The number of a new one
 };
 
 // An item that isn't where it was
@@ -46,6 +47,7 @@ struct VolumeLayout {
     std::vector<MovedPart> moved; // From the first to the last
     UINT32 missing;               // How many bytes are too few
     UModelIndex blockedBy;        // The item that stays and is in the way, invalid for the end of the volume
+    UModelIndex unaligned;        // One that has to end with the volume, and has a size that isn't a multiple of 8
     std::vector<StayingPart> staying;
     UINT32 oldRoom; // What the empty pad files of the volume took, and what the new ones do
     UINT32 newRoom;

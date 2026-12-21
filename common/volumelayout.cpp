@@ -198,6 +198,15 @@ VolumeLayout layOutVolume(const TreeModel* model, ItemPlaces & places, const UMo
         items.push_back(layoutItemOf(model, staying.reason, parts[i], facts, isBehindFreeSpace));
     }
 
+    for (size_t i = 0; i < placed.size(); i++) {
+        const VolumePart & part = parts[placed[i]];
+        const bool hasOtherSize = part.index.isValid() && (UINT32)part.bytes.size() != model->fullSize(part.index);
+        if (hasOtherSize && items[i].isFixed && items[i].offset % FILE_GRANULARITY != 0) {
+            layout.unaligned = part.index;
+            return layout;
+        }
+    }
+
     // Room at the end of a volume without free space needs a pad file, as if an item stood behind it
     const LayoutItem end = { 0, FILE_GRANULARITY, 0, facts.newSize, true };
     if (endsWithPad)

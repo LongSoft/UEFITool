@@ -13,6 +13,8 @@ WITHOUT WARRANTIES OR REPRESENTATIONS OF ANY KIND, EITHER EXPRESS OR IMPLIED.
 
 #include "itemplaces.h"
 
+#include <algorithm>
+
 #include "bytereader.h"
 #include "formats/uefi/uefi_file.h"
 #include "formats/uefi/uefi_section.h"
@@ -50,8 +52,7 @@ static bool hasPin(const TreeModel* model, const UModelIndex & index, const bool
     return false;
 }
 
-// The volume in whose own bytes an item lies, invalid for one in packed data of the volume
-static UModelIndex volumeOf(const TreeModel* model, const UModelIndex & index)
+UModelIndex volumeWithBytesOf(const TreeModel* model, const UModelIndex & index)
 {
     for (UModelIndex parent = model->parent(index); parent.isValid(); parent = model->parent(parent)) {
         if (model->type(parent) == Types::Volume)
@@ -62,14 +63,23 @@ static UModelIndex volumeOf(const TreeModel* model, const UModelIndex & index)
     return UModelIndex();
 }
 
-static bool hasAddress(const TreeModel* model, const UModelIndex & index)
+// Finds how far the address of an item is from its place in the tree
+static bool findAddress(const TreeModel* model, const UModelIndex & index, UINT32 & distance)
 {
     for (UModelIndex item = index; item.isValid(); item = model->parent(item)) {
         ADDRESS_MAPPING_RECORD mappingRecord = { };
-        if (model->record(item, mappingRecord))
+        if (model->record(item, mappingRecord)) {
+            distance = (UINT32)mappingRecord.addressDiff - model->base(item);
             return true;
+        }
     }
     return false;
+}
+
+static bool hasAddress(const TreeModel* model, const UModelIndex & index)
+{
+    UINT32 distance = 0;
+    return findAddress(model, index, distance);
 }
 
 // How far from its place an image is linked. The base of a TE image can count the bytes taken off its start or not
@@ -103,16 +113,21 @@ void ItemPlaces::countImages(const UModelIndex & index, ImageCounts & counts) co
     }
 }
 
+const ItemPlaces::ImageCounts & ItemPlaces::countsOf(const UModelIndex & volume)
+{
+    if (volumes.count(volume.internalPointer()) == 0)
+        countImages(volume, volumes[volume.internalPointer()]);
+    return volumes[volume.internalPointer()];
+}
+
 // An image that nothing can be compared with is linked for its place if its volume would lie at a whole page then
 bool ItemPlaces::isLinkedInVolume(const UModelIndex & index)
 {
     const std::vector<UINT32> distances = distancesOf(index);
-    const UModelIndex volume = volumeOf(model, index);
+    const UModelIndex volume = volumeWithBytesOf(model, index);
     if (distances.empty() || !volume.isValid())
         return false;
-    if (volumes.count(volume.internalPointer()) == 0)
-        countImages(volume, volumes[volume.internalPointer()]);
-    const ImageCounts & counts = volumes[volume.internalPointer()];
+    const ImageCounts & counts = countsOf(volume);
     const UINT32 linkedAt = distances[0] + model->base(index) + model->headerSize(index);
     for (size_t i = 0; i < distances.size(); i++) {
         const ImageCounts::const_iterator images = counts.find(distances[i]);
@@ -131,6 +146,108 @@ UINT8 ItemPlaces::scopeOf(const UModelIndex & index)
     if (hasPin(model, index, true))
         return LinkScopes::Image;
     return isLinkedInVolume(index) ? LinkScopes::Volume : LinkScopes::Nothing;
+}
+
+// Counts the TE images linked at a distance by the way they state their base
+void ItemPlaces::countStatedBases(const UModelIndex & index, const UINT32 distance, int & stated,
+                                  int & adjusted) const
+{
+    for (int i = 0; i < model->rowCount(index); i++) {
+        const UModelIndex item = model->index(i, 0, index);
+        TE_IMAGE_SECTION_RECORD teRecord = { };
+        if (model->record(item, teRecord)) {
+            const UINT32 linkedAt = model->base(item) + model->headerSize(item) + distance;
+            if (teRecord.originalImageBase == linkedAt)
+                stated += 1;
+            if (teRecord.adjustedImageBase == linkedAt)
+                adjusted += 1;
+        }
+        if (model->type(item) != Types::Volume && !isPacked(model, item))
+            countStatedBases(item, distance, stated, adjusted);
+    }
+}
+
+// The first image that runs in place, an item itself or one in it
+UModelIndex ItemPlaces::findLinkedImage(const UModelIndex & index)
+{
+    if (index.isValid() && scopeOf(index) != LinkScopes::Nothing)
+        return index;
+    for (int i = 0; i < model->rowCount(index); i++) {
+        const UModelIndex item = model->index(i, 0, index);
+        if (model->type(item) == Types::Volume || isPacked(model, item))
+            continue;
+        const UModelIndex found = findLinkedImage(item);
+        if (found.isValid())
+            return found;
+    }
+    return UModelIndex();
+}
+
+// The largest power of two an address is a multiple of
+static UINT32 alignmentOf(const UINT32 address)
+{
+    return address == 0 ? UINT32_MAX : address & (0U - address);
+}
+
+// The distances most images of a volume share, or those of the replaced one that most share with it. Images that
+// don't run in place are linked for nothing and share none. A single one is taken at its word
+std::vector<UINT32> ItemPlaces::commonDistances(const UModelIndex & volume, const UModelIndex & replaced)
+{
+    const ImageCounts counts = countsOf(volume);
+    std::vector<UINT32> distances;
+    const UModelIndex oldImage = replaced.isValid() ? findLinkedImage(replaced) : UModelIndex();
+    if (oldImage.isValid()) {
+        distances = distancesOf(oldImage);
+    }
+    else {
+        for (ImageCounts::const_iterator images = counts.begin(); images != counts.end(); ++images) {
+            if (images->second > 1)
+                distances.push_back(images->first);
+        }
+    }
+    if (distances.empty())
+        distances = distancesOf(findLinkedImage(volume));
+    UINT32 mostImages = 0;
+    for (size_t i = 0; i < distances.size(); i++)
+        mostImages = std::max(mostImages, counts.at(distances[i]));
+    std::vector<UINT32> common;
+    for (size_t i = 0; i < distances.size(); i++) {
+        if (counts.at(distances[i]) == mostImages)
+            common.push_back(distances[i]);
+    }
+    return common;
+}
+
+// TE images with the same number of bytes taken off share two distances, of which one puts the volume at an odd
+// address
+VolumeLink ItemPlaces::linkIn(const UModelIndex & volume, const UModelIndex & replaced)
+{
+    VolumeLink link = { LinkScopes::Nothing, 0, false };
+    const std::vector<UINT32> distances = commonDistances(volume, replaced);
+    if (distances.empty())
+        return link;
+
+    UINT32 known = 0;
+    const bool isKnown = !model->compressed(volume) && findAddress(model, volume, known);
+    link.scope = LinkScopes::Volume;
+    UINT32 largest = 0;
+    for (size_t i = 0; i < distances.size(); i++) {
+        const UINT32 alignment = alignmentOf(distances[i] + model->base(volume));
+        if (isKnown && distances[i] == known) {
+            link.scope = LinkScopes::Image;
+            link.distance = known;
+            break;
+        }
+        if (alignment > largest) {
+            largest = alignment;
+            link.distance = distances[i];
+        }
+    }
+    int stated = 0;
+    int adjusted = 0;
+    countStatedBases(volume, link.distance, stated, adjusted);
+    link.statesPlace = stated > adjusted;
+    return link;
 }
 
 bool ItemPlaces::canBeLinked(const UModelIndex & index)

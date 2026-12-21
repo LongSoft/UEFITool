@@ -12,7 +12,7 @@
  Parses one image and writes a deterministic text dump of everything FfsParser produces.
  Usage: uefitool_snapshot [--brute-force] [--bf-work] [--find-mode] [--guids guids.csv]
                           [--keys leakedkeys.pem] [--unpacked DIR] [--modeltest FILE] [--build-log FILE]
-                          [--replace-log FILE] [--rebuild] [--replace-body PATH FILE]
+                          [--replace-log FILE] [--layout-log COUNT FILE] [--rebuild] [--replace-body PATH FILE]
                           [--replace-item PATH FILE] [--insert-before PATH FILE] [--insert-behind PATH FILE]
                           [--insert-into PATH FILE] [--remove PATH] [-o output.txt] image
  -o - writes to stdout, as no -o does. --bf-work writes the most work each brute-force detector did in one
@@ -21,7 +21,8 @@
  uefitool_modeltest would of the same parse, so a corpus check parses each image once. --build-log also builds
  the image anew from its tree and writes what isn't as it was. --rebuild writes that in place of the snapshot.
  --replace-log changes one byte in an item of each kind, parses the result and puts the bytes back, and writes
- what each step changed. --replace-body and --replace-item give one item other bytes, as 0.3.1 in the snapshot,
+ what each step changed. --layout-log does as many builds that change the sizes of items, and writes what went
+ wrong in them. --replace-body and --replace-item give one item other bytes, as 0.3.1 in the snapshot,
  --insert-before, --insert-behind and --insert-into add a file or section, and --remove takes one away. All of
  them, as many as there are, go into one build, and the changed image into the output, with the log of the build
  and the effects on stdout.
@@ -29,6 +30,7 @@
 
 #include <algorithm>
 #include <cstdio>
+#include <cstdlib>
 #include <cstring>
 #include <fstream>
 #include <iostream>
@@ -51,6 +53,7 @@
 #include "../../common/bytereader.h"
 #include "../../common/databases.h"
 #include "../../common/utility.h"
+#include "layoutlog.h"
 #include "replacelog.h"
 #include "snapshottext.h"
 
@@ -806,6 +809,8 @@ int main(int argc, char* argv[])
     std::string modelTestPath;
     std::string buildLogPath;
     std::string replaceLogPath;
+    std::string layoutLogPath;
+    size_t layoutCount = 0;
     std::vector<ItemCommand> itemCommands;
     std::vector<std::string> itemCommandFiles; // With the new bytes, empty for a command without any
 #ifdef UEFITOOL_LEAKED_KEYS
@@ -839,6 +844,11 @@ int main(int argc, char* argv[])
             i++;
             replaceLogPath = argv[i];
         }
+        else if (!strcmp(argv[i], "--layout-log") && i + 2 < argc) {
+            layoutCount = (size_t)std::atoi(argv[i + 1]);
+            layoutLogPath = argv[i + 2];
+            i += 2;
+        }
         else if (itemCommandArguments(argv[i]) > 0 && i + itemCommandArguments(argv[i]) < argc) {
             const int arguments = itemCommandArguments(argv[i]);
             const ItemCommand command = { argv[i], argv[i + 1], UByteArray() };
@@ -867,7 +877,8 @@ int main(int argc, char* argv[])
     if (imagePath.empty()) {
         std::cerr
             << "Usage: uefitool_snapshot [--brute-force] [--bf-work] [--find-mode] [--guids guids.csv] "
-               "[--keys leakedkeys.pem] [--unpacked DIR] [--build-log FILE] [--replace-log FILE] [--rebuild] "
+               "[--keys leakedkeys.pem] [--unpacked DIR] [--build-log FILE] [--replace-log FILE] "
+               "[--layout-log COUNT FILE] [--rebuild] "
                "[--replace-body PATH FILE] [--replace-item PATH FILE] [--insert-before PATH FILE] "
                "[--insert-behind PATH FILE] [--insert-into PATH FILE] [--remove PATH] "
 #ifdef UEFITOOL_SNAPSHOT_MODELTEST
@@ -935,6 +946,12 @@ int main(int argc, char* argv[])
         if (!changeItems(std::cout, parsed, options, itemCommands, changed))
             return 2;
         return writeFile(outPath, std::string(changed.constData(), (size_t)changed.size())) ? 0 : 2;
+    }
+    if (!layoutLogPath.empty()) {
+        std::ostringstream log;
+        dumpLayouts(log, parsed, options, layoutCount);
+        if (!writeFile(layoutLogPath, log.str()))
+            return 2;
     }
     if (!replaceLogPath.empty()) {
         std::ostringstream log;

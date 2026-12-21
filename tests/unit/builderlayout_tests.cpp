@@ -317,6 +317,68 @@ TEST_CASE("Packed data that grows makes its section, its file and the volumes ar
     }
 }
 
+TEST_CASE("A section with data that isn't compressed states the new size of the data")
+{
+    const std::string section = ffsSection(EFI_SECTION_RAW, std::string(0x20, 'a'));
+    std::string header(5, '\0');
+    put(header, 0, section.size(), 4);
+    put(header, 4, EFI_NOT_COMPRESSED, 1);
+    const std::string file =
+        ffsFile('P', EFI_FV_FILETYPE_FREEFORM, ffsSection(EFI_SECTION_COMPRESSION, header + section));
+    const Parsed before(volumeOf(file, padFile(0x200), fileWith('C', 0x20)));
+    const UModelIndex raw = before.model.index(0, 0, before.raw('P'));
+    const ItemReplacement change = { raw, toBytes(std::string(0x31, 'b')), true };
+    FfsBuilder builder(&before.model);
+    UByteArray built;
+    const std::vector<ItemReplacement> changes(1, change);
+    REQUIRE(builder.replace(before.model.index(0, 0), changes, built).error == ReplaceErrors::None);
+    const Parsed after(textOf(built));
+    CHECK(after.messages == before.messages);
+    LE_UINT32 stated;
+    const UByteArray newHeader = after.model.header(after.raw('P'));
+    REQUIRE(ByteReader(newHeader).read(sizeof(EFI_COMMON_SECTION_HEADER), stated));
+    CHECK(stated == (UINT32)after.model.bodySize(after.raw('P')));
+}
+
+TEST_CASE("The last file of a volume ends with it, and can't get a size that would begin it between two places")
+{
+    const std::string section = ffsSection(EFI_SECTION_RAW, std::string(0x1C, 'v'));
+    const std::string top = std::string(EFI_FFS_VOLUME_TOP_FILE_GUID.constData(), 16);
+    std::string file = ffsFile('V', EFI_FV_FILETYPE_FREEFORM, section);
+    file.replace(0, top.size(), top);
+    const std::string first = fileWith('A', 0x20);
+    const std::string pad = padFile(0x200);
+    std::string files[] = { first, pad, file };
+    const size_t size = 0x48 + ALIGN8(first.size()) + ALIGN8(pad.size()) + file.size();
+    REQUIRE(file.size() % 8 == 0);
+    const Parsed before(ffsVolume(std::vector<std::string>(files, files + 3), size));
+    const char letter = top[0];
+    const UModelIndex volume = before.model.parent(before.file(letter));
+    const struct {
+        size_t bodySize;
+        UINT8 error;
+    } cases[] = { { 0x24, ReplaceErrors::None },
+                  { 0x14, ReplaceErrors::None },
+                  { 0x1D, ReplaceErrors::OtherSize },
+                  { 0x1B, ReplaceErrors::OtherSize } };
+    for (size_t i = 0; i < sizeof(cases) / sizeof(cases[0]); i++) {
+        CAPTURE(i);
+        const ItemReplacement change = { before.raw(letter), toBytes(std::string(cases[i].bodySize, 'w')), true };
+        FfsBuilder builder(&before.model);
+        UByteArray built;
+        const std::vector<ItemReplacement> changes(1, change);
+        const ReplaceResult result = builder.replace(before.model.index(0, 0), changes, built);
+        CHECK(result.error == cases[i].error);
+        if (result.error != ReplaceErrors::None) {
+            CHECK(result.index == before.file(letter));
+            continue;
+        }
+        const Parsed after(textOf(built));
+        const UModelIndex last = after.file(letter);
+        CHECK(after.model.offset(last) + after.model.fullSize(last) == before.model.fullSize(volume));
+    }
+}
+
 // A TE image linked for its address, and for the address of one of its own bytes. Its relocations name that one
 static const UINT32 TE_STRIPPED = 0x100;
 static const size_t TE_ADDRESS = 0x40; // In the image
@@ -403,7 +465,8 @@ TEST_CASE("Code behind a section that grows is linked for its new address in the
 
 // Two modules behind a file, linked for a volume at an address. The second one has its base in the header of the
 // image it was made from, like modules of older tools
-static std::string volumeWithModules(const size_t size, const UINT32 address, const bool hasRelocations = true)
+static std::string volumeWithModules(const size_t size, const UINT32 address, const bool hasRelocations = true,
+                                     const size_t volumeSize = 0)
 {
     const std::string first = fileWith('A', size);
     const size_t headers = sizeof(EFI_FFS_FILE_HEADER) + sizeof(EFI_COMMON_SECTION_HEADER);
@@ -413,7 +476,14 @@ static std::string volumeWithModules(const size_t size, const UINT32 address, co
     const size_t moduleN = moduleM + ALIGN8(fileM.size());
     const std::string fileN =
         ffsFile('N', EFI_FV_FILETYPE_PEIM, teLinkedFor(address + (UINT32)(moduleN + headers)));
-    return volumeOf(first, fileM, fileN, fileWith('C', 0x20));
+    const std::string files[] = { first, fileM, fileN, fileWith('C', 0x20) };
+    return ffsVolume(std::vector<std::string>(files, files + 4), volumeSize);
+}
+
+// The same volume with free space for more modules
+static std::string roomyVolumeWithModules(const UINT32 address)
+{
+    return volumeWithModules(0x100, address, true, 0x2000);
 }
 
 // Checks that the modules of a volume are what they would be if it had been built with a first file of another
@@ -628,6 +698,14 @@ static ItemChanges inserting(const UModelIndex & index, const UINT8 place, const
     return changes;
 }
 
+static ItemChanges replacing(const UModelIndex & index, const std::string & bytes, const bool isBody)
+{
+    const ItemReplacement replacement = { index, toBytes(bytes), isBody };
+    ItemChanges changes;
+    changes.replacements.push_back(replacement);
+    return changes;
+}
+
 static ItemChanges removing(const UModelIndex & index)
 {
     ItemChanges changes;
@@ -726,6 +804,145 @@ TEST_CASE("A file that is removed leaves a pad file or free space")
             == ReplaceErrors::None);
     const Parsed refilled(image);
     CHECK(letters(refilled, firstItem(refilled.model, Types::Volume)) == "N.");
+}
+
+// The address a module of a volume lies at, when the volume lies at one
+static UINT32 addressOf(const Parsed & parsed, const char file, const UINT32 volumeAddress)
+{
+    const UModelIndex index = parsed.file(file);
+    const size_t headers = sizeof(EFI_FFS_FILE_HEADER) + sizeof(EFI_COMMON_SECTION_HEADER);
+    return volumeAddress + parsed.model.offset(index) + (UINT32)headers;
+}
+
+// A module whose header states the address of its first byte as the base, as those of older tools do
+static std::string teStatingPlace(const UINT32 address)
+{
+    std::string te = teLinkedFor(address);
+    put(te, sizeof(EFI_COMMON_SECTION_HEADER) + offsetof(EFI_IMAGE_TE_HEADER, ImageBase), address, 8);
+    return te;
+}
+
+TEST_CASE("A new module is linked for its place like the other modules of the volume")
+{
+    const UINT32 strip = TE_STRIPPED - (UINT32)sizeof(EFI_IMAGE_TE_HEADER);
+    const UINT32 oldAddresses[] = { strip, 0x10000000 + strip, 0x820000 };
+    const UINT32 volumeAddress = 0x820000;
+    for (size_t i = 0; i < sizeof(oldAddresses) / sizeof(oldAddresses[0]); i++) {
+        CAPTURE(i);
+        const Parsed modules(roomyVolumeWithModules(volumeAddress));
+        const std::string file = ffsFile('X', EFI_FV_FILETYPE_PEIM, teLinkedFor(oldAddresses[i]));
+        const struct {
+            ItemChanges changes;
+            char name;
+            UINT32 linked; // With the ones that move
+        } cases[] = {
+            { inserting(modules.file('A'), InsertPlaces::Before, file), 'X', 3 },
+            { inserting(modules.file('M'), InsertPlaces::Behind, file), 'X', 2 },
+            { inserting(modules.file('N'), InsertPlaces::Behind, file), 'X', 1 },
+            { replacing(modules.file('M'), file, false), 'X', 1 },
+            { replacing(modules.raw('M'), file.substr(sizeof(EFI_FFS_FILE_HEADER)), false), 'M', 1 },
+            { replacing(modules.raw('M'), file.substr(sizeof(EFI_FFS_FILE_HEADER) + 4), true), 'M', 1 },
+        };
+        for (size_t k = 0; k < sizeof(cases) / sizeof(cases[0]); k++) {
+            CAPTURE(k);
+            std::string image;
+            std::vector<BuildLogEntry> log;
+            REQUIRE(built(modules, cases[k].changes, image, &log).error == ReplaceErrors::None);
+            const Parsed after(image);
+            CHECK(after.messages == modules.messages);
+            CHECK(countOf(log, BuildResults::Linked) == cases[k].linked);
+            const std::string names = std::string("MN") + cases[k].name;
+            for (size_t n = 0; n < names.size(); n++) {
+                CAPTURE(names[n]);
+                if (names[n] != cases[k].name && !fileOf(after.model, UModelIndex(), names[n]).isValid())
+                    continue; // Replaced
+                const std::string te = teLinkedFor(addressOf(after, names[n], volumeAddress));
+                CHECK(textOf(after.model.full(after.raw(names[n]))) == te);
+            }
+        }
+    }
+}
+
+TEST_CASE("A new module is linked for the address its place in the image has")
+{
+    const Parsed before(volumeWithModule(0x100));
+    const UINT32 volumeAddress = 0U - 0x10000U;
+    const std::string file = ffsFile('X', EFI_FV_FILETYPE_PEIM, teLinkedFor(0x1000));
+    std::string image;
+    REQUIRE(built(before, inserting(before.file('A'), InsertPlaces::Before, file), image).error
+            == ReplaceErrors::None);
+    const Parsed after(image);
+    CHECK(after.messages == before.messages);
+    CHECK(textOf(after.model.full(after.raw('X'))) == teLinkedFor(addressOf(after, 'X', volumeAddress)));
+    CHECK(textOf(after.model.full(after.raw('M'))) == teLinkedFor(addressOf(after, 'M', volumeAddress)));
+    CHECK(ItemPlaces(&after.model).canBeLinked(after.raw('X')));
+}
+
+TEST_CASE("A new module states its base like the other modules of the volume")
+{
+    const UINT32 volumeAddress = 0x820000;
+    std::string volume = roomyVolumeWithModules(volumeAddress);
+    const Parsed parsed(volume);
+    const char names[] = { 'M', 'N' };
+    for (size_t i = 0; i < sizeof(names); i++) {
+        const UModelIndex te = parsed.raw(names[i]);
+        const std::string section = teStatingPlace(addressOf(parsed, names[i], volumeAddress));
+        volume.replace(parsed.model.base(te), section.size(), section);
+    }
+    const Parsed before(volume);
+    const std::string file = ffsFile('X', EFI_FV_FILETYPE_PEIM, teStatingPlace(0x10000));
+    std::string image;
+    REQUIRE(built(before, inserting(before.file('N'), InsertPlaces::Behind, file), image).error
+            == ReplaceErrors::None);
+    const Parsed after(image);
+    CHECK(textOf(after.model.full(after.raw('X'))) == teStatingPlace(addressOf(after, 'X', volumeAddress)));
+}
+
+TEST_CASE("A module in a new section is linked where the file around it lies in the end")
+{
+    const UINT32 volumeAddress = 0x820000;
+    const Parsed before(roomyVolumeWithModules(volumeAddress));
+    const std::string te = teLinkedFor(0x1000);
+    ItemChanges changes = inserting(before.raw('N'), InsertPlaces::Behind, te);
+    changes.insertions.push_back(
+        inserting(before.file('A'), InsertPlaces::Before, fileWith('X', 0x100)).insertions[0]);
+    std::string image;
+    REQUIRE(built(before, changes, image).error == ReplaceErrors::None);
+    const Parsed after(image);
+    CHECK(after.messages == before.messages);
+    const UModelIndex added = after.model.index(1, 0, after.file('N'));
+    const UINT32 address = volumeAddress
+        + after.model.offset(after.file('N'))
+        + after.model.offset(added)
+        + (UINT32)sizeof(EFI_COMMON_SECTION_HEADER);
+    CHECK(textOf(after.model.full(added)) == teLinkedFor(address));
+}
+
+TEST_CASE("New code is left as it is where nothing runs in place, and reported where it can't be linked")
+{
+    const std::string te = teLinkedFor(0x1000);
+    const Parsed modules(roomyVolumeWithModules(0x820000));
+    const Parsed others(volumeOf(fileWith('A', 0x20), padFile(0x400), fileWith('B', 0x20)));
+    const struct {
+        const Parsed* before;
+        std::string file;
+        size_t notLinked;
+    } cases[] = {
+        { &modules, ffsFile('X', EFI_FV_FILETYPE_DRIVER, te), 0 },
+        { &others, ffsFile('X', EFI_FV_FILETYPE_PEIM, te), 0 },
+        { &modules, ffsFile('X', EFI_FV_FILETYPE_PEIM, teLinkedFor(0x1000, false)), 1 },
+    };
+    for (size_t i = 0; i < sizeof(cases) / sizeof(cases[0]); i++) {
+        CAPTURE(i);
+        std::string image;
+        std::vector<BuildLogEntry> log;
+        const Parsed & before = *cases[i].before;
+        REQUIRE(built(before, inserting(before.file('A'), InsertPlaces::Behind, cases[i].file), image, &log).error
+                == ReplaceErrors::None);
+        const Parsed after(image);
+        CHECK(textOf(after.model.full(after.file('X'))) == cases[i].file);
+        CHECK(countOf(log, BuildResults::NotLinked) == cases[i].notLinked);
+    }
 }
 
 TEST_CASE("Sections are inserted into and removed from files and packed sections")

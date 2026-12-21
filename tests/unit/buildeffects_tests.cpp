@@ -480,6 +480,40 @@ static void addItems(TreeModel & model, const std::string & items, const UModelI
     }
 }
 
+TEST_CASE("A message of an item that moved isn't new, and one of another item in its place is")
+{
+    const UByteArray bytes = toBytes(std::string(0x40, '.'));
+    const struct {
+        UINT32 place;
+        const char* name;
+        size_t effects;
+    } cases[] = { { 0x20, "module", 0 }, { 0x28, "module", 0 }, { 0x28, "other", 1 } };
+    for (size_t i = 0; i < sizeof(cases) / sizeof(cases[0]); i++) {
+        CAPTURE(i);
+        TreeModel models[2];
+        std::vector<Message> messages[2];
+        for (size_t k = 0; k < 2; k++) {
+            const UINT32 place = k == 0 ? 0x20 : cases[i].place;
+            const char* const nameText = k == 0 ? "module" : cases[i].name;
+            const UString name(nameText);
+            const UModelIndex root = models[k].addItem(0, Types::Image, Subtypes::UefiImage, UString("image"),
+                                                       UString(), UString(), UByteArray(), bytes, UByteArray());
+            const UModelIndex item =
+                models[k].addItem(place, Types::File, EFI_FV_FILETYPE_PEIM, name, UString(), UString(),
+                                  UByteArray(), bytes.left(0x10), UByteArray(), root);
+            const Message message = { MessageLevels::Warning, FileMessages::DuplicateGuid, UString("a"), item };
+            messages[k].push_back(message);
+        }
+        const ParsedImage before = { bytes, models[0], messages[0] };
+        const ParsedImage after = { bytes, models[1], messages[1] };
+        const std::vector<BuildEffect> found = effectsOf(before, after);
+        const size_t count = (size_t)std::count_if(found.begin(), found.end(), [](const BuildEffect & effect) {
+            return effect.kind == BuildEffectKinds::NewMessage;
+        });
+        CHECK(count == cases[i].effects);
+    }
+}
+
 TEST_CASE("All items that differ in one parent are one effect, on the first one from before the change")
 {
     const struct {
@@ -521,6 +555,70 @@ TEST_CASE("All items that differ in one parent are one effect, on the first one 
         const UModelIndex root = oldModel.index(0, 0);
         const UModelIndex expected = cases[i].row < 0 ? root : oldModel.index(cases[i].row, 0, root);
         CHECK(found[0].index == expected);
+    }
+}
+
+// Items of 8 bytes at the given places, with an address at the start of the image that leads to 60h
+static void addReferencedItems(TreeModel & model, const UINT32 firstSize, const UINT8 secondType)
+{
+    static const UINT32 IMAGE_SIZE = 0x100;
+    static const UINT64 ADDRESS_DIFF = 0x100000000ULL - IMAGE_SIZE;
+    const UByteArray bytes = toBytes(std::string(IMAGE_SIZE, '.'));
+    const UModelIndex root = model.addItem(0, Types::Image, Subtypes::UefiImage, UString("image"), UString(),
+                                           UString(), UByteArray(), bytes, UByteArray());
+    const ADDRESS_MAPPING_RECORD mappingRecord = { ADDRESS_DIFF };
+    REQUIRE(model.addRecord(root, mappingRecord));
+    const UModelIndex table = model.addItem(0, Types::Padding, 0, UString("table"), UString(), UString(),
+                                            UByteArray(), bytes.left(0x40), UByteArray(), root);
+    REFERENCE_RECORD referenceRecord = { };
+    referenceRecord.value = ADDRESS_DIFF + 0x60;
+    referenceRecord.width = sizeof(UINT64);
+    referenceRecord.encoding = ReferenceEncodings::PhysicalAddress;
+    REQUIRE(model.addRecord(table, referenceRecord));
+    model.addItem(0x40, Types::Padding, 0, UString("first"), UString(), UString(), UByteArray(),
+                  bytes.left((int)firstSize), UByteArray(), root);
+    model.addItem(0x40 + firstSize, secondType, 0, UString("second"), UString(), UString(), UByteArray(),
+                  bytes.left((int)(0xC0 - firstSize)), UByteArray(), root);
+}
+
+TEST_CASE("A reference that leads to something else now is an effect of the change")
+{
+    const struct {
+        UINT32 firstSize;
+        UINT8 secondType;
+        const char* text; // NULL for no effect
+    } cases[] = {
+        { 0x20, Types::IntelMicrocode, NULL },
+        { 0x10, Types::IntelMicrocode,
+          "Address FFFFFF60h led to \"second\", and leads into \"second\" at 10h now" },
+        { 0x30, Types::IntelMicrocode,
+          "Address FFFFFF60h led to \"second\", and leads into \"first\" at 20h now" },
+        { 0x20, Types::Padding, "Address FFFFFF60h led to \"second\", and leads to \"second\" now" },
+        { 0x18, Types::IntelMicrocode,
+          "Address FFFFFF60h led to \"second\", and leads into \"second\" at 8h now" },
+    };
+    const UByteArray bytes = toBytes(std::string(0x100, '.'));
+    const std::vector<Message> messages;
+    TreeModel oldModel;
+    addReferencedItems(oldModel, 0x20, Types::IntelMicrocode);
+    const ParsedImage before = { bytes, oldModel, messages };
+    for (size_t i = 0; i < sizeof(cases) / sizeof(cases[0]); i++) {
+        CAPTURE(i);
+        TreeModel newModel;
+        addReferencedItems(newModel, cases[i].firstSize, cases[i].secondType);
+        const ParsedImage after = { bytes, newModel, messages };
+        const std::vector<BuildEffect> found = effectsOf(before, after);
+        std::vector<BuildEffect> references;
+        for (size_t k = 0; k < found.size(); k++) {
+            if (found[k].kind == BuildEffectKinds::OtherTarget)
+                references.push_back(found[k]);
+        }
+        const size_t expected = cases[i].text ? 1 : 0;
+        REQUIRE(references.size() == expected);
+        if (!cases[i].text)
+            continue;
+        CHECK(references[0].text == UString(cases[i].text));
+        CHECK(references[0].index == oldModel.index(0, 0, oldModel.index(0, 0)));
     }
 }
 

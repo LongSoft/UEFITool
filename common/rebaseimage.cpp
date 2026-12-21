@@ -157,23 +157,26 @@ static bool findAddresses(const ByteReader & reader, const ImageLinks & links, s
     return true;
 }
 
-// An address of 64 bits goes down for a distance that does, which the upper half of 32 bits stands for
-static void addDistance(UByteArray & image, const Address & address, const UINT32 distance)
+static UINT64 readAddress(const UByteArray & image, const Address & address)
 {
-    UINT8* const bytes = reinterpret_cast<UINT8*>(image.data()) + address.first;
+    const UINT8* const bytes = reinterpret_cast<const UINT8*>(image.constData()) + address.first;
     UINT64 value = 0;
     for (UINT8 i = 0; i < address.second; i++)
         value |= (UINT64)bytes[i] << (8 * i);
-    value += (UINT64)(INT64)(INT32)distance;
+    return value;
+}
+
+static void writeAddress(UByteArray & image, const Address & address, const UINT64 value)
+{
+    UINT8* const bytes = reinterpret_cast<UINT8*>(image.data()) + address.first;
     for (UINT8 i = 0; i < address.second; i++)
         bytes[i] = (UINT8)(value >> (8 * i));
 }
 
-bool rebaseImage(UByteArray & image, const UINT32 distance)
+// Finds all that has to change in an image that is linked for another address. Returns false when that isn't
+// certain
+static bool readLinks(const ByteReader & reader, ImageLinks & links, std::vector<Address> & addresses)
 {
-    const ByteReader reader(image);
-    ImageLinks links = { };
-    std::vector<Address> addresses;
     if (!readTeLinks(reader, links)) {
         links = ImageLinks();
         if (!readPeLinks(reader, links))
@@ -191,9 +194,74 @@ bool rebaseImage(UByteArray & image, const UINT32 distance)
             return false;
         lastEnd = addresses[i].first + addresses[i].second;
     }
+    return true;
+}
 
-    addDistance(image, Address(links.baseOffset, links.baseWidth), distance);
+static void addDistance(UByteArray & image, const ImageLinks & links, const std::vector<Address> & addresses,
+                        const UINT64 distance)
+{
+    const Address base(links.baseOffset, links.baseWidth);
+    writeAddress(image, base, readAddress(image, base) + distance);
     for (size_t i = 0; i < addresses.size(); i++)
-        addDistance(image, addresses[i], distance);
+        writeAddress(image, addresses[i], readAddress(image, addresses[i]) + distance);
+}
+
+bool rebaseImage(UByteArray & image, const UINT32 distance)
+{
+    ImageLinks links = { };
+    std::vector<Address> addresses;
+    if (!readLinks(ByteReader(image), links, addresses))
+        return false;
+    // An address of 64 bits goes down for a distance that does, which the upper half of 32 bits stands for
+    addDistance(image, links, addresses, (UINT64)(INT64)(INT32)distance);
+    return true;
+}
+
+// How many addresses in an image lead out of its sections if its first byte lies at an address
+static size_t addressesOutside(const UByteArray & image, const ImageLinks & links,
+                               const std::vector<Address> & addresses, const UINT64 start)
+{
+    const ByteReader reader(image);
+    INT64 first = image.size();
+    INT64 end = image.size();
+    for (UINT32 i = 0; i < links.sectionCount; i++) {
+        EFI_IMAGE_SECTION_HEADER section;
+        if (!reader.read(links.sectionTable + (UINT64)i * sizeof(section), section))
+            break;
+        const INT64 offset = links.toFile + section.VirtualAddress;
+        first = std::min(first, offset);
+        end = std::max(end, offset + section.Misc.VirtualSize);
+    }
+    size_t count = 0;
+    for (size_t i = 0; i < addresses.size(); i++) {
+        const INT64 offset = (INT64)(readAddress(image, addresses[i]) - start);
+        if (offset < first || offset >= end)
+            count++;
+    }
+    return count;
+}
+
+bool linkImageAt(UByteArray & image, const UINT32 address, const bool statesPlace)
+{
+    ImageLinks links = { };
+    std::vector<Address> addresses;
+    if (!readLinks(ByteReader(image), links, addresses))
+        return false;
+    const Address base(links.baseOffset, links.baseWidth);
+    const UINT64 stated = readAddress(image, base);
+    const UINT64 strippedSize = (UINT64)-links.toFile; // 0 for PE32 images
+    const size_t asPlace = addressesOutside(image, links, addresses, stated);
+    const size_t asStart = addressesOutside(image, links, addresses, stated + strippedSize);
+    bool wasPlace = asPlace < asStart;
+    if (asPlace == asStart)
+        wasPlace = statesPlace && stated != 0;
+    UINT64 place = stated;
+    if (!wasPlace)
+        place += strippedSize;
+    addDistance(image, links, addresses, address - place);
+    UINT64 newBase = address;
+    if (!statesPlace)
+        newBase -= strippedSize;
+    writeAddress(image, base, newBase);
     return true;
 }

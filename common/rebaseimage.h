@@ -23,4 +23,9 @@ WITHOUT WARRANTIES OR REPRESENTATIONS OF ANY KIND, EITHER EXPRESS OR IMPLIED.
 // understood in full, as one address left out is enough to crash
 bool rebaseImage(UByteArray & image, const UINT32 distance);
 
+// Links an image from elsewhere so that its first byte can lie at an address. The header of a TE image states the
+// address of its first byte, or the one the image would have with the bytes taken off its start. Which one this
+// one states is told by the addresses in it, and which one it has to state by the images it will lie next to
+bool linkImageAt(UByteArray & image, const UINT32 address, const bool statesPlace);
+
 #endif // REBASEIMAGE_H

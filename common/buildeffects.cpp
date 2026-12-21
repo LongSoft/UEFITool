@@ -20,6 +20,7 @@ WITHOUT WARRANTIES OR REPRESENTATIONS OF ANY KIND, EITHER EXPRESS OR IMPLIED.
 #include "bytereader.h"
 #include "protectedranges.h"
 #include "records.h"
+#include "resolver.h"
 #include "types.h"
 
 namespace {
@@ -40,8 +41,21 @@ struct HashFacts {
 typedef std::pair<std::pair<UINT32, bool>, std::pair<std::pair<UINT8, UINT16>, ByteRanges>> HashIdentity;
 typedef std::map<HashIdentity, std::vector<HashFacts>> HashesByIdentity;
 
+// An address in an image, and where it leads
+struct ReferenceFacts {
+    UModelIndex source;
+    ReferenceTarget target;
+};
+
+// The references of an image by their value, encoding and purpose
+typedef std::pair<UINT64, std::pair<UINT8, UINT8>> ReferenceIdentity;
+typedef std::map<ReferenceIdentity, std::vector<ReferenceFacts>> References;
+
 // A message by its number and the place of its item, as the text can quote values that changed
 typedef std::pair<UINT32, std::pair<bool, UINT32>> MessagePlace;
+
+// The same by what the item is, for one that moved
+typedef std::pair<UINT32, std::pair<std::pair<UINT8, UINT8>, UString>> MessageItem;
 
 // Compares an image with the one a change made of it
 class EffectFinder {
@@ -67,6 +81,7 @@ private:
     void compareRecoveryPaths(const UModelIndex & index);
     void compareMessages();
     void compareItems(const UModelIndex & oldParent, const UModelIndex & newParent);
+    void compareReferences();
 };
 
 } // namespace
@@ -78,6 +93,12 @@ static MessagePlace placeOf(const TreeModel & model, const Message & message)
     while (holder.isValid() && !model.inImage(holder))
         holder = model.parent(holder);
     return std::make_pair(message.number, std::make_pair(isInImage, model.base(holder)));
+}
+
+static MessageItem itemOf(const TreeModel & model, const Message & message)
+{
+    const std::pair<UINT8, UINT8> kind(model.type(message.index), model.subtype(message.index));
+    return std::make_pair(message.number, std::make_pair(kind, model.name(message.index)));
 }
 
 static bool isSameKind(const TreeModel & oldModel, const UModelIndex & oldItem, const TreeModel & newModel,
@@ -339,19 +360,34 @@ void EffectFinder::compareRecoveryPaths(const UModelIndex & index)
         compareRecoveryPaths(before.model.index(i, 0, index));
 }
 
-// An item can have several messages of one number
+// An item can have several messages of one number. The items that are where they were come first, as more than one
+// can have the same name
 void EffectFinder::compareMessages()
 {
-    std::map<MessagePlace, size_t> known;
+    std::map<MessagePlace, std::vector<MessageItem>> known;
     for (size_t i = 0; i < before.messages.size(); i++)
-        known[placeOf(before.model, before.messages[i])] += 1;
+        known[placeOf(before.model, before.messages[i])].push_back(itemOf(before.model, before.messages[i]));
+    std::vector<Message> others;
     for (size_t i = 0; i < after.messages.size(); i++) {
         const Message & message = after.messages[i];
-        size_t & left = known[placeOf(after.model, message)];
+        std::vector<MessageItem> & left = known[placeOf(after.model, message)];
+        if (!left.empty())
+            left.pop_back();
+        else if (message.level != MessageLevels::Info)
+            others.push_back(message);
+    }
+    std::map<MessageItem, size_t> moved;
+    for (std::map<MessagePlace, std::vector<MessageItem>>::const_iterator it = known.begin(); it != known.end();
+         ++it) {
+        for (size_t i = 0; i < it->second.size(); i++)
+            moved[it->second[i]] += 1;
+    }
+    for (size_t i = 0; i < others.size(); i++) {
+        size_t & left = moved[itemOf(after.model, others[i])];
         if (left > 0)
             left -= 1;
-        else if (message.level != MessageLevels::Info)
-            addEffect(BuildEffectKinds::NewMessage, message.index, messageToUString(&after.model, message));
+        else
+            addEffect(BuildEffectKinds::NewMessage, others[i].index, messageToUString(&after.model, others[i]));
     }
 }
 
@@ -391,6 +427,57 @@ void EffectFinder::compareItems(const UModelIndex & oldParent, const UModelIndex
     addEffect(BuildEffectKinds::OtherTree, firstItem, text);
 }
 
+static void collectReferences(const TreeModel & model, const UModelIndex & index, References & references)
+{
+    const std::vector<ItemRecord> records = model.records(index, RecordKinds::Reference);
+    for (size_t i = 0; i < records.size(); i++) {
+        REFERENCE_RECORD reference = { };
+        ReferenceFacts facts = { index, ReferenceTarget() };
+        if (!ByteReader(records[i].data).read(0, reference)
+            || !resolveReference(&model, index, reference, facts.target))
+            continue;
+        const ReferenceIdentity identity(reference.value, std::make_pair(reference.encoding, reference.purpose));
+        references[identity].push_back(facts);
+    }
+    for (int i = 0; i < model.rowCount(index); i++)
+        collectReferences(model, model.index(i, 0, index), references);
+}
+
+static UString targetToUString(const TreeModel & model, const ReferenceTarget & target)
+{
+    const UString name = UString("\"") + model.name(target.item) + UString("\"");
+    if (target.offset == 0)
+        return UString("to ") + name;
+    return UString("into ") + name + usprintf(" at %Xh", target.offset);
+}
+
+// An address that nobody changed has to lead to what it led to. The parser itself only notices some of those that
+// don't
+void EffectFinder::compareReferences()
+{
+    References oldReferences;
+    References newReferences;
+    collectReferences(before.model, before.model.index(0, 0), oldReferences);
+    collectReferences(after.model, after.model.index(0, 0), newReferences);
+    for (References::const_iterator it = oldReferences.begin(); it != oldReferences.end(); ++it) {
+        const std::vector<ReferenceFacts> & now = newReferences[it->first];
+        for (size_t i = 0; i < std::min(it->second.size(), now.size()); i++) {
+            const ReferenceTarget & oldTarget = it->second[i].target;
+            const ReferenceTarget & newTarget = now[i].target;
+            if (oldTarget.offset == newTarget.offset
+                && before.model.type(oldTarget.item) == after.model.type(newTarget.item)
+                && before.model.subtype(oldTarget.item) == after.model.subtype(newTarget.item))
+                continue;
+            addEffect(BuildEffectKinds::OtherTarget, it->second[i].source,
+                      usprintf("Address %llXh led ", (unsigned long long)it->first.first)
+                          + targetToUString(before.model, oldTarget)
+                          + UString(", and leads ")
+                          + targetToUString(after.model, newTarget)
+                          + UString(" now"));
+        }
+    }
+}
+
 std::vector<BuildEffect> EffectFinder::find()
 {
     const UModelIndex root = before.model.index(0, 0);
@@ -401,6 +488,7 @@ std::vector<BuildEffect> EffectFinder::find()
     compareRecoveryPaths(root);
     compareMessages();
     compareItems(UModelIndex(), UModelIndex());
+    compareReferences();
     return effects;
 }
 

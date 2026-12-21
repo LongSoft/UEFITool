@@ -30,6 +30,14 @@ enum : UINT8 {
 };
 }
 
+// What the images of a volume that run in place are linked for
+struct VolumeLink {
+    UINT8 scope;
+    UINT32 distance; // From the place of an image in the tree to the address of its first byte, modulo 4 GB
+    // TE images state that address as their base, not the one of the bytes taken off in front of it
+    bool statesPlace;
+};
+
 // Why an item has to stay where it is
 namespace StayReasons {
 enum : UINT8 {
@@ -59,6 +67,10 @@ public:
     explicit ItemPlaces(const TreeModel* treeModel) : model(treeModel), hasReferences(false) { }
 
     UINT8 scopeOf(const UModelIndex & index);
+
+    // What a new image has to be linked for in a volume: the same as the one it replaces, or as most images there.
+    // The scope is Nothing where no image shows it
+    VolumeLink linkIn(const UModelIndex & volume, const UModelIndex & replaced = UModelIndex());
 
     // Whether an item is code that runs in place, and all its addresses are known
     bool canBeLinked(const UModelIndex & index);
@@ -91,12 +103,19 @@ private:
 
     std::vector<UINT32> distancesOf(const UModelIndex & index) const;
     void countImages(const UModelIndex & index, ImageCounts & counts) const;
+    const ImageCounts & countsOf(const UModelIndex & volume);
+    void countStatedBases(const UModelIndex & index, const UINT32 distance, int & stated, int & adjusted) const;
+    UModelIndex findLinkedImage(const UModelIndex & index);
+    std::vector<UINT32> commonDistances(const UModelIndex & volume, const UModelIndex & replaced);
     bool isLinkedInVolume(const UModelIndex & index);
     bool holdsLinkedCode(const UModelIndex & index);
     void collectReferences(const UModelIndex & index);
     bool hasToStay(const UModelIndex & index, const UModelIndex & moved, StayReason & reason);
     bool isReferenced(const UModelIndex & index, const UModelIndex & moved, StayReason & reason);
 };
+
+// The volume in whose own bytes an item lies, invalid for one in packed data of the volume
+UModelIndex volumeWithBytesOf(const TreeModel* model, const UModelIndex & index);
 
 // Whether the items in an item come out of packed data
 bool isPacked(const TreeModel* model, const UModelIndex & index);

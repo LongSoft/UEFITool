@@ -152,6 +152,89 @@ TEST_CASE("An image that runs in place is linked for another address")
     }
 }
 
+// An image linked for an address, with its base stated as the address of its first byte or of the bytes taken off
+static std::string linkedFor(const std::string & image, const size_t base, const size_t shift, const UINT64 start,
+                             const bool statesPlace = false)
+{
+    std::string linked = image;
+    size_t width = sizeof(UINT64);
+    if (base == PE_BASE_32)
+        width = sizeof(UINT32);
+    UINT64 statedBase = start;
+    if (statesPlace)
+        statedBase = start + shift;
+    put(linked, base, statedBase, width);
+    put(linked, ADDRESS_32 - shift, start + 0x234, 4);
+    put(linked, ADDRESS_64 - shift, start + 0x238, 8);
+    return linked;
+}
+
+static bool linked(std::string & image, const UINT32 address, const bool statesPlace = false)
+{
+    UByteArray bytes = toBytes(image);
+    const bool isDone = linkImageAt(bytes, address, statesPlace);
+    image = std::string(bytes.constData(), (size_t)bytes.size());
+    return isDone;
+}
+
+TEST_CASE("A new image is linked for the address of its first byte, whatever it was linked for")
+{
+    const UINT64 oldStarts[] = { 0, 0x10000, 0xFFE00000 };
+    const UINT32 newStart = 0xFFF12340;
+    const struct {
+        std::string image;
+        size_t base;
+        size_t shift;
+    } cases[] = {
+        { pe32(relocations()), PE_BASE_32, 0 },
+        { peImage<EFI_IMAGE_OPTIONAL_HEADER64>(EFI_IMAGE_PE_OPTIONAL_HDR64_MAGIC, relocations()), PE_BASE_64, 0 },
+        { teImage(relocations()), offsetof(EFI_IMAGE_TE_HEADER, ImageBase), TE_SHIFT },
+    };
+    for (size_t i = 0; i < sizeof(oldStarts) / sizeof(oldStarts[0]); i++) {
+        for (size_t k = 0; k < sizeof(cases) / sizeof(cases[0]); k++) {
+            CAPTURE(i);
+            CAPTURE(k);
+            std::string image = linkedFor(cases[k].image, cases[k].base, cases[k].shift, oldStarts[i]);
+            REQUIRE(linked(image, newStart + (UINT32)cases[k].shift));
+            CHECK(image == linkedFor(cases[k].image, cases[k].base, cases[k].shift, newStart));
+        }
+    }
+}
+
+TEST_CASE("The addresses in a TE image tell which of both ways it states its base in")
+{
+    const size_t base = offsetof(EFI_IMAGE_TE_HEADER, ImageBase);
+    const std::string te = teImage(relocations());
+    const UINT32 oldStart = 0xFFE00000;
+    const UINT32 newStart = 0xFFF12340;
+    const UINT32 address = newStart + (UINT32)TE_SHIFT;
+    for (size_t i = 0; i < 4; i++) {
+        CAPTURE(i);
+        const bool wasPlace = i % 2 != 0;
+        const bool becomesPlace = i / 2 != 0;
+        // The last byte of the image and one of its first make only one way possible
+        std::string image = linkedFor(te, base, TE_SHIFT, oldStart, wasPlace);
+        put(image, ADDRESS_32 - TE_SHIFT, oldStart + 0x1FF + 0x200, 4);
+        put(image, ADDRESS_64 - TE_SHIFT, oldStart + SECTION_START, 8);
+        std::string expected = linkedFor(te, base, TE_SHIFT, newStart, becomesPlace);
+        put(expected, ADDRESS_32 - TE_SHIFT, newStart + 0x1FF + 0x200, 4);
+        put(expected, ADDRESS_64 - TE_SHIFT, newStart + SECTION_START, 8);
+        REQUIRE(linked(image, address, becomesPlace));
+        CHECK(image == expected);
+    }
+
+    // Where both are possible, it is made like the other images of its volume. One linked for 0 has no place
+    for (size_t i = 0; i < 2; i++) {
+        CAPTURE(i);
+        std::string image = linkedFor(te, base, TE_SHIFT, oldStart, i != 0);
+        REQUIRE(linked(image, address, i != 0));
+        CHECK(image == linkedFor(te, base, TE_SHIFT, newStart, i != 0));
+        image = linkedFor(te, base, TE_SHIFT, 0);
+        REQUIRE(linked(image, address, i != 0));
+        CHECK(image == linkedFor(te, base, TE_SHIFT, newStart, i != 0));
+    }
+}
+
 TEST_CASE("An image without anything to relocate only gets another base")
 {
     std::string image = pe32("");
@@ -196,6 +279,7 @@ TEST_CASE("An image that isn't understood in full stays as it was")
         CAPTURE(i);
         std::string image = images[i];
         CHECK_FALSE(rebased(image, 0x1000));
+        CHECK_FALSE(linked(image, 0x1000));
         CHECK(image == images[i]);
     }
 }

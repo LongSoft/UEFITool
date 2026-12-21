@@ -50,11 +50,12 @@ enum : UINT8 {
     Linked = 10,   // Code that runs in place and moved, linked for its new address
     Inserted = 11,
     Removed = 12,
-    Stays = 13,  // From here on it isn't what the build did, but what it decided on the way and why: an item that
+    NotLinked = 13, // New code that would have to be linked for its place, and can't
+    Stays = 14,  // From here on it isn't what the build did, but what it decided on the way and why: an item that
                  // has to stay where it is
-    Tried = 14,  // What a build tried, and how far that led
-    Failed = 15, // Why there is no image
-    Unchanged = 16 // A field over a change that has the value it had
+    Tried = 15,  // What a build tried, and how far that led
+    Failed = 16, // Why there is no image
+    Unchanged = 17 // A field over a change that has the value it had
 };
 }
 
@@ -198,7 +199,9 @@ private:
     std::map<UINT32, BuiltBytes> splitData; // The whole data of each split item, by the base of the item
     bool buildsAll;                         // And not only what holds a change
     std::map<const void*, const ItemReplacement*> replacements; // By item
-    std::map<const void*, std::vector<const ItemInsertion*>> insertions; // By the item they go to
+    std::vector<const ItemInsertion*> newItems;
+    std::vector<UINT32> newPlaces; // Of the new items, from the start of the item around them, once they are known
+    std::map<const void*, std::vector<size_t>> insertions; // The numbers of the new items, by the item they go to
     std::set<const void*> removedItems;
     std::set<const void*> changedItems;       // Those replaced, and all that hold bytes of changed ones
     std::map<UINT32, UModelIndex> splitRests; // The items with the rest of split data, by the split item's base
@@ -206,6 +209,7 @@ private:
     std::map<const void*, UINT32> distances;  // That items move in the one around them, modulo 4 GB
     Distance distance;                        // That the item being built moves
     ItemPlaces places;
+    bool hasNewCode; // That has to be linked for its place, and anew when that changes
 
     void reset();
     void clearResults();
@@ -217,6 +221,8 @@ private:
     bool markMovedCode(const UModelIndex & index, const Distance & around);
     void setDistance(const UModelIndex & index, const UINT32 from, const UINT32 to);
     void linkCode(const UModelIndex & index, BuiltBytes & item);
+    void linkNewCode(const UModelIndex & index, const UModelIndex & holder, const UINT32 place, const bool isFile,
+                     UByteArray & item);
     void setFailure(const UINT8 error, const UModelIndex & index, const UString & text, const UINT32 missing = 0,
                     const UModelIndex & blockedBy = UModelIndex());
     void logLayout(const UModelIndex & index, const std::vector<VolumePart> & parts, const VolumeLayout & layout);
@@ -247,7 +253,7 @@ private:
     bool buildItemsIn(const UModelIndex & index, BuiltBytes & data);
     bool insertItems(const UModelIndex & index, const UINT8 place, std::vector<VolumePart> & parts);
     bool insertInto(const UModelIndex & index, std::vector<VolumePart> & parts);
-    UByteArray buildNewItem(const UModelIndex & holder, const UByteArray & bytes);
+    UByteArray buildNewItem(const UModelIndex & index, const UModelIndex & holder, const size_t number);
     bool placeFiles(const UModelIndex & index, const std::vector<VolumePart> & parts, BuiltBytes & data);
     bool joinItems(const UModelIndex & index, const std::vector<VolumePart> & parts, BuiltBytes & data);
     void buildSplitItems(const UModelIndex & index);

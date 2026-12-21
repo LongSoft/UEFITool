@@ -139,6 +139,7 @@ static std::string effectKindName(const UINT8 kind)
         case BuildEffectKinds::RecoveryPath: return "recovery-path";
         case BuildEffectKinds::NewMessage:   return "new-message";
         case BuildEffectKinds::OtherTree:    return "other-tree";
+        case BuildEffectKinds::OtherTarget:  return "other-target";
     }
     return std::to_string((unsigned)kind);
 }

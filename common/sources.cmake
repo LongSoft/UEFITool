@@ -225,6 +225,7 @@ SET(COMMON_BUILDER_SOURCES
  ffsbuilder.cpp
  layout.cpp
  itemplaces.cpp
+ newcode.cpp
  rebaseimage.cpp
  volumelayout.cpp
  third-party/LZMA/LzmaCompress.c

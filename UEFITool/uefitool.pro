@@ -45,6 +45,7 @@ HEADERS += uefitool.h \
  ../common/ffsbuilder.h \
  ../common/layout.h \
  ../common/itemplaces.h \
+ ../common/newcode.h \
  ../common/rebaseimage.h \
  ../common/volumelayout.h \
  ../common/ffsparser.h \
@@ -257,6 +258,7 @@ SOURCES += uefitool_main.cpp \
  ../common/ffsbuilder.cpp \
  ../common/layout.cpp \
  ../common/itemplaces.cpp \
+ ../common/newcode.cpp \
  ../common/rebaseimage.cpp \
  ../common/volumelayout.cpp \
  ../common/ffsparser.cpp \
