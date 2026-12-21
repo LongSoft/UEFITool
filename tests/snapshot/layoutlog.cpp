@@ -61,6 +61,7 @@ public:
           oldPlaces(&before)
     { }
     std::vector<std::string> find();
+    UModelIndex copyOfItem() const { return copy; }
 
 private:
     const TreeModel & oldModel;
@@ -68,6 +69,7 @@ private:
     const LayoutStep & step;
     ItemPlaces oldPlaces;
     std::vector<std::string> problems;
+    UModelIndex copy; // Of a doubled item, in the new tree
 
     void add(const UModelIndex & oldItem, const UModelIndex & newItem, const std::string & text);
     void compareChildren(const UModelIndex & oldParent, const UModelIndex & newParent);
@@ -108,14 +110,23 @@ static bool isRoom(const TreeModel & model, const UModelIndex & index)
     return type == Types::FreeSpace || (isPadFile && isEmpty);
 }
 
+// The parser puts the pieces of data it doesn't understand into an item of their own, unless they are all that
+// their parent holds. So it is the pieces that are compared, wherever they are
+static void addContent(const TreeModel & model, const UModelIndex & parent, std::vector<UModelIndex> & items)
+{
+    for (int i = 0; i < model.rowCount(parent); i++) {
+        const UModelIndex item = model.index(i, 0, parent);
+        if (model.type(item) == Types::Padding && model.rowCount(item) > 0)
+            addContent(model, item, items);
+        else if (!isRoom(model, item))
+            items.push_back(item);
+    }
+}
+
 static std::vector<UModelIndex> contentOf(const TreeModel & model, const UModelIndex & parent)
 {
     std::vector<UModelIndex> items;
-    for (int i = 0; i < model.rowCount(parent); i++) {
-        const UModelIndex item = model.index(i, 0, parent);
-        if (!isRoom(model, item))
-            items.push_back(item);
-    }
+    addContent(model, parent, items);
     return items;
 }
 
@@ -219,8 +230,13 @@ void LayoutComparison::compareChildren(const UModelIndex & oldParent, const UMod
     const std::vector<UModelIndex>::iterator changed = std::find(expected.begin(), expected.end(), step.item);
     if (changed != expected.end() && step.operation == Operations::Remove)
         expected.erase(changed);
-    else if (changed != expected.end() && step.operation == Operations::Double)
+    else if (changed != expected.end() && step.operation == Operations::Double) {
+        // The copy goes behind the item
+        const size_t copyPlace = (size_t)(changed - expected.begin()) + 1;
         expected.insert(changed, step.item);
+        if (copyPlace < found.size())
+            copy = found[copyPlace];
+    }
     if (expected.size() != found.size())
         add(oldParent, newParent,
             "has " + std::to_string(found.size()) + " items, not " + std::to_string(expected.size()));
@@ -397,7 +413,10 @@ static void dumpStep(std::ostream & out, const ParsedImage & image, const ParseO
     TreeModel newModel;
     FfsParser parser(&newModel);
     (void)parseImage(parser, options, built);
-    const std::vector<std::string> problems = LayoutComparison(image.model, newModel, step).find();
+    LayoutComparison comparison(image.model, newModel, step);
+    const std::vector<std::string> problems = comparison.find();
+    if (comparison.copyOfItem().isValid())
+        out << "copy [" << path(comparison.copyOfItem()) << "]\n";
     for (size_t i = 0; i < problems.size(); i++)
         out << "problem " << problems[i] << '\n';
     const std::vector<InvariantViolation> broken = ParserInvariants(&newModel).verify(built);

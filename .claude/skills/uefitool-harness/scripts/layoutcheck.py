@@ -14,6 +14,7 @@ STEP = re.compile(r'^# (grow by [0-9A-F]+h|shrink|remove|double) \[([0-9.]+)\] (
 ERROR = re.compile(r'^error (\d+) missing ([0-9A-F]+)h$')
 MESSAGE = re.compile(r'^message \[([0-9.]+|-)\] (warning|error) (.*)$')
 BUILT = re.compile(r'^built moved=\d+ linked=\d+ notLinked=\d+ grown=\d+$')
+COPY = re.compile(r'^copy \[([0-9.]+)\]$')  # Where the copy of a doubled item is
 # The errors that a change of size can end in, by their number in ReplaceErrors
 OTHER_SIZE, NOT_PACKABLE, NO_ROOM, SIZE_TOO_LARGE, HAS_TO_STAY = 2, 5, 6, 7, 10
 EXPECTED_ERRORS = {OTHER_SIZE: 'has to keep its size', NOT_PACKABLE: "can't be packed", NO_ROOM: 'lacks room',
@@ -34,13 +35,7 @@ def around(path):
     return path.rpartition('.')[0]
 
 
-def copy_of(path):
-    """Where the copy of a doubled item lies: right behind it"""
-    holder, _, number = path.rpartition('.')
-    return '%s.%d' % (holder, int(number) + 1)
-
-
-def is_expected(step, path, text):
+def is_expected(step, path, text, copy):
     """Whether a change like this one brings such a message"""
     operation, item = step.group(1), step.group(2)
     if HASHES.search(text):
@@ -48,7 +43,7 @@ def is_expected(step, path, text):
     if DUPLICATE.search(text):
         return operation == 'double'
     # The copy is new bytes at a place of their own, which its parts may not be aligned for
-    if operation == 'double' and path != '-' and is_in(path, copy_of(item)):
+    if copy and path != '-' and is_in(path, copy):
         return True
     if WHOLE_DATA.search(text):
         return operation != 'double' and (path == '-' or is_in(path, around(item)))
@@ -80,9 +75,14 @@ def unexplained_in(lines):
             found.append('the build fails without a reason')
     elif len(lines) < 2 or not BUILT.match(lines[1]):
         found.append('no result of the build')
-    for line in lines[2:] if not error else ():
+    rest = lines[2:] if not error else []
+    copies = [COPY.match(line).group(1) for line in rest if COPY.match(line)]
+    copy = copies[0] if copies else None
+    for line in rest:
         message = MESSAGE.match(line)
-        if not message or not is_expected(step, message.group(1), message.group(3)):
+        if COPY.match(line):
+            continue
+        if not message or not is_expected(step, message.group(1), message.group(3), copy):
             found.append(line)
     return ['%s: %s' % (lines[0][2:], line) for line in found]
 
