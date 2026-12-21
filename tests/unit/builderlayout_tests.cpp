@@ -1212,6 +1212,49 @@ TEST_CASE("A module that takes the place of another one is linked like that one,
     }
 }
 
+// A volume with the section given as module M, which has to be linked for the address of the image in it, and a
+// module N behind it that is linked for its own
+static std::string volumeWithModuleM(const UINT32 volumeAddress, const std::string & moduleM)
+{
+    const std::string first = fileWith('A', 0x100);
+    const std::string fileM = ffsFile('M', EFI_FV_FILETYPE_PEIM, moduleM);
+    const size_t headers = sizeof(EFI_FFS_FILE_HEADER) + sizeof(EFI_COMMON_SECTION_HEADER);
+    const size_t moduleN = 0x48 + ALIGN8(first.size()) + ALIGN8(fileM.size());
+    const std::string fileN =
+        ffsFile('N', EFI_FV_FILETYPE_PEIM, teLinkedFor(volumeAddress + (UINT32)(moduleN + headers)));
+    const std::string files[] = { first, fileM, fileN, fileWith('C', 0x20) };
+    return ffsVolume(std::vector<std::string>(files, files + 4), 0x2000);
+}
+
+TEST_CASE("Code that states the base of the code it replaces is left as it is")
+{
+    const UINT32 volumeAddress = 0x820000;
+    const size_t headers = sizeof(EFI_FFS_FILE_HEADER) + sizeof(EFI_COMMON_SECTION_HEADER);
+    const UINT32 address = volumeAddress + 0x48 + (UINT32)(ALIGN8(fileWith('A', 0x100).size()) + headers);
+    // A PE32 image that asks for more alignment than its place has, as many in firmware do
+    std::string pe = pe32Section(address, 0, 0);
+    const size_t optional =
+        sizeof(EFI_COMMON_SECTION_HEADER) + 0x40 + sizeof(EFI_IMAGE_PE_HEADER) + sizeof(EFI_IMAGE_FILE_HEADER);
+    put(pe, optional + offsetof(EFI_IMAGE_OPTIONAL_HEADER32, SectionAlignment), 0x1000, 4);
+    // One that states its base the other way than module N, and one without relocations
+    const std::string modules[] = { teStatingPlace(address), teLinkedFor(address, false), pe };
+    for (size_t i = 0; i < sizeof(modules) / sizeof(modules[0]); i++) {
+        CAPTURE(i);
+        const Parsed before(volumeWithModuleM(volumeAddress, modules[i]));
+        REQUIRE(textOf(before.model.full(before.raw('M'))) == modules[i]);
+        std::string body = modules[i].substr(sizeof(EFI_COMMON_SECTION_HEADER));
+        body[body.size() - 1] = 'z';
+        std::string image;
+        std::vector<BuildLogEntry> log;
+        REQUIRE(built(before, replacing(before.raw('M'), body, true), image, &log).error == ReplaceErrors::None);
+        CHECK(countOf(log, BuildResults::Linked) == 0);
+        CHECK(countOf(log, BuildResults::NotLinked) == 0);
+        const Parsed after(image);
+        CHECK(textOf(after.model.body(after.raw('M'))) == body);
+        CHECK(after.messages == before.messages);
+    }
+}
+
 TEST_CASE("The log names new code that asks for more alignment than its place has")
 {
     const Parsed before(roomyVolumeWithModules(0x820000));

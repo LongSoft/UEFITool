@@ -268,6 +268,22 @@ bool linkImageAt(UByteArray & image, const UINT32 address, const bool statesPlac
     return true;
 }
 
+bool imageBaseOf(const UByteArray & image, UINT64 & base)
+{
+    // The readers fail for an image without relocations, once they found where its base lies
+    const ByteReader reader(image);
+    ImageLinks links = { };
+    (void)readTeLinks(reader, links);
+    if (links.baseWidth == 0) {
+        links = ImageLinks();
+        (void)readPeLinks(reader, links);
+    }
+    if (links.baseWidth == 0 || !reader.fits(links.baseOffset, links.baseWidth))
+        return false;
+    base = readAddress(image, Address(links.baseOffset, links.baseWidth));
+    return true;
+}
+
 UINT32 imageAlignment(const UByteArray & image)
 {
     ImageLinks links = { };

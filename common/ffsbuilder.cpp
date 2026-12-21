@@ -455,6 +455,23 @@ void FfsBuilder::linkCode(const UModelIndex & index, BuiltBytes & item)
     addLogEntry(index, BuildResults::Linked, text, causes);
 }
 
+// Whether an image states the base that the one at the same offset of the item it replaces stated. That one was
+// linked for its place, so this one is too, as when some bytes of a module changed
+static bool keepsOldBase(const UByteArray & oldItem, const std::vector<NewImage> & oldImages,
+                         const NewImage & image, const UByteArray & bytes)
+{
+    UINT64 base = 0;
+    if (!imageBaseOf(bytes, base))
+        return false;
+    for (size_t i = 0; i < oldImages.size(); i++) {
+        UINT64 oldBase = 0;
+        const UByteArray old = oldItem.mid((int)oldImages[i].offset, (int)oldImages[i].size);
+        if (oldImages[i].offset == image.offset && imageBaseOf(old, oldBase) && oldBase == base)
+            return true;
+    }
+    return false;
+}
+
 // Links the code in a new item that gets a place. The images next to it tell for which address. Those that can't
 // be linked stay as they are, and so does code in packed data, which firmware unpacks elsewhere and relocates
 void FfsBuilder::linkNewCode(const UModelIndex & index, const UModelIndex & holder, const UINT32 place,
@@ -469,10 +486,18 @@ void FfsBuilder::linkNewCode(const UModelIndex & index, const UModelIndex & hold
     if (!model->record(volume, volumeRecord) || volumeRecord.ffsVersion == 0)
         return;
     std::vector<NewImage> images;
+    std::vector<NewImage> oldImages;
+    UModelIndex replaced;
+    UByteArray oldItem;
+    if (replacementOf(index)) {
+        replaced = index;
+        oldItem = model->full(index);
+    }
     UINT8 fileType = 0;
     EFI_FFS_FILE_HEADER header;
     if (isFile && ByteReader(item).read(0, header)) {
         images = imagesInFile(item, volumeRecord.ffsVersion, volumeRecord.revision);
+        oldImages = imagesInFile(oldItem, volumeRecord.ffsVersion, volumeRecord.revision);
         fileType = header.Type;
     }
     else if (!isFile) {
@@ -480,13 +505,11 @@ void FfsBuilder::linkNewCode(const UModelIndex & index, const UModelIndex & hold
         while (model->type(file) != Types::File && file != volume)
             file = model->parent(file);
         images = imagesInSection(item, volumeRecord.ffsVersion);
+        oldImages = imagesInSection(oldItem, volumeRecord.ffsVersion);
         fileType = model->subtype(file);
     }
     if (images.empty() || !canRunInPlace(fileType))
         return;
-    UModelIndex replaced;
-    if (replacementOf(index))
-        replaced = index;
     const VolumeLink link = places.linkIn(volume, replaced);
     if (link.scope == LinkScopes::Nothing)
         return;
@@ -496,6 +519,8 @@ void FfsBuilder::linkNewCode(const UModelIndex & index, const UModelIndex & hold
         address = place + link.distance + distance.inImage;
     for (size_t i = 0; i < images.size(); i++) {
         UByteArray image = item.mid((int)images[i].offset, (int)images[i].size);
+        if (keepsOldBase(oldItem, oldImages, images[i], image))
+            continue;
         const UByteArray oldImage = image;
         const UINT32 start = address + images[i].offset;
         const UINT32 alignment = imageAlignment(image);
