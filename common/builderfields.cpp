@@ -16,6 +16,7 @@ WITHOUT WARRANTIES OR REPRESENTATIONS OF ANY KIND, EITHER EXPRESS OR IMPLIED.
 #include <cstddef>
 
 #include "bytereader.h"
+#include "formats/hp/hp_version_block.h"
 #include "formats/phoenix/phoenix_hash_file.h"
 #include "formats/uefi/uefi_file.h"
 #include "formats/uefi/uefi_section.h"
@@ -367,8 +368,30 @@ static bool volumeHeaderSum(const UByteArray & item, const FieldFacts & facts, D
                        sizeof(UINT16), (UINT16)(header.Checksum - sum));
 }
 
+// The 32-bit words of a volume that ends with a version block of HP add up to 0. An update leaves that to firmware
+static bool volumeHpVersionSum(const UByteArray & item, const FieldFacts & facts, DerivedField & field)
+{
+    U_UNUSED_PARAMETER(facts);
+    const ByteReader reader(item);
+    const UINT32 size = (UINT32)item.size();
+    HP_VERSION_BLOCK block;
+    std::vector<LE_UINT32> words;
+    if (size < sizeof(block) || size % sizeof(UINT32) != 0 || !reader.read(size - sizeof(block), block))
+        return false;
+    if (block.Signature != HP_VERSION_SIGNATURE || block.Checksum == HP_VERSION_CHECKSUM_NOT_SET)
+        return false;
+    if (!reader.readArray(0, size / sizeof(UINT32), words))
+        return false;
+    UINT32 sum = 0;
+    for (size_t i = 0; i < words.size(); i++)
+        sum += words[i];
+    return setChecksum(item, field, "HP version block checksum", size - sizeof(UINT32), sizeof(UINT32),
+                       (UINT32)(block.Checksum - sum));
+}
+
 std::vector<FieldCalculator> volumeFields()
 {
-    const FieldCalculator fields[] = { volumeLength, volumeBlocks, volumeUsedSpace, volumeCrc32, volumeHeaderSum };
+    const FieldCalculator fields[] = { volumeLength, volumeBlocks,    volumeUsedSpace,
+                                       volumeCrc32,  volumeHeaderSum, volumeHpVersionSum };
     return std::vector<FieldCalculator>(fields, fields + sizeof(fields) / sizeof(fields[0]));
 }

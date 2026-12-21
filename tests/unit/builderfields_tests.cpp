@@ -18,6 +18,7 @@
 #include "image_helpers.h"
 #include "unit_tests.h"
 #include "../../common/builderfields.h"
+#include "../../common/formats/hp/hp_version_block.h"
 #include "../../common/formats/phoenix/phoenix_hash_file.h"
 #include "../../common/formats/uefi/uefi_file.h"
 #include "../../common/formats/uefi/uefi_section.h"
@@ -273,6 +274,41 @@ TEST_CASE("The used space and the CRC32 of a volume that has them come before it
     CHECK(names[1] == "Volume used space");
     CHECK(names[2] == "Volume CRC32");
     CHECK(volume == expected);
+}
+
+TEST_CASE("The checksum in HP's block at the end of a volume comes last, as it covers the others")
+{
+    const std::string block = std::string("$SIG0F.0A68PVI") + std::string(18, '\0');
+    const struct {
+        size_t size;
+        UINT32 stored;
+        bool isCalculated;
+    } cases[] = {
+        { 0x80, 0, true },
+        { 0x80, 0x12345678, true },
+        { 0x80, HP_VERSION_CHECKSUM_NOT_SET, false },
+        { 0x82, 0, false }, // Doesn't end on a word
+    };
+    for (size_t i = 0; i < sizeof(cases) / sizeof(cases[0]); i++) {
+        CAPTURE(i);
+        std::string volume = volumeOf(cases[i].size).substr(0, 0x48);
+        put(volume, 0x3C, cases[i].size, 4);
+        volume.resize(cases[i].size, 'x');
+        volume.replace(volume.size() - block.size(), block.size(), block);
+        put(volume, volume.size() - 4, cases[i].stored, 4);
+        const std::vector<std::string> names =
+            writeFields(volume, volumeFields(), factsOf(0x48, FFS_VERSION_2, 2));
+        REQUIRE_FALSE(names.empty());
+        CHECK((names.back() == "HP version block checksum") == cases[i].isCalculated);
+        if (!cases[i].isCalculated)
+            continue;
+        UINT32 sum = 0;
+        for (size_t offset = 0; offset < volume.size(); offset += 4) {
+            for (size_t byte = 0; byte < 4; byte++)
+                sum += (UINT32)(UINT8)volume[offset + byte] << (8 * byte);
+        }
+        CHECK(sum == 0);
+    }
 }
 
 TEST_CASE("A volume whose header can't be summed has no checksums to calculate")
