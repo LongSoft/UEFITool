@@ -129,6 +129,7 @@ struct BuildLogEntry {
     UString text;
     std::vector<UModelIndex> causes;
     ByteRanges written; // The bytes of a changed field or new item in the image, none for one in unpacked data
+    UINT32 packedSize;  // Of all of an item whose data was packed again, 0 in every other line
 };
 
 // How many items were built, and what became of the fields calculated for them

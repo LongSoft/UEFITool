@@ -318,23 +318,14 @@ static void dumpBuildLog(std::ostream & out, const FfsBuilder & builder, const b
 // size, and this check is about changes of the same size, so such changes are left out as they were then
 static bool findGrownPackedData(const TreeModel & model, const FfsBuilder & builder, ReplaceResult & result)
 {
-    static const std::string SIZE_LINE = "Section size: ";
-    static const std::string WAS = ", was ";
     const std::vector<BuildLogEntry> log = builder.log();
     for (size_t i = 0; i < log.size(); i++) {
-        const std::string text = str(log[i].text);
-        const size_t was = text.find(WAS);
-        const bool isSize =
-            log[i].result == BuildResults::Changed && text.compare(0, SIZE_LINE.size(), SIZE_LINE) == 0;
-        if (!isSize || was == std::string::npos || !model.holdsUnpackedData(log[i].index))
-            continue;
-        const unsigned long size = std::strtoul(text.c_str() + SIZE_LINE.size(), NULL, 16);
-        const unsigned long oldSize = std::strtoul(text.c_str() + was + WAS.size(), NULL, 16);
-        if (size <= oldSize)
+        const UINT32 oldSize = model.fullSize(log[i].index);
+        if (log[i].result != BuildResults::Packed || log[i].packedSize <= oldSize)
             continue;
         result.error = ReplaceErrors::NoRoom;
         result.index = log[i].index;
-        result.missing = (UINT32)(size - oldSize);
+        result.missing = log[i].packedSize - oldSize;
         return true;
     }
     return false;

@@ -1644,6 +1644,7 @@ TEST_CASE("An item in packed data is replaced, and the data is packed into its p
         const UModelIndex section = log[2].index;
         CHECK(log[2].result == BuildResults::Packed);
         CHECK(log[2].text == UString("Packed again"));
+        CHECK(log[2].packedSize == before.model.fullSize(section));
         CHECK(log[2].causes == std::vector<UModelIndex>(1, raw));
         const UINT64 start = before.model.base(section) + before.model.headerSize(section);
         CHECK(log[2].written == ByteRanges(1, std::make_pair(start, start + before.model.bodySize(section))));

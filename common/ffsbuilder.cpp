@@ -684,6 +684,7 @@ void FfsBuilder::addLogEntry(const UModelIndex & index, const UINT8 result, cons
     entry.result = result;
     entry.text = text;
     entry.causes = causes;
+    entry.packedSize = 0;
     logEntries.push_back(entry);
 }
 
@@ -1335,6 +1336,7 @@ FfsBuilder::BuiltBytes FfsBuilder::buildPacked(const UModelIndex & index, const 
     item.unpackerMemory = packed.memory;
     addLogEntry(index, BuildResults::Packed, UString("Packed again"), std::vector<UModelIndex>(1, data.changed));
     logEntries.back().written = placesOf(index, model->headerSize(index), model->bodySize(index));
+    logEntries.back().packedSize = (UINT32)item.bytes.size();
     return item;
 }
 

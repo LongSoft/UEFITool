@@ -309,6 +309,12 @@ TEST_CASE("Packed data that grows makes its section, its file and the volumes ar
         // The header of the packed section has to say how much there is to unpack
         const UModelIndex holder = after.model.parent(after.model.parent(volume));
         const UINT32 unpackedSize = (UINT32)after.model.uncompressedData(holder).size();
+        // The log tells the new size of the packed section, and only there
+        const std::vector<BuildLogEntry> log = builder.log();
+        for (size_t k = 0; k < log.size(); k++) {
+            const UINT32 expected = log[k].result == BuildResults::Packed ? after.model.fullSize(holder) : 0;
+            CHECK(log[k].packedSize == expected);
+        }
         const size_t offsets[] = { sizeof(EFI_COMMON_SECTION_HEADER), 0, 0x18 };
         if (offsets[i] == 0)
             continue;
