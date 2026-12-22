@@ -149,6 +149,9 @@ static UINT32 dataOffsetOf(const UByteArray & item, const FieldFacts & facts, co
         offset = sizeof(EFI_COMMON_SECTION_HEADER2);
     if (!reader.read(offset, guidedHeader) || item.mid((int)offset, sizeof(EFI_GUID)) != guid)
         return 0;
+    // Data that begins inside of the header has no fields in front of it, and theirs would be those of the header
+    if (guidedHeader.DataOffset < offset + sizeof(guidedHeader))
+        return 0;
     return guidedHeader.DataOffset;
 }
 

@@ -129,6 +129,35 @@ TEST_CASE("Only a CRC32 section with room for it has a CRC32 to calculate")
     CHECK(writeFields(raw, sectionFields(), factsOf(0x1C, FFS_VERSION_2, 2)).size() == 1);
 }
 
+TEST_CASE("A GUIDed section whose data begins inside of its own header has no sizes in front of the data")
+{
+    const struct {
+        const UByteArray & guid;
+        size_t fields; // With the size of the section
+    } cases[] = {
+        { EFI_GUIDED_SECTION_BROTLI, 3 },
+        { EFI_GUIDED_SECTION_ZLIB_AMD, 2 },
+    };
+    for (size_t i = 0; i < sizeof(cases) / sizeof(cases[0]); i++) {
+        CAPTURE(i);
+        const std::string guid(cases[i].guid.constData(), 16);
+        const UINT8 dataOffsets[] = { 0x18, 0x17, 4, 1 };
+        for (size_t k = 0; k < sizeof(dataOffsets); k++) {
+            CAPTURE(k);
+            const std::string header =
+                guid + std::string(1, (char)dataOffsets[k]) + std::string("\x00\x01\x00", 3);
+            std::string section = std::string("\xEE\xEE\xEE\x02") + header + std::string(0x200, 'd');
+            FieldFacts facts = factsOf(dataOffsets[k], FFS_VERSION_2, 2);
+            facts.hasOtherSize = true;
+            facts.unpackedSize = 0x1234;
+            facts.unpackerMemory = 0x5678;
+            const size_t expected = k == 0 ? cases[i].fields : 1;
+            CHECK(writeFields(section, sectionFields(), facts).size() == expected);
+            CHECK(section.substr(4, header.size()) == header);
+        }
+    }
+}
+
 TEST_CASE("The size and the checksums of a file are calculated in their order")
 {
     // The data sums up to 6, and the header to 410h for the GUID, 2, 40h and 1Bh
