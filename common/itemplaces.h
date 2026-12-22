@@ -36,6 +36,7 @@ struct VolumeLink {
     UINT32 distance; // From the place of an image in the tree to the address of its first byte, modulo 4 GB
     // TE images state that address as their base, not the one of the bytes taken off in front of it
     bool statesPlace;
+    UModelIndex otherWay; // An image there that is linked in another way, so the link is only a guess
 };
 
 // Why an item has to stay where it is
@@ -113,6 +114,7 @@ private:
     const ImageCounts & countsOf(const UModelIndex & volume);
     void countStatedBases(const UModelIndex & index, const UINT32 distance, int & stated, int & adjusted) const;
     UModelIndex findLinkedImage(const UModelIndex & index);
+    UModelIndex findOtherWay(const UModelIndex & index, const VolumeLink & link, const bool isAnyDistance);
     std::vector<UINT32> commonDistances(const UModelIndex & volume, const UModelIndex & replaced);
     bool isLinkedInVolume(const UModelIndex & index);
     bool holdsLinkedCode(const UModelIndex & index);

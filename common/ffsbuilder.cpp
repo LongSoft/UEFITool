@@ -563,6 +563,14 @@ void FfsBuilder::linkNewCode(const UModelIndex & index, const UModelIndex & hold
                                  images[i].offset, start));
             continue;
         }
+        if (!isLinkedBefore && link.otherWay.isValid()) {
+            setFailure(ReplaceErrors::LinkedTwoWays, index,
+                       usprintf("Code at %Xh of the new bytes: the volume has code linked in more than one way, "
+                                "and nothing tells which one this code needs",
+                                images[i].offset),
+                       0, link.otherWay);
+            continue;
+        }
         if (image != oldImage)
             item = item.left((int)images[i].offset) + image + item.mid((int)(images[i].offset + images[i].size));
         const UString text = usprintf("Code at %Xh of the new bytes: linked for %Xh", images[i].offset, start);

@@ -225,11 +225,38 @@ std::vector<UINT32> ItemPlaces::commonDistances(const UModelIndex & volume, cons
     return common;
 }
 
+// Finds an image of a volume that runs in place and isn't linked in the way given. A distance that one image has
+// for sure is right for it, whatever the others have
+UModelIndex ItemPlaces::findOtherWay(const UModelIndex & index, const VolumeLink & link, const bool isAnyDistance)
+{
+    for (int i = 0; i < model->rowCount(index); i++) {
+        const UModelIndex item = model->index(i, 0, index);
+        if (scopeOf(item) != LinkScopes::Nothing) {
+            const std::vector<UINT32> distances = distancesOf(item);
+            const bool hasDistance =
+                std::find(distances.begin(), distances.end(), link.distance) != distances.end();
+            const UINT32 linkedAt = model->base(item) + model->headerSize(item) + link.distance;
+            TE_IMAGE_SECTION_RECORD teRecord = { };
+            const bool hasTwoBases =
+                model->record(item, teRecord) && teRecord.originalImageBase != teRecord.adjustedImageBase;
+            const bool hasOtherBase = hasTwoBases && (teRecord.originalImageBase == linkedAt) != link.statesPlace;
+            if ((!hasDistance && !isAnyDistance) || (hasDistance && hasOtherBase))
+                return item;
+        }
+        if (model->type(item) == Types::Volume || isPacked(model, item))
+            continue;
+        const UModelIndex found = findOtherWay(item, link, isAnyDistance);
+        if (found.isValid())
+            return found;
+    }
+    return UModelIndex();
+}
+
 // TE images with the same number of bytes taken off share two distances, of which one puts the volume at an odd
 // address
 VolumeLink ItemPlaces::linkIn(const UModelIndex & volume, const UModelIndex & replaced)
 {
-    VolumeLink link = { LinkScopes::Nothing, 0, false };
+    VolumeLink link = { LinkScopes::Nothing, 0, false, UModelIndex() };
     const std::vector<UINT32> distances = commonDistances(volume, replaced);
     if (distances.empty())
         return link;
@@ -254,6 +281,8 @@ VolumeLink ItemPlaces::linkIn(const UModelIndex & volume, const UModelIndex & re
     int adjusted = 0;
     countStatedBases(volume, link.distance, stated, adjusted);
     link.statesPlace = stated > adjusted;
+    const bool isFromReplaced = replaced.isValid() && findLinkedImage(replaced).isValid();
+    link.otherWay = findOtherWay(volume, link, isFromReplaced);
     return link;
 }
 

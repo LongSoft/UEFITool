@@ -70,7 +70,8 @@ The engine is in `common/`. It builds with Qt types (`QByteArray`, `QString`) or
     the room between them. A volume in a file or section grows by whole blocks when it lacks room.
   - `itemplaces.*` tells which items have to stay where they are, and why: the parser's pins, cores, code that
     can't be linked anew, and items whose addresses others keep. `rebaseimage.*` and `newcode.*` link code that
-    moved or is new for the place it runs at.
+    moved or is new for the place it runs at. The other code of a volume tells what new code is linked for, and
+    where that is linked in more than one way, the build fails.
   - Every build keeps a log of what it decided and why (`FfsBuilder::log`).
   - `buildeffects.*` compares the parsed result with the image as it was: the hashes and signatures that break,
     the recovery paths that changed, and the messages and items that are new.

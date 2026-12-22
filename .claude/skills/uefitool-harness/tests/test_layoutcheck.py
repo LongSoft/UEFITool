@@ -66,6 +66,7 @@ class LayoutCheck(unittest.TestCase):
         why = '[0.1] Lacks 20h bytes in front of its end'
         self.check([], 'grow by 8h [0.1.2] file in the image', 'error 6 missing 20h', why)
         self.check([], 'grow by 8h [0.1.2] file in the image', 'error 10 missing 0h', why)
+        self.check([], 'double [0.1.2] file in the image', 'error 11 missing 0h', why)
         self.check(['error 8 missing 0h'], 'grow by 8h [0.1.2] file in the image', 'error 8 missing 0h', why)
         self.check(['the build fails without a reason'], 'grow by 8h [0.1.2] file in the image',
                    'error 6 missing 20h')

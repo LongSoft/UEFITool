@@ -1281,6 +1281,70 @@ TEST_CASE("A module in a new section is linked where the file around it lies in 
     CHECK(textOf(after.model.full(added)) == teLinkedFor(address));
 }
 
+// A volume with the modules K, L, M and N, of which K is linked for another address of the volume than the others
+static std::string volumeLinkedTwoWays(const UINT32 addressForK, const UINT32 address)
+{
+    const size_t headers = sizeof(EFI_FFS_FILE_HEADER) + sizeof(EFI_COMMON_SECTION_HEADER);
+    const char names[] = { 'K', 'L', 'M', 'N' };
+    std::vector<std::string> files;
+    UINT32 place = 0x48;
+    for (size_t i = 0; i < sizeof(names); i++) {
+        const UINT32 volumeAddress = i == 0 ? addressForK : address;
+        const std::string te = teLinkedFor(volumeAddress + place + (UINT32)headers);
+        files.push_back(ffsFile(names[i], EFI_FV_FILETYPE_PEIM, te));
+        place += (UINT32)ALIGN8(files.back().size());
+    }
+    files.push_back(padFile(0x800));
+    return ffsVolume(files);
+}
+
+TEST_CASE(
+    "New code is refused where the code of a volume is linked in two ways, as nothing tells which one it needs")
+{
+    const UINT32 volumeAddress = 0x820000;
+    // One module that states its base in another way than the other one
+    std::string otherBase = roomyVolumeWithModules(volumeAddress);
+    const Parsed sameBase(otherBase);
+    const std::string stating = teStatingPlace(addressOf(sameBase, 'M', volumeAddress));
+    otherBase.replace(sameBase.model.base(sameBase.raw('M')), stating.size(), stating);
+    const std::string volumes[] = {
+        roomyVolumeWithModules(volumeAddress),
+        volumeLinkedTwoWays(volumeAddress + 0x10000, volumeAddress),
+        otherBase,
+    };
+    const char otherWay[] = { '\0', 'K', 'M' };
+    for (size_t i = 0; i < sizeof(otherWay); i++) {
+        CAPTURE(i);
+        const Parsed before(volumes[i]);
+        const UModelIndex last = before.file('N');
+        const std::string module = ffsFile('X', EFI_FV_FILETYPE_PEIM, teLinkedFor(0x1000));
+        std::string image;
+        std::vector<BuildLogEntry> log;
+        const ReplaceResult result = built(before, inserting(last, InsertPlaces::Behind, module), image, &log);
+        if (otherWay[i] == '\0') {
+            CHECK(result.error == ReplaceErrors::None);
+        }
+        else {
+            CHECK(result.error == ReplaceErrors::LinkedTwoWays);
+            CHECK(result.index == last);
+            CHECK(result.blockedBy == before.raw(otherWay[i]));
+            CHECK(image.empty());
+            CHECK(countOf(log, BuildResults::Failed) == 1);
+        }
+        // Code that isn't linked anyway doesn't need to know
+        const std::string others[] = {
+            ffsFile('X', EFI_FV_FILETYPE_PEIM, teLinkedFor(0x1000, false)),
+            ffsFile('X', EFI_FV_FILETYPE_DRIVER, teLinkedFor(0x1000)),
+            fileWith('X', 0x20),
+        };
+        for (size_t k = 0; k < sizeof(others) / sizeof(others[0]); k++) {
+            CAPTURE(k);
+            CHECK(built(before, inserting(last, InsertPlaces::Behind, others[k]), image).error
+                  == ReplaceErrors::None);
+        }
+    }
+}
+
 TEST_CASE("New code is left as it is where nothing runs in place, and reported where it can't be linked")
 {
     const std::string te = teLinkedFor(0x1000);
@@ -1312,17 +1376,8 @@ TEST_CASE("A module that takes the place of another one is linked like that one,
 {
     const UINT32 volumeAddress = 0x820000;
     const UINT32 otherAddress = volumeAddress + 0x10000;
-    const size_t headers = sizeof(EFI_FFS_FILE_HEADER) + sizeof(EFI_COMMON_SECTION_HEADER);
-    const char names[] = { 'K', 'L', 'M', 'N' };
-    std::vector<std::string> files;
-    UINT32 place = 0x48;
-    for (size_t i = 0; i < sizeof(names); i++) {
-        const UINT32 address = i == 0 ? otherAddress : volumeAddress;
-        files.push_back(ffsFile(names[i], EFI_FV_FILETYPE_PEIM, teLinkedFor(address + place + (UINT32)headers)));
-        place += (UINT32)ALIGN8(files.back().size());
-    }
-    files.push_back(padFile(0x800));
-    const Parsed before(ffsVolume(files));
+    const char names[] = { 'K', 'L' };
+    const Parsed before(volumeLinkedTwoWays(otherAddress, volumeAddress));
     const UINT32 addresses[] = { otherAddress, volumeAddress };
     for (size_t i = 0; i < 2; i++) {
         CAPTURE(i);

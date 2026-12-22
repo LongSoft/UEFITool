@@ -109,7 +109,9 @@ enum : UINT8 {
     SizeTooLarge = 7,  // The size of an item above doesn't fit into its header
     PlacesChange = 8,  // Items move anew each time the code in them is linked for its new place
     NotPlaceable = 9,  // Only files of a volume and sections can be inserted and removed, and only whole ones
-    HasToStay = 10     // An item would move in its file, or with it, and something counts on its place
+    HasToStay = 10,    // An item would move in its file, or with it, and something counts on its place
+    LinkedTwoWays = 11 // The code of a volume is linked in more than one way, and nothing tells which one new code
+                       // needs. The item in the way is code linked in another way than most
 };
 }
 
@@ -118,7 +120,7 @@ struct ReplaceResult {
     UINT8 error;
     UModelIndex index;
     UINT32 missing;        // How many bytes of room are too few
-    UModelIndex blockedBy; // The item that has to stay where it is and is in the way, if it isn't the end
+    UModelIndex blockedBy; // The item that is in the way, such as one that has to stay, if it isn't the end
 };
 
 // A line of the build log: an item, what is said about it, and the items that are the reason for it: the one that

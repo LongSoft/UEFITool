@@ -16,9 +16,10 @@ MESSAGE = re.compile(r'^message \[([0-9.]+|-)\] (warning|error) (.*)$')
 BUILT = re.compile(r'^built moved=\d+ linked=\d+ notLinked=\d+ grown=\d+$')
 COPY = re.compile(r'^copy \[([0-9.]+)\]$')  # Where the copy of a doubled item is
 # The errors that a change of size can end in, by their number in ReplaceErrors
-OTHER_SIZE, NOT_PACKABLE, NO_ROOM, SIZE_TOO_LARGE, HAS_TO_STAY = 2, 5, 6, 7, 10
+OTHER_SIZE, NOT_PACKABLE, NO_ROOM, SIZE_TOO_LARGE, HAS_TO_STAY, LINKED_TWO_WAYS = 2, 5, 6, 7, 10, 11
 EXPECTED_ERRORS = {OTHER_SIZE: 'has to keep its size', NOT_PACKABLE: "can't be packed", NO_ROOM: 'lacks room',
-                   SIZE_TOO_LARGE: 'too large for its header', HAS_TO_STAY: 'would move what has to stay'}
+                   SIZE_TOO_LARGE: 'too large for its header', HAS_TO_STAY: 'would move what has to stay',
+                   LINKED_TWO_WAYS: 'would link code by a guess'}
 # What a hash or signature covers, or a range that can't be verified any more, as the item that gave its
 # addresses is gone
 HASHES = re.compile(r'\b(?:hash|hashes|signature|signed|verified)\b', re.I)
