@@ -50,6 +50,7 @@
 #include "../../common/types.h"
 #include "../../common/records.h"
 #include "../../common/resolver.h"
+#include "../../common/buildreport.h"
 #include "../../common/bytereader.h"
 #include "../../common/databases.h"
 #include "../../common/utility.h"
@@ -645,23 +646,9 @@ static std::multiset<std::string> messageLines(const FfsParser & parser)
     return lines;
 }
 
-static std::string buildCauses(const BuildLogEntry & entry)
-{
-    if (entry.causes.empty())
-        return "";
-    std::string items = '[' + path(entry.causes[0]) + ']';
-    for (size_t i = 1; i < entry.causes.size(); i++)
-        items += ", [" + path(entry.causes[i]) + ']';
-    if (entry.result == BuildResults::Kept || entry.result == BuildResults::Copied)
-        return ", covered by " + items;
-    if (isDecision(entry.result))
-        return ": " + items;
-    return ", as " + items + " changed";
-}
-
 std::string buildLogLine(const BuildLogEntry & entry)
 {
-    return '[' + path(entry.index) + "] " + esc(str(entry.text)) + buildCauses(entry) + '\n';
+    return '[' + path(entry.index) + "] " + esc(str(entry.text)) + str(causesToText(entry)) + '\n';
 }
 
 // Parses an image that was built differently, and compares its messages with those of the original

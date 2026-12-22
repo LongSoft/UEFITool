@@ -43,6 +43,7 @@ HEADERS += uefitool.h \
  ../common/builderfields.h \
  ../common/buildeffects.h \
  ../common/buildoutcome.h \
+ ../common/buildreport.h \
  ../common/buildsession.h \
  ../common/changelist.h \
  ../common/itemcopies.h \
@@ -262,6 +263,7 @@ SOURCES += uefitool_main.cpp \
  ../common/builderfields.cpp \
  ../common/buildeffects.cpp \
  ../common/buildoutcome.cpp \
+ ../common/buildreport.cpp \
  ../common/buildsession.cpp \
  ../common/changelist.cpp \
  ../common/itemcopies.cpp \

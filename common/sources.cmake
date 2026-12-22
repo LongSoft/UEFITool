@@ -223,6 +223,7 @@ SET(COMMON_BUILDER_SOURCES
  builderfields.cpp
  buildeffects.cpp
  buildoutcome.cpp
+ buildreport.cpp
  buildsession.cpp
  changelist.cpp
  itemcopies.cpp

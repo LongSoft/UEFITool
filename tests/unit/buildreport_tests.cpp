@@ -1,0 +1,170 @@
+/* buildreport_tests.cpp
+
+ Copyright (c) 2026, Nikolaj Schlej. All rights reserved.
+ This program and the accompanying materials
+ are licensed and made available under the terms and conditions of the BSD License
+ which accompanies this distribution.  The full text of the license may be found at
+ http://opensource.org/licenses/bsd-license.php
+
+ THE PROGRAM IS DISTRIBUTED UNDER THE BSD LICENSE ON AN "AS IS" BASIS,
+ WITHOUT WARRANTIES OR REPRESENTATIONS OF ANY KIND, EITHER EXPRESS OR IMPLIED.
+
+ Tests of the texts about changes, outcomes and build logs.
+ */
+
+#include <string>
+#include <vector>
+
+#include "../../common/buildoutcome.h"
+#include "../../common/buildreport.h"
+#include "../../common/buildsession.h"
+#include "../../common/ffsbuilder.h"
+#include "../../common/formats/uefi/uefi_file.h"
+#include "../../common/formats/uefi/uefi_section.h"
+#include "../../common/types.h"
+#include "image_helpers.h"
+#include "parsed_image.h"
+#include "unit_tests.h"
+
+namespace {
+
+TEST_SUITE_BEGIN("build report");
+
+static std::string joined(const std::vector<UString> & lines)
+{
+    std::string text;
+    for (size_t i = 0; i < lines.size(); i++)
+        text += str(lines[i]) + "\n";
+    return text;
+}
+
+static OutcomeLine lineWith(const char* const text)
+{
+    const OutcomeLine line = { UModelIndex(), UString(text) };
+    return line;
+}
+
+TEST_CASE("The position of an item is its rows, and its offset if it is in the image")
+{
+    const Parsed image(volumeOf(fileWith('A', 0x20), fileWith('B', 0x20)));
+    CHECK(str(positionOf(image.model, image.file('A'))) == "0.0.0 at 48h");
+    CHECK(str(positionOf(image.model, image.raw('B'))) == "0.0.1.0 at A0h");
+    CHECK(str(positionOf(image.model, image.model.index(0, 0))) == "0 at 0h");
+
+    TreeModel packed;
+    const UString none;
+    const UByteArray empty;
+    const UByteArray bytes("\x01", 1);
+    const UModelIndex root =
+        packed.addItem(0, Types::Image, Subtypes::UefiImage, none, none, none, empty, bytes, empty);
+    const UModelIndex section =
+        packed.addItem(0, Types::Section, EFI_SECTION_RAW, none, none, none, empty, bytes, empty, root);
+    const UModelIndex unpacked =
+        packed.addItem(0, Types::Section, EFI_SECTION_RAW, none, none, none, empty, bytes, empty, section);
+    packed.setCompressed(section, true);
+    packed.setCompressed(unpacked, true);
+    CHECK(str(positionOf(packed, section)) == "0.0 at 0h");
+    CHECK(str(positionOf(packed, unpacked)) == "0.0.0 in packed data");
+}
+
+TEST_CASE("Each kind of change says what it does, with which file and where")
+{
+    const Parsed image(volumeOf(fileWith('A', 0x20), fileWith('B', 0x20)));
+    const UModelIndex file = image.file('A');
+    const std::string name = str(nameOf(image.model, file));
+    const std::string place = " (0.0.0 at 48h)";
+    const struct {
+        UINT8 kind;
+        const char* source;
+        std::string text;
+    } cases[] = {
+        { ChangeKinds::Replace, "new.ffs", "Replace " + name + " with new.ffs" },
+        { ChangeKinds::ReplaceBody, "new.bin", "Replace the body of " + name + " with new.bin" },
+        { ChangeKinds::InsertBefore, "new.ffs", "Insert new.ffs before " + name },
+        { ChangeKinds::InsertBehind, "new.ffs", "Insert new.ffs after " + name },
+        { ChangeKinds::InsertInto, "new.ffs", "Insert new.ffs into " + name },
+        { ChangeKinds::Remove, "", "Remove " + name },
+        { ChangeKinds::Keep, "", "Keep " + name + " in place" },
+        { ChangeKinds::ReplaceBody, "", "Patch " + name }, // A patch has no file
+    };
+    for (size_t i = 0; i < sizeof(cases) / sizeof(cases[0]); i++) {
+        CAPTURE(i);
+        const ImageChange change = { cases[i].kind, file, UByteArray(), UString(cases[i].source) };
+        CHECK(str(changeToText(image.model, change)) == cases[i].text + place);
+    }
+}
+
+TEST_CASE("An outcome is told in the order of its weight, and an allowed question isn't an open one")
+{
+    BuildOutcome outcome;
+    const BuildRefusal withWayOut = { RefusalKinds::Build, ReplaceErrors::NoRoom,
+                                      lineWith("The volume lacks 10h bytes"),
+                                      lineWith("The last file has to stay"), UString("Remove a file") };
+    const BuildRefusal alone = { RefusalKinds::Build, ReplaceErrors::NotPackable,
+                                 lineWith("The data can't be packed again"), lineWith(""), UString() };
+    outcome.refusals.push_back(withWayOut);
+    outcome.refusals.push_back(alone);
+    BuildQuestion open = { RiskKinds::BrokenHash, UString("A hash breaks"), std::vector<OutcomeLine>() };
+    open.items.push_back(lineWith("The hash of the volume"));
+    open.items.push_back(lineWith("The hash of the image"));
+    const BuildQuestion answered = { RiskKinds::Recovery, UString("The boot block changes"),
+                                     std::vector<OutcomeLine>(1, lineWith("The volume top file")) };
+    outcome.questions.push_back(open);
+    outcome.questions.push_back(answered);
+    outcome.notes.push_back(lineWith("A file moved"));
+
+    CHECK(joined(outcomeToText(outcome, std::vector<UINT8>(1, RiskKinds::Recovery)))
+          == "Refused: The volume lacks 10h bytes\n"
+             "  In the way: The last file has to stay\n"
+             "  Way out: Remove a file\n"
+             "Refused: The data can't be packed again\n"
+             "Question broken-hash: A hash breaks\n"
+             "  The hash of the volume\n"
+             "  The hash of the image\n"
+             "Allowed recovery: The boot block changes\n"
+             "  The volume top file\n"
+             "Note: A file moved\n");
+    CHECK(outcomeToText(BuildOutcome(), std::vector<UINT8>()).empty());
+}
+
+TEST_CASE("A line of the build log names its item and the reason")
+{
+    // The first build corrects the checksum of the data. Only a checksum that was right names what changed it
+    const Parsed first(volumeOf(fileWith('A', 0x20, FFS_ATTRIB_CHECKSUM), fileWith('B', 0x20)));
+    std::string changed;
+    REQUIRE(built(first, replacing(first.raw('A'), std::string(0x20, 'D'), true), changed).error == 0);
+    const Parsed image(changed);
+    std::vector<BuildLogEntry> log;
+    const ItemChanges changes = replacing(image.raw('A'), std::string(0x20, 'C'), true);
+    REQUIRE(built(image, changes, changed, &log).error == ReplaceErrors::None);
+    const std::vector<UString> lines = buildLogToText(image.model, log);
+    REQUIRE(lines.size() == log.size());
+    const std::string text = joined(lines);
+    CAPTURE(text);
+    const std::string section = "[0.0.0.0] " + str(nameOf(image.model, image.raw('A'))) + ": Body replaced\n";
+    CHECK(text.find(section) != std::string::npos);
+    CHECK(text.find("[0.0.0] " + str(nameOf(image.model, image.file('A'))) + ": ") != std::string::npos);
+    CHECK(text.find(", as [0.0.0.0] changed\n") != std::string::npos);
+}
+
+TEST_CASE("The reasons of an entry are told by what became of it")
+{
+    const Parsed image(volumeOf(fileWith('A', 0x20), fileWith('B', 0x20)));
+    BuildLogEntry entry = { };
+    entry.index = image.file('A');
+    CHECK(str(causesToText(entry)).empty());
+    entry.causes.push_back(image.file('B'));
+    entry.causes.push_back(image.raw('B'));
+    entry.result = BuildResults::Changed;
+    CHECK(str(causesToText(entry)) == ", as [0.0.1], [0.0.1.0] changed");
+    entry.result = BuildResults::Kept;
+    CHECK(str(causesToText(entry)) == ", covered by [0.0.1], [0.0.1.0]");
+    entry.result = BuildResults::Copied;
+    CHECK(str(causesToText(entry)) == ", covered by [0.0.1], [0.0.1.0]");
+    entry.result = BuildResults::Stays;
+    CHECK(str(causesToText(entry)) == ": [0.0.1], [0.0.1.0]");
+}
+
+TEST_SUITE_END();
+
+}

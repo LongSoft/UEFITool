@@ -183,7 +183,7 @@ ADD_EXECUTABLE(uefitool_unit_tests unit/unit_main.cpp unit/image_helpers.cpp
                unit/layout_tests.cpp
                unit/rebaseimage_tests.cpp
                unit/buildeffects_tests.cpp
-               unit/buildoutcome_tests.cpp
+               unit/buildoutcome_tests.cpp unit/buildreport_tests.cpp
                unit/buildsession_tests.cpp
                unit/changelist_tests.cpp
                unit/itemcopies_tests.cpp
