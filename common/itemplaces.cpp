@@ -307,6 +307,11 @@ bool ItemPlaces::holdsLinkedCode(const UModelIndex & index)
     return false;
 }
 
+bool ItemPlaces::isKept(const UModelIndex & index) const
+{
+    return keptItems.count(index.internalPointer()) > 0;
+}
+
 void ItemPlaces::keep(const std::vector<UModelIndex> & indexes)
 {
     for (size_t i = 0; i < indexes.size(); i++)
@@ -404,7 +409,7 @@ bool ItemPlaces::hasOwnReason(const UModelIndex & index, const UModelIndex & mov
     SPLIT_ITEM_RECORD splitRecord = { };
     SPLIT_ITEM_REST_RECORD restRecord = { };
     reason.item = index;
-    if (keptItems.count(index.internalPointer()) > 0)
+    if (isKept(index))
         reason.reason = StayReasons::KeptByUser;
     else if (isCore && !model->compressed(index))
         reason.reason = StayReasons::Core;

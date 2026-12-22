@@ -95,6 +95,7 @@ public:
 
     // Items that have to stay whatever is known of them, until everything is cleared
     void keep(const std::vector<UModelIndex> & indexes);
+    bool isKept(const UModelIndex & index) const;
 
     void clear();
 

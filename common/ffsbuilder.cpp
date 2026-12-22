@@ -444,11 +444,13 @@ UINT32 FfsBuilder::lostCodeAlignment(const UModelIndex & index, const Distance &
 
 // The layout keeps the files in place that have to stay, or finds no room. A section can still move in its file,
 // the last file of a volume begins elsewhere when it gets another size, and the files of a volume in a section
-// move with it, where no layout placed them. Moved is the outermost item that went the same way
+// move with it, where no layout placed them. Moved is the outermost item that went the same way. An item with new
+// data only has to stay when it is to be kept, as the other reasons were those of its old data
 bool FfsBuilder::checkPlaces(const UModelIndex & index, const Distance & around, const UModelIndex & moved,
                              const bool isInCore)
 {
-    if (replacementOf(index) || removedItems.count(index.internalPointer()) > 0)
+    const bool isReplaced = replacementOf(index) != NULL;
+    if ((isReplaced && !places.isKept(index)) || removedItems.count(index.internalPointer()) > 0)
         return true;
     const Distance own = distanceOf(index, around);
     const bool isMoved = own.inImage != 0 || own.inVolume != 0;
@@ -483,6 +485,8 @@ bool FfsBuilder::checkPlaces(const UModelIndex & index, const Distance & around,
             return false;
         }
     }
+    if (isReplaced)
+        return true;
     const UINT8 fileType = model->subtype(index);
     const bool isCore =
         isFile && (fileType == EFI_FV_FILETYPE_SECURITY_CORE || fileType == EFI_FV_FILETYPE_PEI_CORE);

@@ -1566,6 +1566,22 @@ TEST_CASE("A section that is to be kept in place keeps its file there, and its o
     CHECK(inFile.index == name);
 }
 
+TEST_CASE("A section that gets other data stays where it is to be kept, though one in front of it grows")
+{
+    const std::string data = ffsSection(EFI_SECTION_RAW, std::string(0x20, 'B'));
+    const std::string file = ffsFile('B', EFI_FV_FILETYPE_FREEFORM, data + data);
+    const Parsed before(volumeOf(fileWith('A', 0x20), file, padFile(0x400)));
+    const UModelIndex second = before.model.index(1, 0, before.file('B'));
+    ItemChanges changes = keeping(replacing(second, std::string(0x20, 'X'), true), second);
+    std::string image;
+    CHECK(built(before, changes, image).error == ReplaceErrors::None);
+    const ItemReplacement larger = { before.raw('B'), toBytes(std::string(0x40, 'Y')), true };
+    changes.replacements.push_back(larger);
+    const ReplaceResult result = built(before, changes, image);
+    CHECK(result.error == ReplaceErrors::HasToStay);
+    CHECK(result.index == second);
+}
+
 TEST_CASE("An item that is to be kept in place can get other data, but can't go")
 {
     const Parsed before(volumeOf(fileWith('A', 0x20), fileWith('B', 0x20), fileWith('C', 0x20)));
