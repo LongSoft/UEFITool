@@ -26,7 +26,8 @@ qmake on PATH, and Homebrew's qt@5. The fuzz build uses CC and CXX, Homebrew's L
   layout-check [--steps N] [--every N] [--sets S,S] [--only KIND] [NAME...] [--filter RX]   grow, shrink, remove
                                            and double files and sections of every image, each in a build of its
                                            own; fails when anything else changes, code isn't linked for its new
-                                           place, or an item that has to stay moved
+                                           place, an item that has to stay moved, or the refusals and questions
+                                           a user would get don't fit what the build did
   boot-test [--only KIND]                  change items of the firmware that comes with QEMU, and boot it: an
                                            AArch64 and an x86-64 machine have to reach the shell. Skips a
                                            machine that isn't installed

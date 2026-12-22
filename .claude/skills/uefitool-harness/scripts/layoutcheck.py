@@ -4,7 +4,10 @@ builder's help. It writes what it can't explain as a problem, and every message 
 
 A build may fail for a lack of room or an item that has to stay, and has to say so then. A new message is fine only
 when the change asks for it: a hash over the change, a second file of the same name, data that isn't whole any
-more, or the copy of a doubled item at its place. harness.py layout-check calls this.
+more, or the copy of a doubled item at its place.
+
+Each build also has the outcome a user would get for it: what is refused, and what is asked. That has to fit the
+messages and effects the tool lists by itself. harness.py layout-check calls this.
 """
 import collections
 import re
@@ -13,8 +16,15 @@ STEP = re.compile(r'^# (grow by [0-9A-F]+h|shrink|remove|double) \[([0-9.]+)\] (
                   r'in (the image|packed data)$')
 ERROR = re.compile(r'^error (\d+) missing ([0-9A-F]+)h$')
 MESSAGE = re.compile(r'^message \[([0-9.]+|-)\] (warning|error) (.*)$')
-BUILT = re.compile(r'^built moved=\d+ linked=\d+ notLinked=\d+ grown=\d+$')
+BUILT = re.compile(r'^built moved=\d+ linked=\d+ notLinked=(\d+) grown=\d+$')
 COPY = re.compile(r'^copy \[([0-9.]+)\]$')  # Where the copy of a doubled item is
+HASH_RISKS = {'broken-hash', 'unverified-hash'}
+EFFECT_RISKS = HASH_RISKS | {'recovery', 'moved-target'}
+RISKS = '|'.join(sorted(EFFECT_RISKS | {'own-file'}))
+REFUSALS = 'build|not-parsed|tree|message|not-linked|container|capsule'
+EFFECTS = re.compile(r'^effects((?: (?:%s))+)$' % RISKS)
+OUTCOME = re.compile(r'^outcome (?:clean|asks(?P<only>(?: (?:%s))+)|refused(?P<kinds>(?: (?:%s))+)'
+                     r'(?: asks(?P<risks>(?: (?:%s))+))?)$' % (RISKS, REFUSALS, RISKS))
 # The errors that a change of size can end in, by their number in ReplaceErrors
 OTHER_SIZE, NOT_PACKABLE, NO_ROOM, SIZE_TOO_LARGE, HAS_TO_STAY, LINKED_TWO_WAYS = 2, 5, 6, 7, 10, 11
 EXPECTED_ERRORS = {OTHER_SIZE: 'has to keep its size', NOT_PACKABLE: "can't be packed", NO_ROOM: 'lacks room',
@@ -52,6 +62,72 @@ def is_expected(step, path, text, copy):
     return operation != 'remove' and path != '-' and is_in(path, item)
 
 
+def is_wrong_hash(text):
+    """Whether a message is about data and its hash, and not about a table of hashes that can't be read"""
+    return bool(HASHES.search(text)) and 'corrupted' not in text
+
+
+def is_own(step, path, text, copy):
+    """Whether a message is about the new bytes themselves"""
+    if DUPLICATE.search(text) or (copy and path != '-' and is_in(path, copy)):
+        return True
+    return step.group(1) != 'remove' and path != '-' and is_in(path, step.group(2))
+
+
+def outcome_of(lines):
+    """The refusals and questions of a build, None if its log doesn't end with them"""
+    outcome = OUTCOME.match(lines[-1])
+    if not outcome:
+        return None
+    return (set((outcome.group('kinds') or '').split()),
+            set((outcome.group('only') or outcome.group('risks') or '').split()))
+
+
+def wrong_in_outcome(step, lines, copy):
+    """What a user would be told that the rest of the log doesn't fit, or wouldn't be told"""
+    outcome = outcome_of(lines)
+    if outcome is None:
+        return ['no outcome']
+    refused, asked = outcome
+    if ERROR.match(lines[1]):
+        return [] if 'build' in refused and not asked else ['the build failed, but ' + lines[-1]]
+
+    found = ['refused for its tree'] if 'tree' in refused else []
+    messages = [m for m in map(MESSAGE.match, lines) if m]
+    notes = [line.partition('] ')[2] for line in lines if line.startswith('note [')]
+    unnamed = False
+    for message in messages:
+        path, level, text = message.groups()
+        if '%s %s' % (level, text) in notes:
+            continue
+        if is_own(step, path, text, copy):
+            named = 'own-file' in asked or 'message' in refused
+        elif is_wrong_hash(text):
+            named = refused or asked & HASH_RISKS
+            unnamed = unnamed or not asked & HASH_RISKS
+        else:
+            unnamed = True
+            named = 'own-file' in asked or 'message' in refused
+        if not named:
+            found.append('nothing asks about ' + message.group(0))
+    if 'message' in refused and not unnamed:
+        found.append('refused for messages that a question is about')
+
+    effects = {risk for m in map(EFFECTS.match, lines) if m for risk in m.group(1).split()}
+    found += ['nothing asks about ' + risk for risk in sorted(effects - asked)]
+    # A copy of the volume the machine starts from is asked about too, which isn't an effect
+    expected = effects | {'recovery'} | ({'own-file'} if messages else set())
+    found += ['no reason to ask about ' + risk for risk in sorted(asked - expected)]
+
+    built = BUILT.match(lines[1])
+    has_wrong_code = bool(built) and built.group(1) != '0'
+    if has_wrong_code and 'not-linked' not in refused:
+        found.append('new code is linked for another place, but ' + lines[-1])
+    if built and not has_wrong_code and 'not-linked' in refused:
+        found.append('refused for new code that is linked for its place')
+    return found
+
+
 def steps_of(log):
     """The lines of each build, with the one that names it"""
     steps = []
@@ -72,7 +148,7 @@ def unexplained_in(lines):
     if error:
         if int(error.group(1)) not in EXPECTED_ERRORS:
             found.append(lines[1])
-        if len(lines) < 3:
+        if len([line for line in lines[2:] if not line.startswith('outcome ')]) < 1:
             found.append('the build fails without a reason')
     elif len(lines) < 2 or not BUILT.match(lines[1]):
         found.append('no result of the build')
@@ -81,10 +157,12 @@ def unexplained_in(lines):
     copy = copies[0] if copies else None
     for line in rest:
         message = MESSAGE.match(line)
-        if COPY.match(line):
+        if COPY.match(line) or EFFECTS.match(line) or line.startswith(('note [', 'outcome ')):
             continue
         if not message or not is_expected(step, message.group(1), message.group(3), copy):
             found.append(line)
+    if len(lines) > 1 and (error or BUILT.match(lines[1])):
+        found += wrong_in_outcome(step, lines, copy)
     return ['%s: %s' % (lines[0][2:], line) for line in found]
 
 

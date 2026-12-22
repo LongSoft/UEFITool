@@ -14,9 +14,11 @@
 
 #include "layoutlog.h"
 
+#include <set>
 #include <string>
 #include <vector>
 
+#include "../../common/buildoutcome.h"
 #include "../../common/bytereader.h"
 #include "../../common/formats/uefi/uefi_file.h"
 #include "../../common/formats/uefi/uefi_section.h"
@@ -132,6 +134,60 @@ static ItemChanges changesOf(const TreeModel & model, const LayoutStep & step)
     return changes;
 }
 
+static const char* refusalName(const UINT8 kind)
+{
+    switch (kind) {
+        case RefusalKinds::Build:      return "build";
+        case RefusalKinds::NotParsed:  return "not-parsed";
+        case RefusalKinds::OtherTree:  return "tree";
+        case RefusalKinds::NewMessage: return "message";
+        case RefusalKinds::NotLinked:  return "not-linked";
+        case RefusalKinds::Container:  return "container";
+        default:                       return "capsule";
+    }
+}
+
+// What a user would be told about a build: the kinds of refusals, each once, and the risks of the questions
+static void dumpOutcome(std::ostream & out, const std::vector<BuildRefusal> & refusals,
+                        const std::vector<BuildQuestion> & questions)
+{
+    out << "outcome";
+    if (refusals.empty() && questions.empty())
+        out << " clean";
+    std::set<UINT8> kinds;
+    for (size_t i = 0; i < refusals.size(); i++)
+        kinds.insert(refusals[i].kind);
+    if (!kinds.empty())
+        out << " refused";
+    for (std::set<UINT8>::const_iterator kind = kinds.begin(); kind != kinds.end(); ++kind)
+        out << ' ' << refusalName(*kind);
+    if (!questions.empty())
+        out << " asks";
+    for (size_t i = 0; i < questions.size(); i++)
+        out << ' ' << str(riskName(questions[i].risk));
+    out << '\n';
+}
+
+// The risks that the effects of a build stand for, for a check of the questions
+static void dumpEffects(std::ostream & out, const std::vector<BuildEffect> & effects)
+{
+    std::set<UINT8> risks;
+    for (size_t i = 0; i < effects.size(); i++) {
+        switch (effects[i].kind) {
+            case BuildEffectKinds::BreaksHash:   risks.insert(RiskKinds::BrokenHash); break;
+            case BuildEffectKinds::MayBreakHash: risks.insert(RiskKinds::UnverifiedHash); break;
+            case BuildEffectKinds::RecoveryPath: risks.insert(RiskKinds::Recovery); break;
+            case BuildEffectKinds::OtherTarget:  risks.insert(RiskKinds::MovedTarget); break;
+        }
+    }
+    if (risks.empty())
+        return;
+    out << "effects";
+    for (std::set<UINT8>::const_iterator risk = risks.begin(); risk != risks.end(); ++risk)
+        out << ' ' << str(riskName(*risk));
+    out << '\n';
+}
+
 static void dumpFailure(std::ostream & out, const FfsBuilder & builder, const ReplaceResult & result)
 {
     out << "error " << (unsigned)result.error << " missing " << hex(result.missing) << '\n';
@@ -171,8 +227,11 @@ static void dumpStep(std::ostream & out, const ParsedImage & image, const ParseO
     FfsBuilder builder(&image.model);
     UByteArray built;
     const ReplaceResult result = builder.build(image.model.index(0, 0), changes, built);
+    std::vector<BuildRefusal> refusals = refusalsBefore(image.model, changes);
     if (result.error != ReplaceErrors::None) {
         dumpFailure(out, builder, result);
+        refusals.push_back(refusalOf(image.model, changes, result, builder.log()));
+        dumpOutcome(out, refusals, std::vector<BuildQuestion>());
         return;
     }
     size_t counts[BuildResults::Unchanged + 1] = { 0 };
@@ -224,6 +283,12 @@ static void dumpStep(std::ostream & out, const ParsedImage & image, const ParseO
         else if (effects[i].kind == BuildEffectKinds::NewMessage)
             out << "message [" << path(effects[i].index) << "] " << esc(str(effects[i].text)) << '\n';
     }
+    dumpEffects(out, effects);
+    const BuildOutcome outcome = judgeBuild(image, changed, changes, log);
+    refusals.insert(refusals.end(), outcome.refusals.begin(), outcome.refusals.end());
+    for (size_t i = 0; i < outcome.notes.size(); i++)
+        out << "note [" << path(outcome.notes[i].index) << "] " << esc(str(outcome.notes[i].text)) << '\n';
+    dumpOutcome(out, refusals, outcome.questions);
 }
 
 void dumpLayouts(std::ostream & out, const ParsedImage & image, const ParseOptions & options, const size_t count)

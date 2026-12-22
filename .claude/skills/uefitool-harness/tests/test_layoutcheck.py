@@ -16,8 +16,8 @@ def log_of(step, *lines):
 class LayoutCheck(unittest.TestCase):
     """The rules by which a new message or a failed build is a consequence of the change, not a bug"""
 
-    def check(self, expected, step, *lines):
-        found = layoutcheck.unexplained('', log_of(step, *lines))
+    def check(self, expected, step, *lines, outcome='clean'):
+        found = layoutcheck.unexplained('', log_of(step, *lines, 'outcome ' + outcome))
         self.assertEqual([f.partition(': ')[2] for f in found], expected)
 
     def test_a_build_without_problems_is_fine(self):
@@ -32,47 +32,123 @@ class LayoutCheck(unittest.TestCase):
                      'BG-1: Bytes not covered by any known hash',
                      "RANGE-017 at 0h: Protected ranges given by address (16) can't be verified, as no volume "
                      'top file maps the image'):
-            self.check([], 'shrink [0.1.2] section in the image', BUILT, 'message [0.4] error ' + text)
+            self.check([], 'shrink [0.1.2] section in the image', BUILT, 'message [0.4] error ' + text,
+                       'effects broken-hash', outcome='asks broken-hash')
 
     def test_a_duplicate_is_expected_only_after_doubling(self):
         message = 'message [0.1.3] warning FILE-005 at 10h: File with duplicate GUID'
-        self.check([], 'double [0.1.2] file in the image', BUILT, message)
-        self.check([message], 'remove [0.1.2] file in the image', BUILT, message)
+        self.check([], 'double [0.1.2] file in the image', BUILT, message, outcome='asks own-file')
+        self.check([message], 'remove [0.1.2] file in the image', BUILT, message, outcome='asks own-file')
 
     def test_a_message_about_the_changed_item_is_about_its_bytes(self):
         inside = 'message [0.1.2.0] error KM-002 at 10h: Unable to parse Key Manifest'
         behind = 'message [0.1.20] error KM-002 at 10h: Unable to parse Key Manifest'
-        self.check([behind], 'grow by 1h [0.1.2] file in the image', BUILT, inside, behind)
-        self.check([inside], 'remove [0.1.2] file in the image', BUILT, inside)
+        self.check([behind], 'grow by 1h [0.1.2] file in the image', BUILT, inside, behind,
+                   outcome='refused message asks own-file')
+        self.check([inside], 'remove [0.1.2] file in the image', BUILT, inside, outcome='refused message')
 
     def test_a_message_about_the_copy_of_a_doubled_item_is_about_its_bytes(self):
         # The copy goes behind the item, at a place its parts may not be aligned for, or behind a pad file
         copy = 'message [0.19.6.4.0] warning VOL-012 at 5244C4h: Unaligned volume'
         behind = 'message [0.19.6.5.0] warning VOL-012 at 10h: Unaligned volume'
-        self.check([behind], 'double [0.19.6.3] section in the image', BUILT, 'copy [0.19.6.4]', copy, behind)
+        self.check([behind], 'double [0.19.6.3] section in the image', BUILT, 'copy [0.19.6.4]', copy, behind,
+                   outcome='refused message asks own-file')
         padded = 'message [0.0.2.9.2.1.0] warning VOL-012 at 1D462h: Unaligned volume'
-        self.check([], 'double [0.0.2.9.0] file in the image', BUILT, 'copy [0.0.2.9.2]', padded)
+        self.check([], 'double [0.0.2.9.0] file in the image', BUILT, 'copy [0.0.2.9.2]', padded,
+                   outcome='asks own-file')
         inside = 'message [0.1.3.0.1.0.0.0.0] warning IMG-013 inside 10h: DXE volume has PEI modules'
-        self.check([], 'double [0.1.3.0.0] file in the image', BUILT, 'copy [0.1.3.0.1]', inside)
-        self.check([inside], 'grow by 1h [0.1.3.0.0] file in the image', BUILT, inside)
+        self.check([], 'double [0.1.3.0.0] file in the image', BUILT, 'copy [0.1.3.0.1]', inside,
+                   outcome='asks own-file')
+        self.check([inside], 'grow by 1h [0.1.3.0.0] file in the image', BUILT, inside, outcome='refused message')
 
     def test_data_that_is_read_as_a_whole_can_be_wrong_next_to_the_change(self):
         apriori = 'message [-] error SEC-029: Apriori file has size that is not a multiple of 16'
         near = 'message [0.1.2.1.0] warning VOL-012 at 10h: Unaligned volume'
         far = 'message [0.1.3.1.0] warning VOL-012 at 10h: Unaligned volume'
-        self.check([far], 'shrink [0.1.2.0] section in the image', BUILT, apriori, near, far)
+        self.check([far], 'shrink [0.1.2.0] section in the image', BUILT, apriori, near, far,
+                   outcome='refused message')
 
     def test_a_failed_build_needs_a_known_reason(self):
         why = '[0.1] Lacks 20h bytes in front of its end'
-        self.check([], 'grow by 8h [0.1.2] file in the image', 'error 6 missing 20h', why)
-        self.check([], 'grow by 8h [0.1.2] file in the image', 'error 10 missing 0h', why)
-        self.check([], 'double [0.1.2] file in the image', 'error 11 missing 0h', why)
-        self.check(['error 8 missing 0h'], 'grow by 8h [0.1.2] file in the image', 'error 8 missing 0h', why)
-        self.check(['the build fails without a reason'], 'grow by 8h [0.1.2] file in the image',
-                   'error 6 missing 20h')
+        step = 'grow by 8h [0.1.2] file in the image'
+        for number in (6, 10, 11):
+            self.check([], step, 'error %d missing 0h' % number, why, outcome='refused build')
+        self.check(['error 8 missing 0h'], step, 'error 8 missing 0h', why, outcome='refused build')
+        self.check(['the build fails without a reason'], step, 'error 6 missing 20h', outcome='refused build')
+
+    def test_a_failed_build_is_refused_and_asks_nothing(self):
+        why = '[0.1] Lacks 20h bytes in front of its end'
+        step = 'grow by 8h [0.1.2] file in the image'
+        self.check([], step, 'error 6 missing 20h', why, outcome='refused capsule build')
+        for outcome in ('clean', 'asks recovery', 'refused message', 'refused build asks recovery'):
+            self.check(['the build failed, but outcome ' + outcome], step, 'error 6 missing 20h', why,
+                       outcome=outcome)
+
+    def test_every_build_needs_an_outcome(self):
+        found = layoutcheck.unexplained('', log_of('remove [0.1.2] file in the image', BUILT))
+        self.assertEqual(found, ['remove [0.1.2] file in the image: no outcome'])
+        self.check(['no outcome'], 'remove [0.1.2] file in the image', BUILT, outcome='asks')
+        self.check(['no outcome'], 'remove [0.1.2] file in the image', BUILT, outcome='refused for nothing')
+
+    def test_another_tree_is_always_a_finding(self):
+        self.check(['refused for its tree'], 'remove [0.1.2] file in the image', BUILT, outcome='refused tree')
+
+    def test_a_message_about_a_hash_needs_a_question_or_a_refusal(self):
+        message = 'message [0.4] error BG-012 at 10h: Hash of the range is invalid'
+        step = 'remove [0.1.2] file in the image'
+        hidden = 'nothing asks about ' + message
+        self.check([hidden], step, BUILT, message)
+        self.check([hidden], step, BUILT, message, 'effects recovery', outcome='asks recovery')
+        self.check([], step, BUILT, message, 'effects unverified-hash', outcome='asks unverified-hash')
+        self.check([], step, BUILT, message, outcome='refused container')
+        # Without a question about a hash, such a message is one that nothing explains
+        self.check([], step, BUILT, message, outcome='refused message')
+        self.check([], step, BUILT, message, 'note [0.4] ' + message.partition('] ')[2])
+        self.check([hidden], step, BUILT, message, 'note [0.4] 2 files moved')
+
+    def test_any_other_message_is_asked_about_or_refused(self):
+        near = 'message [0.1.2.1.0] warning VOL-012 at 10h: Unaligned volume'
+        step = 'shrink [0.1.2.0] section in the image'
+        self.check(['nothing asks about ' + near], step, BUILT, near)
+        self.check(['nothing asks about ' + near], step, BUILT, near, 'effects broken-hash',
+                   outcome='asks broken-hash')
+        self.check([], step, BUILT, near, outcome='refused message')
+        self.check([], step, BUILT, near, outcome='asks own-file')
+
+    def test_a_refusal_for_a_message_needs_one_that_nothing_else_explains(self):
+        hashed = 'message [0.4] error BG-012 at 10h: Hash of the range is invalid'
+        own = 'message [0.1.2.0] error KM-002 at 10h: Unable to parse Key Manifest'
+        step = 'grow by 8h [0.1.2] file in the image'
+        found = 'refused for messages that a question is about'
+        self.check([found], step, BUILT, hashed, 'effects broken-hash', outcome='refused message asks broken-hash')
+        self.check([found], step, BUILT, own, outcome='refused message asks own-file')
+        signed = 'message [0.1.2.0] warning SEC-009 at 10h: Signed GUIDed section without attribute'
+        self.check([], step, BUILT, signed, outcome='asks own-file')
+        broken = 'message [0.1] error AMI-002 at 10h: Unknown or corrupted AMI protected ranges hash file'
+        self.check([], step, BUILT, broken, 'effects broken-hash', outcome='refused message asks broken-hash')
+        self.check([found], step, BUILT, outcome='refused message')
+
+    def test_every_effect_has_its_question_and_every_question_its_effect(self):
+        step = 'grow by 8h [0.1.2] file in the image'
+        effects = 'effects broken-hash unverified-hash recovery moved-target'
+        self.check([], step, BUILT, effects, outcome='asks broken-hash unverified-hash recovery moved-target')
+        self.check(['nothing asks about moved-target'], step, BUILT, effects,
+                   outcome='asks broken-hash unverified-hash recovery')
+        self.check(['no reason to ask about moved-target'], step, BUILT, outcome='asks moved-target')
+        self.check(['no reason to ask about own-file'], step, BUILT, outcome='asks own-file')
+        # Also asked for a copy of the volume that the machine starts from
+        self.check([], step, BUILT, outcome='asks recovery')
+
+    def test_code_that_cannot_run_is_refused(self):
+        step = 'double [0.1.2] file in the image'
+        not_linked = BUILT.replace('notLinked=0', 'notLinked=1')
+        self.check([], step, not_linked, outcome='refused not-linked')
+        self.check(['new code is linked for another place, but outcome clean'], step, not_linked)
+        self.check(['refused for new code that is linked for its place'], step, BUILT,
+                   outcome='refused not-linked')
 
     def test_a_log_has_to_be_whole(self):
-        log = log_of('remove [0.1.2] file in the image', BUILT)
+        log = log_of('remove [0.1.2] file in the image', BUILT, 'outcome clean')
         self.assertEqual(layoutcheck.unexplained('', log[:-5]), ['the log has no end'])
         self.assertEqual(layoutcheck.unexplained('', ''), ['the log has no end'])
         self.check(['no result of the build'], 'remove [0.1.2] file in the image')
