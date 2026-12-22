@@ -17,6 +17,8 @@
 
 #include "../../common/buildoutcome.h"
 #include "../../common/ffsbuilder.h"
+#include "../../common/formats/microsoft/microsoft_slic.h"
+#include "../../common/formats/misc/fasr_manifest.h"
 #include "../../common/formats/uefi/uefi_capsule.h"
 #include "../../common/formats/uefi/uefi_file.h"
 #include "../../common/formats/uefi/uefi_section.h"
@@ -202,6 +204,9 @@ TEST_CASE("A new message is refused, unless a question names the hash it is abou
         { ImageMessages::OtherVolumesNotCovered, true, "broken-hash 2 " },
         { ImageMessages::HashesNotSigned, true, "broken-hash 2 " },
         { DellMessages::SignatureInvalid, false, "broken-hash 1 " }, // The question names it already
+        { DellMessages::VolumeHashesMatchNothing, false, "broken-hash 1 " },
+        { SlicMessages::MarkerSignatureInvalid, false, "broken-hash 1 " },
+        { FasrMessages::PcrValueDiffers, false, "broken-hash 1 " },
         { DellMessages::SignatureInvalid, true, "refused 4 broken-hash 1 " },
         { VolumeMessages::HeaderChecksumInvalid, false, "refused 4 broken-hash 1 " },
         { FileMessages::HeaderChecksumInvalid, false, "refused 4 broken-hash 1 " },

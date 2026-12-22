@@ -26,6 +26,8 @@ WITHOUT WARRANTIES OR REPRESENTATIONS OF ANY KIND, EITHER EXPRESS OR IMPLIED.
 #include "formats/intel/intel_pfr.h"
 #include "formats/intel/intel_platform_boot_policy.h"
 #include "formats/intel/intel_ppam.h"
+#include "formats/microsoft/microsoft_slic.h"
+#include "formats/misc/fasr_manifest.h"
 #include "formats/uefi/uefi_capsule.h"
 #include "formats/uefi/uefi_file.h"
 #include "formats/uefi/uefi_section.h"
@@ -417,6 +419,9 @@ static bool isAboutOwnHash(const UINT32 message)
         case DellMessages::SignatureInvalid:
         case DellMessages::MeRangeHashInvalid:
         case DellMessages::RangeHashInvalid:
+        case DellMessages::VolumeHashesMatchNothing:
+        case FasrMessages::PcrValueDiffers:
+        case SlicMessages::MarkerSignatureInvalid:
         case HpMessages::RangeTableSignatureInvalid:
         case HpMessages::RangeSignatureInvalid:
         case HpMessages::SignaturePageHashUnknown:
