@@ -17,6 +17,9 @@ WITHOUT WARRANTIES OR REPRESENTATIONS OF ANY KIND, EITHER EXPRESS OR IMPLIED.
 #include <set>
 
 #include "bytereader.h"
+#include "formats/intel/intel_fsp.h"
+#include "formats/intel/intel_ppam.h"
+#include "formats/uefi/uefi_capsule.h"
 #include "formats/uefi/uefi_file.h"
 #include "records.h"
 #include "treecomparison.h"
@@ -362,15 +365,31 @@ void BuildJudge::judgeCopies()
     }
 }
 
-// Whether a message is about hashes, though it isn't at the item with the hash: those about protected ranges and
-// about what the hashes of the image cover
+// Whether a message is about hashes, though the item it is at doesn't tell: those about protected ranges, about
+// what the hashes of the image cover, those at the item that a hash in another one covers, and those about the
+// signature of a capsule, which is the root of the tree with everything else in it
 static bool isAboutHashes(const UINT32 message)
 {
     switch (message) {
         case ImageMessages::VolumeNotCovered:
         case ImageMessages::UncoveredRoomForFile:
         case ImageMessages::OtherVolumesNotCovered:
-        case ImageMessages::HashesNotSigned:        return true;
+        case ImageMessages::HashesNotSigned:
+        case CpdMessages::ModuleHashInvalid:
+        case CpdMessages::MetadataHashInvalid:
+        case CpdMessages::StoredModuleHashInvalid:
+        case CpdMessages::BootPolicyHashInvalid:
+        case CpdMessages::DefaultFilesHashInvalid:
+        case MeCodeMessages::PartitionHashInvalid:
+        case MeCodeMessages::ModuleHashInvalid:
+        case MeCodeMessages::UpdatePartitionHashInvalid:
+        case PpamMessages::ModuleHashInvalid:
+        case FspMessages::FspTHashInvalid:
+        case InsydeMessages::MeRecoveryHashInvalid:
+        case CapsuleMessages::FmpSignatureInvalid:
+        case CapsuleMessages::AptioSignatureInvalid:
+        case CapsuleMessages::AptioRootSignatureInvalid:
+        case CapsuleMessages::AptioSignatureNotVerified: return true;
     }
     return message / MESSAGES_PER_FORMAT * MESSAGES_PER_FORMAT == MessageFormats::ProtectedRange;
 }
@@ -410,9 +429,16 @@ void BuildJudge::judgeMessage(const BuildEffect & effect)
 {
     const UModelIndex item = comparison.itemBefore(effect.index);
     const OutcomeLine line = lineOf(item, effect.text);
+    // No hash covered the volume before either, but a hash covered its copy, which had the same bytes
+    const bool isOtherCopy = effect.message == ImageMessages::VolumeNotCovered
+        && !before.model.records(item, RecordKinds::VolumeCopy).empty();
     if (effect.message == FileMessages::DuplicateGuid || isNewData(effect.index))
         questions[RiskKinds::OwnFile].push_back(line);
-    else if (!isNamedHash(effect, item))
+    else if (isNamedHash(effect, item))
+        return;
+    else if (isOtherCopy)
+        outcome.notes.push_back(line);
+    else
         outcome.refusals.push_back(
             refusalOfKind(RefusalKinds::NewMessage, line,
                           lineOf(item, UString("The image doesn't have this without the changes")),

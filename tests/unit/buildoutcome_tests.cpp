@@ -17,8 +17,10 @@
 
 #include "../../common/buildoutcome.h"
 #include "../../common/ffsbuilder.h"
+#include "../../common/formats/uefi/uefi_capsule.h"
 #include "../../common/formats/uefi/uefi_file.h"
 #include "../../common/formats/uefi/uefi_section.h"
+#include "../../common/messages.h"
 #include "../../common/records.h"
 #include "../../common/types.h"
 #include "image_helpers.h"
@@ -199,6 +201,13 @@ TEST_CASE("A new message is refused, unless a question names the hash it is abou
         { ImageMessages::OtherVolumesNotCovered, true, "broken-hash 1 " },
         { ImageMessages::HashesNotSigned, true, "broken-hash 1 " },
         { MessageFormats::Dell + 1, false, "broken-hash 1 " },
+        { CpdMessages::BootPolicyHashInvalid, true, "broken-hash 1 " }, // At the item a hash in another one covers
+        { MeCodeMessages::ModuleHashInvalid, true, "broken-hash 1 " },
+        { CapsuleMessages::AptioSignatureInvalid, true, "broken-hash 1 " }, // A capsule is the root itself
+        { CapsuleMessages::AptioRootSignatureInvalid, true, "broken-hash 1 " },
+        { CapsuleMessages::AptioSignatureNotVerified, true, "broken-hash 1 " },
+        { CapsuleMessages::AmiImageSizeInvalid, true, "refused 4 broken-hash 1 " },
+        { CpdMessages::BootPolicyHashInvalid + 100, true, "refused 4 broken-hash 1 " },
         { ImageMessages::VolumeTopFileMissing, true, "refused 4 broken-hash 1 " },
     };
     for (size_t i = 0; i < sizeof(cases) / sizeof(cases[0]); i++) {
@@ -213,6 +222,29 @@ TEST_CASE("A new message is refused, unless a question names the hash it is abou
         CHECK(holds(refused.refusals[0].tried.text, "Something is odd"));
         image.addHash(IntegrityResults::Valid, 0, 0x40);
         CHECK(summary(outcomeOf(image, 0x28, messages)) == cases[i].withHash);
+    }
+}
+
+TEST_CASE("A volume that no hash covers any more only because its copy differs is noted")
+{
+    for (UINT32 number = ImageMessages::VolumeNotCovered; number <= ImageMessages::UncoveredRoomForFile;
+         number++) {
+        CAPTURE(number);
+        PlainImage image;
+        const Message message = { MessageLevels::Warning, number, UString("Volume isn't covered"), image.item };
+        const std::vector<Message> messages(1, message);
+        CHECK(summary(outcomeOf(image, 0x28, messages)) == "refused 4 ");
+        VOLUME_COPY_RECORD copyRecord = { };
+        REQUIRE(image.model.addRecord(image.item, copyRecord));
+        const BuildOutcome outcome = outcomeOf(image, 0x28, messages);
+        if (number != ImageMessages::VolumeNotCovered) {
+            CHECK(summary(outcome) == "refused 4 ");
+            continue;
+        }
+        CHECK(summary(outcome) == "");
+        REQUIRE(outcome.notes.size() == 1);
+        CHECK(outcome.notes[0].index == image.item);
+        CHECK(holds(outcome.notes[0].text, "Volume isn't covered"));
     }
 }
 
