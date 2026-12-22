@@ -287,6 +287,24 @@ TEST_CASE("A file with a wrong header can be replaced by its own bytes")
     CHECK(holds(problemOf(session, changeOf(ChangeKinds::Replace, before.file('A'), wrong)), "whole file"));
 }
 
+TEST_CASE("The free space of a volume is the builder's to arrange, and no file can lie behind it")
+{
+    const Parsed before(volumeOf(fileWith('A', 0x20), fileWith('B', 0x20)));
+    const UModelIndex volume = before.model.parent(before.file('A'));
+    const UModelIndex space = before.model.index(2, 0, volume);
+    REQUIRE(before.model.type(space) == Types::FreeSpace);
+    const std::string file = fileWith('C', 0x20);
+    BuildSession session(&before.model);
+    CHECK(holds(problemOf(session, changeOf(ChangeKinds::Replace, space, file)), "free space"));
+    CHECK(holds(problemOf(session, changeOf(ChangeKinds::ReplaceBody, space, "x")), "free space"));
+    CHECK(holds(problemOf(session, changeOf(ChangeKinds::Keep, space)), "free space"));
+    CHECK(holds(problemOf(session, changeOf(ChangeKinds::InsertBehind, space, file)), "free space"));
+    REQUIRE(problemOf(session, changeOf(ChangeKinds::InsertBefore, space, file)) == "");
+    const BuildOutcome outcome = tryChanges(before.image(), session.changes());
+    CHECK(outcome.canBeSaved());
+    CHECK(Parsed(textOf(outcome.image)).dataSize('C') == 0x20);
+}
+
 TEST_CASE("An empty pad file can be replaced by a file, whatever size it has")
 {
     const Parsed before(volumeOf(fileWith('A', 0x20), padFile(0x400), fileWith('B', 0x20)));

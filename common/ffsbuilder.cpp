@@ -123,10 +123,26 @@ bool FfsBuilder::isInBuild(const UModelIndex & root, const UModelIndex & index) 
     return false;
 }
 
+// Whether an item is the free space of a volume with files, which is laid out anew, or lies behind it. The parser
+// looks for no files there
+bool FfsBuilder::isPastFiles(const UModelIndex & index) const
+{
+    const UModelIndex volume = model->parent(index);
+    if (!holdsFiles(volume))
+        return false;
+    for (int i = 0; i <= index.row(); i++) {
+        if (model->type(model->index(i, 0, volume)) == Types::FreeSpace)
+            return true;
+    }
+    return false;
+}
+
 UINT8 FfsBuilder::checkReplacement(const UModelIndex & root, const ItemReplacement & change)
 {
     if (!isInBuild(root, change.index))
         return ReplaceErrors::NoSuchItem;
+    if (model->type(change.index) == Types::FreeSpace && isPastFiles(change.index))
+        return ReplaceErrors::NotPlaceable;
     const void* const item = change.index.internalPointer();
     if (!replacements.insert(std::make_pair(item, &change)).second)
         return ReplaceErrors::Overlapping;
@@ -167,6 +183,10 @@ UINT8 FfsBuilder::checkInsertion(const UModelIndex & root, const ItemInsertion &
     size_t smallest = sizeof(EFI_COMMON_SECTION_HEADER);
     if (isFile)
         smallest = sizeof(EFI_FFS_FILE_HEADER);
+    const bool isInFront =
+        insertion.place == InsertPlaces::Before && model->type(index) == Types::FreeSpace && isFile;
+    if (insertion.place != InsertPlaces::Into && !isInFront && isPastFiles(index))
+        return ReplaceErrors::NotPlaceable;
     if ((!isFile && !holdsSections(holder)) || (size_t)insertion.bytes.size() < smallest)
         return ReplaceErrors::NotPlaceable;
     insertions[index.internalPointer()].push_back(newItems.size());
@@ -201,6 +221,8 @@ UINT8 FfsBuilder::checkKept(const UModelIndex & root, const UModelIndex & index)
 {
     if (!isInBuild(root, index))
         return ReplaceErrors::NoSuchItem;
+    if (model->type(index) == Types::FreeSpace && isPastFiles(index))
+        return ReplaceErrors::NotPlaceable;
     if (removedItems.count(index.internalPointer()) > 0)
         return ReplaceErrors::Overlapping;
     for (UModelIndex holder = model->parent(index); holder.isValid(); holder = model->parent(holder)) {

@@ -120,6 +120,12 @@ static UString faultOf(const TreeModel & model, const ImageChange & change, cons
 {
     if (error == ReplaceErrors::NoSuchItem)
         return nameOf(model, change.index) + UString(" isn't in the image, or not in the part that is built");
+    const bool isFreeSpace = model.type(change.index) == Types::FreeSpace;
+    if (isFreeSpace && !isInsertion(change.kind))
+        return nameOf(model, change.index)
+            + UString(" can't be ")
+            + deedOf(change.kind)
+            + UString(", as the free space of a volume is what its files leave");
     if (!isInsertion(change.kind))
         return nameOf(model, change.index)
             + UString(" can't be ")
@@ -130,6 +136,14 @@ static UString faultOf(const TreeModel & model, const ImageChange & change, cons
     const ItemChanges changes = itemChangesOf(std::vector<ImageChange>(1, larger));
     if (FfsBuilder(&model).check(model.index(0, 0), changes).error == ReplaceErrors::None)
         return UString("The new data is too small for a file or section");
+    VOLUME_RECORD volumeRecord = { };
+    const bool isAmongFiles = change.kind != ChangeKinds::InsertInto
+        && model.record(model.parent(change.index), volumeRecord)
+        && volumeRecord.ffsVersion != 0;
+    if (isAmongFiles)
+        return UString("Nothing can be inserted at ")
+            + nameOf(model, change.index)
+            + UString(", as the files of a volume end where its free space begins");
     return UString("Nothing can be inserted at ")
         + nameOf(model, change.index)
         + UString(", as only volumes take files, and only files and sections with sections in them take sections");

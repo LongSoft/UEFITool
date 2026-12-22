@@ -246,6 +246,7 @@ private:
     UINT8 checkKept(const UModelIndex & root, const UModelIndex & index) const;
     UINT8 checkRemoval(const UModelIndex & root, const UModelIndex & index);
     bool holdsFiles(const UModelIndex & index) const;
+    bool isPastFiles(const UModelIndex & index) const;
     bool holdsSections(const UModelIndex & index) const;
     bool isOtherwiseChanged(const UModelIndex & index) const;
     void collectSplitRests(const UModelIndex & index);
