@@ -1,0 +1,59 @@
+"""Tests of buildertool.py. Run: harness.py selftest"""
+import os
+import sys
+import tempfile
+import unittest
+
+sys.dont_write_bytecode = True
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', 'scripts'))
+import buildertool  # noqa: E402
+from buildertool import Case, Outcome  # noqa: E402
+
+
+class Faults(unittest.TestCase):
+    def faults(self, case, outcome, before=None, after=None):
+        return buildertool.faults(case, outcome, before or {}, after or before or {})
+
+    def test_a_run_as_expected_has_no_faults(self):
+        case = Case('plan', ['image.bin'], 0, 'can be saved', ())
+        self.assertEqual(self.faults(case, Outcome(0, 'It can be saved\n', '')), [])
+        case = Case('refused', ['image.bin'], 3, 'refused', ())
+        self.assertEqual(self.faults(case, Outcome(3, 'Refused: no room\n', 'It is refused\n')), [])
+
+    def test_another_exit_code_is_a_fault(self):
+        case = Case('open', ['image.bin'], 4, '--allow', ())
+        self.assertEqual(self.faults(case, Outcome(3, '', 'nothing without --allow')), ['exit code 3, not 4'])
+
+    def test_a_failure_says_why_on_stderr_and_a_success_nothing(self):
+        case = Case('wrong', ['image.bin'], 1, '', ())
+        self.assertEqual(self.faults(case, Outcome(1, 'No image', '')), ['nothing on stderr'])
+        case = Case('done', ['image.bin'], 0, '', ())
+        self.assertEqual(self.faults(case, Outcome(0, '', 'warning')), ["on stderr: 'warning'"])
+
+    def test_a_missing_text_is_a_fault(self):
+        case = Case('done', ['image.bin'], 0, 'Saved as', ())
+        self.assertEqual(self.faults(case, Outcome(0, 'Done', '')), ["'Saved as' isn't printed"])
+
+    def test_files_have_to_be_the_new_ones_and_the_old_ones_as_they_were(self):
+        case = Case('done', ['image.bin'], 0, '', ('new.bin', 'new.bin.log'))
+        before = {'image.bin': b'a', 'old.bin': b'b'}
+        after = {'image.bin': b'c', 'new.bin': b'd', 'new.bin.tmp': b''}
+        self.assertEqual(self.faults(case, Outcome(0, '', ''), before, after),
+                         ['new.bin.log is missing', 'new.bin.tmp is left over', 'image.bin changed',
+                          'old.bin is gone'])
+
+    def test_a_file_that_is_replaced_may_change(self):
+        case = Case('done', ['image.bin'], 0, '', ('new.bin',))
+        self.assertEqual(self.faults(case, Outcome(0, '', ''), {'new.bin': b'a'}, {'new.bin': b'b'}), [])
+
+
+class Cases(unittest.TestCase):
+    def test_every_exit_code_has_a_case(self):
+        with tempfile.TemporaryDirectory() as folder:
+            cases = buildertool.cases(folder)
+            self.assertEqual({case.code for case in cases}, set(range(7)))
+            self.assertEqual(len({case.name for case in cases}), len(cases))
+
+
+if __name__ == '__main__':
+    unittest.main()

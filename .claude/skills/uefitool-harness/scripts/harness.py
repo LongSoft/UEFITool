@@ -120,7 +120,9 @@ qmake on PATH, and Homebrew's qt@5. The fuzz build uses CC and CXX, Homebrew's L
                                            differs from REF's REPO_PATH in layout only
   cli     [--builds root,meson]            run UEFIExtract and UEFIFind on cases where they must fail, and
                                            check that each says why on stderr; then dump by section type
-                                           and Boot Guard keys, and find the section types of patterns
+                                           and Boot Guard keys, and find the section types of patterns;
+                                           and run UEFIBuilder for each of its exit codes, which may leave
+                                           no file but a new image and its log
   selftest                                 run the tests of every skill's scripts
 """
 import argparse, base64, collections, gzip, json, os, re, shlex, shutil, subprocess, sys, tempfile, time
@@ -130,7 +132,7 @@ from concurrent.futures import ThreadPoolExecutor
 # no bytecode cache is left in the skill's folder
 sys.dont_write_bytecode = True
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-import boottest, buildstate, commits, coverage, distill, info_audit, lint, passes  # noqa: E402
+import boottest, buildertool, buildstate, commits, coverage, distill, info_audit, lint, passes  # noqa: E402
 import layoutcheck, platforms, rebuildcheck, replacecheck, shape, snapread, steps  # noqa: E402
 
 HOME = os.path.expanduser('~')
@@ -2073,7 +2075,7 @@ def cmd_cli(a):
     """Runs UEFIExtract and UEFIFind of each build where they must fail, and checks that each run fails
     with a message on stderr, so an error is never only an exit code. The input is an empty volume. Then
     dumps by section type must succeed and write the expected files, and UEFIFind must name the sections. A dump
-    of an image with Boot Guard keys must write them as PEM files."""
+    of an image with Boot Guard keys must write them as PEM files. UEFIBuilder has cases of its own."""
     import make_crafted
     ok, guid, usage_shown = True, '11111111-0000-0000-0000-000000000000', False
     dump_image, dumps = dump_by_type_image()
@@ -2093,13 +2095,15 @@ def cmd_cli(a):
     for build in a.builds.split(','):
         extract = os.path.join(BUILDS, build, 'UEFIExtract', 'UEFIExtract')
         find = os.path.join(BUILDS, build, 'UEFIFind', 'UEFIFind')
-        if not (os.path.exists(extract) and os.path.exists(find)):
+        builder = os.path.join(BUILDS, build, 'UEFIBuilder', 'UEFIBuilder')
+        if not all(os.path.exists(tool) for tool in (extract, find, builder)):
             print('%-6s not built (harness.py build --only %s)' % (build, build))
             ok = False
             continue
         work = os.path.join(BUILDS, 'cli-work', build)
-        if os.path.isdir(os.path.join(work, 'ro')):
-            os.chmod(os.path.join(work, 'ro'), 0o700)
+        for protected in (os.path.join(work, 'ro'), os.path.join(work, 'builder', 'protected')):
+            if os.path.isdir(protected):
+                os.chmod(protected, 0o700)
         shutil.rmtree(work, ignore_errors=True)
         os.makedirs(os.path.join(work, 'ro'))
         image, ro_image = os.path.join(work, 'volume.bin'), os.path.join(work, 'ro', 'volume.bin')
@@ -2173,10 +2177,14 @@ def cmd_cli(a):
                                          ', '.join(empty)[:80]))
         finally:
             os.chmod(os.path.join(work, 'ro'), 0o700)
+        for name, code, wrong in buildertool.check(builder, extract, os.path.join(work, 'builder')):
+            ok = ok and not wrong
+            print('%-6s %-26s %-6s exit %-3d %s' % (build, 'build: ' + name, 'FAILED' if wrong else 'ok', code,
+                                                     ', '.join(wrong)[:80]))
         if not usage_shown:
             # What the tools accept and return, to read whenever a change touches either
-            for tool in (extract, find):
-                r = subprocess.run([tool], capture_output=True, text=True, errors='replace', timeout=60)
+            for words in ([extract], [find], [builder, '--help']):
+                r = subprocess.run(words, capture_output=True, text=True, errors='replace', timeout=60)
                 print('\n' + (r.stdout + r.stderr).strip() + '\n')
             usage_shown = True
     sys.exit(0 if ok else 1)
