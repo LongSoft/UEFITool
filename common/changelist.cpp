@@ -90,6 +90,14 @@ static bool readGuid(const std::string & word, EFI_GUID & guid)
     return ustringToGuid(uFromUtf8(word), guid);
 }
 
+bool beginsChange(const std::string & word)
+{
+    EFI_GUID guid = { };
+    if (readGuid(word, guid))
+        return true;
+    return word == "replace" || word == "insert" || word == "remove" || word == "keep";
+}
+
 static bool readSectionType(const std::string & word, UINT8 & type)
 {
     UINT32 number = 0;

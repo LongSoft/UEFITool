@@ -79,6 +79,9 @@ bool readChangeList(const UByteArray & text, ChangeList & list, std::vector<List
 // Writes a list that reads back as the same
 UByteArray writeChangeList(const ChangeList & list);
 
+// Whether a change can begin with a word: with what it does, or with the GUID of a file to patch
+bool beginsChange(const std::string & word);
+
 // An item and a patch as the lines of a list have them
 std::string itemSpecToText(const ItemSpec & item);
 std::string patchToText(const BytePatch & patch);

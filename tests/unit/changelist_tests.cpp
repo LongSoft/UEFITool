@@ -365,6 +365,31 @@ TEST_CASE("Patches are applied by the rules of the older versions")
     }
 }
 
+TEST_CASE("A change begins with what it does, or with the GUID of a file to patch")
+{
+    const char* const words[] = { "replace",
+                                  "insert",
+                                  "remove",
+                                  "keep",
+                                  "8C8CE578-8A3D-4F1C-9935-896185C32DD3",
+                                  "8c8ce578-8a3d-4f1c-9935-896185c32dd3" };
+    for (size_t i = 0; i < sizeof(words) / sizeof(words[0]); i++) {
+        CAPTURE(words[i]);
+        CHECK(beginsChange(words[i]));
+    }
+    const char* const others[] = { "",
+                                   "image",
+                                   "Replace",
+                                   "volume",
+                                   "remove.txt",
+                                   "8C8CE578-8A3D-4F1C-9935-896185C32DD",
+                                   "8C8CE578.8A3D.4F1C.9935.896185C32DD3" };
+    for (size_t i = 0; i < sizeof(others) / sizeof(others[0]); i++) {
+        CAPTURE(others[i]);
+        CHECK_FALSE(beginsChange(others[i]));
+    }
+}
+
 TEST_SUITE_END();
 
 }
