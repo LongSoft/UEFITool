@@ -1,4 +1,4 @@
-"""Boots images the builder changed, in QEMU and with the firmware that comes with it. harness.py boot-test calls
+"""Boots images UEFIBuilder saved, in QEMU and with the firmware that comes with it. harness.py boot-test calls
 this. A changed text on the serial console shows that the new bytes run, and the firmware's shell that the rest
 still works. A file with a wrong header checksum keeps the firmware from booting. The same file boots when the
 builder put it in, so the checksum is right for the firmware as well, and not only for the parser.
@@ -10,7 +10,12 @@ their new places. The same moved modules with their old bytes must not boot.
 Firmware that unpacks its PEI modules to memory links them itself when it loads them, which would hide what the
 builder did. Modules that have to show it say that they have no relocations, so the firmware takes them as they
 are.
+
+The images that must not boot are none that UEFIBuilder saves, so they come from the snapshot tool. So does the one
+with a file whose header checksum the builder has to correct, as UEFIBuilder turns down such a file.
 """
+import collections
+import hashlib
 import os
 import re
 import shutil
@@ -18,9 +23,13 @@ import struct
 import subprocess
 import tempfile
 import time
+from concurrent.futures import ThreadPoolExecutor
 
 import bootcode
 import snapread
+
+# The snapshot tool, and UEFIBuilder
+Tools = collections.namedtuple('Tools', 'snapshot builder')
 
 MARKER = b'UEFITOOL-BOOT-OK'
 OLD_TEXT, NEW_TEXT = b'UEFI firmware (version ', b'UEFITool test (version '
@@ -37,6 +46,9 @@ NOT_NEEDED = ('RamDiskDxe', 'VirtioScsiDxe', 'UdfDxe')
 FFS_ATTRIBUTES, FFS_FIXED = 0x13, 0x04  # The firmware finds a file with that mark at its place
 RAW_SECTION = 0x19
 PE_OFFSET, CHARACTERISTICS_OFFSET = 0x3C, 22  # In the DOS header, and in the PE header it leads to
+# What UEFIBuilder asks about. Firmware in QEMU verifies nothing, so every answer is yes
+RISKS = ('broken-hash', 'unverified-hash', 'recovery', 'moved-target', 'own-file')
+REFUSED = 3  # Its exit code for changes that nothing allows
 # The module that sets up the memory, without which no firmware gets to its shell
 NEEDED_MODULE = 'PlatformPei'
 
@@ -123,14 +135,14 @@ def with_other_guid(image, item):
 
 
 def without_fixed_mark(file):
-    """An FFS file that may move, with its header checksum left to the builder"""
+    """An FFS file that may move, with its header checksum left as it is"""
     data = bytearray(file)
     data[FFS_ATTRIBUTES] &= ~FFS_FIXED
     return bytes(data)
 
 
 def grown(file, growth):
-    """A file with a raw section of so many bytes behind its sections. Its size is left to the builder"""
+    """A file with a raw section of so many bytes behind its sections, and with its header left as it is"""
     section = (4 + growth).to_bytes(3, 'little') + bytes([RAW_SECTION]) + b'\x5A' * growth
     return file + b'\0' * (-len(file) % 4) + section
 
@@ -176,14 +188,14 @@ def has_to_be_linked_before(volume, module):
 
 class Firmware:
     """An image, and what the parser finds in it"""
-    def __init__(self, tool, path, work):
+    def __init__(self, tools, path, work):
         self.path = path
         with open(path, 'rb') as f:
             self.image = f.read()
         folder = tempfile.mkdtemp(dir=work)
         snapshot, data = os.path.join(folder, 'tree.snap'), os.path.join(folder, 'unpacked')
         os.mkdir(data)
-        subprocess.run([tool, '--unpacked', data, '-o', snapshot, path], check=True)
+        subprocess.run([tools.snapshot, '--unpacked', data, '-o', snapshot, path], check=True)
         self.items = snapread.parse(snapread.read(snapshot))
         self.unpacked = {}
         for name in os.listdir(data):
@@ -202,42 +214,68 @@ class Firmware:
 
 class Images(Firmware):
     """The firmware of one machine, and the images made of it"""
-    def __init__(self, tool, machine, work):
-        self.tool, self.machine, self.work = tool, machine, work
+    def __init__(self, tools, machine, work):
+        self.tools, self.machine, self.work = tools, machine, work
         self.folder = firmware_folder(machine['program'], (machine['code'], machine['variables']))
         if not self.folder:
             return
-        super().__init__(tool, os.path.join(self.folder, machine['code']), work)
+        super().__init__(tools, os.path.join(self.folder, machine['code']), work)
 
-    def replaced(self, name, option, item, content):
-        """The path of an image the builder made"""
-        return self.built(name, [option, item['path'], self.new_bytes(name, content)])[0]
+    def run_builder(self, name, lines, firmware=None):
+        """UEFIBuilder's run with a list of these lines, for this image or another"""
+        firmware = firmware or self
+        text = ['image ' + hashlib.sha256(firmware.image).hexdigest(), *lines]
+        with open(os.path.join(self.work, name + '.txt'), 'w') as f:
+            f.write('\n'.join(text) + '\n')
+        allowed = [word for risk in RISKS for word in ('--allow', risk)]
+        return subprocess.run([self.tools.builder, firmware.path, f.name, '-o', self.image_path(name), *allowed],
+                              stdout=subprocess.PIPE, stderr=subprocess.PIPE, encoding='utf-8')
+
+    def changed(self, name, lines, firmware=None):
+        """The path of the image UEFIBuilder saved"""
+        r = self.run_builder(name, lines, firmware)
+        if r.returncode:
+            raise RuntimeError('UEFIBuilder ended with %d:\n%s%s' % (r.returncode, r.stdout, r.stderr))
+        return self.image_path(name)
+
+    def is_refused(self, name, lines):
+        return self.run_builder(name, lines).returncode == REFUSED
+
+    def with_file(self, name, item, content):
+        """The path of the image with another file, whose checksums the builder corrects"""
+        return self.built(name, ['--replace-item', item['path'], self.new_bytes(name, content)])
+
+    def replaced(self, name, item, content, part=''):
+        """The path of the image with other bytes for an item, or with the part 'body ' only behind its header"""
+        self.new_bytes(name, content)
+        return self.changed(name, ['replace item %s %s%s.bin' % (item['path'], part, name)])
+
+    def image_path(self, name):
+        return os.path.join(self.work, name + '.fd')
 
     def new_bytes(self, name, content):
-        """The path of a file with these bytes, for an option of the builder"""
+        """The path of a file with these bytes, which a list in the same folder can name without it"""
         path = os.path.join(self.work, name + '.bin')
         with open(path, 'wb') as f:
             f.write(content)
         return path
 
     def built(self, name, options, image=None):
-        """(the path of an image the builder made of this one or another, the log of the build)"""
-        path = os.path.join(self.work, name + '.fd')
-        r = subprocess.run([self.tool, *options, '-o', path, image or self.path], check=True,
-                           stdout=subprocess.PIPE, text=True)
-        return path, r.stdout
+        """The path of an image the snapshot tool made of this one or another, whatever stands against it"""
+        command = [self.tools.snapshot, *options, '-o', self.image_path(name), image or self.path]
+        subprocess.run(command, check=True, stdout=subprocess.PIPE)
+        return self.image_path(name)
 
     def with_other_files(self, name, firmware, volume, files):
         """The path of a firmware with other files in a volume, which the builder leaves as they are"""
         content = self.new_bytes(name + '-volume', with_files(firmware.whole(volume), files))
-        return self.built(name, ['--replace-item', volume['path'], content], firmware.path)[0]
+        return self.built(name, ['--replace-item', volume['path'], content], firmware.path)
 
     def written(self, name, offset, content):
         """The path of an image with other bytes and nothing corrected"""
-        path = os.path.join(self.work, name + '.fd')
-        with open(path, 'wb') as f:
+        with open(self.image_path(name), 'wb') as f:
             f.write(self.image[:offset] + content + self.image[offset + len(content):])
-        return path
+        return self.image_path(name)
 
     def boot(self, name, code, seconds=BOOT_SECONDS):
         return boot(self.machine, code, os.path.join(self.folder, self.machine['variables']),
@@ -245,9 +283,11 @@ class Images(Firmware):
 
 
 def report(name, passed, seconds, text):
-    print('%-44s %s (%.1f s)' % (name, 'ok' if passed else 'FAILED', seconds))
+    """One call to print for all of it, as the machines run at the same time"""
+    result = '%-56s %s (%.1f s)' % (name, 'ok' if passed else 'FAILED', seconds)
     if not passed:
-        print('  ' + text[-600:].decode('latin-1').replace('\n', '\n  '))
+        result += '\n  ' + text[-600:].decode('latin-1').replace('\n', '\n  ')
+    print(result, flush=True)
     return passed
 
 
@@ -256,7 +296,7 @@ def boot_with_packed_text(images, machine):
     old, new = (text.encode('utf-16-le') for text in (OLD_PACKED_TEXT, NEW_PACKED_TEXT))
     item = packed_item_at(images.items, images.unpacked, old)
     content = with_other_text(images.body(item), old, new)
-    booted, seconds, text = images.boot('packed', images.replaced('packed', '--replace-body', item, content))
+    booted, seconds, text = images.boot('packed', images.replaced('packed', item, content, 'body '))
     shows_new = NEW_PACKED_TEXT.encode() in text and OLD_PACKED_TEXT.encode() not in text
     return report(machine + ', another text in packed data', booted and shows_new, seconds, text)
 
@@ -268,7 +308,7 @@ def boot_larger(images, machine):
     while item['type'] != 'Section':
         item = next(i for i in images.items if i['path'] == item['path'].rsplit('.', 1)[0])
     content = with_other_text(images.body(item), old, new) + b'\x5A' * SHELL_GROWTH
-    booted, seconds, text = images.boot('larger', images.replaced('larger', '--replace-body', item, content))
+    booted, seconds, text = images.boot('larger', images.replaced('larger', item, content, 'body '))
     shows_new = NEW_PACKED_TEXT.encode() in text and OLD_PACKED_TEXT.encode() not in text
     return report(machine + ', a larger shell in packed data', booted and shows_new, seconds, text)
 
@@ -278,14 +318,22 @@ def boot_inserted(images, machine, number):
     finds its line by an address the builder links"""
     drivers = [i for i in images.items if i['subtype'] == 'DXE driver']
     volume = drivers[0]['path'].rsplit('.', 1)[0]
-    driver = images.new_bytes('driver', bootcode.driver(number))
-    booted, seconds, text = images.boot('driver', images.built('driver', ['--insert-into', volume, driver])[0])
+    images.new_bytes('driver', bootcode.driver(number))
+    path = images.changed('driver', ['insert into item %s driver.bin' % volume])
+    booted, seconds, text = images.boot('driver', path)
     results = [report(machine + ', a new driver', booted and bootcode.DRIVER_LINE in text, seconds, text)]
     last = [i for i in images.items if (i['type'], i['subtype']) == ('File', 'PEI module')][-1]
+    line = 'insert after item %s module.bin' % last['path']
     for name, relocations in (('a new PEI module', True), ('that module without relocations', False)):
         module = images.new_bytes('module', bootcode.pei_module(number, relocations))
-        path = images.built('module', ['--insert-behind', last['path'], module])[0]
-        firmware = Firmware(images.tool, path, images.work)
+        if relocations:
+            path = images.changed('module', [line])
+        else:
+            start = time.time()
+            refused = images.is_refused('refused', [line])
+            results.append(report(machine + ', the tool refuses ' + name, refused, time.time() - start, b''))
+            path = images.built('module', ['--insert-behind', last['path'], module])
+        firmware = Firmware(images.tools, path, images.work)
         new = next(m for m in pei_volume(firmware)[1] if bootcode.MODULE_LINE in firmware.whole(m))
         locked = {new['offset']: without_relocations(firmware.whole(new))}
         path = images.with_other_files('locked', firmware, pei_volume(firmware)[0], locked)
@@ -299,7 +347,7 @@ def boot_inserted(images, machine, number):
 def boot_removed(images, machine):
     """Whether the shell starts without a driver it doesn't need"""
     driver = next(i for i in images.items if i['subtype'] == 'DXE driver' and i['name'].endswith(NOT_NEEDED))
-    booted, seconds, text = images.boot('removed', images.built('removed', ['--remove', driver['path']])[0])
+    booted, seconds, text = images.boot('removed', images.changed('removed', ['remove item ' + driver['path']]))
     return report(machine + ', without ' + driver['name'].rsplit(' ', 1)[-1], booted, seconds, text)
 
 
@@ -307,15 +355,19 @@ def boot_moved(images, machine):
     """Whether PEI modules that run in place still run when they moved, as the builder linked them for their new
     places, and keep the firmware from booting with their old bytes there. Some are marked fixed, so a build
     without that mark comes first"""
-    options = []
+    lines = []
     for n, module in enumerate(pei_volume(images)[1]):
-        options += ['--replace-item', module['path'],
-                    images.new_bytes('free%d' % n, without_fixed_mark(images.whole(module)))]
-    free = Firmware(images.tool, images.built('free', options)[0], images.work)
+        file = images.whole(module)
+        if without_fixed_mark(file) != file:
+            images.new_bytes('free%d' % n, bootcode.finished(without_fixed_mark(file)))
+            lines.append('replace item %s free%d.bin' % (module['path'], n))
+    free = images
+    if lines:
+        free = Firmware(images.tools, images.changed('free', lines), images.work)
     first = pei_volume(free)[1][0]
-    content = images.new_bytes('grown', grown(free.whole(first), MODULE_GROWTH))
-    moved = Firmware(images.tool, images.built('grown', ['--replace-item', first['path'], content], free.path)[0],
-                     images.work)
+    images.new_bytes('grown', bootcode.finished(grown(free.whole(first), MODULE_GROWTH)))
+    path = images.changed('grown', ['replace item %s grown.bin' % first['path']], free)
+    moved = Firmware(images.tools, path, images.work)
     modules = moved_modules(free, moved)
     volume = pei_volume(moved)[0]
     linked, unlinked = {}, {}
@@ -334,21 +386,21 @@ def boot_moved(images, machine):
     return all(results)
 
 
-def boot_arm(tool, work):
+def boot_arm(tools, work):
     """None without QEMU for this machine, else whether all images did what they should"""
-    images = Images(tool, ARM, work)
+    images = Images(tools, ARM, work)
     if not images.folder:
         return None
     text_item = item_at(images.items, images.image, images.image.index(OLD_TEXT))
     content = with_other_text(images.body(text_item), OLD_TEXT, NEW_TEXT)
-    changed = images.replaced('text', '--replace-body', text_item, content)
+    changed = images.replaced('text', text_item, content, 'body ')
     booted, seconds, text = images.boot('text', changed)
     results = [report('AArch64, another text in an item', booted and NEW_TEXT in text and OLD_TEXT not in text,
                       seconds, text)]
 
     module = next(i for i in images.items if (i['type'], i['subtype']) == ('File', 'PEI module'))
     content = with_other_guid(images.image, module)
-    booted, seconds, text = images.boot('file', images.replaced('file', '--replace-item', module, content))
+    booted, seconds, text = images.boot('file', images.with_file('file', module, content))
     results.append(report('AArch64, another file', booted, seconds, text))
     broken = images.written('broken', module['base'], content)
     booted, waited, text = images.boot('broken', broken, max(seconds * PATIENCE, 10))
@@ -361,13 +413,13 @@ def boot_arm(tool, work):
     return all(results)
 
 
-def boot_x64(tool, work):
-    images = Images(tool, X64, work)
+def boot_x64(tools, work):
+    images = Images(tools, X64, work)
     if not images.folder:
         return None
     core = next(i for i in images.items if (i['type'], i['subtype']) == ('File', 'SEC core'))
     content = with_other_guid(images.image, core)
-    booted, seconds, text = images.boot('file', images.replaced('file', '--replace-item', core, content))
+    booted, seconds, text = images.boot('file', images.with_file('file', core, content))
     results = [report('x86-64, another file with the SEC core', booted, seconds, text)]
     results.append(boot_with_packed_text(images, 'x86-64'))
     results.append(boot_larger(images, 'x86-64'))
@@ -377,16 +429,20 @@ def boot_x64(tool, work):
     return all(results)
 
 
-def run(tool):
-    """Boots all images, and returns whether none failed"""
-    results = []
-    for name, test in (('AArch64', boot_arm), ('x86-64', boot_x64)):
-        work = tempfile.mkdtemp(prefix='boot-test-')
-        try:
-            result = test(tool, work)
-        finally:
-            shutil.rmtree(work, ignore_errors=True)
-        if result is None:
-            print('%s: skipped, as QEMU or its firmware is not installed' % name)
-        results.append(result)
-    return False not in results
+def run_machine(tools, name, test):
+    work = tempfile.mkdtemp(prefix='boot-test-')
+    try:
+        result = test(tools, work)
+    finally:
+        shutil.rmtree(work, ignore_errors=True)
+    if result is None:
+        print('%s: skipped, as QEMU or its firmware is not installed' % name)
+    return result
+
+
+def run(tools):
+    """Boots all images, those of both machines at the same time, and returns whether none failed"""
+    machines = (('AArch64', boot_arm), ('x86-64', boot_x64))
+    with ThreadPoolExecutor(len(machines)) as pool:
+        runs = [pool.submit(run_machine, tools, name, test) for name, test in machines]
+        return False not in [r.result() for r in runs]

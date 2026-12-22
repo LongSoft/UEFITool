@@ -28,9 +28,9 @@ qmake on PATH, and Homebrew's qt@5. The fuzz build uses CC and CXX, Homebrew's L
                                            own; fails when anything else changes, code isn't linked for its new
                                            place, an item that has to stay moved, or the refusals and questions
                                            a user would get don't fit what the build did
-  boot-test [--only KIND]                  change items of the firmware that comes with QEMU, and boot it: an
-                                           AArch64 and an x86-64 machine have to reach the shell. Skips a
-                                           machine that isn't installed
+  boot-test [--only KIND]                  change items of the firmware that comes with QEMU with the root build's
+                                           UEFIBuilder, and boot it: an AArch64 and an x86-64 machine have to
+                                           reach the shell. Skips a machine that isn't installed
   changes WORKDIR [--expect 'REGEX=>REPL']... [--added RX]... [--removed RX]... [--against B]
                                            summarise one check work dir; with --expect, check that every
                                            changed line pair is equal once the rules are applied to both lines;
@@ -706,9 +706,11 @@ def cmd_layout_check(a):
 
 
 def cmd_boot_test(a):
-    """Boots firmware images the builder changed, as only a machine shows that they still work"""
-    require_current([], a.as_built, [a.only])
-    if not boottest.run(os.path.join(BUILDS, a.only, 'uefitool_snapshot')):
+    """Boots firmware images UEFIBuilder saved, as only a machine shows that they still work"""
+    require_current([], a.as_built, [a.only, 'root'])
+    tools = boottest.Tools(os.path.join(BUILDS, a.only, 'uefitool_snapshot'),
+                           os.path.join(BUILDS, 'root', 'UEFIBuilder', 'UEFIBuilder'))
+    if not boottest.run(tools):
         sys.exit(1)
 
 

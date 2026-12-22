@@ -92,11 +92,22 @@ class BootCode(unittest.TestCase):
             characteristics = struct.unpack_from('<H', file[0x18 + 4:], 0x40 + 22)[0]
             self.assertEqual(bool(characteristics & bootcode.HAS_NO_RELOCATIONS), stripped)
 
-    def test_the_files_leave_their_sizes_and_checksums_to_the_builder(self):
+    def test_the_files_have_their_sizes_and_checksums(self):
         for file in (bootcode.driver(bootcode.ARM64), bootcode.pei_module(bootcode.ARM64)):
-            self.assertEqual(file[0x10:0x12], b'\x12\x34')
-            self.assertEqual(file[0x14:0x17], b'\0\0\0')
+            self.assertEqual(int.from_bytes(file[0x14:0x17], 'little'), len(file))
+            # The header's sum leaves out the data checksum and the state
+            self.assertEqual((sum(file[:0x18]) - file[0x11] - file[0x17]) % 256, 0)
+            self.assertEqual((file[0x11], file[0x17]), (0xAA, 0xF8))
             self.assertEqual(file[0x18 + 3], bootcode.PE32_SECTION)
+
+    def test_a_finished_file_has_a_sum_of_its_data_when_it_says_so(self):
+        file = bytearray(bootcode.driver(bootcode.X64) + b'more')
+        file[0x13] = 0x40
+        finished = bootcode.finished(bytes(file))
+        self.assertEqual(int.from_bytes(finished[0x14:0x17], 'little'), len(file))
+        self.assertEqual((sum(finished[0x18:]) + finished[0x11]) % 256, 0)
+        self.assertEqual((sum(finished[:0x18]) - finished[0x11] - finished[0x17]) % 256, 0)
+        self.assertEqual(finished[0x18:], bytes(file[0x18:]))
 
 
 class Modules(unittest.TestCase):
@@ -176,6 +187,59 @@ class Boots(unittest.TestCase):
             f.write('code')
         self.assertEqual(boottest.firmware_folder(program, names), self.dir)
         self.assertIsNone(boottest.firmware_folder(os.path.join(self.dir, 'no-qemu'), names))
+
+
+class Changes(unittest.TestCase):
+    """With a program in the place of the console tool, which writes what it got to the new image"""
+    PROGRAM = """
+        words = sys.argv[1:]
+        with open(words[1]) as f:
+            text = f.read()
+        for word, code in (('refuse', 3), ('fail', 1)):
+            if word in text:
+                sys.stderr.write('This is why')
+                sys.exit(code)
+        with open(words[words.index('-o') + 1], 'w') as f:
+            f.write(words[0] + '\\n' + text + ' '.join(words[4:]))
+        """
+
+    def setUp(self):
+        self.dir = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, self.dir)
+        program = os.path.join(self.dir, 'builder')
+        with open(program, 'w') as f:
+            f.write('#!%s\nimport sys\n' % sys.executable + textwrap.dedent(self.PROGRAM))
+        os.chmod(program, 0o755)
+        self.images = boottest.Images.__new__(boottest.Images)
+        self.images.tools, self.images.work = boottest.Tools('snapshot', program), self.dir
+        self.images.path, self.images.image = 'image.fd', b'image'
+
+    def test_a_list_names_its_image_and_every_question_is_allowed(self):
+        path = self.images.changed('new', ['remove item 0.1'])
+        with open(path) as f:
+            image, first, second, options = f.read().split('\n')
+        self.assertEqual((image, second), ('image.fd', 'remove item 0.1'))
+        self.assertEqual(first, 'image 6105d6cc76af400325e94d588ce511be5bfdbb73b437dc51eca43917d7a43e3d')
+        self.assertEqual(options.split(' ')[::2], ['--allow'] * len(boottest.RISKS))
+        self.assertEqual(options.split(' ')[1::2], list(boottest.RISKS))
+
+    def test_an_item_is_replaced_whole_or_only_its_body(self):
+        with open(self.images.replaced('new', ITEM, b'bytes', 'body ')) as f:
+            self.assertIn('\nreplace item 0.1 body new.bin\n', f.read())
+        with open(os.path.join(self.dir, 'new.bin'), 'rb') as f:
+            self.assertEqual(f.read(), b'bytes')
+        with open(self.images.replaced('new', ITEM, b'bytes')) as f:
+            self.assertIn('\nreplace item 0.1 new.bin\n', f.read())
+
+    def test_an_image_that_was_not_saved_stops_the_run_and_says_why(self):
+        for line in ('refuse', 'fail'):
+            with self.assertRaisesRegex(RuntimeError, 'This is why'):
+                self.images.changed('new', [line])
+
+    def test_only_a_refusal_counts_as_one(self):
+        self.assertTrue(self.images.is_refused('new', ['refuse']))
+        self.assertFalse(self.images.is_refused('new', ['fail']))
+        self.assertFalse(self.images.is_refused('new', ['remove item 0.1']))
 
 
 class Results(unittest.TestCase):

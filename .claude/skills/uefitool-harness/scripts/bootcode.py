@@ -1,6 +1,6 @@
 """Small modules for boottest.py, made by hand: a driver and a PEI module that write a line to the serial port.
-Their file headers have no sizes and no checksums, which the builder has to fill in. The PEI module finds its line
-by an absolute address, so the line only shows when the builder linked the module for the place it gave it.
+The PEI module finds its line by an absolute address, so the line only shows when the builder linked the module for
+the place it gave it.
 """
 import struct
 
@@ -16,6 +16,9 @@ BOOT_SERVICE_DRIVER = 11
 RELOCATION_TABLE = 5
 HAS_NO_RELOCATIONS, CHARACTERISTICS = 1, 0x2022
 RELOCATED_64_BIT = 10
+# The header of an FFS file
+HEADER_SIZE, HEADER_SUM, DATA_SUM, ATTRIBUTES, SIZE, STATE = 0x18, 0x10, 0x11, 0x13, 0x14, 0x17
+HAS_DATA_SUM, NO_DATA_SUM = 0x40, 0xAA
 
 
 def pe_image(machine, code, relocated=None, alignment=SECTION_SIZE, stripped=False):
@@ -47,10 +50,24 @@ def pe_image(machine, code, relocated=None, alignment=SECTION_SIZE, stripped=Fal
     return head + b'\0' * (SECTION_SIZE - len(head)) + code + table
 
 
+def finished(file):
+    """An FFS file with the size and the checksums that build tools give it. The sum of the header leaves out the
+    data's checksum and the state"""
+    data = bytearray(file)
+    state = data[STATE]
+    data[SIZE:SIZE + 3] = len(data).to_bytes(3, 'little')
+    data[HEADER_SUM] = data[DATA_SUM] = data[STATE] = 0
+    data[HEADER_SUM] = -sum(data[:HEADER_SIZE]) % 256
+    data[DATA_SUM], data[STATE] = NO_DATA_SUM, state
+    if data[ATTRIBUTES] & HAS_DATA_SUM:
+        data[DATA_SUM] = -sum(data[HEADER_SIZE:]) % 256
+    return bytes(data)
+
+
 def ffs_file(first_byte, file_type, image):
     section = (len(image) + 4).to_bytes(3, 'little') + bytes([PE32_SECTION]) + image
     guid = bytes(range(first_byte, first_byte + 16))
-    return guid + b'\x12\x34' + bytes([file_type, 0]) + b'\0\0\0' + b'\xF8' + section
+    return finished(guid + b'\0\0' + bytes([file_type, 0]) + b'\0\0\0' + b'\xF8' + section)
 
 
 def driver(machine):
