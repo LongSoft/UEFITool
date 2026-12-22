@@ -51,16 +51,17 @@ static std::string inUpperCase(const UString & text)
     return letters;
 }
 
-// Whether a microcode update is for a CPU ID. AMD's headers have a short form of it, which the tree shows
+// Whether a microcode update is for a CPU ID. The header with it is the beginning of the item's body. AMD's
+// headers have a short form of it, which the tree shows
 static bool isMicrocodeFor(const TreeModel & model, const UModelIndex & index, const UINT32 cpuId)
 {
-    const UByteArray header = model.header(index);
+    const UByteArray update = model.body(index);
     INTEL_MICROCODE_HEADER intelHeader = { };
     if (model.type(index) == Types::IntelMicrocode)
-        return ByteReader(header).read(0, intelHeader) && intelHeader.ProcessorSignature == cpuId;
+        return ByteReader(update).read(0, intelHeader) && intelHeader.ProcessorSignature == cpuId;
     AMD_MICROCODE_HEADER amdHeader = { };
     return model.type(index) == Types::AmdMicrocode
-        && ByteReader(header).read(0, amdHeader)
+        && ByteReader(update).read(0, amdHeader)
         && (amdHeader.ProcessorSignature == cpuId || amdMicrocodeGetCpuId(&amdHeader) == cpuId);
 }
 
@@ -366,6 +367,7 @@ static ItemSpec specByContents(const TreeModel & model, const UModelIndex & inde
 {
     ItemSpec item;
     const UByteArray header = model.header(index);
+    const UByteArray body = model.body(index);
     const UByteArray fileHeader = model.header(model.findParentOfType(index, Types::File));
     VOLUME_RECORD volumeRecord = { };
     INTEL_MICROCODE_HEADER intelHeader = { };
@@ -391,12 +393,12 @@ static ItemSpec specByContents(const TreeModel & model, const UModelIndex & inde
                 item.kind = ItemSpecKinds::Region;
             break;
         case Types::IntelMicrocode:
-            if (ByteReader(header).read(0, intelHeader))
+            if (ByteReader(body).read(0, intelHeader))
                 item.kind = ItemSpecKinds::Microcode;
             item.number = intelHeader.ProcessorSignature;
             break;
         case Types::AmdMicrocode:
-            if (ByteReader(header).read(0, amdHeader))
+            if (ByteReader(body).read(0, amdHeader))
                 item.kind = ItemSpecKinds::Microcode;
             item.number = amdHeader.ProcessorSignature;
             break;

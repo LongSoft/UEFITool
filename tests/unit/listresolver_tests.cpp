@@ -86,6 +86,14 @@ static UModelIndex addPart(TreeModel & model, const UINT32 offset, const UINT8 t
                          toBytes(std::string(0x10, '.')), UByteArray(), parent);
 }
 
+// A microcode update as the parsers add it: all of it is the body, and only AMD's tag in front of one is a header
+static UModelIndex addUpdate(TreeModel & model, const UINT32 offset, const UINT8 type, const std::string & tag,
+                             const std::string & update, const UModelIndex & parent)
+{
+    return model.addItem(offset, type, 0, UString("update"), UString(), UString(), toBytes(tag), toBytes(update),
+                         UByteArray(), parent);
+}
+
 TEST_CASE("Volumes, regions, microcode updates and places are found by what a line says")
 {
     TreeModel model;
@@ -100,12 +108,12 @@ TEST_CASE("Volumes, regions, microcode updates and places are found by what a li
     volumeRecord.hasExtendedHeader = TRUE;
     REQUIRE(ustringToGuid(uFromUtf8(guidOf('V')), volumeRecord.extendedHeaderGuid));
     REQUIRE(model.addRecord(volume, volumeRecord));
-    std::string header(sizeof(INTEL_MICROCODE_HEADER), '\0');
-    put(header, offsetof(INTEL_MICROCODE_HEADER, ProcessorSignature), 0x906EA, 4);
-    const UModelIndex intel = addPart(model, 0xC0, Types::IntelMicrocode, 0, header, root);
-    header.assign(sizeof(AMD_MICROCODE_HEADER), '\0');
-    put(header, offsetof(AMD_MICROCODE_HEADER, ProcessorSignature), 0xA212, 2);
-    const UModelIndex amd = addPart(model, 0x140, Types::AmdMicrocode, 0, header, root);
+    std::string update(sizeof(INTEL_MICROCODE_HEADER), '\0');
+    put(update, offsetof(INTEL_MICROCODE_HEADER, ProcessorSignature), 0x906EA, 4);
+    const UModelIndex intel = addUpdate(model, 0xC0, Types::IntelMicrocode, "", update, root);
+    update.assign(sizeof(AMD_MICROCODE_HEADER), '\0');
+    put(update, offsetof(AMD_MICROCODE_HEADER, ProcessorSignature), 0xA212, 2);
+    const UModelIndex amd = addUpdate(model, 0x140, Types::AmdMicrocode, "$UCODEVS", update, root);
     const UModelIndex inVolume = addPart(model, 0, Types::Padding, 0, "", volume);
     const struct {
         std::string text;
@@ -140,6 +148,20 @@ TEST_CASE("Volumes, regions, microcode updates and places are found by what a li
     model.setAction(volume, Actions::Remove);
     CHECK(matchesOf(model, specOf("at 40")).empty());
     CHECK(matchesOf(model, specOf("item 0.1.0")).empty());
+}
+
+TEST_CASE("A microcode update of a parsed image is found by its CPU ID, and named by it in a list")
+{
+    const std::string update = microcodeUpdate(0x3D0, 0x400);
+    const std::string name = "microcode 906A3";
+    const Parsed image(volumeOf(ffsFile('U', EFI_FV_FILETYPE_RAW, update), fileWith('A', 0x20)));
+    const UModelIndex item = firstItem(image.model, Types::IntelMicrocode);
+    REQUIRE(item.isValid());
+    const ResolvedList list = resolved(image, "replace " + name + " new.pdb", update);
+    CHECK(textsOf(list.problems) == "");
+    REQUIRE(list.changes.size() == 1);
+    CHECK(list.changes[0].index == item);
+    CHECK(textOf(writeChangeList(changeListOf(image.image(), list.changes))) == "replace " + name + " new.pdb\n");
 }
 
 TEST_CASE("Files and sections are found in packed data too, and sections by a GUID of their own")
