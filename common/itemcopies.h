@@ -18,6 +18,10 @@ WITHOUT WARRANTIES OR REPRESENTATIONS OF ANY KIND, EITHER EXPRESS OR IMPLIED.
 
 #include "treemodel.h"
 
+// The GUID of a file as the parser found it, as older Phoenix firmware has it at another place of the header.
+// Returns false for any other item
+bool fileGuidOf(const TreeModel & model, const UModelIndex & file, EFI_GUID & guid);
+
 // The other places of an image that hold the same as an item. A change to one of them mostly has to be made to all
 struct ItemCopies {
     std::vector<UModelIndex> same;   // With the same bytes, or with the same code linked for another address

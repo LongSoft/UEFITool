@@ -158,6 +158,22 @@ TEST_CASE("A GUIDed section whose data begins inside of its own header has no si
     }
 }
 
+TEST_CASE("A compressed section states the size of its data only if its header has a field for it")
+{
+    // Older Phoenix firmware has the stream right behind the common header
+    const std::string start = std::string("\xEE\xEE\xEE\x01", 4) + "stream";
+    FieldFacts facts = factsOf(4, FFS_VERSION_2, 2);
+    facts.hasOtherSize = true;
+    facts.unpackedSize = 0x1234;
+    std::string section = start;
+    CHECK(writeFields(section, sectionFields(), facts).size() == 1);
+    CHECK(section.substr(4) == "stream");
+    facts.headerSize = 9;
+    section = start;
+    CHECK(writeFields(section, sectionFields(), facts).size() == 2);
+    CHECK(section.substr(4) == std::string("\x34\x12\0\0am", 6));
+}
+
 TEST_CASE("The size and the checksums of a file are calculated in their order")
 {
     // The data sums up to 6, and the header to 410h for the GUID, 2, 40h and 1Bh

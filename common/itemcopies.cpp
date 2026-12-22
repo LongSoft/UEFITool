@@ -55,11 +55,24 @@ static bool areSame(const TreeModel & model, const UModelIndex & first, const UM
     return true;
 }
 
-static bool isFileWithGuid(const TreeModel & model, const UModelIndex & index, const UByteArray & guid)
+bool fileGuidOf(const TreeModel & model, const UModelIndex & file, EFI_GUID & guid)
 {
-    return model.type(index) == Types::File
-        && model.subtype(index) != EFI_FV_FILETYPE_PAD
-        && model.header(index).startsWith(guid);
+    FILE_RECORD fileRecord = { };
+    if (model.type(file) != Types::File || !model.record(file, fileRecord))
+        return false;
+    guid = fileRecord.guid;
+    return true;
+}
+
+// Whether two items are files with one GUID, and not for padding
+static bool haveOneGuid(const TreeModel & model, const UModelIndex & first, const UModelIndex & second)
+{
+    EFI_GUID firstGuid = { };
+    EFI_GUID secondGuid = { };
+    return fileGuidOf(model, first, firstGuid)
+        && fileGuidOf(model, second, secondGuid)
+        && memcmp(&firstGuid, &secondGuid, sizeof(firstGuid)) == 0
+        && model.subtype(second) != EFI_FV_FILETYPE_PAD;
 }
 
 // Finds the files with the GUID of one and sorts them by whether they hold the same
@@ -68,7 +81,7 @@ static void findFileCopies(const TreeModel & model, const UModelIndex & file, co
 {
     if (model.action(index) == Actions::Remove)
         return;
-    if (index != file && isFileWithGuid(model, index, model.header(file).left((int)sizeof(EFI_GUID)))) {
+    if (index != file && haveOneGuid(model, file, index)) {
         if (areSame(model, file, index))
             copies.same.push_back(index);
         else

@@ -16,9 +16,13 @@
 #include <vector>
 
 #include "../../../tests/unit/image_helpers.h"
+#include "../../../tests/unit/parsed_image.h"
 #include "../../../tests/unit/unit_tests.h"
+#include "../../buildsession.h"
 #include "../../databases.h"
 #include "../../ffsparser.h"
+#include "../../itemcopies.h"
+#include "../../listresolver.h"
 #include "../../parserinvariants.h"
 #include "../../records.h"
 #include "../../treemodel.h"
@@ -366,6 +370,61 @@ TEST_CASE("Unexpected alignment bytes behind a code reference are the last line 
     const UModelIndex section = firstItem(model, Types::Section);
     REQUIRE(model.subtype(section) == PHOENIX_SECTION_CODE_REFERENCE);
     CHECK(str(model.info(section)).find("\nUnknown: 2121h\nAlignment bytes: 55 AA") != std::string::npos);
+}
+
+// What a list means in an image, with one file for its line
+static ResolvedList resolvedList(const Parsed & image, const std::string & text, const std::string & file)
+{
+    ChangeList list;
+    std::vector<ListRemark> problems;
+    std::vector<ListRemark> notes;
+    REQUIRE(readChangeList(toBytes(text), list, problems, notes));
+    REQUIRE(list.lines.size() == 1);
+    return resolveChangeList(image.image(), list, std::vector<UByteArray>(1, toBytes(file)));
+}
+
+TEST_CASE("A list finds a file of older Phoenix firmware by its GUID, and changes its packed data")
+{
+    const Parsed before(phoenixFlash(phoenixRanges));
+    const std::string name = "23232323-2323-2323-2323-232323232323 19";
+    // The new data is larger than the room for the stream, but packs well
+    const std::string content(0x400, 'n');
+    const ResolvedList list = resolvedList(before, "replace " + name + " body new.bin", content);
+    CHECK(list.problems.empty());
+    REQUIRE(list.changes.size() == 1);
+    CHECK(textOf(writeChangeList(changeListOf(before.image(), list.changes)))
+          == "replace " + name + " body new.bin\n");
+
+    const BuildOutcome outcome = tryChanges(before.image(), list.changes);
+    CHECK(outcome.refusals.empty());
+    REQUIRE(outcome.image.size() == before.bytes.size());
+    const Parsed after(textOf(outcome.image));
+    const std::vector<ImageChange> again = resolvedList(after, "replace " + name + " body new.bin", "x").changes;
+    REQUIRE(again.size() == 1);
+    CHECK((after.model.body(again[0].index) == toBytes(content)));
+}
+
+TEST_CASE("Files of older Phoenix firmware with one GUID are copies")
+{
+    const std::string flash = phoenixFlash(phoenixRanges);
+    const std::string file = phoenixFile(std::string(16, '\x24'), EFI_FV_FILETYPE_FREEFORM, "data");
+    const std::string other = phoenixFile(std::string(16, '\x24'), EFI_FV_FILETYPE_FREEFORM, "more data");
+    std::string changed = flash;
+    const std::string files = file + other + file;
+    const size_t blank = flash.find(std::string(0x100, '\xFF'), 0x10000);
+    changed.replace(blank + 0x10, files.size(), files);
+    const Parsed image(changed);
+    std::vector<UModelIndex> found;
+    const UModelIndex volume = firstItem(image.model, Types::Volume);
+    for (int row = 0; row < image.model.rowCount(volume); row++) {
+        const UModelIndex index = image.model.index(row, 0, volume);
+        if (str(image.model.name(index)).find("24242424-") == 0)
+            found.push_back(index);
+    }
+    REQUIRE(found.size() == 3);
+    const ItemCopies copies = copiesOf(image.model, found[0]);
+    CHECK(copies.same == std::vector<UModelIndex>(1, found[2]));
+    CHECK(copies.others == std::vector<UModelIndex>(1, found[1]));
 }
 
 TEST_SUITE_END();

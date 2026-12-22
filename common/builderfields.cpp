@@ -123,7 +123,8 @@ static bool sectionCrc32(const UByteArray & item, const FieldFacts & facts, Deri
 }
 
 // A compressed section states the size of its data. It follows the data only when that gets another size, so that
-// a wrong one isn't taken for a change
+// a wrong one isn't taken for a change. In older Phoenix firmware only the stream states it, right behind the
+// common header
 static bool sectionUnpackedSize(const UByteArray & item, const FieldFacts & facts, DerivedField & field)
 {
     EFI_COMMON_SECTION_HEADER header;
@@ -132,7 +133,8 @@ static bool sectionUnpackedSize(const UByteArray & item, const FieldFacts & fact
     size_t offset = sizeof(EFI_COMMON_SECTION_HEADER);
     if (isLargeSection(header, facts))
         offset = sizeof(EFI_COMMON_SECTION_HEADER2);
-    return setSize(item, field, "Uncompressed size", offset, sizeof(UINT32), facts.unpackedSize);
+    return facts.headerSize > offset
+        && setSize(item, field, "Uncompressed size", offset, sizeof(UINT32), facts.unpackedSize);
 }
 
 // Where the data of a section with a GUID begins by its header, 0 for a section with another one. Some kinds have

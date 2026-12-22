@@ -27,15 +27,16 @@ WITHOUT WARRANTIES OR REPRESENTATIONS OF ANY KIND, EITHER EXPRESS OR IMPLIED.
 #include "types.h"
 #include "utility.h"
 
-static bool isGuid(const UByteArray & bytes, const EFI_GUID & guid)
+static bool isFileWithGuid(const TreeModel & model, const UModelIndex & index, const EFI_GUID & guid)
 {
-    return bytes.size() >= (int)sizeof(guid) && memcmp(bytes.constData(), &guid, sizeof(guid)) == 0;
+    EFI_GUID own = { };
+    return fileGuidOf(model, index, own) && memcmp(&own, &guid, sizeof(guid)) == 0;
 }
 
 static bool isSectionOf(const TreeModel & model, const UModelIndex & section, const EFI_GUID & guid)
 {
     const UModelIndex file = model.findParentOfType(section, Types::File);
-    if (file.isValid() && isGuid(model.header(file), guid))
+    if (isFileWithGuid(model, file, guid))
         return true;
     FREEFORM_GUIDED_SECTION_RECORD guidRecord = { };
     return model.record(section, guidRecord) && memcmp(&guidRecord.guid, &guid, sizeof(guid)) == 0;
@@ -70,7 +71,7 @@ static bool isMatch(const TreeModel & model, const UModelIndex & index, const It
     const UINT8 type = model.type(index);
     VOLUME_RECORD volumeRecord = { };
     switch (item.kind) {
-        case ItemSpecKinds::File: return type == Types::File && isGuid(model.header(index), item.guid);
+        case ItemSpecKinds::File: return isFileWithGuid(model, index, item.guid);
         case ItemSpecKinds::Section:
             return type == Types::Section
                 && model.subtype(index) == item.sectionType
@@ -366,20 +367,18 @@ ResolvedList resolveChangeList(const ParsedImage & image, const ChangeList & lis
 static ItemSpec specByContents(const TreeModel & model, const UModelIndex & index)
 {
     ItemSpec item;
-    const UByteArray header = model.header(index);
     const UByteArray body = model.body(index);
-    const UByteArray fileHeader = model.header(model.findParentOfType(index, Types::File));
     VOLUME_RECORD volumeRecord = { };
     INTEL_MICROCODE_HEADER intelHeader = { };
     AMD_MICROCODE_HEADER amdHeader = { };
     switch (model.type(index)) {
         case Types::File:
-            if (ByteReader(header).read(0, item.guid))
+            if (fileGuidOf(model, index, item.guid))
                 item.kind = ItemSpecKinds::File;
             break;
         case Types::Section:
             item.sectionType = model.subtype(index);
-            if (ByteReader(fileHeader).read(0, item.guid))
+            if (fileGuidOf(model, model.findParentOfType(index, Types::File), item.guid))
                 item.kind = ItemSpecKinds::Section;
             break;
         case Types::Volume:
