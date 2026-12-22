@@ -15,6 +15,8 @@ WITHOUT WARRANTIES OR REPRESENTATIONS OF ANY KIND, EITHER EXPRESS OR IMPLIED.
 
 #include "littleendian.h"
 
+#include <string>
+
 #if defined(QT_CORE_LIB)
 // Use Qt class, if Qt is available
 #include <QString>
@@ -206,5 +208,8 @@ UString urepeated(char c, int len);
 UString uFromUcs2(const char* str, size_t max_len);
 // Decodes an 8-bit string from an image as Latin-1, up to a NUL character or max_len bytes
 UString uFromLatin1(const char* str, size_t max_len);
+// Texts of files that users write, which are UTF-8 on every system
+UString uFromUtf8(const std::string & text);
+std::string uToUtf8(const UString & text);
 
 #endif // USTRING_H

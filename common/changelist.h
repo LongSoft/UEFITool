@@ -1,0 +1,81 @@
+/* changelist.h
+
+Copyright (c) 2026, Nikolaj Schlej. All rights reserved.
+This program and the accompanying materials
+are licensed and made available under the terms and conditions of the BSD License
+which accompanies this distribution.  The full text of the license may be found at
+http://opensource.org/licenses/bsd-license.php
+
+THE PROGRAM IS DISTRIBUTED UNDER THE BSD LICENSE ON AN "AS IS" BASIS,
+WITHOUT WARRANTIES OR REPRESENTATIONS OF ANY KIND, EITHER EXPRESS OR IMPLIED.
+
+*/
+
+#ifndef CHANGELIST_H
+#define CHANGELIST_H
+
+#include <vector>
+
+#include "basetypes.h"
+#include "treemodel.h"
+#include "ubytearray.h"
+#include "ustring.h"
+
+// A list of changes is a text file, whose format is in changelist.md
+
+// What a line names an item by
+namespace ItemSpecKinds {
+enum : UINT8 { File = 1, Section = 2, Volume = 3, Region = 4, Microcode = 5, Address = 6, Path = 7 };
+}
+
+struct ItemSpec {
+    UINT8 kind;
+    EFI_GUID guid; // Of a file or volume, or of the file of a section
+    UINT8 sectionType;
+    UString name;             // Of a region
+    UINT32 number;            // An address, or the CPU ID of a microcode update
+    std::vector<UINT32> rows; // Of a path, from the root on
+    bool isAll;
+    UINT32 which; // Of several matches, from 1 on, or 0 if the line doesn't say
+    UINT32 count; // How many there have to be then
+
+    ItemSpec() : kind(0), guid(), sectionType(0), number(0), isAll(false), which(0), count(0) { }
+};
+
+// Bytes in hex digits, with a "." for a digit that can be any or stays as it is
+struct BytePatch {
+    bool isPattern; // It has to be searched for, and lies at the offset otherwise
+    UINT32 offset;
+    UString find;
+    UString replace;
+};
+
+struct ChangeLine {
+    UINT32 line; // From 1 on
+    UINT8 kind;  // One of ChangeKinds, or 0 for patches
+    ItemSpec item;
+    UString file;
+    std::vector<BytePatch> patches;
+
+    ChangeLine() : line(0), kind(0) { }
+};
+
+struct ChangeList {
+    UByteArray imageHash; // The SHA-256 of the image the list is for, if it names one
+    std::vector<ChangeLine> lines;
+};
+
+// What is said about a line, and the items it is about if there are several
+struct ListRemark {
+    UINT32 line;
+    UString text;
+    std::vector<UModelIndex> matches;
+};
+
+// Reads a list to its end, whatever is wrong in it. Returns false if something is. Notes are about what is skipped
+bool readChangeList(const UByteArray & text, ChangeList & list, std::vector<ListRemark> & problems,
+                    std::vector<ListRemark> & notes);
+// Writes a list that reads back as the same
+UByteArray writeChangeList(const ChangeList & list);
+
+#endif // CHANGELIST_H

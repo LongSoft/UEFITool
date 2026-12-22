@@ -1,0 +1,69 @@
+# Lists of changes
+
+A list of changes is a text file that says what to change in an image, one change per line. The patch files of older
+versions are such lists too.
+
+```
+# A comment
+replace 4A538818-5AE0-4EB2-B2EB-488B23657022 cpu.ffs
+replace 4A538818-5AE0-4EB2-B2EB-488B23657022 10 body cpu.efi
+insert into volume 5C60F367-A505-419A-859E-2A4FF6CA6FE5 driver.ffs
+remove 8C783970-F02A-4A4D-AF09-8797A51EEC8D 2/3
+F7731B4C-58A2-4DF4-8980-5645D39ECE58 10 P:75080FBAE8:EB080FBAE8
+```
+
+## Lines
+
+| Line | What it does |
+|---|---|
+| `replace` item file | Replaces all of the item, with its header |
+| `replace` item `body` file | Replaces only what is behind the header |
+| `insert before` item file, `insert after` item file | Puts a new file or section next to the item |
+| `insert into` item file | Puts a new file into a volume, or a new section behind the last one of a file |
+| `remove` item | Removes a file or section |
+| `keep` item | Keeps the item in its place, whatever moves around it |
+| `image` SHA-256 | Says which image the list is for |
+| GUID type patches | Changes bytes of a section |
+
+- Words are separated by spaces or tabs. A line that begins with `#`, or is empty, is skipped.
+- The name of the file is the rest of the line, with spaces in it. In quotes, it can also begin or end with one, or
+  begin with a word that would mean something else, such as `"all of it.ffs"`.
+- The text is UTF-8, with the line ends of any system.
+- Anything that doesn't fit is a problem of its line, and a list with a problem changes nothing.
+
+## Items
+
+| Item | What it is |
+|---|---|
+| GUID, or GUID `file` | A file |
+| GUID type | A section of that file, by its type in two hex digits |
+| `volume` GUID | A volume, by the GUID of its extended header |
+| `region` name | A region of an Intel image, such as `BIOS` or `ME` |
+| `microcode` CPU ID | A microcode update, by the CPU ID in hex digits |
+| `at` address | The item at an offset of the image, in hex digits |
+| `item` path | The item at a path of rows in the tree, such as `0.2.5` |
+
+- Several items can fit. Then the line has to say which one it means: `2/3` is the second one of three, in the order
+  of the tree, and `all` is every one of them. With another number of items than the line says, nothing is changed.
+- `at` and `item` name a place, which holds something else in another image. So they need an `image` line.
+- Types of sections: `10` is a PE32 image, `11` a PIC image, `12` a TE image, `13` a DXE dependency, `14` a version,
+  `15` a name, `16` a 16-bit image, `18` a freeform section with a GUID, `19` raw data, `1B` a PEI dependency and `1C`
+  an MM dependency.
+
+## Patches
+
+A line that begins with the GUID of a file changes bytes in the sections of a type, in each file with that GUID. Any
+number of patches can follow.
+
+| Patch | What it does |
+|---|---|
+| `P:`find`:`write | Looks for bytes and writes others over them, at every place |
+| `O:`offset`:`write | Writes bytes at an offset of the section's data |
+
+- Bytes are in hex digits, two for each. A `.` stands for a digit that can be any one when it is looked for, and that
+  stays as it is when it is written.
+- Patches overwrite, so the size of the section stays as it is. More bytes can be written than were looked for, but
+  not past the end of the data.
+- The patches of a section are applied in the order of the list, and each one sees what those before it wrote.
+- As in older versions, a line without a patch is skipped, and so is a patch that begins with something else. The
+  others of its line are applied.

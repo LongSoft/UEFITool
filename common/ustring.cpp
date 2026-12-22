@@ -123,3 +123,22 @@ UString uFromLatin1(const char* str, size_t max_len)
     return UString(utf8.data(), (int)utf8.size());
 #endif
 }
+
+UString uFromUtf8(const std::string & text)
+{
+#if defined(QT_CORE_LIB)
+    return QString::fromUtf8(text.data(), (int)text.size());
+#else
+    return UString(text);
+#endif
+}
+
+std::string uToUtf8(const UString & text)
+{
+#if defined(QT_CORE_LIB)
+    const QByteArray bytes = text.toUtf8();
+    return std::string(bytes.constData(), (size_t)bytes.size());
+#else
+    return std::string(text.toLocal8Bit(), (size_t)text.size());
+#endif
+}

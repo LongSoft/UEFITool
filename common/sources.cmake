@@ -224,6 +224,7 @@ SET(COMMON_BUILDER_SOURCES
  buildeffects.cpp
  buildoutcome.cpp
  buildsession.cpp
+ changelist.cpp
  itemcopies.cpp
  ffsbuilder.cpp
  layout.cpp

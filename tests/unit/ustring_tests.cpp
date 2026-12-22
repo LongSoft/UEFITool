@@ -146,6 +146,15 @@ TEST_CASE("usprintf has room for texts of every length")
     CHECK(str(urepeated('-', 0)) == "");
 }
 
+TEST_CASE("Texts of users are UTF-8 both ways, with all of their bytes")
+{
+    const std::string text = "a \xD0\x91\xE2\x82\xAC";
+    CHECK(uToUtf8(uFromUtf8(text)) == text);
+    CHECK(uFromUtf8("\xC3\xA9") == uFromLatin1("\xE9", 1));
+    CHECK(uToUtf8(uFromLatin1("\xE9", 1)) == "\xC3\xA9");
+    CHECK(uToUtf8(UString()).empty());
+}
+
 TEST_CASE("UStrings are ordered by their characters, a beginning before the whole")
 {
     CHECK(UString("a") < UString("b"));
