@@ -351,7 +351,8 @@ MESSAGE_FORMAT = re.compile(r'^\s*(\w+) = \d+ \* MESSAGES_PER_FORMAT,', re.M)
 MESSAGE_LETTERS = re.compile(r'\{ MessageFormats::(\w+), "(\w+)" \}')
 MESSAGE_NAMES = re.compile(r'^namespace (\w+Messages) \{(.*?)^\}', re.M | re.S)
 MESSAGE_NUMBER = re.compile(r'^\s*(\w+) = MessageFormats::(\w+) \+ (\d+),', re.M)
-MESSAGE_USE = re.compile(r'\b(\w+Messages::\w+)')
+# A place that compares a number or decides by it adds no message
+MESSAGE_USE = re.compile(r'(?<![=!]= )(?<!\bcase )\b(\w+Messages::\w+)')
 MESSAGE_LISTED = re.compile(r'^\| ([A-Z0-9]+-\d{3}) \| \w+ \| (Not used any more: )?', re.M)
 
 

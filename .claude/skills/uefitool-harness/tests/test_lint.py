@@ -375,6 +375,14 @@ class MessageNumbers(Repo):
                          ['VOL-001 VolumeMessages::Unaligned is used in 2 places of the code, not in one',
                           'VOL-002 VolumeMessages::TooBig is used in 0 places of the code, not in one'])
 
+    def test_a_place_that_only_compares_a_number_adds_no_message(self):
+        compared = ('if (number == VolumeMessages::Unaligned || number != VolumeMessages::TooBig)\n'
+                    'case VolumeMessages::TooBig:\n')
+        self.assertEqual(self.faults(code=self.CODE + compared), [])
+        self.assertEqual(self.faults(code=compared),
+                         ['VOL-001 VolumeMessages::Unaligned is used in 0 places of the code, not in one',
+                          'VOL-002 VolumeMessages::TooBig is used in 0 places of the code, not in one'])
+
     def test_a_number_missing_in_the_list_listed_twice_or_unknown_is_found(self):
         self.assertEqual(self.faults(list='| VOL-001 | error | A |\n' * 2 + '| VOL-009 | error | B |\n'),
                          ['VOL-001 VolumeMessages::Unaligned is listed 2 times in the .md files, not once',
