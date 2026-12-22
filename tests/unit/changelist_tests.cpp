@@ -35,7 +35,9 @@ struct ReadList {
     std::vector<ListRemark> notes;
     explicit ReadList(const std::string & text)
     {
-        CHECK(readChangeList(toBytes(text), list, problems, notes) == problems.empty());
+        // On its own, as compilers can look at the problems first when both are in one line
+        const bool isRead = readChangeList(toBytes(text), list, problems, notes);
+        CHECK(isRead == problems.empty());
     }
     // The numbers of the lines with something wrong or skipped
     static std::string linesOf(const std::vector<ListRemark> & remarks)
