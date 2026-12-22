@@ -57,20 +57,23 @@ class NewBytes(unittest.TestCase):
         self.assertEqual(grown[21:28], b'\0\0\0' + b'\x14\0\0\x19')
         self.assertEqual(len(grown), 24 + 4 + 0x10)
 
-    def test_the_moves_of_a_build_log_are_read(self):
-        log = ('[0.1.5] Replaced\n[0.1.7] Moved from 24FE8h to 27FE8h, as [0.1.5] changed\n'
-               '[0.1.7.2] Linked for an address 3000h further up\n'
-               '[0.1.9] Moved from 29FE8h to 2CFE8h, as [0.1.5] changed\n')
-        self.assertEqual(boottest.moves_in(log), [('0.1.7', 0x24FE8, 0x27FE8), ('0.1.9', 0x29FE8, 0x2CFE8)])
-        self.assertEqual(boottest.moves_in('[0.1] Fits\n'), [])
+    def test_a_module_says_it_has_no_relocations_and_nothing_else_changes(self):
+        module = bootcode.pei_module(bootcode.X64)
+        flags = 0x18 + 4 + 0x40 + 22  # Behind the headers of the file, the section and the image
+        locked = boottest.without_relocations(module)
+        self.assertEqual(locked[flags], module[flags] | bootcode.HAS_NO_RELOCATIONS)
+        self.assertEqual(locked[:flags] + locked[flags + 1:], module[:flags] + module[flags + 1:])
+        self.assertEqual(boottest.without_relocations(locked), locked)
 
-    def test_moved_files_without_linking_have_their_old_bytes_at_their_new_places(self):
-        items = [dict(path='0.1', base=2, header=1, body=2, tail=0),
-                 dict(path='0.2', base=6, header=1, body=1, tail=0)]
-        old = b'..ABC.DE....'
-        built = b'..XYZ...FG..'
-        control = boottest.unlinked(built, old, items, [('0.2', 6, 8)])
-        self.assertEqual(control, b'..XYZ...DE..')
+    def test_a_file_without_an_image_cannot_say_so(self):
+        for file in (b'', b'no image in here', b'MZ' + b'\0' * 100):
+            with self.assertRaises(ValueError):
+                boottest.without_relocations(file)
+
+    def test_a_volume_gets_other_files_at_their_places(self):
+        volume = b'..XYZ...FG..'
+        self.assertEqual(boottest.with_files(volume, {2: b'ABC', 8: b'DE'}), b'..ABC...DE..')
+        self.assertEqual(boottest.with_files(volume, {}), volume)
 
 
 class BootCode(unittest.TestCase):
@@ -94,6 +97,37 @@ class BootCode(unittest.TestCase):
             self.assertEqual(file[0x10:0x12], b'\x12\x34')
             self.assertEqual(file[0x14:0x17], b'\0\0\0')
             self.assertEqual(file[0x18 + 3], bootcode.PE32_SECTION)
+
+
+class Modules(unittest.TestCase):
+    """Of firmware with a volume of three modules, the last two of which moved"""
+    def firmware(self, places, name='PlatformPei', base=None):
+        items = [dict(path='0.1', type='Volume', subtype='FFSv2', name='volume', base=base, offset=0)]
+        for n, place in enumerate(places):
+            items.append(dict(path='0.1.%d' % n, type='File', subtype='PEI module', name='guid | ' + name,
+                              base=None, offset=place))
+        firmware = boottest.Firmware.__new__(boottest.Firmware)
+        firmware.items = items
+        return firmware
+
+    def test_those_with_another_offset_moved(self):
+        old, new = self.firmware((0x48, 0x100, 0x200)), self.firmware((0x48, 0x180, 0x280))
+        self.assertEqual([m['path'] for m in boottest.moved_modules(old, new)], ['0.1.1', '0.1.2'])
+        self.assertEqual(boottest.moved_modules(old, old), [])
+
+    def test_only_the_modules_of_the_first_volume_count(self):
+        firmware = self.firmware((0x48, 0x100))
+        firmware.items.append(dict(path='0.2.0', type='File', subtype='PEI module', name='other', base=None,
+                                   offset=0x48))
+        volume, modules = boottest.pei_volume(firmware)
+        self.assertEqual((volume['path'], [m['path'] for m in modules]), ('0.1', ['0.1.0', '0.1.1']))
+
+    def test_firmware_that_runs_modules_from_memory_must_not_link_the_one_it_needs(self):
+        packed, in_flash = self.firmware((0x48,)), self.firmware((0x48,), base=0x1000)
+        other = self.firmware((0x48,), name='DxeIpl')
+        for firmware, expected in ((packed, True), (in_flash, False), (other, False)):
+            volume, modules = boottest.pei_volume(firmware)
+            self.assertEqual(boottest.has_to_be_linked_before(volume, modules[0]), expected)
 
 
 class Boots(unittest.TestCase):

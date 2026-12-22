@@ -6,10 +6,15 @@ builder put it in, so the checksum is right for the firmware as well, and not on
 Other images get items of other sizes: a larger shell, a new driver and a new PEI module that write a line to the
 console, a driver less, and a PEI module so much larger that the ones behind it move and have to be linked for
 their new places. The same moved modules with their old bytes must not boot.
+
+Firmware that unpacks its PEI modules to memory links them itself when it loads them, which would hide what the
+builder did. Modules that have to show it say that they have no relocations, so the firmware takes them as they
+are.
 """
 import os
 import re
 import shutil
+import struct
 import subprocess
 import tempfile
 import time
@@ -30,8 +35,10 @@ SHELL_GROWTH, MODULE_GROWTH = 0x1000, 0x3000
 # Drivers that the shell can do without
 NOT_NEEDED = ('RamDiskDxe', 'VirtioScsiDxe', 'UdfDxe')
 FFS_ATTRIBUTES, FFS_FIXED = 0x13, 0x04  # The firmware finds a file with that mark at its place
-FFS_HEADER_SIZE, RAW_SECTION = 0x18, 0x19
-MOVE = re.compile(r'^\[([0-9.]+)\] Moved from ([0-9A-F]+)h to ([0-9A-F]+)h', re.M)
+RAW_SECTION = 0x19
+PE_OFFSET, CHARACTERISTICS_OFFSET = 0x3C, 22  # In the DOS header, and in the PE header it leads to
+# The module that sets up the memory, without which no firmware gets to its shell
+NEEDED_MODULE = 'PlatformPei'
 
 ARM = dict(
     program='qemu-system-aarch64', code='edk2-aarch64-code.fd', variables='edk2-arm-vars.fd',
@@ -128,42 +135,79 @@ def grown(file, growth):
     return file + b'\0' * (-len(file) % 4) + section
 
 
-def moves_in(log):
-    """(path, old offset, new offset) of each item that a build moved"""
-    return [(path, int(old, 16), int(new, 16)) for path, old, new in MOVE.findall(log)]
+def without_relocations(file):
+    """A file whose PE32 image says that it has no relocations, so firmware can only run it where it is linked"""
+    data = bytearray(file)
+    start = data.find(b'MZ')
+    if start == -1 or len(data) < start + PE_OFFSET + 4:
+        raise ValueError('the file has no PE32 image')
+    header = start + struct.unpack_from('<I', data, start + PE_OFFSET)[0]
+    if data[header:header + 4] != b'PE\0\0':
+        raise ValueError('the file has no PE32 image')
+    data[header + CHARACTERISTICS_OFFSET] |= bootcode.HAS_NO_RELOCATIONS
+    return bytes(data)
 
 
-def unlinked(built, old, items, moves):
-    """The image a build made, with the old bytes of each moved item at its new place"""
-    image = bytearray(built)
-    for path, start, end in moves:
-        item = next(i for i in items if i['path'] == path)
-        size = snapread.size(item)
-        image[item['base'] + end - start:item['base'] + end - start + size] = old[item['base']:item['base'] + size]
-    return bytes(image)
+def with_files(volume, files):
+    """The bytes of a volume with other files of the same sizes, {offset: bytes}"""
+    data = bytearray(volume)
+    for offset, file in files.items():
+        data[offset:offset + len(file)] = file
+    return bytes(data)
 
 
-class Images:
+def pei_volume(firmware):
+    """(the first volume with PEI modules, these modules)"""
+    modules = [i for i in firmware.items if (i['type'], i['subtype']) == ('File', 'PEI module')]
+    path = modules[0]['path'].rsplit('.', 1)[0]
+    return firmware.at(path), [m for m in modules if m['path'].rsplit('.', 1)[0] == path]
+
+
+def moved_modules(old, new):
+    """The PEI modules that have another offset in the new firmware, as they were in the old one"""
+    return [m for m in pei_volume(old)[1] if new.at(m['path'])['offset'] != m['offset']]
+
+
+def has_to_be_linked_before(volume, module):
+    """Whether a module would show nothing about the builder, as firmware could link it itself in memory, and the
+    firmware can't do without it"""
+    return volume['base'] is None and module['name'].endswith(NEEDED_MODULE)
+
+
+class Firmware:
+    """An image, and what the parser finds in it"""
+    def __init__(self, tool, path, work):
+        self.path = path
+        with open(path, 'rb') as f:
+            self.image = f.read()
+        folder = tempfile.mkdtemp(dir=work)
+        snapshot, data = os.path.join(folder, 'tree.snap'), os.path.join(folder, 'unpacked')
+        os.mkdir(data)
+        subprocess.run([tool, '--unpacked', data, '-o', snapshot, path], check=True)
+        self.items = snapread.parse(snapread.read(snapshot))
+        self.unpacked = {}
+        for name in os.listdir(data):
+            with open(os.path.join(data, name), 'rb') as f:
+                self.unpacked[os.path.splitext(name)[0]] = f.read()
+
+    def at(self, path):
+        return next(i for i in self.items if i['path'] == path)
+
+    def body(self, item):
+        return snapread.item_bytes(self.items, item, self.image, self.unpacked.get)
+
+    def whole(self, item):
+        return snapread.item_bytes(self.items, item, self.image, self.unpacked.get, 'whole')
+
+
+class Images(Firmware):
     """The firmware of one machine, and the images made of it"""
     def __init__(self, tool, machine, work):
         self.tool, self.machine, self.work = tool, machine, work
         self.folder = firmware_folder(machine['program'], (machine['code'], machine['variables']))
         if not self.folder:
             return
-        self.path = os.path.join(self.folder, machine['code'])
-        with open(self.path, 'rb') as f:
-            self.image = f.read()
-        snapshot, folder = os.path.join(work, 'tree.snap'), os.path.join(work, 'unpacked')
-        os.mkdir(folder)
-        subprocess.run([tool, '--unpacked', folder, '-o', snapshot, self.path], check=True)
-        self.items = snapread.parse(snapread.read(snapshot))
-        self.unpacked = {}
-        for name in os.listdir(folder):
-            with open(os.path.join(folder, name), 'rb') as f:
-                self.unpacked[os.path.splitext(name)[0]] = f.read()
-
-    def body(self, item):
-        return snapread.item_bytes(self.items, item, self.image, self.unpacked.get)
+        super().__init__(tool, os.path.join(self.folder, machine['code']), work)
 
     def replaced(self, name, option, item, content):
         """The path of an image the builder made"""
@@ -182,6 +226,11 @@ class Images:
         r = subprocess.run([self.tool, *options, '-o', path, image or self.path], check=True,
                            stdout=subprocess.PIPE, text=True)
         return path, r.stdout
+
+    def with_other_files(self, name, firmware, volume, files):
+        """The path of a firmware with other files in a volume, which the builder leaves as they are"""
+        content = self.new_bytes(name + '-volume', with_files(firmware.whole(volume), files))
+        return self.built(name, ['--replace-item', volume['path'], content], firmware.path)[0]
 
     def written(self, name, offset, content):
         """The path of an image with other bytes and nothing corrected"""
@@ -236,6 +285,10 @@ def boot_inserted(images, machine, number):
     for name, relocations in (('a new PEI module', True), ('that module without relocations', False)):
         module = images.new_bytes('module', bootcode.pei_module(number, relocations))
         path = images.built('module', ['--insert-behind', last['path'], module])[0]
+        firmware = Firmware(images.tool, path, images.work)
+        new = next(m for m in pei_volume(firmware)[1] if bootcode.MODULE_LINE in firmware.whole(m))
+        locked = {new['offset']: without_relocations(firmware.whole(new))}
+        path = images.with_other_files('locked', firmware, pei_volume(firmware)[0], locked)
         booted, seconds, text = images.boot('module', path)
         # Without relocations the builder can't link it, and it reads other bytes than its line
         shows_line = bootcode.MODULE_LINE in text
@@ -252,27 +305,30 @@ def boot_removed(images, machine):
 
 def boot_moved(images, machine):
     """Whether PEI modules that run in place still run when they moved, as the builder linked them for their new
-    places, and keep the firmware from booting with their old bytes there. The modules are marked fixed, so a
-    build without that mark comes first"""
-    volume = next(i for i in images.items if (i['type'], i['subtype']) == ('File', 'PEI module'))['path']
-    volume = volume.rsplit('.', 1)[0]
-    modules = [i for i in images.items if (i['type'], i['subtype']) == ('File', 'PEI module')
-               and i['path'].rsplit('.', 1)[0] == volume]
+    places, and keep the firmware from booting with their old bytes there. Some are marked fixed, so a build
+    without that mark comes first"""
     options = []
-    for n, module in enumerate(modules):
-        free = without_fixed_mark(images.image[module['base']:module['base'] + snapread.size(module)])
-        options += ['--replace-item', module['path'], images.new_bytes('free%d' % n, free)]
-    free, _ = images.built('free', options)
-    with open(free, 'rb') as f:
-        free_image = f.read()
-    first = modules[0]
-    content = grown(free_image[first['base']:first['base'] + snapread.size(first)], MODULE_GROWTH)
-    moved, log = images.built('moved', ['--replace-item', first['path'], images.new_bytes('moved', content)], free)
-    moves = moves_in(log)
-    booted, seconds, text = images.boot('moved', moved)
-    results = [report('%s, %d modules moved' % (machine, len(moves)), booted and len(moves) > 0, seconds, text)]
-    with open(moved, 'rb') as f:
-        control = images.written('unlinked', 0, unlinked(f.read(), free_image, images.items, moves))
+    for n, module in enumerate(pei_volume(images)[1]):
+        options += ['--replace-item', module['path'],
+                    images.new_bytes('free%d' % n, without_fixed_mark(images.whole(module)))]
+    free = Firmware(images.tool, images.built('free', options)[0], images.work)
+    first = pei_volume(free)[1][0]
+    content = images.new_bytes('grown', grown(free.whole(first), MODULE_GROWTH))
+    moved = Firmware(images.tool, images.built('grown', ['--replace-item', first['path'], content], free.path)[0],
+                     images.work)
+    modules = moved_modules(free, moved)
+    volume = pei_volume(moved)[0]
+    linked, unlinked = {}, {}
+    for module in modules:
+        new = moved.at(module['path'])
+        linked[new['offset']], unlinked[new['offset']] = moved.whole(new), free.whole(module)
+        if has_to_be_linked_before(volume, module):
+            linked[new['offset']] = without_relocations(moved.whole(new))
+            unlinked[new['offset']] = without_relocations(free.whole(module))
+    booted, seconds, text = images.boot('moved', images.with_other_files('moved', moved, volume, linked))
+    name = '%s, %d modules moved' % (machine, len(modules))
+    results = [report(name, booted and len(modules) > 0, seconds, text)]
+    control = images.with_other_files('unlinked', moved, volume, unlinked)
     booted, waited, text = images.boot('unlinked', control, max(seconds * PATIENCE, 10))
     results.append(report(machine + ', those modules without linking', not booted, waited, text))
     return all(results)
@@ -317,6 +373,7 @@ def boot_x64(tool, work):
     results.append(boot_larger(images, 'x86-64'))
     results.append(boot_inserted(images, 'x86-64', bootcode.X64))
     results.append(boot_removed(images, 'x86-64'))
+    results.append(boot_moved(images, 'x86-64'))
     return all(results)
 
 
