@@ -1,0 +1,97 @@
+/* buildoutcome.h
+
+Copyright (c) 2026, Nikolaj Schlej. All rights reserved.
+This program and the accompanying materials
+are licensed and made available under the terms and conditions of the BSD License
+which accompanies this distribution.  The full text of the license may be found at
+http://opensource.org/licenses/bsd-license.php
+
+THE PROGRAM IS DISTRIBUTED UNDER THE BSD LICENSE ON AN "AS IS" BASIS,
+WITHOUT WARRANTIES OR REPRESENTATIONS OF ANY KIND, EITHER EXPRESS OR IMPLIED.
+
+*/
+
+#ifndef BUILDOUTCOME_H
+#define BUILDOUTCOME_H
+
+#include <vector>
+
+#include "basetypes.h"
+#include "buildeffects.h"
+#include "ffsbuilder.h"
+#include "treemodel.h"
+#include "ubytearray.h"
+#include "ustring.h"
+
+// What only whoever changes an image can decide. Each asks one question about all it concerns
+namespace RiskKinds {
+enum : UINT8 {
+    BrokenHash = 1,     // A hash or signature that is right breaks
+    UnverifiedHash = 2, // One that can't be verified covers a change
+    Recovery = 3,       // Something firmware needs to start or to recover changes
+    MovedTarget = 4,    // An address leads to something else
+    OwnFile = 5         // The parser warns about new data
+};
+}
+
+// The name of a risk that a user can allow it by
+UString riskName(const UINT8 risk);
+
+// Why a changed image can't be saved
+namespace RefusalKinds {
+enum : UINT8 {
+    Build = 1,      // It can't be built
+    NotParsed = 2,  // The parser can't read it
+    OtherTree = 3,  // It has items that no change explains, or lacks some
+    NewMessage = 4, // The parser warns about something that it didn't before
+    NotLinked = 5,  // New code can't run at its place
+    Container = 6,  // The image only holds a flash image, which has to be changed itself
+    PfrCapsule = 7  // The change lies in an update capsule that is signed as a whole
+};
+}
+
+// An item of the image as it was before the changes, and what is said about it
+struct OutcomeLine {
+    UModelIndex index;
+    UString text;
+};
+
+struct BuildRefusal {
+    UINT8 kind;
+    UINT8 error; // One of ReplaceErrors for a build that failed
+    OutcomeLine tried;
+    OutcomeLine inTheWay;
+    UString waysOut; // Empty if there are none
+};
+
+struct BuildQuestion {
+    UINT8 risk;
+    UString text;
+    std::vector<OutcomeLine> items;
+};
+
+// What a list of changes leads to
+struct BuildOutcome {
+    UByteArray image; // Empty if it can't be built
+    bool isChanged;   // Whether it is another image than before
+    std::vector<BuildRefusal> refusals;
+    std::vector<BuildQuestion> questions; // One for a risk at most, in their order
+    std::vector<OutcomeLine> notes;
+    std::vector<BuildLogEntry> log;
+
+    BuildOutcome() : isChanged(false) { }
+    bool canBeSaved() const { return refusals.empty() && isChanged; }
+};
+
+// What stands against changes before any build
+std::vector<BuildRefusal> refusalsBefore(const TreeModel & model, const ItemChanges & changes);
+
+// What stands against changes whose build failed
+BuildRefusal refusalOf(const TreeModel & model, const ItemChanges & changes, const ReplaceResult & result,
+                       const std::vector<BuildLogEntry> & log);
+
+// Sorts all that a build did into refusals, questions and notes. Nothing in the outcome needs the new tree
+BuildOutcome judgeBuild(const ParsedImage & before, const ParsedImage & after, const ItemChanges & changes,
+                        const std::vector<BuildLogEntry> & log);
+
+#endif // BUILDOUTCOME_H

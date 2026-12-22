@@ -16,6 +16,7 @@
 #include <vector>
 
 #include "image_helpers.h"
+#include "parsed_image.h"
 #include "unit_tests.h"
 #include "../../common/buildeffects.h"
 #include "../../common/ffsparser.h"
@@ -27,47 +28,6 @@
 #include "../../common/utility.h"
 
 namespace {
-
-// An image of 40h bytes with a padding of 10h bytes at 20h, whose records the cases set
-struct PlainImage {
-    PlainImage()
-        : bytes(toBytes(std::string(0x40, '.'))),
-          root(model.addItem(0, Types::Image, Subtypes::UefiImage, UString("image"), UString(), UString(),
-                             UByteArray(), bytes, UByteArray())),
-          item(model.addItem(0x20, Types::Padding, 0, UString("padding"), UString(), UString(), UByteArray(),
-                             bytes.mid(0x20, 0x10), UByteArray(), root))
-    { }
-    // What changes at an offset do, with the same tree and messages after it
-    std::vector<BuildEffect> changedAt(const std::vector<UINT32> & offsets) const
-    {
-        UByteArray changed = bytes;
-        for (size_t i = 0; i < offsets.size(); i++)
-            changed[(int)offsets[i]] = 'X';
-        const ParsedImage before = { bytes, model, messages };
-        const ParsedImage after = { changed, model, messages };
-        return effectsOf(before, after);
-    }
-    std::vector<BuildEffect> changedAt(const UINT32 offset) const
-    {
-        return changedAt(std::vector<UINT32>(1, offset));
-    }
-    void addHash(const UINT8 result, const UINT32 offset, const UINT32 size, const UINT32 group = 1,
-                 const UINT8 mechanism = IntegrityMechanisms::DellRanges)
-    {
-        INTEGRITY_RECORD integrityRecord = { };
-        integrityRecord.offset = offset;
-        integrityRecord.size = size;
-        integrityRecord.group = group;
-        integrityRecord.mechanism = mechanism;
-        integrityRecord.result = result;
-        REQUIRE(model.addRecord(item, integrityRecord));
-    }
-    TreeModel model;
-    UByteArray bytes;
-    UModelIndex root;
-    UModelIndex item;
-    std::vector<Message> messages;
-};
 
 // An image and what the parser makes of it
 struct ParsedBytes {
@@ -598,30 +558,6 @@ TEST_CASE("All items that differ in one parent are one effect, on the first one 
         const UModelIndex expected = cases[i].row < 0 ? root : oldModel.index(cases[i].row, 0, root);
         CHECK(found[0].index == expected);
     }
-}
-
-// Items of 8 bytes at the given places, with an address at the start of the image that leads to 60h
-static void addReferencedItems(TreeModel & model, const UINT32 firstSize, const UINT8 secondType,
-                               const char* secondName = "second")
-{
-    static const UINT32 IMAGE_SIZE = 0x100;
-    static const UINT64 ADDRESS_DIFF = 0x100000000ULL - IMAGE_SIZE;
-    const UByteArray bytes = toBytes(std::string(IMAGE_SIZE, '.'));
-    const UModelIndex root = model.addItem(0, Types::Image, Subtypes::UefiImage, UString("image"), UString(),
-                                           UString(), UByteArray(), bytes, UByteArray());
-    const ADDRESS_MAPPING_RECORD mappingRecord = { ADDRESS_DIFF };
-    REQUIRE(model.addRecord(root, mappingRecord));
-    const UModelIndex table = model.addItem(0, Types::Padding, 0, UString("table"), UString(), UString(),
-                                            UByteArray(), bytes.left(0x40), UByteArray(), root);
-    REFERENCE_RECORD referenceRecord = { };
-    referenceRecord.value = ADDRESS_DIFF + 0x60;
-    referenceRecord.width = sizeof(UINT64);
-    referenceRecord.encoding = ReferenceEncodings::PhysicalAddress;
-    REQUIRE(model.addRecord(table, referenceRecord));
-    model.addItem(0x40, Types::Padding, 0, UString("first"), UString(), UString(), UByteArray(),
-                  bytes.left((int)firstSize), UByteArray(), root);
-    model.addItem(0x40 + firstSize, secondType, 0, UString(secondName), UString(), UString(), UByteArray(),
-                  bytes.left((int)(0xC0 - firstSize)), UByteArray(), root);
 }
 
 TEST_CASE("A reference that leads to something else now is an effect of the change")

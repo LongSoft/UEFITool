@@ -139,3 +139,27 @@ std::string roomyVolumeWithModules(const UINT32 address)
 {
     return volumeWithModules(0x100, address, true, 0x2000);
 }
+
+void addReferencedItems(TreeModel & model, const UINT32 firstSize, const UINT8 secondType, const char* secondName)
+{
+    static const UINT32 IMAGE_SIZE = 0x100;
+    static const UINT64 ADDRESS_DIFF = 0x100000000ULL - IMAGE_SIZE;
+    static const UINT32 TABLE_SIZE = 0x40;
+    static const UINT32 TARGET = 0x60;
+    const UByteArray bytes = toBytes(std::string(IMAGE_SIZE, '.'));
+    const UModelIndex root = model.addItem(0, Types::Image, Subtypes::UefiImage, UString("image"), UString(),
+                                           UString(), UByteArray(), bytes, UByteArray());
+    const ADDRESS_MAPPING_RECORD mappingRecord = { ADDRESS_DIFF };
+    REQUIRE(model.addRecord(root, mappingRecord));
+    const UModelIndex table = model.addItem(0, Types::Padding, 0, UString("table"), UString(), UString(),
+                                            UByteArray(), bytes.left((int)TABLE_SIZE), UByteArray(), root);
+    REFERENCE_RECORD referenceRecord = { };
+    referenceRecord.value = ADDRESS_DIFF + TARGET;
+    referenceRecord.width = sizeof(UINT64);
+    referenceRecord.encoding = ReferenceEncodings::PhysicalAddress;
+    REQUIRE(model.addRecord(table, referenceRecord));
+    model.addItem(TABLE_SIZE, Types::Padding, 0, UString("first"), UString(), UString(), UByteArray(),
+                  bytes.left((int)firstSize), UByteArray(), root);
+    model.addItem(TABLE_SIZE + firstSize, secondType, 0, UString(secondName), UString(), UString(), UByteArray(),
+                  bytes.left((int)(IMAGE_SIZE - TABLE_SIZE - firstSize)), UByteArray(), root);
+}

@@ -1,0 +1,418 @@
+/* buildoutcome_tests.cpp
+
+ Copyright (c) 2026, Nikolaj Schlej. All rights reserved.
+ This program and the accompanying materials
+ are licensed and made available under the terms and conditions of the BSD License
+ which accompanies this distribution.  The full text of the license may be found at
+ http://opensource.org/licenses/bsd-license.php
+
+ THE PROGRAM IS DISTRIBUTED UNDER THE BSD LICENSE ON AN "AS IS" BASIS,
+ WITHOUT WARRANTIES OR REPRESENTATIONS OF ANY KIND, EITHER EXPRESS OR IMPLIED.
+
+ Tests of what is refused, asked and noted about a build.
+ */
+
+#include <string>
+#include <vector>
+
+#include "../../common/buildoutcome.h"
+#include "../../common/ffsbuilder.h"
+#include "../../common/formats/uefi/uefi_file.h"
+#include "../../common/formats/uefi/uefi_section.h"
+#include "../../common/records.h"
+#include "../../common/types.h"
+#include "image_helpers.h"
+#include "parsed_image.h"
+#include "unit_tests.h"
+
+namespace {
+
+TEST_SUITE_BEGIN("build outcome");
+
+static const std::vector<BuildLogEntry> noLog;
+
+// The questions by their risks and numbers of items, and the refusals by their kinds
+static std::string summary(const BuildOutcome & outcome)
+{
+    std::string text;
+    for (size_t i = 0; i < outcome.refusals.size(); i++)
+        text += "refused " + std::to_string((unsigned)outcome.refusals[i].kind) + " ";
+    for (size_t i = 0; i < outcome.questions.size(); i++)
+        text += str(riskName(outcome.questions[i].risk))
+            + " "
+            + std::to_string(outcome.questions[i].items.size())
+            + " ";
+    return text;
+}
+
+// What changes to an image lead to, which has to be possible to build
+static BuildOutcome outcomeOf(const Parsed & before, const ItemChanges & changes)
+{
+    std::string image;
+    std::vector<BuildLogEntry> log;
+    REQUIRE(built(before, changes, image, &log).error == ReplaceErrors::None);
+    const Parsed after(image);
+    return judgeBuild(before.image(), after.image(), changes, log);
+}
+
+// The same for a tree made by hand, with other bytes and messages after it
+static BuildOutcome outcomeOf(const PlainImage & image, const UINT32 changedAt,
+                              const std::vector<Message> & messages = std::vector<Message>())
+{
+    UByteArray changed = image.bytes;
+    changed[(int)changedAt] = 'X';
+    const ParsedImage before = { image.bytes, image.model, image.messages };
+    const ParsedImage after = { changed, image.model, messages };
+    return judgeBuild(before, after, ItemChanges(), noLog);
+}
+
+static bool holds(const UString & text, const std::string & part)
+{
+    return str(text).find(part) != std::string::npos;
+}
+
+TEST_CASE("Each risk has a name that a user can allow it by")
+{
+    CHECK(riskName(RiskKinds::BrokenHash) == UString("broken-hash"));
+    CHECK(riskName(RiskKinds::UnverifiedHash) == UString("unverified-hash"));
+    CHECK(riskName(RiskKinds::Recovery) == UString("recovery"));
+    CHECK(riskName(RiskKinds::MovedTarget) == UString("moved-target"));
+    CHECK(riskName(RiskKinds::OwnFile) == UString("own-file"));
+}
+
+TEST_CASE("A change that nothing stands against can be saved, and one that changes nothing can't")
+{
+    const Parsed before(volumeOf(fileWith('A', 0x20), fileWith('B', 0x20)));
+    const BuildOutcome changed = outcomeOf(before, replacing(before.raw('A'), std::string(0x20, 'Z'), true));
+    CHECK(summary(changed) == "");
+    CHECK(changed.isChanged);
+    CHECK(changed.canBeSaved());
+    CHECK(changed.image.size() == before.bytes.size());
+    CHECK(changed.image != before.bytes);
+    CHECK_FALSE(changed.log.empty());
+
+    const BuildOutcome same = outcomeOf(before, replacing(before.raw('A'), std::string(0x20, 'A'), true));
+    CHECK(summary(same) == "");
+    CHECK_FALSE(same.isChanged);
+    CHECK_FALSE(same.canBeSaved());
+}
+
+TEST_CASE("Items that no change explains are refused, with the first of them and a word on reporting it")
+{
+    const Parsed before(volumeOf(fileWith('A', 0x20), fileWith('B', 0x20)));
+    const Parsed after(volumeOf(fileWith('A', 0x20), ""));
+    const BuildOutcome outcome = judgeBuild(before.image(), after.image(), ItemChanges(), noLog);
+    REQUIRE(summary(outcome) == "refused 3 ");
+    CHECK(outcome.refusals[0].tried.index == before.model.parent(before.file('A')));
+    CHECK(holds(outcome.refusals[0].tried.text, "has 1 items, not 2"));
+    CHECK(holds(outcome.refusals[0].waysOut, "report"));
+    CHECK_FALSE(outcome.canBeSaved());
+}
+
+TEST_CASE("All hashes that break are one question, and so are those that can't be verified")
+{
+    PlainImage image;
+    image.addHash(IntegrityResults::Valid, 0, 0x40, 1);
+    image.addHash(IntegrityResults::NotVerified, 0, 0x40, 2);
+    image.addHash(IntegrityResults::Valid, 0x10, 0x30, 3);
+    image.addHash(IntegrityResults::Valid, 0x20, 0x20, 4);
+    image.addHash(IntegrityResults::Invalid, 0x20, 0x20, 5);
+    RECOVERY_PATH_RECORD pathRecord = { };
+    pathRecord.reason = RecoveryPathReasons::Fit;
+    REQUIRE(image.model.addRecord(image.item, pathRecord));
+    const BuildOutcome outcome = outcomeOf(image, 0x28);
+    REQUIRE(summary(outcome) == "broken-hash 3 unverified-hash 1 recovery 1 ");
+    CHECK(outcome.canBeSaved());
+    for (size_t i = 0; i < outcome.questions.size(); i++) {
+        CHECK_FALSE(outcome.questions[i].text.isEmpty());
+        CHECK(outcome.questions[i].items[0].index == image.item);
+    }
+    CHECK(holds(outcome.questions[0].items[0].text, "Dell"));
+    CHECK(holds(outcome.questions[2].items[0].text, "FIT"));
+}
+
+TEST_CASE("An address that leads to something else is a question")
+{
+    const UByteArray bytes = toBytes(std::string(0x100, '.'));
+    const std::vector<Message> messages;
+    TreeModel oldModel;
+    TreeModel newModel;
+    addReferencedItems(oldModel, 0x20, Types::IntelMicrocode);
+    addReferencedItems(newModel, 0x20, Types::IntelMicrocode, "third");
+    const ParsedImage before = { bytes, oldModel, messages };
+    const ParsedImage after = { bytes, newModel, messages };
+    const BuildOutcome outcome = judgeBuild(before, after, ItemChanges(), noLog);
+    REQUIRE(summary(outcome) == "moved-target 1 ");
+    CHECK(outcome.questions[0].items[0].index == oldModel.index(0, 0, oldModel.index(0, 0)));
+    CHECK(holds(outcome.questions[0].items[0].text, "third"));
+}
+
+TEST_CASE("A change to the copy of the volume with the reset vector is a question like one to the volume itself")
+{
+    const UINT32 size = 0x20;
+    TreeModel model;
+    const UByteArray bytes = toBytes(std::string(4 * size, '.'));
+    const UString name("part");
+    const UString none;
+    const UByteArray empty;
+    const UModelIndex root =
+        model.addItem(0, Types::Image, Subtypes::UefiImage, name, none, none, empty, bytes, empty);
+    UModelIndex volumes[4];
+    for (UINT32 i = 0; i < 4; i++) {
+        volumes[i] = model.addItem(i * size, Types::Volume, Subtypes::Ffs2Volume, name, none, none, empty,
+                                   bytes.left((int)size), empty, root);
+    }
+    RECOVERY_PATH_RECORD pathRecord = { };
+    pathRecord.reason = RecoveryPathReasons::ResetVectorVolume;
+    REQUIRE(model.addRecord(volumes[3], pathRecord));
+    VOLUME_COPY_RECORD copyRecord = { };
+    copyRecord.base = size;
+    REQUIRE(model.addRecord(volumes[3], copyRecord));
+    copyRecord.base = 0;
+    REQUIRE(model.addRecord(volumes[2], copyRecord));
+    const std::vector<Message> messages;
+    const ParsedImage before = { bytes, model, messages };
+    const char* const questions[] = { "", "recovery 1 ", "", "recovery 1 " };
+    for (UINT32 i = 0; i < 4; i++) {
+        CAPTURE(i);
+        UByteArray changed = bytes;
+        changed[(int)(i * size + 3)] = 'X';
+        const ParsedImage after = { changed, model, messages };
+        const BuildOutcome outcome = judgeBuild(before, after, ItemChanges(), noLog);
+        CHECK(summary(outcome) == questions[i]);
+        if (!outcome.questions.empty()) {
+            CHECK(outcome.questions[0].items[0].index == volumes[i]);
+        }
+    }
+}
+
+TEST_CASE("A new message is refused, unless a question names the hash it is about")
+{
+    const struct {
+        UINT32 number;
+        bool isOnRoot;
+        const char* withHash;
+    } cases[] = {
+        { ProtectedRangeMessages::IbbHashInvalid, true, "broken-hash 1 " },
+        { ImageMessages::VolumeNotCovered, true, "broken-hash 1 " },
+        { ImageMessages::UncoveredRoomForFile, true, "broken-hash 1 " },
+        { ImageMessages::OtherVolumesNotCovered, true, "broken-hash 1 " },
+        { ImageMessages::HashesNotSigned, true, "broken-hash 1 " },
+        { MessageFormats::Dell + 1, false, "broken-hash 1 " },
+        { ImageMessages::VolumeTopFileMissing, true, "refused 4 broken-hash 1 " },
+    };
+    for (size_t i = 0; i < sizeof(cases) / sizeof(cases[0]); i++) {
+        CAPTURE(i);
+        PlainImage image;
+        const UModelIndex place = cases[i].isOnRoot ? image.root : image.item;
+        const Message message = { MessageLevels::Warning, cases[i].number, UString("Something is odd"), place };
+        const std::vector<Message> messages(1, message);
+        const BuildOutcome refused = outcomeOf(image, 0x28, messages);
+        REQUIRE(summary(refused) == "refused 4 ");
+        CHECK(refused.refusals[0].tried.index == place);
+        CHECK(holds(refused.refusals[0].tried.text, "Something is odd"));
+        image.addHash(IntegrityResults::Valid, 0, 0x40);
+        CHECK(summary(outcomeOf(image, 0x28, messages)) == cases[i].withHash);
+    }
+}
+
+TEST_CASE("Messages about new data are a question, whatever they say")
+{
+    const std::string a = fileWith('A', 0x20);
+    const std::string b = fileWith('B', 0x20);
+    const Parsed before(volumeOf(a, b, padFile(0x400), fileWith('C', 0x20)));
+    const UModelIndex volume = before.model.parent(before.file('A'));
+    // A second file of a GUID, in front of the first one and behind it
+    CHECK(summary(outcomeOf(before, inserting(before.file('A'), InsertPlaces::Before, b))) == "own-file 1 ");
+    CHECK(summary(outcomeOf(before, inserting(before.file('B'), InsertPlaces::Behind, b))) == "own-file 1 ");
+    const BuildOutcome copy = outcomeOf(before, inserting(volume, InsertPlaces::Into, fileWith('B', 0x30)));
+    REQUIRE(summary(copy) == "own-file 1 ");
+    CHECK(copy.questions[0].items[0].index.isValid());
+    CHECK(copy.canBeSaved());
+
+    // A file with a section that states more than there is
+    std::string section = ffsSection(EFI_SECTION_RAW, std::string(0x20, 'X'));
+    put(section, 0, 0x100, 3);
+    const std::string broken = ffsFile('X', EFI_FV_FILETYPE_FREEFORM, section);
+    const BuildOutcome inserted = outcomeOf(before, inserting(before.file('B'), InsertPlaces::Behind, broken));
+    CHECK(summary(inserted) == "own-file 1 ");
+    CHECK(inserted.questions[0].items[0].index == volume);
+    const BuildOutcome replaced = outcomeOf(before, replacing(before.file('B'), broken, false));
+    CHECK(summary(replaced) == "own-file 1 ");
+    CHECK(replaced.questions[0].items[0].index == before.file('B'));
+    // The same message about a file that nobody changed
+    const Parsed after(
+        volumeOf(a, ffsFile('B', EFI_FV_FILETYPE_FREEFORM, section), padFile(0x400), fileWith('C', 0x20)));
+    CHECK(summary(judgeBuild(before.image(), after.image(), ItemChanges(), noLog)) == "refused 3 refused 4 ");
+}
+
+TEST_CASE("Messages that the image had before are nobody's fault, also when their item moves")
+{
+    std::string wrong = fileWith('B', 0x20);
+    wrong[16] = (char)(wrong[16] + 1);
+    const Parsed before(volumeOf(fileWith('A', 0x20), wrong, padFile(0x400), fileWith('C', 0x20)));
+    REQUIRE(before.messages.size() >= 1);
+    const BuildOutcome outcome = outcomeOf(before, replacing(before.raw('A'), std::string(0x40, 'A'), true));
+    CHECK(summary(outcome) == "");
+    CHECK(outcome.canBeSaved());
+}
+
+TEST_CASE("New code that can't run at its place is refused")
+{
+    const Parsed before(roomyVolumeWithModules(0x820000));
+    const std::string file = ffsFile('X', EFI_FV_FILETYPE_PEIM, teLinkedFor(0x1000, false));
+    const BuildOutcome outcome = outcomeOf(before, inserting(before.file('A'), InsertPlaces::Behind, file));
+    REQUIRE(summary(outcome) == "refused 5 ");
+    CHECK(outcome.refusals[0].tried.index == before.file('A'));
+    CHECK(holds(outcome.refusals[0].tried.text, "can't be linked"));
+    CHECK(holds(outcome.refusals[0].waysOut, "relocations"));
+}
+
+TEST_CASE("What a build did besides the changes is noted, one line for each kind")
+{
+    const Parsed before(volumeOf(fileWith('A', 0x20), fileWith('B', 0x20), fileWith('C', 0x20), padFile(0x400)));
+    const BuildOutcome outcome = outcomeOf(before, replacing(before.raw('A'), std::string(0x40, 'A'), true));
+    REQUIRE(outcome.notes.size() == 1);
+    CHECK(outcome.notes[0].index == before.file('B'));
+    CHECK(str(outcome.notes[0].text) == "2 files moved, the first one from 88h to A8h");
+
+    const Parsed modules(roomyVolumeWithModules(0x820000));
+    const BuildOutcome linked = outcomeOf(modules, replacing(modules.raw('A'), std::string(0x180, 'A'), true));
+    REQUIRE(linked.notes.size() == 2);
+    CHECK(holds(linked.notes[0].text, "3 files moved"));
+    CHECK(holds(linked.notes[1].text, "2 executables"));
+    CHECK(outcomeOf(before, replacing(before.raw('A'), std::string(0x20, 'Z'), true)).notes.empty());
+}
+
+TEST_CASE("Nothing in a PFR update capsule can be changed, and the rest of its image can")
+{
+    TreeModel model;
+    const UByteArray bytes = toBytes(std::string(0x40, '.'));
+    const UString name("part");
+    const UString none;
+    const UByteArray empty;
+    const UModelIndex root =
+        model.addItem(0, Types::Image, Subtypes::UefiImage, name, none, none, empty, bytes, empty);
+    const UINT8 subtypes[] = { Subtypes::UpdateCapsulePfrBlock, Subtypes::PlatformManifestPfrBlock };
+    for (UINT32 i = 0; i < 2; i++) {
+        CAPTURE(i);
+        const UModelIndex block = model.addItem(i * 0x20, Types::PfrBlock, subtypes[i], name, none, none, empty,
+                                                bytes.left(0x20), empty, root);
+        const UModelIndex item =
+            model.addItem(0, Types::Padding, 0, name, none, none, empty, bytes.left(0x20), empty, block);
+        const std::vector<BuildRefusal> found[] = { refusalsBefore(model, replacing(item, "x", true)),
+                                                    refusalsBefore(model, removing(block)),
+                                                    refusalsBefore(model, inserting(item, 1, "x")) };
+        for (size_t k = 0; k < 3; k++) {
+            CAPTURE(k);
+            const size_t expected = i == 0 ? 1 : 0;
+            REQUIRE(found[k].size() == expected);
+            if (i == 0) {
+                CHECK(found[k][0].kind == RefusalKinds::PfrCapsule);
+                CHECK(found[k][0].inTheWay.index == block);
+            }
+        }
+    }
+}
+
+TEST_CASE("An image that only holds a flash image is told by where the reset vector is")
+{
+    const std::string inner = topVolume(std::vector<std::string>(1, fileWith('A', 0x20)));
+    const Parsed flash(inner);
+    CHECK(refusalsBefore(flash.model, removing(flash.file('A'))).empty());
+
+    const std::string file =
+        ffsFile('F', EFI_FV_FILETYPE_FIRMWARE_VOLUME_IMAGE, ffsSection(EFI_SECTION_FIRMWARE_VOLUME_IMAGE, inner));
+    const Parsed holder(ffsVolume(std::vector<std::string>(1, file)));
+    const UModelIndex outer = holder.file('F');
+    const std::vector<BuildRefusal> found = refusalsBefore(holder.model, removing(outer));
+    REQUIRE(found.size() == 1);
+    CHECK(found[0].kind == RefusalKinds::Container);
+    CHECK(found[0].tried.index == outer);
+    CHECK(found[0].inTheWay.index == outer);
+    CHECK(holds(found[0].waysOut, "Open the flash image itself"));
+    CHECK(refusalsBefore(holder.model, ItemChanges()).empty());
+}
+
+TEST_CASE("Every reason for a build to fail says what was tried, and what can be done")
+{
+    const Parsed before(volumeOf(fileWith('A', 0x20), fileWith('B', 0x20)));
+    for (UINT8 error = ReplaceErrors::NoSuchItem; error <= ReplaceErrors::LinkedTwoWays; error++) {
+        CAPTURE((unsigned)error);
+        const ReplaceResult result = { error, before.file('B'), 0, UModelIndex() };
+        const BuildRefusal refusal = refusalOf(before.model, removing(before.file('A')), result, noLog);
+        CHECK(refusal.kind == RefusalKinds::Build);
+        CHECK(refusal.error == error);
+        CHECK(refusal.tried.index == before.file('B'));
+        CHECK_FALSE(refusal.tried.text.isEmpty());
+        CHECK(refusal.waysOut.isEmpty() == (error == ReplaceErrors::NotPackable));
+    }
+}
+
+TEST_CASE("A volume without room names the bytes it lacks, what is in the way and why")
+{
+    const Parsed before(volumeOf(fileWith('A', 0x20), fileWith('B', 0x20, FFS_ATTRIB_FIXED), padFile(0x400)));
+    std::string image;
+    std::vector<BuildLogEntry> log;
+    const ItemChanges larger = replacing(before.raw('A'), std::string(0x1A40, 'A'), true);
+    const ReplaceResult result = built(before, larger, image, &log);
+    REQUIRE(result.error == ReplaceErrors::NoRoom);
+    const BuildRefusal refusal = refusalOf(before.model, larger, result, log);
+    CHECK(refusal.tried.index == before.model.parent(before.file('A')));
+    CHECK(holds(refusal.tried.text, str(usprintf("lacks %Xh bytes", result.missing))));
+    CHECK(refusal.inTheWay.index == before.file('B'));
+    CHECK(holds(refusal.inTheWay.text, str(before.model.name(before.file('B')))));
+    CHECK(holds(refusal.inTheWay.text, "its file attributes say so"));
+    CHECK_FALSE(holds(refusal.waysOut, "Let go"));
+}
+
+TEST_CASE("An item that is kept in place can be let go of")
+{
+    const Parsed before(volumeOf(fileWith('A', 0x20), fileWith('B', 0x20), padFile(0x400)));
+    std::string image;
+    std::vector<BuildLogEntry> log;
+    ItemChanges larger = replacing(before.raw('A'), std::string(0x40, 'A'), true);
+    larger.kept.push_back(before.raw('B'));
+    const ReplaceResult result = built(before, larger, image, &log);
+    REQUIRE(result.error == ReplaceErrors::NoRoom);
+    const BuildRefusal refusal = refusalOf(before.model, larger, result, log);
+    CHECK(holds(refusal.inTheWay.text, "it is to be kept in place"));
+    CHECK(holds(refusal.waysOut, "Let go"));
+}
+
+TEST_CASE("An item that something points at names what does, and the one an overlapping change is lost in")
+{
+    const Parsed before(volumeOf(fileWith('A', 0x20), fileWith('B', 0x20)));
+    const BuildLogEntry entry = { before.file('A'),
+                                  BuildResults::Failed,
+                                  UString("Would move, but has to stay, as something points at it"),
+                                  std::vector<UModelIndex>(),
+                                  ByteRanges(),
+                                  0 };
+    const ReplaceResult moved = { ReplaceErrors::HasToStay, before.file('A'), 0, before.file('B') };
+    const BuildRefusal refusal =
+        refusalOf(before.model, ItemChanges(), moved, std::vector<BuildLogEntry>(1, entry));
+    CHECK(holds(refusal.tried.text, "something points at it"));
+    CHECK(refusal.inTheWay.index == before.file('B'));
+
+    const ItemChanges removal = removing(before.file('A'));
+    const ReplaceResult lost = { ReplaceErrors::Overlapping, before.raw('A'), 0, UModelIndex() };
+    CHECK(refusalOf(before.model, removal, lost, noLog).inTheWay.index == before.file('A'));
+}
+
+TEST_CASE("A microcode update of another size is refused with a word on why")
+{
+    TreeModel model;
+    addReferencedItems(model, 0x20, Types::IntelMicrocode);
+    const UModelIndex update = model.index(2, 0, model.index(0, 0));
+    REQUIRE(model.type(update) == Types::IntelMicrocode);
+    const UINT8 errors[] = { ReplaceErrors::OtherSize, ReplaceErrors::HasToStay };
+    for (size_t i = 0; i < 2; i++) {
+        const ReplaceResult result = { errors[i], update, 0, UModelIndex() };
+        CHECK(holds(refusalOf(model, ItemChanges(), result, noLog).waysOut, "Microcode updates can't move yet"));
+    }
+}
+
+TEST_SUITE_END();
+
+}

@@ -77,6 +77,8 @@ The engine is in `common/`. It builds with Qt types (`QByteArray`, `QString`) or
     the recovery paths that changed, and the messages and items that are new.
   - `treecomparison.*` compares both trees with the changes in hand: every item they don't touch has to be there
     with its bytes, and it tells which new item is which old or inserted one.
+  - `buildoutcome.*` sorts what these find into refusals, questions only the user can decide (`RiskKinds`) and
+    notes, in words for users. A build with a refusal isn't saved, and there is no way around one.
 
 ## Building
 

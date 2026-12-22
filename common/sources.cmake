@@ -222,6 +222,7 @@ SET(COMMON_BUILDER_SOURCES
  compression/tiano_tight.cpp
  builderfields.cpp
  buildeffects.cpp
+ buildoutcome.cpp
  ffsbuilder.cpp
  layout.cpp
  itemplaces.cpp

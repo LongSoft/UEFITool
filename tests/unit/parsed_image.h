@@ -19,6 +19,7 @@
 #include <vector>
 
 #include "../../common/basetypes.h"
+#include "../../common/buildeffects.h"
 #include "../../common/ffsbuilder.h"
 #include "../../common/ffsparser.h"
 #include "../../common/parserinvariants.h"
@@ -43,16 +44,22 @@ UModelIndex fileOf(const TreeModel & model, const UModelIndex & index, const cha
 // An image as the parser finds it, which has to keep the invariants of the tree
 struct Parsed {
     TreeModel model;
-    std::vector<std::string> messages;
-    explicit Parsed(const std::string & image)
+    UByteArray bytes;
+    std::vector<Message> parserMessages;
+    std::vector<std::string> messages; // The same as texts
+    explicit Parsed(const std::string & image) : bytes(toBytes(image))
     {
         FfsParser parser(&model);
-        const UByteArray bytes = toBytes(image);
         REQUIRE(parser.parse(bytes) == U_SUCCESS);
         CHECK(ParserInvariants(&model).verify(bytes).empty());
-        const std::vector<Message> found = parser.getMessages();
-        for (size_t i = 0; i < found.size(); i++)
-            messages.push_back(std::string(messageToUString(&model, found[i]).toLocal8Bit()));
+        parserMessages = parser.getMessages();
+        for (size_t i = 0; i < parserMessages.size(); i++)
+            messages.push_back(std::string(messageToUString(&model, parserMessages[i]).toLocal8Bit()));
+    }
+    ParsedImage image() const
+    {
+        const ParsedImage parsed = { bytes, model, parserMessages };
+        return parsed;
     }
     UModelIndex file(const char letter) const
     {
@@ -88,5 +95,50 @@ std::string volumeWithModules(const size_t size, const UINT32 address, const boo
 
 // The same volume with free space for more modules
 std::string roomyVolumeWithModules(const UINT32 address);
+
+// An image of 40h bytes with a padding of 10h bytes at 20h, whose records the cases set
+struct PlainImage {
+    PlainImage()
+        : bytes(toBytes(std::string(0x40, '.'))),
+          root(model.addItem(0, Types::Image, Subtypes::UefiImage, UString("image"), UString(), UString(),
+                             UByteArray(), bytes, UByteArray())),
+          item(model.addItem(0x20, Types::Padding, 0, UString("padding"), UString(), UString(), UByteArray(),
+                             bytes.mid(0x20, 0x10), UByteArray(), root))
+    { }
+    // What changes at an offset do, with the same tree and messages after it
+    std::vector<BuildEffect> changedAt(const std::vector<UINT32> & offsets) const
+    {
+        UByteArray changed = bytes;
+        for (size_t i = 0; i < offsets.size(); i++)
+            changed[(int)offsets[i]] = 'X';
+        const ParsedImage before = { bytes, model, messages };
+        const ParsedImage after = { changed, model, messages };
+        return effectsOf(before, after);
+    }
+    std::vector<BuildEffect> changedAt(const UINT32 offset) const
+    {
+        return changedAt(std::vector<UINT32>(1, offset));
+    }
+    void addHash(const UINT8 result, const UINT32 offset, const UINT32 size, const UINT32 group = 1,
+                 const UINT8 mechanism = IntegrityMechanisms::DellRanges)
+    {
+        INTEGRITY_RECORD integrityRecord = { };
+        integrityRecord.offset = offset;
+        integrityRecord.size = size;
+        integrityRecord.group = group;
+        integrityRecord.mechanism = mechanism;
+        integrityRecord.result = result;
+        REQUIRE(model.addRecord(item, integrityRecord));
+    }
+    TreeModel model;
+    UByteArray bytes;
+    UModelIndex root;
+    UModelIndex item;
+    std::vector<Message> messages;
+};
+
+// Items of 8 bytes at the given places, with an address at the start of the image that leads to 60h
+void addReferencedItems(TreeModel & model, const UINT32 firstSize, const UINT8 secondType,
+                        const char* secondName = "second");
 
 #endif // PARSED_IMAGE_H

@@ -1,0 +1,516 @@
+/* buildoutcome.cpp
+
+Copyright (c) 2026, Nikolaj Schlej. All rights reserved.
+This program and the accompanying materials
+are licensed and made available under the terms and conditions of the BSD License
+which accompanies this distribution.  The full text of the license may be found at
+http://opensource.org/licenses/bsd-license.php
+
+THE PROGRAM IS DISTRIBUTED UNDER THE BSD LICENSE ON AN "AS IS" BASIS,
+WITHOUT WARRANTIES OR REPRESENTATIONS OF ANY KIND, EITHER EXPRESS OR IMPLIED.
+
+*/
+
+#include "buildoutcome.h"
+
+#include <cstring>
+#include <set>
+
+#include "bytereader.h"
+#include "formats/uefi/uefi_file.h"
+#include "records.h"
+#include "treecomparison.h"
+#include "types.h"
+
+static const char* const REPORT_IT = "Please report this with the log, as it is a fault of the program";
+static const char* const OPEN_FLASH_IMAGE = "Open the flash image itself, and change that";
+
+UString riskName(const UINT8 risk)
+{
+    switch (risk) {
+        case RiskKinds::BrokenHash:     return UString("broken-hash");
+        case RiskKinds::UnverifiedHash: return UString("unverified-hash");
+        case RiskKinds::Recovery:       return UString("recovery");
+        case RiskKinds::MovedTarget:    return UString("moved-target");
+        case RiskKinds::OwnFile:        return UString("own-file");
+    }
+    return UString();
+}
+
+static UString riskText(const UINT8 risk)
+{
+    switch (risk) {
+        case RiskKinds::BrokenHash:
+            return UString("Hashes or signatures that are right won't be any more. Firmware that checks them can "
+                           "refuse to start or to take the image");
+        case RiskKinds::UnverifiedHash:
+            return UString("Hashes or signatures that can't be checked here may break");
+        case RiskKinds::Recovery:
+            return UString("Something changes that the machine needs to start or to recover from a bad image");
+        case RiskKinds::MovedTarget: return UString("Addresses in the image lead to something else than before");
+    }
+    return UString("There are warnings or errors about the new data");
+}
+
+static bool isIn(const TreeModel & model, const UModelIndex & index, const UModelIndex & holder)
+{
+    UModelIndex item = index;
+    while (item.isValid() && item != holder)
+        item = model.parent(item);
+    return item.isValid();
+}
+
+// An item in words. A file goes by the name its section gives it, and a section by its file
+static UString nameOf(const TreeModel & model, const UModelIndex & index)
+{
+    if (!index.isValid())
+        return UString("The item");
+    UString name = model.name(index);
+    if (model.type(index) == Types::File && !model.text(index).isEmpty())
+        name = model.text(index);
+    const UModelIndex file = model.findParentOfType(index, Types::File);
+    if (model.type(index) == Types::Section && file.isValid())
+        name += UString(" of ") + nameOf(model, file);
+    return name;
+}
+
+static OutcomeLine lineOf(const UModelIndex & index, const UString & text)
+{
+    const OutcomeLine line = { index, text };
+    return line;
+}
+
+static BuildRefusal refusalOfKind(const UINT8 kind, const OutcomeLine & tried, const OutcomeLine & inTheWay,
+                                  const UString & waysOut)
+{
+    const BuildRefusal refusal = { kind, ReplaceErrors::None, tried, inTheWay, waysOut };
+    return refusal;
+}
+
+// The items that get other bytes or neighbors. One that is only kept in place isn't changed
+static std::vector<UModelIndex> changedItems(const ItemChanges & changes)
+{
+    std::vector<UModelIndex> items;
+    for (size_t i = 0; i < changes.replacements.size(); i++)
+        items.push_back(changes.replacements[i].index);
+    for (size_t i = 0; i < changes.insertions.size(); i++)
+        items.push_back(changes.insertions[i].index);
+    items.insert(items.end(), changes.removals.begin(), changes.removals.end());
+    return items;
+}
+
+// The volumes that hold the reset vector, in the order of the tree
+static void collectResetVolumes(const TreeModel & model, const UModelIndex & index,
+                                std::vector<UModelIndex> & volumes)
+{
+    const std::vector<ItemRecord> records = model.records(index, RecordKinds::RecoveryPath);
+    for (size_t i = 0; i < records.size(); i++) {
+        RECOVERY_PATH_RECORD pathRecord = { };
+        if (ByteReader(records[i].data).read(0, pathRecord)
+            && pathRecord.reason == RecoveryPathReasons::ResetVectorVolume)
+            volumes.push_back(index);
+    }
+    for (int i = 0; i < model.rowCount(index); i++)
+        collectResetVolumes(model, model.index(i, 0, index), volumes);
+}
+
+std::vector<BuildRefusal> refusalsBefore(const TreeModel & model, const ItemChanges & changes)
+{
+    std::vector<BuildRefusal> refusals;
+    const std::vector<UModelIndex> items = changedItems(changes);
+    for (size_t i = 0; i < items.size(); i++) {
+        UModelIndex block = items[i];
+        while (
+            block.isValid()
+            && (model.type(block) != Types::PfrBlock || model.subtype(block) != Subtypes::UpdateCapsulePfrBlock))
+            block = model.parent(block);
+        if (!block.isValid())
+            continue;
+        refusals.push_back(refusalOfKind(
+            RefusalKinds::PfrCapsule,
+            lineOf(items[i], nameOf(model, items[i]) + UString(" lies in an update capsule")),
+            lineOf(block, UString("The capsule is signed as a whole, and only its vendor can sign it again")),
+            UString(OPEN_FLASH_IMAGE)));
+    }
+    std::vector<UModelIndex> volumes;
+    collectResetVolumes(model, model.index(0, 0), volumes);
+    for (size_t i = 0; i < volumes.size() && !items.empty(); i++) {
+        const UModelIndex file = model.findParentOfType(volumes[i], Types::File);
+        if (!file.isValid())
+            continue;
+        refusals.push_back(refusalOfKind(
+            RefusalKinds::Container,
+            lineOf(items[0], UString("The image isn't what a flash chip holds, but only holds such an image")),
+            lineOf(file, nameOf(model, file) + UString(" holds the flash image")), UString(OPEN_FLASH_IMAGE)));
+        break;
+    }
+    return refusals;
+}
+
+// What the log says about an item with a result, empty if it says nothing
+static UString logTextOf(const std::vector<BuildLogEntry> & log, const UModelIndex & index, const UINT8 result)
+{
+    for (size_t i = 0; i < log.size(); i++) {
+        if (log[i].index == index && log[i].result == result)
+            return log[i].text;
+    }
+    return UString();
+}
+
+// A text of the log that begins with a word, as the rest of a sentence about an item
+static UString sentenceOn(const UString & name, const UString & text, const char* const begin,
+                          const char* const word)
+{
+    if (!text.startsWith(UString(begin)))
+        return name + UString(" ") + UString(word);
+    return name + UString(" ") + UString(word) + text.mid((int)strlen(begin));
+}
+
+// The change that another one gets lost in
+static UModelIndex changeAround(const TreeModel & model, const ItemChanges & changes, const UModelIndex & index)
+{
+    const std::vector<UModelIndex> items = changedItems(changes);
+    for (size_t i = 0; i < items.size(); i++) {
+        if (items[i] != index && isIn(model, index, items[i]))
+            return items[i];
+    }
+    return index;
+}
+
+static bool holdsKeptItem(const TreeModel & model, const ItemChanges & changes, const UModelIndex & index)
+{
+    for (size_t i = 0; i < changes.kept.size(); i++) {
+        if (index.isValid() && isIn(model, changes.kept[i], index))
+            return true;
+    }
+    return false;
+}
+
+static void explainNoRoom(const TreeModel & model, const ItemChanges & changes, const ReplaceResult & result,
+                          const std::vector<BuildLogEntry> & log, BuildRefusal & refusal)
+{
+    refusal.tried.text = nameOf(model, result.index) + usprintf(" lacks %Xh bytes", result.missing);
+    refusal.waysOut = UString("Remove a file from it, or use a smaller one");
+    if (!result.blockedBy.isValid()) {
+        refusal.inTheWay = lineOf(result.index, UString("It can't grow, as something follows it"));
+        return;
+    }
+    const UString stays = logTextOf(log, result.blockedBy, BuildResults::Stays);
+    refusal.inTheWay =
+        lineOf(result.blockedBy, sentenceOn(nameOf(model, result.blockedBy), stays, "Stays", "stays"));
+    if (holdsKeptItem(model, changes, result.blockedBy))
+        refusal.waysOut = UString("Let go of the item that is kept in place, remove a file, or use a smaller one");
+}
+
+static void explainHasToStay(const TreeModel & model, const ItemChanges & changes, const ReplaceResult & result,
+                             const std::vector<BuildLogEntry> & log, BuildRefusal & refusal)
+{
+    const UString failed = logTextOf(log, result.index, BuildResults::Failed);
+    refusal.tried.text = sentenceOn(nameOf(model, result.index), failed, "Would move", "would move");
+    refusal.inTheWay = lineOf(result.index, UString("It has to stay in its place"));
+    if (result.blockedBy.isValid())
+        refusal.inTheWay = lineOf(result.blockedBy, nameOf(model, result.blockedBy) + UString(" points at it"));
+    refusal.waysOut = UString("Use changes that keep the sizes of the items in front of it");
+    if (holdsKeptItem(model, changes, result.index))
+        refusal.waysOut = UString("Let go of the item that is kept in place, or keep the sizes in front of it");
+}
+
+static void explainOtherSize(const TreeModel & model, const ReplaceResult & result, BuildRefusal & refusal)
+{
+    const UModelIndex around = model.parent(result.index);
+    refusal.tried.text = nameOf(model, result.index) + UString(" can't have another size");
+    refusal.inTheWay = lineOf(around, nameOf(model, around) + UString(" can't move what follows it"));
+    refusal.waysOut = usprintf("Use data of the same size, which is %Xh bytes", model.fullSize(result.index));
+}
+
+BuildRefusal refusalOf(const TreeModel & model, const ItemChanges & changes, const ReplaceResult & result,
+                       const std::vector<BuildLogEntry> & log)
+{
+    const UString name = nameOf(model, result.index);
+    const UString failed = logTextOf(log, result.index, BuildResults::Failed);
+    BuildRefusal refusal = refusalOfKind(RefusalKinds::Build, lineOf(result.index, UString()),
+                                         lineOf(result.blockedBy, failed), UString(REPORT_IT));
+    refusal.error = result.error;
+    switch (result.error) {
+        case ReplaceErrors::NoSuchItem:
+            refusal.tried.text = UString("The item of a change isn't in the image");
+            refusal.waysOut = UString("Take the change back");
+            break;
+        case ReplaceErrors::OtherSize: explainOtherSize(model, result, refusal); break;
+        case ReplaceErrors::Overlapping:
+            refusal.tried.text = name + UString(" is changed twice, and one of the changes would be lost");
+            refusal.inTheWay.index = changeAround(model, changes, result.index);
+            refusal.inTheWay.text = nameOf(model, refusal.inTheWay.index) + UString(" is changed as well");
+            refusal.waysOut = UString("Take one of the changes back");
+            break;
+        case ReplaceErrors::NotPackable:
+            refusal.tried.text = UString("The data in ") + name + UString(" can't be packed again");
+            refusal.waysOut = UString();
+            break;
+        case ReplaceErrors::NoRoom: explainNoRoom(model, changes, result, log, refusal); break;
+        case ReplaceErrors::SizeTooLarge:
+            refusal.tried.text = name + UString(" gets too large for the size in its header");
+            refusal.waysOut = UString("Use a smaller one");
+            break;
+        case ReplaceErrors::NotPlaceable:
+            refusal.tried.text = UString("Nothing can be inserted or removed at ") + name;
+            refusal.waysOut = UString("Insert and remove whole files in volumes, and whole sections in files");
+            break;
+        case ReplaceErrors::HasToStay: explainHasToStay(model, changes, result, log, refusal); break;
+        case ReplaceErrors::LinkedTwoWays:
+            refusal.tried.text = UString("New code next to ") + name + UString(" can't be linked for its place");
+            refusal.inTheWay.text = nameOf(model, result.blockedBy)
+                + UString(" is linked in another way than most code of the volume");
+            refusal.waysOut =
+                UString("Replace a module that is linked in the right way instead of inserting a new one");
+            break;
+        default: refusal.tried.text = name + UString(" can't be built from the items in it");
+    }
+    const UINT8 type = model.type(result.index);
+    const bool isMicrocode = type == Types::IntelMicrocode || type == Types::AmdMicrocode;
+    if (isMicrocode && (result.error == ReplaceErrors::OtherSize || result.error == ReplaceErrors::HasToStay))
+        refusal.waysOut = UString("Microcode updates can't move yet, so use one of the same size");
+    return refusal;
+}
+
+namespace {
+
+// Sorts what a build did
+class BuildJudge {
+public:
+    BuildJudge(const ParsedImage & imageBefore, const ParsedImage & imageAfter, const ItemChanges & itemChanges,
+               const std::vector<BuildLogEntry> & buildLog)
+        : before(imageBefore),
+          after(imageAfter),
+          changes(itemChanges),
+          log(buildLog),
+          comparison(imageBefore.model, imageAfter.model, itemChanges),
+          questions(RiskKinds::OwnFile + 1)
+    { }
+    BuildOutcome judge();
+
+private:
+    const ParsedImage & before;
+    const ParsedImage & after;
+    const ItemChanges & changes;
+    const std::vector<BuildLogEntry> & log;
+    TreeComparison comparison;
+    std::vector<std::vector<OutcomeLine>> questions; // By risk
+    std::set<const void*> hashHolders;               // Items with hashes that a question names
+    BuildOutcome outcome;
+
+    void judgeItems();
+    void judgeEffects(const std::vector<BuildEffect> & effects);
+    void judgeCopies();
+    bool isNamedHash(const BuildEffect & effect, const UModelIndex & item) const;
+    bool isNewData(const UModelIndex & index) const;
+    void judgeMessage(const BuildEffect & effect);
+    void judgeLog();
+    void addNote(const UINT8 result);
+};
+
+} // namespace
+
+void BuildJudge::judgeItems()
+{
+    const std::vector<TreeDifference> differences = comparison.find();
+    if (differences.empty())
+        return;
+    const TreeDifference & first = differences[0];
+    UModelIndex index = first.before;
+    if (!index.isValid())
+        index = comparison.itemBefore(first.after);
+    outcome.refusals.push_back(refusalOfKind(
+        RefusalKinds::OtherTree, lineOf(index, nameOf(before.model, index) + UString(" ") + first.text),
+        lineOf(index, UString("No change explains this")), UString(REPORT_IT)));
+}
+
+void BuildJudge::judgeEffects(const std::vector<BuildEffect> & effects)
+{
+    for (size_t i = 0; i < effects.size(); i++) {
+        const BuildEffect & effect = effects[i];
+        const OutcomeLine line = lineOf(effect.index, effect.text);
+        switch (effect.kind) {
+            case BuildEffectKinds::BreaksHash:   questions[RiskKinds::BrokenHash].push_back(line); break;
+            case BuildEffectKinds::MayBreakHash: questions[RiskKinds::UnverifiedHash].push_back(line); break;
+            case BuildEffectKinds::RecoveryPath: questions[RiskKinds::Recovery].push_back(line); break;
+            case BuildEffectKinds::OtherTarget:  questions[RiskKinds::MovedTarget].push_back(line); break;
+        }
+        if (effect.kind == BuildEffectKinds::BreaksHash || effect.kind == BuildEffectKinds::MayBreakHash)
+            hashHolders.insert(effect.index.internalPointer());
+    }
+}
+
+// The machine starts from a copy of the volume with the reset vector when its chipset swaps both
+void BuildJudge::judgeCopies()
+{
+    std::vector<UModelIndex> volumes;
+    collectResetVolumes(before.model, before.model.index(0, 0), volumes);
+    for (size_t i = 0; i < volumes.size(); i++) {
+        const int size = (int)before.model.fullSize(volumes[i]);
+        const std::vector<ItemRecord> copies = before.model.records(volumes[i], RecordKinds::VolumeCopy);
+        for (size_t k = 0; k < copies.size(); k++) {
+            VOLUME_COPY_RECORD copyRecord = { };
+            if (!ByteReader(copies[k].data).read(0, copyRecord)
+                || before.bytes.mid((int)copyRecord.base, size) == after.bytes.mid((int)copyRecord.base, size))
+                continue;
+            UModelIndex copy = before.model.findByBase(copyRecord.base);
+            while (copy.isValid() && before.model.type(copy) != Types::Volume)
+                copy = before.model.parent(copy);
+            questions[RiskKinds::Recovery].push_back(lineOf(
+                copy, usprintf("Copy at %Xh of the volume with the reset vector changed", copyRecord.base)));
+        }
+    }
+}
+
+// Whether a message is about hashes, though it isn't at the item with the hash: those about protected ranges and
+// about what the hashes of the image cover
+static bool isAboutHashes(const UINT32 message)
+{
+    switch (message) {
+        case ImageMessages::VolumeNotCovered:
+        case ImageMessages::UncoveredRoomForFile:
+        case ImageMessages::OtherVolumesNotCovered:
+        case ImageMessages::HashesNotSigned:        return true;
+    }
+    return message / MESSAGES_PER_FORMAT * MESSAGES_PER_FORMAT == MessageFormats::ProtectedRange;
+}
+
+// Whether a message is about a hash that a question names already
+bool BuildJudge::isNamedHash(const BuildEffect & effect, const UModelIndex & item) const
+{
+    if (hashHolders.empty())
+        return false;
+    if (isAboutHashes(effect.message))
+        return true;
+    for (UModelIndex holder = item; before.model.parent(holder).isValid(); holder = before.model.parent(holder)) {
+        if (hashHolders.count(holder.internalPointer()) > 0)
+            return true;
+    }
+    return false;
+}
+
+// Whether an item of the new tree is one that a change put there, or lies in it
+bool BuildJudge::isNewData(const UModelIndex & index) const
+{
+    for (size_t i = 0; i < changes.replacements.size(); i++) {
+        const UModelIndex item = comparison.replaced(i);
+        if (item.isValid() && isIn(after.model, index, item))
+            return true;
+    }
+    for (size_t i = 0; i < changes.insertions.size(); i++) {
+        const UModelIndex item = comparison.inserted(i);
+        if (item.isValid() && isIn(after.model, index, item))
+            return true;
+    }
+    return false;
+}
+
+// The item of a message is one of the new tree, which nobody has once the outcome is there
+void BuildJudge::judgeMessage(const BuildEffect & effect)
+{
+    const UModelIndex item = comparison.itemBefore(effect.index);
+    const OutcomeLine line = lineOf(item, effect.text);
+    if (effect.message == FileMessages::DuplicateGuid || isNewData(effect.index))
+        questions[RiskKinds::OwnFile].push_back(line);
+    else if (!isNamedHash(effect, item))
+        outcome.refusals.push_back(
+            refusalOfKind(RefusalKinds::NewMessage, line,
+                          lineOf(item, UString("The image doesn't have this without the changes")),
+                          UString("Take the change back that it comes from, or use other data")));
+}
+
+// The changes that follow from those in the list are one note for each kind, with the first one of them
+void BuildJudge::addNote(const UINT8 result)
+{
+    UINT32 count = 0;
+    const BuildLogEntry* first = NULL;
+    for (size_t i = 0; i < log.size(); i++) {
+        if (log[i].result != result)
+            continue;
+        if (count == 0)
+            first = &log[i];
+        count++;
+    }
+    if (count == 0)
+        return;
+    const char* one = NULL;
+    const char* many = NULL;
+    const char* begin = ""; // Of the text in the log, which the note says already
+    switch (result) {
+        case BuildResults::Moved:
+            one = "file moved";
+            many = "files moved";
+            begin = "Moved";
+            break;
+        case BuildResults::Grown:
+            one = "volume grew";
+            many = "volumes grew";
+            begin = "Body grown";
+            break;
+        case BuildResults::Packed:
+            one = "section packed again";
+            many = "sections packed again";
+            begin = "Packed again";
+            break;
+        case BuildResults::Linked:
+            one = "executable linked for its new place";
+            many = "executables linked for their new places";
+            break;
+        default:
+            one = "new executable asks for more alignment than its place has";
+            many = "new executables ask for more alignment than their places have";
+    }
+    const char* const words = count == 1 ? one : many;
+    UString text = usprintf("%u %s", count, words);
+    const UString details = first->text.mid((int)strlen(begin));
+    if (count > 1 && !details.isEmpty())
+        text += UString(", the first one");
+    if (begin[0] == '\0')
+        text += UString(": ");
+    outcome.notes.push_back(lineOf(first->index, text + details));
+}
+
+void BuildJudge::judgeLog()
+{
+    for (size_t i = 0; i < log.size(); i++) {
+        if (log[i].result == BuildResults::NotLinked)
+            outcome.refusals.push_back(refusalOfKind(
+                RefusalKinds::NotLinked, lineOf(log[i].index, log[i].text),
+                lineOf(log[i].index,
+                       UString("Nothing in it lists its addresses, and it is linked for another place")),
+                UString("Use a module with relocations, or one that is linked for this place")));
+    }
+    const UINT8 results[] = { BuildResults::Moved, BuildResults::Grown, BuildResults::Packed, BuildResults::Linked,
+                              BuildResults::Unaligned };
+    for (size_t i = 0; i < sizeof(results) / sizeof(results[0]); i++)
+        addNote(results[i]);
+}
+
+BuildOutcome BuildJudge::judge()
+{
+    outcome.image = after.bytes;
+    outcome.isChanged = after.bytes != before.bytes;
+    outcome.log = log;
+    judgeItems();
+    const std::vector<BuildEffect> effects = effectsOf(before, after);
+    judgeEffects(effects);
+    judgeCopies();
+    for (size_t i = 0; i < effects.size(); i++) {
+        if (effects[i].kind == BuildEffectKinds::NewMessage)
+            judgeMessage(effects[i]);
+    }
+    judgeLog();
+    for (UINT8 risk = RiskKinds::BrokenHash; risk <= RiskKinds::OwnFile; risk++) {
+        const BuildQuestion question = { risk, riskText(risk), questions[risk] };
+        if (!question.items.empty())
+            outcome.questions.push_back(question);
+    }
+    return outcome;
+}
+
+BuildOutcome judgeBuild(const ParsedImage & before, const ParsedImage & after, const ItemChanges & changes,
+                        const std::vector<BuildLogEntry> & log)
+{
+    return BuildJudge(before, after, changes, log).judge();
+}
