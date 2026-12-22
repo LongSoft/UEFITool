@@ -315,6 +315,7 @@ private:
     void judgeCopies();
     bool isNamedHash(const BuildEffect & effect, const UModelIndex & item) const;
     void addToHashQuestion(const OutcomeLine & line);
+    std::vector<ItemPair> newItems() const;
     bool isNewData(const UModelIndex & index) const;
     void judgeMessage(const BuildEffect & effect);
     void judgeLog();
@@ -480,17 +481,29 @@ bool BuildJudge::isNamedHash(const BuildEffect & effect, const UModelIndex & ite
     return false;
 }
 
+// The items of the new tree that changes put there. Those that aren't there as items of their own are left out
+std::vector<ItemPair> BuildJudge::newItems() const
+{
+    std::vector<ItemPair> items;
+    for (size_t i = 0; i < changes.replacements.size(); i++) {
+        const ItemPair item = { changes.replacements[i].index, comparison.replaced(i) };
+        if (item.after.isValid())
+            items.push_back(item);
+    }
+    for (size_t i = 0; i < changes.insertions.size(); i++) {
+        const ItemPair item = { UModelIndex(), comparison.inserted(i) };
+        if (item.after.isValid())
+            items.push_back(item);
+    }
+    return items;
+}
+
 // Whether an item of the new tree is one that a change put there, or lies in it
 bool BuildJudge::isNewData(const UModelIndex & index) const
 {
-    for (size_t i = 0; i < changes.replacements.size(); i++) {
-        const UModelIndex item = comparison.replaced(i);
-        if (item.isValid() && isIn(after.model, index, item))
-            return true;
-    }
-    for (size_t i = 0; i < changes.insertions.size(); i++) {
-        const UModelIndex item = comparison.inserted(i);
-        if (item.isValid() && isIn(after.model, index, item))
+    const std::vector<ItemPair> items = newItems();
+    for (size_t i = 0; i < items.size(); i++) {
+        if (isIn(after.model, index, items[i].after))
             return true;
     }
     return false;
@@ -601,7 +614,7 @@ BuildOutcome BuildJudge::judge()
     outcome.isChanged = after.bytes != before.bytes;
     outcome.log = log;
     judgeItems();
-    const std::vector<BuildEffect> effects = effectsOf(before, after);
+    const std::vector<BuildEffect> effects = effectsOf(before, after, newItems());
     judgeEffects(effects);
     judgeCopies();
     for (size_t i = 0; i < effects.size(); i++) {

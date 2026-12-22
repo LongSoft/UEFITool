@@ -49,7 +49,15 @@ struct ParsedImage {
     const std::vector<Message> & messages;
 };
 
-// Compares an image with the one a change made of it
-std::vector<BuildEffect> effectsOf(const ParsedImage & before, const ParsedImage & after);
+// An item that a change put into an image, and the one it takes the place of, invalid for an inserted one
+struct ItemPair {
+    UModelIndex before;
+    UModelIndex after;
+};
+
+// Compares an image with the one a change made of it. A message about an item with new data is only an old one if
+// the item it replaces had it, and the same one about any other item doesn't hide it
+std::vector<BuildEffect> effectsOf(const ParsedImage & before, const ParsedImage & after,
+                                   const std::vector<ItemPair> & newItems = std::vector<ItemPair>());
 
 #endif // BUILDEFFECTS_H

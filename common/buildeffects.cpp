@@ -72,13 +72,16 @@ enum : UINT8 {
 // Compares an image with the one a change made of it
 class EffectFinder {
 public:
-    EffectFinder(const ParsedImage & imageBefore, const ParsedImage & imageAfter);
+    EffectFinder(const ParsedImage & imageBefore, const ParsedImage & imageAfter,
+                 const std::vector<ItemPair> & newItems);
     std::vector<BuildEffect> find();
 
 private:
     const ParsedImage & before;
     const ParsedImage & after;
     ByteRanges changes; // In order
+    std::map<const void*, size_t> oldNumbers; // Of the items with new data, by item, counted from 1
+    std::map<const void*, size_t> newNumbers;
     std::vector<BuildEffect> effects;
 
     void findChanges();
@@ -129,10 +132,17 @@ static bool isSameKind(const TreeModel & oldModel, const UModelIndex & oldItem, 
         && oldModel.subtype(oldItem) == newModel.subtype(newItem);
 }
 
-EffectFinder::EffectFinder(const ParsedImage & imageBefore, const ParsedImage & imageAfter)
+EffectFinder::EffectFinder(const ParsedImage & imageBefore, const ParsedImage & imageAfter,
+                           const std::vector<ItemPair> & newItems)
     : before(imageBefore),
       after(imageAfter)
-{ }
+{
+    for (size_t i = 0; i < newItems.size(); i++) {
+        newNumbers[newItems[i].after.internalPointer()] = i + 1;
+        if (newItems[i].before.isValid())
+            oldNumbers[newItems[i].before.internalPointer()] = i + 1;
+    }
+}
 
 void EffectFinder::addEffect(const UINT8 kind, const UModelIndex & index, const UString & text, const UINT32 group,
                              const UINT32 message)
@@ -411,14 +421,27 @@ bool EffectFinder::hasSameBytes(const UModelIndex & oldItem, const UModelIndex &
         && memcmp(before.bytes.constData() + oldStart, after.bytes.constData() + newStart, (size_t)size) == 0;
 }
 
+// The number of the change that an item, or one around it, has its data from. 0 if it is from none
+static size_t changeNumber(const TreeModel & model, const std::map<const void*, size_t> & numbers,
+                           const UModelIndex & index)
+{
+    for (UModelIndex item = index; item.isValid() && !numbers.empty(); item = model.parent(item)) {
+        const std::map<const void*, size_t>::const_iterator found = numbers.find(item.internalPointer());
+        if (found != numbers.end())
+            return found->second;
+    }
+    return 0;
+}
+
 // Takes the first message from before that is still left and that a message now is, by one way of matching them
 bool EffectFinder::takeMessage(const Message & message, const UINT8 match, const std::vector<size_t> & candidates,
                                std::vector<bool> & isTaken) const
 {
+    const size_t number = changeNumber(after.model, newNumbers, message.index);
     for (size_t i = 0; i < candidates.size(); i++) {
-        if (isTaken[candidates[i]])
-            continue;
         const UModelIndex & oldItem = before.messages[candidates[i]].index;
+        if (isTaken[candidates[i]] || changeNumber(before.model, oldNumbers, oldItem) != number)
+            continue;
         bool isMatch = true;
         if (match == MessageMatches::Unchanged)
             isMatch = isUnchanged(oldItem, message.index);
@@ -583,7 +606,8 @@ std::vector<BuildEffect> EffectFinder::find()
     return effects;
 }
 
-std::vector<BuildEffect> effectsOf(const ParsedImage & before, const ParsedImage & after)
+std::vector<BuildEffect> effectsOf(const ParsedImage & before, const ParsedImage & after,
+                                   const std::vector<ItemPair> & newItems)
 {
-    return EffectFinder(before, after).find();
+    return EffectFinder(before, after, newItems).find();
 }

@@ -301,6 +301,39 @@ TEST_CASE("Messages that the image had before are nobody's fault, also when thei
     CHECK(outcome.canBeSaved());
 }
 
+// A file with a PE32 image, or with what isn't one, and a raw section it is found by
+static std::string fileWithImage(const char letter, const std::string & image)
+{
+    std::string sections = ffsSection(EFI_SECTION_PE32, image);
+    sections.resize(ALIGN4(sections.size()), '\0');
+    sections += ffsSection(EFI_SECTION_RAW, std::string(0x20, letter));
+    return ffsFile((UINT8)letter, EFI_FV_FILETYPE_FREEFORM, sections);
+}
+
+TEST_CASE("A message about new data isn't taken for the same one about another item")
+{
+    const std::string good = peWithSection();
+    const std::string bad(good.size(), 'x');
+    const Parsed before(
+        volumeOf(fileWith('A', 0x20), fileWithImage('B', bad), fileWithImage('C', good), padFile(0x400)));
+    ItemChanges changes = replacing(before.model.index(0, 0, before.file('C')), bad, true);
+    CHECK(summary(outcomeOf(before, changes)) == "own-file 1 ");
+    // The item that had the message is repaired or gone
+    ItemChanges both = changes;
+    const ItemReplacement repaired = { before.model.index(0, 0, before.file('B')), toBytes(good), true };
+    both.replacements.push_back(repaired);
+    const BuildOutcome outcome = outcomeOf(before, both);
+    REQUIRE(summary(outcome) == "own-file 1 ");
+    CHECK(outcome.questions[0].items[0].index == changes.replacements[0].index);
+    changes.removals.push_back(before.file('B'));
+    CHECK(summary(outcomeOf(before, changes)) == "own-file 1 ");
+    // A new file that takes the place of the one with the message
+    const std::string other = fileWithImage('D', bad);
+    CHECK(summary(outcomeOf(before, inserting(before.file('B'), InsertPlaces::Before, other))) == "own-file 1 ");
+    // The one with the message gets the same data once more
+    CHECK(summary(outcomeOf(before, replacing(before.file('B'), fileWithImage('B', bad), false))) == "");
+}
+
 TEST_CASE("New code that can't run at its place is refused")
 {
     const Parsed before(roomyVolumeWithModules(0x820000));
