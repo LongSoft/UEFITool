@@ -553,7 +553,8 @@ void EffectFinder::compareReferences()
                 continue;
             if (oldTarget.offset == newTarget.offset
                 && before.model.type(oldTarget.item) == after.model.type(newTarget.item)
-                && before.model.subtype(oldTarget.item) == after.model.subtype(newTarget.item))
+                && before.model.subtype(oldTarget.item) == after.model.subtype(newTarget.item)
+                && before.model.name(oldTarget.item) == after.model.name(newTarget.item))
                 continue;
             addEffect(BuildEffectKinds::OtherTarget, it->second[i].source,
                       usprintf("Address %llXh led ", (unsigned long long)it->first.first)

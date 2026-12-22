@@ -581,7 +581,8 @@ TEST_CASE("All items that differ in one parent are one effect, on the first one 
 }
 
 // Items of 8 bytes at the given places, with an address at the start of the image that leads to 60h
-static void addReferencedItems(TreeModel & model, const UINT32 firstSize, const UINT8 secondType)
+static void addReferencedItems(TreeModel & model, const UINT32 firstSize, const UINT8 secondType,
+                               const char* secondName = "second")
 {
     static const UINT32 IMAGE_SIZE = 0x100;
     static const UINT64 ADDRESS_DIFF = 0x100000000ULL - IMAGE_SIZE;
@@ -599,7 +600,7 @@ static void addReferencedItems(TreeModel & model, const UINT32 firstSize, const 
     REQUIRE(model.addRecord(table, referenceRecord));
     model.addItem(0x40, Types::Padding, 0, UString("first"), UString(), UString(), UByteArray(),
                   bytes.left((int)firstSize), UByteArray(), root);
-    model.addItem(0x40 + firstSize, secondType, 0, UString("second"), UString(), UString(), UByteArray(),
+    model.addItem(0x40 + firstSize, secondType, 0, UString(secondName), UString(), UString(), UByteArray(),
                   bytes.left((int)(0xC0 - firstSize)), UByteArray(), root);
 }
 
@@ -642,6 +643,15 @@ TEST_CASE("A reference that leads to something else now is an effect of the chan
         CHECK(references[0].text == UString(cases[i].text));
         CHECK(references[0].index == oldModel.index(0, 0, oldModel.index(0, 0)));
     }
+
+    // Another item of the same kind at the same place
+    TreeModel otherModel;
+    addReferencedItems(otherModel, 0x20, Types::IntelMicrocode, "third");
+    const ParsedImage withOther = { bytes, otherModel, messages };
+    const std::vector<BuildEffect> others = effectsOf(before, withOther);
+    REQUIRE(others.size() == 1);
+    CHECK(others[0].kind == BuildEffectKinds::OtherTarget);
+    CHECK(others[0].text == UString("Address FFFFFF60h led to \"second\", and leads to \"third\" now"));
 
     // Free space holds nothing an address could lead to, wherever it starts
     TreeModel freeBefore;
