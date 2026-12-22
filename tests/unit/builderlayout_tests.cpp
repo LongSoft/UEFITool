@@ -1253,6 +1253,29 @@ TEST_CASE("New code is left as it is where nothing runs in place, and reported w
     }
 }
 
+TEST_CASE("New code without relocations is taken where it is linked for its place already")
+{
+    const UINT32 volumeAddress = 0x820000;
+    const Parsed before(roomyVolumeWithModules(volumeAddress));
+    const UModelIndex place = before.file('A');
+    std::string image;
+    const std::string movable = ffsFile('X', EFI_FV_FILETYPE_PEIM, teLinkedFor(0x1000));
+    REQUIRE(built(before, inserting(place, InsertPlaces::Behind, movable), image).error == ReplaceErrors::None);
+    const UINT32 address = addressOf(Parsed(image), 'X', volumeAddress);
+    const UINT32 distances[] = { 0, 0x10 };
+    for (size_t i = 0; i < sizeof(distances) / sizeof(distances[0]); i++) {
+        CAPTURE(i);
+        const std::string file = ffsFile('X', EFI_FV_FILETYPE_PEIM, teLinkedFor(address + distances[i], false));
+        std::vector<BuildLogEntry> log;
+        REQUIRE(built(before, inserting(place, InsertPlaces::Behind, file), image, &log).error
+                == ReplaceErrors::None);
+        const Parsed after(image);
+        CHECK(addressOf(after, 'X', volumeAddress) == address);
+        CHECK(textOf(after.model.full(after.file('X'))) == file);
+        CHECK(countOf(log, BuildResults::NotLinked) == i);
+    }
+}
+
 TEST_CASE("A module that takes the place of another one is linked like that one, whatever most of the others are")
 {
     const UINT32 volumeAddress = 0x820000;

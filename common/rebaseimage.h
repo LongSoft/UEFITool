@@ -28,6 +28,10 @@ bool rebaseImage(UByteArray & image, const UINT32 distance);
 // one states is told by the addresses in it, and which one it has to state by the images it will lie next to
 bool linkImageAt(UByteArray & image, const UINT32 address, const bool statesPlace);
 
+// Whether an image states the base it has to have there, so that it can run without being linked anew. The
+// addresses in it aren't looked at, as nothing lists them where the relocations are gone
+bool isLinkedAt(const UByteArray & image, const UINT32 address, const bool statesPlace);
+
 // The base a PE32 or TE image states in its header, whatever else is known of it. False for other data
 bool imageBaseOf(const UByteArray & image, UINT64 & base);
 

@@ -576,6 +576,9 @@ void FfsBuilder::linkNewCode(const UModelIndex & index, const UModelIndex & hold
             isLinked = rebaseImage(image, moved);
         else
             isLinked = linkImageAt(image, start, link.statesPlace);
+        // Code without relocations can come from somebody who linked it for this very place
+        if (!isLinked && isLinkedAt(image, start, link.statesPlace))
+            continue;
         if (!isLinked) {
             addLogEntry(index, BuildResults::NotLinked,
                         usprintf("Code at %Xh of the new bytes: would run at %Xh, but can't be linked for it",

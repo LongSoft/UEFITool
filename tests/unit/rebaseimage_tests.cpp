@@ -143,6 +143,32 @@ TEST_CASE("The alignment that an image asks for is the one of its sections, and 
     }
 }
 
+TEST_CASE("An image is linked for a place when its header states the base it has to have there")
+{
+    // The same with and without relocations, as the base alone tells it
+    std::string stripped = pe32(relocations());
+    put(stripped, 0x44 + offsetof(EFI_IMAGE_FILE_HEADER, Characteristics), EFI_IMAGE_FILE_RELOCS_STRIPPED, 2);
+    const std::string images[] = { pe32(relocations()), stripped };
+    for (size_t i = 0; i < sizeof(images) / sizeof(images[0]); i++) {
+        CAPTURE(i);
+        CHECK(isLinkedAt(toBytes(images[i]), LINKED_AT, false));
+        CHECK(isLinkedAt(toBytes(images[i]), LINKED_AT, true));
+        CHECK_FALSE(isLinkedAt(toBytes(images[i]), LINKED_AT + 1, false));
+    }
+    // The base of a TE image is the one of the bytes taken off its start, or the one of its first byte
+    std::string te = teImage(relocations());
+    for (size_t i = 0; i < 2; i++) {
+        CAPTURE(i);
+        CHECK(isLinkedAt(toBytes(te), LINKED_AT + (UINT32)TE_SHIFT, false));
+        CHECK_FALSE(isLinkedAt(toBytes(te), LINKED_AT + (UINT32)TE_SHIFT, true));
+        CHECK(isLinkedAt(toBytes(te), LINKED_AT, true));
+        CHECK_FALSE(isLinkedAt(toBytes(te), LINKED_AT, false));
+        put(te, offsetof(EFI_IMAGE_TE_HEADER, DataDirectory), 0, 8);
+    }
+    CHECK_FALSE(isLinkedAt(toBytes("none"), 0, true));
+    CHECK_FALSE(isLinkedAt(UByteArray(), 0, false));
+}
+
 TEST_CASE("An image that runs in place is linked for another address")
 {
     const UINT32 distances[] = { 0x1000, (UINT32)-0x2340, 0 };

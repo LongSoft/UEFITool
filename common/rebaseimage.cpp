@@ -243,6 +243,14 @@ static size_t addressesOutside(const UByteArray & image, const ImageLinks & link
     return count;
 }
 
+// The base that an image has to state so that its first byte can lie at an address
+static UINT64 baseForPlace(const ImageLinks & links, const UINT32 address, const bool statesPlace)
+{
+    if (statesPlace)
+        return address;
+    return address + (UINT64)links.toFile; // 0 for PE32 images, the negative size of the bytes taken off for TE
+}
+
 bool linkImageAt(UByteArray & image, const UINT32 address, const bool statesPlace)
 {
     ImageLinks links = { };
@@ -261,18 +269,16 @@ bool linkImageAt(UByteArray & image, const UINT32 address, const bool statesPlac
     if (!wasPlace)
         place += strippedSize;
     addDistance(image, links, addresses, address - place);
-    UINT64 newBase = address;
-    if (!statesPlace)
-        newBase -= strippedSize;
-    writeAddress(image, base, newBase);
+    writeAddress(image, base, baseForPlace(links, address, statesPlace));
     return true;
 }
 
-bool imageBaseOf(const UByteArray & image, UINT64 & base)
+// Finds the base of an image, with or without relocations. The readers fail for one without them, but only once
+// they found where its base lies
+static bool readBase(const UByteArray & image, ImageLinks & links, UINT64 & base)
 {
-    // The readers fail for an image without relocations, once they found where its base lies
     const ByteReader reader(image);
-    ImageLinks links = { };
+    links = ImageLinks();
     (void)readTeLinks(reader, links);
     if (links.baseWidth == 0) {
         links = ImageLinks();
@@ -282,6 +288,19 @@ bool imageBaseOf(const UByteArray & image, UINT64 & base)
         return false;
     base = readAddress(image, Address(links.baseOffset, links.baseWidth));
     return true;
+}
+
+bool isLinkedAt(const UByteArray & image, const UINT32 address, const bool statesPlace)
+{
+    ImageLinks links = { };
+    UINT64 base = 0;
+    return readBase(image, links, base) && base == baseForPlace(links, address, statesPlace);
+}
+
+bool imageBaseOf(const UByteArray & image, UINT64 & base)
+{
+    ImageLinks links = { };
+    return readBase(image, links, base);
 }
 
 UINT32 imageAlignment(const UByteArray & image)
