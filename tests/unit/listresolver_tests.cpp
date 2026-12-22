@@ -311,7 +311,7 @@ TEST_CASE("The list made of changes leads back to them")
         { ChangeKinds::Replace, files[1], bytes, source },
         { ChangeKinds::ReplaceBody, sections[1], bytes, source },
         { ChangeKinds::InsertBefore, image.file('B'), bytes, source },
-        { ChangeKinds::InsertBehind, sections[0], bytes, source },
+        { ChangeKinds::InsertBehind, image.file('T'), bytes, source },
         { ChangeKinds::InsertInto, image.model.parent(files[0]), bytes, source },
         { ChangeKinds::Remove, files[0], UByteArray(), UString() },
         { ChangeKinds::Keep, image.file('C'), UByteArray(), UString() },

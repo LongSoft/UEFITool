@@ -223,7 +223,68 @@ TEST_CASE("Only files of volumes and sections can come and go, and only whole on
     CHECK(holds(problemOf(session, changeOf(ChangeKinds::InsertBefore, before.file('A'), "short")), "too small"));
     CHECK(holds(problemOf(session, changeOf(0, before.file('A'))), "kind"));
     CHECK(problemOf(session, changeOf(ChangeKinds::InsertBefore, before.file('A'), file)) == "");
-    CHECK(problemOf(session, changeOf(ChangeKinds::InsertInto, before.file('A'), std::string(4, '\x04'))) == "");
+    CHECK(problemOf(session, changeOf(ChangeKinds::InsertInto, before.file('A'), ffsSection(EFI_SECTION_RAW, "")))
+          == "");
+}
+
+TEST_CASE("Data that isn't a whole file or section can't take the place of one, nor come next to one")
+{
+    const Parsed before(volumeOf(fileWith('A', 0x20), fileWith('B', 0x20), padFile(0x400)));
+    const UModelIndex volume = before.model.parent(before.file('A'));
+    const UModelIndex file = before.file('A');
+    const UModelIndex raw = before.raw('A');
+    const std::string code = "MZ" + std::string(0x100, '\x90');
+    const std::string whole = fileWith('C', 0x20);
+    const std::string section = ffsSection(EFI_SECTION_RAW, "data");
+    std::string wrongHeader = whole;
+    wrongHeader[0] = (char)(wrongHeader[0] + 1);
+    const struct {
+        UINT8 kind;
+        UModelIndex index;
+        std::string bytes;
+        const char* problem; // Empty if the change is taken
+    } cases[] = {
+        { ChangeKinds::Replace, file, code, "whole file" },
+        { ChangeKinds::InsertBefore, file, code, "whole file" },
+        { ChangeKinds::InsertBehind, file, code, "whole file" },
+        { ChangeKinds::InsertInto, volume, code, "whole file" },
+        { ChangeKinds::Replace, file, "MZ", "whole file" },
+        { ChangeKinds::Replace, file, whole.substr(0, whole.size() - 1), "whole file" },
+        { ChangeKinds::Replace, file, whole + "x", "whole file" },
+        { ChangeKinds::Replace, file, wrongHeader, "whole file" },
+        { ChangeKinds::Replace, file, section, "whole file" },
+        { ChangeKinds::Replace, file, whole, "" },
+        { ChangeKinds::InsertInto, volume, whole, "" },
+        { ChangeKinds::Replace, raw, code, "whole section" },
+        { ChangeKinds::InsertBehind, raw, code, "whole section" },
+        { ChangeKinds::InsertInto, file, code, "whole section" },
+        { ChangeKinds::Replace, raw, section.substr(0, section.size() - 1), "whole section" },
+        { ChangeKinds::Replace, raw, section, "" },
+        { ChangeKinds::InsertInto, file, section, "" },
+        { ChangeKinds::ReplaceBody, file, code, "sections" },
+        { ChangeKinds::ReplaceBody, file, "", "sections" },
+        { ChangeKinds::ReplaceBody, file, section + code, "sections" },
+        { ChangeKinds::ReplaceBody, file, section + section, "" },
+        { ChangeKinds::ReplaceBody, raw, code, "" },
+    };
+    for (size_t i = 0; i < sizeof(cases) / sizeof(cases[0]); i++) {
+        CAPTURE(i);
+        BuildSession session(&before.model);
+        const std::string problem = problemOf(session, changeOf(cases[i].kind, cases[i].index, cases[i].bytes));
+        CAPTURE(problem);
+        CHECK(problem.empty() == (cases[i].problem[0] == '\0'));
+        CHECK(holds(problem, cases[i].problem));
+    }
+}
+
+TEST_CASE("A file with a wrong header can be replaced by its own bytes")
+{
+    std::string wrong = fileWith('B', 0x20);
+    wrong[16] = (char)(wrong[16] + 1);
+    const Parsed before(volumeOf(fileWith('A', 0x20), wrong));
+    BuildSession session(&before.model);
+    CHECK(problemOf(session, changeOf(ChangeKinds::Replace, before.file('B'), wrong)) == "");
+    CHECK(holds(problemOf(session, changeOf(ChangeKinds::Replace, before.file('A'), wrong)), "whole file"));
 }
 
 TEST_CASE("A change that another one would lose is turned down, and both items are named")
@@ -234,22 +295,24 @@ TEST_CASE("A change that another one would lose is turned down, and both items a
     const std::string fileName = str(before.model.name(file));
     const std::string rawName = str(before.model.name(raw));
     const std::string whole = fileWith('A', 0x40);
+    const std::string section = ffsSection(EFI_SECTION_RAW, "data");
     const struct {
         ImageChange first;
         ImageChange second;
         const char* word; // On what happens to the first item, NULL if both changes can be
     } cases[] = {
-        { changeOf(ChangeKinds::Replace, file, whole), changeOf(ChangeKinds::ReplaceBody, file, "x"), "replaced" },
+        { changeOf(ChangeKinds::Replace, file, whole), changeOf(ChangeKinds::ReplaceBody, file, section),
+          "replaced" },
         { changeOf(ChangeKinds::Replace, file, whole), changeOf(ChangeKinds::Remove, file), "replaced" },
         { changeOf(ChangeKinds::Remove, file), changeOf(ChangeKinds::Replace, file, whole), "removed" },
         { changeOf(ChangeKinds::Remove, file), changeOf(ChangeKinds::Remove, file), "removed" },
         { changeOf(ChangeKinds::Remove, file), changeOf(ChangeKinds::ReplaceBody, raw, "x"), "removed" },
         { changeOf(ChangeKinds::ReplaceBody, raw, "x"), changeOf(ChangeKinds::Remove, file), "replaced" },
-        { changeOf(ChangeKinds::ReplaceBody, file, "x"), changeOf(ChangeKinds::InsertInto, file, "12345678"),
+        { changeOf(ChangeKinds::ReplaceBody, file, section), changeOf(ChangeKinds::InsertInto, file, section),
           "replaced" },
         { changeOf(ChangeKinds::Remove, file), changeOf(ChangeKinds::Keep, raw), "removed" },
         { changeOf(ChangeKinds::Keep, raw), changeOf(ChangeKinds::Remove, file), "kept" },
-        { changeOf(ChangeKinds::InsertBefore, raw, "12345678"), changeOf(ChangeKinds::Remove, file), "inserted" },
+        { changeOf(ChangeKinds::InsertBefore, raw, section), changeOf(ChangeKinds::Remove, file), "inserted" },
         { changeOf(ChangeKinds::InsertBefore, file, whole), changeOf(ChangeKinds::InsertBefore, file, whole),
           NULL },
         { changeOf(ChangeKinds::InsertBefore, file, whole), changeOf(ChangeKinds::Remove, file), NULL },

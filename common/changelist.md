@@ -28,6 +28,8 @@ F7731B4C-58A2-4DF4-8980-5645D39ECE58 10 P:75080FBAE8:EB080FBAE8
 - Words are separated by spaces or tabs. A line that begins with `#`, or is empty, is skipped.
 - The name of the file is the rest of the line, with spaces in it. In quotes, it can also begin or end with one, or
   begin with a word that would mean something else, such as `"all of it.ffs"`.
+- A new file or section has to be a whole one with its header, as it is when it is extracted from an image. Other
+  data, such as an `.efi` file, goes into the body of a section: `replace` item `10 body cpu.efi`.
 - The text is UTF-8, with the line ends of any system.
 - Anything that doesn't fit is a problem of its line, and a list with a problem changes nothing.
 

@@ -15,8 +15,12 @@ WITHOUT WARRANTIES OR REPRESENTATIONS OF ANY KIND, EITHER EXPRESS OR IMPLIED.
 
 #include <cstddef>
 
+#include "builderfields.h"
+#include "bytereader.h"
 #include "ffsparser.h"
 #include "formats/uefi/uefi_file.h"
+#include "formats/uefi/uefi_section.h"
+#include "types.h"
 #include "utility.h"
 
 static UINT8 placeOf(const UINT8 kind)
@@ -131,6 +135,84 @@ static UString faultOf(const TreeModel & model, const ImageChange & change, cons
         + UString(", as only volumes take files, and only files and sections with sections in them take sections");
 }
 
+// Whether data is a file as it comes out of a volume. The builder corrects the size and the checksum of a header,
+// so data without one would become a file that nothing can read
+static bool isWholeFile(const UByteArray & data, const VOLUME_RECORD & volumeRecord)
+{
+    EFI_FFS_FILE_HEADER fileHeader;
+    if (!ByteReader(data).read(0, fileHeader))
+        return false;
+    const UINT32 headerSize =
+        fileHeaderSize(fileHeader.Attributes, volumeRecord.ffsVersion, volumeRecord.revision);
+    const UINT32 size = getFileSize(data, 0, volumeRecord.ffsVersion, volumeRecord.revision);
+    if (headerSize > (UINT32)data.size() || (size != (UINT32)data.size() && !statesTooLittle(data)))
+        return false;
+    // It leaves out the data checksum and the state
+    const UINT8 sum = calculateSum8(reinterpret_cast<const UINT8*>(data.constData()), headerSize);
+    return sum == (UINT8)(fileHeader.IntegrityCheck.Checksum.File + fileHeader.State);
+}
+
+// Whether data is nothing but sections, one after the other
+static bool isSections(const UByteArray & data, const UINT8 ffsVersion)
+{
+    UINT64 offset = 0;
+    while (offset < (UINT64)data.size()) {
+        const UINT32 size = getSectionSize(data, (UINT32)offset, ffsVersion);
+        if (size < sizeof(EFI_COMMON_SECTION_HEADER) || offset + size > (UINT64)data.size())
+            return false;
+        offset = ALIGN4(offset + size);
+    }
+    return !data.isEmpty();
+}
+
+// What is wrong with the new data of a change that the builder takes. An item with the header it had can have a
+// wrong one, as the image has it already
+static UString dataFaultOf(const TreeModel & model, const ImageChange & change)
+{
+    const UModelIndex & index = change.index;
+    UModelIndex holder = model.parent(index);
+    if (change.kind == ChangeKinds::InsertInto)
+        holder = index;
+    UModelIndex volume = holder;
+    if (model.type(volume) != Types::Volume)
+        volume = model.findParentOfType(volume, Types::Volume);
+    VOLUME_RECORD volumeRecord = { };
+    const bool isPart = model.type(index) == Types::File || model.type(index) == Types::Section;
+    const bool hasData = isInsertion(change.kind)
+        || (isPart && (change.kind == ChangeKinds::Replace || change.kind == ChangeKinds::ReplaceBody));
+    if (!hasData || !model.record(volume, volumeRecord))
+        return UString();
+
+    if (change.kind == ChangeKinds::ReplaceBody) {
+        const bool holdsSections = model.type(index) == Types::File
+            && model.rowCount(index) > 0
+            && model.type(model.index(0, 0, index)) == Types::Section;
+        if (!holdsSections || isSections(change.bytes, volumeRecord.ffsVersion))
+            return UString();
+        return nameOf(model, index)
+            + UString(
+                   " holds sections, and the new data isn't any. To give it other code or data, replace the body "
+                   "of the section that holds them");
+    }
+    const bool hasOldHeader = change.kind == ChangeKinds::Replace
+        && (UINT32)change.bytes.size() == model.fullSize(index)
+        && change.bytes.left((int)model.headerSize(index)) == model.header(index);
+    if (hasOldHeader)
+        return UString();
+    if (model.type(holder) == Types::Volume) {
+        if (isWholeFile(change.bytes, volumeRecord))
+            return UString();
+        return UString("The new data isn't a whole file with a valid header. To give a file other code or data, "
+                       "replace the body of the section that holds them");
+    }
+    const bool isSection = isSections(change.bytes, volumeRecord.ffsVersion)
+        && getSectionSize(change.bytes, 0, volumeRecord.ffsVersion) == (UINT32)change.bytes.size();
+    if (isSection)
+        return UString();
+    return UString("The new data isn't a whole section with its header. To give a section other data, replace its "
+                   "body");
+}
+
 // Why a change can't be together with one that is in the list
 static UString conflictOf(const TreeModel & model, const ImageChange & change, const ImageChange & other)
 {
@@ -153,6 +235,9 @@ UString BuildSession::problemWith(const ImageChange & change) const
     const UINT8 fault = builder.check(root, itemChangesOf(together)).error;
     if (fault != ReplaceErrors::None)
         return faultOf(*model, change, fault);
+    const UString dataFault = dataFaultOf(*model, change);
+    if (!dataFault.isEmpty())
+        return dataFault;
     // All at once first, as each check goes through the whole tree
     together = changes();
     together.push_back(change);
