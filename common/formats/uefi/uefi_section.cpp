@@ -1105,11 +1105,12 @@ USTATUS parseUiSectionBody(ParserContext & context, const UModelIndex & index)
 }
 
 // The PEI and DXE apriori files list by GUID the files their dispatcher starts first
-static UString aprioriFileList(ParserContext & context, const UByteArray & body)
+static UString aprioriFileList(ParserContext & context, const UModelIndex & index)
 {
+    const UByteArray body = context.model->body(index);
     if (body.size() % sizeof(EFI_GUID)) {
         context.msgError(SectionMessages::AprioriSizeInvalid,
-                         UString("Apriori file has size that is not a multiple of 16"));
+                         UString("Apriori file has size that is not a multiple of 16"), index);
     }
     std::vector<EFI_GUID> guids;
     if (!ByteReader(body).readArray(0, body.size() / sizeof(EFI_GUID), guids))
@@ -1128,7 +1129,7 @@ static void parseAprioriFile(ParserContext & context, const UModelIndex & index,
                              const char* text)
 {
     context.model->setText(file, UString(text));
-    context.model->addInfo(index, aprioriFileList(context, context.model->body(index)));
+    context.model->addInfo(index, aprioriFileList(context, index));
 }
 
 // The firmware accepts capsules signed with the key in an AMI key file, or with keys it signs. The file holds the

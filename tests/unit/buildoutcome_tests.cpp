@@ -339,6 +339,19 @@ TEST_CASE("A message about new data isn't taken for the same one about another i
     CHECK(summary(outcomeOf(before, replacing(before.file('B'), fileWithImage('B', bad), false))) == "");
 }
 
+TEST_CASE("A new list of the files to start first is the user's own when its size is wrong")
+{
+    const std::string guid(EFI_PEI_APRIORI_FILE_GUID.constData(), sizeof(EFI_GUID));
+    const std::string file = ffsFileWithGuid(guid, EFI_FV_FILETYPE_FREEFORM,
+                                             ffsSection(EFI_SECTION_RAW, std::string(2 * sizeof(EFI_GUID), 'A')));
+    const Parsed before(volumeOf(fileWith('A', 0x20), file));
+    const UModelIndex list =
+        before.model.index(0, 0, before.model.index(1, 0, before.model.parent(before.file('A'))));
+    const BuildOutcome outcome = outcomeOf(before, replacing(list, std::string(sizeof(EFI_GUID) + 1, 'A'), true));
+    REQUIRE(summary(outcome) == "own-file 1 ");
+    CHECK(outcome.questions[0].items[0].index == list);
+}
+
 TEST_CASE("New data that reads as another item is refused with a word on what to use instead")
 {
     const std::string inner = volumeOf(fileWith('C', 0x20), "");
