@@ -294,7 +294,9 @@ bool isLinkedAt(const UByteArray & image, const UINT32 address, const bool state
 {
     ImageLinks links = { };
     UINT64 base = 0;
-    return readBase(image, links, base) && base == baseForPlace(links, address, statesPlace);
+    return readBase(image, links, base)
+        && base == baseForPlace(links, address, statesPlace)
+        && runsInPlace(ByteReader(image), links);
 }
 
 bool imageBaseOf(const UByteArray & image, UINT64 & base)

@@ -165,6 +165,8 @@ TEST_CASE("An image is linked for a place when its header states the base it has
         CHECK_FALSE(isLinkedAt(toBytes(te), LINKED_AT, false));
         put(te, offsetof(EFI_IMAGE_TE_HEADER, DataDirectory), 0, 8);
     }
+    // One whose data lies elsewhere in memory has to be loaded, and can't run where it is
+    CHECK_FALSE(isLinkedAt(toBytes(pe32(relocations(), SECTION_START + 0x20)), LINKED_AT, false));
     CHECK_FALSE(isLinkedAt(toBytes("none"), 0, true));
     CHECK_FALSE(isLinkedAt(UByteArray(), 0, false));
 }
