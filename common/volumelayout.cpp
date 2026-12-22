@@ -77,12 +77,19 @@ static VolumeFacts factsOf(const TreeModel* model, const UModelIndex & volume, c
     return facts;
 }
 
-static bool isEmptyPadFile(const TreeModel* model, ItemPlaces & places, const UModelIndex & index,
+static bool isEmptyPadFile(const TreeModel* model, ItemPlaces & places, const VolumePart & part,
                            const UINT8 emptyByte)
 {
-    return model->type(index) == Types::File
+    const UModelIndex & index = part.index;
+    const bool wasPadFile = model->type(index) == Types::File
         && model->subtype(index) == EFI_FV_FILETYPE_PAD
-        && isUniformByte(model->body(index), emptyByte)
+        && isUniformByte(model->body(index), emptyByte);
+    EFI_FFS_FILE_HEADER header;
+    if (!wasPadFile || !ByteReader(part.bytes).read(0, header) || header.Type != EFI_FV_FILETYPE_PAD)
+        return false;
+    const int headerSize = (int)model->headerSize(index);
+    const int bodySize = (int)part.bytes.size() - headerSize - (int)model->tailSize(index);
+    return isUniformByte(part.bytes.mid(headerSize, std::max(0, bodySize)), emptyByte)
         && places.stayReason(index).reason == StayReasons::None;
 }
 
@@ -199,7 +206,7 @@ VolumeLayout layOutVolume(const TreeModel* model, ItemPlaces & places, const UMo
             isBehindFreeSpace = true;
             continue;
         }
-        if (index.isValid() && isEmptyPadFile(model, places, index, facts.emptyByte)) {
+        if (index.isValid() && isEmptyPadFile(model, places, parts[i], facts.emptyByte)) {
             const UINT32 start = model->offset(index);
             const OldPad pad = { start,
                                  start + model->fullSize(index) + (UINT32)model->alignmentBytes(index).size() };

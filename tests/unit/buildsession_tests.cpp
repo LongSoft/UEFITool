@@ -287,6 +287,23 @@ TEST_CASE("A file with a wrong header can be replaced by its own bytes")
     CHECK(holds(problemOf(session, changeOf(ChangeKinds::Replace, before.file('A'), wrong)), "whole file"));
 }
 
+TEST_CASE("An empty pad file can be replaced by a file, whatever size it has")
+{
+    const Parsed before(volumeOf(fileWith('A', 0x20), padFile(0x400), fileWith('B', 0x20)));
+    const UModelIndex pad = before.model.index(1, 0, before.model.parent(before.file('A')));
+    REQUIRE(before.model.subtype(pad) == EFI_FV_FILETYPE_PAD);
+    const size_t sizes[] = { 0x20, 0x3FC, 0x500 };
+    for (size_t i = 0; i < sizeof(sizes) / sizeof(sizes[0]); i++) {
+        CAPTURE(i);
+        std::vector<ImageChange> changes;
+        changes.push_back(changeOf(ChangeKinds::Replace, pad, fileWith('C', sizes[i])));
+        const BuildOutcome outcome = tryChanges(before.image(), changes);
+        CHECK(outcome.isChanged);
+        CHECK(outcome.canBeSaved());
+        CHECK(Parsed(textOf(outcome.image)).dataSize('C') == sizes[i]);
+    }
+}
+
 TEST_CASE("A change that another one would lose is turned down, and both items are named")
 {
     const Parsed before(volumeOf(fileWith('A', 0x20), fileWith('B', 0x20)));

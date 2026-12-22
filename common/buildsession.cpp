@@ -76,8 +76,8 @@ BuildOutcome tryChanges(const ParsedImage & image, const std::vector<ImageChange
         return outcome;
     }
     outcome.image = bytes;
-    if (bytes == image.bytes) // It has the tree and the messages it had
-        return outcome;
+    if (bytes == image.bytes) // It has the tree and the messages it had, and a change that got lost shows there
+        return judgeBuild(image, image, sorted, outcome.log);
 
     TreeModel model;
     FfsParser parser(&model);
