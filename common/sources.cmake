@@ -223,6 +223,7 @@ SET(COMMON_BUILDER_SOURCES
  builderfields.cpp
  buildeffects.cpp
  buildoutcome.cpp
+ buildsession.cpp
  ffsbuilder.cpp
  layout.cpp
  itemplaces.cpp

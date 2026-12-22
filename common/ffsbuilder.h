@@ -163,6 +163,9 @@ public:
     ReplaceResult build(const UModelIndex & root, const ItemChanges & changes, UByteArray & image);
     ReplaceResult replace(const UModelIndex & root, const std::vector<ItemReplacement> & changes,
                           UByteArray & image);
+    // Whether the changes fit the items they are for and each other. Nothing is built, so what only a build finds,
+    // such as too little room, isn't known
+    ReplaceResult check(const UModelIndex & root, const ItemChanges & changes);
 
     // What isn't as it was, each item after the ones in it, with what the build decided in between. It is there
     // for a build that failed, too

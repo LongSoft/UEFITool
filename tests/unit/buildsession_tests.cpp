@@ -1,0 +1,281 @@
+/* buildsession_tests.cpp
+
+ Copyright (c) 2026, Nikolaj Schlej. All rights reserved.
+ This program and the accompanying materials
+ are licensed and made available under the terms and conditions of the BSD License
+ which accompanies this distribution.  The full text of the license may be found at
+ http://opensource.org/licenses/bsd-license.php
+
+ THE PROGRAM IS DISTRIBUTED UNDER THE BSD LICENSE ON AN "AS IS" BASIS,
+ WITHOUT WARRANTIES OR REPRESENTATIONS OF ANY KIND, EITHER EXPRESS OR IMPLIED.
+
+ Tests of the list of changes to an opened image and of trying it.
+ */
+
+#include <string>
+#include <vector>
+
+#include "../../common/buildsession.h"
+#include "../../common/ffsbuilder.h"
+#include "../../common/ffsparser.h"
+#include "../../common/formats/uefi/uefi_capsule.h"
+#include "../../common/formats/uefi/uefi_file.h"
+#include "../../common/formats/uefi/uefi_section.h"
+#include "../../common/types.h"
+#include "../../common/utility.h"
+#include "image_helpers.h"
+#include "parsed_image.h"
+#include "unit_tests.h"
+
+namespace {
+
+TEST_SUITE_BEGIN("build session");
+
+static ImageChange changeOf(const UINT8 kind, const UModelIndex & index, const std::string & bytes = "")
+{
+    const ImageChange change = { kind, index, toBytes(bytes), UString() };
+    return change;
+}
+
+static bool holds(const std::string & text, const std::string & part)
+{
+    return text.find(part) != std::string::npos;
+}
+
+// What the session says against a change, empty if it takes it
+static std::string problemOf(BuildSession & session, const ImageChange & change)
+{
+    const size_t count = session.list().size();
+    UString problem;
+    const UINT32 number = session.add(change, problem);
+    CHECK((number == 0) == !problem.isEmpty());
+    const size_t added = number == 0 ? 0 : 1;
+    CHECK(session.list().size() == count + added);
+    return str(problem);
+}
+
+TEST_CASE("Trying a replacement gives the image the builder makes of it")
+{
+    const Parsed before(volumeOf(fileWith('A', 0x20), fileWith('B', 0x20), padFile(0x400)));
+    const UByteArray bytes = before.bytes;
+    std::vector<ImageChange> changes;
+    changes.push_back(changeOf(ChangeKinds::ReplaceBody, before.raw('A'), std::string(0x40, 'Z')));
+    const BuildOutcome outcome = tryChanges(before.image(), changes);
+    CHECK(outcome.canBeSaved());
+    CHECK(outcome.questions.empty());
+    std::string expected;
+    REQUIRE(built(before, replacing(before.raw('A'), std::string(0x40, 'Z'), true), expected).error
+            == ReplaceErrors::None);
+    CHECK(textOf(outcome.image) == expected);
+    CHECK(before.bytes == bytes);
+}
+
+TEST_CASE("Every kind of change reaches the builder")
+{
+    const Parsed before(volumeOf(fileWith('A', 0x20), fileWith('B', 0x20), padFile(0x800)));
+    const UModelIndex volume = before.model.parent(before.file('A'));
+    std::vector<ImageChange> changes;
+    changes.push_back(changeOf(ChangeKinds::Replace, before.file('A'), fileWith('A', 0x40)));
+    changes.push_back(changeOf(ChangeKinds::ReplaceBody, before.raw('B'), "BB"));
+    changes.push_back(changeOf(ChangeKinds::InsertBefore, before.file('A'), fileWith('C', 0x20)));
+    changes.push_back(changeOf(ChangeKinds::InsertBehind, before.file('A'), fileWith('D', 0x20)));
+    changes.push_back(changeOf(ChangeKinds::InsertInto, volume, fileWith('E', 0x20)));
+    changes.push_back(changeOf(ChangeKinds::Remove, before.file('B')));
+    changes.push_back(changeOf(ChangeKinds::Keep, before.file('B')));
+    changes.push_back(changeOf(0, before.file('B')));
+    const ItemChanges sorted = itemChangesOf(changes);
+    REQUIRE(sorted.replacements.size() == 2);
+    CHECK_FALSE(sorted.replacements[0].isBody);
+    CHECK(sorted.replacements[1].isBody);
+    CHECK(textOf(sorted.replacements[1].bytes) == "BB");
+    REQUIRE(sorted.insertions.size() == 3);
+    CHECK(sorted.insertions[0].place == InsertPlaces::Before);
+    CHECK(sorted.insertions[1].place == InsertPlaces::Behind);
+    CHECK(sorted.insertions[2].place == InsertPlaces::Into);
+    CHECK(sorted.insertions[2].index == volume);
+    REQUIRE(sorted.removals.size() == 1);
+    CHECK(sorted.removals[0] == before.file('B'));
+    REQUIRE(sorted.kept.size() == 1);
+
+    changes.resize(5);
+    const BuildOutcome outcome = tryChanges(before.image(), changes);
+    CHECK(outcome.canBeSaved());
+    const Parsed after(textOf(outcome.image));
+    CHECK(after.dataSize('B') == 2);
+    CHECK(after.place('C') < after.place('A'));
+    CHECK(after.place('A') < after.place('D'));
+    CHECK(after.place('D') < after.place('B'));
+    CHECK(after.place('B') < after.place('E'));
+}
+
+TEST_CASE("A file that is too large fits once another one is removed, in either order of the list")
+{
+    const Parsed before(volumeOf(fileWith('A', 0x20), fileWith('B', 0x800), fileWith('C', 0x20)));
+    const ImageChange insertion = changeOf(ChangeKinds::InsertBehind, before.file('A'), fileWith('D', 0x700));
+    const ImageChange removal = changeOf(ChangeKinds::Remove, before.file('B'));
+    std::vector<ImageChange> changes(1, insertion);
+    const BuildOutcome alone = tryChanges(before.image(), changes);
+    CHECK_FALSE(alone.canBeSaved());
+    CHECK(alone.image.isEmpty());
+    REQUIRE(alone.refusals.size() == 1);
+    CHECK(alone.refusals[0].kind == RefusalKinds::Build);
+    CHECK(alone.refusals[0].error == ReplaceErrors::NoRoom);
+    CHECK_FALSE(alone.log.empty());
+
+    changes.push_back(removal);
+    const BuildOutcome both = tryChanges(before.image(), changes);
+    CHECK(both.canBeSaved());
+    std::vector<ImageChange> turned(1, removal);
+    turned.push_back(insertion);
+    CHECK(tryChanges(before.image(), turned).image == both.image);
+}
+
+TEST_CASE("Changes that change nothing give the image as it was, with nothing refused or asked")
+{
+    const Parsed before(volumeOf(fileWith('A', 0x20), fileWith('B', 0x20)));
+    std::vector<ImageChange> changes;
+    for (size_t i = 0; i < 2; i++) {
+        CAPTURE(i);
+        const BuildOutcome outcome = tryChanges(before.image(), changes);
+        CHECK(outcome.image == before.bytes);
+        CHECK_FALSE(outcome.isChanged);
+        CHECK_FALSE(outcome.canBeSaved());
+        CHECK(outcome.refusals.empty());
+        CHECK(outcome.questions.empty());
+        CHECK(outcome.notes.empty());
+        changes.push_back(changeOf(ChangeKinds::Replace, before.file('A'), fileWith('A', 0x20)));
+    }
+}
+
+TEST_CASE("A result that the parser can't read is refused with its reason")
+{
+    const Parsed before(volumeOf(fileWith('A', 0x20), fileWith('B', 0x20)));
+    std::string capsule((size_t)before.bytes.size(), '\0');
+    capsule.replace(0, sizeof(EFI_GUID), std::string(EFI_CAPSULE_GUID.constData(), sizeof(EFI_GUID)));
+    std::vector<ImageChange> changes;
+    changes.push_back(changeOf(ChangeKinds::Replace, before.model.index(0, 0), capsule));
+    const BuildOutcome outcome = tryChanges(before.image(), changes);
+    REQUIRE(outcome.refusals.size() == 1);
+    CHECK(outcome.refusals[0].kind == RefusalKinds::NotParsed);
+    TreeModel model;
+    const USTATUS status = FfsParser(&model).parse(toBytes(capsule));
+    REQUIRE(status != U_SUCCESS);
+    CHECK(holds(str(outcome.refusals[0].tried.text), str(errorCodeToUString(status))));
+    CHECK_FALSE(outcome.refusals[0].waysOut.isEmpty());
+    CHECK_FALSE(outcome.canBeSaved());
+}
+
+TEST_CASE("What stands against changes before a build is refused without one")
+{
+    const std::string inner = topVolume(std::vector<std::string>(1, fileWith('A', 0x20)));
+    const std::string file =
+        ffsFile('F', EFI_FV_FILETYPE_FIRMWARE_VOLUME_IMAGE, ffsSection(EFI_SECTION_FIRMWARE_VOLUME_IMAGE, inner));
+    const Parsed before(ffsVolume(std::vector<std::string>(1, file)));
+    const std::vector<ImageChange> changes(1, changeOf(ChangeKinds::Remove, before.file('F')));
+    const BuildOutcome outcome = tryChanges(before.image(), changes);
+    REQUIRE(outcome.refusals.size() == 1);
+    CHECK(outcome.refusals[0].kind == RefusalKinds::Container);
+    CHECK(outcome.image.isEmpty());
+    CHECK(outcome.log.empty());
+}
+
+TEST_CASE("The number of a change stays its own")
+{
+    const Parsed before(volumeOf(fileWith('A', 0x20), fileWith('B', 0x20), fileWith('C', 0x20)));
+    BuildSession session(&before.model);
+    CHECK_FALSE(session.takeBackLast());
+    UString problem;
+    CHECK(session.add(changeOf(ChangeKinds::Remove, before.file('A')), problem) == 1);
+    CHECK(session.add(changeOf(ChangeKinds::Remove, before.file('B')), problem) == 2);
+    CHECK(session.add(changeOf(ChangeKinds::Keep, before.file('C')), problem) == 3);
+    CHECK(session.takeBack(2));
+    CHECK_FALSE(session.takeBack(2));
+    REQUIRE(session.list().size() == 2);
+    CHECK(session.list()[0].number == 1);
+    CHECK(session.list()[1].number == 3);
+    CHECK(session.takeBackLast());
+    CHECK(session.add(changeOf(ChangeKinds::Remove, before.file('B')), problem) == 4);
+    REQUIRE(session.changes().size() == 2);
+    CHECK(session.changes()[0].index == before.file('A'));
+    CHECK(session.changes()[1].index == before.file('B'));
+}
+
+TEST_CASE("An item that isn't built can't be changed")
+{
+    Parsed before(volumeOf(fileWith('A', 0x20), fileWith('B', 0x20)));
+    BuildSession session(&before.model);
+    CHECK(holds(problemOf(session, changeOf(ChangeKinds::Remove, UModelIndex())), "isn't in the image"));
+    before.model.setAction(before.file('A'), Actions::Remove);
+    CHECK(holds(problemOf(session, changeOf(ChangeKinds::Replace, before.raw('A'), "x")), "isn't in the image"));
+    CHECK(problemOf(session, changeOf(ChangeKinds::Remove, before.file('B'))) == "");
+}
+
+TEST_CASE("Only files of volumes and sections can come and go, and only whole ones")
+{
+    const Parsed before(volumeOf(fileWith('A', 0x20), fileWith('B', 0x20)));
+    const UModelIndex volume = before.model.parent(before.file('A'));
+    const std::string file = fileWith('C', 0x20);
+    BuildSession session(&before.model);
+    CHECK(holds(problemOf(session, changeOf(ChangeKinds::Remove, volume)), "can't be removed"));
+    CHECK(holds(problemOf(session, changeOf(ChangeKinds::InsertBefore, volume, file)), "Nothing can be inserted"));
+    CHECK(holds(problemOf(session, changeOf(ChangeKinds::InsertInto, before.raw('A'), file)),
+                "Nothing can be inserted"));
+    CHECK(holds(problemOf(session, changeOf(ChangeKinds::InsertBefore, before.file('A'), "short")), "too small"));
+    CHECK(holds(problemOf(session, changeOf(0, before.file('A'))), "kind"));
+    CHECK(problemOf(session, changeOf(ChangeKinds::InsertBefore, before.file('A'), file)) == "");
+    CHECK(problemOf(session, changeOf(ChangeKinds::InsertInto, before.file('A'), std::string(4, '\x04'))) == "");
+}
+
+TEST_CASE("A change that another one would lose is turned down, and both items are named")
+{
+    const Parsed before(volumeOf(fileWith('A', 0x20), fileWith('B', 0x20)));
+    const UModelIndex file = before.file('A');
+    const UModelIndex raw = before.raw('A');
+    const std::string fileName = str(before.model.name(file));
+    const std::string rawName = str(before.model.name(raw));
+    const std::string whole = fileWith('A', 0x40);
+    const struct {
+        ImageChange first;
+        ImageChange second;
+        const char* word; // On what happens to the first item, NULL if both changes can be
+    } cases[] = {
+        { changeOf(ChangeKinds::Replace, file, whole), changeOf(ChangeKinds::ReplaceBody, file, "x"), "replaced" },
+        { changeOf(ChangeKinds::Replace, file, whole), changeOf(ChangeKinds::Remove, file), "replaced" },
+        { changeOf(ChangeKinds::Remove, file), changeOf(ChangeKinds::Replace, file, whole), "removed" },
+        { changeOf(ChangeKinds::Remove, file), changeOf(ChangeKinds::Remove, file), "removed" },
+        { changeOf(ChangeKinds::Remove, file), changeOf(ChangeKinds::ReplaceBody, raw, "x"), "removed" },
+        { changeOf(ChangeKinds::ReplaceBody, raw, "x"), changeOf(ChangeKinds::Remove, file), "replaced" },
+        { changeOf(ChangeKinds::ReplaceBody, file, "x"), changeOf(ChangeKinds::InsertInto, file, "12345678"),
+          "replaced" },
+        { changeOf(ChangeKinds::Remove, file), changeOf(ChangeKinds::Keep, raw), "removed" },
+        { changeOf(ChangeKinds::Keep, raw), changeOf(ChangeKinds::Remove, file), "kept" },
+        { changeOf(ChangeKinds::InsertBefore, raw, "12345678"), changeOf(ChangeKinds::Remove, file), "inserted" },
+        { changeOf(ChangeKinds::InsertBefore, file, whole), changeOf(ChangeKinds::InsertBefore, file, whole),
+          NULL },
+        { changeOf(ChangeKinds::InsertBefore, file, whole), changeOf(ChangeKinds::Remove, file), NULL },
+        { changeOf(ChangeKinds::Replace, file, whole), changeOf(ChangeKinds::Keep, file), NULL },
+        { changeOf(ChangeKinds::ReplaceBody, raw, "x"), changeOf(ChangeKinds::Remove, before.raw('B')), NULL },
+    };
+    for (size_t i = 0; i < sizeof(cases) / sizeof(cases[0]); i++) {
+        CAPTURE(i);
+        BuildSession session(&before.model);
+        CHECK(problemOf(session, changeOf(ChangeKinds::Keep, before.file('B'))) == "");
+        REQUIRE(problemOf(session, cases[i].first) == "");
+        const std::string problem = problemOf(session, cases[i].second);
+        CAPTURE(problem);
+        if (!cases[i].word) {
+            CHECK(problem == "");
+            continue;
+        }
+        CHECK(holds(problem, cases[i].word));
+        for (size_t k = 0; k < 2; k++) {
+            const UModelIndex index = k == 0 ? cases[i].first.index : cases[i].second.index;
+            const std::string name = index == file ? fileName : rawName;
+            CHECK(holds(problem, name));
+        }
+    }
+}
+
+TEST_SUITE_END();
+
+}

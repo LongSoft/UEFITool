@@ -79,6 +79,8 @@ The engine is in `common/`. It builds with Qt types (`QByteArray`, `QString`) or
     with its bytes, and it tells which new item is which old or inserted one.
   - `buildoutcome.*` sorts what these find into refusals, questions only the user can decide (`RiskKinds`) and
     notes, in words for users. A build with a refusal isn't saved, and there is no way around one.
+  - `buildsession.*` keeps the list of changes to an opened image and turns down those that don't fit it or each
+    other. `tryChanges` builds, parses and judges in one call that changes nothing, so it can run in a thread.
 
 ## Building
 

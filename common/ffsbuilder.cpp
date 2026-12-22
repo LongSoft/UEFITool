@@ -292,6 +292,12 @@ ReplaceResult FfsBuilder::collectChanges(const UModelIndex & root, const ItemCha
     return result;
 }
 
+ReplaceResult FfsBuilder::check(const UModelIndex & root, const ItemChanges & changes)
+{
+    reset();
+    return collectChanges(root, changes);
+}
+
 ReplaceResult FfsBuilder::build(const UModelIndex & root, const ItemChanges & changes, UByteArray & image)
 {
     reset();

@@ -43,6 +43,7 @@ HEADERS += uefitool.h \
  ../common/builderfields.h \
  ../common/buildeffects.h \
  ../common/buildoutcome.h \
+ ../common/buildsession.h \
  ../common/treecomparison.h \
  ../common/ffsbuilder.h \
  ../common/layout.h \
@@ -258,6 +259,7 @@ SOURCES += uefitool_main.cpp \
  ../common/builderfields.cpp \
  ../common/buildeffects.cpp \
  ../common/buildoutcome.cpp \
+ ../common/buildsession.cpp \
  ../common/treecomparison.cpp \
  ../common/ffsbuilder.cpp \
  ../common/layout.cpp \

@@ -60,8 +60,7 @@ static bool isIn(const TreeModel & model, const UModelIndex & index, const UMode
     return item.isValid();
 }
 
-// An item in words. A file goes by the name its section gives it, and a section by its file
-static UString nameOf(const TreeModel & model, const UModelIndex & index)
+UString nameOf(const TreeModel & model, const UModelIndex & index)
 {
     if (!index.isValid())
         return UString("The item");

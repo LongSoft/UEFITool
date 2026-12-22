@@ -83,6 +83,9 @@ struct BuildOutcome {
     bool canBeSaved() const { return refusals.empty() && isChanged; }
 };
 
+// An item in words. A file goes by the name its section gives it, and a section by its file
+UString nameOf(const TreeModel & model, const UModelIndex & index);
+
 // What stands against changes before any build
 std::vector<BuildRefusal> refusalsBefore(const TreeModel & model, const ItemChanges & changes);
 
