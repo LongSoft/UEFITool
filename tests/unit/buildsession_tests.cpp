@@ -125,8 +125,7 @@ TEST_CASE("A file that is too large fits once another one is removed, in either 
     changes.push_back(removal);
     const BuildOutcome both = tryChanges(before.image(), changes);
     CHECK(both.canBeSaved());
-    std::vector<ImageChange> turned(1, removal);
-    turned.push_back(insertion);
+    const std::vector<ImageChange> turned(changes.rbegin(), changes.rend());
     CHECK(tryChanges(before.image(), turned).image == both.image);
 }
 
