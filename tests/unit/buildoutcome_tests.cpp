@@ -334,6 +334,22 @@ TEST_CASE("A message about new data isn't taken for the same one about another i
     CHECK(summary(outcomeOf(before, replacing(before.file('B'), fileWithImage('B', bad), false))) == "");
 }
 
+TEST_CASE("New data that reads as another item is refused with a word on what to use instead")
+{
+    const std::string inner = volumeOf(fileWith('C', 0x20), "");
+    const std::string file =
+        ffsFile('F', EFI_FV_FILETYPE_FIRMWARE_VOLUME_IMAGE, ffsSection(EFI_SECTION_FIRMWARE_VOLUME_IMAGE, inner));
+    const Parsed before(ffsVolume(std::vector<std::string>(1, file), 0x4000));
+    const UModelIndex volume = before.model.parent(before.file('C'));
+    const std::string garbage(inner.size(), 'x');
+    const BuildOutcome outcome = outcomeOf(before, replacing(volume, garbage, false));
+    REQUIRE(!outcome.refusals.empty());
+    CHECK(outcome.refusals[0].kind == RefusalKinds::OtherTree);
+    CHECK(outcome.refusals[0].tried.index == volume);
+    CHECK(holds(outcome.refusals[0].waysOut, "same kind"));
+    CHECK_FALSE(holds(outcome.refusals[0].waysOut, "report"));
+}
+
 TEST_CASE("New code that can't run at its place is refused")
 {
     const Parsed before(roomyVolumeWithModules(0x820000));

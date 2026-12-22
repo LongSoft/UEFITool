@@ -333,6 +333,15 @@ void BuildJudge::judgeItems()
     UModelIndex index = first.before;
     if (!index.isValid())
         index = comparison.itemBefore(first.after);
+    for (size_t i = 0; i < changes.replacements.size(); i++) {
+        if (changes.replacements[i].index != index)
+            continue;
+        outcome.refusals.push_back(refusalOfKind(
+            RefusalKinds::OtherTree, lineOf(index, nameOf(before.model, index) + UString(" ") + first.text),
+            lineOf(index, UString("The new data doesn't read as such an item")),
+            UString("Use an item of the same kind with its header, or replace only the body")));
+        return;
+    }
     outcome.refusals.push_back(refusalOfKind(
         RefusalKinds::OtherTree, lineOf(index, nameOf(before.model, index) + UString(" ") + first.text),
         lineOf(index, UString("No change explains this")), UString(REPORT_IT)));
