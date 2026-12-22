@@ -27,6 +27,9 @@ struct ResolvedList {
     std::vector<ImageChange> changes; // None if there is any problem
     std::vector<ListRemark> problems; // One about the list as a whole has the line 0
     std::vector<ListRemark> notes;
+    bool changesNothing; // The only problem is that no line changes anything
+
+    ResolvedList() : changesNothing(false) { }
 };
 
 // The items of an image that a line can mean, in the order of the tree, without those that aren't built

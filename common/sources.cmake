@@ -216,7 +216,7 @@ SET(COMMON_NONQT_SOURCES
  filesystem.cpp
 )
 
-# What only the GUI builds: the image builder, which packs data too
+# The image builder, which packs data too. Only the programs that change images build it
 SET(COMMON_BUILDER_SOURCES
  compression/packing.cpp
  compression/tiano_tight.cpp

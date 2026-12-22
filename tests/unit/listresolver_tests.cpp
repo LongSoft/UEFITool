@@ -31,21 +31,6 @@ namespace {
 
 TEST_SUITE_BEGIN("list resolver");
 
-// The GUID of the test files with a letter, whose bytes are all that letter
-static std::string guidOf(const char letter)
-{
-    const std::string byte = str(usprintf("%02X", (UINT8)letter));
-    std::string text = "xxxxxxxx-xxxx-xxxx-xxxx-xxxxxxxxxxxx";
-    size_t digit = 0;
-    for (size_t i = 0; i < text.size(); i++) {
-        if (text[i] != 'x')
-            continue;
-        text[i] = byte[digit % 2];
-        digit++;
-    }
-    return text;
-}
-
 static std::string hashOf(const Parsed & image)
 {
     UINT8 hash[SHA256_HASH_SIZE] = { };
@@ -250,6 +235,9 @@ TEST_CASE("The patches of a section are one change, and those that find nothing 
     CHECK(holds(textsOf(resolved(image, a + "P:99:98").problems), "0 The list changes nothing"));
     CHECK(holds(textsOf(resolved(image, a + "O:0:41").problems), "0 The list changes nothing"));
     CHECK(holds(textsOf(resolved(image, "# Nothing").problems), "0 The list changes nothing"));
+    CHECK(resolved(image, a + "P:99:98").changesNothing);
+    CHECK_FALSE(resolved(image, a + "P:99:98\nremove " + guidOf('X')).changesNothing);
+    CHECK_FALSE(resolved(image, a + "O:0:42").changesNothing);
     const ResolvedList outside = resolved(image, guidOf('B') + " 19 O:20:00\n" + a + "O:0:00");
     REQUIRE(outside.problems.size() == 1);
     CHECK(outside.problems[0].line == 1);

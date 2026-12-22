@@ -90,6 +90,24 @@ TEST_CASE("A file that has the other name already stays as it was")
     CHECK(contentOf(second) == "second");
 }
 
+TEST_CASE("Files that belong together are written both or not at all")
+{
+    TestFolder folder(FOLDER);
+    const NewFile first = { folder.file("a.bin", "old"), toBytes("new") };
+    const NewFile second = { folder.file("b.bin"), toBytes("more") };
+    const NewFile wrong = { FOLDER, toBytes("abc") };
+    std::vector<NewFile> files;
+    CHECK(writeFiles(files) == 0);
+    files.push_back(first);
+    files.push_back(wrong);
+    CHECK(writeFiles(files) == 0);
+    CHECK(contentOf(first.name) == "old");
+    files[1] = second;
+    CHECK(writeFiles(files) == 2);
+    CHECK(contentOf(first.name) == "new");
+    CHECK(contentOf(second.name) == "more");
+}
+
 TEST_CASE("Two names of one file are the same file, and two files with the same bytes aren't")
 {
     TestFolder folder(FOLDER);
@@ -142,6 +160,17 @@ TEST_CASE("A file that is protected isn't replaced")
     }
 }
 #endif
+
+TEST_CASE("A name alone has no folders")
+{
+    CHECK(nameAlone("a.ffs") == "a.ffs");
+    CHECK(nameAlone("../files/a b.ffs") == "a b.ffs");
+    CHECK(nameAlone("/a.ffs") == "a.ffs");
+#if defined(_WIN32)
+    CHECK(nameAlone("C:\\files\\a.ffs") == "a.ffs");
+    CHECK(nameAlone("C:a.ffs") == "a.ffs");
+#endif
+}
 
 TEST_CASE("The names in a list are relative to its folder")
 {

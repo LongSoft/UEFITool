@@ -325,8 +325,10 @@ void ListResolver::takeChanges()
             problem += usprintf(" in line %u", other);
         addProblem(plan.line, problem);
     }
-    if (taken.empty() && result.problems.empty())
+    if (taken.empty() && result.problems.empty()) {
+        result.changesNothing = true;
         addProblem(0, UString("The list changes nothing in this image"));
+    }
     if (result.problems.empty())
         result.changes = session.changes();
 }

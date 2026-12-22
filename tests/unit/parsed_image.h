@@ -33,6 +33,9 @@ std::string textOf(const UByteArray & bytes);
 // A file with one raw section of a size, filled with a letter
 std::string fileWith(const char letter, const size_t size, const UINT8 attributes = 0);
 
+// The GUID of such a file, as text
+std::string guidOf(const char letter);
+
 std::string padFile(const size_t size, const UINT8 guidByte = 0xFF);
 
 std::string volumeOf(const std::string & first, const std::string & second, const std::string & third = "",

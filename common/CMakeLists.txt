@@ -28,8 +28,13 @@ LIST(FILTER CXX_SOURCES EXCLUDE REGEX "\\.c$")
 ADD_LIBRARY(uefitool_common STATIC EXCLUDE_FROM_ALL ${CXX_SOURCES})
 TARGET_LINK_LIBRARIES(uefitool_common PUBLIC uefitool_c)
 
+# The image builder, for the programs that change images
+ADD_LIBRARY(uefitool_builder STATIC EXCLUDE_FROM_ALL ${COMMON_BUILDER_SOURCES})
+TARGET_LINK_LIBRARIES(uefitool_builder PUBLIC uefitool_common)
+
 # The warnings qmake turns on by default, so every build shows a new warning, not only the qmake one
 IF(CMAKE_CXX_COMPILER_ID MATCHES "GNU|Clang")
  TARGET_COMPILE_OPTIONS(uefitool_c PRIVATE -Wall -Wextra)
  TARGET_COMPILE_OPTIONS(uefitool_common PRIVATE -Wall -Wextra)
+ TARGET_COMPILE_OPTIONS(uefitool_builder PRIVATE -Wall -Wextra)
 ENDIF()

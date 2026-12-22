@@ -17,7 +17,8 @@ class SourceLists(unittest.TestCase):
         self.write('common/sources.cmake',
                    'SET(COMMON_SOURCES\n types.cpp\n formats/intel/pfr.cpp\n third-party/zlib/zutil.c\n)\n'
                    'SET(COMMON_NONQT_SOURCES\n string.cpp\n)\nSET(COMMON_BUILDER_SOURCES\n ops.cpp\n)\n')
-        self.write('common/meson.build', "sources: ['types.cpp', 'formats/intel/pfr.cpp', 'string.cpp']\n")
+        self.write('common/meson.build',
+                   "sources: ['types.cpp', 'formats/intel/pfr.cpp', 'string.cpp']\nsources: ['ops.cpp']\n")
         self.write('UEFITool/uefitool.pro', 'HEADERS += ../common/formats/intel/pfr.h\n'
                    'SOURCES += \\\n ../common/types.cpp \\\n ../common/formats/intel/pfr.cpp \\\n'
                    ' ../common/third-party/zlib/zutil.c \\\n ../common/ops.cpp\n')
@@ -47,9 +48,11 @@ class SourceLists(unittest.TestCase):
 
     def test_a_source_one_build_lacks_or_has_alone_is_found(self):
         self.change('common/meson.build', "'types.cpp'", "'other.cpp'")
+        self.change('common/meson.build', "'ops.cpp'", '')
         self.change('UEFITool/uefitool.pro', ' ../common/types.cpp \\\n', '')
         self.assertEqual(sourcelists.faults(self.repo),
-                         ['common/meson.build lacks types.cpp',
+                         ['common/meson.build lacks ops.cpp',
+                          'common/meson.build lacks types.cpp',
                           'common/meson.build has other.cpp, which is not in common/sources.cmake',
                           'UEFITool/uefitool.pro lacks types.cpp'])
 

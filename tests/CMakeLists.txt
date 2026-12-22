@@ -25,7 +25,7 @@ ENDIF()
 SET(COMMON ${CMAKE_CURRENT_SOURCE_DIR}/../common)
 
 INCLUDE(${COMMON}/sources.cmake)
-# The image builder too, which of the programs only the GUI has
+# The image builder too, which not every program has
 LIST(APPEND COMMON_SOURCES ${COMMON_BUILDER_SOURCES})
 
 IF(NOT UEFITOOL_TESTS_USE_QT)
@@ -186,6 +186,7 @@ ADD_EXECUTABLE(uefitool_unit_tests unit/unit_main.cpp unit/image_helpers.cpp
                unit/buildoutcome_tests.cpp unit/buildreport_tests.cpp
                ../UEFIBuilder/arguments.cpp unit/builderarguments_tests.cpp
                ../UEFIBuilder/files.cpp unit/builderfiles_tests.cpp
+               ../UEFIBuilder/uefibuilder.cpp unit/uefibuilder_tests.cpp
                unit/buildsession_tests.cpp
                unit/changelist_tests.cpp
                unit/itemcopies_tests.cpp

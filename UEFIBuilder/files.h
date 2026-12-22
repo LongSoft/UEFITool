@@ -35,11 +35,22 @@ bool isNoFile(const std::string & name);
 // Whether both names lead to one file, in whatever spelling or through a link. False if one of them isn't there
 bool isSameFile(const std::string & first, const std::string & second);
 
-// Writes a file under another name first and then gives it its own, so that nobody finds a part of it. If that
-// fails, a file that had the name stays as it was
+struct NewFile {
+    std::string name;
+    UByteArray bytes;
+};
+
+// Writes files under other names first and then gives them their own, so that nobody finds a part of one. If one
+// can't be written, all files that had the names stay as they were. Returns how many got their names, in their
+// order: only a name that can't be given at the end leaves those in front of it
+size_t writeFiles(const std::vector<NewFile> & files);
+
 bool writeFile(const std::string & name, const UByteArray & bytes);
 
 bool removeFile(const std::string & name);
+
+// The name of a file without its folders
+std::string nameAlone(const std::string & name);
 
 // A name that is relative to the folder another file is in, as one for the working directory
 std::string besideFile(const std::string & file, const std::string & name);

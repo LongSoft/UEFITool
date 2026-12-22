@@ -251,27 +251,62 @@ bool isSameFile(const std::string & first, const std::string & second)
     return one.volume == other.volume && one.number == other.number;
 }
 
-bool writeFile(const std::string & name, const UByteArray & bytes)
+// Writes a file under a name that nothing has yet, and returns that name, or an empty one
+static std::string writeUnderOtherName(const NewFile & newFile)
 {
     static const unsigned MAX_NAMES = 100;
-    if (isThere(name) && (isNoFile(name) || isProtected(name)))
-        return false;
-    std::string otherName = name + ".tmp";
+    if (isThere(newFile.name) && (isNoFile(newFile.name) || isProtected(newFile.name)))
+        return std::string();
+    std::string otherName = newFile.name + ".tmp";
     FILE* file = createNew(otherName);
     for (unsigned i = 1; !file && i < MAX_NAMES; i++) {
-        otherName = name + ".tmp" + std::to_string(i);
+        otherName = newFile.name + ".tmp" + std::to_string(i);
         file = createNew(otherName);
     }
     if (!file)
-        return false;
-    const size_t size = (size_t)bytes.size();
-    const bool isWritten = size == 0 || fwrite(bytes.constData(), 1, size, file) == size;
+        return std::string();
+    const size_t size = (size_t)newFile.bytes.size();
+    const bool isWritten = size == 0 || fwrite(newFile.bytes.constData(), 1, size, file) == size;
     // What is still in a buffer is written when the file is closed, so that can fail too
     const bool isClosed = fclose(file) == 0;
-    if (isWritten && isClosed && renameFile(otherName, name))
-        return true;
+    if (isWritten && isClosed)
+        return otherName;
     removeFile(otherName);
-    return false;
+    return std::string();
+}
+
+size_t writeFiles(const std::vector<NewFile> & files)
+{
+    std::vector<std::string> otherNames;
+    for (size_t i = 0; i < files.size(); i++) {
+        otherNames.push_back(writeUnderOtherName(files[i]));
+        if (otherNames[i].empty())
+            break;
+    }
+    size_t named = 0;
+    if (otherNames.empty() || !otherNames.back().empty()) {
+        while (named < files.size() && renameFile(otherNames[named], files[named].name))
+            named++;
+    }
+    for (size_t i = named; i < otherNames.size(); i++) {
+        if (!otherNames[i].empty())
+            removeFile(otherNames[i]);
+    }
+    return named;
+}
+
+bool writeFile(const std::string & name, const UByteArray & bytes)
+{
+    const NewFile file = { name, bytes };
+    return writeFiles(std::vector<NewFile>(1, file)) == 1;
+}
+
+std::string nameAlone(const std::string & name)
+{
+    const size_t separator = name.find_last_of(SEPARATORS);
+    if (separator == std::string::npos)
+        return name;
+    return name.substr(separator + 1);
 }
 
 std::string besideFile(const std::string & file, const std::string & name)

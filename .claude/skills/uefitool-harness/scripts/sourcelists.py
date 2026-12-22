@@ -12,7 +12,7 @@ MESON = 'common/meson.build'
 QMAKE = 'UEFITool/uefitool.pro'
 TESTS = 'tests/CMakeLists.txt'
 PROGRAMS = (SOURCES, MESON, QMAKE, 'UEFITool/CMakeLists.txt', 'UEFIExtract/CMakeLists.txt',
-            'UEFIFind/CMakeLists.txt')
+            'UEFIFind/CMakeLists.txt', 'UEFIBuilder/CMakeLists.txt')
 SET = re.compile(r'^SET\((COMMON_\w+)\n(.*?)^\)', re.M | re.S)
 # Meson takes zlib from the system, and only what it needs of the LZMA SDK
 MESON_LEAVES_OUT = ('third-party/zlib/', 'third-party/LZMA/SDK/')
@@ -66,7 +66,7 @@ def faults(repo):
                 if not os.path.exists(os.path.join(repo, 'common', f))]
 
     meson = re.findall(r"'([^']+\.(?:c|cpp))'", read(repo, MESON))
-    wanted = [f for f in shared + without_qt if not f.startswith(MESON_LEAVES_OUT) or f in meson]
+    wanted = [f for f in shared + without_qt + builder if not f.startswith(MESON_LEAVES_OUT) or f in meson]
     out += difference(wanted, meson, MESON, SOURCES)
     qmake = read(repo, QMAKE)
     out += difference(shared + builder, re.findall(r'\.\./common/(\S+\.(?:c|cpp))(?=\s)', qmake), QMAKE, SOURCES)

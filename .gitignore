@@ -240,6 +240,7 @@ UEFIDump/UEFIDump
 UEFIExtract/UEFIExtract
 UEFIExtract/guids.csv
 UEFIFind/UEFIFind
+UEFIBuilder/UEFIBuilder
 .qmake.stash
 CMakeCache.txt
 CMakeFiles

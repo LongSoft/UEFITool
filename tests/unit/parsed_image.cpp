@@ -24,6 +24,20 @@ std::string textOf(const UByteArray & bytes)
     return std::string(bytes.constData(), (size_t)bytes.size());
 }
 
+std::string guidOf(const char letter)
+{
+    const std::string byte = str(usprintf("%02X", (UINT8)letter));
+    std::string text = "xxxxxxxx-xxxx-xxxx-xxxx-xxxxxxxxxxxx";
+    size_t digit = 0;
+    for (size_t i = 0; i < text.size(); i++) {
+        if (text[i] != 'x')
+            continue;
+        text[i] = byte[digit % 2];
+        digit++;
+    }
+    return text;
+}
+
 std::string fileWith(const char letter, const size_t size, const UINT8 attributes)
 {
     return ffsFile((UINT8)letter, EFI_FV_FILETYPE_FREEFORM, ffsSection(EFI_SECTION_RAW, std::string(size, letter)),

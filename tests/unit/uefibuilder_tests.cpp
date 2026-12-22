@@ -1,0 +1,288 @@
+/* uefibuilder_tests.cpp
+
+ Copyright (c) 2026, Nikolaj Schlej. All rights reserved.
+ This program and the accompanying materials
+ are licensed and made available under the terms and conditions of the BSD License
+ which accompanies this distribution.  The full text of the license may be found at
+ http://opensource.org/licenses/bsd-license.php
+
+ THE PROGRAM IS DISTRIBUTED UNDER THE BSD LICENSE ON AN "AS IS" BASIS,
+ WITHOUT WARRANTIES OR REPRESENTATIONS OF ANY KIND, EITHER EXPRESS OR IMPLIED.
+
+ Tests of the console tool for changes, from its arguments to the files it leaves.
+ */
+
+#include <sstream>
+#include <string>
+#include <vector>
+
+#include "../../UEFIBuilder/files.h"
+#include "../../UEFIBuilder/uefibuilder.h"
+#include "../../common/buildsession.h"
+#include "../../common/formats/uefi/uefi_file.h"
+#include "../../common/formats/uefi/uefi_section.h"
+#include "image_helpers.h"
+#include "parsed_image.h"
+#include "test_folder.h"
+#include "unit_tests.h"
+
+namespace {
+
+TEST_SUITE_BEGIN("console tool");
+
+static const char FOLDER[] = "uefibuilder_tests";
+
+typedef std::vector<std::string> Words;
+
+struct Run {
+    UINT8 code;
+    std::string out;
+    std::string err;
+};
+
+static Run runWith(const Words & words)
+{
+    std::ostringstream out;
+    std::ostringstream err;
+    const UINT8 code = runBuilder(words, out, err);
+    const Run run = { code, out.str(), err.str() };
+    // Whoever finds no new image is told why
+    CHECK((run.code == ExitCodes::Done) == run.err.empty());
+    return run;
+}
+
+static bool holds(const std::string & text, const std::string & part)
+{
+    return text.find(part) != std::string::npos;
+}
+
+// A volume with a file, two with the same GUID, and free space
+static std::string testImage()
+{
+    return volumeOf(fileWith('A', 0x20), fileWith('B', 0x20), fileWith('B', 0x30), padFile(0x200));
+}
+
+// A file whose section says that it is a PE32 image, which its data isn't
+static std::string fileWithoutImage()
+{
+    return ffsFile('N', EFI_FV_FILETYPE_DRIVER, ffsSection(EFI_SECTION_PE32, std::string(0x40, 'N')));
+}
+
+// The image, and files that a list can use
+struct BuilderFolder : TestFolder {
+    std::string image;
+    std::string output;
+
+    BuilderFolder() : TestFolder(FOLDER)
+    {
+        image = file("image.bin", testImage());
+        output = file("new.bin");
+        file("new.bin.log");
+        file("c.ffs", fileWith('C', 0x20));
+        file("large.ffs", fileWith('C', 0x4000));
+        file("strange.ffs", fileWithoutImage());
+    }
+
+    std::string list(const std::string & text) { return file("changes.txt", text); }
+};
+
+TEST_CASE("Each result has an exit code of its own, for a plan as well")
+{
+    BuilderFolder folder;
+    const std::string a = guidOf('A');
+    const std::string b = guidOf('B');
+    const struct {
+        std::string list;
+        UINT8 code;
+        const char* out;
+        const char* err;
+    } cases[] = {
+        { "remove " + a, ExitCodes::Done, "Remove ", "" },
+        { "replace " + a + " c.ffs", ExitCodes::Done, " with c.ffs (0.0.0 at 48h)", "" },
+        { "delete " + a, ExitCodes::WrongList, "", "Line 1: delete is neither a change" },
+        { "# Two\nremove " + b, ExitCodes::WrongList, "", "Line 2: 2 items fit " },
+        { "remove " + guidOf('X'), ExitCodes::WrongList, "", " isn't in the image" },
+        { "replace " + a + " large.ffs", ExitCodes::Refused, "Refused: ", "refused" },
+        { "replace " + a + " strange.ffs", ExitCodes::OpenQuestions, "Question own-file: ", "--allow own-file" },
+        { a + " 19 P:99:98", ExitCodes::NothingToChange, "Line 1: Nothing in ", "changes nothing" },
+        { "keep " + a, ExitCodes::NothingToChange, "Keep ", "as it was" },
+        { "replace " + a + " missing.ffs", ExitCodes::WrongFile, "", "Line 1: missing.ffs can't be read" },
+    };
+    for (size_t i = 0; i < sizeof(cases) / sizeof(cases[0]); i++) {
+        CAPTURE(cases[i].list);
+        const std::string list = folder.list(cases[i].list);
+        const Words plan = { folder.image, list, "--plan" };
+        const Run planned = runWith(plan);
+        CHECK(planned.code == cases[i].code);
+        CHECK(holds(planned.out, cases[i].out));
+        CHECK(holds(planned.err, cases[i].err));
+        CHECK_FALSE(isThere(folder.output));
+        CHECK_FALSE(isThere(folder.output + ".log"));
+
+        const Words build = { folder.image, list, "-o", folder.output };
+        const Run made = runWith(build);
+        CHECK(made.code == cases[i].code);
+        CHECK(holds(made.out, cases[i].out));
+        CHECK(holds(made.err, cases[i].err));
+        CHECK(isThere(folder.output) == (made.code == ExitCodes::Done));
+        CHECK(isThere(folder.output + ".log") == (made.code == ExitCodes::Done));
+        removeFile(folder.output);
+        removeFile(folder.output + ".log");
+    }
+}
+
+TEST_CASE("An open question is answered by its own name only, and one that isn't asked does no harm")
+{
+    BuilderFolder folder;
+    const std::string list = folder.list("replace " + guidOf('A') + " strange.ffs");
+    const Words wrong = { folder.image, list, "-o", folder.output, "--allow", "recovery" };
+    CHECK(runWith(wrong).code == ExitCodes::OpenQuestions);
+    CHECK_FALSE(isThere(folder.output));
+    const Words right = { folder.image, list, "-o", folder.output, "--allow", "recovery", "--allow", "own-file" };
+    const Run run = runWith(right);
+    CHECK(run.code == ExitCodes::Done);
+    CHECK(holds(run.out, "Allowed own-file: "));
+    CHECK(isThere(folder.output));
+}
+
+TEST_CASE("The new image is what the engine makes, and its log says how")
+{
+    BuilderFolder folder;
+    const std::string list =
+        folder.list("replace " + guidOf('A') + " c.ffs\r\nremove " + guidOf('B') + " 1/2\r\n");
+    const Words words = { folder.image, list, "-o", folder.output };
+    const Run run = runWith(words);
+    REQUIRE(run.code == ExitCodes::Done);
+    CHECK(holds(run.out, "Saved as " + folder.output));
+    CHECK_FALSE(holds(run.out, "What was done"));
+
+    const Parsed before(testImage());
+    std::vector<ImageChange> changes;
+    const ImageChange replacement = { ChangeKinds::Replace, before.file('A'), toBytes(fileWith('C', 0x20)),
+                                      UString() };
+    const ImageChange removal = { ChangeKinds::Remove, before.file('B'), UByteArray(), UString() };
+    changes.push_back(replacement);
+    changes.push_back(removal);
+    const BuildOutcome outcome = tryChanges(before.image(), changes);
+    REQUIRE(outcome.canBeSaved());
+    CHECK(contentOf(folder.output) == textOf(outcome.image));
+
+    const std::string log = contentOf(folder.output + ".log");
+    CAPTURE(log);
+    CHECK(holds(log, "\nImage SHA-256: "));
+    CHECK(holds(log, "\nNew image SHA-256: "));
+    CHECK(holds(log, " with c.ffs"));
+    CHECK(holds(log, "What was done\n  [0.0.0] "));
+    CHECK_FALSE(holds(log, FOLDER));
+}
+
+TEST_CASE("The log is on the screen if it is asked for, also without an image")
+{
+    BuilderFolder folder;
+    const std::string list = folder.list("remove " + guidOf('A'));
+    const Words plan = { folder.image, list, "--plan", "--log" };
+    CHECK(holds(runWith(plan).out, "What was done\n  [0.0.0] "));
+    const Words refused = { folder.image, folder.list("replace " + guidOf('A') + " large.ffs"), "--plan",
+                            "--log" };
+    CHECK(holds(runWith(refused).out, "What was done\n  [0.0"));
+}
+
+TEST_CASE("Items that a line can mean are listed with the words that choose them")
+{
+    BuilderFolder folder;
+    const Words words = { folder.image, folder.list("remove " + guidOf('B')), "--plan" };
+    const std::string err = runWith(words).err;
+    CHECK(holds(err, "\n  1/2  " + guidOf('B') + " (0.0.1 at "));
+    CHECK(holds(err, "\n  2/2  " + guidOf('B') + " (0.0.2 at "));
+}
+
+TEST_CASE("A single change finds its file from the working directory, and needs no image named for a place")
+{
+    BuilderFolder folder;
+    const Words replace = { folder.image, "replace", guidOf('A'), std::string(FOLDER) + "/c.ffs", "--plan" };
+    CHECK(runWith(replace).code == ExitCodes::Done);
+    const Words missing = { folder.image, "replace", guidOf('A'), "c.ffs", "--plan" };
+    const Run run = runWith(missing);
+    CHECK(run.code == ExitCodes::WrongFile);
+    CHECK_FALSE(holds(run.err, "Line"));
+    const Words place = { folder.image, "remove", "item", "0.0.0", "--plan" };
+    CHECK(runWith(place).code == ExitCodes::Done);
+    CHECK(runWith({ folder.image, folder.list("remove item 0.0.0"), "--plan" }).code == ExitCodes::WrongList);
+}
+
+TEST_CASE("Neither the image nor a file the changes use is written over")
+{
+    BuilderFolder folder;
+    const std::string list = folder.list("replace " + guidOf('A') + " c.ffs");
+    const std::string inFolder = std::string("./") + FOLDER + "/";
+    const std::string logged = folder.file("image.bin.log", testImage());
+    const struct {
+        std::string image;
+        std::string output;
+    } cases[] = {
+        { folder.image, folder.image },
+        { folder.image, inFolder + "image.bin" },
+        { folder.image, inFolder + "changes.txt" },
+        { folder.image, inFolder + "c.ffs" },
+        { logged, folder.image }, // Its log would have the name of the image that is read
+        { folder.image, FOLDER },
+        { folder.image, inFolder + "missing/new.bin" },
+    };
+    for (size_t i = 0; i < sizeof(cases) / sizeof(cases[0]); i++) {
+        CAPTURE(cases[i].output);
+        const Words build = { cases[i].image, list, "-o", cases[i].output };
+        CHECK(runWith(build).code == ExitCodes::WrongFile);
+        const Words plan = { cases[i].image, list, "-o", cases[i].output, "--plan" };
+        CHECK(runWith(plan).code == ExitCodes::WrongFile);
+    }
+    CHECK(contentOf(folder.image) == testImage());
+    CHECK(contentOf(logged) == testImage());
+    CHECK(contentOf(folder.path + "/c.ffs") == fileWith('C', 0x20));
+}
+
+TEST_CASE("An older image stays as it was until there is a new one")
+{
+    BuilderFolder folder;
+    REQUIRE(writeFile(folder.output, toBytes("old")));
+    const Words refused = { folder.image, folder.list("replace " + guidOf('A') + " large.ffs"), "-o",
+                            folder.output };
+    CHECK(runWith(refused).code == ExitCodes::Refused);
+    CHECK(contentOf(folder.output) == "old");
+    const Words done = { folder.image, folder.list("remove " + guidOf('A')), "-o", folder.output };
+    CHECK(runWith(done).code == ExitCodes::Done);
+    CHECK(contentOf(folder.output) != "old");
+}
+
+TEST_CASE("Files that can't be read, and what isn't an image, are named")
+{
+    BuilderFolder folder;
+    const std::string list = folder.list("remove " + guidOf('A'));
+    const std::string empty = folder.file("empty.bin", "");
+    const std::string missing = folder.path + "/missing.bin";
+    const Run noImage = runWith({ missing, list, "--plan" });
+    CHECK(noImage.code == ExitCodes::WrongFile);
+    CHECK(holds(noImage.err, missing + " can't be read"));
+    CHECK(runWith({ folder.image, missing, "--plan" }).code == ExitCodes::WrongFile);
+    const Run nothing = runWith({ empty, list, "--plan" });
+    CHECK(nothing.code == ExitCodes::WrongFile);
+    CHECK(holds(nothing.err, empty + " can't be read as an image"));
+}
+
+TEST_CASE("Help and the version are no failure, and wrong words are one")
+{
+    const Run help = runWith({ "--help" });
+    CHECK(help.code == ExitCodes::Done);
+    CHECK(holds(help.out, "--allow"));
+    const Run version = runWith({ "--version" });
+    CHECK(version.code == ExitCodes::Done);
+    CHECK(holds(version.out, "UEFIBuilder "));
+    const Run none = runWith(Words());
+    CHECK(none.code == ExitCodes::WrongArguments);
+    CHECK(holds(none.err, "No image is named"));
+    CHECK(holds(none.err, "--help"));
+    CHECK(runWith({ "image.bin", "changes.txt" }).code == ExitCodes::WrongArguments);
+}
+
+TEST_SUITE_END();
+
+}
