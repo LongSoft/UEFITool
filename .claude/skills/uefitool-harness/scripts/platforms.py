@@ -52,7 +52,7 @@ JOBS = {
         Step('Configure unit tests', TREE, 'cmake -S tests -B @@workspace@@/build-tests'),
         Step('Build unit tests', TREE, 'cmake --build @@workspace@@/build-tests --parallel 4'),
         Step('Run unit tests', TREE, 'ctest --test-dir @@workspace@@/build-tests --output-on-failure'),
-    ], '750171f2f77845f7fed1fdced6eecfd6da0a679dbe822f17056ab26113e26d33'),
+    ], 'a4eac8bd15c494554271ca7d37c300fb35f1efd9b5d62e272619e1d7f532e4a0'),
     'build_release_linux': Job('bash', {}, [
         Step('Create build directory', TREE, 'cmake -E make_directory @@workspace@@/build'),
         Step('Configure everything', 'build', 'cmake ../UEFITool'),
@@ -65,7 +65,7 @@ JOBS = {
         Step('Build unit tests (Qt 6)', TREE, 'cmake --build @@workspace@@/build-tests-qt --parallel 4'),
         Step('Run unit tests (Qt 6)', TREE,
              'QT_QPA_PLATFORM=offscreen ctest --test-dir @@workspace@@/build-tests-qt --output-on-failure'),
-    ], '4dee61576666b10c71710dff39b8d888c55f558b7810963ef8c1476c962d882a'),
+    ], '70929c1ad3dfd8df2c11da5db136bc7ad55675a1f668eb02b79aaa852d0a9ce5'),
     # The one step of CI, without installing the packages and packing the programs
     'build_release_freebsd': Job('bash', {}, [
         Step('Build', TREE, "sh << 'EOF'\n"
@@ -79,7 +79,7 @@ JOBS = {
                             'cmake --build build-tests --parallel 4\n'
                             'ctest --test-dir build-tests --output-on-failure\n'
                             'EOF'),
-    ], '73b028139a39cc9f36ceb6a037f54a6de6fbf2fdfa68e15b7448634a253d7a95'),
+    ], '99b4600dbf94c9a18f54f8139c864288cc4bcb90211cf4d0ae96bfa0de8736b8'),
     'build_release_windows_32': Job('powershell', {'CL': '-MP'}, [
         Step('Create UEFIExtract build directory', TREE,
              'cmake -E make_directory @@workspace@@/build/UEFIExtract'),
@@ -92,6 +92,12 @@ JOBS = {
              'cmake -G "Visual Studio 17 2022" -A Win32 -T "v141_xp" -DCMAKE_MSVC_RUNTIME_LIBRARY="MultiThreaded" '
              '../../UEFITool/UEFIFind/'),
         Step('Build UEFIFind', 'build/UEFIFind', 'cmake --build . --config Release'),
+        Step('Create UEFIBuilder build directory', TREE,
+             'cmake -E make_directory @@workspace@@/build/UEFIBuilder'),
+        Step('Configure UEFIBuilder', 'build/UEFIBuilder',
+             'cmake -G "Visual Studio 17 2022" -A Win32 -T "v141_xp" -DCMAKE_MSVC_RUNTIME_LIBRARY="MultiThreaded" '
+             '../../UEFITool/UEFIBuilder/'),
+        Step('Build UEFIBuilder', 'build/UEFIBuilder', 'cmake --build . --config Release'),
         Step('Create UEFITool build directory', TREE, 'cmake -E make_directory @@workspace@@/build/UEFITool'),
         Step('Configure UEFITool', 'build/UEFITool', '@@qt5@@/bin/qmake.exe -tp vc ../../UEFITool/UEFITool/'),
         Step('Build UEFITool', 'build/UEFITool',
@@ -102,7 +108,7 @@ JOBS = {
              'cmake -G "Visual Studio 17 2022" -A Win32 -T "v141_xp" ../../UEFITool/tests/'),
         Step('Build unit tests', 'build/tests', 'cmake --build . --config Release --parallel 4'),
         Step('Run unit tests', 'build/tests', 'ctest -C Release --output-on-failure'),
-    ], 'fc2fe867e3456d6def51d032b4d51ac25416f8a2a4a1d3661064eb5045ccf78b'),
+    ], '2e149a59df4cccb0c104fa3665231f340c411b97a808a976b268565157e79e75'),
     'build_release_windows_64': Job('powershell', {'CL': '-MP'}, [
         Step('Create build directory', TREE, 'cmake -E make_directory @@workspace@@/build'),
         Step('Configure everything', 'build',
@@ -112,7 +118,7 @@ JOBS = {
         Step('Configure unit tests', 'build/tests', 'cmake -A x64 ../../UEFITool/tests/'),
         Step('Build unit tests', 'build/tests', 'cmake --build . --config Release --parallel 4'),
         Step('Run unit tests', 'build/tests', 'ctest -C Release --output-on-failure'),
-    ], '91f91fe9bdc86c1936b91312b4e685dfd6421c643114138c1e52533f6f9cb2ad'),
+    ], '6b7122b57c777d2bb403a46b5c9a902b16fdf9e2b15d65f1e9368ff6f8cf84bb'),
     'build_test_linux_meson': Job('bash', {}, [
         Step('Configure build', TREE, 'mkdir build-meson && meson ./build-meson'),
         Step('Build everything', TREE, 'ninja -C build-meson'),
@@ -128,7 +134,7 @@ JOBS = {
         'EMULATOR': '-DCMAKE_CROSSCOMPILING_EMULATOR=qemu-s390x;-L;/usr/s390x-linux-gnu',
         'QT_QPA_PLATFORM': 'offscreen',
     }, [
-        Step('Build everything', TREE, 'for tool in UEFIExtract UEFIFind; do\n'
+        Step('Build everything', TREE, 'for tool in UEFIExtract UEFIFind UEFIBuilder; do\n'
                                        '  cmake -S $tool -B build/$tool $CROSS -DCMAKE_EXE_LINKER_FLAGS=-static\n'
                                        '  cmake --build build/$tool --parallel 4\n'
                                        'done\n'
@@ -137,9 +143,11 @@ JOBS = {
         Step('Check that the programs are big-endian and start', TREE,
              "file build/UEFIExtract/uefiextract | grep 'MSB.*S/390.*statically linked'\n"
              "file build/UEFIFind/uefifind | grep 'MSB.*S/390.*statically linked'\n"
+             "file build/UEFIBuilder/uefibuilder | grep 'MSB.*S/390.*statically linked'\n"
              "file build/UEFITool/uefitool | grep 'MSB.*S/390'\n"
              'qemu-s390x build/UEFIExtract/uefiextract --version\n'
              'qemu-s390x build/UEFIFind/uefifind --version\n'
+             'qemu-s390x build/UEFIBuilder/uefibuilder --version\n'
              'timeout 20 qemu-s390x -L /usr/s390x-linux-gnu build/UEFITool/uefitool || test $? -eq 124'),
         Step('Configure unit tests', TREE, 'cmake -S tests -B build-tests $CROSS "$EMULATOR"'),
         Step('Build unit tests', TREE, 'cmake --build build-tests --parallel 4'),
@@ -148,7 +156,7 @@ JOBS = {
              'cmake -S tests -B build-tests-qt -DUEFITOOL_TESTS_USE_QT=ON $CROSS "$EMULATOR"'),
         Step('Build unit tests (Qt 6)', TREE, 'cmake --build build-tests-qt --parallel 4'),
         Step('Run unit tests (Qt 6)', TREE, 'ctest --test-dir build-tests-qt --output-on-failure'),
-    ], 'cb4e1e9770a95ba3c8e2d72b4523a3c8b7f5bc23841c29c7f075497b7748bed9'),
+    ], '306317ae7f6b18fda761084b441326cc1eb3c36cc34ea783499b3f743217a51d'),
     # Qt and its compiler come from install-qt-action in CI: the config puts them on the PATH
     'build_test_windows_mingw': Job('powershell', {}, [
         Step('Build everything', TREE, 'cmake -G "MinGW Makefiles" -B build .\n'

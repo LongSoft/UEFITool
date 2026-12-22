@@ -1,5 +1,6 @@
-UEFITool, UEFIExtract and UEFIFind contain the third-party code listed below,
-each part under its own license. The license of the programs is in LICENSE.md.
+UEFITool, UEFIExtract, UEFIFind and UEFIBuilder contain the third-party code
+listed below, each part under its own license. The license of the programs is
+in LICENSE.md.
 
 ------------------------------------------------------------------------------
 QHexView, in UEFITool
@@ -244,7 +245,7 @@ Qt, in UEFITool
 Copyright (C) The Qt Company Ltd. and other contributors.
 
 UEFITool uses the Qt libraries under the GNU Lesser General Public License
-(LGPL). UEFIExtract and UEFIFind don't use Qt.
+(LGPL). UEFIExtract, UEFIFind and UEFIBuilder don't use Qt.
 
 The packages for macOS and Windows hold Qt inside the program:
 - Qt 5.6.3, in the 32-bit package for Windows, is available under version 2.1

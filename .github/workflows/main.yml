@@ -62,8 +62,10 @@ jobs:
           UEFITOOL_VER=$(cat ../UEFITool/version.h | grep PROGRAM_VERSION | cut -d'"' -f2) ; \
           codesign -fs - UEFIExtract/UEFIExtract
           codesign -fs - UEFIFind/UEFIFind
+          codesign -fs - UEFIBuilder/UEFIBuilder
           zip -qryj ../UEFITool/dist/UEFIExtract_${UEFITOOL_VER}_universal_mac.zip ./UEFIExtract/UEFIExtract ../UEFITool/LICENSE.md ../UEFITool/THIRD-PARTY-LICENSES.txt
           zip -qryj ../UEFITool/dist/UEFIFind_${UEFITOOL_VER}_universal_mac.zip ./UEFIFind/UEFIFind ../UEFITool/LICENSE.md ../UEFITool/THIRD-PARTY-LICENSES.txt
+          zip -qryj ../UEFITool/dist/UEFIBuilder_${UEFITOOL_VER}_universal_mac.zip ./UEFIBuilder/UEFIBuilder ../UEFITool/LICENSE.md ../UEFITool/THIRD-PARTY-LICENSES.txt ../UEFITool/common/changelist.md
           brew install create-dmg || exit 1
           curl -OL "https://github.com/acidanthera/ocbuild/raw/master/codesign/appsign.sh" || exit 1
           chmod a+x appsign.sh || exit 1
@@ -76,8 +78,10 @@ jobs:
           UEFITOOL_VER=$(cat ../UEFITool/version.h | grep PROGRAM_VERSION | cut -d'"' -f2) ; \
           codesign -fs - UEFIExtract/UEFIExtract
           codesign -fs - UEFIFind/UEFIFind
+          codesign -fs - UEFIBuilder/UEFIBuilder
           zip -qryj ../UEFITool/dist/UEFIExtract_${UEFITOOL_VER}_universal_mac.zip ./UEFIExtract/UEFIExtract ../UEFITool/LICENSE.md ../UEFITool/THIRD-PARTY-LICENSES.txt
           zip -qryj ../UEFITool/dist/UEFIFind_${UEFITOOL_VER}_universal_mac.zip ./UEFIFind/UEFIFind ../UEFITool/LICENSE.md ../UEFITool/THIRD-PARTY-LICENSES.txt
+          zip -qryj ../UEFITool/dist/UEFIBuilder_${UEFITOOL_VER}_universal_mac.zip ./UEFIBuilder/UEFIBuilder ../UEFITool/LICENSE.md ../UEFITool/THIRD-PARTY-LICENSES.txt ../UEFITool/common/changelist.md
           cd UEFITool
           codesign -fs - --deep UEFITool.app
           zip -qry ../../UEFITool/dist/UEFITool_${UEFITOOL_VER}_universal_mac.zip ./UEFITool.app
@@ -138,6 +142,7 @@ jobs:
           UEFITOOL_VER=$(cat ../UEFITool/version.h | grep PROGRAM_VERSION | cut -d'"' -f2) ; \
           zip -qryj ../UEFITool/dist/UEFIExtract_${UEFITOOL_VER}_x64_linux.zip ./UEFIExtract/uefiextract ../UEFITool/LICENSE.md ../UEFITool/THIRD-PARTY-LICENSES.txt
           zip -qryj ../UEFITool/dist/UEFIFind_${UEFITOOL_VER}_x64_linux.zip ./UEFIFind/uefifind ../UEFITool/LICENSE.md ../UEFITool/THIRD-PARTY-LICENSES.txt
+          zip -qryj ../UEFITool/dist/UEFIBuilder_${UEFITOOL_VER}_x64_linux.zip ./UEFIBuilder/uefibuilder ../UEFITool/LICENSE.md ../UEFITool/THIRD-PARTY-LICENSES.txt ../UEFITool/common/changelist.md
           zip -qryj ../UEFITool/dist/UEFITool_${UEFITOOL_VER}_x64_linux.zip ./UEFITool/uefitool ../UEFITool/LICENSE.md ../UEFITool/THIRD-PARTY-LICENSES.txt
       - name: Upload to artifacts
         uses: actions/upload-artifact@v6
@@ -181,6 +186,7 @@ jobs:
             UEFITOOL_VER=$(cat ../version.h | grep PROGRAM_VERSION | cut -d'"' -f2) ; \
             zip -qryj ../dist/UEFIExtract_${UEFITOOL_VER}_x64_freebsd.zip ./UEFIExtract/uefiextract ../LICENSE.md ../THIRD-PARTY-LICENSES.txt
             zip -qryj ../dist/UEFIFind_${UEFITOOL_VER}_x64_freebsd.zip ./UEFIFind/uefifind ../LICENSE.md ../THIRD-PARTY-LICENSES.txt
+            zip -qryj ../dist/UEFIBuilder_${UEFITOOL_VER}_x64_freebsd.zip ./UEFIBuilder/uefibuilder ../LICENSE.md ../THIRD-PARTY-LICENSES.txt ../common/changelist.md
             zip -qryj ../dist/UEFITool_${UEFITOOL_VER}_x64_freebsd.zip ./UEFITool/uefitool ../LICENSE.md ../THIRD-PARTY-LICENSES.txt
             cd ..
             cmake -S tests -B build-tests
@@ -269,6 +275,22 @@ jobs:
         run: |
           UEFITOOL_VER=$(cat ../../../UEFITool/version.h | grep PROGRAM_VERSION | cut -d'"' -f2) ; \
           7z a ../../../UEFITool/dist/UEFIFind_${UEFITOOL_VER}_win32.zip UEFIFind.exe ../../../UEFITool/LICENSE.md ../../../UEFITool/THIRD-PARTY-LICENSES.txt
+      - name: Create UEFIBuilder build directory
+        run: cmake -E make_directory ${{runner.workspace}}/build/UEFIBuilder
+      - name: Configure UEFIBuilder
+        working-directory: ${{runner.workspace}}/build/UEFIBuilder
+        shell: bash
+        run: cmake -G "Visual Studio 17 2022" -A Win32 -T "v141_xp" -DCMAKE_MSVC_RUNTIME_LIBRARY="MultiThreaded" ../../UEFITool/UEFIBuilder/
+      - name: Build UEFIBuilder
+        working-directory: ${{runner.workspace}}/build/UEFIBuilder
+        shell: bash
+        run: cmake --build . --config Release
+      - name: Archive UEFIBuilder
+        working-directory: ${{runner.workspace}}/build/UEFIBuilder/Release
+        shell: bash
+        run: |
+          UEFITOOL_VER=$(cat ../../../UEFITool/version.h | grep PROGRAM_VERSION | cut -d'"' -f2) ; \
+          7z a ../../../UEFITool/dist/UEFIBuilder_${UEFITOOL_VER}_win32.zip UEFIBuilder.exe ../../../UEFITool/LICENSE.md ../../../UEFITool/THIRD-PARTY-LICENSES.txt ../../../UEFITool/common/changelist.md
       - name: Create UEFITool build directory
         run: cmake -E make_directory ${{runner.workspace}}/build/UEFITool
       - name: Configure UEFITool
@@ -355,6 +377,7 @@ jobs:
           UEFITOOL_VER=$(cat ../UEFITool/version.h | grep PROGRAM_VERSION | cut -d'"' -f2) ; \
           7z a ../UEFITool/dist/UEFIExtract_${UEFITOOL_VER}_win64.zip ./UEFIExtract/Release/UEFIExtract.exe ../UEFITool/LICENSE.md ../UEFITool/THIRD-PARTY-LICENSES.txt
           7z a ../UEFITool/dist/UEFIFind_${UEFITOOL_VER}_win64.zip ./UEFIFind/Release/UEFIFind.exe ../UEFITool/LICENSE.md ../UEFITool/THIRD-PARTY-LICENSES.txt
+          7z a ../UEFITool/dist/UEFIBuilder_${UEFITOOL_VER}_win64.zip ./UEFIBuilder/Release/UEFIBuilder.exe ../UEFITool/LICENSE.md ../UEFITool/THIRD-PARTY-LICENSES.txt ../UEFITool/common/changelist.md
           7z a ../UEFITool/dist/UEFITool_${UEFITOOL_VER}_win64.zip ./UEFITool/Release/UEFITool.exe ../UEFITool/LICENSE.md ../UEFITool/THIRD-PARTY-LICENSES.txt
       - name: Create unit tests build directory
         run: cmake -E make_directory ${{runner.workspace}}/build/tests
@@ -439,7 +462,7 @@ jobs:
       # The command line tools are static, so they run on any distribution, however old its C library is
       - name: Build everything
         run: |
-          for tool in UEFIExtract UEFIFind; do
+          for tool in UEFIExtract UEFIFind UEFIBuilder; do
             cmake -S $tool -B build/$tool $CROSS -DCMAKE_EXE_LINKER_FLAGS=-static
             cmake --build build/$tool --parallel 4
           done
@@ -450,9 +473,11 @@ jobs:
         run: |
           file build/UEFIExtract/uefiextract | grep 'MSB.*S/390.*statically linked'
           file build/UEFIFind/uefifind | grep 'MSB.*S/390.*statically linked'
+          file build/UEFIBuilder/uefibuilder | grep 'MSB.*S/390.*statically linked'
           file build/UEFITool/uefitool | grep 'MSB.*S/390'
           qemu-s390x build/UEFIExtract/uefiextract --version
           qemu-s390x build/UEFIFind/uefifind --version
+          qemu-s390x build/UEFIBuilder/uefibuilder --version
           timeout 20 qemu-s390x -L /usr/s390x-linux-gnu build/UEFITool/uefitool || test $? -eq 124
       - name: Configure unit tests
         run: cmake -S tests -B build-tests $CROSS "$EMULATOR"
@@ -472,6 +497,7 @@ jobs:
           UEFITOOL_VER=$(cat version.h | grep PROGRAM_VERSION | cut -d'"' -f2)
           zip -qryj dist/UEFIExtract_${UEFITOOL_VER}_s390x_linux.zip build/UEFIExtract/uefiextract LICENSE.md THIRD-PARTY-LICENSES.txt
           zip -qryj dist/UEFIFind_${UEFITOOL_VER}_s390x_linux.zip build/UEFIFind/uefifind LICENSE.md THIRD-PARTY-LICENSES.txt
+          zip -qryj dist/UEFIBuilder_${UEFITOOL_VER}_s390x_linux.zip build/UEFIBuilder/uefibuilder LICENSE.md THIRD-PARTY-LICENSES.txt common/changelist.md
           zip -qryj dist/UEFITool_${UEFITOOL_VER}_s390x_linux.zip build/UEFITool/uefitool LICENSE.md THIRD-PARTY-LICENSES.txt
       - name: Upload to artifacts
         uses: actions/upload-artifact@v6

@@ -1,7 +1,12 @@
 # Lists of changes
 
 A list of changes is a text file that says what to change in an image, one change per line. The patch files of older
-versions are such lists too.
+versions are such lists too. UEFIBuilder takes a list, or the words of a single line of one:
+
+```
+UEFIBuilder image.bin changes.txt -o new.bin
+UEFIBuilder image.bin remove 8C783970-F02A-4A4D-AF09-8797A51EEC8D 2/3 -o new.bin
+```
 
 ```
 # A comment
@@ -27,7 +32,8 @@ F7731B4C-58A2-4DF4-8980-5645D39ECE58 10 P:75080FBAE8:EB080FBAE8
 
 - Words are separated by spaces or tabs. A line that begins with `#`, or is empty, is skipped.
 - The name of the file is the rest of the line, with spaces in it. In quotes, it can also begin or end with one, or
-  begin with a word that would mean something else, such as `"all of it.ffs"`.
+  begin with a word that would mean something else, such as `"all of it.ffs"`. It is relative to the folder of the
+  list, and that of a single change to the working directory.
 - A new file or section has to be a whole one with its header, as it is when it is extracted from an image. Other
   data, such as an `.efi` file, goes into the body of a section: `replace` item `10 body cpu.efi`.
 - The text is UTF-8, with the line ends of any system.
@@ -47,7 +53,8 @@ F7731B4C-58A2-4DF4-8980-5645D39ECE58 10 P:75080FBAE8:EB080FBAE8
 
 - Several items can fit. Then the line has to say which one it means: `2/3` is the second one of three, in the order
   of the tree, and `all` is every one of them. With another number of items than the line says, nothing is changed.
-- `at` and `item` name a place, which holds something else in another image. So they need an `image` line.
+- `at` and `item` name a place, which holds something else in another image. So they need an `image` line,
+  which a single change doesn't.
 - Types of sections: `10` is a PE32 image, `11` a PIC image, `12` a TE image, `13` a DXE dependency, `14` a version,
   `15` a name, `16` a 16-bit image, `18` a freeform section with a GUID, `19` raw data, `1B` a PEI dependency and `1C`
   an MM dependency.

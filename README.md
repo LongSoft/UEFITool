@@ -20,16 +20,45 @@ Project development started in the middle of 2013 because of the lack of cross-p
 
 In the beginning of 2015 the major refactoring round was started to make the program compatible with newer UEFI features including FFSv3 volumes and fixed image elements. 
 The result is in versions A1 to A78, and in 0.40.0 and newer, with the following features still missing:
-* Editor part, i.e. image reconstruction routines
-* Console tools for image modification (UEFIPatch and UEFIReplace exist only for versions up to 0.28)
+* Editor part of the GUI. Images can be changed from the command line with UEFIBuilder, which takes the place of UEFIPatch and UEFIReplace of versions up to 0.28.
 
-The missing parts are in development.
+The missing part is in development.
 
 ## Derived projects
 
 There are some other projects that use UEFITool's engine:
 * UEFIExtract, which uses ffsParser to parse supplied firmware image into a tree structure and dumps the parsed structure recursively on the FS. Jethro Beekman's [tree](https://github.com/jethrogb/uefireverse) utility can be used to work with the extracted tree.
 * UEFIFind, which uses ffsParser to find image elements containing a specified pattern. It was developed for [UBU](https://winraid.level1techs.com/t/tool-guide-news-uefi-bios-updater-ubu/30357) project.
+
+## Changing images from the command line
+
+UEFIBuilder applies a list of changes to an image. It says what the changes lead to, and writes the new image and a log only if nothing stands against it:
+
+```
+UEFIBuilder image.bin changes.txt --plan
+UEFIBuilder image.bin changes.txt -o new.bin
+```
+
+The list is a text file with one change per line, described in [changelist.md](common/changelist.md). A single change can be given in the same words instead of a list:
+
+```
+UEFIBuilder image.bin replace 4A538818-5AE0-4EB2-B2EB-488B23657022 10 body driver.efi -o new.bin
+UEFIBuilder image.bin remove 8C783970-F02A-4A4D-AF09-8797A51EEC8D -o new.bin
+```
+
+* **Questions:** some changes only the user can decide about, such as one that breaks a hash the firmware may check. Such a question stops UEFIBuilder until it is answered with `--allow` and the name it shows, for example `--allow broken-hash`.
+* **Refusals:** a change that would leave the image damaged, or has no room, is refused, and no option allows it.
+* **Exit codes:** 0 done, 1 wrong arguments, 2 a list with a mistake or for another image, 3 refused, 4 open questions, 5 nothing to change, 6 a file that can't be read or written.
+
+The tools of versions up to 0.28 did the same with these commands:
+
+| Before | Now |
+|---|---|
+| `UEFIPatch image.bin patches.txt -o new.bin` | `UEFIBuilder image.bin patches.txt -o new.bin` |
+| `UEFIPatch image.bin -p "GUID 10 P:01:02" -o new.bin` | `UEFIBuilder image.bin GUID 10 P:01:02 -o new.bin` |
+| `UEFIReplace image.bin GUID 10 body.efi -o new.bin` | `UEFIBuilder image.bin replace GUID 10 body body.efi -o new.bin` |
+| `UEFIReplace image.bin GUID 10 section.sct -o new.bin -asis` | `UEFIBuilder image.bin replace GUID 10 section.sct -o new.bin` |
+| `UEFIReplace image.bin GUID 10 body.efi -o new.bin -all` | `UEFIBuilder image.bin replace GUID 10 all body body.efi -o new.bin` |
 
 ## Alternatives
 
@@ -45,13 +74,13 @@ Right now there are some alternatives to UEFITool that you could find useful too
 
 You can either use [pre-built binaries](https://github.com/LongSoft/UEFITool/releases) or build the binaries yourself.  
 * To build a binary that uses Qt library (UEFITool) you need a C++ compiler and an instance of [Qt5 or Qt6](https://www.qt.io) library. Install both of them, get the sources, generate makefiles using qmake in a separate build folder (`mkdir build && cd build && qmake ../UEFITool/uefitool.pro`) and use your system's make command on that generated files (i.e. `nmake release`, `make release` and so on). If qmake runs in the repository root on Linux, the `UEFITool` binary goes into `bin`, because the `UEFITool` folder there has its name. Qt6-based builds can also use CMAKE as an alternative build system (`cmake -S . -B build && cmake --build build`).
-* To build a binary that doesn't use Qt (UEFIExtract, UEFIFind), you need a C++ compiler and [CMAKE](https://cmake.org) utility to generate a makefile for your OS and build environment. Install both of them, get the sources, generate makefiles using cmake in a separate build folder (`cmake -S UEFIExtract -B build-uefiextract`) and build with `cmake --build build-uefiextract`, which runs your system's make command on the generated files. Don't build in the repository root: the `UEFIExtract` binary would then get the name of the `UEFIExtract` folder. Non-Qt builds can also use Meson as an alternative build system.
+* To build a binary that doesn't use Qt (UEFIExtract, UEFIFind, UEFIBuilder), you need a C++ compiler and [CMAKE](https://cmake.org) utility to generate a makefile for your OS and build environment. Install both of them, get the sources, generate makefiles using cmake in a separate build folder (`cmake -S UEFIExtract -B build-uefiextract`) and build with `cmake --build build-uefiextract`, which runs your system's make command on the generated files. Don't build in the repository root: the `UEFIExtract` binary would then get the name of the `UEFIExtract` folder. Non-Qt builds can also use Meson as an alternative build system.
 
 ## Known issues
 
-* Image editing is currently only possible using an outdated and unsupported UEFITool [0.28](https://github.com/LongSoft/UEFITool/releases/tag/0.28.0) and the tools based on it (`UEFIReplace`, `UEFIPatch`). This is the top priority [issue #67](https://github.com/LongSoft/UEFITool/issues/67), which is being worked on, albeit slowly (due to the amount of coding and testing required to implement it correctly). 
+* Image editing in the GUI is currently only possible using an outdated and unsupported UEFITool [0.28](https://github.com/LongSoft/UEFITool/releases/tag/0.28.0). This is the top priority [issue #67](https://github.com/LongSoft/UEFITool/issues/67), which is being worked on, albeit slowly (due to the amount of coding and testing required to implement it correctly). Until then, `UEFIBuilder` changes images from the command line.
 * Some vendor-specific firmware update files can be opened incorrectly or can't be opened at all. This includes encrypted HP update files, Dell HDR and EXE files, some InsydeFlash FD files and so on. Enabling support for such files will require massive amount of reverse-engineering which is almost pointless because the updated image can be obtained from BIOS chip where it's already decrypted and unpacked.
-* Intel Firmware Interface Table (FIT) editing is not supported right now. FIT contains pointers to various image components that must be loaded before executing the first CPU instruction from the BIOS chip. Those components include CPU microcode updates, binaries and settings used by BIOS Guard and Boot Guard technologies and some other stuff. More information on FIT can be obtained [here](https://edc.intel.com/content/www/us/en/design/products-and-solutions/software-and-services/firmware-and-bios/firmware-interface-table/firmware-interface-table/).
+* Intel Firmware Interface Table (FIT) editing is not supported right now, so `UEFIBuilder` replaces a microcode update only by one of the same size. FIT contains pointers to various image components that must be loaded before executing the first CPU instruction from the BIOS chip. Those components include CPU microcode updates, binaries and settings used by BIOS Guard and Boot Guard technologies and some other stuff. More information on FIT can be obtained [here](https://edc.intel.com/content/www/us/en/design/products-and-solutions/software-and-services/firmware-and-bios/firmware-interface-table/firmware-interface-table/).
 * Windows builds of `UEFIExtract` and `UEFIFind` might encounter an issue with folder paths being longer than 260 bytes (`MAX_PATH`) on some input files (see [issue #363](https://github.com/LongSoft/UEFITool/issues/363)). This is a [known Windows limitation](https://learn.microsoft.com/en-us/windows/win32/fileio/maximum-file-path-limitation?tabs=registry), that can be fixed by enabling long paths support via Windows Registry and adding a manifest to the executable file that requires such support. `UEFIExtract` has the required manifest additions since version `A67`, and the required registry file is provided by Microsoft on the page linked above, but this workaround is only available starting with Windows 10 version 1607.   
 
 ## GUID Database

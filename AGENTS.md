@@ -4,10 +4,11 @@ Instructions for coding agents working on UEFITool (the `main` branch and branch
 
 ## What this is
 
-UEFITool parses UEFI firmware images into a tree. The same engine drives three programs:
+UEFITool parses UEFI firmware images into a tree. The same engine drives four programs:
 - the Qt GUI (`UEFITool/`);
 - UEFIExtract (`UEFIExtract/`), which dumps the tree and writes reports;
-- UEFIFind (`UEFIFind/`), which searches the tree.
+- UEFIFind (`UEFIFind/`), which searches the tree;
+- UEFIBuilder (`UEFIBuilder/`), which changes images by a list of changes.
 
 The engine is in `common/`. It builds with Qt types (`QByteArray`, `QString`) or with its own replacements
 (`ubytearray.h`, `ustring.h`). Every change must work both ways.
@@ -62,7 +63,8 @@ The engine is in `common/`. It builds with Qt types (`QByteArray`, `QString`) or
   A violation is a parser bug.
 - **Builder:** `ffsbuilder.*` builds an image anew from the items of its tree, and `builderfields.*` calculates the
   sizes and checksums of volumes, files and sections with code of its own, so that builder and parser check each
-  other. Only the tests use it.
+  other. The console tool has all of its own code in `UEFIBuilder/`: the arguments, the files and the exit codes.
+  What is allowed, refused or asked is decided in `common/`, for every program alike.
   - It replaces items by others of any size, inserts and removes files and sections, and corrects the fields over
     them. Packed data with a change in it is packed again, and its section gets the size of the new stream; where
     nothing around it has the room, the build fails and says how many bytes it lacks.
@@ -90,7 +92,7 @@ The engine is in `common/`. It builds with Qt types (`QByteArray`, `QString`) or
 
 - **GUI and command-line tools:** `cmake -S . -B build && cmake --build build` (Qt 6), or qmake with
   `UEFITool/uefitool.pro` (Qt 5 or Qt 6).
-- **UEFIExtract and UEFIFind alone:** `cmake UEFIExtract`, or `meson`.
+- **UEFIExtract, UEFIFind and UEFIBuilder alone:** `cmake UEFIExtract`, or `meson`.
 - **Tests:** a separate CMake project in `tests/`:
   - unit tests (doctest);
   - snapshot, treecheck and Qt model tests over a local firmware corpus;
