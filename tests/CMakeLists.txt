@@ -108,6 +108,14 @@ IF(UEFITOOL_TESTS_FUZZ)
     TARGET_LINK_LIBRARIES(uefitool_${WRAPPED}_fuzzer PRIVATE uefitool_common)
     TARGET_LINK_OPTIONS(uefitool_${WRAPPED}_fuzzer PRIVATE -fsanitize=fuzzer)
   ENDFOREACH()
+  # The target of the lists of changes, on an image made with the helpers of the unit tests, whose checks are off
+  ADD_EXECUTABLE(uefitool_changelist_fuzzer fuzz/changelist_fuzzer.cpp unit/image_helpers.cpp
+                 unit/parsed_image.cpp)
+  TARGET_COMPILE_DEFINITIONS(uefitool_changelist_fuzzer PRIVATE
+                             DOCTEST_CONFIG_DISABLE DOCTEST_CONFIG_EVALUATE_ASSERTS_EVEN_WHEN_DISABLED
+                             DOCTEST_CONFIG_ASSERTS_RETURN_VALUES)
+  TARGET_LINK_LIBRARIES(uefitool_changelist_fuzzer PRIVATE uefitool_common)
+  TARGET_LINK_OPTIONS(uefitool_changelist_fuzzer PRIVATE -fsanitize=fuzzer)
   # The split-code target packs an input with the image builder's LZMA encoder when it saves it as an image
   SET(LZMA_ENCODER_SOURCES ${COMMON_BUILDER_SOURCES})
   LIST(FILTER LZMA_ENCODER_SOURCES INCLUDE REGEX "/LZMA/")

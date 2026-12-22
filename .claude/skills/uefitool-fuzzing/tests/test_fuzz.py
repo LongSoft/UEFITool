@@ -8,6 +8,7 @@ import shutil
 import sys
 import tempfile
 import unittest
+from unittest import mock
 
 FUZZ = tempfile.mkdtemp()
 os.environ['UEFITOOL_FUZZ'] = FUZZ  # fuzz.py reads its folder from the environment when it is imported
@@ -28,6 +29,9 @@ class Targets(unittest.TestCase):
             if name in wrapped:
                 self.assertEqual(binary, 'uefitool_%s_fuzzer' % name)
                 continue
+            if name == 'changelist':  # Reads a text, so it has no images to replay
+                self.assertRegex(text, r'ADD_EXECUTABLE\(%s fuzz/changelist_fuzzer\.cpp ' % binary)
+                continue
             self.assertRegex(text, r'ADD_EXECUTABLE\(%s fuzz/treecheck_fuzzer\.cpp\)' % binary, name)
             self.assertRegex(text, r'replay\.py\s+\$<TARGET_FILE:%s>' % binary, name)
 
@@ -45,11 +49,32 @@ class Split(unittest.TestCase):
 class DefaultSplit(unittest.TestCase):
     def test_every_core_but_two_shared_evenly_the_rest_to_image(self):
         self.assertEqual(dict(fuzz.default_split(14)),
-                         dict(image=5, bruteforce=1, nvram=1, me=1, fit=1, amd=1, splitcode=1, pkcs7=1))
+                         dict(image=4, bruteforce=1, nvram=1, me=1, fit=1, amd=1, splitcode=1, pkcs7=1,
+                              changelist=1))
         self.assertEqual(dict(fuzz.default_split(4)),
-                         dict(image=1, bruteforce=1, nvram=1, me=1, fit=1, amd=1, splitcode=1, pkcs7=1))
-        self.assertEqual(dict(fuzz.default_split(18)),
-                         dict(image=2, bruteforce=2, nvram=2, me=2, fit=2, amd=2, splitcode=2, pkcs7=2))
+                         dict(image=1, bruteforce=1, nvram=1, me=1, fit=1, amd=1, splitcode=1, pkcs7=1,
+                              changelist=1))
+        self.assertEqual(dict(fuzz.default_split(20)),
+                         dict(image=2, bruteforce=2, nvram=2, me=2, fit=2, amd=2, splitcode=2, pkcs7=2,
+                              changelist=2))
+
+
+class Start(unittest.TestCase):
+    def tearDown(self):
+        for folder in ('logs', 'changelist'):
+            shutil.rmtree(os.path.join(FUZZ, folder))
+        os.remove(fuzz.state_path('7'))
+
+    def test_a_target_without_folders_gets_them(self):
+        # libFuzzer stops at once when a folder isn't there, and the campaign looks started all the same
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out), mock.patch.object(fuzz.subprocess, 'Popen') as popen:
+            popen.return_value.pid = 1
+            fuzz.cmd_start(argparse.Namespace(n='7', hours=0.1, split='changelist=1'))
+        folders = [arg for arg in popen.call_args[0][0] if arg.startswith(os.path.join(FUZZ, 'changelist'))]
+        self.assertEqual([os.path.basename(f) for f in folders], ['corpus', 'seeds'])
+        for folder in folders:
+            self.assertTrue(os.path.isdir(folder), folder)
 
 
 class Verify(unittest.TestCase):

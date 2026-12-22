@@ -46,6 +46,8 @@ TARGETS = OrderedDict([
                    ['-max_len=65536', '-timeout=10', '-use_value_profile=1'])),
     ('pkcs7', ('uefitool_pkcs7_fuzzer', os.path.join(F, 'pkcs7'), 'pkcs7.dict',
                ['-max_len=16384', '-timeout=10', '-use_value_profile=1'])),
+    ('changelist', ('uefitool_changelist_fuzzer', os.path.join(F, 'changelist'), 'changelist.dict',
+                    ['-max_len=4096', '-timeout=10'])),
 ])
 
 
@@ -97,6 +99,8 @@ def cmd_start(a):
     for target, forks in split.items():
         binary, wdir, dictionary, extra = TARGETS[target]
         os.makedirs(artifacts_dir(target, a.n), exist_ok=True)
+        for folder in ('corpus', 'seeds'):  # libFuzzer stops when one isn't there
+            os.makedirs(os.path.join(wdir, folder), exist_ok=True)
         cmd = [os.path.join(F, 'build', binary), '-ignore_crashes=1', '-ignore_timeouts=1', '-ignore_ooms=1',
                '-rss_limit_mb=4096', '-max_total_time=%d' % seconds, '-print_final_stats=1', '-fork=%d' % forks,
                '-dict=' + os.path.join(DICTS, dictionary), '-artifact_prefix=' + artifacts_dir(target, a.n) + '/',
