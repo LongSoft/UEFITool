@@ -14,6 +14,7 @@ WITHOUT WARRANTIES OR REPRESENTATIONS OF ANY KIND, EITHER EXPRESS OR IMPLIED.
 #ifndef CHANGELIST_H
 #define CHANGELIST_H
 
+#include <string>
 #include <vector>
 
 #include "basetypes.h"
@@ -77,5 +78,14 @@ bool readChangeList(const UByteArray & text, ChangeList & list, std::vector<List
                     std::vector<ListRemark> & notes);
 // Writes a list that reads back as the same
 UByteArray writeChangeList(const ChangeList & list);
+
+// An item and a patch as the lines of a list have them
+std::string itemSpecToText(const ItemSpec & item);
+std::string patchToText(const BytePatch & patch);
+
+// Applies a patch to the data of a section, whose size stays as it is. It finds all places of a pattern first,
+// also those that overlap, then writes to them in their order, and returns how many there are. With a problem,
+// which goes on after the words "the patch", nothing is written
+UINT32 applyPatch(UByteArray & body, const BytePatch & patch, UString & problem);
 
 #endif // CHANGELIST_H

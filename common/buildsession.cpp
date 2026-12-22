@@ -153,13 +153,18 @@ UString BuildSession::problemWith(const ImageChange & change) const
     const UINT8 fault = builder.check(root, itemChangesOf(together)).error;
     if (fault != ReplaceErrors::None)
         return faultOf(*model, change, fault);
+    // All at once first, as each check goes through the whole tree
+    together = changes();
+    together.push_back(change);
+    if (builder.check(root, itemChangesOf(together)).error == ReplaceErrors::None)
+        return UString();
     for (size_t i = 0; i < entries.size(); i++) {
         together.assign(1, entries[i].change);
         together.push_back(change);
         if (builder.check(root, itemChangesOf(together)).error != ReplaceErrors::None)
             return conflictOf(*model, change, entries[i].change);
     }
-    return UString();
+    return nameOf(*model, change.index) + UString(" can't be changed together with the others in the list");
 }
 
 UINT32 BuildSession::add(const ImageChange & change, UString & problem)

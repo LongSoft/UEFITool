@@ -83,6 +83,7 @@ The engine is in `common/`. It builds with Qt types (`QByteArray`, `QString`) or
     other. `tryChanges` builds, parses and judges in one call that changes nothing, so it can run in a thread.
   - `itemcopies.*` finds the other places that hold the same file, section or volume, packed or relinked.
   - `changelist.*` reads and writes lists of changes as text files. `changelist.md` is their format, for users.
+    `listresolver.*` finds the items their lines mean in an image, and names the items of changes for a list.
 
 ## Building
 

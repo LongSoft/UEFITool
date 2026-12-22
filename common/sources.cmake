@@ -226,6 +226,7 @@ SET(COMMON_BUILDER_SOURCES
  buildsession.cpp
  changelist.cpp
  itemcopies.cpp
+ listresolver.cpp
  ffsbuilder.cpp
  layout.cpp
  itemplaces.cpp

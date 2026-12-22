@@ -535,7 +535,14 @@ static std::string kindText(const UINT8 kind)
     return "keep";
 }
 
-static std::string itemText(const ItemSpec & item)
+std::string patchToText(const BytePatch & patch)
+{
+    if (patch.isPattern)
+        return "P:" + uToUtf8(patch.find) + ":" + uToUtf8(patch.replace);
+    return "O:" + uToUtf8(usprintf("%X", patch.offset)) + ":" + uToUtf8(patch.replace);
+}
+
+std::string itemSpecToText(const ItemSpec & item)
 {
     const std::string guid = uToUtf8(guidToUString(item.guid, false));
     std::string text;
@@ -582,7 +589,7 @@ UByteArray writeChangeList(const ChangeList & list)
     for (size_t i = 0; i < list.lines.size(); i++) {
         const ChangeLine & line = list.lines[i];
         if (line.patches.empty()) {
-            text += kindText(line.kind) + " " + itemText(line.item);
+            text += kindText(line.kind) + " " + itemSpecToText(line.item);
             if (line.kind == ChangeKinds::ReplaceBody)
                 text += " body";
             if (line.kind != ChangeKinds::Remove && line.kind != ChangeKinds::Keep)
@@ -590,16 +597,83 @@ UByteArray writeChangeList(const ChangeList & list)
             text += "\n";
             continue;
         }
-        text += itemText(line.item);
-        for (size_t k = 0; k < line.patches.size(); k++) {
-            const BytePatch & patch = line.patches[k];
-            const std::string replace = uToUtf8(patch.replace);
-            if (patch.isPattern)
-                text += " P:" + uToUtf8(patch.find) + ":" + replace;
-            else
-                text += " O:" + uToUtf8(usprintf("%X", patch.offset)) + ":" + replace;
-        }
+        text += itemSpecToText(line.item);
+        for (size_t k = 0; k < line.patches.size(); k++)
+            text += " " + patchToText(line.patches[k]);
         text += "\n";
     }
     return UByteArray(text.data(), (int)text.size());
+}
+
+namespace {
+
+// A byte to look for or to write, and which of its bits count
+struct MaskedByte {
+    UINT8 value;
+    UINT8 mask;
+};
+
+} // namespace
+
+static std::vector<MaskedByte> maskedBytesOf(const std::string & digits)
+{
+    std::vector<MaskedByte> bytes;
+    for (size_t i = 0; i + 1 < digits.size(); i += 2) {
+        MaskedByte byte = { };
+        for (size_t k = i; k < i + 2; k++) {
+            const bool isAny = digits[k] == '.';
+            byte.value = (UINT8)(byte.value << 4);
+            byte.mask = (UINT8)(byte.mask << 4);
+            if (isAny)
+                continue;
+            byte.value = (UINT8)(byte.value | digitOf(digits[k]));
+            byte.mask = (UINT8)(byte.mask | (HEX - 1));
+        }
+        bytes.push_back(byte);
+    }
+    return bytes;
+}
+
+static bool isAt(const std::string & data, const size_t place, const std::vector<MaskedByte> & bytes)
+{
+    for (size_t i = 0; i < bytes.size(); i++) {
+        if (((UINT8)data[place + i] & bytes[i].mask) != bytes[i].value)
+            return false;
+    }
+    return true;
+}
+
+UINT32 applyPatch(UByteArray & body, const BytePatch & patch, UString & problem)
+{
+    const std::string replace = uToUtf8(patch.replace);
+    const std::string find = uToUtf8(patch.find);
+    if (!isBytePattern(replace) || (patch.isPattern && !isBytePattern(find))) {
+        problem = UString("isn't whole bytes in hex digits");
+        return 0;
+    }
+    const std::vector<MaskedByte> written = maskedBytesOf(replace);
+    const std::vector<MaskedByte> looked = maskedBytesOf(find);
+    std::string data(body.constData(), (size_t)body.size());
+    std::vector<size_t> places;
+    if (!patch.isPattern)
+        places.push_back(patch.offset);
+    for (size_t place = 0; patch.isPattern && place + looked.size() <= data.size(); place++) {
+        if (isAt(data, place, looked))
+            places.push_back(place);
+    }
+    // The last place is the one closest to the end
+    if (places.empty())
+        return 0;
+    if ((UINT64)places.back() + written.size() > data.size()) {
+        problem = usprintf("would write behind the end of the data, which has %Xh bytes", (UINT32)data.size());
+        return 0;
+    }
+    for (size_t i = 0; i < places.size(); i++) {
+        for (size_t k = 0; k < written.size(); k++) {
+            const UINT8 kept = (UINT8)data[places[i] + k] & (UINT8)~written[k].mask;
+            data[places[i] + k] = (char)(kept | written[k].value);
+        }
+    }
+    body = UByteArray(data.data(), (int)data.size());
+    return (UINT32)places.size();
 }

@@ -299,6 +299,51 @@ TEST_CASE("What isn't a text, or too much of one, isn't read")
     CHECK(more.list.lines.empty());
 }
 
+TEST_CASE("Patches are applied by the rules of the older versions")
+{
+    const struct {
+        const char* body;
+        bool isPattern;
+        UINT32 offset;
+        const char* find;
+        const char* replace;
+        UINT32 count; // 0 with a problem or without a match
+        const char* expected;
+        bool isRight;
+    } cases[] = {
+        { "abcabc", true, 0, "6263", "5859", 2, "aXYaXY", true },
+        { "abcabc", true, 0, "6.63", "58", 2, "aXcaXc", true },
+        { "abcabc", true, 0, "..63", "..59", 2, "abYabY", true },
+        { "jJzZ", true, 0, "6A", "2.", 1, "*JzZ", true },
+        { "jJzZ", true, 0, "4a", ".b", 1, "jKzZ", true },
+        { "aaaa", true, 0, "6161", "62", 3, "bbba", true },      // The places are found before anything is written
+        { "aXaX", true, 0, "6158", "615859", 0, "aXaX", false }, // The second place has too little behind it
+        { "aXaXb", true, 0, "6158", "615859", 2, "aXaXY", true },
+        { "abc", true, 0, "6162636465", "00", 0, "abc", true },
+        { "", true, 0, "00", "00", 0, "", true },
+        { "abc", false, 2, "", "58", 1, "abX", true },
+        { "abc", false, 0, "", "58..5A", 1, "XbZ", true },
+        { "abc", false, 3, "", "58", 0, "abc", false },
+        { "abc", false, 2, "", "5859", 0, "abc", false },
+        { "abc", false, 0xFFFFFFFF, "", "5859", 0, "abc", false },
+        { "abc", false, 0, "", "585", 0, "abc", false },
+        { "abc", false, 0, "", "5G", 0, "abc", false },
+        { "abc", false, 0, "", "", 0, "abc", false },
+        { "abc", true, 0, "616", "58", 0, "abc", false },
+        { "abc", true, 0, "", "58", 0, "abc", false },
+    };
+    for (size_t i = 0; i < sizeof(cases) / sizeof(cases[0]); i++) {
+        CAPTURE(i);
+        const BytePatch patch = { cases[i].isPattern, cases[i].offset, UString(cases[i].find),
+                                  UString(cases[i].replace) };
+        UByteArray body = toBytes(cases[i].body);
+        UString problem;
+        CHECK(applyPatch(body, patch, problem) == cases[i].count);
+        CHECK(textOf(body) == cases[i].expected);
+        CHECK(problem.isEmpty() == cases[i].isRight);
+    }
+}
+
 TEST_SUITE_END();
 
 }

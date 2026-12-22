@@ -179,6 +179,7 @@ ADD_EXECUTABLE(uefitool_unit_tests unit/unit_main.cpp unit/image_helpers.cpp
                unit/buildsession_tests.cpp
                unit/changelist_tests.cpp
                unit/itemcopies_tests.cpp
+               unit/listresolver_tests.cpp
                unit/treecomparison_tests.cpp
                ${COMMON}/compression/intel_split_code_tests.cpp
                ${COMMON}/compression/lz4_tests.cpp

@@ -1,0 +1,347 @@
+/* listresolver_tests.cpp
+
+ Copyright (c) 2026, Nikolaj Schlej. All rights reserved.
+ This program and the accompanying materials
+ are licensed and made available under the terms and conditions of the BSD License
+ which accompanies this distribution.  The full text of the license may be found at
+ http://opensource.org/licenses/bsd-license.php
+
+ THE PROGRAM IS DISTRIBUTED UNDER THE BSD LICENSE ON AN "AS IS" BASIS,
+ WITHOUT WARRANTIES OR REPRESENTATIONS OF ANY KIND, EITHER EXPRESS OR IMPLIED.
+
+ Tests of finding the items that a list of changes means.
+ */
+
+#include <string>
+#include <vector>
+
+#include "../../common/crypto/sha2.h"
+#include "../../common/formats/amd/amd_microcode.h"
+#include "../../common/formats/intel/intel_microcode.h"
+#include "../../common/formats/uefi/uefi_file.h"
+#include "../../common/formats/uefi/uefi_section.h"
+#include "../../common/listresolver.h"
+#include "../../common/types.h"
+#include "../../common/utility.h"
+#include "image_helpers.h"
+#include "parsed_image.h"
+#include "unit_tests.h"
+
+namespace {
+
+TEST_SUITE_BEGIN("list resolver");
+
+// The GUID of the test files with a letter, whose bytes are all that letter
+static std::string guidOf(const char letter)
+{
+    const std::string byte = str(usprintf("%02X", (UINT8)letter));
+    std::string text = "xxxxxxxx-xxxx-xxxx-xxxx-xxxxxxxxxxxx";
+    size_t digit = 0;
+    for (size_t i = 0; i < text.size(); i++) {
+        if (text[i] != 'x')
+            continue;
+        text[i] = byte[digit % 2];
+        digit++;
+    }
+    return text;
+}
+
+static std::string hashOf(const Parsed & image)
+{
+    UINT8 hash[SHA256_HASH_SIZE] = { };
+    sha256(image.bytes.constData(), (unsigned long)image.bytes.size(), hash);
+    return str(hexBytes(std::string(reinterpret_cast<const char*>(hash), sizeof(hash))));
+}
+
+static ItemSpec specOf(const std::string & text)
+{
+    ChangeList list;
+    std::vector<ListRemark> problems;
+    std::vector<ListRemark> notes;
+    REQUIRE(readChangeList(toBytes("image " + std::string(64, '0') + "\nkeep " + text), list, problems, notes));
+    return list.lines[0].item;
+}
+
+// What a list means in an image, with one file for all lines
+static ResolvedList resolved(const Parsed & image, const std::string & text, const std::string & file = "")
+{
+    ChangeList list;
+    std::vector<ListRemark> problems;
+    std::vector<ListRemark> notes;
+    REQUIRE(readChangeList(toBytes(text), list, problems, notes));
+    std::vector<UByteArray> files(list.lines.size());
+    for (size_t i = 0; i < files.size(); i++) {
+        if (!list.lines[i].file.isEmpty())
+            files[i] = toBytes(file);
+    }
+    const ResolvedList result = resolveChangeList(image.image(), list, files);
+    if (!result.problems.empty())
+        CHECK(result.changes.empty());
+    return result;
+}
+
+// The lines of remarks and their texts
+static std::string textsOf(const std::vector<ListRemark> & remarks)
+{
+    std::string text;
+    for (size_t i = 0; i < remarks.size(); i++)
+        text += std::to_string((unsigned)remarks[i].line) + " " + str(remarks[i].text) + "\n";
+    return text;
+}
+
+static bool holds(const std::string & text, const std::string & part)
+{
+    return text.find(part) != std::string::npos;
+}
+
+static UModelIndex addPart(TreeModel & model, const UINT32 offset, const UINT8 type, const UINT8 subtype,
+                           const std::string & header, const UModelIndex & parent)
+{
+    return model.addItem(offset, type, subtype, UString("part"), UString(), UString(), toBytes(header),
+                         toBytes(std::string(0x10, '.')), UByteArray(), parent);
+}
+
+TEST_CASE("Volumes, regions, microcode updates and places are found by what a line says")
+{
+    TreeModel model;
+    const UModelIndex root =
+        model.addItem(0, Types::Image, Subtypes::UefiImage, UString("image"), UString(), UString(), UByteArray(),
+                      toBytes(std::string(0x400, '.')), UByteArray());
+    const UModelIndex region = addPart(model, 0, Types::Region, Subtypes::MeRegion, "", root);
+    const UModelIndex volume = addPart(model, 0x40, Types::Volume, Subtypes::Ffs2Volume, "", root);
+    const UModelIndex plain = addPart(model, 0x80, Types::Volume, Subtypes::Ffs2Volume, "", root);
+    VOLUME_RECORD volumeRecord = { };
+    REQUIRE(model.addRecord(plain, volumeRecord));
+    volumeRecord.hasExtendedHeader = TRUE;
+    REQUIRE(ustringToGuid(uFromUtf8(guidOf('V')), volumeRecord.extendedHeaderGuid));
+    REQUIRE(model.addRecord(volume, volumeRecord));
+    std::string header(sizeof(INTEL_MICROCODE_HEADER), '\0');
+    put(header, offsetof(INTEL_MICROCODE_HEADER, ProcessorSignature), 0x906EA, 4);
+    const UModelIndex intel = addPart(model, 0xC0, Types::IntelMicrocode, 0, header, root);
+    header.assign(sizeof(AMD_MICROCODE_HEADER), '\0');
+    put(header, offsetof(AMD_MICROCODE_HEADER, ProcessorSignature), 0xA212, 2);
+    const UModelIndex amd = addPart(model, 0x140, Types::AmdMicrocode, 0, header, root);
+    const UModelIndex inVolume = addPart(model, 0, Types::Padding, 0, "", volume);
+    const struct {
+        std::string text;
+        std::vector<UModelIndex> expected;
+    } cases[] = {
+        { "volume " + guidOf('V'), std::vector<UModelIndex>(1, volume) },
+        { "volume " + guidOf('W'), std::vector<UModelIndex>() },
+        { "volume 00000000-0000-0000-0000-000000000000", std::vector<UModelIndex>() },
+        { "region ME", std::vector<UModelIndex>(1, region) },
+        { "region me", std::vector<UModelIndex>(1, region) },
+        { "region BIOS", std::vector<UModelIndex>() },
+        { "microcode 906EA", std::vector<UModelIndex>(1, intel) },
+        { "microcode A212", std::vector<UModelIndex>(1, amd) },
+        { "microcode A20F12", std::vector<UModelIndex>(1, amd) },
+        { "microcode 906EB", std::vector<UModelIndex>() },
+        { "at C0", std::vector<UModelIndex>(1, intel) },
+        { "at C1", std::vector<UModelIndex>() },
+        { "item 0", std::vector<UModelIndex>(1, root) },
+        { "item 0.1.0", std::vector<UModelIndex>(1, inVolume) },
+        { "item 0.1.1", std::vector<UModelIndex>() },
+        { "item 1", std::vector<UModelIndex>() },
+        { "item 0.4294967295", std::vector<UModelIndex>() },
+    };
+    for (size_t i = 0; i < sizeof(cases) / sizeof(cases[0]); i++) {
+        CAPTURE(cases[i].text);
+        CHECK(matchesOf(model, specOf(cases[i].text)) == cases[i].expected);
+    }
+    const std::vector<UModelIndex> nested = matchesOf(model, specOf("at 40"));
+    REQUIRE(nested.size() == 2);
+    CHECK(nested[0] == volume);
+    CHECK(nested[1] == inVolume);
+    model.setAction(volume, Actions::Remove);
+    CHECK(matchesOf(model, specOf("at 40")).empty());
+    CHECK(matchesOf(model, specOf("item 0.1.0")).empty());
+}
+
+TEST_CASE("Files and sections are found in packed data too, and sections by a GUID of their own")
+{
+    const std::string raw = ffsSection(EFI_SECTION_RAW, std::string(0x10, 'r'));
+    const std::string ui = ffsSection(EFI_SECTION_USER_INTERFACE, std::string("n\0\0\0", 4));
+    const std::string freeform = ffsSection(EFI_SECTION_FREEFORM_SUBTYPE_GUID, std::string(16, 'G') + "data");
+    const std::string inner =
+        volumeOf(fileWith('A', 0x20), ffsFile('T', EFI_FV_FILETYPE_FREEFORM, raw + ui + raw));
+    const Parsed image(volumeOf(ffsFile('F', EFI_FV_FILETYPE_FREEFORM, freeform), fileWith('A', 0x30),
+                                ffsFile('P', EFI_FV_FILETYPE_FIRMWARE_VOLUME_IMAGE,
+                                        ffsSection(EFI_SECTION_FIRMWARE_VOLUME_IMAGE, inner))));
+    const std::vector<UModelIndex> files = matchesOf(image.model, specOf(guidOf('A')));
+    REQUIRE(files.size() == 2);
+    CHECK(files[0] == image.file('A'));
+    CHECK(matchesOf(image.model, specOf(guidOf('T') + " 19")).size() == 2);
+    CHECK(matchesOf(image.model, specOf(guidOf('T') + " 15")).size() == 1);
+    CHECK(matchesOf(image.model, specOf(guidOf('T') + " 10")).empty());
+    // A section belongs to the file right around it
+    CHECK(matchesOf(image.model, specOf(guidOf('P') + " 19")).empty());
+    CHECK(matchesOf(image.model, specOf(guidOf('F') + " 18")).size() == 1);
+    CHECK(matchesOf(image.model, specOf(guidOf('G') + " 18")).size() == 1);
+}
+
+TEST_CASE("A line that several items fit has to say which one it means")
+{
+    const std::string a = fileWith('A', 0x20);
+    const Parsed image(volumeOf(a, fileWith('B', 0x20), padFile(0x100)) + volumeOf(fileWith('A', 0x30), a));
+    const std::vector<UModelIndex> files = matchesOf(image.model, specOf(guidOf('A')));
+    REQUIRE(files.size() == 3);
+    const std::string remove = "remove " + guidOf('A');
+    const ResolvedList none = resolved(image, remove);
+    REQUIRE(none.problems.size() == 1);
+    CHECK(none.problems[0].line == 1);
+    CHECK(none.problems[0].matches == files);
+    CHECK(holds(textsOf(none.problems), "3 items fit"));
+    CHECK(holds(textsOf(none.problems), "1/3 and 3/3 hold the same"));
+    CHECK(resolved(image, remove + " all").changes.size() == 3);
+    const ResolvedList second = resolved(image, remove + " 2/3");
+    REQUIRE(second.changes.size() == 1);
+    CHECK(second.changes[0].index == files[1]);
+    CHECK(second.changes[0].kind == ChangeKinds::Remove);
+    CHECK(resolved(image, remove + " 3/3").changes[0].index == files[2]);
+    CHECK(holds(textsOf(resolved(image, remove + " 2/2").problems), "1 3 items fit"));
+    const std::string other = "remove " + guidOf('B');
+    CHECK(resolved(image, other).changes.size() == 1);
+    CHECK(resolved(image, other + " 1/1").changes.size() == 1);
+    CHECK(resolved(image, other + " all").changes.size() == 1);
+    CHECK(holds(textsOf(resolved(image, other + " 1/2").problems), "Only one item fits"));
+    CHECK(holds(textsOf(resolved(image, "remove " + guidOf('C')).problems), "isn't in the image"));
+}
+
+TEST_CASE("Changes get the bytes and the name of their file")
+{
+    const Parsed image(volumeOf(fileWith('A', 0x20), fileWith('B', 0x20)));
+    const ResolvedList list =
+        resolved(image, "replace " + guidOf('A') + " 19 body new.bin\nkeep " + guidOf('B'), "new data");
+    REQUIRE(list.changes.size() == 2);
+    CHECK(list.changes[0].kind == ChangeKinds::ReplaceBody);
+    CHECK(list.changes[0].index == image.raw('A'));
+    CHECK(textOf(list.changes[0].bytes) == "new data");
+    CHECK(list.changes[0].source == UString("new.bin"));
+    CHECK(list.changes[1].kind == ChangeKinds::Keep);
+    CHECK(list.changes[1].bytes.isEmpty());
+}
+
+TEST_CASE("The patches of a section are one change, and those that find nothing are notes")
+{
+    const Parsed image(volumeOf(fileWith('A', 0x20), fileWith('B', 0x20), fileWith('A', 0x10)));
+    const std::string a = guidOf('A') + " 19 ";
+    const ResolvedList list = resolved(image,
+                                       a
+                                           + "O:0:5858 P:4142:41\n"
+                                           + guidOf('C')
+                                           + " 19 P:41:42\n"
+                                           + guidOf('B')
+                                           + " 19 P:99:42\n"
+                                           + a
+                                           + "P:585841:595A41");
+    CHECK(list.problems.empty());
+    REQUIRE(list.changes.size() == 2);
+    CHECK(list.changes[0].kind == ChangeKinds::ReplaceBody);
+    CHECK(list.changes[0].index == image.raw('A'));
+    CHECK(textOf(list.changes[0].bytes) == "YZ" + std::string(0x1E, 'A'));
+    CHECK(textOf(list.changes[1].bytes) == "YZ" + std::string(0xE, 'A'));
+    REQUIRE(list.notes.size() == 4);
+    CHECK(list.notes[0].line == 1);
+    CHECK(holds(textsOf(list.notes), "P:4142:41"));
+    CHECK(list.notes[2].line == 2);
+    CHECK(list.notes[3].line == 3);
+
+    // Patches that leave everything as it was
+    CHECK(holds(textsOf(resolved(image, a + "P:99:98").problems), "0 The list changes nothing"));
+    CHECK(holds(textsOf(resolved(image, a + "O:0:41").problems), "0 The list changes nothing"));
+    CHECK(holds(textsOf(resolved(image, "# Nothing").problems), "0 The list changes nothing"));
+    const ResolvedList outside = resolved(image, guidOf('B') + " 19 O:20:00\n" + a + "O:0:00");
+    REQUIRE(outside.problems.size() == 1);
+    CHECK(outside.problems[0].line == 1);
+}
+
+TEST_CASE("Two lines that can't both be done are a problem that names them")
+{
+    const Parsed image(volumeOf(fileWith('A', 0x20), fileWith('B', 0x20)));
+    const std::string a = guidOf('A');
+    const struct {
+        std::string text;
+        const char* first; // The line behind the one of the problem
+        UINT32 second;
+    } cases[] = {
+        { "keep " + guidOf('B') + "\n" + a + " 19 P:41:42\nreplace " + a + " 19 body a.bin", "line 2", 3 },
+        { "replace " + a + " a.ffs\n" + a + " 19 P:41:42", "line 1", 2 },
+        { "remove " + a + "\n\nreplace " + a + " 19 body a.bin", "line 1", 3 },
+        { "replace " + a + " 19 body a.bin\nremove " + a, "line 1", 2 },
+    };
+    for (size_t i = 0; i < sizeof(cases) / sizeof(cases[0]); i++) {
+        CAPTURE(i);
+        const ResolvedList list = resolved(image, cases[i].text, fileWith('A', 0x20));
+        REQUIRE(list.problems.size() == 1);
+        CHECK(list.problems[0].line == cases[i].second);
+        CHECK(holds(textsOf(list.problems), cases[i].first));
+    }
+    // What doesn't fit its item is a problem of its own line
+    const ResolvedList odd = resolved(image, "keep " + a + "\nremove item 0\nimage " + hashOf(image));
+    REQUIRE(odd.problems.size() == 1);
+    CHECK(odd.problems[0].line == 2);
+}
+
+TEST_CASE("Another image than the one a list is for matters only to places in it")
+{
+    const Parsed image(volumeOf(fileWith('A', 0x20), fileWith('B', 0x20)));
+    const std::string other = "image " + std::string(64, 'A') + "\n";
+    CHECK(resolved(image, other + "remove " + guidOf('A')).problems.empty());
+    const ResolvedList list = resolved(image, other + "remove item 0.0\nkeep at 48");
+    REQUIRE(list.problems.size() == 2);
+    CHECK(list.problems[0].line == 2);
+    CHECK(holds(textsOf(list.problems), "another image"));
+    CHECK(resolved(image, "image " + hashOf(image) + "\nkeep at 48").changes.size() == 1);
+}
+
+TEST_CASE("The list made of changes leads back to them")
+{
+    const std::string a = fileWith('A', 0x20);
+    const std::string twice =
+        ffsSection(EFI_SECTION_RAW, "first") + std::string(3, '\0') + ffsSection(EFI_SECTION_RAW, "again");
+    const Parsed image(volumeOf(a, fileWith('B', 0x20), ffsFile('T', EFI_FV_FILETYPE_FREEFORM, twice))
+                       + volumeOf(a, fileWith('C', 0x20)));
+    const std::vector<UModelIndex> files = matchesOf(image.model, specOf(guidOf('A')));
+    const std::vector<UModelIndex> sections = matchesOf(image.model, specOf(guidOf('T') + " 19"));
+    REQUIRE(files.size() == 2);
+    REQUIRE(sections.size() == 2);
+    const UByteArray bytes = toBytes(a);
+    const UString source("dir/all of a.ffs");
+    const ImageChange all[] = {
+        { ChangeKinds::Replace, files[1], bytes, source },
+        { ChangeKinds::ReplaceBody, sections[1], bytes, source },
+        { ChangeKinds::InsertBefore, image.file('B'), bytes, source },
+        { ChangeKinds::InsertBehind, sections[0], bytes, source },
+        { ChangeKinds::InsertInto, image.model.parent(files[0]), bytes, source },
+        { ChangeKinds::Remove, files[0], UByteArray(), UString() },
+        { ChangeKinds::Keep, image.file('C'), UByteArray(), UString() },
+    };
+    const size_t count = sizeof(all) / sizeof(all[0]);
+    for (size_t length = 1; length <= count; length++) {
+        CAPTURE(length);
+        const std::vector<ImageChange> changes(all, all + length);
+        const UByteArray written = writeChangeList(changeListOf(image.image(), changes));
+        // Only the volume has nothing to go by but its place
+        CHECK(holds(textOf(written), "image " + hashOf(image)) == (length > 4));
+        const ResolvedList back = resolved(image, textOf(written), a);
+        CHECK(textsOf(back.problems) == "");
+        REQUIRE(back.changes.size() == length);
+        for (size_t i = 0; i < length; i++) {
+            CAPTURE(i);
+            CHECK(back.changes[i].kind == changes[i].kind);
+            CHECK(back.changes[i].index == changes[i].index);
+            CHECK(back.changes[i].bytes == changes[i].bytes);
+            CHECK(back.changes[i].source == changes[i].source);
+        }
+    }
+
+    const Parsed flash(intelImage(false));
+    const UModelIndex region = matchesOf(flash.model, specOf("region ME"))[0];
+    const ImageChange change = { ChangeKinds::Replace, region, flash.model.body(region), UString("me.bin") };
+    const ChangeList list = changeListOf(flash.image(), std::vector<ImageChange>(1, change));
+    CHECK(textOf(writeChangeList(list)) == "replace region ME me.bin\n");
+}
+
+TEST_SUITE_END();
+
+}
