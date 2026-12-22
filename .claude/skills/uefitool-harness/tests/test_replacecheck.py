@@ -98,6 +98,14 @@ class Unexplained(unittest.TestCase):
         self.check([], items=split)
         self.check(['no item of the kind File / Raw was replaced'], items=ITEMS[:6])
 
+    def test_only_the_free_space_of_a_volume_with_files_can_stay_as_it_is(self):
+        space = (('0.0.2', 'Free space / ', 0xA8, 0, 0x158, (), ()),)
+        left_out = ['no item of the kind Free space /  was replaced']
+        for version, expected in ((2, []), (0, left_out)):
+            volume = with_item('0.0', records=('volume ffsVersion=%d revision=2' % version,))
+            self.check(expected, items=volume + space)
+        self.check(left_out, items=ITEMS + (('0.1', 'Free space / ', 0x200, 0, 0x10, (), ()),))
+
     def test_a_range_can_lie_in_places_that_touch(self):
         places = [(0x59, 0x5A), (0x58, 0x59), (0x5B, 0x5C)]
         self.assertTrue(replacecheck.is_inside(0x58, 0x5A, places))

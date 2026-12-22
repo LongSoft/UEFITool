@@ -44,6 +44,21 @@ static bool isSplitRest(const TreeModel & model, const UModelIndex & index)
     return model.record(index, restRecord);
 }
 
+// Whether an item has bytes of its own that a change can be tried on: no items in it, and not the free space of a
+// volume with files, which the builder turns changes of down, as it lays that space out anew
+static bool isLeafToChange(const TreeModel & model, const UModelIndex & index)
+{
+    if (model.rowCount(index) > 0 || model.bodySize(index) == 0)
+        return false;
+    if (model.type(index) != Types::FreeSpace)
+        return true;
+    const UModelIndex holder = model.parent(index);
+    VOLUME_RECORD volumeRecord = { };
+    return model.type(holder) != Types::Volume
+        || !model.record(holder, volumeRecord)
+        || volumeRecord.ffsVersion == 0;
+}
+
 // The items with bytes of their own in the image: those without items in them, whose body can change, and the
 // files, sections and volumes, which have fields to calculate
 static void collectItems(const TreeModel & model, const UModelIndex & index, ItemsByKind & leaves,
@@ -54,7 +69,7 @@ static void collectItems(const TreeModel & model, const UModelIndex & index, Ite
     const UINT8 type = model.type(index);
     const std::pair<UINT8, UINT8> kind(type, model.subtype(index));
     if (model.inImage(index)) {
-        if (model.rowCount(index) == 0 && model.bodySize(index) > 0 && !isSplitRest(model, index))
+        if (isLeafToChange(model, index) && !isSplitRest(model, index))
             leaves[kind].push_back(index);
         if (type == Types::File || type == Types::Section || type == Types::Volume)
             withFields[kind].push_back(index);
@@ -83,7 +98,7 @@ static void collectPackedItems(const TreeModel & model, const UModelIndex & inde
     UINT8 compressionBelow = compression;
     if (model.holdsUnpackedData(index))
         compressionBelow = compressionOfSection(&model, index);
-    if (canPack(compression) && model.rowCount(index) == 0 && model.bodySize(index) > 0)
+    if (canPack(compression) && isLeafToChange(model, index))
         items[compression].push_back(index);
     for (int i = 0; i < model.rowCount(index); i++)
         collectPackedItems(model, model.index(i, 0, index), compressionBelow, items);

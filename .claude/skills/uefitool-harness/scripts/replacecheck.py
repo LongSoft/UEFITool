@@ -20,6 +20,7 @@ PACKED_AGAIN = re.compile(r'^\[([0-9.]+)\] Packed again(, as \[[0-9.]+\] changed
 DATA = re.compile(r'^\[([0-9.]+)\] data$')
 TOO_LARGE = re.compile(r"^\[([0-9.]+)\] (?:needs [0-9A-F]+h more|can't be packed) in \[([0-9.]+)\]$")
 SPLIT = re.compile(r'^split-item firstSize=([0-9A-F]+)h restBase=([0-9A-F]+)h$')
+FILE_SYSTEM = re.compile(r'^volume ffsVersion=[1-9]')
 ITEM = re.compile(r'^\[([0-9.]+)\] (put back|own bytes)$')
 RANGE = re.compile(r'^([0-9A-F]+)h\+([0-9A-F]+)h$')
 BODY = re.compile(r'^\[([0-9.]+)\] Body replaced$')
@@ -114,12 +115,15 @@ def hashes_of(items):
 
 
 def leaf_kinds(items):
-    """The kinds of the items with bytes of their own in the image, one of each of which is replaced"""
+    """The kinds of the items with bytes of their own in the image, one of each of which is replaced. The builder
+    turns down changes of the free space of a volume with files, as it lays that out anew"""
     parents = {i['path'].rsplit('.', 1)[0] for i in items if '.' in i['path']}
+    with_files = {i['path'] for i in items if any(FILE_SYSTEM.match(r) for r in i['records'])}
     removed = {i['path'] for i in items if i.get('action') == 'Remove'}
     return {(i['type'], i['subtype']) for i in items
             if i['base'] is not None and i['body'] and i['path'] not in parents
             and not any(r.startswith('split-item-rest ') for r in i['records'])
+            and not (i['type'] == 'Free space' and i['path'].rpartition('.')[0] in with_files)
             and not removed.intersection((i['path'], *rebuildcheck.parents(i['path'])))}
 
 
