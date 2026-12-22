@@ -11,7 +11,8 @@
 
  libFuzzer target: reads the input as a list of changes to one small image, and tries the changes if every line
  fits the image. It aborts when a list that was read doesn't read back as the same, when the list made of its
- changes doesn't mean the same ones, or when a built image isn't as large as the opened one.
+ changes doesn't mean the same ones, when a built image isn't as large as the opened one, or when the outcome
+ names a difference that is a fault of the builder.
  With UEFITOOL_FUZZ_IMAGE set, the image the list is for is saved there.
  */
 
@@ -28,6 +29,7 @@
 #include "../../common/formats/uefi/uefi_section.h"
 #include "../../common/listresolver.h"
 #include "../../common/third-party/LZMA/LzmaCompress.h"
+#include "../../common/types.h"
 #include "../unit/image_helpers.h"
 #include "../unit/parsed_image.h"
 
@@ -165,6 +167,26 @@ static void checkListOf(const ParsedImage & image, const std::vector<ImageChange
     }
 }
 
+// The session takes only whole files and sections, so a build has to put them where they belong. Only new bytes
+// for other items, and new bodies, can read as something else
+static void checkTree(const ParsedImage & image, const std::vector<ImageChange> & changes,
+                      const BuildOutcome & outcome)
+{
+    for (size_t i = 0; i < outcome.refusals.size(); i++) {
+        const BuildRefusal & refusal = outcome.refusals[i];
+        bool isExplained = refusal.kind != RefusalKinds::OtherTree;
+        for (size_t k = 0; k < changes.size() && !isExplained; k++) {
+            const UINT8 type = image.model.type(changes[k].index);
+            const bool isWhole = type == Types::File || type == Types::Section;
+            const bool canReadOtherwise = changes[k].kind == ChangeKinds::ReplaceBody
+                || (changes[k].kind == ChangeKinds::Replace && !isWhole);
+            isExplained = canReadOtherwise && changes[k].index == refusal.tried.index;
+        }
+        if (!isExplained)
+            fail("a build doesn't do what its changes say:", str(refusal.tried.text));
+    }
+}
+
 extern "C" int LLVMFuzzerTestOneInput(const unsigned char* data, size_t size)
 {
     static const OpenedImage opened;
@@ -199,5 +221,6 @@ extern "C" int LLVMFuzzerTestOneInput(const unsigned char* data, size_t size)
     const BuildOutcome outcome = tryChanges(image, resolved.changes);
     if (!outcome.image.isEmpty() && outcome.image.size() != opened.bytes.size())
         fail("a built image has another size:", str(usprintf("%Xh", (UINT32)outcome.image.size())));
+    checkTree(image, resolved.changes, outcome);
     return 0;
 }
