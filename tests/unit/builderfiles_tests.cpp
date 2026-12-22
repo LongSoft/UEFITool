@@ -1,0 +1,165 @@
+/* builderfiles_tests.cpp
+
+ Copyright (c) 2026, Nikolaj Schlej. All rights reserved.
+ This program and the accompanying materials
+ are licensed and made available under the terms and conditions of the BSD License
+ which accompanies this distribution.  The full text of the license may be found at
+ http://opensource.org/licenses/bsd-license.php
+
+ THE PROGRAM IS DISTRIBUTED UNDER THE BSD LICENSE ON AN "AS IS" BASIS,
+ WITHOUT WARRANTIES OR REPRESENTATIONS OF ANY KIND, EITHER EXPRESS OR IMPLIED.
+
+ Tests of the files the console tool for changes reads and writes.
+ */
+
+#include <string>
+#include <vector>
+
+#if !defined(_WIN32)
+#include <sys/stat.h>
+#include <unistd.h>
+#endif
+
+#include "../../UEFIBuilder/files.h"
+#include "image_helpers.h"
+#include "test_folder.h"
+#include "unit_tests.h"
+
+namespace {
+
+TEST_SUITE_BEGIN("builder files");
+
+static const char FOLDER[] = "builderfiles_tests";
+
+TEST_CASE("A file is read as it was written, an empty one too")
+{
+    TestFolder folder(FOLDER);
+    const std::string all("\x00\r\n\x1A\xFF text", 10);
+    CHECK(contentOf(folder.file("a.bin", all)) == all);
+    CHECK(contentOf(folder.file("empty.bin", "")).empty());
+    const std::string large(0x50001, 'x');
+    CHECK(contentOf(folder.file("large.bin", large)) == large);
+}
+
+TEST_CASE("A name with other letters than English ones works")
+{
+    TestFolder folder(FOLDER);
+    const std::string name = folder.file("f\xC3\xBCr \xD0\x91.bin", "abc");
+    CHECK(isThere(name));
+    CHECK(contentOf(name) == "abc");
+}
+
+TEST_CASE("What isn't there or is a folder can't be read")
+{
+    TestFolder folder(FOLDER);
+    const std::string missing = folder.file("missing.bin");
+    CHECK_FALSE(isThere(missing));
+    CHECK_FALSE(isNoFile(missing));
+    CHECK(contentOf(missing) == "can't be read");
+    CHECK(isThere(FOLDER));
+    CHECK(isNoFile(FOLDER));
+    CHECK(contentOf(FOLDER) == "can't be read");
+    CHECK_FALSE(isNoFile(folder.file("a.bin", "abc")));
+}
+
+TEST_CASE("A file replaces an older one with its name")
+{
+    TestFolder folder(FOLDER);
+    const std::string name = folder.file("a.bin", "a longer text");
+    REQUIRE(writeFile(name, toBytes("new")));
+    CHECK(contentOf(name) == "new");
+}
+
+TEST_CASE("Nothing is left of a file that can't be written")
+{
+    TestFolder folder(FOLDER);
+    CHECK_FALSE(writeFile(std::string(FOLDER) + "/missing/a.bin", toBytes("abc")));
+    CHECK_FALSE(writeFile(FOLDER, toBytes("abc")));
+    CHECK(isNoFile(FOLDER));
+    CHECK_FALSE(isThere(std::string(FOLDER) + ".tmp"));
+}
+
+TEST_CASE("A file that has the other name already stays as it was")
+{
+    TestFolder folder(FOLDER);
+    const std::string first = folder.file("a.bin.tmp", "first");
+    const std::string second = folder.file("a.bin.tmp1", "second");
+    const std::string name = folder.file("a.bin", "abc");
+    CHECK(contentOf(name) == "abc");
+    CHECK(contentOf(first) == "first");
+    CHECK(contentOf(second) == "second");
+}
+
+TEST_CASE("Two names of one file are the same file, and two files with the same bytes aren't")
+{
+    TestFolder folder(FOLDER);
+    const std::string name = folder.file("a.bin", "abc");
+    const std::string other = folder.file("b.bin", "abc");
+    CHECK(isSameFile(name, name));
+    CHECK(isSameFile(name, std::string("./") + FOLDER + "/../" + FOLDER + "/a.bin"));
+    CHECK_FALSE(isSameFile(name, other));
+    CHECK_FALSE(isSameFile(name, folder.file("missing.bin")));
+    CHECK_FALSE(isSameFile(folder.file("missing.bin"), folder.file("missing.bin")));
+}
+
+#if !defined(_WIN32)
+TEST_CASE("The words of a run are those behind the name of the program")
+{
+    char program[] = "UEFIBuilder";
+    char first[] = "image.bin";
+    char second[] = "a b";
+    char* words[] = { program, first, second };
+    const std::vector<std::string> found = systemArguments(3, words);
+    REQUIRE(found.size() == 2);
+    CHECK(found[0] == "image.bin");
+    CHECK(found[1] == "a b");
+    CHECK(systemArguments(0, words).empty());
+}
+
+TEST_CASE("A link leads to the file, and writing over it leaves that file alone")
+{
+    TestFolder folder(FOLDER);
+    const std::string name = folder.file("a.bin", "abc");
+    const std::string soft = folder.file("soft.bin");
+    const std::string hard = folder.file("hard.bin");
+    REQUIRE(symlink("a.bin", soft.c_str()) == 0);
+    REQUIRE(link(name.c_str(), hard.c_str()) == 0);
+    CHECK(isSameFile(name, soft));
+    CHECK(isSameFile(name, hard));
+    REQUIRE(writeFile(soft, toBytes("new")));
+    CHECK(contentOf(name) == "abc");
+    CHECK(contentOf(soft) == "new");
+}
+
+TEST_CASE("A file that is protected isn't replaced")
+{
+    TestFolder folder(FOLDER);
+    const std::string name = folder.file("a.bin", "abc");
+    REQUIRE(chmod(name.c_str(), S_IRUSR) == 0);
+    if (access(name.c_str(), W_OK) != 0) { // The user root may write all files
+        CHECK_FALSE(writeFile(name, toBytes("new")));
+        CHECK(contentOf(name) == "abc");
+    }
+}
+#endif
+
+TEST_CASE("The names in a list are relative to its folder")
+{
+    CHECK(besideFile("list.txt", "a.ffs") == "a.ffs");
+    CHECK(besideFile("lists/list.txt", "a.ffs") == "lists/a.ffs");
+    CHECK(besideFile("../lists/list.txt", "b/a.ffs") == "../lists/b/a.ffs");
+    CHECK(besideFile("/list.txt", "a.ffs") == "/a.ffs");
+    CHECK(besideFile("lists/list.txt", "/files/a.ffs") == "/files/a.ffs");
+#if defined(_WIN32)
+    CHECK(besideFile("lists\\list.txt", "a.ffs") == "lists\\a.ffs");
+    CHECK(besideFile("C:list.txt", "a.ffs") == "C:a.ffs");
+    CHECK(besideFile("lists/list.txt", "\\files\\a.ffs") == "\\files\\a.ffs");
+    CHECK(besideFile("lists/list.txt", "D:\\a.ffs") == "D:\\a.ffs");
+#else
+    CHECK(besideFile("a\\list.txt", "C:a.ffs") == "C:a.ffs");
+#endif
+}
+
+TEST_SUITE_END();
+
+}

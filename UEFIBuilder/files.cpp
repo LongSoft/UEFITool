@@ -1,0 +1,283 @@
+/* files.cpp
+
+Copyright (c) 2026, Nikolaj Schlej. All rights reserved.
+This program and the accompanying materials
+are licensed and made available under the terms and conditions of the BSD License
+which accompanies this distribution.  The full text of the license may be found at
+http://opensource.org/licenses/bsd-license.php
+
+THE PROGRAM IS DISTRIBUTED UNDER THE BSD LICENSE ON AN "AS IS" BASIS,
+WITHOUT WARRANTIES OR REPRESENTATIONS OF ANY KIND, EITHER EXPRESS OR IMPLIED.
+
+*/
+
+#include "files.h"
+
+#include <climits>
+#include <cstdint>
+#include <cstdio>
+
+#if defined(_WIN32)
+#include <windows.h>
+
+#include <io.h>
+#include <shellapi.h>
+#else
+#include <fcntl.h>
+#include <sys/stat.h>
+#include <unistd.h>
+#endif
+
+namespace {
+
+// Names lead to one file if all of this is the same
+struct FileIdentity {
+    bool isFile; // Not a folder or a device
+    uint64_t volume;
+    uint64_t number;
+};
+
+} // namespace
+
+#if defined(_WIN32)
+
+static const char SEPARATORS[] = "/\\:";
+
+static std::wstring toSystem(const std::string & name)
+{
+    const int size = (int)name.size();
+    const int length = MultiByteToWideChar(CP_UTF8, 0, name.data(), size, NULL, 0);
+    std::wstring wide((size_t)length, L'\0');
+    if (length > 0)
+        MultiByteToWideChar(CP_UTF8, 0, name.data(), size, &wide[0], length);
+    return wide;
+}
+
+static std::string fromSystem(const std::wstring & wide)
+{
+    const int size = (int)wide.size();
+    const int length = WideCharToMultiByte(CP_UTF8, 0, wide.data(), size, NULL, 0, NULL, NULL);
+    std::string name((size_t)length, '\0');
+    if (length > 0)
+        WideCharToMultiByte(CP_UTF8, 0, wide.data(), size, &name[0], length, NULL, NULL);
+    return name;
+}
+
+// The words the program gets lack the letters that the system's code page doesn't have, so these are the system's
+std::vector<std::string> systemArguments(int argc, char* argv[])
+{
+    (void)argc;
+    (void)argv;
+    std::vector<std::string> words;
+    int count = 0;
+    wchar_t** const wide = CommandLineToArgvW(GetCommandLineW(), &count);
+    if (!wide)
+        return words;
+    for (int i = 1; i < count; i++)
+        words.push_back(fromSystem(wide[i]));
+    LocalFree(wide);
+    return words;
+}
+
+static bool identify(const std::string & name, FileIdentity & identity)
+{
+    const DWORD anyShare = FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE;
+    // The flag is for folders, which can't be opened without it
+    const HANDLE handle =
+        CreateFileW(toSystem(name).c_str(), 0, anyShare, NULL, OPEN_EXISTING, FILE_FLAG_BACKUP_SEMANTICS, NULL);
+    if (handle == INVALID_HANDLE_VALUE)
+        return false;
+    BY_HANDLE_FILE_INFORMATION info = { };
+    const bool isOnDisk = GetFileType(handle) == FILE_TYPE_DISK && GetFileInformationByHandle(handle, &info);
+    CloseHandle(handle);
+    identity.isFile = isOnDisk && (info.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY) == 0;
+    identity.volume = info.dwVolumeSerialNumber;
+    identity.number = ((uint64_t)info.nFileIndexHigh << 32) | info.nFileIndexLow;
+    return true;
+}
+
+static FILE* fileOf(const HANDLE handle, const char* const mode)
+{
+    if (handle == INVALID_HANDLE_VALUE)
+        return NULL;
+    const int number = _open_osfhandle(reinterpret_cast<intptr_t>(handle), 0);
+    if (number == -1) {
+        CloseHandle(handle);
+        return NULL;
+    }
+    FILE* const file = _fdopen(number, mode);
+    if (!file)
+        _close(number);
+    return file;
+}
+
+static FILE* openToRead(const std::string & name)
+{
+    return fileOf(CreateFileW(toSystem(name).c_str(), GENERIC_READ, FILE_SHARE_READ | FILE_SHARE_WRITE, NULL,
+                              OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, NULL),
+                  "rb");
+}
+
+// Fails if anything has the name already
+static FILE* createNew(const std::string & name)
+{
+    return fileOf(
+        CreateFileW(toSystem(name).c_str(), GENERIC_WRITE, 0, NULL, CREATE_NEW, FILE_ATTRIBUTE_NORMAL, NULL),
+        "wb");
+}
+
+static bool isProtected(const std::string & name)
+{
+    const DWORD attributes = GetFileAttributesW(toSystem(name).c_str());
+    return attributes != INVALID_FILE_ATTRIBUTES && (attributes & FILE_ATTRIBUTE_READONLY) != 0;
+}
+
+static bool renameFile(const std::string & from, const std::string & to)
+{
+    return MoveFileExW(toSystem(from).c_str(), toSystem(to).c_str(), MOVEFILE_REPLACE_EXISTING) != 0;
+}
+
+bool removeFile(const std::string & name)
+{
+    return DeleteFileW(toSystem(name).c_str()) != 0;
+}
+
+static bool isAbsolute(const std::string & name)
+{
+    return name[0] == '/' || name[0] == '\\' || (name.size() > 1 && name[1] == ':');
+}
+
+#else
+
+static const char SEPARATORS[] = "/";
+
+std::vector<std::string> systemArguments(int argc, char* argv[])
+{
+    std::vector<std::string> words;
+    for (int i = 1; i < argc; i++)
+        words.push_back(argv[i]);
+    return words;
+}
+
+static bool identify(const std::string & name, FileIdentity & identity)
+{
+    struct stat info;
+    if (stat(name.c_str(), &info) != 0)
+        return false;
+    identity.isFile = S_ISREG(info.st_mode);
+    identity.volume = (uint64_t)info.st_dev;
+    identity.number = (uint64_t)info.st_ino;
+    return true;
+}
+
+static FILE* openToRead(const std::string & name)
+{
+    return fopen(name.c_str(), "rb");
+}
+
+// Fails if anything has the name already
+static FILE* createNew(const std::string & name)
+{
+    const mode_t mode = S_IRUSR | S_IWUSR | S_IRGRP | S_IWGRP | S_IROTH | S_IWOTH;
+    const int number = open(name.c_str(), O_WRONLY | O_CREAT | O_EXCL, mode);
+    if (number == -1)
+        return NULL;
+    FILE* const file = fdopen(number, "wb");
+    if (!file)
+        close(number);
+    return file;
+}
+
+static bool isProtected(const std::string & name)
+{
+    return access(name.c_str(), W_OK) != 0;
+}
+
+static bool renameFile(const std::string & from, const std::string & to)
+{
+    return rename(from.c_str(), to.c_str()) == 0;
+}
+
+bool removeFile(const std::string & name)
+{
+    return unlink(name.c_str()) == 0;
+}
+
+static bool isAbsolute(const std::string & name)
+{
+    return name[0] == '/';
+}
+
+#endif
+
+bool readFile(const std::string & name, UByteArray & bytes)
+{
+    FILE* const file = openToRead(name);
+    if (!file)
+        return false;
+    std::string content;
+    std::vector<char> part(0x10000);
+    size_t size = fread(&part[0], 1, part.size(), file);
+    while (size > 0 && content.size() + size <= INT_MAX) {
+        content.append(&part[0], size);
+        size = fread(&part[0], 1, part.size(), file);
+    }
+    // Something is left if the file is too large
+    const bool isRead = size == 0 && ferror(file) == 0;
+    fclose(file);
+    if (isRead)
+        bytes = UByteArray(content.data(), (int)content.size());
+    return isRead;
+}
+
+bool isThere(const std::string & name)
+{
+    FileIdentity identity = { };
+    return identify(name, identity);
+}
+
+bool isNoFile(const std::string & name)
+{
+    FileIdentity identity = { };
+    return identify(name, identity) && !identity.isFile;
+}
+
+bool isSameFile(const std::string & first, const std::string & second)
+{
+    FileIdentity one = { };
+    FileIdentity other = { };
+    if (!identify(first, one) || !identify(second, other))
+        return false;
+    return one.volume == other.volume && one.number == other.number;
+}
+
+bool writeFile(const std::string & name, const UByteArray & bytes)
+{
+    static const unsigned MAX_NAMES = 100;
+    if (isThere(name) && (isNoFile(name) || isProtected(name)))
+        return false;
+    std::string otherName = name + ".tmp";
+    FILE* file = createNew(otherName);
+    for (unsigned i = 1; !file && i < MAX_NAMES; i++) {
+        otherName = name + ".tmp" + std::to_string(i);
+        file = createNew(otherName);
+    }
+    if (!file)
+        return false;
+    const size_t size = (size_t)bytes.size();
+    const bool isWritten = size == 0 || fwrite(bytes.constData(), 1, size, file) == size;
+    // What is still in a buffer is written when the file is closed, so that can fail too
+    const bool isClosed = fclose(file) == 0;
+    if (isWritten && isClosed && renameFile(otherName, name))
+        return true;
+    removeFile(otherName);
+    return false;
+}
+
+std::string besideFile(const std::string & file, const std::string & name)
+{
+    const size_t separator = file.find_last_of(SEPARATORS);
+    if (name.empty() || isAbsolute(name) || separator == std::string::npos)
+        return name;
+    return file.substr(0, separator + 1) + name;
+}

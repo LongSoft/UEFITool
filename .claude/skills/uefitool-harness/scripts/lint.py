@@ -54,7 +54,7 @@ import shape
 import sourcelists
 
 LIMIT = 115
-DIRS = ('common', 'UEFITool', 'UEFIExtract', 'UEFIFind', 'tests')
+DIRS = ('common', 'UEFITool', 'UEFIExtract', 'UEFIFind', 'UEFIBuilder', 'tests')
 # Vendored code keeps its own style
 SKIP = re.compile(r'(^|/)(common/third-party/|'
                   r'tests/third_party/|QHexView/|autogen/)')
