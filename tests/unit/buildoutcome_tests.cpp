@@ -20,6 +20,7 @@
 #include "../../common/formats/uefi/uefi_capsule.h"
 #include "../../common/formats/uefi/uefi_file.h"
 #include "../../common/formats/uefi/uefi_section.h"
+#include "../../common/formats/uefi/uefi_volume.h"
 #include "../../common/messages.h"
 #include "../../common/records.h"
 #include "../../common/types.h"
@@ -195,17 +196,21 @@ TEST_CASE("A new message is refused, unless a question names the hash it is abou
         bool isOnRoot;
         const char* withHash;
     } cases[] = {
-        { ProtectedRangeMessages::IbbHashInvalid, true, "broken-hash 1 " },
-        { ImageMessages::VolumeNotCovered, true, "broken-hash 1 " },
-        { ImageMessages::UncoveredRoomForFile, true, "broken-hash 1 " },
-        { ImageMessages::OtherVolumesNotCovered, true, "broken-hash 1 " },
-        { ImageMessages::HashesNotSigned, true, "broken-hash 1 " },
-        { MessageFormats::Dell + 1, false, "broken-hash 1 " },
-        { CpdMessages::BootPolicyHashInvalid, true, "broken-hash 1 " }, // At the item a hash in another one covers
-        { MeCodeMessages::ModuleHashInvalid, true, "broken-hash 1 " },
-        { CapsuleMessages::AptioSignatureInvalid, true, "broken-hash 1 " }, // A capsule is the root itself
-        { CapsuleMessages::AptioRootSignatureInvalid, true, "broken-hash 1 " },
-        { CapsuleMessages::AptioSignatureNotVerified, true, "broken-hash 1 " },
+        { ProtectedRangeMessages::IbbHashInvalid, true, "broken-hash 2 " },
+        { ImageMessages::VolumeNotCovered, true, "broken-hash 2 " },
+        { ImageMessages::UncoveredRoomForFile, true, "broken-hash 2 " },
+        { ImageMessages::OtherVolumesNotCovered, true, "broken-hash 2 " },
+        { ImageMessages::HashesNotSigned, true, "broken-hash 2 " },
+        { DellMessages::SignatureInvalid, false, "broken-hash 1 " }, // The question names it already
+        { DellMessages::SignatureInvalid, true, "refused 4 broken-hash 1 " },
+        { VolumeMessages::HeaderChecksumInvalid, false, "refused 4 broken-hash 1 " },
+        { FileMessages::HeaderChecksumInvalid, false, "refused 4 broken-hash 1 " },
+        { FileMessages::SizeInvalid, false, "refused 4 broken-hash 1 " },
+        { CpdMessages::BootPolicyHashInvalid, true, "broken-hash 2 " }, // At the item a hash in another one covers
+        { MeCodeMessages::ModuleHashInvalid, true, "broken-hash 2 " },
+        { CapsuleMessages::AptioSignatureInvalid, true, "broken-hash 2 " }, // A capsule is the root itself
+        { CapsuleMessages::AptioRootSignatureInvalid, true, "broken-hash 2 " },
+        { CapsuleMessages::AptioSignatureNotVerified, true, "broken-hash 2 " },
         { CapsuleMessages::AmiImageSizeInvalid, true, "refused 4 broken-hash 1 " },
         { CpdMessages::BootPolicyHashInvalid + 100, true, "refused 4 broken-hash 1 " },
         { ImageMessages::VolumeTopFileMissing, true, "refused 4 broken-hash 1 " },
@@ -221,7 +226,14 @@ TEST_CASE("A new message is refused, unless a question names the hash it is abou
         CHECK(refused.refusals[0].tried.index == place);
         CHECK(holds(refused.refusals[0].tried.text, "Something is odd"));
         image.addHash(IntegrityResults::Valid, 0, 0x40);
-        CHECK(summary(outcomeOf(image, 0x28, messages)) == cases[i].withHash);
+        const BuildOutcome outcome = outcomeOf(image, 0x28, messages);
+        CHECK(summary(outcome) == cases[i].withHash);
+        // What the parser says is there to read, in the question or in the refusal
+        const std::vector<OutcomeLine> & lines = outcome.questions[0].items;
+        if (cases[i].isOnRoot && outcome.refusals.empty()) {
+            REQUIRE(lines.size() == 2);
+            CHECK(holds(lines[1].text, "Something is odd"));
+        }
     }
 }
 

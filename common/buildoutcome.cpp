@@ -17,10 +17,19 @@ WITHOUT WARRANTIES OR REPRESENTATIONS OF ANY KIND, EITHER EXPRESS OR IMPLIED.
 #include <set>
 
 #include "bytereader.h"
+#include "formats/controllers/microchip_manifest.h"
+#include "formats/coreboot/coreboot_cbfs.h"
+#include "formats/intel/intel_acm.h"
+#include "formats/intel/intel_bios_guard.h"
+#include "formats/intel/intel_boot_guard.h"
 #include "formats/intel/intel_fsp.h"
+#include "formats/intel/intel_pfr.h"
+#include "formats/intel/intel_platform_boot_policy.h"
 #include "formats/intel/intel_ppam.h"
 #include "formats/uefi/uefi_capsule.h"
 #include "formats/uefi/uefi_file.h"
+#include "formats/uefi/uefi_section.h"
+#include "formats/uefi/uefi_volume.h"
 #include "records.h"
 #include "treecomparison.h"
 #include "types.h"
@@ -305,6 +314,7 @@ private:
     void judgeEffects(const std::vector<BuildEffect> & effects);
     void judgeCopies();
     bool isNamedHash(const BuildEffect & effect, const UModelIndex & item) const;
+    void addToHashQuestion(const OutcomeLine & line);
     bool isNewData(const UModelIndex & index) const;
     void judgeMessage(const BuildEffect & effect);
     void judgeLog();
@@ -365,6 +375,67 @@ void BuildJudge::judgeCopies()
     }
 }
 
+// Whether a message at an item with a hash is about that hash
+static bool isAboutOwnHash(const UINT32 message)
+{
+    switch (message) {
+        case CbfsMessages::FileHashInvalid:
+        case VolumeMessages::SignatureInvalid:
+        case SectionMessages::SignatureInvalid:
+        case AcmMessages::SignatureInvalid:
+        case AcmMessages::XmssSignatureInvalid:
+        case BiosGuardMessages::SignatureInvalid:
+        case BootGuardMessages::ManifestSignatureInvalid:
+        case BootGuardMessages::BootPolicyKeyHashDiffers:
+        case FspMessages::ManifestSignatureInvalid:
+        case PlatformBootPolicyMessages::KeyHashDiffers:
+        case PpamMessages::SignatureInvalid:
+        case PfrMessages::ContentHashInvalid:
+        case PfrMessages::ContentHashMissing:
+        case PfrMessages::SigningKeySignatureInvalid:
+        case PfrMessages::HeaderSignatureInvalid:
+        case PfrMessages::RootKeyNotTrusted:
+        case PfrMessages::RangeHashInvalid:
+        case PfrMessages::RangesNotVerified:
+        case IntelImageMessages::HashInvalid:
+        case MeMessages::ManifestSignatureInvalid:
+        case MeMessages::ManifestXmssSignatureInvalid:
+        case PspMessages::FileSignatureInvalid:
+        case PspMessages::KeySignatureInvalid:
+        case PspMessages::BiosSignatureInvalid:
+        case AmiMessages::HashedAreaChanged:
+        case DellMessages::SignatureInvalid:
+        case DellMessages::MeRangeHashInvalid:
+        case DellMessages::RangeHashInvalid:
+        case HpMessages::RangeTableSignatureInvalid:
+        case HpMessages::RangeSignatureInvalid:
+        case HpMessages::SignaturePageHashUnknown:
+        case HpMessages::BootBlockSignatureInvalid:
+        case HpMessages::HashTableHashInvalid:
+        case HpMessages::HashTableHssSignatureInvalid:
+        case HpMessages::HashTableRsaSignatureInvalid:
+        case ControllerMessages::EneSignatureInvalid:
+        case ControllerMessages::HpSignatureInvalid:
+        case ControllerMessages::SmscSignatureInvalid:
+        case ControllerMessages::MicrochipHeaderHashInvalid:
+        case ControllerMessages::MicrochipCodeHashInvalid:
+        case ControllerMessages::MicrochipHeaderSignatureInvalid:
+        case ControllerMessages::MicrochipCodeSignatureInvalid:
+        case ControllerMessages::TiConfigurationHashInvalid:
+        case ControllerMessages::TiHeaderHashInvalid:
+        case ControllerMessages::TiConfigurationBlockHashInvalid:
+        case ControllerMessages::AsusHashInvalid:
+        case ControllerMessages::AsusSignatureInvalid:
+        case ControllerMessages::HuaweiAreaHashInvalid:
+        case ControllerMessages::HuaweiSignatureInvalid:
+        case ControllerMessages::HuaweiHashInvalid:
+        case ControllerMessages::HpHssKeysSignatureInvalid:
+        case ControllerMessages::HpHssCodeSignatureInvalid:
+        case MicrochipMessages::RangeSignatureInvalid:            return true;
+    }
+    return false;
+}
+
 // Whether a message is about hashes, though the item it is at doesn't tell: those about protected ranges, about
 // what the hashes of the image cover, those at the item that a hash in another one covers, and those about the
 // signature of a capsule, which is the root of the tree with everything else in it
@@ -401,7 +472,8 @@ bool BuildJudge::isNamedHash(const BuildEffect & effect, const UModelIndex & ite
         return false;
     if (isAboutHashes(effect.message))
         return true;
-    for (UModelIndex holder = item; before.model.parent(holder).isValid(); holder = before.model.parent(holder)) {
+    for (UModelIndex holder = item; isAboutOwnHash(effect.message) && holder.isValid();
+         holder = before.model.parent(holder)) {
         if (hashHolders.count(holder.internalPointer()) > 0)
             return true;
     }
@@ -424,6 +496,17 @@ bool BuildJudge::isNewData(const UModelIndex & index) const
     return false;
 }
 
+// Adds what the parser says about a hash to the question that names it, unless that has a line on the item
+void BuildJudge::addToHashQuestion(const OutcomeLine & line)
+{
+    if (hashHolders.count(line.index.internalPointer()) > 0)
+        return;
+    UINT8 risk = RiskKinds::BrokenHash;
+    if (questions[risk].empty())
+        risk = RiskKinds::UnverifiedHash;
+    questions[risk].push_back(line);
+}
+
 // The item of a message is one of the new tree, which nobody has once the outcome is there
 void BuildJudge::judgeMessage(const BuildEffect & effect)
 {
@@ -435,7 +518,7 @@ void BuildJudge::judgeMessage(const BuildEffect & effect)
     if (effect.message == FileMessages::DuplicateGuid || isNewData(effect.index))
         questions[RiskKinds::OwnFile].push_back(line);
     else if (isNamedHash(effect, item))
-        return;
+        addToHashQuestion(line);
     else if (isOtherCopy)
         outcome.notes.push_back(line);
     else
