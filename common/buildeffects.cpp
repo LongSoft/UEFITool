@@ -85,7 +85,8 @@ private:
     const std::pair<UINT64, UINT64>* changeIn(const UINT64 start, const UINT64 end) const;
     bool firstChangedByte(const ByteRanges & ranges, UINT64 & place) const;
     bool firstChangedByteOf(const UModelIndex & index, UINT64 & place) const;
-    void addEffect(const UINT8 kind, const UModelIndex & index, const UString & text, const UINT32 group = 0);
+    void addEffect(const UINT8 kind, const UModelIndex & index, const UString & text, const UINT32 group = 0,
+                   const UINT32 message = 0);
     bool findHashOverChange(const HashFacts & hash);
     void findDroppedHashes(const UModelIndex & index);
     void compareHash(const HashFacts & hash, const HashFacts* hashNow);
@@ -133,9 +134,10 @@ EffectFinder::EffectFinder(const ParsedImage & imageBefore, const ParsedImage & 
       after(imageAfter)
 { }
 
-void EffectFinder::addEffect(const UINT8 kind, const UModelIndex & index, const UString & text, const UINT32 group)
+void EffectFinder::addEffect(const UINT8 kind, const UModelIndex & index, const UString & text, const UINT32 group,
+                             const UINT32 message)
 {
-    const BuildEffect effect = { kind, index, group, text };
+    const BuildEffect effect = { kind, index, group, message, text };
     effects.push_back(effect);
 }
 
@@ -469,7 +471,8 @@ void EffectFinder::compareMessages()
     }
     for (size_t i = 0; i < left.size(); i++) {
         const Message & message = after.messages[left[i]];
-        addEffect(BuildEffectKinds::NewMessage, message.index, messageToUString(&after.model, message));
+        addEffect(BuildEffectKinds::NewMessage, message.index, messageToUString(&after.model, message), 0,
+                  message.number);
     }
 }
 

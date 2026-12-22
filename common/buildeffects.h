@@ -38,6 +38,7 @@ struct BuildEffect {
     UINT8 kind;
     UModelIndex index; // In the tree from before the change, for a new message in the one from after it
     UINT32 group;      // Of the integrity records of the hash, 0 for an effect on none
+    UINT32 message;    // The number of a new message, 0 for any other effect
     UString text;
 };
 

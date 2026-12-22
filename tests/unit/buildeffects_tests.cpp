@@ -421,6 +421,26 @@ TEST_CASE("Only new warnings and errors are effects of a change, not those the i
     CHECK(effects(after, ParsedBytes(elsewhere)).size() == 1);
 }
 
+TEST_CASE("The effect of a new message has its number, and one of a hash has none")
+{
+    const ParsedBytes before(volumeOfThree("fghij"));
+    std::vector<std::string> files(1, ffsFile(0x41, EFI_FV_FILETYPE_RAW, "abcde"));
+    files.push_back(ffsFile(0x41, EFI_FV_FILETYPE_RAW, "fghij"));
+    files.push_back(ffsFile(0x43, EFI_FV_FILETYPE_RAW, "klmno"));
+    const ParsedBytes after(ffsVolume(files));
+    const std::vector<BuildEffect> found = effects(before, after);
+    REQUIRE(found.size() == 1);
+    CHECK(found[0].kind == BuildEffectKinds::NewMessage);
+    CHECK(found[0].message == FileMessages::DuplicateGuid);
+
+    PlainImage image;
+    image.addHash(IntegrityResults::Valid, 0, 0x40);
+    const std::vector<BuildEffect> broken = image.changedAt(0x30);
+    REQUIRE(broken.size() == 1);
+    CHECK(broken[0].kind == BuildEffectKinds::BreaksHash);
+    CHECK(broken[0].message == 0);
+}
+
 TEST_CASE("Information messages are no effects of a change, and a second message of one kind is")
 {
     PlainImage image;
