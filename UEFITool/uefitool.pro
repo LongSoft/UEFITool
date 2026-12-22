@@ -42,6 +42,7 @@ HEADERS += uefitool.h \
  ../common/records.h \
  ../common/builderfields.h \
  ../common/buildeffects.h \
+ ../common/treecomparison.h \
  ../common/ffsbuilder.h \
  ../common/layout.h \
  ../common/itemplaces.h \
@@ -255,6 +256,7 @@ SOURCES += uefitool_main.cpp \
  ../common/utility.cpp \
  ../common/builderfields.cpp \
  ../common/buildeffects.cpp \
+ ../common/treecomparison.cpp \
  ../common/ffsbuilder.cpp \
  ../common/layout.cpp \
  ../common/itemplaces.cpp \

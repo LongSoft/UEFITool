@@ -620,29 +620,6 @@ TEST_CASE("Code in a file isn't moved by a section in front of it when it can't 
     CHECK(image.empty());
 }
 
-// Two modules behind a file, linked for a volume at an address. The second one has its base in the header of the
-// image it was made from, like modules of older tools
-static std::string volumeWithModules(const size_t size, const UINT32 address, const bool hasRelocations = true,
-                                     const size_t volumeSize = 0)
-{
-    const std::string first = fileWith('A', size);
-    const size_t headers = sizeof(EFI_FFS_FILE_HEADER) + sizeof(EFI_COMMON_SECTION_HEADER);
-    const size_t moduleM = 0x48 + ALIGN8(first.size());
-    const std::string fileM =
-        ffsFile('M', EFI_FV_FILETYPE_PEIM, teLinkedFor(address + (UINT32)(moduleM + headers), hasRelocations));
-    const size_t moduleN = moduleM + ALIGN8(fileM.size());
-    const std::string fileN =
-        ffsFile('N', EFI_FV_FILETYPE_PEIM, teLinkedFor(address + (UINT32)(moduleN + headers)));
-    const std::string files[] = { first, fileM, fileN, fileWith('C', 0x20) };
-    return ffsVolume(std::vector<std::string>(files, files + 4), volumeSize);
-}
-
-// The same volume with free space for more modules
-static std::string roomyVolumeWithModules(const UINT32 address)
-{
-    return volumeWithModules(0x100, address, true, 0x2000);
-}
-
 // Checks that the modules of a volume are what they would be if it had been built with a first file of another
 // size
 static void checkModules(const Parsed & after, const std::string & wantedVolume)

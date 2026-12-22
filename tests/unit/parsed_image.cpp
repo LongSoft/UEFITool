@@ -117,3 +117,25 @@ std::string teLinkedFor(const UINT32 address, const bool hasRelocations)
     put(te, offsetof(EFI_COMMON_SECTION_HEADER, Size), te.size(), sizeof(EFI_COMMON_SECTION_HEADER::Size));
     return te;
 }
+
+static const size_t VOLUME_HEADER_SIZE = 0x48; // With a block map of two entries
+
+std::string volumeWithModules(const size_t size, const UINT32 address, const bool hasRelocations,
+                              const size_t volumeSize)
+{
+    const std::string first = fileWith('A', size);
+    const size_t headers = sizeof(EFI_FFS_FILE_HEADER) + sizeof(EFI_COMMON_SECTION_HEADER);
+    const size_t moduleM = VOLUME_HEADER_SIZE + ALIGN8(first.size());
+    const std::string fileM =
+        ffsFile('M', EFI_FV_FILETYPE_PEIM, teLinkedFor(address + (UINT32)(moduleM + headers), hasRelocations));
+    const size_t moduleN = moduleM + ALIGN8(fileM.size());
+    const std::string fileN =
+        ffsFile('N', EFI_FV_FILETYPE_PEIM, teLinkedFor(address + (UINT32)(moduleN + headers)));
+    const std::string files[] = { first, fileM, fileN, fileWith('C', 0x20) };
+    return ffsVolume(std::vector<std::string>(files, files + 4), volumeSize);
+}
+
+std::string roomyVolumeWithModules(const UINT32 address)
+{
+    return volumeWithModules(0x100, address, true, 0x2000);
+}

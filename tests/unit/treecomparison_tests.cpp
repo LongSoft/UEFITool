@@ -1,0 +1,310 @@
+/* treecomparison_tests.cpp
+
+ Copyright (c) 2026, Nikolaj Schlej. All rights reserved.
+ This program and the accompanying materials
+ are licensed and made available under the terms and conditions of the BSD License
+ which accompanies this distribution.  The full text of the license may be found at
+ http://opensource.org/licenses/bsd-license.php
+
+ THE PROGRAM IS DISTRIBUTED UNDER THE BSD LICENSE ON AN "AS IS" BASIS,
+ WITHOUT WARRANTIES OR REPRESENTATIONS OF ANY KIND, EITHER EXPRESS OR IMPLIED.
+
+ Tests of the comparison of an image with the one that changes made of it.
+ */
+
+#include <string>
+#include <vector>
+
+#include "../../common/bytereader.h"
+#include "../../common/ffsbuilder.h"
+#include "../../common/formats/uefi/uefi_file.h"
+#include "../../common/formats/uefi/uefi_section.h"
+#include "../../common/treecomparison.h"
+#include "../../common/types.h"
+#include "image_helpers.h"
+#include "parsed_image.h"
+#include "unit_tests.h"
+
+namespace {
+
+TEST_SUITE_BEGIN("tree comparison");
+
+// The changes of several lists in one, for the same image
+static ItemChanges together(const ItemChanges & first, const ItemChanges & second)
+{
+    ItemChanges all = first;
+    all.replacements.insert(all.replacements.end(), second.replacements.begin(), second.replacements.end());
+    all.insertions.insert(all.insertions.end(), second.insertions.begin(), second.insertions.end());
+    all.removals.insert(all.removals.end(), second.removals.begin(), second.removals.end());
+    all.kept.insert(all.kept.end(), second.kept.begin(), second.kept.end());
+    return all;
+}
+
+// The differences, one line for each, with the type of the item from before if there is one
+static std::string differencesIn(const Parsed & before, const Parsed & after, const ItemChanges & changes)
+{
+    TreeComparison comparison(before.model, after.model, changes);
+    const std::vector<TreeDifference> found = comparison.find();
+    std::string text;
+    for (size_t i = 0; i < found.size(); i++) {
+        if (found[i].before.isValid())
+            text += str(itemTypeToUString(before.model.type(found[i].before))) + " ";
+        text += str(found[i].text) + "\n";
+    }
+    return text;
+}
+
+// The image that changes make, which has to be possible
+static std::string changed(const Parsed & before, const ItemChanges & changes)
+{
+    std::string image;
+    REQUIRE(built(before, changes, image).error == ReplaceErrors::None);
+    return image;
+}
+
+// A volume with room between its files, and one at the end that has to stay
+static std::string volumeWithRoom()
+{
+    return volumeOf(fileWith('A', 0x20), fileWith('B', 0x20), padFile(0x400),
+                    fileWith('C', 0x20, FFS_ATTRIB_FIXED));
+}
+
+TEST_CASE("What a list of changes does to the items of a volume is no difference")
+{
+    const Parsed before(volumeWithRoom());
+    const UModelIndex volume = before.model.parent(before.file('A'));
+    const std::string file = fileWith('X', 0x30);
+    const ItemChanges larger = replacing(before.raw('A'), std::string(0x40, 'Z'), true);
+    const ItemChanges other = replacing(before.file('A'), fileWith('Y', 0x40), false);
+    const ItemChanges intoVolume = inserting(volume, InsertPlaces::Into, file);
+    const ItemChanges cases[] = {
+        ItemChanges(),
+        larger,
+        other,
+        removing(before.file('B')),
+        inserting(before.file('A'), InsertPlaces::Before, file),
+        inserting(before.file('B'), InsertPlaces::Before, file),
+        inserting(before.file('B'), InsertPlaces::Behind, file),
+        intoVolume,
+        together(larger, together(removing(before.file('B')), intoVolume)),
+        together(removing(before.file('B')), inserting(before.file('B'), InsertPlaces::Behind, file)),
+        together(inserting(before.file('A'), InsertPlaces::Behind, file),
+                 inserting(before.file('A'), InsertPlaces::Behind, fileWith('W', 0x10))),
+    };
+    for (size_t i = 0; i < sizeof(cases) / sizeof(cases[0]); i++) {
+        CAPTURE(i);
+        const Parsed after(changed(before, cases[i]));
+        CHECK(differencesIn(before, after, cases[i]) == "");
+        TreeComparison comparison(before.model, after.model, cases[i]);
+        (void)comparison.find();
+        CHECK(comparison.itemBefore(after.file('C')) == before.file('C'));
+        CHECK(comparison.itemBefore(after.raw('C')) == before.raw('C'));
+        CHECK(comparison.itemBefore(after.model.index(0, 0)) == before.model.index(0, 0));
+        CHECK_FALSE(comparison.itemBefore(UModelIndex()).isValid());
+        if (!cases[i].insertions.empty()) {
+            CHECK(comparison.inserted(0) == after.file('X'));
+            CHECK(comparison.itemBefore(after.raw('X')) == volume);
+        }
+    }
+}
+
+TEST_CASE("A replaced item is found in the new tree, with its data or as a whole")
+{
+    const Parsed before(volumeWithRoom());
+    const ItemChanges changes = together(replacing(before.raw('A'), std::string(0x40, 'Z'), true),
+                                         replacing(before.file('B'), fileWith('Y', 0x40), false));
+    const Parsed after(changed(before, changes));
+    TreeComparison comparison(before.model, after.model, changes);
+    CHECK(comparison.find().empty());
+    CHECK(comparison.replaced(0) == after.raw('A'));
+    CHECK(comparison.replaced(1) == after.file('Y'));
+    CHECK(comparison.itemBefore(after.file('Y')) == before.file('B'));
+    CHECK(comparison.itemBefore(after.raw('Y')) == before.file('B'));
+    CHECK_FALSE(comparison.replaced(2).isValid());
+    CHECK_FALSE(comparison.inserted(0).isValid());
+}
+
+TEST_CASE("A copy of a file goes into the volume where the file with its GUID isn't the old one")
+{
+    const Parsed before(volumeWithRoom());
+    const UModelIndex volume = before.model.parent(before.file('A'));
+    const ItemChanges changes = inserting(volume, InsertPlaces::Into, fileWith('B', 0x30));
+    const Parsed after(changed(before, changes));
+    TreeComparison comparison(before.model, after.model, changes);
+    CHECK(comparison.find().empty());
+    const UModelIndex copy = comparison.inserted(0);
+    REQUIRE(copy.isValid());
+    CHECK(copy != after.file('B'));
+    CHECK(after.model.bodySize(after.model.index(0, 0, copy)) == 0x30);
+    CHECK(comparison.itemBefore(after.file('B')) == before.file('B'));
+}
+
+TEST_CASE("Sections that go into a file are behind the others")
+{
+    const Parsed before(volumeWithRoom());
+    const std::string name = ffsSection(EFI_SECTION_USER_INTERFACE, std::string("n\0\0\0", 4));
+    const ItemChanges changes = together(inserting(before.file('A'), InsertPlaces::Into, name),
+                                         inserting(before.raw('B'), InsertPlaces::Before, name));
+    const Parsed after(changed(before, changes));
+    TreeComparison comparison(before.model, after.model, changes);
+    CHECK(comparison.find().empty());
+    CHECK(comparison.inserted(0) == after.model.index(1, 0, after.file('A')));
+    CHECK(comparison.inserted(1) == after.model.index(0, 0, after.file('B')));
+}
+
+TEST_CASE("An empty pad file that is inserted is room like any other")
+{
+    const Parsed before(volumeWithRoom());
+    const ItemChanges changes = inserting(before.file('A'), InsertPlaces::Behind, padFile(0x40));
+    const Parsed after(changed(before, changes));
+    TreeComparison comparison(before.model, after.model, changes);
+    CHECK(comparison.find().empty());
+    CHECK_FALSE(comparison.inserted(0).isValid());
+}
+
+TEST_CASE("Items that no change explains are differences, on the items from before")
+{
+    const Parsed before(volumeWithRoom());
+    const ItemChanges none;
+    const ItemChanges larger = replacing(before.raw('A'), std::string(0x40, 'A'), true);
+    const ItemChanges inserted = inserting(before.file('A'), InsertPlaces::Behind, fileWith('X', 0x20));
+    const std::string a = fileWith('A', 0x20);
+    const std::string b = fileWith('B', 0x20);
+    const std::string c = fileWith('C', 0x20, FFS_ATTRIB_FIXED);
+    std::string otherData = b;
+    otherData[otherData.size() - 1] = 'Z';
+    const std::string largeA = fileWith('A', 0x40);
+    const struct {
+        std::string image;
+        ItemChanges changes;
+        std::string found;
+    } cases[] = {
+        { volumeOf(a, padFile(0x440), c), none, "Volume has 2 items, not 3\nFile is of another kind\n" },
+        { volumeOf(b, a, padFile(0x400), c), none, "File is of another kind\nFile is of another kind\n" },
+        { volumeOf(a, otherData, padFile(0x400), c), none, "Section has another body, at A0h\n" },
+        { volumeOf(largeA, b, padFile(0x400), c), larger, "File has to stay at 4C8h, and isn't there\n" },
+        { volumeOf(a, b, padFile(0x400), c), larger, "Section has another body, at 60h\n" },
+        { volumeOf(a, b, padFile(0x400), c), inserted,
+          "Volume has 3 items, not 4\nis of another kind\nFile is of another kind\n" },
+        { ffsVolume(std::vector<std::string> { a, fileWith('X', 0x28), b, padFile(0x3B8), c }), inserted,
+          "has another body, at 88h\n" },
+        { ffsVolume(
+              std::vector<std::string> { a, ffsFile('X', EFI_FV_FILETYPE_RAW, "RAW"), b, padFile(0x3E0), c }),
+          inserted, "is of another kind\n" },
+    };
+    for (size_t i = 0; i < sizeof(cases) / sizeof(cases[0]); i++) {
+        CAPTURE(i);
+        CHECK(differencesIn(before, Parsed(cases[i].image), cases[i].changes) == cases[i].found);
+    }
+}
+
+TEST_CASE("An item that was to be kept in place and moved is a difference")
+{
+    const Parsed before(volumeOf(fileWith('A', 0x20), fileWith('B', 0x20), padFile(0x400), fileWith('C', 0x20)));
+    ItemChanges changes = replacing(before.raw('A'), std::string(0x40, 'A'), true);
+    const Parsed after(changed(before, changes));
+    REQUIRE(differencesIn(before, after, changes) == "");
+    changes.kept.push_back(before.file('B'));
+    CHECK(differencesIn(before, after, changes) == "File has to stay at 88h, and isn't there\n");
+}
+
+TEST_CASE("Code is the same when it is linked for its new place, and only then")
+{
+    const Parsed before(roomyVolumeWithModules(0x820000));
+    const std::string module = ffsFile('X', EFI_FV_FILETYPE_PEIM, teLinkedFor(0x1000));
+    const ItemChanges cases[] = {
+        inserting(before.file('A'), InsertPlaces::Behind, module),
+        replacing(before.file('M'), module, false),
+        replacing(before.raw('A'), std::string(0x180, 'A'), true),
+    };
+    const char modules[] = { 'X', 'X', 'M' };
+    for (size_t i = 0; i < sizeof(cases) / sizeof(cases[0]); i++) {
+        CAPTURE(i);
+        std::string image = changed(before, cases[i]);
+        const Parsed after(image);
+        CHECK(differencesIn(before, after, cases[i]) == "");
+        // The address in the code, and a byte of it that is none
+        const size_t code = after.model.base(after.raw(modules[i])) + sizeof(EFI_COMMON_SECTION_HEADER);
+        const size_t places[] = { code + TE_ADDRESS, code + TE_ADDRESS + 0x20 };
+        for (size_t k = 0; k < 2; k++) {
+            CAPTURE(k);
+            std::string wrong = image;
+            wrong[places[k]] = (char)(wrong[places[k]] + 1);
+            CHECK(differencesIn(before, Parsed(wrong), cases[i]).find("has another body") != std::string::npos);
+        }
+    }
+}
+
+TEST_CASE("Only the bytes count where a raw area got other data, not the items the parser finds in it")
+{
+    const std::string first = volumeOf(fileWith('A', 0x20), fileWith('B', 0x20));
+    const std::string gap(0x1000, 'U');
+    const std::string image = first + gap + volumeOf(fileWith('C', 0x20), fileWith('D', 0x20));
+    const Parsed before(image);
+    const UModelIndex volume = before.model.parent(before.file('A'));
+    REQUIRE(before.model.rowCount(before.model.index(0, 0)) == 3);
+    const ItemChanges changes = replacing(volume, std::string(first.size(), 'U'), false);
+    const Parsed after(changed(before, changes));
+    REQUIRE(after.model.rowCount(after.model.index(0, 0)) == 2);
+    TreeComparison comparison(before.model, after.model, changes);
+    CHECK(comparison.find().empty());
+    CHECK(comparison.replaced(0) == after.model.index(0, 0, after.model.index(0, 0)));
+    CHECK(comparison.itemBefore(after.file('D')) == before.file('D'));
+
+    std::string wrong = changed(before, changes);
+    wrong[first.size() + 0x10] = 'V';
+    CHECK(differencesIn(before, Parsed(wrong), changes) == "Padding has another body, at 200h\n");
+}
+
+TEST_CASE("The rest of split data changes with the item it belongs to")
+{
+    const char* const bytes[] = { "abcd....efgh", "aXcd....efgY", "aXcd....ZfgY" };
+    TreeModel models[3];
+    for (size_t i = 0; i < 3; i++) {
+        const UByteArray image = toBytes(bytes[i]);
+        const UString name("part");
+        const UString none;
+        TreeModel & model = models[i];
+        const UByteArray empty;
+        const UModelIndex root = model.addItem(0, Types::Image, 0, name, none, none, empty, image, empty);
+        const UModelIndex item =
+            model.addItem(0, Types::CpdPartition, 0, name, none, none, empty, image.left(4), empty, root);
+        (void)model.addItem(4, Types::Padding, 0, name, none, none, empty, image.mid(4, 4), empty, root);
+        const UModelIndex rest =
+            model.addItem(8, Types::CpdPartition, 0, name, none, none, empty, image.mid(8, 4), empty, root);
+        SPLIT_ITEM_RECORD splitRecord = { };
+        splitRecord.firstSize = 4;
+        splitRecord.restBase = 8;
+        REQUIRE(model.addRecord(item, splitRecord));
+        SPLIT_ITEM_REST_RECORD restRecord = { };
+        REQUIRE(model.addRecord(rest, restRecord));
+        const UByteArray data = image.left(4) + image.mid(8, 4);
+        model.setUncompressedData(item, data);
+        (void)model.addItem(0, Types::Padding, 0, name, none, none, empty, data.left(6), empty, item);
+        (void)model.addItem(6, Types::Padding, 0, name, none, none, empty, data.mid(6), empty, item);
+    }
+    const UModelIndex item = models[0].index(0, 0, models[0].index(0, 0));
+    const ItemChanges changes = together(replacing(models[0].index(0, 0, item), "aXcdef", true),
+                                         replacing(models[0].index(1, 0, item), "gY", true));
+    CHECK(TreeComparison(models[0], models[1], changes).find().empty());
+    CHECK(TreeComparison(models[0], models[1], ItemChanges()).find().size() > 0);
+    CHECK(TreeComparison(models[0], models[2], changes).find().size() == 1);
+}
+
+TEST_CASE("The comparison stops after 20 differences")
+{
+    std::vector<std::string> files;
+    std::vector<std::string> others;
+    for (char letter = 'A'; letter < 'A' + 30; letter++) {
+        files.push_back(fileWith(letter, 0x20));
+        others.push_back(
+            ffsFile((UINT8)letter, EFI_FV_FILETYPE_FREEFORM, ffsSection(EFI_SECTION_RAW, std::string(0x20, '.'))));
+    }
+    const Parsed before(ffsVolume(files));
+    const Parsed after(ffsVolume(others));
+    CHECK(TreeComparison(before.model, after.model, ItemChanges()).find().size() == 20);
+}
+
+TEST_SUITE_END();
+
+}

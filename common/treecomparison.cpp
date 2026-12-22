@@ -1,0 +1,600 @@
+/* treecomparison.cpp
+
+Copyright (c) 2026, Nikolaj Schlej. All rights reserved.
+This program and the accompanying materials
+are licensed and made available under the terms and conditions of the BSD License
+which accompanies this distribution.  The full text of the license may be found at
+http://opensource.org/licenses/bsd-license.php
+
+THE PROGRAM IS DISTRIBUTED UNDER THE BSD LICENSE ON AN "AS IS" BASIS,
+WITHOUT WARRANTIES OR REPRESENTATIONS OF ANY KIND, EITHER EXPRESS OR IMPLIED.
+
+*/
+
+#include "treecomparison.h"
+
+#include <algorithm>
+#include <cstddef>
+
+#include "bytereader.h"
+#include "formats/hp/hp_version_block.h"
+#include "formats/uefi/uefi_file.h"
+#include "formats/uefi/uefi_pe.h"
+#include "formats/uefi/uefi_section.h"
+#include "newcode.h"
+#include "rebaseimage.h"
+#include "records.h"
+#include "types.h"
+#include "utility.h"
+
+static const size_t MAX_DIFFERENCES = 20;
+
+TreeComparison::TreeComparison(const TreeModel & before, const TreeModel & after, const ItemChanges & itemChanges)
+    : oldModel(before),
+      newModel(after),
+      changes(itemChanges),
+      oldPlaces(&before),
+      newReplaced(itemChanges.replacements.size()),
+      newInserted(itemChanges.insertions.size())
+{
+    collectSplitRests(oldModel.index(0, 0));
+    for (size_t i = 0; i < changes.replacements.size(); i++) {
+        replacements[changes.replacements[i].index.internalPointer()] = i;
+        markHolders(changes.replacements[i].index);
+    }
+    for (size_t i = 0; i < changes.removals.size(); i++) {
+        removedItems.insert(changes.removals[i].internalPointer());
+        markHolders(changes.removals[i]);
+    }
+    for (size_t i = 0; i < changes.insertions.size(); i++) {
+        const UModelIndex & index = changes.insertions[i].index;
+        insertions[index.internalPointer()].push_back(i);
+        if (changes.insertions[i].place == InsertPlaces::Into)
+            holders.insert(index.internalPointer());
+        markHolders(index);
+    }
+    for (size_t i = 0; i < changes.kept.size(); i++)
+        keptItems.insert(changes.kept[i].internalPointer());
+}
+
+void TreeComparison::collectSplitRests(const UModelIndex & index)
+{
+    SPLIT_ITEM_REST_RECORD restRecord = { };
+    if (oldModel.record(index, restRecord))
+        splitRests[restRecord.itemBase] = index;
+    for (int i = 0; i < oldModel.rowCount(index); i++)
+        collectSplitRests(oldModel.index(i, 0, index));
+}
+
+// The bytes of a change in split data can be in the item at the other place as well
+void TreeComparison::markHolders(const UModelIndex & index)
+{
+    for (UModelIndex holder = oldModel.parent(index); holder.isValid(); holder = oldModel.parent(holder)) {
+        holders.insert(holder.internalPointer());
+        SPLIT_ITEM_RECORD splitRecord = { };
+        if (!oldModel.record(holder, splitRecord))
+            continue;
+        const std::map<UINT32, UModelIndex>::const_iterator rest = splitRests.find(oldModel.base(holder));
+        if (rest != splitRests.end() && changedRests.insert(rest->second.internalPointer()).second)
+            markHolders(rest->second);
+    }
+}
+
+void TreeComparison::addDifference(const UModelIndex & oldItem, const UModelIndex & newItem, const UString & text)
+{
+    const TreeDifference difference = { oldItem, newItem, text };
+    differences.push_back(difference);
+}
+
+static bool isEmpty(const UByteArray & bytes)
+{
+    return isUniformByte(bytes, ERASED_BYTE) || isUniformByte(bytes, (UINT8)~ERASED_BYTE);
+}
+
+static bool isRoom(const TreeModel & model, const UModelIndex & index)
+{
+    const bool isPadFile = model.type(index) == Types::File && model.subtype(index) == EFI_FV_FILETYPE_PAD;
+    return model.type(index) == Types::FreeSpace || (isPadFile && isEmpty(model.body(index)));
+}
+
+// The same for a whole file that isn't in a tree
+static bool isEmptyPadFile(const UByteArray & file)
+{
+    EFI_FFS_FILE_HEADER header;
+    if (!ByteReader(file).read(0, header) || header.Type != EFI_FV_FILETYPE_PAD)
+        return false;
+    size_t headerSize = sizeof(EFI_FFS_FILE_HEADER);
+    if (header.Attributes & FFS_ATTRIB_LARGE_FILE)
+        headerSize = sizeof(EFI_FFS_FILE_HEADER2);
+    return isEmpty(file.mid((int)headerSize));
+}
+
+static bool isFileOrSection(const UINT8 type)
+{
+    return type == Types::File || type == Types::Section;
+}
+
+// The parser puts the pieces of data it doesn't understand into an item of their own, unless they are all that
+// their parent holds. So it is the pieces that are compared, wherever they are
+static void addContent(const TreeModel & model, const UModelIndex & parent, const bool withRoom,
+                       std::vector<UModelIndex> & items)
+{
+    for (int i = 0; i < model.rowCount(parent); i++) {
+        const UModelIndex item = model.index(i, 0, parent);
+        if (model.type(item) == Types::Padding && model.rowCount(item) > 0)
+            addContent(model, item, withRoom, items);
+        else if (withRoom || !isRoom(model, item))
+            items.push_back(item);
+    }
+}
+
+// Adds the new items that go to one place of an item, in the order of the list
+void TreeComparison::addInsertions(const UModelIndex & index, const UINT8 place,
+                                   std::vector<ExpectedItem> & items) const
+{
+    const std::map<const void*, std::vector<size_t>>::const_iterator found =
+        insertions.find(index.internalPointer());
+    if (found == insertions.end())
+        return;
+    for (size_t i = 0; i < found->second.size(); i++) {
+        const size_t number = found->second[i];
+        const ItemInsertion & insertion = changes.insertions[number];
+        if (insertion.place != place || isEmptyPadFile(insertion.bytes))
+            continue;
+        const ExpectedItem item = { UModelIndex(), NULL, &insertion, number, false };
+        items.push_back(item);
+    }
+}
+
+// Adds what the new tree has to have of the items in a parent, and the new ones next to them
+void TreeComparison::addExpected(const UModelIndex & parent, std::vector<ExpectedItem> & items) const
+{
+    for (int i = 0; i < oldModel.rowCount(parent); i++) {
+        ExpectedItem item = { oldModel.index(i, 0, parent), NULL, NULL, 0, false };
+        const std::map<const void*, size_t>::const_iterator replacement =
+            replacements.find(item.index.internalPointer());
+        bool isLeftOut = removedItems.count(item.index.internalPointer()) > 0;
+        if (replacement != replacements.end()) {
+            item.number = replacement->second;
+            item.replacement = &changes.replacements[item.number];
+            UByteArray file = item.replacement->bytes;
+            if (item.replacement->isBody)
+                file = oldModel.header(item.index) + file;
+            isLeftOut = oldModel.type(item.index) == Types::File && isEmptyPadFile(file);
+        }
+        else if (isRoom(oldModel, item.index))
+            isLeftOut = true;
+        addInsertions(item.index, InsertPlaces::Before, items);
+        const bool isPadding = oldModel.type(item.index) == Types::Padding && !item.replacement;
+        if (isPadding && oldModel.rowCount(item.index) > 0)
+            addExpected(item.index, items);
+        else if (!isLeftOut)
+            items.push_back(item);
+        addInsertions(item.index, InsertPlaces::Behind, items);
+    }
+}
+
+UByteArray TreeComparison::guidOf(const ExpectedItem & item) const
+{
+    const int size = (int)sizeof(EFI_GUID);
+    if (item.insertion)
+        return item.insertion->bytes.left(size);
+    if (item.replacement && !item.replacement->isBody)
+        return item.replacement->bytes.left(size);
+    return oldModel.header(item.index).left(size);
+}
+
+// Finds the place of new items that go into their parent. In a volume the builder takes one with room, so the new
+// tree tells it. A file with the same GUID can be there already, and is told apart by its place or its bytes
+void TreeComparison::placeInto(const UModelIndex & oldParent, const std::vector<UModelIndex> & found,
+                               std::vector<ExpectedItem> & expected) const
+{
+    std::vector<ExpectedItem> added;
+    addInsertions(oldParent, InsertPlaces::Into, added);
+    if (added.empty())
+        return;
+    size_t place = expected.size();
+    bool isCertain = oldModel.type(oldParent) != Types::Volume;
+    const UByteArray guid = guidOf(added[0]);
+    for (size_t i = 0; i < found.size() && i <= expected.size() && !isCertain; i++) {
+        if (newModel.header(found[i]).left(guid.size()) != guid
+            || !holdsBytes(found[i], added[0].insertion->bytes, false))
+            continue;
+        isCertain = i == expected.size() || guidOf(expected[i]) != guid;
+        if (isCertain || place == expected.size())
+            place = i;
+    }
+    expected.insert(expected.begin() + (std::ptrdiff_t)place, added.begin(), added.end());
+}
+
+// In a raw area the parser can find any items in new bytes, and it joins paddings that follow each other
+void TreeComparison::markLoose(std::vector<ExpectedItem> & items) const
+{
+    for (size_t i = 0; i < items.size(); i++)
+        items[i].isLoose = items[i].replacement && !isFileOrSection(oldModel.type(items[i].index));
+    const size_t count = items.size();
+    for (size_t i = 1; i < count; i++) {
+        ExpectedItem & item = items[i];
+        item.isLoose = item.isLoose || (items[i - 1].isLoose && oldModel.type(item.index) == Types::Padding);
+    }
+    for (size_t i = count; i > 1; i--) {
+        ExpectedItem & item = items[i - 2];
+        item.isLoose = item.isLoose || (items[i - 1].isLoose && oldModel.type(item.index) == Types::Padding);
+    }
+}
+
+// Where an item lies in one around it. Its base doesn't tell that in split data, which is in two places
+static UINT32 offsetIn(const TreeModel & model, const UModelIndex & index, const UModelIndex & parent)
+{
+    UINT32 offset = 0;
+    for (UModelIndex item = index; item.isValid() && item != parent; item = model.parent(item))
+        offset += model.offset(item);
+    return offset;
+}
+
+// The bytes that an item of a raw area has to have. The builder calculates the fields in the header of a volume,
+// so the first bytes of one can be others
+UByteArray TreeComparison::bytesFor(const ExpectedItem & item, UINT32 & firstBytes) const
+{
+    firstBytes = 0;
+    if (!item.replacement)
+        return oldModel.full(item.index);
+    UByteArray bytes = item.replacement->bytes;
+    if (item.replacement->isBody)
+        bytes = oldModel.header(item.index) + bytes + oldModel.tail(item.index);
+    if (oldModel.type(item.index) == Types::Volume)
+        firstBytes = std::min(oldModel.headerSize(item.index), (UINT32)bytes.size());
+    return bytes;
+}
+
+// Compares a run of items whose place in the new tree other items can have. Takes those that are there from the
+// ones found. The bytes have to be the right ones, whatever items they are in now
+void TreeComparison::compareRange(const std::vector<ExpectedItem> & run, const UModelIndex & oldParent,
+                                  const UModelIndex & newParent, std::vector<UModelIndex> & found)
+{
+    const UINT32 start = offsetIn(oldModel, run.front().index, oldParent);
+    const UINT32 end = offsetIn(oldModel, run.back().index, oldParent) + oldModel.fullSize(run.back().index);
+    std::vector<UModelIndex> pieces;
+    addContent(newModel, newParent, true, pieces);
+    UByteArray bytes;
+    std::vector<UModelIndex> newItems(run.size());
+    for (size_t i = 0; i < pieces.size(); i++) {
+        const UINT32 offset = offsetIn(newModel, pieces[i], newParent);
+        if (offset < start || offset >= end)
+            continue;
+        bytes += newModel.full(pieces[i]);
+        for (size_t k = 0; k < run.size(); k++) {
+            const UINT32 place = offsetIn(oldModel, run[k].index, oldParent);
+            if (place >= offset && place - offset < newModel.fullSize(pieces[i]))
+                newItems[k] = pieces[i];
+            if (place <= offset)
+                oldItems[pieces[i].internalPointer()] = run[k].index;
+        }
+        found.erase(std::remove(found.begin(), found.end(), pieces[i]), found.end());
+    }
+    for (size_t i = 0; i < run.size(); i++) {
+        UINT32 firstBytes = 0;
+        const UByteArray wanted = bytesFor(run[i], firstBytes);
+        const UINT32 place = offsetIn(oldModel, run[i].index, oldParent) - start + firstBytes;
+        looseItems.insert(run[i].index.internalPointer());
+        if (run[i].replacement)
+            newReplaced[run[i].number] = newItems[i];
+        if (bytes.mid((int)place, (int)((UINT32)wanted.size() - firstBytes)) != wanted.mid((int)firstBytes))
+            addDifference(run[i].index, newItems[i],
+                          usprintf("has another body, at %Xh", oldModel.base(run[i].index)));
+    }
+}
+
+void TreeComparison::takeLoose(const UModelIndex & oldParent, const UModelIndex & newParent,
+                               std::vector<ExpectedItem> & expected, std::vector<UModelIndex> & found)
+{
+    markLoose(expected);
+    std::vector<ExpectedItem> others;
+    std::vector<ExpectedItem> run;
+    for (size_t i = 0; i < expected.size(); i++) {
+        if (expected[i].isLoose)
+            run.push_back(expected[i]);
+        else
+            others.push_back(expected[i]);
+        const bool isEnd = i + 1 == expected.size() || !expected[i + 1].isLoose;
+        if (!run.empty() && isEnd) {
+            compareRange(run, oldParent, newParent, found);
+            run.clear();
+        }
+    }
+    expected.swap(others);
+}
+
+// An image with nothing to relocate only states another base. The parser has a message for a wrong one
+static bool hasOtherBaseOnly(const UByteArray & left, const UByteArray & right)
+{
+    const int from = (int)offsetof(EFI_IMAGE_TE_HEADER, ImageBase);
+    const int to = from + (int)sizeof(UINT64);
+    return left.size() == right.size() && left.left(from) == right.left(from) && left.mid(to) == right.mid(to);
+}
+
+static bool isTeImage(const UByteArray & image, EFI_IMAGE_TE_HEADER & header)
+{
+    return ByteReader(image).read(0, header) && header.Signature == EFI_IMAGE_TE_SIGNATURE;
+}
+
+// Whether an image is another one, linked for the address that its header states now
+static bool isLinkedFrom(const UByteArray & original, const UByteArray & image)
+{
+    UINT64 oldBase = 0;
+    UINT64 newBase = 0;
+    if (!imageBaseOf(original, oldBase) || !imageBaseOf(image, newBase))
+        return false;
+    UByteArray linked = original;
+    if (rebaseImage(linked, (UINT32)(newBase - oldBase)) && linked == image)
+        return true;
+    EFI_IMAGE_TE_HEADER header;
+    const bool isTe = isTeImage(original, header);
+    UINT32 strippedSize = 0;
+    if (isTe)
+        strippedSize = (UINT32)header.StrippedSize - (UINT32)sizeof(header);
+    const UINT32 addresses[] = { (UINT32)newBase, (UINT32)newBase + strippedSize };
+    for (size_t i = 0; i < 2; i++) {
+        linked = original;
+        if (linkImageAt(linked, addresses[i], i == 0) && linked == image)
+            return true;
+    }
+    return isTe && hasOtherBaseOnly(original, image);
+}
+
+// Whether an item has the bytes that a change gives it. The builder calculates its header, and links the code in
+// it for its place
+bool TreeComparison::holdsBytes(const UModelIndex & newItem, const UByteArray & bytes, const bool isBody) const
+{
+    const UByteArray header = newModel.header(newItem);
+    const UByteArray found = newModel.body(newItem);
+    const int headerSize = (int)header.size();
+    UByteArray expected = bytes;
+    if (!isBody) {
+        const int size = (int)bytes.size() - headerSize - (int)newModel.tailSize(newItem);
+        expected = bytes.mid(headerSize, std::max(0, size));
+    }
+    if (found == expected)
+        return true;
+    VOLUME_RECORD volumeRecord = { };
+    if (found.size() != expected.size()
+        || !newModel.record(newModel.findParentOfType(newItem, Types::Volume), volumeRecord))
+        return false;
+    std::vector<NewImage> images;
+    if (newModel.type(newItem) == Types::File)
+        images = imagesInFile(header + expected, volumeRecord.ffsVersion, volumeRecord.revision);
+    else
+        images = imagesInSection(header + expected, volumeRecord.ffsVersion);
+    for (size_t i = 0; i < images.size(); i++) {
+        const int start = (int)images[i].offset - headerSize;
+        const int size = (int)images[i].size;
+        const UByteArray image = found.mid(start, size);
+        if (isLinkedFrom(expected.mid(start, size), image))
+            expected = expected.left(start) + image + expected.mid(start + size);
+    }
+    return found == expected;
+}
+
+// Whether an item is what a change makes it
+bool TreeComparison::isOfKind(const ExpectedItem & item, const UModelIndex & newItem) const
+{
+    const UINT8 type = newModel.type(newItem);
+    const UINT8 subtype = newModel.subtype(newItem);
+    if (item.replacement && item.replacement->isBody)
+        return type == oldModel.type(item.index) && subtype == oldModel.subtype(item.index);
+    UINT8 wantedType = Types::File;
+    if (item.replacement)
+        wantedType = oldModel.type(item.index);
+    else if (newModel.type(newModel.parent(newItem)) != Types::Volume)
+        wantedType = Types::Section;
+    UByteArray bytes;
+    if (item.replacement)
+        bytes = item.replacement->bytes;
+    else
+        bytes = item.insertion->bytes;
+    EFI_FFS_FILE_HEADER fileHeader;
+    EFI_COMMON_SECTION_HEADER sectionHeader;
+    const ByteReader reader(bytes);
+    if (wantedType == Types::File && reader.read(0, fileHeader))
+        return type == wantedType
+            && subtype == fileHeader.Type
+            && newModel.header(newItem).left(sizeof(EFI_GUID)) == bytes.left(sizeof(EFI_GUID));
+    return reader.read(0, sectionHeader) && type == wantedType && subtype == sectionHeader.Type;
+}
+
+void TreeComparison::compareNewItem(const ExpectedItem & item, const UModelIndex & newItem)
+{
+    if (!isOfKind(item, newItem)) {
+        addDifference(item.index, newItem, UString("is of another kind"));
+        return;
+    }
+    bool isSame = false;
+    if (item.insertion) {
+        newInserted[item.number] = newItem;
+        isSame = holdsBytes(newItem, item.insertion->bytes, false);
+    }
+    else {
+        newReplaced[item.number] = newItem;
+        isSame = holdsBytes(newItem, item.replacement->bytes, item.replacement->isBody);
+    }
+    if (!isSame)
+        addDifference(item.index, newItem, usprintf("has another body, at %Xh", newModel.base(newItem)));
+}
+
+// The block ends with a checksum over its volume
+static bool hasOtherChecksumOnly(const UByteArray & left, const UByteArray & right)
+{
+    const int size = (int)offsetof(HP_VERSION_BLOCK, Checksum);
+    return left.size() == right.size() && left.left(size) == right.left(size);
+}
+
+// Whether an item that nobody changed has its bytes. Code that runs in place has other addresses in it when it
+// moved, in its volume or with it
+bool TreeComparison::hasBody(const UModelIndex & oldItem, const UModelIndex & newItem, const UByteArray & expected)
+{
+    const UByteArray found = newModel.body(newItem);
+    if (oldModel.type(oldItem) == Types::HpVersionBlock)
+        return found == expected || hasOtherChecksumOnly(expected, found);
+    const UINT8 subtype = oldModel.subtype(oldItem);
+    const bool isCode =
+        oldModel.type(oldItem) == Types::Section && (subtype == EFI_SECTION_PE32 || subtype == EFI_SECTION_TE);
+    if (!isCode)
+        return found == expected;
+    const UINT32 inImage = newModel.base(newItem) - oldModel.base(oldItem);
+    const UINT32 inVolume = inImage
+        - newModel.base(newModel.findParentOfType(newItem, Types::Volume))
+        + oldModel.base(oldModel.findParentOfType(oldItem, Types::Volume));
+    // Code linked for its place has to be linked for the new one, where it can be
+    const UINT8 scope = oldPlaces.scopeOf(oldItem);
+    UINT32 distance = 0;
+    if (scope == LinkScopes::Image)
+        distance = inImage;
+    else if (scope == LinkScopes::Volume)
+        distance = inVolume;
+    UByteArray relinked = expected;
+    if (distance != 0 && rebaseImage(relinked, distance))
+        return relinked == found;
+    if (found == expected)
+        return true;
+    const UINT32 distances[] = { inImage, inVolume };
+    for (size_t i = 0; i < 2; i++) {
+        UByteArray linked = expected;
+        if (rebaseImage(linked, distances[i]) && linked == found)
+            return true;
+    }
+    return subtype == EFI_SECTION_TE && hasOtherBaseOnly(expected, found);
+}
+
+void TreeComparison::compareLeaves(const UModelIndex & oldItem, const UModelIndex & newItem)
+{
+    if (!hasBody(oldItem, newItem, oldModel.body(oldItem)))
+        addDifference(oldItem, newItem, usprintf("has another body, at %Xh", newModel.base(newItem)));
+    if (oldModel.header(oldItem) != newModel.header(newItem))
+        addDifference(oldItem, newItem, UString("has another header"));
+}
+
+void TreeComparison::compareItems(const UModelIndex & oldItem, const UModelIndex & newItem)
+{
+    if (oldModel.type(oldItem) != newModel.type(newItem)
+        || oldModel.subtype(oldItem) != newModel.subtype(newItem)
+        || oldModel.name(oldItem) != newModel.name(newItem)) {
+        addDifference(oldItem, newItem, UString("is of another kind"));
+        return;
+    }
+    // The parser keeps the used space a volume states only where the files end
+    const bool hadUsedSpace = !oldModel.records(oldItem, RecordKinds::VolumeUsedSpace).empty();
+    if (hadUsedSpace && newModel.records(newItem, RecordKinds::VolumeUsedSpace).empty())
+        addDifference(oldItem, newItem, UString("states another used space than its files take"));
+    const void* const item = oldItem.internalPointer();
+    const bool holdsChange = holders.count(item) > 0 || changedRests.count(item) > 0;
+    const bool hasSameHeader = oldModel.header(oldItem) == newModel.header(newItem);
+    if (!holdsChange && hasSameHeader && hasBody(oldItem, newItem, oldModel.body(oldItem))) {
+        sameItems.insert(newItem.internalPointer());
+        return;
+    }
+    const bool isLeaf = oldModel.rowCount(oldItem) == 0 && newModel.rowCount(newItem) == 0;
+    if (!isLeaf)
+        compareChildren(oldItem, newItem);
+    else if (changedRests.count(item) == 0)
+        compareLeaves(oldItem, newItem);
+}
+
+void TreeComparison::compareChildren(const UModelIndex & oldParent, const UModelIndex & newParent)
+{
+    std::vector<ExpectedItem> expected;
+    std::vector<UModelIndex> found;
+    addExpected(oldParent, expected);
+    addContent(newModel, newParent, false, found);
+    placeInto(oldParent, found, expected);
+    takeLoose(oldParent, newParent, expected, found);
+    if (expected.size() != found.size())
+        addDifference(oldParent, newParent,
+                      usprintf("has %u items, not %u", (UINT32)found.size(), (UINT32)expected.size()));
+    for (size_t i = 0; i < std::min(expected.size(), found.size()) && differences.size() < MAX_DIFFERENCES; i++) {
+        if (expected[i].index.isValid())
+            oldItems[found[i].internalPointer()] = expected[i].index;
+        if (expected[i].insertion || expected[i].replacement)
+            compareNewItem(expected[i], found[i]);
+        else
+            compareItems(expected[i].index, found[i]);
+    }
+}
+
+static bool hasFixedPlace(const TreeModel & model, const UModelIndex & index)
+{
+    const std::vector<ItemRecord> pins = model.records(index, RecordKinds::Pin);
+    for (size_t i = 0; i < pins.size(); i++) {
+        PIN_RECORD pinRecord = { };
+        if (ByteReader(pins[i].data).read(0, pinRecord) && pinRecord.reason != PinReasons::RunsInPlace)
+            return true;
+    }
+    return false;
+}
+
+// Looks the items that must not move up by their places
+void TreeComparison::comparePlaces(const UModelIndex & index)
+{
+    const void* const item = index.internalPointer();
+    const bool isChanged = replacements.count(item) > 0 || removedItems.count(item) > 0;
+    const bool isKept = keptItems.count(item) > 0;
+    if (!oldModel.inImage(index) || (isChanged && !isKept))
+        return;
+    // Those in a raw area with other data were compared by their places
+    if (isKept || (looseItems.count(item) == 0 && hasFixedPlace(oldModel, index))) {
+        const UINT32 base = oldModel.base(index);
+        UModelIndex found = newModel.findByBase(base);
+        while (found.isValid()
+               && newModel.base(found) == base
+               && (newModel.type(found) != oldModel.type(index)
+                   || newModel.subtype(found) != oldModel.subtype(index)))
+            found = newModel.parent(found);
+        if (!found.isValid() || newModel.base(found) != base)
+            addDifference(index, found, usprintf("has to stay at %Xh, and isn't there", base));
+    }
+    for (int i = 0; i < oldModel.rowCount(index) && !isChanged; i++)
+        comparePlaces(oldModel.index(i, 0, index));
+}
+
+std::vector<TreeDifference> TreeComparison::find()
+{
+    differences.clear();
+    compareChildren(UModelIndex(), UModelIndex());
+    comparePlaces(oldModel.index(0, 0));
+    if (differences.size() > MAX_DIFFERENCES)
+        differences.resize(MAX_DIFFERENCES);
+    return differences;
+}
+
+UModelIndex TreeComparison::replaced(const size_t number) const
+{
+    return number < newReplaced.size() ? newReplaced[number] : UModelIndex();
+}
+
+UModelIndex TreeComparison::inserted(const size_t number) const
+{
+    return number < newInserted.size() ? newInserted[number] : UModelIndex();
+}
+
+// The items in one that stayed the same have the same rows as before
+UModelIndex TreeComparison::itemBefore(const UModelIndex & after) const
+{
+    std::vector<int> rows;
+    UModelIndex item = after;
+    while (item.isValid() && oldItems.count(item.internalPointer()) == 0) {
+        rows.push_back(item.row());
+        item = newModel.parent(item);
+    }
+    if (!item.isValid())
+        return UModelIndex();
+    UModelIndex found = oldItems.find(item.internalPointer())->second;
+    if (sameItems.count(item.internalPointer()) == 0)
+        return found;
+    while (!rows.empty()) {
+        const UModelIndex child = oldModel.index(rows.back(), 0, found);
+        if (!child.isValid())
+            break;
+        found = child;
+        rows.pop_back();
+    }
+    return found;
+}

@@ -81,4 +81,12 @@ static const size_t TE_ADDRESS = 0x40; // In the image
 // A TE image linked for its address, and for the address of one of its own bytes. Its relocations name that one
 std::string teLinkedFor(const UINT32 address, const bool hasRelocations = true);
 
+// Two modules behind a file, linked for a volume at an address. The second one has its base in the header of the
+// image it was made from, like modules of older tools
+std::string volumeWithModules(const size_t size, const UINT32 address, const bool hasRelocations = true,
+                              const size_t volumeSize = 0);
+
+// The same volume with free space for more modules
+std::string roomyVolumeWithModules(const UINT32 address);
+
 #endif // PARSED_IMAGE_H

@@ -227,6 +227,7 @@ SET(COMMON_BUILDER_SOURCES
  itemplaces.cpp
  newcode.cpp
  rebaseimage.cpp
+ treecomparison.cpp
  volumelayout.cpp
  third-party/LZMA/LzmaCompress.c
  third-party/LZMA/SDK/C/LzFind.c
