@@ -14,7 +14,6 @@ WITHOUT WARRANTIES OR REPRESENTATIONS OF ANY KIND, EITHER EXPRESS OR IMPLIED.
 #ifndef TREEMODEL_H
 #define TREEMODEL_H
 
-
 #if defined(QT_CORE_LIB)
 // Use Qt classes
 #include <QAbstractItemModel>
@@ -175,7 +174,6 @@ public:
     // Appends a line, with a line break before it unless the info is empty or already ends in one: two breaks
     // in a row show as an empty line, also after the size lines prepended to every info once parsing ends
     void addInfoLine(const UModelIndex & index, const UString & line);
-
 
     bool compressed(const UModelIndex & index) const;
     // The items below the item lie in the data unpacked from it, so their offsets aren't offsets in the data

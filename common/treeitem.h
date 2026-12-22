@@ -104,7 +104,6 @@ public:
     UINT8 action() const { return itemAction; }
     void setAction(const UINT8 action) { itemAction = action; }
 
-
     bool compressed() const { return itemCompressed; }
     void setCompressed(const bool compressed) { itemCompressed = compressed; }
 

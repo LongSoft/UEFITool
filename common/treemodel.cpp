@@ -402,7 +402,6 @@ bool TreeModel::hasFixedAddress(const UModelIndex & index) const
     return false;
 }
 
-
 void TreeModel::setCompressed(const UModelIndex & index, const bool compressed)
 {
     if (!index.isValid())

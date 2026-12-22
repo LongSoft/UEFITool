@@ -147,7 +147,6 @@ static UINT32 volumeSizeBeforeNextVolume(const UByteArray & data, const UINT32 o
     return size;
 }
 
-
 // Adds one padding for each part of the data that is in another area of a flash map, with the name of the area.
 // Unpacked data isn't in an area, and a CBFS has the name itself
 static void addAreaPaddings(ParserContext & context, const UINT32 offset, const UByteArray & data,
