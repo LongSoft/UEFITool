@@ -282,6 +282,25 @@ TEST_CASE("The name of a file is the rest of the line")
     }
 }
 
+TEST_CASE("A file name that no line can hold is a problem when the list is read, and never another change")
+{
+    const std::string rests[] = { " a.ffs", " 19 body a.ffs", " body a.ffs", " 1/2 a.ffs", " all a.ffs" };
+    const char* const names[] = { "", "a\nremove 00000000-0000-0000-0000-000000000000", "a\rb", "a\x01" };
+    for (size_t i = 0; i < sizeof(rests) / sizeof(rests[0]); i++) {
+        for (size_t k = 0; k < sizeof(names) / sizeof(names[0]); k++) {
+            CAPTURE(i);
+            CAPTURE(k);
+            ReadList read("replace " + GUID_TEXT + rests[i] + "\nkeep " + GUID_TEXT);
+            REQUIRE(read.list.lines.size() == 2);
+            read.list.lines[0].file = uFromUtf8(names[k]);
+            const ReadList again(textOf(writeChangeList(read.list)));
+            CHECK(ReadList::linesOf(again.problems) == "1 ");
+            REQUIRE(again.list.lines.size() == 1);
+            CHECK(again.list.lines[0].kind == ChangeKinds::Keep);
+        }
+    }
+}
+
 TEST_CASE("What isn't a text, or too much of one, isn't read")
 {
     const std::string wide =

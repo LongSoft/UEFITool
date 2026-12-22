@@ -135,6 +135,16 @@ static bool isBytePattern(const std::string & text)
     return !text.empty() && text.size() % 2 == 0;
 }
 
+// Whether a line has no control characters but tabs
+static bool isText(const std::string & line)
+{
+    for (size_t i = 0; i < line.size(); i++) {
+        if ((UINT8)line[i] < ' ' && line[i] != '\t')
+            return false;
+    }
+    return true;
+}
+
 namespace {
 
 // Reads one line, word by word
@@ -462,15 +472,6 @@ void LineReader::read()
         readChange();
 }
 
-static bool isText(const std::string & line)
-{
-    for (size_t i = 0; i < line.size(); i++) {
-        if ((UINT8)line[i] < ' ' && line[i] != '\t')
-            return false;
-    }
-    return true;
-}
-
 // Rows and addresses are others in another image
 static void checkImageIsNamed(const ChangeList & list, std::vector<ListRemark> & problems)
 {
@@ -568,10 +569,14 @@ std::string itemSpecToText(const ItemSpec & item)
     return text;
 }
 
-// The name of a file, in quotes if it could be read as something else without them
+// The name of a file, in quotes if it could be read as something else without them. A name that a line can't hold
+// is written as an empty one, which is a problem when the list is read. Without it, a word in front would be the
+// name
 static std::string fileText(const UString & file)
 {
     const std::string name = uToUtf8(file);
+    if (name.empty() || !isText(name))
+        return "\"\"";
     const size_t space = name.find_first_of(" \t");
     const bool hasQuote = !name.empty() && name[0] == '"';
     if (space == std::string::npos && !hasQuote)
