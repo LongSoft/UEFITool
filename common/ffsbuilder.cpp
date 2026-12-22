@@ -551,12 +551,7 @@ void FfsBuilder::linkNewCode(const UModelIndex & index, const UModelIndex & hold
         const UINT32 alignment = imageAlignment(image);
         // Code that keeps its linking loses an alignment only if it had it
         const bool hadAlignment = !isLinkedBefore || alignment <= 1 || (start - moved) % alignment == 0;
-        if (alignment > 1 && start % alignment != 0 && hadAlignment) {
-            addLogEntry(
-                index, BuildResults::NotLinked,
-                usprintf("Code at %Xh of the new bytes: asks for an alignment of %Xh, and would run at %Xh",
-                         images[i].offset, alignment, start));
-        }
+        const bool isUnaligned = alignment > 1 && start % alignment != 0 && hadAlignment;
         bool isLinked = false;
         if (isLinkedBefore)
             isLinked = rebaseImage(image, moved);
@@ -568,11 +563,14 @@ void FfsBuilder::linkNewCode(const UModelIndex & index, const UModelIndex & hold
                                  images[i].offset, start));
             continue;
         }
-        if (image == oldImage)
-            continue;
-        item = item.left((int)images[i].offset) + image + item.mid((int)(images[i].offset + images[i].size));
-        addLogEntry(index, BuildResults::Linked,
-                    usprintf("Code at %Xh of the new bytes: linked for %Xh", images[i].offset, start));
+        if (image != oldImage)
+            item = item.left((int)images[i].offset) + image + item.mid((int)(images[i].offset + images[i].size));
+        const UString text = usprintf("Code at %Xh of the new bytes: linked for %Xh", images[i].offset, start);
+        if (isUnaligned)
+            addLogEntry(index, BuildResults::Unaligned,
+                        text + usprintf(", but asks for an alignment of %Xh", alignment));
+        else if (image != oldImage)
+            addLogEntry(index, BuildResults::Linked, text);
     }
 }
 

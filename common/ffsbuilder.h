@@ -50,12 +50,13 @@ enum : UINT8 {
     Linked = 10,   // Code that runs in place and moved, linked for its new address
     Inserted = 11,
     Removed = 12,
-    NotLinked = 13, // New code that can't run in its place, as it can't be linked or aligned for it
-    Stays = 14,  // From here on it isn't what the build did, but what it decided on the way and why: an item that
+    NotLinked = 13, // New code that can't run in its place, as it can't be linked for it
+    Unaligned = 14, // New code that is linked for its place, but asks for more alignment than that has
+    Stays = 15,  // From here on it isn't what the build did, but what it decided on the way and why: an item that
                  // has to stay where it is
-    Tried = 15,  // What a build tried, and how far that led
-    Failed = 16, // Why there is no image
-    Unchanged = 17 // A field over a change that has the value it had
+    Tried = 16,  // What a build tried, and how far that led
+    Failed = 17, // Why there is no image
+    Unchanged = 18 // A field over a change that has the value it had
 };
 }
 

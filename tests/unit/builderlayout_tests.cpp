@@ -1442,6 +1442,10 @@ TEST_CASE("The log names new code that asks for more alignment than its place ha
                 count += 1;
         }
         CHECK(count == i);
+        // It is linked all the same, and has one line that says both
+        CHECK(countOf(log, BuildResults::Unaligned) == i);
+        CHECK(countOf(log, BuildResults::Linked) == 1 - i);
+        CHECK(countOf(log, BuildResults::NotLinked) == 0);
     }
 }
 
