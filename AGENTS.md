@@ -81,6 +81,7 @@ The engine is in `common/`. It builds with Qt types (`QByteArray`, `QString`) or
     notes, in words for users. A build with a refusal isn't saved, and there is no way around one.
   - `buildsession.*` keeps the list of changes to an opened image and turns down those that don't fit it or each
     other. `tryChanges` builds, parses and judges in one call that changes nothing, so it can run in a thread.
+  - `itemcopies.*` finds the other places that hold the same file, section or volume, packed or relinked.
 
 ## Building
 

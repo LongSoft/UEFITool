@@ -44,6 +44,7 @@ HEADERS += uefitool.h \
  ../common/buildeffects.h \
  ../common/buildoutcome.h \
  ../common/buildsession.h \
+ ../common/itemcopies.h \
  ../common/treecomparison.h \
  ../common/ffsbuilder.h \
  ../common/layout.h \
@@ -260,6 +261,7 @@ SOURCES += uefitool_main.cpp \
  ../common/buildeffects.cpp \
  ../common/buildoutcome.cpp \
  ../common/buildsession.cpp \
+ ../common/itemcopies.cpp \
  ../common/treecomparison.cpp \
  ../common/ffsbuilder.cpp \
  ../common/layout.cpp \
