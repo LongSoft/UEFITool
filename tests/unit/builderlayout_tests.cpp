@@ -27,40 +27,12 @@
 #include "../../common/parserinvariants.h"
 #include "../../common/utility.h"
 #include "image_helpers.h"
+#include "parsed_image.h"
 #include "unit_tests.h"
 
 namespace {
 
 TEST_SUITE_BEGIN("builder layout");
-
-static std::string textOf(const UByteArray & bytes)
-{
-    return std::string(bytes.constData(), (size_t)bytes.size());
-}
-
-// A file with one raw section of a size, filled with a letter
-static std::string fileWith(const char letter, const size_t size, const UINT8 attributes = 0)
-{
-    return ffsFile((UINT8)letter, EFI_FV_FILETYPE_FREEFORM, ffsSection(EFI_SECTION_RAW, std::string(size, letter)),
-                   attributes);
-}
-
-static std::string padFile(const size_t size, const UINT8 guidByte = 0xFF)
-{
-    return ffsFile(guidByte, EFI_FV_FILETYPE_PAD, std::string(size - sizeof(EFI_FFS_FILE_HEADER), '\xFF'));
-}
-
-static std::string volumeOf(const std::string & first, const std::string & second, const std::string & third = "",
-                            const std::string & fourth = "")
-{
-    std::vector<std::string> files;
-    const std::string all[] = { first, second, third, fourth };
-    for (size_t i = 0; i < 4; i++) {
-        if (!all[i].empty())
-            files.push_back(all[i]);
-    }
-    return ffsVolume(files);
-}
 
 // The same volume with blocks of 100h bytes
 static std::string withSmallBlocks(std::string volume)
@@ -75,41 +47,6 @@ static std::string withSmallBlocks(std::string volume)
     put(volume, 0x32, (UINT16)(0x10000 - sum), 2);
     return volume;
 }
-
-// The first file with raw data of a letter, wherever it is
-static UModelIndex fileOf(const TreeModel & model, const UModelIndex & index, const char letter)
-{
-    if (model.type(index) == Types::File && model.header(index).at(0) == letter)
-        return index;
-    UModelIndex found;
-    for (int i = 0; i < model.rowCount(index) && !found.isValid(); i++)
-        found = fileOf(model, model.index(i, 0, index), letter);
-    return found;
-}
-
-struct Parsed {
-    TreeModel model;
-    std::vector<std::string> messages;
-    explicit Parsed(const std::string & image)
-    {
-        FfsParser parser(&model);
-        const UByteArray bytes = toBytes(image);
-        REQUIRE(parser.parse(bytes) == U_SUCCESS);
-        CHECK(ParserInvariants(&model).verify(bytes).empty());
-        const std::vector<Message> found = parser.getMessages();
-        for (size_t i = 0; i < found.size(); i++)
-            messages.push_back(std::string(messageToUString(&model, found[i]).toLocal8Bit()));
-    }
-    UModelIndex file(const char letter) const
-    {
-        const UModelIndex found = fileOf(model, model.index(0, 0), letter);
-        REQUIRE(found.isValid());
-        return found;
-    }
-    UModelIndex raw(const char letter) const { return model.index(0, 0, file(letter)); }
-    UINT32 place(const char letter) const { return model.offset(file(letter)); }
-    size_t dataSize(const char letter) const { return (size_t)model.bodySize(raw(letter)); }
-};
 
 static ReplaceResult resized(const Parsed & before, const char letter, const size_t size, std::string & image,
                              std::vector<BuildLogEntry>* log = NULL)
@@ -434,26 +371,6 @@ TEST_CASE("The last file of a volume keeps its size when it has to stay, or when
         }
         CHECK(Parsed(image).messages == before.messages);
     }
-}
-
-// A TE image linked for its address, and for the address of one of its own bytes. Its relocations name that one
-static const UINT32 TE_STRIPPED = 0x100;
-static const size_t TE_ADDRESS = 0x40; // In the image
-static std::string teLinkedFor(const UINT32 address, const bool hasRelocations = true)
-{
-    const UINT32 base = address + (UINT32)sizeof(EFI_IMAGE_TE_HEADER) - TE_STRIPPED;
-    const UINT32 relocationsSize = hasRelocations ? 12 : 0;
-    const UINT32 relocationsAddress = hasRelocations ? 0x200 : 0;
-    std::string te = teSection(base, TE_STRIPPED, relocationsSize, relocationsAddress);
-    const size_t start = sizeof(EFI_COMMON_SECTION_HEADER);
-    te.resize(start + 0x140, '\0');
-    put(te, start + TE_ADDRESS, address + 0x123, 4);
-    const UINT32 place = (UINT32)(TE_ADDRESS + TE_STRIPPED - sizeof(EFI_IMAGE_TE_HEADER));
-    const size_t relocations = start + 0x200 - TE_STRIPPED + sizeof(EFI_IMAGE_TE_HEADER);
-    put(te, relocations + 4, 12, 4);
-    put(te, relocations + 8, (EFI_IMAGE_REL_BASED_HIGHLOW << 12) | place, 2);
-    put(te, 0, te.size(), 3);
-    return te;
 }
 
 // A volume that ends at 4 GB, with a file in front of a module that runs in place
@@ -915,42 +832,6 @@ TEST_CASE("The log tells how a volume grew, and how well its data was packed")
     const std::string packing = decisionsOn(before.model, log, zlib);
     CHECK(packing.find("Packing with ") == 0);
     CHECK(packing.find("h bytes, ") != std::string::npos);
-}
-
-// Builds the image with items inserted and removed
-static ReplaceResult built(const Parsed & before, const ItemChanges & changes, std::string & image,
-                           std::vector<BuildLogEntry>* log = NULL)
-{
-    FfsBuilder builder(&before.model);
-    UByteArray bytes;
-    const ReplaceResult result = builder.build(before.model.index(0, 0), changes, bytes);
-    image = textOf(bytes);
-    if (log)
-        *log = builder.log();
-    return result;
-}
-
-static ItemChanges inserting(const UModelIndex & index, const UINT8 place, const std::string & bytes)
-{
-    const ItemInsertion insertion = { index, place, toBytes(bytes) };
-    ItemChanges changes;
-    changes.insertions.push_back(insertion);
-    return changes;
-}
-
-static ItemChanges replacing(const UModelIndex & index, const std::string & bytes, const bool isBody)
-{
-    const ItemReplacement replacement = { index, toBytes(bytes), isBody };
-    ItemChanges changes;
-    changes.replacements.push_back(replacement);
-    return changes;
-}
-
-static ItemChanges removing(const UModelIndex & index)
-{
-    ItemChanges changes;
-    changes.removals.push_back(index);
-    return changes;
 }
 
 static std::string letters(const Parsed & parsed, const UModelIndex & volume)

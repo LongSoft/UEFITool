@@ -1,0 +1,119 @@
+/* parsed_image.cpp
+
+ Copyright (c) 2026, Nikolaj Schlej. All rights reserved.
+ This program and the accompanying materials
+ are licensed and made available under the terms and conditions of the BSD License
+ which accompanies this distribution.  The full text of the license may be found at
+ http://opensource.org/licenses/bsd-license.php
+
+ THE PROGRAM IS DISTRIBUTED UNDER THE BSD LICENSE ON AN "AS IS" BASIS,
+ WITHOUT WARRANTIES OR REPRESENTATIONS OF ANY KIND, EITHER EXPRESS OR IMPLIED.
+
+ Images that tests parse, change and build, for the tests of the builder.
+ */
+
+#include "parsed_image.h"
+
+#include "../../common/formats/uefi/uefi_file.h"
+#include "../../common/formats/uefi/uefi_pe.h"
+#include "../../common/formats/uefi/uefi_section.h"
+#include "../../common/types.h"
+
+std::string textOf(const UByteArray & bytes)
+{
+    return std::string(bytes.constData(), (size_t)bytes.size());
+}
+
+std::string fileWith(const char letter, const size_t size, const UINT8 attributes)
+{
+    return ffsFile((UINT8)letter, EFI_FV_FILETYPE_FREEFORM, ffsSection(EFI_SECTION_RAW, std::string(size, letter)),
+                   attributes);
+}
+
+std::string padFile(const size_t size, const UINT8 guidByte)
+{
+    return ffsFile(guidByte, EFI_FV_FILETYPE_PAD, std::string(size - sizeof(EFI_FFS_FILE_HEADER), '\xFF'));
+}
+
+std::string volumeOf(const std::string & first, const std::string & second, const std::string & third,
+                     const std::string & fourth)
+{
+    std::vector<std::string> files;
+    const std::string all[] = { first, second, third, fourth };
+    for (size_t i = 0; i < 4; i++) {
+        if (!all[i].empty())
+            files.push_back(all[i]);
+    }
+    return ffsVolume(files);
+}
+
+UModelIndex fileOf(const TreeModel & model, const UModelIndex & index, const char letter)
+{
+    if (model.type(index) == Types::File && model.header(index).at(0) == letter)
+        return index;
+    UModelIndex found;
+    for (int i = 0; i < model.rowCount(index) && !found.isValid(); i++)
+        found = fileOf(model, model.index(i, 0, index), letter);
+    return found;
+}
+
+ReplaceResult built(const Parsed & before, const ItemChanges & changes, std::string & image,
+                    std::vector<BuildLogEntry>* log)
+{
+    FfsBuilder builder(&before.model);
+    UByteArray bytes;
+    const ReplaceResult result = builder.build(before.model.index(0, 0), changes, bytes);
+    image = textOf(bytes);
+    if (log)
+        *log = builder.log();
+    return result;
+}
+
+ItemChanges inserting(const UModelIndex & index, const UINT8 place, const std::string & bytes)
+{
+    const ItemInsertion insertion = { index, place, toBytes(bytes) };
+    ItemChanges changes;
+    changes.insertions.push_back(insertion);
+    return changes;
+}
+
+ItemChanges replacing(const UModelIndex & index, const std::string & bytes, const bool isBody)
+{
+    const ItemReplacement replacement = { index, toBytes(bytes), isBody };
+    ItemChanges changes;
+    changes.replacements.push_back(replacement);
+    return changes;
+}
+
+ItemChanges removing(const UModelIndex & index)
+{
+    ItemChanges changes;
+    changes.removals.push_back(index);
+    return changes;
+}
+
+// A block of base relocations with one entry, filled up to a multiple of 4 bytes, and where it is in memory
+static const UINT32 TE_RELOCATIONS_SIZE = EFI_IMAGE_SIZEOF_BASE_RELOCATION + 4;
+static const UINT32 TE_RELOCATIONS_ADDRESS = 0x200;
+static const size_t TE_SIZE = 0x140;
+static const UINT32 TE_TARGET = 0x123; // The byte whose address the image holds
+static const UINT32 RELOCATION_TYPE_SHIFT = 12;
+
+std::string teLinkedFor(const UINT32 address, const bool hasRelocations)
+{
+    const UINT32 headerSize = (UINT32)sizeof(EFI_IMAGE_TE_HEADER);
+    const UINT32 base = address + headerSize - TE_STRIPPED;
+    const UINT32 relocationsSize = hasRelocations ? TE_RELOCATIONS_SIZE : 0;
+    const UINT32 relocationsAddress = hasRelocations ? TE_RELOCATIONS_ADDRESS : 0;
+    std::string te = teSection(base, TE_STRIPPED, relocationsSize, relocationsAddress);
+    const size_t start = sizeof(EFI_COMMON_SECTION_HEADER);
+    te.resize(start + TE_SIZE, '\0');
+    put(te, start + TE_ADDRESS, address + TE_TARGET, sizeof(UINT32));
+    const UINT32 place = (UINT32)TE_ADDRESS + TE_STRIPPED - headerSize;
+    const size_t relocations = start + TE_RELOCATIONS_ADDRESS - TE_STRIPPED + headerSize;
+    put(te, relocations + offsetof(EFI_IMAGE_BASE_RELOCATION, SizeOfBlock), TE_RELOCATIONS_SIZE, sizeof(UINT32));
+    const UINT32 entry = (EFI_IMAGE_REL_BASED_HIGHLOW << RELOCATION_TYPE_SHIFT) | place;
+    put(te, relocations + EFI_IMAGE_SIZEOF_BASE_RELOCATION, entry, sizeof(UINT16));
+    put(te, offsetof(EFI_COMMON_SECTION_HEADER, Size), te.size(), sizeof(EFI_COMMON_SECTION_HEADER::Size));
+    return te;
+}
