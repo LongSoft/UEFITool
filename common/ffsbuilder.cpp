@@ -196,6 +196,20 @@ bool FfsBuilder::isOtherwiseChanged(const UModelIndex & index) const
     return replacementOf(index) || removedItems.count(index.internalPointer()) > 0;
 }
 
+// An item that goes, or that gets lost with other bytes around it, has no place to keep
+UINT8 FfsBuilder::checkKept(const UModelIndex & root, const UModelIndex & index) const
+{
+    if (!isInBuild(root, index))
+        return ReplaceErrors::NoSuchItem;
+    if (removedItems.count(index.internalPointer()) > 0)
+        return ReplaceErrors::Overlapping;
+    for (UModelIndex holder = model->parent(index); holder.isValid(); holder = model->parent(holder)) {
+        if (isOtherwiseChanged(holder))
+            return ReplaceErrors::Overlapping;
+    }
+    return ReplaceErrors::None;
+}
+
 void FfsBuilder::collectSplitRests(const UModelIndex & index)
 {
     SPLIT_ITEM_REST_RECORD restRecord = { };
@@ -264,6 +278,11 @@ ReplaceResult FfsBuilder::collectChanges(const UModelIndex & root, const ItemCha
         if (changes.insertions[i].place == InsertPlaces::Into && isOtherwiseChanged(result.index))
             result.error = ReplaceErrors::Overlapping;
     }
+    for (size_t i = 0; i < changes.kept.size() && result.error == ReplaceErrors::None; i++) {
+        result.index = changes.kept[i];
+        result.error = checkKept(root, changes.kept[i]);
+    }
+    places.keep(changes.kept);
     collectSplitRests(root);
     for (size_t i = 0; i < changed.size() && result.error == ReplaceErrors::None; i++) {
         result.index = changed[i];

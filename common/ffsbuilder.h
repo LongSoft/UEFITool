@@ -94,6 +94,7 @@ struct ItemChanges {
     std::vector<ItemReplacement> replacements;
     std::vector<ItemInsertion> insertions;
     std::vector<UModelIndex> removals;
+    std::vector<UModelIndex> kept; // Items that must not move, though nothing in the image counts on their place
 };
 
 // Why items can't be changed
@@ -239,6 +240,7 @@ private:
     ReplaceResult collectChanges(const UModelIndex & root, const ItemChanges & changes);
     UINT8 checkReplacement(const UModelIndex & root, const ItemReplacement & change);
     UINT8 checkInsertion(const UModelIndex & root, const ItemInsertion & insertion);
+    UINT8 checkKept(const UModelIndex & root, const UModelIndex & index) const;
     UINT8 checkRemoval(const UModelIndex & root, const UModelIndex & index);
     bool holdsFiles(const UModelIndex & index) const;
     bool holdsSections(const UModelIndex & index) const;

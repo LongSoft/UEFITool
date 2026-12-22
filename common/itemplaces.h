@@ -15,6 +15,7 @@ WITHOUT WARRANTIES OR REPRESENTATIONS OF ANY KIND, EITHER EXPRESS OR IMPLIED.
 #define ITEMPLACES_H
 
 #include <map>
+#include <set>
 #include <vector>
 
 #include "basetypes.h"
@@ -48,7 +49,8 @@ enum : UINT8 {
     Pinned = 3,         // The parser says so
     NotLinkable = 4,    // Code that runs in place, with addresses in it that nothing lists
     UnknownAddress = 5, // A volume with code in it that runs in place or where it is copied to, nobody knows
-    Referenced = 6      // Something points at it
+    Referenced = 6,     // Something points at it
+    KeptByUser = 7      // Whoever changes the image wants it so
 };
 }
 
@@ -91,6 +93,9 @@ public:
     // Whether the parser recorded the reason, or only the rules here found it
     bool isKnownToParser(const StayReason & reason) const;
 
+    // Items that have to stay whatever is known of them, until everything is cleared
+    void keep(const std::vector<UModelIndex> & indexes);
+
     void clear();
 
 private:
@@ -108,6 +113,7 @@ private:
     std::map<const void*, std::vector<Relation>> relations;
     std::map<const void*, StayReason> knownReasons; // Of items that were asked for
     bool hasReferences;                             // Whether they were collected
+    std::set<const void*> keptItems;
 
     std::vector<UINT32> distancesOf(const UModelIndex & index) const;
     void countImages(const UModelIndex & index, ImageCounts & counts) const;

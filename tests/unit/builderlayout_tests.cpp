@@ -1518,6 +1518,78 @@ TEST_CASE("An item that nothing can move for keeps its size")
     CHECK(built.isEmpty());
 }
 
+// The changes with an item that is to be kept in place as well
+static ItemChanges keeping(ItemChanges changes, const UModelIndex & index)
+{
+    changes.kept.push_back(index);
+    return changes;
+}
+
+TEST_CASE("An item that is to be kept in place stays there, and what follows it in the way is refused")
+{
+    // Without room in front of the kept file, the build fails and names it
+    const Parsed tight(volumeOf(fileWith('A', 0x20), fileWith('B', 0x20), padFile(0x400), fileWith('C', 0x20)));
+    const ItemChanges larger = replacing(tight.raw('A'), std::string(0x40, 'A'), true);
+    std::string image;
+    REQUIRE(built(tight, larger, image).error == ReplaceErrors::None);
+    CHECK(Parsed(image).place('B') != tight.place('B'));
+    std::vector<BuildLogEntry> log;
+    const ReplaceResult result = built(tight, keeping(larger, tight.file('B')), image, &log);
+    CHECK(result.error == ReplaceErrors::NoRoom);
+    CHECK(result.blockedBy == tight.file('B'));
+    CHECK(decisionsOn(tight.model, log, tight.file('B')) == "Stays, as it is to be kept in place\n");
+
+    // With room there, the build uses it
+    const Parsed roomy(volumeOf(fileWith('A', 0x20), padFile(0x400), fileWith('B', 0x20), fileWith('C', 0x20)));
+    const ItemChanges change = replacing(roomy.raw('A'), std::string(0x40, 'A'), true);
+    REQUIRE(built(roomy, keeping(change, roomy.file('B')), image).error == ReplaceErrors::None);
+    const Parsed after(image);
+    CHECK(after.place('B') == roomy.place('B'));
+    CHECK(after.dataSize('A') == 0x40);
+}
+
+TEST_CASE("A section that is to be kept in place keeps its file there, and its own place in the file")
+{
+    std::vector<std::string> sections(1, ffsSection(EFI_SECTION_RAW, std::string(0x20, 'B')));
+    sections.push_back(ffsSection(EFI_SECTION_USER_INTERFACE, std::string("n\0\0\0", 4)));
+    const std::string file = ffsFile('B', EFI_FV_FILETYPE_FREEFORM, joinSections(sections));
+    const Parsed before(volumeOf(fileWith('A', 0x20), file, padFile(0x400), fileWith('C', 0x20)));
+    const UModelIndex name = before.model.index(1, 0, before.file('B'));
+    std::string image;
+    const ReplaceResult moved =
+        built(before, keeping(replacing(before.raw('A'), std::string(0x40, 'A'), true), name), image);
+    CHECK(moved.error == ReplaceErrors::NoRoom);
+    CHECK(moved.blockedBy == before.file('B'));
+    const ReplaceResult inFile =
+        built(before, keeping(replacing(before.raw('B'), std::string(0x40, 'B'), true), name), image);
+    CHECK(inFile.error == ReplaceErrors::HasToStay);
+    CHECK(inFile.index == name);
+}
+
+TEST_CASE("An item that is to be kept in place can get other data, but can't go")
+{
+    const Parsed before(volumeOf(fileWith('A', 0x20), fileWith('B', 0x20), fileWith('C', 0x20)));
+    std::string image;
+    const ItemChanges other = replacing(before.raw('B'), std::string(0x20, 'X'), true);
+    REQUIRE(built(before, keeping(other, before.file('B')), image).error == ReplaceErrors::None);
+    CHECK(Parsed(image).place('B') == before.place('B'));
+
+    const ReplaceResult removed = built(before, keeping(removing(before.file('B')), before.file('B')), image);
+    CHECK(removed.error == ReplaceErrors::Overlapping);
+    CHECK(removed.index == before.file('B'));
+    CHECK(built(before, keeping(removing(before.file('B')), before.raw('B')), image).error
+          == ReplaceErrors::Overlapping);
+    CHECK(built(before, keeping(ItemChanges(), UModelIndex()), image).error == ReplaceErrors::NoSuchItem);
+
+    // The next build of the same builder knows nothing of it
+    FfsBuilder builder(&before.model);
+    UByteArray bytes;
+    const ItemChanges larger = replacing(before.raw('A'), std::string(0x40, 'A'), true);
+    const UModelIndex root = before.model.index(0, 0);
+    CHECK(builder.build(root, keeping(larger, before.file('B')), bytes).error == ReplaceErrors::NoRoom);
+    CHECK(builder.build(root, larger, bytes).error == ReplaceErrors::None);
+}
+
 TEST_SUITE_END();
 
 }

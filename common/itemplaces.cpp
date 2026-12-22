@@ -307,12 +307,20 @@ bool ItemPlaces::holdsLinkedCode(const UModelIndex & index)
     return false;
 }
 
+void ItemPlaces::keep(const std::vector<UModelIndex> & indexes)
+{
+    for (size_t i = 0; i < indexes.size(); i++)
+        keptItems.insert(indexes[i].internalPointer());
+    knownReasons.clear();
+}
+
 void ItemPlaces::clear()
 {
     volumes.clear();
     relations.clear();
     knownReasons.clear();
     hasReferences = false;
+    keptItems.clear();
 }
 
 void ItemPlaces::collectReferences(const UModelIndex & index)
@@ -396,7 +404,9 @@ bool ItemPlaces::hasOwnReason(const UModelIndex & index, const UModelIndex & mov
     SPLIT_ITEM_RECORD splitRecord = { };
     SPLIT_ITEM_REST_RECORD restRecord = { };
     reason.item = index;
-    if (isCore && !model->compressed(index))
+    if (keptItems.count(index.internalPointer()) > 0)
+        reason.reason = StayReasons::KeptByUser;
+    else if (isCore && !model->compressed(index))
         reason.reason = StayReasons::Core;
     else if (model->record(index, splitRecord) || model->record(index, restRecord))
         reason.reason = StayReasons::SplitData;
@@ -462,6 +472,7 @@ UString ItemPlaces::stayReasonToUString(const StayReason & reason) const
         case StayReasons::NotLinkable:    return UString("its code can't be linked for another address");
         case StayReasons::UnknownAddress: return UString("nobody knows where the code in it runs");
         case StayReasons::Referenced:     return UString("something points at it");
+        case StayReasons::KeptByUser:     return UString("it is to be kept in place");
     }
     const std::vector<ItemRecord> pins = model->records(reason.item, RecordKinds::Pin);
     for (size_t i = 0; i < pins.size(); i++) {
