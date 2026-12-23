@@ -13,6 +13,7 @@
 
 #include "coveragedelegate.h"
 
+#include <QAbstractProxyModel>
 #include <QIcon>
 #include <QPainter>
 #include <QPixmapCache>
@@ -78,12 +79,17 @@ void CoverageDelegate::paint(QPainter* painter, const QStyleOptionViewItem & opt
                              const QModelIndex & index) const
 {
     QStyledItemDelegate::paint(painter, option, index);
-    const TreeModel* model = static_cast<const TreeModel*>(index.model());
-    const UINT8 coverage = model->coverage(index);
+    // A view can show the tree through a model that adds lines of its own, which nothing covers
+    const QAbstractProxyModel* shown = qobject_cast<const QAbstractProxyModel*>(index.model());
+    const QModelIndex item = shown ? shown->mapToSource(index) : index;
+    if (!item.isValid())
+        return;
+    const TreeModel* model = static_cast<const TreeModel*>(item.model());
+    const UINT8 coverage = model->coverage(item);
     if (coverage == ItemCoverage::None)
         return;
 
-    const QString name = iconName(coverage, model->coverageResult(index), model->coverageKind(index));
+    const QString name = iconName(coverage, model->coverageResult(item), model->coverageKind(item));
     drawInTheMiddle(painter, option.rect, option.direction,
                     scaledIcon(name, painter->device()->devicePixelRatioF()));
 }

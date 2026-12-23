@@ -36,6 +36,9 @@ UString inOneLine(const UString & text);
 // Where an item is: its rows in the tree, and its offset if it isn't in packed data
 UString positionOf(const TreeModel & model, const UModelIndex & index);
 
+// The first word of what a change does, such as "Replace"
+UString actionWord(const ImageChange & change);
+
 // What a change does, such as "Replace CpuDxe with cpu.ffs", and where
 UString changeToText(const TreeModel & model, const ImageChange & change);
 

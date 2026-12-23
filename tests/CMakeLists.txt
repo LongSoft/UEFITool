@@ -348,7 +348,9 @@ IF(UEFITOOL_TESTS_USE_QT)
   FIND_PACKAGE(Threads REQUIRED)
   TARGET_LINK_LIBRARIES(uefitool_unit_tests PRIVATE Threads::Threads)
   TARGET_SOURCES(uefitool_unit_tests PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/unit/ffsfinder_tests.cpp
+                 ${CMAKE_CURRENT_SOURCE_DIR}/unit/changedtreemodel_tests.cpp
                  ${CMAKE_CURRENT_SOURCE_DIR}/unit/threads_tests.cpp
+                 ${CMAKE_CURRENT_SOURCE_DIR}/../UEFITool/changedtreemodel.cpp
                  ${CMAKE_CURRENT_SOURCE_DIR}/../UEFITool/ffsfinder.cpp)
 ENDIF()
 TARGET_COMPILE_DEFINITIONS(uefitool_unit_tests PRIVATE UEFITOOL_LEAKED_KEYS="${COMMON}/leakedkeys.pem")

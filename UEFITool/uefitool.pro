@@ -22,6 +22,7 @@ HEADERS += uefitool.h \
  hexlineedit.h \
  ffsfinder.h \
  hexspinbox.h \
+ changedtreemodel.h \
  coveragedelegate.h \
  ../common/databases.h \
  ../common/nvramparser.h \
@@ -252,6 +253,7 @@ SOURCES += uefitool_main.cpp \
  hexlineedit.cpp \
  ffsfinder.cpp \
  hexspinbox.cpp \
+ changedtreemodel.cpp \
  coveragedelegate.cpp \
  ../common/databases.cpp \
  ../common/nvramparser.cpp \

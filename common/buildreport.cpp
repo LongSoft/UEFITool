@@ -67,25 +67,43 @@ UString positionOf(const TreeModel & model, const UModelIndex & index)
     return pathOf(index) + usprintf(" at %Xh", model.base(index));
 }
 
-UString changeToText(const TreeModel & model, const ImageChange & change)
+UString actionWord(const ImageChange & change)
+{
+    switch (change.kind) {
+        case ChangeKinds::ReplaceBody:
+            if (change.source.isEmpty()) // Patches have no file
+                return UString("Patch");
+            return UString("Replace");
+        case ChangeKinds::Replace: return UString("Replace");
+        case ChangeKinds::Remove:  return UString("Remove");
+        case ChangeKinds::Keep:    return UString("Keep");
+    }
+    return UString("Insert");
+}
+
+// What follows the word: the item, its new data, and where it is
+static UString restOfChange(const TreeModel & model, const ImageChange & change)
 {
     const UString name = nameOf(model, change.index);
     const UString & source = change.source;
-    UString text;
+    UString text = name;
     switch (change.kind) {
-        case ChangeKinds::Replace: text = UString("Replace ") + name + UString(" with ") + source; break;
+        case ChangeKinds::Replace: text += UString(" with ") + source; break;
         case ChangeKinds::ReplaceBody:
-            text = UString("Replace the body of ") + name + UString(" with ") + source;
-            if (source.isEmpty()) // Patches have no file
-                text = UString("Patch ") + name;
+            if (!source.isEmpty())
+                text = UString("the body of ") + name + UString(" with ") + source;
             break;
-        case ChangeKinds::InsertBefore: text = UString("Insert ") + source + UString(" before ") + name; break;
-        case ChangeKinds::InsertBehind: text = UString("Insert ") + source + UString(" after ") + name; break;
-        case ChangeKinds::InsertInto:   text = UString("Insert ") + source + UString(" into ") + name; break;
-        case ChangeKinds::Remove:       text = UString("Remove ") + name; break;
-        case ChangeKinds::Keep:         text = UString("Keep ") + name + UString(" in place"); break;
+        case ChangeKinds::InsertBefore: text = source + UString(" before ") + name; break;
+        case ChangeKinds::InsertBehind: text = source + UString(" after ") + name; break;
+        case ChangeKinds::InsertInto:   text = source + UString(" into ") + name; break;
+        case ChangeKinds::Keep:         text += UString(" in place"); break;
     }
     return inOneLine(text + UString(" (") + positionOf(model, change.index) + UString(")"));
+}
+
+UString changeToText(const TreeModel & model, const ImageChange & change)
+{
+    return actionWord(change) + UString(" ") + restOfChange(model, change);
 }
 
 std::vector<UString> remarkToText(const TreeModel & model, const ListRemark & remark, const bool hasNumber)
@@ -279,11 +297,9 @@ std::vector<ReportLine> reportOf(const TreeModel & model, const std::vector<Numb
         addRefusal(report, outcome.refusals[i]);
     report.beginPart("Changes");
     for (size_t i = 0; i < changes.size(); i++) {
-        // It begins with what is done, which a window has in a column of its own
-        const std::string text = uToUtf8(changeToText(model, withoutFolder(changes[i].change)));
-        const size_t space = text.find(' ');
-        const OutcomeLine about = { changes[i].change.index, uFromUtf8(text.substr(space + 1)) };
-        report.add(MainLevel, text.substr(0, space).c_str(), about, changes[i].number);
+        const ImageChange change = withoutFolder(changes[i].change);
+        const OutcomeLine about = { change.index, restOfChange(model, change) };
+        report.add(MainLevel, uToUtf8(actionWord(change)).c_str(), about, changes[i].number);
     }
     report.beginPart("What this leads to");
     for (size_t i = 0; i < outcome.questions.size(); i++) {
