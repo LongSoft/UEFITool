@@ -1,0 +1,441 @@
+// The steps of a scenario in UEFITool's window, for gui_probe.cpp. guicheck.py has the scenarios.
+//
+//   open FILE, drop FILE        as a user would, close asks the window to close
+//   select PATH                 selects a line of the tree by its rows, such as 0.0.1
+//   select-line TEXT            selects the first line of the Builder tab that holds a text
+//   double-click-line TEXT      the same with a double click
+//   do ACTION                   triggers an action by its object name
+//   menu [ENTRY]                opens the right-click menu of the tree, tells its entries, and takes one of them
+//   line-menu [ENTRY]           the same in the Builder tab
+//   file FILE                   chooses a file in the dialog in front
+//   answer BUTTON               presses a button of the dialog in front. "answer close" closes it
+//   settle                      waits until the changes are checked
+//   tell WHAT                   prints the tree, tab, info, dialog, docks, action NAME or clipboard
+//   compare FILE FILE           prints whether two files have the same bytes
+//   write FILE TEXT             gives a file another content
+//   picture NAME                saves a picture of the window, or of the dialog in front
+//
+// A step that can't be done prints "failed: " and why.
+#ifndef GUI_STEPS_H
+#define GUI_STEPS_H
+
+#include <QtWidgets>
+#include <cstdlib>
+#include "uefitool.h"
+
+static const int STEP_MS = 30;
+static const int CHECK_LIMIT_MS = 60000;
+static const char CHECKING[] = "Checking...";
+
+class Steps {
+public:
+    Steps(UEFITool & toolWindow, const QString & outFolder, const QStringList & stepLines)
+        : window(toolWindow), folder(outFolder), lines(stepLines), next(0), depth(0)
+    { }
+    void start() { goOn(); }
+
+private:
+    UEFITool & window;
+    const QString folder;
+    const QStringList lines;
+    int next;
+    int depth; // How many steps are not back yet. One that opened a dialog comes back when it is closed
+
+    void goOn() { QTimer::singleShot(STEP_MS, &window, [this]() { tick(); }); }
+
+    // The next step is planned before a step is done, as it goes on in the dialog that one may open. Without a
+    // dialog in front a step that isn't back is still at work, such as on parsing an image
+    void tick()
+    {
+        if (depth > 0 && !QApplication::activeModalWidget()) {
+            goOn();
+            return;
+        }
+        if (next >= lines.size()) {
+            finish();
+            return;
+        }
+        const QString line = lines[next];
+        next++;
+        say("step " + QString::number(next));
+        goOn();
+        depth++;
+        const QString problem = take(line.section(' ', 0, 0), line.section(' ', 1));
+        depth--;
+        if (!problem.isEmpty())
+            say("failed: " + problem);
+    }
+
+    // A dialog that is still open keeps the steps below it from coming back, so the program can't end by itself
+    void finish()
+    {
+        QWidget* dialog = QApplication::activeModalWidget();
+        if (!dialog) {
+            QApplication::quit();
+            return;
+        }
+        say("left open: " + dialog->windowTitle());
+        say("done");
+        std::_Exit(0);
+    }
+
+    QTreeView* tree() const { return window.findChild<QTreeView*>("structureTreeView"); }
+    QDockWidget* tab() const { return window.findChild<QDockWidget*>("builderMessagesDock"); }
+    QAbstractItemView* tabView() const { return tab() ? tab()->findChild<QAbstractItemView*>() : nullptr; }
+
+    static QString withoutKey(QString text) { return text.remove('&'); }
+
+    static QString pathOf(const QModelIndex & index)
+    {
+        QStringList rows;
+        for (QModelIndex item = index; item.isValid(); item = item.parent())
+            rows.prepend(QString::number(item.row()));
+        return rows.join(".");
+    }
+
+    // The texts of all columns of a line
+    static QString lineText(const QModelIndex & index)
+    {
+        QStringList texts;
+        for (int column = 0; column < index.model()->columnCount(index.parent()); column++)
+            texts << index.sibling(index.row(), column).data().toString();
+        while (texts.size() > 1 && texts.last().isEmpty())
+            texts.removeLast();
+        return texts.join(" | ").trimmed();
+    }
+
+    static QList<QModelIndex> below(const QAbstractItemModel* model, const QModelIndex & parent)
+    {
+        QList<QModelIndex> all;
+        for (int row = 0; row < model->rowCount(parent); row++) {
+            all << model->index(row, 0, parent);
+            all << below(model, model->index(row, 0, parent));
+        }
+        return all;
+    }
+
+    static void bringToView(QAbstractItemView* view, const QModelIndex & index)
+    {
+        view->setCurrentIndex(index);
+        view->scrollTo(index);
+        QApplication::processEvents();
+    }
+
+    static QPoint placeOf(QAbstractItemView* view, const QModelIndex & index)
+    {
+        return view->visualRect(index).center();
+    }
+
+    QString take(const QString & step, const QString & rest)
+    {
+        if (step == "open")
+            window.openImageFile(QFileInfo(rest).absoluteFilePath());
+        else if (step == "drop")
+            drop(rest);
+        else if (step == "close")
+            window.close();
+        else if (step == "select")
+            return select(rest);
+        else if (step == "select-line" || step == "double-click-line")
+            return selectLine(rest, step != "select-line");
+        else if (step == "do")
+            return trigger(rest);
+        else if (step == "menu")
+            return openMenu(tree(), &window, "menu", rest);
+        else if (step == "line-menu")
+            return openMenu(tabView(), &window, "line-menu", rest);
+        else if (step == "file")
+            return chooseFile(rest);
+        else if (step == "answer")
+            return answer(rest);
+        else if (step == "settle")
+            return settle();
+        else if (step == "tell")
+            return tell(rest.section(' ', 0, 0), rest.section(' ', 1));
+        else if (step == "compare")
+            say("compare: " + comparison(rest.section(' ', 0, 0), rest.section(' ', 1)));
+        else if (step == "write")
+            return write(rest.section(' ', 0, 0), rest.section(' ', 1));
+        else if (step == "picture")
+            save(QApplication::activeModalWidget() ? QApplication::activeModalWidget() : &window, folder + "/" + rest);
+        else
+            return "there is no such step";
+        return QString();
+    }
+
+    void drop(const QString & file)
+    {
+        QMimeData data;
+        data.setUrls(QList<QUrl>() << QUrl::fromLocalFile(QFileInfo(file).absoluteFilePath()));
+        QDropEvent event(QPointF(1, 1), Qt::CopyAction, &data, Qt::LeftButton, Qt::NoModifier);
+        QApplication::sendEvent(&window, &event);
+    }
+
+    QString select(const QString & path)
+    {
+        const QAbstractItemModel* model = tree()->model();
+        QModelIndex index;
+        for (const QString & row : path.split('.')) {
+            index = model ? model->index(row.toInt(), 0, index) : QModelIndex();
+            if (!index.isValid())
+                return "the tree has no such line";
+        }
+        bringToView(tree(), index);
+        return QString();
+    }
+
+    QString selectLine(const QString & text, const bool isDoubleClick)
+    {
+        QAbstractItemView* view = tabView();
+        if (!view || !view->model())
+            return "the Builder tab has no lines";
+        for (const QModelIndex & index : below(view->model(), QModelIndex())) {
+            if (!lineText(index).contains(text))
+                continue;
+            tab()->raise();
+            bringToView(view, index);
+            const QPointF place = placeOf(view, index);
+            QMouseEvent event(QEvent::MouseButtonDblClick, place, view->viewport()->mapToGlobal(place.toPoint()),
+                              Qt::LeftButton, Qt::LeftButton, Qt::NoModifier);
+            if (isDoubleClick)
+                QApplication::sendEvent(view->viewport(), &event);
+            return QString();
+        }
+        return "the Builder tab has no such line";
+    }
+
+    QString trigger(const QString & name)
+    {
+        QAction* action = window.findChild<QAction*>(name);
+        if (!action)
+            return "there is no such action";
+        if (!action->isEnabled())
+            return "it is gray";
+        action->trigger();
+        return QString();
+    }
+
+    static QList<QAction*> enabledIn(const QList<QAction*> & actions)
+    {
+        QList<QAction*> all;
+        for (QAction* action : actions) {
+            if (action->isSeparator() || !action->isEnabled())
+                continue;
+            if (action->menu())
+                all << enabledIn(action->menu()->actions());
+            else
+                all << action;
+        }
+        return all;
+    }
+
+    static QString entryText(const QAction* action)
+    {
+        return withoutKey(action->text()) + (action->isChecked() ? " [x]" : "");
+    }
+
+    QString openMenu(QAbstractItemView* view, QWidget* receiver, const QString & name, const QString & entry)
+    {
+        if (!view || !view->currentIndex().isValid())
+            return "no line is selected";
+        QString problem = "no menu opens";
+        QTimer::singleShot(STEP_MS, &window, [&]() {
+            QMenu* menu = qobject_cast<QMenu*>(QApplication::activePopupWidget());
+            if (!menu)
+                return;
+            QStringList texts;
+            QPointer<QAction> chosen;
+            for (QAction* action : enabledIn(menu->actions())) {
+                texts << entryText(action);
+                if (!entry.isEmpty() && withoutKey(action->text()) == entry)
+                    chosen = action;
+            }
+            say(name + ": " + texts.join(", "));
+            problem = entry.isEmpty() || chosen ? "" : "the menu has no such entry";
+            menu->close();
+            if (chosen)
+                chosen->trigger();
+        });
+        const QPoint place = view->viewport()->mapToGlobal(placeOf(view, view->currentIndex()));
+        QContextMenuEvent event(QContextMenuEvent::Mouse, receiver->mapFromGlobal(place), place);
+        QApplication::sendEvent(receiver, &event);
+        wait(2 * STEP_MS);
+        return problem;
+    }
+
+    QString chooseFile(const QString & file)
+    {
+        QFileDialog* dialog = qobject_cast<QFileDialog*>(QApplication::activeModalWidget());
+        QLineEdit* name = dialog ? dialog->findChild<QLineEdit*>("fileNameEdit") : nullptr;
+        if (!name)
+            return "no dialog for files is open";
+        name->setText(QFileInfo(file).absoluteFilePath());
+        static_cast<QDialog*>(dialog)->accept();
+        return QString();
+    }
+
+    QString answer(const QString & text)
+    {
+        QWidget* dialog = QApplication::activeModalWidget();
+        if (!dialog)
+            return "no dialog is open";
+        if (text == "close") {
+            dialog->close();
+            return QString();
+        }
+        for (QAbstractButton* button : dialog->findChildren<QAbstractButton*>()) {
+            if (button->isVisible() && button->isEnabled() && withoutKey(button->text()) == text) {
+                button->click();
+                return QString();
+            }
+        }
+        return "the dialog has no such button";
+    }
+
+    QString topLine() const
+    {
+        const QLabel* label = tab() ? tab()->findChild<QLabel*>() : nullptr;
+        return label ? label->text() : QString();
+    }
+
+    QString settle()
+    {
+        QElapsedTimer timer;
+        timer.start();
+        wait(STEP_MS);
+        while (topLine() == CHECKING && timer.elapsed() < CHECK_LIMIT_MS)
+            wait(STEP_MS);
+        return topLine() == CHECKING ? "the changes are still being checked" : "";
+    }
+
+    QString tell(const QString & what, const QString & rest)
+    {
+        if (what == "tree")
+            tellTree();
+        else if (what == "tab")
+            tellTab();
+        else if (what == "info")
+            tellInfo();
+        else if (what == "dialog")
+            say("dialog: " + dialogText());
+        else if (what == "docks")
+            say("docks: gray " + grayDocks(window) + ", " + tabs(window));
+        else if (what == "action")
+            return tellAction(rest);
+        else if (what == "clipboard")
+            say("clipboard: " + QApplication::clipboard()->text().replace("\n", " / "));
+        else
+            return "nothing is known about that";
+        return QString();
+    }
+
+    // The current line, and every one with an action
+    void tellTree()
+    {
+        const QModelIndex current = tree()->currentIndex();
+        if (current.isValid())
+            say("tree: current " + pathOf(current) + " | " + current.sibling(current.row(), 0).data().toString()
+                + " | " + current.sibling(current.row(), TreeColumns::Type).data().toString());
+        else
+            say("tree: current none");
+        if (!tree()->model())
+            return;
+        for (const QModelIndex & index : below(tree()->model(), QModelIndex())) {
+            const QString action = index.sibling(index.row(), TreeColumns::Action).data().toString();
+            if (action.isEmpty())
+                continue;
+            say("tree: " + pathOf(index) + " | " + index.data().toString() + " | " + action + " | "
+                + index.sibling(index.row(), TreeColumns::Type).data().toString());
+        }
+    }
+
+    void tellTab()
+    {
+        if (!tab() || !tab()->isEnabled()) {
+            say("tab: gray");
+            return;
+        }
+        QStringList buttons;
+        for (QAbstractButton* button : tab()->findChildren<QAbstractButton*>()) {
+            if (button->isVisibleTo(tab()) && !button->text().isEmpty())
+                buttons << "[" + withoutKey(button->text()) + "]" + (button->isEnabled() ? "" : " gray");
+        }
+        const bool isInFront = !tab()->visibleRegion().isEmpty();
+        say(QString("tab: ") + (isInFront ? "in front" : "behind") + " | " + topLine() + " | " + buttons.join(" "));
+        if (!tabView() || !tabView()->model())
+            return;
+        for (const QModelIndex & index : below(tabView()->model(), QModelIndex())) {
+            int level = 0;
+            for (QModelIndex above = index.parent(); above.isValid(); above = above.parent())
+                level++;
+            say("tab: " + QString("- ").repeated(level) + lineText(index));
+        }
+    }
+
+    void tellInfo()
+    {
+        const QPlainTextEdit* info = window.findChild<QPlainTextEdit*>("infoEdit");
+        const QString text = info ? info->toPlainText() : QString();
+        say("info: " + (text.isEmpty() ? QString("empty") : text.section('\n', 0, 0)));
+    }
+
+    QString tellAction(const QString & name)
+    {
+        const QAction* action = window.findChild<QAction*>(name);
+        if (!action)
+            return "there is no such action";
+        say("action: " + entryText(action) + (action->isEnabled() ? "" : " gray"));
+        return QString();
+    }
+
+    static QString dialogText()
+    {
+        QWidget* dialog = QApplication::activeModalWidget();
+        if (!dialog)
+            return "none";
+        if (const QFileDialog* files = qobject_cast<QFileDialog*>(dialog))
+            return files->windowTitle() + " | " + files->nameFilters().join(";;");
+        QStringList parts, buttons;
+        const QMessageBox* box = qobject_cast<QMessageBox*>(dialog);
+        QString title = dialog->windowTitle();
+        // macOS leaves the title of a message out of its window
+        if (box && title.isEmpty())
+            title = "message";
+        parts << title;
+        if (box)
+            parts << (box->text() + (box->informativeText().isEmpty() ? "" : "\n") + box->informativeText())
+                         .replace("\n", " / ");
+        for (QAbstractButton* button : dialog->findChildren<QAbstractButton*>()) {
+            const bool isDefault = box && box->defaultButton() == button;
+            if (button->isVisible() && !button->text().isEmpty())
+                buttons << withoutKey(button->text()) + (isDefault ? "*" : "");
+        }
+        buttons.sort();
+        parts << buttons.join(", ");
+        return parts.join(" | ");
+    }
+
+    static QString comparison(const QString & first, const QString & second)
+    {
+        QByteArray bytes[2];
+        const QString names[] = { first, second };
+        for (int i = 0; i < 2; i++) {
+            QFile file(names[i]);
+            if (!file.open(QFile::ReadOnly))
+                return names[i] + " isn't there";
+            bytes[i] = file.readAll();
+        }
+        return bytes[0] == bytes[1] ? "same" : "different";
+    }
+
+    static QString write(const QString & name, const QString & text)
+    {
+        QFile file(name);
+        if (!file.open(QFile::WriteOnly))
+            return "it can't be written";
+        file.write(text.toUtf8());
+        return QString();
+    }
+};
+
+#endif // GUI_STEPS_H

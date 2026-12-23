@@ -1,6 +1,9 @@
 // Opens images in UEFITool's window without a screen, and tells what the window shows. harness.py gui-probe
 // builds this file in place of uefitool_main.cpp, with the objects of the root build, and runs it.
 // Usage: gui_probe OUTDIR [--menus] [--do ACTION]... IMAGE...
+//        gui_probe OUTDIR --steps FILE
+//
+// With steps it does what a user would, one step after the other (gui_steps.h), also in dialogs.
 //
 // The first image is opened as one of the command line, the others in the window that is there. Every line it
 // prints starts with PROBE, the last one says "done". The pictures and the settings are in OUTDIR, so the settings
@@ -230,6 +233,8 @@ static void sharedShortcuts(const UEFITool & window)
     }
 }
 
+#include "gui_steps.h"
+
 // Shows the window in the order of uefitool_main.cpp: an image of the command line is opened before that. Without
 // the settings the docks aren't in tabs
 static void start(UEFITool & window)
@@ -243,8 +248,32 @@ static void start(UEFITool & window)
 #endif
 }
 
+// Takes the steps in a window that opened no image yet. It is gone before the end is told, as its end can fail too
+static int takeSteps(QApplication & application, const QString & folder, const QString & stepsFile)
+{
+    QFile file(stepsFile);
+    if (!file.open(QFile::ReadOnly | QFile::Text)) {
+        say("no steps in " + stepsFile);
+        return 2;
+    }
+    const QStringList lines = QString::fromUtf8(file.readAll()).trimmed().split('\n');
+    // A closed window doesn't end the steps
+    application.setQuitOnLastWindowClosed(false);
+    {
+        UEFITool window;
+        start(window);
+        Steps steps(window, folder, lines);
+        steps.start();
+        application.exec();
+    }
+    say("done");
+    return 0;
+}
+
 int main(int argc, char* argv[])
 {
+    // The dialogs of the system can't be driven
+    QApplication::setAttribute(Qt::AA_DontUseNativeDialogs);
     QApplication application(argc, argv);
     QStringList images, actions;
     bool menus = false;
@@ -266,6 +295,8 @@ int main(int argc, char* argv[])
     QSettings::setPath(QSettings::IniFormat, QSettings::UserScope, folder + "/settings");
     application.setOrganizationName("probe");
     application.setApplicationName("probe");
+    if (arguments.size() == 4 && arguments[2] == "--steps")
+        return takeSteps(application, folder, arguments[3]);
 
     UEFITool window;
     sharedShortcuts(window);

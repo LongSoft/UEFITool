@@ -1,0 +1,79 @@
+"""Tests of guicheck.py: the steps of a scenario against what the window tells. Run: harness.py selftest"""
+import os
+import sys
+import unittest
+
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', 'scripts'))
+import guicheck  # noqa: E402
+
+TEXT = '''
+    open image.bin
+    # What the dialog says
+    do actionAbout
+    tell dialog
+      > dialog: About | *Copyright* | OK
+    answer OK
+    tell tree
+      > tree: current 0.0
+      > tree: 0.0.1 | B.ffs | Remove
+'''
+STEPS = [('open image.bin', []), ('do actionAbout', []),
+         ('tell dialog', ['dialog: About | *Copyright* | OK']), ('answer OK', []),
+         ('tell tree', ['tree: current 0.0', 'tree: 0.0.1 | B.ffs | Remove'])]
+TOLD = ['step 1', 'step 2', 'step 3', 'dialog: About | (c) Copyright [2] | OK', 'step 4', 'step 5',
+        'tree: current 0.0', 'tree: 0.0.1 | B.ffs | Remove', 'done']
+
+
+def output(lines):
+    """What a probe prints, between lines of others"""
+    return 'qt: a warning\n' + ''.join('PROBE %s\n' % line for line in lines)
+
+
+class Scenarios(unittest.TestCase):
+    def check(self, expected, told, code=0):
+        self.assertEqual(guicheck.findings(STEPS, output(told), code), expected)
+
+    def test_a_scenario_is_steps_with_the_lines_they_print(self):
+        self.assertEqual(guicheck.parse(TEXT), STEPS)
+        self.assertEqual(guicheck.steps_file(STEPS),
+                         'open image.bin\ndo actionAbout\ntell dialog\nanswer OK\ntell tree\n')
+
+    def test_a_line_before_any_step_is_a_mistake(self):
+        with self.assertRaises(ValueError):
+            guicheck.parse('  > tree: current 0.0\nopen image.bin\n')
+
+    def test_a_window_that_shows_what_it_has_to_has_no_findings(self):
+        self.check([], TOLD)
+
+    def test_another_line_is_found(self):
+        self.check(['step 3, tell dialog: "dialog: none" instead of "dialog: About | *Copyright* | OK"'],
+                   TOLD[:3] + ['dialog: none'] + TOLD[4:])
+
+    def test_a_missing_line_is_found(self):
+        self.check(['step 5, tell tree: nothing instead of "tree: 0.0.1 | B.ffs | Remove"'], TOLD[:7] + TOLD[8:])
+
+    def test_a_line_too_many_is_found(self):
+        self.check(['step 5, tell tree: "tree: 0.0.2 | C.ffs | Keep" is too much'],
+                   TOLD[:8] + ['tree: 0.0.2 | C.ffs | Keep'] + TOLD[8:])
+
+    def test_a_step_that_cant_be_done_is_found(self):
+        self.check(['step 2, do actionAbout: it is gray'],
+                   TOLD[:2] + ['failed: it is gray'] + TOLD[2:])
+
+    def test_a_dialog_left_open_is_found(self):
+        self.check(['a dialog was left open: About'], TOLD[:8] + ['left open: About', 'done'])
+
+    def test_a_crash_is_found_with_the_step_it_came_in(self):
+        self.check(['step 2, do actionAbout: it ended with exit code -11'], TOLD[:2], -11)
+        self.check(['step 5, tell tree: it ended with exit code -6'], TOLD[:8], -6)
+
+    def test_an_end_before_the_last_step_is_found(self):
+        self.check(['step 4, answer OK: it ended before it was done'], TOLD[:5])
+        self.check(['it ended before it was done'], [])
+
+    def test_a_window_that_hangs_is_found(self):
+        self.check(['step 4, answer OK: it was still running'], TOLD[:5], None)
+
+
+if __name__ == '__main__':
+    unittest.main()

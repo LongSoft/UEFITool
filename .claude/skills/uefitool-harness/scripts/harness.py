@@ -107,6 +107,9 @@ qmake on PATH, and Homebrew's qt@5. The fuzz build uses CC and CXX, Homebrew's L
                                            opens images in the GUI without a screen, the first as one of the
                                            command line: tabs, gray docks, cut and empty columns, shared
                                            shortcuts, what actions do, the menus of each item type, pictures
+  gui-check [NAME...] [--jobs N] [--out DIR]
+                                           drives the GUI through scenarios without a screen, as a user would,
+                                           also in its dialogs, and compares what it shows (guicheck.py)
   hunks   FILE                             list FILE's unstaged hunks, cut at every unchanged line (-U0)
   stage   FILE [N...] [--func RX] [--text RX] [--not-text RX] [--count N] [--from PATH]
                                            stage chosen -U0 hunks into the index (or PATH's content as FILE)
@@ -138,8 +141,8 @@ from concurrent.futures import ThreadPoolExecutor
 # no bytecode cache is left in the skill's folder
 sys.dont_write_bytecode = True
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-import boottest, buildertool, buildstate, commits, coverage, distill, info_audit, lint, passes  # noqa: E402
-import layoutcheck, platforms, rebuildcheck, replacecheck, shape, snapread, steps, taskscheck  # noqa: E402
+import boottest, buildertool, buildstate, commits, coverage, distill, guicheck, info_audit, lint  # noqa: E402
+import layoutcheck, passes, platforms, rebuildcheck, replacecheck, shape, snapread, steps, taskscheck  # noqa: E402
 
 HOME = os.path.expanduser('~')
 REPO = os.path.abspath(os.path.join(os.path.dirname(__file__), '..', '..', '..', '..'))
@@ -1876,11 +1879,9 @@ def probe_faults(output, code):
     return faults
 
 
-def cmd_gui_probe(a):
-    """Opens images in the window without a screen: the tabs, the gray docks, the widths of the tables, what
-    actions and menus do, and pictures of it all. No setting of the user's own UEFITool is read or changed"""
-    require_current([], a.as_built, ['root'])
-    root, out = os.path.join(BUILDS, 'root'), os.path.abspath(a.out)
+def build_probe():
+    """Links the probe with the objects of the root build, and returns its path"""
+    root = os.path.join(BUILDS, 'root')
     with open(os.path.join(root, 'compile_commands.json')) as f:
         commands = [c['command'] for c in json.load(f) if c['file'].endswith('/UEFITool/' + MAIN_SOURCE)]
     links = run(['ninja', '-C', root, '-t', 'commands', 'UEFITool']).stdout.strip().splitlines()
@@ -1890,6 +1891,15 @@ def cmd_gui_probe(a):
         r = run(command, cwd=root)
         if r.returncode:
             sys.exit('the probe doesn\'t build:\n' + (r.stdout + r.stderr)[-3000:])
+    return target
+
+
+def cmd_gui_probe(a):
+    """Opens images in the window without a screen: the tabs, the gray docks, the widths of the tables, what
+    actions and menus do, and pictures of it all. No setting of the user's own UEFITool is read or changed"""
+    require_current([], a.as_built, ['root'])
+    out = os.path.abspath(a.out)
+    target = build_probe()
     if not a.keep_settings:
         shutil.rmtree(os.path.join(out, 'settings'), ignore_errors=True)
     os.makedirs(out, exist_ok=True)
@@ -1905,6 +1915,23 @@ def cmd_gui_probe(a):
         print('look at: ' + fault)
     print('pictures in %s: look at them, cut texts and empty boxes show only there' % out)
     if faults:
+        sys.exit(1)
+
+
+def cmd_gui_check(a):
+    """Drives the window through the scenarios of guicheck.py, each in a process and a folder of its own"""
+    names = a.names or list(guicheck.SCENARIOS)
+    unknown = [name for name in names if name not in guicheck.SCENARIOS]
+    if unknown:
+        sys.exit('no such scenario: %s. There are: %s' % (', '.join(unknown), ', '.join(guicheck.SCENARIOS)))
+    require_current([], a.as_built, ['root'])
+    bad = 0
+    for name, found in guicheck.check(build_probe(), names, os.path.abspath(a.out), a.jobs, a.timeout):
+        print('%s: %s' % (name, 'ok' if not found else '%d findings' % len(found)))
+        print(''.join('  %s\n' % line for line in found), end='')
+        bad += bool(found)
+    print('%d scenarios, %d with findings; their files, output and pictures are in %s' % (len(names), bad, a.out))
+    if bad:
         sys.exit(1)
 
 
@@ -2679,6 +2706,11 @@ def main():
     s.add_argument('--out', default=os.path.join(BUILDS, 'gui-probe-out'), help='folder for pictures and settings')
     s.add_argument('--keep-settings', action='store_true', help='start with the settings of the last run')
     s.add_argument('--timeout', type=int, default=300)
+    s.add_argument('--as-built', action='store_true', help='also with a build of other sources')
+    s = sub.add_parser('gui-check'); s.add_argument('names', nargs='*', help='scenarios, all by default')
+    s.add_argument('--out', default=os.path.join(BUILDS, 'gui-check-out'), help='folder for what they leave')
+    s.add_argument('--jobs', type=int, default=4)
+    s.add_argument('--timeout', type=int, default=120, help='seconds for each scenario')
     s.add_argument('--as-built', action='store_true', help='also with a build of other sources')
     s = sub.add_parser('hunks'); s.add_argument('file')
     s = sub.add_parser('stage'); s.add_argument('file'); s.add_argument('numbers', nargs='*', type=int)

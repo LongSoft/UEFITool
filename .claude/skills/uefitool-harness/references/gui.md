@@ -20,6 +20,13 @@ Read this before changing `UEFITool/`.
     A copy of the sources with a build folder of its own can mix old and new objects, whose crashes and cut texts
     are no faults of the program: prove such a fault in a clean
     build (`harness.py build --only root --clean`) before you fix it.
+- **Scenarios:** `harness.py gui-check` drives the window through the scenarios of `scripts/guicheck.py`, as a user
+  would, also in its dialogs, and compares what it shows with what it has to show. A change of what the window does
+  begins with a scenario that fails.
+  - A scenario is text: a step on each line, and below it the lines it has to print, after a `>`, with `*` for any
+    text. `scripts/gui_steps.h` lists the steps. The files it needs are made in Python.
+  - A step that can't be done, another line, a crash, a dialog left open and a window that hangs are findings.
+    `gui-check "NAME"` runs one scenario; its folder has the output, the pictures and all files it wrote.
 - **Checklist:**
   - The Parser tab is in front after an image is opened, whatever the others hold. Only an action the user started,
     such as a search, brings its own tab to the front.
