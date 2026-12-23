@@ -74,6 +74,7 @@ struct ImageState {
     UINT64 addressDiff;
     std::vector<std::pair<UModelIndex, UINT64>> indexesAddressDiffs; // Of each bank of an AMD image
     UModelIndex lastVtf;
+    std::set<UINT64> vtfEnds; // Of all volume top files outside of compressed data, as a flash can hold copies
     UModelIndex bootBlock; // Of a coreboot image, when it is what ends at 4 GB
     UModelIndex dxeCore;
     bool x86SecCoreFound;

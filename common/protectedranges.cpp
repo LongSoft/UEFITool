@@ -65,11 +65,17 @@ std::vector<PROTECTED_RANGE> rangesOfOneItem(const std::vector<PROTECTED_RANGE> 
     return found;
 }
 
+// The item itself, or the one whose packed data it comes from
+static UModelIndex uncompressedItem(const ParserContext & context, UModelIndex index)
+{
+    while (index.isValid() && context.model->compressed(index))
+        index = context.model->parent(index);
+    return index;
+}
+
 UINT64 rangeAddressDiff(const ParserContext & context, const PROTECTED_RANGE & range)
 {
-    UModelIndex source = range.Source;
-    while (source.isValid() && context.model->compressed(source))
-        source = context.model->parent(source);
+    const UModelIndex source = uncompressedItem(context, range.Source);
     if (!source.isValid())
         return context.imageState.addressDiff;
     return context.itemAddress(source) - context.model->base(source);
@@ -78,6 +84,23 @@ UINT64 rangeAddressDiff(const ParserContext & context, const PROTECTED_RANGE & r
 void placeRange(const ParserContext & context, PROTECTED_RANGE & range)
 {
     range.Offset -= (UINT32)rangeAddressDiff(context, range);
+}
+
+#define MAX_FLASH_COPIES 4 // Tried for each range, of which real images have two
+
+std::vector<UINT64> flashEndsBehind(const ParserContext & context, const UModelIndex & index,
+                                    const UINT64 flashEnd)
+{
+    std::vector<UINT64> ends;
+    const UModelIndex item = uncompressedItem(context, index);
+    if (item.isValid()) {
+        const std::set<UINT64> & known = context.imageState.vtfEnds;
+        std::set<UINT64>::const_iterator it = known.upper_bound(context.model->base(item));
+        for (; it != known.end() && *it < flashEnd && ends.size() < MAX_FLASH_COPIES; ++it)
+            ends.push_back(*it);
+    }
+    ends.push_back(flashEnd);
+    return ends;
 }
 
 // A range outside of the opened image can have an offset before its start, so its addresses are shown, if known
@@ -91,10 +114,15 @@ static UString outsideRangeText(const ParserContext & context, const PROTECTED_R
                     (UINT64)address + range.Size);
 }
 
+static bool liesInImage(const ParserContext & context, const PROTECTED_RANGE & range)
+{
+    return (UINT64)range.Offset + range.Size <= (UINT64)context.openedImage.size();
+}
+
 bool isRangeInImage(ParserContext & context, const UModelIndex & root, const PROTECTED_RANGE & range,
                     const char* kind)
 {
-    if ((UINT64)range.Offset + range.Size <= (UINT64)context.openedImage.size())
+    if (liesInImage(context, range))
         return true;
     context.msgWarning(ProtectedRangeMessages::OutsideImage,
                        outsideRangeText(context, range, kind)
@@ -109,6 +137,11 @@ UINT8 verifyRange(const ParserContext & context, const PROTECTED_RANGE & range)
     if (hash.isEmpty())
         return IntegrityResults::NotVerified;
     return integrityResultOf(hash == range.Hash);
+}
+
+bool isRangeRight(const ParserContext & context, const PROTECTED_RANGE & range)
+{
+    return liesInImage(context, range) && verifyRange(context, range) == IntegrityResults::Valid;
 }
 
 UString rangeText(const char* kind, const PROTECTED_RANGE & range)
@@ -201,9 +234,29 @@ static void verifyBsisRange(ParserContext & context, const UModelIndex & root, P
     keepRangeResult(context, range, IntegrityMechanisms::BootGuardBsis, result);
 }
 
+// Places a range of a flash device map. A copy of the boot block has a map too, and can lack some of the areas its
+// map lists. Those have their hash right in the main BIOS only, so each range gets the nearest copy that fits
+static void placeInsydeRange(const ParserContext & context, PROTECTED_RANGE & range)
+{
+    const UINT64 addressDiff = rangeAddressDiff(context, range);
+    placeRange(context, range);
+    if (addressDiff > UINT32_MAX)
+        return;
+    const UINT64 flashEnd = 0x100000000ULL - addressDiff;
+    const std::vector<UINT64> ends = flashEndsBehind(context, range.Source, flashEnd);
+    for (size_t i = 0; i + 1 < ends.size(); i++) {
+        PROTECTED_RANGE rangeInCopy = range;
+        rangeInCopy.Offset -= (UINT32)(flashEnd - ends[i]);
+        if (isRangeRight(context, rangeInCopy)) {
+            range = rangeInCopy;
+            return;
+        }
+    }
+}
+
 static void verifyInsydeRange(ParserContext & context, const UModelIndex & root, PROTECTED_RANGE range)
 {
-    placeRange(context, range);
+    placeInsydeRange(context, range);
     if (!isRangeInImage(context, root, range, "Insyde"))
         return;
     const UINT8 result = verifyRange(context, range);
@@ -844,7 +897,8 @@ static ByteRanges uncoveredBytes(const ParserContext & context, const UModelInde
     return without(ByteRanges(1, std::make_pair(start, end)), joined(covered));
 }
 
-// The volumes with executables that hashes or signatures cover, by what protects those hashes
+// The volumes with executables that hashes or signatures cover, by what protects those hashes. A copy of a signed
+// volume that only a hash covers is none of them, as the firmware checks it as the volume
 struct ProtectedVolumes {
     UINT32 isSigned;
     UINT32 hasUnknownSignature; // The table with the hash has a signature that can't be verified
@@ -866,6 +920,13 @@ static ProtectedVolumes countProtectedVolumes(ParserContext & context, const UMo
 
     ProtectedVolumes result = { };
     const std::vector<VolumeWithExecutables> volumes = volumesWithExecutables(context);
+    std::set<UINT32> signedBases;
+    for (size_t i = 0; i < volumes.size(); i++) {
+        const UModelIndex & volume = volumes[i].volume;
+        if (model->coverageResult(volume) == IntegrityResults::Valid
+            && model->coverageKind(volume) == CoverageKinds::Signature)
+            signedBases.insert(model->base(volume));
+    }
     for (size_t i = 0; i < volumes.size(); i++) {
         const UModelIndex & volume = volumes[i].volume;
         if (model->coverage(volume) == ItemCoverage::None
@@ -877,7 +938,7 @@ static ProtectedVolumes countProtectedVolumes(ParserContext & context, const UMo
         else if (coverageOf(model->imageRanges(volume), unknown) != ItemCoverage::None) {
             result.hasUnknownSignature += 1;
         }
-        else {
+        else if (!isCopyOfOne(model, volume, signedBases)) {
             if (result.isHashed == 0)
                 result.firstHashed = volume;
             result.isHashed += 1;

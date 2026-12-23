@@ -72,6 +72,14 @@ class Formats(unittest.TestCase):
         for short in (False, True):
             self.check(ami_v3(self.volume, short), [('ami', SHA256, ((half, 2 * half), (0, half)))], 0x100)
 
+    def test_the_map_in_a_copy_of_the_bios_is_about_that_copy(self):
+        image = insyde_map(self.volume)
+        size = len(image)
+        both = [('insyde', SHA256, ((start, start + self.size), )) for start in (0, size)]
+        self.assertEqual(found(image * 2), both)
+        # A range that only the main one has is the same for both
+        self.assertEqual(set(found(b'\xff' * self.size + image[self.size:] + image)), {both[1]})
+
     def test_a_descriptor_has_a_hash_in_each_copy(self):
         image = hashed_descriptor()
         self.assertEqual(found(image), [('descriptor', SHA256, ((0, 0x1000), )),

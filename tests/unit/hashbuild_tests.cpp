@@ -87,6 +87,56 @@ TEST_CASE("The hashes of every vendor follow a change")
     }
 }
 
+TEST_CASE("The table in a copy of the BIOS is about that copy")
+{
+    const size_t formats[] = { HASHED_BY_PHOENIX, HASHED_BY_INSYDE };
+    const std::vector<std::string> files = { fileWith('A', 0x100), fileWith('B', 0x100) };
+    const std::vector<std::string> others = { fileWith('C', 0x100), fileWith('B', 0x100) };
+    const std::string other(0x100, 'D');
+    std::vector<std::string> changed = files;
+    changed[0] = ffsFile('A', EFI_FV_FILETYPE_FREEFORM, ffsSection(EFI_SECTION_RAW, other));
+    std::vector<std::string> changedOthers = others;
+    changedOthers[0] = ffsFile('C', EFI_FV_FILETYPE_FREEFORM, ffsSection(EFI_SECTION_RAW, other));
+    for (size_t i = 0; i < 2; i++) {
+        CAPTURE(i);
+        const std::string first = imageHashedBy(formats[i], files);
+        const std::string second = imageHashedBy(formats[i], others);
+
+        // Two copies with the same bytes. The message about them goes away with the change
+        const Parsed equal(first + first);
+        CHECK(countRightHashes(equal) == 2);
+        std::string image;
+        REQUIRE(built(equal, replacing(equal.raw('A'), other, true), image).error == ReplaceErrors::None);
+        CHECK((image == imageHashedBy(formats[i], changed) + first));
+
+        // Two versions
+        const Parsed versions(first + second);
+        CHECK(countRightHashes(versions) == 2);
+        for (size_t m = 0; m < versions.messages.size(); m++)
+            CHECK(versions.messages[m].find("mismatch") == std::string::npos);
+        image = builtWithNewHashes(versions, replacing(versions.raw('C'), other, true));
+        CHECK((image == first + imageHashedBy(formats[i], changedOthers)));
+    }
+}
+
+TEST_CASE("The table in a copy of the boot block is about the main one for what the copy doesn't have")
+{
+    const size_t formats[] = { HASHED_BY_PHOENIX, HASHED_BY_INSYDE };
+    const std::vector<std::string> files = { fileWith('A', 0x100), fileWith('B', 0x100) };
+    const std::string other(0x100, 'D');
+    for (size_t i = 0; i < 2; i++) {
+        CAPTURE(i);
+        const std::string image = imageHashedBy(formats[i], files);
+        // The copy has the table and the volume with it, and something else in the place of the volume in front
+        const std::string copy = std::string(HASHED_VOLUME_SIZE, 'x') + image.substr(HASHED_VOLUME_SIZE);
+        const Parsed before(copy + image);
+        CHECK(countRightHashes(before) == 2);
+        std::vector<BuildLogEntry> log;
+        builtWithNewHashes(before, replacing(before.raw('A'), other, true), &log);
+        CHECK(entriesOf(log, BuildResults::Renewed).size() == 2);
+    }
+}
+
 // Images with the hashes of a volume that is there twice, by Dell and by Lenovo
 static std::string imageOfTwo(const bool isDell, const std::string & first, const std::string & second)
 {

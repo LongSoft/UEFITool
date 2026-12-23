@@ -35,6 +35,9 @@ Offsets count from the start of the flash image, which isn't always the start of
 - the size of the flash image is the end of the last area in its flash map (see [phoenix_flash_map.md](phoenix_flash_map.md));
 - it ends with the last volume top file of the image, the BIOS region or the raw file that holds it.
 
+An image can hold two flash images, each with a table of its own. A table is about the nearest flash image that ends behind
+it, unless more of its hashes are right in a later one.
+
 ## How it is found
 
 By the GUID of the file. Nothing in it tells the algorithm: the entries are read with both hash sizes, and the right one is

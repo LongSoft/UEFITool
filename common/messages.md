@@ -130,9 +130,9 @@ driver does run it on resume can't be told from the image.
 
 IMG-014 comes once for an image in which a valid signature protects other volumes with executables, such as the one of Boot
 Guard over the first boot block, directly or through hashes it covers. Who changes one of the volumes in the message can
-change its hash as well, and nothing known notices it. A check that UEFITool doesn't know can still protect them. The
-Security tab says for every image with such hashes whether signatures protect them, whether they don't, or why that can't
-be told.
+change its hash as well, and nothing known notices it. A check that UEFITool doesn't know can still protect them. Copies of
+volumes that a signature protects are left out, as the firmware checks a copy as it does the volume. The Security tab says
+for every image with such hashes whether signatures protect them, whether they don't, or why that can't be told.
 
 ## RAW: data found by searching raw areas
 

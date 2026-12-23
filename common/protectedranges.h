@@ -48,6 +48,12 @@ UINT64 rangeAddressDiff(const ParserContext & context, const PROTECTED_RANGE & r
 // Turns the address of a range into its offset in the opened image
 void placeRange(const ParserContext & context, PROTECTED_RANGE & range);
 
+// An image can hold the BIOS or its boot block more than once, and a table in one of the copies counts from the
+// end of that copy. Returns where the copies behind an item end, the nearest one first, and the end of the flash
+// last
+std::vector<UINT64> flashEndsBehind(const ParserContext & context, const UModelIndex & index,
+                                    const UINT64 flashEnd);
+
 // Ranges come from the image itself and can lie anywhere, but only those in the opened image can be verified. Adds
 // a message about one that doesn't lie there. The kind names the format
 bool isRangeInImage(ParserContext & context, const UModelIndex & root, const PROTECTED_RANGE & range,
@@ -55,6 +61,8 @@ bool isRangeInImage(ParserContext & context, const UModelIndex & root, const PRO
 
 // One of IntegrityResults: what the stored hash of a range in the image is, not verified for an unknown algorithm
 UINT8 verifyRange(const ParserContext & context, const PROTECTED_RANGE & range);
+// Whether a range lies in the opened image and has the stored hash
+bool isRangeRight(const ParserContext & context, const PROTECTED_RANGE & range);
 
 // The range with its kind and place, and what a message about a wrong hash says
 UString rangeText(const char* kind, const PROTECTED_RANGE & range);

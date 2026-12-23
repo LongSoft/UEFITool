@@ -226,34 +226,62 @@ static bool canHoldFlash(const TreeModel* model, const UModelIndex & index)
 
 // The flash image ends with the last volume top file of the item that holds it, as other data can follow it, or
 // else with the item. Its start can be cut off, and then lies before the item, which makes the base negative
-static bool findFlashBase(const TreeModel* model, const UModelIndex & hashFile, INT64 & base)
+static bool findFlash(const TreeModel* model, const UModelIndex & hashFile, UINT64 & end, UINT64 & size)
 {
     for (UModelIndex holder = model->parent(hashFile); holder.isValid(); holder = model->parent(holder)) {
         if (!canHoldFlash(model, holder))
             continue;
-        UINT64 size = 0;
+        size = 0;
         const UByteArray body = model->body(holder);
         if (model->compressed(holder) || !readFlashSize(body, size))
             return false;
         if (size == 0)
             continue;
-        UINT64 end = (UINT64)model->base(holder) + model->headerSize(holder) + body.size();
+        end = (UINT64)model->base(holder) + model->headerSize(holder) + body.size();
         const UModelIndex vtf = lastVtfBelow(model, holder);
         if (vtf.isValid())
             end = (UINT64)model->base(vtf) + model->fullSize(vtf);
-        base = (INT64)end - (INT64)size;
         return true;
     }
     return false;
+}
+
+// Where the flash image starts that the ranges of a file count from. An image can hold two of them, each with a
+// file of its own, so the nearest one with the most right hashes is taken
+static INT64 findFlashBase(const ParserContext & context, const std::vector<PROTECTED_RANGE> & ranges)
+{
+    UINT64 flashEnd = 0;
+    UINT64 size = 0;
+    if (!findFlash(context.model, ranges[0].Source, flashEnd, size))
+        return (INT64)context.imageState.protectedRegionsBase;
+    const INT64 lastBase = (INT64)flashEnd - (INT64)size;
+    const std::vector<UINT64> ends = flashEndsBehind(context, ranges[0].Source, flashEnd);
+    if (ends.size() == 1)
+        return lastBase;
+    INT64 base = lastBase;
+    size_t mostRight = 0;
+    for (size_t i = 0; i < ends.size(); i++) {
+        const INT64 candidate = (INT64)ends[i] - (INT64)size;
+        size_t right = 0;
+        for (size_t k = 0; k < ranges.size(); k++) {
+            PROTECTED_RANGE range = ranges[k];
+            range.Offset += (UINT32)candidate;
+            if (isRangeRight(context, range))
+                right++;
+        }
+        if (right > mostRight) {
+            mostRight = right;
+            base = candidate;
+        }
+    }
+    return base;
 }
 
 // Some files list a range twice, the second time with the hash of as many blank bytes, made before the data was
 // there. Where the first entry proves the range, the second one says nothing about it and counts for nothing
 void verifyPhoenixHashFile(ParserContext & context, const UModelIndex & root, std::vector<PROTECTED_RANGE> ranges)
 {
-    INT64 base = 0;
-    if (!findFlashBase(context.model, ranges[0].Source, base))
-        base = (INT64)context.imageState.protectedRegionsBase;
+    const INT64 base = findFlashBase(context, ranges);
     std::set<std::pair<UINT32, UINT32>> validRanges;
     for (size_t i = 0; i < ranges.size(); i++) {
         PROTECTED_RANGE & range = ranges[i];

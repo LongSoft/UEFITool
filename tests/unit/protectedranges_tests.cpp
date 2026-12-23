@@ -721,19 +721,22 @@ TEST_CASE("Volumes that only hashes protect are reported when signatures protect
         UINT8 mechanism;   // Of the table with the hash of the second volume
         std::string info;
         bool isReported;
+        bool isCopy; // The second volume is a copy of the first one
     } cases[] = {
         { "a hash in unsigned bytes", 0x200, IntegrityMechanisms::DellRanges,
           "Protected by a signature: 1 volume with executables\n"
           "Protected only by hashes that no known signature covers: 1 volume with executables\n",
-          true },
+          true, false },
+        { "a copy of a signed volume", 0x200, IntegrityMechanisms::DellRanges,
+          "Protected by a signature: 1 volume with executables\n", false, true },
         { "a hash in signed bytes", 0x300, IntegrityMechanisms::DellRanges,
-          "Protected by a signature: 2 volumes with executables\n", false },
+          "Protected by a signature: 2 volumes with executables\n", false, false },
         { "a table with a signature of its own", 0x200, IntegrityMechanisms::LenovoTcpaBlock,
           "Protected by a signature: 1 volume with executables\n"
           "Protected by hashes with an unverified signature: 1 volume with executables\n",
-          false },
+          false, false },
         { "no signature", 0, IntegrityMechanisms::DellRanges,
-          "Protected by hashes in an image without known signatures: 1 volume with executables\n", false },
+          "Protected by hashes in an image without known signatures: 1 volume with executables\n", false, true },
     };
     for (size_t i = 0; i < sizeof(cases) / sizeof(cases[0]); i++) {
         CAPTURE(cases[i].name);
@@ -744,6 +747,11 @@ TEST_CASE("Volumes that only hashes protect are reported when signatures protect
         const UModelIndex table = add(model, 0x200, 0x100, image);
         const UModelIndex second = add(model, 0x300, 0x100, image, Types::Volume);
         const UModelIndex volumes[] = { first, second };
+        if (cases[i].isCopy) {
+            VOLUME_COPY_RECORD copyRecord = { };
+            copyRecord.base = model.base(first);
+            model.addRecord(second, copyRecord);
+        }
         for (int j = 0; j < 2; j++) {
             const UModelIndex driver =
                 model.addItem(0, Types::File, EFI_FV_FILETYPE_DRIVER, UString("file"), UString(), UString(),

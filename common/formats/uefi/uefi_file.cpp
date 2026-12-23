@@ -385,6 +385,8 @@ USTATUS parseFileHeader(ParserContext & context, const UByteArray & file, const 
         && (model->compressed(index) || model->base(index) < model->base(context.imageState.lastVtf));
     if (isVtf && !keepLastVtf)
         context.imageState.lastVtf = index;
+    if (isVtf && !model->compressed(index))
+        context.imageState.vtfEnds.insert((UINT64)model->base(index) + model->fullSize(index));
 
     // The first DXE core tells where the DXE volume of older AMI firmware is, and where the ranges after the IBB
     // protected by Boot Guard are

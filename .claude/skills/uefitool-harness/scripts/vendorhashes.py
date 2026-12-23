@@ -45,7 +45,7 @@ class Reader:
             if SMALLEST_VOLUME <= size <= len(image) - start:
                 self.volumes.append((start, start + size))
         # An address counts from the 4 GB border, which is the end of the image or of a volume in it
-        self.tops = sorted({len(image)} | {end for _, end in self.volumes}, reverse=True)
+        self.tops = sorted({len(image)} | {end for _, end in self.volumes})
 
     def digest(self, algorithm, covers):
         key = algorithm, covers
@@ -67,9 +67,11 @@ class Reader:
         return True
 
     def at_addresses(self, kind, start, ranges):
-        """Adds a hash of ranges that are given by address and size, with the first border that makes it right"""
+        """Adds a hash of ranges that are given by address and size, with the first border that makes it right. A
+        copy of the boot block has its own hashes, so the borders behind the hash come first, the nearest one
+        before the others"""
         used = [(address, size) for address, size in ranges if size not in (0, BLANK)]
-        for top in self.tops:
+        for top in sorted(self.tops, key=lambda t: (t <= start, t)):
             covers = tuple((address - FOUR_GB + top, address - FOUR_GB + top + size) for address, size in used)
             if self.add(kind, 'sha256', start, covers):
                 return

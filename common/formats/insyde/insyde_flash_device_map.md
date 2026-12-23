@@ -52,6 +52,10 @@ The GUID tells what an area holds. Those that are known are the name of the entr
 - The hash of every area that has an address and a size and whose entry isn't marked as modifiable. The areas are listed
   in the Security tab.
 
+An image can hold the BIOS or its boot block twice, each with a map of its own, and the addresses in both are the same. An
+area lies in the nearest copy that ends behind the map, if its hash is right there. Else it lies in the main BIOS, as a copy
+can lack some of the areas.
+
 ## Messages
 
 | Number | Level | Message | Meaning |
