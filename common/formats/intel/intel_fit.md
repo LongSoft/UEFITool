@@ -32,8 +32,12 @@ still lead to it:
 - **The FIT of a second boot block** is on a recovery path, as the processor reads it after a top swap. If its pointer
   holds the address the FIT has after the swap, the addresses of its entries are taken for then as well
   (`SwappedPhysicalAddress`). That only makes a difference for updates in the two boot blocks.
-- **A FIT that no pointer leads to** is mostly a copy of one that is read. Its entries get a reference only if they lead
-  to the start of an update. It doesn't prove that firmware finds the update there, so one that no other FIT names
+- **A FIT in a copy of the whole BIOS**, such as HP's backup of the boot block, has no pointer that leads to it. Its
+  entries hold the addresses of the original. If an update lies as far from this FIT as the entry's target lies from a
+  FIT with a pointer, the entry belongs to that update, and its reference has the distance between the two FITs
+  (`copyDistance`). So the copy stays right when the updates of the original move, and the other way round.
+- **Any other FIT without a pointer** is mostly a copy of the table alone. Its entries get a reference only if they
+  lead to the start of an update. It doesn't prove that firmware finds the update there, so one that no other FIT names
   keeps its pin.
 
 ## Example

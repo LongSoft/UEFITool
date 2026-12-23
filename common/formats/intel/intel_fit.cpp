@@ -745,22 +745,27 @@ static REFERENCE_RECORD addressReference(const UINT64 value, const UINT32 field,
     return reference;
 }
 
-// The FIT of a second boot block is the one that the processor reads after a top swap, with addresses for then.
-// Of a FIT that nothing points to, nobody knows who reads it. Most are copies, so its entries only count where
-// they lead to an update, and don't tell how firmware finds that
-static void followOtherFit(ParserContext & context, const UModelIndex & image, const UModelIndex & fit,
-                           std::set<UINT64> & usedPointers)
+// The address in an entry of a FIT, if it is for microcode and isn't a placeholder
+static bool readMicrocodeAddress(const TreeModel* model, const UModelIndex & item, UINT64 & address)
+{
+    INTEL_FIT_ENTRY entry;
+    const UByteArray bytes = model->header(item);
+    if (!ByteReader(bytes).read(0, entry)
+        || entry.Type != INTEL_FIT_TYPE_MICROCODE
+        || entry.Address == INTEL_FIT_ADDRESS_PLACEHOLDER)
+        return false;
+    address = entry.Address;
+    return true;
+}
+
+// The FIT of a second boot block is the one that the processor reads after a top swap, with addresses for then
+static void followSecondFit(ParserContext & context, const UModelIndex & image, const UModelIndex & fit,
+                            const SecondFitPointer & pointer)
 {
     const TreeModel* model = context.model;
-    const UINT32 fitAddress = (UINT32)(model->base(fit) + (UINT32)context.imageState.addressDiff);
-    SecondFitPointer pointer = { };
     ReferenceTarget target;
-    const bool hasPointer =
-        findSecondPointer(context, fitAddress, pointer) && usedPointers.insert(pointer.address).second;
-    if (hasPointer)
-        context.addRecoveryPath(fit, RecoveryPathReasons::Fit);
-    if (hasPointer
-        && resolvePhysicalAddress(model, image, pointer.address, target)
+    context.addRecoveryPath(fit, RecoveryPathReasons::Fit);
+    if (resolvePhysicalAddress(model, image, pointer.address, target)
         && (UINT64)target.offset + sizeof(pointer.value) <= model->fullSize(target.item)) {
         REFERENCE_RECORD reference =
             addressReference(pointer.value, target.offset, sizeof(pointer.value), pointer.swapSize);
@@ -769,20 +774,50 @@ static void followOtherFit(ParserContext & context, const UModelIndex & image, c
     }
     for (int i = 0; i < model->rowCount(fit); i++) {
         const UModelIndex item = model->index(i, 0, fit);
-        INTEL_FIT_ENTRY entry;
-        const UByteArray bytes = model->header(item);
-        if (!ByteReader(bytes).read(0, entry)
-            || entry.Type != INTEL_FIT_TYPE_MICROCODE
-            || entry.Address == INTEL_FIT_ADDRESS_PLACEHOLDER)
+        UINT64 address = 0;
+        if (!readMicrocodeAddress(model, item, address))
             continue;
-        const REFERENCE_RECORD reference = addressReference(entry.Address, offsetof(INTEL_FIT_ENTRY, Address),
-                                                            sizeof(entry.Address), pointer.swapSize);
-        if (!resolveReference(model, item, reference, target))
-            continue;
-        const bool isUpdate = model->type(target.item) == Types::IntelMicrocode && target.offset == 0;
-        if (hasPointer)
+        const REFERENCE_RECORD reference =
+            addressReference(address, offsetof(INTEL_FIT_ENTRY, Address), sizeof(address), pointer.swapSize);
+        if (resolveReference(model, item, reference, target))
             (void)context.addReference(item, reference);
-        else if (isUpdate)
+    }
+}
+
+static bool leadsToUpdate(const TreeModel* model, const UModelIndex & item, const REFERENCE_RECORD & reference)
+{
+    ReferenceTarget target;
+    return resolveReference(model, item, reference, target)
+        && model->type(target.item) == Types::IntelMicrocode
+        && target.offset == 0;
+}
+
+// Of a FIT that nothing points to, nobody knows who reads it. Many lie in a copy of the whole BIOS, whose
+// addresses are for the place of the original. There, an entry leads to the update of the copy, which lies as far
+// from the FIT as in the original. Other entries only count where they lead to an update, and don't tell how
+// firmware finds that
+static void followCopiedFit(ParserContext & context, const UModelIndex & fit,
+                            const std::vector<UINT32> & originals)
+{
+    const TreeModel* model = context.model;
+    for (int i = 0; i < model->rowCount(fit); i++) {
+        const UModelIndex item = model->index(i, 0, fit);
+        UINT64 address = 0;
+        if (!readMicrocodeAddress(model, item, address))
+            continue;
+        REFERENCE_RECORD reference =
+            addressReference(address, offsetof(INTEL_FIT_ENTRY, Address), sizeof(address), 0);
+        bool isInCopy = false;
+        for (size_t k = 0; k < originals.size() && !isInCopy; k++) {
+            reference.copyDistance = originals[k] - model->base(fit);
+            isInCopy = leadsToUpdate(model, item, reference);
+        }
+        if (isInCopy) {
+            (void)context.addReference(item, reference);
+            continue;
+        }
+        reference.copyDistance = 0;
+        if (leadsToUpdate(model, item, reference))
             (void)context.addRecord(item, reference);
     }
 }
@@ -809,10 +844,26 @@ void followIntelFit(ParserContext & context, const UModelIndex & image)
         followFit(context, table);
 
     std::vector<UModelIndex> fits;
-    std::set<UINT64> usedPointers;
     collectFits(context.model, image, fits);
+    std::vector<UINT32> originals; // The FITs that something points to, by their places
+    std::vector<UModelIndex> copies;
+    std::set<UINT64> usedPointers;
+    if (table.item.isValid())
+        originals.push_back(context.model->base(table.item) + table.offset);
     for (size_t i = 0; i < fits.size(); i++) {
-        if (fits[i] != table.item)
-            followOtherFit(context, image, fits[i], usedPointers);
+        if (fits[i] == table.item)
+            continue;
+        const UINT32 base = context.model->base(fits[i]);
+        SecondFitPointer pointer = { };
+        const bool hasPointer = findSecondPointer(context, base + (UINT32)context.imageState.addressDiff, pointer)
+            && usedPointers.insert(pointer.address).second;
+        if (!hasPointer) {
+            copies.push_back(fits[i]);
+            continue;
+        }
+        followSecondFit(context, image, fits[i], pointer);
+        originals.push_back(base);
     }
+    for (size_t i = 0; i < copies.size(); i++)
+        followCopiedFit(context, copies[i], originals);
 }

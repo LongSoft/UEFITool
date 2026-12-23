@@ -539,16 +539,23 @@ TEST_CASE("The FIT signature alone makes no table")
     }
 }
 
-// Two boot blocks of 64 KB, each with an update at 60h and a FIT at 478h. Both FITs have an entry with the address
-// given, and the pointer at the end of the first block is given too
-static UByteArray twoBlocksWithMicrocode(const UINT32 entryAddress, const UINT32 secondPointer)
+// A boot block of 64 KB with an update at 60h and a FIT at 478h, which has an entry with the address given
+static std::string blockWithMicrocode(const UINT32 entryAddress, const UINT32 pointer)
 {
     const std::vector<std::pair<UINT64, UINT8>> entries(
         1, std::make_pair((UINT64)entryAddress, (UINT8)INTEL_FIT_TYPE_MICROCODE));
     std::vector<std::string> files;
     files.push_back(ffsFile(0x41, EFI_FV_FILETYPE_RAW, microcodeUpdate(0x3D0, 0x400)));
     files.push_back(ffsFile(0x46, EFI_FV_FILETYPE_RAW, fitTable(entries)));
-    return toBytes(topVolume(files, secondPointer) + topVolume(files, topAddress(0x10000, 0x478)));
+    return topVolume(files, pointer);
+}
+
+// Two such blocks, with the pointer at the end of the first one
+static UByteArray twoBlocksWithMicrocode(const UINT32 entryAddress, const UINT32 secondPointer,
+                                         const UINT32 topEntryAddress)
+{
+    return toBytes(blockWithMicrocode(entryAddress, secondPointer)
+                   + blockWithMicrocode(topEntryAddress, topAddress(0x10000, 0x478)));
 }
 
 TEST_CASE("The entries of a FIT that the processor doesn't read by itself lead to their updates too")
@@ -558,22 +565,28 @@ TEST_CASE("The entries of a FIT that the processor doesn't read by itself lead t
     const struct {
         UINT32 entry;
         UINT32 pointer;
-        UINT8 encoding; // Of both references, 0 for none of the pointer
+        UINT32 topEntry; // Of the FIT that the processor reads
+        UINT8 encoding;  // Of both references, 0 for none of the pointer
         UINT32 target;  // In the image
         size_t pins;    // Of the update in the second block
         size_t paths;   // Of the FIT there
     } cases[] = {
         // The processor reads this FIT after a top swap only, and finds the second block's update then
-        { inTopBlock, topAddress(0x10000, 0x478), ReferenceEncodings::SwappedPhysicalAddress, 0x60, 0, 1 },
-        { inSecondBlock, topAddress(0x10000, 0x478), ReferenceEncodings::SwappedPhysicalAddress, 0x10060, 0, 1 },
-        { inTopBlock, topAddress(0x20000, 0x478), ReferenceEncodings::PhysicalAddress, 0x10060, 1, 1 },
-        { inSecondBlock, topAddress(0x20000, 0x478), ReferenceEncodings::PhysicalAddress, 0x60, 0, 1 },
+        { inTopBlock, topAddress(0x10000, 0x478), inTopBlock, ReferenceEncodings::SwappedPhysicalAddress, 0x60, 0,
+          1 },
+        { inSecondBlock, topAddress(0x10000, 0x478), inSecondBlock, ReferenceEncodings::SwappedPhysicalAddress,
+          0x10060, 0, 1 },
+        { inTopBlock, topAddress(0x20000, 0x478), inTopBlock, ReferenceEncodings::PhysicalAddress, 0x10060, 1, 1 },
+        { inSecondBlock, topAddress(0x20000, 0x478), inSecondBlock, ReferenceEncodings::PhysicalAddress, 0x60, 0,
+          1 },
+        // Nothing points to this one, but it lies in a copy of the top block and belongs to the update there
+        { inTopBlock, 0, inTopBlock, 0, 0x60, 0, 0 },
         // Nothing tells who reads this one, so it doesn't tell how firmware finds an update either
-        { inTopBlock, 0, 0, 0x10060, 1, 0 },
+        { inSecondBlock, 0, inTopBlock, 0, 0x60, 1, 0 },
     };
     for (size_t i = 0; i < sizeof(cases) / sizeof(cases[0]); i++) {
         CAPTURE(i);
-        const UByteArray image = twoBlocksWithMicrocode(cases[i].entry, cases[i].pointer);
+        const UByteArray image = twoBlocksWithMicrocode(cases[i].entry, cases[i].pointer, cases[i].topEntry);
         TreeModel model;
         FfsParser parser(&model);
         REQUIRE(parser.parse(image) == U_SUCCESS);
@@ -616,7 +629,7 @@ TEST_CASE("A FIT that nothing points to has references only to whole updates")
                                  0x1000, 0xFFFFFFFF };
     for (size_t i = 0; i < sizeof(addresses) / sizeof(addresses[0]); i++) {
         CAPTURE(i);
-        const UByteArray image = twoBlocksWithMicrocode(addresses[i], 0);
+        const UByteArray image = twoBlocksWithMicrocode(addresses[i], 0, addresses[i]);
         TreeModel model;
         FfsParser parser(&model);
         REQUIRE(parser.parse(image) == U_SUCCESS);

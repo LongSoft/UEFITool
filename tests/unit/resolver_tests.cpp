@@ -216,6 +216,44 @@ TEST_CASE("An address for after a top swap leads into the other block, and follo
     }
 }
 
+TEST_CASE("The address in a copy leads to as far in front of its target as the copy lies in front of the original")
+{
+    TreeModel model;
+    const UModelIndex root = add(model, 0, 0x30000, UModelIndex());
+    const UModelIndex inCopy = add(model, 0x1000, 0x1000, root);
+    const UModelIndex behind = add(model, 0x28000, 0x1000, root);
+    ADDRESS_MAPPING_RECORD mappingRecord = { };
+    mappingRecord.addressDiff = 0xFFFD0000;
+    REQUIRE(model.addRecord(root, mappingRecord));
+    const struct {
+        UINT64 value;
+        UINT32 distance;
+        UModelIndex target;
+    } cases[] = {
+        { 0xFFFF1000, 0x20000, inCopy },
+        { 0xFFFD8000, 0U - 0x20000, behind },        // The copy lies behind the original
+        { 0xFFFD1000, 0x20000, UModelIndex() },      // In front of the image
+        { 0xFFFF8000, 0U - 0x20000, UModelIndex() }, // Behind it
+        { 0x100001000ULL, 0x20000, UModelIndex() },  // Not an address below 4 GB, although the target is
+    };
+    for (size_t i = 0; i < sizeof(cases) / sizeof(cases[0]); i++) {
+        CAPTURE(i);
+        REFERENCE_RECORD reference = { };
+        reference.value = cases[i].value;
+        reference.width = 8;
+        reference.encoding = ReferenceEncodings::PhysicalAddress;
+        reference.copyDistance = cases[i].distance;
+        ReferenceTarget target;
+        const bool isFound = resolveReference(&model, root, reference, target);
+        REQUIRE(isFound == cases[i].target.isValid());
+        if (!isFound)
+            continue;
+        CHECK(target.item == cases[i].target);
+        CHECK(target.offset == 0);
+        CHECK(valueForMoved(reference, 0x400) == cases[i].value + 0x400);
+    }
+}
+
 TEST_CASE("The items an item points at are listed with their names")
 {
     TreeModel model;

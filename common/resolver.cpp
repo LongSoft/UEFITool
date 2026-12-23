@@ -18,8 +18,9 @@ WITHOUT WARRANTIES OR REPRESENTATIONS OF ANY KIND, EITHER EXPRESS OR IMPLIED.
 #include "formats/ami/ami_nvar.h"
 #include "types.h"
 
-bool resolvePhysicalAddress(const TreeModel* model, const UModelIndex & from, const UINT64 address,
-                            ReferenceTarget & target)
+// The item at an address, or as far in front of it as a copy lies in front of its original
+static bool resolveAddressInCopy(const TreeModel* model, const UModelIndex & from, const UINT64 address,
+                                 const UINT32 copyDistance, ReferenceTarget & target)
 {
     // The nearest mapping above counts, and decompressed data on the way has no address to map
     for (UModelIndex index = from; index.isValid(); index = index.parent()) {
@@ -34,7 +35,7 @@ bool resolvePhysicalAddress(const TreeModel* model, const UModelIndex & from, co
         if (base > UINT32_MAX)
             return false;
         UINT32 offset = 0;
-        const UModelIndex item = model->findByBase((UINT32)base, index, &offset);
+        const UModelIndex item = model->findByBase((UINT32)base - copyDistance, index, &offset);
         if (!item.isValid() || item == index)
             return false;
         target.item = item;
@@ -42,6 +43,12 @@ bool resolvePhysicalAddress(const TreeModel* model, const UModelIndex & from, co
         return true;
     }
     return false;
+}
+
+bool resolvePhysicalAddress(const TreeModel* model, const UModelIndex & from, const UINT64 address,
+                            ReferenceTarget & target)
+{
+    return resolveAddressInCopy(model, from, address, 0, target);
 }
 
 bool resolveAmdPhysicalAddress(const TreeModel* model, const UModelIndex & from, const UINT64 address,
@@ -151,10 +158,9 @@ bool resolveReference(const TreeModel* model, const UModelIndex & source, const 
 {
     switch (reference.encoding) {
         case ReferenceEncodings::PhysicalAddress:
-            return resolvePhysicalAddress(model, source, reference.value, target);
         case ReferenceEncodings::SwappedPhysicalAddress:
-            return resolvePhysicalAddress(model, source, swappedAddress(reference.value, reference.swapSize),
-                                          target);
+            return resolveAddressInCopy(model, source, swappedAddress(reference.value, reference.swapSize),
+                                        reference.copyDistance, target);
         case ReferenceEncodings::AmdPhysicalAddress:
             return resolveAmdPhysicalAddress(model, source, reference.value, target);
         case ReferenceEncodings::BiosRegionAddress:

@@ -405,7 +405,9 @@ typedef struct REFERENCE_RECORD_ {
     BOOLEAN  notFound;
     UINT8    purpose;
     UINT32   swapSize; // Of each block that a top swap exchanges, 0 for all other encodings
-    UINT32   reserved;
+    // An item in a copy of a part of the image holds the addresses of the original. This is how far the copy
+    // lies in front of the original, modulo 4 GB, if the address leads to an item of the copy, and 0 otherwise
+    UINT32   copyDistance;
     enum { kind = RecordKinds::Reference };
 } REFERENCE_RECORD;
 

@@ -459,6 +459,8 @@ static std::string recordText(const TreeModel & model, const UModelIndex & index
             << referencePurposeName(reference.purpose);
         if (reference.swapSize != 0)
             o << " swap=" << hex(reference.swapSize);
+        if (reference.copyDistance != 0)
+            o << " copyDistance=" << hex(reference.copyDistance);
         o << " target=";
         ReferenceTarget target;
         if (resolveReference(&model, index, reference, target))

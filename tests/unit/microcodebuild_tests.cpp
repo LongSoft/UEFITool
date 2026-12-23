@@ -85,6 +85,13 @@ struct Rebuilt {
         CHECK(after.messages == before.messages);
         CHECK(image == wanted);
     }
+
+    // The same for an image with a copy of what changes, which the parser tells only while both are the same
+    void checkBytes(const std::string & wanted) const
+    {
+        REQUIRE(result.error == ReplaceErrors::None);
+        CHECK(image == wanted);
+    }
 };
 
 static std::string imageOf(const std::vector<std::string> & parts, const UINT32 room,
@@ -355,6 +362,53 @@ TEST_CASE("A copy of the FIT that nothing points to follows the updates too")
     const std::vector<std::string> wanted = { headerOf(larger), headerOf(second) };
     CHECK(updatesOfFit(rebuilt.image, fit) == wanted);
     CHECK(updatesOfFit(rebuilt.image, copy) == wanted);
+}
+
+TEST_CASE("The FIT in a copy of the whole BIOS belongs to the updates of the copy")
+{
+    const std::string larger = microcodeFor(0x906EA, 0x800);
+    const std::string bios = imageOf({ first, second, third }, 0x800, { 0, 0x400, 0x800 });
+    const std::string changed = imageOf({ larger, second, third }, 0x400, { 0, 0x800, 0xC00 });
+    const std::string between(2 * IMAGE_SIZE, '\xFF');
+    const std::string image = bios + between + bios;
+    const UINT32 inCopy = MICROCODE_FILE_BODY;
+    const UINT32 inMain = 3 * IMAGE_SIZE + MICROCODE_FILE_BODY;
+    Rebuilt(image, inMain, larger).checkBytes(bios + between + changed);
+    Rebuilt(image, inCopy, larger).checkBytes(changed + between + bios);
+    Rebuilt(image, inMain, larger, inCopy, larger).check(changed + between + changed);
+}
+
+TEST_CASE("The FITs in a copy of two boot blocks belong to the updates of the copy")
+{
+    const std::string larger = microcodeFor(0x906EA, 0x800);
+    const std::string blocks = twoBootBlocks(first + second, { 0, 0x400 }, first + second, { 0, 0x400 });
+    const std::string changedSecond = Rebuilt(blocks, MICROCODE_FILE_BODY, larger).image;
+    const std::string changedTop = Rebuilt(blocks, IMAGE_SIZE + MICROCODE_FILE_BODY, larger).image;
+    REQUIRE(changedSecond.size() == blocks.size());
+    REQUIRE(changedTop.size() == blocks.size());
+    const std::string between(4 * IMAGE_SIZE, '\xFF');
+    const std::string image = blocks + between + blocks;
+    const UINT32 main = 6 * IMAGE_SIZE;
+    Rebuilt(image, main + MICROCODE_FILE_BODY, larger).checkBytes(blocks + between + changedSecond);
+    Rebuilt(image, main + IMAGE_SIZE + MICROCODE_FILE_BODY, larger).checkBytes(blocks + between + changedTop);
+    Rebuilt(image, MICROCODE_FILE_BODY, larger).checkBytes(changedSecond + between + blocks);
+    Rebuilt(image, IMAGE_SIZE + MICROCODE_FILE_BODY, larger).checkBytes(changedTop + between + blocks);
+}
+
+TEST_CASE("An entry in a copy of the boot block that leads out of the copy follows the update there")
+{
+    // The updates lie in front of what was copied
+    const std::string bios = imageOf({ first, second }, 0x800, { 0, 0x400 });
+    const size_t copied = MICROCODE_FILE_BODY + 0x1000;
+    const std::string copy = bios.substr(copied);
+    const std::string image = std::string(copied, '\xFF') + copy + std::string(2 * IMAGE_SIZE, '\xFF') + bios;
+    const std::string larger = microcodeFor(0x906EA, 0x800);
+    const Rebuilt rebuilt(image, 3 * IMAGE_SIZE + MICROCODE_FILE_BODY, larger);
+    REQUIRE(rebuilt.result.error == ReplaceErrors::None);
+    const std::vector<std::string> wanted = { headerOf(larger), headerOf(second) };
+    const size_t fit = image.find("_FIT_   ");
+    CHECK(updatesOfFit(rebuilt.image, fit) == wanted);
+    CHECK(updatesOfFit(rebuilt.image, fit + 3 * IMAGE_SIZE) == wanted);
 }
 
 TEST_CASE("Updates directly in the image move up to the next item, and the image doesn't grow")
