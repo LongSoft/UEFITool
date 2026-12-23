@@ -567,9 +567,9 @@ TEST_CASE("The entries of a FIT that the processor doesn't read by itself lead t
         UINT32 pointer;
         UINT32 topEntry; // Of the FIT that the processor reads
         UINT8 encoding;  // Of both references, 0 for none of the pointer
-        UINT32 target;  // In the image
-        size_t pins;    // Of the update in the second block
-        size_t paths;   // Of the FIT there
+        UINT32 target;   // In the image
+        size_t pins;     // Of the update in the second block
+        size_t paths;    // Of the FIT there
     } cases[] = {
         // The processor reads this FIT after a top swap only, and finds the second block's update then
         { inTopBlock, topAddress(0x10000, 0x478), inTopBlock, ReferenceEncodings::SwappedPhysicalAddress, 0x60, 0,
