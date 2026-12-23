@@ -27,6 +27,7 @@ WITHOUT WARRANTIES OR REPRESENTATIONS OF ANY KIND, EITHER EXPRESS OR IMPLIED.
 #include "ffsparser.h"
 #include "itemplaces.h"
 #include "messages.h"
+#include "microcodelayout.h"
 #include "protectedranges.h"
 #include "treemodel.h"
 #include "volumelayout.h"
@@ -204,6 +205,15 @@ private:
         Distance() : inImage(0), inVolume(0) { }
     };
 
+    // The value that a reference has to get, as what it leads to moved
+    struct NewReference {
+        REFERENCE_RECORD reference; // As it was
+        UINT64 value;
+        UModelIndex cause; // The item whose new size moved the other one
+
+        bool operator==(const NewReference & other) const { return value == other.value && cause == other.cause; }
+    };
+
     const TreeModel* model;
     std::vector<ProtectedBytes> protectedBytes;
     std::vector<BuildLogEntry> logEntries;
@@ -222,6 +232,8 @@ private:
     Distance distance;                        // That the item being built moves
     ItemPlaces places;
     bool hasNewCode; // That has to be linked for its place, and anew when that changes
+    std::vector<std::pair<UModelIndex, UModelIndex>> movedUpdates; // With the item whose new size moved them
+    std::map<const void*, NewReference> newReferences;             // Of the entries of FITs that lead to them
 
     void reset();
     void clearResults();
@@ -232,6 +244,7 @@ private:
     UINT32 linkDistance(const UModelIndex & index, const Distance & own);
     UINT32 lostCodeAlignment(const UModelIndex & index, const Distance & own);
     bool markMovedCode(const UModelIndex & index, const Distance & around);
+    bool markFitEntries();
     bool checkPlaces(const UModelIndex & index, const Distance & around, const UModelIndex & moved,
                      const bool isInCore);
     void setDistance(const UModelIndex & index, const UINT32 from, const UINT32 to);
@@ -266,6 +279,7 @@ private:
     BuiltBytes asIs(const UModelIndex & index) const;
     BuiltBytes buildItem(const UModelIndex & index);
     BuiltBytes buildChanged(const UModelIndex & index);
+    BuiltBytes buildFitEntry(const UModelIndex & index, const NewReference & change);
     BuiltBytes buildReplacement(const UModelIndex & index, const ItemReplacement & replacement);
     BuiltBytes buildPacked(const UModelIndex & index, const BuiltBytes & data);
     BuiltBytes buildSplitPart(const UModelIndex & index, const UINT32 itemBase, const bool isRest) const;
@@ -275,6 +289,9 @@ private:
     UByteArray buildNewItem(const UModelIndex & index, const UModelIndex & holder, const size_t number);
     bool placeFiles(const UModelIndex & index, const std::vector<VolumePart> & parts, BuiltBytes & data);
     bool joinItems(const UModelIndex & index, const std::vector<VolumePart> & parts, BuiltBytes & data);
+    bool canPlaceMicrocode(const UModelIndex & index, const std::vector<VolumePart> & parts) const;
+    void refuseMicrocode(const UModelIndex & index, const MicrocodeLayout & layout);
+    bool placeMicrocode(const UModelIndex & index, const std::vector<VolumePart> & parts, BuiltBytes & data);
     void buildSplitItems(const UModelIndex & index);
     bool hadField(const UModelIndex & index, const FieldCalculator calculate, const FieldFacts & facts) const;
     bool wasRight(const UModelIndex & index, const FieldCalculator calculate, const FieldFacts & facts,

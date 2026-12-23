@@ -26,12 +26,15 @@
 #include "protectedranges.h"
 #include "rebaseimage.h"
 #include "records.h"
+#include "resolver.h"
 #include "types.h"
 #include "utility.h"
 
 // Files are aligned to 8 bytes in their volume, and sections to 4 bytes in what holds them
 static const UINT32 FILE_ALIGNMENT = 8;
 static const UINT32 SECTION_ALIGNMENT = 4;
+// A file with microcode grows by multiples of it, so that what follows the updates keeps its alignment
+static const UINT32 MICROCODE_FILE_STEP = 0x10;
 
 // The offset of the first byte that differs between two pieces of data of the same size, or that size
 static UINT32 firstDifference(const UByteArray & left, const UByteArray & right)
@@ -64,6 +67,7 @@ void FfsBuilder::reset()
     splitRests.clear();
     distances.clear();
     places.clear();
+    newReferences.clear();
 }
 
 void FfsBuilder::clearResults()
@@ -74,6 +78,7 @@ void FfsBuilder::clearResults()
     failure = ReplaceResult();
     distance = Distance();
     hasNewCode = false;
+    movedUpdates.clear();
 }
 
 // Only the innermost item that can't be built tells the reason, those around it follow
@@ -359,8 +364,8 @@ UByteArray FfsBuilder::buildRoot(const UModelIndex & root)
     return buildItem(root).bytes;
 }
 
-// Code gets its new address only once all sizes are known. Where it lies in packed data, its new addresses can
-// give that another size, which may move items once more
+// Code and the entries of FITs get their new addresses only once all sizes are known. Where code lies in packed
+// data, its new addresses can give that another size, which may move items once more
 void FfsBuilder::buildUntilPlacesStay(const UModelIndex & root, UByteArray & image)
 {
     for (size_t i = 0; i < MAX_LINK_ROUNDS; i++) {
@@ -368,9 +373,13 @@ void FfsBuilder::buildUntilPlacesStay(const UModelIndex & root, UByteArray & ima
         const std::vector<UINT32> oldPlaces = newPlaces;
         clearResults();
         image = buildRoot(root);
-        const bool hasMovedCode = failure.error == ReplaceErrors::None && markMovedCode(root, Distance());
-        const bool isSettled = distances == oldDistances && newPlaces == oldPlaces;
-        if (isSettled || (!hasMovedCode && !hasNewCode))
+        const bool isBuilt = failure.error == ReplaceErrors::None;
+        const bool hasMovedCode = isBuilt && markMovedCode(root, Distance());
+        const bool hasNewReferences = isBuilt && markFitEntries();
+        const bool isRefused = isBuilt && failure.error != ReplaceErrors::None;
+        const bool isSettled = distances == oldDistances && newPlaces == oldPlaces && !hasNewReferences;
+        const bool hasNewAddresses = hasMovedCode || hasNewCode || hasNewReferences;
+        if (isRefused || isSettled || !hasNewAddresses)
             return;
     }
     setFailure(ReplaceErrors::PlacesChange, root, UString("Items move anew each time code is linked"));
@@ -426,6 +435,33 @@ bool FfsBuilder::markMovedCode(const UModelIndex & index, const Distance & aroun
     return isFound;
 }
 
+// Finds the new addresses for the entries of FITs whose updates moved, so that the next build writes them. Returns
+// whether they are others than this one had
+bool FfsBuilder::markFitEntries()
+{
+    const std::map<const void*, NewReference> oldReferences = newReferences;
+    newReferences.clear();
+    for (size_t i = 0; i < movedUpdates.size(); i++) {
+        const UModelIndex & update = movedUpdates[i].first;
+        const std::vector<UModelIndex> entries = places.entriesLeadingTo(update);
+        for (size_t k = 0; k < entries.size(); k++) {
+            NewReference change = { };
+            const bool isKnown = model->record(entries[k], change.reference);
+            if (!isKnown || isOtherwiseChanged(entries[k]) || !markHolders(entries[k])) {
+                setFailure(ReplaceErrors::HasToStay, update,
+                           UString("Would move, but the entry of a FIT that leads to it can't be corrected"), 0,
+                           entries[k]);
+                return false;
+            }
+            change.value = valueForMoved(change.reference, distances[update.internalPointer()]);
+            change.cause = movedUpdates[i].second;
+            newReferences[entries[k].internalPointer()] = change;
+            changedItems.insert(entries[k].internalPointer());
+        }
+    }
+    return newReferences != oldReferences;
+}
+
 // The alignment a volume that moves by the distance given loses, or 0. The parser checks the alignment of volumes
 // of revision 2 at their places in the image, unless they are weakly aligned or of an unknown file system
 static UINT32 lostAlignment(const TreeModel* model, const UModelIndex & index, const UINT32 distance)
@@ -477,7 +513,9 @@ bool FfsBuilder::checkPlaces(const UModelIndex & index, const Distance & around,
     const bool isMovedAlone = own.inImage != around.inImage || own.inVolume != around.inVolume;
     if (isMovedAlone)
         movedWith = index;
-    if (isMoved && (!isFile || !isMovedAlone)) {
+    // The entries that lead to an update follow it, but only out of an item that stays
+    const bool isMovedUpdate = isMovedAlone && around.inImage == 0 && places.canMoveAlone(index);
+    if (isMoved && !isMovedUpdate && (!isFile || !isMovedAlone)) {
         StayReason reason = places.ownStayReason(index, movedWith);
         const UINT8 subtype = model->subtype(index);
         const bool isCode =
@@ -976,6 +1014,8 @@ bool FfsBuilder::buildItemsIn(const UModelIndex & index, BuiltBytes & data)
     // The rules for places are those of FFS files, and nothing is known to move in volumes with anything else
     if (hasOtherSizes && holdsFiles(index))
         return placeFiles(index, parts, data);
+    if (hasOtherSizes && !hasOtherItems && canPlaceMicrocode(index, parts))
+        return placeMicrocode(index, parts, data);
     if (hasOtherSizes)
         return joinItems(index, parts, data);
     for (size_t i = 0; i < parts.size(); i++)
@@ -1067,6 +1107,73 @@ bool FfsBuilder::placeFiles(const UModelIndex & index, const std::vector<VolumeP
         setDistance(parts[moved.part].index, moved.from, moved.to);
         addLogEntry(parts[moved.part].index, BuildResults::Moved,
                     usprintf("Moved from %Xh to %Xh", moved.from, moved.to), causes);
+    }
+    if (size != oldSize)
+        addLogEntry(index, BuildResults::Grown, usprintf("Body grown from %Xh to %Xh", oldSize, (UINT32)size),
+                    causes);
+    return true;
+}
+
+// Whether an item has places for microcode updates, and only those in it got another size
+bool FfsBuilder::canPlaceMicrocode(const UModelIndex & index, const std::vector<VolumePart> & parts) const
+{
+    for (size_t i = 0; i < parts.size(); i++) {
+        const bool hasOtherSize = (UINT32)parts[i].bytes.size() != model->fullSize(parts[i].index);
+        if (hasOtherSize && model->type(parts[i].index) != Types::IntelMicrocode)
+            return false;
+    }
+    return holdsMovableMicrocode(model, index);
+}
+
+void FfsBuilder::refuseMicrocode(const UModelIndex & index, const MicrocodeLayout & layout)
+{
+    if (layout.isUpdateInTheWay) {
+        const StayReason reason = places.ownStayReason(layout.blockedBy, layout.blockedBy);
+        setFailure(ReplaceErrors::HasToStay, layout.blockedBy,
+                   usprintf("Would move for %Xh bytes in front of it, but has to stay, as ", layout.missing)
+                       + places.stayReasonToUString(reason),
+                   layout.missing, reason.source);
+        return;
+    }
+    UString text = usprintf("Lacks %Xh bytes in front of its end", layout.missing);
+    if (layout.blockedBy.isValid())
+        text = usprintf("Lacks %Xh bytes in front of an item that stays", layout.missing);
+    if (model->type(layout.blockedBy) == Types::IntelFitEntry)
+        text = usprintf("Lacks %Xh bytes in front of the place that an entry of a FIT leads to", layout.missing);
+    setFailure(ReplaceErrors::NoRoom, index, text, layout.missing, layout.blockedBy);
+}
+
+// Gives the microcode updates in an item their places after one of them got another size. Only a file or section
+// grows when it has too little room, and what is behind it then moves as for any other one
+bool FfsBuilder::placeMicrocode(const UModelIndex & index, const std::vector<VolumePart> & parts,
+                                BuiltBytes & data)
+{
+    const UINT8 type = model->type(index);
+    const UINT32 oldSize = model->bodySize(index);
+    UINT64 size = oldSize;
+    MicrocodeLayout layout = layOutMicrocode(model, places, index, parts, oldSize);
+    const bool isAtEnd = layout.missing > 0 && !layout.blockedBy.isValid();
+    if (isAtEnd && (type == Types::File || type == Types::Section)) {
+        addLogEntry(index, BuildResults::Tried,
+                    usprintf("Body of %Xh bytes: lacks %Xh for its microcode", oldSize, layout.missing));
+        size += ((UINT64)layout.missing + MICROCODE_FILE_STEP - 1) / MICROCODE_FILE_STEP * MICROCODE_FILE_STEP;
+        if (size <= INT32_MAX)
+            layout = layOutMicrocode(model, places, index, parts, (UINT32)size);
+    }
+    if (layout.missing > 0) {
+        refuseMicrocode(index, layout);
+        return false;
+    }
+    data.bytes = layout.body;
+    const std::vector<UModelIndex> causes(1, data.changed);
+    for (size_t i = 0; i < parts.size(); i++)
+        distances.erase(parts[i].index.internalPointer());
+    for (size_t i = 0; i < layout.moved.size(); i++) {
+        const MovedPart & moved = layout.moved[i];
+        const UModelIndex & item = parts[moved.part].index;
+        setDistance(item, moved.from, moved.to);
+        movedUpdates.push_back(std::make_pair(item, data.changed));
+        addLogEntry(item, BuildResults::Moved, usprintf("Moved from %Xh to %Xh", moved.from, moved.to), causes);
     }
     if (size != oldSize)
         addLogEntry(index, BuildResults::Grown, usprintf("Body grown from %Xh to %Xh", oldSize, (UINT32)size),
@@ -1362,6 +1469,26 @@ bool FfsBuilder::buildFields(const UModelIndex & index, BuiltBytes & item, Build
     return true;
 }
 
+// An entry of a FIT whose update moved
+FfsBuilder::BuiltBytes FfsBuilder::buildFitEntry(const UModelIndex & index, const NewReference & change)
+{
+    BuiltBytes item = asIs(index);
+    DerivedField field = { "Address", change.reference.field, change.reference.width, 0, change.value };
+    field.digits = (UINT8)(2 * field.width);
+    const UINT64 stored = storedValue(item.bytes, field);
+    if (stored == field.value)
+        return item;
+    writeField(item.bytes, field);
+    item.changed = index;
+    buildCounts.changed += 1;
+    addLogEntry(index, BuildResults::Changed,
+                usprintf("%s: %0*llXh, was %0*llXh", field.name, field.digits, (unsigned long long)field.value,
+                         field.digits, (unsigned long long)stored),
+                std::vector<UModelIndex>(1, change.cause));
+    logEntries.back().written = placesOf(index, field.offset, field.width);
+    return item;
+}
+
 FfsBuilder::BuiltBytes FfsBuilder::buildReplacement(const UModelIndex & index, const ItemReplacement & replacement)
 {
     BuiltBytes item;
@@ -1439,6 +1566,9 @@ FfsBuilder::BuiltBytes FfsBuilder::buildChanged(const UModelIndex & index)
         return asIs(index);
     if (const ItemReplacement* const replacement = replacementOf(index))
         return buildReplacement(index, *replacement);
+    const std::map<const void*, NewReference>::const_iterator moved = newReferences.find(index.internalPointer());
+    if (moved != newReferences.end())
+        return buildFitEntry(index, moved->second);
 
     const size_t logSize = logEntries.size();
     const BuildCounts counts = buildCounts;

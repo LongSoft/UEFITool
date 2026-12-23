@@ -103,6 +103,9 @@ public:
     // can be corrected, and nothing else counts on its place
     bool canMoveAlone(const UModelIndex & update);
 
+    // The entries of FITs that lead to an update which can move alone
+    std::vector<UModelIndex> entriesLeadingTo(const UModelIndex & update);
+
     // Whether updates can move into an empty item, as nothing but entries of a FIT leads there
     bool isRoomForMicrocode(const UModelIndex & index);
 

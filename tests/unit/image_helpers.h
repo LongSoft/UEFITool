@@ -220,6 +220,10 @@ std::string amiMicrocodeTable(const UINT32 alignment);
 const UINT32 MICROCODE_FILE_BODY = 0x1000;
 std::string microcodeImage(const std::vector<std::string> & parts, const UINT32 room, const bool hasTable,
                            const std::vector<UINT32> & entryOffsets);
+// The same with other files between the one with the updates and the FIT
+std::string microcodeImageWith(const std::vector<std::string> & parts, const UINT32 room, const bool hasTable,
+                               const std::vector<UINT32> & entryOffsets,
+                               const std::vector<std::string> & filesBehind);
 // The data of a block with the configuration of Texas Instruments' USB-C controllers: a hash and what it covers
 std::string tiConfiguration(const UINT16 vendorId, const UINT16 productId);
 

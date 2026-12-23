@@ -418,6 +418,17 @@ bool ItemPlaces::canMoveAlone(const UModelIndex & update)
     return isOnlyLedToByEntries(update) && !relations[update.internalPointer()].empty();
 }
 
+std::vector<UModelIndex> ItemPlaces::entriesLeadingTo(const UModelIndex & update)
+{
+    std::vector<UModelIndex> entries;
+    if (!canMoveAlone(update))
+        return entries;
+    const std::vector<Relation> & found = relations[update.internalPointer()];
+    for (size_t i = 0; i < found.size(); i++)
+        entries.push_back(found[i].other);
+    return entries;
+}
+
 bool ItemPlaces::isRoomForMicrocode(const UModelIndex & index)
 {
     return isOnlyLedToByEntries(index);
