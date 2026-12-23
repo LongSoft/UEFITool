@@ -1,4 +1,4 @@
-/* builderfiles_tests.cpp
+/* files_tests.cpp
 
  Copyright (c) 2026, Nikolaj Schlej. All rights reserved.
  This program and the accompanying materials
@@ -21,16 +21,16 @@
 #include <unistd.h>
 #endif
 
-#include "../../UEFIBuilder/files.h"
+#include "../../common/files.h"
 #include "image_helpers.h"
 #include "test_folder.h"
 #include "unit_tests.h"
 
 namespace {
 
-TEST_SUITE_BEGIN("builder files");
+TEST_SUITE_BEGIN("files");
 
-static const char FOLDER[] = "builderfiles_tests";
+static const char FOLDER[] = "files_tests";
 
 TEST_CASE("A file is read as it was written, an empty one too")
 {

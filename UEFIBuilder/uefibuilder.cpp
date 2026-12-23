@@ -19,12 +19,12 @@ WITHOUT WARRANTIES OR REPRESENTATIONS OF ANY KIND, EITHER EXPRESS OR IMPLIED.
 #include "../common/buildsession.h"
 #include "../common/changelist.h"
 #include "../common/ffsparser.h"
+#include "../common/files.h"
 #include "../common/formats/uefi/uefi_image_descriptor.h"
 #include "../common/listresolver.h"
 #include "../common/utility.h"
 #include "../version.h"
 #include "arguments.h"
-#include "files.h"
 
 static const char PROGRAM_NAME[] = "UEFIBuilder";
 static const char LOG_HEADING[] = "What was done";

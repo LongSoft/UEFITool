@@ -30,9 +30,6 @@ std::ostream & systemErrors();
 
 #if defined(_WIN32)
 
-std::wstring toWide(const std::string & text);
-std::string fromWide(const std::wstring & wide);
-
 // The words of a command line behind the name of the program
 std::vector<std::string> wordsOf(const wchar_t* commandLine);
 

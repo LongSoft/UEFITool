@@ -21,6 +21,8 @@ WITHOUT WARRANTIES OR REPRESENTATIONS OF ANY KIND, EITHER EXPRESS OR IMPLIED.
 #include <shellapi.h>
 
 #include <streambuf>
+
+#include "../common/files.h"
 #endif
 
 #if defined(_WIN32)
@@ -84,26 +86,6 @@ std::ostream & systemErrors()
     static ConsoleBuffer buffer(GetStdHandle(STD_ERROR_HANDLE));
     static std::ostream stream(&buffer);
     return isConsole(GetStdHandle(STD_ERROR_HANDLE)) ? stream : std::cerr;
-}
-
-std::wstring toWide(const std::string & text)
-{
-    const int size = (int)text.size();
-    const int length = MultiByteToWideChar(CP_UTF8, 0, text.data(), size, NULL, 0);
-    std::wstring wide((size_t)length, L'\0');
-    if (length > 0)
-        MultiByteToWideChar(CP_UTF8, 0, text.data(), size, &wide[0], length);
-    return wide;
-}
-
-std::string fromWide(const std::wstring & wide)
-{
-    const int size = (int)wide.size();
-    const int length = WideCharToMultiByte(CP_UTF8, 0, wide.data(), size, NULL, 0, NULL, NULL);
-    std::string text((size_t)length, '\0');
-    if (length > 0)
-        WideCharToMultiByte(CP_UTF8, 0, wide.data(), size, &text[0], length, NULL, NULL);
-    return text;
 }
 
 std::vector<std::string> wordsOf(const wchar_t* const commandLine)

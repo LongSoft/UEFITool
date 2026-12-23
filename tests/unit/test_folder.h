@@ -27,7 +27,7 @@
 #include <unistd.h>
 #endif
 
-#include "../../UEFIBuilder/files.h"
+#include "../../common/files.h"
 #include "image_helpers.h"
 #include "unit_tests.h"
 

@@ -226,6 +226,7 @@ SET(COMMON_BUILDER_SOURCES
  buildreport.cpp
  buildsession.cpp
  changelist.cpp
+ files.cpp
  itemcopies.cpp
  listresolver.cpp
  ffsbuilder.cpp

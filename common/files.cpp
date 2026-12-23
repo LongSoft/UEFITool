@@ -22,8 +22,6 @@ WITHOUT WARRANTIES OR REPRESENTATIONS OF ANY KIND, EITHER EXPRESS OR IMPLIED.
 #include <windows.h>
 
 #include <io.h>
-
-#include "console.h"
 #else
 #include <fcntl.h>
 #include <sys/stat.h>
@@ -46,6 +44,26 @@ struct FileIdentity {
 static const char SEPARATORS[] = "/\\:";
 // The system takes a name behind this as it is, without other separators and "." for a folder
 static const wchar_t NAME_AS_IT_IS[] = L"\\\\?\\";
+
+std::wstring toWide(const std::string & text)
+{
+    const int size = (int)text.size();
+    const int length = MultiByteToWideChar(CP_UTF8, 0, text.data(), size, NULL, 0);
+    std::wstring wide((size_t)length, L'\0');
+    if (length > 0)
+        MultiByteToWideChar(CP_UTF8, 0, text.data(), size, &wide[0], length);
+    return wide;
+}
+
+std::string fromWide(const std::wstring & wide)
+{
+    const int size = (int)wide.size();
+    const int length = WideCharToMultiByte(CP_UTF8, 0, wide.data(), size, NULL, 0, NULL, NULL);
+    std::string text((size_t)length, '\0');
+    if (length > 0)
+        WideCharToMultiByte(CP_UTF8, 0, wide.data(), size, &text[0], length, NULL, NULL);
+    return text;
+}
 
 static std::wstring toSystem(const std::string & name)
 {

@@ -63,7 +63,7 @@ The engine is in `common/`. It builds with Qt types (`QByteArray`, `QString`) or
   A violation is a parser bug.
 - **Builder:** `ffsbuilder.*` builds an image anew from the items of its tree, and `builderfields.*` calculates the
   sizes and checksums of volumes, files and sections with code of its own, so that builder and parser check each
-  other. The console tool has all of its own code in `UEFIBuilder/`: the arguments, the files and the exit codes.
+  other. The console tool has all of its own code in `UEFIBuilder/`: the arguments, the console and the exit codes.
   What is allowed, refused or asked is decided in `common/`, for every program alike.
   - It replaces items by others of any size, inserts and removes files and sections, and corrects the fields over
     them. Packed data with a change in it is packed again, and its section gets the size of the new stream; where
@@ -86,6 +86,7 @@ The engine is in `common/`. It builds with Qt types (`QByteArray`, `QString`) or
   - `buildsession.*` keeps the list of changes to an opened image and turns down those that don't fit it or each
     other. `tryChanges` builds, parses and judges in one call that changes nothing, so it can run in a thread.
   - `itemcopies.*` finds the other places that hold the same file, section or volume, packed or relinked.
+  - `files.*` reads files, and writes them whole or not at all, for the console tool and the GUI.
   - `changelist.*` reads and writes lists of changes as text files. `changelist.md` is their format, for users.
     `listresolver.*` finds the items their lines mean in an image, and names the items of changes for a list.
 

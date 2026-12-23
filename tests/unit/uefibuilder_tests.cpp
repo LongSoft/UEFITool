@@ -21,7 +21,7 @@
 #include <sys/stat.h>
 #endif
 
-#include "../../UEFIBuilder/files.h"
+#include "../../common/files.h"
 #include "../../UEFIBuilder/uefibuilder.h"
 #include "../../common/buildsession.h"
 #include "../../common/formats/uefi/uefi_file.h"

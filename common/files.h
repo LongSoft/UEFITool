@@ -18,9 +18,10 @@ WITHOUT WARRANTIES OR REPRESENTATIONS OF ANY KIND, EITHER EXPRESS OR IMPLIED.
 #include <string>
 #include <vector>
 
-#include "../common/ubytearray.h"
+#include "ubytearray.h"
 
-// The files of a run. All names are UTF-8, also on Windows, where the system has another code page for them
+// Files for programs that change images. All names are UTF-8, also on Windows, where the system has another code
+// page for them
 
 // Reads all of a file. False if it can't be read, or is too large for a byte array
 bool readFile(const std::string & name, UByteArray & bytes);
@@ -79,5 +80,12 @@ std::string folderOf(const std::string & name);
 
 // A name that is relative to the folder another file is in, as one for the working directory
 std::string besideFile(const std::string & file, const std::string & name);
+
+#if defined(_WIN32)
+
+std::wstring toWide(const std::string & text);
+std::string fromWide(const std::wstring & wide);
+
+#endif
 
 #endif // FILES_H
