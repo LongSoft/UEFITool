@@ -497,6 +497,54 @@ TEST_CASE("Updates directly in the image move up to the next item, and the image
     CHECK(tooLarge.before.model.type(tooLarge.result.blockedBy) == Types::IntelFit);
 }
 
+// Two updates with 400h bytes of room behind them, up to a second boot block with a FIT pointer of its own. That
+// block begins with empty bytes, and the one below 4 GB follows it
+static const UINT32 UPDATES_IN_FRONT = IMAGE_SIZE - 0xC00;
+
+static std::string imageWithSecondBlock(const std::string & updates, const UINT32 secondPlace,
+                                        const bool hasPointer)
+{
+    const UINT32 size = 3 * IMAGE_SIZE;
+    const std::vector<std::pair<UINT64, UINT8>> entries = {
+        { topAddress(size, UPDATES_IN_FRONT), (UINT8)INTEL_FIT_TYPE_MICROCODE },
+        { topAddress(size, UPDATES_IN_FRONT + secondPlace), (UINT8)INTEL_FIT_TYPE_MICROCODE }
+    };
+    std::string image = std::string(UPDATES_IN_FRONT, '\xFF') + updates;
+    image += std::string(IMAGE_SIZE + 0x1000 - image.size(), '\xFF') + fitTable(entries);
+    image += std::string(2 * IMAGE_SIZE - image.size(), '\xFF');
+    if (hasPointer)
+        put(image, image.size() - INTEL_FIT_POINTER_OFFSET, topAddress(size, IMAGE_SIZE + 0x1000), 4);
+    const std::vector<std::string> files(1, ffsFile('F', EFI_FV_FILETYPE_RAW, fitTable(entries)));
+    const UINT32 fitPlace = (UINT32)topVolume(files, 0, IMAGE_SIZE).find("_FIT_   ");
+    return image + topVolume(files, topAddress(IMAGE_SIZE, fitPlace), IMAGE_SIZE);
+}
+
+TEST_CASE("Updates don't get into a block that a top swap exchanges")
+{
+    const std::string image = imageWithSecondBlock(first + second, 0x400, true);
+    const std::string larger = microcodeFor(0x906EA, 0x800);
+    Rebuilt(image, UPDATES_IN_FRONT, larger).check(imageWithSecondBlock(larger + second, 0x800, true));
+
+    // The one behind it would move into the block, or a larger one would lie across its start
+    const Rebuilt moved(image, UPDATES_IN_FRONT, microcodeFor(0x906EA, 0xC00));
+    CHECK(moved.result.error == ReplaceErrors::OtherBootBlock);
+    CHECK(moved.result.index == moved.before.model.index(0, 0));
+    CHECK(moved.result.missing == 0x400);
+    CHECK(moved.result.largest == 0x800);
+    const Rebuilt across(image, UPDATES_IN_FRONT + 0x400, microcodeFor(0x906EB, 0xC00));
+    CHECK(across.result.error == ReplaceErrors::OtherBootBlock);
+    CHECK(across.result.missing == 0x400);
+    CHECK(across.result.largest == 0x800);
+
+    // Without a second pointer the processor never reads that block's FIT
+    const std::string single = imageWithSecondBlock(first + second, 0x400, false);
+    CHECK(Rebuilt(single, UPDATES_IN_FRONT, microcodeFor(0x906EA, 0xC00)).result.error == ReplaceErrors::None);
+    // An update that lies across the start of the block already can go on doing so
+    const std::string old = imageWithSecondBlock(first + microcodeFor(0x906EB, 0xC00), 0x400, true);
+    CHECK(Rebuilt(old, UPDATES_IN_FRONT + 0x400, microcodeFor(0x906EB, 0x1000)).result.error
+          == ReplaceErrors::None);
+}
+
 TEST_CASE("An update doesn't move when the file with its FIT entry gets other data in the same build")
 {
     const Parsed before(imageOf({ first, second }, 0x800, { 0, 0x400 }));

@@ -119,6 +119,10 @@ public:
     // The places without an update that microcode entries of a FIT lead to, mostly room for one
     const std::vector<EmptyMicrocodePlace> & emptyMicrocodePlaces();
 
+    // The addresses at which the two blocks begin that a top swap exchanges. The FIT pointer of the second one,
+    // which the processor reads after a swap, shows their size. There are none without such a pointer
+    const std::vector<UINT64> & swapBlocks();
+
     // Items that have to stay whatever is known of them, until everything is cleared
     void keep(const std::vector<UModelIndex> & indexes);
     bool isKept(const UModelIndex & index) const;
@@ -142,6 +146,7 @@ private:
     std::map<const void*, std::vector<Relation>> relations;
     std::map<const void*, StayReason> knownReasons; // Of items that were asked for
     std::vector<EmptyMicrocodePlace> emptyPlaces;
+    std::vector<UINT64> swapBlockStarts;
     bool hasReferences; // Whether they were collected
     std::set<const void*> keptItems;
 
@@ -154,6 +159,7 @@ private:
     std::vector<UINT32> commonDistances(const UModelIndex & volume, const UModelIndex & replaced);
     bool isLinkedInVolume(const UModelIndex & index);
     bool holdsLinkedCode(const UModelIndex & index);
+    void addSwapBlocks(const UModelIndex & index, const UINT32 field);
     void collectReferences(const UModelIndex & index);
     void collectAllReferences();
     bool isOnlyLedToByEntries(const UModelIndex & index);

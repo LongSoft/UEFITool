@@ -232,9 +232,41 @@ static UINT32 atMost32Bits(const UINT64 size)
     return (UINT32)std::min(size, (UINT64)UINT32_MAX);
 }
 
+// The places at which the blocks begin that a top swap exchanges
+static std::vector<UINT64> findSwapBlocks(const TreeModel* model, ItemPlaces & places, const UModelIndex & holder)
+{
+    std::vector<UINT64> found;
+    UINT32 distance = 0;
+    if (!findAddress(model, holder, distance))
+        return found;
+    const UINT64 start = (UINT32)(model->base(holder) + model->headerSize(holder) + distance);
+    const std::vector<UINT64> & blocks = places.swapBlocks();
+    for (size_t i = 0; i < blocks.size(); i++) {
+        if (blocks[i] > start)
+            found.push_back(blocks[i] - start);
+    }
+    return found;
+}
+
+// How many bytes of an update get into a block that it was in front of. After a top swap, other bytes are at the
+// addresses there, so an update across the start of a block is torn, and one behind it isn't where the FIT says
+static UINT64 bytesInSwapBlock(const TreeModel* model, const std::vector<UINT64> & swapBlocks, const Piece & piece)
+{
+    if (model->type(piece.index) != Types::IntelMicrocode)
+        return 0;
+    const UINT64 oldEnd = (UINT64)piece.oldPlace + model->fullSize(piece.index);
+    const UINT64 end = piece.place + piece.size;
+    for (size_t i = 0; i < swapBlocks.size(); i++) {
+        if (oldEnd <= swapBlocks[i] && end > swapBlocks[i])
+            return end - swapBlocks[i];
+    }
+    return 0;
+}
+
 // Gives each piece its place, or finds what is in the way
 static bool placePieces(const TreeModel* model, const UpdatePlaces & updatePlaces, const UINT32 bodySize,
-                        std::vector<Piece> & pieces, MicrocodeLayout & layout)
+                        const std::vector<UINT64> & swapBlocks, std::vector<Piece> & pieces,
+                        MicrocodeLayout & layout)
 {
     UINT64 end = 0;
     for (size_t i = 0; i < pieces.size(); i++) {
@@ -249,6 +281,12 @@ static bool placePieces(const TreeModel* model, const UpdatePlaces & updatePlace
             return false;
         }
         end = piece.place + piece.size;
+        const UINT64 tooMany = bytesInSwapBlock(model, swapBlocks, piece);
+        if (tooMany > 0) {
+            layout.missing = atMost32Bits(tooMany);
+            layout.isAtSwapBlock = true;
+            return false;
+        }
     }
     if (end > bodySize)
         layout.missing = atMost32Bits(end - bodySize);
@@ -288,7 +326,8 @@ MicrocodeLayout layOutMicrocode(const TreeModel* model, ItemPlaces & places, con
 {
     MicrocodeLayout layout = MicrocodeLayout();
     std::vector<Piece> pieces = collectPieces(model, places, holder, parts, bodySize);
-    if (!placePieces(model, findUpdatePlaces(model, holder, parts), bodySize, pieces, layout))
+    const std::vector<UINT64> swapBlocks = findSwapBlocks(model, places, holder);
+    if (!placePieces(model, findUpdatePlaces(model, holder, parts), bodySize, swapBlocks, pieces, layout))
         return layout;
 
     const UByteArray empty = emptyBody(model, places, holder, parts, bodySize);

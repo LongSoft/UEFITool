@@ -104,6 +104,9 @@ What the data hold.
   Empty bytes in front of data that the parser doesn't know count too, and the data stay where they are. So does the
   part of an empty pad file in front of the first place that something points at, such as an entry of a FIT for an
   update that is added later.
+- An update stays in front of a block that a top swap exchanges, and doesn't get from one of these blocks into the
+  other. After a swap, other bytes are at its addresses. The FIT pointer of a second boot block shows how large the
+  blocks are.
 - An update keeps its size where the builder can't move what follows it: in packed data, in a coreboot file and in a
   microcode volume of Apple. The last item of a raw file or section is the exception. The same goes for updates for AMD
   processors, which are often a part of an executable.

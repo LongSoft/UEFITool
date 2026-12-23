@@ -1225,6 +1225,12 @@ void FfsBuilder::refuseMicrocode(const UModelIndex & index, const MicrocodeLayou
                    layout.missing, reason.source);
         return;
     }
+    if (layout.isAtSwapBlock) {
+        setFailure(ReplaceErrors::OtherBootBlock, index,
+                   usprintf("Lacks %Xh bytes in front of a block that a top swap exchanges", layout.missing),
+                   layout.missing);
+        return;
+    }
     UString text = usprintf("Lacks %Xh bytes in front of its end", layout.missing);
     if (layout.blockedBy.isValid())
         text = usprintf("Lacks %Xh bytes in front of an item that stays", layout.missing);
@@ -1243,7 +1249,7 @@ bool FfsBuilder::placeMicrocode(const UModelIndex & index, const std::vector<Vol
     UINT64 size = oldSize;
     UINT32 triedSize = oldSize;
     MicrocodeLayout layout = layOutMicrocode(model, places, index, parts, oldSize);
-    const bool isAtEnd = layout.missing > 0 && !layout.blockedBy.isValid();
+    const bool isAtEnd = layout.missing > 0 && !layout.blockedBy.isValid() && !layout.isAtSwapBlock;
     if (isAtEnd && (type == Types::File || type == Types::Section)) {
         addLogEntry(index, BuildResults::Tried,
                     usprintf("Body of %Xh bytes: lacks %Xh for its microcode", oldSize, layout.missing));

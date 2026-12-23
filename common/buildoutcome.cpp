@@ -447,6 +447,13 @@ BuildRefusal refusalOf(const TreeModel & model, const ItemChanges & changes, con
             else
                 explainHasToStay(model, changes, result, log, refusal);
             break;
+        case ReplaceErrors::OtherBootBlock:
+            refusal.tried.text = name + usprintf(" lacks %Xh bytes for its updates", result.missing);
+            refusal.inTheWay =
+                lineOf(result.index,
+                       UString("A block begins there that a top swap exchanges, and no update can get into it"));
+            refusal.waysOut = smallerUpdate("Use", result);
+            break;
         case ReplaceErrors::LinkedTwoWays:
             refusal.tried.text = UString("New code next to ") + name + UString(" can't be linked for its place");
             refusal.inTheWay.text = nameOf(model, result.blockedBy)

@@ -23,6 +23,7 @@ WITHOUT WARRANTIES OR REPRESENTATIONS OF ANY KIND, EITHER EXPRESS OR IMPLIED.
 #include "records.h"
 #include "resolver.h"
 #include "types.h"
+#include "utility.h"
 
 // Volumes lie at whole pages, and linkers give images bases of whole 64 KB when they are told none
 static const UINT32 VOLUME_PAGE = 0x1000;
@@ -324,6 +325,7 @@ void ItemPlaces::clear()
     volumes.clear();
     relations.clear();
     emptyPlaces.clear();
+    swapBlockStarts.clear();
     knownReasons.clear();
     hasReferences = false;
     keptItems.clear();
@@ -338,6 +340,22 @@ bool isMicrocodeEntry(const TreeModel* model, const UModelIndex & index)
         && entry.Type == INTEL_FIT_TYPE_MICROCODE;
 }
 
+// The FIT pointer of a block is as far from its end as the one below 4 GB is from there
+void ItemPlaces::addSwapBlocks(const UModelIndex & index, const UINT32 field)
+{
+    UINT32 distance = 0;
+    if (!findAddress(model, index, distance))
+        return;
+    const UINT64 end = 0x100000000ULL;
+    const UINT64 pointerAddress = (UINT32)(model->base(index) + field + distance);
+    for (UINT64 size = TOP_SWAP_MIN_SIZE; size <= TOP_SWAP_MAX_SIZE; size *= 2) {
+        if (pointerAddress != end - size - INTEL_FIT_POINTER_OFFSET)
+            continue;
+        swapBlockStarts.push_back(end - 2 * size);
+        swapBlockStarts.push_back(end - size);
+    }
+}
+
 void ItemPlaces::collectReferences(const UModelIndex & index)
 {
     const std::vector<ItemRecord> records = model->records(index, RecordKinds::Reference);
@@ -347,6 +365,8 @@ void ItemPlaces::collectReferences(const UModelIndex & index)
         ReferenceTarget target = { };
         if (!ByteReader(records[i].data).read(0, reference) || !resolveReference(model, index, reference, target))
             continue;
+        if (reference.purpose == ReferencePurposes::FitPointer)
+            addSwapBlocks(index, reference.field);
         const bool isRelative = reference.encoding == ReferenceEncodings::RelativeJump;
         const bool isUpdate = model->type(target.item) == Types::IntelMicrocode;
         const bool isSlot = isForMicrocode && (!isUpdate || target.offset != 0);
@@ -476,6 +496,12 @@ UINT32 ItemPlaces::firstReferencedByte(const UModelIndex & index)
     for (size_t i = 0; i < found.size(); i++)
         offset = std::min(offset, found[i].offset);
     return offset;
+}
+
+const std::vector<UINT64> & ItemPlaces::swapBlocks()
+{
+    collectAllReferences();
+    return swapBlockStarts;
 }
 
 const std::vector<EmptyMicrocodePlace> & ItemPlaces::emptyMicrocodePlaces()

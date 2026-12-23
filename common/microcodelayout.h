@@ -41,6 +41,7 @@ struct MicrocodeLayout {
     UModelIndex blockedBy;        // An item that stays and is in the way, or the entry of a FIT that leads to the
                                   // empty place there. Invalid for the end of the item
     bool isUpdateInTheWay;        // That item is an update which can't move
+    bool isAtSwapBlock;           // An update would get into another one of the blocks that a top swap exchanges
 };
 
 // Puts microcode updates of other sizes into the body of the item around them, which can be larger than it was.
