@@ -96,7 +96,8 @@ Any violation is a parser bug, never a baseline to record. Fix the parser.
    - After a change of the builder, or of a size or checksum of volumes, files or sections: `harness.py
      rebuild-check` and `harness.py replace-check` (`references/reviewing.md`, The build log and Replaced items).
      After a change of how the builder replaces items, also `harness.py boot-test`, and after one of the lists of
-     changes or of what is refused, `harness.py tasks-check --every 5`.
+     changes or of what is refused, `harness.py tasks-check --every 5`. After one of how microcode updates move,
+     `tasks-check --task larger-microcode` and `--task smaller-microcode`.
 6. **Record what you meant:** `harness.py record --from-check`, which takes every set and backend the last check
    changed images in.
 7. **Run the suites:** `harness.py ctest`.

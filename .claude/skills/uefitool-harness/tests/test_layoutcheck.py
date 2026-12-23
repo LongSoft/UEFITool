@@ -68,6 +68,13 @@ class LayoutCheck(unittest.TestCase):
         self.check([far], 'shrink [0.1.2.0] section in the image', BUILT, apriori, near, far,
                    outcome='refused message')
 
+    def test_updates_change_their_size_like_files(self):
+        for step in ('grow by 400h', 'grow by 1000h', 'shrink'):
+            step += ' [0.1.2.0] microcode in the image'
+            self.check([], step, BUILT, 'effects recovery', outcome='asks recovery')
+            self.check([], step, 'error 10 missing 400h', '[0.1.2.1] Would move, but has to stay',
+                       outcome='refused build')
+
     def test_a_failed_build_needs_a_known_reason(self):
         why = '[0.1] Lacks 20h bytes in front of its end'
         step = 'grow by 8h [0.1.2] file in the image'

@@ -13,6 +13,7 @@ import subprocess
 import zlib
 
 import boottest
+import fitread
 import snapread
 
 # line is the change as a list has it, files the ones it names, and wrong(tree) says what is wrong about the result
@@ -27,6 +28,7 @@ HEX_SIGNATURE = 'CPU signature: '
 UPDATE_REVISION, UPDATE_CHECKSUM = 4, 16  # Offsets in the header of a microcode update
 FILE_HEADER_SUM = 16
 DRIVER_GROWTH, PATCH_SIZE = 0x200, 0x10
+UPDATE_CHANGE = 0x400  # The sizes of updates are multiples of it
 MIN_SECTION, MAX_SECTION = 0x10, 0x100000  # Of a section that grows
 SMALL_PART = 4  # The new driver is a copy of one of the smallest quarter
 FAULT = 'fault of the program'
@@ -115,28 +117,55 @@ def replaced_section(tree, section, section_type, content):
     return Task(line, {NEW_FILE: content}, wrong_body(find, number, content))
 
 
-def microcode_task(tree, seed):
-    """An update with another revision, and with the checksum that keeps the sum of all its words"""
-    update = chosen([i for i in tree.items if i['type'] == 'Intel microcode' and i['base'] is not None
-                     and signature_of(i)], seed)
-    if not update:
-        return None
+def replaced_update(tree, update, new, wrong_about):
+    """An update with new bytes. wrong_about(result, found) looks at the item that is there now"""
     signature = signature_of(update)
     matches = updates_of(tree.items, signature)
     number = [i['path'] for i in matches].index(update['path'])
+
+    def wrong(result):
+        found = updates_of(result.items, signature)
+        is_there = number < len(found) and result.whole(found[number]) == new
+        return wrong_about(result, found[number]) if is_there else ["the item isn't the new one"]
+    return Task('replace %s %s' % (with_number('microcode ' + signature, matches, update), NEW_FILE),
+                {NEW_FILE: new}, wrong)
+
+
+def updates_in_image(tree):
+    return [i for i in tree.items if i['type'] == 'Intel microcode' and i['base'] is not None and signature_of(i)]
+
+
+def microcode_task(tree, seed):
+    """An update with another revision, and with the checksum that keeps the sum of all its words"""
+    update = chosen(updates_in_image(tree), seed)
+    if not update:
+        return None
     new = bytearray(tree.whole(update))
     for offset, change in ((UPDATE_REVISION, 1), (UPDATE_CHECKSUM, -1)):
         value = struct.unpack_from('<I', new, offset)[0]
         struct.pack_into('<I', new, offset, (value + change) % 2 ** 32)
-    new = bytes(new)
+    return replaced_update(tree, update, bytes(new),
+                           lambda _, found: ['the item moved'] if found['base'] != update['base'] else [])
 
-    def wrong(result):
-        found = updates_of(result.items, signature)
-        if number >= len(found) or result.whole(found[number]) != new:
-            return ["the item isn't the new one"]
-        return ['the item moved'] if found[number]['base'] != update['base'] else []
-    return Task('replace %s %s' % (with_number('microcode ' + signature, matches, update), NEW_FILE),
-                {NEW_FILE: new}, wrong)
+
+def resized_microcode_task(tree, seed, change):
+    """An update that a FIT leads to, with more or less data. Every entry of each FIT has to lead to what it did"""
+    named = {entry.offset for fit in fitread.fits_of(tree.image) for entry in fit.entries
+             if entry.type == fitread.MICROCODE}
+    update = chosen([i for i in updates_in_image(tree) if i['base'] in named], seed)
+    new = update and fitread.resized(tree.whole(update), change)
+    if not new:
+        return None
+    return replaced_update(tree, update, new,
+                           lambda result, _: fitread.wrong_after(tree.image, result.image, update['base'], new))
+
+
+def larger_microcode_task(tree, seed):
+    return resized_microcode_task(tree, seed, UPDATE_CHANGE)
+
+
+def smaller_microcode_task(tree, seed):
+    return resized_microcode_task(tree, seed, -UPDATE_CHANGE)
 
 
 def driver_images(tree):
@@ -231,7 +260,9 @@ def patch_task(tree, seed):
 
 TASKS = collections.OrderedDict([
     ('microcode', microcode_task), ('driver', driver_task), ('option-rom', option_rom_task),
-    ('insert', insert_task), ('remove', remove_task), ('patch', patch_task)])
+    ('insert', insert_task), ('remove', remove_task), ('patch', patch_task),
+    ('larger-microcode', larger_microcode_task), ('smaller-microcode', smaller_microcode_task)])
+NEED_FIT = {'larger-microcode', 'smaller-microcode'}
 
 
 def in_turn(number, count):
@@ -299,10 +330,18 @@ def check_task(tools, image, folder, task):
     return run.code, wrong, refusals(run.out)
 
 
+def has_fit(path):
+    """Whether it is worth to parse an image for its FIT"""
+    with open(path, 'rb') as f:
+        return fitread.SIGNATURE in f.read()
+
+
 def check_image(job):
     """[(task, exit code, what is wrong, why it was refused)] of an image. The folder of a task stays when
     something is wrong"""
     tools, image, work, names = job
+    if NEED_FIT.issuperset(names) and not has_fit(image):
+        return []
     folder = os.path.join(work, os.path.basename(image))
     os.makedirs(folder)
     tree = boottest.Firmware(tools, image, folder)
@@ -333,9 +372,11 @@ def summary(results):
         wrong_ones += len(findings_of)
         done = len([r for r in runs if r[1] == DONE and not r[2]])
         refused = len([r for r in runs if r[1] == boottest.REFUSED and not r[2]])
-        lines.append('%-10s %2d done, %d refused, %d with findings' % (task, done, refused, len(findings_of)))
+        lines.append('%-17s %2d done, %d refused, %d with findings' % (task, done, refused, len(findings_of)))
         reasons = collections.Counter(reason for r in runs for reason in r[3])
-        lines += ['%6d  %s' % (count, reason) for reason, count in reasons.most_common()]
+        first = {reason: r[0] for r in reversed(runs) for reason in r[3]}
+        lines += ['%6d  %s, such as %s' % (count, reason, first[reason])
+                  for reason, count in reasons.most_common()]
         lines += ['  %s %s: %s' % (image, task, '; '.join(wrong)) for image, wrong in findings_of]
         if len(runs) >= ENOUGH_RUNS and refused == len(runs):
             lines.append('  %s: is refused in every image' % task)

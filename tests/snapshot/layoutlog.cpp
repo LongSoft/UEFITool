@@ -14,12 +14,14 @@
 
 #include "layoutlog.h"
 
+#include <algorithm>
 #include <set>
 #include <string>
 #include <vector>
 
 #include "../../common/buildoutcome.h"
 #include "../../common/bytereader.h"
+#include "../../common/formats/intel/intel_microcode.h"
 #include "../../common/formats/phoenix/phoenix_volume.h"
 #include "../../common/formats/uefi/uefi_file.h"
 #include "../../common/formats/uefi/uefi_section.h"
@@ -33,10 +35,11 @@
 namespace {
 
 namespace Operations {
-enum : UINT8 { GrowByte, GrowFile, GrowPage, Shrink, Remove, Double, Count };
+enum : UINT8 { GrowByte, GrowFile, GrowPage, Shrink, Remove, Double, Count, GrowUpdate = Count };
 }
 
 static const UINT32 GROWTHS[] = { 1, 8, 0x1000 }; // In bytes, for the first operations
+static const UINT32 UPDATE_GROWTH = 0x400;        // The sizes of microcode updates are multiples of it
 
 // What one build does
 struct LayoutStep {
@@ -44,6 +47,7 @@ struct LayoutStep {
     bool isPacked;
     bool isFile;
     UModelIndex item;
+    UByteArray update; // That takes the place of a microcode update. Empty for all other items
 };
 
 } // namespace
@@ -53,10 +57,11 @@ static const char* operationName(const UINT8 operation)
     switch (operation) {
         case Operations::GrowByte: return "grow by 1h";
         case Operations::GrowFile: return "grow by 8h";
-        case Operations::GrowPage: return "grow by 1000h";
-        case Operations::Shrink:   return "shrink";
-        case Operations::Remove:   return "remove";
-        default:                   return "double";
+        case Operations::GrowPage:   return "grow by 1000h";
+        case Operations::GrowUpdate: return "grow by 400h";
+        case Operations::Shrink:     return "shrink";
+        case Operations::Remove:     return "remove";
+        default:                     return "double";
     }
 }
 
@@ -127,6 +132,11 @@ static ItemChanges changesOf(const TreeModel & model, const LayoutStep & step)
     if (step.operation == Operations::Double) {
         const ItemInsertion insertion = { step.item, InsertPlaces::Behind, model.full(step.item) };
         changes.insertions.push_back(insertion);
+        return changes;
+    }
+    if (!step.update.isEmpty()) {
+        const ItemReplacement replacement = { step.item, step.update, false };
+        changes.replacements.push_back(replacement);
         return changes;
     }
     const UByteArray body = model.body(step.item);
@@ -230,7 +240,9 @@ static size_t countReferencesInto(const TreeModel & model, const UModelIndex & i
 static void dumpStep(std::ostream & out, const ParsedImage & image, const ParseOptions & options,
                      const LayoutStep & step)
 {
-    const char* const kind = step.isFile ? "file" : "section";
+    const char* kind = step.isFile ? "file" : "section";
+    if (!step.update.isEmpty())
+        kind = "microcode";
     const char* const where = step.isPacked ? " in packed data" : " in the image";
     out << "# " << operationName(step.operation) << " [" << path(step.item) << "] " << kind << where << '\n';
     const ItemChanges changes = changesOf(image.model, step);
@@ -301,6 +313,109 @@ static void dumpStep(std::ostream & out, const ParsedImage & image, const ParseO
     dumpOutcome(out, refusals, outcome.questions);
 }
 
+template <typename T> static UByteArray bytesOf(const T & value)
+{
+    return UByteArray(reinterpret_cast<const char*>(&value), (int)sizeof(value));
+}
+
+// What makes all words of some data add up to 0
+static UINT32 missingSum(const UByteArray & bytes)
+{
+    std::vector<LE_UINT32> words;
+    (void)ByteReader(bytes).readArray(0, (UINT64)bytes.size() / sizeof(UINT32), words);
+    UINT32 sum = 0;
+    for (size_t i = 0; i < words.size(); i++)
+        sum += words[i];
+    return 0U - sum;
+}
+
+// The table with the other processors of an update. Each has the checksum that the update would have for it alone
+static UByteArray signatureTable(const UByteArray & oldTable, const INTEL_MICROCODE_HEADER & header,
+                                 const UByteArray & data)
+{
+    INTEL_MICROCODE_EXTENDED_HEADER tableHeader = { };
+    std::vector<INTEL_MICROCODE_EXTENDED_HEADER_ENTRY> entries;
+    const ByteReader reader(oldTable);
+    if (!reader.read(0, tableHeader) || !reader.readArray(sizeof(tableHeader), tableHeader.EntryCount, entries))
+        return oldTable;
+    UByteArray table;
+    for (size_t i = 0; i < entries.size(); i++) {
+        INTEL_MICROCODE_HEADER alone = header;
+        alone.ProcessorSignature = entries[i].ProcessorSignature;
+        alone.PlatformIds = entries[i].PlatformIds;
+        entries[i].Checksum = missingSum(bytesOf(alone) + data);
+        table += bytesOf(entries[i]);
+    }
+    tableHeader.Checksum = 0;
+    tableHeader.Checksum = missingSum(bytesOf(tableHeader) + table);
+    return bytesOf(tableHeader) + table;
+}
+
+// A microcode update with zeros behind its data, or without the end of it, and with the right sizes and checksums.
+// Empty if there isn't enough data
+static UByteArray resizedUpdate(const UByteArray & update, const UINT8 operation)
+{
+    INTEL_MICROCODE_HEADER header = { };
+    (void)ByteReader(update).read(0, header);
+    UINT32 oldSize = header.DataSize;
+    if (oldSize == 0)
+        oldSize = INTEL_MICROCODE_REAL_DATA_SIZE_ON_ZERO;
+    UINT32 size = oldSize + UPDATE_GROWTH;
+    if (operation == Operations::GrowPage)
+        size = oldSize + GROWTHS[operation];
+    else if (operation == Operations::Shrink)
+        size = oldSize - std::min(oldSize, UPDATE_GROWTH);
+    if (size == 0)
+        return UByteArray();
+    const int headerSize = (int)sizeof(header);
+    UByteArray data = update.mid(headerSize, (int)std::min(oldSize, size));
+    data += UByteArray((int)size - (int)data.size(), '\0');
+    header.DataSize = size;
+    header.TotalSize = (UINT32)update.size() - oldSize + size;
+    header.Checksum = 0;
+    const UByteArray table = signatureTable(update.mid(headerSize + (int)oldSize), header, data);
+    header.Checksum = missingSum(bytesOf(header) + data + table);
+    return bytesOf(header) + data + table;
+}
+
+static void collectNamedUpdates(const TreeModel & model, ItemPlaces & places, const UModelIndex & index,
+                                std::vector<UModelIndex> & updates)
+{
+    if (model.type(index) == Types::IntelMicrocode && !places.entriesLeadingTo(index).empty())
+        updates.push_back(index);
+    for (int i = 0; i < model.rowCount(index); i++)
+        collectNamedUpdates(model, places, model.index(i, 0, index), updates);
+}
+
+// The first update that a FIT leads to and one in the middle grow, which moves those behind them, and the last one
+// shrinks
+static void dumpUpdateSteps(std::ostream & out, const ParsedImage & image, const ParseOptions & options)
+{
+    ItemPlaces places(&image.model);
+    std::vector<UModelIndex> updates;
+    collectNamedUpdates(image.model, places, image.model.index(0, 0), updates);
+    if (updates.empty())
+        return;
+    const struct {
+        UINT8 operation;
+        size_t number;
+    } steps[] = {
+        { Operations::GrowUpdate, 0 },
+        { Operations::GrowPage, 0 },
+        { Operations::GrowUpdate, updates.size() / 2 },
+        { Operations::GrowPage, updates.size() / 2 },
+        { Operations::Shrink, updates.size() - 1 },
+    };
+    for (size_t i = 0; i < sizeof(steps) / sizeof(steps[0]); i++) {
+        const bool isRepeated = i > 1 && steps[i].number == 0 && steps[i].operation != Operations::Shrink;
+        const UModelIndex & item = updates[steps[i].number];
+        const LayoutStep step = { steps[i].operation, false, false, item,
+                                  resizedUpdate(image.model.full(item), steps[i].operation) };
+        if (!isRepeated && !step.update.isEmpty())
+            dumpStep(out, image, options, step);
+    }
+}
+
 void dumpLayouts(std::ostream & out, const ParsedImage & image, const ParseOptions & options, const size_t count)
 {
     static const size_t PLACES = 4; // Files and sections, in the image and in packed data
@@ -312,7 +427,8 @@ void dumpLayouts(std::ostream & out, const ParsedImage & image, const ParseOptio
     ItemPlaces places(&image.model);
     for (size_t i = 0, done = 0; i < ALL_STEPS && done < count; i++) {
         const size_t number = (seed + i * STRIDE) % ALL_STEPS;
-        LayoutStep step = { (UINT8)(number / PLACES), (number & 1) != 0, (number & 2) != 0, UModelIndex() };
+        LayoutStep step = { (UINT8)(number / PLACES), (number & 1) != 0, (number & 2) != 0, UModelIndex(),
+                            UByteArray() };
         std::vector<UModelIndex> items;
         collectItemsFor(image.model, places, image.model.index(0, 0), step, items);
         if (items.empty())
@@ -321,5 +437,6 @@ void dumpLayouts(std::ostream & out, const ParsedImage & image, const ParseOptio
         dumpStep(out, image, options, step);
         done++;
     }
+    dumpUpdateSteps(out, image, options);
     out << "done\n";
 }

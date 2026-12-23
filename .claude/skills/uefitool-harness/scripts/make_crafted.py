@@ -892,26 +892,39 @@ def km_v1(sig_scheme):
             + struct.pack('<HBHH', sig_scheme, 0x10, 2048, 0x0B) + b'\x22' * 256)
 
 
-def fit_volume(items):
-    """A 64 KB volume at the top of 4 GB with a file for each (FIT type, data) item, and a FIT pointing to them."""
-    size = 0x10000
-    base = 0x100000000 - size
-    files, entries, offset = [], [], 0x48
-    for i, (fit_type, data) in enumerate(items):
-        f = ffs_file('44444444-0000-0000-0000-00000000001%u' % i, 0x01, data)
-        entries.append(struct.pack('<QIHBB', base + offset + 24, len(data) // 16, 0x0100, fit_type, 0))
-        files.append(f + b'\xff' * (-len(f) % 8))
-        offset += len(files[-1])
-    fit = b'_FIT_   ' + struct.pack('<IHBB', len(entries) + 1, 0x0100, 0, 0) + b''.join(entries)
-    fit_file = ffs_file('44444444-0000-0000-0000-000000000020', 0x01, fit)
-    files.append(fit_file + b'\xff' * (-len(fit_file) % 8))
+TOP_VOLUME_SIZE = 0x10000
+
+
+def top_volume(files, fit_address):
+    """A 64 KB volume at the top of 4 GB with these files, each filled up to 8 bytes, and a pointer to a FIT"""
+    size = TOP_VOLUME_SIZE
     vtf_body = bytearray(0xE8)
-    struct.pack_into('<I', vtf_body, len(vtf_body) - 0x40, base + offset + 24)
+    struct.pack_into('<I', vtf_body, len(vtf_body) - 0x40, fit_address)
     vtf = ffs_file('1BA0062E-C779-4582-8566-336AE8F78F09', 0x03, bytes(vtf_body))
     files = b''.join(files)
     pad_size = size - 0x48 - len(files) - len(vtf) - 24
     pad = ffs_file('FFFFFFFF-FFFF-FFFF-FFFF-FFFFFFFFFFFF', 0xF0, b'\xff' * pad_size)
     return volume([], size)[:0x48] + files + pad + vtf
+
+
+def fit_table(entries):
+    """A FIT with entries of (type, address, size in units of 16 bytes), without a checksum"""
+    return (b'_FIT_   ' + struct.pack('<IHBB', len(entries) + 1, 0x0100, 0, 0)
+            + b''.join(struct.pack('<QIHBB', address, size, 0x0100, kind, 0) for kind, address, size in entries))
+
+
+def fit_volume(items):
+    """A 64 KB volume at the top of 4 GB with a file for each (FIT type, data) item, and a FIT pointing to them."""
+    base = 0x100000000 - TOP_VOLUME_SIZE
+    files, entries, offset = [], [], 0x48
+    for i, (fit_type, data) in enumerate(items):
+        f = ffs_file('44444444-0000-0000-0000-00000000001%u' % i, 0x01, data)
+        entries.append((fit_type, base + offset + 24, len(data) // 16))
+        files.append(f + b'\xff' * (-len(f) % 8))
+        offset += len(files[-1])
+    fit_file = ffs_file('44444444-0000-0000-0000-000000000020', 0x01, fit_table(entries))
+    files.append(fit_file + b'\xff' * (-len(fit_file) % 8))
+    return top_volume(files, base + offset + 24)
 
 
 def boot_guard_acm_lists_and_ecdsa_km():
@@ -979,6 +992,72 @@ def microcode_update(data_size, extended):
     table = struct.pack('<II12x', extended, 0)
     table += b''.join(struct.pack('<III', 0x906E0 + i, 1, 0) for i in range(extended))
     return header + data + table
+
+
+def plain_update(signature, size):
+    """An Intel microcode update of this size for one processor, with a right checksum"""
+    data_size = size - 48
+    header = bytearray(struct.pack('<IIHBBIIIIII12x', 1, 1, 0x2020, 0x01, 0x01, signature, 0, 1, 1, data_size,
+                                   size))
+    data = bytes((i * 7) & 0xFF for i in range(data_size))
+    struct.pack_into('<I', header, 16, -sum(struct.unpack('<%dI' % (size // 4), header + data)) % 2 ** 32)
+    return bytes(header) + data
+
+
+UPDATES_PLACE = 0x1000  # Of the body of the file with the updates in its volume
+
+
+def volume_with_updates(body, offsets):
+    """A 64 KB volume at the top of 4 GB with a raw file of this body at 1000h, a pad file with room behind it, and
+    a FIT with an entry for microcode at each of these offsets in the body"""
+    base = 0x100000000 - TOP_VOLUME_SIZE
+    pad = 'FFFFFFFF-FFFF-FFFF-FFFF-FFFFFFFFFFFF'
+    files = [ffs_file(pad, 0xF0, b'\xff' * (UPDATES_PLACE - 0x48 - 2 * 24)),
+             ffs_file('44444444-0000-0000-0000-000000000030', 0x01, body),
+             ffs_file(pad, 0xF0, b'\xff' * (0x1000 - 24))]
+    files = [f + b'\xff' * (-len(f) % 8) for f in files]
+    fit_address = base + 0x48 + sum(map(len, files)) + 24
+    fit = fit_table([(0x01, base + UPDATES_PLACE + offset, 0) for offset in offsets])
+    return top_volume([*files, ffs_file('44444444-0000-0000-0000-000000000020', 0x01, fit)], fit_address)
+
+
+MICROCODE_CPUS = 0x906EA, 0x906EB, 0x906EC
+
+
+def updates(size=0x400):
+    return b''.join(plain_update(cpu, size) for cpu in MICROCODE_CPUS)
+
+
+def microcode_with_ami_table():
+    """Three microcode updates in a file with room behind them, and AMI's table at its end. The table states the
+    alignment of the updates and has to stay at the end when they move."""
+    table = b'MPDT' + struct.pack('<BBBBIHH', 0, 0, 0, 0, 0x400, 0, 16)
+    return volume_with_updates(updates(0x800) + b'\xff' * 0x7F0 + table, [0, 0x800, 0x1000])
+
+
+def microcode_top_swap():
+    """Two boot blocks of 64 KB, each with its own updates and a FIT for them. The processor reads the FIT of the
+    lower one after a top swap, so its entries have the addresses of the upper block."""
+    block = volume_with_updates(updates(0x800) + b'\xff' * 0x800, [0, 0x800, 0x1000])
+    return block + block
+
+
+def microcode_empty_slot():
+    """A FIT with an entry for an empty place behind the updates, where firmware can put another one."""
+    return volume_with_updates(updates() + b'\xff' * 0xC00, [0, 0x400, 0x800, 0x1000])
+
+
+def microcode_without_entry():
+    """Three updates of which the FIT only names the first two, so nothing tells how firmware finds the third."""
+    return volume_with_updates(updates() + b'\xff' * 0x800, [0, 0x400])
+
+
+def microcode_in_the_image():
+    """Updates that lie in the image itself and not in a file, with the FIT behind them."""
+    base = 0x100000000 - 2 * TOP_VOLUME_SIZE
+    fit = fit_table([(0x01, base + offset, 0) for offset in (0, 0x400, 0x800)])
+    image = updates() + b'\xff' * 0x400 + fit
+    return image + b'\xff' * (TOP_VOLUME_SIZE - len(image)) + top_volume([], base + 0x1000)
 
 
 def junk(size, seed=0x5EED):
@@ -1084,6 +1163,11 @@ def builders(corpus):
         'crafted-file-headers-under-a-hash.bin': file_headers_under_a_hash,
         'crafted-boot-guard-acm-lists-and-ecdsa-km.bin': boot_guard_acm_lists_and_ecdsa_km,
         'crafted-boot-guard-ecc-manifests.bin': boot_guard_ecc_manifests,
+        'crafted-microcode-with-ami-table.bin': microcode_with_ami_table,
+        'crafted-microcode-top-swap.bin': microcode_top_swap,
+        'crafted-microcode-empty-slot.bin': microcode_empty_slot,
+        'crafted-microcode-without-entry.bin': microcode_without_entry,
+        'crafted-microcode-in-the-image.bin': microcode_in_the_image,
         'crafted-pad-files-erase-polarity-0.bin': pad_files_erase_polarity_0,
         'crafted-leaked-keys.bin': leaked_keys,
         'crafted-older-phoenix-volume.bin': older_phoenix_volume,

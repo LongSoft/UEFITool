@@ -729,8 +729,8 @@ def cmd_tasks_check(a):
     failed = 0
     for set_name, names in chosen_names(a.sets, a.names, a.filter).items():
         images = [i for i in set_images(set_name) if os.path.basename(i) in set(names)][::a.every]
-        jobs = [(builder_tools(a.only), image, os.path.join(a.work, set_name), taskscheck.in_turn(n, a.tasks))
-                for n, image in enumerate(images)]
+        jobs = [(builder_tools(a.only), image, os.path.join(a.work, set_name),
+                 [a.task] if a.task else taskscheck.in_turn(n, a.tasks)) for n, image in enumerate(images)]
         with ThreadPoolExecutor(a.jobs) as pool:
             results = list(zip(map(os.path.basename, images), pool.map(taskscheck.check_image, jobs)))
         lines, wrong = taskscheck.summary(results)
@@ -2590,7 +2590,8 @@ def main():
             s.add_argument('--every', type=int, default=1, help='take only each Nth image')
         if command == 'tasks-check':
             s.set_defaults(sets='corpus')
-            s.add_argument('--tasks', type=int, default=2, help='how many tasks to do in each image, up to 6')
+            s.add_argument('--tasks', type=int, default=2, help='how many tasks to do in each image, up to 8')
+            s.add_argument('--task', choices=list(taskscheck.TASKS), help='only this one, in each image it fits')
     s.add_argument('--steps', type=int, default=4, help='how many changes to try in each image, up to 24')
     s = sub.add_parser('boot-test')
     s.add_argument('--only', default='plain', choices=('plain', 'qt', 'san', 'lebytes'), help='the build to run')

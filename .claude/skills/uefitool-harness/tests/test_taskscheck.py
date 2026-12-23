@@ -23,6 +23,8 @@ def item(path, kind, name='', **fields):
 
 class Tree:
     """What a firmware image is for the tasks: its items and their bytes"""
+    image = b''
+
     def __init__(self, items, data=()):
         self.items, self.data = items, dict(data)
 
@@ -85,6 +87,42 @@ class Choices(unittest.TestCase):
         self.assertEqual(task.wrong(Tree(tree.items, {'0': new})), [])
         moved = Tree([dict(tree.items[0], base=0x200)], {'0': new})
         self.assertEqual(task.wrong(moved), ['the item moved'])
+
+    def microcode_tree(self, updates, offsets):
+        """An image with these updates in a file, and what the parser finds of them"""
+        image = make_crafted.volume_with_updates(b''.join(updates).ljust(0x1800, b'\xff'), offsets)
+        items, data, base = [], {}, 0x1000
+        for n, new in enumerate(updates):
+            signature = struct.unpack_from('<I', new, 12)[0]
+            items.append(item('0.%d' % n, 'Intel microcode', base=base, info=['CPU signature: %08Xh' % signature]))
+            data['0.%d' % n], base = new, base + len(new)
+        tree = Tree(items, data)
+        tree.image = image
+        return tree
+
+    def test_an_update_that_a_fit_names_gets_400h_bytes_more_or_less(self):
+        old = [make_crafted.plain_update(0x906EA, 0x800), make_crafted.plain_update(0x906EB, 0x800)]
+        tree = self.microcode_tree(old, [0])
+        for name, size in (('larger-microcode', 0xC00), ('smaller-microcode', 0x400)):
+            for seed in range(3):  # Only the first one is named
+                task = taskscheck.TASKS[name](tree, seed)
+                new = task.files['new.bin']
+                self.assertEqual(task.line, 'replace microcode 906EA new.bin')
+                self.assertEqual((len(new), struct.unpack_from('<II', new, 28)), (size, (size - 48, size)))
+                self.assertEqual(sum(struct.unpack('<%dI' % (size // 4), new)) % 2 ** 32, 0)
+                self.assertEqual(new[48:0x300], old[0][48:0x300])
+        self.assertIsNone(taskscheck.TASKS['larger-microcode'](self.microcode_tree(old, []), 0))
+        smallest = self.microcode_tree([make_crafted.plain_update(0x906EA, 0x400)], [0])
+        self.assertIsNone(taskscheck.TASKS['smaller-microcode'](smallest, 0))
+
+    def test_the_fit_of_the_saved_image_is_read_from_its_bytes(self):
+        old = [make_crafted.plain_update(0x906EA, 0x400), make_crafted.plain_update(0x906EB, 0x400)]
+        tree = self.microcode_tree(old, [0, 0x400])
+        task = taskscheck.TASKS['larger-microcode'](tree, 0)
+        new = [task.files['new.bin'], old[1]]
+        self.assertEqual(task.wrong(self.microcode_tree(new, [0, 0x800])), [])
+        self.assertEqual(len(task.wrong(self.microcode_tree(new, [0, 0x400]))), 1)
+        self.assertIn("the item isn't the new one", task.wrong(tree))
 
     def test_a_driver_in_packed_data_gets_a_larger_image(self):
         tree = drivers()
@@ -201,8 +239,8 @@ class Runs(unittest.TestCase):
     def test_images_take_turns_with_the_tasks(self):
         names = list(taskscheck.TASKS)
         self.assertEqual(taskscheck.in_turn(0, 2), names[:2])
-        self.assertEqual(taskscheck.in_turn(2, 2), names[4:])
-        self.assertEqual(taskscheck.in_turn(3, 2), names[:2])
+        self.assertEqual(taskscheck.in_turn(2, 2), names[4:6])
+        self.assertEqual(taskscheck.in_turn(4, 2), names[:2])
         self.assertEqual(taskscheck.in_turn(1, 9), names)
 
     def test_the_summary_counts_tasks_and_names_every_finding(self):
@@ -210,8 +248,9 @@ class Runs(unittest.TestCase):
                    ('b.bin', [('patch', 2, ['ends with 2: x'], []), ('driver', 3, [], ['It lacks * bytes'])])]
         lines, count = taskscheck.summary(results)
         self.assertEqual(count, 1)
-        self.assertEqual(lines, ['driver      0 done, 2 refused, 0 with findings', '     2  It lacks * bytes',
-                                 'patch       1 done, 0 refused, 1 with findings',
+        self.assertEqual(lines, ['driver             0 done, 2 refused, 0 with findings',
+                                 '     2  It lacks * bytes, such as a.bin',
+                                 'patch              1 done, 0 refused, 1 with findings',
                                  '  b.bin patch: ends with 2: x'])
 
     def test_a_task_that_is_refused_in_every_image_is_a_finding(self):

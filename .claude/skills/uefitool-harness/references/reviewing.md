@@ -252,6 +252,12 @@ larger driver or option ROM, a driver more or less, and a patch. It finds the it
 change in the image that was saved. A refusal is no fault, but read the reasons it counts: a new one, or many more
 of one, is worth a look.
 
+Two of its tasks give a microcode update another size, and then `fitread.py` reads the FIT from the bytes of both
+images, without the parser: each entry has to lead to the update it led to, or to the new one. After a change of
+how updates move, do them in every image that has a FIT, with `--task larger-microcode` and `--task
+smaller-microcode`. `harness.py layout-check --steps 0` makes only such changes too, to the first, a middle and the
+last update of each image, and compares the trees.
+
 To replace an item of any image by hand, use `uefitool_snapshot --replace-body PATH FILE -o NEWIMAGE IMAGE`, or
 `--replace-item` for the item with its header. PATH is the item's number in the snapshot, such as 0.3.1, and the
 effects of the change go to stdout.

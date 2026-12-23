@@ -1,6 +1,7 @@
 """Reads the log of size changes (uefitool_snapshot --layout-log). The tool grows, shrinks, removes and doubles
-files and sections of an image, each in a build of its own, parses the result and compares both trees without the
-builder's help. It writes what it can't explain as a problem, and every message that is new as it is.
+files and sections of an image, and grows and shrinks the microcode updates that a FIT leads to. Each change is a
+build of its own. It parses the result and compares both trees without the builder's help, and writes what it can't
+explain as a problem, and every message that is new as it is.
 
 A build may fail for a lack of room or an item that has to stay, and has to say so then. A new message is fine only
 when the change asks for it: a hash over the change, a second file of the same name, data that isn't whole any
@@ -12,8 +13,8 @@ messages and effects the tool lists by itself. harness.py layout-check calls thi
 import collections
 import re
 
-STEP = re.compile(r'^# (grow by [0-9A-F]+h|shrink|remove|double) \[([0-9.]+)\] (file|section) '
-                  r'in (the image|packed data)$')
+STEP = re.compile(r'^# (grow by [0-9A-F]+h|shrink|remove|double) \[([0-9.]+)\] '
+                  r'(file|section|microcode) in (the image|packed data)$')
 ERROR = re.compile(r'^error (\d+) missing ([0-9A-F]+)h$')
 MESSAGE = re.compile(r'^message \[([0-9.]+|-)\] (warning|error) (.*)$')
 BUILT = re.compile(r'^built moved=\d+ linked=\d+ notLinked=(\d+) grown=\d+$')
