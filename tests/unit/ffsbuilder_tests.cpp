@@ -12,6 +12,7 @@
  Images built again from the items of their trees.
  */
 
+#include <cstddef>
 #include <string>
 #include <vector>
 
@@ -20,6 +21,7 @@
 #include "../../common/compression/tiano.h"
 #include "../../common/ffsbuilder.h"
 #include "../../common/ffsparser.h"
+#include "../../common/formats/intel/intel_fit.h"
 #include "../../common/formats/uefi/uefi_file.h"
 #include "../../common/formats/uefi/uefi_section.h"
 #include "../../common/formats/uefi/uefi_volume.h"
@@ -503,6 +505,28 @@ TEST_CASE("The wrong checksum of a volume is put right when its image is built")
     CHECK(log[0].causes.empty());
     CHECK(rebuilt(right, log, counts) == right);
     CHECK(log.empty());
+}
+
+TEST_CASE("The wrong checksum of a FIT is put right when its image is built")
+{
+    std::string image = microcodeImage(std::vector<std::string>(1, microcodeFor(0x906EA, 0x400)), 0, false, { 0 });
+    const size_t fit = image.find("_FIT_   ");
+    image[fit + offsetof(INTEL_FIT_ENTRY, Type)] = (char)INTEL_FIT_CHECKSUM_VALID_BIT;
+    const UByteArray wrong = toBytes(image);
+    TreeModel model;
+    FfsParser parser(&model);
+    REQUIRE(parser.parse(wrong) == U_SUCCESS);
+    REQUIRE(hasMessage(parser, "Invalid FIT table checksum 00h"));
+
+    std::vector<BuildLogEntry> log;
+    const std::string right = built(model, &log);
+    REQUIRE(log.size() == 1);
+    CHECK(model.type(log[0].index) == Types::IntelFit);
+    CHECK(log[0].result == BuildResults::Changed);
+    CHECK(str(log[0].text).find("FIT checksum: ") == 0);
+    CHECK(sumOfBytes(right, fit, 2 * sizeof(INTEL_FIT_ENTRY)) % 0x100 == 0);
+    image[fit + offsetof(INTEL_FIT_ENTRY, Checksum)] = right[fit + offsetof(INTEL_FIT_ENTRY, Checksum)];
+    CHECK(right == image);
 }
 
 TEST_CASE("A volume that runs into the next one keeps its header when its image is built")

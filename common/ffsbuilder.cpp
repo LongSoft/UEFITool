@@ -1227,6 +1227,8 @@ std::vector<FieldCalculator> FfsBuilder::fieldsOf(const UModelIndex & index, Fie
             readSectionSizes(replacement->bytes, facts);
         return sectionFields();
     }
+    if (type == Types::IntelFit)
+        return fitFields();
     return std::vector<FieldCalculator>();
 }
 

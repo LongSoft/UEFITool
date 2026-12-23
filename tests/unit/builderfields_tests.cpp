@@ -12,13 +12,16 @@
  The fields the builder calculates, on items whose bytes are written out here.
  */
 
+#include <cstddef>
 #include <string>
+#include <utility>
 #include <vector>
 
 #include "image_helpers.h"
 #include "unit_tests.h"
 #include "../../common/builderfields.h"
 #include "../../common/formats/hp/hp_version_block.h"
+#include "../../common/formats/intel/intel_fit.h"
 #include "../../common/formats/phoenix/phoenix_hash_file.h"
 #include "../../common/formats/uefi/uefi_file.h"
 #include "../../common/formats/uefi/uefi_section.h"
@@ -429,6 +432,36 @@ TEST_CASE("The size of the header is read from the bytes of a section")
     }
 }
 
+TEST_CASE("The checksum of a FIT makes its bytes add up to 0, unless the FIT says it has none")
+{
+    const std::vector<std::pair<UINT64, UINT8>> entries(
+        2, std::make_pair((UINT64)0xFFE80000, (UINT8)INTEL_FIT_TYPE_MICROCODE));
+    std::string fit = fitTable(entries);
+    const std::string unused = fit;
+    CHECK(writeFields(fit, fitFields(), FieldFacts()).empty());
+    CHECK(fit == unused);
+
+    // Bit 7 of the type says that the checksum counts
+    fit[offsetof(INTEL_FIT_ENTRY, Type)] = (char)INTEL_FIT_CHECKSUM_VALID_BIT;
+    const std::string wrong = fit;
+    CHECK(writeFields(fit, fitFields(), FieldFacts()) == std::vector<std::string>(1, "FIT checksum"));
+    CHECK(sumOfBytes(fit, 0, fit.size()) % 0x100 == 0);
+    CHECK(fit.substr(0, offsetof(INTEL_FIT_ENTRY, Checksum))
+          == wrong.substr(0, offsetof(INTEL_FIT_ENTRY, Checksum)));
+    CHECK(fit.substr(offsetof(INTEL_FIT_ENTRY, Checksum) + 1)
+          == wrong.substr(offsetof(INTEL_FIT_ENTRY, Checksum) + 1));
+
+    std::string header = fitTable(std::vector<std::pair<UINT64, UINT8>>());
+    header[offsetof(INTEL_FIT_ENTRY, Type)] = (char)INTEL_FIT_CHECKSUM_VALID_BIT;
+    CHECK(writeFields(header, fitFields(), FieldFacts()).size() == 1);
+    CHECK(sumOfBytes(header, 0, header.size()) % 0x100 == 0);
+
+    // A table that counts more entries than there are isn't whole
+    std::string cut = wrong.substr(0, wrong.size() - 1);
+    CHECK(writeFields(cut, fitFields(), FieldFacts()).empty());
+    CHECK(cut == wrong.substr(0, wrong.size() - 1));
+}
+
 TEST_CASE("Bytes too short for a header have no fields to calculate")
 {
     const std::string starts[] = { "", "\xFF\xFF\xFF", "\xFF\xFF\xFF\x02\xEE\xEE" };
@@ -442,6 +475,7 @@ TEST_CASE("Bytes too short for a header have no fields to calculate")
         CHECK(writeFields(bytes, sectionFields(), facts).empty());
         CHECK(writeFields(bytes, fileFields(), facts).empty());
         CHECK(writeFields(bytes, volumeFields(), facts).empty());
+        CHECK(writeFields(bytes, fitFields(), facts).empty());
         CHECK(bytes == starts[i]);
     }
 }

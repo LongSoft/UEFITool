@@ -17,6 +17,7 @@ WITHOUT WARRANTIES OR REPRESENTATIONS OF ANY KIND, EITHER EXPRESS OR IMPLIED.
 
 #include "bytereader.h"
 #include "formats/hp/hp_version_block.h"
+#include "formats/intel/intel_fit.h"
 #include "formats/phoenix/phoenix_hash_file.h"
 #include "formats/phoenix/phoenix_volume.h"
 #include "formats/uefi/uefi_file.h"
@@ -442,4 +443,27 @@ std::vector<FieldCalculator> volumeFields()
     const FieldCalculator fields[] = { volumeLength, volumeBlocks,    volumeUsedSpace,
                                        volumeCrc32,  volumeHeaderSum, volumeHpVersionSum };
     return std::vector<FieldCalculator>(fields, fields + sizeof(fields) / sizeof(fields[0]));
+}
+
+// All bytes of the table add up to 0, those of the entries included
+static bool fitChecksum(const UByteArray & item, const FieldFacts & facts, DerivedField & field)
+{
+    U_UNUSED_PARAMETER(facts);
+    const ByteReader reader(item);
+    INTEL_FIT_ENTRY header;
+    std::vector<UINT8> bytes;
+    if (!reader.read(0, header) || !header.ChecksumValid)
+        return false;
+    if (!reader.readArray(0, (UINT64)header.Size * sizeof(header), bytes))
+        return false;
+    UINT8 sum = 0;
+    for (size_t i = 0; i < bytes.size(); i++)
+        sum = (UINT8)(sum + bytes[i]);
+    return setChecksum(item, field, "FIT checksum", offsetof(INTEL_FIT_ENTRY, Checksum), sizeof(header.Checksum),
+                       (UINT8)(header.Checksum - sum));
+}
+
+std::vector<FieldCalculator> fitFields()
+{
+    return std::vector<FieldCalculator>(1, fitChecksum);
 }

@@ -62,6 +62,7 @@ std::vector<FieldCalculator> sectionFields();
 std::vector<FieldCalculator> fileFields();
 std::vector<FieldCalculator> phoenixFileFields(); // Of older Phoenix firmware, whose files have another header
 std::vector<FieldCalculator> volumeFields();
+std::vector<FieldCalculator> fitFields();
 
 // The value the item has in the place of the field, and the calculated one put there. Fields are little-endian
 UINT64 storedValue(const UByteArray & item, const DerivedField & field);

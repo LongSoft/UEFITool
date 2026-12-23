@@ -15,10 +15,11 @@ LABELS = {
     ('File', 'File data checksum'): 'Data checksum',
     ('Section', 'Section checksum'): 'Checksum',
     ('Volume', 'Volume header checksum'): 'Checksum',
+    ('FIT', 'FIT checksum'): 'Checksum',
 }
 # The fields that cover the data of their item, so a change of the items in it changes them. The checksum of HP's
-# version block makes the words of its volume sum to zero
-OVER_DATA = ('File data checksum', 'Section checksum', 'Volume CRC32', 'HP version block checksum')
+# version block makes the words of its volume sum to zero, and that of a FIT the bytes of all its entries
+OVER_DATA = ('File data checksum', 'Section checksum', 'Volume CRC32', 'HP version block checksum', 'FIT checksum')
 # The others follow from fields of the same item alone
 OVER_FIELDS = {
     'File header checksum': ('File size',),
@@ -36,6 +37,7 @@ PLACES = {
     'Volume used space': (0x0C, 4),
     'Volume header checksum': (0x32, 2),
     'HP version block checksum': (-4, 4),
+    'FIT checksum': (0x0F, 1),
     # AMD's Zlib header of 100h bytes ends the header of its section, and states the size of the stream at 14h
     'Compressed size': (0x14 - 0x100, 4),
 }

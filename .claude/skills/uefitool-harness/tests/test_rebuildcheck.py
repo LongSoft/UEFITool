@@ -61,6 +61,17 @@ class Unexplained(unittest.TestCase):
         self.check([('0.1', 'Section / GUID defined', ['Checksum: 9ECAD3F2h, invalid, should be 67E70D8Eh'])],
                    ['[0.1] Section checksum: 67E70D8Eh, was 9ECAD3F2h'], [])
 
+    def test_the_checksum_of_a_fit_is_explained(self):
+        fit = ('0.1', 'FIT', ['Checksum: 9Fh, invalid, should be 1Fh'])
+        self.check([fit], ['[0.1] FIT checksum: 1Fh, was 9Fh'], [])
+        self.check([fit], ['[0.1] FIT checksum: 2Fh, was 9Fh'], ['[0.1] FIT checksum: 2Fh, was 9Fh'])
+        self.check([fit], [], ['[0.1] FIT checksum: 9Fh is invalid, and the log has no line for it'])
+        # It covers the entries, and says nothing when it isn't used
+        self.check([('0.1', 'FIT', ['Checksum: 9Fh, not used'])], [], [])
+        kept = '[0.1] FIT checksum: kept 9Fh, calculated 1Fh, covered by [0.2]'
+        self.check([fit + ({'base': '40h'},), ('0.2', 'Region / BIOS', [], {'records': [integrity(0x4F, 1)]})],
+                   [kept], [])
+
     def test_a_change_of_a_valid_field_is_not(self):
         self.check([RIGHT_FILE], [FIXED], [FIXED])
 
