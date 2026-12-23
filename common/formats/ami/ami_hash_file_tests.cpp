@@ -89,7 +89,34 @@ TEST_CASE("An AMI v2 hash file records the bytes each of its hashes covers")
     CHECK(integrity[0].result == IntegrityResults::Valid);
     CHECK(integrity[1].result == IntegrityResults::Invalid);
     CHECK(integrity[0].group != integrity[1].group);
+    CHECK(storedHashes(model, model.index(0, 0, hashFile), image)
+          == "SHA-256 at 4h over 60h+10h: right\n"
+             "SHA-256 at 2Ch over 60h+10h: wrong\n");
     CHECK(hasMessage(parser, "AMI v2 protected range [60h:70h] hash mismatch"));
+    CHECK(ParserInvariants(&model).verify(image).empty());
+}
+
+TEST_CASE("An AMI v3 hash file has one stored hash for all of its ranges together")
+{
+    const std::string data = std::string(16, 'x') + std::string(16, 'y');
+    const std::string covered = data.substr(16) + data.substr(0, 16);
+    UINT8 hash[SHA256_HASH_SIZE];
+    sha256(covered.data(), (unsigned long)covered.size(), hash);
+    std::string hashFile = std::string(reinterpret_cast<const char*>(hash), SHA256_HASH_SIZE)
+        + std::string(sizeof(AMI_HASH_FILE_V3) - SHA256_HASH_SIZE, '\0');
+    put(hashFile, offsetof(AMI_HASH_FILE_V3, SegmentAddresses), topAddress(0x10000, 0x70), 4);
+    put(hashFile, offsetof(AMI_HASH_FILE_V3, SegmentSizes), 0x10, 4);
+    put(hashFile, offsetof(AMI_HASH_FILE_V3, NestedVolumeAddress), topAddress(0x10000, 0x60), 4);
+    put(hashFile, offsetof(AMI_HASH_FILE_V3, NestedVolumeSize), 0x10, 4);
+    std::vector<std::string> files;
+    files.push_back(ffsFile(0x41, EFI_FV_FILETYPE_RAW, data));
+    files.push_back(amiHashFile(hashFile, false));
+    const UByteArray image = toBytes(topVolume(files));
+    TreeModel model;
+    FfsParser parser(&model);
+    REQUIRE(parser.parse(image) == U_SUCCESS);
+    const UModelIndex file = model.index(1, 0, firstItem(model, Types::Volume));
+    CHECK(storedHashes(model, model.index(0, 0, file), image) == "SHA-256 at 4h over 70h+10h 60h+10h: right\n");
     CHECK(ParserInvariants(&model).verify(image).empty());
 }
 
@@ -111,6 +138,9 @@ TEST_CASE("A hash file in decompressed data gets records of the ranges in the im
     }
     CHECK(integrity[0].result == IntegrityResults::Valid);
     CHECK(integrity[1].result == IntegrityResults::Invalid);
+    CHECK(storedHashes(model, checks[0].item, image)
+          == "SHA-256 at 4h over 60h+10h: right\n"
+             "SHA-256 at 2Ch over 60h+10h: wrong\n");
     CHECK_FALSE(hasMessage(parser, "decompressed data"));
     CHECK(ParserInvariants(&model).verify(image).empty());
 }

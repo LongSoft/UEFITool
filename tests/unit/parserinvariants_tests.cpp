@@ -358,6 +358,34 @@ TEST_CASE("A signature block belongs to a signature of its item and lies in its 
     CHECK(broken(model) == only("R8-integrity"));
 }
 
+TEST_CASE("A stored hash lies in its item")
+{
+    const struct {
+        UINT32 offset;
+        std::string rule;
+    } cases[] = {
+        { 0x20, "" },
+        { 0x21, "R8-integrity" },       // Its last byte lies behind the item
+        { UINT32_MAX, "R8-integrity" }, // The end doesn't wrap around
+        { 0, "R8-integrity" },          // No header in front of it
+    };
+    const UByteArray bytes(0x40, 'h');
+    for (size_t i = 0; i < sizeof(cases) / sizeof(cases[0]); i++) {
+        CAPTURE(i);
+        TreeModel model;
+        const UModelIndex root = add(model, 0, bytes, UModelIndex());
+        STORED_HASH_RECORD hashRecord = { };
+        hashRecord.offset = cases[i].offset;
+        hashRecord.algorithm = TCG_HASH_ALGORITHM_ID_SHA256;
+        CHECK(model.addRecord(root, hashRecord));
+        const std::vector<InvariantViolation> found = ParserInvariants(&model).verify(bytes);
+        std::string rules;
+        for (size_t k = 0; k < found.size(); k++)
+            rules += str(found[k].rule);
+        CHECK(rules == cases[i].rule);
+    }
+}
+
 TEST_CASE("An integrity record past the image breaks R8")
 {
     TreeModel model;

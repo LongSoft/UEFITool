@@ -178,6 +178,7 @@ static void addProtectedRange(ParserContext & context, const INSYDE_FLASH_DEVICE
     range.Type = PROTECTED_RANGE_VENDOR_HASH_INSYDE;
     range.Hash = hash;
     range.Source = index;
+    range.HashOffset = context.model->headerSize(index);
     context.protectedRanges.push_back(range);
     context.securityInfo += usprintf("Address: %08Xh Size: %Xh\n", range.Offset, range.Size);
     context.securityInfo += UString("Hash: ") + UString(hash.toHex().constData()) + "\n";

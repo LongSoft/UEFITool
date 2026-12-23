@@ -306,6 +306,19 @@ void ParserContext::addSignatureBlock(const UModelIndex & source, const UINT32 s
     (void)addRecord(source, blockRecord);
 }
 
+void ParserContext::addStoredHash(const UModelIndex & holder, const UINT32 group, const UINT16 algorithm,
+                                  const UINT32 offset)
+{
+    if (!holder.isValid())
+        return;
+    STORED_HASH_RECORD hashRecord = { };
+    hashRecord.group = group;
+    hashRecord.offset = offset;
+    hashRecord.algorithm = algorithm;
+    hashRecord.form = StoredHashForms::Plain;
+    (void)addRecord(holder, hashRecord);
+}
+
 // The address of an item's first byte: by the mapping of the IBB loader partition it lies in, the AMD bank, or the
 // whole image. A loader maps nothing behind it, and the address is 4 GB or above where none is known
 UINT64 ParserContext::itemAddress(const UModelIndex & index) const

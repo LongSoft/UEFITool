@@ -15,6 +15,7 @@
 #include "phoenix_hash_file.h"
 
 #include <algorithm>
+#include <cstddef>
 #include <set>
 #include <string>
 #include <utility>
@@ -74,6 +75,7 @@ UINT32 phoenixHashFileShortBy(const UByteArray & volumeBody, const UINT32 fileOf
 
 struct HashEntry {
     UByteArray hash;
+    UINT32 hashOffset; // In the table
     UINT32 offset;
     UINT32 size;
 };
@@ -90,6 +92,7 @@ static bool readEntries(const ByteReader & reader, const UINT32 count, const UIN
     bool hasUsed = false;
     for (size_t i = 0; i < entries.size(); i++) {
         HashEntry entry;
+        entry.hashOffset = (UINT32)(sizeof(PHOENIX_HASH_FILE_HEADER) + i * sizeof(Entry) + offsetof(Entry, Hash));
         entry.hash = UByteArray(reinterpret_cast<const char*>(entries[i].Hash), sizeof(entries[i].Hash));
         entry.offset = entries[i].Offset;
         entry.size = entries[i].Size;
@@ -123,6 +126,7 @@ static void keepEntries(ParserContext & context, const UModelIndex & file, const
         range.Hash = entry.hash;
         range.Type = PROTECTED_RANGE_VENDOR_HASH_PHOENIX;
         range.Source = file;
+        range.HashOffset = context.model->headerSize(file) + entry.hashOffset;
         context.protectedRanges.push_back(range);
     }
     context.securityInfo += usprintf("Phoenix hash file found at base %08Xh\n", context.model->base(file));

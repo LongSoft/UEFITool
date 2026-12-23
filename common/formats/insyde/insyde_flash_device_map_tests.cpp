@@ -146,7 +146,10 @@ TEST_CASE("The hash of an area is verified unless the entry says it can be modif
         REQUIRE(integrity.size() == 1);
         CHECK(integrity[0].result == results[i]);
     }
+    CHECK(storedHashes(model, model.index(0, 0, index), image) == "SHA-256 at 34h over 100h+80h: right\n");
+    CHECK(storedHashes(model, model.index(1, 0, index), image) == "SHA-256 at 34h over 0h+80h: wrong\n");
     CHECK(integrityOf(model, model.index(2, 0, index)).empty());
+    CHECK(storedHashes(model, model.index(2, 0, index), image).empty());
     CHECK(messageCount(parser, "hash mismatch") == 1);
     CHECK(messageCount(parser, "Insyde protected range [0h:80h] hash mismatch") == 1);
 

@@ -51,8 +51,10 @@ static void addHash(ItemInfo & info, const UINT8 (&hash)[SHA256_HASH_SIZE])
     info.text("Hash (SHA256)", hexBytes(std::string(reinterpret_cast<const char*>(hash), sizeof(hash))));
 }
 
+// The offset of the hash is the one in the item, or 0
 static void keepRange(ParserContext & context, const UModelIndex & section, const UINT8 type,
-                      const UINT8 (&hash)[SHA256_HASH_SIZE], const UINT32 address, const UINT32 size)
+                      const UINT8 (&hash)[SHA256_HASH_SIZE], const UINT32 hashOffset, const UINT32 address,
+                      const UINT32 size)
 {
     if (!isUsedRange(address, size))
         return;
@@ -63,6 +65,7 @@ static void keepRange(ParserContext & context, const UModelIndex & section, cons
     range.Hash = UByteArray(reinterpret_cast<const char*>(hash), sizeof(hash));
     range.Type = type;
     range.Source = section;
+    range.HashOffset = hashOffset;
     context.protectedRanges.push_back(range);
 }
 
@@ -74,7 +77,8 @@ static void parseV1(ParserContext & context, const UByteArray & data, const UMod
     info.hex("Size", file.Size);
     addHash(info, file.Hash);
     context.securityInfo += UString("Protected range:\n") + info.toString();
-    keepRange(context, section, PROTECTED_RANGE_VENDOR_HASH_AMI_V1, file.Hash, 0, file.Size);
+    // Its hash is signed in all known firmware, so it can't be calculated anew
+    keepRange(context, section, PROTECTED_RANGE_VENDOR_HASH_AMI_V1, file.Hash, 0, 0, file.Size);
 }
 
 static void parseV2(ParserContext & context, const UByteArray & data, const UModelIndex & section)
@@ -86,7 +90,9 @@ static void parseV2(ParserContext & context, const UByteArray & data, const UMod
         const AMI_HASH_FILE_RANGE & range = file.Ranges[i];
         info.text("Address", usprintf("%08Xh, Size: %Xh", range.Address, range.Size));
         addHash(info, range.Hash);
-        keepRange(context, section, PROTECTED_RANGE_VENDOR_HASH_AMI_V2, range.Hash, range.Address, range.Size);
+        const UINT32 hashOffset = (UINT32)(context.model->headerSize(section) + i * sizeof(range));
+        keepRange(context, section, PROTECTED_RANGE_VENDOR_HASH_AMI_V2, range.Hash, hashOffset, range.Address,
+                  range.Size);
     }
     context.securityInfo += UString("Protected ranges:\n") + info.toString();
 }
@@ -102,17 +108,18 @@ static void parseV3(ParserContext & context, const UByteArray & data, const UMod
         "FV base segment 1 address",
         "FV base segment 2 address",
     };
+    const UINT32 hashOffset = context.model->headerSize(section);
     ItemInfo info;
     for (size_t i = 0; i < AMI_HASH_FILE_V3_SEGMENTS; i++) {
         const UINT32 address = file.SegmentAddresses[i];
         const UINT32 size = file.SegmentSizes[i];
         info.text(labels[i], usprintf("%08Xh, Size: %Xh", address, size));
-        keepRange(context, section, PROTECTED_RANGE_VENDOR_HASH_AMI_V3, file.Hash, address, size);
+        keepRange(context, section, PROTECTED_RANGE_VENDOR_HASH_AMI_V3, file.Hash, hashOffset, address, size);
     }
     info.text("Nested FV base address",
               usprintf("%08Xh, Size: %Xh", file.NestedVolumeAddress, file.NestedVolumeSize));
-    keepRange(context, section, PROTECTED_RANGE_VENDOR_HASH_AMI_V3, file.Hash, file.NestedVolumeAddress,
-              file.NestedVolumeSize);
+    keepRange(context, section, PROTECTED_RANGE_VENDOR_HASH_AMI_V3, file.Hash, hashOffset,
+              file.NestedVolumeAddress, file.NestedVolumeSize);
     addHash(info, file.Hash);
     context.securityInfo += UString("Protected ranges:\n") + info.toString();
 }
@@ -291,6 +298,9 @@ static void verifyV3(ParserContext & context, const UModelIndex & root, std::vec
     for (size_t i = 0; i < inImage.size(); i++)
         context.addIntegrity(inImage[i].Source, IntegrityMechanisms::AmiV3, TCG_HASH_ALGORITHM_ID_SHA256, result,
                              context.integrityGroups, inImage[i].Offset, inImage[i].Size);
+    if (inImage.size() == ranges.size())
+        context.addStoredHash(ranges[0].Source, context.integrityGroups, TCG_HASH_ALGORITHM_ID_SHA256,
+                              ranges[0].HashOffset);
 }
 
 void verifyAmiHashFile(ParserContext & context, const UModelIndex & root,

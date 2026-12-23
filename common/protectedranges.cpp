@@ -127,6 +127,8 @@ void keepRangeResult(ParserContext & context, const PROTECTED_RANGE & range, con
     context.integrityGroups++;
     context.addIntegrity(range.Source, mechanism, range.AlgorithmId, result, context.integrityGroups, range.Offset,
                          range.Size);
+    if (range.HashOffset != 0)
+        context.addStoredHash(range.Source, context.integrityGroups, range.AlgorithmId, range.HashOffset);
 }
 
 // The range is the outermost volume with the DXE core

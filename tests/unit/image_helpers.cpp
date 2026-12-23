@@ -1155,6 +1155,7 @@ std::vector<INTEGRITY_RECORD> integrityOf(const TreeModel & model, const UModelI
 static const char* hashAlgorithmName(const UINT16 algorithm)
 {
     switch (algorithm) {
+        case TCG_HASH_ALGORITHM_ID_SHA1:   return "SHA-1";
         case TCG_HASH_ALGORITHM_ID_SHA256: return "SHA-256";
         case TCG_HASH_ALGORITHM_ID_SHA384: return "SHA-384";
         case TCG_HASH_ALGORITHM_ID_SHA512: return "SHA-512";
@@ -1183,6 +1184,42 @@ std::string ownProtections(const TreeModel & model, const UModelIndex & item)
         if (own.size != 0 && own.group == covered[i].group)
             lines += str(usprintf(" own %Xh+%Xh", own.offset - base, own.size));
         lines += "\n";
+    }
+    return lines;
+}
+
+// The ranges of a group of integrity records, in their order, from any item
+static void collectRanges(const TreeModel & model, const UModelIndex & index, const UINT32 group,
+                          std::vector<INTEGRITY_RECORD> & ranges)
+{
+    const std::vector<INTEGRITY_RECORD> found = integrityOf(model, index);
+    for (size_t i = 0; i < found.size(); i++) {
+        if (found[i].group == group)
+            ranges.push_back(found[i]);
+    }
+    for (int i = 0; i < model.rowCount(index); i++)
+        collectRanges(model, model.index(i, 0, index), group, ranges);
+}
+
+std::string storedHashes(const TreeModel & model, const UModelIndex & item, const UByteArray & image)
+{
+    const UByteArray bytes = model.header(item) + model.body(item) + model.tail(item);
+    const std::vector<ItemRecord> records = model.records(item, RecordKinds::StoredHash);
+    std::string lines;
+    for (size_t i = 0; i < records.size(); i++) {
+        STORED_HASH_RECORD stored = { };
+        REQUIRE(ByteReader(records[i].data).read(0, stored));
+        std::vector<INTEGRITY_RECORD> ranges;
+        collectRanges(model, model.index(0, 0), stored.group, ranges);
+        lines += str(usprintf("%s at %Xh over", hashAlgorithmName(stored.algorithm), stored.offset));
+        UByteArray covered;
+        for (size_t j = 0; j < ranges.size(); j++) {
+            lines += str(usprintf(" %Xh+%Xh", ranges[j].offset, ranges[j].size));
+            covered += image.mid((int)ranges[j].offset, (int)ranges[j].size);
+        }
+        const UByteArray hash = hashOf(stored.algorithm, covered);
+        const bool isRight = bytes.mid((int)stored.offset, hash.size()) == hash;
+        lines += isRight ? ": right\n" : ": wrong\n";
     }
     return lines;
 }

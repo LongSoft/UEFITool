@@ -250,6 +250,13 @@ TEST_CASE("A Phoenix hash file that states the size of its table as its own hold
         REQUIRE(integrity.size() == 2);
         CHECK(integrity[0].result == IntegrityResults::Valid);
         CHECK(integrity[1].result == IntegrityResults::Invalid);
+        std::string first = "SHA-256 at 24h over 60h+10h: right\n";
+        std::string second = "SHA-256 at 4Ch over 50h+10h: wrong\n";
+        if (sha384Entries) {
+            first = "SHA-384 at 24h over 60h+10h: right\n";
+            second = "SHA-384 at 5Ch over 50h+10h: wrong\n";
+        }
+        CHECK(storedHashes(model, hashFile, image) == first + second);
         CHECK(hasMessage(parser,
                          "Phoenix protected range [50h:60h] isn't empty, but its hash is the one of an "
                          "empty range"));
@@ -267,12 +274,14 @@ TEST_CASE("A Phoenix hash file that states the size of its table as its own hold
         // The entry before this one proves the range, so it counts for nothing
         TreeModel twiceModel;
         FfsParser twiceParser(&twiceModel);
-        REQUIRE(twiceParser.parse(toBytes(phoenixShortFileVolume(sha384Entries != 0, emptyHash))) == U_SUCCESS);
+        const UByteArray twiceImage = toBytes(phoenixShortFileVolume(sha384Entries != 0, emptyHash));
+        REQUIRE(twiceParser.parse(twiceImage) == U_SUCCESS);
         CHECK_FALSE(hasMessage(twiceParser, "Phoenix protected range ["));
         const UModelIndex twiceVolume = firstItem(twiceModel, Types::Volume);
         const std::vector<INTEGRITY_RECORD> once = integrityOf(twiceModel, twiceModel.index(2, 0, twiceVolume));
         REQUIRE(once.size() == 1);
         CHECK(once[0].result == IntegrityResults::Valid);
+        CHECK(storedHashes(twiceModel, twiceModel.index(2, 0, twiceVolume), twiceImage) == first);
         CHECK(twiceModel.coverageResult(twiceVolume) == IntegrityResults::Valid);
     }
 }

@@ -46,10 +46,16 @@ enum : UINT16 {
     LastSectionPadding = 101,
     Integrity = 110,
     SignatureBlock = 111,
+    StoredHash = 112,
     Reference = 120,
     Pin = 130,
     RecoveryPath = 140
 };
+}
+
+// How a hash is calculated and stored
+namespace StoredHashForms {
+enum : UINT8 { Plain = 1 };
 }
 
 // Why an item must stay at its address
@@ -394,6 +400,17 @@ typedef struct SIGNATURE_BLOCK_RECORD_ {
     enum { kind = RecordKinds::SignatureBlock };
 } SIGNATURE_BLOCK_RECORD;
 
+// Where a hash is stored, on the item whose own bytes hold it. What it covers is in the integrity records of the
+// same group, in the order it goes over them. They can lie on another item, such as the table around an entry
+typedef struct STORED_HASH_RECORD_ {
+    UINT32   group;
+    UINT32   offset;    // In the item's bytes (header, body and tail)
+    UINT16   algorithm; // Which tells its size too
+    UINT8    form;      // One of StoredHashForms
+    UINT8    reserved;
+    enum { kind = RecordKinds::StoredHash };
+} STORED_HASH_RECORD;
+
 // A field of an item that points at other bytes, such as the address of a FIT entry: where the field lies in
 // the item's bytes (header, body and tail) and how wide it is, its raw value and encoding, what it is for, and
 // whether the parser found no item at the target. A builder that moves the target writes the field anew
@@ -453,6 +470,7 @@ static_assert(sizeof(PAD_FILE_GUID_RECORD) == 20, "PAD_FILE_GUID_RECORD must not
 static_assert(sizeof(LAST_SECTION_PADDING_RECORD) == 4, "LAST_SECTION_PADDING_RECORD must not have padding");
 static_assert(sizeof(INTEGRITY_RECORD) == 16, "INTEGRITY_RECORD must not have padding");
 static_assert(sizeof(SIGNATURE_BLOCK_RECORD) == 4 + 4 + 4, "SIGNATURE_BLOCK_RECORD must not have padding");
+static_assert(sizeof(STORED_HASH_RECORD) == 4 + 4 + 4, "STORED_HASH_RECORD must not have padding");
 static_assert(sizeof(REFERENCE_RECORD) == 24, "REFERENCE_RECORD must not have padding");
 static_assert(sizeof(PIN_RECORD) == 4, "PIN_RECORD must not have padding");
 static_assert(sizeof(RECOVERY_PATH_RECORD) == 4, "RECOVERY_PATH_RECORD must not have padding");

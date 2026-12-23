@@ -21,6 +21,7 @@
 #include "records.h"
 #include "resolver.h"
 #include "treeitem.h"
+#include "utility.h"
 
 static UString hex(UINT64 v)
 {
@@ -219,6 +220,15 @@ void ParserInvariants::checkItem(const UModelIndex & index, const bool removed)
                 report("R8-integrity", index,
                        UString("a signature block without bytes of the item or a signature at ")
                            + hex(blockRecord.offset));
+        }
+        else if (record.kind == RecordKinds::StoredHash) {
+            STORED_HASH_RECORD hashRecord = { };
+            if (!ByteReader(record.data).read(0, hashRecord))
+                continue;
+            const UINT64 end = (UINT64)hashRecord.offset + hashOf(hashRecord.algorithm, UByteArray()).size();
+            if (hashRecord.offset == 0 || end > model->fullSize(index))
+                report("R8-integrity", index,
+                       UString("a stored hash runs past the item at ") + hex(hashRecord.offset));
         }
         else {
             kindCounts[record.kind]++;

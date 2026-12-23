@@ -265,6 +265,9 @@ std::vector<INTEGRITY_RECORD> integrityOf(const TreeModel & model, const UModelI
 // What the hashes and signatures in an item cover and where they lie themselves, by offsets in the item, such as
 // "SHA-256 hash valid 0h+44h own 44h+20h", one per line
 std::string ownProtections(const TreeModel & model, const UModelIndex & item);
+// The hashes whose place in the item is known, such as "SHA-256 at 24h over 60h+10h: right", one per line. Whether
+// the bytes there are the hash of what it covers in the image is calculated here
+std::string storedHashes(const TreeModel & model, const UModelIndex & item, const UByteArray & image);
 // Those of one mechanism
 std::vector<INTEGRITY_RECORD> integrityOf(const TreeModel & model, const UModelIndex & index,
                                           const UINT8 mechanism);

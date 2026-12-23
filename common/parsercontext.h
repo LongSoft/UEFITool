@@ -39,6 +39,7 @@ typedef struct PROTECTED_RANGE_ {
     UINT8 IbbSet; // Boot Guard 2 can define several IBBs, the ACM measures each set of segments on its own
     UByteArray Hash;
     UModelIndex Source; // The item whose bytes hold the hash, which gets the integrity records
+    UINT32 HashOffset;  // Of the hash in these bytes, 0 if it isn't kept. All such items have a header in front
 } PROTECTED_RANGE;
 
 #define PROTECTED_RANGE_INTEL_BOOT_GUARD_IBB       0x01
@@ -306,6 +307,9 @@ struct ParserContext : public MessageSource {
     // Records the bytes from start to end that the signature with the records of the last group can't cover, as
     // they hold its key and the signature itself
     void addSignatureBlock(const UModelIndex & source, const UINT32 start, const UINT32 end);
+    // Records where the hash with a group of integrity records is stored in an item
+    void addStoredHash(const UModelIndex & holder, const UINT32 group, const UINT16 algorithm,
+                       const UINT32 offset);
     // Records both for a hash or signature in the item itself. One in decompressed data gets no record
     void addOwnProtection(const UModelIndex & item, const ItemProtection & protection);
     // The number of the last group of integrity records
