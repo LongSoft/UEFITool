@@ -84,6 +84,10 @@ class Unexplained(unittest.TestCase):
         # The message about its item says it, and one that was wrong before is nothing new
         self.check([], ITEMS + (table,), items_=items_, effects=['new-message [0.0.2] error Wrong'])
         self.check([], ITEMS + (after,), items_=items_)
+        # Also when the change is in the item that gives it its name
+        self.check([], ITEMS + (after,), items_=[items_[0].replace('| item', '| other')] + items_[1:])
+        self.check(['[0.0.2] CRC32 checksum is wrong now, and no effect says so'], ITEMS + (table,),
+                   items_=[items_[0].replace('| item', '| other')] + items_[1:], effects=effects[:1])
 
     def test_a_change_with_the_fields_over_it_is_explained(self):
         self.check([])

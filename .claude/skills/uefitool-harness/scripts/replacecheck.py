@@ -395,14 +395,18 @@ class Comparison:
 
     def checksum_effects(self):
         """The checksums that only an info says are wrong now, and the effects that tell of them, where one is
-        without the other. Another one of the same kind that was wrong can be taken for one of them"""
+        without the other. Another one of the same kind that was wrong can be taken for one of them. An item is
+        known by its name, as its place can change, or by its place, as another item can hold its name"""
         after = snapread.parse('## tree\n' + '\n'.join(self.parts['items']))
         was_wrong = {(i['type'], i['subtype'], i['name'], label)
                      for i in self.items for label in wrong_checksums(i)}
+        was_wrong_here = {(i['path'], i['type'], i['subtype'], label)
+                          for i in self.items for label in wrong_checksums(i)}
         with_message = {path for kind, path, _, _ in self.effects if kind == 'new-message'}
         expected = {(i['path'], label) for i in after for label in wrong_checksums(i)
                     if i['path'] not in with_message and (i['type'], label) not in FIELD_LABELS
-                    and (i['type'], i['subtype'], i['name'], label) not in was_wrong}
+                    and (i['type'], i['subtype'], i['name'], label) not in was_wrong
+                    and (i['path'], i['type'], i['subtype'], label) not in was_wrong_here}
         named = {(path, m.group(1)) for kind, path, _, text in self.effects if kind == 'wrong-checksum'
                  for m in [CHECKSUM_EFFECT.match(text)] if m}
         is_wrong = {(i['path'], label) for i in after for label in wrong_checksums(i)}
