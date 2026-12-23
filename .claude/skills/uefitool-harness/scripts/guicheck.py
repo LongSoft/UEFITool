@@ -6,6 +6,7 @@ such a line stands for any text. gui_steps.h has the steps. The files of a scena
 depends on a corpus."""
 import concurrent.futures
 import os
+import random
 import re
 import shutil
 import subprocess
@@ -120,6 +121,19 @@ def files_of_lists():
     files['twice.txt'] = 'remove %s\n' % A
     files['names.csv'] = '%s,FirstFile\n' % A
     return {name: data.encode() if isinstance(data, str) else data for name, data in files.items()}
+
+
+def files_of_packed(size=6 << 20):
+    """An image whose volume is packed, and so large that packing it again takes a while"""
+    noise = random.Random(1).getrandbits(8 * size).to_bytes(size, 'little')
+    files = files_of_volume()
+    inner = make_crafted.volume([files['a.ffs'], ffs('B', noise)], size + 0x2000)
+    packed = make_crafted.guided(make_crafted.LZMA_GUID, 0x01, b'', b'', ext=True)
+    body = packed[8:] + make_crafted.lzma_alone(make_crafted.ext_section(0x17, inner))
+    image_file = make_crafted.large_ffs_file(NAME % (('F',) * 8), 0x0B, make_crafted.ext_section(0x02, body))
+    room = (len(image_file) + 0x20000) // 0x1000 * 0x1000
+    files['image.bin'] = make_crafted.volume([image_file], room, make_crafted.FFS3_GUID)
+    return files
 
 
 def files_of_types():
@@ -397,6 +411,7 @@ SCENARIOS = {
         select 0.0.0
         do actionRemove
         open other.bin
+        answer Discard changes
         tell tree
           > tree: current 0 | UEFI image | Image
         tell tab
@@ -565,7 +580,7 @@ SCENARIOS = {
         do actionLoadGuidDatabase
         file names.csv
         tell dialog
-          > dialog: message | The changes to image.bin aren't saved. | Cancel*, Discard changes
+          > dialog: message | The changes to image.bin aren't saved. | Cancel*, Discard changes, Save image...
         answer Cancel
         tell dialog
           > dialog: none
@@ -596,6 +611,224 @@ SCENARIOS = {
         tell action actionRemove
           > action: Remove
         '''),
+    'save an image': (files_of_volume, '''
+        open image.bin
+        tell action actionSaveImageFile
+          > action: Save image file... gray
+        select 0.0.0
+        do actionReplace
+        file c.ffs
+        settle
+        tell tab
+          > tab: behind | Can be saved | [Save image...] [Log]
+          > *
+          > *
+        do actionSaveChanges
+        file list.txt
+        press Save image...
+        tell dialog
+          > dialog: Save BIOS image file | BIOS image files (*);;All files (*)
+        file image.bin
+        answer Yes
+        tell dialog
+          > dialog: message | *image.bin is the image the changes are for, which stays as it is | OK*
+        answer OK
+        link image.bin link.bin
+        file link.bin
+        answer Yes
+        tell dialog
+          > dialog: message | *link.bin is the image the changes are for, which stays as it is | OK*
+        answer OK
+        file new.bin
+        tell dialog
+          > dialog: message | Image saved. Open the modified image? | No, Yes*
+        answer No
+        builder image.bin list.txt -o built.bin
+        compare new.bin built.bin
+          > compare: same
+        tell tree
+          > tree: current 0.0.0 | AAAAAAAA-0000-0000-0000-000000000000 | File
+          > tree: 0.0.0 | AAAAAAAA-0000-0000-0000-000000000000 | Replace | File
+        do actionSaveImageFile
+        file new.bin
+        answer Yes
+        answer Yes
+        tell tab
+          > tab: gray
+        select 0.0.0
+        tell tree
+          > tree: current 0.0.0 | CCCCCCCC-0000-0000-0000-000000000000 | File
+        '''),
+    'save before the check has ended': (files_of_packed, '''
+        open image.bin
+        select 0.0.0.0.0.0.0
+        tell tree
+          > tree: current * | AAAAAAAA-0000-0000-0000-000000000000 | File
+        do actionReplace
+        file c.ffs
+        do actionSaveImageFile
+        tell dialog
+          > dialog: message | Checking the changes... | Cancel*
+        answer Cancel
+        tell dialog
+          > dialog: none
+        tell tab
+          > tab: behind | Checking... | [Save image...] [Log] gray
+          > *
+          > *
+        do actionSaveImageFile
+        settle
+        tell dialog
+          > dialog: Save BIOS image file | *
+        file new.bin
+        answer No
+        do actionSaveChanges
+        file list.txt
+        builder image.bin list.txt -o built.bin
+        compare new.bin built.bin
+          > compare: same
+        '''),
+    'close while the changes are checked': (files_of_packed, '''
+        open image.bin
+        select 0.0.0.0.0.0.0
+        do actionReplace
+        file c.ffs
+        close
+        answer Discard changes
+        tell window
+          > window: closed
+        '''),
+    'a question before saving': (files_of_volume, '''
+        open image.bin
+        select 0.0.0
+        do actionInsertAfter
+        file b.ffs
+        settle
+        tell tab
+          > tab: behind | Can be saved after 1 question | [Save image...] [Log]
+          > *
+          > *
+          > tab: What this leads to
+          > tab: - Asks on saving | *
+          > *
+          > *
+        do actionSaveImageFile
+        tell dialog
+          > dialog: message | * / Save the image anyway? | No*, Yes
+        picture question
+        answer No
+        tell dialog
+          > dialog: none
+        tell tree
+          > tree: current 0.0.0 | AAAAAAAA-0000-0000-0000-000000000000 | File
+          > tree: 0.0.1 | b.ffs | Insert | File
+        do actionSaveImageFile
+        answer Yes
+        file new.bin
+        answer No
+        do actionSaveChanges
+        file list.txt
+        builder image.bin list.txt -o built.bin --allow own-file
+        compare new.bin built.bin
+          > compare: same
+        '''),
+    'what is refused is not saved': (files_of_volume, '''
+        open image.bin
+        select 0.0.0
+        do actionInsertAfter
+        file large.ffs
+        settle
+        tell tab
+          > tab: in front | Can't be saved: * | [Save image...] gray [Log]
+          > *
+          > *
+          > *
+          > *
+          > *
+          > *
+        raise parserMessagesDock
+        do actionSaveImageFile
+        tell dialog
+          > dialog: none
+        tell docks
+          > docks: * [Parser, *, *Builder] *
+        press Log
+        tell dialog
+          > dialog: Builder log | Close*, Copy, Save...
+        picture log
+        answer Copy
+        tell clipboard
+          > clipboard: UEFITool * / Image SHA-256: * / New image: none / *Insert large.ffs after *Refused: *
+        answer Save...
+        file log.txt
+        answer close
+        tell dialog
+          > dialog: none
+        do actionTakeBackLast
+        do actionReplace
+        file a.ffs
+        settle
+        tell tab
+          > tab: in front | Nothing to save, as the changes leave the image as it was | [Save image...] gray [Log]
+          > *
+          > *
+        '''),
+    'unsaved changes are asked about': (files_of_volume, '''
+        open image.bin
+        select 0.0.0
+        do actionRemove
+        settle
+        open other.bin
+        tell dialog
+          > dialog: message | The changes to image.bin aren't saved. | Cancel*, Discard changes, Save image...
+        # A file that is dropped while a question is open would take the image away under it
+        drop other.bin
+        answer Cancel
+        tell dialog
+          > dialog: none
+        drop other.bin
+        answer Cancel
+        do actionBruteForce
+        answer Cancel
+        close
+        answer Cancel
+        do actionQuit
+        answer Save image...
+        answer Cancel
+        tell dialog
+          > dialog: none
+        tell window
+          > window: open
+        tell tree
+          > tree: current 0.0.0 | AAAAAAAA-0000-0000-0000-000000000000 | File
+          > tree: 0.0.0 | AAAAAAAA-0000-0000-0000-000000000000 | Remove | File
+        drop other.bin
+        answer Save image...
+        file new.bin
+        tell dialog
+          > dialog: none
+        select 0.0.0
+        tell tree
+          > tree: current 0.0.0 | CCCCCCCC-0000-0000-0000-000000000000 | File
+        open new.bin
+        select 0.0.1
+        tell tree
+          > tree: current 0.0.1 | BBBBBBBB-0000-0000-0000-000000000000 | File
+        do actionRemove
+        do actionBruteForce
+        answer Discard changes
+        tell tab
+          > tab: behind | Changes need the image without the items of the brute-force search. *
+        open image.bin
+        select 0.0.0
+        do actionRemove
+        # A list that is saved has the changes, too
+        do actionSaveChanges
+        file list.txt
+        do actionQuit
+        tell window
+          > window: closed
+        '''),
     'after a brute-force search': (files_of_lists, '''
         open image.bin
         do actionBruteForce
@@ -614,7 +847,7 @@ SCENARIOS = {
 }
 
 
-def run_scenario(probe, name, out, timeout):
+def run_scenario(probe, builder, name, out, timeout):
     """Runs one scenario in an empty folder of its own, and returns what is wrong"""
     folder = os.path.join(out, name.replace(' ', '-'))
     shutil.rmtree(folder, ignore_errors=True)
@@ -626,7 +859,7 @@ def run_scenario(probe, name, out, timeout):
     steps = parse(text)
     with open(os.path.join(folder, 'steps.txt'), 'w') as f:
         f.write(steps_file(steps))
-    env = dict(os.environ, QT_QPA_PLATFORM='offscreen')
+    env = dict(os.environ, QT_QPA_PLATFORM='offscreen', UEFIBUILDER=builder)
     try:
         r = subprocess.run([probe, folder, '--steps', 'steps.txt'], cwd=folder, env=env, capture_output=True,
                            text=True, errors='replace', timeout=timeout)
@@ -638,9 +871,9 @@ def run_scenario(probe, name, out, timeout):
     return findings(steps, output, code)
 
 
-def check(probe, names, out, jobs, timeout):
+def check(probe, builder, names, out, jobs, timeout):
     """Yields the name of each scenario with what is wrong in it"""
     with concurrent.futures.ThreadPoolExecutor(jobs) as pool:
-        runs = [(name, pool.submit(run_scenario, probe, name, out, timeout)) for name in names]
+        runs = [(name, pool.submit(run_scenario, probe, builder, name, out, timeout)) for name in names]
         for name, future in runs:
             yield name, future.result()

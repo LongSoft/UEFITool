@@ -17,6 +17,7 @@
 #include <QMainWindow>
 #include <QByteArray>
 #include <QClipboard>
+#include <QCloseEvent>
 #include <QDragEnterEvent>
 #include <QDropEvent>
 #include <QElapsedTimer>
@@ -90,7 +91,6 @@ private slots:
     void openImageFile();
     void openImageFileInNewWindow();
     void openRecentImageFile();
-    void saveImageFile();
 
     void clearRecentlyOpenedFilesList();
 
@@ -191,12 +191,14 @@ private:
     ImageChanger* changer;
     BuilderPanel* builderPanel;
     QString whyNoChanges; // Shown in the Builder tab for an image that can't be changed
+    std::vector<UString> skippedLines; // Of the lists that were loaded, for the log
 
     static bool parseProgress(void* context, const UINT8 phase, const UINT64 done, const UINT64 total);
     void parseImage(const QByteArray & buffer, const QString & path);
     void placeCoverageColumn();
 
     bool eventFilter(QObject* obj, QEvent* event);
+    void closeEvent(QCloseEvent* event);
     void dragEnterEvent(QDragEnterEvent* event);
     void dropEvent(QDropEvent* event);
     void contextMenuEvent(QContextMenuEvent* event);
@@ -232,6 +234,13 @@ private:
     void changeItem(const UINT8 kind);
     void loadChanges();
     void saveChanges();
+    std::string problemWithOutput(const QString & path) const;
+    bool waitForCheck();
+    bool askQuestions(const BuildOutcome & outcome);
+    bool saveImage(QString & path);
+    void saveImageFile();
+    void showLog();
+    void saveLog(const QString & text);
     bool mayLoseChanges();
     void refuseChanges(const QString & reason);
     bool prepareForDatabase();

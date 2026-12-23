@@ -86,6 +86,11 @@ The engine is in `common/`. It builds with Qt types (`QByteArray`, `QString`) or
   - `buildsession.*` keeps the list of changes to an opened image and turns down those that don't fit it or each
     other. `tryChanges` builds, parses and judges in one call that changes nothing, so it can run in a thread.
   - `itemcopies.*` finds the other places that hold the same file, section or volume, packed or relinked.
+  - The GUI's part is in `UEFITool/`. `imagechanger.*` has the session of the opened image, and tries changes in a
+    thread while the window goes on. The view shows `changedtreemodel.*`: the engine's tree, which stays as it is,
+    with marks and with lines for new items. So code of the window asks `currentItem()` for the selected item, and
+    never the view. `builderpanel.*` is the Builder tab, and `uefitool_changes.cpp` has the actions, the questions
+    and the saving.
   - `files.*` reads files, and writes them whole or not at all, for the console tool and the GUI.
   - `changelist.*` reads and writes lists of changes as text files. `changelist.md` is their format, for users.
     `listresolver.*` finds the items their lines mean in an image, and names the items of changes for a list.

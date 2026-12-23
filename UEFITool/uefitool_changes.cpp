@@ -19,6 +19,7 @@
 #include "../common/itemcopies.h"
 #include "../common/listfiles.h"
 #include "../common/listresolver.h"
+#include "../version.h"
 #include "../common/formats/uefi/uefi_file.h"
 #include "../common/formats/uefi/uefi_section.h"
 
@@ -26,7 +27,9 @@
 #include "changedtreemodel.h"
 #include "imagechanger.h"
 
+#include <QDialogButtonBox>
 #include <QPushButton>
+#include <QVBoxLayout>
 
 #include <algorithm>
 
@@ -72,6 +75,9 @@ void UEFITool::prepareForChanges()
     connect(ui->actionSaveChanges, &QAction::triggered, this, &UEFITool::saveChanges);
     connect(changer, &ImageChanger::listChanged, this, &UEFITool::showChanges);
     connect(changer, &ImageChanger::checked, this, &UEFITool::showOutcome);
+    connect(ui->actionSaveImageFile, &QAction::triggered, this, &UEFITool::saveImageFile);
+    connect(builderPanel, &BuilderPanel::saveAsked, this, &UEFITool::saveImageFile);
+    connect(builderPanel, &BuilderPanel::logAsked, this, &UEFITool::showLog);
     connect(builderPanel, &BuilderPanel::itemAsked, this, &UEFITool::selectItem);
     connect(builderPanel, &BuilderPanel::takeBackAsked, changer, &ImageChanger::takeBack);
 }
@@ -123,18 +129,30 @@ void UEFITool::updateChangeActions()
     ui->actionTakeBackLast->setEnabled(!changer->list().empty());
     ui->actionLoadChanges->setEnabled(changer->takesChanges());
     ui->actionSaveChanges->setEnabled(!changer->list().empty());
+    ui->actionSaveImageFile->setEnabled(!changer->list().empty());
+}
+
+static bool canBeSaved(const BuildOutcome & outcome)
+{
+    return outcome.refusals.empty() && outcome.isChanged;
 }
 
 void UEFITool::showReport()
 {
     const std::vector<NumberedChange> changes = changer->list();
     if (changes.empty()) {
+        skippedLines.clear();
         builderPanel->setReport(whyNoChanges, std::vector<ReportLine>());
+        builderPanel->enableButtons(false, false);
         enableDock(ui->builderMessagesDock, !whyNoChanges.isEmpty());
         return;
     }
-    const QString topLine = changer->isChecking() ? tr("Checking...") : verdictOf(changer->outcome());
-    builderPanel->setReport(topLine, reportOf(*model, changes, changer->outcome()));
+    // An image can be asked for before the changes are checked, and is saved after that
+    const BuildOutcome & outcome = changer->outcome();
+    const bool isChecked = !changer->isChecking();
+    const QString topLine = isChecked ? verdictOf(outcome) : tr("Checking...");
+    builderPanel->setReport(topLine, reportOf(*model, changes, outcome));
+    builderPanel->enableButtons(!isChecked || canBeSaved(outcome), isChecked);
     enableDock(ui->builderMessagesDock, true);
 }
 
@@ -274,6 +292,8 @@ bool UEFITool::chooseData(ImageChange & change)
     return true;
 }
 
+static const double logWindowShare = 0.8; // Of the size of the window
+
 // The lines of a message. More of them wouldn't fit on a screen
 static const size_t maxMessageLines = 20;
 
@@ -347,16 +367,16 @@ static bool isEarlier(const ListRemark & first, const ListRemark & second)
     return first.line < second.line;
 }
 
-// A heading and the lines of a list it is about, in their order
-static QString remarksText(const QString & heading, const TreeModel & model, std::vector<ListRemark> remarks)
+// The lines of a list that something is said about, in their order
+static std::vector<UString> remarksToText(const TreeModel & model, std::vector<ListRemark> remarks)
 {
     std::stable_sort(remarks.begin(), remarks.end(), isEarlier);
-    std::vector<UString> lines(1, heading);
+    std::vector<UString> lines;
     for (size_t i = 0; i < remarks.size(); i++) {
         const std::vector<UString> remark = remarkToText(model, remarks[i], true);
         lines.insert(lines.end(), remark.begin(), remark.end());
     }
-    return asMessage(lines);
+    return lines;
 }
 
 // Adds the changes of a list to those there are: all of them, or none if anything is wrong in it
@@ -392,7 +412,7 @@ void UEFITool::loadChanges()
         problems = resolved.problems;
     }
     if (!problems.empty()) {
-        showMessage(QMessageBox::Critical, title, remarksText(wrong, *model, problems));
+        showMessage(QMessageBox::Critical, title, wrong + "\n" + asMessage(remarksToText(*model, problems)));
         return;
     }
 
@@ -406,9 +426,34 @@ void UEFITool::loadChanges()
         changer->setSaved(); // The file has all changes there are
     notes.insert(notes.end(), resolved.notes.begin(), resolved.notes.end());
     if (!notes.empty()) {
+        const std::vector<UString> skipped = remarksToText(*model, notes);
+        skippedLines.insert(skippedLines.end(), skipped.begin(), skipped.end());
         const QString nothing = tr("These lines of %1 did nothing:").arg(QFileInfo(path).fileName());
-        showMessage(QMessageBox::Information, tr("The list is loaded"), remarksText(nothing, *model, notes));
+        showMessage(QMessageBox::Information, tr("The list is loaded"), nothing + "\n" + asMessage(skipped));
     }
+}
+
+static std::vector<ImageChange> withoutNumbers(const std::vector<NumberedChange> & changes)
+{
+    std::vector<ImageChange> all;
+    for (size_t i = 0; i < changes.size(); i++)
+        all.push_back(changes[i].change);
+    return all;
+}
+
+static QString cantBeWritten(const QString & path)
+{
+    return UEFITool::tr("%1 can't be written").arg(QDir::toNativeSeparators(path));
+}
+
+// Why a file can't be saved under a name, or nothing. The image and the files of the changes stay as they are
+std::string UEFITool::problemWithOutput(const QString & path) const
+{
+    const std::vector<NumberedChange> changes = changer->list();
+    std::vector<std::string> used;
+    for (size_t i = 0; i < changes.size(); i++)
+        used.push_back(uToUtf8(changes[i].change.source));
+    return outputProblem(uToUtf8(path), uToUtf8(currentPath), used);
 }
 
 void UEFITool::saveChanges()
@@ -417,22 +462,130 @@ void UEFITool::saveChanges()
                                                       currentPath + ".changes.txt", filterOfLists());
     if (path.trimmed().isEmpty())
         return;
-    std::vector<ImageChange> changes;
-    std::vector<std::string> used;
-    for (const NumberedChange & numbered : changer->list()) {
-        changes.push_back(numbered.change);
-        used.push_back(uToUtf8(numbered.change.source));
-    }
-    const std::string listName = uToUtf8(path);
-    QString problem = uFromUtf8(outputProblem(listName, uToUtf8(currentPath), used));
-    if (problem.isEmpty() && !writeFiles(listToFiles(changer->image(), changes, listName)))
-        problem = tr("%1 can't be written").arg(QDir::toNativeSeparators(path));
+    const std::vector<ImageChange> changes = withoutNumbers(changer->list());
+    QString problem = uFromUtf8(problemWithOutput(path));
+    if (problem.isEmpty() && !writeFiles(listToFiles(changer->image(), changes, uToUtf8(path))))
+        problem = cantBeWritten(path);
     if (!problem.isEmpty()) {
         showMessage(QMessageBox::Critical, tr("The list can't be saved"), problem);
         return;
     }
     changer->setSaved();
     ui->statusBar->showMessage(tr("Saved: %1").arg(QFileInfo(path).fileName()));
+}
+
+// Only an image that was looked at is saved. False if the user doesn't want to wait for that
+bool UEFITool::waitForCheck()
+{
+    if (!changer->isChecking())
+        return true;
+    QMessageBox box(QMessageBox::NoIcon, tr("Save image"), tr("Checking the changes..."), QMessageBox::Cancel,
+                    this);
+    connect(changer, &ImageChanger::checked, &box, &QDialog::accept);
+    box.exec();
+    return !changer->isChecking();
+}
+
+// Asks about each risk that only the user can take. A single no is enough
+bool UEFITool::askQuestions(const BuildOutcome & outcome)
+{
+    for (size_t i = 0; i < outcome.questions.size(); i++) {
+        const BuildQuestion & question = outcome.questions[i];
+        std::vector<UString> lines(1, question.text);
+        for (size_t k = 0; k < question.items.size(); k++)
+            lines.push_back(UString("  ") + inOneLine(question.items[k].text));
+        const QString text = asMessage(lines) + "\n" + tr("Save the image anyway?");
+        QMessageBox box(QMessageBox::Warning, tr("Save image"), text, QMessageBox::Yes | QMessageBox::No, this);
+        box.setTextFormat(Qt::PlainText);
+        box.setDefaultButton(QMessageBox::No);
+        if (box.exec() != QMessageBox::Yes)
+            return false;
+    }
+    return true;
+}
+
+// The file gets the bytes that were looked at, and nothing is built again for it. Returns false if there is none
+bool UEFITool::saveImage(QString & path)
+{
+    if (!waitForCheck())
+        return false;
+    const BuildOutcome outcome = changer->outcome();
+    if (!canBeSaved(outcome)) {
+        ui->builderMessagesDock->raise(); // It says why
+        return false;
+    }
+    if (!askQuestions(outcome))
+        return false;
+
+    const QFileInfo opened(currentPath);
+    path = opened.absolutePath() + "/" + opened.completeBaseName() + "-changed";
+    if (!opened.suffix().isEmpty())
+        path += "." + opened.suffix();
+    bool isSaved = false;
+    while (!isSaved) {
+        path = QFileDialog::getSaveFileName(
+            this, tr("Save BIOS image file"), path,
+            tr("BIOS image files (*.rom *.bin *.cap *.scap *.bio *.fd *.wph *.dec);;All files (*)"));
+        if (path.trimmed().isEmpty())
+            return false;
+        QString problem = uFromUtf8(problemWithOutput(path));
+        isSaved = problem.isEmpty() && writeFile(uToUtf8(path), outcome.image);
+        if (problem.isEmpty())
+            problem = cantBeWritten(path);
+        if (!isSaved)
+            showMessage(QMessageBox::Critical, tr("The image can't be saved"), problem);
+    }
+    changer->setSaved();
+    ui->statusBar->showMessage(tr("Saved: %1").arg(QFileInfo(path).fileName()));
+    return true;
+}
+
+void UEFITool::saveImageFile()
+{
+    QString path;
+    if (!saveImage(path))
+        return;
+    const QMessageBox::StandardButton answer =
+        QMessageBox::question(this, tr("Save image"), tr("Image saved. Open the modified image?"),
+                              QMessageBox::Yes | QMessageBox::No, QMessageBox::Yes);
+    if (answer == QMessageBox::Yes)
+        openImageFile(path);
+}
+
+void UEFITool::showLog()
+{
+    const std::string program = "UEFITool " PROGRAM_VERSION;
+    const QString text = uFromUtf8(logFileText(program, changer->image(), withoutNumbers(changer->list()),
+                                               changer->outcome(), std::vector<UINT8>(), skippedLines));
+    QDialog dialog(this);
+    dialog.setWindowTitle(tr("Builder log"));
+    QPlainTextEdit* const view = new QPlainTextEdit(text);
+    view->setReadOnly(true);
+    view->setLineWrapMode(QPlainTextEdit::NoWrap);
+    QDialogButtonBox* const buttons = new QDialogButtonBox(QDialogButtonBox::Close);
+    const QPushButton* const copy = buttons->addButton(tr("Copy"), QDialogButtonBox::ActionRole);
+    const QPushButton* const save = buttons->addButton(tr("Save..."), QDialogButtonBox::ActionRole);
+    QVBoxLayout* const rows = new QVBoxLayout(&dialog);
+    rows->addWidget(view);
+    rows->addWidget(buttons);
+    connect(copy, &QPushButton::clicked, this, [this, text]() { clipboard->setText(text); });
+    connect(save, &QPushButton::clicked, this, [this, text]() { saveLog(text); });
+    connect(buttons, &QDialogButtonBox::rejected, &dialog, &QDialog::reject);
+    dialog.resize(size() * logWindowShare);
+    dialog.exec();
+}
+
+void UEFITool::saveLog(const QString & text)
+{
+    const QString path = QFileDialog::getSaveFileName(this, tr("Save builder log"), currentPath + ".log.txt",
+                                                      tr("Text files (*.txt);;All files (*)"));
+    if (path.trimmed().isEmpty())
+        return;
+    QString problem = uFromUtf8(problemWithOutput(path));
+    if (problem.isEmpty() && !writeFile(uToUtf8(path), text.toUtf8()))
+        problem = cantBeWritten(path);
+    if (!problem.isEmpty())
+        showMessage(QMessageBox::Critical, tr("The log can't be saved"), problem);
 }
 
 // Asks before changes are lost that no file has
@@ -443,10 +596,12 @@ bool UEFITool::mayLoseChanges()
     const QString text = tr("The changes to %1 aren't saved.").arg(QFileInfo(currentPath).fileName());
     QMessageBox box(QMessageBox::Warning, tr("Unsaved changes"), text, QMessageBox::Cancel, this);
     box.setTextFormat(Qt::PlainText);
+    const QAbstractButton* const save = box.addButton(tr("Save image..."), QMessageBox::AcceptRole);
     const QAbstractButton* const discard = box.addButton(tr("Discard changes"), QMessageBox::DestructiveRole);
     box.setDefaultButton(QMessageBox::Cancel);
     box.exec();
-    return box.clickedButton() == discard;
+    QString path;
+    return box.clickedButton() == discard || (box.clickedButton() == save && saveImage(path));
 }
 
 // The names of items and what is known about keys come from the databases, so with others a new image would differ

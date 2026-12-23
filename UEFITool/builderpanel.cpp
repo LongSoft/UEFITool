@@ -23,14 +23,27 @@
 enum PanelColumns { WordColumn, TextColumn };
 static const int indentOfCopies = 2; // Characters for each level
 
-BuilderPanel::BuilderPanel(QWidget* parent) : QWidget(parent), verdict(new QLabel), view(new QTreeWidget)
+BuilderPanel::BuilderPanel(QWidget* parent)
+    : QWidget(parent),
+      verdict(new QLabel),
+      saveButton(new QPushButton(tr("Save image..."))),
+      logButton(new QPushButton(tr("Log"))),
+      view(new QTreeWidget)
 {
+    QHBoxLayout* const top = new QHBoxLayout;
+    top->addWidget(verdict, 1);
+    top->addWidget(saveButton);
+    top->addWidget(logButton);
     QVBoxLayout* const rows = new QVBoxLayout(this);
     rows->setContentsMargins(0, 0, 0, 0);
-    rows->addWidget(verdict);
+    rows->addLayout(top);
     rows->addWidget(view);
 
+    connect(saveButton, &QPushButton::clicked, this, &BuilderPanel::saveAsked);
+    connect(logButton, &QPushButton::clicked, this, &BuilderPanel::logAsked);
+    enableButtons(false, false);
     verdict->setWordWrap(true);
+    verdict->setTextFormat(Qt::PlainText); // It can hold names from the image
     view->setHeaderHidden(true);
     view->setColumnCount(TextColumn + 1);
     // Texts are as long as names in images are, so the view scrolls to their ends instead of cutting them
@@ -99,6 +112,12 @@ void BuilderPanel::setReport(const QString & topLine, const std::vector<ReportLi
             view->setCurrentItem(line);
     }
     view->expandAll();
+}
+
+void BuilderPanel::enableButtons(const bool canSave, const bool hasLog)
+{
+    saveButton->setEnabled(canSave);
+    logButton->setEnabled(hasLog);
 }
 
 // The report can come anew while the menu is open, so nothing is asked from its lines after that

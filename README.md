@@ -19,16 +19,24 @@ UEFITool is a cross-platform open source application written in C++/Qt, that par
 Project development started in the middle of 2013 because of the lack of cross-platform open source utilities for tinkering with UEFI images.  
 
 In the beginning of 2015 the major refactoring round was started to make the program compatible with newer UEFI features including FFSv3 volumes and fixed image elements. 
-The result is in versions A1 to A78, and in 0.40.0 and newer, with the following features still missing:
-* Editor part of the GUI. Images can be changed from the command line with UEFIBuilder, which takes the place of UEFIPatch and UEFIReplace of versions up to 0.28.
-
-The missing part is in development.
+The result is in versions A1 to A78, and in 0.40.0 and newer. Images can be changed in the GUI, and from the command line with UEFIBuilder, which takes the place of UEFIPatch and UEFIReplace of versions up to 0.28.
 
 ## Derived projects
 
 There are some other projects that use UEFITool's engine:
 * UEFIExtract, which uses ffsParser to parse supplied firmware image into a tree structure and dumps the parsed structure recursively on the FS. Jethro Beekman's [tree](https://github.com/jethrogb/uefireverse) utility can be used to work with the extracted tree.
 * UEFIFind, which uses ffsParser to find image elements containing a specified pattern. It was developed for [UBU](https://winraid.level1techs.com/t/tool-guide-news-uefi-bios-updater-ubu/30357) project.
+
+## Changing images in the GUI
+
+The right-click menu of an item inserts, replaces and removes files and sections, and replaces regions, volumes, padding and microcode updates. Sizes and checksums are corrected, packed data is packed again, and files move where they have to. `Keep in place` holds an item where it is, whatever moves around it.
+
+* The tree goes on showing the opened image, with the changes in its `Action` column. Nothing is written until the image is saved, and `Ctrl+Z` takes the last change back.
+* The `Builder` tab says whether the image can be saved, what is in the way, and what the changes lead to. Its log tells what was done and why.
+* Before the image is saved, it asks about what only the user can decide, such as a hash that the firmware may check and that won't be right any more.
+* A new image never takes the place of the opened one.
+* If an item is in the image several times, a question offers to change all of its copies.
+* The `File` menu saves the changes as a list, which can be loaded for another image, and which UEFIBuilder takes too.
 
 ## Changing images from the command line
 
@@ -78,9 +86,8 @@ You can either use [pre-built binaries](https://github.com/LongSoft/UEFITool/rel
 
 ## Known issues
 
-* Image editing in the GUI is currently only possible using an outdated and unsupported UEFITool [0.28](https://github.com/LongSoft/UEFITool/releases/tag/0.28.0). This is the top priority [issue #67](https://github.com/LongSoft/UEFITool/issues/67), which is being worked on, albeit slowly (due to the amount of coding and testing required to implement it correctly). Until then, `UEFIBuilder` changes images from the command line.
 * Some vendor-specific firmware update files can be opened incorrectly or can't be opened at all. This includes encrypted HP update files, Dell HDR and EXE files, some InsydeFlash FD files and so on. Enabling support for such files will require massive amount of reverse-engineering which is almost pointless because the updated image can be obtained from BIOS chip where it's already decrypted and unpacked.
-* Intel Firmware Interface Table (FIT) editing is not supported right now, so `UEFIBuilder` replaces a microcode update only by one of the same size. FIT contains pointers to various image components that must be loaded before executing the first CPU instruction from the BIOS chip. Those components include CPU microcode updates, binaries and settings used by BIOS Guard and Boot Guard technologies and some other stuff. More information on FIT can be obtained [here](https://edc.intel.com/content/www/us/en/design/products-and-solutions/software-and-services/firmware-and-bios/firmware-interface-table/firmware-interface-table/).
+* Intel Firmware Interface Table (FIT) editing is not supported right now, so a microcode update can only be replaced by one of the same size. FIT contains pointers to various image components that must be loaded before executing the first CPU instruction from the BIOS chip. Those components include CPU microcode updates, binaries and settings used by BIOS Guard and Boot Guard technologies and some other stuff. More information on FIT can be obtained [here](https://edc.intel.com/content/www/us/en/design/products-and-solutions/software-and-services/firmware-and-bios/firmware-interface-table/firmware-interface-table/).
 * Windows builds of `UEFIExtract` and `UEFIFind` might encounter an issue with folder paths being longer than 260 bytes (`MAX_PATH`) on some input files (see [issue #363](https://github.com/LongSoft/UEFITool/issues/363)). This is a [known Windows limitation](https://learn.microsoft.com/en-us/windows/win32/fileio/maximum-file-path-limitation?tabs=registry), that can be fixed by enabling long paths support via Windows Registry and adding a manifest to the executable file that requires such support. `UEFIExtract` has the required manifest additions since version `A67`, and the required registry file is provided by Microsoft on the page linked above, but this workaround is only available starting with Windows 10 version 1607.   
 
 ## GUID Database

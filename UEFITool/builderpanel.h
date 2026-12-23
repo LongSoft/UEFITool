@@ -16,6 +16,7 @@ What changes to the image lead to, for the Builder tab.
 #define BUILDERPANEL_H
 
 #include <QLabel>
+#include <QPushButton>
 #include <QTreeWidget>
 #include <QWidget>
 
@@ -31,8 +32,11 @@ public:
     explicit BuilderPanel(QWidget* parent = NULL);
     // The items of the lines have to stay until the next report
     void setReport(const QString & topLine, const std::vector<ReportLine> & reportLines);
+    void enableButtons(const bool canSave, const bool hasLog);
 
 signals:
+    void saveAsked();
+    void logAsked();
     void itemAsked(const QModelIndex & index); // Of the engine's tree
     void takeBackAsked(const UINT32 change);
 
@@ -42,6 +46,8 @@ private slots:
 
 private:
     QLabel* verdict;
+    QPushButton* saveButton;
+    QPushButton* logButton;
     QTreeWidget* view;
     std::vector<ReportLine> lines; // Every line of the view knows its place in them
 

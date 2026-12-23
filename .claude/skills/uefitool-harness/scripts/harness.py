@@ -1926,7 +1926,8 @@ def cmd_gui_check(a):
         sys.exit('no such scenario: %s. There are: %s' % (', '.join(unknown), ', '.join(guicheck.SCENARIOS)))
     require_current([], a.as_built, ['root'])
     bad = 0
-    for name, found in guicheck.check(build_probe(), names, os.path.abspath(a.out), a.jobs, a.timeout):
+    builder = os.path.join(BUILDS, 'root', 'UEFIBuilder', 'uefibuilder')
+    for name, found in guicheck.check(build_probe(), builder, names, os.path.abspath(a.out), a.jobs, a.timeout):
         print('%s: %s' % (name, 'ok' if not found else '%d findings' % len(found)))
         print(''.join('  %s\n' % line for line in found), end='')
         bad += bool(found)

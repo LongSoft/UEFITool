@@ -135,7 +135,6 @@ UEFITool::UEFITool(QWidget* parent)
     // Connect signals to slots
     connect(ui->actionOpenImageFile, SIGNAL(triggered()), this, SLOT(openImageFile()));
     connect(ui->actionOpenImageFileInNewWindow, SIGNAL(triggered()), this, SLOT(openImageFileInNewWindow()));
-    connect(ui->actionSaveImageFile, SIGNAL(triggered()), this, SLOT(saveImageFile()));
     connect(ui->actionSearch, SIGNAL(triggered()), this, SLOT(search()));
     connect(ui->actionHexView, SIGNAL(triggered()), this, SLOT(hexView()));
     connect(ui->actionBodyHexView, SIGNAL(triggered()), this, SLOT(bodyHexView()));
@@ -963,12 +962,16 @@ void UEFITool::aboutQt()
     QMessageBox::aboutQt(this, tr("About Qt"));
 }
 
+// The program ends with its window, which asks about changes that aren't saved
 void UEFITool::exit()
 {
-    QCoreApplication::exit(0);
+    close();
 }
 
-void UEFITool::saveImageFile() { }
+void UEFITool::closeEvent(QCloseEvent* event)
+{
+    event->setAccepted(mayLoseChanges());
+}
 
 void UEFITool::onDockStateChange()
 {
@@ -1154,8 +1157,9 @@ void UEFITool::openRecentImageFile()
 
 void UEFITool::openImageFile(QString path)
 {
-    // The window takes no input while it parses, but a drop could still start another parse
-    if (parsing || path.trimmed().isEmpty())
+    // The window takes no input while it parses, or behind a dialog, but the system could still hand it a file.
+    // That would take the image away under what goes on
+    if (parsing || QApplication::activeModalWidget() || path.trimmed().isEmpty())
         return;
 
     QFileInfo fileInfo = QFileInfo(path);
@@ -1176,7 +1180,8 @@ void UEFITool::openImageFile(QString path)
 
     QByteArray buffer = inputFile.readAll();
     inputFile.close();
-    parseImage(buffer, path);
+    if (mayLoseChanges())
+        parseImage(buffer, path);
 }
 
 // The bytes and path of the image parsed last are kept, also when its parse fails, so a brute-force search runs
@@ -1332,7 +1337,7 @@ void UEFITool::clearMessages()
 // is parsed without it
 void UEFITool::bruteForceSearch()
 {
-    if (parsing || parsedImagePath.isEmpty())
+    if (parsing || parsedImagePath.isEmpty() || !mayLoseChanges())
         return;
     const QByteArray buffer = parsedImage;
     const QString path = parsedImagePath;

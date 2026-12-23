@@ -10,10 +10,14 @@
 //   file FILE                   chooses a file in the dialog in front
 //   answer BUTTON               presses a button of the dialog in front. "answer close" closes it
 //   settle                      waits until the changes are checked
-//   tell WHAT                   prints the tree, tab, info, dialog, docks, action NAME or clipboard
+//   tell WHAT                   prints the tree, tab, info, dialog, docks, window, action NAME or clipboard
 //   compare FILE FILE           prints whether two files have the same bytes
 //   write FILE TEXT             gives a file another content
 //   lock FILE                   makes a file that nobody can read
+//   link FILE NEW               gives a file another name
+//   builder ARGUMENTS           runs UEFIBuilder, and prints how it ended if that isn't well
+//   press BUTTON                presses a button of the Builder tab
+//   raise DOCK                  brings a tab to the front, by its object name
 //   picture NAME                saves a picture of the window, or of the dialog in front
 //   dark                        gives the window the colors of a dark desktop
 //
@@ -33,7 +37,7 @@ static const QRgb DARK = 0x2D2D2D; // Qt derives the other colors from it
 class Steps {
 public:
     Steps(UEFITool & toolWindow, const QString & outFolder, const QStringList & stepLines)
-        : window(toolWindow), folder(outFolder), lines(stepLines), next(0), depth(0)
+        : window(toolWindow), folder(outFolder), lines(stepLines), next(0), depth(0), isWaiting(false)
     { }
     void start() { goOn(); }
 
@@ -43,6 +47,7 @@ private:
     const QStringList lines;
     int next;
     int depth; // How many steps are not back yet. One that opened a dialog comes back when it is closed
+    bool isWaiting;
 
     void goOn() { QTimer::singleShot(STEP_MS, &window, [this]() { tick(); }); }
 
@@ -50,7 +55,7 @@ private:
     // dialog in front a step that isn't back is still at work, such as on parsing an image
     void tick()
     {
-        if (depth > 0 && !QApplication::activeModalWidget()) {
+        if (isWaiting || (depth > 0 && !QApplication::activeModalWidget())) {
             goOn();
             return;
         }
@@ -69,12 +74,20 @@ private:
             say("failed: " + problem);
     }
 
+    // Lets the window go on, but not the steps
+    void pause()
+    {
+        isWaiting = true;
+        wait(2 * STEP_MS);
+        isWaiting = false;
+    }
+
     // A dialog that is still open keeps the steps below it from coming back, so the program can't end by itself
     void finish()
     {
         QWidget* dialog = QApplication::activeModalWidget();
         if (!dialog) {
-            QApplication::quit();
+            QCoreApplication::exit(0); // Quitting would close the window, which can ask about its changes
             return;
         }
         say("left open: " + dialog->windowTitle());
@@ -159,6 +172,14 @@ private:
             say("compare: " + comparison(rest.section(' ', 0, 0), rest.section(' ', 1)));
         else if (step == "lock")
             QFile::setPermissions(rest, QFile::Permissions());
+        else if (step == "link")
+            QFile::link(QFileInfo(rest.section(' ', 0, 0)).absoluteFilePath(), rest.section(' ', 1));
+        else if (step == "builder")
+            return runBuilder(rest);
+        else if (step == "press")
+            return press(tab(), rest);
+        else if (step == "raise")
+            return raise(rest);
         else if (step == "dark")
             QApplication::setPalette(QPalette(QColor(DARK), QColor(DARK)));
         else if (step == "write")
@@ -174,6 +195,8 @@ private:
     {
         QMimeData data;
         data.setUrls(QList<QUrl>() << QUrl::fromLocalFile(QFileInfo(file).absoluteFilePath()));
+        QDragEnterEvent drag(QPoint(1, 1), Qt::CopyAction, &data, Qt::LeftButton, Qt::NoModifier);
+        QApplication::sendEvent(&window, &drag);
         QDropEvent event(QPointF(1, 1), Qt::CopyAction, &data, Qt::LeftButton, Qt::NoModifier);
         QApplication::sendEvent(&window, &event);
     }
@@ -276,7 +299,7 @@ private:
         const QPoint place = placeOf(view, view->currentIndex());
         QContextMenuEvent event(QContextMenuEvent::Mouse, place, view->viewport()->mapToGlobal(place));
         QApplication::sendEvent(view->viewport(), &event);
-        wait(2 * STEP_MS);
+        pause();
         return problem;
     }
 
@@ -300,13 +323,41 @@ private:
             dialog->close();
             return QString();
         }
-        for (QAbstractButton* button : dialog->findChildren<QAbstractButton*>()) {
+        return press(dialog, text);
+    }
+
+    static QString press(const QWidget* widget, const QString & text)
+    {
+        const QList<QAbstractButton*> buttons = widget ? widget->findChildren<QAbstractButton*>() : QList<QAbstractButton*>();
+        for (QAbstractButton* button : buttons) {
             if (button->isVisible() && button->isEnabled() && withoutKey(button->text()) == text) {
                 button->click();
                 return QString();
             }
         }
-        return "the dialog has no such button";
+        return "there is no such button, or it is gray";
+    }
+
+    QString raise(const QString & name)
+    {
+        QDockWidget* dock = window.findChild<QDockWidget*>(name);
+        if (!dock)
+            return "there is no such tab";
+        dock->raise();
+        pause();
+        return QString();
+    }
+
+    static QString runBuilder(const QString & arguments)
+    {
+        QProcess process;
+        process.start(QString::fromLocal8Bit(qgetenv("UEFIBUILDER")), arguments.split(' '));
+        if (!process.waitForFinished(CHECK_LIMIT_MS))
+            return "UEFIBuilder doesn't run";
+        if (process.exitCode() == 0)
+            return QString();
+        return QString("UEFIBuilder ended with %1: ").arg(process.exitCode())
+            + QString::fromUtf8(process.readAllStandardError()).trimmed();
     }
 
     QString topLine() const
@@ -319,9 +370,9 @@ private:
     {
         QElapsedTimer timer;
         timer.start();
-        wait(STEP_MS);
+        pause();
         while (topLine() == CHECKING && timer.elapsed() < CHECK_LIMIT_MS)
-            wait(STEP_MS);
+            pause();
         return topLine() == CHECKING ? "the changes are still being checked" : "";
     }
 
@@ -337,6 +388,8 @@ private:
             say("dialog: " + dialogText());
         else if (what == "docks")
             say("docks: gray " + grayDocks(window) + ", " + tabs(window));
+        else if (what == "window")
+            say(QString("window: ") + (window.isVisible() ? "open" : "closed"));
         else if (what == "action")
             return tellAction(rest);
         else if (what == "clipboard")
