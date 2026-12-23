@@ -72,5 +72,5 @@ Nothing.
 
 ## For the image builder
 
-An update that replaces another one or is added has to start at a multiple of the alignment. The table stays at the end
-of the file.
+- An update that moves starts at a multiple of the alignment again, if all updates of the file did before.
+- The table stays at the end of the file, also when the file grows.

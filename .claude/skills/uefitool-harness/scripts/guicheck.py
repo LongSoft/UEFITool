@@ -148,6 +148,15 @@ def files_of_packed(size=6 << 20):
     return files
 
 
+def files_of_microcode():
+    """An image with three microcode updates that a FIT leads to and room behind them, and other updates"""
+    first, second = make_crafted.MICROCODE_CPUS[:2]
+    return {'image.bin': make_crafted.volume_with_updates(make_crafted.updates() + b'\xff' * 0x800,
+                                                          [0, 0x400, 0x800]),
+            'larger.bin': make_crafted.plain_update(first, 0x800),
+            'huge.bin': make_crafted.plain_update(second, 0x4000)}
+
+
 def files_of_types():
     """An image with items of most types that a user can change"""
     block = 0x1000
@@ -756,6 +765,54 @@ SCENARIOS = {
         select 0.0.0
         tell tree
           > tree: current 0.0.0 | CCCCCCCC-0000-0000-0000-000000000000 | File
+        '''),
+    'replace a microcode update by a larger one': (files_of_microcode, '''
+        open image.bin
+        select 0.0.1.0
+        do actionReplace
+        file larger.bin
+        settle
+        tell tab
+          > tab: behind | Can be saved after 1 question | [Save image...] [Log]
+          > tab: Changes
+          > tab: - Replace | Intel microcode with larger.bin (0.0.1.0 at 1000h)
+          > tab: What this leads to
+          > tab: - Asks on saving | Something changes that the machine needs to start or to recover from *
+          > tab: - - | Volume with the reset vector on the recovery path changed at 1011h
+          > tab: - - | FIT on the recovery path changed at *
+          > tab: - Note | 2 microcode updates moved, the first one from 418h to 818h
+        press Log
+        answer Copy
+        tell clipboard
+          > clipboard: * Moved from 418h to 818h, *Moved from 818h to C18h, * Address: 00000000FFFF1800h, was *
+        answer close
+        do actionSaveChanges
+        file list.txt
+        do actionSaveImageFile
+        tell dialog
+          > dialog: message | Something changes that the machine needs * / Save the image anyway? | No*, Yes
+        answer Yes
+        file new.bin
+        tell dialog
+          > dialog: message | Image saved. Open the modified image? | No, Yes*
+        answer Yes
+        select 0.0.1.1
+        tell info
+          > info: Base: 1800h
+        builder image.bin list.txt -o built.bin --allow recovery
+        compare new.bin built.bin
+          > compare: same
+        do actionReplace
+        file huge.bin
+        settle
+        tell tab
+          > tab: in front | Can't be saved: * lacks 2800h bytes | [Save image...] gray [Log]
+          > tab: What is in the way
+          > tab: - Refused | * lacks 2800h bytes
+          > tab: - - In the way | *
+          > tab: - - Way out | Use a smaller update
+          > tab: Changes
+          > tab: - Replace | Intel microcode with huge.bin (0.0.1.1 at 1800h)
         '''),
     'save before the check has ended': (files_of_packed, '''
         open image.bin

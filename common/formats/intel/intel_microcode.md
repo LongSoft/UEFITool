@@ -95,4 +95,9 @@ What the data hold.
 
 ## For the image builder
 
-An update is never changed, only replaced as a whole. The entries of the FIT have to lead to the new places then.
+- An update is never changed, only replaced as a whole.
+- If the new one has another size, the updates behind it move, and the entries of every [FIT](intel_fit.md) follow
+  them. An update moves only if an entry of a FIT leads to it, as nothing else tells how firmware finds it.
+- An update moves by a multiple of the largest power of two that the addresses of all updates next to it share, so
+  that slots of the same size stay slots. AMI's [table](../ami/ami_microcode_table.md) can ask for more.
+- The room comes from the empty bytes behind the updates, and then from the pad files behind the file they are in.

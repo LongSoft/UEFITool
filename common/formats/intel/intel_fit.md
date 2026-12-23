@@ -147,6 +147,9 @@ The messages about what the entries lead to are in the documents of those format
 
 ## For the image builder
 
-- The FIT pointer and the address of each entry are references, which have to follow the parts they lead to.
+- The FIT pointer and the address of each entry are references, which have to follow the parts they lead to. The
+  builder does that for microcode updates, in every FIT. Everything else that an entry leads to stays in its place.
+- An entry can lead to an empty place, where an update can be added later. No update moves over it, and the address
+  stays.
 - The CPU reads the FIT before it runs any code, so the FIT and the startup ACM are on the recovery path.
 - The checksum has to be calculated again after any change, unless bit 7 of the type says that it doesn't count.

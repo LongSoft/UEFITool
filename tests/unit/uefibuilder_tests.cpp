@@ -183,6 +183,46 @@ TEST_CASE("The new image is what the engine makes, and its log says how")
     CHECK_FALSE(holds(log, FOLDER));
 }
 
+TEST_CASE("A larger microcode update moves the others, and the log has the new addresses of the FIT")
+{
+    BuilderFolder folder;
+    const std::string updates[] = { microcodeFor(0x906EA, 0x400), microcodeFor(0x906EB, 0x400) };
+    const std::string image =
+        folder.file("image.bin", microcodeImage({ updates[0], updates[1] }, 0x400, false, { 0, 0x400 }));
+    const std::string larger = microcodeFor(0x906EA, 0x800);
+    const std::string file = folder.file("larger.bin", larger);
+    Words words = { image, "replace", "microcode", "906EA", file, "-o", folder.output };
+    const Run asked = runWith(words);
+    CHECK(asked.code == ExitCodes::OpenQuestions);
+    CHECK(holds(asked.out, "Question recovery: "));
+    CHECK(holds(asked.out, "Note: 1 microcode update moved from 418h to 818h"));
+    CHECK_FALSE(isThere(folder.output));
+
+    words.push_back("--allow");
+    words.push_back("recovery");
+    REQUIRE(runWith(words).code == ExitCodes::Done);
+    CHECK(contentOf(folder.output).substr(MICROCODE_FILE_BODY, 0xC00) == larger + updates[1]);
+    const std::string log = contentOf(folder.output + ".log");
+    CAPTURE(log);
+    CHECK(holds(log, " Moved from 418h to 818h"));
+    CHECK(holds(log, " Address: 00000000FFFF1800h, was 00000000FFFF1400h"));
+}
+
+TEST_CASE("A microcode update that no place is left for is refused with the bytes it lacks")
+{
+    BuilderFolder folder;
+    const std::string updates[] = { microcodeFor(0x906EA, 0x400), microcodeFor(0x906EB, 0x400) };
+    const std::string image =
+        folder.file("image.bin", microcodeImage({ updates[0], updates[1] }, 0x400, false, { 0, 0x400 }));
+    const std::string file = folder.file("larger.bin", microcodeFor(0x906EA, 0x2000));
+    const Words words = { image, "replace", "microcode", "906EA", file, "-o", folder.output };
+    const Run run = runWith(words);
+    CHECK(run.code == ExitCodes::Refused);
+    CHECK(holds(run.out, " lacks 1000h bytes"));
+    CHECK(holds(run.out, "Way out: Use a smaller update"));
+    CHECK_FALSE(isThere(folder.output));
+}
+
 TEST_CASE("The log names the lines of a list that did nothing, in front of the changes")
 {
     BuilderFolder folder;
