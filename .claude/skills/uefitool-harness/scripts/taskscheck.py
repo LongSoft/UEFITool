@@ -30,6 +30,8 @@ DRIVER_GROWTH, PATCH_SIZE = 0x200, 0x10
 MIN_SECTION, MAX_SECTION = 0x10, 0x100000  # Of a section that grows
 SMALL_PART = 4  # The new driver is a copy of one of the smallest quarter
 FAULT = 'fault of the program'
+# On so many images each task works at least once, unless the builder refuses it for no good reason
+ENOUGH_RUNS = 30
 GUID = re.compile(r'^[0-9A-F]{8}(-[0-9A-F]{4}){3}-[0-9A-F]{12}$')
 
 
@@ -335,4 +337,7 @@ def summary(results):
         reasons = collections.Counter(reason for r in runs for reason in r[3])
         lines += ['%6d  %s' % (count, reason) for reason, count in reasons.most_common()]
         lines += ['  %s %s: %s' % (image, task, '; '.join(wrong)) for image, wrong in findings_of]
+        if len(runs) >= ENOUGH_RUNS and refused == len(runs):
+            lines.append('  %s: is refused in every image' % task)
+            wrong_ones += 1
     return lines, wrong_ones

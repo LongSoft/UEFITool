@@ -214,6 +214,14 @@ class Runs(unittest.TestCase):
                                  'patch       1 done, 0 refused, 1 with findings',
                                  '  b.bin patch: ends with 2: x'])
 
+    def test_a_task_that_is_refused_in_every_image_is_a_finding(self):
+        refused = [('%d.bin' % n, [('patch', 3, [], ['It lacks * bytes'])]) for n in range(30)]
+        lines, count = taskscheck.summary(refused)
+        self.assertEqual(count, 1)
+        self.assertEqual(lines[-1], '  patch: is refused in every image')
+        self.assertEqual(taskscheck.summary(refused[1:])[1], 0)
+        self.assertEqual(taskscheck.summary(refused + [('b.bin', [('patch', 0, [], [])])])[1], 0)
+
 
 if __name__ == '__main__':
     unittest.main()
