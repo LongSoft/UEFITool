@@ -191,7 +191,14 @@ private:
     ImageChanger* changer;
     BuilderPanel* builderPanel;
     QString whyNoChanges;              // Shown in the Builder tab for an image that can't be changed
-    std::vector<UString> skippedLines; // Of the lists that were loaded, for the log
+    // A list that was loaded, with the numbers its changes got
+    struct LoadedList {
+        std::string path;
+        UINT32 firstChange;
+        UINT32 lastChange;
+        std::vector<UString> skipped; // What is said about the lines that did nothing, for the log
+    };
+    std::vector<LoadedList> loadedLists; // Those with changes that are still there
 
     static bool parseProgress(void* context, const UINT8 phase, const UINT64 done, const UINT64 total);
     void parseImage(const QByteArray & buffer, const QString & path);
@@ -234,7 +241,8 @@ private:
     void changeItem(const UINT8 kind);
     void loadChanges();
     void saveChanges();
-    std::string problemWithOutput(const QString & path) const;
+    void forgetLists(const std::vector<NumberedChange> & changes);
+    std::string problemWithOutput(const QString & path, const bool isList) const;
     void showRefusal();
     bool waitForCheck();
     bool askQuestions(const BuildOutcome & outcome);

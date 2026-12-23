@@ -134,11 +134,26 @@ void UEFITool::updateChangeActions()
     ui->actionSaveImageFile->setEnabled(!changer->list().empty());
 }
 
+// A list is of no interest any more when the last of its changes is gone
+void UEFITool::forgetLists(const std::vector<NumberedChange> & changes)
+{
+    std::vector<LoadedList> used;
+    for (size_t i = 0; i < loadedLists.size(); i++) {
+        const LoadedList & list = loadedLists[i];
+        bool isUsed = false;
+        for (size_t k = 0; k < changes.size() && !isUsed; k++)
+            isUsed = changes[k].number >= list.firstChange && changes[k].number <= list.lastChange;
+        if (isUsed)
+            used.push_back(list);
+    }
+    loadedLists = used;
+}
+
 void UEFITool::showReport()
 {
     const std::vector<NumberedChange> changes = changer->list();
+    forgetLists(changes);
     if (changes.empty()) {
-        skippedLines.clear();
         builderPanel->setReport(whyNoChanges, std::vector<ReportLine>());
         builderPanel->enableButtons(false, false);
         enableDock(ui->builderMessagesDock, !whyNoChanges.isEmpty());
@@ -428,16 +443,18 @@ void UEFITool::loadChanges()
         return;
     }
 
-    const bool isWholeList = changer->list().empty();
+    const size_t countBefore = changer->list().size();
     UString conflict;
     if (!changer->add(resolved.changes, conflict)) {
         showMessage(QMessageBox::Critical, title, conflict);
         return;
     }
-    if (isWholeList)
+    if (countBefore == 0)
         changer->setSaved(); // The file has all changes there are
+    const std::vector<NumberedChange> changes = changer->list();
+    const LoadedList loaded = { listName, changes[countBefore].number, changes.back().number, skipped };
+    loadedLists.push_back(loaded);
     if (!skipped.empty()) {
-        skippedLines.insert(skippedLines.end(), skipped.begin(), skipped.end());
         const QString nothing = tr("These lines of %1 did nothing:").arg(QFileInfo(path).fileName());
         showMessage(QMessageBox::Information, tr("The list is loaded"), nothing + "\n" + asMessage(skipped));
     }
@@ -456,13 +473,16 @@ static QString cantBeWritten(const QString & path)
     return UEFITool::tr("%1 can't be written").arg(QDir::toNativeSeparators(path));
 }
 
-// Why a file can't be saved under a name, or nothing. The image and the files of the changes stay as they are
-std::string UEFITool::problemWithOutput(const QString & path) const
+// Why a file can't be saved under a name, or nothing. The image and the files of the changes stay as they are. The
+// lists they were loaded from do, too, but a list can be saved again
+std::string UEFITool::problemWithOutput(const QString & path, const bool isList) const
 {
     const std::vector<NumberedChange> changes = changer->list();
     std::vector<std::string> used;
     for (size_t i = 0; i < changes.size(); i++)
         used.push_back(uToUtf8(changes[i].change.source));
+    for (size_t i = 0; i < loadedLists.size() && !isList; i++)
+        used.push_back(loadedLists[i].path);
     return outputProblem(uToUtf8(path), uToUtf8(currentPath), used);
 }
 
@@ -473,7 +493,7 @@ void UEFITool::saveChanges()
     if (path.trimmed().isEmpty())
         return;
     const std::vector<ImageChange> changes = withoutNumbers(changer->list());
-    QString problem = uFromUtf8(problemWithOutput(path));
+    QString problem = uFromUtf8(problemWithOutput(path, true));
     if (problem.isEmpty() && !writeFiles(listToFiles(changer->image(), changes, uToUtf8(path))))
         problem = cantBeWritten(path);
     if (!problem.isEmpty()) {
@@ -541,7 +561,7 @@ bool UEFITool::saveImage(QString & path)
             tr("BIOS image files (*.rom *.bin *.cap *.scap *.bio *.fd *.wph *.dec);;All files (*)"));
         if (path.trimmed().isEmpty())
             return false;
-        QString problem = uFromUtf8(problemWithOutput(path));
+        QString problem = uFromUtf8(problemWithOutput(path, false));
         isSaved = problem.isEmpty() && writeFile(uToUtf8(path), outcome.image);
         if (problem.isEmpty())
             problem = cantBeWritten(path);
@@ -567,9 +587,17 @@ void UEFITool::saveImageFile()
 
 void UEFITool::showLog()
 {
+    std::vector<UString> notApplied;
+    for (size_t i = 0; i < loadedLists.size(); i++) {
+        const std::vector<UString> & skipped = loadedLists[i].skipped;
+        if (!skipped.empty())
+            notApplied.push_back(QFileInfo(uFromUtf8(loadedLists[i].path)).fileName());
+        for (size_t k = 0; k < skipped.size(); k++)
+            notApplied.push_back(UString("  ") + skipped[k]);
+    }
     const std::string program = "UEFITool " PROGRAM_VERSION;
     const QString text = uFromUtf8(logFileText(program, changer->image(), withoutNumbers(changer->list()),
-                                               changer->outcome(), std::vector<UINT8>(), skippedLines));
+                                               changer->outcome(), std::vector<UINT8>(), notApplied));
     QDialog dialog(this);
     dialog.setWindowTitle(tr("Builder log"));
     QPlainTextEdit* const view = new QPlainTextEdit(text);
@@ -594,7 +622,7 @@ void UEFITool::saveLog(const QString & text)
                                                       tr("Text files (*.txt);;All files (*)"));
     if (path.trimmed().isEmpty())
         return;
-    QString problem = uFromUtf8(problemWithOutput(path));
+    QString problem = uFromUtf8(problemWithOutput(path, false));
     if (problem.isEmpty() && !writeFile(uToUtf8(path), text.toUtf8()))
         problem = cantBeWritten(path);
     if (!problem.isEmpty())

@@ -129,6 +129,7 @@ def files_of_lists():
     files['unknown.txt'] = 'remove %s\nremove %s\n' % (A, UNKNOWN)
     files['patches.txt'] = '%s 19 P:61616161:78787878\n%s 10 P:00:01\n' % (A, UNKNOWN)
     files['nothing.txt'] = '%s 10 P:00:01\n%s 19 P:FFFF:0000\n' % (UNKNOWN, A)
+    files['unfit.txt'] = 'keep %s\n%s 10 P:00:01\n' % (B, UNKNOWN)
     files['twice.txt'] = 'remove %s\n' % A
     files['names.csv'] = '%s,FirstFile\n' % A
     return {name: data.encode() if isinstance(data, str) else data for name, data in files.items()}
@@ -565,6 +566,46 @@ SCENARIOS = {
         answer OK
         tell tab
           > tab: gray
+        '''),
+    'where the changes came from': (files_of_lists, '''
+        open image.bin
+        do actionLoadChanges
+        file twice.txt
+        do actionLoadChanges
+        file unfit.txt
+        answer OK
+        settle
+        # The new image can't take the place of a list, but a list can be saved again
+        do actionSaveImageFile
+        file twice.txt
+        answer Yes
+        tell dialog
+          > dialog: message | *twice.txt is a file that the changes come from, which stays as it is | OK*
+        answer OK
+        answer Cancel
+        press Log
+        answer Save...
+        file unfit.txt
+        answer Yes
+        tell dialog
+          > dialog: message | *unfit.txt is a file that the changes come from, which stays as it is | OK*
+        answer OK
+        answer Copy
+        tell clipboard
+          > clipboard: * / Not applied /   unfit.txt /     Line 2: * / Changes / *
+        answer close
+        do actionTakeBackLast
+        settle
+        press Log
+        answer Copy
+        tell clipboard
+          > clipboard: UEFITool * / Image SHA-256: * / New image SHA-256: * /  / Changes / *
+        answer close
+        do actionSaveChanges
+        file twice.txt
+        answer Yes
+        tell dialog
+          > dialog: none
         '''),
     'a list of patches': (files_of_lists, '''
         open image.bin
