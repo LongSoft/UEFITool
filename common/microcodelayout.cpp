@@ -33,6 +33,7 @@ struct Piece {
     UINT32 oldPlace;
     UINT64 place;
     UINT32 size;
+    UINT32 room; // Empty bytes in front of the item that belong to it in the tree
     bool canMove;
     bool isAtEnd; // It keeps its distance to the end
 };
@@ -86,7 +87,7 @@ static bool isRoom(const TreeModel* model, ItemPlaces & places, const VolumePart
     return isEmptyByte
         && part.bytes == model->full(part.index)
         && isUniformByte(part.bytes, (UINT8)byte)
-        && places.isRoomForMicrocode(part.index);
+        && places.roomForMicrocode(part.index) == model->fullSize(part.index);
 }
 
 // The byte that room in an item is filled with, where nothing there shows it
@@ -98,6 +99,23 @@ static UINT8 emptyByteAround(const TreeModel* model, const UModelIndex & holder)
             return volumeRecord.emptyByte;
     }
     return ERASED_BYTE;
+}
+
+// The parser makes one item of data it doesn't know and the empty bytes in front of them. Returns how many bytes
+// are empty as the flash is, so that updates can move there. The data itself stays where it is, and so does
+// everything from the first byte on that something points at
+static UINT32 roomInFront(const TreeModel* model, ItemPlaces & places, const VolumePart & part)
+{
+    if (model->type(part.index) != Types::Padding
+        || model->rowCount(part.index) > 0
+        || part.bytes != model->full(part.index))
+        return 0;
+    const char emptyByte = (char)emptyByteAround(model, part.index);
+    const UINT32 limit = places.roomForMicrocode(part.index);
+    UINT32 size = 0;
+    while (size < limit && part.bytes.at((int)size) == emptyByte)
+        size++;
+    return size;
 }
 
 static UINT64 greatestCommonDivisor(UINT64 left, UINT64 right)
@@ -165,10 +183,18 @@ static std::vector<Piece> collectPieces(const TreeModel* model, ItemPlaces & pla
     for (size_t i = 0; i < parts.size(); i++) {
         const UModelIndex & index = parts[i].index;
         const UINT32 oldPlace = placeOf(model, holder, index);
-        Piece piece = { i, index, oldPlace, oldPlace, (UINT32)parts[i].bytes.size(), false, false };
+        Piece piece = { i, index, oldPlace, oldPlace, (UINT32)parts[i].bytes.size(), 0, false, false };
         if (isRoom(model, places, parts[i])) {
             rooms.push_back(piece);
             continue;
+        }
+        piece.room = roomInFront(model, places, parts[i]);
+        if (piece.room > 0) {
+            const Piece front = { i, index, oldPlace, oldPlace, piece.room, 0, false, false };
+            rooms.push_back(front);
+            piece.oldPlace += piece.room;
+            piece.place += piece.room;
+            piece.size -= piece.room;
         }
         piece.canMove = places.canMoveAlone(index);
         piece.isAtEnd = i + 1 == parts.size()
@@ -180,7 +206,7 @@ static std::vector<Piece> collectPieces(const TreeModel* model, ItemPlaces & pla
     }
     // Behind the old end of the body everything is room, whatever lay there
     const UINT32 oldSize = std::min(model->bodySize(holder), bodySize);
-    const Piece behind = { parts.size(), UModelIndex(), oldSize, oldSize, bodySize - oldSize, false, false };
+    const Piece behind = { parts.size(), UModelIndex(), oldSize, oldSize, bodySize - oldSize, 0, false, false };
     rooms.push_back(behind);
 
     const UINT64 start = (UINT64)model->base(holder) + model->headerSize(holder);
@@ -192,7 +218,7 @@ static std::vector<Piece> collectPieces(const TreeModel* model, ItemPlaces & pla
         bool isInRoom = false;
         for (size_t k = 0; k < rooms.size() && !isInRoom; k++)
             isInRoom = place >= rooms[k].place && place - rooms[k].place < rooms[k].size;
-        const Piece piece = { parts.size(), emptyPlaces[i].entry, place, place, 0, false, false };
+        const Piece piece = { parts.size(), emptyPlaces[i].entry, place, place, 0, 0, false, false };
         if (isInRoom)
             pieces.push_back(piece);
     }
@@ -235,7 +261,7 @@ static UByteArray emptyBody(const TreeModel* model, ItemPlaces & places, const U
     std::vector<char> fills(parts.size(), 0);
     std::vector<size_t> rooms;
     for (size_t i = 0; i < parts.size(); i++) {
-        if (isRoom(model, places, parts[i]))
+        if (isRoom(model, places, parts[i]) || roomInFront(model, places, parts[i]) > 0)
             rooms.push_back(i);
     }
     char fill = (char)emptyByteAround(model, holder);
@@ -271,7 +297,7 @@ MicrocodeLayout layOutMicrocode(const TreeModel* model, ItemPlaces & places, con
             continue;
         const int end = (int)layout.body.size();
         layout.body += empty.mid(end, (int)piece.place - end);
-        layout.body += parts[piece.part].bytes;
+        layout.body += parts[piece.part].bytes.mid((int)piece.room);
         const UINT32 headerSize = model->headerSize(holder);
         const MovedPart moved = { piece.part, headerSize + piece.oldPlace, headerSize + (UINT32)piece.place };
         if (moved.from != moved.to)

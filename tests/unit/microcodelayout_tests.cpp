@@ -182,6 +182,70 @@ TEST_CASE("Room is filled with the bytes it had")
               + std::string(0x600, '\xFF'));
 }
 
+TEST_CASE("The empty bytes in front of data that the parser doesn't know are room, and the data stays")
+{
+    const std::string updates[] = { microcodeFor(0x906EA, 0x400), microcodeFor(0x906EB, 0x400) };
+    const std::string data(0x200, '\xAA');
+    const std::string image =
+        microcodeImage({ updates[0], updates[1], std::string(0x800, '\xFF') + data }, 0x200, false, { 0, 0x400 });
+    const struct {
+        UINT32 size;
+        UINT32 missing;
+    } cases[] = {
+        { 0x800, 0 },
+        { 0xC00, 0 }, // No empty byte is left then
+        { 0x1000, 0x400 },
+    };
+    for (size_t i = 0; i < sizeof(cases) / sizeof(cases[0]); i++) {
+        CAPTURE(i);
+        const NewSize change = { 0, cases[i].size };
+        const LaidOut result(image, { change });
+        CHECK(result.layout.missing == cases[i].missing);
+        const UModelIndex padding = result.parts.back().index;
+        if (cases[i].missing != 0) {
+            CHECK(result.layout.blockedBy == padding);
+            continue;
+        }
+        const std::string room(0x1000 - 0x400 - cases[i].size, '\xFF');
+        const std::string behind(0x200, '\xFF');
+        CHECK(textOf(result.layout.body) == otherUpdate(change) + updates[1] + room + data + behind);
+        CHECK(result.layout.moved.size() == 1);
+    }
+}
+
+TEST_CASE("Room in front of unknown data ends at the first byte that something points at")
+{
+    const std::string update = microcodeFor(0x906EA, 0x400);
+    const struct {
+        UINT32 pointer;
+        UINT32 size;
+        UINT32 missing;
+    } cases[] = {
+        { 0xC00, 0xC00, 0 },                           // To the data
+        { 0xC00, 0x1000, 0x400 }, { 0xD00, 0xC00, 0 }, // Into them
+        { 0x800, 0x800, 0 },                           // To an empty place
+        { 0x800, 0xC00, 0x400 },  { 0x400, 0x800, 0x400 },
+    };
+    for (size_t i = 0; i < sizeof(cases) / sizeof(cases[0]); i++) {
+        CAPTURE(i);
+        const std::string image = imageWithPointer(update, cases[i].pointer);
+        const LaidOut result(image, { { 0, cases[i].size } });
+        CHECK(result.layout.missing == cases[i].missing);
+        const bool isMissing = result.layout.body.isEmpty();
+        CHECK(isMissing == (cases[i].missing != 0));
+        if (!isMissing)
+            CHECK(textOf(result.layout.body).substr(cases[i].size) == image.substr(cases[i].size));
+    }
+}
+
+TEST_CASE("Zeros in front of unknown data are no room where the flash is empty with FFh")
+{
+    const std::string update = microcodeFor(0x906EA, 0x400);
+    const std::string data = std::string(0x800, '\0') + std::string(0x200, '\xAA');
+    const LaidOut result(microcodeImage({ update, data }, 0x200, false, { 0 }), { { 0, 0x800 } });
+    CHECK(result.layout.missing == 0x400);
+}
+
 TEST_CASE("What is missing is told with what is in the way")
 {
     SUBCASE("The end of the file")

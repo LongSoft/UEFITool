@@ -224,6 +224,9 @@ std::string microcodeImage(const std::vector<std::string> & parts, const UINT32 
 std::string microcodeImageWith(const std::vector<std::string> & parts, const UINT32 room, const bool hasTable,
                                const std::vector<UINT32> & entryOffsets,
                                const std::vector<std::string> & filesBehind);
+// An update at the start of an image, 800h empty bytes and unknown data behind it, and a FIT with entries for the
+// update and for a part of the BIOS at the place given
+std::string imageWithPointer(const std::string & update, const UINT32 place);
 // The data of a block with the configuration of Texas Instruments' USB-C controllers: a hash and what it covers
 std::string tiConfiguration(const UINT16 vendorId, const UINT16 productId);
 

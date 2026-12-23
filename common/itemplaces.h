@@ -106,8 +106,9 @@ public:
     // The entries of FITs that lead to an update which can move alone
     std::vector<UModelIndex> entriesLeadingTo(const UModelIndex & update);
 
-    // Whether updates can move into an empty item, as nothing but entries of a FIT leads there
-    bool isRoomForMicrocode(const UModelIndex & index);
+    // How many bytes at the start of a padding updates can move into if they are empty: up to the first one that
+    // something other than a microcode entry of a FIT leads to
+    UINT32 roomForMicrocode(const UModelIndex & padding);
 
     // The places without an update that microcode entries of a FIT lead to, mostly room for one
     const std::vector<EmptyMicrocodePlace> & emptyMicrocodePlaces();
@@ -125,6 +126,7 @@ private:
     // The other end of a reference, and whether it only holds for both ends together
     struct Relation {
         UModelIndex other;
+        UINT32 offset; // In the item
         bool isRelative;
         bool isMicrocodeEntry; // Of a FIT, and leads to the start of the item
     };

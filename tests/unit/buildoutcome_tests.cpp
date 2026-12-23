@@ -357,6 +357,19 @@ TEST_CASE("A smaller update can leave room in front of data that the parser does
     CHECK(summary(outcomeOfUpdate(before, 0x400, microcodeFor(0x906EB, 0x400))) == "recovery 1 ");
 }
 
+TEST_CASE("The old update fits again where a smaller one left room in front of unknown data")
+{
+    const std::string updates[] = { microcodeFor(0x906EA, 0x400), microcodeFor(0x906EB, 0x800) };
+    const std::string data(0x200, '\xAA');
+    const Parsed before(microcodeImage({ updates[0], updates[1], data }, 0x400, false, { 0, 0x400 }));
+    const BuildOutcome smaller = outcomeOfUpdate(before, 0x400, microcodeFor(0x906EB, 0x400));
+    REQUIRE(smaller.refusals.empty());
+    const Parsed between(textOf(smaller.image));
+    const BuildOutcome again = outcomeOfUpdate(between, 0x400, updates[1]);
+    CHECK(summary(again) == "recovery 1 ");
+    CHECK(again.image == before.bytes);
+}
+
 TEST_CASE("The table at the end of a file with updates moves along without a note")
 {
     const std::string updates[] = { microcodeFor(0x906EA, 0x400), microcodeFor(0x906EB, 0x400) };

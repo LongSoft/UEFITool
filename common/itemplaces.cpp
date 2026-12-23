@@ -350,14 +350,15 @@ void ItemPlaces::collectReferences(const UModelIndex & index)
         const bool isRelative = reference.encoding == ReferenceEncodings::RelativeJump;
         const bool isUpdate = model->type(target.item) == Types::IntelMicrocode;
         const bool isSlot = isForMicrocode && (!isUpdate || target.offset != 0);
-        const Relation relation = { index, isRelative, isForMicrocode && (!isUpdate || target.offset == 0) };
+        const Relation relation = { index, target.offset, isRelative,
+                                    isForMicrocode && (!isUpdate || target.offset == 0) };
         relations[target.item.internalPointer()].push_back(relation);
         if (isSlot) {
             const EmptyMicrocodePlace slot = { model->base(target.item) + target.offset, index };
             emptyPlaces.push_back(slot);
         }
         if (isRelative) {
-            const Relation back = { target.item, true, false };
+            const Relation back = { target.item, 0, true, false };
             relations[index.internalPointer()].push_back(back);
         }
     }
@@ -429,9 +430,28 @@ std::vector<UModelIndex> ItemPlaces::entriesLeadingTo(const UModelIndex & update
     return entries;
 }
 
-bool ItemPlaces::isRoomForMicrocode(const UModelIndex & index)
+UINT32 ItemPlaces::roomForMicrocode(const UModelIndex & padding)
 {
-    return isOnlyLedToByEntries(index);
+    collectAllReferences();
+    if (isKept(padding))
+        return 0;
+    // The parser pins a padding for the data in it, which stays. The room is in front of them
+    const std::vector<ItemRecord> pins = model->records(padding, RecordKinds::Pin);
+    for (size_t i = 0; i < pins.size(); i++) {
+        PIN_RECORD pinRecord = { };
+        const bool isForData = ByteReader(pins[i].data).read(0, pinRecord)
+            && pinRecord.reason == PinReasons::NotUnderstood
+            && pinRecord.detail == NotUnderstoodCauses::DataPadding;
+        if (!isForData)
+            return 0;
+    }
+    UINT32 room = model->fullSize(padding);
+    const std::vector<Relation> & found = relations[padding.internalPointer()];
+    for (size_t i = 0; i < found.size(); i++) {
+        if (!found[i].isMicrocodeEntry)
+            room = std::min(room, found[i].offset);
+    }
+    return room;
 }
 
 const std::vector<EmptyMicrocodePlace> & ItemPlaces::emptyMicrocodePlaces()

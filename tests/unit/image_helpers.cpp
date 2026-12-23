@@ -1026,6 +1026,20 @@ std::string microcodeImageWith(const std::vector<std::string> & parts, const UIN
     return topVolume(files, topAddress(imageSize, fitPlace), imageSize);
 }
 
+std::string imageWithPointer(const std::string & update, const UINT32 place)
+{
+    const UINT32 half = 0x10000;
+    const UINT32 fitPlace = 0x2000;
+    const std::vector<std::pair<UINT64, UINT8>> entries = {
+        { topAddress(2 * half, 0), (UINT8)INTEL_FIT_TYPE_MICROCODE },
+        { topAddress(2 * half, place), (UINT8)INTEL_FIT_TYPE_BIOS_STARTUP_MODULE }
+    };
+    std::string image = update + std::string(0x800, '\xFF') + std::string(0x200, '\xAA');
+    image += std::string(fitPlace - image.size(), '\xBB') + fitTable(entries);
+    image += std::string(half - image.size(), '\xFF');
+    return image + topVolume(std::vector<std::string>(), topAddress(2 * half, fitPlace));
+}
+
 bool hasMessage(const FfsParser & parser, const std::string & text)
 {
     const std::vector<Message> messages = parser.getMessages();
