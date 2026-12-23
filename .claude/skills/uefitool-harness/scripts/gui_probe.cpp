@@ -315,7 +315,9 @@ int main(int argc, char* argv[])
         for (const QString & name : actions)
             trigger(window, name, prefix);
     }
-    window.close(); // Saves the settings
+    // The window saves its settings when the program ends, which only a program that runs can do
+    QTimer::singleShot(0, &application, []() { QCoreApplication::exit(0); });
+    application.exec();
     say("done");
     return 0;
 }

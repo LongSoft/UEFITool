@@ -1911,6 +1911,8 @@ def cmd_gui_probe(a):
         sys.exit('the probe was still running after %d seconds: a dialog may be open' % a.timeout)
     print('\n'.join(l[6:] for l in r.stderr.splitlines() if l.startswith('PROBE ')))
     faults = probe_faults(r.stderr, r.returncode)
+    if not os.path.isdir(os.path.join(out, 'settings')):
+        faults.append('the window left no settings, so the next run can\'t start with them')
     for fault in faults:
         print('look at: ' + fault)
     print('pictures in %s: look at them, cut texts and empty boxes show only there' % out)
