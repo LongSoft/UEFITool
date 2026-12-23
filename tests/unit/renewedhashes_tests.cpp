@@ -134,6 +134,43 @@ TEST_CASE("A hash that a signature covers stays, unless the signature is wrong a
     }
 }
 
+TEST_CASE("What covers a hash in a volume keeps the one in its copy too")
+{
+    const struct {
+        size_t covered; // The first item is the volume with the hash, and its copy is the second one
+        bool isCopy;
+        std::string renewable;
+    } cases[] = {
+        { 1, true, "" },
+        { 2, true, "" },
+        { 2, false, "1" },
+        { 3, true, "1" },
+    };
+    for (size_t i = 0; i < sizeof(cases) / sizeof(cases[0]); i++) {
+        CAPTURE(i);
+        HashTree tree;
+        tree.addHash(1, 5);
+        tree.addCover(4, cases[i].covered, IntegrityMechanisms::HpRanges, IntegrityResults::Valid);
+        VOLUME_COPY_RECORD copyRecord = { };
+        copyRecord.base = 2 * ITEM_SIZE;
+        if (cases[i].isCopy)
+            REQUIRE(tree.model.addRecord(tree.items[1], copyRecord));
+        CHECK(tree.renewable() == cases[i].renewable);
+    }
+}
+
+TEST_CASE("The hashes in a volume and in its copy are calculated anew when nothing covers them")
+{
+    HashTree tree;
+    for (UINT32 item = 1; item < 3; item++) {
+        tree.addHash(item, item + 4);
+        VOLUME_COPY_RECORD copyRecord = { };
+        copyRecord.base = (3 - item) * ITEM_SIZE;
+        REQUIRE(tree.model.addRecord(tree.items[item], copyRecord));
+    }
+    CHECK(tree.renewable() == "12");
+}
+
 TEST_CASE("Only what covers bytes of the hash itself keeps it")
 {
     const struct {

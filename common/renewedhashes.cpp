@@ -40,7 +40,7 @@ struct FoundHashes {
 struct StoredEntry {
     std::vector<RenewableHash> hashes;
     std::set<UINT32> groups; // One for each volume the entry stands for
-    ByteRanges places;       // Of the hashes in the image
+    ByteRanges places;       // Of the hashes in the image, and the same ones in copies of their volume
 };
 
 // Counts how many ranges have some of the bytes in a place
@@ -101,6 +101,29 @@ static void collectRecords(const TreeModel* model, const UModelIndex & index, Fo
         collectRecords(model, model->index(i, 0, index), found);
 }
 
+// Adds the same places in the copies of the volume around an item. Firmware checks a copy as the volume itself
+// before it runs it, so a hash in one of them can't change where a signature covers the other one
+static void addPlacesInCopies(const TreeModel* model, const UModelIndex & holder, ByteRanges & places)
+{
+    const size_t count = places.size();
+    for (UModelIndex volume = holder; volume.isValid(); volume = model->parent(volume)) {
+        const UINT64 start = model->base(volume);
+        const UINT64 end = start + model->fullSize(volume);
+        const std::vector<ItemRecord> copies = model->records(volume, RecordKinds::VolumeCopy);
+        for (size_t i = 0; i < copies.size(); i++) {
+            VOLUME_COPY_RECORD copyRecord = { };
+            if (!ByteReader(copies[i].data).read(0, copyRecord))
+                continue;
+            for (size_t k = 0; k < count; k++) {
+                const std::pair<UINT64, UINT64> place = places[k];
+                if (place.first >= start && place.second <= end)
+                    places.push_back(std::make_pair(place.first - start + copyRecord.base,
+                                                    place.second - start + copyRecord.base));
+            }
+        }
+    }
+}
+
 // The hash of each place, with all the groups it has a record for
 typedef std::map<std::pair<const void*, UINT32>, std::vector<size_t>> PlacesOfHashes;
 
@@ -147,7 +170,8 @@ static std::vector<StoredEntry> rightEntries(const TreeModel* model, const Found
         StoredEntry & entry = entries[known[key]];
         entry.hashes.push_back(hash);
         const UINT32 size = (UINT32)hashOf(hash.algorithm, UByteArray()).size();
-        const ByteRanges places = placesOf(model, holder, hash.offset, size);
+        ByteRanges places = placesOf(model, holder, hash.offset, size);
+        addPlacesInCopies(model, holder, places);
         entry.places.insert(entry.places.end(), places.begin(), places.end());
     }
     return entries;

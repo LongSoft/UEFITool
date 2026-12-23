@@ -40,6 +40,12 @@ class Renewable(unittest.TestCase):
         self.check([('0', [(0x100, 0x120)])], known, item('1', 0x300, covers(2, 0x120, 1)))
         self.check([], known, item('1', 0x300, covers(2, 0x200, 1), 'signature-block group=2 range=110h+1h'))
 
+    def test_what_covers_a_hash_in_a_volume_keeps_the_one_in_its_copy(self):
+        copy = dict(item('0', 0x100, 'volume-copy base=1100h relocated=0'), header=0x10, body=0x1F0, tail=0)
+        known = item('0.0', 0x180, covers(1, 0, 0x80), stores(1))
+        for start, expected in ((0x1180, []), (0x119F, []), (0x11A0, [('0.0', [(0x180, 0x1A0)])])):
+            self.check(expected, copy, known, item('1', 0x3000, covers(2, start, 0x10)))
+
     def test_a_hash_under_one_that_can_be_made_anew_is_one_too(self):
         self.check([('1', [(0x300, 0x314)]), ('0', [(0x100, 0x120)])],
                    item('0', 0x100, covers(1, 0, 0x80), stores(1)),
