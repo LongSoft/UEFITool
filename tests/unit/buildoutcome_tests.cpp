@@ -740,10 +740,12 @@ TEST_CASE("A new message is refused, unless a question names the hash it is abou
     }
 }
 
-TEST_CASE("A volume that no hash covers any more only because its copy differs is noted")
+TEST_CASE("A volume that loses the protection of its copy, only because both differ now, is noted")
 {
-    for (UINT32 number = ImageMessages::VolumeNotCovered; number <= ImageMessages::UncoveredRoomForFile;
-         number++) {
+    const UINT32 numbers[] = { ImageMessages::VolumeNotCovered, ImageMessages::HashesNotSigned,
+                               ImageMessages::OtherVolumesNotCovered, ImageMessages::UncoveredRoomForFile };
+    for (size_t i = 0; i < sizeof(numbers) / sizeof(numbers[0]); i++) {
+        const UINT32 number = numbers[i];
         CAPTURE(number);
         PlainImage image;
         const Message message = { MessageLevels::Warning, number, UString("Volume isn't covered"), image.item };
@@ -752,7 +754,7 @@ TEST_CASE("A volume that no hash covers any more only because its copy differs i
         VOLUME_COPY_RECORD copyRecord = { };
         REQUIRE(image.model.addRecord(image.item, copyRecord));
         const BuildOutcome outcome = outcomeOf(image, 0x28, messages);
-        if (number != ImageMessages::VolumeNotCovered) {
+        if (number != ImageMessages::VolumeNotCovered && number != ImageMessages::HashesNotSigned) {
             CHECK(summary(outcome) == "refused 4 ");
             continue;
         }

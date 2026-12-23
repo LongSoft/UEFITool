@@ -832,9 +832,10 @@ void BuildJudge::judgeMessage(const BuildEffect & effect)
 {
     const UModelIndex item = comparison.itemBefore(effect.index);
     const OutcomeLine line = lineOf(item, effect.text);
-    // No hash covered the volume before either, but a hash covered its copy, which had the same bytes
-    const bool isOtherCopy = effect.message == ImageMessages::VolumeNotCovered
-        && !before.model.records(item, RecordKinds::VolumeCopy).empty();
+    // The volume itself had no hash or no signature before either, but its copy did, which had the same bytes
+    const bool isAboutCopies =
+        effect.message == ImageMessages::VolumeNotCovered || effect.message == ImageMessages::HashesNotSigned;
+    const bool isOtherCopy = isAboutCopies && !before.model.records(item, RecordKinds::VolumeCopy).empty();
     if (effect.message == FileMessages::DuplicateGuid || isNewData(effect.index))
         questions[RiskKinds::OwnFile].push_back(line);
     else if (isNamedHash(effect, item))
