@@ -20,6 +20,7 @@
 
 #include "../../common/buildoutcome.h"
 #include "../../common/bytereader.h"
+#include "../../common/formats/phoenix/phoenix_volume.h"
 #include "../../common/formats/uefi/uefi_file.h"
 #include "../../common/formats/uefi/uefi_section.h"
 #include "../../common/itemplaces.h"
@@ -77,8 +78,16 @@ static bool fitsStep(const TreeModel & model, ItemPlaces & places, const UModelI
     const UINT8 wantedType = step.isFile ? Types::File : Types::Section;
     if (type != wantedType || model.inImage(index) == step.isPacked)
         return false;
+    const UModelIndex volume = model.findParentOfType(index, Types::Volume);
     VOLUME_RECORD volumeRecord = { };
-    if (!model.record(model.findParentOfType(index, Types::Volume), volumeRecord) || volumeRecord.ffsVersion == 0)
+    const bool hasFfsFiles = model.record(volume, volumeRecord) && volumeRecord.ffsVersion != 0;
+    const bool hasPhoenixFiles =
+        model.type(volume) == Types::Volume && model.subtype(volume) == Subtypes::PhoenixVolume;
+    if (!hasFfsFiles && !hasPhoenixFiles)
+        return false;
+    // Files of older Phoenix firmware can only be replaced
+    const bool isReplaced = step.operation != Operations::Remove && step.operation != Operations::Double;
+    if (isPhoenixFile(&model, index) && !isReplaced)
         return false;
     if (step.isFile && (subtype == EFI_FV_FILETYPE_PAD || model.type(model.parent(index)) != Types::Volume))
         return false;

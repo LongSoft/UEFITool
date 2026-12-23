@@ -25,6 +25,7 @@
 
 #include "../../common/bytereader.h"
 #include "../../common/compression/packing.h"
+#include "../../common/formats/phoenix/phoenix_volume.h"
 #include "../../common/formats/uefi/uefi_file.h"
 #include "../../common/formats/uefi/uefi_section.h"
 #include "../../common/formats/uefi/uefi_volume.h"
@@ -59,6 +60,15 @@ static bool isLeafToChange(const TreeModel & model, const UModelIndex & index)
         || volumeRecord.ffsVersion == 0;
 }
 
+// Whether the item is a gap between files of older Phoenix firmware, which are only found if it is empty
+static bool isPhoenixGap(const TreeModel & model, const UModelIndex & index)
+{
+    const UModelIndex holder = model.parent(index);
+    return model.type(index) == Types::Padding
+        && model.type(holder) == Types::Volume
+        && model.subtype(holder) == Subtypes::PhoenixVolume;
+}
+
 // The items with bytes of their own in the image: those without items in them, whose body can change, and the
 // files, sections and volumes, which have fields to calculate
 static void collectItems(const TreeModel & model, const UModelIndex & index, ItemsByKind & leaves,
@@ -69,7 +79,7 @@ static void collectItems(const TreeModel & model, const UModelIndex & index, Ite
     const UINT8 type = model.type(index);
     const std::pair<UINT8, UINT8> kind(type, model.subtype(index));
     if (model.inImage(index)) {
-        if (isLeafToChange(model, index) && !isSplitRest(model, index))
+        if (isLeafToChange(model, index) && !isSplitRest(model, index) && !isPhoenixGap(model, index))
             leaves[kind].push_back(index);
         if (type == Types::File || type == Types::Section || type == Types::Volume)
             withFields[kind].push_back(index);
@@ -272,7 +282,13 @@ static std::vector<std::pair<UINT32, UINT32>> checksumsOf(const TreeModel & mode
         if (ByteReader(header).read(0, volumeHeader))
             places.push_back(std::make_pair((UINT32)offsetof(EFI_FIRMWARE_VOLUME_HEADER, Checksum), 2U));
     }
-    if (model.type(index) == Types::File) {
+    if (isPhoenixFile(&model, index)) {
+        // A pad file has none of its data
+        places.push_back(std::make_pair((UINT32)offsetof(PHOENIX_FILE_HEADER, HeaderChecksum), 1U));
+        if (model.subtype(index) != EFI_FV_FILETYPE_PAD)
+            places.push_back(std::make_pair((UINT32)offsetof(PHOENIX_FILE_HEADER, DataChecksum), 1U));
+    }
+    else if (model.type(index) == Types::File) {
         VOLUME_RECORD volumeRecord = { };
         // An empty file has no data to sum
         UINT32 width = 1;
@@ -355,7 +371,9 @@ static ReplaceResult buildWhatFits(std::ostream & out, FfsBuilder & builder, con
         ReplaceResult result = builder.replace(model.index(0, 0), changes, built);
         if (result.error == ReplaceErrors::None)
             (void)findGrownPackedData(model, builder, result);
-        if (result.error != ReplaceErrors::NoRoom && result.error != ReplaceErrors::NotPackable)
+        // A file of older Phoenix firmware lacks the room when packed data in it takes more
+        const bool hasOtherSize = result.error == ReplaceErrors::OtherSize && isPhoenixFile(&model, result.index);
+        if (result.error != ReplaceErrors::NoRoom && result.error != ReplaceErrors::NotPackable && !hasOtherSize)
             return result;
         std::vector<ItemReplacement> others;
         for (size_t i = 0; i < changes.size(); i++) {
@@ -366,6 +384,8 @@ static ReplaceResult buildWhatFits(std::ostream & out, FfsBuilder & builder, con
             out << '[' << path(changes[i].index) << "] ";
             if (result.error == ReplaceErrors::NotPackable)
                 out << "can't be packed in [";
+            else if (hasOtherSize)
+                out << "gets another size in [";
             else
                 out << "needs " << hex((UINT64)result.missing) << " more in [";
             out << path(result.index) << "]\n";

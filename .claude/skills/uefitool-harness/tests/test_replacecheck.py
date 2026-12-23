@@ -424,9 +424,10 @@ class UnexplainedInPackedData(unittest.TestCase):
         line = '[%s] needs 3h more in [0.0.0]' % LEAF
         self.check([], too_large=[line])
         self.assertEqual(replacecheck.too_large(self.log), [line])
-        line = "[%s] can't be packed in [0.0.0]" % LEAF
-        self.check([], too_large=[line])
-        self.assertEqual(replacecheck.too_large(self.log), [line])
+        for reason in ("can't be packed", 'gets another size'):
+            line = '[%s] %s in [0.0.0]' % (LEAF, reason)
+            self.check([], too_large=[line])
+            self.assertEqual(replacecheck.too_large(self.log), [line])
         self.check(['something else'], too_large=['something else'])
         self.assertEqual(replacecheck.too_large(self.log), [])
 

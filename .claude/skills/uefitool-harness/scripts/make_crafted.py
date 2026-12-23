@@ -115,6 +115,43 @@ def phoenix_flash_map_variables(corpus):
     return bytes(b)
 
 
+def phoenix_file(name, ftype, body, wrong_data=False):
+    """A file of older Phoenix firmware: the fields of an FFS file header in another order, with a GUID or a name.
+    Header and data add up to zero with their checksums, and a pad file has none of its data."""
+    header = bytearray(bytes([0xF8, 0, 0, 0]) + (24 + len(body)).to_bytes(3, 'little') + bytes([ftype]) + name)
+    header[2] = -(sum(header) - 0xF8) & 0xFF
+    if ftype != 0xF0:
+        header[3] = (-sum(body) + (1 if wrong_data else 0)) & 0xFF
+    return bytes(header) + body
+
+
+def older_phoenix_volume():
+    """The last 128 KB of a flash of older Phoenix firmware: a range of data, and one of files that follow each
+    other without alignment, as their sections do. One has packed sections, and one a wrong checksum of its data.
+    Its files are replaced in their places, and none can get another size."""
+    def name(text):
+        field = text.encode().ljust(15, b'\0')
+        return field[:8] + b'\xff' + field[8:]
+
+    def files_range(guid, address, size):
+        return bytes.fromhex(guid) + struct.pack('<II', address, size)
+    ranges = (files_range('630FAEF68C5F1643A2EA76B9AF762756', 0xFFFE0000, 0x10000)
+              + files_range('BA1FD9FE7BD3EA4E87292EF29FB37A78', 0xFFFF0000, 0x10000))
+    # A UI section with the name "Packed" and a raw section, in EFI 1.1 compression
+    packed = bytes.fromhex('3C0000005200000000345255B645635D7BE12127E627A7A77C66621A686D15A170EB7007'
+                           'F620007F069C0C82E5127CDC35EDFAA5E5AB6135D38BD4AF2A336E71B2FFD000')
+    files = phoenix_file(name('volumedir.bin2'), 0x01, struct.pack('<BBHI', 1, 0, 8, 8 + len(ranges)) + ranges)
+    files += phoenix_file(b'\x21' * 16, 0x06, section(0x15, 'Peim\0'.encode('utf-16-le')) + section(0xD1, b'ab')
+                          + section(0x19, b'raw data'))
+    files += b'\xff' * 5
+    files += phoenix_file(b'\x22' * 16, 0x07, section(0xC6, b'abcd') + section(0x01, packed))
+    files += phoenix_file(b'\x23' * 16, 0x02, section(0x19, b'more raw data'), wrong_data=True)
+    files += phoenix_file(name('0000000021'), 0xC3, b'\x90' * 0x101)
+    files += b'\xff' * 0x100
+    files += phoenix_file(b'\xff' * 16, 0xF0, b'\xff' * (0x10000 - 24 - len(files)))
+    return b'\xff' * 0x10000 + files
+
+
 def nvar_data_entry_linked_from_entry_0():
     """A volume with one NVAR store, where entry 0 links to a data-only entry.
     The link search skipped entry 0 and called the data entry an invalid link (7e7ef07)."""
@@ -1049,6 +1086,7 @@ def builders(corpus):
         'crafted-boot-guard-ecc-manifests.bin': boot_guard_ecc_manifests,
         'crafted-pad-files-erase-polarity-0.bin': pad_files_erase_polarity_0,
         'crafted-leaked-keys.bin': leaked_keys,
+        'crafted-older-phoenix-volume.bin': older_phoenix_volume,
         'crafted-raw-file-probes.bin': raw_file_probes,
         'crafted-bf-volume-in-unknown-section.bin': bf_volume_in_unknown_section,
         'crafted-bf-cut-volume.bin': bf_cut_volume,
