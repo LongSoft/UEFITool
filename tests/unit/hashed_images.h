@@ -41,8 +41,9 @@ struct HashedImage {
     std::vector<std::string> last;   // Behind the hash file
     std::pair<UINT32, UINT32> range; // An offset in the image and a size
     bool isSummed;                   // The hash file has a checksum over its data
+    size_t blocks;                   // How often the second volume is there, one behind the other
 
-    HashedImage() : range(HASHED_LAST_FILES, 0x100), isSummed(false) { }
+    HashedImage() : range(HASHED_LAST_FILES, 0x100), isSummed(false), blocks(1) { }
     std::string make() const;
 };
 
@@ -59,7 +60,8 @@ enum : size_t {
     HASHED_BY_LENOVO,
     HASH_FORMATS
 };
-std::string imageHashedBy(const size_t format, const std::vector<std::string> & files);
+// The volume with the hashes is the boot block, which an image can have several times
+std::string imageHashedBy(const size_t format, const std::vector<std::string> & files, const size_t blocks = 1);
 // How many hashes the images have over the volume, as Dell stores four of them
 size_t hashesOfFormat(const size_t format);
 

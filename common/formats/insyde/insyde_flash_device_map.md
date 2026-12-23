@@ -53,8 +53,8 @@ The GUID tells what an area holds. Those that are known are the name of the entr
   in the Security tab.
 
 An image can hold the BIOS or its boot block twice, each with a map of its own, and the addresses in both are the same. An
-area lies in the nearest copy that ends behind the map, if its hash is right there. Else it lies in the main BIOS, as a copy
-can lack some of the areas.
+area is the one in the copy with the map if it begins closer to the end of that copy than the next copy ends behind it. A
+copy has nothing farther away from its end, so any other area is the one in the main BIOS.
 
 ## Messages
 

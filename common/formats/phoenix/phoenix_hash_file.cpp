@@ -246,47 +246,23 @@ static bool findFlash(const TreeModel* model, const UModelIndex & hashFile, UINT
     return false;
 }
 
-// Where the flash image starts that the ranges of a file count from. An image can hold two of them, each with a
-// file of its own, so the nearest one with the most right hashes is taken
-static INT64 findFlashBase(const ParserContext & context, const std::vector<PROTECTED_RANGE> & ranges)
-{
-    UINT64 flashEnd = 0;
-    UINT64 size = 0;
-    if (!findFlash(context.model, ranges[0].Source, flashEnd, size))
-        return (INT64)context.imageState.protectedRegionsBase;
-    const INT64 lastBase = (INT64)flashEnd - (INT64)size;
-    const std::vector<UINT64> ends = flashEndsBehind(context, ranges[0].Source, flashEnd);
-    if (ends.size() == 1)
-        return lastBase;
-    INT64 base = lastBase;
-    size_t mostRight = 0;
-    for (size_t i = 0; i < ends.size(); i++) {
-        const INT64 candidate = (INT64)ends[i] - (INT64)size;
-        size_t right = 0;
-        for (size_t k = 0; k < ranges.size(); k++) {
-            PROTECTED_RANGE range = ranges[k];
-            range.Offset += (UINT32)candidate;
-            if (isRangeRight(context, range))
-                right++;
-        }
-        if (right > mostRight) {
-            mostRight = right;
-            base = candidate;
-        }
-    }
-    return base;
-}
-
 // Some files list a range twice, the second time with the hash of as many blank bytes, made before the data was
 // there. Where the first entry proves the range, the second one says nothing about it and counts for nothing
 void verifyPhoenixHashFile(ParserContext & context, const UModelIndex & root, std::vector<PROTECTED_RANGE> ranges)
 {
-    const INT64 base = findFlashBase(context, ranges);
+    UINT64 flashEnd = 0;
+    UINT64 flashSize = 0;
+    const bool isFlashKnown = findFlash(context.model, ranges[0].Source, flashEnd, flashSize);
+    UINT32 base = (UINT32)context.imageState.protectedRegionsBase;
+    if (isFlashKnown)
+        base = (UINT32)(flashEnd - flashSize);
     std::set<std::pair<UINT32, UINT32>> validRanges;
     for (size_t i = 0; i < ranges.size(); i++) {
         PROTECTED_RANGE & range = ranges[i];
         // A range that starts before the image wraps to an offset far behind its end, so it is outside too
-        range.Offset += (UINT32)base;
+        range.Offset += base;
+        if (isFlashKnown)
+            moveToOwnCopy(context, flashEnd, range);
         if (!isRangeInImage(context, root, range, "Phoenix"))
             continue;
         const std::pair<UINT32, UINT32> place(range.Offset, range.Size);

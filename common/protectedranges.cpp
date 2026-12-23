@@ -36,6 +36,8 @@
 #include "types.h"
 #include "utility.h"
 
+static const size_t MAX_FLASH_COPIES = 4; // Looked at for each range, of which real images have two
+
 bool isUsedRange(const UINT32 base, const UINT32 size)
 {
     return base != UINT32_MAX && size != 0 && size != UINT32_MAX;
@@ -86,10 +88,9 @@ void placeRange(const ParserContext & context, PROTECTED_RANGE & range)
     range.Offset -= (UINT32)rangeAddressDiff(context, range);
 }
 
-#define MAX_FLASH_COPIES 4 // Tried for each range, of which real images have two
-
-std::vector<UINT64> flashEndsBehind(const ParserContext & context, const UModelIndex & index,
-                                    const UINT64 flashEnd)
+// Where the copies of the BIOS behind an item end, the nearest one first, and the end of the flash last
+static std::vector<UINT64> flashEndsBehind(const ParserContext & context, const UModelIndex & index,
+                                           const UINT64 flashEnd)
 {
     std::vector<UINT64> ends;
     const UModelIndex item = uncompressedItem(context, index);
@@ -101,6 +102,28 @@ std::vector<UINT64> flashEndsBehind(const ParserContext & context, const UModelI
     }
     ends.push_back(flashEnd);
     return ends;
+}
+
+void moveToOwnCopy(const ParserContext & context, const UINT64 flashEnd, PROTECTED_RANGE & range)
+{
+    if ((UINT64)range.Offset + range.Size > flashEnd)
+        return;
+    const UINT64 distance = flashEnd - range.Offset;
+    const std::vector<UINT64> ends = flashEndsBehind(context, range.Source, flashEnd);
+    for (size_t i = 0; i + 1 < ends.size(); i++) {
+        if (distance <= ends[i + 1] - ends[i]) {
+            range.Offset -= (UINT32)(flashEnd - ends[i]);
+            return;
+        }
+    }
+}
+
+void placeRangeInCopy(const ParserContext & context, PROTECTED_RANGE & range)
+{
+    const UINT64 addressDiff = rangeAddressDiff(context, range);
+    placeRange(context, range);
+    if (addressDiff <= UINT32_MAX)
+        moveToOwnCopy(context, 0x100000000ULL - addressDiff, range);
 }
 
 // A range outside of the opened image can have an offset before its start, so its addresses are shown, if known
@@ -137,11 +160,6 @@ UINT8 verifyRange(const ParserContext & context, const PROTECTED_RANGE & range)
     if (hash.isEmpty())
         return IntegrityResults::NotVerified;
     return integrityResultOf(hash == range.Hash);
-}
-
-bool isRangeRight(const ParserContext & context, const PROTECTED_RANGE & range)
-{
-    return liesInImage(context, range) && verifyRange(context, range) == IntegrityResults::Valid;
 }
 
 UString rangeText(const char* kind, const PROTECTED_RANGE & range)
@@ -234,29 +252,9 @@ static void verifyBsisRange(ParserContext & context, const UModelIndex & root, P
     keepRangeResult(context, range, IntegrityMechanisms::BootGuardBsis, result);
 }
 
-// Places a range of a flash device map. A copy of the boot block has a map too, and can lack some of the areas its
-// map lists. Those have their hash right in the main BIOS only, so each range gets the nearest copy that fits
-static void placeInsydeRange(const ParserContext & context, PROTECTED_RANGE & range)
-{
-    const UINT64 addressDiff = rangeAddressDiff(context, range);
-    placeRange(context, range);
-    if (addressDiff > UINT32_MAX)
-        return;
-    const UINT64 flashEnd = 0x100000000ULL - addressDiff;
-    const std::vector<UINT64> ends = flashEndsBehind(context, range.Source, flashEnd);
-    for (size_t i = 0; i + 1 < ends.size(); i++) {
-        PROTECTED_RANGE rangeInCopy = range;
-        rangeInCopy.Offset -= (UINT32)(flashEnd - ends[i]);
-        if (isRangeRight(context, rangeInCopy)) {
-            range = rangeInCopy;
-            return;
-        }
-    }
-}
-
 static void verifyInsydeRange(ParserContext & context, const UModelIndex & root, PROTECTED_RANGE range)
 {
-    placeInsydeRange(context, range);
+    placeRangeInCopy(context, range);
     if (!isRangeInImage(context, root, range, "Insyde"))
         return;
     const UINT8 result = verifyRange(context, range);

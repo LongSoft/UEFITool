@@ -87,9 +87,23 @@ TEST_CASE("The hashes of every vendor follow a change")
     }
 }
 
+// The formats that give their ranges by address or offset, so that a copy of the BIOS has the same ones
+static const size_t FORMATS_WITH_PLACES[] = { HASHED_BY_PHOENIX, HASHED_BY_INSYDE, HASHED_BY_AMI_V3,
+                                              HASHED_BY_AMI_V2 };
+static const size_t PLACED_FORMATS = sizeof(FORMATS_WITH_PLACES) / sizeof(FORMATS_WITH_PLACES[0]);
+
+static size_t countMismatches(const Parsed & parsed)
+{
+    size_t count = 0;
+    for (size_t i = 0; i < parsed.messages.size(); i++) {
+        if (parsed.messages[i].find("mismatch") != std::string::npos)
+            count++;
+    }
+    return count;
+}
+
 TEST_CASE("The table in a copy of the BIOS is about that copy")
 {
-    const size_t formats[] = { HASHED_BY_PHOENIX, HASHED_BY_INSYDE };
     const std::vector<std::string> files = { fileWith('A', 0x100), fileWith('B', 0x100) };
     const std::vector<std::string> others = { fileWith('C', 0x100), fileWith('B', 0x100) };
     const std::string other(0x100, 'D');
@@ -97,42 +111,72 @@ TEST_CASE("The table in a copy of the BIOS is about that copy")
     changed[0] = ffsFile('A', EFI_FV_FILETYPE_FREEFORM, ffsSection(EFI_SECTION_RAW, other));
     std::vector<std::string> changedOthers = others;
     changedOthers[0] = ffsFile('C', EFI_FV_FILETYPE_FREEFORM, ffsSection(EFI_SECTION_RAW, other));
-    for (size_t i = 0; i < 2; i++) {
+    for (size_t i = 0; i < PLACED_FORMATS; i++) {
         CAPTURE(i);
-        const std::string first = imageHashedBy(formats[i], files);
-        const std::string second = imageHashedBy(formats[i], others);
+        const size_t format = FORMATS_WITH_PLACES[i];
+        const std::string first = imageHashedBy(format, files);
+        const std::string second = imageHashedBy(format, others);
+        const size_t hashes = countRightHashes(Parsed(first));
 
         // Two copies with the same bytes. The message about them goes away with the change
         const Parsed equal(first + first);
-        CHECK(countRightHashes(equal) == 2);
+        CHECK(countRightHashes(equal) == 2 * hashes);
         std::string image;
         REQUIRE(built(equal, replacing(equal.raw('A'), other, true), image).error == ReplaceErrors::None);
-        CHECK((image == imageHashedBy(formats[i], changed) + first));
+        CHECK((image == imageHashedBy(format, changed) + first));
 
         // Two versions
         const Parsed versions(first + second);
-        CHECK(countRightHashes(versions) == 2);
-        for (size_t m = 0; m < versions.messages.size(); m++)
-            CHECK(versions.messages[m].find("mismatch") == std::string::npos);
+        CHECK(countRightHashes(versions) == 2 * hashes);
+        CHECK(countMismatches(versions) == 0);
         image = builtWithNewHashes(versions, replacing(versions.raw('C'), other, true));
-        CHECK((image == first + imageHashedBy(formats[i], changedOthers)));
+        CHECK((image == first + imageHashedBy(format, changedOthers)));
     }
 }
 
-TEST_CASE("The table in a copy of the boot block is about the main one for what the copy doesn't have")
+TEST_CASE("A copy of the BIOS that was changed is reported, although the other one is right")
 {
-    const size_t formats[] = { HASHED_BY_PHOENIX, HASHED_BY_INSYDE };
     const std::vector<std::string> files = { fileWith('A', 0x100), fileWith('B', 0x100) };
     const std::string other(0x100, 'D');
-    for (size_t i = 0; i < 2; i++) {
+    std::vector<std::string> changed = files;
+    changed[0] = ffsFile('A', EFI_FV_FILETYPE_FREEFORM, ffsSection(EFI_SECTION_RAW, other));
+    std::vector<std::string> changedLater = files;
+    changedLater[0] = ffsFile('A', EFI_FV_FILETYPE_FREEFORM, ffsSection(EFI_SECTION_RAW, std::string(0x100, 'E')));
+    for (size_t i = 0; i < PLACED_FORMATS; i++) {
         CAPTURE(i);
-        const std::string image = imageHashedBy(formats[i], files);
-        // The copy has the table and the volume with it, and something else in the place of the volume in front
-        const std::string copy = std::string(HASHED_VOLUME_SIZE, 'x') + image.substr(HASHED_VOLUME_SIZE);
-        const Parsed before(copy + image);
-        CHECK(countRightHashes(before) == 2);
+        const size_t format = FORMATS_WITH_PLACES[i];
+        const std::string right = imageHashedBy(format, files);
+        const size_t hashes = countRightHashes(Parsed(right));
+        const std::string wrong = ffsVolume(changed, HASHED_VOLUME_SIZE) + right.substr(HASHED_VOLUME_SIZE);
+        const Parsed before(wrong + right);
+        CHECK(countMismatches(before) == 1);
+        CHECK(countRightHashes(before) == 2 * hashes - 1);
+
+        // A change to the other copy leaves the table of this one alone
+        const UModelIndex copied = before.model.findByBase((UINT32)wrong.size());
+        const UModelIndex section = before.model.index(0, 0, before.model.index(0, 0, copied));
+        REQUIRE(before.model.type(section) == Types::Section);
+        std::string image;
+        const ItemChanges changes = replacing(section, std::string(0x100, 'E'), true);
+        REQUIRE(built(before, changes, image).error == ReplaceErrors::None);
+        CHECK((image == wrong + imageHashedBy(format, changedLater)));
+    }
+}
+
+TEST_CASE("The table in a copy of the boot block is about the main BIOS for what the copy doesn't have")
+{
+    const std::vector<std::string> files = { fileWith('A', 0x100), fileWith('B', 0x100) };
+    const std::string other(0x100, 'D');
+    std::vector<std::string> changed = files;
+    changed[0] = ffsFile('A', EFI_FV_FILETYPE_FREEFORM, ffsSection(EFI_SECTION_RAW, other));
+    for (size_t i = 0; i < PLACED_FORMATS; i++) {
+        CAPTURE(i);
+        const size_t format = FORMATS_WITH_PLACES[i];
+        const Parsed before(imageHashedBy(format, files, 2));
+        CHECK(countMismatches(before) == 0);
         std::vector<BuildLogEntry> log;
-        builtWithNewHashes(before, replacing(before.raw('A'), other, true), &log);
+        const std::string image = builtWithNewHashes(before, replacing(before.raw('A'), other, true), &log);
+        CHECK((image == imageHashedBy(format, changed, 2)));
         CHECK(entriesOf(log, BuildResults::Renewed).size() == 2);
     }
 }

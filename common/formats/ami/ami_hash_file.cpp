@@ -232,7 +232,7 @@ static bool isBackupOfValidBlock(const ParserContext & context, const PROTECTED_
     }
     if (block.Offset == range.Offset)
         return false;
-    placeRange(context, block);
+    placeRangeInCopy(context, block);
     const bool isInImage = (UINT64)block.Offset + block.Size <= (UINT64)context.openedImage.size();
     return isInImage && verifyRange(context, block) == IntegrityResults::Valid;
 }
@@ -240,7 +240,7 @@ static bool isBackupOfValidBlock(const ParserContext & context, const PROTECTED_
 static void verifyV2(ParserContext & context, const UModelIndex & root, const PROTECTED_RANGE & addressedRange)
 {
     PROTECTED_RANGE range = addressedRange;
-    placeRange(context, range);
+    placeRangeInCopy(context, range);
     if (!isRangeInImage(context, root, range, "AMI v2"))
         return;
     const UINT8 result = verifyRange(context, range);
@@ -278,7 +278,7 @@ static void verifyV3(ParserContext & context, const UModelIndex & root, std::vec
     std::vector<PROTECTED_RANGE> inImage;
     for (size_t i = 0; i < ranges.size(); i++) {
         PROTECTED_RANGE & range = ranges[i];
-        placeRange(context, range);
+        placeRangeInCopy(context, range);
         if (!isRangeInImage(context, root, range, "AMI v3"))
             continue;
         data += context.openedImage.mid(range.Offset, range.Size);

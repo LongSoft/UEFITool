@@ -35,8 +35,9 @@ Offsets count from the start of the flash image, which isn't always the start of
 - the size of the flash image is the end of the last area in its flash map (see [phoenix_flash_map.md](phoenix_flash_map.md));
 - it ends with the last volume top file of the image, the BIOS region or the raw file that holds it.
 
-An image can hold two flash images, each with a table of its own. A table is about the nearest flash image that ends behind
-it, unless more of its hashes are right in a later one.
+An image can hold two flash images, or the boot block twice, each with a table of its own. A range is the one in the copy
+with the table if it begins closer to the end of that copy than the next copy ends behind it. A copy has nothing farther
+away from its end, so any other range is the one in the main BIOS.
 
 ## How it is found
 

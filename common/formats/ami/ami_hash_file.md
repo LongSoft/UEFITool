@@ -49,6 +49,10 @@ Hash (SHA256): 4D50435FE6B1CC77D1CDA55F6AE82E5EBB712D6B02930128A947DCEEEA1EC38E
   up to the next multiple of 400h.
 - **The short form of version 3** ends after the first 16 reserved bytes, which are FFh.
 
+An image can hold the BIOS or its boot block twice, each with a file of its own, and the addresses in both are the same. A
+range is the one in the copy with the file if it begins closer to the end of that copy than the next copy ends behind it.
+Any other range is the one in the main BIOS.
+
 ## How it is found
 
 By the GUID of the file, and the version by the size. A file of 80 bytes has version 3 if it ends in FFh bytes, and the
