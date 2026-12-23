@@ -300,6 +300,8 @@ UINT8 BuilderRun::run()
     TreeModel model;
     FfsParser parser(&model);
     const USTATUS result = parser.parse(image);
+    if (result == U_STORES_NOT_FOUND) // The last thing it looks for
+        return stop(ExitCodes::WrongFile, arguments.image + " isn't an image, or holds nothing that is known");
     if (result != U_SUCCESS)
         return stop(ExitCodes::WrongFile,
                     arguments.image + " can't be read as an image: " + uToUtf8(errorCodeToUString(result)));
