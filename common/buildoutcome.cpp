@@ -469,7 +469,8 @@ private:
     void judgeEffects(const std::vector<BuildEffect> & effects);
     void judgeCopies();
     void judgeCores();
-    void judgeMicrocodeGap(const UModelIndex & update);
+    bool hasGapInFront(const UModelIndex & update, int updatesInFront) const;
+    void judgeMicrocodeGap(const UModelIndex & update, std::set<const void*> & behindGaps);
     void judgeMicrocode();
     bool isNamedHash(const BuildEffect & effect, const UModelIndex & item) const;
     void addToHashQuestion(const OutcomeLine & line);
@@ -599,36 +600,57 @@ void BuildJudge::judgeCores()
             lost[i], nameOf(before.model, lost[i]) + UString(", a core of the firmware, isn't there any more")));
 }
 
-// A CPU that finds no update for itself runs without one, which can be what the user wants
-// Firmware that has no FIT for its updates goes from one to the next, and ends where none follows
-void BuildJudge::judgeMicrocodeGap(const UModelIndex & update)
+// Whether anything but updates is among the items in front of an update that no FIT leads to, up to a number of
+// updates. Such an update is where it was, as nothing says how to find it elsewhere
+bool BuildJudge::hasGapInFront(const UModelIndex & update, int updatesInFront) const
 {
-    const UModelIndex next = before.model.index(update.row() + 1, 0, before.model.parent(update));
-    if (before.model.type(next) != Types::IntelMicrocode || !places.entriesLeadingTo(next).empty())
-        return;
-    UModelIndex now = after.model.findByBase(before.model.base(next));
+    UModelIndex now = after.model.findByBase(before.model.base(update));
     while (now.isValid() && after.model.type(now) != Types::IntelMicrocode)
         now = after.model.parent(now);
-    if (!now.isValid() || now.row() == 0)
-        return;
-    const UModelIndex inFront = after.model.index(now.row() - 1, 0, after.model.parent(now));
-    UINT32 cpuId = 0;
-    if (after.model.type(inFront) == Types::Padding && microcodeCpuIdOf(before.model, next, cpuId))
-        outcome.notes.push_back(
-            lineOf(next,
-                   usprintf("There is a gap in front of the update for CPU %X now, and no FIT leads to it. "
-                            "Firmware that goes from one update to the next may not find it",
-                            cpuId)));
+    if (!now.isValid())
+        return false;
+    for (int row = now.row() - 1; row >= 0 && updatesInFront > 0; row--) {
+        if (after.model.type(after.model.index(row, 0, after.model.parent(now))) != Types::IntelMicrocode)
+            return true;
+        updatesInFront--;
+    }
+    return false;
 }
 
+// Firmware that has no FIT for its updates goes from one to the next, and ends where none follows. So it is the
+// first update without an entry that matters, also when others lie between it and the one with new data
+void BuildJudge::judgeMicrocodeGap(const UModelIndex & update, std::set<const void*> & behindGaps)
+{
+    const UModelIndex parent = before.model.parent(update);
+    for (int row = update.row() + 1; row < before.model.rowCount(parent); row++) {
+        const UModelIndex next = before.model.index(row, 0, parent);
+        if (before.model.type(next) != Types::IntelMicrocode)
+            return;
+        if (places.isNamedByEntry(next))
+            continue;
+        UINT32 cpuId = 0;
+        if (hasGapInFront(next, row - update.row())
+            && microcodeCpuIdOf(before.model, next, cpuId)
+            && behindGaps.insert(next.internalPointer()).second)
+            outcome.notes.push_back(
+                lineOf(next,
+                       usprintf("There is a gap in front of the update for CPU %X now, and no FIT leads to it. "
+                                "Firmware that goes from one update to the next may not find it",
+                                cpuId)));
+        return;
+    }
+}
+
+// A CPU that finds no update for itself runs without one, which can be what the user wants
 void BuildJudge::judgeMicrocode()
 {
+    std::set<const void*> behindGaps; // The updates with a note
     for (size_t i = 0; i < changes.replacements.size(); i++) {
         UINT32 oldCpu = 0;
         UINT32 newCpu = 0;
         const UModelIndex & index = changes.replacements[i].index;
         if (before.model.type(index) == Types::IntelMicrocode)
-            judgeMicrocodeGap(index);
+            judgeMicrocodeGap(index, behindGaps);
         const bool isOther = microcodeCpuIdOf(before.model, index, oldCpu)
             && microcodeCpuIdOf(after.model, comparison.replaced(i), newCpu)
             && oldCpu != newCpu;

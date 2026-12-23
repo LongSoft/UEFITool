@@ -103,6 +103,9 @@ public:
     // can be corrected, and nothing else counts on its place
     bool canMoveAlone(const UModelIndex & update);
 
+    // Whether a microcode entry of a FIT leads to the start of an update, whatever else does
+    bool isNamedByEntry(const UModelIndex & update);
+
     // The entries of FITs that lead to an update which can move alone
     std::vector<UModelIndex> entriesLeadingTo(const UModelIndex & update);
 

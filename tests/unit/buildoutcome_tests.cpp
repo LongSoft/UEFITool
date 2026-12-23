@@ -408,11 +408,45 @@ TEST_CASE("A gap in front of an update that no FIT leads to is noted")
           == "There is a gap in front of the update for CPU 906EB now, and no FIT leads "
              "to it. Firmware that goes from one update to the next may not find it");
     CHECK(outcomeOfUpdate(unnamed, 0, first).notes.empty());
+    // The same when the gap is made of the new data
+    CHECK(outcomeOfUpdate(unnamed, 0, smaller + std::string(0x400, '\xFF')).notes.size() == 1);
 
     const Parsed named(microcodeImage({ first, second }, 0x800, false, { 0, 0x800 }));
     CHECK(outcomeOfUpdate(named, 0, smaller).notes.empty());
     // Nothing follows the last one
     CHECK(outcomeOfUpdate(unnamed, 0x800, microcodeFor(0x906EB, 0x800)).notes.empty());
+}
+
+TEST_CASE("A gap is noted for the first update behind it that no FIT leads to")
+{
+    const std::string first = microcodeFor(0x906EA, 0x800);
+    const std::string smaller = microcodeFor(0x906EA, 0x400);
+    const std::string second = microcodeFor(0x906EB, 0x400);
+    const std::string third = microcodeFor(0x906EC, 0x400);
+    const std::string gap(0x400, '\xFF');
+    const Parsed lastUnnamed(microcodeImage({ first, second, third, third }, 0x800, false, { 0, 0x800 }));
+    const BuildOutcome noted = outcomeOfUpdate(lastUnnamed, 0, smaller);
+    size_t count = 0;
+    for (size_t i = 0; i < noted.notes.size(); i++) {
+        if (!holds(noted.notes[i].text, "There is a gap in front of the update for CPU 906EC now"))
+            continue;
+        CHECK(noted.notes[i].index == lastUnnamed.model.findByBase(MICROCODE_FILE_BODY + 0xC00));
+        count++;
+    }
+    CHECK(count == 1);
+
+    // The gap was there before
+    const Parsed withGap(microcodeImage({ first, second, gap, third }, 0x400, false, { 0, 0x800 }));
+    const BuildOutcome old = outcomeOfUpdate(withGap, 0, smaller);
+    for (size_t i = 0; i < old.notes.size(); i++)
+        CHECK_FALSE(holds(old.notes[i].text, "There is a gap"));
+
+    // Something else points at the second update too, so it stays, but the FIT leads to it
+    std::string image = microcodeImage({ first, second }, 0x800, false, { 0, 0x800, 0x800 });
+    const size_t type = image.find("_FIT_   ") + 3 * sizeof(INTEL_FIT_ENTRY) + offsetof(INTEL_FIT_ENTRY, Type);
+    REQUIRE(image[type] == INTEL_FIT_TYPE_MICROCODE);
+    image[type] = INTEL_FIT_TYPE_BIOS_STARTUP_MODULE;
+    CHECK(outcomeOfUpdate(Parsed(image), 0, smaller).notes.empty());
 }
 
 TEST_CASE("New data of another size has to be one microcode update")
