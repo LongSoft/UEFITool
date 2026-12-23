@@ -17,6 +17,7 @@ WITHOUT WARRANTIES OR REPRESENTATIONS OF ANY KIND, EITHER EXPRESS OR IMPLIED.
 
 #include "bytereader.h"
 #include "formats/uefi/uefi_file.h"
+#include "formats/intel/intel_fit.h"
 #include "formats/uefi/uefi_section.h"
 #include "rebaseimage.h"
 #include "records.h"
@@ -63,8 +64,7 @@ UModelIndex volumeWithBytesOf(const TreeModel* model, const UModelIndex & index)
     return UModelIndex();
 }
 
-// Finds how far the address of an item is from its place in the tree
-static bool findAddress(const TreeModel* model, const UModelIndex & index, UINT32 & distance)
+bool findAddress(const TreeModel* model, const UModelIndex & index, UINT32 & distance)
 {
     for (UModelIndex item = index; item.isValid(); item = model->parent(item)) {
         ADDRESS_MAPPING_RECORD mappingRecord = { };
@@ -323,24 +323,41 @@ void ItemPlaces::clear()
 {
     volumes.clear();
     relations.clear();
+    emptyPlaces.clear();
     knownReasons.clear();
     hasReferences = false;
     keptItems.clear();
 }
 
+static bool isMicrocodeEntry(const TreeModel* model, const UModelIndex & index)
+{
+    INTEL_FIT_ENTRY entry;
+    const UByteArray bytes = model->header(index);
+    return model->type(index) == Types::IntelFitEntry
+        && ByteReader(bytes).read(0, entry)
+        && entry.Type == INTEL_FIT_TYPE_MICROCODE;
+}
+
 void ItemPlaces::collectReferences(const UModelIndex & index)
 {
     const std::vector<ItemRecord> records = model->records(index, RecordKinds::Reference);
+    const bool isForMicrocode = !records.empty() && isMicrocodeEntry(model, index);
     for (size_t i = 0; i < records.size(); i++) {
         REFERENCE_RECORD reference = { };
         ReferenceTarget target = { };
         if (!ByteReader(records[i].data).read(0, reference) || !resolveReference(model, index, reference, target))
             continue;
         const bool isRelative = reference.encoding == ReferenceEncodings::RelativeJump;
-        const Relation relation = { index, isRelative };
+        const bool isUpdate = model->type(target.item) == Types::IntelMicrocode;
+        const bool isSlot = isForMicrocode && (!isUpdate || target.offset != 0);
+        const Relation relation = { index, isRelative, isForMicrocode && (!isUpdate || target.offset == 0) };
         relations[target.item.internalPointer()].push_back(relation);
+        if (isSlot) {
+            const EmptyMicrocodePlace slot = { model->base(target.item) + target.offset, index };
+            emptyPlaces.push_back(slot);
+        }
         if (isRelative) {
-            const Relation back = { target.item, true };
+            const Relation back = { target.item, true, false };
             relations[index.internalPointer()].push_back(back);
         }
     }
@@ -379,6 +396,37 @@ void ItemPlaces::collectAllReferences()
     if (!hasReferences)
         collectReferences(model->index(0, 0));
     hasReferences = true;
+}
+
+bool ItemPlaces::isOnlyLedToByEntries(const UModelIndex & index)
+{
+    collectAllReferences();
+    if (isKept(index) || !model->records(index, RecordKinds::Pin).empty())
+        return false;
+    const std::vector<Relation> & found = relations[index.internalPointer()];
+    for (size_t i = 0; i < found.size(); i++) {
+        if (!found[i].isMicrocodeEntry)
+            return false;
+    }
+    return true;
+}
+
+bool ItemPlaces::canMoveAlone(const UModelIndex & update)
+{
+    if (model->type(update) != Types::IntelMicrocode || model->compressed(update))
+        return false;
+    return isOnlyLedToByEntries(update) && !relations[update.internalPointer()].empty();
+}
+
+bool ItemPlaces::isRoomForMicrocode(const UModelIndex & index)
+{
+    return isOnlyLedToByEntries(index);
+}
+
+const std::vector<EmptyMicrocodePlace> & ItemPlaces::emptyMicrocodePlaces()
+{
+    collectAllReferences();
+    return emptyPlaces;
 }
 
 StayReason ItemPlaces::stayReason(const UModelIndex & index)

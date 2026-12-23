@@ -27,6 +27,7 @@
 #include "../../common/formats/amd/amd_image.h"
 #include "../../common/formats/amd/amd_psp_directory.h"
 #include "../../common/formats/amd/amd_psp_file.h"
+#include "../../common/formats/ami/ami_microcode_table.h"
 #include "../../common/formats/controllers/controller_firmware.h"
 #include "../../common/formats/controllers/smsc_firmware.h"
 #include "../../common/formats/controllers/ti_firmware.h"
@@ -965,6 +966,55 @@ std::string microcodeUpdate(const UINT32 dataSize, const UINT32 totalSize)
         sum += littleEndianValue<UINT32>(reinterpret_cast<const uint8_t*>(&update[i]));
     put(update, offsetof(INTEL_MICROCODE_HEADER, Checksum), (UINT32)(0 - sum), 4);
     return update;
+}
+
+std::string microcodeFor(const UINT32 cpuId, const UINT32 size)
+{
+    std::string update = microcodeUpdate(size - (UINT32)sizeof(INTEL_MICROCODE_HEADER), size);
+    INTEL_MICROCODE_HEADER header = { };
+    memcpy(&header, update.data(), sizeof(header));
+    put(update, offsetof(INTEL_MICROCODE_HEADER, ProcessorSignature), cpuId, 4);
+    put(update, offsetof(INTEL_MICROCODE_HEADER, Checksum),
+        (UINT32)(header.Checksum + MICROCODE_PROCESSOR - cpuId), 4);
+    return update;
+}
+
+std::string amiMicrocodeTable(const UINT32 alignment)
+{
+    std::string table = std::string("MPDT") + std::string(sizeof(AMI_MICROCODE_TABLE) - 4, '\0');
+    put(table, offsetof(AMI_MICROCODE_TABLE, Alignment), alignment, 4);
+    put(table, offsetof(AMI_MICROCODE_TABLE, TableSize), table.size(), 2);
+    return table;
+}
+
+std::string microcodeImage(const std::vector<std::string> & parts, const UINT32 room, const bool hasTable,
+                           const std::vector<UINT32> & entryOffsets)
+{
+    const size_t imageSize = 0x10000;
+    const size_t roomBehind = 0x800;
+    const size_t fileHeader = sizeof(EFI_FFS_FILE_HEADER);
+    std::string body;
+    for (size_t i = 0; i < parts.size(); i++)
+        body += parts[i];
+    body += std::string(room, '\xFF');
+    if (hasTable)
+        body += amiMicrocodeTable(0x10);
+    const size_t firstPad = MICROCODE_FILE_BODY - fileHeader - VOLUME_HEADER_SIZE;
+    std::vector<std::string> files;
+    files.push_back(ffsFile(PAD_FILE_GUID_BYTE, EFI_FV_FILETYPE_PAD, std::string(firstPad - fileHeader, '\xFF')));
+    files.push_back(ffsFile('U', EFI_FV_FILETYPE_RAW, body));
+    files.push_back(
+        ffsFile(PAD_FILE_GUID_BYTE, EFI_FV_FILETYPE_PAD, std::string(roomBehind - fileHeader, '\xFF')));
+    files.push_back(ffsFile('M', EFI_FV_FILETYPE_FREEFORM, ffsSection(EFI_SECTION_RAW, std::string(0x100, 'M'))));
+    size_t fitPlace = VOLUME_HEADER_SIZE + fileHeader;
+    for (size_t i = 0; i < files.size(); i++)
+        fitPlace += ALIGN8(files[i].size());
+    std::vector<std::pair<UINT64, UINT8>> entries;
+    for (size_t i = 0; i < entryOffsets.size(); i++)
+        entries.push_back(std::make_pair((UINT64)topAddress(imageSize, MICROCODE_FILE_BODY + entryOffsets[i]),
+                                         (UINT8)INTEL_FIT_TYPE_MICROCODE));
+    files.push_back(ffsFile('F', EFI_FV_FILETYPE_RAW, fitTable(entries)));
+    return topVolume(files, topAddress(imageSize, fitPlace), imageSize);
 }
 
 bool hasMessage(const FfsParser & parser, const std::string & text)

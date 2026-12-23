@@ -70,6 +70,8 @@ The engine is in `common/`. It builds with Qt types (`QByteArray`, `QString`) or
     nothing around it has the room, the build fails and says how many bytes it lacks.
   - `volumelayout.*` and `layout.*` give the files of a volume new places when sizes change, with pad files in
     the room between them. A volume in a file or section grows by whole blocks when it lacks room.
+  - `microcodelayout.*` gives the microcode updates in a file, volume or region new places when one of them gets
+    another size. Only those move that entries of a FIT lead to.
   - `itemplaces.*` tells which items have to stay where they are, and why: the parser's pins, cores, code that
     can't be linked anew, items whose addresses others keep, and those a list of changes asks to keep.
     `rebaseimage.*` and `newcode.*` link code that moved or is new for the place it runs at. The other code of a

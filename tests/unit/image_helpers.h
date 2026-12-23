@@ -210,6 +210,16 @@ std::string hashEntry(const std::string & hash, const UINT32 base, const UINT32 
 UINT32 sumOfBytes(const std::string & data, const size_t offset, const size_t size);
 // An Intel microcode update of the given data and total size with a right checksum
 std::string microcodeUpdate(const UINT32 dataSize, const UINT32 totalSize);
+// One for a CPU, whose data fills all of its size
+std::string microcodeFor(const UINT32 cpuId, const UINT32 size);
+// Such a table as in the last 10h bytes of AMI's microcode files
+std::string amiMicrocodeTable(const UINT32 alignment);
+// A volume of 64 KB that ends at 4 GB. The body of its first file but one lies at 1000h and holds the parts given,
+// an empty room behind them, and AMI's table if asked for. Then come room of 800h bytes, a file with the letter M,
+// and the FIT, with a microcode entry for each offset in the body of the first one
+const UINT32 MICROCODE_FILE_BODY = 0x1000;
+std::string microcodeImage(const std::vector<std::string> & parts, const UINT32 room, const bool hasTable,
+                           const std::vector<UINT32> & entryOffsets);
 // The data of a block with the configuration of Texas Instruments' USB-C controllers: a hash and what it covers
 std::string tiConfiguration(const UINT16 vendorId, const UINT16 productId);
 

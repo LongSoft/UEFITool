@@ -62,6 +62,12 @@ struct StayReason {
     StayReason() : reason(StayReasons::None) { }
 };
 
+// A place in the image that a microcode entry of a FIT leads to, but where no update begins
+struct EmptyMicrocodePlace {
+    UINT32 base;
+    UModelIndex entry;
+};
+
 // Finds the code that is linked for where it lies, and the items that have to stay for that or another reason. The
 // parser pins such code only where it knows the addresses. In all other volumes the images give it away: their
 // link addresses lie as far from each other as they do
@@ -93,6 +99,16 @@ public:
     // Whether the parser recorded the reason, or only the rules here found it
     bool isKnownToParser(const StayReason & reason) const;
 
+    // Whether a microcode update can move without the item around it: entries of a FIT lead to its start, which
+    // can be corrected, and nothing else counts on its place
+    bool canMoveAlone(const UModelIndex & update);
+
+    // Whether updates can move into an empty item, as nothing but entries of a FIT leads there
+    bool isRoomForMicrocode(const UModelIndex & index);
+
+    // The places without an update that microcode entries of a FIT lead to, mostly room for one
+    const std::vector<EmptyMicrocodePlace> & emptyMicrocodePlaces();
+
     // Items that have to stay whatever is known of them, until everything is cleared
     void keep(const std::vector<UModelIndex> & indexes);
     bool isKept(const UModelIndex & index) const;
@@ -107,13 +123,15 @@ private:
     struct Relation {
         UModelIndex other;
         bool isRelative;
+        bool isMicrocodeEntry; // Of a FIT, and leads to the start of the item
     };
 
     const TreeModel* model;
     std::map<const void*, ImageCounts> volumes;
     std::map<const void*, std::vector<Relation>> relations;
     std::map<const void*, StayReason> knownReasons; // Of items that were asked for
-    bool hasReferences;                             // Whether they were collected
+    std::vector<EmptyMicrocodePlace> emptyPlaces;
+    bool hasReferences; // Whether they were collected
     std::set<const void*> keptItems;
 
     std::vector<UINT32> distancesOf(const UModelIndex & index) const;
@@ -127,10 +145,14 @@ private:
     bool holdsLinkedCode(const UModelIndex & index);
     void collectReferences(const UModelIndex & index);
     void collectAllReferences();
+    bool isOnlyLedToByEntries(const UModelIndex & index);
     bool hasOwnReason(const UModelIndex & index, const UModelIndex & moved, StayReason & reason);
     bool hasToStay(const UModelIndex & index, const UModelIndex & moved, StayReason & reason);
     bool isReferenced(const UModelIndex & index, const UModelIndex & moved, StayReason & reason);
 };
+
+// Finds how far the address of an item is from its place in the tree, modulo 4 GB
+bool findAddress(const TreeModel* model, const UModelIndex & index, UINT32 & distance);
 
 // The volume in whose own bytes an item lies, invalid for one in packed data of the volume
 UModelIndex volumeWithBytesOf(const TreeModel* model, const UModelIndex & index);

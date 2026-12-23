@@ -60,6 +60,7 @@ HEADERS += uefitool.h \
  ../common/newcode.h \
  ../common/rebaseimage.h \
  ../common/volumelayout.h \
+ ../common/microcodelayout.h \
  ../common/ffsparser.h \
  ../common/parserinvariants.h \
  ../common/resolver.h \
@@ -286,6 +287,7 @@ SOURCES += uefitool_main.cpp \
  ../common/newcode.cpp \
  ../common/rebaseimage.cpp \
  ../common/volumelayout.cpp \
+ ../common/microcodelayout.cpp \
  ../common/ffsparser.cpp \
  ../common/bruteforce.cpp \
  ../common/messages.cpp \

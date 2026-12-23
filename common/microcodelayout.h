@@ -1,0 +1,43 @@
+/* microcodelayout.h
+
+Copyright (c) 2026, Nikolaj Schlej. All rights reserved.
+This program and the accompanying materials
+are licensed and made available under the terms and conditions of the BSD License
+which accompanies this distribution.  The full text of the license may be found at
+http://opensource.org/licenses/bsd-license.php
+
+THE PROGRAM IS DISTRIBUTED UNDER THE BSD LICENSE ON AN "AS IS" BASIS,
+WITHOUT WARRANTIES OR REPRESENTATIONS OF ANY KIND, EITHER EXPRESS OR IMPLIED.
+
+*/
+
+#ifndef MICROCODELAYOUT_H
+#define MICROCODELAYOUT_H
+
+#include <vector>
+
+#include "basetypes.h"
+#include "itemplaces.h"
+#include "treemodel.h"
+#include "ubytearray.h"
+#include "volumelayout.h"
+
+// Whether microcode updates have places of their own in an item, so that some can move in it. Formats that number
+// their items or list their sizes need more than that
+bool holdsMovableMicrocode(const TreeModel* model, const UModelIndex & holder);
+
+struct MicrocodeLayout {
+    UByteArray body;              // Empty when the updates don't fit
+    std::vector<MovedPart> moved; // From the first to the last, by their offsets in the item
+    UINT32 missing;               // How many bytes are too few
+    UModelIndex blockedBy;        // An item that stays and is in the way, or the entry of a FIT that leads to the
+                                  // empty place there. Invalid for the end of the item
+    bool isUpdateInTheWay;        // That item is an update which can't move
+};
+
+// Puts microcode updates of other sizes into the body of the item around them, which can be larger than it was.
+// Those behind a larger one move up to the next room, and all keep the alignment they have. Everything else stays
+MicrocodeLayout layOutMicrocode(const TreeModel* model, ItemPlaces & places, const UModelIndex & holder,
+                                const std::vector<VolumePart> & parts, const UINT32 bodySize);
+
+#endif // MICROCODELAYOUT_H
