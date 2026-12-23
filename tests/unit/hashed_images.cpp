@@ -51,7 +51,7 @@ std::string withDataChecksum(std::string file)
 
 // An image made around the body of a hash file that has the right hashes of its ranges. The hashes lie in none of
 // them, so they can be calculated over the image with others in their place
-static std::string withRightHashes(const HashedRanges & ranges,
+static std::string withRightHashes(const HashedRanges & ranges, const UINT32 imageSize,
                                    const std::function<std::string(const std::string &)> & make)
 {
     std::string image;
@@ -61,7 +61,7 @@ static std::string withRightHashes(const HashedRanges & ranges,
             std::string hash(SHA256_HASH_SIZE, 'h');
             if (pass != 0)
                 hash = sha2(image.substr(ranges[i].first, ranges[i].second), false);
-            body += hashEntry(hash, topAddress(HASHED_IMAGE_SIZE, ranges[i].first), ranges[i].second);
+            body += hashEntry(hash, topAddress(imageSize, ranges[i].first), ranges[i].second);
         }
         image = make(body);
     }
@@ -71,7 +71,7 @@ static std::string withRightHashes(const HashedRanges & ranges,
 std::string HashedImage::make() const
 {
     const HashedRanges ranges = { std::make_pair(0u, HASHED_VOLUME_SIZE), range };
-    return withRightHashes(ranges, [this](const std::string & body) {
+    return withRightHashes(ranges, HASHED_IMAGE_SIZE, [this](const std::string & body) {
         std::vector<std::string> files(1, amiHashFileOf(body, AMI_HASH_FILE_GUID));
         if (isSummed)
             files[0] = withDataChecksum(files[0]);
@@ -163,12 +163,27 @@ std::string dellImage(const std::vector<std::string> & volumes, const size_t tab
     return joined(volumes) + topVolume(files);
 }
 
+static std::string digestFileOf(const std::string & volume)
+{
+    const std::string digest = ffsSection(EFI_SECTION_RAW, sha2(volume, false));
+    return ffsFileWithGuid(textOf(LENOVO_OBB_DIGEST_FILE_GUID), EFI_FV_FILETYPE_FREEFORM, digest);
+}
+
 std::string lenovoImage(const std::vector<std::string> & volumes)
 {
-    const std::string digest = ffsSection(EFI_SECTION_RAW, sha2(volumes[0], false));
-    const std::string file =
-        ffsFileWithGuid(textOf(LENOVO_OBB_DIGEST_FILE_GUID), EFI_FV_FILETYPE_FREEFORM, digest);
-    return joined(volumes) + topVolume(std::vector<std::string>(1, file));
+    return joined(volumes) + topVolume(std::vector<std::string>(1, digestFileOf(volumes[0])));
+}
+
+std::string imageHashedTwice(const std::string & first, const std::string & second)
+{
+    const HashedRanges ranges = { std::make_pair(0u, HASHED_VOLUME_SIZE),
+                                  std::make_pair(HASHED_VOLUME_SIZE, HASHED_VOLUME_SIZE) };
+    const std::string volumes = first + second;
+    return withRightHashes(ranges, HASHED_IMAGE_SIZE + HASHED_VOLUME_SIZE, [&](const std::string & body) {
+        std::vector<std::string> files(1, amiHashFileOf(body, AMI_HASH_FILE_GUID));
+        files.push_back(digestFileOf(second));
+        return volumes + topVolume(files);
+    });
 }
 
 size_t hashesOfFormat(const size_t format)

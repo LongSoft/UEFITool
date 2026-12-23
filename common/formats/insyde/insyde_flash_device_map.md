@@ -61,3 +61,8 @@ The GUID tells what an area holds. Those that are known are the name of the entr
 | FDM-003 | warning | Insyde Flash Device Map candidate with unknown revision ... | the map stays in the padding around it |
 
 A map whose entries don't fit in it stays in the padding around it, without a message.
+
+## For the image builder
+
+The hash of an area is calculated anew after a change in it, as long as nothing signed covers the map. The checksum of
+the map stays, as it covers only the header.

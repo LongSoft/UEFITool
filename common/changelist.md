@@ -84,5 +84,7 @@ number of patches can follow.
 - Patches overwrite, so the size of the section stays as it is. More bytes can be written than were looked for, but
   not past the end of the data.
 - The patches of a section are applied in the order of the list, and each one sees what those before it wrote.
+- The checksum of an ACPI or Video BIOS table in the section follows, if it was right before. Older lists that
+  patch the checksum too go on working.
 - As in older versions, a line without a patch is skipped, and so is a patch that begins with something else. The
   others of its line are applied.

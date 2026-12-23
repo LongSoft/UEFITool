@@ -73,7 +73,9 @@ The engine is in `common/`. It builds with Qt types (`QByteArray`, `QString`) or
   - `microcodelayout.*` gives the microcode updates in a file, volume or region new places when one of them gets
     another size. Only those move that entries of a FIT lead to.
   - `renewedhashes.*` tells which vendor hashes no signature covers, by the records of where they are stored
-    (`ParserContext::addStoredHash`), and calculates them over a new image.
+    (`ParserContext::addStoredHash`), and calculates them over a new image. New data from the user keep the hashes
+    and checksums they come with. The hash of a flash descriptor is an exception, and so are the checksums of ACPI
+    and Video BIOS tables in a new body.
   - `itemplaces.*` tells which items have to stay where they are, and why: the parser's pins, cores, code that
     can't be linked anew, items whose addresses others keep, and those a list of changes asks to keep.
     `rebaseimage.*` and `newcode.*` link code that moved or is new for the place it runs at. The other code of a

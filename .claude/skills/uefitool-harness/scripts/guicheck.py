@@ -5,6 +5,7 @@ A scenario is text: a step on each line, and below it the lines that it has to p
 such a line stands for any text. gui_steps.h has the steps. The files of a scenario are made here, so that nothing
 depends on a corpus."""
 import concurrent.futures
+import hashlib
 import os
 import random
 import re
@@ -15,6 +16,7 @@ import make_crafted
 
 RAW_FILE, FREEFORM_FILE, PAD_FILE = 0x01, 0x02, 0xF0
 NAME = '%s%s%s%s%s%s%s%s-0000-0000-0000-000000000000'
+LENOVO_DIGEST_FILE = 'F57757FC-2603-404F-AAE2-34C6232388E8'
 
 
 def parse(text):
@@ -118,6 +120,16 @@ def files_of_copies():
     files = files_of_volume()
     volumes = [[files['a.ffs'], files['b.ffs']], [files['a.ffs'], files['c.ffs']], [ffs('A', b'x' * 32)]]
     files['image.bin'] = b''.join(make_crafted.volume(v) for v in volumes)
+    return files
+
+
+def files_of_hashed_copies():
+    """An image with the same volume twice, and a file with a hash that stands for both"""
+    files = files_of_volume()
+    volume = make_crafted.volume([files['a.ffs'], files['b.ffs']])
+    digest = make_crafted.raw_section(hashlib.sha256(volume).digest())
+    holder = make_crafted.volume([make_crafted.ffs_file(LENOVO_DIGEST_FILE, FREEFORM_FILE, digest)])
+    files['image.bin'] = volume * 2 + holder
     return files
 
 
@@ -494,6 +506,42 @@ SCENARIOS = {
         do actionKeepInPlace
         tell dialog
           > dialog: none
+        '''),
+    'a hash that follows a change in both copies': (files_of_hashed_copies, '''
+        open image.bin
+        select 0.0.0
+        do actionRemove
+        answer Only this one
+        settle
+        tell tab
+          > tab: behind | Can be saved after 1 question | [Save image...] [Log]
+          > tab: Changes
+          > tab: - Remove | AAAAAAAA-0000-0000-0000-000000000000 (0.0.0 at 48h)
+          > tab: What this leads to
+          > tab: - Asks on saving | Hashes or signatures that are right won't be any more*
+          > tab: - - | Lenovo OBB digest covers the change at 48h. It stands for the volume at 2000h too, which *
+        do actionTakeBackLast
+        do actionRemove
+        answer Both of them
+        settle
+        tell tab
+          > tab: behind | Can be saved | [Save image...] [Log]
+          > tab: Changes
+          > tab: - Remove | AAAAAAAA-0000-0000-0000-000000000000 (0.0.0 at 48h)
+          > tab: - Remove | AAAAAAAA-0000-0000-0000-000000000000 (0.1.0 at 2048h)
+          > tab: What this leads to
+          > tab: - Note | 1 hash calculated anew: Lenovo OBB digest over 0h to 2000h
+        do actionSaveChanges
+        file list.txt
+        do actionSaveImageFile
+        file new.bin
+        answer Yes
+        select 0.1.0
+        tell tree
+          > tree: current 0.1.0 | Padding file | File
+        builder image.bin list.txt -o built.bin
+        compare new.bin built.bin
+          > compare: same
         '''),
     'a list of changes': (files_of_lists, '''
         tell action actionLoadChanges

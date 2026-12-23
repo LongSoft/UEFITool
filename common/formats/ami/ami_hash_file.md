@@ -93,4 +93,6 @@ The reserved bytes of version 3.
 
 ## For the image builder
 
-A change in a range needs a new hash in the file.
+In versions 2 and 3 the hash of a range is calculated anew after a change in it, as long as nothing signed covers the
+file. Version 3 has one hash over all ranges. The hash of version 1 stays, as something signed covers it in the images
+that have one. New data for the file itself keep the hashes they come with.

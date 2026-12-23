@@ -85,5 +85,7 @@ Nothing.
 
 ## For the image builder
 
-A table can move with its section or file. Its checksum covers the whole table and has to be computed again
-when the table changes.
+A table can move with its section or file. Its checksum covers the whole table, and follows a patch of the section or
+new data for it if it was right before. A checksum of 0 in new data stays, as the firmware fills it in, unless the
+table was right with it. A section or file that is replaced as a whole keeps the checksum it comes with, and a wrong
+one is asked about.

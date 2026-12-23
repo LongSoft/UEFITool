@@ -27,6 +27,15 @@ There are some other projects that use UEFITool's engine:
 * UEFIExtract, which uses ffsParser to parse supplied firmware image into a tree structure and dumps the parsed structure recursively on the FS. Jethro Beekman's [tree](https://github.com/jethrogb/uefireverse) utility can be used to work with the extracted tree.
 * UEFIFind, which uses ffsParser to find image elements containing a specified pattern. It was developed for [UBU](https://winraid.level1techs.com/t/tool-guide-news-uefi-bios-updater-ubu/30357) project.
 
+## What follows a change
+
+Both the GUI and UEFIBuilder correct what depends on the changed bytes, and say so:
+
+* **Sizes and checksums** of sections, files and volumes always follow.
+* **Hashes** by which vendors protect volumes (AMI, Dell, Insyde, Lenovo and Phoenix) are calculated anew if nothing signed covers them, and so is the one of Intel's flash descriptor.
+* **Checksums of ACPI and Video BIOS tables** follow a patch of their section or a new body for it, if they were right before.
+* **Signatures**, and the hashes under them, such as those of Boot Guard, stay as they are, since only the vendor can sign them anew. A question tells which of them won't be right any more.
+
 ## Changing images in the GUI
 
 The right-click menu of an item inserts, replaces and removes files and sections, and replaces regions, volumes, padding and microcode updates. Sizes and checksums are corrected, packed data is packed again, and files move where they have to. A microcode update can be replaced by a larger or smaller one: the updates behind it move, and the entries of the Intel Firmware Interface Table (FIT) follow them. `Keep in place` holds an item where it is, whatever moves around it.

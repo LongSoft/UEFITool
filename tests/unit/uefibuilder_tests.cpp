@@ -26,6 +26,7 @@
 #include "../../common/buildsession.h"
 #include "../../common/formats/uefi/uefi_file.h"
 #include "../../common/formats/uefi/uefi_section.h"
+#include "hashed_images.h"
 #include "image_helpers.h"
 #include "parsed_image.h"
 #include "test_folder.h"
@@ -150,6 +151,72 @@ TEST_CASE("An open question is answered by its own name only, and one that isn't
     CHECK(run.code == ExitCodes::Done);
     CHECK(holds(run.out, "Allowed own-file: "));
     CHECK(isThere(folder.output));
+}
+
+// The first bytes of the hash of a volume, as the log shows them
+static std::string startOfHash(const std::string & volume)
+{
+    return str(UString(toBytes(sha2(volume, false).substr(0, 4)).toHex().constData())) + "...";
+}
+
+TEST_CASE("A file under a hash that nothing signs is removed without a question, and the log has both hashes")
+{
+    BuilderFolder folder;
+    std::vector<std::string> files(1, fileWith('A', 0x100));
+    files.push_back(fileWith('B', 0x100));
+    const std::string image = imageHashedBy(HASHED_BY_INSYDE, files);
+    const Words words = { folder.file("image.bin", image), "remove", guidOf('A'), "-o", folder.output };
+    const Run run = runWith(words);
+    CHECK(run.code == ExitCodes::Done);
+    CHECK_FALSE(holds(run.out, "Question"));
+    CHECK(holds(run.out, "Note: 1 hash calculated anew: Insyde flash map hash over 0h to 10000h"));
+    const std::string changed = contentOf(folder.output);
+    CHECK(changed.size() == image.size());
+    const std::string text = "calculated anew, "
+        + startOfHash(changed.substr(0, HASHED_VOLUME_SIZE))
+        + ", was "
+        + startOfHash(image.substr(0, HASHED_VOLUME_SIZE));
+    CHECK(holds(contentOf(folder.output + ".log"), text));
+}
+
+TEST_CASE("A hash that has to stay is asked about, also when another one follows the same change")
+{
+    BuilderFolder folder;
+    const std::string volume = ffsVolume({ fileWith('A', 0x100), fileWith('B', 0x100) }, HASHED_VOLUME_SIZE);
+    const std::string image = folder.file("image.bin", imageHashedTwice(volume, volume));
+    const std::string one = folder.list("remove " + guidOf('A') + " 1/2");
+    const Words first = { image, one, "-o", folder.output, "--allow", "recovery" };
+    const Run asked = runWith(first);
+    CHECK(asked.code == ExitCodes::OpenQuestions);
+    CHECK(holds(asked.out, "Question broken-hash: "));
+    CHECK(holds(asked.out, "Lenovo OBB digest covers the change at 48h. It stands for the volume at 10000h too"));
+    CHECK(holds(asked.out, "Note: 1 hash calculated anew: AMI v2 protected range hash over 0h to 10000h"));
+    CHECK_FALSE(isThere(folder.output));
+
+    // With the same change in both volumes, all hashes follow
+    const Words both = { image,     folder.list("remove " + guidOf('A') + " all"), "-o", folder.output, "--allow",
+                         "recovery" };
+    const Run run = runWith(both);
+    CHECK(run.code == ExitCodes::Done);
+    CHECK_FALSE(holds(run.out, "broken-hash"));
+    CHECK(holds(run.out, "Note: 3 hashes calculated anew, the first one: "));
+}
+
+TEST_CASE("A patch of a table corrects its checksum")
+{
+    BuilderFolder folder;
+    const std::string revision("\x01\0\0\0", 4);
+    const std::string table = acpiTable("SSDT", 0x40, 2, "OEMID TABLE_ID", revision, "INTL", revision);
+    const std::string file = ffsFile('A', EFI_FV_FILETYPE_FREEFORM, ffsSection(EFI_SECTION_RAW, table));
+    const std::string image = folder.file("image.bin", ffsVolume({ file }));
+    const Words words = { image, guidOf('A'), "19", "O:3F:01", "-o", folder.output };
+    const Run run = runWith(words);
+    CHECK(run.code == ExitCodes::Done);
+    CHECK(holds(run.out, "Note: 1 checksum corrected: ACPI table SSDT TABLE_ID"));
+    std::string changed = table;
+    changed.back() = '\x01';
+    putChecksum8(changed, 9);
+    CHECK((contentOf(folder.output).find(changed) != std::string::npos));
 }
 
 TEST_CASE("The new image is what the engine makes, and its log says how")

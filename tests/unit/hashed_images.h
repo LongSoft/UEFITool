@@ -67,6 +67,8 @@ size_t hashesOfFormat(const size_t format);
 // bytes. Dell's are in a table, which an image can have several times
 std::string dellImage(const std::vector<std::string> & volumes, const size_t tables = 1);
 std::string lenovoImage(const std::vector<std::string> & volumes);
+// An image with the volume twice. AMI has a hash for each, and Lenovo's digest stands for both
+std::string imageHashedTwice(const std::string & first, const std::string & second);
 
 // A flash descriptor of the 16 KB layout with its hash, and a byte of it that no structure uses
 std::string hashedDescriptor(const char unused);

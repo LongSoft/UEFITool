@@ -72,4 +72,5 @@ Nothing.
 
 ## For the image builder
 
-A changed table should get a new checksum.
+The checksum follows a patch of the section with the table, or new data for it, if it was right before. Many tables
+come with a wrong one from their vendors, which stays as it is.
