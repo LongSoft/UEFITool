@@ -35,7 +35,8 @@ struct TreeDifference {
 
 // Every item that the changes don't touch has to be there after a build, in the same order and with the same
 // bytes. Free space, empty pad files and the room next to microcode updates are the builder's to arrange, and code
-// can be linked for a new place. The entries of a FIT have to lead to the updates that they led to
+// can be linked for a new place. The entries of a FIT have to lead to the updates that they led to. A vendor hash
+// can have another value where the parser found it right before, and finds it right again
 class TreeComparison {
 public:
     TreeComparison(const TreeModel & before, const TreeModel & after, const ItemChanges & itemChanges);
@@ -80,6 +81,8 @@ private:
     std::map<const void*, UModelIndex> oldItems; // By the item of the new tree
     std::set<const void*> looseItems;            // Of the old tree, compared by their bytes alone
     std::set<const void*> sameItems;             // Of the new tree, with all in them
+    std::set<UINT32> oldRightHashes;             // Of each tree, the groups of the right hashes and signatures
+    std::set<UINT32> newRightHashes;
 
     void collectSplitRests(const UModelIndex & index);
     void collectMicrocodeHolders(const TreeModel & model, const UModelIndex & index);
@@ -104,6 +107,7 @@ private:
     bool isOfKind(const ExpectedItem & item, const UModelIndex & newItem) const;
     void compareNewItem(const ExpectedItem & item, const UModelIndex & newItem);
     bool hasBody(const UModelIndex & oldItem, const UModelIndex & newItem, const UByteArray & expected);
+    UByteArray withNewHashes(const UModelIndex & oldItem, const UModelIndex & newItem) const;
     bool hasSameDataBehindRoom(const UModelIndex & oldItem, const UModelIndex & newItem) const;
     void compareLeaves(const UModelIndex & oldItem, const UModelIndex & newItem);
     void compareItems(const UModelIndex & oldItem, const UModelIndex & newItem);

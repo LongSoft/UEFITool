@@ -15,6 +15,7 @@
 #include <string>
 #include <vector>
 
+#include "hashed_images.h"
 #include "image_helpers.h"
 #include "parsed_image.h"
 #include "unit_tests.h"
@@ -113,6 +114,70 @@ TEST_CASE("Several changes break a hash once, and each hash on its own")
     REQUIRE(found.size() == 2);
     CHECK(found[0].text == UString("Dell protected range hash covers the change at 2h"));
     CHECK(found[1].text == UString("Dell protected range hash covers the change at 5h"));
+}
+
+TEST_CASE("A stored hash that is right again after a change under it isn't broken")
+{
+    PlainImage before;
+    before.addHash(IntegrityResults::Valid, 0x00, 0x10);
+    before.addStoredHash(1);
+    CHECK(before.changedAt(0x08).empty());
+
+    UByteArray bytes = before.bytes;
+    bytes[8] = 'X';
+    const UINT8 results[] = { IntegrityResults::Invalid, IntegrityResults::NotVerified };
+    for (size_t i = 0; i < sizeof(results) / sizeof(results[0]); i++) {
+        CAPTURE(i);
+        PlainImage changed;
+        changed.addHash(results[i], 0x00, 0x10);
+        changed.addStoredHash(1);
+        const ParsedImage after = { bytes, changed.model, changed.messages };
+        const std::vector<BuildEffect> found = effectsOf(before.image(), after);
+        REQUIRE(found.size() == 1);
+        CHECK(found[0].kind == BuildEffectKinds::BreaksHash);
+        CHECK(found[0].text == UString("Dell protected range hash covers the change at 8h"));
+    }
+    // It can also be gone
+    const PlainImage without;
+    const ParsedImage after = { bytes, without.model, without.messages };
+    CHECK(effectsOf(before.image(), after).size() == 1);
+}
+
+TEST_CASE("One of two hashes over the same bytes that is wrong now is broken")
+{
+    PlainImage before;
+    PlainImage changed;
+    for (UINT32 group = 1; group < 3; group++) {
+        before.addHash(IntegrityResults::Valid, 0x00, 0x10, group);
+        before.addStoredHash(group);
+        changed.addStoredHash(group);
+    }
+    changed.addHash(IntegrityResults::Valid, 0x00, 0x10, 1);
+    changed.addHash(IntegrityResults::Invalid, 0x00, 0x10, 2);
+    UByteArray bytes = before.bytes;
+    bytes[8] = 'X';
+    const ParsedImage after = { bytes, changed.model, changed.messages };
+    CHECK(effectsOf(before.image(), after).size() == 1);
+}
+
+TEST_CASE("A stored hash whose item moved is the same one")
+{
+    HashedImage contents = imageWithThreeFiles();
+    const std::string image = contents.make();
+    const Parsed before(image);
+    // The hash file goes behind the other one, which the second range doesn't cover then
+    const std::string hashFile = image.substr(HASHED_VOLUME_SIZE + 0x48, HASHED_LAST_FILES - HASH_SECTION + 0x18);
+    const std::string other = padTo(contents.last[0], ALIGN8(contents.last[0].size()), '\xFF');
+    std::string moved = image;
+    moved.replace(HASHED_VOLUME_SIZE + 0x48, hashFile.size() + other.size(), other + hashFile);
+    const Parsed after(moved);
+    const std::vector<BuildEffect> found = effectsOf(before.image(), after.image());
+    size_t broken = 0;
+    for (size_t i = 0; i < found.size(); i++) {
+        if (found[i].kind == BuildEffectKinds::BreaksHash)
+            broken++;
+    }
+    CHECK(broken == 1);
 }
 
 TEST_CASE("A hash that can't be verified may break, and one that is wrong can't")

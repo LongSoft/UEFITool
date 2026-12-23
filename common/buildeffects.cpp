@@ -43,6 +43,8 @@ struct HashFacts {
 // What tells a hash from the others in either image: the place of its item, what it is, and the bytes it covers
 typedef std::pair<std::pair<UINT32, bool>, std::pair<std::pair<UINT8, UINT16>, ByteRanges>> HashIdentity;
 typedef std::map<HashIdentity, std::vector<HashFacts>> HashesByIdentity;
+// The same without the place, for a hash whose item moved
+typedef HashIdentity::second_type HashContent;
 
 // An address in an image, and where it leads
 struct ReferenceFacts {
@@ -94,6 +96,7 @@ private:
     std::map<const void*, size_t> oldNumbers; // Of the items with new data, by item, counted from 1
     std::map<const void*, size_t> newNumbers;
     std::vector<BuildEffect> effects;
+    std::vector<UModelIndex> newHashHolders; // The items with hashes that follow a change
     // Of pairs of paddings, how many bytes at their ends are the same
     std::map<std::pair<const void*, const void*>, UINT32> sameEnds;
 
@@ -106,7 +109,11 @@ private:
     bool findHashOverChange(const HashFacts & hash);
     void findDroppedHashes(const UModelIndex & index);
     void compareHash(const HashFacts & hash, const HashFacts* hashNow);
+    std::vector<bool> findRightHashes(const std::vector<HashFacts> & oldHashes,
+                                      const std::vector<HashFacts> & newHashes) const;
     void compareHashes();
+    bool isAtNewHash(const UINT64 place) const;
+    bool hasOnlyNewHashes(const UModelIndex & index) const;
     void compareRecoveryPaths(const UModelIndex & index);
     bool isUnchanged(const UModelIndex & oldItem, const UModelIndex & newItem) const;
     bool hasSameBytes(const UModelIndex & oldItem, const UModelIndex & newItem) const;
@@ -272,16 +279,32 @@ static bool isBetterKnown(const HashFacts & left, const HashFacts & right)
     return rankOf(left) > rankOf(right);
 }
 
+static HashIdentity identityOf(const TreeModel & model, const HashFacts & hash)
+{
+    const std::pair<UINT32, bool> place(model.base(hash.holder), model.inImage(hash.holder));
+    const std::pair<UINT8, UINT16> kind(hash.mechanism, hash.algorithm);
+    return std::make_pair(place, std::make_pair(kind, hash.covered));
+}
+
+// The groups of the hashes that can be calculated anew, as the parser says where they are stored
+static void collectStoredGroups(const TreeModel & model, const UModelIndex & index, std::set<UINT32> & groups)
+{
+    const std::vector<ItemRecord> records = model.records(index, RecordKinds::StoredHash);
+    for (size_t i = 0; i < records.size(); i++) {
+        STORED_HASH_RECORD hashRecord = { };
+        if (ByteReader(records[i].data).read(0, hashRecord))
+            groups.insert(hashRecord.group);
+    }
+    for (int i = 0; i < model.rowCount(index); i++)
+        collectStoredGroups(model, model.index(i, 0, index), groups);
+}
+
 // The hashes of one identity go from the best known to the wrong ones, to pair them with those of the other image
 static HashesByIdentity byIdentity(const TreeModel & model, const std::vector<HashFacts> & hashes)
 {
     HashesByIdentity found;
-    for (size_t i = 0; i < hashes.size(); i++) {
-        const HashFacts & hash = hashes[i];
-        const std::pair<UINT32, bool> place(model.base(hash.holder), model.inImage(hash.holder));
-        const std::pair<UINT8, UINT16> kind(hash.mechanism, hash.algorithm);
-        found[std::make_pair(place, std::make_pair(kind, hash.covered))].push_back(hash);
-    }
+    for (size_t i = 0; i < hashes.size(); i++)
+        found[identityOf(model, hashes[i])].push_back(hashes[i]);
     for (HashesByIdentity::iterator it = found.begin(); it != found.end(); ++it)
         std::stable_sort(it->second.begin(), it->second.end(), isBetterKnown);
     return found;
@@ -346,6 +369,44 @@ void EffectFinder::compareHash(const HashFacts & hash, const HashFacts* const ha
     addEffect(kind, hash.holder, name + text, hash.group);
 }
 
+// Which of the stored hashes are as right as before, each with one of the new image. Those that stayed at their
+// place go first, and a hash whose item moved gets one of the others. A signature isn't among them: that it is
+// right again says nothing about whose it is
+std::vector<bool> EffectFinder::findRightHashes(const std::vector<HashFacts> & oldHashes,
+                                                const std::vector<HashFacts> & newHashes) const
+{
+    std::map<HashIdentity, UINT32> rightAtPlace;
+    std::map<HashContent, UINT32> rightAnywhere;
+    for (size_t i = 0; i < newHashes.size(); i++) {
+        if (newHashes[i].result != IntegrityResults::Valid)
+            continue;
+        const HashIdentity identity = identityOf(after.model, newHashes[i]);
+        rightAtPlace[identity]++;
+        rightAnywhere[identity.second]++;
+    }
+    std::set<UINT32> storedGroups;
+    collectStoredGroups(before.model, before.model.index(0, 0), storedGroups);
+    std::vector<bool> isRight(oldHashes.size(), false);
+    for (int pass = 0; pass < 2; pass++) {
+        for (size_t i = 0; i < oldHashes.size(); i++) {
+            const HashFacts & hash = oldHashes[i];
+            const bool wasRight = hash.result == IntegrityResults::Valid && storedGroups.count(hash.group) > 0;
+            if (!wasRight || isRight[i])
+                continue;
+            const HashIdentity identity = identityOf(before.model, hash);
+            UINT32 & others = rightAnywhere[identity.second];
+            UINT32 & same = rightAtPlace[identity];
+            if (others == 0 || (pass == 0 && same == 0))
+                continue;
+            others--;
+            if (pass == 0)
+                same--;
+            isRight[i] = true;
+        }
+    }
+    return isRight;
+}
+
 // A hash also breaks when its stored value changes, and only the parser knows where that lies. Some formats have
 // no record of a hash that is wrong, so one that is gone is broken too. Those over a change are told as that
 void EffectFinder::compareHashes()
@@ -355,8 +416,12 @@ void EffectFinder::compareHashes()
     collectHashes(before.model, before.model.index(0, 0), oldHashes);
     collectHashes(after.model, after.model.index(0, 0), newHashes);
     std::vector<HashFacts> hashes;
+    const std::vector<bool> isRight = findRightHashes(oldHashes, newHashes);
     for (size_t i = 0; i < oldHashes.size(); i++) {
-        if (!findHashOverChange(oldHashes[i]))
+        UINT64 place = 0;
+        if (isRight[i] && firstChangedByte(oldHashes[i].covered, place))
+            newHashHolders.push_back(oldHashes[i].holder);
+        if (!isRight[i] && !findHashOverChange(oldHashes[i]))
             hashes.push_back(oldHashes[i]);
     }
     const HashesByIdentity known = byIdentity(before.model, hashes);
@@ -387,6 +452,39 @@ static const char* recoveryPathName(const UINT8 reason)
     }
 }
 
+// Whether a place lies in an item with a new hash, or in the header of its file, whose checksum follows
+bool EffectFinder::isAtNewHash(const UINT64 place) const
+{
+    const UModelIndex item = before.model.findByBase((UINT32)place);
+    for (size_t i = 0; i < newHashHolders.size(); i++) {
+        UModelIndex holder = newHashHolders[i];
+        while (holder.isValid() && holder != item && before.model.type(holder) != Types::File)
+            holder = before.model.parent(holder);
+        if (holder.isValid() && holder == item)
+            return true;
+    }
+    return false;
+}
+
+bool EffectFinder::hasOnlyNewHashes(const UModelIndex & index) const
+{
+    if (newHashHolders.empty())
+        return false;
+    const std::vector<std::pair<UINT32, UINT32>> places = before.model.imageRanges(index);
+    for (size_t i = 0; i < places.size(); i++) {
+        UINT64 start = places[i].first;
+        const UINT64 end = start + places[i].second;
+        const std::pair<UINT64, UINT64>* change = changeIn(start, end);
+        while (change) {
+            if (!isAtNewHash(std::max(start, change->first)))
+                return false;
+            start = change->second;
+            change = changeIn(start, end);
+        }
+    }
+    return true;
+}
+
 void EffectFinder::compareRecoveryPaths(const UModelIndex & index)
 {
     const std::vector<ItemRecord> records = before.model.records(index, RecordKinds::RecoveryPath);
@@ -394,10 +492,13 @@ void EffectFinder::compareRecoveryPaths(const UModelIndex & index)
     const bool isChanged = !records.empty() && firstChangedByteOf(index, place);
     for (size_t i = 0; isChanged && i < records.size(); i++) {
         RECOVERY_PATH_RECORD pathRecord = { };
-        if (ByteReader(records[i].data).read(0, pathRecord))
-            addEffect(BuildEffectKinds::RecoveryPath, index,
-                      usprintf("%s on the recovery path changed at %llXh", recoveryPathName(pathRecord.reason),
-                               (unsigned long long)place));
+        if (!ByteReader(records[i].data).read(0, pathRecord))
+            continue;
+        UString text = usprintf("%s on the recovery path changed at %llXh", recoveryPathName(pathRecord.reason),
+                                (unsigned long long)place);
+        if (hasOnlyNewHashes(index))
+            text += UString(", as a hash in it was calculated anew");
+        addEffect(BuildEffectKinds::RecoveryPath, index, text);
     }
     for (int i = 0; i < before.model.rowCount(index); i++)
         compareRecoveryPaths(before.model.index(i, 0, index));

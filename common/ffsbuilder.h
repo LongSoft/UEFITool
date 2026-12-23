@@ -29,6 +29,7 @@ WITHOUT WARRANTIES OR REPRESENTATIONS OF ANY KIND, EITHER EXPRESS OR IMPLIED.
 #include "messages.h"
 #include "microcodelayout.h"
 #include "protectedranges.h"
+#include "renewedhashes.h"
 #include "treemodel.h"
 #include "volumelayout.h"
 
@@ -53,11 +54,12 @@ enum : UINT8 {
     Removed = 12,
     NotLinked = 13, // New code that can't run in its place, as it can't be linked for it
     Unaligned = 14, // New code that is linked for its place, but asks for more alignment than that has
-    Stays = 15,  // From here on it isn't what the build did, but what it decided on the way and why: an item that
+    Renewed = 15,   // A hash that no signature covers, calculated anew over a change
+    Stays = 16,  // From here on it isn't what the build did, but what it decided on the way and why: an item that
                  // has to stay where it is
-    Tried = 16,  // What a build tried, and how far that led
-    Failed = 17, // Why there is no image
-    Unchanged = 18 // A field over a change that has the value it had
+    Tried = 17,  // What a build tried, and how far that led
+    Failed = 18, // Why there is no image
+    Unchanged = 19 // A field over a change that has the value it had
 };
 }
 
@@ -214,6 +216,13 @@ private:
         bool operator==(const NewReference & other) const { return value == other.value && cause == other.cause; }
     };
 
+    // The bytes that a stored hash gets, as something under it changed
+    struct NewHash {
+        UByteArray bytes;
+        UINT8 mechanism;
+        UModelIndex cause; // The item with the first change under it, as it was
+    };
+
     // What the data of a section was packed to in the round before
     struct PackedBefore {
         UByteArray data;
@@ -240,12 +249,17 @@ private:
     bool hasNewCode; // That has to be linked for its place, and anew when that changes
     std::vector<std::pair<UModelIndex, UModelIndex>> movedUpdates; // With the item whose new size moved them
     std::map<const void*, NewReference> newReferences;             // Of the entries of FITs that lead to them
-    std::map<const void*, PackedBefore> packedBefore;              // By the section. Packing takes long
+    std::map<const void*, std::map<UINT32, NewHash>> newHashes; // By the item that holds them, and the place in it
+    std::map<const void*, PackedBefore> packedBefore;           // By the section. Packing takes long
 
     void reset();
     void clearResults();
     UByteArray buildRoot(const UModelIndex & root);
     void buildUntilPlacesStay(const UModelIndex & root, UByteArray & image);
+    void buildUntilHashesStay(const UModelIndex & root, UByteArray & image);
+    bool isInOtherChange(const UModelIndex & index) const;
+    bool markNewHash(const RenewableHash & hash, const UByteArray & oldImage, const UByteArray & image);
+    void writeNewHashes(const UModelIndex & index, BuiltBytes & item);
     Distance distanceOf(const UModelIndex & index, const Distance & around) const;
     Distance distanceIn(const UModelIndex & index, const Distance & own) const;
     UINT32 linkDistance(const UModelIndex & index, const Distance & own);

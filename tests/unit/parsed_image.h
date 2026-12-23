@@ -122,6 +122,11 @@ struct PlainImage {
     {
         return changedAt(std::vector<UINT32>(1, offset));
     }
+    ParsedImage image() const
+    {
+        const ParsedImage parsed = { bytes, model, messages };
+        return parsed;
+    }
     void addHash(const UINT8 result, const UINT32 offset, const UINT32 size, const UINT32 group = 1,
                  const UINT8 mechanism = IntegrityMechanisms::DellRanges)
     {
@@ -132,6 +137,14 @@ struct PlainImage {
         integrityRecord.mechanism = mechanism;
         integrityRecord.result = result;
         REQUIRE(model.addRecord(item, integrityRecord));
+    }
+    // Says that the item holds the hash of a group
+    void addStoredHash(const UINT32 group)
+    {
+        STORED_HASH_RECORD hashRecord = { };
+        hashRecord.group = group;
+        hashRecord.form = StoredHashForms::Plain;
+        REQUIRE(model.addRecord(item, hashRecord));
     }
     TreeModel model;
     UByteArray bytes;

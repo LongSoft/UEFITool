@@ -33,6 +33,20 @@ WITHOUT WARRANTIES OR REPRESENTATIONS OF ANY KIND, EITHER EXPRESS OR IMPLIED.
 
 static const size_t MAX_DIFFERENCES = 20;
 
+// All records of a group have the same result
+static void collectRightHashes(const TreeModel & model, const UModelIndex & index, std::set<UINT32> & groups)
+{
+    const std::vector<ItemRecord> records = model.records(index, RecordKinds::Integrity);
+    for (size_t i = 0; i < records.size(); i++) {
+        INTEGRITY_RECORD integrityRecord = { };
+        if (ByteReader(records[i].data).read(0, integrityRecord)
+            && integrityRecord.result == IntegrityResults::Valid)
+            groups.insert(integrityRecord.group);
+    }
+    for (int i = 0; i < model.rowCount(index); i++)
+        collectRightHashes(model, model.index(i, 0, index), groups);
+}
+
 TreeComparison::TreeComparison(const TreeModel & before, const TreeModel & after, const ItemChanges & itemChanges)
     : oldModel(before),
       newModel(after),
@@ -44,6 +58,8 @@ TreeComparison::TreeComparison(const TreeModel & before, const TreeModel & after
     collectSplitRests(oldModel.index(0, 0));
     collectMicrocodeHolders(oldModel, oldModel.index(0, 0));
     collectMicrocodeHolders(newModel, newModel.index(0, 0));
+    collectRightHashes(oldModel, oldModel.index(0, 0), oldRightHashes);
+    collectRightHashes(newModel, newModel.index(0, 0), newRightHashes);
     for (size_t i = 0; i < changes.replacements.size(); i++) {
         replacements[changes.replacements[i].index.internalPointer()] = i;
         markHolders(changes.replacements[i].index);
@@ -556,15 +572,64 @@ bool TreeComparison::hasSameDataBehindRoom(const UModelIndex & oldItem, const UM
     return isEmptyPlace(longer.left(room)) && longer.mid(room) == shorter;
 }
 
+// Whether an item has a hash at a place in its bytes that is right for everything it stands for
+static bool hasRightHash(const TreeModel & model, const UModelIndex & index, const UINT32 place,
+                         const std::set<UINT32> & rightGroups)
+{
+    bool isFound = false;
+    const std::vector<ItemRecord> records = model.records(index, RecordKinds::StoredHash);
+    for (size_t i = 0; i < records.size(); i++) {
+        STORED_HASH_RECORD hashRecord = { };
+        if (!ByteReader(records[i].data).read(0, hashRecord) || hashRecord.offset != place)
+            continue;
+        if (rightGroups.count(hashRecord.group) == 0)
+            return false;
+        isFound = true;
+    }
+    return isFound;
+}
+
+// The header and body an item has to have now: its own, but with each hash that was right and is right again as it
+// is in the new tree. The checksum of a file without sections follows such a hash
+UByteArray TreeComparison::withNewHashes(const UModelIndex & oldItem, const UModelIndex & newItem) const
+{
+    UByteArray bytes = oldModel.header(oldItem) + oldModel.body(oldItem);
+    const UByteArray found = newModel.header(newItem) + newModel.body(newItem);
+    if (bytes.size() != found.size())
+        return bytes;
+    bool hasNewHash = false;
+    const std::vector<ItemRecord> records = oldModel.records(oldItem, RecordKinds::StoredHash);
+    for (size_t i = 0; i < records.size(); i++) {
+        STORED_HASH_RECORD hashRecord = { };
+        if (!ByteReader(records[i].data).read(0, hashRecord)
+            || !hasRightHash(oldModel, oldItem, hashRecord.offset, oldRightHashes)
+            || !hasRightHash(newModel, newItem, hashRecord.offset, newRightHashes))
+            continue;
+        const int start = (int)hashRecord.offset;
+        const int size = (int)hashOf(hashRecord.algorithm, UByteArray()).size();
+        const UByteArray newHash = found.mid(start, size);
+        if (newHash == bytes.mid(start, size))
+            continue;
+        bytes = bytes.left(start) + newHash + bytes.mid(start + size);
+        hasNewHash = true;
+    }
+    const int checksum = (int)offsetof(EFI_FFS_FILE_HEADER, IntegrityCheck.Checksum.File);
+    if (hasNewHash && oldModel.type(oldItem) == Types::File && checksum < bytes.size())
+        bytes[checksum] = found.at(checksum);
+    return bytes;
+}
+
 void TreeComparison::compareLeaves(const UModelIndex & oldItem, const UModelIndex & newItem)
 {
     if (hasSameDataBehindRoom(oldItem, newItem)) {
         looseItems.insert(oldItem.internalPointer());
         return;
     }
-    if (!hasBody(oldItem, newItem, oldModel.body(oldItem)))
+    const UByteArray expected = withNewHashes(oldItem, newItem);
+    const int headerSize = (int)oldModel.headerSize(oldItem);
+    if (!hasBody(oldItem, newItem, expected.mid(headerSize)))
         addDifference(oldItem, newItem, usprintf("has another body, at %Xh", newModel.base(newItem)));
-    UByteArray oldHeader = oldModel.header(oldItem);
+    UByteArray oldHeader = expected.left(headerSize);
     const UByteArray newHeader = newModel.header(newItem);
     REFERENCE_RECORD reference = { };
     ReferenceTarget target = ReferenceTarget();

@@ -36,7 +36,9 @@ WITHOUT WARRANTIES OR REPRESENTATIONS OF ANY KIND, EITHER EXPRESS OR IMPLIED.
 #include "formats/uefi/uefi_file.h"
 #include "formats/uefi/uefi_section.h"
 #include "formats/uefi/uefi_volume.h"
+#include "protectedranges.h"
 #include "records.h"
+#include "renewedhashes.h"
 #include "treecomparison.h"
 #include "types.h"
 #include "utility.h"
@@ -479,6 +481,7 @@ private:
     void judgeMessage(const BuildEffect & effect);
     void judgeLog();
     void addNote(const UINT8 result, const bool isForMicrocode = false);
+    void addHashNote();
 };
 
 } // namespace
@@ -899,6 +902,51 @@ void BuildJudge::addNote(const UINT8 result, const bool isForMicrocode)
     outcome.notes.push_back(lineOf(first->index, text + details));
 }
 
+// Whether a line of the log is about a hash
+static bool isAboutHash(const TreeModel & model, const BuildLogEntry & entry, const RenewableHash & hash)
+{
+    const ByteRanges places = placesOf(&model, hash.holder, hash.offset, 1);
+    return hash.holder == entry.index
+        && !places.empty()
+        && !entry.written.empty()
+        && places[0].first == entry.written[0].first;
+}
+
+// The hashes that follow a change are one note as well, which says what the first of them goes over
+void BuildJudge::addHashNote()
+{
+    UINT32 count = 0;
+    const BuildLogEntry* first = NULL;
+    for (size_t i = 0; i < log.size(); i++) {
+        if (log[i].result != BuildResults::Renewed)
+            continue;
+        if (count == 0)
+            first = &log[i];
+        count++;
+    }
+    if (count == 0)
+        return;
+    UString text("1 hash calculated anew: ");
+    if (count > 1)
+        text = usprintf("%u hashes calculated anew, the first one: ", count);
+    const std::vector<RenewableHash> hashes = renewableHashes(&before.model);
+    for (size_t i = 0; i < hashes.size(); i++) {
+        if (!isAboutHash(before.model, *first, hashes[i]))
+            continue;
+        const ByteRanges & covered = hashes[i].covered[0];
+        text += integrityMechanismToUString(hashes[i].mechanism)
+            + usprintf(" over %llXh to %llXh", (unsigned long long)covered[0].first,
+                       (unsigned long long)covered[0].second);
+        const UINT32 others = (UINT32)covered.size() - 1;
+        if (others == 1)
+            text += UString(" and 1 more range");
+        else if (others > 1)
+            text += usprintf(" and %u more ranges", others);
+        break;
+    }
+    outcome.notes.push_back(lineOf(first->index, text));
+}
+
 void BuildJudge::judgeLog()
 {
     for (size_t i = 0; i < log.size(); i++) {
@@ -915,6 +963,7 @@ void BuildJudge::judgeLog()
         addNote(results[i]);
         addNote(results[i], true);
     }
+    addHashNote();
 }
 
 // An image can hold the same list of hashes twice, and several hashes can cover one change. Lines that say the

@@ -27,6 +27,7 @@
 #include "../../common/types.h"
 #include "../../common/utility.h"
 #include "image_helpers.h"
+#include "hashed_images.h"
 #include "parsed_image.h"
 #include "unit_tests.h"
 
@@ -487,6 +488,65 @@ TEST_CASE("The rest of split data changes with the item it belongs to")
     CHECK(TreeComparison(models[0], models[1], changes).find().empty());
     CHECK(TreeComparison(models[0], models[1], ItemChanges()).find().size() > 0);
     CHECK(TreeComparison(models[0], models[2], changes).find().size() == 1);
+}
+
+TEST_CASE("A hash may differ where it is right in both images, and only that")
+{
+    std::vector<std::string> files(1, fileWith('A', 0x100));
+    files.push_back(fileWith('B', 0x100));
+    for (size_t i = 0; i < HASH_FORMATS; i++) {
+        CAPTURE(i);
+        const Parsed before(imageHashedBy(i, files));
+        const ItemChanges changes = replacing(before.raw('A'), std::string(0x100, 'D'), true);
+        std::vector<BuildLogEntry> log;
+        const std::string image = builtWithNewHashes(before, changes, &log);
+        const std::vector<BuildLogEntry> renewed = entriesOf(log, BuildResults::Renewed);
+        REQUIRE(renewed.size() == 1);
+        REQUIRE(renewed[0].written.size() == 1);
+        CHECK(differencesIn(before, Parsed(image), changes) == "");
+        const std::string kind = str(itemTypeToUString(before.model.type(renewed[0].index)));
+        const std::string otherBody =
+            kind + str(usprintf(" has another body, at %Xh\n", before.model.base(renewed[0].index)));
+
+        // One that is wrong now
+        std::string wrong = image;
+        const size_t hash = (size_t)renewed[0].written[0].first;
+        wrong[hash] = (char)(wrong[hash] ^ 1);
+        CHECK(differencesIn(before, Parsed(wrong), changes).find(otherBody) != std::string::npos);
+        // One that was wrong before, which nobody has a reason to correct
+        std::string wasWrong = textOf(before.bytes);
+        wasWrong[hash] = (char)(wasWrong[hash] ^ 1);
+        CHECK(differencesIn(Parsed(wasWrong), Parsed(image), ItemChanges()).find(otherBody) != std::string::npos);
+    }
+}
+
+TEST_CASE("The bytes next to a new hash have to stay")
+{
+    const HashedImage contents = imageWithThreeFiles();
+    const Parsed before(contents.make());
+    const ItemChanges changes = replacing(before.raw('A'), std::string(0x100, 'D'), true);
+    std::string image = builtWithNewHashes(before, changes);
+    // The second hash isn't used where its range has no size
+    const size_t sizeOfSecond = HASH_SECTION + 4 + 0x28 + 0x24;
+    image[sizeOfSecond + 1] = '\0';
+    CHECK(differencesIn(before, Parsed(image), changes) == "Section has another body, at 10060h\n");
+}
+
+TEST_CASE("The checksum of a file may differ with a new hash in it, and not without one")
+{
+    const std::vector<std::string> files(1, fileWith('A', 0x100));
+    const Parsed before(imageHashedBy(0, files));
+    const ItemChanges changes = replacing(before.raw('A'), std::string(0x100, 'D'), true);
+    const size_t checksum = HASHED_VOLUME_SIZE + 0x48 + 0x11;
+    std::string image = builtWithNewHashes(before, changes);
+    REQUIRE(image[checksum] != before.bytes.at((int)checksum));
+    CHECK(differencesIn(before, Parsed(image), changes) == "");
+    std::string onlyChecksum = textOf(before.bytes);
+    onlyChecksum[checksum] = image[checksum];
+    CHECK(differencesIn(before, Parsed(onlyChecksum), ItemChanges()) == "File has another header\n");
+    // Any other byte of the header has to stay
+    image[checksum + 1] = (char)EFI_FV_FILETYPE_FREEFORM;
+    CHECK(differencesIn(before, Parsed(image), changes) != "");
 }
 
 TEST_CASE("The comparison stops after 20 differences")

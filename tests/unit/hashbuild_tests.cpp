@@ -1,0 +1,292 @@
+/* hashbuild_tests.cpp
+
+ Copyright (c) 2026, Nikolaj Schlej. All rights reserved.
+ This program and the accompanying materials
+ are licensed and made available under the terms and conditions of the BSD License
+ which accompanies this distribution.  The full text of the license may be found at
+ http://opensource.org/licenses/bsd-license.php
+
+ THE PROGRAM IS DISTRIBUTED UNDER THE BSD LICENSE ON AN "AS IS" BASIS,
+ WITHOUT WARRANTIES OR REPRESENTATIONS OF ANY KIND, EITHER EXPRESS OR IMPLIED.
+
+ Tests of builds with changes under vendor hashes that no signature covers, which are calculated anew.
+ */
+
+#include <cstddef>
+#include <string>
+#include <utility>
+#include <vector>
+
+#include "../../common/ffsbuilder.h"
+#include "../../common/formats/ami/ami_hash_file.h"
+#include "../../common/formats/uefi/uefi_file.h"
+#include "../../common/formats/uefi/uefi_section.h"
+#include "../../common/types.h"
+#include "../../common/utility.h"
+#include "hashed_images.h"
+#include "image_helpers.h"
+#include "parsed_image.h"
+#include "unit_tests.h"
+
+namespace {
+
+TEST_SUITE_BEGIN("hash build");
+
+// Adds a hash or signature over the whole of an item to the tree
+static void cover(Parsed & parsed, const UModelIndex & index, const UINT8 mechanism, const UINT8 result)
+{
+    INTEGRITY_RECORD record = { };
+    record.offset = parsed.model.base(index);
+    record.size = parsed.model.fullSize(index);
+    record.group = 100;
+    record.algorithm = TCG_HASH_ALGORITHM_ID_SHA256;
+    record.mechanism = mechanism;
+    record.result = result;
+    REQUIRE(parsed.model.addRecord(parsed.model.index(0, 0), record));
+}
+
+TEST_CASE("A hash over a change is calculated anew, and the others keep their bytes")
+{
+    HashedImage contents = imageWithThreeFiles();
+    const Parsed before(contents.make());
+    CHECK(countRightHashes(before) == 2);
+    const std::string other(0x100, 'D');
+    std::vector<BuildLogEntry> log;
+
+    std::string image = builtWithNewHashes(before, replacing(before.raw('A'), other, true), &log);
+    HashedImage wanted = contents;
+    wanted.first[0] = ffsFile('A', EFI_FV_FILETYPE_FREEFORM, ffsSection(EFI_SECTION_RAW, other));
+    CHECK(image == wanted.make());
+    std::vector<BuildLogEntry> renewed = entriesOf(log, BuildResults::Renewed);
+    REQUIRE(renewed.size() == 1);
+    CHECK((renewed[0].index == before.model.findByBase(HASH_SECTION)));
+
+    image = builtWithNewHashes(before, replacing(before.raw('C'), other, true), &log);
+    wanted = contents;
+    wanted.last[0] = ffsFile('C', EFI_FV_FILETYPE_FREEFORM, ffsSection(EFI_SECTION_RAW, other));
+    CHECK(image == wanted.make());
+    CHECK(entriesOf(log, BuildResults::Renewed).size() == 1);
+}
+
+TEST_CASE("The hashes of every vendor follow a change")
+{
+    std::vector<std::string> files;
+    files.push_back(fileWith('A', 0x100));
+    files.push_back(fileWith('B', 0x100));
+    const std::string other(0x100, 'D');
+    std::vector<std::string> wanted = files;
+    wanted[0] = ffsFile('A', EFI_FV_FILETYPE_FREEFORM, ffsSection(EFI_SECTION_RAW, other));
+    for (size_t i = 0; i < HASH_FORMATS; i++) {
+        CAPTURE(i);
+        const Parsed before(imageHashedBy(i, files));
+        std::vector<BuildLogEntry> log;
+        const std::string image = builtWithNewHashes(before, replacing(before.raw('A'), other, true), &log);
+        CHECK(image == imageHashedBy(i, wanted));
+        CHECK(entriesOf(log, BuildResults::Renewed).size() == 1);
+    }
+}
+
+TEST_CASE("The log says what a hash was and is, and what changed under it")
+{
+    const Parsed before(imageWithThreeFiles().make());
+    std::vector<BuildLogEntry> log;
+    const std::string image =
+        builtWithNewHashes(before, replacing(before.raw('A'), std::string(0x100, 'D'), true), &log);
+    const std::vector<BuildLogEntry> renewed = entriesOf(log, BuildResults::Renewed);
+    REQUIRE(renewed.size() == 1);
+    const UINT32 place = HASH_SECTION + 4;
+    const std::string text = "AMI v2 protected range hash: calculated anew, "
+        + str(UString(toBytes(image.substr(place, 4)).toHex().constData()))
+        + "..., was "
+        + str(UString(before.bytes.mid((int)place, 4).toHex().constData()))
+        + "...";
+    CHECK(str(renewed[0].text) == text);
+    REQUIRE(renewed[0].causes.size() == 1);
+    CHECK((renewed[0].causes[0] == before.raw('A')));
+    REQUIRE(renewed[0].written.size() == 1);
+    CHECK(renewed[0].written[0] == std::make_pair((UINT64)place, (UINT64)place + SHA256_HASH_SIZE));
+}
+
+TEST_CASE("The checksums over a new hash follow it")
+{
+    HashedImage contents = imageWithThreeFiles();
+    contents.isSummed = true;
+    const Parsed before(contents.make());
+    const std::string other(0x100, 'D');
+    const std::string image = builtWithNewHashes(before, replacing(before.raw('A'), other, true));
+    contents.first[0] = ffsFile('A', EFI_FV_FILETYPE_FREEFORM, ffsSection(EFI_SECTION_RAW, other));
+    CHECK(image == contents.make());
+}
+
+TEST_CASE("Hashes follow files that are removed, inserted or get another size")
+{
+    const Parsed before(imageWithThreeFiles().make());
+    (void)builtWithNewHashes(before, removing(before.file('A')));
+    (void)builtWithNewHashes(before, removing(before.file('C')));
+    (void)builtWithNewHashes(before, inserting(before.file('B'), InsertPlaces::Behind, fileWith('E', 0x80)));
+    (void)builtWithNewHashes(before, replacing(before.raw('A'), std::string(0x500, 'A'), true));
+}
+
+TEST_CASE("A change in packed data is one under the hash over the packed bytes")
+{
+    HashedImage contents = imageWithThreeFiles();
+    const std::string sections = ffsSection(EFI_SECTION_RAW, std::string(0x200, 'P'));
+    contents.first.push_back(ffsFile('P', EFI_FV_FILETYPE_FREEFORM, zlibSection(sections)));
+    const Parsed before(contents.make());
+    const UModelIndex packed = before.model.index(0, 0, before.raw('P'));
+    REQUIRE(before.model.subtype(packed) == EFI_SECTION_RAW);
+    std::vector<BuildLogEntry> log;
+    const std::string other = std::string(0x100, 'P') + std::string(0x100, 'Q');
+    (void)builtWithNewHashes(before, replacing(packed, other, true), &log);
+    CHECK(entriesOf(log, BuildResults::Renewed).size() == 1);
+    // The packed bytes come from the round before, and the log has all about them
+    CHECK(entriesOf(log, BuildResults::Packed).size() == 1);
+    CHECK_FALSE(entriesOf(log, BuildResults::Tried).empty());
+}
+
+TEST_CASE("A hash goes over code that was linked for its new place")
+{
+    HashedImage contents;
+    contents.first.push_back(fileWith('B', 0x100));
+    contents.range = std::make_pair(HASHED_LAST_FILES, 0x8000u);
+    contents.last.push_back(fileWith('A', 0x100));
+    const UINT32 module = HASHED_LAST_FILES + (UINT32)ALIGN8(contents.last[0].size());
+    const UINT32 code = module + (UINT32)(sizeof(EFI_FFS_FILE_HEADER) + sizeof(EFI_COMMON_SECTION_HEADER));
+    contents.last.push_back(ffsFile('M', EFI_FV_FILETYPE_PEIM, teLinkedFor(topAddress(HASHED_IMAGE_SIZE, code))));
+    const Parsed before(contents.make());
+    std::vector<BuildLogEntry> log;
+    const Parsed after(
+        builtWithNewHashes(before, replacing(before.raw('A'), std::string(0x180, 'A'), true), &log));
+    CHECK(entriesOf(log, BuildResults::Linked).size() == 1);
+    CHECK(entriesOf(log, BuildResults::Renewed).size() == 1);
+    CHECK(after.place('M') == before.place('M') + 0x80);
+    const std::string moved = teLinkedFor(topAddress(HASHED_IMAGE_SIZE, code + 0x80));
+    CHECK(textOf(after.model.full(after.raw('M'))) == moved);
+}
+
+// Three volumes, the second one with a hash over the first one, and the third one with a hash over the second one
+static std::string chainOfHashes(const std::string & firstFile)
+{
+    const std::string first = ffsVolume(std::vector<std::string>(1, firstFile), HASHED_VOLUME_SIZE);
+    const std::string blank = hashEntry(std::string(SHA256_HASH_SIZE, 'h'), UINT32_MAX, UINT32_MAX);
+    const UINT32 size = 3 * HASHED_VOLUME_SIZE;
+    const std::string inner = hashEntry(sha2(first, false), topAddress(size, 0), HASHED_VOLUME_SIZE) + blank;
+    const std::string second =
+        ffsVolume(std::vector<std::string>(1, withDataChecksum(amiHashFileOf(inner, AMI_VOLUME_HASH_FILE_GUID_0))),
+                  HASHED_VOLUME_SIZE);
+    const std::string outer =
+        hashEntry(sha2(second, false), topAddress(size, HASHED_VOLUME_SIZE), HASHED_VOLUME_SIZE) + blank;
+    return first + second + topVolume(std::vector<std::string>(1, amiHashFileOf(outer, AMI_HASH_FILE_GUID)));
+}
+
+TEST_CASE("A hash over another hash is calculated behind it")
+{
+    const Parsed before(chainOfHashes(fileWith('A', 0x100)));
+    CHECK(countRightHashes(before) == 2);
+    const std::string other(0x100, 'D');
+    std::vector<BuildLogEntry> log;
+    const std::string image = builtWithNewHashes(before, replacing(before.raw('A'), other, true), &log);
+    CHECK(image == chainOfHashes(ffsFile('A', EFI_FV_FILETYPE_FREEFORM, ffsSection(EFI_SECTION_RAW, other))));
+    CHECK(entriesOf(log, BuildResults::Renewed).size() == 2);
+}
+
+TEST_CASE("A hash over the checksum of the file that holds it never comes out right, and the build ends anyway")
+{
+    // From the header of the hash file, whose checksum covers the hash, to the hash itself
+    HashedImage contents = imageWithThreeFiles();
+    contents.isSummed = true;
+    Parsed before(contents.make());
+    const UModelIndex section = before.model.findByBase(HASH_SECTION);
+    REQUIRE(before.model.type(section) == Types::Section);
+    INTEGRITY_RECORD record = { };
+    record.offset = HASHED_VOLUME_SIZE + 0x48;
+    record.size = sizeof(EFI_FFS_FILE_HEADER);
+    record.group = 100;
+    record.algorithm = TCG_HASH_ALGORITHM_ID_SHA1;
+    record.mechanism = IntegrityMechanisms::Phoenix;
+    record.result = IntegrityResults::Valid;
+    REQUIRE(before.model.addRecord(section, record));
+    STORED_HASH_RECORD stored = { };
+    stored.group = record.group;
+    stored.offset = (UINT32)(before.model.fullSize(section) - SHA1_HASH_SIZE);
+    stored.algorithm = record.algorithm;
+    stored.form = StoredHashForms::Plain;
+    REQUIRE(before.model.addRecord(section, stored));
+    std::string image;
+    const ReplaceResult result = built(before, replacing(before.raw('A'), std::string(0x100, 'D'), true), image);
+    CHECK(result.error == ReplaceErrors::None);
+    CHECK(image.size() == HASHED_IMAGE_SIZE);
+}
+
+// The bytes of the hash file in the images above
+static std::string hashFileOf(const std::string & image)
+{
+    return image.substr(HASHED_VOLUME_SIZE, HASHED_LAST_FILES - HASHED_VOLUME_SIZE);
+}
+
+TEST_CASE("A hash that a signature covers keeps its bytes")
+{
+    const UINT8 results[] = { IntegrityResults::Valid, IntegrityResults::NotVerified, IntegrityResults::Invalid };
+    for (size_t i = 0; i < sizeof(results) / sizeof(results[0]); i++) {
+        CAPTURE(i);
+        Parsed before(imageWithThreeFiles().make());
+        cover(before, before.model.findByBase(HASHED_VOLUME_SIZE + 0x48), IntegrityMechanisms::HpRanges,
+              results[i]);
+        std::string image;
+        std::vector<BuildLogEntry> log;
+        const ReplaceResult result =
+            built(before, replacing(before.raw('A'), std::string(0x100, 'D'), true), image, &log);
+        REQUIRE(result.error == ReplaceErrors::None);
+        const bool isKept = results[i] != IntegrityResults::Invalid;
+        CHECK((hashFileOf(image) == hashFileOf(textOf(before.bytes))) == isKept);
+        CHECK(entriesOf(log, BuildResults::Renewed).empty() == isKept);
+    }
+}
+
+TEST_CASE("A hash that was wrong stays as it is")
+{
+    std::string bytes = imageWithThreeFiles().make();
+    const size_t firstHash = HASH_SECTION + 4;
+    bytes[firstHash] = (char)(bytes[firstHash] ^ 1);
+    const Parsed before(bytes);
+    std::string image;
+    const ReplaceResult result = built(before, replacing(before.raw('A'), std::string(0x100, 'D'), true), image);
+    REQUIRE(result.error == ReplaceErrors::None);
+    CHECK(hashFileOf(image) == hashFileOf(bytes));
+}
+
+TEST_CASE("A hash file that is replaced or removed in the same build isn't written to")
+{
+    const Parsed before(imageWithThreeFiles().make());
+    const UModelIndex section = before.model.findByBase(HASH_SECTION);
+    ItemChanges changes = replacing(before.raw('A'), std::string(0x100, 'D'), true);
+    const std::string otherHashes(0x50, 'u');
+    const ItemReplacement other = { section, toBytes(otherHashes), true };
+    changes.replacements.push_back(other);
+    std::string image;
+    REQUIRE(built(before, changes, image).error == ReplaceErrors::None);
+    CHECK(image.substr(HASH_SECTION + 4, 0x50) == otherHashes);
+
+    changes.replacements.pop_back();
+    changes.removals.push_back(before.model.parent(section));
+    std::vector<BuildLogEntry> log;
+    REQUIRE(built(before, changes, image, &log).error == ReplaceErrors::None);
+    CHECK(entriesOf(log, BuildResults::Renewed).empty());
+}
+
+TEST_CASE("A change that no hash covers leaves them all alone")
+{
+    HashedImage contents = imageWithThreeFiles();
+    contents.last.push_back(fileWith('E', 0x100));
+    const Parsed before(contents.make());
+    std::vector<BuildLogEntry> log;
+    const std::string other(0x100, 'D');
+    const std::string image = builtWithNewHashes(before, replacing(before.raw('E'), other, true), &log);
+    CHECK(entriesOf(log, BuildResults::Renewed).empty());
+    contents.last[1] = ffsFile('E', EFI_FV_FILETYPE_FREEFORM, ffsSection(EFI_SECTION_RAW, other));
+    CHECK(image == contents.make());
+}
+
+TEST_SUITE_END();
+
+}

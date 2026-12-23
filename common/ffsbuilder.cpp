@@ -26,6 +26,7 @@
 #include "protectedranges.h"
 #include "rebaseimage.h"
 #include "records.h"
+#include "renewedhashes.h"
 #include "resolver.h"
 #include "types.h"
 #include "utility.h"
@@ -68,6 +69,7 @@ void FfsBuilder::reset()
     distances.clear();
     places.clear();
     newReferences.clear();
+    newHashes.clear();
     packedBefore.clear();
 }
 
@@ -351,7 +353,7 @@ ReplaceResult FfsBuilder::build(const UModelIndex & root, const ItemChanges & ch
     if (result.error != ReplaceErrors::None)
         return result;
 
-    buildUntilPlacesStay(root, image);
+    buildUntilHashesStay(root, image);
     if (failure.error == ReplaceErrors::None)
         (void)checkPlaces(root, Distance(), root, false);
     if (failure.error != ReplaceErrors::None)
@@ -384,6 +386,90 @@ void FfsBuilder::buildUntilPlacesStay(const UModelIndex & root, UByteArray & ima
             return;
     }
     setFailure(ReplaceErrors::PlacesChange, root, UString("Items move anew each time code is linked"));
+}
+
+// An item that is replaced or goes, or that lies in one, has no bytes of its own to write
+bool FfsBuilder::isInOtherChange(const UModelIndex & index) const
+{
+    for (UModelIndex item = index; item.isValid(); item = model->parent(item)) {
+        if (isOtherwiseChanged(item))
+            return true;
+    }
+    return false;
+}
+
+// The place of the first byte that differs in some ranges of two images, or false if there is none
+static bool findFirstChange(const std::vector<ByteRanges> & covered, const UByteArray & oldImage,
+                            const UByteArray & image, UINT32 & place)
+{
+    const UINT64 size = (UINT64)std::min(oldImage.size(), image.size());
+    for (size_t i = 0; i < covered.size(); i++) {
+        for (size_t j = 0; j < covered[i].size(); j++) {
+            const UINT64 start = covered[i][j].first;
+            const UINT64 end = std::min(covered[i][j].second, size);
+            if (start >= end)
+                continue;
+            const char* const last = oldImage.constData() + end;
+            const char* const found =
+                std::mismatch(oldImage.constData() + start, last, image.constData() + start).first;
+            if (found == last)
+                continue;
+            place = (UINT32)(found - oldImage.constData());
+            return true;
+        }
+    }
+    return false;
+}
+
+// Notes the value a hash needs for the image as it was built. Returns whether it has to change for that. One that
+// covers no change keeps its bytes, and so does one that can't be right for all it stands for
+bool FfsBuilder::markNewHash(const RenewableHash & hash, const UByteArray & oldImage, const UByteArray & image)
+{
+    if (isInOtherChange(hash.holder))
+        return false;
+    std::map<UINT32, NewHash> & hashes = newHashes[hash.holder.internalPointer()];
+    const std::map<UINT32, NewHash>::const_iterator known = hashes.find(hash.offset);
+    const bool isKnown = known != hashes.end();
+    NewHash wanted = { UByteArray(), hash.mechanism, UModelIndex() };
+    UINT32 place = 0;
+    if (findFirstChange(hash.covered, oldImage, image, place)) {
+        wanted.bytes = hashOver(hash, image);
+        wanted.cause = model->findByBase(place);
+    }
+    if (wanted.bytes.isEmpty()) {
+        hashes.erase(hash.offset);
+        return isKnown;
+    }
+    if (isKnown && known->second.bytes == wanted.bytes)
+        return false;
+    hashes[hash.offset] = wanted;
+    changedItems.insert(hash.holder.internalPointer());
+    (void)markHolders(hash.holder);
+    return true;
+}
+
+// The hashes that no signature covers follow the changes under them. A new hash changes the checksums around it
+// and the hashes over it, so the image is built until none has to change. One that never settles stays wrong, and
+// whoever compares the image with the old one finds that
+void FfsBuilder::buildUntilHashesStay(const UModelIndex & root, UByteArray & image)
+{
+    buildUntilPlacesStay(root, image);
+    if (failure.error != ReplaceErrors::None || model->parent(root).isValid())
+        return;
+    const std::vector<RenewableHash> hashes = renewableHashes(model);
+    if (hashes.empty())
+        return;
+    const UByteArray oldImage = model->full(root);
+    for (size_t i = 0; i < MAX_HASH_LEVELS && failure.error == ReplaceErrors::None; i++) {
+        bool hasNewHashes = false;
+        for (size_t j = 0; j < hashes.size(); j++) {
+            if (markNewHash(hashes[j], oldImage, image))
+                hasNewHashes = true;
+        }
+        if (!hasNewHashes)
+            return;
+        buildUntilPlacesStay(root, image);
+    }
 }
 
 // How far an item moves with all that is around it
@@ -1451,6 +1537,13 @@ bool FfsBuilder::buildFields(const UModelIndex & index, BuiltBytes & item, Build
 }
 
 // An entry of a FIT whose update moved
+// The first bytes of a hash as text, which are enough to tell it from others in a line of the log
+static UByteArray startOfHash(const UByteArray & hash)
+{
+    const int shownBytes = 4;
+    return hash.left(shownBytes).toHex();
+}
+
 FfsBuilder::BuiltBytes FfsBuilder::buildFitEntry(const UModelIndex & index, const NewReference & change)
 {
     BuiltBytes item = asIs(index);
@@ -1468,6 +1561,31 @@ FfsBuilder::BuiltBytes FfsBuilder::buildFitEntry(const UModelIndex & index, cons
                 std::vector<UModelIndex>(1, change.cause));
     logEntries.back().written = placesOf(model, index, field.offset, field.width);
     return item;
+}
+
+void FfsBuilder::writeNewHashes(const UModelIndex & index, BuiltBytes & item)
+{
+    const std::map<const void*, std::map<UINT32, NewHash>>::const_iterator found =
+        newHashes.find(index.internalPointer());
+    if (found == newHashes.end())
+        return;
+    std::map<UINT32, NewHash>::const_iterator hash = found->second.begin();
+    for (; hash != found->second.end(); ++hash) {
+        const int start = (int)hash->first;
+        const int size = (int)hash->second.bytes.size();
+        const UByteArray stored = item.bytes.mid(start, size);
+        if (stored.size() != size || stored == hash->second.bytes)
+            continue;
+        item.bytes = item.bytes.left(start) + hash->second.bytes + item.bytes.mid(start + size);
+        if (!item.changed.isValid())
+            item.changed = index;
+        buildCounts.changed += 1;
+        const UString text = integrityMechanismToUString(hash->second.mechanism)
+            + usprintf(": calculated anew, %s..., was %s...", startOfHash(hash->second.bytes).constData(),
+                       startOfHash(stored).constData());
+        addLogEntry(index, BuildResults::Renewed, text, std::vector<UModelIndex>(1, hash->second.cause));
+        logEntries.back().written = placesOf(model, index, hash->first, (UINT32)size);
+    }
 }
 
 FfsBuilder::BuiltBytes FfsBuilder::buildReplacement(const UModelIndex & index, const ItemReplacement & replacement)
@@ -1603,8 +1721,10 @@ FfsBuilder::BuiltBytes FfsBuilder::buildChanged(const UModelIndex & index)
             addLogEntry(index, BuildResults::NotPacked,
                         usprintf("Unpacked data: changed at %Xh, packed data kept", offset), causes);
     }
-    if (!buildsAll)
+    if (!buildsAll) {
+        writeNewHashes(index, item);
         linkCode(index, item);
+    }
     BuildLogEntry blocked = { };
     if (buildFields(index, item, blocked))
         return item;

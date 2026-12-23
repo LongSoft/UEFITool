@@ -28,6 +28,7 @@
 #include "../../common/messages.h"
 #include "../../common/records.h"
 #include "../../common/types.h"
+#include "hashed_images.h"
 #include "image_helpers.h"
 #include "parsed_image.h"
 #include "unit_tests.h"
@@ -103,6 +104,103 @@ TEST_CASE("A change that nothing stands against can be saved, and one that chang
     CHECK(summary(same) == "");
     CHECK_FALSE(same.isChanged);
     CHECK_FALSE(same.canBeSaved());
+}
+
+// The files of the images below, the first one with other data than the image had
+static std::vector<std::string> twoFiles(const char firstData)
+{
+    std::vector<std::string> files;
+    files.push_back(
+        ffsFile('A', EFI_FV_FILETYPE_FREEFORM, ffsSection(EFI_SECTION_RAW, std::string(0x100, firstData))));
+    files.push_back(fileWith('B', 0x100));
+    return files;
+}
+
+TEST_CASE("Hashes that were calculated anew are a note and no question")
+{
+    const std::string notes[HASH_FORMATS] = {
+        "1 hash calculated anew: Phoenix protected range hash over 0h to 10000h",
+        "1 hash calculated anew: Insyde flash map hash over 0h to 10000h",
+        "1 hash calculated anew: AMI v3 protected range hash over 8000h to 10000h and 1 more range",
+        "1 hash calculated anew: AMI v2 protected range hash over 0h to 10000h",
+    };
+    for (size_t i = 0; i < HASH_FORMATS; i++) {
+        CAPTURE(i);
+        const Parsed before(imageHashedBy(i, twoFiles('A')));
+        const BuildOutcome outcome = outcomeOf(before, replacing(before.raw('A'), std::string(0x100, 'D'), true));
+        CHECK(textOf(outcome.image) == imageHashedBy(i, twoFiles('D')));
+        CHECK(outcome.canBeSaved());
+        REQUIRE(outcome.notes.size() == 1);
+        CHECK(str(outcome.notes[0].text) == notes[i]);
+        CHECK(countRightHashes(before) == countRightHashes(Parsed(textOf(outcome.image))));
+        // Insyde's map lies in no volume that the machine starts from
+        const bool isInBootVolume = before.model.type(outcome.notes[0].index) != Types::InsydeFlashDeviceMapEntry;
+        if (!isInBootVolume) {
+            CHECK(summary(outcome) == "");
+            continue;
+        }
+        REQUIRE(summary(outcome) == "recovery 1 ");
+        CHECK(holds(outcome.questions[0].items[0].text,
+                    "Volume with the reset vector on the recovery path changed"));
+        CHECK(holds(outcome.questions[0].items[0].text, ", as a hash in it was calculated anew"));
+    }
+}
+
+TEST_CASE("Several new hashes are one note")
+{
+    HashedImage contents = imageWithThreeFiles();
+    const Parsed before(contents.make());
+    const std::string other(0x100, 'D');
+    ItemChanges changes = replacing(before.raw('A'), other, true);
+    const ItemReplacement second = { before.raw('C'), toBytes(other), true };
+    changes.replacements.push_back(second);
+    const BuildOutcome outcome = outcomeOf(before, changes);
+    CHECK(summary(outcome) == "recovery 1 ");
+    // What the user changed there is why the question is asked
+    CHECK_FALSE(holds(outcome.questions[0].items[0].text, "anew"));
+    REQUIRE(outcome.notes.size() == 1);
+    CHECK(str(outcome.notes[0].text)
+          == "2 hashes calculated anew, the first one: AMI v2 protected range hash over 0h to 10000h");
+}
+
+TEST_CASE("Only a signature over a change is asked about, next to a hash that was calculated anew")
+{
+    const struct {
+        UINT8 result;
+        const char* questions;
+    } cases[] = {
+        { IntegrityResults::Valid, "broken-hash 1 recovery 1 " },
+        { IntegrityResults::NotVerified, "unverified-hash 1 recovery 1 " },
+        { IntegrityResults::Invalid, "recovery 1 " },
+    };
+    for (size_t i = 0; i < sizeof(cases) / sizeof(cases[0]); i++) {
+        CAPTURE(i);
+        Parsed before(imageWithThreeFiles().make());
+        INTEGRITY_RECORD record = { };
+        record.offset = before.model.base(before.file('A'));
+        record.size = before.model.fullSize(before.file('A'));
+        record.group = 100;
+        record.mechanism = IntegrityMechanisms::HpRanges;
+        record.result = cases[i].result;
+        REQUIRE(before.model.addRecord(before.model.index(0, 0), record));
+        const BuildOutcome outcome = outcomeOf(before, replacing(before.raw('A'), std::string(0x100, 'D'), true));
+        CHECK(summary(outcome) == cases[i].questions);
+        REQUIRE(outcome.notes.size() == 1);
+        CHECK(holds(outcome.notes[0].text, "1 hash calculated anew: AMI v2"));
+        if (record.result != IntegrityResults::Invalid)
+            CHECK(holds(outcome.questions[0].items[0].text,
+                        str(integrityMechanismToUString(IntegrityMechanisms::HpRanges))));
+    }
+}
+
+TEST_CASE("A hash that was wrong before a change has no note and no question")
+{
+    std::string image = imageWithThreeFiles().make();
+    image[HASH_SECTION + 4] = (char)(image[HASH_SECTION + 4] ^ 1);
+    const Parsed before(image);
+    const BuildOutcome outcome = outcomeOf(before, replacing(before.raw('A'), std::string(0x100, 'D'), true));
+    CHECK(summary(outcome) == "");
+    CHECK(outcome.notes.empty());
 }
 
 TEST_CASE("Items that no change explains are refused, with the first of them and a word on reporting it")

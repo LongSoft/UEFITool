@@ -22,9 +22,6 @@ WITHOUT WARRANTIES OR REPRESENTATIONS OF ANY KIND, EITHER EXPRESS OR IMPLIED.
 #include "records.h"
 #include "utility.h"
 
-// How deep hashes over other hashes can go. Real images have none, and each level takes a build another round
-static const size_t MAX_HASH_LEVELS = 4;
-
 // What the records of one hash or signature say
 struct RecordGroup {
     UINT8 mechanism;
