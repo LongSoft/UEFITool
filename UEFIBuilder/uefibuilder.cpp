@@ -20,7 +20,6 @@ WITHOUT WARRANTIES OR REPRESENTATIONS OF ANY KIND, EITHER EXPRESS OR IMPLIED.
 #include "../common/changelist.h"
 #include "../common/ffsparser.h"
 #include "../common/files.h"
-#include "../common/formats/uefi/uefi_image_descriptor.h"
 #include "../common/listfiles.h"
 #include "../common/listresolver.h"
 #include "../common/utility.h"
@@ -28,7 +27,6 @@ WITHOUT WARRANTIES OR REPRESENTATIONS OF ANY KIND, EITHER EXPRESS OR IMPLIED.
 #include "arguments.h"
 
 static const char PROGRAM_NAME[] = "UEFIBuilder";
-static const char LOG_HEADING[] = "What was done";
 
 namespace {
 
@@ -52,6 +50,7 @@ private:
 
     std::string logName() const { return arguments.output + ".log"; }
     UINT8 stop(const UINT8 code, const std::string & why);
+    std::vector<UString> remarkLines(const ListRemark & remark, const TreeModel & model) const;
     std::string remarkText(const ListRemark & remark) const;
     void showProblems(const std::vector<ListRemark> & problems, const TreeModel & model);
     void showSkipped(const std::vector<ListRemark> & notes);
@@ -66,35 +65,6 @@ private:
 
 } // namespace
 
-static std::string indented(const std::string & heading, const std::vector<UString> & lines)
-{
-    if (lines.empty())
-        return std::string();
-    std::string text = heading + "\n";
-    for (size_t i = 0; i < lines.size(); i++)
-        text += "  " + uToUtf8(lines[i]) + "\n";
-    return text;
-}
-
-static std::vector<UString> changesToText(const TreeModel & model, const std::vector<ImageChange> & changes,
-                                          const bool hasFolders)
-{
-    std::vector<UString> lines;
-    for (size_t i = 0; i < changes.size(); i++) {
-        ImageChange change = changes[i];
-        if (!hasFolders)
-            change.source = uFromUtf8(nameAlone(uToUtf8(change.source)));
-        lines.push_back(changeToText(model, change));
-    }
-    return lines;
-}
-
-static std::string hashText(const UByteArray & bytes)
-{
-    const UByteArray digits = hashOf(TCG_HASH_ALGORITHM_ID_SHA256, bytes).toHex();
-    return std::string(digits.constData(), (size_t)digits.size());
-}
-
 UINT8 BuilderRun::stop(const UINT8 code, const std::string & why)
 {
     out.flush();
@@ -103,31 +73,25 @@ UINT8 BuilderRun::stop(const UINT8 code, const std::string & why)
 }
 
 // What is said about a line, which has no number if it is the only one
+std::vector<UString> BuilderRun::remarkLines(const ListRemark & remark, const TreeModel & model) const
+{
+    return remarkToText(model, remark, arguments.command.empty());
+}
+
 std::string BuilderRun::remarkText(const ListRemark & remark) const
 {
-    std::string text = uToUtf8(inOneLine(remark.text));
-    if (remark.line != 0 && arguments.command.empty())
-        text = "Line " + std::to_string(remark.line) + ": " + text;
-    return text;
+    ListRemark alone = remark;
+    alone.matches.clear();
+    return uToUtf8(remarkLines(alone, TreeModel())[0]);
 }
 
 void BuilderRun::showProblems(const std::vector<ListRemark> & problems, const TreeModel & model)
 {
     for (size_t i = 0; i < problems.size(); i++) {
-        stop(ExitCodes::WrongList, remarkText(problems[i]));
-        const std::vector<UModelIndex> & matches = problems[i].matches;
-        for (size_t k = 0; k < matches.size(); k++)
-            err
-                << "  "
-                << k + 1
-                << "/"
-                << matches.size()
-                << "  "
-                << uToUtf8(inOneLine(nameOf(model, matches[k])))
-                << " ("
-                << uToUtf8(positionOf(model, matches[k]))
-                << ")"
-                << std::endl;
+        const std::vector<UString> lines = remarkLines(problems[i], model);
+        stop(ExitCodes::WrongList, uToUtf8(lines[0]));
+        for (size_t k = 1; k < lines.size(); k++)
+            err << uToUtf8(lines[k]) << std::endl;
     }
 }
 
@@ -157,7 +121,7 @@ std::vector<UString> BuilderRun::skippedInOrder() const
 UINT8 BuilderRun::readList()
 {
     // A place in the image needs a list that names the image, and a single change is always for the one next to it
-    const std::string command = "image " + hashText(image) + "\n" + arguments.command;
+    const std::string command = "image " + sha256Text(image) + "\n" + arguments.command;
     UByteArray text(command.data(), (int)command.size());
     if (!arguments.list.empty() && !readFile(arguments.list, text))
         return stop(ExitCodes::WrongFile, arguments.list + " can't be read");
@@ -227,11 +191,9 @@ UINT8 BuilderRun::change(const ParsedImage & parsed)
         return ExitCodes::WrongList;
 
     const BuildOutcome outcome = tryChanges(parsed, resolved.changes);
-    const std::string effects = indented("What they lead to", outcomeToText(outcome, arguments.allowed));
-    const std::string done = indented(LOG_HEADING, buildLogToText(parsed.model, outcome.log));
-    out << indented("Changes", changesToText(parsed.model, resolved.changes, true)) << effects;
+    out << changesPart(parsed.model, resolved.changes, true) << effectsPart(outcome, arguments.allowed);
     if (arguments.showsLog)
-        out << done;
+        out << donePart(parsed.model, outcome.log);
     out.flush();
 
     const std::string options = withoutQuestions(outcome);
@@ -245,16 +207,8 @@ UINT8 BuilderRun::change(const ParsedImage & parsed)
         out << "The new image can be saved" << std::endl;
         return ExitCodes::Done;
     }
-    const std::string log = std::string(PROGRAM_NAME)
-        + " " PROGRAM_VERSION "\nImage SHA-256: "
-        + hashText(image)
-        + "\nNew image SHA-256: "
-        + hashText(outcome.image)
-        + "\n\n"
-        + indented("Not applied", skippedInOrder())
-        + indented("Changes", changesToText(parsed.model, resolved.changes, false))
-        + effects
-        + done;
+    const std::string log = logFileText(std::string(PROGRAM_NAME) + " " PROGRAM_VERSION, parsed, resolved.changes,
+                                        outcome, arguments.allowed, skippedInOrder());
     return save(outcome, log);
 }
 

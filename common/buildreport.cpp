@@ -15,6 +15,8 @@ WITHOUT WARRANTIES OR REPRESENTATIONS OF ANY KIND, EITHER EXPRESS OR IMPLIED.
 
 #include <algorithm>
 
+#include "files.h"
+#include "formats/uefi/uefi_image_descriptor.h"
 #include "utility.h"
 
 UString inOneLine(const UString & text)
@@ -86,6 +88,21 @@ UString changeToText(const TreeModel & model, const ImageChange & change)
     return inOneLine(text + UString(" (") + positionOf(model, change.index) + UString(")"));
 }
 
+std::vector<UString> remarkToText(const TreeModel & model, const ListRemark & remark, const bool hasNumber)
+{
+    std::vector<UString> lines(1, inOneLine(remark.text));
+    if (remark.line != 0 && hasNumber)
+        lines[0] = usprintf("Line %u: ", remark.line) + lines[0];
+    const std::vector<UModelIndex> & matches = remark.matches;
+    for (size_t i = 0; i < matches.size(); i++)
+        lines.push_back(usprintf("  %u/%u  ", (UINT32)i + 1, (UINT32)matches.size())
+                        + inOneLine(nameOf(model, matches[i]))
+                        + UString(" (")
+                        + positionOf(model, matches[i])
+                        + UString(")"));
+    return lines;
+}
+
 std::vector<UString> outcomeToText(const BuildOutcome & outcome, const std::vector<UINT8> & allowed)
 {
     std::vector<UString> lines;
@@ -136,4 +153,146 @@ std::vector<UString> buildLogToText(const TreeModel & model, const std::vector<B
         lines.push_back(item + UString(": ") + entry.text + causesToText(entry));
     }
     return eachInOneLine(lines);
+}
+
+std::string partText(const std::string & heading, const std::vector<UString> & lines)
+{
+    if (lines.empty())
+        return std::string();
+    std::string text = heading + "\n";
+    for (size_t i = 0; i < lines.size(); i++)
+        text += "  " + uToUtf8(lines[i]) + "\n";
+    return text;
+}
+
+static ImageChange withoutFolder(const ImageChange & change)
+{
+    ImageChange changed = change;
+    changed.source = uFromUtf8(nameAlone(uToUtf8(change.source)));
+    return changed;
+}
+
+std::string changesPart(const TreeModel & model, const std::vector<ImageChange> & changes, const bool hasFolders)
+{
+    std::vector<UString> lines;
+    for (size_t i = 0; i < changes.size(); i++) {
+        const ImageChange change = hasFolders ? changes[i] : withoutFolder(changes[i]);
+        lines.push_back(changeToText(model, change));
+    }
+    return partText("Changes", lines);
+}
+
+std::string effectsPart(const BuildOutcome & outcome, const std::vector<UINT8> & allowed)
+{
+    return partText("What they lead to", outcomeToText(outcome, allowed));
+}
+
+std::string donePart(const TreeModel & model, const std::vector<BuildLogEntry> & log)
+{
+    return partText("What was done", buildLogToText(model, log));
+}
+
+std::string sha256Text(const UByteArray & bytes)
+{
+    const UByteArray digits = hashOf(TCG_HASH_ALGORITHM_ID_SHA256, bytes).toHex();
+    return std::string(digits.constData(), (size_t)digits.size());
+}
+
+std::string logFileText(const std::string & program, const ParsedImage & image,
+                        const std::vector<ImageChange> & changes, const BuildOutcome & outcome,
+                        const std::vector<UINT8> & allowed, const std::vector<UString> & notApplied)
+{
+    std::string newImage = "New image: none\n";
+    if (outcome.refusals.empty())
+        newImage = "New image SHA-256: " + sha256Text(outcome.image) + "\n";
+    std::string text = program + "\n";
+    text += "Image SHA-256: " + sha256Text(image.bytes) + "\n";
+    text += newImage;
+    text += "\n";
+    text += partText("Not applied", notApplied);
+    text += changesPart(image.model, changes, false);
+    text += effectsPart(outcome, allowed);
+    text += donePart(image.model, outcome.log);
+    return text;
+}
+
+UString verdictOf(const BuildOutcome & outcome)
+{
+    if (!outcome.refusals.empty()) {
+        const UString reason = inOneLine(outcome.refusals[0].tried.text);
+        const UString verdict = UString("Can't be saved") + UString(": ") + reason;
+        if (outcome.refusals.size() == 1)
+            return verdict;
+        return verdict + usprintf(" (and %u more)", (UINT32)outcome.refusals.size() - 1);
+    }
+    if (!outcome.isChanged)
+        return UString("Nothing to save, as the changes leave the image as it was");
+    if (outcome.questions.empty())
+        return UString("Can be saved");
+    if (outcome.questions.size() == 1)
+        return UString("Can be saved after 1 question");
+    return usprintf("Can be saved after %u questions", (UINT32)outcome.questions.size());
+}
+
+namespace {
+
+enum : UINT8 { HeadingLevel = 0, MainLevel = 1, DetailLevel = 2 };
+
+// Puts lines below headings, which are only there if something is below them
+class ReportWriter {
+public:
+    void beginPart(const char* const partHeading) { heading = UString(partHeading); }
+    void add(const UINT8 level, const char* const word, const OutcomeLine & about, const UINT32 change = 0)
+    {
+        if (!heading.isEmpty()) {
+            const ReportLine line = { HeadingLevel, heading, UString(), UModelIndex(), 0 };
+            lines.push_back(line);
+            heading = UString();
+        }
+        const ReportLine line = { level, UString(word), inOneLine(about.text), about.index, change };
+        lines.push_back(line);
+    }
+    std::vector<ReportLine> lines;
+
+private:
+    UString heading;
+};
+
+} // namespace
+
+static void addRefusal(ReportWriter & report, const BuildRefusal & refusal)
+{
+    report.add(MainLevel, "Refused", refusal.tried);
+    if (!refusal.inTheWay.text.isEmpty())
+        report.add(DetailLevel, "In the way", refusal.inTheWay);
+    const OutcomeLine wayOut = { UModelIndex(), refusal.waysOut };
+    if (!refusal.waysOut.isEmpty())
+        report.add(DetailLevel, "Way out", wayOut);
+}
+
+std::vector<ReportLine> reportOf(const TreeModel & model, const std::vector<NumberedChange> & changes,
+                                 const BuildOutcome & outcome)
+{
+    ReportWriter report;
+    report.beginPart("What is in the way");
+    for (size_t i = 0; i < outcome.refusals.size(); i++)
+        addRefusal(report, outcome.refusals[i]);
+    report.beginPart("Changes");
+    for (size_t i = 0; i < changes.size(); i++) {
+        // It begins with what is done, which a window has in a column of its own
+        const std::string text = uToUtf8(changeToText(model, withoutFolder(changes[i].change)));
+        const size_t space = text.find(' ');
+        const OutcomeLine about = { changes[i].change.index, uFromUtf8(text.substr(space + 1)) };
+        report.add(MainLevel, text.substr(0, space).c_str(), about, changes[i].number);
+    }
+    report.beginPart("What this leads to");
+    for (size_t i = 0; i < outcome.questions.size(); i++) {
+        const OutcomeLine asked = { UModelIndex(), outcome.questions[i].text };
+        report.add(MainLevel, "Asks on saving", asked);
+        for (size_t k = 0; k < outcome.questions[i].items.size(); k++)
+            report.add(DetailLevel, "", outcome.questions[i].items[k]);
+    }
+    for (size_t i = 0; i < outcome.notes.size(); i++)
+        report.add(MainLevel, "Note", outcome.notes[i]);
+    return report.lines;
 }

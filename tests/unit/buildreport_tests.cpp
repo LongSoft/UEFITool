@@ -127,6 +127,171 @@ TEST_CASE("An outcome is told in the order of its weight, and an allowed questio
     CHECK(outcomeToText(BuildOutcome(), std::vector<UINT8>()).empty());
 }
 
+static BuildOutcome savedOutcome()
+{
+    BuildOutcome outcome;
+    outcome.isChanged = true;
+    outcome.image = toBytes("new");
+    return outcome;
+}
+
+static BuildRefusal refusalWith(const char* const tried, const char* const inTheWay, const char* const waysOut)
+{
+    const BuildRefusal refusal = { RefusalKinds::Build, ReplaceErrors::NoRoom, lineWith(tried), lineWith(inTheWay),
+                                   UString(waysOut) };
+    return refusal;
+}
+
+TEST_CASE("One line says whether changes can be saved")
+{
+    BuildOutcome outcome = savedOutcome();
+    CHECK(str(verdictOf(outcome)) == "Can be saved");
+    const BuildQuestion question = { RiskKinds::BrokenHash, UString("A hash breaks"), std::vector<OutcomeLine>() };
+    outcome.questions.push_back(question);
+    CHECK(str(verdictOf(outcome)) == "Can be saved after 1 question");
+    outcome.questions.push_back(question);
+    CHECK(str(verdictOf(outcome)) == "Can be saved after 2 questions");
+    outcome.refusals.push_back(refusalWith("The volume\nlacks 10h bytes", "", ""));
+    CHECK(str(verdictOf(outcome)) == "Can't be saved: The volume?lacks 10h bytes");
+    outcome.refusals.push_back(refusalWith("The data can't be packed", "", ""));
+    outcome.refusals.push_back(refusalWith("The code can't be linked", "", ""));
+    CHECK(str(verdictOf(outcome)) == "Can't be saved: The volume?lacks 10h bytes (and 2 more)");
+    CHECK(str(verdictOf(BuildOutcome())) == "Nothing to save, as the changes leave the image as it was");
+}
+
+// The lines of a report with all that belongs to them, but for the items, which are told by their rows
+static std::string reportText(const TreeModel & model, const std::vector<ReportLine> & lines)
+{
+    std::string text;
+    for (size_t i = 0; i < lines.size(); i++) {
+        text += std::string(2 * (size_t)lines[i].level, ' ') + str(lines[i].word) + " | " + str(lines[i].text);
+        if (lines[i].index.isValid())
+            text += " | at " + str(positionOf(model, lines[i].index));
+        if (lines[i].change != 0)
+            text += " | change " + std::to_string(lines[i].change);
+        text += "\n";
+    }
+    return text;
+}
+
+TEST_CASE("A report puts what is in the way first, then the changes and what they lead to")
+{
+    const Parsed image(volumeOf(fileWith('A', 0x20), fileWith('B', 0x20)));
+    const UModelIndex a = image.file('A');
+    const std::string name = str(nameOf(image.model, a));
+    const std::string raw = str(nameOf(image.model, image.raw('A')));
+    const UByteArray bytes = toBytes("x");
+    const UString source("some/where/new file.ffs");
+    const NumberedChange all[] = {
+        { 3, { ChangeKinds::Replace, a, bytes, source } },
+        { 4, { ChangeKinds::ReplaceBody, a, bytes, source } },
+        { 5, { ChangeKinds::ReplaceBody, image.raw('A'), bytes, UString() } },
+        { 7, { ChangeKinds::InsertBefore, a, bytes, source } },
+        { 8, { ChangeKinds::Remove, a, UByteArray(), UString() } },
+        { 9, { ChangeKinds::Keep, a, UByteArray(), UString() } },
+    };
+    const std::vector<NumberedChange> changes(all, all + sizeof(all) / sizeof(all[0]));
+    const std::string place = " (0.0.0 at 48h) | at 0.0.0 at 48h | change ";
+    const std::string changesText = "Changes | \n"
+                                    "  Replace | "
+        + name
+        + " with new file.ffs"
+        + place
+        + "3\n  Replace | the body of "
+        + name
+        + " with new file.ffs"
+        + place
+        + "4\n  Patch | "
+        + raw
+        + " (0.0.0.0 at 60h) | at 0.0.0.0 at 60h | change 5\n  Insert | new file.ffs before "
+        + name
+        + place
+        + "7\n  Remove | "
+        + name
+        + place
+        + "8\n  Keep | "
+        + name
+        + " in place"
+        + place
+        + "9\n";
+    CHECK(reportText(image.model, reportOf(image.model, changes, BuildOutcome())) == changesText);
+
+    BuildOutcome refused = savedOutcome();
+    refused.refusals.push_back(
+        refusalWith("The volume lacks 10h bytes", "The last file has to stay", "Remove a file"));
+    refused.refusals[0].inTheWay.index = image.file('B');
+    refused.refusals.push_back(refusalWith("The data can't be\npacked again", "", ""));
+    CHECK(reportText(image.model, reportOf(image.model, changes, refused))
+          == "What is in the way | \n"
+             "  Refused | The volume lacks 10h bytes\n"
+             "    In the way | The last file has to stay | at 0.0.1 at 88h\n"
+             "    Way out | Remove a file\n"
+             "  Refused | The data can't be?packed again\n"
+              + changesText);
+
+    BuildOutcome asking = savedOutcome();
+    BuildQuestion question = { RiskKinds::BrokenHash, UString("A hash breaks"), std::vector<OutcomeLine>() };
+    question.items.push_back(lineWith("The hash of the volume"));
+    question.items[0].index = a;
+    question.items.push_back(lineWith("The hash of the image"));
+    asking.questions.push_back(question);
+    asking.notes.push_back(lineWith("A file moved"));
+    CHECK(reportText(image.model, reportOf(image.model, changes, asking))
+          == changesText
+              + "What this leads to | \n"
+                "  Asks on saving | A hash breaks\n"
+                "     | The hash of the volume | at 0.0.0 at 48h\n"
+                "     | The hash of the image\n"
+                "  Note | A file moved\n");
+    CHECK(reportOf(image.model, std::vector<NumberedChange>(), BuildOutcome()).empty());
+}
+
+TEST_CASE("A log file tells the image, the changes and what became of them, also without a new image")
+{
+    const Parsed image(volumeOf(fileWith('A', 0x20), fileWith('B', 0x20)));
+    const ImageChange change = { ChangeKinds::ReplaceBody, image.raw('A'), toBytes(std::string(0x20, 'Z')),
+                                 UString("folder/z.bin") };
+    const std::vector<ImageChange> changes(1, change);
+    BuildOutcome outcome = tryChanges(image.image(), changes);
+    REQUIRE(outcome.canBeSaved());
+    const std::vector<UINT8> none;
+    const std::vector<UString> skipped(1, UString("Line 2: Nothing fits"));
+    const std::string name = str(nameOf(image.model, image.raw('A')));
+    const std::string text = logFileText("Tool 1.0", image.image(), changes, outcome, none, skipped);
+    CHECK(text.find("Tool 1.0\nImage SHA-256: "
+                    + sha256Text(image.bytes)
+                    + "\nNew image SHA-256: "
+                    + sha256Text(outcome.image)
+                    + "\n\nNot applied\n  Line 2: Nothing fits\nChanges\n  Replace the body of "
+                    + name
+                    + " with z.bin (0.0.0.0 at 60h)\n")
+          == 0);
+    CHECK(text.find("What was done\n  [0.0.0.0] " + name + ": Body replaced\n") != std::string::npos);
+
+    outcome.refusals.push_back(refusalWith("The volume lacks 10h bytes", "", ""));
+    const std::string refused =
+        logFileText("Tool 1.0", image.image(), changes, outcome, none, std::vector<UString>());
+    CHECK(refused.find("Tool 1.0\nImage SHA-256: " + sha256Text(image.bytes) + "\nNew image: none\n\nChanges\n")
+          == 0);
+    CHECK(refused.find("What they lead to\n  Refused: The volume lacks 10h bytes\n") != std::string::npos);
+}
+
+TEST_CASE("A remark on a line lists the items it can mean, with the words that choose them")
+{
+    const Parsed image(volumeOf(fileWith('A', 0x20), fileWith('A', 0x30)));
+    const std::vector<UModelIndex> files = childrenOf(image.model, image.model.parent(image.file('A')));
+    ListRemark remark = { 3, UString("Two\nitems fit"), std::vector<UModelIndex>() };
+    CHECK(joined(remarkToText(image.model, remark, true)) == "Line 3: Two?items fit\n");
+    CHECK(joined(remarkToText(image.model, remark, false)) == "Two?items fit\n");
+    remark.matches.assign(files.begin(), files.begin() + 2);
+    const std::string name = str(nameOf(image.model, files[0]));
+    CHECK(joined(remarkToText(image.model, remark, true))
+          == "Line 3: Two?items fit\n  1/2  " + name + " (0.0.0 at 48h)\n  2/2  " + name + " (0.0.1 at 88h)\n");
+    remark.line = 0; // About the list as a whole
+    remark.matches.clear();
+    CHECK(joined(remarkToText(image.model, remark, true)) == "Two?items fit\n");
+}
+
 TEST_CASE("Control characters in a text from the image become question marks, and letters stay")
 {
     const std::string text = "a\r\n\t\x1B[2J\x7F \xC2\x9B\xC2\xA9\xD0\x9B\xE2\x82\x9B";
