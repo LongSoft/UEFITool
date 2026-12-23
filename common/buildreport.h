@@ -23,6 +23,7 @@ WITHOUT WARRANTIES OR REPRESENTATIONS OF ANY KIND, EITHER EXPRESS OR IMPLIED.
 #include "buildsession.h"
 #include "changelist.h"
 #include "ffsbuilder.h"
+#include "itemcopies.h"
 #include "treemodel.h"
 #include "ubytearray.h"
 #include "ustring.h"
@@ -45,6 +46,12 @@ UString changeToText(const TreeModel & model, const ImageChange & change);
 // A remark on a line of a list, and below it the items that the line can mean. The number of the line is left out
 // if there is only one
 std::vector<UString> remarkToText(const TreeModel & model, const ListRemark & remark, const bool hasNumber);
+
+// Where an item is found in the image, itself first, and the files that have only its GUID
+std::vector<UString> copiesToText(const TreeModel & model, const UModelIndex & index, const ItemCopies & copies);
+
+// As many lines as a message has room for. The last one says how many are left out, if there are more
+std::vector<UString> firstLines(const std::vector<UString> & lines, const size_t limit);
 
 // All that is said about an outcome. What belongs to a line follows it, indented. Of the questions, those about
 // the allowed risks are answered, and the others are open

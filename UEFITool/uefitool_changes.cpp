@@ -16,12 +16,19 @@
 
 #include "../common/buildreport.h"
 #include "../common/files.h"
+#include "../common/itemcopies.h"
+#include "../common/listfiles.h"
+#include "../common/listresolver.h"
 #include "../common/formats/uefi/uefi_file.h"
 #include "../common/formats/uefi/uefi_section.h"
 
 #include "builderpanel.h"
 #include "changedtreemodel.h"
 #include "imagechanger.h"
+
+#include <QPushButton>
+
+#include <algorithm>
 
 // The changes to the image: the actions that make them, their marks in the tree, and the Builder tab
 
@@ -61,6 +68,8 @@ void UEFITool::prepareForChanges()
             changer->takeBack(numbers.back());
     });
     connect(ui->actionTakeBackLast, &QAction::triggered, changer, &ImageChanger::takeBackLast);
+    connect(ui->actionLoadChanges, &QAction::triggered, this, &UEFITool::loadChanges);
+    connect(ui->actionSaveChanges, &QAction::triggered, this, &UEFITool::saveChanges);
     connect(changer, &ImageChanger::listChanged, this, &UEFITool::showChanges);
     connect(changer, &ImageChanger::checked, this, &UEFITool::showOutcome);
     connect(builderPanel, &BuilderPanel::itemAsked, this, &UEFITool::selectItem);
@@ -72,6 +81,17 @@ void UEFITool::forgetChanges()
 {
     changer->clear();
     changedModel->setImage(NULL);
+    whyNoChanges.clear();
+    showReport();
+    updateChangeActions();
+}
+
+// The image takes no more changes until it is opened again
+void UEFITool::refuseChanges(const QString & reason)
+{
+    changer->clear();
+    changedModel->setChanges(std::vector<NumberedChange>());
+    whyNoChanges = reason;
     showReport();
     updateChangeActions();
 }
@@ -101,14 +121,16 @@ void UEFITool::updateChangeActions()
     ui->actionKeepInPlace->setChecked(current.isValid() && numberOfKeep(current) != 0);
     ui->actionTakeBack->setEnabled(!changedModel->changesAt(shown).empty());
     ui->actionTakeBackLast->setEnabled(!changer->list().empty());
+    ui->actionLoadChanges->setEnabled(changer->takesChanges());
+    ui->actionSaveChanges->setEnabled(!changer->list().empty());
 }
 
 void UEFITool::showReport()
 {
     const std::vector<NumberedChange> changes = changer->list();
     if (changes.empty()) {
-        builderPanel->setReport(QString(), std::vector<ReportLine>());
-        enableDock(ui->builderMessagesDock, false);
+        builderPanel->setReport(whyNoChanges, std::vector<ReportLine>());
+        enableDock(ui->builderMessagesDock, !whyNoChanges.isEmpty());
         return;
     }
     const QString topLine = changer->isChecking() ? tr("Checking...") : verdictOf(changer->outcome());
@@ -216,9 +238,22 @@ static FileDialogTexts dialogFor(const TreeModel & model, const ImageChange & ch
     return dialogForItem(type);
 }
 
-void UEFITool::showProblem(const QString & text)
+// A text can hold names from the image, which must not be taken for rich text
+void UEFITool::showMessage(const QMessageBox::Icon icon, const QString & title, const QString & text)
 {
-    QMessageBox::critical(this, tr("The change can't be made"), text, QMessageBox::Ok);
+    QMessageBox box(icon, title, text, QMessageBox::Ok, this);
+    box.setTextFormat(Qt::PlainText);
+    box.exec();
+}
+
+static QString changeFailed()
+{
+    return UEFITool::tr("The change can't be made");
+}
+
+static QString cantBeRead(const QString & path)
+{
+    return UEFITool::tr("%1 can't be read").arg(QDir::toNativeSeparators(path));
 }
 
 // Asks for the file with the new data of a change. It starts in the folder where data was extracted to, as that is
@@ -231,12 +266,52 @@ bool UEFITool::chooseData(ImageChange & change)
     if (path.trimmed().isEmpty())
         return false;
     if (!readFile(uToUtf8(path), change.bytes)) {
-        showProblem(tr("%1 can't be read").arg(QDir::toNativeSeparators(path)));
+        showMessage(QMessageBox::Critical, changeFailed(), cantBeRead(path));
         return false;
     }
     change.source = path;
     extractDir = QFileInfo(path).absolutePath();
     return true;
+}
+
+// The lines of a message. More of them wouldn't fit on a screen
+static const size_t maxMessageLines = 20;
+
+static QString asMessage(const std::vector<UString> & lines)
+{
+    const std::vector<UString> first = firstLines(lines, maxMessageLines);
+    QStringList texts;
+    for (size_t i = 0; i < first.size(); i++)
+        texts << first[i];
+    return texts.join("\n");
+}
+
+// A change to an item that has copies is mostly meant for all of them. False if the user wants none of it
+bool UEFITool::chooseCopies(const ImageChange & change, std::vector<ImageChange> & changes)
+{
+    changes.assign(1, change);
+    if (change.kind == ChangeKinds::Keep)
+        return true;
+    const ItemCopies copies = copiesOf(*model, change.index);
+    const std::vector<UModelIndex> & same = copies.same;
+    if (same.empty())
+        return true;
+
+    const QString text = asMessage(copiesToText(*model, change.index, copies));
+    QMessageBox box(QMessageBox::Question, tr("The item has copies"), text, QMessageBox::Cancel, this);
+    box.setTextFormat(Qt::PlainText);
+    QString forAll = tr("Both of them");
+    if (same.size() > 1)
+        forAll = tr("All %1 of them").arg(same.size() + 1);
+    const QAbstractButton* const all = box.addButton(forAll, QMessageBox::AcceptRole);
+    QPushButton* const one = box.addButton(tr("Only this one"), QMessageBox::AcceptRole);
+    box.setDefaultButton(one);
+    box.exec();
+    for (size_t i = 0; i < same.size() && box.clickedButton() == all; i++) {
+        changes.push_back(change);
+        changes.back().index = same[i];
+    }
+    return box.clickedButton() == all || box.clickedButton() == one;
 }
 
 void UEFITool::changeItem(const UINT8 kind)
@@ -253,8 +328,143 @@ void UEFITool::changeItem(const UINT8 kind)
     const bool hasData = kind != ChangeKinds::Remove && kind != ChangeKinds::Keep;
     if (hasData && !chooseData(change))
         return;
+    std::vector<ImageChange> changes;
+    if (!chooseCopies(change, changes))
+        return;
     UString problem;
-    if (!changer->add(std::vector<ImageChange>(1, change), problem))
-        showProblem(problem);
+    if (!changer->add(changes, problem))
+        showMessage(QMessageBox::Critical, changeFailed(), problem);
     updateChangeActions(); // A click has changed the check mark, also if the item can't be kept
+}
+
+static QString filterOfLists()
+{
+    return UEFITool::tr("Lists of changes (*.txt);;All files (*)");
+}
+
+static bool isEarlier(const ListRemark & first, const ListRemark & second)
+{
+    return first.line < second.line;
+}
+
+// A heading and the lines of a list it is about, in their order
+static QString remarksText(const QString & heading, const TreeModel & model, std::vector<ListRemark> remarks)
+{
+    std::stable_sort(remarks.begin(), remarks.end(), isEarlier);
+    std::vector<UString> lines(1, heading);
+    for (size_t i = 0; i < remarks.size(); i++) {
+        const std::vector<UString> remark = remarkToText(model, remarks[i], true);
+        lines.insert(lines.end(), remark.begin(), remark.end());
+    }
+    return asMessage(lines);
+}
+
+// Adds the changes of a list to those there are: all of them, or none if anything is wrong in it
+void UEFITool::loadChanges()
+{
+    const QString path =
+        QFileDialog::getOpenFileName(this, tr("Load list of changes"), currentDir, filterOfLists());
+    if (path.trimmed().isEmpty())
+        return;
+    const QString title = tr("The list can't be loaded");
+    const QString wrong = tr("%1 changes nothing, as something in it is wrong:").arg(QFileInfo(path).fileName());
+    const std::string listName = uToUtf8(path);
+    UByteArray text;
+    if (!readFile(listName, text)) {
+        showMessage(QMessageBox::Critical, title, cantBeRead(path));
+        return;
+    }
+
+    ChangeList list;
+    ListFiles files;
+    std::vector<ListRemark> problems;
+    std::vector<ListRemark> notes;
+    if (readChangeList(text, list, problems, notes)) {
+        files = readListFiles(listName, list);
+        problems = files.unreadable;
+    }
+    ResolvedList resolved;
+    if (problems.empty()) {
+        // The names in a list are relative to its folder, and another list can be in another one
+        for (size_t i = 0; i < files.names.size(); i++)
+            list.lines[i].file = uFromUtf8(files.names[i]);
+        resolved = resolveChangeList(changer->image(), list, files.bytes);
+        problems = resolved.problems;
+    }
+    if (!problems.empty()) {
+        showMessage(QMessageBox::Critical, title, remarksText(wrong, *model, problems));
+        return;
+    }
+
+    const bool isWholeList = changer->list().empty();
+    UString conflict;
+    if (!changer->add(resolved.changes, conflict)) {
+        showMessage(QMessageBox::Critical, title, conflict);
+        return;
+    }
+    if (isWholeList)
+        changer->setSaved(); // The file has all changes there are
+    notes.insert(notes.end(), resolved.notes.begin(), resolved.notes.end());
+    if (!notes.empty()) {
+        const QString nothing = tr("These lines of %1 did nothing:").arg(QFileInfo(path).fileName());
+        showMessage(QMessageBox::Information, tr("The list is loaded"), remarksText(nothing, *model, notes));
+    }
+}
+
+void UEFITool::saveChanges()
+{
+    const QString path = QFileDialog::getSaveFileName(this, tr("Save list of changes"),
+                                                      currentPath + ".changes.txt", filterOfLists());
+    if (path.trimmed().isEmpty())
+        return;
+    std::vector<ImageChange> changes;
+    std::vector<std::string> used;
+    for (const NumberedChange & numbered : changer->list()) {
+        changes.push_back(numbered.change);
+        used.push_back(uToUtf8(numbered.change.source));
+    }
+    const std::string listName = uToUtf8(path);
+    QString problem = uFromUtf8(outputProblem(listName, uToUtf8(currentPath), used));
+    if (problem.isEmpty() && !writeFiles(listToFiles(changer->image(), changes, listName)))
+        problem = tr("%1 can't be written").arg(QDir::toNativeSeparators(path));
+    if (!problem.isEmpty()) {
+        showMessage(QMessageBox::Critical, tr("The list can't be saved"), problem);
+        return;
+    }
+    changer->setSaved();
+    ui->statusBar->showMessage(tr("Saved: %1").arg(QFileInfo(path).fileName()));
+}
+
+// Asks before changes are lost that no file has
+bool UEFITool::mayLoseChanges()
+{
+    if (!changer->hasUnsaved())
+        return true;
+    const QString text = tr("The changes to %1 aren't saved.").arg(QFileInfo(currentPath).fileName());
+    QMessageBox box(QMessageBox::Warning, tr("Unsaved changes"), text, QMessageBox::Cancel, this);
+    box.setTextFormat(Qt::PlainText);
+    const QAbstractButton* const discard = box.addButton(tr("Discard changes"), QMessageBox::DestructiveRole);
+    box.setDefaultButton(QMessageBox::Cancel);
+    box.exec();
+    return box.clickedButton() == discard;
+}
+
+// The names of items and what is known about keys come from the databases, so with others a new image would differ
+// from the opened one in more than its changes. A trial build that runs reads them, too. False to leave them
+bool UEFITool::prepareForDatabase()
+{
+    if (!mayLoseChanges())
+        return false;
+    if (changer->takesChanges())
+        refuseChanges(tr("Another database was loaded. Open the image again to change it."));
+    return true;
+}
+
+void UEFITool::offerDatabase(const QString & title, const QString & question)
+{
+    if (currentPath.isEmpty())
+        return;
+    const QString text = question + "\n" + tr("The tree position will be lost.");
+    if (QMessageBox::Yes == QMessageBox::information(this, title, text, QMessageBox::Yes, QMessageBox::No))
+        openImageFile(currentPath);
 }

@@ -99,6 +99,29 @@ def files_of_volume(size=0x2000):
     return new
 
 
+A, B, UNKNOWN = NAME % (('A',) * 8), NAME % (('B',) * 8), NAME % (('9',) * 8)
+
+
+def files_of_copies():
+    """An image with the same file in two volumes, and one of that name with other contents in a third"""
+    files = files_of_volume()
+    volumes = [[files['a.ffs'], files['b.ffs']], [files['a.ffs'], files['c.ffs']], [ffs('A', b'x' * 32)]]
+    files['image.bin'] = b''.join(make_crafted.volume(v) for v in volumes)
+    return files
+
+
+def files_of_lists():
+    """An image, and lists of changes to it that are right, wrong, and of patches"""
+    files = files_of_volume()
+    files['b\u00e4r \u0416.ffs'] = files['c.ffs']
+    files['wrong.txt'] = 'remove %s\nremove %s\nswap %s\n' % (A, UNKNOWN, B)
+    files['unknown.txt'] = 'remove %s\nremove %s\n' % (A, UNKNOWN)
+    files['patches.txt'] = '%s 19 P:61616161:78787878\n%s 10 P:00:01\n' % (A, UNKNOWN)
+    files['twice.txt'] = 'remove %s\n' % A
+    files['names.csv'] = '%s,FirstFile\n' % A
+    return {name: data.encode() if isinstance(data, str) else data for name, data in files.items()}
+
+
 def files_of_types():
     """An image with items of most types that a user can change"""
     block = 0x1000
@@ -386,6 +409,207 @@ SCENARIOS = {
         tell tree
           > tree: current 0.0.0 | CCCCCCCC-0000-0000-0000-000000000000 | File
           > tree: 0.0.0 | CCCCCCCC-0000-0000-0000-000000000000 | Remove | File
+        '''),
+    'copies of a file': (files_of_copies, '''
+        open image.bin
+        select 0.0.0
+        do actionRemove
+        tell dialog
+          > dialog: message | AAAAAAAA-*(the one you chose) /   0.1.0 at 2048h / 1 file with*4048h | Both*
+        picture question
+        answer Cancel
+        tell tab
+          > tab: gray
+        do actionRemove
+        tell dialog
+          > dialog: message | * | Both of them, Cancel, Only this one*
+        answer Only this one
+        tell tree
+          > tree: current 0.0.0 | *
+          > tree: 0.0.0 | AAAAAAAA-0000-0000-0000-000000000000 | Remove | File
+        do actionTakeBackLast
+        do actionReplace
+        file c.ffs
+        answer Both of them
+        settle
+        tell tree
+          > tree: current 0.0.0 | *
+          > tree: 0.0.0 | AAAAAAAA-0000-0000-0000-000000000000 | Replace | File
+          > tree: 0.1.0 | AAAAAAAA-0000-0000-0000-000000000000 | Replace | File
+        do actionTakeBackLast
+        tell tab
+          > tab: gray
+        do actionInsertAfter
+        file d.ffs
+        answer Both of them
+        settle
+        tell tree
+          > tree: current 0.0.0 | *
+          > tree: 0.0.1 | d.ffs | Insert | File
+          > tree: 0.1.1 | d.ffs | Insert | File
+        do actionTakeBackLast
+        do actionKeepInPlace
+        tell dialog
+          > dialog: none
+        '''),
+    'a list of changes': (files_of_lists, '''
+        tell action actionLoadChanges
+          > action: Load list of changes... gray
+        open image.bin
+        tell action actionSaveChanges
+          > action: Save list of changes... gray
+        select 0.0.0
+        do actionReplace
+        file b\u00e4r \u0416.ffs
+        select 0.0.1
+        do actionInsertAfter
+        file d.ffs
+        do actionKeepInPlace
+        do actionSaveChanges
+        tell dialog
+          > dialog: Save list of changes | Lists of changes (*.txt);;All files (*)
+        file d.ffs
+        answer Yes
+        tell dialog
+          > dialog: message | *d.ffs* | OK*
+        answer OK
+        do actionSaveChanges
+        file list.txt
+        do actionTakeBackLast
+        do actionTakeBackLast
+        do actionTakeBackLast
+        tell tab
+          > tab: gray
+        do actionLoadChanges
+        tell dialog
+          > dialog: Load list of changes | Lists of changes (*.txt);;All files (*)
+        file list.txt
+        settle
+        tell tree
+          > tree: current 0.0.1 | BBBBBBBB-0000-0000-0000-000000000000 | File
+          > tree: 0.0.0 | AAAAAAAA-0000-0000-0000-000000000000 | Replace | File
+          > tree: 0.0.1 | BBBBBBBB-0000-0000-0000-000000000000 | Keep | File
+          > tree: 0.0.2 | d.ffs | Insert | File
+        tell tab
+          > tab: behind | Can be saved*
+          > tab: Changes
+          > tab: - Replace | AAAAAAAA-0000-0000-0000-000000000000 with b\u00e4r \u0416.ffs (0.0.0 at 48h)
+          > tab: - Insert | d.ffs after BBBBBBBB-0000-0000-0000-000000000000 (0.0.1 at 88h)
+          > tab: - Keep | BBBBBBBB-0000-0000-0000-000000000000 in place (0.0.1 at 88h)
+        do actionSaveChanges
+        file again.txt
+        compare list.txt again.txt
+          > compare: same
+        do actionLoadChanges
+        file twice.txt
+        tell dialog
+          > dialog: message | AAAAAAAA-*can't be removed, as AAAAAAAA-* is replaced already | OK*
+        answer OK
+        do actionTakeBackLast
+        tell tab
+          > tab: gray
+        '''),
+    'wrong lists': (files_of_lists, '''
+        open image.bin
+        do actionLoadChanges
+        file wrong.txt
+        tell dialog
+          > dialog: message | *wrong.txt changes nothing, as* / Line 3: * | OK*
+        answer OK
+        do actionLoadChanges
+        file unknown.txt
+        tell dialog
+          > dialog: message | *unknown.txt changes nothing, as* / Line 2: * | OK*
+        answer OK
+        lock twice.txt
+        do actionLoadChanges
+        file twice.txt
+        tell dialog
+          > dialog: message | *twice.txt can't be read | OK*
+        answer OK
+        tell tab
+          > tab: gray
+        '''),
+    'a list of patches': (files_of_lists, '''
+        open image.bin
+        do actionLoadChanges
+        file patches.txt
+        tell dialog
+          > dialog: message | *patches.txt did nothing: / Line 2: * | OK*
+        answer OK
+        settle
+        tell tab
+          > tab: behind | Can be saved*
+          > tab: Changes
+          > tab: - Patch | Raw section of AAAAAAAA-0000-0000-0000-000000000000 (0.0.0.0 at 60h)
+        do actionSaveChanges
+        file list.txt
+        do actionTakeBackLast
+        do actionLoadChanges
+        file list.txt
+        settle
+        tell tab
+          > tab: behind | Can be saved*
+          > tab: Changes
+          > tab: - Replace | the body of Raw section of AAAAAAAA-* with list.txt.1.bin (0.0.0.0 at 60h)
+        '''),
+    'another database': (files_of_lists, '''
+        do actionUnloadGuidDatabase
+        tell dialog
+          > dialog: none
+        tell tab
+          > tab: gray
+        open image.bin
+        select 0.0.0
+        do actionRemove
+        do actionLoadGuidDatabase
+        file names.csv
+        tell dialog
+          > dialog: message | The changes to image.bin aren't saved. | Cancel*, Discard changes
+        answer Cancel
+        tell dialog
+          > dialog: none
+        tell tree
+          > tree: current 0.0.0 | AAAAAAAA-0000-0000-0000-000000000000 | File
+          > tree: 0.0.0 | AAAAAAAA-0000-0000-0000-000000000000 | Remove | File
+        do actionLoadGuidDatabase
+        file names.csv
+        answer Discard changes
+        tell dialog
+          > dialog: message | Apply new GUID database on the opened file? / The tree position will be lost. | *Yes*
+        answer No
+        tell tree
+          > tree: current 0.0.0 | AAAAAAAA-0000-0000-0000-000000000000 | File
+        tell tab
+          > tab: behind | Another database was loaded. Open the image again to change it. |*
+        tell action actionRemove
+          > action: Remove gray
+        tell action actionLoadChanges
+          > action: Load list of changes... gray
+        do actionUnloadKeyDatabase
+        answer Yes
+        tell tab
+          > tab: gray
+        select 0.0.0
+        tell tree
+          > tree: current 0.0.0 | FirstFile | File
+        tell action actionRemove
+          > action: Remove
+        '''),
+    'after a brute-force search': (files_of_lists, '''
+        open image.bin
+        do actionBruteForce
+        tell tab
+          > tab: behind | Changes need the image without the items of the brute-force search. Open it again*
+        select 0.0.0
+        tell action actionRemove
+          > action: Remove gray
+        open image.bin
+        tell tab
+          > tab: gray
+        select 0.0.0
+        tell action actionRemove
+          > action: Remove
         '''),
 }
 

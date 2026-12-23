@@ -121,6 +121,45 @@ std::vector<UString> remarkToText(const TreeModel & model, const ListRemark & re
     return lines;
 }
 
+// A volume or a picture can be in an image any number of times, and a question has to stay on the screen
+static const size_t maxPlacesListed = 10;
+
+static void addPlaces(const TreeModel & model, const std::vector<UModelIndex> & items,
+                      std::vector<UString> & lines)
+{
+    for (size_t i = 0; i < items.size() && i < maxPlacesListed; i++)
+        lines.push_back(UString("  ") + positionOf(model, items[i]));
+    if (items.size() > maxPlacesListed)
+        lines.push_back(usprintf("  and %u more", (UINT32)(items.size() - maxPlacesListed)));
+}
+
+std::vector<UString> copiesToText(const TreeModel & model, const UModelIndex & index, const ItemCopies & copies)
+{
+    std::vector<UModelIndex> places(1, index);
+    places.insert(places.end(), copies.same.begin(), copies.same.end());
+    std::vector<UString> lines;
+    lines.push_back(inOneLine(nameOf(model, index))
+                    + usprintf(" is in the image %u times with the same contents:", (UINT32)places.size()));
+    addPlaces(model, places, lines);
+    lines[1] += UString(" (the one you chose)");
+    if (copies.others.size() == 1)
+        lines.push_back(UString("1 file with the same GUID has other contents and stays as it is:"));
+    else if (!copies.others.empty())
+        lines.push_back(usprintf("%u files with the same GUID have other contents and stay as they are:",
+                                 (UINT32)copies.others.size()));
+    addPlaces(model, copies.others, lines);
+    return lines;
+}
+
+std::vector<UString> firstLines(const std::vector<UString> & lines, const size_t limit)
+{
+    if (lines.size() <= limit)
+        return lines;
+    std::vector<UString> first(lines.begin(), lines.begin() + (limit - 1));
+    first.push_back(usprintf("and %u more lines", (UINT32)(lines.size() - first.size())));
+    return first;
+}
+
 std::vector<UString> outcomeToText(const BuildOutcome & outcome, const std::vector<UINT8> & allowed)
 {
     std::vector<UString> lines;

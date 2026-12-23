@@ -1211,7 +1211,10 @@ void UEFITool::parseImage(const QByteArray & buffer, const QString & path)
         ui->statusBar->showMessage(tr("Opened: %1").arg(fileInfo.fileName()));
     }
     // The items a brute-force search adds aren't in the image a second time, so they can't be changed
-    if (!ffsParser->getBruteForce())
+    if (ffsParser->getBruteForce())
+        refuseChanges(tr("Changes need the image without the items of the brute-force search. Open it again to "
+                         "change it."));
+    else
         changer->setImage(buffer, model, ffsParser->getMessages());
     ffsParser->outputInfo();
     enableDock(ui->structureTreeDock, true);
@@ -1772,41 +1775,27 @@ void UEFITool::loadGuidDatabase()
 {
     QString path = QFileDialog::getOpenFileName(this, tr("Select GUID database file to load"), openGuidDatabaseDir,
                                                 tr("Comma-separated values files (*.csv);;All files (*)"));
-    if (!path.isEmpty()) {
+    if (!path.isEmpty() && prepareForDatabase()) {
         initGuidDatabase(path);
-        if (!currentPath.isEmpty()
-            && QMessageBox::Yes
-                == QMessageBox::information(
-                    this, tr("New GUID database loaded"),
-                    tr("Apply new GUID database on the opened file?\nUnsaved changes and tree position will be lost."),
-                    QMessageBox::Yes, QMessageBox::No))
-            openImageFile(currentPath);
+        offerDatabase(tr("New GUID database loaded"), tr("Apply new GUID database on the opened file?"));
         openGuidDatabaseDir = QFileInfo(path).absolutePath();
     }
 }
 
 void UEFITool::unloadGuidDatabase()
 {
+    if (!prepareForDatabase())
+        return;
     initGuidDatabase();
-    if (!currentPath.isEmpty()
-        && QMessageBox::Yes
-            == QMessageBox::information(
-                this, tr("GUID database unloaded"),
-                tr("Apply changes on the opened file?\nUnsaved changes and tree position will be lost."),
-                QMessageBox::Yes, QMessageBox::No))
-        openImageFile(currentPath);
+    offerDatabase(tr("GUID database unloaded"), tr("Show the opened file without its names?"));
 }
 
 void UEFITool::loadDefaultGuidDatabase()
 {
+    if (!prepareForDatabase())
+        return;
     initGuidDatabase(":/guids.csv");
-    if (!currentPath.isEmpty()
-        && QMessageBox::Yes
-            == QMessageBox::information(
-                this, tr("Default GUID database loaded"),
-                tr("Apply default GUID database on the opened file?\nUnsaved changes and tree position will be lost."),
-                QMessageBox::Yes, QMessageBox::No))
-        openImageFile(currentPath);
+    offerDatabase(tr("Default GUID database loaded"), tr("Apply default GUID database on the opened file?"));
 }
 
 void UEFITool::exportDiscoveredGuids()
@@ -1825,41 +1814,29 @@ void UEFITool::loadKeyDatabase()
 {
     QString path = QFileDialog::getOpenFileName(this, tr("Select leaked key database file to load"),
                                                 openKeyDatabaseDir, tr("PEM files (*.pem);;All files (*)"));
-    if (!path.isEmpty()) {
+    if (!path.isEmpty() && prepareForDatabase()) {
         initKeyDatabase(path);
-        if (!currentPath.isEmpty()
-            && QMessageBox::Yes
-                == QMessageBox::information(this, tr("New leaked key database loaded"),
-                                            tr("Apply new leaked key database on the opened file?\nUnsaved "
-                                               "changes and tree position will be lost."),
-                                            QMessageBox::Yes, QMessageBox::No))
-            openImageFile(currentPath);
+        offerDatabase(tr("New leaked key database loaded"),
+                      tr("Apply new leaked key database on the opened file?"));
         openKeyDatabaseDir = QFileInfo(path).absolutePath();
     }
 }
 
 void UEFITool::unloadKeyDatabase()
 {
+    if (!prepareForDatabase())
+        return;
     initKeyDatabase(QString());
-    if (!currentPath.isEmpty()
-        && QMessageBox::Yes
-            == QMessageBox::information(this, tr("Leaked key database unloaded"),
-                                        tr("Apply changes on the opened file?\nUnsaved changes and tree "
-                                           "position will be lost."),
-                                        QMessageBox::Yes, QMessageBox::No))
-        openImageFile(currentPath);
+    offerDatabase(tr("Leaked key database unloaded"), tr("Check the opened file without its keys?"));
 }
 
 void UEFITool::loadDefaultKeyDatabase()
 {
+    if (!prepareForDatabase())
+        return;
     initKeyDatabase(":/leakedkeys.pem");
-    if (!currentPath.isEmpty()
-        && QMessageBox::Yes
-            == QMessageBox::information(this, tr("Default leaked key database loaded"),
-                                        tr("Apply default leaked key database on the opened file?\nUnsaved "
-                                           "changes and tree position will be lost."),
-                                        QMessageBox::Yes, QMessageBox::No))
-        openImageFile(currentPath);
+    offerDatabase(tr("Default leaked key database loaded"),
+                  tr("Apply default leaked key database on the opened file?"));
 }
 
 // Each key gets a line naming it and the image it came from, which the user can edit before loading the list

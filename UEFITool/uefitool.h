@@ -190,6 +190,7 @@ private:
     ChangedTreeModel* changedModel; // What the view shows. All other indexes are those of the engine's tree
     ImageChanger* changer;
     BuilderPanel* builderPanel;
+    QString whyNoChanges; // Shown in the Builder tab for an image that can't be changed
 
     static bool parseProgress(void* context, const UINT8 phase, const UINT64 done, const UINT64 total);
     void parseImage(const QByteArray & buffer, const QString & path);
@@ -225,9 +226,16 @@ private:
     void showReport();
     void showChanges();
     void showOutcome();
-    void showProblem(const QString & text);
+    void showMessage(const QMessageBox::Icon icon, const QString & title, const QString & text);
     bool chooseData(ImageChange & change);
+    bool chooseCopies(const ImageChange & change, std::vector<ImageChange> & changes);
     void changeItem(const UINT8 kind);
+    void loadChanges();
+    void saveChanges();
+    bool mayLoseChanges();
+    void refuseChanges(const QString & reason);
+    bool prepareForDatabase();
+    void offerDatabase(const QString & title, const QString & question);
     void showNoItem();
 };
 

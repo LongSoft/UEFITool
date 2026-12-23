@@ -305,6 +305,9 @@
     <addaction name="actionOpenImageFileInNewWindow"/>
     <addaction name="actionSaveImageFile"/>
     <addaction name="separator"/>
+    <addaction name="actionLoadChanges"/>
+    <addaction name="actionSaveChanges"/>
+    <addaction name="separator"/>
     <addaction name="actionGenerateReport"/>
     <addaction name="separator"/>
     <addaction name="menuDatabases"/>
@@ -492,6 +495,22 @@
    </property>
    <property name="shortcut">
     <string>Ctrl+S</string>
+   </property>
+  </action>
+  <action name="actionLoadChanges">
+   <property name="enabled">
+    <bool>false</bool>
+   </property>
+   <property name="text">
+    <string>Load &amp;list of changes...</string>
+   </property>
+  </action>
+  <action name="actionSaveChanges">
+   <property name="enabled">
+    <bool>false</bool>
+   </property>
+   <property name="text">
+    <string>Sa&amp;ve list of changes...</string>
    </property>
   </action>
   <action name="actionKeepInPlace">

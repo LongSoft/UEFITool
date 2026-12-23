@@ -21,6 +21,7 @@
 #include "../../common/ffsbuilder.h"
 #include "../../common/formats/uefi/uefi_file.h"
 #include "../../common/formats/uefi/uefi_section.h"
+#include "../../common/itemcopies.h"
 #include "../../common/types.h"
 #include "image_helpers.h"
 #include "parsed_image.h"
@@ -290,6 +291,51 @@ TEST_CASE("A remark on a line lists the items it can mean, with the words that c
     remark.line = 0; // About the list as a whole
     remark.matches.clear();
     CHECK(joined(remarkToText(image.model, remark, true)) == "Two?items fit\n");
+}
+
+TEST_CASE("The copies of an item are told with their places, the chosen one first")
+{
+    const std::string a = fileWith('A', 0x20);
+    const Parsed image(
+        volumeOf(a, fileWith('B', 0x20)) + volumeOf(a, fileWith('A', 0x30)) + volumeOf(fileWith('C', 0x20), a));
+    const UModelIndex root = image.model.index(0, 0);
+    const UModelIndex second = image.model.index(0, 0, image.model.index(1, 0, root));
+    const ItemCopies copies = copiesOf(image.model, second);
+    REQUIRE(copies.same.size() == 2);
+    REQUIRE(copies.others.size() == 1);
+    const std::string name = str(image.model.name(second));
+    CHECK(joined(copiesToText(image.model, second, copies))
+          == name
+              + " is in the image 3 times with the same contents:\n"
+              + "  "
+              + str(positionOf(image.model, second))
+              + " (the one you chose)\n"
+              + "  "
+              + str(positionOf(image.model, copies.same[0]))
+              + "\n"
+              + "  "
+              + str(positionOf(image.model, copies.same[1]))
+              + "\n"
+              + "1 file with the same GUID has other contents and stays as it is:\n"
+              + "  "
+              + str(positionOf(image.model, copies.others[0]))
+              + "\n");
+
+    ItemCopies many;
+    many.same.assign(12, copies.same[0]);
+    many.others.assign(2, copies.others[0]);
+    const std::vector<UString> lines = copiesToText(image.model, second, many);
+    REQUIRE(lines.size() == 15);
+    CHECK(str(lines[0]) == name + " is in the image 13 times with the same contents:");
+    CHECK(str(lines[11]) == "  and 3 more");
+    CHECK(str(lines[12]) == "2 files with the same GUID have other contents and stay as they are:");
+}
+
+TEST_CASE("A long text for a message is cut behind its first lines")
+{
+    const std::vector<UString> lines(4, UString("one"));
+    CHECK(joined(firstLines(lines, 4)) == "one\none\none\none\n");
+    CHECK(joined(firstLines(lines, 3)) == "one\none\nand 2 more lines\n");
 }
 
 TEST_CASE("Control characters in a text from the image become question marks, and letters stay")
