@@ -579,7 +579,8 @@ UINT32 isUniformByte(const UByteArray & a, const UINT8 value)
 
 bool isEmptyPlace(const UByteArray & bytes)
 {
-    return isUniformByte(bytes, ERASED_BYTE) || isUniformByte(bytes, (UINT8)~ERASED_BYTE);
+    const UINT32 byte = uniformByte(bytes, ERASED_BYTE);
+    return byte == ERASED_BYTE || byte == (UINT8)~ERASED_BYTE;
 }
 
 // Get padding type for a given padding
