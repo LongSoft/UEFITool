@@ -183,6 +183,29 @@ TEST_CASE("The new image is what the engine makes, and its log says how")
     CHECK_FALSE(holds(log, FOLDER));
 }
 
+TEST_CASE("The log names the lines of a list that did nothing, in front of the changes")
+{
+    BuilderFolder folder;
+    const std::string list = guidOf('A')
+        + " 19 P:99:98\n"
+        + guidOf('X')
+        + " 19 P:00:01\n"
+        + guidOf('A')
+        + " 19 X:00:01\nremove "
+        + guidOf('A');
+    const Run run = runWith({ folder.image, folder.list(list), "-o", folder.output });
+    REQUIRE(run.code == ExitCodes::Done);
+    const std::string log = contentOf(folder.output + ".log");
+    CAPTURE(log);
+    CHECK(holds(log, "\n\nNot applied\n  Line 1: Nothing in "));
+    CHECK(holds(log, "\n  Line 2: " + guidOf('X') + " 19 isn't in the image\n  Line 3: X:00:01 is skipped, "));
+    CHECK(holds(log, "P: or O:\nChanges\n  Remove "));
+
+    const Run other = runWith({ folder.image, "remove", guidOf('A'), "-o", folder.output });
+    REQUIRE(other.code == ExitCodes::Done);
+    CHECK_FALSE(holds(contentOf(folder.output + ".log"), "Not applied"));
+}
+
 TEST_CASE("The log is on the screen if it is asked for, also without an image")
 {
     BuilderFolder folder;

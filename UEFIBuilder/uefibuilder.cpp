@@ -48,11 +48,14 @@ private:
     ChangeList list;
     std::vector<std::string> fileNames; // One for each line, empty for a line without a file
     std::vector<UByteArray> files;
+    std::vector<ListRemark> skipped; // What is said about lines that did nothing, for the log
 
     std::string logName() const { return arguments.output + ".log"; }
     UINT8 stop(const UINT8 code, const std::string & why);
     std::string remarkText(const ListRemark & remark) const;
     void showProblems(const std::vector<ListRemark> & problems, const TreeModel & model);
+    void showSkipped(const std::vector<ListRemark> & notes);
+    std::vector<UString> skippedInOrder() const;
     UINT8 readList();
     UINT8 readFiles();
     UINT8 checkOutput(const std::string & name);
@@ -128,6 +131,29 @@ void BuilderRun::showProblems(const std::vector<ListRemark> & problems, const Tr
     }
 }
 
+void BuilderRun::showSkipped(const std::vector<ListRemark> & notes)
+{
+    for (size_t i = 0; i < notes.size(); i++)
+        out << remarkText(notes[i]) << std::endl;
+    skipped.insert(skipped.end(), notes.begin(), notes.end());
+}
+
+static bool isEarlier(const ListRemark & first, const ListRemark & second)
+{
+    return first.line < second.line;
+}
+
+// Some are found when the list is read, and others only in the image
+std::vector<UString> BuilderRun::skippedInOrder() const
+{
+    std::vector<ListRemark> remarks = skipped;
+    std::stable_sort(remarks.begin(), remarks.end(), isEarlier);
+    std::vector<UString> lines;
+    for (size_t i = 0; i < remarks.size(); i++)
+        lines.push_back(uFromUtf8(remarkText(remarks[i])));
+    return lines;
+}
+
 UINT8 BuilderRun::readList()
 {
     // A place in the image needs a list that names the image, and a single change is always for the one next to it
@@ -138,8 +164,7 @@ UINT8 BuilderRun::readList()
     std::vector<ListRemark> problems;
     std::vector<ListRemark> notes;
     const bool isRight = readChangeList(text, list, problems, notes);
-    for (size_t i = 0; i < notes.size(); i++)
-        out << remarkText(notes[i]) << std::endl;
+    showSkipped(notes);
     showProblems(problems, TreeModel());
     return isRight ? ExitCodes::Done : ExitCodes::WrongList;
 }
@@ -219,8 +244,7 @@ std::string BuilderRun::withoutQuestions(const BuildOutcome & outcome) const
 UINT8 BuilderRun::change(const ParsedImage & parsed)
 {
     const ResolvedList resolved = resolveChangeList(parsed, list, files);
-    for (size_t i = 0; i < resolved.notes.size(); i++)
-        out << remarkText(resolved.notes[i]) << std::endl;
+    showSkipped(resolved.notes);
     showProblems(resolved.problems, parsed.model);
     if (resolved.changesNothing)
         return ExitCodes::NothingToChange;
@@ -252,6 +276,7 @@ UINT8 BuilderRun::change(const ParsedImage & parsed)
         + "\nNew image SHA-256: "
         + hashText(outcome.image)
         + "\n\n"
+        + indented("Not applied", skippedInOrder())
         + indented("Changes", changesToText(parsed.model, resolved.changes, false))
         + effects
         + done;
