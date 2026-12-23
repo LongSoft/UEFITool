@@ -105,6 +105,14 @@ def files_of_volume(size=0x2000):
 A, B, UNKNOWN = NAME % (('A',) * 8), NAME % (('B',) * 8), NAME % (('9',) * 8)
 
 
+def files_with_many_warnings():
+    """An image, and a file with more warnings about it than a message has lines"""
+    files = files_of_volume(0x4000)
+    volume = make_crafted.volume([files['b.ffs']] * 30, 0x2000)
+    files['many.ffs'] = make_crafted.ffs_file(NAME % (('F',) * 8), 0x0B, make_crafted.section(0x17, volume))
+    return files
+
+
 def files_of_copies():
     """An image with the same file in two volumes, and one of that name with other contents in a third"""
     files = files_of_volume()
@@ -120,6 +128,7 @@ def files_of_lists():
     files['wrong.txt'] = 'remove %s\nremove %s\nswap %s\n' % (A, UNKNOWN, B)
     files['unknown.txt'] = 'remove %s\nremove %s\n' % (A, UNKNOWN)
     files['patches.txt'] = '%s 19 P:61616161:78787878\n%s 10 P:00:01\n' % (A, UNKNOWN)
+    files['nothing.txt'] = '%s 10 P:00:01\n%s 19 P:FFFF:0000\n' % (UNKNOWN, A)
     files['twice.txt'] = 'remove %s\n' % A
     files['names.csv'] = '%s,FirstFile\n' % A
     return {name: data.encode() if isinstance(data, str) else data for name, data in files.items()}
@@ -547,6 +556,16 @@ SCENARIOS = {
         tell tab
           > tab: gray
         '''),
+    'a list that fits nowhere': (files_of_lists, '''
+        open image.bin
+        do actionLoadChanges
+        file nothing.txt
+        tell dialog
+          > dialog: message | nothing.txt changes nothing in this image: / Line 1: * / Line 2: * | OK*
+        answer OK
+        tell tab
+          > tab: gray
+        '''),
     'a list of patches': (files_of_lists, '''
         open image.bin
         do actionLoadChanges
@@ -791,6 +810,17 @@ SCENARIOS = {
           > *
           > *
           > *
+        '''),
+    'a question about many items': (files_with_many_warnings, '''
+        open image.bin
+        select 0.0.1
+        do actionInsertAfter
+        file many.ffs
+        settle
+        do actionSaveImageFile
+        tell dialog
+          > dialog: message | * more lines / The Builder tab shows them all. / Save the image anyway? | No*, Yes
+        answer No
         '''),
     'a question before saving': (files_of_volume, '''
         open image.bin

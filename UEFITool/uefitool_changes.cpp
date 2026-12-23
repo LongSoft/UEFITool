@@ -134,11 +134,6 @@ void UEFITool::updateChangeActions()
     ui->actionSaveImageFile->setEnabled(!changer->list().empty());
 }
 
-static bool canBeSaved(const BuildOutcome & outcome)
-{
-    return outcome.refusals.empty() && outcome.isChanged;
-}
-
 void UEFITool::showReport()
 {
     const std::vector<NumberedChange> changes = changer->list();
@@ -154,7 +149,7 @@ void UEFITool::showReport()
     const bool isChecked = !changer->isChecking();
     const QString topLine = isChecked ? verdictOf(outcome) : tr("Checking...");
     builderPanel->setReport(topLine, reportOf(*model, changes, outcome));
-    builderPanel->enableButtons(!isChecked || canBeSaved(outcome), isChecked);
+    builderPanel->enableButtons(!isChecked || outcome.canBeSaved(), isChecked);
     enableDock(ui->builderMessagesDock, true);
 }
 
@@ -419,6 +414,15 @@ void UEFITool::loadChanges()
         resolved = resolveChangeList(changer->image(), list, files.bytes);
         problems = resolved.problems;
     }
+    notes.insert(notes.end(), resolved.notes.begin(), resolved.notes.end());
+    const std::vector<UString> skipped = remarksToText(*model, notes);
+    if (resolved.changesNothing) {
+        QString nothing = tr("%1 changes nothing in this image").arg(QFileInfo(path).fileName());
+        if (!skipped.empty())
+            nothing += ":\n" + asMessage(skipped);
+        showMessage(QMessageBox::Critical, title, nothing);
+        return;
+    }
     if (!problems.empty()) {
         showMessage(QMessageBox::Critical, title, wrong + "\n" + asMessage(remarksToText(*model, problems)));
         return;
@@ -432,9 +436,7 @@ void UEFITool::loadChanges()
     }
     if (isWholeList)
         changer->setSaved(); // The file has all changes there are
-    notes.insert(notes.end(), resolved.notes.begin(), resolved.notes.end());
-    if (!notes.empty()) {
-        const std::vector<UString> skipped = remarksToText(*model, notes);
+    if (!skipped.empty()) {
         skippedLines.insert(skippedLines.end(), skipped.begin(), skipped.end());
         const QString nothing = tr("These lines of %1 did nothing:").arg(QFileInfo(path).fileName());
         showMessage(QMessageBox::Information, tr("The list is loaded"), nothing + "\n" + asMessage(skipped));
@@ -502,7 +504,10 @@ bool UEFITool::askQuestions(const BuildOutcome & outcome)
         std::vector<UString> lines(1, question.text);
         for (size_t k = 0; k < question.items.size(); k++)
             lines.push_back(UString("  ") + inOneLine(question.items[k].text));
-        const QString text = asMessage(lines) + "\n" + tr("Save the image anyway?");
+        QString text = asMessage(lines);
+        if (lines.size() > maxMessageLines)
+            text += "\n" + tr("The Builder tab shows them all.");
+        text += "\n" + tr("Save the image anyway?");
         QMessageBox box(QMessageBox::Warning, tr("Save image"), text, QMessageBox::Yes | QMessageBox::No, this);
         box.setTextFormat(Qt::PlainText);
         box.setDefaultButton(QMessageBox::No);
