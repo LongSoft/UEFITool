@@ -570,6 +570,20 @@ TEST_CASE("A volume without room names the bytes it lacks, what is in the way an
     CHECK_FALSE(holds(refusal.waysOut, "Let go"));
 }
 
+TEST_CASE("Without an item in the way it is the size of the image that a volume can't outgrow")
+{
+    const Parsed before(volumeOf(fileWith('A', 0x20), fileWith('B', 0x20)));
+    std::string image;
+    std::vector<BuildLogEntry> log;
+    const ItemChanges larger = replacing(before.raw('A'), std::string(0x1A40, 'A'), true);
+    const ReplaceResult result = built(before, larger, image, &log);
+    REQUIRE(result.error == ReplaceErrors::NoRoom);
+    REQUIRE_FALSE(result.blockedBy.isValid());
+    const BuildRefusal refusal = refusalOf(before.model, larger, result, log);
+    CHECK(refusal.inTheWay.index == before.model.parent(before.file('A')));
+    CHECK(str(refusal.inTheWay.text) == "It can't grow, as the image keeps its size");
+}
+
 TEST_CASE("An item that is kept in place can be let go of")
 {
     const Parsed before(volumeOf(fileWith('A', 0x20), fileWith('B', 0x20), padFile(0x400)));

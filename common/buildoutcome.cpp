@@ -242,7 +242,7 @@ static void explainNoRoom(const TreeModel & model, const ItemChanges & changes, 
     refusal.tried.text = nameOf(model, result.index) + usprintf(" lacks %Xh bytes", result.missing);
     refusal.waysOut = UString("Remove a file from it, or use a smaller one");
     if (!result.blockedBy.isValid()) {
-        refusal.inTheWay = lineOf(result.index, UString("It can't grow, as something follows it"));
+        refusal.inTheWay = lineOf(result.index, UString("It can't grow, as the image keeps its size"));
         return;
     }
     const UString stays = logTextOf(log, result.blockedBy, BuildResults::Stays);
