@@ -345,12 +345,15 @@ ADD_EXECUTABLE(uefitool_unit_tests unit/unit_main.cpp unit/image_helpers.cpp
 TARGET_LINK_LIBRARIES(uefitool_unit_tests PRIVATE uefitool_common)
 IF(UEFITOOL_TESTS_USE_QT)
   # The searches and threads of the GUI, which only Qt builds have
+  SET_TARGET_PROPERTIES(uefitool_unit_tests PROPERTIES AUTOMOC ON)
   FIND_PACKAGE(Threads REQUIRED)
   TARGET_LINK_LIBRARIES(uefitool_unit_tests PRIVATE Threads::Threads)
   TARGET_SOURCES(uefitool_unit_tests PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/unit/ffsfinder_tests.cpp
                  ${CMAKE_CURRENT_SOURCE_DIR}/unit/changedtreemodel_tests.cpp
+                 ${CMAKE_CURRENT_SOURCE_DIR}/unit/imagechanger_tests.cpp
                  ${CMAKE_CURRENT_SOURCE_DIR}/unit/threads_tests.cpp
                  ${CMAKE_CURRENT_SOURCE_DIR}/../UEFITool/changedtreemodel.cpp
+                 ${CMAKE_CURRENT_SOURCE_DIR}/../UEFITool/imagechanger.cpp
                  ${CMAKE_CURRENT_SOURCE_DIR}/../UEFITool/ffsfinder.cpp)
 ENDIF()
 TARGET_COMPILE_DEFINITIONS(uefitool_unit_tests PRIVATE UEFITOOL_LEAKED_KEYS="${COMMON}/leakedkeys.pem")
