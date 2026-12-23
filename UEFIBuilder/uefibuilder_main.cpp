@@ -11,14 +11,12 @@ WITHOUT WARRANTIES OR REPRESENTATIONS OF ANY KIND, EITHER EXPRESS OR IMPLIED.
 
 */
 
-#include <iostream>
-
 #include "../common/databases.h"
-#include "files.h"
+#include "console.h"
 #include "uefibuilder.h"
 
 int main(int argc, char* argv[])
 {
     initGuidDatabase("guids.csv");
-    return runBuilder(systemArguments(argc, argv), std::cout, std::cerr);
+    return runBuilder(systemArguments(argc, argv), systemOutput(), systemErrors());
 }

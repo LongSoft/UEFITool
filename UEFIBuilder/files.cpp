@@ -21,7 +21,8 @@ WITHOUT WARRANTIES OR REPRESENTATIONS OF ANY KIND, EITHER EXPRESS OR IMPLIED.
 #include <windows.h>
 
 #include <io.h>
-#include <shellapi.h>
+
+#include "console.h"
 #else
 #include <fcntl.h>
 #include <sys/stat.h>
@@ -43,48 +44,12 @@ struct FileIdentity {
 
 static const char SEPARATORS[] = "/\\:";
 
-static std::wstring toSystem(const std::string & name)
-{
-    const int size = (int)name.size();
-    const int length = MultiByteToWideChar(CP_UTF8, 0, name.data(), size, NULL, 0);
-    std::wstring wide((size_t)length, L'\0');
-    if (length > 0)
-        MultiByteToWideChar(CP_UTF8, 0, name.data(), size, &wide[0], length);
-    return wide;
-}
-
-static std::string fromSystem(const std::wstring & wide)
-{
-    const int size = (int)wide.size();
-    const int length = WideCharToMultiByte(CP_UTF8, 0, wide.data(), size, NULL, 0, NULL, NULL);
-    std::string name((size_t)length, '\0');
-    if (length > 0)
-        WideCharToMultiByte(CP_UTF8, 0, wide.data(), size, &name[0], length, NULL, NULL);
-    return name;
-}
-
-// The words the program gets lack the letters that the system's code page doesn't have, so these are the system's
-std::vector<std::string> systemArguments(int argc, char* argv[])
-{
-    (void)argc;
-    (void)argv;
-    std::vector<std::string> words;
-    int count = 0;
-    wchar_t** const wide = CommandLineToArgvW(GetCommandLineW(), &count);
-    if (!wide)
-        return words;
-    for (int i = 1; i < count; i++)
-        words.push_back(fromSystem(wide[i]));
-    LocalFree(wide);
-    return words;
-}
-
 // Opens a file or a folder that is there to ask about it, or fails if it doesn't give that access
 static HANDLE openToAsk(const std::string & name, const DWORD access)
 {
     const DWORD anyShare = FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE;
     // The flag is for folders, which can't be opened without it
-    return CreateFileW(toSystem(name).c_str(), access, anyShare, NULL, OPEN_EXISTING, FILE_FLAG_BACKUP_SEMANTICS,
+    return CreateFileW(toWide(name).c_str(), access, anyShare, NULL, OPEN_EXISTING, FILE_FLAG_BACKUP_SEMANTICS,
                        NULL);
 }
 
@@ -119,7 +84,7 @@ static FILE* fileOf(const HANDLE handle, const char* const mode)
 
 static FILE* openToRead(const std::string & name)
 {
-    return fileOf(CreateFileW(toSystem(name).c_str(), GENERIC_READ, FILE_SHARE_READ | FILE_SHARE_WRITE, NULL,
+    return fileOf(CreateFileW(toWide(name).c_str(), GENERIC_READ, FILE_SHARE_READ | FILE_SHARE_WRITE, NULL,
                               OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, NULL),
                   "rb");
 }
@@ -128,13 +93,12 @@ static FILE* openToRead(const std::string & name)
 static FILE* createNew(const std::string & name)
 {
     return fileOf(
-        CreateFileW(toSystem(name).c_str(), GENERIC_WRITE, 0, NULL, CREATE_NEW, FILE_ATTRIBUTE_NORMAL, NULL),
-        "wb");
+        CreateFileW(toWide(name).c_str(), GENERIC_WRITE, 0, NULL, CREATE_NEW, FILE_ATTRIBUTE_NORMAL, NULL), "wb");
 }
 
 bool isProtected(const std::string & name)
 {
-    const DWORD attributes = GetFileAttributesW(toSystem(name).c_str());
+    const DWORD attributes = GetFileAttributesW(toWide(name).c_str());
     return attributes != INVALID_FILE_ATTRIBUTES && (attributes & FILE_ATTRIBUTE_READONLY) != 0;
 }
 
@@ -150,12 +114,12 @@ bool takesNewFiles(const std::string & folder)
 
 static bool renameFile(const std::string & from, const std::string & to)
 {
-    return MoveFileExW(toSystem(from).c_str(), toSystem(to).c_str(), MOVEFILE_REPLACE_EXISTING) != 0;
+    return MoveFileExW(toWide(from).c_str(), toWide(to).c_str(), MOVEFILE_REPLACE_EXISTING) != 0;
 }
 
 bool removeFile(const std::string & name)
 {
-    return DeleteFileW(toSystem(name).c_str()) != 0;
+    return DeleteFileW(toWide(name).c_str()) != 0;
 }
 
 static bool isAbsolute(const std::string & name)
@@ -166,14 +130,6 @@ static bool isAbsolute(const std::string & name)
 #else
 
 static const char SEPARATORS[] = "/";
-
-std::vector<std::string> systemArguments(int argc, char* argv[])
-{
-    std::vector<std::string> words;
-    for (int i = 1; i < argc; i++)
-        words.push_back(argv[i]);
-    return words;
-}
 
 static bool identify(const std::string & name, FileIdentity & identity)
 {

@@ -186,19 +186,6 @@ TEST_CASE("Two names of one file are the same file, and two files with the same 
 }
 
 #if !defined(_WIN32)
-TEST_CASE("The words of a run are those behind the name of the program")
-{
-    char program[] = "UEFIBuilder";
-    char first[] = "image.bin";
-    char second[] = "a b";
-    char* words[] = { program, first, second };
-    const std::vector<std::string> found = systemArguments(3, words);
-    REQUIRE(found.size() == 2);
-    CHECK(found[0] == "image.bin");
-    CHECK(found[1] == "a b");
-    CHECK(systemArguments(0, words).empty());
-}
-
 TEST_CASE("A link leads to the file, and writing over it leaves that file alone")
 {
     TestFolder folder(FOLDER);

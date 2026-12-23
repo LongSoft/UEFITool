@@ -22,9 +22,6 @@ WITHOUT WARRANTIES OR REPRESENTATIONS OF ANY KIND, EITHER EXPRESS OR IMPLIED.
 
 // The files of a run. All names are UTF-8, also on Windows, where the system has another code page for them
 
-// The words behind the name of the program
-std::vector<std::string> systemArguments(int argc, char* argv[]);
-
 // Reads all of a file. False if it can't be read, or is too large for a byte array
 bool readFile(const std::string & name, UByteArray & bytes);
 

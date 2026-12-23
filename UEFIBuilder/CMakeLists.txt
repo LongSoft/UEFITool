@@ -14,6 +14,7 @@ SET(PROJECT_SOURCES
  uefibuilder_main.cpp
  uefibuilder.cpp
  arguments.cpp
+ console.cpp
  files.cpp
 )
 

@@ -185,6 +185,7 @@ ADD_EXECUTABLE(uefitool_unit_tests unit/unit_main.cpp unit/image_helpers.cpp
                unit/buildeffects_tests.cpp
                unit/buildoutcome_tests.cpp unit/buildreport_tests.cpp
                ../UEFIBuilder/arguments.cpp unit/builderarguments_tests.cpp
+               ../UEFIBuilder/console.cpp unit/builderconsole_tests.cpp
                ../UEFIBuilder/files.cpp unit/builderfiles_tests.cpp
                ../UEFIBuilder/uefibuilder.cpp unit/uefibuilder_tests.cpp
                unit/buildsession_tests.cpp

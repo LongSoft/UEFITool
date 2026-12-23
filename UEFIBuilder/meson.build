@@ -4,6 +4,7 @@ executable(
     'uefibuilder_main.cpp',
     'uefibuilder.cpp',
     'arguments.cpp',
+    'console.cpp',
     'files.cpp',
   ],
   link_with: [
