@@ -18,6 +18,7 @@ WITHOUT WARRANTIES OR REPRESENTATIONS OF ANY KIND, EITHER EXPRESS OR IMPLIED.
 
 #include "bytereader.h"
 #include "formats/hp/hp_version_block.h"
+#include "formats/intel/intel_fit.h"
 #include "formats/intel/intel_microcode.h"
 #include "formats/phoenix/phoenix_volume.h"
 #include "formats/uefi/uefi_file.h"
@@ -523,6 +524,17 @@ static bool findEntryTarget(const TreeModel & model, const UModelIndex & entry, 
         && resolveReference(&model, entry, reference, target);
 }
 
+// The difference between addresses and places around an item, or 0 where nothing tells it
+static UINT64 addressDiffAround(const TreeModel & model, const UModelIndex & item)
+{
+    ADDRESS_MAPPING_RECORD mappingRecord = { };
+    for (UModelIndex index = item; index.isValid(); index = model.parent(index)) {
+        if (model.record(index, mappingRecord))
+            return mappingRecord.addressDiff;
+    }
+    return 0;
+}
+
 static bool isStartOfUpdate(const TreeModel & model, const ReferenceTarget & target)
 {
     return model.type(target.item) == Types::IntelMicrocode && target.offset == 0;
@@ -661,6 +673,25 @@ bool TreeComparison::isOtherData(const UModelIndex & update) const
     return false;
 }
 
+// Where an entry of a FIT leads now. The parser takes the addresses from the last volume top file, and can't tell
+// them without it. The image keeps its size, so each address still means the same place, and the old target tells
+// where that is
+bool TreeComparison::findNewTarget(const UModelIndex & oldItem, const UModelIndex & newItem,
+                                   const ReferenceTarget & oldTarget, ReferenceTarget & newTarget) const
+{
+    REFERENCE_RECORD reference = { };
+    if (addressDiffAround(oldModel, oldItem) == addressDiffAround(newModel, newItem))
+        return findEntryTarget(newModel, newItem, reference, newTarget);
+    INTEL_FIT_ENTRY entry = { };
+    const UByteArray bytes = newModel.header(newItem);
+    if (!oldModel.record(oldItem, reference) || !ByteReader(bytes).read(0, entry))
+        return false;
+    const UINT32 oldPlace = oldModel.base(oldTarget.item) + oldTarget.offset;
+    const UINT32 distance = (UINT32)(entry.Address - reference.value);
+    newTarget.item = newModel.findByBase(oldPlace + distance, UModelIndex(), &newTarget.offset);
+    return newTarget.item.isValid();
+}
+
 // The processor takes its microcode from where the entries of the FIT lead. Each that led to an update has to lead
 // to the same one, or to the one that replaced it, and none to an update that came to an empty place
 void TreeComparison::compareFitEntries(const UModelIndex & newItem)
@@ -675,7 +706,7 @@ void TreeComparison::compareFitEntries(const UModelIndex & newItem)
     ReferenceTarget newTarget = ReferenceTarget();
     if (!findEntryTarget(oldModel, oldItem, reference, oldTarget) || isOtherData(oldTarget.item))
         return;
-    const bool isFound = findEntryTarget(newModel, newItem, reference, newTarget);
+    const bool isFound = findNewTarget(oldItem, newItem, oldTarget, newTarget);
     const bool isSame = isFound && itemBefore(newTarget.item) == oldTarget.item;
     if (isStartOfUpdate(oldModel, oldTarget) && (!isSame || !isStartOfUpdate(newModel, newTarget)))
         addDifference(oldItem, newItem, UString("leads to something else than its old update"));

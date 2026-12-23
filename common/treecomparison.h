@@ -21,6 +21,7 @@ WITHOUT WARRANTIES OR REPRESENTATIONS OF ANY KIND, EITHER EXPRESS OR IMPLIED.
 #include "basetypes.h"
 #include "ffsbuilder.h"
 #include "itemplaces.h"
+#include "resolver.h"
 #include "treemodel.h"
 #include "ubytearray.h"
 #include "ustring.h"
@@ -109,6 +110,8 @@ private:
     void compareChildren(const UModelIndex & oldParent, const UModelIndex & newParent);
     void comparePlaces(const UModelIndex & index);
     bool isOtherData(const UModelIndex & update) const;
+    bool findNewTarget(const UModelIndex & oldItem, const UModelIndex & newItem, const ReferenceTarget & oldTarget,
+                       ReferenceTarget & newTarget) const;
     void compareFitEntries(const UModelIndex & newItem);
 };
 

@@ -12,12 +12,14 @@
  Tests of the comparison of an image with the one that changes made of it.
  */
 
+#include <algorithm>
 #include <cstddef>
 #include <string>
 #include <vector>
 
 #include "../../common/bytereader.h"
 #include "../../common/ffsbuilder.h"
+#include "../../common/formats/intel/intel_fit.h"
 #include "../../common/formats/intel/intel_microcode.h"
 #include "../../common/formats/uefi/uefi_file.h"
 #include "../../common/formats/uefi/uefi_section.h"
@@ -421,6 +423,35 @@ TEST_CASE("Each entry of a FIT has to lead to the update that it led to")
     const Parsed without(microcodeImage({ first, empty, third }, 0x800, false, { 0, 0x400, 0x800, 0x1000 }));
     const UModelIndex update = before.model.findByBase(MICROCODE_FILE_BODY + 0x400);
     CHECK(differencesIn(before, without, replacing(update, empty, false)) == "");
+}
+
+TEST_CASE("Entries of a FIT keep their updates without the file that tells the addresses")
+{
+    const std::string first = microcodeFor(0x906EA, 0x400);
+    const std::string larger = microcodeFor(0x906EA, 0x800);
+    const std::string second = microcodeFor(0x906EB, 0x400);
+    const Parsed before(microcodeImage({ first, second }, 0x800, false, { 0, 0x400, 0x1000 }));
+    const UINT32 lastByte = before.model.fullSize(before.model.index(0, 0)) - 1;
+    const UModelIndex topFile = before.model.findParentOfType(before.model.findByBase(lastByte), Types::File);
+    const ItemChanges removed = removing(topFile);
+    const ItemChanges both =
+        together(removed, replacing(before.model.findByBase(MICROCODE_FILE_BODY), larger, false));
+    const Parsed without(changed(before, removed));
+    const Parsed withLarger(changed(before, both));
+    CHECK(differencesIn(before, without, removed) == "");
+    CHECK(differencesIn(before, withLarger, both) == "");
+
+    // An entry that is wrong is still found. The one that leads to room now leads to the second update
+    std::string wrong = changed(before, removed);
+    const size_t fit = wrong.find("_FIT_");
+    REQUIRE(fit != std::string::npos);
+    const size_t thirdEntry = fit + 3 * sizeof(INTEL_FIT_ENTRY);
+    std::swap_ranges(wrong.begin() + (std::ptrdiff_t)thirdEntry,
+                     wrong.begin() + (std::ptrdiff_t)(thirdEntry + sizeof(UINT64)),
+                     wrong.begin() + (std::ptrdiff_t)(thirdEntry - sizeof(INTEL_FIT_ENTRY)));
+    const std::string differences = differencesIn(before, Parsed(wrong), removed);
+    CHECK(differences.find("leads to something else than its old update") != std::string::npos);
+    CHECK(differences.find("leads to an update now, and didn't before") != std::string::npos);
 }
 
 TEST_CASE("The rest of split data changes with the item it belongs to")
