@@ -597,6 +597,23 @@ TEST_CASE("New data with a table that was right may only differ in its checksum"
     const UModelIndex index = before.model.index(0, 0, before.raw('A'));
     const std::string body = changed.substr(sizeof(EFI_ACPI_DESCRIPTION_HEADER));
     CHECK(differencesIn(before, Parsed(imageWithRawData(wanted)), replacing(index, body, true)) == "");
+
+    // Several tables, of which two change
+    const std::string video = videoBiosTable();
+    const size_t videoSum = 0x1A;
+    std::string given = start + video + start + video + start + video;
+    const Parsed several(imageWithRawData(given));
+    CHECK(several.model.rowCount(several.raw('A')) == 6);
+    const size_t step = start.size() + video.size();
+    given[step - 1] = (char)(given[step - 1] + 1);
+    given[3 * step - 1] = (char)(given[3 * step - 1] + 2);
+    std::string calculated = given;
+    calculated[start.size() + videoSum] = (char)(calculated[start.size() + videoSum] - 1);
+    calculated[2 * step + start.size() + videoSum] = (char)(calculated[2 * step + start.size() + videoSum] - 2);
+    const ItemChanges changes = replacing(several.raw('A'), given, true);
+    CHECK(differencesIn(several, Parsed(imageWithRawData(calculated)), changes) == "");
+    calculated[start.size() - 1] = 'x';
+    CHECK(differencesIn(several, Parsed(imageWithRawData(calculated)), changes) != "");
 }
 
 TEST_CASE("The bytes next to a new hash have to stay")

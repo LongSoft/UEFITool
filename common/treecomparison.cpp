@@ -374,15 +374,20 @@ UByteArray TreeComparison::withCalculatedParts(const UModelIndex & oldItem, cons
     const std::vector<std::pair<UModelIndex, UINT32>> oldParts = partsOf(oldModel, oldItem);
     const std::vector<std::pair<UModelIndex, UINT32>> newParts = partsOf(newModel, newItem);
     UByteArray expected = bytes;
-    for (size_t i = 0; i < oldParts.size() * newParts.size(); i++) {
-        const std::pair<UModelIndex, UINT32> & oldPart = oldParts[i / newParts.size()];
-        const std::pair<UModelIndex, UINT32> & newPart = newParts[i % newParts.size()];
-        UINT32 place = 0;
-        UINT32 size = 0;
-        if (oldPart.second != newPart.second || !isCalculated(oldPart.first, newPart.first, place, size))
-            continue;
-        const int start = (int)(newPart.second + place);
-        expected = expected.left(start) + found.mid(start, (int)size) + expected.mid(start + (int)size);
+    char* const expectedBytes = expected.data();
+    size_t first = 0; // The first new part at the place of the old one, as both lists are in the order of places
+    for (size_t i = 0; i < oldParts.size(); i++) {
+        const UINT32 partStart = oldParts[i].second;
+        while (first < newParts.size() && newParts[first].second < partStart)
+            first++;
+        for (size_t k = first; k < newParts.size() && newParts[k].second == partStart; k++) {
+            UINT32 place = 0;
+            UINT32 size = 0;
+            if (!isCalculated(oldParts[i].first, newParts[k].first, place, size))
+                continue;
+            for (UINT32 at = partStart + place; at < partStart + place + size; at++)
+                expectedBytes[at] = found.constData()[at];
+        }
     }
     return expected;
 }
