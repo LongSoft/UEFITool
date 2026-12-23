@@ -116,6 +116,24 @@ TEST_CASE("Items that no change explains are refused, with the first of them and
     CHECK_FALSE(outcome.canBeSaved());
 }
 
+TEST_CASE("New data that tells where other items are can be the reason for others, which is no fault to report")
+{
+    const std::string data(0x100, 'x');
+    const std::string file = fileWith('A', 0x20);
+    const Parsed before(data + volumeOf(file, fileWith('B', 0x20)));
+    const Parsed after(data + volumeOf(file, ""));
+    const UModelIndex first = before.model.index(0, 0, before.model.index(0, 0));
+    REQUIRE(before.model.type(first) == Types::Padding);
+    const ItemChanges changes = replacing(first, data, true);
+    const BuildOutcome outcome = judgeBuild(before.image(), after.image(), changes, noLog);
+    REQUIRE(summary(outcome) == "refused 3 ");
+    CHECK(holds(outcome.refusals[0].tried.text, "has 1 items, not 2"));
+    CHECK(outcome.refusals[0].inTheWay.index == first);
+    CHECK(str(outcome.refusals[0].inTheWay.text) == "The new data of Padding can be the reason");
+    CHECK(str(outcome.refusals[0].waysOut)
+          == "Use data that fits the rest of the image. If it does, please report this with the log");
+}
+
 TEST_CASE("All hashes that break are one question, and so are those that can't be verified")
 {
     PlainImage image;

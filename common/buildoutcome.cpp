@@ -272,7 +272,8 @@ static void explainOtherSize(const TreeModel & model, const ReplaceResult & resu
     refusal.inTheWay = lineOf(around, nameOf(model, around) + UString(" can't move what follows it"));
     refusal.waysOut = usprintf("Use data of the same size, which is %Xh bytes", model.fullSize(result.index));
     if (isPhoenixFile(&model, result.index))
-        refusal.waysOut = usprintf("Use data that leaves it its size of %Xh bytes", model.fullSize(result.index));
+        refusal.waysOut = usprintf("Use new data of the size of the old, so that the file keeps its %Xh bytes",
+                                   model.fullSize(result.index));
 }
 
 BuildRefusal refusalOf(const TreeModel & model, const ItemChanges & changes, const ReplaceResult & result,
@@ -367,6 +368,19 @@ private:
 
 } // namespace
 
+// A changed item that the parser can find others by, such as a flash descriptor. Volumes, files and sections only
+// lead to what is in them
+static UModelIndex changedGuide(const TreeModel & model, const ItemChanges & changes)
+{
+    for (size_t i = 0; i < changes.replacements.size(); i++) {
+        const UModelIndex & index = changes.replacements[i].index;
+        const UINT8 type = model.type(index);
+        if (type != Types::Volume && type != Types::File && type != Types::Section)
+            return index;
+    }
+    return UModelIndex();
+}
+
 void BuildJudge::judgeItems()
 {
     const std::vector<TreeDifference> differences = comparison.find();
@@ -385,9 +399,20 @@ void BuildJudge::judgeItems()
             UString("Use an item of the same kind with its header, or replace only the body")));
         return;
     }
-    outcome.refusals.push_back(refusalOfKind(
-        RefusalKinds::OtherTree, lineOf(index, nameOf(before.model, index) + UString(" ") + first.text),
-        lineOf(index, UString("No change explains this")), UString(REPORT_IT)));
+    const OutcomeLine difference = lineOf(index, nameOf(before.model, index) + UString(" ") + first.text);
+    const UModelIndex guide = changedGuide(before.model, changes);
+    if (guide.isValid()) {
+        const UString reason =
+            UString("The new data of ") + nameOf(before.model, guide) + UString(" can be the reason");
+        outcome.refusals.push_back(
+            refusalOfKind(RefusalKinds::OtherTree, difference, lineOf(guide, reason),
+                          UString("Use data that fits the rest of the image. If it does, please report this with "
+                                  "the log")));
+        return;
+    }
+    outcome.refusals.push_back(refusalOfKind(RefusalKinds::OtherTree, difference,
+                                             lineOf(index, UString("No change explains this")),
+                                             UString(REPORT_IT)));
 }
 
 void BuildJudge::judgeEffects(const std::vector<BuildEffect> & effects)

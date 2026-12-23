@@ -474,7 +474,7 @@ TEST_CASE("A file of older Phoenix firmware keeps its size, with a word on what 
         CHECK(refusal.error == ReplaceErrors::OtherSize);
         CHECK(str(refusal.tried.text) == "Peim can't have another size");
         CHECK(str(refusal.inTheWay.text) == "FED91FBA-D37B-4EEA-8729-2EF29FB37A78 can't move what follows it");
-        CHECK(str(refusal.waysOut) == "Use data that leaves it its size of 46h bytes");
+        CHECK(str(refusal.waysOut) == "Use new data of the size of the old, so that the file keeps its 46h bytes");
     }
 }
 
