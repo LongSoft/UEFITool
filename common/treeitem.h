@@ -14,6 +14,7 @@ WITHOUT WARRANTIES OR REPRESENTATIONS OF ANY KIND, EITHER EXPRESS OR IMPLIED.
 #ifndef TREEITEM_H
 #define TREEITEM_H
 
+#include <atomic>
 #include <vector>
 
 #include "basetypes.h"
@@ -45,7 +46,7 @@ public:
     // Operations with items
     void appendChild(TreeItem* item)
     {
-        item->rowHint = (int)childItems.size();
+        item->rowHint.store((int)childItems.size(), std::memory_order_relaxed);
         childItems.push_back(item);
     }
     void prependChild(TreeItem* item) { childItems.insert(childItems.begin(), item); };
@@ -154,8 +155,9 @@ private:
     UByteArray itemRecords;
     UINT32 itemRecordCount;
     TreeItem* parentItem;
-    // Last known position in the parent's children, checked before searching for it
-    mutable int rowHint;
+    // Last known position in the parent's children, checked before searching for it. Atomic, as asking for a row
+    // sets it, and several threads can read a tree
+    mutable std::atomic<int> rowHint;
 };
 
 #endif // TREEITEM_H

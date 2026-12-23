@@ -39,6 +39,9 @@ the machines for CI's jobs (Platforms).
     are the classes a big-endian host has. Its suites check the `nonqt` baselines on every set, so a field read
     as the host's own integer, or a class where a plain integer is needed, fails here and not only on a
     big-endian host. `commit` runs its unit tests, and `land` its suites.
+  - `tsan` is the Qt test build with ThreadSanitizer, for what the GUI does in threads. Its unit tests fail
+    when two threads use the same data and one of them changes it: `build --only tsan`, then
+    `unit --only tsan --as-built`. `all` leaves it out.
   - `gui-qt5` builds the GUI with qmake and Qt 5, the way the Windows release is built. To try a qmake build
     in the repository root without littering the checkout, copy the tracked files into a scratch folder
     (`git ls-files -z | rsync -a --from0 --files-from=- . SCRATCH`) and run qmake there; `CONFIG-=app_bundle`

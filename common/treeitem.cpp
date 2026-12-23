@@ -134,13 +134,15 @@ int TreeItem::row() const
         return 0;
     // Items rarely move once added, so the hint is usually right and the search is only a fallback
     const std::vector<TreeItem*> & siblings = parentItem->childItems;
-    if (rowHint >= 0 && rowHint < (int)siblings.size() && siblings[rowHint] == this)
-        return rowHint;
+    const int hint = rowHint.load(std::memory_order_relaxed);
+    if (hint >= 0 && hint < (int)siblings.size() && siblings[hint] == this)
+        return hint;
     std::vector<TreeItem*>::const_iterator found = std::find(siblings.begin(), siblings.end(), this);
     if (found == siblings.end())
         return 0;
-    rowHint = (int)(found - siblings.begin());
-    return rowHint;
+    const int foundRow = (int)(found - siblings.begin());
+    rowHint.store(foundRow, std::memory_order_relaxed);
+    return foundRow;
 }
 
 TreeItem* TreeItem::child(int row)

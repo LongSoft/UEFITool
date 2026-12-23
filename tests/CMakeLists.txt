@@ -8,6 +8,7 @@ PROJECT(UEFITool_tests LANGUAGES C CXX)
 OPTION(UEFITOOL_TESTS_USE_QT "Build the common code against Qt Core instead of our own types" OFF)
 SET(UEFITOOL_TESTS_QT_MAJOR 6 CACHE STRING "Qt major version of the Qt build, 5 or 6")
 OPTION(UEFITOOL_TESTS_SANITIZE "Build with AddressSanitizer and UndefinedBehaviorSanitizer" OFF)
+OPTION(UEFITOOL_TESTS_SANITIZE_THREADS "Build with ThreadSanitizer, which can't be together with the others" OFF)
 OPTION(UEFITOOL_TESTS_FUZZ "Build only the libFuzzer target (implies coverage instrumentation)" OFF)
 # Cached on the first configure, so the automatic reconfigure after a CMakeLists.txt change keeps the corpus tests
 SET(UEFITOOL_CORPUS "$ENV{UEFITOOL_CORPUS}" CACHE PATH
@@ -82,6 +83,11 @@ IF(UEFITOOL_TESTS_SANITIZE)
                               PROPERTIES COMPILE_OPTIONS -fno-sanitize=alignment)
   SET_SOURCE_FILES_PROPERTIES(${COMMON}/third-party/LZMA/SDK/C/LzmaEnc.c
                               PROPERTIES COMPILE_OPTIONS -fno-sanitize=undefined)
+ENDIF()
+
+IF(UEFITOOL_TESTS_SANITIZE_THREADS)
+  TARGET_COMPILE_OPTIONS(uefitool_common PUBLIC -fsanitize=thread -fno-omit-frame-pointer)
+  TARGET_LINK_OPTIONS(uefitool_common PUBLIC -fsanitize=thread)
 ENDIF()
 
 IF(UEFITOOL_TESTS_FUZZ)
@@ -338,8 +344,11 @@ ADD_EXECUTABLE(uefitool_unit_tests unit/unit_main.cpp unit/image_helpers.cpp
                ${COMMON}/formats/uefi/uefi_vss_tests.cpp)
 TARGET_LINK_LIBRARIES(uefitool_unit_tests PRIVATE uefitool_common)
 IF(UEFITOOL_TESTS_USE_QT)
-  # The searches of the GUI, which only Qt builds have
+  # The searches and threads of the GUI, which only Qt builds have
+  FIND_PACKAGE(Threads REQUIRED)
+  TARGET_LINK_LIBRARIES(uefitool_unit_tests PRIVATE Threads::Threads)
   TARGET_SOURCES(uefitool_unit_tests PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/unit/ffsfinder_tests.cpp
+                 ${CMAKE_CURRENT_SOURCE_DIR}/unit/threads_tests.cpp
                  ${CMAKE_CURRENT_SOURCE_DIR}/../UEFITool/ffsfinder.cpp)
 ENDIF()
 TARGET_COMPILE_DEFINITIONS(uefitool_unit_tests PRIVATE UEFITOOL_LEAKED_KEYS="${COMMON}/leakedkeys.pem")

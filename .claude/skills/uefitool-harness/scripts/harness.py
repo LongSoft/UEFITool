@@ -8,8 +8,9 @@ qmake on PATH, and Homebrew's qt@5. The fuzz build uses CC and CXX, Homebrew's L
   build   [--only plain,qt,san,fuzz|all] [--clean]   configure (first time) and build the test builds; also qt5
                                            (tests with Qt 5), root (GUI and tools), gui-qt5 (GUI with qmake,
                                            Qt 5), meson (the tools with Meson), lebytes (the
-                                           integers as a big-endian host has them) and cov
-                                           (coverage); fails when a build fails or warns
+                                           integers as a big-endian host has them), cov
+                                           (coverage) and tsan (data that threads share);
+                                           fails when a build fails or warns
   check   [--sets S,S] [--backends B,B] [--work DIR] [--quick | --names N... | --filter RX] [--strict]
                                            check snapshot sets against their baselines;
                                            the corpus qt run checks the model test of the same parse too;
@@ -157,6 +158,9 @@ BUILD_OPTIONS = {
     'plain': ['-DCMAKE_EXPORT_COMPILE_COMMANDS=ON'],
     'qt': ['-DUEFITOOL_TESTS_USE_QT=ON', '-DCMAKE_EXPORT_COMPILE_COMMANDS=ON'],
     'san': ['-DUEFITOOL_TESTS_SANITIZE=ON'],
+    # Reports data that two threads use at the same time. Only the GUI has threads, so only the unit tests of the
+    # Qt builds have something to find
+    'tsan': ['-DUEFITOOL_TESTS_USE_QT=ON', '-DUEFITOOL_TESTS_SANITIZE_THREADS=ON'],
     # The integers of image structures as the classes a big-endian host has: its suites check the nonqt
     # baselines, so a field read as the host's own integer fails here too
     'lebytes': ['-DCMAKE_CXX_FLAGS=-DU_LITTLE_ENDIAN_AS_BYTES'],
@@ -326,7 +330,7 @@ def wasm_environment():
 
 # Build kinds that aren't CMake builds -> their build function
 OTHER_BUILDS = {'gui-qt5': build_gui_qt5, 'meson': build_meson, 'wasm': build_wasm}
-# Without wasm, as not everybody has Emscripten
+# Without wasm, as not everybody has Emscripten, and without tsan, as only the unit tests need it
 ALL_BUILDS = 'plain,qt,san,qt5,lebytes,fuzz,cov,gui-qt5,root,meson'
 
 
