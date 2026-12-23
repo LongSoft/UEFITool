@@ -69,6 +69,9 @@ class Scenarios(unittest.TestCase):
     def test_a_dialog_left_open_is_found(self):
         self.check(['a dialog was left open: About'], TOLD[:8] + ['left open: About', 'done'])
 
+    def test_a_program_that_ends_before_its_last_step_is_found(self):
+        self.check(['step 2, do actionAbout: it ended with steps left to do'], TOLD[:2] + ['done'])
+
     def test_a_crash_is_found_with_the_step_it_came_in(self):
         self.check(['step 2, do actionAbout: it ended with exit code -11'], TOLD[:2], -11)
         self.check(['step 5, tell tree: it ended with exit code -6'], TOLD[:8], -6)

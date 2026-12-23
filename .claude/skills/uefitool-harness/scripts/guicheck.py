@@ -77,6 +77,8 @@ def findings(steps, output, code):
         end = 'it ended with exit code %d' % code
     elif not ended:
         end = 'it ended before it was done'
+    elif last < len(steps):
+        end = 'it ended with steps left to do'
     done = last if end is None else last - 1  # What the last step still had to print is no news then
     lines = [f for i in range(done) for f in compare(where[i], told.get(i + 1, []), steps[i][1])]
     if end:

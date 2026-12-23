@@ -1,7 +1,8 @@
 // The steps of a scenario in UEFITool's window, for gui_probe.cpp. guicheck.py has the scenarios.
 //
 //   open FILE, drop FILE        as a user would, close asks the window to close
-//   select PATH                 selects a line of the tree by its rows, such as 0.0.1
+//   quit                        asks the program to end, as macOS does
+//   select PATH [COLUMN]        selects a line of the tree by its rows, such as 0.0.1, and the cell of a column
 //   select-line TEXT            selects the first line of the Builder tab that holds a text
 //   double-click-line TEXT      the same with a double click
 //   do ACTION                   triggers an action by its object name
@@ -18,6 +19,7 @@
 //   builder ARGUMENTS           runs UEFIBuilder, and prints how it ended if that isn't well
 //   press BUTTON                presses a button of the Builder tab
 //   raise DOCK                  brings a tab to the front, by its object name
+//   hide DOCK                   closes a tab, as the button in its title does
 //   picture NAME                saves a picture of the window, or of the dialog in front
 //   dark                        gives the window the colors of a dark desktop
 //
@@ -150,8 +152,10 @@ private:
             drop(rest);
         else if (step == "close")
             window.close();
+        else if (step == "quit")
+            quit();
         else if (step == "select")
-            return select(rest);
+            return select(rest.section(' ', 0, 0), rest.section(' ', 1).toInt());
         else if (step == "select-line" || step == "double-click-line")
             return selectLine(rest, step != "select-line");
         else if (step == "do")
@@ -180,12 +184,14 @@ private:
             return press(tab(), rest);
         else if (step == "raise")
             return raise(rest);
+        else if (step == "hide")
+            return hide(rest);
         else if (step == "dark")
             QApplication::setPalette(QPalette(QColor(DARK), QColor(DARK)));
         else if (step == "write")
             return write(rest.section(' ', 0, 0), rest.section(' ', 1));
         else if (step == "picture")
-            save(QApplication::activeModalWidget() ? QApplication::activeModalWidget() : &window, folder + "/" + rest);
+            savePicture(rest);
         else
             return "there is no such step";
         return QString();
@@ -201,7 +207,19 @@ private:
         QApplication::sendEvent(&window, &event);
     }
 
-    QString select(const QString & path)
+    void savePicture(const QString & name)
+    {
+        QWidget* const dialog = QApplication::activeModalWidget();
+        save(dialog ? dialog : &window, folder + "/" + name);
+    }
+
+    static void quit()
+    {
+        QEvent event(QEvent::Quit);
+        QApplication::sendEvent(QCoreApplication::instance(), &event);
+    }
+
+    QString select(const QString & path, const int column)
     {
         const QAbstractItemModel* model = tree()->model();
         QModelIndex index;
@@ -210,7 +228,7 @@ private:
             if (!index.isValid())
                 return "the tree has no such line";
         }
-        bringToView(tree(), index);
+        bringToView(tree(), index.sibling(index.row(), column));
         return QString();
     }
 
@@ -328,7 +346,9 @@ private:
 
     static QString press(const QWidget* widget, const QString & text)
     {
-        const QList<QAbstractButton*> buttons = widget ? widget->findChildren<QAbstractButton*>() : QList<QAbstractButton*>();
+        QList<QAbstractButton*> buttons;
+        if (widget)
+            buttons = widget->findChildren<QAbstractButton*>();
         for (QAbstractButton* button : buttons) {
             if (button->isVisible() && button->isEnabled() && withoutKey(button->text()) == text) {
                 button->click();
@@ -344,6 +364,16 @@ private:
         if (!dock)
             return "there is no such tab";
         dock->raise();
+        pause();
+        return QString();
+    }
+
+    QString hide(const QString & name)
+    {
+        QDockWidget* dock = window.findChild<QDockWidget*>(name);
+        if (!dock)
+            return "there is no such tab";
+        dock->close();
         pause();
         return QString();
     }
@@ -431,7 +461,8 @@ private:
                 buttons << "[" + withoutKey(button->text()) + "]" + (button->isEnabled() ? "" : " gray");
         }
         const bool isInFront = !tab()->visibleRegion().isEmpty();
-        say(QString("tab: ") + (isInFront ? "in front" : "behind") + " | " + topLine() + " | " + buttons.join(" "));
+        const QString place = isInFront ? "in front" : "behind";
+        say("tab: " + place + " | " + topLine() + " | " + buttons.join(" "));
         if (!tabView() || !tabView()->model())
             return;
         for (const QModelIndex & index : below(tabView()->model(), QModelIndex())) {
