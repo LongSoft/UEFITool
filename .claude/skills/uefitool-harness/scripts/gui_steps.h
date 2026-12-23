@@ -10,8 +10,10 @@
 //   line-menu [ENTRY]           the same in the Builder tab
 //   file FILE                   chooses a file in the dialog in front
 //   answer BUTTON               presses a button of the dialog in front. "answer close" closes it
+//   find PATTERN                searches in the hex view of the dialog in front, or in that of the window
 //   settle                      waits until the changes are checked
-//   tell WHAT                   prints the tree, tab, info, dialog, docks, window, action NAME or clipboard
+//   tell WHAT                   prints the tree, tab, info, dialog, docks, window, action NAME, clipboard or hex,
+//                               which is the hint of the search in the hex view, what is selected and the problem
 //   compare FILE FILE           prints whether two files have the same bytes
 //   write FILE TEXT             gives a file another content
 //   lock FILE                   makes a file that nobody can read
@@ -168,6 +170,8 @@ private:
             return chooseFile(rest);
         else if (step == "answer")
             return answer(rest);
+        else if (step == "find")
+            return find(rest);
         else if (step == "settle")
             return settle();
         else if (step == "tell")
@@ -422,6 +426,8 @@ private:
             say(QString("window: ") + (window.isVisible() ? "open" : "closed"));
         else if (what == "action")
             return tellAction(rest);
+        else if (what == "hex")
+            return tellHex();
         else if (what == "clipboard")
             say("clipboard: " + QApplication::clipboard()->text().replace("\n", " / "));
         else
@@ -478,6 +484,42 @@ private:
         const QPlainTextEdit* info = window.findChild<QPlainTextEdit*>("infoEdit");
         const QString text = info ? info->toPlainText() : QString();
         say("info: " + (text.isEmpty() ? QString("empty") : text.section('\n', 0, 0)));
+    }
+
+    // The hex view of a dialog hides the one of the window
+    QWidget* hexArea() const
+    {
+        QWidget* const dialog = QApplication::activeModalWidget();
+        return dialog ? dialog : window.findChild<QDockWidget*>("hexViewDock");
+    }
+
+    QString find(const QString & pattern)
+    {
+        const HexSearchBar* bar = hexArea() ? hexArea()->findChild<HexSearchBar*>() : nullptr;
+        if (!bar)
+            return "there is no hex view";
+        QLineEdit* const field = bar->findChild<QLineEdit*>();
+        field->setText(pattern);
+        QKeyEvent enter(QEvent::KeyPress, Qt::Key_Return, Qt::NoModifier);
+        QApplication::sendEvent(field, &enter);
+        return QString();
+    }
+
+    QString tellHex()
+    {
+        const HexSearchBar* bar = hexArea() ? hexArea()->findChild<HexSearchBar*>() : nullptr;
+        const QHexView* view = hexArea() ? hexArea()->findChild<QHexView*>() : nullptr;
+        if (!bar || !view)
+            return "there is no hex view";
+        QString selected = "nothing";
+        if (view->hasSelection()) {
+            const QString bytes = QString::fromLatin1(view->selectedBytes().toHex(' ').toUpper());
+            selected = QString("%1h: ").arg(view->selectionStartOffset(), 0, 16).toUpper().replace('H', 'h') + bytes;
+        }
+        const QLabel* problem = bar->findChild<QLabel*>();
+        const QString hint = bar->findChild<QLineEdit*>()->placeholderText();
+        say(QString("hex: " + hint + " | " + selected + " | " + (problem->isHidden() ? "" : problem->text())).trimmed());
+        return QString();
     }
 
     QString tellAction(const QString & name)

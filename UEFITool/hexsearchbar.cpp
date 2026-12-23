@@ -57,8 +57,8 @@ static HexSearchPattern textPattern(const QString & text, const bool isUnicode, 
     return result;
 }
 
-// Hex digits with a ? or a point for any one, and spaces between them. Empty when there is half a byte or
-// something else
+// Hex digits with a point for any one, as in the search of the tree, and spaces between them. Empty when there is
+// half a byte or something else
 static HexSearchPattern hexPattern(const QString & text)
 {
     HexSearchPattern result;
@@ -70,7 +70,7 @@ static HexSearchPattern hexPattern(const QString & text)
         bool isDigit = false;
         uchar value = (uchar)QString(character).toUInt(&isDigit, 16);
         uchar mask = halfByte;
-        if (character == QChar('?') || character == QChar('.')) {
+        if (character == QChar('.')) {
             value = 0;
             mask = 0;
         }
@@ -187,7 +187,7 @@ void HexSearchBar::updateState()
 {
     const bool isHex = kind->currentIndex() == SearchHex;
     matchCase->setDisabled(isHex);
-    const QString hint = isHex ? tr("Find bytes, ?? is any byte") : tr("Find text, ASCII or Unicode");
+    const QString hint = isHex ? tr("Find bytes, .. is any byte") : tr("Find text, ASCII or Unicode");
     pattern->setPlaceholderText(hint);
     showProblem(QString());
     foundOffset = -1;

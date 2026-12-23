@@ -206,6 +206,31 @@ SCENARIOS = {
         tell tree
           > tree: current 0.0.0 | CCCCCCCC-0000-0000-0000-000000000000 | File
         '''),
+    'search in the hex view': (files_of_volume, '''
+        open image.bin
+        select 0.0.1
+        do actionBodyHexView
+        find 19 .. 62
+        tell hex
+          > hex: Find bytes, .. is any byte | 3h: 19 62 62 |
+        find .9 6. 6
+        tell hex
+          > hex: * | 3h: 19 62 62 | Not whole hex bytes
+        find .9 6.
+        tell hex
+          > hex: * | 3h: 19 62 |
+        find 19 ?? 62
+        tell hex
+          > hex: * | 3h: 19 62 | Not whole hex bytes
+        find 19 .. 63
+        tell hex
+          > hex: * | 3h: 19 62 | Not found
+        answer close
+        select 0.0.0
+        find 61 .. 61
+        tell hex
+          > hex: Find bytes, .. is any byte | 1Ch: 61 61 61 |
+        '''),
     'menu of each type': (files_of_types, '''
         open image.bin
         select 0.0
