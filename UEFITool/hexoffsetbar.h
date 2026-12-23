@@ -37,9 +37,9 @@ protected:
 
 private slots:
     void clearProblem();
+    void goToOffset();
 
 private:
-    void goToOffset();
     void showProblem(const QString & text);
 
     QHexView* hexView;

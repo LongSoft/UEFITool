@@ -214,36 +214,50 @@ SCENARIOS = {
         tell hex
           > hex: Find bytes, .. is any byte | at 5h 19 62 62 |
           > hex fields: aligned
+          > hex buttons: aligned
         find .9 6. 6
         tell hex
           > hex: * | at 5h 19 62 62 | Not whole hex bytes
           > hex fields: aligned
+          > hex buttons: aligned
         find .9 6.
         tell hex
           > hex: * | at 4h 19 62 |
           > hex fields: aligned
+          > hex buttons: aligned
         find 19 ?? 62
         tell hex
           > hex: * | at 4h 19 62 | Not whole hex bytes
           > hex fields: aligned
+          > hex buttons: aligned
         find 19 .. 63
         tell hex
           > hex: * | at 4h 19 62 | Not found
           > hex fields: aligned
+          > hex buttons: aligned
         go-to 1000
         tell hex
           > hex: * | at 4h 19 62 | Not found Last offset is 23h
           > hex fields: aligned
+          > hex buttons: aligned
         go-to 10
         tell hex
           > hex: * | at 10h | Not found
           > hex fields: aligned
+          > hex buttons: aligned
+        find 62
+        answer Go
+        tell hex
+          > hex: * | at 10h |
+          > hex fields: aligned
+          > hex buttons: aligned
         answer close
         select 0.0.0
         find 61 .. 61
         tell hex
           > hex: Find bytes, .. is any byte | at 1Eh 61 61 61 |
           > hex fields: aligned
+          > hex buttons: aligned
         '''),
     'menu of each type': (files_of_types, '''
         open image.bin

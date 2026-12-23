@@ -15,7 +15,7 @@
 //   settle                      waits until the changes are checked
 //   tell WHAT                   prints the tree, tab, info, dialog, docks, window, action NAME, clipboard or hex,
 //                               which is the hint of the search in the hex view, the cursor with what is
-//                               selected, the problems, and whether the fields above it line up
+//                               selected, the problems, and whether the fields and buttons line up
 //   compare FILE FILE           prints whether two files have the same bytes
 //   write FILE TEXT             gives a file another content
 //   lock FILE                   makes a file that nobody can read
@@ -530,11 +530,22 @@ private:
         const QStringList problems = { shownText(inHexArea<QLabel>("hexPatternProblem")),
                                        shownText(inHexArea<QLabel>("hexOffsetProblem")) };
         say(QString("hex: " + pattern->placeholderText() + " | " + place + " | " + problems.join(" ")).trimmed());
-        const QRect upper(pattern->mapTo(hexArea(), QPoint()), pattern->size());
-        const QRect lower(offset->mapTo(hexArea(), QPoint()), offset->size());
-        const bool isAligned = upper.left() == lower.left() && upper.right() == lower.right();
-        say(isAligned && upper.bottom() < lower.top() ? "hex fields: aligned" : "hex fields: not aligned");
+        say(QString("hex fields: ") + (isBelow(pattern, pattern, offset) ? "aligned" : "not aligned"));
+        const QWidget* previous = inHexArea<QWidget>("hexPrevious");
+        const QWidget* following = inHexArea<QWidget>("hexNext");
+        const QWidget* go = inHexArea<QWidget>("hexGo");
+        const bool isGoBelow = previous && following && go && isBelow(previous, following, go);
+        say(QString("hex buttons: ") + (isGoBelow ? "aligned" : "not aligned"));
         return QString();
+    }
+
+    // Whether a widget is under two others and as wide as both of them
+    bool isBelow(const QWidget* left, const QWidget* right, const QWidget* lower) const
+    {
+        const int start = left->mapTo(hexArea(), QPoint()).x();
+        const QPoint end = right->mapTo(hexArea(), QPoint(right->width(), right->height()));
+        const QPoint place = lower->mapTo(hexArea(), QPoint());
+        return place.x() == start && place.x() + lower->width() == end.x() && place.y() >= end.y();
     }
 
     QString tellAction(const QString & name)

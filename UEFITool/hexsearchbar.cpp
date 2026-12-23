@@ -147,22 +147,27 @@ HexSearchBar::HexSearchBar(QHexView* view, QGridLayout* rows, const int row)
     matchCase->setCheckable(true);
     matchCase->setToolTip(tr("Match case"));
     QToolButton* previous = new QToolButton(rows->parentWidget());
+    previous->setObjectName("hexPrevious");
     previous->setArrowType(Qt::UpArrow);
     previous->setToolTip(tr("Previous match (Shift+Enter)"));
     QToolButton* next = new QToolButton(rows->parentWidget());
+    next->setObjectName("hexNext");
     next->setArrowType(Qt::DownArrow);
     next->setToolTip(tr("Next match (Enter)"));
 
-    // The buttons keep their places when another row needs more room there
+    QHBoxLayout* buttons = new QHBoxLayout();
+    buttons->setSpacing(rows->horizontalSpacing());
+    buttons->addWidget(previous);
+    buttons->addWidget(next);
+    // The button keeps its place when another row needs more room there
     QHBoxLayout* rest = new QHBoxLayout();
     rest->setSpacing(rows->horizontalSpacing());
-    rest->addWidget(previous);
-    rest->addWidget(next);
     rest->addWidget(matchCase);
     rest->addWidget(problem);
     rest->addStretch(1);
     rows->addWidget(kind, row, HexBarKind);
     rows->addWidget(pattern, row, HexBarField);
+    rows->addLayout(buttons, row, HexBarButtons);
     rows->addLayout(rest, row, HexBarRest);
 
     connect(previous, SIGNAL(clicked()), this, SLOT(findPrevious()));
