@@ -28,6 +28,11 @@ qmake on PATH, and Homebrew's qt@5. The fuzz build uses CC and CXX, Homebrew's L
                                            own; fails when anything else changes, code isn't linked for its new
                                            place, an item that has to stay moved, or the refusals and questions
                                            a user would get don't fit what the build did
+  tasks-check [--tasks N] [--every N] [--sets S,S] [--only KIND] [NAME...] [--filter RX]   do what people change
+                                           most in images with the root build's UEFIBuilder, N of the tasks
+                                           in each image: a newer microcode update, a larger driver or option
+                                           ROM, a driver more or less, a patch; fails when a change isn't in
+                                           the new image, or the tool ends in another way than it should
   boot-test [--only KIND]                  change items of the firmware that comes with QEMU with the root build's
                                            UEFIBuilder, and boot it: an AArch64 and an x86-64 machine have to
                                            reach the shell. Skips a machine that isn't installed
@@ -133,7 +138,7 @@ from concurrent.futures import ThreadPoolExecutor
 sys.dont_write_bytecode = True
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import boottest, buildertool, buildstate, commits, coverage, distill, info_audit, lint, passes  # noqa: E402
-import layoutcheck, platforms, rebuildcheck, replacecheck, shape, snapread, steps  # noqa: E402
+import layoutcheck, platforms, rebuildcheck, replacecheck, shape, snapread, steps, taskscheck  # noqa: E402
 
 HOME = os.path.expanduser('~')
 REPO = os.path.abspath(os.path.join(os.path.dirname(__file__), '..', '..', '..', '..'))
@@ -705,12 +710,36 @@ def cmd_layout_check(a):
                  'have changes that can\'t be made', a.every)
 
 
+def builder_tools(kind):
+    return boottest.Tools(os.path.join(BUILDS, kind, 'uefitool_snapshot'),
+                          os.path.join(BUILDS, 'root', 'UEFIBuilder', 'UEFIBuilder'))
+
+
+def cmd_tasks_check(a):
+    """Does what people change most in images with UEFIBuilder, and looks for the change in what it saved"""
+    require_current([], a.as_built, [a.only, 'root'])
+    shutil.rmtree(a.work, ignore_errors=True)
+    failed = 0
+    for set_name, names in chosen_names(a.sets, a.names, a.filter).items():
+        images = [i for i in set_images(set_name) if os.path.basename(i) in set(names)][::a.every]
+        jobs = [(builder_tools(a.only), image, os.path.join(a.work, set_name), taskscheck.in_turn(n, a.tasks))
+                for n, image in enumerate(images)]
+        with ThreadPoolExecutor(a.jobs) as pool:
+            results = list(zip(map(os.path.basename, images), pool.map(taskscheck.check_image, jobs)))
+        lines, wrong = taskscheck.summary(results)
+        failed += wrong
+        print('%-11s %d images, %d tasks with findings' % (set_name, len(images), wrong))
+        for line in lines:
+            print('  ' + line)
+    if failed:
+        print('their lists, files and output are in ' + a.work)
+        sys.exit(1)
+
+
 def cmd_boot_test(a):
     """Boots firmware images UEFIBuilder saved, as only a machine shows that they still work"""
     require_current([], a.as_built, [a.only, 'root'])
-    tools = boottest.Tools(os.path.join(BUILDS, a.only, 'uefitool_snapshot'),
-                           os.path.join(BUILDS, 'root', 'UEFIBuilder', 'UEFIBuilder'))
-    if not boottest.run(tools):
+    if not boottest.run(builder_tools(a.only)):
         sys.exit(1)
 
 
@@ -2515,7 +2544,7 @@ def main():
     s.add_argument('--strict', action='store_true', help='fail when any image changed, is new or failed')
     s.add_argument('--again', action='store_true', help=again_help)
     s.add_argument('--as-built', action='store_true', help='also with a build of other sources')
-    for command in ('rebuild-check', 'replace-check', 'layout-check'):
+    for command in ('rebuild-check', 'replace-check', 'tasks-check', 'layout-check'):
         s = sub.add_parser(command); s.add_argument('names', nargs='*')
         s.add_argument('--sets', default='corpus,crafted,fuzzregress'); s.add_argument('--filter', metavar='REGEX')
         s.add_argument('--only', default='plain', choices=('plain', 'qt', 'san', 'lebytes'),
@@ -2523,8 +2552,12 @@ def main():
         s.add_argument('--work', default=os.path.join(BUILDS, command.replace('check', 'work')))
         s.add_argument('--jobs', type=int, default=6); s.add_argument('--show', type=int, default=20)
         s.add_argument('--as-built', action='store_true')
+        if command in ('tasks-check', 'layout-check'):
+            s.add_argument('--every', type=int, default=1, help='take only each Nth image')
+        if command == 'tasks-check':
+            s.set_defaults(sets='corpus')
+            s.add_argument('--tasks', type=int, default=2, help='how many tasks to do in each image, up to 6')
     s.add_argument('--steps', type=int, default=4, help='how many changes to try in each image, up to 24')
-    s.add_argument('--every', type=int, default=1, help='take only each Nth image')
     s = sub.add_parser('boot-test')
     s.add_argument('--only', default='plain', choices=('plain', 'qt', 'san', 'lebytes'), help='the build to run')
     s.add_argument('--as-built', action='store_true')

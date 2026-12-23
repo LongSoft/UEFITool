@@ -247,6 +247,11 @@ other bytes, some of them in packed data, boots it, and waits for the shell. UEF
 these images, from lists as users write them. One of the images gets the same file with nothing corrected. It must
 not boot, or the test would prove nothing.
 
+`harness.py tasks-check --every 5` does with UEFIBuilder what people change most: a newer microcode update, a
+larger driver or option ROM, a driver more or less, and a patch. It finds the items by itself and looks for the
+change in the image that was saved. A refusal is no fault, but read the reasons it counts: a new one, or many more
+of one, is worth a look.
+
 To replace an item of any image by hand, use `uefitool_snapshot --replace-body PATH FILE -o NEWIMAGE IMAGE`, or
 `--replace-item` for the item with its header. PATH is the item's number in the snapshot, such as 0.3.1, and the
 effects of the change go to stdout.

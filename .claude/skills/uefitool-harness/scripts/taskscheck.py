@@ -1,0 +1,338 @@
+"""What people change most in images, done with UEFIBuilder. harness.py tasks-check calls this for many images.
+
+For each image it writes a list for each task it has an item for, runs the tool with it as a plan and with every
+question allowed, and looks for the change in the saved image with the snapshot tool. It finds the items and counts
+them itself, so a list that names the wrong one of several shows as well.
+"""
+import collections
+import os
+import re
+import shutil
+import struct
+import subprocess
+import zlib
+
+import boottest
+import snapread
+
+# line is the change as a list has it, files the ones it names, and wrong(tree) says what is wrong about the result
+Task = collections.namedtuple('Task', 'line files wrong')
+Run = collections.namedtuple('Run', 'code out err files')
+
+NEW_FILE, SAVED, LOG = 'new.bin', 'new.fd', 'new.fd.log'
+PE32, RAW = '10', '19'
+SUBTYPES = {PE32: 'PE32 image', RAW: 'Raw'}
+DONE, OPEN = 0, 4
+HEX_SIGNATURE = 'CPU signature: '
+UPDATE_REVISION, UPDATE_CHECKSUM = 4, 16  # Offsets in the header of a microcode update
+FILE_HEADER_SUM = 16
+DRIVER_GROWTH, PATCH_SIZE = 0x200, 0x10
+MIN_SECTION, MAX_SECTION = 0x10, 0x100000  # Of a section that grows
+SMALL_PART = 4  # The new driver is a copy of one of the smallest quarter
+FAULT = 'fault of the program'
+GUID = re.compile(r'^[0-9A-F]{8}(-[0-9A-F]{4}){3}-[0-9A-F]{12}$')
+
+
+def parent_file(by_path, item):
+    """The nearest file around an item"""
+    path = item['path']
+    while '.' in path:
+        path = path.rsplit('.', 1)[0]
+        if by_path.get(path, {}).get('type') == 'File':
+            return by_path[path]
+    return None
+
+
+def guid_of(file):
+    """None for a file with a name in the place of its GUID, as some of older Phoenix firmware have"""
+    name = file['name'].split(' | ')[0] if file else ''
+    return name if GUID.match(name) else None
+
+
+def files_of(items, guid):
+    return [i for i in items if i['type'] == 'File' and guid_of(i) == guid]
+
+
+def sections_of(items, guid, section_type):
+    by_path = {i['path']: i for i in items}
+    kind = ('Section', SUBTYPES[section_type])
+    return [i for i in items if (i['type'], i['subtype']) == kind and guid_of(parent_file(by_path, i)) == guid]
+
+
+def signature_of(update):
+    return next((line[len(HEX_SIGNATURE):].rstrip('h').lstrip('0') for line in update['info']
+                 if line.startswith(HEX_SIGNATURE)), None)
+
+
+def updates_of(items, signature):
+    return [i for i in items if i['type'] == 'Intel microcode' and signature_of(i) == signature]
+
+
+def with_number(name, matches, item):
+    """A name with K/N where several items have it"""
+    if len(matches) == 1:
+        return name
+    return '%s %d/%d' % (name, [i['path'] for i in matches].index(item['path']) + 1, len(matches))
+
+
+def name_of_file(items, file):
+    return with_number(guid_of(file), files_of(items, guid_of(file)), file)
+
+
+def name_of_section(items, section, section_type):
+    guid = guid_of(parent_file({i['path']: i for i in items}, section))
+    return with_number('%s %s' % (guid, section_type), sections_of(items, guid, section_type), section)
+
+
+def file_count(items):
+    return len([i for i in items if i['type'] == 'File' and i['subtype'] != 'Pad'])
+
+
+def chosen(candidates, seed):
+    """Another one for each image, and always the same for one"""
+    return candidates[seed % len(candidates)] if candidates else None
+
+
+def wrong_body(find, number, content):
+    """A check that the item with this number among those that find(items) returns has these bytes"""
+    def wrong(tree):
+        matches = find(tree.items)
+        if number >= len(matches) or tree.body(matches[number]) != content:
+            return ["the item isn't the new one"]
+        return []
+    return wrong
+
+
+def replaced_section(tree, section, section_type, content):
+    guid = guid_of(parent_file({i['path']: i for i in tree.items}, section))
+
+    def find(items):
+        return sections_of(items, guid, section_type)
+    number = [i['path'] for i in find(tree.items)].index(section['path'])
+    line = 'replace %s body %s' % (name_of_section(tree.items, section, section_type), NEW_FILE)
+    return Task(line, {NEW_FILE: content}, wrong_body(find, number, content))
+
+
+def microcode_task(tree, seed):
+    """An update with another revision, and with the checksum that keeps the sum of all its words"""
+    update = chosen([i for i in tree.items if i['type'] == 'Intel microcode' and i['base'] is not None
+                     and signature_of(i)], seed)
+    if not update:
+        return None
+    signature = signature_of(update)
+    matches = updates_of(tree.items, signature)
+    number = [i['path'] for i in matches].index(update['path'])
+    new = bytearray(tree.whole(update))
+    for offset, change in ((UPDATE_REVISION, 1), (UPDATE_CHECKSUM, -1)):
+        value = struct.unpack_from('<I', new, offset)[0]
+        struct.pack_into('<I', new, offset, (value + change) % 2 ** 32)
+    new = bytes(new)
+
+    def wrong(result):
+        found = updates_of(result.items, signature)
+        if number >= len(found) or result.whole(found[number]) != new:
+            return ["the item isn't the new one"]
+        return ['the item moved'] if found[number]['base'] != update['base'] else []
+    return Task('replace %s %s' % (with_number('microcode ' + signature, matches, update), NEW_FILE),
+                {NEW_FILE: new}, wrong)
+
+
+def driver_images(tree):
+    """The PE32 sections in drivers that a list can name"""
+    by_path = {i['path']: i for i in tree.items}
+    images = [i for i in tree.items if (i['type'], i['subtype']) == ('Section', SUBTYPES[PE32])]
+    files = [parent_file(by_path, i) for i in images]
+    return [i for i, file in zip(images, files) if guid_of(file) and file['subtype'] == 'DXE driver']
+
+
+def driver_task(tree, seed):
+    """The image of a packed driver, as a newer version of it that is larger"""
+    image = chosen([i for i in driver_images(tree) if i['compressed']], seed)
+    return image and replaced_section(tree, image, PE32, tree.body(image) + b'\0' * DRIVER_GROWTH)
+
+
+def option_rom_task(tree, seed):
+    """Raw data that is half as long again, an option ROM where there is one"""
+    by_path = {i['path']: i for i in tree.items}
+    sections = [i for i in tree.items if (i['type'], i['subtype']) == ('Section', SUBTYPES[RAW])
+                and MIN_SECTION <= i['body'] <= MAX_SECTION and guid_of(parent_file(by_path, i))]
+    roms = [i for i in sections if by_path.get(i['path'] + '.0', {}).get('type') == 'Option ROM']
+    section = chosen(roms or sections, seed)
+    if not section:
+        return None
+    body = tree.body(section)
+    return replaced_section(tree, section, RAW, body + body[:len(body) // 2])
+
+
+def drivers_of(tree):
+    """The drivers in volumes that can have a file more or less. Those of older Phoenix firmware can't"""
+    old = {i['path'] for i in tree.items if (i['type'], i['subtype']) == ('Volume', 'Phoenix')}
+    return [i for i in tree.items if (i['type'], i['subtype']) == ('File', 'DXE driver') and guid_of(i)
+            and i['path'].rsplit('.', 1)[0] not in old]
+
+
+def insert_task(tree, seed):
+    """A driver behind another one: its copy with a GUID of its own"""
+    drivers = sorted(drivers_of(tree), key=snapread.size)
+    driver = chosen(drivers[:max(1, len(drivers) // SMALL_PART)], seed)
+    if not driver:
+        return None
+    new = bytearray(tree.whole(driver))
+    old_byte, new[0] = new[0], new[0] ^ 0xFF
+    new[FILE_HEADER_SUM] = (new[FILE_HEADER_SUM] + old_byte - new[0]) % 256
+    new, count = bytes(new), file_count(tree.items) + 1
+
+    def is_new(result, file):
+        # The code of a driver outside of packed data can be linked for its new place
+        whole = result.whole(file)
+        return whole[:FILE_HEADER_SUM] == new[:FILE_HEADER_SUM] and (not file['compressed'] or whole == new)
+
+    def wrong(result):
+        out, found = [], file_count(result.items)
+        if found != count:
+            out.append('%d files instead of %d' % (found, count))
+        if len([i for i in result.items if i['type'] == 'File' and is_new(result, i)]) != 1:
+            out.append("the new file isn't there once")
+        return out
+    return Task('insert after %s %s' % (name_of_file(tree.items, driver), NEW_FILE), {NEW_FILE: new}, wrong)
+
+
+def remove_task(tree, seed):
+    driver = chosen([i for i in drivers_of(tree) if not any(r.startswith('pin ') for r in i['records'])], seed)
+    if not driver:
+        return None
+    count = file_count(tree.items) - 1
+
+    def wrong(result):
+        found = file_count(result.items)
+        return ['%d files instead of %d' % (found, count)] if found != count else []
+    return Task('remove ' + name_of_file(tree.items, driver), {}, wrong)
+
+
+def patch_task(tree, seed):
+    """An old patch line for bytes that are once in the image of a driver"""
+    by_path = {i['path']: i for i in tree.items}
+    image = chosen(driver_images(tree), seed)
+    if not image:
+        return None
+    body = tree.body(image)
+    places = [n for n in range(len(body) // 4, len(body) - PATCH_SIZE, PATCH_SIZE)]
+    start = next((n for n in places if body.count(body[n:n + PATCH_SIZE]) == 1), None)
+    if start is None:
+        return None
+    old = body[start:start + PATCH_SIZE]
+    new = old[:-1] + bytes([old[-1] ^ 0xFF])
+    task = replaced_section(tree, image, PE32, body[:start] + new + body[start + PATCH_SIZE:])
+    line = '%s %s P:%s:%s' % (guid_of(parent_file(by_path, image)), PE32, old.hex().upper(), new.hex().upper())
+    return Task(line, {}, task.wrong)
+
+
+TASKS = collections.OrderedDict([
+    ('microcode', microcode_task), ('driver', driver_task), ('option-rom', option_rom_task),
+    ('insert', insert_task), ('remove', remove_task), ('patch', patch_task)])
+
+
+def in_turn(number, count):
+    """The tasks of an image when each gets only some of them: all tasks get as many images"""
+    names = list(TASKS)
+    if count >= len(names):
+        return names
+    return [names[(number * count + k) % len(names)] for k in range(count)]
+
+
+def refusals(text):
+    """The reasons for refusals without names and numbers, which every image has of its own"""
+    out = []
+    for line in map(str.strip, text.split('\n')):
+        if line.startswith('Refused: '):
+            words = ['*' if re.search(r'\d|.[A-Z]', word) else word for word in line[len('Refused: '):].split()]
+            out.append(re.sub(r'\*( \*)+', '*', ' '.join(words)))
+    return out
+
+
+def findings(plan, run):
+    """What is wrong about the two runs of a task, apart from the saved image"""
+    if run.code not in (DONE, boottest.REFUSED):
+        return ['ends with %d: %s' % (run.code, run.err.strip().split('\n')[0])]
+    out = []
+    if plan.code == OPEN and run.code == DONE:
+        if 'Question ' not in plan.out:
+            out.append('the plan ends with %d without a question' % OPEN)
+    elif plan.code != run.code:
+        out.append('the plan ends with %d, and the run with %d' % (plan.code, run.code))
+    expected = {SAVED, LOG} if run.code == DONE else set()
+    out += ['%s is missing' % name for name in sorted(expected - run.files)]
+    out += ['%s is left over' % name for name in sorted(run.files - expected)]
+    out += ['%s is left over by the plan' % name for name in sorted(plan.files)]
+    if run.code == boottest.REFUSED and not refusals(run.out):
+        out.append('is refused without a reason')
+    if FAULT in run.out:
+        out.append('blames the program: ' + '; '.join(refusals(run.out)))
+    return out
+
+
+def run_tool(tool, image, folder, options):
+    before = set(os.listdir(folder))
+    r = subprocess.run([tool, image, 'list.txt', *options], cwd=folder, capture_output=True, encoding='utf-8',
+                       errors='replace')
+    return Run(r.returncode, r.stdout, r.stderr, set(os.listdir(folder)) - before)
+
+
+def check_task(tools, image, folder, task):
+    """(the run's exit code, what is wrong, why it was refused)"""
+    os.makedirs(folder)
+    for name, data in task.files.items():
+        with open(os.path.join(folder, name), 'wb') as f:
+            f.write(data)
+    with open(os.path.join(folder, 'list.txt'), 'w') as f:
+        f.write(task.line + '\n')
+    plan = run_tool(tools.builder, image, folder, ['--plan'])
+    allowed = [word for risk in boottest.RISKS for word in ('--allow', risk)]
+    run = run_tool(tools.builder, image, folder, ['-o', SAVED, *allowed])
+    wrong = findings(plan, run)
+    if run.code == DONE and SAVED in run.files:
+        wrong += task.wrong(boottest.Firmware(tools, os.path.join(folder, SAVED), folder))
+    with open(os.path.join(folder, 'output.txt'), 'w') as f:
+        f.write(plan.out + plan.err + '\n' + run.out + run.err)
+    return run.code, wrong, refusals(run.out)
+
+
+def check_image(job):
+    """[(task, exit code, what is wrong, why it was refused)] of an image. The folder of a task stays when
+    something is wrong"""
+    tools, image, work, names = job
+    folder = os.path.join(work, os.path.basename(image))
+    os.makedirs(folder)
+    tree = boottest.Firmware(tools, image, folder)
+    seed = zlib.crc32(os.path.basename(image).encode())
+    out = []
+    for name in names:
+        task = TASKS[name](tree, seed)
+        if task:
+            place = os.path.join(folder, name)
+            code, wrong, reasons = check_task(tools, image, place, task)
+            out.append((name, code, wrong, reasons))
+            if not wrong:
+                shutil.rmtree(place)
+    if not any(wrong for _, _, wrong, _ in out):
+        shutil.rmtree(folder)
+    return out
+
+
+def summary(results):
+    """(lines on how each task went over all images, the number of tasks with findings), from [(image, what
+    check_image returned)]"""
+    lines, wrong_ones = [], 0
+    for task in TASKS:
+        runs = [(image, *rest) for image, tasks in results for name, *rest in tasks if name == task]
+        if not runs:
+            continue
+        findings_of = [(image, wrong) for image, _, wrong, _ in runs if wrong]
+        wrong_ones += len(findings_of)
+        done = len([r for r in runs if r[1] == DONE and not r[2]])
+        refused = len([r for r in runs if r[1] == boottest.REFUSED and not r[2]])
+        lines.append('%-10s %2d done, %d refused, %d with findings' % (task, done, refused, len(findings_of)))
+        reasons = collections.Counter(reason for r in runs for reason in r[3])
+        lines += ['%6d  %s' % (count, reason) for reason, count in reasons.most_common()]
+        lines += ['  %s %s: %s' % (image, task, '; '.join(wrong)) for image, wrong in findings_of]
+    return lines, wrong_ones
