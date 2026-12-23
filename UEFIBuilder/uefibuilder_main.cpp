@@ -11,12 +11,24 @@ WITHOUT WARRANTIES OR REPRESENTATIONS OF ANY KIND, EITHER EXPRESS OR IMPLIED.
 
 */
 
+#include <cstdio>
+#include <cstdlib>
+#include <new>
+
 #include "../common/databases.h"
 #include "console.h"
 #include "uefibuilder.h"
 
+// Without this the program would be aborted, which some systems report with the code for a refused change
+static void stopWithoutMemory()
+{
+    std::fputs("UEFIBuilder: There isn't enough memory\n", stderr);
+    std::_Exit(ExitCodes::NoMemory);
+}
+
 int main(int argc, char* argv[])
 {
+    std::set_new_handler(stopWithoutMemory);
     initGuidDatabase("guids.csv");
     return runBuilder(systemArguments(argc, argv), systemOutput(), systemErrors());
 }

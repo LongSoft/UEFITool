@@ -30,7 +30,8 @@ enum : UINT8 {
     Refused = 3,
     OpenQuestions = 4,
     NothingToChange = 5,
-    WrongFile = 6 // One can't be read or written, or isn't an image
+    WrongFile = 6, // One can't be read or written, or isn't an image
+    NoMemory = 7   // Ends the program wherever it is
 };
 }
 

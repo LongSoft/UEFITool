@@ -343,8 +343,8 @@ static void showUsage(std::ostream & out)
         "  --                         the end of the options, for names that begin with \"-\"\n"
         "\n"
         "Exit codes: 0 done, 1 wrong arguments, 2 a list with a mistake or for another image, 3 refused,\n"
-        "4 questions are open, 5 nothing to change, 6 a file can't be read or written. With any code but 0 there\n"
-        "is no new image, and older files stay as they were\n";
+        "4 questions are open, 5 nothing to change, 6 a file can't be read or written, 7 not enough memory. With\n"
+        "any code but 0 there is no new image, and older files stay as they were\n";
     out.flush();
 }
 // clang-format on
