@@ -192,7 +192,7 @@ UINT8 BuilderRun::readFiles()
 // so that nobody waits for a build that can't be saved, and a plan says so too
 UINT8 BuilderRun::checkOutput(const std::string & name)
 {
-    const std::string folder = besideFile(name, ".");
+    const std::string folder = folderOf(name);
     if (!isThere(folder))
         return stop(ExitCodes::WrongFile, "The folder for " + name + " isn't there");
     if (isNoFile(name))

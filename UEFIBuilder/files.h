@@ -74,6 +74,9 @@ bool removeFile(const std::string & name);
 // The name of a file without its folders
 std::string nameAlone(const std::string & name);
 
+// The folder a file is in, such as "." for a name alone
+std::string folderOf(const std::string & name);
+
 // A name that is relative to the folder another file is in, as one for the working directory
 std::string besideFile(const std::string & file, const std::string & name);
 

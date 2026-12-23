@@ -230,6 +230,43 @@ TEST_CASE("A name alone has no folders")
 #endif
 }
 
+TEST_CASE("The folder of a name can be asked about")
+{
+    CHECK(folderOf("a.ffs") == ".");
+    CHECK(folderOf("files/a.ffs") == "files/");
+    CHECK(folderOf("/a.ffs") == "/");
+#if defined(_WIN32)
+    CHECK(folderOf("C:a.ffs") == "C:.");
+    CHECK(folderOf("C:\\a.ffs") == "C:\\");
+    CHECK(folderOf("files\\a.ffs") == "files\\");
+#endif
+}
+
+#if defined(_WIN32)
+
+// The system takes names that begin like this as they are, so that they can be longer than others
+TEST_CASE("A name that the system takes as it is works")
+{
+    TestFolder folder(FOLDER);
+    const char* const here = _getcwd(NULL, 0);
+    REQUIRE(here);
+    const std::string path = std::string("\\\\?\\") + here + "\\" + FOLDER + "\\";
+    folder.file("a.bin");
+    folder.file("b.bin");
+    CHECK(isThere(folderOf(path + "a.bin")));
+    CHECK(takesNewFiles(folderOf(path + "a.bin")));
+    CHECK(writeFile(path + "a.bin", toBytes("abc")));
+    CHECK(contentOf(folder.path + "/a.bin") == "abc");
+
+    const std::string list = std::string("\\\\?\\") + here + "\\list.txt";
+    const std::string beside = besideFile(list, std::string(FOLDER) + "/a.bin");
+    CHECK(contentOf(beside) == "abc");
+    CHECK(isSameFile(beside, folder.path + "/a.bin"));
+    CHECK(writeFile(besideFile(list, std::string(FOLDER) + "/b.bin"), toBytes("def")));
+}
+
+#endif
+
 TEST_CASE("The names in a list are relative to its folder")
 {
     CHECK(besideFile("list.txt", "a.ffs") == "a.ffs");

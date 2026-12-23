@@ -13,6 +13,7 @@ WITHOUT WARRANTIES OR REPRESENTATIONS OF ANY KIND, EITHER EXPRESS OR IMPLIED.
 
 #include "files.h"
 
+#include <algorithm>
 #include <climits>
 #include <cstdint>
 #include <cstdio>
@@ -43,13 +44,23 @@ struct FileIdentity {
 #if defined(_WIN32)
 
 static const char SEPARATORS[] = "/\\:";
+// The system takes a name behind this as it is, without other separators and "." for a folder
+static const wchar_t NAME_AS_IT_IS[] = L"\\\\?\\";
+
+static std::wstring toSystem(const std::string & name)
+{
+    std::wstring wide = toWide(name);
+    if (wide.find(NAME_AS_IT_IS) == 0)
+        std::replace(wide.begin(), wide.end(), L'/', L'\\');
+    return wide;
+}
 
 // Opens a file or a folder that is there to ask about it, or fails if it doesn't give that access
 static HANDLE openToAsk(const std::string & name, const DWORD access)
 {
     const DWORD anyShare = FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE;
     // The flag is for folders, which can't be opened without it
-    return CreateFileW(toWide(name).c_str(), access, anyShare, NULL, OPEN_EXISTING, FILE_FLAG_BACKUP_SEMANTICS,
+    return CreateFileW(toSystem(name).c_str(), access, anyShare, NULL, OPEN_EXISTING, FILE_FLAG_BACKUP_SEMANTICS,
                        NULL);
 }
 
@@ -84,7 +95,7 @@ static FILE* fileOf(const HANDLE handle, const char* const mode)
 
 static FILE* openToRead(const std::string & name)
 {
-    return fileOf(CreateFileW(toWide(name).c_str(), GENERIC_READ, FILE_SHARE_READ | FILE_SHARE_WRITE, NULL,
+    return fileOf(CreateFileW(toSystem(name).c_str(), GENERIC_READ, FILE_SHARE_READ | FILE_SHARE_WRITE, NULL,
                               OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, NULL),
                   "rb");
 }
@@ -93,12 +104,13 @@ static FILE* openToRead(const std::string & name)
 static FILE* createNew(const std::string & name)
 {
     return fileOf(
-        CreateFileW(toWide(name).c_str(), GENERIC_WRITE, 0, NULL, CREATE_NEW, FILE_ATTRIBUTE_NORMAL, NULL), "wb");
+        CreateFileW(toSystem(name).c_str(), GENERIC_WRITE, 0, NULL, CREATE_NEW, FILE_ATTRIBUTE_NORMAL, NULL),
+        "wb");
 }
 
 bool isProtected(const std::string & name)
 {
-    const DWORD attributes = GetFileAttributesW(toWide(name).c_str());
+    const DWORD attributes = GetFileAttributesW(toSystem(name).c_str());
     return attributes != INVALID_FILE_ATTRIBUTES && (attributes & FILE_ATTRIBUTE_READONLY) != 0;
 }
 
@@ -114,12 +126,12 @@ bool takesNewFiles(const std::string & folder)
 
 static bool renameFile(const std::string & from, const std::string & to)
 {
-    return MoveFileExW(toWide(from).c_str(), toWide(to).c_str(), MOVEFILE_REPLACE_EXISTING) != 0;
+    return MoveFileExW(toSystem(from).c_str(), toSystem(to).c_str(), MOVEFILE_REPLACE_EXISTING) != 0;
 }
 
 bool removeFile(const std::string & name)
 {
-    return DeleteFileW(toWide(name).c_str()) != 0;
+    return DeleteFileW(toSystem(name).c_str()) != 0;
 }
 
 static bool isAbsolute(const std::string & name)
@@ -346,6 +358,15 @@ std::string nameAlone(const std::string & name)
     if (separator == std::string::npos)
         return name;
     return name.substr(separator + 1);
+}
+
+std::string folderOf(const std::string & name)
+{
+    const std::string folder = name.substr(0, name.find_last_of(SEPARATORS) + 1);
+    // A drive alone is the folder that is open there
+    if (folder.empty() || folder[folder.size() - 1] == ':')
+        return folder + ".";
+    return folder;
 }
 
 std::string besideFile(const std::string & file, const std::string & name)
