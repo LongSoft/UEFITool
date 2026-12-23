@@ -190,7 +190,7 @@ private:
     ChangedTreeModel* changedModel; // What the view shows. All other indexes are those of the engine's tree
     ImageChanger* changer;
     BuilderPanel* builderPanel;
-    QString whyNoChanges; // Shown in the Builder tab for an image that can't be changed
+    QString whyNoChanges;              // Shown in the Builder tab for an image that can't be changed
     std::vector<UString> skippedLines; // Of the lists that were loaded, for the log
 
     static bool parseProgress(void* context, const UINT8 phase, const UINT64 done, const UINT64 total);
