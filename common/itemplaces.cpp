@@ -329,7 +329,7 @@ void ItemPlaces::clear()
     keptItems.clear();
 }
 
-static bool isMicrocodeEntry(const TreeModel* model, const UModelIndex & index)
+bool isMicrocodeEntry(const TreeModel* model, const UModelIndex & index)
 {
     INTEL_FIT_ENTRY entry;
     const UByteArray bytes = model->header(index);
@@ -374,7 +374,8 @@ static bool isIn(const TreeModel* model, const UModelIndex & index, const UModel
     return item.isValid();
 }
 
-// Whether something points at an item that would move. A jump to an item that moves along stays right
+// Whether something points at an item that would move. A jump to an item that moves along stays right. An entry of
+// a FIT for microcode can follow an update, so it is only named where nothing else points there
 bool ItemPlaces::isReferenced(const UModelIndex & index, const UModelIndex & moved, StayReason & reason)
 {
     const std::map<const void*, std::vector<Relation>>::const_iterator found =
@@ -385,11 +386,13 @@ bool ItemPlaces::isReferenced(const UModelIndex & index, const UModelIndex & mov
         const Relation & relation = found->second[i];
         if (relation.isRelative && isIn(model, relation.other, moved))
             continue;
+        if (reason.reason != StayReasons::Referenced || !relation.isMicrocodeEntry)
+            reason.source = relation.other;
         reason.reason = StayReasons::Referenced;
-        reason.source = relation.other;
-        return true;
+        if (!relation.isMicrocodeEntry)
+            return true;
     }
-    return false;
+    return reason.reason == StayReasons::Referenced;
 }
 
 void ItemPlaces::collectAllReferences()

@@ -17,6 +17,7 @@ WITHOUT WARRANTIES OR REPRESENTATIONS OF ANY KIND, EITHER EXPRESS OR IMPLIED.
 
 #include "bytereader.h"
 #include "formats/ami/ami_microcode_table.h"
+#include "formats/intel/intel_microcode.h"
 #include "formats/uefi/uefi_file.h"
 #include "formats/uefi/uefi_section.h"
 #include "formats/uefi/uefi_volume.h"
@@ -305,4 +306,36 @@ MicrocodeLayout layOutMicrocode(const TreeModel* model, ItemPlaces & places, con
     }
     layout.body += empty.mid((int)layout.body.size());
     return layout;
+}
+
+UINT32 largestMicrocodeThatFits(const TreeModel* model, ItemPlaces & places, const UModelIndex & holder,
+                                const std::vector<VolumePart> & parts, const UINT32 bodySize)
+{
+    size_t larger = parts.size();
+    for (size_t i = 0; i < parts.size(); i++) {
+        if ((UINT32)parts[i].bytes.size() <= model->fullSize(parts[i].index))
+            continue;
+        if (larger != parts.size())
+            return 0;
+        larger = i;
+    }
+    if (larger == parts.size())
+        return 0;
+    // A larger update never needs less room, so the sizes that fit are the ones up to the largest of them
+    std::vector<VolumePart> tried = parts;
+    UINT32 fits = 0;
+    UINT32 first = model->fullSize(parts[larger].index) / INTEL_MICROCODE_SIZE_UNIT;
+    UINT32 last = (UINT32)parts[larger].bytes.size() / INTEL_MICROCODE_SIZE_UNIT;
+    while (first <= last) {
+        const UINT32 middle = first + (last - first) / 2;
+        tried[larger].bytes = parts[larger].bytes.left((int)(middle * INTEL_MICROCODE_SIZE_UNIT));
+        if (layOutMicrocode(model, places, holder, tried, bodySize).missing == 0) {
+            fits = middle * INTEL_MICROCODE_SIZE_UNIT;
+            first = middle + 1;
+        }
+        else {
+            last = middle - 1;
+        }
+    }
+    return fits;
 }

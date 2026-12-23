@@ -37,6 +37,7 @@ WITHOUT WARRANTIES OR REPRESENTATIONS OF ANY KIND, EITHER EXPRESS OR IMPLIED.
 #include "formats/uefi/uefi_file.h"
 #include "formats/uefi/uefi_section.h"
 #include "formats/uefi/uefi_volume.h"
+#include "itemplaces.h"
 #include "protectedranges.h"
 #include "records.h"
 #include "renewedhashes.h"
@@ -316,6 +317,24 @@ static bool holdsLargerMicrocode(const TreeModel & model, const ItemChanges & ch
     return false;
 }
 
+// Which update to use instead of one that is too large, in a sentence that has this verb
+static UString smallerUpdate(const char* const verb, const ReplaceResult & result)
+{
+    if (result.largest == 0)
+        return UString(verb) + UString(" a smaller update");
+    return UString(verb) + usprintf(" an update of up to %Xh bytes", result.largest);
+}
+
+// What says that something points at an item, by the source of the reference
+static OutcomeLine linePointingAt(const TreeModel & model, const UModelIndex & source)
+{
+    if (isMicrocodeEntry(&model, source))
+        return lineOf(source, UString("An entry of the FIT leads into the middle of it"));
+    if (model.type(source) == Types::IntelFitEntry)
+        return lineOf(source, UString("An entry of the FIT leads to it: ") + nameOf(model, source));
+    return lineOf(source, nameOf(model, source) + UString(" points at it"));
+}
+
 static void explainNoRoom(const TreeModel & model, const ItemChanges & changes, const ReplaceResult & result,
                           const std::vector<BuildLogEntry> & log, BuildRefusal & refusal)
 {
@@ -323,7 +342,7 @@ static void explainNoRoom(const TreeModel & model, const ItemChanges & changes, 
     refusal.waysOut = UString("Remove a file from it, or use a smaller one");
     const bool isForMicrocode = holdsLargerMicrocode(model, changes, result.index);
     if (isForMicrocode)
-        refusal.waysOut = UString("Use a smaller update");
+        refusal.waysOut = smallerUpdate("Use", result);
     if (model.type(result.blockedBy) == Types::IntelFitEntry) {
         refusal.inTheWay = lineOf(result.blockedBy, UString("An entry of the FIT leads to the empty place there"));
         return;
@@ -338,7 +357,7 @@ static void explainNoRoom(const TreeModel & model, const ItemChanges & changes, 
     if (holdsKeptItem(model, changes, result.blockedBy))
         refusal.waysOut = UString("Let go of the item that is kept in place, remove a file, or use a smaller one");
     if (isForMicrocode && holdsKeptItem(model, changes, result.blockedBy))
-        refusal.waysOut = UString("Let go of the item that is kept in place, or use a smaller update");
+        refusal.waysOut = UString("Let go of the item that is kept in place, or ") + smallerUpdate("use", result);
 }
 
 // An update in the way of a larger one can only move when the entries of a FIT that lead to it can follow
@@ -348,14 +367,14 @@ static void explainMicrocodeStays(const TreeModel & model, const ItemChanges & c
     UINT32 cpuId = 0;
     (void)microcodeCpuIdOf(model, result.index, cpuId);
     refusal.tried.text = usprintf("The update for CPU %X would move", cpuId);
-    refusal.waysOut = usprintf("Use an update that is %Xh bytes smaller", result.missing);
+    refusal.waysOut = smallerUpdate("Use", result);
     if (holdsKeptItem(model, changes, result.index)) {
         refusal.inTheWay = lineOf(result.index, UString("It is to be kept in place"));
-        refusal.waysOut = UString("Let go of the update that is kept in place, or use one")
-            + usprintf(" that is %Xh bytes smaller", result.missing);
+        refusal.waysOut =
+            UString("Let go of the update that is kept in place, or ") + smallerUpdate("use", result);
     }
     else if (result.blockedBy.isValid())
-        refusal.inTheWay = lineOf(result.blockedBy, nameOf(model, result.blockedBy) + UString(" points at it"));
+        refusal.inTheWay = linePointingAt(model, result.blockedBy);
     else
         refusal.inTheWay = lineOf(result.index, UString("Nothing in the image says how firmware finds it"));
 }
@@ -367,7 +386,7 @@ static void explainHasToStay(const TreeModel & model, const ItemChanges & change
     refusal.tried.text = sentenceOn(nameOf(model, result.index), failed, "Would move", "would move");
     refusal.inTheWay = lineOf(result.index, UString("It has to stay in its place"));
     if (result.blockedBy.isValid())
-        refusal.inTheWay = lineOf(result.blockedBy, nameOf(model, result.blockedBy) + UString(" points at it"));
+        refusal.inTheWay = linePointingAt(model, result.blockedBy);
     refusal.waysOut = UString("Use changes that keep the sizes of the items in front of it");
     if (holdsKeptItem(model, changes, result.index))
         refusal.waysOut = UString("Let go of the item that is kept in place, or keep the sizes in front of it");

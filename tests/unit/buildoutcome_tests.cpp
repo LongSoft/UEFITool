@@ -950,7 +950,7 @@ TEST_CASE("Every reason for a build to fail says what was tried, and what can be
     const Parsed before(volumeOf(fileWith('A', 0x20), fileWith('B', 0x20)));
     for (UINT8 error = ReplaceErrors::NoSuchItem; error <= ReplaceErrors::LinkedTwoWays; error++) {
         CAPTURE((unsigned)error);
-        const ReplaceResult result = { error, before.file('B'), 0, UModelIndex() };
+        const ReplaceResult result = { error, before.file('B'), 0, UModelIndex(), 0 };
         const BuildRefusal refusal = refusalOf(before.model, removing(before.file('A')), result, noLog);
         CHECK(refusal.kind == RefusalKinds::Build);
         CHECK(refusal.error == error);
@@ -1014,14 +1014,14 @@ TEST_CASE("An item that something points at names what does, and the one an over
                                   std::vector<UModelIndex>(),
                                   ByteRanges(),
                                   0 };
-    const ReplaceResult moved = { ReplaceErrors::HasToStay, before.file('A'), 0, before.file('B') };
+    const ReplaceResult moved = { ReplaceErrors::HasToStay, before.file('A'), 0, before.file('B'), 0 };
     const BuildRefusal refusal =
         refusalOf(before.model, ItemChanges(), moved, std::vector<BuildLogEntry>(1, entry));
     CHECK(holds(refusal.tried.text, "something points at it"));
     CHECK(refusal.inTheWay.index == before.file('B'));
 
     const ItemChanges removal = removing(before.file('A'));
-    const ReplaceResult lost = { ReplaceErrors::Overlapping, before.raw('A'), 0, UModelIndex() };
+    const ReplaceResult lost = { ReplaceErrors::Overlapping, before.raw('A'), 0, UModelIndex(), 0 };
     CHECK(refusalOf(before.model, removal, lost, noLog).inTheWay.index == before.file('A'));
 }
 
@@ -1031,7 +1031,7 @@ TEST_CASE("A microcode update of another size is refused where the others can't 
     addReferencedItems(model, 0x20, Types::IntelMicrocode);
     const UModelIndex update = model.index(2, 0, model.index(0, 0));
     REQUIRE(model.type(update) == Types::IntelMicrocode);
-    const ReplaceResult result = { ReplaceErrors::OtherSize, update, 0, UModelIndex() };
+    const ReplaceResult result = { ReplaceErrors::OtherSize, update, 0, UModelIndex(), 0 };
     CHECK(str(refusalOf(model, ItemChanges(), result, noLog).waysOut)
           == "The updates in image can't move, so use one of the same size");
 }
@@ -1057,7 +1057,7 @@ TEST_CASE("A microcode update without room is refused with what is in the way")
     CHECK(holds(overSlot.refusals[0].tried.text, "lacks 400h bytes"));
     CHECK(overSlot.refusals[0].inTheWay.index == fitEntry(withSlot.model, 3));
     CHECK(str(overSlot.refusals[0].inTheWay.text) == "An entry of the FIT leads to the empty place there");
-    CHECK(str(overSlot.refusals[0].waysOut) == "Use a smaller update");
+    CHECK(str(overSlot.refusals[0].waysOut) == "Use an update of up to 400h bytes");
 
     const Parsed unnamed(microcodeImage({ first, second }, 0x800, false, { 0 }));
     const BuildOutcome stays = outcomeOfUpdate(unnamed, 0, larger);
@@ -1065,7 +1065,46 @@ TEST_CASE("A microcode update without room is refused with what is in the way")
     CHECK(stays.refusals[0].error == ReplaceErrors::HasToStay);
     CHECK(str(stays.refusals[0].tried.text) == "The update for CPU 906EB would move");
     CHECK(str(stays.refusals[0].inTheWay.text) == "Nothing in the image says how firmware finds it");
-    CHECK(str(stays.refusals[0].waysOut) == "Use an update that is 400h bytes smaller");
+    CHECK(str(stays.refusals[0].waysOut) == "Use an update of up to 400h bytes");
+}
+
+TEST_CASE("The size that fits counts the alignment of the updates behind the larger one")
+{
+    // The second update can only move by 1000h bytes, and the third one, which has to stay, is in the way then
+    const std::vector<std::string> updates = { microcodeFor(0x906EA, 0xC00), std::string(0x400, '\xFF'),
+                                               microcodeFor(0x906EB, 0x800), std::string(0x800, '\xFF'),
+                                               microcodeFor(0x906EC, 0x800) };
+    const Parsed before(microcodeImage(updates, 0x800, false, { 0, 0x1000 }));
+    const UINT32 sizes[] = { 0x1400, 0x4000 };
+    for (size_t i = 0; i < 2; i++) {
+        CAPTURE(i);
+        const BuildOutcome outcome = outcomeOfUpdate(before, 0, microcodeFor(0x906EA, sizes[i]));
+        REQUIRE(outcome.refusals.size() == 1);
+        CHECK(str(outcome.refusals[0].waysOut) == "Use an update of up to 1000h bytes");
+    }
+    CHECK(outcomeOfUpdate(before, 0, microcodeFor(0x906EA, 0x1000)).refusals.empty());
+}
+
+TEST_CASE("A refusal says how an entry of the FIT leads to an update that can't move")
+{
+    const std::string first = microcodeFor(0x906EA, 0x400);
+    const std::string second = microcodeFor(0x906EB, 0x400);
+    const std::string larger = microcodeFor(0x906EA, 0x800);
+    const Parsed before(microcodeImage({ first, second }, 0x800, false, { 0, 0x400, 0x600 }));
+    const BuildOutcome middle = outcomeOfUpdate(before, 0, larger);
+    REQUIRE(middle.refusals.size() == 1);
+    CHECK(middle.refusals[0].inTheWay.index == fitEntry(before.model, 3));
+    CHECK(str(middle.refusals[0].inTheWay.text) == "An entry of the FIT leads into the middle of it");
+
+    // An entry of another type is told by what it is for
+    std::string image = microcodeImage({ first, second }, 0x800, false, { 0, 0x400, 0x400 });
+    const UINT32 lastEntry = Parsed(image).model.base(fitEntry(Parsed(image).model, 3));
+    REQUIRE(image[lastEntry + 14] == INTEL_FIT_TYPE_MICROCODE);
+    image[lastEntry + 14] = INTEL_FIT_TYPE_BIOS_STARTUP_MODULE;
+    const Parsed other(image);
+    const BuildOutcome start = outcomeOfUpdate(other, 0, larger);
+    REQUIRE(start.refusals.size() == 1);
+    CHECK(str(start.refusals[0].inTheWay.text) == "An entry of the FIT leads to it: BIOS Startup Module");
 }
 
 TEST_SUITE_END();

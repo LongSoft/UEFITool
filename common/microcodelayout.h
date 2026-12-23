@@ -40,4 +40,9 @@ struct MicrocodeLayout {
 MicrocodeLayout layOutMicrocode(const TreeModel* model, ItemPlaces & places, const UModelIndex & holder,
                                 const std::vector<VolumePart> & parts, const UINT32 bodySize);
 
+// The largest size that fits for the one update which gets larger, by the steps in which sizes go. 0 if there are
+// several, or if not even one of the old size fits
+UINT32 largestMicrocodeThatFits(const TreeModel* model, ItemPlaces & places, const UModelIndex & holder,
+                                const std::vector<VolumePart> & parts, const UINT32 bodySize);
+
 #endif // MICROCODELAYOUT_H

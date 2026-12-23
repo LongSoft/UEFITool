@@ -125,6 +125,7 @@ struct ReplaceResult {
     UModelIndex index;
     UINT32 missing;        // How many bytes of room are too few
     UModelIndex blockedBy; // The item that is in the way, such as one that has to stay, if it isn't the end
+    UINT32 largest;        // The size of the largest microcode update that fits, 0 if that isn't known
 };
 
 // A line of the build log: an item, what is said about it, and the items that are the reason for it: the one that
@@ -314,7 +315,7 @@ private:
     bool placeFiles(const UModelIndex & index, const std::vector<VolumePart> & parts, BuiltBytes & data);
     bool joinItems(const UModelIndex & index, const std::vector<VolumePart> & parts, BuiltBytes & data);
     bool canPlaceMicrocode(const UModelIndex & index, const std::vector<VolumePart> & parts) const;
-    void refuseMicrocode(const UModelIndex & index, const MicrocodeLayout & layout);
+    void refuseMicrocode(const UModelIndex & index, const MicrocodeLayout & layout, const UINT32 largest);
     bool placeMicrocode(const UModelIndex & index, const std::vector<VolumePart> & parts, BuiltBytes & data);
     void buildSplitItems(const UModelIndex & index);
     bool hadField(const UModelIndex & index, const FieldCalculator calculate, const FieldFacts & facts) const;

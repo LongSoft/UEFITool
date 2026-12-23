@@ -290,7 +290,7 @@ ReplaceResult FfsBuilder::replace(const UModelIndex & root, const std::vector<It
 ReplaceResult FfsBuilder::collectItems(const UModelIndex & root, const ItemChanges & changes,
                                        std::vector<UModelIndex> & changed)
 {
-    ReplaceResult result = { ReplaceErrors::None, UModelIndex(), 0, UModelIndex() };
+    ReplaceResult result = { ReplaceErrors::None, UModelIndex(), 0, UModelIndex(), 0 };
     if (!root.isValid())
         result.error = ReplaceErrors::NoSuchItem;
     for (size_t i = 0; i < changes.replacements.size() && result.error == ReplaceErrors::None; i++) {
@@ -1207,8 +1207,10 @@ bool FfsBuilder::canPlaceMicrocode(const UModelIndex & index, const std::vector<
     return holdsMovableMicrocode(model, index);
 }
 
-void FfsBuilder::refuseMicrocode(const UModelIndex & index, const MicrocodeLayout & layout)
+void FfsBuilder::refuseMicrocode(const UModelIndex & index, const MicrocodeLayout & layout, const UINT32 largest)
 {
+    if (failure.error == ReplaceErrors::None)
+        failure.largest = largest;
     if (layout.isUpdateInTheWay) {
         const StayReason reason = places.ownStayReason(layout.blockedBy, layout.blockedBy);
         setFailure(ReplaceErrors::HasToStay, layout.blockedBy,
@@ -1233,6 +1235,7 @@ bool FfsBuilder::placeMicrocode(const UModelIndex & index, const std::vector<Vol
     const UINT8 type = model->type(index);
     const UINT32 oldSize = model->bodySize(index);
     UINT64 size = oldSize;
+    UINT32 triedSize = oldSize;
     MicrocodeLayout layout = layOutMicrocode(model, places, index, parts, oldSize);
     const bool isAtEnd = layout.missing > 0 && !layout.blockedBy.isValid();
     if (isAtEnd && (type == Types::File || type == Types::Section)) {
@@ -1240,10 +1243,11 @@ bool FfsBuilder::placeMicrocode(const UModelIndex & index, const std::vector<Vol
                     usprintf("Body of %Xh bytes: lacks %Xh for its microcode", oldSize, layout.missing));
         size += ((UINT64)layout.missing + MICROCODE_FILE_STEP - 1) / MICROCODE_FILE_STEP * MICROCODE_FILE_STEP;
         if (size <= INT32_MAX)
-            layout = layOutMicrocode(model, places, index, parts, (UINT32)size);
+            triedSize = (UINT32)size;
+        layout = layOutMicrocode(model, places, index, parts, triedSize);
     }
     if (layout.missing > 0) {
-        refuseMicrocode(index, layout);
+        refuseMicrocode(index, layout, largestMicrocodeThatFits(model, places, index, parts, triedSize));
         return false;
     }
     data.bytes = layout.body;

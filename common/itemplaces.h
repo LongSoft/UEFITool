@@ -162,6 +162,9 @@ private:
 // Finds how far the address of an item is from its place in the tree, modulo 4 GB
 bool findAddress(const TreeModel* model, const UModelIndex & index, UINT32 & distance);
 
+// Whether an item is an entry of a FIT that is for a microcode update
+bool isMicrocodeEntry(const TreeModel* model, const UModelIndex & index);
+
 // The volume in whose own bytes an item lies, invalid for one in packed data of the volume
 UModelIndex volumeWithBytesOf(const TreeModel* model, const UModelIndex & index);
 
