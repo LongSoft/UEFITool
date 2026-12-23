@@ -807,6 +807,9 @@ void BuildJudge::addNote(const UINT8 result, const bool isForMicrocode)
     for (size_t i = 0; i < log.size(); i++) {
         if (log[i].result != result || isAboutMicrocode(before.model, log[i]) != isForMicrocode)
             continue;
+        // It belongs to the updates in its file and is always at the end of it, so it says nothing new
+        if (before.model.type(log[i].index) == Types::AmiMicrocodeTable)
+            continue;
         if (count == 0)
             first = &log[i];
         count++;
