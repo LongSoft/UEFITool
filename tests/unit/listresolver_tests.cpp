@@ -292,15 +292,21 @@ TEST_CASE("Two lines that can't both be done are a problem that names them")
     CHECK(odd.problems[0].line == 2);
 }
 
-TEST_CASE("Another image than the one a list is for matters only to places in it")
+TEST_CASE("A list for another image changes nothing, whatever its lines name")
 {
     const Parsed image(volumeOf(fileWith('A', 0x20), fileWith('B', 0x20)));
-    const std::string other = "image " + std::string(64, 'A') + "\n";
-    CHECK(resolved(image, other + "remove " + guidOf('A')).problems.empty());
-    const ResolvedList list = resolved(image, other + "remove item 0.0\nkeep at 48");
-    REQUIRE(list.problems.size() == 2);
-    CHECK(list.problems[0].line == 2);
-    CHECK(holds(textsOf(list.problems), "another image"));
+    const std::string other = "# A comment\nimage " + std::string(64, 'A') + "\n";
+    const std::string lines[] = { "remove " + guidOf('A'), "remove item 0.0.0\nkeep at 48",
+                                  "remove " + guidOf('X') };
+    for (size_t i = 0; i < sizeof(lines) / sizeof(lines[0]); i++) {
+        CAPTURE(i);
+        const ResolvedList list = resolved(image, other + lines[i]);
+        CHECK(list.changes.empty());
+        CHECK_FALSE(list.changesNothing);
+        REQUIRE(list.problems.size() == 1);
+        CHECK(list.problems[0].line == 2);
+        CHECK(holds(textsOf(list.problems), "another image"));
+    }
     CHECK(resolved(image, "image " + hashOf(image) + "\nkeep at 48").changes.size() == 1);
 }
 

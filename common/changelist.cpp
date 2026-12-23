@@ -259,6 +259,7 @@ void LineReader::readImage()
     for (size_t i = 0; i < digits.size(); i += 2)
         hash += (char)(digitOf(digits[i]) * HEX + digitOf(digits[i + 1]));
     list.imageHash = UByteArray(hash.data(), (int)hash.size());
+    list.imageLine = number;
 }
 
 bool LineReader::readPatch(const std::string & patchText, BytePatch & patch)

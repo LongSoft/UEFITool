@@ -27,7 +27,7 @@ F7731B4C-58A2-4DF4-8980-5645D39ECE58 10 P:75080FBAE8:EB080FBAE8
 | `insert into` item file | Puts a new file into a volume, or a new section behind the last one of a file |
 | `remove` item | Removes a file or section |
 | `keep` item | Keeps the item in its place, whatever moves around it |
-| `image` SHA-256 | Says which image the list is for |
+| `image` SHA-256 | Says which image the list is for. It changes no other one |
 | GUID type patches | Changes bytes of a section |
 
 - Words are separated by spaces or tabs. A line that begins with `#`, or is empty, is skipped.

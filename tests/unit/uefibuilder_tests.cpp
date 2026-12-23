@@ -102,6 +102,8 @@ TEST_CASE("Each result has an exit code of its own, for a plan as well")
         { "delete " + a, ExitCodes::WrongList, "", "Line 1: delete is neither a change" },
         { "# Two\nremove " + b, ExitCodes::WrongList, "", "Line 2: 2 items fit " },
         { "remove " + guidOf('X'), ExitCodes::WrongList, "", " isn't in the image" },
+        { "image " + std::string(64, '0') + "\nremove " + a, ExitCodes::WrongList, "",
+          "Line 1: The list is for another image" },
         { "replace " + a + " large.ffs", ExitCodes::Refused, "Refused: ", "refused" },
         { "replace " + a + " strange.ffs", ExitCodes::OpenQuestions, "Question own-file: ", "--allow own-file" },
         { a + " 19 P:99:98", ExitCodes::NothingToChange, "Line 1: Nothing in ", "changes nothing" },

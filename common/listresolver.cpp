@@ -337,18 +337,18 @@ void ListResolver::takeChanges()
 
 ResolvedList ListResolver::resolve()
 {
-    // Rows and addresses are others in another image
-    const bool isForImage = list.imageHash == hashOf(TCG_HASH_ALGORITHM_ID_SHA256, image.bytes);
+    // Whoever names the image wants no other one changed. Rows and addresses are others there, and so can be the
+    // files that a GUID names
+    if (!list.imageHash.isEmpty() && list.imageHash != hashOf(TCG_HASH_ALGORITHM_ID_SHA256, image.bytes)) {
+        addProblem(list.imageLine, UString("The list is for another image, whose SHA-256 it names"));
+        return result;
+    }
     for (size_t i = 0; i < list.lines.size(); i++) {
         const ChangeLine & line = list.lines[i];
-        const bool isPlace = line.item.kind == ItemSpecKinds::Address || line.item.kind == ItemSpecKinds::Path;
         UByteArray file;
         if (i < files.size())
             file = files[i];
-        if (isPlace && !isForImage)
-            addProblem(line.line,
-                       UString("The list is for another image, where other items are at the same places"));
-        else if (line.kind == 0)
+        if (line.kind == 0)
             planPatches(line);
         else
             planChange(line, file);

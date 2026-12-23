@@ -63,7 +63,10 @@ struct ChangeLine {
 
 struct ChangeList {
     UByteArray imageHash; // The SHA-256 of the image the list is for, if it names one
+    UINT32 imageLine;     // Where it does
     std::vector<ChangeLine> lines;
+
+    ChangeList() : imageLine(0) { }
 };
 
 // What is said about a line, and the items it is about if there are several
