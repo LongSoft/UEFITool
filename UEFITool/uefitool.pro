@@ -23,6 +23,7 @@ HEADERS += uefitool.h \
  hexlineedit.h \
  ffsfinder.h \
  hexspinbox.h \
+ builderpanel.h \
  changedtreemodel.h \
  coveragedelegate.h \
  ../common/databases.h \
@@ -246,6 +247,8 @@ HEADERS += uefitool.h \
 
 SOURCES += uefitool_main.cpp \
  uefitool.cpp \
+ uefitool_changes.cpp \
+ builderpanel.cpp \
  searchdialog.cpp \
  hexsearchbar.cpp \
  hexoffsetbar.cpp \

@@ -42,8 +42,9 @@ def fits(line, expected):
 
 def compare(where, told, expected):
     """What one step printed against what it had to"""
-    found = ['%s: %s' % (where, line[len('failed: '):]) for line in told if line.startswith('failed: ')]
-    told = [line for line in told if not line.startswith('failed: ')]
+    failures = [line for line in told if line.startswith('failed: ') and not any(fits(line, e) for e in expected)]
+    found = ['%s: %s' % (where, line[len('failed: '):]) for line in failures]
+    told = [line for line in told if line not in failures]
     for i in range(max(len(told), len(expected))):
         if i >= len(expected):
             found.append('%s: "%s" is too much' % (where, told[i]))
@@ -91,7 +92,20 @@ def files_of_volume(size=0x2000):
     """An image with two files and free space, and files to change it with"""
     a, b = ffs('A', b'a' * 32), ffs('B', b'b' * 32)
     other = make_crafted.volume([ffs('C', b'c' * 16)])
-    return {'image.bin': make_crafted.volume([a, b], size), 'other.bin': other, 'a.ffs': a, 'b.ffs': b}
+    new = {letter.lower() + '.ffs': ffs(letter, letter.lower().encode() * 32) for letter in 'CDE'}
+    new.update({'large.ffs': ffs('F', b'f' * size), 'text.ffs': b'This is no file of a volume. ' * 4,
+                'body.bin': b'new data' * 6, 'section.sct': make_crafted.raw_section(b'section ' * 2)})
+    new.update({'image.bin': make_crafted.volume([a, b], size), 'other.bin': other, 'a.ffs': a, 'b.ffs': b})
+    return new
+
+
+def files_of_types():
+    """An image with items of most types that a user can change"""
+    block = 0x1000
+    image = bytearray(make_crafted.descriptor({1: (2, 5), 3: (1, 1)}))
+    image += b'network ' * (block // 8)
+    image += make_crafted.volume([ffs('A', b'a' * 32)], 2 * block) + b'padding ' * (2 * block // 8)
+    return {'image.bin': bytes(image)}
 
 
 # Name -> (the files it needs, its steps)
@@ -121,6 +135,257 @@ SCENARIOS = {
         select 0.0.0
         tell tree
           > tree: current 0.0.0 | CCCCCCCC-0000-0000-0000-000000000000 | File
+        '''),
+    'menu of each type': (files_of_types, '''
+        open image.bin
+        select 0.0
+        menu
+          > menu: *, Extract body..., *
+        select 0.1
+        menu
+          > menu: *, Extract body..., Replace as is...*
+        select 0.2.0
+        menu
+          > menu: *, Insert into..., Replace as is..., Replace body..., Keep in place, *
+        select 0.2.0.0
+        menu
+          > menu: *Insert into..., Insert before..., Insert after..., Replace as is..., Replace body..., Remove, *
+        select 0.2.0.0.0
+        menu
+          > menu: *, Insert before..., Insert after..., Replace as is..., Replace body..., Remove, Keep in place
+        select 0.2.0.1
+        menu
+          > failed: no menu opens
+        select 0.2.1
+        menu
+          > menu: *, Extract body..., Replace as is...
+        '''),
+    'replace a file': (files_of_volume, '''
+        open image.bin
+        tell tab
+          > tab: gray
+        select 0.0.0
+        tell action actionTakeBackLast
+          > action: Take back the last change gray
+        do actionReplace
+        tell dialog
+          > dialog: Select FFS file to replace selected object | FFS files (*.ffs *.bin);;All files (*)
+        file c.ffs
+        settle
+        tell tree
+          > tree: current 0.0.0 | AAAAAAAA-0000-0000-0000-000000000000 | File
+          > tree: 0.0.0 | AAAAAAAA-0000-0000-0000-000000000000 | Replace | File
+        tell tab
+          > tab: behind | Can be saved*
+          > tab: Changes
+          > tab: - Replace | AAAAAAAA-0000-0000-0000-000000000000 with c.ffs (0.0.0 at 48h)
+        picture tree
+        do actionReplace
+        file d.ffs
+        tell dialog
+          > dialog: message | AAAAAAAA-*can't be replaced, as AAAAAAAA-* is replaced already | OK*
+        answer OK
+        menu Take back this change
+          > menu: *, Remove, Keep in place, Take back this change, *
+        tell tree
+          > tree: current 0.0.0 | AAAAAAAA-0000-0000-0000-000000000000 | File
+        tell tab
+          > tab: gray
+        menu
+          > menu: *, Remove, Keep in place, Expand*
+        '''),
+    'changes of all kinds': (files_of_volume, '''
+        open image.bin
+        select 0.0.1.0
+        menu Replace body...
+          > menu: *
+        tell dialog
+          > dialog: Select raw file to replace body | Raw files (*.raw *.bin);;All files (*)
+        file body.bin
+        select 0.0.0
+        do actionInsertBefore
+        tell dialog
+          > dialog: Select FFS file to insert | FFS files (*.ffs *.bin);;All files (*)
+        file c.ffs
+        tell tree
+          > tree: current 0.0.1 | AAAAAAAA-0000-0000-0000-000000000000 | File
+          > tree: 0.0.0 | c.ffs | Insert | File
+          > tree: 0.0.2.0 | Raw section | Replace | Section
+        select 0.0.2
+        do actionInsertAfter
+        file d.ffs
+        do actionInsertInto
+        tell dialog
+          > dialog: Select section file to insert | Section files (*.sct *.bin);;All files (*)
+        file section.sct
+        select 0.0
+        do actionInsertInto
+        file e.ffs
+        select 0.0.1
+        do actionKeepInPlace
+        settle
+        # The new file in front of it has no place there now
+        tell tab
+          > tab: in front | Can't be saved: EfiFirmwareFileSystem2Guid lacks 40h bytes*
+          > *
+          > tab: - Refused | *
+          > tab: - - In the way | *
+          > tab: - - Way out | Let go of the item that is kept in place*
+          > tab: Changes
+          > *
+          > *
+          > *
+          > *
+          > *
+          > tab: - Keep | AAAAAAAA-0000-0000-0000-000000000000 in place (0.0.0 at 48h)
+        tell action actionKeepInPlace
+          > action: Keep in place [x]
+        tell tree
+          > tree: current 0.0.1 | AAAAAAAA-0000-0000-0000-000000000000 | File
+          > tree: 0.0.0 | c.ffs | Insert | File
+          > tree: 0.0.1 | AAAAAAAA-0000-0000-0000-000000000000 | Keep | File
+          > tree: 0.0.2.0 | Raw section | Replace | Section
+          > tree: 0.0.2.1 | section.sct | Insert | Section
+          > tree: 0.0.3 | d.ffs | Insert | File
+          > tree: 0.0.4 | e.ffs | Insert | File
+        do actionKeepInPlace
+        tell action actionKeepInPlace
+          > action: Keep in place
+        do actionRemove
+        settle
+        tell tab
+          > tab: in front | Can be saved*
+          > tab: Changes
+          > tab: - Replace | the body of Raw section of BBBBBBBB-* with body.bin (0.0.1.0 at A0h)
+          > tab: - Insert | c.ffs before AAAAAAAA-0000-0000-0000-000000000000 (0.0.0 at 48h)
+          > tab: - Insert | d.ffs after BBBBBBBB-0000-0000-0000-000000000000 (0.0.1 at 88h)
+          > tab: - Insert | section.sct into BBBBBBBB-0000-0000-0000-000000000000 (0.0.1 at 88h)
+          > tab: - Insert | e.ffs into EfiFirmwareFileSystem2Guid (0.0 at 0h)
+          > tab: - Remove | AAAAAAAA-0000-0000-0000-000000000000 (0.0.0 at 48h)
+        picture tree
+        do actionTakeBackLast
+        do actionTakeBackLast
+        tell tree
+          > tree: current 0.0.1 | AAAAAAAA-0000-0000-0000-000000000000 | File
+          > tree: 0.0.0 | c.ffs | Insert | File
+          > tree: 0.0.2.0 | Raw section | Replace | Section
+          > tree: 0.0.2.1 | section.sct | Insert | Section
+          > tree: 0.0.3 | d.ffs | Insert | File
+        '''),
+    'an inserted line': (files_of_volume, '''
+        open image.bin
+        select 0.0.0
+        do actionInsertAfter
+        file c.ffs
+        settle
+        select 0.0.1
+        tell tree
+          > tree: current 0.0.1 | c.ffs | File
+          > tree: 0.0.1 | c.ffs | Insert | File
+        tell info
+          > info: empty
+        menu
+          > menu: Take back this change
+        tell action actionCopyItemName
+          > action: Copy item name gray
+        tell action actionKeepInPlace
+          > action: Keep in place gray
+        select 0.0.2
+        tell info
+          > info: Base: 88h
+        select 0.0.1
+        menu Take back this change
+          > menu: Take back this change
+        tell tree
+          > tree: current *
+        tell tab
+          > tab: gray
+        '''),
+    'no whole file': (files_of_volume, '''
+        open image.bin
+        select 0.0.0
+        do actionReplace
+        file text.ffs
+        tell dialog
+          > dialog: message | The new data isn't a whole file with a valid header.* | OK*
+        answer OK
+        lock c.ffs
+        do actionReplace
+        file c.ffs
+        tell dialog
+          > dialog: message | *c.ffs can't be read | OK*
+        answer OK
+        do actionReplace
+        answer Cancel
+        tell tree
+          > tree: current 0.0.0 | AAAAAAAA-0000-0000-0000-000000000000 | File
+        tell tab
+          > tab: gray
+        '''),
+    'no room': (files_of_volume, '''
+        open image.bin
+        select 0.0.1
+        do actionRemove
+        settle
+        tell tab
+          > tab: behind | Can be saved*
+          > tab: Changes
+          > tab: - Remove | BBBBBBBB-0000-0000-0000-000000000000 (0.0.1 at 88h)
+        select 0.0.0
+        do actionInsertAfter
+        file large.ffs
+        settle
+        tell tab
+          > tab: in front | Can't be saved: *lacks *h bytes*
+          > tab: What is in the way
+          > tab: - Refused | *lacks *h bytes
+          > tab: - - In the way | It can't grow, as the image keeps its size
+          > tab: - - Way out | Remove a file from it, or use a smaller one
+          > tab: Changes
+          > tab: - Remove | BBBBBBBB-0000-0000-0000-000000000000 (0.0.1 at 88h)
+          > tab: - Insert | large.ffs after AAAAAAAA-0000-0000-0000-000000000000 (0.0.0 at 48h)
+        picture refused
+        select-line Refused
+        line-menu
+          > line-menu: Copy, Copy all
+        double-click-line Remove |
+        dark
+        picture dark
+        tell tree
+          > tree: current 0.0.2 | BBBBBBBB-0000-0000-0000-000000000000 | File
+          > tree: 0.0.1 | large.ffs | Insert | File
+          > tree: 0.0.2 | BBBBBBBB-0000-0000-0000-000000000000 | Remove | File
+        select-line large.ffs after
+        line-menu Copy
+          > line-menu: Take back this change, Copy, Copy all
+        tell clipboard
+          > clipboard: Insert*large.ffs after AAAAAAAA-0000-0000-0000-000000000000 (0.0.0 at 48h)
+        select-line large.ffs after
+        line-menu Take back this change
+          > line-menu: Take back this change, Copy, Copy all
+        settle
+        tell tab
+          > tab: in front | Can be saved*
+          > tab: Changes
+          > tab: - Remove | BBBBBBBB-0000-0000-0000-000000000000 (0.0.1 at 88h)
+        '''),
+    'another image after changes': (files_of_volume, '''
+        open image.bin
+        select 0.0.0
+        do actionRemove
+        open other.bin
+        tell tree
+          > tree: current 0 | UEFI image | Image
+        tell tab
+          > tab: gray
+        tell action actionTakeBackLast
+          > action: Take back the last change gray
+        select 0.0.0
+        do actionRemove
+        settle
+        tell tree
+          > tree: current 0.0.0 | CCCCCCCC-0000-0000-0000-000000000000 | File
+          > tree: 0.0.0 | CCCCCCCC-0000-0000-0000-000000000000 | Remove | File
         '''),
 }
 

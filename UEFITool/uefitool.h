@@ -40,10 +40,12 @@
 #include <QTreeView>
 #include <QUrl>
 
+#include <vector>
+
 #include "../common/basetypes.h"
 #include "../common/utility.h"
 #include "../common/ffsparser.h"
-#include "../common/ffsbuilder.h"
+#include "../common/buildsession.h"
 #include "../common/ffsreport.h"
 #include "../common/databases.h"
 #include "../common/resolver.h"
@@ -57,6 +59,9 @@
 
 
 class BruteForceFindsDelegate;
+class BuilderPanel;
+class ChangedTreeModel;
+class ImageChanger;
 
 namespace Ui {
 class UEFITool;
@@ -106,19 +111,6 @@ private slots:
     void extractBody();
     void extractUncompressed();
 
-    void insert(const UINT8 mode);
-    void insertInto();
-    void insertBefore();
-    void insertAfter();
-
-    void replace(const UINT8 mode);
-    void replaceAsIs();
-    void replaceBody();
-
-    void rebuild();
-
-    void remove();
-
     void copyMessage();
     void copyAllMessages();
     void enableMessagesCopyActions(QListWidgetItem* item);
@@ -165,7 +157,6 @@ private:
     FfsFinder* ffsFinder;
     FfsReport* ffsReport;
     FfsOperations* ffsOps;
-    FfsBuilder* ffsBuilder;
     SearchDialog* searchDialog;
     HexViewDialog* hexViewDialog;
     HashesDialog* hashesDialog;
@@ -196,6 +187,9 @@ private:
     bool parsing;
     QElapsedTimer progressTimer;
     BruteForceFindsDelegate* findsDelegate;
+    ChangedTreeModel* changedModel; // What the view shows. All other indexes are those of the engine's tree
+    ImageChanger* changer;
+    BuilderPanel* builderPanel;
 
     static bool parseProgress(void* context, const UINT8 phase, const UINT64 done, const UINT64 total);
     void parseImage(const QByteArray & buffer, const QString & path);
@@ -217,10 +211,24 @@ private:
     void showBruteForceFinds();
     void showSecurityInfo();
     void showVerification();
-    void showBuilderMessages();
 
     void recursivelyUpdateItemExpandedState(QModelIndex root, bool state);
 
+    // Changes to the image, in uefitool_changes.cpp
+    struct ChangeAction;
+    std::vector<ChangeAction> changeActions() const;
+    void prepareForChanges();
+    void forgetChanges();
+    QModelIndex currentItem() const; // In the engine's tree. Invalid for none and for an inserted one
+    UINT32 numberOfKeep(const QModelIndex & index) const;
+    void updateChangeActions();
+    void showReport();
+    void showChanges();
+    void showOutcome();
+    void showProblem(const QString & text);
+    bool chooseData(ImageChange & change);
+    void changeItem(const UINT8 kind);
+    void showNoItem();
 };
 
 #endif // UEFITOOL_H

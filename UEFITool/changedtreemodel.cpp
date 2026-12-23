@@ -130,7 +130,7 @@ int ChangedTreeModel::rowCount(const QModelIndex & parent) const
 
 int ChangedTreeModel::columnCount(const QModelIndex &) const
 {
-    return tree ? tree->columnCount() : 0;
+    return TreeColumns::Count; // Also without a tree, or a view would forget the widths of its columns
 }
 
 bool ChangedTreeModel::hasChildren(const QModelIndex & parent) const
@@ -147,7 +147,7 @@ Qt::ItemFlags ChangedTreeModel::flags(const QModelIndex & index) const
 
 QVariant ChangedTreeModel::headerData(int section, Qt::Orientation orientation, int role) const
 {
-    return tree ? tree->headerData(section, orientation, role) : QVariant();
+    return emptyTree.headerData(section, orientation, role);
 }
 
 // The numbers of the changes to an item of the tree

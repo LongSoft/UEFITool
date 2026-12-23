@@ -259,15 +259,7 @@
     <number>8</number>
    </attribute>
    <widget class="QWidget" name="builderMessagesWidgetContents">
-    <layout class="QVBoxLayout" name="verticalLayout_7">
-     <item>
-      <widget class="QListWidget" name="builderMessagesListWidget">
-       <property name="mouseTracking">
-        <bool>true</bool>
-       </property>
-      </widget>
-     </item>
-    </layout>
+    <layout class="QVBoxLayout" name="verticalLayout_7"/>
    </widget>
   </widget>
   <widget class="QDockWidget" name="hexViewDock">
@@ -346,8 +338,6 @@
      <addaction name="actionExtractBody"/>
      <addaction name="actionExtractUncompressed"/>
      <addaction name="separator"/>
-     <addaction name="actionRebuild"/>
-     <addaction name="separator"/>
      <addaction name="actionInsertInto"/>
      <addaction name="actionInsertBefore"/>
      <addaction name="actionInsertAfter"/>
@@ -356,6 +346,10 @@
      <addaction name="actionReplaceBody"/>
      <addaction name="separator"/>
      <addaction name="actionRemove"/>
+     <addaction name="separator"/>
+     <addaction name="actionKeepInPlace"/>
+     <addaction name="separator"/>
+     <addaction name="actionTakeBack"/>
     </widget>
     <widget class="QMenu" name="menuMessageActions">
      <property name="enabled">
@@ -381,6 +375,8 @@
     <addaction name="actionBruteForce"/>
     <addaction name="separator"/>
     <addaction name="menuItemActions"/>
+    <addaction name="separator"/>
+    <addaction name="actionTakeBackLast"/>
     <addaction name="separator"/>
     <addaction name="menuMessageActions"/>
    </widget>
@@ -498,15 +494,37 @@
     <string>Ctrl+S</string>
    </property>
   </action>
-  <action name="actionRebuild">
+  <action name="actionKeepInPlace">
+   <property name="checkable">
+    <bool>true</bool>
+   </property>
    <property name="enabled">
     <bool>false</bool>
    </property>
    <property name="text">
-    <string>&amp;Rebuild</string>
+    <string>&amp;Keep in place</string>
    </property>
    <property name="shortcut">
-    <string>Ctrl+Space</string>
+    <string>Ctrl+K</string>
+   </property>
+  </action>
+  <action name="actionTakeBack">
+   <property name="enabled">
+    <bool>false</bool>
+   </property>
+   <property name="text">
+    <string>&amp;Take back this change</string>
+   </property>
+  </action>
+  <action name="actionTakeBackLast">
+   <property name="enabled">
+    <bool>false</bool>
+   </property>
+   <property name="text">
+    <string>&amp;Take back the last change</string>
+   </property>
+   <property name="shortcut">
+    <string>Ctrl+Z</string>
    </property>
   </action>
   <action name="actionAbout">

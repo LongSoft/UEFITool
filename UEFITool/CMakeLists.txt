@@ -19,6 +19,7 @@ SET(PROJECT_FORMS
 SET(PROJECT_HEADERS
  uefitool.h
  hexspinbox.h
+ builderpanel.h
  changedtreemodel.h
  coveragedelegate.h
  searchdialog.h
@@ -45,6 +46,8 @@ SET(PROJECT_SOURCES
  uefitool.rc
  uefitool_main.cpp
  uefitool.cpp
+ uefitool_changes.cpp
+ builderpanel.cpp
  searchdialog.cpp
  hexsearchbar.cpp
  hexoffsetbar.cpp

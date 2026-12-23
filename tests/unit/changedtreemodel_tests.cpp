@@ -347,6 +347,15 @@ TEST_CASE("A line stays with its item while others come and go before it")
     CHECK(shown.view.mapToSource(raw) == image.raw('B'));
 }
 
+TEST_CASE("The columns are there without an image, so that a view keeps their widths")
+{
+    const ChangedTreeModel view;
+    CHECK(view.columnCount() == TreeColumns::Count);
+    CHECK(view.headerData(TreeColumns::Type, Qt::Horizontal, Qt::DisplayRole).toString() == "Type");
+    CHECK(view.rowCount() == 0);
+    CHECK_FALSE(view.index(0, 0).isValid());
+}
+
 TEST_CASE("Another image, or none, forgets the changes")
 {
     Parsed first(volumeOf(fileWith('A', 0x20), fileWith('B', 0x20)));

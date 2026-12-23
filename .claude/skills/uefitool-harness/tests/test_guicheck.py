@@ -60,6 +60,12 @@ class Scenarios(unittest.TestCase):
         self.check(['step 2, do actionAbout: it is gray'],
                    TOLD[:2] + ['failed: it is gray'] + TOLD[2:])
 
+    def test_a_step_that_has_to_fail_is_no_finding(self):
+        steps = [('menu', ['failed: no menu opens'])]
+        self.assertEqual(guicheck.findings(steps, output(['step 1', 'failed: no menu opens', 'done']), 0), [])
+        self.assertEqual(guicheck.findings(steps, output(['step 1', 'menu: Copy', 'done']), 0),
+                         ['step 1, menu: "menu: Copy" instead of "failed: no menu opens"'])
+
     def test_a_dialog_left_open_is_found(self):
         self.check(['a dialog was left open: About'], TOLD[:8] + ['left open: About', 'done'])
 

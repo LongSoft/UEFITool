@@ -66,6 +66,7 @@ private:
     };
     typedef std::map<const void*, std::vector<NumberedChange>> Marks;
 
+    const TreeModel emptyTree; // Has the titles of the columns when there is no other one
     TreeModel* tree;
     mutable std::map<const void*, Lines*> linesBelow; // By the item of the tree they are below
     Marks marks;                                      // The changes to an item of the tree

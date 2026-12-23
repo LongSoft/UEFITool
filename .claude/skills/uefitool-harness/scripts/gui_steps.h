@@ -13,7 +13,9 @@
 //   tell WHAT                   prints the tree, tab, info, dialog, docks, action NAME or clipboard
 //   compare FILE FILE           prints whether two files have the same bytes
 //   write FILE TEXT             gives a file another content
+//   lock FILE                   makes a file that nobody can read
 //   picture NAME                saves a picture of the window, or of the dialog in front
+//   dark                        gives the window the colors of a dark desktop
 //
 // A step that can't be done prints "failed: " and why.
 #ifndef GUI_STEPS_H
@@ -26,6 +28,7 @@
 static const int STEP_MS = 30;
 static const int CHECK_LIMIT_MS = 60000;
 static const char CHECKING[] = "Checking...";
+static const QRgb DARK = 0x2D2D2D; // Qt derives the other colors from it
 
 class Steps {
 public:
@@ -141,9 +144,9 @@ private:
         else if (step == "do")
             return trigger(rest);
         else if (step == "menu")
-            return openMenu(tree(), &window, "menu", rest);
+            return openMenu(tree(), "menu", rest);
         else if (step == "line-menu")
-            return openMenu(tabView(), &window, "line-menu", rest);
+            return openMenu(tabView(), "line-menu", rest);
         else if (step == "file")
             return chooseFile(rest);
         else if (step == "answer")
@@ -154,6 +157,10 @@ private:
             return tell(rest.section(' ', 0, 0), rest.section(' ', 1));
         else if (step == "compare")
             say("compare: " + comparison(rest.section(' ', 0, 0), rest.section(' ', 1)));
+        else if (step == "lock")
+            QFile::setPermissions(rest, QFile::Permissions());
+        else if (step == "dark")
+            QApplication::setPalette(QPalette(QColor(DARK), QColor(DARK)));
         else if (step == "write")
             return write(rest.section(' ', 0, 0), rest.section(' ', 1));
         else if (step == "picture")
@@ -194,14 +201,24 @@ private:
                 continue;
             tab()->raise();
             bringToView(view, index);
-            const QPointF place = placeOf(view, index);
-            QMouseEvent event(QEvent::MouseButtonDblClick, place, view->viewport()->mapToGlobal(place.toPoint()),
-                              Qt::LeftButton, Qt::LeftButton, Qt::NoModifier);
             if (isDoubleClick)
-                QApplication::sendEvent(view->viewport(), &event);
+                doubleClick(view->viewport(), placeOf(view, index));
             return QString();
         }
         return "the Builder tab has no such line";
+    }
+
+    // A view takes a double click only behind a first one at the same place
+    static void doubleClick(QWidget* widget, const QPoint & place)
+    {
+        for (const QEvent::Type type :
+             { QEvent::MouseButtonPress, QEvent::MouseButtonRelease, QEvent::MouseButtonDblClick,
+               QEvent::MouseButtonRelease }) {
+            const bool isDown = type != QEvent::MouseButtonRelease;
+            QMouseEvent event(type, QPointF(place), QPointF(widget->mapToGlobal(place)), Qt::LeftButton,
+                              isDown ? Qt::LeftButton : Qt::NoButton, Qt::NoModifier);
+            QApplication::sendEvent(widget, &event);
+        }
     }
 
     QString trigger(const QString & name)
@@ -234,7 +251,7 @@ private:
         return withoutKey(action->text()) + (action->isChecked() ? " [x]" : "");
     }
 
-    QString openMenu(QAbstractItemView* view, QWidget* receiver, const QString & name, const QString & entry)
+    QString openMenu(QAbstractItemView* view, const QString & name, const QString & entry)
     {
         if (!view || !view->currentIndex().isValid())
             return "no line is selected";
@@ -256,9 +273,9 @@ private:
             if (chosen)
                 chosen->trigger();
         });
-        const QPoint place = view->viewport()->mapToGlobal(placeOf(view, view->currentIndex()));
-        QContextMenuEvent event(QContextMenuEvent::Mouse, receiver->mapFromGlobal(place), place);
-        QApplication::sendEvent(receiver, &event);
+        const QPoint place = placeOf(view, view->currentIndex());
+        QContextMenuEvent event(QContextMenuEvent::Mouse, place, view->viewport()->mapToGlobal(place));
+        QApplication::sendEvent(view->viewport(), &event);
         wait(2 * STEP_MS);
         return problem;
     }

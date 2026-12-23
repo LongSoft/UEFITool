@@ -13,7 +13,9 @@
 
 #include "../version.h"
 #include "uefitool.h"
+#include "changedtreemodel.h"
 #include "coveragedelegate.h"
+#include "imagechanger.h"
 #include "ui_uefitool.h"
 
 #include "../common/integritychecks.h"
@@ -57,7 +59,10 @@ protected:
     void initStyleOption(QStyleOptionViewItem* option, const QModelIndex & index) const override
     {
         QStyledItemDelegate::initStyleOption(option, index);
-        for (QModelIndex current = index.sibling(index.row(), 0); current.isValid(); current = current.parent()) {
+        // The view shows the tree through a model that adds lines for new items
+        const QAbstractProxyModel* const shown = static_cast<const QAbstractProxyModel*>(index.model());
+        for (QModelIndex current = shown->mapToSource(index.sibling(index.row(), 0)); current.isValid();
+             current = current.parent()) {
             if (finds.contains(current.internalPointer())) {
                 option->font.setItalic(true);
                 return;
@@ -114,6 +119,7 @@ UEFITool::UEFITool(QWidget* parent)
     goToAddressDialog = new GoToAddressDialog(this);
     referencedItemsMenu = new QMenu(this);
     goToBaseDialog = new GoToBaseDialog(this);
+    prepareForChanges();
     findsDelegate = new BruteForceFindsDelegate(this);
     ui->structureTreeView->setItemDelegate(findsDelegate);
     ui->structureTreeView->setItemDelegateForColumn(TreeColumns::Coverage, new CoverageDelegate(this));
@@ -124,7 +130,6 @@ UEFITool::UEFITool(QWidget* parent)
     ffsParser = NULL;
     ffsFinder = NULL;
     ffsOps = NULL;
-    ffsBuilder = NULL;
     ffsReport = NULL;
 
     // Connect signals to slots
@@ -139,13 +144,6 @@ UEFITool::UEFITool(QWidget* parent)
     connect(ui->actionExtract, SIGNAL(triggered()), this, SLOT(extractAsIs()));
     connect(ui->actionExtractBody, SIGNAL(triggered()), this, SLOT(extractBody()));
     connect(ui->actionExtractUncompressed, SIGNAL(triggered()), this, SLOT(extractUncompressed()));
-    connect(ui->actionInsertInto, SIGNAL(triggered()), this, SLOT(insertInto()));
-    connect(ui->actionInsertBefore, SIGNAL(triggered()), this, SLOT(insertBefore()));
-    connect(ui->actionInsertAfter, SIGNAL(triggered()), this, SLOT(insertAfter()));
-    connect(ui->actionReplace, SIGNAL(triggered()), this, SLOT(replaceAsIs()));
-    connect(ui->actionReplaceBody, SIGNAL(triggered()), this, SLOT(replaceBody()));
-    connect(ui->actionRemove, SIGNAL(triggered()), this, SLOT(remove()));
-    connect(ui->actionRebuild, SIGNAL(triggered()), this, SLOT(rebuild()));
     connect(ui->actionMessagesCopy, SIGNAL(triggered()), this, SLOT(copyMessage()));
     connect(ui->actionMessagesCopyAll, SIGNAL(triggered()), this, SLOT(copyAllMessages()));
     connect(ui->actionMessagesClear, SIGNAL(triggered()), this, SLOT(clearMessages()));
@@ -181,8 +179,14 @@ UEFITool::UEFITool(QWidget* parent)
         connect(dock, SIGNAL(visibilityChanged(bool)), this, SLOT(onDockStateChange()));
     }
     connect(&dockTimer, SIGNAL(timeout()), this, SLOT(checkAndUpdateDocks()));
-    // The message lists and tables stay for the life of the window, so they are connected here once; init()
-    // runs for every image opened and connects only the selection model of the new tree model
+    // The model of the view, the message lists and the tables stay for the life of the window, so they are
+    // connected here once. init() runs for every image opened
+    connect(ui->structureTreeView->selectionModel(),
+            SIGNAL(currentChanged(const QModelIndex &, const QModelIndex &)), this,
+            SLOT(populateUi(const QModelIndex &)));
+    connect(ui->structureTreeView->selectionModel(),
+            SIGNAL(selectionChanged(const QItemSelection &, const QItemSelection &)), this,
+            SLOT(populateUi(const QItemSelection &)));
     connect(ui->parserMessagesListWidget, SIGNAL(itemDoubleClicked(QListWidgetItem*)), this,
             SLOT(scrollTreeView(QListWidgetItem*)));
     connect(ui->parserMessagesListWidget, SIGNAL(itemEntered(QListWidgetItem*)), this,
@@ -190,10 +194,6 @@ UEFITool::UEFITool(QWidget* parent)
     connect(ui->finderMessagesListWidget, SIGNAL(itemDoubleClicked(QListWidgetItem*)), this,
             SLOT(scrollTreeView(QListWidgetItem*)));
     connect(ui->finderMessagesListWidget, SIGNAL(itemEntered(QListWidgetItem*)), this,
-            SLOT(enableMessagesCopyActions(QListWidgetItem*)));
-    connect(ui->builderMessagesListWidget, SIGNAL(itemDoubleClicked(QListWidgetItem*)), this,
-            SLOT(scrollTreeView(QListWidgetItem*)));
-    connect(ui->builderMessagesListWidget, SIGNAL(itemEntered(QListWidgetItem*)), this,
             SLOT(enableMessagesCopyActions(QListWidgetItem*)));
     connect(ui->verificationTableWidget, SIGNAL(itemDoubleClicked(QTableWidgetItem*)), this,
             SLOT(scrollTreeView(QTableWidgetItem*)));
@@ -210,9 +210,6 @@ UEFITool::UEFITool(QWidget* parent)
 
     // Enable Drag-and-Drop actions
     setAcceptDrops(true);
-
-    // Disable Builder tab, doesn't work right now
-    enableDock(ui->builderMessagesDock, false);
 
     // Set current directory
     currentDir = ".";
@@ -231,7 +228,8 @@ UEFITool::UEFITool(QWidget* parent)
 
 UEFITool::~UEFITool()
 {
-    delete ffsBuilder;
+    changer->clear();
+    changedModel->setImage(NULL);
     delete ffsOps;
     delete ffsFinder;
     delete ffsParser;
@@ -302,10 +300,10 @@ void UEFITool::init()
     ui->menuMessageActions->setEnabled(false);
     ui->actionHashes->setEnabled(false);
 
-    // Create new model ...
+    // Create new model, which the view gets once the image is parsed ...
+    forgetChanges();
     delete model;
     model = new TreeModel();
-    ui->structureTreeView->setModel(model);
     // ... and ffsParser
     delete ffsParser;
     ffsParser = new FfsParser(model);
@@ -319,18 +317,9 @@ void UEFITool::init()
     delete ffsReport;
     ffsReport = new FfsReport(model);
 
-    // Connect signals to slots
-    connect(ui->structureTreeView->selectionModel(),
-            SIGNAL(currentChanged(const QModelIndex &, const QModelIndex &)), this,
-            SLOT(populateUi(const QModelIndex &)));
-    connect(ui->structureTreeView->selectionModel(),
-            SIGNAL(selectionChanged(const QItemSelection &, const QItemSelection &)), this,
-            SLOT(populateUi(const QItemSelection &)));
-
     // Allow enter/return pressing to scroll tree view
     ui->parserMessagesListWidget->installEventFilter(this);
     ui->finderMessagesListWidget->installEventFilter(this);
-    ui->builderMessagesListWidget->installEventFilter(this);
 
     // Detect and set UI light or dark mode
 #if QT_VERSION_MAJOR >= 6
@@ -370,7 +359,7 @@ void UEFITool::updateUiForNewColorScheme(Qt::ColorScheme scheme)
     darkMode = scheme == Qt::ColorScheme::Dark;
     QApplication::setPalette(QApplication::style()->standardPalette());
 
-    QModelIndex current = ui->structureTreeView->selectionModel()->currentIndex();
+    QModelIndex current = currentItem();
     const Qt::GlobalColor headerColor = darkMode ? Qt::darkGreen : Qt::green;
     selectedHexView.setBackground(0, model->headerSize(current), headerColor);
 }
@@ -434,10 +423,34 @@ void UEFITool::populateUi(const QItemSelection & selected)
     populateUi(selected.indexes().at(0));
 }
 
-void UEFITool::populateUi(const QModelIndex & current)
+// An inserted item isn't in the tree, so there is nothing to see or to do but to take it back
+void UEFITool::showNoItem()
+{
+    ui->infoEdit->clear();
+    enableDock(ui->infoDock, false);
+    selectedHexView.clearMetadata();
+    selectedHexView.setData(QByteArray());
+    enableDock(ui->hexViewDock, false);
+    for (QAction* action :
+         { ui->actionHashes, ui->actionHexView, ui->actionBodyHexView, ui->actionUncompressedHexView,
+           ui->actionExtract, ui->actionExtractBody, ui->actionExtractUncompressed, ui->actionCopyItemName,
+           ui->actionExpandItemRecursively, ui->actionCollapseItemRecursively })
+        action->setEnabled(false);
+    fillReferencedItems(QModelIndex());
+    ui->menuItemActions->setEnabled(true);
+    ui->menuMessageActions->setEnabled(false);
+}
+
+void UEFITool::populateUi(const QModelIndex & shown)
 {
     // Check sanity
+    if (!shown.isValid()) {
+        return;
+    }
+    updateChangeActions();
+    const QModelIndex current = changedModel->mapToSource(shown);
     if (!current.isValid()) {
+        showNoItem();
         return;
     }
 
@@ -471,21 +484,8 @@ void UEFITool::populateUi(const QModelIndex & current)
     ui->actionExpandItemRecursively->setEnabled(model->rowCount(current) > 0);
     ui->actionCollapseItemRecursively->setEnabled(model->rowCount(current) > 0);
 
-    // Disable rebuild for now
-    //ui->actionRebuild->setDisabled(type == Types::Region && subtype == Subtypes::DescriptorRegion);
-    //ui->actionReplace->setDisabled(type == Types::Region && subtype == Subtypes::DescriptorRegion);
-
-    //ui->actionRebuild->setEnabled(type == Types::Volume || type == Types::File || type == Types::Section);
     ui->actionExtractBody->setDisabled(model->hasEmptyBody(current));
     ui->actionExtractUncompressed->setDisabled(model->hasEmptyUncompressedData(current));
-    //ui->actionRemove->setEnabled(type == Types::Volume || type == Types::File || type == Types::Section);
-    //ui->actionInsertInto->setEnabled((type == Types::Volume && subtype != Subtypes::UnknownVolume) ||
-    //    (type == Types::File && subtype != EFI_FV_FILETYPE_ALL && subtype != EFI_FV_FILETYPE_RAW && subtype != EFI_FV_FILETYPE_PAD) ||
-    //    (type == Types::Section && (subtype == EFI_SECTION_COMPRESSION || subtype == EFI_SECTION_GUID_DEFINED || subtype == EFI_SECTION_DISPOSABLE)));
-    //ui->actionInsertBefore->setEnabled(type == Types::File || type == Types::Section);
-    //ui->actionInsertAfter->setEnabled(type == Types::File || type == Types::Section);
-    //ui->actionReplace->setEnabled((type == Types::Region && subtype != Subtypes::DescriptorRegion) || type == Types::Volume || type == Types::File || type == Types::Section);
-    //ui->actionReplaceBody->setEnabled(type == Types::Volume || type == Types::File || type == Types::Section);
 
     ui->menuMessageActions->setEnabled(false);
 }
@@ -597,7 +597,7 @@ void UEFITool::search()
 
 void UEFITool::hexView()
 {
-    QModelIndex index = ui->structureTreeView->selectionModel()->currentIndex();
+    QModelIndex index = currentItem();
     if (!index.isValid())
         return;
 
@@ -607,7 +607,7 @@ void UEFITool::hexView()
 
 void UEFITool::bodyHexView()
 {
-    QModelIndex index = ui->structureTreeView->selectionModel()->currentIndex();
+    QModelIndex index = currentItem();
     if (!index.isValid())
         return;
 
@@ -617,7 +617,7 @@ void UEFITool::bodyHexView()
 
 void UEFITool::uncompressedHexView()
 {
-    QModelIndex index = ui->structureTreeView->selectionModel()->currentIndex();
+    QModelIndex index = currentItem();
     if (!index.isValid())
         return;
 
@@ -627,7 +627,7 @@ void UEFITool::uncompressedHexView()
 
 void UEFITool::showHashes()
 {
-    const QModelIndex index = ui->structureTreeView->selectionModel()->currentIndex();
+    const QModelIndex index = currentItem();
     if (!index.isValid())
         return;
 
@@ -737,15 +737,16 @@ void UEFITool::selectReferencedItem()
 // Goes to an item as a click on it does. The actions work on the current item, so it has to be the selected one
 void UEFITool::showItem(const QModelIndex & index)
 {
-    ui->structureTreeView->scrollTo(index, QAbstractItemView::PositionAtCenter);
+    const QModelIndex shown = changedModel->mapFromSource(index);
+    ui->structureTreeView->scrollTo(shown, QAbstractItemView::PositionAtCenter);
     ui->structureTreeView->selectionModel()->setCurrentIndex(
-        index, QItemSelectionModel::ClearAndSelect | QItemSelectionModel::Rows);
+        shown, QItemSelectionModel::ClearAndSelect | QItemSelectionModel::Rows);
 }
 
 // Jumps to an item from anywhere but the tree, and remembers the item it leaves
 void UEFITool::selectItem(const QModelIndex & index)
 {
-    const QPersistentModelIndex left(ui->structureTreeView->selectionModel()->currentIndex());
+    const QPersistentModelIndex left(currentItem());
     showItem(index);
     if (!left.isValid() || left == index)
         return;
@@ -758,7 +759,7 @@ void UEFITool::selectItem(const QModelIndex & index)
 
 void UEFITool::goToVisitedItem(QList<QPersistentModelIndex> & from, QList<QPersistentModelIndex> & to)
 {
-    const QPersistentModelIndex left(ui->structureTreeView->selectionModel()->currentIndex());
+    const QPersistentModelIndex left(currentItem());
     QModelIndex index;
     while (!from.isEmpty() && (!index.isValid() || left == index))
         index = from.takeLast();
@@ -786,41 +787,6 @@ void UEFITool::updateVisitedItemActions()
     ui->actionGoForward->setEnabled(!itemsForward.isEmpty());
 }
 
-void UEFITool::insert(const UINT8 mode)
-{
-    U_UNUSED_PARAMETER(mode);
-}
-
-void UEFITool::insertInto()
-{
-    insert(CREATE_MODE_PREPEND);
-}
-
-void UEFITool::insertBefore()
-{
-    insert(CREATE_MODE_BEFORE);
-}
-
-void UEFITool::insertAfter()
-{
-    insert(CREATE_MODE_AFTER);
-}
-
-void UEFITool::replaceAsIs()
-{
-    replace(REPLACE_MODE_AS_IS);
-}
-
-void UEFITool::replaceBody()
-{
-    replace(REPLACE_MODE_BODY);
-}
-
-void UEFITool::replace(const UINT8 mode)
-{
-    U_UNUSED_PARAMETER(mode);
-}
-
 void UEFITool::extractAsIs()
 {
     extract(EXTRACT_MODE_AS_IS);
@@ -838,7 +804,7 @@ void UEFITool::extractUncompressed()
 
 void UEFITool::extract(const UINT8 mode)
 {
-    QModelIndex index = ui->structureTreeView->selectionModel()->currentIndex();
+    QModelIndex index = currentItem();
     if (!index.isValid())
         return;
 
@@ -960,10 +926,6 @@ void UEFITool::extract(const UINT8 mode)
 
     extractDir = QFileInfo(path).absolutePath();
 }
-
-void UEFITool::rebuild() { }
-
-void UEFITool::remove() { }
 
 void UEFITool::about()
 {
@@ -1233,6 +1195,7 @@ void UEFITool::parseImage(const QByteArray & buffer, const QString & path)
     progressTimer.start();
     USTATUS result = ffsParser->parse(buffer);
     parsing = false;
+    changedModel->setImage(model);
     ui->statusBar->clearMessage();
     showParserMessages();
     showBruteForceFinds();
@@ -1247,6 +1210,9 @@ void UEFITool::parseImage(const QByteArray & buffer, const QString & path)
     else {
         ui->statusBar->showMessage(tr("Opened: %1").arg(fileInfo.fileName()));
     }
+    // The items a brute-force search adds aren't in the image a second time, so they can't be changed
+    if (!ffsParser->getBruteForce())
+        changer->setImage(buffer, model, ffsParser->getMessages());
     ffsParser->outputInfo();
     enableDock(ui->structureTreeDock, true);
 
@@ -1352,8 +1318,6 @@ void UEFITool::clearMessages()
         list->clear();
     if (contextEventWidget == ui->finderMessagesListWidget && ffsFinder) // Search tab
         ffsFinder->clearMessages();
-    else if (contextEventWidget == ui->builderMessagesListWidget && ffsBuilder) // Builder tab
-        ffsBuilder->clearMessages();
 
     ui->menuMessageActions->setEnabled(false);
     ui->actionMessagesCopy->setEnabled(false);
@@ -1538,28 +1502,10 @@ void UEFITool::showBruteForceFinds()
         }
         findsDelegate->finds.insert(index.internalPointer());
         for (QModelIndex ancestor = parent; ancestor.isValid(); ancestor = ancestor.parent())
-            ui->structureTreeView->expand(ancestor);
+            ui->structureTreeView->expand(changedModel->mapFromSource(ancestor));
     }
 
     resizeTableColumns(ui->bruteForceTableWidget);
-}
-
-void UEFITool::showBuilderMessages()
-{
-    ui->builderMessagesListWidget->clear();
-    if (!ffsBuilder)
-        return;
-
-    const std::vector<Message> messages = ffsBuilder->getMessages();
-
-    for (const auto & msg : messages) {
-        addMessage(ui->builderMessagesListWidget, messageNumberToUString(msg.number) + QString(": ") + msg.text,
-                   msg.index);
-    }
-
-    enableDock(ui->builderMessagesDock, true);
-    ui->builderMessagesDock->raise();
-    ui->builderMessagesListWidget->scrollToBottom();
 }
 
 void UEFITool::scrollTreeView(QListWidgetItem* item)
@@ -1602,8 +1548,7 @@ void UEFITool::contextMenuEvent(QContextMenuEvent* event)
         return;
 
     QPoint gp = event->globalPos();
-    for (QListWidget* list :
-         { ui->parserMessagesListWidget, ui->finderMessagesListWidget, ui->builderMessagesListWidget }) {
+    for (QListWidget* list : { ui->parserMessagesListWidget, ui->finderMessagesListWidget }) {
         // The checks involving underMouse do not work well enough on macOS, and result in right-click sometimes
         // not showing any context menu at all. Most likely it is a bug in Qt, which does not affect other systems.
         // For this reason we reimplement this manually. The docks of a tab group lie on top of each other, so
@@ -1651,12 +1596,14 @@ void UEFITool::contextMenuEvent(QContextMenuEvent* event)
         }
     }
 
-    QModelIndex index = ui->structureTreeView->indexAt(ui->structureTreeView->viewport()->mapFrom(this, pt));
-    if (!index.isValid()) {
+    const QModelIndex shown = ui->structureTreeView->indexAt(ui->structureTreeView->viewport()->mapFrom(this, pt));
+    if (!shown.isValid()) {
         return;
     }
 
-    if (model->type(index) != Types::FreeSpace) {
+    // There is nothing to do with free space, but an inserted item can be taken back
+    const QModelIndex index = changedModel->mapToSource(shown);
+    if (!index.isValid() || model->type(index) != Types::FreeSpace) {
         QAction itemSeparator(nullptr);
         itemSeparator.setSeparator(true);
         QAction treeSeparator(nullptr);
@@ -1957,7 +1904,7 @@ void UEFITool::clearRecentlyOpenedFilesList()
 
 void UEFITool::copyItemName()
 {
-    QModelIndex index = ui->structureTreeView->selectionModel()->currentIndex();
+    QModelIndex index = currentItem();
     if (!index.isValid())
         return;
 
@@ -1967,7 +1914,7 @@ void UEFITool::copyItemName()
 
 void UEFITool::expandItemRecursively()
 {
-    QModelIndex index = ui->structureTreeView->selectionModel()->currentIndex();
+    QModelIndex index = currentItem();
     if (!index.isValid())
         return;
 
@@ -1977,12 +1924,12 @@ void UEFITool::expandItemRecursively()
 
 void UEFITool::collapseItemRecursively()
 {
-    QModelIndex index = ui->structureTreeView->selectionModel()->currentIndex();
+    QModelIndex index = currentItem();
     if (!index.isValid())
         return;
 
     // Collapse the whole section
-    ui->structureTreeView->collapse(index);
+    ui->structureTreeView->collapse(changedModel->mapFromSource(index));
     recursivelyUpdateItemExpandedState(index, false);
 }
 
@@ -1991,7 +1938,7 @@ void UEFITool::recursivelyUpdateItemExpandedState(QModelIndex index, bool state)
     if (!index.isValid())
         return;
 
-    ui->structureTreeView->setExpanded(index, state);
+    ui->structureTreeView->setExpanded(changedModel->mapFromSource(index), state);
 
     for (int i = 0; i < model->rowCount(index); i++) {
         UModelIndex current = model->index(i, 0, index);
