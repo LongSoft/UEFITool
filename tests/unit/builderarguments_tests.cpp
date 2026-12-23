@@ -104,7 +104,7 @@ TEST_CASE("All risks can be allowed, one by one")
     CHECK(arguments.allowed == all);
 }
 
-TEST_CASE("Help and the version need nothing else, and are given at the end of a line too")
+TEST_CASE("Help needs nothing else, and is given at the end of a line too, but the version stands alone")
 {
     CHECK(readAll({ "-h" }).asksForHelp);
     CHECK(readAll({ "--help" }).asksForHelp);
@@ -112,6 +112,15 @@ TEST_CASE("Help and the version need nothing else, and are given at the end of a
     CHECK(readAll({ "-v" }).asksForVersion);
     CHECK(readAll({ "--version" }).asksForVersion);
     CHECK_FALSE(readAll({ "--plan", "--", "--help", "--version" }).asksForHelp);
+    // Elsewhere "-v" asks a tool to say more, and a script would take the version for an image that was made
+    const char* const versions[] = { "-v", "--version" };
+    for (size_t i = 0; i < 2; i++) {
+        Arguments arguments;
+        std::string problem;
+        CHECK_FALSE(
+            readArguments({ "image.bin", "remove", GUID_A, "-o", "new.bin", versions[i] }, arguments, problem));
+        CHECK(problem == std::string(versions[i]) + " shows the version, and has to stand alone");
+    }
 }
 
 TEST_CASE("A single change is a line of a list")

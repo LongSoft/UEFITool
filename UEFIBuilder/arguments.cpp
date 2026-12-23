@@ -38,6 +38,11 @@ static bool allow(const std::string & name, std::vector<UINT8> & allowed, std::s
     return false;
 }
 
+static bool isVersion(const std::string & word)
+{
+    return word == "-v" || word == "--version";
+}
+
 // Takes the options, and leaves the other words
 static bool readOptions(const std::vector<std::string> & words, Arguments & arguments,
                         std::vector<std::string> & others, std::string & problem)
@@ -58,6 +63,10 @@ static bool readOptions(const std::vector<std::string> & words, Arguments & argu
             arguments.isPlan |= word == "--plan";
             arguments.showsLog |= word == "--log";
             continue;
+        }
+        if (isVersion(word)) {
+            problem = word + " shows the version, and has to stand alone";
+            return false;
         }
         if (word != "-o" && word != "--output" && word != "--allow") {
             problem = "There is no option " + word;
@@ -84,13 +93,13 @@ static bool readOptions(const std::vector<std::string> & words, Arguments & argu
     return true;
 }
 
-// Whether help or the version is asked for, whatever else there is
+// Whether help is asked for, whatever else there is, or the version. That one has to stand alone, as "-v" asks
+// other tools to say more, and a script would take the exit code for that of a new image
 static bool isQuestion(const std::vector<std::string> & words, Arguments & arguments)
 {
-    for (size_t i = 0; i < words.size() && words[i] != END_OF_OPTIONS; i++) {
+    for (size_t i = 0; i < words.size() && words[i] != END_OF_OPTIONS; i++)
         arguments.asksForHelp |= words[i] == "-h" || words[i] == "--help";
-        arguments.asksForVersion |= words[i] == "-v" || words[i] == "--version";
-    }
+    arguments.asksForVersion = words.size() == 1 && isVersion(words[0]);
     return arguments.asksForHelp || arguments.asksForVersion;
 }
 
