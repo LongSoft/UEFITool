@@ -12,6 +12,7 @@
  Tests of the files the console tool for changes reads and writes.
  */
 
+#include <cstdio>
 #include <string>
 #include <vector>
 
@@ -263,6 +264,21 @@ TEST_CASE("A name that the system takes as it is works")
     CHECK(contentOf(beside) == "abc");
     CHECK(isSameFile(beside, folder.path + "/a.bin"));
     CHECK(writeFile(besideFile(list, std::string(FOLDER) + "/b.bin"), toBytes("def")));
+}
+
+TEST_CASE("A file that can't be written leaves nothing behind")
+{
+    TestFolder folder(FOLDER);
+    const std::string name = folder.file("a.bin", "old");
+    std::vector<FILE*> streams;
+    for (FILE* stream = fopen("NUL", "rb"); stream; stream = fopen("NUL", "rb"))
+        streams.push_back(stream);
+    const bool isWritten = writeFile(name, toBytes("new"));
+    for (size_t i = 0; i < streams.size(); i++)
+        fclose(streams[i]);
+    CHECK_FALSE(isWritten);
+    CHECK_FALSE(isThere(name + ".tmp"));
+    CHECK(contentOf(name) == "old");
 }
 
 #endif

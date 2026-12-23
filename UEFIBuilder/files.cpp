@@ -103,9 +103,13 @@ static FILE* openToRead(const std::string & name)
 // Fails if anything has the name already
 static FILE* createNew(const std::string & name)
 {
-    return fileOf(
-        CreateFileW(toSystem(name).c_str(), GENERIC_WRITE, 0, NULL, CREATE_NEW, FILE_ATTRIBUTE_NORMAL, NULL),
-        "wb");
+    const HANDLE handle =
+        CreateFileW(toSystem(name).c_str(), GENERIC_WRITE, 0, NULL, CREATE_NEW, FILE_ATTRIBUTE_NORMAL, NULL);
+    FILE* const file = fileOf(handle, "wb");
+    // It is there then, but nothing can be written to it
+    if (!file && handle != INVALID_HANDLE_VALUE)
+        removeFile(name);
+    return file;
 }
 
 bool isProtected(const std::string & name)
@@ -167,8 +171,11 @@ static FILE* createNew(const std::string & name)
     if (number == -1)
         return NULL;
     FILE* const file = fdopen(number, "wb");
-    if (!file)
+    // It is there then, but nothing can be written to it
+    if (!file) {
         close(number);
+        removeFile(name);
+    }
     return file;
 }
 
