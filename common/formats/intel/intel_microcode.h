@@ -99,6 +99,9 @@ typedef struct INTEL_MICROCODE_EXTENDED_HEADER_ENTRY_ {
 // the data, or 0 if there is none at the offset
 UINT32 readIntelMicrocodeHeader(const ByteReader & reader, const UINT64 offset, INTEL_MICROCODE_HEADER & header);
 
+// Whether some bytes are one update of the size that its header states, with nothing behind it
+bool isIntelMicrocodeUpdate(const UByteArray & bytes);
+
 // The size of the update at the offset, or 0 if there is none
 UINT32 intelMicrocodeSize(RawAreaSearch & search, const UINT32 offset);
 // In an NVRAM volume, where one that doesn't fit is none

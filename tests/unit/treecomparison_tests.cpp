@@ -12,15 +12,18 @@
  Tests of the comparison of an image with the one that changes made of it.
  */
 
+#include <cstddef>
 #include <string>
 #include <vector>
 
 #include "../../common/bytereader.h"
 #include "../../common/ffsbuilder.h"
+#include "../../common/formats/intel/intel_microcode.h"
 #include "../../common/formats/uefi/uefi_file.h"
 #include "../../common/formats/uefi/uefi_section.h"
 #include "../../common/treecomparison.h"
 #include "../../common/types.h"
+#include "../../common/utility.h"
 #include "image_helpers.h"
 #include "parsed_image.h"
 #include "unit_tests.h"
@@ -254,6 +257,77 @@ TEST_CASE("Only the bytes count where a raw area got other data, not the items t
     std::string wrong = changed(before, changes);
     wrong[first.size() + 0x10] = 'V';
     CHECK(differencesIn(before, Parsed(wrong), changes) == "Padding has another body, at 200h\n");
+}
+
+TEST_CASE("Microcode updates move in the room next to them, and that comes and goes")
+{
+    const std::string first = microcodeFor(0x906EA, 0x400);
+    const std::string second = microcodeFor(0x906EB, 0x400);
+    const std::string larger = microcodeFor(0x906EA, 0x800);
+    const Parsed before(microcodeImage({ first, second }, 0x400, false, { 0, 0x400 }));
+    const ItemChanges changes = replacing(before.model.findByBase(MICROCODE_FILE_BODY), larger, false);
+    // Without room any more, and with some of it between the updates
+    const Parsed full(microcodeImage({ larger, second }, 0, false, { 0, 0x800 }));
+    CHECK(differencesIn(before, full, changes) == "");
+    const Parsed roomy(microcodeImage({ larger, second }, 0x400, false, { 0, 0x800 }));
+    const ItemChanges smaller = replacing(roomy.model.findByBase(MICROCODE_FILE_BODY), first, false);
+    const Parsed withGap(
+        microcodeImage({ first, std::string(0x400, '\xFF'), second }, 0x400, false, { 0, 0x800 }));
+    CHECK(differencesIn(roomy, withGap, smaller) == "");
+
+    TreeComparison comparison(before.model, full.model, changes);
+    REQUIRE(comparison.find().empty());
+    CHECK(comparison.replaced(0) == full.model.findByBase(MICROCODE_FILE_BODY));
+    CHECK(comparison.itemBefore(full.model.findByBase(MICROCODE_FILE_BODY + 0x800))
+          == before.model.findByBase(MICROCODE_FILE_BODY + 0x400));
+
+    // Room is the only thing that can go
+    const Parsed otherUpdate(microcodeImage({ larger, first }, 0, false, { 0, 0x800 }));
+    CHECK(differencesIn(before, otherUpdate, changes) == "Intel microcode has another body, at 1800h\n");
+    const Parsed otherData(microcodeImage({ first, second }, 0x400, false, { 0, 0x400 }));
+    CHECK(differencesIn(before, otherData, changes) == "Intel microcode has another body, at 1000h\n");
+}
+
+TEST_CASE("Each entry of a FIT has to lead to the update that it led to")
+{
+    const std::string first = microcodeFor(0x906EA, 0x400);
+    const std::string larger = microcodeFor(0x906EA, 0x800);
+    // The second and the third one are for the same CPU and have the same size
+    const std::string second = microcodeFor(0x906EB, 0x400);
+    std::string third = second;
+    const size_t checksum = offsetof(INTEL_MICROCODE_HEADER, Checksum);
+    const UINT32 sum = littleEndianValue<UINT32>(reinterpret_cast<const uint8_t*>(&second[checksum]));
+    put(third, offsetof(INTEL_MICROCODE_HEADER, UpdateRevision), 2, 4);
+    put(third, checksum, sum - 1, 4);
+    const Parsed before(microcodeImage({ first, second, third }, 0x800, false, { 0, 0x400, 0x800, 0x1000 }));
+    const ItemChanges changes = replacing(before.model.findByBase(MICROCODE_FILE_BODY), larger, false);
+    const std::string wrong = "FIT entry leads to something else than its old update\n";
+    const std::string filled = "FIT entry leads to an update now, and didn't before\n";
+    const struct {
+        std::vector<UINT32> entries;
+        std::string differences;
+    } cases[] = {
+        { { 0, 0x800, 0xC00, 0x1000 }, "" },
+        { { 0, 0xC00, 0x800, 0x1000 }, wrong + wrong },
+        { { 0, 0x400, 0xC00, 0x1000 }, wrong },     // The old address, in the larger update now
+        { { 0, 0x800, 0x1000, 0x1000 }, wrong },    // To room
+        { { 0x800, 0x800, 0xC00, 0x1000 }, wrong }, // The replaced one counts as well
+        { { 0, 0x800, 0xC00, 0xC00 }, "FIT entry has another header\n" + filled },
+    };
+    for (size_t i = 0; i < sizeof(cases) / sizeof(cases[0]); i++) {
+        CAPTURE(i);
+        const Parsed after(microcodeImage({ larger, second, third }, 0x400, false, cases[i].entries));
+        CHECK(differencesIn(before, after, changes) == cases[i].differences);
+    }
+
+    // Nothing is known of the updates in a file that was replaced as a whole, or of one that became other data
+    const Parsed after(microcodeImage({ larger, second, third }, 0x400, false, { 0, 0x400, 0x800, 0x1000 }));
+    const std::string file = textOf(after.model.full(after.file('U')));
+    CHECK(differencesIn(before, after, replacing(before.file('U'), file, false)) == "");
+    const std::string empty(0x400, '\xFF');
+    const Parsed without(microcodeImage({ first, empty, third }, 0x800, false, { 0, 0x400, 0x800, 0x1000 }));
+    const UModelIndex update = before.model.findByBase(MICROCODE_FILE_BODY + 0x400);
+    CHECK(differencesIn(before, without, replacing(update, empty, false)) == "");
 }
 
 TEST_CASE("The rest of split data changes with the item it belongs to")

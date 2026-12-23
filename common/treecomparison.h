@@ -33,7 +33,8 @@ struct TreeDifference {
 };
 
 // Every item that the changes don't touch has to be there after a build, in the same order and with the same
-// bytes. Free space and empty pad files are the builder's to arrange, and code can be linked for a new place
+// bytes. Free space, empty pad files and the room next to microcode updates are the builder's to arrange, and code
+// can be linked for a new place. The entries of a FIT have to lead to the updates that they led to
 class TreeComparison {
 public:
     TreeComparison(const TreeModel & before, const TreeModel & after, const ItemChanges & itemChanges);
@@ -100,6 +101,8 @@ private:
     void compareItems(const UModelIndex & oldItem, const UModelIndex & newItem);
     void compareChildren(const UModelIndex & oldParent, const UModelIndex & newParent);
     void comparePlaces(const UModelIndex & index);
+    bool isOtherData(const UModelIndex & update) const;
+    void compareFitEntries(const UModelIndex & newItem);
 };
 
 #endif // TREECOMPARISON_H

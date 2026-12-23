@@ -16,6 +16,7 @@
 #include <vector>
 
 #include "../../common/buildoutcome.h"
+#include "../../common/buildsession.h"
 #include "../../common/ffsbuilder.h"
 #include "../../common/formats/intel/intel_microcode.h"
 #include "../../common/formats/microsoft/microsoft_slic.h"
@@ -301,6 +302,92 @@ TEST_CASE("A microcode update for another CPU than the old one is noted")
     CHECK(outcome.notes[0].index == item);
     CHECK(str(outcome.notes[0].text) == "The microcode update for CPU 906A3 is one for CPU 906EA now");
     CHECK(outcomeOf(before, replacing(item, newer, false)).notes.empty());
+}
+
+// What comes of an image with one of its updates replaced
+static BuildOutcome outcomeOfUpdate(const Parsed & before, const UINT32 place, const std::string & bytes,
+                                    const UINT8 kind = ChangeKinds::Replace)
+{
+    const UModelIndex update = before.model.findByBase(MICROCODE_FILE_BODY + place);
+    REQUIRE(before.model.type(update) == Types::IntelMicrocode);
+    const ImageChange change = { kind, update, toBytes(bytes), UString() };
+    return tryChanges(before.image(), std::vector<ImageChange>(1, change));
+}
+
+TEST_CASE("A larger microcode update that moves others only asks about the FIT that follows them")
+{
+    const std::string first = microcodeFor(0x906EA, 0x400);
+    const std::string second = microcodeFor(0x906EB, 0x400);
+    const std::string larger = microcodeFor(0x906EA, 0x800);
+    const Parsed before(microcodeImage({ first, second }, 0x800, false, { 0, 0x400 }));
+    const BuildOutcome moved = outcomeOfUpdate(before, 0, larger);
+    CHECK(summary(moved) == "recovery 2 ");
+    CHECK(holds(moved.questions[0].items[0].text, "Volume with the reset vector")); // It holds the updates
+    CHECK(holds(moved.questions[0].items[1].text, "FIT on the recovery path changed"));
+    CHECK(moved.canBeSaved());
+    CHECK(textOf(moved.image) == microcodeImage({ larger, second }, 0x400, false, { 0, 0x800 }));
+    REQUIRE(moved.notes.size() == 1);
+    CHECK(str(moved.notes[0].text) == "1 microcode update moved from 418h to 818h");
+
+    // The last one moves nothing
+    const BuildOutcome last = outcomeOfUpdate(before, 0x400, microcodeFor(0x906EB, 0x800));
+    CHECK(summary(last) == "recovery 1 ");
+    CHECK(last.notes.empty());
+
+    // The file grows into the pad file behind it
+    const BuildOutcome grown = outcomeOfUpdate(before, 0, microcodeFor(0x906EA, 0x1000));
+    CHECK(summary(grown) == "recovery 2 ");
+    REQUIRE(grown.notes.size() == 2);
+    CHECK(str(grown.notes[0].text) == "1 microcode update moved from 418h to 1018h");
+    CHECK(str(grown.notes[1].text) == "1 file with microcode grew from 1000h to 1400h");
+}
+
+TEST_CASE("A gap in front of an update that no FIT leads to is noted")
+{
+    const std::string first = microcodeFor(0x906EA, 0x800);
+    const std::string smaller = microcodeFor(0x906EA, 0x400);
+    const std::string second = microcodeFor(0x906EB, 0x400);
+    const Parsed unnamed(microcodeImage({ first, second }, 0x800, false, { 0 }));
+    const BuildOutcome noted = outcomeOfUpdate(unnamed, 0, smaller);
+    CHECK(summary(noted) == "recovery 1 ");
+    REQUIRE(noted.notes.size() == 1);
+    CHECK(noted.notes[0].index == unnamed.model.findByBase(MICROCODE_FILE_BODY + 0x800));
+    CHECK(str(noted.notes[0].text)
+          == "There is a gap in front of the update for CPU 906EB now, and no FIT leads "
+             "to it. Firmware that goes from one update to the next may not find it");
+    CHECK(outcomeOfUpdate(unnamed, 0, first).notes.empty());
+
+    const Parsed named(microcodeImage({ first, second }, 0x800, false, { 0, 0x800 }));
+    CHECK(outcomeOfUpdate(named, 0, smaller).notes.empty());
+    // Nothing follows the last one
+    CHECK(outcomeOfUpdate(unnamed, 0x800, microcodeFor(0x906EB, 0x800)).notes.empty());
+}
+
+TEST_CASE("New data of another size has to be one microcode update")
+{
+    const std::string first = microcodeFor(0x906EA, 0x400);
+    const std::string second = microcodeFor(0x906EB, 0x400);
+    const Parsed before(microcodeImage({ first, second }, 0x800, false, { 0, 0x400 }));
+    std::string wrongSize = first;
+    put(wrongSize, offsetof(INTEL_MICROCODE_HEADER, TotalSize), 0x800, 4);
+    const std::string cases[] = { first + second, first + std::string(0x10, '\xFF'), first.substr(0, 0x200), "",
+                                  wrongSize + "0123" };
+    for (size_t i = 0; i < sizeof(cases) / sizeof(cases[0]); i++) {
+        CAPTURE(i);
+        const BuildOutcome outcome = outcomeOfUpdate(before, 0, cases[i]);
+        REQUIRE(outcome.refusals.size() == 1);
+        const BuildRefusal & refusal = outcome.refusals[0];
+        CHECK(refusal.kind == RefusalKinds::Build);
+        CHECK(refusal.error == ReplaceErrors::OtherSize);
+        CHECK(refusal.tried.index == before.model.findByBase(MICROCODE_FILE_BODY));
+        CHECK(str(refusal.tried.text)
+              == "The new data isn't a single microcode update of the size its header states");
+        CHECK(holds(refusal.waysOut, "or data of the same size, which is 400h bytes"));
+    }
+    // The header that stays states the old size
+    const BuildOutcome body = outcomeOfUpdate(before, 0, std::string(0x500, 'x'), ChangeKinds::ReplaceBody);
+    REQUIRE(body.refusals.size() == 1);
+    CHECK(holds(body.refusals[0].tried.text, "isn't a single microcode update"));
 }
 
 TEST_CASE("A new message is refused, unless a question names the hash it is about")
@@ -637,17 +724,47 @@ TEST_CASE("An item that something points at names what does, and the one an over
     CHECK(refusalOf(before.model, removal, lost, noLog).inTheWay.index == before.file('A'));
 }
 
-TEST_CASE("A microcode update of another size is refused with a word on why")
+TEST_CASE("A microcode update of another size is refused where the others can't move")
 {
     TreeModel model;
     addReferencedItems(model, 0x20, Types::IntelMicrocode);
     const UModelIndex update = model.index(2, 0, model.index(0, 0));
     REQUIRE(model.type(update) == Types::IntelMicrocode);
-    const UINT8 errors[] = { ReplaceErrors::OtherSize, ReplaceErrors::HasToStay };
-    for (size_t i = 0; i < 2; i++) {
-        const ReplaceResult result = { errors[i], update, 0, UModelIndex() };
-        CHECK(holds(refusalOf(model, ItemChanges(), result, noLog).waysOut, "Microcode updates can't move yet"));
-    }
+    const ReplaceResult result = { ReplaceErrors::OtherSize, update, 0, UModelIndex() };
+    CHECK(str(refusalOf(model, ItemChanges(), result, noLog).waysOut)
+          == "The updates in image can't move, so use one of the same size");
+}
+
+TEST_CASE("A microcode update without room is refused with what is in the way")
+{
+    const std::string first = microcodeFor(0x906EA, 0x400);
+    const std::string second = microcodeFor(0x906EB, 0x400);
+    const std::string larger = microcodeFor(0x906EA, 0x800);
+
+    // The file can't grow far enough
+    const Parsed before(microcodeImage({ first, second }, 0x400, false, { 0, 0x400 }));
+    const BuildOutcome tooLarge = outcomeOfUpdate(before, 0, microcodeFor(0x906EA, 0x1400));
+    REQUIRE(tooLarge.refusals.size() == 1);
+    CHECK(tooLarge.refusals[0].error == ReplaceErrors::NoRoom);
+    CHECK(holds(tooLarge.refusals[0].tried.text, "lacks 400h bytes"));
+    CHECK(tooLarge.refusals[0].inTheWay.index == before.file('F'));
+    CHECK(str(tooLarge.refusals[0].waysOut) == "Use a smaller update");
+
+    const Parsed withSlot(microcodeImage({ first, second }, 0x800, false, { 0, 0x400, 0x800 }));
+    const BuildOutcome overSlot = outcomeOfUpdate(withSlot, 0, larger);
+    REQUIRE(overSlot.refusals.size() == 1);
+    CHECK(holds(overSlot.refusals[0].tried.text, "lacks 400h bytes"));
+    CHECK(overSlot.refusals[0].inTheWay.index == fitEntry(withSlot.model, 3));
+    CHECK(str(overSlot.refusals[0].inTheWay.text) == "An entry of the FIT leads to the empty place there");
+    CHECK(str(overSlot.refusals[0].waysOut) == "Use a smaller update");
+
+    const Parsed unnamed(microcodeImage({ first, second }, 0x800, false, { 0 }));
+    const BuildOutcome stays = outcomeOfUpdate(unnamed, 0, larger);
+    REQUIRE(stays.refusals.size() == 1);
+    CHECK(stays.refusals[0].error == ReplaceErrors::HasToStay);
+    CHECK(str(stays.refusals[0].tried.text) == "The update for CPU 906EB would move");
+    CHECK(str(stays.refusals[0].inTheWay.text) == "Nothing in the image says how firmware finds it");
+    CHECK(str(stays.refusals[0].waysOut) == "Use an update that is 400h bytes smaller");
 }
 
 TEST_SUITE_END();

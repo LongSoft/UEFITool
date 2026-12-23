@@ -64,6 +64,12 @@ UINT32 readIntelMicrocodeHeader(const ByteReader & reader, const UINT64 offset, 
     return header.TotalSize;
 }
 
+bool isIntelMicrocodeUpdate(const UByteArray & bytes)
+{
+    INTEL_MICROCODE_HEADER header = { };
+    return !bytes.isEmpty() && readIntelMicrocodeHeader(ByteReader(bytes), 0, header) == (UINT32)bytes.size();
+}
+
 static bool readUpdate(const UByteArray & data, IntelMicrocode & update)
 {
     const ByteReader reader(data);

@@ -185,9 +185,35 @@ static void collectResetVolumes(const TreeModel & model, const UModelIndex & ind
         collectResetVolumes(model, model.index(i, 0, index), volumes);
 }
 
+// Updates only make room for another one, as firmware goes from one to the next by the sizes that they state
+static void refuseOtherData(const TreeModel & model, const ItemChanges & changes,
+                            std::vector<BuildRefusal> & refusals)
+{
+    for (size_t i = 0; i < changes.replacements.size(); i++) {
+        const ItemReplacement & change = changes.replacements[i];
+        UByteArray bytes = change.bytes;
+        if (change.isBody)
+            bytes = model.header(change.index) + bytes + model.tail(change.index);
+        const UINT32 size = model.fullSize(change.index);
+        if (model.type(change.index) != Types::IntelMicrocode
+            || (UINT32)bytes.size() == size
+            || isIntelMicrocodeUpdate(bytes))
+            continue;
+        BuildRefusal refusal = refusalOfKind(
+            RefusalKinds::Build,
+            lineOf(change.index,
+                   UString("The new data isn't a single microcode update of the size its header states")),
+            lineOf(change.index, UString("Only a whole update can take the place of one of another size")),
+            usprintf("Use one update with its header, or data of the same size, which is %Xh bytes", size));
+        refusal.error = ReplaceErrors::OtherSize;
+        refusals.push_back(refusal);
+    }
+}
+
 std::vector<BuildRefusal> refusalsBefore(const TreeModel & model, const ItemChanges & changes)
 {
     std::vector<BuildRefusal> refusals;
+    refuseOtherData(model, changes, refusals);
     const std::vector<UModelIndex> items = changedItems(changes);
     for (size_t i = 0; i < items.size(); i++) {
         UModelIndex block = items[i];
@@ -257,11 +283,32 @@ static bool holdsKeptItem(const TreeModel & model, const ItemChanges & changes, 
     return false;
 }
 
+// Whether an item holds a microcode update that gets larger
+static bool holdsLargerMicrocode(const TreeModel & model, const ItemChanges & changes, const UModelIndex & index)
+{
+    for (size_t i = 0; i < changes.replacements.size(); i++) {
+        const ItemReplacement & change = changes.replacements[i];
+        if (model.type(change.index) == Types::IntelMicrocode
+            && !change.isBody
+            && (UINT32)change.bytes.size() > model.fullSize(change.index)
+            && isIn(model, change.index, index))
+            return true;
+    }
+    return false;
+}
+
 static void explainNoRoom(const TreeModel & model, const ItemChanges & changes, const ReplaceResult & result,
                           const std::vector<BuildLogEntry> & log, BuildRefusal & refusal)
 {
     refusal.tried.text = nameOf(model, result.index) + usprintf(" lacks %Xh bytes", result.missing);
     refusal.waysOut = UString("Remove a file from it, or use a smaller one");
+    const bool isForMicrocode = holdsLargerMicrocode(model, changes, result.index);
+    if (isForMicrocode)
+        refusal.waysOut = UString("Use a smaller update");
+    if (model.type(result.blockedBy) == Types::IntelFitEntry) {
+        refusal.inTheWay = lineOf(result.blockedBy, UString("An entry of the FIT leads to the empty place there"));
+        return;
+    }
     if (!result.blockedBy.isValid()) {
         refusal.inTheWay = lineOf(result.index, UString("It can't grow, as the image keeps its size"));
         return;
@@ -271,6 +318,27 @@ static void explainNoRoom(const TreeModel & model, const ItemChanges & changes, 
         lineOf(result.blockedBy, sentenceOn(nameOf(model, result.blockedBy), stays, "Stays", "stays"));
     if (holdsKeptItem(model, changes, result.blockedBy))
         refusal.waysOut = UString("Let go of the item that is kept in place, remove a file, or use a smaller one");
+    if (isForMicrocode && holdsKeptItem(model, changes, result.blockedBy))
+        refusal.waysOut = UString("Let go of the item that is kept in place, or use a smaller update");
+}
+
+// An update in the way of a larger one can only move when the entries of a FIT that lead to it can follow
+static void explainMicrocodeStays(const TreeModel & model, const ItemChanges & changes,
+                                  const ReplaceResult & result, BuildRefusal & refusal)
+{
+    UINT32 cpuId = 0;
+    (void)microcodeCpuIdOf(model, result.index, cpuId);
+    refusal.tried.text = usprintf("The update for CPU %X would move", cpuId);
+    refusal.waysOut = usprintf("Use an update that is %Xh bytes smaller", result.missing);
+    if (holdsKeptItem(model, changes, result.index)) {
+        refusal.inTheWay = lineOf(result.index, UString("It is to be kept in place"));
+        refusal.waysOut = UString("Let go of the update that is kept in place, or use one")
+            + usprintf(" that is %Xh bytes smaller", result.missing);
+    }
+    else if (result.blockedBy.isValid())
+        refusal.inTheWay = lineOf(result.blockedBy, nameOf(model, result.blockedBy) + UString(" points at it"));
+    else
+        refusal.inTheWay = lineOf(result.index, UString("Nothing in the image says how firmware finds it"));
 }
 
 static void explainHasToStay(const TreeModel & model, const ItemChanges & changes, const ReplaceResult & result,
@@ -295,6 +363,11 @@ static void explainOtherSize(const TreeModel & model, const ReplaceResult & resu
     if (isPhoenixFile(&model, result.index))
         refusal.waysOut = usprintf("Use new data of the size of the old, so that the file keeps its %Xh bytes",
                                    model.fullSize(result.index));
+    const UINT8 type = model.type(result.index);
+    if (type == Types::IntelMicrocode || type == Types::AmdMicrocode)
+        refusal.waysOut = UString("The updates in ")
+            + nameOf(model, around)
+            + UString(" can't move, so use one of the same size");
 }
 
 BuildRefusal refusalOf(const TreeModel & model, const ItemChanges & changes, const ReplaceResult & result,
@@ -330,7 +403,12 @@ BuildRefusal refusalOf(const TreeModel & model, const ItemChanges & changes, con
             refusal.tried.text = UString("Nothing can be inserted or removed at ") + name;
             refusal.waysOut = UString("Insert and remove whole files in volumes, and whole sections in files");
             break;
-        case ReplaceErrors::HasToStay: explainHasToStay(model, changes, result, log, refusal); break;
+        case ReplaceErrors::HasToStay:
+            if (model.type(result.index) == Types::IntelMicrocode && result.missing > 0)
+                explainMicrocodeStays(model, changes, result, refusal);
+            else
+                explainHasToStay(model, changes, result, log, refusal);
+            break;
         case ReplaceErrors::LinkedTwoWays:
             refusal.tried.text = UString("New code next to ") + name + UString(" can't be linked for its place");
             refusal.inTheWay.text = nameOf(model, result.blockedBy)
@@ -340,10 +418,6 @@ BuildRefusal refusalOf(const TreeModel & model, const ItemChanges & changes, con
             break;
         default: refusal.tried.text = name + UString(" can't be built from the items in it");
     }
-    const UINT8 type = model.type(result.index);
-    const bool isMicrocode = type == Types::IntelMicrocode || type == Types::AmdMicrocode;
-    if (isMicrocode && (result.error == ReplaceErrors::OtherSize || result.error == ReplaceErrors::HasToStay))
-        refusal.waysOut = UString("Microcode updates can't move yet, so use one of the same size");
     return refusal;
 }
 
@@ -359,6 +433,7 @@ public:
           changes(itemChanges),
           log(buildLog),
           comparison(imageBefore.model, imageAfter.model, itemChanges),
+          places(&imageBefore.model),
           questions(RiskKinds::OwnFile + 1)
     { }
     BuildOutcome judge();
@@ -369,6 +444,7 @@ private:
     const ItemChanges & changes;
     const std::vector<BuildLogEntry> & log;
     TreeComparison comparison;
+    ItemPlaces places;                               // Of the image as it was
     std::vector<std::vector<OutcomeLine>> questions; // By risk
     std::set<const void*> hashHolders;               // Items with hashes that a question names
     BuildOutcome outcome;
@@ -377,6 +453,7 @@ private:
     void judgeEffects(const std::vector<BuildEffect> & effects);
     void judgeCopies();
     void judgeCores();
+    void judgeMicrocodeGap(const UModelIndex & update);
     void judgeMicrocode();
     bool isNamedHash(const BuildEffect & effect, const UModelIndex & item) const;
     void addToHashQuestion(const OutcomeLine & line);
@@ -384,7 +461,7 @@ private:
     bool isNewData(const UModelIndex & index) const;
     void judgeMessage(const BuildEffect & effect);
     void judgeLog();
-    void addNote(const UINT8 result);
+    void addNote(const UINT8 result, const bool isForMicrocode = false);
 };
 
 } // namespace
@@ -507,12 +584,35 @@ void BuildJudge::judgeCores()
 }
 
 // A CPU that finds no update for itself runs without one, which can be what the user wants
+// Firmware that has no FIT for its updates goes from one to the next, and ends where none follows
+void BuildJudge::judgeMicrocodeGap(const UModelIndex & update)
+{
+    const UModelIndex next = before.model.index(update.row() + 1, 0, before.model.parent(update));
+    if (before.model.type(next) != Types::IntelMicrocode || !places.entriesLeadingTo(next).empty())
+        return;
+    UModelIndex now = after.model.findByBase(before.model.base(next));
+    while (now.isValid() && after.model.type(now) != Types::IntelMicrocode)
+        now = after.model.parent(now);
+    if (!now.isValid() || now.row() == 0)
+        return;
+    const UModelIndex inFront = after.model.index(now.row() - 1, 0, after.model.parent(now));
+    UINT32 cpuId = 0;
+    if (after.model.type(inFront) == Types::Padding && microcodeCpuIdOf(before.model, next, cpuId))
+        outcome.notes.push_back(
+            lineOf(next,
+                   usprintf("There is a gap in front of the update for CPU %X now, and no FIT leads to it. "
+                            "Firmware that goes from one update to the next may not find it",
+                            cpuId)));
+}
+
 void BuildJudge::judgeMicrocode()
 {
     for (size_t i = 0; i < changes.replacements.size(); i++) {
         UINT32 oldCpu = 0;
         UINT32 newCpu = 0;
         const UModelIndex & index = changes.replacements[i].index;
+        if (before.model.type(index) == Types::IntelMicrocode)
+            judgeMicrocodeGap(index);
         const bool isOther = microcodeCpuIdOf(before.model, index, oldCpu)
             && microcodeCpuIdOf(after.model, comparison.replaced(i), newCpu)
             && oldCpu != newCpu;
@@ -690,13 +790,22 @@ void BuildJudge::judgeMessage(const BuildEffect & effect)
                           UString("Take the change back that it comes from, or use other data")));
 }
 
+// Whether a line of the log is about an update that moved, or a file or section that grew for its updates. Of
+// everything else only volumes grow
+static bool isAboutMicrocode(const TreeModel & model, const BuildLogEntry & entry)
+{
+    const bool isMovedUpdate =
+        entry.result == BuildResults::Moved && model.type(entry.index) == Types::IntelMicrocode;
+    return isMovedUpdate || (entry.result == BuildResults::Grown && model.type(entry.index) != Types::Volume);
+}
+
 // The changes that follow from those in the list are one note for each kind, with the first one of them
-void BuildJudge::addNote(const UINT8 result)
+void BuildJudge::addNote(const UINT8 result, const bool isForMicrocode)
 {
     UINT32 count = 0;
     const BuildLogEntry* first = NULL;
     for (size_t i = 0; i < log.size(); i++) {
-        if (log[i].result != result)
+        if (log[i].result != result || isAboutMicrocode(before.model, log[i]) != isForMicrocode)
             continue;
         if (count == 0)
             first = &log[i];
@@ -731,6 +840,14 @@ void BuildJudge::addNote(const UINT8 result)
             one = "new executable asks for more alignment than its place has";
             many = "new executables ask for more alignment than their places have";
     }
+    if (isForMicrocode && result == BuildResults::Moved) {
+        one = "microcode update moved";
+        many = "microcode updates moved";
+    }
+    else if (isForMicrocode) {
+        one = "file with microcode grew";
+        many = "files with microcode grew";
+    }
     const char* const words = count == 1 ? one : many;
     UString text = usprintf("%u %s", count, words);
     const UString details = first->text.mid((int)strlen(begin));
@@ -753,8 +870,10 @@ void BuildJudge::judgeLog()
     }
     const UINT8 results[] = { BuildResults::Moved, BuildResults::Grown, BuildResults::Packed, BuildResults::Linked,
                               BuildResults::Unaligned };
-    for (size_t i = 0; i < sizeof(results) / sizeof(results[0]); i++)
+    for (size_t i = 0; i < sizeof(results) / sizeof(results[0]); i++) {
         addNote(results[i]);
+        addNote(results[i], true);
+    }
 }
 
 // An image can hold the same list of hashes twice, and several hashes can cover one change. Lines that say the

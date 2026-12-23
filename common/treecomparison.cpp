@@ -18,6 +18,7 @@ WITHOUT WARRANTIES OR REPRESENTATIONS OF ANY KIND, EITHER EXPRESS OR IMPLIED.
 
 #include "bytereader.h"
 #include "formats/hp/hp_version_block.h"
+#include "formats/intel/intel_microcode.h"
 #include "formats/phoenix/phoenix_volume.h"
 #include "formats/uefi/uefi_file.h"
 #include "formats/uefi/uefi_pe.h"
@@ -25,6 +26,7 @@ WITHOUT WARRANTIES OR REPRESENTATIONS OF ANY KIND, EITHER EXPRESS OR IMPLIED.
 #include "newcode.h"
 #include "rebaseimage.h"
 #include "records.h"
+#include "resolver.h"
 #include "types.h"
 #include "utility.h"
 
@@ -92,10 +94,25 @@ static bool isEmpty(const UByteArray & bytes)
     return isUniformByte(bytes, ERASED_BYTE) || isUniformByte(bytes, (UINT8)~ERASED_BYTE);
 }
 
+// Whether microcode updates move in an empty item, as it lies next to them
+static bool isRoomForMicrocode(const TreeModel & model, const UModelIndex & index)
+{
+    if (model.type(index) != Types::Padding || model.rowCount(index) > 0 || !isEmpty(model.body(index)))
+        return false;
+    const UModelIndex parent = model.parent(index);
+    for (int i = 0; i < model.rowCount(parent); i++) {
+        if (model.type(model.index(i, 0, parent)) == Types::IntelMicrocode)
+            return true;
+    }
+    return false;
+}
+
 static bool isRoom(const TreeModel & model, const UModelIndex & index)
 {
     const bool isPadFile = model.type(index) == Types::File && model.subtype(index) == EFI_FV_FILETYPE_PAD;
-    return model.type(index) == Types::FreeSpace || (isPadFile && isEmpty(model.body(index)));
+    return model.type(index) == Types::FreeSpace
+        || (isPadFile && isEmpty(model.body(index)))
+        || isRoomForMicrocode(model, index);
 }
 
 // The same for a whole file that isn't in a tree
@@ -208,11 +225,28 @@ void TreeComparison::placeInto(const UModelIndex & oldParent, const std::vector<
     expected.insert(expected.begin() + (std::ptrdiff_t)place, added.begin(), added.end());
 }
 
+// All bytes of an item with the new data that a change gives it
+static UByteArray bytesWith(const TreeModel & model, const ItemReplacement & replacement)
+{
+    if (!replacement.isBody)
+        return replacement.bytes;
+    return model.header(replacement.index) + replacement.bytes + model.tail(replacement.index);
+}
+
+// Whether a microcode update is replaced by another one, which the parser finds as such wherever it lies then
+static bool isNewUpdate(const TreeModel & model, const ItemReplacement & replacement)
+{
+    return model.type(replacement.index) == Types::IntelMicrocode
+        && isIntelMicrocodeUpdate(bytesWith(model, replacement));
+}
+
 // In a raw area the parser can find any items in new bytes, and it joins paddings that follow each other
 void TreeComparison::markLoose(std::vector<ExpectedItem> & items) const
 {
     for (size_t i = 0; i < items.size(); i++)
-        items[i].isLoose = items[i].replacement && !isFileOrSection(oldModel.type(items[i].index));
+        items[i].isLoose = items[i].replacement
+            && !isFileOrSection(oldModel.type(items[i].index))
+            && !isNewUpdate(oldModel, *items[i].replacement);
     const size_t count = items.size();
     for (size_t i = 1; i < count; i++) {
         ExpectedItem & item = items[i];
@@ -240,9 +274,7 @@ UByteArray TreeComparison::bytesFor(const ExpectedItem & item, UINT32 & firstByt
     firstBytes = 0;
     if (!item.replacement)
         return oldModel.full(item.index);
-    UByteArray bytes = item.replacement->bytes;
-    if (item.replacement->isBody)
-        bytes = oldModel.header(item.index) + bytes + oldModel.tail(item.index);
+    const UByteArray bytes = bytesWith(oldModel, *item.replacement);
     if (oldModel.type(item.index) == Types::Volume)
         firstBytes = std::min(oldModel.headerSize(item.index), (UINT32)bytes.size());
     return bytes;
@@ -390,6 +422,8 @@ bool TreeComparison::isOfKind(const ExpectedItem & item, const UModelIndex & new
 {
     const UINT8 type = newModel.type(newItem);
     const UINT8 subtype = newModel.subtype(newItem);
+    if (item.replacement && isNewUpdate(oldModel, *item.replacement))
+        return type == Types::IntelMicrocode;
     if (item.replacement && item.replacement->isBody)
         return type == oldModel.type(item.index) && subtype == oldModel.subtype(item.index);
     if (item.replacement && isPhoenixFile(&oldModel, item.index))
@@ -428,7 +462,10 @@ void TreeComparison::compareNewItem(const ExpectedItem & item, const UModelIndex
     }
     else {
         newReplaced[item.number] = newItem;
-        isSame = holdsBytes(newItem, item.replacement->bytes, item.replacement->isBody);
+        if (isNewUpdate(oldModel, *item.replacement))
+            isSame = newModel.full(newItem) == bytesWith(oldModel, *item.replacement);
+        else
+            isSame = holdsBytes(newItem, item.replacement->bytes, item.replacement->isBody);
     }
     if (!isSame)
         addDifference(item.index, newItem, usprintf("has another body, at %Xh", newModel.base(newItem)));
@@ -478,11 +515,35 @@ bool TreeComparison::hasBody(const UModelIndex & oldItem, const UModelIndex & ne
     return subtype == EFI_SECTION_TE && hasOtherBaseOnly(expected, found);
 }
 
+// Where an entry of a FIT leads, and the reference that says so. False for all other items
+static bool findEntryTarget(const TreeModel & model, const UModelIndex & entry, REFERENCE_RECORD & reference,
+                            ReferenceTarget & target)
+{
+    return model.type(entry) == Types::IntelFitEntry
+        && model.record(entry, reference)
+        && resolveReference(&model, entry, reference, target);
+}
+
+static bool isStartOfUpdate(const TreeModel & model, const ReferenceTarget & target)
+{
+    return model.type(target.item) == Types::IntelMicrocode && target.offset == 0;
+}
+
 void TreeComparison::compareLeaves(const UModelIndex & oldItem, const UModelIndex & newItem)
 {
     if (!hasBody(oldItem, newItem, oldModel.body(oldItem)))
         addDifference(oldItem, newItem, usprintf("has another body, at %Xh", newModel.base(newItem)));
-    if (oldModel.header(oldItem) != newModel.header(newItem))
+    UByteArray oldHeader = oldModel.header(oldItem);
+    const UByteArray newHeader = newModel.header(newItem);
+    REFERENCE_RECORD reference = { };
+    ReferenceTarget target = ReferenceTarget();
+    // An address that led to an update follows it. Where it leads to is compared once all items are known
+    if (findEntryTarget(oldModel, oldItem, reference, target) && isStartOfUpdate(oldModel, target)) {
+        const int field = (int)reference.field;
+        const int end = field + reference.width;
+        oldHeader = oldHeader.left(field) + newHeader.mid(field, reference.width) + oldHeader.mid(end);
+    }
+    if (oldHeader != newHeader)
         addDifference(oldItem, newItem, UString("has another header"));
 }
 
@@ -568,11 +629,47 @@ void TreeComparison::comparePlaces(const UModelIndex & index)
         comparePlaces(oldModel.index(i, 0, index));
 }
 
+// Whether an update is no such any more, or lies in an item with new data that can hold others
+bool TreeComparison::isOtherData(const UModelIndex & update) const
+{
+    for (UModelIndex item = update; item.isValid(); item = oldModel.parent(item)) {
+        const std::map<const void*, size_t>::const_iterator found = replacements.find(item.internalPointer());
+        const bool isReplaced = found != replacements.end();
+        if (removedItems.count(item.internalPointer()) > 0
+            || (isReplaced && !isNewUpdate(oldModel, changes.replacements[found->second])))
+            return true;
+    }
+    return false;
+}
+
+// The processor takes its microcode from where the entries of the FIT lead. Each that led to an update has to lead
+// to the same one, or to the one that replaced it, and none to an update that came to an empty place
+void TreeComparison::compareFitEntries(const UModelIndex & newItem)
+{
+    for (int i = 0; i < newModel.rowCount(newItem); i++)
+        compareFitEntries(newModel.index(i, 0, newItem));
+    if (newModel.type(newItem) != Types::IntelFitEntry)
+        return;
+    const UModelIndex oldItem = itemBefore(newItem);
+    REFERENCE_RECORD reference = { };
+    ReferenceTarget oldTarget = ReferenceTarget();
+    ReferenceTarget newTarget = ReferenceTarget();
+    if (!findEntryTarget(oldModel, oldItem, reference, oldTarget) || isOtherData(oldTarget.item))
+        return;
+    const bool isFound = findEntryTarget(newModel, newItem, reference, newTarget);
+    const bool isSame = isFound && itemBefore(newTarget.item) == oldTarget.item;
+    if (isStartOfUpdate(oldModel, oldTarget) && (!isSame || !isStartOfUpdate(newModel, newTarget)))
+        addDifference(oldItem, newItem, UString("leads to something else than its old update"));
+    else if (!isSame && isFound && newModel.type(newTarget.item) == Types::IntelMicrocode)
+        addDifference(oldItem, newItem, UString("leads to an update now, and didn't before"));
+}
+
 std::vector<TreeDifference> TreeComparison::find()
 {
     differences.clear();
     compareChildren(UModelIndex(), UModelIndex());
     comparePlaces(oldModel.index(0, 0));
+    compareFitEntries(newModel.index(0, 0));
     if (differences.size() > MAX_DIFFERENCES)
         differences.resize(MAX_DIFFERENCES);
     return differences;
