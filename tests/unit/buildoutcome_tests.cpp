@@ -17,6 +17,7 @@
 
 #include "../../common/buildoutcome.h"
 #include "../../common/ffsbuilder.h"
+#include "../../common/formats/intel/intel_microcode.h"
 #include "../../common/formats/microsoft/microsoft_slic.h"
 #include "../../common/formats/misc/fasr_manifest.h"
 #include "../../common/formats/uefi/uefi_capsule.h"
@@ -189,6 +190,58 @@ TEST_CASE("A change to the copy of the volume with the reset vector is a questio
             CHECK(outcome.questions[0].items[0].index == volumes[i]);
         }
     }
+}
+
+TEST_CASE("A core of the firmware that isn't there any more is a question")
+{
+    const std::string core =
+        ffsFile('D', EFI_FV_FILETYPE_DXE_CORE, ffsSection(EFI_SECTION_RAW, std::string(8, 'D')));
+    const std::string inner = volumeOf(core, fileWith('B', 0x20));
+    const Parsed plain(volumeOf(core, fileWith('A', 0x20)));
+    const Parsed nested(volumeOf(
+        ffsFile('P', EFI_FV_FILETYPE_FIRMWARE_VOLUME_IMAGE, ffsSection(EFI_SECTION_FIRMWARE_VOLUME_IMAGE, inner)),
+        fileWith('A', 0x20), padFile(0x400)));
+    const Parsed* const images[] = { &plain, &nested };
+    for (size_t i = 0; i < 2; i++) {
+        CAPTURE(i);
+        const BuildOutcome outcome = outcomeOf(*images[i], removing(images[i]->file('D')));
+        CHECK(summary(outcome) == "recovery 1 ");
+        REQUIRE(outcome.questions.size() == 1);
+        CHECK(outcome.questions[0].items[0].index == images[i]->file('D'));
+        CHECK(holds(outcome.questions[0].items[0].text, "a core of the firmware, isn't there any more"));
+        CHECK(summary(outcomeOf(*images[i], removing(images[i]->file('A')))) == "");
+        // Another core in its place is what people build
+        CHECK(summary(outcomeOf(*images[i], replacing(images[i]->raw('D'), "another ", true))) == "");
+    }
+    // The core goes with the file or the data that holds it
+    CHECK(summary(outcomeOf(nested, removing(nested.file('P')))) == "recovery 1 ");
+    const std::string without = volumeOf(fileWith('C', 0x20), fileWith('B', 0x20));
+    CHECK(summary(outcomeOf(nested, replacing(nested.raw('P'), without, true))) == "recovery 1 ");
+    CHECK(summary(outcomeOf(nested, replacing(nested.raw('P'), inner + std::string(8, '\xFF'), true))) == "");
+}
+
+TEST_CASE("A microcode update for another CPU than the old one is noted")
+{
+    const std::string update = microcodeUpdate(0x3D0, 0x400);
+    std::string other = update;
+    const UINT32 cpuId = 0x906EA;
+    const size_t checksum = offsetof(INTEL_MICROCODE_HEADER, Checksum);
+    const UINT32 sum = littleEndianValue<UINT32>(reinterpret_cast<const uint8_t*>(&update[checksum]));
+    put(other, offsetof(INTEL_MICROCODE_HEADER, ProcessorSignature), cpuId, 4);
+    put(other, checksum, sum + 0x906A3 - cpuId, 4);
+    std::string newer = update;
+    put(newer, offsetof(INTEL_MICROCODE_HEADER, UpdateRevision), 2, 4);
+    put(newer, checksum, sum - 2, 4);
+
+    const Parsed before(volumeOf(ffsFile('U', EFI_FV_FILETYPE_RAW, update), fileWith('A', 0x20)));
+    const UModelIndex item = firstItem(before.model, Types::IntelMicrocode);
+    REQUIRE(item.isValid());
+    const BuildOutcome outcome = outcomeOf(before, replacing(item, other, false));
+    CHECK(summary(outcome) == "");
+    REQUIRE(outcome.notes.size() == 1);
+    CHECK(outcome.notes[0].index == item);
+    CHECK(str(outcome.notes[0].text) == "The microcode update for CPU 906A3 is one for CPU 906EA now");
+    CHECK(outcomeOf(before, replacing(item, newer, false)).notes.empty());
 }
 
 TEST_CASE("A new message is refused, unless a question names the hash it is about")

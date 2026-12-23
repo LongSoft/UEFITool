@@ -17,12 +17,14 @@ WITHOUT WARRANTIES OR REPRESENTATIONS OF ANY KIND, EITHER EXPRESS OR IMPLIED.
 #include <set>
 
 #include "bytereader.h"
+#include "formats/amd/amd_microcode.h"
 #include "formats/controllers/microchip_manifest.h"
 #include "formats/coreboot/coreboot_cbfs.h"
 #include "formats/intel/intel_acm.h"
 #include "formats/intel/intel_bios_guard.h"
 #include "formats/intel/intel_boot_guard.h"
 #include "formats/intel/intel_fsp.h"
+#include "formats/intel/intel_microcode.h"
 #include "formats/intel/intel_pfr.h"
 #include "formats/intel/intel_platform_boot_policy.h"
 #include "formats/intel/intel_ppam.h"
@@ -87,6 +89,23 @@ UString nameOf(const TreeModel & model, const UModelIndex & index)
     return name;
 }
 
+bool microcodeCpuIdOf(const TreeModel & model, const UModelIndex & index, UINT32 & cpuId)
+{
+    // The header is the beginning of the item's body
+    const UByteArray update = model.body(index);
+    INTEL_MICROCODE_HEADER intelHeader = { };
+    AMD_MICROCODE_HEADER amdHeader = { };
+    if (model.type(index) == Types::IntelMicrocode && ByteReader(update).read(0, intelHeader)) {
+        cpuId = intelHeader.ProcessorSignature;
+        return true;
+    }
+    if (model.type(index) == Types::AmdMicrocode && ByteReader(update).read(0, amdHeader)) {
+        cpuId = amdHeader.ProcessorSignature;
+        return true;
+    }
+    return false;
+}
+
 static OutcomeLine lineOf(const UModelIndex & index, const UString & text)
 {
     const OutcomeLine line = { index, text };
@@ -110,6 +129,19 @@ static std::vector<UModelIndex> changedItems(const ItemChanges & changes)
         items.push_back(changes.insertions[i].index);
     items.insert(items.end(), changes.removals.begin(), changes.removals.end());
     return items;
+}
+
+// The files that load the others, one for each phase of the start
+static void collectCores(const TreeModel & model, const UModelIndex & index, std::vector<UModelIndex> & cores)
+{
+    const UINT8 fileType = model.subtype(index);
+    bool isCore = fileType == EFI_FV_FILETYPE_SECURITY_CORE || fileType == EFI_FV_FILETYPE_PEI_CORE;
+    isCore |= fileType == EFI_FV_FILETYPE_DXE_CORE;
+    isCore |= fileType == EFI_FV_FILETYPE_MM_CORE || fileType == EFI_FV_FILETYPE_MM_CORE_STANDALONE;
+    if (isCore && model.type(index) == Types::File)
+        cores.push_back(index);
+    for (int i = 0; i < model.rowCount(index); i++)
+        collectCores(model, model.index(i, 0, index), cores);
 }
 
 // The volumes that hold the reset vector, in the order of the tree
@@ -315,6 +347,8 @@ private:
     void judgeItems();
     void judgeEffects(const std::vector<BuildEffect> & effects);
     void judgeCopies();
+    void judgeCores();
+    void judgeMicrocode();
     bool isNamedHash(const BuildEffect & effect, const UModelIndex & item) const;
     void addToHashQuestion(const OutcomeLine & line);
     std::vector<ItemPair> newItems() const;
@@ -384,6 +418,50 @@ void BuildJudge::judgeCopies()
             questions[RiskKinds::Recovery].push_back(lineOf(
                 copy, usprintf("Copy at %Xh of the volume with the reset vector changed", copyRecord.base)));
         }
+    }
+}
+
+// Nothing in the image has to point at a core, so only its type tells that the machine can't start without it
+void BuildJudge::judgeCores()
+{
+    std::vector<UModelIndex> lost;
+    for (size_t i = 0; i < changes.removals.size(); i++)
+        collectCores(before.model, changes.removals[i], lost);
+    for (size_t i = 0; i < changes.replacements.size(); i++) {
+        std::vector<UModelIndex> oldCores;
+        std::vector<UModelIndex> newCores;
+        collectCores(before.model, changes.replacements[i].index, oldCores);
+        if (comparison.replaced(i).isValid())
+            collectCores(after.model, comparison.replaced(i), newCores);
+        for (size_t k = 0; k < oldCores.size(); k++) {
+            size_t match = 0;
+            while (match < newCores.size()
+                   && after.model.subtype(newCores[match]) != before.model.subtype(oldCores[k]))
+                match++;
+            if (match < newCores.size())
+                newCores.erase(newCores.begin() + (std::ptrdiff_t)match);
+            else
+                lost.push_back(oldCores[k]);
+        }
+    }
+    for (size_t i = 0; i < lost.size(); i++)
+        questions[RiskKinds::Recovery].push_back(lineOf(
+            lost[i], nameOf(before.model, lost[i]) + UString(", a core of the firmware, isn't there any more")));
+}
+
+// A CPU that finds no update for itself runs without one, which can be what the user wants
+void BuildJudge::judgeMicrocode()
+{
+    for (size_t i = 0; i < changes.replacements.size(); i++) {
+        UINT32 oldCpu = 0;
+        UINT32 newCpu = 0;
+        const UModelIndex & index = changes.replacements[i].index;
+        const bool isOther = microcodeCpuIdOf(before.model, index, oldCpu)
+            && microcodeCpuIdOf(after.model, comparison.replaced(i), newCpu)
+            && oldCpu != newCpu;
+        if (isOther)
+            outcome.notes.push_back(
+                lineOf(index, usprintf("The microcode update for CPU %X is one for CPU %X now", oldCpu, newCpu)));
     }
 }
 
@@ -631,6 +709,8 @@ BuildOutcome BuildJudge::judge()
     const std::vector<BuildEffect> effects = effectsOf(before, after, newItems());
     judgeEffects(effects);
     judgeCopies();
+    judgeCores();
+    judgeMicrocode();
     for (size_t i = 0; i < effects.size(); i++) {
         if (effects[i].kind == BuildEffectKinds::NewMessage)
             judgeMessage(effects[i]);
