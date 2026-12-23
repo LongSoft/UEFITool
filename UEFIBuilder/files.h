@@ -41,9 +41,18 @@ struct NewFile {
 };
 
 // Writes files under other names first and then gives them their own, so that nobody finds a part of one. If one
-// can't be written, all files that had the names stay as they were. Returns how many got their names, in their
-// order: only a name that can't be given at the end leaves those in front of it
-size_t writeFiles(const std::vector<NewFile> & files);
+// can't be written, none is, and all files that had the names stay as they were
+bool writeFiles(const std::vector<NewFile> & files);
+
+struct FileRename {
+    std::string from;
+    std::string to;
+};
+
+// Gives all files their new names, or none: what had a name before gets it back if a later one can't be given.
+// The last name always has a file, the old or the new one, even if the program is stopped, so what matters most
+// goes last
+bool renameFiles(const std::vector<FileRename> & renames);
 
 bool writeFile(const std::string & name, const UByteArray & bytes);
 

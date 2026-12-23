@@ -185,15 +185,16 @@ UINT8 BuilderRun::save(const BuildOutcome & outcome, const std::string & log)
 {
     const NewFile newImage = { arguments.output, outcome.image };
     const NewFile newLog = { logName(), UByteArray(log.data(), (int)log.size()) };
+    // An older image has to be there until the new one takes its name, so that one is the last
     std::vector<NewFile> newFiles;
-    newFiles.push_back(newImage);
     newFiles.push_back(newLog);
-    const size_t written = writeFiles(newFiles);
-    if (written == 0)
-        return stop(ExitCodes::WrongFile, arguments.output + " and its log can't be written");
+    newFiles.push_back(newImage);
+    if (!writeFiles(newFiles))
+        return stop(ExitCodes::WrongFile,
+                    arguments.output
+                        + " and its log can't be written, and older ones stay as they were."
+                          " The disk may be full, or another program may have one of them open");
     out << "Saved as " << arguments.output << std::endl;
-    if (written < newFiles.size())
-        return stop(ExitCodes::WrongFile, newLog.name + " can't be written");
     return ExitCodes::Done;
 }
 
@@ -307,7 +308,8 @@ static void showUsage(std::ostream & out)
         "  --                         the end of the options, for names that begin with \"-\"\n"
         "\n"
         "Exit codes: 0 done, 1 wrong arguments, 2 a list with a mistake or for another image, 3 refused,\n"
-        "4 questions are open, 5 nothing to change, 6 a file can't be read or written\n";
+        "4 questions are open, 5 nothing to change, 6 a file can't be read or written. With any code but 0 there\n"
+        "is no new image, and older files stay as they were\n";
     out.flush();
 }
 // clang-format on

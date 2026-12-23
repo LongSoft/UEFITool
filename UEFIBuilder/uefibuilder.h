@@ -20,7 +20,8 @@ WITHOUT WARRANTIES OR REPRESENTATIONS OF ANY KIND, EITHER EXPRESS OR IMPLIED.
 
 #include "../common/basetypes.h"
 
-// How a run ended, for scripts. Only the first one leaves a new image, and a plan has the same ones
+// How a run ended, for scripts. Only the first one leaves a new image and its log, and with all others every file
+// stays as it was. A plan has the same ones
 namespace ExitCodes {
 enum : UINT8 {
     Done = 0,

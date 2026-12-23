@@ -48,7 +48,7 @@ UEFIBuilder image.bin remove 8C783970-F02A-4A4D-AF09-8797A51EEC8D -o new.bin
 
 * **Questions:** some changes only the user can decide about, such as one that breaks a hash the firmware may check. Such a question stops UEFIBuilder until it is answered with `--allow` and the name it shows, for example `--allow broken-hash`.
 * **Refusals:** a change that would leave the image damaged, or has no room, is refused, and no option allows it.
-* **Exit codes:** 0 done, 1 wrong arguments, 2 a list with a mistake or for another image, 3 refused, 4 open questions, 5 nothing to change, 6 a file that can't be read or written.
+* **Exit codes:** 0 done, 1 wrong arguments, 2 a list with a mistake or for another image, 3 refused, 4 open questions, 5 nothing to change, 6 a file that can't be read or written. With any code but 0 there is no new image, and older files stay as they were.
 
 The tools of versions up to 0.28 did the same with these commands:
 

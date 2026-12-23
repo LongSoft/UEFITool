@@ -97,15 +97,59 @@ TEST_CASE("Files that belong together are written both or not at all")
     const NewFile second = { folder.file("b.bin"), toBytes("more") };
     const NewFile wrong = { FOLDER, toBytes("abc") };
     std::vector<NewFile> files;
-    CHECK(writeFiles(files) == 0);
+    CHECK(writeFiles(files));
     files.push_back(first);
     files.push_back(wrong);
-    CHECK(writeFiles(files) == 0);
+    CHECK_FALSE(writeFiles(files));
     CHECK(contentOf(first.name) == "old");
     files[1] = second;
-    CHECK(writeFiles(files) == 2);
+    CHECK(writeFiles(files));
     CHECK(contentOf(first.name) == "new");
     CHECK(contentOf(second.name) == "more");
+}
+
+TEST_CASE("If the last file can't get its name, those in front of it give theirs back")
+{
+    TestFolder folder(FOLDER);
+    const FileRename replacing = { folder.file("a.new", "new"), folder.file("a.bin", "old") };
+    const FileRename adding = { folder.file("b.new", "more"), folder.file("b.bin") };
+    const FileRename onFolder = { folder.file("c.new", "last"), FOLDER };
+    const FileRename withoutFile = { folder.file("missing.bin"), folder.file("d.bin", "older") };
+    const FileRename wrong[] = { onFolder, withoutFile };
+    for (size_t i = 0; i < sizeof(wrong) / sizeof(wrong[0]); i++) {
+        CAPTURE(wrong[i].from);
+        std::vector<FileRename> renames;
+        renames.push_back(replacing);
+        renames.push_back(adding);
+        renames.push_back(wrong[i]);
+        CHECK_FALSE(renameFiles(renames));
+        CHECK(contentOf(replacing.to) == "old");
+        CHECK(contentOf(replacing.from) == "new");
+        CHECK_FALSE(isThere(adding.to));
+        CHECK(contentOf(adding.from) == "more");
+    }
+    CHECK(contentOf(onFolder.from) == "last");
+    CHECK(contentOf(withoutFile.to) == "older");
+}
+
+TEST_CASE("A file in the middle that can't get its name leaves the older one there")
+{
+    TestFolder folder(FOLDER);
+    const FileRename withoutFile = { folder.file("missing.bin"), folder.file("a.bin", "old") };
+    const FileRename onFolder = { folder.file("b.new", "new"), FOLDER };
+    const FileRename last = { folder.file("c.new", "last"), folder.file("c.bin", "older") };
+    const FileRename wrong[] = { withoutFile, onFolder };
+    for (size_t i = 0; i < sizeof(wrong) / sizeof(wrong[0]); i++) {
+        CAPTURE(wrong[i].from);
+        std::vector<FileRename> renames;
+        renames.push_back(wrong[i]);
+        renames.push_back(last);
+        CHECK_FALSE(renameFiles(renames));
+        CHECK(contentOf(last.to) == "older");
+        CHECK(contentOf(last.from) == "last");
+    }
+    CHECK(contentOf(withoutFile.to) == "old");
+    CHECK(isNoFile(FOLDER));
 }
 
 TEST_CASE("Two names of one file are the same file, and two files with the same bytes aren't")

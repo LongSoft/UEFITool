@@ -251,18 +251,26 @@ bool isSameFile(const std::string & first, const std::string & second)
     return one.volume == other.volume && one.number == other.number;
 }
 
+// Makes a file beside another one, under a name that nothing has yet
+static FILE* createBeside(const std::string & name, std::string & otherName)
+{
+    static const unsigned MAX_NAMES = 100;
+    otherName = name + ".tmp";
+    FILE* file = createNew(otherName);
+    for (unsigned i = 1; !file && i < MAX_NAMES; i++) {
+        otherName = name + ".tmp" + std::to_string(i);
+        file = createNew(otherName);
+    }
+    return file;
+}
+
 // Writes a file under a name that nothing has yet, and returns that name, or an empty one
 static std::string writeUnderOtherName(const NewFile & newFile)
 {
-    static const unsigned MAX_NAMES = 100;
     if (isThere(newFile.name) && (isNoFile(newFile.name) || isProtected(newFile.name)))
         return std::string();
-    std::string otherName = newFile.name + ".tmp";
-    FILE* file = createNew(otherName);
-    for (unsigned i = 1; !file && i < MAX_NAMES; i++) {
-        otherName = newFile.name + ".tmp" + std::to_string(i);
-        file = createNew(otherName);
-    }
+    std::string otherName;
+    FILE* const file = createBeside(newFile.name, otherName);
     if (!file)
         return std::string();
     const size_t size = (size_t)newFile.bytes.size();
@@ -275,30 +283,72 @@ static std::string writeUnderOtherName(const NewFile & newFile)
     return std::string();
 }
 
-size_t writeFiles(const std::vector<NewFile> & files)
+// Gives a file another name, which stays empty if there is no file
+static bool setAside(const std::string & name, std::string & otherName)
 {
-    std::vector<std::string> otherNames;
-    for (size_t i = 0; i < files.size(); i++) {
-        otherNames.push_back(writeUnderOtherName(files[i]));
-        if (otherNames[i].empty())
+    otherName.clear();
+    if (!isThere(name))
+        return true;
+    FILE* const file = createBeside(name, otherName);
+    if (!file)
+        return false;
+    fclose(file);
+    if (renameFile(name, otherName))
+        return true;
+    removeFile(otherName);
+    return false;
+}
+
+bool renameFiles(const std::vector<FileRename> & renames)
+{
+    std::vector<std::string> older; // Where the files are that had the names before, empty for none
+    size_t named = 0;
+    for (; named < renames.size(); named++) {
+        const bool isLast = named + 1 == renames.size();
+        std::string olderName;
+        if (!isLast && !setAside(renames[named].to, olderName))
+            break;
+        older.push_back(olderName);
+        if (!renameFile(renames[named].from, renames[named].to))
             break;
     }
-    size_t named = 0;
-    if (otherNames.empty() || !otherNames.back().empty()) {
-        while (named < files.size() && renameFile(otherNames[named], files[named].name))
-            named++;
+    if (named < renames.size()) {
+        for (size_t i = older.size(); i > 0; i--) {
+            if (i <= named)
+                renameFile(renames[i - 1].to, renames[i - 1].from);
+            if (!older[i - 1].empty())
+                renameFile(older[i - 1], renames[i - 1].to);
+        }
+        return false;
     }
-    for (size_t i = named; i < otherNames.size(); i++) {
-        if (!otherNames[i].empty())
-            removeFile(otherNames[i]);
+    for (size_t i = 0; i < older.size(); i++) {
+        if (!older[i].empty())
+            removeFile(older[i]);
     }
-    return named;
+    return true;
+}
+
+bool writeFiles(const std::vector<NewFile> & files)
+{
+    std::vector<FileRename> renames;
+    bool isWritten = true;
+    for (size_t i = 0; isWritten && i < files.size(); i++) {
+        const FileRename rename = { writeUnderOtherName(files[i]), files[i].name };
+        isWritten = !rename.from.empty();
+        if (isWritten)
+            renames.push_back(rename);
+    }
+    if (isWritten && renameFiles(renames))
+        return true;
+    for (size_t i = 0; i < renames.size(); i++)
+        removeFile(renames[i].from);
+    return false;
 }
 
 bool writeFile(const std::string & name, const UByteArray & bytes)
 {
     const NewFile file = { name, bytes };
-    return writeFiles(std::vector<NewFile>(1, file)) == 1;
+    return writeFiles(std::vector<NewFile>(1, file));
 }
 
 std::string nameAlone(const std::string & name)

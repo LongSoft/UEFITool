@@ -12,6 +12,7 @@
  Tests of the console tool for changes, from its arguments to the files it leaves.
  */
 
+#include <fstream>
 #include <sstream>
 #include <string>
 #include <vector>
@@ -271,6 +272,29 @@ TEST_CASE("An older image stays as it was until there is a new one")
     CHECK(runWith(done).code == ExitCodes::Done);
     CHECK(contentOf(folder.output) != "old");
 }
+
+#if defined(_WIN32)
+TEST_CASE("If another program has the older image or its log open, both stay as they were")
+{
+    BuilderFolder folder;
+    const std::string log = folder.output + ".log";
+    REQUIRE(writeFile(folder.output, toBytes("old")));
+    REQUIRE(writeFile(log, toBytes("old log")));
+    const Words words = { folder.image, folder.list("remove " + guidOf('A')), "-o", folder.output };
+    const std::string names[] = { folder.output, log };
+    for (size_t i = 0; i < sizeof(names) / sizeof(names[0]); i++) {
+        CAPTURE(names[i]);
+        const std::ifstream isOpen(names[i].c_str(), std::ios::binary);
+        REQUIRE(isOpen.good());
+        const Run run = runWith(words);
+        CHECK(run.code == ExitCodes::WrongFile);
+        CHECK_FALSE(holds(run.out, "Saved"));
+        CHECK(contentOf(folder.output) == "old");
+        CHECK(contentOf(log) == "old log");
+    }
+    CHECK(runWith(words).code == ExitCodes::Done);
+}
+#endif
 
 TEST_CASE("Files that can't be read, and what isn't an image, are named")
 {
