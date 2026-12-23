@@ -303,6 +303,16 @@ class Unexplained(unittest.TestCase):
                 text = wrong.split(' ', 3)
                 self.check_hash([found + text[0] + ' ' + text[3]], before, broken, [wrong])
 
+    def test_the_other_volume_that_a_hash_stands_for_has_to_be_one_of_its_own(self):
+        before = (integrity(0x80, 8), integrity(0x180, 8, group=2))
+        after = (integrity(0x80, 8, 'invalid'), integrity(0x180, 8, group=2))
+        effect = ('breaks-hash [0.0.1] group=1 AMI v3 protected range hash covers the change at 87h. '
+                  "It stands for the volume at %s too, which doesn't have this change")
+        self.check_hash([], before, after, [effect % '180h'])
+        for place in ('80h', '184h'):
+            found = 'the ami-v3 hash of [0.0.1] has nothing at %s, and the effect says so' % place
+            self.check_hash([found], before, after, [effect % place])
+
     def test_each_hash_of_an_item_is_compared(self):
         before = (integrity(0x80, 8), integrity(0x84, 4, group=2))
         after = (integrity(0x80, 8, 'invalid'), integrity(0x84, 4, 'invalid', group=2))

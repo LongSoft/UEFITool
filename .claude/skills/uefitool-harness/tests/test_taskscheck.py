@@ -1,5 +1,7 @@
 """Tests of taskscheck.py. Run: harness.py selftest"""
+import hashlib
 import os
+import re
 import struct
 import sys
 import unittest
@@ -183,6 +185,95 @@ class Choices(unittest.TestCase):
         self.assertEqual(task.wrong(Tree(tree.items, new)), [])
         self.assertEqual(task.wrong(tree), ["the item isn't the new one"])
 
+    def table_tree(self, result, checksum=None, sections=1):
+        """Raw sections with four bytes and an ACPI table, and what the parser says about the checksum"""
+        table = bytearray(make_crafted.acpi_table(b'SSDT', b'TABLE_ID', b'aml code'))
+        if checksum is not None:
+            table[9] = checksum
+        items, data = [item('0', 'File/Freeform', FIRST)], {}
+        for n in range(sections):
+            path = '0.%d' % n
+            items += [item(path, 'Section/Raw', header=4, body=4 + len(table)),
+                      item(path + '.0', 'ACPI table', offset=8, header=36, body=len(table) - 36,
+                           info=['Checksum: %02Xh, %s' % (table[9], result)])]
+            data[path] = b'raw ' + bytes(table)
+        return Tree(items, data)
+
+    def test_the_checksum_of_a_patched_table_has_to_follow_if_it_was_right(self):
+        tree = self.table_tree('valid')
+        task = taskscheck.TASKS['table-checksum'](tree, 0)
+        old = tree.data['0.0']
+        patched = old[:-1] + bytes([old[-1] ^ 0xFF])
+        self.assertEqual(task.line, '%s 19 O:%X:%02X' % (FIRST, len(old) - 1, patched[-1]))
+        right = bytearray(patched)
+        right[4 + 9] = (right[4 + 9] - sum(right[4:])) % 256
+        self.assertEqual(task.wrong(Tree(tree.items, {'0.0': bytes(right)})), [])
+        self.assertEqual(task.wrong(Tree(tree.items, {'0.0': patched})), ["the item isn't the new one"])
+
+    def test_any_other_checksum_of_a_table_has_to_stay(self):
+        for result, checksum in (('invalid', 0x5A), ('not set', 0)):
+            tree = self.table_tree(result, checksum)
+            task = taskscheck.TASKS['table-checksum'](tree, 0)
+            old = tree.data['0.0']
+            patched = old[:-1] + bytes([old[-1] ^ 0xFF])
+            self.assertEqual(task.wrong(Tree(tree.items, {'0.0': patched})), [])
+
+    def test_one_of_several_tables_is_replaced_with_its_section(self):
+        tree = self.table_tree('valid', sections=2)
+        task = taskscheck.TASKS['table-checksum'](tree, 1)
+        self.assertEqual(task.line, 'replace %s 19 2/2 body new.bin' % FIRST)
+        self.assertEqual(task.files['new.bin'][:-1], tree.data['0.1'][:-1])
+
+    def hashed_tree(self, volumes, records=('stored-hash group=%d offset=0h algorithm=Bh form=1', )):
+        """Equal volumes with a driver in each, and one item with a hash that stands for all of them"""
+        items = []
+        volume = make_crafted.volume([make_crafted.ffs_file(FIRST, 7, make_crafted.raw_section(b'code'))])
+        holder = item('%d' % volumes, 'Section/Raw', base=volumes * len(volume), body=32)
+        for n in range(volumes):
+            base = n * len(volume)
+            items += [item('%d' % n, 'Volume/FFSv2', base=base, header=0x48, body=len(volume) - 0x48),
+                      item('%d.0' % n, 'File/DXE driver', FIRST, base=base + 0x48, header=24, body=8)]
+            holder['records'] += ['integrity mechanism=x algorithm=Bh result=valid group=%d range=%Xh+%Xh'
+                                  % (n + 1, base, len(volume))] + [r % (n + 1) for r in records]
+        tree = Tree(items + [holder])
+        tree.image = volume * volumes + hashlib.sha256(volume).digest()
+        return tree
+
+    def test_a_driver_under_an_unsigned_hash_is_removed_from_each_volume_the_hash_stands_for(self):
+        make = taskscheck.TASKS['unsigned-hash']
+        self.assertEqual(make(self.hashed_tree(1), 0).line, 'remove %s' % FIRST)
+        tree = self.hashed_tree(2)
+        task = make(tree, 0)
+        self.assertEqual(task.line, 'remove %s all' % FIRST)
+        self.assertEqual(task.wrong(tree), ['2 files instead of 0'])
+        self.assertIsNone(make(self.hashed_tree(1, records=()), 0))
+        far = self.hashed_tree(1)
+        far.items[1]['base'] = 0x100000
+        self.assertIsNone(make(far, 0))
+
+    def test_a_driver_is_also_removed_from_one_of_the_volumes_alone(self):
+        make = taskscheck.TASKS['one-copy']
+        self.assertEqual(make(self.hashed_tree(2), 1).line, 'remove %s 2/2' % FIRST)
+        self.assertIsNone(make(self.hashed_tree(1), 0))
+
+    def test_a_flash_descriptor_with_a_hash_is_changed_in_both_copies(self):
+        image = bytes(0x2000)
+        covers = ['integrity mechanism=descriptor-hash algorithm=Bh result=valid group=1 range=0h+1000h']
+        stored = ['stored-hash group=1 offset=320h algorithm=Bh form=2']
+        items = [item('0', 'Region/Descriptor', base=0, body=0x4000, records=covers),
+                 item('0.0', 'Descriptor/Main', 'Descriptor', base=0, body=0x1000, records=stored),
+                 item('0.1', 'Descriptor/Backup', 'Backup 1', base=0x1000, body=0x1000, records=stored)]
+        tree = Tree(items)
+        tree.image = image
+        task = taskscheck.TASKS['unsigned-hash'](tree, 0)
+        self.assertEqual(task.line.split('\n'), ['image ' + hashlib.sha256(image).hexdigest(),
+                                                 'replace item 0.0 body new.bin', 'replace item 0.1 body new.bin'])
+        new = task.files['new.bin']
+        self.assertEqual((len(new), len([n for n in range(0x1000) if new[n]])), (0x1000, 1))
+        result = Tree(items)
+        result.image = new * 2
+        self.assertEqual((task.wrong(result), task.wrong(tree)), ([], ["the change isn't in both copies"]))
+
     def test_an_image_without_such_an_item_has_no_task(self):
         empty = Tree([item('0', 'Volume/FFSv2')])
         self.assertEqual([make(empty, 0) for make in taskscheck.TASKS.values()], [None] * len(taskscheck.TASKS))
@@ -235,13 +326,48 @@ class Findings(unittest.TestCase):
         self.assertEqual(taskscheck.refusals(text), ['Volume * lacks * more bytes', '* needs * at *'])
 
 
+class Hashes(unittest.TestCase):
+    """What every task has to leave right"""
+    def check(self, places, expected, text=''):
+        """The findings when these bytes of an image with Dell's hashes of two equal volumes are others"""
+        records = ['integrity mechanism=x algorithm=4h result=valid group=%d range=%Xh+2000h' % (n + 1, n * 0x2000)
+                   for n in range(2)]
+        records += ['stored-hash group=%d offset=0h algorithm=4h form=1' % (n + 1) for n in range(2)]
+        old, new = Tree([item('0', 'Volume/FFSv2', base=0, body=0x4000)]), Tree([])
+        old.image = make_crafted.hashes_of_two_equal_volumes()
+        old.items.append(item('1', 'Dell volume hash table entry', base=old.image.index(b'__MHTS__') + 8, body=164,
+                              records=records))
+        image = bytearray(old.image)
+        for place in places:
+            image[place] ^= 0xFF
+        new.image = bytes(image)
+        found = taskscheck.wrong_hashes(old, new, text)
+        self.assertEqual([re.sub(r' at [0-9A-F]+h', '', line) for line in found], expected)
+
+    def test_a_hash_that_could_follow_a_change_in_both_volumes_has_to(self):
+        wrong = 'the dell hash is wrong now, and nothing asked about it'
+        self.check([], [])
+        self.check([0x100, 0x2100], ['the dell hash could be calculated anew, and is wrong now'] + [wrong] * 3)
+
+    def test_a_change_in_one_of_them_needs_a_question(self):
+        wrong = 'the dell hash is wrong now, and nothing asked about it'
+        self.check([0x100], [wrong] * 4)
+        self.check([0x100], [], 'Question broken-hash: Hashes')
+
+
 class Runs(unittest.TestCase):
     def test_images_take_turns_with_the_tasks(self):
         names = list(taskscheck.TASKS)
         self.assertEqual(taskscheck.in_turn(0, 2), names[:2])
         self.assertEqual(taskscheck.in_turn(2, 2), names[4:6])
-        self.assertEqual(taskscheck.in_turn(4, 2), names[:2])
-        self.assertEqual(taskscheck.in_turn(1, 9), names)
+        self.assertEqual(taskscheck.in_turn(len(names), 2), names[:2])
+        self.assertEqual(taskscheck.in_turn(1, len(names)), names)
+
+    def test_an_image_is_only_parsed_for_tasks_it_can_have(self):
+        hashes, nothing = make_crafted.hashes_of_two_equal_volumes(), b'\xff' * 0x1000
+        self.assertTrue(taskscheck.is_worth_it(['unsigned-hash', 'larger-microcode'], hashes))
+        self.assertFalse(taskscheck.is_worth_it(['larger-microcode', 'one-copy'], nothing))
+        self.assertTrue(taskscheck.is_worth_it(['larger-microcode', 'patch'], nothing))
 
     def test_the_summary_counts_tasks_and_names_every_finding(self):
         results = [('a.bin', [('patch', 0, [], []), ('driver', 3, [], ['It lacks * bytes'])]),

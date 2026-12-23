@@ -2,9 +2,11 @@
 
 For each image it writes a list for each task it has an item for, runs the tool with it as a plan and with every
 question allowed, and looks for the change in the saved image with the snapshot tool. It finds the items and counts
-them itself, so a list that names the wrong one of several shows as well.
+them itself, so a list that names the wrong one of several shows as well. After every task it reads the vendor
+hashes of the new image from its bytes: those that could follow the change have to be right again.
 """
 import collections
+import hashlib
 import os
 import re
 import shutil
@@ -14,7 +16,10 @@ import zlib
 
 import boottest
 import fitread
+import hashread
+import replacecheck
 import snapread
+import vendorhashes
 
 # line is the change as a list has it, files the ones it names, and wrong(tree) says what is wrong about the result
 Task = collections.namedtuple('Task', 'line files wrong')
@@ -31,7 +36,8 @@ DRIVER_GROWTH, PATCH_SIZE = 0x200, 0x10
 UPDATE_CHANGE = 0x400  # The sizes of updates are multiples of it
 MIN_SECTION, MAX_SECTION = 0x10, 0x100000  # Of a section that grows
 SMALL_PART = 4  # The new driver is a copy of one of the smallest quarter
-FAULT = 'fault of the program'
+FAULT, BROKEN_HASH = 'fault of the program', 'Question broken-hash'
+DESCRIPTOR_STRAP = 0x104  # A byte of the flash descriptor without a meaning for the parser
 # On so many images each task works at least once, unless the builder refuses it for no good reason
 ENOUGH_RUNS = 30
 GUID = re.compile(r'^[0-9A-F]{8}(-[0-9A-F]{4}){3}-[0-9A-F]{12}$')
@@ -107,14 +113,15 @@ def wrong_body(find, number, content):
     return wrong
 
 
-def replaced_section(tree, section, section_type, content):
+def replaced_section(tree, section, section_type, content, expected=None):
+    """A section with another body, or one that has other bytes in the end as the builder corrects some"""
     guid = guid_of(parent_file({i['path']: i for i in tree.items}, section))
 
     def find(items):
         return sections_of(items, guid, section_type)
     number = [i['path'] for i in find(tree.items)].index(section['path'])
     line = 'replace %s body %s' % (name_of_section(tree.items, section, section_type), NEW_FILE)
-    return Task(line, {NEW_FILE: content}, wrong_body(find, number, content))
+    return Task(line, {NEW_FILE: content}, wrong_body(find, number, expected or content))
 
 
 def replaced_update(tree, update, new, wrong_about):
@@ -228,16 +235,109 @@ def insert_task(tree, seed):
     return Task('insert after %s %s' % (name_of_file(tree.items, driver), NEW_FILE), {NEW_FILE: new}, wrong)
 
 
-def remove_task(tree, seed):
-    driver = chosen([i for i in drivers_of(tree) if not any(r.startswith('pin ') for r in i['records'])], seed)
-    if not driver:
-        return None
-    count = file_count(tree.items) - 1
+def removable_drivers(tree):
+    return [i for i in drivers_of(tree) if not any(r.startswith('pin ') for r in i['records'])]
+
+
+def removed(tree, name, number=1):
+    """The files with a name removed, of which there are so many"""
+    count = file_count(tree.items) - number
 
     def wrong(result):
         found = file_count(result.items)
         return ['%d files instead of %d' % (found, count)] if found != count else []
-    return Task('remove ' + name_of_file(tree.items, driver), {}, wrong)
+    return Task('remove ' + name, {}, wrong)
+
+
+def remove_task(tree, seed):
+    driver = chosen(removable_drivers(tree), seed)
+    return driver and removed(tree, name_of_file(tree.items, driver))
+
+
+def drivers_under(tree, entries):
+    """(a driver, the first of these entries with hashes that covers it) for each driver under one"""
+    by_path = {i['path']: i for i in tree.items}
+    out = []
+    for driver in removable_drivers(tree):
+        holder = driver
+        while holder['compressed'] and '.' in holder['path']:
+            holder = by_path[holder['path'].rsplit('.', 1)[0]]
+        if holder['base'] is None:
+            continue
+        place = [(holder['base'], holder['base'] + snapread.size(holder))]
+        entry = next((e for e in entries if any(hashread.overlap(place, ranges) for ranges in e.covered)), None)
+        if entry:
+            out.append((driver, entry))
+    return out
+
+
+def descriptor_task(tree, entries):
+    """Another strap in a flash descriptor with a hash, and in the backup copy that has the same bytes"""
+    first = entries[0].covered[0][0][0]
+    size = hashread.DESCRIPTOR_SIZE
+    new = bytearray(tree.image[first:first + size])
+    new[DESCRIPTOR_STRAP] ^= 1
+    starts = [start - hashread.DESCRIPTOR_HASH for e in entries for start, _ in e.places]
+    lines = ['image ' + hashlib.sha256(tree.image).hexdigest()]
+    lines += ['replace item %s body %s' % (e.path, NEW_FILE) for e in entries]
+
+    def wrong(result):
+        there = all(result.image[start + DESCRIPTOR_STRAP] == new[DESCRIPTOR_STRAP] for start in starts)
+        return [] if there else ["the change isn't in both copies"]
+    return Task('\n'.join(lines), {NEW_FILE: bytes(new)}, wrong)
+
+
+def unsigned_hash_task(tree, seed):
+    """Something under a hash that can be calculated anew: a driver, which leaves every volume that the hash stands
+    for, or the flash descriptor with its copy"""
+    entries = hashread.renewable(tree.items)
+    found = drivers_under(tree, [e for e in entries if not e.is_descriptor])
+    descriptors = [e for e in entries if e.is_descriptor]
+    if descriptors and (seed % 2 or not found):
+        return descriptor_task(tree, descriptors)
+    if not found:
+        return None
+    driver, entry = chosen(found, seed)
+    copies = files_of(tree.items, guid_of(driver))
+    if len(entry.covered) > 1 and len(copies) > 1:
+        return removed(tree, guid_of(driver) + ' all', len(copies))
+    return removed(tree, name_of_file(tree.items, driver))
+
+
+def one_copy_task(tree, seed):
+    """A driver that leaves only one of the volumes a hash stands for"""
+    entries = [e for e in hashread.renewable(tree.items) if len(e.covered) > 1 and not e.is_descriptor]
+    found = chosen(drivers_under(tree, entries), seed)
+    return found and removed(tree, name_of_file(tree.items, found[0]))
+
+
+def table_task(tree, seed):
+    """Another last byte of an ACPI or Video BIOS table in a raw section. Its checksum has to follow if it was
+    right, and any other one stays"""
+    by_path = {i['path']: i for i in tree.items}
+    found = []
+    for table in tree.items:
+        section = by_path.get(table['path'].rpartition('.')[0])
+        is_raw = section and (section['type'], section['subtype']) == ('Section', SUBTYPES[RAW])
+        if is_raw and replacecheck.table_checksum(table) and guid_of(parent_file(by_path, section)):
+            found.append((table, section))
+    if not found:
+        return None
+    table, section = chosen(found, seed)
+    field, _, result = replacecheck.table_checksum(table)
+    start = table['offset'] - section['header']
+    last = start + table['header'] + table['body'] - 1
+    old = tree.body(section)
+    new = bytearray(old)
+    new[last] ^= 0xFF
+    expected = bytearray(new)
+    if result == 'valid':
+        expected[start + field] = (old[start + field] + old[last] - new[last]) % 256
+    task = replaced_section(tree, section, RAW, bytes(new), bytes(expected))
+    guid = guid_of(parent_file(by_path, section))
+    if len(sections_of(tree.items, guid, RAW)) > 1:
+        return task
+    return Task('%s %s O:%X:%02X' % (guid, RAW, last, new[last]), {}, task.wrong)
 
 
 def patch_task(tree, seed):
@@ -261,8 +361,22 @@ def patch_task(tree, seed):
 TASKS = collections.OrderedDict([
     ('microcode', microcode_task), ('driver', driver_task), ('option-rom', option_rom_task),
     ('insert', insert_task), ('remove', remove_task), ('patch', patch_task),
-    ('larger-microcode', larger_microcode_task), ('smaller-microcode', smaller_microcode_task)])
-NEED_FIT = {'larger-microcode', 'smaller-microcode'}
+    ('larger-microcode', larger_microcode_task), ('smaller-microcode', smaller_microcode_task),
+    ('unsigned-hash', unsigned_hash_task), ('one-copy', one_copy_task), ('table-checksum', table_task)])
+
+
+def has_fit(image):
+    return fitread.SIGNATURE in image
+
+
+# What the bytes of an image have to have for some of the tasks
+NEEDS = {'larger-microcode': has_fit, 'smaller-microcode': has_fit,
+         'unsigned-hash': vendorhashes.right_hashes, 'one-copy': vendorhashes.right_hashes}
+
+
+def is_worth_it(names, image):
+    """Whether it is worth to parse an image for these tasks"""
+    return any(name not in NEEDS or NEEDS[name](image) for name in names)
 
 
 def in_turn(number, count):
@@ -304,6 +418,13 @@ def findings(plan, run):
     return out
 
 
+def wrong_hashes(old, new, text):
+    """What is wrong about the vendor hashes of a changed image, for which the builder printed this"""
+    changes = vendorhashes.changes(old.image, new.image)
+    renewable = {place for e in hashread.renewable(old.items) if e.is_over(changes) for place in e.places}
+    return vendorhashes.wrong_after(old.image, new.image, renewable, BROKEN_HASH in text)
+
+
 def run_tool(tool, image, folder, options):
     before = set(os.listdir(folder))
     r = subprocess.run([tool, image, 'list.txt', *options], cwd=folder, capture_output=True, encoding='utf-8',
@@ -311,8 +432,9 @@ def run_tool(tool, image, folder, options):
     return Run(r.returncode, r.stdout, r.stderr, set(os.listdir(folder)) - before)
 
 
-def check_task(tools, image, folder, task):
+def check_task(tools, tree, folder, task):
     """(the run's exit code, what is wrong, why it was refused)"""
+    image = tree.path
     os.makedirs(folder)
     for name, data in task.files.items():
         with open(os.path.join(folder, name), 'wb') as f:
@@ -324,24 +446,20 @@ def check_task(tools, image, folder, task):
     run = run_tool(tools.builder, image, folder, ['-o', SAVED, *allowed])
     wrong = findings(plan, run)
     if run.code == DONE and SAVED in run.files:
-        wrong += task.wrong(boottest.Firmware(tools, os.path.join(folder, SAVED), folder))
+        result = boottest.Firmware(tools, os.path.join(folder, SAVED), folder)
+        wrong += task.wrong(result) + wrong_hashes(tree, result, plan.out)
     with open(os.path.join(folder, 'output.txt'), 'w') as f:
         f.write(plan.out + plan.err + '\n' + run.out + run.err)
     return run.code, wrong, refusals(run.out)
-
-
-def has_fit(path):
-    """Whether it is worth to parse an image for its FIT"""
-    with open(path, 'rb') as f:
-        return fitread.SIGNATURE in f.read()
 
 
 def check_image(job):
     """[(task, exit code, what is wrong, why it was refused)] of an image. The folder of a task stays when
     something is wrong"""
     tools, image, work, names = job
-    if NEED_FIT.issuperset(names) and not has_fit(image):
-        return []
+    with open(image, 'rb') as f:
+        if not is_worth_it(names, f.read()):
+            return []
     folder = os.path.join(work, os.path.basename(image))
     os.makedirs(folder)
     tree = boottest.Firmware(tools, image, folder)
@@ -351,7 +469,7 @@ def check_image(job):
         task = TASKS[name](tree, seed)
         if task:
             place = os.path.join(folder, name)
-            code, wrong, reasons = check_task(tools, image, place, task)
+            code, wrong, reasons = check_task(tools, tree, place, task)
             out.append((name, code, wrong, reasons))
             if not wrong:
                 shutil.rmtree(place)

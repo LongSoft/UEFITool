@@ -263,6 +263,13 @@ FITs in copies of the BIOS, which no pointer leads to. After a change of how upd
 that has a FIT, with `--task larger-microcode` and `--task smaller-microcode`. `harness.py layout-check --steps 0`
 makes only such changes too, to the first, a middle and the last update of each image, and compares the trees.
 
+After every task `vendorhashes.py` reads the hashes of AMI, Dell, Insyde, Lenovo, Phoenix and the flash descriptor
+from the bytes of both images, without the parser. One that was right has to be right again if it could follow the
+change (`hashread.py` tells that by the records), and any other one keeps its bytes and is asked about. Three
+tasks are for these corrections: `unsigned-hash` changes something under a hash that can follow, in every volume it
+stands for, `one-copy` in one of the volumes alone, and `table-checksum` patches an ACPI or Video BIOS table. After
+a change of which hashes follow, do the first two in every image.
+
 To replace an item of any image by hand, use `uefitool_snapshot --replace-body PATH FILE -o NEWIMAGE IMAGE`, or
 `--replace-item` for the item with its header. PATH is the item's number in the snapshot, such as 0.3.1, and the
 effects of the change go to stdout.

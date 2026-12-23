@@ -34,7 +34,9 @@ INTEGRITY = re.compile(r'^integrity mechanism=(\S+) algorithm=(\S+) result=(\S+)
                        r'range=(?:unknown|([0-9A-F]+)h\+([0-9A-F]+)h)$')
 ERROR = re.compile(r'^(?:replace|back|own|packed) error ')
 # The ends of the effects on a hash, by what became of it
-CHANGED = {'covered': re.compile(r' covers the change at ([0-9A-F]+)h$'),
+# A hash that stands for several volumes names one that doesn't have the change
+OTHER_VOLUME = r"(?:\. It stands for the volume at ([0-9A-F]+)h too, which doesn't have this change)?"
+CHANGED = {'covered': re.compile(r' covers the change at ([0-9A-F]+)h%s$' % OTHER_VOLUME),
            'own': re.compile(r' itself changed at ([0-9A-F]+)h$')}
 NO_RANGE = " doesn't say what it covers"
 EFFECTS_NOW = {'invalid': ' is wrong now', 'not-verified': " can't be verified any more",
@@ -378,6 +380,7 @@ class Comparison:
     def hash_effects(self):
         """The effects on hashes that the two images don't show, and those that the builder says nothing about"""
         before = hashes_of(self.items)
+        volumes = {(known.path, known.kind, start) for known in before.values() for start, _ in known.covered}
         after = collections.defaultdict(list)
         for known in hashes_of(snapread.parse('## tree\n' + '\n'.join(self.parts['items']))).values():
             after[known.key].append(known.result)
@@ -397,9 +400,14 @@ class Comparison:
             # The parser tells whether a change to the bytes of a signature breaks it, if it can verify it
             part = 'covered' if self.changes.are_in(known.covered) else 'own'
             if part == 'covered' or known.result == 'not-verified' and self.changes.are_in(known.own):
+                m = CHANGED['covered'].search(text)
+                other = m and m.group(2) and (known.path, known.kind, int(m.group(2), 16))
                 if not known.is_told(part, kind, text, self.changes):
                     found.append('the %s hash of [%s] has a change, and the effect is %s %s' % (
                         known.kind[0], known.path, kind, text))
+                elif other and (other not in volumes or other[2] in [start for start, _ in known.covered]):
+                    found.append('the %s hash of [%s] has nothing at %sh, and the effect says so' % (
+                        known.kind[0], known.path, m.group(2)))
             elif known.has_no_range and self.changes.ranges:
                 if kind != 'may-break-hash' or not text.endswith(NO_RANGE):
                     found.append('the %s hash of [%s] names no range, and the effect is %s %s' % (

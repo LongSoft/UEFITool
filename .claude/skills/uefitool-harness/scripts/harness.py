@@ -2590,7 +2590,8 @@ def main():
             s.add_argument('--every', type=int, default=1, help='take only each Nth image')
         if command == 'tasks-check':
             s.set_defaults(sets='corpus')
-            s.add_argument('--tasks', type=int, default=2, help='how many tasks to do in each image, up to 8')
+            s.add_argument('--tasks', type=int, default=2,
+                           help='how many tasks to do in each image, up to %d' % len(taskscheck.TASKS))
             s.add_argument('--task', choices=list(taskscheck.TASKS), help='only this one, in each image it fits')
     s.add_argument('--steps', type=int, default=4, help='how many changes to try in each image, up to 24')
     s = sub.add_parser('boot-test')

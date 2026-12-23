@@ -750,35 +750,39 @@ def intel_descriptor_v2_every_region():
     return bytes(b)
 
 
-def bpm_v1_with_pmda(data_addr, data, only_valid=False):
+ALL_HASHES, VALID_HASHES, UNKNOWN_HASHES = 'all', 'valid', 'unknown'
+
+
+def bpm_v1_with_pmda(data_addr, data, kinds=ALL_HASHES):
     """A Boot Guard v1 boot policy without IBB segments, with PMDA elements of versions 1 and 2. The two hold
-    wrong and unknown hashes of the data besides the right ones, unless only valid ones are asked for."""
+    right, wrong and unknown hashes of the data, or only right ones, or only one of an unknown algorithm."""
     sha256, sha1 = hashlib.sha256(data).digest(), hashlib.sha1(data).digest()
     acbp = b'__ACBP__' + struct.pack('<BBBBBBH', 0x10, 0, 1, 0, 0, 0, 0x10)
     ibbs = (b'__IBBS__\x01' + bytes(3) + struct.pack('<IQQIIQQ', 0, 0, 0, 0, 0, 0, 0)
             + struct.pack('<HH', 0x0B, 0) + bytes(32) + struct.pack('<I', 0xFFFFFFF0)
             + struct.pack('<HH', 0x0B, 32) + sha256 + b'\0')
-    v1 = [(sha256, )] if only_valid else [(sha256, ), (b'\x5a' * 32, )]
+    v1 = [(sha256, ), (b'\x5a' * 32, )] if kinds == ALL_HASHES else [(sha256, )]
     pmda1 = b'__PMDA__\x01' + struct.pack('<HII', 0, 1, len(v1)) + b''.join(
         struct.pack('<II', data_addr, len(data)) + h for h, in v1)
-    v2 = [(0x0004, 20, sha1 + bytes(12)), (0x000B, 32, sha256)] + ([] if only_valid else [(0x1234, 32, sha256)])
+    known, unknown = [(0x0004, 20, sha1 + bytes(12)), (0x000B, 32, sha256)], [(0x1234, 32, sha256)]
+    v2 = {ALL_HASHES: known + unknown, VALID_HASHES: known, UNKNOWN_HASHES: unknown}[kinds]
     pmda2 = b'__PMDA__\x01' + struct.pack('<HII', 0, 2, len(v2)) + b''.join(
         struct.pack('<IIHH', data_addr, len(data), alg, n) + h for alg, n, h in v2)
     pmsg = (b'__PMSG__\x01' + struct.pack('<BHBHI', 0x10, 1, 0x10, 2048, 0x10001) + b'\x11' * 256
             + struct.pack('<HBHH', 0x14, 0x10, 2048, 0x0B) + b'\x22' * 256)
-    return acbp + ibbs + pmda1 + pmda2 + pmsg
+    return acbp + ibbs + (b'' if kinds == UNKNOWN_HASHES else pmda1) + pmda2 + pmsg
 
 
 PMDA_VOLUME_SIZE = 0x10000
 
 
-def volume_with_pmda(first_files, data_offset, data, only_valid=False):
+def volume_with_pmda(first_files, data_offset, data, kinds=ALL_HASHES):
     """A 64 KB volume at the top of 4 GB that starts with the given files, with a FIT pointing to a Boot Guard v1
     policy whose PMDA entries hash the data at an offset of the volume."""
     size = PMDA_VOLUME_SIZE
     base = 0x100000000 - size
     first = b''.join(f + b'\xff' * (-len(f) % 8) for f in first_files)
-    bpm = bpm_v1_with_pmda(base + data_offset, data, only_valid)
+    bpm = bpm_v1_with_pmda(base + data_offset, data, kinds)
     bpm_file = ffs_file('44444444-0000-0000-0000-000000000002', 0x01, bpm)
     bpm_offset = 0x48 + len(first) + 24
     fit_offset = bpm_offset - 24 + len(bpm_file) + (-len(bpm_file) % 8) + 24
@@ -851,7 +855,7 @@ def wrong_fields_under_a_hash():
         files.append(ffs_file('44444444-0000-0000-0000-00000000003%u' % i, 0x0B, guided(
             'FC1BCDB0-7D31-49AA-936A-A4600D9DD083', 0x02, struct.pack('<I', zlib.crc32(image)), image)))
     # The headers of the outer volume, the file and the CRC32 section with its checksum, and of the image section
-    return volume_with_pmda(files, 0x48 + 24 + 28 + 4, volumes[0], only_valid=True)
+    return volume_with_pmda(files, 0x48 + 24 + 28 + 4, volumes[0], VALID_HASHES)
 
 
 def file_headers_under_a_hash():
@@ -868,7 +872,75 @@ def file_headers_under_a_hash():
         hdr[17] = -sum(body) & 0xFF
         hdr[23] = 0xF8
         files.append(bytes(hdr) + body)
-    return volume_with_pmda(files, 0x48, files[0][:24], only_valid=True)
+    return volume_with_pmda(files, 0x48, files[0][:24], VALID_HASHES)
+
+
+AMI_HASH_FILES = 'CBC91F44-A4BC-4A5B-8696-703451D0B053', '98DB68E0-5AB6-4A48-80C8-EAC6C51180FC'
+LENOVO_DIGEST_FILES = 'F57757FC-2603-404F-AAE2-34C6232388E8', '9073C955-F663-4CFE-9C04-136E0CAF2836'
+DELL_HASH_FILE = '85CB2173-621F-4745-A81E-98B9C5771AFE'
+PHOENIX_HASH_FILE = '389CC6F2-1EA8-467B-AB8A-78E769AE2A15'
+
+
+def filled(file):
+    """A file with the empty bytes up to the next one"""
+    return file + b'\xff' * (-len(file) % 8)
+
+
+def hashed_volume(tag=0x50):
+    """A volume with two files that a hash is to cover"""
+    name = '55555555-0000-0000-0000-0000000000%02X'
+    return volume([ffs_file(name % (tag + i), 0x02, raw_section(b'hashed!!' * 8)) for i in range(2)])
+
+
+def ami_hash_section(image, ranges, top):
+    """AMI's hash file of version 2 with the hashes of (start, end) in an image, whose end will lie at the offset
+    top, which is the 4 GB border"""
+    entries = (hashlib.sha256(image[a:b]).digest() + struct.pack('<II', 0x100000000 - top + a, b - a)
+               for a, b in ranges)
+    return raw_section(b''.join(entries))
+
+
+def hash_over_a_hash_file():
+    """A volume, one with the AMI hashes of its two halves, and a volume at the top of 4 GB with the hashes of
+    both. After a change in the first one, the hashes in the second are to be calculated before those over them."""
+    drivers = hashed_volume()
+    size, top = len(drivers), 2 * len(drivers) + TOP_VOLUME_SIZE
+    inner = ami_hash_section(drivers, [(0, size // 2), (size // 2, size)], top)
+    image = drivers + volume([ffs_file(AMI_HASH_FILES[1], 0x02, inner)])
+    outer = ami_hash_section(image, [(size, 2 * size), (0, size)], top)
+    return image + top_volume([filled(ffs_file(AMI_HASH_FILES[0], 0x02, outer))], 0xFFFFFFFF)
+
+
+def hash_under_an_unknown_one():
+    """A volume, and one at the top of 4 GB with its AMI hashes. A Boot Guard v1 policy has a hash of an unknown
+    algorithm over these, so nothing tells whether they may change."""
+    drivers = hashed_volume()
+    size = len(drivers)
+    hashes = ami_hash_section(drivers, [(0, size // 2), (size // 2, size)], size + PMDA_VOLUME_SIZE)
+    file = ffs_file(AMI_HASH_FILES[0], 0x02, hashes)
+    return drivers + volume_with_pmda([file], 0x48 + 24, hashes, UNKNOWN_HASHES)
+
+
+def hashes_of_two_equal_volumes():
+    """The same volume twice, and Dell's table with one entry, which stands for both. The hashes can only follow a
+    change that both volumes get."""
+    drivers = hashed_volume()
+    entry = b''.join(hashlib.new(name, drivers).digest() for name in ('sha1', 'sha256', 'sha384', 'sha512'))
+    table = ffs_file(DELL_HASH_FILE, 0x01, b'__MHTS__' + entry + b'\xff' * len(entry))
+    return drivers * 2 + top_volume([filled(table)], 0xFFFFFFFF)
+
+
+def phoenix_range_listed_twice():
+    """A volume, and one at the top of 4 GB with Phoenix's flash map and two hashes of the first one: the right
+    one, and the one of blank bytes. Only the right one may follow a change."""
+    drivers = hashed_volume()
+    size = len(drivers) + TOP_VOLUME_SIZE
+    flash_map = b'_FLASH_MAP' + struct.pack('<HI', 1, 0) + bytes(28) + struct.pack('<II', size, 0)
+    hashes = (hashlib.sha256(data).digest() + struct.pack('<II', 0, len(drivers))
+              for data in (drivers, b'\xff' * len(drivers)))
+    table = b'$HASHTBL' + struct.pack('<I', 2) + b''.join(hashes)
+    files = [ffs_file(PHOENIX_HASH_FILE, 0x01, table), ffs_file(OTHER_GUID, 0x01, flash_map)]
+    return drivers + top_volume([filled(f) for f in files], 0xFFFFFFFF)
 
 
 def acm_v0_with_info_table(chipset_count):
@@ -1161,6 +1233,10 @@ def builders(corpus):
         'crafted-boot-guard-v1-pmda.bin': boot_guard_v1_pmda,
         'crafted-wrong-fields-under-a-hash.bin': wrong_fields_under_a_hash,
         'crafted-file-headers-under-a-hash.bin': file_headers_under_a_hash,
+        'crafted-hash-over-a-hash-file.bin': hash_over_a_hash_file,
+        'crafted-hash-under-an-unknown-one.bin': hash_under_an_unknown_one,
+        'crafted-hashes-of-two-equal-volumes.bin': hashes_of_two_equal_volumes,
+        'crafted-phoenix-range-listed-twice.bin': phoenix_range_listed_twice,
         'crafted-boot-guard-acm-lists-and-ecdsa-km.bin': boot_guard_acm_lists_and_ecdsa_km,
         'crafted-boot-guard-ecc-manifests.bin': boot_guard_ecc_manifests,
         'crafted-microcode-with-ami-table.bin': microcode_with_ami_table,
