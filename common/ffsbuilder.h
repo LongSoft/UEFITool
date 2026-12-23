@@ -218,6 +218,7 @@ private:
 
     // The bytes that a stored hash gets, as something under it changed
     struct NewHash {
+        UModelIndex holder;
         UByteArray bytes;
         UINT8 mechanism;
         UModelIndex cause; // The item with the first change under it, as it was
@@ -259,7 +260,9 @@ private:
     void buildUntilHashesStay(const UModelIndex & root, UByteArray & image);
     bool isInOtherChange(const UModelIndex & index) const;
     bool markNewHash(const RenewableHash & hash, const UByteArray & oldImage, const UByteArray & image);
+    void writeNewHash(const NewHash & hash, const UINT32 offset, const UINT32 place, BuiltBytes & item);
     void writeNewHashes(const UModelIndex & index, BuiltBytes & item);
+    void writeDescriptorHashes(const UModelIndex & index, BuiltBytes & item);
     Distance distanceOf(const UModelIndex & index, const Distance & around) const;
     Distance distanceIn(const UModelIndex & index, const Distance & own) const;
     UINT32 linkDistance(const UModelIndex & index, const Distance & own);

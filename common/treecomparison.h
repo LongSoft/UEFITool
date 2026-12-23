@@ -108,6 +108,8 @@ private:
     void compareNewItem(const ExpectedItem & item, const UModelIndex & newItem);
     bool hasBody(const UModelIndex & oldItem, const UModelIndex & newItem, const UByteArray & expected);
     UByteArray withNewHashes(const UModelIndex & oldItem, const UModelIndex & newItem) const;
+    UByteArray withDescriptorHashes(const UModelIndex & oldItem, const UModelIndex & newItem,
+                                    const UByteArray & bytes) const;
     bool hasSameDataBehindRoom(const UModelIndex & oldItem, const UModelIndex & newItem) const;
     void compareLeaves(const UModelIndex & oldItem, const UModelIndex & newItem);
     void compareItems(const UModelIndex & oldItem, const UModelIndex & newItem);

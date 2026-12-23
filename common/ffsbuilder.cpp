@@ -18,6 +18,7 @@
 #include "builderfields.h"
 #include "bytereader.h"
 #include "compression/packing.h"
+#include "formats/intel/intel_flash_descriptor.h"
 #include "formats/phoenix/phoenix_volume.h"
 #include "formats/uefi/uefi_file.h"
 #include "formats/uefi/uefi_section.h"
@@ -421,16 +422,30 @@ static bool findFirstChange(const std::vector<ByteRanges> & covered, const UByte
     return false;
 }
 
+// Whether a new flash descriptor or its backup copy gets a hash. The user can want a descriptor without one, and a
+// copy only has the hash of the descriptor when it has its other bytes too
+static bool needsDescriptorHash(const TreeModel* model, const RenewableHash & hash, const UByteArray & image)
+{
+    const UByteArray descriptor = image.mid((int)hash.covered[0][0].first, FLASH_DESCRIPTOR_SIZE);
+    return image.mid((int)model->base(hash.holder), FLASH_DESCRIPTOR_SIZE) == descriptor
+        && isDescriptorHashSet(descriptor.mid(FLASH_DESCRIPTOR_HASH_OFFSET, FLASH_DESCRIPTOR_HASH_SIZE));
+}
+
 // Notes the value a hash needs for the image as it was built. Returns whether it has to change for that. One that
-// covers no change keeps its bytes, and so does one that can't be right for all it stands for
+// covers no change keeps its bytes, and so does one that can't be right for all it stands for. New data for the
+// item that holds a hash has the one the user wants, except for a flash descriptor: every change to one goes
+// through its hash
 bool FfsBuilder::markNewHash(const RenewableHash & hash, const UByteArray & oldImage, const UByteArray & image)
 {
-    if (isInOtherChange(hash.holder))
+    const bool isDescriptor = hash.form == StoredHashForms::FlashDescriptor;
+    if (!isDescriptor && isInOtherChange(hash.holder))
+        return false;
+    if (isDescriptor && !needsDescriptorHash(model, hash, image))
         return false;
     std::map<UINT32, NewHash> & hashes = newHashes[hash.holder.internalPointer()];
     const std::map<UINT32, NewHash>::const_iterator known = hashes.find(hash.offset);
     const bool isKnown = known != hashes.end();
-    NewHash wanted = { UByteArray(), hash.mechanism, UModelIndex() };
+    NewHash wanted = { hash.holder, UByteArray(), hash.mechanism, UModelIndex() };
     UINT32 place = 0;
     if (findFirstChange(hash.covered, oldImage, image, place)) {
         wanted.bytes = hashOver(hash, image);
@@ -1563,6 +1578,39 @@ FfsBuilder::BuiltBytes FfsBuilder::buildFitEntry(const UModelIndex & index, cons
     return item;
 }
 
+// Writes the hash at an offset in its holder to a place in the bytes of an item
+void FfsBuilder::writeNewHash(const NewHash & hash, const UINT32 offset, const UINT32 place, BuiltBytes & item)
+{
+    const int start = (int)place;
+    const int size = (int)hash.bytes.size();
+    const UByteArray stored = item.bytes.mid(start, size);
+    if (stored.size() != size || stored == hash.bytes)
+        return;
+    item.bytes = item.bytes.left(start) + hash.bytes + item.bytes.mid(start + size);
+    if (!item.changed.isValid())
+        item.changed = hash.holder;
+    buildCounts.changed += 1;
+    const UString text = integrityMechanismToUString(hash.mechanism)
+        + usprintf(": calculated anew, %s..., was %s...", startOfHash(hash.bytes).constData(),
+                   startOfHash(stored).constData());
+    addLogEntry(hash.holder, BuildResults::Renewed, text, std::vector<UModelIndex>(1, hash.cause));
+    logEntries.back().written = placesOf(model, hash.holder, offset, (UINT32)size);
+}
+
+// The hashes in new data for a flash descriptor, or for the region around it
+void FfsBuilder::writeDescriptorHashes(const UModelIndex & index, BuiltBytes & item)
+{
+    std::map<const void*, std::map<UINT32, NewHash>>::const_iterator holder = newHashes.begin();
+    for (; holder != newHashes.end(); ++holder) {
+        std::map<UINT32, NewHash>::const_iterator hash = holder->second.begin();
+        for (; hash != holder->second.end(); ++hash) {
+            if (isInBuild(index, hash->second.holder))
+                writeNewHash(hash->second, hash->first,
+                             model->base(hash->second.holder) - model->base(index) + hash->first, item);
+        }
+    }
+}
+
 void FfsBuilder::writeNewHashes(const UModelIndex & index, BuiltBytes & item)
 {
     const std::map<const void*, std::map<UINT32, NewHash>>::const_iterator found =
@@ -1570,22 +1618,8 @@ void FfsBuilder::writeNewHashes(const UModelIndex & index, BuiltBytes & item)
     if (found == newHashes.end())
         return;
     std::map<UINT32, NewHash>::const_iterator hash = found->second.begin();
-    for (; hash != found->second.end(); ++hash) {
-        const int start = (int)hash->first;
-        const int size = (int)hash->second.bytes.size();
-        const UByteArray stored = item.bytes.mid(start, size);
-        if (stored.size() != size || stored == hash->second.bytes)
-            continue;
-        item.bytes = item.bytes.left(start) + hash->second.bytes + item.bytes.mid(start + size);
-        if (!item.changed.isValid())
-            item.changed = index;
-        buildCounts.changed += 1;
-        const UString text = integrityMechanismToUString(hash->second.mechanism)
-            + usprintf(": calculated anew, %s..., was %s...", startOfHash(hash->second.bytes).constData(),
-                       startOfHash(stored).constData());
-        addLogEntry(index, BuildResults::Renewed, text, std::vector<UModelIndex>(1, hash->second.cause));
-        logEntries.back().written = placesOf(model, index, hash->first, (UINT32)size);
-    }
+    for (; hash != found->second.end(); ++hash)
+        writeNewHash(hash->second, hash->first, hash->first, item);
 }
 
 FfsBuilder::BuiltBytes FfsBuilder::buildReplacement(const UModelIndex & index, const ItemReplacement & replacement)
@@ -1608,6 +1642,7 @@ FfsBuilder::BuiltBytes FfsBuilder::buildReplacement(const UModelIndex & index, c
     logEntries.back().written = placesOf(model, index, offset, (UINT32)replacement.bytes.size());
     BuildLogEntry blocked = { };
     (void)buildFields(index, item, blocked); // Nothing is kept for a hash here
+    writeDescriptorHashes(index, item);
     return item;
 }
 

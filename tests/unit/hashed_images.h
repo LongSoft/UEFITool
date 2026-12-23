@@ -68,6 +68,11 @@ size_t hashesOfFormat(const size_t format);
 std::string dellImage(const std::vector<std::string> & volumes, const size_t tables = 1);
 std::string lenovoImage(const std::vector<std::string> & volumes);
 
+// A flash descriptor of the 16 KB layout with its hash, and a byte of it that no structure uses
+std::string hashedDescriptor(const char unused);
+// An image with a descriptor and the backup copy behind it
+std::string imageWithDescriptor(const std::string & descriptor, const std::string & backup);
+
 // How many hashes are stored in an image as they should be, by the records of where they are
 size_t countRightHashes(const Parsed & parsed);
 // Builds the image with changes under hashes that nobody signed. All that were right have to be right in the new

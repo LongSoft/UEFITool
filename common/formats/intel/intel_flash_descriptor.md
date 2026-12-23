@@ -103,5 +103,14 @@ The messages of the descriptor are listed with those of the image, under IFD in 
 
 ## For the image builder
 
-- The hash of the 16 KB layout has to be computed again when the descriptor changes, and the backup copy written
-  with it.
+The hash of the 16 KB layout covers all of the descriptor, so any change to it goes through the hash. That's why the
+builder also calculates it in new data that the user has for the descriptor or for the whole region, where it leaves
+the other hashes as they come:
+
+- The backup copy gets the hash too if it has the same bytes as the descriptor.
+- The builder doesn't copy a change into the backup copy, as it can be there to recover from that very change. With
+  a change in one of them alone, the refusal says where to make the same one.
+- New data with zeros in the place of the hash keeps them, and the question about broken hashes comes up.
+- A descriptor with a signed manifest keeps its hash, since the manifest can cover it.
+- A signature over a part of the descriptor with the hash keeps it too. One over all of the descriptor doesn't, as
+  every change breaks it anyway.

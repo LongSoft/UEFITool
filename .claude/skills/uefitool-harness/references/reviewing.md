@@ -221,7 +221,7 @@ this must hold:
   - A hash of unpacked data can stay valid when the byte changes nothing in what the packed data gives.
   - A hash that no signature covers is calculated anew. `hashread.py` finds these from the `stored-hash` records of
     the snapshot, without the builder: just they have to be new, right, and no effect, and the checksums of their
-    files follow.
+    files follow. In a replaced item only the hash of a flash descriptor is new.
   - The bytes of a signature can have room next to it. The parser tells whether a change there breaks it.
 - The changes of items on a recovery path are the ones the builder names.
 - With the bytes back, the image is as it was. Only a field that had been wrong, and the ones over it, differ.

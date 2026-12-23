@@ -16,8 +16,8 @@ def covers(group, start, size, result='valid'):
     return 'integrity mechanism=x algorithm=Bh result=%s group=%d range=%Xh+%Xh' % (result, group, start, size)
 
 
-def stores(group, offset=0, algorithm='B'):
-    return 'stored-hash group=%d offset=%Xh algorithm=%sh form=1' % (group, offset, algorithm)
+def stores(group, offset=0, algorithm='B', form=1):
+    return 'stored-hash group=%d offset=%Xh algorithm=%sh form=%d' % (group, offset, algorithm, form)
 
 
 class Renewable(unittest.TestCase):
@@ -59,6 +59,24 @@ class Renewable(unittest.TestCase):
                            item('0', 0x100, covers(1, 0, 0x80), stores(1), stores(1, 0x20, 'C')))
         self.assertTrue(found[0].is_over([(0x7F, 0x90)]))
         self.assertFalse(found[0].is_over([(0x80, 0x90)]))
+
+    def test_what_covers_all_of_a_flash_descriptor_doesnt_keep_its_hash(self):
+        descriptor = item('0', 0, covers(1, 0, 0x1000), stores(1, 0x320, form=2))
+        found = [('0', [(0x320, 0x340)])]
+        self.check(found, descriptor, item('1', 0x5000, covers(2, 0, 0x4000)))
+        self.check([], descriptor, item('1', 0x5000, covers(2, 1, 0x4000)))
+        self.check(found, descriptor, item('1', 0x5000, covers(2, 0x330, 0x4000), covers(2, 0, 0x330)))
+
+    def test_the_backup_copy_of_a_descriptor_needs_the_same_change(self):
+        main, backup = self.check([('0', [(0x320, 0x340)]), ('1', [(0x1320, 0x1340)])],
+                                  item('0', 0, covers(1, 0, 0x1000), stores(1, 0x320, form=2)),
+                                  item('1', 0x1000, stores(1, 0x320, form=2)))
+        for changes, expected in (([(0xFFF, 0x1000)], (True, False)), ([(0x1FFF, 0x2000)], (False, False)),
+                                  ([(0xFFF, 0x1000), (0x1FFF, 0x2000)], (True, True)),
+                                  # Only one of them has its new hash yet
+                                  ([(0x320, 0x340), (0xFFF, 0x1000), (0x1FFF, 0x2000)], (True, True)),
+                                  ([(0xFFF, 0x1000), (0x1FFE, 0x2000)], (True, False))):
+            self.assertEqual((main.is_over(changes), backup.is_over(changes)), expected)
 
     def test_an_entry_for_two_volumes_needs_the_same_change_in_both(self):
         found = self.check([('0', [(0x400, 0x420)])],

@@ -307,7 +307,7 @@ void ParserContext::addSignatureBlock(const UModelIndex & source, const UINT32 s
 }
 
 void ParserContext::addStoredHash(const UModelIndex & holder, const UINT32 group, const UINT16 algorithm,
-                                  const UINT32 offset)
+                                  const UINT32 offset, const UINT8 form)
 {
     if (!holder.isValid())
         return;
@@ -315,7 +315,7 @@ void ParserContext::addStoredHash(const UModelIndex & holder, const UINT32 group
     hashRecord.group = group;
     hashRecord.offset = offset;
     hashRecord.algorithm = algorithm;
-    hashRecord.form = StoredHashForms::Plain;
+    hashRecord.form = form;
     (void)addRecord(holder, hashRecord);
 }
 

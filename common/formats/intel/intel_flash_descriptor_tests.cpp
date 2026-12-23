@@ -12,9 +12,11 @@
  The tests of the flash descriptor.
  */
 
+#include <cstddef>
 #include <string>
 #include <vector>
 
+#include "../../../tests/unit/hashed_images.h"
 #include "../../../tests/unit/image_helpers.h"
 #include "../../../tests/unit/unit_tests.h"
 #include "../../ffsparser.h"
@@ -22,6 +24,7 @@
 #include "../../treemodel.h"
 #include "../../types.h"
 #include "intel_flash_descriptor.h"
+#include "intel_me_manifest.h"
 
 namespace {
 
@@ -334,6 +337,41 @@ TEST_CASE("The hash of a descriptor in the 16 KB layout covers the descriptor, a
         CHECK(model.coverage(model.index(0, 0, index)) == ofDescriptor);
         CHECK(model.coverage(model.index(1, 0, index)) == ItemCoverage::None);
         CHECK(ParserInvariants(&model).verify(toBytes(image)).empty());
+    }
+}
+
+TEST_CASE("The hash of a descriptor is stored in it and in each backup copy with the same bytes")
+{
+    const std::string descriptor = hashedDescriptor('\xFF');
+    const std::string right = "SHA-256 at 320h over 0h+1000h: right\n";
+    std::string other = descriptor;
+    other[0xD00] = 'x';
+    std::string withManifest = descriptor;
+    put(withManifest, FLASH_DESCRIPTOR_FDV_MANIFEST_OFFSET + offsetof(CPD_MANIFEST_HEADER, HeaderId),
+        ME_MANIFEST_HEADER_ID, sizeof(UINT32));
+    withManifest.replace(FLASH_DESCRIPTOR_HASH_OFFSET, FLASH_DESCRIPTOR_HASH_SIZE, hashOfDescriptor(withManifest));
+    const struct {
+        std::string descriptor;
+        std::string backup;
+        std::string stored[4]; // By the part of the region
+    } cases[] = {
+        { descriptor, descriptor, { right, right } },
+        { descriptor, other, { right, "" } },
+        { descriptor, std::string(FLASH_DESCRIPTOR_SIZE, '\xFF'), { right, "" } },
+        // Nobody can sign it anew, and the manifest can cover the hash
+        { withManifest, withManifest, { "", "" } },
+    };
+    for (size_t i = 0; i < sizeof(cases) / sizeof(cases[0]); i++) {
+        CAPTURE(i);
+        const UByteArray image = toBytes(imageWithDescriptor(cases[i].descriptor, cases[i].backup));
+        TreeModel model;
+        FfsParser parser(&model);
+        REQUIRE(parser.parse(image) == U_SUCCESS);
+        const UModelIndex index = model.index(0, 0, model.index(0, 0));
+        REQUIRE(model.rowCount(index) == 4);
+        for (int row = 0; row < 4; row++)
+            CHECK(storedHashes(model, model.index(row, 0, index), image) == cases[i].stored[row]);
+        CHECK(ParserInvariants(&model).verify(image).empty());
     }
 }
 

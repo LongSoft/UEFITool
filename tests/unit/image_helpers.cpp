@@ -1201,6 +1201,16 @@ static void collectRanges(const TreeModel & model, const UModelIndex & index, co
         collectRanges(model, model.index(i, 0, index), group, ranges);
 }
 
+std::string hashOfDescriptor(const std::string & descriptor)
+{
+    std::string hashed = descriptor;
+    hashed.replace(FLASH_DESCRIPTOR_HASH_OFFSET, SHA256_HASH_SIZE, std::string(SHA256_HASH_SIZE, '\xFF'));
+    for (size_t i = 0; i < hashed.size(); i += sizeof(UINT32))
+        std::reverse(hashed.begin() + i, hashed.begin() + i + sizeof(UINT32));
+    const std::string hash = sha2(hashed, false);
+    return std::string(hash.rbegin(), hash.rend());
+}
+
 std::string storedHashes(const TreeModel & model, const UModelIndex & item, const UByteArray & image)
 {
     const UByteArray bytes = model.header(item) + model.body(item) + model.tail(item);
@@ -1217,7 +1227,9 @@ std::string storedHashes(const TreeModel & model, const UModelIndex & item, cons
             lines += str(usprintf(" %Xh+%Xh", ranges[j].offset, ranges[j].size));
             covered += image.mid((int)ranges[j].offset, (int)ranges[j].size);
         }
-        const UByteArray hash = hashOf(stored.algorithm, covered);
+        UByteArray hash = hashOf(stored.algorithm, covered);
+        if (stored.form == StoredHashForms::FlashDescriptor)
+            hash = toBytes(hashOfDescriptor(std::string(covered.constData(), covered.size())));
         const bool isRight = bytes.mid((int)stored.offset, hash.size()) == hash;
         lines += isRight ? ": right\n" : ": wrong\n";
     }

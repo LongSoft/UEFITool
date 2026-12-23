@@ -166,10 +166,12 @@ class Comparison:
         # The packed items around the changes, whose bodies are packed again
         self.packed = {holder for path in self.replaced for holder in self.holders(path)}
         self.changes = Changes(parts['changed'])
-        # The entries whose hashes follow the changes. One in an item that is replaced has the bytes it was given
+        # The entries whose hashes follow the changes. One in an item that is replaced has the bytes it was given,
+        # but for a flash descriptor, whose hash is calculated for its new bytes
         self.new_hashes = [e for e in hashread.renewable(items) if self.changes.are_in(sum(e.covered, []))
                            and e.is_over(self.changes.ranges)
-                           and not set(self.replaced).intersection((e.path, *rebuildcheck.parents(e.path)))]
+                           and (e.is_descriptor or not set(self.replaced).intersection(
+                               (e.path, *rebuildcheck.parents(e.path))))]
         self.new_groups = {group for e in self.new_hashes for group in e.groups}
         self.causes = set(self.replaced) | {e.path for e in self.new_hashes}
         self.over |= {p for e in self.new_hashes for p in rebuildcheck.parents(e.path)}

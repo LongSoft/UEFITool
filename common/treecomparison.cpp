@@ -19,6 +19,7 @@ WITHOUT WARRANTIES OR REPRESENTATIONS OF ANY KIND, EITHER EXPRESS OR IMPLIED.
 #include "bytereader.h"
 #include "formats/hp/hp_version_block.h"
 #include "formats/intel/intel_fit.h"
+#include "formats/intel/intel_flash_descriptor.h"
 #include "formats/intel/intel_microcode.h"
 #include "formats/phoenix/phoenix_volume.h"
 #include "formats/uefi/uefi_file.h"
@@ -296,6 +297,48 @@ UByteArray TreeComparison::bytesFor(const ExpectedItem & item, UINT32 & firstByt
     return bytes;
 }
 
+// Whether an item has a hash at a place in its bytes that is right for everything it stands for
+static bool hasRightHash(const TreeModel & model, const UModelIndex & index, const UINT32 place,
+                         const std::set<UINT32> & rightGroups)
+{
+    bool isFound = false;
+    const std::vector<ItemRecord> records = model.records(index, RecordKinds::StoredHash);
+    for (size_t i = 0; i < records.size(); i++) {
+        STORED_HASH_RECORD hashRecord = { };
+        if (!ByteReader(records[i].data).read(0, hashRecord) || hashRecord.offset != place)
+            continue;
+        if (rightGroups.count(hashRecord.group) == 0)
+            return false;
+        isFound = true;
+    }
+    return isFound;
+}
+
+// New data for a flash descriptor, or for the region around it and its backup copies, with the hashes that were
+// calculated for it
+UByteArray TreeComparison::withDescriptorHashes(const UModelIndex & oldItem, const UModelIndex & newItem,
+                                                const UByteArray & bytes) const
+{
+    const UByteArray found = newModel.full(newItem);
+    if (found.size() != bytes.size())
+        return bytes;
+    std::vector<std::pair<UModelIndex, UModelIndex>> parts(1, std::make_pair(oldItem, newItem));
+    for (int i = 0; i < std::min(oldModel.rowCount(oldItem), newModel.rowCount(newItem)); i++)
+        parts.push_back(std::make_pair(oldModel.index(i, 0, oldItem), newModel.index(i, 0, newItem)));
+    UByteArray expected = bytes;
+    for (size_t i = 0; i < parts.size(); i++) {
+        const UINT32 place = FLASH_DESCRIPTOR_HASH_OFFSET;
+        if (newModel.type(parts[i].second) != Types::FlashDescriptor
+            || !hasRightHash(oldModel, parts[i].first, place, oldRightHashes)
+            || !hasRightHash(newModel, parts[i].second, place, newRightHashes))
+            continue;
+        const int start = (int)(newModel.base(parts[i].second) - newModel.base(newItem) + place);
+        const int end = start + FLASH_DESCRIPTOR_HASH_SIZE;
+        expected = expected.left(start) + found.mid(start, FLASH_DESCRIPTOR_HASH_SIZE) + expected.mid(end);
+    }
+    return expected;
+}
+
 // Compares a run of items whose place in the new tree other items can have. Takes those that are there from the
 // ones found. The bytes have to be the right ones, whatever items they are in now
 void TreeComparison::compareRange(const std::vector<ExpectedItem> & run, const UModelIndex & oldParent,
@@ -323,7 +366,9 @@ void TreeComparison::compareRange(const std::vector<ExpectedItem> & run, const U
     }
     for (size_t i = 0; i < run.size(); i++) {
         UINT32 firstBytes = 0;
-        const UByteArray wanted = bytesFor(run[i], firstBytes);
+        UByteArray wanted = bytesFor(run[i], firstBytes);
+        if (run[i].replacement)
+            wanted = withDescriptorHashes(run[i].index, newItems[i], wanted);
         const UINT32 place = offsetIn(oldModel, run[i].index, oldParent) - start + firstBytes;
         looseItems.insert(run[i].index.internalPointer());
         if (run[i].replacement)
@@ -570,23 +615,6 @@ bool TreeComparison::hasSameDataBehindRoom(const UModelIndex & oldItem, const UM
         std::swap(longer, shorter);
     const int room = (int)(longer.size() - shorter.size());
     return isEmptyPlace(longer.left(room)) && longer.mid(room) == shorter;
-}
-
-// Whether an item has a hash at a place in its bytes that is right for everything it stands for
-static bool hasRightHash(const TreeModel & model, const UModelIndex & index, const UINT32 place,
-                         const std::set<UINT32> & rightGroups)
-{
-    bool isFound = false;
-    const std::vector<ItemRecord> records = model.records(index, RecordKinds::StoredHash);
-    for (size_t i = 0; i < records.size(); i++) {
-        STORED_HASH_RECORD hashRecord = { };
-        if (!ByteReader(records[i].data).read(0, hashRecord) || hashRecord.offset != place)
-            continue;
-        if (rightGroups.count(hashRecord.group) == 0)
-            return false;
-        isFound = true;
-    }
-    return isFound;
 }
 
 // The header and body an item has to have now: its own, but with each hash that was right and is right again as it

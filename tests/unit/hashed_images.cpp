@@ -20,10 +20,12 @@
 #include "../../common/formats/ami/ami_hash_file.h"
 #include "../../common/formats/dell/dell_volume_hash_table.h"
 #include "../../common/formats/insyde/insyde_flash_device_map.h"
+#include "../../common/formats/intel/intel_flash_descriptor.h"
 #include "../../common/formats/lenovo/lenovo_obb_digest.h"
 #include "../../common/formats/phoenix/phoenix_hash_file.h"
 #include "../../common/formats/uefi/uefi_file.h"
 #include "../../common/formats/uefi/uefi_section.h"
+#include "../../common/types.h"
 #include "../../common/utility.h"
 #include "image_helpers.h"
 #include "unit_tests.h"
@@ -190,6 +192,27 @@ std::string imageHashedBy(const size_t format, const std::vector<std::string> & 
     HashedImage image;
     image.first = files;
     return image.make();
+}
+
+std::string hashedDescriptor(const char unused)
+{
+    const size_t unusedPlace = 0xD00;
+    const UINT16 biosBlock = FLASH_DESCRIPTOR_RESILIENT_REGION_SIZE / FLASH_DESCRIPTOR_SIZE;
+    std::vector<std::vector<UINT16>> regions;
+    regions.push_back(region(Subtypes::DescriptorRegion, 0, biosBlock - 1));
+    regions.push_back(region(Subtypes::BiosRegion, biosBlock, biosBlock + 1));
+    std::string descriptor = intelDescriptor(regions);
+    descriptor[unusedPlace] = unused;
+    return descriptor.replace(FLASH_DESCRIPTOR_HASH_OFFSET, FLASH_DESCRIPTOR_HASH_SIZE,
+                              hashOfDescriptor(descriptor));
+}
+
+std::string imageWithDescriptor(const std::string & descriptor, const std::string & backup)
+{
+    return descriptor
+        + backup
+        + std::string(2 * FLASH_DESCRIPTOR_SIZE, '\xFF')
+        + ffsVolume(std::vector<std::string>(), 2 * FLASH_DESCRIPTOR_SIZE);
 }
 
 static size_t countRightHashesIn(const Parsed & parsed, const UModelIndex & index)

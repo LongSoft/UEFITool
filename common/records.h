@@ -55,7 +55,10 @@ enum : UINT16 {
 
 // How a hash is calculated and stored
 namespace StoredHashForms {
-enum : UINT8 { Plain = 1 };
+enum : UINT8 {
+    Plain = 1,
+    FlashDescriptor = 2 // Over dwords with their bytes reversed and the hash itself as FFh, stored last byte first
+};
 }
 
 // Why an item must stay at its address

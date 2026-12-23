@@ -312,8 +312,13 @@ USTATUS addIntelDescriptorInfo(ParserContext & context, const UByteArray & image
                                const IntelDescriptor & descriptor, const std::vector<IntelRegion> & regions,
                                const UINT32 regionSize, const UINT32 localOffset, const UModelIndex & imageIndex,
                                ItemInfo & info);
+// The hash that the 16 KB layout stores for the descriptor at the start of an image. Empty if that isn't all there
+UByteArray calculateDescriptorHash(const UByteArray & image);
+// Whether the bytes in the place of the hash are one. Zeros mean that the descriptor isn't hashed
+bool isDescriptorHashSet(const UByteArray & storedHash);
+
 // The descriptor, its two backup slots and the spare space of the 16 KB layout, as items of the region, and the
-// record of what the descriptor's hash covers
+// records of what the descriptor's hash covers and where it is stored
 void addResilientDescriptorParts(ParserContext & context, const UByteArray & region,
                                  const UModelIndex & regionIndex);
 

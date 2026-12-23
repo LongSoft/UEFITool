@@ -19,6 +19,7 @@ WITHOUT WARRANTIES OR REPRESENTATIONS OF ANY KIND, EITHER EXPRESS OR IMPLIED.
 #include <utility>
 
 #include "bytereader.h"
+#include "formats/intel/intel_flash_descriptor.h"
 #include "records.h"
 #include "utility.h"
 
@@ -193,6 +194,23 @@ static void addGroup(const RecordGroup & group, CoverCounter & counter)
     counter.add(group.own);
 }
 
+// A flash descriptor lies under its hash as a whole, so what covers all of it breaks with any change to it. Such a
+// signature has nothing left to lose, and the descriptor still needs its hash. Adds these to what doesn't keep one
+static void addCoversOfDescriptor(const std::map<UINT32, RecordGroup> & groups, const StoredEntry & entry,
+                                  CoverCounter & counter)
+{
+    const std::pair<UINT64, UINT64> & descriptor = entry.hashes[0].covered[0][0];
+    for (std::map<UINT32, RecordGroup>::const_iterator it = groups.begin(); it != groups.end(); ++it) {
+        if (it->second.result == IntegrityResults::Invalid || entry.groups.count(it->first) > 0)
+            continue;
+        const ByteRanges covered = joined(it->second.covered);
+        for (size_t i = 0; i < covered.size(); i++) {
+            if (covered[i].first <= descriptor.first && covered[i].second >= descriptor.second)
+                addGroup(it->second, counter);
+        }
+    }
+}
+
 // Goes from the outermost hashes inwards: once those over a hash can be made anew, so can it. What is left in the
 // end lies under something else, or in a circle of hashes that cover each other
 std::vector<RenewableHash> renewableHashes(const TreeModel* model)
@@ -220,6 +238,8 @@ std::vector<RenewableHash> renewableHashes(const TreeModel* model)
             CoverCounter own;
             for (std::set<UINT32>::const_iterator it = left[i].groups.begin(); it != left[i].groups.end(); ++it)
                 addGroup(found.groups[*it], own);
+            if (left[i].hashes[0].form == StoredHashForms::FlashDescriptor)
+                addCoversOfDescriptor(found.groups, left[i], own);
             own.sort();
             if (!isFree(left[i], covers, own)) {
                 others.push_back(left[i]);
@@ -262,5 +282,7 @@ UByteArray hashOver(const RenewableHash & hash, const UByteArray & image)
         if (!readRanges(image, hash.covered[i], other) || other != data)
             return UByteArray();
     }
+    if (hash.form == StoredHashForms::FlashDescriptor)
+        return calculateDescriptorHash(data);
     return hashOf(hash.algorithm, data);
 }

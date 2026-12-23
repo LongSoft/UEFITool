@@ -73,13 +73,14 @@ struct HashTree {
         addRange(items[holder], mechanism, result, (UINT32)covered * ITEM_SIZE, ITEM_SIZE);
     }
 
-    void storeHash(const UModelIndex & item, const UINT16 algorithm, const UINT32 offset)
+    void storeHash(const UModelIndex & item, const UINT16 algorithm, const UINT32 offset,
+                   const UINT8 form = StoredHashForms::Plain)
     {
         STORED_HASH_RECORD record = { };
         record.group = groups;
         record.offset = offset;
         record.algorithm = algorithm;
-        record.form = StoredHashForms::Plain;
+        record.form = form;
         REQUIRE(model.addRecord(item, record));
     }
 
@@ -131,6 +132,37 @@ TEST_CASE("A hash that a signature covers stays, unless the signature is wrong a
         tree.addHash(1, 5);
         tree.addCover(2, 1, IntegrityMechanisms::HpRanges, cases[i].result);
         CHECK(tree.renewable() == cases[i].renewable);
+    }
+}
+
+TEST_CASE("Only a signature over a part of a flash descriptor keeps its hash")
+{
+    // The descriptor is the second item, and the signature has two ranges
+    const struct {
+        UINT32 first[2];
+        UINT32 second[2];
+        UINT8 form;
+        size_t count;
+    } cases[] = {
+        { { 0, 8 * ITEM_SIZE }, { 0, 1 }, StoredHashForms::FlashDescriptor, 1 },
+        { { ITEM_SIZE, 0x20 }, { ITEM_SIZE + 0x20, 0x20 }, StoredHashForms::FlashDescriptor, 1 },
+        { { ITEM_SIZE + 0x20, 0x20 }, { ITEM_SIZE, 0x20 }, StoredHashForms::FlashDescriptor, 1 },
+        { { ITEM_SIZE, 0x20 }, { ITEM_SIZE + 0x21, 0x1F }, StoredHashForms::FlashDescriptor, 0 },
+        { { ITEM_SIZE, ITEM_SIZE - 1 }, { 0, 1 }, StoredHashForms::FlashDescriptor, 0 },
+        { { 0, 1 }, { 2 * ITEM_SIZE, 1 }, StoredHashForms::FlashDescriptor, 1 }, // Not over the hash
+        { { 0, 8 * ITEM_SIZE }, { 0, 1 }, StoredHashForms::Plain, 0 },
+    };
+    for (size_t i = 0; i < sizeof(cases) / sizeof(cases[0]); i++) {
+        CAPTURE(i);
+        HashTree tree;
+        tree.addCover(1, 1, IntegrityMechanisms::DescriptorHash, IntegrityResults::Valid);
+        tree.storeHash(tree.items[1], TCG_HASH_ALGORITHM_ID_SHA256, HASH_PLACE, cases[i].form);
+        tree.groups++;
+        tree.addRange(tree.items[7], IntegrityMechanisms::AptioSignature, IntegrityResults::NotVerified,
+                      cases[i].first[0], cases[i].first[1]);
+        tree.addRange(tree.items[7], IntegrityMechanisms::AptioSignature, IntegrityResults::NotVerified,
+                      cases[i].second[0], cases[i].second[1]);
+        CHECK(renewableHashes(&tree.model).size() == cases[i].count);
     }
 }
 

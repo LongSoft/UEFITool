@@ -660,8 +660,10 @@ static void addBackupCopy(ParserContext & context, ItemInfo & info, const UByteA
 
 // The 16 KB layout hashes the descriptor with SHA-256, over its dwords byte-swapped and with the hash field set to
 // FFh, and stores the hash byte-reversed
-static UByteArray calculateDescriptorHash(const UByteArray & image)
+UByteArray calculateDescriptorHash(const UByteArray & image)
 {
+    if (image.size() < FLASH_DESCRIPTOR_SIZE)
+        return UByteArray();
     // The index of a byte with this mask flipped is that of its mirror in the same dword
     const UINT32 byteInDword = sizeof(UINT32) - 1;
     UByteArray hashed(FLASH_DESCRIPTOR_SIZE, '\xFF');
@@ -677,10 +679,17 @@ static UByteArray calculateDescriptorHash(const UByteArray & image)
     return expectedHash;
 }
 
-// A zero field means the descriptor isn't hashed
-static bool isDescriptorHashSet(const UByteArray & storedHash)
+bool isDescriptorHashSet(const UByteArray & storedHash)
 {
     return storedHash != UByteArray(FLASH_DESCRIPTOR_HASH_SIZE, '\x00');
+}
+
+// A signed manifest at 800h lets the platform verify the descriptor, when the image enables that
+static bool hasDescriptorManifest(const UByteArray & image)
+{
+    CPD_MANIFEST_HEADER fdvManifest = { };
+    return ByteReader(image).read(FLASH_DESCRIPTOR_FDV_MANIFEST_OFFSET, fdvManifest)
+        && fdvManifest.HeaderId == ME_MANIFEST_HEADER_ID;
 }
 
 static void addDescriptorHash(ParserContext & context, ItemInfo & info, const UByteArray & image,
@@ -870,15 +879,12 @@ USTATUS addIntelDescriptorInfo(ParserContext & context, const UByteArray & image
     addBackupCopy(context, info, image, regionSize, localOffset, imageIndex);
     if (resilient) {
         addDescriptorHash(context, info, image, localOffset, imageIndex);
-        // A signed manifest at 800h lets the platform verify the descriptor, when the image enables that
         UINT32 recoveryPolicy = 0;
-        CPD_MANIFEST_HEADER fdvManifest;
-        if (!reader.read(FLASH_DESCRIPTOR_RECOVERY_POLICY_OFFSET, recoveryPolicy)
-            || !reader.read(FLASH_DESCRIPTOR_FDV_MANIFEST_OFFSET, fdvManifest))
+        if (!reader.read(FLASH_DESCRIPTOR_RECOVERY_POLICY_OFFSET, recoveryPolicy))
             return U_INVALID_FLASH_DESCRIPTOR;
         info.hex("Recovery policy", recoveryPolicy, 8);
         UString manifest("none");
-        if (fdvManifest.HeaderId == ME_MANIFEST_HEADER_ID)
+        if (hasDescriptorManifest(image))
             manifest = UString("present");
         info.text("FDV manifest", manifest);
     }
@@ -899,7 +905,8 @@ void addResilientDescriptorParts(ParserContext & context, const UByteArray & reg
                                  const UModelIndex & regionIndex)
 {
     const UByteArray storedHash = region.mid(FLASH_DESCRIPTOR_HASH_OFFSET, FLASH_DESCRIPTOR_HASH_SIZE);
-    if (isDescriptorHashSet(storedHash)) {
+    const bool isHashSet = isDescriptorHashSet(storedHash);
+    if (isHashSet) {
         const ItemProtection protection = { IntegrityMechanisms::DescriptorHash,
                                             TCG_HASH_ALGORITHM_ID_SHA256,
                                             integrityResultOf(storedHash == calculateDescriptorHash(region)),
@@ -913,10 +920,17 @@ void addResilientDescriptorParts(ParserContext & context, const UByteArray & reg
     const UINT8 partSubtypes[] = { Subtypes::MainFlashDescriptor, Subtypes::BackupFlashDescriptor,
                                    Subtypes::BackupFlashDescriptor, Subtypes::SpareFlashDescriptor };
     const char* partNames[] = { "Descriptor", "Backup 1", "Backup 2", "Spare" };
+    // The manifest can cover the hash as well, and nobody but its vendor can sign it anew
+    const bool canFollowChanges = isHashSet && !hasDescriptorManifest(region);
     for (UINT32 i = 0; i < sizeof(partSubtypes); i++) {
         const UINT32 partOffset = i * FLASH_DESCRIPTOR_SIZE;
-        context.model->addItem(partOffset, Types::FlashDescriptor, partSubtypes[i], UString(partNames[i]),
-                               UString(), UString(), UByteArray(), region.mid(partOffset, FLASH_DESCRIPTOR_SIZE),
-                               UByteArray(), regionIndex);
+        const UByteArray data = region.mid(partOffset, FLASH_DESCRIPTOR_SIZE);
+        const UModelIndex part =
+            context.model->addItem(partOffset, Types::FlashDescriptor, partSubtypes[i], UString(partNames[i]),
+                                   UString(), UString(), UByteArray(), data, UByteArray(), regionIndex);
+        // A copy of the descriptor has its hash too
+        if (canFollowChanges && data == region.left(FLASH_DESCRIPTOR_SIZE))
+            context.addStoredHash(part, context.integrityGroups, TCG_HASH_ALGORITHM_ID_SHA256,
+                                  FLASH_DESCRIPTOR_HASH_OFFSET, StoredHashForms::FlashDescriptor);
     }
 }

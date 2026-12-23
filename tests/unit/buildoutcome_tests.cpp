@@ -170,6 +170,38 @@ TEST_CASE("A hash that stands for two volumes is asked about when only one of th
     }
 }
 
+TEST_CASE("A new flash descriptor gets its hash, and needs the same change in its backup copy")
+{
+    const std::string old = hashedDescriptor('\xFF');
+    std::string changed = old;
+    changed[0xD00] = 'n';
+    const Parsed before(imageWithDescriptor(old, old));
+    const UModelIndex region = before.model.index(0, 0, before.model.index(0, 0));
+    const ItemReplacement first = { before.model.index(0, 0, region), toBytes(changed), true };
+    const ItemReplacement second = { before.model.index(1, 0, region), toBytes(changed), true };
+
+    ItemChanges changes;
+    changes.replacements.push_back(first);
+    BuildOutcome outcome = outcomeOf(before, changes);
+    REQUIRE(outcome.refusals.size() == 1);
+    CHECK(outcome.refusals[0].kind == RefusalKinds::NewMessage);
+    CHECK(str(outcome.refusals[0].waysOut) == "Make the same change in the backup copy at 1000h");
+
+    changes.replacements.push_back(second);
+    outcome = outcomeOf(before, changes);
+    CHECK(summary(outcome) == "recovery 1 ");
+    CHECK(str(outcome.questions[0].items[0].text) == "Flash descriptor on the recovery path changed at 320h");
+    REQUIRE(outcome.notes.size() == 1);
+    CHECK(str(outcome.notes[0].text)
+          == "2 hashes calculated anew, the first one: Flash descriptor hash over 0h to 1000h");
+    CHECK((textOf(outcome.image) == imageWithDescriptor(hashedDescriptor('n'), hashedDescriptor('n'))));
+
+    changes.replacements.erase(changes.replacements.begin());
+    outcome = outcomeOf(before, changes);
+    REQUIRE(outcome.refusals.size() == 1);
+    CHECK(str(outcome.refusals[0].waysOut) == "Make the same change in the descriptor at 0h");
+}
+
 TEST_CASE("Several new hashes are one note")
 {
     HashedImage contents = imageWithThreeFiles();

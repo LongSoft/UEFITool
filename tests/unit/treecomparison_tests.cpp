@@ -19,6 +19,7 @@
 
 #include "../../common/bytereader.h"
 #include "../../common/ffsbuilder.h"
+#include "../../common/formats/intel/intel_flash_descriptor.h"
 #include "../../common/formats/intel/intel_fit.h"
 #include "../../common/formats/intel/intel_microcode.h"
 #include "../../common/formats/uefi/uefi_file.h"
@@ -517,6 +518,33 @@ TEST_CASE("A hash may differ where it is right in both images, and only that")
         std::string wasWrong = textOf(before.bytes);
         wasWrong[hash] = (char)(wasWrong[hash] ^ 1);
         CHECK(differencesIn(Parsed(wasWrong), Parsed(image), ItemChanges()).find(otherBody) != std::string::npos);
+    }
+}
+
+TEST_CASE("New data for a flash descriptor may only differ in its hash")
+{
+    const std::string old = hashedDescriptor('\xFF');
+    std::string changed = old;
+    changed[0xD00] = 'n';
+    const std::string wanted = hashedDescriptor('n');
+    const std::string other = hashedDescriptor('o');
+    std::string wrong = wanted;
+    wrong[FLASH_DESCRIPTOR_HASH_OFFSET] ^= 1;
+    const Parsed before(imageWithDescriptor(old, old));
+    const UModelIndex region = before.model.index(0, 0, before.model.index(0, 0));
+    ItemChanges parts = replacing(before.model.index(0, 0, region), changed, true);
+    const ItemReplacement backup = { before.model.index(1, 0, region), toBytes(changed), true };
+    parts.replacements.push_back(backup);
+    const std::string whole = imageWithDescriptor(changed, changed).substr(0, 4 * FLASH_DESCRIPTOR_SIZE);
+    const ItemChanges changes[] = { parts, replacing(region, whole, true) };
+    const std::string inBoth[] = { "Descriptor has another body, at 0h\nDescriptor has another body, at 1000h\n",
+                                   "Region has another body, at 0h\n" };
+    for (size_t i = 0; i < 2; i++) {
+        CAPTURE(i);
+        CHECK(differencesIn(before, Parsed(imageWithDescriptor(wanted, wanted)), changes[i]) == "");
+        // A right hash doesn't excuse another byte, and a wrong one isn't what the user gave
+        CHECK(differencesIn(before, Parsed(imageWithDescriptor(other, other)), changes[i]) == inBoth[i]);
+        CHECK(differencesIn(before, Parsed(imageWithDescriptor(wrong, wrong)), changes[i]) == inBoth[i]);
     }
 }
 

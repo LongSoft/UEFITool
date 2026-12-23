@@ -1,7 +1,8 @@
 """The hashes in an image that nobody signed, found from its snapshot without the builder. The parser says where
 each hash is stored and what it covers. One that is right, and that no other hash or signature covers, can be
 calculated anew after a change, and so can one that only such hashes cover. A hash in a copy of a volume counts as
-covered by what covers it in the volume. replacecheck.py expects just these to change.
+covered by what covers it in the volume, and what covers all of a flash descriptor doesn't keep its hash.
+replacecheck.py expects just these to change.
 """
 import re
 
@@ -15,29 +16,60 @@ COPY = re.compile(r'^volume-copy base=([0-9A-F]+)h ')
 # How many bytes a hash has, by the number of its algorithm
 SIZES = {'4': 20, 'B': 32, 'C': 48, 'D': 64}
 MAX_LEVELS = 4
+# A flash descriptor has its hash in itself, and in each backup copy with the same bytes
+DESCRIPTOR = '2'
+DESCRIPTOR_SIZE, DESCRIPTOR_HASH = 0x1000, 0x320
 
 
 def overlap(left, right):
     return any(a < d and c < b for a, b in left for c, d in right)
 
 
+def inside(changes, start, end):
+    """The parts of the changes in a range, by their places in it"""
+    return [(max(a, start) - start, min(b, end) - start) for a, b in changes if a < end and start < b]
+
+
 class Entry:
     """The hashes in one item for the same bytes: where they lie, and what each group of ranges covers. An entry
     that stands for several identical volumes has a group for each"""
-    def __init__(self, path, groups, covered):
+    def __init__(self, path, groups, covered, form):
         self.path, self.groups, self.covered, self.places, self.copies = path, groups, covered, [], []
+        self.is_descriptor = form == DESCRIPTOR
 
     def is_over(self, changes):
         """Whether it covers a change, and the same one in each volume it stands for"""
-        inside = []
+        if self.is_descriptor:
+            return self.is_same_descriptor(changes)
+        volumes = []
         for ranges in self.covered:
             start, found = 0, []
             for first, last in ranges:
-                found += [(max(a, first) - first + start, min(b, last) - first + start)
-                          for a, b in changes if a < last and first < b]
+                found += [(a + start, b + start) for a, b in inside(changes, first, last)]
                 start += last - first
-            inside.append(found)
-        return bool(inside[0]) and all(found == inside[0] for found in inside)
+            volumes.append(found)
+        return bool(volumes[0]) and all(found == volumes[0] for found in volumes)
+
+    def is_same_descriptor(self, changes):
+        """Whether the descriptor changed, and the copy with this hash in the same way but for the hash"""
+        def changed(start):
+            hash_end = DESCRIPTOR_HASH + SIZES['B']
+            return (inside(changes, start, start + DESCRIPTOR_HASH),
+                    inside(changes, start + hash_end, start + DESCRIPTOR_SIZE))
+        main = changed(self.covered[0][0][0])
+        return any(main) and main == changed(self.places[0][0] - DESCRIPTOR_HASH)
+
+    def is_kept_by(self, ranges):
+        """Whether it can't change as something covers these ranges"""
+        if not overlap(self.places + self.copies, ranges):
+            return False
+        if not self.is_descriptor:
+            return True
+        start, end = self.covered[0][0]
+        for a, b in sorted(ranges):
+            if a <= start < b:
+                start = b
+        return start < end
 
 
 def in_copies(place, volumes):
@@ -63,12 +95,12 @@ def renewable(items):
         for m in filter(None, map(STORED.match, item['records'])):
             if item['base'] is not None:
                 key = item['path'], item['base'] + int(m.group(2), 16), m.group(3)
-                stored.setdefault(key, []).append(m.group(1))
+                stored.setdefault((*key, m.group(4)), []).append(m.group(1))
     entries = {}
-    for (path, start, algorithm), groups in stored.items():
+    for (path, start, algorithm, form), groups in stored.items():
         if all(results.get(g) == 'valid' for g in groups):
             key = path, frozenset(groups)
-            entry = entries.setdefault(key, Entry(path, set(groups), [list(live[g]) for g in groups]))
+            entry = entries.setdefault(key, Entry(path, set(groups), [list(live[g]) for g in groups], form))
             entry.places.append((start, start + SIZES[algorithm]))
             entry.copies += in_copies(entry.places[-1], volumes)
     for item in items:
@@ -78,8 +110,7 @@ def renewable(items):
     live = {group: ranges for group, ranges in live.items() if results.get(group) != 'invalid'}
     left, found = list(entries.values()), []
     for _ in range(MAX_LEVELS):
-        free = [e for e in left
-                if not any(g not in e.groups and overlap(e.places + e.copies, r) for g, r in live.items())]
+        free = [e for e in left if not any(g not in e.groups and e.is_kept_by(r) for g, r in live.items())]
         found += free
         left = [e for e in left if e not in free]
         for entry in free:

@@ -122,6 +122,21 @@ class Unexplained(unittest.TestCase):
             self.check_new_hash(expected, more=(other, signature), effects=[effect],
                                 more_after=tree_of([after, signature]).split('\n')[:-1])
 
+    def test_the_hash_of_a_flash_descriptor_is_new_though_the_descriptor_was_replaced(self):
+        region = ('0.1', 'Region / Descriptor', 0x1000, 0, 0x4000, (),
+                  ('integrity mechanism=descriptor-hash algorithm=Bh result=valid group=5 range=1000h+1000h',))
+        descriptor = ('0.1.0', 'Flash descriptor / Main', 0x1000, 0, 0x1000, (),
+                      ('stored-hash group=5 offset=320h algorithm=Bh form=2',))
+        hash_line = ('[0.1.0] Flash descriptor hash: calculated anew, 01234567..., was 89abcdef..., '
+                     'as [0.1.0] changed')
+        parts = {'replaced': REPLACED + ['[0.1.0] byte at 1FFFh'], 'items_': tree_of([region]).split('\n')[:-1],
+                 'back': DEFAULT['back'] + ['[0.1.0] put back']}
+        build = BUILD + ['[0.1.0] Body replaced']
+        items = ITEMS + (region, descriptor)
+        self.check([], items, build=build + [hash_line], changed=CHANGED + ['1320h+20h', '1FFFh+1h'], **parts)
+        self.check(['[0.1.0] has 0 new hashes, not 1'], items, build=build,
+                   changed=CHANGED + ['1FFFh+1h'], **parts)
+
     def test_a_hash_that_stays_as_it_was_is_found(self):
         records = (integrity(0x48, 0x40, 'invalid', 5),)
         self.check_new_hash(['[0.0.1.0] has 0 new hashes, not 1',

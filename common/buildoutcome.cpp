@@ -24,6 +24,7 @@ WITHOUT WARRANTIES OR REPRESENTATIONS OF ANY KIND, EITHER EXPRESS OR IMPLIED.
 #include "formats/intel/intel_acm.h"
 #include "formats/intel/intel_bios_guard.h"
 #include "formats/intel/intel_boot_guard.h"
+#include "formats/intel/intel_flash_descriptor.h"
 #include "formats/intel/intel_fsp.h"
 #include "formats/intel/intel_microcode.h"
 #include "formats/intel/intel_pfr.h"
@@ -478,6 +479,7 @@ private:
     void addToHashQuestion(const OutcomeLine & line);
     std::vector<ItemPair> newItems() const;
     bool isNewData(const UModelIndex & index) const;
+    UString wayOutOf(const BuildEffect & effect, const UModelIndex & item) const;
     void judgeMessage(const BuildEffect & effect);
     void judgeLog();
     void addNote(const UINT8 result, const bool isForMicrocode = false);
@@ -810,6 +812,20 @@ void BuildJudge::addToHashQuestion(const OutcomeLine & line)
     questions[risk].push_back(line);
 }
 
+// What to do about a new message. The platform recovers from the backup copy of a flash descriptor, so nobody else
+// makes a change in it: the user can have a reason to keep the old one, and gets to know that it's there
+UString BuildJudge::wayOutOf(const BuildEffect & effect, const UModelIndex & item) const
+{
+    if (effect.message != IntelImageMessages::BackupCopyDiffers)
+        return UString("Take the change back that it comes from, or use other data");
+    const UINT32 base = before.model.base(item);
+    const bool isInDescriptor =
+        before.bytes.mid((int)base, FLASH_DESCRIPTOR_SIZE) != after.bytes.mid((int)base, FLASH_DESCRIPTOR_SIZE);
+    if (isInDescriptor)
+        return usprintf("Make the same change in the backup copy at %Xh", base + FLASH_DESCRIPTOR_SIZE);
+    return usprintf("Make the same change in the descriptor at %Xh", base);
+}
+
 // The item of a message is one of the new tree, which nobody has once the outcome is there
 void BuildJudge::judgeMessage(const BuildEffect & effect)
 {
@@ -825,10 +841,9 @@ void BuildJudge::judgeMessage(const BuildEffect & effect)
     else if (isOtherCopy)
         outcome.notes.push_back(line);
     else
-        outcome.refusals.push_back(
-            refusalOfKind(RefusalKinds::NewMessage, line,
-                          lineOf(item, UString("The image doesn't have this without the changes")),
-                          UString("Take the change back that it comes from, or use other data")));
+        outcome.refusals.push_back(refusalOfKind(
+            RefusalKinds::NewMessage, line,
+            lineOf(item, UString("The image doesn't have this without the changes")), wayOutOf(effect, item)));
 }
 
 // Whether a line of the log is about an update that moved, or a file or section that grew for its updates. Of

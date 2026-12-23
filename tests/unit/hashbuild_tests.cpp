@@ -19,6 +19,7 @@
 
 #include "../../common/ffsbuilder.h"
 #include "../../common/formats/ami/ami_hash_file.h"
+#include "../../common/formats/intel/intel_flash_descriptor.h"
 #include "../../common/formats/uefi/uefi_file.h"
 #include "../../common/formats/uefi/uefi_section.h"
 #include "../../common/types.h"
@@ -131,6 +132,90 @@ TEST_CASE("The hashes of a volume are calculated anew in each of Dell's tables")
     CHECK(entriesOf(log, BuildResults::Renewed).size() == 8);
     const std::string file = ffsFile('A', EFI_FV_FILETYPE_FREEFORM, ffsSection(EFI_SECTION_RAW, other));
     CHECK(image == dellImage(std::vector<std::string>(1, ffsVolume({ file }, HASHED_VOLUME_SIZE)), 2));
+}
+
+// What becomes of an image with a descriptor and its backup copy when both or one of them are replaced
+static std::string withDescriptors(const std::string & image, const std::string & descriptor,
+                                   const std::string & backup, size_t & renewed)
+{
+    const Parsed before(image);
+    const UModelIndex region = before.model.index(0, 0, before.model.index(0, 0));
+    ItemChanges changes;
+    if (!descriptor.empty())
+        changes = replacing(before.model.index(0, 0, region), descriptor, true);
+    if (!backup.empty()) {
+        const ItemReplacement second = { before.model.index(1, 0, region), toBytes(backup), true };
+        changes.replacements.push_back(second);
+    }
+    std::string result;
+    std::vector<BuildLogEntry> log;
+    REQUIRE(built(before, changes, result, &log).error == ReplaceErrors::None);
+    renewed = entriesOf(log, BuildResults::Renewed).size();
+    return result;
+}
+
+TEST_CASE("The hash of a new flash descriptor is calculated, also in a backup copy with the same bytes")
+{
+    const std::string old = hashedDescriptor('\xFF');
+    const std::string wanted = hashedDescriptor('n');
+    const std::string noHash(FLASH_DESCRIPTOR_HASH_SIZE, '\0');
+    std::string changed = old; // With the old hash
+    changed[0xD00] = 'n';
+    std::string withoutHash = changed;
+    withoutHash.replace(FLASH_DESCRIPTOR_HASH_OFFSET, FLASH_DESCRIPTOR_HASH_SIZE, noHash);
+    std::string wrong = old;
+    wrong[FLASH_DESCRIPTOR_HASH_OFFSET] ^= 1;
+    std::string changedWrong = changed;
+    changedWrong[FLASH_DESCRIPTOR_HASH_OFFSET] ^= 1;
+    const struct {
+        std::string old;
+        std::string descriptor; // The new data, empty for a part that stays
+        std::string backup;
+        std::string wantedDescriptor;
+        std::string wantedBackup;
+        size_t renewed;
+    } cases[] = {
+        { old, changed, changed, wanted, wanted, 2 },
+        { old, changedWrong, changedWrong, wanted, wanted, 2 },
+        { old, wanted, wanted, wanted, wanted, 0 },
+        { old, changed, "", wanted, old, 1 },
+        { old, "", changed, old, changed, 0 },
+        { old, changed, changedWrong, wanted, changedWrong, 1 },
+        // The user wants none
+        { old, withoutHash, withoutHash, withoutHash, withoutHash, 0 },
+        // It was wrong before, so nobody needs it
+        { wrong, changedWrong, changedWrong, changedWrong, changedWrong, 0 },
+    };
+    for (size_t i = 0; i < sizeof(cases) / sizeof(cases[0]); i++) {
+        CAPTURE(i);
+        size_t renewed = 0;
+        const std::string image = withDescriptors(imageWithDescriptor(cases[i].old, cases[i].old),
+                                                  cases[i].descriptor, cases[i].backup, renewed);
+        CHECK((image == imageWithDescriptor(cases[i].wantedDescriptor, cases[i].wantedBackup)));
+        CHECK(renewed == cases[i].renewed);
+    }
+}
+
+TEST_CASE("The hash of a flash descriptor is calculated in new data for its whole region too")
+{
+    std::string changed = hashedDescriptor('\xFF');
+    const Parsed before(imageWithDescriptor(changed, changed));
+    const std::string wanted = imageWithDescriptor(hashedDescriptor('n'), hashedDescriptor('n'));
+    changed[0xD00] = 'n';
+    const std::string region = imageWithDescriptor(changed, changed).substr(0, 4 * FLASH_DESCRIPTOR_SIZE);
+    const UModelIndex index = before.model.index(0, 0, before.model.index(0, 0));
+    CHECK((builtWithNewHashes(before, replacing(index, region, true)) == wanted));
+}
+
+TEST_CASE("A flash descriptor of the 4 KB layout has no hash to calculate")
+{
+    const Parsed before(intelImage(false));
+    const UModelIndex region = before.model.index(0, 0, before.model.index(0, 0));
+    std::string descriptor = textOf(before.bytes).substr(0, FLASH_DESCRIPTOR_SIZE);
+    descriptor[0xD00] = 'n';
+    std::string image;
+    REQUIRE(built(before, replacing(region, descriptor, true), image).error == ReplaceErrors::None);
+    CHECK((image == descriptor + textOf(before.bytes).substr(FLASH_DESCRIPTOR_SIZE)));
 }
 
 TEST_CASE("The log says what a hash was and is, and what changed under it")

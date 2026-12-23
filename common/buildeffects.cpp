@@ -492,7 +492,8 @@ static const char* recoveryPathName(const UINT8 reason)
     }
 }
 
-// Whether a place lies in an item with a new hash, or in the header of its file, whose checksum follows
+// Whether a place lies in an item with a new hash, or in the header of its file, whose checksum follows. An item
+// with new data has changes of its own
 bool EffectFinder::isAtNewHash(const UINT64 place) const
 {
     const UModelIndex item = before.model.findByBase((UINT32)place);
@@ -500,7 +501,7 @@ bool EffectFinder::isAtNewHash(const UINT64 place) const
         UModelIndex holder = newHashHolders[i];
         while (holder.isValid() && holder != item && before.model.type(holder) != Types::File)
             holder = before.model.parent(holder);
-        if (holder.isValid() && holder == item)
+        if (holder.isValid() && holder == item && oldNumbers.count(item.internalPointer()) == 0)
             return true;
     }
     return false;
