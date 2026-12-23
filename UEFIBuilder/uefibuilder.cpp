@@ -162,10 +162,12 @@ UINT8 BuilderRun::readFiles()
     return code;
 }
 
-// Nothing that the run reads is written over, whatever name leads to it
+// Nothing that the run reads is written over, whatever name leads to it. What can't be written is found out here,
+// so that nobody waits for a build that can't be saved, and a plan says so too
 UINT8 BuilderRun::checkOutput(const std::string & name)
 {
-    if (!isThere(besideFile(name, ".")))
+    const std::string folder = besideFile(name, ".");
+    if (!isThere(folder))
         return stop(ExitCodes::WrongFile, "The folder for " + name + " isn't there");
     if (isNoFile(name))
         return stop(ExitCodes::WrongFile, name + " isn't a file that can be replaced");
@@ -178,6 +180,10 @@ UINT8 BuilderRun::checkOutput(const std::string & name)
             return stop(ExitCodes::WrongFile,
                         name + " is a file that the changes come from, which stays as it is");
     }
+    if (!takesNewFiles(folder))
+        return stop(ExitCodes::WrongFile, "No new file can be made in the folder for " + name);
+    if (isProtected(name))
+        return stop(ExitCodes::WrongFile, name + " is write-protected, so it stays as it is");
     return ExitCodes::Done;
 }
 

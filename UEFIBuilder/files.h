@@ -32,6 +32,12 @@ bool isThere(const std::string & name);
 // Whether the name is taken by something that isn't a file, such as a folder or a device
 bool isNoFile(const std::string & name);
 
+// Whether there is a file that is protected against writing
+bool isProtected(const std::string & name);
+
+// Whether new files can be made in a folder
+bool takesNewFiles(const std::string & folder);
+
 // Whether both names lead to one file, in whatever spelling or through a link. False if one of them isn't there
 bool isSameFile(const std::string & first, const std::string & second);
 

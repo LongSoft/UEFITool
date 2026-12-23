@@ -79,12 +79,18 @@ std::vector<std::string> systemArguments(int argc, char* argv[])
     return words;
 }
 
-static bool identify(const std::string & name, FileIdentity & identity)
+// Opens a file or a folder that is there to ask about it, or fails if it doesn't give that access
+static HANDLE openToAsk(const std::string & name, const DWORD access)
 {
     const DWORD anyShare = FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE;
     // The flag is for folders, which can't be opened without it
-    const HANDLE handle =
-        CreateFileW(toSystem(name).c_str(), 0, anyShare, NULL, OPEN_EXISTING, FILE_FLAG_BACKUP_SEMANTICS, NULL);
+    return CreateFileW(toSystem(name).c_str(), access, anyShare, NULL, OPEN_EXISTING, FILE_FLAG_BACKUP_SEMANTICS,
+                       NULL);
+}
+
+static bool identify(const std::string & name, FileIdentity & identity)
+{
+    const HANDLE handle = openToAsk(name, 0);
     if (handle == INVALID_HANDLE_VALUE)
         return false;
     BY_HANDLE_FILE_INFORMATION info = { };
@@ -126,10 +132,20 @@ static FILE* createNew(const std::string & name)
         "wb");
 }
 
-static bool isProtected(const std::string & name)
+bool isProtected(const std::string & name)
 {
     const DWORD attributes = GetFileAttributesW(toSystem(name).c_str());
     return attributes != INVALID_FILE_ATTRIBUTES && (attributes & FILE_ATTRIBUTE_READONLY) != 0;
+}
+
+// Opening the folder asks for the right alone and makes nothing. Its attribute for "read only" means another thing
+bool takesNewFiles(const std::string & folder)
+{
+    const HANDLE handle = openToAsk(folder, FILE_ADD_FILE);
+    if (handle == INVALID_HANDLE_VALUE)
+        return false;
+    CloseHandle(handle);
+    return true;
 }
 
 static bool renameFile(const std::string & from, const std::string & to)
@@ -188,9 +204,14 @@ static FILE* createNew(const std::string & name)
     return file;
 }
 
-static bool isProtected(const std::string & name)
+bool isProtected(const std::string & name)
 {
-    return access(name.c_str(), W_OK) != 0;
+    return isThere(name) && access(name.c_str(), W_OK) != 0;
+}
+
+bool takesNewFiles(const std::string & folder)
+{
+    return access(folder.c_str(), W_OK | X_OK) == 0;
 }
 
 static bool renameFile(const std::string & from, const std::string & to)
@@ -267,7 +288,7 @@ static FILE* createBeside(const std::string & name, std::string & otherName)
 // Writes a file under a name that nothing has yet, and returns that name, or an empty one
 static std::string writeUnderOtherName(const NewFile & newFile)
 {
-    if (isThere(newFile.name) && (isNoFile(newFile.name) || isProtected(newFile.name)))
+    if (isNoFile(newFile.name) || isProtected(newFile.name))
         return std::string();
     std::string otherName;
     FILE* const file = createBeside(newFile.name, otherName);

@@ -20,6 +20,8 @@
 
 #if defined(_WIN32)
 #include <direct.h>
+#include <io.h>
+#include <sys/stat.h>
 #else
 #include <sys/stat.h>
 #include <unistd.h>
@@ -68,6 +70,28 @@ struct TestFolder {
         return filePath;
     }
 };
+
+// Protects a file against writing, or takes that away again, without which Windows doesn't remove it
+inline void setProtected(const std::string & name, const bool isOn)
+{
+#if defined(_WIN32)
+    const int mode = isOn ? _S_IREAD : _S_IREAD | _S_IWRITE;
+    REQUIRE(_chmod(name.c_str(), mode) == 0);
+#else
+    const mode_t mode = isOn ? S_IRUSR : S_IRUSR | S_IWUSR;
+    REQUIRE(chmod(name.c_str(), mode) == 0);
+#endif
+}
+
+// The user root may write everything, whatever is protected
+inline bool isRoot()
+{
+#if defined(_WIN32)
+    return false;
+#else
+    return geteuid() == 0;
+#endif
+}
 
 inline std::string contentOf(const std::string & name)
 {

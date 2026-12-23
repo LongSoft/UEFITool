@@ -60,6 +60,9 @@ TEST_CASE("What isn't there or is a folder can't be read")
     CHECK(isNoFile(FOLDER));
     CHECK(contentOf(FOLDER) == "can't be read");
     CHECK_FALSE(isNoFile(folder.file("a.bin", "abc")));
+    CHECK(takesNewFiles(FOLDER));
+    CHECK(takesNewFiles("."));
+    CHECK_FALSE(takesNewFiles(missing));
 }
 
 TEST_CASE("A file replaces an older one with its name")
@@ -193,17 +196,23 @@ TEST_CASE("A link leads to the file, and writing over it leaves that file alone"
     CHECK(contentOf(soft) == "new");
 }
 
+#endif
+
 TEST_CASE("A file that is protected isn't replaced")
 {
     TestFolder folder(FOLDER);
     const std::string name = folder.file("a.bin", "abc");
-    REQUIRE(chmod(name.c_str(), S_IRUSR) == 0);
-    if (access(name.c_str(), W_OK) != 0) { // The user root may write all files
+    CHECK_FALSE(isProtected(name));
+    CHECK_FALSE(isProtected(folder.file("missing.bin")));
+    setProtected(name, true);
+    if (!isRoot()) {
+        CHECK(isProtected(name));
         CHECK_FALSE(writeFile(name, toBytes("new")));
         CHECK(contentOf(name) == "abc");
     }
+    setProtected(name, false);
+    CHECK(writeFile(name, toBytes("new")));
 }
-#endif
 
 TEST_CASE("A name alone has no folders")
 {

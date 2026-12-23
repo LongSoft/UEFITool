@@ -17,6 +17,10 @@
 #include <string>
 #include <vector>
 
+#if !defined(_WIN32)
+#include <sys/stat.h>
+#endif
+
 #include "../../UEFIBuilder/files.h"
 #include "../../UEFIBuilder/uefibuilder.h"
 #include "../../common/buildsession.h"
@@ -272,6 +276,50 @@ TEST_CASE("An older image stays as it was until there is a new one")
     CHECK(runWith(done).code == ExitCodes::Done);
     CHECK(contentOf(folder.output) != "old");
 }
+
+TEST_CASE("An older image or log that is protected is named before anything is built, for a plan as well")
+{
+    BuilderFolder folder;
+    const std::string list = folder.list("remove " + guidOf('A'));
+    const std::string log = folder.output + ".log";
+    REQUIRE(writeFile(folder.output, toBytes("old")));
+    REQUIRE(writeFile(log, toBytes("old log")));
+    const std::string names[] = { folder.output, log };
+    for (size_t i = 0; i < sizeof(names) / sizeof(names[0]) && !isRoot(); i++) {
+        CAPTURE(names[i]);
+        setProtected(names[i], true);
+        const Run planned = runWith({ folder.image, list, "-o", folder.output, "--plan" });
+        CHECK(planned.code == ExitCodes::WrongFile);
+        CHECK(planned.out.empty());
+        CHECK(holds(planned.err, ": " + names[i] + " is write-protected"));
+        const Run made = runWith({ folder.image, list, "-o", folder.output });
+        CHECK(made.code == ExitCodes::WrongFile);
+        CHECK(made.err == planned.err);
+        setProtected(names[i], false);
+    }
+    CHECK(contentOf(folder.output) == "old");
+    CHECK(contentOf(log) == "old log");
+}
+
+#if !defined(_WIN32)
+TEST_CASE("A folder that takes no new files is named before anything is built, for a plan as well")
+{
+    BuilderFolder folder;
+    const std::string list = folder.list("remove " + guidOf('A'));
+    REQUIRE(chmod(FOLDER, S_IRUSR | S_IXUSR) == 0);
+    if (!isRoot()) {
+        const Run planned = runWith({ folder.image, list, "-o", folder.output, "--plan" });
+        CHECK(planned.code == ExitCodes::WrongFile);
+        CHECK(planned.out.empty());
+        CHECK(holds(planned.err, ": No new file can be made in the folder for " + folder.output));
+        const Run made = runWith({ folder.image, list, "-o", folder.output });
+        CHECK(made.code == ExitCodes::WrongFile);
+        CHECK(made.err == planned.err);
+    }
+    REQUIRE(chmod(FOLDER, S_IRWXU) == 0);
+    CHECK_FALSE(isThere(folder.output));
+}
+#endif
 
 #if defined(_WIN32)
 TEST_CASE("If another program has the older image or its log open, both stay as they were")

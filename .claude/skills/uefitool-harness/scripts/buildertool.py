@@ -37,6 +37,7 @@ def write_inputs(folder):
         'mistake.txt': b'remove\n',
         'place.txt': b'remove item 0.0.0\n',
         'protected/image.bin': make_crafted.volume([first], size=0x1000),
+        'kept.bin': b'an older image',
     }
     for name, data in files.items():
         path = os.path.join(folder, name)
@@ -44,6 +45,7 @@ def write_inputs(folder):
         with open(path, 'wb') as f:
             f.write(data)
     os.chmod(os.path.join(folder, 'protected'), 0o500)
+    os.chmod(os.path.join(folder, 'kept.bin'), 0o400)
 
 
 def cases(folder):
@@ -84,7 +86,12 @@ def cases(folder):
         Case('output is a folder', [image, 'changes.txt', '-o', 'protected'], 6, 'protected', ()),
         Case('output in no folder', [image, 'changes.txt', '-o', 'missing/new.bin'], 6, 'missing/new.bin', ()),
         Case('output in a protected folder', [image, 'changes.txt', '-o', 'protected/new.bin'], 6,
-             'protected/new.bin', ()),
+             'No new file can be made in the folder for protected/new.bin', ()),
+        Case('plan for a protected folder', [image, 'changes.txt', '-o', 'protected/new.bin', '--plan'], 6,
+             'No new file can be made in the folder for protected/new.bin', ()),
+        Case('protected output', [image, 'changes.txt', '-o', 'kept.bin'], 6, 'kept.bin is write-protected', ()),
+        Case('plan for a protected output', [image, 'changes.txt', '-o', 'kept.bin', '--plan'], 6,
+             'kept.bin is write-protected', ()),
     ]
 
 
