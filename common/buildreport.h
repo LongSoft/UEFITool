@@ -34,9 +34,6 @@ WITHOUT WARRANTIES OR REPRESENTATIONS OF ANY KIND, EITHER EXPRESS OR IMPLIED.
 // that a terminal obeys, which become question marks
 UString inOneLine(const UString & text);
 
-// Where an item is: its rows in the tree, and its offset if it isn't in packed data
-UString positionOf(const TreeModel & model, const UModelIndex & index);
-
 // The first word of what a change does, such as "Replace"
 UString actionWord(const ImageChange & change);
 

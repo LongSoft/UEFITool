@@ -146,7 +146,10 @@ TEST_CASE("All hashes that break are one question, and so are those that can't b
     pathRecord.reason = RecoveryPathReasons::Fit;
     REQUIRE(image.model.addRecord(image.item, pathRecord));
     const BuildOutcome outcome = outcomeOf(image, 0x28);
-    REQUIRE(summary(outcome) == "broken-hash 3 unverified-hash 1 recovery 1 ");
+    // Three hashes that nothing tells apart are one line
+    REQUIRE(summary(outcome) == "broken-hash 1 unverified-hash 1 recovery 1 ");
+    CHECK(holds(outcome.questions[0].items[0].text, "covers the change at 28h (3 times)"));
+    CHECK_FALSE(holds(outcome.questions[1].items[0].text, "times"));
     CHECK(outcome.canBeSaved());
     for (size_t i = 0; i < outcome.questions.size(); i++) {
         CHECK_FALSE(outcome.questions[i].text.isEmpty());
@@ -154,6 +157,22 @@ TEST_CASE("All hashes that break are one question, and so are those that can't b
     }
     CHECK(holds(outcome.questions[0].items[0].text, "Dell"));
     CHECK(holds(outcome.questions[2].items[0].text, "FIT"));
+}
+
+TEST_CASE("Hashes of the same kind in several items are told apart by where the items are")
+{
+    PlainImage image;
+    image.addHash(IntegrityResults::Valid, 0, 0x40);
+    INTEGRITY_RECORD other = { };
+    other.size = 0x40;
+    other.group = 1;
+    other.mechanism = IntegrityMechanisms::DellRanges;
+    other.result = IntegrityResults::Valid;
+    REQUIRE(image.model.addRecord(image.root, other));
+    const BuildOutcome outcome = outcomeOf(image, 0x28);
+    REQUIRE(summary(outcome) == "broken-hash 2 ");
+    CHECK(holds(outcome.questions[0].items[0].text, "covers the change at 28h (0 at 0h)"));
+    CHECK(holds(outcome.questions[0].items[1].text, "covers the change at 28h (0.0 at 20h)"));
 }
 
 TEST_CASE("An address that leads to something else is a question")

@@ -87,6 +87,10 @@ struct BuildOutcome {
 // An item in words. A file goes by the name its section gives it, and a section by its file
 UString nameOf(const TreeModel & model, const UModelIndex & index);
 
+// Where an item is: its rows in the tree, such as 0.0.1, alone and with its offset if it isn't in packed data
+UString pathOf(const UModelIndex & index);
+UString positionOf(const TreeModel & model, const UModelIndex & index);
+
 // The CPU ID that the header of a microcode update names, in the short form for AMD's, as the tree shows it.
 // Returns false for any other item
 bool microcodeCpuIdOf(const TreeModel & model, const UModelIndex & index, UINT32 & cpuId);

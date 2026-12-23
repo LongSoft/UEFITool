@@ -47,26 +47,6 @@ static std::vector<UString> eachInOneLine(const std::vector<UString> & texts)
     return lines;
 }
 
-static UString pathOf(const UModelIndex & index)
-{
-    UString rows;
-    for (UModelIndex item = index; item.isValid(); item = item.parent()) {
-        const UString row = usprintf("%u", (UINT32)item.row());
-        if (rows.isEmpty())
-            rows = row;
-        else
-            rows = row + UString(".") + rows;
-    }
-    return rows;
-}
-
-UString positionOf(const TreeModel & model, const UModelIndex & index)
-{
-    if (!model.inImage(index))
-        return pathOf(index) + UString(" in packed data");
-    return pathOf(index) + usprintf(" at %Xh", model.base(index));
-}
-
 UString actionWord(const ImageChange & change)
 {
     switch (change.kind) {

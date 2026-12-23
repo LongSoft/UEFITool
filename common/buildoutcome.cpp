@@ -14,6 +14,7 @@ WITHOUT WARRANTIES OR REPRESENTATIONS OF ANY KIND, EITHER EXPRESS OR IMPLIED.
 #include "buildoutcome.h"
 
 #include <cstring>
+#include <map>
 #include <set>
 
 #include "bytereader.h"
@@ -109,6 +110,26 @@ bool microcodeCpuIdOf(const TreeModel & model, const UModelIndex & index, UINT32
         return true;
     }
     return false;
+}
+
+UString pathOf(const UModelIndex & index)
+{
+    UString rows;
+    for (UModelIndex item = index; item.isValid(); item = item.parent()) {
+        const UString row = usprintf("%u", (UINT32)item.row());
+        if (rows.isEmpty())
+            rows = row;
+        else
+            rows = row + UString(".") + rows;
+    }
+    return rows;
+}
+
+UString positionOf(const TreeModel & model, const UModelIndex & index)
+{
+    if (!model.inImage(index))
+        return pathOf(index) + UString(" in packed data");
+    return pathOf(index) + usprintf(" at %Xh", model.base(index));
 }
 
 static OutcomeLine lineOf(const UModelIndex & index, const UString & text)
@@ -736,6 +757,34 @@ void BuildJudge::judgeLog()
         addNote(results[i]);
 }
 
+// An image can hold the same list of hashes twice, and several hashes can cover one change. Lines that say the
+// same about one item become one with their number, and those about several items say where each of them is
+static std::vector<OutcomeLine> withoutRepeats(const TreeModel & model, const std::vector<OutcomeLine> & lines)
+{
+    typedef std::pair<const void*, std::string> LineKey;
+    std::map<LineKey, UINT32> counts;
+    std::map<std::string, UINT32> itemsWithText;
+    std::vector<OutcomeLine> single;
+    for (size_t i = 0; i < lines.size(); i++) {
+        const std::string text = uToUtf8(lines[i].text);
+        UINT32 & count = counts[LineKey(lines[i].index.internalPointer(), text)];
+        count++;
+        if (count > 1)
+            continue;
+        single.push_back(lines[i]);
+        itemsWithText[text]++;
+    }
+    for (size_t i = 0; i < single.size(); i++) {
+        const std::string text = uToUtf8(single[i].text);
+        const UINT32 count = counts[LineKey(single[i].index.internalPointer(), text)];
+        if (itemsWithText[text] > 1 && single[i].index.isValid())
+            single[i].text += UString(" (") + positionOf(model, single[i].index) + UString(")");
+        if (count > 1)
+            single[i].text += usprintf(" (%u times)", count);
+    }
+    return single;
+}
+
 BuildOutcome BuildJudge::judge()
 {
     outcome.image = after.bytes;
@@ -753,7 +802,7 @@ BuildOutcome BuildJudge::judge()
     }
     judgeLog();
     for (UINT8 risk = RiskKinds::BrokenHash; risk <= RiskKinds::OwnFile; risk++) {
-        const BuildQuestion question = { risk, riskText(risk), questions[risk] };
+        const BuildQuestion question = { risk, riskText(risk), withoutRepeats(before.model, questions[risk]) };
         if (!question.items.empty())
             outcome.questions.push_back(question);
     }
