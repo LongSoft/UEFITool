@@ -21,7 +21,9 @@ WITHOUT WARRANTIES OR REPRESENTATIONS OF ANY KIND, EITHER EXPRESS OR IMPLIED.
 #include "formats/intel/intel_fit.h"
 #include "formats/intel/intel_flash_descriptor.h"
 #include "formats/intel/intel_microcode.h"
+#include "formats/intel/intel_vbt.h"
 #include "formats/phoenix/phoenix_volume.h"
+#include "formats/uefi/uefi_acpi.h"
 #include "formats/uefi/uefi_file.h"
 #include "formats/uefi/uefi_pe.h"
 #include "formats/uefi/uefi_section.h"
@@ -314,27 +316,73 @@ static bool hasRightHash(const TreeModel & model, const UModelIndex & index, con
     return isFound;
 }
 
-// New data for a flash descriptor, or for the region around it and its backup copies, with the hashes that were
-// calculated for it
-UByteArray TreeComparison::withDescriptorHashes(const UModelIndex & oldItem, const UModelIndex & newItem,
-                                                const UByteArray & bytes) const
+// Whether a table adds up to 0 with its checksum, and where that is
+static bool isRightTable(const TreeModel & model, const UModelIndex & index, UINT32 & place)
+{
+    const UINT8 type = model.type(index);
+    const bool hasNone = type == Types::AcpiTable && model.subtype(index) == Subtypes::FacsAcpiTable;
+    if (hasNone || (type != Types::AcpiTable && type != Types::VideoBiosTable))
+        return false;
+    const UByteArray table = model.full(index);
+    place = offsetof(EFI_ACPI_DESCRIPTION_HEADER, Checksum);
+    if (type == Types::VideoBiosTable) {
+        LE_UINT32 signature = 0;
+        const bool isBlock = ByteReader(table).read(0, signature) && signature == VIDEO_BIOS_TABLE_BLOCK_SIGNATURE;
+        place = offsetof(VIDEO_BIOS_TABLE_HEADER, Checksum);
+        if (isBlock)
+            place += sizeof(VIDEO_BIOS_TABLE_BLOCK_HEADER);
+    }
+    return calculateSum8(reinterpret_cast<const UINT8*>(table.constData()), (UINT32)table.size()) == 0;
+}
+
+// Whether the builder calculates bytes of an item in new data: the hash of a flash descriptor and the checksum of
+// a table. Both have to be right before and now
+bool TreeComparison::isCalculated(const UModelIndex & oldPart, const UModelIndex & newPart, UINT32 & place,
+                                  UINT32 & size) const
+{
+    if (oldModel.type(oldPart) != newModel.type(newPart))
+        return false;
+    if (newModel.type(newPart) == Types::FlashDescriptor) {
+        place = FLASH_DESCRIPTOR_HASH_OFFSET;
+        size = FLASH_DESCRIPTOR_HASH_SIZE;
+        return hasRightHash(oldModel, oldPart, place, oldRightHashes)
+            && hasRightHash(newModel, newPart, place, newRightHashes);
+    }
+    UINT32 oldPlace = 0;
+    size = sizeof(UINT8);
+    return isRightTable(oldModel, oldPart, oldPlace) && isRightTable(newModel, newPart, place);
+}
+
+// An item and those in it, each with its place in the bytes of the item
+static std::vector<std::pair<UModelIndex, UINT32>> partsOf(const TreeModel & model, const UModelIndex & index)
+{
+    std::vector<std::pair<UModelIndex, UINT32>> parts(1, std::make_pair(index, 0));
+    for (int i = 0; model.hasEmptyUncompressedData(index) && i < model.rowCount(index); i++) {
+        const UModelIndex child = model.index(i, 0, index);
+        parts.push_back(std::make_pair(child, model.offset(child)));
+    }
+    return parts;
+}
+
+// New data for an item with the hashes and checksums that were calculated for it
+UByteArray TreeComparison::withCalculatedParts(const UModelIndex & oldItem, const UModelIndex & newItem,
+                                               const UByteArray & bytes) const
 {
     const UByteArray found = newModel.full(newItem);
     if (found.size() != bytes.size())
         return bytes;
-    std::vector<std::pair<UModelIndex, UModelIndex>> parts(1, std::make_pair(oldItem, newItem));
-    for (int i = 0; i < std::min(oldModel.rowCount(oldItem), newModel.rowCount(newItem)); i++)
-        parts.push_back(std::make_pair(oldModel.index(i, 0, oldItem), newModel.index(i, 0, newItem)));
+    const std::vector<std::pair<UModelIndex, UINT32>> oldParts = partsOf(oldModel, oldItem);
+    const std::vector<std::pair<UModelIndex, UINT32>> newParts = partsOf(newModel, newItem);
     UByteArray expected = bytes;
-    for (size_t i = 0; i < parts.size(); i++) {
-        const UINT32 place = FLASH_DESCRIPTOR_HASH_OFFSET;
-        if (newModel.type(parts[i].second) != Types::FlashDescriptor
-            || !hasRightHash(oldModel, parts[i].first, place, oldRightHashes)
-            || !hasRightHash(newModel, parts[i].second, place, newRightHashes))
+    for (size_t i = 0; i < oldParts.size() * newParts.size(); i++) {
+        const std::pair<UModelIndex, UINT32> & oldPart = oldParts[i / newParts.size()];
+        const std::pair<UModelIndex, UINT32> & newPart = newParts[i % newParts.size()];
+        UINT32 place = 0;
+        UINT32 size = 0;
+        if (oldPart.second != newPart.second || !isCalculated(oldPart.first, newPart.first, place, size))
             continue;
-        const int start = (int)(newModel.base(parts[i].second) - newModel.base(newItem) + place);
-        const int end = start + FLASH_DESCRIPTOR_HASH_SIZE;
-        expected = expected.left(start) + found.mid(start, FLASH_DESCRIPTOR_HASH_SIZE) + expected.mid(end);
+        const int start = (int)(newPart.second + place);
+        expected = expected.left(start) + found.mid(start, (int)size) + expected.mid(start + (int)size);
     }
     return expected;
 }
@@ -368,7 +416,7 @@ void TreeComparison::compareRange(const std::vector<ExpectedItem> & run, const U
         UINT32 firstBytes = 0;
         UByteArray wanted = bytesFor(run[i], firstBytes);
         if (run[i].replacement)
-            wanted = withDescriptorHashes(run[i].index, newItems[i], wanted);
+            wanted = withCalculatedParts(run[i].index, newItems[i], wanted);
         const UINT32 place = offsetIn(oldModel, run[i].index, oldParent) - start + firstBytes;
         looseItems.insert(run[i].index.internalPointer());
         if (run[i].replacement)
@@ -510,6 +558,13 @@ bool TreeComparison::isOfKind(const ExpectedItem & item, const UModelIndex & new
     return reader.read(0, sectionHeader) && type == wantedType && subtype == sectionHeader.Type;
 }
 
+// The new body of an item, whose tables have checksums that follow it
+UByteArray TreeComparison::newBodyOf(const ExpectedItem & item, const UModelIndex & newItem) const
+{
+    const UByteArray bytes = withCalculatedParts(item.index, newItem, bytesWith(oldModel, *item.replacement));
+    return bytes.mid((int)oldModel.headerSize(item.index), (int)item.replacement->bytes.size());
+}
+
 void TreeComparison::compareNewItem(const ExpectedItem & item, const UModelIndex & newItem)
 {
     if (!isOfKind(item, newItem)) {
@@ -525,8 +580,10 @@ void TreeComparison::compareNewItem(const ExpectedItem & item, const UModelIndex
         newReplaced[item.number] = newItem;
         if (isNewUpdate(oldModel, *item.replacement))
             isSame = newModel.full(newItem) == bytesWith(oldModel, *item.replacement);
+        else if (item.replacement->isBody)
+            isSame = holdsBytes(newItem, newBodyOf(item, newItem), true);
         else
-            isSame = holdsBytes(newItem, item.replacement->bytes, item.replacement->isBody);
+            isSame = holdsBytes(newItem, item.replacement->bytes, false);
     }
     if (!isSame)
         addDifference(item.index, newItem, usprintf("has another body, at %Xh", newModel.base(newItem)));

@@ -105,11 +105,14 @@ private:
                    std::vector<ExpectedItem> & expected, std::vector<UModelIndex> & found);
     bool holdsBytes(const UModelIndex & newItem, const UByteArray & bytes, const bool isBody) const;
     bool isOfKind(const ExpectedItem & item, const UModelIndex & newItem) const;
+    UByteArray newBodyOf(const ExpectedItem & item, const UModelIndex & newItem) const;
     void compareNewItem(const ExpectedItem & item, const UModelIndex & newItem);
     bool hasBody(const UModelIndex & oldItem, const UModelIndex & newItem, const UByteArray & expected);
     UByteArray withNewHashes(const UModelIndex & oldItem, const UModelIndex & newItem) const;
-    UByteArray withDescriptorHashes(const UModelIndex & oldItem, const UModelIndex & newItem,
-                                    const UByteArray & bytes) const;
+    bool isCalculated(const UModelIndex & oldPart, const UModelIndex & newPart, UINT32 & place,
+                      UINT32 & size) const;
+    UByteArray withCalculatedParts(const UModelIndex & oldItem, const UModelIndex & newItem,
+                                   const UByteArray & bytes) const;
     bool hasSameDataBehindRoom(const UModelIndex & oldItem, const UModelIndex & newItem) const;
     void compareLeaves(const UModelIndex & oldItem, const UModelIndex & newItem);
     void compareItems(const UModelIndex & oldItem, const UModelIndex & newItem);

@@ -18,8 +18,10 @@ WITHOUT WARRANTIES OR REPRESENTATIONS OF ANY KIND, EITHER EXPRESS OR IMPLIED.
 #include "bytereader.h"
 #include "formats/hp/hp_version_block.h"
 #include "formats/intel/intel_fit.h"
+#include "formats/intel/intel_vbt.h"
 #include "formats/phoenix/phoenix_hash_file.h"
 #include "formats/phoenix/phoenix_volume.h"
+#include "formats/uefi/uefi_acpi.h"
 #include "formats/uefi/uefi_file.h"
 #include "formats/uefi/uefi_section.h"
 #include "formats/uefi/uefi_volume.h"
@@ -466,4 +468,82 @@ static bool fitChecksum(const UByteArray & item, const FieldFacts & facts, Deriv
 std::vector<FieldCalculator> fitFields()
 {
     return std::vector<FieldCalculator>(1, fitChecksum);
+}
+
+// Fills in the byte that makes the first bytes of a table add up to 0
+static bool setTableChecksum(const UByteArray & item, DerivedField & field, const size_t offset, const UINT32 size)
+{
+    const UINT8 stored = (UINT8)item.at((int)offset);
+    return setChecksum(item, field, "Checksum", offset, sizeof(UINT8),
+                       (UINT8)(stored - sumOfBytes(item, 0, size)));
+}
+
+// FACS has no checksum. Other data can begin with four letters and its length, but not with the length twice, as
+// a table has its revision and its checksum there
+static bool acpiTableChecksum(const UByteArray & item, const FieldFacts & facts, DerivedField & field)
+{
+    U_UNUSED_PARAMETER(facts);
+    const ByteReader reader(item);
+    EFI_ACPI_DESCRIPTION_HEADER header;
+    UINT32 secondLength = 0;
+    if (!reader.read(0, header)
+        || !reader.read(offsetof(EFI_ACPI_DESCRIPTION_HEADER, Revision), secondLength)
+        || !acpiSignatureValid(header.Signature)
+        || memcmp(header.Signature, "FACS", sizeof(header.Signature)) == 0)
+        return false;
+    if (header.Length != (UINT32)item.size() || header.Length == secondLength)
+        return false;
+    return setTableChecksum(item, field, offsetof(EFI_ACPI_DESCRIPTION_HEADER, Checksum), header.Length);
+}
+
+std::vector<FieldCalculator> acpiTableFields()
+{
+    return std::vector<FieldCalculator>(1, acpiTableChecksum);
+}
+
+// The name of the platform can have spaces in front
+static bool hasPlatform(const VIDEO_BIOS_TABLE_HEADER & header)
+{
+    size_t start = 0;
+    while (start < sizeof(header.Platform) && header.Platform[start] == ' ')
+        start++;
+    return start < sizeof(header.Platform) && header.Platform[start] > ' ' && header.Platform[start] <= '~';
+}
+
+// Whether the bytes at an offset are a table of a platform with a name, whose data lie in it
+static bool readVideoBiosTable(const ByteReader & reader, const UINT32 offset, VIDEO_BIOS_TABLE_HEADER & header)
+{
+    VIDEO_BIOS_TABLE_DATA data;
+    if (!reader.read(offset, header)
+        || header.Signature != VIDEO_BIOS_TABLE_SIGNATURE
+        || header.DataOffset < sizeof(header)
+        || !reader.read((UINT64)offset + header.DataOffset, data))
+        return false;
+    return hasPlatform(header)
+        && memcmp(data.Signature, VIDEO_BIOS_TABLE_DATA_SIGNATURE, sizeof(data.Signature)) == 0
+        && (UINT64)header.DataOffset + data.Size <= header.TableSize;
+}
+
+// In a block with a header of its own, the checksum goes over all of the block
+static bool videoBiosTableChecksum(const UByteArray & item, const FieldFacts & facts, DerivedField & field)
+{
+    U_UNUSED_PARAMETER(facts);
+    const ByteReader reader(item);
+    VIDEO_BIOS_TABLE_BLOCK_HEADER block;
+    const bool isBlock = reader.read(0, block)
+        && block.Signature == VIDEO_BIOS_TABLE_BLOCK_SIGNATURE
+        && strncmp(block.Name, VIDEO_BIOS_TABLE_BLOCK_NAME, sizeof(block.Name)) == 0;
+    const UINT32 start = isBlock ? (UINT32)sizeof(block) : 0;
+    VIDEO_BIOS_TABLE_HEADER header;
+    if (!readVideoBiosTable(reader, start, header))
+        return false;
+    const UINT32 size = isBlock ? VIDEO_BIOS_TABLE_BLOCK_SIZE : (UINT32)header.TableSize;
+    if (start + (UINT32)header.TableSize > size || !reader.fits(0, size))
+        return false;
+    return setTableChecksum(item, field, start + offsetof(VIDEO_BIOS_TABLE_HEADER, Checksum), size);
+}
+
+std::vector<FieldCalculator> videoBiosTableFields()
+{
+    return std::vector<FieldCalculator>(1, videoBiosTableChecksum);
 }

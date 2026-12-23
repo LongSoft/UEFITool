@@ -72,12 +72,7 @@ TEST_CASE("A video BIOS table behind a header with its name is an item of the wh
     // The block is 1000h bytes long, and the checksum of the table makes all of it add up to 0
     for (int i = 0; i < 4; i++) {
         CAPTURE(i);
-        std::string block = std::string("\xF0\xF6\x50\x97\xF1\x00\x03\xFF\x03\x02\0\0\0\0\0\0VBT", 19)
-            + std::string(13, '\0')
-            + videoBiosTable();
-        block.resize(0x1000, '\0');
-        block[0x800] = '\x12';
-        putChecksum8(block, 0x3A);
+        std::string block = videoBiosTableBlock();
         if (i == 1) // The sum is only shown here too
             block[0x801] = '\x12';
         if (i == 2) // The header is of something else

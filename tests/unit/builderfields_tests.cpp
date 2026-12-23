@@ -22,7 +22,9 @@
 #include "../../common/builderfields.h"
 #include "../../common/formats/hp/hp_version_block.h"
 #include "../../common/formats/intel/intel_fit.h"
+#include "../../common/formats/intel/intel_vbt.h"
 #include "../../common/formats/phoenix/phoenix_hash_file.h"
+#include "../../common/formats/uefi/uefi_acpi.h"
 #include "../../common/formats/uefi/uefi_file.h"
 #include "../../common/formats/uefi/uefi_section.h"
 #include "../../common/formats/uefi/uefi_volume.h"
@@ -462,6 +464,77 @@ TEST_CASE("The checksum of a FIT makes its bytes add up to 0, unless the FIT say
     CHECK(cut == wrong.substr(0, wrong.size() - 1));
 }
 
+// What the calculator does to a table with a changed byte: it makes the bytes add up to 0 again, or doesn't take
+// the table for one
+static void checkTableChecksum(const std::string & table, const std::vector<FieldCalculator> & fields,
+                               const size_t place, const bool isTable)
+{
+    std::string item = table;
+    item.back() = (char)(item.back() + 1);
+    const std::string wrong = item;
+    const size_t count = isTable ? 1 : 0;
+    CHECK(writeFields(item, fields, FieldFacts()) == std::vector<std::string>(count, "Checksum"));
+    CHECK((sumOfBytes(item, 0, item.size()) % 0x100 == 0) == isTable);
+    CHECK((item.substr(0, place) == wrong.substr(0, place)));
+    CHECK((item.substr(place + 1) == wrong.substr(place + 1)));
+}
+
+TEST_CASE("The checksum of an ACPI table makes its bytes add up to 0")
+{
+    const std::string revision("\x01\0\0\0", 4);
+    const std::string table = acpiTable("SSDT", 0x40, 2, "OEMID TABLE_ID", revision, "INTL", revision);
+    const size_t place = offsetof(EFI_ACPI_DESCRIPTION_HEADER, Checksum);
+    checkTableChecksum(table, acpiTableFields(), place, true);
+    checkTableChecksum(acpiTable("SSDT", 0x24, 2, "OEMID TABLE_ID", revision, "INTL", revision), acpiTableFields(),
+                       place, true);
+
+    // The header of FACS has no checksum. A table fills its place, and has a signature in capital letters. A
+    // store that states its length twice is something else
+    std::string others[] = { table, table, table, table, table.substr(0, 0x23) };
+    others[0].replace(0, 4, "FACS");
+    others[1].replace(0, 4, "ssdt");
+    put(others[2], offsetof(EFI_ACPI_DESCRIPTION_HEADER, Length), 0x3E, 4);
+    put(others[3], offsetof(EFI_ACPI_DESCRIPTION_HEADER, Revision), 0x40, 4);
+    put(others[4], offsetof(EFI_ACPI_DESCRIPTION_HEADER, Length), 0x23, 4);
+    for (size_t i = 0; i < sizeof(others) / sizeof(others[0]); i++) {
+        CAPTURE(i);
+        checkTableChecksum(others[i], acpiTableFields(), place, false);
+    }
+}
+
+TEST_CASE("The checksum of a video BIOS table makes the table add up to 0, or the block it lies in")
+{
+    const std::string table = videoBiosTable();
+    const std::string block = videoBiosTableBlock();
+    const size_t place = offsetof(VIDEO_BIOS_TABLE_HEADER, Checksum);
+    const size_t placeInBlock = sizeof(VIDEO_BIOS_TABLE_BLOCK_HEADER) + place;
+    checkTableChecksum(table, videoBiosTableFields(), place, true);
+    checkTableChecksum(block, videoBiosTableFields(), placeInBlock, true);
+
+    // Data can go on behind the table
+    std::string longer = table + "more data";
+    longer[0x80] = '\x12';
+    CHECK(writeFields(longer, videoBiosTableFields(), FieldFacts()) == std::vector<std::string>(1, "Checksum"));
+    CHECK(sumOfBytes(longer, 0, table.size()) % 0x100 == 0);
+
+    // Another signature of the table or its data, a platform without a name, and sizes that don't fit
+    const struct {
+        size_t offset;
+        UINT32 value;
+        size_t size;
+    } changes[] = {
+        { 0, 0x54, 1 }, { 0x30, 0x62, 1 }, { 4, 0, 1 }, { 0x18, 0x131, 2 }, { 0x44, 0x101, 2 }, { 0x1C, 0x2F, 4 },
+    };
+    for (size_t i = 0; i < sizeof(changes) / sizeof(changes[0]); i++) {
+        CAPTURE(i);
+        std::string other = table;
+        put(other, changes[i].offset, changes[i].value, changes[i].size);
+        putChecksum8(other, place);
+        checkTableChecksum(other, videoBiosTableFields(), place, false);
+    }
+    checkTableChecksum(block.substr(0, block.size() - 1), videoBiosTableFields(), placeInBlock, false);
+}
+
 TEST_CASE("Bytes too short for a header have no fields to calculate")
 {
     const std::string starts[] = { "", "\xFF\xFF\xFF", "\xFF\xFF\xFF\x02\xEE\xEE" };
@@ -476,6 +549,8 @@ TEST_CASE("Bytes too short for a header have no fields to calculate")
         CHECK(writeFields(bytes, fileFields(), facts).empty());
         CHECK(writeFields(bytes, volumeFields(), facts).empty());
         CHECK(writeFields(bytes, fitFields(), facts).empty());
+        CHECK(writeFields(bytes, acpiTableFields(), facts).empty());
+        CHECK(writeFields(bytes, videoBiosTableFields(), facts).empty());
         CHECK(bytes == starts[i]);
     }
 }

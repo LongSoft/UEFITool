@@ -144,6 +144,8 @@ void putChecksum8(std::string & data, const size_t offset);
 
 // Intel's video BIOS table: a header with the platform's name, and the data with the text of the build
 std::string videoBiosTable();
+// The same table in the block of 1000h bytes that older Phoenix firmware keeps it in
+std::string videoBiosTableBlock();
 // A JPEG picture of 300 x 200 with stuffed bytes and a restart marker in its coded data
 std::string jpegPicture();
 // A record of an NSDB store for a SKU and a set of defaults, padded to 8 bytes

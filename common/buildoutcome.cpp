@@ -484,6 +484,7 @@ private:
     void judgeLog();
     void addNote(const UINT8 result, const bool isForMicrocode = false);
     void addHashNote();
+    void addTableNote();
 };
 
 } // namespace
@@ -962,6 +963,30 @@ void BuildJudge::addHashNote()
     outcome.notes.push_back(lineOf(first->index, text));
 }
 
+// The checksums of tables in new data, which were corrected for it. Those of files and volumes always follow, and
+// aren't worth a note
+void BuildJudge::addTableNote()
+{
+    UINT32 count = 0;
+    UModelIndex first;
+    for (size_t i = 0; i < log.size(); i++) {
+        const UINT8 type = before.model.type(log[i].index);
+        const bool isTable = type == Types::AcpiTable || type == Types::VideoBiosTable;
+        if (log[i].result != BuildResults::Changed || !isTable)
+            continue;
+        if (count == 0)
+            first = log[i].index;
+        count++;
+    }
+    if (count == 0)
+        return;
+    UString text("1 checksum corrected: ");
+    if (count > 1)
+        text = usprintf("%u checksums corrected, the first one: ", count);
+    text += before.model.name(first) + UString(" ") + before.model.text(first);
+    outcome.notes.push_back(lineOf(first, text));
+}
+
 void BuildJudge::judgeLog()
 {
     for (size_t i = 0; i < log.size(); i++) {
@@ -979,6 +1004,7 @@ void BuildJudge::judgeLog()
         addNote(results[i], true);
     }
     addHashNote();
+    addTableNote();
 }
 
 // An image can hold the same list of hashes twice, and several hashes can cover one change. Lines that say the

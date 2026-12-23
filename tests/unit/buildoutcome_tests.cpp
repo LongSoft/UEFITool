@@ -202,6 +202,36 @@ TEST_CASE("A new flash descriptor gets its hash, and needs the same change in it
     CHECK(str(outcome.refusals[0].waysOut) == "Make the same change in the descriptor at 0h");
 }
 
+TEST_CASE("The corrected checksums of tables are one note")
+{
+    const std::string revision("\x01\0\0\0", 4);
+    const std::string table = acpiTable("SSDT", 0x40, 2, "OEMID TABLE_ID", revision, "INTL", revision);
+    std::string changed = table;
+    changed.back() = 'b';
+    std::string video = videoBiosTable();
+    const Parsed before(ffsVolume({ ffsFile('A', EFI_FV_FILETYPE_FREEFORM, ffsSection(EFI_SECTION_RAW, table)),
+                                    ffsFile('B', EFI_FV_FILETYPE_FREEFORM, ffsSection(EFI_SECTION_RAW, video)) },
+                                  0x4000));
+    ItemChanges changes = replacing(before.raw('A'), changed, true);
+    BuildOutcome outcome = outcomeOf(before, changes);
+    CHECK(summary(outcome).empty());
+    REQUIRE(outcome.notes.size() == 1);
+    CHECK(str(outcome.notes[0].text) == "1 checksum corrected: ACPI table SSDT TABLE_ID");
+
+    video.back() = 'b';
+    const ItemReplacement second = { before.raw('B'), toBytes(video), true };
+    changes.replacements.push_back(second);
+    outcome = outcomeOf(before, changes);
+    CHECK(summary(outcome).empty());
+    REQUIRE(outcome.notes.size() == 1);
+    CHECK(str(outcome.notes[0].text) == "2 checksums corrected, the first one: ACPI table SSDT TABLE_ID");
+
+    // A section of the user's own isn't corrected
+    outcome = outcomeOf(before, replacing(before.raw('A'), ffsSection(EFI_SECTION_RAW, changed), false));
+    CHECK(summary(outcome) == "wrong-checksum 1 ");
+    CHECK(outcome.notes.empty());
+}
+
 TEST_CASE("Several new hashes are one note")
 {
     HashedImage contents = imageWithThreeFiles();

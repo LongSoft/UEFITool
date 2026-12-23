@@ -137,6 +137,40 @@ class Unexplained(unittest.TestCase):
         self.check(['[0.1.0] has 0 new hashes, not 1'], items, build=build,
                    changed=CHANGED + ['1FFFh+1h'], **parts)
 
+    def check_table(self, expected, item, line, changed, after=(), back=()):
+        """A build with a changed byte at the end of a table, and with it put back"""
+        path, last = item[0], item[2] + item[3] + item[4] - 1
+        build = BUILD + ['[%s] Body replaced' % path] + (['[%s] %s' % (path, line)] if line else [])
+        self.check(expected, ITEMS + (item,), build=build, items_=tree_of(after).split('\n')[:-1],
+                   replaced=REPLACED + ['[%s] byte at %Xh' % (path, last)],
+                   changed=CHANGED + changed + ['%Xh+1h' % last],
+                   back=DEFAULT['back'] + ['[%s] put back' % path] + list(back))
+
+    def test_the_checksum_of_a_table_that_was_right_follows_a_change_in_it(self):
+        line = 'Checksum: 11h, was 12h, as [0.0.2] changed'
+        for kind, header, place in (('ACPI table / AML', 0x24, 'B9h+1h'), ('Video BIOS table / ', 0x30, 'CAh+1h'),
+                                    ('Video BIOS table / ', 0x50, 'EAh+1h')):
+            table = ('0.0.2', kind, 0xB0, header, 0x10, ('Checksum: 12h, valid',), ())
+            self.check_table([], table, line, [place])
+            self.check_table(['[0.0.2] Checksum was not corrected'], table, None, [])
+            self.check_table(['changed: BAh+1h'], table, line, [place, 'BAh+1h'])
+            for other in ('Checksum: 11h, was 13h, as [0.0.2] changed',
+                          'Checksum: 12h, was 12h, as [0.0.2] changed',
+                          'Checksum: 11h, was 12h, as [0.0.0.0.0] changed', 'Checksum: 11h, was 12h'):
+                self.check_table(['[0.0.2] ' + other], table, other, [place])
+
+    def test_the_checksum_of_a_table_that_was_wrong_stays(self):
+        line = 'Checksum: 11h, was 12h, as [0.0.2] changed'
+        for info in ('Checksum: 12h, invalid, should be 34h', 'Checksum: 00h, not set, should be 34h'):
+            table = ('0.0.2', 'ACPI table / AML', 0xB0, 0x24, 0x10, (info,), ())
+            self.check_table([], table, None, [])
+            self.check_table(['[0.0.2] ' + line, 'changed: B9h+1h'], table, line, ['B9h+1h'])
+            # The change can make it right by chance, and then the byte put back is a change to a right one
+            self.check_table([], table, None, [], back=['B9h+1h'])
+            self.check_table(['put back: BAh+1h'], table, None, [], back=['BAh+1h'])
+        table = ('0.0.2', 'ACPI table / AML', 0xB0, 0x24, 0x10, ('Checksum: 12h, invalid, should be 34h',), ())
+        self.check_table(['put back: B9h+1h'], table, None, [], [table], ['B9h+1h'])
+
     def test_a_hash_that_stays_as_it_was_is_found(self):
         records = (integrity(0x48, 0x40, 'invalid', 5),)
         self.check_new_hash(['[0.0.1.0] has 0 new hashes, not 1',

@@ -548,6 +548,18 @@ std::string videoBiosTable()
     return table;
 }
 
+std::string videoBiosTableBlock()
+{
+    VIDEO_BIOS_TABLE_BLOCK_HEADER header = { };
+    header.Signature = VIDEO_BIOS_TABLE_BLOCK_SIGNATURE;
+    strcpy(header.Name, VIDEO_BIOS_TABLE_BLOCK_NAME);
+    std::string block = std::string(reinterpret_cast<const char*>(&header), sizeof(header)) + videoBiosTable();
+    block.resize(VIDEO_BIOS_TABLE_BLOCK_SIZE, '\0');
+    block.back() = '\x12'; // Behind the table, where the checksum counts it too
+    putChecksum8(block, sizeof(header) + offsetof(VIDEO_BIOS_TABLE_HEADER, Checksum));
+    return block;
+}
+
 std::string jpegPicture()
 {
     // The start of the image and a JFIF header, the frame header, the scan header, and the scan, with a stuffed

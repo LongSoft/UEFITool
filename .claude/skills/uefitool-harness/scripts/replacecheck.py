@@ -2,8 +2,9 @@
 The tool changes one byte in an item of each kind, all in one build, parses the result and puts the bytes back.
 So the only bytes that may change are those and the fields over them, and no field may be wrong now that wasn't
 before. The hashes and signatures of both images are compared here too, one by one, and the builder has to name
-the same effects. A hash that no signature covers is calculated anew, and has none (hashread.py). With the bytes
-put back the image is as it was, but for fields that had been wrong.
+the same effects. A hash that no signature covers is calculated anew, and has none (hashread.py). The checksum of
+an ACPI or Video BIOS table follows a change in it if it was right. With the bytes put back the image is as it was,
+but for fields that had been wrong.
 
 A second build does the same to one item in the packed data of each compression. The packed bytes differ all over
 after a change, so the data of each packed section is compared with what it was too. Data that gets too long for
@@ -42,6 +43,10 @@ WRONG_CHECKSUM = re.compile(r'^([^:]*[Cc]hecksum[^:]*): (?:.*, )?invalid(?:,|$)'
 # The checksums that the builder calculates, which have a check of their own
 FIELD_LABELS = {(kind, label) for (kind, _), label in rebuildcheck.LABELS.items()}
 CHECKSUM_EFFECT = re.compile(r'^(.*?) of ".*": .*invalid')
+# Where the checksum of a table lies in it. A Video BIOS table can have the header of its block in front, so there
+# it counts from the end of the headers
+TABLES = {'ACPI table': lambda item: 0x09, 'Video BIOS table': lambda item: item['header'] - 0x16}
+TABLE_CHECKSUM = re.compile(r'^Checksum: ([0-9A-F]+)h, (valid|invalid|not set)')
 # From the best result to the worst
 RESULTS = ('valid', 'not-verified', 'invalid', 'gone')
 # Where the length of a volume lies in it, and its width
@@ -145,6 +150,14 @@ def shape(item):
     return tuple(item[key] for key in ('type', 'subtype', 'offset', 'base', 'header', 'body', 'tail'))
 
 
+def table_checksum(item):
+    """(the place of the checksum in a table, its value, "valid", "invalid" or "not set"), None without one"""
+    found = next(filter(None, map(TABLE_CHECKSUM.match, item['info'])), None)
+    if item['type'] not in TABLES or not found:
+        return None
+    return TABLES[item['type']](item), int(found.group(1), 16), found.group(2)
+
+
 class Comparison:
     """One build of an image. A place is (the packed item in whose data it lies, start, end), with None for the
     image"""
@@ -172,6 +185,8 @@ class Comparison:
                            and e.is_over(self.changes.ranges)
                            and (e.is_descriptor or not set(self.replaced).intersection(
                                (e.path, *rebuildcheck.parents(e.path))))]
+        checksums = {path: table_checksum(self.by_path[path]) for path in self.replaced}
+        self.tables = {path: checksum for path, checksum in checksums.items() if checksum}
         self.new_groups = {group for e in self.new_hashes for group in e.groups}
         self.causes = set(self.replaced) | {e.path for e in self.new_hashes}
         self.over |= {p for e in self.new_hashes for p in rebuildcheck.parents(e.path)}
@@ -211,6 +226,12 @@ class Comparison:
         offset, width = place
         return holder, start + offset, start + offset + width
 
+    def table_place(self, path):
+        """The place of the checksum of a table"""
+        holder, start = self.start(path)
+        place = start + self.tables[path][0]
+        return holder, place, place + 1
+
     def packed_places(self):
         """The places of the bytes that are packed again"""
         for path in self.packed:
@@ -245,6 +266,8 @@ class Comparison:
     def build_lines(self):
         """The lines of the build that can't be right, and the places of the fields it changed"""
         found, places, named, changed, packed = [], [], set(), set(), set()
+        right_tables = {p for p, (_, _, state) in self.tables.items() if state == 'valid'}
+        corrected = set()
         hashes = collections.Counter()
         for line in filter(None, self.parts['build']):
             body = BODY.match(line)
@@ -264,6 +287,16 @@ class Comparison:
             elif body:
                 named.add(body.group(1))
                 if body.group(1) not in self.replaced:
+                    found.append(line)
+            elif field and field.group(1) in right_tables and field.group(2) == 'Checksum':
+                path = field.group(1)
+                corrected.add(path)
+                place = self.table_place(path)
+                places.append(place)
+                cause = rebuildcheck.CAUSE.match(field.group(7))
+                values = field.group(3) and [int(field.group(n), 16) for n in (3, 4)]
+                if not values or not cause or cause.group(1) != path or values[1] != self.tables[path][1] \
+                        or values[0] == values[1]:
                     found.append(line)
             elif field and field.group(5) is None:
                 path, name, rest = field.group(1), field.group(2), field.group(7)
@@ -293,6 +326,7 @@ class Comparison:
             places += [(None, *place) for place in entry.places]
         found += ['[%s] has %d new hashes, not %d' % (path, hashes[path], expected[path])
                   for path in sorted(set(hashes) | set(expected)) if hashes[path] != expected[path]]
+        found += ['[%s] Checksum was not corrected' % path for path in sorted(right_tables - corrected)]
         found += ['[%s] was not replaced' % path for path in self.replaced if path not in named]
         found += ['[%s] was not packed again' % path for path in sorted(self.packed - packed)]
         return found + self.wrong_fields(changed), places
@@ -491,7 +525,13 @@ class Comparison:
     def put_back(self):
         lines = list(filter(None, self.parts['back']))
         items = [m.group(1) for m in map(ITEM.match, lines) if m]
-        return self.differences('put back', [l for l in lines if not ITEM.match(l)], items)
+        # A change can make a wrong table right by chance. The old byte is a change to a right one then
+        after = snapread.parse('## tree\n' + '\n'.join(self.parts['items']))
+        still_wrong = {i['path'] for i in after if wrong_checksums(i)}
+        extra = [self.table_place(path) for path, (_, _, state) in self.tables.items()
+                 if state != 'valid' and path not in still_wrong]
+        return self.differences('put back', [l for l in lines if not ITEM.match(l)], items,
+                                [place[1:] for place in extra if place[0] is None])
 
     def new_header(self, path):
         """The places of the length and the checksum of a volume that states too much, and gets them anew"""

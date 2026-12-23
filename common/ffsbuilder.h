@@ -263,6 +263,7 @@ private:
     void writeNewHash(const NewHash & hash, const UINT32 offset, const UINT32 place, BuiltBytes & item);
     void writeNewHashes(const UModelIndex & index, BuiltBytes & item);
     void writeDescriptorHashes(const UModelIndex & index, BuiltBytes & item);
+    void correctTables(const UModelIndex & index, UByteArray & bytes);
     Distance distanceOf(const UModelIndex & index, const Distance & around) const;
     Distance distanceIn(const UModelIndex & index, const Distance & own) const;
     UINT32 linkDistance(const UModelIndex & index, const Distance & own);

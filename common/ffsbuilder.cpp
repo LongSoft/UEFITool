@@ -1434,7 +1434,6 @@ void FfsBuilder::addBuiltFacts(const UModelIndex & index, const BuiltBytes & ite
     }
 }
 
-// Whether a value of a field was the right one for the bytes of an item as the parser found them
 // Whether the item had the field before the change. Some only begin to exist with one, such as a checksum that
 // says it isn't set until it is
 bool FfsBuilder::hadField(const UModelIndex & index, const FieldCalculator calculate,
@@ -1444,6 +1443,7 @@ bool FfsBuilder::hadField(const UModelIndex & index, const FieldCalculator calcu
     return calculate(model->full(index), facts, original);
 }
 
+// Whether a value of a field was the right one for the bytes of an item as the parser found them
 bool FfsBuilder::wasRight(const UModelIndex & index, const FieldCalculator calculate, const FieldFacts & facts,
                           const UINT64 value) const
 {
@@ -1622,6 +1622,55 @@ void FfsBuilder::writeNewHashes(const UModelIndex & index, BuiltBytes & item)
         writeNewHash(hash->second, hash->first, hash->first, item);
 }
 
+static std::vector<FieldCalculator> fieldsOfTable(const UINT8 type)
+{
+    if (type == Types::AcpiTable)
+        return acpiTableFields();
+    if (type == Types::VideoBiosTable)
+        return videoBiosTableFields();
+    return std::vector<FieldCalculator>();
+}
+
+// Corrects the checksums of the tables in an item with a new body, or of the table that got one. Many tables are
+// wrong as they come from their vendor, so only one that was right before is, as long as there is one of its kind
+// in its place still
+void FfsBuilder::correctTables(const UModelIndex & index, UByteArray & bytes)
+{
+    std::vector<std::pair<UModelIndex, UINT32>> tables(1, std::make_pair(index, 0));
+    for (int i = 0; model->hasEmptyUncompressedData(index) && i < model->rowCount(index); i++) {
+        const UModelIndex child = model->index(i, 0, index);
+        tables.push_back(std::make_pair(child, model->offset(child)));
+    }
+    const UINT32 end = (UINT32)bytes.size() - model->tailSize(index);
+    for (size_t i = 0; i < tables.size(); i++) {
+        const UModelIndex & table = tables[i].first;
+        const std::vector<FieldCalculator> fields = fieldsOfTable(model->type(table));
+        const UINT32 start = tables[i].second;
+        if (fields.empty() || start >= end)
+            continue;
+        const UByteArray original = model->full(table);
+        UByteArray changed = bytes.mid((int)start, (int)(end - start));
+        DerivedField before = { };
+        DerivedField field = { };
+        if (!fields[0](original, FieldFacts(), before) || !fields[0](changed, FieldFacts(), field))
+            continue;
+        const UINT64 oldValue = storedValue(original, before);
+        const UINT64 stored = storedValue(changed, field);
+        // Firmware fills in the checksum of an ACPI table that comes with none
+        const bool isLeftOut = model->type(table) == Types::AcpiTable && stored == 0 && oldValue != 0;
+        if (oldValue != before.value || stored == field.value || isLeftOut)
+            continue;
+        writeField(changed, field);
+        bytes = bytes.left((int)start) + changed + bytes.mid((int)end);
+        buildCounts.changed += 1;
+        addLogEntry(table, BuildResults::Changed,
+                    usprintf("%s: %0*llXh, was %0*llXh", field.name, field.digits, (unsigned long long)field.value,
+                             field.digits, (unsigned long long)stored),
+                    std::vector<UModelIndex>(1, index));
+        logEntries.back().written = placesOf(model, table, field.offset, field.width);
+    }
+}
+
 FfsBuilder::BuiltBytes FfsBuilder::buildReplacement(const UModelIndex & index, const ItemReplacement & replacement)
 {
     BuiltBytes item;
@@ -1640,6 +1689,8 @@ FfsBuilder::BuiltBytes FfsBuilder::buildReplacement(const UModelIndex & index, c
         linkNewCode(index, model->parent(index), model->base(index), type == Types::File, item.bytes);
     addLogEntry(index, BuildResults::Replaced, text);
     logEntries.back().written = placesOf(model, index, offset, (UINT32)replacement.bytes.size());
+    if (replacement.isBody)
+        correctTables(index, item.bytes);
     BuildLogEntry blocked = { };
     (void)buildFields(index, item, blocked); // Nothing is kept for a hash here
     writeDescriptorHashes(index, item);

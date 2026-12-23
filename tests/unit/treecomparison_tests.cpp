@@ -22,6 +22,7 @@
 #include "../../common/formats/intel/intel_flash_descriptor.h"
 #include "../../common/formats/intel/intel_fit.h"
 #include "../../common/formats/intel/intel_microcode.h"
+#include "../../common/formats/uefi/uefi_acpi.h"
 #include "../../common/formats/uefi/uefi_file.h"
 #include "../../common/formats/uefi/uefi_section.h"
 #include "../../common/treecomparison.h"
@@ -546,6 +547,56 @@ TEST_CASE("New data for a flash descriptor may only differ in its hash")
         CHECK(differencesIn(before, Parsed(imageWithDescriptor(other, other)), changes[i]) == inBoth[i]);
         CHECK(differencesIn(before, Parsed(imageWithDescriptor(wrong, wrong)), changes[i]) == inBoth[i]);
     }
+}
+
+static std::string imageWithRawData(const std::string & data)
+{
+    return ffsVolume({ ffsFile('A', EFI_FV_FILETYPE_FREEFORM, ffsSection(EFI_SECTION_RAW, data)) }, 0x4000);
+}
+
+TEST_CASE("New data with a table that was right may only differ in its checksum")
+{
+    const std::string revision("\x01\0\0\0", 4);
+    const std::string table = acpiTable("SSDT", 0x40, 2, "OEMID TABLE_ID", revision, "INTL", revision);
+    const std::string start(0x13, '\x22');
+    const std::string olds[] = { table, start + videoBiosTable(), start + videoBiosTableBlock() };
+    const size_t places[] = { offsetof(EFI_ACPI_DESCRIPTION_HEADER, Checksum), start.size() + 0x1A,
+                              start.size() + 0x3A };
+    for (size_t i = 0; i < 3; i++) {
+        CAPTURE(i);
+        std::string changed = olds[i];
+        changed.back() = (char)(changed.back() + 1);
+        std::string wanted = changed;
+        wanted[places[i]] = (char)(wanted[places[i]] - 1);
+        std::string other = wanted; // Adds up to 0 as well
+        other[other.size() - 2] = 1;
+        other[places[i]] = (char)(other[places[i]] - 1);
+        std::string wrong = wanted;
+        wrong[places[i]] = (char)(wrong[places[i]] + 2);
+        const Parsed before(imageWithRawData(olds[i]));
+        const std::string otherBody =
+            str(usprintf("Section has another body, at %Xh\n", before.model.base(before.raw('A'))));
+        const ItemChanges changes = replacing(before.raw('A'), changed, true);
+        CHECK(differencesIn(before, Parsed(imageWithRawData(wanted)), changes) == "");
+        CHECK(differencesIn(before, Parsed(imageWithRawData(changed)), changes) == "");
+        CHECK(differencesIn(before, Parsed(imageWithRawData(other)), changes) == otherBody);
+        CHECK(differencesIn(before, Parsed(imageWithRawData(wrong)), changes) == otherBody);
+
+        // One that was wrong stays as the user made it
+        const Parsed wrongBefore(imageWithRawData(wrong));
+        const ItemChanges sameChanges = replacing(wrongBefore.raw('A'), changed, true);
+        CHECK(differencesIn(wrongBefore, Parsed(imageWithRawData(wanted)), sameChanges) == otherBody);
+    }
+
+    // New data for the table alone
+    const Parsed before(imageWithRawData(table));
+    std::string changed = table;
+    changed.back() = (char)(changed.back() + 1);
+    std::string wanted = changed;
+    wanted[places[0]] = (char)(wanted[places[0]] - 1);
+    const UModelIndex index = before.model.index(0, 0, before.raw('A'));
+    const std::string body = changed.substr(sizeof(EFI_ACPI_DESCRIPTION_HEADER));
+    CHECK(differencesIn(before, Parsed(imageWithRawData(wanted)), replacing(index, body, true)) == "");
 }
 
 TEST_CASE("The bytes next to a new hash have to stay")
