@@ -729,6 +729,25 @@ SCENARIOS = {
         tell window
           > window: closed
         '''),
+    'save over the file to open': (files_of_volume, '''
+        open image.bin
+        select 0.0.0
+        do actionReplace
+        file c.ffs
+        do actionSaveImageFile
+        file new.bin
+        answer No
+        select 0.0.1
+        do actionReplace
+        file d.ffs
+        open new.bin
+        answer Save image...
+        file new.bin
+        answer Yes
+        select 0.0.1
+        tell tree
+          > tree: current 0.0.1 | DDDDDDDD-0000-0000-0000-000000000000 | File
+        '''),
     'a question before saving': (files_of_volume, '''
         open image.bin
         select 0.0.0

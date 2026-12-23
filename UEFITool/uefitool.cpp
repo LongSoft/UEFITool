@@ -1169,19 +1169,25 @@ void UEFITool::openImageFile(QString path)
         return;
     }
 
-    QFile inputFile;
-    inputFile.setFileName(path);
-
-    if (!inputFile.open(QFile::ReadOnly)) {
+    // A file that can't be read asks nothing. The question about the changes can save the new image under this
+    // very name, so the file is read after it
+    QFile inputFile(path);
+    bool isOpen = inputFile.open(QFile::ReadOnly);
+    if (isOpen) {
+        inputFile.close();
+        if (!mayLoseChanges())
+            return;
+        isOpen = inputFile.open(QFile::ReadOnly);
+    }
+    if (!isOpen) {
         QMessageBox::critical(this, tr("Image parsing failed"), tr("Can't open input file for reading"),
                               QMessageBox::Ok);
         return;
     }
 
-    QByteArray buffer = inputFile.readAll();
+    const QByteArray buffer = inputFile.readAll();
     inputFile.close();
-    if (mayLoseChanges())
-        parseImage(buffer, path);
+    parseImage(buffer, path);
 }
 
 // The bytes and path of the image parsed last are kept, also when its parse fails, so a brute-force search runs
