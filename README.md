@@ -50,7 +50,7 @@ UEFIBuilder image.bin remove 8C783970-F02A-4A4D-AF09-8797A51EEC8D -o new.bin
 * **Refusals:** a change that would leave the image damaged, or has no room, is refused, and no option allows it.
 * **Exit codes:** 0 done, 1 wrong arguments, 2 a list with a mistake or for another image, 3 refused, 4 open questions, 5 nothing to change, 6 a file that can't be read or written. With any code but 0 there is no new image, and older files stay as they were.
 
-The tools of versions up to 0.28 did the same with these commands:
+These commands take the place of those of the tools of versions up to 0.28. Where a file or section is in the image several times, UEFIReplace changed the first one unless it got `-all`. UEFIBuilder lists them instead, and the change has to say which one it means, for example `1/2` behind the GUID and the type:
 
 | Before | Now |
 |---|---|

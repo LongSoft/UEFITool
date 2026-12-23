@@ -152,7 +152,8 @@ bool readArguments(const std::vector<std::string> & words, Arguments & arguments
         problem = "Neither a list of changes nor a change is given";
         return false;
     }
-    if (beginsChange(others[0])) {
+    // All of a change can be one word, in quotes as the option for patches of the older tool had it
+    if (beginsChange(others[0].substr(0, others[0].find(' ')))) {
         if (!readCommand(others, arguments.command, problem))
             return false;
     }

@@ -141,6 +141,20 @@ TEST_CASE("A single change is a line of a list")
     CHECK(patch.patches.size() == 2);
 }
 
+TEST_CASE("A single change can be in one pair of quotes, as the older tool for patches took it")
+{
+    const std::string patches = std::string(GUID_A) + " 10 P:0102:0304 O:10:05";
+    const ChangeLine patch = lineOf({ "image.bin", patches, "--plan" });
+    CHECK(patch.kind == 0);
+    CHECK(patch.patches.size() == 2);
+    const ChangeLine removal = lineOf({ "image.bin", std::string("remove ") + GUID_A, "--plan" });
+    CHECK(removal.kind == ChangeKinds::Remove);
+    const ChangeLine body = lineOf({ "image.bin", std::string("replace ") + GUID_A + " body a b.ffs", "--plan" });
+    CHECK(body.kind == ChangeKinds::ReplaceBody);
+    CHECK(str(body.file) == "a b.ffs");
+    CHECK(readAll({ "image.bin", "my changes.txt", "--plan" }).list == "my changes.txt");
+}
+
 TEST_CASE("The file of a single change has the name it was given")
 {
     const char* const names[] = { "new file.ffs", " new.ffs ", "\"new\".ffs", "\"new.ffs\"",    "body",
