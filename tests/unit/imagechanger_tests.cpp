@@ -18,6 +18,7 @@
 
 #include <QCoreApplication>
 #include <QElapsedTimer>
+#include <QThread>
 
 #include "../../UEFITool/imagechanger.h"
 #include "../../common/buildsession.h"
@@ -32,6 +33,7 @@ TEST_SUITE_BEGIN("image changer");
 
 static const int longestWait = 60000; // In milliseconds, for hosts that emulate another processor
 static const int shortWait = 50;
+static const unsigned long longTrial = 1000; // Enough for a trial of a small image, also with a sanitizer
 static char programName[] = "tests";
 
 // The changes to an image in a program with an event loop, and what they tell a window
@@ -140,6 +142,24 @@ TEST_CASE("Only the outcome of the newest list is ever there")
     changing.waitForCheck();
     CHECK(changing.checks == 2);
     CHECK(textOf(changing.changer->outcome().image) == changing.expected());
+}
+
+// The thread is gone by then, so nothing waits for it any more
+TEST_CASE("A trial can end long before its outcome is taken, or before the image goes")
+{
+    Changing changing;
+    changing.add(changing.dataOf('A', 'X'));
+    QThread::msleep(longTrial);
+    CHECK(changing.changer->isChecking());
+    changing.waitForCheck();
+    CHECK(changing.checks == 1);
+    CHECK(textOf(changing.changer->outcome().image) == changing.expected());
+
+    changing.add(changing.dataOf('B', 'Y'));
+    QThread::msleep(longTrial);
+    changing.changer->clear();
+    CHECK_FALSE(changing.changer->takesChanges());
+    CHECK(changing.changer->outcome().image.isEmpty());
 }
 
 TEST_CASE("Without changes there is nothing to check, also when the last one goes during a trial")

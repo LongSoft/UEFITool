@@ -15,6 +15,8 @@
 
 #include <QThread>
 
+#include <atomic>
+
 // Threads get a small stack on some systems, and the parser calls itself for every level of the tree
 static const uint trialStackSize = 8 * 1024 * 1024;
 
@@ -23,18 +25,32 @@ class TrialBuild : public QThread {
 public:
     TrialBuild(const ParsedImage & parsedImage, const std::vector<ImageChange> & listedChanges)
         : image(parsedImage),
-          changes(listedChanges)
+          changes(listedChanges),
+          isDone(false)
     {
         setStackSize(trialStackSize);
     }
-    BuildOutcome outcome; // Only for after the end
+    // Waits for the end. Qt orders what both threads do with a lock inside its library, where ThreadSanitizer
+    // doesn't see it, so the value read here does the same in sight
+    const BuildOutcome & waitForOutcome()
+    {
+        wait();
+        (void)isDone.load(std::memory_order_acquire);
+        return outcome;
+    }
 
 protected:
-    void run() { outcome = tryChanges(image, changes); }
+    void run()
+    {
+        outcome = tryChanges(image, changes);
+        isDone.store(true, std::memory_order_release);
+    }
 
 private:
     const ParsedImage image;
     const std::vector<ImageChange> changes;
+    BuildOutcome outcome;
+    std::atomic<bool> isDone;
 };
 
 ImageChanger::ImageChanger(QObject* parent)
@@ -65,7 +81,7 @@ void ImageChanger::setImage(const UByteArray & bytes, const TreeModel* model,
 void ImageChanger::clear()
 {
     if (running) {
-        running->wait();
+        (void)running->waitForOutcome();
         delete running;
         running = NULL;
     }
@@ -154,8 +170,7 @@ void ImageChanger::endTrial(const UINT32 number)
 {
     if (!running || number != lastTrial)
         return;
-    running->wait();
-    const BuildOutcome outcome = running->outcome;
+    const BuildOutcome outcome = running->waitForOutcome();
     delete running;
     running = NULL;
     if (isOutdated) {
