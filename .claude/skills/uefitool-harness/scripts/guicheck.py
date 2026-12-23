@@ -342,6 +342,13 @@ SCENARIOS = {
         select 0.0.2
         tell info
           > info: Base: 88h
+        double-click-line Insert
+        tell tree
+          > tree: current 0.0.1 | c.ffs | File
+          > tree: 0.0.1 | c.ffs | Insert | File
+        do actionGoBack
+        tell info
+          > info: Base: 88h
         select 0.0.1
         menu Take back this change
           > menu: Take back this change

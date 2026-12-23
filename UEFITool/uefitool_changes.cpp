@@ -78,7 +78,7 @@ void UEFITool::prepareForChanges()
     connect(ui->actionSaveImageFile, &QAction::triggered, this, &UEFITool::saveImageFile);
     connect(builderPanel, &BuilderPanel::saveAsked, this, &UEFITool::saveImageFile);
     connect(builderPanel, &BuilderPanel::logAsked, this, &UEFITool::showLog);
-    connect(builderPanel, &BuilderPanel::itemAsked, this, &UEFITool::selectItem);
+    connect(builderPanel, &BuilderPanel::itemAsked, this, &UEFITool::goToChange);
     connect(builderPanel, &BuilderPanel::takeBackAsked, changer, &ImageChanger::takeBack);
 }
 
@@ -107,6 +107,18 @@ QModelIndex UEFITool::currentItem() const
 {
     const QModelIndex cell = ui->structureTreeView->currentIndex();
     return changedModel->mapToSource(cell.sibling(cell.row(), TreeColumns::Name));
+}
+
+// Jumps to what a line of the Builder tab is about. A new item has a line of its own in the tree
+void UEFITool::goToChange(const QModelIndex & index, const UINT32 number)
+{
+    const QModelIndex added = changedModel->lineOfNew(number);
+    if (!added.isValid()) {
+        selectItem(index);
+        return;
+    }
+    rememberItem(currentItem());
+    showLine(added);
 }
 
 // The number of the change that keeps an item in place, or 0

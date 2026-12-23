@@ -37,7 +37,8 @@ public:
 signals:
     void saveAsked();
     void logAsked();
-    void itemAsked(const QModelIndex & index); // Of the engine's tree
+    // An item of the engine's tree, and the number of the change the line is about, or 0
+    void itemAsked(const QModelIndex & index, const UINT32 change);
     void takeBackAsked(const UINT32 change);
 
 private slots:

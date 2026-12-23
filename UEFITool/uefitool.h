@@ -212,6 +212,9 @@ private:
     void fillReferencedItems(const QModelIndex & current);
     void showItem(const QModelIndex & index);
     void selectItem(const QModelIndex & index);
+    void rememberItem(const QModelIndex & index);
+    void showLine(const QModelIndex & shown);
+    void goToChange(const QModelIndex & index, const UINT32 number);
     void goToVisitedItem(QList<QPersistentModelIndex> & from, QList<QPersistentModelIndex> & to);
     void updateVisitedItemActions();
     void updateRecentFilesMenu(const QString & fileName = QString());

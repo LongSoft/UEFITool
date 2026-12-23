@@ -80,6 +80,19 @@ bool ChangedTreeModel::isInserted(const QModelIndex & index) const
     return insertedAt(index) != NULL;
 }
 
+QModelIndex ChangedTreeModel::lineOfNew(const UINT32 number) const
+{
+    std::map<const void*, Lines*>::const_iterator lines;
+    for (lines = linesBelow.begin(); lines != linesBelow.end(); ++lines) {
+        const std::vector<Inserted> & inserted = lines->second->inserted;
+        for (size_t i = 0; i < inserted.size(); i++) {
+            if (inserted[i].numbered.number == number)
+                return createIndex(inserted[i].before + (int)i, TreeColumns::Name, lines->second);
+        }
+    }
+    return QModelIndex();
+}
+
 QModelIndex ChangedTreeModel::mapToSource(const QModelIndex & proxyIndex) const
 {
     if (!tree || !proxyIndex.isValid() || isInserted(proxyIndex))

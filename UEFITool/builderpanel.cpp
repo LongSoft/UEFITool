@@ -145,5 +145,5 @@ void BuilderPanel::showMenu(const QPoint & place)
 void BuilderPanel::askForItem(const QTreeWidgetItem* line)
 {
     if (line && reportLineOf(line).index.isValid())
-        emit itemAsked(reportLineOf(line).index);
+        emit itemAsked(reportLineOf(line).index, reportLineOf(line).change);
 }

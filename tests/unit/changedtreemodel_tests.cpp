@@ -347,6 +347,24 @@ TEST_CASE("A line stays with its item while others come and go before it")
     CHECK(shown.view.mapToSource(raw) == image.raw('B'));
 }
 
+TEST_CASE("The line of a new item is found by the number of its change")
+{
+    Parsed image(volumeOf(fileWith('A', 0x20), fileWith('B', 0x20)));
+    Shown shown(image.model);
+    std::vector<NumberedChange> changes;
+    const UINT8 kinds[] = { ChangeKinds::InsertBehind, ChangeKinds::InsertBefore, ChangeKinds::Remove };
+    for (size_t i = 0; i < sizeof(kinds); i++) {
+        const ImageChange inserted = { kinds[i], image.file('B'), toBytes(fileWith('C', 0x20)), UString("c.ffs") };
+        const NumberedChange numbered = { (UINT32)i + 5, inserted };
+        changes.push_back(numbered);
+    }
+    shown.view.setChanges(changes);
+    CHECK(shown.view.lineOfNew(5) == shown.at(image.file('B')).sibling(3, 0));
+    CHECK(shown.view.lineOfNew(6) == shown.at(image.file('B')).sibling(1, 0));
+    CHECK_FALSE(shown.view.lineOfNew(7).isValid());
+    CHECK_FALSE(shown.view.lineOfNew(0).isValid());
+}
+
 TEST_CASE("The columns are there without an image, so that a view keeps their widths")
 {
     const ChangedTreeModel view;

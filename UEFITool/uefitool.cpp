@@ -736,7 +736,11 @@ void UEFITool::selectReferencedItem()
 // Goes to an item as a click on it does. The actions work on the current item, so it has to be the selected one
 void UEFITool::showItem(const QModelIndex & index)
 {
-    const QModelIndex shown = changedModel->mapFromSource(index);
+    showLine(changedModel->mapFromSource(index));
+}
+
+void UEFITool::showLine(const QModelIndex & shown)
+{
     ui->structureTreeView->scrollTo(shown, QAbstractItemView::PositionAtCenter);
     ui->structureTreeView->selectionModel()->setCurrentIndex(
         shown, QItemSelectionModel::ClearAndSelect | QItemSelectionModel::Rows);
@@ -747,9 +751,15 @@ void UEFITool::selectItem(const QModelIndex & index)
 {
     const QPersistentModelIndex left(currentItem());
     showItem(index);
-    if (!left.isValid() || left == index)
+    if (left != index)
+        rememberItem(left);
+}
+
+void UEFITool::rememberItem(const QModelIndex & index)
+{
+    if (!index.isValid())
         return;
-    itemsBack.append(left);
+    itemsBack.append(index);
     if (itemsBack.size() > MAX_VISITED_ITEMS)
         itemsBack.removeFirst();
     itemsForward.clear();

@@ -37,6 +37,8 @@ public:
 
     // These take an index of this model
     bool isInserted(const QModelIndex & index) const;
+    // The line of the new item of a change, or none if the change inserts nothing
+    QModelIndex lineOfNew(const UINT32 number) const;
     std::vector<UINT32> changesAt(const QModelIndex & index) const; // Their numbers
 
     // Gives an invalid index for an inserted item
