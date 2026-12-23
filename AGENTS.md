@@ -89,6 +89,7 @@ The engine is in `common/`. It builds with Qt types (`QByteArray`, `QString`) or
   - `files.*` reads files, and writes them whole or not at all, for the console tool and the GUI.
   - `changelist.*` reads and writes lists of changes as text files. `changelist.md` is their format, for users.
     `listresolver.*` finds the items their lines mean in an image, and names the items of changes for a list.
+    `listfiles.*` reads the files a list names, and saves a list with those it needs.
 
 ## Building
 

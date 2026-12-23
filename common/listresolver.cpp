@@ -16,6 +16,7 @@ WITHOUT WARRANTIES OR REPRESENTATIONS OF ANY KIND, EITHER EXPRESS OR IMPLIED.
 #include <algorithm>
 #include <cstring>
 #include <map>
+#include <set>
 #include <string>
 
 #include "bytereader.h"
@@ -416,14 +417,46 @@ static ItemSpec specOf(const TreeModel & model, const UModelIndex & index)
     return item;
 }
 
+// Whether the changes from one on do the same to every item that its line can mean, so that one line says it all
+static bool areAllOfName(const std::vector<ImageChange> & changes, const std::vector<ItemSpec> & items,
+                         const size_t first)
+{
+    const UINT32 count = items[first].count;
+    if (count < 2 || count > changes.size() - first)
+        return false;
+    std::set<UINT32> which;
+    for (size_t i = first; i < first + count; i++) {
+        const bool isSameChange = changes[i].kind == changes[first].kind
+            && changes[i].source == changes[first].source
+            && changes[i].bytes == changes[first].bytes;
+        ItemSpec item = items[i];
+        item.which = items[first].which;
+        if (!isSameChange || itemSpecToText(item) != itemSpecToText(items[first]))
+            return false;
+        which.insert(items[i].which);
+    }
+    return which.size() == count;
+}
+
 ChangeList changeListOf(const ParsedImage & image, const std::vector<ImageChange> & changes)
 {
     ChangeList list;
-    for (size_t i = 0; i < changes.size(); i++) {
+    std::vector<ItemSpec> items;
+    for (size_t i = 0; i < changes.size(); i++)
+        items.push_back(specOf(image.model, changes[i].index));
+    size_t next = 0;
+    for (size_t i = 0; i < changes.size(); i = next) {
+        next = i + 1;
         ChangeLine line;
-        line.line = (UINT32)i + 1;
+        line.line = (UINT32)list.lines.size() + 1;
         line.kind = changes[i].kind;
-        line.item = specOf(image.model, changes[i].index);
+        line.item = items[i];
+        if (areAllOfName(changes, items, i)) {
+            next = i + items[i].count;
+            line.item.isAll = true;
+            line.item.which = 0;
+            line.item.count = 0;
+        }
         line.file = changes[i].source;
         if (line.item.kind == ItemSpecKinds::Path)
             list.imageHash = hashOf(TCG_HASH_ALGORITHM_ID_SHA256, image.bytes);

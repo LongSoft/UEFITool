@@ -228,6 +228,7 @@ SET(COMMON_BUILDER_SOURCES
  changelist.cpp
  files.cpp
  itemcopies.cpp
+ listfiles.cpp
  listresolver.cpp
  ffsbuilder.cpp
  layout.cpp

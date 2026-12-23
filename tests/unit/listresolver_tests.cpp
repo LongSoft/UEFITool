@@ -310,6 +310,55 @@ TEST_CASE("A list for another image changes nothing, whatever its lines name")
     CHECK(resolved(image, "image " + hashOf(image) + "\nkeep at 48").changes.size() == 1);
 }
 
+TEST_CASE("Changes that do the same to every item of a name are one line")
+{
+    const std::string a = fileWith('A', 0x20);
+    const Parsed image(volumeOf(a, a, fileWith('B', 0x20), a));
+    const std::vector<UModelIndex> files = matchesOf(image.model, specOf(guidOf('A')));
+    REQUIRE(files.size() == 3);
+    const UByteArray bytes = toBytes(a);
+    const UString source("a.ffs");
+    const ImageChange replaced[] = {
+        { ChangeKinds::Replace, files[1], bytes, source },
+        { ChangeKinds::Replace, files[0], bytes, source },
+        { ChangeKinds::Replace, files[2], bytes, source },
+    };
+    const ImageChange kept = { ChangeKinds::Keep, image.file('B'), UByteArray(), UString() };
+    const std::string name = "replace " + guidOf('A') + " file ";
+    const std::string keep = "keep " + guidOf('B') + " file\n";
+
+    std::vector<ImageChange> changes(replaced, replaced + 3);
+    changes.push_back(kept);
+    CHECK(textOf(writeChangeList(changeListOf(image.image(), changes))) == name + "all a.ffs\n" + keep);
+
+    // Not all of them
+    changes.erase(changes.begin());
+    CHECK(textOf(writeChangeList(changeListOf(image.image(), changes)))
+          == name + "1/3 a.ffs\n" + name + "3/3 a.ffs\n" + keep);
+
+    // Another change between them
+    changes.push_back(replaced[0]);
+    CHECK(textOf(writeChangeList(changeListOf(image.image(), changes)))
+          == name + "1/3 a.ffs\n" + name + "3/3 a.ffs\n" + keep + name + "2/3 a.ffs\n");
+
+    // Other bytes, though they came from a file of the same name
+    changes.assign(replaced, replaced + 3);
+    changes[2].bytes = toBytes(fileWith('A', 0x30));
+    CHECK(textOf(writeChangeList(changeListOf(image.image(), changes))).find("all") == std::string::npos);
+
+    // Each of them twice, as insertions can be
+    const ImageChange inserted[] = {
+        { ChangeKinds::InsertBefore, files[0], bytes, source },
+        { ChangeKinds::InsertBefore, files[0], bytes, source },
+        { ChangeKinds::InsertBefore, files[1], bytes, source },
+        { ChangeKinds::InsertBefore, files[2], bytes, source },
+    };
+    changes.assign(inserted, inserted + 4);
+    const std::string before = "insert before " + guidOf('A') + " file ";
+    CHECK(textOf(writeChangeList(changeListOf(image.image(), changes)))
+          == before + "1/3 a.ffs\n" + before + "all a.ffs\n");
+}
+
 TEST_CASE("The list made of changes leads back to them")
 {
     const std::string a = fileWith('A', 0x20);

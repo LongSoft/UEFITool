@@ -21,6 +21,7 @@ WITHOUT WARRANTIES OR REPRESENTATIONS OF ANY KIND, EITHER EXPRESS OR IMPLIED.
 #include "../common/ffsparser.h"
 #include "../common/files.h"
 #include "../common/formats/uefi/uefi_image_descriptor.h"
+#include "../common/listfiles.h"
 #include "../common/listresolver.h"
 #include "../common/utility.h"
 #include "../version.h"
@@ -46,8 +47,7 @@ private:
     std::ostream & err;
     UByteArray image;
     ChangeList list;
-    std::vector<std::string> fileNames; // One for each line, empty for a line without a file
-    std::vector<UByteArray> files;
+    ListFiles files;
     std::vector<ListRemark> skipped; // What is said about lines that did nothing, for the log
 
     std::string logName() const { return arguments.output + ".log"; }
@@ -171,46 +171,20 @@ UINT8 BuilderRun::readList()
 
 UINT8 BuilderRun::readFiles()
 {
-    UINT8 code = ExitCodes::Done;
-    FilesByName filesByName;
-    for (size_t i = 0; i < list.lines.size(); i++) {
-        const std::string given = uToUtf8(list.lines[i].file);
-        const std::string name = besideFile(arguments.list, given);
-        UByteArray bytes;
-        if (!name.empty() && !filesByName.read(name, bytes)) {
-            const ListRemark remark = { list.lines[i].line, uFromUtf8(given + " can't be read"),
-                                        std::vector<UModelIndex>() };
-            code = stop(ExitCodes::WrongFile, remarkText(remark));
-        }
-        fileNames.push_back(name);
-        files.push_back(bytes);
-    }
-    return code;
+    files = readListFiles(arguments.list, list);
+    for (size_t i = 0; i < files.unreadable.size(); i++)
+        stop(ExitCodes::WrongFile, remarkText(files.unreadable[i]));
+    return files.unreadable.empty() ? ExitCodes::Done : ExitCodes::WrongFile;
 }
 
-// Nothing that the run reads is written over, whatever name leads to it. What can't be written is found out here,
-// so that nobody waits for a build that can't be saved, and a plan says so too
+// What can't be written is found out here, so that nobody waits for a build that can't be saved, and a plan says
+// so too
 UINT8 BuilderRun::checkOutput(const std::string & name)
 {
-    const std::string folder = folderOf(name);
-    if (!isThere(folder))
-        return stop(ExitCodes::WrongFile, "The folder for " + name + " isn't there");
-    if (isNoFile(name))
-        return stop(ExitCodes::WrongFile, name + " isn't a file that can be replaced");
-    if (isSameFile(name, arguments.image))
-        return stop(ExitCodes::WrongFile, name + " is the image the changes are for, which stays as it is");
-    std::vector<std::string> used = fileNames;
+    std::vector<std::string> used = files.names;
     used.push_back(arguments.list);
-    for (size_t i = 0; i < used.size(); i++) {
-        if (isSameFile(name, used[i]))
-            return stop(ExitCodes::WrongFile,
-                        name + " is a file that the changes come from, which stays as it is");
-    }
-    if (!takesNewFiles(folder))
-        return stop(ExitCodes::WrongFile, "No new file can be made in the folder for " + name);
-    if (isProtected(name))
-        return stop(ExitCodes::WrongFile, name + " is write-protected, so it stays as it is");
-    return ExitCodes::Done;
+    const std::string problem = outputProblem(name, arguments.image, used);
+    return problem.empty() ? ExitCodes::Done : stop(ExitCodes::WrongFile, problem);
 }
 
 UINT8 BuilderRun::save(const BuildOutcome & outcome, const std::string & log)
@@ -244,7 +218,7 @@ std::string BuilderRun::withoutQuestions(const BuildOutcome & outcome) const
 
 UINT8 BuilderRun::change(const ParsedImage & parsed)
 {
-    const ResolvedList resolved = resolveChangeList(parsed, list, files);
+    const ResolvedList resolved = resolveChangeList(parsed, list, files.bytes);
     showSkipped(resolved.notes);
     showProblems(resolved.problems, parsed.model);
     if (resolved.changesNothing)

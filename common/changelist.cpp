@@ -578,13 +578,18 @@ std::string itemSpecToText(const ItemSpec & item)
     return text;
 }
 
+bool canNameFile(const std::string & name)
+{
+    return !name.empty() && isText(name);
+}
+
 // The name of a file, in quotes if it could be read as something else without them. A name that a line can't hold
 // is written as an empty one, which is a problem when the list is read. Without it, a word in front would be the
 // name
 static std::string fileText(const UString & file)
 {
     const std::string name = uToUtf8(file);
-    if (name.empty() || !isText(name))
+    if (!canNameFile(name))
         return "\"\"";
     const size_t space = name.find_first_of(" \t");
     const bool hasQuote = !name.empty() && name[0] == '"';

@@ -41,7 +41,8 @@ ResolvedList resolveChangeList(const ParsedImage & image, const ChangeList & lis
                                const std::vector<UByteArray> & files);
 
 // A list that means these changes in this image. It names the image only if an item has nothing to go by but its
-// place. A change without a source gets no name for its file, which its line needs before it can be read again
+// place, and changes that do the same to all items of a name are one line. A change without a source gets no name
+// for its file, which its line needs before it can be read again
 ChangeList changeListOf(const ParsedImage & image, const std::vector<ImageChange> & changes);
 
 #endif // LISTRESOLVER_H

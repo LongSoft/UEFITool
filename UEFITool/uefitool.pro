@@ -48,6 +48,7 @@ HEADERS += uefitool.h \
  ../common/changelist.h \
  ../common/files.h \
  ../common/itemcopies.h \
+ ../common/listfiles.h \
  ../common/listresolver.h \
  ../common/treecomparison.h \
  ../common/ffsbuilder.h \
@@ -269,6 +270,7 @@ SOURCES += uefitool_main.cpp \
  ../common/changelist.cpp \
  ../common/files.cpp \
  ../common/itemcopies.cpp \
+ ../common/listfiles.cpp \
  ../common/listresolver.cpp \
  ../common/treecomparison.cpp \
  ../common/ffsbuilder.cpp \
