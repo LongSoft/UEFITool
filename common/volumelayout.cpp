@@ -14,6 +14,7 @@ WITHOUT WARRANTIES OR REPRESENTATIONS OF ANY KIND, EITHER EXPRESS OR IMPLIED.
 #include "volumelayout.h"
 
 #include <algorithm>
+#include <map>
 
 #include "builderfields.h"
 #include "bytereader.h"
@@ -48,6 +49,9 @@ struct OldPad {
     UINT32 end;
 };
 
+// Where empty pad files that something points into begin at the latest, by the numbers of their parts
+typedef std::map<size_t, UINT32> LatestStarts;
+
 } // namespace
 
 static VolumeFacts factsOf(const TreeModel* model, const UModelIndex & volume, const UINT32 bodySize)
@@ -77,8 +81,7 @@ static VolumeFacts factsOf(const TreeModel* model, const UModelIndex & volume, c
     return facts;
 }
 
-static bool isEmptyPadFile(const TreeModel* model, ItemPlaces & places, const VolumePart & part,
-                           const UINT8 emptyByte)
+static bool isEmptyPadFile(const TreeModel* model, const VolumePart & part, const UINT8 emptyByte)
 {
     const UModelIndex & index = part.index;
     const bool wasPadFile = model->type(index) == Types::File
@@ -89,8 +92,23 @@ static bool isEmptyPadFile(const TreeModel* model, ItemPlaces & places, const Vo
         return false;
     const int headerSize = (int)model->headerSize(index);
     const int bodySize = (int)part.bytes.size() - headerSize - (int)model->tailSize(index);
-    return isUniformByte(part.bytes.mid(headerSize, std::max(0, bodySize)), emptyByte)
-        && places.stayReason(index).reason == StayReasons::None;
+    return isUniformByte(part.bytes.mid(headerSize, std::max(0, bodySize)), emptyByte);
+}
+
+// Firmware can look for something at a place in an empty pad file, such as an update that is added later. The
+// place has to stay empty and in the pad file, whose start can move up to it. Returns whether that gives any room
+static bool findLatestStart(const TreeModel* model, ItemPlaces & places, const VolumePart & part,
+                            const UINT8 emptyByte, UINT32 & start)
+{
+    const UModelIndex & index = part.index;
+    if (!index.isValid()
+        || !isEmptyPadFile(model, part, emptyByte)
+        || places.stayReason(index).reason != StayReasons::Referenced)
+        return false;
+    const UINT32 oldStart = model->offset(index);
+    const UINT32 place = oldStart + places.firstReferencedByte(index);
+    start = (place - (UINT32)sizeof(EFI_FFS_FILE_HEADER)) / FILE_GRANULARITY * FILE_GRANULARITY;
+    return place >= oldStart + 2 * sizeof(EFI_FFS_FILE_HEADER) && model->fullSize(index) <= LARGEST_PAD_FILE;
 }
 
 // Writes a pad file of a size. The fields over it are those of every other file
@@ -186,8 +204,9 @@ static UINT8 endProblemOf(const LayoutItem & item, const UINT32 oldOffset, const
     return EndProblems::None;
 }
 
-VolumeLayout layOutVolume(const TreeModel* model, ItemPlaces & places, const UModelIndex & volume,
-                          const std::vector<VolumePart> & parts, const UINT32 bodySize)
+static VolumeLayout layOutParts(const TreeModel* model, ItemPlaces & places, const UModelIndex & volume,
+                                const std::vector<VolumePart> & parts, const UINT32 bodySize,
+                                const LatestStarts & latestStarts)
 {
     const VolumeFacts facts = factsOf(model, volume, bodySize);
     VolumeLayout layout = VolumeLayout();
@@ -206,7 +225,8 @@ VolumeLayout layOutVolume(const TreeModel* model, ItemPlaces & places, const UMo
             isBehindFreeSpace = true;
             continue;
         }
-        if (index.isValid() && isEmptyPadFile(model, places, parts[i], facts.emptyByte)) {
+        const bool canGo = index.isValid() && places.stayReason(index).reason == StayReasons::None;
+        if (canGo && isEmptyPadFile(model, parts[i], facts.emptyByte)) {
             const UINT32 start = model->offset(index);
             const OldPad pad = { start,
                                  start + model->fullSize(index) + (UINT32)model->alignmentBytes(index).size() };
@@ -222,6 +242,11 @@ VolumeLayout layOutVolume(const TreeModel* model, ItemPlaces & places, const UMo
             layout.staying.push_back(staying);
         placed.push_back(i);
         items.push_back(layoutItemOf(model, staying.reason, parts[i], facts, isBehindFreeSpace));
+        const LatestStarts::const_iterator latest = latestStarts.find(i);
+        if (latest != latestStarts.end()) {
+            items.back().size -= latest->second - items.back().offset;
+            items.back().offset = latest->second;
+        }
         // The parser ends the files where a file header is empty, and only then finds the data behind it
         items.back().needsRoom = isBehindFreeSpace && !hasDataBehind;
         hasDataBehind = isBehindFreeSpace;
@@ -257,6 +282,18 @@ VolumeLayout layOutVolume(const TreeModel* model, ItemPlaces & places, const UMo
     UINT32 freeSpace = 0; // Where it begins, when data follows it
     for (size_t i = 0; i < items.size(); i++) {
         layout.newRoom += found.offsets[i] - position;
+        if (i < placed.size() && latestStarts.count(placed[i]) > 0) {
+            // One pad file takes the room and what is left of the old one
+            const UINT32 from = model->offset(parts[placed[i]].index);
+            const UINT32 end = from + (UINT32)parts[placed[i]].bytes.size();
+            const MovedPart shortened = { placed[i], from, position };
+            if (position > from)
+                layout.shortened.push_back(shortened);
+            layout.body += padFile(facts, end - position);
+            position = (UINT32)ALIGN8(end);
+            layout.body += UByteArray((int)(position - end), (char)facts.emptyByte);
+            continue;
+        }
         // Room in front of data behind the free space is that free space, and a pad file would end it
         const bool isFreeSpace = i < placed.size() && items[i].needsRoom;
         if (isFreeSpace)
@@ -289,4 +326,25 @@ VolumeLayout layOutVolume(const TreeModel* model, ItemPlaces & places, const UMo
     if (freeSpace != 0)
         layout.usedSpace = freeSpace;
     return layout;
+}
+
+VolumeLayout layOutVolume(const TreeModel* model, ItemPlaces & places, const UModelIndex & volume,
+                          const std::vector<VolumePart> & parts, const UINT32 bodySize)
+{
+    const UINT8 emptyByte = factsOf(model, volume, bodySize).emptyByte;
+    LatestStarts latestStarts;
+    while (true) {
+        const VolumeLayout layout = layOutParts(model, places, volume, parts, bodySize, latestStarts);
+        size_t inTheWay = 0;
+        while (inTheWay < parts.size() && parts[inTheWay].index != layout.blockedBy)
+            inTheWay++;
+        UINT32 start = 0;
+        const bool canGiveRoom = layout.missing > 0
+            && layout.blockedBy.isValid()
+            && inTheWay < parts.size()
+            && latestStarts.count(inTheWay) == 0;
+        if (!canGiveRoom || !findLatestStart(model, places, parts[inTheWay], emptyByte, start))
+            return layout;
+        latestStarts[inTheWay] = start;
+    }
 }

@@ -60,6 +60,7 @@ struct VolumeLayout {
     UModelIndex keepsSize;        // One that has to end with the volume, and can't with its new size
     UINT8 endProblem;             // Why not
     std::vector<StayingPart> staying;
+    std::vector<MovedPart> shortened; // Empty pad files that begin further up now, as something points into them
     UINT32 oldRoom; // What the empty pad files of the volume took, and what the new ones do
     UINT32 newRoom;
 };

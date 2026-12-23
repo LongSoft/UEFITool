@@ -1179,6 +1179,12 @@ bool FfsBuilder::placeFiles(const UModelIndex & index, const std::vector<VolumeP
     addLogEntry(index, BuildResults::Tried,
                 usprintf("Fits, %Xh bytes between items are empty now", layout.newRoom));
     const std::vector<UModelIndex> causes(1, data.changed);
+    for (size_t i = 0; i < layout.shortened.size(); i++) {
+        const MovedPart & pad = layout.shortened[i];
+        addLogEntry(parts[pad.part].index, BuildResults::Tried,
+                    usprintf("Gives %Xh bytes of room in front of what something points at", pad.to - pad.from),
+                    causes);
+    }
     for (size_t i = 0; i < layout.moved.size(); i++) {
         const MovedPart & moved = layout.moved[i];
         if (!parts[moved.part].index.isValid()) {

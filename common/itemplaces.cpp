@@ -468,6 +468,16 @@ UINT32 ItemPlaces::roomForMicrocode(const UModelIndex & padding)
     return room;
 }
 
+UINT32 ItemPlaces::firstReferencedByte(const UModelIndex & index)
+{
+    collectAllReferences();
+    UINT32 offset = model->fullSize(index);
+    const std::vector<Relation> & found = relations[index.internalPointer()];
+    for (size_t i = 0; i < found.size(); i++)
+        offset = std::min(offset, found[i].offset);
+    return offset;
+}
+
 const std::vector<EmptyMicrocodePlace> & ItemPlaces::emptyMicrocodePlaces()
 {
     collectAllReferences();

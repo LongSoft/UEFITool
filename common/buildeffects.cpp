@@ -20,12 +20,14 @@ WITHOUT WARRANTIES OR REPRESENTATIONS OF ANY KIND, EITHER EXPRESS OR IMPLIED.
 #include <utility>
 
 #include "bytereader.h"
+#include "formats/uefi/uefi_file.h"
 #include "iteminfo.h"
 #include "protectedranges.h"
 #include "records.h"
 #include "renewedhashes.h"
 #include "resolver.h"
 #include "types.h"
+#include "utility.h"
 
 namespace {
 
@@ -717,8 +719,8 @@ static UString targetToUString(const TreeModel & model, const ReferenceTarget & 
     return UString("into ") + name + usprintf(" at %Xh", target.offset);
 }
 
-// Whether two items are the same kind of empty place, such as the free space of a volume, or a padding of one byte
-// for microcode updates that are added later
+// Whether two items are the same kind of empty place, such as the free space of a volume, or a padding or pad file
+// of one byte for microcode updates that are added later
 static bool areEmptyPlaces(const TreeModel & oldModel, const UModelIndex & oldItem, const TreeModel & newModel,
                            const UModelIndex & newItem)
 {
@@ -726,6 +728,8 @@ static bool areEmptyPlaces(const TreeModel & oldModel, const UModelIndex & oldIt
     const UINT8 subtype = oldModel.subtype(oldItem);
     if (type != newModel.type(newItem) || subtype != newModel.subtype(newItem))
         return false;
+    if (type == Types::File && subtype == EFI_FV_FILETYPE_PAD)
+        return isEmptyPlace(oldModel.body(oldItem)) && isEmptyPlace(newModel.body(newItem));
     return type == Types::FreeSpace
         || (type == Types::Padding && (subtype == Subtypes::OnePadding || subtype == Subtypes::ZeroPadding));
 }

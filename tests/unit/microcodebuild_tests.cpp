@@ -267,6 +267,27 @@ TEST_CASE("A file with updates grows into the free space, but not over a place t
     CHECK(refused.result.blockedBy == fitEntry(refused.before.model, 3));
 }
 
+// The updates given, and behind them an empty pad file up to 2000h. An entry of the FIT leads to 1000h in it
+static std::string imageWithSlotInPadFile(const std::string & firstUpdate, const UINT32 secondPlace)
+{
+    const UINT32 updatesSize = (UINT32)firstUpdate.size() + 0x400;
+    return microcodeImageWith({ firstUpdate, second }, 0, false, { 0, secondPlace, 0x1000 },
+                              { padFile(0x2000 - updatesSize) });
+}
+
+TEST_CASE("The file with the updates grows into a pad file up to a place that a FIT entry leads to")
+{
+    const Rebuilt grown(imageWithSlotInPadFile(first, 0x400), MICROCODE_FILE_BODY, microcodeFor(0x906EA, 0x800));
+    grown.check(imageWithSlotInPadFile(microcodeFor(0x906EA, 0x800), 0x800));
+    CHECK(grown.linesWith("Gives 400h bytes of room in front of what something points at").size() == 1);
+
+    // The header of the pad file needs a place in front of the slot too
+    const Rebuilt refused(imageWithSlotInPadFile(first, 0x400), MICROCODE_FILE_BODY, microcodeFor(0x906EA, 0xC00));
+    CHECK(refused.result.error == ReplaceErrors::NoRoom);
+    CHECK(refused.result.missing == 0x18);
+    CHECK(refused.before.model.subtype(refused.result.blockedBy) == EFI_FV_FILETYPE_PAD);
+}
+
 TEST_CASE("An update that nothing leads to is in the way of a larger one")
 {
     const std::string image = imageOf({ first, second, third }, 0x800, { 0, 0x400 });

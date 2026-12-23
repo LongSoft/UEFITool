@@ -113,6 +113,9 @@ public:
     // something other than a microcode entry of a FIT leads to
     UINT32 roomForMicrocode(const UModelIndex & padding);
 
+    // The offset of the first byte of an item that something points at, or its size if nothing does
+    UINT32 firstReferencedByte(const UModelIndex & index);
+
     // The places without an update that microcode entries of a FIT lead to, mostly room for one
     const std::vector<EmptyMicrocodePlace> & emptyMicrocodePlaces();
 
