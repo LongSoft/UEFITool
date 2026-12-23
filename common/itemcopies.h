@@ -32,4 +32,8 @@ struct ItemCopies {
 // packed data are found too. Pad files, and items of all other types, have no copies
 ItemCopies copiesOf(const TreeModel & model, const UModelIndex & index);
 
+// Whether two items hold the same, as copiesOf tells it, without a search of the whole tree. Neither of them may
+// be one that isn't built
+bool areCopies(const TreeModel & model, const UModelIndex & first, const UModelIndex & second);
+
 #endif // ITEMCOPIES_H

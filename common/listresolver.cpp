@@ -132,10 +132,9 @@ static UString sameOnes(const TreeModel & model, const std::vector<UModelIndex> 
     for (size_t i = 0; i < matches.size(); i++) {
         if (isTold[i])
             continue;
-        const std::vector<UModelIndex> same = copiesOf(model, matches[i]).same;
         std::vector<size_t> group(1, i);
         for (size_t k = i + 1; k < matches.size(); k++) {
-            if (std::find(same.begin(), same.end(), matches[k]) == same.end())
+            if (isTold[k] || !areCopies(model, matches[i], matches[k]))
                 continue;
             group.push_back(k);
             isTold[k] = true;

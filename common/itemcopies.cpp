@@ -13,6 +13,9 @@ WITHOUT WARRANTIES OR REPRESENTATIONS OF ANY KIND, EITHER EXPRESS OR IMPLIED.
 
 #include "itemcopies.h"
 
+#include <algorithm>
+#include <cstring>
+
 #include "bytereader.h"
 #include "formats/uefi/uefi_file.h"
 #include "formats/uefi/uefi_section.h"
@@ -116,13 +119,20 @@ static ItemCopies copiesOfVolume(const TreeModel & model, const UModelIndex & vo
     return copies;
 }
 
+// Where a section is in its file, from the innermost item outwards
+static std::vector<int> rowsInFile(const TreeModel & model, const UModelIndex & section, const UModelIndex & file)
+{
+    std::vector<int> rows;
+    for (UModelIndex index = section; index.isValid() && index != file; index = model.parent(index))
+        rows.push_back(index.row());
+    return rows;
+}
+
 // The section at the same place in each copy of the file
 static ItemCopies copiesOfSection(const TreeModel & model, const UModelIndex & section)
 {
     const UModelIndex file = model.findParentOfType(section, Types::File);
-    std::vector<int> rows;
-    for (UModelIndex index = section; index.isValid() && index != file; index = model.parent(index))
-        rows.push_back(index.row());
+    const std::vector<int> rows = rowsInFile(model, section, file);
     ItemCopies copies = copiesOfFile(model, file);
     for (size_t i = 0; i < copies.same.size(); i++) {
         for (size_t k = rows.size(); k > 0; k--)
@@ -139,4 +149,27 @@ ItemCopies copiesOf(const TreeModel & model, const UModelIndex & index)
         case Types::Volume:  return copiesOfVolume(model, index);
     }
     return ItemCopies();
+}
+
+bool areCopies(const TreeModel & model, const UModelIndex & first, const UModelIndex & second)
+{
+    const UINT8 type = model.type(first);
+    if (type != model.type(second))
+        return false;
+    if (type == Types::Volume) {
+        const std::vector<UModelIndex> same = copiesOfVolume(model, first).same;
+        return std::find(same.begin(), same.end(), second) != same.end();
+    }
+    UModelIndex firstFile = first;
+    UModelIndex secondFile = second;
+    if (type == Types::Section) {
+        firstFile = model.findParentOfType(first, Types::File);
+        secondFile = model.findParentOfType(second, Types::File);
+        if (rowsInFile(model, first, firstFile) != rowsInFile(model, second, secondFile))
+            return false;
+    }
+    return firstFile != secondFile
+        && model.subtype(firstFile) != EFI_FV_FILETYPE_PAD
+        && haveOneGuid(model, firstFile, secondFile)
+        && areSame(model, firstFile, secondFile);
 }

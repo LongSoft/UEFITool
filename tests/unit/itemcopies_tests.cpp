@@ -137,6 +137,38 @@ TEST_CASE("Volumes with a copy lead to it")
     CHECK(copiesOf(image.model, image.model.parent(image.file('C'))).same.empty());
 }
 
+static void collectItems(const TreeModel & model, const UModelIndex & index, std::vector<UModelIndex> & items)
+{
+    items.push_back(index);
+    for (int i = 0; i < model.rowCount(index); i++)
+        collectItems(model, model.index(i, 0, index), items);
+}
+
+TEST_CASE("Two items are copies when each is one of the other")
+{
+    const std::string a = fileWith('A', 0x20);
+    const std::string pad = ffsFile('\xFF', EFI_FV_FILETYPE_PAD, std::string(0x20, '\xFF'));
+    const std::string volume = volumeOf(a + module(teLinkedFor(0x10000)), pad);
+    const Parsed image(volume
+                       + volumeOf(packedFile(volumeOf(a, pad)), module(teLinkedFor(0x20000)))
+                       + volumeOf(fileWith('A', 0x30), a + a)
+                       + volume);
+    std::vector<UModelIndex> items;
+    collectItems(image.model, image.model.index(0, 0), items);
+    size_t count = 0;
+    for (size_t i = 0; i < items.size(); i++) {
+        const std::vector<UModelIndex> same = copiesOf(image.model, items[i]).same;
+        for (size_t k = 0; k < items.size(); k++) {
+            CAPTURE(i);
+            CAPTURE(k);
+            const bool isOne = std::find(same.begin(), same.end(), items[k]) != same.end();
+            CHECK(areCopies(image.model, items[i], items[k]) == isOne);
+            count += isOne;
+        }
+    }
+    CHECK(count > 40);
+}
+
 TEST_CASE("Pad files, items of other types and items that aren't built have no part in it")
 {
     const std::string a = fileWith('A', 0x20);
