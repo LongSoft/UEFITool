@@ -404,6 +404,33 @@ TEST_CASE("A list finds a file of older Phoenix firmware by its GUID, and change
     CHECK((after.model.body(again[0].index) == toBytes(content)));
 }
 
+TEST_CASE("Files of older Phoenix firmware can't be inserted or removed, with a word on why")
+{
+    const Parsed image(phoenixFlash(phoenixRanges));
+    const UModelIndex volume = firstItem(image.model, Types::Volume);
+    const UModelIndex file = image.model.index(1, 0, volume);
+    const struct {
+        UINT8 kind;
+        UModelIndex index;
+        std::string start;
+    } cases[] = {
+        { ChangeKinds::Remove, file, "Peim can't be removed" },
+        { ChangeKinds::InsertBehind, file, "Nothing can be inserted at Peim" },
+        { ChangeKinds::InsertInto, volume, "Nothing can be inserted at FED91FBA-D37B-4EEA-8729-2EF29FB37A78" },
+    };
+    for (size_t i = 0; i < sizeof(cases) / sizeof(cases[0]); i++) {
+        CAPTURE(i);
+        ImageChange change = { };
+        change.kind = cases[i].kind;
+        change.index = cases[i].index;
+        if (change.kind != ChangeKinds::Remove)
+            change.bytes = image.model.full(file);
+        UString problem;
+        CHECK(BuildSession(&image.model).add(change, problem) == 0);
+        CHECK(str(problem) == cases[i].start + ", as the files of older Phoenix firmware can only be replaced");
+    }
+}
+
 TEST_CASE("Files of older Phoenix firmware with one GUID are copies")
 {
     const std::string flash = phoenixFlash(phoenixRanges);

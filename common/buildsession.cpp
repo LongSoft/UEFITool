@@ -115,6 +115,19 @@ static bool isInsertion(const UINT8 kind)
     return deedOf(kind).isEmpty();
 }
 
+// The beginning of a sentence on a change that can't be made, which goes on with the reason
+static UString cantBeDone(const TreeModel & model, const ImageChange & change)
+{
+    if (isInsertion(change.kind))
+        return UString("Nothing can be inserted at ") + nameOf(model, change.index);
+    return nameOf(model, change.index) + UString(" can't be ") + deedOf(change.kind);
+}
+
+static bool isOldPhoenixVolume(const TreeModel & model, const UModelIndex & index)
+{
+    return model.type(index) == Types::Volume && model.subtype(index) == Subtypes::PhoenixVolume;
+}
+
 // What is wrong with a change by itself
 static UString faultOf(const TreeModel & model, const ImageChange & change, const UINT8 error)
 {
@@ -122,15 +135,12 @@ static UString faultOf(const TreeModel & model, const ImageChange & change, cons
         return nameOf(model, change.index) + UString(" isn't in the image, or not in the part that is built");
     const bool isFreeSpace = model.type(change.index) == Types::FreeSpace;
     if (isFreeSpace && !isInsertion(change.kind))
-        return nameOf(model, change.index)
-            + UString(" can't be ")
-            + deedOf(change.kind)
-            + UString(", as the free space of a volume is what its files leave");
+        return cantBeDone(model, change) + UString(", as the free space of a volume is what its files leave");
+    if (isOldPhoenixVolume(model, change.index) || isOldPhoenixVolume(model, model.parent(change.index)))
+        return cantBeDone(model, change)
+            + UString(", as the files of older Phoenix firmware can only be replaced");
     if (!isInsertion(change.kind))
-        return nameOf(model, change.index)
-            + UString(" can't be ")
-            + deedOf(change.kind)
-            + UString(", as only files of volumes and sections can");
+        return cantBeDone(model, change) + UString(", as only files of volumes and sections can");
     ImageChange larger = change;
     larger.bytes = UByteArray((int)sizeof(EFI_FFS_FILE_HEADER), '\0');
     const ItemChanges changes = itemChangesOf(std::vector<ImageChange>(1, larger));
@@ -141,11 +151,8 @@ static UString faultOf(const TreeModel & model, const ImageChange & change, cons
         && model.record(model.parent(change.index), volumeRecord)
         && volumeRecord.ffsVersion != 0;
     if (isAmongFiles)
-        return UString("Nothing can be inserted at ")
-            + nameOf(model, change.index)
-            + UString(", as the files of a volume end where its free space begins");
-    return UString("Nothing can be inserted at ")
-        + nameOf(model, change.index)
+        return cantBeDone(model, change) + UString(", as the files of a volume end where its free space begins");
+    return cantBeDone(model, change)
         + UString(", as only volumes take files, and only files and sections with sections in them take sections");
 }
 
@@ -230,13 +237,10 @@ static UString dataFaultOf(const TreeModel & model, const ImageChange & change)
 // Why a change can't be together with one that is in the list
 static UString conflictOf(const TreeModel & model, const ImageChange & change, const ImageChange & other)
 {
-    UString first = nameOf(model, change.index) + UString(" can't be ") + deedOf(change.kind);
-    if (isInsertion(change.kind))
-        first = UString("Nothing can be inserted at ") + nameOf(model, change.index);
     UString second = nameOf(model, other.index) + UString(" is ") + deedOf(other.kind);
     if (isInsertion(other.kind))
         second = UString("something is inserted at ") + nameOf(model, other.index);
-    return first + UString(", as ") + second + UString(" already");
+    return cantBeDone(model, change) + UString(", as ") + second + UString(" already");
 }
 
 UString BuildSession::problemWith(const ImageChange & change) const
