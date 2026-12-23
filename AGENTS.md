@@ -105,7 +105,8 @@ The engine is in `common/`. It builds with Qt types (`QByteArray`, `QString`) or
   - unit tests (doctest);
   - snapshot, treecheck and Qt model tests over a local firmware corpus;
   - libFuzzer targets;
-  - options `UEFITOOL_TESTS_USE_QT`, `UEFITOOL_TESTS_SANITIZE`, `UEFITOOL_TESTS_FUZZ` and `UEFITOOL_CORPUS`.
+  - options `UEFITOOL_TESTS_USE_QT`, `UEFITOOL_TESTS_SANITIZE`, `UEFITOOL_TESTS_SANITIZE_THREADS`,
+    `UEFITOOL_TESTS_FUZZ` and `UEFITOOL_CORPUS`.
 - **Corpus:** it holds vendor binaries, is not in this repository, and must never be committed or uploaded.
 
 ## Rules for code
