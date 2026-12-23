@@ -8,6 +8,9 @@ UEFIBuilder image.bin changes.txt -o new.bin
 UEFIBuilder image.bin remove 8C783970-F02A-4A4D-AF09-8797A51EEC8D 2/3 -o new.bin
 ```
 
+UEFITool adds the changes of a list to those of the opened image with "Load list of changes..." in its File menu, and
+writes them all into one with "Save list of changes...".
+
 ```
 # A comment
 replace 4A538818-5AE0-4EB2-B2EB-488B23657022 cpu.ffs
@@ -38,6 +41,13 @@ F7731B4C-58A2-4DF4-8980-5645D39ECE58 10 P:75080FBAE8:EB080FBAE8
   data, such as an `.efi` file, goes into the body of a section: `replace` item `10 body cpu.efi`.
 - The text is UTF-8, with the line ends of any system.
 - Anything that doesn't fit is a problem of its line, and a list with a problem changes nothing.
+
+## Saved lists
+
+A saved list names the files its changes were made from. New data that no such file holds any more, such as that of a
+patched section or of a file that was changed since, goes into a file of its own beside the list. For `changes.txt`
+these are `changes.txt.1.bin`, `changes.txt.2.bin` and so on. They are parts of the list, so they have to be kept, and
+moved, together with it. A file that is there already stays as it is, and the next number is taken.
 
 ## Items
 
