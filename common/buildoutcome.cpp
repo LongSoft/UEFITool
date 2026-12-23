@@ -39,6 +39,7 @@ WITHOUT WARRANTIES OR REPRESENTATIONS OF ANY KIND, EITHER EXPRESS OR IMPLIED.
 #include "records.h"
 #include "treecomparison.h"
 #include "types.h"
+#include "utility.h"
 
 static const char* const REPORT_IT = "Please report this with the log, as it is a fault of the program";
 static const char* const OPEN_FLASH_IMAGE = "Open the flash image itself, and change that";
@@ -185,7 +186,21 @@ static void collectResetVolumes(const TreeModel & model, const UModelIndex & ind
         collectResetVolumes(model, model.index(i, 0, index), volumes);
 }
 
-// Updates only make room for another one, as firmware goes from one to the next by the sizes that they state
+// Whether data can take the place of a microcode update: another one, or one that empty bytes fill up to the old
+// size, or only those
+static bool canReplaceUpdate(const UByteArray & bytes, const UINT32 oldSize)
+{
+    if (isIntelMicrocodeUpdate(bytes))
+        return true;
+    if ((UINT32)bytes.size() != oldSize)
+        return false;
+    INTEL_MICROCODE_HEADER header = { };
+    const UINT32 size = readIntelMicrocodeHeader(ByteReader(bytes), 0, header);
+    return size < oldSize && isEmptyPlace(bytes.mid((int)size));
+}
+
+// Firmware takes one update from the place that an entry of the FIT leads to, and goes from one to the next by the
+// sizes that they state. Nobody would find what is behind the first one in the new data
 static void refuseOtherData(const TreeModel & model, const ItemChanges & changes,
                             std::vector<BuildRefusal> & refusals)
 {
@@ -195,16 +210,17 @@ static void refuseOtherData(const TreeModel & model, const ItemChanges & changes
         if (change.isBody)
             bytes = model.header(change.index) + bytes + model.tail(change.index);
         const UINT32 size = model.fullSize(change.index);
-        if (model.type(change.index) != Types::IntelMicrocode
-            || (UINT32)bytes.size() == size
-            || isIntelMicrocodeUpdate(bytes))
+        if (model.type(change.index) != Types::IntelMicrocode || canReplaceUpdate(bytes, size))
             continue;
         BuildRefusal refusal = refusalOfKind(
             RefusalKinds::Build,
             lineOf(change.index,
                    UString("The new data isn't a single microcode update of the size its header states")),
-            lineOf(change.index, UString("Only a whole update can take the place of one of another size")),
-            usprintf("Use one update with its header, or data of the same size, which is %Xh bytes", size));
+            lineOf(change.index,
+                   UString("Firmware takes only one update from each place, by the size in its header")),
+            usprintf("Use one update with its header. Empty bytes behind it can fill it up to the old size of "
+                     "%Xh bytes",
+                     size));
         refusal.error = ReplaceErrors::OtherSize;
         refusals.push_back(refusal);
     }

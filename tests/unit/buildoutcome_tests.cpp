@@ -434,12 +434,41 @@ TEST_CASE("New data of another size has to be one microcode update")
         CHECK(refusal.tried.index == before.model.findByBase(MICROCODE_FILE_BODY));
         CHECK(str(refusal.tried.text)
               == "The new data isn't a single microcode update of the size its header states");
-        CHECK(holds(refusal.waysOut, "or data of the same size, which is 400h bytes"));
+        CHECK(holds(refusal.waysOut, "Empty bytes behind it can fill it up to the old size of 400h bytes"));
     }
     // The header that stays states the old size
     const BuildOutcome body = outcomeOfUpdate(before, 0, std::string(0x500, 'x'), ChangeKinds::ReplaceBody);
     REQUIRE(body.refusals.size() == 1);
     CHECK(holds(body.refusals[0].tried.text, "isn't a single microcode update"));
+}
+
+TEST_CASE("New data of the old size has to be one microcode update too, or empty")
+{
+    const std::string first = microcodeFor(0x906EA, 0x800);
+    const std::string second = microcodeFor(0x906EB, 0x400);
+    const Parsed before(microcodeImage({ first, second }, 0x400, false, { 0, 0x800 }));
+    const std::string smaller = microcodeFor(0x906EA, 0x400);
+    std::string wrongSize = first;
+    put(wrongSize, offsetof(INTEL_MICROCODE_HEADER, TotalSize), 0x1000, 4);
+    const std::string wrong[] = {
+        smaller + microcodeFor(0x906EC, 0x400),         smaller + std::string(0x400, 'x'),
+        smaller + std::string(0x3FF, '\xFF') + "x",     wrongSize,
+        microcodeFor(0x906EA, 0x1000).substr(0, 0x800), std::string(0x800, 'x')
+    };
+    for (size_t i = 0; i < sizeof(wrong) / sizeof(wrong[0]); i++) {
+        CAPTURE(i);
+        const BuildOutcome outcome = outcomeOfUpdate(before, 0, wrong[i]);
+        REQUIRE(outcome.refusals.size() == 1);
+        CHECK(outcome.refusals[0].error == ReplaceErrors::OtherSize);
+        CHECK(holds(outcome.refusals[0].tried.text, "isn't a single microcode update"));
+    }
+    const std::string right[] = { microcodeFor(0x906EA, 0x800), smaller + std::string(0x400, '\xFF'),
+                                  smaller + std::string(0x400, '\0'), std::string(0x800, '\xFF'),
+                                  std::string(0x800, '\0') };
+    for (size_t i = 0; i < sizeof(right) / sizeof(right[0]); i++) {
+        CAPTURE(i);
+        CHECK(outcomeOfUpdate(before, 0, right[i]).refusals.empty());
+    }
 }
 
 TEST_CASE("A new message is refused, unless a question names the hash it is about")
