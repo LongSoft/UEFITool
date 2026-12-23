@@ -89,6 +89,51 @@ class Unexplained(unittest.TestCase):
         self.check(['[0.0.2] CRC32 checksum is wrong now, and no effect says so'], ITEMS + (table,),
                    items_=[items_[0].replace('| item', '| other')] + items_[1:], effects=effects[:1])
 
+    def check_new_hash(self, expected, more=(), more_after=(), **sections):
+        """The second file holds the hash of the first one, and its checksum follows a new one"""
+        records = (integrity(0x48, 0x40, group=5), 'stored-hash group=5 offset=4h algorithm=4h form=1')
+        items = tuple(i[:4] + (0x14,) + i[5:] if i[0] == '0.0.1.0' else i
+                      for i in with_item('0.0.1.0', records=records))
+        build = BUILD + ['[0.0.1.0] AMI v3 protected range hash: calculated anew, 01234567..., was 89abcdef..., '
+                         'as [0.0.0.0] changed',
+                         '[0.0.1] File data checksum: 12h, was AAh, as [0.0.1.0] changed']
+        parts = {'build': build, 'changed': CHANGED + ['99h+1h', 'A4h+14h'],
+                 'items_': tree_of(i for i in items if i[0] == '0.0.1.0').split('\n')[:-1] + list(more_after)}
+        left_out = ['no item of the kind %s was replaced' % i[1] for i in more]
+        self.check(expected + left_out, items + more, **dict(parts, **sections))
+
+    def test_a_hash_that_nobody_signed_is_new_after_a_change_under_it(self):
+        self.check_new_hash([])
+        # It has to be right, and breaks nothing then
+        text = 'the ami-v3 hash of [0.0.1.0] is new, %s now, and the effect is %s'
+        records = (integrity(0x48, 0x40, 'invalid', 5),)
+        self.check_new_hash([text % ('invalid', None)], items_=changed_item('0.0.1.0', records=records))
+        self.check_new_hash([text % ('valid', 'breaks-hash')],
+                            effects=['breaks-hash [0.0.1.0] group=5 Hash covers the change at 59h'])
+
+    def test_a_signed_hash_over_the_same_bytes_breaks_beside_a_new_one(self):
+        other = ('0.0.2', 'Flash map entry / ', 0xC0, 4, 0x14, (),
+                 (integrity(0x48, 0x40, group=6), 'stored-hash group=6 offset=4h algorithm=4h form=1'))
+        signature = ('0.0.3', 'Signature / ', 0xE0, 4, 4, (), (integrity(0xC0, 0x18, group=7, mechanism='rsa'),))
+        effect = 'breaks-hash [0.0.2] group=6 Hash covers the change at 59h'
+        wrong = other[:6] + ((integrity(0x48, 0x40, 'invalid', 6),),)
+        still_right = ['the ami-v3 hash of [0.0.2] covers a change, and is still valid']
+        for after, expected in ((wrong, []), (other, still_right)):
+            self.check_new_hash(expected, more=(other, signature), effects=[effect],
+                                more_after=tree_of([after, signature]).split('\n')[:-1])
+
+    def test_a_hash_that_stays_as_it_was_is_found(self):
+        records = (integrity(0x48, 0x40, 'invalid', 5),)
+        self.check_new_hash(['[0.0.1.0] has 0 new hashes, not 1',
+                             'the ami-v3 hash of [0.0.1.0] is new, invalid now, and the effect is None'],
+                            build=BUILD, changed=CHANGED, items_=changed_item('0.0.1.0', records=records))
+
+    def test_a_new_hash_that_nothing_explains_is_found(self):
+        line = '[0.0.1.0] Some hash: calculated anew, 01234567..., was 89abcdef..., as [0.0.0.0] changed'
+        self.check(['[0.0.1.0] has 1 new hashes, not 0'], build=BUILD + [line])
+        # The bytes next to it have to stay
+        self.check_new_hash(['changed: A3h+15h'], changed=CHANGED + ['99h+1h', 'A3h+15h'])
+
     def test_a_change_with_the_fields_over_it_is_explained(self):
         self.check([])
 

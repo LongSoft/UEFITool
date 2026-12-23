@@ -2,7 +2,8 @@
 The tool changes one byte in an item of each kind, all in one build, parses the result and puts the bytes back.
 So the only bytes that may change are those and the fields over them, and no field may be wrong now that wasn't
 before. The hashes and signatures of both images are compared here too, one by one, and the builder has to name
-the same effects. With the bytes put back the image is as it was, but for fields that had been wrong.
+the same effects. A hash that no signature covers is calculated anew, and has none (hashread.py). With the bytes
+put back the image is as it was, but for fields that had been wrong.
 
 A second build does the same to one item in the packed data of each compression. The packed bytes differ all over
 after a change, so the data of each packed section is compared with what it was too. Data that gets too long for
@@ -12,11 +13,13 @@ import bisect
 import collections
 import re
 
-import rebuildcheck, snapread
+import hashread, rebuildcheck, snapread
 
 REPLACED = re.compile(r'^\[([0-9.]+)\] byte at ([0-9A-F]+)h$')
 REPLACED_IN_DATA = re.compile(r'^\[([0-9.]+)\] last byte of the body, in the data of \[([0-9.]+)\]$')
 PACKED_AGAIN = re.compile(r'^\[([0-9.]+)\] Packed again(, as \[[0-9.]+\] changed)$')
+NEW_HASH = re.compile(r'^\[([0-9.]+)\] [^:]+: calculated anew, ([0-9a-f]{8})\.\.\., was ([0-9a-f]{8})\.\.\.'
+                      r', as \[([0-9.]+)\] changed$')
 DATA = re.compile(r'^\[([0-9.]+)\] data$')
 TOO_LARGE = re.compile(r"^\[([0-9.]+)\] (?:needs [0-9A-F]+h more|gets another size|can't be packed)"
                        r" in \[([0-9.]+)\]$")
@@ -163,6 +166,13 @@ class Comparison:
         # The packed items around the changes, whose bodies are packed again
         self.packed = {holder for path in self.replaced for holder in self.holders(path)}
         self.changes = Changes(parts['changed'])
+        # The entries whose hashes follow the changes. One in an item that is replaced has the bytes it was given
+        self.new_hashes = [e for e in hashread.renewable(items) if self.changes.are_in(sum(e.covered, []))
+                           and e.is_over(self.changes.ranges)
+                           and not set(self.replaced).intersection((e.path, *rebuildcheck.parents(e.path)))]
+        self.new_groups = {group for e in self.new_hashes for group in e.groups}
+        self.causes = set(self.replaced) | {e.path for e in self.new_hashes}
+        self.over |= {p for e in self.new_hashes for p in rebuildcheck.parents(e.path)}
         self.effects = [m.groups() for m in map(EFFECT.match, parts['effects']) if m]
         # The parents of the items that aren't the same in the changed image
         self.other_trees = {path.rpartition('.')[0] for kind, path, _, _ in self.effects if kind == 'other-tree'}
@@ -233,12 +243,18 @@ class Comparison:
     def build_lines(self):
         """The lines of the build that can't be right, and the places of the fields it changed"""
         found, places, named, changed, packed = [], [], set(), set(), set()
+        hashes = collections.Counter()
         for line in filter(None, self.parts['build']):
             body = BODY.match(line)
             field = rebuildcheck.FIELD.match(line)
             right_now = rebuildcheck.RIGHT_NOW.match(line)
             packed_again = PACKED_AGAIN.match(line)
-            if packed_again:
+            new_hash = NEW_HASH.match(line)
+            if new_hash:
+                hashes[new_hash.group(1)] += 1
+                if new_hash.group(4) not in self.over | self.causes or new_hash.group(2) == new_hash.group(3):
+                    found.append(line)
+            elif packed_again:
                 path, cause = packed_again.group(1), rebuildcheck.CAUSE.match(packed_again.group(2))
                 packed.add(path)
                 if cause.group(1) not in self.replaced or path not in self.holders(cause.group(1)):
@@ -252,8 +268,8 @@ class Comparison:
                 known = self.invalid.get((path, name))
                 cause = rebuildcheck.CAUSE.match(rest)
                 # One that was right names the change it follows, and one that was wrong doesn't
-                is_explained = path in self.by_path and path in self.over | set(self.replaced) and (
-                    known is None and cause and cause.group(1) in self.replaced
+                is_explained = path in self.by_path and path in self.over | self.causes and (
+                    known is None and cause and cause.group(1) in self.causes
                     or known is not None and not rest and known[0] == int(field.group(4), 16))
                 # A field over others of its item follows only these, and not the data
                 is_explained = is_explained and (name in rebuildcheck.OVER_DATA or any(
@@ -269,6 +285,12 @@ class Comparison:
                     found.append(line)
             else:
                 found.append(line)
+        expected = collections.Counter()
+        for entry in self.new_hashes:
+            expected[entry.path] += len(entry.places)
+            places += [(None, *place) for place in entry.places]
+        found += ['[%s] has %d new hashes, not %d' % (path, hashes[path], expected[path])
+                  for path in sorted(set(hashes) | set(expected)) if hashes[path] != expected[path]]
         found += ['[%s] was not replaced' % path for path in self.replaced if path not in named]
         found += ['[%s] was not packed again' % path for path in sorted(self.packed - packed)]
         return found + self.wrong_fields(changed), places
@@ -327,6 +349,11 @@ class Comparison:
         found, by_key = [], collections.defaultdict(list)
         for group, known in before.items():
             kind, path, text = told.get(group, (None, known.path, ''))
+            if group in self.new_groups:
+                if kind or 'valid' not in after.get(known.key, ()):
+                    found.append('the %s hash of [%s] is new, %s now, and the effect is %s' % (
+                        known.kind[0], known.path, ' '.join(after.get(known.key, ['gone'])), kind))
+                continue
             if known.result == 'invalid':
                 if kind:
                     found.append('%s [%s] %s, and it was wrong before' % (kind, path, text))
@@ -371,12 +398,13 @@ class Comparison:
     def still_valid(self, before, after):
         """Hashes over a change that are as right as before it, so they cover less than their records say"""
         over = collections.defaultdict(list)
-        for known in before.values():
-            if known.result == 'valid' and self.changes.are_in(known.covered):
+        new = collections.Counter(known.key for group, known in before.items() if group in self.new_groups)
+        for group, known in before.items():
+            if group not in self.new_groups and known.result == 'valid' and self.changes.are_in(known.covered):
                 over[known.key].append(known)
         return ['the %s hash of [%s] covers a change, and is still valid' % (known[0].kind[0], known[0].path)
                 for key, known in over.items()
-                if 'valid' in after.get(key, []) and not self.can_stay_valid(known[0].path)]
+                if after.get(key, []).count('valid') > new[key] and not self.can_stay_valid(known[0].path)]
 
     def other_effects(self):
         """The effects on recovery paths that differ from what the two images show"""

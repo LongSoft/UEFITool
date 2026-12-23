@@ -219,6 +219,9 @@ this must hold:
   - A stored value lies in the item that holds the hash, so one can break when the replaced item is that one or
     lies in it. A signature also breaks when the key it is verified with is the replaced item.
   - A hash of unpacked data can stay valid when the byte changes nothing in what the packed data gives.
+  - A hash that no signature covers is calculated anew. `hashread.py` finds these from the `stored-hash` records of
+    the snapshot, without the builder: just they have to be new, right, and no effect, and the checksums of their
+    files follow.
   - The bytes of a signature can have room next to it. The parser tells whether a change there breaks it.
 - The changes of items on a recovery path are the ones the builder names.
 - With the bytes back, the image is as it was. Only a field that had been wrong, and the ones over it, differ.

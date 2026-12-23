@@ -1,0 +1,66 @@
+"""Tests of hashread.py: which hashes of a snapshot can be calculated anew. Run: harness.py selftest"""
+import os
+import sys
+import unittest
+
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', 'scripts'))
+import hashread  # noqa: E402
+import rebuildcheck  # noqa: E402
+
+
+def item(path, base, *records):
+    return {'path': path, 'base': base, 'records': list(records)}
+
+
+def covers(group, start, size, result='valid'):
+    return 'integrity mechanism=x algorithm=Bh result=%s group=%d range=%Xh+%Xh' % (result, group, start, size)
+
+
+def stores(group, offset=0, algorithm='B'):
+    return 'stored-hash group=%d offset=%Xh algorithm=%sh form=1' % (group, offset, algorithm)
+
+
+class Renewable(unittest.TestCase):
+    def check(self, expected, *items):
+        found = hashread.renewable(list(items))
+        self.assertEqual([(e.path, e.places) for e in found], expected)
+        return found
+
+    def test_a_right_hash_that_nothing_covers_is_one(self):
+        self.check([('0', [(0x104, 0x124)])], item('0', 0x100, covers(1, 0, 0x80), stores(1, 4)))
+        self.check([], item('0', 0x100, covers(1, 0, 0x80, 'invalid'), stores(1, 4)))
+        self.check([], item('0', 0x100, covers(1, 0, 0x80)))
+        self.check([], item('0', None, covers(1, 0, 0x80), stores(1, 4)))
+        self.check([], item('0', 0x100, covers(1, 0, 0x80), stores(1, 4), rebuildcheck.DROPPED))
+
+    def test_what_covers_a_hash_keeps_it_unless_that_is_wrong(self):
+        known = item('0', 0x100, covers(1, 0, 0x80), stores(1))
+        for result, expected in (('valid', []), ('not-verified', []), ('invalid', [('0', [(0x100, 0x120)])])):
+            self.check(expected, known, item('1', 0x300, covers(2, 0x11F, 1, result)))
+        self.check([('0', [(0x100, 0x120)])], known, item('1', 0x300, covers(2, 0x120, 1)))
+        self.check([], known, item('1', 0x300, covers(2, 0x200, 1), 'signature-block group=2 range=110h+1h'))
+
+    def test_a_hash_under_one_that_can_be_made_anew_is_one_too(self):
+        self.check([('1', [(0x300, 0x314)]), ('0', [(0x100, 0x120)])],
+                   item('0', 0x100, covers(1, 0, 0x80), stores(1)),
+                   item('1', 0x300, covers(2, 0x100, 0x100), stores(2, algorithm='4')))
+        # Two that cover each other are none
+        self.check([], item('0', 0x100, covers(1, 0x300, 0x80), stores(1)),
+                   item('1', 0x300, covers(2, 0x100, 0x80), stores(2)))
+
+    def test_the_hashes_of_one_entry_belong_together(self):
+        found = self.check([('0', [(0x100, 0x120), (0x120, 0x150)])],
+                           item('0', 0x100, covers(1, 0, 0x80), stores(1), stores(1, 0x20, 'C')))
+        self.assertTrue(found[0].is_over([(0x7F, 0x90)]))
+        self.assertFalse(found[0].is_over([(0x80, 0x90)]))
+
+    def test_an_entry_for_two_volumes_needs_the_same_change_in_both(self):
+        found = self.check([('0', [(0x400, 0x420)])],
+                           item('0', 0x400, covers(1, 0, 0x80), covers(2, 0x200, 0x80), stores(1), stores(2)))
+        self.assertTrue(found[0].is_over([(0x10, 0x20), (0x210, 0x220)]))
+        self.assertFalse(found[0].is_over([(0x10, 0x20)]))
+        self.assertFalse(found[0].is_over([(0x10, 0x20), (0x211, 0x221)]))
+
+
+if __name__ == '__main__':
+    unittest.main()
