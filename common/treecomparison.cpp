@@ -94,10 +94,9 @@ static bool isEmpty(const UByteArray & bytes)
     return isUniformByte(bytes, ERASED_BYTE) || isUniformByte(bytes, (UINT8)~ERASED_BYTE);
 }
 
-// Whether microcode updates move in an empty item, as it lies next to them
-static bool isRoomForMicrocode(const TreeModel & model, const UModelIndex & index)
+static bool isPaddingBesideMicrocode(const TreeModel & model, const UModelIndex & index)
 {
-    if (model.type(index) != Types::Padding || model.rowCount(index) > 0 || !isEmpty(model.body(index)))
+    if (model.type(index) != Types::Padding || model.rowCount(index) > 0)
         return false;
     const UModelIndex parent = model.parent(index);
     for (int i = 0; i < model.rowCount(parent); i++) {
@@ -105,6 +104,12 @@ static bool isRoomForMicrocode(const TreeModel & model, const UModelIndex & inde
             return true;
     }
     return false;
+}
+
+// Whether microcode updates move in an empty item, as it lies next to them
+static bool isRoomForMicrocode(const TreeModel & model, const UModelIndex & index)
+{
+    return isPaddingBesideMicrocode(model, index) && isEmpty(model.body(index));
 }
 
 static bool isRoom(const TreeModel & model, const UModelIndex & index)
@@ -529,8 +534,28 @@ static bool isStartOfUpdate(const TreeModel & model, const ReferenceTarget & tar
     return model.type(target.item) == Types::IntelMicrocode && target.offset == 0;
 }
 
+// Whether two paddings differ only in the room for updates in front of their data. The parser can't tell the room
+// from data it doesn't know, so both are one item, which begins where the last update ends
+bool TreeComparison::hasSameDataBehindRoom(const UModelIndex & oldItem, const UModelIndex & newItem) const
+{
+    if (!isPaddingBesideMicrocode(oldModel, oldItem) || !isPaddingBesideMicrocode(newModel, newItem))
+        return false;
+    UByteArray longer = oldModel.body(oldItem);
+    UByteArray shorter = newModel.body(newItem);
+    if (oldModel.base(oldItem) + (UINT64)longer.size() != newModel.base(newItem) + (UINT64)shorter.size())
+        return false;
+    if (longer.size() < shorter.size())
+        std::swap(longer, shorter);
+    const int room = (int)(longer.size() - shorter.size());
+    return isEmpty(longer.left(room)) && longer.mid(room) == shorter;
+}
+
 void TreeComparison::compareLeaves(const UModelIndex & oldItem, const UModelIndex & newItem)
 {
+    if (hasSameDataBehindRoom(oldItem, newItem)) {
+        looseItems.insert(oldItem.internalPointer());
+        return;
+    }
     if (!hasBody(oldItem, newItem, oldModel.body(oldItem)))
         addDifference(oldItem, newItem, usprintf("has another body, at %Xh", newModel.base(newItem)));
     UByteArray oldHeader = oldModel.header(oldItem);

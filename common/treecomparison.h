@@ -97,6 +97,7 @@ private:
     bool isOfKind(const ExpectedItem & item, const UModelIndex & newItem) const;
     void compareNewItem(const ExpectedItem & item, const UModelIndex & newItem);
     bool hasBody(const UModelIndex & oldItem, const UModelIndex & newItem, const UByteArray & expected);
+    bool hasSameDataBehindRoom(const UModelIndex & oldItem, const UModelIndex & newItem) const;
     void compareLeaves(const UModelIndex & oldItem, const UModelIndex & newItem);
     void compareItems(const UModelIndex & oldItem, const UModelIndex & newItem);
     void compareChildren(const UModelIndex & oldParent, const UModelIndex & newParent);

@@ -349,6 +349,14 @@ TEST_CASE("A FIT entry for an empty place is no question when the place stays em
     CHECK(summary(outcomeOfUpdate(before, 0, microcodeFor(0x906EA, 0x800))) == "recovery 2 ");
 }
 
+TEST_CASE("A smaller update can leave room in front of data that the parser doesn't know")
+{
+    const std::string updates[] = { microcodeFor(0x906EA, 0x400), microcodeFor(0x906EB, 0x800) };
+    const std::string data(0x200, '\xAA');
+    const Parsed before(microcodeImage({ updates[0], updates[1], data }, 0x400, false, { 0, 0x400 }));
+    CHECK(summary(outcomeOfUpdate(before, 0x400, microcodeFor(0x906EB, 0x400))) == "recovery 1 ");
+}
+
 TEST_CASE("The table at the end of a file with updates moves along without a note")
 {
     const std::string updates[] = { microcodeFor(0x906EA, 0x400), microcodeFor(0x906EB, 0x400) };

@@ -288,6 +288,32 @@ TEST_CASE("Microcode updates move in the room next to them, and that comes and g
     CHECK(differencesIn(before, otherData, changes) == "Intel microcode has another body, at 1000h\n");
 }
 
+TEST_CASE("Room in front of data that the parser doesn't know is one item with it")
+{
+    const std::string first = microcodeFor(0x906EA, 0x400);
+    const std::string second = microcodeFor(0x906EB, 0x800);
+    const std::string smaller = microcodeFor(0x906EB, 0x400);
+    const std::string room(0x400, '\xFF');
+    const std::string data(0x200, '\xAA');
+    const std::vector<UINT32> entries = { 0, 0x400 };
+    const Parsed without(microcodeImage({ first, second, data }, 0x400, false, entries));
+    const Parsed with(microcodeImage({ first, smaller, room + data }, 0x400, false, entries));
+    const ItemChanges shrunk = replacing(without.model.findByBase(MICROCODE_FILE_BODY + 0x400), smaller, false);
+    const ItemChanges grown = replacing(with.model.findByBase(MICROCODE_FILE_BODY + 0x400), second, false);
+    CHECK(differencesIn(without, with, shrunk) == "");
+    CHECK(differencesIn(with, without, grown) == "");
+
+    // The data itself stays as it is, and where it is
+    const Parsed moved(microcodeImage({ first, smaller, data + room }, 0x400, false, entries));
+    CHECK(differencesIn(without, moved, shrunk) == "Padding has another body, at 1800h\n");
+    const Parsed other(
+        microcodeImage({ first, smaller, room + std::string(0x200, '\xAB') }, 0x400, false, entries));
+    CHECK(differencesIn(without, other, shrunk) == "Padding has another body, at 1800h\n");
+    const Parsed notEmpty(
+        microcodeImage({ first, smaller, std::string(0x400, '\xAC') + data }, 0x400, false, entries));
+    CHECK(differencesIn(without, notEmpty, shrunk) == "Padding has another body, at 1800h\n");
+}
+
 TEST_CASE("Each entry of a FIT has to lead to the update that it led to")
 {
     const std::string first = microcodeFor(0x906EA, 0x400);
