@@ -585,6 +585,19 @@ static bool areEmptyPlaces(const TreeModel & oldModel, const UModelIndex & oldIt
         || (type == Types::Padding && (subtype == Subtypes::OnePadding || subtype == Subtypes::ZeroPadding));
 }
 
+// Whether an address leads to the same bytes of unknown data, which are one item with the room in front of them.
+// That room can get another size, and then the address leads to another offset in the item
+static bool isSameDataInPadding(const TreeModel & oldModel, const ReferenceTarget & oldTarget,
+                                const TreeModel & newModel, const ReferenceTarget & newTarget)
+{
+    return oldModel.type(oldTarget.item) == Types::Padding
+        && newModel.type(newTarget.item) == Types::Padding
+        && (UINT64)oldModel.base(oldTarget.item) + oldTarget.offset
+        == (UINT64)newModel.base(newTarget.item) + newTarget.offset
+        && oldModel.full(oldTarget.item).mid((int)oldTarget.offset)
+        == newModel.full(newTarget.item).mid((int)newTarget.offset);
+}
+
 // An address that nobody changed has to lead to what it led to. The parser itself only notices some of those that
 // don't
 void EffectFinder::compareReferences()
@@ -599,7 +612,8 @@ void EffectFinder::compareReferences()
             const ReferenceTarget & oldTarget = it->second[i].target;
             const ReferenceTarget & newTarget = now[i].target;
             // An empty place holds nothing an address could lead to, wherever it starts
-            if (areEmptyPlaces(before.model, oldTarget.item, after.model, newTarget.item))
+            if (areEmptyPlaces(before.model, oldTarget.item, after.model, newTarget.item)
+                || isSameDataInPadding(before.model, oldTarget, after.model, newTarget))
                 continue;
             if (oldTarget.offset == newTarget.offset
                 && before.model.type(oldTarget.item) == after.model.type(newTarget.item)

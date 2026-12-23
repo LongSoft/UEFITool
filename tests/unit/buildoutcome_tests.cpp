@@ -370,6 +370,20 @@ TEST_CASE("The old update fits again where a smaller one left room in front of u
     CHECK(again.image == before.bytes);
 }
 
+TEST_CASE("An address of unknown data is no question when only the room in front of the data has another size")
+{
+    const UINT32 dataPlace = 0x1000; // Behind an update of 800h bytes and the room
+    const Parsed before(imageWithPointer(microcodeFor(0x906EA, 0x800), dataPlace));
+    const UINT32 sizes[] = { 0x400, 0xC00, 0x1000 };
+    for (size_t i = 0; i < sizeof(sizes) / sizeof(sizes[0]); i++) {
+        CAPTURE(sizes[i]);
+        const ImageChange change = { ChangeKinds::Replace, firstItem(before.model, Types::IntelMicrocode),
+                                     toBytes(microcodeFor(0x906EA, sizes[i])), UString() };
+        const BuildOutcome outcome = tryChanges(before.image(), std::vector<ImageChange>(1, change));
+        CHECK(summary(outcome) == "");
+    }
+}
+
 TEST_CASE("The table at the end of a file with updates moves along without a note")
 {
     const std::string updates[] = { microcodeFor(0x906EA, 0x400), microcodeFor(0x906EB, 0x400) };
