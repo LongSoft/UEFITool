@@ -14,6 +14,7 @@ WITHOUT WARRANTIES OR REPRESENTATIONS OF ANY KIND, EITHER EXPRESS OR IMPLIED.
 #ifndef FILES_H
 #define FILES_H
 
+#include <map>
 #include <string>
 #include <vector>
 
@@ -26,6 +27,15 @@ std::vector<std::string> systemArguments(int argc, char* argv[]);
 
 // Reads all of a file. False if it can't be read, or is too large for a byte array
 bool readFile(const std::string & name, UByteArray & bytes);
+
+// Reads each file once, however often it is asked for, so that all who do get the same bytes and share them
+class FilesByName {
+public:
+    bool read(const std::string & name, UByteArray & bytes);
+
+private:
+    std::map<std::string, UByteArray> known;
+};
 
 bool isThere(const std::string & name);
 

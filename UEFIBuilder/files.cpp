@@ -251,6 +251,18 @@ bool readFile(const std::string & name, UByteArray & bytes)
     return isRead;
 }
 
+bool FilesByName::read(const std::string & name, UByteArray & bytes)
+{
+    const std::map<std::string, UByteArray>::const_iterator found = known.find(name);
+    if (found == known.end() && !readFile(name, bytes))
+        return false;
+    if (found == known.end())
+        known[name] = bytes;
+    else
+        bytes = found->second;
+    return true;
+}
+
 bool isThere(const std::string & name)
 {
     FileIdentity identity = { };

@@ -172,11 +172,12 @@ UINT8 BuilderRun::readList()
 UINT8 BuilderRun::readFiles()
 {
     UINT8 code = ExitCodes::Done;
+    FilesByName filesByName;
     for (size_t i = 0; i < list.lines.size(); i++) {
         const std::string given = uToUtf8(list.lines[i].file);
         const std::string name = besideFile(arguments.list, given);
         UByteArray bytes;
-        if (!name.empty() && !readFile(name, bytes)) {
+        if (!name.empty() && !filesByName.read(name, bytes)) {
             const ListRemark remark = { list.lines[i].line, uFromUtf8(given + " can't be read"),
                                         std::vector<UModelIndex>() };
             code = stop(ExitCodes::WrongFile, remarkText(remark));

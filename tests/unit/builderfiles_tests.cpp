@@ -49,6 +49,24 @@ TEST_CASE("A name with other letters than English ones works")
     CHECK(contentOf(name) == "abc");
 }
 
+TEST_CASE("A file that several lines name is read once, so all of them get the same bytes")
+{
+    TestFolder folder(FOLDER);
+    const std::string name = folder.file("new.bin", "first");
+    FilesByName files;
+    UByteArray first;
+    REQUIRE(files.read(name, first));
+    REQUIRE(folder.file("new.bin", "second") == name);
+    UByteArray again;
+    REQUIRE(files.read(name, again));
+    CHECK((again == toBytes("first")));
+    const UByteArray & sharedFirst = first;
+    const UByteArray & sharedAgain = again;
+    CHECK(static_cast<const void*>(sharedFirst.constData()) == static_cast<const void*>(sharedAgain.constData()));
+    UByteArray other;
+    CHECK_FALSE(files.read(name + ".other", other));
+}
+
 TEST_CASE("What isn't there or is a folder can't be read")
 {
     TestFolder folder(FOLDER);
