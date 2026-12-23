@@ -148,7 +148,9 @@ UINT8 BuilderRun::checkOutput(const std::string & name)
     std::vector<std::string> used = files.names;
     used.push_back(arguments.list);
     const std::string problem = outputProblem(name, arguments.image, used);
-    return problem.empty() ? ExitCodes::Done : stop(ExitCodes::WrongFile, problem);
+    if (problem.empty())
+        return ExitCodes::Done;
+    return stop(ExitCodes::WrongFile, problem);
 }
 
 UINT8 BuilderRun::save(const BuildOutcome & outcome, const std::string & log)
