@@ -18,10 +18,13 @@
 #include <functional>
 
 #include "../../common/formats/ami/ami_hash_file.h"
+#include "../../common/formats/dell/dell_volume_hash_table.h"
 #include "../../common/formats/insyde/insyde_flash_device_map.h"
+#include "../../common/formats/lenovo/lenovo_obb_digest.h"
 #include "../../common/formats/phoenix/phoenix_hash_file.h"
 #include "../../common/formats/uefi/uefi_file.h"
 #include "../../common/formats/uefi/uefi_section.h"
+#include "../../common/utility.h"
 #include "image_helpers.h"
 #include "unit_tests.h"
 
@@ -136,15 +139,54 @@ static std::string insydeImage(const std::string & volume)
     return volume + padTo(map + entry, room, '\xFF') + topVolume(std::vector<std::string>());
 }
 
+static std::string joined(const std::vector<std::string> & volumes)
+{
+    std::string image;
+    for (size_t i = 0; i < volumes.size(); i++)
+        image += volumes[i];
+    return image;
+}
+
+std::string dellImage(const std::vector<std::string> & volumes, const size_t tables)
+{
+    const UINT16 algorithms[] = { TCG_HASH_ALGORITHM_ID_SHA1, TCG_HASH_ALGORITHM_ID_SHA256,
+                                  TCG_HASH_ALGORITHM_ID_SHA384, TCG_HASH_ALGORITHM_ID_SHA512 };
+    std::string table = "__MHTS__";
+    for (size_t i = 0; i < sizeof(algorithms) / sizeof(algorithms[0]); i++)
+        table += textOf(hashOf(algorithms[i], toBytes(volumes[0])));
+    table += std::string(sizeof(DELL_VOLUME_HASHES), '\xFF');
+    std::vector<std::string> files;
+    for (size_t i = 0; i < tables; i++)
+        files.push_back(ffsFile((UINT8)('s' + i), EFI_FV_FILETYPE_RAW, table));
+    return joined(volumes) + topVolume(files);
+}
+
+std::string lenovoImage(const std::vector<std::string> & volumes)
+{
+    const std::string digest = ffsSection(EFI_SECTION_RAW, sha2(volumes[0], false));
+    const std::string file =
+        ffsFileWithGuid(textOf(LENOVO_OBB_DIGEST_FILE_GUID), EFI_FV_FILETYPE_FREEFORM, digest);
+    return joined(volumes) + topVolume(std::vector<std::string>(1, file));
+}
+
+size_t hashesOfFormat(const size_t format)
+{
+    return format == HASHED_BY_DELL ? 4 : 1;
+}
+
 std::string imageHashedBy(const size_t format, const std::vector<std::string> & files)
 {
     const std::string volume = ffsVolume(files, HASHED_VOLUME_SIZE);
-    if (format == 0)
+    if (format == HASHED_BY_PHOENIX)
         return phoenixImage(volume);
-    if (format == 1)
+    if (format == HASHED_BY_INSYDE)
         return insydeImage(volume);
-    if (format == 2)
+    if (format == HASHED_BY_AMI_V3)
         return amiV3Image(volume);
+    if (format == HASHED_BY_DELL)
+        return dellImage(std::vector<std::string>(1, volume));
+    if (format == HASHED_BY_LENOVO)
+        return lenovoImage(std::vector<std::string>(1, volume));
     HashedImage image;
     image.first = files;
     return image.make();

@@ -367,7 +367,7 @@ TEST_CASE("A stored hash lies in its item")
         { 0x20, "" },
         { 0x21, "R8-integrity" },       // Its last byte lies behind the item
         { UINT32_MAX, "R8-integrity" }, // The end doesn't wrap around
-        { 0, "R8-integrity" },          // No header in front of it
+        { 0, "" },                      // An entry of a table begins with it
     };
     const UByteArray bytes(0x40, 'h');
     for (size_t i = 0; i < sizeof(cases) / sizeof(cases[0]); i++) {

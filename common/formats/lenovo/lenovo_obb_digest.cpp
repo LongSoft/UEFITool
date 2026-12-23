@@ -113,6 +113,8 @@ void verifyLenovoObbDigests(ParserContext & context)
             context.addIntegrity(sections[i], IntegrityMechanisms::LenovoObbDigest, TCG_HASH_ALGORITHM_ID_SHA256,
                                  IntegrityResults::Valid, context.integrityGroups, model->base(volume),
                                  model->fullSize(volume));
+            context.addStoredHash(sections[i], context.integrityGroups, TCG_HASH_ALGORITHM_ID_SHA256,
+                                  model->headerSize(sections[i]));
         }
         model->addInfoLine(sections[i], info.toString());
     }

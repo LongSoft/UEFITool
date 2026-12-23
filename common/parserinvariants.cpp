@@ -226,7 +226,7 @@ void ParserInvariants::checkItem(const UModelIndex & index, const bool removed)
             if (!ByteReader(record.data).read(0, hashRecord))
                 continue;
             const UINT64 end = (UINT64)hashRecord.offset + hashOf(hashRecord.algorithm, UByteArray()).size();
-            if (hashRecord.offset == 0 || end > model->fullSize(index))
+            if (end > model->fullSize(index))
                 report("R8-integrity", index,
                        UString("a stored hash runs past the item at ") + hex(hashRecord.offset));
         }

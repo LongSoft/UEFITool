@@ -143,6 +143,7 @@ struct PlainImage {
     {
         STORED_HASH_RECORD hashRecord = { };
         hashRecord.group = group;
+        hashRecord.algorithm = TCG_HASH_ALGORITHM_ID_SHA256;
         hashRecord.form = StoredHashForms::Plain;
         REQUIRE(model.addRecord(item, hashRecord));
     }

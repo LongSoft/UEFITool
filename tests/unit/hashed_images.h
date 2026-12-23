@@ -50,8 +50,23 @@ struct HashedImage {
 HashedImage imageWithThreeFiles();
 
 // The vendors' ways to store the hash of a volume, which the images below have in front of others at 4 GB
-const size_t HASH_FORMATS = 4;
+enum : size_t {
+    HASHED_BY_PHOENIX,
+    HASHED_BY_INSYDE,
+    HASHED_BY_AMI_V3,
+    HASHED_BY_AMI_V2,
+    HASHED_BY_DELL,
+    HASHED_BY_LENOVO,
+    HASH_FORMATS
+};
 std::string imageHashedBy(const size_t format, const std::vector<std::string> & files);
+// How many hashes the images have over the volume, as Dell stores four of them
+size_t hashesOfFormat(const size_t format);
+
+// Some volumes and one up to 4 GB with the hashes of the first one, which stand for each volume with the same
+// bytes. Dell's are in a table, which an image can have several times
+std::string dellImage(const std::vector<std::string> & volumes, const size_t tables = 1);
+std::string lenovoImage(const std::vector<std::string> & volumes);
 
 // How many hashes are stored in an image as they should be, by the records of where they are
 size_t countRightHashes(const Parsed & parsed);

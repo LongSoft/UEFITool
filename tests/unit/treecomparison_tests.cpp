@@ -501,7 +501,7 @@ TEST_CASE("A hash may differ where it is right in both images, and only that")
         std::vector<BuildLogEntry> log;
         const std::string image = builtWithNewHashes(before, changes, &log);
         const std::vector<BuildLogEntry> renewed = entriesOf(log, BuildResults::Renewed);
-        REQUIRE(renewed.size() == 1);
+        REQUIRE(renewed.size() == hashesOfFormat(i));
         REQUIRE(renewed[0].written.size() == 1);
         CHECK(differencesIn(before, Parsed(image), changes) == "");
         const std::string kind = str(itemTypeToUString(before.model.type(renewed[0].index)));
@@ -535,7 +535,7 @@ TEST_CASE("The bytes next to a new hash have to stay")
 TEST_CASE("The checksum of a file may differ with a new hash in it, and not without one")
 {
     const std::vector<std::string> files(1, fileWith('A', 0x100));
-    const Parsed before(imageHashedBy(0, files));
+    const Parsed before(imageHashedBy(HASHED_BY_PHOENIX, files));
     const ItemChanges changes = replacing(before.raw('A'), std::string(0x100, 'D'), true);
     const size_t checksum = HASHED_VOLUME_SIZE + 0x48 + 0x11;
     std::string image = builtWithNewHashes(before, changes);

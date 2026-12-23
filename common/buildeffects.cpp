@@ -23,6 +23,7 @@ WITHOUT WARRANTIES OR REPRESENTATIONS OF ANY KIND, EITHER EXPRESS OR IMPLIED.
 #include "iteminfo.h"
 #include "protectedranges.h"
 #include "records.h"
+#include "renewedhashes.h"
 #include "resolver.h"
 #include "types.h"
 
@@ -96,7 +97,9 @@ private:
     std::map<const void*, size_t> oldNumbers; // Of the items with new data, by item, counted from 1
     std::map<const void*, size_t> newNumbers;
     std::vector<BuildEffect> effects;
-    std::vector<UModelIndex> newHashHolders; // The items with hashes that follow a change
+    std::map<UINT32, UModelIndex> storedHashes; // The items that hold the hashes of the old image, by group
+    std::vector<UModelIndex> newHashHolders;    // Those with hashes that follow a change
+    std::vector<RenewableHash> sharedHashes;    // Those of the old image that stand for several volumes
     // Of pairs of paddings, how many bytes at their ends are the same
     std::map<std::pair<const void*, const void*>, UINT32> sameEnds;
 
@@ -106,6 +109,8 @@ private:
     bool firstChangedByteOf(const UModelIndex & index, UINT64 & place) const;
     void addEffect(const UINT8 kind, const UModelIndex & index, const UString & text, const UINT32 group = 0,
                    const UINT32 message = 0);
+    bool hasSameChange(const ByteRanges & left, const ByteRanges & right) const;
+    UString otherVolumeOf(const HashFacts & hash) const;
     bool findHashOverChange(const HashFacts & hash);
     void findDroppedHashes(const UModelIndex & index);
     void compareHash(const HashFacts & hash, const HashFacts* hashNow);
@@ -286,17 +291,19 @@ static HashIdentity identityOf(const TreeModel & model, const HashFacts & hash)
     return std::make_pair(place, std::make_pair(kind, hash.covered));
 }
 
-// The groups of the hashes that can be calculated anew, as the parser says where they are stored
-static void collectStoredGroups(const TreeModel & model, const UModelIndex & index, std::set<UINT32> & groups)
+// The items that hold the hashes the parser knows the places of, by group. The records of what a hash covers can
+// be on another item, such as the table around an entry
+static void collectStoredHashes(const TreeModel & model, const UModelIndex & index,
+                                std::map<UINT32, UModelIndex> & holders)
 {
     const std::vector<ItemRecord> records = model.records(index, RecordKinds::StoredHash);
     for (size_t i = 0; i < records.size(); i++) {
         STORED_HASH_RECORD hashRecord = { };
         if (ByteReader(records[i].data).read(0, hashRecord))
-            groups.insert(hashRecord.group);
+            holders[hashRecord.group] = index;
     }
     for (int i = 0; i < model.rowCount(index); i++)
-        collectStoredGroups(model, model.index(i, 0, index), groups);
+        collectStoredHashes(model, model.index(i, 0, index), holders);
 }
 
 // The hashes of one identity go from the best known to the wrong ones, to pair them with those of the other image
@@ -308,6 +315,35 @@ static HashesByIdentity byIdentity(const TreeModel & model, const std::vector<Ha
     for (HashesByIdentity::iterator it = found.begin(); it != found.end(); ++it)
         std::stable_sort(it->second.begin(), it->second.end(), isBetterKnown);
     return found;
+}
+
+// Whether two places with the same bytes in the old image have the same ones in the new image
+bool EffectFinder::hasSameChange(const ByteRanges & left, const ByteRanges & right) const
+{
+    for (size_t i = 0; i < left.size() && i < right.size(); i++) {
+        const int size = (int)(left[i].second - left[i].first);
+        if (after.bytes.mid((int)left[i].first, size) != after.bytes.mid((int)right[i].first, size))
+            return false;
+    }
+    return left.size() == right.size();
+}
+
+// A hash that stands for several identical volumes follows a change to all of them, so the text names one that
+// doesn't have it. Under a signature the hash can't follow at all, and the same change there wouldn't help
+UString EffectFinder::otherVolumeOf(const HashFacts & hash) const
+{
+    for (size_t i = 0; i < sharedHashes.size(); i++) {
+        const std::vector<ByteRanges> & volumes = sharedHashes[i].covered;
+        if (sharedHashes[i].mechanism != hash.mechanism
+            || std::find(volumes.begin(), volumes.end(), hash.covered) == volumes.end())
+            continue;
+        for (size_t k = 0; k < volumes.size(); k++) {
+            if (!hasSameChange(hash.covered, volumes[k]))
+                return usprintf(". It stands for the volume at %llXh too, which doesn't have this change",
+                                (unsigned long long)volumes[k][0].first);
+        }
+    }
+    return UString();
 }
 
 // Returns whether the change alone tells what becomes of a hash, and adds the effect then. The bytes of a
@@ -323,7 +359,7 @@ bool EffectFinder::findHashOverChange(const HashFacts & hash)
     UINT8 kind = BuildEffectKinds::MayBreakHash;
     UString text;
     if (isCoveredChanged) {
-        text = usprintf(" covers the change at %llXh", (unsigned long long)place);
+        text = usprintf(" covers the change at %llXh", (unsigned long long)place) + otherVolumeOf(hash);
         if (hash.result == IntegrityResults::Valid)
             kind = BuildEffectKinds::BreaksHash;
     }
@@ -384,13 +420,11 @@ std::vector<bool> EffectFinder::findRightHashes(const std::vector<HashFacts> & o
         rightAtPlace[identity]++;
         rightAnywhere[identity.second]++;
     }
-    std::set<UINT32> storedGroups;
-    collectStoredGroups(before.model, before.model.index(0, 0), storedGroups);
     std::vector<bool> isRight(oldHashes.size(), false);
     for (int pass = 0; pass < 2; pass++) {
         for (size_t i = 0; i < oldHashes.size(); i++) {
             const HashFacts & hash = oldHashes[i];
-            const bool wasRight = hash.result == IntegrityResults::Valid && storedGroups.count(hash.group) > 0;
+            const bool wasRight = hash.result == IntegrityResults::Valid && storedHashes.count(hash.group) > 0;
             if (!wasRight || isRight[i])
                 continue;
             const HashIdentity identity = identityOf(before.model, hash);
@@ -415,12 +449,18 @@ void EffectFinder::compareHashes()
     std::vector<HashFacts> newHashes;
     collectHashes(before.model, before.model.index(0, 0), oldHashes);
     collectHashes(after.model, after.model.index(0, 0), newHashes);
+    const std::vector<RenewableHash> renewable = renewableHashes(&before.model);
+    for (size_t i = 0; i < renewable.size(); i++) {
+        if (renewable[i].covered.size() > 1)
+            sharedHashes.push_back(renewable[i]);
+    }
+    collectStoredHashes(before.model, before.model.index(0, 0), storedHashes);
     std::vector<HashFacts> hashes;
     const std::vector<bool> isRight = findRightHashes(oldHashes, newHashes);
     for (size_t i = 0; i < oldHashes.size(); i++) {
         UINT64 place = 0;
         if (isRight[i] && firstChangedByte(oldHashes[i].covered, place))
-            newHashHolders.push_back(oldHashes[i].holder);
+            newHashHolders.push_back(storedHashes[oldHashes[i].group]);
         if (!isRight[i] && !findHashOverChange(oldHashes[i]))
             hashes.push_back(oldHashes[i]);
     }

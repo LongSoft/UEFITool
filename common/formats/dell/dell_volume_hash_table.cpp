@@ -137,6 +137,14 @@ static std::vector<UModelIndex> volumesWith(const TreeModel* model, HashedVolume
     return volume.hashes == hashes ? volume.copies : std::vector<UModelIndex>();
 }
 
+static void addStoredHashes(ParserContext & context, const UModelIndex & entry, const UINT32 group)
+{
+    context.addStoredHash(entry, group, TCG_HASH_ALGORITHM_ID_SHA1, offsetof(DELL_VOLUME_HASHES, Sha1));
+    context.addStoredHash(entry, group, TCG_HASH_ALGORITHM_ID_SHA256, offsetof(DELL_VOLUME_HASHES, Sha256));
+    context.addStoredHash(entry, group, TCG_HASH_ALGORITHM_ID_SHA384, offsetof(DELL_VOLUME_HASHES, Sha384));
+    context.addStoredHash(entry, group, TCG_HASH_ALGORITHM_ID_SHA512, offsetof(DELL_VOLUME_HASHES, Sha512));
+}
+
 // Nothing tells which volume an entry is for, and a table can be for another version of the image, so hashes
 // that no volume has aren't an error
 static void verifyEntry(ParserContext & context, const UModelIndex & table, const UModelIndex & entry,
@@ -152,6 +160,7 @@ static void verifyEntry(ParserContext & context, const UModelIndex & table, cons
         context.integrityGroups++;
         context.addIntegrity(table, IntegrityMechanisms::DellVolumeHash, TCG_HASH_ALGORITHM_ID_SHA256,
                              IntegrityResults::Valid, context.integrityGroups, base, model->fullSize(found[i]));
+        addStoredHashes(context, entry, context.integrityGroups);
     }
     if (found.empty()) {
         info.notVerified("Hashes", "no volume has them");

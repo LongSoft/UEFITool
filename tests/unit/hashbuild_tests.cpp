@@ -82,8 +82,55 @@ TEST_CASE("The hashes of every vendor follow a change")
         std::vector<BuildLogEntry> log;
         const std::string image = builtWithNewHashes(before, replacing(before.raw('A'), other, true), &log);
         CHECK(image == imageHashedBy(i, wanted));
-        CHECK(entriesOf(log, BuildResults::Renewed).size() == 1);
+        CHECK(entriesOf(log, BuildResults::Renewed).size() == hashesOfFormat(i));
     }
+}
+
+// Images with the hashes of a volume that is there twice, by Dell and by Lenovo
+static std::string imageOfTwo(const bool isDell, const std::string & first, const std::string & second)
+{
+    const std::vector<std::string> volumes = { first, second };
+    return isDell ? dellImage(volumes) : lenovoImage(volumes);
+}
+
+TEST_CASE("Hashes that stand for two volumes follow a change that both of them get")
+{
+    const std::string other(0x100, 'D');
+    const std::string volume = ffsVolume({ fileWith('A', 0x100), fileWith('B', 0x100) }, HASHED_VOLUME_SIZE);
+    const std::string changed = ffsVolume(
+        { ffsFile('A', EFI_FV_FILETYPE_FREEFORM, ffsSection(EFI_SECTION_RAW, other)), fileWith('B', 0x100) },
+        HASHED_VOLUME_SIZE);
+    for (int isDell = 0; isDell < 2; isDell++) {
+        CAPTURE(isDell);
+        const Parsed before(imageOfTwo(isDell != 0, volume, volume));
+        const UModelIndex first = before.raw('A');
+        const UModelIndex second = before.model.findByBase(before.model.base(first) + HASHED_VOLUME_SIZE);
+        ItemChanges changes = replacing(first, other, true);
+        const ItemReplacement same = { second, toBytes(other), true };
+        changes.replacements.push_back(same);
+        const std::string image = builtWithNewHashes(before, changes);
+        CHECK(image == imageOfTwo(isDell != 0, changed, changed));
+
+        // In one of them alone, the hashes go on standing for the other one
+        std::string single;
+        std::vector<BuildLogEntry> log;
+        REQUIRE(built(before, replacing(second, other, true), single, &log).error == ReplaceErrors::None);
+        CHECK(entriesOf(log, BuildResults::Renewed).empty());
+        const std::string tail = textOf(before.bytes).substr(2 * HASHED_VOLUME_SIZE);
+        CHECK(single == volume + changed + tail);
+    }
+}
+
+TEST_CASE("The hashes of a volume are calculated anew in each of Dell's tables")
+{
+    const std::vector<std::string> volumes(1, ffsVolume({ fileWith('A', 0x100) }, HASHED_VOLUME_SIZE));
+    const std::string other(0x100, 'D');
+    const Parsed before(dellImage(volumes, 2));
+    std::vector<BuildLogEntry> log;
+    const std::string image = builtWithNewHashes(before, replacing(before.raw('A'), other, true), &log);
+    CHECK(entriesOf(log, BuildResults::Renewed).size() == 8);
+    const std::string file = ffsFile('A', EFI_FV_FILETYPE_FREEFORM, ffsSection(EFI_SECTION_RAW, other));
+    CHECK(image == dellImage(std::vector<std::string>(1, ffsVolume({ file }, HASHED_VOLUME_SIZE)), 2));
 }
 
 TEST_CASE("The log says what a hash was and is, and what changed under it")

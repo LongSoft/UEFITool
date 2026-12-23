@@ -103,6 +103,23 @@ TEST_CASE("The entries of Dell's volume hash table are matched with the volumes 
         CHECK(records[i].result == IntegrityResults::Valid);
     }
     CHECK(records[0].group != records[1].group);
+
+    // Each volume of an entry has all four hashes in it, and those of no volume are nowhere
+    CHECK(storedHashes(model, entry, image)
+          == "SHA-1 at 0h over 1000h+2000h: right\n"
+             "SHA-256 at 14h over 1000h+2000h: right\n"
+             "SHA-384 at 34h over 1000h+2000h: right\n"
+             "SHA-512 at 64h over 1000h+2000h: right\n"
+             "SHA-1 at 0h over 3000h+2000h: right\n"
+             "SHA-256 at 14h over 3000h+2000h: right\n"
+             "SHA-384 at 34h over 3000h+2000h: right\n"
+             "SHA-512 at 64h over 3000h+2000h: right\n");
+    CHECK(storedHashes(model, model.index(1, 0, table), image)
+          == "SHA-1 at 0h over 0h+1000h: right\n"
+             "SHA-256 at 14h over 0h+1000h: right\n"
+             "SHA-384 at 34h over 0h+1000h: right\n"
+             "SHA-512 at 64h over 0h+1000h: right\n");
+    CHECK(storedHashes(model, model.index(2, 0, table), image).empty());
 }
 
 TEST_CASE("A Dell volume hash table ends at the first blank entry and has one entry at least")

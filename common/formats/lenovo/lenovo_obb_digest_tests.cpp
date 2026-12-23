@@ -121,6 +121,10 @@ TEST_CASE("An OBB digest covers every volume of the image that has it")
         CHECK((info.find("Volume hash") == std::string::npos) == cases[i].result.empty());
         const std::vector<INTEGRITY_RECORD> records = integrityOf(model, section);
         REQUIRE(records.size() == cases[i].bases.size());
+        std::string stored;
+        for (size_t r = 0; r < records.size(); r++)
+            stored += str(usprintf("SHA-256 at 4h over %Xh+1000h: right\n", cases[i].bases[r]));
+        CHECK(storedHashes(model, section, image) == stored);
         for (size_t r = 0; r < records.size(); r++) {
             CHECK(records[r].mechanism == IntegrityMechanisms::LenovoObbDigest);
             CHECK(records[r].algorithm == TCG_HASH_ALGORITHM_ID_SHA256);

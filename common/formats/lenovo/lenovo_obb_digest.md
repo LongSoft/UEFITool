@@ -62,5 +62,8 @@ Nothing is known to be missing.
 
 ## For the image builder
 
-A change in the main volume needs a new digest. The file lies in the boot block, which Boot Guard covers, so that needs a
-new signature as well.
+The digest is calculated anew after a change in the main volume, as long as nothing signed covers it. The file lies
+in the boot block, which Boot Guard covers in most images, so that a new digest needs a new signature as well.
+
+With a backup of the BIOS the digest stands for both volumes, and follows a change that both of them get. With a
+change in one alone it stays, and the question about the hash says which volume doesn't have the change.

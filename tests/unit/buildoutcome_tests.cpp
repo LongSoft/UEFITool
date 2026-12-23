@@ -123,6 +123,8 @@ TEST_CASE("Hashes that were calculated anew are a note and no question")
         "1 hash calculated anew: Insyde flash map hash over 0h to 10000h",
         "1 hash calculated anew: AMI v3 protected range hash over 8000h to 10000h and 1 more range",
         "1 hash calculated anew: AMI v2 protected range hash over 0h to 10000h",
+        "4 hashes calculated anew, the first one: Dell volume hash over 0h to 10000h",
+        "1 hash calculated anew: Lenovo OBB digest over 0h to 10000h",
     };
     for (size_t i = 0; i < HASH_FORMATS; i++) {
         CAPTURE(i);
@@ -143,6 +145,28 @@ TEST_CASE("Hashes that were calculated anew are a note and no question")
         CHECK(holds(outcome.questions[0].items[0].text,
                     "Volume with the reset vector on the recovery path changed"));
         CHECK(holds(outcome.questions[0].items[0].text, ", as a hash in it was calculated anew"));
+    }
+}
+
+TEST_CASE("A hash that stands for two volumes is asked about when only one of them has the change")
+{
+    const std::vector<std::string> volumes(2, ffsVolume(twoFiles('A'), HASHED_VOLUME_SIZE));
+    const std::string images[] = { dellImage(volumes), lenovoImage(volumes) };
+    const std::string names[] = { "Dell volume hash", "Lenovo OBB digest" };
+    for (size_t i = 0; i < 2; i++) {
+        CAPTURE(i);
+        const Parsed before(images[i]);
+        const UModelIndex first = before.raw('A');
+        const UINT32 place = before.model.base(first) + before.model.headerSize(first);
+        const BuildOutcome outcome = outcomeOf(before, replacing(first, std::string(0x100, 'D'), true));
+        CHECK(outcome.notes.empty());
+        REQUIRE(summary(outcome) == "broken-hash 1 ");
+        CHECK(
+            str(outcome.questions[0].items[0].text)
+            == names[i]
+                + str(usprintf(" covers the change at %Xh. It stands for the volume at 10000h too, which doesn't "
+                               "have this change",
+                               place)));
     }
 }
 

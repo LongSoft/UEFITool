@@ -143,6 +143,40 @@ TEST_CASE("A stored hash that is right again after a change under it isn't broke
     CHECK(effectsOf(before.image(), after).size() == 1);
 }
 
+TEST_CASE("A hash that stands for two places names the one without the change")
+{
+    const std::string text = "Dell protected range hash covers the change at 4h";
+    const std::string other = ". It stands for the volume at 8h too, which doesn't have this change";
+    const struct {
+        std::vector<UINT32> changes;
+        bool isSigned;
+        std::string text;
+    } cases[] = {
+        { { 0x04 }, false, text + other },
+        { { 0x04, 0x0D }, false, text + other },
+        { { 0x04, 0x0C }, false, text }, // Both have it
+        { { 0x04 }, true, text },        // The same change in the other one wouldn't help
+    };
+    for (size_t i = 0; i < sizeof(cases) / sizeof(cases[0]); i++) {
+        CAPTURE(i);
+        PlainImage before;
+        before.addHash(IntegrityResults::Valid, 0x00, 0x08, 1);
+        before.addHash(IntegrityResults::Valid, 0x08, 0x08, 2);
+        before.addStoredHash(1);
+        before.addStoredHash(2);
+        if (cases[i].isSigned)
+            before.addHash(IntegrityResults::Valid, 0x20, 0x10, 3, IntegrityMechanisms::BootPolicySignature);
+        UByteArray bytes = before.bytes;
+        for (size_t k = 0; k < cases[i].changes.size(); k++)
+            bytes[(int)cases[i].changes[k]] = 'X';
+        const PlainImage without;
+        const ParsedImage after = { bytes, without.model, without.messages };
+        const std::vector<BuildEffect> found = effectsOf(before.image(), after);
+        REQUIRE(!found.empty());
+        CHECK(str(found[0].text) == cases[i].text);
+    }
+}
+
 TEST_CASE("One of two hashes over the same bytes that is wrong now is broken")
 {
     PlainImage before;
