@@ -313,6 +313,7 @@ private:
     bool insertInto(const UModelIndex & index, std::vector<VolumePart> & parts);
     UByteArray buildNewItem(const UModelIndex & index, const UModelIndex & holder, const size_t number);
     bool placeFiles(const UModelIndex & index, const std::vector<VolumePart> & parts, BuiltBytes & data);
+    bool canJoin(const UModelIndex & index, const std::vector<VolumePart> & parts, const size_t part) const;
     bool joinItems(const UModelIndex & index, const std::vector<VolumePart> & parts, BuiltBytes & data);
     bool canPlaceMicrocode(const UModelIndex & index, const std::vector<VolumePart> & parts) const;
     void refuseMicrocode(const UModelIndex & index, const MicrocodeLayout & layout, const UINT32 largest);

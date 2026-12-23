@@ -515,14 +515,41 @@ TEST_CASE("An update doesn't move when the file with its FIT entry gets other da
 
 TEST_CASE("Updates in items that can't move them keep their size")
 {
-    // The header of a coreboot file isn't one that the builder can correct
-    const std::string image = imageOf({ first, second }, 0x800, { 0, 0x400 });
-    Parsed before(image);
-    const UModelIndex update = before.model.findByBase(MICROCODE_FILE_BODY);
-    before.model.setType(before.model.parent(update), Types::CbfsFile);
-    std::string result;
-    const ItemChanges changes = replacing(update, microcodeFor(0x906EA, 0x800), false);
-    CHECK(built(before, changes, result).error == ReplaceErrors::OtherSize);
+    const struct {
+        UINT8 holder;
+        UINT8 subtype;
+        UINT8 update;
+        bool isCompressed;
+        UINT32 size;
+        UINT8 error;
+    } cases[] = {
+        { Types::File, EFI_FV_FILETYPE_RAW, Types::IntelMicrocode, false, 0x800, ReplaceErrors::None },
+        // The header of a coreboot file isn't one that the builder can correct
+        { Types::CbfsFile, 0, Types::IntelMicrocode, false, 0x800, ReplaceErrors::OtherSize },
+        // What follows in an executable would be at other addresses
+        { Types::Section, EFI_SECTION_PE32, Types::AmdMicrocode, false, 0x800, ReplaceErrors::OtherSize },
+        { Types::Section, EFI_SECTION_PE32, Types::AmdMicrocode, false, 0x200, ReplaceErrors::OtherSize },
+        { Types::Section, EFI_SECTION_PE32, Types::AmdMicrocode, false, 0x400, ReplaceErrors::None },
+        { Types::File, EFI_FV_FILETYPE_RAW, Types::AmdMicrocode, false, 0x800, ReplaceErrors::OtherSize },
+        // Nothing tells how firmware finds the updates behind it
+        { Types::File, EFI_FV_FILETYPE_RAW, Types::IntelMicrocode, true, 0x800, ReplaceErrors::OtherSize },
+    };
+    for (size_t i = 0; i < sizeof(cases) / sizeof(cases[0]); i++) {
+        CAPTURE(i);
+        Parsed before(imageOf({ first, second }, 0x800, { 0, 0x400 }));
+        const UModelIndex update = before.model.findByBase(MICROCODE_FILE_BODY);
+        const UModelIndex holder = before.model.parent(update);
+        before.model.setType(update, cases[i].update);
+        before.model.setType(holder, cases[i].holder);
+        before.model.setSubtype(holder, cases[i].subtype);
+        before.model.setCompressed(holder, cases[i].isCompressed);
+        std::string image;
+        const std::string other = microcodeFor(0x906EA, 0x800).substr(0, cases[i].size);
+        const ReplaceResult result = built(before, replacing(update, other, false), image);
+        CHECK(result.error == cases[i].error);
+        if (cases[i].error != ReplaceErrors::None)
+            CHECK(result.index == update);
+    }
 }
 
 TEST_SUITE_END();

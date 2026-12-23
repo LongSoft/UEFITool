@@ -1279,21 +1279,41 @@ bool FfsBuilder::placeMicrocode(const UModelIndex & index, const std::vector<Vol
     return true;
 }
 
+// Whether a file or section can get another size with one of its items. What follows a microcode update would move
+// with it: the code around it in an executable, or other updates that no FIT leads to. So it has to be the last
+// item of raw data
+bool FfsBuilder::canJoin(const UModelIndex & index, const std::vector<VolumePart> & parts, const size_t part) const
+{
+    const UModelIndex & item = parts[part].index;
+    const bool isUpdate = model->type(item) == Types::IntelMicrocode || model->type(item) == Types::AmdMicrocode;
+    if (!isUpdate || (UINT32)parts[part].bytes.size() == model->fullSize(item))
+        return true;
+    const UINT8 subtype = model->subtype(index);
+    const bool isRaw =
+        model->type(index) == Types::File ? subtype == EFI_FV_FILETYPE_RAW : subtype == EFI_SECTION_RAW;
+    return isRaw && part + 1 == parts.size();
+}
+
 // Puts sections, or what else a file or section holds, one after the other, so that the item around them gets
 // another size. Nothing else can
 bool FfsBuilder::joinItems(const UModelIndex & index, const std::vector<VolumePart> & parts, BuiltBytes & data)
 {
     const UINT8 type = model->type(index);
     SPLIT_ITEM_RECORD splitRecord = { };
-    if ((type != Types::File && type != Types::Section) || model->record(index, splitRecord)) {
-        for (size_t i = 0; i < parts.size(); i++) {
-            if ((UINT32)parts[i].bytes.size() != model->fullSize(parts[i].index))
-                setFailure(ReplaceErrors::OtherSize, parts[i].index,
-                           usprintf("Has %Xh bytes now, but the item around it can't move what follows",
-                                    (UINT32)parts[i].bytes.size()));
-        }
-        return false;
+    const bool isPart = type == Types::File || type == Types::Section;
+    const bool canGrow = isPart && !model->record(index, splitRecord);
+    bool isJoined = canGrow;
+    for (size_t i = 0; i < parts.size(); i++) {
+        if (canGrow && canJoin(index, parts, i))
+            continue;
+        isJoined = false;
+        if ((UINT32)parts[i].bytes.size() != model->fullSize(parts[i].index))
+            setFailure(ReplaceErrors::OtherSize, parts[i].index,
+                       usprintf("Has %Xh bytes now, but the item around it can't move what follows",
+                                (UINT32)parts[i].bytes.size()));
     }
+    if (!isJoined)
+        return false;
     data.bytes.clear();
     for (size_t i = 0; i < parts.size(); i++) {
         const UModelIndex & item = parts[i].index;
