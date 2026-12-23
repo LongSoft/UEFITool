@@ -212,7 +212,7 @@ TEST_CASE("A new file can't have the name of what the changes are for or come fr
     CHECK(outputProblem(again + "/missing/new.bin", image, sources).find("isn't there") != std::string::npos);
     const std::string guarded = folder.file("guarded.bin", "x");
     setProtected(guarded, true);
-    CHECK(outputProblem(guarded, image, sources).find("write-protected") != std::string::npos);
+    CHECK((isRoot() || outputProblem(guarded, image, sources).find("write-protected") != std::string::npos));
     setProtected(guarded, false);
 }
 

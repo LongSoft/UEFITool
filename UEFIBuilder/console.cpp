@@ -13,6 +13,8 @@ WITHOUT WARRANTIES OR REPRESENTATIONS OF ANY KIND, EITHER EXPRESS OR IMPLIED.
 
 #include "console.h"
 
+#include "../common/files.h"
+
 #include <iostream>
 
 #if defined(_WIN32)
@@ -21,8 +23,6 @@ WITHOUT WARRANTIES OR REPRESENTATIONS OF ANY KIND, EITHER EXPRESS OR IMPLIED.
 #include <shellapi.h>
 
 #include <streambuf>
-
-#include "../common/files.h"
 #endif
 
 #if defined(_WIN32)
