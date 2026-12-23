@@ -41,6 +41,8 @@ TreeComparison::TreeComparison(const TreeModel & before, const TreeModel & after
       newInserted(itemChanges.insertions.size())
 {
     collectSplitRests(oldModel.index(0, 0));
+    collectMicrocodeHolders(oldModel, oldModel.index(0, 0));
+    collectMicrocodeHolders(newModel, newModel.index(0, 0));
     for (size_t i = 0; i < changes.replacements.size(); i++) {
         replacements[changes.replacements[i].index.internalPointer()] = i;
         markHolders(changes.replacements[i].index);
@@ -89,35 +91,27 @@ void TreeComparison::addDifference(const UModelIndex & oldItem, const UModelInde
     differences.push_back(difference);
 }
 
-static bool isEmpty(const UByteArray & bytes)
+void TreeComparison::collectMicrocodeHolders(const TreeModel & model, const UModelIndex & index)
 {
-    return isUniformByte(bytes, ERASED_BYTE) || isUniformByte(bytes, (UINT8)~ERASED_BYTE);
+    if (model.type(index) == Types::IntelMicrocode)
+        microcodeHolders.insert(model.parent(index).internalPointer());
+    for (int i = 0; i < model.rowCount(index); i++)
+        collectMicrocodeHolders(model, model.index(i, 0, index));
 }
 
-static bool isPaddingBesideMicrocode(const TreeModel & model, const UModelIndex & index)
+// Updates move in the empty bytes of such an item
+bool TreeComparison::isPaddingBesideMicrocode(const TreeModel & model, const UModelIndex & index) const
 {
-    if (model.type(index) != Types::Padding || model.rowCount(index) > 0)
-        return false;
-    const UModelIndex parent = model.parent(index);
-    for (int i = 0; i < model.rowCount(parent); i++) {
-        if (model.type(model.index(i, 0, parent)) == Types::IntelMicrocode)
-            return true;
-    }
-    return false;
+    return model.type(index) == Types::Padding
+        && model.rowCount(index) == 0
+        && microcodeHolders.count(model.parent(index).internalPointer()) > 0;
 }
 
-// Whether microcode updates move in an empty item, as it lies next to them
-static bool isRoomForMicrocode(const TreeModel & model, const UModelIndex & index)
-{
-    return isPaddingBesideMicrocode(model, index) && isEmpty(model.body(index));
-}
-
-static bool isRoom(const TreeModel & model, const UModelIndex & index)
+bool TreeComparison::isRoom(const TreeModel & model, const UModelIndex & index) const
 {
     const bool isPadFile = model.type(index) == Types::File && model.subtype(index) == EFI_FV_FILETYPE_PAD;
     return model.type(index) == Types::FreeSpace
-        || (isPadFile && isEmpty(model.body(index)))
-        || isRoomForMicrocode(model, index);
+        || ((isPadFile || isPaddingBesideMicrocode(model, index)) && isEmptyPlace(model.body(index)));
 }
 
 // The same for a whole file that isn't in a tree
@@ -129,7 +123,7 @@ static bool isEmptyPadFile(const UByteArray & file)
     size_t headerSize = sizeof(EFI_FFS_FILE_HEADER);
     if (header.Attributes & FFS_ATTRIB_LARGE_FILE)
         headerSize = sizeof(EFI_FFS_FILE_HEADER2);
-    return isEmpty(file.mid((int)headerSize));
+    return isEmptyPlace(file.mid((int)headerSize));
 }
 
 static bool isFileOrSection(const UINT8 type)
@@ -139,8 +133,8 @@ static bool isFileOrSection(const UINT8 type)
 
 // The parser puts the pieces of data it doesn't understand into an item of their own, unless they are all that
 // their parent holds. So it is the pieces that are compared, wherever they are
-static void addContent(const TreeModel & model, const UModelIndex & parent, const bool withRoom,
-                       std::vector<UModelIndex> & items)
+void TreeComparison::addContent(const TreeModel & model, const UModelIndex & parent, const bool withRoom,
+                                std::vector<UModelIndex> & items) const
 {
     for (int i = 0; i < model.rowCount(parent); i++) {
         const UModelIndex item = model.index(i, 0, parent);
@@ -547,7 +541,7 @@ bool TreeComparison::hasSameDataBehindRoom(const UModelIndex & oldItem, const UM
     if (longer.size() < shorter.size())
         std::swap(longer, shorter);
     const int room = (int)(longer.size() - shorter.size());
-    return isEmpty(longer.left(room)) && longer.mid(room) == shorter;
+    return isEmptyPlace(longer.left(room)) && longer.mid(room) == shorter;
 }
 
 void TreeComparison::compareLeaves(const UModelIndex & oldItem, const UModelIndex & newItem)

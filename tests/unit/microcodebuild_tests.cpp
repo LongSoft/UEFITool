@@ -395,6 +395,27 @@ TEST_CASE("The FITs in a copy of two boot blocks belong to the updates of the co
     Rebuilt(image, IMAGE_SIZE + MICROCODE_FILE_BODY, larger).checkBytes(changedTop + between + blocks);
 }
 
+TEST_CASE("Both FITs of a copy lead to its updates, also where these lie in front of the boot blocks")
+{
+    const std::string larger = microcodeFor(0x906EA, 0x800);
+    const std::string room(0x1000, '\xFF');
+    const std::string filler(IMAGE_SIZE - room.size() - 0x800, 'x');
+    const std::vector<std::pair<UINT64, UINT8>> entries = {
+        { topAddress(3 * IMAGE_SIZE, 0), (UINT8)INTEL_FIT_TYPE_MICROCODE },
+        { topAddress(3 * IMAGE_SIZE, 0x400), (UINT8)INTEL_FIT_TYPE_MICROCODE }
+    };
+    const std::vector<std::string> files(1, ffsFile('F', EFI_FV_FILETYPE_RAW, fitTable(entries)));
+    const UINT32 fitPlace = (UINT32)topVolume(files, 0, IMAGE_SIZE).find("_FIT_   ");
+    const std::string block = topVolume(files, topAddress(IMAGE_SIZE, fitPlace), IMAGE_SIZE);
+    const std::string bios = first + second + room + filler + block + block;
+    const std::string changed = Rebuilt(bios, 0, larger).image;
+    REQUIRE(changed.size() == bios.size());
+    const std::string between(3 * IMAGE_SIZE, '\xFF');
+    const std::string image = bios + between + bios;
+    Rebuilt(image, 6 * IMAGE_SIZE, larger).checkBytes(bios + between + changed);
+    Rebuilt(image, 0, larger).checkBytes(changed + between + bios);
+}
+
 TEST_CASE("An entry in a copy of the boot block that leads out of the copy follows the update there")
 {
     // The updates lie in front of what was copied

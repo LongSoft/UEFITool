@@ -156,6 +156,9 @@ UINT32 uniformByte(const UByteArray & a, const UINT32 rcIfEmpty = UINT32_MAX);
 // Returns true if an array is filled by a specified single repeated value or an array is empty
 UINT32 isUniformByte(const UByteArray & a, const UINT8 value);
 
+// Whether bytes are what an empty place in the flash holds, FFh or zeros alone
+bool isEmptyPlace(const UByteArray & bytes);
+
 // Returns padding type from it's contents
 UINT8 getPaddingType(const UByteArray & padding);
 

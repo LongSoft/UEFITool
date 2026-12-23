@@ -75,11 +75,17 @@ private:
     std::set<const void*> changedRests;       // Those with bytes of a change in them
     std::vector<UModelIndex> newReplaced;
     std::vector<UModelIndex> newInserted;
+    std::set<const void*> microcodeHolders;      // Of both trees, the items with updates in them
     std::map<const void*, UModelIndex> oldItems; // By the item of the new tree
     std::set<const void*> looseItems;            // Of the old tree, compared by their bytes alone
     std::set<const void*> sameItems;             // Of the new tree, with all in them
 
     void collectSplitRests(const UModelIndex & index);
+    void collectMicrocodeHolders(const TreeModel & model, const UModelIndex & index);
+    bool isPaddingBesideMicrocode(const TreeModel & model, const UModelIndex & index) const;
+    bool isRoom(const TreeModel & model, const UModelIndex & index) const;
+    void addContent(const TreeModel & model, const UModelIndex & parent, const bool withRoom,
+                    std::vector<UModelIndex> & items) const;
     void markHolders(const UModelIndex & index);
     void addDifference(const UModelIndex & oldItem, const UModelIndex & newItem, const UString & text);
     void addInsertions(const UModelIndex & index, const UINT8 place, std::vector<ExpectedItem> & items) const;

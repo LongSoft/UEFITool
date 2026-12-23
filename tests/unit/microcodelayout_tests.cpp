@@ -238,6 +238,35 @@ TEST_CASE("Room in front of unknown data ends at the first byte that something p
     }
 }
 
+TEST_CASE("Something that points into an empty place ends the room there too")
+{
+    const std::string update = microcodeFor(0x906EA, 0x400);
+    const std::string image = imageWithPointer(update, 0x800, false);
+    CHECK(LaidOut(image, { { 0, 0x800 } }).layout.missing == 0);
+    const LaidOut result(image, { { 0, 0xC00 } });
+    CHECK(result.layout.missing == 0x400);
+    REQUIRE(result.image.model.subtype(result.layout.blockedBy) == Subtypes::OnePadding);
+}
+
+TEST_CASE("A padding is no room when it is to be kept, or has to stay for more than the data in it")
+{
+    Parsed image(imageWithPointer(microcodeFor(0x906EA, 0x400), 0x800));
+    const UModelIndex padding = image.model.findByBase(0x400);
+    REQUIRE(image.model.type(padding) == Types::Padding);
+    REQUIRE(image.model.recordCount(padding) == 1); // The pin for the data in it
+    ItemPlaces places(&image.model);
+    CHECK(places.roomForMicrocode(padding) == 0x400);
+    places.keep(std::vector<UModelIndex>(1, padding));
+    CHECK(places.roomForMicrocode(padding) == 0);
+
+    PIN_RECORD pinRecord = { };
+    pinRecord.reason = PinReasons::NotUnderstood;
+    pinRecord.detail = NotUnderstoodCauses::UnknownPointer;
+    REQUIRE(image.model.addRecord(padding, pinRecord));
+    ItemPlaces others(&image.model);
+    CHECK(others.roomForMicrocode(padding) == 0);
+}
+
 TEST_CASE("Zeros in front of unknown data are no room where the flash is empty with FFh")
 {
     const std::string update = microcodeFor(0x906EA, 0x400);

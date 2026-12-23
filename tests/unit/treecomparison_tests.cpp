@@ -314,6 +314,73 @@ TEST_CASE("Room in front of data that the parser doesn't know is one item with i
     CHECK(differencesIn(without, notEmpty, shrunk) == "Padding has another body, at 1800h\n");
 }
 
+static UModelIndex addPart(TreeModel & model, const UINT32 offset, const UINT8 type, const UINT8 subtype,
+                           const std::string & bytes, const UModelIndex & parent = UModelIndex())
+{
+    return model.addItem(offset, type, subtype, itemTypeToUString(type), UString(), UString(), UByteArray(),
+                         toBytes(bytes), UByteArray(), parent);
+}
+
+// A microcode update, some room and data in a padding that has to stay, and the empty bytes up to the end
+static void addUpdateAndData(TreeModel & model, const UINT32 updateSize, const UINT32 roomSize)
+{
+    const std::string update = microcodeFor(0x906EA, updateSize);
+    const std::string data = std::string(roomSize, '\xFF') + std::string(0x200, '\xAA');
+    const std::string behind(0x1000 - update.size() - data.size(), '\xFF');
+    const UModelIndex root = addPart(model, 0, Types::Image, Subtypes::UefiImage, update + data + behind);
+    addPart(model, 0, Types::IntelMicrocode, 0, update, root);
+    const UModelIndex padding = addPart(model, updateSize, Types::Padding, Subtypes::DataPadding, data, root);
+    PIN_RECORD pinRecord = { };
+    pinRecord.reason = PinReasons::NotUnderstood;
+    pinRecord.detail = NotUnderstoodCauses::DataPadding;
+    REQUIRE(model.addRecord(padding, pinRecord));
+    addPart(model, (UINT32)(update.size() + data.size()), Types::Padding, Subtypes::OnePadding, behind, root);
+}
+
+TEST_CASE("Data that has to stay and moved with the updates is a difference")
+{
+    const struct {
+        UINT32 room;
+        bool isSame;
+    } cases[] = { { 0x400, true }, { 0, false }, { 0x100, false } };
+    for (size_t i = 0; i < sizeof(cases) / sizeof(cases[0]); i++) {
+        CAPTURE(i);
+        TreeModel before;
+        TreeModel after;
+        addUpdateAndData(before, 0x800, 0);
+        addUpdateAndData(after, 0x400, cases[i].room);
+        const UModelIndex root = before.index(0, 0);
+        const ItemChanges changes = replacing(before.index(0, 0, root), microcodeFor(0x906EA, 0x400), false);
+        TreeComparison comparison(before, after, changes);
+        const std::vector<TreeDifference> found = comparison.find();
+        CHECK(found.empty() == cases[i].isSame);
+        if (!found.empty())
+            CHECK(found[0].before == before.index(1, 0, root));
+    }
+}
+
+TEST_CASE("An empty padding can only go where microcode updates are next to it")
+{
+    const UINT8 types[] = { Types::IntelMicrocode, Types::Volume };
+    const std::string data(0x100, 'D');
+    const std::string room(0x100, '\xFF');
+    for (size_t i = 0; i < sizeof(types) / sizeof(types[0]); i++) {
+        CAPTURE(i);
+        TreeModel before;
+        const UModelIndex oldRoot = addPart(before, 0, Types::Image, Subtypes::UefiImage, data + room);
+        addPart(before, 0, types[i], 0, data, oldRoot);
+        addPart(before, 0x100, Types::Padding, Subtypes::OnePadding, room, oldRoot);
+        TreeModel after;
+        const UModelIndex newRoot = addPart(after, 0, Types::Image, Subtypes::UefiImage, data);
+        addPart(after, 0, types[i], 0, data, newRoot);
+        const ItemChanges changes = ItemChanges();
+        TreeComparison comparison(before, after, changes);
+        const std::vector<TreeDifference> found = comparison.find();
+        const size_t expected = types[i] == Types::IntelMicrocode ? 0 : 1;
+        CHECK(found.size() == expected);
+    }
+}
+
 TEST_CASE("Each entry of a FIT has to lead to the update that it led to")
 {
     const std::string first = microcodeFor(0x906EA, 0x400);

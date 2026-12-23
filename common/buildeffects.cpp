@@ -94,6 +94,8 @@ private:
     std::map<const void*, size_t> oldNumbers; // Of the items with new data, by item, counted from 1
     std::map<const void*, size_t> newNumbers;
     std::vector<BuildEffect> effects;
+    // Of pairs of paddings, how many bytes at their ends are the same
+    std::map<std::pair<const void*, const void*>, UINT32> sameEnds;
 
     void findChanges();
     const std::pair<UINT64, UINT64>* changeIn(const UINT64 start, const UINT64 end) const;
@@ -112,6 +114,7 @@ private:
                      std::vector<bool> & isTaken) const;
     void compareMessages();
     void compareItems(const UModelIndex & oldParent, const UModelIndex & newParent);
+    bool isSameDataInPadding(const ReferenceTarget & oldTarget, const ReferenceTarget & newTarget);
     void compareReferences();
     void compareChecksums();
 };
@@ -585,17 +588,30 @@ static bool areEmptyPlaces(const TreeModel & oldModel, const UModelIndex & oldIt
         || (type == Types::Padding && (subtype == Subtypes::OnePadding || subtype == Subtypes::ZeroPadding));
 }
 
-// Whether an address leads to the same bytes of unknown data, which are one item with the room in front of them.
-// That room can get another size, and then the address leads to another offset in the item
-static bool isSameDataInPadding(const TreeModel & oldModel, const ReferenceTarget & oldTarget,
-                                const TreeModel & newModel, const ReferenceTarget & newTarget)
+static UINT32 sizeOfSameEnd(const UByteArray & first, const UByteArray & second)
 {
-    return oldModel.type(oldTarget.item) == Types::Padding
-        && newModel.type(newTarget.item) == Types::Padding
-        && (UINT64)oldModel.base(oldTarget.item) + oldTarget.offset
-        == (UINT64)newModel.base(newTarget.item) + newTarget.offset
-        && oldModel.full(oldTarget.item).mid((int)oldTarget.offset)
-        == newModel.full(newTarget.item).mid((int)newTarget.offset);
+    const int limit = std::min(first.size(), second.size());
+    int size = 0;
+    while (size < limit && first.at(first.size() - 1 - size) == second.at(second.size() - 1 - size))
+        size++;
+    return (UINT32)size;
+}
+
+// Whether an address leads to the same bytes of unknown data, which are one item with the room in front of them.
+// That room can get another size, and then the address leads to another offset in the item. Any number of
+// addresses can lead into the same padding, so its bytes are only compared once
+bool EffectFinder::isSameDataInPadding(const ReferenceTarget & oldTarget, const ReferenceTarget & newTarget)
+{
+    if (before.model.type(oldTarget.item) != Types::Padding || after.model.type(newTarget.item) != Types::Padding)
+        return false;
+    const UINT32 rest = before.model.fullSize(oldTarget.item) - oldTarget.offset;
+    if (rest != after.model.fullSize(newTarget.item) - newTarget.offset)
+        return false;
+    const std::pair<const void*, const void*> items(oldTarget.item.internalPointer(),
+                                                    newTarget.item.internalPointer());
+    if (sameEnds.count(items) == 0)
+        sameEnds[items] = sizeOfSameEnd(before.model.full(oldTarget.item), after.model.full(newTarget.item));
+    return rest <= sameEnds[items];
 }
 
 // An address that nobody changed has to lead to what it led to. The parser itself only notices some of those that
@@ -611,14 +627,14 @@ void EffectFinder::compareReferences()
         for (size_t i = 0; i < std::min(it->second.size(), now.size()); i++) {
             const ReferenceTarget & oldTarget = it->second[i].target;
             const ReferenceTarget & newTarget = now[i].target;
-            // An empty place holds nothing an address could lead to, wherever it starts
-            if (areEmptyPlaces(before.model, oldTarget.item, after.model, newTarget.item)
-                || isSameDataInPadding(before.model, oldTarget, after.model, newTarget))
-                continue;
             if (oldTarget.offset == newTarget.offset
                 && before.model.type(oldTarget.item) == after.model.type(newTarget.item)
                 && before.model.subtype(oldTarget.item) == after.model.subtype(newTarget.item)
                 && before.model.name(oldTarget.item) == after.model.name(newTarget.item))
+                continue;
+            // An empty place holds nothing an address could lead to, wherever it starts
+            if (areEmptyPlaces(before.model, oldTarget.item, after.model, newTarget.item)
+                || isSameDataInPadding(oldTarget, newTarget))
                 continue;
             addEffect(BuildEffectKinds::OtherTarget, it->second[i].source,
                       usprintf("Address %llXh led ", (unsigned long long)it->first.first)

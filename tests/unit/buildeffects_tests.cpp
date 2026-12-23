@@ -621,6 +621,77 @@ TEST_CASE("A reference that leads to something else now is an effect of the chan
         CHECK(found[k].kind != BuildEffectKinds::OtherTarget);
 }
 
+// A padding in an image of 100h bytes, which ends at a place, and an address that leads to 80h
+static void addPaddingWithAddress(TreeModel & model, const UINT8 subtype, const std::string & bytes,
+                                  const UINT32 end)
+{
+    const UINT32 imageSize = 0x100;
+    const UINT32 start = end - (UINT32)bytes.size();
+    const UByteArray behind = toBytes(std::string(imageSize - end, '.'));
+    const UByteArray before = toBytes(std::string(start, '.'));
+    const UModelIndex root =
+        model.addItem(0, Types::Image, Subtypes::UefiImage, UString("image"), UString(), UString(), UByteArray(),
+                      before + toBytes(bytes) + behind, UByteArray());
+    const ADDRESS_MAPPING_RECORD mappingRecord = { 0x100000000ULL - imageSize };
+    REQUIRE(model.addRecord(root, mappingRecord));
+    const UModelIndex table = model.addItem(0, Types::IntelMicrocode, 0, UString("table"), UString(), UString(),
+                                            UByteArray(), before, UByteArray(), root);
+    REFERENCE_RECORD reference = { };
+    reference.value = mappingRecord.addressDiff + 0x80;
+    reference.width = sizeof(UINT32);
+    reference.encoding = ReferenceEncodings::PhysicalAddress;
+    REQUIRE(model.addRecord(table, reference));
+    model.addItem(start, Types::Padding, subtype, UString("Padding"), UString(), UString(), UByteArray(),
+                  toBytes(bytes), UByteArray(), root);
+    if (!behind.isEmpty())
+        model.addItem(end, Types::IntelMicrocode, 0, UString("behind"), UString(), UString(), UByteArray(), behind,
+                      UByteArray(), root);
+}
+
+TEST_CASE("An address into a padding leads to the same when the bytes from there on are the same")
+{
+    const UINT8 empty = Subtypes::OnePadding;
+    const UINT8 data = Subtypes::DataPadding;
+    const std::string room(0x40, '\xFF');
+    const std::string half(0x40, 'D');
+    const struct {
+        UINT8 oldSubtype;
+        std::string oldBytes; // Up to the end of the image
+        UINT8 newSubtype;
+        std::string newBytes;
+        UINT32 newEnd;
+        bool isSame;
+    } cases[] = {
+        { data, half + half, data, room + half + half, 0x100, true },
+        { data, room + half + half, data, half + half, 0x100, true },
+        { data, half + half, data, room + "d" + std::string(0x7F, 'D'), 0x100, false },
+        { data, half + half, data, room + std::string(0x7F, 'D') + "d", 0x100, false },
+        { data, half + half + half, data, std::string(0xA0, 'D'), 0xC0, false }, // Less of the same bytes
+        { empty, room + room, empty, room + room + room, 0x100, true },
+        { empty, room + room, Subtypes::ZeroPadding, std::string(0xC0, '\0'), 0x100, false },
+        { empty, room + room, data, room + half + half, 0x100, false },
+    };
+    const UByteArray bytes = toBytes(std::string(0x100, '.'));
+    const std::vector<Message> messages;
+    for (size_t i = 0; i < sizeof(cases) / sizeof(cases[0]); i++) {
+        CAPTURE(i);
+        TreeModel oldModel;
+        TreeModel newModel;
+        addPaddingWithAddress(oldModel, cases[i].oldSubtype, cases[i].oldBytes, 0x100);
+        addPaddingWithAddress(newModel, cases[i].newSubtype, cases[i].newBytes, cases[i].newEnd);
+        const ParsedImage before = { bytes, oldModel, messages };
+        const ParsedImage after = { bytes, newModel, messages };
+        const std::vector<BuildEffect> found = effectsOf(before, after);
+        size_t count = 0;
+        for (size_t k = 0; k < found.size(); k++) {
+            if (found[k].kind == BuildEffectKinds::OtherTarget)
+                count++;
+        }
+        const size_t expected = cases[i].isSame ? 0 : 1;
+        CHECK(count == expected);
+    }
+}
+
 TEST_CASE("Items are the same with their type, subtype and the sizes of their parts")
 {
     const struct {
