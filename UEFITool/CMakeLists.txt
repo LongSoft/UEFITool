@@ -23,6 +23,7 @@ SET(PROJECT_HEADERS
  changedtreemodel.h
  coveragedelegate.h
  searchdialog.h
+ hexbars.h
  hexsearchbar.h
  hexoffsetbar.h
  hexviewdialog.h
@@ -49,6 +50,7 @@ SET(PROJECT_SOURCES
  uefitool_changes.cpp
  builderpanel.cpp
  searchdialog.cpp
+ hexbars.cpp
  hexsearchbar.cpp
  hexoffsetbar.cpp
  hexviewdialog.cpp

@@ -14,19 +14,20 @@
 #ifndef HEXOFFSETBAR_H
 #define HEXOFFSETBAR_H
 
+#include <QObject>
 #include <QString>
-#include <QWidget>
 
+class QGridLayout;
 class QHexView;
 class QLabel;
 class QLineEdit;
 
-// The bar on top of a hex view that goes to an offset in its data
-class HexOffsetBar : public QWidget {
+// The bar above a hex view that goes to an offset in its data. Its widgets are in a row of a grid
+class HexOffsetBar : public QObject {
     Q_OBJECT
 
 public:
-    explicit HexOffsetBar(QHexView* view, QWidget* parent = NULL);
+    HexOffsetBar(QHexView* view, QGridLayout* rows, const int row, const int textIndent);
 
 public slots:
     void activate();

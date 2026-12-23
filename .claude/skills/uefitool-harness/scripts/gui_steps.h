@@ -11,9 +11,11 @@
 //   file FILE                   chooses a file in the dialog in front
 //   answer BUTTON               presses a button of the dialog in front. "answer close" closes it
 //   find PATTERN                searches in the hex view of the dialog in front, or in that of the window
+//   go-to OFFSET                goes to an offset there
 //   settle                      waits until the changes are checked
 //   tell WHAT                   prints the tree, tab, info, dialog, docks, window, action NAME, clipboard or hex,
-//                               which is the hint of the search in the hex view, what is selected and the problem
+//                               which is the hint of the search in the hex view, the cursor with what is
+//                               selected, the problems, and whether the fields above it line up
 //   compare FILE FILE           prints whether two files have the same bytes
 //   write FILE TEXT             gives a file another content
 //   lock FILE                   makes a file that nobody can read
@@ -171,7 +173,9 @@ private:
         else if (step == "answer")
             return answer(rest);
         else if (step == "find")
-            return find(rest);
+            return enterInHexArea("hexPattern", rest);
+        else if (step == "go-to")
+            return enterInHexArea("hexOffset", rest);
         else if (step == "settle")
             return settle();
         else if (step == "tell")
@@ -493,32 +497,43 @@ private:
         return dialog ? dialog : window.findChild<QDockWidget*>("hexViewDock");
     }
 
-    QString find(const QString & pattern)
+    template <typename T> T* inHexArea(const char* const name) const
     {
-        const HexSearchBar* bar = hexArea() ? hexArea()->findChild<HexSearchBar*>() : nullptr;
-        if (!bar)
-            return "there is no hex view";
-        QLineEdit* const field = bar->findChild<QLineEdit*>();
-        field->setText(pattern);
+        return hexArea() ? hexArea()->findChild<T*>(name) : nullptr;
+    }
+
+    static QString shownText(const QLabel* label) { return label->isHidden() ? QString() : label->text(); }
+
+    // Writes into a field above the hex view and presses Enter
+    QString enterInHexArea(const char* const name, const QString & text)
+    {
+        QLineEdit* const field = inHexArea<QLineEdit>(name);
+        if (!field)
+            return "there is no such field";
+        field->setText(text);
         QKeyEvent enter(QEvent::KeyPress, Qt::Key_Return, Qt::NoModifier);
         QApplication::sendEvent(field, &enter);
+        pause();
         return QString();
     }
 
     QString tellHex()
     {
-        const HexSearchBar* bar = hexArea() ? hexArea()->findChild<HexSearchBar*>() : nullptr;
         const QHexView* view = hexArea() ? hexArea()->findChild<QHexView*>() : nullptr;
-        if (!bar || !view)
+        const QLineEdit* pattern = inHexArea<QLineEdit>("hexPattern");
+        const QLineEdit* offset = inHexArea<QLineEdit>("hexOffset");
+        if (!view || !pattern || !offset)
             return "there is no hex view";
-        QString selected = "nothing";
-        if (view->hasSelection()) {
-            const QString bytes = QString::fromLatin1(view->selectedBytes().toHex(' ').toUpper());
-            selected = QString("%1h: ").arg(view->selectionStartOffset(), 0, 16).toUpper().replace('H', 'h') + bytes;
-        }
-        const QLabel* problem = bar->findChild<QLabel*>();
-        const QString hint = bar->findChild<QLineEdit*>()->placeholderText();
-        say(QString("hex: " + hint + " | " + selected + " | " + (problem->isHidden() ? "" : problem->text())).trimmed());
+        QString place = QString("at %1h").arg(QString::number(view->hexCursor()->offset(), 16).toUpper());
+        if (view->hasSelection())
+            place += " " + QString::fromLatin1(view->selectedBytes().toHex(' ').toUpper());
+        const QStringList problems = { shownText(inHexArea<QLabel>("hexPatternProblem")),
+                                       shownText(inHexArea<QLabel>("hexOffsetProblem")) };
+        say(QString("hex: " + pattern->placeholderText() + " | " + place + " | " + problems.join(" ")).trimmed());
+        const QRect upper(pattern->mapTo(hexArea(), QPoint()), pattern->size());
+        const QRect lower(offset->mapTo(hexArea(), QPoint()), offset->size());
+        const bool isAligned = upper.left() == lower.left() && upper.right() == lower.right();
+        say(isAligned && upper.bottom() < lower.top() ? "hex fields: aligned" : "hex fields: not aligned");
         return QString();
     }
 

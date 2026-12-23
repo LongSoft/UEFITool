@@ -14,14 +14,17 @@
 #include "hexsearchbar.h"
 
 #include <QComboBox>
+#include <QGridLayout>
 #include <QHBoxLayout>
 #include <QHexView/qhexview.h>
 #include <QKeyEvent>
 #include <QLabel>
 #include <QLineEdit>
+#include <QStyleOptionComboBox>
 #include <QToolButton>
 
 #include "../common/basetypes.h"
+#include "hexbars.h"
 
 // In the order of the list, which starts with the first one
 enum SearchKinds { SearchHex, SearchText };
@@ -29,6 +32,7 @@ enum SearchKinds { SearchHex, SearchText };
 static const uchar wholeByte = 0xFF;
 static const uchar halfByte = 0x0F;      // What one hex digit tells
 static const int minimumCharacters = 12; // Of the pattern that can be seen in a narrow window
+static const int textMargin = 1;         // Of the text of a list in its field, as QCommonStyle draws it
 static const uchar anyCase = 0xDF;       // The bit that tells small letters from capital ones is left out
 
 // A text as an image holds it, in one or in two bytes for each character
@@ -124,38 +128,42 @@ static qint64 findPattern(const QByteArray & data, const HexSearchPattern & patt
     return -1;
 }
 
-HexSearchBar::HexSearchBar(QHexView* view, QWidget* parent)
-    : QWidget(parent),
+HexSearchBar::HexSearchBar(QHexView* view, QGridLayout* rows, const int row)
+    : QObject(rows->parentWidget()),
       hexView(view),
-      pattern(new QLineEdit(this)),
-      kind(new QComboBox(this)),
-      matchCase(new QToolButton(this)),
-      problem(new QLabel(this)),
+      pattern(new QLineEdit(rows->parentWidget())),
+      kind(new QComboBox(rows->parentWidget())),
+      matchCase(new QToolButton(rows->parentWidget())),
+      problem(new QLabel(rows->parentWidget())),
       foundOffset(-1)
 {
     kind->addItem(tr("Hex"));
     kind->addItem(tr("Text"));
+    pattern->setObjectName("hexPattern");
+    problem->setObjectName("hexPatternProblem");
     pattern->setClearButtonEnabled(true);
-    pattern->setMinimumWidth(minimumCharacters * fontMetrics().averageCharWidth());
+    pattern->setMinimumWidth(minimumCharacters * pattern->fontMetrics().averageCharWidth());
     matchCase->setText("Aa");
     matchCase->setCheckable(true);
     matchCase->setToolTip(tr("Match case"));
-    QToolButton* previous = new QToolButton(this);
+    QToolButton* previous = new QToolButton(rows->parentWidget());
     previous->setArrowType(Qt::UpArrow);
     previous->setToolTip(tr("Previous match (Shift+Enter)"));
-    QToolButton* next = new QToolButton(this);
+    QToolButton* next = new QToolButton(rows->parentWidget());
     next->setArrowType(Qt::DownArrow);
     next->setToolTip(tr("Next match (Enter)"));
 
-    QHBoxLayout* layout = new QHBoxLayout(this);
-    layout->setContentsMargins(0, 2, 0, 2);
-    layout->setSpacing(4);
-    layout->addWidget(kind);
-    layout->addWidget(pattern, 1);
-    layout->addWidget(previous);
-    layout->addWidget(next);
-    layout->addWidget(matchCase);
-    layout->addWidget(problem);
+    // The buttons keep their places when another row needs more room there
+    QHBoxLayout* rest = new QHBoxLayout();
+    rest->setSpacing(rows->horizontalSpacing());
+    rest->addWidget(previous);
+    rest->addWidget(next);
+    rest->addWidget(matchCase);
+    rest->addWidget(problem);
+    rest->addStretch(1);
+    rows->addWidget(kind, row, HexBarKind);
+    rows->addWidget(pattern, row, HexBarField);
+    rows->addLayout(rest, row, HexBarRest);
 
     connect(previous, SIGNAL(clicked()), this, SLOT(findPrevious()));
     connect(next, SIGNAL(clicked()), this, SLOT(findNext()));
@@ -165,6 +173,20 @@ HexSearchBar::HexSearchBar(QHexView* view, QWidget* parent)
     pattern->installEventFilter(this);
     hexView->installEventFilter(this);
     updateState();
+}
+
+// How far the text of the list is from the left side of its cell, for the texts of the rows below. Styles draw the
+// text a little inside its field, and some let the list stick out of its cell
+int HexSearchBar::textIndent() const
+{
+    QStyleOptionComboBox option;
+    option.initFrom(kind);
+    option.rect = QRect(QPoint(), kind->sizeHint());
+    option.subControls = QStyle::SC_All;
+    const QStyle* style = kind->style();
+    const QRect field = style->subControlRect(QStyle::CC_ComboBox, &option, QStyle::SC_ComboBoxEditField, kind);
+    const QRect cell = style->subElementRect(QStyle::SE_ComboBoxLayoutItem, &option, kind);
+    return qMax(0, field.left() + textMargin - cell.left());
 }
 
 void HexSearchBar::activate()
@@ -266,7 +288,7 @@ bool HexSearchBar::eventFilter(QObject* watched, QEvent* event)
 {
     const bool isKey = event->type() == QEvent::KeyPress || event->type() == QEvent::ShortcutOverride;
     if (!isKey)
-        return QWidget::eventFilter(watched, event);
+        return QObject::eventFilter(watched, event);
 
     QKeyEvent* key = static_cast<QKeyEvent*>(event);
     if (key->matches(QKeySequence::Find)) {
@@ -276,7 +298,7 @@ bool HexSearchBar::eventFilter(QObject* watched, QEvent* event)
         return true;
     }
     if (watched != pattern || event->type() != QEvent::KeyPress)
-        return QWidget::eventFilter(watched, event);
+        return QObject::eventFilter(watched, event);
     if (key->key() == Qt::Key_Return || key->key() == Qt::Key_Enter) {
         find((key->modifiers() & Qt::ShiftModifier) != 0);
         return true;
@@ -285,5 +307,5 @@ bool HexSearchBar::eventFilter(QObject* watched, QEvent* event)
         hexView->setFocus();
         return true;
     }
-    return QWidget::eventFilter(watched, event);
+    return QObject::eventFilter(watched, event);
 }

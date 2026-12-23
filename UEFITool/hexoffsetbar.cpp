@@ -13,13 +13,15 @@
 
 #include "hexoffsetbar.h"
 
-#include <QHBoxLayout>
+#include <QGridLayout>
 #include <QHexView/qhexview.h>
 #include <QKeyEvent>
 #include <QLabel>
 #include <QLineEdit>
+#include <QStyleOption>
 
 #include "../common/basetypes.h"
+#include "hexbars.h"
 
 static const int shownDigits = 8; // Of the offset, as the offsets of the hex view have
 static const int hexBase = 16;
@@ -43,24 +45,29 @@ static bool parseOffset(const QString & text, const qint64 cursorOffset, qint64 
     return isNumber;
 }
 
-HexOffsetBar::HexOffsetBar(QHexView* view, QWidget* parent)
-    : QWidget(parent),
+HexOffsetBar::HexOffsetBar(QHexView* view, QGridLayout* rows, const int row, const int textIndent)
+    : QObject(rows->parentWidget()),
       hexView(view),
-      offset(new QLineEdit(this)),
-      problem(new QLabel(this))
+      offset(new QLineEdit(rows->parentWidget())),
+      problem(new QLabel(rows->parentWidget()))
 {
-    QLabel* label = new QLabel(tr("Go to:"), this);
+    QLabel* label = new QLabel(tr("Go to:"), rows->parentWidget());
+    // Some styles let a label stick out of its cell too
+    QStyleOption option;
+    option.initFrom(label);
+    option.rect = QRect(QPoint(), label->sizeHint());
+    label->setIndent(textIndent
+                     + label->style()->subElementRect(QStyle::SE_LabelLayoutItem, &option, label).left());
+    offset->setObjectName("hexOffset");
+    problem->setObjectName("hexOffsetProblem");
     offset->setPlaceholderText(tr("Offset"));
     offset->setToolTip(tr("Offset in hex, +10 and -10 count from the cursor (Enter)"));
-    offset->setMinimumWidth((shownDigits + 2) * fontMetrics().averageCharWidth());
+    offset->setMinimumWidth((shownDigits + 2) * offset->fontMetrics().averageCharWidth());
     label->setBuddy(offset);
 
-    QHBoxLayout* layout = new QHBoxLayout(this);
-    layout->setContentsMargins(0, 2, 0, 2);
-    layout->setSpacing(4);
-    layout->addWidget(label);
-    layout->addWidget(offset, 1);
-    layout->addWidget(problem);
+    rows->addWidget(label, row, HexBarKind);
+    rows->addWidget(offset, row, HexBarField);
+    rows->addWidget(problem, row, HexBarRest);
 
     connect(offset, SIGNAL(textChanged(QString)), this, SLOT(clearProblem()));
     offset->installEventFilter(this);
@@ -114,7 +121,7 @@ bool HexOffsetBar::eventFilter(QObject* watched, QEvent* event)
 {
     const bool isKey = event->type() == QEvent::KeyPress || event->type() == QEvent::ShortcutOverride;
     if (!isKey)
-        return QWidget::eventFilter(watched, event);
+        return QObject::eventFilter(watched, event);
 
     QKeyEvent* key = static_cast<QKeyEvent*>(event);
     if (key->key() == Qt::Key_G && key->modifiers() == Qt::ControlModifier) {
@@ -124,7 +131,7 @@ bool HexOffsetBar::eventFilter(QObject* watched, QEvent* event)
         return true;
     }
     if (watched != offset || event->type() != QEvent::KeyPress)
-        return QWidget::eventFilter(watched, event);
+        return QObject::eventFilter(watched, event);
     if (key->key() == Qt::Key_Return || key->key() == Qt::Key_Enter) {
         goToOffset();
         return true;
@@ -133,5 +140,5 @@ bool HexOffsetBar::eventFilter(QObject* watched, QEvent* event)
         hexView->setFocus();
         return true;
     }
-    return QWidget::eventFilter(watched, event);
+    return QObject::eventFilter(watched, event);
 }

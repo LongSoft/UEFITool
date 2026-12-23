@@ -20,8 +20,7 @@
 HexViewDialog::HexViewDialog(QWidget* parent)
     : QDialog(parent, Qt::WindowTitleHint | Qt::WindowSystemMenuHint | Qt::WindowCloseButtonHint),
       ui(new Ui::HexViewDialog),
-      hexView(NULL),
-      searchBar(NULL)
+      hexView(NULL)
 {
     // Create UI
     ui->setupUi(this);
@@ -29,9 +28,7 @@ HexViewDialog::HexViewDialog(QWidget* parent)
     hexView->setReadOnly(true);
     hexView->setContextMenuPolicy(Qt::CustomContextMenu);
     connect(hexView, SIGNAL(customContextMenuRequested(QPoint)), this, SLOT(showCopyMenu(QPoint)));
-    searchBar = new HexSearchBar(hexView, this);
-    ui->layout->addWidget(searchBar);
-    ui->layout->addWidget(new HexOffsetBar(hexView, this));
+    ui->layout->addWidget(new HexBars(hexView, this));
     ui->layout->addWidget(hexView);
     hexView->setFocus();
 }

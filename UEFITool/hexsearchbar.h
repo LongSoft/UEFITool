@@ -15,11 +15,12 @@
 #define HEXSEARCHBAR_H
 
 #include <QByteArray>
+#include <QObject>
 #include <QString>
 #include <QVector>
-#include <QWidget>
 
 class QComboBox;
+class QGridLayout;
 class QHexView;
 class QLabel;
 class QLineEdit;
@@ -33,12 +34,13 @@ struct HexSearchByte {
 };
 typedef QVector<HexSearchByte> HexSearchPattern;
 
-// The bar on top of a hex view that finds text or bytes in its data
-class HexSearchBar : public QWidget {
+// The bar above a hex view that finds text or bytes in its data. Its widgets are in a row of a grid
+class HexSearchBar : public QObject {
     Q_OBJECT
 
 public:
-    explicit HexSearchBar(QHexView* view, QWidget* parent = NULL);
+    HexSearchBar(QHexView* view, QGridLayout* rows, const int row);
+    int textIndent() const;
 
 public slots:
     void activate();

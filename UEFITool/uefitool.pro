@@ -13,6 +13,7 @@ macx: QMAKE_MACOSX_DEPLOYMENT_TARGET = 11.0
 
 HEADERS += uefitool.h \
  searchdialog.h \
+ hexbars.h \
  hexsearchbar.h \
  hexoffsetbar.h \
  hexviewdialog.h \
@@ -252,6 +253,7 @@ SOURCES += uefitool_main.cpp \
  uefitool_changes.cpp \
  builderpanel.cpp \
  searchdialog.cpp \
+ hexbars.cpp \
  hexsearchbar.cpp \
  hexoffsetbar.cpp \
  hexviewdialog.cpp \

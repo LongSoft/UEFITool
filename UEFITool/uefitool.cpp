@@ -109,8 +109,7 @@ UEFITool::UEFITool(QWidget* parent)
     ui->setupUi(this);
     setStyle(new DockProxyStyle(style()));
     setTabPosition(Qt::AllDockWidgetAreas, QTabWidget::North);
-    ui->hexViewWidgetContents->layout()->addWidget(new HexSearchBar(&selectedHexView, this));
-    ui->hexViewWidgetContents->layout()->addWidget(new HexOffsetBar(&selectedHexView, this));
+    ui->hexViewWidgetContents->layout()->addWidget(new HexBars(&selectedHexView, this));
     ui->hexViewWidgetContents->layout()->addWidget(&selectedHexView);
     dockTimer.setSingleShot(true);
     searchDialog = new SearchDialog(this);
