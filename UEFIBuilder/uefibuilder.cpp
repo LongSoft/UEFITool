@@ -102,7 +102,7 @@ UINT8 BuilderRun::stop(const UINT8 code, const std::string & why)
 // What is said about a line, which has no number if it is the only one
 std::string BuilderRun::remarkText(const ListRemark & remark) const
 {
-    std::string text = uToUtf8(remark.text);
+    std::string text = uToUtf8(inOneLine(remark.text));
     if (remark.line != 0 && arguments.command.empty())
         text = "Line " + std::to_string(remark.line) + ": " + text;
     return text;
@@ -120,7 +120,7 @@ void BuilderRun::showProblems(const std::vector<ListRemark> & problems, const Tr
                 << "/"
                 << matches.size()
                 << "  "
-                << uToUtf8(nameOf(model, matches[k]))
+                << uToUtf8(inOneLine(nameOf(model, matches[k])))
                 << " ("
                 << uToUtf8(positionOf(model, matches[k]))
                 << ")"

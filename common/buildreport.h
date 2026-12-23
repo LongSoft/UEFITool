@@ -25,6 +25,10 @@ WITHOUT WARRANTIES OR REPRESENTATIONS OF ANY KIND, EITHER EXPRESS OR IMPLIED.
 
 // Changes and what they lead to, in lines of text for users
 
+// A text that names something from an image, for a line of its own. Names there can hold line ends, and characters
+// that a terminal obeys, which become question marks
+UString inOneLine(const UString & text);
+
 // Where an item is: its rows in the tree, and its offset if it isn't in packed data
 UString positionOf(const TreeModel & model, const UModelIndex & index);
 

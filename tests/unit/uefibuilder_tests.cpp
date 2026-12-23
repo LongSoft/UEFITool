@@ -198,6 +198,23 @@ TEST_CASE("Items that a line can mean are listed with the words that choose them
     CHECK(holds(err, "\n  2/2  " + guidOf('B') + " (0.0.2 at "));
 }
 
+TEST_CASE("A name from the image can't add lines of its own to what the tool says")
+{
+    BuilderFolder folder;
+    std::string name("\n\0T\0h\0e\0 \0n\0e\0w\0\x1B\0[\0\0\0", 22);
+    const std::string file = ffsFile('N', EFI_FV_FILETYPE_FREEFORM, ffsSection(EFI_SECTION_USER_INTERFACE, name));
+    const std::string image = folder.file("names.bin", volumeOf(file, file, fileWith('A', 0x20)));
+    const Run single = runWith({ image, "remove", guidOf('N'), "1/2", "--plan", "--log" });
+    CHECK(single.code == ExitCodes::Done);
+    CHECK(holds(single.out, "Remove ?The new?[ ("));
+    const Run several = runWith({ image, "remove", guidOf('N'), "--plan" });
+    CHECK(several.code == ExitCodes::WrongList);
+    CHECK(holds(several.err, "1/2  ?The new?[ ("));
+    const std::string all = single.out + single.err + several.out + several.err;
+    CHECK_FALSE(holds(all, "\nThe new?"));
+    CHECK_FALSE(holds(all, "\x1B"));
+}
+
 TEST_CASE("A single change finds its file from the working directory, and needs no image named for a place")
 {
     BuilderFolder folder;

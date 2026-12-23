@@ -17,6 +17,34 @@ WITHOUT WARRANTIES OR REPRESENTATIONS OF ANY KIND, EITHER EXPRESS OR IMPLIED.
 
 #include "utility.h"
 
+UString inOneLine(const UString & text)
+{
+    static const UINT8 DELETE_CHARACTER = 0x7F;
+    // In UTF-8, C2h with one of 80h to 9Fh behind it is a control character too
+    static const UINT8 SECOND_SET = 0xC2;
+    static const UINT8 SECOND_SET_LAST = 0x9F;
+    const std::string bytes = uToUtf8(text);
+    std::string line;
+    for (size_t i = 0; i < bytes.size(); i++) {
+        const UINT8 byte = (UINT8)bytes[i];
+        const UINT8 next = i + 1 < bytes.size() ? (UINT8)bytes[i + 1] : 0;
+        const bool isInSecondSet = byte == SECOND_SET && next >= 0x80 && next <= SECOND_SET_LAST;
+        if (isInSecondSet)
+            i++;
+        const bool isControl = byte < ' ' || byte == DELETE_CHARACTER || isInSecondSet;
+        line += isControl ? '?' : bytes[i];
+    }
+    return uFromUtf8(line);
+}
+
+static std::vector<UString> eachInOneLine(const std::vector<UString> & texts)
+{
+    std::vector<UString> lines;
+    for (size_t i = 0; i < texts.size(); i++)
+        lines.push_back(inOneLine(texts[i]));
+    return lines;
+}
+
 static UString pathOf(const UModelIndex & index)
 {
     UString rows;
@@ -55,7 +83,7 @@ UString changeToText(const TreeModel & model, const ImageChange & change)
         case ChangeKinds::Remove:       text = UString("Remove ") + name; break;
         case ChangeKinds::Keep:         text = UString("Keep ") + name + UString(" in place"); break;
     }
-    return text + UString(" (") + positionOf(model, change.index) + UString(")");
+    return inOneLine(text + UString(" (") + positionOf(model, change.index) + UString(")"));
 }
 
 std::vector<UString> outcomeToText(const BuildOutcome & outcome, const std::vector<UINT8> & allowed)
@@ -80,7 +108,7 @@ std::vector<UString> outcomeToText(const BuildOutcome & outcome, const std::vect
     }
     for (size_t i = 0; i < outcome.notes.size(); i++)
         lines.push_back(UString("Note: ") + outcome.notes[i].text);
-    return lines;
+    return eachInOneLine(lines);
 }
 
 UString causesToText(const BuildLogEntry & entry)
@@ -107,5 +135,5 @@ std::vector<UString> buildLogToText(const TreeModel & model, const std::vector<B
             item = UString("[") + pathOf(entry.index) + UString("] ") + item;
         lines.push_back(item + UString(": ") + entry.text + causesToText(entry));
     }
-    return lines;
+    return eachInOneLine(lines);
 }
