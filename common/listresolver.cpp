@@ -157,6 +157,9 @@ static UString sameOnes(const TreeModel & model, const std::vector<UModelIndex> 
 
 namespace {
 
+// Each one is found by checks that go through the whole tree, and nobody reads more of them
+const UINT32 maxMistakes = 100;
+
 // A change, and the line it comes from. A section that is patched can come from several, and this is the first one
 struct PlannedChange {
     ImageChange change;
@@ -193,7 +196,6 @@ private:
     void planPatches(const ChangeLine & line);
     void patchSection(const ChangeLine & line, const UModelIndex & section);
     void takeChanges();
-    UINT32 lineAgainst(const PlannedChange & change, const std::vector<PlannedChange> & taken) const;
 };
 
 } // namespace
@@ -290,41 +292,39 @@ void ListResolver::planPatches(const ChangeLine & line)
         patchSection(line, sections[i]);
 }
 
-// The line of the change that another one can't be together with, or 0 if it can't be by itself
-UINT32 ListResolver::lineAgainst(const PlannedChange & change, const std::vector<PlannedChange> & taken) const
-{
-    UString problem;
-    if (BuildSession(&model).add(change.change, problem) == 0)
-        return 0;
-    for (size_t i = 0; i < taken.size(); i++) {
-        BuildSession session(&model);
-        (void)session.add(taken[i].change, problem);
-        if (session.add(change.change, problem) == 0)
-            return taken[i].line;
-    }
-    return 0;
-}
-
 // Takes the changes that fit the image and each other
 void ListResolver::takeChanges()
 {
-    BuildSession session(&model);
-    std::vector<PlannedChange> taken;
+    std::vector<ImageChange> wanted;
+    std::vector<UINT32> lines;
     for (size_t i = 0; i < planned.size(); i++) {
         const PlannedChange & plan = planned[i];
         if (plan.isPatched && plan.change.bytes == model.body(plan.change.index))
             continue;
-        UString problem;
-        if (session.add(plan.change, problem) != 0) {
-            taken.push_back(plan);
-            continue;
-        }
-        const UINT32 other = lineAgainst(plan, taken);
-        if (other != 0)
-            problem += usprintf(" in line %u", other);
-        addProblem(plan.line, problem);
+        wanted.push_back(plan.change);
+        lines.push_back(plan.line);
     }
-    if (taken.empty() && result.problems.empty()) {
+
+    BuildSession session(&model);
+    std::vector<UINT32> takenLines; // The numbers of the changes in the session begin at 1
+    size_t next = 0;
+    for (UINT32 mistakes = 0; mistakes < maxMistakes && next < wanted.size(); mistakes++) {
+        const std::vector<ImageChange> rest(wanted.begin() + (std::ptrdiff_t)next, wanted.end());
+        UString problem;
+        UINT32 other = 0;
+        const size_t end = next + session.addFitting(rest, problem, other);
+        takenLines.insert(takenLines.end(), lines.begin() + (std::ptrdiff_t)next,
+                          lines.begin() + (std::ptrdiff_t)end);
+        next = end + 1;
+        if (end == wanted.size())
+            break;
+        if (other != 0)
+            problem += usprintf(" in line %u", takenLines[other - 1]);
+        addProblem(lines[end], problem);
+    }
+    if (next < wanted.size())
+        addProblem(lines[next], UString("The list has too many mistakes, so the rest of it isn't checked"));
+    if (takenLines.empty() && result.problems.empty()) {
         result.changesNothing = true;
         addProblem(0, UString("The list changes nothing in this image"));
     }

@@ -316,6 +316,41 @@ TEST_CASE("Nothing is added for no changes, nor when one of them loses another")
     CHECK(session.list().empty());
 }
 
+TEST_CASE("Changes are added up to the first one that can't be, with what it can't be together with")
+{
+    const Parsed before(volumeOf(fileWith('A', 0x20), fileWith('B', 0x20)));
+    const ImageChange insertion = changeOf(ChangeKinds::InsertBehind, before.file('A'), fileWith('C', 0x20));
+    const ImageChange removal = changeOf(ChangeKinds::Remove, before.file('B'));
+    const std::string bad(0x30, 'x');
+    // The place of the change that doesn't fit, among any number of others before and behind it
+    for (size_t place = 0; place < 9; place++) {
+        CAPTURE(place);
+        std::vector<ImageChange> changes(9, insertion);
+        changes[place].bytes = toBytes(bad);
+        BuildSession session(&before.model);
+        UString problem;
+        UINT32 other = 0;
+        const UINT32 first = session.add(removal, problem);
+        CHECK(session.addFitting(changes, problem, other) == place);
+        CHECK(session.list().size() == place + 1);
+        CHECK(holds(str(problem), "isn't a whole file"));
+        CHECK(other == 0);
+
+        changes[place] = removal;
+        CHECK(session.addFitting(changes, problem, other) == place);
+        CHECK(session.list().size() == 2 * place + 1);
+        CHECK(holds(str(problem), "is removed already"));
+        CHECK(other == first);
+
+        CHECK(session.addAll(changes, problem) == 0);
+        CHECK(session.list().size() == 2 * place + 1);
+        changes[place] = insertion;
+        CHECK(session.addFitting(changes, problem, other) == changes.size());
+        CHECK(problem.isEmpty());
+        CHECK(session.list().size() == 2 * place + 1 + changes.size());
+    }
+}
+
 TEST_CASE("An item that isn't built can't be changed")
 {
     Parsed before(volumeOf(fileWith('A', 0x20), fileWith('B', 0x20)));

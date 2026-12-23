@@ -292,6 +292,29 @@ TEST_CASE("Two lines that can't both be done are a problem that names them")
     CHECK(odd.problems[0].line == 2);
 }
 
+TEST_CASE("Every line that can't be done is a problem, until there are too many of them")
+{
+    const Parsed image(volumeOf(fileWith('A', 0x20), fileWith('B', 0x20)));
+    const std::string removal = "remove " + guidOf('A') + "\n";
+    const std::string insertion = "insert after " + guidOf('B') + " c.ffs\n";
+    const std::string file = fileWith('C', 0x20);
+    const ResolvedList some =
+        resolved(image, insertion + removal + insertion + removal + insertion + removal, file);
+    REQUIRE(some.problems.size() == 2);
+    CHECK(some.problems[0].line == 4);
+    CHECK(some.problems[1].line == 6);
+    CHECK(holds(str(some.problems[1].text), "in line 2"));
+
+    std::string text;
+    for (size_t i = 0; i < 1000; i++)
+        text += removal;
+    const ResolvedList many = resolved(image, text);
+    REQUIRE(many.problems.size() > 20);
+    CHECK(many.problems.size() < 200);
+    CHECK(many.problems.back().line == many.problems.size() + 1);
+    CHECK(holds(str(many.problems.back().text), "too many mistakes"));
+}
+
 TEST_CASE("A list for another image changes nothing, whatever its lines name")
 {
     const Parsed image(volumeOf(fileWith('A', 0x20), fileWith('B', 0x20)));

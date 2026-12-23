@@ -66,6 +66,9 @@ public:
     bool allows(const UModelIndex & index, const UINT8 kind) const;
     // Returns the number of the change, which stays its own, or 0 and why it can't be one
     UINT32 add(const ImageChange & change, UString & problem);
+    // Adds changes in their order, up to the first one that can't be one. Returns how many it added, why the next
+    // one can't be, and the number of the change in the list that it can't be together with, or 0
+    size_t addFitting(const std::vector<ImageChange> & changes, UString & problem, UINT32 & other);
     // Adds changes that belong together, all or none. Returns the number of the first one, or 0 and why not
     UINT32 addAll(const std::vector<ImageChange> & changes, UString & problem);
     bool takeBack(const UINT32 number);
@@ -83,7 +86,7 @@ private:
     std::vector<Entry> entries;
     UINT32 lastNumber;
 
-    UString problemWith(const ImageChange & change) const;
+    UString problemWith(const ImageChange & change, UINT32 & other) const;
 };
 
 #endif // BUILDSESSION_H

@@ -262,29 +262,59 @@ static UString conflictOf(const TreeModel & model, const ImageChange & change, c
     return cantBeDone(model, change) + UString(", as ") + second + UString(" already");
 }
 
-UString BuildSession::problemWith(const ImageChange & change) const
+// Whether the builder takes changes together. Without a conflict there is none among fewer of them either
+static bool fitTogether(const TreeModel & model, const std::vector<ImageChange> & changes)
 {
-    if (change.kind < ChangeKinds::Replace || change.kind > ChangeKinds::Keep)
+    return FfsBuilder(&model).check(model.index(0, 0), itemChangesOf(changes)).error == ReplaceErrors::None;
+}
+
+// How many changes, from the first one on, can be together with others. Each check goes through the whole tree, so
+// all are tried first, and then half of those between the ones that fit and the ones that don't
+static size_t countFitting(const TreeModel & model, const std::vector<ImageChange> & others,
+                           const std::vector<ImageChange> & changes)
+{
+    size_t fitting = 0;
+    size_t tooMany = changes.size() + 1;
+    size_t tried = changes.size();
+    while (fitting + 1 < tooMany) {
+        std::vector<ImageChange> together = others;
+        together.insert(together.end(), changes.begin(), changes.begin() + (std::ptrdiff_t)tried);
+        if (fitTogether(model, together))
+            fitting = tried;
+        else
+            tooMany = tried;
+        tried = fitting + (tooMany - fitting) / 2;
+    }
+    return fitting;
+}
+
+static bool isKnownKind(const UINT8 kind)
+{
+    return kind >= ChangeKinds::Replace && kind <= ChangeKinds::Keep;
+}
+
+// Why a change can't be added, and the number of the one in the list that it can't be together with, or 0
+UString BuildSession::problemWith(const ImageChange & change, UINT32 & other) const
+{
+    other = 0;
+    if (!isKnownKind(change.kind))
         return UString("This kind of change isn't known");
-    const UModelIndex root = model->index(0, 0);
-    FfsBuilder builder(model);
-    std::vector<ImageChange> together(1, change);
-    const UINT8 fault = builder.check(root, itemChangesOf(together)).error;
+    const std::vector<ImageChange> alone(1, change);
+    const UINT8 fault = FfsBuilder(model).check(model->index(0, 0), itemChangesOf(alone)).error;
     if (fault != ReplaceErrors::None)
         return faultOf(*model, change, fault);
     const UString dataFault = dataFaultOf(*model, change);
     if (!dataFault.isEmpty())
         return dataFault;
-    // All at once first, as each check goes through the whole tree
-    together = changes();
-    together.push_back(change);
-    if (builder.check(root, itemChangesOf(together)).error == ReplaceErrors::None)
-        return UString();
-    for (size_t i = 0; i < entries.size(); i++) {
-        together.assign(1, entries[i].numbered.change);
-        together.push_back(change);
-        if (builder.check(root, itemChangesOf(together)).error != ReplaceErrors::None)
-            return conflictOf(*model, change, entries[i].numbered.change);
+    const size_t fitting = countFitting(*model, alone, changes());
+    if (fitting < entries.size()) {
+        const NumberedChange & against = entries[fitting].numbered;
+        std::vector<ImageChange> both = alone;
+        both.push_back(against.change);
+        if (!fitTogether(*model, both)) {
+            other = against.number;
+            return conflictOf(*model, change, against.change);
+        }
     }
     return nameOf(*model, change.index) + UString(" can't be changed together with the others in the list");
 }
@@ -320,36 +350,48 @@ bool BuildSession::allows(const UModelIndex & index, const UINT8 kind) const
     return FfsBuilder(model).checkAlone(model->index(0, 0), changes) == ReplaceErrors::None;
 }
 
+size_t BuildSession::addFitting(const std::vector<ImageChange> & changes, UString & problem, UINT32 & other)
+{
+    problem = UString();
+    other = 0;
+    const size_t fitting = countFitting(*model, this->changes(), changes);
+    size_t count = 0;
+    while (count < fitting && isKnownKind(changes[count].kind) && dataFaultOf(*model, changes[count]).isEmpty()) {
+        lastNumber++;
+        const Entry entry = { { lastNumber, changes[count] }, lastNumber };
+        entries.push_back(entry);
+        count++;
+    }
+    if (count < changes.size())
+        problem = problemWith(changes[count], other);
+    return count;
+}
+
 UINT32 BuildSession::add(const ImageChange & change, UString & problem)
 {
-    problem = problemWith(change);
-    if (!problem.isEmpty())
+    UINT32 other = 0;
+    if (addFitting(std::vector<ImageChange>(1, change), problem, other) == 0)
         return 0;
-    lastNumber++;
-    const Entry entry = { { lastNumber, change }, lastNumber };
-    entries.push_back(entry);
     return lastNumber;
 }
 
 UINT32 BuildSession::addAll(const std::vector<ImageChange> & changes, UString & problem)
 {
-    const std::vector<Entry> before = entries;
     problem = UString();
-    if (changes.empty())
+    if (changes.empty()) {
         problem = UString("There are no changes to add");
-    UINT32 first = 0;
-    for (size_t i = 0; i < changes.size() && problem.isEmpty(); i++) {
-        const UINT32 number = add(changes[i], problem);
-        if (number == 0)
-            break;
-        if (first == 0)
-            first = number;
-        entries.back().step = first;
+        return 0;
     }
-    if (problem.isEmpty())
-        return first;
-    entries = before;
-    return 0;
+    const std::vector<Entry> before = entries;
+    const UINT32 first = lastNumber + 1;
+    UINT32 other = 0;
+    if (addFitting(changes, problem, other) < changes.size()) {
+        entries = before;
+        return 0;
+    }
+    for (size_t i = before.size(); i < entries.size(); i++)
+        entries[i].step = first;
+    return first;
 }
 
 bool BuildSession::takeBack(const UINT32 number)
