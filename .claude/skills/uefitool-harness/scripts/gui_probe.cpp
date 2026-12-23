@@ -272,8 +272,11 @@ static int takeSteps(QApplication & application, const QString & folder, const Q
 
 int main(int argc, char* argv[])
 {
-    // The dialogs of the system can't be driven
+    // The dialogs of the system can't be driven. Older versions of Qt only let the platform be told, such as with
+    // QT_QPA_PLATFORM=windows:dialogs=none
+#if QT_VERSION >= QT_VERSION_CHECK(5, 7, 0)
     QApplication::setAttribute(Qt::AA_DontUseNativeDialogs);
+#endif
     QApplication application(argc, argv);
     QStringList images, actions;
     bool menus = false;

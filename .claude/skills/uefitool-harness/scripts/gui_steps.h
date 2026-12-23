@@ -498,14 +498,14 @@ private:
             return files->windowTitle() + " | " + files->nameFilters().join(";;");
         QStringList parts, buttons;
         const QMessageBox* box = qobject_cast<QMessageBox*>(dialog);
-        QString title = dialog->windowTitle();
-        // macOS leaves the title of a message out of its window
-        if (box && title.isEmpty())
-            title = "message";
-        parts << title;
-        if (box)
-            parts << (box->text() + (box->informativeText().isEmpty() ? "" : "\n") + box->informativeText())
-                         .replace("\n", " / ");
+        // macOS leaves the title of a message out of its window, so there is none on any system
+        parts << (box ? QString("message") : dialog->windowTitle());
+        if (box) {
+            QString text = box->text();
+            if (!box->informativeText().isEmpty())
+                text += "\n" + box->informativeText();
+            parts << text.replace("\n", " / ");
+        }
         for (QAbstractButton* button : dialog->findChildren<QAbstractButton*>()) {
             const bool isDefault = box && box->defaultButton() == button;
             if (button->isVisible() && !button->text().isEmpty())
