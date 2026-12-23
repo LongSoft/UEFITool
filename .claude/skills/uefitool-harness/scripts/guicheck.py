@@ -613,6 +613,35 @@ SCENARIOS = {
         tell action actionRemove
           > action: Remove
         '''),
+    'clicks in any column': (files_of_volume, '''
+        open image.bin
+        select 0.0.0
+        do actionRemove
+        do actionSaveChanges
+        file by-name.txt
+        do actionTakeBackLast
+        select 0.0.0 4
+        do actionRemove
+        tell dialog
+          > dialog: none
+        do actionSaveChanges
+        file by-text.txt
+        compare by-name.txt by-text.txt
+          > compare: same
+        do actionTakeBackLast
+        select 0.0.0 2
+        do actionKeepInPlace
+        tell action actionKeepInPlace
+          > action: Keep in place [x]
+        select 0.0.1
+        select 0.0.0
+        tell action actionKeepInPlace
+          > action: Keep in place [x]
+        select 0.0.0 4
+        do actionKeepInPlace
+        tell tab
+          > tab: gray
+        '''),
     'save an image': (files_of_volume, '''
         open image.bin
         tell action actionSaveImageFile

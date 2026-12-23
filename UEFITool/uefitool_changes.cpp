@@ -102,9 +102,11 @@ void UEFITool::refuseChanges(const QString & reason)
     updateChangeActions();
 }
 
+// An item is its line. The cell that was clicked has a column, and indexes of other columns aren't equal
 QModelIndex UEFITool::currentItem() const
 {
-    return changedModel->mapToSource(ui->structureTreeView->currentIndex());
+    const QModelIndex cell = ui->structureTreeView->currentIndex();
+    return changedModel->mapToSource(cell.sibling(cell.row(), TreeColumns::Name));
 }
 
 // The number of the change that keeps an item in place, or 0
