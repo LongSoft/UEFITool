@@ -690,6 +690,98 @@ TEST_CASE("A file that becomes one of another type is an effect of the change")
     CHECK(trees == 1);
 }
 
+// A table whose info says something about its checksum
+static UModelIndex addTable(TreeModel & model, const char* name, const char* info)
+{
+    if (!model.index(0, 0).isValid())
+        (void)model.addItem(0, Types::Image, Subtypes::UefiImage, UString("image"), UString(), UString(),
+                            UByteArray(), toBytes(std::string(0x40, '.')), UByteArray());
+    const UModelIndex image = model.index(0, 0);
+    const UINT32 offset = (UINT32)model.rowCount(image) * 0x10;
+    return model.addItem(offset, Types::AcpiTable, 0, UString(name), UString(), UString(info), UByteArray(),
+                         toBytes(std::string(0x10, '.')), UByteArray(), image);
+}
+
+TEST_CASE("A checksum that is wrong only after a change is an effect of it")
+{
+    const char* const right = "Size: 10h\nChecksum: 12h, valid";
+    const char* const wrong = "Size: 10h\nChecksum: 12h, invalid, should be 34h";
+    const char* const other = "Size: 10h\nChecksum: 12h, invalid, should be 56h";
+    const struct {
+        const char* before[3];
+        const char* after[3];
+        int row; // Of the table with an effect, -1 for none
+    } cases[] = {
+        { { right, right, right }, { right, right, right }, -1 },
+        { { right, right, right }, { right, wrong, right }, 1 },
+        { { right, wrong, right }, { right, wrong, right }, -1 }, // As it was
+        { { right, wrong, right }, { right, other, right }, -1 }, // Wrong before, too
+        { { right, wrong, right }, { right, right, right }, -1 },
+        { { wrong, right, right }, { wrong, right, other }, 2 }, // The one of another table is still there
+    };
+    const char* const names[] = { "DSDT", "SSDT", "DSDT" };
+    for (size_t i = 0; i < sizeof(cases) / sizeof(cases[0]); i++) {
+        CAPTURE(i);
+        const UByteArray bytes = toBytes(std::string(0x40, '.'));
+        const std::vector<Message> messages;
+        TreeModel oldModel;
+        TreeModel newModel;
+        for (size_t row = 0; row < 3; row++) {
+            (void)addTable(oldModel, names[row], cases[i].before[row]);
+            (void)addTable(newModel, names[row], cases[i].after[row]);
+        }
+        const ParsedImage before = { bytes, oldModel, messages };
+        const ParsedImage after = { bytes, newModel, messages };
+        const std::vector<BuildEffect> found = effectsOf(before, after);
+        if (cases[i].row < 0) {
+            CHECK(found.empty());
+            continue;
+        }
+        REQUIRE(found.size() == 1);
+        CHECK(found[0].kind == BuildEffectKinds::WrongChecksum);
+        CHECK(found[0].index == newModel.index(cases[i].row, 0, newModel.index(0, 0)));
+        CHECK(str(found[0].text).find("Checksum of \"") == 0);
+    }
+}
+
+TEST_CASE("A wrong checksum with a new message about its item is told once")
+{
+    const UByteArray bytes = toBytes(std::string(0x40, '.'));
+    TreeModel oldModel;
+    TreeModel newModel;
+    (void)addTable(oldModel, "DSDT", "Checksum: 12h, valid");
+    const UModelIndex table = addTable(newModel, "DSDT", "Checksum: 12h, invalid, should be 34h");
+    const Message message = { MessageLevels::Error, PspMessages::TableChecksumInvalid, UString("Wrong"), table };
+    const std::vector<Message> none;
+    const std::vector<Message> messages(1, message);
+    const ParsedImage before = { bytes, oldModel, none };
+    const ParsedImage after = { bytes, newModel, messages };
+    const std::vector<BuildEffect> found = effectsOf(before, after);
+    REQUIRE(found.size() == 1);
+    CHECK(found[0].kind == BuildEffectKinds::NewMessage);
+}
+
+TEST_CASE("A new message names its item where that is, also when another one came in front of it later")
+{
+    const UByteArray bytes = toBytes(std::string(0x40, '.'));
+    TreeModel oldModel;
+    TreeModel newModel;
+    (void)addTable(oldModel, "DSDT", "");
+    const UModelIndex table = addTable(newModel, "DSDT", "");
+    const Message message = { MessageLevels::Error, PspMessages::TableChecksumInvalid, UString("Wrong"), table };
+    (void)newModel.addItem(0, Types::Padding, Subtypes::DataPadding, UString("Padding"), UString(), UString(),
+                           UByteArray(), toBytes("."), UByteArray(), table, CREATE_MODE_BEFORE);
+    const std::vector<Message> none;
+    const std::vector<Message> messages(1, message);
+    const ParsedImage before = { bytes, oldModel, none };
+    const ParsedImage after = { bytes, newModel, messages };
+    const std::vector<BuildEffect> found = effectsOf(before, after);
+    REQUIRE(!found.empty());
+    CHECK(found[0].kind == BuildEffectKinds::NewMessage);
+    CHECK(found[0].index.row() == 1);
+    CHECK(str(newModel.name(found[0].index)) == "DSDT");
+}
+
 TEST_CASE("Bytes that only one of the images has are a change")
 {
     PlainImage image;

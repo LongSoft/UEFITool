@@ -30,13 +30,14 @@ enum : UINT8 {
     RecoveryPath = 3, // An item on a recovery path changed
     NewMessage = 4,   // The parser warns about something, or finds an error, that wasn't there
     OtherTree = 5,    // The parser finds other items than those that were there
-    OtherTarget = 6   // An address leads to an item of another kind now, or to another place in it
+    OtherTarget = 6,  // An address leads to an item of another kind now, or to another place in it
+    WrongChecksum = 7 // A checksum doesn't fit its data any more, which only the info of an item says
 };
 }
 
 struct BuildEffect {
     UINT8 kind;
-    UModelIndex index; // In the tree from before the change, for a new message in the one from after it
+    UModelIndex index; // In the tree from before the change, for the last and a new message in the one after it
     UINT32 group;      // Of the integrity records of the hash, 0 for an effect on none
     UINT32 message;    // The number of a new message, 0 for any other effect
     UString text;

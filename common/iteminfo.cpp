@@ -14,8 +14,12 @@
 
 #include "iteminfo.h"
 
+#include <algorithm>
 #include <cinttypes>
 #include <cstring>
+#include <sstream>
+#include <string>
+#include <utility>
 
 #include "utility.h"
 
@@ -240,4 +244,37 @@ UString ItemInfo::below() const
     if (info.isEmpty())
         return UString();
     return UString("\n") + lines();
+}
+
+static std::string withoutIndent(const std::string & line)
+{
+    return line.substr(std::min(line.find_first_not_of(' '), line.size()));
+}
+
+std::vector<InfoLine> wrongChecksums(const UString & info)
+{
+    std::vector<InfoLine> found;
+    if (!info.contains(UString("hecksum")) || !info.contains(UString("invalid")))
+        return found;
+    // A value that doesn't fit on the line of its label goes on below it, without a label of its own
+    std::vector<std::pair<std::string, std::string>> lines;
+    std::istringstream stream(uToUtf8(info));
+    std::string line;
+    while (std::getline(stream, line)) {
+        const size_t end = line.find(LABEL_END);
+        if (end != std::string::npos)
+            lines.push_back(
+                std::make_pair(withoutIndent(line.substr(0, end)), line.substr(end + strlen(LABEL_END))));
+        else if (!lines.empty())
+            lines.back().second += ", " + withoutIndent(line);
+    }
+    for (size_t i = 0; i < lines.size(); i++) {
+        const std::string & value = lines[i].second;
+        const bool isWrong = value == "invalid" || value.find(", invalid, should be ") != std::string::npos;
+        if (!isWrong || lines[i].first.find("hecksum") == std::string::npos)
+            continue;
+        const InfoLine wrong = { uFromUtf8(lines[i].first), uFromUtf8(value) };
+        found.push_back(wrong);
+    }
+    return found;
 }

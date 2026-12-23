@@ -34,6 +34,10 @@ CHANGED = {'covered': re.compile(r' covers the change at ([0-9A-F]+)h$'),
 NO_RANGE = " doesn't say what it covers"
 EFFECTS_NOW = {'invalid': ' is wrong now', 'not-verified': " can't be verified any more",
                'gone': " isn't found any more"}
+WRONG_CHECKSUM = re.compile(r'^([^:]*[Cc]hecksum[^:]*): (?:.*, )?invalid(?:,|$)')
+# The checksums that the builder calculates, which have a check of their own
+FIELD_LABELS = {(kind, label) for (kind, _), label in rebuildcheck.LABELS.items()}
+CHECKSUM_EFFECT = re.compile(r'^(.*?) of ".*": .*invalid')
 # From the best result to the worst
 RESULTS = ('valid', 'not-verified', 'invalid', 'gone')
 # Where the length of a volume lies in it, and its width
@@ -125,6 +129,11 @@ def leaf_kinds(items):
             and not any(r.startswith('split-item-rest ') for r in i['records'])
             and not (i['type'] == 'Free space' and i['path'].rpartition('.')[0] in with_files)
             and not removed.intersection((i['path'], *rebuildcheck.parents(i['path'])))}
+
+
+def wrong_checksums(item):
+    """The labels of the checksums that the info of an item calls invalid"""
+    return {m.group(1).strip() for m in map(WRONG_CHECKSUM.match, item['info']) if m}
 
 
 def shape(item):
@@ -383,6 +392,22 @@ class Comparison:
                 # An item across the cut of split data lies at two places
                 and not split.intersection(rebuildcheck.parents(path))]
 
+    def checksum_effects(self):
+        """The checksums that only an info says are wrong now, and the effects that tell of them, where one is
+        without the other. Another one of the same kind that was wrong can be taken for one of them"""
+        after = snapread.parse('## tree\n' + '\n'.join(self.parts['items']))
+        was_wrong = {(i['type'], i['subtype'], i['name'], label)
+                     for i in self.items for label in wrong_checksums(i)}
+        with_message = {path for kind, path, _, _ in self.effects if kind == 'new-message'}
+        expected = {(i['path'], label) for i in after for label in wrong_checksums(i)
+                    if i['path'] not in with_message and (i['type'], label) not in FIELD_LABELS
+                    and (i['type'], i['subtype'], i['name'], label) not in was_wrong}
+        named = {(path, m.group(1)) for kind, path, _, text in self.effects if kind == 'wrong-checksum'
+                 for m in [CHECKSUM_EFFECT.match(text)] if m}
+        is_wrong = {(i['path'], label) for i in after for label in wrong_checksums(i)}
+        return (['[%s] %s is wrong now, and no effect says so' % key for key in sorted(expected - named)]
+                + ['[%s] %s is not wrong now, but an effect says so' % key for key in sorted(named - is_wrong)])
+
     def can_break(self, path, text):
         """Whether a hash can break without a change in its ranges: when its value changed, which lies in its
         item, or the key of a signature, which has an item of its own. With other items in the tree it can be
@@ -445,7 +470,7 @@ class Comparison:
         """What the replaced items and their effects have that the two images don't explain"""
         found, places = self.build_lines()
         return (found + self.changed_bytes(places) + self.hash_effects() + self.other_effects()
-                + self.other_result())
+                + self.checksum_effects() + self.other_result())
 
     def own_bytes(self):
         """Each item stands in front of what differs with its own bytes in its place"""

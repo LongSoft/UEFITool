@@ -130,10 +130,11 @@ class LayoutCheck(unittest.TestCase):
 
     def test_every_effect_has_its_question_and_every_question_its_effect(self):
         step = 'grow by 8h [0.1.2] file in the image'
-        effects = 'effects broken-hash unverified-hash recovery moved-target'
-        self.check([], step, BUILT, effects, outcome='asks broken-hash unverified-hash recovery moved-target')
+        effects = 'effects broken-hash unverified-hash recovery moved-target wrong-checksum'
+        self.check([], step, BUILT, effects,
+                   outcome='asks broken-hash unverified-hash recovery moved-target wrong-checksum')
         self.check(['nothing asks about moved-target'], step, BUILT, effects,
-                   outcome='asks broken-hash unverified-hash recovery')
+                   outcome='asks broken-hash unverified-hash recovery wrong-checksum')
         self.check(['no reason to ask about moved-target'], step, BUILT, outcome='asks moved-target')
         self.check(['no reason to ask about own-file'], step, BUILT, outcome='asks own-file')
         # Also asked for a copy of the volume that the machine starts from

@@ -16,9 +16,11 @@ WITHOUT WARRANTIES OR REPRESENTATIONS OF ANY KIND, EITHER EXPRESS OR IMPLIED.
 #include <algorithm>
 #include <cstring>
 #include <map>
+#include <set>
 #include <utility>
 
 #include "bytereader.h"
+#include "iteminfo.h"
 #include "protectedranges.h"
 #include "records.h"
 #include "resolver.h"
@@ -57,6 +59,15 @@ typedef std::pair<UINT32, std::pair<bool, UINT32>> MessagePlace;
 
 // The same by what the item is, for one that moved
 typedef std::pair<UINT32, std::pair<std::pair<UINT8, UINT8>, UString>> MessageItem;
+
+// A checksum that is wrong, with the item that has it
+struct WrongChecksum {
+    UModelIndex index;
+    InfoLine line;
+};
+
+// The same by what its item is and by what it says
+typedef std::pair<std::pair<std::pair<UINT8, UINT8>, UString>, std::pair<UString, UString>> ChecksumIdentity;
 
 // How a message now is taken for one from before, in the order they are tried
 namespace MessageMatches {
@@ -102,6 +113,7 @@ private:
     void compareMessages();
     void compareItems(const UModelIndex & oldParent, const UModelIndex & newParent);
     void compareReferences();
+    void compareChecksums();
 };
 
 } // namespace
@@ -494,8 +506,9 @@ void EffectFinder::compareMessages()
     }
     for (size_t i = 0; i < left.size(); i++) {
         const Message & message = after.messages[left[i]];
-        addEffect(BuildEffectKinds::NewMessage, message.index, messageToUString(&after.model, message), 0,
-                  message.number);
+        // Items can have come in front of its item since the parser added it
+        addEffect(BuildEffectKinds::NewMessage, after.model.updatedIndex(&message.index),
+                  messageToUString(&after.model, message), 0, message.number);
     }
 }
 
@@ -592,6 +605,84 @@ void EffectFinder::compareReferences()
     }
 }
 
+static void collectWrongChecksums(const TreeModel & model, const UModelIndex & index,
+                                  std::vector<WrongChecksum> & checksums)
+{
+    const std::vector<InfoLine> lines = wrongChecksums(model.info(index));
+    for (size_t i = 0; i < lines.size(); i++) {
+        const WrongChecksum checksum = { index, lines[i] };
+        checksums.push_back(checksum);
+    }
+    for (int i = 0; i < model.rowCount(index); i++)
+        collectWrongChecksums(model, model.index(i, 0, index), checksums);
+}
+
+static ChecksumIdentity identityOf(const TreeModel & model, const WrongChecksum & checksum, const bool hasValue)
+{
+    const UModelIndex & index = checksum.index;
+    UString value;
+    if (hasValue)
+        value = checksum.line.value;
+    return std::make_pair(
+        std::make_pair(std::make_pair(model.type(index), model.subtype(index)), model.name(index)),
+        std::make_pair(checksum.line.label, value));
+}
+
+// Leaves out those checksums that were wrong before, each for one of them
+static void leaveOutKnown(const ParsedImage & before, const ParsedImage & after, const bool hasValue,
+                          std::vector<WrongChecksum> & oldOnes, std::vector<WrongChecksum> & newOnes)
+{
+    std::map<ChecksumIdentity, std::vector<size_t>> known;
+    for (size_t i = oldOnes.size(); i > 0; i--)
+        known[identityOf(before.model, oldOnes[i - 1], hasValue)].push_back(i - 1);
+    std::vector<bool> isTaken(oldOnes.size(), false);
+    std::vector<WrongChecksum> oldLeft;
+    std::vector<WrongChecksum> newLeft;
+    for (size_t i = 0; i < newOnes.size(); i++) {
+        std::vector<size_t> & same = known[identityOf(after.model, newOnes[i], hasValue)];
+        if (same.empty()) {
+            newLeft.push_back(newOnes[i]);
+            continue;
+        }
+        isTaken[same.back()] = true;
+        same.pop_back();
+    }
+    for (size_t i = 0; i < oldOnes.size(); i++) {
+        if (!isTaken[i])
+            oldLeft.push_back(oldOnes[i]);
+    }
+    oldOnes.swap(oldLeft);
+    newOnes.swap(newLeft);
+}
+
+// Those that say the same as before come first, so that one that is wrong with other values now isn't taken for
+// the one of another item. Where the parser has a message too, that is enough
+void EffectFinder::compareChecksums()
+{
+    std::vector<WrongChecksum> oldOnes;
+    std::vector<WrongChecksum> newOnes;
+    collectWrongChecksums(before.model, before.model.index(0, 0), oldOnes);
+    collectWrongChecksums(after.model, after.model.index(0, 0), newOnes);
+    leaveOutKnown(before, after, true, oldOnes, newOnes);
+    leaveOutKnown(before, after, false, oldOnes, newOnes);
+    std::set<const void*> withMessages;
+    for (size_t i = 0; i < effects.size(); i++) {
+        if (effects[i].kind == BuildEffectKinds::NewMessage)
+            withMessages.insert(effects[i].index.internalPointer());
+    }
+    for (size_t i = 0; i < newOnes.size(); i++) {
+        const UModelIndex & index = newOnes[i].index;
+        if (withMessages.count(index.internalPointer()) > 0)
+            continue;
+        addEffect(BuildEffectKinds::WrongChecksum, index,
+                  newOnes[i].line.label
+                      + UString(" of \"")
+                      + after.model.name(index)
+                      + UString("\": ")
+                      + newOnes[i].line.value);
+    }
+}
+
 std::vector<BuildEffect> EffectFinder::find()
 {
     const UModelIndex root = before.model.index(0, 0);
@@ -603,6 +694,7 @@ std::vector<BuildEffect> EffectFinder::find()
     compareMessages();
     compareItems(UModelIndex(), UModelIndex());
     compareReferences();
+    compareChecksums();
     return effects;
 }
 

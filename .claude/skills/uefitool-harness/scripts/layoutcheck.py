@@ -19,7 +19,7 @@ MESSAGE = re.compile(r'^message \[([0-9.]+|-)\] (warning|error) (.*)$')
 BUILT = re.compile(r'^built moved=\d+ linked=\d+ notLinked=(\d+) grown=\d+$')
 COPY = re.compile(r'^copy \[([0-9.]+)\]$')  # Where the copy of a doubled item is
 HASH_RISKS = {'broken-hash', 'unverified-hash'}
-EFFECT_RISKS = HASH_RISKS | {'recovery', 'moved-target'}
+EFFECT_RISKS = HASH_RISKS | {'recovery', 'moved-target', 'wrong-checksum'}
 RISKS = '|'.join(sorted(EFFECT_RISKS | {'own-file'}))
 REFUSALS = 'build|not-parsed|tree|message|not-linked|container|capsule'
 EFFECTS = re.compile(r'^effects((?: (?:%s))+)$' % RISKS)

@@ -76,7 +76,8 @@ The engine is in `common/`. It builds with Qt types (`QByteArray`, `QString`) or
     volume tells what new code is linked for, and where that is linked in more than one way, the build fails.
   - Every build keeps a log of what it decided and why (`FfsBuilder::log`).
   - `buildeffects.*` compares the parsed result with the image as it was: the hashes and signatures that break,
-    the recovery paths that changed, and the messages and items that are new.
+    the checksums that only the info of an item calls wrong, the recovery paths that changed, and the messages and
+    items that are new.
   - `treecomparison.*` compares both trees with the changes in hand: every item they don't touch has to be there
     with its bytes, and it tells which new item is which old or inserted one.
   - `buildoutcome.*` sorts what these find into refusals, questions only the user can decide (`RiskKinds`) and

@@ -70,6 +70,21 @@ class Unexplained(unittest.TestCase):
             for name, lines in parts.items() if lines is not None)
         self.assertEqual(replacecheck.unexplained(image or snapshot(items), log), expected)
 
+    def test_a_checksum_that_is_wrong_now_needs_an_effect(self):
+        table = ('0.0.2', 'ACPI table / AML', 0xB0, 0x24, 0, ('Checksum: 12h, valid', 'CRC32 checksum: valid'), ())
+        after = table[:5] + (('Checksum: 12h, invalid, should be 34h', 'CRC32 checksum: invalid'), ())
+        items_ = tree_of([after]).split('\n')[:-1]
+        effects = ['wrong-checksum [0.0.2] Checksum of "item": 12h, invalid, should be 34h',
+                   'wrong-checksum [0.0.2] CRC32 checksum of "item": invalid']
+        self.check([], ITEMS + (table,), items_=items_, effects=effects)
+        self.check(['[0.0.2] CRC32 checksum is wrong now, and no effect says so'], ITEMS + (table,), items_=items_,
+                   effects=effects[:1])
+        self.check(['[0.0.2] CRC32 checksum is not wrong now, but an effect says so',
+                    '[0.0.2] Checksum is not wrong now, but an effect says so'], ITEMS + (table,), effects=effects)
+        # The message about its item says it, and one that was wrong before is nothing new
+        self.check([], ITEMS + (table,), items_=items_, effects=['new-message [0.0.2] error Wrong'])
+        self.check([], ITEMS + (after,), items_=items_)
+
     def test_a_change_with_the_fields_over_it_is_explained(self):
         self.check([])
 

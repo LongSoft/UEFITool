@@ -47,7 +47,7 @@ FFS_ATTRIBUTES, FFS_FIXED = 0x13, 0x04  # The firmware finds a file with that ma
 RAW_SECTION = 0x19
 PE_OFFSET, CHARACTERISTICS_OFFSET = 0x3C, 22  # In the DOS header, and in the PE header it leads to
 # What UEFIBuilder asks about. Firmware in QEMU verifies nothing, so every answer is yes
-RISKS = ('broken-hash', 'unverified-hash', 'recovery', 'moved-target', 'own-file')
+RISKS = ('broken-hash', 'unverified-hash', 'recovery', 'moved-target', 'wrong-checksum', 'own-file')
 REFUSED = 3  # Its exit code for changes that nothing allows
 # The module that sets up the memory, without which no firmware gets to its shell
 NEEDED_MODULE = 'PlatformPei'

@@ -50,6 +50,27 @@ TEST_CASE("Item info says which checksum would be valid")
     CHECK(str(info.toString()) == "Header checksum: 12h, valid\nData checksum: 0012h, invalid, should be 0034h\n");
 }
 
+TEST_CASE("The checksums that an info calls invalid are found with their values")
+{
+    ItemInfo info;
+    info.checksum("Header checksum", 0x12, 0x12, 2);
+    info.checksum("Data checksum", 0x12, 0x34, 2);
+    info.result("  CRC32 checksum", false);
+    info.checksum("Checksum of a table with a name that takes a whole line", 0x12345678, 0x9ABCDEF0, 8);
+    info.result("Signature", false);
+    info.text("Name", UString("invalid checksum"));
+    info.number("Invalid checksums", 3);
+    const std::vector<InfoLine> wrong = wrongChecksums(info.toString());
+    REQUIRE(wrong.size() == 3);
+    CHECK(str(wrong[0].label) == "Data checksum");
+    CHECK(str(wrong[0].value) == "12h, invalid, should be 34h");
+    CHECK(str(wrong[1].label) == "CRC32 checksum");
+    CHECK(str(wrong[1].value) == "invalid");
+    CHECK(str(wrong[2].label) == "Checksum of a table with a name that takes a whole line");
+    CHECK(str(wrong[2].value) == "12345678h, invalid, should be 9ABCDEF0h");
+    CHECK(wrongChecksums(UString()).empty());
+}
+
 TEST_CASE("Item info shows both values of a hash only when they differ")
 {
     const std::string stored("\x01\x02", 2);

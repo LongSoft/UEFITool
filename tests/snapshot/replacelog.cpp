@@ -149,12 +149,13 @@ static void dumpError(std::ostream & out, const char* step, const ReplaceResult 
 static std::string effectKindName(const UINT8 kind)
 {
     switch (kind) {
-        case BuildEffectKinds::BreaksHash:   return "breaks-hash";
-        case BuildEffectKinds::MayBreakHash: return "may-break-hash";
-        case BuildEffectKinds::RecoveryPath: return "recovery-path";
-        case BuildEffectKinds::NewMessage:   return "new-message";
-        case BuildEffectKinds::OtherTree:    return "other-tree";
-        case BuildEffectKinds::OtherTarget:  return "other-target";
+        case BuildEffectKinds::BreaksHash:    return "breaks-hash";
+        case BuildEffectKinds::MayBreakHash:  return "may-break-hash";
+        case BuildEffectKinds::RecoveryPath:  return "recovery-path";
+        case BuildEffectKinds::NewMessage:    return "new-message";
+        case BuildEffectKinds::OtherTree:     return "other-tree";
+        case BuildEffectKinds::OtherTarget:   return "other-target";
+        case BuildEffectKinds::WrongChecksum: return "wrong-checksum";
     }
     return std::to_string((unsigned)kind);
 }
@@ -200,7 +201,7 @@ static void dumpCheckedItems(std::ostream & out, const TreeModel & model, const 
 {
     const bool isChecked = model.type(index) == Types::Volume
         || !model.records(index, RecordKinds::Integrity).empty()
-        || str(model.info(index)).find(", invalid") != std::string::npos;
+        || str(model.info(index)).find("invalid") != std::string::npos;
     if (isChecked)
         dumpItem(out, model, index);
     for (int i = 0; i < model.rowCount(index); i++)

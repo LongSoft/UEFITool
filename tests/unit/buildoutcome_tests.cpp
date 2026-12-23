@@ -83,6 +83,7 @@ TEST_CASE("Each risk has a name that a user can allow it by")
     CHECK(riskName(RiskKinds::UnverifiedHash) == UString("unverified-hash"));
     CHECK(riskName(RiskKinds::Recovery) == UString("recovery"));
     CHECK(riskName(RiskKinds::MovedTarget) == UString("moved-target"));
+    CHECK(riskName(RiskKinds::WrongChecksum) == UString("wrong-checksum"));
     CHECK(riskName(RiskKinds::OwnFile) == UString("own-file"));
 }
 
@@ -151,6 +152,27 @@ TEST_CASE("An address that leads to something else is a question")
     REQUIRE(summary(outcome) == "moved-target 1 ");
     CHECK(outcome.questions[0].items[0].index == oldModel.index(0, 0, oldModel.index(0, 0)));
     CHECK(holds(outcome.questions[0].items[0].text, "third"));
+}
+
+TEST_CASE("A checksum that is wrong now and has no message is a question")
+{
+    const UByteArray bytes = toBytes(std::string(0x40, '.'));
+    const std::vector<Message> messages;
+    TreeModel models[2];
+    const char* const infos[] = { "Checksum: 12h, valid", "Checksum: 12h, invalid, should be 34h" };
+    for (size_t i = 0; i < 2; i++) {
+        const UModelIndex image = models[i].addItem(0, Types::Image, Subtypes::UefiImage, UString("image"),
+                                                    UString(), UString(), UByteArray(), bytes, UByteArray());
+        (void)models[i].addItem(0, Types::AcpiTable, 0, UString("DSDT"), UString(), UString(infos[i]),
+                                UByteArray(), bytes, UByteArray(), image);
+    }
+    const ParsedImage before = { bytes, models[0], messages };
+    const ParsedImage after = { bytes, models[1], messages };
+    const BuildOutcome outcome = judgeBuild(before, after, ItemChanges(), noLog);
+    REQUIRE(summary(outcome) == "wrong-checksum 1 ");
+    CHECK(outcome.questions[0].items[0].index == models[0].index(0, 0, models[0].index(0, 0)));
+    CHECK(str(outcome.questions[0].items[0].text) == "Checksum of \"DSDT\": 12h, invalid, should be 34h");
+    CHECK(summary(judgeBuild(before, before, ItemChanges(), noLog)) == "");
 }
 
 TEST_CASE("A change to the copy of the volume with the reset vector is a question like one to the volume itself")

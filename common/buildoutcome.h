@@ -30,7 +30,8 @@ enum : UINT8 {
     UnverifiedHash = 2, // One that can't be verified covers a change
     Recovery = 3,       // Something firmware needs to start or to recover changes
     MovedTarget = 4,    // An address leads to something else
-    OwnFile = 5         // The parser warns about new data
+    WrongChecksum = 5,  // A checksum that the builder doesn't correct is wrong now
+    OwnFile = 6         // The parser warns about new data
 };
 }
 

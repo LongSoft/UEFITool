@@ -174,10 +174,11 @@ static void dumpEffects(std::ostream & out, const std::vector<BuildEffect> & eff
     std::set<UINT8> risks;
     for (size_t i = 0; i < effects.size(); i++) {
         switch (effects[i].kind) {
-            case BuildEffectKinds::BreaksHash:   risks.insert(RiskKinds::BrokenHash); break;
-            case BuildEffectKinds::MayBreakHash: risks.insert(RiskKinds::UnverifiedHash); break;
-            case BuildEffectKinds::RecoveryPath: risks.insert(RiskKinds::Recovery); break;
-            case BuildEffectKinds::OtherTarget:  risks.insert(RiskKinds::MovedTarget); break;
+            case BuildEffectKinds::BreaksHash:    risks.insert(RiskKinds::BrokenHash); break;
+            case BuildEffectKinds::MayBreakHash:  risks.insert(RiskKinds::UnverifiedHash); break;
+            case BuildEffectKinds::RecoveryPath:  risks.insert(RiskKinds::Recovery); break;
+            case BuildEffectKinds::OtherTarget:   risks.insert(RiskKinds::MovedTarget); break;
+            case BuildEffectKinds::WrongChecksum: risks.insert(RiskKinds::WrongChecksum); break;
         }
     }
     if (risks.empty())

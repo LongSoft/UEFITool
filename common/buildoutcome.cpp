@@ -49,6 +49,7 @@ UString riskName(const UINT8 risk)
         case RiskKinds::UnverifiedHash: return UString("unverified-hash");
         case RiskKinds::Recovery:       return UString("recovery");
         case RiskKinds::MovedTarget:    return UString("moved-target");
+        case RiskKinds::WrongChecksum:  return UString("wrong-checksum");
         case RiskKinds::OwnFile:        return UString("own-file");
     }
     return UString();
@@ -65,6 +66,9 @@ static UString riskText(const UINT8 risk)
         case RiskKinds::Recovery:
             return UString("Something changes that the machine needs to start or to recover from a bad image");
         case RiskKinds::MovedTarget: return UString("Addresses in the image lead to something else than before");
+        case RiskKinds::WrongChecksum:
+            return UString("Checksums don't fit their data any more, and aren't corrected here. What checks them "
+                           "can refuse the data");
     }
     return UString("There are warnings or errors about the new data");
 }
@@ -390,12 +394,16 @@ void BuildJudge::judgeEffects(const std::vector<BuildEffect> & effects)
 {
     for (size_t i = 0; i < effects.size(); i++) {
         const BuildEffect & effect = effects[i];
-        const OutcomeLine line = lineOf(effect.index, effect.text);
+        OutcomeLine line = lineOf(effect.index, effect.text);
+        // Its item is one of the new tree, which nobody has once the outcome is there
+        if (effect.kind == BuildEffectKinds::WrongChecksum)
+            line.index = comparison.itemBefore(effect.index);
         switch (effect.kind) {
             case BuildEffectKinds::BreaksHash:   questions[RiskKinds::BrokenHash].push_back(line); break;
             case BuildEffectKinds::MayBreakHash: questions[RiskKinds::UnverifiedHash].push_back(line); break;
             case BuildEffectKinds::RecoveryPath: questions[RiskKinds::Recovery].push_back(line); break;
             case BuildEffectKinds::OtherTarget:  questions[RiskKinds::MovedTarget].push_back(line); break;
+            case BuildEffectKinds::WrongChecksum: questions[RiskKinds::WrongChecksum].push_back(line); break;
         }
         if (effect.kind == BuildEffectKinds::BreaksHash || effect.kind == BuildEffectKinds::MayBreakHash)
             hashHolders.insert(effect.index.internalPointer());

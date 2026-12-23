@@ -85,4 +85,13 @@ private:
     UString info;
 };
 
+// A label of an info with what it says, on one line
+struct InfoLine {
+    UString label;
+    UString value;
+};
+
+// The checksums that an info calls invalid. A format without a message for them says so nowhere else
+std::vector<InfoLine> wrongChecksums(const UString & info);
+
 #endif // ITEMINFO_H
