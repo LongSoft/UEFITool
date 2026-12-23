@@ -28,6 +28,9 @@
 typedef std::vector<std::pair<UINT64, UINT64>> ByteRanges;
 // The same bytes in order, without ranges that meet or overlap
 ByteRanges joined(ByteRanges ranges);
+// Where some bytes of an item lie in the image. Those in unpacked data have no place there, and those of an item
+// across the cut of split data can lie at either of its places, or at both
+ByteRanges placesOf(const TreeModel* model, const UModelIndex & index, const UINT32 offset, const UINT32 size);
 
 // Whether an entry of a table of ranges is used. The others are blank or have no size
 bool isUsedRange(const UINT32 base, const UINT32 size);

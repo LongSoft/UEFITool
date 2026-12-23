@@ -61,6 +61,11 @@ class Unexplained(unittest.TestCase):
         self.check([('0.1', 'Section / GUID defined', ['Checksum: 9ECAD3F2h, invalid, should be 67E70D8Eh'])],
                    ['[0.1] Section checksum: 67E70D8Eh, was 9ECAD3F2h'], [])
 
+    def test_a_hash_that_comes_out_differently_is_found(self):
+        self.check([RIGHT_FILE], [], [], result=['Hashes: 2 can be calculated anew'])
+        self.check([RIGHT_FILE], [], ['other hash: [0.1] 24h'],
+                   result=['Hashes: 2 can be calculated anew', 'other hash: [0.1] 24h'])
+
     def test_the_checksum_of_a_fit_is_explained(self):
         fit = ('0.1', 'FIT', ['Checksum: 9Fh, invalid, should be 1Fh'])
         self.check([fit], ['[0.1] FIT checksum: 1Fh, was 9Fh'], [])

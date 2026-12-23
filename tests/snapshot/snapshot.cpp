@@ -52,6 +52,7 @@
 #include "../../common/resolver.h"
 #include "../../common/buildreport.h"
 #include "../../common/bytereader.h"
+#include "../../common/renewedhashes.h"
 #include "../../common/databases.h"
 #include "../../common/utility.h"
 #include "layoutlog.h"
@@ -719,6 +720,22 @@ static ImageChanges compareImages(const UByteArray & image, const UByteArray & b
     return changes;
 }
 
+// Calculates the hashes over the image as it is that a change of it would, so each has to come out as it is stored
+static void dumpRenewableHashes(std::ostream & out, const TreeModel & model, const UByteArray & image)
+{
+    const std::vector<RenewableHash> hashes = renewableHashes(&model);
+    if (hashes.empty())
+        return;
+    out << "Hashes: " << hashes.size() << " can be calculated anew\n";
+    for (size_t i = 0; i < hashes.size(); i++) {
+        const UModelIndex & holder = hashes[i].holder;
+        const UByteArray bytes = model.header(holder) + model.body(holder) + model.tail(holder);
+        const UByteArray hash = hashOver(hashes[i], image);
+        if (hash.isEmpty() || bytes.mid((int)hashes[i].offset, hash.size()) != hash)
+            out << "other hash: [" << path(holder) << "] " << hex(hashes[i].offset) << '\n';
+    }
+}
+
 // Builds the image anew from its tree, and writes everything that isn't as it was
 static void dumpBuild(std::ostream & out, const TreeModel & model, const FfsParser & parser,
                       const ParseOptions & options, const UByteArray & image)
@@ -769,6 +786,7 @@ static void dumpBuild(std::ostream & out, const TreeModel & model, const FfsPars
         << " changed, "
         << counts.kept
         << " kept\n";
+    dumpRenewableHashes(out, model, image);
     if (changes.bytes != 0)
         dumpSecondParse(out, parser, options, built);
 }

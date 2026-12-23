@@ -322,8 +322,8 @@ class Comparison:
 
 
 def unexplained_result(status, result, snapshot):
-    """The lines about the image as a whole that can't be right: its size, bytes that changed in no field, and
-    what the parser says about the result"""
+    """The lines about the image as a whole that can't be right: its size, bytes that changed in no field, hashes
+    that come out differently, and what the parser says about the result"""
     found = [l for l in result if l.startswith('build=') and not l.startswith('build=0 ')]
     if CHANGED_IMAGE.match(status):
         again = [l for l in result if l.startswith('Parsed again: ')]
@@ -334,6 +334,7 @@ def unexplained_result(status, result, snapshot):
             found += again
     elif status != UNCHANGED_IMAGE:
         found.append(status[2:])
+    found += [l for l in result if l.startswith('other hash: ')]
     for m in filter(None, map(NEW_MESSAGE.match, result)):
         block_map = BLOCK_MAP.match(m.group(1))
         if not block_map or '\n' + block_map.group(0) not in snapshot:

@@ -756,26 +756,6 @@ void FfsBuilder::findProtectedBytes(const size_t first, const size_t last, const
     findProtectedBytes(middle + 1, last, start, end, found);
 }
 
-// Where some bytes of an item lie in the image. Those in unpacked data have no place there, and those of an item
-// across the cut of split data can lie at either of its places, or at both
-ByteRanges FfsBuilder::placesOf(const UModelIndex & index, const UINT32 offset, const UINT32 size) const
-{
-    ByteRanges fieldPlaces;
-    if (!model->inImage(index))
-        return fieldPlaces;
-    const std::vector<std::pair<UINT32, UINT32>> places = model->imageRanges(index);
-    UINT64 placeOffset = 0; // Of the place in the item
-    for (size_t i = 0; i < places.size(); i++) {
-        const UINT64 first = std::max((UINT64)offset, placeOffset);
-        const UINT64 last = std::min((UINT64)offset + size, placeOffset + places[i].second);
-        const UINT64 base = places[i].first;
-        if (first < last)
-            fieldPlaces.push_back(std::make_pair(base + first - placeOffset, base + last - placeOffset));
-        placeOffset += places[i].second;
-    }
-    return fieldPlaces;
-}
-
 // The items whose hashes and signatures cover some bytes at the places, each once, in the order of the tree
 std::vector<UModelIndex> FfsBuilder::protectorsOf(const ByteRanges & places) const
 {
@@ -1435,7 +1415,7 @@ bool FfsBuilder::buildFields(const UModelIndex & index, BuiltBytes & item, Build
                                      (unsigned long long)field.value));
             continue;
         }
-        const ByteRanges places = placesOf(index, field.offset, field.width);
+        const ByteRanges places = placesOf(model, index, field.offset, field.width);
         const std::vector<UModelIndex> protectors = protectorsOf(places);
         if (!protectors.empty()) {
             // Wrong for the bytes as they were, so it has another value only because of a change
@@ -1485,7 +1465,7 @@ FfsBuilder::BuiltBytes FfsBuilder::buildFitEntry(const UModelIndex & index, cons
                 usprintf("%s: %0*llXh, was %0*llXh", field.name, field.digits, (unsigned long long)field.value,
                          field.digits, (unsigned long long)stored),
                 std::vector<UModelIndex>(1, change.cause));
-    logEntries.back().written = placesOf(index, field.offset, field.width);
+    logEntries.back().written = placesOf(model, index, field.offset, field.width);
     return item;
 }
 
@@ -1506,7 +1486,7 @@ FfsBuilder::BuiltBytes FfsBuilder::buildReplacement(const UModelIndex & index, c
     if (type == Types::File || type == Types::Section)
         linkNewCode(index, model->parent(index), model->base(index), type == Types::File, item.bytes);
     addLogEntry(index, BuildResults::Replaced, text);
-    logEntries.back().written = placesOf(index, offset, (UINT32)replacement.bytes.size());
+    logEntries.back().written = placesOf(model, index, offset, (UINT32)replacement.bytes.size());
     BuildLogEntry blocked = { };
     (void)buildFields(index, item, blocked); // Nothing is kept for a hash here
     return item;
@@ -1546,7 +1526,7 @@ FfsBuilder::BuiltBytes FfsBuilder::buildPacked(const UModelIndex & index, const 
         item.unpackedSize = (UINT32)data.bytes.size();
     item.unpackerMemory = packed.memory;
     addLogEntry(index, BuildResults::Packed, UString("Packed again"), std::vector<UModelIndex>(1, data.changed));
-    logEntries.back().written = placesOf(index, model->headerSize(index), model->bodySize(index));
+    logEntries.back().written = placesOf(model, index, model->headerSize(index), model->bodySize(index));
     logEntries.back().packedSize = (UINT32)item.bytes.size();
     return item;
 }

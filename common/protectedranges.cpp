@@ -418,6 +418,24 @@ ByteRanges joined(ByteRanges ranges)
     return result;
 }
 
+ByteRanges placesOf(const TreeModel* model, const UModelIndex & index, const UINT32 offset, const UINT32 size)
+{
+    ByteRanges fieldPlaces;
+    if (!model->inImage(index))
+        return fieldPlaces;
+    const std::vector<std::pair<UINT32, UINT32>> places = model->imageRanges(index);
+    UINT64 placeOffset = 0; // Of the place in the item
+    for (size_t i = 0; i < places.size(); i++) {
+        const UINT64 first = std::max((UINT64)offset, placeOffset);
+        const UINT64 last = std::min((UINT64)offset + size, placeOffset + places[i].second);
+        const UINT64 base = places[i].first;
+        if (first < last)
+            fieldPlaces.push_back(std::make_pair(base + first - placeOffset, base + last - placeOffset));
+        placeOffset += places[i].second;
+    }
+    return fieldPlaces;
+}
+
 // What the others leave of the ranges, both of them joined
 static ByteRanges without(const ByteRanges & ranges, const ByteRanges & others)
 {

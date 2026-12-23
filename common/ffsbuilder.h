@@ -274,7 +274,6 @@ private:
     UINT64 findLastEnds(const size_t first, const size_t last);
     void findProtectedBytes(const size_t first, const size_t last, const UINT64 start, const UINT64 end,
                             std::vector<const ProtectedBytes*> & found) const;
-    ByteRanges placesOf(const UModelIndex & index, const UINT32 offset, const UINT32 size) const;
     std::vector<UModelIndex> protectorsOf(const ByteRanges & places) const;
     BuiltBytes asIs(const UModelIndex & index) const;
     BuiltBytes buildItem(const UModelIndex & index);
