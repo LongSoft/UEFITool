@@ -18,6 +18,7 @@ WITHOUT WARRANTIES OR REPRESENTATIONS OF ANY KIND, EITHER EXPRESS OR IMPLIED.
 #include "bytereader.h"
 #include "formats/hp/hp_version_block.h"
 #include "formats/phoenix/phoenix_hash_file.h"
+#include "formats/phoenix/phoenix_volume.h"
 #include "formats/uefi/uefi_file.h"
 #include "formats/uefi/uefi_section.h"
 #include "formats/uefi/uefi_volume.h"
@@ -289,6 +290,46 @@ static bool fileTail(const UByteArray & item, const FieldFacts & facts, DerivedF
 std::vector<FieldCalculator> fileFields()
 {
     const FieldCalculator fields[] = { fileSize, fileDataChecksum, fileHeaderChecksum, fileTail };
+    return std::vector<FieldCalculator>(fields, fields + sizeof(fields) / sizeof(fields[0]));
+}
+
+static bool phoenixFileSize(const UByteArray & item, const FieldFacts & facts, DerivedField & field)
+{
+    U_UNUSED_PARAMETER(facts);
+    PHOENIX_FILE_HEADER header;
+    return ByteReader(item).read(0, header)
+        && setSize(item, field, "File size", offsetof(PHOENIX_FILE_HEADER, Size), sizeof(header.Size),
+                   (UINT32)item.size());
+}
+
+// The data adds up to 0 with its checksum. A pad file has none
+static bool phoenixFileDataChecksum(const UByteArray & item, const FieldFacts & facts, DerivedField & field)
+{
+    U_UNUSED_PARAMETER(facts);
+    PHOENIX_FILE_HEADER header;
+    if (!ByteReader(item).read(0, header) || header.Type == EFI_FV_FILETYPE_PAD)
+        return false;
+    const UINT8 sum = sumOfBytes(item, sizeof(header), (UINT32)item.size() - (UINT32)sizeof(header));
+    return setChecksum(item, field, "File data checksum", offsetof(PHOENIX_FILE_HEADER, DataChecksum),
+                       sizeof(UINT8), (UINT8)-sum);
+}
+
+// So does the header, with the state and the checksum of the data taken as 0
+static bool phoenixFileHeaderChecksum(const UByteArray & item, const FieldFacts & facts, DerivedField & field)
+{
+    U_UNUSED_PARAMETER(facts);
+    PHOENIX_FILE_HEADER header;
+    if (!ByteReader(item).read(0, header))
+        return false;
+    const UINT8 leftOut = (UINT8)(header.HeaderChecksum + header.DataChecksum + header.State);
+    const UINT8 checksum = (UINT8)(leftOut - sumOfBytes(item, 0, sizeof(header)));
+    return setChecksum(item, field, "File header checksum", offsetof(PHOENIX_FILE_HEADER, HeaderChecksum),
+                       sizeof(UINT8), checksum);
+}
+
+std::vector<FieldCalculator> phoenixFileFields()
+{
+    const FieldCalculator fields[] = { phoenixFileSize, phoenixFileDataChecksum, phoenixFileHeaderChecksum };
     return std::vector<FieldCalculator>(fields, fields + sizeof(fields) / sizeof(fields[0]));
 }
 

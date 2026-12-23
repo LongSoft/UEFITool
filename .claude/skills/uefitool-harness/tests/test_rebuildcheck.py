@@ -180,8 +180,15 @@ class Unexplained(unittest.TestCase):
                     '[0.1] Volume CRC32: 00000001h, was 00000002h, as [0.1.0] changed',
                     '[0.1] Volume header checksum: CA97h, was 4CB1h, as [0.1.0] changed'], [])
 
-    def test_a_file_with_a_header_of_another_format_is_left_out(self):
-        self.check([('0.1', 'File / Raw', ['File name: _P00'] + WRONG_FILE[2])], [], [])
+    def test_a_file_of_older_phoenix_firmware_has_its_fields_at_other_places(self):
+        volume = ('0', 'Volume / Phoenix', [])
+        self.check([volume, WRONG_FILE], [], [
+            '[0.1] File header checksum: 3Ch is invalid, and the log has no line for it'])
+        self.check([volume, WRONG_FILE], [FIXED], [])
+        kept = '[0.1] File header checksum: kept 3Ch, calculated 5Ah, covered by [0.2]'
+        for offset, expected in ((2, []), (0x10, [kept])):
+            holder = ('0.2', 'File / Raw', [], {'records': [integrity(offset, 1)]})
+            self.check([volume, WRONG_FILE, holder], [kept], expected)
 
     def test_a_crc32_in_the_data_it_covers_has_no_right_value(self):
         self.check([('0.1', 'Section / no CRC32', ['Checksum: 00000001h, invalid, should be 00000002h'])], [], [])

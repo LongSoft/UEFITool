@@ -60,6 +60,7 @@ typedef bool (*FieldCalculator)(const UByteArray & item, const FieldFacts & fact
 // The fields of an item in the order to write them in, as a later one can cover the ones in front of it
 std::vector<FieldCalculator> sectionFields();
 std::vector<FieldCalculator> fileFields();
+std::vector<FieldCalculator> phoenixFileFields(); // Of older Phoenix firmware, whose files have another header
 std::vector<FieldCalculator> volumeFields();
 
 // The value the item has in the place of the field, and the calculated one put there. Fields are little-endian

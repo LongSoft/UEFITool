@@ -18,8 +18,10 @@ WITHOUT WARRANTIES OR REPRESENTATIONS OF ANY KIND, EITHER EXPRESS OR IMPLIED.
 #include "builderfields.h"
 #include "bytereader.h"
 #include "ffsparser.h"
+#include "formats/phoenix/phoenix_volume.h"
 #include "formats/uefi/uefi_file.h"
 #include "formats/uefi/uefi_section.h"
+#include "formats/uefi/uefi_volume.h"
 #include "types.h"
 #include "utility.h"
 
@@ -173,15 +175,27 @@ static bool isWholeFile(const UByteArray & data, const VOLUME_RECORD & volumeRec
     return sum == (UINT8)(fileHeader.IntegrityCheck.Checksum.File + fileHeader.State);
 }
 
+// The same for a file of older Phoenix firmware
+static bool isWholePhoenixFile(const UByteArray & data)
+{
+    PHOENIX_FILE_HEADER fileHeader;
+    if (!ByteReader(data).read(0, fileHeader) || uint24ToUint32(fileHeader.Size) != (UINT32)data.size())
+        return false;
+    const UINT8 sum = calculateSum8(reinterpret_cast<const UINT8*>(data.constData()), sizeof(fileHeader));
+    return sum == (UINT8)(fileHeader.DataChecksum + fileHeader.State);
+}
+
 // Whether data is nothing but sections, one after the other
-static bool isSections(const UByteArray & data, const UINT8 ffsVersion)
+static bool isSections(const UByteArray & data, const UINT8 ffsVersion, const bool isAligned)
 {
     UINT64 offset = 0;
     while (offset < (UINT64)data.size()) {
         const UINT32 size = getSectionSize(data, (UINT32)offset, ffsVersion);
         if (size < sizeof(EFI_COMMON_SECTION_HEADER) || offset + size > (UINT64)data.size())
             return false;
-        offset = ALIGN4(offset + size);
+        offset += size;
+        if (isAligned)
+            offset = ALIGN4(offset);
     }
     return !data.isEmpty();
 }
@@ -201,14 +215,18 @@ static UString dataFaultOf(const TreeModel & model, const ImageChange & change)
     const bool isPart = model.type(index) == Types::File || model.type(index) == Types::Section;
     const bool hasData = isInsertion(change.kind)
         || (isPart && (change.kind == ChangeKinds::Replace || change.kind == ChangeKinds::ReplaceBody));
-    if (!hasData || !model.record(volume, volumeRecord))
+    const bool isPhoenix = isOldPhoenixVolume(model, volume);
+    if (!hasData || (!isPhoenix && !model.record(volume, volumeRecord)))
         return UString();
+    // The sections of older Phoenix firmware are those of FFS v2, but follow each other without alignment
+    if (isPhoenix)
+        volumeRecord.ffsVersion = FFS_VERSION_2;
 
     if (change.kind == ChangeKinds::ReplaceBody) {
         const bool holdsSections = model.type(index) == Types::File
             && model.rowCount(index) > 0
             && model.type(model.index(0, 0, index)) == Types::Section;
-        if (!holdsSections || isSections(change.bytes, volumeRecord.ffsVersion))
+        if (!holdsSections || isSections(change.bytes, volumeRecord.ffsVersion, !isPhoenix))
             return UString();
         return nameOf(model, index)
             + UString(
@@ -221,12 +239,13 @@ static UString dataFaultOf(const TreeModel & model, const ImageChange & change)
     if (hasOldHeader)
         return UString();
     if (model.type(holder) == Types::Volume) {
-        if (isWholeFile(change.bytes, volumeRecord))
+        if ((isPhoenix && isWholePhoenixFile(change.bytes))
+            || (!isPhoenix && isWholeFile(change.bytes, volumeRecord)))
             return UString();
         return UString("The new data isn't a whole file with a valid header. To give a file other code or data, "
                        "replace the body of the section that holds them");
     }
-    const bool isSection = isSections(change.bytes, volumeRecord.ffsVersion)
+    const bool isSection = isSections(change.bytes, volumeRecord.ffsVersion, !isPhoenix)
         && getSectionSize(change.bytes, 0, volumeRecord.ffsVersion) == (UINT32)change.bytes.size();
     if (isSection)
         return UString();

@@ -18,6 +18,7 @@
 #include "builderfields.h"
 #include "bytereader.h"
 #include "compression/packing.h"
+#include "formats/phoenix/phoenix_volume.h"
 #include "formats/uefi/uefi_file.h"
 #include "formats/uefi/uefi_section.h"
 #include "formats/uefi/uefi_volume.h"
@@ -957,7 +958,8 @@ bool FfsBuilder::buildItemsIn(const UModelIndex & index, BuiltBytes & data)
     hasOtherSizes = hasOtherSizes || hasOtherItems;
     if (hasOtherSizes && failure.error != ReplaceErrors::None)
         return false;
-    if (hasOtherSizes && model->type(index) == Types::Volume)
+    // The rules for places are those of FFS files, and nothing is known to move in volumes with anything else
+    if (hasOtherSizes && holdsFiles(index))
         return placeFiles(index, parts, data);
     if (hasOtherSizes)
         return joinItems(index, parts, data);
@@ -1198,6 +1200,8 @@ std::vector<FieldCalculator> FfsBuilder::fieldsOf(const UModelIndex & index, Fie
         facts.usedSpace = startOfFreeSpace(index);
         return volumeFields();
     }
+    if (isPhoenixFile(model, index))
+        return phoenixFileFields();
     if (type == Types::File && volumeRecord.ffsVersion != 0) {
         if (hasOtherHeader)
             readFileSizes(replacement->bytes, facts);
@@ -1262,7 +1266,8 @@ bool FfsBuilder::buildFields(const UModelIndex & index, BuiltBytes & item, Build
     }
     // Its vendor's way of stating its size tells nothing about how it states another one
     const bool hasOtherSize = (UINT32)item.bytes.size() != model->fullSize(index);
-    if (hasOtherSize && model->type(index) == Types::File && statesTooLittle(model->full(index))) {
+    const bool isFfsFile = model->type(index) == Types::File && !isPhoenixFile(model, index);
+    if (hasOtherSize && isFfsFile && statesTooLittle(model->full(index))) {
         setFailure(ReplaceErrors::OtherSize, index,
                    usprintf("Has %Xh bytes now, but states less than its size, in a way that can't follow it",
                             (UINT32)item.bytes.size()));

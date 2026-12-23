@@ -18,6 +18,7 @@ WITHOUT WARRANTIES OR REPRESENTATIONS OF ANY KIND, EITHER EXPRESS OR IMPLIED.
 
 #include "bytereader.h"
 #include "formats/hp/hp_version_block.h"
+#include "formats/phoenix/phoenix_volume.h"
 #include "formats/uefi/uefi_file.h"
 #include "formats/uefi/uefi_pe.h"
 #include "formats/uefi/uefi_section.h"
@@ -375,6 +376,15 @@ bool TreeComparison::holdsBytes(const UModelIndex & newItem, const UByteArray & 
     return found == expected;
 }
 
+// Whether a file of older Phoenix firmware has the type and the GUID of the one that replaces it
+static bool isPhoenixFileOf(const UByteArray & header, const UByteArray & bytes)
+{
+    // The GUID follows the type and ends the header
+    const int offset = (int)offsetof(PHOENIX_FILE_HEADER, Type);
+    const int size = (int)sizeof(PHOENIX_FILE_HEADER) - offset;
+    return header.mid(offset, size) == bytes.mid(offset, size);
+}
+
 // Whether an item is what a change makes it
 bool TreeComparison::isOfKind(const ExpectedItem & item, const UModelIndex & newItem) const
 {
@@ -382,6 +392,9 @@ bool TreeComparison::isOfKind(const ExpectedItem & item, const UModelIndex & new
     const UINT8 subtype = newModel.subtype(newItem);
     if (item.replacement && item.replacement->isBody)
         return type == oldModel.type(item.index) && subtype == oldModel.subtype(item.index);
+    if (item.replacement && isPhoenixFile(&oldModel, item.index))
+        return isPhoenixFile(&newModel, newItem)
+            && isPhoenixFileOf(newModel.header(newItem), item.replacement->bytes);
     UINT8 wantedType = Types::File;
     if (item.replacement)
         wantedType = oldModel.type(item.index);

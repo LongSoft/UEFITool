@@ -40,6 +40,9 @@ PLACES = {
     'Compressed size': (0x14 - 0x100, 4),
 }
 FROM_HEADER_END = ('Compressed size',)
+# The header of a file of older Phoenix firmware has its fields in another order
+PHOENIX_VOLUME = ('Volume', 'Phoenix')
+PHOENIX_PLACES = {'File header checksum': (2, 1), 'File data checksum': (3, 1)}
 LARGE_SECTION = 0xFFFFFF  # bytes, and from that size on the header has 4 more in front of the checksum
 # The log names at most as many hashes over a field
 MAX_NAMED_HASHES = 16
@@ -154,6 +157,8 @@ def field_offset(item, field):
     if field not in PLACES:
         return None
     offset, width = PLACES[field]
+    if item['type'] == 'File' and item['holder'] == PHOENIX_VOLUME:
+        offset, width = PHOENIX_PLACES.get(field, (offset, width))
     if field in FROM_HEADER_END:
         offset += item['header'] or 0
     elif offset < 0:
@@ -180,10 +185,6 @@ def stored_fields(items):
     without a calculated value for the valid ones, and those of them that are invalid"""
     values, invalid = {}, {}
     for item in items:
-        # A file that has a name in place of a GUID is one of an older Phoenix volume, with a header of another
-        # format, which the builder takes as it is
-        if item['type'] == 'File' and any(line.startswith('File name: ') for line in item['info']):
-            continue
         for line in item['info']:
             m = VALUE.match(line)
             field = m and next((f for (kind, f), label in LABELS.items()

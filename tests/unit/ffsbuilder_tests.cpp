@@ -661,16 +661,28 @@ TEST_CASE("The version and revision of the volume decide on the fields of what i
     CHECK(result[FIRST_FILE + 17] == '\x5A');
 }
 
-TEST_CASE("The file of a Phoenix volume, whose header is another one, is built from its own bytes")
+TEST_CASE("The file of a Phoenix volume, whose header is another one, has its own checksums corrected")
 {
-    TreeModel model;
-    const std::string file(40, 'p');
-    const UModelIndex volume = model.addItem(0, Types::Volume, Subtypes::PhoenixVolume, UString("volume"),
-                                             UString(), UString(), UByteArray(), toBytes(file), UByteArray());
-    (void)addBytes(model, Types::File, 0, file, "", volume);
-    std::vector<BuildLogEntry> log;
-    CHECK(built(model, &log) == file);
-    CHECK(log.empty());
+    // The header adds up to 0 without the first and the fourth byte, and the 16 bytes of data with the fourth
+    std::string file("\xF8\x00\x00\x00\x28\x00\x00\x02", 8);
+    file += std::string(16, '\x21') + std::string(16, 'p');
+    file[2] = '\xC6';
+    for (int isWrong = 0; isWrong < 2; isWrong++) {
+        CAPTURE(isWrong);
+        std::string stored = file;
+        if (isWrong) {
+            stored[2] = '\x11';
+            stored[3] = '\x22';
+        }
+        TreeModel model;
+        const UModelIndex volume =
+            model.addItem(0, Types::Volume, Subtypes::PhoenixVolume, UString("volume"), UString(), UString(),
+                          UByteArray(), toBytes(stored), UByteArray());
+        (void)addBytes(model, Types::File, 0, stored, "", volume);
+        std::vector<BuildLogEntry> log;
+        CHECK(built(model, &log) == file);
+        CHECK(log.size() == 2 * (size_t)isWrong);
+    }
 }
 
 TEST_CASE("A wrong field that a hash covers is kept when an image is built, unless the hash is wrong too")

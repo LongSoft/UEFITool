@@ -30,6 +30,7 @@ WITHOUT WARRANTIES OR REPRESENTATIONS OF ANY KIND, EITHER EXPRESS OR IMPLIED.
 #include "formats/intel/intel_ppam.h"
 #include "formats/microsoft/microsoft_slic.h"
 #include "formats/misc/fasr_manifest.h"
+#include "formats/phoenix/phoenix_volume.h"
 #include "formats/uefi/uefi_capsule.h"
 #include "formats/uefi/uefi_file.h"
 #include "formats/uefi/uefi_section.h"
@@ -266,6 +267,8 @@ static void explainOtherSize(const TreeModel & model, const ReplaceResult & resu
     refusal.tried.text = nameOf(model, result.index) + UString(" can't have another size");
     refusal.inTheWay = lineOf(around, nameOf(model, around) + UString(" can't move what follows it"));
     refusal.waysOut = usprintf("Use data of the same size, which is %Xh bytes", model.fullSize(result.index));
+    if (isPhoenixFile(&model, result.index))
+        refusal.waysOut = usprintf("Use data that leaves it its size of %Xh bytes", model.fullSize(result.index));
 }
 
 BuildRefusal refusalOf(const TreeModel & model, const ItemChanges & changes, const ReplaceResult & result,

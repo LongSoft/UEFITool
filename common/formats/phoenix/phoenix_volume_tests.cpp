@@ -404,6 +404,105 @@ TEST_CASE("A list finds a file of older Phoenix firmware by its GUID, and change
     CHECK((after.model.body(again[0].index) == toBytes(content)));
 }
 
+static UINT8 sumOf(const UByteArray & data)
+{
+    return calculateSum8(reinterpret_cast<const UINT8*>(data.constData()), (UINT32)data.size());
+}
+
+// How many files have a wrong checksum: the header without its state and the one of the data adds up to 0, and so
+// does the data with its own
+static size_t countWrongFiles(const TreeModel & model)
+{
+    size_t count = 0;
+    const UModelIndex volume = firstItem(model, Types::Volume);
+    for (int i = 0; i < model.rowCount(volume); i++) {
+        const UModelIndex file = model.index(i, 0, volume);
+        const UByteArray header = model.header(file);
+        if (model.type(file) != Types::File || model.subtype(file) == EFI_FV_FILETYPE_PAD)
+            continue;
+        const UINT8 dataChecksum = (UINT8)header.at(3);
+        const UINT8 headerSum = (UINT8)(sumOf(header) - (UINT8)header.at(0) - dataChecksum);
+        const UINT8 dataSum = (UINT8)(sumOf(model.body(file)) + dataChecksum);
+        if (headerSum != 0 || dataSum != 0)
+            count++;
+    }
+    return count;
+}
+
+TEST_CASE("A change in a file of older Phoenix firmware corrects the checksums of the file")
+{
+    const Parsed before(phoenixFlash(phoenixRanges));
+    REQUIRE(countWrongFiles(before.model) == 0);
+    const struct {
+        std::string list;
+        std::string data;
+    } cases[] = {
+        { "replace 21212121-2121-2121-2121-212121212121 15 body a", std::string("N\0e\0w\0!\0\0\0", 10) },
+        { "replace 22222222-2222-2222-2222-222222222222 19 body a", std::string(0x40, 'n') },
+        { "replace 23232323-2323-2323-2323-232323232323 19 body a", std::string(0x400, 'n') },
+        { "replace 21212121-2121-2121-2121-212121212121 a",
+          phoenixFile(
+              std::string(16, '\x2A'), EFI_FV_FILETYPE_PEIM,
+              ffsSection(EFI_SECTION_USER_INTERFACE, std::string("O\0t\0h\0r\0\0\0", 10))
+                  + ffsSection(0xD1, "cd")
+                  + ffsSection(0xC4, phoenixName("0000000021") + std::string("\x10\x03\xFF\xFF\x03\0", 6))) },
+    };
+    for (size_t i = 0; i < sizeof(cases) / sizeof(cases[0]); i++) {
+        CAPTURE(cases[i].list);
+        const ResolvedList list = resolvedList(before, cases[i].list, cases[i].data);
+        REQUIRE(list.changes.size() == 1);
+        const BuildOutcome outcome = tryChanges(before.image(), list.changes);
+        CHECK(outcome.refusals.empty());
+        REQUIRE(outcome.image.size() == before.bytes.size());
+        CHECK((outcome.image != before.bytes));
+        CHECK(countWrongFiles(Parsed(textOf(outcome.image)).model) == 0);
+    }
+}
+
+TEST_CASE("A file of older Phoenix firmware keeps its size, with a word on what to do")
+{
+    const Parsed before(phoenixFlash(phoenixRanges));
+    const char* const line = "replace 21212121-2121-2121-2121-212121212121 15 body a";
+    const std::string data[] = { std::string("N\0\0\0", 4), std::string(0x20, '\0') };
+    for (size_t i = 0; i < sizeof(data) / sizeof(data[0]); i++) {
+        CAPTURE(data[i].size());
+        const ResolvedList list = resolvedList(before, line, data[i]);
+        REQUIRE(list.changes.size() == 1);
+        const BuildOutcome outcome = tryChanges(before.image(), list.changes);
+        REQUIRE(outcome.refusals.size() == 1);
+        const BuildRefusal & refusal = outcome.refusals[0];
+        CHECK(refusal.error == ReplaceErrors::OtherSize);
+        CHECK(str(refusal.tried.text) == "Peim can't have another size");
+        CHECK(str(refusal.inTheWay.text) == "FED91FBA-D37B-4EEA-8729-2EF29FB37A78 can't move what follows it");
+        CHECK(str(refusal.waysOut) == "Use data that leaves it its size of 46h bytes");
+    }
+}
+
+TEST_CASE("New files and sections of older Phoenix firmware have to be whole")
+{
+    const Parsed before(phoenixFlash(phoenixRanges));
+    const std::string file = "replace 21212121-2121-2121-2121-212121212121 ";
+    const struct {
+        std::string list;
+        std::string data;
+        const char* problem;
+    } cases[] = {
+        { file + "a", ffsFile('A', EFI_FV_FILETYPE_PEIM, "abcd"), "The new data isn't a whole file" },
+        { file + "a", std::string(0x46, 'n'), "The new data isn't a whole file" },
+        { file + "a", "n", "The new data isn't a whole file" },
+        { file + "15 a", std::string(14, 'n'), "The new data isn't a whole section" },
+        { file + "file body a", std::string(0x2E, 'n'), "Peim holds sections, and the new data isn't any" },
+    };
+    for (size_t i = 0; i < sizeof(cases) / sizeof(cases[0]); i++) {
+        CAPTURE(cases[i].list);
+        const ResolvedList list = resolvedList(before, cases[i].list, cases[i].data);
+        REQUIRE(list.problems.size() == 1);
+        CHECK(str(list.problems[0].text).find(cases[i].problem) == 0);
+    }
+    const UModelIndex peim = before.model.index(1, 0, firstItem(before.model, Types::Volume));
+    CHECK(resolvedList(before, file + "file body a", textOf(before.model.body(peim))).problems.empty());
+}
+
 TEST_CASE("Files of older Phoenix firmware can't be inserted or removed, with a word on why")
 {
     const Parsed image(phoenixFlash(phoenixRanges));
