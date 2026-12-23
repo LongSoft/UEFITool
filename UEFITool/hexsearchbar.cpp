@@ -133,7 +133,7 @@ HexSearchBar::HexSearchBar(QHexView* view, QGridLayout* rows, const int row)
       hexView(view),
       pattern(new QLineEdit(rows->parentWidget())),
       kind(new QComboBox(rows->parentWidget())),
-      matchCase(new QToolButton(rows->parentWidget())),
+      matchCase(new HexBarButton(rows->parentWidget())),
       problem(new QLabel(rows->parentWidget())),
       foundOffset(-1)
 {
@@ -143,14 +143,15 @@ HexSearchBar::HexSearchBar(QHexView* view, QGridLayout* rows, const int row)
     problem->setObjectName("hexPatternProblem");
     pattern->setClearButtonEnabled(true);
     pattern->setMinimumWidth(minimumCharacters * pattern->fontMetrics().averageCharWidth());
+    matchCase->setObjectName("hexMatchCase");
     matchCase->setText("Aa");
     matchCase->setCheckable(true);
     matchCase->setToolTip(tr("Match case"));
-    QToolButton* previous = new QToolButton(rows->parentWidget());
+    QToolButton* previous = new HexBarButton(rows->parentWidget());
     previous->setObjectName("hexPrevious");
     previous->setArrowType(Qt::UpArrow);
     previous->setToolTip(tr("Previous match (Shift+Enter)"));
-    QToolButton* next = new QToolButton(rows->parentWidget());
+    QToolButton* next = new HexBarButton(rows->parentWidget());
     next->setObjectName("hexNext");
     next->setArrowType(Qt::DownArrow);
     next->setToolTip(tr("Next match (Enter)"));
@@ -159,16 +160,11 @@ HexSearchBar::HexSearchBar(QHexView* view, QGridLayout* rows, const int row)
     buttons->setSpacing(rows->horizontalSpacing());
     buttons->addWidget(previous);
     buttons->addWidget(next);
-    // The button keeps its place when another row needs more room there
-    QHBoxLayout* rest = new QHBoxLayout();
-    rest->setSpacing(rows->horizontalSpacing());
-    rest->addWidget(matchCase);
-    rest->addWidget(problem);
-    rest->addStretch(1);
+    buttons->addWidget(matchCase);
     rows->addWidget(kind, row, HexBarKind);
     rows->addWidget(pattern, row, HexBarField);
     rows->addLayout(buttons, row, HexBarButtons);
-    rows->addLayout(rest, row, HexBarRest);
+    rows->addWidget(problem, row, HexBarProblem);
 
     connect(previous, SIGNAL(clicked()), this, SLOT(findPrevious()));
     connect(next, SIGNAL(clicked()), this, SLOT(findNext()));

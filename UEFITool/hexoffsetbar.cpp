@@ -19,7 +19,6 @@
 #include <QLabel>
 #include <QLineEdit>
 #include <QStyleOption>
-#include <QToolButton>
 
 #include "../common/basetypes.h"
 #include "hexbars.h"
@@ -66,7 +65,7 @@ HexOffsetBar::HexOffsetBar(QHexView* view, QGridLayout* rows, const int row, con
     offset->setMinimumWidth((shownDigits + 2) * offset->fontMetrics().averageCharWidth());
     label->setBuddy(offset);
 
-    QToolButton* go = new QToolButton(rows->parentWidget());
+    HexBarButton* go = new HexBarButton(rows->parentWidget());
     go->setObjectName("hexGo");
     go->setText(tr("Go"));
     go->setToolTip(tr("Go to the offset (Enter)"));
@@ -74,7 +73,7 @@ HexOffsetBar::HexOffsetBar(QHexView* view, QGridLayout* rows, const int row, con
     rows->addWidget(label, row, HexBarKind);
     rows->addWidget(offset, row, HexBarField);
     rows->addWidget(go, row, HexBarButtons);
-    rows->addWidget(problem, row, HexBarRest);
+    rows->addWidget(problem, row, HexBarProblem);
 
     connect(go, SIGNAL(clicked()), this, SLOT(goToOffset()));
     connect(offset, SIGNAL(textChanged(QString)), this, SLOT(clearProblem()));

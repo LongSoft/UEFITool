@@ -14,9 +14,22 @@
 #include "hexbars.h"
 
 #include <QGridLayout>
+#include <QStyleOptionToolButton>
 
 #include "hexoffsetbar.h"
 #include "hexsearchbar.h"
+
+// The style is asked for a button with an arrow, as it gives one with a text other margins
+QSize HexBarButton::sizeHint() const
+{
+    QStyleOptionToolButton option;
+    initStyleOption(&option);
+    option.text.clear();
+    option.features = QStyleOptionToolButton::Arrow;
+    option.toolButtonStyle = Qt::ToolButtonIconOnly;
+    const QSize contents = iconSize().expandedTo(fontMetrics().size(Qt::TextSingleLine, "Aa"));
+    return style()->sizeFromContents(QStyle::CT_ToolButton, &option, contents, this);
+}
 
 HexBars::HexBars(QHexView* view, QWidget* parent) : QWidget(parent)
 {

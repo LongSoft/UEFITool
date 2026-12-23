@@ -531,12 +531,20 @@ private:
                                        shownText(inHexArea<QLabel>("hexOffsetProblem")) };
         say(QString("hex: " + pattern->placeholderText() + " | " + place + " | " + problems.join(" ")).trimmed());
         say(QString("hex fields: ") + (isBelow(pattern, pattern, offset) ? "aligned" : "not aligned"));
-        const QWidget* previous = inHexArea<QWidget>("hexPrevious");
-        const QWidget* following = inHexArea<QWidget>("hexNext");
-        const QWidget* go = inHexArea<QWidget>("hexGo");
-        const bool isGoBelow = previous && following && go && isBelow(previous, following, go);
-        say(QString("hex buttons: ") + (isGoBelow ? "aligned" : "not aligned"));
+        say(QString("hex buttons: ") + (areButtonsAligned() ? "aligned" : "not aligned"));
         return QString();
+    }
+
+    // The buttons of the search have one size, and the one of the offset is as high and lies below all of them
+    bool areButtonsAligned() const
+    {
+        const QWidget* first = inHexArea<QWidget>("hexPrevious");
+        const QWidget* middle = inHexArea<QWidget>("hexNext");
+        const QWidget* last = inHexArea<QWidget>("hexMatchCase");
+        const QWidget* go = inHexArea<QWidget>("hexGo");
+        if (!first || !middle || !last || !go || !isBelow(first, last, go))
+            return false;
+        return middle->size() == first->size() && last->size() == first->size() && go->height() == first->height();
     }
 
     // Whether a widget is under two others and as wide as both of them

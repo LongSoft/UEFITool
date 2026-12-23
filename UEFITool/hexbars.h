@@ -14,12 +14,22 @@
 #ifndef HEXBARS_H
 #define HEXBARS_H
 
+#include <QToolButton>
 #include <QWidget>
 
 class QHexView;
 
 // The columns of the grid that the bars above a hex view share, so that their fields and buttons line up
-enum HexBarColumns { HexBarKind, HexBarField, HexBarButtons, HexBarRest };
+enum HexBarColumns { HexBarKind, HexBarField, HexBarButtons, HexBarProblem };
+
+// A button above a hex view. All of them want the same size, which has room for an arrow and for a short text
+class HexBarButton : public QToolButton {
+    Q_OBJECT
+
+public:
+    explicit HexBarButton(QWidget* parent) : QToolButton(parent) { }
+    QSize sizeHint() const;
+};
 
 // The bars above a hex view: the search, and below it the way to an offset
 class HexBars : public QWidget {
