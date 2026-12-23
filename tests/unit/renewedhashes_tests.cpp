@@ -17,6 +17,7 @@
 
 #include "../../common/basetypes.h"
 #include "../../common/bytereader.h"
+#include "../../common/formats/uefi/uefi_file.h"
 #include "../../common/records.h"
 #include "../../common/renewedhashes.h"
 #include "../../common/types.h"
@@ -39,13 +40,22 @@ struct HashTree {
     std::vector<UModelIndex> items;
     UINT32 groups;
 
-    explicit HashTree(const size_t count = 8) : groups(0)
+    // Each of the last files ends a copy of the BIOS
+    explicit HashTree(const size_t count = 8, const std::vector<size_t> & lastFiles = std::vector<size_t>())
+        : groups(0)
     {
         for (size_t i = 0; i < count; i++)
             bytes += UByteArray((int)ITEM_SIZE, (char)('a' + i));
         const UModelIndex root = model.addItem(0, Types::Image, 0, UString("image"), UString(), UString(),
                                                UByteArray(), bytes, UByteArray());
         for (size_t i = 0; i < count; i++) {
+            if (std::find(lastFiles.begin(), lastFiles.end(), i) != lastFiles.end()) {
+                const UByteArray & guid = EFI_FFS_VOLUME_TOP_FILE_GUID;
+                items.push_back(model.addItem((UINT32)(i * ITEM_SIZE), Types::File, 0, UString("file"), UString(),
+                                              UString(), guid, UByteArray((int)ITEM_SIZE - guid.size(), 'v'),
+                                              UByteArray(), root));
+                continue;
+            }
             const UByteArray item = bytes.mid((int)(i * ITEM_SIZE), (int)ITEM_SIZE);
             items.push_back(model.addItem((UINT32)(i * ITEM_SIZE), Types::Padding, 0, UString("item"), UString(),
                                           UString(), item.left((int)HASH_PLACE), item.mid((int)HASH_PLACE),
@@ -189,6 +199,47 @@ TEST_CASE("What covers a hash in a volume keeps the one in its copy too")
             REQUIRE(tree.model.addRecord(tree.items[1], copyRecord));
         CHECK(tree.renewable() == cases[i].renewable);
     }
+}
+
+TEST_CASE("What covers the place of a hash in the other copy of the boot block keeps it")
+{
+    // The boot blocks are items 4 and 5, and 6 and 7. The items in front belong to neither
+    const std::vector<size_t> lastFiles = { 5, 7 };
+    const struct {
+        const char* name;
+        size_t holder;
+        size_t covered;
+        std::string renewable;
+    } cases[] = {
+        { "a hash in the backup", 4, 6, "" },
+        { "a hash in the main block", 6, 4, "" },
+        { "what lies behind the place", 4, 7, "4" },
+        { "a hash in front of the blocks", 3, 5, "3" },
+        { "a hash in front, and the last file of the backup", 3, 6, "3" },
+    };
+    for (size_t i = 0; i < sizeof(cases) / sizeof(cases[0]); i++) {
+        CAPTURE(cases[i].name);
+        HashTree tree(8, lastFiles);
+        tree.addHash(cases[i].holder, 1);
+        tree.addCover(0, cases[i].covered, IntegrityMechanisms::BootGuardIbb, IntegrityResults::Valid);
+        CHECK(tree.renewable() == cases[i].renewable);
+    }
+    HashTree unsignedTree(8, lastFiles);
+    unsignedTree.addHash(4, 1);
+    unsignedTree.addHash(6, 1);
+    CHECK(unsignedTree.renewable() == "46");
+
+    // More copies than a real image has
+    std::vector<size_t> many;
+    for (size_t i = 0; i <= MAX_BIOS_COPIES; i++) {
+        HashTree tree(MAX_BIOS_COPIES + 3, many);
+        tree.addHash(1, 0);
+        CHECK(tree.renewable() == "1");
+        many.push_back(i + 2);
+    }
+    HashTree tree(MAX_BIOS_COPIES + 3, many);
+    tree.addHash(1, 0);
+    CHECK(tree.renewable().empty());
 }
 
 TEST_CASE("The hashes in a volume and in its copy are calculated anew when nothing covers them")

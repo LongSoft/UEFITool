@@ -1,8 +1,8 @@
 """The hashes in an image that nobody signed, found from its snapshot without the builder. The parser says where
 each hash is stored and what it covers. One that is right, and that no other hash or signature covers, can be
 calculated anew after a change, and so can one that only such hashes cover. A hash in a copy of a volume counts as
-covered by what covers it in the volume, and what covers all of a flash descriptor doesn't keep its hash.
-replacecheck.py expects just these to change.
+covered by what covers it in the volume, and one in a boot block by what covers its place in another one. What
+covers all of a flash descriptor doesn't keep its hash. replacecheck.py expects just these to change.
 """
 import re
 
@@ -13,6 +13,8 @@ STORED = re.compile(r'^stored-hash group=(\d+) offset=([0-9A-F]+)h algorithm=([0
 INTEGRITY = re.compile(r'^integrity mechanism=(\S+) algorithm=\S+ result=(\S+) group=(\d+) '
                        r'range=(?:unknown|([0-9A-F]+)h\+([0-9A-F]+)h)$')
 COPY = re.compile(r'^volume-copy base=([0-9A-F]+)h ')
+# The volume top file, which ends a boot block
+TOP_FILE = re.compile(r'^file .*\bguid=1BA0062E-C779-4582-8566-336AE8F78F09$')
 # How many bytes a hash has, by the number of its algorithm
 SIZES = {'4': 20, 'B': 32, 'C': 48, 'D': 64}
 MAX_LEVELS = 4
@@ -78,9 +80,18 @@ def in_copies(place, volumes):
             if start <= place[0] and place[1] <= end]
 
 
+def in_boot_blocks(place, ends):
+    """The same place in the other boot blocks, which hold what is closer to their end than they are apart"""
+    end = min((e for e in ends if e >= place[1]), default=None)
+    if end is None:
+        return []
+    return [(place[0] - end + other, place[1] - end + other) for other in ends
+            if end - place[0] <= abs(other - end)]
+
+
 def renewable(items):
     """The entries whose hashes can be calculated anew"""
-    live, results, stored, volumes = {}, {}, {}, []
+    live, results, stored, volumes, ends = {}, {}, {}, [], set()
     for item in items:
         if rebuildcheck.DROPPED in item['records']:
             return []
@@ -92,6 +103,8 @@ def renewable(items):
         for m in filter(None, map(COPY.match, item['records'])):
             end = item['base'] + item['header'] + item['body'] + item['tail']
             volumes.append((item['base'], end, int(m.group(1), 16)))
+        if item['base'] is not None and any(map(TOP_FILE.match, item['records'])):
+            ends.add(item['base'] + item['header'] + item['body'] + item['tail'])
         for m in filter(None, map(STORED.match, item['records'])):
             if item['base'] is not None:
                 key = item['path'], item['base'] + int(m.group(2), 16), m.group(3)
@@ -102,7 +115,7 @@ def renewable(items):
             key = path, frozenset(groups)
             entry = entries.setdefault(key, Entry(path, set(groups), [list(live[g]) for g in groups], form))
             entry.places.append((start, start + SIZES[algorithm]))
-            entry.copies += in_copies(entry.places[-1], volumes)
+            entry.copies += in_copies(entry.places[-1], volumes) + in_boot_blocks(entry.places[-1], ends)
     for item in items:
         for m in filter(None, map(rebuildcheck.SIGNATURE.match, item['records'])):
             start = int(m.group(2), 16)

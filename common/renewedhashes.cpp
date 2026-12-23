@@ -34,6 +34,7 @@ struct RecordGroup {
 struct FoundHashes {
     std::map<UINT32, RecordGroup> groups;
     std::vector<std::pair<UModelIndex, STORED_HASH_RECORD>> stored;
+    std::set<UINT64> biosEnds; // Of all copies of the BIOS or of its boot block
     bool isComplete;
 };
 
@@ -98,6 +99,8 @@ static void collectRecords(const TreeModel* model, const UModelIndex & index, Fo
     }
     if (hasDroppedRecords(model, index))
         found.isComplete = false;
+    if (isVolumeTopFile(model, index) && model->inImage(index))
+        found.biosEnds.insert((UINT64)model->base(index) + model->fullSize(index));
     for (int i = 0; i < model->rowCount(index); i++)
         collectRecords(model, model->index(i, 0, index), found);
 }
@@ -121,6 +124,26 @@ static void addPlacesInCopies(const TreeModel* model, const UModelIndex & holder
                     places.push_back(std::make_pair(place.first - start + copyRecord.base,
                                                     place.second - start + copyRecord.base));
             }
+        }
+    }
+}
+
+// Adds the same places in the other copies of the boot block. The chipset or the firmware can put one in the place
+// of another, and then what covers a place there covers it in both. A copy goes back from its end as far as the
+// next one ends from there
+static void addPlacesInBootBlocks(const std::set<UINT64> & biosEnds, ByteRanges & places)
+{
+    const size_t count = places.size();
+    for (size_t i = 0; i < count; i++) {
+        const std::pair<UINT64, UINT64> place = places[i];
+        const std::set<UINT64>::const_iterator own = biosEnds.lower_bound(place.second);
+        if (own == biosEnds.end())
+            continue;
+        const UINT64 toEnd = *own - place.first;
+        for (std::set<UINT64>::const_iterator other = biosEnds.begin(); other != biosEnds.end(); ++other) {
+            const UINT64 apart = std::max(*own, *other) - std::min(*own, *other);
+            if (toEnd <= apart && toEnd <= *other)
+                places.push_back(std::make_pair(*other - toEnd, *other - toEnd + place.second - place.first));
         }
     }
 }
@@ -173,6 +196,7 @@ static std::vector<StoredEntry> rightEntries(const TreeModel* model, const Found
         const UINT32 size = (UINT32)hashOf(hash.algorithm, UByteArray()).size();
         ByteRanges places = placesOf(model, holder, hash.offset, size);
         addPlacesInCopies(model, holder, places);
+        addPlacesInBootBlocks(found.biosEnds, places);
         entry.places.insert(entry.places.end(), places.begin(), places.end());
     }
     return entries;
@@ -219,7 +243,7 @@ std::vector<RenewableHash> renewableHashes(const TreeModel* model)
     FoundHashes found;
     found.isComplete = true;
     collectRecords(model, model->index(0, 0), found);
-    if (!found.isComplete)
+    if (!found.isComplete || found.biosEnds.size() > MAX_BIOS_COPIES)
         return result;
     std::vector<StoredEntry> left = rightEntries(model, found);
     std::vector<std::vector<RenewableHash>> levels;

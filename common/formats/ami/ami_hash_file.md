@@ -98,5 +98,5 @@ The reserved bytes of version 3.
 ## For the image builder
 
 In versions 2 and 3 the hash of a range is calculated anew after a change in it, as long as nothing signed covers the
-file. Version 3 has one hash over all ranges. The hash of version 1 stays, as something signed covers it in the images
+file or its place in the other copy of the boot block. Version 3 has one hash over all ranges. The hash of version 1 stays, as something signed covers it in the images
 that have one. New data for the file itself keep the hashes they come with.

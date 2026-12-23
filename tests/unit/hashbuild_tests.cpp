@@ -181,6 +181,34 @@ TEST_CASE("The table in a copy of the boot block is about the main BIOS for what
     }
 }
 
+TEST_CASE("A signature over the boot block keeps the hashes in its backup too")
+{
+    const std::vector<std::string> files = { fileWith('A', 0x100), fileWith('B', 0x100) };
+    const std::string other(0x100, 'D');
+    const std::string changed =
+        ffsVolume({ ffsFile('A', EFI_FV_FILETYPE_FREEFORM, ffsSection(EFI_SECTION_RAW, other)), files[1] },
+                  HASHED_VOLUME_SIZE);
+    for (size_t i = 0; i < PLACED_FORMATS; i++) {
+        CAPTURE(i);
+        std::string bytes = imageHashedBy(FORMATS_WITH_PLACES[i], files, 2);
+        const size_t block = (bytes.size() - HASHED_VOLUME_SIZE) / 2;
+        // A byte in the free space of the backup, so that it isn't an equal copy
+        bytes[HASHED_VOLUME_SIZE + block - 0x1000] = 'x';
+        Parsed before(bytes);
+        INTEGRITY_RECORD record = { };
+        record.offset = (UINT32)(bytes.size() - block);
+        record.size = (UINT32)block;
+        record.group = 100;
+        record.mechanism = IntegrityMechanisms::BootGuardIbb;
+        record.result = IntegrityResults::Valid;
+        REQUIRE(before.model.addRecord(before.model.index(0, 0), record));
+        std::string image;
+        const ReplaceResult result = built(before, replacing(before.raw('A'), other, true), image);
+        REQUIRE(result.error == ReplaceErrors::None);
+        CHECK((image == changed + bytes.substr(HASHED_VOLUME_SIZE)));
+    }
+}
+
 // Images with the hashes of a volume that is there twice, by Dell and by Lenovo
 static std::string imageOfTwo(const bool isDell, const std::string & first, const std::string & second)
 {

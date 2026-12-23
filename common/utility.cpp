@@ -604,6 +604,12 @@ bool topSwapped(const UINT64 address, const UINT64 imageBase)
     return address >= limit - 2 * blockSize && imageBase >= limit - 2 * blockSize;
 }
 
+bool isVolumeTopFile(const TreeModel* model, const UModelIndex & index)
+{
+    return model->type(index) == Types::File
+        && model->header(index).left(sizeof(EFI_GUID)) == EFI_FFS_VOLUME_TOP_FILE_GUID;
+}
+
 UModelIndex lastVtfBelow(const TreeModel* model, const UModelIndex & index)
 {
     UModelIndex last;
@@ -611,9 +617,7 @@ UModelIndex lastVtfBelow(const TreeModel* model, const UModelIndex & index)
         const UModelIndex child = model->index(row, 0, index);
         if (model->compressed(child))
             continue;
-        const bool isVtf = model->type(child) == Types::File
-            && model->header(child).left(sizeof(EFI_GUID)) == EFI_FFS_VOLUME_TOP_FILE_GUID;
-        const UModelIndex vtf = isVtf ? child : lastVtfBelow(model, child);
+        const UModelIndex vtf = isVolumeTopFile(model, child) ? child : lastVtfBelow(model, child);
         if (vtf.isValid()
             && (!last.isValid()
                 || (UINT64)model->base(vtf) + model->fullSize(vtf)

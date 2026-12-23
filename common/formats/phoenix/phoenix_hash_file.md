@@ -78,6 +78,6 @@ Why some files list a range twice.
 
 ## For the image builder
 
-The hash of a range is calculated anew after a change in it, as long as nothing signed covers the file. The checksum
-of the file follows, and a header that states only the size of the table goes on doing so. New data for the file
-itself keep the hashes they come with.
+The hash of a range is calculated anew after a change in it, as long as nothing signed covers the file or its place in the
+other copy of the boot block. The checksum of the file follows, and a header that states only the size of the table goes on
+doing so. New data for the file itself keep the hashes they come with.

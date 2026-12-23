@@ -24,6 +24,9 @@ WITHOUT WARRANTIES OR REPRESENTATIONS OF ANY KIND, EITHER EXPRESS OR IMPLIED.
 // How deep hashes over other hashes can go. Real images have none, and each level takes a build another round
 const size_t MAX_HASH_LEVELS = 4;
 
+// Of the BIOS or its boot block. Real images have two, and in one with more of them than this no hash is changed
+const size_t MAX_BIOS_COPIES = 16;
+
 // A right hash that no signature covers, directly or through another hash. Whoever changes what it covers can
 // calculate it anew, as the firmware's vendor would have
 struct RenewableHash {

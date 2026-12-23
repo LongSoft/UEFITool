@@ -68,5 +68,6 @@ A map whose entries don't fit in it stays in the padding around it, without a me
 
 ## For the image builder
 
-The hash of an area is calculated anew after a change in it, as long as nothing signed covers the map. The checksum of
-the map stays, as it covers only the header.
+The hash of an area is calculated anew after a change in it, as long as nothing signed covers the map. The map of a backup
+of the boot block stays too if something signed covers the one of the boot block, as the chipset can put the backup in its
+place. The checksum of the map stays, as it covers only the header.

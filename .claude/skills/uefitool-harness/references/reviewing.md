@@ -221,7 +221,8 @@ this must hold:
   - A hash of unpacked data can stay valid when the byte changes nothing in what the packed data gives.
   - A hash that no signature covers is calculated anew. `hashread.py` finds these from the `stored-hash` records of
     the snapshot, without the builder: just they have to be new, right, and no effect, and the checksums of their
-    files follow. In a replaced item only the hash of a flash descriptor is new.
+    files follow. What covers a hash in one boot block keeps the one in the same place of another block. In a
+    replaced item only the hash of a flash descriptor is new.
   - The checksum of an ACPI or Video BIOS table follows a change in it if it was right. One that was wrong stays,
     and one the change made right by chance is corrected when the byte is put back.
   - The bytes of a signature can have room next to it. The parser tells whether a change there breaks it.

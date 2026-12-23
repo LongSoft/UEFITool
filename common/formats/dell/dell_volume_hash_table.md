@@ -75,8 +75,8 @@ Nothing.
 ## For the image builder
 
 All four hashes of an entry are calculated anew after a change in its volume, in every table that has them, as long
-as nothing signed covers the table. In most images Boot Guard or the PSP protects the volume with the table, where
-it can't change without a key.
+as nothing signed covers the table or its place in a second boot block. In most images Boot Guard or the PSP protects
+the volume with the table, where it can't change without a key.
 
 An entry that stands for several volumes follows a change that all of them get. With a change in one alone it stays,
 as it is still right for the others, and the question about the hash says which volume doesn't have the change.

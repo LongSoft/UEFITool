@@ -168,6 +168,8 @@ UINT8 getPaddingType(const UByteArray & padding);
 #define TOP_SWAP_MAX_SIZE 0x800000U
 bool topSwapped(const UINT64 address, const UINT64 imageBase);
 
+// Whether an item is the file that ends at the reset vector of a BIOS
+bool isVolumeTopFile(const TreeModel* model, const UModelIndex & index);
 // The last volume top file below an item, outside of compressed data
 UModelIndex lastVtfBelow(const TreeModel* model, const UModelIndex & index);
 

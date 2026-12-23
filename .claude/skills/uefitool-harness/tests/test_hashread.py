@@ -46,6 +46,17 @@ class Renewable(unittest.TestCase):
         for start, expected in ((0x1180, []), (0x119F, []), (0x11A0, [('0.0', [(0x180, 0x1A0)])])):
             self.check(expected, copy, known, item('1', 0x3000, covers(2, start, 0x10)))
 
+    def test_what_covers_a_hash_in_a_boot_block_keeps_the_one_in_the_other_block(self):
+        top = 'file emptyByte=FFh guid=1BA0062E-C779-4582-8566-336AE8F78F09'
+        ends = [dict(item(path, end - 0x40, top), header=0x18, body=0x28, tail=0)
+                for path, end in (('5', 0x1800), ('6', 0x2000))]
+        # Blocks of 800h bytes end at 1800h and 2000h
+        for place, start, is_kept in ((0x1100, 0x1900, True), (0x1900, 0x1100, True), (0x1100, 0x1920, False),
+                                      (0xF00, 0x1700, False), (0xFF0, 0x17F0, False), (0x1000, 0x1800, True)):
+            expected = [] if is_kept else [('0', [(place, place + 0x20)])]
+            self.check(expected, *ends, item('0', place, covers(1, 0, 0x80), stores(1)),
+                       item('1', 0x3000, covers(2, start, 0x10)))
+
     def test_a_hash_under_one_that_can_be_made_anew_is_one_too(self):
         self.check([('1', [(0x300, 0x314)]), ('0', [(0x100, 0x120)])],
                    item('0', 0x100, covers(1, 0, 0x80), stores(1)),
