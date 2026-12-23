@@ -322,7 +322,7 @@ static UString smallerUpdate(const char* const verb, const ReplaceResult & resul
 {
     if (result.largest == 0)
         return UString(verb) + UString(" a smaller update");
-    return UString(verb) + usprintf(" an update of up to %Xh bytes", result.largest);
+    return UString(verb) + usprintf(" a smaller update, of %Xh bytes at most", result.largest);
 }
 
 // What says that something points at an item, by the source of the reference
@@ -858,7 +858,8 @@ void BuildJudge::judgeMessage(const BuildEffect & effect)
 {
     const UModelIndex item = comparison.itemBefore(effect.index);
     const OutcomeLine line = lineOf(item, effect.text);
-    // The volume itself had no hash or no signature before either, but its copy did, which had the same bytes
+    // The volume itself had no hash or no signature before either. What covers its copy counted for it, as both
+    // had the same bytes
     const bool isAboutCopies =
         effect.message == ImageMessages::VolumeNotCovered || effect.message == ImageMessages::HashesNotSigned;
     const bool isOtherCopy = isAboutCopies && !before.model.records(item, RecordKinds::VolumeCopy).empty();
@@ -867,7 +868,7 @@ void BuildJudge::judgeMessage(const BuildEffect & effect)
     else if (isNamedHash(effect, item))
         addToHashQuestion(line);
     else if (isOtherCopy)
-        outcome.notes.push_back(line);
+        outcome.notes.push_back(lineOf(item, effect.text + UString(", as it differs from its copy now")));
     else
         outcome.refusals.push_back(refusalOfKind(
             RefusalKinds::NewMessage, line,

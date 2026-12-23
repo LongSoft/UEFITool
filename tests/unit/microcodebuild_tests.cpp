@@ -286,6 +286,12 @@ TEST_CASE("The file with the updates grows into a pad file up to a place that a 
     CHECK(refused.result.error == ReplaceErrors::NoRoom);
     CHECK(refused.result.missing == 0x18);
     CHECK(refused.before.model.subtype(refused.result.blockedBy) == EFI_FV_FILETYPE_PAD);
+
+    // The size named is the most that fits in the larger file, and nothing says what the volume has room for
+    const Rebuilt atSlot(imageWithSlotInPadFile(first, 0x400), MICROCODE_FILE_BODY, microcodeFor(0x906EA, 0x1800));
+    CHECK(atSlot.result.error == ReplaceErrors::NoRoom);
+    CHECK(atSlot.before.model.type(atSlot.result.blockedBy) == Types::IntelFitEntry);
+    CHECK(atSlot.result.largest == 0xC00);
 }
 
 TEST_CASE("The log says how many empty bytes in front of unknown data an update takes")

@@ -780,7 +780,7 @@ TEST_CASE("A volume that loses the protection of its copy, only because both dif
         CHECK(summary(outcome) == "");
         REQUIRE(outcome.notes.size() == 1);
         CHECK(outcome.notes[0].index == image.item);
-        CHECK(holds(outcome.notes[0].text, "Volume isn't covered"));
+        CHECK(holds(outcome.notes[0].text, "Volume isn't covered, as it differs from its copy now"));
     }
 }
 
@@ -1076,7 +1076,7 @@ TEST_CASE("A microcode update without room is refused with what is in the way")
     CHECK(holds(overSlot.refusals[0].tried.text, "lacks 400h bytes"));
     CHECK(overSlot.refusals[0].inTheWay.index == fitEntry(withSlot.model, 3));
     CHECK(str(overSlot.refusals[0].inTheWay.text) == "An entry of the FIT leads to the empty place there");
-    CHECK(str(overSlot.refusals[0].waysOut) == "Use an update of up to 400h bytes");
+    CHECK(str(overSlot.refusals[0].waysOut) == "Use a smaller update, of 400h bytes at most");
 
     const Parsed unnamed(microcodeImage({ first, second }, 0x800, false, { 0 }));
     const BuildOutcome stays = outcomeOfUpdate(unnamed, 0, larger);
@@ -1084,7 +1084,7 @@ TEST_CASE("A microcode update without room is refused with what is in the way")
     CHECK(stays.refusals[0].error == ReplaceErrors::HasToStay);
     CHECK(str(stays.refusals[0].tried.text) == "The update for CPU 906EB would move");
     CHECK(str(stays.refusals[0].inTheWay.text) == "Nothing in the image says how firmware finds it");
-    CHECK(str(stays.refusals[0].waysOut) == "Use an update of up to 400h bytes");
+    CHECK(str(stays.refusals[0].waysOut) == "Use a smaller update, of 400h bytes at most");
 }
 
 TEST_CASE("The size that fits counts the alignment of the updates behind the larger one")
@@ -1099,7 +1099,7 @@ TEST_CASE("The size that fits counts the alignment of the updates behind the lar
         CAPTURE(i);
         const BuildOutcome outcome = outcomeOfUpdate(before, 0, microcodeFor(0x906EA, sizes[i]));
         REQUIRE(outcome.refusals.size() == 1);
-        CHECK(str(outcome.refusals[0].waysOut) == "Use an update of up to 1000h bytes");
+        CHECK(str(outcome.refusals[0].waysOut) == "Use a smaller update, of 1000h bytes at most");
     }
     CHECK(outcomeOfUpdate(before, 0, microcodeFor(0x906EA, 0x1000)).refusals.empty());
 }

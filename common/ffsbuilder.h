@@ -126,7 +126,8 @@ struct ReplaceResult {
     UModelIndex index;
     UINT32 missing;        // How many bytes of room are too few
     UModelIndex blockedBy; // The item that is in the way, such as one that has to stay, if it isn't the end
-    UINT32 largest;        // The size of the largest microcode update that fits, 0 if that isn't known
+    UINT32 largest;        // No microcode update larger than this fits. A smaller one can still lack room for the
+                           // file around it. 0 if it isn't known
 };
 
 // A line of the build log: an item, what is said about it, and the items that are the reason for it: the one that
