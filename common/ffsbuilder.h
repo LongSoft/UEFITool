@@ -214,6 +214,12 @@ private:
         bool operator==(const NewReference & other) const { return value == other.value && cause == other.cause; }
     };
 
+    // What the data of a section was packed to in the round before
+    struct PackedBefore {
+        UByteArray data;
+        PackedData packed;
+    };
+
     const TreeModel* model;
     std::vector<ProtectedBytes> protectedBytes;
     std::vector<BuildLogEntry> logEntries;
@@ -234,6 +240,7 @@ private:
     bool hasNewCode; // That has to be linked for its place, and anew when that changes
     std::vector<std::pair<UModelIndex, UModelIndex>> movedUpdates; // With the item whose new size moved them
     std::map<const void*, NewReference> newReferences;             // Of the entries of FITs that lead to them
+    std::map<const void*, PackedBefore> packedBefore;              // By the section. Packing takes long
 
     void reset();
     void clearResults();

@@ -68,6 +68,7 @@ void FfsBuilder::reset()
     distances.clear();
     places.clear();
     newReferences.clear();
+    packedBefore.clear();
 }
 
 void FfsBuilder::clearResults()
@@ -1513,8 +1514,14 @@ FfsBuilder::BuiltBytes FfsBuilder::buildPacked(const UModelIndex & index, const 
     BuiltBytes item = asIs(index);
     if (data.bytes == model->uncompressedData(index))
         return item;
-    const PackedData packed = packLike(data.bytes, compressionOfSection(model, index), model->body(index),
-                                       statedUnpackerMemory(model, index));
+    const bool isFirst = packedBefore.count(index.internalPointer()) == 0;
+    PackedBefore & before = packedBefore[index.internalPointer()];
+    if (isFirst || before.data != data.bytes) {
+        before.packed = packLike(data.bytes, compressionOfSection(model, index), model->body(index),
+                                 statedUnpackerMemory(model, index));
+        before.data = data.bytes;
+    }
+    const PackedData & packed = before.packed;
     logPacking(index, packed);
     if (packed.bytes.isEmpty()) {
         setFailure(ReplaceErrors::NotPackable, index, UString("Not packed: ") + packed.problem);
