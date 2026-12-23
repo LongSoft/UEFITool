@@ -42,9 +42,17 @@ bool resolveAmdPhysicalAddress(const TreeModel* model, const UModelIndex & from,
 bool resolveBiosRegionAddress(const TreeModel* model, const UModelIndex & from, const UINT64 address,
                               ReferenceTarget & target);
 
+// Where an address leads once a top swap has exchanged the two blocks of this size below 4 GB. The same again
+// gives the address back, and a size of 0 stands for no swap
+UINT64 swappedAddress(const UINT64 address, const UINT32 blockSize);
+
 // Resolves a reference field of the source item by its encoding; false for an encoding it doesn't know
 bool resolveReference(const TreeModel* model, const UModelIndex & source, const REFERENCE_RECORD & reference,
                       ReferenceTarget & target);
+
+// What the field of a reference by physical address has to hold once its target has moved by a distance, which
+// counts modulo 4 GB
+UINT64 valueForMoved(const REFERENCE_RECORD & reference, const UINT32 distance);
 
 // An item that another one points at, with the text that names it in a menu: what the reference is for, the item
 // and the file it lies in

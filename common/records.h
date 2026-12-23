@@ -211,7 +211,8 @@ enum : UINT8 {
     AmdPhysicalAddress = 2,
     BiosRegionAddress = 3,
     RelativeJump = 4,
-    StartupPage = 5
+    StartupPage = 5,
+    SwappedPhysicalAddress = 6 // For after a top swap, which exchanges the two boot blocks below 4 GB
 };
 }
 
@@ -403,6 +404,8 @@ typedef struct REFERENCE_RECORD_ {
     UINT8    encoding;
     BOOLEAN  notFound;
     UINT8    purpose;
+    UINT32   swapSize; // Of each block that a top swap exchanges, 0 for all other encodings
+    UINT32   reserved;
     enum { kind = RecordKinds::Reference };
 } REFERENCE_RECORD;
 
@@ -448,7 +451,7 @@ static_assert(sizeof(PAD_FILE_GUID_RECORD) == 20, "PAD_FILE_GUID_RECORD must not
 static_assert(sizeof(LAST_SECTION_PADDING_RECORD) == 4, "LAST_SECTION_PADDING_RECORD must not have padding");
 static_assert(sizeof(INTEGRITY_RECORD) == 16, "INTEGRITY_RECORD must not have padding");
 static_assert(sizeof(SIGNATURE_BLOCK_RECORD) == 4 + 4 + 4, "SIGNATURE_BLOCK_RECORD must not have padding");
-static_assert(sizeof(REFERENCE_RECORD) == 16, "REFERENCE_RECORD must not have padding");
+static_assert(sizeof(REFERENCE_RECORD) == 24, "REFERENCE_RECORD must not have padding");
 static_assert(sizeof(PIN_RECORD) == 4, "PIN_RECORD must not have padding");
 static_assert(sizeof(RECOVERY_PATH_RECORD) == 4, "RECOVERY_PATH_RECORD must not have padding");
 

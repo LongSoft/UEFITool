@@ -16,6 +16,7 @@
 
 #include <algorithm>
 #include <cstring>
+#include <set>
 
 #include "../../bytereader.h"
 #include "../../iteminfo.h"
@@ -183,10 +184,17 @@ static UModelIndex entryItem(const TreeModel* model, const FitTable & table, con
     return model->index((int)number - 1, 0, table.item);
 }
 
+// The FIT pointer of a second boot block
+struct SecondFitPointer {
+    UINT32 value;
+    UINT64 address;  // Of the pointer itself
+    UINT32 swapSize; // Of a boot block, if the value is for after a top swap, or else 0
+};
+
 // A second boot block, which a top swap exchanges with the one below 4 GB, has a FIT pointer of its own at the
-// same offset. It holds the FIT's address, or the one the FIT has after the swap. Shows the pointer that leads to
+// same offset. It holds the FIT's address, or the one the FIT has after the swap. Finds the pointer that leads to
 // this address, if there is one
-static bool showSecondBootBlockPointer(ParserContext & context, const UModelIndex & index, const UINT32 fitAddress)
+static bool findSecondPointer(const ParserContext & context, const UINT32 fitAddress, SecondFitPointer & found)
 {
     const ByteReader reader(context.openedImage);
     const UINT64 addressDiff = context.imageState.addressDiff;
@@ -200,17 +208,27 @@ static bool showSecondBootBlockPointer(ParserContext & context, const UModelInde
         const bool swapped = (pointer ^ fitAddress) == blockSize && topSwapped(fitAddress, pointer);
         if (pointer != fitAddress && !swapped)
             continue;
-
-        ItemInfo info;
-        info.hex("FIT address", fitAddress, 8);
-        if (swapped)
-            info.hex("FIT address after a top swap", pointer, 8);
-        info.hex("Second boot block's FIT pointer", pointer, 8);
-        info.hex("  Pointer address", (UINT32)pointerAddress, 8);
-        context.model->addInfoLine(index, info.lines());
+        found.value = pointer;
+        found.address = pointerAddress;
+        found.swapSize = swapped ? (UINT32)blockSize : 0;
         return true;
     }
     return false;
+}
+
+static bool showSecondBootBlockPointer(ParserContext & context, const UModelIndex & index, const UINT32 fitAddress)
+{
+    SecondFitPointer pointer = { };
+    if (!findSecondPointer(context, fitAddress, pointer))
+        return false;
+    ItemInfo info;
+    info.hex("FIT address", fitAddress, 8);
+    if (pointer.swapSize != 0)
+        info.hex("FIT address after a top swap", pointer.value, 8);
+    info.hex("Second boot block's FIT pointer", pointer.value, 8);
+    info.hex("  Pointer address", (UINT32)pointer.address, 8);
+    context.model->addInfoLine(index, info.lines());
+    return true;
 }
 
 // Looks for the FIT in an item and in those below it
@@ -672,17 +690,9 @@ static void verifyBootGuardChain(ParserContext & context, const FitBootGuard & b
     }
 }
 
-void followIntelFit(ParserContext & context, const UModelIndex & image)
+// Follows the FIT that the processor reads
+static void followFit(ParserContext & context, FitTable & table)
 {
-    FitTable table;
-    table.image = image;
-    table.offset = 0;
-    table.checkedKeyManifest = 0;
-    table.checkedBootPolicy = 0;
-    findFit(context, image, table);
-    if (!table.item.isValid())
-        return;
-
     // The CPU reads the FIT before it runs any code, and runs the startup ACM it names before the BIOS
     context.addRecoveryPath(table.item, RecoveryPathReasons::Fit);
     // The parser followed the pointer to the FIT, which the builder updates when it moves the FIT
@@ -719,4 +729,90 @@ void followIntelFit(ParserContext & context, const UModelIndex & image)
     namePmdaRegions(context, table, bootGuard.pmdaRanges, components);
     showComponents(context.model, table, components);
     verifyBootGuardChain(context, bootGuard);
+}
+
+static REFERENCE_RECORD addressReference(const UINT64 value, const UINT32 field, const UINT8 width,
+                                         const UINT32 swapSize)
+{
+    REFERENCE_RECORD reference = { };
+    reference.value = value;
+    reference.field = field;
+    reference.width = width;
+    reference.swapSize = swapSize;
+    reference.encoding = ReferenceEncodings::PhysicalAddress;
+    if (swapSize != 0)
+        reference.encoding = ReferenceEncodings::SwappedPhysicalAddress;
+    return reference;
+}
+
+// The FIT of a second boot block is the one that the processor reads after a top swap, with addresses for then.
+// Of a FIT that nothing points to, nobody knows who reads it. Most are copies, so its entries only count where
+// they lead to an update, and don't tell how firmware finds that
+static void followOtherFit(ParserContext & context, const UModelIndex & image, const UModelIndex & fit,
+                           std::set<UINT64> & usedPointers)
+{
+    const TreeModel* model = context.model;
+    const UINT32 fitAddress = (UINT32)(model->base(fit) + (UINT32)context.imageState.addressDiff);
+    SecondFitPointer pointer = { };
+    ReferenceTarget target;
+    const bool hasPointer =
+        findSecondPointer(context, fitAddress, pointer) && usedPointers.insert(pointer.address).second;
+    if (hasPointer)
+        context.addRecoveryPath(fit, RecoveryPathReasons::Fit);
+    if (hasPointer
+        && resolvePhysicalAddress(model, image, pointer.address, target)
+        && (UINT64)target.offset + sizeof(pointer.value) <= model->fullSize(target.item)) {
+        REFERENCE_RECORD reference =
+            addressReference(pointer.value, target.offset, sizeof(pointer.value), pointer.swapSize);
+        reference.purpose = ReferencePurposes::FitPointer;
+        (void)context.addReference(target.item, reference);
+    }
+    for (int i = 0; i < model->rowCount(fit); i++) {
+        const UModelIndex item = model->index(i, 0, fit);
+        INTEL_FIT_ENTRY entry;
+        const UByteArray bytes = model->header(item);
+        if (!ByteReader(bytes).read(0, entry)
+            || entry.Type != INTEL_FIT_TYPE_MICROCODE
+            || entry.Address == INTEL_FIT_ADDRESS_PLACEHOLDER)
+            continue;
+        const REFERENCE_RECORD reference = addressReference(entry.Address, offsetof(INTEL_FIT_ENTRY, Address),
+                                                            sizeof(entry.Address), pointer.swapSize);
+        if (!resolveReference(model, item, reference, target))
+            continue;
+        const bool isUpdate = model->type(target.item) == Types::IntelMicrocode && target.offset == 0;
+        if (hasPointer)
+            (void)context.addReference(item, reference);
+        else if (isUpdate)
+            (void)context.addRecord(item, reference);
+    }
+}
+
+static void collectFits(const TreeModel* model, const UModelIndex & index, std::vector<UModelIndex> & fits)
+{
+    if (model->compressed(index))
+        return;
+    if (model->type(index) == Types::IntelFit)
+        fits.push_back(index);
+    for (int i = 0; i < model->rowCount(index); i++)
+        collectFits(model, model->index(i, 0, index), fits);
+}
+
+void followIntelFit(ParserContext & context, const UModelIndex & image)
+{
+    FitTable table;
+    table.image = image;
+    table.offset = 0;
+    table.checkedKeyManifest = 0;
+    table.checkedBootPolicy = 0;
+    findFit(context, image, table);
+    if (table.item.isValid())
+        followFit(context, table);
+
+    std::vector<UModelIndex> fits;
+    std::set<UINT64> usedPointers;
+    collectFits(context.model, image, fits);
+    for (size_t i = 0; i < fits.size(); i++) {
+        if (fits[i] != table.item)
+            followOtherFit(context, image, fits[i], usedPointers);
+    }
 }

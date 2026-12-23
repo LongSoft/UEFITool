@@ -242,11 +242,16 @@ bool ParserContext::addReference(const UModelIndex & source, const UINT32 field,
     referenceRecord.width = width;
     referenceRecord.encoding = encoding;
     referenceRecord.purpose = purpose;
+    return addReference(source, referenceRecord);
+}
+
+bool ParserContext::addReference(const UModelIndex & source, REFERENCE_RECORD reference)
+{
     ReferenceTarget target;
-    referenceRecord.notFound = !resolveReference(model, source, referenceRecord, target);
-    if (!referenceRecord.notFound)
+    reference.notFound = !resolveReference(model, source, reference, target);
+    if (!reference.notFound)
         referencedItems.insert(target.item.internalPointer());
-    return addRecord(source, referenceRecord);
+    return addRecord(source, reference);
 }
 
 // Called for a record that doesn't fit: the item's last place goes to a pin, as the builder can't update facts

@@ -130,12 +130,31 @@ static bool resolveRelativeJump(const TreeModel* model, const UModelIndex & sour
     return resolvePhysicalAddress(model, source, address, target);
 }
 
+UINT64 swappedAddress(const UINT64 address, const UINT32 blockSize)
+{
+    const UINT64 limit = 0x100000000ULL;
+    if (address >= limit || address < limit - 2 * (UINT64)blockSize)
+        return address;
+    if (address >= limit - blockSize)
+        return address - blockSize;
+    return address + blockSize;
+}
+
+UINT64 valueForMoved(const REFERENCE_RECORD & reference, const UINT32 distance)
+{
+    const UINT64 place = swappedAddress(reference.value, reference.swapSize);
+    return swappedAddress((UINT32)(place + distance), reference.swapSize);
+}
+
 bool resolveReference(const TreeModel* model, const UModelIndex & source, const REFERENCE_RECORD & reference,
                       ReferenceTarget & target)
 {
     switch (reference.encoding) {
         case ReferenceEncodings::PhysicalAddress:
             return resolvePhysicalAddress(model, source, reference.value, target);
+        case ReferenceEncodings::SwappedPhysicalAddress:
+            return resolvePhysicalAddress(model, source, swappedAddress(reference.value, reference.swapSize),
+                                          target);
         case ReferenceEncodings::AmdPhysicalAddress:
             return resolveAmdPhysicalAddress(model, source, reference.value, target);
         case ReferenceEncodings::BiosRegionAddress:

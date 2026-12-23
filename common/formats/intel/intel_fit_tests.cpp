@@ -539,6 +539,94 @@ TEST_CASE("The FIT signature alone makes no table")
     }
 }
 
+// Two boot blocks of 64 KB, each with an update at 60h and a FIT at 478h. Both FITs have an entry with the address
+// given, and the pointer at the end of the first block is given too
+static UByteArray twoBlocksWithMicrocode(const UINT32 entryAddress, const UINT32 secondPointer)
+{
+    const std::vector<std::pair<UINT64, UINT8>> entries(
+        1, std::make_pair((UINT64)entryAddress, (UINT8)INTEL_FIT_TYPE_MICROCODE));
+    std::vector<std::string> files;
+    files.push_back(ffsFile(0x41, EFI_FV_FILETYPE_RAW, microcodeUpdate(0x3D0, 0x400)));
+    files.push_back(ffsFile(0x46, EFI_FV_FILETYPE_RAW, fitTable(entries)));
+    return toBytes(topVolume(files, secondPointer) + topVolume(files, topAddress(0x10000, 0x478)));
+}
+
+TEST_CASE("The entries of a FIT that the processor doesn't read by itself lead to their updates too")
+{
+    const UINT32 inTopBlock = topAddress(0x10000, 0x60);
+    const UINT32 inSecondBlock = topAddress(0x20000, 0x60);
+    const struct {
+        UINT32 entry;
+        UINT32 pointer;
+        UINT8 encoding; // Of both references, 0 for none of the pointer
+        UINT32 target;  // In the image
+        size_t pins;    // Of the update in the second block
+        size_t paths;   // Of the FIT there
+    } cases[] = {
+        // The processor reads this FIT after a top swap only, and finds the second block's update then
+        { inTopBlock, topAddress(0x10000, 0x478), ReferenceEncodings::SwappedPhysicalAddress, 0x60, 0, 1 },
+        { inSecondBlock, topAddress(0x10000, 0x478), ReferenceEncodings::SwappedPhysicalAddress, 0x10060, 0, 1 },
+        { inTopBlock, topAddress(0x20000, 0x478), ReferenceEncodings::PhysicalAddress, 0x10060, 1, 1 },
+        { inSecondBlock, topAddress(0x20000, 0x478), ReferenceEncodings::PhysicalAddress, 0x60, 0, 1 },
+        // Nothing tells who reads this one, so it doesn't tell how firmware finds an update either
+        { inTopBlock, 0, 0, 0x10060, 1, 0 },
+    };
+    for (size_t i = 0; i < sizeof(cases) / sizeof(cases[0]); i++) {
+        CAPTURE(i);
+        const UByteArray image = twoBlocksWithMicrocode(cases[i].entry, cases[i].pointer);
+        TreeModel model;
+        FfsParser parser(&model);
+        REQUIRE(parser.parse(image) == U_SUCCESS);
+        const UModelIndex fit = firstItem(model, Types::IntelFit);
+        REQUIRE(model.base(fit) == 0x478);
+        const UModelIndex entry = model.index(0, 0, fit);
+        const std::vector<REFERENCE_RECORD> references = referencesOf(model, entry);
+        REQUIRE(references.size() == 1);
+        ReferenceTarget target;
+        REQUIRE(resolveReference(&model, entry, references[0], target));
+        CHECK(model.type(target.item) == Types::IntelMicrocode);
+        CHECK(model.base(target.item) == cases[i].target);
+        CHECK(target.offset == 0);
+        CHECK(recoveryPathCount(model, fit, RecoveryPathReasons::Fit) == cases[i].paths);
+        const UModelIndex update = firstItem(model, Types::IntelMicrocode);
+        REQUIRE(model.base(update) == 0x60);
+        CHECK(pinCount(model, update, PinReasons::NotUnderstood, NotUnderstoodCauses::UnknownPointer)
+              == cases[i].pins);
+
+        const UModelIndex vtf = model.findByBase(0xFFC0);
+        const std::vector<REFERENCE_RECORD> pointers = referencesOf(model, vtf);
+        const size_t pointerCount = cases[i].encoding == 0 ? 0 : 1;
+        REQUIRE(pointers.size() == pointerCount);
+        if (!pointers.empty()) {
+            CHECK(references[0].encoding == cases[i].encoding);
+            CHECK(pointers[0].encoding == cases[i].encoding);
+            CHECK(pointers[0].purpose == ReferencePurposes::FitPointer);
+            CHECK(pointers[0].field == 0xFFC0 - model.base(vtf));
+            REQUIRE(resolveReference(&model, vtf, pointers[0], target));
+            CHECK(target.item == fit);
+            CHECK(target.offset == 0);
+        }
+        CHECK(ParserInvariants(&model).verify(image).empty());
+    }
+}
+
+TEST_CASE("A FIT that nothing points to has references only to whole updates")
+{
+    const UINT32 addresses[] = { topAddress(0x20000, 0x60), topAddress(0x20000, 0xA0), topAddress(0x20000, 0x900),
+                                 0x1000, 0xFFFFFFFF };
+    for (size_t i = 0; i < sizeof(addresses) / sizeof(addresses[0]); i++) {
+        CAPTURE(i);
+        const UByteArray image = twoBlocksWithMicrocode(addresses[i], 0);
+        TreeModel model;
+        FfsParser parser(&model);
+        REQUIRE(parser.parse(image) == U_SUCCESS);
+        const UModelIndex entry = fitEntry(model, 1);
+        const size_t expected = i == 0 ? 1 : 0;
+        CHECK(referencesOf(model, entry).size() == expected);
+        CHECK(ParserInvariants(&model).verify(image).empty());
+    }
+}
+
 TEST_CASE("Microcode that no FIT entry names is pinned, as nothing tells how firmware finds it")
 {
     const std::string update = microcodeUpdate(0x3D0, 0x400);

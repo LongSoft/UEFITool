@@ -182,6 +182,8 @@ static std::string referenceEncodingName(const UINT8 encoding)
         return "relative-jump";
     if (encoding == ReferenceEncodings::StartupPage)
         return "startup-page";
+    if (encoding == ReferenceEncodings::SwappedPhysicalAddress)
+        return "swapped-physical-address";
     std::ostringstream o;
     o << (unsigned)encoding;
     return o.str();
@@ -454,8 +456,10 @@ static std::string recordText(const TreeModel & model, const UModelIndex & index
             << hex(reference.value)
             << " notFound="
             << (unsigned)reference.notFound
-            << referencePurposeName(reference.purpose)
-            << " target=";
+            << referencePurposeName(reference.purpose);
+        if (reference.swapSize != 0)
+            o << " swap=" << hex(reference.swapSize);
+        o << " target=";
         ReferenceTarget target;
         if (resolveReference(&model, index, reference, target))
             o << path(target.item) << '+' << hex(target.offset);

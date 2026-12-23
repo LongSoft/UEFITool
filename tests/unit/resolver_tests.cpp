@@ -154,6 +154,68 @@ TEST_CASE("Jumps and startup pages resolve next to the top of the address space"
     }
 }
 
+TEST_CASE("A top swap exchanges the two blocks below 4 GB, and nothing else")
+{
+    const struct {
+        UINT64 address;
+        UINT64 swapped;
+    } cases[] = {
+        { 0xFFFF1000, 0xFFFE1000 },         { 0xFFFFFFFF, 0xFFFEFFFF },
+        { 0xFFFF0000, 0xFFFE0000 },         { 0xFFFE0000, 0xFFFF0000 },
+        { 0xFFFDFFFF, 0xFFFDFFFF },         { 0xFFFD0000, 0xFFFD0000 },
+        { 0x100000000ULL, 0x100000000ULL }, { 0, 0 },
+    };
+    for (size_t i = 0; i < sizeof(cases) / sizeof(cases[0]); i++) {
+        CAPTURE(i);
+        CHECK(swappedAddress(cases[i].address, 0x10000) == cases[i].swapped);
+        CHECK(swappedAddress(cases[i].swapped, 0x10000) == cases[i].address);
+        CHECK(swappedAddress(cases[i].address, 0) == cases[i].address);
+    }
+}
+
+TEST_CASE("An address for after a top swap leads into the other block, and follows what moves there")
+{
+    TreeModel model;
+    const UModelIndex root = add(model, 0, 0x30000, UModelIndex());
+    const UModelIndex below = add(model, 0x1000, 0x1000, root);
+    const UModelIndex second = add(model, 0x11000, 0x1000, root);
+    const UModelIndex top = add(model, 0x21000, 0x1000, root);
+    ADDRESS_MAPPING_RECORD mappingRecord = { };
+    mappingRecord.addressDiff = 0xFFFD0000;
+    REQUIRE(model.addRecord(root, mappingRecord));
+    const struct {
+        UINT8 encoding;
+        UINT64 value;
+        UModelIndex target;
+        UINT32 distance;
+        UINT64 moved;
+    } cases[] = {
+        { ReferenceEncodings::SwappedPhysicalAddress, 0xFFFF1000, second, 0x400, 0xFFFF1400 },
+        { ReferenceEncodings::SwappedPhysicalAddress, 0xFFFE1000, top, 0x400, 0xFFFE1400 },
+        { ReferenceEncodings::SwappedPhysicalAddress, 0xFFFD1000, below, 0x400, 0xFFFD1400 },
+        // It moves out of the lower block, whose addresses come first after the swap
+        { ReferenceEncodings::SwappedPhysicalAddress, 0xFFFD1000, below, 0xF000, 0xFFFF0000 },
+        { ReferenceEncodings::SwappedPhysicalAddress, 0xFFFF1000, second, 0U - 0x2000, 0xFFFDF000 },
+        { ReferenceEncodings::PhysicalAddress, 0xFFFF1000, top, 0x400, 0xFFFF1400 },
+        { ReferenceEncodings::PhysicalAddress, 0xFFFF1000, top, 0U - 0x400, 0xFFFF0C00 },
+    };
+    for (size_t i = 0; i < sizeof(cases) / sizeof(cases[0]); i++) {
+        CAPTURE(i);
+        REFERENCE_RECORD reference = { };
+        reference.value = cases[i].value;
+        reference.width = 8;
+        reference.encoding = cases[i].encoding;
+        if (reference.encoding == ReferenceEncodings::SwappedPhysicalAddress)
+            reference.swapSize = 0x10000;
+        ReferenceTarget target;
+        REQUIRE(resolveReference(&model, root, reference, target));
+        CHECK(target.item == cases[i].target);
+        CHECK(target.offset == 0);
+        CHECK(valueForMoved(reference, cases[i].distance) == cases[i].moved);
+        CHECK(valueForMoved(reference, 0) == cases[i].value);
+    }
+}
+
 TEST_CASE("The items an item points at are listed with their names")
 {
     TreeModel model;

@@ -6,11 +6,12 @@ startup ACM and the manifests of [Boot Guard](intel_boot_guard.md) are.
 - **Code:** `intel_fit.h` has the structures, `intel_fit.cpp` the parser, `intel_fit_tests.cpp` the tests.
 - **Items:** the table, and one item for each entry. Types "FIT" and "FIT entry".
 
-The parser works in two steps:
+The parser works in three steps:
 
 1. `parseIntelFit` adds the items, for every FIT the search finds. They show what the table itself says.
 2. `followIntelFit` finds the FIT that the processor reads, once the addresses of the image are known. It adds to the
    items what the entries lead to, and verifies the parts of Boot Guard.
+3. It then follows the microcode entries of all other FITs, see below.
 
 ## Where it is
 
@@ -22,6 +23,18 @@ The parser works in two steps:
   is split around it then.
 - A second boot block, which a top swap exchanges with the first one, has a pointer and a FIT of its own. Its FIT says
   which pointer leads to it.
+
+## FITs that the processor doesn't read first
+
+Nothing but the references of their microcode entries is added for them, so that microcode can move and all entries
+still lead to it:
+
+- **The FIT of a second boot block** is on a recovery path, as the processor reads it after a top swap. If its pointer
+  holds the address the FIT has after the swap, the addresses of its entries are taken for then as well
+  (`SwappedPhysicalAddress`). That only makes a difference for updates in the two boot blocks.
+- **A FIT that no pointer leads to** is mostly a copy of one that is read. Its entries get a reference only if they lead
+  to the start of an update. It doesn't prove that firmware finds the update there, so one that no other FIT names
+  keeps its pin.
 
 ## Example
 
