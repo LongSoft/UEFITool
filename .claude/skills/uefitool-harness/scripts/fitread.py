@@ -2,7 +2,8 @@
 code with the parser, so a wrong entry that both the builder and the parser take for right shows here.
 
 A table counts when a pointer leads to it from 40h below 4 GB. The second boot block of a chipset with a top swap
-has its own, read as if both blocks had changed places.
+has its own, read as if both blocks had changed places. A table without a pointer counts for its microcode. Mostly
+it lies in a copy of the whole BIOS, where each update is as far from the table as in the original.
 """
 import array
 import collections
@@ -102,9 +103,31 @@ def fits_of(image):
     return fits
 
 
+def copies_of(image, fits):
+    """The tables without a pointer whose entries lead to updates: pairs of the offset and a number for each
+    entry. That is how far in front of its address the update of the entry lies, 0 if it is the one of the
+    original, and None for an entry without an update"""
+    known = {fit.offset for fit in fits}
+    for table in tables(image) if fits else ():
+        distances = []
+        for entry in entries_of(image, table, fits[0].top, 0) if table not in known else ():
+            nearest = [fit.offset - table for fit in fits] + [0]
+            has_place = entry.type == MICROCODE and entry.offset is not None
+            distances.append(next((distance for distance in nearest if has_place and entry.offset >= distance
+                                   and update_size(image, entry.offset - distance)), None))
+        if any(distance is not None for distance in distances):
+            yield table, distances
+
+
+def entries_in_copy(image, table, main_top, distances):
+    entries = entries_of(image, table, main_top, 0)
+    return [entry._replace(offset=None if entry.offset is None or distance is None else entry.offset - distance)
+            for entry, distance in zip(entries, distances)]
+
+
 def update_size(image, offset):
     """The size that a microcode update states, 0 if there is none"""
-    if offset + HEADER_SIZE > len(image) or struct.unpack_from('<I', image, offset)[0] != 1 \
+    if not 0 <= offset <= len(image) - HEADER_SIZE or struct.unpack_from('<I', image, offset)[0] != 1 \
             or struct.unpack_from('<I', image, offset + 20)[0] != 1:
         return 0
     size = struct.unpack_from('<I', image, offset + TOTAL_SIZE)[0] or OLD_TOTAL_SIZE
@@ -167,18 +190,26 @@ def leads_right(old, new, before, after, replaced, update):
 
 def wrong_after(old, new, replaced, update):
     """What is wrong about the tables of an image in which the update at an offset was replaced by this one"""
-    wrong, now = [], {fit.offset: fit for fit in fits_of(new)}
-    for fit in fits_of(old):
-        name = 'FIT at %Xh' % fit.offset
+    wrong, now, fits = [], {fit.offset: fit for fit in fits_of(new)}, fits_of(old)
+    pairs = []  # Of each table, the entries before and after
+    for fit in fits:
         found = now.get(fit.offset)
-        if not found or (found.top, len(found.entries)) != (fit.top, len(fit.entries)):
+        pairs.append((fit.offset, fit.entries, found.entries if found and found.top == fit.top else []))
+    for table, distances in copies_of(old, fits):
+        # The distances are those of the old image. In the new one an entry could lead to the wrong one of two
+        # copies of an update, whose bytes are the same
+        pairs.append((table, entries_in_copy(old, table, fits[0].top, distances),
+                      entries_in_copy(new, table, fits[0].top, distances)))
+    for offset, before, after in pairs:
+        name = 'FIT at %Xh' % offset
+        if len(before) != len(after):
             wrong.append('the %s is gone' % name)
             continue
         wrong += ['entry %d of the %s leads to other bytes' % (n, name)
-                  for n, (before, after) in enumerate(zip(fit.entries, found.entries), 1)
-                  if not leads_right(old, new, before, after, replaced, update)]
-        table = new[fit.offset:fit.offset + (len(fit.entries) + 1) * ENTRY_SIZE]
-        is_changed = table != old[fit.offset:fit.offset + len(table)]
+                  for n, (old_entry, new_entry) in enumerate(zip(before, after), 1)
+                  if not leads_right(old, new, old_entry, new_entry, replaced, update)]
+        table = new[offset:offset + (len(before) + 1) * ENTRY_SIZE]
+        is_changed = table != old[offset:offset + len(table)]
         if is_changed and table[14] & CHECKSUM_VALID and sum(table) % 256:
             wrong.append('the checksum of the %s is wrong' % name)
     return wrong

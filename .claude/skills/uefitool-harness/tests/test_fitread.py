@@ -127,6 +127,35 @@ class Changes(unittest.TestCase):
         new[fit] = 0
         self.assertEqual(self.wrong(bytes(new)), ['the FIT at %Xh is gone' % fit])
 
+    def test_the_fit_of_a_copy_leads_to_the_updates_of_the_copy(self):
+        table = self.old.index(b'_FIT_   ')
+        wrong = ['entry 2 of the FIT at %Xh leads to other bytes' % table]
+        new = image(LARGER + SECOND + ROOM[:0x400], [0, 0x800, 0x1000])
+        # The copy with new addresses for its old updates, and with old addresses for its new ones
+        new_table = self.old[:table] + new[table:table + 0x40] + self.old[table + 0x40:]
+        old_table = new[:table] + self.old[table:table + 0x40] + new[table + 0x40:]
+        for end in (b'', bytes(0x40)):  # Most copies have no pointer at their own end
+            with self.subTest(has_pointer=not end):
+                def both(copy, original):
+                    return copy[:len(copy) - len(end)] + end + b'\xff' * 0x20000 + original
+
+                old, main = both(self.old, self.old), 0x30000 + BODY
+                self.assertEqual(fitread.wrong_after(old, both(self.old, new), main, LARGER), [])
+                self.assertEqual(fitread.wrong_after(old, both(new, self.old), BODY, LARGER), [])
+                self.assertEqual(fitread.wrong_after(old, both(new_table, new), main, LARGER), wrong)
+                self.assertEqual(fitread.wrong_after(old, both(old_table, self.old), BODY, LARGER), wrong)
+
+    def test_a_copy_of_the_table_alone_leads_to_the_same_updates(self):
+        new = image(LARGER + SECOND + ROOM[:0x400], [0, 0x800, 0x1000])
+        table = self.old.index(b'_FIT_   ')
+        old_table, new_table = self.old[table:table + 0x40], new[table:table + 0x40]
+        room = b'\xff' * 0xFC0
+        self.assertEqual(fitread.wrong_after(old_table + room + self.old, new_table + room + new,
+                                             0x1000 + BODY, LARGER), [])
+        self.assertEqual(fitread.wrong_after(old_table + room + self.old, old_table + room + new,
+                                             0x1000 + BODY, LARGER),
+                         ['entry 2 of the FIT at 0h leads to other bytes'])
+
 
 if __name__ == '__main__':
     unittest.main()
