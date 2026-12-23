@@ -113,6 +113,13 @@ class LayoutCheck(unittest.TestCase):
         self.check([], step, BUILT, message, 'note [0.4] ' + message.partition('] ')[2])
         self.check([hidden], step, BUILT, message, 'note [0.4] 2 files moved')
 
+    def test_a_note_can_say_why_a_message_is_new(self):
+        message = 'message [0.4] warning IMG-009 at 10h: Volume is not covered by any known hash or signature'
+        step = 'grow by 400h [0.1.2] microcode in the image'
+        note = 'note [0.4] ' + message.partition('] ')[2]
+        self.check([], step, BUILT, message, note + ', as it differs from its copy now')
+        self.check(['nothing asks about ' + message], step, BUILT, message, note + ' by 2 hashes')
+
     def test_any_other_message_is_asked_about_or_refused(self):
         near = 'message [0.1.2.1.0] warning VOL-012 at 10h: Unaligned volume'
         step = 'shrink [0.1.2.0] section in the image'

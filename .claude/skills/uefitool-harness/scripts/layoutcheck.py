@@ -99,7 +99,8 @@ def wrong_in_outcome(step, lines, copy):
     unnamed = False
     for message in messages:
         path, level, text = message.groups()
-        if '%s %s' % (level, text) in notes:
+        told = '%s %s' % (level, text)
+        if any(note == told or note.startswith(told + ', ') for note in notes):  # Behind the comma it says why
             continue
         if is_own(step, path, text, copy):
             named = 'own-file' in asked or 'message' in refused
