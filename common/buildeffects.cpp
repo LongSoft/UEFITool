@@ -572,6 +572,19 @@ static UString targetToUString(const TreeModel & model, const ReferenceTarget & 
     return UString("into ") + name + usprintf(" at %Xh", target.offset);
 }
 
+// Whether two items are the same kind of empty place, such as the free space of a volume, or a padding of one byte
+// for microcode updates that are added later
+static bool areEmptyPlaces(const TreeModel & oldModel, const UModelIndex & oldItem, const TreeModel & newModel,
+                           const UModelIndex & newItem)
+{
+    const UINT8 type = oldModel.type(oldItem);
+    const UINT8 subtype = oldModel.subtype(oldItem);
+    if (type != newModel.type(newItem) || subtype != newModel.subtype(newItem))
+        return false;
+    return type == Types::FreeSpace
+        || (type == Types::Padding && (subtype == Subtypes::OnePadding || subtype == Subtypes::ZeroPadding));
+}
+
 // An address that nobody changed has to lead to what it led to. The parser itself only notices some of those that
 // don't
 void EffectFinder::compareReferences()
@@ -585,10 +598,8 @@ void EffectFinder::compareReferences()
         for (size_t i = 0; i < std::min(it->second.size(), now.size()); i++) {
             const ReferenceTarget & oldTarget = it->second[i].target;
             const ReferenceTarget & newTarget = now[i].target;
-            // Free space holds nothing an address could lead to, wherever it starts
-            const bool isFreeSpace = before.model.type(oldTarget.item) == Types::FreeSpace
-                && after.model.type(newTarget.item) == Types::FreeSpace;
-            if (isFreeSpace)
+            // An empty place holds nothing an address could lead to, wherever it starts
+            if (areEmptyPlaces(before.model, oldTarget.item, after.model, newTarget.item))
                 continue;
             if (oldTarget.offset == newTarget.offset
                 && before.model.type(oldTarget.item) == after.model.type(newTarget.item)

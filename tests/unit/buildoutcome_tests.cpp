@@ -342,6 +342,13 @@ TEST_CASE("A larger microcode update that moves others only asks about the FIT t
     CHECK(str(grown.notes[1].text) == "1 file with microcode grew from 1000h to 1400h");
 }
 
+TEST_CASE("A FIT entry for an empty place is no question when the place stays empty")
+{
+    const std::string updates[] = { microcodeFor(0x906EA, 0x400), microcodeFor(0x906EB, 0x400) };
+    const Parsed before(microcodeImage({ updates[0], updates[1] }, 0x1000, false, { 0, 0x400, 0x1000 }));
+    CHECK(summary(outcomeOfUpdate(before, 0, microcodeFor(0x906EA, 0x800))) == "recovery 2 ");
+}
+
 TEST_CASE("A gap in front of an update that no FIT leads to is noted")
 {
     const std::string first = microcodeFor(0x906EA, 0x800);
