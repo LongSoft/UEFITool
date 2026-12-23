@@ -235,6 +235,7 @@ private:
     void loadChanges();
     void saveChanges();
     std::string problemWithOutput(const QString & path) const;
+    void showRefusal();
     bool waitForCheck();
     bool askQuestions(const BuildOutcome & outcome);
     bool saveImage(QString & path);

@@ -165,12 +165,18 @@ void UEFITool::showChanges()
     updateChangeActions();
 }
 
-// The tab comes to the front by itself only when something is in the way of the changes
+// Says what is in the way of the changes, also if the tab was closed. For nothing else it comes to the front
+void UEFITool::showRefusal()
+{
+    ui->builderMessagesDock->show();
+    ui->builderMessagesDock->raise();
+}
+
 void UEFITool::showOutcome()
 {
     showReport();
     if (!changer->outcome().refusals.empty())
-        ui->builderMessagesDock->raise();
+        showRefusal();
 }
 
 namespace {
@@ -512,8 +518,8 @@ bool UEFITool::saveImage(QString & path)
     if (!waitForCheck())
         return false;
     const BuildOutcome outcome = changer->outcome();
-    if (!canBeSaved(outcome)) {
-        ui->builderMessagesDock->raise(); // It says why
+    if (!outcome.canBeSaved()) {
+        showRefusal();
         return false;
     }
     if (!askQuestions(outcome))

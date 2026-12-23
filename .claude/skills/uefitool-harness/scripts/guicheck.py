@@ -765,6 +765,33 @@ SCENARIOS = {
           > tree: current 0.0.0 | AAAAAAAA-0000-0000-0000-000000000000 | File
           > tree: 0.0.0 | AAAAAAAA-0000-0000-0000-000000000000 | Remove | File
         '''),
+    'the Builder tab is closed': (files_of_volume, '''
+        open image.bin
+        do actionLockDocks
+        select 0.0.0
+        hide builderMessagesDock
+        do actionInsertAfter
+        file large.ffs
+        settle
+        tell tab
+          > tab: in front | Can't be saved: * | [Save image...] gray [Log]
+          > *
+          > *
+          > *
+          > *
+          > *
+          > *
+        hide builderMessagesDock
+        do actionSaveImageFile
+        tell tab
+          > tab: in front | Can't be saved: * | [Save image...] gray [Log]
+          > *
+          > *
+          > *
+          > *
+          > *
+          > *
+        '''),
     'a question before saving': (files_of_volume, '''
         open image.bin
         select 0.0.0
