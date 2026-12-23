@@ -1593,7 +1593,6 @@ bool FfsBuilder::buildFields(const UModelIndex & index, BuiltBytes & item, Build
     return true;
 }
 
-// An entry of a FIT whose update moved
 // The first bytes of a hash as text, which are enough to tell it from others in a line of the log
 static UByteArray startOfHash(const UByteArray & hash)
 {
@@ -1601,6 +1600,7 @@ static UByteArray startOfHash(const UByteArray & hash)
     return hash.left(shownBytes).toHex();
 }
 
+// An entry of a FIT whose update moved
 FfsBuilder::BuiltBytes FfsBuilder::buildFitEntry(const UModelIndex & index, const NewReference & change)
 {
     BuiltBytes item = asIs(index);

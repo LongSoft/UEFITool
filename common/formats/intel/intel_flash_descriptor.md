@@ -110,7 +110,9 @@ the other hashes as they come:
 - The backup copy gets the hash too if it has the same bytes as the descriptor.
 - The builder doesn't copy a change into the backup copy, as it can be there to recover from that very change. With
   a change in one of them alone, the refusal says where to make the same one.
-- New data with zeros in the place of the hash keeps them, and the question about broken hashes comes up.
+- New data with zeros in the place of the hash keeps them, and the question about broken hashes comes up. Only zeros say
+  that there is no hash. Any other value there, erased bytes too, is replaced by the right hash if something else in the
+  descriptor changed as well, and refused as a wrong hash if not.
 - A descriptor with a signed manifest keeps its hash, since the manifest can cover it.
 - A signature over a part of the descriptor with the hash keeps it too. One over all of the descriptor doesn't, as
   every change breaks it anyway.

@@ -42,7 +42,7 @@
 //    leads to no item, so the builder knows which references it must update.
 // R8 Integrity records cover bytes of the image; only the OBB hash, whose range the policy doesn't name, has a
 //    record of size 0, at offset 0. A signature block lies in the bytes of its item, after the integrity records
-//    of the signature it belongs to. A stored hash lies in the bytes of its item, behind the first one.
+//    of the signature it belongs to. A stored hash lies in the bytes of its item.
 struct InvariantViolation {
     UString rule;
     UModelIndex index; // invalid for R1-roots
