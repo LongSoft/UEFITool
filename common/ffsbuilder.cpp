@@ -277,13 +277,13 @@ ReplaceResult FfsBuilder::replace(const UModelIndex & root, const std::vector<It
     return build(root, replacementsOnly, image);
 }
 
-// Checks the changes and finds the items to build. The item of the result is the one a change is about
-ReplaceResult FfsBuilder::collectChanges(const UModelIndex & root, const ItemChanges & changes)
+// Checks each change against its item and those before it. The item of the result is the one a change is about
+ReplaceResult FfsBuilder::collectItems(const UModelIndex & root, const ItemChanges & changes,
+                                       std::vector<UModelIndex> & changed)
 {
     ReplaceResult result = { ReplaceErrors::None, UModelIndex(), 0, UModelIndex() };
     if (!root.isValid())
         result.error = ReplaceErrors::NoSuchItem;
-    std::vector<UModelIndex> changed;
     for (size_t i = 0; i < changes.replacements.size() && result.error == ReplaceErrors::None; i++) {
         result.index = changes.replacements[i].index;
         result.error = checkReplacement(root, changes.replacements[i]);
@@ -305,6 +305,14 @@ ReplaceResult FfsBuilder::collectChanges(const UModelIndex & root, const ItemCha
         result.index = changes.kept[i];
         result.error = checkKept(root, changes.kept[i]);
     }
+    return result;
+}
+
+// Checks the changes and finds the items to build
+ReplaceResult FfsBuilder::collectChanges(const UModelIndex & root, const ItemChanges & changes)
+{
+    std::vector<UModelIndex> changed;
+    ReplaceResult result = collectItems(root, changes, changed);
     places.keep(changes.kept);
     collectSplitRests(root);
     for (size_t i = 0; i < changed.size() && result.error == ReplaceErrors::None; i++) {
@@ -319,6 +327,13 @@ ReplaceResult FfsBuilder::check(const UModelIndex & root, const ItemChanges & ch
 {
     reset();
     return collectChanges(root, changes);
+}
+
+UINT8 FfsBuilder::checkAlone(const UModelIndex & root, const ItemChanges & changes)
+{
+    reset();
+    std::vector<UModelIndex> changed;
+    return collectItems(root, changes, changed).error;
 }
 
 ReplaceResult FfsBuilder::build(const UModelIndex & root, const ItemChanges & changes, UByteArray & image)

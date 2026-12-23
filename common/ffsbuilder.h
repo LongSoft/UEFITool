@@ -166,6 +166,9 @@ public:
     // Whether the changes fit the items they are for and each other. Nothing is built, so what only a build finds,
     // such as too little room, isn't known
     ReplaceResult check(const UModelIndex & root, const ItemChanges & changes);
+    // The error of the first change that doesn't fit its item, without looking through the tree for what else the
+    // changes affect
+    UINT8 checkAlone(const UModelIndex & root, const ItemChanges & changes);
 
     // What isn't as it was, each item after the ones in it, with what the build decided in between. It is there
     // for a build that failed, too
@@ -240,6 +243,8 @@ private:
     void logLayout(const UModelIndex & index, const std::vector<VolumePart> & parts, const VolumeLayout & layout);
     void logPacking(const UModelIndex & index, const PackedData & packed);
     bool isInBuild(const UModelIndex & root, const UModelIndex & index) const;
+    ReplaceResult collectItems(const UModelIndex & root, const ItemChanges & changes,
+                               std::vector<UModelIndex> & changed);
     ReplaceResult collectChanges(const UModelIndex & root, const ItemChanges & changes);
     UINT8 checkReplacement(const UModelIndex & root, const ItemReplacement & change);
     UINT8 checkInsertion(const UModelIndex & root, const ItemInsertion & insertion);

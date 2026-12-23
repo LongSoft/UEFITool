@@ -61,16 +61,26 @@ class BuildSession {
 public:
     explicit BuildSession(const TreeModel* treeModel) : model(treeModel), lastNumber(0) { }
 
+    // Whether an item takes a kind of change at all, whatever else is in the list. Looks only at the item and at
+    // those around it, as a window asks for each item that is selected
+    bool allows(const UModelIndex & index, const UINT8 kind) const;
     // Returns the number of the change, which stays its own, or 0 and why it can't be one
     UINT32 add(const ImageChange & change, UString & problem);
+    // Adds changes that belong together, all or none. Returns the number of the first one, or 0 and why not
+    UINT32 addAll(const std::vector<ImageChange> & changes, UString & problem);
     bool takeBack(const UINT32 number);
+    // Takes back the last change, with those that were added together with it
     bool takeBackLast();
-    std::vector<NumberedChange> list() const { return entries; }
+    std::vector<NumberedChange> list() const;
     std::vector<ImageChange> changes() const;
 
 private:
+    struct Entry {
+        NumberedChange numbered;
+        UINT32 step; // The number of the first change that was added together with it
+    };
     const TreeModel* model;
-    std::vector<NumberedChange> entries;
+    std::vector<Entry> entries;
     UINT32 lastNumber;
 
     UString problemWith(const ImageChange & change) const;

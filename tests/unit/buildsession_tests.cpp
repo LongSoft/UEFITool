@@ -199,6 +199,123 @@ TEST_CASE("The number of a change stays its own")
     CHECK(session.changes()[1].index == before.file('B'));
 }
 
+// The kinds of changes an item allows, as their numbers one behind the other
+static std::string allowedKinds(const BuildSession & session, const UModelIndex & index)
+{
+    std::string kinds;
+    for (UINT8 kind = 0; kind <= ChangeKinds::Keep + 1; kind++) {
+        if (session.allows(index, kind))
+            kinds += std::to_string(kind);
+    }
+    return kinds;
+}
+
+TEST_CASE("An item allows what the menu offers for it, whatever else is in the list")
+{
+    const std::string emptyFile = ffsFile('E', EFI_FV_FILETYPE_FREEFORM, "");
+    Parsed before(volumeOf(fileWith('A', 0x20), padFile(0x400), emptyFile, fileWith('B', 0x20)));
+    const UModelIndex volume = before.model.parent(before.file('A'));
+    BuildSession session(&before.model);
+    UString problem;
+    REQUIRE(session.add(changeOf(ChangeKinds::Remove, before.file('A')), problem) != 0);
+    CHECK(allowedKinds(session, before.file('A')) == "1234567");
+    CHECK(allowedKinds(session, before.raw('A')) == "123467");
+    CHECK(allowedKinds(session, volume) == "1257");
+    CHECK(allowedKinds(session, before.model.index(1, 0, volume)) == "123467");
+    CHECK(allowedKinds(session, before.model.index(2, 0, volume)) == "1234567");
+    REQUIRE(before.model.type(before.model.index(4, 0, volume)) == Types::FreeSpace);
+    CHECK(allowedKinds(session, before.model.index(4, 0, volume)) == "");
+    CHECK(allowedKinds(session, UModelIndex()) == "");
+    CHECK(session.list().size() == 1);
+
+    before.model.setAction(before.file('B'), Actions::Remove);
+    CHECK(allowedKinds(session, before.raw('B')) == "");
+}
+
+TEST_CASE("Items around volumes can only be replaced, and those in packed data like all others")
+{
+    const std::string packed =
+        ffsFile('P', EFI_FV_FILETYPE_FREEFORM, zlibSection(ffsSection(EFI_SECTION_RAW, "x")));
+    const Parsed before(microcodeUpdate(0x7D0, 0x800) + std::string(0x800, 'p') + volumeOf(packed, padFile(0x20)));
+    const BuildSession session(&before.model);
+    const UModelIndex root = before.model.index(0, 0);
+    REQUIRE(before.model.type(root) == Types::Image);
+    CHECK(allowedKinds(session, root) == "");
+    const UModelIndex microcode = firstItem(before.model, Types::IntelMicrocode);
+    REQUIRE(microcode.isValid());
+    CHECK(allowedKinds(session, microcode) == "1");
+    const UModelIndex padding = firstItem(before.model, Types::Padding);
+    REQUIRE(padding.isValid());
+    CHECK(allowedKinds(session, padding) == "1");
+    const UModelIndex inside = firstOfSubtype(before.model, Types::Section, EFI_SECTION_RAW);
+    REQUIRE(before.model.compressed(inside));
+    CHECK(allowedKinds(session, inside) == "123467");
+    CHECK(allowedKinds(session, before.model.parent(inside)) == "1234567");
+
+    const Parsed intel(intelImage(false));
+    const UModelIndex region = firstItem(intel.model, Types::Region);
+    REQUIRE(region.isValid());
+    CHECK(allowedKinds(BuildSession(&intel.model), region) == "1");
+}
+
+TEST_CASE("Only the body of an item that has a header can be replaced by itself")
+{
+    TreeModel model;
+    const UModelIndex root = model.addItem(0, Types::Image, 0, UString("Image"), UString(), UString(),
+                                           UByteArray(), toBytes("0123456789"), UByteArray(), UModelIndex());
+    const UModelIndex bare = model.addItem(0, Types::Section, EFI_SECTION_RAW, UString("Bare"), UString(),
+                                           UString(), UByteArray(), toBytes("01234"), UByteArray(), root);
+    const UModelIndex whole = model.addItem(5, Types::Section, EFI_SECTION_RAW, UString("Whole"), UString(),
+                                            UString(), toBytes("56"), toBytes("789"), UByteArray(), root);
+    const BuildSession session(&model);
+    CHECK(session.allows(bare, ChangeKinds::Replace));
+    CHECK_FALSE(session.allows(bare, ChangeKinds::ReplaceBody));
+    CHECK(session.allows(whole, ChangeKinds::ReplaceBody));
+}
+
+TEST_CASE("Changes that belong together come and go as one")
+{
+    const Parsed before(volumeOf(fileWith('A', 0x20), fileWith('B', 0x20), fileWith('C', 0x20)));
+    BuildSession session(&before.model);
+    UString problem;
+    std::vector<ImageChange> changes;
+    changes.push_back(changeOf(ChangeKinds::Remove, before.file('A')));
+    changes.push_back(changeOf(ChangeKinds::Remove, before.model.parent(before.file('A'))));
+    CHECK(session.addAll(changes, problem) == 0);
+    CHECK(holds(str(problem), "can't be removed"));
+    CHECK(session.list().empty());
+
+    changes[1].index = before.file('B');
+    changes.push_back(changeOf(ChangeKinds::Keep, before.file('C')));
+    problem = UString();
+    const UINT32 first = session.addAll(changes, problem);
+    CHECK(problem.isEmpty());
+    REQUIRE(session.list().size() == 3);
+    CHECK(session.list()[0].number == first);
+    CHECK(session.list()[2].number == first + 2);
+    REQUIRE(session.add(changeOf(ChangeKinds::ReplaceBody, before.raw('C'), "x"), problem) != 0);
+    CHECK(session.takeBackLast());
+    CHECK(session.list().size() == 3);
+    CHECK(session.takeBack(first + 1));
+    CHECK(session.list().size() == 2);
+    CHECK(session.takeBackLast());
+    CHECK(session.list().empty());
+    CHECK_FALSE(session.takeBackLast());
+}
+
+TEST_CASE("Nothing is added for no changes, nor when one of them loses another")
+{
+    const Parsed before(volumeOf(fileWith('A', 0x20), fileWith('B', 0x20)));
+    BuildSession session(&before.model);
+    UString problem;
+    CHECK(session.addAll(std::vector<ImageChange>(), problem) == 0);
+    CHECK_FALSE(problem.isEmpty());
+    const std::vector<ImageChange> twice(2, changeOf(ChangeKinds::Remove, before.file('A')));
+    CHECK(session.addAll(twice, problem) == 0);
+    CHECK(holds(str(problem), "removed already"));
+    CHECK(session.list().empty());
+}
+
 TEST_CASE("An item that isn't built can't be changed")
 {
     Parsed before(volumeOf(fileWith('A', 0x20), fileWith('B', 0x20)));

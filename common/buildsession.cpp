@@ -281,12 +281,43 @@ UString BuildSession::problemWith(const ImageChange & change) const
     if (builder.check(root, itemChangesOf(together)).error == ReplaceErrors::None)
         return UString();
     for (size_t i = 0; i < entries.size(); i++) {
-        together.assign(1, entries[i].change);
+        together.assign(1, entries[i].numbered.change);
         together.push_back(change);
         if (builder.check(root, itemChangesOf(together)).error != ReplaceErrors::None)
-            return conflictOf(*model, change, entries[i].change);
+            return conflictOf(*model, change, entries[i].numbered.change);
     }
     return nameOf(*model, change.index) + UString(" can't be changed together with the others in the list");
+}
+
+// Whether a kind of change makes sense for the type of an item. The builder would take more, such as other bytes
+// for a single entry of a table, but nobody could tell what that leads to
+static bool suitsType(const TreeModel & model, const UModelIndex & index, const UINT8 kind)
+{
+    const UINT8 type = model.type(index);
+    const bool isPart = type == Types::File || type == Types::Section;
+    const bool isVolumeOrPart = isPart || type == Types::Volume;
+    const bool isMicrocode = type == Types::IntelMicrocode || type == Types::AmdMicrocode;
+    switch (kind) {
+        case ChangeKinds::Replace:
+            return isVolumeOrPart || isMicrocode || type == Types::Region || type == Types::Padding;
+        case ChangeKinds::ReplaceBody:  return isVolumeOrPart && !model.hasEmptyHeader(index);
+        case ChangeKinds::InsertBefore:
+        case ChangeKinds::InsertBehind:
+        case ChangeKinds::Remove:       return isPart;
+        case ChangeKinds::InsertInto:
+        case ChangeKinds::Keep:         return isVolumeOrPart;
+    }
+    return false;
+}
+
+bool BuildSession::allows(const UModelIndex & index, const UINT8 kind) const
+{
+    if (!index.isValid() || !suitsType(*model, index, kind))
+        return false;
+    // Data that is large enough for a file and for a section, as only the item is in question
+    const ImageChange change = { kind, index, UByteArray((int)sizeof(EFI_FFS_FILE_HEADER), '\0'), UString() };
+    const ItemChanges changes = itemChangesOf(std::vector<ImageChange>(1, change));
+    return FfsBuilder(model).checkAlone(model->index(0, 0), changes) == ReplaceErrors::None;
 }
 
 UINT32 BuildSession::add(const ImageChange & change, UString & problem)
@@ -295,15 +326,36 @@ UINT32 BuildSession::add(const ImageChange & change, UString & problem)
     if (!problem.isEmpty())
         return 0;
     lastNumber++;
-    const NumberedChange entry = { lastNumber, change };
+    const Entry entry = { { lastNumber, change }, lastNumber };
     entries.push_back(entry);
     return lastNumber;
+}
+
+UINT32 BuildSession::addAll(const std::vector<ImageChange> & changes, UString & problem)
+{
+    const std::vector<Entry> before = entries;
+    problem = UString();
+    if (changes.empty())
+        problem = UString("There are no changes to add");
+    UINT32 first = 0;
+    for (size_t i = 0; i < changes.size() && problem.isEmpty(); i++) {
+        const UINT32 number = add(changes[i], problem);
+        if (number == 0)
+            break;
+        if (first == 0)
+            first = number;
+        entries.back().step = first;
+    }
+    if (problem.isEmpty())
+        return first;
+    entries = before;
+    return 0;
 }
 
 bool BuildSession::takeBack(const UINT32 number)
 {
     for (size_t i = 0; i < entries.size(); i++) {
-        if (entries[i].number != number)
+        if (entries[i].numbered.number != number)
             continue;
         entries.erase(entries.begin() + (std::ptrdiff_t)i);
         return true;
@@ -315,14 +367,24 @@ bool BuildSession::takeBackLast()
 {
     if (entries.empty())
         return false;
-    entries.pop_back();
+    const UINT32 step = entries.back().step;
+    while (!entries.empty() && entries.back().step == step)
+        entries.pop_back();
     return true;
+}
+
+std::vector<NumberedChange> BuildSession::list() const
+{
+    std::vector<NumberedChange> numbered;
+    for (size_t i = 0; i < entries.size(); i++)
+        numbered.push_back(entries[i].numbered);
+    return numbered;
 }
 
 std::vector<ImageChange> BuildSession::changes() const
 {
     std::vector<ImageChange> list;
     for (size_t i = 0; i < entries.size(); i++)
-        list.push_back(entries[i].change);
+        list.push_back(entries[i].numbered.change);
     return list;
 }
