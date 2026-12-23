@@ -190,7 +190,7 @@ private:
     ChangedTreeModel* changedModel; // What the view shows. All other indexes are those of the engine's tree
     ImageChanger* changer;
     BuilderPanel* builderPanel;
-    QString whyNoChanges;              // Shown in the Builder tab for an image that can't be changed
+    QString whyNoChanges; // Shown in the Builder tab for an image that can't be changed
     // A list that was loaded, with the numbers its changes got
     struct LoadedList {
         std::string path;
