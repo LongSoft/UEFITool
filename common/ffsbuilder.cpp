@@ -1267,6 +1267,12 @@ bool FfsBuilder::placeMicrocode(const UModelIndex & index, const std::vector<Vol
         movedUpdates.push_back(std::make_pair(item, data.changed));
         addLogEntry(item, BuildResults::Moved, usprintf("Moved from %Xh to %Xh", moved.from, moved.to), causes);
     }
+    for (size_t i = 0; i < layout.taken.size(); i++) {
+        const TakenRoom & room = layout.taken[i];
+        addLogEntry(parts[room.part].index, BuildResults::Tried,
+                    usprintf("Gives %Xh of the %Xh empty bytes in front of its data", room.taken, room.room),
+                    causes);
+    }
     if (size != oldSize)
         addLogEntry(index, BuildResults::Grown, usprintf("Body grown from %Xh to %Xh", oldSize, (UINT32)size),
                     causes);

@@ -288,6 +288,26 @@ TEST_CASE("The file with the updates grows into a pad file up to a place that a 
     CHECK(refused.before.model.subtype(refused.result.blockedBy) == EFI_FV_FILETYPE_PAD);
 }
 
+TEST_CASE("The log says how many empty bytes in front of unknown data an update takes")
+{
+    const std::string data(0x200, '\xAA');
+    const std::string image = imageOf({ first, second, std::string(0x800, '\xFF') + data }, 0x200, { 0, 0x400 });
+    const std::string line = "of the 800h empty bytes in front of its data";
+    const std::string larger = microcodeFor(0x906EA, 0x800);
+    const Rebuilt rebuilt(image, MICROCODE_FILE_BODY, larger);
+    rebuilt.check(imageOf({ larger, second, std::string(0x400, '\xFF') + data }, 0x200, { 0, 0x800 }));
+    REQUIRE(rebuilt.linesWith(line).size() == 1);
+    CHECK(str(rebuilt.linesWith(line)[0].text) == "Gives 400h " + line);
+    CHECK(rebuilt.before.model.type(rebuilt.linesWith(line)[0].index) == Types::Padding);
+
+    CHECK(Rebuilt(image, MICROCODE_FILE_BODY, microcodeFor(0x906EC, 0x400)).linesWith(line).empty());
+    CHECK(Rebuilt(imageOf({ microcodeFor(0x906EA, 0x800), second, std::string(0x800, '\xFF') + data }, 0x200,
+                          { 0, 0x800 }),
+                  MICROCODE_FILE_BODY, first)
+              .linesWith(line)
+              .empty());
+}
+
 TEST_CASE("An update that nothing leads to is in the way of a larger one")
 {
     const std::string image = imageOf({ first, second, third }, 0x800, { 0, 0x400 });

@@ -299,6 +299,11 @@ MicrocodeLayout layOutMicrocode(const TreeModel* model, ItemPlaces & places, con
         const int end = (int)layout.body.size();
         layout.body += empty.mid(end, (int)piece.place - end);
         layout.body += parts[piece.part].bytes.mid((int)piece.room);
+        const UINT32 roomStart = piece.oldPlace - piece.room;
+        if (piece.room > 0 && (UINT32)end > roomStart) {
+            const TakenRoom taken = { piece.part, piece.room, (UINT32)end - roomStart };
+            layout.taken.push_back(taken);
+        }
         const UINT32 headerSize = model->headerSize(holder);
         const MovedPart moved = { piece.part, headerSize + piece.oldPlace, headerSize + (UINT32)piece.place };
         if (moved.from != moved.to)

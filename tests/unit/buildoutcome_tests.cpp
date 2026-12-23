@@ -541,6 +541,25 @@ TEST_CASE("A smaller update can leave room in front of data that the parser does
     CHECK(summary(outcomeOfUpdate(before, 0x400, microcodeFor(0x906EB, 0x400))) == "recovery 1 ");
 }
 
+TEST_CASE("Unknown data that is to be kept in place has its bytes there behind a smaller update")
+{
+    const std::string updates[] = { microcodeFor(0x906EA, 0x400), microcodeFor(0x906EB, 0x800) };
+    const std::string data(0x200, '\xAA');
+    const Parsed before(microcodeImage({ updates[0], updates[1], data }, 0x400, false, { 0, 0x400 }));
+    const UModelIndex kept = before.model.findByBase(MICROCODE_FILE_BODY + 0xC00);
+    REQUIRE(before.model.type(kept) == Types::Padding);
+    std::vector<ImageChange> changes = {
+        { ChangeKinds::Replace, before.model.findByBase(MICROCODE_FILE_BODY + 0x400),
+          toBytes(microcodeFor(0x906EB, 0x400)), UString() },
+        { ChangeKinds::Keep, kept, UByteArray(), UString() },
+    };
+    const BuildOutcome smaller = tryChanges(before.image(), changes);
+    CHECK(summary(smaller) == "recovery 1 ");
+    CHECK(textOf(smaller.image)
+          == microcodeImage({ updates[0], microcodeFor(0x906EB, 0x400), std::string(0x400, '\xFF') + data }, 0x400,
+                            false, { 0, 0x400 }));
+}
+
 TEST_CASE("The old update fits again where a smaller one left room in front of unknown data")
 {
     const std::string updates[] = { microcodeFor(0x906EA, 0x400), microcodeFor(0x906EB, 0x800) };

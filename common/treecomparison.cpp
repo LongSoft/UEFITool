@@ -786,6 +786,18 @@ static bool hasFixedPlace(const TreeModel & model, const UModelIndex & index)
     return false;
 }
 
+// Whether a padding has its bytes where they were, in one that begins earlier. What is empty in front of unknown
+// data belongs to the same item
+static bool isInLargerPadding(const TreeModel & oldModel, const UModelIndex & padding, const TreeModel & newModel)
+{
+    UINT32 offset = 0;
+    const UModelIndex found = newModel.findByBase(oldModel.base(padding), UModelIndex(), &offset);
+    const UByteArray bytes = oldModel.full(padding);
+    return oldModel.type(padding) == Types::Padding
+        && newModel.type(found) == Types::Padding
+        && newModel.full(found).mid((int)offset, bytes.size()) == bytes;
+}
+
 // Looks the items that must not move up by their places
 void TreeComparison::comparePlaces(const UModelIndex & index)
 {
@@ -803,7 +815,8 @@ void TreeComparison::comparePlaces(const UModelIndex & index)
                && (newModel.type(found) != oldModel.type(index)
                    || newModel.subtype(found) != oldModel.subtype(index)))
             found = newModel.parent(found);
-        if (!found.isValid() || newModel.base(found) != base)
+        const bool isThere = found.isValid() && newModel.base(found) == base;
+        if (!isThere && !(isKept && isInLargerPadding(oldModel, index, newModel)))
             addDifference(index, found, usprintf("has to stay at %Xh, and isn't there", base));
     }
     for (int i = 0; i < oldModel.rowCount(index) && !isChanged; i++)

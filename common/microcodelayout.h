@@ -26,9 +26,17 @@ WITHOUT WARRANTIES OR REPRESENTATIONS OF ANY KIND, EITHER EXPRESS OR IMPLIED.
 // their items or list their sizes need more than that
 bool holdsMovableMicrocode(const TreeModel* model, const UModelIndex & holder);
 
+// Unknown data with empty bytes in front of it, some of which updates take now
+struct TakenRoom {
+    size_t part;
+    UINT32 room; // How many of them it had
+    UINT32 taken;
+};
+
 struct MicrocodeLayout {
     UByteArray body;              // Empty when the updates don't fit
     std::vector<MovedPart> moved; // From the first to the last, by their offsets in the item
+    std::vector<TakenRoom> taken;
     UINT32 missing;               // How many bytes are too few
     UModelIndex blockedBy;        // An item that stays and is in the way, or the entry of a FIT that leads to the
                                   // empty place there. Invalid for the end of the item
