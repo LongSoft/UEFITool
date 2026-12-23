@@ -968,9 +968,13 @@ void UEFITool::exit()
     close();
 }
 
+// Qt takes a window that is about to close for a closed one. So a second "Quit", such as one of the Dock, would
+// end the program while the question about the changes is still open, and is ignored until that is answered
 void UEFITool::closeEvent(QCloseEvent* event)
 {
+    QCoreApplication::instance()->installEventFilter(this);
     event->setAccepted(mayLoseChanges());
+    QCoreApplication::instance()->removeEventFilter(this);
 }
 
 void UEFITool::onDockStateChange()
@@ -1381,6 +1385,10 @@ bool UEFITool::parseProgress(void* context, const UINT8 phase, const UINT64 done
 // Emit double click signal of QListWidget on enter/return key pressed
 bool UEFITool::eventFilter(QObject* obj, QEvent* event)
 {
+    if (event->type() == QEvent::Quit) { // Only while the window is about to close
+        event->ignore();
+        return true;
+    }
     if (event->type() == QEvent::KeyPress) {
         QKeyEvent* key = static_cast<QKeyEvent*>(event);
 

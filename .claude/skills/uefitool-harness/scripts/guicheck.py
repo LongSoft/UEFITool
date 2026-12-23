@@ -748,6 +748,23 @@ SCENARIOS = {
         tell tree
           > tree: current 0.0.1 | DDDDDDDD-0000-0000-0000-000000000000 | File
         '''),
+    'quit twice': (files_of_volume, '''
+        open image.bin
+        select 0.0.0
+        do actionRemove
+        quit
+        tell dialog
+          > dialog: message | The changes to image.bin aren't saved. | Cancel*, Discard changes, Save image...
+        quit
+        tell dialog
+          > dialog: message | The changes to image.bin aren't saved. | Cancel*, Discard changes, Save image...
+        answer Cancel
+        tell window
+          > window: open
+        tell tree
+          > tree: current 0.0.0 | AAAAAAAA-0000-0000-0000-000000000000 | File
+          > tree: 0.0.0 | AAAAAAAA-0000-0000-0000-000000000000 | Remove | File
+        '''),
     'a question before saving': (files_of_volume, '''
         open image.bin
         select 0.0.0
