@@ -95,7 +95,7 @@ private:
     std::set<const void*> sameItems;             // Of the new tree, with all in them
     std::set<UINT32> oldRightHashes;             // Of each tree, the groups of the right hashes and signatures
     std::set<UINT32> newRightHashes;
-    std::map<const void*, bool> reordered; // By the volume, whether its drivers can start in another order
+    std::map<const void*, OtherOrder> reordered; // By the volume
     std::vector<StartOrderChange> newStartOrders;
 
     void collectSplitRests(const UModelIndex & index);
@@ -138,7 +138,7 @@ private:
     bool isBesideNeighbour(const std::vector<ExpectedItem> & expected, const std::vector<size_t> & places,
                            const size_t number);
     bool hasAllowedOrder(const std::vector<ExpectedItem> & expected, const std::vector<UModelIndex> & found,
-                         const std::vector<size_t> & places, const bool hasNewStartOrder);
+                         const std::vector<size_t> & places, const OtherOrder & order);
     void compareStartOrders(const UModelIndex & oldVolume, const UModelIndex & newVolume,
                             const std::vector<ExpectedItem> & expected, const std::vector<UModelIndex> & found,
                             const std::vector<size_t> & places);

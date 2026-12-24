@@ -67,7 +67,7 @@ std::vector<OtherOrder> otherOrdersIn(const TreeModel & model, const std::vector
         const bool hasNewStartOrder = log[i].result == BuildResults::Reordered;
         if (!hasNewStartOrder && log[i].result != BuildResults::Passed)
             continue;
-        OtherOrder order = { log[i].index, hasNewStartOrder };
+        OtherOrder order = { log[i].index, hasNewStartOrder, !hasNewStartOrder };
         if (model.type(order.volume) != Types::Volume)
             order.volume = model.parent(order.volume);
         size_t known = 0;
@@ -76,6 +76,7 @@ std::vector<OtherOrder> otherOrdersIn(const TreeModel & model, const std::vector
         if (known == orders.size())
             orders.push_back(order);
         orders[known].hasNewStartOrder = orders[known].hasNewStartOrder || hasNewStartOrder;
+        orders[known].hasPassed = orders[known].hasPassed || !hasNewStartOrder;
     }
     return orders;
 }

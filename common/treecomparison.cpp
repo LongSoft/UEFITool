@@ -84,7 +84,7 @@ TreeComparison::TreeComparison(const TreeModel & before, const TreeModel & after
         keptItems.insert(changes.kept[i].internalPointer());
     oldPlaces.keep(changes.kept);
     for (size_t i = 0; i < otherOrders.size(); i++)
-        reordered[otherOrders[i].volume.internalPointer()] = otherOrders[i].hasNewStartOrder;
+        reordered[otherOrders[i].volume.internalPointer()] = otherOrders[i];
 }
 
 void TreeComparison::collectSplitRests(const UModelIndex & index)
@@ -886,7 +886,7 @@ static bool isInOldOrder(const std::vector<size_t> & places, const std::vector<b
 // Whether the files of a volume with another order come in one that a build can give it
 bool TreeComparison::hasAllowedOrder(const std::vector<ExpectedItem> & expected,
                                      const std::vector<UModelIndex> & found, const std::vector<size_t> & places,
-                                     const bool hasNewStartOrder)
+                                     const OtherOrder & order)
 {
     const size_t count = places.size();
     std::vector<bool> stays(count, false);
@@ -909,12 +909,13 @@ bool TreeComparison::hasAllowedOrder(const std::vector<ExpectedItem> & expected,
             return false;
         if (isFile)
             lastWithGuid[name] = places[i];
+        const bool isDriver = order.hasNewStartOrder && isMovableDriver(newModel, found[i]);
+        isInFront[i] = !isDriver;
         stays[i] = !expected[i].insertion && oldPlaces.stayReason(expected[i].index).reason != StayReasons::None;
-        canPass[i] = !stays[i];
-        isStarted[i] = isStartedFile(newModel, found[i]);
-        isInFront[i] = !isMovableDriver(newModel, found[i]);
+        canPass[i] = !stays[i] && !isDriver;
+        isStarted[i] = !isDriver && isStartedFile(newModel, found[i]);
     }
-    if (hasNewStartOrder)
+    if (!order.hasPassed)
         return isInOldOrder(places, isInFront);
     return isInOldOrder(places, stays) && isInOldOrder(places, canPass) && isInOldOrder(places, isStarted);
 }
@@ -947,7 +948,7 @@ void TreeComparison::compareChildren(const UModelIndex & oldParent, const UModel
     std::vector<UModelIndex> found;
     addExpected(oldParent, expected);
     addContent(newModel, newParent, false, found);
-    const std::map<const void*, bool>::const_iterator order = reordered.find(oldParent.internalPointer());
+    const std::map<const void*, OtherOrder>::const_iterator order = reordered.find(oldParent.internalPointer());
     if (order == reordered.end()) {
         placeInto(oldParent, found, expected);
         takeLoose(oldParent, newParent, expected, found);
@@ -958,7 +959,7 @@ void TreeComparison::compareChildren(const UModelIndex & oldParent, const UModel
         const std::vector<size_t> places = followOrder(expected, found);
         if (!hasAllowedOrder(expected, found, places, order->second))
             addDifference(oldParent, newParent, UString("has its files in an order that nothing explains"));
-        else if (order->second)
+        if (order->second.hasNewStartOrder)
             compareStartOrders(oldParent, newParent, expected, found, places);
     }
     if (expected.size() != found.size())

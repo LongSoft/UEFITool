@@ -149,7 +149,8 @@ struct BuildLogEntry {
 // A volume whose files aren't in the order they were
 struct OtherOrder {
     UModelIndex volume;
-    bool hasNewStartOrder; // Its drivers got another order, or else files only passed some that have to stay
+    bool hasNewStartOrder; // Its drivers got another order
+    bool hasPassed;        // Files passed some that have to stay
 };
 
 // The volumes that a build gave another order, by its log

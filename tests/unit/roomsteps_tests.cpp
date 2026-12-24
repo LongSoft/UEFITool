@@ -613,6 +613,29 @@ TEST_CASE("Of two packed volumes, the larger one gets another order first")
     CHECK(judgeBuild(before.image(), after.image(), changes, built.log).canBeSaved());
 }
 
+TEST_CASE("Files of one volume can pass one that stays, and its drivers get another order as well")
+{
+    std::vector<std::string> files;
+    files.push_back(typedFile('R', EFI_FV_FILETYPE_RAW, 0x100));
+    files.push_back(typedFile('W', EFI_FV_FILETYPE_RAW, 0x100));
+    const std::vector<std::string> drivers = pairedDrivers();
+    files.insert(files.end(), drivers.begin(), drivers.end());
+    const std::string section =
+        ffsSection(EFI_SECTION_FIRMWARE_VOLUME_IMAGE, withSmallBlocks(ffsVolume(files, 0x4900)));
+    const UByteArray stream = tianoCompress(toBytes(section), COMPRESSION_ALGORITHM_EFI11);
+    const std::string file =
+        ffsFile('P', EFI_FV_FILETYPE_FIRMWARE_VOLUME_IMAGE, compressedSection(stream, (UINT32)section.size()));
+    const Parsed before(volumeAround(file, 0x418));
+    const ItemChanges changes = keeping(replacing(before.raw('R'), noiseOf(0x1000, 99), true), before.file('W'));
+    const StepResult built = builtUpTo(before, changes, RoomSteps::Order);
+    CAPTURE(built.steps);
+    REQUIRE(built.result.error == ReplaceErrors::None);
+    CHECK(linesOf(built, BuildResults::Passed).size() >= 1);
+    CHECK(linesOf(built, BuildResults::Reordered).size() == 1);
+    const Parsed after(built.image);
+    CHECK(judgeBuild(before.image(), after.image(), changes, built.log).canBeSaved());
+}
+
 // Drivers of two kinds of data in turns, each with 16 byte values of its own. A packer learns them anew each time
 // the kind changes, however large its window is. Those of the second kind are larger
 static std::vector<std::string> driversOfTwoKinds()

@@ -641,7 +641,7 @@ static std::string differencesInOrder(const std::string & oldImage, const std::s
 {
     const Parsed before(oldImage);
     const Parsed after(newImage);
-    const OtherOrder order = { before.model.parent(before.file('A')), hasNewStartOrder };
+    const OtherOrder order = { before.model.parent(before.file('A')), hasNewStartOrder, !hasNewStartOrder };
     TreeComparison comparison(before.model, after.model, changes, std::vector<OtherOrder>(1, order));
     const std::vector<TreeDifference> found = comparison.find();
     std::string text;
@@ -724,7 +724,7 @@ TEST_CASE("A new file is next to the one that the change names, whatever order t
     for (size_t i = 0; i < sizeof(cases) / sizeof(cases[0]); i++) {
         CAPTURE(i);
         const Parsed after(volumeInOrder(cases[i].order));
-        const OtherOrder order = { before.model.parent(before.file('A')), true };
+        const OtherOrder order = { before.model.parent(before.file('A')), true, false };
         const ItemChanges changes = inserting(before.file('A'), cases[i].place, file);
         TreeComparison comparison(before.model, after.model, changes, std::vector<OtherOrder>(1, order));
         CHECK(comparison.find().empty() == cases[i].isRight);
@@ -732,7 +732,7 @@ TEST_CASE("A new file is next to the one that the change names, whatever order t
     }
     const Parsed after(volumeInOrder("CNBA"));
     const UModelIndex volume = before.model.parent(before.file('A'));
-    const OtherOrder order = { volume, true };
+    const OtherOrder order = { volume, true, false };
     const ItemChanges into = inserting(volume, InsertPlaces::Into, file);
     TreeComparison comparison(before.model, after.model, into, std::vector<OtherOrder>(1, order));
     CHECK(comparison.find().empty());
@@ -748,7 +748,7 @@ TEST_CASE("Files that only pass one that has to stay keep their order, and so do
     const std::string driver = typedFile('A', EFI_FV_FILETYPE_DRIVER, 0x20);
     const Parsed before(volumeOf(a, pinned, padFile(0x200), b));
     const Parsed after(volumeOf(pinned, a, padFile(0x200), b));
-    const OtherOrder order = { before.model.parent(before.file('A')), false };
+    const OtherOrder order = { before.model.parent(before.file('A')), false, true };
     const std::vector<OtherOrder> orders(1, order);
     const ItemChanges none;
     TreeComparison passed(before.model, after.model, none, orders);
@@ -772,7 +772,7 @@ TEST_CASE("A driver that gets other data counts for the start order, and one tha
 {
     const Parsed before(volumeInOrder("ABCD"));
     const UModelIndex volume = before.model.parent(before.file('A'));
-    const OtherOrder order = { volume, true };
+    const OtherOrder order = { volume, true, false };
     const std::vector<OtherOrder> orders(1, order);
 
     const Parsed other(volumeInOrder("ACXD"));
@@ -806,11 +806,16 @@ TEST_CASE("The log of a build names the volumes that got another order")
     REQUIRE(orders.size() == 1);
     CHECK(orders[0].volume == volume);
     CHECK_FALSE(orders[0].hasNewStartOrder);
+    CHECK(orders[0].hasPassed);
     log[2].index = volume;
     log[2].result = BuildResults::Reordered;
     orders = otherOrdersIn(before.model, log);
     REQUIRE(orders.size() == 1);
     CHECK(orders[0].hasNewStartOrder);
+    CHECK(orders[0].hasPassed);
+    orders = otherOrdersIn(before.model, std::vector<BuildLogEntry>(1, log[2]));
+    REQUIRE(orders.size() == 1);
+    CHECK_FALSE(orders[0].hasPassed);
 }
 
 TEST_CASE("The comparison stops after 20 differences")
