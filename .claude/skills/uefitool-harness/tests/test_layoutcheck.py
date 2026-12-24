@@ -162,6 +162,28 @@ class LayoutCheck(unittest.TestCase):
         self.check(['refused for new code that is linked for its place'], step, BUILT,
                    outcome='refused not-linked')
 
+    def test_packed_data_that_was_damaged_can_have_another_message_once_it_is_whole(self):
+        old = '## messages\n[0.1.0] error SEC-018: Compressed data is damaged: a block is empty\n'
+        lines = [BUILT, 'message [%s] error SEC-017 at 60h: Decompressed size stored in header 4h differs']
+        for path, snapshot, count in (('0.1.0', old, 0), ('0.1.0', '## messages\n', 1), ('0.2.0', old, 1)):
+            log = log_of('remove [0.1.0.0.3] file in packed data', lines[0], lines[1] % path,
+                         'outcome refused message')
+            self.assertEqual(len(layoutcheck.unexplained(snapshot, log)), count, path + snapshot)
+
+    def test_a_grown_hash_file_can_look_like_one_with_a_short_size(self):
+        short = 'message [0.1.0] warning PHX-001 at 48h: Phoenix protected ranges hash file has 94h bytes'
+        lines = [BUILT, 'problem [0.1] now [0.1] has 2 items, not 3', short,
+                 'message [0.1] error FILE-001 at 0h: File header parsing failed with invalid size']
+        grown = 'grow by 8h [0.1.0] file in the image'
+        refused = 'outcome refused tree message asks own-file'
+        self.assertEqual(layoutcheck.unexplained('', log_of(grown, *lines, refused)), [])
+        self.assertEqual(layoutcheck.not_built(log_of(grown, *lines, refused)), ['would get another size 1'])
+        # Only the changed file, only if it grew, and never in an image that would be saved
+        for step, outcome in (('grow by 8h [0.1.1] file in the image', refused),
+                              ('remove [0.1.0] file in the image', refused),
+                              (grown, 'outcome asks own-file')):
+            self.assertNotEqual(layoutcheck.unexplained('', log_of(step, *lines, outcome)), [], step + outcome)
+
     def test_a_log_has_to_be_whole(self):
         log = log_of('remove [0.1.2] file in the image', BUILT, 'outcome clean')
         self.assertEqual(layoutcheck.unexplained('', log[:-5]), ['the log has no end'])

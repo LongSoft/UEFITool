@@ -37,6 +37,11 @@ HASHES = re.compile(r'\b(?:hash|hashes|signature|signed|verified)\b', re.I)
 DUPLICATE = re.compile(r'\bduplicate GUID\b')
 # Data that is read as a whole, so that it is wrong with bytes more or less
 WHOLE_DATA = re.compile(r'\b(?:Apriori file has size|Unaligned volume)\b')
+# Packed data that is damaged. Packed again, it is whole, and the parser can tell what else is wrong with it
+DAMAGED = re.compile(r'^\[([0-9.]+)\] error SEC-018\b', re.M)
+# The table of a hash file has two layouts, and nothing in the file tells which. So one that grows by a few bytes
+# can have the size of the other table, which the parser takes for a header that states the table alone
+SHORT_SIZE = re.compile(r'^message \[([0-9.]+)\] warning PHX-001\b')
 
 
 def is_in(path, holder):
@@ -47,10 +52,10 @@ def around(path):
     return path.rpartition('.')[0]
 
 
-def is_expected(step, path, text, copy):
+def is_expected(step, path, text, copy, damaged):
     """Whether a change like this one brings such a message"""
     operation, item = step.group(1), step.group(2)
-    if HASHES.search(text):
+    if HASHES.search(text) or path in damaged:
         return True
     if DUPLICATE.search(text):
         return operation == 'double'
@@ -141,10 +146,20 @@ def steps_of(log):
     return steps
 
 
-def unexplained_in(lines):
+def is_read_as_short(lines):
+    """Whether the parser gives a file that grew another size than its header, and the image isn't saved"""
+    step, outcome = STEP.match(lines[0]), outcome_of(lines)
+    if not step or not step.group(1).startswith('grow') or outcome is None or 'tree' not in outcome[0]:
+        return False
+    return any(m.group(1) == step.group(2) for m in map(SHORT_SIZE.match, lines) if m)
+
+
+def unexplained_in(lines, damaged):
     step = STEP.match(lines[0])
     if not step:
         return ['unknown step: ' + lines[0]]
+    if is_read_as_short(lines):
+        return []
     found = []
     error = ERROR.match(lines[1]) if len(lines) > 1 else None
     if error:
@@ -161,16 +176,17 @@ def unexplained_in(lines):
         message = MESSAGE.match(line)
         if COPY.match(line) or EFFECTS.match(line) or line.startswith(('note [', 'outcome ')):
             continue
-        if not message or not is_expected(step, message.group(1), message.group(3), copy):
+        if not message or not is_expected(step, message.group(1), message.group(3), copy, damaged):
             found.append(line)
     if len(lines) > 1 and (error or BUILT.match(lines[1])):
         found += wrong_in_outcome(step, lines, copy)
     return ['%s: %s' % (lines[0][2:], line) for line in found]
 
 
-def unexplained(_, log):
+def unexplained(snapshot, log):
     """What a user would have to be told is a bug"""
-    found = [line for lines in steps_of(log) for line in unexplained_in(lines)]
+    damaged = set(DAMAGED.findall(snapshot))
+    found = [line for lines in steps_of(log) for line in unexplained_in(lines, damaged)]
     if not log.endswith('done\n'):
         found.append('the log has no end')
     return found
@@ -183,4 +199,5 @@ def not_built(log):
         error = ERROR.match(lines[1]) if len(lines) > 1 else None
         if error and int(error.group(1)) in EXPECTED_ERRORS:
             counts[EXPECTED_ERRORS[int(error.group(1))]] += 1
-    return ['%s %d' % pair for pair in sorted(counts.items())]
+        counts['would get another size'] += is_read_as_short(lines)
+    return ['%s %d' % pair for pair in sorted(counts.items()) if pair[1]]

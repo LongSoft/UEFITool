@@ -100,6 +100,10 @@ static bool fitsStep(const TreeModel & model, ItemPlaces & places, const UModelI
     const bool isOnlySection = !step.isFile && model.rowCount(model.parent(index)) == 1;
     if (step.operation == Operations::Remove && isOnlySection)
         return false;
+    // Behind unknown data, sections can only be replaced
+    const UModelIndex firstItem = model.index(0, 0, model.parent(index));
+    if (!step.isFile && !isReplaced && model.type(firstItem) != Types::Section)
+        return false;
     if (step.operation == Operations::Remove || step.operation == Operations::Double)
         return places.stayReason(index).reason == StayReasons::None;
     bool isRaw = subtype == EFI_SECTION_RAW;
@@ -294,7 +298,18 @@ static void dumpStep(std::ostream & out, const ParsedImage & image, const ParseO
         out << "problem now [" << path(broken[i].index) << "] " << esc(str(broken[i].text)) << '\n';
     const std::vector<Message> messages = parser.getMessages();
     const ParsedImage changed = { built, newModel, messages };
-    const std::vector<BuildEffect> effects = effectsOf(image, changed);
+    std::vector<ItemPair> newItems;
+    for (size_t i = 0; i < changes.replacements.size(); i++) {
+        const ItemPair item = { changes.replacements[i].index, comparison.replaced(i) };
+        if (item.after.isValid())
+            newItems.push_back(item);
+    }
+    for (size_t i = 0; i < changes.insertions.size(); i++) {
+        const ItemPair item = { UModelIndex(), comparison.inserted(i) };
+        if (item.after.isValid())
+            newItems.push_back(item);
+    }
+    const std::vector<BuildEffect> effects = effectsOf(image, changed, newItems);
     size_t expected = countReferencesInto(image.model, image.model.index(0, 0), step.item);
     for (size_t i = 0; i < effects.size(); i++) {
         const bool isTarget = effects[i].kind == BuildEffectKinds::OtherTarget;
