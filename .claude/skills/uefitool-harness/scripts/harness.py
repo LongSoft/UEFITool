@@ -899,11 +899,21 @@ def cmd_land(a):
 
 
 def cmd_mutate(a):
-    """Breaks new code in one place at a time: a variant the unit tests don't notice is a missing test"""
-    missed = stopped_message(steps.mutate, REPO, os.path.join(BUILDS, 'plain'), a.file,
-                             steps.parse_variants(a.variants), a.test, os.cpu_count() or 4)
-    buildstate.forget(os.path.join(BUILDS, 'plain'))
-    print('%d of %d variants noticed' % (len(a.variants) - len(missed), len(a.variants)))
+    """Breaks new code in one place at a time, in a copy of the sources with a build of its own: a fault the unit
+    tests don't notice is a missing test"""
+    if bool(a.faults) == bool(a.variants):
+        sys.exit('mutate takes FILE and OLD=>NEW..., or --faults with a file of them')
+    faults = stopped_message(steps.read_faults, a.faults) if a.faults else \
+        stopped_message(steps.parse_faults, a.file, a.variants)
+    source, build = os.path.join(BUILDS, 'mutate-source'), os.path.join(BUILDS, 'mutate')
+    steps.copy_sources(REPO, source)
+    if not os.path.exists(os.path.join(build, 'CMakeCache.txt')):
+        r = run(['cmake'] + generator() + ['-S', os.path.join(source, 'tests'), '-B', build,
+                                           '-DCMAKE_BUILD_TYPE=RelWithDebInfo'])
+        if r.returncode:
+            sys.exit('configure failed:\n' + (r.stdout + r.stderr)[-2000:])
+    missed = stopped_message(steps.mutate, source, build, faults, a.test, os.cpu_count() or 4)
+    print('%d of %d faults noticed' % (len(faults) - len(missed), len(faults)))
     if missed:
         sys.exit(1)
 
@@ -2632,8 +2642,11 @@ def main():
     s.add_argument('--again', action='store_true', help=again_help)
     s.add_argument('--expect', action='append', default=[], metavar='REGEX=>REPL',
                    help='a rule for the comparison in UEFIFind\'s mode, for a reviewed change to it')
-    s = sub.add_parser('mutate'); s.add_argument('file'); s.add_argument('variants', nargs='+', metavar='OLD=>NEW')
-    s.add_argument('--test', metavar='NAME*', help='only the unit tests with this name')
+    s = sub.add_parser('mutate'); s.add_argument('file', nargs='?')
+    s.add_argument('variants', nargs='*', metavar='OLD=>NEW')
+    s.add_argument('--faults', metavar='JSON', help='a list of {"file", "old", "new", "name"} instead')
+    s.add_argument('--test', metavar='NAME*', action='append', default=[],
+                   help='only the unit tests with this name; can be given several times')
     s = sub.add_parser('time-compare'); s.add_argument('ref', nargs='?', help='git ref, or index')
     s.add_argument('--set', default='corpus', choices=sorted(SETS)); s.add_argument('--filter')
     s.add_argument('--largest', type=int, help='only the N largest images')

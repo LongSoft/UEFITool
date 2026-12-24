@@ -4,12 +4,17 @@ branch before it lands, and proving that tests notice a broken variant of new co
 Each was a chain of shell commands before. A chain that goes on after a failed lint, or reads a result through a
 pipe that drops the exit code, let mistakes into commits.
 """
+import collections
+import filecmp
+import json
 import os
 import re
+import shutil
 import subprocess
 import sys
 import time
 
+import buildstate
 import commits
 
 # A variant that runs this many times as long as the unbroken code, and at least these seconds, never ends
@@ -160,63 +165,96 @@ def land(repo, harness, base, ref, log_path, wasm=True, expect=(), again=False):
     print('READY TO LAND')
 
 
-def parse_variants(texts):
-    """'OLD=>NEW' arguments as pairs; an empty NEW takes OLD out"""
-    pairs = []
+def copy_sources(repo, dest):
+    """Makes dest hold the sources of the working tree. Only files whose content differs are written, so a build of
+    the copy goes on where it was, and whatever a stopped run left broken there is put right"""
+    wanted = set(buildstate.source_files(repo))
+    for name in wanted:
+        new, old = os.path.join(repo, name), os.path.join(dest, name)
+        if not (os.path.exists(old) and filecmp.cmp(new, old, shallow=False)):
+            os.makedirs(os.path.dirname(old), exist_ok=True)
+            shutil.copyfile(new, old)
+    for root, _, files in os.walk(dest):
+        for name in files:
+            if os.path.relpath(os.path.join(root, name), dest) not in wanted:
+                os.remove(os.path.join(root, name))
+
+
+# A place in the code that is broken on purpose: its name, the file, and what is replaced by what
+Fault = collections.namedtuple('Fault', 'name path old new')
+
+
+def fault_name(old, new):
+    return re.sub(r'\s+', ' ', '%s => %s' % (old, new))[:110]
+
+
+def parse_faults(path, texts):
+    """The faults of a file given as 'OLD=>NEW'; an empty NEW takes OLD out"""
+    faults = []
     for text in texts:
         old, arrow, new = text.partition('=>')
         if not arrow or not old:
             raise Stopped('not written as OLD=>NEW: ' + text)
-        pairs.append((old, new))
-    return pairs
+        faults.append(Fault(fault_name(old, new), path, old, new))
+    return faults
 
 
-def mutate(repo, build, path, variants, tests, jobs, run=subprocess.run):
-    """Breaks the code in one place at a time and runs the unit tests: a variant no test notices is missed.
-    One whose tests don't end is stopped, and counts as noticed: it would take all memory there is. The file gets
-    its own content back whatever happens"""
-    target = os.path.join(repo, path)
-    original, missed = commits.read_text(target), []
+def read_faults(path):
+    """The faults of a JSON file: a list of objects with file, old and new, and a name if one says more"""
+    faults = []
+    with open(path) as f:
+        for entry in json.load(f):
+            if not (entry.get('file') and entry.get('old')):
+                raise Stopped('a fault without file or old: %s' % entry)
+            old, new = entry['old'], entry.get('new', '')
+            faults.append(Fault(entry.get('name') or fault_name(old, new), entry['file'], old, new))
+    return faults
+
+
+def mutate(source, build, faults, tests, jobs, run=subprocess.run):
+    """Breaks the code in one place at a time and runs the unit tests: a fault no test notices is missed. One whose
+    tests don't end is stopped, and counts as noticed: it would take all memory there is. source is a copy of the
+    sources, so that nobody builds or commits a broken one"""
+    missed = []
 
     def output_of(cmd, limit=None):
         result = run(cmd, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, timeout=limit)
         return result.returncode, result.stdout.decode('utf-8', 'replace')
 
     def build_tests():
-        return output_of(['cmake', '--build', build, '--target', 'uefitool_unit_tests', '-j', str(jobs)])[0]
+        return output_of(['cmake', '--build', build, '--target', 'uefitool_unit_tests', '-j', str(jobs)])
 
     def run_tests(limit=None):
-        return output_of([os.path.join(build, 'uefitool_unit_tests')] + (['-tc=' + tests] if tests else []), limit)
+        chosen = ['-tc=' + ','.join(tests)] if tests else []
+        return output_of([os.path.join(build, 'uefitool_unit_tests')] + chosen, limit)
 
-    for old, _ in variants:
-        if original.count(old) != 1:
-            raise Stopped('%d places in %s read: %s' % (original.count(old), path, old))
-    if build_tests():
-        raise Stopped('the unit tests don\'t build')
+    originals = {fault.path: commits.read_text(os.path.join(source, fault.path)) for fault in faults}
+    for fault in faults:
+        count = originals[fault.path].count(fault.old)
+        if count != 1:
+            raise Stopped('%d places in %s read: %s' % (count, fault.path, fault.old))
+    failed, text = build_tests()
+    if failed:
+        raise Stopped('the unit tests don\'t build:\n' + text[-2000:])
     started = time.time()
     failed, text = run_tests()
     limit = max(ENDLESS_SECONDS, ENDLESS_FACTOR * (time.time() - started))
     if failed:
         raise Stopped('the tests fail before anything is broken')
     if re.search(r'test cases:\s+0 ', text):
-        raise Stopped('no test matches ' + (tests or 'at all'))
-    try:
-        for old, new in variants:
-            with open(target, 'w') as f:
-                f.write(original.replace(old, new))
-            label = re.sub(r'\s+', ' ', '%s => %s' % (old, new))[:110]
-            if build_tests():
-                print('doesn\'t build  ' + label)
-                missed.append(label)
-                continue
-            try:
-                noticed = 'noticed' if run_tests(limit)[0] else ''
-            except subprocess.TimeoutExpired:
-                noticed = 'endless'
-            print('%-14s %s' % (noticed or 'MISSED', label), flush=True)
-            if not noticed:
-                missed.append(label)
-    finally:
+        raise Stopped('no test matches ' + (', '.join(tests) or 'at all'))
+    for fault in faults:
+        target, original = os.path.join(source, fault.path), originals[fault.path]
         with open(target, 'w') as f:
-            f.write(original)
+            f.write(original.replace(fault.old, fault.new))
+        try:
+            result = 'doesn\'t build' if build_tests()[0] else 'noticed' if run_tests(limit)[0] else 'MISSED'
+        except subprocess.TimeoutExpired:
+            result = 'endless'
+        finally:
+            with open(target, 'w') as f:
+                f.write(original)
+        print('%-14s %s' % (result, fault.name), flush=True)
+        if result in ('doesn\'t build', 'MISSED'):
+            missed.append(fault.name)
     return missed

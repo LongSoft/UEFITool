@@ -116,7 +116,9 @@ Read this before writing parser code. `AGENTS.md` has the rules themselves.
 - **Take each new guard out once** and see its test fail: `harness.py mutate FILE 'OLD=>NEW'`. A test that
   something does NOT appear passes silently after a rename, so it needs this most.
   - A guard whose loss no test can show is first a question: can the case happen at all? If not, take it out.
-  - While `mutate` runs, the working tree holds broken code: copy from a commit, not from the files.
+  - It breaks a copy of the sources, with a build of its own, so the checkout and its builds stay as they are.
+  - A list of faults worth keeping goes into a JSON file next to your notes, each with a name that says what the
+    guard is for: `mutate --faults FILE --test 'NAME*' --test 'OTHER*'`.
 - **Expected values** of hashes, checksums and codecs come from other software (Python's `hashlib` has SM3, too).
 - **Values** look like those of real images: two fields never get the same value, and a derived one differs from
   what it is derived from. Name a made-up value as made up.

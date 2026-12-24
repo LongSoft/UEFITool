@@ -1,6 +1,7 @@
 """Tests of steps.py and buildstate.py on a small repository of their own. Run: harness.py selftest"""
 import contextlib
 import io
+import json
 import os
 import shutil
 import subprocess
@@ -48,6 +49,16 @@ class Repository(unittest.TestCase):
 
 
 class BuildState(Repository):
+    def test_files_beside_the_folders_that_a_build_reads_count_too(self):
+        before = buildstate.source_hash(self.repo)
+        for name in ('version.h', 'CMakeLists.txt', 'meson.build'):
+            self.write(name, 'x')
+            self.assertNotEqual(buildstate.source_hash(self.repo), before, name)
+            before = buildstate.source_hash(self.repo)
+        self.git('add', '-A')
+        self.git('commit', '-q', '-m', 'Second')
+        self.assertEqual(buildstate.source_hash_at(self.repo, 'HEAD'), before)
+
     def test_a_build_speaks_for_the_sources_it_was_made_from(self):
         build = os.path.join(self.folder, 'plain')
         os.makedirs(build)
@@ -230,32 +241,74 @@ class Land(Repository):
         self.assertEqual(self.calls, [])
 
 
+class CopiedSources(Repository):
+    def test_a_copy_gets_what_differs_and_loses_what_is_gone(self):
+        copy = os.path.join(self.folder, 'copy')
+        self.write('common/new.cpp', 'int n;\n')
+        steps.copy_sources(self.repo, copy)
+        one = os.path.join(copy, 'common', 'one.cpp')
+        os.utime(one, (1000, 1000))
+        # What a stopped run left broken in the copy is put right, and a file that is the same keeps its time, or
+        # each run would build everything anew
+        with open(os.path.join(copy, 'common', 'new.cpp'), 'w') as f:
+            f.write('broken')
+        os.remove(os.path.join(self.repo, 'common/formats/two.cpp'))
+        steps.copy_sources(self.repo, copy)
+        with open(os.path.join(copy, 'common', 'new.cpp')) as f:
+            self.assertEqual(f.read(), 'int n;\n')
+        self.assertEqual(os.stat(one).st_mtime, 1000)
+        self.assertFalse(os.path.exists(os.path.join(copy, 'common', 'formats', 'two.cpp')))
+
+
 class Mutate(Repository):
     """The stand-in for the tests notices a variant of "one", and nothing else"""
     matching = 3
 
+    def setUp(self):
+        super().setUp()
+        self.write('common/one.cpp', 'int one = 1;\nint limit = 5;\n')
+        self.commands = []
+
     def run_tool(self, cmd, **kw):
+        self.commands.append(cmd)
         text = self.read('common/one.cpp')
         failed = 'broken' in text if cmd[0] == 'cmake' else 'int one = 1;' not in text
         out = b'[doctest] test cases: %3d |' % self.matching
         return subprocess.CompletedProcess(cmd, int(failed), b'' if cmd[0] == 'cmake' else out)
 
-    def mutate(self, *variants):
+    def mutate(self, *variants, tests=('One*',)):
         with contextlib.redirect_stdout(io.StringIO()) as out:
-            missed = steps.mutate(self.repo, 'build', 'common/one.cpp', steps.parse_variants(variants), 'One*', 2,
-                                  self.run_tool)
+            faults = steps.parse_faults('common/one.cpp', variants)
+            missed = steps.mutate(self.repo, 'build', faults, list(tests), 2, self.run_tool)
         return missed, out.getvalue()
 
     def test_each_variant_is_tried_alone_and_the_file_comes_back(self):
-        self.write('common/one.cpp', 'int one = 1;\nint limit = 5;\n')
         missed, out = self.mutate('one = 1=>one = 2', 'limit = 5=>limit = 6', 'limit = 5=>broken')
         self.assertEqual(missed, ['limit = 5 => limit = 6', 'limit = 5 => broken'])
         self.assertIn('noticed', out)
         self.assertEqual(self.read('common/one.cpp'), 'int one = 1;\nint limit = 5;\n')
 
+    def test_every_named_test_runs(self):
+        self.mutate('one = 1=>one = 2', tests=['One*', 'Limits*'])
+        self.assertIn('-tc=One*,Limits*', self.commands[1])
+
+    def test_a_file_names_faults_in_several_sources(self):
+        faults = [{'file': 'common/one.cpp', 'old': 'limit = 5', 'new': 'limit = 6', 'name': 'a higher limit'},
+                  {'file': 'common/one.cpp', 'old': 'int one = 1;\n', 'new': ''}]
+        self.write('faults.json', json.dumps(faults))
+        read = steps.read_faults(os.path.join(self.repo, 'faults.json'))
+        self.assertEqual(read, [steps.Fault('a higher limit', 'common/one.cpp', 'limit = 5', 'limit = 6'),
+                                steps.Fault('int one = 1; => ', 'common/one.cpp', 'int one = 1;\n', '')])
+        with contextlib.redirect_stdout(io.StringIO()):
+            self.assertEqual(steps.mutate(self.repo, 'build', read, [], 2, self.run_tool), ['a higher limit'])
+
+    def test_a_file_of_faults_without_a_place_is_refused(self):
+        self.write('faults.json', json.dumps([{'file': 'common/one.cpp', 'new': 'x'}]))
+        with self.assertRaises(steps.Stopped):
+            steps.read_faults(os.path.join(self.repo, 'faults.json'))
+
     def test_the_tests_must_exist_and_pass_before_anything_is_broken(self):
         # Without a test every variant counts as missed, and with one that always fails every variant as noticed
-        self.write('common/one.cpp', 'int one = 1;\nint limit = 5;\n')
         self.matching = 0
         with self.assertRaises(steps.Stopped) as stopped:
             self.mutate('limit = 5=>limit = 6')
@@ -268,7 +321,6 @@ class Mutate(Repository):
 
     def test_a_variant_that_never_ends_is_stopped_and_counts_as_noticed(self):
         # A loop that no longer moves on takes all memory there is before anybody looks
-        self.write('common/one.cpp', 'int one = 1;\nint limit = 5;\n')
         run, limits = self.run_tool, []
 
         def endless(cmd, **kw):
