@@ -434,6 +434,11 @@ def other_checkout(cache, source):
     return home.group(1)
 
 
+def console_tool(build, name):
+    """A program of the console in a build: CMake gives it a name in lower case, and Meson the one it has"""
+    return os.path.join(BUILDS, build, name, name if build == 'meson' else name.lower())
+
+
 def cmd_build(a):
     good = True
     for kind in (ALL_BUILDS if a.only == 'all' else a.only).split(','):
@@ -787,7 +792,7 @@ def cmd_copy_programs(a):
 
 def builder_tools(kind):
     return boottest.Tools(os.path.join(BUILDS, kind, 'uefitool_snapshot'),
-                          os.path.join(BUILDS, 'root', 'UEFIBuilder', 'UEFIBuilder'))
+                          console_tool('root', 'UEFIBuilder'))
 
 
 def cmd_tasks_check(a):
@@ -2037,7 +2042,7 @@ def cmd_gui_check(a):
         sys.exit('no such scenario: %s. There are: %s' % (', '.join(unknown), ', '.join(guicheck.SCENARIOS)))
     require_current([], a.as_built, ['root'])
     bad = 0
-    builder = os.path.join(BUILDS, 'root', 'UEFIBuilder', 'uefibuilder')
+    builder = console_tool('root', 'UEFIBuilder')
     for name, found in guicheck.check(build_probe(), builder, names, os.path.abspath(a.out), a.jobs, a.timeout):
         print('%s: %s' % (name, 'ok' if not found else '%d findings' % len(found)))
         print(''.join('  %s\n' % line for line in found), end='')
@@ -2281,9 +2286,7 @@ def cmd_cli(a):
     pattern_lines = ['%s sections %s' % (mode, text.hex().upper()) for _, mode, text, _ in finds]
     patterns_found = ''.join('%s\n%s\n' % (line, find[3]) for line, find in zip(pattern_lines, finds))
     for build in a.builds.split(','):
-        extract = os.path.join(BUILDS, build, 'UEFIExtract', 'UEFIExtract')
-        find = os.path.join(BUILDS, build, 'UEFIFind', 'UEFIFind')
-        builder = os.path.join(BUILDS, build, 'UEFIBuilder', 'UEFIBuilder')
+        extract, find, builder = [console_tool(build, name) for name in ('UEFIExtract', 'UEFIFind', 'UEFIBuilder')]
         if not all(os.path.exists(tool) for tool in (extract, find, builder)):
             print('%-6s not built (harness.py build --only %s)' % (build, build))
             ok = False

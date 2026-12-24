@@ -76,6 +76,14 @@ class Configure(unittest.TestCase):
             self.assertIsNone(harness.other_checkout(self.CACHE, tests))
 
 
+class ConsoleTools(unittest.TestCase):
+    def test_each_build_system_has_its_own_names(self):
+        # Only a file system that takes no notice of cases finds one by the name of the other
+        self.assertTrue(harness.console_tool('root', 'UEFIFind').endswith('root/UEFIFind/uefifind'))
+        self.assertTrue(harness.console_tool('meson', 'UEFIFind').endswith('meson/UEFIFind/UEFIFind'))
+        self.assertTrue(harness.builder_tools('plain').builder.endswith('root/UEFIBuilder/uefibuilder'))
+
+
 class Pairs(unittest.TestCase):
     def test_runs_pair_up(self):
         diff = '--- a\n+++ b\n@@ -1,4 +1,4 @@\n same\n-a\n-b\n+A\n+B\n same\n-c\n+C\n'
