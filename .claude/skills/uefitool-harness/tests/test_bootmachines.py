@@ -35,6 +35,15 @@ class WithPrograms(unittest.TestCase):
             return f.read()
 
 
+class Flash(unittest.TestCase):
+    def test_firmware_that_ends_at_4_gb(self):
+        self.assertEqual(bootmachines.X64.readable(0x37C000), (0xFFC84000, 0x37C000))
+
+    def test_firmware_at_0(self):
+        """Its first page isn't there, so that a pointer to nothing leads nowhere, nor is what no volume uses"""
+        self.assertEqual(bootmachines.ARM.readable(0x4000000), (0x1000, 0x1FF000))
+
+
 class Qemu(WithPrograms):
     def machine(self, body):
         """One whose firmware lies in the folder that the program names as its own"""

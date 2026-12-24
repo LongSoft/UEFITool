@@ -7,6 +7,7 @@ import subprocess
 import sys
 import tempfile
 import unittest
+import unittest.mock
 import uuid
 
 sys.dont_write_bytecode = True
@@ -256,6 +257,27 @@ class DellTable(Program):
             struct.pack_into('<H', head, 0x32, -sum(struct.unpack_from('<36H', head)) & 0xffff)
             image = with_bytes(self.with_table(dell_entry(b'another')), 0x2000, bytes(head))
             self.assertEqual(self.verdicts(image), [Verdict('dell-volume-hash', False, DELL_HASH, ())])
+
+
+class Driver(unittest.TestCase):
+    def setUp(self):
+        self.dir = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, self.dir)
+
+    @unittest.skipUnless(verifier.linker(), 'no lld-link')
+    def test_drivers_for_both_processors(self):
+        for machine in (bootcode.X64, bootcode.ARM64):
+            with self.subTest(machine=machine):
+                code = verifier.driver(machine, 0x9000000, 0xFFC84000, 0x37C000, self.dir)
+                header = struct.unpack_from('<I', code, 0x3C)[0]
+                self.assertEqual(code[header:header + 4], b'PE\0\0')
+                self.assertEqual(struct.unpack_from('<H', code, header + 4)[0], machine)
+                self.assertEqual(struct.unpack_from('<H', code, header + 24 + 68)[0], bootcode.BOOT_SERVICE_DRIVER)
+                self.assertLess(len(code), 0x10000)
+
+    def test_no_driver_without_a_linker(self):
+        with unittest.mock.patch.object(verifier, 'linker', return_value=None):
+            self.assertIsNone(verifier.driver(bootcode.X64, 0, 0, 0x1000, self.dir))
 
 
 class Lines(unittest.TestCase):

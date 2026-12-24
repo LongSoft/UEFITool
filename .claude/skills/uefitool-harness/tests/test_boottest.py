@@ -14,6 +14,7 @@ sys.dont_write_bytecode = True
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', 'scripts'))
 import bootcode  # noqa: E402
 import boottest  # noqa: E402
+import verifier  # noqa: E402
 
 ITEM = {'path': '0.1', 'base': 4, 'header': 2, 'body': 40, 'tail': 0}
 
@@ -259,6 +260,11 @@ class Changes(unittest.TestCase):
         self.assertEqual(options.split(' ')[::2], ['--allow'] * len(boottest.RISKS))
         self.assertEqual(options.split(' ')[1::2], list(boottest.RISKS))
 
+    def test_other_options_and_fewer_answers(self):
+        self.images.run_builder('new', ['remove item 0.1'], None, ['--log'], risks=['recovery'])
+        with open(self.images.image_path('new')) as f:
+            self.assertEqual(f.read().split('\n')[-1], '--allow recovery --log')
+
     def test_an_item_is_replaced_whole_or_only_its_body(self):
         with open(self.images.replaced('new', ITEM, b'bytes', 'body ')) as f:
             self.assertIn('\nreplace item 0.1 body new.bin\n', f.read())
@@ -276,6 +282,63 @@ class Changes(unittest.TestCase):
         self.assertTrue(self.images.is_refused('new', ['refuse']))
         self.assertFalse(self.images.is_refused('new', ['fail']))
         self.assertFalse(self.images.is_refused('new', ['remove item 0.1']))
+
+
+class Hashes(unittest.TestCase):
+    """What the verifier says in the machine, against what UEFIBuilder said before"""
+    ASKED = """What they lead to
+  Allowed broken-hash: Hashes or signatures that are right won't be any more
+    AMI v3 protected range hash covers the change at 200h
+  Allowed recovery: The change is on the recovery path
+    Dell volume hash is no part of this question
+  Note: 1 hash calculated anew: Dell volume hash over 0h to 1000h
+"""
+    RIGHT = verifier.Verdict('ami-v3', True, 0x100, ((0, 0x20),))
+    WRONG = RIGHT._replace(is_right=False)
+    OTHER = verifier.Verdict('dell-volume-hash', True, 0x200, ((0, 0x20),))
+
+    def test_nothing_asked_and_all_right(self):
+        self.assertEqual(boottest.disagreements([self.RIGHT, self.OTHER], 'Changes\n'), [])
+
+    def test_a_question_for_each_wrong_one(self):
+        self.assertEqual(boottest.disagreements([self.WRONG, self.OTHER], self.ASKED), [])
+        for old, new in (('broken-hash', 'unverified-hash'), ('Allowed', 'Question')):
+            asked = self.ASKED.replace(old, new)
+            self.assertEqual(boottest.disagreements([self.WRONG, self.OTHER], asked), [])
+
+    def test_a_wrong_one_without_a_question(self):
+        self.assertEqual(boottest.disagreements([self.WRONG, self.OTHER], 'Changes\n'),
+                         ['AMI v3 protected range hash is wrong, and UEFIBuilder did not ask about it'])
+        broken = self.OTHER._replace(is_right=False)
+        self.assertEqual(boottest.disagreements([self.WRONG, broken], self.ASKED),
+                         ['Dell volume hash is wrong, and UEFIBuilder did not ask about it'])
+
+    def test_a_question_without_a_wrong_one(self):
+        self.assertEqual(boottest.disagreements([self.RIGHT, self.OTHER], self.ASKED),
+                         ['UEFIBuilder asked about the AMI v3 protected range hash, which is right'])
+
+    def test_a_question_about_a_hash_that_the_verifier_does_not_see(self):
+        self.assertEqual(boottest.disagreements([self.OTHER], self.ASKED),
+                         ['UEFIBuilder asked about the AMI v3 protected range hash, which the verifier has not '
+                          'found'])
+
+    def test_old_hashes(self):
+        old, new = [('ami-v3', b'1'), ('dell-volume-hash', b'2')], [('ami-v3', b'3'), ('dell-volume-hash', b'4')]
+        broken = self.OTHER._replace(is_right=False)
+        self.assertEqual(boottest.not_noticed([self.WRONG, broken], old, new), [])
+        self.assertEqual(len(boottest.not_noticed([self.WRONG, self.OTHER], old, new)), 1)
+        self.assertEqual(len(boottest.not_noticed(None, old, new)), 1)
+
+    def test_a_hash_that_the_change_left_alone(self):
+        """One of two of a kind can stay as it was, but not all of them"""
+        old, new = [('ami-v3', b'1'), ('ami-v3', b'2')], [('ami-v3', b'1'), ('ami-v3', b'3')]
+        self.assertEqual(boottest.not_noticed([self.RIGHT, self.WRONG], old, new), [])
+        self.assertEqual(len(boottest.not_noticed([self.WRONG, self.WRONG], old, new)), 1)
+        self.assertEqual(boottest.not_noticed([self.RIGHT, self.RIGHT], old, old),
+                         ['the change left the hashes of ami-v3 as they were'])
+
+    def test_a_verifier_that_broke_off(self):
+        self.assertEqual(boottest.disagreements(None, 'Changes\n'), ['the verifier did not come to its end'])
 
 
 class Results(unittest.TestCase):

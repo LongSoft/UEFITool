@@ -7,9 +7,16 @@ import re
 import shutil
 import subprocess
 
+import bootcode
+
 SOURCES = os.path.join(os.path.dirname(os.path.abspath(__file__)), 'verifier')
 COMMON = ('verify.c', 'digests.c', 'hashfiles.c')
 WARNINGS = ('-std=c11', '-O2', '-Wall', '-Wextra', '-Werror')
+# A driver has no library, and its code can't use registers that firmware doesn't save
+FREESTANDING = ('-ffreestanding', '-fno-builtin', '-fno-stack-protector', '-mno-stack-arg-probe')
+TARGETS = {bootcode.X64: ('x86_64-unknown-windows', 'x64', ()),
+           bootcode.ARM64: ('aarch64-unknown-windows', 'arm64', ('-mgeneral-regs-only', '-mstrict-align'))}
+LINKERS = ('/opt/homebrew/opt/lld/bin/lld-link', '/usr/local/opt/lld/bin/lld-link')  # Homebrew keeps it there
 SANITIZERS = ('-g', '-fsanitize=address,undefined', '-fno-sanitize-recover=all')
 
 VERDICT = re.compile(r'\[verify (\S+) (right|wrong|unused) ([0-9A-F]+)h (\S+)\]')
@@ -37,6 +44,31 @@ def program(folder, sanitized=False):
     options = WARNINGS + (SANITIZERS if sanitized else ())
     subprocess.run([compiler(), *options, '-o', path, *sources], check=True)
     return path
+
+
+def linker():
+    """The path of a linker for drivers, None without one"""
+    return shutil.which('lld-link') or next(filter(os.path.exists, LINKERS), None)
+
+
+def driver(machine, port, address, size, folder):
+    """The PE file of a driver for a machine with its flash at this address, built in this folder. None without
+    clang or the linker"""
+    clang = shutil.which('clang')
+    if not clang or not linker():
+        return None
+    target, name, options = TARGETS[machine]
+    places = ['-DSTART=%#xULL' % address, '-DSIZE=%#xULL' % size, '-DPORT=%#xULL' % port]
+    objects = []
+    for source in (*COMMON, 'driver.c'):
+        objects.append(os.path.join(folder, '%s-%s.obj' % (source, name)))
+        subprocess.run([clang, '-target', target, *WARNINGS, *FREESTANDING, *options, *places, '-c',
+                        os.path.join(SOURCES, source), '-o', objects[-1]], check=True)
+    path = os.path.join(folder, 'verifier-%s.efi' % name)
+    subprocess.run([linker(), '/subsystem:efi_boot_service_driver', '/driver', '/entry:entry', '/nodefaultlib',
+                    '/machine:' + name, '/align:4096', '/filealign:512', '/out:' + path, *objects], check=True)
+    with open(path, 'rb') as f:
+        return f.read()
 
 
 def verdicts(text):

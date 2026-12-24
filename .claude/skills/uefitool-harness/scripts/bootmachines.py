@@ -11,6 +11,9 @@ import bootcode
 
 MARKER = b'UEFITOOL-BOOT-OK'  # What the shell writes in QEMU, from a script on a disk
 PROMPT = b'Shell> '  # What it shows without a disk
+FOUR_GB = 1 << 32
+PAGE = 0x1000
+ARM_FLASH = 0x200000  # AArch64 firmware has nothing behind it, and gives drivers no access to the rest
 FUSION_LIBRARY = '/Applications/VMware Fusion.app/Contents/Library'
 STOP_SECONDS = 60
 
@@ -34,9 +37,19 @@ def new_folder(path):
 
 class Qemu:
     """The variables start empty in each boot, as they are in the file that comes with QEMU"""
+    port = bootcode.QEMU_PORT
+
     def __init__(self, program, code, variables, arguments, number):
         self.program, self.code, self.variables, self.arguments = program, code, variables, arguments
-        self.number, self.port = number, bootcode.QEMU_PORT
+        self.number = number
+        self.is_below_4_gb = number == bootcode.X64
+
+    def readable(self, size):
+        """The address and the size of what a driver can read of a firmware with this size. The one at 0 leaves its
+        first page out, so that a pointer to nothing leads nowhere"""
+        if self.is_below_4_gb:
+            return FOUR_GB - size, size
+        return PAGE, ARM_FLASH - PAGE
 
     def folder(self):
         """The folder of QEMU's data that has both files of the firmware, None without QEMU or without them"""

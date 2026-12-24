@@ -12,7 +12,7 @@ refused, asked or noted, the lists of changes), or a check of built images.
 | where items go, how code is linked, how trees are compared, what is refused or noted | `layout-check --steps 24 --sets crafted,fuzzregress`, `layout-check --every 40` | `layout-check` over every image |
 | the steps that make room for files | the same, and `tasks-check --task foreign-driver --every 50` | the same task with `--every 5`, and `boot-test` |
 | how microcode updates move | the same | `layout-check --steps 0` and `tasks-check --task larger-microcode --task smaller-microcode` over every image |
-| which vendor hashes follow a change | `tasks-check --sets crafted --task unsigned-hash --task one-copy` | the same over every image |
+| which vendor hashes follow a change | `tasks-check --sets crafted --task unsigned-hash --task one-copy` | the same over every image, and `boot-test` |
 | which hashes and signatures the parser finds, and what they cover | `verify-check --every 10` | `verify-check` |
 | lists of changes, what is refused or asked | `tasks-check --every 40` | `tasks-check --every 5` |
 | the text of a note, a question or a refusal | `gui-check` and `cli`, which compare such texts | `layout-check` over every image, which reads notes |
@@ -240,6 +240,17 @@ for what the step under test lacks, which the log of a build without any free sp
 3 gains too little to be tested`, the packer or the firmware of the machine is another one, and nothing is wrong
 with the builder yet: prepare the image so that the step gains more. Only the x86-64 firmware shows that a packed
 file can pass another one, as nothing passes one in a volume with a SEC core or the PEI core.
+
+Its tests of hashes put the verifier of the next section among the drivers, where it reads the flash of the
+running machine. `hashimages.py` makes the hash files a vendor's build would have, over the volume with the
+drivers. They lie in another volume, as no hash can cover itself. Three images are booted: as prepared, after
+UEFIBuilder added a driver, and the changed one with the old hashes. In the last one each hash whose bytes changed
+has to be wrong. What UEFIBuilder asked has to agree with the verifier: a wrong hash without a question fails the
+test, and so does a question about a right one. These tests need Clang and LLD in the PATH, and are `skipped`
+without them.
+
+A driver can't read all of the flash on AArch64: the first page and what no volume uses aren't mapped, and reading
+there ends in an exception. `readable` in `bootmachines.py` says what can be read.
 
 ## A second opinion on hashes
 

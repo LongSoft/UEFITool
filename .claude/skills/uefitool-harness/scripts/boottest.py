@@ -33,7 +33,9 @@ from concurrent.futures import ThreadPoolExecutor
 
 import bootcode
 import bootmachines
+import hashimages
 import snapread
+import verifier
 
 # The snapshot tool, and UEFIBuilder
 Tools = collections.namedtuple('Tools', 'snapshot builder')
@@ -52,12 +54,17 @@ SHELL_GROWTH, MODULE_GROWTH = 0x1000, 0x3000
 NOT_NEEDED = ('RamDiskDxe', 'VirtioScsiDxe', 'UdfDxe', 'EbcDxe')
 FFS_ATTRIBUTES, FFS_FIXED = 0x13, 0x04  # The firmware finds a file with that mark at its place
 RAW_SECTION = 0x19
+HASH_VOLUME_SIZE = 0x10000
 PE_OFFSET, CHARACTERISTICS_OFFSET = 0x3C, 22  # In the DOS header, and in the PE header it leads to
 LZMA_DATA_OFFSET, LZMA_SIZE_OFFSET = 0x14, 5  # In the header of a GUIDed section, and in that of LZMA data
 # What UEFIBuilder asks about. The firmware here verifies nothing, so every answer is yes
-RISKS = ('broken-hash', 'unverified-hash', 'recovery', 'moved-target', 'wrong-checksum', 'own-file',
-         'start-order')
+HASH_RISKS = ('broken-hash', 'unverified-hash')
+RISKS = (*HASH_RISKS, 'recovery', 'moved-target', 'wrong-checksum', 'own-file', 'start-order')
 REFUSED = 3  # Its exit code for changes that nothing allows
+# How UEFIBuilder names the hashes that the verifier finds, and the questions about them, answered or not
+HASH_NAMES = {'ami-v2': 'AMI v2 protected range hash', 'ami-v3': 'AMI v3 protected range hash',
+              'dell-volume-hash': 'Dell volume hash'}
+ASKED = re.compile(r'^( *)(?:Question|Allowed) (\S+): .*\n((?:\1 +.*\n)*)', re.M)
 # The file that lists the drivers to start first, which firmware looks up by its name
 DXE_APRIORI = uuid.UUID('fc510ee7-ffdc-11d4-bd41-0080c73c8881').bytes_le
 # How a build ends that takes the steps for more room, by the lines of its log
@@ -253,13 +260,13 @@ class Images(Firmware):
         """A new driver for this machine"""
         return bootcode.driver(self.machine.number, noise_size, self.machine.port)
 
-    def run_builder(self, name, lines, firmware=None, options=()):
-        """UEFIBuilder's run with a list of these lines, for this image or another"""
+    def run_builder(self, name, lines, firmware=None, options=(), risks=RISKS):
+        """UEFIBuilder's run with a list of these lines, for this image or another, and a yes to these questions"""
         firmware = firmware or self
         text = ['image ' + hashlib.sha256(firmware.image).hexdigest(), *lines]
         with open(os.path.join(self.work, name + '.txt'), 'w') as f:
             f.write('\n'.join(text) + '\n')
-        allowed = [word for risk in RISKS for word in ('--allow', risk)]
+        allowed = [word for risk in risks for word in ('--allow', risk)]
         command = [self.tools.builder, firmware.path, f.name, '-o', self.image_path(name), *allowed, *options]
         return subprocess.run(command, stdout=subprocess.PIPE, stderr=subprocess.PIPE, encoding='utf-8')
 
@@ -303,11 +310,14 @@ class Images(Firmware):
         content = self.new_bytes(name + '-volume', with_files(firmware.whole(volume), files))
         return self.built(name, ['--replace-item', volume['path'], content], firmware.path)
 
+    def saved(self, name, image):
+        with open(self.image_path(name), 'wb') as f:
+            f.write(image)
+        return self.image_path(name)
+
     def written(self, name, offset, content):
         """The path of an image with other bytes and nothing corrected"""
-        with open(self.image_path(name), 'wb') as f:
-            f.write(self.image[:offset] + content + self.image[offset + len(content):])
-        return self.image_path(name)
+        return self.saved(name, hashimages.with_bytes(self.image, offset, content))
 
     def boot(self, name, code, seconds=BOOT_SECONDS):
         return self.machine.boot(code, os.path.join(self.work, name), seconds)
@@ -558,6 +568,107 @@ def boot_wrong_checksum(images, machine):
     return all(results)
 
 
+def disagreements(verdicts, output):
+    """A line for each hash that is wrong in the running machine though UEFIBuilder didn't ask about it, and for
+    each it asked about that isn't wrong"""
+    if verdicts is None:
+        return ['the verifier did not come to its end']
+    asked = ''.join(items for _, risk, items in ASKED.findall(output) if risk in HASH_RISKS)
+    lines = []
+    for mechanism, name in HASH_NAMES.items():
+        found = [v.is_right for v in verdicts if v.mechanism == mechanism]
+        if not all(found) and name not in asked:
+            lines.append(name + ' is wrong, and UEFIBuilder did not ask about it')
+        elif name in asked and not found:
+            lines.append('UEFIBuilder asked about the %s, which the verifier has not found' % name)
+        elif name in asked and all(found):
+            lines.append('UEFIBuilder asked about the %s, which is right' % name)
+    return lines
+
+
+def not_noticed(verdicts, old, new):
+    """A line for each hash that the verifier should call wrong and doesn't, or the other way round. The old and
+    the new hashes are in the order of the verdicts, and one that didn't change is still right"""
+    if verdicts is None:
+        return ['the verifier did not come to its end']
+    lines = ['the old hash is right for ' + str(v) if v.is_right else 'an unchanged hash is wrong for ' + str(v)
+             for v, before, after in zip(verdicts, old, new) if bool(v.is_right) != (before == after)]
+    changed = {mechanism for (mechanism, before), (_, after) in zip(old, new) if before != after}
+    return lines + ['the change left the hashes of %s as they were' % m for m in {m for m, _ in new} - changed]
+
+
+def with_verifier(images):
+    """The firmware with the verifier among its drivers and a gap behind the volume that holds them, None without
+    the programs that build it"""
+    machine = images.machine
+    code = verifier.driver(machine.number, machine.port, *machine.readable(len(images.image)), images.work)
+    if code is None:
+        return None
+    section = bootcode.section(bootcode.PE32_SECTION, code)
+    images.new_bytes('verifier', bootcode.ffs_file(0x40, bootcode.DRIVER_TYPE, section))
+    volume, _, _, flash = packed_volume(images)
+    gap = images.saved('gap', hashimages.with_gap(images.image, flash['base'], HASH_VOLUME_SIZE))
+    line = 'insert into item %s verifier.bin' % volume['path']
+    path = images.changed('verifier', [line], Firmware(images.tools, gap, images.work))
+    return Firmware(images.tools, path, images.work)
+
+
+def with_hash_files(images, name, firmware):
+    """A firmware with hash files over the volume that holds its drivers, and these files. They go into the last
+    volume, which starts the machine. Firmware with one volume gets a second one in the gap behind it, as no hash
+    can cover itself"""
+    flash = packed_volume(firmware)[3]
+    covered = flash['base'], snapread.size(flash)
+    if not images.machine.is_below_4_gb:
+        files = hashimages.hash_files(firmware.image, covered, None)
+        volume = hashimages.volume_with([f.content for f in files], HASH_VOLUME_SIZE)
+        image = hashimages.with_bytes(firmware.image, sum(covered), volume)
+        return Firmware(images.tools, images.saved(name, image), images.work), files
+    path = firmware.path
+    files = hashimages.hash_files(firmware.image, covered, bootmachines.FOUR_GB - len(firmware.image))
+    last = [i for i in firmware.items if i['type'] == 'Volume' and i['base'] is not None][-1]
+    for n, file in enumerate(files):
+        content = images.new_bytes('%s%d' % (name, n), file.content)
+        path = images.built('%s%d' % (name, n), ['--insert-into', last['path'], content], path)
+    return Firmware(images.tools, path, images.work), files
+
+
+def boot_hashes(images, machine):
+    """Whether hashes that UEFIBuilder calculates anew are right in the running machine, and the old ones wrong"""
+    firmware = with_verifier(images)
+    if firmware is None:
+        print('%s, hashes: skipped, as clang or lld-link is not installed' % machine, flush=True)
+        return True
+    prepared, files = with_hash_files(images, 'hashes', firmware)
+    images.new_bytes('driver', images.driver())
+    line = 'insert into item %s driver.bin' % packed_volume(prepared)[0]['path']
+    run = images.run_builder('new-hashes', [line], prepared, risks=[r for r in RISKS if r not in HASH_RISKS])
+    if run.returncode:
+        return report(machine + ', hashes after a change', False, 0, (run.stdout + run.stderr).encode())
+    with open(images.image_path('new-hashes'), 'rb') as f:
+        changed = f.read()
+    stale = images.saved('old-hashes', hashimages.with_old_hashes(changed, prepared.image, files))
+    places = hashimages.places(prepared.image, files)
+    old, new = ([(p.mechanism, image[p.offset:p.offset + p.size]) for p in places]
+                for image in (prepared.image, changed))
+    results = []
+    for name, path, output in (('hashes as prepared', prepared.path, ''),
+                               ('hashes after a change', images.image_path('new-hashes'), run.stdout),
+                               ('hashes left as they were', stale, None)):
+        booted, seconds, text = images.boot(os.path.basename(path)[:-3], path)
+        verdicts = verifier.verdicts(text.decode('latin-1'))
+        if output is None:
+            wrong = not_noticed(verdicts, old, new)
+        else:
+            wrong = disagreements(verdicts, output) or [str(v) for v in verdicts if not v.is_right]
+        if verdicts is not None and len(verdicts) != len(new):
+            wrong.append('%d hashes instead of %d' % (len(verdicts), len(new)))
+        if wrong:
+            text += '\n'.join(['', *wrong]).encode()
+        results.append(report('%s, %s' % (machine, name), booted and not wrong, seconds, text))
+    return all(results)
+
+
 def common_tests(images, machine):
     """What all machines boot, those that take longest first"""
     return [(test, images, machine) for test in (boot_reordered, boot_wider, boot_inserted, boot_with_packed_text,
@@ -566,7 +677,7 @@ def common_tests(images, machine):
 
 def tests_of_modules(images, machine):
     """What only firmware with PEI modules can boot"""
-    return [(boot_new_module, images, machine), (boot_moved, images, machine)]
+    return [(boot_new_module, images, machine), (boot_moved, images, machine), (boot_hashes, images, machine)]
 
 
 def boot_arm(tools, work):
