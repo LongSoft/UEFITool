@@ -146,7 +146,7 @@ qmake on PATH, and Homebrew's qt@5. The fuzz build uses CC and CXX, Homebrew's L
                                            no file but a new image and its log
   selftest                                 run the tests of every skill's scripts
 """
-import argparse, base64, collections, gzip, json, os, re, shlex, shutil, subprocess, sys, tempfile, time
+import argparse, ast, base64, collections, gzip, json, os, re, shlex, shutil, subprocess, sys, tempfile, time
 from concurrent.futures import ThreadPoolExecutor
 
 # python3 -I leaves the script's folder off sys.path; the modules next to this script are the repo's own, and
@@ -2579,20 +2579,54 @@ def cmd_distill(a):
              os.path.join(CORPUS, distill.QUICK_SET)))
 
 
+def test_classes(text):
+    """The names of a test file's classes that have tests, their own or those of a class they are made from. None
+    when running the file with a name of a class would run nothing"""
+    try:
+        tree = ast.parse(text)
+    except SyntaxError:
+        return None
+    found = []
+    for node in tree.body:
+        if not isinstance(node, ast.ClassDef):
+            continue
+        own = any(isinstance(part, ast.FunctionDef) and part.name.startswith('test') for part in node.body)
+        if own or any(isinstance(base, ast.Name) and base.id in found for base in node.bases):
+            found.append(node.name)
+    return found if 'unittest.main()' in text and found else None
+
+
+def run_tests(folder, jobs):
+    """Runs the test classes of a folder, so many at the same time. (how many tests ran, (class, output) of each
+    that failed). A file without a class to run fails too, so that no test is left out unseen"""
+    work, failed, count = [], [], 0
+    for name in sorted(f for f in os.listdir(folder) if re.match(r'test_.*\.py$', f)):
+        classes = test_classes(read_text(os.path.join(folder, name)))
+        if classes is None:
+            failed.append((name, 'no class with tests in it can be run by its name\n'))
+        work += [(name, one) for one in classes or []]
+    with ThreadPoolExecutor(jobs) as pool:
+        runs = pool.map(lambda job: run([sys.executable, '-I', '-B', os.path.join(folder, job[0]), job[1]]), work)
+        for job, r in zip(work, runs):
+            ran = re.search(r'^Ran (\d+) test', r.stderr, re.M)
+            count += int(ran.group(1)) if ran else 0
+            if r.returncode or not ran:
+                failed.append((' '.join(job), r.stderr))
+    return count, failed
+
+
 def cmd_selftest(a):
-    skills = os.path.join(REPO, '.claude', 'skills')
-    failed = 0
+    skills, bad = os.path.join(REPO, '.claude', 'skills'), 0
     for skill in sorted(os.listdir(skills)):
         tests = os.path.join(skills, skill, 'tests')
         if not os.path.isdir(tests):
             continue
-        r = run([sys.executable, '-I', '-B', '-m', 'unittest', 'discover', '-s', tests, '-t', tests])
-        summary = [l for l in r.stderr.splitlines() if l.startswith(('Ran ', 'OK', 'FAILED'))]
-        print('%-18s %s' % (skill, ' '.join(summary)))
-        if r.returncode:
-            failed += 1
-            print(r.stderr)
-    sys.exit(1 if failed else 0)
+        count, failed = run_tests(tests, a.jobs)
+        print('%-18s Ran %d tests %s' % (skill, count, 'FAILED' if failed else 'OK'), flush=True)
+        for name, output in failed:
+            print('== %s\n%s' % (name, output))
+        bad += bool(failed)
+    sys.exit(1 if bad else 0)
 
 
 # Vendored code and what Qt generates are left out, the analyzer looks at the project's own sources only
@@ -2862,7 +2896,9 @@ def main():
     s.add_argument('--work', default=os.path.join(BUILDS, 'distill'))
     s.add_argument('--as-built', action='store_true', help='also with a build of other sources')
     s.add_argument('--jobs', type=int, default=os.cpu_count())
-    sub.add_parser('selftest')
+    s = sub.add_parser('selftest')
+    s.add_argument('--jobs', type=int, default=max(1, (os.cpu_count() or 4) // 2),
+                   help='how many classes of tests to run at once')
     s = sub.add_parser('platforms', help="run CI's jobs on local machines for HEAD")
     s.add_argument('--only', help='jobs, by their keys in main.yml')
     s.add_argument('--fingerprints', action='store_true',

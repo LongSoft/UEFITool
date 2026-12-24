@@ -692,6 +692,34 @@ class Narrowed(unittest.TestCase):
                 harness.chosen_names('corpus,crafted', names, regex)
 
 
+class SelfTest(unittest.TestCase):
+    TEXT = ('import unittest\n\n\nclass Helper:\n    pass\n\n\nclass One(unittest.TestCase):\n'
+            '    def test_a(self):\n        self.assertEqual(%s, 1)\n\n    def test_b(self):\n        pass\n\n\n'
+            'class Two(One):\n    pass\n\n\nif __name__ == \'__main__\':\n    unittest.main()\n')
+
+    def skill(self, text):
+        folder = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, folder)
+        with open(os.path.join(folder, 'test_x.py'), 'w') as f:
+            f.write(text)
+        return folder
+
+    def test_every_class_with_tests_runs_and_the_tests_are_added_up(self):
+        # Two has the tests of One
+        self.assertEqual(harness.run_tests(self.skill(self.TEXT % '1'), 2), (4, []))
+
+    def test_a_failure_is_shown_with_its_class(self):
+        count, failed = harness.run_tests(self.skill(self.TEXT % '2'), 2)
+        self.assertEqual(count, 4)
+        self.assertEqual([name for name, _ in failed], ['test_x.py One', 'test_x.py Two'])
+        self.assertIn('2 != 1', failed[0][1])
+
+    def test_a_file_whose_tests_would_not_run_is_a_failure(self):
+        for text in (self.TEXT.split('if __name__')[0] % '1', 'import unittest\n', self.TEXT % '1' + ')'):
+            count, failed = harness.run_tests(self.skill(text), 2)
+            self.assertEqual((count, [name for name, _ in failed]), (0, ['test_x.py']))
+
+
 class GuiProbe(unittest.TestCase):
     COMPILE = ('/usr/bin/c++ -DQT_CORE_LIB -I/r/UEFITool -o UEFITool/CMakeFiles/UEFITool.dir/uefitool_main.cpp.o '
                '-c /r/UEFITool/uefitool_main.cpp')
