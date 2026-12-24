@@ -223,16 +223,22 @@ stands for, `one-copy` in one of the volumes alone, and `table-checksum` patches
 a change of which hashes follow, do the first two in every image.
 
 `harness.py boot-test` shows that such an image also works. It gives items of the firmware that comes with QEMU
-other bytes, some of them in packed data, boots it, and waits for the shell. UEFIBuilder of the `root` build makes
-these images, from lists as users write them. One of the images gets the same file with nothing corrected. It must
-not boot, or the test would prove nothing. Read its lines, not only the exit code: a machine whose QEMU or firmware
-isn't installed is `skipped`, and that counts as no failure.
+and VMware Fusion other bytes, some of them in packed data, boots it, and waits for the shell. UEFIBuilder of the
+`root` build makes these images, from lists as users write them. One of the images gets the same file with nothing
+corrected. It must not boot, or the test would prove nothing. Read its lines, not only the exit code: a machine
+whose program or firmware isn't installed is `skipped`, and that counts as no failure.
 
-Its images for the steps that make room (`RoomSteps`) are prepared to need one: the free space is filled up but for
-what the step under test lacks, which the log of a build without any free space says. When it stops with `step 3
-gains too little to be tested`, the packer or the firmware of QEMU is another one, and nothing is wrong with the
-builder yet: prepare the image so that the step gains more. Only the x86-64 firmware shows that a packed file can
-pass another one, as nothing passes one in a volume with the PEI core.
+The machines are in `bootmachines.py`. Fusion runs its AArch64 firmware only on a Mac with an Apple processor. That
+firmware goes from a SEC core straight to the DXE core, so nothing with PEI modules is tested there. Other machines
+may be running in Fusion, so start and stop only by the path of the settings file. A driver writes to the serial
+port of its machine by address: another machine needs its own, which the ACPI tables state for a port of the
+PNP0501 kind.
+
+Its images for the steps that make room (`RoomSteps`) are prepared to need one: the free space is filled up but
+for what the step under test lacks, which the log of a build without any free space says. When it stops with `step
+3 gains too little to be tested`, the packer or the firmware of the machine is another one, and nothing is wrong
+with the builder yet: prepare the image so that the step gains more. Only the x86-64 firmware shows that a packed
+file can pass another one, as nothing passes one in a volume with a SEC core or the PEI core.
 
 ## Which bytes a signature covers
 

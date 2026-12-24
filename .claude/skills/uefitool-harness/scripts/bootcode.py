@@ -9,6 +9,8 @@ DRIVER_LINE, MODULE_LINE = b'[inserted driver runs]', b'[new PEI module runs]'
 X64, ARM64 = 0x8664, 0xAA64
 SERIAL_X64 = b'\x66\xBA\xF8\x03'  # mov dx, 3F8h
 SERIAL_ARM64 = 0xD2A12009  # mov x9, #9000000h
+# Where an AArch64 machine has its serial port. In x86-64 ones it is always at the same place
+QEMU_PORT, FUSION_PORT = 0x9000000, 0x3FFF03F8
 RETURN_X64 = b'\x31\xC0\xC3'  # xor eax, eax; ret
 RETURN_ARM64 = (0xD2800000, 0xD65F03C0)  # mov x0, #0; ret
 SECTION_SIZE = 0x200
@@ -88,14 +90,15 @@ def data_file(first_byte, file_type, size):
     return ffs_file(first_byte, file_type, contents)
 
 
-def driver(machine, noise_size=0):
+def driver(machine, noise_size=0, port=QEMU_PORT):
     """Writes its line byte by byte, without an address in it. So many bytes that don't pack go in front of it"""
     line = DRIVER_LINE + b'\r\n'
     if machine == X64:
         # mov al, c; out dx, al
         code = SERIAL_X64 + b''.join(b'\xB0' + bytes([c]) + b'\xEE' for c in line) + RETURN_X64
     else:
-        words = [SERIAL_ARM64]
+        # movz x9, the lower half of the port; movk x9, the upper one, lsl #16
+        words = [0xD2800009 | (port & 0xFFFF) << 5, 0xF2A00009 | port >> 16 << 5]
         for c in line:
             words += [0x52800008 | c << 5, 0x39000128]  # mov w8, #c; strb w8, [x9]
         code = struct.pack('<%dI' % (len(words) + 2), *words, *RETURN_ARM64)
