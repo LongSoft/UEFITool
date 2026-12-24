@@ -15,6 +15,7 @@ WITHOUT WARRANTIES OR REPRESENTATIONS OF ANY KIND, EITHER EXPRESS OR IMPLIED.
 
 #include <algorithm>
 
+#include "bytereader.h"
 #include "formats/uefi/uefi_file.h"
 #include "formats/uefi/uefi_section.h"
 #include "types.h"
@@ -43,18 +44,23 @@ bool isStartedFile(const TreeModel & model, const UModelIndex & file)
     return model.type(file) == Types::File && isStartedType(model.subtype(file));
 }
 
-static bool isAprioriFile(const TreeModel & model, const UModelIndex & file)
+static bool isAprioriGuid(const UByteArray & file)
 {
-    const UByteArray guid = model.header(file).left((int)sizeof(EFI_GUID));
-    return model.type(file) == Types::File
-        && (guid == EFI_PEI_APRIORI_FILE_GUID || guid == EFI_DXE_APRIORI_FILE_GUID);
+    const UByteArray guid = file.left((int)sizeof(EFI_GUID));
+    return guid == EFI_PEI_APRIORI_FILE_GUID || guid == EFI_DXE_APRIORI_FILE_GUID;
 }
 
-bool isMovableDriver(const TreeModel & model, const UModelIndex & file)
+static bool isAprioriFile(const TreeModel & model, const UModelIndex & file)
 {
-    if (model.type(file) != Types::File || isAprioriFile(model, file))
+    return model.type(file) == Types::File && isAprioriGuid(model.header(file));
+}
+
+bool isMovableDriver(const UByteArray & file)
+{
+    EFI_FFS_FILE_HEADER header = { };
+    if (!ByteReader(file).read(0, header) || isAprioriGuid(file))
         return false;
-    switch (model.subtype(file)) {
+    switch (header.Type) {
         case EFI_FV_FILETYPE_FREEFORM:
         case EFI_FV_FILETYPE_DRIVER:
         case EFI_FV_FILETYPE_APPLICATION:
@@ -63,6 +69,34 @@ bool isMovableDriver(const TreeModel & model, const UModelIndex & file)
         case EFI_FV_FILETYPE_MM_STANDALONE:   return true;
     }
     return false;
+}
+
+bool isMovableDriver(const TreeModel & model, const UModelIndex & file)
+{
+    return model.type(file) == Types::File && isMovableDriver(model.header(file));
+}
+
+bool holdsDriversOnly(const TreeModel & model, const UModelIndex & volume)
+{
+    bool hasDriver = false;
+    for (int i = 0; i < model.rowCount(volume); i++) {
+        const UModelIndex file = model.index(i, 0, volume);
+        if (model.type(file) != Types::File)
+            continue;
+        switch (model.subtype(file)) {
+            case EFI_FV_FILETYPE_SECURITY_CORE:
+            case EFI_FV_FILETYPE_PEI_CORE:             return false;
+            case EFI_FV_FILETYPE_DXE_CORE:
+            case EFI_FV_FILETYPE_DRIVER:
+            case EFI_FV_FILETYPE_COMBINED_PEIM_DRIVER:
+            case EFI_FV_FILETYPE_MM:
+            case EFI_FV_FILETYPE_COMBINED_MM_DXE:
+            case EFI_FV_FILETYPE_MM_CORE:
+            case EFI_FV_FILETYPE_MM_STANDALONE:
+            case EFI_FV_FILETYPE_MM_CORE_STANDALONE:   hasDriver = true; break;
+        }
+    }
+    return hasDriver;
 }
 
 std::set<std::string> aprioriGuids(const TreeModel & model, const UModelIndex & volume)

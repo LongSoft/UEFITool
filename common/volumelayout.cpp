@@ -15,6 +15,7 @@ WITHOUT WARRANTIES OR REPRESENTATIONS OF ANY KIND, EITHER EXPRESS OR IMPLIED.
 
 #include <algorithm>
 #include <map>
+#include <string>
 
 #include "builderfields.h"
 #include "bytereader.h"
@@ -171,6 +172,11 @@ static bool endsWithVolume(const TreeModel* model, const VolumePart & part, cons
     return part.bytes.left(sizeof(EFI_GUID)) == EFI_FFS_VOLUME_TOP_FILE_GUID && oldEnd == facts.oldSize;
 }
 
+static std::string guidOf(const VolumePart & part)
+{
+    return std::string(part.bytes.constData(), std::min((size_t)part.bytes.size(), sizeof(EFI_GUID)));
+}
+
 // What the layout has to know about an item. What follows the free space keeps its distance to the end
 static LayoutItem layoutItemOf(const TreeModel* model, const StayReason & reason, const VolumePart & part,
                                const VolumeFacts & facts, const bool isBehindFreeSpace)
@@ -216,6 +222,7 @@ static UINT8 endProblemOf(const LayoutItem & item, const UINT32 oldOffset, const
 struct PlacedParts {
     std::vector<size_t> numbers;
     std::vector<LayoutItem> items;
+    std::vector<bool> isDriver; // Whether it can have any place in the order
     size_t behindFreeSpace; // How many are in front of the free space
 };
 
@@ -236,10 +243,53 @@ static bool isAlwaysPassedByNone(const TreeModel* model, const std::vector<Volum
     return false;
 }
 
+// Whether an item stays right behind the one in front of it, as one of them is new and goes next to the other, or
+// both are new and go to the same place
+static bool isJoined(const VolumePart & part, const VolumePart & before)
+{
+    if (!part.neighbour.isValid())
+        return before.neighbour.isValid() && before.neighbour == part.index;
+    return part.neighbour == before.index || part.neighbour == before.neighbour;
+}
+
+// Puts the drivers of a volume into another order, as far as nothing but files is in front of them
+static void orderDrivers(const TreeModel* model, const std::vector<VolumePart> & parts, const VolumeFacts & facts,
+                         const UINT8 order, PlacedParts & placed)
+{
+    std::map<std::string, size_t> filesWithGuid;
+    std::vector<OrderedFile> files;
+    for (size_t i = 0; i < placed.behindFreeSpace; i++) {
+        const VolumePart & part = parts[placed.numbers[i]];
+        const bool isFile = !part.index.isValid() || model->type(part.index) == Types::File;
+        if (!isFile || endsWithVolume(model, part, facts))
+            break;
+        OrderedFile file = { part.bytes, 0, !placed.items[i].isFixed && isMovableDriver(part.bytes), false };
+        EFI_FFS_FILE_HEADER header = { };
+        (void)ByteReader(part.bytes).read(0, header);
+        file.type = header.Type;
+        file.isJoined = i > 0 && isJoined(part, parts[placed.numbers[i - 1]]);
+        files.push_back(file);
+        filesWithGuid[guidOf(part)] += 1;
+    }
+    for (size_t i = 0; i < files.size(); i++)
+        files[i].isMovable = files[i].isMovable && filesWithGuid[guidOf(parts[placed.numbers[i]])] == 1;
+
+    const std::vector<size_t> newOrder = orderOfFiles(files, order);
+    const PlacedParts before = placed;
+    for (size_t i = 0; i < newOrder.size(); i++) {
+        placed.numbers[i] = before.numbers[newOrder[i]];
+        placed.items[i] = before.items[newOrder[i]];
+        placed.isDriver[i] = files[newOrder[i]].isMovable;
+        // An old place would only pull the files apart
+        if (!placed.items[i].isFixed)
+            placed.items[i].offset = UINT32_MAX;
+    }
+}
+
 // Which items can't pass which that have to stay. Firmware starts files in their order, and of two with the same
 // GUID it finds the first. A new file that only goes into the volume has no place in the order yet
 static Barriers barriersIn(const TreeModel* model, const std::vector<VolumePart> & parts,
-                           const PlacedParts & placed, const VolumeFacts & facts)
+                           const PlacedParts & placed, const VolumeFacts & facts, const bool canPass)
 {
     std::vector<EFI_FFS_FILE_HEADER> headers(placed.items.size(), EFI_FFS_FILE_HEADER());
     for (size_t i = 0; i < placed.numbers.size(); i++)
@@ -254,7 +304,8 @@ static Barriers barriersIn(const TreeModel* model, const std::vector<VolumePart>
             const bool hasOrder = part.index.isValid() || part.neighbour.isValid();
             const bool areStarted = hasOrder && isStartedType(headers[i].Type) && isStartedType(headers[j].Type);
             const bool isTwin = memcmp(&headers[i].Name, &headers[j].Name, sizeof(EFI_GUID)) == 0;
-            if (!placed.items[j].isFixed && (stopsAll || areStarted || isTwin))
+            const bool keepsOrder = !placed.isDriver[j] && (!canPass || areStarted || isTwin);
+            if (!placed.items[j].isFixed && (stopsAll || keepsOrder))
                 barriers.insert(std::make_pair(j, i));
         }
     }
@@ -266,9 +317,10 @@ static Layout placeParts(const TreeModel* model, const std::vector<VolumePart> &
 {
     const LayoutRules rules = { facts.headerSize, facts.newSize, FILE_GRANULARITY, sizeof(EFI_FFS_FILE_HEADER) };
     const UINT64 pairs = (UINT64)placed.items.size() * placed.items.size() / 4; // The most, with half of each kind
-    if (!freedom.canPass || pairs > MOST_PAIRS_TO_PASS)
+    const bool canAnyPass = freedom.canPass || freedom.order != FileOrders::Old;
+    if (!canAnyPass || pairs > MOST_PAIRS_TO_PASS)
         return placeItems(placed.items, rules);
-    return placeItemsPastFixed(placed.items, rules, barriersIn(model, parts, placed, facts));
+    return placeItemsPastFixed(placed.items, rules, barriersIn(model, parts, placed, facts, freedom.canPass));
 }
 
 // The items that passed others, by their places in the old and the new order
@@ -277,7 +329,8 @@ static std::vector<PassedPart> passedIn(const PlacedParts & placed, const std::v
     std::vector<PassedPart> passed;
     for (size_t i = 0; i < placed.numbers.size(); i++) {
         PassedPart part = { placed.numbers[i], SIZE_MAX, false };
-        for (size_t j = 0; j < placed.numbers.size() && !placed.items[i].isFixed; j++) {
+        const bool keepsOrder = !placed.items[i].isFixed && !placed.isDriver[i];
+        for (size_t j = 0; j < placed.numbers.size() && keepsOrder; j++) {
             const bool isBehindNow = offsets[j] < offsets[i];
             if (!placed.items[j].isFixed || isBehindNow == (j < i))
                 continue;
@@ -330,6 +383,7 @@ static VolumeLayout layOutParts(const TreeModel* model, ItemPlaces & places, con
         if (staying.reason.reason != StayReasons::None)
             layout.staying.push_back(staying);
         placed.push_back(i);
+        placedParts.isDriver.push_back(false);
         items.push_back(layoutItemOf(model, staying.reason, parts[i], facts, isBehindFreeSpace));
         const LatestStarts::const_iterator latest = latestStarts.find(i);
         if (latest != latestStarts.end()) {
@@ -355,6 +409,8 @@ static VolumeLayout layOutParts(const TreeModel* model, ItemPlaces & places, con
         }
     }
 
+    if (freedom.order != FileOrders::Old)
+        orderDrivers(model, parts, facts, freedom.order, placedParts);
     // Room at the end of a volume without free space needs a pad file, as if an item stood behind it
     const LayoutItem end = { 0, FILE_GRANULARITY, 0, facts.newSize, true, false };
     if (endsWithPad)
@@ -375,6 +431,14 @@ static VolumeLayout layOutParts(const TreeModel* model, ItemPlaces & places, con
     std::stable_sort(order.begin(), order.end(), [&found](const size_t left, const size_t right) {
         return found.offsets[left] < found.offsets[right];
     });
+    if (freedom.order != FileOrders::Old) {
+        std::vector<size_t> places;
+        for (size_t i = 0; i < order.size(); i++) {
+            if (order[i] < placed.size())
+                places.push_back(placed[order[i]]);
+        }
+        layout.reordered = changedPlaces(places);
+    }
 
     const UByteArray oldVolume = model->full(volume);
     UINT32 position = facts.headerSize;
@@ -433,10 +497,12 @@ VolumeLayout layOutVolume(const TreeModel* model, ItemPlaces & places, const UMo
                           const LayoutFreedom & freedom)
 {
     const UINT8 emptyByte = factsOf(model, volume, bodySize).emptyByte;
+    LayoutFreedom withoutPassing = freedom;
+    withoutPassing.canPass = false;
     LatestStarts latestStarts;
     while (true) {
         const VolumeLayout layout =
-            layOutParts(model, places, volume, parts, bodySize, latestStarts, LayoutFreedom());
+            layOutParts(model, places, volume, parts, bodySize, latestStarts, withoutPassing);
         size_t inTheWay = 0;
         while (inTheWay < parts.size() && parts[inTheWay].index != layout.blockedBy)
             inTheWay++;

@@ -21,6 +21,7 @@ WITHOUT WARRANTIES OR REPRESENTATIONS OF ANY KIND, EITHER EXPRESS OR IMPLIED.
 #include "../../common/ffsbuilder.h"
 #include "../../common/formats/uefi/uefi_file.h"
 #include "../../common/formats/uefi/uefi_section.h"
+#include "../../common/formats/uefi/uefi_volume.h"
 #include "../../common/types.h"
 #include "../../common/utility.h"
 #include "image_helpers.h"
@@ -30,18 +31,6 @@ WITHOUT WARRANTIES OR REPRESENTATIONS OF ANY KIND, EITHER EXPRESS OR IMPLIED.
 namespace {
 
 TEST_SUITE_BEGIN("room steps");
-
-// Bytes that no packer makes shorter, others for each seed
-static std::string noiseOf(const size_t size, const UINT32 seed)
-{
-    std::string noise;
-    UINT32 state = seed;
-    while (noise.size() < size) {
-        state = state * 1103515245U + 12345U;
-        noise += (char)(state >> 16 & 0xFF);
-    }
-    return noise;
-}
 
 static std::string noisyFile(const char letter, const std::string & noise)
 {
@@ -106,6 +95,15 @@ static std::vector<BuildLogEntry> linesOf(const StepResult & built, const UINT8 
             lines.push_back(built.log[i]);
     }
     return lines;
+}
+
+static bool isNoted(const BuildOutcome & outcome, const std::string & begin)
+{
+    for (size_t i = 0; i < outcome.notes.size(); i++) {
+        if (str(outcome.notes[i].text).find(begin) == 0)
+            return true;
+    }
+    return false;
 }
 
 static std::string refusalText(const Parsed & before, const ItemChanges & changes, const StepResult & built)
@@ -261,10 +259,7 @@ TEST_CASE("A file passes one that has to stay when it has no other place")
     const BuildOutcome outcome = judgeBuild(before.image(), after.image(), changes, built.log);
     CHECK(outcome.canBeSaved());
     CHECK(outcome.questions.empty());
-    bool isNoted = false;
-    for (size_t i = 0; i < outcome.notes.size(); i++)
-        isNoted = isNoted || str(outcome.notes[i].text).find("Moved behind ") == 0;
-    CHECK(isNoted);
+    CHECK(isNoted(outcome, "Moved behind "));
 
     // Where a smaller file fits in front, nothing passes
     const StepResult fits =
@@ -369,10 +364,7 @@ TEST_CASE("A new file stays next to the one it was inserted at, with all that ha
     const BuildOutcome outcome = judgeBuild(front.image(), afterAlone.image(), alone, passed.log);
     CHECK(outcome.canBeSaved());
     CHECK(outcome.questions.empty());
-    bool isNoted = false;
-    for (size_t i = 0; i < outcome.notes.size(); i++)
-        isNoted = isNoted || str(outcome.notes[i].text).find("New file placed past ") == 0;
-    CHECK(isNoted);
+    CHECK(isNoted(outcome, "New file placed past "));
     // Nothing gets between a wall and the new file behind it
     whyNotPassed(front,
                  keeping(together(inserting(front.file('W'), InsertPlaces::Behind, fileWith('N', 0x20)),
@@ -417,6 +409,268 @@ TEST_CASE("Room in a volume in packed data is followed by room in the volume aro
     const Parsed after(built.image);
     CHECK(letters(after, after.model.parent(after.file('A'))) == "_WA.");
     CHECK(letters(after, after.model.parent(after.file('P'))) == "P_XY.");
+    CHECK(judgeBuild(before.image(), after.image(), changes, built.log).canBeSaved());
+}
+
+static const UINT8 DRIVER = EFI_FV_FILETYPE_DRIVER;
+
+// The lines about the third step alone
+static std::string orderSteps(const StepResult & built)
+{
+    const size_t start = built.steps.find("Step 3, ");
+    return start == std::string::npos ? std::string() : built.steps.substr(start);
+}
+
+// Whether each file has the bytes it had, wherever it is
+static bool haveSameBytes(const Parsed & before, const Parsed & after, const std::string & files)
+{
+    for (size_t i = 0; i < files.size(); i++) {
+        if (before.model.full(before.file(files[i])) != after.model.full(after.file(files[i])))
+            return false;
+    }
+    return true;
+}
+
+static std::string orderAround(const Parsed & parsed, const char letter)
+{
+    return letters(parsed, parsed.model.parent(parsed.file(letter)));
+}
+
+// A driver whose bytes no other one has
+static std::string newDriver(const char letter)
+{
+    return noisyDriver(letter, noiseOf(0x1000, letter));
+}
+
+TEST_CASE("Drivers get another order when nothing else makes room, and that is a question")
+{
+    const Parsed before(volumeAround(packedVolume('P', pairedDrivers()), 0x200));
+    const UModelIndex inner = before.model.parent(before.file('A'));
+    REQUIRE(letters(before, inner) == "ABCD.");
+    const ItemChanges changes = inserting(inner, InsertPlaces::Into, newDriver('N'));
+    const StepResult today = builtUpTo(before, changes, RoomSteps::Passing);
+    REQUIRE(today.result.error == ReplaceErrors::NoRoom);
+    const StepResult built = builtUpTo(before, changes, RoomSteps::Order);
+    REQUIRE(built.result.error == ReplaceErrors::None);
+    CHECK(orderSteps(built)
+          == str(usprintf("Step 3, another order of drivers (by likeness): fits, %Xh bytes were lacking\n",
+                          today.result.missing)));
+    const Parsed after(built.image);
+    CHECK(orderAround(after, 'A') == "ACBDN.");
+    CHECK(haveSameBytes(before, after, "ABCDW"));
+    const std::vector<BuildLogEntry> reordered = linesOf(built, BuildResults::Reordered);
+    REQUIRE(reordered.size() == 1);
+    CHECK(reordered[0].index == inner);
+    CHECK(str(reordered[0].text) == "Files in another order, by likeness: 1 of 5 changes places");
+    CHECK(reordered[0].causes == std::vector<UModelIndex>(1, inner));
+
+    const BuildOutcome outcome = judgeBuild(before.image(), after.image(), changes, built.log);
+    CHECK(outcome.canBeSaved());
+    REQUIRE(outcome.questions.size() == 1);
+    CHECK(outcome.questions[0].risk == RiskKinds::StartOrder);
+    // The same changes give the same image again
+    CHECK(builtUpTo(before, changes, RoomSteps::Order).image == built.image);
+}
+
+TEST_CASE("In another order a new file stays next to its neighbour, and files with one GUID keep their order")
+{
+    std::vector<std::string> files = pairedDrivers();
+    files.push_back(typedFile('T', DRIVER, 0x20));
+    files.push_back(typedFile('T', DRIVER, 0x40));
+    const Parsed before(volumeAround(packedVolume('P', files), 0x200));
+    const struct {
+        char neighbour;
+        UINT8 place;
+        const char* order;
+    } cases[] = {
+        { 'B', InsertPlaces::Behind, "TTACBND." },
+        { 'C', InsertPlaces::Before, "TTANCBD." },
+        { 'T', InsertPlaces::Behind, "TNTACBD." },
+    };
+    for (size_t i = 0; i < sizeof(cases) / sizeof(cases[0]); i++) {
+        CAPTURE(i);
+        const ItemChanges changes = inserting(before.file(cases[i].neighbour), cases[i].place, newDriver('N'));
+        const StepResult built = builtUpTo(before, changes, RoomSteps::Order);
+        REQUIRE(built.result.error == ReplaceErrors::None);
+        const Parsed after(built.image);
+        CHECK(orderAround(after, 'A') == cases[i].order);
+        CHECK(after.dataSize('T') == 0x20); // The first of both
+        CHECK(judgeBuild(before.image(), after.image(), changes, built.log).canBeSaved());
+    }
+}
+
+TEST_CASE("Another order of files that an a priori file lists is only noted")
+{
+    std::string list;
+    for (char letter = 'A'; letter <= 'D'; letter++)
+        list += std::string(16, letter);
+    std::vector<std::string> files = pairedDrivers();
+    files.push_back(ffsFileWithGuid(textOf(EFI_DXE_APRIORI_FILE_GUID), EFI_FV_FILETYPE_FREEFORM,
+                                    ffsSection(EFI_SECTION_RAW, list)));
+    const Parsed before(volumeAround(packedVolume('P', files), 0x200));
+    const ItemChanges changes =
+        inserting(before.model.parent(before.file('A')), InsertPlaces::Into, newDriver('N'));
+    const StepResult built = builtUpTo(before, changes, RoomSteps::Order);
+    REQUIRE(built.result.error == ReplaceErrors::None);
+    const Parsed after(built.image);
+    // The a priori file goes first
+    CHECK(orderAround(after, 'A').substr(1) == "ACBDN.");
+    const BuildOutcome outcome = judgeBuild(before.image(), after.image(), changes, built.log);
+    CHECK(outcome.canBeSaved());
+    CHECK(outcome.questions.empty());
+    CHECK(isNoted(outcome, "Files got another order"));
+}
+
+TEST_CASE("Of two packed volumes, the larger one gets another order first")
+{
+    std::vector<std::string> others;
+    others.push_back(noisyDriver('E', noiseOf(0x400, 'E')));
+    others.push_back(noisyDriver('F', noiseOf(0x400, 'F')));
+    std::string both = packedVolume('Q', others, 0x4000);
+    both.resize(ALIGN8(both.size()), '\xFF');
+    both += packedVolume('P', pairedDrivers());
+    const Parsed before(volumeAround(both, 0x200));
+    const ItemChanges changes = together(
+        inserting(before.model.parent(before.file('E')), InsertPlaces::Into, noisyDriver('M', noiseOf(0x80, 'M'))),
+        inserting(before.model.parent(before.file('A')), InsertPlaces::Into, newDriver('N')));
+    const StepResult built = builtUpTo(before, changes, RoomSteps::Order);
+    CAPTURE(built.steps);
+    REQUIRE(built.result.error == ReplaceErrors::None);
+    const Parsed after(built.image);
+    CHECK(orderAround(after, 'A') == "ACBDN.");
+    CHECK(orderAround(after, 'E') == "EFM.");
+    CHECK(linesOf(built, BuildResults::Reordered).size() == 1);
+    CHECK(judgeBuild(before.image(), after.image(), changes, built.log).canBeSaved());
+}
+
+// Drivers of two kinds of data in turns, each with 16 byte values of its own. A packer learns them anew each time
+// the kind changes, however large its window is. Those of the second kind are larger
+static std::vector<std::string> driversOfTwoKinds()
+{
+    std::vector<std::string> files;
+    for (size_t i = 0; i < 24; i++) {
+        std::string data = noiseOf(0x600 + i % 2 * 0x100, (UINT32)i + 1);
+        for (size_t j = 0; j < data.size(); j++)
+            data[j] = (char)(((UINT8)data[j] & 0xF) * 0x11 ^ i % 2 * 0x35);
+        files.push_back(noisyDriver((char)('a' + i), data));
+    }
+    return files;
+}
+
+static std::string lzmaVolume(const std::vector<std::string> & files, const UINT32 window)
+{
+    const std::string section = ffsSection(EFI_SECTION_FIRMWARE_VOLUME_IMAGE, ffsVolume(files, 0x10000));
+    return ffsFile('P', EFI_FV_FILETYPE_FIRMWARE_VOLUME_IMAGE, lzmaSection(packedWith(section, window)));
+}
+
+TEST_CASE("Orders are packed with the settings that were best, and the larger window is kept")
+{
+    const std::string file = lzmaVolume(driversOfTwoKinds(), 0x4000);
+    const std::string added = newDriver('N');
+    const Parsed tight(volumeAround(file, 0x100));
+    const StepResult today = builtUpTo(
+        tight, inserting(tight.model.parent(tight.file('a')), InsertPlaces::Into, added), RoomSteps::Window);
+    REQUIRE(today.result.error == ReplaceErrors::NoRoom);
+
+    // So much room that few bytes are lacking
+    const Parsed before(volumeAround(file, 0x100 + (today.result.missing - 0x80) / 8 * 8));
+    const UModelIndex section = before.model.index(0, 0, before.file('P'));
+    const ItemChanges changes = inserting(before.model.parent(before.file('a')), InsertPlaces::Into, added);
+    const StepResult built = builtUpTo(before, changes, RoomSteps::Order);
+    CAPTURE(built.steps);
+    REQUIRE(built.result.error == ReplaceErrors::None);
+    CHECK(orderSteps(built).find("(by size): fits, ") != std::string::npos);
+    size_t attempts = 0;
+    for (size_t i = 0; i < built.log.size(); i++) {
+        if (built.log[i].index == section && str(built.log[i].text).find("Packing with ") == 0)
+            attempts++;
+    }
+    CHECK(attempts == 1);
+    REQUIRE(linesOf(built, BuildResults::Widened).size() == 1);
+    CHECK(str(linesOf(built, BuildResults::Widened)[0].text) == "Packed with a window of 16 MB instead of 16 KB");
+    const Parsed after(built.image);
+    const BuildOutcome outcome = judgeBuild(before.image(), after.image(), changes, built.log);
+    CHECK(outcome.canBeSaved());
+    CHECK(outcome.questions.size() == 1);
+
+    // Where all orders lack some, the one that lacks the fewest gets all settings
+    const ItemChanges larger = inserting(before.model.parent(before.file('a')), InsertPlaces::Into,
+                                         noisyDriver('N', noiseOf(0x1C00, 'N')));
+    const StepResult failed = builtUpTo(before, larger, RoomSteps::Order);
+    CAPTURE(failed.steps);
+    CHECK(failed.result.error == ReplaceErrors::NoRoom);
+    CHECK(orderSteps(failed).find("(by size, with all settings): lacks ") != std::string::npos);
+    CHECK(failed.result.missing < builtUpTo(before, larger, RoomSteps::Window).result.missing);
+    CHECK(linesOf(failed, BuildResults::Reordered).size() == 1);
+}
+
+TEST_CASE("An order that gains nothing isn't kept, and the refusal tells of it")
+{
+    const Parsed before(volumeAround(packedVolume('P', pairedDrivers()), 0x200));
+    const ItemChanges changes = inserting(before.model.parent(before.file('A')), InsertPlaces::Into,
+                                          noisyDriver('N', noiseOf(0x8000, 'N')));
+    const StepResult built = builtUpTo(before, changes, RoomSteps::Order);
+    REQUIRE(built.result.error == ReplaceErrors::NoRoom);
+    CHECK(built.result.hasOtherOrders);
+    const std::string steps = orderSteps(built);
+    CHECK(steps.find("Step 3, another order of drivers (by likeness): lacks ") == 0);
+    CHECK(steps.find("\nStep 3, another order of drivers (by size): lacks ") != std::string::npos);
+    CHECK(steps.find("\nStep 3, another order of drivers (by type and size): lacks ") != std::string::npos);
+    CHECK(steps.find("with all settings") == std::string::npos);
+    const std::string lacks =
+        str(usprintf(" lacks %Xh bytes, also with its files in another order\n", built.result.missing));
+    CHECK(refusalText(before, changes, built).find(lacks) != std::string::npos);
+
+    // Nothing in common, so that no order is better than the old one
+    std::vector<std::string> plain(1, newDriver('A'));
+    plain.push_back(newDriver('B'));
+    const Parsed same(volumeAround(packedVolume('P', plain), 0x200));
+    const ItemChanges large =
+        inserting(same.model.parent(same.file('A')), InsertPlaces::Into, noisyDriver('N', noiseOf(0x4000, 'N')));
+    const StepResult today = builtUpTo(same, large, RoomSteps::None);
+    const StepResult failed = builtUpTo(same, large, RoomSteps::Order);
+    CHECK(failed.result.error == ReplaceErrors::NoRoom);
+    CHECK(failed.result.missing <= today.result.missing);
+    CHECK(linesOf(failed, BuildResults::Reordered).size() <= 1);
+}
+
+TEST_CASE("Only volumes with drivers in packed data get another order")
+{
+    std::vector<std::string> files = pairedDrivers();
+    files.push_back(typedFile('X', EFI_FV_FILETYPE_PEI_CORE, 0x20));
+    const Parsed core(volumeAround(packedVolume('P', files), 0x200));
+    std::vector<std::string> data;
+    data.push_back(noisyFile('A', noiseOf(0x1000, 1)));
+    data.push_back(noisyFile('B', noiseOf(0x1000, 2)));
+    data.push_back(noisyFile('C', noiseOf(0x1000, 1)));
+    const Parsed noDrivers(volumeAround(packedVolume('P', data), 0x200));
+    const Parsed unpacked(ffsVolume(pairedDrivers()));
+    const Parsed* const images[] = { &core, &noDrivers, &unpacked };
+    for (size_t i = 0; i < 3; i++) {
+        CAPTURE(i);
+        const Parsed & before = *images[i];
+        const ItemChanges changes =
+            inserting(before.model.parent(before.file('A')), InsertPlaces::Into, newDriver('N'));
+        const StepResult built = builtUpTo(before, changes, RoomSteps::Order);
+        CHECK(built.result.error == ReplaceErrors::NoRoom);
+        CHECK(orderSteps(built).empty());
+        CHECK_FALSE(built.result.hasOtherOrders);
+    }
+}
+
+TEST_CASE("In another order, a file that has to stay does so")
+{
+    std::vector<std::string> files = pairedDrivers();
+    files.insert(files.begin() + 1, typedFile('K', DRIVER, 0x20));
+    const Parsed before(volumeAround(packedVolume('P', files), 0x200));
+    const ItemChanges changes = keeping(
+        inserting(before.model.parent(before.file('A')), InsertPlaces::Into, newDriver('N')), before.file('K'));
+    const StepResult built = builtUpTo(before, changes, RoomSteps::Order);
+    REQUIRE(built.result.error == ReplaceErrors::None);
+    const Parsed after(built.image);
+    CHECK(after.place('K') == before.place('K'));
+    CHECK(haveSameBytes(before, after, "ABCDKW"));
+    CHECK(linesOf(built, BuildResults::Reordered).size() == 1);
     CHECK(judgeBuild(before.image(), after.image(), changes, built.log).canBeSaved());
 }
 

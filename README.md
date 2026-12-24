@@ -35,6 +35,10 @@ Both the GUI and UEFIBuilder correct what depends on the changed bytes, and say 
 * **Hashes** by which vendors protect volumes (AMI, Dell, Insyde, Lenovo and Phoenix) are calculated anew if nothing signed covers them, and so is the one of Intel's flash descriptor.
 * **Checksums of ACPI and Video BIOS tables** follow a patch of their section or a new body for it, if they were right before.
 * **Signatures**, and the hashes under them, such as those of Boot Guard, stay as they are, since only the vendor can sign them anew. A question tells which of them won't be right any more.
+* **Room:** files move up into empty pad files and free space. Where that isn't enough, three more ways are tried, each only if those before it don't make enough room:
+  1. Changed data is packed with a larger LZMA window.
+  2. Files move past those that have to stay in their places.
+  3. Drivers in packed volumes get another order, which packs better. Most firmware starts them by what they need and not by their order, but nothing in an image can tell, so this is a question.
 
 ## Changing images in the GUI
 

@@ -14,6 +14,7 @@
 
 #include "parsed_image.h"
 
+#include "../../common/compression/tiano.h"
 #include "../../common/formats/uefi/uefi_file.h"
 #include "../../common/formats/uefi/uefi_pe.h"
 #include "../../common/formats/uefi/uefi_section.h"
@@ -97,6 +98,53 @@ std::string withSmallBlocks(std::string volume)
         sum = (UINT16)(sum + (UINT8)volume[i] + ((UINT8)volume[i + 1] << 8));
     put(volume, checksum, (UINT16)(0U - sum), sizeof(UINT16));
     return volume;
+}
+
+std::string noiseOf(const size_t size, const UINT32 seed)
+{
+    // Of the usual generator of C libraries, whose upper bits are the better ones
+    static const UINT32 MULTIPLIER = 1103515245U;
+    static const UINT32 INCREMENT = 12345U;
+    std::string noise;
+    UINT32 state = seed;
+    while (noise.size() < size) {
+        state = state * MULTIPLIER + INCREMENT;
+        noise += (char)(UINT8)(state >> 16);
+    }
+    return noise;
+}
+
+std::string noisyDriver(const char letter, const std::string & noise)
+{
+    return ffsFile((UINT8)letter, EFI_FV_FILETYPE_DRIVER, ffsSection(EFI_SECTION_RAW, noise));
+}
+
+std::vector<std::string> pairedDrivers()
+{
+    static const size_t COMMON_SIZE = 0x1000;
+    static const size_t OWN_SIZE = 0x100;
+    std::vector<std::string> files;
+    for (char letter = 'A'; letter <= 'D'; letter++) {
+        const UINT32 pair = (UINT32)(letter - 'A') % 2 + 1;
+        files.push_back(noisyDriver(letter, noiseOf(COMMON_SIZE, pair) + noiseOf(OWN_SIZE, (UINT32)letter)));
+    }
+    return files;
+}
+
+std::string packedVolume(const char letter, const std::vector<std::string> & files, const size_t size)
+{
+    const std::string section = ffsSection(EFI_SECTION_FIRMWARE_VOLUME_IMAGE, ffsVolume(files, size));
+    const UByteArray stream = tianoCompress(toBytes(section), COMPRESSION_ALGORITHM_EFI11);
+    return ffsFile((UINT8)letter, EFI_FV_FILETYPE_FIRMWARE_VOLUME_IMAGE,
+                   compressedSection(stream, (UINT32)section.size()));
+}
+
+std::string volumeAround(const std::string & files, const size_t room)
+{
+    static const size_t LAST_SIZE = 0x100;
+    const std::string last = fileWith('W', LAST_SIZE);
+    const size_t aligned = ALIGN8(VOLUME_HEADER_SIZE + files.size());
+    return ffsVolume({ files, last }, ALIGN8(aligned + last.size() + room));
 }
 
 UModelIndex fileOf(const TreeModel & model, const UModelIndex & index, const char letter)

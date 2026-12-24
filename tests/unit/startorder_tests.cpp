@@ -71,6 +71,47 @@ TEST_CASE("Firmware starts drivers, modules and cores in the order of their volu
     }
 }
 
+TEST_CASE("Volumes of drivers without a SEC or PEI core can get another order")
+{
+    const struct {
+        UINT8 type;
+        bool holdsDrivers;
+    } cases[] = {
+        { EFI_FV_FILETYPE_DXE_CORE, true },
+        { EFI_FV_FILETYPE_DRIVER, true },
+        { EFI_FV_FILETYPE_COMBINED_PEIM_DRIVER, true },
+        { EFI_FV_FILETYPE_MM, true },
+        { EFI_FV_FILETYPE_COMBINED_MM_DXE, true },
+        { EFI_FV_FILETYPE_MM_CORE, true },
+        { EFI_FV_FILETYPE_MM_STANDALONE, true },
+        { EFI_FV_FILETYPE_MM_CORE_STANDALONE, true },
+        { EFI_FV_FILETYPE_PEIM, false },
+        { EFI_FV_FILETYPE_APPLICATION, false },
+        { EFI_FV_FILETYPE_FREEFORM, false },
+    };
+    const UINT8 cores[] = { EFI_FV_FILETYPE_SECURITY_CORE, EFI_FV_FILETYPE_PEI_CORE };
+    for (size_t i = 0; i < sizeof(cases) / sizeof(cases[0]); i++) {
+        CAPTURE((UINT32)cases[i].type);
+        const std::string file = typedFile('A', cases[i].type, 0x20);
+        const Parsed parsed(volumeOf(fileWith('B', 0x20), file));
+        const UModelIndex volume = parsed.model.parent(parsed.file('A'));
+        CHECK(holdsDriversOnly(parsed.model, volume) == cases[i].holdsDrivers);
+        CHECK_FALSE(holdsDriversOnly(parsed.model, parsed.file('A')));
+        for (size_t j = 0; j < sizeof(cores); j++) {
+            const Parsed withCore(volumeOf(file, typedFile('C', cores[j], 0x20)));
+            CHECK_FALSE(holdsDriversOnly(withCore.model, withCore.model.parent(withCore.file('A'))));
+        }
+    }
+}
+
+TEST_CASE("Whether new files can lie anywhere is known by their bytes")
+{
+    CHECK(isMovableDriver(toBytes(typedFile('A', EFI_FV_FILETYPE_DRIVER, 0x20))));
+    CHECK_FALSE(isMovableDriver(toBytes(typedFile('A', EFI_FV_FILETYPE_PEIM, 0x20))));
+    CHECK_FALSE(isMovableDriver(toBytes(aprioriFile(EFI_DXE_APRIORI_FILE_GUID, ""))));
+    CHECK_FALSE(isMovableDriver(toBytes("short")));
+}
+
 TEST_CASE("The a priori files of a volume list what firmware starts first")
 {
     const std::string a(16, 'A');

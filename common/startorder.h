@@ -27,7 +27,12 @@ bool isStartedFile(const TreeModel & model, const UModelIndex & file);
 
 // Whether a file can lie anywhere in a volume of drivers: a driver, an MM module, an application, or data that
 // is found by its GUID. An a priori file can't, as it goes first
+bool isMovableDriver(const UByteArray & file);
 bool isMovableDriver(const TreeModel & model, const UModelIndex & file);
+
+// Whether a volume is one of drivers that can get another order: it holds a DXE or MM core, a driver or an MM
+// module, and no SEC or PEI core, next to which nothing is known of what counts on the order
+bool holdsDriversOnly(const TreeModel & model, const UModelIndex & volume);
 
 // The GUIDs, of 16 bytes each, that the a priori files of a volume list. Firmware starts these files first and in
 // the order of the list, wherever they are

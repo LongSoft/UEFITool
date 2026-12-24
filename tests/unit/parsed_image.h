@@ -51,6 +51,21 @@ std::string volumeInOrder(const std::string & letters);
 // The same volume with blocks of 100h bytes
 std::string withSmallBlocks(std::string volume);
 
+// Bytes that no packer makes shorter, others for each seed
+std::string noiseOf(const size_t size, const UINT32 seed);
+
+std::string noisyDriver(const char letter, const std::string & noise);
+
+// Four drivers of noise. A and C have most of it in common, and so have B and D
+std::vector<std::string> pairedDrivers();
+
+// A file with a packed volume of some files and free space. Its packer finds no bytes again that lie further back
+// than the drivers of a pair do from each other
+std::string packedVolume(const char letter, const std::vector<std::string> & files, const size_t size = 0x10000);
+
+// A volume of files, a last one with the letter W, and so much free space at least
+std::string volumeAround(const std::string & files, const size_t room);
+
 // The first file with raw data of a letter, wherever it is
 UModelIndex fileOf(const TreeModel & model, const UModelIndex & index, const char letter);
 

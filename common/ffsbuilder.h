@@ -132,7 +132,7 @@ struct ReplaceResult {
     UModelIndex blockedBy; // The item that is in the way, such as one that has to stay, if it isn't the end
     UINT32 largest;        // No microcode update larger than this fits. A smaller one can still lack room for the
                            // file around it. 0 if it isn't known
-    bool hasOtherOrders;   // Whether files were allowed to pass those that have to stay, and that didn't help
+    bool hasOtherOrders;   // Whether files were allowed to lie in another order, and that didn't help
 };
 
 // A line of the build log: an item, what is said about it, and the items that are the reason for it: the one that
@@ -257,12 +257,21 @@ private:
     // What the data of a section was packed to in the round before
     struct PackedOnce {
         UByteArray data;
+        PackingChoice choice;
         PackedData packed;
     };
     struct PackedBefore {
         UModelIndex index;
         PackedOnce usual;
         PackedOnce widened; // With the largest window, for a section that may have it
+        PackedOnce single;  // With only the settings that were best for the old order of its files
+    };
+    typedef std::map<const void*, PackedBefore> PackedSections;
+
+    // The order that the drivers of a volume get, one of FileOrders
+    struct NewOrder {
+        UModelIndex volume;
+        UINT8 order;
     };
 
     // What the rounds of a build start from
@@ -276,6 +285,15 @@ private:
         ReplaceResult failure;
         std::vector<BuildLogEntry> log;
         BuildCounts counts;
+    };
+
+    // The search for room in a volume, step by step
+    struct RoomSearch {
+        UModelIndex root;
+        BuildStart start;
+        BuildEnd best; // Of the build that lacked the fewest bytes so far
+        std::vector<BuildLogEntry> steps;
+        bool hasOtherOrders;
     };
 
     const TreeModel* model;
@@ -300,10 +318,13 @@ private:
     std::vector<std::pair<UModelIndex, UModelIndex>> movedUpdates; // With the item whose new size moved them
     std::map<const void*, NewReference> newReferences;             // Of the entries of FITs that lead to them
     std::map<const void*, std::map<UINT32, NewHash>> newHashes; // By the item that holds them, and the place in it
-    std::map<const void*, PackedBefore> packedBefore;           // By the section. Packing takes long
+    PackedSections packedBefore;                                // By the section. Packing takes long
+    PackedSections packedReordered;                             // The same for those with files in another order
     std::set<const void*> widenedSections; // That may have a larger window, as a volume lacks room
     std::set<const void*> passingVolumes;  // Whose files may pass those that have to stay, for the same reason
-    bool lacksRoomForFiles;                // Whether that is what made the build fail
+    std::map<const void*, NewOrder> newOrders;           // By the volume, for the same reason
+    std::map<const void*, PackingChoice> singlePackings; // By the section, while orders are compared
+    bool lacksRoomForFiles;                              // Whether that is what made the build fail
 
     void reset();
     void clearResults();
@@ -315,6 +336,15 @@ private:
     bool widenSectionsIn(const UModelIndex & volume);
     bool letFilesPassIn(const UModelIndex & volume, UString & reason);
     bool prepareStep(const UINT8 step, const UModelIndex & volume, UString & reason);
+    void addStep(RoomSearch & search, const UString & name, const UString & text) const;
+    UINT8 buildStep(RoomSearch & search, const UString & name, UByteArray & image);
+    void collectPackedDrivers(const UModelIndex & index, const BuildStart & start, const bool isPacked,
+                              std::vector<UModelIndex> & volumes) const;
+    UINT32 packOnceAround(const UModelIndex & volume, const UModelIndex & around);
+    UINT8 reorderVolume(RoomSearch & search, const UModelIndex & volume, UByteArray & image);
+    UINT8 reorderVolumes(RoomSearch & search, UByteArray & image);
+    UINT8 orderOf(const UModelIndex & volume) const;
+    bool holdsNewOrder(const UModelIndex & section) const;
     void buildWithMoreRoom(const UModelIndex & root, const BuildStart & start, UByteArray & image);
     bool isInOtherChange(const UModelIndex & index) const;
     bool markNewHash(const RenewableHash & hash, const UByteArray & oldImage, const UByteArray & image);
@@ -338,6 +368,8 @@ private:
                     const UModelIndex & blockedBy = UModelIndex());
     void logPassed(const UModelIndex & index, const std::vector<VolumePart> & parts, const VolumeLayout & layout);
     void logLayout(const UModelIndex & index, const std::vector<VolumePart> & parts, const VolumeLayout & layout);
+    void logWindow(const UModelIndex & index, const UINT32 window, const UINT32 oldWindow,
+                   const UModelIndex & changed);
     void logPacking(const UModelIndex & index, const PackedData & packed, const UString & window = UString());
     bool isInBuild(const UModelIndex & root, const UModelIndex & index) const;
     ReplaceResult collectItems(const UModelIndex & root, const ItemChanges & changes,

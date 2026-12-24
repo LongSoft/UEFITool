@@ -17,6 +17,7 @@ WITHOUT WARRANTIES OR REPRESENTATIONS OF ANY KIND, EITHER EXPRESS OR IMPLIED.
 #include <vector>
 
 #include "basetypes.h"
+#include "fileorder.h"
 #include "itemplaces.h"
 #include "treemodel.h"
 #include "ubytearray.h"
@@ -46,7 +47,8 @@ struct PassedPart {
 // What the items of a volume may do beyond moving up and down, when it lacks room
 struct LayoutFreedom {
     bool canPass; // Those that have to stay
-    LayoutFreedom() : canPass(false) { }
+    UINT8 order;  // Of its drivers, one of FileOrders
+    LayoutFreedom() : canPass(false), order(FileOrders::Old) { }
 };
 
 // An item that has to stay, and why
@@ -70,6 +72,7 @@ struct VolumeLayout {
     UINT32 usedSpace;             // Where the free space begins, counted from the start of the volume
     std::vector<MovedPart> moved; // From the first to the last
     std::vector<PassedPart> passed;
+    size_t reordered;    // How many files changed places at least, when the drivers may get another order
     UINT32 missing;      // How many bytes are too few
     UINT32 missingAtEnd; // The same at the end of a volume whose items may pass others, 0 if they can't get there
     UModelIndex blockedBy;        // The item that stays and is in the way, invalid for the end of the volume

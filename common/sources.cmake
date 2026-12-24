@@ -240,6 +240,7 @@ SET(COMMON_BUILDER_SOURCES
  microcodelayout.cpp
  renewedhashes.cpp
  startorder.cpp
+ fileorder.cpp
  third-party/LZMA/LzmaCompress.c
  third-party/LZMA/SDK/C/LzFind.c
  third-party/LZMA/SDK/C/LzmaEnc.c

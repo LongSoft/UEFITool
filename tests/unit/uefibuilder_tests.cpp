@@ -153,6 +153,27 @@ TEST_CASE("An open question is answered by its own name only, and one that isn't
     CHECK(isThere(folder.output));
 }
 
+TEST_CASE("Drivers get another order only with an answer, and a list of changes needs nothing new for it")
+{
+    BuilderFolder folder;
+    const std::string image = folder.file("image.bin", volumeAround(packedVolume('P', pairedDrivers()), 0x200));
+    folder.file("n.ffs", noisyDriver('N', noiseOf(0x1000, 'N')));
+    const std::string list = folder.list("insert after " + guidOf('D') + " n.ffs");
+    const Words asked = { image, list, "-o", folder.output };
+    const Run open = runWith(asked);
+    CHECK(open.code == ExitCodes::OpenQuestions);
+    CHECK(holds(open.out, "Question start-order: "));
+    CHECK_FALSE(isThere(folder.output));
+
+    const Words answered = { image, list, "-o", folder.output, "--allow", "start-order" };
+    REQUIRE(runWith(answered).code == ExitCodes::Done);
+    const std::string first = contentOf(folder.output);
+    CHECK(holds(contentOf(folder.output + ".log"), "Files in another order, by likeness"));
+    removeFile(folder.output);
+    REQUIRE(runWith(answered).code == ExitCodes::Done);
+    CHECK(contentOf(folder.output) == first);
+}
+
 // The first bytes of the hash of a volume, as the log shows them
 static std::string startOfHash(const std::string & volume)
 {

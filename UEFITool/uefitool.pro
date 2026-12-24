@@ -64,6 +64,7 @@ HEADERS += uefitool.h \
  ../common/microcodelayout.h \
  ../common/renewedhashes.h \
  ../common/startorder.h \
+ ../common/fileorder.h \
  ../common/ffsparser.h \
  ../common/parserinvariants.h \
  ../common/resolver.h \
@@ -294,6 +295,7 @@ SOURCES += uefitool_main.cpp \
  ../common/microcodelayout.cpp \
  ../common/renewedhashes.cpp \
  ../common/startorder.cpp \
+ ../common/fileorder.cpp \
  ../common/ffsparser.cpp \
  ../common/bruteforce.cpp \
  ../common/messages.cpp \

@@ -345,6 +345,8 @@ static void explainNoRoom(const TreeModel & model, const ItemChanges & changes, 
                           const std::vector<BuildLogEntry> & log, BuildRefusal & refusal)
 {
     refusal.tried.text = nameOf(model, result.index) + usprintf(" lacks %Xh bytes", result.missing);
+    if (result.hasOtherOrders)
+        refusal.tried.text += UString(", also with its files in another order");
     refusal.waysOut = UString("Remove a file from it, or use a smaller one");
     const bool isForMicrocode = holdsLargerMicrocode(model, changes, result.index);
     if (isForMicrocode)

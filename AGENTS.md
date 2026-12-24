@@ -70,6 +70,10 @@ The engine is in `common/`. It builds with Qt types (`QByteArray`, `QString`) or
     nothing around it has the room, the build fails and says how many bytes it lacks.
   - `volumelayout.*` and `layout.*` give the files of a volume new places when sizes change, with pad files in
     the room between them. A volume in a file or section grows by whole blocks when it lacks room.
+  - A build that lacks room for files takes the steps of `RoomSteps`, one after the other, until it fits, and only
+    then: a larger LZMA window, files that pass those that have to stay, and drivers of packed volumes in another
+    order. `fileorder.*` makes the orders, and `startorder.*` knows which files firmware starts by their order. The
+    log names each volume with another order (`otherOrdersIn`), and anywhere else one is a fault.
   - `microcodelayout.*` gives the microcode updates in a file, volume or region new places when one of them gets
     another size. Only those move that entries of a FIT lead to.
   - `renewedhashes.*` tells which vendor hashes no signature covers, by the records of where they are stored
