@@ -151,8 +151,15 @@ UEFITool::UEFITool(QWidget* parent)
     connect(ui->actionSelectReferencedItem, SIGNAL(triggered()), this, SLOT(selectReferencedItem()));
     connect(ui->actionGoBack, SIGNAL(triggered()), this, SLOT(goBack()));
     connect(ui->actionGoForward, SIGNAL(triggered()), this, SLOT(goForward()));
+#if defined Q_OS_MACOS
+    // The standard keys there are Ctrl+[ and Ctrl+], which already expand and collapse items. Two actions with the
+    // same keys would both do nothing
+    ui->actionGoBack->setShortcut(QKeySequence("Ctrl+Meta+Left"));
+    ui->actionGoForward->setShortcut(QKeySequence("Ctrl+Meta+Right"));
+#else
     ui->actionGoBack->setShortcuts(QKeySequence::Back);
     ui->actionGoForward->setShortcuts(QKeySequence::Forward);
+#endif
     connect(ui->actionGoToBase, SIGNAL(triggered()), this, SLOT(goToBase()));
     connect(ui->actionGoToAddress, SIGNAL(triggered()), this, SLOT(goToAddress()));
     connect(ui->actionLoadGuidDatabase, SIGNAL(triggered()), this, SLOT(loadGuidDatabase()));
