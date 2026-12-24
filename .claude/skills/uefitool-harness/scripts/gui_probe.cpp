@@ -52,6 +52,20 @@ static QString tabs(const UEFITool & window)
     return groups.join(" ");
 }
 
+// Keeps every window off the screen on a platform that has one, so the pictures can be in the look of the system.
+// A window is polished right before it is shown, which is the last moment to say so
+class OffTheScreen : public QObject
+{
+protected:
+    bool eventFilter(QObject* object, QEvent* event) override
+    {
+        QWidget* const widget = qobject_cast<QWidget*>(object);
+        if (event->type() == QEvent::Polish && widget && widget->isWindow())
+            widget->setAttribute(Qt::WA_DontShowOnScreen);
+        return QObject::eventFilter(object, event);
+    }
+};
+
 static QString grayDocks(const UEFITool & window)
 {
     QStringList names;
@@ -278,6 +292,10 @@ int main(int argc, char* argv[])
     QApplication::setAttribute(Qt::AA_DontUseNativeDialogs);
 #endif
     QApplication application(argc, argv);
+    OffTheScreen filter;
+    if (QGuiApplication::platformName() != "offscreen")
+        application.installEventFilter(&filter);
+    say("look: style " + QApplication::style()->objectName() + ", platform " + QGuiApplication::platformName());
     QStringList images, actions;
     bool menus = false;
     const QStringList arguments = application.arguments();

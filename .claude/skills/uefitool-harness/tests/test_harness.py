@@ -706,6 +706,14 @@ class GuiProbe(unittest.TestCase):
                                   'UEFITool/CMakeFiles/UEFITool.dir/uefitool.cpp.o', '-o', '/b/probe',
                                   'common/libuefitool_c.a'])
 
+    def test_only_the_look_of_the_system_uses_its_platform(self):
+        command, env = harness.probe_run('/b/probe', '/out', ['a.bin'], ['--menus'], native=False, style=None)
+        self.assertEqual(command, ['/b/probe', '/out', '--menus', os.path.abspath('a.bin')])
+        self.assertEqual(env['QT_QPA_PLATFORM'], 'offscreen')
+        command, env = harness.probe_run('/b/probe', '/out', ['a.bin'], [], native=True, style='windows')
+        self.assertEqual(command, ['/b/probe', '-style', 'windows', '/out', os.path.abspath('a.bin')])
+        self.assertNotIn('QT_QPA_PLATFORM', env)
+
     def test_a_build_without_the_main_source_is_refused(self):
         with self.assertRaises(SystemExit):
             harness.probe_commands(self.COMPILE, ': && cc a.o -o b && :', '/s/gui_probe.cpp', '/b/probe')
@@ -717,6 +725,10 @@ class GuiProbe(unittest.TestCase):
         early = good.replace('PROBE done\n', '')
         self.assertEqual(harness.probe_faults(early, 0), ['it ended before it was done'])
         self.assertEqual(harness.probe_faults(good, -11), ['it ended with exit code -11'])
+        looks = 'PROBE look: style macos, platform cocoa\n' + good
+        self.assertEqual(harness.probe_faults(looks, 0, 'macOS'), [])
+        self.assertEqual(harness.probe_faults(looks, 0, 'windows'),
+                         ['it was drawn in the style macos, as there is no windows here'])
         bad = good.replace('narrow: none', 'narrow: Name')
         bad = bad.replace('PROBE done', 'PROBE shortcut Ctrl+C is shared: a, b\nPROBE done')
         self.assertEqual(harness.probe_faults(bad, 0), ['table t: 3 rows, too narrow: Name, empty: none',

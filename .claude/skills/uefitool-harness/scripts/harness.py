@@ -115,7 +115,7 @@ qmake on PATH, and Homebrew's qt@5. The fuzz build uses CC and CXX, Homebrew's L
                                            snapread.py)
   find-bytes HEX... [--sets S,S] [--reversed]   the image offsets of byte patterns, also reversed, and the
                                            items holding them
-  gui-probe IMAGE... [--do ACTION]... [--menus] [--out DIR] [--keep-settings]
+  gui-probe IMAGE... [--do ACTION]... [--menus] [--native] [--style NAME] [--out DIR] [--keep-settings]
                                            opens images in the GUI without a screen, the first as one of the
                                            command line: tabs, gray docks, cut and empty columns, shared
                                            shortcuts, what actions do, the menus of each item type, pictures
@@ -1939,15 +1939,30 @@ def probe_commands(compile_command, link_command, source, target):
     return built, linked
 
 
-def probe_faults(output, code):
-    """What is wrong in the window by the probe's own lines. No filter on its output may hide that it crashed"""
+def probe_faults(output, code, style=None):
+    """What is wrong in the window by the probe's own lines. No filter on its output may hide that it crashed, and
+    Qt takes another style without an error when it lacks the one asked for"""
     lines = [l[6:].strip() for l in output.splitlines() if l.startswith('PROBE ')]
     faults = [l for l in lines if 'is shared: ' in l or ('too narrow: ' in l and 'too narrow: none' not in l)]
+    drawn = next((re.match(r'look: style ([^,]*),', l).group(1) for l in lines if l.startswith('look: ')), '')
+    if style and drawn.lower() != style.lower():
+        faults.append('it was drawn in the style %s, as there is no %s here' % (drawn, style))
     if code:
         faults.append('it ended with exit code %d' % code)
     elif lines[-1:] != ['done']:
         faults.append('it ended before it was done')
     return faults
+
+
+def probe_run(target, out, images, options, native, style):
+    """The command and the environment that open images in the probe. The look of the system needs its own
+    platform, where the probe keeps its windows off the screen by itself"""
+    env = dict(os.environ)
+    env.pop('QT_QPA_PLATFORM', None)
+    if not native:
+        env['QT_QPA_PLATFORM'] = 'offscreen'
+    look = ['-style', style] if style else []
+    return [target] + look + [out] + options + [os.path.abspath(i) for i in images], env
 
 
 def build_probe():
@@ -1975,13 +1990,13 @@ def cmd_gui_probe(a):
         shutil.rmtree(os.path.join(out, 'settings'), ignore_errors=True)
     os.makedirs(out, exist_ok=True)
     options = (['--menus'] if a.menus else []) + [x for name in a.do for x in ('--do', name)]
-    env = dict(os.environ, QT_QPA_PLATFORM='offscreen')
+    command, env = probe_run(target, out, a.images, options, a.native, a.style)
     try:
-        r = run([target, out] + options + [os.path.abspath(i) for i in a.images], env=env, timeout=a.timeout)
+        r = run(command, env=env, timeout=a.timeout)
     except subprocess.TimeoutExpired:
         sys.exit('the probe was still running after %d seconds: a dialog may be open' % a.timeout)
     print('\n'.join(l[6:] for l in r.stderr.splitlines() if l.startswith('PROBE ')))
-    faults = probe_faults(r.stderr, r.returncode)
+    faults = probe_faults(r.stderr, r.returncode, a.style)
     if not os.path.isdir(os.path.join(out, 'settings')):
         faults.append('the window left no settings, so the next run can\'t start with them')
     for fault in faults:
@@ -2806,6 +2821,8 @@ def main():
     s.add_argument('--menus', action='store_true', help='the entries of the menus for an item of each type')
     s.add_argument('--out', default=os.path.join(BUILDS, 'gui-probe-out'), help='folder for pictures and settings')
     s.add_argument('--keep-settings', action='store_true', help='start with the settings of the last run')
+    s.add_argument('--native', action='store_true', help='in the look of this system, still without showing it')
+    s.add_argument('--style', metavar='NAME', help='in this style of Qt, such as fusion or windows')
     s.add_argument('--timeout', type=int, default=300)
     s.add_argument('--as-built', action='store_true', help='also with a build of other sources')
     s = sub.add_parser('gui-check'); s.add_argument('names', nargs='*', help='scenarios, all by default')

@@ -14,6 +14,9 @@ Read this before changing `UEFITool/`.
     output before and after a change of the menus.
   - It saves pictures. Look at each one, as empty boxes and cut texts in lists show only there.
   - Open an image, another one, and the first again: much of the window is made once and filled many times.
+  - It draws in the look of no system. `--native` draws in the look of this one, still without showing a window,
+    and `--style NAME` in another style that Qt has here. Look at a change of a layout in both: texts and margins
+    lie elsewhere. The standard keys of the system are known only with `--native`, so shared shortcuts need it too.
   - `--keep-settings` starts with the settings of the last run, such as a layout an older version saved. Without it
     the window is the one of a new user, which nobody with saved settings ever sees.
   - For a question it doesn't ask, change `scripts/gui_probe.cpp`. It is linked from the objects of the root build.
