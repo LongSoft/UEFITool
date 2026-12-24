@@ -7,6 +7,7 @@ An item is a dict: path ('0.2.11'), depth, type, subtype, name (the rest of its 
 (those joined with '; ', or the parsing-data line of a snapshot older than the record lines), info (its info
 lines), messages (the texts of its messages) and holder (the type and subtype of the item around it, if any).
 """
+import ast
 import collections
 import gzip
 import os
@@ -317,6 +318,27 @@ def item_diff(old, new):
 # Python's eval sees these names besides the item's fields, so queries can say any(), len() or re.search()
 QUERY_NAMES = {'__builtins__': {}, 'any': any, 'all': all, 'len': len, 'int': int, 're': re, 'min': min,
                'max': max}
+
+
+# What a query can name: the fields of an item as parse makes them, and what query_item adds
+QUERY_FIELDS = sorted(parse('## tree\n[0] Image / UEFI | UEFI image\n')[0])
+QUERY_FIELDS += ['size', 'kind', 'image', 'parent']
+
+
+def query_mistake(expr):
+    """What is wrong with a query, or None. Asked before the baselines are read, as a mistake would otherwise come
+    back from each worker as a page of traces"""
+    try:
+        nodes = list(ast.walk(ast.parse(expr, mode='eval')))
+    except SyntaxError as e:
+        return ('not a Python expression over the fields of an item (%s): %s\nFor a line of the baselines, use '
+                'reach or messages with a pattern' % (e.msg, expr))
+    names = [n for n in nodes if isinstance(n, ast.Name)]
+    known = set(QUERY_NAMES) | set(QUERY_FIELDS) | {n.id for n in names if isinstance(n.ctx, ast.Store)}
+    unknown = sorted({n.id for n in names} - known)
+    if unknown:
+        return 'no such field: %s\nThe fields are %s' % (', '.join(unknown), ', '.join(QUERY_FIELDS))
+    return None
 
 
 def query_item(compiled, by_path, item, image):

@@ -1519,7 +1519,14 @@ def cmd_reach(a):
                 print('      ' + n)
 
 
+def require_query(expr):
+    mistake = snapread.query_mistake(expr)
+    if mistake:
+        sys.exit(mistake)
+
+
 def cmd_query(a):
+    require_query(a.expr)
     if a.group:
         return query_groups(a)
     results = snapread.scan(baseline_files(a.sets, a.backend), snapread._query_one, (a.expr,), a.jobs)
@@ -1584,6 +1591,7 @@ def cmd_bf_work(a):
 def cmd_survey(a):
     """Groups the items a query selects by the image bytes around their base: what precedes and starts a
     structure across the corpus, such as the bytes before every FPT, in one step"""
+    require_query(a.expr)
     groups, examples = collections.Counter(), {}
     for s in a.sets.split(','):
         images_dir = os.path.join(SETS[s][0], 'images')

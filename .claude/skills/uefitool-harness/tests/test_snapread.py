@@ -87,6 +87,17 @@ class Parse(unittest.TestCase):
         query = compile("'usedSpace=0h' in pdata and size > 0x1000", 'q', 'eval')
         self.assertEqual([i['path'] for i in self.items if snapread.query_item(query, by_path, i, 'x')], ['0.0'])
 
+    def test_a_wrong_query_is_explained_before_any_file_is_read(self):
+        for right in ("type == 'Section' and parent['type'] == 'File' and re.search('LZMA', name)",
+                      'any(len(line) > 9 and line.islower() for line in records)', 'max(size, 1) > 2',
+                      "holder and [t for t in holder if t == kind] or image == info + messages"):
+            self.assertIsNone(snapread.query_mistake(right), right)
+        self.assertIn('Python expression', snapread.query_mistake('VOL-014'))
+        self.assertIn('reach', snapread.query_mistake('hash file has'))
+        mistake = snapread.query_mistake("subtyp == 'Raw' or names")
+        self.assertIn('names, subtyp', mistake)
+        self.assertIn('subtype', mistake)
+
     def test_values_of_fields_are_counted_with_their_numbers_folded(self):
         folder = tempfile.mkdtemp()
         self.addCleanup(shutil.rmtree, folder)
