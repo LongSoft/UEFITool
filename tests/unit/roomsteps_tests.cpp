@@ -645,26 +645,67 @@ TEST_CASE("Another order of files that an a priori file lists is only noted")
     CHECK(isNoted(outcome, "Files got another order"));
 }
 
+// Four drivers like the usual ones, but with other letters and data
+static std::vector<std::string> otherPairedDrivers()
+{
+    std::vector<std::string> files;
+    for (char letter = 'E'; letter <= 'H'; letter++) {
+        const UINT32 pair = (UINT32)(letter - 'E') % 2 + 11;
+        files.push_back(noisyDriver(letter, noiseOf(0x1000, pair) + noiseOf(0x100, (UINT32)letter)));
+    }
+    return files;
+}
+
+static ItemChanges intoVolumeOf(const Parsed & image, const char letter, const std::string & file)
+{
+    return inserting(image.model.parent(image.file(letter)), InsertPlaces::Into, file);
+}
+
+static std::string bothFiles(std::string first, const std::string & second)
+{
+    first.resize(ALIGN8(first.size()), '\xFF');
+    return first + second;
+}
+
 TEST_CASE("Of two packed volumes, the larger one gets another order first")
 {
-    std::vector<std::string> others;
-    others.push_back(noisyDriver('E', noiseOf(0x400, 'E')));
-    others.push_back(noisyDriver('F', noiseOf(0x400, 'F')));
-    std::string both = packedVolume('Q', others, 0x4000);
-    both.resize(ALIGN8(both.size()), '\xFF');
-    both += packedVolume('P', pairedDrivers());
-    const Parsed before(volumeAround(both, 0x200));
-    const ItemChanges changes = together(
-        inserting(before.model.parent(before.file('E')), InsertPlaces::Into, noisyDriver('M', noiseOf(0x80, 'M'))),
-        inserting(before.model.parent(before.file('A')), InsertPlaces::Into, newDriver('N')));
+    // Both grow by about as much, and another order of either makes up for that
+    const std::string files =
+        bothFiles(packedVolume('Q', otherPairedDrivers(), 0x8000), packedVolume('P', pairedDrivers(), 0x10000));
+    const Parsed before(volumeAround(files, 0xA00));
+    const ItemChanges changes = together(intoVolumeOf(before, 'E', noisyDriver('M', noiseOf(0x800, 'M'))),
+                                         intoVolumeOf(before, 'A', noisyDriver('N', noiseOf(0x800, 'N'))));
     const StepResult built = builtUpTo(before, changes, RoomSteps::Order);
     CAPTURE(built.steps);
     REQUIRE(built.result.error == ReplaceErrors::None);
     const Parsed after(built.image);
     CHECK(orderAround(after, 'A') == "ACBDN.");
-    CHECK(orderAround(after, 'E') == "EFM.");
+    CHECK(orderAround(after, 'E') == "EFGHM.");
     CHECK(linesOf(built, BuildResults::Reordered).size() == 1);
     CHECK(judgeBuild(before.image(), after.image(), changes, built.log).canBeSaved());
+}
+
+TEST_CASE("A volume that gains nothing from another order keeps its own when the next one does")
+{
+    // The first and the third one begin alike, but even side by side that is too far away for the packer
+    std::vector<std::string> plain;
+    for (char letter = 'I'; letter <= 'L'; letter++) {
+        std::string data = noiseOf(0x400, (UINT32)(letter - 'I') % 2 + 21);
+        data += noiseOf(0x2400 + (size_t)(letter - 'I') * 0x100, (UINT32)letter);
+        plain.push_back(noisyDriver(letter, data));
+    }
+    const std::string files =
+        bothFiles(packedVolume('P', pairedDrivers(), 0x8000), packedVolume('Q', plain, 0x10000));
+    const Parsed before(volumeAround(files, 0x200));
+    const ItemChanges changes = together(intoVolumeOf(before, 'I', noisyDriver('M', noiseOf(0x80, 'M'))),
+                                         intoVolumeOf(before, 'A', newDriver('N')));
+    const StepResult built = builtUpTo(before, changes, RoomSteps::Order);
+    CAPTURE(built.steps);
+    REQUIRE(built.result.error == ReplaceErrors::None);
+    const Parsed after(built.image);
+    CHECK(orderAround(after, 'A') == "ACBDN.");
+    CHECK(orderAround(after, 'I') == "IJKLM.");
+    CHECK(linesOf(built, BuildResults::Reordered).size() == 1);
 }
 
 TEST_CASE("Files of one volume can pass one that stays, and its drivers get another order as well")
@@ -764,6 +805,10 @@ TEST_CASE("An order that gains nothing isn't kept, and the refusal tells of it")
     CHECK(steps.find("\nStep 3, another order of drivers (by size): lacks ") != std::string::npos);
     CHECK(steps.find("\nStep 3, another order of drivers (by type and size): lacks ") != std::string::npos);
     CHECK(steps.find("with all settings") == std::string::npos);
+    // The first order was the best one, and the refusal has its number
+    CHECK(steps.find(str(
+              usprintf("Step 3, another order of drivers (by likeness): lacks %Xh bytes", built.result.missing)))
+          == 0);
     const std::string lacks =
         str(usprintf(" lacks %Xh bytes, also with its files in another order\n", built.result.missing));
     CHECK(refusalText(before, changes, built).find(lacks) != std::string::npos);
