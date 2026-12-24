@@ -312,13 +312,19 @@ static Barriers barriersIn(const TreeModel* model, const std::vector<VolumePart>
     return barriers;
 }
 
+// Whether so few items are to be placed that a search can go through all pairs of them
+static bool areFewEnough(const PlacedParts & placed)
+{
+    const UINT64 pairs = (UINT64)placed.items.size() * placed.items.size() / 4; // The most, with half of each kind
+    return pairs <= MOST_PAIRS_TO_PASS;
+}
+
 static Layout placeParts(const TreeModel* model, const std::vector<VolumePart> & parts, const PlacedParts & placed,
                          const VolumeFacts & facts, const LayoutFreedom & freedom)
 {
     const LayoutRules rules = { facts.headerSize, facts.newSize, FILE_GRANULARITY, sizeof(EFI_FFS_FILE_HEADER) };
-    const UINT64 pairs = (UINT64)placed.items.size() * placed.items.size() / 4; // The most, with half of each kind
     const bool canAnyPass = freedom.canPass || freedom.order != FileOrders::Old;
-    if (!canAnyPass || pairs > MOST_PAIRS_TO_PASS)
+    if (!canAnyPass || !areFewEnough(placed))
         return placeItems(placed.items, rules);
     return placeItemsPastFixed(placed.items, rules, barriersIn(model, parts, placed, facts, freedom.canPass));
 }
@@ -424,7 +430,8 @@ static VolumeLayout layOutParts(const TreeModel* model, ItemPlaces & places, con
         return layout;
     }
 
-    layout.passed = passedIn(placedParts, found.offsets);
+    if (freedom.canPass && areFewEnough(placedParts))
+        layout.passed = passedIn(placedParts, found.offsets);
     std::vector<size_t> order;
     for (size_t i = 0; i < items.size(); i++)
         order.push_back(i);
