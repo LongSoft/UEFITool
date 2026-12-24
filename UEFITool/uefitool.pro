@@ -213,6 +213,7 @@ HEADERS += uefitool.h \
  ../common/third-party/LZMA/LzmaCompress.h \
  ../common/third-party/LZMA/LzmaDecompress.h \
  ../common/compression/cheapest_way.h \
+ ../common/compression/deflate_tight.h \
  ../common/compression/intel_split_code.h \
  ../common/compression/lz4.h \
  ../common/compression/lzsymbols.h \
@@ -490,6 +491,7 @@ SOURCES += uefitool_main.cpp \
  ../common/third-party/LZMA/SDK/C/LzmaDec.c \
  ../common/third-party/LZMA/SDK/C/LzmaEnc.c \
  ../common/compression/cheapest_way.cpp \
+ ../common/compression/deflate_tight.cpp \
  ../common/compression/intel_split_code.cpp \
  ../common/compression/lz4.cpp \
  ../common/compression/packing.cpp \

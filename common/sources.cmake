@@ -221,6 +221,7 @@ SET(COMMON_BUILDER_SOURCES
  compression/packing.cpp
  compression/tiano_tight.cpp
  compression/cheapest_way.cpp
+ compression/deflate_tight.cpp
  builderfields.cpp
  buildeffects.cpp
  buildoutcome.cpp
