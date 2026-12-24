@@ -11,7 +11,7 @@ import unitruns  # noqa: E402
 
 # Ten tests that note what ran, as doctest does with --count, --first and --last. BAD names what goes wrong
 PROGRAM = textwrap.dedent('''\
-    import os, sys
+    import os, signal, sys
     options = dict(a[2:].split('=') for a in sys.argv[1:] if a.startswith('--') and '=' in a)
     total = 4 if '-ts=Files' in sys.argv else 10
     if '--count' in sys.argv:
@@ -25,7 +25,8 @@ PROGRAM = textwrap.dedent('''\
             failed = 1
         if n == 7 and os.environ.get('BAD') == 'crashes':
             print('a_tests.cpp:7: before the end', flush=True)
-            os.abort()
+            # The parent sees a signal as after a crash. os.abort() would make macOS show one to the user each time
+            os.kill(os.getpid(), signal.SIGKILL)
         if n == 7 and os.environ.get('BAD') == 'reports':
             sys.stderr.write('WARNING: ThreadSanitizer: data race (pid=1)\\n'
                              'SUMMARY: ThreadSanitizer: data race a.cpp:3 in f()\\n')
@@ -88,7 +89,7 @@ class UnitRuns(unittest.TestCase):
     def test_a_program_that_ends_early_shows_its_last_lines(self):
         problems = self.run_all('crashes').problems
         self.assertEqual(len(problems), 1)
-        self.assertRegex(problems[0], r'tests \d+ to \d+ ended with code -6')
+        self.assertRegex(problems[0], r'tests \d+ to \d+ ended with code -9')
         self.assertIn('before the end', problems[0])
 
     def test_a_sanitizer_report_is_a_problem_though_all_tests_pass(self):
