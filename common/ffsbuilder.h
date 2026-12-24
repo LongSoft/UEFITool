@@ -292,9 +292,10 @@ private:
     struct RoomSearch {
         UModelIndex root;
         BuildStart start;
-        BuildEnd best; // Of the build that lacked the fewest bytes so far
+        BuildEnd best;   // Of the build that lacked the fewest bytes so far in the volume that lacks room now
+        BuildEnd fewest; // The same for all volumes that lacked room
         std::vector<BuildLogEntry> steps;
-        bool hasOtherOrders;
+        std::set<const void*> withOtherOrders; // Volumes that lacked room in every other order that was tried
     };
 
     const TreeModel* model;

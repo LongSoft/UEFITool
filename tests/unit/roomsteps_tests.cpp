@@ -514,6 +514,27 @@ TEST_CASE("Room in a volume in packed data is followed by room in the volume aro
     CHECK(judgeBuild(before.image(), after.image(), changes, built.log).canBeSaved());
 }
 
+TEST_CASE("The refusal names the fewest bytes of all volumes that lacked room")
+{
+    // A needs 8 bytes more than there are in front of the file that stays. Behind that one there is room only when
+    // the volume grows, and the one around it has none for that
+    const std::string inner = withSmallBlocks(ffsVolume({ fileWith('A', 0x400), fileWith('W', 0x100) }, 0x600));
+    const std::string file =
+        ffsFile('P', EFI_FV_FILETYPE_FIRMWARE_VOLUME_IMAGE, ffsSection(EFI_SECTION_FIRMWARE_VOLUME_IMAGE, inner));
+    const Parsed before(volumeAround(file, 0x20));
+    const ItemChanges changes = keeping(larger(before, 'A', 0x408), before.file('W'));
+    const StepResult built = builtUpTo(before, changes, RoomSteps::Order);
+    CAPTURE(built.steps);
+    CHECK(built.steps.find("Step 2, files pass those that stay: fits here, but the volume around it lacks ")
+          != std::string::npos);
+    REQUIRE(built.result.error == ReplaceErrors::NoRoom);
+    CHECK(built.result.index == before.model.parent(before.file('A')));
+    CHECK(built.result.missing == 8);
+    // In another order, that volume had room
+    CHECK_FALSE(built.result.hasOtherOrders);
+    CHECK(refusalText(before, changes, built).find(" lacks 8h bytes\n") != std::string::npos);
+}
+
 static const UINT8 DRIVER = EFI_FV_FILETYPE_DRIVER;
 
 // The lines about the third step alone

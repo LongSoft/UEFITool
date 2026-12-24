@@ -526,6 +526,8 @@ UINT8 FfsBuilder::buildStep(RoomSearch & search, const UString & name, UByteArra
     if (isOtherVolume || failure.missing < missing) {
         const BuildEnd end = { failure, logEntries, buildCounts };
         search.best = end;
+        if (failure.missing < search.fewest.failure.missing)
+            search.fewest = end;
     }
     return isOtherVolume ? StepEnds::OtherVolume : StepEnds::LacksRoom;
 }
@@ -623,38 +625,41 @@ UINT8 FfsBuilder::reorderVolume(RoomSearch & search, const UModelIndex & volume,
 
 UINT8 FfsBuilder::reorderVolumes(RoomSearch & search, UByteArray & image)
 {
+    const UModelIndex lacking = search.best.failure.index;
     std::vector<UModelIndex> volumes;
-    collectPackedDrivers(search.best.failure.index, search.start, false, volumes);
+    collectPackedDrivers(lacking, search.start, false, volumes);
     std::stable_sort(volumes.begin(), volumes.end(), [this](const UModelIndex & left, const UModelIndex & right) {
         return model->fullSize(left) > model->fullSize(right);
     });
     UINT8 end = StepEnds::LacksRoom;
-    for (size_t i = 0; i < volumes.size() && end == StepEnds::LacksRoom; i++) {
-        search.hasOtherOrders = true;
+    for (size_t i = 0; i < volumes.size() && end == StepEnds::LacksRoom; i++)
         end = reorderVolume(search, volumes[i], image);
-    }
+    if (!volumes.empty() && end == StepEnds::LacksRoom)
+        search.withOtherOrders.insert(lacking.internalPointer());
     return end;
 }
 
 // Tries the steps for a volume that lacks room, until the image fits. Once it has room, the volume around it can
 // lack some, and gets the steps as well. If the image never fits, the end is that of the build that lacked the
-// fewest bytes in the last volume
+// fewest bytes. That can be the one before a volume grew, and then the one around it lacked many more
 void FfsBuilder::buildWithMoreRoom(const UModelIndex & root, const BuildStart & start, UByteArray & image)
 {
     static const char* const names[] = { "", "Step 1, a larger window", "Step 2, files pass those that stay" };
     const BuildEnd first = { failure, logEntries, buildCounts };
-    RoomSearch search = { root, start, first, std::vector<BuildLogEntry>(), false };
+    RoomSearch search = { root, start, first, first, std::vector<BuildLogEntry>(), std::set<const void*>() };
     std::set<const void*> triedVolumes;
     triedVolumes.insert(failure.index.internalPointer());
     UINT8 step = RoomSteps::Window;
     UINT8 end = StepEnds::LacksRoom;
     while (step <= lastRoomStep && end != StepEnds::Fits) {
         UString reason;
+        const UModelIndex lacking = search.best.failure.index;
         if (step == RoomSteps::Order)
             end = reorderVolumes(search, image);
-        else if (prepareStep(step, search.best.failure.index, reason)) {
+        else if (prepareStep(step, lacking, reason)) {
             end = buildStep(search, UString(names[step]), image);
-            search.hasOtherOrders = search.hasOtherOrders || step == RoomSteps::Passing;
+            if (step == RoomSteps::Passing && end != StepEnds::OtherVolume)
+                search.withOtherOrders.insert(lacking.internalPointer());
         }
         else {
             addStep(search, UString(names[step]), reason);
@@ -666,10 +671,10 @@ void FfsBuilder::buildWithMoreRoom(const UModelIndex & root, const BuildStart & 
             step = RoomSteps::Window;
     }
     if (end != StepEnds::Fits) {
-        failure = search.best.failure;
-        failure.hasOtherOrders = search.hasOtherOrders;
-        logEntries = search.best.log;
-        buildCounts = search.best.counts;
+        failure = search.fewest.failure;
+        failure.hasOtherOrders = search.withOtherOrders.count(failure.index.internalPointer()) > 0;
+        logEntries = search.fewest.log;
+        buildCounts = search.fewest.counts;
     }
     logEntries.insert(logEntries.begin(), search.steps.begin(), search.steps.end());
 }
