@@ -31,7 +31,8 @@ static const size_t ALL_ATTEMPTS = SIZE_MAX;
 struct PackingChoice {
     bool hasLargestWindow; // Only for LZMA with and without the filter for x86 code
     size_t attempt;        // The only settings to pack LZMA with, by PackedData::bestAttempt, or ALL_ATTEMPTS
-    PackingChoice() : hasLargestWindow(false), attempt(ALL_ATTEMPTS) { }
+    bool isSizeStated;     // In front of a Zlib stream, which can be shorter than the old one then
+    PackingChoice() : hasLargestWindow(false), attempt(ALL_ATTEMPTS), isSizeStated(false) { }
 };
 
 // A stream that was made on the way, for the log of a build
@@ -44,7 +45,7 @@ struct PackingAttempt {
 
 // Data in the place of a stream that had other data
 struct PackedData {
-    UByteArray bytes; // As long as the old stream or longer, empty when the data can't be packed
+    UByteArray bytes; // As long as the old stream or longer if no size is stated, empty when there is no stream
     UINT32 missing;   // How much longer it is
     UINT64 memory; // What the section has to state for the unpacker of Brotli now, 0 when that is enough already
     std::vector<PackingAttempt> attempts; // In the order they were made

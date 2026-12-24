@@ -24,6 +24,7 @@
 #include "../third-party/brotli/include/brotli/encode.h"
 #include "../third-party/zlib/zlib.h"
 #include "../utility.h"
+#include "deflate_tight.h"
 #include "intel_split_code.h"
 #include "packing.h"
 #include "tiano.h"
@@ -522,6 +523,108 @@ TEST_CASE("A GZip stream of any size ends at the end of the old one")
         REQUIRE(gzipDecompress(result.bytes, unpacked) == U_SUCCESS);
         CHECK(unpacked == data);
     }
+}
+
+// The sizes that the codes of data have as zlib and as the tight packer make them, for the largest window
+struct CodeSizes {
+    int zlib;
+    int tight;
+};
+
+static CodeSizes codeSizesOf(const UByteArray & data)
+{
+    PackingChoice choice;
+    choice.isSizeStated = true;
+    // No room at all, so everything is tried
+    const PackedData packed =
+        packLike(data, COMPRESSION_ALGORITHM_ZLIB, deflateStream(textOf(0x40, 9), 15), 0, choice);
+    REQUIRE(packed.attempts.size() > 1);
+    CodeSizes sizes = { INT32_MAX, (int)packed.attempts.back().size };
+    for (size_t i = 0; i + 1 < packed.attempts.size(); i++)
+        sizes.zlib = std::min(sizes.zlib, (int)packed.attempts[i].size);
+    return sizes;
+}
+
+static UByteArray inflated(const UByteArray & stream, const UINT8 algorithm)
+{
+    UByteArray data;
+    if (algorithm == COMPRESSION_ALGORITHM_GZIP)
+        REQUIRE(gzipDecompress(stream, data) == U_SUCCESS);
+    else
+        REQUIRE(zlibDecompress(stream, data) == U_SUCCESS);
+    return data;
+}
+
+TEST_CASE("Data that zlib leaves too long for the old Deflate stream is packed tighter")
+{
+    const UByteArray data = textOf(0x8000, 1);
+    const CodeSizes sizes = codeSizesOf(data);
+    REQUIRE(sizes.tight + 40 < sizes.zlib);
+    const struct {
+        UINT8 algorithm;
+        int windowBits; // As deflateInit2 takes them
+        int around;     // Bytes in front of the codes and behind them
+        int trailer;
+    } cases[] = { { COMPRESSION_ALGORITHM_ZLIB, 15, 6, 4 }, { COMPRESSION_ALGORITHM_GZIP, 15 + 16, 18, 8 } };
+    for (size_t i = 0; i < 2; i++) {
+        CAPTURE(i);
+        const UINT8 algorithm = cases[i].algorithm;
+        const UByteArray plain = deflateStream(data, cases[i].windowBits);
+        // An old stream only says how much room there is, so its codes can be cut off
+        const UByteArray exact = plain.left(sizes.tight + cases[i].around);
+        const PackedData packed = packLike(data, algorithm, exact);
+        CHECK(packed.missing == 0);
+        REQUIRE(packed.bytes.size() == exact.size());
+        CHECK(packed.bytes.left(cases[i].around - cases[i].trailer)
+              == plain.left(cases[i].around - cases[i].trailer));
+        CHECK(packed.bytes.right(cases[i].trailer) == plain.right(cases[i].trailer));
+        CHECK(inflated(packed.bytes, algorithm) == data);
+        CHECK(str(packed.attempts.back().settings).find("all cheapest ways compared") == 0);
+
+        const PackedData tooLong = packLike(data, algorithm, exact.left(exact.size() - 1));
+        CHECK(tooLong.missing == 1);
+        CHECK(tooLong.bytes.size() == exact.size());
+
+        // Some sizes are only filled up with empty blocks in front that aren't whole bytes
+        for (int spare = 1; spare < 40; spare++) {
+            CAPTURE(spare);
+            const UByteArray old = plain.left(exact.size() + spare);
+            const PackedData filled = packLike(data, algorithm, old);
+            REQUIRE(filled.bytes.size() == old.size());
+            CHECK(filled.missing == 0);
+            CHECK(filled.bytes.right(cases[i].trailer) == plain.right(cases[i].trailer));
+            CHECK(inflated(filled.bytes, algorithm) == data);
+        }
+    }
+}
+
+TEST_CASE("A stream whose size is stated is as long as its codes")
+{
+    const UByteArray data = textOf(0x8000, 1);
+    const UByteArray shorter = textOf(0x6000, 1);
+    const UByteArray old = deflateStream(data, 15);
+    const CodeSizes sizes = codeSizesOf(shorter);
+    PackingChoice choice;
+    choice.isSizeStated = true;
+    const PackedData packed = packLike(shorter, COMPRESSION_ALGORITHM_ZLIB, old, 0, choice);
+    CHECK(packed.missing == 0);
+    // What zlib makes fits, and nothing else is tried then
+    CHECK(packed.attempts.size() == 1);
+    CHECK(packed.bytes == deflateStream(shorter, 15));
+    CHECK(packed.bytes.size() < old.size());
+
+    // Between the tight stream and that of zlib only the first one fits
+    const UByteArray small = old.left(sizes.tight + 6 + 1);
+    const PackedData tight = packLike(shorter, COMPRESSION_ALGORITHM_ZLIB, small, 0, choice);
+    CHECK(tight.missing == 0);
+    CHECK(tight.bytes.size() == sizes.tight + 6);
+    CHECK(inflated(tight.bytes, COMPRESSION_ALGORITHM_ZLIB) == shorter);
+
+    // The shortest stream when none fits
+    const PackedData larger = packLike(data, COMPRESSION_ALGORITHM_ZLIB, small, 0, choice);
+    CHECK(larger.bytes.size() == codeSizesOf(data).tight + 6);
+    CHECK(larger.missing == (UINT32)(larger.bytes.size() - small.size()));
+    CHECK(inflated(larger.bytes, COMPRESSION_ALGORITHM_ZLIB) == data);
 }
 
 TEST_CASE("Data packed into the place of a GZip stream keeps its header with all fields")

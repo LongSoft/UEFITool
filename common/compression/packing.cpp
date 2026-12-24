@@ -16,6 +16,7 @@
 
 #include <algorithm>
 #include <cstdlib>
+#include <memory>
 #include <vector>
 
 #include "../bytereader.h"
@@ -27,6 +28,7 @@
 #include "../third-party/brotli/include/brotli/encode.h"
 #include "../third-party/zlib/zlib.h"
 #include "../utility.h"
+#include "deflate_tight.h"
 #include "intel_split_code.h"
 #include "tiano.h"
 #include "tiano_tight.h"
@@ -343,28 +345,71 @@ static UByteArray deflateCodes(const UByteArray & data, const int windowBits, co
     return UByteArray(reinterpret_cast<const char*>(codes.data()), size);
 }
 
-// Codes that fill their room, so that what stands behind them stays at the end. Less codes get empty blocks in
-// front, first some that aren't whole bytes, as whole ones don't come in all sizes. The shortest codes of all
-// attempts when none fits, and none when they can't be made
-static UByteArray packDeflate(const UByteArray & data, const int windowBits, const int room, Attempts & attempts)
+// The codes of each attempt: with zlib's settings, then tight ones, then tight ones that are a few bits longer
+class DeflatePacker {
+public:
+    DeflatePacker(const UByteArray & unpackedData, const int bitsOfWindow)
+        : data(unpackedData),
+          windowBits(bitsOfWindow)
+    { }
+    static size_t attemptCount() { return ZLIB_ATTEMPTS + 2; }
+    static bool isTight(const size_t attempt) { return attempt >= ZLIB_ATTEMPTS; }
+    static bool isLonger(const size_t attempt) { return attempt > ZLIB_ATTEMPTS; }
+    // Empty when they can't be made
+    UByteArray codes(const size_t attempt, const int emptyBlocksInFront)
+    {
+        if (!isTight(attempt))
+            return deflateCodes(data, windowBits, deflateAttempts[attempt], emptyBlocksInFront);
+        if (!tight)
+            tight.reset(new TightDeflate(data, windowBits));
+        return tight->codes(emptyBlocksInFront, isLonger(attempt));
+    }
+    static UString settings(const size_t attempt)
+    {
+        if (isLonger(attempt))
+            return UString("all cheapest ways compared, one unused code length");
+        if (isTight(attempt))
+            return UString("all cheapest ways compared");
+        return usprintf("memory level %d, strategy %d", deflateAttempts[attempt].memoryLevel,
+                        deflateAttempts[attempt].strategy);
+    }
+
+private:
+    static const size_t ZLIB_ATTEMPTS = sizeof(deflateAttempts) / sizeof(deflateAttempts[0]);
+
+    const UByteArray & data;
+    int windowBits;
+    std::unique_ptr<TightDeflate> tight; // The search takes much longer than writing the codes
+};
+
+// Codes that fill their room, so that what stands behind them stays at the end, unless the size is stated. Less
+// codes get empty blocks in front, first some that aren't whole bytes, as whole ones don't come in all sizes. The
+// shortest codes of all attempts when none fits, and none when they can't be made
+static UByteArray packDeflate(const UByteArray & data, const int windowBits, const int room,
+                              const bool isSizeStated, Attempts & attempts)
 {
     static const int MAX_EMPTY_BLOCKS = 3; // One more takes as many bits as a whole number of bytes
+    DeflatePacker packer(data, windowBits);
     UByteArray shortest;
-    for (size_t i = 0; i < sizeof(deflateAttempts) / sizeof(deflateAttempts[0]); i++) {
+    for (size_t i = 0; i < DeflatePacker::attemptCount(); i++) {
+        if (DeflatePacker::isLonger(i) && shortest.size() > room)
+            break;
         for (int blocks = 0; blocks <= MAX_EMPTY_BLOCKS; blocks++) {
-            const UByteArray codes = deflateCodes(data, windowBits, deflateAttempts[i], blocks);
+            const UByteArray codes = packer.codes(i, blocks);
+            if (codes.isEmpty() && DeflatePacker::isTight(i))
+                break;
             if (codes.isEmpty())
                 return codes;
-            addAttempt(attempts,
-                       usprintf("memory level %d, strategy %d, %d empty blocks in front",
-                                deflateAttempts[i].memoryLevel, deflateAttempts[i].strategy, blocks),
-                       codes.size(), room);
+            UString settings = DeflatePacker::settings(i);
+            if (!isSizeStated)
+                settings += usprintf(", %d empty blocks in front", blocks);
+            addAttempt(attempts, settings, codes.size(), room);
             if (shortest.isEmpty() || codes.size() < shortest.size())
                 shortest = codes;
             if (codes.size() > room)
                 break;
-            const UByteArray filled = emptyBlocks(room - codes.size()) + codes;
-            if (filled.size() == room)
+            const UByteArray filled = isSizeStated ? codes : emptyBlocks(room - codes.size()) + codes;
+            if (isSizeStated || filled.size() == room)
                 return filled;
         }
     }
@@ -372,7 +417,8 @@ static UByteArray packDeflate(const UByteArray & data, const int windowBits, con
 }
 
 // The header stays, and behind the codes stands the checksum of the data with its highest byte first
-static UByteArray packZlib(const UByteArray & data, const UByteArray & oldStream, Attempts & attempts)
+static UByteArray packZlib(const UByteArray & data, const UByteArray & oldStream, const PackingChoice & choice,
+                           Attempts & attempts)
 {
     const int windowBits = (((UINT8)oldStream.at(0)) >> ZLIB_WINDOW_SHIFT) + ZLIB_WINDOW_BASE;
     const uLong sum =
@@ -381,7 +427,7 @@ static UByteArray packZlib(const UByteArray & data, const UByteArray & oldStream
     for (size_t i = 0; i < sizeof(trailer); i++)
         trailer[i] = (char)(UINT8)(sum >> (8 * (sizeof(trailer) - 1 - i)));
     const int room = oldStream.size() - ZLIB_HEADER_SIZE - (int)sizeof(trailer);
-    const UByteArray codes = packDeflate(data, windowBits, room, attempts);
+    const UByteArray codes = packDeflate(data, windowBits, room, choice.isSizeStated, attempts);
     if (codes.isEmpty())
         return codes;
     return oldStream.left(ZLIB_HEADER_SIZE) + codes + UByteArray(trailer, (int)sizeof(trailer));
@@ -428,7 +474,7 @@ static UByteArray packGzip(const UByteArray & data, const UByteArray & oldStream
         (UINT32)data.size(),
     };
     const int room = oldStream.size() - (int)headerSize - (int)sizeof(trailer);
-    const UByteArray codes = packDeflate(data, MAX_WBITS, room, attempts);
+    const UByteArray codes = packDeflate(data, MAX_WBITS, room, false, attempts);
     if (codes.isEmpty())
         return codes;
     return oldStream.left((int)headerSize)
@@ -515,12 +561,12 @@ static UByteArray pack(const UByteArray & data, const UINT8 algorithm, const UBy
         case COMPRESSION_ALGORITHM_LZMA: return packLzma(data, oldStream, choice, packed);
         case COMPRESSION_ALGORITHM_LZMA_INTEL_LEGACY:
             return packIntelLzma(data, false, oldStream, attempt, packed);
-        case COMPRESSION_ALGORITHM_LZMA_SPLIT_CODE:   return packIntelLzma(data, true, oldStream, attempt, packed);
-        case COMPRESSION_ALGORITHM_LZMAF86:           return packLzmaX86(data, oldStream, choice, packed);
-        case COMPRESSION_ALGORITHM_GZIP:              return packGzip(data, oldStream, attempts);
-        case COMPRESSION_ALGORITHM_ZLIB:              return packZlib(data, oldStream, attempts);
-        case COMPRESSION_ALGORITHM_BROTLI:            return packBrotli(data, oldStream, statedMemory, packed);
-        default:                                      return UByteArray();
+        case COMPRESSION_ALGORITHM_LZMA_SPLIT_CODE: return packIntelLzma(data, true, oldStream, attempt, packed);
+        case COMPRESSION_ALGORITHM_LZMAF86:         return packLzmaX86(data, oldStream, choice, packed);
+        case COMPRESSION_ALGORITHM_GZIP:            return packGzip(data, oldStream, attempts);
+        case COMPRESSION_ALGORITHM_ZLIB:            return packZlib(data, oldStream, choice, attempts);
+        case COMPRESSION_ALGORITHM_BROTLI:          return packBrotli(data, oldStream, statedMemory, packed);
+        default:                                    return UByteArray();
     }
 }
 
@@ -621,13 +667,15 @@ PackedData packLike(const UByteArray & data, const UINT8 algorithm, const UByteA
         packed.problem = UString("the old stream or the data isn't understood");
         return packed;
     }
-    if (stream.size() < oldStream.size())
+    const bool isSizeStated = algorithm == COMPRESSION_ALGORITHM_ZLIB && choice.isSizeStated;
+    if (stream.size() < oldStream.size() && !isSizeStated)
         stream += UByteArray((size_t)(oldStream.size() - stream.size()), '\0');
     if (!unpacksTo(stream, algorithm, algorithm, data)) {
         packed.problem = UString("the new stream unpacks to other data");
         return packed;
     }
     packed.bytes = stream;
-    packed.missing = (UINT32)(stream.size() - oldStream.size());
+    if (stream.size() > oldStream.size())
+        packed.missing = (UINT32)(stream.size() - oldStream.size());
     return packed;
 }
