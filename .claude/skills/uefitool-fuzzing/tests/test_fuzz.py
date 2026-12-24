@@ -228,6 +228,7 @@ class Status(unittest.TestCase):
         self.assertIn('no state file', out.getvalue())
         self.assertNotIn('reading its corpus', out.getvalue())
         self.assertIn('cov 15', out.getvalue())
+        self.assertIn('runs 200 ', out.getvalue())
         self.assertIn('crash 2, timeout 1', out.getvalue())
 
     def test_a_target_without_a_run_yet_is_still_reading(self):

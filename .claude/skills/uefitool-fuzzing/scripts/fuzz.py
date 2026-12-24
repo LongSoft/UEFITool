@@ -211,14 +211,15 @@ def cmd_status(a):
         if not last:
             print('  %-6s still reading its corpus, nothing was run yet' % target)
             continue
-        fields = dict(re.findall(r'(cov|ft|corp|exec/s): (\d+)', last[-1])) if last else {}
+        fields = dict(re.findall(r'(cov|ft|corp|exec/s): (\d+)', last[-1]))
+        runs = re.match(r'#(\d+)', last[-1]).group(1)
         kinds = {}
         adir = artifacts_dir(target, a.n)
         for f in os.listdir(adir) if os.path.isdir(adir) else []:
             kind = re.sub(r'-[0-9a-f]{40}$', '', f)
             kinds[kind] = kinds.get(kind, 0) + 1
-        print('  %-6s cov %-6s corpus %-6s exec/s %-4s artifacts %s' % (target, fields.get('cov', '-'),
-              fields.get('corp', '-'), fields.get('exec/s', '-'),
+        print('  %-6s cov %-6s corpus %-6s runs %-8s exec/s %-4s artifacts %s' % (target, fields.get('cov', '-'),
+              fields.get('corp', '-'), runs, fields.get('exec/s', '-'),
               ', '.join('%s %d' % kv for kv in sorted(kinds.items())) or 'none'))
 
 
