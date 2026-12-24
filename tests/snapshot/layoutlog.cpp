@@ -284,7 +284,7 @@ static void dumpStep(std::ostream & out, const ParsedImage & image, const ParseO
     TreeModel newModel;
     FfsParser parser(&newModel);
     (void)parseImage(parser, options, built);
-    TreeComparison comparison(image.model, newModel, changes);
+    TreeComparison comparison(image.model, newModel, changes, otherOrdersIn(image.model, log));
     const std::vector<TreeDifference> differences = comparison.find();
     if (comparison.inserted(0).isValid())
         out << "copy [" << path(comparison.inserted(0)) << "]\n";

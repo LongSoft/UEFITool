@@ -22,13 +22,13 @@ static const char END_OF_OPTIONS[] = "--";
 static bool allow(const std::string & name, std::vector<UINT8> & allowed, std::string & problem)
 {
     std::string names;
-    for (UINT8 risk = RiskKinds::BrokenHash; risk <= RiskKinds::OwnFile; risk++) {
+    for (UINT8 risk = RiskKinds::BrokenHash; risk <= RiskKinds::Last; risk++) {
         const std::string known = uToUtf8(riskName(risk));
         if (name == known) {
             allowed.push_back(risk);
             return true;
         }
-        if (risk == RiskKinds::OwnFile)
+        if (risk == RiskKinds::Last)
             names += " or ";
         else if (!names.empty())
             names += ", ";

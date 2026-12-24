@@ -47,6 +47,7 @@ WITHOUT WARRANTIES OR REPRESENTATIONS OF ANY KIND, EITHER EXPRESS OR IMPLIED.
 
 static const char* const REPORT_IT = "Please report this with the log, as it is a fault of the program";
 static const char* const OPEN_FLASH_IMAGE = "Open the flash image itself, and change that";
+static const char* const FOR_ROOM = ", as there was too little room";
 
 UString riskName(const UINT8 risk)
 {
@@ -57,6 +58,7 @@ UString riskName(const UINT8 risk)
         case RiskKinds::MovedTarget:    return UString("moved-target");
         case RiskKinds::WrongChecksum:  return UString("wrong-checksum");
         case RiskKinds::OwnFile:        return UString("own-file");
+        case RiskKinds::StartOrder:     return UString("start-order");
     }
     return UString();
 }
@@ -75,6 +77,10 @@ static UString riskText(const UINT8 risk)
         case RiskKinds::WrongChecksum:
             return UString("Checksums don't fit their data any more, and aren't corrected here. What checks them "
                            "can refuse the data");
+        case RiskKinds::StartOrder:
+            return UString(
+                "Drivers start in another order than before. Most firmware doesn't count on that order, "
+                "but nothing here can tell");
     }
     return UString("There are warnings or errors about the new data");
 }
@@ -477,9 +483,9 @@ public:
           after(imageAfter),
           changes(itemChanges),
           log(buildLog),
-          comparison(imageBefore.model, imageAfter.model, itemChanges),
+          comparison(imageBefore.model, imageAfter.model, itemChanges, otherOrdersIn(imageBefore.model, buildLog)),
           places(&imageBefore.model),
-          questions(RiskKinds::OwnFile + 1)
+          questions(RiskKinds::Last + 1)
     { }
     BuildOutcome judge();
 
@@ -495,6 +501,7 @@ private:
     BuildOutcome outcome;
 
     void judgeItems();
+    void judgeStartOrders();
     void judgeEffects(const std::vector<BuildEffect> & effects);
     void judgeCopies();
     void judgeCores();
@@ -509,6 +516,9 @@ private:
     void judgeMessage(const BuildEffect & effect);
     void judgeLog();
     void addNote(const UINT8 result, const bool isForMicrocode = false);
+    std::vector<const BuildLogEntry*> logged(const UINT8 result) const;
+    void addPassedNote();
+    void addWidenedNote();
     void addHashNote();
     void addTableNote();
 };
@@ -526,6 +536,30 @@ static UModelIndex changedGuide(const TreeModel & model, const ItemChanges & cha
             return index;
     }
     return UModelIndex();
+}
+
+// Volumes whose files came in another order without one for firmware are only noted
+void BuildJudge::judgeStartOrders()
+{
+    const std::vector<StartOrderChange> orders = comparison.startOrderChanges();
+    std::set<const void*> withQuestion;
+    for (size_t i = 0; i < orders.size(); i++) {
+        const char* const words = orders[i].changed == 1 ? "changes places" : "change places";
+        const UString text = usprintf(": %u of %u drivers %s", orders[i].changed, orders[i].drivers, words);
+        const UModelIndex & volume = orders[i].volume;
+        questions[RiskKinds::StartOrder].push_back(lineOf(volume, nameOf(before.model, volume) + text));
+        withQuestion.insert(volume.internalPointer());
+    }
+    const std::vector<OtherOrder> reordered = otherOrdersIn(before.model, log);
+    for (size_t i = 0; i < reordered.size(); i++) {
+        const UModelIndex & volume = reordered[i].volume;
+        if (!reordered[i].hasNewStartOrder || withQuestion.count(volume.internalPointer()) > 0)
+            continue;
+        outcome.notes.push_back(lineOf(volume,
+                                       UString("Files got another order")
+                                           + UString(FOR_ROOM)
+                                           + UString(". What firmware starts keeps its own")));
+    }
 }
 
 void BuildJudge::judgeItems()
@@ -946,6 +980,46 @@ void BuildJudge::addNote(const UINT8 result, const bool isForMicrocode)
     outcome.notes.push_back(lineOf(first->index, text + details));
 }
 
+std::vector<const BuildLogEntry*> BuildJudge::logged(const UINT8 result) const
+{
+    std::vector<const BuildLogEntry*> entries;
+    for (size_t i = 0; i < log.size(); i++) {
+        if (log[i].result == result)
+            entries.push_back(&log[i]);
+    }
+    return entries;
+}
+
+// A line of the log about a file that passed has the one that it passed as its cause
+void BuildJudge::addPassedNote()
+{
+    const std::vector<const BuildLogEntry*> passed = logged(BuildResults::Passed);
+    if (passed.empty() || passed[0]->causes.empty())
+        return;
+    const UModelIndex & file = passed[0]->index;
+    const UModelIndex & staying = passed[0]->causes[0];
+    UString place("in front of ");
+    if (before.model.offset(file) < before.model.offset(staying))
+        place = UString("behind ");
+    place += nameOf(before.model, staying);
+    UString text = UString("Moved ") + place + UString(", which has to stay");
+    if (passed.size() > 1)
+        text = usprintf("%u files moved past others that have to stay, the first one ", (UINT32)passed.size())
+            + place;
+    outcome.notes.push_back(lineOf(file, text + UString(FOR_ROOM)));
+}
+
+void BuildJudge::addWidenedNote()
+{
+    const std::vector<const BuildLogEntry*> widened = logged(BuildResults::Widened);
+    if (widened.empty())
+        return;
+    UString text = widened[0]->text;
+    if (widened.size() > 1)
+        text = usprintf("%u sections packed with larger windows", (UINT32)widened.size());
+    outcome.notes.push_back(lineOf(widened[0]->index, text + UString(FOR_ROOM)));
+}
+
 // Whether a line of the log is about a hash
 static bool isAboutHash(const TreeModel & model, const BuildLogEntry & entry, const RenewableHash & hash)
 {
@@ -1031,6 +1105,8 @@ void BuildJudge::judgeLog()
         addNote(results[i]);
         addNote(results[i], true);
     }
+    addPassedNote();
+    addWidenedNote();
     addHashNote();
     addTableNote();
 }
@@ -1069,6 +1145,7 @@ BuildOutcome BuildJudge::judge()
     outcome.isChanged = after.bytes != before.bytes;
     outcome.log = log;
     judgeItems();
+    judgeStartOrders();
     const std::vector<BuildEffect> effects = effectsOf(before, after, newItems());
     judgeEffects(effects);
     judgeCopies();
@@ -1079,7 +1156,7 @@ BuildOutcome BuildJudge::judge()
             judgeMessage(effects[i]);
     }
     judgeLog();
-    for (UINT8 risk = RiskKinds::BrokenHash; risk <= RiskKinds::OwnFile; risk++) {
+    for (UINT8 risk = RiskKinds::BrokenHash; risk <= RiskKinds::Last; risk++) {
         const BuildQuestion question = { risk, riskText(risk), withoutRepeats(before.model, questions[risk]) };
         if (!question.items.empty())
             outcome.questions.push_back(question);

@@ -44,6 +44,10 @@ std::string padFile(const size_t size, const UINT8 guidByte = 0xFF);
 std::string volumeOf(const std::string & first, const std::string & second, const std::string & third = "",
                      const std::string & fourth = "");
 
+// A volume of drivers with these letters. A small letter is a freeform file with the GUID of the large one, and _
+// an empty pad file
+std::string volumeInOrder(const std::string & letters);
+
 // The first file with raw data of a letter, wherever it is
 UModelIndex fileOf(const TreeModel & model, const UModelIndex & index, const char letter);
 

@@ -87,6 +87,8 @@ TEST_CASE("Each risk has a name that a user can allow it by")
     CHECK(riskName(RiskKinds::MovedTarget) == UString("moved-target"));
     CHECK(riskName(RiskKinds::WrongChecksum) == UString("wrong-checksum"));
     CHECK(riskName(RiskKinds::OwnFile) == UString("own-file"));
+    CHECK(riskName(RiskKinds::StartOrder) == UString("start-order"));
+    CHECK((UINT8)RiskKinds::Last == (UINT8)RiskKinds::StartOrder);
 }
 
 TEST_CASE("A change that nothing stands against can be saved, and one that changes nothing can't")
@@ -912,6 +914,125 @@ TEST_CASE("What a build did besides the changes is noted, one line for each kind
     CHECK(holds(linked.notes[0].text, "3 files moved"));
     CHECK(holds(linked.notes[1].text, "2 executables"));
     CHECK(outcomeOf(before, replacing(before.raw('A'), std::string(0x20, 'Z'), true)).notes.empty());
+}
+
+// What the log of a build says about an item
+static BuildLogEntry logged(const UINT8 result, const UModelIndex & index, const std::string & text = "",
+                            const UModelIndex & cause = UModelIndex())
+{
+    BuildLogEntry entry = { };
+    entry.index = index;
+    entry.result = result;
+    entry.text = UString(text.c_str());
+    if (cause.isValid())
+        entry.causes.push_back(cause);
+    return entry;
+}
+
+// What a build that makes a volume of one with other letters leads to, by the log it wrote
+static BuildOutcome outcomeInOrder(const Parsed & before, const std::string & letters,
+                                   const std::vector<BuildLogEntry> & log)
+{
+    const Parsed after(volumeInOrder(letters));
+    return judgeBuild(before.image(), after.image(), ItemChanges(), log);
+}
+
+TEST_CASE("Drivers that start in another order are a question, by the trees and not by the log")
+{
+    const Parsed before(volumeInOrder("ABCDe"));
+    const UModelIndex volume = before.model.parent(before.file('A'));
+    const std::vector<BuildLogEntry> log(1, logged(BuildResults::Reordered, volume));
+
+    const BuildOutcome one = outcomeInOrder(before, "BCDAe", log);
+    REQUIRE(summary(one) == "start-order 1 ");
+    CHECK(str(one.questions[0].text)
+          == "Drivers start in another order than before. Most firmware doesn't count on that order, but nothing "
+             "here can tell");
+    CHECK(one.questions[0].items[0].index == volume);
+    CHECK(str(one.questions[0].items[0].text)
+          == str(nameOf(before.model, volume)) + ": 1 of 4 drivers changes places");
+    CHECK(one.notes.empty());
+    CHECK(one.canBeSaved());
+
+    const BuildOutcome more = outcomeInOrder(before, "DCeBA", log);
+    REQUIRE(summary(more) == "start-order 1 ");
+    CHECK(holds(more.questions[0].items[0].text, ": 3 of 4 drivers change places"));
+
+    const BuildOutcome none = outcomeInOrder(before, "eABCD", log);
+    CHECK(summary(none) == "");
+    REQUIRE(none.notes.size() == 1);
+    CHECK(none.notes[0].index == volume);
+    CHECK(str(none.notes[0].text)
+          == "Files got another order, as there was too little room. What firmware starts keeps its own");
+
+    CHECK(summary(outcomeInOrder(before, "ABCDe", log)) == "");
+    CHECK(summary(outcomeInOrder(before, "BCDAe", noLog)) == "refused 3 ");
+}
+
+TEST_CASE("Files that moved past one that has to stay are one note, and another start order is a fault then")
+{
+    const Parsed before(volumeInOrder("abFcd"));
+    const UModelIndex wall = before.file('F');
+    std::vector<BuildLogEntry> log(1, logged(BuildResults::Passed, before.file('B'), "", wall));
+    const BuildOutcome one = outcomeInOrder(before, "aFbcd", log);
+    // It isn't kept by anything here, which only the builder knows
+    CHECK(summary(one) == "refused 3 ");
+    REQUIRE(one.notes.size() == 1);
+    CHECK(one.notes[0].index == before.file('B'));
+    const std::string name = str(nameOf(before.model, wall));
+    CHECK(str(one.notes[0].text) == "Moved behind " + name + ", which has to stay, as there was too little room");
+
+    log[0] = logged(BuildResults::Passed, before.file('C'), "", wall);
+    const BuildOutcome inFront = outcomeInOrder(before, "abcFd", log);
+    REQUIRE(inFront.notes.size() == 1);
+    CHECK(str(inFront.notes[0].text)
+          == "Moved in front of " + name + ", which has to stay, as there was too little room");
+
+    log[0] = logged(BuildResults::Passed, before.file('A'), "", wall);
+    log.push_back(logged(BuildResults::Passed, before.file('B'), "", wall));
+    const BuildOutcome two = outcomeInOrder(before, "Fabcd", log);
+    REQUIRE(two.notes.size() == 1);
+    CHECK(two.notes[0].index == before.file('A'));
+    CHECK(str(two.notes[0].text)
+          == "2 files moved past others that have to stay, the first one behind "
+              + name
+              + ", as there was too little room");
+}
+
+TEST_CASE("Files that pass one that has to stay are no fault, but no driver starts earlier or later for it")
+{
+    const std::string pinned = fileWith('F', 0x20, FFS_ATTRIB_FIXED);
+    const std::string room = padFile(0x100 - 0x20);
+    const Parsed before(volumeOf(fileWith('A', 0x20), room, pinned, fileWith('B', 0x20)));
+    const std::vector<BuildLogEntry> log(1, logged(BuildResults::Passed, before.file('A'), "", before.file('F')));
+    // The one that stays is where it was, behind room that takes the place of the file
+    const size_t place = before.place('F') - before.place('A');
+    const Parsed after(volumeOf(padFile(place), pinned, fileWith('A', 0x20), fileWith('B', 0x20)));
+    REQUIRE(after.place('F') == before.place('F'));
+    const BuildOutcome outcome = judgeBuild(before.image(), after.image(), ItemChanges(), log);
+    CHECK(summary(outcome) == "");
+    CHECK(outcome.notes.size() == 1);
+
+    const Parsed drivers(volumeInOrder("ABC"));
+    const BuildOutcome started = outcomeInOrder(
+        drivers, "BAC", std::vector<BuildLogEntry>(1, logged(BuildResults::Passed, drivers.file('A'))));
+    CHECK(summary(started) == "refused 3 ");
+}
+
+TEST_CASE("Data that is packed with a larger window is a note")
+{
+    const Parsed before(volumeInOrder("ABC"));
+    const std::string text = "Packed with a window of 16 MB instead of 8 MB";
+    std::vector<BuildLogEntry> log(1, logged(BuildResults::Widened, before.raw('A'), text));
+    const BuildOutcome one = outcomeInOrder(before, "ABC", log);
+    REQUIRE(one.notes.size() == 1);
+    CHECK(one.notes[0].index == before.raw('A'));
+    CHECK(str(one.notes[0].text) == text + ", as there was too little room");
+    log.push_back(logged(BuildResults::Widened, before.raw('B'), text));
+    const BuildOutcome two = outcomeInOrder(before, "ABC", log);
+    REQUIRE(two.notes.size() == 1);
+    CHECK(two.notes[0].index == before.raw('A'));
+    CHECK(str(two.notes[0].text) == "2 sections packed with larger windows, as there was too little room");
 }
 
 TEST_CASE("Nothing in a PFR update capsule can be changed, and the rest of its image can")

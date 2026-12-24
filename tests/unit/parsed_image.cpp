@@ -66,6 +66,21 @@ std::string volumeOf(const std::string & first, const std::string & second, cons
     return ffsVolume(files);
 }
 
+std::string volumeInOrder(const std::string & letters)
+{
+    std::vector<std::string> files;
+    for (size_t i = 0; i < letters.size(); i++) {
+        const bool isDriver = letters[i] <= 'Z';
+        const char letter = isDriver ? letters[i] : (char)(letters[i] - 'a' + 'A');
+        const UINT8 type = isDriver ? EFI_FV_FILETYPE_DRIVER : EFI_FV_FILETYPE_FREEFORM;
+        std::string file = typedFile(letter, type, 0x20);
+        if (letters[i] == '_')
+            file = padFile(0x40);
+        files.push_back(file);
+    }
+    return ffsVolume(files, 0x1000);
+}
+
 UModelIndex fileOf(const TreeModel & model, const UModelIndex & index, const char letter)
 {
     if (model.type(index) == Types::File && model.header(index).at(0) == letter)

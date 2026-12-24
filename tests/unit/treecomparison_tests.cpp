@@ -645,22 +645,6 @@ TEST_CASE("The checksum of a file may differ with a new hash in it, and not with
     CHECK(differencesIn(before, Parsed(image), changes) != "");
 }
 
-// A volume of drivers with these letters. A small letter is a freeform file with the GUID of the large one
-static std::string volumeInOrder(const std::string & letters)
-{
-    std::vector<std::string> files;
-    for (size_t i = 0; i < letters.size(); i++) {
-        const bool isDriver = letters[i] <= 'Z';
-        const char letter = isDriver ? letters[i] : (char)(letters[i] - 'a' + 'A');
-        const UINT8 type = isDriver ? EFI_FV_FILETYPE_DRIVER : EFI_FV_FILETYPE_FREEFORM;
-        std::string file = typedFile(letter, type, 0x20);
-        if (letters[i] == '_')
-            file = padFile(0x40);
-        files.push_back(file);
-    }
-    return ffsVolume(files, 0x1000);
-}
-
 // The differences of two volumes, when the build says that it gave the first one another order. Behind them the
 // drivers that changed places, and of how many
 static std::string differencesInOrder(const std::string & oldImage, const std::string & newImage,
