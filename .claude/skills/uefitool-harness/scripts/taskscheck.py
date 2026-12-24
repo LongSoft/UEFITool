@@ -52,6 +52,8 @@ APRIORI = [boottest.DXE_APRIORI, uuid.UUID('1b45cc0a-156a-428a-af62-49864da0e6e6
 BINARY_HEADER, BINARY_STREAM_SIZE = 0x100, 0x14
 BIOS_DIRECTORIES = b'$BHD', b'$BL2'  # What their tables begin with
 MIN_MODULE, MODULE_CHANGE = 0x400, 0x100
+# Levels of zlib that make longer streams than the best one. A vendor can have used the first
+OTHER_LEVELS, MORE_DATA = (6, 5), 0x1000
 DESCRIPTOR_STRAP = 0x104  # A byte of the flash descriptor without a meaning for the parser
 # On so many images each task works at least once, unless the builder refuses it for no good reason
 ENOUGH_RUNS = 30
@@ -458,11 +460,16 @@ def data_of_binary(image, base):
     return data if unpacker.eof and not unpacker.unused_data else None
 
 
+def binaries_of(tree):
+    """The compressed BIOS binaries that lie in the image as they are"""
+    return [i for i in tree.items if i['type'] == 'PSP file' and i['uncompressed'] is not None
+            and i['base'] is not None]
+
+
 def modules_in_binaries(tree):
     """[(section, the compressed BIOS binary it is in)] with executables, and raw data without items in it"""
     by_path = {i['path']: i for i in tree.items}
-    binaries = [i for i in tree.items if i['type'] == 'PSP file' and i['uncompressed'] is not None
-                and i['base'] is not None]
+    binaries = binaries_of(tree)
     parents = {i['path'].rpartition('.')[0] for i in tree.items}
     return [(i, binary) for binary in binaries for i in tree.items if i['path'].startswith(binary['path'] + '.')
             and i['type'] == 'Section' and i['subtype'] in SUBTYPES.values() and i['path'] not in parents
@@ -499,6 +506,30 @@ def amd_binary_task(tree, seed):
     return Task(task.line, task.files, wrong)
 
 
+def new_amd_binary_task(tree, seed):
+    """A whole compressed BIOS binary with the same data in a stream of another size. In every second image it has
+    more data, which its directory doesn't state, so it has to be refused"""
+    binary = chosen(binaries_of(tree), seed // 2)
+    data = binary and data_of_binary(tree.image, binary['base'])
+    if not data:
+        return None
+    has_more = seed % 2 == 1
+    base = binary['base']
+    streams = [zlib.compress(b'\xff' * MORE_DATA * has_more + data, level) for level in OTHER_LEVELS]
+    stream = next(s for s in streams if not tree.image.startswith(s, base + BINARY_HEADER))
+    header = bytearray(tree.image[base:base + BINARY_HEADER])
+    struct.pack_into('<I', header, BINARY_STREAM_SIZE, len(stream))
+    new = bytes(header) + stream
+
+    def wrong(result):
+        if has_more:
+            return ['a binary that unpacks to another size was taken']
+        return [] if result.image[base:base + len(new)] == new else ["the binary isn't the new one"]
+    # Only a list for this very image can name an item by its path
+    line = 'image %s\nreplace item %s %s' % (hashlib.sha256(tree.image).hexdigest(), binary['path'], NEW_FILE)
+    return Task(line, {NEW_FILE: new}, wrong)
+
+
 def is_packed_in(tree, item, holder):
     """Whether something between the two has packed data of its own"""
     by_path = {i['path']: i for i in tree.items}
@@ -513,7 +544,8 @@ TASKS = collections.OrderedDict([
     ('insert', insert_task), ('remove', remove_task), ('patch', patch_task),
     ('larger-microcode', larger_microcode_task), ('smaller-microcode', smaller_microcode_task),
     ('unsigned-hash', unsigned_hash_task), ('one-copy', one_copy_task), ('table-checksum', table_task),
-    ('foreign-driver', foreign_driver_task), ('amd-binary', amd_binary_task)])
+    ('foreign-driver', foreign_driver_task), ('amd-binary', amd_binary_task),
+    ('new-amd-binary', new_amd_binary_task)])
 
 
 def has_fit(image):
@@ -527,7 +559,7 @@ def has_bios_directory(image):
 # What the bytes of an image have to have for some of the tasks
 NEEDS = {'larger-microcode': has_fit, 'smaller-microcode': has_fit,
          'unsigned-hash': vendorhashes.right_hashes, 'one-copy': vendorhashes.right_hashes,
-         'amd-binary': has_bios_directory}
+         'amd-binary': has_bios_directory, 'new-amd-binary': has_bios_directory}
 
 
 def is_worth_it(names, image):

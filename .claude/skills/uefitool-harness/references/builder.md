@@ -11,7 +11,7 @@ refused, asked or noted, the lists of changes), or a check of built images.
 | a size, a checksum or a hash that is calculated | the same | both over every image |
 | where items go, how code is linked, how trees are compared, what is refused or noted | `layout-check --steps 24 --sets crafted,fuzzregress`, `layout-check --every 40` | `layout-check` over every image |
 | the steps that make room for files | the same, and `tasks-check --task foreign-driver --every 50` | the same task with `--every 5`, and `boot-test` |
-| how data is packed, or how a compressed BIOS binary gets another size | the same | `replace-check` over every image, `tasks-check --task amd-binary` and the fuzz target `deflate` |
+| how data is packed, or how a compressed BIOS binary gets another size | the same | `replace-check` over every image, `tasks-check --task amd-binary --task new-amd-binary` and the fuzz target `deflate` |
 | how microcode updates move | the same | `layout-check --steps 0` and `tasks-check --task larger-microcode --task smaller-microcode` over every image |
 | which vendor hashes follow a change | `tasks-check --sets crafted --task unsigned-hash --task one-copy` | the same over every image, and `boot-test` |
 | how the hashes of AMI or Insyde are calculated anew | `vendor-check --every 12` | `vendor-check` |
@@ -224,7 +224,8 @@ order has to be asked about. An image without enough room takes all steps, which
 The task `amd-binary` changes a module in a compressed BIOS binary. Small changes make the stream shorter, as our
 packer is better than the vendors', so every second image gets noise in half of its largest module. The task
 unpacks the binary from the bytes of the new image with Python's zlib: the header has to state where the stream
-ends.
+ends. `new-amd-binary` replaces a whole binary: by one with the same data in a stream of another size, or by one
+with more data, which has to be refused.
 
 After every task `vendorhashes.py` reads the hashes of AMI, Dell, Insyde, Lenovo, Phoenix and the flash descriptor
 from the bytes of both images, without the parser. One that was right has to be right again if it could follow the

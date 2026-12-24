@@ -347,7 +347,7 @@ class Choices(unittest.TestCase):
             self.assertEqual(wrong, ["doesn't ask about the new start order"] if asks else [])
         self.assertEqual(taskscheck.wrong_question(taskscheck.Task('', {}, None), None, ''), [])
 
-    def binary_tree(self, bodies, stated=0, behind=b''):
+    def binary_tree(self, bodies, stated=0, behind=b'', level=9):
         """An image with a compressed BIOS binary at 100h that has PE32 images with these bodies, and one more in
         another place. The header can state another size of the stream, which can have bytes behind it"""
         items, data = [item('0', 'Image/AMD')], {}
@@ -357,7 +357,7 @@ class Choices(unittest.TestCase):
             items.append(item(path, 'File/PEI module', FIRST))
             items.append(item(path + '.0', 'Section/PE32 image', body=len(body), header=4))
             data[path + '.0'] = body
-        stream = zlib.compress(b''.join(bodies)) + behind
+        stream = zlib.compress(b''.join(bodies), level) + behind
         header = bytearray(0x100)
         struct.pack_into('<I', header, 0x14, stated or len(stream))
         tree = Tree(items, data)
@@ -391,6 +391,36 @@ class Choices(unittest.TestCase):
             self.assertEqual(task.wrong(self.binary_tree(new, stated, behind)), wrong)
         longer = self.binary_tree(new + [b'more'])
         self.assertEqual(task.wrong(longer), ['the data of the binary has another size'])
+
+    def test_a_whole_compressed_bios_binary_is_replaced(self):
+        bodies = [bytes(b % 4 for b in hashlib.shake_128(b'').digest(0x4000))]
+        tree = self.binary_tree(bodies)
+        tree.image = tree.image.replace(b'\0' * 0x14, b'h' * 0x14, 1)
+        task = taskscheck.TASKS['new-amd-binary'](tree, 0)
+        self.assertEqual(task.line, 'image %s\nreplace item 0.0 new.bin' % hashlib.sha256(tree.image).hexdigest())
+        new = task.files['new.bin']
+        size = struct.unpack_from('<I', new, 0x14)[0]
+        self.assertEqual((new[:0x14], len(new)), (tree.image[0x100:0x114], 0x100 + size))
+        self.assertEqual(zlib.decompress(new[0x100:]), bodies[0])
+        # The same data in a stream of another size
+        self.assertNotEqual(size, len(zlib.compress(bodies[0], 9)))
+        result = Tree(tree.items, {})
+        result.image = tree.image[:0x100] + new + b'\xff' * 0x80
+        self.assertEqual(task.wrong(result), [])
+        self.assertEqual(task.wrong(tree), ["the binary isn't the new one"])
+        # A binary that was packed as the task does it still gets another stream
+        for level in (5, 6):
+            tree = self.binary_tree(bodies, level=level)
+            new = taskscheck.TASKS['new-amd-binary'](tree, 0).files['new.bin']
+            self.assertNotEqual(new, tree.image[0x100:0x100 + len(new)])
+
+    def test_a_compressed_bios_binary_with_more_data_has_to_be_refused(self):
+        bodies = [b'abcd' * 0x400]
+        tree = self.binary_tree(bodies)
+        task = taskscheck.TASKS['new-amd-binary'](tree, 1)
+        data = zlib.decompress(task.files['new.bin'][0x100:])
+        self.assertEqual(data, b'\xff' * 0x1000 + bodies[0])
+        self.assertEqual(task.wrong(tree), ['a binary that unpacks to another size was taken'])
 
     def test_an_image_without_such_an_item_has_no_task(self):
         empty = Tree([item('0', 'Volume/FFSv2')])
@@ -504,6 +534,8 @@ class Runs(unittest.TestCase):
         self.assertFalse(taskscheck.is_worth_it(['amd-binary'], nothing))
         for cookie in (b'$BHD', b'$BL2'):
             self.assertTrue(taskscheck.is_worth_it(['amd-binary'], b'-' + cookie))
+            self.assertTrue(taskscheck.is_worth_it(['new-amd-binary'], b'-' + cookie))
+        self.assertFalse(taskscheck.is_worth_it(['new-amd-binary'], nothing))
 
     def test_the_summary_counts_tasks_and_names_every_finding(self):
         results = [('a.bin', [('patch', 0, [], []), ('driver', 3, [], ['It lacks * bytes'])]),
