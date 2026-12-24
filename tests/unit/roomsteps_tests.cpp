@@ -316,6 +316,29 @@ TEST_CASE("Files don't pass those that firmware finds or starts by their order")
           == ReplaceErrors::None);
 }
 
+TEST_CASE("An empty pad file that has to stay does so when files pass it")
+{
+    const std::string b = fileWith('B', 0x20);
+    const Parsed kept(ffsVolume({ fileWith('A', 0x100), padFile(0x40), b }, 0x1000));
+    const UModelIndex pad = kept.model.index(1, 0, kept.model.parent(kept.file('A')));
+    const std::string fixedPad = ffsFile(0xFF, EFI_FV_FILETYPE_PAD, std::string(0x28, '\xFF'), FFS_ATTRIB_FIXED);
+    const Parsed fixed(ffsVolume({ fileWith('A', 0x100), fixedPad, b }, 0x1000));
+    const Parsed* const images[] = { &kept, &fixed };
+    for (size_t i = 0; i < 2; i++) {
+        CAPTURE(i);
+        const Parsed & image = *images[i];
+        ItemChanges changes = larger(image, 'A', 0x200);
+        if (i == 0)
+            changes = keeping(changes, pad);
+        const StepResult built = builtUpTo(image, changes, RoomSteps::Passing);
+        REQUIRE(built.result.error == ReplaceErrors::None);
+        CHECK(linesOf(built, BuildResults::Passed).size() >= 1);
+        const Parsed after(built.image);
+        CHECK(after.place('A') > image.model.base(image.model.index(1, 0, image.model.parent(image.file('A')))));
+        CHECK(judgeBuild(image.image(), after.image(), changes, built.log).canBeSaved());
+    }
+}
+
 TEST_CASE("Nothing passes the end of the files")
 {
     const std::string data = "TAILDATA";

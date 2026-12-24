@@ -992,10 +992,14 @@ void TreeComparison::comparePlaces(const UModelIndex & index)
                && (newModel.type(found) != oldModel.type(index)
                    || newModel.subtype(found) != oldModel.subtype(index)))
             found = newModel.parent(found);
-        // Where the order can differ, another file of the same type can lie there
-        const bool isOther =
-            reordered.count(oldModel.parent(index).internalPointer()) > 0 && itemBefore(found) != index;
-        const bool isThere = found.isValid() && newModel.base(found) == base && !isOther;
+        bool isThere = found.isValid() && newModel.base(found) == base;
+        // Where the order can differ, another file of the same type can lie there. Empty pad files have no
+        // counterparts, as they are only room
+        if (isThere && reordered.count(oldModel.parent(index).internalPointer()) > 0) {
+            isThere = itemBefore(found) == index;
+            if (isRoom(oldModel, index))
+                isThere = newModel.full(found) == oldModel.full(index);
+        }
         if (!isThere && !(isKept && isInLargerPadding(oldModel, index, newModel)))
             addDifference(index, found, usprintf("has to stay at %Xh, and isn't there", base));
     }
