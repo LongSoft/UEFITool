@@ -2,6 +2,7 @@
 The PEI module finds its line by an absolute address, so the line only shows when the builder linked the module for
 the place it gave it.
 """
+import hashlib
 import struct
 
 DRIVER_LINE, MODULE_LINE = b'[inserted driver runs]', b'[new PEI module runs]'
@@ -11,7 +12,8 @@ SERIAL_ARM64 = 0xD2A12009  # mov x9, #9000000h
 RETURN_X64 = b'\x31\xC0\xC3'  # xor eax, eax; ret
 RETURN_ARM64 = (0xD2800000, 0xD65F03C0)  # mov x0, #0; ret
 SECTION_SIZE = 0x200
-DRIVER_TYPE, MODULE_TYPE, PE32_SECTION = 7, 6, 0x10
+RAW_TYPE, FREEFORM_TYPE, MODULE_TYPE, DRIVER_TYPE = 1, 2, 6, 7
+PE32_SECTION, RAW_SECTION = 0x10, 0x19
 BOOT_SERVICE_DRIVER = 11
 RELOCATION_TABLE = 5
 HAS_NO_RELOCATIONS, CHARACTERISTICS = 1, 0x2022
@@ -64,14 +66,30 @@ def finished(file):
     return bytes(data)
 
 
-def ffs_file(first_byte, file_type, image):
-    section = (len(image) + 4).to_bytes(3, 'little') + bytes([PE32_SECTION]) + image
+def noise(size):
+    """Bytes that no packer makes shorter, always the same"""
+    blocks = (hashlib.sha256(n.to_bytes(4, 'little')).digest() for n in range(size // 32 + 1))
+    return b''.join(blocks)[:size]
+
+
+def section(section_type, data):
+    return (len(data) + 4).to_bytes(3, 'little') + bytes([section_type]) + data
+
+
+def ffs_file(first_byte, file_type, sections):
     guid = bytes(range(first_byte, first_byte + 16))
-    return finished(guid + b'\0\0' + bytes([file_type, 0]) + b'\0\0\0' + b'\xF8' + section)
+    return finished(guid + b'\0\0' + bytes([file_type, 0]) + b'\0\0\0' + b'\xF8' + sections)
 
 
-def driver(machine):
-    """Writes its line byte by byte, without an address in it"""
+def data_file(first_byte, file_type, size):
+    """A file of this size with bytes that no packer makes shorter, in a section if its type has some"""
+    size -= HEADER_SIZE
+    contents = noise(size) if file_type == RAW_TYPE else section(RAW_SECTION, noise(size - 4))
+    return ffs_file(first_byte, file_type, contents)
+
+
+def driver(machine, noise_size=0):
+    """Writes its line byte by byte, without an address in it. So many bytes that don't pack go in front of it"""
     line = DRIVER_LINE + b'\r\n'
     if machine == X64:
         # mov al, c; out dx, al
@@ -82,7 +100,11 @@ def driver(machine):
             words += [0x52800008 | c << 5, 0x39000128]  # mov w8, #c; strb w8, [x9]
         code = struct.pack('<%dI' % (len(words) + 2), *words, *RETURN_ARM64)
     alignment = 0x1000 if machine == ARM64 else SECTION_SIZE
-    return ffs_file(0x20, DRIVER_TYPE, pe_image(machine, code, alignment=alignment))
+    sections = section(PE32_SECTION, pe_image(machine, code, alignment=alignment))
+    if noise_size:
+        more = section(RAW_SECTION, noise(noise_size))
+        sections = more + bytes(-len(more) % 4) + sections  # Each begins at a multiple of 4 bytes
+    return ffs_file(0x20, DRIVER_TYPE, sections)
 
 
 def pei_module(machine, has_relocations=True):
@@ -103,4 +125,5 @@ def pei_module(machine, has_relocations=True):
     relocated = None
     if has_relocations:
         relocated = len(start)
-    return ffs_file(0x40, MODULE_TYPE, pe_image(machine, code, relocated, 4, stripped=not has_relocations))
+    image = pe_image(machine, code, relocated, 4, stripped=not has_relocations)
+    return ffs_file(0x40, MODULE_TYPE, section(PE32_SECTION, image))

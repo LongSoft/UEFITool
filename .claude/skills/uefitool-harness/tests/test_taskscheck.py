@@ -276,6 +276,76 @@ class Choices(unittest.TestCase):
         result.image = new * 2
         self.assertEqual((task.wrong(result), task.wrong(tree)), ([], ["the change isn't in both copies"]))
 
+    def dxe_volume(self, letters, packed=1):
+        """A volume with a DXE core and drivers with these letters. A small letter is data, and P the a priori
+        file, which lists the driver A"""
+        files = {'P': (taskscheck.APRIORI[0], 2, b'A' * 16)}
+        items, data = [item('0', 'Volume/FFSv2', compressed=packed)], {}
+        for n, letter in enumerate('C' + letters):
+            kind = {'C': 5}.get(letter, 7 if letter.isupper() else 2)
+            guid, kind, body = files.get(letter, (letter.upper().encode() * 16, kind, letter.encode() * 0x20))
+            path = '0.%d' % n
+            file = bytearray(guid + bytes(8) + body)
+            file[18] = kind
+            items.append(item(path, 'File/' + {5: 'DXE core', 7: 'DXE driver', 2: 'Freeform'}[kind], 'name',
+                              compressed=packed))
+            items.append(item(path + '.0', 'Section/Raw', compressed=packed))
+            data[path], data[path + '.0'] = bytes(file), body
+        return Tree(items, data)
+
+    def with_foreign(self, tree, letters, task):
+        """The result of the task with the files in this order, and N as the new one"""
+        after = self.dxe_volume(letters, tree.items[0]['compressed'])
+        after.data['0.%d' % (letters.index('N') + 1)] = task.files['new.bin']
+        return after
+
+    def test_a_foreign_driver_goes_into_the_volume_with_the_dxe_core(self):
+        tree = self.dxe_volume('ABd')
+        task = taskscheck.foreign_driver_task(tree, 0)
+        self.assertEqual(task.line.split('\n')[1], 'insert into item 0 new.bin')
+        self.assertGreater(len(task.files['new.bin']), 0x4000)
+        self.assertEqual(task.files, taskscheck.foreign_driver_task(tree, 1).files)
+        self.assertEqual(task.wrong(self.with_foreign(tree, 'ABdN', task)), [])
+        self.assertEqual(task.wrong(tree), ["the new file isn't there once"])
+        lost = self.with_foreign(tree, 'AdN', task)
+        self.assertEqual(task.wrong(lost), ["the other files aren't those from before"])
+        other = self.with_foreign(tree, 'ABdN', task)
+        other.data['0.2'] = other.data['0.2'][:-1] + b'x'
+        self.assertEqual(task.wrong(other), ["the other files aren't those from before"])
+        # Outside of packed data, code can be linked for its new place
+        tree = self.dxe_volume('AB', 0)
+        task = taskscheck.foreign_driver_task(tree, 0)
+        other = self.with_foreign(tree, 'ABN', task)
+        other.data['0.2'] = other.data['0.2'][:-1] + b'x'
+        self.assertEqual(task.wrong(other), [])
+        self.assertIsNone(taskscheck.foreign_driver_task(drivers(), 0))
+
+    def test_files_with_one_guid_keep_their_order_when_others_do_not(self):
+        tree = self.dxe_volume('ABBE')
+        for n, end in (('0.2', b'1'), ('0.3', b'2')):
+            tree.data[n] += end
+        task = taskscheck.foreign_driver_task(tree, 0)
+        after = self.with_foreign(tree, 'BBNAE', task)
+        after.data['0.1'] += b'1'
+        after.data['0.2'] += b'2'
+        self.assertEqual(task.wrong(after), [])
+        after.data['0.1'], after.data['0.2'] = after.data['0.2'], after.data['0.1']
+        self.assertEqual(task.wrong(after), ['files with one GUID changed places'])
+
+    def test_another_start_order_needs_a_question(self):
+        for before, after, asks in (('ABd', 'ABNd', False), ('ABd', 'dNAB', False), ('ABd', 'BANd', True),
+                                    ('PABDe', 'PBNDAe', False), ('PABDe', 'PADNBe', True)):
+            tree = self.dxe_volume(before)
+            task = taskscheck.foreign_driver_task(tree, 0)
+            result = self.with_foreign(tree, after, task)
+            self.assertEqual(task.has_new_start_order(result), asks, before + ' ' + after)
+            question = 'Question start-order: Drivers start in another order'
+            wrong = taskscheck.wrong_question(task, result, question)
+            self.assertEqual(wrong, [] if asks else ['asks about a start order that is as before'])
+            wrong = taskscheck.wrong_question(task, result, 'Question own-file: ')
+            self.assertEqual(wrong, ["doesn't ask about the new start order"] if asks else [])
+        self.assertEqual(taskscheck.wrong_question(taskscheck.Task('', {}, None), None, ''), [])
+
     def test_an_image_without_such_an_item_has_no_task(self):
         empty = Tree([item('0', 'Volume/FFSv2')])
         self.assertEqual([make(empty, 0) for make in taskscheck.TASKS.values()], [None] * len(taskscheck.TASKS))

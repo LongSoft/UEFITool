@@ -193,9 +193,11 @@ static void dumpOutcome(std::ostream & out, const std::vector<BuildRefusal> & re
 }
 
 // The risks that the effects of a build stand for, for a check of the questions
-static void dumpEffects(std::ostream & out, const std::vector<BuildEffect> & effects)
+static void dumpEffects(std::ostream & out, const std::vector<BuildEffect> & effects, const bool hasNewStartOrder)
 {
     std::set<UINT8> risks;
+    if (hasNewStartOrder)
+        risks.insert(RiskKinds::StartOrder);
     for (size_t i = 0; i < effects.size(); i++) {
         switch (effects[i].kind) {
             case BuildEffectKinds::BreaksHash:    risks.insert(RiskKinds::BrokenHash); break;
@@ -242,6 +244,27 @@ static size_t countReferencesInto(const TreeModel & model, const UModelIndex & i
     return count;
 }
 
+// The last step that a build took to make room, by the counts of its results
+static UINT8 lastRoomStep(const size_t (&counts)[BuildResults::Unchanged + 1])
+{
+    if (counts[BuildResults::Reordered] > 0)
+        return RoomSteps::Order;
+    if (counts[BuildResults::Passed] > 0)
+        return RoomSteps::Passing;
+    if (counts[BuildResults::Widened] > 0)
+        return RoomSteps::Window;
+    return RoomSteps::None;
+}
+
+// Whether the build works without its last step, which is only for a lack of room
+static bool worksWithout(const TreeModel & model, const ItemChanges & changes, const UINT8 step)
+{
+    FfsBuilder builder(&model);
+    builder.setLastRoomStep((UINT8)(step - 1));
+    UByteArray image;
+    return builder.build(model.index(0, 0), changes, image).error == ReplaceErrors::None;
+}
+
 static void dumpStep(std::ostream & out, const ParsedImage & image, const ParseOptions & options,
                      const LayoutStep & step)
 {
@@ -274,12 +297,21 @@ static void dumpStep(std::ostream & out, const ParsedImage & image, const ParseO
         << counts[BuildResults::NotLinked]
         << " grown="
         << counts[BuildResults::Grown]
+        << " passed="
+        << counts[BuildResults::Passed]
+        << " reordered="
+        << counts[BuildResults::Reordered]
+        << " widened="
+        << counts[BuildResults::Widened]
         << '\n'
         << "image "
         << sha256Text(built)
         << '\n';
     if (built.size() != image.bytes.size())
         out << "problem size " << hex((UINT64)built.size()) << ", was " << hex((UINT64)image.bytes.size()) << '\n';
+    const UINT8 lastStep = lastRoomStep(counts);
+    if (lastStep != RoomSteps::None && worksWithout(image.model, changes, lastStep))
+        out << "problem step " << (unsigned)lastStep << " wasn't needed\n";
 
     TreeModel newModel;
     FfsParser parser(&newModel);
@@ -324,7 +356,7 @@ static void dumpStep(std::ostream & out, const ParsedImage & image, const ParseO
         else if (effects[i].kind == BuildEffectKinds::NewMessage)
             out << "message [" << path(effects[i].index) << "] " << esc(str(effects[i].text)) << '\n';
     }
-    dumpEffects(out, effects);
+    dumpEffects(out, effects, !comparison.startOrderChanges().empty());
     const BuildOutcome outcome = judgeBuild(image, changed, changes, log);
     refusals.insert(refusals.end(), outcome.refusals.begin(), outcome.refusals.end());
     for (size_t i = 0; i < outcome.notes.size(); i++)

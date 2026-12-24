@@ -528,7 +528,8 @@ class ExplainedLogs(unittest.TestCase):
                     at = args.index('--layout-log')
                     steps = ('# remove [0.1] file in the image\\nerror 6 missing 8h\\nwhy\\n'
                              'outcome refused build\\n') * int(args[at + 1])
-                    problem = '# shrink [0.2] file in the image\\nbuilt moved=0 linked=0 notLinked=0 grown=0\\n'
+                    problem = ('# shrink [0.2] file in the image\\nbuilt moved=0 linked=0 notLinked=0 grown=0 '
+                               'passed=0 reordered=0 widened=0\\n')
                     open(args[at + 2], 'w').write(
                         steps + (problem + 'problem [0.3] gone\\noutcome clean\\n' if name == 'wrong' else '')
                         + 'done\\n')

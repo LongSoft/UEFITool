@@ -6,7 +6,7 @@ import unittest
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', 'scripts'))
 import layoutcheck  # noqa: E402
 
-BUILT = 'built moved=3 linked=1 notLinked=0 grown=0'
+BUILT = 'built moved=3 linked=1 notLinked=0 grown=0 passed=0 reordered=0 widened=0'
 
 
 def log_of(step, *lines):
@@ -158,6 +158,25 @@ class LayoutCheck(unittest.TestCase):
         self.check(['no reason to ask about own-file'], step, BUILT, outcome='asks own-file')
         # Also asked for a copy of the volume that the machine starts from
         self.check([], step, BUILT, outcome='asks recovery')
+
+    def test_another_start_order_is_asked_about_and_comes_from_a_reordered_volume(self):
+        step = 'grow by 1000h [0.1.2] file in packed data'
+        reordered = BUILT.replace('reordered=0', 'reordered=1')
+        self.check([], step, reordered, 'effects start-order', outcome='asks start-order')
+        self.check(['nothing asks about start-order'], step, reordered, 'effects start-order')
+        self.check(['no reason to ask about start-order'], step, reordered, outcome='asks start-order')
+        # Files that firmware doesn't start by their order can change places without a question
+        self.check([], step, reordered)
+        self.check(['drivers start in another order, but no volume got one'], step, BUILT, 'effects start-order',
+                   outcome='asks start-order')
+
+    def test_a_step_for_room_has_to_be_needed(self):
+        step = 'grow by 1000h [0.1.2] file in packed data'
+        for field in ('passed', 'reordered', 'widened'):
+            built = BUILT.replace(field + '=0', field + '=2')
+            self.check([], step, built)
+            self.check(["problem step 2 wasn't needed"], step, built, "problem step 2 wasn't needed")
+        self.check(['no result of the build'], step, 'built moved=3 linked=1 notLinked=0 grown=0')
 
     def test_code_that_cannot_run_is_refused(self):
         step = 'double [0.1.2] file in the image'

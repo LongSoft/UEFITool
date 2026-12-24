@@ -23,6 +23,7 @@ import struct
 import subprocess
 import tempfile
 import time
+import uuid
 from concurrent.futures import ThreadPoolExecutor
 
 import bootcode
@@ -50,6 +51,10 @@ PE_OFFSET, CHARACTERISTICS_OFFSET = 0x3C, 22  # In the DOS header, and in the PE
 RISKS = ('broken-hash', 'unverified-hash', 'recovery', 'moved-target', 'wrong-checksum', 'own-file',
          'start-order')
 REFUSED = 3  # Its exit code for changes that nothing allows
+# The file that lists the drivers to start first, which firmware looks up by its name
+DXE_APRIORI = uuid.UUID('fc510ee7-ffdc-11d4-bd41-0080c73c8881').bytes_le
+# Bytes that don't pack, in a new driver. They take about as much room as a common driver of twice the size
+FOREIGN_SIZE = 0x4000
 # The module that sets up the memory, without which no firmware gets to its shell
 NEEDED_MODULE = 'PlatformPei'
 

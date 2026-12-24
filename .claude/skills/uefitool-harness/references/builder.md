@@ -10,6 +10,7 @@ refused, asked or noted, the lists of changes), or a check of built images.
 | anything in the builder | `rebuild-check` and `replace-check`, each with `--sets crafted,fuzzregress` | |
 | a size, a checksum or a hash that is calculated | the same | both over every image |
 | where items go, how code is linked, how trees are compared, what is refused or noted | `layout-check --steps 24 --sets crafted,fuzzregress`, `layout-check --every 40` | `layout-check` over every image |
+| the steps that make room for files | the same, and `tasks-check --task foreign-driver --every 50` | the same task with `--every 5`, and `boot-test` |
 | how microcode updates move | the same | `layout-check --steps 0` and `tasks-check --task larger-microcode --task smaller-microcode` over every image |
 | which vendor hashes follow a change | `tasks-check --sets crafted --task unsigned-hash --task one-copy` | the same over every image |
 | lists of changes, what is refused or asked | `tasks-check --every 40` | `tasks-check --every 5` |
@@ -167,8 +168,10 @@ grow by 1h, 8h and 1000h, shrink, go away or are doubled, and the microcode upda
 parses every result and compares both trees without the builder's help. Each change has a block in the log:
 
 - `# grow by 8h [0.1.0.0] section in the image`: the change. Paths are those of the image as it was.
-- `built moved=1 linked=0 notLinked=0 grown=0`, or `error 6 missing 40h`. A build may fail for lack of room or an
-  item that has to stay, and then gives a reason (`EXPECTED_ERRORS`).
+- `built moved=1 linked=0 notLinked=0 grown=0 passed=0 reordered=0 widened=0`, or `error 6 missing 40h`. A build
+  may fail for lack of room or an item that has to stay, and then gives a reason (`EXPECTED_ERRORS`). The last
+  three numbers count what the steps for more room did (`RoomSteps`). Such a build is made once more without its
+  last step, and `problem step 3 wasn't needed` says that it fits without that one too.
 - `image 5f1c...`: the SHA-256 of what was built. A change to the builder that shouldn't change any image can be
   proven with it: compare the logs (`--keep-logs`) of the programs from before and after it.
 - `problem [0.1] now [0.1] has 2 items, not 3`: a difference between the trees that the change doesn't explain, the
@@ -204,6 +207,11 @@ images, without the parser: each entry has to lead to the update it led to, or t
 FITs in copies of the BIOS, which no pointer leads to. After a change of how updates move, do them in every image
 that has a FIT, with `--task larger-microcode` and `--task smaller-microcode`. `harness.py layout-check --steps 0`
 makes only such changes too, to the first, a middle and the last update of each image, and compares the trees.
+
+The task `foreign-driver` puts a driver that packs badly into the volume with the DXE core. Some images only have
+room for it once their files get another order, so it is the one to run after a change of these steps. It reads the
+files from the bytes: all others have to be there as they were, those with one GUID in their order, and a new start
+order has to be asked about. An image without enough room takes all steps, which can last a minute.
 
 After every task `vendorhashes.py` reads the hashes of AMI, Dell, Insyde, Lenovo, Phoenix and the flash descriptor
 from the bytes of both images, without the parser. One that was right has to be right again if it could follow the

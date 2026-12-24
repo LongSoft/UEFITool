@@ -13,9 +13,11 @@ import shutil
 import struct
 import subprocess
 import sys
+import uuid
 import zlib
 from concurrent.futures import ProcessPoolExecutor
 
+import bootcode
 import boottest
 import fitread
 import hashread
@@ -23,8 +25,9 @@ import replacecheck
 import snapread
 import vendorhashes
 
-# line is the change as a list has it, files the ones it names, and wrong(tree) says what is wrong about the result
-Task = collections.namedtuple('Task', 'line files wrong')
+# line is the change as a list has it, files the ones it names, and wrong(tree) says what is wrong about the
+# result. has_new_start_order(tree) says whether the tool has to ask about one, for a task that looks at it
+Task = collections.namedtuple('Task', 'line files wrong has_new_start_order', defaults=(None,))
 Run = collections.namedtuple('Run', 'code out err files')
 
 NEW_FILE, SAVED, LOG = 'new.bin', 'new.fd', 'new.fd.log'
@@ -39,6 +42,12 @@ UPDATE_CHANGE = 0x400  # The sizes of updates are multiples of it
 MIN_SECTION, MAX_SECTION = 0x10, 0x100000  # Of a section that grows
 SMALL_PART = 4  # The new driver is a copy of one of the smallest quarter
 FAULT, BROKEN_HASH = 'fault of the program', 'Question broken-hash'
+START_ORDER = 'Question start-order'
+GUID_SIZE, FILE_TYPE = 16, 18  # In the header of a file
+# The types of the files that firmware starts, or looks into, in their order: cores, modules, drivers and volumes
+STARTED_TYPES = {3, 4, 5, 6, 7, 8, 0xA, 0xB, 0xC, 0xD, 0xE, 0xF}
+# The files that list what is started first, wherever it is
+APRIORI = [boottest.DXE_APRIORI, uuid.UUID('1b45cc0a-156a-428a-af62-49864da0e6e6').bytes_le]
 DESCRIPTOR_STRAP = 0x104  # A byte of the flash descriptor without a meaning for the parser
 # On so many images each task works at least once, unless the builder refuses it for no good reason
 ENOUGH_RUNS = 30
@@ -237,6 +246,70 @@ def insert_task(tree, seed):
     return Task('insert after %s %s' % (name_of_file(tree.items, driver), NEW_FILE), {NEW_FILE: new}, wrong)
 
 
+def files_in(tree, volume):
+    """The bytes of the files in a volume, without the pad files"""
+    return [tree.whole(i) for i in tree.items if i['type'] == 'File' and i['subtype'] != 'Pad'
+            and i['path'].rpartition('.')[0] == volume]
+
+
+def listed_first(tree, volume):
+    """The GUIDs that the a priori files of a volume list"""
+    out = set()
+    for file in tree.items:
+        if file['type'] != 'File' or file['path'].rpartition('.')[0] != volume:
+            continue
+        if tree.whole(file)[:GUID_SIZE] not in APRIORI:
+            continue
+        for section in tree.items:
+            if section['path'].rpartition('.')[0] == file['path'] and section['subtype'] == SUBTYPES[RAW]:
+                body = tree.body(section)
+                out |= {body[n:n + GUID_SIZE] for n in range(0, len(body) - GUID_SIZE + 1, GUID_SIZE)}
+    return out
+
+
+def foreign_driver_task(tree, _):
+    """A driver that has nothing in common with the others goes into the volume with the DXE core. It needs so much
+    room that some images only have it once their files get another order"""
+    core = next((i for i in tree.items if (i['type'], i['subtype']) == ('File', 'DXE core')), None)
+    if not core:
+        return None
+    volume = core['path'].rpartition('.')[0]
+    new = bootcode.driver(bootcode.X64, boottest.FOREIGN_SIZE)
+    guid, old = new[:GUID_SIZE], files_in(tree, volume)
+
+    def keep(file):
+        """What stays of a file for sure. Code outside of packed data can be linked for its new place"""
+        return file if core['compressed'] else file[:GUID_SIZE] + file[FILE_TYPE:FILE_TYPE + 1]
+
+    def around_new(result):
+        """The volume with the new file in the changed image"""
+        found = [i for i in result.items if i['type'] == 'File' and result.whole(i)[:GUID_SIZE] == guid]
+        return found[0]['path'].rpartition('.')[0] if len(found) == 1 else None
+
+    def others(result):
+        return [file for file in files_in(result, around_new(result)) if file[:GUID_SIZE] != guid]
+
+    def wrong(result):
+        if around_new(result) is None:
+            return ["the new file isn't there once"]
+        before, after = list(map(keep, old)), list(map(keep, others(result)))
+        if sorted(before) != sorted(after):
+            return ["the other files aren't those from before"]
+        names = {file[:GUID_SIZE] for file in before}
+        moved = [name for name in names if [f for f in before if f[:GUID_SIZE] == name]
+                 != [f for f in after if f[:GUID_SIZE] == name]]
+        return ['files with one GUID changed places'] if moved else []
+
+    def has_new_start_order(result):
+        listed = listed_first(tree, volume) | listed_first(result, around_new(result))
+
+        def started(files):
+            return [keep(f) for f in files if f[FILE_TYPE] in STARTED_TYPES and f[:GUID_SIZE] not in listed]
+        return started(old) != started(others(result))
+    lines = ['image ' + hashlib.sha256(tree.image).hexdigest(), 'insert into item %s %s' % (volume, NEW_FILE)]
+    return Task('\n'.join(lines), {NEW_FILE: new}, wrong, has_new_start_order)
+
+
 def removable_drivers(tree):
     return [i for i in drivers_of(tree) if not any(r.startswith('pin ') for r in i['records'])]
 
@@ -364,7 +437,8 @@ TASKS = collections.OrderedDict([
     ('microcode', microcode_task), ('driver', driver_task), ('option-rom', option_rom_task),
     ('insert', insert_task), ('remove', remove_task), ('patch', patch_task),
     ('larger-microcode', larger_microcode_task), ('smaller-microcode', smaller_microcode_task),
-    ('unsigned-hash', unsigned_hash_task), ('one-copy', one_copy_task), ('table-checksum', table_task)])
+    ('unsigned-hash', unsigned_hash_task), ('one-copy', one_copy_task), ('table-checksum', table_task),
+    ('foreign-driver', foreign_driver_task)])
 
 
 def has_fit(image):
@@ -427,6 +501,16 @@ def wrong_hashes(old, new, text):
     return vendorhashes.wrong_after(old.image, new.image, renewable, BROKEN_HASH in text)
 
 
+def wrong_question(task, result, text):
+    """Whether the tool, which printed this, asks about a new start order exactly when there is one"""
+    if not task.has_new_start_order:
+        return []
+    is_asked = START_ORDER in text
+    if task.has_new_start_order(result) == is_asked:
+        return []
+    return ['asks about a start order that is as before' if is_asked else "doesn't ask about the new start order"]
+
+
 def run_tool(tool, image, folder, options):
     before = set(os.listdir(folder))
     r = subprocess.run([tool, image, 'list.txt', *options], cwd=folder, capture_output=True, encoding='utf-8',
@@ -449,7 +533,10 @@ def check_task(tools, tree, folder, task):
     wrong = findings(plan, run)
     if run.code == DONE and SAVED in run.files:
         result = boottest.Firmware(tools, os.path.join(folder, SAVED), folder)
-        wrong += task.wrong(result) + wrong_hashes(tree, result, plan.out)
+        wrong_files = task.wrong(result)
+        wrong += wrong_files + wrong_hashes(tree, result, plan.out)
+        if not wrong_files:
+            wrong += wrong_question(task, result, plan.out)
     with open(os.path.join(folder, 'output.txt'), 'w') as f:
         f.write(plan.out + plan.err + '\n' + run.out + run.err)
     return run.code, wrong, refusals(run.out)

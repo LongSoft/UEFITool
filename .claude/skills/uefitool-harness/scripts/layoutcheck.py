@@ -8,7 +8,9 @@ when the change asks for it: a hash over the change, a second file of the same n
 more, or the copy of a doubled item at its place.
 
 Each build also has the outcome a user would get for it: what is refused, and what is asked. That has to fit the
-messages and effects the tool lists by itself. harness.py layout-check calls this.
+messages and effects the tool lists by itself. A build that took a step to make room, such as another order of
+drivers, is made once more without the last step, and a step that wasn't needed is a problem too. harness.py
+layout-check calls this.
 """
 import collections
 import re
@@ -17,11 +19,12 @@ STEP = re.compile(r'^# (grow by [0-9A-F]+h|shrink|remove|double) \[([0-9.]+)\] '
                   r'(file|section|microcode) in (the image|packed data)$')
 ERROR = re.compile(r'^error (\d+) missing ([0-9A-F]+)h$')
 MESSAGE = re.compile(r'^message \[([0-9.]+|-)\] (warning|error) (.*)$')
-BUILT = re.compile(r'^built moved=\d+ linked=\d+ notLinked=(\d+) grown=\d+$')
+BUILT = re.compile(r'^built moved=\d+ linked=\d+ notLinked=(?P<not_linked>\d+) grown=\d+ '
+                   r'passed=\d+ reordered=(?P<reordered>\d+) widened=\d+$')
 IMAGE = re.compile(r'^image [0-9a-f]{64}$')  # The SHA-256 of what was built, to compare two builders
 COPY = re.compile(r'^copy \[([0-9.]+)\]$')  # Where the copy of a doubled item is
 HASH_RISKS = {'broken-hash', 'unverified-hash'}
-EFFECT_RISKS = HASH_RISKS | {'recovery', 'moved-target', 'wrong-checksum'}
+EFFECT_RISKS = HASH_RISKS | {'recovery', 'moved-target', 'wrong-checksum', 'start-order'}
 RISKS = '|'.join(sorted(EFFECT_RISKS | {'own-file'}))
 REFUSALS = 'build|not-parsed|tree|message|not-linked|container|capsule'
 EFFECTS = re.compile(r'^effects((?: (?:%s))+)$' % RISKS)
@@ -128,11 +131,13 @@ def wrong_in_outcome(step, lines, copy):
     found += ['no reason to ask about ' + risk for risk in sorted(asked - expected)]
 
     built = BUILT.match(lines[1])
-    has_wrong_code = bool(built) and built.group(1) != '0'
+    has_wrong_code = bool(built) and built.group('not_linked') != '0'
     if has_wrong_code and 'not-linked' not in refused:
         found.append('new code is linked for another place, but ' + lines[-1])
     if built and not has_wrong_code and 'not-linked' in refused:
         found.append('refused for new code that is linked for its place')
+    if built and built.group('reordered') == '0' and 'start-order' in effects:
+        found.append('drivers start in another order, but no volume got one')
     return found
 
 
