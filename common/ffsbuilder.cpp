@@ -1426,6 +1426,12 @@ static UINT32 missingRoomIn(const VolumeLayout & layout)
     return layout.missing > 0 && layout.missingAtEnd > 0 ? layout.missingAtEnd : layout.missing;
 }
 
+// How many fewer bytes would be enough on one of both sides of an item that stays
+static UINT32 fewestMissingIn(const VolumeLayout & layout)
+{
+    return std::min(layout.missing, missingRoomIn(layout));
+}
+
 // Files that are on the other side of one that has to stay now, which is the reason. A new one isn't in the tree,
 // so its volume stands for it
 void FfsBuilder::logPassed(const UModelIndex & index, const std::vector<VolumePart> & parts,
@@ -1505,8 +1511,11 @@ bool FfsBuilder::placeFiles(const UModelIndex & index, const std::vector<VolumeP
         UString text = usprintf("Lacks %Xh bytes in front of its end", layout.missing);
         if (layout.blockedBy.isValid())
             text = usprintf("Lacks %Xh bytes in front of an item that stays", layout.missing);
+        const UINT32 fewest = fewestMissingIn(layout);
+        if (fewest < layout.missing)
+            text += usprintf(", and %Xh with files behind it", fewest);
         lacksRoomForFiles = failure.error == ReplaceErrors::None;
-        setFailure(ReplaceErrors::NoRoom, index, text, layout.missing, layout.blockedBy);
+        setFailure(ReplaceErrors::NoRoom, index, text, fewest, layout.blockedBy);
         return false;
     }
     data.bytes = layout.body;

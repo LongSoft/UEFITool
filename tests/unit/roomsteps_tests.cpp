@@ -339,6 +339,22 @@ TEST_CASE("An empty pad file that has to stay does so when files pass it")
     }
 }
 
+TEST_CASE("The refusal says how many bytes are lacking on the side of a staying file that needs the fewest")
+{
+    const std::string files[] = { fileWith('A', 0x400), fileWith('W', 0x100) };
+    const size_t used = 0x48 + ALIGN8(files[0].size()) + ALIGN8(files[1].size());
+    const Parsed before(ffsVolume({ files[0], files[1] }, used + 0x6F0));
+    const ItemChanges changes = keeping(larger(before, 'A', 0x6E0), before.file('W'));
+    const StepResult built = builtUpTo(before, changes, RoomSteps::Order);
+    CAPTURE(built.steps);
+    REQUIRE(built.result.error == ReplaceErrors::NoRoom);
+    CHECK(built.result.missing <= 0x20);
+    CHECK(refusalText(before, changes, built).find(" lacks 2E0h ") == std::string::npos);
+    const StepResult smaller = builtUpTo(
+        before, keeping(larger(before, 'A', 0x6E0 - built.result.missing), before.file('W')), RoomSteps::Order);
+    CHECK(smaller.result.error == ReplaceErrors::None);
+}
+
 TEST_CASE("A new file with the GUID of an old one can go into a volume whose files pass one that stays")
 {
     // Without free space it goes where the largest pad file is, so in front of the old one
