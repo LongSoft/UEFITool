@@ -20,7 +20,7 @@ STEP = re.compile(r'^# (grow by [0-9A-F]+h|shrink|remove|double) \[([0-9.]+)\] '
 ERROR = re.compile(r'^error (\d+) missing ([0-9A-F]+)h$')
 MESSAGE = re.compile(r'^message \[([0-9.]+|-)\] (warning|error) (.*)$')
 BUILT = re.compile(r'^built moved=\d+ linked=\d+ notLinked=(?P<not_linked>\d+) grown=\d+ '
-                   r'passed=\d+ reordered=(?P<reordered>\d+) widened=\d+$')
+                   r'passed=(?P<passed>\d+) reordered=(?P<reordered>\d+) widened=\d+$')
 IMAGE = re.compile(r'^image [0-9a-f]{64}$')  # The SHA-256 of what was built, to compare two builders
 COPY = re.compile(r'^copy \[([0-9.]+)\]$')  # Where the copy of a doubled item is
 HASH_RISKS = {'broken-hash', 'unverified-hash'}
@@ -46,6 +46,9 @@ DAMAGED = re.compile(r'^\[([0-9.]+)\] error SEC-018\b', re.M)
 # The table of a hash file has two layouts, and nothing in the file tells which. So one that grows by a few bytes
 # can have the size of the other table, which the parser takes for a header that states the table alone
 SHORT_SIZE = re.compile(r'^message \[([0-9.]+)\] warning PHX-001\b')
+# A FIT can have an entry for the start of the free space, for an update that is added later or for a range that is
+# measured. A new file there brings the same question, whatever makes the builder put it there
+FREE_SPACE = re.compile(r'^problem \[[0-9.]+\] Address [0-9A-F]+h led to "Volume free space", and leads to ')
 
 
 def is_in(path, holder):
@@ -160,6 +163,14 @@ def is_read_as_short(lines):
     return any(m.group(1) == step.group(2) for m in map(SHORT_SIZE.match, lines) if m)
 
 
+def is_asked_about(line, lines):
+    """Whether a file that passed others lies where an address led to free space, which the user is asked about"""
+    built, outcome = BUILT.match(lines[1]), outcome_of(lines)
+    if not built or built.group('passed') == '0' or outcome is None:
+        return False
+    return bool(FREE_SPACE.match(line)) and 'moved-target' in outcome[1]
+
+
 def unexplained_in(lines, damaged):
     step = STEP.match(lines[0])
     if not step:
@@ -181,7 +192,7 @@ def unexplained_in(lines, damaged):
     for line in rest:
         message = MESSAGE.match(line)
         known = IMAGE.match(line) or COPY.match(line) or EFFECTS.match(line)
-        if known or line.startswith(('note [', 'outcome ')):
+        if known or line.startswith(('note [', 'outcome ')) or is_asked_about(line, lines):
             continue
         if not message or not is_expected(step, message.group(1), message.group(3), copy, damaged):
             found.append(line)

@@ -32,6 +32,20 @@ class LayoutCheck(unittest.TestCase):
         problem = 'problem [0.1.3] now [0.1.3] has another body, at 1000h'
         self.check([problem], 'remove [0.1.2] file in packed data', BUILT, problem)
 
+    def test_an_address_of_free_space_can_lead_to_a_file_that_passed_others(self):
+        step = 'grow by 1000h [0.1.2] file in the image'
+        passed = BUILT.replace('passed=0', 'passed=1')
+        problem = 'problem [0.4.7] Address FFF58000h led to "Volume free space", and leads to "Padding file" now'
+        lines = [problem, 'effects moved-target']
+        self.check([], step, passed, *lines, outcome='asks moved-target')
+        # Only when a file passed others, only for free space, and only if the user is asked about it
+        self.check([problem], step, BUILT, *lines, outcome='asks moved-target')
+        self.check([problem], step, passed, problem)
+        other = problem.replace('"Volume free space"', '"DxeIpl"')
+        inside = problem.replace('to "Volume', 'into "Volume').replace(' space",', ' space" at 8h,')
+        for line in (other, inside):
+            self.check([line], step, passed, line, 'effects moved-target', outcome='asks moved-target')
+
     def test_a_broken_hash_is_expected(self):
         for text in ('BG-012 at 10h: Hash of the range is invalid', 'HP-004: Signature is invalid',
                      'BG-1: Bytes not covered by any known hash',

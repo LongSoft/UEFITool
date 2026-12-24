@@ -175,7 +175,9 @@ parses every result and compares both trees without the builder's help. Each cha
 - `image 5f1c...`: the SHA-256 of what was built. A change to the builder that shouldn't change any image can be
   proven with it: compare the logs (`--keep-logs`) of the programs from before and after it.
 - `problem [0.1] now [0.1] has 2 items, not 3`: a difference between the trees that the change doesn't explain, the
-  item before and after it. These come from the comparison of the check itself, and each is a finding.
+  item before and after it. These come from the comparison of the check itself, and each is a finding. The one
+  exception is an address that led to free space, where a file that passed others lies now, if the outcome asks
+  about it (`moved-target`): FITs have entries for such places.
 - `message [0.1] warning ...`: what the parser says now and didn't before. It is explained when it is about the new
   bytes themselves, about a hash over the change, or about a second file of the same name.
 - `effects`, `outcome` and `note`: what the builder tells the user. The outcome has to fit the messages and
