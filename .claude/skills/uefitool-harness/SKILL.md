@@ -45,8 +45,10 @@ The formats in `common/formats/` have a document of their own next to the code: 
 - **Builds** are in `~/UEFITool-builds` (`UEFITOOL_BUILDS`). Each one knows which sources it was made from, and the
   steps that judge its output refuse one of other sources. Build again instead of passing `--as-built`.
 - **Long steps:** a whole check takes minutes. Start it through the agent's background mode and wait for its
-  notice. Don't change sources while a build or a check reads them: draft the next step in a copy
-  (`references/commits.md`).
+  notice. Don't change or build sources while a run reads them: give the run copies of the programs with
+  `harness.py copy-programs DIR`, and start it with `UEFITOOL_BUILDS=DIR` and `--as-built`. A program built again
+  halfway mixes two versions in one result. Copy after the last fix, not before it, and join a build and its run
+  with `&&`: after a failed build, the old program passes.
 - **Specifications:** uefi.org and several vendors refuse scripts. Ask the user for the PDF or the passage
   instead of guessing from memory.
 

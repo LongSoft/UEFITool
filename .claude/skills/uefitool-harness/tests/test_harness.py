@@ -766,6 +766,65 @@ class RecordFromCheck(unittest.TestCase):
             ('corpus', 'qt', os.path.join(work, 'corpus-qt'))])
 
 
+    def record(self, **options):
+        a = argparse.Namespace(**dict(dict(from_check=None, from_work=None, backends=None, set='corpus', names=[],
+                                           all=False, as_built=True, work='none'), **options))
+        with self.assertRaises(SystemExit) as stopped:
+            harness.cmd_record(a)
+        return str(stopped.exception)
+
+    def test_a_folder_that_is_no_check_says_so(self):
+        # An image's name behind --from-check is taken for the folder
+        self.assertEqual(self.record(from_check='crafted-a.bin'), 'no check in crafted-a.bin')
+
+    def test_the_folder_of_a_whole_check_names_those_to_choose_from(self):
+        work = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, work)
+        for folder in ('corpus-qt', 'crafted-qt', 'notes'):
+            os.makedirs(os.path.join(work, folder))
+        self.assertEqual(self.record(from_work=work, backends='qt'),
+                         '%s is a whole check: take --from-check %s, or one of corpus-qt, crafted-qt in it'
+                         % (work, work))
+
+
+class Programs(unittest.TestCase):
+    def setUp(self):
+        self.dir = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, self.dir)
+        saved = harness.BUILDS
+        self.addCleanup(lambda: setattr(harness, 'BUILDS', saved))
+        harness.BUILDS = os.path.join(self.dir, 'builds')
+        for name in ('plain/uefitool_snapshot', 'plain/uefitool_unit_tests', 'plain/libuefitool.a',
+                     'root/UEFIBuilder/UEFIBuilder', 'root/UEFIBuilder/Makefile'):
+            path = os.path.join(harness.BUILDS, name)
+            os.makedirs(os.path.dirname(path), exist_ok=True)
+            with open(path, 'w') as f:
+                f.write(name)
+            os.chmod(path, 0o644 if name.endswith(('.a', 'Makefile')) else 0o755)
+        for kind in ('plain', 'root'):
+            harness.buildstate.write(os.path.join(harness.BUILDS, kind), 'sources', 'c0ffee')
+
+    def copy(self, only='plain,root'):
+        with contextlib.redirect_stdout(io.StringIO()):
+            harness.cmd_copy_programs(argparse.Namespace(dir=os.path.join(self.dir, 'copy'), only=only))
+
+    def test_the_copy_is_a_folder_of_builds_that_says_what_it_was_made_from(self):
+        self.copy()
+        found = [os.path.relpath(os.path.join(root, name), os.path.join(self.dir, 'copy'))
+                 for root, _, names in os.walk(os.path.join(self.dir, 'copy')) for name in names]
+        self.assertEqual(sorted(found), [
+            'plain/uefitool-sources.json', 'plain/uefitool_snapshot', 'plain/uefitool_unit_tests',
+            'root/UEFIBuilder/UEFIBuilder', 'root/uefitool-sources.json'])
+        self.assertTrue(os.access(os.path.join(self.dir, 'copy', 'plain', 'uefitool_snapshot'), os.X_OK))
+        self.assertIsNone(harness.buildstate.problem(os.path.join(self.dir, 'copy', 'plain'), 'sources'))
+
+    def test_a_folder_that_is_there_or_a_build_that_is_not_stops_it(self):
+        self.copy('plain')
+        for only in ('root', 'qt'):
+            with self.assertRaises(SystemExit):
+                self.copy(only)
+
+
 class FasterSuites(unittest.TestCase):
     """check runs the tree-only corpus backends only on a tree change, and ctest leaves out what check proved"""
     def setUp(self):

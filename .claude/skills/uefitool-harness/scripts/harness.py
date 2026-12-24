@@ -17,23 +17,28 @@ qmake on PATH, and Homebrew's qt@5. The fuzz build uses CC and CXX, Homebrew's L
                                            --quick takes only the corpus's quick set (see distill), --names
                                            and --filter only some images; --strict fails when any image
                                            changed; fails on a label in new lines that isn't written as words
-  rebuild-check [--sets S,S] [--only KIND] [NAME...] [--filter RX]   build every image anew from its tree and
-                                           compare what the builder changed with what the parser calls invalid;
+  copy-programs DIR [--only plain,qt,root]  copy the programs of these builds into a new folder that serves as
+                                           UEFITOOL_BUILDS, for a long run while the sources change
+  rebuild-check [--every N] [--sets S,S] [--only KIND] [NAME...] [--filter RX]   build every image anew from its
+                                           tree and compare what the builder changed with what the parser calls
+                                           invalid;
                                            fails on a line that only one of them has
-  replace-check [--sets S,S] [--only KIND] [NAME...] [--filter RX]   change a byte in an item of each kind in
-                                           every image and put it back; fails when other bytes change than
+  replace-check [--every N] [--sets S,S] [--only KIND] [NAME...] [--filter RX]   change a byte in an item of each
+                                           kind in every image and put it back; fails when other bytes change than
                                            that and the fields over it, the parser calls such a field wrong,
                                            or a hash breaks that the builder doesn't name
   layout-check [--steps N] [--every N] [--sets S,S] [--only KIND] [NAME...] [--filter RX]   grow, shrink, remove
                                            and double files and sections of every image, each in a build of its
                                            own; fails when anything else changes, code isn't linked for its new
                                            place, an item that has to stay moved, or the refusals and questions
-                                           a user would get don't fit what the build did
-  tasks-check [--tasks N] [--every N] [--sets S,S] [--only KIND] [NAME...] [--filter RX]   do what people change
+                                           a user would get don't fit what the build did. These three take
+                                           --keep-logs, for the logs of images without findings too
+  tasks-check [--tasks N | --task NAME...] [--every N] [--sets S,S] [NAME...] [--filter RX]   do what people change
                                            most in images with the root build's UEFIBuilder, N of the tasks
                                            in each image: a newer microcode update, a larger driver or option
                                            ROM, a driver more or less, a patch; fails when a change isn't in
-                                           the new image, or the tool ends in another way than it should
+                                           the new image, the tool ends in another way than it should, or no
+                                           image has anything for a task named with --task
   boot-test [--only KIND]                  change items of the firmware that comes with QEMU with the root build's
                                            UEFIBuilder, and boot it: an AArch64 and an x86-64 machine have to
                                            reach the shell. Skips a machine that isn't installed
@@ -55,8 +60,12 @@ qmake on PATH, and Homebrew's qt@5. The fuzz build uses CC and CXX, Homebrew's L
                                            the coverage marks that changed instead, old and new, by item kind
   unrecorded [--sets S,S]                  the hashes and signatures whose result an item's info shows without
                                            an integrity record of what they cover
+  record  --from-check [DIR]               record what the last check found changed or new, in every set
   record  --set SET --backends B,B [--from-work DIR | NAMES... | --all]   record baselines (changed and new
                                            images, or all of a new backend's)
+  unit    [--only plain,qt,san] [--suites 'NAME*,NAME*'] [--jobs N] [-- DOCTEST OPTIONS]
+                                           build and run the unit tests, in ranges at the same time; reports
+                                           of sanitizers count as failures
   ctest   [--only plain,qt,san] [--full]   run the CTest suites, leaving out the corpus tests the last check
                                            proved and the sanitizer corpus tests; --full runs them all.
                                            check, ctest and compare leave out what passed before on the same
@@ -79,14 +88,16 @@ qmake on PATH, and Homebrew's qt@5. The fuzz build uses CC and CXX, Homebrew's L
                                            image, for a commit that moves code; find is UEFIFind's mode, which
                                            no baseline holds
   commit  MESSAGE [FILE...] [--move]       one finished change as one commit: format, lint, builds and unit
-                                           tests first, and nothing is committed when one fails
+                                           tests first, and nothing is committed when one fails. With FILEs,
+                                           the other changes are kept aside meanwhile
   land    [--base REF] [--compare REF] [--expect 'REGEX=>REPL']... [--again]
                                            everything a branch has to pass before it lands; moves no branch.
                                            The rules go to the comparison in UEFIFind's mode
   platforms [--only JOB,...] [--fingerprints]
                                            CI's build and test steps of every job, for HEAD, on the machines
                                            of the config UEFITOOL_PLATFORMS names (references/setup.md)
-  mutate  FILE 'OLD=>NEW'... [--test NAME]   break new code in one place at a time; a unit test must notice
+  mutate  FILE 'OLD=>NEW'... | --faults JSON [--test NAME]...   break new code in one place at a time, in a copy
+                                           of the sources; a unit test must notice
   tree    SNAP [--depth N] [--grep RX]     an image's items (SNAP: a snapshot file or a baseline's image name)
   item-at SNAP OFFSET...                   the items whose bytes hold each image offset (hex), outermost first
                                            (tree, item-at, messages and query read the qt baselines, or
@@ -633,8 +644,9 @@ def cmd_check(a):
             for n in names[:a.show]:
                 print('      %s: %s' % (kind, n))
             if len(names) > a.show:
-                where = os.path.join(a.work, set_name + '-' + backend)
-                print('      ... %d more %s, see %s' % (len(names) - a.show, kind, where))
+                print('      ... %d more %s' % (len(names) - a.show, kind))
+        if changed or new:
+            print('      their diffs and snapshots are in ' + os.path.join(a.work, set_name + '-' + backend))
     if a.backends and left_out:
         print('not checked: ' + ', '.join(left_out))
     if quick is None and chosen is None and not a.quick and not a.backends and 'corpus' in a.sets.split(','):
@@ -723,6 +735,38 @@ def cmd_layout_check(a):
     place"""
     explain_logs(a, ['--layout-log', str(a.steps)], layoutcheck.unexplained, layoutcheck.not_built,
                  'have changes that can\'t be made')
+
+
+def programs_of(build):
+    """The programs of a build, relative to its folder: those of the tests, and the console tools"""
+    found = []
+    for folder in ('', 'UEFIExtract', 'UEFIFind', 'UEFIBuilder'):
+        place = os.path.join(build, folder)
+        for name in sorted(os.listdir(place)) if os.path.isdir(place) else []:
+            path = os.path.join(place, name)
+            if name.lower().startswith('uefi') and os.path.isfile(path) and os.access(path, os.X_OK):
+                found.append(os.path.join(folder, name))
+    return found
+
+
+def cmd_copy_programs(a):
+    """Copies the programs of these builds, with what they were made from, into a new folder that serves as
+    UEFITOOL_BUILDS. A long run with them goes on undisturbed while the sources are changed and built"""
+    if os.path.exists(a.dir):
+        sys.exit(a.dir + ' is there already')
+    kinds = a.only.split(',')
+    missing = [kind for kind in kinds if not os.path.isdir(os.path.join(BUILDS, kind))]
+    if missing:
+        sys.exit('not built: ' + ', '.join(missing))
+    for kind in kinds:
+        build = os.path.join(BUILDS, kind)
+        names = programs_of(build)
+        for name in names + [n for n in [buildstate.STAMP] if os.path.exists(os.path.join(build, n))]:
+            os.makedirs(os.path.dirname(os.path.join(a.dir, kind, name)), exist_ok=True)
+            shutil.copy(os.path.join(build, name), os.path.join(a.dir, kind, name))
+        print('%-7s %d programs, %s' % (kind, len(names), buildstate.problem(build, buildstate.source_hash(REPO))
+                                        or 'built from the sources in the checkout'))
+    print('run them with UEFITOOL_BUILDS=%s and --as-built' % os.path.abspath(a.dir))
 
 
 def builder_tools(kind):
@@ -1667,6 +1711,12 @@ def same_tool(wdir, backends):
     return tool is not None and all(fingerprint(tool_path(b)) == tool for b in backends)
 
 
+def check_folders(work):
+    """The folders of a check's work dir, one for each set and backend"""
+    known = {'%s-%s' % (set_name, backend) for set_name, (_, backends) in SETS.items() for backend in backends}
+    return sorted(known.intersection(os.listdir(work))) if os.path.isdir(work) else []
+
+
 def changed_by_check(work):
     """(set, backend, folder) of every folder of a check in which images changed or are new"""
     out = []
@@ -1680,6 +1730,8 @@ def changed_by_check(work):
 
 def cmd_record(a):
     if a.from_check:
+        if not check_folders(a.from_check):
+            sys.exit('no check in ' + a.from_check)
         found = changed_by_check(a.from_check)
         if not found:
             sys.exit('no image changed in the check of ' + a.from_check)
@@ -1691,6 +1743,9 @@ def cmd_record(a):
         sys.exit('give --backends, or --from-check')
     root = SETS[a.set][0]
     names = list(a.names)
+    if a.from_work and check_folders(a.from_work):
+        sys.exit('%s is a whole check: take --from-check %s, or one of %s in it'
+                 % (a.from_work, a.from_work, ', '.join(check_folders(a.from_work))))
     if a.from_work:
         names += work_names(a.from_work)  # changed images and new ones, which have no baseline yet
     if not names and not a.all:
@@ -2720,6 +2775,8 @@ def main():
     s.add_argument('--all', action='store_true', help='every image of the set, for a new backend')
     s.add_argument('--work', default=os.path.join(BUILDS, 'record-work')); s.add_argument('names', nargs='*')
     s.add_argument('--as-built', action='store_true', help='also with a build of other sources')
+    s = sub.add_parser('copy-programs'); s.add_argument('dir', help='a new folder')
+    s.add_argument('--only', default='plain,qt,root')
     s = sub.add_parser('ctest'); s.add_argument('--only', default='plain,qt,san')
     s.add_argument('--no-build', action='store_true', help='run the suites as built, without building first')
     s.add_argument('--full', action='store_true', help='every corpus test too, the sanitizer ones included: '
