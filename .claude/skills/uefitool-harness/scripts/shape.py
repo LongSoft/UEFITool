@@ -406,6 +406,7 @@ def tidy_findings(repo, builds, added):
         if not is_explained(path, line, column, text, array_lengths([texts[path]]), in_headers):
             kept.add((path, number, text))
     unknown = ['shape %s:1: no build compiles it, so its numbers, parameters and levels are not checked: run '
-               'harness.py build --only %s' % (path, BUILD_NAMES) for path in unknown_sources(added, compiled)]
+               'harness.py build --only %s, or set UEFITOOL_BUILDS, as these builds were looked at: %s'
+               % (path, BUILD_NAMES, os.path.dirname(builds[0])) for path in unknown_sources(added, compiled)]
     return (unknown + ['shape %s:%d: %s' % f for f in sorted(kept)],
             ['hint %s:%d: %s' % h for h in hints if h[1] in added.get(h[0], ())])

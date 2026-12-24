@@ -1272,6 +1272,25 @@ class ParserSources(unittest.TestCase):
         self.assertTrue(harness.parser_sources())
 
 
+class Lint(unittest.TestCase):
+    def run_lint(self, text_findings):
+        out = io.StringIO()
+        with mock.patch.object(harness.lint, 'text_findings', return_value=text_findings), \
+                mock.patch.object(harness.lint, 'layout_findings', return_value=['format a.cpp']) as layout, \
+                mock.patch.object(harness.lint, 'added_numbers', return_value={}), contextlib.redirect_stdout(out):
+            with self.assertRaises(SystemExit) as end:
+                harness.cmd_lint(argparse.Namespace(base='HEAD', shape=True))
+        return out.getvalue(), end.exception.code, layout.called
+
+    def test_the_slow_checks_wait_for_the_quick_ones(self):
+        out, code, ran = self.run_lint(['long-line a.py:1: 120 columns'])
+        self.assertEqual((code, ran), (1, False))
+        self.assertIn('lint: 1 findings, and clang-format and clang-tidy weren\'t run yet', out)
+        out, code, ran = self.run_lint([])
+        self.assertEqual((code, ran), (1, True))
+        self.assertIn('format a.cpp\nlint: 1 findings\n', out)
+
+
 class TasksCheck(unittest.TestCase):
     """tasks-check over an empty corpus folder's images, with the check of an image replaced"""
 

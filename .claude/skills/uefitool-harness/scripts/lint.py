@@ -25,6 +25,11 @@
   as "NumBlocks" or "Region id", or such a label given to a call of ItemInfo, tests left out. Labels that come
   from the image show only in a check's brute-force run.
 - shape: changed lines that break the rules for code that is easy to read (shape.py)
+- structure: a structure that two sources define outside of an anonymous namespace. The linker takes the code of
+  one for both, and what that breaks shows far away from them
+- qt-word: a name in common/ that is a macro of Qt, such as slots, so the GUI doesn't build with it
+- empty-lines: a second empty line added behind another one, which clang-format sees only when it formats both
+- page: a page of a skill with a heading right below a text, or that names a page or a section that isn't there
 - format: lines changed since the base revision, or new files, that clang-format would change with the
   repository's .clang-format. Older lines keep their style; format_changed formats only what changed.
 - format-unstable: a changed file that clang-format lays out differently on a second pass, as it does with
@@ -266,7 +271,8 @@ def long_lines(repo, base, paths):
 
 
 # Build files and scripts follow the line limit too; vendored trees have none of them
-OTHER_LINES = ('*.py', 'CMakeLists.txt', '*/CMakeLists.txt', '*.cmake', 'meson.build', '*/meson.build')
+OTHER_LINES = ('*.py', 'CMakeLists.txt', '*/CMakeLists.txt', '*.cmake', 'meson.build', '*/meson.build',
+               '.claude/skills/*.h', '.claude/skills/*.cpp')
 AGENT_TEXTS = ('AGENTS.md', '.claude/skills/*.md')
 
 # One spelling per term: the pattern of the spelling the project doesn't use, and the one it does. The gap
@@ -444,7 +450,104 @@ def outside_test_namespace(text):
     opening = TEST_NAMESPACE.search(text)
     if opening is None or first.start() < opening.start():
         return True
-    return closing_brace(text, opening.end() - 1) != len(text.rstrip()) - 1
+    # The comment that often stands behind the last brace counts as nothing
+    code = CODE_NOISE.sub(lambda m: ' ' * len(m.group(0)), text)
+    return closing_brace(text, opening.end() - 1) != len(code.rstrip()) - 1
+
+
+ANONYMOUS = re.compile(r'^namespace\s*\{', re.M)
+STRUCTURE = re.compile(r'^(?:struct|class)\s+(\w+)\b(?!::)[^;{}()]*\{', re.M)
+
+
+def shared_code(text):
+    """The code of a source with its anonymous namespaces blanked: what the linker sees of it"""
+    code = strip_code(text)
+    for m in reversed(list(ANONYMOUS.finditer(code))):
+        end = closing_brace(code, m.end() - 1)
+        if end > 0:
+            code = code[:m.start()] + re.sub(r'[^\n]', ' ', code[m.start():end + 1]) + code[end + 1:]
+    return code
+
+
+def doubled_structures(texts):
+    """(path, line, name, the other places) of each structure that several of the texts define for the linker. A
+    header can have one for each kind of build"""
+    places = collections.defaultdict(list)
+    for path in sorted(texts):
+        code = shared_code(texts[path])
+        for m in STRUCTURE.finditer(code):
+            places[m.group(1)].append((path, line_of(code, m.start())))
+    return [(path, line, name, ', '.join('%s:%d' % p for p in found if p[0] != path))
+            for name, found in places.items() for path, line in found if any(p[0] != path for p in found)]
+
+
+# "emit changed();" is what the macro is for, and builds without Qt define an empty one
+QT_WORD = re.compile(r'(?<!define )\b(slots|signals|emit|foreach|forever)\b(?!\s+\w+\()')
+
+
+def qt_words(text):
+    """(line, word) of the names that are macros where a source is built with Qt's headers"""
+    code = strip_code(text)
+    return [(line_of(code, m.start()), m.group(1)) for m in QT_WORD.finditer(code)]
+
+
+def double_empty_lines(repo, base, paths):
+    """(path, line) of the empty lines added behind another empty one"""
+    found = []
+    for path, number, text in added_lines(repo, base, paths):
+        if text.strip() or number < 2:
+            continue
+        with open(os.path.join(repo, path), errors='surrogateescape') as f:
+            if not f.read().split('\n')[number - 2].strip():
+                found.append((path, number))
+    return found
+
+
+PAGES = '.claude/skills'
+HEADING = re.compile(r'^#{1,6} +(.*?)\s*$')
+PAGE_NAMED = re.compile(r'`(references/[\w-]+\.md)`(?:,\s+([A-Z][^).,;`|]*))?')
+
+
+def headings(lines):
+    """[(line, title)] of a page, without the comments in its blocks of code"""
+    found, in_code = [], False
+    for n, line in enumerate(lines, 1):
+        if line.lstrip().startswith('```'):
+            in_code = not in_code
+        title = None if in_code else HEADING.match(line)
+        if title:
+            found.append((n, title.group(1)))
+    return found
+
+
+def page_faults(repo):
+    """(path, line, what is wrong) of the skills' pages. Whoever follows a pointer to a section that has moved
+    finds nothing, and takes the rule for gone"""
+    pages = {}
+    for folder, _, names in os.walk(os.path.join(repo, PAGES)):
+        for name in names:
+            if name.endswith('.md'):
+                with open(os.path.join(folder, name), encoding='utf-8') as f:
+                    pages[os.path.relpath(os.path.join(folder, name), repo)] = f.read()
+    found = []
+    for path, text in sorted(pages.items()):
+        lines = text.split('\n')
+        found += [(path, n, 'no empty line above the heading "%s"' % title) for n, title in headings(lines)
+                  if n > 1 and lines[n - 2].strip()]
+        root = path.split('/references/')[0] if '/references/' in path else os.path.dirname(path)
+        for m in PAGE_NAMED.finditer(text):
+            line = line_of(text, m.start())
+            # A page of this skill, or else one of another that the text names
+            named = [root + '/' + m.group(1)] + [p for p in sorted(pages) if p.endswith('/' + m.group(1))]
+            page = next((pages[p] for p in named if p in pages), None)
+            if page is None:
+                found.append((path, line, 'no page ' + m.group(1)))
+                continue
+            titles = [title for _, title in headings(page.split('\n'))]
+            for name in re.split(r'\s+and\s+', ' '.join((m.group(2) or '').split())):
+                if name and not any(title.startswith(name) for title in titles):
+                    found.append((path, line, '%s has no section "%s"' % (m.group(1), name)))
+    return found
 
 
 def clang_format_tools():
@@ -595,6 +698,11 @@ def added_numbers(repo, base):
 def lint(repo, base='HEAD', check_shape=True):
     """Every finding, as 'rule path:line: detail' lines. A commit that only moves code leaves its shape for the
     next one, with check_shape off"""
+    return text_findings(repo, base, check_shape) + layout_findings(repo, base)
+
+
+def text_findings(repo, base, check_shape=True):
+    """What the texts of the sources show by themselves, within seconds"""
     paths = own_sources(repo)
     texts = {p: open(os.path.join(repo, p), errors='surrogateescape').read() for p in paths}
     packed = packed_types(texts[p] for p in paths if p.endswith('.h'))
@@ -629,8 +737,25 @@ def lint(repo, base='HEAD', check_shape=True):
     out += ['label %s:%d: "%s" is not written as words: %s' % f for f in wrong_labels(repo, base)]
     out += ['message-number ' + f for f in message_number_faults(repo)]
     out += ['source-list ' + f for f in sourcelists.faults(repo)]
+    linked = {p: text for p, text in texts.items() if not C_CODE.search(p)}
+    out += ['structure %s:%d: %s is defined in %s too; put it into an anonymous namespace' % f
+            for f in doubled_structures(linked)]
+    out += ['qt-word %s:%d: %s is a macro of Qt' % (p, n, word) for p in linked
+            if p.startswith('common/') and not p.endswith('_tests.cpp') for n, word in qt_words(texts[p])]
+    out += ['empty-lines %s:%d: a second empty line' % f for f in double_empty_lines(repo, base, paths)]
+    out += ['page %s:%d: %s' % f for f in page_faults(repo)]
     if check_shape:
         out += shape.source_findings(texts, added_numbers(repo, base))
+    ui = os.path.join(repo, 'UEFITool', 'uefitool.ui')
+    if os.path.exists(ui):
+        with open(ui, encoding='utf-8') as f:
+            out += ['gui-keys UEFITool/uefitool.ui: ' + finding for finding in gui_keys(f.read())]
+    return out
+
+
+def layout_findings(repo, base):
+    """What clang-format would change, which takes longer"""
+    out = []
     if os.path.exists(os.path.join(repo, '.clang-format')):
         if clang_format_tools():
             out += ['format %s: changed lines clang-format would change (harness.py format)' % p
@@ -640,8 +765,4 @@ def lint(repo, base='HEAD', check_shape=True):
                     for p in unstable_layout(clang_format_tools()[1], repo, changed_sources(repo, base))]
         else:
             out.append('format: clang-format not found; install LLVM or set UEFITOOL_CLANG_FORMAT')
-    ui = os.path.join(repo, 'UEFITool', 'uefitool.ui')
-    if os.path.exists(ui):
-        with open(ui, encoding='utf-8') as f:
-            out += ['gui-keys UEFITool/uefitool.ui: ' + finding for finding in gui_keys(f.read())]
     return out

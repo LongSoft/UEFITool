@@ -2261,7 +2261,12 @@ def cmd_cli(a):
 
 
 def cmd_lint(a):
-    found, hints = lint.lint(REPO, a.base, a.shape), []
+    found, hints = lint.text_findings(REPO, a.base, a.shape), []
+    if found:
+        print('\n'.join(found))
+        print('lint: %d findings, and clang-format and clang-tidy weren\'t run yet' % len(found))
+        sys.exit(1)
+    found = lint.layout_findings(REPO, a.base)
     added = lint.added_numbers(REPO, a.base)
     if a.shape and added:
         builds = [os.path.join(BUILDS, name) for name in shape.BUILD_NAMES.split(',')]

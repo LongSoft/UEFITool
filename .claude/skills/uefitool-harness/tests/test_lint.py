@@ -187,6 +187,32 @@ class Rules(unittest.TestCase):
         self.assertFalse(lint.C_CODE.search('common/ffsparser.cpp'))
 
 
+class Names(unittest.TestCase):
+    def test_a_structure_that_two_sources_define_is_found(self):
+        # The linker takes the code of one for both, which is seen as a crash far away from them
+        texts = {'a.cpp': 'int a;\nstruct Entry {\n    int a;\n};\nstruct Own {\n};\n',
+                 'b.cpp': 'struct Entry;\nclass Entry : public Base {\n};\n'}
+        self.assertEqual(lint.doubled_structures(texts), [('a.cpp', 2, 'Entry', 'b.cpp:2'),
+                                                          ('b.cpp', 2, 'Entry', 'a.cpp:2')])
+
+    def test_the_same_name_in_anonymous_namespaces_or_in_another_structure_is_fine(self):
+        local = 'namespace {\n\nstruct Entry {\n    int a;\n};\n\n} // namespace\n'
+        inner = 'struct Other {\n    struct Entry {\n    };\n};\n// struct Entry {\n'
+        self.assertEqual(lint.doubled_structures({'a.cpp': local, 'b.cpp': local, 'c.cpp': inner,
+                                                  'd.cpp': 'struct Entry {\n};\n'}), [])
+
+    def test_two_versions_in_one_header_and_a_function_of_a_class_are_fine(self):
+        header = '#if QT\nclass Tree : public Base\n{\n};\n#else\nclass Tree\n{\n};\n#endif\n'
+        source = 'class Tree *made()\n{\n}\nstruct Tree make(int a)\n{\n}\nstruct Tree::Inner {\n};\n'
+        self.assertEqual(lint.doubled_structures({'a.h': header, 'a.cpp': source}), [])
+
+    def test_words_that_qt_makes_macros_of_are_found(self):
+        code = '// slots of a table\nint slots;\nlog("signals");\nvoid emitAll();\nfor (int emit : all)\n'
+        self.assertEqual(lint.qt_words(code), [(2, 'slots'), (5, 'emit')])
+        # What the macro is there for, and its stand-in for builds without Qt
+        self.assertEqual(lint.qt_words('#define emit\nemit dataChanged(index);\n'), [])
+
+
 class TestNamespace(unittest.TestCase):
     def test_tests_have_to_stand_in_an_anonymous_namespace_up_to_the_end(self):
         head = '#include "unit_tests.h"\n\n'
@@ -197,6 +223,8 @@ class TestNamespace(unittest.TestCase):
         self.assertTrue(lint.outside_test_namespace(head + 'TEST_CASE("b")\n{\n}\nnamespace {\n}\n'))
         self.assertTrue(lint.outside_test_namespace(
             head + 'namespace {\nint helper();\n}\n\nTEST_CASE("b")\n{\n}\n'))
+        # The usual comment behind the last brace is fine
+        self.assertFalse(lint.outside_test_namespace(inside.rstrip() + ' // namespace\n'))
         # A source without tests, such as a helper of the tests, has nothing to wrap
         self.assertFalse(lint.outside_test_namespace(head + 'int helper()\n{\n    return 0;\n}\n'))
 
@@ -264,8 +292,10 @@ class LongLines(Repo):
         self.write('tools/run.py', 'x = 1\n' + 'y' * 116 + '\n')
         self.write('tests/CMakeLists.txt', 'z' * 117 + '\n')
         self.write('tests/notes.txt', 'w' * 130 + '\n')
+        self.write('.claude/skills/a/scripts/steps.h', 'v' * 118 + '\n')
         found = lint.long_lines(self.repo, 'HEAD', lint.OTHER_LINES)
-        self.assertEqual(sorted(found), [('tests/CMakeLists.txt', 1, 117), ('tools/run.py', 2, 116)])
+        self.assertEqual(sorted(found), [('.claude/skills/a/scripts/steps.h', 1, 118),
+                                         ('tests/CMakeLists.txt', 1, 117), ('tools/run.py', 2, 116)])
 
     def test_the_texts_for_agents_count_but_for_tables_and_the_front_matter(self):
         long = 'x' * 116
@@ -274,6 +304,39 @@ class LongLines(Repo):
         self.write('README.md', long + '\n')
         found = lint.long_lines(self.repo, 'HEAD', lint.AGENT_TEXTS)
         self.assertEqual(sorted(found), [('.claude/skills/a/SKILL.md', 5, 116), ('AGENTS.md', 1, 116)])
+
+
+class EmptyLines(Repo):
+    def test_a_second_empty_line_is_found_where_it_was_added(self):
+        self.write('common/old.cpp', 'int a;\n\n\nint b;\n')
+        self.commit()
+        self.write('common/old.cpp', 'int a;\n\n\nint b;\n\nint c;\n')
+        self.write('common/new.cpp', 'int a;\n\n\nint b;\n')
+        self.assertEqual(lint.double_empty_lines(self.repo, 'HEAD', ['common/old.cpp', 'common/new.cpp']),
+                         [('common/new.cpp', 3)])
+
+
+class Texts(Repo):
+    PAGE = '# Page\n\n## The build log\n\ntext\n\n## Replaced items\n'
+
+    def page_faults(self, text):
+        self.write('.claude/skills/a/references/page.md', self.PAGE)
+        self.write('.claude/skills/a/SKILL.md', text)
+        return lint.page_faults(self.repo)
+
+    def test_a_heading_needs_an_empty_line_above_it(self):
+        self.assertEqual(self.page_faults('# A\ntext\n## B\n\n```\nx\n# a comment\n```\n'),
+                         [('.claude/skills/a/SKILL.md', 3, 'no empty line above the heading "B"')])
+
+    def test_a_page_or_a_section_that_is_not_there_is_found(self):
+        self.assertEqual(self.page_faults('See `references/page.md`, and (`references/page.md`, The build log\n'
+                                          'and Replaced items).\n'), [])
+        self.assertEqual(self.page_faults('| a | `references/page.md`, Replaced items |\n| b | c |\n'), [])
+        self.write('.claude/skills/b/references/other.md', '# Other\n')
+        self.assertEqual(self.page_faults('In the skill b, `references/other.md`.\n'), [])
+        self.assertEqual(self.page_faults('See `references/gone.md`.\n(`references/page.md`, Gone).\n'),
+                         [('.claude/skills/a/SKILL.md', 1, 'no page references/gone.md'),
+                          ('.claude/skills/a/SKILL.md', 2, 'references/page.md has no section "Gone"')])
 
 
 class Spelling(Repo):
