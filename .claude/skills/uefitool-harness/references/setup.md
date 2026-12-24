@@ -126,9 +126,9 @@ the machines for CI's jobs (Platforms).
   - `s390x_system`, which isn't one of CI's: a big-endian Linux with CMake, Ninja and Qt 6.
 - **Trying a fix there:** `platforms --only JOB --tree` sends the working tree, so a test that only one system
   fails is seen to fail and to pass before there is a commit. The folder of a job (`DIR/JOB`) stays as a ready
-  build, with the sources in `UEFITool/` and the tests' build in `build/tests/`: copy one changed file into it,
-  build there, and run the one test with `-tc=NAME*`, which takes minutes. The next run of the job empties the
-  folder.
+  build, with the sources in `UEFITool/` and the tests' build in `build/tests/` (Windows) or `build-tests/`: copy
+  one changed file into it, build there, and run the one test with `-tc=NAME*`, which takes minutes. The next run
+  of the job empties the folder.
 - **Several at once:** `--parallel N` runs so many machines side by side. The whole s390x system takes about two
   hours, as it builds and tests under emulation. Read the last line for the count of jobs, and the exit code.
 - **Windows:**
