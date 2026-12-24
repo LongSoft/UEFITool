@@ -22,7 +22,7 @@ Read this before the first review of a change, and whenever a difference needs a
    - The corpus `qt` run checks the model test of the same parse too, through the Qt snapshot tool's
      `--modeltest`, so each build parses the corpus once. The model test keeps its own baselines and work dir
      (`corpus-modeltest-qt`); `record` still records it as its own backend, with `uefitool_modeltest`, whose
-     output is the same. The build log goes along in the same way (`corpus-buildlog-qt`, see The build log).
+     output is the same. The build log goes along in the same way (`corpus-buildlog-qt`, see `builder.md`).
    - A check takes minutes: start it through the agent's background mode and wait for its notice, never with
      a shell `&` or `nohup`, which give none, nor on `pgrep -f` with the command's text, which matches the
      waiting shell itself.
@@ -32,9 +32,11 @@ Read this before the first review of a change, and whenever a difference needs a
      crafted and fuzzregress whole. Before a commit, check the whole corpus.
    - Run `harness.py unit` before reviewing: a test that pins the old behavior belongs with the differences
      it explains.
-   - Settle labels and texts before a long check. A check started on a tree that changes meanwhile can't be
-     recorded: stop it and start again.
-   - `check --holds` matches any line of an image's qt baseline, so anchor the pattern on the item line.
+   - Settle labels and texts before a long check. The results of a check can be
+     recorded as long as its programs are the ones it ran, so don't build before that, or run copies of them (Long
+     steps in `SKILL.md`).
+   - `check --holds` matches any line of an image's qt and brute-force baselines, so anchor the pattern on the item
+     line.
 4. **Review every change:** `harness.py changes ~/UEFITool-builds/check-work/<set>-<backend>`. Per image:
    - the root type, before and after;
    - item, volume and file counts;
@@ -44,8 +46,8 @@ Read this before the first review of a change, and whenever a difference needs a
    A lost volume or file is a regression unless you can say why the old tree was wrong. For a closer look, read
    the diff in `<work>/diffs/<name>.diff`, or run `~/UEFITool-builds/plain/uefitool_snapshot <image>`.
 
-   Prove that a change does only what you meant:
-   Write every rule in single quotes, so the shell leaves `$`, `\` and `[` alone.
+   Prove that a change does only what you meant, with the rules below. Write each one in single quotes, so the
+   shell leaves `$`, `\` and `[` alone.
    - **Rewritten text:** `--expect 'REGEX=>REPLACEMENT'`, repeated, is applied to both lines of every changed
      pair, and the pairs that still differ are listed. A rule can rewrite old text into new (`'Xh$=>h'`), or
      blank out a field the change may touch, such as an entry name in item lines and in the messages that
@@ -161,120 +163,9 @@ parse the snapshot format again (`scripts/snapread.py` reads it, with items in c
   items too, mapping each hit to the innermost item holding it (`--brute-force` for finds).
 - `harness.py body IMAGE PATH -o OUT [--part header|body|whole] [--brute-force]`: an item's bytes by its tree
   path, also inside compressed data, where the item has no place in the image.
+- The `Length` in the info of a volume is the one of its blocks, not of the volume.
 - `harness.py survey EXPR [--before N] [--after N]`: the items a query selects, grouped by the image bytes
   around their base, to settle what precedes or starts a structure across the corpus.
-
-## The build log
-
-The snapshot tool can also build the image anew from its tree (`--build-log FILE`, or `--rebuild` for the log in
-place of the snapshot), with every size and checksum of volumes, files and sections calculated by the builder's
-own code (`common/builderfields.*`). The log has a line for each thing that isn't as it was:
-
-- `File header checksum: 5Ah, was 3Ch`: the field was wrong by itself.
-- `..., as [0.2.11.4] changed`: it was right, and follows a change of that item.
-- `File data checksum: 3Dh is right now, as [0.2.11.4] changed`: it was wrong, and the change made it right.
-- `kept 3Ch, calculated 5Ah, covered by [0.5.2]`: a hash or signature of that item covers the field. The log
-  names at most 16 such items. An item whose records didn't all fit covers everything.
-- `Copied, its File data checksum can't follow a change, covered by [0.5.2]`: something in the item could be
-  corrected, but the checksum over it has to stay for a hash. The whole item is as it was, and nothing in it has a
-  line of its own.
-- `Unpacked data: changed at 1A0h, packed data kept`: nothing packs data, so nothing of it reaches the image.
-- `Copied, its state isn't valid`: a deleted or unfinished file, taken whole.
-- `Header copied, it states 20000h bytes of a volume of 10000h`: the header of a volume that ends early stays
-  whole, as a right checksum would make the parser believe its length.
-- `Copied, its items have 8h bytes of its Ch`: the items don't fill their parent, a bug of the parser.
-
-The second line says how many bytes of the image changed, and how many of them lie in no field the log names.
-
-`harness.py rebuild-check` compares each log with the snapshot of the same parse. All of this must hold:
-
-- A field wrong by itself is "invalid" in the info of its item, with the same two values, and every "invalid" has
-  its line.
-- A change is the reason only for fields that cover it. A header checksum doesn't cover the data behind the header.
-- A field is kept exactly where the hash and signature records of the snapshot cover it, and the log names the
-  items that hold them. It was wrong before the rebuild too: a field that only a change below makes wrong can't be
-  kept, the item has to be copied.
-- An item copied for a hash has such a field, and something under the field that could be corrected.
-- No byte changed outside of the fields, and the changed image parses as before, without a new message.
-
-A line that only one side has is a bug of the parser or of the builder, so never record a log before this check
-passes. It needs no baselines: `--only san` runs it with the sanitizers, and `--sets fuzzregress` on damaged
-images, which have no recorded logs. One thing it can't tell is a checksum in unpacked data that should have
-followed a change below it and has no line, as unpacked data isn't parsed again.
-
-## Replaced items
-
-`harness.py replace-check` inverts the last body byte of one item of each kind in every image, all in one build,
-parses the result, puts the bytes back, and then replaces one file, section and volume of each kind by its own
-bytes with blank checksums. The log of `uefitool_snapshot --replace-log FILE` has a section for each step. All of
-this must hold:
-
-- One item of each kind is replaced, and only its byte and the fields over it change.
-- No field is wrong in the changed image that wasn't wrong before with the same two values. A wrong one over the
-  change has to become right. The CRC32 of a volume has no such line, as the parser only knows a right one, so a
-  volume that had one must still have it.
-- The check compares the hashes and signatures of both images one by one, by their kind and the bytes they cover,
-  and the builder has to name the same effects: each hash over a change, and each that is wrong, gone or can't be
-  verified any more. This proves the ranges of the integrity records. A hash that breaks with no change in its
-  ranges has a range that is too short, and one that stays valid over a change has a range that is too long.
-  - A stored value lies in the item that holds the hash, so one can break when the replaced item is that one or
-    lies in it. A signature also breaks when the key it is verified with is the replaced item.
-  - A hash of unpacked data can stay valid when the byte changes nothing in what the packed data gives.
-  - A hash that no signature covers is calculated anew. `hashread.py` finds these from the `stored-hash` records of
-    the snapshot, without the builder: just they have to be new, right, and no effect, and the checksums of their
-    files follow. What covers a hash in one boot block keeps the one in the same place of another block. In a
-    replaced item only the hash of a flash descriptor is new.
-  - The checksum of an ACPI or Video BIOS table follows a change in it if it was right. One that was wrong stays,
-    and one the change made right by chance is corrected when the byte is put back.
-  - The bytes of a signature can have room next to it. The parser tells whether a change there breaks it.
-- The changes of items on a recovery path are the ones the builder names.
-- With the bytes back, the image is as it was. Only a field that had been wrong, and the ones over it, differ.
-- An item with its own bytes in its place, and zeros for its checksums, changes nothing but its wrong fields: the
-  builder calculates what the vendor did, with the sizes of header and tail read from the bytes. A volume that
-  states more than its place has also gets another length.
-
-A second build does the same to an item in packed data, one for each compression that can be packed. Its sections
-of the log begin with `packed`:
-
-- The data of each packed section around the change is compared as the image is: only the byte and the fields over
-  it may differ. In the image, the packed bytes may differ too, as the packer is another one than the vendor's.
-- Data that gets too long for its place is listed under `packed too large` and left out of the build. That is no
-  fault: the command prints how many images have some. Many of them at once mean that a packer got worse.
-- Hashes, fields and recovery paths are compared as above.
-
-After a change to the check, try it on builders with a fault: leave out a field, an effect, or a part of a range.
-A check that still passes proves nothing about that part.
-
-A changed byte can turn its item into another one: a directory with a wrong checksum isn't a directory. The parser
-then finds other items there, the log says `other-tree`, and the bytes go back into the nearest item around it that
-is the same in both trees.
-
-`harness.py boot-test` shows that such an image also works. It gives items of the firmware that comes with QEMU
-other bytes, some of them in packed data, boots it, and waits for the shell. UEFIBuilder of the `root` build makes
-these images, from lists as users write them. One of the images gets the same file with nothing corrected. It must
-not boot, or the test would prove nothing.
-
-`harness.py tasks-check --every 5` does with UEFIBuilder what people change most: a newer microcode update, a
-larger driver or option ROM, a driver more or less, and a patch. It finds the items by itself and looks for the
-change in the image that was saved. A refusal is no fault, but read the reasons it counts: a new one, or many more
-of one, is worth a look.
-
-Two of its tasks give a microcode update another size, and then `fitread.py` reads the FIT from the bytes of both
-images, without the parser: each entry has to lead to the update it led to, or to the new one. That includes the
-FITs in copies of the BIOS, which no pointer leads to. After a change of how updates move, do them in every image
-that has a FIT, with `--task larger-microcode` and `--task smaller-microcode`. `harness.py layout-check --steps 0`
-makes only such changes too, to the first, a middle and the last update of each image, and compares the trees.
-
-After every task `vendorhashes.py` reads the hashes of AMI, Dell, Insyde, Lenovo, Phoenix and the flash descriptor
-from the bytes of both images, without the parser. One that was right has to be right again if it could follow the
-change (`hashread.py` tells that by the records), and any other one keeps its bytes and is asked about. Three
-tasks are for these corrections: `unsigned-hash` changes something under a hash that can follow, in every volume it
-stands for, `one-copy` in one of the volumes alone, and `table-checksum` patches an ACPI or Video BIOS table. After
-a change of which hashes follow, do the first two in every image.
-
-To replace an item of any image by hand, use `uefitool_snapshot --replace-body PATH FILE -o NEWIMAGE IMAGE`, or
-`--replace-item` for the item with its header. PATH is the item's number in the snapshot, such as 0.3.1, and the
-effects of the change go to stdout.
 
 ## Judging a difference
 
@@ -313,7 +204,7 @@ effects of the change go to stdout.
   - It reads the list of its images after what writes the list has ended.
   - After a change of the snapshot's format, every image differs from what an older parser prints. Take the new
     fields out of both sides before you compare.
-  A loop with fallbacks reports which one decided, and a surprising tally is checked on one image by hand.
+  - A loop with fallbacks reports which one decided, and a surprising tally is checked on one image by hand.
   - Write progress to a file, never through `tail`, which shows nothing until the end.
   - A process pool needs a `__main__` guard, and `python3 -I` doesn't find modules next to the script
     (`sys.path.insert`).

@@ -1,0 +1,262 @@
+# Changing the builder, and checking what it builds
+
+Read this before you change how images are built (`ffsbuilder.*`, the layouts, the comparison of trees, what is
+refused, asked or noted, the lists of changes), or a check of built images.
+
+## Which check runs when
+
+| After a change of | Before each commit | Once a group of commits is done |
+|---|---|---|
+| anything in the builder | `rebuild-check` and `replace-check`, each with `--sets crafted,fuzzregress` | |
+| a size, a checksum or a hash that is calculated | the same | both over every image |
+| where items go, how code is linked, how trees are compared, what is refused or noted | `layout-check --steps 24 --sets crafted,fuzzregress`, `layout-check --every 40` | `layout-check` over every image |
+| how microcode updates move | the same | `layout-check --steps 0` and `tasks-check --task larger-microcode --task smaller-microcode` over every image |
+| which vendor hashes follow a change | `tasks-check --sets crafted --task unsigned-hash --task one-copy` | the same over every image |
+| lists of changes, what is refused or asked | `tasks-check --every 40` | `tasks-check --every 5` |
+| the text of a note, a question or a refusal | `gui-check` and `cli`, which compare such texts | `layout-check` over every image, which reads notes |
+| how items are replaced, moved or linked | | `boot-test` |
+| which messages the parser gives | `tasks-check --filter` over the images whose snapshots changed | |
+
+The checks of the crafted and the fuzzregress set take a minute or two. `land` runs those of the builder once more,
+but only over these two sets.
+
+**Read a result like this:**
+- The last line is `findings in X of Y images`, or for `tasks-check` the count of each task. The exit code is 1
+  with any finding. Look at Y too: a check of no image finds nothing.
+- `tasks-check` lists the tasks that no image had an item for. One that you named has to be done in an image, or it
+  is an error. No finding in a task that was done nowhere proves nothing.
+- `--show N` images are printed. The logs of all images with findings are in the folder it names, and `--keep-logs`
+  keeps the others too, to count outcomes or to compare two versions of the code.
+- `N images have changes that can't be made` is a note with the reasons, and no finding. Compare its numbers with
+  those of a run before your change: a builder that refuses everything has no findings.
+- Thousands of findings have a handful of causes. Sort the lines by their shape first, with paths and numbers
+  masked.
+- After a fix, run it on every image with that finding (`--filter`), not on one: a fix for the case you thought of
+  helped one of seventeen.
+
+A check over every image takes an hour or more. Give it copies of the programs (Long steps in `SKILL.md`), and note
+the commit of the programs and of the script next to its result.
+
+## Rules for code that changes images
+
+- **Count first.** Before the code, count over the baselines how often each case of a rule happens, with a script
+  on `snapread.py` or with `query`. That holds for what a plan says and for "most images" in a document too. A
+  default or a majority that the builder relies on is counted, and it reports or fails where an image disagrees.
+- **Parse the result.** What was changed is parsed again, and what the parser says about it decides. A right
+  checksum over a wrong length made the next parse worse, and no comparison of bytes showed that. To say what a
+  change breaks, compare what the parser says about both images; don't guess it from where a value lies.
+- **Try it on real images.** Before the commit, `UEFIBuilder IMAGE LIST --plan` on images with the format, and a
+  small script that makes the change in all of them. Unit tests of the builder were green where one real image had
+  a signature over the hash. Every limit that a document names is tried this way as well.
+- **Facts come from records,** not from the bytes of a header: files of older Phoenix firmware have their GUID at
+  another offset (`fileGuidOf`), and `base()` of an item in split data isn't its place in the image.
+- **Every alignment the parser checks** (FILE-007, VOL-012) is one the builder keeps: `endProblemOf` in
+  `volumelayout.cpp`, `lostAlignment` in `ffsbuilder.cpp`.
+- **Paddings change.** The parser joins empty bytes with unknown data next to them, so the size and the place of a
+  padding can change while its data stays. A comparison of trees has a test with unknown data next to each kind of
+  item that can shrink.
+- **Same bytes twice:** compare by place, not by contents, wherever an image can hold two equal copies.
+- **A rule that leaves something as it is** gets a test in which the item also moves. One that compares an old and
+  a new item says what it does when neither can be read.
+- **A rule in `treecomparison.*`** is tested through a build too, not only on its own.
+- **Packed data:** a stream that has to fill a place is filled inside its format, never behind its end, as firmware
+  can read a field from the end of the place. Ask what the firmware's unpacker reads: ours takes more.
+
+**What belongs to a change:**
+- A field that is calculated anew: its label in `rebuildcheck.py` (`LABELS`, `PLACES`, and `OVER_DATA` when it
+  covers data) and its rule in `replacecheck.py`, with their tests.
+- A number in `ReplaceErrors`: its words in `EXPECTED_ERRORS` of `layoutcheck.py`.
+- A message about a hash or a signature: `isAboutOwnHash` in `buildoutcome.cpp`.
+- Another text of a note or a question: search `scripts/` and `tests/` of the skill for the old one, as some checks
+  read notes, and one image in thousands can be the only one that shows it.
+- A new kind of refusal: read the bytes of the refused images for what the refusal says is missing.
+
+## The build log
+
+The snapshot tool can also build the image anew from its tree (`--build-log FILE`, or `--rebuild` for the log in
+place of the snapshot), with every size and checksum of volumes, files and sections calculated by the builder's
+own code (`common/builderfields.*`). The log has a line for each thing that isn't as it was:
+
+- `File header checksum: 5Ah, was 3Ch`: the field was wrong by itself.
+- `..., as [0.2.11.4] changed`: it was right, and follows a change of that item.
+- `File data checksum: 3Dh is right now, as [0.2.11.4] changed`: it was wrong, and the change made it right.
+- `kept 3Ch, calculated 5Ah, covered by [0.5.2]`: a hash or signature of that item covers the field. The log
+  names at most 16 such items. An item whose records didn't all fit covers everything.
+- `Copied, its File data checksum can't follow a change, covered by [0.5.2]`: something in the item could be
+  corrected, but the checksum over it has to stay for a hash. The whole item is as it was, and nothing in it has a
+  line of its own.
+- `Unpacked data: changed at 1A0h, packed data kept`: nothing packs data, so nothing of it reaches the image.
+- `Copied, its state isn't valid`: a deleted or unfinished file, taken whole.
+- `Header copied, it states 20000h bytes of a volume of 10000h`: the header of a volume that ends early stays
+  whole, as a right checksum would make the parser believe its length.
+- `Copied, its items have 8h bytes of its Ch`: the items don't fill their parent, a bug of the parser.
+
+The second line says how many bytes of the image changed, and how many of them lie in no field the log names.
+
+`harness.py rebuild-check` compares each log with the snapshot of the same parse. All of this must hold:
+
+- A field wrong by itself is "invalid" in the info of its item, with the same two values, and every "invalid" has
+  its line.
+- A change is the reason only for fields that cover it. A header checksum doesn't cover the data behind the header.
+- A field is kept exactly where the hash and signature records of the snapshot cover it, and the log names the
+  items that hold them. It was wrong before the rebuild too: a field that only a change below makes wrong can't be
+  kept, the item has to be copied.
+- An item copied for a hash has such a field, and something under the field that could be corrected.
+- No byte changed outside of the fields, and the changed image parses as before, without a new message.
+
+A line that only one side has is a bug of the parser or of the builder, so never record a log before this check
+passes. It needs no baselines: `--only san` runs it with the sanitizers, and `--sets fuzzregress` on damaged
+images, which have no recorded logs. One thing it can't tell is a checksum in unpacked data that should have
+followed a change below it and has no line, as unpacked data isn't parsed again.
+
+## Replaced items
+
+`harness.py replace-check` inverts the last body byte of one item of each kind in every image, all in one build,
+parses the result, puts the bytes back, and then replaces one file, section and volume of each kind by its own
+bytes with blank checksums. The log of `uefitool_snapshot --replace-log FILE` has a section for each step. All of
+this must hold:
+
+- One item of each kind is replaced, and only its byte and the fields over it change.
+- No field is wrong in the changed image that wasn't wrong before with the same two values. A wrong one over the
+  change has to become right. The CRC32 of a volume has no such line, as the parser only knows a right one, so a
+  volume that had one must still have it.
+- The check compares the hashes and signatures of both images one by one, by their kind and the bytes they cover,
+  and the builder has to name the same effects: each hash over a change, and each that is wrong, gone or can't be
+  verified any more. This proves the ranges of the integrity records. A hash that breaks with no change in its
+  ranges has a range that is too short, and one that stays valid over a change has a range that is too long.
+  - A stored value lies in the item that holds the hash, so one can break when the replaced item is that one or
+    lies in it. A signature also breaks when the key it is verified with is the replaced item.
+  - A hash of unpacked data can stay valid when the byte changes nothing in what the packed data gives.
+  - A hash that no signature covers is calculated anew. `hashread.py` finds these from the `stored-hash` records of
+    the snapshot, without the builder: just they have to be new, right, and no effect, and the checksums of their
+    files follow. A hash that something covers stays, and so does the one at the same place of another boot block.
+    In a replaced item only the hash of a flash descriptor is new.
+  - The checksum of an ACPI or Video BIOS table follows a change in it if it was right. One that was wrong stays,
+    and one the change made right by chance is corrected when the byte is put back.
+  - The bytes of a signature can have room next to it. The parser tells whether a change there breaks it.
+- The changes of items on a recovery path are the ones the builder names.
+- With the bytes back, the image is as it was. Only a field that had been wrong, and the ones over it, differ.
+- An item with its own bytes in its place, and zeros for its checksums, changes nothing but its wrong fields: the
+  builder calculates what the vendor did, with the sizes of header and tail read from the bytes. A volume that
+  states more than its place has also gets another length.
+
+A second build does the same to an item in packed data, one for each compression that can be packed. Its sections
+of the log begin with `packed`:
+
+- The data of each packed section around the change is compared as the image is: only the byte and the fields over
+  it may differ. In the image, the packed bytes may differ too, as the packer is another one than the vendor's.
+- Data that gets too long for its place is listed under `packed too large` and left out of the build. That is no
+  fault: the command prints how many images have some. Many of them at once mean that a packer got worse.
+- Hashes, fields and recovery paths are compared as above.
+
+After a change to the check, try it on builders with a fault: leave out a field, an effect, or a part of a range.
+A check that still passes proves nothing about that part.
+
+A changed byte can turn its item into another one: a directory with a wrong checksum isn't a directory. The parser
+then finds other items there, the log says `other-tree`, and the bytes go back into the nearest item around it that
+is the same in both trees.
+
+To replace an item of any image by hand, use `uefitool_snapshot --replace-body PATH FILE -o NEWIMAGE IMAGE`, or
+`--replace-item` for the item with its header. PATH is the item's number in the snapshot, such as 0.3.1, and the
+effects of the change go to stdout.
+
+## Other sizes and places
+
+`harness.py layout-check` makes `--steps N` changes in every image, each in a build of its own: files and sections
+grow by 1h, 8h and 1000h, shrink, go away or are doubled, and the microcode updates of a FIT get another size. It
+parses every result and compares both trees without the builder's help. Each change has a block in the log:
+
+- `# grow by 8h [0.1.0.0] section in the image`: the change. Paths are those of the image as it was.
+- `built moved=1 linked=0 notLinked=0 grown=0`, or `error 6 missing 40h`. A build may fail for lack of room or an
+  item that has to stay, and then gives a reason (`EXPECTED_ERRORS`).
+- `problem [0.1] now [0.1] has 2 items, not 3`: a difference between the trees that the change doesn't explain, the
+  item before and after it. These come from the comparison of the check itself, and each is a finding.
+- `message [0.1] warning ...`: what the parser says now and didn't before. It is explained when it is about the new
+  bytes themselves, about a hash over the change, or about a second file of the same name.
+- `effects`, `outcome` and `note`: what the builder tells the user. The outcome has to fit the messages and
+  effects.
+- `copy [0.0.2]`: where the copy of a doubled item is. A check reads where things are from the log, and never works
+  it out from paths, as a pad file can stand in front of the copy.
+
+**To find the cause of a line** nothing explains:
+1. Read the whole block of the change in the log, not only the line. Look at what the change itself did to the
+   bytes: a body grows by the letter Z at its end, and shrinks to its first and last quarter. An update grows by
+   zeros and shrinks at its end, with right sizes and checksums (`changesOf` and `resizedUpdate` in
+   `tests/snapshot/layoutlog.cpp`).
+2. Make the change alone: `uefitool_snapshot --remove PATH -o NEW.bin IMAGE` (also `--replace-item PATH FILE`,
+   `--insert-behind PATH FILE`), then `uefitool_snapshot NEW.bin` for the new tree. Options come before the image.
+   `uefitool_snapshot --layout-log 24 LOG -o SNAP IMAGE` writes the log of one image.
+3. Run the check again with `--filter` and the names of all images with findings, and with a `--work` of its own,
+   or it empties the folder with the logs of the long run. Later code may have fixed some.
+4. Make an image for it when only one real image reaches the case (`crafted-images.md`).
+
+## What people do, and whether it boots
+
+`harness.py tasks-check --every 5` does with UEFIBuilder what people change most: a newer microcode update, a
+larger driver or option ROM, a driver more or less, and a patch. It finds the items by itself and looks for the
+change in the image that was saved. A refusal is no fault, but read the reasons it counts: a new one, or many more
+of one, is worth a look.
+
+Two of its tasks give a microcode update another size, and then `fitread.py` reads the FIT from the bytes of both
+images, without the parser: each entry has to lead to the update it led to, or to the new one. That includes the
+FITs in copies of the BIOS, which no pointer leads to. After a change of how updates move, do them in every image
+that has a FIT, with `--task larger-microcode` and `--task smaller-microcode`. `harness.py layout-check --steps 0`
+makes only such changes too, to the first, a middle and the last update of each image, and compares the trees.
+
+After every task `vendorhashes.py` reads the hashes of AMI, Dell, Insyde, Lenovo, Phoenix and the flash descriptor
+from the bytes of both images, without the parser. One that was right has to be right again if it could follow the
+change (`hashread.py` tells that by the records), and any other one keeps its bytes and is asked about. Three
+tasks are for these corrections: `unsigned-hash` changes something under a hash that can follow, in every volume it
+stands for, `one-copy` in one of the volumes alone, and `table-checksum` patches an ACPI or Video BIOS table. After
+a change of which hashes follow, do the first two in every image.
+
+`harness.py boot-test` shows that such an image also works. It gives items of the firmware that comes with QEMU
+other bytes, some of them in packed data, boots it, and waits for the shell. UEFIBuilder of the `root` build makes
+these images, from lists as users write them. One of the images gets the same file with nothing corrected. It must
+not boot, or the test would prove nothing. Read its lines, not only the exit code: a machine whose QEMU or firmware
+isn't installed is `skipped`, and that counts as no failure.
+
+## Which bytes a signature covers
+
+The records of the parser say it, and a check that reads them has the blind spots of the parser. So a claim about
+signatures is proven from the bytes: what was signed and right in the old image is right in the new one, or the
+builder asked. The same goes for a backup of the boot block, which nothing points to:
+
+1. Find the boot policies in the bytes: search `__ACBP__`. A second one, as far from the first as the backup is
+   from the main block, is the backup's own.
+2. Read the ranges it signs from its IBB segments (the structures are in
+   `common/formats/intel/intel_boot_policy.h`). The backup's
+   policy names addresses at the top of the flash, as the main one does.
+3. Hash the bytes of the backup in place of those of the main block: the chipset swaps both, so an address at the
+   top is read from the backup, lower by the distance of the two.
+4. When the digest is the one in the policy, the backup is signed. A hash at a place in the signed ranges stays as
+   it is, and so does the one at the same place of the main block (`common/renewedhashes.cpp`). Whether the
+   policy's own signature is right makes no difference: the builder leaves alone what somebody signed.
+
+A FIT without a pointer to it is mostly part of such a second copy, with microcode updates of its own.
+
+## Writing a check
+
+- **Put faults in.** "0 findings" over every image is also what a check says that sees nothing. Break the code it
+  checks, one fault for each thing it should see, and see each one found, on an image that has the case. `mutate`
+  doesn't do this, as it runs only the unit tests.
+- **A builder with a fault** is made in a tree of its own: `git worktree add --detach DIR` (it has what is
+  committed: copy a new check there), change the line, and run that tree's `harness.py build --only plain` and the
+  check with `UEFITOOL_BUILDS` set to another folder.
+- **A crash** of the tool, a log without an end and a line it doesn't know are findings, not images without one.
+- **Every exemption** has a condition of its own, is proven with the format, and is counted and printed. An excuse
+  that always fits, such as "a hash covers it", hides faults. What an independent reader leaves out is printed too.
+- **It knows items by their place,** never by name or contents: names are for people, and two items can share one.
+- **It reads fields** of a log, never its sentences.
+- **It compares everything** and shortens only what it prints.
+- **A second reader** of a format, in Python, is compared with the parser over all images once, and each difference
+  is explained before the check counts. Some are faults of the parser.
+- **Read the check again** when the builder learns something: one written for "packed data keeps its size" was
+  wrong once it could grow.
+- **Look where a thing nearly always is** before you search everywhere: five times faster, with the same result.
+- **Processes, not threads,** for work in Python itself (with a `__main__` guard), and threads for other programs.
+- "Can be changed" is said of a format only after the fields of a changed image were looked at. A checksum that
+  only the info calls wrong brings no message.
+
+**Numbers in a report** come from the final code. Repeat the survey after the last fix, and give each number that
+moved its reason from the bytes. How often users are asked is such a number.

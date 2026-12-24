@@ -18,6 +18,7 @@ rules for the code; this page has the way a change goes, and the references have
 | add a check of a hash or signature, or read a `coverage=` mark | `references/new-formats.md`, What a check records |
 | try to find out what unknown data is | `references/unknown-data.md` |
 | review differences or ask the baselines something | `references/reviewing.md` |
+| change how images are built (`ffsbuilder.*`, layouts, what is refused or asked), or a check of built images | `references/builder.md` |
 | touch the brute-force search | `references/brute-force.md` |
 | change the GUI | `references/gui.md` |
 | make an image for a rare branch or a worst case | `references/crafted-images.md` |
@@ -46,7 +47,9 @@ The formats in `common/formats/` have a document of their own next to the code: 
   steps that judge its output refuse one of other sources. Build again instead of passing `--as-built`.
 - **Long steps:** a whole check takes minutes. Start it through the agent's background mode and wait for its
   notice. Don't change or build sources while a run reads them: give the run copies of the programs with
-  `harness.py copy-programs DIR`, and start it with `UEFITOOL_BUILDS=DIR` and `--as-built`. A program built again
+  `harness.py copy-programs DIR`, and start it with `UEFITOOL_BUILDS=DIR` and `--as-built`. Its results lie in DIR
+  too, so `changes` and `record` get the same `UEFITOOL_BUILDS`. Scripts and `common/leakedkeys.pem` aren't copied:
+  leave those alone until it ends. A program built again
   halfway mixes two versions in one result. Copy after the last fix, not before it, and join a build and its run
   with `&&`: after a failed build, the old program passes.
 - **Specifications:** uefi.org and several vendors refuse scripts. Ask the user for the PDF or the passage
@@ -72,8 +75,8 @@ Any violation is a parser bug, never a baseline to record. Fix the parser.
 2. **Write the test first,** and see it fail for the reason you mean. Then change the code, and run `harness.py
    unit` (seconds; `unit -- -tc='NAME*'` picks tests). Expected values come from a known answer, never from the
    function being tested.
-   - A test that touches strings runs with both string types: `unit --only plain,qt`. Those of the text search are
-     in the Qt builds only.
+   - A new test runs with both string types and the sanitizers: `unit --only plain,qt,san`. Only the last one sees
+     a read behind the end of the test's own data. The tests of the text search are in the Qt builds only.
    - Then break the new code: `harness.py mutate FILE 'OLD=>NEW'...`. Each variant no test notices is a missing
      test, or a condition that isn't needed.
    - Last, `harness.py format` and `harness.py lint`. A test or a line changed after step 4 makes the long check
@@ -85,8 +88,9 @@ Any violation is a parser bug, never a baseline to record. Fix the parser.
      check: its result is compared with that number, image by image.
 4. **Check everything:** `harness.py build && harness.py check`. It lists the changed images and the new ones
    without a baseline. It ends with 0 also when images changed, unless you give `--strict`: read its lines. It
-   names labels and info lines that break the rules as well, so leave out no line but the `changed:` ones. The
-   folders of a check that still runs hold a part of the images: take no number from them.
+   names labels and info lines that break the rules as well, so when you filter its output, drop only the lines
+   that begin with `changed:`. The folders of a check that still runs hold a part of the images: take no number
+   from them.
 5. **Review every change:** `harness.py changes ~/UEFITool-builds/check-work/<set>-<backend>`.
    - An image that lost a volume or file is a regression, unless you can say why the old tree was wrong.
    - Prove the rest with rules: `--expect 'REGEX=>REPLACEMENT'` for rewritten text, `--added` and `--removed`
@@ -95,33 +99,34 @@ Any violation is a parser bug, never a baseline to record. Fix the parser.
      without a counterpart, or a message is new. Read all of them.
    - Compare the number of changes with the number you expected. Fewer is a bug too.
    - "Invalid" on an undamaged vendor image puts the parser under suspicion first, not the image.
-   - After a change of the builder, or of a size or checksum of volumes, files or sections: `harness.py
-     rebuild-check` and `harness.py replace-check` (`references/reviewing.md`, The build log and Replaced items).
-     After a change of how the builder replaces items, also `harness.py boot-test`, and after one of the lists of
-     changes or of what is refused, `harness.py tasks-check --every 5`. After one of how microcode updates move,
-     `tasks-check --task larger-microcode` and `--task smaller-microcode`, and after one of which vendor hashes
-     follow a change, `--task unsigned-hash` and `--task one-copy`.
+   - After a change of the builder, or of a size or checksum of volumes, files or sections, also the checks of
+     built images: the table in `references/builder.md` says which ones, and over which images.
 6. **Record what you meant:** `harness.py record --from-check`, which takes every set and backend the last check
    changed images in.
 7. **Run the suites:** `harness.py ctest`.
 8. **Lint again** when anything changed since step 2: it must report nothing. A source it makes you change goes
    back to step 4.
-9. **Commit,** only when the user asks: `harness.py commit MESSAGE`. It checks format and lint, builds every test
-   build and the GUI, and runs the unit tests first, and commits nothing when one of them fails.
+9. **Commit,** only when the user asks: `harness.py commit MESSAGE`. It checks format and lint, builds the test
+   builds `plain,qt,qt5,san,lebytes` and the GUI, and runs the unit tests first, and commits nothing when one of
+   them fails.
 
 For a commit that only moves code, `harness.py compare REF` compares what the parser at REF and the new one
 print, in UEFIFind's mode too, which no baseline holds. Nothing may differ. Run it before the commit, not after
 it. It ends with 1 when images changed, and takes the corpus alone: run it again with `--set crafted` and `--set
 fuzzregress`.
 
-Before a branch lands, read its whole range of commits once more, as a reviewer who asks what the author assumed
-in the code and in the tests alike: no suite shows that. Then `harness.py land --base REF` runs every step there
-is, so don't put a landing together by hand.
+Before a branch lands, read its whole range of commits once more, as a reviewer who asks what the author assumed in
+the code and in the tests alike: no suite shows that. Then `harness.py land --base REF` runs every step but
+`boot-test`, `platforms` and the checks of built images over the whole corpus, so don't put a landing together by
+hand.
 
 CI builds on systems this computer isn't: Windows with MSVC and MinGW, Linux with older compilers and Qt, FreeBSD
 and big-endian s390x. Before a branch lands, `harness.py platforms` runs every CI job's build and test steps for
 HEAD on the machines of a local config (`references/setup.md`, Platforms), and puts the logs in
-`UEFITOOL_BUILDS/platforms/HASH/`. Each job ends as one of:
+`UEFITOOL_BUILDS/platforms/HASH/` (`HASH-tree/` with `--tree`). Run it in the middle of a long stage too: the
+compilers there refuse and warn of things that no build here does. `--only JOB` runs one, `--parallel N` several
+machines at once, and `--tree` the working tree in place of HEAD, for a fault that only one system shows. Each job
+ends as one of:
 - `ok`: every step passed, with no compiler warning that `ALLOWED` in `platforms.py` doesn't name;
 - `failed`: a step failed, a warning outside the list came up, or the machine didn't answer;
 - `changed`: CI changed the job since its steps were copied, so it didn't run: copy them again;
