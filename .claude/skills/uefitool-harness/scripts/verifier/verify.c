@@ -69,13 +69,18 @@ void write_hex(u64 value)
     }
 }
 
-void report(const char* mechanism, int is_right, const Range* ranges, u32 count)
+// Writes the place of the hash or signature in the image, and what it covers
+void report(const char* mechanism, Verdict verdict, u64 place, const Range* ranges, u32 count)
 {
-    const char* const verdict = is_right ? " right " : " wrong ";
+    static const char* const WORDS[] = { " wrong ", " right ", " unused " };
     verdicts++;
     write_text("[verify ");
     write_text(mechanism);
-    write_text(verdict);
+    write_text(WORDS[verdict]);
+    write_hex(place);
+    write_text("h ");
+    if (count == 0)
+        put('-');
     for (u32 i = 0; i < count; i++) {
         if (i > 0)
             put(',');

@@ -18,6 +18,8 @@ from verifier import Verdict  # noqa: E402
 FOUR_GB = 0x100000000
 SIZE = 0x10000
 FILES = 0x8000  # Where the tests put the files with hashes
+AMI_HASH = FILES + 28  # Behind the headers of the file and its section
+DELL_HASH = FILES + 5 + 8
 AMI = uuid.UUID('CBC91F44-A4BC-4A5B-8696-703451D0B053')
 ALGORITHMS = {4: 'sha1', 0xB: 'sha256', 0xC: 'sha384', 0xD: 'sha512'}
 
@@ -112,15 +114,16 @@ class AmiFile(Program):
         image = self.with_file(sha256(image[:0x1000]) + struct.pack('<2I', address(0), 0x1000)
                                + sha256(image[0x2000:0x2800]) + struct.pack('<2I', address(0x2000), 0x800))
         first, second = ((0, 0x1000),), ((0x2000, 0x800),)
-        self.assertEqual(self.verdicts(image), [Verdict('ami-v2', True, first), Verdict('ami-v2', True, second)])
+        right = [Verdict('ami-v2', True, AMI_HASH, first), Verdict('ami-v2', True, AMI_HASH + 40, second)]
+        self.assertEqual(self.verdicts(image), right)
         self.assertEqual(self.verdicts(changed(image, 0x2345)),
-                         [Verdict('ami-v2', True, first), Verdict('ami-v2', False, second)])
+                         [right[0], right[1]._replace(is_right=False)])
 
     def test_version_2_with_one_range(self):
         """Its blank entry ends like the short form of version 3"""
         image = self.image()
         image = self.with_file(sha256(image[:0x1000]) + struct.pack('<2I', address(0), 0x1000) + b'\xff' * 40)
-        self.assertEqual(self.verdicts(image), [Verdict('ami-v2', True, ((0, 0x1000),))])
+        self.assertEqual(self.verdicts(image), [Verdict('ami-v2', True, AMI_HASH, ((0, 0x1000),))])
 
     def test_version_3(self):
         image = self.image()
@@ -130,21 +133,43 @@ class AmiFile(Program):
         for reserved in (b'\xff' * 16, b'\xff' * 48, b'\0' * 48):
             with self.subTest(reserved=len(reserved)):
                 signed = self.with_file(ami_version_3(digest, ranges, reserved))
-                self.assertEqual(self.verdicts(signed), [Verdict('ami-v3', True, tuple(places))])
-                self.assertEqual(self.verdicts(changed(signed, 0x4fff)), [Verdict('ami-v3', False, tuple(places))])
+                right = Verdict('ami-v3', True, AMI_HASH, tuple(places))
+                self.assertEqual(self.verdicts(signed), [right])
+                self.assertEqual(self.verdicts(changed(signed, 0x4fff)), [right._replace(is_right=False)])
 
     def test_version_3_with_a_nested_volume(self):
         image = self.image()
         data = ami_version_3(sha256(image[:0x20] + image[0x200:0x300]),
                              [(address(0), 0x20), (0, 0), (0, 0), (address(0x200), 0x100)], b'\xff' * 16)
         self.assertEqual(self.verdicts(self.with_file(data)),
-                         [Verdict('ami-v3', True, ((0, 0x20), (0x200, 0x100)))])
+                         [Verdict('ami-v3', True, AMI_HASH, ((0, 0x20), (0x200, 0x100)))])
+
+    def test_blank_ranges_are_not_used(self):
+        image = self.image()
+        blank = (0xFFFFFFFF, 0xFFFFFFFF)
+        data = ami_version_3(sha256(image[:0x20]), [(address(0), 0x20), (0, 0), (0, 0), blank], b'\xff' * 16)
+        self.assertEqual(self.verdicts(self.with_file(data)), [Verdict('ami-v3', True, AMI_HASH, ((0, 0x20),))])
+
+    def test_backup_of_the_boot_block(self):
+        """The firmware only keeps it during an update, so its hash can be wrong as long as that of the boot block,
+        which lies above it, is right"""
+        image = self.image()
+        backup, block, other = (0x1000, 0x800), (0x2000, 0x800), (0x1000, 0x400)
+        right = sha256(image[0x2000:0x2800])
+        for first, second, verdicts in ((backup, block, [None, True]), (block, backup, [True, None]),
+                                        (other, block, [False, True])):
+            with self.subTest(first=first, second=second):
+                data = b''.join((right if place == block else b'\1' * 32)
+                                + struct.pack('<2I', address(place[0]), place[1]) for place in (first, second))
+                signed = self.with_file(data)
+                self.assertEqual([v.is_right for v in self.verdicts(signed)], verdicts)
+                self.assertEqual([v.is_right for v in self.verdicts(changed(signed, 0x2345))], [False, False])
 
     def test_file_in_an_image_with_bytes_behind_its_top(self):
         image = self.image()
         data = ami_version_3(sha256(image[:0x20]), [(address(0), 0x20)], b'\xff' * 16)
         self.assertEqual(self.verdicts(self.with_file(data) + b'\0' * 0x100, SIZE),
-                         [Verdict('ami-v3', True, ((0, 0x20),))])
+                         [Verdict('ami-v3', True, AMI_HASH, ((0, 0x20),))])
 
     def test_ranges_of_one_place(self):
         """Digests are remembered, and those of another size are others"""
@@ -187,24 +212,26 @@ class DellTable(Program):
 
     def test_hashes_of_one_volume(self):
         image = self.with_table(dell_entry(volume(0x800, 2)))
-        self.assertEqual(self.verdicts(image), [Verdict('dell-volume-hash', True, ((0x2000, 0x800),))])
-        self.assertEqual(self.verdicts(changed(image, 0x27ff)), [Verdict('dell-volume-hash', False, ())])
+        self.assertEqual(self.verdicts(image), [Verdict('dell-volume-hash', True, DELL_HASH, ((0x2000, 0x800),))])
+        self.assertEqual(self.verdicts(changed(image, 0x27ff)),
+                         [Verdict('dell-volume-hash', False, DELL_HASH, ())])
 
     def test_each_of_the_four_hashes_counts(self):
         entry = dell_entry(volume(0x800, 2))
         for offset in (0, 20, 52, 100, len(entry) - 1):
             with self.subTest(offset=offset):
                 self.assertEqual(self.verdicts(self.with_table(changed(entry, offset))),
-                                 [Verdict('dell-volume-hash', False, ())])
+                                 [Verdict('dell-volume-hash', False, DELL_HASH, ())])
 
     def test_entry_for_two_volumes(self):
         image = with_bytes(self.with_table(dell_entry(volume(0x800, 2))), 0x3000, volume(0x800, 2))
         self.assertEqual(self.verdicts(image),
-                         [Verdict('dell-volume-hash', True, ((0x2000, 0x800), (0x3000, 0x800)))])
+                         [Verdict('dell-volume-hash', True, DELL_HASH, ((0x2000, 0x800), (0x3000, 0x800)))])
 
     def test_several_entries(self):
         entries = [dell_entry(data) for data in (volume(0x1000, 1), b'another', volume(0x800, 2))]
-        self.assertEqual([v.is_right for v in self.verdicts(self.with_table(*entries))], [True, False, True])
+        self.assertEqual([(v.is_right, v.place) for v in self.verdicts(self.with_table(*entries))],
+                         [(True, DELL_HASH), (False, DELL_HASH + 164), (True, DELL_HASH + 2 * 164)])
 
     def test_signature_without_hashes(self):
         for entry in (b'\xff' * 164, b'\0' * 164, dell_entry(b'x')[:100] + b'\x11' * 8 + dell_entry(b'x')[108:]):
@@ -219,7 +246,7 @@ class DellTable(Program):
     def test_volume_with_a_wrong_checksum(self):
         image = changed(self.with_table(), 0x2030 + 2)
         image = with_bytes(image, FILES + 5 + 8, dell_entry(image[0x2000:0x2800]))
-        self.assertEqual(self.verdicts(image), [Verdict('dell-volume-hash', False, ())])
+        self.assertEqual(self.verdicts(image), [Verdict('dell-volume-hash', False, DELL_HASH, ())])
 
     def test_volumes_larger_than_the_image(self):
         for size in (0x10000000000, 0xFFFFFFFFFFFFFF00):
@@ -228,21 +255,25 @@ class DellTable(Program):
             struct.pack_into('<H', head, 0x32, 0)
             struct.pack_into('<H', head, 0x32, -sum(struct.unpack_from('<36H', head)) & 0xffff)
             image = with_bytes(self.with_table(dell_entry(b'another')), 0x2000, bytes(head))
-            self.assertEqual(self.verdicts(image), [Verdict('dell-volume-hash', False, ())])
+            self.assertEqual(self.verdicts(image), [Verdict('dell-volume-hash', False, DELL_HASH, ())])
 
 
 class Lines(unittest.TestCase):
     def test_all_lines(self):
-        text = ('boot\r\n[verify ami-v3 right 0h+20h,1000h+800h]\r\nother\n[verify dell-volume-hash wrong ]\r\n'
-                '[verify done 2]\r\n')
-        self.assertEqual(verifier.verdicts(text), [Verdict('ami-v3', True, ((0, 0x20), (0x1000, 0x800))),
-                                                   Verdict('dell-volume-hash', False, ())])
+        text = ('boot\r\n[verify ami-v3 right 8Ch 0h+20h,1000h+800h]\r\nother\n'
+                '[verify dell-volume-hash wrong 9000h -]\r\n[verify done 2]\r\n')
+        self.assertEqual(verifier.verdicts(text), [Verdict('ami-v3', True, 0x8C, ((0, 0x20), (0x1000, 0x800))),
+                                                   Verdict('dell-volume-hash', False, 0x9000, ())])
+
+    def test_unused(self):
+        self.assertEqual(verifier.verdicts('[verify ami-v2 unused 8Ch 0h+20h]\n[verify done 1]'),
+                         [Verdict('ami-v2', None, 0x8C, ((0, 0x20),))])
 
     def test_no_hashes(self):
         self.assertEqual(verifier.verdicts('[verify done 0]'), [])
 
     def test_text_without_its_end(self):
-        for text in ('', '[verify ami-v3 right 0h+20h]', '[verify ami-v3 right 0h+20h]\n[verify done 2]'):
+        for text in ('', '[verify ami-v3 right 8Ch 0h+20h]', '[verify ami-v3 right 8Ch 0h+20h]\n[verify done 2]'):
             with self.subTest(text=text):
                 self.assertIsNone(verifier.verdicts(text))
 

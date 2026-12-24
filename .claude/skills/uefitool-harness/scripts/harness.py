@@ -39,6 +39,9 @@ qmake on PATH, and Homebrew's qt@5. The fuzz build uses CC and CXX, Homebrew's L
                                            ROM, a driver more or less, a patch; fails when a change isn't in
                                            the new image, the tool ends in another way than it should, or no
                                            image has anything for a task named with --task
+  verify-check [--every N] [--sets S,S] [NAME...] [--filter RX]   compare the hashes and signatures in the
+                                           baselines with what a program of its own says, which knows them from
+                                           the documents of the formats; fails when the two differ
   boot-test [--only KIND]                  change items of the firmware that comes with QEMU and VMware Fusion
                                            with the root build's UEFIBuilder, and boot it: an AArch64 and an
                                            x86-64 machine in QEMU and an AArch64 one in Fusion have to reach
@@ -168,7 +171,7 @@ sys.dont_write_bytecode = True
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import boottest, buildertool, buildstate, commits, coverage, distill, guicheck, info_audit, lint  # noqa: E402
 import layoutcheck, passes, platforms, rebuildcheck, replacecheck, rewrap, shape, snapread  # noqa: E402
-import steps, taskscheck, unitruns  # noqa: E402
+import steps, taskscheck, unitruns, verifier, verifycheck  # noqa: E402
 
 HOME = os.path.expanduser('~')
 REPO = os.path.abspath(os.path.join(os.path.dirname(__file__), '..', '..', '..', '..'))
@@ -831,6 +834,33 @@ def cmd_tasks_check(a):
     for name in unmet if a.task else []:
         print('%s: no image has what it changes, so nothing was checked' % name)
     if failed or (unmet and a.task):
+        sys.exit(1)
+
+
+def cmd_verify_check(a):
+    """Compares the parser's hashes and signatures with those of the verifier. Damaged images only show whether it
+    comes to its end, with the checks of a compiler for memory errors"""
+    failed = 0
+    for set_name, names in chosen_names(a.sets, a.names, a.filter).items():
+        with tempfile.TemporaryDirectory() as folder:
+            program = verifier.program(folder, sanitized=set_name != 'corpus')
+            if not program:
+                sys.exit('no C compiler in the PATH')
+            images = [i for i in set_images(set_name) if os.path.basename(i) in set(names)][::a.every]
+            baselines = os.path.join(SETS[set_name][0], 'snapshots', 'qt') if 'qt' in SETS[set_name][1] else None
+            jobs = [(program, i, baselines and os.path.join(baselines, os.path.basename(i) + '.snap.gz'))
+                    for i in images]
+            results = list(verifycheck.check_images(jobs, a.jobs))
+        wrong = [r for r in results if r.findings]
+        failed += len(wrong)
+        print('%-11s findings in %d of %d images' % (set_name, len(wrong), len(images)))
+        for line in verifycheck.summary(results):
+            print('  ' + line)
+        for result in wrong[:a.show]:
+            print('  ' + result.name)
+            for line in result.findings:
+                print('    ' + line)
+    if failed:
         sys.exit(1)
 
 
@@ -2783,6 +2813,10 @@ def main():
             s.add_argument('--task', action='append', choices=list(taskscheck.TASKS),
                            help='only this one, in each image it fits; can be given several times')
     s.add_argument('--steps', type=int, default=4, help='how many changes to try in each image, up to 24')
+    s = sub.add_parser('verify-check'); s.add_argument('names', nargs='*')
+    s.add_argument('--sets', default='corpus,crafted,fuzzregress'); s.add_argument('--filter', metavar='REGEX')
+    s.add_argument('--every', type=int, default=1, help='take only each Nth image')
+    s.add_argument('--jobs', type=int, default=8); s.add_argument('--show', type=int, default=20)
     s = sub.add_parser('boot-test')
     s.add_argument('--only', default='plain', choices=('plain', 'qt', 'san', 'lebytes'), help='the build to run')
     s.add_argument('--as-built', action='store_true')

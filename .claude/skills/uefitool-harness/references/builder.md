@@ -13,6 +13,7 @@ refused, asked or noted, the lists of changes), or a check of built images.
 | the steps that make room for files | the same, and `tasks-check --task foreign-driver --every 50` | the same task with `--every 5`, and `boot-test` |
 | how microcode updates move | the same | `layout-check --steps 0` and `tasks-check --task larger-microcode --task smaller-microcode` over every image |
 | which vendor hashes follow a change | `tasks-check --sets crafted --task unsigned-hash --task one-copy` | the same over every image |
+| which hashes and signatures the parser finds, and what they cover | `verify-check --every 10` | `verify-check` |
 | lists of changes, what is refused or asked | `tasks-check --every 40` | `tasks-check --every 5` |
 | the text of a note, a question or a refusal | `gui-check` and `cli`, which compare such texts | `layout-check` over every image, which reads notes |
 | how items are replaced, moved or linked | | `boot-test` |
@@ -239,6 +240,28 @@ for what the step under test lacks, which the log of a build without any free sp
 3 gains too little to be tested`, the packer or the firmware of the machine is another one, and nothing is wrong
 with the builder yet: prepare the image so that the step gains more. Only the x86-64 firmware shows that a packed
 file can pass another one, as nothing passes one in a volume with a SEC core or the PEI core.
+
+## A second opinion on hashes
+
+`verifier/` holds a program in C that finds hashes and signatures in an image and says of each whether it is
+right and what it covers. It is written from the documents of the formats and shares no code with the parser, the
+builder or `vendorhashes.py`. Keep it so: when the two differ, read the document again before you look at the
+parser's code, and when the document doesn't say it, add a sentence there. The program knows only what this list
+has:
+
+| Mechanism | Covers by |
+|---|---|
+| `ami-v2`, `ami-v3` | address |
+| `dell-volume-hash` | whole volumes |
+
+`harness.py verify-check` compares it with the records in the baselines, over every image in a few minutes. A hash
+of a vendor that comes out right proves that we know what it covers. The program doesn't unpack anything, so it
+counts what lies in packed data and doesn't compare it. It tries every offset of an image that can be at 4 GB, and
+a hash is right if it is for one of them.
+
+A new format gets its tests in `test_verifier.py` first, then the code in C, then its name in `MECHANISMS` of
+`verifycheck.py`. Read numbers byte by byte, and check each place with `is_inside` or `range_at` before you read
+there: images state ranges that aren't in them.
 
 ## Which bytes a signature covers
 

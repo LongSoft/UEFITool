@@ -3,6 +3,7 @@
 
 #define GUID_SIZE   16
 #define SHA256_SIZE 32
+#define BLANK       0xffffffff // An address and a size that nobody wrote
 
 // The header of a file in a volume, and that of a section in it. Both state their size in 3 bytes
 #define FILE_HEADER_SIZE    24
@@ -127,19 +128,38 @@ static int enter_raw_section(const Flash* flash, Range* data)
     return 1;
 }
 
-static void verify_ami_v2(const Flash* flash, const u8* data)
+// The firmware keeps the backup of its boot block only during an update. So the hash of the backup, which is as
+// large and lies below, says nothing if it is wrong and that of the boot block is right
+static void verify_ami_v2(const Flash* flash, u64 place)
 {
+    Range ranges[AMI_V2_RANGES];
+    int is_used[AMI_V2_RANGES];
+    int is_right[AMI_V2_RANGES];
     for (u32 i = 0; i < AMI_V2_RANGES; i++) {
-        const u8* entry = data + i * AMI_V2_RANGE_SIZE;
-        Range range;
-        if (range_at(flash, number(entry + SHA256_SIZE, 4), number(entry + SHA256_SIZE + 4, 4), &range))
-            report("ami-v2", has_hash(flash, SHA256, &range, 1, entry), &range, 1);
+        const u8* entry = flash->bytes + place + i * AMI_V2_RANGE_SIZE;
+        const u64 address = number(entry + SHA256_SIZE, 4);
+        is_used[i] = range_at(flash, address, number(entry + SHA256_SIZE + 4, 4), &ranges[i]);
+        is_right[i] = is_used[i] && has_hash(flash, SHA256, &ranges[i], 1, entry);
+    }
+    for (u32 i = 0; i < AMI_V2_RANGES; i++) {
+        const u32 other = 1 - i;
+        Verdict verdict = WRONG;
+        if (!is_used[i])
+            continue;
+        if (is_right[i])
+            verdict = RIGHT;
+        else if (is_right[other]
+                 && ranges[i].size == ranges[other].size
+                 && ranges[i].offset < ranges[other].offset)
+            verdict = UNUSED;
+        report("ami-v2", verdict, place + i * AMI_V2_RANGE_SIZE, &ranges[i], 1);
     }
 }
 
 // All ranges have one hash, so a single one that isn't in the image leaves nothing to say
-static void verify_ami_v3(const Flash* flash, const u8* data)
+static void verify_ami_v3(const Flash* flash, u64 place)
 {
+    const u8* data = flash->bytes + place;
     Range ranges[AMI_V3_RANGES];
     u32 count = 0;
     for (u32 i = 0; i < AMI_V3_RANGES; i++) {
@@ -149,14 +169,14 @@ static void verify_ami_v3(const Flash* flash, const u8* data)
             address = number(data + AMI_V3_ADDRESSES + 4 * i, 4);
             size = number(data + AMI_V3_SIZES + 4 * i, 4);
         }
-        if (size == 0)
+        if (size == 0 || (address == BLANK && size == BLANK))
             continue;
         if (!range_at(flash, address, size, &ranges[count]))
             return;
         count++;
     }
     if (count > 0)
-        report("ami-v3", has_hash(flash, SHA256, ranges, count, data), ranges, count);
+        report("ami-v3", has_hash(flash, SHA256, ranges, count, data) ? RIGHT : WRONG, place, ranges, count);
 }
 
 // The short form of version 3 is as large as version 2
@@ -166,15 +186,15 @@ static void verify_ami(const Flash* flash, Range file)
         return;
     const u8* data = flash->bytes + file.offset;
     if (file.size == AMI_LONG_SIZE)
-        verify_ami_v3(flash, data);
+        verify_ami_v3(flash, file.offset);
     if (file.size != AMI_SHORT_SIZE)
         return;
     const u64 first = number(data + AMI_V3_ADDRESSES, 4);
     const u64 second = number(data + AMI_V3_ADDRESSES + 4, 4);
     if (is_filled(data + AMI_V3_RESERVED, AMI_V3_RESERVED_SIZE, 0xff) && (second == 0 || second > first))
-        verify_ami_v3(flash, data);
+        verify_ami_v3(flash, file.offset);
     else
-        verify_ami_v2(flash, data);
+        verify_ami_v2(flash, file.offset);
 }
 
 static int has_equal_bytes(const u8* entry)
@@ -187,8 +207,9 @@ static int has_equal_bytes(const u8* entry)
 }
 
 // The table doesn't tell the volume, so all that have the four hashes count
-static void verify_dell_entry(const Flash* flash, const u8* entry)
+static void verify_dell_entry(const Flash* flash, u64 place)
 {
+    const u8* entry = flash->bytes + place;
     Range found[MAX_VOLUMES];
     u32 count = 0;
     for (u32 i = 0; i < volume_count; i++) {
@@ -201,7 +222,7 @@ static void verify_dell_entry(const Flash* flash, const u8* entry)
             count++;
         }
     }
-    report("dell-volume-hash", count > 0, found, count);
+    report("dell-volume-hash", count > 0 ? RIGHT : WRONG, place, found, count);
 }
 
 static void verify_dell(const Flash* flash, u64 offset)
@@ -211,7 +232,7 @@ static void verify_dell(const Flash* flash, u64 offset)
         return;
     offset += DELL_SIGNATURE_SIZE;
     while (is_inside(flash, offset, DELL_ENTRY_SIZE) && !has_equal_bytes(flash->bytes + offset)) {
-        verify_dell_entry(flash, flash->bytes + offset);
+        verify_dell_entry(flash, offset);
         offset += DELL_ENTRY_SIZE;
     }
 }

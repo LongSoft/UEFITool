@@ -29,6 +29,12 @@ typedef struct {
 
 #define COUNT_OF(array) (sizeof(array) / sizeof((array)[0]))
 
+typedef enum {
+    WRONG,
+    RIGHT,
+    UNUSED // Wrong, but nothing relies on it, such as the hash of a backup
+} Verdict;
+
 // verify.c: every number is little-endian, and every place is checked before anything is read there
 int is_inside(const Flash* flash, u64 offset, u64 size);
 int range_at(const Flash* flash, u64 address, u64 size, Range* range);
@@ -36,7 +42,7 @@ u64 number(const u8* bytes, u32 size);
 int is_same(const u8* left, const u8* right, u32 size);
 int is_filled(const u8* bytes, u32 size, u8 value);
 int has_hash(const Flash* flash, u16 algorithm, const Range* ranges, u32 count, const u8* hash);
-void report(const char* mechanism, int is_right, const Range* ranges, u32 count);
+void report(const char* mechanism, Verdict verdict, u64 place, const Range* ranges, u32 count);
 void write_text(const char* text);
 void write_hex(u64 value);
 void verify_all(const Flash* flash);

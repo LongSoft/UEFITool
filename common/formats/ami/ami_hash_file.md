@@ -60,7 +60,8 @@ second address is 0 or above the first.
 
 ## What is verified
 
-The hash of each range, once the addresses of the image are known. The ranges of version 3 are hashed together.
+The hash of each range, once the addresses of the image are known. The ranges of version 3 are hashed together. A range
+whose address and size are 0 or FFFFFFFFh isn't used.
 
 ## Messages
 
