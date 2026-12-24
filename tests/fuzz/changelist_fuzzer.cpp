@@ -13,6 +13,8 @@
  fits the image. It aborts when a list that was read doesn't read back as the same, when the list made of its
  changes doesn't mean the same ones, when a built image isn't as large as the opened one, or when the outcome
  names a difference that is a fault of the builder.
+ The image has volumes for each step a build takes when it lacks room, and a list names large files for them as
+ drv0 to drv9.
  With UEFITOOL_FUZZ_IMAGE set, the image the list is for is saved there.
  */
 
@@ -23,12 +25,12 @@
 
 #include "../../common/buildsession.h"
 #include "../../common/changelist.h"
+#include "../../common/compression/packing.h"
 #include "../../common/crypto/sha2.h"
 #include "../../common/ffsparser.h"
 #include "../../common/formats/uefi/uefi_file.h"
 #include "../../common/formats/uefi/uefi_section.h"
 #include "../../common/listresolver.h"
-#include "../../common/third-party/LZMA/LzmaCompress.h"
 #include "../../common/types.h"
 #include "../unit/image_helpers.h"
 #include "../unit/parsed_image.h"
@@ -42,33 +44,64 @@ static const size_t INPUT_MAX_SIZE = 0x1000;
     abort();
 }
 
-static std::string packedSection(const std::string & data)
+// Data packed with an LZMA window of a size
+static std::string packedSection(const std::string & data, const UINT32 window)
 {
-    // Room for data that packing makes longer
-    static const size_t EXTRA_SIZE = 0x100;
-    std::vector<UINT8> stream(data.size() * 2 + EXTRA_SIZE);
-    UINT32 size = (UINT32)stream.size();
-    if (LzmaCompress(reinterpret_cast<const UINT8*>(data.data()), (UINT32)data.size(), stream.data(), &size,
-                     (UINT32)stream.size())
-        != U_SUCCESS)
-        fail("the image of the target", "can't be packed");
-    return lzmaSection(std::string(reinterpret_cast<const char*>(stream.data()), size));
+    // The settings of nearly every vendor, and a stream that ends without a mark
+    static const UINT8 USUAL_CONTEXT = 0x5D;
+    static const size_t STREAM_SIZE = 0x20;
+    std::string stream(STREAM_SIZE, '\0');
+    stream[0] = (char)USUAL_CONTEXT;
+    put(stream, 1, window, sizeof(UINT32));
+    const PackedData packed = packLike(toBytes(data), COMPRESSION_ALGORITHM_LZMA, toBytes(stream));
+    if (packed.bytes.isEmpty())
+        fail("the image of the target can't be packed:", str(packed.problem));
+    return lzmaSection(textOf(packed.bytes));
 }
 
-// A volume with the file A, which the packed volume has too, room, and a volume of modules that are linked for
-// their place
+static std::string packedFile(const char letter, const std::string & volume, const UINT32 window)
+{
+    return ffsFile((UINT8)letter, EFI_FV_FILETYPE_FIRMWARE_VOLUME_IMAGE,
+                   packedSection(ffsSection(EFI_SECTION_FIRMWARE_VOLUME_IMAGE, volume), window));
+}
+
+// A volume with little room. Its packed drivers E to H pack shorter in another order, as E and G have most of
+// their bytes in common, and so have F and H. The files I and J hold the same bytes, too far apart for the window
+static std::string volumeWithLittleRoom()
+{
+    static const size_t COMMON_SIZE = 0x1000;
+    static const size_t OWN_SIZE = 0x80;
+    static const size_t DRIVERS_SIZE = 0x7000;
+    static const size_t FILES_SIZE = 0x4000;
+    static const UINT32 SMALL_WINDOW = 0x1000;
+    static const size_t ROOM = 0x100;
+    std::vector<std::string> drivers;
+    for (char letter = 'E'; letter <= 'H'; letter++) {
+        const UINT32 pair = (UINT32)(letter - 'E') % 2 + 1;
+        drivers.push_back(noisyDriver(letter, noiseOf(COMMON_SIZE, pair) + noiseOf(OWN_SIZE, (UINT32)letter)));
+    }
+    const std::string same = ffsSection(EFI_SECTION_RAW, noiseOf(COMMON_SIZE, 'I'));
+    std::vector<std::string> files;
+    files.push_back(ffsFile('I', EFI_FV_FILETYPE_FREEFORM, same));
+    files.push_back(ffsFile('J', EFI_FV_FILETYPE_FREEFORM, same));
+    std::string both = packedVolume('R', drivers, DRIVERS_SIZE);
+    both.resize(ALIGN8(both.size()), '\xFF');
+    return volumeAround(both + packedFile('S', ffsVolume(files, FILES_SIZE), SMALL_WINDOW), ROOM);
+}
+
+// A volume with the file A, which the packed volume has too, room, a volume of modules that are linked for their
+// place, and one with little room
 static std::string openedBytes()
 {
     static const UINT32 MODULES_ADDRESS = 0x820000;
     static const size_t VOLUME_SIZE = 0x1000;
     static const size_t DATA_SIZE = 0x40;
-    const std::string inner = volumeOf(fileWith('A', DATA_SIZE), fileWith('B', DATA_SIZE));
+    static const UINT32 LARGE_WINDOW = 0x800000;
     std::vector<std::string> files;
     files.push_back(fileWith('A', DATA_SIZE));
-    files.push_back(ffsFile('P', EFI_FV_FILETYPE_FIRMWARE_VOLUME_IMAGE,
-                            packedSection(ffsSection(EFI_SECTION_FIRMWARE_VOLUME_IMAGE, inner))));
+    files.push_back(packedFile('P', volumeOf(fileWith('A', DATA_SIZE), fileWith('B', DATA_SIZE)), LARGE_WINDOW));
     files.push_back(fileWith('D', DATA_SIZE));
-    return ffsVolume(files, VOLUME_SIZE) + roomyVolumeWithModules(MODULES_ADDRESS);
+    return ffsVolume(files, VOLUME_SIZE) + roomyVolumeWithModules(MODULES_ADDRESS) + volumeWithLittleRoom();
 }
 
 // The image all lists are for, parsed once
@@ -91,9 +124,18 @@ struct OpenedImage {
     }
 };
 
-// What a file holds goes by its name, as an input rarely has the bytes of a whole file or section
+// What a file holds goes by its name, as an input rarely has the bytes of a whole file or section. A name like
+// drv7 stands for a driver that doesn't pack, and its digit for the size
 static UByteArray contentsOf(const std::string & name, const std::string & input)
 {
+    static const std::string DRIVER = "drv";
+    static const size_t SIZE_STEP = 0x200;
+    static const size_t MOST_STEPS = 0x10;
+    const size_t driver = name.find(DRIVER);
+    if (driver != std::string::npos && driver + DRIVER.size() < name.size()) {
+        const size_t steps = (UINT8)name[driver + DRIVER.size()] % MOST_STEPS + 1;
+        return toBytes(noisyDriver('N', noiseOf(steps * SIZE_STEP, 'N')));
+    }
     const std::string raw = ffsSection(EFI_SECTION_RAW, input);
     if (name.find("ffs") != std::string::npos)
         return toBytes(ffsFile('Q', EFI_FV_FILETYPE_FREEFORM, raw));
