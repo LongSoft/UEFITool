@@ -426,6 +426,14 @@ def missing_options(cache, options):
     return [o for o in options if held.get(o[2:].partition('=')[0]) != o.partition('=')[2]]
 
 
+def other_checkout(cache, source):
+    """The sources that the build of this CMake cache is made from, if they aren't these. None if they are"""
+    home = re.search(r'^CMAKE_HOME_DIRECTORY:INTERNAL=(.*)$', cache, re.M)
+    if not home or os.path.realpath(home.group(1)) == os.path.realpath(source):
+        return None
+    return home.group(1)
+
+
 def cmd_build(a):
     good = True
     for kind in (ALL_BUILDS if a.only == 'all' else a.only).split(','):
@@ -437,8 +445,9 @@ def cmd_build(a):
             stamp_build(bdir, sources, built)
             good &= built
             continue
+        home = REPO if kind == 'root' else os.path.join(REPO, 'tests')
         if not os.path.exists(os.path.join(bdir, 'CMakeCache.txt')):
-            source = [REPO] if kind == 'root' else [os.path.join(REPO, 'tests'), '-DUEFITOOL_CORPUS=' + CORPUS]
+            source = [home] + (['-DUEFITOOL_CORPUS=' + CORPUS] if kind != 'root' else [])
             build_type = '-DCMAKE_BUILD_TYPE=' + BUILD_TYPES.get(kind, 'RelWithDebInfo')
             r = run(['cmake'] + generator() + ['-S'] + source + ['-B', bdir, build_type]
                     + BUILD_OPTIONS[kind] + located_options(kind))
@@ -447,7 +456,12 @@ def cmd_build(a):
         else:
             # A build made before one of its kind's options was added gets it now
             with open(os.path.join(bdir, 'CMakeCache.txt'), errors='replace') as f:
-                missing = missing_options(f.read(), BUILD_OPTIONS.get(kind, []))
+                cache = f.read()
+            other = other_checkout(cache, home)
+            if other:
+                sys.exit('%s builds the sources in %s: give this checkout a folder of its own with UEFITOOL_BUILDS'
+                         % (bdir, other))
+            missing = missing_options(cache, BUILD_OPTIONS.get(kind, []))
             if missing:
                 r = run(['cmake'] + missing + [bdir])
                 if r.returncode:

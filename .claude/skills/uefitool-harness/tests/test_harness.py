@@ -62,6 +62,19 @@ class Configure(unittest.TestCase):
         self.assertEqual(harness.missing_options(self.CACHE, ['-DUEFITOOL_TESTS_USE_QT=OFF']),
                          ['-DUEFITOOL_TESTS_USE_QT=OFF'])
 
+    def test_a_folder_that_builds_another_checkout_is_found(self):
+        cache = 'CMAKE_HOME_DIRECTORY:INTERNAL=%s\n'
+        with tempfile.TemporaryDirectory() as folder:
+            here, other = os.path.join(folder, 'here'), os.path.join(folder, 'other')
+            os.makedirs(os.path.join(here, 'tests'))
+            os.symlink(here, os.path.join(folder, 'link'))
+            tests = os.path.join(here, 'tests')
+            self.assertEqual(harness.other_checkout(cache % os.path.join(other, 'tests'), tests),
+                             os.path.join(other, 'tests'))
+            self.assertIsNone(harness.other_checkout(cache % tests, tests))
+            self.assertIsNone(harness.other_checkout(cache % os.path.join(folder, 'link', 'tests'), tests))
+            self.assertIsNone(harness.other_checkout(self.CACHE, tests))
+
 
 class Pairs(unittest.TestCase):
     def test_runs_pair_up(self):
