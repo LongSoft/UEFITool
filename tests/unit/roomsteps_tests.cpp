@@ -569,6 +569,44 @@ TEST_CASE("In another order a new file stays next to its neighbour, and files wi
     }
 }
 
+// Drivers in a packed volume that ends with a volume top file, and the room in front of that
+static std::string packedVolumeWithTop(const std::vector<std::string> & drivers)
+{
+    std::vector<std::string> files = drivers;
+    const std::string last = ffsFileWithGuid(textOf(EFI_FFS_VOLUME_TOP_FILE_GUID), EFI_FV_FILETYPE_FREEFORM,
+                                             ffsSection(EFI_SECTION_RAW, std::string(0x24, 'V')));
+    size_t used = 0x48;
+    for (size_t i = 0; i < files.size(); i++)
+        used += ALIGN8(files[i].size());
+    const size_t size = (used + 0x2000 + ALIGN8(last.size()) + 0xFFF) & ~(size_t)0xFFF;
+    files.push_back(padFile(size - used - ALIGN8(last.size())));
+    files.push_back(last);
+    return packedVolume('P', files, size);
+}
+
+TEST_CASE("A new file in front of the last one of a volume stays there in another order")
+{
+    // The new driver has much in common with A, which would put it next to that one
+    const Parsed before(volumeAround(packedVolumeWithTop(pairedDrivers()), 0x200));
+    const UModelIndex inner = before.model.parent(before.file('A'));
+    const UModelIndex top = before.model.index(before.model.rowCount(inner) - 1, 0, inner);
+    const ItemChanges changes =
+        inserting(top, InsertPlaces::Before, noisyDriver('N', noiseOf(0x1000, 1) + noiseOf(0x900, 'N')));
+    const StepResult built = builtUpTo(before, changes, RoomSteps::Order);
+    CAPTURE(built.steps);
+    REQUIRE(built.result.error == ReplaceErrors::None);
+    REQUIRE(linesOf(built, BuildResults::Reordered).size() == 1);
+    const Parsed after(built.image);
+    const std::string order = orderAround(after, 'A');
+    CAPTURE(order);
+    CHECK(order.find('N') > order.find('B'));
+    CHECK(order.find('N') > order.find('D'));
+    const BuildOutcome outcome = judgeBuild(before.image(), after.image(), changes, built.log);
+    CHECK(outcome.canBeSaved());
+    REQUIRE(outcome.questions.size() == 1);
+    CHECK(outcome.questions[0].risk == RiskKinds::StartOrder);
+}
+
 TEST_CASE("Another order of files that an a priori file lists is only noted")
 {
     std::string list;

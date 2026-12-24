@@ -252,7 +252,8 @@ static bool isJoined(const VolumePart & part, const VolumePart & before)
     return part.neighbour == before.index || part.neighbour == before.neighbour;
 }
 
-// Puts the drivers of a volume into another order, as far as nothing but files is in front of them
+// Puts the drivers of a volume into another order, as far as nothing but files is in front of them. New files that
+// go next to the item behind them stay there
 static void orderDrivers(const TreeModel* model, const std::vector<VolumePart> & parts, const VolumeFacts & facts,
                          const UINT8 order, PlacedParts & placed)
 {
@@ -271,6 +272,10 @@ static void orderDrivers(const TreeModel* model, const std::vector<VolumePart> &
         files.push_back(file);
         filesWithGuid[guidOf(part)] += 1;
     }
+    while (!files.empty()
+           && files.size() < placed.numbers.size()
+           && isJoined(parts[placed.numbers[files.size()]], parts[placed.numbers[files.size() - 1]]))
+        files.pop_back();
     for (size_t i = 0; i < files.size(); i++)
         files[i].isMovable = files[i].isMovable && filesWithGuid[guidOf(parts[placed.numbers[i]])] == 1;
 
