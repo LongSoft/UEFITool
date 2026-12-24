@@ -33,6 +33,7 @@
 
 // In front of an LZMA stream stand its settings, the size of the dictionary and the size of the data
 static const UINT32 LZMA_STREAM_HEADER_SIZE = LZMA_PROPS_SIZE + (UINT32)sizeof(UINT64);
+static const UINT32 LZMA_WINDOW_OFFSET = sizeof(UINT8); // Also called its dictionary
 static const int LZMA_LEVEL = 9;
 // Intel's legacy LZMA has one more header in front
 static const int LEGACY_HEADER_SIZE = (int)sizeof(UINT32);
@@ -91,8 +92,8 @@ struct LzmaAttempt {
 // From the one that is the best for most data on. Those after the first three help data that isn't code for
 // x86, by so many bytes and this share of the stream at most. Large data that lacks more isn't worth their time
 static const size_t LZMA_ATTEMPTS_FOR_MOST = 3;
-static const int LZMA_GAIN_OF_SHORT = 0x2000;
-static const int LZMA_GAIN_SHARE = 128;
+static const UINT32 LZMA_GAIN_OF_SHORT = 0x2000;
+static const UINT32 LZMA_GAIN_SHARE = 128;
 static const LzmaAttempt lzmaAttempts[] = {
     { 4, 273, true, { } },          { 3, 273, true, { } },          { 2, 273, true, { } },
     { 2, 273, false, { 3, 0, 0 } }, { 2, 273, false, { 3, 0, 1 } }, { 2, 273, false, { 2, 0, 2 } },
@@ -200,23 +201,45 @@ static UByteArray lzmaCodes(const UByteArray & data, const UINT32 dictionarySize
     return UByteArray(reinterpret_cast<const char*>(codes.data()), (int)codesSize);
 }
 
+UINT32 largestGain(const UINT32 streamSize)
+{
+    return LZMA_GAIN_OF_SHORT + streamSize / LZMA_GAIN_SHARE;
+}
+
+bool canWidenWindow(const UINT8 algorithm, const UByteArray & stream, const UINT32 dataSize)
+{
+    LE_UINT32 window;
+    if ((algorithm != COMPRESSION_ALGORITHM_LZMA && algorithm != COMPRESSION_ALGORITHM_LZMAF86)
+        || !ByteReader(stream).read(LZMA_WINDOW_OFFSET, window))
+        return false;
+    return dataSize > window && window < LARGEST_LZMA_WINDOW;
+}
+
 // The shortest stream of all attempts up to the first one that fits
-static UByteArray packLzma(const UByteArray & data, const UByteArray & oldStream, Attempts & attempts)
+static UByteArray packLzma(const UByteArray & data, const UByteArray & oldStream, const PackingChoice & choice,
+                           PackedData & packed)
 {
     const ByteReader reader(oldStream);
     UINT8 oldContextByte = 0;
     LE_UINT32 dictionarySize;
     LzmaContext oldContext = { };
     if (!reader.read(0, oldContextByte)
-        || !reader.read(sizeof(UINT8), dictionarySize)
+        || !reader.read(LZMA_WINDOW_OFFSET, dictionarySize)
         || !readLzmaContext(oldContextByte, oldContext))
         return UByteArray();
 
+    if (choice.hasLargestWindow)
+        dictionarySize = std::max((UINT32)dictionarySize, (UINT32)LARGEST_LZMA_WINDOW);
+    packed.window = dictionarySize;
     const bool withEndMark = hasEndMark(oldStream);
-    const int largestGain = LZMA_GAIN_OF_SHORT + oldStream.size() / LZMA_GAIN_SHARE;
+    const int gain = (int)largestGain((UINT32)oldStream.size());
     UByteArray shortest;
     for (size_t i = 0; i < sizeof(lzmaAttempts) / sizeof(lzmaAttempts[0]); i++) {
-        if (i >= LZMA_ATTEMPTS_FOR_MOST && shortest.size() - oldStream.size() > largestGain)
+        if (choice.attempt != ALL_ATTEMPTS && choice.attempt != i)
+            continue;
+        if (choice.attempt == ALL_ATTEMPTS
+            && i >= LZMA_ATTEMPTS_FOR_MOST
+            && shortest.size() - oldStream.size() > gain)
             break;
         const LzmaAttempt & attempt = lzmaAttempts[i];
         LzmaContext context = attempt.context;
@@ -230,12 +253,13 @@ static UByteArray packLzma(const UByteArray & data, const UByteArray & oldStream
         const UString settings =
             usprintf("lc%u lp%u pb%u, matches found by %u bytes and taken at %u", context.literalBits,
                      context.literalPositionBits, context.positionBits, attempt.matchBytes, attempt.fastBytes);
-        addAttempt(attempts, settings, codes.size() + (int)LZMA_STREAM_HEADER_SIZE, oldStream.size());
+        addAttempt(packed.attempts, settings, codes.size() + (int)LZMA_STREAM_HEADER_SIZE, oldStream.size());
         if (codes.isEmpty()
             || (!shortest.isEmpty() && codes.size() + (int)LZMA_STREAM_HEADER_SIZE >= shortest.size()))
             continue;
-        shortest = oldStream.left(LZMA_PROPS_SIZE);
-        shortest[0] = (char)packLzmaContext(context);
+        packed.bestAttempt = i;
+        shortest = UByteArray(1, (char)packLzmaContext(context));
+        shortest += UByteArray(reinterpret_cast<const char*>(&dictionarySize), (int)sizeof(dictionarySize));
         const LE_UINT64 dataSize((UINT64)data.size());
         shortest += UByteArray(reinterpret_cast<const char*>(&dataSize), (int)sizeof(dataSize)) + codes;
         if (shortest.size() <= oldStream.size())
@@ -245,16 +269,17 @@ static UByteArray packLzma(const UByteArray & data, const UByteArray & oldStream
 }
 
 // LZMA of code for x86, whose calls and jumps were given absolute addresses before
-static UByteArray packLzmaX86(const UByteArray & data, const UByteArray & oldStream, Attempts & attempts)
+static UByteArray packLzmaX86(const UByteArray & data, const UByteArray & oldStream, const PackingChoice & choice,
+                              PackedData & packed)
 {
     UByteArray filtered = data;
     UINT32 state = Z7_BRANCH_CONV_ST_X86_STATE_INIT_VAL;
     z7_BranchConvSt_X86_Enc(reinterpret_cast<Byte*>(filtered.data()), (SizeT)filtered.size(), 0, &state);
-    return packLzma(filtered, oldStream, attempts);
+    return packLzma(filtered, oldStream, choice, packed);
 }
 
 static UByteArray packIntelLzma(const UByteArray & data, const bool isSplitCode, const UByteArray & oldStream,
-                                Attempts & attempts)
+                                const size_t attempt, PackedData & packed)
 {
     const UByteArray oldLzma = oldStream.mid(LEGACY_HEADER_SIZE);
     UByteArray oldData;
@@ -269,7 +294,9 @@ static UByteArray packIntelLzma(const UByteArray & data, const bool isSplitCode,
     // Without split code it is a copy of the header of the first section, which can be another one now
     if (!isSplitCode && header == oldData.left(LEGACY_HEADER_SIZE))
         header = data.left(LEGACY_HEADER_SIZE);
-    const UByteArray stream = packLzma(packedData, oldLzma, attempts);
+    PackingChoice choice;
+    choice.attempt = attempt;
+    const UByteArray stream = packLzma(packedData, oldLzma, choice, packed);
     return stream.isEmpty() ? stream : header + stream;
 }
 
@@ -480,14 +507,16 @@ bool canPack(const UINT8 algorithm)
 }
 
 static UByteArray pack(const UByteArray & data, const UINT8 algorithm, const UByteArray & oldStream,
-                       const UINT64 statedMemory, PackedData & packed)
+                       const UINT64 statedMemory, const PackingChoice & choice, PackedData & packed)
 {
     Attempts & attempts = packed.attempts;
+    const size_t attempt = choice.attempt;
     switch (algorithm) {
-        case COMPRESSION_ALGORITHM_LZMA:              return packLzma(data, oldStream, attempts);
-        case COMPRESSION_ALGORITHM_LZMA_INTEL_LEGACY: return packIntelLzma(data, false, oldStream, attempts);
-        case COMPRESSION_ALGORITHM_LZMA_SPLIT_CODE:   return packIntelLzma(data, true, oldStream, attempts);
-        case COMPRESSION_ALGORITHM_LZMAF86:           return packLzmaX86(data, oldStream, attempts);
+        case COMPRESSION_ALGORITHM_LZMA: return packLzma(data, oldStream, choice, packed);
+        case COMPRESSION_ALGORITHM_LZMA_INTEL_LEGACY:
+            return packIntelLzma(data, false, oldStream, attempt, packed);
+        case COMPRESSION_ALGORITHM_LZMA_SPLIT_CODE:   return packIntelLzma(data, true, oldStream, attempt, packed);
+        case COMPRESSION_ALGORITHM_LZMAF86:           return packLzmaX86(data, oldStream, choice, packed);
         case COMPRESSION_ALGORITHM_GZIP:              return packGzip(data, oldStream, attempts);
         case COMPRESSION_ALGORITHM_ZLIB:              return packZlib(data, oldStream, attempts);
         case COMPRESSION_ALGORITHM_BROTLI:            return packBrotli(data, oldStream, statedMemory, packed);
@@ -537,7 +566,7 @@ static bool unpacksTo(const UByteArray & stream, const UINT8 algorithm, const UI
 // has. They get the other packer's stream
 static PackedData packTiano(const UByteArray & data, const UINT8 algorithm, const int room)
 {
-    PackedData packed = { UByteArray(), 0, 0, Attempts(), UString() };
+    PackedData packed = { UByteArray(), 0, 0, Attempts(), UString(), 0, 0 };
     UByteArray needsHint;
     UByteArray shortest;
     for (int tight = 0; tight < 2; tight++) {
@@ -573,9 +602,9 @@ static PackedData packTiano(const UByteArray & data, const UINT8 algorithm, cons
 }
 
 PackedData packLike(const UByteArray & data, const UINT8 algorithm, const UByteArray & oldStream,
-                    const UINT64 statedMemory)
+                    const UINT64 statedMemory, const PackingChoice & choice)
 {
-    PackedData packed = { UByteArray(), 0, 0, Attempts(), UString() };
+    PackedData packed = { UByteArray(), 0, 0, Attempts(), UString(), 0, 0 };
     if (!canPack(algorithm)) {
         packed.problem = UString("nothing packs this compression");
         return packed;
@@ -587,7 +616,7 @@ PackedData packLike(const UByteArray & data, const UINT8 algorithm, const UByteA
     if (isTianoOrEfi11(algorithm))
         return packTiano(data, algorithm, oldStream.size());
 
-    UByteArray stream = pack(data, algorithm, oldStream, statedMemory, packed);
+    UByteArray stream = pack(data, algorithm, oldStream, statedMemory, choice, packed);
     if (stream.isEmpty()) {
         packed.problem = UString("the old stream or the data isn't understood");
         return packed;

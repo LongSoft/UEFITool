@@ -15,11 +15,24 @@
 #ifndef PACKING_H
 #define PACKING_H
 
+#include <cstddef>
+#include <cstdint>
 #include <vector>
 
 #include "../basetypes.h"
 #include "../ubytearray.h"
 #include "../ustring.h"
+
+#define LARGEST_LZMA_WINDOW 0x1000000 // 16 MB. No vendor uses a larger one
+
+static const size_t ALL_ATTEMPTS = SIZE_MAX;
+
+// How to pack, where more than one way is possible
+struct PackingChoice {
+    bool hasLargestWindow; // Only for LZMA with and without the filter for x86 code
+    size_t attempt;        // The only settings to pack LZMA with, by PackedData::bestAttempt, or ALL_ATTEMPTS
+    PackingChoice() : hasLargestWindow(false), attempt(ALL_ATTEMPTS) { }
+};
 
 // A stream that was made on the way, for the log of a build
 struct PackingAttempt {
@@ -36,6 +49,8 @@ struct PackedData {
     UINT64 memory; // What the section has to state for the unpacker of Brotli now, 0 when that is enough already
     std::vector<PackingAttempt> attempts; // In the order they were made
     UString problem;                      // Why there are no bytes
+    size_t bestAttempt;                   // The settings that made an LZMA stream
+    UINT32 window;                        // Of an LZMA stream, 0 for others
 };
 
 // Whether there is a packer for a compression, one of COMPRESSION_ALGORITHM_*
@@ -48,6 +63,13 @@ bool canPack(const UINT8 algorithm);
 // Brotli sections state how much memory their unpacker gets, and a stream that gets along with it goes first.
 // Without that size it is as much as the old one needed
 PackedData packLike(const UByteArray & data, const UINT8 algorithm, const UByteArray & oldStream,
-                    const UINT64 statedMemory = 0);
+                    const UINT64 statedMemory = 0, const PackingChoice & choice = PackingChoice());
+
+// Whether an LZMA stream has a window that is smaller than its data, and than the largest one. Unpackers write
+// into memory for all of the data and look for matches there, so a larger window costs them nothing
+bool canWidenWindow(const UINT8 algorithm, const UByteArray & stream, const UINT32 dataSize);
+
+// How many bytes other LZMA settings than those for most data gain at most
+UINT32 largestGain(const UINT32 streamSize);
 
 #endif // PACKING_H

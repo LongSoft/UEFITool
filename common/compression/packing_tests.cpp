@@ -67,11 +67,12 @@ static void release(ISzAllocPtr, void* bytes)
 }
 
 // An LZMA stream with the header of EDK2's tools, as weak or good as the number of fast bytes
-static UByteArray lzmaStream(const UByteArray & data, const bool hasEndMark = false, const int fastBytes = 273)
+static UByteArray lzmaStream(const UByteArray & data, const bool hasEndMark = false, const int fastBytes = 273,
+                             const UINT32 window = 0x800000)
 {
     CLzmaEncProps settings;
     LzmaEncProps_Init(&settings);
-    settings.dictSize = 0x800000;
+    settings.dictSize = window;
     settings.fb = fastBytes;
     settings.level = fastBytes > 32 ? 9 : 1;
     settings.writeEndMark = hasEndMark ? 1 : 0;
@@ -131,6 +132,81 @@ TEST_CASE("The dictionary of an LZMA stream stays as it was")
     const PackedData packed = packLike(textOf(0x2000, 1), COMPRESSION_ALGORITHM_LZMA, old);
     REQUIRE(packed.bytes.size() == old.size());
     CHECK(packed.bytes.left(13) == old.left(13));
+}
+
+TEST_CASE("Data larger than the window of its LZMA stream packs shorter with the largest window")
+{
+    // The second half is a copy of the first one, which is too far away for the window
+    const UByteArray data = noiseOf(0x10000) + noiseOf(0x10000);
+    const UByteArray old = lzmaStream(data, false, 273, 0x4000);
+    REQUIRE(old.size() > 0x20000);
+    const PackedData same = packLike(data, COMPRESSION_ALGORITHM_LZMA, old);
+    CHECK(same.bytes == old);
+    CHECK(same.window == 0x4000);
+
+    PackingChoice widened;
+    widened.hasLargestWindow = true;
+    const UByteArray place = old.left(0x100);
+    const UINT8 algorithms[] = { COMPRESSION_ALGORITHM_LZMA, COMPRESSION_ALGORITHM_LZMAF86 };
+    const UINT8 types[] = { EFI_CUSTOMIZED_COMPRESSION, EFI_CUSTOMIZED_COMPRESSION_LZMAF86 };
+    for (size_t i = 0; i < 2; i++) {
+        CAPTURE(i);
+        const PackedData packed = packLike(data, algorithms[i], place, 0, widened);
+        CHECK(packed.window == LARGEST_LZMA_WINDOW);
+        CHECK(packed.bytes.mid(1, 4) == UByteArray("\0\0\0\x01", 4));
+        CHECK(packed.bytes.size() < 0x11000);
+        CHECK(unpackedOf(packed.bytes, types[i], algorithms[i]) == data);
+    }
+    // The unpackers of other formats aren't known to take any window
+    CHECK(packLike(textOf(0x1000, 1), COMPRESSION_ALGORITHM_TIANO,
+                   tianoCompress(textOf(0x1000, 1), COMPRESSION_ALGORITHM_TIANO), 0, widened)
+              .window
+          == 0);
+}
+
+TEST_CASE("Only an LZMA stream with a smaller window than its data can get a larger one")
+{
+    const UByteArray small = lzmaStream(textOf(0x100, 1), false, 273, 0x4000);
+    const UByteArray largest = lzmaStream(textOf(0x100, 1), false, 273, LARGEST_LZMA_WINDOW);
+    CHECK_FALSE(canWidenWindow(COMPRESSION_ALGORITHM_LZMA, small, 0x4000));
+    CHECK(canWidenWindow(COMPRESSION_ALGORITHM_LZMA, small, 0x4001));
+    CHECK(canWidenWindow(COMPRESSION_ALGORITHM_LZMAF86, small, 0x4001));
+    CHECK_FALSE(canWidenWindow(COMPRESSION_ALGORITHM_LZMA, largest, 0x2000000));
+    CHECK_FALSE(canWidenWindow(COMPRESSION_ALGORITHM_TIANO, small, 0x4001));
+    CHECK_FALSE(canWidenWindow(COMPRESSION_ALGORITHM_LZMA_INTEL_LEGACY, small, 0x4001));
+    CHECK_FALSE(canWidenWindow(COMPRESSION_ALGORITHM_LZMA, small.left(4), 0x4001));
+}
+
+TEST_CASE("The settings that packed data best can be used alone")
+{
+    std::string letters;
+    UINT32 state = 1;
+    while (letters.size() < 0x800) {
+        state = state * 1103515245U + 12345U;
+        letters += (char)('A' + (state >> 16 & 0xF));
+    }
+    const UByteArray data(letters.data(), (int)letters.size());
+    const UByteArray best = lzmaStream(data);
+    const UByteArray place = best.left(best.size() - 8);
+    const PackedData all = packLike(data, COMPRESSION_ALGORITHM_LZMA, place);
+    REQUIRE(all.missing == 0);
+    REQUIRE(all.bestAttempt > 0);
+    PackingChoice one;
+    CHECK(one.attempt == ALL_ATTEMPTS);
+    one.attempt = all.bestAttempt;
+    const PackedData alone = packLike(data, COMPRESSION_ALGORITHM_LZMA, place, 0, one);
+    CHECK(alone.bytes == all.bytes);
+    CHECK(alone.bestAttempt == all.bestAttempt);
+    CHECK(alone.attempts.size() == 1);
+    CHECK(packLike(data, COMPRESSION_ALGORITHM_LZMA, best).bestAttempt == 0);
+    one.attempt = 1000;
+    CHECK(packLike(data, COMPRESSION_ALGORITHM_LZMA, place, 0, one).bytes.isEmpty());
+}
+
+TEST_CASE("Other settings gain a fixed size and a share of the stream at most")
+{
+    CHECK(largestGain(0) == 0x2000);
+    CHECK(largestGain(0x80000) == 0x3000);
 }
 
 TEST_CASE("An LZMA stream gets an end mark when the old one had it")
