@@ -431,6 +431,12 @@ BuildRefusal refusalOf(const TreeModel & model, const ItemChanges & changes, con
             refusal.waysOut = UString("Take the change back");
             break;
         case ReplaceErrors::OtherSize: explainOtherSize(model, result, refusal); break;
+        case ReplaceErrors::OtherUnpackedSize:
+            refusal.tried.text = name + UString(" can't hold data of another size");
+            refusal.inTheWay = lineOf(result.index, failed);
+            refusal.waysOut =
+                usprintf("Use one that unpacks to %Xh bytes", (UINT32)model.uncompressedData(result.index).size());
+            break;
         case ReplaceErrors::Overlapping:
             refusal.tried.text = name + UString(" is changed twice, and one of the changes would be lost");
             refusal.inTheWay.index = changeAround(model, changes, result.index);
@@ -913,8 +919,8 @@ void BuildJudge::judgeMessage(const BuildEffect & effect)
             lineOf(item, UString("The image doesn't have this without the changes")), wayOutOf(effect, item)));
 }
 
-// Whether a line of the log is about an update that moved, or a file or section that grew for its updates. Of
-// everything else only volumes grow
+// Whether a line of the log is about an update that moved, or a file or section that grew for its updates. Else
+// only volumes grow, and compressed BIOS binaries, which have notes of their own
 static bool isAboutMicrocode(const TreeModel & model, const BuildLogEntry & entry)
 {
     const bool isMovedUpdate =
@@ -996,22 +1002,34 @@ std::vector<const BuildLogEntry*> BuildJudge::logged(const UINT8 result) const
     return entries;
 }
 
-// What became of the size of a compressed BIOS binary is told with it
+// What became of the size of a compressed BIOS binary is told with it. A new one is in the list of changes, so
+// only its size is worth a note
 void BuildJudge::addBinaryNotes()
 {
     static const char* const GROWN = "Grown";
     static const char* const LEAVES = "Leaves";
     for (size_t i = 0; i < log.size(); i++) {
         const UModelIndex & index = log[i].index;
-        if (log[i].result != BuildResults::Packed || !isCompressedBios(&before.model, index))
+        const bool isPacked = log[i].result == BuildResults::Packed;
+        const bool isTold = isPacked || log[i].result == BuildResults::Replaced;
+        if (!isTold || !isCompressedBios(&before.model, index))
             continue;
-        UString text("Compressed BIOS packed again");
         const UString grown = logTextOf(log, index, BuildResults::Grown);
         const UString leaves = logTextOf(log, index, BuildResults::Shrunk);
+        if (!isPacked && grown.isEmpty() && leaves.isEmpty())
+            continue;
+        UString text("New compressed BIOS");
+        UString andGrown(" grown");
+        UString andLeaves(" leaves");
+        if (isPacked) {
+            text = UString("Compressed BIOS packed again");
+            andGrown = UString(" and grown");
+            andLeaves = UString(", leaves");
+        }
         if (!grown.isEmpty())
-            text += UString(" and grown") + grown.mid((int)strlen(GROWN));
+            text += andGrown + grown.mid((int)strlen(GROWN));
         else if (!leaves.isEmpty())
-            text += UString(", leaves") + leaves.mid((int)strlen(LEAVES));
+            text += andLeaves + leaves.mid((int)strlen(LEAVES));
         outcome.notes.push_back(lineOf(index, text));
     }
 }

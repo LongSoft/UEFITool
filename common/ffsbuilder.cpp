@@ -18,6 +18,7 @@
 #include "builderfields.h"
 #include "bytereader.h"
 #include "compression/packing.h"
+#include "formats/amd/amd_psp_file.h"
 #include "formats/intel/intel_flash_descriptor.h"
 #include "formats/phoenix/phoenix_volume.h"
 #include "formats/uefi/uefi_file.h"
@@ -1693,52 +1694,64 @@ bool FfsBuilder::placeMicrocode(const UModelIndex & index, const std::vector<Vol
 }
 
 // Whether only compressed BIOS binaries have other sizes, in an item that keeps its own. Directories tell the PSP
-// where to find everything there, so nothing moves
+// where to find everything there, so nothing moves. A file or section grows with a binary at its end
 bool FfsBuilder::canUsePaddingBehind(const UModelIndex & index, const std::vector<VolumePart> & parts) const
 {
     const UINT8 type = model->type(index);
-    if (type == Types::File || type == Types::Section)
-        return false;
+    const bool canGrow = type == Types::File || type == Types::Section;
     for (size_t i = 0; i < parts.size(); i++) {
-        const bool hasOtherSize = (UINT32)parts[i].bytes.size() != model->fullSize(parts[i].index);
-        if (hasOtherSize && !isCompressedBios(model, parts[i].index))
+        if ((UINT32)parts[i].bytes.size() == model->fullSize(parts[i].index))
+            continue;
+        if (!isCompressedBios(model, parts[i].index) || (canGrow && i + 1 == parts.size()))
             return false;
     }
     return true;
 }
 
-// Whether a part is a padding of empty bytes that no change is about
-static bool isEmptyPadding(const TreeModel* model, const VolumePart & part)
+// The padding of empty bytes that a part begins with, if no change is about it. The parser puts files that lie in
+// a padding into one around them
+static UModelIndex emptyPaddingAt(const TreeModel* model, const VolumePart & part)
 {
-    return model->type(part.index) == Types::Padding
-        && isEmptyPlace(part.bytes)
-        && part.bytes == model->full(part.index);
+    UModelIndex padding = part.index;
+    while (model->type(padding) == Types::Padding && model->rowCount(padding) > 0)
+        padding = model->index(0, 0, padding);
+    const UByteArray bytes = model->full(padding);
+    const bool isEmpty =
+        model->type(padding) == Types::Padding && isEmptyPlace(bytes) && part.bytes.left(bytes.size()) == bytes;
+    return isEmpty ? padding : UModelIndex();
 }
 
-// How many empty bytes lie behind a part, up to the first one that something points at, and what ends them
-UINT32 FfsBuilder::roomBehind(const std::vector<VolumePart> & parts, const size_t part, UModelIndex & blockedBy)
+// How many empty bytes lie behind a part in a padding, up to the first one that something points at, and what ends
+// them
+UINT32 FfsBuilder::roomBehind(const std::vector<VolumePart> & parts, const size_t part, UModelIndex & padding,
+                              UModelIndex & blockedBy)
 {
+    padding = UModelIndex();
     blockedBy = UModelIndex();
     if (part + 1 == parts.size())
         return 0;
-    const VolumePart & next = parts[part + 1];
-    blockedBy = next.index;
-    if (!isEmptyPadding(model, next) || places.isKept(next.index) || places.isPinned(next.index))
+    const UModelIndex & next = parts[part + 1].index;
+    blockedBy = next;
+    padding = emptyPaddingAt(model, parts[part + 1]);
+    if (!padding.isValid() || places.isKept(next) || places.isKept(padding) || places.isPinned(padding))
         return 0;
     blockedBy = UModelIndex();
-    if (part + 2 < parts.size())
+    if (padding != next)
+        blockedBy = model->index(padding.row() + 1, 0, model->parent(padding));
+    else if (part + 2 < parts.size())
         blockedBy = parts[part + 2].index;
-    return places.firstReferencedByte(next.index, &blockedBy);
+    return places.firstReferencedByte(padding, &blockedBy);
 }
 
-// The changes that the data of an item was packed again for, as the log has them
-std::vector<UModelIndex> FfsBuilder::causesOfPacking(const UModelIndex & index) const
+// The changes that gave a compressed BIOS binary another size: those that its data was packed again for, as the
+// log has them, or its own
+std::vector<UModelIndex> FfsBuilder::causesOfSize(const UModelIndex & index) const
 {
     for (size_t i = logEntries.size(); i > 0; i--) {
         if (logEntries[i - 1].index == index && logEntries[i - 1].result == BuildResults::Packed)
             return logEntries[i - 1].causes;
     }
-    return std::vector<UModelIndex>();
+    return std::vector<UModelIndex>(1, index);
 }
 
 // Gives a compressed BIOS binary the empty bytes it needs. The padding behind it begins later then
@@ -1746,22 +1759,21 @@ bool FfsBuilder::takeBytesBehind(const std::vector<VolumePart> & parts, const si
 {
     const UModelIndex & binary = parts[part].index;
     const UINT32 needed = (UINT32)parts[part].bytes.size() - model->fullSize(binary);
+    UModelIndex padding;
     UModelIndex blockedBy;
-    const UINT32 room = roomBehind(parts, part, blockedBy);
+    const UINT32 room = roomBehind(parts, part, padding, blockedBy);
     if (needed <= room) {
-        const UModelIndex & padding = parts[part + 1].index;
         addLogEntry(binary, BuildResults::Grown,
                     usprintf("Grown into the empty padding behind it, %Xh of its %Xh bytes", needed,
                              model->fullSize(padding)),
-                    causesOfPacking(binary));
+                    causesOfSize(binary));
         logEntries.back().written = placesOf(model, padding, 0, needed);
         return true;
     }
-    const bool isPointedAt = room > 0 && room < model->fullSize(parts[part + 1].index);
+    const bool isPointedAt = room > 0 && room < model->fullSize(padding);
     if (isPointedAt)
-        addLogEntry(
-            blockedBy, BuildResults::Stays,
-            usprintf("Stays, and leads to the empty bytes at %Xh", model->base(parts[part + 1].index) + room));
+        addLogEntry(blockedBy, BuildResults::Stays,
+                    usprintf("Stays, and leads to the empty bytes at %Xh", model->base(padding) + room));
     const UINT32 missing = needed - room;
     setFailure(ReplaceErrors::NoRoom, binary, usprintf("Lacks %Xh bytes behind it", missing), missing, blockedBy);
     return false;
@@ -1786,11 +1798,11 @@ bool FfsBuilder::usePaddingBehind(const std::vector<VolumePart> & parts, BuiltBy
             continue;
         }
         if (size < oldSize) {
-            const bool isBeforeEmpty = i + 1 < parts.size() && isEmptyPadding(model, parts[i + 1]);
+            const bool isBeforeEmpty = i + 1 < parts.size() && emptyPaddingAt(model, parts[i + 1]).isValid();
             const char empty = isBeforeEmpty ? parts[i + 1].bytes.at(0) : (char)ERASED_BYTE;
             data.bytes += UByteArray((int)(oldSize - size), empty);
             addLogEntry(item, BuildResults::Shrunk,
-                        usprintf("Leaves %Xh more empty bytes behind it", oldSize - size), causesOfPacking(item));
+                        usprintf("Leaves %Xh more empty bytes behind it", oldSize - size), causesOfSize(item));
             logEntries.back().written = placesOf(model, item, size, oldSize - size);
         }
         data.bytes += buildAlignmentBytes(item, (UINT32)data.bytes.size());
@@ -1813,6 +1825,22 @@ bool FfsBuilder::canJoin(const UModelIndex & index, const std::vector<VolumePart
     return isRaw && part + 1 == parts.size();
 }
 
+// Names the parts whose sizes can't be others. Compressed BIOS binaries come last, as they could have one without
+// the changes of the others
+void FfsBuilder::refuseSizes(const std::vector<VolumePart> & parts, const std::vector<size_t> & stuck)
+{
+    for (int isForBinaries = 0; isForBinaries < 2; isForBinaries++) {
+        for (size_t i = 0; i < stuck.size(); i++) {
+            const VolumePart & part = parts[stuck[i]];
+            if (isCompressedBios(model, part.index) != (isForBinaries != 0))
+                continue;
+            setFailure(ReplaceErrors::OtherSize, part.index,
+                       usprintf("Has %Xh bytes now, but the item around it can't move what follows",
+                                (UINT32)part.bytes.size()));
+        }
+    }
+}
+
 // Puts sections, or what else a file or section holds, one after the other, so that the item around them gets
 // another size. Nothing else can
 bool FfsBuilder::joinItems(const UModelIndex & index, const std::vector<VolumePart> & parts, BuiltBytes & data)
@@ -1822,15 +1850,15 @@ bool FfsBuilder::joinItems(const UModelIndex & index, const std::vector<VolumePa
     const bool isPart = type == Types::File || type == Types::Section;
     const bool canGrow = isPart && !model->record(index, splitRecord);
     bool isJoined = canGrow;
+    std::vector<size_t> stuck;
     for (size_t i = 0; i < parts.size(); i++) {
         if (canGrow && canJoin(index, parts, i))
             continue;
         isJoined = false;
         if ((UINT32)parts[i].bytes.size() != model->fullSize(parts[i].index))
-            setFailure(ReplaceErrors::OtherSize, parts[i].index,
-                       usprintf("Has %Xh bytes now, but the item around it can't move what follows",
-                                (UINT32)parts[i].bytes.size()));
+            stuck.push_back(i);
     }
+    refuseSizes(parts, stuck);
     if (!isJoined)
         return false;
     data.bytes.clear();
@@ -2228,6 +2256,20 @@ void FfsBuilder::correctTables(const UModelIndex & index, UByteArray & bytes)
     }
 }
 
+// The entry of a compressed BIOS binary in its directory states how much it unpacks to, and the processor starts
+// at the end of that data. So a new one with more or less in it can't be used. One that doesn't unpack is no such
+// binary for the parser, which the comparison of the trees finds
+void FfsBuilder::checkUnpackedSize(const UModelIndex & index, const UByteArray & bytes)
+{
+    UByteArray data;
+    if (!isCompressedBios(model, index) || decompressBios(bytes, data) != U_SUCCESS)
+        return;
+    const UINT32 oldSize = (UINT32)model->uncompressedData(index).size();
+    if ((UINT32)data.size() != oldSize)
+        setFailure(ReplaceErrors::OtherUnpackedSize, index,
+                   usprintf("Unpacks to %Xh bytes instead of %Xh", (UINT32)data.size(), oldSize));
+}
+
 FfsBuilder::BuiltBytes FfsBuilder::buildReplacement(const UModelIndex & index, const ItemReplacement & replacement)
 {
     BuiltBytes item;
@@ -2246,6 +2288,7 @@ FfsBuilder::BuiltBytes FfsBuilder::buildReplacement(const UModelIndex & index, c
         linkNewCode(index, model->parent(index), model->base(index), type == Types::File, item.bytes);
     addLogEntry(index, BuildResults::Replaced, text);
     logEntries.back().written = placesOf(model, index, offset, (UINT32)replacement.bytes.size());
+    checkUnpackedSize(index, item.bytes);
     if (replacement.isBody)
         correctTables(index, item.bytes);
     BuildLogEntry blocked = { };

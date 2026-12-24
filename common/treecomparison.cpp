@@ -133,17 +133,24 @@ bool TreeComparison::isPaddingBesideMicrocode(const TreeModel & model, const UMo
         && microcodeHolders.count(model.parent(index).internalPointer()) > 0;
 }
 
-// A compressed BIOS binary with a change takes some of the empty bytes behind it, or leaves more of them
+// A compressed BIOS binary that is new or has a change takes some of the empty bytes behind it, or leaves more of
+// them. They can be the first ones of a padding that holds other items as well
 bool TreeComparison::isPaddingBehindBinary(const TreeModel & model, const UModelIndex & index) const
 {
-    if (model.type(index) != Types::Padding || model.rowCount(index) > 0 || index.row() == 0)
+    if (model.type(index) != Types::Padding || model.rowCount(index) > 0)
         return false;
-    UModelIndex binary = model.index(index.row() - 1, 0, model.parent(index));
+    UModelIndex padding = index;
+    while (padding.row() == 0 && model.type(model.parent(padding)) == Types::Padding)
+        padding = model.parent(padding);
+    if (padding.row() == 0)
+        return false;
+    UModelIndex binary = model.index(padding.row() - 1, 0, model.parent(padding));
     if (!model.inImage(binary) || !isCompressedBios(&model, binary))
         return false;
     if (&model == &newModel)
         binary = oldModel.findByBase(newModel.base(binary));
-    return isCompressedBios(&oldModel, binary) && holders.count(binary.internalPointer()) > 0;
+    const void* const item = binary.internalPointer();
+    return isCompressedBios(&oldModel, binary) && (holders.count(item) > 0 || replacements.count(item) > 0);
 }
 
 // Whether what is empty in a padding is room for something next to it

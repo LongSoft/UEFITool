@@ -107,17 +107,23 @@ static std::string binaryEntryFor(const UINT32 place)
     return biosEntryFor(place, BIOS_SIZE, RESET_COPY_COMPRESSED);
 }
 
-// The binary lies in a file of a volume, which has another file behind it
-static std::string imageWithBinaryInFile(const std::string & bios)
+// The binary lies in a file of a volume, which has another file behind it. With a gap, a file that a directory
+// lists too follows it in its section behind so many empty bytes
+static std::string imageWithBinaryInFile(const std::string & bios, const size_t gap = 0)
 {
     const std::string binary = binaryOf(bios);
-    const std::string files[] = { ffsFile('S', EFI_FV_FILETYPE_FREEFORM, sectionWith(binary)),
-                                  fileWith('N', 0x40) };
+    std::string data = binary;
+    if (gap > 0)
+        data += std::string(gap, '\xFF') + std::string(NEIGHBOUR_SIZE, 'n');
+    const std::string files[] = { ffsFile('S', EFI_FV_FILETYPE_FREEFORM, sectionWith(data)), fileWith('N', 0x40) };
     const std::string volume = ffsVolume(std::vector<std::string>(files, files + 2), VOLUME_SIZE);
     std::string image(IMAGE_SIZE, '\xFF');
     image.replace(VOLUME_PLACE, volume.size(), volume);
-    const std::string entry = binaryEntryFor(VOLUME_PLACE + (UINT32)volume.find(binary));
-    placeAmdDirectories(image, std::vector<std::string>(1, entry), 0);
+    const UINT32 place = VOLUME_PLACE + (UINT32)volume.find(binary);
+    std::vector<std::string> entries(1, binaryEntryFor(place));
+    if (gap > 0)
+        entries.push_back(biosEntryFor(place + (UINT32)(binary.size() + gap), NEIGHBOUR_SIZE, 0));
+    placeAmdDirectories(image, entries, 0);
     return image;
 }
 
@@ -557,6 +563,127 @@ TEST_CASE("The outcome of a change in a compressed BIOS binary says what became 
     CHECK(outcome.refusals[0].inTheWay.index == neighbour);
     CHECK(str(outcome.refusals[0].inTheWay.text) == str(nameOf(full.model, neighbour) + UString(" stays")));
     CHECK(str(outcome.refusals[0].waysOut) == "Remove a file from it, or use a smaller one");
+}
+
+static BuildOutcome outcomeOf(const Parsed & before, const UINT8 kind, const UModelIndex & index,
+                              const std::string & bytes)
+{
+    const ImageChange change = { kind, index, toBytes(bytes), UString() };
+    return tryChanges(before.image(), std::vector<ImageChange>(1, change));
+}
+
+TEST_CASE("A whole new compressed BIOS binary has to unpack to as much data as the old one")
+{
+    const std::string small = biosWith(dataOf(0));
+    const std::string large = biosWith(dataOf(DATA_SIZE));
+    const std::string images[] = { imageWithBinary(biosWith(dataOf(DATA_SIZE / 2))),
+                                   imageWithBinaryInFile(biosWith(dataOf(DATA_SIZE / 2))) };
+    const std::string others[] = { small + std::string(0x1000, '\xFF'), large + std::string(0x1000, '\xFF'),
+                                   small.substr(0, BIOS_SIZE - 0x1000) };
+    for (size_t i = 0; i < sizeof(images) / sizeof(images[0]); i++) {
+        const WithBinary before(images[i]);
+        for (size_t k = 0; k < sizeof(others) / sizeof(others[0]); k++) {
+            CAPTURE(i);
+            CAPTURE(k);
+            const BuildOutcome outcome =
+                outcomeOf(before, ChangeKinds::Replace, before.binary, binaryOf(others[k]));
+            CHECK(outcome.image.isEmpty());
+            REQUIRE(outcome.refusals.size() == 1);
+            const BuildRefusal & refusal = outcome.refusals[0];
+            CHECK(refusal.error == ReplaceErrors::OtherUnpackedSize);
+            CHECK(refusal.tried.index == before.binary);
+            CHECK(str(refusal.tried.text) == "BIOS binary can't hold data of another size");
+            CHECK(refusal.inTheWay.index == before.binary);
+            const UString sizes =
+                usprintf("Unpacks to %Xh bytes instead of %Xh", (UINT32)others[k].size(), (UINT32)BIOS_SIZE);
+            CHECK(str(refusal.inTheWay.text) == str(sizes));
+            CHECK(str(refusal.waysOut) == "Use one that unpacks to 4000h bytes");
+        }
+    }
+}
+
+TEST_CASE("A whole new compressed BIOS binary takes the room behind it and gives bytes back too")
+{
+    const WithBinary before(imageWithBinary(biosWith(dataOf(DATA_SIZE / 2))));
+    const struct {
+        std::string binary;
+        UINT8 result;
+        std::string note;
+    } cases[] = {
+        { binaryOf(biosWith(dataOf(DATA_SIZE))), BuildResults::Grown,
+          "New compressed BIOS grown into the empty padding behind it, " },
+        { binaryOf(biosWith(dataOf(0))), BuildResults::Shrunk, "New compressed BIOS leaves " },
+    };
+    for (size_t i = 0; i < sizeof(cases) / sizeof(cases[0]); i++) {
+        CAPTURE(i);
+        const BuildOutcome outcome = outcomeOf(before, ChangeKinds::Replace, before.binary, cases[i].binary);
+        CHECK(outcome.refusals.empty());
+        REQUIRE(outcome.canBeSaved());
+        const WithBinary after(textOf(outcome.image));
+        CHECK(textOf(after.model.full(after.binary)) == cases[i].binary);
+        CHECK(after.model.type(after.itemAt(after.end())) == Types::Padding);
+        const size_t end = std::max(before.end(), after.end());
+        CHECK(textOf(after.bytes).substr(end) == textOf(before.bytes).substr(end));
+        REQUIRE(outcome.notes.size() == 1);
+        CHECK(outcome.notes[0].index == before.binary);
+        CHECK(str(outcome.notes[0].text).substr(0, cases[i].note.size()) == cases[i].note);
+        for (size_t k = 0; k < outcome.log.size(); k++) {
+            if (outcome.log[k].result == cases[i].result)
+                CHECK(outcome.log[k].causes == std::vector<UModelIndex>(1, before.binary));
+        }
+    }
+    // One of the same size says nothing about it
+    std::string same = textOf(before.model.full(before.binary));
+    same[0] = 'h';
+    const BuildOutcome outcome = outcomeOf(before, ChangeKinds::Replace, before.binary, same);
+    CHECK(outcome.canBeSaved());
+    CHECK(outcome.notes.empty());
+}
+
+TEST_CASE("A listed file behind a compressed BIOS binary in its section stays in its place")
+{
+    static const size_t GAP = 0x400;
+    const WithBinary before(imageWithBinaryInFile(biosWith(dataOf(DATA_SIZE / 2)), GAP));
+    const UINT32 neighbour = before.end() + (UINT32)GAP;
+    REQUIRE(before.model.type(before.itemAt(neighbour)) == Types::PspFile);
+    const std::string data[] = { dataOf(DATA_SIZE), dataOf(0) };
+    for (size_t i = 0; i < sizeof(data) / sizeof(data[0]); i++) {
+        CAPTURE(i);
+        const BuildOutcome outcome = outcomeOf(before, ChangeKinds::ReplaceBody, before.raw('Q'), data[i]);
+        CHECK(outcome.refusals.empty());
+        REQUIRE(outcome.canBeSaved());
+        const WithBinary after(textOf(outcome.image));
+        CHECK(after.data() == data[i]);
+        CHECK((after.size() > before.size()) == (i == 0));
+        CHECK(after.model.type(after.itemAt(after.end())) == Types::Padding);
+        CHECK(textOf(after.bytes).substr(neighbour) == textOf(before.bytes).substr(neighbour));
+    }
+
+    // Too little room behind it
+    const WithBinary full(imageWithBinaryInFile(biosWith(dataOf(0)), 8));
+    const BuildOutcome outcome = outcomeOf(full, ChangeKinds::ReplaceBody, full.raw('Q'), dataOf(DATA_SIZE));
+    CHECK(outcome.image.isEmpty());
+    REQUIRE(outcome.refusals.size() == 1);
+    CHECK(outcome.refusals[0].error == ReplaceErrors::NoRoom);
+    CHECK(outcome.refusals[0].inTheWay.index == full.itemAt(full.end() + 8));
+}
+
+TEST_CASE("The item that keeps a compressed BIOS binary from getting another size is the one that is named")
+{
+    const WithBinary before(imageWithBinary(biosWith(dataOf(0))));
+    const UModelIndex neighbour = before.itemAt(NEIGHBOUR_PLACE);
+    std::vector<ImageChange> changes;
+    const ImageChange data = { ChangeKinds::ReplaceBody, before.raw('Q'), toBytes(dataOf(DATA_SIZE)), UString() };
+    const ImageChange smaller = { ChangeKinds::Replace, neighbour, toBytes(std::string(NEIGHBOUR_SIZE - 8, 'm')),
+                                  UString() };
+    changes.push_back(data);
+    changes.push_back(smaller);
+    const BuildOutcome outcome = tryChanges(before.image(), changes);
+    CHECK(outcome.image.isEmpty());
+    REQUIRE(outcome.refusals.size() == 1);
+    CHECK(outcome.refusals[0].error == ReplaceErrors::OtherSize);
+    CHECK(outcome.refusals[0].tried.index == neighbour);
+    CHECK(str(outcome.refusals[0].waysOut) == "Use data of the same size, which is 100h bytes");
 }
 
 TEST_SUITE_END();

@@ -110,19 +110,20 @@ struct ItemChanges {
 namespace ReplaceErrors {
 enum : UINT8 {
     None = 0,
-    NoSuchItem = 1,     // Or it is in no item that is built
-    OtherSize = 2,      // The item can't have another size, as the one around it can't move what follows
-    Overlapping = 3,    // With another replacement, so that one of them would be lost
-    ItemsDontFill = 4,  // An item above can't be built from the items in it
-    NotPackable = 5,    // An item above has data in a compression that nothing packs
-    NoRoom = 6,         // A volume above has too little room, and can't grow
-    SizeTooLarge = 7,   // The size of an item above doesn't fit into its header
-    PlacesChange = 8,   // Items move anew each time the code in them is linked for its new place
-    NotPlaceable = 9,   // Only files of a volume and sections can be inserted and removed, and only whole ones
-    HasToStay = 10,     // An item would move in its file, or with it, and something counts on its place
-    LinkedTwoWays = 11, // The code of a volume is linked in more than one way, and nothing tells which one new
-                        // code needs. The item in the way is code linked in another way than most
-    OtherBootBlock = 12 // A microcode update would get into another one of the blocks that a top swap exchanges
+    NoSuchItem = 1,        // Or it is in no item that is built
+    OtherSize = 2,         // The item can't have another size, as the one around it can't move what follows
+    Overlapping = 3,       // With another replacement, so that one of them would be lost
+    ItemsDontFill = 4,     // An item above can't be built from the items in it
+    NotPackable = 5,       // An item above has data in a compression that nothing packs
+    NoRoom = 6,            // A volume above has too little room, and can't grow
+    SizeTooLarge = 7,      // The size of an item above doesn't fit into its header
+    PlacesChange = 8,      // Items move anew each time the code in them is linked for its new place
+    NotPlaceable = 9,      // Only files of a volume and sections can be inserted and removed, and only whole ones
+    HasToStay = 10,        // An item would move in its file, or with it, and something counts on its place
+    LinkedTwoWays = 11,    // The code of a volume is linked in more than one way, and nothing tells which one new
+                           // code needs. The item in the way is code linked in another way than most
+    OtherBootBlock = 12,   // A microcode update would get into another one of the blocks that a top swap exchanges
+    OtherUnpackedSize = 13 // A new compressed BIOS binary has more or less data in it than the old one
 };
 }
 
@@ -356,6 +357,7 @@ private:
     void writeNewHashes(const UModelIndex & index, BuiltBytes & item);
     void writeDescriptorHashes(const UModelIndex & index, BuiltBytes & item);
     void correctTables(const UModelIndex & index, UByteArray & bytes);
+    void checkUnpackedSize(const UModelIndex & index, const UByteArray & bytes);
     Distance distanceOf(const UModelIndex & index, const Distance & around) const;
     Distance distanceIn(const UModelIndex & index, const Distance & own) const;
     UINT32 linkDistance(const UModelIndex & index, const Distance & own);
@@ -411,13 +413,15 @@ private:
     UByteArray buildNewItem(const UModelIndex & index, const UModelIndex & holder, const size_t number);
     bool placeFiles(const UModelIndex & index, const std::vector<VolumePart> & parts, BuiltBytes & data);
     bool canJoin(const UModelIndex & index, const std::vector<VolumePart> & parts, const size_t part) const;
+    void refuseSizes(const std::vector<VolumePart> & parts, const std::vector<size_t> & stuck);
     bool joinItems(const UModelIndex & index, const std::vector<VolumePart> & parts, BuiltBytes & data);
     bool canPlaceMicrocode(const UModelIndex & index, const std::vector<VolumePart> & parts) const;
     void refuseMicrocode(const UModelIndex & index, const MicrocodeLayout & layout, const UINT32 largest);
     bool placeMicrocode(const UModelIndex & index, const std::vector<VolumePart> & parts, BuiltBytes & data);
     bool canUsePaddingBehind(const UModelIndex & index, const std::vector<VolumePart> & parts) const;
-    UINT32 roomBehind(const std::vector<VolumePart> & parts, const size_t part, UModelIndex & blockedBy);
-    std::vector<UModelIndex> causesOfPacking(const UModelIndex & index) const;
+    UINT32 roomBehind(const std::vector<VolumePart> & parts, const size_t part, UModelIndex & padding,
+                      UModelIndex & blockedBy);
+    std::vector<UModelIndex> causesOfSize(const UModelIndex & index) const;
     bool takeBytesBehind(const std::vector<VolumePart> & parts, const size_t part);
     bool usePaddingBehind(const std::vector<VolumePart> & parts, BuiltBytes & data);
     void buildSplitItems(const UModelIndex & index);

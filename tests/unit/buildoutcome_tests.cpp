@@ -1088,7 +1088,7 @@ TEST_CASE("An image that only holds a flash image is told by where the reset vec
 TEST_CASE("Every reason for a build to fail says what was tried, and what can be done")
 {
     const Parsed before(volumeOf(fileWith('A', 0x20), fileWith('B', 0x20)));
-    for (UINT8 error = ReplaceErrors::NoSuchItem; error <= ReplaceErrors::OtherBootBlock; error++) {
+    for (UINT8 error = ReplaceErrors::NoSuchItem; error <= ReplaceErrors::OtherUnpackedSize; error++) {
         CAPTURE((unsigned)error);
         const ReplaceResult result = { error, before.file('B'), 0, UModelIndex(), 0, false };
         const BuildRefusal refusal = refusalOf(before.model, removing(before.file('A')), result, noLog);
