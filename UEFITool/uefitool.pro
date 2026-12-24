@@ -56,6 +56,7 @@ HEADERS += uefitool.h \
  ../common/listresolver.h \
  ../common/treecomparison.h \
  ../common/ffsbuilder.h \
+ ../common/packedstream.h \
  ../common/layout.h \
  ../common/itemplaces.h \
  ../common/newcode.h \
@@ -290,6 +291,7 @@ SOURCES += uefitool_main.cpp \
  ../common/listresolver.cpp \
  ../common/treecomparison.cpp \
  ../common/ffsbuilder.cpp \
+ ../common/packedstream.cpp \
  ../common/layout.cpp \
  ../common/itemplaces.cpp \
  ../common/newcode.cpp \

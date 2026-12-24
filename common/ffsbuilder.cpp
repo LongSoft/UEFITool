@@ -24,6 +24,7 @@
 #include "formats/uefi/uefi_section.h"
 #include "formats/uefi/uefi_volume.h"
 #include "newcode.h"
+#include "packedstream.h"
 #include "protectedranges.h"
 #include "rebaseimage.h"
 #include "records.h"
@@ -1864,6 +1865,8 @@ std::vector<FieldCalculator> FfsBuilder::fieldsOf(const UModelIndex & index, Fie
     }
     if (type == Types::IntelFit)
         return fitFields();
+    if (isCompressedBios(model, index))
+        return compressedBiosFields();
     return std::vector<FieldCalculator>();
 }
 
@@ -2166,9 +2169,12 @@ const PackedData & FfsBuilder::packOnce(const UModelIndex & index, const UByteAr
     const bool isSameChoice =
         before.choice.hasLargestWindow == choice.hasLargestWindow && before.choice.attempt == choice.attempt;
     if (before.packed.bytes.isEmpty() || !isSameChoice || before.data != data) {
+        const PackedStream stream = packedStreamOf(model, index);
+        PackingChoice streamChoice = choice;
+        streamChoice.isSizeStated = stream.isSizeStated;
         before.choice = choice;
-        before.packed = packLike(data, compressionOfSection(model, index), model->body(index),
-                                 statedUnpackerMemory(model, index), choice);
+        before.packed = packLike(data, stream.algorithm, model->body(index).mid((int)stream.offset),
+                                 statedUnpackerMemory(model, index), streamChoice);
         before.data = data;
     }
     return before.packed;
@@ -2237,13 +2243,15 @@ FfsBuilder::BuiltBytes FfsBuilder::buildPacked(const UModelIndex & index, const 
         setFailure(ReplaceErrors::NotPackable, index, UString("Not packed: ") + packed.problem);
         return item;
     }
-    item.bytes = model->header(index) + packed.bytes + model->tail(index);
+    const UINT32 offset = packedStreamOf(model, index).offset;
+    item.bytes = model->header(index) + model->body(index).left((int)offset) + packed.bytes + model->tail(index);
     item.changed = data.changed;
     if (data.bytes.size() != model->uncompressedData(index).size())
         item.unpackedSize = (UINT32)data.bytes.size();
     item.unpackerMemory = packed.memory;
     addLogEntry(index, BuildResults::Packed, UString("Packed again"), std::vector<UModelIndex>(1, data.changed));
-    logEntries.back().written = placesOf(model, index, model->headerSize(index), model->bodySize(index));
+    logEntries.back().written =
+        placesOf(model, index, model->headerSize(index) + offset, model->bodySize(index) - offset);
     logEntries.back().packedSize = (UINT32)item.bytes.size();
     return item;
 }

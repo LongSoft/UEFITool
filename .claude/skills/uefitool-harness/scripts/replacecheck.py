@@ -8,7 +8,8 @@ but for fields that had been wrong.
 
 A second build does the same to one item in the packed data of each compression. The packed bytes differ all over
 after a change, so the data of each packed section is compared with what it was too. Data that gets too long for
-its place with the change is listed, and isn't a fault. harness.py replace-check calls this.
+its place with the change is listed, and isn't a fault. Only a compressed BIOS binary can get another size, which
+its header states, and the section and the file around it with it. harness.py replace-check calls this.
 """
 import bisect
 import collections
@@ -51,6 +52,8 @@ TABLES = {'ACPI table': lambda item: 0x09, 'Video BIOS table': lambda item: item
 TABLE_CHECKSUM = re.compile(r'^Checksum: ([0-9A-F]+)h, (valid|invalid|not set)')
 # From the best result to the worst
 RESULTS = ('valid', 'not-verified', 'invalid', 'gone')
+# Where a file and a section state their sizes, and in how many bytes
+SIZES = {'File size': (0x14, 3), 'Section size': (0, 3)}
 # Where the length of a volume lies in it, and its width
 VOLUME_LENGTH = 0x20, 8
 # The name of an item with a key
@@ -180,6 +183,11 @@ class Comparison:
         self.over = {p for path in self.replaced for p in rebuildcheck.parents(path)}
         # The packed items around the changes, whose bodies are packed again
         self.packed = {holder for path in self.replaced for holder in self.holders(path)}
+        # How many bytes more each compressed BIOS binary among them has
+        self.grown = {m.group(1): int(m.group(3), 16) - int(m.group(4), 16)
+                      for m in filter(None, map(rebuildcheck.FIELD.match, parts['build']))
+                      if m.group(2) == 'Compressed size' and m.group(3) and m.group(1) in self.packed
+                      and self.by_path[m.group(1)]['type'] == 'PSP file'}
         self.changes = Changes(parts['changed'])
         # The entries whose hashes follow the changes. One in an item that is replaced has the bytes it was given,
         # but for a flash descriptor, whose hash is calculated for its new bytes
@@ -221,12 +229,19 @@ class Comparison:
 
     def field_place(self, path, field):
         """The place of a field, None for one that isn't known"""
-        place = rebuildcheck.field_offset(self.by_path[path], field)
+        place = SIZES.get(field) or rebuildcheck.field_offset(self.by_path[path], field)
         if place is None:
             return None
         holder, start = self.start(path)
         offset, width = place
         return holder, start + offset, start + offset + width
+
+    def has_size_of_binary(self, path, field, new, old):
+        """Whether the size that an item states differs by as many bytes as the compressed BIOS binary in it"""
+        if path in self.grown:
+            return field == 'Compressed size'
+        return field in SIZES and new - old in [size for binary, size in self.grown.items()
+                                                if rebuildcheck.is_below(binary, path)]
 
     def table_place(self, path):
         """The place of the checksum of a table"""
@@ -239,7 +254,7 @@ class Comparison:
         for path in self.packed:
             holder, start = self.start(path)
             start += self.by_path[path]['header'] or 0
-            end = start + (self.by_path[path]['body'] or 0)
+            end = start + (self.by_path[path]['body'] or 0) + max(self.grown.get(path, 0), 0)
             first_end, rest = self.cut(path)
             if first_end is None or not start < first_end < end:
                 yield holder, start, end
@@ -310,7 +325,8 @@ class Comparison:
                     or known is not None and not rest and known[0] == int(field.group(4), 16))
                 # A field over others of its item follows only these, and not the data
                 is_explained = is_explained and (name in rebuildcheck.OVER_DATA or any(
-                    (path, other) in changed for other in rebuildcheck.OVER_FIELDS.get(name, ())))
+                    (path, other) in changed for other in rebuildcheck.OVER_FIELDS.get(name, ()))
+                    or self.has_size_of_binary(path, name, int(field.group(3), 16), int(field.group(4), 16)))
                 changed.add((path, name))
                 place = path in self.by_path and self.field_place(path, name)
                 if place:

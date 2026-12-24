@@ -1,0 +1,36 @@
+/* packedstream.cpp
+
+Copyright (c) 2026, Nikolaj Schlej. All rights reserved.
+This program and the accompanying materials
+are licensed and made available under the terms and conditions of the BSD License
+which accompanies this distribution.  The full text of the license may be found at
+http://opensource.org/licenses/bsd-license.php
+
+THE PROGRAM IS DISTRIBUTED UNDER THE BSD LICENSE ON AN "AS IS" BASIS,
+WITHOUT WARRANTIES OR REPRESENTATIONS OF ANY KIND, EITHER EXPRESS OR IMPLIED.
+
+ Where an item keeps the packed bytes of its data, and how they are packed.
+ */
+
+#include "packedstream.h"
+
+#include "formats/amd/amd_psp_file.h"
+#include "formats/uefi/uefi_section.h"
+#include "types.h"
+#include "utility.h"
+
+bool isCompressedBios(const TreeModel* model, const UModelIndex & index)
+{
+    return model->type(index) == Types::PspFile && !model->hasEmptyUncompressedData(index);
+}
+
+PackedStream packedStreamOf(const TreeModel* model, const UModelIndex & index)
+{
+    PackedStream stream = { compressionOfSection(model, index), 0, false };
+    if (isCompressedBios(model, index)) {
+        stream.algorithm = COMPRESSION_ALGORITHM_ZLIB;
+        stream.offset = (UINT32)sizeof(AMD_COMPRESSED_BIOS_HEADER);
+        stream.isSizeStated = true;
+    }
+    return stream;
+}

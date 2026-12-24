@@ -233,6 +233,7 @@ SET(COMMON_BUILDER_SOURCES
  listfiles.cpp
  listresolver.cpp
  ffsbuilder.cpp
+ packedstream.cpp
  layout.cpp
  itemplaces.cpp
  newcode.cpp

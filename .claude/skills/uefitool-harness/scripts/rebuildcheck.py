@@ -42,6 +42,8 @@ PLACES = {
     'Compressed size': (0x14 - 0x100, 4),
 }
 FROM_HEADER_END = ('Compressed size',)
+# A compressed BIOS binary has the same header in its body
+PSP_PLACES = {'Compressed size': (0x14, 4)}
 # The header of a file of older Phoenix firmware has its fields in another order
 PHOENIX_VOLUME = ('Volume', 'Phoenix')
 PHOENIX_PLACES = {'File header checksum': (2, 1), 'File data checksum': (3, 1)}
@@ -161,7 +163,9 @@ def field_offset(item, field):
     offset, width = PLACES[field]
     if item['type'] == 'File' and item['holder'] == PHOENIX_VOLUME:
         offset, width = PHOENIX_PLACES.get(field, (offset, width))
-    if field in FROM_HEADER_END:
+    if item['type'] == 'PSP file':
+        offset, width = PSP_PLACES.get(field, (offset, width))
+    elif field in FROM_HEADER_END:
         offset += item['header'] or 0
     elif offset < 0:
         offset += snapread.size(item)

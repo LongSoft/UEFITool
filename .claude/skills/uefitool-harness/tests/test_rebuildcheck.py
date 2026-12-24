@@ -280,6 +280,12 @@ class Unexplained(unittest.TestCase):
         self.check([item], [other], [other], message)
         self.check([item], [], ['[0.1] Compressed size is invalid, and the log has no line for it'], message)
 
+    def test_the_size_in_a_compressed_bios_binary_lies_in_its_body(self):
+        item = {'type': 'PSP file', 'holder': None, 'header': 0, 'body': 0x180, 'tail': 0}
+        self.assertEqual(rebuildcheck.field_offset(item, 'Compressed size'), (0x14, 4))
+        item = {'type': 'Section', 'holder': None, 'header': 0x118, 'body': 0x80, 'tail': 0}
+        self.assertEqual(rebuildcheck.field_offset(item, 'Compressed size'), (0x2C, 4))
+
     def test_a_tail_follows_the_checksums_of_its_file(self):
         # It is their inverse
         item = ('0.1', 'File / Raw', ['Header checksum: 3Ch, invalid, should be 5Ah', 'Data checksum: 11h, valid'])

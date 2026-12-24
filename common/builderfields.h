@@ -34,10 +34,10 @@ struct FieldFacts {
     UINT32 tailSize;
     UINT8 ffsVersion;
     UINT8 volumeRevision;
-    bool hasAppleCrc32; // In the zero vector
-    bool hasUsedSpace;  // In the zero vector too
-    UINT32 usedSpace;   // Where the free space of the volume begins
-    bool hasOtherSize;  // Than the item in the tree, so fields that nothing else corrects follow it
+    bool hasAppleCrc32;    // In the zero vector
+    bool hasUsedSpace;     // In the zero vector too
+    UINT32 usedSpace;      // Where the free space of the volume begins
+    bool hasOtherSize;     // Than the item in the tree, so fields that nothing else corrects follow it
     UINT32 unpackedSize;   // Of the data of a compressed section
     UINT64 unpackerMemory; // That a Brotli section has to state now, 0 when what it states is enough
 };
@@ -63,6 +63,7 @@ std::vector<FieldCalculator> fileFields();
 std::vector<FieldCalculator> phoenixFileFields(); // Of older Phoenix firmware, whose files have another header
 std::vector<FieldCalculator> volumeFields();
 std::vector<FieldCalculator> fitFields();
+std::vector<FieldCalculator> compressedBiosFields(); // Of AMD's BIOS binary, which the PSP unpacks
 std::vector<FieldCalculator> acpiTableFields();      // Of a table that fills the bytes
 std::vector<FieldCalculator> videoBiosTableFields(); // Of a table that the bytes begin with
 

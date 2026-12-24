@@ -16,6 +16,7 @@ WITHOUT WARRANTIES OR REPRESENTATIONS OF ANY KIND, EITHER EXPRESS OR IMPLIED.
 #include <cstddef>
 
 #include "bytereader.h"
+#include "formats/amd/amd_psp_file.h"
 #include "formats/hp/hp_version_block.h"
 #include "formats/intel/intel_fit.h"
 #include "formats/intel/intel_vbt.h"
@@ -546,4 +547,18 @@ static bool videoBiosTableChecksum(const UByteArray & item, const FieldFacts & f
 std::vector<FieldCalculator> videoBiosTableFields()
 {
     return std::vector<FieldCalculator>(1, videoBiosTableChecksum);
+}
+
+// The size of the stream behind the header, which reaches to the end of the binary
+static bool compressedBiosSize(const UByteArray & item, const FieldFacts &, DerivedField & field)
+{
+    const size_t offset = offsetof(AMD_COMPRESSED_BIOS_HEADER, CompressedSize);
+    return (size_t)item.size() >= sizeof(AMD_COMPRESSED_BIOS_HEADER)
+        && setSize(item, field, "Compressed size", offset, sizeof(UINT32),
+                   (UINT32)item.size() - sizeof(AMD_COMPRESSED_BIOS_HEADER));
+}
+
+std::vector<FieldCalculator> compressedBiosFields()
+{
+    return std::vector<FieldCalculator>(1, compressedBiosSize);
 }

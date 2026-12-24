@@ -504,6 +504,44 @@ UNTOUCHED = {'replaced': [], 'build': [], 'changed': [], 'effects': [], 'items':
              'parsed': ['parse=0'], 'own': []}
 
 
+# A file with a compressed BIOS binary in a section: a header of 100h bytes and a stream of 60h, which has a raw
+# section in its data. The header states the size of the stream, so nothing fills that up to the size it had
+BIOS_TREE = """# uefitool_snapshot v1
+## tree
+[0] Image / AMD | image
+  offset=0h base=0h compressed=0
+  header=0 body=400h:1C4DBA8E tail=0
+[0.0] File / Freeform | outer
+  offset=40h base=40h compressed=0
+  header=18h:1C4DBA8E body=178h:CE24E532 tail=0
+  | Header checksum: 33h, valid
+[0.0.0] Section / GUID defined | around
+  offset=18h base=58h compressed=0
+  header=18h:1C4DBA8E body=160h:CE24E532 tail=0
+[0.0.0.0] PSP file / BIOS directory | binary
+  offset=18h base=70h compressed=1
+  header=0 body=160h:CE24E532 tail=0 uncompressed=80h:1C45ECFA
+[0.0.0.0.0] Section / Raw | leaf
+  offset=0h base=- compressed=1
+  header=4h:1C4DBA8E body=8h:CE24E532 tail=0
+## messages
+## result
+parse=0 (Success)
+"""
+BIOS_LEAF = '0.0.0.0.0'
+BIOS_FIELDS = [('0.0.0.0', 'Compressed size', 0x60), ('0.0.0', 'Section size', 0x178), ('0.0', 'File size', 0x190)]
+BIOS_CHANGED = ['50h+1h', '54h+2h', '58h+2h', '84h+1h']
+
+
+def bios_build(grown):
+    """The log of a binary whose stream got so many bytes more"""
+    end = ', as [%s] changed' % BIOS_LEAF
+    return (['[%s] Body replaced' % BIOS_LEAF, '[0.0.0.0] Packed again' + end]
+            + ['[%s] %s: %Xh, was %Xh%s' % (path, field, size + grown, size, end)
+               for path, field, size in BIOS_FIELDS]
+            + ['[0.0] File header checksum: 44h, was 33h' + end])
+
+
 class UnexplainedInPackedData(unittest.TestCase):
     def check(self, expected, image=PACKED_TREE, too_large=(), untouched=(), **sections):
         """The items of the other build, in which nothing changes, are those untouched"""
@@ -596,6 +634,27 @@ class UnexplainedInPackedData(unittest.TestCase):
         # The packed bytes don't all change
         check([found + 'breaks-hash AMI v3 protected range hash covers the change at 63h'], 2, 'invalid',
               [effect.replace('62h', '63h')])
+
+    def check_bios(self, expected, grown, build=None, stream=None):
+        changed = BIOS_CHANGED + [stream or '170h+%Xh' % (0x60 + max(grown, 0))]
+        self.check(expected, image=BIOS_TREE, build=build or bios_build(grown), changed=changed,
+                   replaced=['[%s] last byte of the body, in the data of [0.0.0.0]' % BIOS_LEAF],
+                   data=['[0.0.0.0] data', 'Bh+1h'])
+
+    def test_the_items_around_a_binary_of_another_size_get_that_size_too(self):
+        for grown in (0x10, -0x10):
+            self.check_bios([], grown)
+
+    def test_a_size_that_differs_by_something_else_is_found(self):
+        build = bios_build(0x10)
+        other = build[3].replace('188h', '189h')
+        self.check_bios([other], 0x10, build=build[:3] + [other] + build[4:])
+        # Nothing explains other sizes when the binary has the one it had
+        self.check_bios(build[3:5], 0, build=build[:2] + build[3:])
+
+    def test_bytes_behind_a_binary_of_another_size_are_found(self):
+        self.check_bios(['changed: 170h+71h'], 0x10, stream='170h+71h')
+        self.check_bios(['changed: 170h+61h'], -0x10, stream='170h+61h')
 
 
 if __name__ == '__main__':

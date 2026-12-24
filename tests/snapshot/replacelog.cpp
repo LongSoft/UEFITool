@@ -29,6 +29,7 @@
 #include "../../common/formats/uefi/uefi_file.h"
 #include "../../common/formats/uefi/uefi_section.h"
 #include "../../common/formats/uefi/uefi_volume.h"
+#include "../../common/packedstream.h"
 #include "../../common/records.h"
 #include "../../common/types.h"
 
@@ -107,7 +108,7 @@ static void collectPackedItems(const TreeModel & model, const UModelIndex & inde
         return;
     UINT8 compressionBelow = compression;
     if (model.holdsUnpackedData(index))
-        compressionBelow = compressionOfSection(&model, index);
+        compressionBelow = packedStreamOf(&model, index).algorithm;
     if (canPack(compression) && isLeafToChange(model, index))
         items[compression].push_back(index);
     for (int i = 0; i < model.rowCount(index); i++)
@@ -201,6 +202,15 @@ static UModelIndex sameItem(const TreeModel & model, const UModelIndex & index, 
         && other.tailSize(found) == model.tailSize(index);
     const bool hasSamePlace = other.offset(found) == model.offset(index);
     if (other.type(found) != model.type(index) || !hasSamePlace || !hasSameSizes)
+        return UModelIndex();
+    return found;
+}
+
+// A compressed BIOS binary in another tree, which can have another size there, and so can what is around it
+static UModelIndex sameBinary(const TreeModel & model, const UModelIndex & index, const TreeModel & other)
+{
+    const UModelIndex found = other.findByBase(model.base(index));
+    if (!model.inImage(index) || !isCompressedBios(&other, found) || other.base(found) != model.base(index))
         return UModelIndex();
     return found;
 }
@@ -371,8 +381,10 @@ static ReplaceResult buildWhatFits(std::ostream & out, FfsBuilder & builder, con
         ReplaceResult result = builder.replace(model.index(0, 0), changes, built);
         if (result.error == ReplaceErrors::None)
             (void)findGrownPackedData(model, builder, result);
-        // A file of older Phoenix firmware lacks the room when packed data in it takes more
-        const bool hasOtherSize = result.error == ReplaceErrors::OtherSize && isPhoenixFile(&model, result.index);
+        // A file of older Phoenix firmware lacks the room when packed data in it takes more, and a compressed BIOS
+        // binary when nothing around it can give or take bytes
+        const bool keepsSize = isPhoenixFile(&model, result.index) || isCompressedBios(&model, result.index);
+        const bool hasOtherSize = result.error == ReplaceErrors::OtherSize && keepsSize;
         if (result.error != ReplaceErrors::NoRoom && result.error != ReplaceErrors::NotPackable && !hasOtherSize)
             return result;
         std::vector<ItemReplacement> others;
@@ -417,7 +429,9 @@ static void dumpDataDifferences(std::ostream & out, const ParsedImage & image, c
                                 const std::vector<UModelIndex> & holders)
 {
     for (size_t i = 0; i < holders.size(); i++) {
-        const UModelIndex found = sameItem(image.model, holders[i], changed.model);
+        UModelIndex found = sameItem(image.model, holders[i], changed.model);
+        if (isCompressedBios(&image.model, holders[i]))
+            found = sameBinary(image.model, holders[i], changed.model);
         out << '[' << path(holders[i]) << "] data";
         if (!found.isValid()) {
             out << " gone\n";
