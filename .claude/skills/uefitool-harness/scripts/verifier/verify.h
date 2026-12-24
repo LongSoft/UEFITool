@@ -1,0 +1,53 @@
+// Finds the hashes and signatures of a flash image and tells which are right. It is written from the documents of
+// the formats and shares no code with the parser or the builder, so that it can prove both wrong. It is built as a
+// driver, which reads the flash of the running machine (driver.c), and as a program for files (program.c).
+#ifndef VERIFY_H
+#define VERIFY_H
+
+typedef unsigned char u8;
+typedef unsigned short u16;
+typedef unsigned int u32;
+typedef unsigned long long u64;
+
+typedef struct {
+    u64 offset; // From the start of the image
+    u64 size;
+} Range;
+
+typedef struct {
+    const u8* bytes;
+    u64 size;
+    u64 address; // Of the first byte. The formats state places by it
+} Flash;
+
+// The algorithms by the numbers that the TCG gave them
+#define SHA1            0x04
+#define SHA256          0x0B
+#define SHA384          0x0C
+#define SHA512          0x0D
+#define MAX_DIGEST_SIZE 64
+
+#define COUNT_OF(array) (sizeof(array) / sizeof((array)[0]))
+
+// verify.c: every number is little-endian, and every place is checked before anything is read there
+int is_inside(const Flash* flash, u64 offset, u64 size);
+int range_at(const Flash* flash, u64 address, u64 size, Range* range);
+u64 number(const u8* bytes, u32 size);
+int is_same(const u8* left, const u8* right, u32 size);
+int is_filled(const u8* bytes, u32 size, u8 value);
+int has_hash(const Flash* flash, u16 algorithm, const Range* ranges, u32 count, const u8* hash);
+void report(const char* mechanism, int is_right, const Range* ranges, u32 count);
+void write_text(const char* text);
+void write_hex(u64 value);
+void verify_all(const Flash* flash);
+
+// digests.c: returns the size of the digest of these ranges one after another, or 0 for an unknown algorithm
+u32 digest(u16 algorithm, const Flash* flash, const Range* ranges, u32 count, u8* out);
+
+// hashfiles.c
+void verify_hash_files(const Flash* flash);
+
+// driver.c or program.c
+void put(char c);
+
+#endif

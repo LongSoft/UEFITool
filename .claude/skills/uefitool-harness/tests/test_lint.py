@@ -293,8 +293,10 @@ class LongLines(Repo):
         self.write('tests/CMakeLists.txt', 'z' * 117 + '\n')
         self.write('tests/notes.txt', 'w' * 130 + '\n')
         self.write('.claude/skills/a/scripts/steps.h', 'v' * 118 + '\n')
+        self.write('.claude/skills/a/scripts/part.c', 'u' * 119 + '\n')
         found = lint.long_lines(self.repo, 'HEAD', lint.OTHER_LINES)
-        self.assertEqual(sorted(found), [('.claude/skills/a/scripts/steps.h', 1, 118),
+        self.assertEqual(sorted(found), [('.claude/skills/a/scripts/part.c', 1, 119),
+                                         ('.claude/skills/a/scripts/steps.h', 1, 118),
                                          ('tests/CMakeLists.txt', 1, 117), ('tools/run.py', 2, 116)])
 
     def test_the_texts_for_agents_count_but_for_tables_and_the_front_matter(self):

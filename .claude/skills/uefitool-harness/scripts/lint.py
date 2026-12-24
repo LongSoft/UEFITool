@@ -272,7 +272,7 @@ def long_lines(repo, base, paths):
 
 # Build files and scripts follow the line limit too; vendored trees have none of them
 OTHER_LINES = ('*.py', 'CMakeLists.txt', '*/CMakeLists.txt', '*.cmake', 'meson.build', '*/meson.build',
-               '.claude/skills/*.h', '.claude/skills/*.cpp')
+               '.claude/skills/*.h', '.claude/skills/*.c', '.claude/skills/*.cpp')
 AGENT_TEXTS = ('AGENTS.md', '.claude/skills/*.md')
 
 # One spelling per term: the pattern of the spelling the project doesn't use, and the one it does. The gap
