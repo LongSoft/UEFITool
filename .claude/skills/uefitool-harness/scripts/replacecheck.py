@@ -19,6 +19,8 @@ import hashread, rebuildcheck, snapread
 
 REPLACED = re.compile(r'^\[([0-9.]+)\] byte at ([0-9A-F]+)h$')
 REPLACED_IN_DATA = re.compile(r'^\[([0-9.]+)\] last byte of the body, in the data of \[([0-9.]+)\]$')
+BYTES_BEHIND = re.compile(r'^\[([0-9.]+)\] (?:Grown into the empty padding behind it, ([0-9A-F]+)h of its '
+                          r'([0-9A-F]+)h bytes|Leaves ([0-9A-F]+)h more empty bytes behind it)(, as .* changed)$')
 PACKED_AGAIN = re.compile(r'^\[([0-9.]+)\] Packed again(, as \[[0-9.]+\] changed)$')
 NEW_HASH = re.compile(r'^\[([0-9.]+)\] [^:]+: calculated anew, ([0-9a-f]{8})\.\.\., was ([0-9a-f]{8})\.\.\.'
                       r', as \[([0-9.]+)\] changed$')
@@ -188,6 +190,9 @@ class Comparison:
                       for m in filter(None, map(rebuildcheck.FIELD.match, parts['build']))
                       if m.group(2) == 'Compressed size' and m.group(3) and m.group(1) in self.packed
                       and self.by_path[m.group(1)]['type'] == 'PSP file'}
+        # Those with nothing around them that can get another size too
+        self.loose = {path for path, size in self.grown.items()
+                      if size and self.by_path[path.rsplit('.', 1)[0]]['type'] != 'Section'}
         self.changes = Changes(parts['changed'])
         # The entries whose hashes follow the changes. One in an item that is replaced has the bytes it was given,
         # but for a flash descriptor, whose hash is calculated for its new bytes
@@ -243,6 +248,18 @@ class Comparison:
         return field in SIZES and new - old in [size for binary, size in self.grown.items()
                                                 if rebuildcheck.is_below(binary, path)]
 
+    def explains_bytes_behind(self, line):
+        """Whether a compressed BIOS binary that lies in no file took or left as many bytes as its size says"""
+        path, taken, room, left, rest = line.groups()
+        cause = rebuildcheck.CAUSE.match(rest)
+        if not cause or cause.group(1) not in self.replaced or path not in self.loose:
+            return False
+        if not rebuildcheck.is_below(cause.group(1), path):
+            return False
+        if left:
+            return self.grown[path] == -int(left, 16)
+        return self.grown[path] == int(taken, 16) <= int(room, 16)
+
     def table_place(self, path):
         """The place of the checksum of a table"""
         holder, start = self.start(path)
@@ -284,7 +301,7 @@ class Comparison:
         """The lines of the build that can't be right, and the places of the fields it changed"""
         found, places, named, changed, packed = [], [], set(), set(), set()
         right_tables = {p for p, (_, _, state) in self.tables.items() if state == 'valid'}
-        corrected = set()
+        corrected, with_bytes_behind = set(), set()
         hashes = collections.Counter()
         for line in filter(None, self.parts['build']):
             body = BODY.match(line)
@@ -292,7 +309,12 @@ class Comparison:
             right_now = rebuildcheck.RIGHT_NOW.match(line)
             packed_again = PACKED_AGAIN.match(line)
             new_hash = NEW_HASH.match(line)
-            if new_hash:
+            bytes_behind = BYTES_BEHIND.match(line)
+            if bytes_behind:
+                with_bytes_behind.add(bytes_behind.group(1))
+                if not self.explains_bytes_behind(bytes_behind):
+                    found.append(line)
+            elif new_hash:
                 hashes[new_hash.group(1)] += 1
                 if new_hash.group(4) not in self.over | self.causes or new_hash.group(2) == new_hash.group(3):
                     found.append(line)
@@ -347,6 +369,8 @@ class Comparison:
         found += ['[%s] Checksum was not corrected' % path for path in sorted(right_tables - corrected)]
         found += ['[%s] was not replaced' % path for path in self.replaced if path not in named]
         found += ['[%s] was not packed again' % path for path in sorted(self.packed - packed)]
+        found += ['[%s] has another size, and the log has no line for the bytes behind it' % path
+                  for path in sorted(self.loose - with_bytes_behind)]
         return found + self.wrong_fields(changed), places
 
     def wrong_fields(self, changed):

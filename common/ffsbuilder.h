@@ -48,7 +48,8 @@ enum : UINT8 {
     Replaced = 6,  // An item that got other bytes
     Packed = 7,    // Unpacked data with a change in it, packed into the place of the old data
     Moved = 8,     // A file that gave room to another one
-    Grown = 9,     // A volume that got more blocks
+    Grown = 9,     // A volume that got more blocks, a file or section that got more room for its microcode, or a
+                   // compressed BIOS binary that took some of the empty bytes behind it
     Linked = 10,   // Code that runs in place and moved, linked for its new address
     Inserted = 11,
     Removed = 12,
@@ -59,11 +60,12 @@ enum : UINT8 {
                     // new file, the volume stands for it
     Reordered = 17, // A volume whose drivers got another order
     Widened = 18,   // Data packed with a larger LZMA window than before
-    Stays = 19,  // From here on it isn't what the build did, but what it decided on the way and why: an item that
+    Shrunk = 19,    // A compressed BIOS binary that left more empty bytes behind it
+    Stays = 20,  // From here on it isn't what the build did, but what it decided on the way and why: an item that
                  // has to stay where it is
-    Tried = 20,  // What a build tried, and how far that led
-    Failed = 21, // Why there is no image
-    Unchanged = 22 // A field over a change that has the value it had
+    Tried = 21,  // What a build tried, and how far that led
+    Failed = 22, // Why there is no image
+    Unchanged = 23 // A field over a change that has the value it had
 };
 }
 
@@ -413,6 +415,11 @@ private:
     bool canPlaceMicrocode(const UModelIndex & index, const std::vector<VolumePart> & parts) const;
     void refuseMicrocode(const UModelIndex & index, const MicrocodeLayout & layout, const UINT32 largest);
     bool placeMicrocode(const UModelIndex & index, const std::vector<VolumePart> & parts, BuiltBytes & data);
+    bool canUsePaddingBehind(const UModelIndex & index, const std::vector<VolumePart> & parts) const;
+    UINT32 roomBehind(const std::vector<VolumePart> & parts, const size_t part, UModelIndex & blockedBy);
+    std::vector<UModelIndex> causesOfPacking(const UModelIndex & index) const;
+    bool takeBytesBehind(const std::vector<VolumePart> & parts, const size_t part);
+    bool usePaddingBehind(const std::vector<VolumePart> & parts, BuiltBytes & data);
     void buildSplitItems(const UModelIndex & index);
     bool hadField(const UModelIndex & index, const FieldCalculator calculate, const FieldFacts & facts) const;
     bool wasRight(const UModelIndex & index, const FieldCalculator calculate, const FieldFacts & facts,

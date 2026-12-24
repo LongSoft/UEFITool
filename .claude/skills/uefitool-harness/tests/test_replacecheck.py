@@ -528,6 +528,22 @@ BIOS_TREE = """# uefitool_snapshot v1
 ## result
 parse=0 (Success)
 """
+# One that lies in no file
+LOOSE_BIOS_TREE = """# uefitool_snapshot v1
+## tree
+[0] Image / AMD | image
+  offset=0h base=0h compressed=0
+  header=0 body=400h:1C4DBA8E tail=0
+[0.0] PSP file / BIOS directory | binary
+  offset=70h base=70h compressed=1
+  header=0 body=160h:CE24E532 tail=0 uncompressed=80h:1C45ECFA
+[0.0.0] Section / Raw | leaf
+  offset=0h base=- compressed=1
+  header=4h:1C4DBA8E body=8h:CE24E532 tail=0
+## messages
+## result
+parse=0 (Success)
+"""
 BIOS_LEAF = '0.0.0.0.0'
 BIOS_FIELDS = [('0.0.0.0', 'Compressed size', 0x60), ('0.0.0', 'Section size', 0x178), ('0.0', 'File size', 0x190)]
 BIOS_CHANGED = ['50h+1h', '54h+2h', '58h+2h', '84h+1h']
@@ -655,6 +671,54 @@ class UnexplainedInPackedData(unittest.TestCase):
     def test_bytes_behind_a_binary_of_another_size_are_found(self):
         self.check_bios(['changed: 170h+71h'], 0x10, stream='170h+71h')
         self.check_bios(['changed: 170h+61h'], -0x10, stream='170h+61h')
+
+    def check_loose(self, expected, grown, text):
+        """The same for a binary that lies in no file, and a line about the bytes behind it"""
+        end = ', as [0.0.0] changed'
+        build = ['[0.0.0] Body replaced', '[0.0] Packed again' + end,
+                 '[0.0] Compressed size: %Xh, was 60h%s' % (0x60 + grown, end)]
+        build += ['[0.0] %s%s' % (text, end)] if text else []
+        self.check([line.replace('LINE', build[-1]) for line in expected], image=LOOSE_BIOS_TREE, build=build,
+                   changed=['84h+1h', '170h+%Xh' % (0x60 + max(grown, 0))],
+                   replaced=['[0.0.0] last byte of the body, in the data of [0.0]'],
+                   data=['[0.0] data', 'Bh+1h'])
+
+    def test_the_bytes_behind_a_binary_in_no_file_are_named(self):
+        grown = 'Grown into the empty padding behind it, %s of its 230h bytes'
+        leaves = 'Leaves %s more empty bytes behind it'
+        self.check_loose([], 0x10, grown % '10h')
+        self.check_loose([], -0x10, leaves % '10h')
+        self.check_loose(['LINE'], 0x10, grown % '11h')
+        self.check_loose(['LINE'], 0x10, leaves % '10h')
+        self.check_loose(['LINE'], -0x10, leaves % 'Fh')
+        self.check_loose(['LINE'], -0x10, grown % '10h')
+        self.check_loose(['LINE'], 0x10, 'Grown into the empty padding behind it, 10h of its Fh bytes')
+        for size in (0x10, -0x10):
+            self.check_loose(['[0.0] has another size, and the log has no line for the bytes behind it'], size, '')
+        # A section around a binary gets that size itself
+        line = '[0.0.0.0] %s, as [%s] changed' % (grown % '10h', BIOS_LEAF)
+        self.check_bios([line], 0x10, build=bios_build(0x10) + [line])
+
+    def test_each_of_two_binaries_names_the_change_in_it(self):
+        start, end = LOOSE_BIOS_TREE.index('[0.0] '), LOOSE_BIOS_TREE.index('## messages')
+        second = LOOSE_BIOS_TREE[start:end].replace('[0.0', '[0.1').replace('=70h', '=250h')
+        image = LOOSE_BIOS_TREE[:end] + second + LOOSE_BIOS_TREE[end:]
+
+        def lines(path, cause):
+            return ['[%s.0] Body replaced' % path, '[%s] Packed again, as [%s.0] changed' % (path, path),
+                    '[%s] Compressed size: 70h, was 60h, as [%s.0] changed' % (path, path),
+                    '[%s] Grown into the empty padding behind it, 10h of its 80h bytes, as [%s.0] changed'
+                    % (path, cause)]
+
+        def check(expected, build):
+            self.check(expected, image=image, build=build, data=['[0.0] data', 'Bh+1h', '[0.1] data', 'Bh+1h'],
+                       changed=['84h+1h', '170h+70h', '264h+1h', '350h+70h'],
+                       replaced=['[%s.0] last byte of the body, in the data of [%s]' % (path, path)
+                                 for path in ('0.0', '0.1')])
+
+        check([], lines('0.0', '0.0') + lines('0.1', '0.1'))
+        wrong = lines('0.0', '0.0') + lines('0.1', '0.0')
+        check([wrong[-1]], wrong)
 
 
 if __name__ == '__main__':

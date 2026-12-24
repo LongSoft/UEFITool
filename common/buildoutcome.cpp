@@ -38,6 +38,7 @@ WITHOUT WARRANTIES OR REPRESENTATIONS OF ANY KIND, EITHER EXPRESS OR IMPLIED.
 #include "formats/uefi/uefi_section.h"
 #include "formats/uefi/uefi_volume.h"
 #include "itemplaces.h"
+#include "packedstream.h"
 #include "protectedranges.h"
 #include "records.h"
 #include "renewedhashes.h"
@@ -519,6 +520,7 @@ private:
     void judgeLog();
     void addNote(const UINT8 result, const bool isForMicrocode = false);
     std::vector<const BuildLogEntry*> logged(const UINT8 result) const;
+    void addBinaryNotes();
     void addPassedNote();
     void addWidenedNote();
     void addHashNote();
@@ -607,10 +609,10 @@ void BuildJudge::judgeEffects(const std::vector<BuildEffect> & effects)
         if (effect.kind == BuildEffectKinds::WrongChecksum)
             line.index = comparison.itemBefore(effect.index);
         switch (effect.kind) {
-            case BuildEffectKinds::BreaksHash:   questions[RiskKinds::BrokenHash].push_back(line); break;
-            case BuildEffectKinds::MayBreakHash: questions[RiskKinds::UnverifiedHash].push_back(line); break;
-            case BuildEffectKinds::RecoveryPath: questions[RiskKinds::Recovery].push_back(line); break;
-            case BuildEffectKinds::OtherTarget:  questions[RiskKinds::MovedTarget].push_back(line); break;
+            case BuildEffectKinds::BreaksHash:    questions[RiskKinds::BrokenHash].push_back(line); break;
+            case BuildEffectKinds::MayBreakHash:  questions[RiskKinds::UnverifiedHash].push_back(line); break;
+            case BuildEffectKinds::RecoveryPath:  questions[RiskKinds::Recovery].push_back(line); break;
+            case BuildEffectKinds::OtherTarget:   questions[RiskKinds::MovedTarget].push_back(line); break;
             case BuildEffectKinds::WrongChecksum: questions[RiskKinds::WrongChecksum].push_back(line); break;
         }
         if (effect.kind == BuildEffectKinds::BreaksHash || effect.kind == BuildEffectKinds::MayBreakHash)
@@ -928,6 +930,8 @@ void BuildJudge::addNote(const UINT8 result, const bool isForMicrocode)
     for (size_t i = 0; i < log.size(); i++) {
         if (log[i].result != result || isAboutMicrocode(before.model, log[i]) != isForMicrocode)
             continue;
+        if (isCompressedBios(&before.model, log[i].index))
+            continue;
         // It belongs to the updates in its file and is always at the end of it, so it says nothing new
         if (before.model.type(log[i].index) == Types::AmiMicrocodeTable)
             continue;
@@ -990,6 +994,26 @@ std::vector<const BuildLogEntry*> BuildJudge::logged(const UINT8 result) const
             entries.push_back(&log[i]);
     }
     return entries;
+}
+
+// What became of the size of a compressed BIOS binary is told with it
+void BuildJudge::addBinaryNotes()
+{
+    static const char* const GROWN = "Grown";
+    static const char* const LEAVES = "Leaves";
+    for (size_t i = 0; i < log.size(); i++) {
+        const UModelIndex & index = log[i].index;
+        if (log[i].result != BuildResults::Packed || !isCompressedBios(&before.model, index))
+            continue;
+        UString text("Compressed BIOS packed again");
+        const UString grown = logTextOf(log, index, BuildResults::Grown);
+        const UString leaves = logTextOf(log, index, BuildResults::Shrunk);
+        if (!grown.isEmpty())
+            text += UString(" and grown") + grown.mid((int)strlen(GROWN));
+        else if (!leaves.isEmpty())
+            text += UString(", leaves") + leaves.mid((int)strlen(LEAVES));
+        outcome.notes.push_back(lineOf(index, text));
+    }
 }
 
 // A line of the log about a file that passed has the one that it passed as its cause
@@ -1114,6 +1138,7 @@ void BuildJudge::judgeLog()
         addNote(results[i]);
         addNote(results[i], true);
     }
+    addBinaryNotes();
     addPassedNote();
     addWidenedNote();
     addHashNote();

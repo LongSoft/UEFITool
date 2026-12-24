@@ -1418,6 +1418,8 @@ bool FfsBuilder::buildItemsIn(const UModelIndex & index, BuiltBytes & data)
         return placeFiles(index, parts, data);
     if (hasOtherSizes && !hasOtherItems && canPlaceMicrocode(index, parts))
         return placeMicrocode(index, parts, data);
+    if (hasOtherSizes && !hasOtherItems && canUsePaddingBehind(index, parts))
+        return usePaddingBehind(parts, data);
     if (hasOtherSizes)
         return joinItems(index, parts, data);
     for (size_t i = 0; i < parts.size(); i++)
@@ -1687,6 +1689,112 @@ bool FfsBuilder::placeMicrocode(const UModelIndex & index, const std::vector<Vol
     if (size != oldSize)
         addLogEntry(index, BuildResults::Grown, usprintf("Body grown from %Xh to %Xh", oldSize, (UINT32)size),
                     causes);
+    return true;
+}
+
+// Whether only compressed BIOS binaries have other sizes, in an item that keeps its own. Directories tell the PSP
+// where to find everything there, so nothing moves
+bool FfsBuilder::canUsePaddingBehind(const UModelIndex & index, const std::vector<VolumePart> & parts) const
+{
+    const UINT8 type = model->type(index);
+    if (type == Types::File || type == Types::Section)
+        return false;
+    for (size_t i = 0; i < parts.size(); i++) {
+        const bool hasOtherSize = (UINT32)parts[i].bytes.size() != model->fullSize(parts[i].index);
+        if (hasOtherSize && !isCompressedBios(model, parts[i].index))
+            return false;
+    }
+    return true;
+}
+
+// Whether a part is a padding of empty bytes that no change is about
+static bool isEmptyPadding(const TreeModel* model, const VolumePart & part)
+{
+    return model->type(part.index) == Types::Padding
+        && isEmptyPlace(part.bytes)
+        && part.bytes == model->full(part.index);
+}
+
+// How many empty bytes lie behind a part, up to the first one that something points at, and what ends them
+UINT32 FfsBuilder::roomBehind(const std::vector<VolumePart> & parts, const size_t part, UModelIndex & blockedBy)
+{
+    blockedBy = UModelIndex();
+    if (part + 1 == parts.size())
+        return 0;
+    const VolumePart & next = parts[part + 1];
+    blockedBy = next.index;
+    if (!isEmptyPadding(model, next) || places.isKept(next.index) || places.isPinned(next.index))
+        return 0;
+    blockedBy = UModelIndex();
+    if (part + 2 < parts.size())
+        blockedBy = parts[part + 2].index;
+    return places.firstReferencedByte(next.index, &blockedBy);
+}
+
+// The changes that the data of an item was packed again for, as the log has them
+std::vector<UModelIndex> FfsBuilder::causesOfPacking(const UModelIndex & index) const
+{
+    for (size_t i = logEntries.size(); i > 0; i--) {
+        if (logEntries[i - 1].index == index && logEntries[i - 1].result == BuildResults::Packed)
+            return logEntries[i - 1].causes;
+    }
+    return std::vector<UModelIndex>();
+}
+
+// Gives a compressed BIOS binary the empty bytes it needs. The padding behind it begins later then
+bool FfsBuilder::takeBytesBehind(const std::vector<VolumePart> & parts, const size_t part)
+{
+    const UModelIndex & binary = parts[part].index;
+    const UINT32 needed = (UINT32)parts[part].bytes.size() - model->fullSize(binary);
+    UModelIndex blockedBy;
+    const UINT32 room = roomBehind(parts, part, blockedBy);
+    if (needed <= room) {
+        const UModelIndex & padding = parts[part + 1].index;
+        addLogEntry(binary, BuildResults::Grown,
+                    usprintf("Grown into the empty padding behind it, %Xh of its %Xh bytes", needed,
+                             model->fullSize(padding)),
+                    causesOfPacking(binary));
+        logEntries.back().written = placesOf(model, padding, 0, needed);
+        return true;
+    }
+    const bool isPointedAt = room > 0 && room < model->fullSize(parts[part + 1].index);
+    if (isPointedAt)
+        addLogEntry(
+            blockedBy, BuildResults::Stays,
+            usprintf("Stays, and leads to the empty bytes at %Xh", model->base(parts[part + 1].index) + room));
+    const UINT32 missing = needed - room;
+    setFailure(ReplaceErrors::NoRoom, binary, usprintf("Lacks %Xh bytes behind it", missing), missing, blockedBy);
+    return false;
+}
+
+// Compressed BIOS binaries take bytes from the empty paddings behind them, or leave more there. All else stays
+bool FfsBuilder::usePaddingBehind(const std::vector<VolumePart> & parts, BuiltBytes & data)
+{
+    data.bytes.clear();
+    UINT32 taken = 0; // From the start of the next part
+    for (size_t i = 0; i < parts.size(); i++) {
+        const UModelIndex & item = parts[i].index;
+        const UINT32 oldSize = model->fullSize(item);
+        const UINT32 size = (UINT32)parts[i].bytes.size();
+        distances.erase(item.internalPointer());
+        data.bytes += parts[i].bytes.mid((int)taken);
+        taken = 0;
+        if (size > oldSize) {
+            if (!takeBytesBehind(parts, i))
+                return false;
+            taken = size - oldSize;
+            continue;
+        }
+        if (size < oldSize) {
+            const bool isBeforeEmpty = i + 1 < parts.size() && isEmptyPadding(model, parts[i + 1]);
+            const char empty = isBeforeEmpty ? parts[i + 1].bytes.at(0) : (char)ERASED_BYTE;
+            data.bytes += UByteArray((int)(oldSize - size), empty);
+            addLogEntry(item, BuildResults::Shrunk,
+                        usprintf("Leaves %Xh more empty bytes behind it", oldSize - size), causesOfPacking(item));
+            logEntries.back().written = placesOf(model, item, size, oldSize - size);
+        }
+        data.bytes += buildAlignmentBytes(item, (UINT32)data.bytes.size());
+    }
     return true;
 }
 

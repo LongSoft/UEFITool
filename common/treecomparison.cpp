@@ -28,6 +28,7 @@ WITHOUT WARRANTIES OR REPRESENTATIONS OF ANY KIND, EITHER EXPRESS OR IMPLIED.
 #include "formats/uefi/uefi_pe.h"
 #include "formats/uefi/uefi_section.h"
 #include "newcode.h"
+#include "packedstream.h"
 #include "rebaseimage.h"
 #include "records.h"
 #include "resolver.h"
@@ -132,11 +133,30 @@ bool TreeComparison::isPaddingBesideMicrocode(const TreeModel & model, const UMo
         && microcodeHolders.count(model.parent(index).internalPointer()) > 0;
 }
 
+// A compressed BIOS binary with a change takes some of the empty bytes behind it, or leaves more of them
+bool TreeComparison::isPaddingBehindBinary(const TreeModel & model, const UModelIndex & index) const
+{
+    if (model.type(index) != Types::Padding || model.rowCount(index) > 0 || index.row() == 0)
+        return false;
+    UModelIndex binary = model.index(index.row() - 1, 0, model.parent(index));
+    if (!model.inImage(binary) || !isCompressedBios(&model, binary))
+        return false;
+    if (&model == &newModel)
+        binary = oldModel.findByBase(newModel.base(binary));
+    return isCompressedBios(&oldModel, binary) && holders.count(binary.internalPointer()) > 0;
+}
+
+// Whether what is empty in a padding is room for something next to it
+bool TreeComparison::canHoldRoom(const TreeModel & model, const UModelIndex & index) const
+{
+    return isPaddingBesideMicrocode(model, index) || isPaddingBehindBinary(model, index);
+}
+
 bool TreeComparison::isRoom(const TreeModel & model, const UModelIndex & index) const
 {
     const bool isPadFile = model.type(index) == Types::File && model.subtype(index) == EFI_FV_FILETYPE_PAD;
     return model.type(index) == Types::FreeSpace
-        || ((isPadFile || isPaddingBesideMicrocode(model, index)) && isEmptyPlace(model.body(index)));
+        || ((isPadFile || canHoldRoom(model, index)) && isEmptyPlace(model.body(index)));
 }
 
 // The same for a whole file that isn't in a tree
@@ -672,7 +692,7 @@ static bool isStartOfUpdate(const TreeModel & model, const ReferenceTarget & tar
 // from data it doesn't know, so both are one item, which begins where the last update ends
 bool TreeComparison::hasSameDataBehindRoom(const UModelIndex & oldItem, const UModelIndex & newItem) const
 {
-    if (!isPaddingBesideMicrocode(oldModel, oldItem) || !isPaddingBesideMicrocode(newModel, newItem))
+    if (!canHoldRoom(oldModel, oldItem) || !canHoldRoom(newModel, newItem))
         return false;
     UByteArray longer = oldModel.body(oldItem);
     UByteArray shorter = newModel.body(newItem);

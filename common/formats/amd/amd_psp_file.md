@@ -26,6 +26,20 @@ the BIOS binary, which the PSP may decompress before the x86 side starts.
 - **Files no directory lists** are searched for in what is left between the items of a raw area, so volumes and
   other items come first.
 
+## Changes
+
+- **The compressed BIOS binary** is the only file here whose data the builder packs again. Its header states the
+  size of the stream, so nothing fills it up, and the size follows. The entry states the unpacked size, which a
+  change in a volume keeps.
+- **In a section** of a file in a volume, the section and the file get the new size too. The binary keeps its
+  place, as entries lead there.
+- **Between other files** it takes the bytes it needs from the empty padding right behind it, and leaves the ones
+  it doesn't need there. Nothing else moves. The room ends at the first byte that something points at, and a
+  padding with any other data gives none. When the bytes don't suffice, the change is refused with how many are
+  missing.
+- **What doesn't follow:** a signature of the BIOS, which covers the unpacked data. It breaks with any change in
+  them, and the builder asks about that.
+
 ## Messages
 
 Listed with the messages of AMD images (PSP-...) in `common/messages.md`.

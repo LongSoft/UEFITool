@@ -19,7 +19,10 @@
 #include <vector>
 
 #include "../../../tests/unit/image_helpers.h"
+#include "../../../tests/unit/parsed_image.h"
 #include "../../../tests/unit/unit_tests.h"
+#include "../../buildoutcome.h"
+#include "../../buildsession.h"
 #include "../../ffsparser.h"
 #include "../../third-party/zlib/zlib.h"
 #include "../../treemodel.h"
@@ -563,6 +566,29 @@ TEST_CASE("The signature of the BIOS covers the unpacked BIOS and the tables of 
         CHECK(infoAndRecords(model, 0x27000) == cases[i].expected);
         CHECK(messageCount(parser, "Signature of the BIOS is invalid") == cases[i].invalid);
     }
+}
+
+TEST_CASE("A change in a compressed BIOS that is signed breaks its signature, which is a question")
+{
+    const std::string bios = biosOfSize(0x1000);
+    const Parsed before(amdImageWithSignedBios(packedBios(bios), (UINT32)bios.size(), RESET_IMAGE | COMPRESSED,
+                                               littleEndianSignature(packedBiosSignature)));
+    const UModelIndex binary = before.model.findByBase(0x28000);
+    REQUIRE(before.model.type(binary) == Types::PspFile);
+    const UModelIndex data = before.model.index(0, 0, binary);
+    REQUIRE(before.model.full(data) == toBytes(bios));
+    std::string other = bios;
+    other.replace(0x100, 0x100, noiseOf(0x100, 7));
+    const ImageChange change = { ChangeKinds::Replace, data, toBytes(other), UString() };
+    const BuildOutcome outcome = tryChanges(before.image(), std::vector<ImageChange>(1, change));
+    CHECK(outcome.refusals.empty());
+    REQUIRE(outcome.questions.size() == 1);
+    CHECK(outcome.questions[0].risk == RiskKinds::BrokenHash);
+    REQUIRE(outcome.questions[0].items.size() == 1);
+    CHECK(outcome.questions[0].items[0].index == before.model.findByBase(0x27000));
+
+    const Parsed after(textOf(outcome.image));
+    CHECK(after.model.uncompressedData(after.model.findByBase(0x28000)) == toBytes(other));
 }
 
 TEST_CASE("A BIOS signature without a BIOS that is all there isn't called invalid")

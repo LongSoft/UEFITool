@@ -101,6 +101,8 @@ private:
     void collectSplitRests(const UModelIndex & index);
     void collectMicrocodeHolders(const TreeModel & model, const UModelIndex & index);
     bool isPaddingBesideMicrocode(const TreeModel & model, const UModelIndex & index) const;
+    bool isPaddingBehindBinary(const TreeModel & model, const UModelIndex & index) const;
+    bool canHoldRoom(const TreeModel & model, const UModelIndex & index) const;
     bool isRoom(const TreeModel & model, const UModelIndex & index) const;
     void addContent(const TreeModel & model, const UModelIndex & parent, const bool withRoom,
                     std::vector<UModelIndex> & items) const;
