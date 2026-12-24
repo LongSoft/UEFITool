@@ -138,6 +138,52 @@ class Commit(Repository):
         self.assertIn('left out: common/formats/two.cpp', self.commit(['common/one.cpp']))
         self.assertEqual(self.git('show', '--name-only', '--format=').split(), ['common/one.cpp'])
 
+    def change_others(self):
+        self.write('common/one.cpp', 'int one = 2;\n')
+        self.write('common/formats/two.cpp', 'int two = 3;\n')
+        self.write('common/new.cpp', 'int three = 3;\n')
+        os.remove(os.path.join(self.repo, 'common/one.md'))
+
+    def tree(self):
+        found = {}
+        for root, folders, names in os.walk(self.repo):
+            folders[:] = [f for f in folders if f != '.git']
+            for name in names:
+                path = os.path.relpath(os.path.join(root, name), self.repo)
+                found[path] = self.read(path)
+        return found
+
+    def test_the_steps_see_the_commit_alone_and_the_other_changes_come_back(self):
+        # A finding in a file that isn't part of the commit stopped it, and a source it lacks went unseen
+        self.change_others()
+        changed, seen, step = self.tree(), [], self.step
+
+        def look(harness, *args):
+            seen.append(self.tree())
+            return step(harness, *args)
+        steps.harness_step = look
+        self.commit(['common/one.cpp'])
+        self.assertEqual(seen, [{'common/one.cpp': 'int one = 2;\n', 'common/formats/two.cpp': 'int two = 2;\n',
+                                 'common/one.md': 'A document\n'}] * 4)
+        self.assertEqual(self.tree(), changed)
+        self.assertEqual(self.git('show', '--name-only', '--format=').split(), ['common/one.cpp'])
+
+    def test_the_other_changes_come_back_after_a_failure_too(self):
+        self.change_others()
+        changed = self.tree()
+        self.failing = 'lint'
+        with self.assertRaises(steps.Stopped):
+            self.commit(['common/one.cpp'])
+        self.assertEqual(self.tree(), changed)
+
+    def test_what_comes_back_is_newer_than_what_was_built_meanwhile(self):
+        # With its old time, a build would take the object of the version at HEAD for current
+        self.change_others()
+        two = os.path.join(self.repo, 'common/formats/two.cpp')
+        os.utime(two, (1000, 1000))
+        self.commit(['common/one.cpp'])
+        self.assertGreater(os.stat(two).st_mtime, 1000)
+
     def test_a_file_staged_before_but_not_named_stops_the_commit(self):
         self.write('common/one.cpp', 'int one = 2;\n')
         self.write('common/formats/two.cpp', 'int two = 3;\n')

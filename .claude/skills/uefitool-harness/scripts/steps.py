@@ -5,6 +5,7 @@ Each was a chain of shell commands before. A chain that goes on after a failed l
 pipe that drops the exit code, let mistakes into commits.
 """
 import collections
+import contextlib
 import filecmp
 import json
 import os
@@ -12,6 +13,7 @@ import re
 import shutil
 import subprocess
 import sys
+import tempfile
 import time
 
 import buildstate
@@ -90,8 +92,44 @@ def stage(repo, chosen):
         raise Stopped('staged before, but not named for this commit: ' + ', '.join(sorted(others)))
 
 
+@contextlib.contextmanager
+def kept_aside(repo, paths):
+    """Puts these changed files back to what HEAD has, and brings the changes back at the end, whatever happens. A
+    file that comes back gets a new time, or a build would go on with what it made of the version at HEAD"""
+    if not paths:
+        yield
+        return
+    aside = tempfile.mkdtemp(prefix='uefitool-aside-')
+    print('their changes are kept in %s meanwhile' % aside, flush=True)
+    changed = [p for p in paths if os.path.lexists(os.path.join(repo, p))]
+    for path in changed:
+        os.makedirs(os.path.dirname(os.path.join(aside, path)), exist_ok=True)
+        shutil.copyfile(os.path.join(repo, path), os.path.join(aside, path))
+    at_head = set(names(commits.git(repo, 'ls-tree', '-r', '-z', '--name-only', 'HEAD')))
+    try:
+        for path in paths:
+            target = os.path.join(repo, path)
+            if path in at_head:
+                os.makedirs(os.path.dirname(target), exist_ok=True)
+                with open(target, 'wb') as f:
+                    f.write(commits.git(repo, 'show', 'HEAD:' + path))
+            else:
+                os.remove(target)
+        yield
+    finally:
+        for path in paths:
+            target = os.path.join(repo, path)
+            if path in changed:
+                os.makedirs(os.path.dirname(target), exist_ok=True)
+                shutil.copyfile(os.path.join(aside, path), target)
+            elif os.path.lexists(target):
+                os.remove(target)
+    shutil.rmtree(aside)
+
+
 def commit(repo, harness, message, files, move=False):
-    """One finished change as one commit: format, lint, the builds and their unit tests come first"""
+    """One finished change as one commit: format, lint, the builds and their unit tests come first. Other changes
+    of the working tree are kept aside, so the steps see what the commit will hold"""
     faults = commits.message_faults(commits.read_text(message))
     if faults:
         raise Stopped('the message: ' + ', '.join(faults))
@@ -101,9 +139,14 @@ def commit(repo, harness, message, files, move=False):
     if unknown or not chosen:
         raise Stopped('nothing changed in ' + (', '.join(unknown) or 'the working tree'))
     print('%d files: %s' % (len(chosen), ', '.join(chosen)))
-    for f in everything:
-        if f not in chosen:
-            print('left out: ' + f)
+    others = [f for f in everything if f not in chosen]
+    for f in others:
+        print('left out: ' + f)
+    with kept_aside(repo, others):
+        commit_alone(repo, harness, message, chosen, move)
+
+
+def commit_alone(repo, harness, message, chosen, move):
     lint = ['lint'] + (['--no-shape'] if move else [])
     steps = [(' '.join(args), lambda args=args: harness_step(harness, *args)) for args in (
         ['format', '--check'], lint, ['build', '--only', TEST_BUILDS + ',root'],
