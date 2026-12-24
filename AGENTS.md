@@ -130,7 +130,7 @@ The engine is in `common/`. It builds with Qt types (`QByteArray`, `QString`) or
   `LittleEndianBits` in a union (`common/littleendian.h`). An integer whose bytes are searched for, hashed
   or shown as text is an `LE_` variable too.
 - **Casts:** write pointer casts as `reinterpret_cast` or `static_cast`, so a search finds them.
-- **Line length:** new code at most 115 columns. Comments are 2 to 4 lines and explain why.
+- **Line length:** new code at most 115 columns. Comments have at most 4 lines and explain why.
 - **Layout:** `.clang-format` holds the style. Format the lines you change with `git clang-format` (the
   harness's `format` command), and leave older lines as they are.
 - **Messages:** every message has a level, by the function that adds it (`common/messages.h`):
