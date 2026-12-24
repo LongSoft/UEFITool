@@ -26,6 +26,7 @@ struct VolumePart {
     UModelIndex index;
     UByteArray bytes;
     size_t newItem; // The number of a new one
+    UModelIndex neighbour; // The item that a new one goes next to, invalid for one that goes into the volume
 };
 
 // An item that isn't where it was
@@ -33,6 +34,19 @@ struct MovedPart {
     size_t part;
     UINT32 from;
     UINT32 to;
+};
+
+// An item that is on the other side of one that has to stay than before, or of several, and the last it passed
+struct PassedPart {
+    size_t part;
+    size_t stayingPart;
+    bool isBehind;
+};
+
+// What the items of a volume may do beyond moving up and down, when it lacks room
+struct LayoutFreedom {
+    bool canPass; // Those that have to stay
+    LayoutFreedom() : canPass(false) { }
 };
 
 // An item that has to stay, and why
@@ -55,7 +69,9 @@ struct VolumeLayout {
     UByteArray body;              // Empty when the items don't fit
     UINT32 usedSpace;             // Where the free space begins, counted from the start of the volume
     std::vector<MovedPart> moved; // From the first to the last
-    UINT32 missing;               // How many bytes are too few
+    std::vector<PassedPart> passed;
+    UINT32 missing;      // How many bytes are too few
+    UINT32 missingAtEnd; // The same at the end of a volume whose items may pass others, 0 if they can't get there
     UModelIndex blockedBy;        // The item that stays and is in the way, invalid for the end of the volume
     UModelIndex keepsSize;        // One that has to end with the volume, and can't with its new size
     UINT8 endProblem;             // Why not
@@ -66,8 +82,10 @@ struct VolumeLayout {
 };
 
 // Puts the items of a volume into a body of a size. Empty pad files give room and fill what is left of it, and
-// free space ends the volume. The items that have to stay do so, and what stands at the end
+// free space ends the volume. The items that have to stay do so, and what stands at the end. What a freedom allows
+// is only done where the items fit in no other way
 VolumeLayout layOutVolume(const TreeModel* model, ItemPlaces & places, const UModelIndex & volume,
-                          const std::vector<VolumePart> & parts, const UINT32 bodySize);
+                          const std::vector<VolumePart> & parts, const UINT32 bodySize,
+                          const LayoutFreedom & freedom = LayoutFreedom());
 
 #endif // VOLUMELAYOUT_H

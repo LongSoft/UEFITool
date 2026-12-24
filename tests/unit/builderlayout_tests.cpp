@@ -34,20 +34,6 @@ namespace {
 
 TEST_SUITE_BEGIN("builder layout");
 
-// The same volume with blocks of 100h bytes
-static std::string withSmallBlocks(std::string volume)
-{
-    const size_t count = volume.size() / 0x100;
-    put(volume, 0x38, count, 4);
-    put(volume, 0x3C, 0x100, 4);
-    put(volume, 0x32, 0, 2);
-    UINT16 sum = 0;
-    for (size_t i = 0; i < 0x48; i += 2)
-        sum = (UINT16)(sum + (UINT8)volume[i] + ((UINT8)volume[i + 1] << 8));
-    put(volume, 0x32, (UINT16)(0x10000 - sum), 2);
-    return volume;
-}
-
 static ReplaceResult resized(const Parsed & before, const char letter, const size_t size, std::string & image,
                              std::vector<BuildLogEntry>* log = NULL)
 {
@@ -264,8 +250,11 @@ TEST_CASE("Packed data that grows makes its section, its file and the volumes ar
 
 TEST_CASE("A volume in a file doesn't grow for an item in it that stays in the way")
 {
-    const std::string staying = ffsFile('F', EFI_FV_FILETYPE_RAW, std::string(0x20, 'F'), FFS_ATTRIB_FIXED);
-    const std::string inner = withSmallBlocks(volumeOf(fileWith('A', 0x20), staying, fileWith('B', 0x20)));
+    // One driver can't pass the other, which would start later than now
+    const std::string data = ffsSection(EFI_SECTION_RAW, std::string(0x20, 'F'));
+    const std::string staying = ffsFile('F', EFI_FV_FILETYPE_DRIVER, data, FFS_ATTRIB_FIXED);
+    const std::string inner =
+        withSmallBlocks(volumeOf(typedFile('A', EFI_FV_FILETYPE_DRIVER, 0x20), staying, fileWith('B', 0x20)));
     const std::string section = ffsSection(EFI_SECTION_FIRMWARE_VOLUME_IMAGE, inner);
     const Parsed before(volumeOf(ffsFile('P', EFI_FV_FILETYPE_FIRMWARE_VOLUME_IMAGE, section), padFile(0x1000)));
     std::string image;
@@ -725,6 +714,7 @@ TEST_CASE("The log of a build that fails says what was tried, what stays and wha
     CHECK(decisionsOn(before.model, log, before.file('C')) == "Stays, as its file attributes say so\n");
     CHECK(decisionsOn(before.model, log, volume)
           == "Step 1, a larger window: nothing here gains from it\n"
+             "Step 2, files pass those that stay: lacks 8h bytes, 8h before\n"
              "Laid out anew: items 5, staying 1, room in empty pad files 80h\n"
              "Lacks 8h bytes in front of an item that stays: C\n");
     REQUIRE_FALSE(log.empty());
@@ -810,21 +800,6 @@ TEST_CASE("The log tells how a volume grew, and how well its data was packed")
     const std::string packing = decisionsOn(before.model, log, zlib);
     CHECK(packing.find("Packing with ") == 0);
     CHECK(packing.find("h bytes, ") != std::string::npos);
-}
-
-static std::string letters(const Parsed & parsed, const UModelIndex & volume)
-{
-    std::string names;
-    for (int i = 0; i < parsed.model.rowCount(volume); i++) {
-        const UModelIndex item = parsed.model.index(i, 0, volume);
-        if (parsed.model.type(item) == Types::FreeSpace)
-            names += '.';
-        else if (parsed.model.subtype(item) == EFI_FV_FILETYPE_PAD)
-            names += '_';
-        else
-            names += parsed.model.header(item).at(0);
-    }
-    return names;
 }
 
 TEST_CASE("A new file goes in front of or behind another one, or into the volume")
@@ -1529,7 +1504,9 @@ static ItemChanges keeping(ItemChanges changes, const UModelIndex & index)
 TEST_CASE("An item that is to be kept in place stays there, and what follows it in the way is refused")
 {
     // Without room in front of the kept file, the build fails and names it
-    const Parsed tight(volumeOf(fileWith('A', 0x20), fileWith('B', 0x20), padFile(0x400), fileWith('C', 0x20)));
+    const Parsed tight(volumeOf(typedFile('A', EFI_FV_FILETYPE_DRIVER, 0x20),
+                                typedFile('B', EFI_FV_FILETYPE_DRIVER, 0x20), padFile(0x400),
+                                fileWith('C', 0x20)));
     const ItemChanges larger = replacing(tight.raw('A'), std::string(0x40, 'A'), true);
     std::string image;
     REQUIRE(built(tight, larger, image).error == ReplaceErrors::None);
@@ -1553,8 +1530,9 @@ TEST_CASE("A section that is to be kept in place keeps its file there, and its o
 {
     std::vector<std::string> sections(1, ffsSection(EFI_SECTION_RAW, std::string(0x20, 'B')));
     sections.push_back(ffsSection(EFI_SECTION_USER_INTERFACE, std::string("n\0\0\0", 4)));
-    const std::string file = ffsFile('B', EFI_FV_FILETYPE_FREEFORM, joinSections(sections));
-    const Parsed before(volumeOf(fileWith('A', 0x20), file, padFile(0x400), fileWith('C', 0x20)));
+    const std::string file = ffsFile('B', EFI_FV_FILETYPE_DRIVER, joinSections(sections));
+    const Parsed before(
+        volumeOf(typedFile('A', EFI_FV_FILETYPE_DRIVER, 0x20), file, padFile(0x400), fileWith('C', 0x20)));
     const UModelIndex name = before.model.index(1, 0, before.file('B'));
     std::string image;
     const ReplaceResult moved =
@@ -1585,7 +1563,8 @@ TEST_CASE("A section that gets other data stays where it is to be kept, though o
 
 TEST_CASE("An item that is to be kept in place can get other data, but can't go")
 {
-    const Parsed before(volumeOf(fileWith('A', 0x20), fileWith('B', 0x20), fileWith('C', 0x20)));
+    const Parsed before(volumeOf(typedFile('A', EFI_FV_FILETYPE_DRIVER, 0x20),
+                                 typedFile('B', EFI_FV_FILETYPE_DRIVER, 0x20), fileWith('C', 0x20)));
     std::string image;
     const ItemChanges other = replacing(before.raw('B'), std::string(0x20, 'X'), true);
     REQUIRE(built(before, keeping(other, before.file('B')), image).error == ReplaceErrors::None);

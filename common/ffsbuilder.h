@@ -55,7 +55,8 @@ enum : UINT8 {
     NotLinked = 13, // New code that can't run in its place, as it can't be linked for it
     Unaligned = 14, // New code that is linked for its place, but asks for more alignment than that has
     Renewed = 15,   // A hash that no signature covers, calculated anew over a change
-    Passed = 16,    // A file that is on the other side of one that has to stay now. That one is the cause
+    Passed = 16,    // A file that is on the other side of one that has to stay now. That one is the cause. For a
+                    // new file, the volume stands for it
     Reordered = 17, // A volume whose drivers got another order
     Widened = 18,   // Data packed with a larger LZMA window than before
     Stays = 19,  // From here on it isn't what the build did, but what it decided on the way and why: an item that
@@ -131,6 +132,7 @@ struct ReplaceResult {
     UModelIndex blockedBy; // The item that is in the way, such as one that has to stay, if it isn't the end
     UINT32 largest;        // No microcode update larger than this fits. A smaller one can still lack room for the
                            // file around it. 0 if it isn't known
+    bool hasOtherOrders;   // Whether files were allowed to pass those that have to stay, and that didn't help
 };
 
 // A line of the build log: an item, what is said about it, and the items that are the reason for it: the one that
@@ -300,6 +302,7 @@ private:
     std::map<const void*, std::map<UINT32, NewHash>> newHashes; // By the item that holds them, and the place in it
     std::map<const void*, PackedBefore> packedBefore;           // By the section. Packing takes long
     std::set<const void*> widenedSections; // That may have a larger window, as a volume lacks room
+    std::set<const void*> passingVolumes;  // Whose files may pass those that have to stay, for the same reason
     bool lacksRoomForFiles;                // Whether that is what made the build fail
 
     void reset();
@@ -310,7 +313,8 @@ private:
     void buildAndCheck(const UModelIndex & root, UByteArray & image);
     void startOver(const BuildStart & start);
     bool widenSectionsIn(const UModelIndex & volume);
-    bool prepareStep(const UINT8 step, const UModelIndex & volume);
+    bool letFilesPassIn(const UModelIndex & volume, UString & reason);
+    bool prepareStep(const UINT8 step, const UModelIndex & volume, UString & reason);
     void buildWithMoreRoom(const UModelIndex & root, const BuildStart & start, UByteArray & image);
     bool isInOtherChange(const UModelIndex & index) const;
     bool markNewHash(const RenewableHash & hash, const UByteArray & oldImage, const UByteArray & image);
@@ -332,6 +336,7 @@ private:
                      UByteArray & item);
     void setFailure(const UINT8 error, const UModelIndex & index, const UString & text, const UINT32 missing = 0,
                     const UModelIndex & blockedBy = UModelIndex());
+    void logPassed(const UModelIndex & index, const std::vector<VolumePart> & parts, const VolumeLayout & layout);
     void logLayout(const UModelIndex & index, const std::vector<VolumePart> & parts, const VolumeLayout & layout);
     void logPacking(const UModelIndex & index, const PackedData & packed, const UString & window = UString());
     bool isInBuild(const UModelIndex & root, const UModelIndex & index) const;

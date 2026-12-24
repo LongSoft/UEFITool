@@ -22,6 +22,7 @@ WITHOUT WARRANTIES OR REPRESENTATIONS OF ANY KIND, EITHER EXPRESS OR IMPLIED.
 #include "formats/uefi/uefi_volume.h"
 #include "layout.h"
 #include "records.h"
+#include "startorder.h"
 #include "types.h"
 #include "utility.h"
 
@@ -161,6 +162,15 @@ static UByteArray fillRoom(const UByteArray & oldVolume, const std::vector<OldPa
     return room + padFile(facts, left);
 }
 
+// Whether a file ends with its volume, where the processor or a debugger looks for it
+static bool endsWithVolume(const TreeModel* model, const VolumePart & part, const VolumeFacts & facts)
+{
+    if (!part.index.isValid())
+        return false;
+    const UINT32 oldEnd = model->offset(part.index) + model->fullSize(part.index);
+    return part.bytes.left(sizeof(EFI_GUID)) == EFI_FFS_VOLUME_TOP_FILE_GUID && oldEnd == facts.oldSize;
+}
+
 // What the layout has to know about an item. What follows the free space keeps its distance to the end
 static LayoutItem layoutItemOf(const TreeModel* model, const StayReason & reason, const VolumePart & part,
                                const VolumeFacts & facts, const bool isBehindFreeSpace)
@@ -174,11 +184,9 @@ static LayoutItem layoutItemOf(const TreeModel* model, const StayReason & reason
     }
     if (!part.index.isValid())
         return item;
-    const UINT32 oldEnd = model->offset(part.index) + model->fullSize(part.index);
     item.offset = model->offset(part.index);
     item.isFixed = !isFile || isBehindFreeSpace || reason.reason != StayReasons::None;
-    const UByteArray name = part.bytes.left(sizeof(EFI_GUID));
-    if (isBehindFreeSpace || (name == EFI_FFS_VOLUME_TOP_FILE_GUID && oldEnd == facts.oldSize)) {
+    if (isBehindFreeSpace || endsWithVolume(model, part, facts)) {
         const UINT32 oldSize = model->fullSize(part.index);
         item.offset = facts.newSize - (facts.oldSize - item.offset) + oldSize - item.size;
         item.isFixed = true;
@@ -204,16 +212,97 @@ static UINT8 endProblemOf(const LayoutItem & item, const UINT32 oldOffset, const
     return EndProblems::None;
 }
 
+// The parts of a volume that get a place, by their numbers, and what the layout has to know about them
+struct PlacedParts {
+    std::vector<size_t> numbers;
+    std::vector<LayoutItem> items;
+    size_t behindFreeSpace; // How many are in front of the free space
+};
+
+// Whether nothing passes an item that has to stay: one that isn't a file, as the parser looks for no files behind
+// it, one at the end of the volume, and one that a new file is to be next to
+static bool isAlwaysPassedByNone(const TreeModel* model, const std::vector<VolumePart> & parts,
+                                 const PlacedParts & placed, const size_t item, const VolumeFacts & facts)
+{
+    if (item >= placed.behindFreeSpace)
+        return true;
+    const VolumePart & part = parts[placed.numbers[item]];
+    if (model->type(part.index) != Types::File || endsWithVolume(model, part, facts))
+        return true;
+    for (size_t i = 0; i < parts.size(); i++) {
+        if (parts[i].neighbour.isValid() && parts[i].neighbour == part.index)
+            return true;
+    }
+    return false;
+}
+
+// Which items can't pass which that have to stay. Firmware starts files in their order, and of two with the same
+// GUID it finds the first. A new file that only goes into the volume has no place in the order yet
+static Barriers barriersIn(const TreeModel* model, const std::vector<VolumePart> & parts,
+                           const PlacedParts & placed, const VolumeFacts & facts)
+{
+    std::vector<EFI_FFS_FILE_HEADER> headers(placed.items.size(), EFI_FFS_FILE_HEADER());
+    for (size_t i = 0; i < placed.numbers.size(); i++)
+        (void)ByteReader(parts[placed.numbers[i]].bytes).read(0, headers[i]);
+    Barriers barriers;
+    for (size_t i = 0; i < placed.items.size(); i++) {
+        if (!placed.items[i].isFixed)
+            continue;
+        const bool stopsAll = isAlwaysPassedByNone(model, parts, placed, i, facts);
+        for (size_t j = 0; j < placed.numbers.size(); j++) {
+            const VolumePart & part = parts[placed.numbers[j]];
+            const bool hasOrder = part.index.isValid() || part.neighbour.isValid();
+            const bool areStarted = hasOrder && isStartedType(headers[i].Type) && isStartedType(headers[j].Type);
+            const bool isTwin = memcmp(&headers[i].Name, &headers[j].Name, sizeof(EFI_GUID)) == 0;
+            if (!placed.items[j].isFixed && (stopsAll || areStarted || isTwin))
+                barriers.insert(std::make_pair(j, i));
+        }
+    }
+    return barriers;
+}
+
+static Layout placeParts(const TreeModel* model, const std::vector<VolumePart> & parts, const PlacedParts & placed,
+                         const VolumeFacts & facts, const LayoutFreedom & freedom)
+{
+    const LayoutRules rules = { facts.headerSize, facts.newSize, FILE_GRANULARITY, sizeof(EFI_FFS_FILE_HEADER) };
+    const UINT64 pairs = (UINT64)placed.items.size() * placed.items.size() / 4; // The most, with half of each kind
+    if (!freedom.canPass || pairs > MOST_PAIRS_TO_PASS)
+        return placeItems(placed.items, rules);
+    return placeItemsPastFixed(placed.items, rules, barriersIn(model, parts, placed, facts));
+}
+
+// The items that passed others, by their places in the old and the new order
+static std::vector<PassedPart> passedIn(const PlacedParts & placed, const std::vector<UINT32> & offsets)
+{
+    std::vector<PassedPart> passed;
+    for (size_t i = 0; i < placed.numbers.size(); i++) {
+        PassedPart part = { placed.numbers[i], SIZE_MAX, false };
+        for (size_t j = 0; j < placed.numbers.size() && !placed.items[i].isFixed; j++) {
+            const bool isBehindNow = offsets[j] < offsets[i];
+            if (!placed.items[j].isFixed || isBehindNow == (j < i))
+                continue;
+            // Of those that it is behind now the last one, and of the others the first
+            if (part.stayingPart == SIZE_MAX || isBehindNow)
+                part.stayingPart = placed.numbers[j];
+            part.isBehind = isBehindNow;
+        }
+        if (part.stayingPart != SIZE_MAX)
+            passed.push_back(part);
+    }
+    return passed;
+}
+
 static VolumeLayout layOutParts(const TreeModel* model, ItemPlaces & places, const UModelIndex & volume,
                                 const std::vector<VolumePart> & parts, const UINT32 bodySize,
-                                const LatestStarts & latestStarts)
+                                const LatestStarts & latestStarts, const LayoutFreedom & freedom)
 {
     const VolumeFacts facts = factsOf(model, volume, bodySize);
     VolumeLayout layout = VolumeLayout();
     layout.usedSpace = facts.newSize;
 
-    std::vector<size_t> placed; // The parts that get a place, by number
-    std::vector<LayoutItem> items;
+    PlacedParts placedParts = PlacedParts();
+    std::vector<size_t> & placed = placedParts.numbers;
+    std::vector<LayoutItem> & items = placedParts.items;
     std::vector<OldPad> pads;
     bool isBehindFreeSpace = false;
     bool hasDataBehind = false; // An item behind the free space got a place
@@ -250,6 +339,8 @@ static VolumeLayout layOutParts(const TreeModel* model, ItemPlaces & places, con
         // The parser ends the files where a file header is empty, and only then finds the data behind it
         items.back().needsRoom = isBehindFreeSpace && !hasDataBehind;
         hasDataBehind = isBehindFreeSpace;
+        if (!isBehindFreeSpace)
+            placedParts.behindFreeSpace = placed.size();
     }
 
     for (size_t i = 0; i < placed.size(); i++) {
@@ -268,19 +359,28 @@ static VolumeLayout layOutParts(const TreeModel* model, ItemPlaces & places, con
     const LayoutItem end = { 0, FILE_GRANULARITY, 0, facts.newSize, true, false };
     if (endsWithPad)
         items.push_back(end);
-    const LayoutRules rules = { facts.headerSize, facts.newSize, FILE_GRANULARITY, sizeof(EFI_FFS_FILE_HEADER) };
-    const Layout found = placeItems(items, rules);
+    const Layout found = placeParts(model, parts, placedParts, facts, freedom);
     if (found.missing > 0) {
         layout.missing = found.missing;
+        layout.missingAtEnd = found.missingAtEnd;
         if (found.blockedBy < placed.size())
             layout.blockedBy = parts[placed[found.blockedBy]].index;
         return layout;
     }
 
+    layout.passed = passedIn(placedParts, found.offsets);
+    std::vector<size_t> order;
+    for (size_t i = 0; i < items.size(); i++)
+        order.push_back(i);
+    std::stable_sort(order.begin(), order.end(), [&found](const size_t left, const size_t right) {
+        return found.offsets[left] < found.offsets[right];
+    });
+
     const UByteArray oldVolume = model->full(volume);
     UINT32 position = facts.headerSize;
     UINT32 freeSpace = 0; // Where it begins, when data follows it
-    for (size_t i = 0; i < items.size(); i++) {
+    for (size_t next = 0; next < order.size(); next++) {
+        const size_t i = order[next];
         layout.newRoom += found.offsets[i] - position;
         if (i < placed.size() && latestStarts.count(placed[i]) > 0) {
             // One pad file takes the room and what is left of the old one
@@ -329,12 +429,14 @@ static VolumeLayout layOutParts(const TreeModel* model, ItemPlaces & places, con
 }
 
 VolumeLayout layOutVolume(const TreeModel* model, ItemPlaces & places, const UModelIndex & volume,
-                          const std::vector<VolumePart> & parts, const UINT32 bodySize)
+                          const std::vector<VolumePart> & parts, const UINT32 bodySize,
+                          const LayoutFreedom & freedom)
 {
     const UINT8 emptyByte = factsOf(model, volume, bodySize).emptyByte;
     LatestStarts latestStarts;
     while (true) {
-        const VolumeLayout layout = layOutParts(model, places, volume, parts, bodySize, latestStarts);
+        const VolumeLayout layout =
+            layOutParts(model, places, volume, parts, bodySize, latestStarts, LayoutFreedom());
         size_t inTheWay = 0;
         while (inTheWay < parts.size() && parts[inTheWay].index != layout.blockedBy)
             inTheWay++;
@@ -343,8 +445,11 @@ VolumeLayout layOutVolume(const TreeModel* model, ItemPlaces & places, const UMo
             && layout.blockedBy.isValid()
             && inTheWay < parts.size()
             && latestStarts.count(inTheWay) == 0;
-        if (!canGiveRoom || !findLatestStart(model, places, parts[inTheWay], emptyByte, start))
-            return layout;
+        if (!canGiveRoom || !findLatestStart(model, places, parts[inTheWay], emptyByte, start)) {
+            if (layout.missing == 0 || !freedom.canPass)
+                return layout;
+            return layOutParts(model, places, volume, parts, bodySize, latestStarts, freedom);
+        }
         latestStarts[inTheWay] = start;
     }
 }

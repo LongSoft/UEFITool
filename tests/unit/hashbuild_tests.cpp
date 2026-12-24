@@ -17,6 +17,7 @@
 #include <utility>
 #include <vector>
 
+#include "../../common/buildoutcome.h"
 #include "../../common/ffsbuilder.h"
 #include "../../common/formats/ami/ami_hash_file.h"
 #include "../../common/formats/intel/intel_flash_descriptor.h"
@@ -431,6 +432,20 @@ static std::string chainOfHashes(const std::string & firstFile)
     const std::string outer =
         hashEntry(sha2(second, false), topAddress(size, HASHED_VOLUME_SIZE), HASHED_VOLUME_SIZE) + blank;
     return first + second + topVolume(std::vector<std::string>(1, amiHashFileOf(outer, AMI_HASH_FILE_GUID)));
+}
+
+TEST_CASE("A hash over a volume is right after a file in it passed one that has to stay")
+{
+    HashedImage contents = imageWithThreeFiles();
+    const Parsed before(contents.make());
+    ItemChanges changes = replacing(before.raw('A'), std::string(0x180, 'D'), true);
+    changes.kept.push_back(before.file('B'));
+    std::vector<BuildLogEntry> log;
+    const Parsed after(builtWithNewHashes(before, changes, &log));
+    CHECK(entriesOf(log, BuildResults::Passed).size() == 1);
+    CHECK(entriesOf(log, BuildResults::Renewed).size() == 1);
+    CHECK(letters(after, after.model.parent(after.file('B'))).find("_BA") == 0);
+    CHECK(judgeBuild(before.image(), after.image(), changes, log).canBeSaved());
 }
 
 TEST_CASE("A hash over another hash is calculated behind it")

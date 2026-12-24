@@ -59,7 +59,7 @@ struct LaidOut {
     {
         const std::vector<UModelIndex> items = childrenOf(image.model, holder);
         for (size_t i = 0; i < items.size(); i++) {
-            const VolumePart part = { items[i], image.model.full(items[i]), 0 };
+            const VolumePart part = { items[i], image.model.full(items[i]), 0, UModelIndex() };
             parts.push_back(part);
             if (image.model.type(items[i]) == Types::IntelMicrocode)
                 updates.push_back(i);

@@ -22,6 +22,7 @@ WITHOUT WARRANTIES OR REPRESENTATIONS OF ANY KIND, EITHER EXPRESS OR IMPLIED.
 
 // Whether firmware starts a file, or looks into it, when its turn comes in the volume: PEI modules, drivers, MM
 // modules, their cores and volume images
+bool isStartedType(const UINT8 type);
 bool isStartedFile(const TreeModel & model, const UModelIndex & file);
 
 // Whether a file can lie anywhere in a volume of drivers: a driver, an MM module, an application, or data that

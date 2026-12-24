@@ -48,6 +48,9 @@ std::string volumeOf(const std::string & first, const std::string & second, cons
 // an empty pad file
 std::string volumeInOrder(const std::string & letters);
 
+// The same volume with blocks of 100h bytes
+std::string withSmallBlocks(std::string volume);
+
 // The first file with raw data of a letter, wherever it is
 UModelIndex fileOf(const TreeModel & model, const UModelIndex & index, const char letter);
 
@@ -82,6 +85,9 @@ struct Parsed {
     size_t dataSize(const char letter) const { return (size_t)model.bodySize(raw(letter)); }
 };
 
+// The letters of the files in a volume, with _ for a pad file and . for free space
+std::string letters(const Parsed & parsed, const UModelIndex & volume);
+
 // Builds the image with items inserted and removed
 ReplaceResult built(const Parsed & before, const ItemChanges & changes, std::string & image,
                     std::vector<BuildLogEntry>* log = NULL);
@@ -91,6 +97,9 @@ ItemChanges inserting(const UModelIndex & index, const UINT8 place, const std::s
 ItemChanges replacing(const UModelIndex & index, const std::string & bytes, const bool isBody);
 
 ItemChanges removing(const UModelIndex & index);
+
+// All changes of both
+ItemChanges together(const ItemChanges & first, const ItemChanges & second);
 
 static const UINT32 TE_STRIPPED = 0x100;
 static const size_t TE_ADDRESS = 0x40; // In the image

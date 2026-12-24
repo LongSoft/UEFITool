@@ -17,7 +17,10 @@
 #include "../../common/formats/uefi/uefi_file.h"
 #include "../../common/formats/uefi/uefi_pe.h"
 #include "../../common/formats/uefi/uefi_section.h"
+#include "../../common/formats/uefi/uefi_volume.h"
 #include "../../common/types.h"
+
+static const size_t VOLUME_HEADER_SIZE = 0x48; // With a block map of two entries
 
 std::string textOf(const UByteArray & bytes)
 {
@@ -81,6 +84,21 @@ std::string volumeInOrder(const std::string & letters)
     return ffsVolume(files, 0x1000);
 }
 
+std::string withSmallBlocks(std::string volume)
+{
+    static const size_t BLOCK_SIZE = 0x100;
+    const size_t map = sizeof(EFI_FIRMWARE_VOLUME_HEADER);
+    const size_t checksum = offsetof(EFI_FIRMWARE_VOLUME_HEADER, Checksum);
+    put(volume, map + offsetof(EFI_FV_BLOCK_MAP_ENTRY, NumBlocks), volume.size() / BLOCK_SIZE, sizeof(UINT32));
+    put(volume, map + offsetof(EFI_FV_BLOCK_MAP_ENTRY, Length), BLOCK_SIZE, sizeof(UINT32));
+    put(volume, checksum, 0, sizeof(UINT16));
+    UINT16 sum = 0;
+    for (size_t i = 0; i < VOLUME_HEADER_SIZE; i += sizeof(UINT16))
+        sum = (UINT16)(sum + (UINT8)volume[i] + ((UINT8)volume[i + 1] << 8));
+    put(volume, checksum, (UINT16)(0U - sum), sizeof(UINT16));
+    return volume;
+}
+
 UModelIndex fileOf(const TreeModel & model, const UModelIndex & index, const char letter)
 {
     if (model.type(index) == Types::File && model.header(index).at(0) == letter)
@@ -89,6 +107,21 @@ UModelIndex fileOf(const TreeModel & model, const UModelIndex & index, const cha
     for (int i = 0; i < model.rowCount(index) && !found.isValid(); i++)
         found = fileOf(model, model.index(i, 0, index), letter);
     return found;
+}
+
+std::string letters(const Parsed & parsed, const UModelIndex & volume)
+{
+    std::string names;
+    for (int i = 0; i < parsed.model.rowCount(volume); i++) {
+        const UModelIndex item = parsed.model.index(i, 0, volume);
+        if (parsed.model.type(item) == Types::FreeSpace)
+            names += '.';
+        else if (parsed.model.subtype(item) == EFI_FV_FILETYPE_PAD)
+            names += '_';
+        else
+            names += parsed.model.header(item).at(0);
+    }
+    return names;
 }
 
 ReplaceResult built(const Parsed & before, const ItemChanges & changes, std::string & image,
@@ -126,6 +159,16 @@ ItemChanges removing(const UModelIndex & index)
     return changes;
 }
 
+ItemChanges together(const ItemChanges & first, const ItemChanges & second)
+{
+    ItemChanges all = first;
+    all.replacements.insert(all.replacements.end(), second.replacements.begin(), second.replacements.end());
+    all.insertions.insert(all.insertions.end(), second.insertions.begin(), second.insertions.end());
+    all.removals.insert(all.removals.end(), second.removals.begin(), second.removals.end());
+    all.kept.insert(all.kept.end(), second.kept.begin(), second.kept.end());
+    return all;
+}
+
 // A block of base relocations with one entry, filled up to a multiple of 4 bytes, and where it is in memory
 static const UINT32 TE_RELOCATIONS_SIZE = EFI_IMAGE_SIZEOF_BASE_RELOCATION + 4;
 static const UINT32 TE_RELOCATIONS_ADDRESS = 0x200;
@@ -151,8 +194,6 @@ std::string teLinkedFor(const UINT32 address, const bool hasRelocations)
     put(te, offsetof(EFI_COMMON_SECTION_HEADER, Size), te.size(), sizeof(EFI_COMMON_SECTION_HEADER::Size));
     return te;
 }
-
-static const size_t VOLUME_HEADER_SIZE = 0x48; // With a block map of two entries
 
 std::string volumeWithModules(const size_t size, const UINT32 address, const bool hasRelocations,
                               const size_t volumeSize)

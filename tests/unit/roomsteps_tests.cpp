@@ -17,6 +17,7 @@ WITHOUT WARRANTIES OR REPRESENTATIONS OF ANY KIND, EITHER EXPRESS OR IMPLIED.
 
 #include "../../common/buildoutcome.h"
 #include "../../common/compression/packing.h"
+#include "../../common/compression/tiano.h"
 #include "../../common/ffsbuilder.h"
 #include "../../common/formats/uefi/uefi_file.h"
 #include "../../common/formats/uefi/uefi_section.h"
@@ -203,6 +204,220 @@ TEST_CASE("What fails for another reason than room takes no steps")
     const StepResult built = builtUpTo(before, twice, RoomSteps::Order);
     CHECK(built.result.error == ReplaceErrors::Overlapping);
     CHECK(built.steps.empty());
+}
+
+static ItemChanges keeping(ItemChanges changes, const UModelIndex & index)
+{
+    changes.kept.push_back(index);
+    return changes;
+}
+
+static ItemChanges larger(const Parsed & before, const char letter, const size_t size)
+{
+    return replacing(before.raw(letter), std::string(size, letter), true);
+}
+
+static const char* const NO_WINDOW = "Step 1, a larger window: nothing here gains from it\n";
+
+// What a build up to the second step says about it. Without the step, and where it isn't tried or gains nothing,
+// the build fails like before
+static std::string whyNotPassed(const Parsed & before, const ItemChanges & changes, const bool isTried)
+{
+    const StepResult today = builtUpTo(before, changes, RoomSteps::Window);
+    const StepResult built = builtUpTo(before, changes, RoomSteps::Passing);
+    CHECK(today.result.error == ReplaceErrors::NoRoom);
+    CHECK_FALSE(today.result.hasOtherOrders);
+    CHECK(built.result.error == ReplaceErrors::NoRoom);
+    CHECK(built.result.missing == today.result.missing);
+    CHECK(built.result.blockedBy == today.result.blockedBy);
+    CHECK(built.result.hasOtherOrders == isTried);
+    REQUIRE(built.steps.find(NO_WINDOW) == 0);
+    return built.steps.substr(std::string(NO_WINDOW).size());
+}
+
+TEST_CASE("A file passes one that has to stay when it has no other place")
+{
+    const Parsed before(ffsVolume({ fileWith('A', 0x100), fileWith('W', 0x100), fileWith('B', 0x20) }, 0x1000));
+    const UModelIndex volume = before.model.parent(before.file('A'));
+    REQUIRE(letters(before, volume) == "AWB.");
+    const ItemChanges changes = keeping(larger(before, 'A', 0x11C), before.file('W'));
+    const StepResult built = builtUpTo(before, changes, RoomSteps::Passing);
+    REQUIRE(built.result.error == ReplaceErrors::None);
+    CHECK(built.steps
+          == NO_WINDOW + std::string("Step 2, files pass those that stay: fits, 18h bytes were lacking\n"));
+    const Parsed after(built.image);
+    CHECK(letters(after, after.model.parent(after.file('A'))) == "_WAB.");
+    CHECK(after.place('W') == before.place('W'));
+    CHECK(after.dataSize('A') == 0x11C);
+    CHECK(after.messages == before.messages);
+
+    const std::vector<BuildLogEntry> passed = linesOf(built, BuildResults::Passed);
+    REQUIRE(passed.size() == 1);
+    CHECK(passed[0].index == before.file('A'));
+    CHECK(passed[0].causes == std::vector<UModelIndex>(1, before.file('W')));
+    CHECK(str(passed[0].text) == str(usprintf("Moved from 48h to %Xh, behind one that stays", after.place('A'))));
+    CHECK(linesOf(built, BuildResults::Moved).size() == 1);
+
+    const BuildOutcome outcome = judgeBuild(before.image(), after.image(), changes, built.log);
+    CHECK(outcome.canBeSaved());
+    CHECK(outcome.questions.empty());
+    bool isNoted = false;
+    for (size_t i = 0; i < outcome.notes.size(); i++)
+        isNoted = isNoted || str(outcome.notes[i].text).find("Moved behind ") == 0;
+    CHECK(isNoted);
+
+    // Where a smaller file fits in front, nothing passes
+    const StepResult fits =
+        builtUpTo(before, keeping(larger(before, 'A', 0xE0), before.file('W')), RoomSteps::Passing);
+    CHECK(fits.result.error == ReplaceErrors::None);
+    CHECK(fits.steps.empty());
+}
+
+TEST_CASE("A file behind one that stays goes in front of it when the end lacks room")
+{
+    const std::string wall = fileWith('W', 0x100);
+    const size_t gap = 0x200;
+    const size_t size = 0x48 + gap + ALIGN8(wall.size()) + ALIGN8(fileWith('A', 0x100).size()) + 0x20;
+    const Parsed before(ffsVolume({ padFile(gap), wall, fileWith('A', 0x100) }, size));
+    const ItemChanges changes = keeping(larger(before, 'A', 0x180), before.file('W'));
+    const StepResult built = builtUpTo(before, changes, RoomSteps::Passing);
+    REQUIRE(built.result.error == ReplaceErrors::None);
+    const Parsed after(built.image);
+    CHECK(letters(after, after.model.parent(after.file('A'))) == "A_W.");
+    const std::vector<BuildLogEntry> passed = linesOf(built, BuildResults::Passed);
+    REQUIRE(passed.size() == 1);
+    CHECK(str(passed[0].text).find("in front of one that stays") != std::string::npos);
+    CHECK(judgeBuild(before.image(), after.image(), changes, built.log).canBeSaved());
+}
+
+TEST_CASE("Files don't pass those that firmware finds or starts by their order")
+{
+    const std::string same = "Step 2, files pass those that stay: lacks 18h bytes, 18h before\n";
+    const size_t size = 0x11C;
+    const std::string b = fileWith('B', 0x20);
+    const Parsed drivers(
+        volumeOf(typedFile('A', EFI_FV_FILETYPE_DRIVER, 0x100), typedFile('W', EFI_FV_FILETYPE_DRIVER, 0x100), b));
+    CHECK(whyNotPassed(drivers, keeping(larger(drivers, 'A', size), drivers.file('W')), true) == same);
+
+    // The second one with the GUID stays, and firmware would find it first
+    const Parsed twins(volumeOf(fileWith('A', 0x100), fileWith('A', 0x100), b));
+    const UModelIndex second = twins.model.index(1, 0, twins.model.parent(twins.file('A')));
+    CHECK(whyNotPassed(twins, keeping(larger(twins, 'A', size), second), true) == same);
+
+    const Parsed core(
+        volumeOf(fileWith('A', 0x100), fileWith('W', 0x100), typedFile('B', EFI_FV_FILETYPE_PEI_CORE, 0x20)));
+    CHECK(whyNotPassed(core, keeping(larger(core, 'A', size), core.file('W')), false)
+          == "Step 2, files pass those that stay: not in a volume with a SEC or PEI core\n");
+
+    const Parsed free(volumeOf(fileWith('A', 0x100), b));
+    CHECK(whyNotPassed(free, larger(free, 'A', 0x1000), false)
+          == "Step 2, files pass those that stay: nothing stays there\n");
+
+    // A driver of another type that takes the place of a file counts as what it is now
+    const Parsed mixed(volumeOf(fileWith('A', 0x100), typedFile('W', EFI_FV_FILETYPE_DRIVER, 0x100), b));
+    const ItemChanges driver = replacing(mixed.file('A'), typedFile('A', EFI_FV_FILETYPE_DRIVER, size), false);
+    CHECK(whyNotPassed(mixed, keeping(driver, mixed.file('W')), true) == same);
+    CHECK(builtUpTo(mixed, keeping(larger(mixed, 'A', size), mixed.file('W')), RoomSteps::Passing).result.error
+          == ReplaceErrors::None);
+}
+
+TEST_CASE("Nothing passes the end of the files")
+{
+    const std::string data = "TAILDATA";
+    std::string image = volumeOf(fileWith('A', 0x100), fileWith('W', 0x100));
+    image.replace(image.size() - data.size(), data.size(), data);
+    const Parsed behind(image);
+    const std::string steps = whyNotPassed(behind, keeping(larger(behind, 'A', 0x400), behind.file('W')), true);
+    CHECK(steps.find("Step 2, files pass those that stay: lacks ") == 0);
+
+    std::string last = fileWith('V', 0x20);
+    last.replace(0, 16, std::string(EFI_FFS_VOLUME_TOP_FILE_GUID.constData(), 16));
+    const std::string first = fileWith('A', 0x100);
+    const std::string pad = padFile(0x40);
+    const size_t size = 0x48 + ALIGN8(first.size()) + pad.size() + last.size();
+    REQUIRE(last.size() % 8 == 4);
+    const Parsed top(ffsVolume({ first, pad, last }, size + 4));
+    whyNotPassed(top, larger(top, 'A', 0x200), false);
+}
+
+TEST_CASE("A new file stays next to the one it was inserted at, with all that have to stay between them")
+{
+    const std::string wall = fileWith('W', 0x100);
+    const std::string a = fileWith('A', 0x20);
+    const size_t gap = 0x200;
+    const size_t size = 0x48 + gap + ALIGN8(wall.size()) + ALIGN8(a.size()) + 0x20;
+    // The only room is in front of the wall, and the new file is to be behind it
+    const Parsed before(ffsVolume({ padFile(gap), wall, a }, size));
+    const std::string file = fileWith('N', 0x100);
+    const UModelIndex w = before.file('W');
+    whyNotPassed(before, keeping(inserting(w, InsertPlaces::Behind, file), w), true);
+    // Behind another file it can be in front of the wall, together with that one
+    const ItemChanges behind = keeping(inserting(before.file('A'), InsertPlaces::Behind, file), w);
+    const StepResult built = builtUpTo(before, behind, RoomSteps::Passing);
+    REQUIRE(built.result.error == ReplaceErrors::None);
+    const Parsed after(built.image);
+    CHECK(letters(after, after.model.parent(after.file('A'))) == "AN_W.");
+    CHECK(judgeBuild(before.image(), after.image(), behind, built.log).canBeSaved());
+
+    // The new file can pass alone, and the log has to say so
+    const Parsed front(volumeOf(fileWith('A', 0x100), wall, fileWith('B', 0x20)));
+    const ItemChanges alone = keeping(inserting(front.file('A'), InsertPlaces::Behind, file), front.file('W'));
+    const StepResult passed = builtUpTo(front, alone, RoomSteps::Passing);
+    REQUIRE(passed.result.error == ReplaceErrors::None);
+    const Parsed afterAlone(passed.image);
+    CHECK(letters(afterAlone, afterAlone.model.parent(afterAlone.file('A'))) == "AWNB.");
+    const BuildOutcome outcome = judgeBuild(front.image(), afterAlone.image(), alone, passed.log);
+    CHECK(outcome.canBeSaved());
+    CHECK(outcome.questions.empty());
+    bool isNoted = false;
+    for (size_t i = 0; i < outcome.notes.size(); i++)
+        isNoted = isNoted || str(outcome.notes[i].text).find("New file placed past ") == 0;
+    CHECK(isNoted);
+    // Nothing gets between a wall and the new file behind it
+    whyNotPassed(front,
+                 keeping(together(inserting(front.file('W'), InsertPlaces::Behind, fileWith('N', 0x20)),
+                                  larger(front, 'A', 0x11C)),
+                         front.file('W')),
+                 true);
+}
+
+TEST_CASE("Code that runs in place is linked for its place behind the file that it passed")
+{
+    const UINT32 address = 0x820000;
+    const Parsed before(roomyVolumeWithModules(address));
+    const UModelIndex volume = before.model.parent(before.file('A'));
+    REQUIRE(letters(before, volume) == "AMNC.");
+    // Both modules have to go behind the file that is kept, as the first file takes their place
+    const ItemChanges changes = keeping(larger(before, 'A', 0x180), before.file('C'));
+    const StepResult built = builtUpTo(before, changes, RoomSteps::Passing);
+    REQUIRE(built.result.error == ReplaceErrors::None);
+    const Parsed after(built.image);
+    CHECK(letters(after, after.model.parent(after.file('A'))) == "AM_CN.");
+    CHECK(linesOf(built, BuildResults::Linked).size() == 2);
+    const BuildOutcome outcome = judgeBuild(before.image(), after.image(), changes, built.log);
+    CHECK(outcome.canBeSaved());
+}
+
+TEST_CASE("Room in a volume in packed data is followed by room in the volume around it")
+{
+    // What is kept in packed data keeps the packed file too, but not those behind it
+    const std::string inner = withSmallBlocks(volumeOf(fileWith('A', 0x100), fileWith('W', 0x100)));
+    const std::string section = ffsSection(EFI_SECTION_FIRMWARE_VOLUME_IMAGE, inner);
+    const UByteArray stream = tianoCompress(toBytes(section), COMPRESSION_ALGORITHM_TIANO);
+    const std::string file =
+        ffsFile('P', EFI_FV_FILETYPE_FIRMWARE_VOLUME_IMAGE, compressedSection(stream, (UINT32)section.size()));
+    const std::string wall = fileWith('X', 0x20, FFS_ATTRIB_FIXED);
+    const Parsed before(ffsVolume({ file, fileWith('Y', 0x600), wall }, 0x2000));
+    const ItemChanges changes = keeping(replacing(before.raw('A'), noiseOf(0x500, 1), true), before.file('W'));
+    const StepResult built = builtUpTo(before, changes, RoomSteps::Passing);
+    CAPTURE(built.steps);
+    CHECK(built.steps.find("Step 2, files pass those that stay: fits here, but the volume around it lacks ")
+          != std::string::npos);
+    REQUIRE(built.result.error == ReplaceErrors::None);
+    const Parsed after(built.image);
+    CHECK(letters(after, after.model.parent(after.file('A'))) == "_WA.");
+    CHECK(letters(after, after.model.parent(after.file('P'))) == "P_XY.");
+    CHECK(judgeBuild(before.image(), after.image(), changes, built.log).canBeSaved());
 }
 
 TEST_SUITE_END();

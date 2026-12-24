@@ -19,11 +19,9 @@ WITHOUT WARRANTIES OR REPRESENTATIONS OF ANY KIND, EITHER EXPRESS OR IMPLIED.
 #include "formats/uefi/uefi_section.h"
 #include "types.h"
 
-bool isStartedFile(const TreeModel & model, const UModelIndex & file)
+bool isStartedType(const UINT8 type)
 {
-    if (model.type(file) != Types::File)
-        return false;
-    switch (model.subtype(file)) {
+    switch (type) {
         case EFI_FV_FILETYPE_SECURITY_CORE:
         case EFI_FV_FILETYPE_PEI_CORE:
         case EFI_FV_FILETYPE_DXE_CORE:
@@ -38,6 +36,11 @@ bool isStartedFile(const TreeModel & model, const UModelIndex & file)
         case EFI_FV_FILETYPE_MM_CORE_STANDALONE:    return true;
     }
     return false;
+}
+
+bool isStartedFile(const TreeModel & model, const UModelIndex & file)
+{
+    return model.type(file) == Types::File && isStartedType(model.subtype(file));
 }
 
 static bool isAprioriFile(const TreeModel & model, const UModelIndex & file)

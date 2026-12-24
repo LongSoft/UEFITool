@@ -13,6 +13,7 @@ WITHOUT WARRANTIES OR REPRESENTATIONS OF ANY KIND, EITHER EXPRESS OR IMPLIED.
  Tests of placing the items of a container.
  */
 
+#include <utility>
 #include <vector>
 
 #include "../../common/layout.h"
@@ -178,6 +179,99 @@ TEST_CASE("Without pad files the items follow each other")
     items[1].size = 0x1C;
     CHECK(placeItems(items, rules).blockedBy == 3);
     CHECK(placeItems(items, rules).offsets.empty());
+}
+
+// Items around one of 100h bytes at 148h that has to stay
+static Layout placedPast(const std::vector<LayoutItem> & items, const Barriers & barriers = Barriers(),
+                         const UINT32 end = 0x1000)
+{
+    const LayoutRules rules = { 0x48, end, 8, 24 };
+    return placeItemsPastFixed(items, rules, barriers);
+}
+
+static std::vector<LayoutItem> itemsAround(const std::vector<LayoutItem> & before,
+                                           const std::vector<LayoutItem> & behind)
+{
+    std::vector<LayoutItem> items = before;
+    items.push_back(itemAt(0x148, 0x100, true));
+    items.insert(items.end(), behind.begin(), behind.end());
+    return items;
+}
+
+typedef std::vector<UINT32> Offsets;
+
+TEST_CASE("Items pass one that stays when they have no other place")
+{
+    CHECK(placedPast(itemsAround({ itemAt(0x48, 0x200) }, { })).offsets == Offsets({ 0x248, 0x148 }));
+    // The others keep their order, so what follows a larger one passes with it
+    CHECK(placedPast(itemsAround({ itemAt(0x48, 0x140), itemAt(0xC8, 0x80) }, { })).offsets
+          == Offsets({ 0x248, 0x388, 0x148 }));
+    // And what is in front of it stays
+    CHECK(placedPast(itemsAround({ itemAt(0x48, 0x80), itemAt(0xC8, 0x100) }, { })).offsets
+          == Offsets({ 0x48, 0x248, 0x148 }));
+    // What follows on the other side makes room
+    CHECK(placedPast(itemsAround({ itemAt(0x48, 0x200) }, { itemAt(0x248, 0x100) })).offsets
+          == Offsets({ 0x248, 0x148, 0x448 }));
+}
+
+TEST_CASE("An item behind one that stays goes in front of it when a gap there holds it")
+{
+    const UINT32 end = 0x300;
+    CHECK(placedPast(itemsAround({ }, { itemAt(0x248, 0x100) }), Barriers(), end).offsets
+          == Offsets({ 0x148, 0x48 }));
+    // Of the room that is left, a pad file needs 24 bytes
+    const Layout tooClose = placedPast(itemsAround({ }, { itemAt(0x248, 0xF8) }), Barriers(), end);
+    CHECK(tooClose.offsets.empty());
+    CHECK(tooClose.missing == 0x40);
+    CHECK(placedPast(itemsAround({ }, { itemAt(0x248, 0xE8) }), Barriers(), end).offsets
+          == Offsets({ 0x148, 0x48 }));
+}
+
+TEST_CASE("Items don't pass where they needn't or mustn't")
+{
+    CHECK(placedPast(itemsAround({ itemAt(0x48, 0x80) }, { itemAt(0x248, 0x200) })).offsets
+          == Offsets({ 0x48, 0x148, 0x248 }));
+    const std::vector<LayoutItem> larger = itemsAround({ itemAt(0x48, 0x200) }, { });
+    Barriers barriers;
+    barriers.insert(std::make_pair((size_t)0, (size_t)1));
+    const Layout barred = placedPast(larger, barriers);
+    const Layout usual = placeItems(larger, volumeRules);
+    CHECK(barred.offsets.empty());
+    CHECK(barred.missing == usual.missing);
+    CHECK(barred.blockedBy == usual.blockedBy);
+    CHECK(barred.missingAtEnd == 0x100);
+    CHECK(usual.missingAtEnd == 0);
+    // The barrier is about these two only
+    const std::vector<LayoutItem> two = itemsAround({ itemAt(0x48, 0x20), itemAt(0x68, 0x100) }, { });
+    CHECK(placedPast(two, barriers).offsets == Offsets({ 0x48, 0x248, 0x148 }));
+    barriers.clear();
+    barriers.insert(std::make_pair((size_t)1, (size_t)0));
+    CHECK(placedPast(itemsAround({ }, { itemAt(0x248, 0x100) }), barriers, 0x300).offsets.empty());
+}
+
+TEST_CASE("Items that may pass and still don't fit say what is missing at the end")
+{
+    const Layout layout = placedPast(itemsAround({ itemAt(0x48, 0x200) }, { }), Barriers(), 0x300);
+    CHECK(layout.offsets.empty());
+    CHECK(layout.missing == 0x100);
+    CHECK(layout.blockedBy == 1);
+    CHECK(layout.missingAtEnd == 0x148);
+}
+
+TEST_CASE("Too many items for the search are placed like without passing")
+{
+    std::vector<LayoutItem> items;
+    for (UINT32 i = 0; i < 300; i++) {
+        items.push_back(itemAt(0x48 + i * 0x40, 0x20));
+        items.push_back(itemAt(0x68 + i * 0x40, 0x20, true));
+    }
+    items[0].size = 0x40;
+    const LayoutRules rules = { 0x48, 0x100000, 8, 24 };
+    const Layout layout = placeItemsPastFixed(items, rules, Barriers());
+    CHECK(layout.offsets.empty());
+    CHECK(layout.missing == placeItems(items, rules).missing);
+    items.resize(100);
+    CHECK(placeItemsPastFixed(items, rules, Barriers()).offsets.size() == 100);
 }
 
 TEST_SUITE_END();

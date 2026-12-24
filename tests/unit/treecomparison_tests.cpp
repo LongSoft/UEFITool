@@ -37,17 +37,6 @@ namespace {
 
 TEST_SUITE_BEGIN("tree comparison");
 
-// The changes of several lists in one, for the same image
-static ItemChanges together(const ItemChanges & first, const ItemChanges & second)
-{
-    ItemChanges all = first;
-    all.replacements.insert(all.replacements.end(), second.replacements.begin(), second.replacements.end());
-    all.insertions.insert(all.insertions.end(), second.insertions.begin(), second.insertions.end());
-    all.removals.insert(all.removals.end(), second.removals.begin(), second.removals.end());
-    all.kept.insert(all.kept.end(), second.kept.begin(), second.kept.end());
-    return all;
-}
-
 // The differences, one line for each, with the type of the item from before if there is one
 static std::string differencesIn(const Parsed & before, const Parsed & after, const ItemChanges & changes)
 {

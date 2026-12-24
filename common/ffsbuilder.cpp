@@ -67,8 +67,8 @@ std::vector<OtherOrder> otherOrdersIn(const TreeModel & model, const std::vector
         if (!hasNewStartOrder && log[i].result != BuildResults::Passed)
             continue;
         OtherOrder order = { log[i].index, hasNewStartOrder };
-        if (!hasNewStartOrder)
-            order.volume = model.parent(log[i].index);
+        if (model.type(order.volume) != Types::Volume)
+            order.volume = model.parent(order.volume);
         size_t known = 0;
         while (known < orders.size() && orders[known].volume != order.volume)
             known++;
@@ -96,6 +96,7 @@ void FfsBuilder::reset()
     newHashes.clear();
     packedBefore.clear();
     widenedSections.clear();
+    passingVolumes.clear();
 }
 
 void FfsBuilder::clearResults()
@@ -315,7 +316,7 @@ ReplaceResult FfsBuilder::replace(const UModelIndex & root, const std::vector<It
 ReplaceResult FfsBuilder::collectItems(const UModelIndex & root, const ItemChanges & changes,
                                        std::vector<UModelIndex> & changed)
 {
-    ReplaceResult result = { ReplaceErrors::None, UModelIndex(), 0, UModelIndex(), 0 };
+    ReplaceResult result = { ReplaceErrors::None, UModelIndex(), 0, UModelIndex(), 0, false };
     if (!root.isValid())
         result.error = ReplaceErrors::NoSuchItem;
     for (size_t i = 0; i < changes.replacements.size() && result.error == ReplaceErrors::None; i++) {
@@ -409,44 +410,83 @@ void FfsBuilder::startOver(const BuildStart & start)
 // can get one
 bool FfsBuilder::widenSectionsIn(const UModelIndex & volume)
 {
+    bool isAnyWider = false;
     std::map<const void*, PackedBefore>::const_iterator section = packedBefore.begin();
     for (; section != packedBefore.end(); ++section) {
         const UModelIndex & index = section->second.index;
         const UINT32 dataSize = (UINT32)section->second.usual.data.size();
         if (isInBuild(volume, index)
-            && canWidenWindow(compressionOfSection(model, index), model->body(index), dataSize))
-            widenedSections.insert(index.internalPointer());
+            && canWidenWindow(compressionOfSection(model, index), model->body(index), dataSize)
+            && widenedSections.insert(index.internalPointer()).second)
+            isAnyWider = true;
     }
-    return !widenedSections.empty();
+    return isAnyWider;
 }
 
-// Gives the next build one more way to make room in a volume. Returns false if that would change nothing
-bool FfsBuilder::prepareStep(const UINT8 step, const UModelIndex & volume)
+// Lets the files of a volume pass those that have to stay. Nothing is known of what counts on the order next to
+// the SEC and PEI cores
+bool FfsBuilder::letFilesPassIn(const UModelIndex & volume, UString & reason)
 {
-    return step == RoomSteps::Window && widenSectionsIn(volume);
+    bool hasStaying = false;
+    for (int i = 0; i < model->rowCount(volume); i++) {
+        const UModelIndex file = model->index(i, 0, volume);
+        const UINT8 type = model->subtype(file);
+        if (model->type(file) != Types::File)
+            continue;
+        if (type == EFI_FV_FILETYPE_SECURITY_CORE || type == EFI_FV_FILETYPE_PEI_CORE) {
+            reason = UString("not in a volume with a SEC or PEI core");
+            return false;
+        }
+        hasStaying = hasStaying || places.stayReason(file).reason != StayReasons::None;
+    }
+    if (!hasStaying)
+        reason = UString("nothing stays there");
+    else
+        passingVolumes.insert(volume.internalPointer());
+    return hasStaying;
 }
 
-// Tries the steps for a volume that lacks room, until the image fits. If it never does, the end is that of the
-// build that lacked the fewest bytes
+// Gives the next build one more way to make room in a volume. Returns false, with the reason, if that would change
+// nothing
+bool FfsBuilder::prepareStep(const UINT8 step, const UModelIndex & volume, UString & reason)
+{
+    reason = UString("nothing here gains from it");
+    if (step == RoomSteps::Window)
+        return widenSectionsIn(volume);
+    return letFilesPassIn(volume, reason);
+}
+
+// Tries the steps for a volume that lacks room, until the image fits. Once it has room, the volume around it can
+// lack some, and gets the steps as well. If the image never fits, the end is that of the build that lacked the
+// fewest bytes in the last volume
 void FfsBuilder::buildWithMoreRoom(const UModelIndex & root, const BuildStart & start, UByteArray & image)
 {
-    static const char* const names[] = { "", "a larger window" };
-    static const UINT8 LAST_STEP = RoomSteps::Window;
+    static const char* const names[] = { "", "a larger window", "files pass those that stay" };
+    static const UINT8 LAST_STEP = RoomSteps::Passing;
     std::vector<BuildLogEntry> stepEntries;
+    std::set<const void*> triedVolumes;
     BuildEnd best = { failure, logEntries, buildCounts };
-    for (UINT8 step = RoomSteps::Window; step <= std::min(lastRoomStep, LAST_STEP); step++) {
+    bool hasOtherOrders = false;
+    UINT8 step = RoomSteps::Window;
+    triedVolumes.insert(failure.index.internalPointer());
+    while (step <= std::min(lastRoomStep, LAST_STEP)) {
         const UModelIndex volume = best.failure.index;
         const UINT32 missing = best.failure.missing;
-        const bool isTried = prepareStep(step, volume);
+        UString text;
+        const bool isTried = prepareStep(step, volume, text);
         if (isTried) {
             startOver(start);
             buildAndCheck(root, image);
+            hasOtherOrders = hasOtherOrders || step == RoomSteps::Passing;
         }
         const bool fits = isTried && failure.error == ReplaceErrors::None;
-        UString text("nothing here gains from it");
+        const bool lacksRoom = isTried && lacksRoomForFiles;
+        const bool isOtherVolume = lacksRoom && failure.index != volume;
         if (fits)
             text = usprintf("fits, %Xh bytes were lacking", missing);
-        else if (isTried && lacksRoomForFiles)
+        else if (isOtherVolume)
+            text = usprintf("fits here, but the volume around it lacks %Xh bytes", failure.missing);
+        else if (lacksRoom)
             text = usprintf("lacks %Xh bytes, %Xh before", failure.missing, missing);
         else if (isTried)
             text = UString("fails for another reason than room");
@@ -457,13 +497,17 @@ void FfsBuilder::buildWithMoreRoom(const UModelIndex & root, const BuildStart & 
         stepEntries.push_back(entry);
         if (fits)
             break;
-        if (lacksRoomForFiles && failure.missing < missing) {
+        if (isOtherVolume || (lacksRoom && failure.missing < missing)) {
             const BuildEnd end = { failure, logEntries, buildCounts };
             best = end;
         }
+        step++;
+        if (isOtherVolume && triedVolumes.insert(failure.index.internalPointer()).second)
+            step = RoomSteps::Window;
     }
     if (failure.error != ReplaceErrors::None) {
         failure = best.failure;
+        failure.hasOtherOrders = hasOtherOrders;
         logEntries = best.log;
         buildCounts = best.counts;
     }
@@ -1121,7 +1165,9 @@ bool FfsBuilder::insertItems(const UModelIndex & index, const UINT8 place, std::
         const size_t number = found->second[i];
         if (newItems[number]->place != place)
             continue;
-        const VolumePart part = { UModelIndex(), buildNewItem(index, holder, number), number };
+        VolumePart part = { UModelIndex(), buildNewItem(index, holder, number), number, UModelIndex() };
+        if (place != InsertPlaces::Into)
+            part.neighbour = index;
         parts.push_back(part);
         addLogEntry(index, BuildResults::Inserted,
                     usprintf("New item of %Xh bytes ", (UINT32)part.bytes.size())
@@ -1178,7 +1224,7 @@ bool FfsBuilder::buildItemsIn(const UModelIndex & index, BuiltBytes & data)
             continue;
         }
         const BuiltBytes item = buildItem(child);
-        const VolumePart part = { child, item.bytes, 0 };
+        const VolumePart part = { child, item.bytes, 0, UModelIndex() };
         parts.push_back(part);
         hasOtherSizes = hasOtherSizes || (UINT32)item.bytes.size() != model->fullSize(child);
         data.bytes += item.bytes;
@@ -1241,6 +1287,38 @@ void FfsBuilder::logLayout(const UModelIndex & index, const std::vector<VolumePa
                          (UINT32)layout.staying.size(), layout.oldRoom));
 }
 
+// How many bytes at the end would be enough. Files that may pass one that has to stay don't need the room in front
+// of it
+static UINT32 missingRoomIn(const VolumeLayout & layout)
+{
+    return layout.missing > 0 && layout.missingAtEnd > 0 ? layout.missingAtEnd : layout.missing;
+}
+
+// Files that are on the other side of one that has to stay now, which is the reason. A new one isn't in the tree,
+// so its volume stands for it
+void FfsBuilder::logPassed(const UModelIndex & index, const std::vector<VolumePart> & parts,
+                           const VolumeLayout & layout)
+{
+    for (size_t i = 0; i < layout.passed.size(); i++) {
+        const PassedPart & passed = layout.passed[i];
+        const UModelIndex & file = parts[passed.part].index;
+        size_t number = 0;
+        while (number < layout.moved.size() && layout.moved[number].part != passed.part)
+            number++;
+        if (number == layout.moved.size())
+            continue;
+        const MovedPart & moved = layout.moved[number];
+        const char* const place = passed.isBehind ? "behind" : "in front of";
+        const std::vector<UModelIndex> causes(1, parts[passed.stayingPart].index);
+        if (file.isValid())
+            addLogEntry(file, BuildResults::Passed,
+                        usprintf("Moved from %Xh to %Xh, %s one that stays", moved.from, moved.to, place), causes);
+        else
+            addLogEntry(index, BuildResults::Passed,
+                        usprintf("New item: placed at %Xh, %s one that stays", moved.to, place), causes);
+    }
+}
+
 // Gives the files of a volume their places after one of them got another size. A volume in a file grows when it
 // has too little room, by whole blocks
 bool FfsBuilder::placeFiles(const UModelIndex & index, const std::vector<VolumePart> & parts, BuiltBytes & data)
@@ -1252,17 +1330,19 @@ bool FfsBuilder::placeFiles(const UModelIndex & index, const std::vector<VolumeP
     (void)ByteReader(header).read(sizeof(EFI_FIRMWARE_VOLUME_HEADER), blocks);
     const UINT32 oldSize = model->bodySize(index);
     UINT64 size = oldSize;
-    VolumeLayout layout = layOutVolume(model, places, index, parts, oldSize);
+    LayoutFreedom freedom;
+    freedom.canPass = passingVolumes.count(index.internalPointer()) > 0;
+    VolumeLayout layout = layOutVolume(model, places, index, parts, oldSize, freedom);
     logLayout(index, parts, layout);
     while (layout.missing > 0 && canGrow && blocks.Length != 0) {
-        addLogEntry(index, BuildResults::Tried,
-                    usprintf("Body of %Xh bytes: lacks %Xh", (UINT32)size, layout.missing));
-        size += ((UINT64)layout.missing + blocks.Length - 1) / blocks.Length * blocks.Length;
+        const UINT32 missing = missingRoomIn(layout);
+        addLogEntry(index, BuildResults::Tried, usprintf("Body of %Xh bytes: lacks %Xh", (UINT32)size, missing));
+        size += ((UINT64)missing + blocks.Length - 1) / blocks.Length * blocks.Length;
         if (size > INT32_MAX)
             break;
         // More room at the end is no help when the item in the way lies in front of it
-        const VolumeLayout larger = layOutVolume(model, places, index, parts, (UINT32)size);
-        if (larger.missing >= layout.missing)
+        const VolumeLayout larger = layOutVolume(model, places, index, parts, (UINT32)size, freedom);
+        if (missingRoomIn(larger) >= missing)
             break;
         layout = larger;
     }
@@ -1294,6 +1374,10 @@ bool FfsBuilder::placeFiles(const UModelIndex & index, const std::vector<VolumeP
                     usprintf("Gives %Xh bytes of room in front of what something points at", pad.to - pad.from),
                     causes);
     }
+    logPassed(index, parts, layout);
+    std::set<size_t> passedParts;
+    for (size_t i = 0; i < layout.passed.size(); i++)
+        passedParts.insert(layout.passed[i].part);
     for (size_t i = 0; i < layout.moved.size(); i++) {
         const MovedPart & moved = layout.moved[i];
         if (!parts[moved.part].index.isValid()) {
@@ -1302,8 +1386,9 @@ bool FfsBuilder::placeFiles(const UModelIndex & index, const std::vector<VolumeP
             continue;
         }
         setDistance(parts[moved.part].index, moved.from, moved.to);
-        addLogEntry(parts[moved.part].index, BuildResults::Moved,
-                    usprintf("Moved from %Xh to %Xh", moved.from, moved.to), causes);
+        if (passedParts.count(moved.part) == 0)
+            addLogEntry(parts[moved.part].index, BuildResults::Moved,
+                        usprintf("Moved from %Xh to %Xh", moved.from, moved.to), causes);
     }
     if (size != oldSize)
         addLogEntry(index, BuildResults::Grown, usprintf("Body grown from %Xh to %Xh", oldSize, (UINT32)size),

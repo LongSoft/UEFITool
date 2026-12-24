@@ -998,11 +998,18 @@ void BuildJudge::addPassedNote()
         return;
     const UModelIndex & file = passed[0]->index;
     const UModelIndex & staying = passed[0]->causes[0];
+    // A new file has no old place, and the volume stands for it
+    const bool isNew = before.model.type(file) == Types::Volume;
     UString place("in front of ");
-    if (before.model.offset(file) < before.model.offset(staying))
+    if (isNew)
+        place = UString("past ");
+    else if (before.model.offset(file) < before.model.offset(staying))
         place = UString("behind ");
     place += nameOf(before.model, staying);
-    UString text = UString("Moved ") + place + UString(", which has to stay");
+    UString text("Moved ");
+    if (isNew)
+        text = UString("New file placed ");
+    text += place + UString(", which has to stay");
     if (passed.size() > 1)
         text = usprintf("%u files moved past others that have to stay, the first one ", (UINT32)passed.size())
             + place;

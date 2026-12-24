@@ -1090,7 +1090,7 @@ TEST_CASE("Every reason for a build to fail says what was tried, and what can be
     const Parsed before(volumeOf(fileWith('A', 0x20), fileWith('B', 0x20)));
     for (UINT8 error = ReplaceErrors::NoSuchItem; error <= ReplaceErrors::OtherBootBlock; error++) {
         CAPTURE((unsigned)error);
-        const ReplaceResult result = { error, before.file('B'), 0, UModelIndex(), 0 };
+        const ReplaceResult result = { error, before.file('B'), 0, UModelIndex(), 0, false };
         const BuildRefusal refusal = refusalOf(before.model, removing(before.file('A')), result, noLog);
         CHECK(refusal.kind == RefusalKinds::Build);
         CHECK(refusal.error == error);
@@ -1133,7 +1133,8 @@ TEST_CASE("Without an item in the way it is the size of the image that a volume 
 
 TEST_CASE("An item that is kept in place can be let go of")
 {
-    const Parsed before(volumeOf(fileWith('A', 0x20), fileWith('B', 0x20), padFile(0x400)));
+    const Parsed before(volumeOf(typedFile('A', EFI_FV_FILETYPE_DRIVER, 0x20),
+                                 typedFile('B', EFI_FV_FILETYPE_DRIVER, 0x20), padFile(0x400)));
     std::string image;
     std::vector<BuildLogEntry> log;
     ItemChanges larger = replacing(before.raw('A'), std::string(0x40, 'A'), true);
@@ -1154,14 +1155,14 @@ TEST_CASE("An item that something points at names what does, and the one an over
                                   std::vector<UModelIndex>(),
                                   ByteRanges(),
                                   0 };
-    const ReplaceResult moved = { ReplaceErrors::HasToStay, before.file('A'), 0, before.file('B'), 0 };
+    const ReplaceResult moved = { ReplaceErrors::HasToStay, before.file('A'), 0, before.file('B'), 0, false };
     const BuildRefusal refusal =
         refusalOf(before.model, ItemChanges(), moved, std::vector<BuildLogEntry>(1, entry));
     CHECK(holds(refusal.tried.text, "something points at it"));
     CHECK(refusal.inTheWay.index == before.file('B'));
 
     const ItemChanges removal = removing(before.file('A'));
-    const ReplaceResult lost = { ReplaceErrors::Overlapping, before.raw('A'), 0, UModelIndex(), 0 };
+    const ReplaceResult lost = { ReplaceErrors::Overlapping, before.raw('A'), 0, UModelIndex(), 0, false };
     CHECK(refusalOf(before.model, removal, lost, noLog).inTheWay.index == before.file('A'));
 }
 
@@ -1171,7 +1172,7 @@ TEST_CASE("A microcode update of another size is refused where the others can't 
     addReferencedItems(model, 0x20, Types::IntelMicrocode);
     const UModelIndex update = model.index(2, 0, model.index(0, 0));
     REQUIRE(model.type(update) == Types::IntelMicrocode);
-    const ReplaceResult result = { ReplaceErrors::OtherSize, update, 0, UModelIndex(), 0 };
+    const ReplaceResult result = { ReplaceErrors::OtherSize, update, 0, UModelIndex(), 0, false };
     CHECK(str(refusalOf(model, ItemChanges(), result, noLog).waysOut)
           == "The updates in image can't move, so use one of the same size");
 }
