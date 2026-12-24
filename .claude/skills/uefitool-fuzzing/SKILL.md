@@ -32,14 +32,16 @@ their own watchers and word-split paths.
     regression image. Seeds: a list for each form of line in `common/changelist.md`.
   - The dictionaries are `tests/fuzz/*.dict`.
 - **Fuzz data:** `~/UEFITool-fuzz` by default (`UEFITOOL_FUZZ`).
-  - `build/` is the campaign build: a clang with libFuzzer (Apple's has none), `UEFITOOL_TESTS_FUZZ=ON`,
-    sanitizers on. Homebrew's clang has no `-fbounds-safety`, so unlike the Apple clang test builds it
-    compiles the C decompressors and hashes without bounds checks; ASan still covers them.
+  - `programs/` has the fuzzers of the last campaign: `start` copies them from the harness's fuzz build, a clang
+    with libFuzzer (Apple's has none) and sanitizers. Homebrew's clang has no `-fbounds-safety`, so unlike the
+    Apple clang test builds it compiles the C decompressors and hashes without bounds checks; ASan still covers
+    them.
   - `corpus/` and `seeds/` belong to the image target; `<target>/{corpus,seeds}` to the others.
   - Each campaign N writes `logs/runN-<target>.log` and `artifactsN` directories.
-- **The campaign build is in use:** never rebuild `~/UEFITool-fuzz/build` while a campaign runs, because every
-  fork job execs the binary again. Test fixes with `~/UEFITool-builds/fuzz` instead
-  (`harness.py build --only fuzz`).
+- **A campaign runs copies**, so `harness.py build --only fuzz` disturbs none. `start` takes only a build of the
+  sources in the checkout (`--as-built` takes any), and refuses while another campaign runs in the same folder. A
+  second worktree or a second campaign gets a folder of its own with `UEFITOOL_FUZZ`, where `corpus` and `seeds`
+  can be links to the usual ones.
 - **Seeds:**
   - the `uefitool_seeds` tool of the tests project extracts items of every format from corpus images.
     `--per-type 12 --max-size 65536` keeps the set small;
@@ -58,18 +60,20 @@ their own watchers and word-split paths.
 
 ## A campaign
 
-1. **Start:** `fuzz.py start N --hours 8` runs a fork worker on every core but two, the same number for each
-   target and the rest on the image target. `--split image=2,nvram=2,me=1,fit=2,amd=5` sets the workers per
-   target: give a new or changed parser the largest share, and leave two cores free so builds stay fast
-   (`start` warns otherwise).
+1. **Start:** `harness.py build --only fuzz`, then `fuzz.py start N --hours 8`. It runs a fork worker on every
+   core but two, the same number for each target and the rest on the image target. `--split
+   image=2,nvram=2,me=1,fit=2,amd=5` sets the workers per target: give a new or changed parser the largest
+   share, and leave two cores free so builds stay fast (`start` warns otherwise).
 2. **Watch:** `fuzz.py status N` shows coverage, corpus size, speed and artifacts by kind. In the background,
-   `fuzz.py wait N` prints the status when the campaign ends.
+   `fuzz.py wait N` prints the status when the campaign ends. A target first reads its whole corpus, which takes
+   ten minutes and more for the large ones and counts for the hours: a campaign of half an hour hardly fuzzes
+   them. "No artifacts" says nothing without the number of runs.
 3. **Triage early:** a new target usually finds its first bugs in minutes. Fix them, then restart, so the
    campaign doesn't spend hours re-finding the same bug.
 4. **Restart after fixes:**
    1. `fuzz.py stop N`.
    2. Move the artifacts dirs aside, for example `artifactsN-pre-<fix>`, so the next triage only sees new code.
-   3. Rebuild the campaign build.
+   3. `harness.py build --only fuzz`.
    4. Start again.
 
 ## AFL++
@@ -93,7 +97,7 @@ The same targets build with AFL++, a second engine with other mutations. `fuzz.p
    the slowest time and peak memory. With `--images`, it saves the image each input
    becomes (`UEFITOOL_FUZZ_IMAGE`).
    - `--build ~/UEFITool-builds/fuzz` shows what still fails with your fix.
-   - Leave it out to reproduce the original failure on the campaign build.
+   - Leave it out to reproduce the original failure with the programs of the last campaign.
 2. **Look at an image:** run `~/UEFITool-builds/plain/uefitool_snapshot <image>` and
    `uefitool_treecheck <image>` on it.
 3. **Backtrace of a crash:** `lldb --batch -k 'bt 12' -k quit -o run -- <binary> <input>`. Commands given with
@@ -137,7 +141,7 @@ Patterns seen before:
 
 ## Regression images
 
-1. **Verify before rebuilding:** while the campaign build still has the old code, run
+1. **Verify before the next campaign:** while `programs/` still has the old code, run
    `fuzz.py verify <images>`. Each image must fail on the old binary (violation, ASan report or a long run)
    and pass on the plain build.
 2. **Add:** `fuzz.py regress-add <images>`. It copies them into `~/UEFITool-corpus/fuzz-regressions/images` and

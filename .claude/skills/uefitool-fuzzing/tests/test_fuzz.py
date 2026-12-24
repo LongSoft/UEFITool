@@ -10,10 +10,22 @@ import tempfile
 import unittest
 from unittest import mock
 
-FUZZ = tempfile.mkdtemp()
-os.environ['UEFITOOL_FUZZ'] = FUZZ  # fuzz.py reads its folder from the environment when it is imported
+# fuzz.py reads its folders from the environment when it is imported
+FUZZ, BUILDS = tempfile.mkdtemp(), tempfile.mkdtemp()
+os.environ['UEFITOOL_FUZZ'], os.environ['UEFITOOL_BUILDS'] = FUZZ, BUILDS
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', 'scripts'))
 import fuzz  # noqa: E402
+
+
+def run_quietly(command, a):
+    """(what a command prints, why it stopped, or None)"""
+    out = io.StringIO()
+    with contextlib.redirect_stdout(out):
+        try:
+            command(a)
+        except SystemExit as e:
+            return out.getvalue(), str(e)
+    return out.getvalue(), None
 
 
 class Targets(unittest.TestCase):
@@ -60,21 +72,85 @@ class DefaultSplit(unittest.TestCase):
 
 
 class Start(unittest.TestCase):
+    """Campaigns of small scripts in place of the fuzzers, which start and stop as those do"""
+
+    def setUp(self):
+        self.build = os.path.join(BUILDS, 'fuzz')
+        os.makedirs(self.build)
+        fuzz.buildstate.write(self.build, fuzz.buildstate.source_hash(fuzz.REPO), 'c0')
+        settle = mock.patch.object(fuzz, 'SETTLE_SECONDS', 0.5)
+        settle.start()
+        self.addCleanup(settle.stop)
+
     def tearDown(self):
-        for folder in ('logs', 'changelist'):
-            shutil.rmtree(os.path.join(FUZZ, folder))
-        os.remove(fuzz.state_path('7'))
+        for n in ('7', '8'):
+            if os.path.exists(fuzz.state_path(n)):
+                run_quietly(fuzz.cmd_stop, argparse.Namespace(n=n))
+        shutil.rmtree(self.build)
+        for name in os.listdir(FUZZ):
+            path = os.path.join(FUZZ, name)
+            shutil.rmtree(path) if os.path.isdir(path) else os.remove(path)
+
+    def program(self, target, text='echo "$@" > arguments; exec sleep 30'):
+        path = os.path.join(self.build, fuzz.TARGETS[target][0])
+        with open(path, 'w') as f:
+            f.write('#!/bin/sh\n%s\n' % text)
+        os.chmod(path, 0o755)
+
+    def start(self, split, n='7', as_built=False):
+        """(what it prints, why it stopped, or None)"""
+        return run_quietly(fuzz.cmd_start, argparse.Namespace(n=n, hours=0.1, split=split, as_built=as_built))
 
     def test_a_target_without_folders_gets_them(self):
-        # libFuzzer stops at once when a folder isn't there, and the campaign looks started all the same
-        out = io.StringIO()
-        with contextlib.redirect_stdout(out), mock.patch.object(fuzz.subprocess, 'Popen') as popen:
-            popen.return_value.pid = 1
-            fuzz.cmd_start(argparse.Namespace(n='7', hours=0.1, split='changelist=1'))
-        folders = [arg for arg in popen.call_args[0][0] if arg.startswith(os.path.join(FUZZ, 'changelist'))]
+        # libFuzzer stops at once when a folder isn't there
+        self.program('changelist')
+        self.assertIsNone(self.start('changelist=1')[1])
+        with open(os.path.join(FUZZ, 'changelist', 'arguments')) as f:
+            folders = [arg for arg in f.read().split() if arg.startswith(os.path.join(FUZZ, 'changelist'))]
         self.assertEqual([os.path.basename(f) for f in folders], ['corpus', 'seeds'])
         for folder in folders:
             self.assertTrue(os.path.isdir(folder), folder)
+
+    def test_nothing_starts_when_a_program_is_missing(self):
+        self.program('fit')
+        _, why = self.start('fit=1,changelist=1')
+        self.assertIn('uefitool_changelist_fuzzer', why)
+        self.assertEqual(os.listdir(FUZZ), [])
+
+    def test_a_build_of_other_sources_needs_a_word(self):
+        self.program('fit')
+        fuzz.buildstate.write(self.build, 'others', 'c0ffee00')
+        self.assertIn('c0ffee00', self.start('fit=1')[1])
+        self.assertEqual(os.listdir(FUZZ), [])
+        self.assertIsNone(self.start('fit=1', as_built=True)[1])
+
+    def test_a_campaign_runs_copies_so_the_build_can_change(self):
+        self.program('fit')
+        self.start('fit=1')
+        self.program('fit', 'exit 1')
+        with open(os.path.join(FUZZ, 'programs', fuzz.TARGETS['fit'][0])) as f:
+            self.assertIn('sleep', f.read())
+
+    def test_the_programs_of_a_running_campaign_stay(self):
+        self.program('fit')
+        self.start('fit=1')
+        self.assertIn('campaign 7 still runs', self.start('fit=1', n='8')[1])
+        run_quietly(fuzz.cmd_stop, argparse.Namespace(n='7'))
+        self.assertIsNone(self.start('fit=1', n='8')[1])
+
+    def test_a_program_that_ends_at_once_ends_the_campaign(self):
+        self.program('fit', 'echo $$ > %s; exec sleep 30' % os.path.join(FUZZ, 'pid-fit'))
+        self.program('changelist', 'echo unknown option; exit 1')
+        _, why = self.start('fit=1,changelist=1')
+        self.assertIn('changelist ended at once', why)
+        self.assertIn('unknown option', why)
+        self.assertFalse(os.path.exists(fuzz.state_path('7')))
+        with self.assertRaises(ProcessLookupError):
+            os.kill(self.pid_of('fit'), 0)
+
+    def pid_of(self, target):
+        with open(os.path.join(FUZZ, 'pid-' + target)) as f:
+            return int(f.read())
 
 
 class Verify(unittest.TestCase):
@@ -150,8 +226,17 @@ class Status(unittest.TestCase):
         with contextlib.redirect_stdout(out):
             fuzz.cmd_status(argparse.Namespace(n='7'))
         self.assertIn('no state file', out.getvalue())
+        self.assertNotIn('reading its corpus', out.getvalue())
         self.assertIn('cov 15', out.getvalue())
         self.assertIn('crash 2, timeout 1', out.getvalue())
+
+    def test_a_target_without_a_run_yet_is_still_reading(self):
+        # A large corpus takes ten minutes and more, which count for the time of the campaign
+        os.makedirs(os.path.join(FUZZ, 'logs'))
+        with open(os.path.join(FUZZ, 'logs', 'run7-fit.log'), 'w') as f:
+            f.write('INFO: -fork=2: fuzzing in separate process(s)\n')
+        out, _ = run_quietly(fuzz.cmd_status, argparse.Namespace(n='7'))
+        self.assertIn('fit    still reading its corpus, nothing was run yet', out)
 
 
 if __name__ == '__main__':

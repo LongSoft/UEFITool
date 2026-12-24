@@ -1,15 +1,16 @@
 #!/usr/bin/env python3
 """libFuzzer campaigns for UEFITool: start, status, stop, wait, triage, verify and keep regressions.
 
-Run with python3 -I. Layout: ~/UEFITool-fuzz/{build,corpus,seeds,artifacts<N>,logs} by default
+Run with python3 -I. Layout: ~/UEFITool-fuzz/{programs,corpus,seeds,artifacts<N>,logs} by default
 (UEFITOOL_FUZZ moves it), and <fuzz>/<target>/{corpus,seeds,artifacts<N>} for the wrapped targets.
-  start N --hours H [--split image=4,nvram=2,me=2,fit=2,amd=2]   launch campaign N detached; without --split,
+  start N --hours H [--split image=4,nvram=2,me=2,fit=2,amd=2] [--as-built]   launch campaign N detached, with
+                               copies of the fuzzers the harness built (build --only fuzz); without --split,
                                every core but two runs a worker, shared evenly, the rest to the image target
   status N                     elapsed time, coverage, speed and artifacts per target
   stop N                       stop every process of campaign N
   wait N                       block until campaign N ends, then print its status (run it in the background)
   triage DIR... [--build B | --fuzzer F] [--images DIR]   reproduce artifacts with each one's fuzzer from
-                               build B (default: the campaign build) or with F, group them by signature (a
+                               build B (default: the campaign's) or with F, group them by signature (a
                                deadly signal by its first project frames), and
                                optionally save the images they become (UEFITOOL_FUZZ_IMAGE) for regressions
   verify IMAGE... [--old F] [--new T]          an image must fail on the old code and pass on the new one;
@@ -28,6 +29,11 @@ BUILDS = os.environ.get('UEFITOOL_BUILDS', os.path.join(HOME, 'UEFITool-builds')
 REGRESSIONS = os.path.join(os.environ.get('UEFITOOL_CORPUS', os.path.join(HOME, 'UEFITool-corpus')),
                            'fuzz-regressions')
 HARNESS = os.path.join(REPO, '.claude', 'skills', 'uefitool-harness', 'scripts', 'harness.py')
+sys.path.insert(0, os.path.dirname(HARNESS))
+import buildstate  # noqa: E402
+
+PROGRAMS = os.path.join(F, 'programs')
+SETTLE_SECONDS = 5  # A fuzzer that can't run has ended by then: an unknown option, a folder that isn't there
 ENV = dict(os.environ, ASAN_OPTIONS='detect_leaks=0')  # LeakSanitizer does not run on macOS arm64
 
 # Target -> (fuzzer binary, working dir, dictionary, extra options). The image target lives in the root.
@@ -84,6 +90,64 @@ def default_split(cores):
     return split
 
 
+def running_campaigns():
+    """The names of the campaigns whose fuzzers still run"""
+    names = []
+    for name in sorted(os.listdir(F)) if os.path.isdir(F) else []:
+        m = re.fullmatch(r'campaign-(.+)\.json', name)
+        if m and any(map(alive, json.load(open(os.path.join(F, name)))['pids'].values())):
+            names.append(m.group(1))
+    return names
+
+
+def take_programs(targets, as_built):
+    """Copies the fuzzers of the harness's build to the campaign, so that a later build doesn't disturb it: every
+    fork job starts its program anew. Stops before anything is copied when one of them is missing or old"""
+    build = os.path.join(BUILDS, 'fuzz')
+    missing = [TARGETS[t][0] for t in targets if not os.path.exists(os.path.join(build, TARGETS[t][0]))]
+    if missing:
+        sys.exit('%s has no %s: run harness.py build --only fuzz first' % (build, ', '.join(missing)))
+    why = None if as_built else buildstate.problem(build, buildstate.source_hash(REPO))
+    if why:
+        sys.exit('%s: %s. Run harness.py build --only fuzz first (--as-built takes it as it is)' % (build, why))
+    running = running_campaigns()
+    if running:
+        sys.exit('campaign %s still runs with the programs of %s: stop it first, or give the new one a folder of '
+                 'its own with UEFITOOL_FUZZ' % (', '.join(running), PROGRAMS))
+    shutil.rmtree(PROGRAMS, ignore_errors=True)
+    os.makedirs(PROGRAMS)
+    for name in [TARGETS[t][0] for t in targets] + [buildstate.STAMP]:
+        if os.path.exists(os.path.join(build, name)):
+            shutil.copy(os.path.join(build, name), PROGRAMS)
+
+
+def end(pids):
+    """Ends the fuzzers with their workers, and waits until they are gone"""
+    for pid in pids:
+        try:
+            os.killpg(pid, signal.SIGTERM)
+        except OSError:
+            pass
+    for _ in range(100):
+        if not any(map(alive, pids)):
+            return
+        time.sleep(0.1)
+
+
+def check_settled(n, pids):
+    """Stops the campaign when one of its fuzzers has ended already, and says what that one printed"""
+    time.sleep(SETTLE_SECONDS)
+    ended = [t for t, pid in pids.items() if not alive(pid)]
+    if not ended:
+        return
+    end(pids.values())
+    said = []
+    for target in ended:
+        with open(os.path.join(F, 'logs', 'run%s-%s.log' % (n, target)), errors='replace') as f:
+            said.append('%s ended at once:\n%s' % (target, ''.join(f.readlines()[-10:])))
+    sys.exit('\n'.join(said) + 'nothing runs now')
+
+
 def cmd_start(a):
     try:
         split = parse_split(a.split) if a.split else default_split(os.cpu_count())
@@ -93,6 +157,7 @@ def cmd_start(a):
     if sum(split.values()) > cores - 2:
         print('warning: %d workers on %d cores leave fewer than two free for builds'
               % (sum(split.values()), cores))
+    take_programs(split, a.as_built)
     seconds = int(a.hours * 3600)
     os.makedirs(os.path.join(F, 'logs'), exist_ok=True)
     state = dict(name=a.n, started=time.time(), seconds=seconds, split=split, pids={})
@@ -101,7 +166,7 @@ def cmd_start(a):
         os.makedirs(artifacts_dir(target, a.n), exist_ok=True)
         for folder in ('corpus', 'seeds'):  # libFuzzer stops when one isn't there
             os.makedirs(os.path.join(wdir, folder), exist_ok=True)
-        cmd = [os.path.join(F, 'build', binary), '-ignore_crashes=1', '-ignore_timeouts=1', '-ignore_ooms=1',
+        cmd = [os.path.join(PROGRAMS, binary), '-ignore_crashes=1', '-ignore_timeouts=1', '-ignore_ooms=1',
                '-rss_limit_mb=4096', '-max_total_time=%d' % seconds, '-print_final_stats=1', '-fork=%d' % forks,
                '-dict=' + os.path.join(DICTS, dictionary), '-artifact_prefix=' + artifacts_dir(target, a.n) + '/',
                os.path.join(wdir, 'corpus'), os.path.join(wdir, 'seeds')] + extra
@@ -109,11 +174,16 @@ def cmd_start(a):
         # A session of its own per target, so stop can end the fork workers with their parent
         p = subprocess.Popen(cmd, cwd=wdir, stdout=log, stderr=subprocess.STDOUT, env=ENV, start_new_session=True)
         state['pids'][target] = p.pid
+    check_settled(a.n, state['pids'])
     json.dump(state, open(state_path(a.n), 'w'), indent=1)
     print('campaign %s started: %s, %.1f h' % (a.n, ', '.join('%s x%d' % kv for kv in split.items()), a.hours))
 
 
 def alive(pid):
+    try:
+        os.waitpid(pid, os.WNOHANG)  # One this process started stays there until somebody asks how it ended
+    except ChildProcessError:
+        pass
     try:
         os.kill(pid, 0)
         return True
@@ -138,6 +208,9 @@ def cmd_status(a):
         if os.path.exists(log):
             with open(log, errors='replace') as f:
                 last = [l for l in f if re.match(r'#\d+', l)]
+        if not last:
+            print('  %-6s still reading its corpus, nothing was run yet' % target)
+            continue
         fields = dict(re.findall(r'(cov|ft|corp|exec/s): (\d+)', last[-1])) if last else {}
         kinds = {}
         adir = artifacts_dir(target, a.n)
@@ -151,12 +224,10 @@ def cmd_status(a):
 
 def cmd_stop(a):
     st = json.load(open(state_path(a.n)))
+    running = [t for t, pid in st['pids'].items() if alive(pid)]
+    end(st['pids'].values())
     for target, pid in st['pids'].items():
-        try:
-            os.killpg(pid, signal.SIGTERM)
-            print('stopped', target)
-        except OSError:
-            print('not running', target)
+        print('still running' if alive(pid) else 'stopped' if target in running else 'not running', target)
 
 
 def cmd_wait(a):
@@ -219,7 +290,7 @@ def cmd_triage(a):
         os.makedirs(a.images, exist_ok=True)
     for path in files:
         target = target_of(path)
-        fuzzer = a.fuzzer or os.path.join(a.build or os.path.join(F, 'build'), TARGETS[target][0])
+        fuzzer = a.fuzzer or os.path.join(a.build or PROGRAMS, TARGETS[target][0])
         env = dict(ENV)
         if a.images:
             prefix = '' if target == 'image' else target + '-'
@@ -237,7 +308,7 @@ def verify_commands(image, old=None, new=None):
     """The old fuzzer's and the new treecheck's command lines for an image. Triage names the images of the
     bruteforce target after it, and those fail only with the search on, so both run them with it"""
     brute = os.path.basename(image).startswith('bruteforce-')
-    old = old or os.path.join(F, 'build', TARGETS['bruteforce' if brute else 'image'][0])
+    old = old or os.path.join(PROGRAMS, TARGETS['bruteforce' if brute else 'image'][0])
     new = new or os.path.join(BUILDS, 'plain', 'uefitool_treecheck')
     return [old, '-timeout=120', image], [new] + (['--brute-force'] if brute else []) + [image]
 
@@ -278,6 +349,7 @@ def main():
     sub = p.add_subparsers(dest='cmd', required=True)
     s = sub.add_parser('start'); s.add_argument('n'); s.add_argument('--hours', type=float, default=8)
     s.add_argument('--split', help='fork workers per target, image=4,nvram=2,...; default: see default_split')
+    s.add_argument('--as-built', action='store_true', help='also with fuzzers built from other sources')
     for name in ('status', 'stop', 'wait'):
         sub.add_parser(name).add_argument('n')
     s = sub.add_parser('triage'); s.add_argument('dirs', nargs='+'); s.add_argument('--fuzzer')
