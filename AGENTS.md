@@ -69,7 +69,8 @@ The engine is in `common/`. It builds with Qt types (`QByteArray`, `QString`) or
     them. Packed data with a change in it is packed again, and its section gets the size of the new stream; where
     nothing around it has the room, the build fails and says how many bytes it lacks.
   - `volumelayout.*` and `layout.*` give the files of a volume new places when sizes change, with pad files in
-    the room between them. A volume in a file or section grows by whole blocks when it lacks room.
+    the room between them. A volume in a file or section grows by whole blocks when it lacks room, but never one
+    that ends at 4 GB, as its addresses count from there.
   - A build that lacks room for files takes the steps of `RoomSteps`, one after the other, until it fits, and only
     then: a larger LZMA window, files that pass those that have to stay, and drivers of packed volumes in another
     order. `fileorder.*` makes the orders, and `startorder.*` knows which files firmware starts by their order. The

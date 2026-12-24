@@ -266,6 +266,51 @@ TEST_CASE("A volume in a file doesn't grow for an item in it that stays in the w
     CHECK(countOf(log, BuildResults::Tried) < 8);
 }
 
+// These files, an empty pad file of at least this size, and a volume top file that ends with the volume
+static std::string volumeWithTop(const std::string & first, const size_t room)
+{
+    const std::string last = ffsFileWithGuid(textOf(EFI_FFS_VOLUME_TOP_FILE_GUID), EFI_FV_FILETYPE_FREEFORM,
+                                             ffsSection(EFI_SECTION_RAW, std::string(0x24, 'V')));
+    const size_t used = 0x48 + ALIGN8(first.size()) + ALIGN8(last.size());
+    const size_t size = (used + room + 0xFF) & ~(size_t)0xFF;
+    const std::string files[] = { first, padFile(size - used), last };
+    return withSmallBlocks(ffsVolume(std::vector<std::string>(files, files + 3), size));
+}
+
+TEST_CASE("A volume in a file that ends at 4 GB doesn't grow, as its addresses count from its end")
+{
+    const std::string inner = volumeWithTop(fileWith('A', 0x20), 0x20);
+    const std::string holder =
+        ffsFile('P', EFI_FV_FILETYPE_FIRMWARE_VOLUME_IMAGE, ffsSection(EFI_SECTION_FIRMWARE_VOLUME_IMAGE, inner));
+    // The last volume top file of an image ends at 4 GB: that of the inner volume, or that of the one around it
+    const struct {
+        std::string image;
+        UINT8 error;
+    } cases[] = { { volumeOf(holder, padFile(0x1000)), ReplaceErrors::NoRoom },
+                  { volumeWithTop(holder, 0x1000), ReplaceErrors::None } };
+    for (size_t i = 0; i < sizeof(cases) / sizeof(cases[0]); i++) {
+        CAPTURE(i);
+        const Parsed before(cases[i].image);
+        const UModelIndex volume = before.model.parent(before.file('A'));
+        std::string image;
+        std::vector<BuildLogEntry> log;
+        const ReplaceResult result = resized(before, 'A', 0x420, image, &log);
+        CHECK(result.error == cases[i].error);
+        if (result.error == ReplaceErrors::None) {
+            CHECK(countOf(log, BuildResults::Grown) == 1);
+            continue;
+        }
+        CHECK(countOf(log, BuildResults::Grown) == 0);
+        CHECK(result.index == volume);
+        size_t reasons = 0;
+        for (size_t k = 0; k < log.size(); k++) {
+            if (log[k].text == UString("Can't grow, as it ends at 4 GB, and would begin at another address"))
+                reasons++;
+        }
+        CHECK(reasons == 1);
+    }
+}
+
 TEST_CASE("A section with data that isn't compressed states the new size of the data")
 {
     const std::string section = ffsSection(EFI_SECTION_RAW, std::string(0x20, 'a'));

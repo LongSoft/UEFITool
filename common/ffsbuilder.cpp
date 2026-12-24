@@ -1503,12 +1503,23 @@ static UINT32 filesIn(const TreeModel* model, const std::vector<VolumePart> & pa
     return files;
 }
 
+// Whether a volume ends at 4 GB, where the processor starts. Its addresses count from there, so with another size
+// it would begin at another one, while its volume top file and its code still have the old
+static bool endsAt4GB(const TreeModel* model, const UModelIndex & volume)
+{
+    UINT32 distance = 0;
+    if (model->compressed(volume) || !findAddress(model, volume, distance))
+        return false;
+    return (UINT32)(model->base(volume) + model->fullSize(volume) + distance) == 0;
+}
+
 // Gives the files of a volume their places after one of them got another size. A volume in a file grows when it
 // has too little room, by whole blocks
 bool FfsBuilder::placeFiles(const UModelIndex & index, const std::vector<VolumePart> & parts, BuiltBytes & data)
 {
     const UINT8 around = model->type(model->parent(index));
-    const bool canGrow = around == Types::Section || around == Types::File;
+    const bool isInFile = around == Types::Section || around == Types::File;
+    const bool canGrow = isInFile && !endsAt4GB(model, index);
     EFI_FV_BLOCK_MAP_ENTRY blocks = { };
     const UByteArray header = model->header(index);
     (void)ByteReader(header).read(sizeof(EFI_FIRMWARE_VOLUME_HEADER), blocks);
@@ -1519,6 +1530,9 @@ bool FfsBuilder::placeFiles(const UModelIndex & index, const std::vector<VolumeP
     freedom.order = orderOf(index);
     VolumeLayout layout = layOutVolume(model, places, index, parts, oldSize, freedom);
     logLayout(index, parts, layout);
+    if (layout.missing > 0 && isInFile && !canGrow)
+        addLogEntry(index, BuildResults::Tried,
+                    UString("Can't grow, as it ends at 4 GB, and would begin at another address"));
     while (layout.missing > 0 && canGrow && blocks.Length != 0) {
         const UINT32 missing = missingRoomIn(layout);
         addLogEntry(index, BuildResults::Tried, usprintf("Body of %Xh bytes: lacks %Xh", (UINT32)size, missing));
