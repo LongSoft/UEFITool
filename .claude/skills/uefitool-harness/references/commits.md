@@ -2,6 +2,8 @@
 
 Read this before splitting work into commits, rewriting a branch, landing it, or changing a script of a skill.
 
+- **Some of the changed files:** `harness.py commit MESSAGE FILE...` keeps the other changes aside while it checks
+  and commits these, and brings them back.
 - **One commit per fix.** When several fixes share files, split them by hunks:
   - `harness.py hunks FILE` lists the unstaged hunks, cut at every unchanged line (`-U0`), so neighbouring
     fixes are separate hunks.
@@ -9,6 +11,8 @@ Read this before splitting work into commits, rewriting a branch, landing it, or
     straight into the index. Give `--count` so a selector that matches more or less than you meant stops.
   - When one hunk holds two fixes, write the in-between version of the file elsewhere and stage it with
     `stage FILE --from PATH`.
+  - The unit tests and lint see the whole working tree, not the staged part. To test one part alone, commit it
+    in a worktree of its own, or bring the file to that state and use `commit MESSAGE FILE...`.
   - `harness.py compile-staged` compiles the staged version of the staged sources, from an export of the index,
     with the plain and Qt builds' flags; a staged header stands for the sources that include it. Every commit
     must compile on its own.
@@ -39,10 +43,10 @@ Read this before splitting work into commits, rewriting a branch, landing it, or
     from the last back, undoing one commit's change at a time in a scratch copy, by removing named blocks.
     `commit-plan` warns when a `"from"` version adds lines the working tree lacks, the sign of a version
     written before another change.
-- **The next step while a long one runs:** a check refuses sources that change under it, so draft the next step
-  in a copy of the files with a build folder of its own (`UEFITOOL_BUILDS`), and bring it over when the check is
-  done and recorded. What only the copy's build shows, such as a crash or cut texts, can come from mixed old and
-  new objects: prove it in a clean build first.
+- **The next step while a long one runs:** give the run copies of the programs (`copy-programs`, Long steps in
+  `SKILL.md`), and go on in the checkout. A run without copies asks once, at its start, whether the build is
+  current, and notices nothing that is built later. What only the copy's build shows, such as a crash or cut texts,
+  can come from mixed old and new objects: prove it in a clean build first.
 - **Several finished steps in one tree:** freeze each as a Git tree before the next one comes in. Copy the index
   file, then run `git add` and `git write-tree` with `GIT_INDEX_FILE` set to the copy. `git read-tree TREE`
   brings the step back for its commit. One comparison of the last step covers those below it.
@@ -50,6 +54,9 @@ Read this before splitting work into commits, rewriting a branch, landing it, or
   `harness.py snapshot-at index [NAME...]`, after staging it, or `snapshot-at REF` builds the snapshot tool
   from those sources in a scratch build (`~/UEFITool-builds/at`, seconds when little changed) and checks it
   against the qt baselines over a set (`--set`, `--filter`); review with `changes`.
+- **Did it go in?** Send the output of a commit to a file, and look at its exit code and at `git status` before you
+  note it as done: behind a pipe the code is that of the last program.
+- **AGENTS.md** says what each part does. Read the section of the part you changed: nothing else checks it.
 - **The commit command:** `git commit -F <message>`, or the command `UEFITOOL_COMMIT_CMD` names, which gets the
   message file as its last argument. Use the local command when the user has set one up.
 - **No attribution:** no `Co-Authored-By` or other Claude line.
@@ -131,6 +138,16 @@ only, no corpus needed). Run it after changing any of them, and add a test for w
 - An exemption by line pattern is tested on clang-format's other layouts of the same code too.
 - Functions that read Git are tested against the empty tree. A pathspec `*` crosses slashes.
 - One test class runs as `python3 -I tests/test_x.py Class`.
+- A program that a test ends early gets SIGKILL. After `os.abort()` some systems show the user a crash each time.
+- A script that imports a script and then writes it sets `sys.dont_write_bytecode` first, or the next run takes the
+  compiled old one for current.
+- A new kind of line in a log goes into the stand-in logs of the tests too.
+- `harness.py rewrap PAGE.md` wraps the paragraphs with a line too long for lint.
+
+**A changed page** is tested like code. Write tasks that somebody would have, without a hint at the answer. A fresh
+agent answers them from the old pages and another one from the new ones, both with the file and the line for each
+step, and "own idea" where no page helped. That finds what lint can't: advice that contradicts itself, pointers to
+sections that moved, and passages that no table leads to. Text that changes no answer isn't needed.
 
 A process pool fails in an agent's sandbox, which refuses its semaphores: give a new one the fallback to one
 process that `snapread.scan` has, and use a thread pool for work that runs other programs. In the sandbox,
@@ -141,13 +158,13 @@ process that `snapread.scan` has, and use a thread pool for work that runs other
 1. `harness.py lint --base REF --no-shape` and `format --base REF --check` first, REF being the commit the branch
    lands on. Without `--base` they see only the last change, and a table changed over several commits can come out
    crooked.
-2. `harness.py land --base REF [--compare REF]` runs everything: the audit, all builds, the unit tests in
-   WebAssembly, the tools, the comparison in UEFIFind's mode, the whole check, and last the complete suites with
-   Qt 6, Qt 5 and the sanitizers. It moves no branch. After "BUILDS DONE" the sources may change again, but no
-   build may run and no baseline may be recorded before the end.
-   Wait for its exit and its READY TO LAND line; never grep its log for "failed", as the WebAssembly line reads
-   "0 failed". A FAILED comparison in UEFIFind's mode lists differences to review, as `compare` does; once
-   they are reviewed and meant, `land --expect 'REGEX=>REPL'` gives that comparison the rules that prove them.
+2. `harness.py land --base REF [--compare REF]` runs the audit, all builds, the unit tests in WebAssembly, the
+   tools, the checks of the builder and of the window on the small sets, the comparison in UEFIFind's mode, the
+   whole check, and last the complete suites with Qt 6, Qt 5 and the sanitizers. It moves no branch. After "BUILDS
+   DONE" the sources may change again, but no build may run and no baseline may be recorded before the end. Wait
+   for its exit and its READY TO LAND line; never grep its log for "failed", as the WebAssembly line reads "0
+   failed". A FAILED comparison in UEFIFind's mode lists differences to review, as `compare` does; once they are
+   reviewed and meant, `land --expect 'REGEX=>REPL'` gives that comparison the rules that prove them.
 3. Move the branch with a fast-forward, when the user said so.
 
 `land` runs each step as a new process, so a script of the skill that is edited meanwhile changes what its later

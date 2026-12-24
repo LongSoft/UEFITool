@@ -82,8 +82,7 @@ Each of these was forgotten once, and showed only in a check of many minutes or 
   - `uniqueItemName` in `common/utility.cpp`, which names extracted files (entry types add their text);
   - the GUI in `UEFITool/uefitool.cpp`: menu enabling, context menu, and the extract save dialog;
   - a line in the snapshot's record printer (`recordText` in `tests/snapshot/snapshot.cpp`) for each record
-    kind it adds, and `integrityMechanismName` there for a new `IntegrityMechanisms` value;
-  - `isMovableInRawArea` in `common/rawarea.cpp`, when the type can stand in a raw area.
+    kind it adds, and `integrityMechanismName` there for a new `IntegrityMechanisms` value.
 
   The image parsers' info starts with a line break, as it is appended to the info of the section holding the
   image: a new item made from it would start with an empty line.
@@ -110,7 +109,10 @@ Each of these was forgotten once, and showed only in a check of many minutes or 
 - **A rule of the hardware** is checked against the datasheet and against a second place in the image that says the
   same.
 - **Never choose a layout by the hash that verifies,** and never take the first or the last of several that should
-  be one.
+  be one. It hides damage: a changed copy looks fine. Find a rule by the layout, such as the distance to the end of
+  the copy, count it over all images, and test it with one damaged copy of two.
+- **One byte is no signature.** In packed data it is there by chance, and the item then cuts through real ones:
+  compare three bytes or more, or a second fact.
 - **A false find that goes away** becomes padding again: list those apart from what you meant to change.
 
 ## Items

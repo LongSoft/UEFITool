@@ -28,6 +28,9 @@ them.
 - **RSA costs time,** so an item has a limit of signatures that are verified. Time the worst image that the
   limits allow.
 - **The second boot block** of a top swap has a FIT of its own, whose pointer lies 40h below the end of that block.
+- **A FIT that no pointer leads to** is mostly part of a whole second copy of the BIOS, such as a vendor's backup
+  of the boot block. Its entries lead to updates and manifests of that copy, as far from it as in the original.
+  Which bytes a signature in such a copy covers: `builder.md`.
 - **FIT entries of type 0Dh** lead to the boot manifest of the FSP, or to blank room for one.
 - **ECC** (Intel's "Key Usage in Integrated Firmware Images"): KeyAlg 0023h. A key is Version, KeySize (the
   bits of one coordinate), Qx and Qy; a signature is Version, KeySize, HashAlg, R and S, all little-endian.

@@ -12,11 +12,13 @@ Read this before changing `UEFITool/`.
   - `--do ACTION` triggers an action by its object name (`actionHashes`), with a picture of the dialog it opens.
     `--menus` lists the entries of the Item menu and of the right-click menu for an item of each type: compare the
     output before and after a change of the menus.
-  - It saves pictures. Look at each one, as empty boxes and cut texts in lists show only there.
+  - It saves pictures in the folder it names. Look at each one, as empty boxes and cut texts in lists show only
+    there. The next run overwrites them: give `--out` when you compare two.
   - Open an image, another one, and the first again: much of the window is made once and filled many times.
   - It draws in the look of no system. `--native` draws in the look of this one, still without showing a window,
     and `--style NAME` in another style that Qt has here. Look at a change of a layout in both: texts and margins
     lie elsewhere. The standard keys of the system are known only with `--native`, so shared shortcuts need it too.
+    Like `gui`, it needs the window server, so run it outside the sandbox.
   - `--keep-settings` starts with the settings of the last run, such as a layout an older version saved. Without it
     the window is the one of a new user, which nobody with saved settings ever sees.
   - For a question it doesn't ask, change `scripts/gui_probe.cpp`. It is linked from the objects of the root build.
@@ -30,6 +32,18 @@ Read this before changing `UEFITool/`.
     text. `scripts/gui_steps.h` lists the steps. The files it needs are made in Python.
   - A step that can't be done, another line, a crash, a dialog left open and a window that hangs are findings.
     `gui-check "NAME"` runs one scenario; its folder has the output, the pictures and all files it wrote.
+  - It ends with a `tell` of what has to be there at last, and it clicks where a user does, in other columns too.
+    Docks are locked at first: `do actionLockDocks` before one is closed. A view takes a double click only after a
+    press, and a dialog that a step opens keeps that step from coming back.
+  - A new option of a check is tried once with something that has to look different with it.
+- **Next to the older parts:** a new part of the window is compared with the one that does the same already, with
+  pictures of both side by side: layout, wording, shortcuts, and what an input means. The same field in a tab and
+  in a window of its own looks and works alike.
+- **What has to line up lies in one layout** (a grid), labels and texts included. Two bars with a layout each can't
+  line up on every system. A `tell` step can say whether it does (`tell hex` in `scripts/gui_steps.h`), but
+  `gui-check` draws in the look of no system: the proof is a picture of `gui-probe --native`, measured in pixels.
+- **While the user has the window open,** build in a second builds folder (`UEFITOOL_BUILDS`), and open a copy of
+  the image: a build replaces the running program.
 - **Checklist:**
   - The Parser tab is in front after an image is opened, whatever the others hold. Only an action the user started,
     such as a search, brings its own tab to the front.
@@ -49,6 +63,8 @@ Read this before changing `UEFITool/`.
   - A new dock raises the `saveState`/`restoreState` version, or a saved layout leaves it untabbed.
   - `init()` runs for every image opened: connects of widgets that outlive it go in the constructor.
   - An action that parses again keeps the bytes it parsed: `currentPath` is set only after a successful parse.
+  - The window without an image, after one was open: a proxy model without a source still has to give its number of
+    columns, or the header forgets the widths.
   - After a failed parse: which docks are enabled, which helper objects exist, and what each context-menu
     action dereferences. Keep a small image that fails the normal parse (an FFS run with no volume) at hand.
   - Text search looks for text; header bytes are found in the Hex and GUID tabs.
@@ -58,8 +74,8 @@ Read this before changing `UEFITool/`.
   - Header-click sorting with a row that stays first: a `QTableWidgetItem` subclass whose `operator<` reads
     the header's sort order, as Qt sorts descending by swapping the operands.
   - Characters are wider on the offscreen platform than on a desktop. A column that `gui-probe` calls cut is cut
-    everywhere, as it compares widths and texts in one font. Widths given in pixels are judged on the real
-    platform, with `Qt::WA_DontShowOnScreen`, so that no window opens in front of the user.
+    everywhere, as it compares widths and texts in one font. Widths given in pixels are judged with
+    `gui-probe --native`, which opens no window in front of the user.
   - A `QTreeView` on a `TreeModel`, linked against the qt build's `libuefitool_common.a` with `-DQT_CORE_LIB`,
     checks selection; that library has no `QT_GUI_LIB`, so ask `model.coverage()` for what hashes cover.
   - A change of `uefitool.ui` or a new source needs `harness.py build --only root` before `lint`, which reports

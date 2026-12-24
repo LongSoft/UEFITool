@@ -104,6 +104,10 @@ Read this before writing parser code. `AGENTS.md` has the rules themselves.
   - Give the offset in the item a message is attached to, never a base, which means nothing inside
     compressed data.
   - Name the unknown value ("CPD extension of unknown type 1Bh found"), so `harness.py tally` can count them.
+  - Give every message the item it is about, where there is one. Without it nothing can tell whether a change of an
+    image has to do with the message.
+  - Before you change a text, search the scripts of the skills for the old one, in short pieces: numbers and
+    plurals are put in at run time, so the whole sentence stands nowhere.
   - Print what the image says, not what was calculated from it. An address outside of the image has no offset, and
     the difference of the two wraps at 32 bits.
   - A number stands in one place of the code. Two functions that share a message call a third one that adds it.
@@ -117,13 +121,34 @@ Read this before writing parser code. `AGENTS.md` has the rules themselves.
   something does NOT appear passes silently after a rename, so it needs this most.
   - A guard whose loss no test can show is first a question: can the case happen at all? If not, take it out.
   - It breaks a copy of the sources, with a build of its own, so the checkout and its builds stay as they are.
-  - A list of faults worth keeping goes into a JSON file next to your notes, each with a name that says what the
-    guard is for: `mutate --faults FILE --test 'NAME*' --test 'OTHER*'`.
+  - Each fault ends as `noticed`, `endless` (as good), `MISSED` or `doesn't build`. The last one proves nothing:
+    write it in another way. One that changes no result, as `<` for `<=` where both give the same, is no gap.
+  - OLD has to stand exactly once in the file, so take enough of the line.
+  - A list of faults worth keeping goes into a JSON file next to your notes, a list of objects with `file`, `old`,
+    `new` and a `name` that says what the guard is for: `mutate --faults FILE --test 'NAME*' --test 'OTHER*'`.
 - **Expected values** of hashes, checksums and codecs come from other software (Python's `hashlib` has SM3, too).
 - **Values** look like those of real images: two fields never get the same value, and a derived one differs from
   what it is derived from. Name a made-up value as made up.
 - **Count per item,** not over the whole tree, when you test records or messages.
 - **Exact numbers:** a test of a limit expects the limit, not a range it lies in.
+- **Items come from the parser:** a test that makes tree items by hand proves nothing about how the parser makes
+  them. Take them from a parsed image.
+- **An order** ("before anything runs") needs two of the things that it orders.
+- **Other compilers and systems** refuse what passes here:
+  - MSVC works out the right side of `==` first: read a value into a variable before you compare it with another
+    one that is read. It warns when a count is compared with a `bool`.
+  - GCC warns of `std::vector<T> v(1, a); v.push_back(b);`: make such a list from an array or a braced list.
+  - Qt 5 has no `std::string += QByteArray`, and `UString(std::string)` is only in the build without Qt: use
+    `uFromUtf8` and `uToUtf8`.
+  - A string with zero bytes gets its length by `sizeof`, not by hand, and `CHECK((a == b))` with two pairs of
+    parentheses, or a failure prints raw bytes.
+  - Windows changes the line ends of a file read as text, and can't remove one that is open: read it as binary, and
+    close it first.
+  - Tests of write-protected files ask `isRoot()`, as some jobs run as root. `tests/unit/test_folder.h` has what a
+    test needs for files: `common/filesystem.cpp` isn't in the Qt builds.
+- **Threads:** a thread hands its result over with an atomic value of our own. What only a lock inside Qt orders is
+  a race for ThreadSanitizer, as Qt isn't built with it. A report that comes only sometimes is made to come always,
+  with a pause in the test, before you fix it. `unit --only tsan --suites 'NAME*'` runs the suites with threads.
 - **Complete structures:** a helper builds all of a structure, its signature included. Then a stricter reader
   doesn't break the tests that are about something else.
 - **Numbers that don't fill their field,** such as a key with zeros at its top, belong to the tests of every check
@@ -159,6 +184,13 @@ Read this before writing parser code. `AGENTS.md` has the rules themselves.
 
 - A field of a packed structure can't be passed as a const reference: copy it into a local first.
 - `ByteReader` keeps a reference to its data: it can't be made from a temporary.
+- The data of an empty byte array is a placeholder of one byte. Code that copies from `constData()` itself asks for
+  that first, by the address of an empty array's data, or goes through `ByteReader`, which does: GCC can't look
+  into the `isNull()` of every Qt.
+- `signals`, `slots` and `emit` are macros in the GUI, so nothing in `common/` can have these names. Before you
+  name a constant, search `common/utility.h`, which has macros too. Two sources must not each define a structure of
+  one name outside of an anonymous namespace. Lint finds the first and the last of these.
+- `TreeModel::addItem` gives an invalid index for an item without a byte.
 - `getPaddingType` takes an empty array for data. Ask `isEmpty()` first.
 - `findByBase` gives the deepest item with the first byte. For a field, go up until the item holds all of it.
   Where an item has to begin there, compare its `base` with the address, or a result lands on another item.

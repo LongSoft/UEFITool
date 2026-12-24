@@ -13,10 +13,12 @@ Read this when lint or an audit reports something you don't know, when a tool cr
   keys and shortcuts shared in `UEFITool/uefitool.ui`, lists of sources of the build systems that don't agree
   (`scripts/sourcelists.py`), structures a header declares outside its packing, `toLocal8Bit()` given to
   `usprintf`, unit tests outside one anonymous namespace, and message numbers used twice or not listed once (the
-  docstring of `scripts/lint.py` names each rule). Run it before staging; it must report nothing. Our C code
-  (`common/crypto`, `bounds_safety.h`) gets the line and format checks only. The line rule also reads Python
-  scripts and CMake and Meson files, and a spelling rule finds a term written the way the project doesn't, across
-  line breaks and comment marks: brute-force takes its dash everywhere but in the snapshot section header.
+  docstring of `scripts/lint.py` names each rule, also
+  those left out here). Run it before staging; it must report
+  nothing. Our C code (`common/crypto`, `bounds_safety.h`) gets the line and format checks only. The line rule also
+  reads Python scripts and CMake and Meson files, and a spelling rule finds a term written the way the project
+  doesn't, across line breaks and comment marks: brute-force takes its dash everywhere but in the snapshot section
+  header.
   - **Shape:** lint also checks changed C++ lines against the rules for readable code in `AGENTS.md`
     (`scripts/shape.py`). Numbers, parameters and levels are checked by clang-tidy, which takes each source's
     compile commands from the first of the `root`, `plain`, `qt` and `fuzz` builds that compiles it, so the
@@ -52,12 +54,12 @@ Read this when lint or an audit reports something you don't know, when a tool cr
   code skipped and the project's names (TE, FPT, ABL...) ignored. Analyzer findings can be false
   positives on paths earlier checks rule out, so read the code before changing anything.
 - **Warnings:** fix a warning where it is, also in vendored code (keep the change small).
-- **Command-line tools:** `harness.py cli` runs UEFIExtract and UEFIFind of the root and Meson builds where they
-  must fail, on an empty volume it writes, and checks that each one says why on stderr. It also runs dumps by
-  GUID, item name and section type, with and without `-t`, to a relative `-o`, checks the files they write
-  and that no empty folders stay, and prints each tool's usage once. No other suite runs the tools, so run it
-  after changing either, and add a case for a dump or usage fix. Read the usage whenever a change touches
-  what a tool returns or accepts: nothing else checks it.
+- **Command-line tools:** `harness.py cli` runs UEFIExtract, UEFIFind and UEFIBuilder of the root and Meson builds
+  where they must fail, on an empty volume it writes, and checks that each one says why on stderr. It also runs
+  dumps by GUID, item name and section type, with and without `-t`, to a relative `-o`, checks the files they write
+  and that no empty folders stay, and prints each tool's usage once. No other suite runs the tools, so run it after
+  changing either, and add a case for a dump or usage fix. Read the usage whenever a change touches what a tool
+  returns or accepts: nothing else checks it.
   - A new option needs a success case that only the option's own path can pass (for UEFIExtract's `-p`, a
     pattern the image's raw bytes don't hold, found in decompressed data), and a failure case for each refusal.
     Dump cases take an optional pattern.

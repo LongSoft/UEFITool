@@ -11,12 +11,13 @@ compression or signature scheme, whose support waits for one (AGENTS.md, real sa
    sets reaches, by function, with the lines that build texts counted apart (`gaps.txt` in its out dir).
    `--brute-force` parses in brute-force mode and reports `bruteforce.cpp` too. Over every set it takes
    long; `--sets crafted --out DIR` confirms in a minute that new images reach the lines they were made for.
-2. **Build an image** for each gap worth reaching: a function in `make_crafted.py`, added to `main()`.
+2. **Build an image** for each gap worth reaching: a function in `make_crafted.py`, added to `builders()`.
    Images that change a corpus image are made only when that image is there.
 3. **Check and record:** `make_crafted.py --try NAME [--brute-force]` prints the snapshot of one image made in a
-   temporary folder, and `--only NAME OUT` writes it; then run `make_crafted.py`, look at the snapshot of the
-   new image, and record it by name on every crafted backend. `harness.py ctest` lists the images without a
-   baseline, with the record command for them.
+   temporary folder, and `--only NAME FILE` writes it, best right into `crafted/images/NAME` of the corpus. Look at
+   the snapshot, and record it by name on every crafted backend: `record --set crafted --backends B,B... NAME`, as
+   `--from-check` takes only what a check ran on. `harness.py ctest` lists the images without a baseline, with the
+   record command for them. An image for the builder also goes through the checks of `builder.md`.
 4. **After the commit:** add the image's row to `crafted/README.md` in the corpus, with the hash of the commit
    whose behavior it pins down: the fix, or an earlier commit when the image pins behavior added before it.
    The hash only exists once that commit is made, and a reword of the branch changes it.
@@ -47,3 +48,7 @@ so list such cases for them rather than removing code.
 - Headers have the values that real images have (algorithms, versions, sizes), not any that pass today. A stricter
   reader refuses the others, and the image doesn't reach its code any more.
 - Two fields never hold the same value, and a list has at least two items of a kind. A mix-up shows only then.
+- Sums of 8 bits cancel out over two levels: a file whose own sum is right adds nothing to the one of the file
+  around it. A test of checksums that follow a change below them needs a CRC32 in between.
+- A hand-made PE image without a relocation table and with the flag that says so runs at its base only. As a new
+  driver it silently doesn't run, so a boot test looks for a line of its own on the console.

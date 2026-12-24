@@ -19,8 +19,8 @@ the machines for CI's jobs (Platforms).
   and info), `## messages`, `## brute force` (only in brute-force mode: the head line of each find),
   `## security`, `## addresses` and `## result`. Only the corpus manifest's images are checked: a stray file in
   `images/` is named and left out.
-- **Data files the tests read:** `common/leakedkeys.pem`, the leaked-key list (`UEFITOOL_LEAKED_KEYS` names
-  another). Editing it changes the snapshots of the images holding its keys, so check and record it like a
+- **Data files the tests read:** `common/leakedkeys.pem`, the leaked-key list (only the snapshot tool's `--keys`
+  takes another). Editing it changes the snapshots of the images holding its keys, so check and record it like a
   parser change. The GUI embeds it as a Qt resource: run `build --only root` before opening the GUI after a
   change, and never edit it while `land` runs.
 - **Tools to install:** `DEVELOPMENT.md` in the repository lists them.
@@ -124,6 +124,23 @@ the machines for CI's jobs (Platforms).
     MinGW: Qt 6.5.0 for MinGW and its compiler, put on `PATH` through `env`.
   - macOS with Xcode's tools and the static Qt.
   - `s390x_system`, which isn't one of CI's: a big-endian Linux with CMake, Ninja and Qt 6.
+- **Trying a fix there:** `platforms --only JOB --tree` sends the working tree, so a test that only one system
+  fails is seen to fail and to pass before there is a commit. The folder of a job (`DIR/JOB`) stays as a ready
+  build, with the sources in `UEFITool/` and the tests' build in `build/tests/`: copy one changed file into it,
+  build there, and run the one test with `-tc=NAME*`, which takes minutes. The next run of the job empties the
+  folder.
+- **Several at once:** `--parallel N` runs so many machines side by side. The whole s390x system takes about two
+  hours, as it builds and tests under emulation. Read the last line for the count of jobs, and the exit code.
+- **Windows:**
+  - Windows has PowerShell 5.1. It reads a script without a byte order mark in the code page of the system, takes
+    typographic quotes for quotes, and runs no script of several lines from its input: send files.
+  - A build with `--parallel` and no number starts everything at once, which 8 GB of memory don't hold. The MinGW
+    job needs more than 4 GB on the disk.
+  - `ssh -tt` gives a real console, a run without it a pipe: what a program shows can differ. No file can be called
+    `con` with any ending, and nothing is unreadable by its permissions.
+- **Linux** shows how a program ends without memory (`RLIMIT_AS`), which macOS ignores.
+- **Before a reboot of this computer,** shut the virtual machines down. One that was killed can leave a lock next
+  to its disk that looks like another computer's.
 - **Warnings:** a job fails on a compiler or linker warning that `ALLOWED` in `platforms.py` doesn't name. An
   entry names the jobs, the path in the tree, the flag or code of the warning, and why it stays. A warning
   without a place, such as a linker's or a compiler driver's, has the path `''` and its kind as the key

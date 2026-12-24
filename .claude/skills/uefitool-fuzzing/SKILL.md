@@ -40,8 +40,9 @@ their own watchers and word-split paths.
   - Each campaign N writes `logs/runN-<target>.log` and `artifactsN` directories.
 - **A campaign runs copies**, so `harness.py build --only fuzz` disturbs none. `start` takes only a build of the
   sources in the checkout (`--as-built` takes any), and refuses while another campaign runs in the same folder. A
-  second worktree or a second campaign gets a folder of its own with `UEFITOOL_FUZZ`, where `corpus` and `seeds`
-  can be links to the usual ones.
+  second campaign gets a folder of its own with `UEFITOOL_FUZZ`, where `corpus` and `seeds` can be links to the
+  usual ones. A second worktree also needs a folder for its builds (`UEFITOOL_BUILDS`). The default split doesn't
+  know of the other campaign: give both a `--split`, so that together they leave two cores free.
 - **Seeds:**
   - the `uefitool_seeds` tool of the tests project extracts items of every format from corpus images.
     `--per-type 12 --max-size 65536` keeps the set small;
@@ -55,6 +56,10 @@ their own watchers and word-split paths.
      its images through that target with the mode on, and its own backends in `REGRESSION_BACKENDS`, or its
      images verify as "ok on old" and get no baseline in that mode.
   4. The `DefaultSplit` test of `tests/test_fuzz.py`, which lists every target's share.
+  5. A look at how far it gets: print the step that each seed reaches, and have one seed for every step. A target
+     that stops at its first check never crashes.
+  6. A fault of the logic that the program itself calls one, such as an outcome that must not happen: the target
+     aborts on it. Otherwise it finds only broken memory.
 
   `harness.py selftest` checks the first two: every target is built, and every image target replayed.
 
@@ -64,10 +69,12 @@ their own watchers and word-split paths.
    core but two, the same number for each target and the rest on the image target. `--split
    image=2,nvram=2,me=1,fit=2,amd=5` sets the workers per target: give a new or changed parser the largest
    share, and leave two cores free so builds stay fast (`start` warns otherwise).
-2. **Watch:** `fuzz.py status N` shows coverage, corpus size, speed and artifacts by kind. In the background,
+2. **Watch:** `fuzz.py status N` shows coverage, corpus size, runs, speed and artifacts by kind. In the background,
    `fuzz.py wait N` prints the status when the campaign ends. A target first reads its whole corpus, which takes
    ten minutes and more for the large ones and counts for the hours: a campaign of half an hour hardly fuzzes
-   them. "No artifacts" says nothing without the number of runs.
+   them. "No artifacts" says nothing without the number of runs. A target that works
+   shows a growing corpus and more than a few runs in a second once it has read its corpus, and a coverage near the
+   one of the campaign before.
 3. **Triage early:** a new target usually finds its first bugs in minutes. Fix them, then restart, so the
    campaign doesn't spend hours re-finding the same bug.
 4. **Restart after fixes:**
@@ -98,6 +105,7 @@ The same targets build with AFL++, a second engine with other mutations. `fuzz.p
    becomes (`UEFITOOL_FUZZ_IMAGE`).
    - `--build ~/UEFITool-builds/fuzz` shows what still fails with your fix.
    - Leave it out to reproduce the original failure with the programs of the last campaign.
+   - Before `start` puts new programs there, `verify` the images: it needs the old ones (Regression images).
 2. **Look at an image:** run `~/UEFITool-builds/plain/uefitool_snapshot <image>` and
    `uefitool_treecheck <image>` on it.
 3. **Backtrace of a crash:** `lldb --batch -k 'bt 12' -k quit -o run -- <binary> <input>`. Commands given with
@@ -132,8 +140,8 @@ Patterns seen before:
   start fell elsewhere. A find whose children end before its size shows it; the adder must use the
   detector's origin, or take its result.
 - **Blind spots:** a misaligned copy of a whole structure isn't reported by UBSan, so campaigns can't find
-  misaligned reads. Structures read from images are packed for that reason (see the harness skill's Code
-  constraints).
+  misaligned reads. Structures read from images are packed for that reason (Image bytes in the harness
+  skill's `references/code.md`).
 - **OOM artifacts** that use little memory on their own: memory piling up across a fork job, not the input.
   Confirm with the peak memory triage reports. LeakSanitizer doesn't run on macOS arm64, so check for leaks
   with `leaks --atExit -- <plain tool> <image>`. ASan keeps freed memory in quarantine, so repeated large
