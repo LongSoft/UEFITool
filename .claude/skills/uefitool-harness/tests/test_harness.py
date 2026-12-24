@@ -12,6 +12,7 @@ import tempfile
 import textwrap
 import time
 import unittest
+from unittest import mock
 
 # The harness reads its folders from the environment when it is imported
 CORPUS = tempfile.mkdtemp()
@@ -517,9 +518,9 @@ class ExplainedLogs(unittest.TestCase):
         harness.BUILDS, harness.set_images = self.saved
         shutil.rmtree(self.dir)
 
-    def run_check(self, names, command=harness.cmd_rebuild_check, every=1):
+    def run_check(self, names, command=harness.cmd_rebuild_check, every=1, keep_logs=False):
         a = argparse.Namespace(sets='crafted', names=names, filter=None, only='san', jobs=2, show=5, as_built=True,
-                               work=os.path.join(self.dir, 'work'), steps=2, every=every)
+                               work=os.path.join(self.dir, 'work'), steps=2, every=every, keep_logs=keep_logs)
         out = io.StringIO()
         with contextlib.redirect_stdout(out):
             try:
@@ -556,10 +557,21 @@ class ExplainedLogs(unittest.TestCase):
         self.assertIn('wrong: 1\n    shrink [0.2] file in the image: problem [0.3] gone', out)
         self.assertIn('  right: lacks room 2\n', out)
 
-    def test_layout_check_can_take_a_part_of_the_images(self):
-        out, code = self.run_check([], harness.cmd_layout_check, every=3)
-        self.assertEqual(code, 0)
-        self.assertIn('1 images, 0 with lines', out)
+    def test_each_check_can_take_a_part_of_the_images(self):
+        for command in (harness.cmd_rebuild_check, harness.cmd_replace_check, harness.cmd_layout_check):
+            out, code = self.run_check([], command, every=3)
+            self.assertEqual(code, 0)
+            self.assertIn('1 images, 0 with lines', out)
+
+    def test_the_last_line_counts_the_images_with_findings(self):
+        out, _ = self.run_check([], harness.cmd_layout_check)
+        self.assertEqual(out.splitlines()[-1], 'findings in 2 of 3 images')
+        out, _ = self.run_check(['right'], harness.cmd_layout_check)
+        self.assertEqual(out.splitlines()[-1], 'findings in 0 of 1 images')
+
+    def test_the_logs_of_images_without_findings_can_stay(self):
+        self.run_check(['right'], harness.cmd_layout_check, keep_logs=True)
+        self.assertEqual(os.listdir(os.path.join(self.dir, 'work', 'crafted-san')), ['right.log'])
 
 
 class BuildProblems(unittest.TestCase):
@@ -1272,6 +1284,43 @@ class ParserSources(unittest.TestCase):
 
     def test_every_listed_file_is_in_the_repository(self):
         self.assertTrue(harness.parser_sources())
+
+
+class TasksCheck(unittest.TestCase):
+    """tasks-check over an empty corpus folder's images, with the check of an image replaced"""
+
+    def run_check(self, results, *tasks):
+        images = ['%d.bin' % n for n in range(len(results))]
+        parsed = argparse.Namespace(as_built=True, only='plain', sets='corpus', names=[], filter=None, every=1,
+                                    work='none', jobs=1, tasks=2, task=list(tasks))
+        out = io.StringIO()
+        with mock.patch.object(harness, 'chosen_names', return_value={'corpus': images}), \
+                mock.patch.object(harness, 'set_images', return_value=images), \
+                mock.patch.object(harness, 'require_current'), \
+                mock.patch.object(harness.taskscheck, 'check_images', return_value=iter(results)) as check, \
+                contextlib.redirect_stdout(out):
+            try:
+                harness.cmd_tasks_check(parsed)
+                code = 0
+            except SystemExit as e:
+                code = e.code
+        return code, out.getvalue(), [job[3] for job in check.call_args[0][0]]
+
+    def test_every_named_task_is_done_in_every_image(self):
+        done = [('patch', 0, [], []), ('driver', 0, [], [])]
+        code, out, tasks = self.run_check([done, done], 'patch', 'driver')
+        self.assertEqual((code, tasks), (0, [['patch', 'driver']] * 2))
+        self.assertIn('patch              2 done', out)
+
+    def test_a_named_task_that_no_image_has_is_an_error(self):
+        code, out, _ = self.run_check([[('patch', 0, [], [])], []], 'patch', 'one-copy')
+        self.assertEqual(code, 1)
+        self.assertEqual(out.splitlines()[-1], 'one-copy: no image has what it changes, so nothing was checked')
+
+    def test_a_task_nobody_named_is_only_told(self):
+        code, out, _ = self.run_check([[('patch', 0, [], [])]])
+        self.assertEqual(code, 0)
+        self.assertIn('not done in any image: microcode, driver, ', out)
 
 
 if __name__ == '__main__':

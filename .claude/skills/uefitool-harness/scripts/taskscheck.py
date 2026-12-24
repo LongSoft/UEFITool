@@ -13,6 +13,7 @@ import shutil
 import struct
 import subprocess
 import zlib
+from concurrent.futures import ProcessPoolExecutor
 
 import boottest
 import fitread
@@ -476,6 +477,19 @@ def check_image(job):
     if not any(wrong for _, _, wrong, _ in out):
         shutil.rmtree(folder)
     return out
+
+
+def check_images(jobs, workers):
+    """What check_image returns for each of these jobs, in their order. In processes, as reading a tree and
+    looking for places in it is work of Python itself, which threads do one after the other"""
+    with ProcessPoolExecutor(workers) as pool:
+        yield from pool.map(check_image, jobs)
+
+
+def without_images(names, results):
+    """Those of the named tasks that no image had anything for. A check of them has shown nothing"""
+    met = {task[0] for _, tasks in results for task in tasks}
+    return [name for name in names if name not in met]
 
 
 def summary(results):

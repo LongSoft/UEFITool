@@ -387,6 +387,12 @@ class Runs(unittest.TestCase):
         self.assertEqual(taskscheck.summary(refused[1:])[1], 0)
         self.assertEqual(taskscheck.summary(refused + [('b.bin', [('patch', 0, [], [])])])[1], 0)
 
+    def test_a_task_that_no_image_has_is_named(self):
+        done = [('a.bin', [('patch', 0, [], []), ('driver', 3, [], ['It lacks * bytes'])]), ('b.bin', [])]
+        self.assertEqual(taskscheck.without_images(['patch', 'driver'], done), [])
+        self.assertEqual(taskscheck.without_images(['patch', 'one-copy'], done), ['one-copy'])
+        self.assertEqual(taskscheck.without_images(['one-copy'], []), ['one-copy'])
+
 
 if __name__ == '__main__':
     unittest.main()

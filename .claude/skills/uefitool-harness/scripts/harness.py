@@ -647,7 +647,7 @@ def cmd_check(a):
         sys.exit(1)
 
 
-def explain_one(tool, work, image, option, unexplained, noted):
+def explain_one(tool, work, image, option, unexplained, noted, keep_logs):
     """The lines of a log the tool writes about an image that the snapshot of the same parse doesn't explain, and
     those that are worth a note"""
     base = os.path.join(work, os.path.basename(image))
@@ -657,29 +657,32 @@ def explain_one(tool, work, image, option, unexplained, noted):
     log = read_text(base + '.log')
     found = unexplained(read_text(base + '.snap'), log)
     # What has nothing to explain isn't kept, as the snapshots of all images take many gigabytes
-    for path in (base + '.snap', base + '.log') if not found else ():
-        os.remove(path)
+    if not found:
+        os.remove(base + '.snap')
+    if not found and not keep_logs:
+        os.remove(base + '.log')
     return found, noted(log)
 
 
-def explain_logs(a, option, unexplained, noted=lambda log: [], note='', every=1):
+def explain_logs(a, option, unexplained, noted=lambda log: [], note=''):
     """Writes a log of every image, or every few, with an option of the snapshot tool. Prints what nothing
     explains, and how many images have lines that are worth a note"""
     require_current([], a.as_built, [a.only])
     tool = os.path.join(BUILDS, a.only, 'uefitool_snapshot')
     chosen = chosen_names(a.sets, a.names, a.filter)
-    failed = 0
+    failed = count = 0
     for set_name, names in chosen.items():
         work = os.path.join(a.work, '%s-%s' % (set_name, a.only))
         shutil.rmtree(work, ignore_errors=True)
         os.makedirs(work)
-        images = [i for i in set_images(set_name) if os.path.basename(i) in set(names)][::every]
+        images = [i for i in set_images(set_name) if os.path.basename(i) in set(names)][::a.every]
         with ThreadPoolExecutor(a.jobs) as pool:
-            found = list(pool.map(lambda image: explain_one(tool, work, image, option, unexplained, noted),
-                                  images))
+            found = list(pool.map(lambda image: explain_one(tool, work, image, option, unexplained, noted,
+                                                            a.keep_logs), images))
         wrong = [(os.path.basename(i), lines) for i, (lines, _) in zip(images, found) if lines]
         notes = [(os.path.basename(i), lines) for i, (_, lines) in zip(images, found) if lines]
         failed += len(wrong)
+        count += len(images)
         print('%-11s %d images, %d with lines that nothing explains' % (set_name, len(images), len(wrong)))
         for name, lines in wrong[:a.show]:
             print('  %s: %d' % (name, len(lines)))
@@ -691,6 +694,8 @@ def explain_logs(a, option, unexplained, noted=lambda log: [], note='', every=1)
             print('  %d images %s' % (len(notes), note))
         for name, lines in notes[:a.show]:
             print('  %s: %s' % (name, '; '.join(lines)))
+    # Said once more at the end, as that is what is read of a long output
+    print('findings in %d of %d images' % (failed, count))
     if failed:
         sys.exit(1)
 
@@ -714,7 +719,7 @@ def cmd_layout_check(a):
     parser has to find everything else as it was, with its code linked for where it lies, and what has to stay in
     place"""
     explain_logs(a, ['--layout-log', str(a.steps)], layoutcheck.unexplained, layoutcheck.not_built,
-                 'have changes that can\'t be made', a.every)
+                 'have changes that can\'t be made')
 
 
 def builder_tools(kind):
@@ -726,13 +731,13 @@ def cmd_tasks_check(a):
     """Does what people change most in images with UEFIBuilder, and looks for the change in what it saved"""
     require_current([], a.as_built, [a.only, 'root'])
     shutil.rmtree(a.work, ignore_errors=True)
-    failed = 0
+    failed, everywhere = 0, []
     for set_name, names in chosen_names(a.sets, a.names, a.filter).items():
         images = [i for i in set_images(set_name) if os.path.basename(i) in set(names)][::a.every]
         jobs = [(builder_tools(a.only), image, os.path.join(a.work, set_name),
-                 [a.task] if a.task else taskscheck.in_turn(n, a.tasks)) for n, image in enumerate(images)]
-        with ThreadPoolExecutor(a.jobs) as pool:
-            results = list(zip(map(os.path.basename, images), pool.map(taskscheck.check_image, jobs)))
+                 a.task or taskscheck.in_turn(n, a.tasks)) for n, image in enumerate(images)]
+        results = list(zip(map(os.path.basename, images), taskscheck.check_images(jobs, a.jobs)))
+        everywhere += results
         lines, wrong = taskscheck.summary(results)
         failed += wrong
         print('%-11s %d images, %d tasks with findings' % (set_name, len(images), wrong))
@@ -740,6 +745,12 @@ def cmd_tasks_check(a):
             print('  ' + line)
     if failed:
         print('their lists, files and output are in ' + a.work)
+    unmet = taskscheck.without_images(a.task or taskscheck.TASKS, everywhere)
+    if unmet and not a.task:
+        print('not done in any image: ' + ', '.join(unmet))
+    for name in unmet if a.task else []:
+        print('%s: no image has what it changes, so nothing was checked' % name)
+    if failed or (unmet and a.task):
         sys.exit(1)
 
 
@@ -2586,13 +2597,15 @@ def main():
         s.add_argument('--work', default=os.path.join(BUILDS, command.replace('check', 'work')))
         s.add_argument('--jobs', type=int, default=6); s.add_argument('--show', type=int, default=20)
         s.add_argument('--as-built', action='store_true')
-        if command in ('tasks-check', 'layout-check'):
-            s.add_argument('--every', type=int, default=1, help='take only each Nth image')
+        s.add_argument('--every', type=int, default=1, help='take only each Nth image')
+        if command != 'tasks-check':
+            s.add_argument('--keep-logs', action='store_true', help='also those of images without findings')
         if command == 'tasks-check':
             s.set_defaults(sets='corpus')
             s.add_argument('--tasks', type=int, default=2,
                            help='how many tasks to do in each image, up to %d' % len(taskscheck.TASKS))
-            s.add_argument('--task', choices=list(taskscheck.TASKS), help='only this one, in each image it fits')
+            s.add_argument('--task', action='append', choices=list(taskscheck.TASKS),
+                           help='only this one, in each image it fits; can be given several times')
     s.add_argument('--steps', type=int, default=4, help='how many changes to try in each image, up to 24')
     s = sub.add_parser('boot-test')
     s.add_argument('--only', default='plain', choices=('plain', 'qt', 'san', 'lebytes'), help='the build to run')
