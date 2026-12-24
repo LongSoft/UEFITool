@@ -136,6 +136,7 @@ qmake on PATH, and Homebrew's qt@5. The fuzz build uses CC and CXX, Homebrew's L
                                            change
   format  [--base REF] [--check]           clang-format the lines of the own sources changed since REF
                                            (default HEAD) and new files whole; --check only lists them
+  rewrap  PAGE.md...                       wrap the paragraphs with a line too long for lint
   same-code REF [--file PATH --as REPO_PATH]   check that the own sources differ from REF in layout only
                                            (line splices and whitespace), as a reformat must; or that PATH
                                            differs from REF's REPO_PATH in layout only
@@ -154,8 +155,8 @@ from concurrent.futures import ThreadPoolExecutor
 sys.dont_write_bytecode = True
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import boottest, buildertool, buildstate, commits, coverage, distill, guicheck, info_audit, lint  # noqa: E402
-import layoutcheck, passes, platforms, rebuildcheck, replacecheck, shape, snapread, steps  # noqa: E402
-import taskscheck, unitruns  # noqa: E402
+import layoutcheck, passes, platforms, rebuildcheck, replacecheck, rewrap, shape, snapread  # noqa: E402
+import steps, taskscheck, unitruns  # noqa: E402
 
 HOME = os.path.expanduser('~')
 REPO = os.path.abspath(os.path.join(os.path.dirname(__file__), '..', '..', '..', '..'))
@@ -2100,6 +2101,20 @@ def cmd_audit(a):
     sys.exit(1 if wrong else 0)
 
 
+def cmd_rewrap(a):
+    """Wraps the paragraphs of Markdown pages that have a line too long for lint, and leaves all others alone"""
+    others = [path for path in a.files if not path.endswith('.md')]
+    if others:
+        sys.exit('rewrap takes Markdown pages only: ' + ', '.join(others))
+    for path in a.files:
+        old = read_text(path)
+        new = rewrap.rewrapped(old, lint.LIMIT)
+        if new != old:
+            with open(path, 'w', encoding='utf-8') as f:
+                f.write(new)
+            print('wrapped ' + os.path.basename(path))
+
+
 def cmd_format(a):
     tools = lint.clang_format_tools()
     if not tools:
@@ -2880,6 +2895,7 @@ def main():
     s = sub.add_parser('lint'); s.add_argument('--base', default='HEAD')
     s.add_argument('--no-shape', dest='shape', action='store_false',
                    help='for a commit that only moves code: leave the rules for readable code out')
+    s = sub.add_parser('rewrap'); s.add_argument('files', nargs='+')
     s = sub.add_parser('format'); s.add_argument('--base', default='HEAD')
     s.add_argument('--check', action='store_true')
     s = sub.add_parser('same-code'); s.add_argument('ref'); s.add_argument('--file')

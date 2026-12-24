@@ -11,6 +11,7 @@ import sys
 import tempfile
 import textwrap
 import time
+import types
 import unittest
 from unittest import mock
 
@@ -690,6 +691,24 @@ class Narrowed(unittest.TestCase):
         for names, regex in ((['a.bin', 'gone.bin'], None), (None, '^x')):
             with self.assertRaises(SystemExit):
                 harness.chosen_names('corpus,crafted', names, regex)
+
+
+class RewrapCommand(unittest.TestCase):
+    def test_only_pages_with_a_long_line_are_written(self):
+        with tempfile.TemporaryDirectory() as d:
+            texts = {'long.md': 'word ' * 30 + '\n', 'short.md': 'word\n'}
+            for name, text in texts.items():
+                with open(os.path.join(d, name), 'w') as f:
+                    f.write(text)
+            with contextlib.redirect_stdout(io.StringIO()) as out:
+                harness.cmd_rewrap(types.SimpleNamespace(files=[os.path.join(d, name) for name in texts]))
+            self.assertEqual(out.getvalue(), 'wrapped long.md\n')
+            self.assertLessEqual(max(map(len, harness.read_text(os.path.join(d, 'long.md')).split('\n'))), 115)
+            self.assertEqual(harness.read_text(os.path.join(d, 'short.md')), 'word\n')
+
+    def test_a_file_that_is_no_page_is_refused(self):
+        with self.assertRaisesRegex(SystemExit, 'a.py'):
+            harness.cmd_rewrap(types.SimpleNamespace(files=['a.py']))
 
 
 class SelfTest(unittest.TestCase):
