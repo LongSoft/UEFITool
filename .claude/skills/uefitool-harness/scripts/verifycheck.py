@@ -95,33 +95,36 @@ def best(verdicts):
 
 
 def text_of(ranges):
-    return ', '.join('%Xh+%Xh' % r for r in ranges)
+    return ', '.join('%Xh+%Xh' % r for r in ranges) or 'no range'
+
+
+def difference(verdicts, result, ranges, is_backup_possible):
+    """What the verifier says of one hash, if the parser says something else, or None. Ranges only count for right
+    ones: a wrong hash can be read in several ways"""
+    if not verdicts:
+        return None if result == 'not-verified' else 'not found'
+    mine = verdicts[-1]
+    if result == 'valid':
+        differs = not mine.is_right or sorted(ranges) not in [sorted(v.ranges) for v in verdicts]
+    elif result is None and mine.is_right is False:
+        # A wrong hash of a whole volume can stand for one that isn't in the image
+        differs = bool(mine.ranges)
+    else:
+        differs = mine.is_right and not (result is None and is_backup_possible)
+    return '%s over %s' % (WORDS[mine.is_right], text_of(mine.ranges)) if differs else None
 
 
 def differences(ours, parsers):
-    """A line for each hash that the two see in another way. Ranges only count for right ones: a wrong hash can
-    be read in several ways"""
+    """A line for each hash that the two see in another way"""
     lines = []
     # The parser verifies only the manifests of the last boot block, and an image can have a backup of it
     has_signatures = {mechanism for mechanism, _ in parsers if mechanism in SIGNATURES}
     for mechanism, place in sorted(set(ours) | set(parsers)):
-        verdicts = ours.get((mechanism, place), [None])
-        mine = verdicts[-1]
         result, ranges = parsers.get((mechanism, place), (None, ()))
-        is_valid = result == 'valid'
-        is_same_place = not is_valid or sorted(ranges) in [sorted(v.ranges) for v in verdicts if v]
-        if mine is None and result != 'not-verified':
-            text = 'not found'
-        elif mine is None or mine.is_right is None or (result is None and mechanism in has_signatures):
-            continue
-        elif not mine.is_right and (not mine.ranges or result == 'not-verified'):
-            continue
-        elif mine.is_right != is_valid or result is None or not is_same_place:
-            text = '%s over %s' % ('right' if mine.is_right else 'wrong', text_of(mine.ranges))
-        else:
-            continue
-        other = 'has no record of it' if result is None else 'says %s over %s' % (result, text_of(ranges))
-        lines.append('%s at %Xh: %s, but the parser %s' % (mechanism, place, text, other))
+        text = difference(ours.get((mechanism, place)), result, ranges, mechanism in has_signatures)
+        if text:
+            other = 'has no record of it' if result is None else 'says %s over %s' % (result, text_of(ranges))
+            lines.append('%s at %Xh: %s, but the parser %s' % (mechanism, place, text, other))
     return lines
 
 
@@ -191,6 +194,8 @@ def check(job):
     """The result for (program, image, its snapshot). Without a snapshot the program only has to come to its end"""
     program, path, snapshot = job
     name, counts = os.path.basename(path), collections.Counter()
+    if snapshot and not os.path.exists(snapshot):
+        return Result(name, ['no baseline of it is recorded'], counts)
     with open(path, 'rb') as f:
         image = f.read()
     items = snapread.parse(snapread.read(snapshot)) if snapshot else []

@@ -47,10 +47,16 @@ void write_text(const char* text);
 void write_hex(u64 value);
 void verify_all(const Flash* flash);
 
-// digests.c: both return the size of the digest, or 0 for an unknown algorithm. The first one is for ranges of the
-// image, one after another, and remembers digests by their range. Anything else needs the second one
+// digests.c: all return the size of the digest, or 0 for an unknown algorithm. The first one is for ranges of the
+// image, one after another, and remembers digests by their range. The last one is for so many bytes of FFh
 u32 digest(u16 algorithm, const Flash* flash, const Range* ranges, u32 count, u8* out);
 u32 digest_bytes(u16 algorithm, const u8* bytes, u32 size, u8* out);
+u32 digest_blank(u16 algorithm, u64 size, u8* out);
+
+// volumes.c: the second one returns the place of the first volume in the innermost raw file with this place in it,
+// or in the image if there is no such file
+int volume_at(const Flash* flash, u64 offset, Range* volume);
+u64 first_volume_around(const Flash* flash, u64 place);
 
 // signatures.c
 typedef struct {

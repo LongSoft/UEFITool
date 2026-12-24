@@ -271,6 +271,18 @@ u32 digest_bytes(u16 algorithm, const u8* bytes, u32 size, u8* out)
     return hash.digest_size;
 }
 
+u32 digest_blank(u16 algorithm, u64 size, u8* out)
+{
+    static const u8 blank = 0xff;
+    Hash hash;
+    if (!start(&hash, algorithm))
+        return 0;
+    for (u64 i = 0; i < size; i++)
+        add(&hash, &blank, 1);
+    finish(&hash, out);
+    return hash.digest_size;
+}
+
 u32 digest(u16 algorithm, const Flash* flash, const Range* ranges, u32 count, u8* out)
 {
     Hash hash;

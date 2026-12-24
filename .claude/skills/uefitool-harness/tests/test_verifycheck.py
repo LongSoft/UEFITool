@@ -109,6 +109,11 @@ class BootGuard(unittest.TestCase):
     def test_not_verified(self):
         self.assertEqual(self.lines([self.SIGNATURE], 'not-verified'), [])
 
+    def test_wrong_signature_without_a_record(self):
+        """One in a backup of the boot block is right, or something is wrong with it that the parser didn't see"""
+        wrong = self.SIGNATURE._replace(place=self.SIGNATURE.place + 0x4000, is_right=False)
+        self.assertEqual(len(self.lines([self.SIGNATURE, *self.IBB, wrong])), 1)
+
     def test_manifests_of_another_boot_block(self):
         """The parser verifies those of the last one alone. If it has none at all, it has missed them"""
         others = [v._replace(place=v.place + 0x4000) for v in (self.SIGNATURE, *self.IBB)]
@@ -129,6 +134,14 @@ class BootGuard(unittest.TestCase):
 class Differences(unittest.TestCase):
     def lines(self, verdicts, result='valid'):
         return verifycheck.differences(verifycheck.best(verdicts), recorded(result)[0])
+
+    def test_valid_only_for_the_parser(self):
+        """A wrong hash of a whole volume has no ranges, and one that nothing relies on isn't right either"""
+        for verdict in (WRONG._replace(ranges=()), WRONG._replace(is_right=None)):
+            with self.subTest(verdict=verdict):
+                self.assertEqual(len(self.lines([verdict])), 1)
+                self.assertEqual(self.lines([verdict], 'not-verified'), [])
+        self.assertEqual(self.lines([WRONG._replace(ranges=())], 'invalid'), [])
 
     def test_agreement(self):
         self.assertEqual(self.lines([RIGHT]), [])
@@ -258,6 +271,8 @@ class Image(unittest.TestCase):
             path = os.path.join(folder, 'image')
             with open(path, 'wb') as f:
                 f.write(b'\xff' * 0x100)
+            missing = verifycheck.check((os.path.join(folder, 'no-program'), path, path + '.snap.gz'))
+            self.assertEqual(missing.findings, ['no baseline of it is recorded'])
             result = verifycheck.check((os.path.join(folder, 'no-program'), path, None))
             self.assertEqual(len(result.findings), 1)
             self.assertIn('verifier', result.findings[0])

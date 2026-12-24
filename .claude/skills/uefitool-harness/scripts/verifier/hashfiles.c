@@ -16,11 +16,7 @@
 #define RAW_SECTION         0x19
 #define SECTION_ALIGNMENT   4
 
-#define VOLUME_LENGTH          0x20
-#define VOLUME_SIGNATURE       0x28
-#define VOLUME_HEADER_LENGTH   0x30
-#define MIN_VOLUME_HEADER_SIZE 0x48
-#define MAX_VOLUMES            64
+#define MAX_VOLUMES 64
 
 #define AMI_SHORT_SIZE        80
 #define AMI_LONG_SIZE         112
@@ -95,28 +91,6 @@ static const u8 LENOVO_LONG_FILE[GUID_SIZE] = { 0x55, 0xc9, 0x73, 0x90, 0x63, 0x
 
 static Range volumes[MAX_VOLUMES];
 static u32 volume_count;
-
-// Returns whether a volume starts here, by its signature, its size and its checksum
-static int volume_at(const Flash* flash, u64 offset, Range* volume)
-{
-    static const u8 signature[4] = { '_', 'F', 'V', 'H' };
-    if (!is_inside(flash, offset, MIN_VOLUME_HEADER_SIZE))
-        return 0;
-    const u8* header = flash->bytes + offset;
-    if (!is_same(header + VOLUME_SIGNATURE, signature, sizeof(signature)))
-        return 0;
-    const u32 header_size = (u32)number(header + VOLUME_HEADER_LENGTH, 2);
-    volume->offset = offset;
-    volume->size = number(header + VOLUME_LENGTH, 8);
-    if (header_size < MIN_VOLUME_HEADER_SIZE
-        || volume->size < header_size
-        || !is_inside(flash, offset, volume->size))
-        return 0;
-    u32 sum = 0;
-    for (u32 i = 0; i + 1 < header_size; i += 2)
-        sum += (u32)number(header + i, 2);
-    return (sum & 0xffff) == 0;
-}
 
 // Those that aren't part of another one
 static void find_volumes(const Flash* flash)
@@ -334,9 +308,10 @@ static u64 end_of_flash_map(const Flash* flash, u64 offset)
 }
 
 // Finds what Phoenix's offsets count from: the start of a flash image that is as large as its flash maps say and
-// ends with this one. Without a flash map, or with some that disagree, it is the first volume. The start can lie
-// in front of an image that was cut off, so the place of an offset is offset + *plus - *minus
-static void find_phoenix_start(const Flash* flash, u64* plus, u64* minus)
+// ends with this one. Without a flash map, or with some that disagree, it is the first volume of the raw file or
+// the image that holds the hash file. The start can lie in front of an image that was cut off, so the place of an
+// offset is offset + *plus - *minus
+static void find_phoenix_start(const Flash* flash, u64 file, u64* plus, u64* minus)
 {
     u64 size = 0;
     int is_clear = 1;
@@ -347,12 +322,13 @@ static void find_phoenix_start(const Flash* flash, u64* plus, u64* minus)
         if (end != 0)
             size = end;
     }
-    *plus = volume_count > 0 ? volumes[0].offset : 0;
-    *minus = 0;
     if (size != 0 && is_clear) {
         *plus = flash->size;
         *minus = size;
+        return;
     }
+    *plus = first_volume_around(flash, file);
+    *minus = 0;
 }
 
 typedef struct {
@@ -392,7 +368,13 @@ static int fits(const Flash* flash, const PhoenixTable* table, u64 room, u32 has
     return used > 0;
 }
 
-// A range can be listed twice, the second time with a hash from before its data were there. The first one counts
+static int is_hash_of_blank_bytes(u16 algorithm, u64 size, const u8* hash)
+{
+    u8 blank[MAX_DIGEST_SIZE];
+    return is_same(hash, blank, digest_blank(algorithm, size, blank));
+}
+
+// A range can be listed twice, the second time with the hash of as many blank bytes. The first one counts
 static void verify_phoenix_entry(const Flash* flash, const PhoenixTable* table, u64 i, u32 hash_size)
 {
     const u16 algorithm = hash_size == SHA256_SIZE ? SHA256 : SHA384;
@@ -401,7 +383,8 @@ static void verify_phoenix_entry(const Flash* flash, const PhoenixTable* table, 
     if (!phoenix_range(flash, table, i, hash_size, &range))
         return;
     Verdict verdict = has_hash(flash, algorithm, &range, 1, flash->bytes + place) ? RIGHT : WRONG;
-    for (u64 k = 0; k < i && verdict == WRONG; k++) {
+    const int is_blank = verdict == WRONG && is_hash_of_blank_bytes(algorithm, range.size, flash->bytes + place);
+    for (u64 k = 0; k < i && is_blank && verdict == WRONG; k++) {
         const u8* earlier = flash->bytes + table->place + k * (hash_size + 8);
         Range other;
         if (phoenix_range(flash, table, k, hash_size, &other)
@@ -413,12 +396,12 @@ static void verify_phoenix_entry(const Flash* flash, const PhoenixTable* table, 
     report("phoenix", verdict, place, &range, 1);
 }
 
-// The header of some files states only the size of the table, so its end lies behind them
+// The header of some files states only the size of the table, so its end lies behind them. The room for the table
+// is that of such a file, as the ranges show anyway whether an entry is one
 static void verify_phoenix(const Flash* flash, Range file)
 {
     PhoenixTable table;
-    if (file.size + FILE_HEADER_SIZE < PHOENIX_HEADER_SIZE
-        || !is_inside(flash, file.offset, PHOENIX_HEADER_SIZE)
+    if (!is_inside(flash, file.offset, PHOENIX_HEADER_SIZE)
         || !is_same(flash->bytes + file.offset, PHOENIX_SIGNATURE, sizeof(PHOENIX_SIGNATURE)))
         return;
     u64 room = file.size + FILE_HEADER_SIZE - PHOENIX_HEADER_SIZE;
@@ -426,7 +409,7 @@ static void verify_phoenix(const Flash* flash, Range file)
     table.count = number(flash->bytes + file.offset + PHOENIX_COUNT, 4);
     if (!is_inside(flash, table.place, room))
         room = flash->size - table.place;
-    find_phoenix_start(flash, &table.plus, &table.minus);
+    find_phoenix_start(flash, file.offset, &table.plus, &table.minus);
     const int is_sha256 = fits(flash, &table, room, SHA256_SIZE);
     if (is_sha256 == fits(flash, &table, room, SHA384_SIZE))
         return;

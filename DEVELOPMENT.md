@@ -23,7 +23,8 @@ Needed for some tasks:
 - **codespell,** for spelling in comments and texts.
 - **Booting changed images:** QEMU for AArch64 and x86-64 with the firmware of its own releases
   (`edk2-aarch64-code.fd`, `edk2-x86_64-code.fd`). Homebrew's `qemu` has both. Some Linux packages leave these
-  files out, and `harness.py boot-test` then skips the machine.
+  files out, and `harness.py boot-test` then skips the machine. Its tests of hashes also need Clang, LLD
+  (`lld-link`) and `openssl`, and are skipped without them.
 - **Fuzzing:** a Clang with libFuzzer, such as LLVM's own; Apple's Clang has none. Set `CC` and `CXX` to it.
 - **Collecting firmware samples:** the GitHub CLI (`gh`), innoextract, 7-Zip (`7zz`), unar, and
   BIOSUtilities with its requirements in a Python venv.
@@ -31,7 +32,7 @@ Needed for some tasks:
 ### Installing them
 
 - **macOS with Homebrew:** `brew install cmake ninja qt python git llvm meson codespell`; add `qt@5` for Qt 5
-  builds, `qemu` to boot changed images, and `gh innoextract sevenzip unar` for samples. LLVM and `qt@5` are
+  builds, `qemu lld` to boot changed images, and `gh innoextract sevenzip unar` for samples. LLVM and `qt@5` are
   keg-only, and the scripts find them through `brew --prefix`.
 - **Debian and Ubuntu:** `sudo apt install build-essential cmake ninja-build qt6-base-dev python3 git clang
   clang-format meson codespell`; add `qtbase5-dev qt5-qmake` for Qt 5 builds, and `gh innoextract 7zip

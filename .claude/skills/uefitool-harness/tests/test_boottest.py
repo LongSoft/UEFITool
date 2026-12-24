@@ -337,6 +337,32 @@ class Hashes(unittest.TestCase):
         self.assertEqual(boottest.not_noticed([self.RIGHT, self.RIGHT], old, old),
                          ['the change left the hashes of ami-v3 as they were'])
 
+    def test_hashes_that_are_missing(self):
+        """A verdict that vanishes must not look like nothing wrong"""
+        expected = {'ami-v3': 2, 'boot-guard-ibb': 1}
+        self.assertEqual(boottest.miscounted([self.RIGHT, self.WRONG], {'ami-v3': 2}), [])
+        self.assertEqual(boottest.miscounted([self.RIGHT, self.OTHER], expected),
+                         ['the verifier found the AMI v3 protected range hash 1 times instead of 2',
+                          'the verifier found the Boot Guard IBB hash 0 times instead of 1',
+                          'the verifier found the Dell volume hash 1 times instead of 0'])
+        self.assertEqual(boottest.miscounted(None, expected), ['the verifier did not come to its end'])
+
+    def test_new_hashes_that_the_log_does_not_state(self):
+        old = [('ami-v3', b'1'), ('ami-v3', b'2'), ('dell-volume-hash', b'3')]
+        new = [('ami-v3', b'4'), ('ami-v3', b'5'), ('dell-volume-hash', b'3')]
+        line = '  [0.3.2.0] Raw section of a file: AMI v3 protected range hash: calculated anew, 5c8a5816...\n'
+        note = '  Note: 9 hashes calculated anew, the first one: Dell volume hash over 1000h to 2000h\n'
+        self.assertEqual(boottest.not_stated(note + 2 * line, old, new), [])
+        self.assertEqual(boottest.not_stated(note + line, old, new),
+                         ['UEFIBuilder stated 1 new AMI v3 protected range hash instead of 2'])
+        dell = line.replace('AMI v3 protected range', 'Dell volume')
+        self.assertEqual(boottest.not_stated(2 * line + dell, old, new),
+                         ['UEFIBuilder stated 1 new Dell volume hash instead of 0'])
+        new[2] = ('dell-volume-hash', b'6')
+        self.assertEqual(boottest.not_stated(2 * line + 4 * dell, old, new), [])
+        self.assertEqual(boottest.not_stated(2 * line + 3 * dell, old, new),
+                         ['UEFIBuilder stated 3 new Dell volume hash instead of 4'])
+
     def test_which_kinds_are_wrong(self):
         """One wrong hash is enough for its kind"""
         found = [self.RIGHT, self.WRONG, self.OTHER]

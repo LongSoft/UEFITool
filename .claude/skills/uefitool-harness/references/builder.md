@@ -13,7 +13,7 @@ refused, asked or noted, the lists of changes), or a check of built images.
 | the steps that make room for files | the same, and `tasks-check --task foreign-driver --every 50` | the same task with `--every 5`, and `boot-test` |
 | how microcode updates move | the same | `layout-check --steps 0` and `tasks-check --task larger-microcode --task smaller-microcode` over every image |
 | which vendor hashes follow a change | `tasks-check --sets crafted --task unsigned-hash --task one-copy` | the same over every image, and `boot-test` |
-| which hashes and signatures the parser finds, and what they cover | `verify-check --every 10` | `verify-check` |
+| which hashes and signatures the parser finds, and what they cover | `record`, then `verify-check --every 10` | `verify-check` |
 | lists of changes, what is refused or asked | `tasks-check --every 40` | `tasks-check --every 5` |
 | the text of a note, a question or a refusal | `gui-check` and `cli`, which compare such texts | `layout-check` over every image, which reads notes |
 | how items are replaced, moved or linked | | `boot-test` |
@@ -246,8 +246,9 @@ running machine. `hashimages.py` makes the hash files a vendor's build would hav
 drivers. They lie in another volume, as no hash can cover itself. Three images are booted: as prepared, after
 UEFIBuilder added a driver, and the changed one with the old hashes. In the last one each hash whose bytes changed
 has to be wrong. What UEFIBuilder asked has to agree with the verifier: a wrong hash without a question fails the
-test, and so does a question about a right one. These tests need Clang and LLD in the PATH, and are `skipped`
-without them.
+test, and so does a question about a right one. Its log has to state each hash it calculated anew, and the
+verifier has to find as many hashes of each kind as the image has. A hash that nobody finds is no right one. These
+tests need Clang and LLD in the PATH, and are `skipped` without them.
 
 On x86-64 these images also have a FIT and signed manifests of Boot Guard (`signed_images`), if `openssl` is
 installed. The key is made for the run and deleted before the first start. Nothing in the machine enforces the
@@ -269,21 +270,24 @@ has:
 | Mechanism | Covers by |
 |---|---|
 | `ami-v2`, `ami-v3`, `insyde` | address |
-| `phoenix` | offset from the start of the flash, or from the first volume without a flash map |
+| `phoenix` | offset from the start of the flash; without a clear flash map from the first volume of the raw file or the image that holds it |
 | `dell-volume-hash`, `lenovo-obb-digest` | whole volumes |
 | `key-manifest-signature`, `boot-policy-signature` | the manifests that the FIT leads to, up to the signature |
 | `boot-guard-ibb` | the addresses in the boot policy, those with the flags 0 together |
 | `boot-policy-key` | the modulus of the policy's key; the parser has no record of it |
 
-`harness.py verify-check` compares it with the records in the baselines, over every image in a few minutes. A hash
-of a vendor that comes out right proves that we know what it covers. The program doesn't unpack anything, so it
+`harness.py verify-check` compares it with the records in the baselines, over every image in a few minutes. It
+reads what `record` wrote and not what the parser says now, so record a change of the parser first. A hash of a
+vendor that comes out right proves that we know what it covers. The program doesn't unpack anything, so it
 counts what lies in packed data and doesn't compare it. It tries every offset of an image that can be at 4 GB, and
 a hash is right if it is for one of them. When the image holds the same bytes twice, either place is right.
 
 The parser verifies the manifests of the last boot block only, so those of a backup have no records, and it records
 one hash for each part of the initial boot block, though a policy can have one for each algorithm. The comparison
-allows for both. `manifests.py` makes manifests and a FIT for the tests, signed with keys that `openssl` makes for
-each run. No key belongs into the repository.
+allows for both, but a wrong signature is a finding even if the parser has no record of it.
+
+`manifests.py` makes manifests and a FIT for the tests, signed with keys that `openssl` makes for each run. No key
+belongs into the repository.
 
 A new format gets its tests in `test_verifier.py` first, then the code in C, then its name in `MECHANISMS` of
 `verifycheck.py`. Read numbers byte by byte, and check each place with `is_inside` or `range_at` before you read

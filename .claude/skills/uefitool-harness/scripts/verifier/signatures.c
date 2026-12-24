@@ -70,7 +70,7 @@ static void add(Number* to, const Number* what, const Number* modulus, u32 count
         subtract(to, modulus, count);
 }
 
-// Bit by bit, which is slow but easy to see through. A signature needs 18 of these
+// Bit by bit, which is slow but easy to see through. A signature needs 17 of these
 static void multiply(Number* to, const Number* by, const Number* modulus, u32 count)
 {
     Number product;

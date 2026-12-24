@@ -10,8 +10,8 @@ import subprocess
 import bootcode
 
 SOURCES = os.path.join(os.path.dirname(os.path.abspath(__file__)), 'verifier')
-COMMON = ('verify.c', 'digests.c', 'hashfiles.c', 'signatures.c', 'bootguard.c')
-WARNINGS = ('-std=c11', '-O2', '-Wall', '-Wextra', '-Werror')
+COMMON = ('verify.c', 'digests.c', 'volumes.c', 'hashfiles.c', 'signatures.c', 'bootguard.c')
+WARNINGS = ('-std=c11', '-O2', '-Wall', '-Wextra')  # Errors in the tests alone, as each compiler has others
 # A driver has no library, and its code can't use registers that firmware doesn't save
 FREESTANDING = ('-ffreestanding', '-fno-builtin', '-fno-stack-protector', '-mno-stack-arg-probe')
 TARGETS = {bootcode.X64: ('x86_64-unknown-windows', 'x64', ()),

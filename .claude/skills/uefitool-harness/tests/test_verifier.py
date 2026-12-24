@@ -13,6 +13,7 @@ import uuid
 sys.dont_write_bytecode = True
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', 'scripts'))
 import bootcode  # noqa: E402
+import hashimages  # noqa: E402
 import manifests  # noqa: E402
 import verifier  # noqa: E402
 from verifier import Verdict  # noqa: E402
@@ -23,6 +24,8 @@ FILES = 0x8000  # Where the tests put the files with hashes
 AMI_HASH = FILES + 28  # Behind the headers of the file and its section
 DELL_HASH = FILES + 5 + 8
 AMI = uuid.UUID('CBC91F44-A4BC-4A5B-8696-703451D0B053')
+# Builds that end with an error where the compiler has a warning
+WITHOUT_WARNINGS = unittest.mock.patch.object(verifier, 'WARNINGS', (*verifier.WARNINGS, '-Werror'))
 ALGORITHMS = {4: 'sha1', 0xB: 'sha256', 0xC: 'sha384', 0xD: 'sha512'}
 
 
@@ -72,7 +75,8 @@ class Program(unittest.TestCase):
     def setUpClass(cls):
         cls.dir = tempfile.mkdtemp()
         cls.addClassCleanup(shutil.rmtree, cls.dir)
-        cls.program = verifier.program(cls.dir, sanitized=True)
+        with WITHOUT_WARNINGS:
+            cls.program = verifier.program(cls.dir, sanitized=True)
 
     def verdicts(self, image, top=None):
         path = os.path.join(self.dir, 'image.bin')
@@ -357,6 +361,24 @@ class PhoenixFile(Program):
         image = with_bytes(volumes_and(file), 0x9000, self.flash_map(SIZE - 0x1800, 0x4000))
         self.assertEqual([v.is_right for v in self.verdicts(image)], [True, True])
 
+    def test_flash_in_a_raw_file(self):
+        """Without a clear size its offsets count from the first volume in that file, not in the image. The file
+        can lie behind another one, and be one with a long size"""
+        flash = b'\x55' * 0x100 + volumes_and(self.file(volumes_and(b''), self.RANGES))
+        large = bytearray(bootcode.ffs_file(1, bootcode.RAW_TYPE, bytes(8) + flash))
+        large[bootcode.ATTRIBUTES] |= 1
+        struct.pack_into('<Q', large, bootcode.HEADER_SIZE, len(large))
+        for name, file in (('short', bootcode.ffs_file(1, bootcode.RAW_TYPE, flash)),
+                           ('long', with_bytes(bootcode.finished(bytes(large)), bootcode.SIZE, bytes(3)))):
+            for maps in (b'', self.flash_map(SIZE - 0x1800, 0x4000)):
+                with self.subTest(name=name, maps=bool(maps)):
+                    files = [bootcode.data_file(2, bootcode.RAW_TYPE, 0x123), file]
+                    image = b'\x55' * 0x80 + hashimages.volume_with(files, 0x20000)
+                    start = image.index(flash) + 0x100
+                    image = with_bytes(image, start + 0x9000, maps)
+                    self.assertEqual([(v.is_right, v.ranges) for v in self.verdicts(image)],
+                                     [(True, ((o + start, s),)) for o, s in self.RANGES])
+
     def test_file_that_states_the_size_of_its_table(self):
         """The end of the table lies behind it"""
         file = bytearray(self.file(volumes_and(b''), self.RANGES))
@@ -367,8 +389,9 @@ class PhoenixFile(Program):
     def test_range_listed_twice(self):
         """The second time with a hash from before its data were there"""
         file = bytearray(self.file(volumes_and(b''), (self.RANGES[0], self.RANGES[0])))
-        file[24 + 12 + 40:24 + 12 + 72] = sha256(b'\xff' * 0x1000)
-        self.assertEqual([v.is_right for v in self.verdicts(volumes_and(bytes(file)))], [True, None])
+        for hashed, is_right in ((b'\xff' * 0x1000, None), (b'\xff' * 0xfff, False), (bytes(0x1000), False)):
+            file[24 + 12 + 40:24 + 12 + 72] = sha256(hashed)
+            self.assertEqual([v.is_right for v in self.verdicts(volumes_and(bytes(file)))], [True, is_right])
 
     def test_damaged_tables(self):
         file = self.file(volumes_and(b''), self.RANGES)
@@ -553,10 +576,10 @@ class Driver(unittest.TestCase):
         self.dir = tempfile.mkdtemp()
         self.addCleanup(shutil.rmtree, self.dir)
 
-    @unittest.skipUnless(verifier.linker(), 'no lld-link')
+    @unittest.skipUnless(shutil.which('clang') and verifier.linker(), 'no clang or lld-link')
     def test_drivers_for_both_processors(self):
         for machine in (bootcode.X64, bootcode.ARM64):
-            with self.subTest(machine=machine):
+            with self.subTest(machine=machine), WITHOUT_WARNINGS:
                 code = verifier.driver(machine, 0x9000000, 0xFFC84000, 0x37C000, self.dir)
                 header = struct.unpack_from('<I', code, 0x3C)[0]
                 self.assertEqual(code[header:header + 4], b'PE\0\0')
