@@ -48,4 +48,6 @@ Its blocks can be longer than zlib's, which end when a buffer is full. An unpack
 - **Gaps of up to 4 bytes** are too small for a stored block. Empty blocks in the standard codes have 10 bits
   each, and always leave out one of the four sizes. The tight packer can fill that one too: it gives one block a
   length of 0 for a code that it has no use for, which takes 3 bits.
+- **Data that is only stored** has no codes to lengthen. A gap of 3 bytes stays open there, and the change is
+  refused with that reason.
 - **Behind a header that states the size** of the stream nothing is filled up.

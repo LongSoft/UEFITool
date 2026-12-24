@@ -598,6 +598,23 @@ TEST_CASE("Data that zlib leaves too long for the old Deflate stream is packed t
     }
 }
 
+TEST_CASE("Data that is only stored leaves a gap of 3 bytes that nothing fills")
+{
+    static const int STORED_SIZE = 0x400 + 5; // One block with its header
+    const UByteArray data = noiseOf(0x400);
+    const UByteArray plain = deflateStream(data, 15);
+    REQUIRE(plain.size() == 2 + STORED_SIZE + 4);
+    for (int gap = 0; gap < 20; gap++) {
+        CAPTURE(gap);
+        const PackedData packed = packLike(data, COMPRESSION_ALGORITHM_ZLIB, plain + UByteArray(gap, '\0'));
+        CHECK(packed.bytes.isEmpty() == (gap == 3));
+        if (gap == 3)
+            CHECK(str(packed.problem) == "no stream fills its place to the last byte");
+        else
+            CHECK(inflated(packed.bytes, COMPRESSION_ALGORITHM_ZLIB) == data);
+    }
+}
+
 TEST_CASE("A stream whose size is stated is as long as its codes")
 {
     const UByteArray data = textOf(0x8000, 1);

@@ -647,6 +647,18 @@ static PackedData packTiano(const UByteArray & data, const UINT8 algorithm, cons
     return packed;
 }
 
+// Whether a stream was short enough and still isn't used, as nothing fills the rest of its place
+static bool leftGap(const UINT8 algorithm, const Attempts & attempts)
+{
+    if (algorithm != COMPRESSION_ALGORITHM_ZLIB && algorithm != COMPRESSION_ALGORITHM_GZIP)
+        return false;
+    for (size_t i = 0; i < attempts.size(); i++) {
+        if (attempts[i].size < attempts[i].room)
+            return true;
+    }
+    return false;
+}
+
 PackedData packLike(const UByteArray & data, const UINT8 algorithm, const UByteArray & oldStream,
                     const UINT64 statedMemory, const PackingChoice & choice)
 {
@@ -665,6 +677,8 @@ PackedData packLike(const UByteArray & data, const UINT8 algorithm, const UByteA
     UByteArray stream = pack(data, algorithm, oldStream, statedMemory, choice, packed);
     if (stream.isEmpty()) {
         packed.problem = UString("the old stream or the data isn't understood");
+        if (leftGap(algorithm, packed.attempts))
+            packed.problem = UString("no stream fills its place to the last byte");
         return packed;
     }
     const bool isSizeStated = algorithm == COMPRESSION_ALGORITHM_ZLIB && choice.isSizeStated;
