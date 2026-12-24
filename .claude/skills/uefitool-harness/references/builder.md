@@ -13,6 +13,7 @@ refused, asked or noted, the lists of changes), or a check of built images.
 | the steps that make room for files | the same, and `tasks-check --task foreign-driver --every 50` | the same task with `--every 5`, and `boot-test` |
 | how microcode updates move | the same | `layout-check --steps 0` and `tasks-check --task larger-microcode --task smaller-microcode` over every image |
 | which vendor hashes follow a change | `tasks-check --sets crafted --task unsigned-hash --task one-copy` | the same over every image, and `boot-test` |
+| how the hashes of AMI or Insyde are calculated anew | `vendor-check --every 12` | `vendor-check` |
 | which hashes and signatures the parser finds, and what they cover | `record`, then `verify-check --every 10` | `verify-check` |
 | lists of changes, what is refused or asked | `tasks-check --every 40` | `tasks-check --every 5` |
 | the text of a note, a question or a refusal | `gui-check` and `cli`, which compare such texts | `layout-check` over every image, which reads notes |
@@ -292,6 +293,32 @@ belongs into the repository.
 A new format gets its tests in `test_verifier.py` first, then the code in C, then its name in `MECHANISMS` of
 `verifycheck.py`. Read numbers byte by byte, and check each place with `is_inside` or `range_at` before you read
 there: images state ranges that aren't in them.
+
+## What the vendors' own code says
+
+Firmware of AMI and Insyde has a module that checks the vendor's hashes at each start. `harness.py vendor-check`
+lets UEFIEmulator run it, which runs single modules of a firmware. `UEFIEMULATOR` names its folder, and without it
+the check is skipped. The Python in its `.venv` is used if there is one.
+
+For each image the module runs with the original, then with one changed byte in one range after another until
+it notices one, and last with the image after UEFIBuilder removed a driver from that range.
+
+| Word | Means |
+|---|---|
+| `right` | the changed byte gave another result, and the new image the same one as the original |
+| `unused` | the module rejects the original, or notices no changed byte, or no driver is under a hash that can follow. Such an image shows nothing |
+| `refused` | UEFIBuilder refused the change, or asked about a hash |
+| `finding` | the module rejects the new image, or a program failed |
+
+- Mostly Boot Guard signs the file with the hashes, and then no hash in it can follow. The check works with a copy
+  without the pointer to the FIT, as on a board without Boot Guard.
+- A verdict can be anything: a status code and an endless loop, the boot mode, a PPI, a byte in a HOB. So the check
+  compares all of that instead of knowing one. A module that passes on the hash it calculated has to give the one
+  that the new image holds.
+- What the module needs from the rest of the firmware is in `vendorrun.py`: the value of a register, or the address
+  of Insyde's flash map. A module that never notices anything probably needs one more such answer. Run it in the
+  emulator with `--log` to see what it asks for.
+- Insyde's module looks only at boot volumes that can't change. The other areas of the map are for other modules.
 
 ## Which bytes a signature covers
 

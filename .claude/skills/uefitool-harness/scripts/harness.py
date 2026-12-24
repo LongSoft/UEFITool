@@ -42,6 +42,11 @@ qmake on PATH, and Homebrew's qt@5. The fuzz build uses CC and CXX, Homebrew's L
   verify-check [--every N] [--sets S,S] [NAME...] [--filter RX]   compare the hashes and signatures in the
                                            baselines with what a program of its own says, which knows them from
                                            the documents of the formats; fails when the two differ
+  vendor-check [--every N] [--sets S,S] [--only KIND] [NAME...] [--filter RX]   remove a driver under a hash of AMI
+                                           or Insyde with the root build's UEFIBuilder, and let the module of
+                                           the firmware that checks the hash judge the new image; fails when it
+                                           rejects one. UEFIEMULATOR names the folder of UEFIEmulator, which
+                                           runs these modules
   boot-test [--only KIND]                  change items of the firmware that comes with QEMU and VMware Fusion
                                            with the root build's UEFIBuilder, and boot it: an AArch64 and an
                                            x86-64 machine in QEMU and an AArch64 one in Fusion have to reach
@@ -171,7 +176,7 @@ sys.dont_write_bytecode = True
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import boottest, buildertool, buildstate, commits, coverage, distill, guicheck, info_audit, lint  # noqa: E402
 import layoutcheck, passes, platforms, rebuildcheck, replacecheck, rewrap, shape, snapread  # noqa: E402
-import steps, taskscheck, unitruns, verifier, verifycheck  # noqa: E402
+import steps, taskscheck, unitruns, vendorcheck, verifier, verifycheck  # noqa: E402
 
 HOME = os.path.expanduser('~')
 REPO = os.path.abspath(os.path.join(os.path.dirname(__file__), '..', '..', '..', '..'))
@@ -861,6 +866,35 @@ def cmd_verify_check(a):
             for line in result.findings:
                 print('    ' + line)
     if failed:
+        sys.exit(1)
+
+
+def cmd_vendor_check(a):
+    """Lets the vendors' own modules judge images that UEFIBuilder saved"""
+    if not vendorcheck.emulator():
+        print("skipped: UEFIEMULATOR doesn't name the folder of UEFIEmulator")
+        return
+    require_current([], a.as_built, [a.only, 'root'])
+    results = []
+    for set_name, names in chosen_names(a.sets, a.names, a.filter).items():
+        if 'qt' not in SETS[set_name][1]:
+            continue
+        baselines = os.path.join(SETS[set_name][0], 'snapshots', 'qt')
+        images = [i for i in set_images(set_name) if os.path.basename(i) in set(names)][::a.every]
+        jobs = [(builder_tools(a.only), i, os.path.join(baselines, os.path.basename(i) + '.snap.gz'))
+                for i in images]
+        results += vendorcheck.check_images([job for job in jobs if os.path.exists(job[2])], a.jobs)
+    for line in vendorcheck.summary(results):
+        print(line)
+    wrong = [r for r in results if r.word == 'finding']
+    for result in wrong[:a.show]:
+        print('  %s: %s' % (result.name, result.reason))
+    empty = vendorcheck.without_right(results)
+    for vendor in empty:
+        print('%s: no image came out right, so nothing was checked' % vendor)
+    if not results:
+        print('no image has such a module')
+    if wrong or empty:
         sys.exit(1)
 
 
@@ -2816,6 +2850,12 @@ def main():
     s = sub.add_parser('verify-check'); s.add_argument('names', nargs='*')
     s.add_argument('--sets', default='corpus,crafted,fuzzregress'); s.add_argument('--filter', metavar='REGEX')
     s.add_argument('--every', type=int, default=1, help='take only each Nth image')
+    s.add_argument('--jobs', type=int, default=8); s.add_argument('--show', type=int, default=20)
+    s = sub.add_parser('vendor-check'); s.add_argument('names', nargs='*')
+    s.add_argument('--sets', default='corpus'); s.add_argument('--filter', metavar='REGEX')
+    s.add_argument('--every', type=int, default=1, help='take only each Nth image')
+    s.add_argument('--only', default='plain', choices=('plain', 'qt', 'san', 'lebytes'), help='the build to run')
+    s.add_argument('--as-built', action='store_true')
     s.add_argument('--jobs', type=int, default=8); s.add_argument('--show', type=int, default=20)
     s = sub.add_parser('boot-test')
     s.add_argument('--only', default='plain', choices=('plain', 'qt', 'san', 'lebytes'), help='the build to run')

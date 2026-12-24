@@ -329,14 +329,19 @@ def remove_task(tree, seed):
     return driver and removed(tree, name_of_file(tree.items, driver))
 
 
+def holder_of(by_path, item):
+    """The item itself, or the one in the image with the packed data it comes from"""
+    while item['compressed'] and '.' in item['path']:
+        item = by_path[item['path'].rsplit('.', 1)[0]]
+    return item
+
+
 def drivers_under(tree, entries):
     """(a driver, the first of these entries with hashes that covers it) for each driver under one"""
     by_path = {i['path']: i for i in tree.items}
     out = []
     for driver in removable_drivers(tree):
-        holder = driver
-        while holder['compressed'] and '.' in holder['path']:
-            holder = by_path[holder['path'].rsplit('.', 1)[0]]
+        holder = holder_of(by_path, driver)
         if holder['base'] is None:
             continue
         place = [(holder['base'], holder['base'] + snapread.size(holder))]
@@ -362,6 +367,14 @@ def descriptor_task(tree, entries):
     return Task('\n'.join(lines), {NEW_FILE: bytes(new)}, wrong)
 
 
+def removed_under(tree, driver, entry):
+    """The driver removed from every volume that the hashes over it stand for"""
+    copies = files_of(tree.items, guid_of(driver))
+    if len(entry.covered) > 1 and len(copies) > 1:
+        return removed(tree, guid_of(driver) + ' all', len(copies))
+    return removed(tree, name_of_file(tree.items, driver))
+
+
 def unsigned_hash_task(tree, seed):
     """Something under a hash that can be calculated anew: a driver, which leaves every volume that the hash stands
     for, or the flash descriptor with its copy"""
@@ -372,11 +385,7 @@ def unsigned_hash_task(tree, seed):
         return descriptor_task(tree, descriptors)
     if not found:
         return None
-    driver, entry = chosen(found, seed)
-    copies = files_of(tree.items, guid_of(driver))
-    if len(entry.covered) > 1 and len(copies) > 1:
-        return removed(tree, guid_of(driver) + ' all', len(copies))
-    return removed(tree, name_of_file(tree.items, driver))
+    return removed_under(tree, *chosen(found, seed))
 
 
 def one_copy_task(tree, seed):
