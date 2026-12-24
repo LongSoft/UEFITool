@@ -238,30 +238,42 @@ static bool findFirstVolume(const TreeModel* model, const UModelIndex & holder, 
 }
 
 // The flash image ends with the last volume top file of the item that holds it, as other data can follow it, or
-// else with the item. Its start can be cut off, and then lies before the item, which makes the base negative. If
-// the flash maps disagree on the size, it starts with the first volume
+// else with the item
+static UINT64 endOfFlash(const TreeModel* model, const UModelIndex & holder)
+{
+    const UModelIndex vtf = lastVtfBelow(model, holder);
+    if (vtf.isValid())
+        return (UINT64)model->base(vtf) + model->fullSize(vtf);
+    return (UINT64)model->base(holder) + model->headerSize(holder) + model->body(holder).size();
+}
+
+// The start of the flash image can be cut off, and then lies before the item, which makes the base negative.
+// Without a flash map, or with some that disagree on the size, it starts with the first volume of the innermost
+// item that can hold it
 static bool findFlash(const TreeModel* model, const UModelIndex & hashFile, UINT64 & start, UINT64 & end)
 {
+    UModelIndex innermost;
     for (UModelIndex holder = model->parent(hashFile); holder.isValid(); holder = model->parent(holder)) {
         if (!canHoldFlash(model, holder))
             continue;
         if (model->compressed(holder))
             return false;
+        if (!innermost.isValid())
+            innermost = holder;
         UINT64 size = 0;
-        const UByteArray body = model->body(holder);
-        const bool isSizeClear = readFlashSize(body, size);
+        const bool isSizeClear = readFlashSize(model->body(holder), size);
         if (isSizeClear && size == 0)
             continue;
-        end = (UINT64)model->base(holder) + model->headerSize(holder) + body.size();
-        const UModelIndex vtf = lastVtfBelow(model, holder);
-        if (vtf.isValid())
-            end = (UINT64)model->base(vtf) + model->fullSize(vtf);
+        end = endOfFlash(model, holder);
         if (!isSizeClear)
             return findFirstVolume(model, holder, start);
         start = end - size;
         return true;
     }
-    return false;
+    if (!innermost.isValid())
+        return false;
+    end = endOfFlash(model, innermost);
+    return findFirstVolume(model, innermost, start);
 }
 
 // Some files list a range twice, the second time with the hash of as many blank bytes, made before the data was

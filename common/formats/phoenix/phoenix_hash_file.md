@@ -68,6 +68,8 @@ The numbers are listed in `../../messages.md`, as Phoenix's smaller formats shar
   hash was made before the data was there, so it gets no message and no record. The Security tab still lists it.
 - **Flash maps that disagree on the size aren't used.** The offsets then count from the first volume of the item that holds
   the flash image: the image, the BIOS region or the raw file.
+- **Without any flash map,** the parser counts from the first volume of the innermost such item too. Whether there are such
+  images isn't known.
 
 ## Not done yet
 
