@@ -1,6 +1,7 @@
 """Runs a vendor's module that checks the hashes of an image, and prints what it did as JSON. vendorcheck.py starts
 this with the Python that has the engine of UEFIEmulator.
 Usage: vendorrun.py EMULATOR VENDOR IMAGE MODULE"""
+import itertools
 import json
 import re
 import sys
@@ -9,6 +10,7 @@ SECONDS = 60  # For the entry and for each notification
 BOOT_GUARD_STATUS = 0x13A  # An MSR
 # Its value after Boot Guard found the boot block right. Without it some modules check nothing
 VERIFIED = 0x10000007D
+TIMER, TIMER_STEP = 0x1808, 0x1000  # The port of the ACPI timer, and how far it gets from one read to the next
 PCD, PCD_OF_PLATFORM = '06E81C58-4AD7-44BC-8390-F10265F72480', '01F34D25-4DE2-23AD-3FF3-36353FF323F1'
 GET_64, FLASH_MAP_ADDRESS = 4, 0x30000017  # A function of the second PPI, and a value it gives to Insyde's module
 MAP_SIGNATURE, MAP_HEADER_SIZE, MAX_MAP_SIZE = b'HFDM', 28, 0x10000
@@ -27,7 +29,9 @@ def flash_map(image):
 def options_for(pei, vendor, image):
     """What the module needs of the rest of the firmware"""
     if vendor == 'ami':
-        return pei.Options(msrs={BOOT_GUARD_STATUS: VERIFIED}, stand_ins={PCD: 0}, seconds=SECONDS)
+        ticks = itertools.count(0, TIMER_STEP)
+        return pei.Options(msrs={BOOT_GUARD_STATUS: VERIFIED}, ports={TIMER: lambda _: next(ticks)},
+                           stand_ins={PCD: 0}, seconds=SECONDS)
     flash = pei.Flash(image)
     place = flash_map(flash.image)
 

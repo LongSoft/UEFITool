@@ -6,8 +6,12 @@ image as it was, with one changed byte, and after UEFIBuilder removed a driver u
 anew. How a module tells its verdict doesn't matter: a changed byte has to give another result than the original,
 and the image of UEFIBuilder the same one.
 
-Mostly Boot Guard signs the file with the hashes, and then no hash in it can follow a change. So the check works
-with a copy that has no pointer to the firmware interface table, as firmware for a board without Boot Guard."""
+A module reads only one copy of each hash. For the others the check looks at the bytes: none can stay the same
+when a byte under it changed.
+
+Where Boot Guard signs the file with the hashes, no hash in it can follow a change. So the check works with a copy
+that has no pointer to the firmware interface table, as if nothing were signed. The module still hears that Boot
+Guard found the boot block right, as some versions check nothing otherwise."""
 import collections
 import concurrent.futures
 import functools
@@ -33,7 +37,7 @@ SCRIPT = os.path.join(os.path.dirname(os.path.abspath(__file__)), 'vendorrun.py'
 SECONDS = 1200  # For all calls of a module together
 MOST_RANGES = 8  # To look for one that the module checks
 WORDS = ('right', 'unused', 'refused', 'finding')
-ENOUGH_IMAGES = 30  # With so many of a vendor one at least has to be right
+ENOUGH_IMAGES = 30  # With so many of a vendor one at least has to be right, whatever the others show
 NO_POINTER = b'\xff' * 4
 SHOWN = 100  # Characters of a difference
 QUESTION = re.compile(r'^\s*Question ([a-z-]+)', re.MULTILINE)
@@ -109,6 +113,17 @@ def drivers_by_hash(tree, entries):
     return out
 
 
+def is_changed(entry, old, new):
+    """Whether a byte under these hashes is another one"""
+    return any(old[start:end] != new[start:end] for ranges in entry.covered for start, end in ranges)
+
+
+def old_hashes(entries, old, new):
+    """The places of the hashes that stayed although a byte under them changed"""
+    return [start for entry in entries if is_changed(entry, old, new) for start, end in entry.places
+            if old[start:end] == new[start:end]]
+
+
 def with_old_hashes(result, entries, old, new):
     """The result for a new image with the old hashes in place of the ones that this image has at the same places.
     A module can pass on what it calculated, and that is right if the image says the same"""
@@ -150,8 +165,13 @@ def look(tree, vendor, module, judge, build):
         return 'finding', 'UEFIBuilder ends with %d' % code
     if module not in image:
         return 'finding', 'the module itself changed'
+    if not is_changed(entry, tree.image, image):
+        return 'finding', 'nothing changed under the hash'
     wrong = differences(original, with_old_hashes(judge(image), entries, tree.image, image))
-    return ('finding', 'the module rejects the new image, ' + wrong) if wrong else ('right', '')
+    if wrong:
+        return 'finding', 'the module rejects the new image, ' + wrong
+    stayed = old_hashes(entries, tree.image, image)
+    return ('finding', 'the hash at %Xh is the old one' % stayed[0]) if stayed else ('right', '')
 
 
 def judge_image(vendor, module, folder, image):
@@ -226,7 +246,9 @@ def summary(results):
 
 
 def without_right(results):
-    """The vendors with many images of which none is right. A check like that shows nothing"""
+    """The vendors with no image that is right, although there were many or UEFIBuilder refused to change one. A
+    check like that shows nothing"""
     images = collections.Counter(r.vendor for r in results)
-    right = {r.vendor for r in results if r.word == 'right'}
-    return [vendor for vendor, count in sorted(images.items()) if count >= ENOUGH_IMAGES and vendor not in right]
+    words = {(r.vendor, r.word) for r in results}
+    return [vendor for vendor, count in sorted(images.items()) if (vendor, 'right') not in words
+            and (count >= ENOUGH_IMAGES or (vendor, 'refused') in words)]

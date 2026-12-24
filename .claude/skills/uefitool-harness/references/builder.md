@@ -305,19 +305,24 @@ it notices one, and last with the image after UEFIBuilder removed a driver from 
 
 | Word | Means |
 |---|---|
-| `right` | the changed byte gave another result, and the new image the same one as the original |
+| `right` | the changed byte gave another result, and the new image the same one as the original. No copy of a hash is the old one |
 | `unused` | the module rejects the original, or notices no changed byte, or no driver is under a hash that can follow. Such an image shows nothing |
 | `refused` | UEFIBuilder refused the change, or asked about a hash |
-| `finding` | the module rejects the new image, or a program failed |
+| `finding` | the module rejects the new image, nothing changed under the hash, a hash is still the old one, or a program failed |
 
-- Mostly Boot Guard signs the file with the hashes, and then no hash in it can follow. The check works with a copy
-  without the pointer to the FIT, as on a board without Boot Guard.
+- A module reads only one copy of the hashes, such as the last flash map of an image. For the others the check only
+  looks at the bytes: a hash can't stay the same when a byte under it changed.
+- Where Boot Guard signs the file with the hashes, no hash in it can follow. The check works with a copy without
+  the pointer to the FIT, as if nothing were signed. The module still hears that Boot Guard found the boot block
+  right, as some versions check nothing otherwise.
 - A verdict can be anything: a status code and an endless loop, the boot mode, a PPI, a byte in a HOB. So the check
   compares all of that instead of knowing one. A module that passes on the hash it calculated has to give the one
   that the new image holds.
-- What the module needs from the rest of the firmware is in `vendorrun.py`: the value of a register, or the address
-  of Insyde's flash map. A module that never notices anything probably needs one more such answer. Run it in the
-  emulator with `--log` to see what it asks for.
+- What the module needs from the rest of the firmware is in `vendorrun.py`: the value of a register, a timer that
+  moves on, or the address of Insyde's flash map. A module that never notices anything probably needs one more such
+  answer. Run it in the emulator with `--log` to see what it asks for.
+- A vendor without any image that is `right` fails the check if there were many of its images, or if UEFIBuilder
+  refused one: nothing was shown then.
 - Insyde's module looks only at boot volumes that can't change. The other areas of the map are for other modules.
 
 ## Which bytes a signature covers
