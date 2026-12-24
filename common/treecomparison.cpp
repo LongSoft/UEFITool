@@ -783,6 +783,27 @@ std::string TreeComparison::keyOf(const ExpectedItem & item) const
     return keyOfItem(oldModel.type(item.index), oldModel.subtype(item.index), guidOf(item));
 }
 
+bool TreeComparison::isIntoParent(const ExpectedItem & item)
+{
+    return item.insertion && item.insertion->place == InsertPlaces::Into;
+}
+
+// Takes the item that a found one is from those with its type and GUID, the last ones first: the first that is
+// left, or a new file that only goes into the volume, which its bytes tell
+size_t TreeComparison::takeCounterpart(const std::vector<ExpectedItem> & expected, const UModelIndex & newItem,
+                                       std::vector<size_t> & same) const
+{
+    size_t chosen = same.size() - 1;
+    for (size_t i = 0; i < same.size(); i++) {
+        const ExpectedItem & item = expected[same[i]];
+        if (isIntoParent(item) && holdsBytes(newItem, item.insertion->bytes, false))
+            chosen = i;
+    }
+    const size_t number = same[chosen];
+    same.erase(same.begin() + (std::ptrdiff_t)chosen);
+    return number;
+}
+
 // Puts the items of a volume with another order next to those they became. Those with the same type and GUID come
 // in their old order, and what has no counterpart is behind all others. Returns the old places of the others
 std::vector<size_t> TreeComparison::followOrder(std::vector<ExpectedItem> & expected,
@@ -802,9 +823,9 @@ std::vector<size_t> TreeComparison::followOrder(std::vector<ExpectedItem> & expe
             unknown.push_back(found[i]);
             continue;
         }
-        places.push_back(same.back());
-        isTaken[same.back()] = true;
-        same.pop_back();
+        const size_t number = takeCounterpart(expected, found[i], same);
+        places.push_back(number);
+        isTaken[number] = true;
         foundInOrder.push_back(found[i]);
     }
     std::vector<ExpectedItem> inOrder;
@@ -874,6 +895,9 @@ bool TreeComparison::hasAllowedOrder(const std::vector<ExpectedItem> & expected,
     std::vector<bool> isInFront(count, false);
     std::map<std::string, size_t> lastWithGuid;
     for (size_t i = 0; i < count; i++) {
+        // The builder chooses the place of a new file that only goes into the volume
+        if (isIntoParent(expected[i]))
+            continue;
         if (!isBesideNeighbour(expected, places, i))
             return false;
         const UByteArray guid = guidOf(expected[i]);
@@ -885,9 +909,6 @@ bool TreeComparison::hasAllowedOrder(const std::vector<ExpectedItem> & expected,
             return false;
         if (isFile)
             lastWithGuid[name] = places[i];
-        // The builder chooses the place of a new file that only goes into the volume
-        if (expected[i].insertion && expected[i].insertion->place == InsertPlaces::Into)
-            continue;
         stays[i] = !expected[i].insertion && oldPlaces.stayReason(expected[i].index).reason != StayReasons::None;
         canPass[i] = !stays[i];
         isStarted[i] = isStartedFile(newModel, found[i]);

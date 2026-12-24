@@ -339,6 +339,32 @@ TEST_CASE("An empty pad file that has to stay does so when files pass it")
     }
 }
 
+TEST_CASE("A new file with the GUID of an old one can go into a volume whose files pass one that stays")
+{
+    // Without free space it goes where the largest pad file is, so in front of the old one
+    const std::vector<std::string> files = { fileWith('A', 0x400), fileWith('W', 0x100), padFile(0x200),
+                                             fileWith('X', 0x100) };
+    size_t used = 0x48;
+    for (size_t i = 0; i < files.size(); i++)
+        used += ALIGN8(files[i].size());
+    const Parsed before(ffsVolume(files, used));
+    const UModelIndex volume = before.model.parent(before.file('A'));
+    const std::string added[] = { fileWith('X', 0x240), typedFile('X', EFI_FV_FILETYPE_DRIVER, 0x240) };
+    for (size_t i = 0; i < 2; i++) {
+        CAPTURE(i);
+        const ItemChanges changes =
+            keeping(together(larger(before, 'A', 0x40), inserting(volume, InsertPlaces::Into, added[i])),
+                    before.file('W'));
+        const StepResult built = builtUpTo(before, changes, RoomSteps::Passing);
+        REQUIRE(built.result.error == ReplaceErrors::None);
+        CHECK(linesOf(built, BuildResults::Passed).size() == 1);
+        const Parsed after(built.image);
+        const BuildOutcome outcome = judgeBuild(before.image(), after.image(), changes, built.log);
+        for (size_t k = 0; k < outcome.refusals.size(); k++)
+            CHECK(outcome.refusals[k].kind != RefusalKinds::OtherTree);
+    }
+}
+
 TEST_CASE("Nothing passes the end of the files")
 {
     const std::string data = "TAILDATA";

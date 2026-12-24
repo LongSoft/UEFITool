@@ -109,6 +109,9 @@ private:
     void addInsertions(const UModelIndex & index, const UINT8 place, std::vector<ExpectedItem> & items) const;
     void addExpected(const UModelIndex & parent, std::vector<ExpectedItem> & items) const;
     UByteArray guidOf(const ExpectedItem & item) const;
+    static bool isIntoParent(const ExpectedItem & item);
+    size_t takeCounterpart(const std::vector<ExpectedItem> & expected, const UModelIndex & newItem,
+                           std::vector<size_t> & same) const;
     void placeInto(const UModelIndex & oldParent, const std::vector<UModelIndex> & found,
                    std::vector<ExpectedItem> & expected) const;
     void markLoose(std::vector<ExpectedItem> & items) const;
