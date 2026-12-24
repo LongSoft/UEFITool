@@ -1,6 +1,7 @@
 """Tests of scripts/boottest.py. Run: python3 tests/test_boottest.py"""
 import contextlib
 import io
+import lzma
 import os
 import shutil
 import sys
@@ -141,6 +142,74 @@ class Modules(unittest.TestCase):
             self.assertEqual(boottest.has_to_be_linked_before(volume, modules[0]), expected)
 
 
+class Room(unittest.TestCase):
+    """What the lines of a build's log say about the steps it took for more room"""
+    WINDOW = '  Step 1, a larger window: '
+    PASSING = '  Step 2, files pass those that stay: '
+    ORDER = '  Step 3, another order of drivers (by %s): '
+
+    def order_log(self, *ends):
+        lines = [self.WINDOW + 'nothing here gains from it', self.PASSING + 'lacks 1000h bytes, 1000h before']
+        orders = ('likeness', 'size', 'type and size', 'size, with all settings')
+        return '\n'.join(lines + [self.ORDER % name + end for name, end in zip(orders, ends)])
+
+    def test_each_step_lacks_what_its_best_build_lacked(self):
+        self.assertEqual(boottest.room_lacking(self.WINDOW + 'fits, 3A0h bytes were lacking'), {0: 0x3A0, 1: 0})
+        log = self.order_log('lacks 210h bytes, 1000h before', 'lacks 33h bytes, 210h before',
+                             'lacks 1200h bytes, 33h before', 'lacks 40h bytes, 33h before')
+        self.assertEqual(boottest.room_lacking(log), {0: 0x1000, 2: 0x1000, 3: 0x33})
+        self.assertEqual(boottest.room_lacking(self.order_log('fits, 1000h bytes were lacking')),
+                         {0: 0x1000, 2: 0x1000, 3: 0})
+        self.assertEqual(boottest.room_lacking('no steps'), {})
+
+    def test_the_room_left_is_enough_for_the_step_and_for_none_before_it(self):
+        self.assertEqual(boottest.room_to_leave({0: 0x3A0, 1: 0}, 1), 0)
+        self.assertEqual(boottest.room_to_leave({0: 0x1000, 2: 0x1000, 3: 0x33}, 3), 0x38)
+        self.assertEqual(boottest.room_to_leave({0: 0x1000, 1: 0x500, 3: 0x4F0}, 3), 0x4F0)
+
+    def test_a_step_that_gains_nothing_cannot_be_tested(self):
+        for lacking, step in (({0: 0x1000, 3: 0x1000}, 3), ({0: 0x1000, 1: 0x35, 3: 0x33}, 3), ({0: 0x1000}, 1),
+                              ({}, 1)):
+            with self.assertRaisesRegex(ValueError, 'step %d' % step):
+                boottest.room_to_leave(lacking, step)
+
+
+class Preparations(unittest.TestCase):
+    def test_a_section_gets_a_stream_with_another_window_that_holds_the_same_data(self):
+        section = b'\0\0\0\x02' + bytes(range(16)) + b'\x18\0\x01\0' + b'old stream'
+        data = b'data ' * 1000
+        new = boottest.packed_anew(section, data, 0x10000)
+        self.assertEqual(int.from_bytes(new[:3], 'little'), len(new))
+        self.assertEqual(new[3:0x18], section[3:0x18])
+        self.assertEqual(new[0x18:0x1D], b'\x5A' + (0x10000).to_bytes(4, 'little'))  # Without bits of context
+        self.assertEqual(new[0x1D:0x25], len(data).to_bytes(8, 'little'))
+        self.assertEqual(lzma.decompress(new[0x18:], format=lzma.FORMAT_ALONE), data)
+
+    def test_drivers_change_places_but_not_the_files_that_firmware_looks_up_first(self):
+        items = [dict(path='0.1', type='Volume', subtype='FFSv2', name='volume')]
+        kinds = ('Freeform', 'DXE core', 'DXE driver', 'Pad', 'Application', 'DXE driver', 'Freeform')
+        files = {}
+        for n, kind in enumerate(kinds):
+            path = '0.1.%d' % n
+            files[path] = bytes([n]) * 0x20
+            items.append(dict(path=path, type='File', subtype=kind, name=''))
+            items.append(dict(path=path + '.0', type='File', subtype='DXE driver', name='of another volume'))
+        files['0.1.0'] = boottest.DXE_APRIORI + b'list'
+        images = boottest.Firmware.__new__(boottest.Firmware)
+        images.items, images.whole = items, lambda item: files[item['path']]
+        found = boottest.scattered(images, '0.1')
+        self.assertEqual({i['path'] for i in found}, {'0.1.2', '0.1.4', '0.1.5', '0.1.6'})
+        self.assertNotEqual(found, sorted(found, key=lambda i: i['path']))
+        self.assertEqual(found, boottest.scattered(images, '0.1'))
+
+    def test_a_filler_leaves_the_rest_of_the_free_space(self):
+        for free, base, rest in ((0x1000, 0x500, 0), (0x1003, 0x4FD, 0x38), (0x20005, 0x1003B, 0x1000)):
+            filler = boottest.filler(dict(base=base, body=free), 0, rest)
+            place = base + -base % 8
+            self.assertEqual(place + len(filler) + rest, base + free)
+            self.assertEqual(int.from_bytes(filler[0x14:0x17], 'little'), len(filler))
+
+
 class Boots(unittest.TestCase):
     """With a program in the place of QEMU"""
     def setUp(self):
@@ -243,6 +312,16 @@ class Changes(unittest.TestCase):
 
 
 class Results(unittest.TestCase):
+    def test_every_test_of_a_machine_runs_and_one_failure_fails_it(self):
+        seen = []
+
+        def test(name, passed):
+            seen.append(name)
+            return passed
+        self.assertFalse(boottest.side_by_side([(test, 'first', False), (test, 'second', True)]))
+        self.assertTrue(boottest.side_by_side([(test, 'third', True)]))
+        self.assertEqual(sorted(seen), ['first', 'second', 'third'])
+
     def run_with(self, arm, x64):
         saved = boottest.boot_arm, boottest.boot_x64
         boottest.boot_arm, boottest.boot_x64 = lambda tool, work: arm, lambda tool, work: x64

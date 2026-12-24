@@ -226,6 +226,12 @@ these images, from lists as users write them. One of the images gets the same fi
 not boot, or the test would prove nothing. Read its lines, not only the exit code: a machine whose QEMU or firmware
 isn't installed is `skipped`, and that counts as no failure.
 
+Its images for the steps that make room (`RoomSteps`) are prepared to need one: the free space is filled up but for
+what the step under test lacks, which the log of a build without any free space says. When it stops with `step 3
+gains too little to be tested`, the packer or the firmware of QEMU is another one, and nothing is wrong with the
+builder yet: prepare the image so that the step gains more. Only the x86-64 firmware shows that a packed file can
+pass another one, as nothing passes one in a volume with the PEI core.
+
 ## Which bytes a signature covers
 
 The records of the parser say it, and a check that reads them has the blind spots of the parser. So a claim about

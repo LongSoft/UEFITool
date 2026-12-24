@@ -11,11 +11,16 @@ Firmware that unpacks its PEI modules to memory links them itself when it loads 
 builder did. Modules that have to show it say that they have no relocations, so the firmware takes them as they
 are.
 
+Three more images only fit with a step that the builder takes when it lacks room: a larger window for packed data,
+a packed file that passes one that has to stay, and drivers in another order. Each is prepared so that the steps
+before it don't make enough room, and the prepared image has to boot too.
+
 The images that must not boot are none that UEFIBuilder saves, so they come from the snapshot tool. So does the one
 with a file whose header checksum the builder has to correct, as UEFIBuilder turns down such a file.
 """
 import collections
 import hashlib
+import lzma
 import os
 import re
 import shutil
@@ -37,6 +42,7 @@ OLD_TEXT, NEW_TEXT = b'UEFI firmware (version ', b'UEFITool test (version '
 # What the shell shows when it starts. It lies in a packed volume
 OLD_PACKED_TEXT, NEW_PACKED_TEXT = 'Mapping table', 'UEFITool test'
 BOOT_SECONDS = 120
+TESTS_AT_ONCE = 4  # For each machine
 # How much longer than a good boot to wait for one that must not come
 PATIENCE = 2
 # How much the packed shell grows, and a PEI module: more than the pad files behind it hold, so the modules behind
@@ -47,14 +53,24 @@ NOT_NEEDED = ('RamDiskDxe', 'VirtioScsiDxe', 'UdfDxe')
 FFS_ATTRIBUTES, FFS_FIXED = 0x13, 0x04  # The firmware finds a file with that mark at its place
 RAW_SECTION = 0x19
 PE_OFFSET, CHARACTERISTICS_OFFSET = 0x3C, 22  # In the DOS header, and in the PE header it leads to
+LZMA_DATA_OFFSET, LZMA_SIZE_OFFSET = 0x14, 5  # In the header of a GUIDed section, and in that of LZMA data
 # What UEFIBuilder asks about. Firmware in QEMU verifies nothing, so every answer is yes
 RISKS = ('broken-hash', 'unverified-hash', 'recovery', 'moved-target', 'wrong-checksum', 'own-file',
          'start-order')
 REFUSED = 3  # Its exit code for changes that nothing allows
 # The file that lists the drivers to start first, which firmware looks up by its name
 DXE_APRIORI = uuid.UUID('fc510ee7-ffdc-11d4-bd41-0080c73c8881').bytes_le
-# Bytes that don't pack, in a new driver. They take about as much room as a common driver of twice the size
-FOREIGN_SIZE = 0x4000
+# How a build ends that takes the steps for more room, by the lines of its log
+STEP = re.compile(r'Step (\d), [^\n]*: (?:lacks ([0-9A-F]+)h bytes, ([0-9A-F]+)h before'
+                  r'|fits, ([0-9A-F]+)h bytes were lacking)')
+WINDOW_STEP, PASSING_STEP, ORDER_STEP = 1, 2, 3
+SMALL_WINDOW, LARGE_WINDOW = 0x100000, 0x1000000
+# Bytes that don't pack: in a new driver, about as many as a driver of twice the size takes, and in a file that
+# has to stay behind the packed one
+FOREIGN_SIZE, WALL_SIZE = 0x4000, 0x1000
+# Drivers that a shell on a machine without a network can do without. The data packs shorter by far without them
+NETWORK = ('TlsDxe', 'TlsAuthConfigDxe', 'HttpDxe', 'HttpBootDxe', 'HttpUtilitiesDxe', 'IScsiDxe')
+FILE_ALIGNMENT = 8
 # The module that sets up the memory, without which no firmware gets to its shell
 NEEDED_MODULE = 'PlatformPei'
 
@@ -192,6 +208,58 @@ def has_to_be_linked_before(volume, module):
     return volume['base'] is None and module['name'].endswith(NEEDED_MODULE)
 
 
+def room_lacking(log):
+    """How many bytes were lacking without any step (0) and with the best build of each one, by the log of a build.
+    A step without a number gained nothing, or wasn't taken"""
+    lacking = {}
+    for step, missing, before, fitted in STEP.findall(log):
+        lacking.setdefault(0, int(before or fitted, 16))
+        number = int(missing or '0', 16)
+        lacking[int(step)] = min(number, lacking.get(int(step), number))
+    return lacking
+
+
+def room_to_leave(lacking, step):
+    """The free space with which a change fits with this step, and not with those before it"""
+    before = [missing for number, missing in lacking.items() if number < step]
+    if step not in lacking or not before:
+        raise ValueError('the build took no step %d: %s' % (step, lacking))
+    rest = lacking[step] + -lacking[step] % FILE_ALIGNMENT
+    if rest >= min(before):
+        raise ValueError('step %d gains too little to be tested: %s' % (step, lacking))
+    return rest
+
+
+def packed_anew(section, data, window):
+    """A section with LZMA data from another packer, which holds the same data and refers back only so far. The
+    builder never takes more bits of context than the old stream has, as an unpacker needs more memory for them.
+    With none, it can't pack the same data much shorter than here"""
+    head = struct.unpack_from('<H', section, LZMA_DATA_OFFSET)[0]
+    filters = [dict(id=lzma.FILTER_LZMA1, preset=9, dict_size=window, lc=0, lp=0, pb=2, nice_len=273)]
+    stream = lzma.compress(data, format=lzma.FORMAT_ALONE, filters=filters)
+    # Python doesn't know the size when it writes the header, and firmware reads it from there
+    stream = stream[:LZMA_SIZE_OFFSET] + struct.pack('<Q', len(data)) + stream[LZMA_SIZE_OFFSET + 8:]
+    return (head + len(stream)).to_bytes(3, 'little') + section[3:head] + stream
+
+
+def files_in(firmware, volume):
+    return [i for i in firmware.items if i['type'] == 'File' and i['path'].rpartition('.')[0] == volume]
+
+
+def scattered(firmware, volume):
+    """The files of a volume that can change places, in an order that has nothing to do with their contents"""
+    files = [i for i in files_in(firmware, volume) if i['subtype'] in ('DXE driver', 'Application', 'Freeform')
+             and firmware.whole(i)[:16] != DXE_APRIORI]
+    return sorted(files, key=lambda i: hashlib.sha256(firmware.whole(i)[:16]).digest())
+
+
+def filler(free_space, volume_base, rest):
+    """A file that takes the free space of a volume but for so many bytes"""
+    place = free_space['base'] - volume_base
+    size = free_space['body'] - -place % FILE_ALIGNMENT - rest
+    return bootcode.data_file(0x60, bootcode.FREEFORM_TYPE, size)
+
+
 class Firmware:
     """An image, and what the parser finds in it"""
     def __init__(self, tools, path, work):
@@ -227,15 +295,15 @@ class Images(Firmware):
             return
         super().__init__(tools, os.path.join(self.folder, machine['code']), work)
 
-    def run_builder(self, name, lines, firmware=None):
+    def run_builder(self, name, lines, firmware=None, options=()):
         """UEFIBuilder's run with a list of these lines, for this image or another"""
         firmware = firmware or self
         text = ['image ' + hashlib.sha256(firmware.image).hexdigest(), *lines]
         with open(os.path.join(self.work, name + '.txt'), 'w') as f:
             f.write('\n'.join(text) + '\n')
         allowed = [word for risk in RISKS for word in ('--allow', risk)]
-        return subprocess.run([self.tools.builder, firmware.path, f.name, '-o', self.image_path(name), *allowed],
-                              stdout=subprocess.PIPE, stderr=subprocess.PIPE, encoding='utf-8')
+        command = [self.tools.builder, firmware.path, f.name, '-o', self.image_path(name), *allowed, *options]
+        return subprocess.run(command, stdout=subprocess.PIPE, stderr=subprocess.PIPE, encoding='utf-8')
 
     def changed(self, name, lines, firmware=None):
         """The path of the image UEFIBuilder saved"""
@@ -392,18 +460,109 @@ def boot_moved(images, machine):
     return all(results)
 
 
-def boot_arm(tools, work):
-    """None without QEMU for this machine, else whether all images did what they should"""
-    images = Images(tools, ARM, work)
-    if not images.folder:
-        return None
+def packed_volume(firmware):
+    """(the volume with the DXE core, the packed section around it, the file with that, the volume in flash)"""
+    core = next(i for i in firmware.items if (i['type'], i['subtype']) == ('File', 'DXE core'))
+    around = [firmware.at(core['path'][:n]) for n, c in enumerate(core['path']) if c == '.']
+    section = next(i for i in around if i['path'] in firmware.unpacked)
+    file = firmware.at(section['path'].rpartition('.')[0])
+    return around[-1], section, file, firmware.at(file['path'].rpartition('.')[0])
+
+
+def with_packed(images, name, firmware, window):
+    """The line of a list that packs the drivers of a firmware by another packer"""
+    section = packed_volume(firmware)[1]
+    new = packed_anew(firmware.whole(section), firmware.unpacked[section['path']], window)
+    images.new_bytes(name, new)
+    return 'replace item %s %s.bin' % (section['path'], name)
+
+
+def filled_up(images, name, firmware, rest):
+    """A firmware whose volume in flash has only so many bytes of free space"""
+    volume = packed_volume(firmware)[3]
+    free = next(i for i in firmware.items if i['type'] == 'Free space'
+                and i['path'].rpartition('.')[0] == volume['path'])
+    images.new_bytes(name, filler(free, volume['base'], rest))
+    path = images.changed(name, ['insert into item %s %s.bin' % (volume['path'], name)], firmware)
+    return Firmware(images.tools, path, images.work)
+
+
+def boot_step(images, name, prepared, step, lines, words):
+    """Whether a new driver runs that only fits with this step for more room, which the tool tells the user in
+    these words, and whether the prepared firmware boots without the driver too. The name is that of the machine
+    and of the test"""
+    file = '%s-%d' % (packed_volume(prepared)[0]['path'], step)
+    r = images.run_builder(file, lines, prepared, ['--log'])
+    out = r.stdout + r.stderr
+    if r.returncode or room_lacking(out).get(step) != 0 or words not in out:
+        return report(name, False, 0, out.encode())
+    booted, seconds, text = images.boot(file + '-prepared', prepared.path)
+    if not booted:
+        return report(name + ', before it', False, seconds, text)
+    booted, seconds, text = images.boot(file, images.image_path(file))
+    return report(name, booted and bootcode.DRIVER_LINE in text, seconds, text)
+
+
+def lines_of_driver(images, name, number, firmware):
+    """The lines of a list that put a driver with bytes that don't pack to the others"""
+    images.new_bytes(name, bootcode.driver(number, FOREIGN_SIZE))
+    return ['insert into item %s %s.bin' % (packed_volume(firmware)[0]['path'], name)]
+
+
+def boot_wider(images, machine, number):
+    """Whether packed data runs that got a larger window, in a volume without any free space"""
+    lines = [with_packed(images, 'narrow', images, SMALL_WINDOW)]
+    narrow = Firmware(images.tools, images.changed('narrow', lines), images.work)
+    prepared = filled_up(images, 'narrow-filled', narrow, 0)
+    lines = lines_of_driver(images, 'wider', number, prepared)
+    return boot_step(images, machine + ', a new driver with a larger window', prepared, WINDOW_STEP, lines,
+                     'Packed with a window of 16 MB instead of 1 MB, as there was too little room')
+
+
+def boot_passed(images, machine, number):
+    """Whether firmware finds its packed file behind one that has to stay, where it didn't fit in front of it"""
+    volume = packed_volume(images)[0]
+    lines = ['remove item ' + i['path'] for i in files_in(images, volume['path']) if i['name'].endswith(NETWORK)]
+    fewer = Firmware(images.tools, images.changed('fewer', lines), images.work)
+    file = packed_volume(fewer)[2]
+    # A packed file never gets shorter when it is packed again, so its section is replaced
+    images.new_bytes('wall', bootcode.data_file(0x80, bootcode.RAW_TYPE, WALL_SIZE))
+    lines = [with_packed(images, 'shorter', fewer, LARGE_WINDOW), 'insert after item %s wall.bin' % file['path']]
+    prepared = Firmware(images.tools, images.changed('shorter', lines, fewer), images.work)
+    wall = next(i for i in files_in(prepared, packed_volume(prepared)[3]['path']) if i['subtype'] == 'Raw')
+    lines = ['keep item ' + wall['path'], *lines_of_driver(images, 'passed', number, prepared)]
+    return boot_step(images, machine + ', a packed file behind one that stays', prepared, PASSING_STEP, lines,
+                     'which has to stay, as there was too little room')
+
+
+def boot_reordered(images, machine, number):
+    """Whether drivers run in another order than before, which packs shorter than the one they had"""
+    volume = packed_volume(images)[0]
+    removed, inserted = [], []
+    for n, file in enumerate(scattered(images, volume['path'])):
+        images.new_bytes('scattered%d' % n, images.whole(file))
+        removed.append('remove item ' + file['path'])
+        inserted.append('insert into item %s scattered%d.bin' % (volume['path'], n))
+    mixed = Firmware(images.tools, images.changed('mixed', removed + inserted), images.work)
+    lines = [with_packed(images, 'scattered', mixed, LARGE_WINDOW)]
+    mixed = Firmware(images.tools, images.changed('scattered', lines, mixed), images.work)
+    full = filled_up(images, 'scattered-full', mixed, 0)
+    lines = lines_of_driver(images, 'reordered', number, full)
+    r = images.run_builder('reordered', lines, full, ['--log'])
+    rest = room_to_leave(room_lacking(r.stdout + r.stderr), ORDER_STEP)
+    prepared = filled_up(images, 'scattered-filled', mixed, rest)
+    return boot_step(images, machine + ', drivers in another order', prepared, ORDER_STEP, lines,
+                     'Drivers start in another order than before')
+
+
+def boot_other_files(images):
+    """Whether AArch64 shows another text, boots with another file, and doesn't when its checksum is wrong"""
     text_item = item_at(images.items, images.image, images.image.index(OLD_TEXT))
     content = with_other_text(images.body(text_item), OLD_TEXT, NEW_TEXT)
     changed = images.replaced('text', text_item, content, 'body ')
     booted, seconds, text = images.boot('text', changed)
     results = [report('AArch64, another text in an item', booted and NEW_TEXT in text and OLD_TEXT not in text,
                       seconds, text)]
-
     module = next(i for i in images.items if (i['type'], i['subtype']) == ('File', 'PEI module'))
     content = with_other_guid(images.image, module)
     booted, seconds, text = images.boot('file', images.with_file('file', module, content))
@@ -411,28 +570,47 @@ def boot_arm(tools, work):
     broken = images.written('broken', module['base'], content)
     booted, waited, text = images.boot('broken', broken, max(seconds * PATIENCE, 10))
     results.append(report('AArch64, that file with a wrong checksum', not booted, waited, text))
-    results.append(boot_with_packed_text(images, 'AArch64'))
-    results.append(boot_larger(images, 'AArch64'))
-    results.append(boot_inserted(images, 'AArch64', bootcode.ARM64))
-    results.append(boot_removed(images, 'AArch64'))
-    results.append(boot_moved(images, 'AArch64'))
     return all(results)
+
+
+def boot_other_core(images):
+    """Whether x86-64 boots with another file that holds its SEC core"""
+    core = next(i for i in images.items if (i['type'], i['subtype']) == ('File', 'SEC core'))
+    content = with_other_guid(images.image, core)
+    booted, seconds, text = images.boot('file', images.with_file('file', core, content))
+    return report('x86-64, another file with the SEC core', booted, seconds, text)
+
+
+def side_by_side(tests):
+    """Whether all tests of a machine pass. Each has files of its own, and most of its time one program runs"""
+    with ThreadPoolExecutor(TESTS_AT_ONCE) as pool:
+        runs = [pool.submit(*test) for test in tests]
+        return all([r.result() for r in runs])
+
+
+def common_tests(images, machine, number):
+    """What both machines boot, those that take longest first"""
+    return [(boot_reordered, images, machine, number), (boot_wider, images, machine, number),
+            (boot_inserted, images, machine, number), (boot_moved, images, machine),
+            (boot_with_packed_text, images, machine), (boot_larger, images, machine),
+            (boot_removed, images, machine)]
+
+
+def boot_arm(tools, work):
+    """None without QEMU for this machine, else whether all images did what they should"""
+    images = Images(tools, ARM, work)
+    if not images.folder:
+        return None
+    return side_by_side([*common_tests(images, 'AArch64', bootcode.ARM64), (boot_other_files, images)])
 
 
 def boot_x64(tools, work):
     images = Images(tools, X64, work)
     if not images.folder:
         return None
-    core = next(i for i in images.items if (i['type'], i['subtype']) == ('File', 'SEC core'))
-    content = with_other_guid(images.image, core)
-    booted, seconds, text = images.boot('file', images.with_file('file', core, content))
-    results = [report('x86-64, another file with the SEC core', booted, seconds, text)]
-    results.append(boot_with_packed_text(images, 'x86-64'))
-    results.append(boot_larger(images, 'x86-64'))
-    results.append(boot_inserted(images, 'x86-64', bootcode.X64))
-    results.append(boot_removed(images, 'x86-64'))
-    results.append(boot_moved(images, 'x86-64'))
-    return all(results)
+    # The volume in flash of the other machine holds the PEI core, and no file passes another one there
+    return side_by_side([(boot_passed, images, 'x86-64', bootcode.X64),
+                         *common_tests(images, 'x86-64', bootcode.X64), (boot_other_core, images)])
 
 
 def run_machine(tools, name, test):
