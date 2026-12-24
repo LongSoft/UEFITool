@@ -6,6 +6,7 @@ import struct
 import uuid
 
 import bootcode
+import manifests
 
 AMI_FILE = uuid.UUID('CBC91F44-A4BC-4A5B-8696-703451D0B053')
 PHOENIX_FILE = uuid.UUID('389CC6F2-1EA8-467B-AB8A-78E769AE2A15')
@@ -23,6 +24,14 @@ INSYDE_SIGNATURE, INSYDE_HEADER_SIZE, INSYDE_ENTRY_SIZE = b'HFDM', 28, 84
 INSYDE_CHECKSUM, INSYDE_HASH = 19, 52
 INSYDE_MODIFIABLE = 1
 NAME_SECTION = 0x15
+# Files with room for what Boot Guard needs, and for data that its hash covers
+FIT_FILE = uuid.UUID('6B8E1D0A-52C7-4E0B-9E43-1D7A50C2F801')
+KEY_MANIFEST_FILE = uuid.UUID('6B8E1D0A-52C7-4E0B-9E43-1D7A50C2F802')
+POLICY_FILE = uuid.UUID('6B8E1D0A-52C7-4E0B-9E43-1D7A50C2F803')
+DATA_FILE = uuid.UUID('6B8E1D0A-52C7-4E0B-9E43-1D7A50C2F804')
+ROOMS = {FIT_FILE: 0x80, KEY_MANIFEST_FILE: 0x500, POLICY_FILE: 0x800, DATA_FILE: 0x100}
+KEY_MANIFEST_VERSION, POLICY_VERSION = 0x21, 0x23
+FIT_ALIGNMENT = 16
 
 # A hash in a file or an image: whose it is by the name of the parser's record, where it lies, and its size
 Hash = collections.namedtuple('Hash', 'mechanism offset size')
@@ -145,14 +154,63 @@ def hash_files(image, covered, address):
     return [make(image, covered, address) for make in makers]
 
 
+def ranges(image, files):
+    """The (offset, size) of these files in an image that holds them. A tool that put them in can have changed
+    their headers"""
+    return [(image.index(file.content[bootcode.HEADER_SIZE:]) - bootcode.HEADER_SIZE, len(file.content))
+            for file in files]
+
+
 def places(image, files):
-    """Where the hashes of these files lie in an image that holds them, from the first on. A tool that put them in
-    can have changed their headers"""
-    found = []
-    for file in files:
-        start = image.index(file.content[bootcode.HEADER_SIZE:]) - bootcode.HEADER_SIZE
-        found += [one._replace(offset=start + one.offset) for one in file.hashes]
+    """Where the hashes of these files lie in an image that holds them, from the first on"""
+    found = [one._replace(offset=start + one.offset)
+             for (start, _), file in zip(ranges(image, files), files) for one in file.hashes]
     return sorted(found, key=lambda place: place.offset)
+
+
+def rooms():
+    """The files of ROOMS with nothing in them yet"""
+    return [named(guid, bootcode.ffs_file(0, bootcode.RAW_TYPE, b'\xff' * size)) for guid, size in ROOMS.items()]
+
+
+def room(image, guid):
+    """The (offset, size) of what one of these files has behind its header"""
+    return image.index(guid.bytes_le) + bootcode.HEADER_SIZE, ROOMS[guid]
+
+
+def data_room(text):
+    """What the data file has behind its header with this text in it"""
+    return text.ljust(ROOMS[DATA_FILE], b'\xff')
+
+
+def next_key_manifest(image):
+    """What the file of the key manifest has behind its header when the manifest states the next security version
+    and keeps its signature"""
+    start, size = room(image, KEY_MANIFEST_FILE)
+    content = bytearray(image[start:start + size])
+    content[manifests.KEY_MANIFEST_SVN] += 1
+    return bytes(content)
+
+
+def with_manifests(image, covered, address, key):
+    """An image at this address whose files of ROOMS have their content. The initial boot block is made of these
+    (offset, size) and the data file. What it covers has to be there before its hash is made"""
+    start, size = {}, {}
+    for guid in ROOMS:
+        start[guid], size[guid] = room(image, guid)
+    image = with_bytes(image, start[DATA_FILE], data_room(b'signed'))
+    fit = start[FIT_FILE] + -start[FIT_FILE] % FIT_ALIGNMENT
+    entries = [(kind, address + start[guid]) for kind, guid in ((manifests.KEY_MANIFEST, KEY_MANIFEST_FILE),
+                                                                (manifests.BOOT_POLICY, POLICY_FILE))]
+    image = with_bytes(image, fit, manifests.fit(entries))
+    image = with_bytes(image, len(image) - manifests.FIT_POINTER, struct.pack('<I', address + fit))
+    segments = [(*one, 0) for one in (*covered, (start[DATA_FILE], size[DATA_FILE]))]
+    for guid, content in ((POLICY_FILE, manifests.boot_policy(POLICY_VERSION, image, segments, address, key)),
+                          (KEY_MANIFEST_FILE, manifests.key_manifest(KEY_MANIFEST_VERSION, key, key))):
+        if len(content) > size[guid]:
+            raise ValueError('a manifest needs %Xh bytes, and its file has %Xh' % (len(content), size[guid]))
+        image = with_bytes(image, start[guid], content)
+    return image
 
 
 def with_old_hashes(image, old, files):

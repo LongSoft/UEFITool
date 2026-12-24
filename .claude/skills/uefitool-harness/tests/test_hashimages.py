@@ -9,9 +9,11 @@ sys.dont_write_bytecode = True
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', 'scripts'))
 import bootcode  # noqa: E402
 import hashimages  # noqa: E402
+import manifests  # noqa: E402
 import verifier  # noqa: E402
 
 FOUR_GB = 1 << 32
+BOOT_GUARD = ('key-manifest-signature', 'boot-policy-signature', 'boot-guard-ibb', 'boot-policy-key')
 VOLUME, SIZE = 0x4000, 0x8000
 
 
@@ -24,8 +26,7 @@ def first_volume():
     return hashimages.volume_with([bootcode.data_file(1, bootcode.RAW_TYPE, 0x3000)], VOLUME)
 
 
-@unittest.skipUnless(verifier.compiler(), 'no C compiler in the PATH')
-class HashFiles(unittest.TestCase):
+class Program(unittest.TestCase):
     """What the program finds in the images shows that the files are as the formats want them"""
     @classmethod
     def setUpClass(cls):
@@ -39,6 +40,9 @@ class HashFiles(unittest.TestCase):
             f.write(image)
         return verifier.run(self.program, path, len(image))
 
+
+@unittest.skipUnless(verifier.compiler(), 'no C compiler in the PATH')
+class HashFiles(Program):
     def test_files_at_4_gb(self):
         first = first_volume()
         files = hashimages.hash_files(first, (0, VOLUME), FOUR_GB - SIZE)
@@ -91,6 +95,58 @@ class HashFiles(unittest.TestCase):
         stale = hashimages.with_old_hashes(new, old, files)
         self.assertEqual([v.is_right for v in self.verdicts(stale)], [False] * 7)
         self.assertEqual(stale[:VOLUME], other)
+
+
+@unittest.skipUnless(verifier.compiler() and manifests.has_openssl(), 'no C compiler or no openssl in the PATH')
+class SignedImages(Program):
+    """An open image has a boot block without the hash files, a sealed one has them in it"""
+    BLOCK = (0x100, 0x200)
+
+    @classmethod
+    def setUpClass(cls):
+        super().setUpClass()
+        cls.keys = tempfile.mkdtemp(dir=cls.dir)
+        with manifests.new_key(cls.keys) as key:
+            cls.images = [cls.signed(is_sealed, key) for is_sealed in (False, True)]
+
+    @classmethod
+    def signed(cls, is_sealed, key):
+        first = first_volume()
+        cls.files = hashimages.hash_files(first, (0, VOLUME), FOUR_GB - SIZE)
+        rooms = [hashimages.HashFile(room, []) for room in hashimages.rooms()]
+        image = image_with([*cls.files, *rooms], first)
+        covered = [cls.BLOCK, *(hashimages.ranges(image, cls.files) if is_sealed else [])]
+        return hashimages.with_manifests(image, covered, FOUR_GB - SIZE, key)
+
+    def wrong(self, image):
+        return sorted({v.mechanism for v in self.verdicts(image) if not v.is_right})
+
+    def test_all_is_right(self):
+        for image in self.images:
+            found = self.verdicts(image)
+            self.assertEqual([str(v) for v in found if not v.is_right], [])
+            self.assertEqual(len(found), 7 + 2 + 1 + 3)
+            self.assertEqual({v.mechanism for v in found[7:]}, set(BOOT_GUARD))
+
+    def test_what_the_boot_block_covers(self):
+        for image, broken in zip(self.images, ([], ['boot-guard-ibb'])):
+            for place in hashimages.places(image, self.files):
+                byte = bytes([image[place.offset] ^ 1])
+                changed = hashimages.with_bytes(image, place.offset, byte)
+                self.assertEqual(self.wrong(changed), sorted([place.mechanism, *broken]))
+
+    def test_other_signed_data(self):
+        """The data are in the boot block, and nothing but its signature covers the key manifest"""
+        for image in self.images:
+            for guid, content, broken in ((hashimages.DATA_FILE, hashimages.data_room(b'other'), 'boot-guard-ibb'),
+                                          (hashimages.KEY_MANIFEST_FILE, hashimages.next_key_manifest(image),
+                                           'key-manifest-signature')):
+                start, size = hashimages.room(image, guid)
+                self.assertEqual(len(content), size)
+                self.assertEqual(self.wrong(hashimages.with_bytes(image, start, content)), [broken])
+
+    def test_nothing_is_left_of_the_key(self):
+        self.assertEqual(os.listdir(self.keys), [])
 
 
 class Volumes(unittest.TestCase):

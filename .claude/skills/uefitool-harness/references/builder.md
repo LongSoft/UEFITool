@@ -249,6 +249,12 @@ has to be wrong. What UEFIBuilder asked has to agree with the verifier: a wrong 
 test, and so does a question about a right one. These tests need Clang and LLD in the PATH, and are `skipped`
 without them.
 
+On x86-64 these images also have a FIT and signed manifests of Boot Guard (`signed_images`), if `openssl` is
+installed. The key is made for the run and deleted before the first start. Nothing in the machine enforces the
+manifests; only the verifier reads them. In the open image, the initial boot block doesn't hold the hash files,
+so UEFIBuilder can calculate them anew. In the sealed one it does. There UEFIBuilder has to ask before it breaks
+a signature or leaves a hash wrong, and the machine has to find those wrong and no others.
+
 A driver can't read all of the flash on AArch64: the first page and what no volume uses aren't mapped, and reading
 there ends in an exception. `readable` in `bootmachines.py` says what can be read.
 

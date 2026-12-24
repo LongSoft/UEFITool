@@ -1,10 +1,12 @@
 """Makes the manifests of Intel Boot Guard and a FIT that leads to them, for boottest.py and the tests of the
 verifier. They are signed with keys of our own, which are made for each run and never leave its folder."""
+import contextlib
 import hashlib
 import os
 import shutil
 import struct
 import subprocess
+import tempfile
 
 
 KEY_MANIFEST, BOOT_POLICY = 0x0B, 0x0C  # The types of their entries in a FIT
@@ -13,6 +15,7 @@ ALGORITHMS = {4: 'sha1', 0xB: 'sha256', 0xC: 'sha384', 0xD: 'sha512'}
 SHA1, SHA256, SHA384 = 4, 0xB, 0xC
 PADDINGS = {RSASSA: ('pkcs1',), RSAPSS: ('pss', '-sigopt', 'rsa_pss_saltlen:digest')}
 VERSION_2 = 0x20
+KEY_MANIFEST_SVN = 18  # Where a key manifest of version 2 states its security version
 EXPONENT = 65537
 FIT_POINTER = 0x40  # From the end of the flash
 FIT_ENTRY_SIZE = 16
@@ -49,6 +52,13 @@ class TestKey:
         padding, *options = PADDINGS[scheme]
         return openssl('dgst', '-' + ALGORITHMS[algorithm], '-sign', self.path, '-sigopt',
                        'rsa_padding_mode:' + padding, *options, path)
+
+
+@contextlib.contextmanager
+def new_key(work):
+    """A key of our own, of which nothing is left in this folder after its use"""
+    with tempfile.TemporaryDirectory(dir=work) as folder:
+        yield TestKey(folder)
 
 
 def key_signature(data, key, scheme, algorithm):

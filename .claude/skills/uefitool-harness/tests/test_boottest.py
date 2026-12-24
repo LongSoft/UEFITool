@@ -337,8 +337,17 @@ class Hashes(unittest.TestCase):
         self.assertEqual(boottest.not_noticed([self.RIGHT, self.RIGHT], old, old),
                          ['the change left the hashes of ami-v3 as they were'])
 
+    def test_which_kinds_are_wrong(self):
+        """One wrong hash is enough for its kind"""
+        found = [self.RIGHT, self.WRONG, self.OTHER]
+        self.assertEqual(boottest.unlike(found, {'ami-v3'}), [])
+        self.assertEqual(boottest.unlike(found, set()), ['the AMI v3 protected range hash is wrong'])
+        self.assertEqual(boottest.unlike(found, {'ami-v3', 'dell-volume-hash'}),
+                         ['the Dell volume hash is still right'])
+
     def test_a_verifier_that_broke_off(self):
         self.assertEqual(boottest.disagreements(None, 'Changes\n'), ['the verifier did not come to its end'])
+        self.assertEqual(boottest.unlike(None, set()), ['the verifier did not come to its end'])
 
 
 class Results(unittest.TestCase):

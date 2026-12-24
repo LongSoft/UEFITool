@@ -34,6 +34,7 @@ from concurrent.futures import ThreadPoolExecutor
 import bootcode
 import bootmachines
 import hashimages
+import manifests
 import snapread
 import verifier
 
@@ -60,11 +61,14 @@ LZMA_DATA_OFFSET, LZMA_SIZE_OFFSET = 0x14, 5  # In the header of a GUIDed sectio
 # What UEFIBuilder asks about. The firmware here verifies nothing, so every answer is yes
 HASH_RISKS = ('broken-hash', 'unverified-hash')
 RISKS = (*HASH_RISKS, 'recovery', 'moved-target', 'wrong-checksum', 'own-file', 'start-order')
-REFUSED = 3  # Its exit code for changes that nothing allows
+REFUSED, OPEN_QUESTIONS = 3, 4  # Its exit codes for changes that nothing allows, and for those a yes allows
 # How UEFIBuilder names the hashes that the verifier finds, and the questions about them, answered or not
 HASH_NAMES = {'ami-v2': 'AMI v2 protected range hash', 'ami-v3': 'AMI v3 protected range hash',
               'dell-volume-hash': 'Dell volume hash', 'insyde': 'Insyde flash map hash',
-              'phoenix': 'Phoenix protected range hash', 'lenovo-obb-digest': 'Lenovo OBB digest'}
+              'phoenix': 'Phoenix protected range hash', 'lenovo-obb-digest': 'Lenovo OBB digest',
+              'boot-guard-ibb': 'Boot Guard IBB hash',
+              'key-manifest-signature': 'Boot Guard key manifest signature',
+              'boot-policy-signature': 'Boot Guard boot policy signature'}
 ASKED = re.compile(r'^( *)(?:Question|Allowed) (\S+): .*\n((?:\1 +.*\n)*)', re.M)
 # The file that lists the drivers to start first, which firmware looks up by its name
 DXE_APRIORI = uuid.UUID('fc510ee7-ffdc-11d4-bd41-0080c73c8881').bytes_le
@@ -598,6 +602,15 @@ def not_noticed(verdicts, old, new):
     return lines + ['the change left the hashes of %s as they were' % m for m in {m for m, _ in new} - changed]
 
 
+def unlike(verdicts, mechanisms):
+    """A line for each kind of hash that is wrong and not among these, and for each of these that is right"""
+    if verdicts is None:
+        return ['the verifier did not come to its end']
+    wrong = {v.mechanism for v in verdicts if not v.is_right}
+    return ['the %s is %s' % (HASH_NAMES.get(m, m), 'wrong' if m in wrong else 'still right')
+            for m in sorted(wrong ^ mechanisms)]
+
+
 def with_verifier(images):
     """The firmware with the verifier among its drivers and a gap behind the volume that holds them, None without
     the programs that build it"""
@@ -629,48 +642,127 @@ def with_hash_files(images, name, firmware):
     files = hashimages.hash_files(firmware.image, covered, address)
     flash_map = hashimages.insyde_map(firmware.image, covered, address)
     path = images.saved(name + '-map', hashimages.with_bytes(firmware.image, sum(covered), flash_map.content))
-    items = Firmware(images.tools, path, images.work).items
-    last = [i for i in items if i['type'] == 'Volume' and i['base'] is not None][-1]
-    for n, file in enumerate(files):
-        content = images.new_bytes('%s%d' % (name, n), file.content)
-        path = images.built('%s%d' % (name, n), ['--insert-into', last['path'], content], path)
+    last = last_volume(Firmware(images.tools, path, images.work))
+    path = with_inserted(images, name, path, last, [f.content for f in files])
     return Firmware(images.tools, path, images.work), [*files, flash_map]
 
 
-def boot_hashes(images, machine):
+def last_volume(firmware):
+    return [i for i in firmware.items if i['type'] == 'Volume' and i['base'] is not None][-1]
+
+
+def with_inserted(images, name, path, volume, files):
+    """The path of an image with more files in a volume"""
+    for n, content in enumerate(files):
+        file = images.new_bytes('%s%d' % (name, n), content)
+        path = images.built('%s%d' % (name, n), ['--insert-into', volume['path'], file], path)
+    return path
+
+
+def signed_images(images, prepared, files):
+    """Two firmwares with a FIT and signed manifests in the last volume. The initial boot block of the open one is
+    what that volume has in the machine's own firmware, and a data file. In the sealed one the hash files belong to
+    it too"""
+    path = with_inserted(images, 'rooms', prepared.path, last_volume(prepared), hashimages.rooms())
+    roomy = Firmware(images.tools, path, images.work)
+    start = last_volume(images)['path'] + '.'
+    names = {i['name'] for i in images.items
+             if i['path'].startswith(start) and i['type'] == 'File' and i['subtype'] != 'Pad'}
+    block = [(i['base'], snapread.size(i)) for i in roomy.items if i['type'] == 'File' and i['name'] in names]
+    address = bootmachines.FOUR_GB - len(roomy.image)
+    signed = []
+    with manifests.new_key(images.work) as key:
+        for name, covered in (('open', block), ('sealed', block + hashimages.ranges(roomy.image, files))):
+            image = hashimages.with_manifests(roomy.image, covered, address, key)
+            signed.append(Firmware(images.tools, images.saved(name, image), images.work))
+    return signed
+
+
+def boot_verified(images, name, path, findings):
+    """Whether an image starts and this function finds nothing in the verdicts of the verifier in it"""
+    booted, seconds, text = images.boot(os.path.basename(path)[:-3], path)
+    wrong = findings(verifier.verdicts(text.decode('latin-1')))
+    if wrong:
+        text += '\n'.join(['', *wrong]).encode()
+    return report(name, booted and not wrong, seconds, text)
+
+
+def with_new_driver(firmware):
+    """The line of a list that puts another driver among the packed ones"""
+    return 'insert into item %s driver.bin' % packed_volume(firmware)[0]['path']
+
+
+def boot_new_hashes(images, machine, prepared, files):
     """Whether hashes that UEFIBuilder calculates anew are right in the running machine, and the old ones wrong"""
-    firmware = with_verifier(images)
-    if firmware is None:
-        print('%s, hashes: skipped, as clang or lld-link is not installed' % machine, flush=True)
-        return True
-    prepared, files = with_hash_files(images, 'hashes', firmware)
-    images.new_bytes('driver', images.driver())
-    line = 'insert into item %s driver.bin' % packed_volume(prepared)[0]['path']
-    run = images.run_builder('new-hashes', [line], prepared, risks=[r for r in RISKS if r not in HASH_RISKS])
+    run = images.run_builder('new-hashes', [with_new_driver(prepared)], prepared,
+                             risks=[r for r in RISKS if r not in HASH_RISKS])
     if run.returncode:
         return report(machine + ', hashes after a change', False, 0, (run.stdout + run.stderr).encode())
     with open(images.image_path('new-hashes'), 'rb') as f:
         changed = f.read()
     stale = images.saved('old-hashes', hashimages.with_old_hashes(changed, prepared.image, files))
-    places = hashimages.places(prepared.image, files)
-    old, new = ([(p.mechanism, image[p.offset:p.offset + p.size]) for p in places]
-                for image in (prepared.image, changed))
+    old, new = ([(p.mechanism, image[p.offset:p.offset + p.size])
+                 for p in hashimages.places(prepared.image, files)] for image in (prepared.image, changed))
+    kinds = {mechanism for mechanism, _ in new}
+
+    def all_right(verdicts):
+        count = sum(v.mechanism in kinds for v in verdicts or ())
+        return unlike(verdicts, set()) or ['%d hashes instead of %d' % (count, len(new))] * (count != len(new))
+
+    def old_are_wrong(verdicts):
+        of_files = [v for v in verdicts or () if v.mechanism in kinds]
+        return unlike(verdicts, kinds) or not_noticed(of_files, old, new)
+
+    return all([boot_verified(images, machine + ', ' + name, path, findings) for name, path, findings in (
+        ('hashes as prepared', prepared.path, all_right),
+        ('hashes after a change', images.image_path('new-hashes'),
+         lambda verdicts: disagreements(verdicts, run.stdout) or all_right(verdicts)),
+        ('hashes left as they were', stale, old_are_wrong))])
+
+
+def boot_sealed(images, machine, sealed, files):
+    """Whether UEFIBuilder asks about each hash and signature that a change breaks in signed data, or under a hash
+    in them, and the running machine finds those wrong and no others"""
+    images.new_bytes('data', hashimages.data_room(b'changed'))
+    images.new_bytes('key-manifest', hashimages.next_key_manifest(sealed.image))
+    in_files = {one.mechanism for file in files for one in file.hashes}
     results = []
-    for name, path, output in (('hashes as prepared', prepared.path, ''),
-                               ('hashes after a change', images.image_path('new-hashes'), run.stdout),
-                               ('hashes left as they were', stale, None)):
-        booted, seconds, text = images.boot(os.path.basename(path)[:-3], path)
-        verdicts = verifier.verdicts(text.decode('latin-1'))
-        if output is None:
-            wrong = not_noticed(verdicts, old, new)
-        else:
-            wrong = disagreements(verdicts, output) or [str(v) for v in verdicts if not v.is_right]
-        if verdicts is not None and len(verdicts) != len(new):
-            wrong.append('%d hashes instead of %d' % (len(verdicts), len(new)))
-        if wrong:
-            text += '\n'.join(['', *wrong]).encode()
-        results.append(report('%s, %s' % (machine, name), booted and not wrong, seconds, text))
+    for name, lines, broken in (
+            ('a change in signed data', ['replace %s body data.bin' % hashimages.DATA_FILE,
+                                         'replace %s body key-manifest.bin' % hashimages.KEY_MANIFEST_FILE],
+             {'boot-guard-ibb', 'key-manifest-signature'}),
+            ('a change under a signed hash', [with_new_driver(sealed)], in_files)):
+        file, title = name.replace(' ', '-'), '%s, %s' % (machine, name)
+        refused = images.run_builder(file, lines, sealed, risks=[r for r in RISKS if r != 'broken-hash'])
+        run = images.run_builder(file, lines, sealed)
+        if refused.returncode != OPEN_QUESTIONS or run.returncode:
+            results.append(report(title, False, 0, ''.join(
+                [refused.stdout, refused.stderr, run.stdout, run.stderr]).encode()))
+            continue
+
+        def findings(verdicts, output=run.stdout, kinds=broken):
+            return disagreements(verdicts, output) or unlike(verdicts, kinds)
+
+        results.append(boot_verified(images, title, images.image_path(file), findings))
     return all(results)
+
+
+def boot_hashes(images, machine):
+    """Hashes and signatures before and after a change, as a driver in the running machine sees them"""
+    firmware = with_verifier(images)
+    if firmware is None:
+        print('%s, hashes: skipped, as clang or lld-link is not installed' % machine, flush=True)
+        return True
+    images.new_bytes('driver', images.driver())
+    prepared, files = with_hash_files(images, 'hashes', firmware)
+    if not images.machine.is_below_4_gb:
+        return boot_new_hashes(images, machine, prepared, files)
+    if not manifests.has_openssl():
+        print('%s, signed images: skipped, as openssl is not installed' % machine, flush=True)
+        return boot_new_hashes(images, machine, prepared, files)
+    signed, sealed = signed_images(images, prepared, files)
+    return side_by_side([(boot_new_hashes, images, machine, signed, files),
+                         (boot_sealed, images, machine, sealed, files)])
 
 
 def common_tests(images, machine):
