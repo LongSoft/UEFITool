@@ -892,6 +892,16 @@ def hashed_volume(tag=0x50):
     return volume([ffs_file(name % (tag + i), 0x02, raw_section(b'hashed!!' * 8)) for i in range(2)])
 
 
+def driver_volume():
+    """A volume with two drivers that can be taken out, for changes under a hash that people make"""
+    files = []
+    for i in range(2):
+        name = ('Driver%u' % i).encode('utf-16-le') + bytes(2)
+        body = sections(section(0x10, minimal_pe32_plus()), section(0x15, name))
+        files.append(filled(ffs_file('55555555-0000-0000-0000-00000000006%u' % i, 0x07, body)))
+    return volume(files)
+
+
 def ami_hash_section(image, ranges, top):
     """AMI's hash file of version 2 with the hashes of (start, end) in an image, whose end will lie at the offset
     top, which is the 4 GB border"""
@@ -921,13 +931,22 @@ def hash_under_an_unknown_one():
     return drivers + volume_with_pmda([file], 0x48 + 24, hashes, UNKNOWN_HASHES)
 
 
-def hashes_of_two_equal_volumes():
+def hashes_of_two_equal_volumes(drivers=None):
     """The same volume twice, and Dell's table with one entry, which stands for both. The hashes can only follow a
     change that both volumes get."""
-    drivers = hashed_volume()
+    drivers = drivers or hashed_volume()
     entry = b''.join(hashlib.new(name, drivers).digest() for name in ('sha1', 'sha256', 'sha384', 'sha512'))
     table = ffs_file(DELL_HASH_FILE, 0x01, b'__MHTS__' + entry + b'\xff' * len(entry))
     return drivers * 2 + top_volume([filled(table)], 0xFFFFFFFF)
+
+
+def hashes_of_one_of_two_equal_volumes():
+    """The same volume twice, and one at the top of 4 GB with the AMI hashes of the first. The second needs none
+    while it is a copy of the first, and is no longer covered after a change of it alone."""
+    drivers = driver_volume()
+    size = len(drivers)
+    hashes = ami_hash_section(drivers, [(0, size // 2), (size // 2, size)], 2 * size + TOP_VOLUME_SIZE)
+    return drivers * 2 + top_volume([filled(ffs_file(AMI_HASH_FILES[0], 0x02, hashes))], 0xFFFFFFFF)
 
 
 def phoenix_range_listed_twice():
@@ -1236,6 +1255,8 @@ def builders(corpus):
         'crafted-hash-over-a-hash-file.bin': hash_over_a_hash_file,
         'crafted-hash-under-an-unknown-one.bin': hash_under_an_unknown_one,
         'crafted-hashes-of-two-equal-volumes.bin': hashes_of_two_equal_volumes,
+        'crafted-hashes-of-two-equal-driver-volumes.bin': lambda: hashes_of_two_equal_volumes(driver_volume()),
+        'crafted-hashes-of-one-of-two-equal-volumes.bin': hashes_of_one_of_two_equal_volumes,
         'crafted-phoenix-range-listed-twice.bin': phoenix_range_listed_twice,
         'crafted-boot-guard-acm-lists-and-ecdsa-km.bin': boot_guard_acm_lists_and_ecdsa_km,
         'crafted-boot-guard-ecc-manifests.bin': boot_guard_ecc_manifests,
