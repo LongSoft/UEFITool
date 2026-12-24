@@ -98,7 +98,7 @@ takes more than the format asks for:
 
 Changed data often needs a few bytes more than the data it takes the place of, and the old stream left no room.
 When the stream of `tianoCompress` is too long, `tianoCompressTight` (`tiano_tight.cpp`) makes another one, which
-is 2 to 3 percent shorter:
+is 2 to 3 percent shorter. `cheapest_way.cpp` searches for it:
 
 - **The cheapest symbols:** it looks at all matches of each byte, and takes the symbols that give the data with the
   fewest bits. What a symbol costs comes from the codes of the round before, so it goes over the data many times.

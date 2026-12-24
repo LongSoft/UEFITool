@@ -220,6 +220,7 @@ SET(COMMON_NONQT_SOURCES
 SET(COMMON_BUILDER_SOURCES
  compression/packing.cpp
  compression/tiano_tight.cpp
+ compression/cheapest_way.cpp
  builderfields.cpp
  buildeffects.cpp
  buildoutcome.cpp

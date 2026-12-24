@@ -214,6 +214,7 @@ uefitoolbuilder = static_library('uefitoolbuilder',
   sources: [
     'compression/packing.cpp',
     'compression/tiano_tight.cpp',
+    'compression/cheapest_way.cpp',
     'builderfields.cpp',
     'buildeffects.cpp',
     'buildoutcome.cpp',

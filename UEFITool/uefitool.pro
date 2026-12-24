@@ -212,8 +212,10 @@ HEADERS += uefitool.h \
  ../common/treemodel.h \
  ../common/third-party/LZMA/LzmaCompress.h \
  ../common/third-party/LZMA/LzmaDecompress.h \
+ ../common/compression/cheapest_way.h \
  ../common/compression/intel_split_code.h \
  ../common/compression/lz4.h \
+ ../common/compression/lzsymbols.h \
  ../common/compression/packing.h \
  ../common/compression/tiano.h \
  ../common/compression/tiano_blocks.h \
@@ -487,6 +489,7 @@ SOURCES += uefitool_main.cpp \
  ../common/third-party/LZMA/SDK/C/LzFind.c \
  ../common/third-party/LZMA/SDK/C/LzmaDec.c \
  ../common/third-party/LZMA/SDK/C/LzmaEnc.c \
+ ../common/compression/cheapest_way.cpp \
  ../common/compression/intel_split_code.cpp \
  ../common/compression/lz4.cpp \
  ../common/compression/packing.cpp \

@@ -20,13 +20,15 @@ The blocks of EFI 1.1 and Tiano streams, and how they are written.
 #include <vector>
 
 #include "../basetypes.h"
+#include "lzsymbols.h"
 
 // See tiano.md
 namespace TianoBlocks {
 
-// A symbol is a byte of the data or, from MATCH_SYMBOLS on, the length of a match
-const UINT32 MATCH_SYMBOLS = 256;
-const UINT32 SHORTEST_MATCH = 3;
+using LzSymbols::MATCH_SYMBOLS;
+using LzSymbols::SHORTEST_MATCH;
+using LzSymbols::Symbol;
+
 const UINT32 LONGEST_MATCH = 256;
 const UINT32 SYMBOL_COUNT = MATCH_SYMBOLS + LONGEST_MATCH - SHORTEST_MATCH + 1;
 
@@ -94,12 +96,6 @@ private:
     std::vector<char> bytes;
 };
 
-// A symbol of a block, with the distance if it is a match
-struct Symbol {
-    UINT32 symbol;
-    UINT32 distance;
-};
-
 // How many bits a distance has, which is what its code stands for
 UINT32 bitCount(UINT32 value);
 
@@ -134,18 +130,14 @@ private:
 };
 
 // How often a block uses each symbol, and each number of bits a distance has
-struct Frequencies {
+struct Frequencies : LzSymbols::Usage {
     explicit Frequencies(const Format & format);
     void add(const Symbol & added);
-    void add(const Frequencies & others);
-
-    std::vector<UINT32> symbols;
-    std::vector<UINT32> distances;
 };
 
 // The codes of a block with these frequencies
 struct BlockCodes {
-    explicit BlockCodes(const Frequencies & frequencies);
+    explicit BlockCodes(const LzSymbols::Usage & frequencies);
 
     HuffmanWriter symbols;
     HuffmanWriter distances;

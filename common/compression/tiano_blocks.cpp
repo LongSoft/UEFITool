@@ -251,7 +251,7 @@ static void writeSymbolLengths(BitWriter & bits, const HuffmanWriter & code)
     }
 }
 
-Frequencies::Frequencies(const Format & format) : symbols(SYMBOL_COUNT, 0), distances(format.windowBits + 1, 0) { }
+Frequencies::Frequencies(const Format & format) : Usage(SYMBOL_COUNT, format.windowBits + 1) { }
 
 void Frequencies::add(const Symbol & added)
 {
@@ -262,15 +262,7 @@ void Frequencies::add(const Symbol & added)
     distances[count]++;
 }
 
-void Frequencies::add(const Frequencies & others)
-{
-    for (size_t i = 0; i < symbols.size(); i++)
-        symbols[i] += others.symbols[i];
-    for (size_t i = 0; i < distances.size(); i++)
-        distances[i] += others.distances[i];
-}
-
-BlockCodes::BlockCodes(const Frequencies & frequencies)
+BlockCodes::BlockCodes(const LzSymbols::Usage & frequencies)
     : symbols(frequencies.symbols),
       distances(frequencies.distances)
 { }
