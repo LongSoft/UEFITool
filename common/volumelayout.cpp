@@ -223,7 +223,7 @@ struct PlacedParts {
     std::vector<size_t> numbers;
     std::vector<LayoutItem> items;
     std::vector<bool> isDriver; // Whether it can have any place in the order
-    size_t behindFreeSpace; // How many are in front of the free space
+    size_t behindFreeSpace;     // How many are in front of the free space
 };
 
 // Whether nothing passes an item that has to stay: one that isn't a file, as the parser looks for no files behind

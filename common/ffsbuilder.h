@@ -322,9 +322,9 @@ private:
     std::map<const void*, std::map<UINT32, NewHash>> newHashes; // By the item that holds them, and the place in it
     PackedSections packedBefore;                                // By the section. Packing takes long
     PackedSections packedReordered;                             // The same for those with files in another order
-    std::set<const void*> widenedSections; // That may have a larger window, as a volume lacks room
-    std::set<const void*> passingVolumes;  // Whose files may pass those that have to stay, for the same reason
-    std::map<const void*, NewOrder> newOrders;           // By the volume, for the same reason
+    std::set<const void*> widenedSections;     // That may have a larger window, as a volume lacks room
+    std::set<const void*> passingVolumes;      // Whose files may pass those that have to stay, for the same reason
+    std::map<const void*, NewOrder> newOrders; // By the volume, for the same reason
     std::map<const void*, PackingChoice> singlePackings; // By the section, while orders are compared
     bool lacksRoomForFiles;                              // Whether that is what made the build fail
 
