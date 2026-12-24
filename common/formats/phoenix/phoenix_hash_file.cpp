@@ -224,23 +224,41 @@ static bool canHoldFlash(const TreeModel* model, const UModelIndex & index)
     return type == Types::Image || isBiosRegion || isRawFile;
 }
 
+// Returns false if none of the item's children is a volume
+static bool findFirstVolume(const TreeModel* model, const UModelIndex & holder, UINT64 & start)
+{
+    for (int row = 0; row < model->rowCount(holder); row++) {
+        const UModelIndex child = model->index(row, 0, holder);
+        if (model->type(child) != Types::Volume)
+            continue;
+        start = model->base(child);
+        return true;
+    }
+    return false;
+}
+
 // The flash image ends with the last volume top file of the item that holds it, as other data can follow it, or
-// else with the item. Its start can be cut off, and then lies before the item, which makes the base negative
-static bool findFlash(const TreeModel* model, const UModelIndex & hashFile, UINT64 & end, UINT64 & size)
+// else with the item. Its start can be cut off, and then lies before the item, which makes the base negative. If
+// the flash maps disagree on the size, it starts with the first volume
+static bool findFlash(const TreeModel* model, const UModelIndex & hashFile, UINT64 & start, UINT64 & end)
 {
     for (UModelIndex holder = model->parent(hashFile); holder.isValid(); holder = model->parent(holder)) {
         if (!canHoldFlash(model, holder))
             continue;
-        size = 0;
-        const UByteArray body = model->body(holder);
-        if (model->compressed(holder) || !readFlashSize(body, size))
+        if (model->compressed(holder))
             return false;
-        if (size == 0)
+        UINT64 size = 0;
+        const UByteArray body = model->body(holder);
+        const bool isSizeClear = readFlashSize(body, size);
+        if (isSizeClear && size == 0)
             continue;
         end = (UINT64)model->base(holder) + model->headerSize(holder) + body.size();
         const UModelIndex vtf = lastVtfBelow(model, holder);
         if (vtf.isValid())
             end = (UINT64)model->base(vtf) + model->fullSize(vtf);
+        if (!isSizeClear)
+            return findFirstVolume(model, holder, start);
+        start = end - size;
         return true;
     }
     return false;
@@ -250,12 +268,10 @@ static bool findFlash(const TreeModel* model, const UModelIndex & hashFile, UINT
 // there. Where the first entry proves the range, the second one says nothing about it and counts for nothing
 void verifyPhoenixHashFile(ParserContext & context, const UModelIndex & root, std::vector<PROTECTED_RANGE> ranges)
 {
+    UINT64 flashStart = context.imageState.protectedRegionsBase;
     UINT64 flashEnd = 0;
-    UINT64 flashSize = 0;
-    const bool isFlashKnown = findFlash(context.model, ranges[0].Source, flashEnd, flashSize);
-    UINT32 base = (UINT32)context.imageState.protectedRegionsBase;
-    if (isFlashKnown)
-        base = (UINT32)(flashEnd - flashSize);
+    const bool isFlashKnown = findFlash(context.model, ranges[0].Source, flashStart, flashEnd);
+    const UINT32 base = (UINT32)flashStart;
     std::set<std::pair<UINT32, UINT32>> validRanges;
     for (size_t i = 0; i < ranges.size(); i++) {
         PROTECTED_RANGE & range = ranges[i];

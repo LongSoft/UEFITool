@@ -312,7 +312,7 @@ TEST_CASE("Phoenix hash file entries whose ranges fit no layout are checked in n
     CHECK(hasMessage(longParser, "Unknown or corrupted Phoenix protected ranges hash file"));
 }
 
-TEST_CASE("Phoenix flash maps that disagree on the flash image size give no base")
+TEST_CASE("Phoenix hash file ranges count from the first volume if the flash maps disagree on the size")
 {
     std::vector<std::pair<UINT32, UINT32>> whole(1, std::make_pair(0u, 0x10000u));
     std::vector<std::pair<UINT32, UINT32>> half(1, std::make_pair(0u, 0x8000u));
@@ -322,8 +322,28 @@ TEST_CASE("Phoenix flash maps that disagree on the flash image size give no base
     const std::vector<INTEGRITY_RECORD> integrity =
         integrityOf(model, model.index(2, 0, firstItem(model, Types::Volume)));
     REQUIRE(integrity.size() == 1);
-    CHECK(integrity[0].offset == 0x60);
-    CHECK(hasMessage(parser, "Phoenix protected range [60h:70h] hash mismatch"));
+    CHECK(integrity[0].offset == 0x1060);
+    CHECK(integrity[0].result == IntegrityResults::Valid);
+    CHECK_FALSE(hasMessage(parser, "Phoenix protected range"));
+}
+
+TEST_CASE("Phoenix flash maps that disagree in a raw file have the ranges counted from the first volume in it")
+{
+    std::vector<std::pair<UINT32, UINT32>> whole(1, std::make_pair(0u, 0x10000u));
+    std::vector<std::pair<UINT32, UINT32>> half(1, std::make_pair(0u, 0x8000u));
+    const std::string flash = topVolume(phoenixFiles(phoenixFlashMap(whole) + phoenixFlashMap(half)));
+    const std::vector<std::string> files(1, ffsFile(0x44, EFI_FV_FILETYPE_RAW, flash));
+    TreeModel model;
+    FfsParser parser(&model);
+    REQUIRE(parser.parse(toBytes(ffsVolume(files, 0x20000))) == U_SUCCESS);
+    const UModelIndex rawFile = model.index(0, 0, firstItem(model, Types::Volume));
+    const UModelIndex volume = model.index(0, 0, rawFile);
+    REQUIRE(model.type(volume) == Types::Volume);
+    const std::vector<INTEGRITY_RECORD> integrity = integrityOf(model, model.index(2, 0, volume));
+    REQUIRE(integrity.size() == 1);
+    CHECK(integrity[0].offset == model.base(volume) + 0x60);
+    CHECK(integrity[0].result == IntegrityResults::Valid);
+    CHECK_FALSE(hasMessage(parser, "Phoenix protected range"));
 }
 
 TEST_CASE("Phoenix hash file ranges are checked without a volume top file, or with one in compressed data only")
