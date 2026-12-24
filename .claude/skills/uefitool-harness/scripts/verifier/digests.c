@@ -261,6 +261,16 @@ static const Known* find_known(u16 algorithm, Range range)
     return 0;
 }
 
+u32 digest_bytes(u16 algorithm, const u8* bytes, u32 size, u8* out)
+{
+    Hash hash;
+    if (!start(&hash, algorithm))
+        return 0;
+    add(&hash, bytes, size);
+    finish(&hash, out);
+    return hash.digest_size;
+}
+
 u32 digest(u16 algorithm, const Flash* flash, const Range* ranges, u32 count, u8* out)
 {
     Hash hash;

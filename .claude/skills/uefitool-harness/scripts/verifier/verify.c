@@ -96,6 +96,7 @@ void verify_all(const Flash* flash)
 {
     write_text("\r\n");
     verify_hash_files(flash);
+    verify_boot_guard(flash);
     write_text("[verify done ");
     write_hex(verdicts);
     write_text("]\r\n");

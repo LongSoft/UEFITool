@@ -47,11 +47,25 @@ void write_text(const char* text);
 void write_hex(u64 value);
 void verify_all(const Flash* flash);
 
-// digests.c: returns the size of the digest of these ranges one after another, or 0 for an unknown algorithm
+// digests.c: both return the size of the digest, or 0 for an unknown algorithm. The first one is for ranges of the
+// image, one after another, and remembers digests by their range. Anything else needs the second one
 u32 digest(u16 algorithm, const Flash* flash, const Range* ranges, u32 count, u8* out);
+u32 digest_bytes(u16 algorithm, const u8* bytes, u32 size, u8* out);
+
+// signatures.c
+typedef struct {
+    const u8* modulus; // Little-endian
+    u32 size;
+    u32 exponent;
+} RsaKey;
+// The signature is big-endian, and as large as the modulus
+int is_signed(const RsaKey* key, u16 scheme, u16 algorithm, const u8* hash, const u8* signature);
 
 // hashfiles.c
 void verify_hash_files(const Flash* flash);
+
+// bootguard.c
+void verify_boot_guard(const Flash* flash);
 
 // driver.c or program.c
 void put(char c);

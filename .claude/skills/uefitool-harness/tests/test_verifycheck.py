@@ -66,6 +66,66 @@ class Records(unittest.TestCase):
         self.assertEqual(found, {})
 
 
+class BootGuard(unittest.TestCase):
+    """The parser records a signature with the place of its key, and one hash of an IBB element without a place"""
+    ITEMS = '''## tree
+[0] Boot Guard boot policy /  | Boot Guard boot policy
+  offset=1000h base=1000h header=0h body=400h tail=0h compressed=0
+  record: integrity mechanism=boot-policy-signature algorithm=Bh result=valid group=1 range=1000h+C5h
+  record: signature-block group=1 range=10C5h+21Ah
+  record: integrity mechanism=boot-guard-ibb algorithm=4h result=%s group=2 range=0h+20h
+  record: integrity mechanism=boot-guard-ibb algorithm=4h result=%s group=2 range=800h+80h
+'''
+    SIGNATURE = Verdict('boot-policy-signature', True, 0x10c5, ((0x1000, 0xc5),))
+    IBB = [Verdict('boot-guard-ibb', True, place, ((0, 0x20), (0x800, 0x80))) for place in (0x1080, 0x10a0)]
+
+    def lines(self, verdicts, result='valid'):
+        items = snapread.parse(self.ITEMS % (result, result))
+        ours = verifycheck.best(verdicts)
+        signatures = {k: v for k, v in ours.items() if k[0] in verifycheck.MECHANISMS}
+        recorded_ones, _ = verifycheck.recorded(items, verifycheck.MECHANISMS)
+        return verifycheck.differences(signatures, recorded_ones) + verifycheck.boot_guard_differences(ours, items)
+
+    def test_equal(self):
+        self.assertEqual(self.lines([self.SIGNATURE, *self.IBB]), [])
+        wrong = [v._replace(is_right=False) for v in self.IBB]
+        self.assertEqual(self.lines([self.SIGNATURE, *wrong], 'invalid'), [])
+
+    def test_one_wrong_hash_of_several(self):
+        """The policy can have old hashes of other algorithms beside a right one. The parser says invalid then"""
+        for wrong in ((True, False), (False, True)):
+            mixed = [v._replace(is_right=is_right) for v, is_right in zip(self.IBB, wrong)]
+            self.assertEqual(self.lines([self.SIGNATURE, *mixed], 'invalid'), [])
+            self.assertEqual(len(self.lines([self.SIGNATURE, *mixed], 'valid')), 1)
+
+    def test_different(self):
+        wrong = [v._replace(is_right=False) for v in self.IBB]
+        other = [v._replace(ranges=v.ranges[:1]) for v in self.IBB]
+        for verdicts, result in ((wrong, 'valid'), (self.IBB, 'invalid'), (other, 'valid'), ([], 'valid'),
+                                 ([self.IBB[0], wrong[1]], 'valid')):
+            with self.subTest(verdicts=verdicts, result=result):
+                self.assertNotEqual(self.lines([self.SIGNATURE, *verdicts], result), [])
+
+    def test_not_verified(self):
+        self.assertEqual(self.lines([self.SIGNATURE], 'not-verified'), [])
+
+    def test_manifests_of_another_boot_block(self):
+        """The parser verifies those of the last one alone. If it has none at all, it has missed them"""
+        others = [v._replace(place=v.place + 0x4000) for v in (self.SIGNATURE, *self.IBB)]
+        self.assertEqual(self.lines([self.SIGNATURE, *self.IBB, *others]), [])
+        ours = verifycheck.best(others)
+        self.assertEqual(len(verifycheck.boot_guard_differences(ours, [])), 2)
+        signatures = {k: v for k, v in ours.items() if k[0] in verifycheck.SIGNATURES}
+        self.assertEqual(len(verifycheck.differences(signatures, {})), 1)
+
+    def test_key_of_the_policy(self):
+        """The parser has no record of it, only a message when it is wrong"""
+        key = Verdict('boot-policy-key', True, 0x3010, ())
+        verdicts = [self.SIGNATURE, *self.IBB]
+        self.assertEqual(self.lines([*verdicts, key]), [])
+        self.assertEqual(len(self.lines([*verdicts, key._replace(is_right=False)])), 1)
+
+
 class Differences(unittest.TestCase):
     def lines(self, verdicts, result='valid'):
         return verifycheck.differences(verifycheck.best(verdicts), recorded(result)[0])

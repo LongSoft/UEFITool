@@ -13,6 +13,7 @@ import uuid
 sys.dont_write_bytecode = True
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', 'scripts'))
 import bootcode  # noqa: E402
+import manifests  # noqa: E402
 import verifier  # noqa: E402
 from verifier import Verdict  # noqa: E402
 
@@ -424,6 +425,127 @@ class LenovoDigest(Program):
         for digest, rest in ((b'\xff' * 32, b''), (b'\1' * 31, b''), (b'\1' * 32, b'\1')):
             image = volumes_and(self.file(self.NAMES[0], digest, rest))
             self.assertEqual(self.verdicts(image), [])
+
+
+@unittest.skipUnless(manifests.has_openssl(), 'openssl is not in the PATH')
+class BootGuard(Program):
+    """Images with a FIT, a key manifest and a boot policy, signed with keys that openssl makes for each run"""
+    FIT, KEY_MANIFEST, POLICY = 0x4000, 0x5000, 0x6000
+    SEGMENTS = ((0, 0x1000, 0), (0x2000, 0x800, 0), (0x3000, 0x100, 1))
+    OLD = {'scheme': manifests.RSASSA, 'algorithm': manifests.SHA256}
+
+    @classmethod
+    def setUpClass(cls):
+        super().setUpClass()
+        cls.keys = {name: manifests.TestKey(cls.dir, name, bits, exponent) for name, bits, exponent in
+                    (('small', 2048, 65537), ('large', 3072, 65537), ('old', 2048, 17), ('other', 2048, 65537))}
+
+    def key_manifest(self, key='small', policy_key='small'):
+        return manifests.key_manifest(0x10, self.keys[key], self.keys[policy_key], **self.OLD)
+
+    def policy(self, image, segments=SEGMENTS):
+        return manifests.boot_policy(0x10, image, segments, address(0), self.keys['small'], **self.OLD)
+
+    def fit(self, *entries, count=None):
+        return manifests.fit([(kind, address(offset)) for kind, offset in entries], count)
+
+    def image(self, make_manifest, make_policy, fit=None):
+        """The manifests over the bytes of an image in which their places are still empty"""
+        image = volumes_and(b'')
+        image = with_bytes(image, self.POLICY, make_policy(image))
+        image = with_bytes(image, self.KEY_MANIFEST, make_manifest())
+        image = with_bytes(image, self.FIT, fit or self.fit((0xB, self.KEY_MANIFEST), (0xC, self.POLICY)))
+        return with_bytes(image, SIZE - 0x40, struct.pack('<I', address(self.FIT)))
+
+    def version_1(self, **options):
+        return self.image(lambda: self.key_manifest(**options), self.policy)
+
+    def version_2(self, scheme=manifests.RSAPSS):
+        key = self.keys['large']
+        return self.image(lambda: manifests.key_manifest(0x21, key, key, scheme),
+                          lambda image: manifests.boot_policy(0x23, image, self.SEGMENTS, address(0), key, scheme))
+
+    def words(self, image):
+        return [(v.mechanism, v.is_right) for v in self.verdicts(image)]
+
+    def assert_wrong(self, image, *wrong):
+        self.assertEqual(sorted({m for m, is_right in self.words(image) if not is_right}), sorted(wrong))
+
+    def test_version_1(self):
+        found = self.verdicts(self.version_1())
+        ranges = ((0, 0x1000), (0x2000, 0x800))
+        self.assertEqual([(v.mechanism, v.is_right, v.ranges) for v in found if 'signature' not in v.mechanism],
+                         [('boot-policy-key', True, ()), ('boot-guard-ibb', True, ranges)])
+        signed = {v.mechanism: (v.is_right, v.place, v.ranges) for v in found if 'signature' in v.mechanism}
+        for mechanism, start, size in (('key-manifest-signature', self.KEY_MANIFEST, 16 + 32),
+                                       ('boot-policy-signature', self.POLICY, 16 + 133 + 3 * 12)):
+            self.assertEqual(signed[mechanism], (True, start + size, ((start, size),)))
+
+    def test_version_2(self):
+        for scheme in (0x14, 0x16):
+            with self.subTest(scheme=scheme):
+                self.assertEqual(sorted(self.words(self.version_2(scheme))),
+                                 [('boot-guard-ibb', True)] * 3 + [('boot-policy-key', True),
+                                  ('boot-policy-signature', True), ('key-manifest-signature', True)])
+
+    def test_changed_bytes(self):
+        for image in (self.version_1(), self.version_2()):
+            self.assert_wrong(changed(image, 0x2400), 'boot-guard-ibb')
+            self.assert_wrong(changed(image, 0x3080))  # In a segment with other flags
+            self.assert_wrong(changed(image, self.KEY_MANIFEST + 9), 'key-manifest-signature')
+            self.assert_wrong(changed(image, self.POLICY + 14), 'boot-policy-signature')
+
+    def test_changed_signatures(self):
+        """A bit in the modulus of the policy's key also makes the hash of that key wrong"""
+        image = self.version_1()
+        modulus = self.KEY_MANIFEST + 48 + 10
+        for offset in (modulus + 3, modulus + 256 + 7, modulus + 256 + 7 + 255):
+            self.assert_wrong(changed(image, offset), 'key-manifest-signature')
+        place = image.index(self.keys['small'].modulus, self.POLICY)
+        self.assert_wrong(changed(image, place + 100), 'boot-policy-key', 'boot-policy-signature')
+
+    def test_key_of_another_policy(self):
+        self.assert_wrong(self.version_1(policy_key='other'), 'boot-policy-key')
+
+    def test_exponent_17(self):
+        """Older modules use it whatever the key states"""
+        self.assert_wrong(self.version_1(key='old'))
+        self.assertEqual(len(self.words(self.version_1(key='old'))), 4)
+
+    def test_several_manifests(self):
+        """They count if all have the same bytes, and once. A place with something else in it has other bytes"""
+        entries = (0xB, self.KEY_MANIFEST), (0xB, 0x7000), (0xC, self.POLICY)
+        image = with_bytes(self.version_1(), self.FIT, self.fit(*entries))
+        same = with_bytes(image, 0x7000, self.key_manifest())
+        self.assertEqual(len(self.words(same)), 4)
+        self.assert_wrong(same)
+        other = with_bytes(image, 0x7000, self.key_manifest(policy_key='other'))
+        self.assertEqual(sorted(self.words(other)), [('boot-guard-ibb', True), ('boot-policy-signature', True)])
+        for order in (entries, (entries[1], entries[0], entries[2])):
+            blank = with_bytes(with_bytes(image, 0x7000, b'\xff' * 0x400), self.FIT, self.fit(*order))
+            self.assertEqual(sorted(self.words(blank)), sorted(self.words(other)))
+
+    def test_damaged_manifests(self):
+        """The program comes to its end, with its checks for memory errors, and says nothing of what isn't there"""
+        segments = (0, 0x1000, 0), (0xF000, 0x2000, 0)
+        outside = self.image(self.key_manifest, lambda image: self.policy(image, segments))
+        self.assertNotIn('boot-guard-ibb', [m for m, _ in self.words(outside)])
+        many = with_bytes(self.version_1(), self.version_1().index(b'__IBBS__') + 132, b'\xff')
+        self.verdicts(many)
+        image = self.version_2()
+        for offset in (0, 1, 0x7fff, 0xffff):
+            self.verdicts(with_bytes(image, self.KEY_MANIFEST + 12, struct.pack('<H', offset)))
+            self.verdicts(with_bytes(image, self.POLICY + 12, struct.pack('<H', offset)))
+        entries = (0xB, self.KEY_MANIFEST), (0xC, self.POLICY)
+        self.verdicts(with_bytes(image, self.FIT, self.fit(*entries, count=0xffffff)))
+        for pointer in (0, address(SIZE - 8), 0xFFFFFFFF):
+            self.assertEqual(self.verdicts(with_bytes(image, SIZE - 0x40, struct.pack('<I', pointer))), [])
+        for size in range(0, 0x700, 37):  # Manifests that end with the image
+            for place, kind in ((self.KEY_MANIFEST, 0xB), (self.POLICY, 0xC)):
+                part = image[place:place + size]
+                start = SIZE - 0x40 - len(part)
+                cut = with_bytes(with_bytes(image, start, part), self.FIT, self.fit((kind, start)))
+                self.verdicts(cut)
 
 
 class Driver(unittest.TestCase):

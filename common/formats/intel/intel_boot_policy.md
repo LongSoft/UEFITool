@@ -70,7 +70,8 @@ The platform configuration data has parts in it, each with `INTEL_BOOT_POLICY_PC
 ### The IBB
 
 - **Hashes:** version 1 has one, of SHA-256. Version 2 has one for each algorithm, and all of them cover the same
-  segments.
+  segments. Some images have old hashes of other algorithms beside a right one of SHA-256. The parser calls the IBB
+  invalid if one hash is wrong, as it isn't known which one the ACM takes.
 - **Segments:** all segments with the flags 0 are hashed together, in the order of the list.
 - **Several IBBs:** a policy of version 2 can have more than one IBB element, each with its number, its segments and its
   hashes.

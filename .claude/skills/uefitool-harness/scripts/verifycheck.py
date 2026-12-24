@@ -13,7 +13,10 @@ import hashread
 import snapread
 import verifier
 
-MECHANISMS = ('ami-v2', 'ami-v3', 'dell-volume-hash', 'insyde', 'phoenix', 'lenovo-obb-digest')
+SIGNATURES = ('key-manifest-signature', 'boot-policy-signature')
+MECHANISMS = ('ami-v2', 'ami-v3', 'dell-volume-hash', 'insyde', 'phoenix', 'lenovo-obb-digest', *SIGNATURES)
+IBB, POLICY_KEY = 'boot-guard-ibb', 'boot-policy-key'  # These two have no records with their place
+SIGNED = re.compile(r'^signature-block group=(\d+) range=([0-9A-F]+)h\+')
 TOP_FILE = uuid.UUID('1BA0062E-C779-4582-8566-336AE8F78F09').bytes_le
 FILE_HEADER_SIZE, FILE_SIZE = 24, 20  # The size has 3 bytes
 SECONDS = 300
@@ -56,6 +59,8 @@ def recorded(items, mechanisms):
             if item['base'] is not None and not item['compressed']:
                 place = item['base'] + int(m.group(2), 16)
             places.setdefault(m.group(1), []).append(place)
+        for m in filter(None, map(SIGNED.match, item['records'])):
+            places.setdefault(m.group(1), []).append(None if item['compressed'] else int(m.group(2), 16))
     found = {}
     for group, (mechanism, result, ranges) in groups.items():
         own = places.get(group)
@@ -97,6 +102,8 @@ def differences(ours, parsers):
     """A line for each hash that the two see in another way. Ranges only count for right ones: a wrong hash can
     be read in several ways"""
     lines = []
+    # The parser verifies only the manifests of the last boot block, and an image can have a backup of it
+    has_signatures = {mechanism for mechanism, _ in parsers if mechanism in SIGNATURES}
     for mechanism, place in sorted(set(ours) | set(parsers)):
         verdicts = ours.get((mechanism, place), [None])
         mine = verdicts[-1]
@@ -105,7 +112,7 @@ def differences(ours, parsers):
         is_same_place = not is_valid or sorted(ranges) in [sorted(v.ranges) for v in verdicts if v]
         if mine is None and result != 'not-verified':
             text = 'not found'
-        elif mine is None or mine.is_right is None:
+        elif mine is None or mine.is_right is None or (result is None and mechanism in has_signatures):
             continue
         elif not mine.is_right and (not mine.ranges or result == 'not-verified'):
             continue
@@ -116,6 +123,40 @@ def differences(ours, parsers):
         other = 'has no record of it' if result is None else 'says %s over %s' % (result, text_of(ranges))
         lines.append('%s at %Xh: %s, but the parser %s' % (mechanism, place, text, other))
     return lines
+
+
+def boot_guard_differences(ours, items):
+    """A line for each boot policy whose IBB the two see in another way, and for each wrong hash of its key. The
+    program has a verdict for each algorithm. The parser records one for all of them, which is right if none is
+    wrong, and nothing for the policy in a backup of the boot block"""
+    lines, has_records = [], False
+    left = {place: found for (mechanism, place), found in ours.items() if mechanism == IBB}
+    for item in items:
+        groups = {}
+        for m in filter(None, map(hashread.INTEGRITY.match, item['records'])):
+            if m.group(1) == IBB and m.group(2) != 'not-verified' and m.group(4):
+                _, ranges = groups.setdefault(m.group(3), (m.group(2) == 'valid', []))
+                ranges.append((int(m.group(4), 16), int(m.group(5), 16)))
+        if item['base'] is None or item['compressed'] or not groups:
+            continue
+        has_records = True
+        theirs = {(is_valid, tuple(sorted(ranges))) for is_valid, ranges in groups.values()}
+        inside = [p for p in left if item['base'] <= p < item['base'] + snapread.size(item)]
+        by_ranges = collections.defaultdict(list)
+        for place in inside:
+            options = [(v.is_right, tuple(sorted(v.ranges))) for v in left.pop(place)]
+            is_right, ranges = next((o for o in options if o in theirs), options[-1])
+            by_ranges[ranges].append(is_right)
+        mine = {(all(results), ranges) for ranges, results in by_ranges.items()}
+        if mine != theirs:
+            texts = (' and '.join('%s over %s' % (WORDS[r], text_of(ranges)) for r, ranges in sorted(found))
+                     or 'nothing' for found in (mine, theirs))
+            lines.append('%s of the policy at %Xh: %s, but the parser says %s' % (IBB, item['base'], *texts))
+    if not has_records:
+        lines += ['%s at %Xh: %s, but the parser has no record of it' % (IBB, place, WORDS[found[-1].is_right])
+                  for place, found in sorted(left.items())]
+    return lines + ['%s at %Xh: wrong' % key for key, found in ours.items()
+                    if key[0] == POLICY_KEY and not found[-1].is_right]
 
 
 def implied_tops(found, parsers):
@@ -167,7 +208,8 @@ def check(job):
         return Result(name, [], counts)
     for mechanism, count in packed.items():
         counts[mechanism, 'packed'] += count
-    return Result(name, differences(ours, parsers), counts)
+    compared = {key: verdicts for key, verdicts in ours.items() if key[0] in MECHANISMS}
+    return Result(name, differences(compared, parsers) + boot_guard_differences(ours, items), counts)
 
 
 def check_images(jobs, processes):

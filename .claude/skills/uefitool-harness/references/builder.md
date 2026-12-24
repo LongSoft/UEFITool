@@ -265,11 +265,19 @@ has:
 | `ami-v2`, `ami-v3`, `insyde` | address |
 | `phoenix` | offset from the start of the flash, or from the first volume without a flash map |
 | `dell-volume-hash`, `lenovo-obb-digest` | whole volumes |
+| `key-manifest-signature`, `boot-policy-signature` | the manifests that the FIT leads to, up to the signature |
+| `boot-guard-ibb` | the addresses in the boot policy, those with the flags 0 together |
+| `boot-policy-key` | the modulus of the policy's key; the parser has no record of it |
 
 `harness.py verify-check` compares it with the records in the baselines, over every image in a few minutes. A hash
 of a vendor that comes out right proves that we know what it covers. The program doesn't unpack anything, so it
 counts what lies in packed data and doesn't compare it. It tries every offset of an image that can be at 4 GB, and
 a hash is right if it is for one of them. When the image holds the same bytes twice, either place is right.
+
+The parser verifies the manifests of the last boot block only, so those of a backup have no records, and it records
+one hash for each part of the initial boot block, though a policy can have one for each algorithm. The comparison
+allows for both. `manifests.py` makes manifests and a FIT for the tests, signed with keys that `openssl` makes for
+each run. No key belongs into the repository.
 
 A new format gets its tests in `test_verifier.py` first, then the code in C, then its name in `MECHANISMS` of
 `verifycheck.py`. Read numbers byte by byte, and check each place with `is_inside` or `range_at` before you read
