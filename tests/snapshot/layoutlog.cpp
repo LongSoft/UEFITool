@@ -20,6 +20,7 @@
 #include <vector>
 
 #include "../../common/buildoutcome.h"
+#include "../../common/buildreport.h"
 #include "../../common/bytereader.h"
 #include "../../common/formats/intel/intel_microcode.h"
 #include "../../common/formats/phoenix/phoenix_volume.h"
@@ -273,6 +274,9 @@ static void dumpStep(std::ostream & out, const ParsedImage & image, const ParseO
         << counts[BuildResults::NotLinked]
         << " grown="
         << counts[BuildResults::Grown]
+        << '\n'
+        << "image "
+        << sha256Text(built)
         << '\n';
     if (built.size() != image.bytes.size())
         out << "problem size " << hex((UINT64)built.size()) << ", was " << hex((UINT64)image.bytes.size()) << '\n';

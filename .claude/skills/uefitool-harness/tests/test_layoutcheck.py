@@ -23,6 +23,11 @@ class LayoutCheck(unittest.TestCase):
     def test_a_build_without_problems_is_fine(self):
         self.check([], 'grow by 1000h [0.1.2] section in the image', BUILT)
 
+    def test_the_hash_of_the_built_image_is_no_finding(self):
+        self.check([], 'grow by 1h [0.1.2] file in the image', BUILT, 'image ' + '0f' * 32)
+        for line in ('image ' + '0f' * 31, 'image'):
+            self.check([line], 'grow by 1h [0.1.2] file in the image', BUILT, line)
+
     def test_a_problem_is_always_a_finding(self):
         problem = 'problem [0.1.3] now [0.1.3] has another body, at 1000h'
         self.check([problem], 'remove [0.1.2] file in packed data', BUILT, problem)

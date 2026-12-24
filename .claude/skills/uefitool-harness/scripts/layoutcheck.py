@@ -18,6 +18,7 @@ STEP = re.compile(r'^# (grow by [0-9A-F]+h|shrink|remove|double) \[([0-9.]+)\] '
 ERROR = re.compile(r'^error (\d+) missing ([0-9A-F]+)h$')
 MESSAGE = re.compile(r'^message \[([0-9.]+|-)\] (warning|error) (.*)$')
 BUILT = re.compile(r'^built moved=\d+ linked=\d+ notLinked=(\d+) grown=\d+$')
+IMAGE = re.compile(r'^image [0-9a-f]{64}$')  # The SHA-256 of what was built, to compare two builders
 COPY = re.compile(r'^copy \[([0-9.]+)\]$')  # Where the copy of a doubled item is
 HASH_RISKS = {'broken-hash', 'unverified-hash'}
 EFFECT_RISKS = HASH_RISKS | {'recovery', 'moved-target', 'wrong-checksum'}
@@ -174,7 +175,8 @@ def unexplained_in(lines, damaged):
     copy = copies[0] if copies else None
     for line in rest:
         message = MESSAGE.match(line)
-        if COPY.match(line) or EFFECTS.match(line) or line.startswith(('note [', 'outcome ')):
+        known = IMAGE.match(line) or COPY.match(line) or EFFECTS.match(line)
+        if known or line.startswith(('note [', 'outcome ')):
             continue
         if not message or not is_expected(step, message.group(1), message.group(3), copy, damaged):
             found.append(line)
