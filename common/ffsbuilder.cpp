@@ -465,9 +465,9 @@ bool FfsBuilder::prepareStep(const UINT8 step, const UModelIndex & volume, UStri
 namespace StepEnds {
 enum : UINT8 {
     Fits = 0,
-    OtherVolume = 1, // The volume has room now, and the one around it lacks some
+    OtherVolume = 1, // The volume has room now, and one that is built later lacks some
     LacksRoom = 2,
-    Fails = 3 // For another reason
+    Fails = 3 // For another reason, or in a volume that had room before
 };
 }
 
@@ -478,6 +478,23 @@ void FfsBuilder::addStep(RoomSearch & search, const UString & name, const UStrin
     entry.result = BuildResults::Tried;
     entry.text = name + UString(": ") + text;
     search.steps.push_back(entry);
+}
+
+// Whether an item is built after another one: when it is around it, or behind it
+static bool isBuiltAfter(const TreeModel* model, const UModelIndex & index, const UModelIndex & other)
+{
+    std::vector<int> rows;
+    for (UModelIndex item = index; item.isValid(); item = model->parent(item))
+        rows.insert(rows.begin(), item.row());
+    std::vector<int> otherRows;
+    for (UModelIndex item = other; item.isValid(); item = model->parent(item))
+        otherRows.insert(otherRows.begin(), item.row());
+    size_t level = 0;
+    while (level < rows.size() && level < otherRows.size() && rows[level] == otherRows[level])
+        level++;
+    if (level < rows.size() && level < otherRows.size())
+        return rows[level] > otherRows[level];
+    return rows.size() < otherRows.size();
 }
 
 // Builds once more for the volume that lacks room, and says what that gained
@@ -494,9 +511,16 @@ UINT8 FfsBuilder::buildStep(RoomSearch & search, const UString & name, UByteArra
         addStep(search, name, UString("fails for another reason than room"));
         return StepEnds::Fails;
     }
-    const bool isOtherVolume = failure.index != search.best.failure.index;
-    if (isOtherVolume)
+    const UModelIndex & lacking = search.best.failure.index;
+    const bool isOtherVolume = failure.index != lacking;
+    if (isOtherVolume && !isBuiltAfter(model, failure.index, lacking)) {
+        addStep(search, name, usprintf("a volume that had room lacks %Xh bytes", failure.missing));
+        return StepEnds::Fails;
+    }
+    if (isOtherVolume && isInBuild(failure.index, lacking))
         addStep(search, name, usprintf("fits here, but the volume around it lacks %Xh bytes", failure.missing));
+    else if (isOtherVolume)
+        addStep(search, name, usprintf("fits here, but another volume lacks %Xh bytes", failure.missing));
     else
         addStep(search, name, usprintf("lacks %Xh bytes, %Xh before", failure.missing, missing));
     if (isOtherVolume || failure.missing < missing) {
@@ -556,7 +580,8 @@ UINT32 FfsBuilder::packOnceAround(const UModelIndex & volume, const UModelIndex 
 }
 
 // Tries the orders for one volume, up to the first that fits. The one that lacks the fewest bytes is packed with
-// all settings if they can make up for that, and kept if it lacks fewer than the old one
+// all settings if they can make up for that, and kept if it lacks fewer than the one the volume had. That can be
+// another one already, when a volume around it lacks room now
 UINT8 FfsBuilder::reorderVolume(RoomSearch & search, const UModelIndex & volume, UByteArray & image)
 {
     static const char* const names[] = { "", "by likeness", "by size", "by type and size" };
@@ -564,7 +589,8 @@ UINT8 FfsBuilder::reorderVolume(RoomSearch & search, const UModelIndex & volume,
     const UINT32 oldMissing = search.best.failure.missing;
     const UINT32 mostGain = packOnceAround(volume, search.best.failure.index);
     UINT32 fewest = UINT32_MAX;
-    NewOrder best = { volume, FileOrders::Old };
+    const NewOrder before = { volume, orderOf(volume) };
+    NewOrder best = before;
     for (UINT8 order = FileOrders::ByLikeness; order <= FileOrders::ByTypeAndSize; order++) {
         const NewOrder tried = { volume, order };
         newOrders[item] = tried;
@@ -588,6 +614,8 @@ UINT8 FfsBuilder::reorderVolume(RoomSearch & search, const UModelIndex & volume,
     }
     if (search.best.failure.missing >= oldMissing) {
         newOrders.erase(item);
+        if (before.order != FileOrders::Old)
+            newOrders[item] = before;
         singlePackings.clear();
     }
     return StepEnds::LacksRoom;

@@ -355,6 +355,22 @@ TEST_CASE("The refusal says how many bytes are lacking on the side of a staying 
     CHECK(smaller.result.error == ReplaceErrors::None);
 }
 
+TEST_CASE("The log tells a volume next to the one that has room now from one around it")
+{
+    const std::string b = fileWith('B', 0x20);
+    const std::string d = fileWith('D', 0x20);
+    const Parsed before(ffsVolume({ fileWith('A', 0x100), fileWith('W', 0x100), b }, 0x1000)
+                        + ffsVolume({ fileWith('C', 0x100), fileWith('X', 0x100), d }, 0x1000));
+    const ItemChanges changes =
+        keeping(keeping(together(larger(before, 'A', 0x11C), larger(before, 'C', 0x140)), before.file('W')),
+                before.file('X'));
+    const StepResult built = builtUpTo(before, changes, RoomSteps::Passing);
+    CAPTURE(built.steps);
+    REQUIRE(built.result.error == ReplaceErrors::None);
+    CHECK(built.steps.find("fits here, but another volume lacks ") != std::string::npos);
+    CHECK(built.steps.find("around it") == std::string::npos);
+}
+
 TEST_CASE("A new file with the GUID of an old one can go into a volume whose files pass one that stays")
 {
     // Without free space it goes where the largest pad file is, so in front of the old one
@@ -706,6 +722,29 @@ TEST_CASE("A volume that gains nothing from another order keeps its own when the
     CHECK(orderAround(after, 'A') == "ACBDN.");
     CHECK(orderAround(after, 'I') == "IJKLM.");
     CHECK(linesOf(built, BuildResults::Reordered).size() == 1);
+}
+
+TEST_CASE("An order that a volume needs is kept when the one around it lacks room too")
+{
+    const std::string wall = typedFile('K', DRIVER, 0x20);
+    const std::string first = packedVolume('P', pairedDrivers());
+    const std::string second = packedVolume('Q', otherPairedDrivers(), 0x6000);
+    const size_t used = ffsVolume({ first, padFile(0x200), wall, second }).size();
+    const std::string middle =
+        packedVolume('M', { first, padFile(0x200), wall, second }, (used + 0x2000) & ~(size_t)0xFFF);
+    const Parsed before(volumeAround(middle, 0x1800));
+    const ItemChanges changes =
+        keeping(together(intoVolumeOf(before, 'A', newDriver('N')),
+                         intoVolumeOf(before, 'E', noisyDriver('O', noiseOf(0x3400, 'O')))),
+                before.file('K'));
+    const StepResult built = builtUpTo(before, changes, RoomSteps::Order);
+    CAPTURE(built.steps);
+    REQUIRE(built.result.error == ReplaceErrors::None);
+    const Parsed after(built.image);
+    CHECK(orderAround(after, 'A') == "ACBDN.");
+    CHECK(orderAround(after, 'E') == "EGFHO.");
+    CHECK(built.steps.find("fits here, but the volume around it lacks ") != std::string::npos);
+    CHECK(judgeBuild(before.image(), after.image(), changes, built.log).canBeSaved());
 }
 
 TEST_CASE("Files of one volume can pass one that stays, and its drivers get another order as well")
