@@ -175,8 +175,12 @@ def landing_steps(harness, base, ref, expect=(), again=False):
     reading = [step('format', '--check', '--base', base), step('lint', '--no-shape', '--base', base),
                step('audit'), step('selftest'), step('build', '--only', LANDING_BUILDS),
                step('unit', '--only', 'wasm')]
-    # The comparison in UEFIFind's mode stops most landings, so it comes early
-    outputs = [step('cli')]
+    # The builder and the window on the small sets, which takes minutes. The comparison in UEFIFind's mode stops
+    # most landings, so it comes before the whole check
+    small = ['--sets', 'crafted,fuzzregress', '--as-built']
+    outputs = [step('cli'), step('rebuild-check', *small), step('replace-check', *small),
+               step('layout-check', '--steps', '24', *small), step('tasks-check', *small),
+               step('gui-check', '--as-built')]
     if ref:
         rules = [arg for rule in expect for arg in ('--expect', rule)]
         outputs.append(step('compare', ref, '--as-built', '--modes', 'find', *rules, *repeat))

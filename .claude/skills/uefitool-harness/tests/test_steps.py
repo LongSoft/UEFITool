@@ -240,8 +240,9 @@ class Land(Repository):
     def test_all_steps_run_and_the_sources_are_free_after_the_builds(self):
         self.land()
         self.assertIn('READY TO LAND', self.out)
-        self.assertEqual(self.calls, ['format', 'lint', 'audit', 'selftest', 'build', 'unit', 'cli', 'compare',
-                                      'check', 'ctest', 'ctest'])
+        self.assertEqual(self.calls, ['format', 'lint', 'audit', 'selftest', 'build', 'unit', 'cli',
+                                      'rebuild-check', 'replace-check', 'layout-check', 'tasks-check', 'gui-check',
+                                      'compare', 'check', 'ctest', 'ctest'])
         self.assertLess(self.out.index('unit --only wasm'), self.out.index('BUILDS DONE'))
 
     def test_the_build_with_the_classes_of_a_big_endian_host_is_built_and_its_suites_run_in_full(self):
@@ -251,6 +252,16 @@ class Land(Repository):
         full = next(n for n in names if n.startswith('ctest ') and '--full' in n)
         self.assertIn('lebytes', full.split()[-1].split(','))
         self.assertIn('lebytes', steps.TEST_BUILDS.split(','))
+
+    def test_the_builder_and_the_window_are_checked_with_what_was_built(self):
+        _, outputs, _ = steps.landing_steps('harness.py', 'main', None)
+        names = [name for name, _ in outputs]
+        for command in ('rebuild-check', 'replace-check', 'layout-check --steps 24', 'tasks-check'):
+            name = next(n for n in names if n.startswith(command + ' '))
+            self.assertIn('--sets crafted,fuzzregress', name)
+            self.assertIn('--as-built', name)
+        self.assertIn('gui-check --as-built', names)
+        self.assertIn('root', steps.LANDING_BUILDS.split(','))
 
     def test_rules_go_to_the_comparison_in_find_mode(self):
         _, images, _ = steps.landing_steps('harness.py', 'main', 'main', ['a b=>c'])
