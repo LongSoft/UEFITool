@@ -365,6 +365,27 @@ TEST_CASE("A new file with the GUID of an old one can go into a volume whose fil
     }
 }
 
+TEST_CASE("Data behind the free space can be replaced in a volume whose files pass one that stays")
+{
+    std::string image = ffsVolume({ fileWith('A', 0x100), fileWith('W', 0x100) }, 0x1000);
+    const std::string data(0x40, 'T');
+    image.replace(image.size() - data.size(), data.size(), data);
+    const Parsed before(image);
+    const UModelIndex volume = before.model.parent(before.file('A'));
+    const UModelIndex tail = before.model.index(before.model.rowCount(volume) - 1, 0, volume);
+    REQUIRE(before.model.type(tail) == Types::Padding);
+    const std::string other(before.model.fullSize(tail), 'U');
+    const ItemChanges changes =
+        keeping(together(larger(before, 'A', 0x200), replacing(tail, other, false)), before.file('W'));
+    const StepResult built = builtUpTo(before, changes, RoomSteps::Passing);
+    REQUIRE(built.result.error == ReplaceErrors::None);
+    REQUIRE(linesOf(built, BuildResults::Passed).size() == 1);
+    const Parsed after(built.image);
+    const BuildOutcome outcome = judgeBuild(before.image(), after.image(), changes, built.log);
+    for (size_t i = 0; i < outcome.refusals.size(); i++)
+        CHECK(outcome.refusals[i].kind != RefusalKinds::OtherTree);
+}
+
 TEST_CASE("Nothing passes the end of the files")
 {
     const std::string data = "TAILDATA";

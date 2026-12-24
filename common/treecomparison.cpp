@@ -954,6 +954,7 @@ void TreeComparison::compareChildren(const UModelIndex & oldParent, const UModel
     }
     else {
         addInsertions(oldParent, InsertPlaces::Into, expected);
+        takeLoose(oldParent, newParent, expected, found);
         const std::vector<size_t> places = followOrder(expected, found);
         if (!hasAllowedOrder(expected, found, places, order->second))
             addDifference(oldParent, newParent, UString("has its files in an order that nothing explains"));
