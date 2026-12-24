@@ -48,6 +48,10 @@ GUID_SIZE, FILE_TYPE = 16, 18  # In the header of a file
 STARTED_TYPES = {3, 4, 5, 6, 7, 8, 0xA, 0xB, 0xC, 0xD, 0xE, 0xF}
 # The files that list what is started first, wherever it is
 APRIORI = [boottest.DXE_APRIORI, uuid.UUID('1b45cc0a-156a-428a-af62-49864da0e6e6').bytes_le]
+# The header of a compressed BIOS binary, and where it states the size of the Zlib stream behind it
+BINARY_HEADER, BINARY_STREAM_SIZE = 0x100, 0x14
+BIOS_DIRECTORIES = b'$BHD', b'$BL2'  # What their tables begin with
+MIN_MODULE, MODULE_CHANGE = 0x400, 0x100
 DESCRIPTOR_STRAP = 0x104  # A byte of the flash descriptor without a meaning for the parser
 # On so many images each task works at least once, unless the builder refuses it for no good reason
 ENOUGH_RUNS = 30
@@ -442,21 +446,88 @@ def patch_task(tree, seed):
     return Task(line, {}, task.wrong)
 
 
+def data_of_binary(image, base):
+    """The data of the compressed BIOS binary at a place, read from the bytes of the image. None if the stream
+    hasn't the size that its header states"""
+    size = struct.unpack_from('<I', image, base + BINARY_STREAM_SIZE)[0]
+    unpacker = zlib.decompressobj()
+    try:
+        data = unpacker.decompress(image[base + BINARY_HEADER:base + BINARY_HEADER + size])
+    except zlib.error:
+        return None
+    return data if unpacker.eof and not unpacker.unused_data else None
+
+
+def modules_in_binaries(tree):
+    """[(section, the compressed BIOS binary it is in)] with executables, and raw data without items in it"""
+    by_path = {i['path']: i for i in tree.items}
+    binaries = [i for i in tree.items if i['type'] == 'PSP file' and i['uncompressed'] is not None
+                and i['base'] is not None]
+    parents = {i['path'].rpartition('.')[0] for i in tree.items}
+    return [(i, binary) for binary in binaries for i in tree.items if i['path'].startswith(binary['path'] + '.')
+            and i['type'] == 'Section' and i['subtype'] in SUBTYPES.values() and i['path'] not in parents
+            and i['body'] >= MIN_MODULE and guid_of(parent_file(by_path, i))]
+
+
+def amd_binary_task(tree, seed):
+    """A module in the BIOS that AMD's PSP unpacks, with noise in its middle. In every second image that is half of
+    the largest one, which mostly makes the stream longer, as a small change doesn't"""
+    found = modules_in_binaries(tree)
+    if not found:
+        return None
+    (section, binary), count = chosen(found, seed // 2), MODULE_CHANGE
+    if seed % 2:
+        section, binary = max(found, key=lambda pair: pair[0]['body'])
+        count = section['body'] // 2
+    old = tree.body(section)
+    start = (len(old) - count) // 2
+    new = old[:start] + hashlib.shake_128(b'%d' % seed).digest(count) + old[start + count:]
+    section_type = next(number for number, name in SUBTYPES.items() if name == section['subtype'])
+    task = replaced_section(tree, section, section_type, new)
+    size = len(data_of_binary(tree.image, binary['base']) or b'')
+
+    def wrong(result):
+        data = data_of_binary(result.image, binary['base'])
+        if data is None:
+            return ["the stream of the binary hasn't the size that its header states"]
+        out = task.wrong(result)
+        if size and len(data) != size:
+            out.append('the data of the binary has another size')
+        if new not in data and not is_packed_in(tree, section, binary):
+            out.append("the binary hasn't the new data")
+        return out
+    return Task(task.line, task.files, wrong)
+
+
+def is_packed_in(tree, item, holder):
+    """Whether something between the two has packed data of its own"""
+    by_path = {i['path']: i for i in tree.items}
+    path = item['path'].rpartition('.')[0]
+    while path != holder['path'] and by_path[path]['uncompressed'] is None:
+        path = path.rpartition('.')[0]
+    return path != holder['path']
+
+
 TASKS = collections.OrderedDict([
     ('microcode', microcode_task), ('driver', driver_task), ('option-rom', option_rom_task),
     ('insert', insert_task), ('remove', remove_task), ('patch', patch_task),
     ('larger-microcode', larger_microcode_task), ('smaller-microcode', smaller_microcode_task),
     ('unsigned-hash', unsigned_hash_task), ('one-copy', one_copy_task), ('table-checksum', table_task),
-    ('foreign-driver', foreign_driver_task)])
+    ('foreign-driver', foreign_driver_task), ('amd-binary', amd_binary_task)])
 
 
 def has_fit(image):
     return fitread.SIGNATURE in image
 
 
+def has_bios_directory(image):
+    return any(cookie in image for cookie in BIOS_DIRECTORIES)
+
+
 # What the bytes of an image have to have for some of the tasks
 NEEDS = {'larger-microcode': has_fit, 'smaller-microcode': has_fit,
-         'unsigned-hash': vendorhashes.right_hashes, 'one-copy': vendorhashes.right_hashes}
+         'unsigned-hash': vendorhashes.right_hashes, 'one-copy': vendorhashes.right_hashes,
+         'amd-binary': has_bios_directory}
 
 
 def is_worth_it(names, image):

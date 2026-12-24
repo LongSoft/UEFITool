@@ -106,8 +106,8 @@ IF(UEFITOOL_TESTS_FUZZ)
   TARGET_LINK_LIBRARIES(uefitool_bruteforce_fuzzer PRIVATE uefitool_common)
   TARGET_LINK_OPTIONS(uefitool_bruteforce_fuzzer PRIVATE -fsanitize=fuzzer)
   # Targets that wrap the input into an image where the NVRAM, ME, FIT or AMD parser finds it, and the targets
-  # of the joiner of split code and of the verifier of PKCS#7 signatures
-  FOREACH(WRAPPED nvram me fit amd splitcode pkcs7)
+  # of the joiner of split code, of the verifier of PKCS#7 signatures and of the packer of tight Deflate codes
+  FOREACH(WRAPPED nvram me fit amd splitcode pkcs7 deflate)
     STRING(TOUPPER ${WRAPPED} WRAPPED_UPPER)
     ADD_EXECUTABLE(uefitool_${WRAPPED}_fuzzer fuzz/wrapped_fuzzer.cpp)
     TARGET_COMPILE_DEFINITIONS(uefitool_${WRAPPED}_fuzzer PRIVATE FUZZ_TARGET_${WRAPPED_UPPER})

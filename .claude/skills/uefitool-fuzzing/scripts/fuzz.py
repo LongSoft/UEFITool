@@ -52,6 +52,8 @@ TARGETS = OrderedDict([
                    ['-max_len=65536', '-timeout=10', '-use_value_profile=1'])),
     ('pkcs7', ('uefitool_pkcs7_fuzzer', os.path.join(F, 'pkcs7'), 'pkcs7.dict',
                ['-max_len=16384', '-timeout=10', '-use_value_profile=1'])),
+    ('deflate', ('uefitool_deflate_fuzzer', os.path.join(F, 'deflate'), 'deflate.dict',
+                 ['-max_len=65537', '-timeout=30'])),
     ('changelist', ('uefitool_changelist_fuzzer', os.path.join(F, 'changelist'), 'changelist.dict',
                     ['-max_len=4096', '-timeout=10'])),
 ])

@@ -7,6 +7,7 @@ import re
 import struct
 import sys
 import unittest
+import zlib
 
 sys.dont_write_bytecode = True
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', 'scripts'))
@@ -346,6 +347,51 @@ class Choices(unittest.TestCase):
             self.assertEqual(wrong, ["doesn't ask about the new start order"] if asks else [])
         self.assertEqual(taskscheck.wrong_question(taskscheck.Task('', {}, None), None, ''), [])
 
+    def binary_tree(self, bodies, stated=0, behind=b''):
+        """An image with a compressed BIOS binary at 100h that has PE32 images with these bodies, and one more in
+        another place. The header can state another size of the stream, which can have bytes behind it"""
+        items, data = [item('0', 'Image/AMD')], {}
+        items.append(item('0.0', 'PSP file/BIOS directory', base=0x100, uncompressed=1))
+        for n, body in enumerate((*bodies, b'x' * 0x800)):
+            path = '0.0.%d' % n if n < len(bodies) else '0.1'
+            items.append(item(path, 'File/PEI module', FIRST))
+            items.append(item(path + '.0', 'Section/PE32 image', body=len(body), header=4))
+            data[path + '.0'] = body
+        stream = zlib.compress(b''.join(bodies)) + behind
+        header = bytearray(0x100)
+        struct.pack_into('<I', header, 0x14, stated or len(stream))
+        tree = Tree(items, data)
+        tree.image = bytes(0x100) + bytes(header) + stream + b'\xff' * 0x100
+        return tree
+
+    def test_a_module_in_a_compressed_bios_binary_gets_other_bytes(self):
+        bodies = [b'a' * 0x1000, b'b' * 0x3000, b'c' * 0x80]
+        tree = self.binary_tree(bodies)
+        for seed, number, changed in ((0, 0, 0x100), (2, 1, 0x100), (1, 1, 0x1800), (3, 1, 0x1800)):
+            task = taskscheck.TASKS['amd-binary'](tree, seed)
+            new, old = task.files['new.bin'], bodies[number]
+            self.assertEqual(task.line, 'replace %s 10 %d/4 body new.bin' % (FIRST, number + 1))
+            start = (len(old) - changed) // 2
+            self.assertEqual((len(new), new[:start], new[start + changed:]),
+                             (len(old), old[:start], old[start + changed:]))
+            # Noise, which makes the stream longer
+            self.assertGreater(len(zlib.compress(new[start:start + changed])), changed)
+            changed_bodies = bodies[:number] + [new] + bodies[number + 1:]
+            self.assertEqual(task.wrong(self.binary_tree(changed_bodies)), [])
+            # A tool that leaves the old bytes
+            self.assertEqual(task.wrong(tree), ["the item isn't the new one", "the binary hasn't the new data"])
+
+    def test_the_stream_of_a_compressed_bios_binary_has_the_size_that_its_header_states(self):
+        bodies = [b'a' * 0x1000]
+        task = taskscheck.TASKS['amd-binary'](self.binary_tree(bodies), 0)
+        new = [task.files['new.bin']]
+        size = len(zlib.compress(new[0]))
+        wrong = ["the stream of the binary hasn't the size that its header states"]
+        for stated, behind in ((size - 1, b''), (size + 1, b''), (size + 1, b'\0')):
+            self.assertEqual(task.wrong(self.binary_tree(new, stated, behind)), wrong)
+        longer = self.binary_tree(new + [b'more'])
+        self.assertEqual(task.wrong(longer), ['the data of the binary has another size'])
+
     def test_an_image_without_such_an_item_has_no_task(self):
         empty = Tree([item('0', 'Volume/FFSv2')])
         self.assertEqual([make(empty, 0) for make in taskscheck.TASKS.values()], [None] * len(taskscheck.TASKS))
@@ -455,6 +501,9 @@ class Runs(unittest.TestCase):
         self.assertTrue(taskscheck.is_worth_it(['unsigned-hash', 'larger-microcode'], hashes))
         self.assertFalse(taskscheck.is_worth_it(['larger-microcode', 'one-copy'], nothing))
         self.assertTrue(taskscheck.is_worth_it(['larger-microcode', 'patch'], nothing))
+        self.assertFalse(taskscheck.is_worth_it(['amd-binary'], nothing))
+        for cookie in (b'$BHD', b'$BL2'):
+            self.assertTrue(taskscheck.is_worth_it(['amd-binary'], b'-' + cookie))
 
     def test_the_summary_counts_tasks_and_names_every_finding(self):
         results = [('a.bin', [('patch', 0, [], []), ('driver', 3, [], ['It lacks * bytes'])]),

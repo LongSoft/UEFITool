@@ -11,8 +11,8 @@ their own watchers and word-split paths.
 
 ## Targets and builds
 
-- **Targets:** `tests/fuzz/`. Every target but `splitcode`, `pkcs7` and `changelist` parses an image and aborts on
-  the first invariant violation.
+- **Targets:** `tests/fuzz/`. Every target but `splitcode`, `pkcs7`, `deflate` and `changelist` parses an image and
+  aborts on the first invariant violation.
   - `treecheck_fuzzer`: whole images, called "image" in fuzz.py. Built with `FUZZ_BRUTE_FORCE` it is the
     `bruteforce` target, which parses them with the brute-force search on.
   - `wrapped_fuzzer.cpp`: puts its input where one parser looks for data (`fuzz_common.h`):
@@ -27,6 +27,10 @@ their own watchers and word-split paths.
     - `pkcs7`: a PKCS#7 signature, verified against the text the unit tests' signatures sign. It goes into an FMP
       capsule only when `UEFITOOL_FUZZ_IMAGE` asks for an image. Seeds: the certificates of signed FMP capsules,
       and the unit tests' signatures, which reach a valid signature.
+    - `deflate`: data for the image builder's tight Deflate packer, up to 64 KB behind a byte that picks the window
+      and the empty blocks. It aborts when zlib unpacks other data or not all of the codes, and when they are
+      longer than stored blocks. It has no image to save, so a finding becomes a unit test of the packer. Seeds:
+      any data that is packed in images, such as drivers.
   - `changelist_fuzzer.cpp`: a list of changes for one small image, which is built with them when every line fits.
     Its input is a text, so a finding becomes a unit test of the list, the resolver or the builder, and never a
     regression image. Seeds: a list for each form of line in `common/changelist.md`.

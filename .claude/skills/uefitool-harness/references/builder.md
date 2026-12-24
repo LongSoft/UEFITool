@@ -11,6 +11,7 @@ refused, asked or noted, the lists of changes), or a check of built images.
 | a size, a checksum or a hash that is calculated | the same | both over every image |
 | where items go, how code is linked, how trees are compared, what is refused or noted | `layout-check --steps 24 --sets crafted,fuzzregress`, `layout-check --every 40` | `layout-check` over every image |
 | the steps that make room for files | the same, and `tasks-check --task foreign-driver --every 50` | the same task with `--every 5`, and `boot-test` |
+| how data is packed, or how a compressed BIOS binary gets another size | the same | `replace-check` over every image, `tasks-check --task amd-binary` and the fuzz target `deflate` |
 | how microcode updates move | the same | `layout-check --steps 0` and `tasks-check --task larger-microcode --task smaller-microcode` over every image |
 | which vendor hashes follow a change | `tasks-check --sets crafted --task unsigned-hash --task one-copy` | the same over every image, and `boot-test` |
 | how the hashes of AMI or Insyde are calculated anew | `vendor-check --every 12` | `vendor-check` |
@@ -148,6 +149,9 @@ of the log begin with `packed`:
 
 - The data of each packed section around the change is compared as the image is: only the byte and the fields over
   it may differ. In the image, the packed bytes may differ too, as the packer is another one than the vendor's.
+- A compressed BIOS binary of AMD's can get another size, which its header states. The sizes of the section and the
+  file around it differ by as many bytes then. One in no file takes bytes of the padding behind it or leaves more
+  there, and the log has a line with their number.
 - Data that gets too long for its place is listed under `packed too large` and left out of the build. That is no
   fault: the command prints how many images have some. Many of them at once mean that a packer got worse.
 - Hashes, fields and recovery paths are compared as above.
@@ -216,6 +220,11 @@ The task `foreign-driver` puts a driver that packs badly into the volume with th
 room for it once their files get another order, so it is the one to run after a change of these steps. It reads the
 files from the bytes: all others have to be there as they were, those with one GUID in their order, and a new start
 order has to be asked about. An image without enough room takes all steps, which can last a minute.
+
+The task `amd-binary` changes a module in a compressed BIOS binary. Small changes make the stream shorter, as our
+packer is better than the vendors', so every second image gets noise in half of its largest module. The task
+unpacks the binary from the bytes of the new image with Python's zlib: the header has to state where the stream
+ends.
 
 After every task `vendorhashes.py` reads the hashes of AMI, Dell, Insyde, Lenovo, Phoenix and the flash descriptor
 from the bytes of both images, without the parser. One that was right has to be right again if it could follow the

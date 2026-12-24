@@ -32,8 +32,10 @@ The engine is in `common/`. It builds with Qt types (`QByteArray`, `QString`) or
 
   A format has item types of its own. A subtype only tells variants apart that the parser decides between.
 - **Compression:** `common/compression/` unpacks and packs EFI 1.1 and Tiano streams, with code of our own.
-  `packing.*` packs data in any format the parser unpacks into the place of an old stream. The libraries in
-  `common/third-party/` are copies: its `README.md` lists their versions and our changes to them.
+  `packing.*` packs data in any format the parser unpacks into the place of an old stream. Where the libraries'
+  packers give too long streams, `tiano_tight.*` and `deflate_tight.*` make shorter ones, with the search in
+  `cheapest_way.*`. The libraries in `common/third-party/` are copies: its `README.md` lists their versions and our
+  changes to them.
 - **Tree:** `treemodel.*` and `treeitem.*`.
   - An item's header, body and tail never change after it is created; there are deliberately no methods to
     update them.
@@ -67,7 +69,9 @@ The engine is in `common/`. It builds with Qt types (`QByteArray`, `QString`) or
   What is allowed, refused or asked is decided in `common/`, for every program alike.
   - It replaces items by others of any size, inserts and removes files and sections, and corrects the fields over
     them. Packed data with a change in it is packed again, and its section gets the size of the new stream; where
-    nothing around it has the room, the build fails and says how many bytes it lacks.
+    nothing around it has the room, the build fails and says how many bytes it lacks. `packedstream.*` tells
+    which items hold packed data. AMD's compressed BIOS binary is one outside of sections, and takes room from the
+    empty padding behind it.
   - `volumelayout.*` and `layout.*` give the files of a volume new places when sizes change, with pad files in
     the room between them. A volume in a file or section grows by whole blocks when it lacks room, but never one
     that ends at 4 GB, as its addresses count from there.
