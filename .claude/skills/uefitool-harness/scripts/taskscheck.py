@@ -12,6 +12,7 @@ import re
 import shutil
 import struct
 import subprocess
+import sys
 import zlib
 from concurrent.futures import ProcessPoolExecutor
 
@@ -482,7 +483,13 @@ def check_image(job):
 def check_images(jobs, workers):
     """What check_image returns for each of these jobs, in their order. In processes, as reading a tree and
     looking for places in it is work of Python itself, which threads do one after the other"""
-    with ProcessPoolExecutor(workers) as pool:
+    try:
+        pool = ProcessPoolExecutor(workers)
+    except OSError as e:  # A sandbox can refuse the semaphores a pool needs
+        sys.stderr.write('running in one process: %s\n' % e)
+        yield from map(check_image, jobs)
+        return
+    with pool:
         yield from pool.map(check_image, jobs)
 
 

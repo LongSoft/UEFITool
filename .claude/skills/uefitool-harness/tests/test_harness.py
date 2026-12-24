@@ -76,6 +76,14 @@ class Configure(unittest.TestCase):
             self.assertIsNone(harness.other_checkout(self.CACHE, tests))
 
 
+class Help(unittest.TestCase):
+    def test_every_command_is_in_the_help(self):
+        commands = [name[4:].replace('_', '-') for name in vars(harness) if name.startswith('cmd_')]
+        self.assertGreater(len(commands), 50)
+        lines = harness.__doc__.splitlines()
+        self.assertEqual([c for c in commands if not any(re.match(r'  %s( |$)' % c, line) for line in lines)], [])
+
+
 class ConsoleTools(unittest.TestCase):
     def test_each_build_system_has_its_own_names(self):
         # Only a file system that takes no notice of cases finds one by the name of the other

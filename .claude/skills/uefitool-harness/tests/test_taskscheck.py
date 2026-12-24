@@ -1,5 +1,7 @@
 """Tests of taskscheck.py. Run: harness.py selftest"""
+import contextlib
 import hashlib
+import io
 import os
 import re
 import struct
@@ -353,6 +355,21 @@ class Hashes(unittest.TestCase):
         wrong = 'the dell hash is wrong now, and nothing asked about it'
         self.check([0x100], [wrong] * 4)
         self.check([0x100], [], 'Question broken-hash: Hashes')
+
+
+class Processes(unittest.TestCase):
+    def test_where_no_process_can_be_started_one_does_it_all(self):
+        # As in the sandbox of an agent, which refuses the semaphores of a pool
+        def refused(workers):
+            raise PermissionError('no semaphores')
+        saved = taskscheck.ProcessPoolExecutor, taskscheck.check_image
+        taskscheck.ProcessPoolExecutor, taskscheck.check_image = refused, lambda job: job * 2
+        try:
+            with contextlib.redirect_stderr(io.StringIO()) as told:
+                self.assertEqual(list(taskscheck.check_images([1, 2], 4)), [2, 4])
+        finally:
+            taskscheck.ProcessPoolExecutor, taskscheck.check_image = saved
+        self.assertIn('no semaphores', told.getvalue())
 
 
 class Runs(unittest.TestCase):

@@ -83,6 +83,11 @@ qmake on PATH, and Homebrew's qt@5. The fuzz build uses CC and CXX, Homebrew's L
   snapshot-at REF|index [NAME...] [--set S] [--filter RX]
                                            build the snapshot tool from a git ref or the staged index in
                                            a scratch build and check it against the qt baselines
+  time-compare [REF] [--filter RX] [--largest N] [--brute-force]
+                                           the images whose time or memory grew the most since REF, or
+                                           without it the slowest ones; on a quiet machine
+  worst-case [REGEX] [--brute-force]       writes the worst cases of make_crafted.py, and times them
+  bf-work [--sets S,S]                     how close each brute-force detector comes to its budget of work
   compare REF [--modes normal,brute,find] [--expect 'REGEX=>REPL']... [--set S] [--filter RX] [--holds RX]
                                            compare what the plain build and the parser at REF print of every
                                            image, for a commit that moves code; find is UEFIFind's mode, which
@@ -99,6 +104,8 @@ qmake on PATH, and Homebrew's qt@5. The fuzz build uses CC and CXX, Homebrew's L
                                            of the config UEFITOOL_PLATFORMS names (references/setup.md)
   mutate  FILE 'OLD=>NEW'... | --faults JSON [--test NAME]...   break new code in one place at a time, in a copy
                                            of the sources; a unit test must notice
+  kinds   WORKDIR                          the lines a change adds and removes, counted by their kind
+  parents WORKDIR [TYPE_REGEX] [--offsets]   the items a change adds, counted by what they lie in
   tree    SNAP [--depth N] [--grep RX]     an image's items (SNAP: a snapshot file or a baseline's image name)
   item-at SNAP OFFSET...                   the items whose bytes hold each image offset (hex), outermost first
                                            (tree, item-at, messages and query read the qt baselines, or
@@ -113,8 +120,12 @@ qmake on PATH, and Homebrew's qt@5. The fuzz build uses CC and CXX, Homebrew's L
                                            item's fields (type, subtype, name, base, offset, size, header,
                                            body, tail, records, pdata, info, messages, parent, image;
                                            snapread.py)
+  survey  EXPR [--before N] [--after N]    the items a query selects, grouped by the image bytes around them
+  body    IMAGE PATH -o OUT [--part header|body|whole] [--brute-force]
+                                           an item's bytes by its tree path, also inside packed data
   find-bytes HEX... [--sets S,S] [--reversed]   the image offsets of byte patterns, also reversed, and the
                                            items holding them
+  gui     [IMAGE...]                       starts the root build's GUI, apart from this terminal
   gui-probe IMAGE... [--do ACTION]... [--menus] [--native] [--style NAME] [--out DIR] [--keep-settings]
                                            opens images in the GUI without a screen, the first as one of the
                                            command line: tabs, gray docks, cut and empty columns, shared
