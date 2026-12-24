@@ -93,8 +93,9 @@ qmake on PATH, and Homebrew's qt@5. The fuzz build uses CC and CXX, Homebrew's L
   land    [--base REF] [--compare REF] [--expect 'REGEX=>REPL']... [--again]
                                            everything a branch has to pass before it lands; moves no branch.
                                            The rules go to the comparison in UEFIFind's mode
-  platforms [--only JOB,...] [--fingerprints]
-                                           CI's build and test steps of every job, for HEAD, on the machines
+  platforms [--only JOB,...] [--parallel N] [--tree] [--fingerprints]
+                                           CI's build and test steps of every job, for HEAD or with --tree for
+                                           the working tree, on the machines
                                            of the config UEFITOOL_PLATFORMS names (references/setup.md)
   mutate  FILE 'OLD=>NEW'... | --faults JSON [--test NAME]...   break new code in one place at a time, in a copy
                                            of the sources; a unit test must notice
@@ -2344,11 +2345,17 @@ def cmd_lint(a):
 
 
 def cmd_platforms(a):
-    """Runs CI's jobs on the machines of the config that UEFITOOL_PLATFORMS names, for HEAD"""
-    shown = run(['git', '-C', REPO, 'show', 'HEAD:.github/workflows/main.yml'])
-    if shown.returncode:
-        sys.exit('platforms: HEAD has no .github/workflows/main.yml')
-    blocks = platforms.job_blocks(shown.stdout)
+    """Runs CI's jobs on the machines of the config that UEFITOOL_PLATFORMS names, for HEAD or the working tree"""
+    workflow = os.path.join(REPO, '.github', 'workflows', 'main.yml')
+    if a.fingerprints or a.tree:
+        # A job's copy is brought up to date in the commit that changes the job, so before there is one
+        text = read_text(workflow) if os.path.exists(workflow) else None
+    else:
+        shown = run(['git', '-C', REPO, 'show', 'HEAD:.github/workflows/main.yml'])
+        text = None if shown.returncode else shown.stdout
+    if text is None:
+        sys.exit('platforms: there is no .github/workflows/main.yml')
+    blocks = platforms.job_blocks(text)
     if a.fingerprints:
         for key, block in blocks.items():
             print(key, platforms.fingerprint(block))
@@ -2365,14 +2372,18 @@ def cmd_platforms(a):
             sys.exit('platforms: %s: %s' % (path, error))
     head = run(['git', '-C', REPO, 'log', '-1', '--format=%h %s']).stdout.strip()
     dirty = run(['git', '-C', REPO, 'status', '--porcelain']).stdout.strip()
-    print('platforms at %s%s' % (head, ' (uncommitted changes left out)' if dirty else ''))
+    what = ' (uncommitted changes left out)' if dirty else ''
+    if a.tree:
+        what = ' with the changes of the working tree'
+    print('platforms at %s%s' % (head, what))
     if config is None:
         print('UEFITOOL_PLATFORMS names no config, so every job is skipped: references/setup.md says how to '
               'write one')
-    out = os.path.join(BUILDS, 'platforms', head.split()[0])
+    out = os.path.join(BUILDS, 'platforms', head.split()[0] + ('-tree' if a.tree else ''))
     try:
-        results = platforms.run_jobs(REPO, keys, config, out, platforms.JOBS, shown.stdout,
-                                     lambda r: print(platforms.result_line(r), flush=True))
+        results = platforms.run_jobs(REPO, keys, config, out, platforms.JOBS, text,
+                                     lambda r: print(platforms.result_line(r), flush=True), a.parallel,
+                                     platforms.working_tree(REPO) if a.tree else None)
     except platforms.ConfigError as error:
         sys.exit('platforms: %s: %s' % (path, error))
     print('platforms: ' + platforms.summary(results))
@@ -2839,6 +2850,9 @@ def main():
     s.add_argument('--only', help='jobs, by their keys in main.yml')
     s.add_argument('--fingerprints', action='store_true',
                    help="print each CI job's fingerprint, for its copy in platforms.py")
+    s.add_argument('--parallel', type=int, default=1, metavar='N',
+                   help='so many machines at the same time; those of one host take turns')
+    s.add_argument('--tree', action='store_true', help='the working tree as it is, in place of HEAD')
     s = sub.add_parser('analyze'); s.add_argument('--jobs', type=int, default=2)
     s.add_argument('--only', default='clang,spell')
     a = p.parse_args()

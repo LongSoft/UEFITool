@@ -60,6 +60,7 @@ class ConfigFile(unittest.TestCase):
             config = platforms.load_config(config_file(d, {'vm': dict(MACHINE, values={'qt': '/q'})},
                                                        {'job_a': {'machine': 'vm', 'env': {'A': 'b'}}}), self.JOBS)
         self.assertEqual(config.machines['vm'].values, {'qt': '/q'})
+        self.assertEqual(config.machines['vm'].host, 'vm')
         self.assertEqual(config.places['job_a'].machine, 'vm')
         self.assertEqual(config.places['job_a'].env, {'A': 'b'})
 
@@ -352,6 +353,51 @@ class Runner(unittest.TestCase):
         self.assertFalse(os.path.exists(self.marker('started')) or os.path.exists(self.marker('stopped')))
         self.assertEqual(self.run_job('echo hi', self.machine(up=['false'], start=start, stop=stop)).status, 'ok')
         self.assertTrue(os.path.exists(self.marker('started')) and os.path.exists(self.marker('stopped')))
+
+    def run_two(self, commands, hosts, parallel):
+        """The status of a job on each of two machines, with the time they have to wait for each other"""
+        workflow = 'jobs:\n  job_a:\n    a\n  job_b:\n    b\n'
+        prints = {key: platforms.fingerprint(block) for key, block in platforms.job_blocks(workflow).items()}
+        keys = ['job_a', 'job_b']
+        jobs = {key: Job('bash', {}, [Step('One', 'UEFITool', command)], prints[key])
+                for key, command in zip(keys, commands)}
+        machines = {key: self.machine(name=key, host=host, dir=os.path.join(self.dir, key))
+                    for key, host in zip(keys, hosts)}
+        config = Config(machines, {key: Place(key, {}, {}) for key in keys})
+        told = []
+        results = platforms.run_jobs(self.repo, None, config, self.logs, jobs, workflow, told.append, parallel)
+        self.assertEqual(sorted(r.job for r in told), keys)
+        return [r.status for r in results]
+
+    # Tells the other job that this one runs, and fails when the other doesn't within five seconds
+    MEET = 'touch %s; for i in $(seq 50); do [ -e %s ] && exit 0; sleep 0.1; done; exit 1'
+
+    def test_machines_work_side_by_side_when_asked(self):
+        a, b = self.marker('a'), self.marker('b')
+        commands = [self.MEET % (a, b), self.MEET % (b, a)]
+        self.assertEqual(self.run_two(commands, ['one', 'two'], 2), ['ok', 'ok'])
+
+    def test_machines_of_one_host_take_turns(self):
+        # Two systems in one virtual machine share its memory
+        first, second = self.marker('first'), self.marker('second')
+        commands = ['sleep 0.5; touch ' + first, 'test -e %s && touch %s' % (first, second)]
+        self.assertEqual(self.run_two(commands, ['same', 'same'], 2), ['ok', 'ok'])
+
+    def test_the_working_tree_can_run_in_place_of_the_commit(self):
+        with open(os.path.join(self.repo, 'README'), 'w') as f:
+            f.write('changed\n')
+        with open(os.path.join(self.repo, 'new'), 'w') as f:
+            f.write('new\n')
+        index = os.path.join(self.repo, '.git', 'index')
+        with open(index, 'rb') as f:
+            before = f.read()
+        tree = platforms.working_tree(self.repo)
+        self.assertEqual(git(self.repo, 'show', tree + ':README'), 'changed\n')
+        self.assertEqual(git(self.repo, 'show', tree + ':new'), 'new\n')
+        # Neither the index nor the branch know of it
+        with open(index, 'rb') as f:
+            self.assertEqual(f.read(), before)
+        self.assertEqual(git(self.repo, 'show', 'HEAD:README'), 'the tree\n')
 
     def test_a_changed_job_is_not_run(self):
         result = self.run_job('touch %s' % self.marker('ran'), fingerprint='stale')

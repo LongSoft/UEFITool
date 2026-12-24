@@ -21,12 +21,16 @@ import re
 import shlex
 import subprocess
 import tarfile
+import tempfile
+import threading
+from concurrent.futures import ThreadPoolExecutor
 
 # A step runs from a folder of the job's folder: 'UEFITool' is the tree, 'build' CI's ${{runner.workspace}}/build
 Step = collections.namedtuple('Step', 'name directory command')
 # shell is 'bash' or 'powershell'; env the job's env: of main.yml; fingerprint None for a job that CI doesn't have
 Job = collections.namedtuple('Job', 'shell env steps fingerprint')
-Machine = collections.namedtuple('Machine', 'name shell run copy dir up start stop values')
+# Machines with the same host take turns, as they are systems in one computer and share its memory
+Machine = collections.namedtuple('Machine', 'name shell run copy dir up start stop values host', defaults=(None,))
 Place = collections.namedtuple('Place', 'machine values env')
 Config = collections.namedtuple('Config', 'machines places')
 LogWarning = collections.namedtuple('LogWarning', 'path line key text')
@@ -308,7 +312,8 @@ def read_machine(name, machine):
         raise ConfigError('machine %s: start and stop go together' % name)
     return Machine(name, machine['shell'], command_list(name, machine, 'run', True),
                    command_list(name, machine, 'copy', True), folder, command_list(name, machine, 'up', False),
-                   start, stop, strings_of(machine.get('values', {}), 'machine %s: values' % name))
+                   start, stop, strings_of(machine.get('values', {}), 'machine %s: values' % name),
+                   machine.get('host', name))
 
 
 def load_config(path, jobs):
@@ -499,6 +504,17 @@ FAILING = ('failed', 'changed', 'not mirrored')
 JOB_OK = '== job ok'
 
 
+def working_tree(repo):
+    """The tree of the files as they are on disk, new ones included, for git archive. It is written with an index
+    of its own, so nothing is staged and no commit is made"""
+    with tempfile.TemporaryDirectory() as folder:
+        env = dict(os.environ, GIT_INDEX_FILE=os.path.join(folder, 'index'))
+        for command in (['read-tree', 'HEAD'], ['add', '-A']):
+            subprocess.run(['git', '-C', repo] + command, env=env, capture_output=True, check=True)
+        return subprocess.run(['git', '-C', repo, 'write-tree'], env=env, capture_output=True, text=True,
+                              check=True).stdout.strip()
+
+
 @functools.lru_cache(maxsize=1)
 def git_archive(repo, commit):
     """The tree of a commit as a tar, with its files under UEFITool/, as in CI's checkout"""
@@ -645,13 +661,18 @@ def run_machine(repo, commit, machine, commands, ready, out, report):
             call('stop', stop)
 
 
-def run_jobs(repo, keys, config, out, jobs=JOBS, workflow=None, report=None):
-    """Runs the jobs (keys, or all of CI's and the mirrored ones) of HEAD on their machines. Jobs that CI
-    changed since they were copied, and CI's jobs without a copy, aren't run. A list of Result, in the order
-    of jobs and then of the workflow. report gets each result as soon as it is known, as a run takes hours"""
-    report = report or (lambda result: None)
-    commit = subprocess.run(['git', '-C', repo, 'rev-parse', 'HEAD'], capture_output=True, text=True,
-                            check=True).stdout.strip()
+def run_jobs(repo, keys, config, out, jobs=JOBS, workflow=None, report=None, parallel=1, tree=None):
+    """Runs the jobs (keys, or all of CI's and the mirrored ones) of HEAD, or of another tree, on their machines,
+    so many of these at the same time. Jobs that CI changed since they were copied, and CI's without a copy,
+    aren't run. A list of Result, in the order of jobs and then of the workflow. report gets each result as soon
+    as it is known, as a run takes hours"""
+    report, reporting = report or (lambda result: None), threading.Lock()
+
+    def report_alone(result):
+        with reporting:
+            report(result)
+    commit = tree or subprocess.run(['git', '-C', repo, 'rev-parse', 'HEAD'], capture_output=True, text=True,
+                                    check=True).stdout.strip()
     if workflow is None:
         workflow = subprocess.run(['git', '-C', repo, 'show', 'HEAD:.github/workflows/main.yml'],
                                   capture_output=True, text=True, check=True).stdout
@@ -683,9 +704,16 @@ def run_jobs(repo, keys, config, out, jobs=JOBS, workflow=None, report=None):
         if key in results:
             report(results[key])
     os.makedirs(out, exist_ok=True)
-    for name, (commands, ready) in plans.items():
-        for result in run_machine(repo, commit, config.machines[name], commands, ready, out, report):
-            results[result.job] = result
+    by_host = collections.OrderedDict()
+    for name in plans:
+        by_host.setdefault(config.machines[name].host or name, []).append(name)
+
+    def run_host(names):
+        return [result for name in names
+                for result in run_machine(repo, commit, config.machines[name], *plans[name], out, report_alone)]
+    with ThreadPoolExecutor(max(1, parallel)) as pool:
+        for found in pool.map(run_host, by_host.values()):
+            results.update((result.job, result) for result in found)
     return [results[key] for key in wanted]
 
 

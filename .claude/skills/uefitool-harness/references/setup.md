@@ -98,6 +98,8 @@ the machines for CI's jobs (Platforms).
   - `up`, `start` and `stop`, all optional: a command that ends with 0 when the machine runs, and commands that
     start and stop it. `start` and `stop` go together. A run starts a machine whose `up` fails or is missing, and
     stops only what it started.
+  - `host`, optional: machines with the same one take turns when `--parallel` runs several at once, such as two
+    systems in one virtual machine.
   - `values`: the placeholders of the jobs' steps on this machine.
   - The commands run on this computer and are lists of words. A word that starts with `~/` is a path in the
     home folder here.
