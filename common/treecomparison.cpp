@@ -31,6 +31,7 @@ WITHOUT WARRANTIES OR REPRESENTATIONS OF ANY KIND, EITHER EXPRESS OR IMPLIED.
 #include "rebaseimage.h"
 #include "records.h"
 #include "resolver.h"
+#include "startorder.h"
 #include "types.h"
 #include "utility.h"
 
@@ -50,7 +51,8 @@ static void collectRightHashes(const TreeModel & model, const UModelIndex & inde
         collectRightHashes(model, model.index(i, 0, index), groups);
 }
 
-TreeComparison::TreeComparison(const TreeModel & before, const TreeModel & after, const ItemChanges & itemChanges)
+TreeComparison::TreeComparison(const TreeModel & before, const TreeModel & after, const ItemChanges & itemChanges,
+                               const std::vector<OtherOrder> & otherOrders)
     : oldModel(before),
       newModel(after),
       changes(itemChanges),
@@ -80,6 +82,9 @@ TreeComparison::TreeComparison(const TreeModel & before, const TreeModel & after
     }
     for (size_t i = 0; i < changes.kept.size(); i++)
         keptItems.insert(changes.kept[i].internalPointer());
+    oldPlaces.keep(changes.kept);
+    for (size_t i = 0; i < otherOrders.size(); i++)
+        reordered[otherOrders[i].volume.internalPointer()] = otherOrders[i].hasNewStartOrder;
 }
 
 void TreeComparison::collectSplitRests(const UModelIndex & index)
@@ -759,14 +764,181 @@ void TreeComparison::compareItems(const UModelIndex & oldItem, const UModelIndex
         compareLeaves(oldItem, newItem);
 }
 
+static std::string keyOfItem(const UINT8 type, const UINT8 subtype, const UByteArray & guid)
+{
+    return std::string(1, (char)type) + (char)subtype + std::string(guid.constData(), (size_t)guid.size());
+}
+
+// What an item of a volume is told by when it can be in any place
+std::string TreeComparison::keyOf(const ExpectedItem & item) const
+{
+    EFI_FFS_FILE_HEADER header;
+    UByteArray newFile;
+    if (item.insertion)
+        newFile = item.insertion->bytes;
+    else if (item.replacement && !item.replacement->isBody)
+        newFile = item.replacement->bytes;
+    if (ByteReader(newFile).read(0, header))
+        return keyOfItem(Types::File, header.Type, guidOf(item));
+    return keyOfItem(oldModel.type(item.index), oldModel.subtype(item.index), guidOf(item));
+}
+
+// Puts the items of a volume with another order next to those they became. Those with the same type and GUID come
+// in their old order, and what has no counterpart is behind all others. Returns the old places of the others
+std::vector<size_t> TreeComparison::followOrder(std::vector<ExpectedItem> & expected,
+                                                std::vector<UModelIndex> & found) const
+{
+    std::map<std::string, std::vector<size_t>> left; // The last ones first
+    for (size_t i = expected.size(); i > 0; i--)
+        left[keyOf(expected[i - 1])].push_back(i - 1);
+    std::vector<size_t> places;
+    std::vector<UModelIndex> foundInOrder;
+    std::vector<UModelIndex> unknown;
+    std::vector<bool> isTaken(expected.size(), false);
+    for (size_t i = 0; i < found.size(); i++) {
+        const UByteArray guid = newModel.header(found[i]).left((int)sizeof(EFI_GUID));
+        std::vector<size_t> & same = left[keyOfItem(newModel.type(found[i]), newModel.subtype(found[i]), guid)];
+        if (same.empty()) {
+            unknown.push_back(found[i]);
+            continue;
+        }
+        places.push_back(same.back());
+        isTaken[same.back()] = true;
+        same.pop_back();
+        foundInOrder.push_back(found[i]);
+    }
+    std::vector<ExpectedItem> inOrder;
+    for (size_t i = 0; i < places.size(); i++)
+        inOrder.push_back(expected[places[i]]);
+    for (size_t i = 0; i < expected.size(); i++) {
+        if (!isTaken[i])
+            inOrder.push_back(expected[i]);
+    }
+    foundInOrder.insert(foundInOrder.end(), unknown.begin(), unknown.end());
+    expected.swap(inOrder);
+    found.swap(foundInOrder);
+    return places;
+}
+
+// Whether a new file that goes in front of or behind another one is there. Only other new ones for the same place
+// and what has to stay can come between them
+bool TreeComparison::isBesideNeighbour(const std::vector<ExpectedItem> & expected,
+                                       const std::vector<size_t> & places, const size_t number)
+{
+    const ItemInsertion* const insertion = expected[number].insertion;
+    if (!insertion || insertion->place == InsertPlaces::Into)
+        return true;
+    size_t neighbour = 0;
+    while (neighbour < places.size() && expected[neighbour].index != insertion->index)
+        neighbour++;
+    if (neighbour == places.size()) // It is gone, or was an empty pad file
+        return true;
+    if ((neighbour < number) != (insertion->place == InsertPlaces::Behind))
+        return false;
+    for (size_t i = std::min(neighbour, number) + 1; i < std::max(neighbour, number); i++) {
+        const ItemInsertion* const other = expected[i].insertion;
+        const bool isForSamePlace = other
+            && other->index == insertion->index
+            && other->place == insertion->place
+            && (places[i] < places[number]) == (i < number);
+        const bool stays = !other && oldPlaces.stayReason(expected[i].index).reason != StayReasons::None;
+        if (!isForSamePlace && !stays)
+            return false;
+    }
+    return true;
+}
+
+// Whether the items that are chosen come in the order they had
+static bool isInOldOrder(const std::vector<size_t> & places, const std::vector<bool> & isChosen)
+{
+    size_t next = 0;
+    for (size_t i = 0; i < places.size(); i++) {
+        if (!isChosen[i])
+            continue;
+        if (places[i] < next)
+            return false;
+        next = places[i] + 1;
+    }
+    return true;
+}
+
+// Whether the files of a volume with another order come in one that a build can give it
+bool TreeComparison::hasAllowedOrder(const std::vector<ExpectedItem> & expected,
+                                     const std::vector<UModelIndex> & found, const std::vector<size_t> & places,
+                                     const bool hasNewStartOrder)
+{
+    const size_t count = places.size();
+    std::vector<bool> stays(count, false);
+    std::vector<bool> canPass(count, false);
+    std::vector<bool> isStarted(count, false);
+    std::vector<bool> isInFront(count, false);
+    std::map<std::string, size_t> lastWithGuid;
+    for (size_t i = 0; i < count; i++) {
+        if (!isBesideNeighbour(expected, places, i))
+            return false;
+        const UByteArray guid = guidOf(expected[i]);
+        const std::string name(guid.constData(), (size_t)guid.size());
+        const std::map<std::string, size_t>::iterator last = lastWithGuid.find(name);
+        const bool isFile = newModel.type(found[i]) == Types::File;
+        // Firmware takes the first one it finds
+        if (isFile && last != lastWithGuid.end() && last->second > places[i])
+            return false;
+        if (isFile)
+            lastWithGuid[name] = places[i];
+        // The builder chooses the place of a new file that only goes into the volume
+        if (expected[i].insertion && expected[i].insertion->place == InsertPlaces::Into)
+            continue;
+        stays[i] = !expected[i].insertion && oldPlaces.stayReason(expected[i].index).reason != StayReasons::None;
+        canPass[i] = !stays[i];
+        isStarted[i] = isStartedFile(newModel, found[i]);
+        isInFront[i] = !isMovableDriver(newModel, found[i]);
+    }
+    if (hasNewStartOrder)
+        return isInOldOrder(places, isInFront);
+    return isInOldOrder(places, stays) && isInOldOrder(places, canPass) && isInOldOrder(places, isStarted);
+}
+
+void TreeComparison::compareStartOrders(const UModelIndex & oldVolume, const UModelIndex & newVolume,
+                                        const std::vector<ExpectedItem> & expected,
+                                        const std::vector<UModelIndex> & found, const std::vector<size_t> & places)
+{
+    std::set<std::string> listed = aprioriGuids(oldModel, oldVolume);
+    const std::set<std::string> newListed = aprioriGuids(newModel, newVolume);
+    listed.insert(newListed.begin(), newListed.end());
+    std::vector<size_t> started;
+    for (size_t i = 0; i < places.size(); i++) {
+        const UModelIndex & before = expected[i].index;
+        const UByteArray guid = guidOf(expected[i]);
+        if (before.isValid()
+            && isStartedFile(oldModel, before)
+            && isStartedFile(newModel, found[i])
+            && listed.count(std::string(guid.constData(), (size_t)guid.size())) == 0)
+            started.push_back(places[i]);
+    }
+    const StartOrderChange change = { oldVolume, (UINT32)changedPlaces(started), (UINT32)started.size() };
+    if (change.changed > 0)
+        newStartOrders.push_back(change);
+}
+
 void TreeComparison::compareChildren(const UModelIndex & oldParent, const UModelIndex & newParent)
 {
     std::vector<ExpectedItem> expected;
     std::vector<UModelIndex> found;
     addExpected(oldParent, expected);
     addContent(newModel, newParent, false, found);
-    placeInto(oldParent, found, expected);
-    takeLoose(oldParent, newParent, expected, found);
+    const std::map<const void*, bool>::const_iterator order = reordered.find(oldParent.internalPointer());
+    if (order == reordered.end()) {
+        placeInto(oldParent, found, expected);
+        takeLoose(oldParent, newParent, expected, found);
+    }
+    else {
+        addInsertions(oldParent, InsertPlaces::Into, expected);
+        const std::vector<size_t> places = followOrder(expected, found);
+        if (!hasAllowedOrder(expected, found, places, order->second))
+            addDifference(oldParent, newParent, UString("has its files in an order that nothing explains"));
+        else if (order->second)
+            compareStartOrders(oldParent, newParent, expected, found, places);
+    }
     if (expected.size() != found.size())
         addDifference(oldParent, newParent,
                       usprintf("has %u items, not %u", (UINT32)found.size(), (UINT32)expected.size()));
@@ -820,7 +992,10 @@ void TreeComparison::comparePlaces(const UModelIndex & index)
                && (newModel.type(found) != oldModel.type(index)
                    || newModel.subtype(found) != oldModel.subtype(index)))
             found = newModel.parent(found);
-        const bool isThere = found.isValid() && newModel.base(found) == base;
+        // Where the order can differ, another file of the same type can lie there
+        const bool isOther =
+            reordered.count(oldModel.parent(index).internalPointer()) > 0 && itemBefore(found) != index;
+        const bool isThere = found.isValid() && newModel.base(found) == base && !isOther;
         if (!isThere && !(isKept && isInLargerPadding(oldModel, index, newModel)))
             addDifference(index, found, usprintf("has to stay at %Xh, and isn't there", base));
     }

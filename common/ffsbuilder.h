@@ -55,11 +55,14 @@ enum : UINT8 {
     NotLinked = 13, // New code that can't run in its place, as it can't be linked for it
     Unaligned = 14, // New code that is linked for its place, but asks for more alignment than that has
     Renewed = 15,   // A hash that no signature covers, calculated anew over a change
-    Stays = 16,  // From here on it isn't what the build did, but what it decided on the way and why: an item that
+    Passed = 16,    // A file that is on the other side of one that has to stay now. That one is the cause
+    Reordered = 17, // A volume whose drivers got another order
+    Widened = 18,   // Data packed with a larger LZMA window than before
+    Stays = 19,  // From here on it isn't what the build did, but what it decided on the way and why: an item that
                  // has to stay where it is
-    Tried = 17,  // What a build tried, and how far that led
-    Failed = 18, // Why there is no image
-    Unchanged = 19 // A field over a change that has the value it had
+    Tried = 20,  // What a build tried, and how far that led
+    Failed = 21, // Why there is no image
+    Unchanged = 22 // A field over a change that has the value it had
 };
 }
 
@@ -140,6 +143,15 @@ struct BuildLogEntry {
     ByteRanges written; // The bytes of a changed field or new item in the image, none for one in unpacked data
     UINT32 packedSize;  // Of all of an item whose data was packed again, 0 in every other line
 };
+
+// A volume whose files aren't in the order they were
+struct OtherOrder {
+    UModelIndex volume;
+    bool hasNewStartOrder; // Its drivers got another order, or else files only passed some that have to stay
+};
+
+// The volumes that a build gave another order, by its log
+std::vector<OtherOrder> otherOrdersIn(const TreeModel & model, const std::vector<BuildLogEntry> & log);
 
 // How many items were built, and what became of the fields calculated for them
 struct BuildCounts {

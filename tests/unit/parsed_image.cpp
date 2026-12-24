@@ -44,6 +44,11 @@ std::string fileWith(const char letter, const size_t size, const UINT8 attribute
                    attributes);
 }
 
+std::string typedFile(const char letter, const UINT8 type, const size_t size)
+{
+    return ffsFile((UINT8)letter, type, ffsSection(EFI_SECTION_RAW, std::string(size, letter)));
+}
+
 std::string padFile(const size_t size, const UINT8 guidByte)
 {
     return ffsFile(guidByte, EFI_FV_FILETYPE_PAD, std::string(size - sizeof(EFI_FFS_FILE_HEADER), '\xFF'));

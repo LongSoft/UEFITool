@@ -33,6 +33,9 @@ std::string textOf(const UByteArray & bytes);
 // A file with one raw section of a size, filled with a letter
 std::string fileWith(const char letter, const size_t size, const UINT8 attributes = 0);
 
+// The same for a file of another type, one of EFI_FV_FILETYPE_*
+std::string typedFile(const char letter, const UINT8 type, const size_t size);
+
 // The GUID of such a file, as text
 std::string guidOf(const char letter);
 

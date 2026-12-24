@@ -186,7 +186,7 @@ ADD_EXECUTABLE(uefitool_unit_tests unit/unit_main.cpp unit/image_helpers.cpp
                unit/iteminfo_tests.cpp
                unit/ffsbuilder_tests.cpp unit/builderfields_tests.cpp
                unit/builderlayout_tests.cpp
-               unit/layout_tests.cpp unit/microcodelayout_tests.cpp
+               unit/layout_tests.cpp unit/microcodelayout_tests.cpp unit/startorder_tests.cpp
                unit/renewedhashes_tests.cpp
                unit/microcodebuild_tests.cpp unit/hashbuild_tests.cpp unit/tablebuild_tests.cpp
                unit/rebaseimage_tests.cpp

@@ -1,0 +1,112 @@
+/* startorder_tests.cpp
+
+Copyright (c) 2026, Nikolaj Schlej. All rights reserved.
+This program and the accompanying materials
+are licensed and made available under the terms and conditions of the BSD License
+which accompanies this distribution.  The full text of the license may be found at
+http://opensource.org/licenses/bsd-license.php
+
+THE PROGRAM IS DISTRIBUTED UNDER THE BSD LICENSE ON AN "AS IS" BASIS,
+WITHOUT WARRANTIES OR REPRESENTATIONS OF ANY KIND, EITHER EXPRESS OR IMPLIED.
+
+*/
+
+#include <string>
+#include <vector>
+
+#include "../../common/formats/uefi/uefi_file.h"
+#include "../../common/formats/uefi/uefi_section.h"
+#include "../../common/startorder.h"
+#include "image_helpers.h"
+#include "parsed_image.h"
+#include "unit_tests.h"
+
+namespace {
+
+TEST_SUITE_BEGIN("start order");
+
+// An a priori file with a list of so many bytes
+static std::string aprioriFile(const UByteArray & guid, const std::string & list)
+{
+    return ffsFileWithGuid(textOf(guid), EFI_FV_FILETYPE_FREEFORM, ffsSection(EFI_SECTION_RAW, list));
+}
+
+static std::set<std::string> listedIn(const std::vector<std::string> & files)
+{
+    const Parsed parsed(ffsVolume(files));
+    return aprioriGuids(parsed.model, parsed.model.parent(parsed.file('A')));
+}
+
+TEST_CASE("Firmware starts drivers, modules and cores in the order of their volume, and looks into volume images")
+{
+    const struct {
+        UINT8 type;
+        bool isStarted;
+        bool isMovable;
+    } cases[] = {
+        { EFI_FV_FILETYPE_RAW, false, false },
+        { EFI_FV_FILETYPE_FREEFORM, false, true },
+        { EFI_FV_FILETYPE_SECURITY_CORE, true, false },
+        { EFI_FV_FILETYPE_PEI_CORE, true, false },
+        { EFI_FV_FILETYPE_DXE_CORE, true, false },
+        { EFI_FV_FILETYPE_PEIM, true, false },
+        { EFI_FV_FILETYPE_DRIVER, true, true },
+        { EFI_FV_FILETYPE_COMBINED_PEIM_DRIVER, true, false },
+        { EFI_FV_FILETYPE_APPLICATION, false, true },
+        { EFI_FV_FILETYPE_MM, true, true },
+        { EFI_FV_FILETYPE_FIRMWARE_VOLUME_IMAGE, true, false },
+        { EFI_FV_FILETYPE_COMBINED_MM_DXE, true, true },
+        { EFI_FV_FILETYPE_MM_CORE, true, false },
+        { EFI_FV_FILETYPE_MM_STANDALONE, true, true },
+        { EFI_FV_FILETYPE_MM_CORE_STANDALONE, true, false },
+        { EFI_FV_FILETYPE_OEM_MIN, false, false },
+    };
+    for (size_t i = 0; i < sizeof(cases) / sizeof(cases[0]); i++) {
+        CAPTURE((UINT32)cases[i].type);
+        const Parsed parsed(volumeOf(typedFile('A', cases[i].type, 0x20), fileWith('B', 0x20)));
+        CHECK(isStartedFile(parsed.model, parsed.file('A')) == cases[i].isStarted);
+        CHECK(isMovableDriver(parsed.model, parsed.file('A')) == cases[i].isMovable);
+        CHECK_FALSE(isStartedFile(parsed.model, parsed.model.parent(parsed.file('A'))));
+        CHECK_FALSE(isMovableDriver(parsed.model, parsed.model.parent(parsed.file('A'))));
+    }
+}
+
+TEST_CASE("The a priori files of a volume list what firmware starts first")
+{
+    const std::string a(16, 'A');
+    const std::string b(16, 'B');
+    const std::string driver = typedFile('A', EFI_FV_FILETYPE_DRIVER, 0x20);
+    std::set<std::string> both;
+    both.insert(a);
+    both.insert(b);
+    CHECK(listedIn({ driver }).empty());
+    CHECK(listedIn({ driver, aprioriFile(EFI_DXE_APRIORI_FILE_GUID, "") }).empty());
+    CHECK(listedIn({ driver, aprioriFile(EFI_DXE_APRIORI_FILE_GUID, a + b) }) == both);
+    CHECK(
+        listedIn({ driver, aprioriFile(EFI_PEI_APRIORI_FILE_GUID, a), aprioriFile(EFI_DXE_APRIORI_FILE_GUID, b) })
+        == both);
+    // What is left of a list that ends within a GUID is no GUID
+    CHECK(listedIn({ driver, aprioriFile(EFI_DXE_APRIORI_FILE_GUID, a + "B") }).size() == 1);
+    CHECK(listedIn({ driver, aprioriFile(EFI_DXE_APRIORI_FILE_GUID, "ABC") }).empty());
+
+    const Parsed parsed(volumeOf(driver, aprioriFile(EFI_DXE_APRIORI_FILE_GUID, a)));
+    const UModelIndex list = parsed.model.index(1, 0, parsed.model.parent(parsed.file('A')));
+    CHECK_FALSE(isMovableDriver(parsed.model, list));
+}
+
+TEST_CASE("The fewest files that have to change places make one order of another")
+{
+    CHECK(changedPlaces({ }) == 0);
+    CHECK(changedPlaces({ 0 }) == 0);
+    CHECK(changedPlaces({ 0, 1, 2, 3 }) == 0);
+    CHECK(changedPlaces({ 3, 0, 1, 2 }) == 1);
+    CHECK(changedPlaces({ 1, 2, 3, 0 }) == 1);
+    CHECK(changedPlaces({ 1, 0, 3, 2 }) == 2);
+    CHECK(changedPlaces({ 3, 2, 1, 0 }) == 3);
+    // Those that are gone leave gaps in the numbers
+    CHECK(changedPlaces({ 2, 9, 4, 20 }) == 1);
+}
+
+TEST_SUITE_END();
+
+} // namespace

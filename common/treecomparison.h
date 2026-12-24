@@ -33,13 +33,21 @@ struct TreeDifference {
     UString text;
 };
 
-// Every item that the changes don't touch has to be there after a build, in the same order and with the same
-// bytes. Free space, empty pad files and the room next to microcode updates are the builder's to arrange, and code
-// can be linked for a new place. The entries of a FIT have to lead to the updates that they led to. A vendor hash
-// can have another value where the parser found it right before, and finds it right again
+// How many of the drivers in a volume firmware starts in another place of the order than before
+struct StartOrderChange {
+    UModelIndex volume; // In the tree from before the changes
+    UINT32 changed;     // The fewest that have to change places for the new order
+    UINT32 drivers;
+};
+
+// Every item that the changes don't touch has to be there after a build, with the same bytes and in the same
+// order, but for volumes that the build says it gave another one. Room is the builder's to arrange, code can be
+// linked for a new place, entries of a FIT have to lead to the updates that they led to, and a vendor hash that
+// was right can have another value that is right
 class TreeComparison {
 public:
-    TreeComparison(const TreeModel & before, const TreeModel & after, const ItemChanges & itemChanges);
+    TreeComparison(const TreeModel & before, const TreeModel & after, const ItemChanges & itemChanges,
+                   const std::vector<OtherOrder> & otherOrders = std::vector<OtherOrder>());
 
     // Goes through both trees. It stops after a number of differences, as those behind the first few say
     // nothing new
@@ -49,6 +57,10 @@ public:
     // if it is an empty pad file. It is known once the trees were compared, as is the next one
     UModelIndex replaced(const size_t number) const;
     UModelIndex inserted(const size_t number) const;
+
+    // The volumes whose drivers firmware starts in another order, as both trees tell. What an a priori file lists
+    // doesn't count, and neither do new files and those that are gone. It is known once the trees were compared
+    std::vector<StartOrderChange> startOrderChanges() const { return newStartOrders; }
 
     // The item that one of the new tree was before the changes, or the innermost one around it that was there
     UModelIndex itemBefore(const UModelIndex & after) const;
@@ -83,6 +95,8 @@ private:
     std::set<const void*> sameItems;             // Of the new tree, with all in them
     std::set<UINT32> oldRightHashes;             // Of each tree, the groups of the right hashes and signatures
     std::set<UINT32> newRightHashes;
+    std::map<const void*, bool> reordered; // By the volume, whether its drivers can start in another order
+    std::vector<StartOrderChange> newStartOrders;
 
     void collectSplitRests(const UModelIndex & index);
     void collectMicrocodeHolders(const TreeModel & model, const UModelIndex & index);
@@ -116,6 +130,15 @@ private:
     bool hasSameDataBehindRoom(const UModelIndex & oldItem, const UModelIndex & newItem) const;
     void compareLeaves(const UModelIndex & oldItem, const UModelIndex & newItem);
     void compareItems(const UModelIndex & oldItem, const UModelIndex & newItem);
+    std::string keyOf(const ExpectedItem & item) const;
+    std::vector<size_t> followOrder(std::vector<ExpectedItem> & expected, std::vector<UModelIndex> & found) const;
+    bool isBesideNeighbour(const std::vector<ExpectedItem> & expected, const std::vector<size_t> & places,
+                           const size_t number);
+    bool hasAllowedOrder(const std::vector<ExpectedItem> & expected, const std::vector<UModelIndex> & found,
+                         const std::vector<size_t> & places, const bool hasNewStartOrder);
+    void compareStartOrders(const UModelIndex & oldVolume, const UModelIndex & newVolume,
+                            const std::vector<ExpectedItem> & expected, const std::vector<UModelIndex> & found,
+                            const std::vector<size_t> & places);
     void compareChildren(const UModelIndex & oldParent, const UModelIndex & newParent);
     void comparePlaces(const UModelIndex & index);
     bool isOtherData(const UModelIndex & update) const;

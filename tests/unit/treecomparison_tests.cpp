@@ -645,6 +645,201 @@ TEST_CASE("The checksum of a file may differ with a new hash in it, and not with
     CHECK(differencesIn(before, Parsed(image), changes) != "");
 }
 
+// A volume of drivers with these letters. A small letter is a freeform file with the GUID of the large one
+static std::string volumeInOrder(const std::string & letters)
+{
+    std::vector<std::string> files;
+    for (size_t i = 0; i < letters.size(); i++) {
+        const bool isDriver = letters[i] <= 'Z';
+        const char letter = isDriver ? letters[i] : (char)(letters[i] - 'a' + 'A');
+        const UINT8 type = isDriver ? EFI_FV_FILETYPE_DRIVER : EFI_FV_FILETYPE_FREEFORM;
+        std::string file = typedFile(letter, type, 0x20);
+        if (letters[i] == '_')
+            file = padFile(0x40);
+        files.push_back(file);
+    }
+    return ffsVolume(files, 0x1000);
+}
+
+// The differences of two volumes, when the build says that it gave the first one another order. Behind them the
+// drivers that changed places, and of how many
+static std::string differencesInOrder(const std::string & oldImage, const std::string & newImage,
+                                      const bool hasNewStartOrder, const ItemChanges & changes = ItemChanges())
+{
+    const Parsed before(oldImage);
+    const Parsed after(newImage);
+    const OtherOrder order = { before.model.parent(before.file('A')), hasNewStartOrder };
+    TreeComparison comparison(before.model, after.model, changes, std::vector<OtherOrder>(1, order));
+    const std::vector<TreeDifference> found = comparison.find();
+    std::string text;
+    for (size_t i = 0; i < found.size(); i++)
+        text += str(found[i].text) + "\n";
+    const std::vector<StartOrderChange> moved = comparison.startOrderChanges();
+    for (size_t i = 0; i < moved.size(); i++) {
+        CHECK(moved[i].volume == order.volume);
+        text += str(usprintf("%u of %u", moved[i].changed, moved[i].drivers));
+    }
+    return text;
+}
+
+static const char* const OTHER_ORDER = "has its files in an order that nothing explains\n";
+
+TEST_CASE("Files can come in another order only in a volume that the build names")
+{
+    const Parsed before(volumeInOrder("ABCD"));
+    const Parsed after(volumeInOrder("ACBD"));
+    CHECK(differencesIn(before, after, ItemChanges()) != "");
+    CHECK(differencesInOrder(volumeInOrder("ABCD"), volumeInOrder("ACBD"), true) == "1 of 4");
+    CHECK(differencesInOrder(volumeInOrder("ABCD"), volumeInOrder("ABCD"), true) == "");
+    CHECK(differencesInOrder(volumeInOrder("ABCD"), volumeInOrder("DC_BA"), true) == "3 of 4");
+    // Nothing starts freeform files
+    CHECK(differencesInOrder(volumeInOrder("Abcd"), volumeInOrder("Acbd"), true) == "");
+}
+
+TEST_CASE("Each file of a volume with another order has to be there with its bytes")
+{
+    std::string changedByte = volumeInOrder("ACBD");
+    const size_t place = changedByte.find("CCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCC");
+    REQUIRE(place != std::string::npos);
+    changedByte[place + 0x18] = 'x';
+    CHECK(differencesInOrder(volumeInOrder("ABCD"), changedByte, true).find("has another body, at") == 0);
+    CHECK(differencesInOrder(volumeInOrder("ABCD"), volumeInOrder("DAB"), true).find("has 3 items, not 4") == 0);
+    CHECK(differencesInOrder(volumeInOrder("ABC"), volumeInOrder("CXAB"), true).find("has 4 items, not 3") == 0);
+}
+
+TEST_CASE("Drivers that an a priori file lists start in its order wherever they are")
+{
+    const std::string list = ffsFileWithGuid(textOf(EFI_DXE_APRIORI_FILE_GUID), EFI_FV_FILETYPE_FREEFORM,
+                                             ffsSection(EFI_SECTION_RAW, std::string(16, 'B')));
+    const std::string a = typedFile('A', EFI_FV_FILETYPE_DRIVER, 0x20);
+    const std::string b = typedFile('B', EFI_FV_FILETYPE_DRIVER, 0x20);
+    const std::string c = typedFile('C', EFI_FV_FILETYPE_DRIVER, 0x20);
+    CHECK(differencesInOrder(volumeOf(list, a, b, c), volumeOf(list, b, a, c), true) == "");
+    CHECK(differencesInOrder(volumeOf(list, a, b, c), volumeOf(list, c, b, a), true) == "1 of 2");
+    // The list itself stays in front with all others that aren't drivers
+    CHECK(differencesInOrder(volumeOf(list, a, b, c), volumeOf(a, list, b, c), true) == "");
+    const std::string core = typedFile('D', EFI_FV_FILETYPE_DXE_CORE, 0x20);
+    CHECK(differencesInOrder(volumeOf(list, core, a), volumeOf(core, list, a), true) == OTHER_ORDER);
+}
+
+TEST_CASE("Two files with the same GUID never change places")
+{
+    const std::string shortFile = typedFile('B', EFI_FV_FILETYPE_DRIVER, 0x18);
+    const std::string longFile = typedFile('B', EFI_FV_FILETYPE_DRIVER, 0x28);
+    const std::string a = typedFile('A', EFI_FV_FILETYPE_DRIVER, 0x20);
+    CHECK(differencesInOrder(volumeOf(shortFile, a, longFile), volumeOf(a, shortFile, longFile), true)
+          == "1 of 3");
+    CHECK(differencesInOrder(volumeOf(shortFile, a, longFile), volumeOf(longFile, a, shortFile), true) != "");
+    // Of two types they could be told apart, but firmware takes the first one it finds
+    CHECK(differencesInOrder(volumeInOrder("AbB"), volumeInOrder("ABb"), true) == OTHER_ORDER);
+}
+
+TEST_CASE("A new file is next to the one that the change names, whatever order the others have")
+{
+    const std::string image = volumeInOrder("ABC");
+    const Parsed before(image);
+    const std::string file = typedFile('N', EFI_FV_FILETYPE_DRIVER, 0x20);
+    const struct {
+        UINT8 place;
+        const char* order;
+        bool isRight;
+    } cases[] = {
+        { InsertPlaces::Behind, "CANB", true },  { InsertPlaces::Behind, "CA_NB", true },
+        { InsertPlaces::Behind, "ACNB", false }, { InsertPlaces::Behind, "NACB", false },
+        { InsertPlaces::Before, "CNAB", true },  { InsertPlaces::Before, "NCAB", false },
+    };
+    for (size_t i = 0; i < sizeof(cases) / sizeof(cases[0]); i++) {
+        CAPTURE(i);
+        const Parsed after(volumeInOrder(cases[i].order));
+        const OtherOrder order = { before.model.parent(before.file('A')), true };
+        const ItemChanges changes = inserting(before.file('A'), cases[i].place, file);
+        TreeComparison comparison(before.model, after.model, changes, std::vector<OtherOrder>(1, order));
+        CHECK(comparison.find().empty() == cases[i].isRight);
+        CHECK(comparison.inserted(0) == after.file('N'));
+    }
+    const Parsed after(volumeInOrder("CNBA"));
+    const UModelIndex volume = before.model.parent(before.file('A'));
+    const OtherOrder order = { volume, true };
+    const ItemChanges into = inserting(volume, InsertPlaces::Into, file);
+    TreeComparison comparison(before.model, after.model, into, std::vector<OtherOrder>(1, order));
+    CHECK(comparison.find().empty());
+}
+
+TEST_CASE("Files that only pass one that has to stay keep their order, and so does what firmware starts")
+{
+    // The parser pins a file with this mark. Its letter is F
+    const std::string pinned = fileWith('F', 0x20, FFS_ATTRIB_FIXED);
+    const std::string core = typedFile('F', EFI_FV_FILETYPE_PEI_CORE, 0x20);
+    const std::string a = fileWith('A', 0x20);
+    const std::string b = fileWith('B', 0x20);
+    const std::string driver = typedFile('A', EFI_FV_FILETYPE_DRIVER, 0x20);
+    const Parsed before(volumeOf(a, pinned, padFile(0x200), b));
+    const Parsed after(volumeOf(pinned, a, padFile(0x200), b));
+    const OtherOrder order = { before.model.parent(before.file('A')), false };
+    const std::vector<OtherOrder> orders(1, order);
+    const ItemChanges none;
+    TreeComparison passed(before.model, after.model, none, orders);
+    const std::vector<TreeDifference> found = passed.find();
+    // It isn't where it was, which is a difference of its own, and the only one
+    REQUIRE(found.size() == 1);
+    CHECK(str(found[0].text).find("has to stay at") == 0);
+
+    // Such a file can also come between a new one and the file that this goes behind
+    const ItemChanges behind = inserting(before.file('A'), InsertPlaces::Behind, fileWith('N', 0x20));
+    const Parsed apart(volumeOf(a, pinned, fileWith('N', 0x20), b));
+    CHECK(TreeComparison(before.model, apart.model, behind, orders).find().empty());
+    const Parsed farther(volumeOf(a, pinned, b, fileWith('N', 0x20)));
+    CHECK_FALSE(TreeComparison(before.model, farther.model, behind, orders).find().empty());
+
+    CHECK(differencesInOrder(volumeOf(a, b, pinned), volumeOf(b, pinned, a), false).find(OTHER_ORDER) == 0);
+    CHECK(differencesInOrder(volumeOf(driver, core, b), volumeOf(core, driver, b), false).find(OTHER_ORDER) == 0);
+}
+
+TEST_CASE("A driver that gets other data counts for the start order, and one that goes doesn't")
+{
+    const Parsed before(volumeInOrder("ABCD"));
+    const UModelIndex volume = before.model.parent(before.file('A'));
+    const OtherOrder order = { volume, true };
+    const std::vector<OtherOrder> orders(1, order);
+
+    const Parsed other(volumeInOrder("ACXD"));
+    const ItemChanges replaced = replacing(before.file('B'), typedFile('X', EFI_FV_FILETYPE_DRIVER, 0x20), false);
+    TreeComparison comparison(before.model, other.model, replaced, orders);
+    CHECK(comparison.find().empty());
+    REQUIRE(comparison.startOrderChanges().size() == 1);
+    CHECK(comparison.startOrderChanges()[0].changed == 1);
+    CHECK(comparison.startOrderChanges()[0].drivers == 4);
+
+    const Parsed fewer(volumeInOrder("ACD"));
+    const ItemChanges removed = removing(before.file('B'));
+    TreeComparison without(before.model, fewer.model, removed, orders);
+    CHECK(without.find().empty());
+    CHECK(without.startOrderChanges().empty());
+}
+
+TEST_CASE("The log of a build names the volumes that got another order")
+{
+    const Parsed before(volumeInOrder("ABCD"));
+    const UModelIndex volume = before.model.parent(before.file('A'));
+    std::vector<BuildLogEntry> log(3);
+    log[0].index = before.file('A');
+    log[0].result = BuildResults::Moved;
+    log[1].index = before.file('B');
+    log[1].result = BuildResults::Passed;
+    log[2].index = before.file('C');
+    log[2].result = BuildResults::Passed;
+    CHECK(otherOrdersIn(before.model, std::vector<BuildLogEntry>(1, log[0])).empty());
+    std::vector<OtherOrder> orders = otherOrdersIn(before.model, log);
+    REQUIRE(orders.size() == 1);
+    CHECK(orders[0].volume == volume);
+    CHECK_FALSE(orders[0].hasNewStartOrder);
+    log[2].index = volume;
+    log[2].result = BuildResults::Reordered;
+    orders = otherOrdersIn(before.model, log);
+    REQUIRE(orders.size() == 1);
+    CHECK(orders[0].hasNewStartOrder);
+}
+
 TEST_CASE("The comparison stops after 20 differences")
 {
     std::vector<std::string> files;

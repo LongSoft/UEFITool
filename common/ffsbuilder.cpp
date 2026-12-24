@@ -56,6 +56,26 @@ FfsBuilder::FfsBuilder(const TreeModel* treeModel)
       places(treeModel)
 { }
 
+std::vector<OtherOrder> otherOrdersIn(const TreeModel & model, const std::vector<BuildLogEntry> & log)
+{
+    std::vector<OtherOrder> orders;
+    for (size_t i = 0; i < log.size(); i++) {
+        const bool hasNewStartOrder = log[i].result == BuildResults::Reordered;
+        if (!hasNewStartOrder && log[i].result != BuildResults::Passed)
+            continue;
+        OtherOrder order = { log[i].index, hasNewStartOrder };
+        if (!hasNewStartOrder)
+            order.volume = model.parent(log[i].index);
+        size_t known = 0;
+        while (known < orders.size() && orders[known].volume != order.volume)
+            known++;
+        if (known == orders.size())
+            orders.push_back(order);
+        orders[known].hasNewStartOrder = orders[known].hasNewStartOrder || hasNewStartOrder;
+    }
+    return orders;
+}
+
 void FfsBuilder::reset()
 {
     clearResults();

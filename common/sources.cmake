@@ -239,6 +239,7 @@ SET(COMMON_BUILDER_SOURCES
  volumelayout.cpp
  microcodelayout.cpp
  renewedhashes.cpp
+ startorder.cpp
  third-party/LZMA/LzmaCompress.c
  third-party/LZMA/SDK/C/LzFind.c
  third-party/LZMA/SDK/C/LzmaEnc.c
