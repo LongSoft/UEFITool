@@ -153,6 +153,16 @@ struct OtherOrder {
 // The volumes that a build gave another order, by its log
 std::vector<OtherOrder> otherOrdersIn(const TreeModel & model, const std::vector<BuildLogEntry> & log);
 
+// What a build tries when a volume lacks room, one after the other until it fits. What a step gained is kept
+namespace RoomSteps {
+enum : UINT8 {
+    None = 0,
+    Window = 1,  // Pack the changed data with a larger LZMA window
+    Passing = 2, // Let files pass others that have to stay
+    Order = 3    // Pack the drivers in another order
+};
+}
+
 // How many items were built, and what became of the fields calculated for them
 struct BuildCounts {
     UINT32 volumes;
@@ -187,6 +197,9 @@ public:
     // The error of the first change that doesn't fit its item, without looking through the tree for what else the
     // changes affect
     UINT8 checkAlone(const UModelIndex & root, const ItemChanges & changes);
+
+    // The last step that a build may take when a volume lacks room, all if nothing else is said
+    void setLastRoomStep(const UINT8 step) { lastRoomStep = step; }
 
     // What isn't as it was, each item after the ones in it, with what the build decided in between. It is there
     // for a build that failed, too
@@ -240,12 +253,31 @@ private:
     };
 
     // What the data of a section was packed to in the round before
-    struct PackedBefore {
+    struct PackedOnce {
         UByteArray data;
         PackedData packed;
     };
+    struct PackedBefore {
+        UModelIndex index;
+        PackedOnce usual;
+        PackedOnce widened; // With the largest window, for a section that may have it
+    };
+
+    // What the rounds of a build start from
+    struct BuildStart {
+        std::set<const void*> changedItems;
+        std::vector<UINT32> newPlaces;
+    };
+
+    // What a build ended with, for one that failed
+    struct BuildEnd {
+        ReplaceResult failure;
+        std::vector<BuildLogEntry> log;
+        BuildCounts counts;
+    };
 
     const TreeModel* model;
+    UINT8 lastRoomStep;
     std::vector<ProtectedBytes> protectedBytes;
     std::vector<BuildLogEntry> logEntries;
     BuildCounts buildCounts;
@@ -267,12 +299,19 @@ private:
     std::map<const void*, NewReference> newReferences;             // Of the entries of FITs that lead to them
     std::map<const void*, std::map<UINT32, NewHash>> newHashes; // By the item that holds them, and the place in it
     std::map<const void*, PackedBefore> packedBefore;           // By the section. Packing takes long
+    std::set<const void*> widenedSections; // That may have a larger window, as a volume lacks room
+    bool lacksRoomForFiles;                // Whether that is what made the build fail
 
     void reset();
     void clearResults();
     UByteArray buildRoot(const UModelIndex & root);
     void buildUntilPlacesStay(const UModelIndex & root, UByteArray & image);
     void buildUntilHashesStay(const UModelIndex & root, UByteArray & image);
+    void buildAndCheck(const UModelIndex & root, UByteArray & image);
+    void startOver(const BuildStart & start);
+    bool widenSectionsIn(const UModelIndex & volume);
+    bool prepareStep(const UINT8 step, const UModelIndex & volume);
+    void buildWithMoreRoom(const UModelIndex & root, const BuildStart & start, UByteArray & image);
     bool isInOtherChange(const UModelIndex & index) const;
     bool markNewHash(const RenewableHash & hash, const UByteArray & oldImage, const UByteArray & image);
     void writeNewHash(const NewHash & hash, const UINT32 offset, const UINT32 place, BuiltBytes & item);
@@ -294,7 +333,7 @@ private:
     void setFailure(const UINT8 error, const UModelIndex & index, const UString & text, const UINT32 missing = 0,
                     const UModelIndex & blockedBy = UModelIndex());
     void logLayout(const UModelIndex & index, const std::vector<VolumePart> & parts, const VolumeLayout & layout);
-    void logPacking(const UModelIndex & index, const PackedData & packed);
+    void logPacking(const UModelIndex & index, const PackedData & packed, const UString & window = UString());
     bool isInBuild(const UModelIndex & root, const UModelIndex & index) const;
     ReplaceResult collectItems(const UModelIndex & root, const ItemChanges & changes,
                                std::vector<UModelIndex> & changed);
@@ -320,6 +359,9 @@ private:
     BuiltBytes buildChanged(const UModelIndex & index);
     BuiltBytes buildFitEntry(const UModelIndex & index, const NewReference & change);
     BuiltBytes buildReplacement(const UModelIndex & index, const ItemReplacement & replacement);
+    const PackedData & packOnce(const UModelIndex & index, const UByteArray & data, const PackingChoice & choice,
+                                PackedOnce & before) const;
+    const PackedData & packSection(const UModelIndex & index, const BuiltBytes & data);
     BuiltBytes buildPacked(const UModelIndex & index, const BuiltBytes & data);
     BuiltBytes buildSplitPart(const UModelIndex & index, const UINT32 itemBase, const bool isRest) const;
     bool buildItemsIn(const UModelIndex & index, BuiltBytes & data);

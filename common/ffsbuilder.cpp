@@ -51,9 +51,12 @@ static const size_t MAX_LINK_ROUNDS = 8;
 
 FfsBuilder::FfsBuilder(const TreeModel* treeModel)
     : model(treeModel),
+      lastRoomStep(RoomSteps::Order),
       buildCounts(),
       buildsAll(true),
-      places(treeModel)
+      places(treeModel),
+      hasNewCode(false),
+      lacksRoomForFiles(false)
 { }
 
 std::vector<OtherOrder> otherOrdersIn(const TreeModel & model, const std::vector<BuildLogEntry> & log)
@@ -92,6 +95,7 @@ void FfsBuilder::reset()
     newReferences.clear();
     newHashes.clear();
     packedBefore.clear();
+    widenedSections.clear();
 }
 
 void FfsBuilder::clearResults()
@@ -102,6 +106,7 @@ void FfsBuilder::clearResults()
     failure = ReplaceResult();
     distance = Distance();
     hasNewCode = false;
+    lacksRoomForFiles = false;
     movedUpdates.clear();
 }
 
@@ -374,12 +379,95 @@ ReplaceResult FfsBuilder::build(const UModelIndex & root, const ItemChanges & ch
     if (result.error != ReplaceErrors::None)
         return result;
 
-    buildUntilHashesStay(root, image);
-    if (failure.error == ReplaceErrors::None)
-        (void)checkPlaces(root, Distance(), root, false);
+    const BuildStart start = { changedItems, newPlaces };
+    buildAndCheck(root, image);
+    if (lacksRoomForFiles)
+        buildWithMoreRoom(root, start, image);
     if (failure.error != ReplaceErrors::None)
         image.clear();
     return failure;
+}
+
+void FfsBuilder::buildAndCheck(const UModelIndex & root, UByteArray & image)
+{
+    buildUntilHashesStay(root, image);
+    if (failure.error == ReplaceErrors::None)
+        (void)checkPlaces(root, Distance(), root, false);
+}
+
+// Forgets where the items of a build came to lie, and what followed from that. What was packed can be used again
+void FfsBuilder::startOver(const BuildStart & start)
+{
+    changedItems = start.changedItems;
+    newPlaces = start.newPlaces;
+    distances.clear();
+    newReferences.clear();
+    newHashes.clear();
+}
+
+// Lets the sections in a volume that were packed anew have a larger window. Returns false if there are none that
+// can get one
+bool FfsBuilder::widenSectionsIn(const UModelIndex & volume)
+{
+    std::map<const void*, PackedBefore>::const_iterator section = packedBefore.begin();
+    for (; section != packedBefore.end(); ++section) {
+        const UModelIndex & index = section->second.index;
+        const UINT32 dataSize = (UINT32)section->second.usual.data.size();
+        if (isInBuild(volume, index)
+            && canWidenWindow(compressionOfSection(model, index), model->body(index), dataSize))
+            widenedSections.insert(index.internalPointer());
+    }
+    return !widenedSections.empty();
+}
+
+// Gives the next build one more way to make room in a volume. Returns false if that would change nothing
+bool FfsBuilder::prepareStep(const UINT8 step, const UModelIndex & volume)
+{
+    return step == RoomSteps::Window && widenSectionsIn(volume);
+}
+
+// Tries the steps for a volume that lacks room, until the image fits. If it never does, the end is that of the
+// build that lacked the fewest bytes
+void FfsBuilder::buildWithMoreRoom(const UModelIndex & root, const BuildStart & start, UByteArray & image)
+{
+    static const char* const names[] = { "", "a larger window" };
+    static const UINT8 LAST_STEP = RoomSteps::Window;
+    std::vector<BuildLogEntry> stepEntries;
+    BuildEnd best = { failure, logEntries, buildCounts };
+    for (UINT8 step = RoomSteps::Window; step <= std::min(lastRoomStep, LAST_STEP); step++) {
+        const UModelIndex volume = best.failure.index;
+        const UINT32 missing = best.failure.missing;
+        const bool isTried = prepareStep(step, volume);
+        if (isTried) {
+            startOver(start);
+            buildAndCheck(root, image);
+        }
+        const bool fits = isTried && failure.error == ReplaceErrors::None;
+        UString text("nothing here gains from it");
+        if (fits)
+            text = usprintf("fits, %Xh bytes were lacking", missing);
+        else if (isTried && lacksRoomForFiles)
+            text = usprintf("lacks %Xh bytes, %Xh before", failure.missing, missing);
+        else if (isTried)
+            text = UString("fails for another reason than room");
+        BuildLogEntry entry = { };
+        entry.index = volume;
+        entry.result = BuildResults::Tried;
+        entry.text = usprintf("Step %u, %s: ", (UINT32)step, names[step]) + text;
+        stepEntries.push_back(entry);
+        if (fits)
+            break;
+        if (lacksRoomForFiles && failure.missing < missing) {
+            const BuildEnd end = { failure, logEntries, buildCounts };
+            best = end;
+        }
+    }
+    if (failure.error != ReplaceErrors::None) {
+        failure = best.failure;
+        logEntries = best.log;
+        buildCounts = best.counts;
+    }
+    logEntries.insert(logEntries.begin(), stepEntries.begin(), stepEntries.end());
 }
 
 UByteArray FfsBuilder::buildRoot(const UModelIndex & root)
@@ -1191,6 +1279,7 @@ bool FfsBuilder::placeFiles(const UModelIndex & index, const std::vector<VolumeP
         UString text = usprintf("Lacks %Xh bytes in front of its end", layout.missing);
         if (layout.blockedBy.isValid())
             text = usprintf("Lacks %Xh bytes in front of an item that stays", layout.missing);
+        lacksRoomForFiles = failure.error == ReplaceErrors::None;
         setFailure(ReplaceErrors::NoRoom, index, text, layout.missing, layout.blockedBy);
         return false;
     }
@@ -1759,11 +1848,12 @@ FfsBuilder::BuiltBytes FfsBuilder::buildReplacement(const UModelIndex & index, c
     return item;
 }
 
-void FfsBuilder::logPacking(const UModelIndex & index, const PackedData & packed)
+void FfsBuilder::logPacking(const UModelIndex & index, const PackedData & packed, const UString & window)
 {
     for (size_t i = 0; i < packed.attempts.size(); i++) {
         const PackingAttempt & attempt = packed.attempts[i];
-        UString text = UString("Packing with ") + attempt.settings + usprintf(": %Xh bytes", attempt.size);
+        UString text =
+            UString("Packing with ") + window + attempt.settings + usprintf(": %Xh bytes", attempt.size);
         if (attempt.size > attempt.room)
             text += usprintf(", %Xh too many", attempt.size - attempt.room);
         else
@@ -1774,21 +1864,59 @@ void FfsBuilder::logPacking(const UModelIndex & index, const PackedData & packed
     }
 }
 
+const PackedData & FfsBuilder::packOnce(const UModelIndex & index, const UByteArray & data,
+                                        const PackingChoice & choice, PackedOnce & before) const
+{
+    // Without a stream there is only the reason why, and that takes no time to find again
+    if (before.packed.bytes.isEmpty() || before.data != data) {
+        before.packed = packLike(data, compressionOfSection(model, index), model->body(index),
+                                 statedUnpackerMemory(model, index), choice);
+        before.data = data;
+    }
+    return before.packed;
+}
+
+// A size as people say it
+static UString sizeInWords(const UINT32 size)
+{
+    static const UINT32 KILOBYTE = 0x400;
+    static const UINT32 MEGABYTE = 0x100000;
+    if (size % MEGABYTE == 0)
+        return usprintf("%u MB", size / MEGABYTE);
+    if (size % KILOBYTE == 0)
+        return usprintf("%u KB", size / KILOBYTE);
+    return usprintf("%Xh bytes", size);
+}
+
+// Packs the data of a section, with a larger window if it may have one and that helps
+const PackedData & FfsBuilder::packSection(const UModelIndex & index, const BuiltBytes & data)
+{
+    PackedBefore & before = packedBefore[index.internalPointer()];
+    before.index = index;
+    const PackedData & usual = packOnce(index, data.bytes, PackingChoice(), before.usual);
+    logPacking(index, usual);
+    if (usual.bytes.isEmpty() || widenedSections.count(index.internalPointer()) == 0)
+        return usual;
+    PackingChoice choice;
+    choice.hasLargestWindow = true;
+    const PackedData & widened = packOnce(index, data.bytes, choice, before.widened);
+    const UString window = UString("a window of ") + sizeInWords(widened.window);
+    logPacking(index, widened, window + UString(", "));
+    if (widened.bytes.isEmpty() || widened.bytes.size() >= usual.bytes.size())
+        return usual;
+    addLogEntry(index, BuildResults::Widened,
+                UString("Packed with ") + window + UString(" instead of ") + sizeInWords(usual.window),
+                std::vector<UModelIndex>(1, data.changed));
+    return widened;
+}
+
 // An item whose unpacked data has a change in it. Data that came out as it was keeps its packed bytes
 FfsBuilder::BuiltBytes FfsBuilder::buildPacked(const UModelIndex & index, const BuiltBytes & data)
 {
     BuiltBytes item = asIs(index);
     if (data.bytes == model->uncompressedData(index))
         return item;
-    const bool isFirst = packedBefore.count(index.internalPointer()) == 0;
-    PackedBefore & before = packedBefore[index.internalPointer()];
-    if (isFirst || before.data != data.bytes) {
-        before.packed = packLike(data.bytes, compressionOfSection(model, index), model->body(index),
-                                 statedUnpackerMemory(model, index));
-        before.data = data.bytes;
-    }
-    const PackedData & packed = before.packed;
-    logPacking(index, packed);
+    const PackedData & packed = packSection(index, data);
     if (packed.bytes.isEmpty()) {
         setFailure(ReplaceErrors::NotPackable, index, UString("Not packed: ") + packed.problem);
         return item;
