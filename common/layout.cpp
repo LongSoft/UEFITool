@@ -109,7 +109,7 @@ static bool isBetter(const Placement & left, const Placement & right)
 // ends at the same position, or so far in front of it that a pad file fits between them
 static void keepBest(Placements & placements, const LayoutRules & rules)
 {
-    std::sort(placements.begin(), placements.end(), isBetter);
+    std::stable_sort(placements.begin(), placements.end(), isBetter);
     Placements best;
     for (size_t i = 0; i < placements.size(); i++) {
         bool isWorse = false;
