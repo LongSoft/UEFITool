@@ -723,20 +723,6 @@ class GuiProbe(unittest.TestCase):
                                                         'shortcut Ctrl+C is shared: a, b'])
 
 
-class FailedTests(unittest.TestCase):
-    OUTPUT = ('=====\n../tests/a_tests.cpp:10:\nTEST SUITE: Files\nTEST CASE:  A file is read\n\n'
-              '../tests/a_tests.cpp:12: ERROR: CHECK( 1 == 2 ) is NOT correct!\n\n'
-              '../tests/a_tests.cpp:14: ERROR: CHECK( 1 == 3 ) is NOT correct!\n\n=====\n'
-              '../tests/b_tests.cpp:20:\nTEST CASE:  A store is read\n  With a key\n\n'
-              '../tests/b_tests.cpp:22: ERROR: test case THREW exception: no\n\n=====\n'
-              '[doctest] test cases: 9 | 7 passed | 2 failed | 0 skipped\n')
-
-    def test_each_failed_test_is_named_once_with_its_first_line(self):
-        self.assertEqual(harness.failed_tests(self.OUTPUT),
-                         ['A file is read (a_tests.cpp:12)', 'A store is read (b_tests.cpp:22)'])
-        self.assertEqual(harness.failed_tests('[doctest] test cases: 9 | 9 passed\n'), [])
-
-
 class BuildStamps(unittest.TestCase):
     def test_a_build_is_stamped_only_when_it_passed_and_its_sources_stayed(self):
         folder = tempfile.mkdtemp()

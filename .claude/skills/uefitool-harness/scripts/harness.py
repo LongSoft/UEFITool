@@ -142,7 +142,8 @@ from concurrent.futures import ThreadPoolExecutor
 sys.dont_write_bytecode = True
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import boottest, buildertool, buildstate, commits, coverage, distill, guicheck, info_audit, lint  # noqa: E402
-import layoutcheck, passes, platforms, rebuildcheck, replacecheck, shape, snapread, steps, taskscheck  # noqa: E402
+import layoutcheck, passes, platforms, rebuildcheck, replacecheck, shape, snapread, steps  # noqa: E402
+import taskscheck, unitruns  # noqa: E402
 
 HOME = os.path.expanduser('~')
 REPO = os.path.abspath(os.path.join(os.path.dirname(__file__), '..', '..', '..', '..'))
@@ -173,6 +174,8 @@ BUILD_OPTIONS = {
             '-DCMAKE_CXX_FLAGS=-fprofile-instr-generate -fcoverage-mapping'],
 }
 BUILD_TYPES = {'cov': 'Debug'}
+# All but the programs themselves, and WebAssembly, which has a build of its own
+UNIT_BUILDS = [kind for kind in BUILD_OPTIONS if kind != 'root'] + ['wasm']
 # Snapshot backend -> (build kind, tool, tool options); the bruteforce ones parse in brute-force mode
 BACKENDS = {
     'nonqt': ('plain', 'uefitool_snapshot', []), 'qt': ('qt', 'uefitool_snapshot', []),
@@ -1798,48 +1801,39 @@ def cmd_ctest(a):
         sys.exit(1)
 
 
-def failed_tests(output):
-    """Each failed test of doctest's output once, with the place of its first failure"""
-    found, name = {}, None
-    for line in output.splitlines():
-        case = re.match(r'TEST CASE:\s+(.*)', line)
-        error = re.match(r'(\S+):(\d+): (?:FATAL )?ERROR:', line)
-        if case:
-            name = case.group(1)
-        elif error and name not in found:
-            found[name] = '%s (%s:%s)' % (name, os.path.basename(error.group(1)), error.group(2))
-    return list(found.values())
-
-
 def cmd_unit(a):
-    """Builds the unit test binary of each build and runs it: seconds, where the suites take many minutes, so a
-    new test is run right after it is written"""
-    good, failed = True, []
-    for kind in a.only.split(','):
+    """Builds the unit test binary of each build and runs it, in ranges at the same time: seconds, where the suites
+    take many minutes, so a new test is run right after it is written"""
+    kinds = a.only.split(',')
+    without = [kind for kind in kinds if kind not in UNIT_BUILDS]
+    if without:
+        sys.exit('no unit tests in %s; there are some in %s' % (', '.join(without), ', '.join(UNIT_BUILDS)))
+    arguments = a.args + (['-ts=' + ','.join(name.strip() for name in a.suites.split(','))] if a.suites else [])
+    env = dict(os.environ)
+    env.setdefault('QT_QPA_PLATFORM', 'offscreen')
+    problems = []
+    for kind in kinds:
         bdir = os.path.join(BUILDS, kind)
-        jobs = os.cpu_count() or 4
         if kind == 'wasm':
-            r, tests = build_wasm(bdir, jobs, False), ['node', os.path.join(bdir, 'uefitool_unit_tests.js')]
+            r = build_wasm(bdir, os.cpu_count() or 4, False)
+            tests = ['node', os.path.join(bdir, 'uefitool_unit_tests.js')]
         else:
             # The snapshot tool comes along, so that an image tried next shows the code just tested
             r = run(['true'] if a.as_built else ['cmake', '--build', bdir, '--target', 'uefitool_unit_tests',
-                                                 'uefitool_snapshot', '-j', str(jobs)])
+                                                 'uefitool_snapshot', '-j', str(os.cpu_count() or 4)])
             tests = [os.path.join(bdir, 'uefitool_unit_tests')]
         if r.returncode:
-            print('%-6s build FAILED\n%s' % (kind, (r.stdout + r.stderr)[-2000:]))
-            good = False
+            print('%-7s build FAILED\n%s' % (kind, (r.stdout + r.stderr)[-2000:]))
+            problems.append(kind + ': build')
             continue
-        r = run(tests + a.args)
-        summary = [l for l in r.stdout.splitlines() if l.startswith('[doctest] test cases') or 'ERROR' in l]
-        print('%-6s %s' % (kind, ' | '.join(summary[:6]) or r.stdout[-300:]))
-        if r.returncode:
-            print(r.stdout[-3000:])
-            good = False
-            failed += ['%-6s %s' % (kind, test) for test in failed_tests(r.stdout)]
+        result = unitruns.run(tests, arguments, os.path.join(bdir, 'unit-work'), a.jobs, env)
+        print('%-7s %d test cases, %d checks, %d problems' % (kind, result.total, result.assertions,
+                                                              len(result.problems)))
+        problems += ['%s: %s' % (kind, problem) for problem in result.problems]
     # Last, as whoever reads only the end of the output has to see them
-    for line in failed[:20]:
-        print('failed: ' + line)
-    if not good:
+    for problem in problems[:20]:
+        print('failed: ' + problem)
+    if problems:
         sys.exit(1)
 
 
@@ -2716,6 +2710,9 @@ def main():
     s.add_argument('--again', action='store_true', help=again_help)
     s = sub.add_parser('unit'); s.add_argument('--only', default='plain')
     s.add_argument('--as-built', action='store_true', help='run the tests as built, without building first')
+    s.add_argument('--suites', metavar='NAME,NAME', help='only the tests of these suites; * stands for anything')
+    s.add_argument('--jobs', type=int, default=max(1, (os.cpu_count() or 4) // 2),
+                   help='how many ranges of the tests to run at once')
     s.add_argument('args', nargs='*', help='doctest options, such as -tc="name*"')
     s = sub.add_parser('gui'); s.add_argument('images', nargs='*'); s.add_argument('--log')
     s = sub.add_parser('gui-probe'); s.add_argument('images', nargs='+')

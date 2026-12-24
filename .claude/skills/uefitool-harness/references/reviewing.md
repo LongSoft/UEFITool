@@ -14,8 +14,9 @@ Read this before the first review of a change, and whenever a difference needs a
      on its first and last lines, not on text `format` may have wrapped since.
    - Rename an identifier as a whole word, outside comments and strings, and read the comment hits: a plain
      replace changes the same word in prose, and the slip lands unnoticed.
-   - After writing or changing a unit test, run `harness.py unit` (seconds; `unit -- -tc='NAME*'` picks tests),
-     before any check that takes minutes.
+   - After writing or changing a unit test, run `harness.py unit --only plain,qt,san` (under a minute; `--suites
+     'NAME*'` picks suites, `unit -- -tc='NAME*'` tests), before any check that takes minutes. Only the sanitizer
+     build sees a read behind the end of a test's own data.
 3. **Rebuild and check:** `harness.py build && harness.py check`. It checks every set and backend, and lists
    the images that changed and the new ones without a baseline. `--sets` and `--backends` narrow it down.
    - The corpus `qt` run checks the model test of the same parse too, through the Qt snapshot tool's
