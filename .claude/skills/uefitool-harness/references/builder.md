@@ -262,13 +262,14 @@ has:
 
 | Mechanism | Covers by |
 |---|---|
-| `ami-v2`, `ami-v3` | address |
-| `dell-volume-hash` | whole volumes |
+| `ami-v2`, `ami-v3`, `insyde` | address |
+| `phoenix` | offset from the start of the flash, or from the first volume without a flash map |
+| `dell-volume-hash`, `lenovo-obb-digest` | whole volumes |
 
 `harness.py verify-check` compares it with the records in the baselines, over every image in a few minutes. A hash
 of a vendor that comes out right proves that we know what it covers. The program doesn't unpack anything, so it
 counts what lies in packed data and doesn't compare it. It tries every offset of an image that can be at 4 GB, and
-a hash is right if it is for one of them.
+a hash is right if it is for one of them. When the image holds the same bytes twice, either place is right.
 
 A new format gets its tests in `test_verifier.py` first, then the code in C, then its name in `MECHANISMS` of
 `verifycheck.py`. Read numbers byte by byte, and check each place with `is_inside` or `range_at` before you read

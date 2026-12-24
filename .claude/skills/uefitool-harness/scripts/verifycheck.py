@@ -13,7 +13,7 @@ import hashread
 import snapread
 import verifier
 
-MECHANISMS = ('ami-v2', 'ami-v3', 'dell-volume-hash')
+MECHANISMS = ('ami-v2', 'ami-v3', 'dell-volume-hash', 'insyde', 'phoenix', 'lenovo-obb-digest')
 TOP_FILE = uuid.UUID('1BA0062E-C779-4582-8566-336AE8F78F09').bytes_le
 FILE_HEADER_SIZE, FILE_SIZE = 24, 20  # The size has 3 bytes
 SECONDS = 300
@@ -77,14 +77,15 @@ def without_expected(verdicts, items):
 
 
 def best(verdicts):
-    """{(mechanism, place): verdict}, from verdicts in the order of the offsets that can be at 4 GB. A hash is
-    right if it is for one of them, and one that nothing relies on for one of them says nothing. Of equal verdicts
-    the last one counts, as more of the image lies below its offset"""
+    """{(mechanism, place): the verdicts that count}, from those for every offset that can be at 4 GB. A hash is
+    right if it is for one of them, and one that nothing relies on for one of them says nothing. The verdicts with
+    the most ranges count, and there are several when an image holds the same bytes twice"""
     found = {}
     for verdict in verdicts:
-        key = verdict.mechanism, verdict.place
-        if key not in found or RANKS[verdict.is_right] >= RANKS[found[key].is_right]:
-            found[key] = verdict
+        found.setdefault((verdict.mechanism, verdict.place), []).append(verdict)
+    for key, all_of_it in found.items():
+        ranks = [(RANKS[v.is_right], len(v.ranges)) for v in all_of_it]
+        found[key] = [v for v, rank in zip(all_of_it, ranks) if rank == max(ranks)]
     return found
 
 
@@ -97,16 +98,18 @@ def differences(ours, parsers):
     be read in several ways"""
     lines = []
     for mechanism, place in sorted(set(ours) | set(parsers)):
-        mine = ours.get((mechanism, place))
+        verdicts = ours.get((mechanism, place), [None])
+        mine = verdicts[-1]
         result, ranges = parsers.get((mechanism, place), (None, ()))
         is_valid = result == 'valid'
+        is_same_place = not is_valid or sorted(ranges) in [sorted(v.ranges) for v in verdicts if v]
         if mine is None and result != 'not-verified':
             text = 'not found'
         elif mine is None or mine.is_right is None:
             continue
         elif not mine.is_right and (not mine.ranges or result == 'not-verified'):
             continue
-        elif mine.is_right != is_valid or result is None or (is_valid and sorted(mine.ranges) != sorted(ranges)):
+        elif mine.is_right != is_valid or result is None or not is_same_place:
             text = '%s over %s' % ('right' if mine.is_right else 'wrong', text_of(mine.ranges))
         else:
             continue
@@ -115,29 +118,53 @@ def differences(ours, parsers):
     return lines
 
 
+def implied_tops(found, parsers):
+    """The offsets that the parser takes for 4 GB, where that isn't one of those in {offset: verdicts}. A hash that
+    is right over the parser's range proves it, wherever the offset came from"""
+    tops_of_parser = set()
+    for top, verdicts in found.items():
+        for v in verdicts:
+            _, ranges = parsers.get((v.mechanism, v.place), (None, ()))
+            shifts = {theirs - mine for (mine, _), (theirs, _) in zip(sorted(v.ranges), sorted(ranges))}
+            same_sizes = sorted(size for _, size in v.ranges) == sorted(size for _, size in ranges)
+            if v.is_right is False and same_sizes and len(shifts) == 1:
+                tops_of_parser.add(top + shifts.pop())
+    return tops_of_parser - set(found)
+
+
+def run_for(program, path, places):
+    """{offset: verdicts} for each of these offsets at 4 GB"""
+    found = {}
+    for top in sorted(places):
+        try:
+            found[top] = verifier.run(program, path, top, SECONDS)
+        except (OSError, subprocess.SubprocessError) as error:
+            text = getattr(error, 'stderr', None) or str(error)
+            raise RuntimeError('the verifier failed with the top %Xh: %s' % (top, text.strip()[:300])) from error
+        if found[top] is None:
+            raise RuntimeError('the verifier came to no end with the top %Xh' % top)
+    return found
+
+
 def check(job):
     """The result for (program, image, its snapshot). Without a snapshot the program only has to come to its end"""
     program, path, snapshot = job
     name, counts = os.path.basename(path), collections.Counter()
     with open(path, 'rb') as f:
         image = f.read()
-    verdicts = []
-    for top in sorted(tops(image)):
-        try:
-            found = verifier.run(program, path, top, SECONDS)
-        except (OSError, subprocess.SubprocessError) as error:
-            text = getattr(error, 'stderr', None) or str(error)
-            return Result(name, ['the verifier failed with the top %Xh: %s' % (top, text.strip()[:300])], counts)
-        if found is None:
-            return Result(name, ['the verifier came to no end with the top %Xh' % top], counts)
-        verdicts += found
     items = snapread.parse(snapread.read(snapshot)) if snapshot else []
-    ours = best(without_expected(verdicts, items))
-    for (mechanism, _), verdict in ours.items():
-        counts[mechanism, WORDS[verdict.is_right]] += 1
+    parsers, packed = recorded(items, MECHANISMS)
+    try:
+        found = run_for(program, path, tops(image))
+        more = {top for top in implied_tops(found, parsers) if 0 < top <= len(image)}
+        found.update(run_for(program, path, more))
+    except RuntimeError as error:
+        return Result(name, [str(error)], counts)
+    ours = best(without_expected([v for top in sorted(found) for v in found[top]], items))
+    for (mechanism, _), verdicts in ours.items():
+        counts[mechanism, WORDS[verdicts[0].is_right]] += 1
     if not snapshot:
         return Result(name, [], counts)
-    parsers, packed = recorded(items, MECHANISMS)
     for mechanism, count in packed.items():
         counts[mechanism, 'packed'] += count
     return Result(name, differences(ours, parsers), counts)

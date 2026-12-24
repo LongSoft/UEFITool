@@ -115,9 +115,31 @@ class Differences(unittest.TestCase):
 
 
     def test_right_for_two_ends(self):
-        """The verdict for the higher end counts, as the lower one can hide a second volume with the same hash"""
+        """The verdict with more ranges counts, as a lower end can hide a second volume with the same hash"""
         low, high = RIGHT._replace(ranges=((0, 0x20),)), RIGHT._replace(ranges=((0, 0x20), (0x400, 0x20)))
-        self.assertEqual(list(verifycheck.best([low, high]).values()), [high])
+        for verdicts in ([low, high], [high, low]):
+            self.assertEqual(list(verifycheck.best(verdicts).values()), [[high]])
+
+    def test_end_that_the_parser_implies(self):
+        """Its range lies 200h further on, so it takes an offset for 4 GB that is as much higher"""
+        parsers = {('ami-v3', 0x104): ('valid', tuple((o + 0x200, s) for o, s in RANGES))}
+        self.assertEqual(verifycheck.implied_tops({0x8000: [WRONG]}, parsers), {0x8200})
+        for verdict, other in ((RIGHT, parsers), (WRONG, {}), (WRONG._replace(ranges=()), parsers),
+                               (WRONG._replace(ranges=((0, 0x30), (0x1000, 0x800))), parsers)):
+            self.assertEqual(verifycheck.implied_tops({0x8000: [verdict]}, other), set())
+
+    def test_wrong_hash_without_a_record(self):
+        lines = verifycheck.differences(verifycheck.best([WRONG]), {})
+        self.assertEqual(len(lines), 1)
+        self.assertTrue(lines[0].endswith('but the parser has no record of it'), lines[0])
+
+    def test_two_equal_copies(self):
+        """The same address leads to either of them, and the parser may name any"""
+        first, second = (RIGHT._replace(place=0x300, ranges=((start, 0x20),)) for start in (0x400, 0x800))
+        for named, count in ((first, 0), (second, 0), (RIGHT._replace(ranges=((0xc00, 0x20),)), 1)):
+            parsers = {('ami-v3', 0x300): ('valid', named.ranges)}
+            lines = verifycheck.differences(verifycheck.best([first, second]), parsers)
+            self.assertEqual(len(lines), count, lines)
 
     def test_unused(self):
         """Read with the right top it says nothing, whatever it says with another one"""

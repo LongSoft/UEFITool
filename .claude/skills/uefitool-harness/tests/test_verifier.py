@@ -259,6 +259,173 @@ class DellTable(Program):
             self.assertEqual(self.verdicts(image), [Verdict('dell-volume-hash', False, DELL_HASH, ())])
 
 
+def volumes_and(content):
+    """Two volumes, and other bytes behind them"""
+    image = b''.join(hashlib.sha512(struct.pack('<I', i)).digest() for i in range(SIZE // 64))
+    image = with_bytes(with_bytes(image, 0, volume(0x1000, 1)), 0x2000, volume(0x800, 2))
+    return with_bytes(image, FILES, content)
+
+
+class InsydeMap(Program):
+    """The areas are the two volumes and a part of the second one"""
+    AREAS = ((0, 0x1000), (0x2000, 0x800), (0x2100, 0x100))
+    ENTRY_HASH = 52
+    ENTRY_SIZE = 84
+
+    def map_of(self, image, attributes=(0, 0, 0), entry_format=0, base=None):
+        entries = b''
+        for (offset, size), attribute in zip(self.AREAS, attributes):
+            entries += bytes(32) + struct.pack('<2QI', offset, size, attribute)
+            entries += sha256(image[offset:offset + size])
+        head = bytearray(struct.pack('<4s3I4BQ', b'HFDM', 28 + len(entries), 28, self.ENTRY_SIZE, entry_format,
+                                     1, 0, 0, address(0) if base is None else base))
+        head[19] = -sum(head) & 0xff
+        return bytes(head) + entries
+
+    def place(self, n):
+        return FILES + 28 + n * self.ENTRY_SIZE + self.ENTRY_HASH
+
+    def test_areas(self):
+        image = volumes_and(self.map_of(volumes_and(b'')))
+        right = [Verdict('insyde', True, self.place(n), (area,)) for n, area in enumerate(self.AREAS)]
+        self.assertEqual(self.verdicts(image), right)
+        self.assertEqual([v.is_right for v in self.verdicts(changed(image, 0x2150))], [True, False, False])
+
+    def test_areas_that_can_change(self):
+        image = volumes_and(self.map_of(volumes_and(b''), attributes=(1, 0, 1)))
+        self.assertEqual([v.place for v in self.verdicts(image)], [self.place(1)])
+
+    def test_maps_that_are_none(self):
+        content, unknown = self.map_of(volumes_and(b'')), self.map_of(volumes_and(b''), entry_format=1)
+        for name, other in (('checksum', changed(content, 19)), ('entries', unknown), ('signature', content[1:])):
+            with self.subTest(name=name):
+                self.assertEqual(self.verdicts(volumes_and(other)), [])
+
+    def test_damaged_maps(self):
+        content = self.map_of(volumes_and(b''))
+        for size in (4, 27, 28, 28 + 83, 28 + 84):
+            self.assertEqual(self.verdicts(volumes_and(b'')[:FILES] + content[:size]), [])
+        for base in (0, address(0) - 0x10000, 0xFFFFFFFFFFFFFFF0):
+            self.assertEqual(self.verdicts(volumes_and(self.map_of(volumes_and(b''), base=base))), [])
+
+
+class PhoenixFile(Program):
+    GUID = uuid.UUID('389CC6F2-1EA8-467B-AB8A-78E769AE2A15')
+    HASH = FILES + 24 + 12
+    RANGES = ((0, 0x1000), (0x2000, 0x700))
+
+    def file(self, image, ranges, algorithm='sha256', start=0):
+        table = b'$HASHTBL' + struct.pack('<I', len(ranges))
+        for offset, size in ranges:
+            data = image[start + offset:start + offset + size]
+            table += hashlib.new(algorithm, data).digest() + struct.pack('<2I', offset, size)
+        file = bootcode.ffs_file(1, bootcode.RAW_TYPE, table)
+        return bootcode.finished(self.GUID.bytes_le + file[16:])
+
+    def flash_map(self, *ends):
+        """Maps with an area that ends at each of these offsets from the start of the flash"""
+        return b''.join(b'_FLASH_MAP' + struct.pack('<HI', 1, 0) + bytes(20)
+                        + struct.pack('<QII', 0, 0x100, end - 0x100) for end in ends)
+
+    def test_both_algorithms(self):
+        for algorithm, step in (('sha256', 40), ('sha384', 56)):
+            with self.subTest(algorithm=algorithm):
+                image = volumes_and(self.file(volumes_and(b''), self.RANGES, algorithm))
+                right = [Verdict('phoenix', True, self.HASH + n * step, (r,)) for n, r in enumerate(self.RANGES)]
+                self.assertEqual(self.verdicts(image), right)
+                self.assertEqual([v.is_right for v in self.verdicts(changed(image, 0x2600))], [True, False])
+
+    def test_offsets_without_a_flash_map(self):
+        """They count from the first volume"""
+        shift = 0x300
+        image = b'\x55' * shift + volumes_and(self.file(volumes_and(b''), self.RANGES))
+        self.assertEqual([(v.is_right, v.ranges) for v in self.verdicts(image)],
+                         [(True, ((o + shift, s),)) for o, s in self.RANGES])
+
+    def test_offsets_with_a_flash_map(self):
+        """They count from the start of the flash, which ends with the image"""
+        plain = volumes_and(b'')
+        start = 0x1800
+        file = self.file(plain, ((0x800, 0x800),), start=start)
+        image = with_bytes(volumes_and(file), 0x9000, self.flash_map(SIZE - start))
+        self.assertEqual([(v.is_right, v.ranges) for v in self.verdicts(image)], [(True, ((0x2000, 0x800),))])
+
+    def test_flash_maps_that_disagree(self):
+        """They aren't used"""
+        file = self.file(volumes_and(b''), self.RANGES)
+        image = with_bytes(volumes_and(file), 0x9000, self.flash_map(SIZE - 0x1800, 0x4000))
+        self.assertEqual([v.is_right for v in self.verdicts(image)], [True, True])
+
+    def test_file_that_states_the_size_of_its_table(self):
+        """The end of the table lies behind it"""
+        file = bytearray(self.file(volumes_and(b''), self.RANGES))
+        struct.pack_into('<I', file, 20, file[23] << 24 | len(file) - 24)
+        image = volumes_and(bootcode.finished(bytes(file)))
+        self.assertEqual([v.is_right for v in self.verdicts(image)], [True, True])
+
+    def test_range_listed_twice(self):
+        """The second time with a hash from before its data were there"""
+        file = bytearray(self.file(volumes_and(b''), (self.RANGES[0], self.RANGES[0])))
+        file[24 + 12 + 40:24 + 12 + 72] = sha256(b'\xff' * 0x1000)
+        self.assertEqual([v.is_right for v in self.verdicts(volumes_and(bytes(file)))], [True, None])
+
+    def test_damaged_tables(self):
+        file = self.file(volumes_and(b''), self.RANGES)
+        for count in (0xFFFFFFFF, 0x10000):
+            other = bytearray(file)
+            struct.pack_into('<I', other, 24 + 8, count)
+            self.assertEqual(self.verdicts(volumes_and(bytes(other))), [])
+        for ranges in (((0x1000, SIZE),), ((0xFFFFFFF0, 0x20),)):
+            self.assertEqual(self.verdicts(volumes_and(self.file(volumes_and(b''), ranges))), [])
+        for size in (1, 24, 35, 36, 60):
+            self.assertEqual(self.verdicts(volumes_and(b'')[:FILES] + file[:size]), [])
+
+
+class LenovoDigest(Program):
+    NAMES = ('F57757FC-2603-404F-AAE2-34C6232388E8', '9073C955-F663-4CFE-9C04-136E0CAF2836')
+
+    def file(self, guid, digest, rest=b'', is_name_first=False):
+        name = bootcode.section(0x15, 'ObbDigest\0'.encode('utf-16-le'))
+        parts = [bootcode.section(bootcode.RAW_SECTION, digest + rest), name]
+        if is_name_first:
+            parts.reverse()
+        sections = parts[0] + bytes(-len(parts[0]) % 4) + parts[1]
+        file = bootcode.ffs_file(1, bootcode.FREEFORM_TYPE, sections)
+        return bootcode.finished(uuid.UUID(guid).bytes_le + file[16:])
+
+    def test_both_files(self):
+        digest = sha256(volume(0x800, 2))
+        for guid, rest in zip(self.NAMES, (b'', struct.pack('<2I', address(0x2000), 0x800) + b'\xff' * 40)):
+            with self.subTest(guid=guid):
+                image = volumes_and(self.file(guid, digest, rest))
+                right = Verdict('lenovo-obb-digest', True, FILES + 28, ((0x2000, 0x800),))
+                self.assertEqual(self.verdicts(image), [right])
+                wrong = right._replace(is_right=False, ranges=())
+                self.assertEqual(self.verdicts(changed(image, 0x27ff)), [wrong])
+
+    def test_name_in_front_of_the_digest(self):
+        image = volumes_and(self.file(self.NAMES[0], sha256(volume(0x800, 2)), is_name_first=True))
+        self.assertEqual([(v.is_right, v.place) for v in self.verdicts(image)], [(True, FILES + 24 + 24 + 4)])
+
+    def test_two_volumes(self):
+        file = self.file(self.NAMES[0], sha256(volume(0x800, 2)))
+        image = with_bytes(volumes_and(file), 0x3000, volume(0x800, 2))
+        self.assertEqual([v.ranges for v in self.verdicts(image)], [((0x2000, 0x800), (0x3000, 0x800))])
+
+    def test_volume_in_another_one(self):
+        """Only the outer one counts"""
+        inner = volume(0x200, 3)
+        outer = volume(0x800, 2)[:0x100] + inner + volume(0x800, 2)[0x300:]
+        for data, is_right in ((inner, False), (outer, True)):
+            image = with_bytes(volumes_and(self.file(self.NAMES[0], sha256(data))), 0x2000, outer)
+            self.assertEqual([v.is_right for v in self.verdicts(image)], [is_right])
+
+    def test_files_without_a_digest(self):
+        for digest, rest in ((b'\xff' * 32, b''), (b'\1' * 31, b''), (b'\1' * 32, b'\1')):
+            image = volumes_and(self.file(self.NAMES[0], digest, rest))
+            self.assertEqual(self.verdicts(image), [])
+
+
 class Driver(unittest.TestCase):
     def setUp(self):
         self.dir = tempfile.mkdtemp()

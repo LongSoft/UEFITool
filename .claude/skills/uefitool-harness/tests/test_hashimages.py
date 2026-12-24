@@ -43,13 +43,23 @@ class HashFiles(unittest.TestCase):
         first = first_volume()
         files = hashimages.hash_files(first, (0, VOLUME), FOUR_GB - SIZE)
         found = self.verdicts(image_with(files, first))
-        self.assertEqual(sorted(v.mechanism for v in found), ['ami-v2', 'ami-v2', 'ami-v3', 'dell-volume-hash'])
+        self.assertEqual([v.mechanism for v in found], ['ami-v2', 'ami-v2', 'ami-v3', 'phoenix', 'phoenix',
+                                                        'dell-volume-hash', 'lenovo-obb-digest'])
         self.assertTrue(all(v.is_right for v in found))
 
     def test_files_without_addresses(self):
         first = first_volume()
         found = self.verdicts(image_with(hashimages.hash_files(first, (0, VOLUME), None), first))
-        self.assertEqual([(v.mechanism, v.is_right) for v in found], [('dell-volume-hash', True)])
+        self.assertEqual([(v.mechanism, v.is_right) for v in found],
+                         [('dell-volume-hash', True), ('lenovo-obb-digest', True)])
+
+    def test_map_of_areas(self):
+        """It lies between two volumes, and only the areas that can't change have a hash that counts"""
+        first = first_volume()
+        content = hashimages.insyde_map(first, (0, VOLUME), FOUR_GB - SIZE).content
+        found = self.verdicts(first + content + hashimages.volume_with([], SIZE - VOLUME - len(content)))
+        self.assertEqual([(v.mechanism, v.is_right) for v in found], [('insyde', True)] * 2)
+        self.assertEqual([v.ranges for v in found], [((0, VOLUME // 2),), ((VOLUME // 2, VOLUME // 2),)])
 
     def test_every_hash_is_at_its_place(self):
         """With other bytes there, and nowhere else, it is wrong"""
@@ -57,13 +67,20 @@ class HashFiles(unittest.TestCase):
         files = hashimages.hash_files(first, (0, VOLUME), FOUR_GB - SIZE)
         image = image_with(files, first)
         places = hashimages.places(image, files)
-        self.assertEqual(len(places), 4)
+        self.assertEqual(len(places), 7)
         for place in places:
             with self.subTest(place=place):
                 changed = bytes(byte ^ 1 for byte in image[place.offset:place.offset + place.size])
                 other = hashimages.with_bytes(image, place.offset, changed)
                 self.assertEqual([(v.place, v.mechanism) for v in self.verdicts(other) if not v.is_right],
                                  [(place.offset, place.mechanism)])
+
+    def test_places_are_in_the_order_of_the_image(self):
+        first = first_volume()
+        files = hashimages.hash_files(first, (0, VOLUME), FOUR_GB - SIZE)
+        places = hashimages.places(image_with(files, first), files[::-1])
+        self.assertEqual(places, hashimages.places(image_with(files, first), files))
+        self.assertEqual([p.offset for p in places], sorted(p.offset for p in places))
 
     def test_hashes_of_another_image(self):
         first, other = first_volume(), hashimages.volume_with([], VOLUME)
@@ -72,7 +89,7 @@ class HashFiles(unittest.TestCase):
         new = image_with(hashimages.hash_files(other, (0, VOLUME), FOUR_GB - SIZE), other)
         self.assertTrue(all(v.is_right for v in self.verdicts(new)))
         stale = hashimages.with_old_hashes(new, old, files)
-        self.assertEqual([v.is_right for v in self.verdicts(stale)], [False] * 4)
+        self.assertEqual([v.is_right for v in self.verdicts(stale)], [False] * 7)
         self.assertEqual(stale[:VOLUME], other)
 
 

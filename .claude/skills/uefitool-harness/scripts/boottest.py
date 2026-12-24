@@ -63,7 +63,8 @@ RISKS = (*HASH_RISKS, 'recovery', 'moved-target', 'wrong-checksum', 'own-file', 
 REFUSED = 3  # Its exit code for changes that nothing allows
 # How UEFIBuilder names the hashes that the verifier finds, and the questions about them, answered or not
 HASH_NAMES = {'ami-v2': 'AMI v2 protected range hash', 'ami-v3': 'AMI v3 protected range hash',
-              'dell-volume-hash': 'Dell volume hash'}
+              'dell-volume-hash': 'Dell volume hash', 'insyde': 'Insyde flash map hash',
+              'phoenix': 'Phoenix protected range hash', 'lenovo-obb-digest': 'Lenovo OBB digest'}
 ASKED = re.compile(r'^( *)(?:Question|Allowed) (\S+): .*\n((?:\1 +.*\n)*)', re.M)
 # The file that lists the drivers to start first, which firmware looks up by its name
 DXE_APRIORI = uuid.UUID('fc510ee7-ffdc-11d4-bd41-0080c73c8881').bytes_le
@@ -615,8 +616,8 @@ def with_verifier(images):
 
 def with_hash_files(images, name, firmware):
     """A firmware with hash files over the volume that holds its drivers, and these files. They go into the last
-    volume, which starts the machine. Firmware with one volume gets a second one in the gap behind it, as no hash
-    can cover itself"""
+    volume, which starts the machine, and Insyde's map into the gap in front of it. Firmware with one volume gets
+    a second one in that gap, as no hash can cover itself"""
     flash = packed_volume(firmware)[3]
     covered = flash['base'], snapread.size(flash)
     if not images.machine.is_below_4_gb:
@@ -624,13 +625,16 @@ def with_hash_files(images, name, firmware):
         volume = hashimages.volume_with([f.content for f in files], HASH_VOLUME_SIZE)
         image = hashimages.with_bytes(firmware.image, sum(covered), volume)
         return Firmware(images.tools, images.saved(name, image), images.work), files
-    path = firmware.path
-    files = hashimages.hash_files(firmware.image, covered, bootmachines.FOUR_GB - len(firmware.image))
-    last = [i for i in firmware.items if i['type'] == 'Volume' and i['base'] is not None][-1]
+    address = bootmachines.FOUR_GB - len(firmware.image)
+    files = hashimages.hash_files(firmware.image, covered, address)
+    flash_map = hashimages.insyde_map(firmware.image, covered, address)
+    path = images.saved(name + '-map', hashimages.with_bytes(firmware.image, sum(covered), flash_map.content))
+    items = Firmware(images.tools, path, images.work).items
+    last = [i for i in items if i['type'] == 'Volume' and i['base'] is not None][-1]
     for n, file in enumerate(files):
         content = images.new_bytes('%s%d' % (name, n), file.content)
         path = images.built('%s%d' % (name, n), ['--insert-into', last['path'], content], path)
-    return Firmware(images.tools, path, images.work), files
+    return Firmware(images.tools, path, images.work), [*files, flash_map]
 
 
 def boot_hashes(images, machine):
