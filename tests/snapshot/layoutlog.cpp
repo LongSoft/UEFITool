@@ -247,12 +247,12 @@ static size_t countReferencesInto(const TreeModel & model, const UModelIndex & i
 // The last step that a build took to make room, by the counts of its results
 static UINT8 lastRoomStep(const size_t (&counts)[BuildResults::Unchanged + 1])
 {
+    if (counts[BuildResults::Widened] > 0)
+        return RoomSteps::Window;
     if (counts[BuildResults::Reordered] > 0)
         return RoomSteps::Order;
     if (counts[BuildResults::Passed] > 0)
         return RoomSteps::Passing;
-    if (counts[BuildResults::Widened] > 0)
-        return RoomSteps::Window;
     return RoomSteps::None;
 }
 

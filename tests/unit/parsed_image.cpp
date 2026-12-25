@@ -14,6 +14,7 @@
 
 #include "parsed_image.h"
 
+#include "../../common/compression/packing.h"
 #include "../../common/compression/tiano.h"
 #include "../../common/formats/uefi/uefi_file.h"
 #include "../../common/formats/uefi/uefi_pe.h"
@@ -180,6 +181,27 @@ std::string packedVolume(const char letter, const std::vector<std::string> & fil
     const UByteArray stream = tianoCompress(toBytes(section), COMPRESSION_ALGORITHM_EFI11);
     return ffsFile((UINT8)letter, EFI_FV_FILETYPE_FIRMWARE_VOLUME_IMAGE,
                    compressedSection(stream, (UINT32)section.size()));
+}
+
+// The bits of context, and the window behind them
+static const size_t LZMA_SETTINGS_SIZE = 5;
+
+// Data packed with a window of a size
+static std::string packedWith(const std::string & data, const UINT32 window)
+{
+    std::string settings(LZMA_SETTINGS_SIZE, '\0');
+    settings[0] = '\x5D';
+    put(settings, 1, window, sizeof(window));
+    const UByteArray stream =
+        packLike(toBytes(data), COMPRESSION_ALGORITHM_LZMA, toBytes(settings + std::string(0x20, '\0'))).bytes;
+    REQUIRE_FALSE(stream.isEmpty());
+    return textOf(stream);
+}
+
+std::string lzmaVolume(const std::vector<std::string> & files, const UINT32 window, const size_t size)
+{
+    const std::string section = ffsSection(EFI_SECTION_FIRMWARE_VOLUME_IMAGE, ffsVolume(files, size));
+    return ffsFile('P', EFI_FV_FILETYPE_FIRMWARE_VOLUME_IMAGE, lzmaSection(packedWith(section, window)));
 }
 
 std::string volumeAround(const std::string & files, const size_t room)

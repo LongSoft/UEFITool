@@ -89,7 +89,8 @@ TEST_CASE("Each risk has a name that a user can allow it by")
     CHECK(riskName(RiskKinds::OwnFile) == UString("own-file"));
     CHECK(riskName(RiskKinds::StartOrder) == UString("start-order"));
     CHECK(riskName(RiskKinds::VolumeVersion) == UString("volume-version"));
-    CHECK((UINT8)RiskKinds::Last == (UINT8)RiskKinds::VolumeVersion);
+    CHECK(riskName(RiskKinds::LargerWindow) == UString("larger-window"));
+    CHECK((UINT8)RiskKinds::Last == (UINT8)RiskKinds::LargerWindow);
 }
 
 TEST_CASE("A change that nothing stands against can be saved, and one that changes nothing can't")
@@ -1045,20 +1046,25 @@ TEST_CASE("Files that pass one that has to stay are no fault, but no driver star
     CHECK(summary(started) == "refused 3 ");
 }
 
-TEST_CASE("Data that is packed with a larger window is a note")
+TEST_CASE("Data that is packed with a larger window is a question, with each section")
 {
     const Parsed before(volumeInOrder("ABC"));
     const std::string text = "Packed with a window of 16 MB instead of 8 MB";
     std::vector<BuildLogEntry> log(1, logged(BuildResults::Widened, before.raw('A'), text));
     const BuildOutcome one = outcomeInOrder(before, "ABC", log);
-    REQUIRE(one.notes.size() == 1);
-    CHECK(one.notes[0].index == before.raw('A'));
-    CHECK(str(one.notes[0].text) == text + ", as there was too little room");
+    REQUIRE(summary(one) == "larger-window 1 ");
+    CHECK(
+        str(one.questions[0].text)
+        == "Data is packed with a larger LZMA window than before, as nothing else made enough room. Firmware may "
+           "not be able to unpack it, and nothing here can tell");
+    CHECK(one.questions[0].items[0].index == before.raw('A'));
+    CHECK(str(one.questions[0].items[0].text) == str(nameOf(before.model, before.raw('A'))) + ": " + text);
+    CHECK(one.notes.empty());
     log.push_back(logged(BuildResults::Widened, before.raw('B'), text));
     const BuildOutcome two = outcomeInOrder(before, "ABC", log);
-    REQUIRE(two.notes.size() == 1);
-    CHECK(two.notes[0].index == before.raw('A'));
-    CHECK(str(two.notes[0].text) == "2 sections packed with larger windows, as there was too little room");
+    REQUIRE(summary(two) == "larger-window 2 ");
+    CHECK(two.questions[0].items[1].index == before.raw('B'));
+    CHECK(two.notes.empty());
 }
 
 TEST_CASE("Nothing in a PFR update capsule can be changed, and the rest of its image can")

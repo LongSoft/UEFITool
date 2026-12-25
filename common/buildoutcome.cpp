@@ -67,6 +67,7 @@ UString riskName(const UINT8 risk)
         case RiskKinds::OwnFile:        return UString("own-file");
         case RiskKinds::StartOrder:     return UString("start-order");
         case RiskKinds::VolumeVersion:  return UString("volume-version");
+        case RiskKinds::LargerWindow:   return UString("larger-window");
     }
     return UString();
 }
@@ -93,6 +94,10 @@ static UString riskText(const UINT8 risk)
             return UString(
                 "A volume changes from FFSv2 to FFSv3, as something in it gets larger than 16 MB. Only a "
                 "start shows whether all of the firmware can read it");
+        case RiskKinds::LargerWindow:
+            return UString(
+                "Data is packed with a larger LZMA window than before, as nothing else made enough room. "
+                "Firmware may not be able to unpack it, and nothing here can tell");
     }
     return UString("There are warnings or errors about the new data");
 }
@@ -635,6 +640,7 @@ private:
     void judgeItems();
     void judgeStartOrders();
     void judgeVersions();
+    void judgeWindows();
     void judgeEffects(const std::vector<BuildEffect> & effects);
     void judgeCopies();
     void judgeCores();
@@ -653,7 +659,6 @@ private:
     std::vector<const BuildLogEntry*> logged(const UINT8 result) const;
     void addBinaryNotes();
     void addPassedNote();
-    void addWidenedNote();
     void addHashNote();
     void addTableNote();
 };
@@ -735,6 +740,17 @@ void BuildJudge::judgeVersions()
         }
         questions[RiskKinds::VolumeVersion].push_back(
             lineOf(volume, nameOf(before.model, volume) + UString(", for ") + reason));
+    }
+}
+
+// EDK2's unpacker needs no more memory for a larger window, but nothing tells whether an image has that one
+void BuildJudge::judgeWindows()
+{
+    const std::vector<const BuildLogEntry*> widened = logged(BuildResults::Widened);
+    for (size_t i = 0; i < widened.size(); i++) {
+        const UModelIndex & section = widened[i]->index;
+        questions[RiskKinds::LargerWindow].push_back(
+            lineOf(section, nameOf(before.model, section) + UString(": ") + widened[i]->text));
     }
 }
 
@@ -1262,17 +1278,6 @@ void BuildJudge::addPassedNote()
     outcome.notes.push_back(lineOf(file, text + UString(FOR_ROOM)));
 }
 
-void BuildJudge::addWidenedNote()
-{
-    const std::vector<const BuildLogEntry*> widened = logged(BuildResults::Widened);
-    if (widened.empty())
-        return;
-    UString text = widened[0]->text;
-    if (widened.size() > 1)
-        text = usprintf("%u sections packed with larger windows", (UINT32)widened.size());
-    outcome.notes.push_back(lineOf(widened[0]->index, text + UString(FOR_ROOM)));
-}
-
 // Whether a line of the log is about a hash
 static bool isAboutHash(const TreeModel & model, const BuildLogEntry & entry, const RenewableHash & hash)
 {
@@ -1366,7 +1371,6 @@ void BuildJudge::judgeLog()
     }
     addBinaryNotes();
     addPassedNote();
-    addWidenedNote();
     addHashNote();
     addTableNote();
 }
@@ -1407,6 +1411,7 @@ BuildOutcome BuildJudge::judge()
     judgeItems();
     judgeStartOrders();
     judgeVersions();
+    judgeWindows();
     const std::vector<BuildEffect> effects = effectsOf(before, after, changedPairs());
     judgeEffects(effects);
     judgeCopies();

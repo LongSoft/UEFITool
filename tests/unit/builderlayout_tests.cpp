@@ -815,8 +815,8 @@ TEST_CASE("The log of a build that fails says what was tried, what stays and wha
     CHECK(decisionsOn(before.model, log, before.file('A')).empty());
     CHECK(decisionsOn(before.model, log, before.file('C')) == "Stays, as its file attributes say so\n");
     CHECK(decisionsOn(before.model, log, volume)
-          == "Step 1, a larger window: nothing here gains from it\n"
-             "Step 2, files pass those that stay: lacks 8h bytes, 8h before\n"
+          == "Step 1, files pass those that stay: lacks 8h bytes, 8h before\n"
+             "Step 3, a larger window: nothing here gains from it\n"
              "Laid out anew: items 5, staying 1, room in empty pad files 80h\n"
              "Lacks 8h bytes in front of an item that stays: C\n");
     REQUIRE_FALSE(log.empty());

@@ -77,6 +77,9 @@ std::string oldLargeFile(const char letter, const std::string & data);
 // A volume with the GUID of another file system, and the right checksum for that
 std::string withFileSystem(std::string volume, const UByteArray & guid);
 
+// The same with the letter P, a size, and an LZMA packer with a window of a size
+std::string lzmaVolume(const std::vector<std::string> & files, const UINT32 window, const size_t size);
+
 // A volume of files, a last one with the letter W, and so much free space at least
 std::string volumeAround(const std::string & files, const size_t room);
 

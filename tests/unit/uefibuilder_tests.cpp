@@ -174,6 +174,25 @@ TEST_CASE("Drivers get another order only with an answer, and a list of changes 
     CHECK(contentOf(folder.output) == first);
 }
 
+TEST_CASE("Packed data gets a larger window only with an answer, and the help names it")
+{
+    BuilderFolder folder;
+    const std::string noise = noiseOf(0x10000, 1);
+    const std::string twins = lzmaVolume({ noisyDriver('A', noise), noisyDriver('B', noise) }, 0x4000, 0x28000);
+    const std::string image = folder.file("image.bin", volumeAround(twins, 0x200));
+    folder.file("n.ffs", noisyDriver('N', noiseOf(0x1000, 'N')));
+    const std::string list = folder.list("insert after " + guidOf('B') + " n.ffs");
+    const Run open = runWith({ image, list, "-o", folder.output });
+    CHECK(open.code == ExitCodes::OpenQuestions);
+    CHECK(holds(open.out, "Question larger-window: "));
+    CHECK(holds(open.out, "Packed with a window of 16 MB instead of 16 KB"));
+    CHECK_FALSE(isThere(folder.output));
+
+    CHECK(runWith({ image, list, "-o", folder.output, "--allow", "larger-window" }).code == ExitCodes::Done);
+    CHECK(isThere(folder.output));
+    CHECK(holds(runWith({ "--help" }).out, "larger-window"));
+}
+
 // The first bytes of the hash of a volume, as the log shows them
 static std::string startOfHash(const std::string & volume)
 {

@@ -36,9 +36,9 @@ Both the GUI and UEFIBuilder correct what depends on the changed bytes, and say 
 * **Checksums of ACPI and Video BIOS tables** follow a patch of their section or a new body for it, if they were right before.
 * **Signatures**, and the hashes under them, such as those of Boot Guard, stay as they are, since only the vendor can sign them anew. A question tells which of them won't be right any more.
 * **Room:** files move up into empty pad files and free space. Where that isn't enough, three more ways are tried, each only if those before it don't make enough room:
-  1. Changed data is packed with a larger LZMA window.
-  2. Files move past those that have to stay in their places.
-  3. Drivers in packed volumes get another order, which packs better. Most firmware starts them by what they need and not by their order, but nothing in an image can tell, so this is a question. Drivers that use the processor's, the timer's or the interrupt protocols without stating it go first and keep their order, as firmware can crash in some of its starts without it.
+  1. Files move past those that have to stay in their places.
+  2. Drivers in packed volumes get another order, which packs better. Most firmware starts them by what they need and not by their order, but nothing in an image can tell, so this is a question. Drivers that use the processor's, the timer's or the interrupt protocols without stating it go first and keep their order, as firmware can crash in some of its starts without it.
+  3. Changed data is packed with a larger LZMA window. Otherwise it always keeps the one it had. Firmware may not be able to unpack data with a larger one, and nothing in an image can tell, so this is a question too. Drivers keep their order where the larger window alone makes enough room.
 
 ## Changing images in the GUI
 

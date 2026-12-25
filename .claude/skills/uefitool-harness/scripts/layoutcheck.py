@@ -20,12 +20,13 @@ STEP = re.compile(r'^# (grow by [0-9A-F]+h|shrink|remove|double) \[([0-9.]+)\] '
 ERROR = re.compile(r'^error (\d+) missing ([0-9A-F]+)h$')
 MESSAGE = re.compile(r'^message \[([0-9.]+|-)\] (warning|error) (.*)$')
 BUILT = re.compile(r'^built moved=\d+ linked=\d+ notLinked=(?P<not_linked>\d+) grown=\d+ '
-                   r'passed=(?P<passed>\d+) reordered=(?P<reordered>\d+) widened=\d+ versions=(?P<versions>\d+)$')
+                   r'passed=(?P<passed>\d+) reordered=(?P<reordered>\d+) widened=(?P<widened>\d+) '
+                   r'versions=(?P<versions>\d+)$')
 IMAGE = re.compile(r'^image [0-9a-f]{64}$')  # The SHA-256 of what was built, to compare two builders
 COPY = re.compile(r'^copy \[([0-9.]+)\]$')  # Where the copy of a doubled item is
 HASH_RISKS = {'broken-hash', 'unverified-hash'}
 EFFECT_RISKS = HASH_RISKS | {'recovery', 'moved-target', 'wrong-checksum', 'start-order'}
-RISKS = '|'.join(sorted(EFFECT_RISKS | {'own-file', 'volume-version'}))
+RISKS = '|'.join(sorted(EFFECT_RISKS | {'own-file', 'volume-version', 'larger-window'}))
 REFUSALS = 'build|not-parsed|tree|message|not-linked|container|capsule'
 EFFECTS = re.compile(r'^effects((?: (?:%s))+)$' % RISKS)
 OUTCOME = re.compile(r'^outcome (?:clean|asks(?P<only>(?: (?:%s))+)|refused(?P<kinds>(?: (?:%s))+)'
@@ -133,6 +134,8 @@ def wrong_in_outcome(step, lines, copy):
     effects = {risk for m in map(EFFECTS.match, lines) if m for risk in m.group(1).split()}
     if built and built.group('versions') != '0':
         effects.add('volume-version')
+    if built and built.group('widened') != '0':
+        effects.add('larger-window')
     found += ['nothing asks about ' + risk for risk in sorted(effects - asked)]
     # A copy of the volume the machine starts from is asked about too, which isn't an effect
     expected = effects | {'recovery'} | ({'own-file'} if messages else set())

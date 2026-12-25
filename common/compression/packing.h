@@ -67,8 +67,8 @@ bool canPack(const UINT8 algorithm);
 PackedData packLike(const UByteArray & data, const UINT8 algorithm, const UByteArray & oldStream,
                     const UINT64 statedMemory = 0, const PackingChoice & choice = PackingChoice());
 
-// Whether an LZMA stream has a window that is smaller than its data, and than the largest one. Unpackers write
-// into memory for all of the data and look for matches there, so a larger window costs them nothing
+// Whether an LZMA stream has a window that is smaller than its data, and than the largest one. The unpacker of
+// EDK2 looks for matches in the data it has written, so it doesn't matter there. Others can need memory for it
 bool canWidenWindow(const UINT8 algorithm, const UByteArray & stream, const UINT32 dataSize);
 
 // How many bits an LZMA stream uses as the context of a literal, of both kinds together (lc + lp). They tell how

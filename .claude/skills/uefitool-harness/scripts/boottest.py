@@ -11,8 +11,8 @@ Firmware that unpacks its PEI modules to memory links them itself when it loads 
 builder did. Modules that have to show it say that they have no relocations, so the firmware takes them as they
 are.
 
-Three more images only fit with a step that the builder takes when it lacks room: a larger window for packed data,
-a packed file that passes one that has to stay, and drivers in another order. Each is prepared so that the steps
+Three more images only fit with a step that the builder takes when it lacks room: a packed file that passes one
+that has to stay, drivers in another order, and a larger window for packed data. Each is prepared so that the steps
 before it don't make enough room, and the prepared image has to boot too.
 
 An image of coreboot gets a new driver in its packed payload, once a small one and once one so large that the
@@ -85,7 +85,7 @@ LZMA_DATA_OFFSET, LZMA_SIZE_OFFSET = 0x14, 5  # In the header of a GUIDed sectio
 # What UEFIBuilder asks about. The firmware here verifies nothing, so every answer is yes
 HASH_RISKS = ('broken-hash', 'unverified-hash')
 RISKS = (*HASH_RISKS, 'recovery', 'moved-target', 'wrong-checksum', 'own-file', 'start-order',
-         'volume-version')
+         'volume-version', 'larger-window')
 REFUSED, OPEN_QUESTIONS = 3, 4  # Its exit codes for changes that nothing allows, and for those a yes allows
 # How UEFIBuilder names the hashes that the verifier finds, and the questions about them, answered or not
 HASH_NAMES = {'ami-v2': 'AMI v2 protected range hash', 'ami-v3': 'AMI v3 protected range hash',
@@ -111,11 +111,12 @@ INTERRUPT_PROTOCOLS = [uuid.UUID(guid).bytes_le for guid in (
 # How a build ends that takes the steps for more room, by the lines of its log
 STEP = re.compile(r'Step (\d), [^\n]*: (?:lacks ([0-9A-F]+)h bytes, ([0-9A-F]+)h before'
                   r'|fits, ([0-9A-F]+)h bytes were lacking)')
-WINDOW_STEP, PASSING_STEP, ORDER_STEP = 1, 2, 3
+PASSING_STEP, ORDER_STEP, WINDOW_STEP = 1, 2, 3
 SMALL_WINDOW, LARGE_WINDOW = 0x100000, 0x1000000
 # Bytes that don't pack: in a new driver, about as many as a driver of twice the size takes, and in a file that
 # has to stay behind the packed one
 FOREIGN_SIZE, WALL_SIZE = 0x4000, 0x1000
+PROBE_SIZE = 0x20000  # Of such bytes in a driver that is too large for any step
 # Drivers that a shell on a machine without a network can do without. The data packs shorter by far without them
 NETWORK = ('TlsDxe', 'TlsAuthConfigDxe', 'HttpDxe', 'HttpBootDxe', 'HttpUtilitiesDxe', 'IScsiDxe')
 FILE_ALIGNMENT = 8
@@ -244,15 +245,32 @@ def room_lacking(log):
     return lacking
 
 
-def room_to_leave(lacking, step):
-    """The free space with which a change fits with this step, and not with those before it"""
+def lacking_before(lacking, step):
+    """How many bytes were lacking at best before this step"""
     before = [missing for number, missing in lacking.items() if number < step]
     if step not in lacking or not before:
         raise ValueError('the build took no step %d: %s' % (step, lacking))
+    return min(before)
+
+
+def room_to_leave(lacking, step):
+    """The free space with which a change fits with this step, and not with those before it"""
+    before = lacking_before(lacking, step)
     rest = lacking[step] + -lacking[step] % FILE_ALIGNMENT
-    if rest >= min(before):
+    if rest >= before:
         raise ValueError('step %d gains too little to be tested: %s' % (step, lacking))
     return rest
+
+
+def size_for_step(lacking, step, size):
+    """How many bytes that don't pack a new driver can have to fit with this step, and not with those before it,
+    from what was lacking with too many of them. It is halfway between both, as the drivers around them pack to
+    another size too"""
+    before = lacking_before(lacking, step)
+    too_many = (lacking[step] + before) // 2
+    if lacking[step] >= before or too_many >= size:
+        raise ValueError('step %d gains too little to be tested: %s' % (step, lacking))
+    return size - too_many
 
 
 def packed_anew(section, data, window):
@@ -543,9 +561,9 @@ def boot_step(images, name, prepared, step, lines, words):
     return report(name, booted and bootcode.DRIVER_LINE in text, seconds, text)
 
 
-def lines_of_driver(images, name, firmware):
-    """The lines of a list that put a driver with bytes that don't pack to the others"""
-    images.new_bytes(name, images.driver(FOREIGN_SIZE))
+def lines_of_driver(images, name, firmware, size=FOREIGN_SIZE):
+    """The lines of a list that put a driver with so many bytes that don't pack to the others"""
+    images.new_bytes(name, images.driver(size))
     return ['insert into item %s %s.bin' % (packed_volume(firmware)[0]['path'], name)]
 
 
@@ -554,9 +572,12 @@ def boot_wider(images, machine):
     lines = [with_packed(images, 'narrow', images, SMALL_WINDOW)]
     narrow = Firmware(images.tools, images.changed('narrow', lines), images.work)
     prepared = filled_up(images, 'narrow-filled', narrow, 0)
-    lines = lines_of_driver(images, 'wider', prepared)
+    # Another order of the drivers gains some room before that, on some machines enough for a small driver
+    r = images.run_builder('probe', lines_of_driver(images, 'probe', prepared, PROBE_SIZE), prepared, ['--log'])
+    size = size_for_step(room_lacking(r.stdout + r.stderr), WINDOW_STEP, PROBE_SIZE)
+    lines = lines_of_driver(images, 'wider', prepared, size)
     return boot_step(images, machine + ', a new driver with a larger window', prepared, WINDOW_STEP, lines,
-                     'Packed with a window of 16 MB instead of 1 MB, as there was too little room')
+                     'Packed with a window of 16 MB instead of 1 MB')
 
 
 def boot_passed(images, machine):

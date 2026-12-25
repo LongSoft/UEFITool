@@ -34,7 +34,8 @@ enum : UINT8 {
     OwnFile = 6,        // The parser warns about new data
     StartOrder = 7,     // Firmware starts drivers in another order
     VolumeVersion = 8,  // A volume becomes one of version 3 of the file system
-    Last = VolumeVersion
+    LargerWindow = 9,   // An unpacker has to look further back in its data than before
+    Last = LargerWindow
 };
 }
 

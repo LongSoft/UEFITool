@@ -56,7 +56,7 @@ static const size_t MAX_LINK_ROUNDS = 8;
 
 FfsBuilder::FfsBuilder(const TreeModel* treeModel)
     : model(treeModel),
-      lastRoomStep(RoomSteps::Order),
+      lastRoomStep(RoomSteps::Window),
       buildCounts(),
       buildsAll(true),
       places(treeModel),
@@ -482,16 +482,6 @@ bool FfsBuilder::letFilesPassIn(const UModelIndex & volume, UString & reason)
     return hasStaying;
 }
 
-// Gives the next build one more way to make room in a volume. Returns false, with the reason, if that would change
-// nothing
-bool FfsBuilder::prepareStep(const UINT8 step, const UModelIndex & volume, UString & reason)
-{
-    reason = UString("nothing here gains from it");
-    if (step == RoomSteps::Window)
-        return widenSectionsIn(volume);
-    return letFilesPassIn(volume, reason);
-}
-
 // What a build with more room for a volume ended with
 namespace StepEnds {
 enum : UINT8 {
@@ -565,13 +555,13 @@ UINT8 FfsBuilder::buildStep(RoomSearch & search, const UString & name, UByteArra
 
 UINT8 FfsBuilder::orderOf(const UModelIndex & volume) const
 {
-    const std::map<const void*, NewOrder>::const_iterator found = newOrders.find(volume.internalPointer());
+    const NewOrders::const_iterator found = newOrders.find(volume.internalPointer());
     return found == newOrders.end() ? (UINT8)FileOrders::Old : found->second.order;
 }
 
 bool FfsBuilder::holdsNewOrder(const UModelIndex & section) const
 {
-    std::map<const void*, NewOrder>::const_iterator found = newOrders.begin();
+    NewOrders::const_iterator found = newOrders.begin();
     while (found != newOrders.end() && !isInBuild(section, found->second.volume))
         ++found;
     return found != newOrders.end();
@@ -627,7 +617,7 @@ UINT8 FfsBuilder::reorderVolume(RoomSearch & search, const UModelIndex & volume,
     for (UINT8 order = FileOrders::ByLikeness; order <= FileOrders::ByTypeAndSize; order++) {
         const NewOrder tried = { volume, order };
         newOrders[item] = tried;
-        const UString name = usprintf("Step 3, another order of drivers (%s)", names[order]);
+        const UString name = usprintf("Step 2, another order of drivers (%s)", names[order]);
         const UINT8 end = buildStep(search, name, image);
         if (end == StepEnds::Fits || end == StepEnds::OtherVolume)
             return end;
@@ -640,7 +630,7 @@ UINT8 FfsBuilder::reorderVolume(RoomSearch & search, const UModelIndex & volume,
     if (fewest <= mostGain) {
         singlePackings.clear();
         const UString name =
-            usprintf("Step 3, another order of drivers (%s, with all settings)", names[best.order]);
+            usprintf("Step 2, another order of drivers (%s, with all settings)", names[best.order]);
         const UINT8 end = buildStep(search, name, image);
         if (end == StepEnds::Fits || end == StepEnds::OtherVolume)
             return end;
@@ -670,36 +660,64 @@ UINT8 FfsBuilder::reorderVolumes(RoomSearch & search, UByteArray & image)
     return end;
 }
 
+UINT8 FfsBuilder::passFiles(RoomSearch & search, UByteArray & image)
+{
+    const UString name("Step 1, files pass those that stay");
+    const UModelIndex lacking = search.best.failure.index;
+    UString reason;
+    if (!letFilesPassIn(lacking, reason)) {
+        addStep(search, name, reason);
+        return StepEnds::LacksRoom;
+    }
+    const UINT8 end = buildStep(search, name, image);
+    if (end != StepEnds::OtherVolume)
+        search.withOtherOrders.insert(lacking.internalPointer());
+    return end;
+}
+
+// The last resort, as nothing in an image tells whether its unpacker takes a larger window. The user is asked
+// about it, and about another order of drivers too. So the drivers first keep the old one, as that may be enough
+UINT8 FfsBuilder::widenWindows(RoomSearch & search, UByteArray & image)
+{
+    const UString name("Step 3, a larger window");
+    if (!widenSectionsIn(search.best.failure.index)) {
+        addStep(search, name, UString("nothing here gains from it"));
+        return StepEnds::LacksRoom;
+    }
+    singlePackings.clear();
+    if (!newOrders.empty()) {
+        const NewOrders orders = newOrders;
+        newOrders.clear();
+        const UINT8 end = buildStep(search, name + UString(" and the old order of drivers"), image);
+        if (end == StepEnds::Fits || end == StepEnds::OtherVolume)
+            return end;
+        newOrders = orders;
+    }
+    return buildStep(search, name, image);
+}
+
 // Tries the steps for a volume that lacks room, until the image fits. Once it has room, the volume around it can
 // lack some, and gets the steps as well. If the image never fits, the end is that of the build that lacked the
 // fewest bytes. That can be the one before a volume grew, and then the one around it lacked many more
 void FfsBuilder::buildWithMoreRoom(const UModelIndex & root, const BuildStart & start, UByteArray & image)
 {
-    static const char* const names[] = { "", "Step 1, a larger window", "Step 2, files pass those that stay" };
     const BuildEnd first = { failure, logEntries, buildCounts };
     RoomSearch search = { root, start, first, first, std::vector<BuildLogEntry>(), std::set<const void*>() };
     std::set<const void*> triedVolumes;
     triedVolumes.insert(failure.index.internalPointer());
-    UINT8 step = RoomSteps::Window;
+    UINT8 step = RoomSteps::Passing;
     UINT8 end = StepEnds::LacksRoom;
     while (step <= lastRoomStep && end != StepEnds::Fits) {
-        UString reason;
-        const UModelIndex lacking = search.best.failure.index;
-        if (step == RoomSteps::Order)
+        if (step == RoomSteps::Passing)
+            end = passFiles(search, image);
+        else if (step == RoomSteps::Order)
             end = reorderVolumes(search, image);
-        else if (prepareStep(step, lacking, reason)) {
-            end = buildStep(search, UString(names[step]), image);
-            if (step == RoomSteps::Passing && end != StepEnds::OtherVolume)
-                search.withOtherOrders.insert(lacking.internalPointer());
-        }
-        else {
-            addStep(search, UString(names[step]), reason);
-            end = StepEnds::LacksRoom;
-        }
+        else
+            end = widenWindows(search, image);
         step++;
         const void* const volume = search.best.failure.index.internalPointer();
         if (end == StepEnds::OtherVolume && triedVolumes.insert(volume).second)
-            step = RoomSteps::Window;
+            step = RoomSteps::Passing;
     }
     if (end != StepEnds::Fits) {
         failure = search.fewest.failure;

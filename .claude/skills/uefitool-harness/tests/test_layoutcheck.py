@@ -191,16 +191,24 @@ class LayoutCheck(unittest.TestCase):
         self.check(['nothing asks about volume-version'], step, changed)
         self.check(['no reason to ask about volume-version'], step, BUILT, outcome='asks volume-version')
 
+    def test_a_larger_window_is_asked_about_and_nothing_else_is(self):
+        step = 'grow by 1000h [0.1.2] file in packed data'
+        widened = BUILT.replace('widened=0', 'widened=2')
+        self.check([], step, widened, outcome='asks larger-window')
+        self.check(['nothing asks about larger-window'], step, widened)
+        self.check(['no reason to ask about larger-window'], step, BUILT, outcome='asks larger-window')
+
     def test_a_volume_that_cannot_get_another_version_is_a_reason_to_fail(self):
         self.check([], 'grow by 1000h [0.1.2] section in packed data', 'error 16 missing 0h',
                    "failed [0.1.2] The PEI core can't read FFSv3", outcome='refused build')
 
     def test_a_step_for_room_has_to_be_needed(self):
         step = 'grow by 1000h [0.1.2] file in packed data'
-        for field in ('passed', 'reordered', 'widened'):
+        for field, outcome in (('passed', 'clean'), ('reordered', 'clean'), ('widened', 'asks larger-window')):
             built = BUILT.replace(field + '=0', field + '=2')
-            self.check([], step, built)
-            self.check(["problem step 2 wasn't needed"], step, built, "problem step 2 wasn't needed")
+            self.check([], step, built, outcome=outcome)
+            self.check(["problem step 2 wasn't needed"], step, built, "problem step 2 wasn't needed",
+                       outcome=outcome)
         self.check(['no result of the build'], step, 'built moved=3 linked=1 notLinked=0 grown=0')
 
     def test_code_that_cannot_run_is_refused(self):

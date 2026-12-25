@@ -183,7 +183,8 @@ parses every result and compares both trees without the builder's help. Each cha
   `error 6 missing 40h`. A build may fail for lack of room or an item that has to stay, and then gives a reason
   (`EXPECTED_ERRORS`). `passed`, `reordered` and `widened` count what the steps for more room did (`RoomSteps`).
   Such a build is made once more without its last step, and `problem step 3 wasn't needed` says that it fits
-  without that one too. `versions` counts the volumes that became FFSv3, which has to be asked about.
+  without that one too. `versions` counts the volumes that became FFSv3, which has to be asked about, and so
+  does a larger window (`widened`).
 - `image 5f1c...`: the SHA-256 of what was built. A change to the builder that shouldn't change any image can be
   proven with it: compare the logs (`--keep-logs`) of the programs from before and after it.
 - `problem [0.1] now [0.1] has 2 items, not 3`: a difference between the trees that the change doesn't explain, the
@@ -281,7 +282,7 @@ may start, so the image that must not start has it in the first token.
 
 Its images for the steps that make room (`RoomSteps`) are prepared to need one: the free space is filled up but
 for what the step under test lacks, which the log of a build without any free space says. When it stops with `step
-3 gains too little to be tested`, the packer or the firmware of the machine is another one, and nothing is wrong
+2 gains too little to be tested`, the packer or the firmware of the machine is another one, and nothing is wrong
 with the builder yet: prepare the image so that the step gains more. Only the x86-64 firmware shows that a packed
 file can pass another one, as nothing passes one in a volume with a SEC core or the PEI core.
 

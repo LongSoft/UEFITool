@@ -187,28 +187,41 @@ class Modules(unittest.TestCase):
 
 class Room(unittest.TestCase):
     """What the lines of a build's log say about the steps it took for more room"""
-    WINDOW = '  Step 1, a larger window: '
-    PASSING = '  Step 2, files pass those that stay: '
-    ORDER = '  Step 3, another order of drivers (by %s): '
+    PASSING = '  Step 1, files pass those that stay: '
+    ORDER = '  Step 2, another order of drivers (by %s): '
+    WINDOW = '  Step 3, a larger window: '
 
     def order_log(self, *ends):
-        lines = [self.WINDOW + 'nothing here gains from it', self.PASSING + 'lacks 1000h bytes, 1000h before']
+        lines = [self.PASSING + 'lacks 1000h bytes, 1000h before']
         orders = ('likeness', 'size', 'type and size', 'size, with all settings')
-        return '\n'.join(lines + [self.ORDER % name + end for name, end in zip(orders, ends)])
+        lines += [self.ORDER % name + end for name, end in zip(orders, ends)]
+        return '\n'.join(lines + [self.WINDOW + 'nothing here gains from it'])
 
     def test_each_step_lacks_what_its_best_build_lacked(self):
-        self.assertEqual(boottest.room_lacking(self.WINDOW + 'fits, 3A0h bytes were lacking'), {0: 0x3A0, 1: 0})
+        self.assertEqual(boottest.room_lacking(self.WINDOW + 'fits, 3A0h bytes were lacking'), {0: 0x3A0, 3: 0})
+        alone = self.WINDOW.replace(':', ' and the old order of drivers:') + 'lacks 50h bytes, 3A0h before\n'
+        self.assertEqual(boottest.room_lacking(alone + self.WINDOW + 'lacks 20h bytes, 50h before'),
+                         {0: 0x3A0, 3: 0x20})
         log = self.order_log('lacks 210h bytes, 1000h before', 'lacks 33h bytes, 210h before',
                              'lacks 1200h bytes, 33h before', 'lacks 40h bytes, 33h before')
-        self.assertEqual(boottest.room_lacking(log), {0: 0x1000, 2: 0x1000, 3: 0x33})
+        self.assertEqual(boottest.room_lacking(log), {0: 0x1000, 1: 0x1000, 2: 0x33})
         self.assertEqual(boottest.room_lacking(self.order_log('fits, 1000h bytes were lacking')),
-                         {0: 0x1000, 2: 0x1000, 3: 0})
+                         {0: 0x1000, 1: 0x1000, 2: 0})
         self.assertEqual(boottest.room_lacking('no steps'), {})
 
     def test_the_room_left_is_enough_for_the_step_and_for_none_before_it(self):
         self.assertEqual(boottest.room_to_leave({0: 0x3A0, 1: 0}, 1), 0)
         self.assertEqual(boottest.room_to_leave({0: 0x1000, 2: 0x1000, 3: 0x33}, 3), 0x38)
         self.assertEqual(boottest.room_to_leave({0: 0x1000, 1: 0x500, 3: 0x4F0}, 3), 0x4F0)
+
+    def test_a_new_driver_gets_a_size_between_what_the_step_can_take_and_those_before_it(self):
+        lacking = {0: 0x30000, 1: 0x30000, 2: 0x2E000, 3: 0x28000}
+        self.assertEqual(boottest.size_for_step(lacking, 3, 0x40000), 0x40000 - 0x2B000)
+        self.assertEqual(boottest.size_for_step({0: 0x3000, 3: 0}, 3, 0x4000), 0x4000 - 0x1800)
+        for few, size in (({0: 0x1000, 3: 0x1000}, 0x4000), ({0: 0x1000, 2: 0x35, 3: 0x35}, 0x4000),
+                          ({0: 0x1000}, 0x4000), ({}, 0x4000), (lacking, 0x2B000)):
+            with self.assertRaisesRegex(ValueError, 'step 3'):
+                boottest.size_for_step(few, 3, size)
 
     def test_a_step_that_gains_nothing_cannot_be_tested(self):
         for lacking, step in (({0: 0x1000, 3: 0x1000}, 3), ({0: 0x1000, 1: 0x35, 3: 0x33}, 3), ({0: 0x1000}, 1),

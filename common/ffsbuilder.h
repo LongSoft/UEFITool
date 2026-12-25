@@ -185,9 +185,9 @@ LoggedChanges changesIn(const TreeModel & model, const std::vector<BuildLogEntry
 namespace RoomSteps {
 enum : UINT8 {
     None = 0,
-    Window = 1,  // Pack the changed data with a larger LZMA window
-    Passing = 2, // Let files pass others that have to stay
-    Order = 3    // Pack the drivers in another order
+    Passing = 1, // Let files pass others that have to stay
+    Order = 2,   // Pack the drivers in another order
+    Window = 3   // Pack the changed data with a larger LZMA window, which not every unpacker may take
 };
 }
 
@@ -301,6 +301,7 @@ private:
         UModelIndex volume;
         UINT8 order;
     };
+    typedef std::map<const void*, NewOrder> NewOrders; // By the volume
 
     // What the rounds of a build start from
     struct BuildStart {
@@ -358,9 +359,9 @@ private:
     std::map<const void*, std::map<UINT32, NewHash>> newHashes; // By the item that holds them, and the place in it
     PackedSections packedBefore;                                // By the section. Packing takes long
     PackedSections packedReordered;                             // The same for those with files in another order
-    std::set<const void*> widenedSections;     // That may have a larger window, as a volume lacks room
-    std::set<const void*> passingVolumes;      // Whose files may pass those that have to stay, for the same reason
-    std::map<const void*, NewOrder> newOrders; // By the volume, for the same reason
+    std::set<const void*> widenedSections; // That may have a larger window, as a volume lacks room
+    std::set<const void*> passingVolumes;  // Whose files may pass those that have to stay, for the same reason
+    NewOrders newOrders;                   // For the same reason
     std::map<const void*, PackingChoice> singlePackings; // By the section, while orders are compared
     bool lacksRoomForFiles;                              // Whether that is what made the build fail
     std::vector<MovedCbfsFile> movedCbfsFiles;
@@ -379,7 +380,6 @@ private:
     void startOver(const BuildStart & start);
     bool widenSectionsIn(const UModelIndex & volume);
     bool letFilesPassIn(const UModelIndex & volume, UString & reason);
-    bool prepareStep(const UINT8 step, const UModelIndex & volume, UString & reason);
     void addStep(RoomSearch & search, const UString & name, const UString & text) const;
     UINT8 buildStep(RoomSearch & search, const UString & name, UByteArray & image);
     void collectPackedDrivers(const UModelIndex & index, const BuildStart & start, const bool isPacked,
@@ -387,6 +387,8 @@ private:
     UINT32 packOnceAround(const UModelIndex & volume, const UModelIndex & around);
     UINT8 reorderVolume(RoomSearch & search, const UModelIndex & volume, UByteArray & image);
     UINT8 reorderVolumes(RoomSearch & search, UByteArray & image);
+    UINT8 passFiles(RoomSearch & search, UByteArray & image);
+    UINT8 widenWindows(RoomSearch & search, UByteArray & image);
     UINT8 orderOf(const UModelIndex & volume) const;
     bool holdsNewOrder(const UModelIndex & section) const;
     void buildWithMoreRoom(const UModelIndex & root, const BuildStart & start, UByteArray & image);

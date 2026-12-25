@@ -12,6 +12,7 @@ WITHOUT WARRANTIES OR REPRESENTATIONS OF ANY KIND, EITHER EXPRESS OR IMPLIED.
 */
 
 #include <algorithm>
+#include <cstdlib>
 #include <string>
 #include <vector>
 
@@ -37,17 +38,6 @@ static std::string noisyFile(const char letter, const std::string & noise)
     return ffsFile((UINT8)letter, EFI_FV_FILETYPE_FREEFORM, ffsSection(EFI_SECTION_RAW, noise));
 }
 
-// Data packed with a window of a size
-static std::string packedWith(const std::string & data, const UINT32 window)
-{
-    std::string settings("\x5D\0\0\0\0", 5);
-    put(settings, 1, window, 4);
-    const UByteArray stream =
-        packLike(toBytes(data), COMPRESSION_ALGORITHM_LZMA, toBytes(settings + std::string(0x20, '\0'))).bytes;
-    REQUIRE_FALSE(stream.isEmpty());
-    return textOf(stream);
-}
-
 static const size_t NOISE_SIZE = 0x10000;
 
 // A volume with a packed one of more than 20000h bytes in it, whose files A and B have the same data. Behind it is
@@ -55,9 +45,7 @@ static const size_t NOISE_SIZE = 0x10000;
 static std::string volumeWithPacked(const UINT32 window, const size_t room)
 {
     const std::string noise = noiseOf(NOISE_SIZE, 1);
-    const std::string inner = ffsVolume({ noisyFile('A', noise), noisyFile('B', noise) }, 0x28000);
-    const std::string stream = packedWith(ffsSection(EFI_SECTION_FIRMWARE_VOLUME_IMAGE, inner), window);
-    const std::string file = ffsFile('P', EFI_FV_FILETYPE_FIRMWARE_VOLUME_IMAGE, lzmaSection(stream));
+    const std::string file = lzmaVolume({ noisyFile('A', noise), noisyFile('B', noise) }, window, 0x28000);
     const std::string next = fileWith('W', 0x100);
     const size_t size = 0x48 + file.size() + next.size() + room;
     return ffsVolume({ file, next }, (size + 0xFFF) & ~(size_t)0xFFF);
@@ -112,7 +100,10 @@ static std::string refusalText(const Parsed & before, const ItemChanges & change
     return str(refusal.tried.text) + "\n" + str(refusal.inTheWay.text) + "\n" + str(refusal.waysOut);
 }
 
-TEST_CASE("Data that lacks room gets a larger window, and only then")
+// What the first step says where no file has to stay. The one for drivers says nothing without any
+static const char* const NOTHING_STAYS = "Step 1, files pass those that stay: nothing stays there\n";
+
+TEST_CASE("Data that lacks room gets a larger window, only then and only with an answer")
 {
     const Parsed before(volumeWithPacked(0x4000, 0x100));
     const UModelIndex inner = before.model.parent(before.file('A'));
@@ -126,7 +117,8 @@ TEST_CASE("Data that lacks room gets a larger window, and only then")
     const StepResult built = builtUpTo(before, changes, RoomSteps::Window);
     REQUIRE(built.result.error == ReplaceErrors::None);
     CHECK(built.steps
-          == str(usprintf("Step 1, a larger window: fits, %Xh bytes were lacking\n", today.result.missing)));
+          == NOTHING_STAYS
+              + str(usprintf("Step 3, a larger window: fits, %Xh bytes were lacking\n", today.result.missing)));
     const std::vector<BuildLogEntry> widened = linesOf(built, BuildResults::Widened);
     REQUIRE(widened.size() == 1);
     CHECK(widened[0].index == section);
@@ -136,13 +128,18 @@ TEST_CASE("Data that lacks room gets a larger window, and only then")
     CHECK(after.model.bodySize(after.model.index(0, 0, after.file('N'))) == NOISE_SIZE);
     CHECK(after.model.offset(after.file('W')) == before.model.offset(before.file('W')));
     CHECK(built.image.size() == (size_t)before.bytes.size());
-    CHECK(judgeBuild(before.image(), after.image(), changes, built.log).canBeSaved());
+    const BuildOutcome outcome = judgeBuild(before.image(), after.image(), changes, built.log);
+    CHECK(outcome.canBeSaved());
+    REQUIRE(outcome.questions.size() == 1);
+    CHECK(outcome.questions[0].risk == RiskKinds::LargerWindow);
+    // Nothing gets a larger window before the last step
+    CHECK(builtUpTo(before, changes, RoomSteps::Order).result.error == ReplaceErrors::NoRoom);
 
     // With all the room it needs, the image is the one of today
     const Parsed roomy(volumeWithPacked(0x4000, 0x20000));
     const ItemChanges same =
         inserting(roomy.model.parent(roomy.file('A')), InsertPlaces::Into, noisyFile('N', noiseOf(NOISE_SIZE, 1)));
-    const StepResult withSteps = builtUpTo(roomy, same, RoomSteps::Order);
+    const StepResult withSteps = builtUpTo(roomy, same, RoomSteps::Window);
     REQUIRE(withSteps.result.error == ReplaceErrors::None);
     CHECK(withSteps.steps.empty());
     CHECK(linesOf(withSteps, BuildResults::Widened).empty());
@@ -163,8 +160,9 @@ TEST_CASE("A volume that lacks room even with a larger window says what it lacks
     CHECK(built.result.missing > 0);
     CHECK(built.image.empty());
     CHECK(built.steps
-          == str(usprintf("Step 1, a larger window: lacks %Xh bytes, %Xh before\n", built.result.missing,
-                          today.result.missing)));
+          == NOTHING_STAYS
+              + str(usprintf("Step 3, a larger window: lacks %Xh bytes, %Xh before\n", built.result.missing,
+                             today.result.missing)));
     // The log is the one of the build that lacked less
     const std::vector<BuildLogEntry> failed = linesOf(built, BuildResults::Failed);
     REQUIRE(failed.size() == 1);
@@ -187,8 +185,8 @@ TEST_CASE("Where nothing can get a larger window, the build fails as it did with
         const StepResult today = builtUpTo(*images[i], changes[i], RoomSteps::None);
         const StepResult built = builtUpTo(*images[i], changes[i], RoomSteps::Window);
         REQUIRE(today.result.error == ReplaceErrors::NoRoom);
-        CHECK(built.steps == "Step 1, a larger window: nothing here gains from it\n");
-        CHECK(built.log.size() == today.log.size() + 1);
+        CHECK(built.steps == std::string(NOTHING_STAYS) + "Step 3, a larger window: nothing here gains from it\n");
+        CHECK(built.log.size() == today.log.size() + 2);
         CHECK(built.result.missing == today.result.missing);
         CHECK(refusalText(*images[i], changes[i], built) == refusalText(*images[i], changes[i], today));
     }
@@ -199,7 +197,7 @@ TEST_CASE("What fails for another reason than room takes no steps")
     const Parsed before(volumeWithPacked(0x4000, 0x100));
     ItemChanges twice = replacing(before.raw('A'), "x", true);
     twice.replacements.push_back(twice.replacements[0]);
-    const StepResult built = builtUpTo(before, twice, RoomSteps::Order);
+    const StepResult built = builtUpTo(before, twice, RoomSteps::Window);
     CHECK(built.result.error == ReplaceErrors::Overlapping);
     CHECK(built.steps.empty());
 }
@@ -215,13 +213,11 @@ static ItemChanges larger(const Parsed & before, const char letter, const size_t
     return replacing(before.raw(letter), std::string(size, letter), true);
 }
 
-static const char* const NO_WINDOW = "Step 1, a larger window: nothing here gains from it\n";
-
-// What a build up to the second step says about it. Without the step, and where it isn't tried or gains nothing,
+// What a build up to the first step says about it. Without the step, and where it isn't tried or gains nothing,
 // the build fails like before
 static std::string whyNotPassed(const Parsed & before, const ItemChanges & changes, const bool isTried)
 {
-    const StepResult today = builtUpTo(before, changes, RoomSteps::Window);
+    const StepResult today = builtUpTo(before, changes, RoomSteps::None);
     const StepResult built = builtUpTo(before, changes, RoomSteps::Passing);
     CHECK(today.result.error == ReplaceErrors::NoRoom);
     CHECK_FALSE(today.result.hasOtherOrders);
@@ -229,8 +225,7 @@ static std::string whyNotPassed(const Parsed & before, const ItemChanges & chang
     CHECK(built.result.missing == today.result.missing);
     CHECK(built.result.blockedBy == today.result.blockedBy);
     CHECK(built.result.hasOtherOrders == isTried);
-    REQUIRE(built.steps.find(NO_WINDOW) == 0);
-    return built.steps.substr(std::string(NO_WINDOW).size());
+    return built.steps;
 }
 
 TEST_CASE("A file passes one that has to stay when it has no other place")
@@ -241,8 +236,7 @@ TEST_CASE("A file passes one that has to stay when it has no other place")
     const ItemChanges changes = keeping(larger(before, 'A', 0x11C), before.file('W'));
     const StepResult built = builtUpTo(before, changes, RoomSteps::Passing);
     REQUIRE(built.result.error == ReplaceErrors::None);
-    CHECK(built.steps
-          == NO_WINDOW + std::string("Step 2, files pass those that stay: fits, 18h bytes were lacking\n"));
+    CHECK(built.steps == "Step 1, files pass those that stay: fits, 18h bytes were lacking\n");
     const Parsed after(built.image);
     CHECK(letters(after, after.model.parent(after.file('A'))) == "_WAB.");
     CHECK(after.place('W') == before.place('W'));
@@ -287,7 +281,7 @@ TEST_CASE("A file behind one that stays goes in front of it when the end lacks r
 
 TEST_CASE("Files don't pass those that firmware finds or starts by their order")
 {
-    const std::string same = "Step 2, files pass those that stay: lacks 18h bytes, 18h before\n";
+    const std::string same = "Step 1, files pass those that stay: lacks 18h bytes, 18h before\n";
     const size_t size = 0x11C;
     const std::string b = fileWith('B', 0x20);
     const Parsed drivers(
@@ -302,11 +296,11 @@ TEST_CASE("Files don't pass those that firmware finds or starts by their order")
     const Parsed core(
         volumeOf(fileWith('A', 0x100), fileWith('W', 0x100), typedFile('B', EFI_FV_FILETYPE_PEI_CORE, 0x20)));
     CHECK(whyNotPassed(core, keeping(larger(core, 'A', size), core.file('W')), false)
-          == "Step 2, files pass those that stay: not in a volume with a SEC or PEI core\n");
+          == "Step 1, files pass those that stay: not in a volume with a SEC or PEI core\n");
 
     const Parsed free(volumeOf(fileWith('A', 0x100), b));
     CHECK(whyNotPassed(free, larger(free, 'A', 0x1000), false)
-          == "Step 2, files pass those that stay: nothing stays there\n");
+          == "Step 1, files pass those that stay: nothing stays there\n");
 
     // A driver of another type that takes the place of a file counts as what it is now
     const Parsed mixed(volumeOf(fileWith('A', 0x100), typedFile('W', EFI_FV_FILETYPE_DRIVER, 0x100), b));
@@ -425,7 +419,7 @@ TEST_CASE("Nothing passes the end of the files")
     image.replace(image.size() - data.size(), data.size(), data);
     const Parsed behind(image);
     const std::string steps = whyNotPassed(behind, keeping(larger(behind, 'A', 0x400), behind.file('W')), true);
-    CHECK(steps.find("Step 2, files pass those that stay: lacks ") == 0);
+    CHECK(steps.find("Step 1, files pass those that stay: lacks ") == 0);
 
     std::string last = fileWith('V', 0x20);
     last.replace(0, 16, std::string(EFI_FFS_VOLUME_TOP_FILE_GUID.constData(), 16));
@@ -505,7 +499,7 @@ TEST_CASE("Room in a volume in packed data is followed by room in the volume aro
     const ItemChanges changes = keeping(replacing(before.raw('A'), noiseOf(0x500, 1), true), before.file('W'));
     const StepResult built = builtUpTo(before, changes, RoomSteps::Passing);
     CAPTURE(built.steps);
-    CHECK(built.steps.find("Step 2, files pass those that stay: fits here, but the volume around it lacks ")
+    CHECK(built.steps.find("Step 1, files pass those that stay: fits here, but the volume around it lacks ")
           != std::string::npos);
     REQUIRE(built.result.error == ReplaceErrors::None);
     const Parsed after(built.image);
@@ -525,7 +519,7 @@ TEST_CASE("The refusal names the fewest bytes of all volumes that lacked room")
     const ItemChanges changes = keeping(larger(before, 'A', 0x408), before.file('W'));
     const StepResult built = builtUpTo(before, changes, RoomSteps::Order);
     CAPTURE(built.steps);
-    CHECK(built.steps.find("Step 2, files pass those that stay: fits here, but the volume around it lacks ")
+    CHECK(built.steps.find("Step 1, files pass those that stay: fits here, but the volume around it lacks ")
           != std::string::npos);
     REQUIRE(built.result.error == ReplaceErrors::NoRoom);
     CHECK(built.result.index == before.model.parent(before.file('A')));
@@ -537,11 +531,12 @@ TEST_CASE("The refusal names the fewest bytes of all volumes that lacked room")
 
 static const UINT8 DRIVER = EFI_FV_FILETYPE_DRIVER;
 
-// The lines about the third step alone
+// The lines about the second step alone
 static std::string orderSteps(const StepResult & built)
 {
-    const size_t start = built.steps.find("Step 3, ");
-    return start == std::string::npos ? std::string() : built.steps.substr(start);
+    const std::string steps = built.steps.substr(0, built.steps.find("Step 3, "));
+    const size_t start = steps.find("Step 2, ");
+    return start == std::string::npos ? std::string() : steps.substr(start);
 }
 
 // Whether each file has the bytes it had, wherever it is
@@ -565,7 +560,7 @@ static std::string newDriver(const char letter)
     return noisyDriver(letter, noiseOf(0x1000, letter));
 }
 
-TEST_CASE("Drivers get another order when nothing else makes room, and that is a question")
+TEST_CASE("Drivers get another order when files that pass others don't make room, and that is a question")
 {
     const Parsed before(volumeAround(packedVolume('P', pairedDrivers()), 0x200));
     const UModelIndex inner = before.model.parent(before.file('A'));
@@ -576,7 +571,7 @@ TEST_CASE("Drivers get another order when nothing else makes room, and that is a
     const StepResult built = builtUpTo(before, changes, RoomSteps::Order);
     REQUIRE(built.result.error == ReplaceErrors::None);
     CHECK(orderSteps(built)
-          == str(usprintf("Step 3, another order of drivers (by likeness): fits, %Xh bytes were lacking\n",
+          == str(usprintf("Step 2, another order of drivers (by likeness): fits, %Xh bytes were lacking\n",
                           today.result.missing)));
     const Parsed after(built.image);
     CHECK(orderAround(after, 'A') == "ACBDN.");
@@ -805,19 +800,13 @@ static std::vector<std::string> driversOfTwoKinds()
     return files;
 }
 
-static std::string lzmaVolume(const std::vector<std::string> & files, const UINT32 window)
+TEST_CASE("Orders are packed with the settings that were best, and with the old window")
 {
-    const std::string section = ffsSection(EFI_SECTION_FIRMWARE_VOLUME_IMAGE, ffsVolume(files, 0x10000));
-    return ffsFile('P', EFI_FV_FILETYPE_FIRMWARE_VOLUME_IMAGE, lzmaSection(packedWith(section, window)));
-}
-
-TEST_CASE("Orders are packed with the settings that were best, and the larger window is kept")
-{
-    const std::string file = lzmaVolume(driversOfTwoKinds(), 0x4000);
+    const std::string file = lzmaVolume(driversOfTwoKinds(), 0x4000, 0x10000);
     const std::string added = newDriver('N');
     const Parsed tight(volumeAround(file, 0x100));
     const StepResult today = builtUpTo(
-        tight, inserting(tight.model.parent(tight.file('a')), InsertPlaces::Into, added), RoomSteps::Window);
+        tight, inserting(tight.model.parent(tight.file('a')), InsertPlaces::Into, added), RoomSteps::Passing);
     REQUIRE(today.result.error == ReplaceErrors::NoRoom);
 
     // So much room that few bytes are lacking
@@ -834,12 +823,13 @@ TEST_CASE("Orders are packed with the settings that were best, and the larger wi
             attempts++;
     }
     CHECK(attempts == 1);
-    REQUIRE(linesOf(built, BuildResults::Widened).size() == 1);
-    CHECK(str(linesOf(built, BuildResults::Widened)[0].text) == "Packed with a window of 16 MB instead of 16 KB");
+    CHECK(linesOf(built, BuildResults::Widened).empty());
     const Parsed after(built.image);
     const BuildOutcome outcome = judgeBuild(before.image(), after.image(), changes, built.log);
     CHECK(outcome.canBeSaved());
-    CHECK(outcome.questions.size() == 1);
+    REQUIRE(outcome.questions.size() == 1);
+    CHECK(outcome.questions[0].risk == RiskKinds::StartOrder);
+    CHECK(builtUpTo(before, changes, RoomSteps::Window).image == built.image);
 
     // Where all orders lack some, the one that lacks the fewest gets all settings
     const ItemChanges larger = inserting(before.model.parent(before.file('a')), InsertPlaces::Into,
@@ -848,8 +838,81 @@ TEST_CASE("Orders are packed with the settings that were best, and the larger wi
     CAPTURE(failed.steps);
     CHECK(failed.result.error == ReplaceErrors::NoRoom);
     CHECK(orderSteps(failed).find("(by size, with all settings): lacks ") != std::string::npos);
-    CHECK(failed.result.missing < builtUpTo(before, larger, RoomSteps::Window).result.missing);
+    CHECK(failed.result.missing < builtUpTo(before, larger, RoomSteps::Passing).result.missing);
     CHECK(linesOf(failed, BuildResults::Reordered).size() == 1);
+}
+
+static const char* const WINDOW_ALONE = "Step 3, a larger window and the old order of drivers";
+
+// How many bytes a step lacked, by the line about it
+static UINT32 lackingAfter(const StepResult & built, const std::string & step)
+{
+    const std::string words = step + ": lacks ";
+    const size_t start = built.steps.find(words);
+    REQUIRE(start != std::string::npos);
+    return (UINT32)std::strtoul(built.steps.c_str() + start + words.size(), NULL, 16);
+}
+
+TEST_CASE("Drivers keep their order when a larger window alone makes room, so that only one question is left")
+{
+    // The first and the third one are alike, and near enough to each other only in another order. The last two are
+    // so large that only a larger window reaches from one to the other
+    std::vector<std::string> files;
+    files.push_back(noisyDriver('A', noiseOf(0x1800, 1)));
+    files.push_back(noisyDriver('B', noiseOf(0x3000, 2)));
+    files.push_back(noisyDriver('C', noiseOf(0x1800, 1)));
+    files.push_back(noisyDriver('D', noiseOf(0x5000, 3)));
+    files.push_back(noisyDriver('E', noiseOf(0x5000, 3)));
+    const Parsed before(volumeAround(lzmaVolume(files, 0x4000, 0x18000), 0x100));
+    const ItemChanges changes = inserting(before.model.parent(before.file('A')), InsertPlaces::Into,
+                                          noisyDriver('N', noiseOf(0x2000, 'N')));
+    const StepResult reordered = builtUpTo(before, changes, RoomSteps::Order);
+    REQUIRE(reordered.result.error == ReplaceErrors::NoRoom);
+    REQUIRE(linesOf(reordered, BuildResults::Reordered).size() == 1);
+
+    const StepResult built = builtUpTo(before, changes, RoomSteps::Window);
+    CAPTURE(built.steps);
+    REQUIRE(built.result.error == ReplaceErrors::None);
+    CHECK(built.steps.find(std::string(WINDOW_ALONE) + ": fits, ") != std::string::npos);
+    CHECK(linesOf(built, BuildResults::Reordered).empty());
+    CHECK(linesOf(built, BuildResults::Widened).size() == 1);
+    const Parsed after(built.image);
+    CHECK(orderAround(after, 'A') == "ABCDEN.");
+    const BuildOutcome outcome = judgeBuild(before.image(), after.image(), changes, built.log);
+    CHECK(outcome.canBeSaved());
+    REQUIRE(outcome.questions.size() == 1);
+    CHECK(outcome.questions[0].risk == RiskKinds::LargerWindow);
+}
+
+TEST_CASE("Drivers in another order get a larger window as well when neither alone makes room")
+{
+    std::vector<std::string> files = driversOfTwoKinds();
+    files.push_back(noisyDriver('X', noiseOf(0x5000, 3)));
+    files.push_back(noisyDriver('Y', noiseOf(0x5000, 3)));
+    const std::string file = lzmaVolume(files, 0x4000, 0x20000);
+    const std::string added = noisyDriver('N', noiseOf(0x6000, 'N'));
+    const Parsed tight(volumeAround(file, 0x100));
+    const StepResult failed = builtUpTo(
+        tight, inserting(tight.model.parent(tight.file('a')), InsertPlaces::Into, added), RoomSteps::Window);
+    CAPTURE(failed.steps);
+    REQUIRE(failed.result.error == ReplaceErrors::NoRoom);
+    const UINT32 lacking = lackingAfter(failed, "Step 3, a larger window");
+    CHECK(failed.result.missing == lacking);
+    REQUIRE(lacking + 8 < lackingAfter(failed, WINDOW_ALONE));
+
+    const Parsed before(volumeAround(file, 0x100 + ALIGN8(lacking)));
+    const ItemChanges changes = inserting(before.model.parent(before.file('a')), InsertPlaces::Into, added);
+    const StepResult built = builtUpTo(before, changes, RoomSteps::Window);
+    CAPTURE(built.steps);
+    REQUIRE(built.result.error == ReplaceErrors::None);
+    CHECK(linesOf(built, BuildResults::Reordered).size() == 1);
+    CHECK(linesOf(built, BuildResults::Widened).size() == 1);
+    const Parsed after(built.image);
+    const BuildOutcome outcome = judgeBuild(before.image(), after.image(), changes, built.log);
+    CHECK(outcome.canBeSaved());
+    REQUIRE(outcome.questions.size() == 2);
+    CHECK(outcome.questions[0].risk == RiskKinds::StartOrder);
+    CHECK(outcome.questions[1].risk == RiskKinds::LargerWindow);
 }
 
 TEST_CASE("An order that gains nothing isn't kept, and the refusal tells of it")
@@ -861,13 +924,13 @@ TEST_CASE("An order that gains nothing isn't kept, and the refusal tells of it")
     REQUIRE(built.result.error == ReplaceErrors::NoRoom);
     CHECK(built.result.hasOtherOrders);
     const std::string steps = orderSteps(built);
-    CHECK(steps.find("Step 3, another order of drivers (by likeness): lacks ") == 0);
-    CHECK(steps.find("\nStep 3, another order of drivers (by size): lacks ") != std::string::npos);
-    CHECK(steps.find("\nStep 3, another order of drivers (by type and size): lacks ") != std::string::npos);
+    CHECK(steps.find("Step 2, another order of drivers (by likeness): lacks ") == 0);
+    CHECK(steps.find("\nStep 2, another order of drivers (by size): lacks ") != std::string::npos);
+    CHECK(steps.find("\nStep 2, another order of drivers (by type and size): lacks ") != std::string::npos);
     CHECK(steps.find("with all settings") == std::string::npos);
     // The first order was the best one, and the refusal has its number
     CHECK(steps.find(str(
-              usprintf("Step 3, another order of drivers (by likeness): lacks %Xh bytes", built.result.missing)))
+              usprintf("Step 2, another order of drivers (by likeness): lacks %Xh bytes", built.result.missing)))
           == 0);
     const std::string lacks =
         str(usprintf(" lacks %Xh bytes, also with its files in another order\n", built.result.missing));
