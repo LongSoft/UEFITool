@@ -102,8 +102,8 @@ RENEWED = re.compile(r'^ +\[[^\n]*: ([^:\n]+): calculated anew,', re.M)  # A lin
 ASKED = re.compile(r'^( *)(?:Question|Allowed) (\S+): .*\n((?:\1 +.*\n)*)', re.M)
 # The file that lists the drivers to start first, which firmware looks up by its name
 DXE_APRIORI = uuid.UUID('fc510ee7-ffdc-11d4-bd41-0080c73c8881').bytes_le
-# The protocols of the CPU, the timer, and interrupts. Firmware crashes in some of its starts when the drivers that
-# name them come in another order, as the timer can run before the CPU's driver handles interrupts
+# The protocols of the CPU, the timer, and interrupts. Firmware crashes in some of its starts when drivers that
+# need them and don't state it come in another order, as the timer can run before anything handles interrupts
 INTERRUPT_PROTOCOLS = [uuid.UUID(guid).bytes_le for guid in (
     '26baccb1-6f42-11d4-bce7-0080c73c8881', '26baccb3-6f42-11d4-bce7-0080c73c8881',
     '2890b3ea-053d-1643-ad0c-d64808da3ff1', '32898322-2da1-474a-baaa-f3f7cf569470',
@@ -271,11 +271,20 @@ def files_in(firmware, volume):
     return [i for i in firmware.items if i['type'] == 'File' and i['path'].rpartition('.')[0] == volume]
 
 
+def hides_interrupt_need(firmware, file):
+    """Whether a driver names one of these protocols and doesn't state that it needs it. One without dependencies
+    starts when all of them are there"""
+    stated = b''.join(firmware.body(i) for i in firmware.items if i['path'].rpartition('.')[0] == file['path']
+                      and i['subtype'] in ('DXE dependency', 'MM dependency'))
+    whole = firmware.whole(file)
+    return bool(stated) and any(guid in whole and guid not in stated for guid in INTERRUPT_PROTOCOLS)
+
+
 def scattered(firmware, volume):
     """The files of a volume that can change places, in an order that has nothing to do with their contents"""
     files = [i for i in files_in(firmware, volume) if i['subtype'] in ('DXE driver', 'Application', 'Freeform')
              and firmware.whole(i)[:16] != DXE_APRIORI
-             and not any(guid in firmware.whole(i) for guid in INTERRUPT_PROTOCOLS)]
+             and not hides_interrupt_need(firmware, i)]
     return sorted(files, key=lambda i: hashlib.sha256(firmware.whole(i)[:16]).digest())
 
 
