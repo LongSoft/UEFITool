@@ -59,6 +59,8 @@ void print_usage()
         << "         Pattern is hex digits, . for any digit: an item is dumped only when it holds the pattern"
         << std::endl
         << "         in its header or body, or in anything inside it, decompressed data included." << std::endl
+        << "         One -m, -t or -p value counts for all items, more of them for one item each, as -o does."
+        << std::endl
         << "         Return value is 0 if every item was dumped, else the error code of the last one that failed."
         << std::endl;
 }
@@ -90,6 +92,20 @@ static UString dumpFolder(const UString & path, const std::vector<UString> & ite
     UString name = usprintf("%u %s", (UINT32)number + 1, items[number].toLocal8Bit());
     fixFileName(name, false);
     return folder + UString("/") + name;
+}
+
+// Whether an option has no value, one for all items, or one for each of them
+template <typename T> static bool fitsItems(const std::vector<T> & values, const size_t itemCount)
+{
+    return values.size() <= 1 || values.size() == itemCount;
+}
+
+// The value of an option for an item, from the values that fitsItems allows
+template <typename T> static T valueFor(const std::vector<T> & values, const size_t item, const T fallback)
+{
+    if (values.empty())
+        return fallback;
+    return values.size() == 1 ? values[0] : values[item];
 }
 
 static USTATUS writeReport(const UString & path, const std::vector<UString> & report)
@@ -281,12 +297,12 @@ int main(int argc, char* argv[])
                 patternMasks.push_back(patternMask);
             }
         }
-        if (inputs.empty()
-            || (!outputs.empty() && inputs.size() != outputs.size())
-            || (!modes.empty() && inputs.size() != modes.size())
-            || (!sectionTypes.empty() && inputs.size() != sectionTypes.size())
-            || (!patterns.empty() && inputs.size() != patterns.size()))
-            return fail(U_INVALID_PARAMETER, UString("give an item for every -o, -m, -t and -p value"));
+        if (inputs.empty() || (!outputs.empty() && inputs.size() != outputs.size()))
+            return fail(U_INVALID_PARAMETER, UString("give an item for every -o value"));
+        if (!fitsItems(modes, inputs.size())
+            || !fitsItems(sectionTypes, inputs.size())
+            || !fitsItems(patterns, inputs.size()))
+            return fail(U_INVALID_PARAMETER, UString("give one -m, -t and -p value, or one for every item"));
 
         const UString sharedFolder = path + UString(".dump");
         const bool isShared = outputs.empty() && inputs.size() > 1;
@@ -300,16 +316,18 @@ int main(int argc, char* argv[])
         USTATUS lastError = U_SUCCESS;
         for (size_t i = 0; i < inputs.size(); i++) {
             const UString outPath = outputs.empty() ? dumpFolder(path, inputs, i) : outputs[i];
-            FfsDumper::DumpMode mode = modes.empty() ? FfsDumper::DUMP_ALL : modes[i];
-            UINT8 type = sectionTypes.empty() ? FfsDumper::IgnoreSectionType : sectionTypes[i];
+            const FfsDumper::DumpMode mode = valueFor(modes, i, FfsDumper::DUMP_ALL);
+            const UINT8 type = valueFor(sectionTypes, i, FfsDumper::IgnoreSectionType);
+            const std::vector<UINT8> anything;
             if (patterns.empty())
                 result = ffsDumper.dump(model.index(0, 0), outPath, mode, type, inputs[i]);
             else
-                result = ffsDumper.dump(model.index(0, 0), outPath, mode, type, inputs[i], patterns[i],
-                                        patternMasks[i]);
+                result = ffsDumper.dump(model.index(0, 0), outPath, mode, type, inputs[i],
+                                        valueFor(patterns, i, anything), valueFor(patternMasks, i, anything));
             if (result) {
-                const UString item =
-                    patterns.empty() ? inputs[i] : inputs[i] + UString(" with pattern ") + patternTexts[i];
+                UString item = inputs[i];
+                if (!patterns.empty())
+                    item += UString(" with pattern ") + valueFor(patternTexts, i, UString());
                 fail(result,
                      usprintf("item %s: %s", item.toLocal8Bit(), errorCodeToUString(result).toLocal8Bit()));
                 lastError = result;
