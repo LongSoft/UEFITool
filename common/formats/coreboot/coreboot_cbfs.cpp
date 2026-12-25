@@ -16,6 +16,7 @@
 
 #include <algorithm>
 #include <string>
+#include <utility>
 #include <vector>
 
 #include "../../bytereader.h"
@@ -23,6 +24,7 @@
 #include "../../crypto/sha2.h"
 #include "../../iteminfo.h"
 #include "../../parsercontext.h"
+#include "../../protectedranges.h"
 #include "../../rawarea.h"
 #include "../../types.h"
 #include "../../utility.h"
@@ -465,7 +467,14 @@ static void addFile(ParserContext & context, const UByteArray & data, const Cbfs
                                             attributes.hashResult,
                                             { file.headerSize, file.dataSize },
                                             { attributes.hashOffset, attributes.hashSize } };
+        const UINT32 lastGroup = context.integrityGroups;
         context.addOwnProtection(index, protection);
+        // A hash of no data and one in unpacked data have no records
+        const bool isRecorded = context.integrityGroups != lastGroup;
+        if (isRecorded && attributes.hashResult != IntegrityResults::NotVerified)
+            context.addStoredHash(index, context.integrityGroups, TCG_HASH_ALGORITHM_ID_SHA256,
+                                  attributes.hashOffset + (UINT32)sizeof(CBFS_HASH_ATTRIBUTE),
+                                  StoredHashForms::CbfsData);
         if (attributes.hashResult == IntegrityResults::Invalid)
             context.msgError(CbfsMessages::FileHashInvalid, UString("Hash of the CBFS file is invalid"), index);
     }
@@ -518,6 +527,7 @@ USTATUS parseCbfs(ParserContext & context, const UByteArray & data, const UINT32
     if (context.model->inImage(index)) {
         UINT32 areaEnd = 0;
         context.model->setText(index, context.flashAreaAt(context.model->base(index), areaEnd));
+        context.verifyLater(ItemLists::CbfsFileSystems, index);
     }
     for (size_t i = 0; i < files.size(); i++) {
         const UINT32 next = i + 1 < files.size() ? files[i + 1].offset : (UINT32)data.size();
@@ -526,4 +536,136 @@ USTATUS parseCbfs(ParserContext & context, const UByteArray & data, const UINT32
     if (files.back().type == CBFS_FILE_BOOT_BLOCK)
         parseBootBlock(context, ByteReader(data), context.model->index((int)files.size() - 1, 0, index));
     return U_SUCCESS;
+}
+
+// Where the headers of the files are that the hash over them covers, with the names and the attributes. They are
+// read from the image, as the tree has a file system in parts where one of its files holds other known items
+static ByteRanges headerRanges(const UByteArray & image, const UINT32 start)
+{
+    ByteRanges ranges;
+    const std::vector<CbfsFile> files = readFiles(ByteReader(image), start);
+    for (size_t i = 0; i < files.size(); i++) {
+        const UINT64 offset = files[i].offset;
+        if (files[i].type != CBFS_FILE_EMPTY && files[i].type != CBFS_FILE_DELETED)
+            ranges.push_back(std::make_pair(offset, offset + files[i].headerSize));
+    }
+    return ranges;
+}
+
+namespace {
+
+struct CbfsHeaders {
+    UModelIndex item; // Of the file system, or of its part that starts with these files
+    ByteRanges ranges;
+    std::string hash;
+};
+
+}
+
+// The hash is mostly that of the files which no update changes, so these come first
+static std::vector<UModelIndex> systemsByUse(const ParserContext & context, const std::vector<UModelIndex> & items)
+{
+    std::vector<UModelIndex> first;
+    std::vector<UModelIndex> others;
+    for (size_t i = 0; i < items.size(); i++) {
+        if (context.model->text(items[i]) == UString("COREBOOT"))
+            first.push_back(items[i]);
+        else
+            others.push_back(items[i]);
+    }
+    first.insert(first.end(), others.begin(), others.end());
+    return first;
+}
+
+static std::vector<CbfsHeaders> readAllHeaders(ParserContext & context)
+{
+    const std::vector<UModelIndex> items =
+        systemsByUse(context, context.itemsToVerify[ItemLists::CbfsFileSystems]);
+    std::vector<CbfsHeaders> all;
+    for (size_t i = 0; i < items.size() && i < MAX_VERIFIED_ITEMS; i++) {
+        CbfsHeaders headers;
+        headers.item = items[i];
+        headers.ranges = headerRanges(context.openedImage, context.model->base(items[i]));
+        UByteArray data;
+        for (size_t k = 0; k < headers.ranges.size(); k++) {
+            const UINT64 start = headers.ranges[k].first;
+            data += context.openedImage.mid((int)start, (int)(headers.ranges[k].second - start));
+        }
+        const UByteArray hash = hashOf(TCG_HASH_ALGORITHM_ID_SHA256, data);
+        headers.hash.assign(hash.constData(), (size_t)hash.size());
+        if (!headers.ranges.empty())
+            all.push_back(headers);
+    }
+    return all;
+}
+
+// The file system a hash fits. One that fits none is for the files that no update changes, or for those around it
+static const CbfsHeaders & headersOf(const ParserContext & context, const UModelIndex & holder,
+                                     const std::string & stored, const std::vector<CbfsHeaders> & all)
+{
+    for (size_t i = 0; i < all.size(); i++) {
+        if (all[i].hash == stored)
+            return all[i];
+    }
+    const UModelIndex around = context.model->findParentOfType(holder, Types::CbfsFileSystem);
+    if (context.model->text(all[0].item) == UString("COREBOOT") || !around.isValid())
+        return all[0];
+    for (size_t i = 0; i < all.size(); i++) {
+        if (all[i].item == around)
+            return all[i];
+    }
+    return all[0];
+}
+
+static void verifyHeadersHash(ParserContext & context, const UINT32 place, const std::vector<CbfsHeaders> & all)
+{
+    static const char* const label = "CBFS headers hash";
+    TreeModel* model = context.model;
+    const ByteReader reader(context.openedImage);
+    CBFS_HEADERS_HASH start;
+    std::vector<UINT8> bytes;
+    UINT32 offset = 0;
+    const UModelIndex holder = model->findByBase(place, UModelIndex(), &offset);
+    const UINT32 hashOffset = offset + (UINT32)sizeof(start);
+    const bool fits = holder.isValid()
+        && (UINT64)hashOffset + CBFS_HASH_SIZE <= model->fullSize(holder)
+        && reader.read(place, start)
+        && reader.readArray((UINT64)place + sizeof(start), CBFS_HASH_SIZE, bytes);
+    if (!fits)
+        return;
+    ItemInfo info;
+    if (bigEndian32(start.Algorithm) != CBFS_HASH_SHA256) {
+        info.notVerified(label, "the algorithm isn't supported");
+        model->addInfoLine(holder, info.toString());
+        return;
+    }
+    const std::string stored(bytes.begin(), bytes.end());
+    const CbfsHeaders & headers = headersOf(context, holder, stored, all);
+    info.hash("SHA256 CBFS headers hash", stored, headers.hash);
+    model->addInfoLine(holder, info.toString());
+    context.integrityGroups++;
+    const UINT8 result = integrityResultOf(stored == headers.hash);
+    for (size_t i = 0; i < headers.ranges.size(); i++) {
+        const UINT64 rangeStart = headers.ranges[i].first;
+        context.addIntegrity(holder, IntegrityMechanisms::CbfsHeadersHash, TCG_HASH_ALGORITHM_ID_SHA256, result,
+                             context.integrityGroups, (UINT32)rangeStart,
+                             (UINT32)(headers.ranges[i].second - rangeStart));
+    }
+    context.addStoredHash(holder, context.integrityGroups, TCG_HASH_ALGORITHM_ID_SHA256, hashOffset,
+                          StoredHashForms::CbfsHeaders);
+    if (result == IntegrityResults::Invalid)
+        context.msgError(CbfsMessages::HeadersHashInvalid, UString("Hash of the CBFS headers is invalid"), holder);
+}
+
+void verifyCbfsHeaders(ParserContext & context)
+{
+    const std::vector<CbfsHeaders> all = readAllHeaders(context);
+    if (all.empty())
+        return;
+    const UByteArray signature(CBFS_HEADERS_HASH_SIGNATURE, (int)sizeof(CBFS_HEADERS_HASH().Signature));
+    int place = context.openedImage.indexOf(signature);
+    for (int i = 0; place >= 0 && i < MAX_VERIFIED_ITEMS; i++) {
+        verifyHeadersHash(context, (UINT32)place, all);
+        place = context.openedImage.indexOf(signature, place + signature.size());
+    }
 }

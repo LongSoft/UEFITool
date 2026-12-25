@@ -714,6 +714,7 @@ UString integrityMechanismToUString(const UINT8 mechanism)
         case IntegrityMechanisms::BiosGuardSignature:   return UString("BIOS Guard script signature");
         case IntegrityMechanisms::HpHashTableSignature: return UString("HP flash hash table signature");
         case IntegrityMechanisms::VbootSignature:       return UString("Verified boot signature");
+        case IntegrityMechanisms::CbfsHeadersHash:      return UString("CBFS headers hash");
     }
 
     return usprintf("Unknown %02Xh", mechanism);

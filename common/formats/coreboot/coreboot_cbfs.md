@@ -70,6 +70,10 @@ A boot block ends with the instruction the processor starts with, 16 bytes befor
 its last four bytes, with the lowest byte first. The address of the [FIT](../intel/intel_fit.md), where there is one, is 64 bytes
 before the end.
 
+The program that starts first can hold a hash over the headers of all files, `CBFS_HEADERS_HASH` (12 bytes) with the hash
+behind it: the signature `AD 4D 64 74 48 73 68 15`, the algorithm, and the SHA-256 hash. With it nothing has to be read before
+it is verified. On platforms where another processor starts first, it lies in the program of that one.
+
 The next file starts at the next boundary of 64 bytes, counted from the start of the file system. Free space is a file too, of
 the type `CBFS_FILE_EMPTY`. Nothing gives the number of files or the size of the file system.
 
@@ -80,8 +84,12 @@ the attributes have to lie in the area, and the name has to be text that ends wi
 
 ## What is verified
 
-The SHA-256 hash of the data of a file, where an attribute holds one. The header, the name and the attributes are in no
-hash. In images with verified boot, a [block of its own](coreboot_vboot.md) signs all files of an area.
+- **The SHA-256 hash of the data of a file**, where an attribute holds one.
+- **The hash over the headers**, where the image has one. It covers the header, the name and the attributes of each file that
+  isn't empty or deleted, one behind the other in the order of the files. With the hashes in the attributes it covers the data
+  too.
+
+In images with verified boot, a [block of its own](coreboot_vboot.md) signs all files of an area.
 
 ## Messages
 
@@ -89,6 +97,7 @@ hash. In images with verified boot, a [block of its own](coreboot_vboot.md) sign
 |--------|-------|---------|-------|
 | CBFS-001 | error | Hash of the CBFS file is invalid | the data doesn't have the hash in the attribute |
 | CBFS-002 | error | ... can't be unpacked | damaged data of a file or of a segment of a payload |
+| CBFS-003 | error | Hash of the CBFS headers is invalid | a header, a name or an attribute changed, or a file is new or gone |
 
 ## Decisions
 
@@ -101,10 +110,13 @@ hash. In images with verified boot, a [block of its own](coreboot_vboot.md) sign
 - **What unpacks to too much** stays packed, with the message RAW-008. Real images hold dozens of packed files, so the size
   they unpack to counts, not their number.
 - **A payload whose segments aren't in the order of their data** is searched as a whole.
+- **Which files the hash over the headers is for** isn't stated. It is the file system whose headers have this hash. If there is
+  none, the hash is shown as wrong for the files of the area `COREBOOT`, which no update changes, or else for those around it.
 
 ## Not done yet
 
 - Data packed with Zstandard aren't unpacked.
+- Behind the hash over the headers lies one over the flash map, which isn't verified.
 - In an AMD image the items of the PSP directories cut the file system into parts, as they lie in one of its files.
 
 ## Not known
@@ -114,4 +126,4 @@ Nothing.
 ## For the image builder
 
 A file can move when neither an attribute nor the code in it gives its place. Files in front of it, or an empty one, take
-the space. The hash attribute has to match new data.
+the space. The hash attribute has to match new data, and the hash over the headers new attributes.

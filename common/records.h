@@ -57,7 +57,10 @@ enum : UINT16 {
 namespace StoredHashForms {
 enum : UINT8 {
     Plain = 1,
-    FlashDescriptor = 2 // Over dwords with their bytes reversed and the hash itself as FFh, stored last byte first
+    FlashDescriptor =
+        2,           // Over dwords with their bytes reversed and the hash itself as FFh, stored last byte first
+    CbfsHeaders = 3, // Over the headers of the files in a CBFS, which can be others after a change
+    CbfsData = 4     // Over the data of the file whose header has the hash, which can get another size
 };
 }
 
@@ -160,7 +163,8 @@ enum : UINT8 {
     LenovoObbDigest = 50,
     BiosGuardSignature = 51,
     HpHashTableSignature = 52,
-    VbootSignature = 53
+    VbootSignature = 53,
+    CbfsHeadersHash = 54
 };
 }
 

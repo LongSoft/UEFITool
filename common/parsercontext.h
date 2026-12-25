@@ -113,6 +113,7 @@ enum {
     HpHashTables,
     HpHashTableSignatures,
     VbootBlocks,
+    CbfsFileSystems,
     AmiHashedRomLayouts,
     LenovoTcpaBlocks,
     LenovoObbDigests,

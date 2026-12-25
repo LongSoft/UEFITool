@@ -77,7 +77,7 @@ TEST_CASE("The ranges of a hash make one check, and the checks come in the order
 TEST_CASE("Every mechanism of a check has a name of its own")
 {
     std::set<std::string> names;
-    for (UINT32 mechanism = 1; mechanism <= IntegrityMechanisms::VbootSignature; mechanism++) {
+    for (UINT32 mechanism = 1; mechanism <= IntegrityMechanisms::CbfsHeadersHash; mechanism++) {
         const std::string name = str(integrityMechanismToUString((UINT8)mechanism));
         CAPTURE(name);
         CHECK(name.find("Unknown") == std::string::npos);

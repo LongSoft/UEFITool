@@ -14,12 +14,15 @@
 
 #include <cstddef>
 #include <string>
+#include <utility>
 #include <vector>
 
+#include "../../../tests/unit/cbfs_images.h"
 #include "../../../tests/unit/image_helpers.h"
 #include "../../../tests/unit/unit_tests.h"
-#include "../../crypto/sha2.h"
 #include "../../ffsparser.h"
+#include "../../iteminfo.h"
+#include "../../parsercontext.h"
 #include "../../parserinvariants.h"
 #include "../../resolver.h"
 #include "../../records.h"
@@ -29,54 +32,11 @@
 #include "../uefi/uefi_file.h"
 #include "../uefi/uefi_section.h"
 #include "coreboot_cbfs.h"
+#include "coreboot_flash_map.h"
 
 namespace {
 
 TEST_SUITE_BEGIN("coreboot_cbfs");
-
-static std::string number(const UINT32 value)
-{
-    std::string bytes;
-    for (int shift = 24; shift >= 0; shift -= 8)
-        bytes += (char)(value >> shift & 0xFF);
-    return bytes;
-}
-
-static std::string attribute(const UINT32 tag, const std::string & data)
-{
-    return number(tag) + number((UINT32)(sizeof(CBFS_ATTRIBUTE) + data.size())) + data;
-}
-
-static std::string hashAttribute(const std::string & data)
-{
-    std::string hash(32, '\0');
-    sha256(data.data(), (unsigned long)data.size(), &hash[0]);
-    return attribute(CBFS_ATTRIBUTE_HASH, number(CBFS_HASH_SHA256) + hash);
-}
-
-// The name is padded with zeros to 16 bytes, and has none behind it when it fills them
-static std::string cbfsFile(const UINT32 type, const std::string & name, const std::string & data,
-                            const std::string & attributes = std::string())
-{
-    std::string paddedName = name;
-    paddedName.resize(16, '\0');
-    const UINT32 nameEnd = (UINT32)(sizeof(CBFS_FILE_HEADER) + paddedName.size());
-    const UINT32 attributesOffset = attributes.empty() ? 0 : nameEnd;
-    return "LARCHIVE"
-        + number((UINT32)data.size())
-        + number(type)
-        + number(attributesOffset)
-        + number(nameEnd + (UINT32)attributes.size())
-        + paddedName
-        + attributes
-        + data;
-}
-
-static std::string aligned(std::string data, const char fill = '\xFF')
-{
-    data.resize((data.size() + CBFS_FILE_ALIGNMENT - 1) / CBFS_FILE_ALIGNMENT * CBFS_FILE_ALIGNMENT, fill);
-    return data;
-}
 
 TEST_CASE("The files of a CBFS are items with their names, types and attributes")
 {
@@ -180,6 +140,223 @@ TEST_CASE("The hash of a CBFS file without data is verified, but covers no bytes
     REQUIRE(file.isValid());
     CHECK(str(model.info(file)).find("SHA256 data hash: valid") != std::string::npos);
     CHECK(integrityOf(model, file).empty());
+}
+
+// Four files with what the hash over the headers goes over, and a last one that holds it
+struct HashedFiles {
+    std::string settings;
+    std::string deleted;
+    std::string empty;
+    std::string last; // Without its data
+    std::string hash;
+
+    explicit HashedFiles(const UINT32 lastType)
+        : settings(cbfsFile(CBFS_FILE_RAW, "config", "data", attribute(CBFS_ATTRIBUTE_ALIGNMENT, number(0x40)))),
+          deleted(cbfsFile(CBFS_FILE_DELETED, "old", "none")),
+          empty(cbfsFile(CBFS_FILE_EMPTY, "", std::string(0x30, '\xFF'))),
+          last(headerOf(cbfsFile(lastType, "last", std::string(HEADERS_HASH_SIZE, 'x')), HEADERS_HASH_SIZE)),
+          hash(headersHash(headerOf(settings, 4) + last))
+    { }
+    std::string bytes() const { return aligned(settings) + aligned(deleted) + aligned(empty) + last + hash; }
+};
+
+static const char* const headersLine = "SHA256 CBFS headers hash: ";
+
+TEST_CASE("The hash over the headers of a CBFS is verified, wherever it lies")
+{
+    const HashedFiles inBlock(CBFS_FILE_BOOT_BLOCK);
+    const HashedFiles inFile(CBFS_FILE_RAW);
+    const std::string empty(HEADERS_HASH_SIZE, '\xFF');
+    const std::string cases[] = {
+        inBlock.bytes(),
+        inFile.bytes(),
+        // Behind the file system, and in front of it
+        aligned(inFile.settings) + inFile.last + empty + "padding" + inFile.hash,
+        inFile.hash + "padding" + aligned(inFile.settings) + inFile.last + empty,
+    };
+    for (size_t i = 0; i < sizeof(cases) / sizeof(cases[0]); i++) {
+        CAPTURE(i);
+        const UByteArray image = imageWithControllerFirmware(cases[i]);
+        TreeModel model;
+        FfsParser parser(&model);
+        REQUIRE(parser.parse(image) == U_SUCCESS);
+        CHECK(ParserInvariants(&model).verify(image).empty());
+        CHECK_FALSE(hasMessage(parser, "CBFS"));
+        const UModelIndex system = firstItem(model, Types::CbfsFileSystem);
+        const UModelIndex first = model.index(0, 0, system);
+        const UModelIndex last = model.index(model.rowCount(system) - 1, 0, system);
+        const UINT32 place = (UINT32)image.indexOf(toBytes(CBFS_HEADERS_HASH_SIGNATURE));
+        UINT32 offset = 0;
+        const UModelIndex holder = model.findByBase(place, UModelIndex(), &offset);
+        CHECK(str(model.info(holder)).find(headersLine + std::string("valid")) != std::string::npos);
+        const UString expected =
+            usprintf("SHA-256 at %Xh over %Xh+%Xh %Xh+%Xh: right\n", (UINT32)(offset + sizeof(CBFS_HEADERS_HASH)),
+                     model.base(first), 0x34U, model.base(last), 0x28U);
+        CHECK(storedHashes(model, holder, image) == str(expected));
+    }
+}
+
+TEST_CASE("Only a change in the header of a file that isn't empty breaks the hash over the headers")
+{
+    const HashedFiles files(CBFS_FILE_RAW);
+    const std::string bytes = files.bytes();
+    const size_t deleted = aligned(files.settings).size();
+    const size_t empty = deleted + aligned(files.deleted).size();
+    const struct {
+        size_t place;
+        char byte;
+        bool isValid;
+    } cases[] = {
+        { sizeof(CBFS_FILE_HEADER), 'k', false },
+        { offsetof(CBFS_FILE_HEADER, DataSize) + 3, 3, false },
+        { offsetof(CBFS_FILE_HEADER, Type) + 3, CBFS_FILE_MMA, false },
+        { files.settings.size() - 5, 0x20, false }, // The alignment
+        { files.settings.size() - 4, 'D', true },
+        { deleted + sizeof(CBFS_FILE_HEADER), 'O', true },
+        { empty + files.empty.size() - 1, 'E', true },
+        { empty + offsetof(CBFS_FILE_HEADER, Type), 0, false }, // Not an empty one any more
+    };
+    for (size_t i = 0; i < sizeof(cases) / sizeof(cases[0]); i++) {
+        CAPTURE(i);
+        std::string changed = bytes;
+        REQUIRE(changed[cases[i].place] != cases[i].byte);
+        changed[cases[i].place] = cases[i].byte;
+        const UByteArray image = imageWithControllerFirmware(changed);
+        TreeModel model;
+        FfsParser parser(&model);
+        REQUIRE(parser.parse(image) == U_SUCCESS);
+        CHECK(ParserInvariants(&model).verify(image).empty());
+        const UModelIndex last = model.index(3, 0, firstItem(model, Types::CbfsFileSystem));
+        const std::string info = str(model.info(last));
+        CHECK(hasMessage(parser, "Hash of the CBFS headers is invalid") != cases[i].isValid);
+        CHECK((info.find(headersLine + std::string("valid")) != std::string::npos) == cases[i].isValid);
+        const bool hasBoth =
+            info.find("Stored hash: ") != std::string::npos && info.find("Computed hash: ") != std::string::npos;
+        CHECK(hasBoth != cases[i].isValid);
+        const std::vector<INTEGRITY_RECORD> records = integrityOf(model, last);
+        REQUIRE_FALSE(records.empty());
+        CHECK(records[0].mechanism == IntegrityMechanisms::CbfsHeadersHash);
+        CHECK(records[0].result == integrityResultOf(cases[i].isValid));
+    }
+}
+
+// A map of areas with these places and sizes in the image
+static std::string mapOfAreas(const std::vector<std::pair<std::string, std::pair<UINT32, UINT32>>> & areas)
+{
+    std::string map(sizeof(COREBOOT_FLASH_MAP_HEADER), '\0');
+    map.replace(0, 8, "__FMAP__");
+    map[offsetof(COREBOOT_FLASH_MAP_HEADER, MajorVersion)] = 1;
+    map.replace(offsetof(COREBOOT_FLASH_MAP_HEADER, Name), 5, "FLASH");
+    put(map, offsetof(COREBOOT_FLASH_MAP_HEADER, FlashSize), 0x3000, 4);
+    put(map, offsetof(COREBOOT_FLASH_MAP_HEADER, AreaCount), areas.size(), 2);
+    for (size_t i = 0; i < areas.size(); i++) {
+        std::string area(sizeof(COREBOOT_FLASH_MAP_AREA), '\0');
+        put(area, offsetof(COREBOOT_FLASH_MAP_AREA, Offset), areas[i].second.first, 4);
+        put(area, offsetof(COREBOOT_FLASH_MAP_AREA, Size), areas[i].second.second, 4);
+        area.replace(offsetof(COREBOOT_FLASH_MAP_AREA, Name), areas[i].first.size(), areas[i].first);
+        map += area;
+    }
+    return map;
+}
+
+TEST_CASE("Of several file systems the hash over the headers is that of the one it fits")
+{
+    static const UINT32 secondStart = 0x1000;
+    const std::string one = cbfsFile(CBFS_FILE_RAW, "one", "1");
+    const std::string two = cbfsFile(CBFS_FILE_RAW, "two", "22");
+    const std::string three = cbfsFile(CBFS_FILE_RAW, "three", std::string(HEADERS_HASH_SIZE, 'x'));
+    const std::string threeHeader = headerOf(three, HEADERS_HASH_SIZE);
+    const std::string other = headersHash("others");
+    const std::pair<UINT32, UINT32> first(0, secondStart);
+    const std::pair<UINT32, UINT32> second(secondStart, secondStart);
+    const std::pair<UINT32, UINT32> own(2 * secondStart, secondStart);
+    const std::string named = mapOfAreas({ { "FMAP", own }, { "FW_MAIN_A", first }, { "COREBOOT", second } });
+    const struct {
+        std::string first;
+        std::string second;
+        std::string map;
+        UINT32 covered; // The file system the hash is for
+        bool isValid;
+    } cases[] = {
+        { one, two + headersHash(headerOf(one, 1)), "", 0, true },
+        { one + headersHash(headerOf(two, 2)), two, "", secondStart, true },
+        // One that fits none is for the area with the files that never change, or for the files around it
+        { one, two + other, named, secondStart, false },
+        { one + other, two, named, secondStart, false },
+        { one, threeHeader + other, "", secondStart, false },
+        { one, two + other, "", 0, false },
+    };
+    for (size_t i = 0; i < sizeof(cases) / sizeof(cases[0]); i++) {
+        CAPTURE(i);
+        std::string area = cases[i].first;
+        area.resize(secondStart, 'x');
+        area += cases[i].second;
+        area.resize(2 * secondStart, 'x');
+        const UByteArray image = imageWithControllerFirmware(area + cases[i].map);
+        TreeModel model;
+        FfsParser parser(&model);
+        REQUIRE(parser.parse(image) == U_SUCCESS);
+        CHECK(ParserInvariants(&model).verify(image).empty());
+        CHECK(hasMessage(parser, "Hash of the CBFS headers is invalid") != cases[i].isValid);
+        const UINT32 place = (UINT32)image.indexOf(toBytes(CBFS_HEADERS_HASH_SIGNATURE));
+        const std::vector<INTEGRITY_RECORD> records = integrityOf(model, model.findByBase(place));
+        REQUIRE(records.size() == 1);
+        CHECK(records[0].offset == cases[i].covered);
+    }
+}
+
+TEST_CASE("The signature of a hash over the headers alone is none")
+{
+    const std::string file = cbfsFile(CBFS_FILE_RAW, "one", "1");
+    const std::string hash = headersHash(headerOf(file, 1));
+    const std::string volume = topVolume({ ffsFile(0x41, EFI_FV_FILETYPE_FREEFORM, "data") });
+    // Up to the next file, so that it has no bytes behind its data
+    const size_t cutHeader = cbfsFile(CBFS_FILE_RAW, "cut", "").size();
+    const std::string filler(2 * CBFS_FILE_ALIGNMENT - cutHeader - (hash.size() - 1), 'x');
+    const std::string cut = cbfsFile(CBFS_FILE_RAW, "cut", filler + hash.substr(0, hash.size() - 1));
+    ItemInfo unsupported;
+    unsupported.notVerified("CBFS headers hash", "the algorithm isn't supported");
+    const struct {
+        std::string image;
+        std::string info;
+    } cases[] = {
+        { volume + hash, "" },                              // No files
+        { volume + aligned(file) + hash.substr(0, 9), "" }, // The image ends in it
+        { volume + aligned(file) + hash.substr(0, hash.size() - 1), "" },
+        { volume + aligned(file) + aligned(cut) + "rest", "" }, // The file ends in it
+        { volume + aligned(file) + headersHash("", 3), str(unsupported.toString()) },
+    };
+    for (size_t i = 0; i < sizeof(cases) / sizeof(cases[0]); i++) {
+        CAPTURE(i);
+        const UByteArray image = toBytes(cases[i].image);
+        TreeModel model;
+        FfsParser parser(&model);
+        REQUIRE(parser.parse(image) == U_SUCCESS);
+        CHECK(ParserInvariants(&model).verify(image).empty());
+        CHECK_FALSE(hasMessage(parser, "CBFS headers"));
+        const UINT32 place = (UINT32)image.indexOf(toBytes(CBFS_HEADERS_HASH_SIGNATURE));
+        const UModelIndex holder = model.findByBase(place);
+        CHECK(model.records(holder, RecordKinds::StoredHash).empty());
+        CHECK(integrityOf(model, holder).empty());
+        const std::string info = str(model.info(holder));
+        CHECK((info.find("CBFS headers hash") == std::string::npos) == cases[i].info.empty());
+        CHECK(info.find(cases[i].info) != std::string::npos);
+    }
+}
+
+TEST_CASE("Only so many hashes over the headers are verified")
+{
+    const std::string file = cbfsFile(CBFS_FILE_RAW, "one", "1");
+    std::string area = aligned(file);
+    for (int i = 0; i <= MAX_VERIFIED_ITEMS; i++)
+        area += headersHash(headerOf(file, 1));
+    const UByteArray image = imageWithControllerFirmware(area);
+    TreeModel model;
+    FfsParser parser(&model);
+    REQUIRE(parser.parse(image) == U_SUCCESS);
+    CHECK(ParserInvariants(&model).verify(image).empty());
+    const UModelIndex holder = model.findByBase((UINT32)image.indexOf(toBytes(CBFS_HEADERS_HASH_SIGNATURE)));
+    CHECK(model.records(holder, RecordKinds::StoredHash).size() == MAX_VERIFIED_ITEMS);
 }
 
 TEST_CASE("Attributes of a CBFS file that don't fit end the list of them")

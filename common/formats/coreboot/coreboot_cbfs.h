@@ -28,6 +28,7 @@ namespace CbfsMessages {
 enum CbfsMessage {
     FileHashInvalid = MessageFormats::Cbfs + 1,
     UnpackFailed = MessageFormats::Cbfs + 2,
+    HeadersHashInvalid = MessageFormats::Cbfs + 3,
 };
 }
 
@@ -113,6 +114,15 @@ typedef struct CBFS_HASH_ATTRIBUTE_ {
 
 #define CBFS_HASH_SHA256 2
 
+// In the program that starts first, which checks the headers of all files before it reads one
+typedef struct CBFS_HEADERS_HASH_ {
+    UINT8 Signature[8];
+    UINT8 Algorithm[4];
+    // The hash follows. It goes over the header, name and attributes of each file that isn't empty, in their order
+} CBFS_HEADERS_HASH;
+
+#define CBFS_HEADERS_HASH_SIGNATURE "\xADMdtHsh\x15"
+
 // Of the position, the alignment
 typedef struct CBFS_NUMBER_ATTRIBUTE_ {
     CBFS_ATTRIBUTE Common;
@@ -176,5 +186,8 @@ UString cbfsFileSubtypeToUString(const UINT8 subtype);
 UINT32 cbfsSize(RawAreaSearch & search, const UINT32 offset);
 USTATUS parseCbfs(ParserContext & context, const UByteArray & data, const UINT32 localOffset,
                   const UModelIndex & parent);
+
+// Verifies the hashes over the headers of the files. They can lie anywhere in the image, so they need all items
+void verifyCbfsHeaders(ParserContext & context);
 
 #endif // COREBOOT_CBFS_H
