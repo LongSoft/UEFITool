@@ -38,7 +38,7 @@ Both the GUI and UEFIBuilder correct what depends on the changed bytes, and say 
 * **Room:** files move up into empty pad files and free space. Where that isn't enough, three more ways are tried, each only if those before it don't make enough room:
   1. Changed data is packed with a larger LZMA window.
   2. Files move past those that have to stay in their places.
-  3. Drivers in packed volumes get another order, which packs better. Most firmware starts them by what they need and not by their order, but nothing in an image can tell, so this is a question. Drivers that deal with the processor, its timer and interrupts go first and keep their order, as firmware can crash in some of its starts without it.
+  3. Drivers in packed volumes get another order, which packs better. Most firmware starts them by what they need and not by their order, but nothing in an image can tell, so this is a question. Drivers that use the processor's, the timer's or the interrupt protocols without stating it go first and keep their order, as firmware can crash in some of its starts without it.
 
 ## Changing images in the GUI
 

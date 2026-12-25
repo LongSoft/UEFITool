@@ -19,6 +19,7 @@ WITHOUT WARRANTIES OR REPRESENTATIONS OF ANY KIND, EITHER EXPRESS OR IMPLIED.
 #include "formats/uefi/uefi_file.h"
 #include "formats/uefi/uefi_section.h"
 #include "types.h"
+#include "utility.h"
 
 extern const UByteArray EFI_CPU_ARCH_PROTOCOL_GUID // 26BACCB1-6F42-11D4-BCE7-0080C73C8881
     ("\xB1\xCC\xBA\x26\x42\x6F\xD4\x11\xBC\xE7\x00\x80\xC7\x3C\x88\x81", 16);
@@ -66,13 +67,39 @@ static bool isAprioriFile(const TreeModel & model, const UModelIndex & file)
     return model.type(file) == Types::File && isAprioriGuid(model.header(file));
 }
 
-static bool namesInterruptProtocol(const UByteArray & file)
+// Reads the dependencies that the sections of a file state, false if they can't be read
+static bool readDependencies(const UByteArray & file, UByteArray & dependencies)
+{
+    const ByteReader reader(file);
+    UINT64 offset = sizeof(EFI_FFS_FILE_HEADER);
+    while (offset < (UINT64)file.size()) {
+        EFI_COMMON_SECTION_HEADER header = { };
+        if (!reader.read(offset, header))
+            return false;
+        const UINT32 size = uint24ToUint32(header.Size);
+        if (size < sizeof(header) || offset + size > (UINT64)file.size())
+            return false;
+        if (header.Type == EFI_SECTION_DXE_DEPEX || header.Type == EFI_SECTION_MM_DEPEX)
+            dependencies += file.mid((int)offset, (int)size);
+        offset += ALIGN4((UINT64)size);
+    }
+    return true;
+}
+
+// Whether a driver names a protocol of the CPU, the timer or interrupts and doesn't state that it needs it.
+// Firmware starts one without dependencies behind all drivers that publish these
+static bool hidesInterruptNeed(const UByteArray & file)
 {
     const UByteArray* const protocols[] = { &EFI_CPU_ARCH_PROTOCOL_GUID, &EFI_TIMER_ARCH_PROTOCOL_GUID,
                                             &HARDWARE_INTERRUPT_PROTOCOL_GUID, &HARDWARE_INTERRUPT_2_PROTOCOL_GUID,
                                             &EFI_LEGACY_8259_PROTOCOL_GUID };
+    UByteArray dependencies;
+    const bool isReadable = readDependencies(file, dependencies);
+    if (isReadable && dependencies.isEmpty())
+        return false;
     for (size_t i = 0; i < sizeof(protocols) / sizeof(protocols[0]); i++) {
-        if (file.indexOf(*protocols[i]) >= 0)
+        const bool isStated = isReadable && dependencies.indexOf(*protocols[i]) >= 0;
+        if (!isStated && file.indexOf(*protocols[i]) >= 0)
             return true;
     }
     return false;
@@ -89,7 +116,7 @@ bool isMovableDriver(const UByteArray & file)
         case EFI_FV_FILETYPE_DRIVER:
         case EFI_FV_FILETYPE_MM:
         case EFI_FV_FILETYPE_COMBINED_MM_DXE:
-        case EFI_FV_FILETYPE_MM_STANDALONE:   return !namesInterruptProtocol(file);
+        case EFI_FV_FILETYPE_MM_STANDALONE:   return !hidesInterruptNeed(file);
     }
     return false;
 }

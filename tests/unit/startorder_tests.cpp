@@ -112,25 +112,62 @@ TEST_CASE("Whether new files can lie anywhere is known by their bytes")
     CHECK_FALSE(isMovableDriver(toBytes("short")));
 }
 
-TEST_CASE("Drivers that name a protocol of the CPU, the timer or interrupts keep their order")
+// A driver whose code names a protocol, behind a section with its dependencies if it has any
+static std::string driverNaming(const UByteArray & protocol, const std::string & dependencies = std::string(),
+                                const UINT8 dependencyType = EFI_SECTION_DXE_DEPEX)
+{
+    // The GUID can lie anywhere in the code
+    const std::string code = std::string(0x21, 'x') + textOf(protocol) + std::string(0x13, 'y');
+    std::string sections = ffsSection(EFI_SECTION_PE32, code);
+    if (!dependencies.empty()) {
+        std::string first = ffsSection(dependencyType, dependencies);
+        first.resize((first.size() + 3) / 4 * 4);
+        sections = first + sections;
+    }
+    return ffsFile('A', EFI_FV_FILETYPE_DRIVER, sections);
+}
+
+static bool canMove(const std::string & driver)
+{
+    const Parsed parsed(volumeOf(driver, fileWith('B', 0x20)));
+    const bool canMoveInModel = isMovableDriver(parsed.model, parsed.file('A'));
+    CHECK(canMoveInModel == isMovableDriver(toBytes(driver)));
+    return canMoveInModel;
+}
+
+TEST_CASE("Drivers that need the CPU, the timer or interrupts and don't state it keep their order")
 {
     const UByteArray protocols[] = {
         EFI_CPU_ARCH_PROTOCOL_GUID,         EFI_TIMER_ARCH_PROTOCOL_GUID,  HARDWARE_INTERRUPT_PROTOCOL_GUID,
         HARDWARE_INTERRUPT_2_PROTOCOL_GUID, EFI_LEGACY_8259_PROTOCOL_GUID,
     };
+    const std::string other = "\x02" + std::string(16, 'P');
+    const std::string end = "\x08";
     for (size_t i = 0; i < sizeof(protocols) / sizeof(protocols[0]); i++) {
         CAPTURE(i);
-        // The GUID can lie anywhere in the code, and isn't aligned in a dependency expression
-        const std::string code = std::string(0x21, 'x') + textOf(protocols[i]) + std::string(0x10, 'y');
-        const std::string driver = ffsFile('A', EFI_FV_FILETYPE_DRIVER, ffsSection(EFI_SECTION_PE32, code));
+        CHECK_FALSE(canMove(driverNaming(protocols[i], "\x06" + end)));
+        CHECK_FALSE(canMove(driverNaming(protocols[i], other + end)));
+        // Firmware starts it behind the one that publishes the protocol
+        const std::string stated = "\x02" + textOf(protocols[i]);
+        CHECK(canMove(driverNaming(protocols[i], stated + other + "\x03" + end)));
+        CHECK(canMove(driverNaming(protocols[i], stated + end, EFI_SECTION_MM_DEPEX)));
+        // Without any dependencies it starts when all of these protocols are there
+        CHECK(canMove(driverNaming(protocols[i])));
+        // One that is stated says nothing about another one
+        const UByteArray & next = protocols[(i + 1) % (sizeof(protocols) / sizeof(protocols[0]))];
+        CHECK_FALSE(canMove(driverNaming(next, stated + end)));
+    }
+    CHECK(canMove(driverNaming(toBytes(std::string(16, 'Q')), other + end)));
+}
+
+TEST_CASE("A driver that names such a protocol keeps its order if its sections can't be read")
+{
+    std::string driver = driverNaming(EFI_CPU_ARCH_PROTOCOL_GUID);
+    REQUIRE(isMovableDriver(toBytes(driver)));
+    // A section can't be shorter than its header, or longer than the file
+    for (const char size : { '\x03', '\xF0' }) {
+        driver[sizeof(EFI_FFS_FILE_HEADER)] = size;
         CHECK_FALSE(isMovableDriver(toBytes(driver)));
-        const Parsed parsed(volumeOf(driver, fileWith('B', 0x20)));
-        CHECK_FALSE(isMovableDriver(parsed.model, parsed.file('A')));
-        CHECK(isStartedFile(parsed.model, parsed.file('A')));
-        // Only a whole GUID counts
-        std::string other = driver;
-        other[other.size() - 0x11] = 'z';
-        CHECK(isMovableDriver(toBytes(other)));
     }
 }
 
