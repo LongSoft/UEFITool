@@ -12,7 +12,7 @@ refused, asked or noted, the lists of changes), or a check of built images.
 | where items go, how code is linked, how trees are compared, what is refused or noted | `layout-check --steps 24 --sets crafted,fuzzregress`, `layout-check --every 40` | `layout-check` over every image |
 | the steps that make room for files | the same, and `tasks-check --task foreign-driver --every 50` | the same task with `--every 5`, and `boot-test` |
 | how data is packed, or how a compressed BIOS binary gets another size | the same | `replace-check` over every image, `tasks-check --task amd-binary --task new-amd-binary` and the fuzz target `deflate` |
-| how files of coreboot are packed or move | `tasks-check --task coreboot-module --task coreboot-move` | `replace-check` and these tasks over every image |
+| how files of coreboot are packed or move | `tasks-check --task coreboot-module --task coreboot-move` | `replace-check` and these tasks over every image, and `boot-test` with an image of coreboot |
 | how microcode updates move | the same | `layout-check --steps 0` and `tasks-check --task larger-microcode --task smaller-microcode` over every image |
 | which vendor hashes follow a change | `tasks-check --sets crafted --task unsigned-hash --task one-copy` | the same over every image, and `boot-test` |
 | how the hashes of AMI or Insyde are calculated anew | `vendor-check --every 12` | `vendor-check` |
@@ -255,6 +255,12 @@ firmware goes from a SEC core straight to the DXE core, so nothing with PEI modu
 may be running in Fusion, so start and stop only by the path of the settings file. A driver writes to the serial
 port of its machine by address: another machine needs its own, which the ACPI tables state for a port of the
 PNP0501 kind.
+
+It also starts coreboot, if `UEFITOOL_COREBOOT_IMAGE` names an image for QEMU's machine `q35` with a UEFI payload,
+a serial console and an empty file of some megabytes. None is installed with QEMU, so it is `skipped` without the
+variable. The payload gets a new driver, once in its place and once so large that it has to move. Do this after a
+change of how coreboot's files are packed or move. The payload has no shell: a start ends when its boot manager
+finds nothing to boot, and the new driver has to have written its line before that.
 
 Its images for the steps that make room (`RoomSteps`) are prepared to need one: the free space is filled up but
 for what the step under test lacks, which the log of a build without any free space says. When it stops with `step

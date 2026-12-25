@@ -5,6 +5,7 @@ import sys
 import tempfile
 import textwrap
 import unittest
+from unittest import mock
 
 sys.dont_write_bytecode = True
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', 'scripts'))
@@ -82,6 +83,48 @@ class Qemu(WithPrograms):
         self.assertEqual(machine.firmware(), code)
         missing = bootmachines.Qemu(os.path.join(self.dir, 'no-qemu'), 'code.fd', 'variables.fd', [], bootcode.X64)
         self.assertIsNone(missing.firmware())
+
+
+class Coreboot(WithPrograms):
+    def setUp(self):
+        super().setUp()
+        patch = mock.patch.dict(os.environ)
+        patch.start()
+        self.addCleanup(patch.stop)
+        os.environ.pop(bootmachines.COREBOOT_IMAGE, None)
+
+    def machine(self, body=''):
+        return bootmachines.Coreboot(self.program('qemu', body))
+
+    def test_it_runs_a_copy_until_the_boot_manager_finds_nothing(self):
+        image = self.file('coreboot.rom', 'flash')
+        booted, seconds, text = self.machine('''
+            code, console = (next(a for a in sys.argv if name in a).split(name)[1] for name in (',file=', 'file:'))
+            with open(code) as f:
+                flash = f.read()
+            with open(code, 'w') as f:
+                f.write('variables')
+            with open(console, 'w') as f:
+                f.write(flash + ' BdsDxe: No bootable option or device was found.')
+            time.sleep(60)
+            ''').boot(image, os.path.join(self.dir, 'work'), 30)
+        self.assertTrue(booted)
+        self.assertLess(seconds, 30)
+        self.assertEqual(text, b'flash ' + bootmachines.NOTHING_TO_BOOT)
+        self.assertEqual(self.read('coreboot.rom'), 'flash')
+
+    def test_one_that_stops_or_hangs_did_not_start(self):
+        image = self.file('coreboot.rom')
+        for body in ('sys.exit(1)', 'time.sleep(60)'):
+            booted, seconds, _ = self.machine(body).boot(image, os.path.join(self.dir, 'work'), 1)
+            self.assertFalse(booted)
+            self.assertLess(seconds, 30)
+
+    def test_the_image_is_the_one_that_the_user_names(self):
+        self.assertIsNone(self.machine().firmware())
+        os.environ[bootmachines.COREBOOT_IMAGE] = 'coreboot.rom'
+        self.assertEqual(self.machine().firmware(), 'coreboot.rom')
+        self.assertIsNone(bootmachines.Coreboot(os.path.join(self.dir, 'no-qemu')).firmware())
 
 
 class Fusion(WithPrograms):

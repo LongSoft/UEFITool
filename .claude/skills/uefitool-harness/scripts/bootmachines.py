@@ -1,5 +1,6 @@
 """The machines boottest.py boots its images on: QEMU's for AArch64 and x86-64, and VMware Fusion's for AArch64.
-Each has firmware of its own, and shows by its shell on the serial console that it booted.
+Each has firmware of its own, and shows by its shell on the serial console that it booted. QEMU also runs coreboot,
+with an image that the user names, as none comes with it. Its payload only gets to its boot manager.
 """
 import os
 import re
@@ -11,6 +12,9 @@ import bootcode
 
 MARKER = b'UEFITOOL-BOOT-OK'  # What the shell writes in QEMU, from a script on a disk
 PROMPT = b'Shell> '  # What it shows without a disk
+# What the UEFI payload of coreboot shows last, on a machine with no disk either
+NOTHING_TO_BOOT = b'BdsDxe: No bootable option or device was found.'
+COREBOOT_IMAGE = 'UEFITOOL_COREBOOT_IMAGE'  # The variable with the path of an image for QEMU's machine q35
 FOUR_GB = 1 << 32
 PAGE = 0x1000
 ARM_FLASH = 0x200000  # AArch64 firmware has nothing behind it, and gives drivers no access to the rest
@@ -33,6 +37,21 @@ def shown(console):
 def new_folder(path):
     shutil.rmtree(path, ignore_errors=True)
     os.makedirs(path)
+
+
+def run_until(marker, command, console, work, seconds):
+    """Runs QEMU until the console shows the marker: (whether it does, the seconds it took, the text)"""
+    start = time.time()
+    with open(os.path.join(work, 'qemu.log'), 'wb') as log:
+        process = subprocess.Popen(command, stdout=log, stderr=log)
+        try:
+            while time.time() - start < seconds and process.poll() is None and marker not in shown(console):
+                time.sleep(0.2)
+        finally:
+            process.kill()
+            process.wait()
+    text = shown(console)
+    return marker in text, time.time() - start, text
 
 
 class Qemu:
@@ -78,17 +97,29 @@ class Qemu:
                    '-drive', 'if=pflash,format=raw,readonly=on,file=' + code,
                    '-drive', 'if=pflash,format=raw,file=' + os.path.join(work, 'variables.fd'),
                    '-drive', 'if=none,id=esp,format=raw,file=fat:rw:' + disk]
-        start = time.time()
-        with open(os.path.join(work, 'qemu.log'), 'wb') as log:
-            process = subprocess.Popen(command, stdout=log, stderr=log)
-            try:
-                while (time.time() - start < seconds and process.poll() is None
-                       and MARKER not in shown(console)):
-                    time.sleep(0.2)
-            finally:
-                process.kill()
-                process.wait()
-        return MARKER in shown(console), time.time() - start, shown(console)
+        return run_until(MARKER, command, console, work, seconds)
+
+
+class Coreboot:
+    """A machine whose whole flash is an image of coreboot. The payload keeps its variables there too"""
+    number, port = bootcode.X64, bootcode.QEMU_PORT
+
+    def __init__(self, program='qemu-system-x86_64'):
+        self.program = program
+
+    def firmware(self):
+        """The path of the image, None without QEMU or without an image from the user"""
+        return os.environ.get(COREBOOT_IMAGE) or None if shutil.which(self.program) else None
+
+    def boot(self, code, work, seconds):
+        """(whether the boot manager ran, the seconds it took, the text of the console)"""
+        new_folder(work)
+        flash, console = os.path.join(work, 'flash.rom'), os.path.join(work, 'console.log')
+        shutil.copyfile(code, flash)
+        command = [self.program, '-machine', 'q35,smm=on', '-m', '1024', '-display', 'none', '-no-reboot',
+                   '-monitor', 'none', '-net', 'none', '-serial', 'file:' + console,
+                   '-drive', 'if=pflash,format=raw,file=' + flash]
+        return run_until(NOTHING_TO_BOOT, command, console, work, seconds)
 
 
 class Fusion:
@@ -153,3 +184,4 @@ ARM = Qemu('qemu-system-aarch64', 'edk2-aarch64-code.fd', 'edk2-arm-vars.fd',
 X64 = Qemu('qemu-system-x86_64', 'edk2-x86_64-code.fd', 'edk2-i386-vars.fd',
            ['-machine', 'q35', '-device', 'ide-hd,drive=esp'], bootcode.X64)
 FUSION = Fusion()
+COREBOOT = Coreboot()

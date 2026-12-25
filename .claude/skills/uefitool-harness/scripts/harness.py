@@ -51,6 +51,8 @@ qmake on PATH, and Homebrew's qt@5. The fuzz build uses CC and CXX, Homebrew's L
                                            with the root build's UEFIBuilder, and boot it: an AArch64 and an
                                            x86-64 machine in QEMU and an AArch64 one in Fusion have to reach
                                            the shell. Skips a machine that isn't installed
+                                           UEFITOOL_COREBOOT_IMAGE names an image of coreboot for QEMU whose
+                                           payload gets a new driver, as none is installed with it
   changes WORKDIR [--expect 'REGEX=>REPL']... [--added RX]... [--removed RX]... [--against B]
                                            summarise one check work dir; with --expect, check that every
                                            changed line pair is equal once the rules are applied to both lines;

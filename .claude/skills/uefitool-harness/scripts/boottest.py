@@ -15,6 +15,10 @@ Three more images only fit with a step that the builder takes when it lacks room
 a packed file that passes one that has to stay, and drivers in another order. Each is prepared so that the steps
 before it don't make enough room, and the prepared image has to boot too.
 
+An image of coreboot gets a new driver in its packed payload, once a small one and once one so large that the
+payload has to move to another place of the file system. The moved payload must not start with a wrong byte in its
+stream.
+
 The images that must not boot are none that UEFIBuilder saves, so they come from the snapshot tool. So does the one
 with a file whose header checksum the builder has to correct, as UEFIBuilder turns down such a file.
 """
@@ -33,6 +37,7 @@ from concurrent.futures import ThreadPoolExecutor
 
 import bootcode
 import bootmachines
+import cbfsimage
 import hashimages
 import manifests
 import snapread
@@ -51,6 +56,10 @@ PATIENCE = 2
 # How much the packed shell grows, and a PEI module: more than the pad files behind it hold, so the modules behind
 # it move
 SHELL_GROWTH, MODULE_GROWTH = 0x1000, 0x3000
+# What a new driver has behind it so that the payload of coreboot needs more room than it has, and where its stream
+# gets a wrong byte
+MOVING_NOISE, BROKEN_BYTE = 0x10000, 0x1000
+COREBOOT_SECONDS = 60  # How long a good start of coreboot takes at most, with other machines beside it
 # Drivers that the shell can do without
 NOT_NEEDED = ('RamDiskDxe', 'VirtioScsiDxe', 'UdfDxe', 'EbcDxe')
 FFS_ATTRIBUTES, FFS_FIXED = 0x13, 0x04  # The firmware finds a file with that mark at its place
@@ -807,6 +816,49 @@ def boot_hashes(images, machine):
                          (boot_sealed, images, machine, sealed, files)])
 
 
+def payload_of(image):
+    """The file with the first payload of a coreboot image"""
+    return next(f for system in cbfsimage.file_systems(image) for f in system.files if f.type == cbfsimage.PAYLOAD)
+
+
+def with_driver_in_payload(images, name, noise_size):
+    """(the path of a coreboot image with a new driver in its payload, whether the payload moved for it)"""
+    drivers = [i for i in images.items if i['subtype'] == 'DXE driver']
+    images.new_bytes(name, images.driver(noise_size))
+    path = images.changed(name, ['insert into item %s %s.bin' % (drivers[0]['path'].rsplit('.', 1)[0], name)])
+    with open(path, 'rb') as f:
+        return path, payload_of(f.read()).start != payload_of(images.image).start
+
+
+def boot_unchanged(images):
+    """Whether the image the user named starts at all"""
+    return report('coreboot, as it is', *images.boot('unchanged', images.path))
+
+
+def boot_payload(images, moves):
+    """Whether a new driver in the packed payload runs, with the payload in its place or in another one"""
+    name = 'moved-driver' if moves else 'driver'
+    path, has_moved = with_driver_in_payload(images, name, MOVING_NOISE if moves else 0)
+    booted, seconds, text = images.boot(name, path)
+    passed = booted and bootcode.DRIVER_LINE in text and has_moved == moves
+    if has_moved != moves:
+        text += b'\nThe payload has moved' if has_moved else b'\nThe payload has not moved'
+    what = 'coreboot, a new driver in %s payload' % ('a moved' if moves else 'the')
+    return report(what, passed, seconds, text)
+
+
+def boot_broken_payload(images):
+    """Whether a wrong byte in the stream of the moved payload shows. It lies near the start, so that all behind it
+    unpacks to something else"""
+    path, _ = with_driver_in_payload(images, 'broken-driver', MOVING_NOISE)
+    with open(path, 'rb') as f:
+        image = bytearray(f.read())
+    _, start, end, *_ = cbfsimage.streams_of(image, payload_of(image))[0]
+    image[start + min(BROKEN_BYTE, (end - start) // 2)] ^= 0xFF
+    booted, seconds, text = images.boot('broken', images.saved('broken', image), COREBOOT_SECONDS * PATIENCE)
+    return report('coreboot, a wrong byte in the payload does not start', not booted, seconds, text)
+
+
 def common_tests(images, machine):
     """What all machines boot, those that take longest first"""
     return [(test, images, machine) for test in (boot_reordered, boot_wider, boot_inserted, boot_with_packed_text,
@@ -845,20 +897,32 @@ def boot_fusion(tools, work):
     return side_by_side([*common_tests(images, name), (boot_wrong_checksum, images, name)])
 
 
-def run_machine(tools, name, test):
+def boot_coreboot(tools, work):
+    if not bootmachines.COREBOOT.firmware():
+        return None
+    images = Images(tools, bootmachines.COREBOOT, work)
+    return side_by_side([(boot_unchanged, images), (boot_payload, images, False), (boot_payload, images, True),
+                         (boot_broken_payload, images)])
+
+
+def run_machine(tools, name, test, missing):
     work = tempfile.mkdtemp(prefix='boot-test-')
     try:
         result = test(tools, work)
     finally:
         shutil.rmtree(work, ignore_errors=True)
     if result is None:
-        print('%s: skipped, as the program that runs it or its firmware is not installed' % name)
+        print('%s: skipped, as %s' % (name, missing))
     return result
 
 
 def run(tools):
     """Boots all images, those of all machines at the same time, and returns whether none failed"""
-    machines = (('AArch64', boot_arm), ('x86-64', boot_x64), ('AArch64 in Fusion', boot_fusion))
+    missing = 'the program that runs it or its firmware is not installed'
+    machines = (('AArch64', boot_arm, missing), ('x86-64', boot_x64, missing),
+                ('AArch64 in Fusion', boot_fusion, missing),
+                ('coreboot', boot_coreboot, 'QEMU is not installed or %s names no image' %
+                 bootmachines.COREBOOT_IMAGE))
     with ThreadPoolExecutor(len(machines)) as pool:
-        runs = [pool.submit(run_machine, tools, name, test) for name, test in machines]
+        runs = [pool.submit(run_machine, tools, *machine) for machine in machines]
         return False not in [r.result() for r in runs]

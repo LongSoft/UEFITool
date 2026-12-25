@@ -9,10 +9,12 @@ import struct
 import tempfile
 import textwrap
 import unittest
+from unittest import mock
 
 sys.dont_write_bytecode = True
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', 'scripts'))
 import bootcode  # noqa: E402
+import bootmachines  # noqa: E402
 import boottest  # noqa: E402
 import verifier  # noqa: E402
 
@@ -376,6 +378,84 @@ class Hashes(unittest.TestCase):
         self.assertEqual(boottest.unlike(None, set()), ['the verifier did not come to its end'])
 
 
+def coreboot_file(name, kind, data, size):
+    """A file that takes so many bytes"""
+    header = struct.pack('>8sIIII', b'LARCHIVE', len(data), kind, 0, 24 + 24) + name.ljust(24, b'\0')
+    return (header + data).ljust(size, b'\xff')
+
+
+def coreboot_image(place, stream):
+    """An image with the payload at one of two places"""
+    segments = struct.pack('>4sIIQII', b'CODE', 1, 56, 0, len(stream), 0x1000)
+    segments += struct.pack('>4sIIQII', b'ENTR', 0, 0, 0, 0, 0)
+    files = [coreboot_file(b'config', 0x50, b'text', 0x400), coreboot_file(b'stage', 0x50, b'text', 0x400)]
+    files.insert(place, coreboot_file(b'fallback/payload', 0x20, segments + stream, 0x400))
+    return b''.join(files)
+
+
+class Coreboot(unittest.TestCase):
+    """The new driver's line, the end of the start, and whether the payload is where it should be"""
+    STREAM = bytes(range(0x80, 0xC0)) * 8
+
+    class Images:
+        """The builder puts the payload at this place, and the machine shows this"""
+        machine = bootcode.X64
+
+        def __init__(self, folder, place, text):
+            self.image = coreboot_image(0, Coreboot.STREAM)
+            self.items = [{'path': '0.1.%d' % n, 'subtype': 'DXE driver'} for n in range(2)]
+            self.folder, self.place, self.text, self.lines, self.booted = folder, place, text, [], None
+
+        def driver(self, noise_size=0):
+            return b'driver' + bytes(noise_size)
+
+        def new_bytes(self, name, content):
+            pass
+
+        def saved(self, name, image):
+            path = os.path.join(self.folder, name)
+            with open(path, 'wb') as f:
+                f.write(image)
+            return path
+
+        def changed(self, name, lines):
+            self.lines += lines
+            return self.saved(name, coreboot_image(self.place, Coreboot.STREAM[::-1]))
+
+        def boot(self, name, code, seconds=1):
+            with open(code, 'rb') as f:
+                self.booted = f.read()
+            return bootmachines.NOTHING_TO_BOOT in self.text, 1.0, self.text
+
+    def run_with(self, test, place, text, *arguments):
+        """(whether the test passed, the images it used)"""
+        folder = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, folder)
+        images = self.Images(folder, place, text)
+        with contextlib.redirect_stdout(io.StringIO()):
+            return test(images, *arguments), images
+
+    def test_the_driver_has_to_run_from_the_payload_at_the_expected_place(self):
+        good = bootcode.DRIVER_LINE + bootmachines.NOTHING_TO_BOOT
+        for place, moves, text, expected in (
+                (0, False, good, True), (1, True, good, True), (1, False, good, False), (0, True, good, False),
+                (0, False, bootcode.DRIVER_LINE, False), (0, False, bootmachines.NOTHING_TO_BOOT, False)):
+            passed, images = self.run_with(boottest.boot_payload, place, text, moves)
+            self.assertEqual(passed, expected, (place, moves, text))
+            name = 'moved-driver' if moves else 'driver'
+            self.assertEqual(images.lines, ['insert into item 0.1 %s.bin' % name])
+
+    def test_a_payload_with_a_wrong_byte_in_its_stream_must_not_start(self):
+        for text, expected in ((b'', True), (bootmachines.NOTHING_TO_BOOT, False)):
+            passed, images = self.run_with(boottest.boot_broken_payload, 1, text)
+            self.assertEqual(passed, expected)
+            right = coreboot_image(1, self.STREAM[::-1])
+            wrong = [n for n, (a, b) in enumerate(zip(images.booted, right)) if a != b]
+            self.assertEqual(len(wrong), 1)
+            start = right.index(self.STREAM[::-1])
+            self.assertTrue(start < wrong[0] < start + len(self.STREAM))
+
+
 class Results(unittest.TestCase):
     def test_every_test_of_a_machine_runs_and_one_failure_fails_it(self):
         seen = []
@@ -387,16 +467,12 @@ class Results(unittest.TestCase):
         self.assertTrue(boottest.side_by_side([(test, 'third', True)]))
         self.assertEqual(sorted(seen), ['first', 'second', 'third'])
 
-    def run_with(self, arm, x64, fusion=True):
-        saved = boottest.boot_arm, boottest.boot_x64, boottest.boot_fusion
-        boottest.boot_arm, boottest.boot_x64 = lambda tool, work: arm, lambda tool, work: x64
-        boottest.boot_fusion = lambda tool, work: fusion
+    def run_with(self, arm, x64, fusion=True, coreboot=True):
         out = io.StringIO()
-        try:
-            with contextlib.redirect_stdout(out):
-                return boottest.run('tool'), out.getvalue()
-        finally:
-            boottest.boot_arm, boottest.boot_x64, boottest.boot_fusion = saved
+        results = {'boot_arm': arm, 'boot_x64': x64, 'boot_fusion': fusion, 'boot_coreboot': coreboot}
+        tests = {name: lambda tool, work, result=result: result for name, result in results.items()}
+        with mock.patch.multiple(boottest, **tests), contextlib.redirect_stdout(out):
+            return boottest.run('tool'), out.getvalue()
 
     def test_one_failure_fails_the_run_and_a_missing_machine_is_named(self):
         self.assertEqual(self.run_with(True, True), (True, ''))
@@ -407,6 +483,10 @@ class Results(unittest.TestCase):
         self.assertTrue(passed)
         self.assertIn('AArch64: skipped', out)
         self.assertIn('Fusion: skipped', self.run_with(True, True, None)[1])
+        self.assertFalse(self.run_with(True, True, True, False)[0])
+        passed, out = self.run_with(True, True, True, None)
+        self.assertTrue(passed)
+        self.assertRegex(out, r'^coreboot: skipped, .*UEFITOOL_COREBOOT_IMAGE.*\n$')
 
 
 if __name__ == '__main__':
