@@ -485,30 +485,50 @@ TEST_CASE("The settings for a packed CBFS file never need more memory than coreb
     CHECK(hasMore);
 }
 
+// A volume with as much noise as it takes to be packed to this length. A byte of noise adds about one byte to the
+// stream, so half of what is missing can be added at once
+static std::string streamOfLength(const Packer packer, const size_t length, const UINT32 volumeSize)
+{
+    size_t random = DATA_SIZE / 2 - 0x40;
+    std::string stream = packer(volumeWith(dataOf(random, 9), volumeSize));
+    while (stream.size() < length && random < DATA_SIZE) {
+        random += (length - stream.size() + 1) / 2;
+        stream = packer(volumeWith(dataOf(random, 9), volumeSize));
+    }
+    return stream;
+}
+
 TEST_CASE("A new stream for a CBFS file unpacks to what its memory holds")
 {
     static const size_t KINDS = sizeof(kinds) / sizeof(kinds[0]);
+    static const size_t PACKERS = sizeof(packers) / sizeof(packers[0]);
     // A stage packed with LZ4 needs a little more memory than its data
-    const UINT32 sizes[] = { VOLUME_SIZE - 0x1000, VOLUME_SIZE, MEMORY_SIZE - 0x800, MEMORY_SIZE + 0x1000 };
+    static const UINT32 sizes[] = { VOLUME_SIZE - 0x1000, VOLUME_SIZE, MEMORY_SIZE - 0x800, MEMORY_SIZE + 0x1000 };
+    static const size_t SIZES = sizeof(sizes) / sizeof(sizes[0]);
     // By whether it is about an FSP
     static const char* const reasons[] = { "Has %Xh bytes of code, but memory for 5000h",
                                            "Has %Xh bytes of code instead of 4000h" };
     static const char* const waysOut[] = { "Use one that unpacks to 5000h bytes at most",
                                            "Use one that unpacks to 4000h bytes" };
-    for (size_t i = 0; i < 2 * KINDS; i++) {
-        const UINT32 kind = kinds[i / 2];
-        const Packer packer = packers[i % 2];
-        const std::string stream = packer(volumeWith(dataOf(DATA_SIZE / 2)));
-        for (size_t k = 0; k < sizeof(sizes) / sizeof(sizes[0]); k++) {
+    std::string streams[PACKERS];
+    // Of the same length as the old one, as there is a volume of any size with a fitting one
+    std::string freshStreams[PACKERS][SIZES];
+    for (size_t i = 0; i < PACKERS; i++) {
+        streams[i] = packers[i](volumeWith(dataOf(DATA_SIZE / 2)));
+        for (size_t k = 0; k < SIZES; k++) {
+            freshStreams[i][k] = streamOfLength(packers[i], streams[i].size(), sizes[k]);
+            REQUIRE(freshStreams[i][k].size() == streams[i].size());
+        }
+    }
+    for (size_t i = 0; i < PACKERS * KINDS; i++) {
+        const UINT32 kind = kinds[i / PACKERS];
+        const std::string & stream = streams[i % PACKERS];
+        for (size_t k = 0; k < SIZES; k++) {
             CAPTURE(i);
             CAPTURE(sizes[k]);
+            const std::string & fresh = freshStreams[i % PACKERS][k];
             const std::string attributes = attributesFor(kind, stream, CBFS_FILE_ALIGNMENT / 2);
             const Parsed before(imageWith(fileOfKind(kind, stream, VOLUME_SIZE, attributes)));
-            // Of the same length as the old one, as there is a volume of any size with a fitting one
-            std::string fresh;
-            for (size_t random = DATA_SIZE / 2 - 0x40; random < DATA_SIZE && fresh.size() < stream.size();
-                 random++)
-                fresh = packer(volumeWith(dataOf(random, 9), sizes[k]));
             const UModelIndex packed = before.model.parent(firstItem(before.model, Types::Volume));
             std::string image;
             std::vector<BuildLogEntry> log;
