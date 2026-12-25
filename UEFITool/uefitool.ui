@@ -334,6 +334,7 @@
      <addaction name="actionHexView"/>
      <addaction name="actionBodyHexView"/>
      <addaction name="actionUncompressedHexView"/>
+     <addaction name="separator"/>
      <addaction name="actionViewPicture"/>
      <addaction name="separator"/>
      <addaction name="actionHashes"/>
