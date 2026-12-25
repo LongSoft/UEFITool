@@ -254,6 +254,44 @@ TEST_CASE("The hash of a packed CBFS file follows its data, and a wrong one stay
     }
 }
 
+TEST_CASE("The log compares each size of a new stream in a CBFS with the old one, as it may be larger")
+{
+    const std::string stream = lzmaStream(volumeWith(dataOf(DATA_SIZE / 2)));
+    const Parsed before(imageWith(fileOfKind(CBFS_FILE_RAW, stream, VOLUME_SIZE, "")));
+    const size_t randomSizes[] = { DATA_SIZE / 2 - 0x20, DATA_SIZE / 2 + 0x20 };
+    for (size_t i = 0; i < sizeof(randomSizes) / sizeof(randomSizes[0]); i++) {
+        CAPTURE(i);
+        std::vector<BuildLogEntry> log;
+        const std::string image =
+            cleanlyBuilt(before, replacing(before.raw('Q'), dataOf(randomSizes[i]), true), log);
+        const std::vector<std::string> tried = textsOf(BuildResults::Tried, log);
+        REQUIRE(!tried.empty());
+        const std::string packed = streamIn(Parsed(image));
+        const UINT32 size = (UINT32)packed.size();
+        const UINT32 oldSize = (UINT32)stream.size();
+        UString expected = usprintf(": %Xh bytes, %Xh less than before", size, oldSize - size);
+        if (i == 1)
+            expected = usprintf(": %Xh bytes, %Xh more than before", size, size - oldSize);
+        CHECK(hasText(tried, str(expected)));
+        CHECK_FALSE(hasText(tried, "too many"));
+        CHECK_FALSE(hasText(tried, "to spare"));
+    }
+}
+
+TEST_CASE("An old stage without room for its own header has no limits")
+{
+    // The bytes in front of the data would be a header without compression and without memory
+    const std::string attributes = attribute(FILLER, std::string(sizeof(CBFS_OLD_STAGE_HEADER), '\0'));
+    const Parsed before(imageWith(cbfsFile(CBFS_FILE_OLD_STAGE, "changed", "short", attributes)));
+    const UModelIndex file = cbfsFileNamed(before, "changed");
+    REQUIRE(textOf(before.model.body(file)) == "short");
+    CHECK(cbfsMemorySizeOf(&before.model, file) == UINT32_MAX);
+    CHECK(cbfsCompressionOf(&before.model, file) == COMPRESSION_ALGORITHM_NONE);
+    std::vector<BuildLogEntry> log;
+    CHECK(cleanlyBuilt(before, replacing(file, "other", true), log)
+          == imageWith(cbfsFile(CBFS_FILE_OLD_STAGE, "changed", "other", attributes)));
+}
+
 TEST_CASE("The settings for a packed CBFS file never need more memory than coreboot has")
 {
     const std::string stream = lzmaStream(volumeWith(dataOf(DATA_SIZE / 2)));
@@ -588,6 +626,66 @@ static std::string endOfImage()
     for (size_t i = 0; i < sizeof(address); i++)
         block[block.size() - sizeof(address) + i] = (char)(UINT8)(address >> (8 * i));
     return master + block;
+}
+
+TEST_CASE("An empty CBFS file in the place of another one has blank bytes behind it")
+{
+    // As large as the header and the data of the old one, so that the bytes behind them could stay
+    const std::string file = cbfsFile(CBFS_FILE_RAW, "changed", "data");
+    REQUIRE(file.size() % CBFS_FILE_ALIGNMENT != 0);
+    const std::string rest = emptyFile(LARGE_ROOM);
+    const Parsed before(aligned(firstFile()) + aligned(file, 'x') + rest);
+    std::vector<BuildLogEntry> log;
+    const std::string empty = emptyFile(file.size());
+    CHECK(cleanlyBuilt(before, replacing(cbfsFileNamed(before, "changed"), empty, false), log)
+          == aligned(firstFile()) + aligned(empty) + rest);
+}
+
+// What a build asks about, and its notes, each with its items
+static std::vector<std::string> asked(const Parsed & before, const ItemChanges & changes,
+                                      std::vector<std::string> & notes)
+{
+    std::string image;
+    std::vector<BuildLogEntry> log;
+    REQUIRE(built(before, changes, image, &log).error == ReplaceErrors::None);
+    const Parsed after(image);
+    const BuildOutcome outcome = judgeBuild(before.image(), after.image(), changes, log);
+    CHECK(outcome.refusals.empty());
+    for (size_t i = 0; i < outcome.notes.size(); i++)
+        notes.push_back(str(outcome.notes[i].text));
+    std::vector<std::string> names;
+    for (size_t i = 0; i < outcome.questions.size(); i++)
+        names.push_back(str(riskName(outcome.questions[i].risk)));
+    return names;
+}
+
+TEST_CASE("The hash of a CBFS file goes with it when an empty one takes its place, but not when another does")
+{
+    const std::string file = cbfsFile(CBFS_FILE_RAW, "changed", "data", hashAttribute("data"));
+    const std::string without = cbfsFile(CBFS_FILE_RAW, "changed", "other data without a hash");
+    REQUIRE(aligned(without).size() == aligned(file).size());
+    const Parsed before(aligned(firstFile()) + aligned(file) + emptyFile(LARGE_ROOM));
+    const UModelIndex index = cbfsFileNamed(before, "changed");
+    std::vector<std::string> notes;
+    CHECK(asked(before, replacing(index, emptyFile(aligned(file).size()), false), notes).empty());
+    CHECK(asked(before, replacing(index, without, false), notes) == std::vector<std::string>(1, "broken-hash"));
+}
+
+TEST_CASE("The note on new hashes names one under a signature too")
+{
+    const std::string file = cbfsFile(CBFS_FILE_RAW, "changed", "data", hashAttribute("data"));
+    Parsed before(aligned(firstFile()) + aligned(file) + emptyFile(LARGE_ROOM));
+    const UModelIndex index = cbfsFileNamed(before, "changed");
+    INTEGRITY_RECORD signature = { };
+    signature.offset = before.model.base(index);
+    signature.size = before.model.fullSize(index);
+    signature.group = 1000;
+    signature.mechanism = IntegrityMechanisms::VbootSignature;
+    signature.result = IntegrityResults::Valid;
+    REQUIRE(before.model.addRecord(index, signature));
+    std::vector<std::string> notes;
+    CHECK(asked(before, replacing(index, "atad", true), notes) == std::vector<std::string>(1, "broken-hash"));
+    CHECK(hasText(notes, "1 hash calculated anew: CBFS file hash"));
 }
 
 TEST_CASE("Nothing moves into an empty CBFS file with other bytes in it, or one that has to stay")

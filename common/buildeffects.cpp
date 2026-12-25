@@ -98,6 +98,7 @@ private:
     ByteRanges changes;                       // In order
     std::map<const void*, size_t> oldNumbers; // Of the items with new data, by item, counted from 1
     std::map<const void*, size_t> newNumbers;
+    std::set<const void*> emptiedFiles;
     std::vector<BuildEffect> effects;
     std::map<UINT32, UModelIndex> storedHashes; // The items that hold the hashes of the old image, by group
     std::vector<UModelIndex> newHashHolders;    // Those with hashes that follow a change
@@ -167,6 +168,10 @@ EffectFinder::EffectFinder(const ParsedImage & imageBefore, const ParsedImage & 
       after(imageAfter)
 {
     for (size_t i = 0; i < newItems.size(); i++) {
+        if (!newItems[i].after.isValid()) {
+            emptiedFiles.insert(newItems[i].before.internalPointer());
+            continue;
+        }
         newNumbers[newItems[i].after.internalPointer()] = i + 1;
         if (newItems[i].before.isValid())
             oldNumbers[newItems[i].before.internalPointer()] = i + 1;
@@ -468,6 +473,11 @@ void EffectFinder::compareHashes()
     std::vector<HashFacts> hashes;
     const std::vector<bool> isRight = findRightHashes(oldHashes, newHashes);
     for (size_t i = 0; i < oldHashes.size(); i++) {
+        // It went away with all that it covers
+        const bool isGone = oldHashes[i].mechanism == IntegrityMechanisms::CbfsFileHash
+            && emptiedFiles.count(oldHashes[i].holder.internalPointer()) > 0;
+        if (isGone)
+            continue;
         UINT64 place = 0;
         // New headers of files in a CBFS can lie where this hash covered nothing before
         const bool hasNewRanges = oldHashes[i].mechanism == IntegrityMechanisms::CbfsHeadersHash;

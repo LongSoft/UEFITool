@@ -736,6 +736,13 @@ static bool readSegmentOf(const TreeModel* model, const UModelIndex & index, CBF
     return false;
 }
 
+// The header of an old stage is in that of its item, unless it makes no sense
+static bool readOldStageOf(const TreeModel* model, const UModelIndex & index, CBFS_OLD_STAGE_HEADER & stage)
+{
+    const UByteArray header = model->header(index);
+    return model->subtype(index) == CBFS_FILE_OLD_STAGE && ByteReader(header).read(cbfsDataOffset(header), stage);
+}
+
 UINT8 cbfsCompressionOf(const TreeModel* model, const UModelIndex & index)
 {
     CBFS_PAYLOAD_SEGMENT segment;
@@ -753,11 +760,7 @@ UINT8 cbfsCompressionOf(const TreeModel* model, const UModelIndex & index)
         && bigEndian32(compression.Algorithm) != CBFS_COMPRESSION_NONE)
         return algorithmOf(bigEndian32(compression.Algorithm));
     CBFS_OLD_STAGE_HEADER stage;
-    if (model->subtype(index) == CBFS_FILE_OLD_STAGE
-        && reader.size() > sizeof(stage)
-        && reader.read(reader.size() - sizeof(stage), stage))
-        return algorithmOf(stage.Compression);
-    return COMPRESSION_ALGORITHM_NONE;
+    return readOldStageOf(model, index, stage) ? algorithmOf(stage.Compression) : COMPRESSION_ALGORITHM_NONE;
 }
 
 UINT32 cbfsMemorySizeOf(const TreeModel* model, const UModelIndex & index)
@@ -772,11 +775,7 @@ UINT32 cbfsMemorySizeOf(const TreeModel* model, const UModelIndex & index)
     if (offset != 0 && reader.read(offset, stage))
         return bigEndian32(stage.MemorySize);
     CBFS_OLD_STAGE_HEADER oldStage;
-    if (model->subtype(index) == CBFS_FILE_OLD_STAGE
-        && reader.size() > sizeof(oldStage)
-        && reader.read(reader.size() - sizeof(oldStage), oldStage))
-        return oldStage.MemorySize;
-    return UINT32_MAX;
+    return readOldStageOf(model, index, oldStage) ? (UINT32)oldStage.MemorySize : UINT32_MAX;
 }
 
 static void putBigEndian(UByteArray & bytes, const size_t offset, const UINT32 value)

@@ -16,6 +16,7 @@ WITHOUT WARRANTIES OR REPRESENTATIONS OF ANY KIND, EITHER EXPRESS OR IMPLIED.
 #include <cstring>
 #include <map>
 #include <set>
+#include <string>
 
 #include "bytereader.h"
 #include "formats/amd/amd_microcode.h"
@@ -580,6 +581,7 @@ private:
     bool isNamedHash(const BuildEffect & effect, const UModelIndex & item) const;
     void addToHashQuestion(const OutcomeLine & line);
     std::vector<ItemPair> newItems() const;
+    std::vector<ItemPair> changedPairs() const;
     bool isNewData(const UModelIndex & index) const;
     UString wayOutOf(const BuildEffect & effect, const UModelIndex & item) const;
     void judgeMessage(const BuildEffect & effect);
@@ -924,6 +926,20 @@ std::vector<ItemPair> BuildJudge::newItems() const
     return items;
 }
 
+// The same with the files of a CBFS that empty ones replace, which are room and no items
+std::vector<ItemPair> BuildJudge::changedPairs() const
+{
+    std::vector<ItemPair> items = newItems();
+    for (size_t i = 0; i < changes.replacements.size(); i++) {
+        const ItemReplacement & change = changes.replacements[i];
+        const ItemPair item = { change.index, UModelIndex() };
+        const bool isFile = before.model.type(change.index) == Types::CbfsFile && !change.isBody;
+        if (isFile && isEmptyCbfsFile(change.bytes))
+            items.push_back(item);
+    }
+    return items;
+}
+
 // Whether an item of the new tree is one that a change put there, or lies in it
 bool BuildJudge::isNewData(const UModelIndex & index) const
 {
@@ -1179,8 +1195,10 @@ void BuildJudge::addHashNote()
     if (count > 1)
         text = usprintf("%u hashes calculated anew, the first one: ", count);
     const std::vector<RenewableHash> hashes = renewableHashes(&before.model);
-    for (size_t i = 0; i < hashes.size(); i++) {
-        if (!isAboutHash(before.model, *first, hashes[i]))
+    bool isNamed = false;
+    for (size_t i = 0; i < hashes.size() && !isNamed; i++) {
+        isNamed = isAboutHash(before.model, *first, hashes[i]);
+        if (!isNamed)
             continue;
         const ByteRanges & covered = hashes[i].covered[0];
         text += integrityMechanismToUString(hashes[i].mechanism)
@@ -1191,7 +1209,11 @@ void BuildJudge::addHashNote()
             text += UString(" and 1 more range");
         else if (others > 1)
             text += usprintf(" and %u more ranges", others);
-        break;
+    }
+    // That of a file of a CBFS follows its data under a signature too, and its line begins with its name
+    if (!isNamed) {
+        const std::string line(static_cast<const char*>(first->text.toLocal8Bit()));
+        text += UString(line.substr(0, line.find(':')).c_str());
     }
     outcome.notes.push_back(lineOf(first->index, text));
 }
@@ -1278,7 +1300,7 @@ BuildOutcome BuildJudge::judge()
     outcome.log = log;
     judgeItems();
     judgeStartOrders();
-    const std::vector<BuildEffect> effects = effectsOf(before, after, newItems());
+    const std::vector<BuildEffect> effects = effectsOf(before, after, changedPairs());
     judgeEffects(effects);
     judgeCopies();
     judgeCores();

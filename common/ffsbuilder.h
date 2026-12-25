@@ -226,7 +226,7 @@ private:
         UINT32 usedSpace;      // Of a volume whose files were placed anew, 0 for any other item
         UINT32 unpackedSize;   // Of a section whose data got another size, 0 for any other item
         UINT64 unpackerMemory; // That a section has to state now, 0 for any other item
-        UINT32 tailSize;       // Up to the place for the next file of a CBFS, 0 for any other item
+        UINT32 tailSize;       // Of the bytes behind the body, such as those up to the next file of a CBFS
         UByteArray header;     // Of a payload whose segments got other sizes, empty for any other item
 
         BuiltBytes() : usedSpace(0), unpackedSize(0), unpackerMemory(0), tailSize(0) { }

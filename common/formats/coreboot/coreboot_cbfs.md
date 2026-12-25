@@ -19,8 +19,8 @@ The subtype is the lowest byte of the type, except for the three `CBFS_SUBTYPE_`
 ## Where it is
 
 In areas of the [flash map](coreboot_flash_map.md), such as `COREBOOT`, `FW_MAIN_A` and `RW_LEGACY`. One image can have
-several, and the text of each is the name of its area. Older images have no flash map, and their file system ends at the
-end of the flash.
+several, and the text of each is the name of its area. A file system ends with its area, also when files of the next one
+follow right behind it. Older images have no flash map, and their file system ends at the end of the flash.
 
 ## Example
 
@@ -30,8 +30,8 @@ CBFS              CBFS                    COREBOOT
   CBFS file       CBFS file  Stage        fallback/romstage
   CBFS file       CBFS file  Microcode    cpu_microcode_blob.bin
   CBFS file       CBFS file  Empty
-  CBFS file             CBFS file             Payload  fallback/payload
-    CBFS payload segment  CBFS payload segment  Code
+  CBFS file       CBFS file  Payload      fallback/payload
+    CBFS payload segment     CBFS payload segment  Code
 ```
 
 The info of a file:

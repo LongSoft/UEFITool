@@ -53,7 +53,7 @@ struct ParsedImage {
 // An item that a change put into an image, and the one it takes the place of, invalid for an inserted one
 struct ItemPair {
     UModelIndex before;
-    UModelIndex after;
+    UModelIndex after; // None for a file of a CBFS that an empty one replaced
 };
 
 // Compares an image with the one a change made of it. A message about an item with new data is only an old one if

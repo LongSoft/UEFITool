@@ -2587,13 +2587,14 @@ void FfsBuilder::checkCbfsData(const UModelIndex & index, const UByteArray & dat
 }
 
 // Adds the tail to the header and the body of an item. That of a file of a CBFS goes on to the place for the next
-// file, so it follows the size of the data
+// file, so it follows the size of the data. Nothing but blank bytes can follow an empty file
 void FfsBuilder::addTail(const UModelIndex & index, BuiltBytes & item) const
 {
     UByteArray tail = model->tail(index);
     const UINT32 used = (UINT32)item.bytes.size();
     const UINT32 oldSize = model->fullSize(index);
-    if (model->type(index) == Types::CbfsFile && used != oldSize - (UINT32)tail.size()) {
+    const bool isCbfsFile = model->type(index) == Types::CbfsFile;
+    if (isCbfsFile && (used != oldSize - (UINT32)tail.size() || isEmptyCbfsFile(item.bytes))) {
         const UINT32 size = (used + CBFS_FILE_ALIGNMENT - 1) / CBFS_FILE_ALIGNMENT * CBFS_FILE_ALIGNMENT;
         tail = UByteArray((int)(size - used), (char)ERASED_BYTE);
     }
@@ -2654,14 +2655,21 @@ FfsBuilder::BuiltBytes FfsBuilder::buildReplacement(const UModelIndex & index, c
 
 void FfsBuilder::logPacking(const UModelIndex & index, const PackedData & packed, const UString & window)
 {
+    // A file of a CBFS can grow, and nobody knows yet how far
+    const char* larger = "too many";
+    const char* smaller = "to spare";
+    if (model->type(index) == Types::CbfsFile || model->type(index) == Types::CbfsPayloadSegment) {
+        larger = "more than before";
+        smaller = "less than before";
+    }
     for (size_t i = 0; i < packed.attempts.size(); i++) {
         const PackingAttempt & attempt = packed.attempts[i];
         UString text =
             UString("Packing with ") + window + attempt.settings + usprintf(": %Xh bytes", attempt.size);
         if (attempt.size > attempt.room)
-            text += usprintf(", %Xh too many", attempt.size - attempt.room);
+            text += usprintf(", %Xh %s", attempt.size - attempt.room, larger);
         else
-            text += usprintf(", %Xh to spare", attempt.room - attempt.size);
+            text += usprintf(", %Xh %s", attempt.room - attempt.size, smaller);
         if (attempt.memory != 0)
             text += usprintf(", unpacked with %llXh bytes of memory", (unsigned long long)attempt.memory);
         addLogEntry(index, BuildResults::Tried, text);
