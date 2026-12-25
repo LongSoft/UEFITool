@@ -652,7 +652,7 @@ void verifyCseDefaultFiles(ParserContext & context)
 
     // Both algorithms are tried, as a manifest has the hash of only one of them
     for (size_t i = 0; i < files.size() && i < MAX_VERIFIED_ITEMS; i++) {
-        const UByteArray data = model->body(files[i]);
+        const UByteArray data = model->header(files[i]) + model->body(files[i]);
         if (!context.takeHashingBudget((UINT64)data.size() * 2))
             return;
         const bool isListed = hashes.count(computedHash(std::string(SHA256_HASH_SIZE, '\0'), data)) > 0

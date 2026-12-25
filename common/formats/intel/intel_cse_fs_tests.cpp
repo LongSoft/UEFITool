@@ -183,6 +183,22 @@ static Files someFiles()
     return files;
 }
 
+// A code partition whose manifest has this default files hash, and no module
+static std::string codeWithDefaultFilesHash(const std::string & hash)
+{
+    std::string code = codePartition("FTPR", 2, CPD_EXT_TYPE_PARTITION_INFO, 0, 0x800);
+    std::string systemInfo(CpdExtSystemInfoSizeWithoutHash + hash.size(), '\0');
+    put(systemInfo, 0, CPD_EXT_TYPE_SYSTEM_INFO, 4);
+    put(systemInfo, 4, systemInfo.size(), 4);
+    systemInfo.replace(CpdExtSystemInfoHashOffset, hash.size(), hash);
+    const size_t manifest = 0x40;
+    const size_t manifestSize = sizeof(CPD_MANIFEST_HEADER) + 0x10 + systemInfo.size();
+    code.replace(manifest + sizeof(CPD_MANIFEST_HEADER) + 0x10, systemInfo.size(), systemInfo);
+    put(code, manifest + offsetof(CPD_MANIFEST_HEADER, Size), manifestSize / 4, 4);
+    put(code, 0x14 + offsetof(CPD_ENTRY, Length), manifestSize, 4);
+    return code;
+}
+
 TEST_CASE("The files of a CSE file system are shown with their numbers and sizes")
 {
     const std::string file = regionWith(fileSystem(someFiles()));
@@ -298,6 +314,170 @@ TEST_CASE("A wrong checksum in the header of a page is reported, and the page is
     CHECK(headerChecksum(header) == 0xC0);
 }
 
+static const UINT32 FOLDER_MODE = 0x13F9;
+static const UINT32 FILE_MODE = 0x1A0;
+
+static std::string namedRecord(const std::string & name, const UINT32 mode, const UINT32 size, const UINT32 offset)
+{
+    std::string record(sizeof(CSE_FS_NAMED_RECORD), '\0');
+    record.replace(0, name.size(), name);
+    put(record, offsetof(CSE_FS_NAMED_RECORD, Mode), mode, 2);
+    put(record, offsetof(CSE_FS_NAMED_RECORD, Options), 9, 2);
+    put(record, offsetof(CSE_FS_NAMED_RECORD, Size), size, 2);
+    put(record, offsetof(CSE_FS_NAMED_RECORD, Owner), 3, 2);
+    put(record, offsetof(CSE_FS_NAMED_RECORD, Group), 0x15F, 2);
+    put(record, offsetof(CSE_FS_NAMED_RECORD, Offset), offset, 4);
+    return record;
+}
+
+static std::string numberedRecord(const UINT32 number, const UINT32 size, const UINT32 options,
+                                  const UINT32 offset)
+{
+    std::string record(sizeof(CSE_FS_NUMBERED_RECORD), '\0');
+    put(record, offsetof(CSE_FS_NUMBERED_RECORD, Number), number, 4);
+    put(record, offsetof(CSE_FS_NUMBERED_RECORD, Offset), offset, 4);
+    put(record, offsetof(CSE_FS_NUMBERED_RECORD, Size), size, 2);
+    put(record, offsetof(CSE_FS_NUMBERED_RECORD, Options), options, 2);
+    return record;
+}
+
+static std::string fileList(const std::vector<std::string> & records, const std::string & data)
+{
+    std::string list(4, '\0');
+    put(list, 0, records.size(), 4);
+    for (size_t i = 0; i < records.size(); i++)
+        list += records[i];
+    return list + data;
+}
+
+// Two files with data in two folders, one inside the other, and an empty one
+static const UINT32 NAMED_DATA = 4 + 7 * sizeof(CSE_FS_NAMED_RECORD);
+static std::string namedFiles()
+{
+    return fileList(
+        { namedRecord("folder", FOLDER_MODE, 0, NAMED_DATA), namedRecord("bup", FOLDER_MODE, 0, NAMED_DATA),
+          namedRecord("fuse", FILE_MODE, 5, NAMED_DATA), namedRecord("none", FILE_MODE, 0, NAMED_DATA + 5),
+          namedRecord("..", FOLDER_MODE, 0, NAMED_DATA + 5),
+          namedRecord("twelve_chars", FILE_MODE, 3, NAMED_DATA + 5),
+          namedRecord("..", FOLDER_MODE, 0, NAMED_DATA + 8) },
+        "12345abc");
+}
+
+TEST_CASE("The default files are shown with their names and folders")
+{
+    Files files = someFiles();
+    files[CSE_FS_DEFAULT_FILES] = namedFiles();
+    const UByteArray image = toBytes(
+        regionWith(fileSystem(files), codeWithDefaultFilesHash(reversedHash(namedFiles(), SHA256_HASH_SIZE))));
+    TreeModel model;
+    FfsParser parser(&model);
+    REQUIRE(parser.parse(image) == U_SUCCESS);
+    CHECK(ParserInvariants(&model).verify(image).empty());
+    const UModelIndex list = itemNamed(model, UString("File 6"));
+    REQUIRE(list.isValid());
+    CHECK(model.headerSize(list) == (int)NAMED_DATA);
+    CHECK(model.body(list) == toBytes("12345abc"));
+    CHECK(str(model.info(list))
+              .find("Contents: Default files\nFile count: 2\nEmpty files: 1\nDefault files hash: valid")
+          != std::string::npos);
+    REQUIRE(model.rowCount(list) == 2);
+    const UModelIndex fuse = model.index(0, 0, list);
+    CHECK(model.type(fuse) == Types::CseFile);
+    CHECK(str(model.name(fuse)) == "fuse");
+    CHECK(str(model.text(fuse)) == "/folder/bup/fuse");
+    CHECK(model.offset(fuse) == NAMED_DATA);
+    CHECK(model.body(fuse) == toBytes("12345"));
+    CHECK(str(model.info(fuse)).find("Path: /folder/bup/fuse\nMode: 1A0h\nOwner: 3h\nGroup: 15Fh\nOptions: 0009h")
+          != std::string::npos);
+    const UModelIndex last = model.index(1, 0, list);
+    CHECK(str(model.text(last)) == "/folder/twelve_chars");
+    CHECK(model.body(last) == toBytes("abc"));
+    CHECK(model.rowCount(itemNamed(model, UString("File 7"))) == 0);
+}
+
+TEST_CASE("Vendor files without names are shown with their numbers")
+{
+    const UINT32 dataAt = 4 + 3 * sizeof(CSE_FS_NUMBERED_RECORD);
+    Files files = someFiles();
+    files[CSE_FS_VENDOR_FILES] =
+        fileList({ numberedRecord(0x1003A200, 1, 1, dataAt), numberedRecord(0x10059200, 0, 1, dataAt + 1),
+                   numberedRecord(0x100389FF, 4, 0, dataAt + 1) },
+                 "xabcd");
+    const UByteArray image = toBytes(regionWith(fileSystem(files)));
+    TreeModel model;
+    FfsParser parser(&model);
+    REQUIRE(parser.parse(image) == U_SUCCESS);
+    CHECK(ParserInvariants(&model).verify(image).empty());
+    const UModelIndex list = itemNamed(model, UString("File 7"));
+    REQUIRE(model.rowCount(list) == 2);
+    CHECK(model.headerSize(list) == (int)dataAt);
+    const UModelIndex first = model.index(0, 0, list);
+    const UModelIndex last = model.index(1, 0, list);
+    CHECK(str(model.name(first)) == "File 1003A200h");
+    CHECK(str(model.text(first)).empty());
+    CHECK(model.body(first) == toBytes("x"));
+    CHECK(str(model.info(first)).find("File number: 1003A200h\nOptions: 0001h (set by the vendor)")
+          != std::string::npos);
+    CHECK(str(model.info(last)).find("File number: 100389FFh\nOptions: 0000h (none)") != std::string::npos);
+    CHECK(model.body(last) == toBytes("abcd"));
+}
+
+// A file in so many folders, each in the one before it
+static std::string deepFolders(const UINT32 depth)
+{
+    std::vector<std::string> records(depth, namedRecord("d", FOLDER_MODE, 0, 0));
+    records.push_back(namedRecord("f", FILE_MODE, 1, 4 + (2 * depth + 1) * sizeof(CSE_FS_NAMED_RECORD)));
+    records.insert(records.end(), depth, namedRecord("..", FOLDER_MODE, 0, 0));
+    return fileList(records, "x");
+}
+
+TEST_CASE("Default files whose table has a mistake are shown as a whole")
+{
+    static const UINT32 RECORD = sizeof(CSE_FS_NAMED_RECORD);
+    const std::string good = namedFiles();
+    const struct {
+        size_t offset;
+        std::string bytes;
+    } changes[] = {
+        { 0, std::string(4, '\0') },
+        { 0, std::string(4, '\xFF') },
+        { 0, std::string("\x06", 1) },
+        { 4 + 2 * RECORD, std::string(12, '\0') }, // No name
+        { 4 + 2 * RECORD + 1, "\x07" },            // Not printable
+        { 4 + 2 * RECORD + 1, "\x7F" },            // Not printable either
+        { 4 + 2 * RECORD + 6, "x" },               // Something behind the end of the name
+        { 4 + 2 * RECORD + 1, "/" },
+        { 4 + RECORD, std::string("..\0", 3) }, // One folder is left more often than entered
+        { 4 + 4 * RECORD, "up" },               // One is never left
+        { 4 + 3 * RECORD - 4, "\x01" },         // The data aren't where the last file ends
+        { 4 + 5 * RECORD + offsetof(CSE_FS_NAMED_RECORD, Size), "\x02" }, // Bytes are left over
+        { 4 + 5 * RECORD + offsetof(CSE_FS_NAMED_RECORD, Size), "\x04" }, // Behind the end
+    };
+    std::vector<std::string> lists;
+    for (size_t i = 0; i < sizeof(changes) / sizeof(changes[0]); i++)
+        lists.push_back(std::string(good).replace(changes[i].offset, changes[i].bytes.size(), changes[i].bytes));
+    lists.push_back(deepFolders(CSE_FS_MAX_FOLDERS + 1));
+    lists.push_back(std::string(3, '\0'));
+    for (size_t i = 0; i <= lists.size(); i++) {
+        CAPTURE(i);
+        const bool isGood = i == lists.size();
+        const std::string list = isGood ? deepFolders(CSE_FS_MAX_FOLDERS) : lists[i];
+        Files files = someFiles();
+        files[CSE_FS_DEFAULT_FILES] = list;
+        const UByteArray image = toBytes(regionWith(fileSystem(files)));
+        TreeModel model;
+        FfsParser parser(&model);
+        REQUIRE(parser.parse(image) == U_SUCCESS);
+        CHECK(ParserInvariants(&model).verify(image).empty());
+        const UModelIndex index = itemNamed(model, UString("File 6"));
+        REQUIRE(index.isValid());
+        const int children = isGood ? 1 : 0;
+        CHECK(model.rowCount(index) == children);
+        CHECK(model.header(index) + model.body(index) == toBytes(list));
+        CHECK((model.headerSize(index) != 0) == isGood);
+    }
+}
+
 TEST_CASE("Files of a CSE file system that share chunks or run in circles are read once")
 {
     std::string area = systemArea(someFiles());
@@ -332,22 +512,6 @@ TEST_CASE("A data partition without a whole CSE file system stays as it is")
         CHECK(ParserInvariants(&model).verify(toBytes(file)).empty());
         CHECK_FALSE(firstItem(model, Types::CseFileSystem).isValid());
     }
-}
-
-// A code partition whose manifest has this default files hash, and no module
-static std::string codeWithDefaultFilesHash(const std::string & hash)
-{
-    std::string code = codePartition("FTPR", 2, CPD_EXT_TYPE_PARTITION_INFO, 0, 0x800);
-    std::string systemInfo(CpdExtSystemInfoSizeWithoutHash + hash.size(), '\0');
-    put(systemInfo, 0, CPD_EXT_TYPE_SYSTEM_INFO, 4);
-    put(systemInfo, 4, systemInfo.size(), 4);
-    systemInfo.replace(CpdExtSystemInfoHashOffset, hash.size(), hash);
-    const size_t manifest = 0x40;
-    const size_t manifestSize = sizeof(CPD_MANIFEST_HEADER) + 0x10 + systemInfo.size();
-    code.replace(manifest + sizeof(CPD_MANIFEST_HEADER) + 0x10, systemInfo.size(), systemInfo);
-    put(code, manifest + offsetof(CPD_MANIFEST_HEADER, Size), manifestSize / 4, 4);
-    put(code, 0x14 + offsetof(CPD_ENTRY, Length), manifestSize, 4);
-    return code;
 }
 
 TEST_CASE("The default files hash in the manifest of a CSE partition covers file 6 of the file system")

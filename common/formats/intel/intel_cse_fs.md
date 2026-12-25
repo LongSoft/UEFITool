@@ -4,12 +4,14 @@ The file system in which the CSE keeps its settings and state, in the data parti
 
 - **Code:** `intel_cse_fs.h` has the layouts, `intel_cse_fs.cpp` the parser, `intel_cse_fs_tests.cpp` the tests.
   `verifyCseDefaultFiles` in `intel_cpd_hashes.cpp` verifies the hash of the default files.
-- **Items:** one item for the file system, with a child for each file that isn't empty.
+- **Items:** one item for the file system, with a child for each file that isn't empty. The default and the vendor files are
+  lists of files. The table of a list is its header, and it has a child for each file in it that isn't empty.
 
 | Item type | Subtype | Shown as |
 |-----------|---------|----------|
 | `CseFileSystem` |  | CSE file system |
 | `CseFile` |  | CSE file, "File" and its number, with what is known of its contents as text |
+| `CseFile` |  | CSE file, the name of a default or vendor file with its path as text, or its number |
 
 ## Where it is
 
@@ -22,11 +24,16 @@ partitions.
 Name              Type              Text
 CSE file system   CSE file system
   File 6          CSE file          Default files
+    fuse_ip_base  CSE file          .../bup/bup_sku/fuse_ip_base
+    mbp           CSE file          .../bup/ct/mbp
   File 7          CSE file          Vendor files
+    mbp           CSE file          .../bup/ct/mbp
   File 8          CSE file
 ```
 
-The info of the file system and of the first file:
+All paths begin with the folder `home`, which the dots stand for here.
+
+The info of the file system, of the first file, and of a file in it:
 
 ```
 Version: 1h
@@ -40,7 +47,17 @@ File count: 96
 ```
 File number: 6
 Contents: Default files
+File count: 119
+Empty files: 25
 Default files hash: valid
+```
+
+```
+Path: .../bup/ct/mbp
+Mode: 1A0h
+Owner: 3h
+Group: CEh
+Options: 0001h (set by the vendor)
 ```
 
 ## Layout
@@ -70,10 +87,33 @@ first ones are for the files, by their number, and those behind them for the dat
 | 1 to 40h | this is the last chunk of the file, with so many bytes |
 | other | the index of the entry of the next chunk, or of the file's first one |
 
+### Default and vendor files
+
+Files 6 and 7 are lists of files. A list has the number of its records in 4 bytes, the records, and the data of all files
+in the order of the records, without gaps. There are two kinds of records:
+
+| Offset | `CSE_FS_NAMED_RECORD` (28 bytes) | Offset | `CSE_FS_NUMBERED_RECORD` (12 bytes), in newer firmware |
+|--------|------|--------|------|
+| 0 | name, 12 bytes | 0 | number of the file |
+| 0Eh | mode | 4 | offset of the data from the start of the list |
+| 10h | options | 8 | size |
+| 12h | size | 0Ah | options |
+| 14h | owner and group, 2 bytes each | | |
+| 18h | offset of the data from the start of the list | | |
+
+- **Folders:** a record whose mode has the bit 1000h is a folder. The records behind it are in it, up to a folder with the
+  name `..`.
+- **Options:** the lowest bit is set in every record of the vendor files, and for those of the default files that the vendor
+  can set.
+
 ## How it is found
 
 By the signature of its pages at page boundaries of an FPT partition that isn't a code partition, and by the signature of
 the volume header in the first system chunk.
+
+The kind of records isn't marked. A list has to fit one of them as a whole: with printable names, with the data of each file
+where those of the one before it end, the last ones at the end of the list, and with all folders closed. If it fits none,
+the file is shown without children.
 
 ## What is verified
 
@@ -102,7 +142,6 @@ the chunks of a file lie apart.
 
 ## Not done yet
 
-- The names and places of the single files in the default and the vendor files aren't shown.
 - The backup of the file system in the partition `MFSB` of some servers has another format, with that tag.
 
 ## Not known
@@ -111,6 +150,7 @@ the chunks of a file lie apart.
   the file system would explain it.
 - What the default files hash covers in images whose file system has no file 6.
 - What the other files hold.
+- The names of the files that have only a number, and what the other options and the bits of the mode mean.
 
 ## For the image builder
 

@@ -77,6 +77,33 @@ typedef struct CSE_FS_VOLUME_HEADER_ {
 #define CSE_FS_ENTRY_UNUSED 0xFFFF
 #define CSE_FS_ENTRY_EMPTY  0xFFFE
 
+// The default and the vendor files are lists of files. A list begins with the number of its records and the
+// records, all of one of these kinds. The data of the files follow in the same order
+typedef struct CSE_FS_NAMED_RECORD_ {
+    CHAR8 Name[12]; // Filled up with zeros
+    LE_UINT16 Reserved;
+    LE_UINT16 Mode;
+    LE_UINT16 Options;
+    LE_UINT16 Size;
+    LE_UINT16 Owner;
+    LE_UINT16 Group;
+    LE_UINT32 Offset; // From the start of the list
+} CSE_FS_NAMED_RECORD;
+
+typedef struct CSE_FS_NUMBERED_RECORD_ {
+    LE_UINT32 Number;
+    LE_UINT32 Offset; // From the start of the list
+    LE_UINT16 Size;
+    LE_UINT16 Options;
+} CSE_FS_NUMBERED_RECORD;
+
+// The records behind the one of a folder are in it, up to a folder with this name
+#define CSE_FS_FOLDER_MODE 0x1000
+#define CSE_FS_FOLDER_END  ".."
+
+// Far more folders inside each other than any list known has
+#define CSE_FS_MAX_FOLDERS 16
+
 // Restore previous packing rules
 #pragma pack(pop)
 

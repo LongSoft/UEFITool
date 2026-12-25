@@ -16,6 +16,7 @@
 
 #include <algorithm>
 #include <cstddef>
+#include <string>
 #include <vector>
 
 #include "../../bytereader.h"
@@ -246,9 +247,149 @@ struct CseFile {
     UINT32 size;
 };
 
+// A file of the default or the vendor files
+struct ListedFile {
+    UString name;
+    UString path;
+    UINT32 offset;
+    UINT32 size;
+    UString info;
+};
+
+// Those that aren't empty, and the size of the table in front of their data
+struct FileList {
+    FileList() : tableSize(0), emptyFiles(0) { }
+
+    std::vector<ListedFile> files;
+    UINT32 tableSize;
+    UINT32 emptyFiles;
+};
+
+static void addOptions(const UINT16 options, ItemInfo & info)
+{
+    // Every record of the vendor files has this bit
+    static const char* const names[] = { "set by the vendor" };
+    info.bits("Options", options, std::vector<const char*>(names, names + sizeof(names) / sizeof(names[0])), 4);
+}
+
+// Takes a file into the list, and returns false if its data don't start where those of the one before it end
+static bool addListedFile(const ListedFile & file, UINT64 & dataEnd, FileList & list)
+{
+    if (file.size == 0) {
+        list.emptyFiles++;
+        return true;
+    }
+    if (file.offset != dataEnd)
+        return false;
+    dataEnd += file.size;
+    list.files.push_back(file);
+    return true;
+}
+
+template <typename Record> static bool readRecords(const ByteReader & reader, std::vector<Record> & records)
+{
+    LE_UINT32 count;
+    return reader.read(0, count) && count != 0 && reader.readArray(sizeof(count), count, records);
+}
+
+template <typename Record> static UINT32 tableSizeOf(const std::vector<Record> & records)
+{
+    return (UINT32)(sizeof(LE_UINT32) + records.size() * sizeof(Record));
+}
+
+// The name of a record, or an empty string if it can't be one
+static UString recordName(const CSE_FS_NAMED_RECORD & record)
+{
+    const std::string field(record.Name, sizeof(record.Name));
+    const std::string name = field.substr(0, field.find('\0'));
+    if (field.find_first_not_of('\0', name.size()) != std::string::npos)
+        return UString();
+    for (size_t i = 0; i < name.size(); i++) {
+        if (name[i] <= ' ' || name[i] > '~' || name[i] == '/')
+            return UString();
+    }
+    return UString(name.c_str());
+}
+
+static bool readNamedFiles(const ByteReader & reader, FileList & list)
+{
+    std::vector<CSE_FS_NAMED_RECORD> records;
+    if (!readRecords(reader, records))
+        return false;
+    list.tableSize = tableSizeOf(records);
+    UINT64 dataEnd = list.tableSize;
+    std::vector<UString> folders(1); // The paths of the open ones, the outermost has no name
+    for (size_t i = 0; i < records.size(); i++) {
+        const CSE_FS_NAMED_RECORD & record = records[i];
+        const UString name = recordName(record);
+        if (name.isEmpty())
+            return false;
+        const UString path = folders.back() + UString("/") + name;
+        if ((record.Mode & CSE_FS_FOLDER_MODE) == 0) {
+            ItemInfo info;
+            info.text("Path", path);
+            info.hex("Mode", record.Mode);
+            info.hex("Owner", record.Owner);
+            info.hex("Group", record.Group);
+            addOptions(record.Options, info);
+            const ListedFile file = { name, path, record.Offset, record.Size, info.lines() };
+            if (!addListedFile(file, dataEnd, list))
+                return false;
+        }
+        else if (name != UString(CSE_FS_FOLDER_END)) {
+            if (folders.size() > CSE_FS_MAX_FOLDERS)
+                return false;
+            folders.push_back(path);
+        }
+        else {
+            folders.pop_back();
+            if (folders.empty())
+                return false;
+        }
+    }
+    return folders.size() == 1 && dataEnd == reader.size();
+}
+
+static bool readNumberedFiles(const ByteReader & reader, FileList & list)
+{
+    std::vector<CSE_FS_NUMBERED_RECORD> records;
+    if (!readRecords(reader, records))
+        return false;
+    list.tableSize = tableSizeOf(records);
+    UINT64 dataEnd = list.tableSize;
+    for (size_t i = 0; i < records.size(); i++) {
+        const CSE_FS_NUMBERED_RECORD & record = records[i];
+        ItemInfo info;
+        info.hex("File number", record.Number, 8);
+        addOptions(record.Options, info);
+        const ListedFile file = { usprintf("File %Xh", (UINT32)record.Number), UString(), record.Offset,
+                                  record.Size, info.lines() };
+        if (!addListedFile(file, dataEnd, list))
+            return false;
+    }
+    return dataEnd == reader.size();
+}
+
+// The files in the default or the vendor files. Nothing says which kind of records a list has. But all data have
+// to be in the order of the records and without gaps, which only one kind can give. Of a list with a mistake,
+// nothing is shown
+static FileList readFileList(const UByteArray & data)
+{
+    const ByteReader reader(data);
+    FileList named;
+    if (readNamedFiles(reader, named))
+        return named;
+    FileList numbered;
+    if (readNumberedFiles(reader, numbered))
+        return numbered;
+    return FileList();
+}
+
 static void addFile(ParserContext & context, const CseFile & file, const UByteArray & data,
                     const UModelIndex & parent)
 {
+    const UByteArray bytes = data.mid((int)file.offset, (int)file.size);
+    FileList list;
     UString text;
     if (file.number == CSE_FS_DEFAULT_FILES)
         text = UString("Default files");
@@ -256,11 +397,22 @@ static void addFile(ParserContext & context, const CseFile & file, const UByteAr
         text = UString("Vendor files");
     ItemInfo info;
     info.number("File number", file.number);
-    if (!text.isEmpty())
+    if (!text.isEmpty()) {
         info.text("Contents", text);
+        list = readFileList(bytes);
+    }
+    if (list.tableSize != 0) {
+        info.number("File count", list.files.size());
+        info.number("Empty files", list.emptyFiles);
+    }
     const UModelIndex index = context.model->addItem(
-        file.offset, Types::CseFile, 0, usprintf("File %u", file.number), text, info.lines(), UByteArray(),
-        data.mid((int)file.offset, (int)file.size), UByteArray(), parent);
+        file.offset, Types::CseFile, 0, usprintf("File %u", file.number), text, info.lines(),
+        bytes.left((int)list.tableSize), bytes.mid((int)list.tableSize), UByteArray(), parent);
+    for (size_t i = 0; i < list.files.size(); i++) {
+        const ListedFile & listed = list.files[i];
+        context.model->addItem(listed.offset, Types::CseFile, 0, listed.name, listed.path, listed.info,
+                               UByteArray(), bytes.mid((int)listed.offset, (int)listed.size), UByteArray(), index);
+    }
     if (file.number == CSE_FS_DEFAULT_FILES)
         context.verifyLater(ItemLists::CseDefaultFiles, index);
 }
