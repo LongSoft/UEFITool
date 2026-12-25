@@ -90,6 +90,30 @@ class NewBytes(unittest.TestCase):
             with self.assertRaises(ValueError):
                 boottest.without_relocations(file)
 
+    def test_a_volume_gets_another_version_with_the_right_sum(self):
+        header = bytearray(b'z' * 16 + boottest.FFS_V2 + b'\0' * 16 + b'\x48\0' + b'\0' * 22)
+        struct.pack_into('<H', header, 0x32, -sum(struct.unpack('<36H', header)) % 0x10000)
+        image = b'front' + bytes(header) + b'files'
+        volume = {'base': 5}
+        changed = boottest.with_version(image, volume, boottest.FFS_V3)
+        self.assertEqual(changed[5 + 0x10:5 + 0x20], boottest.FFS_V3)
+        self.assertEqual(sum(struct.unpack('<36H', changed[5:5 + 0x48])) % 0x10000, 0)
+        same = [n for n in range(len(image)) if image[n] == changed[n]]
+        self.assertTrue(set(range(5 + 0x10)) | set(range(5 + 0x34, len(image))) <= set(same))
+        self.assertEqual(boottest.with_version(changed, volume, boottest.FFS_V2), image)
+
+    def test_a_file_that_makes_a_volume_too_large_for_a_short_header(self):
+        items = [dict(path='0', type='Section', offset=0, header=4, body=0xFF0000, tail=0),
+                 dict(path='0.0', type='Volume', offset=4, header=0x48, body=0xFEFFB8, tail=0),
+                 dict(path='0.0.0', type='File', offset=0x48, header=0x18, body=0x100, tail=0),
+                 dict(path='0.0.1', type='Free space', offset=0x160, header=0, body=0x5000, tail=0)]
+        firmware = boottest.Firmware.__new__(boottest.Firmware)
+        firmware.items = items
+        file = boottest.file_over_limit(firmware, items[1])
+        self.assertEqual(len(file), 0x5000 + 0xFFFC + 0x10000)
+        self.assertEqual(file[0], boottest.LARGE_FILE_BYTE)
+        self.assertEqual(set(file[0x1C:]), {0})
+
     def test_a_volume_gets_other_files_at_their_places(self):
         volume = b'..XYZ...FG..'
         self.assertEqual(boottest.with_files(volume, {2: b'ABC', 8: b'DE'}), b'..ABC...DE..')

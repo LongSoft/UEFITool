@@ -90,6 +90,11 @@ def data_file(first_byte, file_type, size):
     return ffs_file(first_byte, file_type, contents)
 
 
+def empty_data_file(first_byte, size):
+    """A file of this size with a raw section of zeros, which takes next to no room in packed data"""
+    return ffs_file(first_byte, FREEFORM_TYPE, section(RAW_SECTION, bytes(size - HEADER_SIZE - 4)))
+
+
 def driver(machine, noise_size=0, port=QEMU_PORT):
     """Writes its line byte by byte, without an address in it. So many bytes that don't pack go in front of it"""
     line = DRIVER_LINE + b'\r\n'

@@ -252,6 +252,10 @@ and VMware Fusion other bytes, some of them in packed data, boots it, and waits 
 corrected. It must not boot, or the test would prove nothing. Read its lines, not only the exit code: a machine
 whose program or firmware isn't installed is `skipped`, and that counts as no failure.
 
+The AArch64 firmware of QEMU also starts its drivers from a volume of more than 16 MB. The volume in flash has the
+PEI core in it, so the builder refuses to make it FFSv3, and the test does that itself first. The same large volume
+in one of version 2 must not start, and the firmware says why.
+
 The machines are in `bootmachines.py`. Fusion runs its AArch64 firmware only on a Mac with an Apple processor. That
 firmware goes from a SEC core straight to the DXE core, so nothing with PEI modules is tested there. Other machines
 may be running in Fusion, so start and stop only by the path of the settings file. A driver writes to the serial

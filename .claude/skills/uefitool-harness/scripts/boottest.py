@@ -19,6 +19,9 @@ An image of coreboot gets a new driver in its packed payload, once a small one a
 payload has to move to another place of the file system. The moved payload must not start with a wrong byte in its
 stream. The same payload is started packed with LZ4 as well, as it is, with a new driver and with a wrong byte.
 
+A file of zeros makes the packed volume of the drivers larger than 16 MB, once the volume in flash has version 3
+of the file system. Drivers have to start from it, also a new one. With version 2 in flash it must not boot.
+
 The images that must not boot are none that UEFIBuilder saves, so they come from the snapshot tool. So does the one
 with a file whose header checksum the builder has to correct, as UEFIBuilder turns down such a file.
 """
@@ -70,11 +73,19 @@ NOT_NEEDED = ('RamDiskDxe', 'VirtioScsiDxe', 'UdfDxe', 'EbcDxe')
 FFS_ATTRIBUTES, FFS_FIXED = 0x13, 0x04  # The firmware finds a file with that mark at its place
 RAW_SECTION = 0x19
 HASH_VOLUME_SIZE = 0x10000
+# The file systems of volumes. Only version 3 has headers for LARGE_SIZE and more, and a packed volume gets
+# OVER_LIMIT bytes over that
+FFS_V2 = hashimages.VOLUME_GUID.bytes_le
+FFS_V3 = uuid.UUID('5473c07a-3dcb-4dca-bd6f-1e9689e7349a').bytes_le
+GUID_OFFSET = 0x10  # In the header of a volume
+LARGE_SIZE, OVER_LIMIT, LARGE_FILE_BYTE = 0x1000000, 0x10000, 0x60
+OLD_VERSION_TEXT = b'non-FFS3 formatted FV'  # What firmware says about a large section in a volume of version 2
 PE_OFFSET, CHARACTERISTICS_OFFSET = 0x3C, 22  # In the DOS header, and in the PE header it leads to
 LZMA_DATA_OFFSET, LZMA_SIZE_OFFSET = 0x14, 5  # In the header of a GUIDed section, and in that of LZMA data
 # What UEFIBuilder asks about. The firmware here verifies nothing, so every answer is yes
 HASH_RISKS = ('broken-hash', 'unverified-hash')
-RISKS = (*HASH_RISKS, 'recovery', 'moved-target', 'wrong-checksum', 'own-file', 'start-order')
+RISKS = (*HASH_RISKS, 'recovery', 'moved-target', 'wrong-checksum', 'own-file', 'start-order',
+         'volume-version')
 REFUSED, OPEN_QUESTIONS = 3, 4  # Its exit codes for changes that nothing allows, and for those a yes allows
 # How UEFIBuilder names the hashes that the verifier finds, and the questions about them, answered or not
 HASH_NAMES = {'ami-v2': 'AMI v2 protected range hash', 'ami-v3': 'AMI v3 protected range hash',
@@ -176,6 +187,26 @@ def with_files(volume, files):
     for offset, file in files.items():
         data[offset:offset + len(file)] = file
     return bytes(data)
+
+
+def with_version(image, volume, guid):
+    """An image with a volume of another file system, by its GUID alone, and with the right checksum for that"""
+    start = volume['base']
+    length = struct.unpack_from('<H', image, start + hashimages.VOLUME_HEADER_LENGTH)[0]
+    header = bytearray(image[start:start + length])
+    header[GUID_OFFSET:GUID_OFFSET + len(guid)] = guid
+    struct.pack_into('<H', header, hashimages.VOLUME_SUM, 0)
+    rest = -sum(struct.unpack('<%dH' % (length // 2), header)) % 0x10000
+    struct.pack_into('<H', header, hashimages.VOLUME_SUM, rest)
+    return hashimages.with_bytes(image, start, bytes(header))
+
+
+def file_over_limit(firmware, volume):
+    """A file of zeros for a volume in a section, which makes the section larger than 16 MB"""
+    section = next(i for i in firmware.items if i['path'] == volume['path'].rpartition('.')[0])
+    free = sum(snapread.size(i) for i in firmware.items if i['type'] == 'Free space'
+               and i['path'].rpartition('.')[0] == volume['path'])
+    return bootcode.empty_data_file(LARGE_FILE_BYTE, free + LARGE_SIZE - snapread.size(section) + OVER_LIMIT)
 
 
 def pei_volume(firmware):
@@ -546,6 +577,32 @@ def boot_reordered(images, machine):
     prepared = filled_up(images, 'scattered-filled', mixed, rest)
     return boot_step(images, machine + ', drivers in another order', prepared, ORDER_STEP, lines,
                      'Drivers start in another order than before')
+
+
+def boot_large(images, machine):
+    """Whether drivers start from a volume of more than 16 MB, and only where the one around it has version 3"""
+    volume, _, _, outer = packed_volume(images)
+    images.new_bytes('zeros', file_over_limit(images, volume))
+    line = 'insert into item %s zeros.bin' % volume['path']
+    start = time.time()
+    # The volume in flash holds the PEI core, so it can't become one of version 3
+    refused = images.is_refused('large-refused', [line])
+    results = [report(machine + ', the tool refuses 16 MB in version 2', refused, time.time() - start, b'')]
+    path = images.saved('version3', with_version(images.image, outer, FFS_V3))
+    path = images.changed('large', [line], Firmware(images.tools, path, images.work))
+    booted, seconds, text = images.boot('large', path)
+    results.append(report(machine + ', a volume of more than 16 MB', booted, seconds, text))
+    large = Firmware(images.tools, path, images.work)
+    path = images.saved('large-old', with_version(large.image, outer, FFS_V2))
+    old, waited, text = images.boot('large-old', path, max(seconds * PATIENCE, 10))
+    results.append(report(machine + ', that volume in one of version 2', not old and OLD_VERSION_TEXT in text,
+                          waited, text))
+    images.new_bytes('large-driver', images.driver())
+    path = images.changed('large-driver', ['insert into item %s large-driver.bin' % volume['path']], large)
+    booted, seconds, text = images.boot('large-driver', path)
+    results.append(report(machine + ', a new driver in that volume', booted and bootcode.DRIVER_LINE in text,
+                          seconds, text))
+    return all(results)
 
 
 def boot_other_files(images):
@@ -960,7 +1017,7 @@ def boot_arm(tools, work):
         return None
     images = Images(tools, bootmachines.ARM, work)
     return side_by_side([*common_tests(images, 'AArch64'), *tests_of_modules(images, 'AArch64'),
-                         (boot_other_files, images)])
+                         (boot_large, images, 'AArch64'), (boot_other_files, images)])
 
 
 def boot_x64(tools, work):
