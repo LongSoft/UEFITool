@@ -39,6 +39,11 @@ typedef struct LZ4_FRAME_HEADER_ {
 
 #define LZ4_BLOCK_STORED 0x80000000UL // In the size of a block: its data isn't packed
 
+#define LZ4_LENGTH_MASK 0x0F // Of the token: the upper half is the length of the text, the lower one of the match
+#define LZ4_LENGTH_GOES_ON 0x0F
+#define LZ4_BYTE_GOES_ON   0xFF
+#define LZ4_MIN_MATCH      4 // Its length is stated without these
+
 // Restore previous packing rules
 #pragma pack(pop)
 

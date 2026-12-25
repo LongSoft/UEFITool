@@ -23,6 +23,8 @@
 #include "../ubytearray.h"
 #include "lzsymbols.h"
 
+class MatchSearch;
+
 namespace CheapestWay {
 
 // What each symbol and each class of distances costs in one block, in bits. Those that say more than the class
@@ -65,8 +67,6 @@ struct Segment {
     std::vector<Block> blocks;
     UINT64 bits;
 };
-
-class MatchSearch;
 
 // Goes over the data from segment to segment. Its matches can begin in the ones before
 class Search {

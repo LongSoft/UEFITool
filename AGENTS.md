@@ -34,8 +34,8 @@ The engine is in `common/`. It builds with Qt types (`QByteArray`, `QString`) or
 - **Compression:** `common/compression/` unpacks and packs EFI 1.1 and Tiano streams, with code of our own.
   `packing.*` packs data in any format the parser unpacks into the place of an old stream. Where the libraries'
   packers give too long streams, `tiano_tight.*` and `deflate_tight.*` make shorter ones, with the search in
-  `cheapest_way.*`. The libraries in `common/third-party/` are copies: its `README.md` lists their versions and our
-  changes to them.
+  `cheapest_way.*`. LZ4 has a packer of its own, `lz4_pack.*`. The libraries in `common/third-party/` are copies:
+  its `README.md` lists their versions and our changes to them.
 - **Tree:** `treemodel.*` and `treeitem.*`.
   - An item's header, body and tail never change after it is created; there are deliberately no methods to
     update them.

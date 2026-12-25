@@ -11,7 +11,7 @@ refused, asked or noted, the lists of changes), or a check of built images.
 | a size, a checksum or a hash that is calculated | the same | both over every image |
 | where items go, how code is linked, how trees are compared, what is refused or noted | `layout-check --steps 24 --sets crafted,fuzzregress`, `layout-check --every 40` | `layout-check` over every image |
 | the steps that make room for files | the same, and `tasks-check --task foreign-driver --every 50` | the same task with `--every 5`, and `boot-test` |
-| how data is packed, or how a compressed BIOS binary gets another size | the same | `replace-check` over every image, `tasks-check --task amd-binary --task new-amd-binary` and the fuzz target `deflate` |
+| how data is packed, or how a compressed BIOS binary gets another size | the same | `replace-check` over every image, `tasks-check --task amd-binary --task new-amd-binary` and the fuzz targets `deflate` and `lz4` |
 | how files of coreboot are packed or move | `tasks-check --task coreboot-module --task coreboot-move` | `replace-check` and these tasks over every image, and `boot-test` with an image of coreboot |
 | how microcode updates move | the same | `layout-check --steps 0` and `tasks-check --task larger-microcode --task smaller-microcode` over every image |
 | which vendor hashes follow a change | `tasks-check --sets crafted --task unsigned-hash --task one-copy` | the same over every image, and `boot-test` |

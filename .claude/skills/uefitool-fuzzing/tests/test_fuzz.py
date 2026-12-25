@@ -61,14 +61,14 @@ class Split(unittest.TestCase):
 class DefaultSplit(unittest.TestCase):
     def test_every_core_but_two_shared_evenly_the_rest_to_image(self):
         self.assertEqual(dict(fuzz.default_split(14)),
-                         dict(image=3, bruteforce=1, nvram=1, me=1, fit=1, amd=1, splitcode=1, pkcs7=1,
-                              deflate=1, changelist=1))
+                         dict(image=2, bruteforce=1, nvram=1, me=1, fit=1, amd=1, splitcode=1, pkcs7=1,
+                              deflate=1, lz4=1, changelist=1))
         self.assertEqual(dict(fuzz.default_split(4)),
                          dict(image=1, bruteforce=1, nvram=1, me=1, fit=1, amd=1, splitcode=1, pkcs7=1,
-                              deflate=1, changelist=1))
-        self.assertEqual(dict(fuzz.default_split(23)),
+                              deflate=1, lz4=1, changelist=1))
+        self.assertEqual(dict(fuzz.default_split(25)),
                          dict(image=3, bruteforce=2, nvram=2, me=2, fit=2, amd=2, splitcode=2, pkcs7=2,
-                              deflate=2, changelist=2))
+                              deflate=2, lz4=2, changelist=2))
 
 
 class Start(unittest.TestCase):

@@ -15,9 +15,8 @@
 #include "cheapest_way.h"
 
 #include <algorithm>
-#include <cstdlib>
 
-#include "../third-party/LZMA/SDK/C/LzFind.h"
+#include "match_search.h"
 
 using namespace LzSymbols;
 
@@ -33,64 +32,18 @@ static const int ROUNDS = 5;
 static const UINT32 SEARCH_DEPTH = 128;
 static const UINT32 MATCH_HASH_BYTES = 3;
 
-static void* allocateForSearch(ISzAllocPtr, size_t size)
+static MatchSearchSettings searchSettings(const BlockFormat & format)
 {
-    return malloc(size);
-}
-
-static void freeForSearch(ISzAllocPtr, void* bytes)
-{
-    free(bytes);
-}
-
-static const ISzAlloc searchAllocator = { &allocateForSearch, &freeForSearch };
-
-// Finds the matches of each byte, one after the other
-class MatchSearch {
-public:
-    MatchSearch(const UByteArray & data, const BlockFormat & format);
-    ~MatchSearch() { MatchFinder_Free(&finder, &searchAllocator); }
-    bool isReady() const { return ready; }
-    // Pairs of the length and the distance of those of the next byte, from the shortest one on, up to the end
-    const UInt32* next(const UInt32*& end)
-    {
-        end = functions.GetMatches(&finder, found.data());
-        return found.data();
-    }
-
-private:
-    CMatchFinder finder;
-    IMatchFinder2 functions;
-    bool ready;
-    std::vector<UInt32> found;
-
-    MatchSearch(const MatchSearch &);
-    MatchSearch & operator=(const MatchSearch &);
-};
-
-MatchSearch::MatchSearch(const UByteArray & data, const BlockFormat & format)
-    : ready(false),
-      found(2 * format.longestMatch() + 2)
-{
-    MatchFinder_Construct(&finder);
-    finder.btMode = 1;
-    finder.numHashBytes = MATCH_HASH_BYTES;
-    finder.cutValue = SEARCH_DEPTH;
-    finder.expectedDataSize = (UINT64)data.size();
-    MatchFinder_SET_DIRECT_INPUT_BUF(&finder, reinterpret_cast<const Byte*>(data.constData()),
-                                     (size_t)data.size());
-    if (!MatchFinder_Create(&finder, format.farthestMatch(), 0, format.longestMatch(), 0, &searchAllocator))
-        return;
-    MatchFinder_CreateVTable(&finder, &functions);
-    functions.Init(&finder);
-    ready = true;
+    const MatchSearchSettings settings = { format.longestMatch(), format.farthestMatch(), MATCH_HASH_BYTES,
+                                           SEARCH_DEPTH };
+    return settings;
 }
 
 Search::Search(const UByteArray & data, const BlockFormat & blockFormat)
     : format(blockFormat),
       bytes(reinterpret_cast<const UINT8*>(data.constData())),
       bytesLeft((size_t)data.size()),
-      matchSearch(new MatchSearch(data, blockFormat))
+      matchSearch(new MatchSearch(data, searchSettings(blockFormat)))
 { }
 
 Search::~Search() { }

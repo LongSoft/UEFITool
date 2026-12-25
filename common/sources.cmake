@@ -223,6 +223,8 @@ SET(COMMON_BUILDER_SOURCES
  compression/tiano_tight.cpp
  compression/cheapest_way.cpp
  compression/deflate_tight.cpp
+ compression/lz4_pack.cpp
+ compression/match_search.cpp
  builderfields.cpp
  buildeffects.cpp
  buildoutcome.cpp

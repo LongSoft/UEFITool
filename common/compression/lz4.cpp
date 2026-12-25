@@ -18,11 +18,6 @@
 
 #include "../bytereader.h"
 
-#define LZ4_LENGTH_MASK 0x0F // Of the token: the upper half is the length of the text, the lower one of the match
-#define LZ4_LENGTH_GOES_ON 0x0F
-#define LZ4_BYTE_GOES_ON   0xFF
-#define LZ4_MIN_MATCH      4
-
 // A length of 15 goes on in the bytes that follow, up to the first one that isn't FFh
 static bool readLength(const ByteReader & reader, const UINT64 end, UINT64 & offset, UINT64 & length)
 {

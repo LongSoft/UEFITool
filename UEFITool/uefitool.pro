@@ -219,7 +219,9 @@ HEADERS += uefitool.h \
  ../common/compression/deflate_tight.h \
  ../common/compression/intel_split_code.h \
  ../common/compression/lz4.h \
+ ../common/compression/lz4_pack.h \
  ../common/compression/lzsymbols.h \
+ ../common/compression/match_search.h \
  ../common/compression/packing.h \
  ../common/compression/tiano.h \
  ../common/compression/tiano_blocks.h \
@@ -500,6 +502,8 @@ SOURCES += uefitool_main.cpp \
  ../common/compression/deflate_tight.cpp \
  ../common/compression/intel_split_code.cpp \
  ../common/compression/lz4.cpp \
+ ../common/compression/lz4_pack.cpp \
+ ../common/compression/match_search.cpp \
  ../common/compression/packing.cpp \
  ../common/compression/tiano.cpp \
  ../common/compression/tiano_blocks.cpp \

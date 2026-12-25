@@ -20,21 +20,28 @@
  signs. It puts it into an FMP capsule only when the image is to be saved, as the split-code target does.
 
  FUZZ_TARGET_DEFLATE packs its input as tight Deflate codes and unpacks them with zlib. There is no image.
+
+ FUZZ_TARGET_LZ4 packs its input into an LZ4 frame and unpacks that one. There is no image either.
  */
 
 #include "fuzz_common.h"
 
 #include "../../common/compression/deflate_tight.h"
 #include "../../common/compression/intel_split_code.h"
+#include "../../common/compression/lz4.h"
+#include "../../common/compression/lz4_pack.h"
 #include "../../common/formats/uefi/uefi_pkcs7.h"
 #include "../../common/third-party/zlib/zlib.h"
 
-#if defined(FUZZ_TARGET_DEFLATE)
+#if defined(FUZZ_TARGET_DEFLATE) || defined(FUZZ_TARGET_LZ4)
 static void stopWith(const char* const text)
 {
     fprintf(stderr, "PACKER FAILED: %s\n", text);
     abort();
 }
+#endif
+
+#if defined(FUZZ_TARGET_DEFLATE)
 
 // Stops when zlib doesn't get the data back from all of the codes
 static void checkCodes(const UByteArray & codes, const UByteArray & original, const int windowBits)
@@ -76,6 +83,68 @@ static void packAndUnpack(const unsigned char* const data, const size_t size)
     const size_t addedBits = (size_t)emptyBlocks * EMPTY_BLOCK_BITS + SPARE_BITS;
     if ((size_t)codes.size() > storedSize + addedBits / 8 + 1)
         stopWith("the codes are longer than stored blocks");
+}
+#elif defined(FUZZ_TARGET_LZ4)
+// The number that a length goes on with behind the token
+static size_t restOfLength(const UByteArray & block, int & offset)
+{
+    size_t length = 0;
+    UINT8 more = LZ4_BYTE_GOES_ON;
+    while (more == LZ4_BYTE_GOES_ON) {
+        more = (UINT8)block.at(offset);
+        offset++;
+        length += more;
+    }
+    return length;
+}
+
+// Unpackers copy so many bytes at a time that they need text at the end of a block. The block unpacks, so all
+// that is read here is there
+static void checkEnd(const UByteArray & block)
+{
+    static const size_t LAST_TEXT = 5;
+    static const size_t LAST_MATCH = 12;
+    size_t match = 0; // In front of the text
+    for (int offset = 0; offset < block.size();) {
+        const UINT8 token = (UINT8)block.at(offset);
+        offset++;
+        size_t text = token >> 4;
+        if (text == LZ4_LENGTH_GOES_ON)
+            text += restOfLength(block, offset);
+        offset += (int)text;
+        if (offset >= block.size()) {
+            if (match != 0 && (text < LAST_TEXT || match + text < LAST_MATCH))
+                stopWith("the last match is too near to the end of the block");
+            return;
+        }
+        offset += (int)sizeof(UINT16);
+        match = (token & LZ4_LENGTH_MASK) + LZ4_MIN_MATCH;
+        if (match == LZ4_LENGTH_GOES_ON + LZ4_MIN_MATCH)
+            match += restOfLength(block, offset);
+    }
+}
+
+// The first byte says how often the rest of the input is repeated, for matches from far away and long ones
+static void packAndUnpack(const unsigned char* const data, const size_t size)
+{
+    static const UINT8 MOST_REPETITIONS = 16;
+    UByteArray original;
+    for (int i = 0; i <= data[0] % MOST_REPETITIONS; i++)
+        original += UByteArray(reinterpret_cast<const char*>(data) + 1, (int32_t)size - 1);
+    const UByteArray frame = lz4Compress(original);
+    UByteArray unpacked;
+    if (!lz4Decompress(frame, (UINT32)original.size(), unpacked))
+        stopWith("the frame doesn't unpack");
+    if (unpacked != original)
+        stopWith("the frame gives other data");
+    // The data aren't larger than one block
+    LE_UINT32 field;
+    const int start = (int)(sizeof(LZ4_FRAME_HEADER) + sizeof(field));
+    if (frame.size() > original.size() + start + (int)sizeof(field))
+        stopWith("the frame is longer than a stored block");
+    if (!ByteReader(frame).read(sizeof(LZ4_FRAME_HEADER), field) || (field & LZ4_BLOCK_STORED) != 0)
+        return;
+    checkEnd(frame.mid(start, (int)field));
 }
 #endif
 
@@ -123,8 +192,12 @@ extern "C" int LLVMFuzzerTestOneInput(const unsigned char* data, size_t size)
     if (size < 2 || size > 64 * 1024 + 1)
         return 0;
     packAndUnpack(data, size);
+#elif defined(FUZZ_TARGET_LZ4)
+    if (size < 2 || size > 64 * 1024 + 1)
+        return 0;
+    packAndUnpack(data, size);
 #else
-#error "Define one of FUZZ_TARGET_NVRAM, _ME, _FIT, _AMD, _SPLITCODE, _PKCS7 and _DEFLATE"
+#error "Define one of FUZZ_TARGET_NVRAM, _ME, _FIT, _AMD, _SPLITCODE, _PKCS7, _DEFLATE and _LZ4"
 #endif
     return 0;
 }

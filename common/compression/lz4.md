@@ -2,7 +2,9 @@
 
 A fast compression without codes for single bytes, used by coreboot images for files that have to be unpacked early.
 
-- **Code:** `lz4.h` has the header of a frame, `lz4.cpp` the unpacking, `lz4_tests.cpp` the tests. It is code of our own.
+- **Code:** `lz4.h` has the header of a frame, `lz4.cpp` the unpacking and `lz4_pack.cpp` the packing, which only the image builder
+  needs. The tests are in `lz4_tests.cpp` and `lz4_pack_tests.cpp`. It is code of our own, but for the search for repetitions, which is
+  the one of the LZMA SDK (`match_search.cpp`).
 - **Used by:** [CBFS](../formats/coreboot/coreboot_cbfs.md).
 
 ## Layout
@@ -25,7 +27,19 @@ A block whose size has the highest bit set is stored as it is. A packed one is a
 | how far back the match starts | 2 |
 | more of the match's length, if it is 15 | 0 or more |
 
-The last text of a block has no match behind it.
+The last text of a block has no match behind it. Unpackers copy 8 bytes at a time, so packers keep two more rules: the last 5 bytes of a
+block are text, and no match begins in its last 12.
+
+## Packing
+
+- **The cheapest way** through a block is reckoned from its end to its start. For each place it is known how many bytes the rest takes, if
+  a match begins there or if a text does, and each place chooses among those behind it.
+- **One match for each place** is enough, the longest one, as a distance always takes two bytes. All shorter lengths of it are tried down to
+  300 bytes less, and those that fit into the token.
+- **A text** ends where the one of the next place would, or right here. Its length can need a byte less in front of another end, but this is
+  so rare that the others aren't tried.
+- **The frame** has independent blocks of up to 4 MB, and its header states the smallest size that holds them. A block that doesn't get
+  shorter is stored.
 
 ## Decisions
 
