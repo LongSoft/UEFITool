@@ -124,11 +124,11 @@ partitions of ME 6 have no blank entry. The header length and the size count dwo
   module that is erased or can't be unpacked is not verified.
 - The hash of a Huffman module is only shown, without a result: the chunks of all Huffman modules are mixed, and the
   `$MCP` hash covers them together.
+- The RSA signature of the manifest is verified like that of a newer one, see [Intel ME manifests](intel_me_manifest.md).
 
 ## Not done yet
 
 - Huffman modules aren't unpacked here.
-- The RSA signature of the manifest isn't verified.
 
 ## For the image builder
 
