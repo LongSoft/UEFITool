@@ -972,9 +972,11 @@ TEST_CASE("Drivers that start in another order are a question, by the trees and 
 
 TEST_CASE("A volume that becomes one of version 3 is a question, with what needs it")
 {
+    const std::string cores =
+        volumeOf(coreFile('P', EFI_FV_FILETYPE_PEI_CORE), coreFile('D', EFI_FV_FILETYPE_DXE_CORE));
     const std::string volume = volumeOf(fileWith('A', 0x20), fileWith('B', 0x20));
-    const Parsed before(volume);
-    const Parsed after(withFileSystem(volume, EFI_FIRMWARE_FILE_SYSTEM3_GUID));
+    const Parsed before(cores + volume);
+    const Parsed after(cores + withFileSystem(volume, EFI_FIRMWARE_FILE_SYSTEM3_GUID));
     const UModelIndex index = before.model.parent(before.file('A'));
     const UModelIndex causes[] = { before.file('B'), UModelIndex() };
     const std::string reasons[] = { str(nameOf(before.model, before.file('B'))), "a new item" };

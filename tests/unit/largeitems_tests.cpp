@@ -517,11 +517,25 @@ TEST_CASE("New files and sections of 16 MB get the header they need")
     }
 }
 
+static ImageChange changeOf(const UINT8 kind, const UModelIndex & index, const std::string & bytes)
+{
+    const ImageChange change = { kind, index, toBytes(bytes), UString() };
+    return change;
+}
+
 static BuildOutcome outcomeOf(const Parsed & before, const UINT8 kind, const UModelIndex & index,
                               const std::string & bytes)
 {
-    const ImageChange change = { kind, index, toBytes(bytes), UString() };
-    return tryChanges(before.image(), std::vector<ImageChange>(1, change));
+    return tryChanges(before.image(), std::vector<ImageChange>(1, changeOf(kind, index, bytes)));
+}
+
+static bool hasQuestion(const BuildOutcome & outcome, const UINT8 risk)
+{
+    for (size_t i = 0; i < outcome.questions.size(); i++) {
+        if (outcome.questions[i].risk == risk)
+            return true;
+    }
+    return false;
 }
 
 // The questions, each with its items
@@ -565,6 +579,57 @@ TEST_CASE("One question names each volume that becomes one of version 3, and wha
     CHECK(second.refusals.empty());
     CHECK(second.canBeSaved());
     CHECK(questionsOf(second) == "");
+}
+
+TEST_CASE("The cores of the new image decide whether a volume can become one of version 3")
+{
+    const Parsed old(imageWith(fileWith('A', 0x20), EFI_FIRMWARE_FILE_SYSTEM2_GUID, false));
+    const Parsed known(imageWith(fileWith('A', 0x20), EFI_FIRMWARE_FILE_SYSTEM2_GUID));
+    const std::string file = ffsFile('X', EFI_FV_FILETYPE_RAW, std::string(LARGE, 'x'));
+    const UModelIndex peiCode = known.model.index(0, 0, known.file('P'));
+    const UModelIndex dxeCode = known.model.index(0, 0, known.file('D'));
+    const std::string noPeiCore = "The PEI core can't read FFSv3";
+    const std::string noDxeCore = "The DXE core can't read FFSv3";
+    const struct {
+        const Parsed & before;
+        ImageChange change;
+        std::string reason; // Empty if nothing is in the way
+    } cases[] = {
+        { old, changeOf(ChangeKinds::ReplaceBody, old.model.index(0, 0, old.file('P')), coreCode(true)), "" },
+        { old, changeOf(ChangeKinds::Replace, old.file('P'), coreFile('P', EFI_FV_FILETYPE_PEI_CORE)), "" },
+        { old, changeOf(ChangeKinds::ReplaceBody, old.file('A'), "other"), noPeiCore },
+        { known, changeOf(ChangeKinds::ReplaceBody, peiCode, coreCode(false)), noPeiCore },
+        { known, changeOf(ChangeKinds::ReplaceBody, dxeCode, coreCode(false)), noDxeCore },
+        { known, changeOf(ChangeKinds::Replace, known.file('D'), coreFile('D', EFI_FV_FILETYPE_DXE_CORE, false)),
+          noDxeCore },
+        { known,
+          changeOf(ChangeKinds::InsertBehind, known.file('D'), coreFile('E', EFI_FV_FILETYPE_DXE_CORE, false)),
+          noDxeCore },
+        { known, changeOf(ChangeKinds::Remove, known.file('D'), ""),
+          "The image has no DXE core, so nothing tells whether its firmware can read FFSv3" },
+        { known, changeOf(ChangeKinds::InsertBehind, known.file('A'), coreFile('Q', EFI_FV_FILETYPE_PEI_CORE)),
+          "The volume has a SEC or PEI core, which firmware finds in ways of its own" },
+    };
+    for (size_t i = 0; i < sizeof(cases) / sizeof(cases[0]); i++) {
+        CAPTURE(i);
+        const Parsed & before = cases[i].before;
+        std::vector<ImageChange> changes(1, cases[i].change);
+        changes.push_back(changeOf(ChangeKinds::InsertBehind, before.file('A'), file));
+        const BuildOutcome outcome = tryChanges(before.image(), changes);
+        if (cases[i].reason.empty()) {
+            CHECK(outcome.refusals.empty());
+            CHECK(hasQuestion(outcome, RiskKinds::VolumeVersion));
+            continue;
+        }
+        REQUIRE(outcome.refusals.size() == 1);
+        const BuildRefusal & refusal = outcome.refusals[0];
+        CHECK(refusal.kind == RefusalKinds::Build);
+        CHECK(refusal.error == ReplaceErrors::NeedsVersion3);
+        CHECK(str(refusal.tried.text) == "The new item gets larger than 16 MB, and FFSv2 can't hold that");
+        CHECK(str(refusal.inTheWay.text) == cases[i].reason);
+        CHECK(str(refusal.waysOut) == "Use a smaller one");
+        CHECK_FALSE(hasQuestion(outcome, RiskKinds::VolumeVersion));
+    }
 }
 
 TEST_CASE("A hash over the header of a volume that becomes one of version 3 is asked about as well")

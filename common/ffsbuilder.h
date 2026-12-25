@@ -412,6 +412,7 @@ private:
     UINT32 headerGrowthOf(const UModelIndex & index) const;
     UINT8 versionOf(const UModelIndex & volume) const;
     bool getsOldLargeFile(const UModelIndex & volume) const;
+    void collectChangingCores(const UModelIndex & index, std::set<const void*> & cores) const;
     bool getVersion3(const UModelIndex & index, const UModelIndex & volume, const bool isNew);
     UModelIndex fillerInFrontOf(const UModelIndex & section, const UINT32 room) const;
     bool fitHeader(const UModelIndex & index, const bool isWhole, BuiltBytes & item);

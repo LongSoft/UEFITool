@@ -2311,6 +2311,18 @@ bool FfsBuilder::getsOldLargeFile(const UModelIndex & volume) const
     return false;
 }
 
+// Collects the cores that something changes in, wherever they are in an item
+void FfsBuilder::collectChangingCores(const UModelIndex & index, std::set<const void*> & cores) const
+{
+    const UINT8 type = model->subtype(index);
+    const bool isCore = model->type(index) == Types::File
+        && (type == EFI_FV_FILETYPE_PEI_CORE || type == EFI_FV_FILETYPE_DXE_CORE);
+    if (isCore && (changedItems.count(index.internalPointer()) > 0 || isInOtherChange(index)))
+        cores.insert(index.internalPointer());
+    for (int i = 0; i < model->rowCount(index); i++)
+        collectChangingCores(model->index(i, 0, index), cores);
+}
+
 // Lets a volume be one of version 3 for an item that needs a longer header. Returns false when it can't become one
 bool FfsBuilder::getVersion3(const UModelIndex & index, const UModelIndex & volume, const bool isNew)
 {
@@ -2318,7 +2330,9 @@ bool FfsBuilder::getVersion3(const UModelIndex & index, const UModelIndex & volu
         return true;
     const void* const key = volume.internalPointer();
     if (versionProblems.count(key) == 0) {
-        VersionProblem found = problemOfVersion3(*model, volume);
+        std::set<const void*> changingCores;
+        collectChangingCores(model->index(0, 0), changingCores);
+        VersionProblem found = problemOfVersion3(*model, volume, changingCores);
         if (found.text.isEmpty() && getsOldLargeFile(volume)) {
             found.item = volume;
             found.text = UString("A new file has the large header that only FFSv2 has");

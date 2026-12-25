@@ -50,6 +50,7 @@ WITHOUT WARRANTIES OR REPRESENTATIONS OF ANY KIND, EITHER EXPRESS OR IMPLIED.
 #include "treecomparison.h"
 #include "types.h"
 #include "utility.h"
+#include "volumeversion.h"
 
 static const char* const REPORT_IT = "Please report this with the log, as it is a fault of the program";
 static const char* const OPEN_FLASH_IMAGE = "Open the flash image itself, and change that";
@@ -485,19 +486,25 @@ static UString sizeOfUnpackedData(const TreeModel & model, const UModelIndex & i
     return text + usprintf("%Xh bytes at most", most);
 }
 
-// An item that gets too large for a volume of version 2. Next to a new one, the item is only where that goes
-static void explainOldVersion(const TreeModel & model, const ItemChanges & changes, const ReplaceResult & result,
-                              const UString & problem, BuildRefusal & refusal)
+// An item that gets too large for a volume of version 2, which can't become one of version 3
+static BuildRefusal refusalOfVersion3(const UModelIndex & index, const UString & name, const OutcomeLine & problem)
 {
-    UString name = nameOf(model, result.index);
+    const UString text = name + UString(" gets larger than 16 MB, and FFSv2 can't hold that");
+    BuildRefusal refusal =
+        refusalOfKind(RefusalKinds::Build, lineOf(index, text), problem, UString("Use a smaller one"));
+    refusal.error = ReplaceErrors::NeedsVersion3;
+    return refusal;
+}
+
+// The name of the item that is too large. Next to a new one, the item of a result is only where that goes
+static UString nameOfTooLarge(const TreeModel & model, const ItemChanges & changes, const ReplaceResult & result)
+{
     for (size_t i = 0; i < changes.insertions.size(); i++) {
         const ItemInsertion & insertion = changes.insertions[i];
         if (insertion.index == result.index && needsLongSectionHeader((UINT64)insertion.bytes.size()))
-            name = UString("The new item");
+            return UString("The new item");
     }
-    refusal.tried.text = name + UString(" gets larger than 16 MB, and FFSv2 can't hold that");
-    refusal.inTheWay = lineOf(result.blockedBy, problem);
-    refusal.waysOut = UString("Use a smaller one");
+    return nameOf(model, result.index);
 }
 
 // Whether the user brings a whole new item, whose own header says how much memory it has
@@ -562,7 +569,8 @@ BuildRefusal refusalOf(const TreeModel & model, const ItemChanges & changes, con
             refusal.inTheWay = lineOf(result.index, failed);
             refusal.waysOut = UString("Use a smaller one");
             break;
-        case ReplaceErrors::NeedsVersion3: explainOldVersion(model, changes, result, failed, refusal); break;
+        case ReplaceErrors::NeedsVersion3:
+            return refusalOfVersion3(result.index, nameOfTooLarge(model, changes, result), refusal.inTheWay);
         case ReplaceErrors::NotPlaceable:
             refusal.tried.text = UString("Nothing can be inserted or removed at ") + name;
             refusal.waysOut = UString("Insert and remove whole files in volumes, and whole sections in files");
@@ -685,15 +693,42 @@ void BuildJudge::judgeStartOrders()
     }
 }
 
-// The cores can read such a volume, or it would have been refused. Nothing tells that of all other code
+// Collects the volumes in an item
+static void collectVolumes(const TreeModel & model, const UModelIndex & index, std::vector<UModelIndex> & volumes)
+{
+    if (model.type(index) == Types::Volume)
+        volumes.push_back(index);
+    for (int i = 0; i < model.rowCount(index); i++)
+        collectVolumes(model, model.index(i, 0, index), volumes);
+}
+
+// The builder asked the cores that stay as they are, and the changes can bring others, which are in the new image.
+// Nothing tells whether all other code can read such a volume, so that is a question
 void BuildJudge::judgeVersions()
 {
     const std::vector<const BuildLogEntry*> volumes = logged(BuildResults::NewVersion);
+    std::vector<UModelIndex> newVolumes;
+    if (!volumes.empty())
+        collectVolumes(after.model, after.model.index(0, 0), newVolumes);
     for (size_t i = 0; i < volumes.size(); i++) {
         const UModelIndex & volume = volumes[i]->index;
+        UModelIndex needing;
         UString reason("a new item");
-        if (!volumes[i]->causes.empty())
-            reason = nameOf(before.model, volumes[i]->causes[0]);
+        if (!volumes[i]->causes.empty()) {
+            needing = volumes[i]->causes[0];
+            reason = nameOf(before.model, needing);
+        }
+        VersionProblem problem = { UModelIndex(), UString() };
+        for (size_t k = 0; k < newVolumes.size(); k++) {
+            if (comparison.itemBefore(newVolumes[k]) == volume)
+                problem = problemOfCores(after.model, newVolumes[k]);
+        }
+        if (!problem.text.isEmpty()) {
+            const UString name = needing.isValid() ? reason : UString("The new item");
+            outcome.refusals.push_back(
+                refusalOfVersion3(needing, name, lineOf(comparison.itemBefore(problem.item), problem.text)));
+            continue;
+        }
         questions[RiskKinds::VolumeVersion].push_back(
             lineOf(volume, nameOf(before.model, volume) + UString(", for ") + reason));
     }

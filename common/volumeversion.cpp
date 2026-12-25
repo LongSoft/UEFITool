@@ -108,7 +108,8 @@ static UModelIndex markedSectionIn(const TreeModel & model, const UModelIndex & 
     return UModelIndex();
 }
 
-VersionProblem problemOfVersion3(const TreeModel & model, const UModelIndex & volume)
+VersionProblem problemOfVersion3(const TreeModel & model, const UModelIndex & volume,
+                                 const std::set<const void*> & changingCores)
 {
     if (!isPlainVersion2(model, volume))
         return problemAt(volume,
@@ -120,6 +121,12 @@ VersionProblem problemOfVersion3(const TreeModel & model, const UModelIndex & vo
     if (markedSection.isValid())
         return problemAt(markedSection,
                          UString("The volume has a section of FFFFFFh bytes, which marks a larger one in FFSv3"));
+    return problemOfCores(model, volume, changingCores);
+}
+
+VersionProblem problemOfCores(const TreeModel & model, const UModelIndex & volume,
+                              const std::set<const void*> & changingCores)
+{
     std::vector<UModelIndex> ownCores;
     collectFiles(model, volume, EFI_FV_FILETYPE_SECURITY_CORE, ownCores);
     collectFiles(model, volume, EFI_FV_FILETYPE_PEI_CORE, ownCores);
@@ -139,7 +146,8 @@ VersionProblem problemOfVersion3(const TreeModel & model, const UModelIndex & vo
                              usprintf("The image has no %s, so nothing tells whether its firmware can read FFSv3",
                                       cores[i].name));
         for (size_t k = 0; k < files.size(); k++) {
-            if (!holdsGuidInCode(model, files[k], EFI_FIRMWARE_FILE_SYSTEM3_GUID))
+            const bool isChanging = changingCores.count(files[k].internalPointer()) > 0;
+            if (!isChanging && !holdsGuidInCode(model, files[k], EFI_FIRMWARE_FILE_SYSTEM3_GUID))
                 return problemAt(files[k], usprintf("The %s can't read FFSv3", cores[i].name));
         }
     }

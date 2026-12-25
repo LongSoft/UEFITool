@@ -148,5 +148,5 @@ another GUID, and the checksum that follows from it. Everything else in it stays
 the longer headers. The builder does that only for a volume of revision 2 with the standard GUID, and not for one
 with something that FFSv3 reads in another way: a large file of FFSv2, be it an old or a new one, or a section of
 FFFFFFh bytes. A volume with a SEC or PEI core keeps its version too, as the code before them finds it in ways of
-its own. All PEI and DXE cores of the image have to know the GUID of FFSv3, and the user is asked, as other code
-may read the volume as well.
+its own. All PEI and DXE cores of the new image have to know the GUID of FFSv3, and the user is asked, as other
+code may read the volume as well.
