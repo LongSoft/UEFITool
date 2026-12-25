@@ -19,9 +19,10 @@ WITHOUT WARRANTIES OR REPRESENTATIONS OF ANY KIND, EITHER EXPRESS OR IMPLIED.
 #include "treemodel.h"
 
 struct PackedStream {
-    UINT8 algorithm;   // One of COMPRESSION_ALGORITHM_*, NONE for data that isn't packed or in an unknown way
-    UINT32 offset;     // Where it begins in the body
-    bool isSizeStated; // In front of it, so that nothing has to fill up its place when it gets shorter
+    UINT8 algorithm;       // One of COMPRESSION_ALGORITHM_*, NONE for data that isn't packed or in an unknown way
+    UINT32 offset;         // Where it begins in the body
+    bool isSizeStated;     // In front of it, so that nothing has to fill up its place when it gets shorter
+    UINT8 mostLiteralBits; // That its unpacker has memory for, if that is known, see PackingChoice
 };
 
 PackedStream packedStreamOf(const TreeModel* model, const UModelIndex & index);

@@ -288,6 +288,50 @@ TEST_CASE("Data that would only fit with more contexts than the old LZMA stream 
     CHECK(unlzma(few.bytes) == data);
 }
 
+TEST_CASE("An unpacker with memory for more contexts than the old LZMA stream had can get them")
+{
+    // As above, the highest 3 bits of a byte follow from those of the one in front of it
+    std::string bytes;
+    UINT32 state = 1;
+    for (UINT32 i = 0; i < 0x2000; i++) {
+        state = state * 1103515245U + 12345U;
+        bytes += (char)((i % 7 << 5) + (state >> 16 & 0x1F));
+    }
+    const UByteArray data(bytes.data(), (int)bytes.size());
+    UByteArray old = lzmaStream(data);
+    REQUIRE(old[0] == 0x5D); // 3, 0 and 2 bits
+    old[0] = 1;
+    const UINT8 most[] = { 0, 2, 3, 8 };
+    for (size_t i = 0; i < sizeof(most); i++) {
+        CAPTURE(i);
+        PackingChoice choice;
+        choice.mostLiteralBits = most[i];
+        const PackedData packed = packLike(data, COMPRESSION_ALGORITHM_LZMA, old, 0, choice);
+        CHECK(unlzma(packed.bytes) == data);
+        CHECK((packed.missing == 0) == (most[i] >= 3));
+        // The old settings go first, and none has more bits than the unpacker takes, or than the old stream
+        REQUIRE_FALSE(packed.attempts.empty());
+        CHECK(str(packed.attempts[0].settings).find("lc1 lp0 pb0") == 0);
+        for (size_t k = 0; k < packed.attempts.size(); k++) {
+            const std::string settings = str(packed.attempts[k].settings);
+            const int sum = settings[2] - '0' + settings[6] - '0';
+            CHECK(sum <= std::max((int)most[i], 1));
+        }
+    }
+}
+
+TEST_CASE("An LZMA stream whose size is stated is as long as its codes")
+{
+    const UByteArray old = lzmaStream(textOf(0x8000, 1));
+    const UByteArray shorter = textOf(0x6000, 1);
+    PackingChoice choice;
+    choice.isSizeStated = true;
+    const PackedData packed = packLike(shorter, COMPRESSION_ALGORITHM_LZMA, old, 0, choice);
+    CHECK(packed.missing == 0);
+    CHECK(packed.bytes == lzmaStream(shorter));
+    CHECK(packed.bytes.size() < old.size());
+}
+
 TEST_CASE("Data that needs more room than the old stream says how much")
 {
     const UByteArray noise = noiseOf(0x1000);

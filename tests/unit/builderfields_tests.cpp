@@ -17,6 +17,7 @@
 #include <utility>
 #include <vector>
 
+#include "cbfs_images.h"
 #include "image_helpers.h"
 #include "unit_tests.h"
 #include "../../common/builderfields.h"
@@ -535,6 +536,46 @@ TEST_CASE("The checksum of a video BIOS table makes the table add up to 0, or th
     checkTableChecksum(block.substr(0, block.size() - 1), videoBiosTableFields(), placeInBlock, false);
 }
 
+TEST_CASE("The sizes of a CBFS file have their highest byte first, but not in the header of an old stage")
+{
+    static const UINT32 DATA_SIZE = 0x123;
+    static const UINT32 TAIL_SIZE = 5;
+    static const UINT32 UNPACKED_SIZE = 0x45678;
+    const std::string data(DATA_SIZE, 'd');
+    const std::string tail(TAIL_SIZE, '\xFF');
+    const std::string packed = attribute(CBFS_ATTRIBUTE_COMPRESSION, number(CBFS_COMPRESSION_LZMA) + number(1));
+    const std::string unpacked =
+        attribute(CBFS_ATTRIBUTE_COMPRESSION, number(CBFS_COMPRESSION_LZMA) + number(UNPACKED_SIZE));
+    const size_t sizeAt = offsetof(CBFS_FILE_HEADER, DataSize);
+
+    std::string file = cbfsFile(CBFS_FILE_RAW, "name", data, packed) + tail;
+    const std::string right = file;
+    file.replace(sizeAt, sizeof(UINT32), number(1));
+    FieldFacts facts = { };
+    readCbfsFileSizes(toBytes(file), facts);
+    CHECK(facts.headerSize == file.size() - TAIL_SIZE - DATA_SIZE);
+    facts.tailSize = TAIL_SIZE;
+    const std::vector<std::string> onlySize(1, "Data size");
+    CHECK(writeFields(file, cbfsFileFields(), facts) == onlySize);
+    CHECK(file == right);
+    facts.hasOtherSize = true;
+    facts.unpackedSize = UNPACKED_SIZE;
+    const std::vector<std::string> both = { "Data size", "Uncompressed size" };
+    CHECK(writeFields(file, cbfsFileFields(), facts) == both);
+    CHECK(file == cbfsFile(CBFS_FILE_RAW, "name", data, unpacked) + tail);
+
+    std::string stage = cbfsFile(CBFS_FILE_OLD_STAGE, "name", oldStage(CBFS_COMPRESSION_LZMA, data, 1)) + tail;
+    const std::string rightStage = stage;
+    readCbfsFileSizes(toBytes(stage), facts);
+    CHECK(facts.headerSize == stage.size() - TAIL_SIZE - DATA_SIZE);
+    const size_t stageAt = facts.headerSize - sizeof(CBFS_OLD_STAGE_HEADER);
+    stage.replace(sizeAt, sizeof(UINT32), number(1));
+    stage[stageAt + offsetof(CBFS_OLD_STAGE_HEADER, DataSize)] = 0;
+    const std::vector<std::string> ofStage = { "Data size", "Packed size" };
+    CHECK(writeFields(stage, cbfsFileFields(), facts) == ofStage);
+    CHECK(stage == rightStage);
+}
+
 TEST_CASE("Bytes too short for a header have no fields to calculate")
 {
     const std::string starts[] = { "", "\xFF\xFF\xFF", "\xFF\xFF\xFF\x02\xEE\xEE" };
@@ -549,6 +590,7 @@ TEST_CASE("Bytes too short for a header have no fields to calculate")
         CHECK(writeFields(bytes, fileFields(), facts).empty());
         CHECK(writeFields(bytes, volumeFields(), facts).empty());
         CHECK(writeFields(bytes, fitFields(), facts).empty());
+        CHECK(writeFields(bytes, cbfsFileFields(), facts).empty());
         CHECK(writeFields(bytes, acpiTableFields(), facts).empty());
         CHECK(writeFields(bytes, videoBiosTableFields(), facts).empty());
         CHECK(bytes == starts[i]);

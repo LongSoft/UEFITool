@@ -17,6 +17,7 @@ WITHOUT WARRANTIES OR REPRESENTATIONS OF ANY KIND, EITHER EXPRESS OR IMPLIED.
 #include <cstddef>
 
 #include "bytereader.h"
+#include "formats/coreboot/coreboot_cbfs.h"
 #include "formats/hp/hp_version_block.h"
 #include "formats/intel/intel_fit.h"
 #include "formats/intel/intel_flash_descriptor.h"
@@ -178,9 +179,11 @@ static bool isEmptyPadFile(const UByteArray & file)
     return isEmptyPlace(file.mid((int)headerSize));
 }
 
+// Whether an item stays one with other bytes in it, as something else than these bytes makes it an item
 static bool isFileOrSection(const UINT8 type)
 {
-    return type == Types::File || type == Types::Section;
+    const bool isInCbfs = type == Types::CbfsFile || type == Types::CbfsPayloadSegment;
+    return type == Types::File || type == Types::Section || isInCbfs;
 }
 
 // The parser puts the pieces of data it doesn't understand into an item of their own, unless they are all that
@@ -530,7 +533,9 @@ bool TreeComparison::holdsBytes(const UModelIndex & newItem, const UByteArray & 
     const int headerSize = (int)header.size();
     UByteArray expected = bytes;
     if (!isBody) {
-        const int size = (int)bytes.size() - headerSize - (int)newModel.tailSize(newItem);
+        int size = (int)bytes.size() - headerSize - (int)newModel.tailSize(newItem);
+        if (newModel.type(newItem) == Types::CbfsFile)
+            size = (int)cbfsDataEnd(bytes) - headerSize;
         expected = bytes.mid(headerSize, std::max(0, size));
     }
     if (found == expected)
@@ -575,6 +580,10 @@ bool TreeComparison::isOfKind(const ExpectedItem & item, const UModelIndex & new
     if (item.replacement && isPhoenixFile(&oldModel, item.index))
         return isPhoenixFile(&newModel, newItem)
             && isPhoenixFileOf(newModel.header(newItem), item.replacement->bytes);
+    if (item.replacement && oldModel.type(item.index) == Types::CbfsFile)
+        return type == Types::CbfsFile
+            && newModel.header(newItem).mid((int)offsetof(CBFS_FILE_HEADER, Type), (int)sizeof(UINT32))
+            == item.replacement->bytes.mid((int)offsetof(CBFS_FILE_HEADER, Type), (int)sizeof(UINT32));
     UINT8 wantedType = Types::File;
     if (item.replacement)
         wantedType = oldModel.type(item.index);

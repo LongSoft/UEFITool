@@ -15,6 +15,7 @@ WITHOUT WARRANTIES OR REPRESENTATIONS OF ANY KIND, EITHER EXPRESS OR IMPLIED.
 #include "packedstream.h"
 
 #include "formats/amd/amd_psp_file.h"
+#include "formats/coreboot/coreboot_cbfs.h"
 #include "formats/uefi/uefi_section.h"
 #include "types.h"
 #include "utility.h"
@@ -26,7 +27,15 @@ bool isCompressedBios(const TreeModel* model, const UModelIndex & index)
 
 PackedStream packedStreamOf(const TreeModel* model, const UModelIndex & index)
 {
-    PackedStream stream = { compressionOfSection(model, index), 0, false };
+    // coreboot gives its unpacker of LZMA a fixed amount of memory
+    static const UINT8 COREBOOT_LITERAL_BITS = 3;
+    PackedStream stream = { compressionOfSection(model, index), 0, false, 0 };
+    const UINT8 type = model->type(index);
+    if (type == Types::CbfsFile || type == Types::CbfsPayloadSegment) {
+        stream.algorithm = cbfsCompressionOf(model, index);
+        stream.isSizeStated = true;
+        stream.mostLiteralBits = COREBOOT_LITERAL_BITS;
+    }
     if (isCompressedBios(model, index)) {
         stream.algorithm = COMPRESSION_ALGORITHM_ZLIB;
         stream.offset = (UINT32)sizeof(AMD_COMPRESSED_BIOS_HEADER);

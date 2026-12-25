@@ -45,4 +45,14 @@ std::string headersHash(const std::string & headers, const UINT32 algorithm = CB
 // The header, name and attributes of a file with so much data
 std::string headerOf(const std::string & file, const size_t dataSize);
 
+// An LZMA stream as coreboot has them: literals with a context of so many bits, and a window as large as the data
+std::string lzmaStream(const std::string & data, const int literalBits = 1);
+
+// The data of a stage of the old kind, with its header
+std::string oldStage(const UINT32 compression, const std::string & data, const UINT32 memorySize);
+
+// An entry in the list that the data of a payload starts with
+std::string segment(const UINT32 type, const UINT32 compression, const UINT32 offset, const UINT32 size,
+                    const UINT32 memorySize);
+
 #endif // CBFS_IMAGES_H

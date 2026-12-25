@@ -22,9 +22,10 @@ WITHOUT WARRANTIES OR REPRESENTATIONS OF ANY KIND, EITHER EXPRESS OR IMPLIED.
 // A field of an item whose value follows from the item's other bytes, such as a size or a checksum
 struct DerivedField {
     const char* name;
-    UINT32 offset; // In the bytes of the item
-    UINT8 width;   // In bytes
-    UINT8 digits;  // To show at least
+    UINT32 offset;    // In the bytes of the item
+    UINT8 width;      // In bytes
+    UINT8 digits;     // To show at least
+    bool isBigEndian; // As those of a CBFS are
     UINT64 value;
 };
 
@@ -46,6 +47,7 @@ struct FieldFacts {
 // than the one in the tree
 void readFileSizes(const UByteArray & file, FieldFacts & facts);
 void readSectionSizes(const UByteArray & section, FieldFacts & facts);
+void readCbfsFileSizes(const UByteArray & file, FieldFacts & facts);
 
 // Whether a volume has something in the place of its CRC32. Other data can lie there too
 bool statesAppleCrc32(const UByteArray & volume);
@@ -64,10 +66,11 @@ std::vector<FieldCalculator> phoenixFileFields(); // Of older Phoenix firmware, 
 std::vector<FieldCalculator> volumeFields();
 std::vector<FieldCalculator> fitFields();
 std::vector<FieldCalculator> compressedBiosFields(); // Of AMD's BIOS binary, which the PSP unpacks
+std::vector<FieldCalculator> cbfsFileFields();       // Of a file in coreboot's file system
 std::vector<FieldCalculator> acpiTableFields();      // Of a table that fills the bytes
 std::vector<FieldCalculator> videoBiosTableFields(); // Of a table that the bytes begin with
 
-// The value the item has in the place of the field, and the calculated one put there. Fields are little-endian
+// The value the item has in the place of the field, and the calculated one put there
 UINT64 storedValue(const UByteArray & item, const DerivedField & field);
 void writeField(UByteArray & item, const DerivedField & field);
 

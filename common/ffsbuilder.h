@@ -123,7 +123,8 @@ enum : UINT8 {
     LinkedTwoWays = 11,    // The code of a volume is linked in more than one way, and nothing tells which one new
                            // code needs. The item in the way is code linked in another way than most
     OtherBootBlock = 12,   // A microcode update would get into another one of the blocks that a top swap exchanges
-    OtherUnpackedSize = 13 // A new compressed BIOS binary has more or less data in it than the old one
+    OtherUnpackedSize = 13 // A new compressed BIOS binary has more or less data in it than the old one, or that of
+                           // a coreboot file is too large for its memory
 };
 }
 
@@ -220,8 +221,10 @@ private:
         UINT32 usedSpace;      // Of a volume whose files were placed anew, 0 for any other item
         UINT32 unpackedSize;   // Of a section whose data got another size, 0 for any other item
         UINT64 unpackerMemory; // That a section has to state now, 0 for any other item
+        UINT32 tailSize;       // Up to the place for the next file of a CBFS, 0 for any other item
+        UByteArray header;     // Of a payload whose segments got other sizes, empty for any other item
 
-        BuiltBytes() : usedSpace(0), unpackedSize(0), unpackerMemory(0) { }
+        BuiltBytes() : usedSpace(0), unpackedSize(0), unpackerMemory(0), tailSize(0) { }
     };
 
     // Bytes of the image that a hash or signature covers, or that are one, and the item that holds it
@@ -358,6 +361,9 @@ private:
     void writeDescriptorHashes(const UModelIndex & index, BuiltBytes & item);
     void correctTables(const UModelIndex & index, UByteArray & bytes);
     void checkUnpackedSize(const UModelIndex & index, const UByteArray & bytes);
+    void checkCbfsData(const UModelIndex & index, const UByteArray & data, BuiltBytes & item);
+    void addTail(const UModelIndex & index, BuiltBytes & item) const;
+    void renewCbfsHash(const UModelIndex & index, BuiltBytes & item);
     Distance distanceOf(const UModelIndex & index, const Distance & around) const;
     Distance distanceIn(const UModelIndex & index, const Distance & own) const;
     UINT32 linkDistance(const UModelIndex & index, const Distance & own);
@@ -415,6 +421,7 @@ private:
     bool canJoin(const UModelIndex & index, const std::vector<VolumePart> & parts, const size_t part) const;
     void refuseSizes(const std::vector<VolumePart> & parts, const std::vector<size_t> & stuck);
     bool joinItems(const UModelIndex & index, const std::vector<VolumePart> & parts, BuiltBytes & data);
+    bool joinSegments(const UModelIndex & index, const std::vector<VolumePart> & parts, BuiltBytes & data);
     bool canPlaceMicrocode(const UModelIndex & index, const std::vector<VolumePart> & parts) const;
     void refuseMicrocode(const UModelIndex & index, const MicrocodeLayout & layout, const UINT32 largest);
     bool placeMicrocode(const UModelIndex & index, const std::vector<VolumePart> & parts, BuiltBytes & data);

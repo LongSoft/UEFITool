@@ -402,7 +402,8 @@ static void explainHasToStay(const TreeModel & model, const ItemChanges & change
         refusal.waysOut = UString("Let go of the item that is kept in place, or keep the sizes in front of it");
 }
 
-static void explainOtherSize(const TreeModel & model, const ReplaceResult & result, BuildRefusal & refusal)
+static void explainOtherSize(const TreeModel & model, const ItemChanges & changes, const ReplaceResult & result,
+                             const UString & failed, BuildRefusal & refusal)
 {
     const UModelIndex around = model.parent(result.index);
     refusal.tried.text = nameOf(model, result.index) + UString(" can't have another size");
@@ -416,6 +417,32 @@ static void explainOtherSize(const TreeModel & model, const ReplaceResult & resu
         refusal.waysOut = UString("The updates in ")
             + nameOf(model, around)
             + UString(" can't move, so use one of the same size");
+    bool isReplaced = false;
+    for (size_t i = 0; i < changes.replacements.size(); i++)
+        isReplaced =
+            isReplaced || (changes.replacements[i].isBody && changes.replacements[i].index == result.index);
+    if (isReplaced && holdsCbfsSegments(&model, result.index)) {
+        refusal.inTheWay = lineOf(result.index, failed);
+        refusal.waysOut = UString("Replace its segments instead, as the list of them follows then");
+    }
+}
+
+// How much data an item can unpack to. The memory for that of a coreboot file can be larger than what it had
+static UString sizeOfUnpackedData(const TreeModel & model, const UModelIndex & index)
+{
+    const bool isPacked = !model.hasEmptyUncompressedData(index);
+    UINT32 size = model.bodySize(index);
+    if (isPacked)
+        size = (UINT32)model.uncompressedData(index).size();
+    const UINT8 type = model.type(index);
+    const bool isStated =
+        type == Types::CbfsPayloadSegment || (type == Types::CbfsFile && model.subtype(index) != CBFS_FILE_FSP);
+    UString text("Use one that has ");
+    if (isPacked)
+        text = UString("Use one that unpacks to ");
+    if (!isStated)
+        return text + usprintf("%Xh bytes", size);
+    return text + usprintf("%Xh bytes at most", cbfsMemorySizeOf(&model, index));
 }
 
 BuildRefusal refusalOf(const TreeModel & model, const ItemChanges & changes, const ReplaceResult & result,
@@ -431,12 +458,11 @@ BuildRefusal refusalOf(const TreeModel & model, const ItemChanges & changes, con
             refusal.tried.text = UString("The item of a change isn't in the image");
             refusal.waysOut = UString("Take the change back");
             break;
-        case ReplaceErrors::OtherSize: explainOtherSize(model, result, refusal); break;
+        case ReplaceErrors::OtherSize: explainOtherSize(model, changes, result, failed, refusal); break;
         case ReplaceErrors::OtherUnpackedSize:
             refusal.tried.text = name + UString(" can't hold data of another size");
             refusal.inTheWay = lineOf(result.index, failed);
-            refusal.waysOut =
-                usprintf("Use one that unpacks to %Xh bytes", (UINT32)model.uncompressedData(result.index).size());
+            refusal.waysOut = sizeOfUnpackedData(model, result.index);
             break;
         case ReplaceErrors::Overlapping:
             refusal.tried.text = name + UString(" is changed twice, and one of the changes would be lost");

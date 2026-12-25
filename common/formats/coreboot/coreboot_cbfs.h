@@ -15,6 +15,9 @@
 #ifndef COREBOOT_CBFS_H
 #define COREBOOT_CBFS_H
 
+#include <utility>
+#include <vector>
+
 #include "../../basetypes.h"
 #include "../../messages.h"
 #include "../../treemodel.h"
@@ -186,6 +189,36 @@ UString cbfsFileSubtypeToUString(const UINT8 subtype);
 UINT32 cbfsSize(RawAreaSearch & search, const UINT32 offset);
 USTATUS parseCbfs(ParserContext & context, const UByteArray & data, const UINT32 localOffset,
                   const UModelIndex & parent);
+
+// Where a file has an attribute, from its start on, or 0 if it has none of this kind
+UINT32 cbfsAttributeOffset(const UByteArray & file, const UINT32 tag);
+
+// How the data of a file or of a segment is packed, one of COMPRESSION_ALGORITHM_*
+UINT8 cbfsCompressionOf(const TreeModel* model, const UModelIndex & index);
+
+// How many bytes the data of a file or of a segment may have in memory, UINT32_MAX where nothing says that
+UINT32 cbfsMemorySizeOf(const TreeModel* model, const UModelIndex & index);
+
+// Whether a file is a payload whose segments are items of their own
+bool holdsCbfsSegments(const TreeModel* model, const UModelIndex & index);
+
+// Unpacks new data for a file or a segment, or copies them where nothing is packed. Returns false when that
+// fails, or for a compression that nothing unpacks here
+bool unpackCbfsData(const UByteArray & data, const UINT8 algorithm, UByteArray & unpacked);
+
+// Where the data of a file begins, with the list of segments or the header of a stage in it
+UINT32 cbfsDataOffset(const UByteArray & file);
+
+// Where the data of a file ends. One whose header doesn't fit its bytes is used up to its end
+UINT32 cbfsDataEnd(const UByteArray & file);
+
+// Where a file has the SHA-256 of its data, from its start on, or 0 if it has none. Then the hash that it needs
+UINT32 cbfsDataHashOffset(const UByteArray & file);
+UByteArray cbfsDataHash(const UByteArray & file);
+
+// The header of a payload whose segments are at other places or have other sizes. Each new one is the place from
+// the start of the list and the size of a segment with data, in their order
+UByteArray cbfsPayloadHeader(const UByteArray & header, const std::vector<std::pair<UINT32, UINT32>> & places);
 
 // Verifies the hashes over the headers of the files. They can lie anywhere in the image, so they need all items
 void verifyCbfsHeaders(ParserContext & context);

@@ -17,6 +17,7 @@ WITHOUT WARRANTIES OR REPRESENTATIONS OF ANY KIND, EITHER EXPRESS OR IMPLIED.
 
 #include "bytereader.h"
 #include "formats/amd/amd_psp_file.h"
+#include "formats/coreboot/coreboot_cbfs.h"
 #include "formats/hp/hp_version_block.h"
 #include "formats/intel/intel_fit.h"
 #include "formats/intel/intel_vbt.h"
@@ -31,19 +32,26 @@ WITHOUT WARRANTIES OR REPRESENTATIONS OF ANY KIND, EITHER EXPRESS OR IMPLIED.
 
 static const UINT8 BITS_PER_BYTE = 8;
 
+// Where the byte with these bits of the value lies, the lowest ones first
+static int placeOfBits(const DerivedField & field, const UINT8 i)
+{
+    const UINT32 place = field.isBigEndian ? field.width - 1U - i : i;
+    return (int)(field.offset + place);
+}
+
 UINT64 storedValue(const UByteArray & item, const DerivedField & field)
 {
     UINT64 value = 0;
     for (UINT8 i = 0; i < field.width; i++)
-        value |= (UINT64)(UINT8)item.at((int)(field.offset + i)) << (BITS_PER_BYTE * i);
+        value |= (UINT64)(UINT8)item.at(placeOfBits(field, i)) << (BITS_PER_BYTE * i);
     return value;
 }
 
 void writeField(UByteArray & item, const DerivedField & field)
 {
-    char* const bytes = item.data() + field.offset;
+    char* const bytes = item.data();
     for (UINT8 i = 0; i < field.width; i++)
-        bytes[i] = (char)(UINT8)(field.value >> (BITS_PER_BYTE * i));
+        bytes[placeOfBits(field, i)] = (char)(UINT8)(field.value >> (BITS_PER_BYTE * i));
 }
 
 static UINT8 sumOfBytes(const UByteArray & item, const UINT32 offset, const UINT32 size)
@@ -59,6 +67,7 @@ static bool setSize(const UByteArray & item, DerivedField & field, const char* n
     field.offset = (UINT32)offset;
     field.width = width;
     field.digits = 1;
+    field.isBigEndian = false;
     field.value = value;
     return (UINT64)offset + width <= (UINT32)item.size();
 }
@@ -495,6 +504,68 @@ static bool acpiTableChecksum(const UByteArray & item, const FieldFacts & facts,
     if (header.Length != (UINT32)item.size() || header.Length == secondLength)
         return false;
     return setTableChecksum(item, field, offsetof(EFI_ACPI_DESCRIPTION_HEADER, Checksum), header.Length);
+}
+
+void readCbfsFileSizes(const UByteArray & file, FieldFacts & facts)
+{
+    CBFS_FILE_HEADER header;
+    facts.headerSize = 0;
+    if (!ByteReader(file).read(0, header))
+        return;
+    facts.headerSize = bigEndian32(header.DataOffset);
+    if (bigEndian32(header.Type) == CBFS_FILE_OLD_STAGE)
+        facts.headerSize += (UINT32)sizeof(CBFS_OLD_STAGE_HEADER);
+}
+
+// Up to the tail, which goes on to the place of the next file
+static bool cbfsDataSize(const UByteArray & item, const FieldFacts & facts, DerivedField & field)
+{
+    CBFS_FILE_HEADER header;
+    if (!ByteReader(item).read(0, header))
+        return false;
+    const UINT64 dataEnd = (UINT64)item.size() - facts.tailSize;
+    const UINT32 dataOffset = bigEndian32(header.DataOffset);
+    if (dataEnd < dataOffset
+        || !setSize(item, field, "Data size", offsetof(CBFS_FILE_HEADER, DataSize), sizeof(header.DataSize),
+                    dataEnd - dataOffset))
+        return false;
+    field.isBigEndian = true;
+    return true;
+}
+
+// Follows only data that got another size, as that of a compressed section does
+static bool cbfsUnpackedSize(const UByteArray & item, const FieldFacts & facts, DerivedField & field)
+{
+    CBFS_COMPRESSION_ATTRIBUTE compression;
+    const UINT32 offset = cbfsAttributeOffset(item, CBFS_ATTRIBUTE_COMPRESSION);
+    if (!facts.hasOtherSize || offset == 0 || !ByteReader(item).read(offset, compression))
+        return false;
+    if (!setSize(item, field, "Uncompressed size", offset + offsetof(CBFS_COMPRESSION_ATTRIBUTE, UnpackedSize),
+                 sizeof(compression.UnpackedSize), facts.unpackedSize))
+        return false;
+    field.isBigEndian = true;
+    return true;
+}
+
+// The header of an old stage belongs to that of the item, and has its lowest bytes first
+static bool cbfsOldStageSize(const UByteArray & item, const FieldFacts & facts, DerivedField & field)
+{
+    CBFS_FILE_HEADER header;
+    if (!ByteReader(item).read(0, header) || bigEndian32(header.Type) != CBFS_FILE_OLD_STAGE)
+        return false;
+    const UINT32 stage = bigEndian32(header.DataOffset);
+    const UINT64 code = (UINT64)stage + sizeof(CBFS_OLD_STAGE_HEADER);
+    const UINT64 end = (UINT64)item.size() - facts.tailSize;
+    return code == facts.headerSize
+        && code <= end
+        && setSize(item, field, "Packed size", stage + offsetof(CBFS_OLD_STAGE_HEADER, DataSize), sizeof(UINT32),
+                   end - code);
+}
+
+std::vector<FieldCalculator> cbfsFileFields()
+{
+    const FieldCalculator fields[] = { cbfsDataSize, cbfsUnpackedSize, cbfsOldStageSize };
+    return std::vector<FieldCalculator>(fields, fields + sizeof(fields) / sizeof(fields[0]));
 }
 
 std::vector<FieldCalculator> acpiTableFields()

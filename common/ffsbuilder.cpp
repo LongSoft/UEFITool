@@ -19,6 +19,7 @@
 #include "bytereader.h"
 #include "compression/packing.h"
 #include "formats/amd/amd_psp_file.h"
+#include "formats/coreboot/coreboot_cbfs.h"
 #include "formats/intel/intel_flash_descriptor.h"
 #include "formats/phoenix/phoenix_volume.h"
 #include "formats/uefi/uefi_file.h"
@@ -757,6 +758,10 @@ static bool needsDescriptorHash(const TreeModel* model, const RenewableHash & ha
 bool FfsBuilder::markNewHash(const RenewableHash & hash, const UByteArray & oldImage, const UByteArray & image)
 {
     const bool isDescriptor = hash.form == StoredHashForms::FlashDescriptor;
+    // The data of a file of a CBFS can get another size, so that its hash is calculated with the file
+    SPLIT_ITEM_RECORD splitRecord = { };
+    if (hash.form == StoredHashForms::CbfsData && !model->record(hash.holder, splitRecord))
+        return false;
     if (!isDescriptor && isInOtherChange(hash.holder))
         return false;
     if (isDescriptor && !needsDescriptorHash(model, hash, image))
@@ -1238,6 +1243,7 @@ FfsBuilder::BuiltBytes FfsBuilder::asIs(const UModelIndex & index) const
 {
     BuiltBytes item;
     item.bytes = model->full(index);
+    item.tailSize = model->tailSize(index);
     return item;
 }
 
@@ -1421,6 +1427,8 @@ bool FfsBuilder::buildItemsIn(const UModelIndex & index, BuiltBytes & data)
         return placeMicrocode(index, parts, data);
     if (hasOtherSizes && !hasOtherItems && canUsePaddingBehind(index, parts))
         return usePaddingBehind(parts, data);
+    if (hasOtherSizes && !hasOtherItems && holdsCbfsSegments(model, index))
+        return joinSegments(index, parts, data);
     if (hasOtherSizes)
         return joinItems(index, parts, data);
     for (size_t i = 0; i < parts.size(); i++)
@@ -1889,6 +1897,38 @@ bool FfsBuilder::joinItems(const UModelIndex & index, const std::vector<VolumePa
     return true;
 }
 
+// Puts the segments of a payload one after the other, with what lies between them. The list of them is in the
+// header of the file
+bool FfsBuilder::joinSegments(const UModelIndex & index, const std::vector<VolumePart> & parts, BuiltBytes & data)
+{
+    const UByteArray header = model->header(index);
+    const UINT32 list = cbfsDataOffset(header);
+    const UINT32 listSize = (UINT32)header.size() - list;
+    std::vector<std::pair<UINT32, UINT32>> places;
+    data.bytes.clear();
+    for (size_t i = 0; i < parts.size(); i++) {
+        const UModelIndex & item = parts[i].index;
+        const UINT32 oldOffset = model->offset(item) - list;
+        const UINT32 oldSize = model->fullSize(item);
+        const UINT32 offset = listSize + (UINT32)data.bytes.size();
+        const UINT32 size = (UINT32)parts[i].bytes.size();
+        setDistance(item, oldOffset, offset);
+        data.bytes += parts[i].bytes;
+        if (model->type(item) != Types::CbfsPayloadSegment)
+            continue;
+        places.push_back(std::make_pair(offset, size));
+        if (offset == oldOffset && size == oldSize)
+            continue;
+        buildCounts.changed += 1;
+        addLogEntry(item, BuildResults::Changed,
+                    usprintf("Segment: %Xh bytes at %Xh, was %Xh at %Xh", size, offset, oldSize, oldOffset),
+                    std::vector<UModelIndex>(1, data.changed));
+        logEntries.back().written = placesOf(model, index, list, listSize);
+    }
+    data.header = cbfsPayloadHeader(header, places);
+    return true;
+}
+
 // The bytes between an item that ends at the position given and the next one. They are calculated anew when they
 // are the ones the format asks for, and kept when they aren't
 UByteArray FfsBuilder::buildAlignmentBytes(const UModelIndex & index, const UINT32 position) const
@@ -2003,6 +2043,11 @@ std::vector<FieldCalculator> FfsBuilder::fieldsOf(const UModelIndex & index, Fie
         return fitFields();
     if (isCompressedBios(model, index))
         return compressedBiosFields();
+    if (type == Types::CbfsFile) {
+        if (hasOtherHeader)
+            readCbfsFileSizes(replacement->bytes, facts);
+        return cbfsFileFields();
+    }
     return std::vector<FieldCalculator>();
 }
 
@@ -2012,7 +2057,10 @@ void FfsBuilder::addBuiltFacts(const UModelIndex & index, const BuiltBytes & ite
     if (item.usedSpace != 0)
         facts.usedSpace = item.usedSpace;
     facts.hasOtherSize = (UINT32)item.bytes.size() != model->fullSize(index);
-    if (model->type(index) == Types::Section) {
+    const UINT8 type = model->type(index);
+    if (type == Types::CbfsFile)
+        facts.tailSize = item.tailSize;
+    if (type == Types::Section || type == Types::CbfsFile) {
         facts.hasOtherSize = item.unpackedSize != 0;
         facts.unpackedSize = item.unpackedSize;
         facts.unpackerMemory = item.unpackerMemory;
@@ -2147,8 +2195,10 @@ static UByteArray startOfHash(const UByteArray & hash)
 FfsBuilder::BuiltBytes FfsBuilder::buildFitEntry(const UModelIndex & index, const NewReference & change)
 {
     BuiltBytes item = asIs(index);
-    DerivedField field = { "Address", change.reference.field, change.reference.width, 0, change.value };
-    field.digits = (UINT8)(2 * field.width);
+    const UINT8 width = change.reference.width;
+    const DerivedField field = {
+        "Address", change.reference.field, width, (UINT8)(2 * width), false, change.value
+    };
     const UINT64 stored = storedValue(item.bytes, field);
     if (stored == field.value)
         return item;
@@ -2270,17 +2320,86 @@ void FfsBuilder::checkUnpackedSize(const UModelIndex & index, const UByteArray &
                    usprintf("Unpacks to %Xh bytes instead of %Xh", (UINT32)data.size(), oldSize));
 }
 
+// New data for a file or a segment of a CBFS, which has to fit into the memory for it. An FSP states its size in
+// its own header, and the memory for it is that large
+void FfsBuilder::checkCbfsData(const UModelIndex & index, const UByteArray & data, BuiltBytes & item)
+{
+    const UINT8 type = model->type(index);
+    if (type != Types::CbfsFile && type != Types::CbfsPayloadSegment)
+        return;
+    if (holdsCbfsSegments(model, index) && (UINT32)data.size() != model->bodySize(index)) {
+        setFailure(ReplaceErrors::OtherSize, index,
+                   usprintf("Has %Xh bytes of segments now, but the list of them says %Xh", (UINT32)data.size(),
+                            model->bodySize(index)));
+        return;
+    }
+    // One that doesn't unpack gets a message of the parser
+    const UINT8 algorithm = cbfsCompressionOf(model, index);
+    UByteArray unpacked;
+    if (!unpackCbfsData(data, algorithm, unpacked))
+        return;
+    const UINT32 size = (UINT32)unpacked.size();
+    UINT32 oldSize = model->bodySize(index);
+    if (algorithm != COMPRESSION_ALGORITHM_NONE)
+        oldSize = (UINT32)model->uncompressedData(index).size();
+    const UINT32 memorySize = cbfsMemorySizeOf(model, index);
+    const bool isFsp = type == Types::CbfsFile && model->subtype(index) == CBFS_FILE_FSP;
+    if (isFsp && size != oldSize)
+        setFailure(ReplaceErrors::OtherUnpackedSize, index,
+                   usprintf("Has %Xh bytes of code instead of %Xh", size, oldSize));
+    else if (size > memorySize)
+        setFailure(ReplaceErrors::OtherUnpackedSize, index,
+                   usprintf("Has %Xh bytes of code, but memory for %Xh", size, memorySize));
+    else if (algorithm != COMPRESSION_ALGORITHM_NONE && size != oldSize)
+        item.unpackedSize = size;
+}
+
+// Adds the tail to the header and the body of an item. That of a file of a CBFS goes on to the place for the next
+// file, so it follows the size of the data
+void FfsBuilder::addTail(const UModelIndex & index, BuiltBytes & item) const
+{
+    UByteArray tail = model->tail(index);
+    const UINT32 used = (UINT32)item.bytes.size();
+    const UINT32 oldSize = model->fullSize(index);
+    if (model->type(index) == Types::CbfsFile && used != oldSize - (UINT32)tail.size()) {
+        const UINT32 size = (used + CBFS_FILE_ALIGNMENT - 1) / CBFS_FILE_ALIGNMENT * CBFS_FILE_ALIGNMENT;
+        tail = UByteArray((int)(size - used), (char)ERASED_BYTE);
+    }
+    item.bytes += tail;
+    item.tailSize = (UINT32)tail.size();
+}
+
+// The hash in the header of a file of a CBFS follows its data. One that was wrong stays as it is
+void FfsBuilder::renewCbfsHash(const UModelIndex & index, BuiltBytes & item)
+{
+    if (model->type(index) != Types::CbfsFile || !item.changed.isValid())
+        return;
+    const UByteArray original = model->full(index);
+    const UINT32 offset = cbfsDataHashOffset(original);
+    const UByteArray oldHash = cbfsDataHash(original);
+    if (offset == 0 || original.mid((int)offset, oldHash.size()) != oldHash)
+        return;
+    const NewHash hash = { index, cbfsDataHash(item.bytes), IntegrityMechanisms::CbfsFileHash, item.changed };
+    writeNewHash(hash, offset, offset, item);
+}
+
 FfsBuilder::BuiltBytes FfsBuilder::buildReplacement(const UModelIndex & index, const ItemReplacement & replacement)
 {
     BuiltBytes item;
     item.bytes = replacement.bytes;
     UINT32 offset = 0;
     UString text("Replaced");
+    const bool isCbfsFile = model->type(index) == Types::CbfsFile;
     if (replacement.isBody) {
-        item.bytes = model->header(index) + replacement.bytes + model->tail(index);
+        item.bytes = model->header(index) + replacement.bytes;
         offset = model->headerSize(index);
         text = UString("Body replaced");
     }
+    else if (isCbfsFile) {
+        item.bytes = replacement.bytes.left((int)cbfsDataEnd(replacement.bytes));
+    }
+    if (replacement.isBody || isCbfsFile)
+        addTail(index, item);
     item.changed = index;
     countItem(index, false);
     const UINT8 type = model->type(index);
@@ -2289,10 +2408,14 @@ FfsBuilder::BuiltBytes FfsBuilder::buildReplacement(const UModelIndex & index, c
     addLogEntry(index, BuildResults::Replaced, text);
     logEntries.back().written = placesOf(model, index, offset, (UINT32)replacement.bytes.size());
     checkUnpackedSize(index, item.bytes);
-    if (replacement.isBody)
+    if (replacement.isBody) {
+        checkCbfsData(index, replacement.bytes, item);
         correctTables(index, item.bytes);
+    }
     BuildLogEntry blocked = { };
     (void)buildFields(index, item, blocked); // Nothing is kept for a hash here
+    if (replacement.isBody)
+        renewCbfsHash(index, item);
     writeDescriptorHashes(index, item);
     return item;
 }
@@ -2323,6 +2446,7 @@ const PackedData & FfsBuilder::packOnce(const UModelIndex & index, const UByteAr
         const PackedStream stream = packedStreamOf(model, index);
         PackingChoice streamChoice = choice;
         streamChoice.isSizeStated = stream.isSizeStated;
+        streamChoice.mostLiteralBits = stream.mostLiteralBits;
         before.choice = choice;
         before.packed = packLike(data, stream.algorithm, model->body(index).mid((int)stream.offset),
                                  statedUnpackerMemory(model, index), streamChoice);
@@ -2395,7 +2519,8 @@ FfsBuilder::BuiltBytes FfsBuilder::buildPacked(const UModelIndex & index, const 
         return item;
     }
     const UINT32 offset = packedStreamOf(model, index).offset;
-    item.bytes = model->header(index) + model->body(index).left((int)offset) + packed.bytes + model->tail(index);
+    item.bytes = model->header(index) + model->body(index).left((int)offset) + packed.bytes;
+    addTail(index, item);
     item.changed = data.changed;
     if (data.bytes.size() != model->uncompressedData(index).size())
         item.unpackedSize = (UINT32)data.bytes.size();
@@ -2452,7 +2577,10 @@ FfsBuilder::BuiltBytes FfsBuilder::buildChanged(const UModelIndex & index)
     countItem(index, isBuilt);
     BuiltBytes item = asIs(index);
     if (isBuilt && model->hasEmptyUncompressedData(index)) {
-        item.bytes = model->header(index) + data.bytes + model->tail(index);
+        item.bytes = model->header(index) + data.bytes;
+        if (!data.header.isEmpty())
+            item.bytes = data.header + data.bytes;
+        addTail(index, item);
         item.changed = data.changed;
         item.usedSpace = data.usedSpace;
         if (data.bytes.size() != model->body(index).size())
@@ -2477,8 +2605,11 @@ FfsBuilder::BuiltBytes FfsBuilder::buildChanged(const UModelIndex & index)
         linkCode(index, item);
     }
     BuildLogEntry blocked = { };
-    if (buildFields(index, item, blocked))
+    if (buildFields(index, item, blocked)) {
+        if (!buildsAll)
+            renewCbfsHash(index, item);
         return item;
+    }
 
     // A corrected item under a checksum that no longer fits is worse than the fault it had: the firmware may take
     // the file as broken now. So nothing in it changes, and the log says nothing about what is wrong in it

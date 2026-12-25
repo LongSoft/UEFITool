@@ -233,6 +233,9 @@ static UByteArray packLzma(const UByteArray & data, const UByteArray & oldStream
     if (choice.hasLargestWindow)
         dictionarySize = std::max((UINT32)dictionarySize, (UINT32)LARGEST_LZMA_WINDOW);
     packed.window = dictionarySize;
+    // The sum decides how much memory an unpacker needs, and firmware gives it a fixed amount
+    const int mostBits =
+        std::max((int)choice.mostLiteralBits, oldContext.literalBits + oldContext.literalPositionBits);
     const bool withEndMark = hasEndMark(oldStream);
     const int gain = (int)largestGain((UINT32)oldStream.size());
     UByteArray shortest;
@@ -247,9 +250,7 @@ static UByteArray packLzma(const UByteArray & data, const UByteArray & oldStream
         LzmaContext context = attempt.context;
         if (attempt.hasOldContext)
             context = oldContext;
-        // The sum decides how much memory an unpacker needs, and firmware gives it a fixed amount
-        if (context.literalBits + context.literalPositionBits
-            > oldContext.literalBits + oldContext.literalPositionBits)
+        if (context.literalBits + context.literalPositionBits > mostBits)
             continue;
         const UByteArray codes = lzmaCodes(data, dictionarySize, context, attempt, withEndMark);
         const UString settings =
@@ -681,7 +682,8 @@ PackedData packLike(const UByteArray & data, const UINT8 algorithm, const UByteA
             packed.problem = UString("no stream fills its place to the last byte");
         return packed;
     }
-    const bool isSizeStated = algorithm == COMPRESSION_ALGORITHM_ZLIB && choice.isSizeStated;
+    const bool canBeShorter = algorithm == COMPRESSION_ALGORITHM_ZLIB || algorithm == COMPRESSION_ALGORITHM_LZMA;
+    const bool isSizeStated = canBeShorter && choice.isSizeStated;
     if (stream.size() < oldStream.size() && !isSizeStated)
         stream += UByteArray((size_t)(oldStream.size() - stream.size()), '\0');
     if (!unpacksTo(stream, algorithm, algorithm, data)) {

@@ -43,11 +43,11 @@ struct HashFacts {
     ByteRanges own; // The bytes of a signature itself
 };
 
-// What tells a hash from the others in either image: the place of its item, what it is, and the bytes it covers
-typedef std::pair<std::pair<UINT32, bool>, std::pair<std::pair<UINT8, UINT16>, ByteRanges>> HashIdentity;
+// What tells a hash from the others in either image: the place of its item, what it is, and the bytes it covers,
+// or the name of what it covers as a whole. The content alone is for a hash whose item moved
+typedef std::pair<std::pair<UINT8, UINT16>, std::pair<std::string, ByteRanges>> HashContent;
+typedef std::pair<std::pair<UINT32, bool>, HashContent> HashIdentity;
 typedef std::map<HashIdentity, std::vector<HashFacts>> HashesByIdentity;
-// The same without the place, for a hash whose item moved
-typedef HashIdentity::second_type HashContent;
 
 // An address in an image, and where it leads
 struct ReferenceFacts {
@@ -95,7 +95,7 @@ public:
 private:
     const ParsedImage & before;
     const ParsedImage & after;
-    ByteRanges changes; // In order
+    ByteRanges changes;                       // In order
     std::map<const void*, size_t> oldNumbers; // Of the items with new data, by item, counted from 1
     std::map<const void*, size_t> newNumbers;
     std::vector<BuildEffect> effects;
@@ -286,11 +286,16 @@ static bool isBetterKnown(const HashFacts & left, const HashFacts & right)
     return rankOf(left) > rankOf(right);
 }
 
+// The hash of a file of a CBFS is told by the name of the file, as it covers all data of it, however long they are
 static HashIdentity identityOf(const TreeModel & model, const HashFacts & hash)
 {
     const std::pair<UINT32, bool> place(model.base(hash.holder), model.inImage(hash.holder));
     const std::pair<UINT8, UINT16> kind(hash.mechanism, hash.algorithm);
-    return std::make_pair(place, std::make_pair(kind, hash.covered));
+    std::pair<std::string, ByteRanges> covered(std::string(), hash.covered);
+    if (hash.mechanism == IntegrityMechanisms::CbfsFileHash)
+        covered = std::make_pair(std::string(static_cast<const char*>(model.text(hash.holder).toLocal8Bit())),
+                                 ByteRanges());
+    return std::make_pair(place, std::make_pair(kind, covered));
 }
 
 // The items that hold the hashes the parser knows the places of, by group. The records of what a hash covers can

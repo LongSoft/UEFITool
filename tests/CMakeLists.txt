@@ -200,6 +200,7 @@ ADD_EXECUTABLE(uefitool_unit_tests unit/unit_main.cpp unit/image_helpers.cpp
                ../UEFIBuilder/uefibuilder.cpp unit/uefibuilder_tests.cpp
                unit/buildsession_tests.cpp
                unit/changelist_tests.cpp
+               unit/cbfsbuild_tests.cpp
                unit/itemcopies_tests.cpp
                unit/listfiles_tests.cpp
                unit/listresolver_tests.cpp
