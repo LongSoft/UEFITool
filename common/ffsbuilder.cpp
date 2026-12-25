@@ -126,6 +126,7 @@ void FfsBuilder::reset()
     movedCbfsFiles.clear();
     headerGrowths.clear();
     versionProblems.clear();
+    largeDataIn.clear();
 }
 
 void FfsBuilder::clearResults()
@@ -411,6 +412,8 @@ ReplaceResult FfsBuilder::build(const UModelIndex & root, const ItemChanges & ch
     if (result.error != ReplaceErrors::None)
         return result;
 
+    for (size_t i = 0; i < changes.largeDataIn.size(); i++)
+        largeDataIn.insert(changes.largeDataIn[i].internalPointer());
     const BuildStart start = { changedItems, newPlaces };
     buildAndCheck(root, image);
     if (lacksRoomForFiles)
@@ -2341,7 +2344,10 @@ bool FfsBuilder::getVersion3(const UModelIndex & index, const UModelIndex & volu
     }
     const VersionProblem & problem = versionProblems[key];
     if (!problem.text.isEmpty()) {
-        addLogEntry(index, BuildResults::Tried, UString("Needs a longer header, which only FFSv3 has"));
+        UString text("Needs a longer header, which only FFSv3 has");
+        if (index == volume)
+            text = UString("Gets data with a longer header, which only FFSv3 has");
+        addLogEntry(index, BuildResults::Tried, text);
         setFailure(ReplaceErrors::NeedsVersion3, index, problem.text, 0, problem.item);
         return false;
     }
@@ -3194,6 +3200,9 @@ FfsBuilder::BuiltBytes FfsBuilder::buildChanged(const UModelIndex & index)
         addLogEntry(index, BuildResults::Copied, UString("Copied, its state isn't valid"));
         return asIs(index);
     }
+
+    if (largeDataIn.count(index.internalPointer()) > 0 && !getVersion3(index, index, true))
+        return asIs(index);
 
     BuiltBytes data;
     const Distance own = distance;

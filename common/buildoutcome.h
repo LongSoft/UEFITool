@@ -105,6 +105,11 @@ std::vector<BuildRefusal> refusalsBefore(const TreeModel & model, const ItemChan
 BuildRefusal refusalOf(const TreeModel & model, const ItemChanges & changes, const ReplaceResult & result,
                        const std::vector<BuildLogEntry> & log);
 
+// Volumes of version 2 that got new data with a section of 16 MB or more. Its header is one of version 3, so it
+// reads wrong there. The builder finds those outside of packed data itself
+std::vector<UModelIndex> volumesOfLargeData(const ParsedImage & before, const ParsedImage & after,
+                                            const ItemChanges & changes, const std::vector<BuildLogEntry> & log);
+
 // Sorts all that a build did into refusals, questions and notes. Nothing in the outcome needs the new tree
 BuildOutcome judgeBuild(const ParsedImage & before, const ParsedImage & after, const ItemChanges & changes,
                         const std::vector<BuildLogEntry> & log);

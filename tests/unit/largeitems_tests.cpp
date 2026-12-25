@@ -634,6 +634,72 @@ TEST_CASE("Whole sections of 16 MB can come into any volume of the UEFI format")
     }
 }
 
+TEST_CASE("New packed data with a section of 16 MB make their volume one of version 3")
+{
+    const std::string packed = zlibSection(fillerOf(4) + largeVolumeSection());
+    const std::string file = ffsFile('W', EFI_FV_FILETYPE_FIRMWARE_VOLUME_IMAGE, packed, ALIGNED_TO_10H);
+    const std::string small = volumeFile(zlibSection(fillerOf(8) + volumeSection(fullVolume(0x4000))));
+    const struct {
+        UByteArray fileSystem;
+        bool hasNewCores;
+    } cases[] = { { EFI_FIRMWARE_FILE_SYSTEM3_GUID, false },
+                  { EFI_FIRMWARE_FILE_SYSTEM2_GUID, true },
+                  { EFI_FIRMWARE_FILE_SYSTEM2_GUID, false } };
+    for (size_t i = 0; i < sizeof(cases) / sizeof(cases[0]); i++) {
+        CAPTURE(i);
+        const Parsed before(imageWith(small, cases[i].fileSystem, cases[i].hasNewCores));
+        const UModelIndex volume = volumeOfFile(before, 'V');
+        const bool isOld = cases[i].fileSystem == EFI_FIRMWARE_FILE_SYSTEM2_GUID;
+        const ImageChange changes[] = {
+            changeOf(ChangeKinds::Replace, before.file('V'), file),
+            changeOf(ChangeKinds::InsertBehind, before.file('V'), file),
+            changeOf(ChangeKinds::InsertInto, volume, file),
+            changeOf(ChangeKinds::Replace, before.model.index(0, 0, before.file('V')), packed),
+        };
+        for (size_t k = 0; k < sizeof(changes) / sizeof(changes[0]); k++) {
+            CAPTURE(k);
+            const BuildOutcome outcome = tryChanges(before.image(), std::vector<ImageChange>(1, changes[k]));
+            if (isOld && !cases[i].hasNewCores) {
+                REQUIRE(outcome.refusals.size() == 1);
+                CHECK(outcome.refusals[0].error == ReplaceErrors::NeedsVersion3);
+                CHECK(str(outcome.refusals[0].tried.text)
+                      == "A section in the new data gets larger than 16 MB, and FFSv2 can't hold that");
+                CHECK(str(outcome.refusals[0].inTheWay.text) == "The PEI core can't read FFSv3");
+                CHECK(outcome.refusals[0].inTheWay.index == before.file('P'));
+                continue;
+            }
+            CHECK(outcome.refusals.empty());
+            std::string questions;
+            if (isOld)
+                questions = "volume-version: " + str(pathOf(volume)) + "\n";
+            CHECK(questionsOf(outcome) == questions);
+            const Parsed after(textOf(outcome.image));
+            CHECK(after.messages == before.messages);
+            const char letter = k == 3 ? 'V' : 'W';
+            CHECK(textOf(after.model.body(after.file(letter))) == packed);
+            CHECK(hasVersion3(after, volumeOfFile(after, letter)));
+        }
+    }
+}
+
+TEST_CASE("What was in an image already doesn't make a volume one of version 3")
+{
+    // A section with the longer header in a volume of version 2, as no builder should make it
+    const std::string file = volumeFile(zlibSection(fillerOf(4) + largeVolumeSection()));
+    const Parsed before(imageWith(fileWith('A', 0x20) + file, EFI_FIRMWARE_FILE_SYSTEM2_GUID));
+    const BuildOutcome changed = outcomeOf(before, ChangeKinds::Replace, before.file('A'), fileWith('B', 0x40));
+    CHECK(changed.refusals.empty());
+    CHECK(questionsOf(changed) == "");
+
+    // One in a volume of its own is about that
+    const Parsed other(imageWith(fileWith('A', 0x20), EFI_FIRMWARE_FILE_SYSTEM2_GUID));
+    const std::string inner = volumeOf(file, fileWith('C', 0x20));
+    const std::string holder =
+        ffsFile('H', EFI_FV_FILETYPE_FIRMWARE_VOLUME_IMAGE, fillerOf(8) + volumeSection(inner), ALIGNED_TO_10H);
+    const BuildOutcome inserted = outcomeOf(other, ChangeKinds::InsertBehind, other.file('A'), holder);
+    CHECK_FALSE(hasQuestion(inserted, RiskKinds::VolumeVersion));
+}
+
 TEST_CASE("The cores of the new image decide whether a volume can become one of version 3")
 {
     const Parsed old(imageWith(fileWith('A', 0x20), EFI_FIRMWARE_FILE_SYSTEM2_GUID, false));

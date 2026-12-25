@@ -496,9 +496,12 @@ static BuildRefusal refusalOfVersion3(const UModelIndex & index, const UString &
     return refusal;
 }
 
-// The name of the item that is too large. Next to a new one, the item of a result is only where that goes
+// The name of the item that is too large. Next to a new one, the item of a result is only where that goes, and a
+// volume is what the new data came into
 static UString nameOfTooLarge(const TreeModel & model, const ItemChanges & changes, const ReplaceResult & result)
 {
+    if (model.type(result.index) == Types::Volume)
+        return UString("A section in the new data");
     for (size_t i = 0; i < changes.insertions.size(); i++) {
         const ItemInsertion & insertion = changes.insertions[i];
         if (insertion.index == result.index && needsLongSectionHeader((UINT64)insertion.bytes.size()))
@@ -616,6 +619,7 @@ public:
           questions(RiskKinds::Last + 1)
     { }
     BuildOutcome judge();
+    std::vector<UModelIndex> volumesOfLargeData();
 
 private:
     const ParsedImage & before;
@@ -1417,6 +1421,64 @@ BuildOutcome BuildJudge::judge()
             outcome.questions.push_back(question);
     }
     return outcome;
+}
+
+// Collects the sections in volumes of version 2 that have the longer header of version 3, and all of the data that
+// it states behind it
+static void collectLargeSections(const TreeModel & model, const UModelIndex & index, const UINT8 ffsVersion,
+                                 std::vector<UModelIndex> & sections)
+{
+    UINT8 version = ffsVersion;
+    VOLUME_RECORD volumeRecord = { };
+    if (model.type(index) == Types::Volume) {
+        (void)model.record(index, volumeRecord);
+        version = volumeRecord.ffsVersion;
+    }
+    const int count = model.rowCount(index);
+    for (int i = 0; i < count; i++) {
+        const UModelIndex child = model.index(i, 0, index);
+        collectLargeSections(model, child, version, sections);
+        if (version != FFS_VERSION_2 || model.type(child) != Types::Section)
+            continue;
+        const UByteArray headerBytes = model.header(child);
+        EFI_COMMON_SECTION_HEADER shortHeader = { };
+        const bool isRead = ByteReader(headerBytes).read(0, shortHeader);
+        if (!isRead || uint24ToUint32(shortHeader.Size) != EFI_SECTION2_IS_USED)
+            continue;
+        const UByteArray start = headerBytes + model.body(child).left((int)sizeof(UINT32));
+        EFI_COMMON_SECTION_HEADER2 header = { };
+        if (!ByteReader(start).read(0, header))
+            continue;
+        const UModelIndex last = model.index(count - 1, 0, index);
+        const UINT64 rest = (UINT64)model.offset(last) + model.fullSize(last) - model.offset(child);
+        if (header.ExtendedSize > EFI_SECTION2_IS_USED && header.ExtendedSize <= rest)
+            sections.push_back(child);
+    }
+}
+
+std::vector<UModelIndex> BuildJudge::volumesOfLargeData()
+{
+    std::vector<UModelIndex> volumes;
+    std::vector<UModelIndex> sections;
+    collectLargeSections(after.model, after.model.index(0, 0), 0, sections);
+    if (!sections.empty())
+        (void)comparison.find();
+    for (size_t i = 0; i < sections.size(); i++) {
+        const UModelIndex newVolume = after.model.findParentOfType(sections[i], Types::Volume);
+        if (!isNewData(sections[i]) || isNewData(newVolume))
+            continue;
+        const UModelIndex volume = comparison.itemBefore(newVolume);
+        const bool isKnown = std::find(volumes.begin(), volumes.end(), volume) != volumes.end();
+        if (!isKnown && before.model.type(volume) == Types::Volume)
+            volumes.push_back(volume);
+    }
+    return volumes;
+}
+
+std::vector<UModelIndex> volumesOfLargeData(const ParsedImage & before, const ParsedImage & after,
+                                            const ItemChanges & changes, const std::vector<BuildLogEntry> & log)
+{
+    return BuildJudge(before, after, changes, log).volumesOfLargeData();
 }
 
 BuildOutcome judgeBuild(const ParsedImage & before, const ParsedImage & after, const ItemChanges & changes,

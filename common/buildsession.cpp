@@ -62,14 +62,11 @@ ItemChanges itemChangesOf(const std::vector<ImageChange> & changes)
     return sorted;
 }
 
-BuildOutcome tryChanges(const ParsedImage & image, const std::vector<ImageChange> & changes)
+// Builds, parses and judges once. Volumes with large data that this finds need another build
+static BuildOutcome tryOnce(const ParsedImage & image, const ItemChanges & sorted,
+                            std::vector<UModelIndex> & largeDataIn)
 {
     BuildOutcome outcome;
-    const ItemChanges sorted = itemChangesOf(changes);
-    outcome.refusals = refusalsBefore(image.model, sorted);
-    if (!outcome.refusals.empty())
-        return outcome;
-
     FfsBuilder builder(&image.model);
     UByteArray bytes;
     const ReplaceResult result = builder.build(image.model.index(0, 0), sorted, bytes);
@@ -98,7 +95,28 @@ BuildOutcome tryChanges(const ParsedImage & image, const std::vector<ImageChange
     }
     const std::vector<Message> messages = parser.getMessages();
     const ParsedImage changed = { bytes, model, messages };
+    if (sorted.largeDataIn.empty())
+        largeDataIn = volumesOfLargeData(image, changed, sorted, outcome.log);
+    if (!largeDataIn.empty())
+        return outcome;
     return judgeBuild(image, changed, sorted, outcome.log);
+}
+
+BuildOutcome tryChanges(const ParsedImage & image, const std::vector<ImageChange> & changes)
+{
+    BuildOutcome outcome;
+    ItemChanges sorted = itemChangesOf(changes);
+    outcome.refusals = refusalsBefore(image.model, sorted);
+    if (!outcome.refusals.empty())
+        return outcome;
+
+    std::vector<UModelIndex> largeDataIn;
+    outcome = tryOnce(image, sorted, largeDataIn);
+    if (largeDataIn.empty())
+        return outcome;
+    sorted.largeDataIn = largeDataIn;
+    largeDataIn.clear();
+    return tryOnce(image, sorted, largeDataIn);
 }
 
 // What a change does to its item, to go on after its name

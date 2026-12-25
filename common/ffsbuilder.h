@@ -111,6 +111,8 @@ struct ItemChanges {
     std::vector<ItemInsertion> insertions;
     std::vector<UModelIndex> removals;
     std::vector<UModelIndex> kept; // Items that must not move, though nothing in the image counts on their place
+    // Volumes that get new data with a section of 16 MB or more in packed data, which only a parser finds there
+    std::vector<UModelIndex> largeDataIn;
 };
 
 // Why items can't be changed
@@ -365,6 +367,7 @@ private:
     bool hasNewCbfsParts; // Whether one of these goes elsewhere than in the last round, or has other bytes
     std::map<const void*, UINT32> headerGrowths;    // By the item, how much longer its header is, modulo 4 GB
     std::map<const void*, UModelIndex> newVersions; // By the volume that becomes one of version 3, what needs it
+    std::set<const void*> largeDataIn;              // Volumes whose new packed data need that version
     std::map<const void*, VersionProblem> versionProblems; // By the volume
 
     void reset();
