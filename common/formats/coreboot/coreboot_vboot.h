@@ -15,7 +15,10 @@
 #ifndef COREBOOT_VBOOT_H
 #define COREBOOT_VBOOT_H
 
+#include <string>
+
 #include "../../basetypes.h"
+#include "../../bytereader.h"
 #include "../../messages.h"
 #include "../../treemodel.h"
 #include "../../ubytearray.h"
@@ -27,6 +30,7 @@ namespace VbootMessages {
 enum VbootMessage {
     PreambleSignatureInvalid = MessageFormats::Vboot + 1,
     FilesSignatureInvalid = MessageFormats::Vboot + 2,
+    KeyBlockSignatureInvalid = MessageFormats::Vboot + 3,
 };
 }
 
@@ -83,6 +87,26 @@ typedef struct VBOOT_PREAMBLE_ {
 
 // Restore previous packing rules
 #pragma pack(pop)
+
+// A number of the format stands for a key and a hash
+struct VbootAlgorithm {
+    UINT32 keyBits; // 0 for an unknown algorithm
+    UINT32 exponent;
+    UINT16 hash;
+    const char* hashName;
+};
+
+// A public key with the highest byte of its modulus first
+struct VbootPublicKey {
+    std::string modulus; // Empty if the key doesn't fit its algorithm
+    VbootAlgorithm algorithm;
+};
+
+UString vbootAlgorithmName(const UINT64 number);
+
+// Whether the key that a structure at this offset leads to ends inside its part of the data
+bool vbootKeyFits(const size_t structure, const VBOOT_KEY & key, const UINT64 partSize);
+VbootPublicKey readVbootKey(const ByteReader & reader, const UINT64 structure, const VBOOT_KEY & key);
 
 // The size of the key block with its preamble at the offset, or 0 if there is none
 UINT32 vbootBlockSize(RawAreaSearch & search, const UINT32 offset);

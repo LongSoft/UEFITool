@@ -37,6 +37,7 @@
 #include "coreboot/coreboot_archive.h"
 #include "coreboot/coreboot_cbfs.h"
 #include "coreboot/coreboot_flash_map.h"
+#include "coreboot/coreboot_gbb.h"
 #include "coreboot/coreboot_vboot.h"
 #include "dell/dell_dvar.h"
 #include "dell/dell_hash_table.h"
@@ -125,6 +126,8 @@ static const RawAreaFormat formatTable[] = {
       corebootFlashMapSize, parseCorebootFlashMap },
     { VBOOT_KEY_BLOCK_VALUE, WHOLE_VALUE, 0, Types::VbootBlock, 0,
       vbootBlockSize, parseVbootBlock },
+    { VBOOT_GBB_SIGNATURE, WHOLE_VALUE, 0, Types::VbootGbb, 0,
+      vbootGbbSize, parseVbootGbb },
     { DELL_HASH_TABLE_SIGNATURE, WHOLE_VALUE, DELL_SIGNATURE_SIZE, Types::DellHashTable, 0,
       dellHashTableSize, parseDellHashTable },
     { DELL_HASH_TABLE_SIGNATURE, WHOLE_VALUE, 0, Types::DellHashTable, 0,

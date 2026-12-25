@@ -274,6 +274,8 @@ enum ItemTypes {
     CseFile,
     // The key block of verified boot, with the preamble that signs the files of an area
     VbootBlock,
+    // The block with its root key
+    VbootGbb,
 };
 }
 

@@ -32,7 +32,7 @@ Data key version: 1
 Preamble version: 2.1
 Firmware version: 1
 Signed size: E1140h (921920)
-Key block signature: not verified, its key is in another area
+Key block signature: valid
 Preamble signature: valid
 Firmware signature: valid
 ```
@@ -63,11 +63,15 @@ of both structures has to be 2, and all keys and signatures have to lie in them.
 
 | Signature | Covers | Key |
 |-----------|--------|-----|
-| of the key block | its header and the data key | the root key, which isn't looked for |
+| of the key block | its header and the data key | the root key in the [Google binary block](coreboot_gbb.md) |
 | of the preamble | the preamble up to this signature | the data key |
 | of the firmware | the first bytes of `FW_MAIN_A` or `FW_MAIN_B`, as many as the preamble says | the data key |
 
-All are PKCS#1 v1.5. Keys of 8192 bits and signatures with SHA-1 aren't verified.
+All are PKCS#1 v1.5. Signatures with SHA-1 aren't verified.
+
+The root key is the one in the area `GBB` of the flash map that names the area of the key block. The signature of the key
+block has to cover the header and all of the data key, or it is invalid. Without such an area, or outside of `VBLOCK_A` and
+`VBLOCK_B`, it isn't verified: other parts of a board can have key blocks with a root key that isn't in the image.
 
 A preamble can also sign no bytes of the firmware. In the place of that signature, there is a hash over the headers of the
 files in the area then, like the one in the boot block of a [CBFS](coreboot_cbfs.md), with the number of its algorithm in
@@ -80,16 +84,17 @@ as covered.
 |--------|-------|---------|-------|
 | VBOOT-001 | error | Signature of the verified boot block is invalid | the preamble changed |
 | VBOOT-002 | error | Signature of the firmware in ... is invalid | the files changed |
+| VBOOT-003 | error | The verified boot block isn't signed with the root key | the key block or the root key changed |
 
 ## Decisions
 
 - **The signed files** are looked for by the name of their area, in the flash map that names the area of the block. The
   preamble has only their size.
-- **A valid signature** says that the firmware is the one the data key signed. It doesn't say whose key that is.
+- **Valid signatures** say that the firmware is the one that the owner of the root key signed. They don't say whose key that
+  is, as anyone who can write to the area `GBB` can change it.
 
 ## Not done yet
 
-- The signature of the key block. Its key is the root key in the area `GBB`, mostly with 8192 bits.
 - The hash over the headers in the place of the firmware's signature.
 
 ## Not known
@@ -98,5 +103,5 @@ as covered.
 
 ## For the image builder
 
-A change in the signed files or in the preamble needs a new signature, which only the owner of the data key can make. The
-firmware then starts the other copy, or the recovery.
+A change in the signed files or in the preamble needs a new signature, which only the owner of the data key can make, and one
+in the key block needs the owner of the root key. The firmware then starts the other copy, or the recovery.

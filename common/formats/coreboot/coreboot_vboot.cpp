@@ -18,7 +18,6 @@
 #include <string>
 #include <vector>
 
-#include "../../bytereader.h"
 #include "../../crypto/rsa.h"
 #include "../../iteminfo.h"
 #include "../../parsercontext.h"
@@ -26,6 +25,9 @@
 #include "../../types.h"
 #include "../../utility.h"
 #include "../formats.h"
+#include "coreboot_gbb.h"
+
+#define NO_AREA "no flash map has the area for it"
 
 namespace {
 
@@ -34,20 +36,6 @@ struct VbootBlock {
     VBOOT_PREAMBLE preamble;
     UINT32 keyBlockSize;
     UINT32 size; // Of both
-};
-
-// A number of the format stands for a key and a hash
-struct VbootAlgorithm {
-    UINT32 keyBits; // 0 for an unknown algorithm
-    UINT32 exponent;
-    UINT16 hash;
-    const char* hashName;
-};
-
-// The public key of a key block, with the highest byte first
-struct VbootDataKey {
-    std::string modulus; // Empty if the key doesn't fit its algorithm
-    VbootAlgorithm algorithm;
 };
 
 // What a signature is over, and where it is itself, in the opened image
@@ -90,7 +78,7 @@ static VbootAlgorithm algorithmOf(const UINT64 number)
     return algorithm;
 }
 
-static UString algorithmName(const UINT64 number)
+UString vbootAlgorithmName(const UINT64 number)
 {
     const VbootAlgorithm algorithm = algorithmOf(number);
     if (algorithm.keyBits == 0)
@@ -105,7 +93,7 @@ static bool fitsPart(const size_t structure, const UINT64 offset, const UINT64 s
     return offset <= partSize && size <= partSize && structure + offset + size <= partSize;
 }
 
-static bool keyFits(const size_t structure, const VBOOT_KEY & key, const UINT64 partSize)
+bool vbootKeyFits(const size_t structure, const VBOOT_KEY & key, const UINT64 partSize)
 {
     return fitsPart(structure, key.Offset, key.Size, partSize);
 }
@@ -124,7 +112,7 @@ static bool readKeyBlock(const ByteReader & reader, const UINT64 offset, VBOOT_K
         return false;
     if (block.Size < sizeof(block) || block.Size > UINT32_MAX || !reader.fits(offset, block.Size))
         return false;
-    return keyFits(offsetof(VBOOT_KEY_BLOCK, DataKey), block.DataKey, block.Size)
+    return vbootKeyFits(offsetof(VBOOT_KEY_BLOCK, DataKey), block.DataKey, block.Size)
         && signatureFits(offsetof(VBOOT_KEY_BLOCK, Signature), block.Signature, block.Size);
 }
 
@@ -170,7 +158,7 @@ USTATUS parseVbootBlock(ParserContext & context, const UByteArray & data, const 
     const VBOOT_PREAMBLE & preamble = block.preamble;
     ItemInfo info;
     info.text("Key block version", usprintf("%u.%u", keyBlock.MajorVersion, keyBlock.MinorVersion));
-    info.named("Data key algorithm", keyBlock.DataKey.Algorithm, algorithmName(keyBlock.DataKey.Algorithm));
+    info.named("Data key algorithm", keyBlock.DataKey.Algorithm, vbootAlgorithmName(keyBlock.DataKey.Algorithm));
     info.number("Data key version", keyBlock.DataKey.Version);
     info.text("Preamble version", usprintf("%u.%u", preamble.MajorVersion, preamble.MinorVersion));
     info.number("Firmware version", preamble.FirmwareVersion);
@@ -189,12 +177,12 @@ USTATUS parseVbootBlock(ParserContext & context, const UByteArray & data, const 
     return U_SUCCESS;
 }
 
-static VbootDataKey readDataKey(const ByteReader & reader, const UINT32 base, const VBOOT_KEY & key)
+VbootPublicKey readVbootKey(const ByteReader & reader, const UINT64 structure, const VBOOT_KEY & key)
 {
-    VbootDataKey result;
+    VbootPublicKey result;
     result.algorithm = algorithmOf(key.Algorithm);
     static const UINT32 bitsPerWord = 32;
-    const UINT64 offset = base + offsetof(VBOOT_KEY_BLOCK, DataKey) + key.Offset;
+    const UINT64 offset = structure + key.Offset;
     const UINT32 modulusSize = result.algorithm.keyBits / 8;
     VBOOT_KEY_DATA start;
     std::vector<UINT8> modulus;
@@ -207,7 +195,7 @@ static VbootDataKey readDataKey(const ByteReader & reader, const UINT32 base, co
     return result;
 }
 
-static SignatureCheck verifySignature(const UByteArray & image, const VbootDataKey & key,
+static SignatureCheck verifySignature(const UByteArray & image, const VbootPublicKey & key,
                                       const SignedRange & range)
 {
     SignatureCheck check = { IntegrityResults::NotVerified, "the algorithm isn't supported" };
@@ -246,7 +234,7 @@ static const FlashMapArea* signedArea(const ParserContext & context, const UINT3
     return NULL;
 }
 
-static void addResult(ParserContext & context, const UModelIndex & item, const VbootDataKey & key,
+static void addResult(ParserContext & context, const UModelIndex & item, const VbootPublicKey & key,
                       const SignedRange & range, const SignatureCheck & check)
 {
     context.integrityGroups++;
@@ -263,7 +251,7 @@ static void addInfo(const char* label, const SignatureCheck & check, ItemInfo & 
         info.result(label, check.result == IntegrityResults::Valid);
 }
 
-static void verifyPreamble(ParserContext & context, const UModelIndex & item, const VbootDataKey & key,
+static void verifyPreamble(ParserContext & context, const UModelIndex & item, const VbootPublicKey & key,
                            const VbootBlock & block, ItemInfo & info)
 {
     const VBOOT_SIGNATURE & signature = block.preamble.Signature;
@@ -279,14 +267,14 @@ static void verifyPreamble(ParserContext & context, const UModelIndex & item, co
                          UString("Signature of the verified boot block is invalid"), item);
 }
 
-static void verifyFiles(ParserContext & context, const UModelIndex & item, const VbootDataKey & key,
+static void verifyFiles(ParserContext & context, const UModelIndex & item, const VbootPublicKey & key,
                         const VbootBlock & block, ItemInfo & info)
 {
     static const char* const label = "Firmware signature";
     const VBOOT_SIGNATURE & signature = block.preamble.BodySignature;
     const FlashMapArea* const area = signedArea(context, context.model->base(item));
     if (area == NULL) {
-        info.notVerified(label, "no flash map has the area for it");
+        info.notVerified(label, NO_AREA);
         return;
     }
     if (signature.DataSize > area->end - area->start) {
@@ -314,6 +302,51 @@ static void verifyFiles(ParserContext & context, const UModelIndex & item, const
                          UString("Signature of the firmware in ") + area->name + UString(" is invalid"), item);
 }
 
+// The root key in the flash map that has the area of the files. Returns false if the map has none
+static bool findRootKey(const ParserContext & context, const FlashMapArea & files, VbootPublicKey & key)
+{
+    const std::vector<FlashMapArea> & areas = context.flashMapAreas;
+    const ByteReader reader(context.openedImage);
+    for (size_t i = 0; i < areas.size(); i++) {
+        if (areas[i].map == files.map && areas[i].name == UString("GBB"))
+            return readVbootRootKey(reader, areas[i].start, key);
+    }
+    return false;
+}
+
+static void verifyKeyBlock(ParserContext & context, const UModelIndex & item, const VbootBlock & block,
+                           ItemInfo & info)
+{
+    static const char* const label = "Key block signature";
+    const VBOOT_SIGNATURE & signature = block.keyBlock.Signature;
+    const UINT32 start = context.model->base(item);
+    const FlashMapArea* const files = signedArea(context, start);
+    VbootPublicKey key;
+    if (files == NULL) {
+        info.notVerified(label, NO_AREA);
+        return;
+    }
+    if (!findRootKey(context, *files, key)) {
+        info.notVerified(label, "its flash map has no root key");
+        return;
+    }
+    SignedRange range = { start, block.keyBlockSize,
+                          (UINT32)(start + offsetof(VBOOT_KEY_BLOCK, Signature) + signature.Offset),
+                          (UINT32)signature.Size };
+    SignatureCheck check = { IntegrityResults::Invalid, NULL };
+    // It has to cover the data key
+    if (signature.DataSize <= block.keyBlockSize
+        && vbootKeyFits(offsetof(VBOOT_KEY_BLOCK, DataKey), block.keyBlock.DataKey, signature.DataSize)) {
+        range.size = (UINT32)signature.DataSize;
+        check = verifySignature(context.openedImage, key, range);
+    }
+    addResult(context, item, key, range, check);
+    addInfo(label, check, info);
+    if (check.result == IntegrityResults::Invalid)
+        context.msgError(VbootMessages::KeyBlockSignatureInvalid,
+                         UString("The verified boot block isn't signed with the root key"), item);
+}
+
 void verifyVbootBlocks(ParserContext & context)
 {
     TreeModel* model = context.model;
@@ -324,9 +357,10 @@ void verifyVbootBlocks(ParserContext & context)
         VbootBlock block;
         if (!readBlock(reader, base, block))
             continue;
-        const VbootDataKey key = readDataKey(reader, base, block.keyBlock.DataKey);
+        const VbootPublicKey key =
+            readVbootKey(reader, base + offsetof(VBOOT_KEY_BLOCK, DataKey), block.keyBlock.DataKey);
         ItemInfo results;
-        results.notVerified("Key block signature", "its key is in another area");
+        verifyKeyBlock(context, items[i], block, results);
         verifyPreamble(context, items[i], key, block, results);
         verifyFiles(context, items[i], key, block, results);
         model->addInfoLine(items[i], results.toString());

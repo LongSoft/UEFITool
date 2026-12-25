@@ -193,6 +193,7 @@ UString itemTypeToUString(const UINT8 type)
         case Types::CseFileSystem:              return UString("CSE file system");
         case Types::CseFile:                    return UString("CSE file");
         case Types::VbootBlock:                 return UString("Verified boot block");
+        case Types::VbootGbb:                   return UString("Google binary block");
         case Types::ImageDescriptor:            return UString("Firmware image descriptor");
         case Types::FmpPayload:                 return UString("FMP payload");
         case Types::AsusBackupStore:            return UString("ASUS backup store");

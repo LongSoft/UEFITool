@@ -46,6 +46,7 @@ SET(COMMON_SOURCES
  formats/coreboot/coreboot_archive.cpp
  formats/coreboot/coreboot_cbfs.cpp
  formats/coreboot/coreboot_flash_map.cpp
+ formats/coreboot/coreboot_gbb.cpp
  formats/coreboot/coreboot_vboot.cpp
  formats/controllers/controller_firmware.cpp
  formats/controllers/cypress_firmware.cpp
