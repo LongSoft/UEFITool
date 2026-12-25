@@ -113,12 +113,10 @@ def lz4_length(block, at, length):
     return length, at
 
 
-def unlz4_block(block, out, lead):
-    """Appends the data of a block. lead is how much farther the block begins in the memory than the data"""
+def unlz4_block(block, out):
+    """Appends the data of a block"""
     start, at, last_match = len(out), 0, None
     while True:
-        if len(out) - start + LZ4_STEP > lead + at:
-            raise ValueError('overwrites itself')
         token = block[at]
         text, at = lz4_length(block, at + 1, token >> 4)
         if at + text > len(block):
@@ -139,12 +137,65 @@ def unlz4_block(block, out, lead):
         raise ValueError('has a match too near to the end of a block')
 
 
+def copy_block(ram, at, end, to):
+    """Unpacks the block between two places of the memory to another place in it, as coreboot copies it. Returns
+    the end of the data, None if coreboot gives up"""
+    while at < end and to + LZ4_STEP <= at:
+        token = ram[at]
+        text, at = lz4_length(ram, at + 1, token >> 4)
+        if at + text > end:
+            return None
+        if at + text == end:
+            ram[to:to + text] = ram[at:end]
+            return to + text
+        copied = max(-(-text // LZ4_STEP), 1) * LZ4_STEP
+        ram[to:to + copied] = ram[at:at + copied]
+        at, to = at + text, to + text
+        distance = ram[at] | ram[at + 1] << 8
+        match, at = lz4_length(ram, at + 2, token & 15)
+        match += 4
+        # One step before the loop, and at least one in it
+        copied = max(-(-match // LZ4_STEP), 2) * LZ4_STEP
+        if not 0 < distance <= to or to + copied > len(ram):
+            return None
+        ram[to:to + copied] = (ram[to - distance:to] * (copied // distance + 1))[:copied]
+        to += match
+    return None
+
+
+def unpacks_over_itself(frame, data, memory):
+    """Whether the data come out right when the frame lies at the end of the memory and is unpacked to its start"""
+    spare = 2 * LZ4_STEP  # For the steps at the end, which coreboot makes smaller
+    if memory >= len(data) + len(frame) + spare:
+        return True  # They don't meet
+    at, to = memory - len(frame) + LZ4_HEADER_SIZE, 0
+    ram = bytearray(at - LZ4_HEADER_SIZE) + frame + bytes(spare)
+    try:
+        while to <= at:
+            field, = struct.unpack_from('<I', ram, at)
+            at, end = at + 4, at + 4 + field % LZ4_STORED
+            if field == 0:
+                return ram[:to] == data
+            if end > memory:
+                return False
+            if field >= LZ4_STORED:
+                ram[to:to + end - at] = ram[at:end]
+                to += end - at
+            else:
+                to = copy_block(ram, at, end, to)
+                if to is None:
+                    return False
+            at = end
+    except (IndexError, struct.error):  # Lengths that were overwritten lead out of the memory
+        pass
+    return False
+
+
 def unlz4(frame, memory=None):
     """The data of an LZ4 frame, by the rules that coreboot's unpacker has. With a size of memory, the frame lies
     at the end of it and is unpacked to its start. Raises a ValueError that says what is wrong"""
     if memory is not None and len(frame) > memory:
         raise ValueError('is larger than its memory')
-    place = float('inf') if memory is None else memory - len(frame)
     if frame[:len(LZ4_SIGNATURE)] != LZ4_SIGNATURE:
         raise ValueError('has no signature of LZ4')
     largest = LZ4_HEADERS.get(frame[len(LZ4_SIGNATURE):LZ4_HEADER_SIZE])
@@ -163,18 +214,16 @@ def unlz4(frame, memory=None):
             if field >= LZ4_STORED:
                 out += frame[at:at + size]
             else:
-                unlz4_block(frame[at:at + size], out, place + at - before)
+                unlz4_block(frame[at:at + size], out)
             if len(out) - before > largest:
                 raise ValueError('has a block that is larger than its header says')
             at += size
     except (IndexError, struct.error):
         raise ValueError('ends in the middle') from None
-    except ValueError as fault:
-        if str(fault) == 'overwrites itself':
-            raise ValueError('overwrites itself in %Xh bytes of memory' % memory) from None
-        raise
     if at != len(frame):
         raise ValueError('has %d bytes behind its end' % (len(frame) - at))
+    if memory is not None and not unpacks_over_itself(frame, out, memory):
+        raise ValueError('overwrites itself in %Xh bytes of memory' % memory)
     return bytes(out)
 
 

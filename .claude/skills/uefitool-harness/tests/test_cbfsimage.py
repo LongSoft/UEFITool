@@ -207,6 +207,24 @@ class Lz4(unittest.TestCase):
         self.check(frame, 'overwrites itself in %Xh bytes of memory' % (enough - 1), enough - 1)
         self.check(frame, 'is larger than its memory', len(frame) - 1)
 
+    def test_a_short_match_needs_as_much_room_as_one_of_eight_bytes(self):
+        run = sequence(b'r', 1, 500)
+        for match in range(4, 14):
+            with self.subTest(match=match):
+                frame = lz4_frame(run + sequence(b'0123456789abcdef', 16, match) + self.LAST)
+                data = b'r' * 501 + b'0123456789abcdef' * 2
+                data = data[:501 + 16 + match] + b'the last text'
+                enough = 501 + 16 + max(match + 8, 16) + len(self.LAST) + 4
+                self.check(frame, data, enough)
+                self.check(frame, 'overwrites itself in %Xh bytes of memory' % (enough - 1), enough - 1)
+
+    def test_blocks_that_are_stored_are_copied_over_themselves(self):
+        noise = hashlib.shake_128(b'stored').digest(300).hex()
+        frame = lz4_frame(noise, sequence(b'a', 1, 100) + self.LAST, noise)
+        data = noise.encode() + b'a' * 101 + b'the last text' + noise.encode()
+        self.check(frame, data, len(frame) + 100)
+        self.check(frame, 'overwrites itself in %Xh bytes of memory' % len(frame), len(frame))
+
 
 class Lz4Files(unittest.TestCase):
     STREAM = lz4_frame(sequence(b'a', 1, 100) + Lz4.LAST)
