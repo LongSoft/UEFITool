@@ -22,6 +22,7 @@
 #include <QScreen>
 #include <QScrollArea>
 #include <QVBoxLayout>
+#include <cstddef>
 
 #include "../common/formats/misc/pictures.h"
 #include "../common/types.h"
@@ -66,12 +67,23 @@ static USTATUS readJpeg(const QByteArray & data, QImage & image)
     return U_SUCCESS;
 }
 
+// Some pictures have three letters in the bit count and the compression of their header, which Qt can't know
+static void clearBmpMarker(QByteArray & data)
+{
+    static const QByteArray MARKER("IMA");
+    static const int MARKER_OFFSET = (int)offsetof(BMP_HEADER, BitsPerPixel) + 1;
+    if (data.mid(MARKER_OFFSET, MARKER.size()) == MARKER)
+        data.replace(MARKER_OFFSET, MARKER.size(), QByteArray(MARKER.size(), '\0'));
+}
+
 // The formats are known from the parser, so Qt tries no other one of those it can read
 static USTATUS readPicture(QByteArray data, QImage & image)
 {
     const bool isPng = data.startsWith("\x89PNG");
     if (!isPng && !data.startsWith("BM"))
         return readJpeg(data, image);
+    if (!isPng)
+        clearBmpMarker(data);
     QBuffer buffer(&data);
     const QByteArray format = isPng ? "png" : "bmp";
     QImageReader reader(&buffer, format);

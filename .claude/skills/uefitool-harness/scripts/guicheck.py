@@ -206,11 +206,13 @@ def bmp(width, height, pixel):
 
 
 def files_of_pictures():
-    """An image with a picture of each kind, a damaged one, and one that claims to be larger than any screen"""
+    """An image with a picture of each kind, a damaged one, one that claims to be larger than any screen, and a BMP
+    with a marker in its header"""
     row = b'\0' + b'\x10\x20\x30\xff' * 5
-    pictures = [png(5, 2, row * 2), bmp(6, 3, b'\x30\x20\x10'), JPEG, JPEG[:JPEG_SCAN] + b'\x12\xff\xd9',
-                png(0xFFFF, 0xFFFF, row)]
-    files = [ffs(letter, picture) for letter, picture in zip('ABCDE', pictures)]
+    plain = bmp(6, 3, b'\x30\x20\x10')
+    pictures = [png(5, 2, row * 2), plain, JPEG, JPEG[:JPEG_SCAN] + b'\x12\xff\xd9', png(0xFFFF, 0xFFFF, row),
+                plain[:0x1D] + b'IMA' + plain[0x20:]]
+    files = [ffs(letter, picture) for letter, picture in zip('ABCDEF', pictures)]
     return {'image.bin': make_crafted.volume(files), 'image.jpg': JPEG}
 
 
@@ -288,6 +290,11 @@ SCENARIOS = {
         tell dialog
           > dialog: message | The picture can't be shown / It has more pixels than UEFITool reads | OK*
         answer OK
+        select 0.0.5.0.0
+        do actionViewPicture
+        tell dialog
+          > dialog: Picture: BMP picture | 6 x 3 | 6 x 3, first pixel #102030 | *
+        answer close
         '''),
     'search in the hex view': (files_of_volume, '''
         open image.bin

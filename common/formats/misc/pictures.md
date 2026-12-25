@@ -3,8 +3,8 @@
 JPEG, BMP and PNG pictures, such as the logo shown at startup.
 
 - **Code:** `pictures.h` has the structures, `pictures.cpp` the parser, `pictures_tests.cpp` the tests.
-- **Window:** `UEFITool/pictureviewer.*` shows a picture. Qt reads PNG and BMP. Not every Qt reads JPEG, so
-  `UEFITool/jpegreader.*` does it in all builds.
+- **Window:** `UEFITool/pictureviewer.*` shows a picture. Qt reads PNG and BMP, the latter without the
+  marker described below. Not every Qt reads JPEG, so `UEFITool/jpegreader.*` does it in all builds.
 - **Items:** one item for each picture, without children.
 
 | Item type | Subtype | Shown as |
