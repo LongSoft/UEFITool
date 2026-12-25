@@ -124,7 +124,7 @@ static std::vector<Block> blocksOf(const UByteArray & frame)
     std::vector<Block> blocks;
     const ByteReader reader(frame);
     UINT64 offset = sizeof(LZ4_FRAME_HEADER);
-    LE_UINT32 field;
+    LE_UINT32 field = { };
     REQUIRE(reader.read(offset, field));
     while (field != 0) {
         const UINT32 size = field & ~LZ4_BLOCK_STORED;

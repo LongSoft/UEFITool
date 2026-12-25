@@ -151,7 +151,7 @@ static void packAndUnpack(const unsigned char* const data, const size_t size)
     if (unpacked != original)
         stopWith("the frame gives other data");
     // The data aren't larger than one block
-    LE_UINT32 field;
+    LE_UINT32 field = { };
     const int start = (int)(sizeof(LZ4_FRAME_HEADER) + sizeof(field));
     if (frame.size() > original.size() + start + (int)sizeof(field))
         stopWith("the frame is longer than a stored block");
