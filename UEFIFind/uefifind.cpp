@@ -15,9 +15,17 @@ WITHOUT WARRANTIES OR REPRESENTATIONS OF ANY KIND, EITHER EXPRESS OR IMPLIED.
 #include "../common/utility.h"
 #include "../common/formats/uefi/uefi_section.h"
 #include "../common/records.h"
+#include <cctype>
 #include <fstream>
 #include <set>
+#include <string>
 
+
+INTN BytePattern::findIn(const UByteArray & data) const
+{
+    return findPattern(bytes.data(), mask.data(), bytes.size(), reinterpret_cast<const UINT8*>(data.constData()),
+                       data.size(), 0);
+}
 
 UEFIFind::UEFIFind()
 {
@@ -48,31 +56,55 @@ USTATUS UEFIFind::init(const UString & path, const bool deep)
     return U_SUCCESS;
 }
 
-USTATUS UEFIFind::findFileRecursive(const UModelIndex index, const UString & hexPattern, const UINT8 mode,
-                                    std::set<std::pair<UModelIndex, UModelIndex>> & files, const bool sections)
+// A text as one byte for each character and as two, with the bit open that tells small letters from capital ones
+static bool makeTextPatterns(const std::string & text, std::vector<BytePattern> & patterns)
+{
+    static const UINT8 caseBit = 'a' ^ 'A';
+    static const UINT8 wholeByte = 0xFF;
+    BytePattern narrow;
+    BytePattern wide;
+    for (size_t i = 0; i < text.size(); i++) {
+        const unsigned char symbol = (unsigned char)text[i];
+        if (symbol < ' ' || symbol > '~')
+            return false;
+        const UINT8 mask = std::isalpha(symbol) ? (UINT8)(wholeByte ^ caseBit) : wholeByte;
+        narrow.bytes.push_back(symbol & mask);
+        narrow.mask.push_back(mask);
+        wide.bytes.push_back(symbol & mask);
+        wide.mask.push_back(mask);
+        wide.bytes.push_back(0);
+        wide.mask.push_back(wholeByte);
+    }
+    patterns.push_back(narrow);
+    patterns.push_back(wide);
+    return !text.empty();
+}
+
+static bool makePatterns(const UString & pattern, std::vector<BytePattern> & patterns)
+{
+    const std::string text = pattern.toLocal8Bit();
+    const std::string prefix = UEFIFIND_TEXT_PREFIX;
+    if (text.compare(0, prefix.size(), prefix) == 0)
+        return makeTextPatterns(text.substr(prefix.size()), patterns);
+    BytePattern bytes;
+    if (!makePattern(text.c_str(), bytes.bytes, bytes.mask))
+        return false;
+    // One of digits that can be anything is in all data, and says nothing
+    if (!isUniformByte(UByteArray(reinterpret_cast<const char*>(bytes.mask.data()), (int)bytes.mask.size()), 0))
+        patterns.push_back(bytes);
+    return true;
+}
+
+USTATUS UEFIFind::findFileRecursive(const UModelIndex index, const std::vector<BytePattern> & patterns,
+                                    const UINT8 mode, std::set<std::pair<UModelIndex, UModelIndex>> & files,
+                                    const bool sections)
 {
     if (!index.isValid())
         return U_SUCCESS;
 
-    if (hexPattern.isEmpty())
-        return U_INVALID_PARAMETER;
-
-    const char* hexPatternRaw = hexPattern.toLocal8Bit();
-    std::vector<UINT8> pattern, patternMask;
-    if (!makePattern(hexPatternRaw, pattern, patternMask))
-        return U_INVALID_PARAMETER;
-
-    // Check for "all substrings" pattern
-    size_t count = 0;
-    for (size_t i = 0; i < patternMask.size(); i++)
-        if (patternMask[i] == 0)
-            count++;
-    if (count == patternMask.size())
-        return U_SUCCESS;
-
     bool hasChildren = (model->rowCount(index) > 0);
     for (int i = 0; i < model->rowCount(index); i++) {
-        findFileRecursive(index.model()->index(i, index.column(), index), hexPattern, mode, files, sections);
+        findFileRecursive(index.model()->index(i, index.column(), index), patterns, mode, files, sections);
     }
 
     // The loop above searched the children of an item, which hold its body or what was packed in it. Only its own
@@ -93,22 +125,19 @@ USTATUS UEFIFind::findFileRecursive(const UModelIndex index, const UString & hex
             data = model->header(index) + model->body(index);
     }
 
-    const UINT8* rawData = reinterpret_cast<const UINT8*>(data.constData());
-    INTN offset = findPattern(pattern.data(), patternMask.data(), pattern.size(), rawData, data.size(), 0);
-
-    // For patterns that cross header|body boundary, skip patterns entirely located in body, since
-    // children search above has already found them.
-    if (hasChildren && mode == SEARCH_MODE_ALL && offset >= model->headerSize(index)) {
-        offset = -1;
-    }
-    if (offset < 0 && !hasChildren && mode != SEARCH_MODE_HEADER) {
-        const UByteArray unpacked = model->uncompressedData(index);
-        offset = findPattern(pattern.data(), patternMask.data(), pattern.size(),
-                             reinterpret_cast<const UINT8*>(unpacked.constData()), unpacked.size(), 0);
+    bool isFound = false;
+    for (size_t i = 0; i < patterns.size() && !isFound; i++) {
+        const INTN offset = patterns[i].findIn(data);
+        // For patterns that cross header|body boundary, skip patterns entirely located in body, since
+        // children search above has already found them.
+        const bool isInChildren = hasChildren && mode == SEARCH_MODE_ALL && offset >= model->headerSize(index);
+        isFound = offset >= 0 && !isInChildren;
+        if (!isFound && !hasChildren && mode != SEARCH_MODE_HEADER)
+            isFound = patterns[i].findIn(model->uncompressedData(index)) >= 0;
     }
 
     // The sections result pairs a file with the innermost section the pattern is in, none for its header
-    if (offset >= 0 && sections) {
+    if (isFound && sections) {
         const UINT8 type = model->type(index);
         UModelIndex section;
         if (type == Types::Section)
@@ -118,7 +147,7 @@ USTATUS UEFIFind::findFileRecursive(const UModelIndex index, const UString & hex
         const UModelIndex file = type == Types::File ? index : model->findParentOfType(index, Types::File);
         files.insert(std::pair<UModelIndex, UModelIndex>(file, section));
     }
-    else if (offset >= 0) {
+    else if (isFound) {
         if (model->type(index) != Types::File) {
             UModelIndex parentFile = model->findParentOfType(index, Types::File);
             if (model->type(index) == Types::Section && model->subtype(index) == EFI_SECTION_FREEFORM_SUBTYPE_GUID)
@@ -134,7 +163,7 @@ USTATUS UEFIFind::findFileRecursive(const UModelIndex index, const UString & hex
     return U_SUCCESS;
 }
 
-USTATUS UEFIFind::find(const UINT8 mode, const bool count, const UString & hexPattern, UString & result,
+USTATUS UEFIFind::find(const UINT8 mode, const bool count, const UString & pattern, UString & result,
                        const bool sections)
 {
     UModelIndex root = model->index(0, 0);
@@ -142,7 +171,10 @@ USTATUS UEFIFind::find(const UINT8 mode, const bool count, const UString & hexPa
 
     result.clear();
 
-    USTATUS returned = findFileRecursive(root, hexPattern, mode, files, sections);
+    std::vector<BytePattern> patterns;
+    if (!makePatterns(pattern, patterns))
+        return U_INVALID_PARAMETER;
+    USTATUS returned = findFileRecursive(root, patterns, mode, files, sections);
     if (returned)
         return returned;
 

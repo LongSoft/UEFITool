@@ -16,12 +16,24 @@ WITHOUT WARRANTIES OR REPRESENTATIONS OF ANY KIND, EITHER EXPRESS OR IMPLIED.
 
 #include <iterator>
 #include <set>
+#include <vector>
 
 #include "../common/basetypes.h"
 #include "../common/ustring.h"
 #include "../common/filesystem.h"
 #include "../common/ffsparser.h"
 #include "../common/utility.h"
+
+// What a pattern given as text starts with, in the place of hex digits
+#define UEFIFIND_TEXT_PREFIX "text:"
+
+// Bytes to look for, where the mask has the bits that count
+struct BytePattern {
+    std::vector<UINT8> bytes;
+    std::vector<UINT8> mask;
+
+    INTN findIn(const UByteArray & data) const;
+};
 
 class UEFIFind {
 public:
@@ -31,11 +43,13 @@ public:
     // Reads and parses the image. A deep search also goes into the data that doesn't lead to UEFI PI, such as ME
     // firmware, NVRAM stores and the FIT, which stay whole otherwise
     USTATUS init(const UString & path, const bool deep = false);
-    USTATUS find(const UINT8 mode, const bool count, const UString & hexPattern, UString & result,
+    // The pattern is hex digits, with . for any digit, or a text behind its prefix. A text is found in ASCII and
+    // in UTF-16, in small and capital letters
+    USTATUS find(const UINT8 mode, const bool count, const UString & pattern, UString & result,
                  const bool sections = false);
 
 private:
-    USTATUS findFileRecursive(const UModelIndex index, const UString & hexPattern, const UINT8 mode,
+    USTATUS findFileRecursive(const UModelIndex index, const std::vector<BytePattern> & patterns, const UINT8 mode,
                               std::set<std::pair<UModelIndex, UModelIndex>> & files, const bool sections);
 
     FfsParser* ffsParser;

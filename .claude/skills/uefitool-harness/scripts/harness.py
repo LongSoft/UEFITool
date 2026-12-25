@@ -2295,7 +2295,9 @@ def dump_by_type_image():
                                    mc.guided('EE4E5898-3914-4259-9D6E-DC7BD79403CF', 0x01, b'', compressed)),
                        mc.ffs_file('33333333-0000-0000-0000-000000000004', 0x01,
                                    mc.volume([mc.ffs_file('33333333-0000-0000-0000-000000000005', 0x01,
-                                                          b'file in a raw file')], size=0x1000))],
+                                                          b'file in a raw file')], size=0x1000)),
+                       mc.ffs_file('33333333-0000-0000-0000-000000000006', 0x01,
+                                   'Wide Name'.encode('utf-16-le') + b'braces{1}')],
                       size=0x4000) + mc.fujitsu_packed(packed_settings)
     # The freeform file has type 02h too, and children, so it must not be dumped with the GUIDed section.
     # Without a type, unc_data mode dumps the items with uncompressed data, with and without children.
@@ -2423,9 +2425,16 @@ def cmd_cli(a):
               '33333333-0000-0000-0000-000000000005 FF\n'),
              ('find: deep in a raw file', 'deep', b'file in a raw file',
               '33333333-0000-0000-0000-000000000005 FF\n')]
-    # A pattern file mixes both kinds, and each line gets the result it gets alone
-    pattern_lines = ['%s sections %s' % (mode, text.hex().upper()) for _, mode, text, _ in finds]
+    finds = [(name, mode, text.hex().upper(), expected) for name, mode, text, expected in finds]
+    # A text is found in both encodings and in any case, which only letters have
+    finds += [('find: text', 'body', 'text:PACKED data', '33333333-0000-0000-0000-000000000002 19\n'),
+              ('find: wide text', 'all', 'text:wide nAME', '33333333-0000-0000-0000-000000000006 FF\n'),
+              ('find: text with braces', 'deep', 'text:Braces{', '33333333-0000-0000-0000-000000000006 FF\n')]
+    # A pattern file mixes all kinds, and each line gets the result it gets alone
+    pattern_lines = ['%s sections %s' % find[1:3] for find in finds]
     patterns_found = ''.join('%s\n%s\n' % (line, find[3]) for line, find in zip(pattern_lines, finds))
+    pattern_lines.append('all list text:braces[')
+    patterns_found += pattern_lines[-1] + '\nnothing found\n\n'
     for build in a.builds.split(','):
         extract, find, builder = [console_tool(build, name) for name in ('UEFIExtract', 'UEFIFind', 'UEFIBuilder')]
         if not all(os.path.exists(tool) for tool in (extract, find, builder)):
@@ -2461,6 +2470,8 @@ def cmd_cli(a):
                                            'BB'], False),
                  ('read-only folder', [extract, ro_image, 'dump'], False),
                  ('find: unknown mode', [find, image, 'nowhere', 'list', 'AABB'], False),
+                 ('find: empty text', [find, image, 'body', 'list', 'text:'], False),
+                 ('find: text with odd letters', [find, image, 'body', 'list', 'text:caf\u00e9'], False),
                  ('find: missing pattern file', [find, image, 'file', os.path.join(work, 'none.txt')], False)]
         cases = [c + ({}, None) for c in cases]
         for n, (name, item, mode, stype, files, pattern) in enumerate(dumps):
@@ -2479,8 +2490,8 @@ def cmd_cli(a):
         cases.append(('dump: Boot Guard keys', [extract, keyed, 'dump'], True,
                       dict((os.path.join(keyed + '.dump', f), check) for f, check in key_files.items()), None))
         cases += volume_dump_cases(extract, work)
-        for name, mode, text, expected in finds:
-            cases.append((name, [find, typed, mode, 'sections', text.hex().upper()], True, {}, expected))
+        for name, mode, pattern, expected in finds:
+            cases.append((name, [find, typed, mode, 'sections', pattern], True, {}, expected))
         patterns = os.path.join(work, 'patterns.txt')
         with open(patterns, 'w') as f:
             f.write('\n'.join(pattern_lines))

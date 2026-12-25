@@ -64,7 +64,11 @@ void print_usage()
         "         sections lists each file GUID with the type of the section the pattern is in, FF if none," <<
         std::endl <<
         "         as UEFIExtract -t takes it." << std::endl <<
-        "       UEFIFind imagefile file patternsfile" << std::endl;
+        "       UEFIFind imagefile file patternsfile" << std::endl <<
+        "         A pattern is hex digits, with . for any digit, or text:words for a text in ASCII or UTF-16," <<
+        std::endl <<
+        "         in small or capital letters. Each line of a file has a mode, a result and a pattern." <<
+        std::endl;
 }
 // clang-format on
 
@@ -200,12 +204,18 @@ int main(int argc, char* argv[])
                 deepTreeParsed = true;
             }
 
+            // A text can have spaces, so it goes up to the end of the line
+            UString pattern = list.at(2);
+            const std::string::size_type text = line.find(" " UEFIFIND_TEXT_PREFIX);
+            if (text != std::string::npos)
+                pattern = UString(line.substr(text + 1).c_str());
+
             // Go find the supplied pattern
             UString found;
             UEFIFind* finder = &w;
             if (deep)
                 finder = &deepTree;
-            result = finder->find(mode, count, list.at(2), found, sections);
+            result = finder->find(mode, count, pattern, found, sections);
             if (result) {
                 std::cout
                     << line
