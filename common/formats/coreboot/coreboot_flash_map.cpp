@@ -145,15 +145,18 @@ static const FlashMapArea* innermostArea(const std::vector<FlashMapArea> & areas
     return found;
 }
 
-void findCorebootFlashAreas(ParserContext & context)
+UINT64 corebootFlashAreaEnd(const std::vector<FlashMapArea> & areas, const UINT64 offset)
 {
-    if (!context.nonPiParsing)
-        return;
-    const UByteArray & image = context.openedImage;
+    const FlashMapArea* const area = innermostArea(areas, offset);
+    return area == NULL ? UINT64_MAX : area->end;
+}
+
+std::vector<FlashMapArea> corebootFlashAreas(const UByteArray & image)
+{
     const ByteReader reader(image);
     const LE_UINT32 words[] = { COREBOOT_FLASH_MAP_SIGNATURE, COREBOOT_FLASH_MAP_SIGNATURE2 };
     const UByteArray signature(reinterpret_cast<const char*>(words), sizeof(words));
-    std::vector<FlashMapArea> & areas = context.flashMapAreas;
+    std::vector<FlashMapArea> areas;
     UINT32 maps = 0;
     for (int offset = (int)image.indexOf(signature); offset >= 0 && maps < COREBOOT_FLASH_MAP_MAX_MAPS;
          offset = (int)image.indexOf(signature, offset + (int)signature.size())) {
@@ -164,7 +167,15 @@ void findCorebootFlashAreas(ParserContext & context)
         maps++;
         placeAreas(maps, (UINT32)offset, reader.size(), header, mapAreas, areas);
     }
+    return areas;
+}
 
+void findCorebootFlashAreas(ParserContext & context)
+{
+    if (!context.nonPiParsing)
+        return;
+    context.flashMapAreas = corebootFlashAreas(context.openedImage);
+    const std::vector<FlashMapArea> & areas = context.flashMapAreas;
     std::set<UINT64> borders;
     for (size_t i = 0; i < areas.size(); i++) {
         borders.insert(areas[i].start);

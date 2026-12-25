@@ -44,7 +44,7 @@ struct RawAreaSearch {
     const UByteArray & data;
     const ByteReader reader;
     UModelIndex index; // The item the data belongs to, for messages
-    UINT32 dataOffset; // Of the data in that item, for messages
+    UINT32 dataOffset; // Of the data in the body of that item
     bool placeOnly;    // The search is for a place alone, and adds no messages
     UINT32 coveredEnd; // Up to here the data was read already for an item that turned out to be none
 };

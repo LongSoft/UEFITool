@@ -31,6 +31,7 @@
 #include "../formats.h"
 #include "../uefi/uefi_file.h"
 #include "../uefi/uefi_section.h"
+#include "coreboot_flash_map.h"
 
 #define CBFS_HASH_SIZE 32
 // In the header of an LZMA stream, behind the properties and the size of the dictionary
@@ -130,27 +131,41 @@ static UINT64 nextBoundary(const UINT32 start, const UINT32 offset)
     return start + (size + CBFS_FILE_ALIGNMENT - 1) / CBFS_FILE_ALIGNMENT * CBFS_FILE_ALIGNMENT;
 }
 
-// The files follow each other, each at the next boundary. Nothing tells how many there are
-static std::vector<CbfsFile> readFiles(const ByteReader & reader, const UINT32 start)
+// The files follow each other, each at the next boundary. Nothing tells how many there are, but firmware looks for
+// them only in the area of the flash map that they start in. The one behind it can start with files too
+static std::vector<CbfsFile> readFiles(const ByteReader & reader, const UINT32 start, const UINT64 areaEnd)
 {
     std::vector<CbfsFile> files;
     CbfsFile file;
     UINT64 offset = start;
-    while (readFile(reader, offset, file)) {
+    while (offset < areaEnd && readFile(reader, offset, file)) {
         files.push_back(file);
         offset = nextBoundary(start, file.end());
     }
     return files;
 }
 
+// Where the area of the flash map ends that has an offset in the searched data, from the start of the data on.
+// Unpacked data isn't in an area
+static UINT64 areaEndIn(const RawAreaSearch & search, const UINT32 offset)
+{
+    const TreeModel* const model = search.context.model;
+    if (!search.index.isValid() || !model->inImage(search.index))
+        return UINT64_MAX;
+    const UINT64 start = (UINT64)model->base(search.index) + model->headerSize(search.index) + search.dataOffset;
+    const UINT64 end = corebootFlashAreaEnd(search.context.flashMapAreas, start + offset);
+    return end == UINT64_MAX ? end : end - start;
+}
+
 // The blank bytes up to the next boundary belong to the last file, as those between two files to the first one
 UINT32 cbfsSize(RawAreaSearch & search, const UINT32 offset)
 {
-    const std::vector<CbfsFile> files = readFiles(search.reader, offset);
+    const UINT64 areaEnd = areaEndIn(search, offset);
+    const std::vector<CbfsFile> files = readFiles(search.reader, offset, areaEnd);
     if (files.empty())
         return 0;
     const UINT32 end = files.back().end();
-    const UINT64 boundary = nextBoundary(offset, end);
+    const UINT64 boundary = std::max<UINT64>(end, std::min(nextBoundary(offset, end), areaEnd));
     const bool blankRest = search.reader.fits(end, boundary - end)
         && isUniformByte(search.data.mid((int)end, (int)(boundary - end)), ERASED_BYTE);
     return blankRest ? (UINT32)(boundary - offset) : end - offset;
@@ -515,7 +530,7 @@ static void parseBootBlock(ParserContext & context, const ByteReader & reader, c
 USTATUS parseCbfs(ParserContext & context, const UByteArray & data, const UINT32 localOffset,
                   const UModelIndex & parent)
 {
-    const std::vector<CbfsFile> files = readFiles(ByteReader(data), 0);
+    const std::vector<CbfsFile> files = readFiles(ByteReader(data), 0, UINT64_MAX);
     if (files.empty())
         return U_INVALID_PARAMETER;
 
@@ -538,16 +553,22 @@ USTATUS parseCbfs(ParserContext & context, const UByteArray & data, const UINT32
     return U_SUCCESS;
 }
 
-ByteRanges cbfsHeaderRanges(const UByteArray & image, const UINT32 start)
+static ByteRanges headerRanges(const UByteArray & image, const std::vector<FlashMapArea> & areas,
+                               const UINT32 start)
 {
     ByteRanges ranges;
-    const std::vector<CbfsFile> files = readFiles(ByteReader(image), start);
+    const std::vector<CbfsFile> files = readFiles(ByteReader(image), start, corebootFlashAreaEnd(areas, start));
     for (size_t i = 0; i < files.size(); i++) {
         const UINT64 offset = files[i].offset;
         if (files[i].type != CBFS_FILE_EMPTY && files[i].type != CBFS_FILE_DELETED)
             ranges.push_back(std::make_pair(offset, offset + files[i].headerSize));
     }
     return ranges;
+}
+
+ByteRanges cbfsHeaderRanges(const UByteArray & image, const UINT32 start)
+{
+    return headerRanges(image, corebootFlashAreas(image), start);
 }
 
 namespace {
@@ -583,7 +604,7 @@ static std::vector<CbfsHeaders> readAllHeaders(ParserContext & context)
     for (size_t i = 0; i < items.size() && i < MAX_VERIFIED_ITEMS; i++) {
         CbfsHeaders headers;
         headers.item = items[i];
-        headers.ranges = cbfsHeaderRanges(context.openedImage, context.model->base(items[i]));
+        headers.ranges = headerRanges(context.openedImage, context.flashMapAreas, context.model->base(items[i]));
         UByteArray data;
         for (size_t k = 0; k < headers.ranges.size(); k++) {
             const UINT64 start = headers.ranges[k].first;
@@ -845,7 +866,7 @@ static CbfsWalk walkAround(const TreeModel* model, const UModelIndex & system)
     CbfsWalk walk;
     if (!model->inImage(system)) {
         const UByteArray body = model->body(system);
-        walk.files = readFiles(ByteReader(body), 0);
+        walk.files = readFiles(ByteReader(body), 0, UINT64_MAX);
         return walk;
     }
     std::vector<UModelIndex> all;
@@ -855,9 +876,11 @@ static CbfsWalk walkAround(const TreeModel* model, const UModelIndex & system)
             walk.systems.push_back(all[i]);
     }
     const UByteArray image = model->full(model->index(0, 0));
+    const std::vector<FlashMapArea> areas = corebootFlashAreas(image);
     const UINT32 base = model->base(system);
     for (size_t i = 0; i < walk.systems.size() && model->base(walk.systems[i]) <= base; i++) {
-        walk.files = readFiles(ByteReader(image), model->base(walk.systems[i]));
+        const UINT32 start = model->base(walk.systems[i]);
+        walk.files = readFiles(ByteReader(image), start, corebootFlashAreaEnd(areas, start));
         for (size_t k = 0; k < walk.files.size(); k++) {
             if (walk.files[k].offset == base)
                 return walk;
@@ -871,9 +894,10 @@ bool findCbfsWithHeaders(const TreeModel* model, const ByteRanges & headers, UIN
     std::vector<UModelIndex> systems;
     collectSystems(model, model->index(0, 0), systems);
     const UByteArray image = model->full(model->index(0, 0));
+    const std::vector<FlashMapArea> areas = corebootFlashAreas(image);
     for (size_t i = 0; i < systems.size(); i++) {
         start = model->base(systems[i]);
-        if (cbfsHeaderRanges(image, start) == headers)
+        if (headerRanges(image, areas, start) == headers)
             return true;
     }
     return false;

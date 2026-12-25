@@ -213,6 +213,7 @@ USTATUS parseRawArea(ParserContext & context, const UModelIndex & index, const U
 
     // Search for the first item
     RawAreaSearch search(context, data, index);
+    search.dataOffset = areaOffset;
     RawAreaItem found;
     USTATUS result = findNextRawAreaItem(context, search, 0, found);
     if (result) {

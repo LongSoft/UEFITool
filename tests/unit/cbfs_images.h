@@ -16,6 +16,7 @@
 #define CBFS_IMAGES_H
 
 #include <string>
+#include <vector>
 
 #include "../../common/basetypes.h"
 #include "../../common/formats/coreboot/coreboot_cbfs.h"
@@ -54,5 +55,14 @@ std::string oldStage(const UINT32 compression, const std::string & data, const U
 // An entry in the list that the data of a payload starts with
 std::string segment(const UINT32 type, const UINT32 compression, const UINT32 offset, const UINT32 size,
                     const UINT32 memorySize);
+
+struct FlashArea {
+    UINT32 offset;
+    UINT32 size;
+    const char* name;
+};
+
+// A flash map with these areas, one of which has to be called FMAP and begin where the map goes
+std::string flashMapOf(const std::vector<FlashArea> & areas, const UINT32 flashSize);
 
 #endif // CBFS_IMAGES_H

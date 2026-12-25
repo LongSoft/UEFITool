@@ -15,10 +15,13 @@
 #ifndef COREBOOT_FLASH_MAP_H
 #define COREBOOT_FLASH_MAP_H
 
+#include <vector>
+
 #include "../../basetypes.h"
 #include "../../treemodel.h"
 #include "../../ubytearray.h"
 
+struct FlashMapArea;
 struct ParserContext;
 struct RawAreaSearch;
 
@@ -64,6 +67,10 @@ UINT32 corebootFlashMapSize(RawAreaSearch & search, const UINT32 offset);
 USTATUS parseCorebootFlashMap(ParserContext & context, const UByteArray & data, const UINT32 localOffset,
                               const UModelIndex & parent);
 
+// The areas of all maps in an image, in the order of each map
+std::vector<FlashMapArea> corebootFlashAreas(const UByteArray & image);
+// Where the innermost area at an offset ends, UINT64_MAX where there is none
+UINT64 corebootFlashAreaEnd(const std::vector<FlashMapArea> & areas, const UINT64 offset);
 // Finds the areas of all maps in the opened image, for the paddings and file systems in them
 void findCorebootFlashAreas(ParserContext & context);
 

@@ -661,6 +661,78 @@ static std::string masterHeader(const UINT32 architecture = CBFS_ARCHITECTURE_NO
         + number(0);
 }
 
+// A flash map and two areas with a file system each, the second right behind the first, whose file fills its area
+static std::string adjoiningSystems(const std::string & second)
+{
+    static const UINT32 FIRST_START = 0x400;
+    static const UINT32 SECOND_START = 0x800;
+    const std::vector<FlashArea> areas = { { 0, FIRST_START, "FMAP" },
+                                           { FIRST_START, SECOND_START - FIRST_START, "RW_LEGACY" },
+                                           { SECOND_START, 0x800, "COREBOOT" } };
+    const size_t headerSize = cbfsFile(CBFS_FILE_RAW, "one", "").size();
+    const std::string data(SECOND_START - FIRST_START - headerSize, 'o');
+    return padTo(padTo(flashMapOf(areas, 0x1000), FIRST_START, '\xFF') + cbfsFile(CBFS_FILE_RAW, "one", data),
+                 SECOND_START, '\xFF')
+        + padTo(second, 0x800, '\xFF');
+}
+
+TEST_CASE("A CBFS ends with its area, also when the next one starts with files too")
+{
+    const std::string second =
+        aligned(cbfsFile(CBFS_FILE_RAW, "two", "2")) + cbfsFile(CBFS_FILE_RAW, "three", "3");
+    const UByteArray image = toBytes(adjoiningSystems(second));
+    TreeModel model;
+    FfsParser parser(&model);
+    REQUIRE(parser.parse(image) == U_SUCCESS);
+    CHECK(ParserInvariants(&model).verify(image).empty());
+    REQUIRE(countItems(model, Types::CbfsFileSystem) == 2);
+    const UModelIndex one = firstItem(model, Types::CbfsFileSystem);
+    const UModelIndex two = model.index(one.row() + 1, 0, model.parent(one));
+    CHECK(str(model.text(one)) == "RW_LEGACY");
+    CHECK(model.rowCount(one) == 1);
+    CHECK(model.fullSize(one) == 0x400);
+    CHECK(str(model.text(two)) == "COREBOOT");
+    CHECK(model.base(two) == 0x800);
+    CHECK(model.rowCount(two) == 2);
+}
+
+TEST_CASE("The blank bytes behind the last file of a CBFS end with its area")
+{
+    // An area that ends between two boundaries
+    static const UINT32 START = 0x400;
+    const std::vector<FlashArea> areas = { { 0, START, "FMAP" },
+                                           { START, 0x50, "COREBOOT" },
+                                           { 0x450, 0xBB0, "NEXT" } };
+    const std::string file = cbfsFile(CBFS_FILE_RAW, "one", std::string(0x20, 'o'));
+    REQUIRE(file.size() == 0x48);
+    const UByteArray image =
+        toBytes(padTo(padTo(flashMapOf(areas, 0x1000), START, '\xFF') + file, 0x1000, '\xFF'));
+    TreeModel model;
+    FfsParser parser(&model);
+    REQUIRE(parser.parse(image) == U_SUCCESS);
+    CHECK(ParserInvariants(&model).verify(image).empty());
+    CHECK(model.fullSize(firstItem(model, Types::CbfsFileSystem)) == 0x50);
+}
+
+TEST_CASE("The hash over the headers of a CBFS leaves out those of the area behind it")
+{
+    const std::string second = aligned(cbfsFile(CBFS_FILE_RAW, "two", "2"));
+    const std::string header = headerOf(cbfsFile(CBFS_FILE_RAW, "two", "2"), 1);
+    const std::string first = adjoiningSystems(second);
+    const std::string firstHeader = first.substr(0x400, cbfsFile(CBFS_FILE_RAW, "one", "").size());
+    // It lies behind the file systems, so that nothing in them changes
+    for (size_t i = 0; i < 2; i++) {
+        CAPTURE(i);
+        const std::string covered = i == 0 ? firstHeader : firstHeader + header;
+        std::string bytes = first;
+        bytes.replace(0xF00, HEADERS_HASH_SIZE, headersHash(covered));
+        TreeModel model;
+        FfsParser parser(&model);
+        REQUIRE(parser.parse(toBytes(bytes)) == U_SUCCESS);
+        CHECK(hasMessage(parser, "Hash of the CBFS headers is invalid") == (i == 1));
+    }
+}
+
 TEST_CASE("The info of a master header has its fields")
 {
     const std::string headers[] = { masterHeader(), masterHeader(0x10), "?" + masterHeader().substr(1),

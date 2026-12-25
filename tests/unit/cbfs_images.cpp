@@ -20,6 +20,7 @@
 #include <vector>
 
 #include "../../common/crypto/sha2.h"
+#include "../../common/formats/coreboot/coreboot_flash_map.h"
 #include "../../common/third-party/LZMA/SDK/C/LzmaEnc.h"
 #include "image_helpers.h"
 #include "unit_tests.h"
@@ -135,4 +136,24 @@ std::string segment(const UINT32 type, const UINT32 compression, const UINT32 of
         + number(0x100000)
         + number(size)
         + number(memorySize);
+}
+
+std::string flashMapOf(const std::vector<FlashArea> & areas, const UINT32 flashSize)
+{
+    const std::string flashName = "FLASH";
+    std::string map(sizeof(COREBOOT_FLASH_MAP_HEADER), '\0');
+    map.replace(0, 8, "__FMAP__");
+    map[offsetof(COREBOOT_FLASH_MAP_HEADER, MajorVersion)] = COREBOOT_FLASH_MAP_VERSION;
+    put(map, offsetof(COREBOOT_FLASH_MAP_HEADER, FlashSize), flashSize, sizeof(UINT32));
+    map.replace(offsetof(COREBOOT_FLASH_MAP_HEADER, Name), flashName.size(), flashName);
+    put(map, offsetof(COREBOOT_FLASH_MAP_HEADER, AreaCount), areas.size(), sizeof(UINT16));
+    for (size_t i = 0; i < areas.size(); i++) {
+        const std::string name = areas[i].name;
+        std::string area(sizeof(COREBOOT_FLASH_MAP_AREA), '\0');
+        put(area, offsetof(COREBOOT_FLASH_MAP_AREA, Offset), areas[i].offset, sizeof(UINT32));
+        put(area, offsetof(COREBOOT_FLASH_MAP_AREA, Size), areas[i].size, sizeof(UINT32));
+        area.replace(offsetof(COREBOOT_FLASH_MAP_AREA, Name), name.size(), name);
+        map += area;
+    }
+    return map;
 }

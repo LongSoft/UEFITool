@@ -813,6 +813,61 @@ TEST_CASE("A packed CBFS file without room moves past the items that cut its fil
     }
 }
 
+static const UINT32 MAP_START = 0x1000;
+
+// With a flash map that has COREBOOT from the first file up to this place, and another area behind it
+static std::string withAreas(std::string image, const UINT32 end)
+{
+    const std::vector<FlashArea> areas = { { MAP_START, 0x1000, "FMAP" },
+                                           { FRONT_START, end - (UINT32)FRONT_START, "COREBOOT" },
+                                           { end, (UINT32)CUT_IMAGE_SIZE - end, "RW_LEGACY" } };
+    const std::string map = flashMapOf(areas, (UINT32)CUT_IMAGE_SIZE);
+    return image.replace(MAP_START, map.size(), map);
+}
+
+TEST_CASE("A packed CBFS file never moves into the area behind its own")
+{
+    static const UINT32 AREA_END = 0x38000;
+    const std::string old = packedFileNamed("changed", 'Q');
+    const std::string rest = filledUp({ lastFile() }, AREA_END - BEHIND_START);
+    const std::string next = systemOf({ emptyFile(LARGE_ROOM), lastFile() });
+    const std::string cut = cutImage({ firstFile(), old }, { rest, next });
+    const std::string whole = withAreas(cut, AREA_END);
+    const Parsed before(whole);
+    const std::vector<UModelIndex> systems = systemsIn(before.model, before.model.index(0, 0));
+    REQUIRE(systems.size() == 3);
+    CHECK(str(before.model.text(systems[1])) == "COREBOOT");
+    CHECK(str(before.model.text(systems[2])) == "RW_LEGACY");
+    CHECK(cbfsPartsOf(&before.model, systems[0]) == std::vector<UModelIndex>(systems.begin(), systems.end() - 1));
+    CHECK(cbfsPartsOf(&before.model, systems[2]) == std::vector<UModelIndex>(1, systems[2]));
+
+    std::string image;
+    std::vector<BuildLogEntry> log;
+    const ItemChanges changes = replacing(before.raw('Q'), longData(), true);
+    const ReplaceResult result = built(before, changes, image, &log);
+    CHECK(result.error == ReplaceErrors::NoRoom);
+    CHECK(image.empty());
+    const std::string reason = str(refusalOf(before.model, changes, result, log).inTheWay.text);
+    CHECK(reason.find("no empty file has room for all of it") != std::string::npos);
+
+    // Without the map, all of it is one file system
+    const Parsed together(cut);
+    CHECK(built(together, replacing(together.raw('Q'), longData(), true), image).error == ReplaceErrors::None);
+}
+
+TEST_CASE("A CBFS file has no namesake in another area")
+{
+    static const UINT32 AREA_END = 0x38000;
+    const std::string old = packedFileNamed("changed", 'Q');
+    const std::string rest = filledUp({ emptyFile(LARGE_ROOM) }, AREA_END - BEHIND_START);
+    const Parsed before(withAreas(
+        cutImage({ firstFile(), old }, { rest, cbfsFile(CBFS_FILE_RAW, "changed", "other") }), AREA_END));
+    std::vector<BuildLogEntry> log;
+    const Parsed after(cleanlyBuilt(before, replacing(before.raw('Q'), longData(), true), log));
+    CHECK(textOf(after.model.body(after.raw('Q'))) == longData());
+    CHECK(textsOf(BuildResults::Moved, log).size() == 1);
+}
+
 TEST_CASE("Two CBFS files can move into one empty file of another part, as long as both have room")
 {
     const std::vector<std::string> front = { packedFileNamed("one", 'Q'), firstFile(), packedFileNamed("two", 'R'),
