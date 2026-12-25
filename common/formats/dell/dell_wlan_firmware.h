@@ -37,6 +37,15 @@ typedef struct DELL_WLAN_FIRMWARE_HEADER_ {
     LE_UINT32 UncompressedSize;
 } DELL_WLAN_FIRMWARE_HEADER;
 
+// What Intel's firmware for Wi-Fi adapters starts with. A list of entries follows it, each with a type and a size
+#define INTEL_WLAN_FIRMWARE_SIGNATURE 0x0A4C5749UL // IWL and a line end
+typedef struct INTEL_WLAN_FIRMWARE_HEADER_ {
+    LE_UINT32 Zero;
+    LE_UINT32 Signature;
+    CHAR8 Description[64]; // Filled up with zeros
+    LE_UINT32 Version;
+} INTEL_WLAN_FIRMWARE_HEADER;
+
 // Restore previous packing rules
 #pragma pack(pop)
 

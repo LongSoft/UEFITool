@@ -9,7 +9,7 @@ unpack to Intel's Wi-Fi firmware, which starts with four zero bytes and `IWL`.
 
 | Item type | Subtype | Shown as |
 |-----------|---------|----------|
-| `DellWlanFirmware` |  | Dell WLAN firmware |
+| `DellWlanFirmware` |  | Dell WLAN firmware, with the description in Intel's firmware as text |
 
 ## Where it is
 
@@ -19,9 +19,9 @@ fill the section.
 ## Example
 
 ```
-Name                       Type                 Subtype
+Name                       Type                 Subtype      Text
 Raw section                Section              Raw
-    Dell WLAN firmware     Dell WLAN firmware
+    Dell WLAN firmware     Dell WLAN firmware                release/core1:signed:0a1b2c3d
         Padding            Padding              Non-empty
     Dell WLAN firmware     Dell WLAN firmware
         Padding            Padding              Non-empty
@@ -34,6 +34,9 @@ Unknown 1: 3Ah
 Unknown 2: 57h
 Compression algorithm: XZ
 Uncompressed size: 1A1D70h (1711472)
+Contents: Intel Wi-Fi firmware
+Description: release/core1:signed:0a1b2c3d
+Firmware version: 89
 ```
 
 ## Layout
@@ -42,6 +45,15 @@ Uncompressed size: 1A1D70h (1711472)
 |--------|-----------|------|
 | 0 | `DELL_WLAN_FIRMWARE_HEADER` (14h bytes) | `DELL_WLAN_FIRMWARE_SIGNATURE` (DEADF00Dh), two values not known, the size of the stream and the size it unpacks to |
 | 14h | an XZ stream | with a CRC-32 check and the LZMA2 filter |
+
+Intel's firmware in the stream starts with an `INTEL_WLAN_FIRMWARE_HEADER`:
+
+| Offset | Size | What |
+|--------|------|------|
+| 0 | 4 | zero |
+| 4 | 4 | signature `IWL` and a line end |
+| 8 | 64 | description: the branch, how it is signed, and the revision of the sources |
+| 48h | 4 | version, the number that the names of Intel's files for Linux have |
 
 ## How it is found
 
@@ -66,7 +78,7 @@ The stream's own CRC-32, when it is unpacked, and that it unpacks to the size th
 
 ## Not done yet
 
-The format of Intel's Wi-Fi firmware isn't parsed.
+The entries behind the header of Intel's Wi-Fi firmware aren't items.
 
 ## Not known
 

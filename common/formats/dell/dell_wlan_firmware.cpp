@@ -36,6 +36,21 @@ UINT32 dellWlanFirmwareSize(RawAreaSearch & search, const UINT32 offset)
     return sizeof(header) + header.CompressedSize;
 }
 
+// Shows what the unpacked data are, if they are Intel's firmware, and returns its description
+static UString addIntelInfo(const UByteArray & unpacked, ItemInfo & info)
+{
+    INTEL_WLAN_FIRMWARE_HEADER firmware;
+    if (!ByteReader(unpacked).read(0, firmware)
+        || firmware.Zero != 0
+        || firmware.Signature != INTEL_WLAN_FIRMWARE_SIGNATURE)
+        return UString();
+    const UString description = fieldText(firmware.Description, sizeof(firmware.Description));
+    info.text("Contents", UString("Intel Wi-Fi firmware"));
+    info.text("Description", description);
+    info.number("Firmware version", firmware.Version);
+    return description;
+}
+
 USTATUS parseDellWlanFirmware(ParserContext & context, const UByteArray & data, const UINT32 localOffset,
                               const UModelIndex & parent)
 {
@@ -54,8 +69,11 @@ USTATUS parseDellWlanFirmware(ParserContext & context, const UByteArray & data, 
     info.hex("Unknown 2", header.Unknown2);
     info.text("Compression algorithm", UString("XZ"));
     info.size("Uncompressed size", header.UncompressedSize);
+    UString text;
+    if (isUnpacked)
+        text = addIntelInfo(unpacked, info);
     const UModelIndex index =
-        model->addItem(localOffset, Types::DellWlanFirmware, 0, UString("Dell WLAN firmware"), UString(),
+        model->addItem(localOffset, Types::DellWlanFirmware, 0, UString("Dell WLAN firmware"), text,
                        info.toString(), data.left(sizeof(header)), stream, UByteArray(), parent);
     if (isUnpacked)
         context.parseUnpackedData(index, unpacked);

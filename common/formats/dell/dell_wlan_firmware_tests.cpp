@@ -86,6 +86,83 @@ TEST_CASE("Dell's WLAN firmware entries follow each other, and each is unpacked"
     CHECK(model.body(child) == toBytes(text));
 }
 
+// XZ streams of starts of Intel's firmware for Wi-Fi adapters, in hex digits
+// The start of Intel's firmware with this text and the version 89
+static const char* const intelStream =
+    "FD377A585A0000016922DE360200210110000000A8708E86E0006700345D00006890A89B9FBA60EA5F1EBBFB8EB01158"
+    "33AD6F8F0A454DDF59BF59FAC9FF1A30EAAD43B9F9D36673CABBAEAB39D4D4D6B8A00000626BA79400014C68485C233F"
+    "9042990D010000000001595A";
+
+// The same with a text of 64 letters
+static const char* const longNameStream =
+    "FD377A585A0000016922DE360200210110000000A8708E86E0006700175D00006890A89B9FBA52D3B92194663E307263"
+    "705216D86F00000011FEA7F000012F682C64F3719042990D010000000001595A";
+
+// Without a text
+static const char* const emptyNameStream =
+    "FD377A585A0000016922DE360200210110000000A8708E86E0006700175D00006890A89B9FB85FC9374C553629686824"
+    "9052CCD2000000009A14BBA300012F682C64F3719042990D010000000001595A";
+
+// With a byte in the text that isn't printable
+static const char* const oddNameStream =
+    "FD377A585A0000016922DE360200210110000000A8708E86E00067001F5D00006890A89B9FBA60EA5EE6B658C2FD7A82"
+    "6F644094D87B164E9B822234380000000ECC84A90001376875FCE8F39042990D010000000001595A";
+
+// With another signature
+static const char* const otherSignatureStream =
+    "FD377A585A0000016922DE360200210110000000A8708E86E0006700345D00006890A89BB0BA24EA5F1EBBFB8EB01158"
+    "33AD6F8F0A454DDF59BF59FAC9FF1A30EAAD43B9F9D36673CABBAEAB39D4D4D6B8A0000035FE62FE00014C68485C233F"
+    "9042990D010000000001595A";
+
+// With another value in front of the signature
+static const char* const firstWordStream =
+    "FD377A585A0000016922DE360200210110000000A8708E86E0006700355D0000803C84D90D4040841C15B6CD99017C34"
+    "1EED13B2459B3D240F3E89C09D472A404DCB172F1DFF9E6C7980C16D9043D013FD271400000000008FAB199800014D68"
+    "096D38269042990D010000000001595A";
+
+// Cut off in front of the last byte of the version
+static const char* const shortStream =
+    "FD377A585A0000016922DE360200210110000000A8708E86E0004A002D5D00006890A89B9FBA60EA5F1EBBFB8EB01158"
+    "33AD6F8F0A454DDF59BF59FAC9FF1A30EAAD43B9F9D36673C686400000000000E5FCBF420001454B7396864C9042990D"
+    "010000000001595A";
+
+TEST_CASE("An entry with Intel's firmware shows its description and version")
+{
+    static const UINT32 WHOLE_SIZE = 104;
+    const struct {
+        const char* stream;
+        UINT32 unpackedSize;
+        const char* text; // NULL if it isn't Intel's
+    } cases[] = {
+        { intelStream, WHOLE_SIZE, "release/core1:signed:0a1b2c3d" },
+        { longNameStream, WHOLE_SIZE, "nnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnn" },
+        { emptyNameStream, WHOLE_SIZE, "" },
+        { oddNameStream, WHOLE_SIZE, "rel" },
+        { otherSignatureStream, WHOLE_SIZE, NULL },
+        { firstWordStream, WHOLE_SIZE, NULL },
+        { shortStream, 75, NULL },
+    };
+    for (size_t i = 0; i < sizeof(cases) / sizeof(cases[0]); i++) {
+        CAPTURE(i);
+        const std::string bytes = entry(bytesOfHex(cases[i].stream), cases[i].unpackedSize);
+        const UByteArray image = imageWithControllerFirmware("data" + bytes + "data");
+        TreeModel model;
+        FfsParser parser(&model);
+        REQUIRE(parser.parse(image) == U_SUCCESS);
+        CHECK(ParserInvariants(&model).verify(image).empty());
+        CHECK_FALSE(hasMessage(parser, "Dell WLAN firmware can't be unpacked"));
+        const UModelIndex index = firstItem(model, Types::DellWlanFirmware);
+        const std::string info = str(model.info(index));
+        const bool isIntel = cases[i].text != NULL;
+        std::string text;
+        if (isIntel)
+            text = cases[i].text;
+        CHECK(str(model.text(index)) == text);
+        CHECK((info.find("Contents: Intel Wi-Fi firmware\n") != std::string::npos) == isIntel);
+        CHECK((info.find("Firmware version: 89") != std::string::npos) == isIntel);
+    }
+}
+
 TEST_CASE("An entry that can't be unpacked is an error, and data that only start like one stay what they are")
 {
     const std::string text = unpackedText();
