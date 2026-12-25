@@ -281,6 +281,8 @@ def guid_bytes(text):
 
 FFS3_GUID = guid_bytes('5473C07A-3DCB-4DCA-BD6F-1E9689E7349A')
 OTHER_GUID = '22222222-0000-0000-0000-000000000001'
+CBFS_ALIGNMENT, CBFS_FIRST_AREA = 64, 0x400
+CBFS_BOOTBLOCK, CBFS_PAYLOAD, CBFS_RAW = 0x01, 0x20, 0x50
 
 
 def ffs_file(name, ftype, body, state=0xF8):
@@ -962,6 +964,53 @@ def phoenix_range_listed_twice():
     return drivers + top_volume([filled(f) for f in files], 0xFFFFFFFF)
 
 
+def cbfs_file(name, kind, data, attributes=b''):
+    """A file of coreboot with the empty bytes up to the next one. Its name ends with a zero at least."""
+    name = name.encode() + bytes(16 - len(name) % 16)
+    first = 24 + len(name)
+    header = struct.pack('>8sIIII', b'LARCHIVE', len(data), kind, first if attributes else 0,
+                         first + len(attributes)) + name + attributes
+    return header + data + b'\xff' * (-len(header + data) % CBFS_ALIGNMENT)
+
+
+def cbfs_empty(size):
+    """An empty file that takes so many bytes with its header"""
+    header = struct.pack('>8sIIII', b'LARCHIVE', size - 28, 0xFFFFFFFF, 0, 28) + bytes(4)
+    return header + b'\xff' * (size - len(header))
+
+
+def cbfs_headers(files):
+    """What the hash over the headers of coreboot files covers"""
+    return b''.join(f[:struct.unpack_from('>I', f, 20)[0]] for f in files if f[12:16] != b'\xff' * 4)
+
+
+def flash_map(size, areas):
+    """coreboot's flash map with the (start, end, name) of each area"""
+    header = struct.pack('<8sBBQI32sH', b'__FMAP__', 1, 1, 0, size, b'FLASH', len(areas))
+    return header + b''.join(struct.pack('<II32sH', start, end - start, name, 0) for start, end, name in areas)
+
+
+def coreboot_adjoining_areas():
+    """Two areas of coreboot's flash map with files, directly behind each other. The file in the first one fills
+    it, so it can't get larger: the empty file behind it is in the other area, where coreboot doesn't look."""
+    drivers = volume([ffs_file('66666666-0000-0000-0000-00000000000%u' % i, 0x07, sections(
+        raw_section(junk(0x40, i) * 0x18), section(0x15, ('Driver%u' % i).encode('utf-16-le') + bytes(2))))
+        for i in range(2)])
+    stream = lzma_alone(drivers)
+    attribute = struct.pack('>4sIII', b'BCZL', 16, 1, len(drivers))
+    first = cbfs_file('img/drivers', CBFS_RAW, stream, attribute)
+    segments = struct.pack('>4sIIQII', b'CODE', 1, 56, 0x800000, len(stream), len(drivers))
+    segments += struct.pack('>4sIIQII', b'ENTR', 0, 0, 0x800000, 0, 0)
+    second = [cbfs_file('config', CBFS_RAW, b'CONFIG_VENDOR_EMULATION=y\n'),
+              cbfs_file('fallback/payload', CBFS_PAYLOAD, segments + stream), cbfs_empty(0x2000)]
+    anchor = b'\xadMdtHsh\x15' + struct.pack('>I', 2)
+    covered = cbfs_headers(second + [cbfs_file('bootblock', CBFS_BOOTBLOCK, anchor + bytes(32))])
+    second.append(cbfs_file('bootblock', CBFS_BOOTBLOCK, anchor + hashlib.sha256(covered).digest()))
+    start, end = CBFS_FIRST_AREA + len(first), CBFS_FIRST_AREA + len(first) + sum(len(f) for f in second)
+    areas = [(0, CBFS_FIRST_AREA, b'FMAP'), (CBFS_FIRST_AREA, start, b'FW_MAIN_A'), (start, end, b'COREBOOT')]
+    return flash_map(end, areas).ljust(CBFS_FIRST_AREA, b'\xff') + first + b''.join(second)
+
+
 def acm_v0_with_info_table(chipset_count):
     """A startup ACM of header version 0 with a 2048-bit key, whose information table points to a chipset ID
     list of chipset_count entries right after it, and to no other list."""
@@ -1258,6 +1307,7 @@ def builders(corpus):
         'crafted-hashes-of-two-equal-driver-volumes.bin': lambda: hashes_of_two_equal_volumes(driver_volume()),
         'crafted-hashes-of-one-of-two-equal-volumes.bin': hashes_of_one_of_two_equal_volumes,
         'crafted-phoenix-range-listed-twice.bin': phoenix_range_listed_twice,
+        'crafted-coreboot-adjoining-areas.bin': coreboot_adjoining_areas,
         'crafted-boot-guard-acm-lists-and-ecdsa-km.bin': boot_guard_acm_lists_and_ecdsa_km,
         'crafted-boot-guard-ecc-manifests.bin': boot_guard_ecc_manifests,
         'crafted-microcode-with-ami-table.bin': microcode_with_ami_table,

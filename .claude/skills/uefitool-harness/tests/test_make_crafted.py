@@ -11,6 +11,7 @@ import tempfile
 import unittest
 
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', 'scripts'))
+import cbfsimage  # noqa: E402
 import make_crafted  # noqa: E402
 
 
@@ -128,6 +129,14 @@ class Builders(unittest.TestCase):
         self.assertEqual(make_crafted.junk(100), make_crafted.junk(100))
         self.assertNotEqual(make_crafted.junk(100, 1), make_crafted.junk(100))
         self.assertIn('bf-junk-64m', make_crafted.WORST_CASES)
+
+    def test_coreboot_files_fill_the_first_of_two_areas(self):
+        image = make_crafted.coreboot_adjoining_areas()
+        first, second = cbfsimage.file_systems(image)
+        self.assertEqual((first.end, second.end), (second.start, len(image)))
+        self.assertEqual([[f.name for f in system.files] for system in (first, second)],
+                         [['img/drivers'], ['config', 'fallback/payload', '', 'bootblock']])
+        self.assertEqual([cbfsimage.unpacked(image, f)[1] for f in first.files + second.files], [[]] * 5)
 
     def test_extended_section_header(self):
         s = make_crafted.ext_section(0x19, b'abc')
