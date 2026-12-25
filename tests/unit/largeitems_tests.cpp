@@ -751,6 +751,62 @@ TEST_CASE("The cores of the new image decide whether a volume can become one of 
     }
 }
 
+static std::string longSection(const std::string & section)
+{
+    return textOf(withSectionHeader(toBytes(section), true));
+}
+
+// A file with the longer header, whatever its size is, and the right checksum for that
+static std::string longFile(const std::string & file)
+{
+    std::string bytes = textOf(withFileHeader(toBytes(file), true));
+    const size_t sumOffset = offsetof(EFI_FFS_FILE_HEADER, IntegrityCheck);
+    bytes[sumOffset] = 0;
+    UINT8 sum = 0;
+    for (size_t i = 0; i < sizeof(EFI_FFS_FILE_HEADER2); i++) {
+        if (i != sumOffset + 1 && i != offsetof(EFI_FFS_FILE_HEADER, State))
+            sum = (UINT8)(sum + (UINT8)bytes[i]);
+    }
+    bytes[sumOffset] = (char)(UINT8)(0U - sum);
+    return bytes;
+}
+
+TEST_CASE("Data that take what a shorter header gives up are laid out anew")
+{
+    static const size_t SIZE = 0x1000;
+    static const size_t ALIGNMENT = 0x10;
+    // The data of the file begin at a multiple of 10h behind the longer header, which the file doesn't need
+    const std::string file = longFile(ffsFile('R', EFI_FV_FILETYPE_RAW, std::string(SIZE, 'r'), ALIGNED_TO_10H));
+    const std::string files = padFile(FILE_HEADER + ALIGNMENT) + file + fileWith('B', 0x20);
+    const Parsed before(imageWith(files, EFI_FIRMWARE_FILE_SYSTEM3_GUID));
+    const UModelIndex oldFile = before.file('R');
+    REQUIRE(before.model.headerSize(oldFile) == sizeof(EFI_FFS_FILE_HEADER2));
+    REQUIRE((before.model.offset(oldFile) + sizeof(EFI_FFS_FILE_HEADER2)) % ALIGNMENT == 0);
+    const std::string body(SIZE + sizeof(EFI_FFS_FILE_HEADER2) - FILE_HEADER, 's');
+    const BuildOutcome outcome = outcomeOf(before, ChangeKinds::ReplaceBody, oldFile, body);
+    CHECK(outcome.refusals.empty());
+    CHECK(questionsOf(outcome) == "");
+    const Parsed after(textOf(outcome.image));
+    CHECK(after.messages == before.messages);
+    const UModelIndex newFile = after.file('R');
+    CHECK(after.model.headerSize(newFile) == FILE_HEADER);
+    CHECK((after.model.offset(newFile) + FILE_HEADER) % ALIGNMENT == 0);
+    CHECK(textOf(after.model.body(newFile)) == body);
+
+    // A volume behind a filler keeps its place in the same way
+    const std::string small = longSection(volumeSection(fullVolume(0x4000)));
+    const Parsed volume(imageWith(volumeFile(fillerOf(4) + small), EFI_FIRMWARE_FILE_SYSTEM3_GUID));
+    const UModelIndex section = volume.model.index(1, 0, volume.file('V'));
+    const std::string larger = fullVolume(0x4000) + std::string(4, '\0');
+    std::string image;
+    REQUIRE(built(volume, replacing(section, larger, true), image).error == ReplaceErrors::None);
+    const Parsed newVolume(image);
+    const UModelIndex newSection = newVolume.model.index(1, 0, newVolume.file('V'));
+    CHECK(newVolume.model.headerSize(newSection) == SECTION_HEADER);
+    CHECK(dataPlace(newVolume, newSection) == dataPlace(volume, section));
+    CHECK(textOf(newVolume.model.body(newSection)) == larger);
+}
+
 TEST_CASE("A hash over the header of a volume that becomes one of version 3 is asked about as well")
 {
     Parsed before(imageWith(fileWith('A', 0x20), EFI_FIRMWARE_FILE_SYSTEM2_GUID));

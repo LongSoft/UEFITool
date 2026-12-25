@@ -1459,7 +1459,9 @@ bool FfsBuilder::buildItemsIn(const UModelIndex & index, BuiltBytes & data)
         const BuiltBytes item = buildItem(child);
         const VolumePart part = { child, item.bytes, 0, UModelIndex() };
         parts.push_back(part);
-        hasOtherSizes = hasOtherSizes || (UINT32)item.bytes.size() != model->fullSize(child);
+        // With another header, the data begin elsewhere even in an item of the same size
+        hasOtherSizes =
+            hasOtherSizes || (UINT32)item.bytes.size() != model->fullSize(child) || headerGrowthOf(child) != 0;
         data.bytes += item.bytes;
         data.bytes += buildAlignmentBytes(child, (UINT32)data.bytes.size());
         if (!data.changed.isValid())
@@ -1780,9 +1782,10 @@ bool FfsBuilder::canUsePaddingBehind(const UModelIndex & index, const std::vecto
     const UINT8 type = model->type(index);
     const bool canGrow = type == Types::File || type == Types::Section;
     for (size_t i = 0; i < parts.size(); i++) {
-        if ((UINT32)parts[i].bytes.size() == model->fullSize(parts[i].index))
+        const UModelIndex & item = parts[i].index;
+        if ((UINT32)parts[i].bytes.size() == model->fullSize(item) && headerGrowthOf(item) == 0)
             continue;
-        if (!isCompressedBios(model, parts[i].index) || (canGrow && i + 1 == parts.size()))
+        if (!isCompressedBios(model, item) || (canGrow && i + 1 == parts.size()))
             return false;
     }
     return true;
