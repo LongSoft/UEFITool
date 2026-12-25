@@ -63,6 +63,7 @@
 #include "../../common/nvramparser.h"
 #include "../../common/parserinvariants.h"
 #include "../../common/resolver.h"
+#include "../../common/third-party/LZMA/LzmaCompress.h"
 #include "../../common/third-party/brotli/include/brotli/encode.h"
 #include "../../common/third-party/zlib/zlib.h"
 #include "../../common/types.h"
@@ -404,6 +405,16 @@ std::string lzmaSection(const std::string & compressed)
     put(header, offsetof(EFI_GUID_DEFINED_SECTION, DataOffset), GUIDED_SECTION_DATA_OFFSET, 2);
     put(header, offsetof(EFI_GUID_DEFINED_SECTION, Attributes), EFI_GUIDED_SECTION_PROCESSING_REQUIRED, 2);
     return ffsSection(EFI_SECTION_GUID_DEFINED, header + compressed);
+}
+
+std::string lzmaSectionOf(const std::string & data)
+{
+    std::vector<UINT8> stream(data.size() * 2 + 0x100);
+    UINT32 size = (UINT32)stream.size();
+    REQUIRE(LzmaCompress(reinterpret_cast<const UINT8*>(data.data()), (UINT32)data.size(), stream.data(), &size,
+                         0x800000)
+            == U_SUCCESS);
+    return lzmaSection(std::string(reinterpret_cast<const char*>(stream.data()), size));
 }
 
 std::string compressedSection(const UByteArray & stream, const UINT32 unpackedSize)

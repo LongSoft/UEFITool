@@ -197,6 +197,11 @@ static LayoutItem layoutItemOf(const TreeModel* model, const StayReason & reason
         item.offset = facts.newSize - (facts.oldSize - item.offset) + oldSize - item.size;
         item.isFixed = true;
     }
+    // The old place can be a wrong one for the data behind a header of another size
+    const bool hasOtherHeader = isFile && item.alignedOffset != model->headerSize(part.index);
+    const bool isUnaligned = hasOtherHeader && (item.offset + item.alignedOffset) % item.alignment != 0;
+    if (isUnaligned && !item.isFixed)
+        item.offset = UINT32_MAX;
     return item;
 }
 
@@ -360,7 +365,9 @@ static VolumeLayout layOutParts(const TreeModel* model, ItemPlaces & places, con
                                 const std::vector<VolumePart> & parts, const UINT32 bodySize,
                                 const LatestStarts & latestStarts, const LayoutFreedom & freedom)
 {
-    const VolumeFacts facts = factsOf(model, volume, bodySize);
+    VolumeFacts facts = factsOf(model, volume, bodySize);
+    if (freedom.ffsVersion != 0)
+        facts.ffsVersion = freedom.ffsVersion;
     VolumeLayout layout = VolumeLayout();
     layout.usedSpace = facts.newSize;
 

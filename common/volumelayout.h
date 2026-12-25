@@ -26,7 +26,7 @@ WITHOUT WARRANTIES OR REPRESENTATIONS OF ANY KIND, EITHER EXPRESS OR IMPLIED.
 struct VolumePart {
     UModelIndex index;
     UByteArray bytes;
-    size_t newItem; // The number of a new one
+    size_t newItem;        // The number of a new one
     UModelIndex neighbour; // The item that a new one goes next to, invalid for one that goes into the volume
 };
 
@@ -46,9 +46,10 @@ struct PassedPart {
 
 // What the items of a volume may do beyond moving up and down, when it lacks room
 struct LayoutFreedom {
-    bool canPass; // Those that have to stay
-    UINT8 order;  // Of its drivers, one of FileOrders
-    LayoutFreedom() : canPass(false), order(FileOrders::Old) { }
+    bool canPass;     // Those that have to stay
+    UINT8 order;      // Of its drivers, one of FileOrders
+    UINT8 ffsVersion; // That the volume gets, 0 for the one it has
+    LayoutFreedom() : canPass(false), order(FileOrders::Old), ffsVersion(0) { }
 };
 
 // An item that has to stay, and why
@@ -75,12 +76,12 @@ struct VolumeLayout {
     size_t reordered;    // How many files changed places at least, when the drivers may get another order
     UINT32 missing;      // How many bytes are too few
     UINT32 missingAtEnd; // The same at the end of a volume whose items may pass others, 0 if they can't get there
-    UModelIndex blockedBy;        // The item that stays and is in the way, invalid for the end of the volume
-    UModelIndex keepsSize;        // One that has to end with the volume, and can't with its new size
-    UINT8 endProblem;             // Why not
+    UModelIndex blockedBy; // The item that stays and is in the way, invalid for the end of the volume
+    UModelIndex keepsSize; // One that has to end with the volume, and can't with its new size
+    UINT8 endProblem;      // Why not
     std::vector<StayingPart> staying;
     std::vector<MovedPart> shortened; // Empty pad files that begin further up now, as something points into them
-    UINT32 oldRoom; // What the empty pad files of the volume took, and what the new ones do
+    UINT32 oldRoom;                   // What the empty pad files of the volume took, and what the new ones do
     UINT32 newRoom;
 };
 

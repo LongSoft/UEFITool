@@ -34,6 +34,7 @@ WITHOUT WARRANTIES OR REPRESENTATIONS OF ANY KIND, EITHER EXPRESS OR IMPLIED.
 #include "renewedhashes.h"
 #include "treemodel.h"
 #include "volumelayout.h"
+#include "volumeversion.h"
 
 // How many hashes over a field the log names. An image can have as many over each of its fields as it likes
 #define MAX_FIELD_PROTECTORS 16
@@ -55,20 +56,23 @@ enum : UINT8 {
     Linked = 10,   // Code that runs in place and moved, linked for its new address
     Inserted = 11,
     Removed = 12,
-    NotLinked = 13, // New code that can't run in its place, as it can't be linked for it
-    Unaligned = 14, // New code that is linked for its place, but asks for more alignment than that has
-    Renewed = 15,   // A hash that no signature covers, calculated anew over a change
-    Passed = 16,    // A file that is on the other side of one that has to stay now. That one is the cause. For a
-                    // new file, the volume stands for it
-    Reordered = 17, // A volume whose drivers got another order
-    Widened = 18,   // Data packed with a larger LZMA window than before
-    Shrunk = 19,    // A compressed BIOS binary that left more empty bytes behind it, or a CBFS that has another
-                    // empty file
-    Stays = 20,  // From here on it isn't what the build did, but what it decided on the way and why: an item that
+    NotLinked = 13,   // New code that can't run in its place, as it can't be linked for it
+    Unaligned = 14,   // New code that is linked for its place, but asks for more alignment than that has
+    Renewed = 15,     // A hash that no signature covers, calculated anew over a change
+    Passed = 16,      // A file that is on the other side of one that has to stay now. That one is the cause. For a
+                      // new file, the volume stands for it
+    Reordered = 17,   // A volume whose drivers got another order
+    Widened = 18,     // Data packed with a larger LZMA window than before
+    Shrunk = 19,      // A compressed BIOS binary that left more empty bytes behind it, or a CBFS that has another
+                      // empty file
+    OtherHeader = 20, // A section or file with a longer or shorter header than before, or the filler in front of
+                      // one, which has other bytes for that
+    NewVersion = 21,  // A volume that is one of version 3 of the file system now
+    Stays = 22,  // From here on it isn't what the build did, but what it decided on the way and why: an item that
                  // has to stay where it is
-    Tried = 21,  // What a build tried, and how far that led
-    Failed = 22, // Why there is no image
-    Unchanged = 23 // A field over a change that has the value it had
+    Tried = 23,  // What a build tried, and how far that led
+    Failed = 24, // Why there is no image
+    Unchanged = 25 // A field over a change that has the value it had
 };
 }
 
@@ -130,7 +134,9 @@ enum : UINT8 {
         13,                // A new compressed BIOS binary has more or less data in it than the old one, or that of
                            // a coreboot file is too large for its memory
     OverwritesItself = 14, // A stage of coreboot has too little memory to be unpacked over itself
-    UnusableStream = 15    // New packed data for coreboot that its unpacker doesn't support
+    UnusableStream = 15,   // New packed data for coreboot that its unpacker doesn't support
+    NeedsVersion3 = 16     // An item gets too large for a volume of version 2 of the file system, and that can't
+                           // become one of version 3. The item in the way tells why
 };
 }
 
@@ -353,6 +359,9 @@ private:
     bool lacksRoomForFiles;                              // Whether that is what made the build fail
     std::vector<MovedCbfsFile> movedCbfsFiles;
     bool hasNewCbfsParts; // Whether one of these goes elsewhere than in the last round, or has other bytes
+    std::map<const void*, UINT32> headerGrowths;    // By the item, how much longer its header is, modulo 4 GB
+    std::map<const void*, UModelIndex> newVersions; // By the volume that becomes one of version 3, what needs it
+    std::map<const void*, VersionProblem> versionProblems; // By the volume
 
     void reset();
     void clearResults();
@@ -396,6 +405,13 @@ private:
     bool checkPlaces(const UModelIndex & index, const Distance & around, const UModelIndex & moved,
                      const bool isInCore);
     void setDistance(const UModelIndex & index, const UINT32 from, const UINT32 to);
+    UINT32 headerGrowthOf(const UModelIndex & index) const;
+    UINT8 versionOf(const UModelIndex & volume) const;
+    bool getVersion3(const UModelIndex & index, const UModelIndex & volume, const bool isNew);
+    UModelIndex fillerInFrontOf(const UModelIndex & section, const UINT32 room) const;
+    bool fitHeader(const UModelIndex & index, const bool isWhole, BuiltBytes & item);
+    bool fitNewHeader(const UModelIndex & index, const UModelIndex & volume, const bool isFile, UByteArray & item);
+    UByteArray partBeforeHeader(const std::vector<VolumePart> & parts, const size_t part);
     void linkCode(const UModelIndex & index, BuiltBytes & item);
     void linkNewCode(const UModelIndex & index, const UModelIndex & holder, const UINT32 place, const bool isFile,
                      UByteArray & item);
@@ -427,6 +443,7 @@ private:
                             std::vector<const ProtectedBytes*> & found) const;
     std::vector<UModelIndex> protectorsOf(const ByteRanges & places) const;
     BuiltBytes asIs(const UModelIndex & index) const;
+    void makeVersion3(const UModelIndex & index, BuiltBytes & item);
     BuiltBytes buildItem(const UModelIndex & index);
     BuiltBytes buildChanged(const UModelIndex & index);
     BuiltBytes buildFitEntry(const UModelIndex & index, const NewReference & change);
@@ -439,6 +456,7 @@ private:
     bool buildItemsIn(const UModelIndex & index, BuiltBytes & data);
     bool insertItems(const UModelIndex & index, const UINT8 place, std::vector<VolumePart> & parts);
     bool insertInto(const UModelIndex & index, std::vector<VolumePart> & parts);
+    bool insertsBetween(const UModelIndex & first, const UModelIndex & second) const;
     UByteArray buildNewItem(const UModelIndex & index, const UModelIndex & holder, const size_t number);
     bool placeFiles(const UModelIndex & index, const std::vector<VolumePart> & parts, BuiltBytes & data);
     bool canJoin(const UModelIndex & index, const std::vector<VolumePart> & parts, const size_t part) const;

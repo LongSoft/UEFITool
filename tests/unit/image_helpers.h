@@ -112,6 +112,9 @@ std::string teSection(const UINT64 imageBase, const UINT16 strippedSize, const U
                       const UINT32 relocationsAddress = 0);
 // A GUIDed section of LZMA compressed data that needs processing, its data right after its 24-byte header
 std::string lzmaSection(const std::string & compressed);
+
+// A GUIDed section with the data packed the way EDK2 does it, and bytes to spare behind the stream
+std::string lzmaSectionOf(const std::string & data);
 // A compressed section with a stream in it that unpacks to this size
 std::string compressedSection(const UByteArray & stream, const UINT32 unpackedSize);
 

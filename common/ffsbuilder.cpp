@@ -118,6 +118,8 @@ void FfsBuilder::reset()
     newOrders.clear();
     singlePackings.clear();
     movedCbfsFiles.clear();
+    headerGrowths.clear();
+    versionProblems.clear();
 }
 
 void FfsBuilder::clearResults()
@@ -131,6 +133,7 @@ void FfsBuilder::clearResults()
     lacksRoomForFiles = false;
     hasNewCbfsParts = false;
     movedUpdates.clear();
+    newVersions.clear();
 }
 
 // Only the innermost item that can't be built tells the reason, those around it follow
@@ -427,6 +430,7 @@ void FfsBuilder::startOver(const BuildStart & start)
     newReferences.clear();
     newHashes.clear();
     movedCbfsFiles.clear();
+    headerGrowths.clear();
 }
 
 // Lets the sections in a volume that were packed anew have a larger window. Returns false if there are none that
@@ -710,6 +714,7 @@ void FfsBuilder::buildUntilPlacesStay(const UModelIndex & root, UByteArray & ima
     for (size_t i = 0; i < MAX_LINK_ROUNDS; i++) {
         const std::map<const void*, UINT32> oldDistances = distances;
         const std::vector<UINT32> oldPlaces = newPlaces;
+        const std::map<const void*, UINT32> oldGrowths = headerGrowths;
         clearResults();
         image = buildRoot(root);
         const bool isBuilt = failure.error == ReplaceErrors::None;
@@ -717,8 +722,9 @@ void FfsBuilder::buildUntilPlacesStay(const UModelIndex & root, UByteArray & ima
         const bool hasNewReferences = isBuilt && markFitEntries();
         const bool hasNewParts = isBuilt && hasNewCbfsParts;
         const bool isRefused = isBuilt && failure.error != ReplaceErrors::None;
-        const bool isSettled =
-            distances == oldDistances && newPlaces == oldPlaces && !hasNewReferences && !hasNewParts;
+        const bool isAtSamePlaces =
+            distances == oldDistances && newPlaces == oldPlaces && headerGrowths == oldGrowths;
+        const bool isSettled = isAtSamePlaces && !hasNewReferences && !hasNewParts;
         const bool hasNewAddresses = hasMovedCode || hasNewCode || hasNewReferences || hasNewParts;
         if (isRefused || isSettled || !hasNewAddresses)
             return;
@@ -844,10 +850,13 @@ FfsBuilder::Distance FfsBuilder::distanceOf(const UModelIndex & index, const Dis
     return own;
 }
 
-// How far the items in an item move with it. Packed data is unpacked to the same address wherever it lies
+// How far the items in an item move, with it and by its header. Packed data is unpacked to the same address
+// wherever it lies
 FfsBuilder::Distance FfsBuilder::distanceIn(const UModelIndex & index, const Distance & own) const
 {
     Distance inside = own;
+    inside.inImage += headerGrowthOf(index);
+    inside.inVolume += headerGrowthOf(index);
     if (model->type(index) == Types::Volume)
         inside.inVolume = 0;
     if (isPacked(model, index))
@@ -1070,7 +1079,7 @@ void FfsBuilder::linkNewCode(const UModelIndex & index, const UModelIndex & hold
     UINT8 fileType = 0;
     EFI_FFS_FILE_HEADER header;
     if (isFile && ByteReader(item).read(0, header)) {
-        images = imagesInFile(item, volumeRecord.ffsVersion, volumeRecord.revision);
+        images = imagesInFile(item, versionOf(volume), volumeRecord.revision);
         oldImages = imagesInFile(oldItem, volumeRecord.ffsVersion, volumeRecord.revision);
         fileType = header.Type;
     }
@@ -1078,7 +1087,7 @@ void FfsBuilder::linkNewCode(const UModelIndex & index, const UModelIndex & hold
         UModelIndex file = holder;
         while (model->type(file) != Types::File && file != volume)
             file = model->parent(file);
-        images = imagesInSection(item, volumeRecord.ffsVersion);
+        images = imagesInSection(item, versionOf(volume));
         oldImages = imagesInSection(oldItem, volumeRecord.ffsVersion);
         fileType = model->subtype(file);
     }
@@ -1293,8 +1302,11 @@ UByteArray FfsBuilder::buildNewItem(const UModelIndex & index, const UModelIndex
     const bool isFile = model->type(holder) == Types::Volume;
     if (isFile)
         (void)model->record(holder, volumeRecord);
+    const UModelIndex volume = isFile ? holder : model->findParentOfType(holder, Types::Volume);
+    if (!fitNewHeader(index, volume, isFile, item))
+        return item;
     FieldFacts facts = { };
-    facts.ffsVersion = volumeRecord.ffsVersion;
+    facts.ffsVersion = volume.isValid() ? versionOf(volume) : volumeRecord.ffsVersion;
     facts.volumeRevision = volumeRecord.revision;
     std::vector<FieldCalculator> fields = sectionFields();
     if (isFile) {
@@ -1368,6 +1380,24 @@ bool FfsBuilder::insertItems(const UModelIndex & index, const UINT8 place, std::
                         + UString(insertPlaceName(place)));
     }
     return parts.size() > count;
+}
+
+// Whether a new item goes between two that follow each other
+bool FfsBuilder::insertsBetween(const UModelIndex & first, const UModelIndex & second) const
+{
+    const struct {
+        UModelIndex index;
+        UINT8 place;
+    } sides[] = { { first, InsertPlaces::Behind }, { second, InsertPlaces::Before } };
+    for (size_t i = 0; i < sizeof(sides) / sizeof(sides[0]); i++) {
+        const std::map<const void*, std::vector<size_t>>::const_iterator found =
+            insertions.find(sides[i].index.internalPointer());
+        for (size_t k = 0; found != insertions.end() && k < found->second.size(); k++) {
+            if (newItems[found->second[k]]->place == sides[i].place)
+                return true;
+        }
+    }
+    return false;
 }
 
 // Adds the new items that go into an item behind the last section, or where a volume has room
@@ -1572,6 +1602,7 @@ bool FfsBuilder::placeFiles(const UModelIndex & index, const std::vector<VolumeP
     LayoutFreedom freedom;
     freedom.canPass = passingVolumes.count(index.internalPointer()) > 0;
     freedom.order = orderOf(index);
+    freedom.ffsVersion = versionOf(index);
     VolumeLayout layout = layOutVolume(model, places, index, parts, oldSize, freedom);
     logLayout(index, parts, layout);
     if (layout.missing > 0 && isInFile && !canGrow)
@@ -1905,18 +1936,19 @@ bool FfsBuilder::joinItems(const UModelIndex & index, const std::vector<VolumePa
     for (size_t i = 0; i < parts.size(); i++) {
         const UModelIndex & item = parts[i].index;
         const bool isNew = !item.isValid();
+        const UByteArray bytes = partBeforeHeader(parts, i);
         UByteArray oldBytes;
         bool isAsItWas = false;
         if (!isNew) {
             const UINT32 position = model->offset(item) - model->headerSize(index); // As it was
             oldBytes = model->alignmentBytes(item);
-            isAsItWas = (UINT32)data.bytes.size() == position && parts[i].bytes == model->full(item);
+            isAsItWas = (UINT32)data.bytes.size() == position && bytes == model->full(item);
             setDistance(item, position, (UINT32)data.bytes.size());
         }
         else {
             newPlaces[parts[i].newItem] = model->headerSize(index) + (UINT32)data.bytes.size();
         }
-        data.bytes += parts[i].bytes;
+        data.bytes += bytes;
         const UINT32 end = (UINT32)data.bytes.size();
         // The last section is followed by such bytes only in some files
         const bool isFollowed = i + 1 < parts.size() || !oldBytes.isEmpty();
@@ -2203,6 +2235,218 @@ VOLUME_RECORD FfsBuilder::volumeAround(const UModelIndex & index) const
     return volumeRecord;
 }
 
+UINT32 FfsBuilder::headerGrowthOf(const UModelIndex & index) const
+{
+    const std::map<const void*, UINT32>::const_iterator growth = headerGrowths.find(index.internalPointer());
+    return growth == headerGrowths.end() ? 0 : growth->second;
+}
+
+// The version of the file system that a volume has now, 0 for one of another format
+UINT8 FfsBuilder::versionOf(const UModelIndex & volume) const
+{
+    VOLUME_RECORD volumeRecord = { };
+    if (newVersions.count(volume.internalPointer()) > 0)
+        return FFS_VERSION_3;
+    return model->record(volume, volumeRecord) ? volumeRecord.ffsVersion : 0;
+}
+
+// Lets a volume be one of version 3 for an item that needs a longer header. Returns false when it can't become one
+bool FfsBuilder::getVersion3(const UModelIndex & index, const UModelIndex & volume, const bool isNew)
+{
+    if (versionOf(volume) == FFS_VERSION_3)
+        return true;
+    const void* const key = volume.internalPointer();
+    if (versionProblems.count(key) == 0)
+        versionProblems[key] = problemOfVersion3(*model, volume);
+    const VersionProblem & problem = versionProblems[key];
+    if (!problem.text.isEmpty()) {
+        addLogEntry(index, BuildResults::Tried, UString("Needs a longer header, which only FFSv3 has"));
+        setFailure(ReplaceErrors::NeedsVersion3, index, problem.text, 0, problem.item);
+        return false;
+    }
+    newVersions[key] = isNew ? UModelIndex() : index;
+    return true;
+}
+
+// The section right in front of one with a volume, if it only aligns that and the changes leave both next to each
+// other. It has to have so many bytes to give. Invalid if there is none
+UModelIndex FfsBuilder::fillerInFrontOf(const UModelIndex & section, const UINT32 room) const
+{
+    if (section.row() == 0)
+        return UModelIndex();
+    const UModelIndex filler = model->index(section.row() - 1, 0, model->parent(section));
+    const bool isRaw = model->type(filler) == Types::Section && model->subtype(filler) == EFI_SECTION_RAW;
+    if (!isRaw || changedItems.count(filler.internalPointer()) > 0)
+        return UModelIndex();
+    const UByteArray body = model->body(filler);
+    if ((UINT32)body.size() < room || (!body.isEmpty() && !isUniformByte(body, (UINT8)body.at(0))))
+        return UModelIndex();
+    if (removedItems.count(filler.internalPointer()) > 0 || insertsBetween(filler, section))
+        return UModelIndex();
+    return filler;
+}
+
+// Whether a section or file has the longer header of version 3. In a volume of version 2, the same bytes can have
+// another meaning, so they have to state the right size there
+static bool hasLongHeader(const UByteArray & header, const UINT64 size, const bool isFile, const UINT8 ffsVersion)
+{
+    const ByteReader reader(header);
+    EFI_FFS_FILE_HEADER2 fileHeader = { };
+    EFI_COMMON_SECTION_HEADER2 sectionHeader = { };
+    bool isMarked = false;
+    UINT64 statedSize = 0;
+    if (isFile) {
+        isMarked = reader.read(0, fileHeader) && (fileHeader.Attributes & FFS_ATTRIB_LARGE_FILE) != 0;
+        statedSize = fileHeader.ExtendedSize;
+    }
+    else {
+        isMarked = reader.read(0, sectionHeader) && uint24ToUint32(sectionHeader.Size) == EFI_SECTION2_IS_USED;
+        statedSize = sectionHeader.ExtendedSize;
+    }
+    return isMarked && (ffsVersion == FFS_VERSION_3 || statedSize == size);
+}
+
+// How much longer the longer header is
+static UINT32 longHeaderGrowth(const bool isFile)
+{
+    if (isFile)
+        return sizeof(EFI_FFS_FILE_HEADER2) - sizeof(EFI_FFS_FILE_HEADER);
+    return sizeof(EFI_COMMON_SECTION_HEADER2) - sizeof(EFI_COMMON_SECTION_HEADER);
+}
+
+// Whether the size of an item only fits into the longer header
+static bool needsLongHeader(const UByteArray & item, const bool isLong, const bool isFile)
+{
+    UINT64 shortSize = (UINT64)item.size();
+    if (isLong)
+        shortSize -= longHeaderGrowth(isFile);
+    return isFile ? needsLongFileHeader(shortSize) : needsLongSectionHeader(shortSize);
+}
+
+// Whether a file has the large header that only version 2 has, or a tail, which revision 1 marks the same way
+static bool isInOldForm(const UByteArray & item, const bool isLong, const bool isFile)
+{
+    EFI_FFS_FILE_HEADER header = { };
+    return isFile
+        && !isLong
+        && ByteReader(item).read(0, header)
+        && (header.Attributes & FFS_ATTRIB_LARGE_FILE) != 0;
+}
+
+static UByteArray withHeader(UByteArray item, const bool isLong, const bool wasLong, const bool isFile)
+{
+    if (isFile)
+        return withFileHeader(item, isLong);
+    // A size cut off to 24 bits can look like the mark of the longer header
+    if (!wasLong && item.size() > 0)
+        item[0] = 0;
+    return withSectionHeader(item, isLong);
+}
+
+// Gives a section or file of another size the header it needs, and takes the longer one back where that isn't
+// needed any more. The volume in a section keeps its place by the filler in front of it, so there has to be one.
+// What the user brings as a whole only gets a longer header. Returns false when an item can't have the one it
+// needs
+bool FfsBuilder::fitHeader(const UModelIndex & index, const bool isWhole, BuiltBytes & item)
+{
+    const UINT8 type = model->type(index);
+    const UModelIndex volume = model->findParentOfType(index, Types::Volume);
+    VOLUME_RECORD volumeRecord = { };
+    headerGrowths.erase(index.internalPointer());
+    const bool isFile = type == Types::File;
+    if ((!isFile && type != Types::Section) || !model->record(volume, volumeRecord))
+        return true;
+    const UINT8 ffsVersion = volumeRecord.ffsVersion;
+    const bool isLong = hasLongHeader(item.bytes, (UINT64)item.bytes.size(), isFile, ffsVersion);
+    const bool wasLong = hasLongHeader(model->header(index), model->fullSize(index), isFile, ffsVersion);
+    const bool isAsLarge = !isWhole && (UINT32)item.bytes.size() == model->fullSize(index);
+    if (ffsVersion == 0 || isAsLarge || isInOldForm(item.bytes, isLong, isFile))
+        return true;
+
+    const bool isLongNeeded = needsLongHeader(item.bytes, isLong, isFile);
+    // Nothing makes version 2 read such a header, and nothing small is worth another version
+    if (isLong && !isLongNeeded && ffsVersion == FFS_VERSION_2)
+        return true;
+    const UINT32 difference = longHeaderGrowth(isFile);
+    const bool holdsVolume = !isFile && model->subtype(index) == EFI_SECTION_FIRMWARE_VOLUME_IMAGE;
+    bool getsLong = isLongNeeded || (isLong && isWhole);
+    if (isLong && !getsLong && holdsVolume)
+        getsLong = !fillerInFrontOf(index, 0).isValid();
+    if (getsLong && !getVersion3(index, volume, false))
+        return false;
+    if (getsLong && !wasLong && holdsVolume && !fillerInFrontOf(index, difference).isValid()) {
+        setFailure(ReplaceErrors::SizeTooLarge, index,
+                   usprintf("Needs a header of %u bytes, and no filler in front of it can give up %u",
+                            (UINT32)sizeof(EFI_COMMON_SECTION_HEADER2), difference));
+        return false;
+    }
+    if (getsLong != isLong)
+        item.bytes = withHeader(item.bytes, getsLong, isLong, isFile);
+    if (getsLong == wasLong)
+        return true;
+    const UINT32 growth = getsLong ? difference : 0U - difference;
+    const UINT32 oldSize = model->headerSize(index);
+    headerGrowths[index.internalPointer()] = growth;
+    addLogEntry(index, BuildResults::OtherHeader,
+                usprintf("Header of %Xh bytes for its size of %Xh, was %Xh", oldSize + growth,
+                         (UINT32)item.bytes.size(), oldSize),
+                std::vector<UModelIndex>(1, item.changed));
+    logEntries.back().written = placesOf(model, index, 0, oldSize);
+    return true;
+}
+
+// The same for a new section or file. The user sees to what is around it
+bool FfsBuilder::fitNewHeader(const UModelIndex & index, const UModelIndex & volume, const bool isFile,
+                              UByteArray & item)
+{
+    VOLUME_RECORD volumeRecord = { };
+    if (!model->record(volume, volumeRecord) || volumeRecord.ffsVersion == 0)
+        return true;
+    const bool isLong = hasLongHeader(item, (UINT64)item.size(), isFile, volumeRecord.ffsVersion);
+    if (!needsLongHeader(item, isLong, isFile) || isInOldForm(item, isLong, isFile))
+        return true;
+    if (!getVersion3(index, volume, true))
+        return false;
+    if (!isLong)
+        item = withHeader(item, true, false, isFile);
+    return true;
+}
+
+// The bytes of a part of a file or section. The filler in front of a volume whose section has another header now
+// is as much shorter as that is longer
+UByteArray FfsBuilder::partBeforeHeader(const std::vector<VolumePart> & parts, const size_t part)
+{
+    const UByteArray & bytes = parts[part].bytes;
+    if (part + 1 == parts.size() || !parts[part + 1].index.isValid())
+        return bytes;
+    const UModelIndex & next = parts[part + 1].index;
+    const UINT32 growth = headerGrowthOf(next);
+    if (growth == 0 || model->subtype(next) != EFI_SECTION_FIRMWARE_VOLUME_IMAGE)
+        return bytes;
+    const UModelIndex filler = fillerInFrontOf(next, 0);
+    if (!filler.isValid())
+        return bytes;
+    const UINT32 headerSize = model->headerSize(filler);
+    const UByteArray body = model->body(filler);
+    const char filling = body.isEmpty() ? '\0' : body.at(0);
+    const UINT32 size = (UINT32)body.size() - growth;
+    UByteArray changed = bytes.left((int)headerSize) + UByteArray((int)size, filling);
+    FieldFacts facts = { };
+    facts.headerSize = headerSize;
+    facts.ffsVersion = volumeAround(filler).ffsVersion;
+    const std::vector<FieldCalculator> fields = sectionFields();
+    for (size_t i = 0; i < fields.size(); i++) {
+        DerivedField field = { };
+        if (fields[i](changed, facts, field))
+            writeField(changed, field);
+    }
+    addLogEntry(filler, BuildResults::OtherHeader,
+                usprintf("Has %Xh bytes in front of the header behind it, was %Xh", size, (UINT32)body.size()),
+                std::vector<UModelIndex>(1, next));
+    logEntries.back().written = placesOf(model, filler, 0, model->fullSize(filler));
+    return changed;
+}
+
 bool FfsBuilder::hasValidFileState(const UModelIndex & index) const
 {
     const UByteArray header = model->header(index);
@@ -2291,6 +2535,16 @@ void FfsBuilder::addBuiltFacts(const UModelIndex & index, const BuiltBytes & ite
         facts.usedSpace = item.usedSpace;
     facts.hasOtherSize = (UINT32)item.bytes.size() != model->fullSize(index);
     const UINT8 type = model->type(index);
+    const ItemReplacement* const replacement = replacementOf(index);
+    const bool hasNewHeader = headerGrowthOf(index) != 0 || (replacement && !replacement->isBody);
+    const UModelIndex volume = model->findParentOfType(index, Types::Volume);
+    if (hasNewHeader && versionOf(volume) != 0) {
+        facts.ffsVersion = versionOf(volume);
+        if (type == Types::File)
+            readFileSizes(item.bytes, facts);
+        else if (type == Types::Section)
+            readSectionSizes(item.bytes, facts);
+    }
     if (type == Types::CbfsFile)
         facts.tailSize = item.tailSize;
     if (type == Types::Section || type == Types::CbfsFile) {
@@ -2363,6 +2617,9 @@ bool FfsBuilder::buildFields(const UModelIndex & index, BuiltBytes & item, Build
         const std::vector<UModelIndex> firstChange(1, cause);
         if (stored == field.value) {
             buildCounts.same += 1;
+            // The size is the first field, and a new header came with it
+            if (i == 0 && headerGrowthOf(index) != 0)
+                continue;
             if (cause.isValid() && !isOtherItem && !wasRight(index, fields[i], oldFacts, stored))
                 addLogEntry(
                     index, BuildResults::RightNow,
@@ -2507,7 +2764,7 @@ void FfsBuilder::correctTables(const UModelIndex & index, UByteArray & bytes)
     std::vector<std::pair<UModelIndex, UINT32>> tables(1, std::make_pair(index, 0));
     for (int i = 0; model->hasEmptyUncompressedData(index) && i < model->rowCount(index); i++) {
         const UModelIndex child = model->index(i, 0, index);
-        tables.push_back(std::make_pair(child, model->offset(child)));
+        tables.push_back(std::make_pair(child, model->offset(child) + headerGrowthOf(index)));
     }
     const UINT32 end = (UINT32)bytes.size() - model->tailSize(index);
     for (size_t i = 0; i < tables.size(); i++) {
@@ -2688,6 +2945,8 @@ FfsBuilder::BuiltBytes FfsBuilder::buildReplacement(const UModelIndex & index, c
     item.changed = index;
     countItem(index, false);
     const UINT8 type = model->type(index);
+    if (!fitHeader(index, !replacement.isBody, item))
+        return item;
     if (type == Types::File || type == Types::Section)
         linkNewCode(index, model->parent(index), model->base(index), type == Types::File, item.bytes);
     addLogEntry(index, BuildResults::Replaced, text);
@@ -2830,6 +3089,21 @@ FfsBuilder::BuiltBytes FfsBuilder::buildPacked(const UModelIndex & index, const 
     return item;
 }
 
+// Gives a volume the new version that something in it needs
+void FfsBuilder::makeVersion3(const UModelIndex & index, BuiltBytes & item)
+{
+    const std::map<const void*, UModelIndex>::const_iterator needed = newVersions.find(index.internalPointer());
+    if (needed == newVersions.end())
+        return;
+    item.bytes = withVersion3(item.bytes);
+    std::vector<UModelIndex> causes;
+    if (needed->second.isValid())
+        causes.push_back(needed->second);
+    addLogEntry(index, BuildResults::NewVersion, UString("Is one of FFSv3 now, was one of FFSv2"), causes);
+    const UINT32 offset = (UINT32)offsetof(EFI_FIRMWARE_VOLUME_HEADER, FileSystemGuid);
+    logEntries.back().written = placesOf(model, index, offset, (UINT32)sizeof(EFI_GUID));
+}
+
 FfsBuilder::BuiltBytes FfsBuilder::buildItem(const UModelIndex & index)
 {
     const Distance around = distance;
@@ -2901,6 +3175,9 @@ FfsBuilder::BuiltBytes FfsBuilder::buildChanged(const UModelIndex & index)
     if (!buildsAll) {
         writeNewHashes(index, item);
         linkCode(index, item);
+        if (!fitHeader(index, false, item))
+            return item;
+        makeVersion3(index, item);
     }
     BuildLogEntry blocked = { };
     if (buildFields(index, item, blocked)) {

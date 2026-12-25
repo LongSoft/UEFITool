@@ -27,7 +27,6 @@
 #include "../../common/formats/uefi/uefi_volume.h"
 #include "../../common/parserinvariants.h"
 #include "../../common/records.h"
-#include "../../common/third-party/LZMA/LzmaCompress.h"
 #include "../../common/third-party/zlib/zlib.h"
 #include "../../common/treemodel.h"
 #include "../../common/types.h"
@@ -1600,17 +1599,6 @@ TEST_CASE("The item around the rest of split data is built with a change in it")
     const UModelIndex item = addItem(model, Types::Padding, 0, "efgh", split);
     model.setUncompressedData(split, toBytes("HHHHefgh"));
     CHECK(changed(model, withBody(item, "EFGH")) == "HHHHHHHHHHHHEFGH");
-}
-
-// A GUIDed section with the data packed the way EDK2 does it, and bytes to spare behind the stream
-static std::string lzmaSectionOf(const std::string & data)
-{
-    std::vector<UINT8> stream(data.size() * 2 + 0x100);
-    UINT32 size = (UINT32)stream.size();
-    REQUIRE(LzmaCompress(reinterpret_cast<const UINT8*>(data.data()), (UINT32)data.size(), stream.data(), &size,
-                         0x800000)
-            == U_SUCCESS);
-    return lzmaSection(std::string(reinterpret_cast<const char*>(stream.data()), size));
 }
 
 static std::string tianoSectionOf(const std::string & data, const UINT8 algorithm = COMPRESSION_ALGORITHM_TIANO)
