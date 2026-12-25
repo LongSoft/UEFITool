@@ -74,7 +74,7 @@ USTATUS FfsDumper::dump(const UModelIndex & root, const UString & path, const Du
                         const std::vector<UINT8> & patternMask)
 {
     dumped = false;
-    counterHeader = counterBody = counterRaw = counterInfo = 0;
+    counterHeader = counterBody = counterUncData = counterRaw = counterInfo = 0;
     fileList.clear();
     this->pattern = pattern;
     this->patternMask = patternMask;

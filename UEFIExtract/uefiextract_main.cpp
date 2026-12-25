@@ -46,7 +46,9 @@ void print_usage()
         << "         Dump only the given items, without report or GUID database. A GUID selects the FFS files"
         << std::endl
         << "         with it, any other text the items with that name or text, such as ME partitions." << std::endl
-        << "         Every item selected is dumped with everything inside it." << std::endl
+        << "         Every item selected is dumped with everything inside it. Without -o, one item goes into"
+        << std::endl
+        << "         the .dump folder, and each of several into a numbered folder of its own there." << std::endl
         << "         Type is section type or FF to ignore. Mode is one of: all, body, unc_data, header, info, file." << std::endl
         << "         Modes other than all and info skip items with children, except sections of the given type,"
         << std::endl
@@ -74,6 +76,17 @@ static int dumpTree(FfsDumper & dumper, const FfsParser & parser, const UModelIn
     if (dumper.dump(root, path, mode) != U_SUCCESS)
         return 1;
     return dumper.dumpPublicKeys(parser.getPublicKeys(), path) != U_SUCCESS;
+}
+
+// Where an item goes without -o: into the .dump folder, or as one of several into a folder of its own there
+static UString dumpFolder(const UString & path, const std::vector<UString> & items, const size_t number)
+{
+    const UString folder = path + UString(".dump");
+    if (items.size() == 1)
+        return folder;
+    UString name = usprintf("%u %s", (UINT32)number + 1, items[number].toLocal8Bit());
+    fixFileName(name, false);
+    return folder + UString("/") + name;
 }
 
 static USTATUS writeReport(const UString & path, const std::vector<UString> & report)
@@ -272,9 +285,18 @@ int main(int argc, char* argv[])
             || (!patterns.empty() && inputs.size() != patterns.size()))
             return fail(U_INVALID_PARAMETER, UString("give an item for every -o, -m, -t and -p value"));
 
+        const UString sharedFolder = path + UString(".dump");
+        const bool isShared = outputs.empty() && inputs.size() > 1;
+        if (isShared) {
+            if (isExistOnFs(sharedFolder))
+                return fail(U_DIR_ALREADY_EXIST, usprintf("\"%s\" already exists", sharedFolder.toLocal8Bit()));
+            if (!makeDirectory(sharedFolder))
+                return fail(U_DIR_CREATE, usprintf("cannot create \"%s\"", sharedFolder.toLocal8Bit()));
+        }
+
         USTATUS lastError = U_SUCCESS;
         for (size_t i = 0; i < inputs.size(); i++) {
-            UString outPath = outputs.empty() ? path + UString(".dump") : outputs[i];
+            const UString outPath = outputs.empty() ? dumpFolder(path, inputs, i) : outputs[i];
             FfsDumper::DumpMode mode = modes.empty() ? FfsDumper::DUMP_ALL : modes[i];
             UINT8 type = sectionTypes.empty() ? FfsDumper::IgnoreSectionType : sectionTypes[i];
             if (patterns.empty())
@@ -290,6 +312,9 @@ int main(int argc, char* argv[])
                 lastError = result;
             }
         }
+        // Stays when anything was dumped into it
+        if (isShared)
+            (void)removeDirectory(sharedFolder);
 
         return (int)lastError;
     }

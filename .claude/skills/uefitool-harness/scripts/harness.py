@@ -2318,6 +2318,36 @@ def dump_by_type_image():
     return image, dumps
 
 
+def several_dump_cases(extract, work):
+    """Dumps of several items without output folders: cases of cmd_cli"""
+    import make_crafted as mc
+    guids = ['44444444-0000-0000-0000-00000000000%d' % n for n in range(3)]
+    missing, first, second = guids
+    files = [mc.ffs_file(first, 0x01, b'first file'), mc.ffs_file(second, 0x01, b'second file')]
+    image = mc.volume(files)
+
+    def case(title, arguments, succeeds, expected):
+        path = os.path.join(work, title.replace(' ', '-') + '.bin')
+        with open(path, 'wb') as f:
+            f.write(image)
+        return ('dump: ' + title, [extract, path] + arguments, succeeds,
+                dict((path + '.dump/' + f, data) for f, data in expected.items()), None)
+    exists = case('several, folder exists', [first, second], False, {'1 ' + first: None})
+    os.mkdir(exists[1][1] + '.dump')
+    with open(exists[1][1] + '.dump/kept', 'w') as f:
+        f.write('of the user')
+    two = ['-m', 'file', 'file']
+    return [case('several items', [first, second] + two, True,
+                 {'1 %s/file.ffs' % first: files[0], '2 %s/file.ffs' % second: files[1]}),
+            case('an item twice', [first, first, '-m', 'body', 'file'], True,
+                 {'1 %s/body.bin' % first: b'first file', '2 %s/file.ffs' % first: files[0]}),
+            case('one of two is missing', [missing, second] + two, False,
+                 {'2 %s/file.ffs' % second: files[1]}),
+            case('both are missing', [missing, missing[::-1]], False, {'1 ' + missing: None}),
+            exists,
+            case('one item', [first, '-m', 'file'], True, {'file.ffs': files[0]})]
+
+
 def pem_key_ending(curve, tail):
     """A check of a PEM public key file: its DER holds the curve's OID, or for RSA the rsaEncryption one, and
     ends with the key's bytes as DER puts them. The OIDs are written out here, apart from the engine's."""
@@ -2415,6 +2445,7 @@ def cmd_cli(a):
             f.write(keys_image)
         cases.append(('dump: Boot Guard keys', [extract, keyed, 'dump'], True,
                       dict((os.path.join(keyed + '.dump', f), check) for f, check in key_files.items()), None))
+        cases += several_dump_cases(extract, work)
         for name, mode, text, expected in finds:
             cases.append((name, [find, typed, mode, 'sections', text.hex().upper()], True, {}, expected))
         patterns = os.path.join(work, 'patterns.txt')
