@@ -69,6 +69,11 @@ of both structures has to be 2, and all keys and signatures have to lie in them.
 
 All are PKCS#1 v1.5. Keys of 8192 bits and signatures with SHA-1 aren't verified.
 
+A preamble can also sign no bytes of the firmware. In the place of that signature, there is a hash over the headers of the
+files in the area then, like the one in the boot block of a [CBFS](coreboot_cbfs.md), with the number of its algorithm in
+the fourth byte. The headers have the hashes of the data. The info says that it isn't verified, and the whole area counts
+as covered.
+
 ## Messages
 
 | Number | Level | Message | Cause |
@@ -85,10 +90,11 @@ All are PKCS#1 v1.5. Keys of 8192 bits and signatures with SHA-1 aren't verified
 ## Not done yet
 
 - The signature of the key block. Its key is the root key in the area `GBB`, mostly with 8192 bits.
+- The hash over the headers in the place of the firmware's signature.
 
 ## Not known
 
-Nothing.
+- Which algorithm the hash over the headers has in real images, as no known one has it.
 
 ## For the image builder
 

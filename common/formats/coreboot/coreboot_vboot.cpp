@@ -134,7 +134,9 @@ static bool readPreamble(const ByteReader & reader, const UINT64 offset, VBOOT_P
         return false;
     if (preamble.Size < sizeof(preamble) || preamble.Size > UINT32_MAX || !reader.fits(offset, preamble.Size))
         return false;
-    return preamble.Signature.DataSize <= preamble.Size
+    // Its signature has to cover all of its fields
+    return preamble.Signature.DataSize >= sizeof(preamble)
+        && preamble.Signature.DataSize <= preamble.Size
         && signatureFits(offsetof(VBOOT_PREAMBLE, Signature), preamble.Signature, preamble.Size)
         && signatureFits(offsetof(VBOOT_PREAMBLE, BodySignature), preamble.BodySignature, preamble.Size);
 }
@@ -172,7 +174,7 @@ USTATUS parseVbootBlock(ParserContext & context, const UByteArray & data, const 
     info.number("Data key version", keyBlock.DataKey.Version);
     info.text("Preamble version", usprintf("%u.%u", preamble.MajorVersion, preamble.MinorVersion));
     info.number("Firmware version", preamble.FirmwareVersion);
-    if (preamble.BodySignature.DataSize <= UINT32_MAX)
+    if (preamble.BodySignature.DataSize != 0 && preamble.BodySignature.DataSize <= UINT32_MAX)
         info.size("Signed size", (UINT32)preamble.BodySignature.DataSize);
     TreeModel* model = context.model;
     const int headerSize = (int)block.keyBlockSize;
@@ -289,6 +291,15 @@ static void verifyFiles(ParserContext & context, const UModelIndex & item, const
     }
     if (signature.DataSize > area->end - area->start) {
         info.notVerified(label, "the area is too small");
+        return;
+    }
+    // The files with these headers can be anywhere in the area
+    if (signature.DataSize == 0) {
+        info.notVerified(label, "a hash of the file headers takes its place");
+        context.integrityGroups++;
+        context.addIntegrity(item, IntegrityMechanisms::VbootSignature, key.algorithm.hash,
+                             IntegrityResults::NotVerified, context.integrityGroups, (UINT32)area->start,
+                             (UINT32)(area->end - area->start));
         return;
     }
     const UINT32 preamble = context.model->base(item) + block.keyBlockSize;

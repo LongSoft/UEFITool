@@ -318,6 +318,33 @@ TEST_CASE("What a key block signs isn't verified when the area, its size or the 
     }
 }
 
+TEST_CASE("A preamble that signs no bytes of the files leaves them unverified, and covers all of their area")
+{
+    const UINT32 dataSizeAt =
+        PREAMBLE_OFFSET + offsetof(VBOOT_PREAMBLE, BodySignature) + offsetof(VBOOT_SIGNATURE, DataSize);
+    static const UINT32 AREA_SIZE = 0x1800;
+    std::string bytes = flash(RSA_2048_SHA256, "VBLOCK_A", "FW_MAIN_A", AREA_SIZE);
+    put(bytes, dataSizeAt, 0, sizeof(UINT64));
+    const UByteArray image = imageWithControllerFirmware(bytes);
+    TreeModel model;
+    FfsParser parser(&model);
+    REQUIRE(parser.parse(image) == U_SUCCESS);
+    CHECK(ParserInvariants(&model).verify(image).empty());
+    const std::string info = blockInfo(model) + "\n";
+    CHECK(info.find("Signed size") == std::string::npos);
+    CHECK(info.find(resultLine("Firmware signature", "a hash of the file headers takes its place"))
+          != std::string::npos);
+    CHECK(messagePosition(parser, VbootMessages::FilesSignatureInvalid) < 0);
+    const std::vector<INTEGRITY_RECORD> records =
+        integrityOf(model, firstItem(model, Types::VbootBlock), IntegrityMechanisms::VbootSignature);
+    REQUIRE(records.size() == 2);
+    CHECK(records[0].offset == PREAMBLE_OFFSET);
+    CHECK(records[1].offset == FILES_OFFSET);
+    CHECK(records[1].size == AREA_SIZE);
+    CHECK(records[1].result == IntegrityResults::NotVerified);
+    CHECK(records[0].group != records[1].group);
+}
+
 TEST_CASE("Data with the signature of a key block and fields that make no sense is none")
 {
     const UINT32 signatureAt = PREAMBLE_OFFSET + offsetof(VBOOT_PREAMBLE, Signature);
@@ -340,6 +367,8 @@ TEST_CASE("Data with the signature of a key block and fields that make no sense 
         { PREAMBLE_OFFSET + offsetof(VBOOT_PREAMBLE, Size) + 4, "\x01" },
         { signatureAt + offsetof(VBOOT_SIGNATURE, Offset) + 1, "\x09" },
         { signatureAt + offsetof(VBOOT_SIGNATURE, DataSize) + 1, "\x09" },
+        { signatureAt + offsetof(VBOOT_SIGNATURE, DataSize), std::string(2, '\0') },
+        { signatureAt + offsetof(VBOOT_SIGNATURE, DataSize), std::string("\x67\0", 2) }, // Not all of the header
         { bodyAt + offsetof(VBOOT_SIGNATURE, Size) + 7, "\x80" },
     };
     for (size_t i = 0; i < sizeof(cases) / sizeof(cases[0]); i++) {
