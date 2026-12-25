@@ -18,6 +18,7 @@ WITHOUT WARRANTIES OR REPRESENTATIONS OF ANY KIND, EITHER EXPRESS OR IMPLIED.
 #include "builderfields.h"
 #include "bytereader.h"
 #include "ffsparser.h"
+#include "formats/coreboot/coreboot_cbfs.h"
 #include "formats/phoenix/phoenix_volume.h"
 #include "formats/uefi/uefi_file.h"
 #include "formats/uefi/uefi_section.h"
@@ -205,6 +206,12 @@ static bool isSections(const UByteArray & data, const UINT8 ffsVersion, const bo
 static UString dataFaultOf(const TreeModel & model, const ImageChange & change)
 {
     const UModelIndex & index = change.index;
+    if (model.type(index) == Types::CbfsFile && change.kind == ChangeKinds::Replace) {
+        if (isWholeCbfsFile(change.bytes))
+            return UString();
+        return UString("The new data isn't a whole coreboot file with its header. To give a file other data, "
+                       "replace its body");
+    }
     UModelIndex holder = model.parent(index);
     if (change.kind == ChangeKinds::InsertInto)
         holder = index;

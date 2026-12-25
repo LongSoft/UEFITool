@@ -226,6 +226,9 @@ bool hasCbfsNamesake(const TreeModel* model, const UModelIndex & file, const USt
 // The name in the header of a file
 UString cbfsFileName(const UByteArray & file);
 
+// Whether data is one file with its header, and nothing behind it but the bytes up to the place for the next one
+bool isWholeCbfsFile(const UByteArray & data);
+
 // Whether the header of a file gives it a place or an alignment. Tools fill up a header only for the same reason
 bool hasCbfsPlace(const UByteArray & file);
 

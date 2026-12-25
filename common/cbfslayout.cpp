@@ -102,7 +102,8 @@ void Layout::settle(const size_t part, const UINT32 offset)
 {
     const CbfsPlace place = { part, offset, neededFor(part) };
     size_t position = 0;
-    while (position < settled.size() && settled[position].offset < offset)
+    // Only one without any bytes can have the same place
+    while (position < settled.size() && settled[position].offset <= offset)
         position += 1;
     settled.insert(settled.begin() + (std::ptrdiff_t)position, place);
 }

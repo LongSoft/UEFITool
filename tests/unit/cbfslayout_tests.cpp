@@ -252,6 +252,14 @@ TEST_CASE("What is left of an empty file has to hold a header")
     }
 }
 
+TEST_CASE("A file without any bytes takes no room, also when another one moves to its place")
+{
+    CbfsPart nothing = otherFile(0x40);
+    nothing.size = 0;
+    checkFits(System({ packedFile(0x40, 0x80), otherFile(0x40), nothing, emptyFile(0x100) }),
+              { "empty 0+40", "1@40", "2@80", "0@80", "empty 100+C0" }, { 0 });
+}
+
 TEST_CASE("A CBFS that ends within the tail of its last file")
 {
     const std::vector<CbfsPart> files = { otherFile(0x40), packedFile(0x50, 0x50) };

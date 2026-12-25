@@ -940,6 +940,12 @@ UString cbfsFileName(const UByteArray & file)
     return readFile(ByteReader(file), 0, found) ? UString(found.name.c_str()) : UString();
 }
 
+bool isWholeCbfsFile(const UByteArray & data)
+{
+    CbfsFile found;
+    return readFile(ByteReader(data), 0, found) && (UINT32)data.size() - found.end() < CBFS_FILE_ALIGNMENT;
+}
+
 bool hasCbfsPlace(const UByteArray & file)
 {
     return cbfsAttributeOffset(file, CBFS_ATTRIBUTE_POSITION) != 0

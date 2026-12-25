@@ -23,6 +23,7 @@
 #include "../../common/formats/uefi/uefi_section.h"
 #include "../../common/types.h"
 #include "../../common/utility.h"
+#include "cbfs_images.h"
 #include "image_helpers.h"
 #include "parsed_image.h"
 #include "unit_tests.h"
@@ -425,6 +426,45 @@ TEST_CASE("Data that isn't a whole file or section can't take the place of one, 
         CAPTURE(problem);
         CHECK(problem.empty() == (cases[i].problem[0] == '\0'));
         CHECK(holds(problem, cases[i].problem));
+    }
+}
+
+TEST_CASE("Only a whole coreboot file can take the place of one")
+{
+    const std::string file = cbfsFile(CBFS_FILE_RAW, "changed", "data");
+    const std::string empty = cbfsFile(CBFS_FILE_EMPTY, "", std::string(0x40, '\xFF'));
+    std::string badName = file;
+    badName[sizeof(CBFS_FILE_HEADER)] = '\x7F';
+    const Parsed before(aligned(file) + aligned(empty));
+    const UModelIndex index = firstItem(before.model, Types::CbfsFile);
+    REQUIRE(str(before.model.text(index)) == "changed");
+    const struct {
+        UINT8 kind;
+        std::string bytes;
+        bool isTaken;
+    } cases[] = {
+        { ChangeKinds::Replace, "", false },
+        { ChangeKinds::Replace, "hello", false },
+        { ChangeKinds::Replace, "LARCHIVE" + std::string(12, '\0'), false },
+        { ChangeKinds::Replace, file.substr(0, file.size() - 1), false },
+        { ChangeKinds::Replace, badName, false },
+        // The bytes up to the place for the next file can come with it, but no other file
+        { ChangeKinds::Replace, aligned(file) + aligned(file), false },
+        { ChangeKinds::Replace, file + std::string(CBFS_FILE_ALIGNMENT, '\xFF'), false },
+        { ChangeKinds::Replace, file, true },
+        { ChangeKinds::Replace, aligned(file), true },
+        { ChangeKinds::Replace, aligned(file, 'x'), true },
+        { ChangeKinds::Replace, empty, true },
+        { ChangeKinds::ReplaceBody, "", true },
+        { ChangeKinds::ReplaceBody, "hello", true },
+    };
+    for (size_t i = 0; i < sizeof(cases) / sizeof(cases[0]); i++) {
+        CAPTURE(i);
+        BuildSession session(&before.model);
+        const std::string problem = problemOf(session, changeOf(cases[i].kind, index, cases[i].bytes));
+        CAPTURE(problem);
+        CHECK(problem.empty() == cases[i].isTaken);
+        CHECK(holds(problem, "whole coreboot file") == !cases[i].isTaken);
     }
 }
 
