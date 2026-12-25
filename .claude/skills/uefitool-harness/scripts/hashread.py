@@ -2,7 +2,8 @@
 each hash is stored and what it covers. One that is right, and that no other hash or signature covers, can be
 calculated anew after a change, and so can one that only such hashes cover. A hash in a copy of a volume counts as
 covered by what covers it in the volume, and one in a boot block by what covers its place in another one. What
-covers all of a flash descriptor doesn't keep its hash. replacecheck.py expects just these to change.
+covers all of a flash descriptor doesn't keep its hash, and that of a file of coreboot follows its data in any
+case, as the size of these can change. replacecheck.py expects just these to change.
 """
 import re
 
@@ -20,6 +21,7 @@ SIZES = {'4': 20, 'B': 32, 'C': 48, 'D': 64}
 MAX_LEVELS = 4
 # A flash descriptor has its hash in itself, and in each backup copy with the same bytes
 DESCRIPTOR = '2'
+COREBOOT_FILE = '4'
 DESCRIPTOR_SIZE, DESCRIPTOR_HASH = 0x1000, 0x320
 
 
@@ -37,7 +39,7 @@ class Entry:
     that stands for several identical volumes has a group for each"""
     def __init__(self, path, groups, covered, form):
         self.path, self.groups, self.covered, self.places, self.copies = path, groups, covered, [], []
-        self.is_descriptor = form == DESCRIPTOR
+        self.is_descriptor, self.is_with_file = form == DESCRIPTOR, form == COREBOOT_FILE
 
     def is_over(self, changes):
         """Whether it covers a change, and the same one in each volume it stands for"""
@@ -63,7 +65,7 @@ class Entry:
 
     def is_kept_by(self, ranges):
         """Whether it can't change as something covers these ranges"""
-        if not overlap(self.places + self.copies, ranges):
+        if self.is_with_file or not overlap(self.places + self.copies, ranges):
             return False
         if not self.is_descriptor:
             return True

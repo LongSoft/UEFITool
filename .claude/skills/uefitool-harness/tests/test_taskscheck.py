@@ -2,6 +2,7 @@
 import contextlib
 import hashlib
 import io
+import lzma
 import os
 import re
 import struct
@@ -436,6 +437,56 @@ class Choices(unittest.TestCase):
         self.assertEqual(data, b'\xff' * 0x1000 + bodies[0])
         self.assertEqual(task.wrong(tree), ['a binary that unpacks to another size was taken'])
 
+    def coreboot_tree(self, bodies, stream=None):
+        """A file system: a file that has these modules in packed data, an empty one, and one that isn't packed"""
+        data = b''.join(bodies)
+        stream = stream or lzma.compress(data, format=lzma.FORMAT_ALONE)
+        image = b''
+        for name, body, attributes in ((b'fspm.bin', stream, struct.pack('>4sIII', b'BCZL', 16, 1, len(data))),
+                                       (b'config', b'text', b'')):
+            first = 24 + 16
+            image += struct.pack('>8sIIII', b'LARCHIVE', len(body), 0x60, first if attributes else 0,
+                                 first + len(attributes)) + name.ljust(16, b'\0') + attributes + body
+            image += b'\xff' * (-len(image) % 64)
+            if name == b'fspm.bin':
+                room = 0x3000 - len(image)
+                image += struct.pack('>8sIIII', b'LARCHIVE', room - 28, 0xFFFFFFFF, 0, 28) + bytes(4)
+                image = image.ljust(0x3000, b'\xff')
+        items = [item('0', 'Image/Raw'), item('0.0', 'CBFS/', 'CBFS | COREBOOT', base=0),
+                 item('0.0.0', 'CBFS file/FSP', 'CBFS file | fspm.bin', base=0, uncompressed=len(data)),
+                 item('0.0.1', 'CBFS file/Raw', 'CBFS file | config', base=0x3000)]
+        parts = {}
+        for n, body in enumerate(bodies):
+            items.append(item('0.0.0.%d' % n, 'File/PEI module', FIRST))
+            items.append(item('0.0.0.%d.0' % n, 'Section/Raw', body=len(body), header=4))
+            parts['0.0.0.%d.0' % n] = body
+        tree = Tree(items, parts)
+        tree.image = image.ljust(0x4000, b'\xff')
+        return tree
+
+    def test_a_module_in_a_packed_coreboot_file_gets_other_bytes(self):
+        bodies = [b'a' * 0x1000, b'b' * 0x3000, b'c' * 0x80]
+        tree = self.coreboot_tree(bodies)
+        for name, seed, number, changed in (('coreboot-module', 0, 0, 0x100), ('coreboot-module', 1, 1, 0x100),
+                                            ('coreboot-move', 0, 1, 0x1800)):
+            task = taskscheck.TASKS[name](tree, seed)
+            new, old = task.files['new.bin'], bodies[number]
+            self.assertEqual(task.line, 'replace %s 19 %d/3 body new.bin' % (FIRST, number + 1))
+            start = (len(old) - changed) // 2
+            self.assertEqual((new[:start], new[start + changed:]), (old[:start], old[start + changed:]))
+            self.assertNotEqual(new, old)
+            changed_bodies = bodies[:number] + [new] + bodies[number + 1:]
+            self.assertEqual(task.wrong(self.coreboot_tree(changed_bodies)), [])
+            # A tool that leaves the old bytes
+            self.assertEqual(task.wrong(tree), ["the item isn't the new one", "fspm.bin hasn't changed"])
+
+    def test_a_coreboot_file_that_cant_be_unpacked_is_found(self):
+        bodies = [b'a' * 0x1000]
+        task = taskscheck.TASKS['coreboot-module'](self.coreboot_tree(bodies), 0)
+        new = [task.files['new.bin']]
+        stream = lzma.compress(new[0], format=lzma.FORMAT_ALONE)[:-0x40]
+        self.assertEqual(task.wrong(self.coreboot_tree(new, stream)), ["fspm.bin can't be unpacked"])
+
     def test_an_image_without_such_an_item_has_no_task(self):
         empty = Tree([item('0', 'Volume/FFSv2')])
         self.assertEqual([make(empty, 0) for make in taskscheck.TASKS.values()], [None] * len(taskscheck.TASKS))
@@ -550,6 +601,9 @@ class Runs(unittest.TestCase):
             self.assertTrue(taskscheck.is_worth_it(['amd-binary'], b'-' + cookie))
             self.assertTrue(taskscheck.is_worth_it(['new-amd-binary'], b'-' + cookie))
         self.assertFalse(taskscheck.is_worth_it(['new-amd-binary'], nothing))
+        for name in ('coreboot-module', 'coreboot-move'):
+            self.assertTrue(taskscheck.is_worth_it([name], b'-LARCHIVE'))
+            self.assertFalse(taskscheck.is_worth_it([name], nothing))
 
     def test_the_summary_counts_tasks_and_names_every_finding(self):
         results = [('a.bin', [('patch', 0, [], []), ('driver', 3, [], ['It lacks * bytes'])]),

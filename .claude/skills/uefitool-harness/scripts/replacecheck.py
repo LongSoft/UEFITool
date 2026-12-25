@@ -8,14 +8,15 @@ but for fields that had been wrong.
 
 A second build does the same to one item in the packed data of each compression. The packed bytes differ all over
 after a change, so the data of each packed section is compared with what it was too. Data that gets too long for
-its place with the change is listed, and isn't a fault. Only a compressed BIOS binary can get another size, which
-its header states, and the section and the file around it with it. harness.py replace-check calls this.
+its place with the change is listed, and isn't a fault. A compressed BIOS binary can get another size, which its
+header states, and the section and the file around it with it. So can a file of coreboot, which can move for that
+(cbfsread.py). harness.py replace-check calls this.
 """
 import bisect
 import collections
 import re
 
-import hashread, rebuildcheck, snapread
+import cbfsread, hashread, rebuildcheck, snapread
 
 REPLACED = re.compile(r'^\[([0-9.]+)\] byte at ([0-9A-F]+)h$')
 REPLACED_IN_DATA = re.compile(r'^\[([0-9.]+)\] last byte of the body, in the data of \[([0-9.]+)\]$')
@@ -52,6 +53,8 @@ CHECKSUM_EFFECT = re.compile(r'^(.*?) of ".*": .*invalid')
 # it counts from the end of the headers
 TABLES = {'ACPI table': lambda item: 0x09, 'Video BIOS table': lambda item: item['header'] - 0x16}
 TABLE_CHECKSUM = re.compile(r'^Checksum: ([0-9A-F]+)h, (valid|invalid|not set)')
+# These are told by the item that holds them, as what they cover can get another size and place
+BY_HOLDER = ('cbfs-file-hash', 'cbfs-headers-hash')
 # From the best result to the worst
 RESULTS = ('valid', 'not-verified', 'invalid', 'gone')
 # Where a file and a section state their sizes, and in how many bytes
@@ -100,10 +103,12 @@ class Hash:
     """A hash or signature: the item that holds it, what tells it from others, the bytes it covers and its own"""
     def __init__(self, path, result):
         self.path, self.result = path, result
-        self.kind, self.covered, self.own, self.has_no_range = None, [], [], False
+        self.kind, self.covered, self.own, self.has_no_range, self.base = None, [], [], False, None
 
     @property
     def key(self):
+        if self.kind[0] in BY_HOLDER:
+            return self.kind, self.base
         return self.kind, tuple(sorted(self.covered))
 
     def is_told(self, part, kind, text, changes):
@@ -115,13 +120,14 @@ class Hash:
             kind == ('breaks-hash' if self.result == 'valid' and part == 'covered' else 'may-break-hash'))
 
 
-def hashes_of(items):
-    """{group: Hash} of all items"""
+def hashes_of(items, bases=()):
+    """{group: Hash} of all items, some of which have another base now"""
     found = {}
     for item in items:
         for m in filter(None, map(INTEGRITY.match, item['records'])):
             known = found.setdefault(m.group(4), Hash(item['path'], m.group(3)))
             known.kind = m.group(1), m.group(2)
+            known.base = bases[item['path']] if item['path'] in bases else item['base']
             if m.group(5):
                 start = int(m.group(5), 16)
                 known.covered.append((start, start + int(m.group(6), 16)))
@@ -183,6 +189,7 @@ class Comparison:
             end = start + (item['header'] or 0) + (item['body'] or 0)
             self.replaced[m.group(1)] = holder, end - 1, end
         self.over = {p for path in self.replaced for p in rebuildcheck.parents(path)}
+        self.moves = cbfsread.Moves(items, parts['build'], self.replaced)
         # The packed items around the changes, whose bodies are packed again
         self.packed = {holder for path in self.replaced for holder in self.holders(path)}
         # How many bytes more each compressed BIOS binary among them has
@@ -195,10 +202,10 @@ class Comparison:
                       if size and self.by_path[path.rsplit('.', 1)[0]]['type'] != 'Section'}
         self.changes = Changes(parts['changed'])
         # The entries whose hashes follow the changes. One in an item that is replaced has the bytes it was given,
-        # but for a flash descriptor, whose hash is calculated for its new bytes
+        # but for a flash descriptor and a file of coreboot, whose hashes are calculated for their new bytes
         self.new_hashes = [e for e in hashread.renewable(items) if self.changes.are_in(sum(e.covered, []))
                            and e.is_over(self.changes.ranges)
-                           and (e.is_descriptor or not set(self.replaced).intersection(
+                           and (e.is_descriptor or e.is_with_file or not set(self.replaced).intersection(
                                (e.path, *rebuildcheck.parents(e.path))))]
         checksums = {path: table_checksum(self.by_path[path]) for path in self.replaced}
         self.tables = {path: checksum for path, checksum in checksums.items() if checksum}
@@ -299,11 +306,14 @@ class Comparison:
 
     def build_lines(self):
         """The lines of the build that can't be right, and the places of the fields it changed"""
-        found, places, named, changed, packed = [], [], set(), set(), set()
+        found, named, changed, packed = list(self.moves.found), set(), set(), set()
+        places = [(None, *place) for place in self.moves.places]
         right_tables = {p for p, (_, _, state) in self.tables.items() if state == 'valid'}
         corrected, with_bytes_behind = set(), set()
         hashes = collections.Counter()
-        for line in filter(None, self.parts['build']):
+        for line in self.parts['build']:
+            if not line or line in self.moves.lines:
+                continue
             body = BODY.match(line)
             field = rebuildcheck.FIELD.match(line)
             right_now = rebuildcheck.RIGHT_NOW.match(line)
@@ -419,7 +429,7 @@ class Comparison:
 
     def hash_effects(self):
         """The effects on hashes that the two images don't show, and those that the builder says nothing about"""
-        before = hashes_of(self.items)
+        before = hashes_of(self.items, self.moves.bases)
         volumes = {(known.path, known.kind, start) for known in before.values() for start, _ in known.covered}
         after = collections.defaultdict(list)
         for known in hashes_of(snapread.parse('## tree\n' + '\n'.join(self.parts['items']))).values():

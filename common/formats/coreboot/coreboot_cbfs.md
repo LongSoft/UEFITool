@@ -125,5 +125,17 @@ Nothing.
 
 ## For the image builder
 
-A file can move when neither an attribute nor the code in it gives its place. Files in front of it, or an empty one, take
-the space. The hash attribute has to match new data, and the hash over the headers new attributes.
+Data packed with LZMA are packed again after a change in them, and the sizes in the header, the attributes, the header of a
+stage or the segments of a payload follow. The hash attribute is calculated with the file, and the hash over the headers at the
+end, over the headers that the new image has. Coreboot only has room for streams with `lc + lp` of 3 at most.
+
+- **A file that gets smaller** leaves an empty file behind it, where 64 bytes or more are free.
+- **One that lacks room** takes an empty file behind it, moves into another one of its file system, or fails. That can be one
+  behind the items that cut the file system, as the headers lead there.
+- **A file stays** when an attribute gives it a place, an alignment or padding, when its data aren't packed, as they can be used
+  where they lie, or when another file has the same name, as coreboot takes the first one.
+- **An empty file** has a header of `CBFS_EMPTY_FILE_SIZE` bytes, no name, and `FFh` behind that. Putting one in the place of a
+  file removes that file.
+- **Not possible yet** are changes in data packed with LZ4 or Zstandard, and new files other than in the place of an old one.
+
+A signature of [verified boot](coreboot_vboot.md) over the files breaks with any change, which is asked about.

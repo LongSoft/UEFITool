@@ -81,6 +81,7 @@ The engine is in `common/`. It builds with Qt types (`QByteArray`, `QString`) or
     log names each volume with another order (`otherOrdersIn`), and anywhere else one is a fault.
   - `microcodelayout.*` gives the microcode updates in a file, volume or region new places when one of them gets
     another size. Only those move that entries of a FIT lead to.
+  - `cbfslayout.*` does it for the files of coreboot's file system. Only packed ones move, into empty files.
   - `renewedhashes.*` tells which vendor hashes no signature covers, by the records of where they are stored
     (`ParserContext::addStoredHash`), and calculates them over a new image. New data from the user keep the hashes
     and checksums they come with. The hash of a flash descriptor is an exception, and so are the checksums of ACPI

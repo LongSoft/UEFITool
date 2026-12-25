@@ -19,6 +19,7 @@ from concurrent.futures import ProcessPoolExecutor
 
 import bootcode
 import boottest
+import cbfsimage
 import fitread
 import hashread
 import replacecheck
@@ -52,6 +53,8 @@ APRIORI = [boottest.DXE_APRIORI, uuid.UUID('1b45cc0a-156a-428a-af62-49864da0e6e6
 BINARY_HEADER, BINARY_STREAM_SIZE = 0x100, 0x14
 BIOS_DIRECTORIES = b'$BHD', b'$BL2'  # What their tables begin with
 MIN_MODULE, MODULE_CHANGE = 0x400, 0x100
+# So much that a packed file needs more room than it has, and not more than the empty files mostly have
+MOVING_CHANGE = 0x4000
 # Levels of zlib that make longer streams than the best one. A vendor can have used the first
 OTHER_LEVELS, MORE_DATA = (6, 5), 0x1000
 DESCRIPTOR_STRAP = 0x104  # A byte of the flash descriptor without a meaning for the parser
@@ -471,31 +474,35 @@ def binaries_of(tree):
             and i['base'] is not None]
 
 
-def modules_in_binaries(tree):
-    """[(section, the compressed BIOS binary it is in)] with executables, and raw data without items in it"""
+def modules_in(tree, holders):
+    """[(section, the one of these items it is in)] with executables, and raw data without items in it"""
     by_path = {i['path']: i for i in tree.items}
-    binaries = binaries_of(tree)
     parents = {i['path'].rpartition('.')[0] for i in tree.items}
-    return [(i, binary) for binary in binaries for i in tree.items if i['path'].startswith(binary['path'] + '.')
+    return [(i, holder) for holder in holders for i in tree.items if i['path'].startswith(holder['path'] + '.')
             and i['type'] == 'Section' and i['subtype'] in SUBTYPES.values() and i['path'] not in parents
             and i['body'] >= MIN_MODULE and guid_of(parent_file(by_path, i))]
+
+
+def with_noise(tree, section, count, seed):
+    """The task that replaces so many bytes in the middle of a module by noise, and the new bytes of the module"""
+    old = tree.body(section)
+    start = (len(old) - count) // 2
+    new = old[:start] + hashlib.shake_128(b'%d' % seed).digest(count) + old[start + count:]
+    section_type = next(number for number, name in SUBTYPES.items() if name == section['subtype'])
+    return replaced_section(tree, section, section_type, new), new
 
 
 def amd_binary_task(tree, seed):
     """A module in the BIOS that AMD's PSP unpacks, with noise in its middle. In every second image that is half of
     the largest one, which mostly makes the stream longer, as a small change doesn't"""
-    found = modules_in_binaries(tree)
+    found = modules_in(tree, binaries_of(tree))
     if not found:
         return None
     (section, binary), count = chosen(found, seed // 2), MODULE_CHANGE
     if seed % 2:
         section, binary = max(found, key=lambda pair: pair[0]['body'])
         count = section['body'] // 2
-    old = tree.body(section)
-    start = (len(old) - count) // 2
-    new = old[:start] + hashlib.shake_128(b'%d' % seed).digest(count) + old[start + count:]
-    section_type = next(number for number, name in SUBTYPES.items() if name == section['subtype'])
-    task = replaced_section(tree, section, section_type, new)
+    task, new = with_noise(tree, section, count, seed)
     size = len(data_of_binary(tree.image, binary['base']) or b'')
 
     def wrong(result):
@@ -509,6 +516,38 @@ def amd_binary_task(tree, seed):
             out.append("the binary hasn't the new data")
         return out
     return Task(task.line, task.files, wrong)
+
+
+def packed_coreboot_files(tree):
+    """The files of coreboot in the image that are packed as a whole or have packed segments"""
+    packed = {path for i in tree.items if i['uncompressed'] is not None and i['type'].startswith('CBFS')
+              for path in (i['path'], i['path'].rpartition('.')[0])}
+    return [i for i in tree.items if i['type'] == 'CBFS file' and i['base'] is not None and i['path'] in packed]
+
+
+def in_coreboot(tree, section, file, count, seed):
+    """Noise in a module, after which the file of coreboot around it has to be the only one that changed"""
+    task, _ = with_noise(tree, section, count, seed)
+
+    def wrong(result):
+        return task.wrong(result) + cbfsimage.wrong_after(tree.image, result.image, file['base'])
+    return Task(task.line, task.files, wrong)
+
+
+def coreboot_module_task(tree, seed):
+    """A module in a packed file of coreboot, with a small change that mostly leaves the file in its place"""
+    found = chosen(modules_in(tree, packed_coreboot_files(tree)), seed)
+    return found and in_coreboot(tree, *found, MODULE_CHANGE, seed)
+
+
+def coreboot_move_task(tree, seed):
+    """The largest module in such a file, with so much noise that the file has to move"""
+    found = modules_in(tree, packed_coreboot_files(tree))
+    file = chosen(sorted({file['path'] for _, file in found}), seed)
+    if not file:
+        return None
+    section, holder = max((pair for pair in found if pair[1]['path'] == file), key=lambda pair: pair[0]['body'])
+    return in_coreboot(tree, section, holder, min(section['body'] // 2, MOVING_CHANGE), seed)
 
 
 def new_amd_binary_task(tree, seed):
@@ -550,7 +589,8 @@ TASKS = collections.OrderedDict([
     ('larger-microcode', larger_microcode_task), ('smaller-microcode', smaller_microcode_task),
     ('unsigned-hash', unsigned_hash_task), ('one-copy', one_copy_task), ('table-checksum', table_task),
     ('foreign-driver', foreign_driver_task), ('amd-binary', amd_binary_task),
-    ('new-amd-binary', new_amd_binary_task)])
+    ('new-amd-binary', new_amd_binary_task), ('coreboot-module', coreboot_module_task),
+    ('coreboot-move', coreboot_move_task)])
 
 
 def has_fit(image):
@@ -561,10 +601,15 @@ def has_bios_directory(image):
     return any(cookie in image for cookie in BIOS_DIRECTORIES)
 
 
+def has_coreboot_file(image):
+    return cbfsimage.MAGIC in image
+
+
 # What the bytes of an image have to have for some of the tasks
 NEEDS = {'larger-microcode': has_fit, 'smaller-microcode': has_fit,
          'unsigned-hash': vendorhashes.right_hashes, 'one-copy': vendorhashes.right_hashes,
-         'amd-binary': has_bios_directory, 'new-amd-binary': has_bios_directory}
+         'amd-binary': has_bios_directory, 'new-amd-binary': has_bios_directory,
+         'coreboot-module': has_coreboot_file, 'coreboot-move': has_coreboot_file}
 
 
 def is_worth_it(names, image):
@@ -615,7 +660,9 @@ def wrong_hashes(old, new, text):
     """What is wrong about the vendor hashes of a changed image, for which the builder printed this"""
     changes = vendorhashes.changes(old.image, new.image)
     renewable = {place for e in hashread.renewable(old.items) if e.is_over(changes) for place in e.places}
-    return vendorhashes.wrong_after(old.image, new.image, renewable, BROKEN_HASH in text)
+    is_asked = BROKEN_HASH in text
+    return (vendorhashes.wrong_after(old.image, new.image, renewable, is_asked)
+            + cbfsimage.wrong_signatures(old.image, new.image, is_asked))
 
 
 def wrong_question(task, result, text):

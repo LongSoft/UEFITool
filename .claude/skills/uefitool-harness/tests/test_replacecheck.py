@@ -558,6 +558,103 @@ def bios_build(grown):
             + ['[0.0] File header checksum: 44h, was 33h' + end])
 
 
+# A file system of coreboot, whose first file has a hash and packed data, with an empty file behind the second one.
+# The third item has the hash over the headers
+CBFS_HASH = 'integrity mechanism=cbfs-file-hash algorithm=Bh result=%s group=1 range=%Xh+%Xh'
+CONFIG_HASH = CBFS_HASH.replace('group=1', 'group=3')
+CBFS_STORED = 'stored-hash group=1 offset=20h algorithm=Bh form=4'
+HEADERS_HASH = 'integrity mechanism=cbfs-headers-hash algorithm=Bh result=%s group=2 range=%Xh+%Xh'
+CBFS_TREE = """# uefitool_snapshot v1
+## tree
+[0] Image / Raw | image
+  offset=0h base=0h compressed=0
+  header=0 body=2000h:1C4DBA8E tail=0
+[0.0] CBFS /  | CBFS | COREBOOT
+  offset=1000h base=1000h compressed=0
+  header=0 body=800h:1C4DBA8E tail=0
+[0.0.0] CBFS file / FSP | CBFS file | fspm.bin
+  offset=0h base=1000h compressed=1
+  header=40h:1C4DBA8E body=130h:CE24E532 tail=10h:0 uncompressed=80h:1C45ECFA
+  record: """ + CBFS_HASH % ('valid', 0x1040, 0x130) + """
+  record: """ + CBFS_STORED + """
+[0.0.0.0] Section / Raw | leaf
+  offset=40h base=- compressed=1
+  header=4h:1C4DBA8E body=7Ch:CE24E532 tail=0
+[0.0.1] CBFS file / Raw | CBFS file | config
+  offset=180h base=1180h compressed=0
+  header=40h:1C4DBA8E body=40h:CE24E532 tail=0
+  record: """ + CONFIG_HASH % ('valid', 0x11C0, 0x40) + """
+  record: """ + CBFS_STORED.replace('group=1', 'group=3') + """
+[0.0.2] CBFS file / Empty | CBFS file
+  offset=200h base=1200h compressed=0
+  header=1Ch:1C4DBA8E body=5E4h:CE24E532 tail=0
+[0.1] Padding / Non-empty | Padding
+  offset=1800h base=1800h compressed=0
+  header=0 body=800h:CE24E532 tail=0
+  record: """ + HEADERS_HASH % ('valid', 0x1000, 0x40) + """
+  record: """ + HEADERS_HASH % ('valid', 0x1180, 0x40) + """
+  record: stored-hash group=2 offset=10h algorithm=Bh form=3
+## messages
+## result
+parse=0 (Success)
+"""
+CBFS_CAUSE = ', as [0.0.0.0] changed'
+NEW_HASHES = ['[0.0.0] CBFS file hash: calculated anew, 11111111..., was 22222222...' + CBFS_CAUSE,
+              '[0.1] CBFS headers hash: calculated anew, 33333333..., was 44444444...' + CBFS_CAUSE]
+CBFS_BUILD = ['[0.0.0.0] Body replaced', '[0.0.0] Packed again' + CBFS_CAUSE] + NEW_HASHES
+# After a build that replaces the item with the hash over the headers, too, which stays as it is then
+OTHER_CBFS = CBFS_TREE.replace('cbfs-headers-hash algorithm=Bh result=valid',
+                               'cbfs-headers-hash algorithm=Bh result=invalid').split('\n')[2:-4]
+BROKEN = 'breaks-hash [0.1] group=2 CBFS headers hash covers the change at 11A0h'
+
+
+class UnexplainedInCoreboot(unittest.TestCase):
+    """A packed file that gets another size in its place, and one that moves"""
+    def check(self, expected, lines, changed, files):
+        """The files are the place and size of the packed one's data, and where the headers are"""
+        (start, size), headers = files
+        after = ['[0.0.1] CBFS file / FSP | CBFS file | fspm.bin',
+                 '  offset=0h base=%Xh compressed=1' % (start - 0x40),
+                 '  header=40h body=%Xh tail=0' % size, '  record: ' + CBFS_HASH % ('valid', start, size),
+                 '[0.1] Padding / Non-empty | Padding', '  offset=1800h base=1800h compressed=0']
+        after += ['  record: ' + HEADERS_HASH % ('valid', place, 0x40) for place in headers]
+        after += ['[0.0.2] CBFS file / Raw | CBFS file | config', '  offset=180h base=1180h compressed=0',
+                  '  record: ' + CONFIG_HASH % ('valid', 0x11C0, 0x40)]
+        packed = {'replaced': ['[0.0.0.0] last byte of the body, in the data of [0.0.0]'],
+                  'build': CBFS_BUILD + lines, 'changed': changed, 'data': ['[0.0.0] data', '7Fh+1h'],
+                  'effects': [], 'items': after, 'wrong tails': [], 'parsed': ['parse=0']}
+        replaced = ['[0.0.1] byte at 11FFh', '[0.0.2] byte at 17FFh', '[0.1] byte at 1FFFh']
+        # The other build changes the file that isn't packed, whose own hash follows
+        build = ['[%s] Body replaced' % r[1:].split(']')[0] for r in replaced]
+        build += ['[0.0.1] CBFS file hash: calculated anew, 55555555..., was 66666666..., as [0.0.1] changed']
+        parts = dict(UNTOUCHED, replaced=replaced, build=build, items=OTHER_CBFS, effects=[BROKEN],
+                     changed=['11A0h+20h', '11FFh+1h', '17FFh+1h', '1FFFh+1h'])
+        parts['packed too large'] = []
+        parts.update({'packed ' + name: section for name, section in packed.items()}, result=['done'])
+        log = ''.join('## %s\n%s' % (name, ''.join(l + '\n' for l in section)) for name, section in parts.items())
+        self.assertEqual(replacecheck.unexplained(CBFS_TREE, log), expected)
+
+    def test_a_file_that_gets_smaller_is_explained(self):
+        lines = ['[0.0.0] Data size: 100h, was 130h' + CBFS_CAUSE,
+                 '[0.0] Has an empty file of 40h bytes at 140h now' + CBFS_CAUSE]
+        changed = ['100Bh+1h', '1020h+20h', '1040h+F8h', '1140h+3Fh', '1810h+20h']
+        self.check([], lines, changed, ((0x1040, 0x100), (0x1000, 0x1180)))
+        self.check(['changed: 1018h+8h', 'changed: 1190h+4h'], lines, changed + ['1018h+8h', '1190h+4h'],
+                   ((0x1040, 0x100), (0x1000, 0x1180)))
+
+    def test_a_file_that_moves_is_explained(self):
+        lines = ['[0.0.0] Data size: 160h, was 130h' + CBFS_CAUSE, '[0.0.0] Moved from 0h to 200h' + CBFS_CAUSE,
+                 '[0.0] Has an empty file of 180h bytes at 0h now' + CBFS_CAUSE,
+                 '[0.0] Has an empty file of 440h bytes at 3C0h now' + CBFS_CAUSE]
+        changed = ['1000h+180h', '1200h+600h', '1810h+20h']
+        self.check([], lines, changed, ((0x1240, 0x160), (0x1180, 0x1200)))
+
+    def test_files_that_make_up_no_file_system_are_found(self):
+        lines = ['[0.0.0] Data size: 100h, was 130h' + CBFS_CAUSE]
+        self.check(['[0.0] nothing is in the 40h bytes at 140h now'], lines,
+                   ['100Bh+1h', '1020h+20h', '1040h+F8h', '1810h+20h'], ((0x1040, 0x100), (0x1000, 0x1180)))
+
+
 class UnexplainedInPackedData(unittest.TestCase):
     def check(self, expected, image=PACKED_TREE, too_large=(), untouched=(), **sections):
         """The items of the other build, in which nothing changes, are those untouched"""

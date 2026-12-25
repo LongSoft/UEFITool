@@ -12,6 +12,7 @@ refused, asked or noted, the lists of changes), or a check of built images.
 | where items go, how code is linked, how trees are compared, what is refused or noted | `layout-check --steps 24 --sets crafted,fuzzregress`, `layout-check --every 40` | `layout-check` over every image |
 | the steps that make room for files | the same, and `tasks-check --task foreign-driver --every 50` | the same task with `--every 5`, and `boot-test` |
 | how data is packed, or how a compressed BIOS binary gets another size | the same | `replace-check` over every image, `tasks-check --task amd-binary --task new-amd-binary` and the fuzz target `deflate` |
+| how files of coreboot are packed or move | `tasks-check --task coreboot-module --task coreboot-move` | `replace-check` and these tasks over every image |
 | how microcode updates move | the same | `layout-check --steps 0` and `tasks-check --task larger-microcode --task smaller-microcode` over every image |
 | which vendor hashes follow a change | `tasks-check --sets crafted --task unsigned-hash --task one-copy` | the same over every image, and `boot-test` |
 | how the hashes of AMI or Insyde are calculated anew | `vendor-check --every 12` | `vendor-check` |
@@ -138,6 +139,9 @@ this must hold:
   - The checksum of an ACPI or Video BIOS table follows a change in it if it was right. One that was wrong stays,
     and one the change made right by chance is corrected when the byte is put back.
   - The bytes of a signature can have room next to it. The parser tells whether a change there breaks it.
+- A packed file of coreboot can get another size, move, and leave an empty file. `cbfsread.py` follows the lines of
+  the log about that: the files have to make up a file system without gaps or overlaps, and only their places may
+  have other bytes.
 - The changes of items on a recovery path are the ones the builder names.
 - With the bytes back, the image is as it was. Only a field that had been wrong, and the ones over it, differ.
 - An item with its own bytes in its place, and zeros for its checksums, changes nothing but its wrong fields: the
@@ -226,6 +230,12 @@ packer is better than the vendors', so every second image gets noise in half of 
 unpacks the binary from the bytes of the new image with Python's zlib: the header has to state where the stream
 ends. `new-amd-binary` replaces a whole binary: by one with the same data in a stream of another size, or by one
 with more data, which has to be refused.
+
+The tasks `coreboot-module` and `coreboot-move` change a module in a packed file of coreboot: a little, so that the
+file mostly stays in its place, or with so much noise that it has to move into an empty file. `cbfsimage.py` goes
+through the files of both images as coreboot does, without the parser. All other files have to be where and as they
+were, each stream has to unpack to the size its header states, and hashes that were right have to be right again.
+The module also verifies the signatures of verified boot: one that breaks has to be asked about.
 
 After every task `vendorhashes.py` reads the hashes of AMI, Dell, Insyde, Lenovo, Phoenix and the flash descriptor
 from the bytes of both images, without the parser. One that was right has to be right again if it could follow the

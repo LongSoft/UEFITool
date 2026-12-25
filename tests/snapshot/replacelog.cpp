@@ -25,6 +25,7 @@
 
 #include "../../common/bytereader.h"
 #include "../../common/compression/packing.h"
+#include "../../common/formats/coreboot/coreboot_cbfs.h"
 #include "../../common/formats/phoenix/phoenix_volume.h"
 #include "../../common/formats/uefi/uefi_file.h"
 #include "../../common/formats/uefi/uefi_section.h"
@@ -191,14 +192,42 @@ static UModelIndex sameBinary(const TreeModel & model, const UModelIndex & index
     return found;
 }
 
+static UModelIndex sameItem(const TreeModel & model, const UModelIndex & index, const TreeModel & other);
+
+// A file of a CBFS in another tree, which can have another size and another place there, also in another part of
+// the CBFS. Its name tells it then
+static UModelIndex sameCbfsFile(const TreeModel & model, const UModelIndex & index, const TreeModel & other)
+{
+    const UModelIndex system = sameItem(model, model.parent(index), other);
+    if (!system.isValid())
+        return UModelIndex();
+    std::vector<UModelIndex> parts = cbfsPartsOf(&other, system);
+    parts.insert(parts.begin(), system);
+    UModelIndex byName;
+    for (size_t i = 0; i < parts.size(); i++) {
+        for (int k = 0; k < other.rowCount(parts[i]); k++) {
+            const UModelIndex found = other.index(k, 0, parts[i]);
+            if (other.subtype(found) != model.subtype(index) || other.text(found) != model.text(index))
+                continue;
+            if (other.base(found) == model.base(index))
+                return found;
+            if (!byName.isValid() && !model.text(index).isEmpty())
+                byName = found;
+        }
+    }
+    return byName;
+}
+
 // The item with the same rows in another tree, if it has the same kind, place and sizes there, but for a
-// compressed BIOS binary
+// compressed BIOS binary and the files of a CBFS with their segments
 static UModelIndex sameItem(const TreeModel & model, const UModelIndex & index, const TreeModel & other)
 {
     if (!index.isValid())
         return UModelIndex();
     if (isCompressedBios(&model, index))
         return sameBinary(model, index, other);
+    if (model.type(index) == Types::CbfsFile && model.inImage(index))
+        return sameCbfsFile(model, index, other);
     const UModelIndex parent = model.parent(index);
     UModelIndex otherParent;
     if (parent.isValid()) {
@@ -213,6 +242,8 @@ static UModelIndex sameItem(const TreeModel & model, const UModelIndex & index, 
         && other.bodySize(found) == model.bodySize(index)
         && other.tailSize(found) == model.tailSize(index);
     const bool hasSamePlace = other.offset(found) == model.offset(index);
+    if (model.type(index) == Types::CbfsPayloadSegment && other.type(found) == Types::CbfsPayloadSegment)
+        return found;
     if (other.type(found) != model.type(index) || !hasSamePlace || !hasSameSizes)
         return UModelIndex();
     return found;

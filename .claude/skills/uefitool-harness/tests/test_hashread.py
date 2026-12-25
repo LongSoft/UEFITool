@@ -40,6 +40,10 @@ class Renewable(unittest.TestCase):
         self.check([('0', [(0x100, 0x120)])], known, item('1', 0x300, covers(2, 0x120, 1)))
         self.check([], known, item('1', 0x300, covers(2, 0x200, 1), 'signature-block group=2 range=110h+1h'))
 
+    def test_the_hash_of_a_coreboot_file_follows_its_data_also_under_a_signature(self):
+        known = item('0', 0x100, covers(1, 0x140, 0x80), stores(1, 0x18, form=4))
+        self.check([('0', [(0x118, 0x138)])], known, item('1', 0x300, covers(2, 0x100, 0x100)))
+
     def test_what_covers_a_hash_in_a_volume_keeps_the_one_in_its_copy(self):
         copy = dict(item('0', 0x100, 'volume-copy base=1100h relocated=0'), header=0x10, body=0x1F0, tail=0)
         known = item('0.0', 0x180, covers(1, 0, 0x80), stores(1))
