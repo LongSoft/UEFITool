@@ -662,7 +662,7 @@ def wrong_hashes(old, new, text):
     renewable = {place for e in hashread.renewable(old.items) if e.is_over(changes) for place in e.places}
     is_asked = BROKEN_HASH in text
     return (vendorhashes.wrong_after(old.image, new.image, renewable, is_asked)
-            + cbfsimage.wrong_signatures(old.image, new.image, is_asked))
+            + cbfsimage.wrong_signatures(old.image, new.image, text))
 
 
 def wrong_question(task, result, text):

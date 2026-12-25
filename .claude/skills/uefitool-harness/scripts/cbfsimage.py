@@ -31,6 +31,7 @@ KEY_BLOCK_SIZE, DATA_KEY, BODY_SIGNATURE = 16, 80, 80
 ALGORITHMS = {number: (size, name) for number, (size, name) in enumerate(
     (size, name) for size in (128, 256, 512, 1024) for name in ('sha1', 'sha256', 'sha512'))}
 EXPONENT = 65537
+BROKEN_SIGNATURE = re.compile(r'Verified boot signature covers the change at ([0-9A-F]+)h')
 
 
 def read_file(image, start):
@@ -52,14 +53,18 @@ def read_file(image, start):
 
 
 def file_systems(image):
-    """Each goes on from its first file for as long as there is another one at the next boundary"""
+    """Each goes on from its first file for as long as there is another one at the next boundary, up to the end of
+    the innermost area of a flash map that it begins in"""
     out = []
+    areas = [place for areas in areas_of(image) for place in areas.values()]
     for start in vendorhashes.offsets(image, MAGIC):
         if out and start < out[-1].end:
             continue
+        around = [(end - first, end) for first, end in areas if first <= start < end]
+        last = min(around)[1] if around else len(image)
         files, place = [], start
         file = read_file(image, place)
-        while file:
+        while file and place < last:
             files.append(file)
             place = start + -(-(file.end - start) // ALIGNMENT) * ALIGNMENT
             file = read_file(image, place)
@@ -203,14 +208,14 @@ def wrong_after(old, new, changed):
                   if place not in right]
 
 
-def wrong_signatures(old, new, is_asked):
-    """What is wrong about the signatures of verified boot after a change. is_asked says whether the builder asked
-    about broken hashes"""
-    if is_asked:
-        return []
+def wrong_signatures(old, new, text):
+    """What is wrong about the signatures of verified boot after a change, for which the builder printed a text.
+    Its questions name the first changed byte under each signature"""
+    asked = [int(place, 16) for place in BROKEN_SIGNATURE.findall(text)]
     right = signed_places(new)
-    return ['the signature over %Xh to %Xh is wrong now, and nothing asked about it' % place
-            for place in signed_places(old) if place not in right]
+    return ['the signature over %Xh to %Xh is wrong now, and nothing asked about it' % (start, end)
+            for start, end in signed_places(old)
+            if (start, end) not in right and not any(start <= place < end for place in asked)]
 
 
 def wrong_file(old, file, new, now):

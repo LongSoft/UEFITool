@@ -75,6 +75,12 @@ def with_headers_hash(*files):
     return b''.join(files) + file('holder', b'code' + anchor(*headers))
 
 
+def flash_map(size, *areas):
+    """With the (start, size, name) of each area"""
+    header = struct.pack('<8sBBQI32sH', b'__FMAP__', 1, 1, 0, size, b'FLASH', len(areas))
+    return header + b''.join(struct.pack('<II32sH', *area, 0) for area in areas)
+
+
 FRONT = b'\xff' * 0x100
 OTHER = file('config', b'text')
 
@@ -92,6 +98,22 @@ class FileSystems(unittest.TestCase):
     def test_one_file_alone_is_a_file_system_as_well(self):
         self.assertEqual(len(cbfsimage.file_systems(FRONT + OTHER)), 1)
         self.assertEqual(cbfsimage.file_systems(FRONT + b'LARCHIVE'), [])
+
+    def test_a_file_system_ends_with_its_area_of_the_flash_map(self):
+        def places(*areas):
+            image = flash_map(0x1000, (0, 0x400, b'FMAP'), *areas).ljust(0x400, b'\xff')
+            image += file('one', b'1' * (0x400 - 40)) + OTHER + file('two', b'2')
+            return [(s.start, s.end, [f.name for f in s.files])
+                    for s in cbfsimage.file_systems(image.ljust(0x1000, b'\xff'))]
+        whole = [(0x400, 0x880, ['one', 'config', 'two'])]
+        self.assertEqual(places(), whole)
+        self.assertEqual(places((0x400, 0xC00, b'COREBOOT')), whole)
+        first, second = (0x400, 0x400, b'BOOTSPLASH'), (0x800, 0x800, b'COREBOOT')
+        apart = [(0x400, 0x800, ['one']), (0x800, 0x880, ['config', 'two'])]
+        self.assertEqual(places(first, second), apart)
+        # The innermost area counts, in any order
+        self.assertEqual(places((0x400, 0xC00, b'RW'), first, second), apart)
+        self.assertEqual(places(first, second, (0x400, 0xC00, b'RW')), apart)
 
     def test_a_stream_is_unpacked_wherever_a_file_has_it(self):
         stream = pack(LONG_DATA)
@@ -196,15 +218,13 @@ class Signatures(unittest.TestCase):
     def image(self, main, signed=None):
         """A flash map at 0h, a key block at 400h, and the signed files at 1000h"""
         areas = [(0, 0x400, b'FMAP'), (0x400, 0xC00, b'VBLOCK_A'), (0x1000, 0x1000, b'FW_MAIN_A')]
-        flash_map = struct.pack('<8sBBQI32sH', b'__FMAP__', 1, 1, 0, 0x2000, b'FLASH', len(areas))
-        flash_map += b''.join(struct.pack('<II32sH', *area, 0) for area in areas)
         key = struct.pack('<II', 32, 0) + self.modulus.to_bytes(128, 'little') + bytes(128)
         # The data key lies behind the header of the key block, and its place counts from its own field
         key_block = struct.pack('<8sIIQ', b'CHROMEOS', 2, 1, 0x300) + bytes(24 + 24 + 8)
         key_block += struct.pack('<QQQQ', 32, len(key), 1, 1) + key
         signature = self.sign(main[:0x800] if signed is None else signed)
         preamble = bytes(40 + 8 + 32) + struct.pack('<QQQ', 24, 128, 0x800) + signature
-        image = flash_map.ljust(0x400, b'\xff') + key_block.ljust(0x300, b'\0') + preamble
+        image = flash_map(0x2000, *areas).ljust(0x400, b'\xff') + key_block.ljust(0x300, b'\0') + preamble
         return image.ljust(0x1000, b'\xff') + main.ljust(0x1000, b'\xff')
 
     def test_a_right_signature_is_read_with_the_key_beside_it(self):
@@ -218,10 +238,18 @@ class Signatures(unittest.TestCase):
                 for data in (LONG_DATA, NEW_DATA)]
         before = self.image(main[0])
         after = before[:0x1000] + main[1]
-        self.assertEqual(cbfsimage.wrong_signatures(before, after, True), [])
-        self.assertEqual(cbfsimage.wrong_signatures(before, before, False), [])
-        self.assertEqual(cbfsimage.wrong_signatures(before, after, False),
-                         ['the signature over 1000h to 1800h is wrong now, and nothing asked about it'])
+        def wrong(new, *places):
+            return cbfsimage.wrong_signatures(before, new, 'Question broken-hash: Hashes\n' + ''.join(
+                '    %s covers the change at %s\n' % line for line in places))
+        unasked = ['the signature over 1000h to 1800h is wrong now, and nothing asked about it']
+        signature = 'Verified boot signature'
+        self.assertEqual(wrong(after, (signature, '1040h')), [])
+        self.assertEqual(wrong(after, (signature, '20h'), (signature, '17FFh')), [])
+        self.assertEqual(wrong(before), [])
+        self.assertEqual(wrong(after), unasked)
+        # A question about something else
+        self.assertEqual(wrong(after, (signature, '1800h')), unasked)
+        self.assertEqual(wrong(after, ('CBFS file hash', '1040h')), unasked)
 
 
 if __name__ == '__main__':

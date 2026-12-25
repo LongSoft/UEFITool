@@ -233,9 +233,10 @@ with more data, which has to be refused.
 
 The tasks `coreboot-module` and `coreboot-move` change a module in a packed file of coreboot: a little, so that the
 file mostly stays in its place, or with so much noise that it has to move into an empty file. `cbfsimage.py` goes
-through the files of both images as coreboot does, without the parser. All other files have to be where and as they
-were, each stream has to unpack to the size its header states, and hashes that were right have to be right again.
-The module also verifies the signatures of verified boot: one that breaks has to be asked about.
+through the files of both images as coreboot does, without the parser, up to the end of the area of the flash map
+that they start in. All other files have to be where and as they were, each stream has to unpack to the size its
+header states, and hashes that were right have to be right again. The module also verifies the signatures of
+verified boot: one that breaks has to be named by a question.
 
 After every task `vendorhashes.py` reads the hashes of AMI, Dell, Insyde, Lenovo, Phoenix and the flash descriptor
 from the bytes of both images, without the parser. One that was right has to be right again if it could follow the
