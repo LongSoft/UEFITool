@@ -27,8 +27,11 @@ import snapread
 import vendorhashes
 
 # line is the change as a list has it, files the ones it names, and wrong(tree) says what is wrong about the
-# result. has_new_start_order(tree) says whether the tool has to ask about one, for a task that looks at it
-Task = collections.namedtuple('Task', 'line files wrong has_new_start_order', defaults=(None,))
+# result. has_new_start_order(tree) says whether the tool has to ask about one, and asks_version whether about
+# another version of a volume, for tasks that look at it. refusals has a part of each reason that the task may be
+# refused for, None for any
+Task = collections.namedtuple('Task', 'line files wrong has_new_start_order asks_version refusals',
+                              defaults=(None, None, None))
 Run = collections.namedtuple('Run', 'code out err files')
 
 NEW_FILE, SAVED, LOG = 'new.bin', 'new.fd', 'new.fd.log'
@@ -43,7 +46,7 @@ UPDATE_CHANGE = 0x400  # The sizes of updates are multiples of it
 MIN_SECTION, MAX_SECTION = 0x10, 0x100000  # Of a section that grows
 SMALL_PART = 4  # The new driver is a copy of one of the smallest quarter
 FAULT, BROKEN_HASH = 'fault of the program', 'Question broken-hash'
-START_ORDER = 'Question start-order'
+START_ORDER, VOLUME_VERSION = 'Question start-order', 'Question volume-version'
 GUID_SIZE, FILE_TYPE = 16, 18  # In the header of a file
 # The types of the files that firmware starts, or looks into, in their order: cores, modules, drivers and volumes
 STARTED_TYPES = {3, 4, 5, 6, 7, 8, 0xA, 0xB, 0xC, 0xD, 0xE, 0xF}
@@ -57,6 +60,11 @@ MIN_MODULE, MODULE_CHANGE = 0x400, 0x100
 MOVING_CHANGE = 0x4000
 # Levels of zlib that make longer streams than the best one. A vendor can have used the first
 OTHER_LEVELS, MORE_DATA = (6, 5), 0x1000
+# A volume with 15 MB or more gets a file that makes it too large for the short header of its section
+NEAR_LIMIT = 0xF00000
+SHORT_HEADER, LONG_HEADER = 4, 8
+CHANGEABLE_VOLUMES = ('FFSv2', 'FFSv3')
+LARGE_VOLUME_REFUSALS = ("can't hold that", "isn't what a flash chip holds", ' lacks ')
 DESCRIPTOR_STRAP = 0x104  # A byte of the flash descriptor without a meaning for the parser
 # On so many images each task works at least once, unless the builder refuses it for no good reason
 ENOUGH_RUNS = 30
@@ -324,6 +332,59 @@ def foreign_driver_task(tree, _):
     return Task('\n'.join(lines), {NEW_FILE: new}, wrong, has_new_start_order)
 
 
+def volumes_of(tree):
+    return [i for i in tree.items if i['type'] == 'Volume']
+
+
+def around(tree, item, kind):
+    """The nearest item of a type around another one, None if there is none"""
+    by_path = {i['path']: i for i in tree.items}
+    path = item['path'].rpartition('.')[0]
+    while path and by_path[path]['type'] != kind:
+        path = path.rpartition('.')[0]
+    return by_path.get(path)
+
+
+def large_volume_task(tree, _):
+    """A file of zeros for the first volume in a section with nearly 16 MB. The section then needs a longer header,
+    which only version 3 of the file system has, and which mustn't move the volume"""
+    near = {i['path'] for i in tree.items if i['type'] == 'Section' and i['header'] == SHORT_HEADER
+            and snapread.size(i) >= NEAR_LIMIT}
+    volume = next((i for i in volumes_of(tree) if i['subtype'] in CHANGEABLE_VOLUMES
+                   and i['path'].rpartition('.')[0] in near), None)
+    if not volume:
+        return None
+    section = around(tree, volume, 'Section')
+    new = boottest.file_over_limit(tree, volume)
+    guid, old = new[:GUID_SIZE], files_in(tree, volume['path'])
+    outer = around(tree, section, 'Volume')
+    versions = ['FFSv3' if i is outer else i['subtype'] for i in volumes_of(tree)]
+    place = section['offset'] + section['header']
+
+    def wrong(result):
+        found = [i for i in result.items if i['type'] == 'File' and result.whole(i)[:GUID_SIZE] == guid]
+        if len(found) != 1 or result.whole(found[0]) != new:
+            return ["the new file isn't there once"]
+        inner = around(result, found[0], 'Volume')
+        holder, out = around(result, inner, 'Section'), []
+        if sorted(f for f in files_in(result, inner['path']) if f[:GUID_SIZE] != guid) != sorted(old):
+            out.append("the other files aren't those from before")
+        if snapread.size(holder) < boottest.LARGE_SIZE:
+            out.append('the section is smaller than 16 MB')
+        if holder['header'] != LONG_HEADER:
+            out.append('the section has a header of %d bytes' % holder['header'])
+        elif holder['offset'] + holder['header'] != place:
+            out.append('the volume begins at another place of its file')
+        now = [i['subtype'] for i in volumes_of(result)]
+        if now != versions:
+            out.append('the volumes are %s, not %s' % (' '.join(now), ' '.join(versions)))
+        return out
+    lines = ['image ' + hashlib.sha256(tree.image).hexdigest(),
+             'insert into item %s %s' % (volume['path'], NEW_FILE)]
+    return Task('\n'.join(lines), {NEW_FILE: new}, wrong, asks_version=outer['subtype'] == 'FFSv2',
+                refusals=LARGE_VOLUME_REFUSALS)
+
+
 def removable_drivers(tree):
     return [i for i in drivers_of(tree) if not any(r.startswith('pin ') for r in i['records'])]
 
@@ -588,7 +649,7 @@ TASKS = collections.OrderedDict([
     ('insert', insert_task), ('remove', remove_task), ('patch', patch_task),
     ('larger-microcode', larger_microcode_task), ('smaller-microcode', smaller_microcode_task),
     ('unsigned-hash', unsigned_hash_task), ('one-copy', one_copy_task), ('table-checksum', table_task),
-    ('foreign-driver', foreign_driver_task), ('amd-binary', amd_binary_task),
+    ('foreign-driver', foreign_driver_task), ('large-volume', large_volume_task), ('amd-binary', amd_binary_task),
     ('new-amd-binary', new_amd_binary_task), ('coreboot-module', coreboot_module_task),
     ('coreboot-move', coreboot_move_task)])
 
@@ -635,6 +696,14 @@ def refusals(text):
     return out
 
 
+def wrong_refusals(task, text):
+    """The reasons for refusals that aren't among those a task expects"""
+    if task.refusals is None:
+        return []
+    return ['is refused, as ' + reason for reason in refusals(text)
+            if not any(part in reason for part in task.refusals)]
+
+
 def findings(plan, run):
     """What is wrong about the two runs of a task, apart from the saved image"""
     if run.code not in (DONE, boottest.REFUSED):
@@ -666,7 +735,11 @@ def wrong_hashes(old, new, text):
 
 
 def wrong_question(task, result, text):
-    """Whether the tool, which printed this, asks about a new start order exactly when there is one"""
+    """Whether the tool, which printed this, asks about a new start order or version exactly when there is one"""
+    is_asked = VOLUME_VERSION in text
+    if task.asks_version is not None and task.asks_version != is_asked:
+        return ['asks about a new version that no volume needs' if is_asked
+                else "doesn't ask about the new version of a volume"]
     if not task.has_new_start_order:
         return []
     is_asked = START_ORDER in text
@@ -694,7 +767,7 @@ def check_task(tools, tree, folder, task):
     plan = run_tool(tools.builder, image, folder, ['--plan'])
     allowed = [word for risk in boottest.RISKS for word in ('--allow', risk)]
     run = run_tool(tools.builder, image, folder, ['-o', SAVED, *allowed])
-    wrong = findings(plan, run)
+    wrong = findings(plan, run) + wrong_refusals(task, run.out)
     if run.code == DONE and SAVED in run.files:
         result = boottest.Firmware(tools, os.path.join(folder, SAVED), folder)
         wrong_files = task.wrong(result)

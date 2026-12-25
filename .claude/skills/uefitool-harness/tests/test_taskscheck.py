@@ -362,6 +362,79 @@ class Choices(unittest.TestCase):
             self.assertEqual(wrong, ["doesn't ask about the new start order"] if asks else [])
         self.assertEqual(taskscheck.wrong_question(taskscheck.Task('', {}, None), None, ''), [])
 
+    def large_tree(self, letters, size, version='FFSv2', header=4, place=4, inner='FFSv2'):
+        """An image of a volume with a file, whose second section has a body of this size: a volume with the DXE
+        core, these files and 5000h free bytes"""
+        tree = self.dxe_volume(letters)
+        for i in tree.items:
+            i['path'] = '0.0.1.0' + i['path'][1:]
+        tree.items[0]['subtype'] = inner
+        around = [item('0', 'Volume/' + version), item('0.0', 'File/Volume image', 'outer'),
+                  item('0.0.0', 'Section/Raw', body=8),
+                  item('0.0.1', 'Section/Volume image', offset=place, header=header, body=size)]
+        free = item('0.0.1.0.%d' % (len(letters) + 1), 'Free space', body=0x5000)
+        data = {'0.0.1.0' + path[1:]: content for path, content in tree.data.items()}
+        return Tree([*around, *tree.items, free], dict(data, **{'0.0': b'v' * 0x20}))
+
+    def with_large_file(self, letters, task, size, **fields):
+        """The result of the task with N as the new file"""
+        after = self.large_tree(letters, size, **fields)
+        after.data['0.0.1.0.%d' % (letters.index('N') + 1)] = task.files['new.bin']
+        return after
+
+    def test_a_volume_just_below_16_mb_gets_a_file_that_makes_it_larger(self):
+        tree = self.large_tree('AB', 0xFF0000)
+        task = taskscheck.large_volume_task(tree, 0)
+        self.assertEqual(task.line.split('\n')[1], 'insert into item 0.0.1.0 new.bin')
+        file = task.files['new.bin']
+        self.assertEqual(len(file), 0x5000 + 0xFFFC + 0x10000)
+        self.assertLess(len(zlib.compress(file)), 0x200)
+        self.assertTrue(task.asks_version)
+        for text, wrong in (("Volume image section of X gets larger than 16 MB, and FFSv2 can't hold that", 0),
+                            ("The image isn't what a flash chip holds, but only holds such an image", 0),
+                            ('Volume 5C60F367 lacks 20h bytes', 0), ('File D6A2CB7F would move', 1)):
+            self.assertEqual(len(taskscheck.wrong_refusals(task, 'Refused: ' + text)), wrong)
+        larger = dict(header=8, place=0, version='FFSv3')
+        self.assertEqual(task.wrong(self.with_large_file('ABN', task, 0x1010000, **larger)), [])
+        self.assertEqual(task.wrong(tree), ["the new file isn't there once"])
+        for fields, wrong in (
+                (dict(larger, header=4, place=4), 'the section has a header of 4 bytes'),
+                (dict(larger, place=4), 'the volume begins at another place of its file'),
+                (dict(larger, version='FFSv2'), 'the volumes are FFSv2 FFSv2, not FFSv3 FFSv2'),
+                (dict(larger, inner='FFSv3'), 'the volumes are FFSv3 FFSv3, not FFSv3 FFSv2')):
+            self.assertEqual(task.wrong(self.with_large_file('ABN', task, 0x1010000, **fields)), [wrong])
+        small = self.with_large_file('ABN', task, 0xFFFFF0, **larger)
+        self.assertEqual(task.wrong(small), ['the section is smaller than 16 MB'])
+        lost = self.with_large_file('AN', task, 0x1010000, **larger)
+        self.assertEqual(task.wrong(lost), ["the other files aren't those from before"])
+
+    def test_only_a_volume_near_the_limit_in_a_short_section_is_made_larger(self):
+        self.assertIsNotNone(taskscheck.large_volume_task(self.large_tree('A', 0xEFFFFC), 0))
+        self.assertIsNone(taskscheck.large_volume_task(self.large_tree('A', 0xEFFFF0), 0))
+        self.assertIsNone(taskscheck.large_volume_task(self.large_tree('A', 0x1000000, header=8), 0))
+        self.assertIsNone(taskscheck.large_volume_task(self.dxe_volume('A'), 0))
+        self.assertIsNone(taskscheck.large_volume_task(drivers(), 0))
+
+    def test_the_large_volume_can_be_another_one_than_that_of_the_dxe_core(self):
+        tree = self.large_tree('AB', 0xFF0000)
+        next(i for i in tree.items if i['subtype'] == 'DXE core')['subtype'] = 'DXE driver'
+        small = [item('0.1', 'File/Volume image'), item('0.1.0', 'Section/Volume image', header=4, body=0x100000),
+                 item('0.1.0.0', 'Volume/FFSv2'), item('0.1.0.0.0', 'File/DXE core')]
+        tree.items[1:1] = small
+        task = taskscheck.large_volume_task(tree, 0)
+        self.assertEqual(task.line.split('\n')[1], 'insert into item 0.0.1.0 new.bin')
+        tree.items = [dict(i, subtype='Phoenix') if i['path'] == '0.0.1.0' else i for i in tree.items]
+        self.assertIsNone(taskscheck.large_volume_task(tree, 0))
+
+    def test_another_version_needs_a_question_and_nothing_else_does(self):
+        question = 'Question volume-version: A volume changes from FFSv2 to FFSv3'
+        for version, asks in (('FFSv2', True), ('FFSv3', False)):
+            task = taskscheck.large_volume_task(self.large_tree('A', 0xFF0000, version=version), 0)
+            wrong = taskscheck.wrong_question(task, None, question)
+            self.assertEqual(wrong, [] if asks else ['asks about a new version that no volume needs'])
+            wrong = taskscheck.wrong_question(task, None, 'Question own-file: ')
+            self.assertEqual(wrong, ["doesn't ask about the new version of a volume"] if asks else [])
+
     def binary_tree(self, bodies, stated=0, behind=b'', level=9):
         """An image with a compressed BIOS binary at 100h that has PE32 images with these bodies, and one more in
         another place. The header can state another size of the stream, which can have bytes behind it"""
@@ -519,6 +592,15 @@ class Findings(unittest.TestCase):
     def test_a_refusal_says_why(self):
         silent = self.REFUSED._replace(out='What they lead to')
         self.assertEqual(self.findings(silent, silent), ['is refused without a reason'])
+
+    def test_only_the_expected_refusals_are_right_where_a_task_names_them(self):
+        broken = 'Refused: error 2 at 100h: Volume header checksum is invalid'
+        any_task = taskscheck.Task('', {}, None)
+        self.assertEqual(taskscheck.wrong_refusals(any_task, broken), [])
+        task = any_task._replace(refusals=(' lacks ', "can't hold that"))
+        self.assertEqual(taskscheck.wrong_refusals(task, self.REFUSED.out), [])
+        self.assertEqual(taskscheck.wrong_refusals(task, self.REFUSED.out + '\n' + broken),
+                         ['is refused, as error * at * Volume header checksum is invalid'])
 
     def test_files_are_there_after_a_good_run_only(self):
         self.assertEqual(self.findings(self.PLANNED, self.DONE._replace(files={'new.fd'})),

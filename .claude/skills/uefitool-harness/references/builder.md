@@ -12,6 +12,7 @@ refused, asked or noted, the lists of changes), or a check of built images.
 | where items go, how code is linked, how trees are compared, what is refused or noted | `layout-check --steps 24 --sets crafted,fuzzregress`, `layout-check --every 40` | `layout-check` over every image |
 | the steps that make room for files | the same, and `tasks-check --task foreign-driver --every 50` | the same task with `--every 5`, and `boot-test` |
 | how data is packed, or how a compressed BIOS binary gets another size | the same | `replace-check` over every image, `tasks-check --task amd-binary --task new-amd-binary` and the fuzz targets `deflate` and `lz4` |
+| how headers get longer, or volumes become FFSv3 | `tasks-check --task large-volume --every 20` | the same task over every image, `layout-check` and `boot-test` |
 | how files of coreboot are packed or move | `tasks-check --task coreboot-module --task coreboot-move` | `replace-check` and these tasks over every image, and `boot-test` with an image of coreboot |
 | how microcode updates move | the same | `layout-check --steps 0` and `tasks-check --task larger-microcode --task smaller-microcode` over every image |
 | which vendor hashes follow a change | `tasks-check --sets crafted --task unsigned-hash --task one-copy` | the same over every image, and `boot-test` |
@@ -225,6 +226,12 @@ The task `foreign-driver` puts a driver that packs badly into the volume with th
 room for it once their files get another order, so it is the one to run after a change of these steps. It reads the
 files from the bytes: all others have to be there as they were, those with one GUID in their order, and a new start
 order has to be asked about. An image without enough room takes all steps, which can last a minute.
+
+The task `large-volume` puts a file of zeros into the first packed volume that has 15 MB or more, and makes it
+larger than 16 MB. In packed data the zeros take next to no room. The section around the volume needs a longer
+header then, which only FFSv3 has. The volume has to begin where it did, no other volume may become FFSv3, and the
+user has to be asked about the one that does. Many images are refused, as a core can't read FFSv3. This task
+names the reasons that are right for it, and a refusal for any other one is a finding.
 
 The task `amd-binary` changes a module in a compressed BIOS binary. Small changes make the stream shorter, as our
 packer is better than the vendors', so every second image gets noise in half of its largest module. The task
