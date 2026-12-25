@@ -214,6 +214,24 @@ TEST_CASE("characters that a file name can't hold everywhere become underscores"
     CHECK(str(letter).find_first_not_of('_') == std::string::npos);
 }
 
+TEST_CASE("a file name doesn't end with a space or a period, which Windows takes off a folder's name")
+{
+    const char* const names[][2] = {
+        { "0 My file ", "0 My file_" },
+        { "0 FPDT .", "0 FPDT _" },
+        { "0 a..", "0 a._" },
+        { "0 a. b", "0 a. b" },
+        { " ", "_" },
+        { "", "_" },
+    };
+    for (size_t i = 0; i < sizeof(names) / sizeof(names[0]); i++) {
+        CAPTURE(i);
+        UString name(names[i][0]);
+        fixFileName(name, false);
+        CHECK(str(name) == names[i][1]);
+    }
+}
+
 TEST_CASE("control characters in a text from the image become question marks, and letters stay")
 {
     const std::string text = "a\r\n\t\x1B[2J\x7F \xC2\x9B\xC2\xA9\xD0\x9B\xE2\x82\x9B";

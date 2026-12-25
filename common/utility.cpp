@@ -282,7 +282,12 @@ void fixFileName(UString & name, bool replaceSpaces)
     }
     if (!nameLength) {
         name = "_";
+        return;
     }
+    // Windows makes a folder without the spaces and periods at the end of its name, but looks for files in one
+    // with them
+    if (name[nameLength - 1] == ' ' || name[nameLength - 1] == '.')
+        name[nameLength - 1] = '_';
 }
 
 UString inOneLine(const UString & text)
