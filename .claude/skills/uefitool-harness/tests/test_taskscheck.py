@@ -435,6 +435,20 @@ class Choices(unittest.TestCase):
             wrong = taskscheck.wrong_question(task, None, 'Question own-file: ')
             self.assertEqual(wrong, ["doesn't ask about the new version of a volume"] if asks else [])
 
+    def test_a_larger_window_needs_a_question_and_nothing_else_does(self):
+        def tree(*windows):
+            sections = [dict(item('0.%d' % n, 'Section/GUID defined'), info=['LZMA dictionary size: %Xh' % window])
+                        for n, window in enumerate(windows)]
+            return Tree([item('0', 'Volume/FFSv2')] + sections)
+        old, question = tree(0x4000, 0x1000000, 0x800000), 'Question larger-window: '
+        for windows, asks in (((0x4000, 0x1000000, 0x800000), False), ((0x4000, 0x1000000, 0x1000000), True),
+                              ((0x1000000, 0x1000000, 0x1000000), True), ((0x4000, 0x1000000), False)):
+            new = tree(*windows)
+            self.assertEqual(taskscheck.wrong_window(old, new, question),
+                             [] if asks else ['asks about a larger window that no data has'])
+            self.assertEqual(taskscheck.wrong_window(old, new, 'Question own-file: '),
+                             ["doesn't ask about the larger window of packed data"] if asks else [])
+
     def binary_tree(self, bodies, stated=0, behind=b'', level=9):
         """An image with a compressed BIOS binary at 100h that has PE32 images with these bodies, and one more in
         another place. The header can state another size of the stream, which can have bytes behind it"""
