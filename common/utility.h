@@ -83,6 +83,8 @@ UString spacedHexBytes(const UByteArray & bytes);
 UINT32 littleEndian24(const UINT8* bytes);
 UINT32 bigEndian32(const UINT8* bytes);
 
+UINT16 bigEndian16(const UINT8* bytes);
+
 // Returns unique name for tree item
 UString uniqueItemName(const UModelIndex & index);
 

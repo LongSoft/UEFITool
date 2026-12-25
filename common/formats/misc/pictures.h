@@ -22,6 +22,7 @@
 #include "../../ubytearray.h"
 #include "../../ustring.h"
 
+class ByteReader;
 struct ParserContext;
 struct RawAreaSearch;
 
@@ -110,6 +111,11 @@ typedef struct BMP_HEADER_ {
 
 // Restore previous packing rules
 #pragma pack(pop)
+
+// The byte behind the prefix of a marker of a JPEG picture
+bool readJpegMarker(const ByteReader & reader, const UINT64 offset, UINT8 & marker);
+// The offset of the marker behind the coded data of a scan, which starts at the offset
+UINT32 jpegScanEnd(const ByteReader & reader, UINT32 offset, const UINT32 end);
 
 // The size of the picture at the offset, or 0 if there is none
 UINT32 jpegPictureSize(RawAreaSearch & search, const UINT32 offset);

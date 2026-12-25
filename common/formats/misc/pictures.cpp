@@ -34,12 +34,7 @@ struct Picture {
     bool checksumsValid; // Of all chunks of a PNG picture, once they are verified
 };
 
-static UINT32 bigEndian16(const UINT8* bytes)
-{
-    return ((UINT32)bytes[0] << 8) + bytes[1];
-}
-
-static bool readMarker(const ByteReader & reader, const UINT64 offset, UINT8 & marker)
+bool readJpegMarker(const ByteReader & reader, const UINT64 offset, UINT8 & marker)
 {
     UINT8 prefix = 0;
     return reader.read(offset, prefix)
@@ -47,12 +42,11 @@ static bool readMarker(const ByteReader & reader, const UINT64 offset, UINT8 & m
         && reader.read(offset + sizeof(prefix), marker);
 }
 
-// The marker behind the coded data that starts at the offset
-static UINT32 scanEnd(const ByteReader & reader, UINT32 offset, const UINT32 end)
+UINT32 jpegScanEnd(const ByteReader & reader, UINT32 offset, const UINT32 end)
 {
     for (; offset + 1 < end; offset++) {
         UINT8 marker = 0;
-        if (!readMarker(reader, offset, marker) || marker == 0)
+        if (!readJpegMarker(reader, offset, marker) || marker == 0)
             continue;
         if (marker < JPEG_FIRST_RESTART || marker > JPEG_LAST_RESTART)
             break;
@@ -74,7 +68,7 @@ static bool readJpeg(const ByteReader & reader, const UINT32 start, Picture & pi
     bool hasScan = false;
     UINT8 marker = 0;
     picture.subtype = Subtypes::JpegPicture;
-    while (offset + 1 < end && readMarker(reader, offset, marker)) {
+    while (offset + 1 < end && readJpegMarker(reader, offset, marker)) {
         if (marker == JPEG_END) {
             picture.size = offset + JPEG_MARKER_SIZE - start;
             return picture.width != 0 && picture.height != 0 && hasScan;
@@ -96,7 +90,7 @@ static bool readJpeg(const ByteReader & reader, const UINT32 start, Picture & pi
         offset = (UINT32)segment + segmentSize;
         if (marker == JPEG_SCAN) {
             hasScan = true;
-            offset = scanEnd(reader, offset, end);
+            offset = jpegScanEnd(reader, offset, end);
         }
     }
     picture.size = std::min(offset, end) - start;

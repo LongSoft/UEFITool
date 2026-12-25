@@ -189,6 +189,11 @@ UINT32 bigEndian32(const UINT8* bytes)
     return value;
 }
 
+UINT16 bigEndian16(const UINT8* bytes)
+{
+    return (UINT16)((UINT32)bytes[0] << 8 | bytes[1]);
+}
+
 // Returns unique name string based for tree item
 UString uniqueItemName(const UModelIndex & index)
 {
