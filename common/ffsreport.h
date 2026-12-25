@@ -24,7 +24,7 @@ WITHOUT WARRANTIES OR REPRESENTATIONS OF ANY KIND, EITHER EXPRESS OR IMPLIED.
 
 class FfsReport {
 public:
-    FfsReport(TreeModel* treeModel) : model(treeModel) { }
+    FfsReport(TreeModel* treeModel) : model(treeModel), typeWidth(0), subtypeWidth(0) { }
     ~FfsReport() { };
 
     // The tree, then the items a brute-force search found, if any are given, with the item each was found in
@@ -32,6 +32,12 @@ public:
 
 private:
     TreeModel* model;
+    int typeWidth;
+    int subtypeWidth;
+
+    void widenColumns(const UModelIndex & index);
+
+    UString headerLine() const;
 
     UString itemColumns(const UModelIndex & index);
 

@@ -12,8 +12,15 @@
  */
 
 #include "ffsreport.h"
+
+#include <algorithm>
+
 #include "records.h"
 #include "utility.h"
+
+// The first two columns are this wide unless a longer name is in the report, so that most reports look alike
+static const int USUAL_TYPE_WIDTH = 20;
+static const int USUAL_SUBTYPE_WIDTH = 22;
 
 std::vector<UString> FfsReport::generate(const std::vector<UModelIndex> & bruteForceFinds)
 {
@@ -33,8 +40,10 @@ std::vector<UString> FfsReport::generate(const std::vector<UModelIndex> & bruteF
     }
 
     // Generate report recursive
-    const UString header("        Type         |        Subtype        |   Base   |   Size   |  CRC32   |"
-                         "           Coverage            |   Name ");
+    typeWidth = USUAL_TYPE_WIDTH;
+    subtypeWidth = USUAL_SUBTYPE_WIDTH;
+    widenColumns(root);
+    const UString header = headerLine();
     report.push_back(header);
     USTATUS result = generateRecursive(report, root);
     if (result) {
@@ -57,6 +66,31 @@ std::vector<UString> FfsReport::generate(const std::vector<UModelIndex> & bruteF
     }
 
     return report;
+}
+
+// Makes the first two columns as wide as the names of the types and subtypes in a part of the tree need
+void FfsReport::widenColumns(const UModelIndex & index)
+{
+    const UINT8 type = model->type(index);
+    typeWidth = std::max(typeWidth, (int)itemTypeToUString(type).length());
+    subtypeWidth = std::max(subtypeWidth, (int)itemSubtypeToUString(type, model->subtype(index)).length());
+    for (int i = 0; i < model->rowCount(index); i++)
+        widenColumns(index.model()->index(i, 0, index));
+}
+
+static UString centered(const char* title, const int width)
+{
+    const UString text(title);
+    return (urepeated(' ', (width - (int)text.length()) / 2) + text).leftJustified(width);
+}
+
+UString FfsReport::headerLine() const
+{
+    // The lines of items begin with a space
+    return centered("Type", typeWidth + 1)
+        + UString("|")
+        + centered("Subtype", subtypeWidth + 1)
+        + UString("|   Base   |   Size   |  CRC32   |           Coverage            |   Name ");
 }
 
 static const int coverageWidth = 30; // The longest text and a space
@@ -88,9 +122,9 @@ UString FfsReport::itemColumns(const UModelIndex & index)
     }
 
     return UString(" ")
-        + itemTypeToUString(model->type(index)).leftJustified(20)
+        + itemTypeToUString(model->type(index)).leftJustified(typeWidth)
         + UString("| ")
-        + itemSubtypeToUString(model->type(index), model->subtype(index)).leftJustified(22)
+        + itemSubtypeToUString(model->type(index), model->subtype(index)).leftJustified(subtypeWidth)
         + offset
         + usprintf("| %08X | %08X | ", (UINT32)data.size(), crc)
         + coverageText(model->coverage(index), model->coverageResult(index), model->coverageKind(index))

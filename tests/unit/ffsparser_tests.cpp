@@ -2083,6 +2083,48 @@ TEST_CASE("The report tells in words what hashes and signatures cover of each it
     }
 }
 
+// The places of the first separators in a line of the report, those before an item's name
+static std::vector<size_t> separatorsOf(const UString & line)
+{
+    const std::string text = str(line);
+    std::vector<size_t> places;
+    for (size_t at = text.find('|'); at != std::string::npos && places.size() < 6; at = text.find('|', at + 1))
+        places.push_back(at);
+    return places;
+}
+
+TEST_CASE("The columns of the report are as wide as the longest name in them")
+{
+    TreeModel model;
+    const UModelIndex image = model.addItem(0, Types::Image, Subtypes::UefiImage, UString("Image"), UString(),
+                                            UString(), UByteArray(), toBytes("123456789"), UByteArray());
+    const size_t usualType = 21;
+    const size_t usualSubtype = 45;
+    std::vector<size_t> places = separatorsOf(FfsReport(&model).generate()[0]);
+    REQUIRE(places.size() == 6);
+    CHECK(places[0] == usualType);
+    CHECK(places[1] == usualSubtype);
+
+    // An item of the tree that is a find too stands in both lists
+    const UModelIndex table = model.addItem(0, Types::AmiMicrocodeTable, 0, UString("Table"), UString(), UString(),
+                                            UByteArray(), toBytes("1234"), UByteArray(), image);
+    const std::string longest = str(itemTypeToUString(Types::AmiMicrocodeTable));
+    REQUIRE(longest.size() >= usualType);
+    const std::vector<UString> report = FfsReport(&model).generate(std::vector<UModelIndex>(1, table));
+    places = separatorsOf(report[0]);
+    REQUIRE(places.size() == 6);
+    CHECK(places[0] == longest.size() + 1);
+    size_t lines = 0;
+    for (size_t i = 0; i < report.size(); i++) {
+        CAPTURE(i);
+        if (str(report[i]).find('|') == std::string::npos)
+            continue;
+        CHECK(separatorsOf(report[i]) == places);
+        lines++;
+    }
+    CHECK(lines == 5); // Two headers, both items and the find
+}
+
 TEST_CASE("A line end in a name or text from the image starts no line in the report")
 {
     TreeModel model;
