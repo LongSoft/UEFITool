@@ -2256,14 +2256,75 @@ UINT8 FfsBuilder::versionOf(const UModelIndex & volume) const
     return model->record(volume, volumeRecord) ? volumeRecord.ffsVersion : 0;
 }
 
+// Whether a section or file has the longer header of version 3. In a volume of version 2, the same bytes can have
+// another meaning, so they have to state the right size there
+static bool hasLongHeader(const UByteArray & header, const UINT64 size, const bool isFile, const UINT8 ffsVersion)
+{
+    const ByteReader reader(header);
+    EFI_FFS_FILE_HEADER2 fileHeader = { };
+    EFI_COMMON_SECTION_HEADER2 sectionHeader = { };
+    bool isMarked = false;
+    UINT64 statedSize = 0;
+    if (isFile) {
+        isMarked = reader.read(0, fileHeader) && (fileHeader.Attributes & FFS_ATTRIB_LARGE_FILE) != 0;
+        statedSize = fileHeader.ExtendedSize;
+    }
+    else {
+        isMarked = reader.read(0, sectionHeader) && uint24ToUint32(sectionHeader.Size) == EFI_SECTION2_IS_USED;
+        statedSize = sectionHeader.ExtendedSize;
+    }
+    return isMarked && (ffsVersion == FFS_VERSION_3 || statedSize == size);
+}
+
+// Whether a file has the large header that only version 2 has, or a tail, which revision 1 marks the same way
+static bool isInOldForm(const UByteArray & item, const bool isLong, const bool isFile)
+{
+    EFI_FFS_FILE_HEADER header = { };
+    return isFile
+        && !isLong
+        && ByteReader(item).read(0, header)
+        && (header.Attributes & FFS_ATTRIB_LARGE_FILE) != 0;
+}
+
+// Whether the changes bring a file into a volume with the large header that only version 2 has
+bool FfsBuilder::getsOldLargeFile(const UModelIndex & volume) const
+{
+    std::vector<const UByteArray*> files;
+    std::map<const void*, const ItemReplacement*>::const_iterator replacement = replacements.begin();
+    for (; replacement != replacements.end(); ++replacement) {
+        const ItemReplacement & change = *replacement->second;
+        if (!change.isBody && model->parent(change.index) == volume)
+            files.push_back(&change.bytes);
+    }
+    for (size_t i = 0; i < newItems.size(); i++) {
+        const UModelIndex & index = newItems[i]->index;
+        const bool isInto = newItems[i]->place == InsertPlaces::Into;
+        if ((isInto && index == volume) || (!isInto && model->parent(index) == volume))
+            files.push_back(&newItems[i]->bytes);
+    }
+    for (size_t i = 0; i < files.size(); i++) {
+        const UByteArray & file = *files[i];
+        const bool isLong = hasLongHeader(file, (UINT64)file.size(), true, FFS_VERSION_2);
+        if (isInOldForm(file, isLong, true))
+            return true;
+    }
+    return false;
+}
+
 // Lets a volume be one of version 3 for an item that needs a longer header. Returns false when it can't become one
 bool FfsBuilder::getVersion3(const UModelIndex & index, const UModelIndex & volume, const bool isNew)
 {
     if (versionOf(volume) == FFS_VERSION_3)
         return true;
     const void* const key = volume.internalPointer();
-    if (versionProblems.count(key) == 0)
-        versionProblems[key] = problemOfVersion3(*model, volume);
+    if (versionProblems.count(key) == 0) {
+        VersionProblem found = problemOfVersion3(*model, volume);
+        if (found.text.isEmpty() && getsOldLargeFile(volume)) {
+            found.item = volume;
+            found.text = UString("A new file has the large header that only FFSv2 has");
+        }
+        versionProblems[key] = found;
+    }
     const VersionProblem & problem = versionProblems[key];
     if (!problem.text.isEmpty()) {
         addLogEntry(index, BuildResults::Tried, UString("Needs a longer header, which only FFSv3 has"));
@@ -2292,26 +2353,6 @@ UModelIndex FfsBuilder::fillerInFrontOf(const UModelIndex & section, const UINT3
     return filler;
 }
 
-// Whether a section or file has the longer header of version 3. In a volume of version 2, the same bytes can have
-// another meaning, so they have to state the right size there
-static bool hasLongHeader(const UByteArray & header, const UINT64 size, const bool isFile, const UINT8 ffsVersion)
-{
-    const ByteReader reader(header);
-    EFI_FFS_FILE_HEADER2 fileHeader = { };
-    EFI_COMMON_SECTION_HEADER2 sectionHeader = { };
-    bool isMarked = false;
-    UINT64 statedSize = 0;
-    if (isFile) {
-        isMarked = reader.read(0, fileHeader) && (fileHeader.Attributes & FFS_ATTRIB_LARGE_FILE) != 0;
-        statedSize = fileHeader.ExtendedSize;
-    }
-    else {
-        isMarked = reader.read(0, sectionHeader) && uint24ToUint32(sectionHeader.Size) == EFI_SECTION2_IS_USED;
-        statedSize = sectionHeader.ExtendedSize;
-    }
-    return isMarked && (ffsVersion == FFS_VERSION_3 || statedSize == size);
-}
-
 // How much longer the longer header is
 static UINT32 longHeaderGrowth(const bool isFile)
 {
@@ -2327,16 +2368,6 @@ static bool needsLongHeader(const UByteArray & item, const bool isLong, const bo
     if (isLong)
         shortSize -= longHeaderGrowth(isFile);
     return isFile ? needsLongFileHeader(shortSize) : needsLongSectionHeader(shortSize);
-}
-
-// Whether a file has the large header that only version 2 has, or a tail, which revision 1 marks the same way
-static bool isInOldForm(const UByteArray & item, const bool isLong, const bool isFile)
-{
-    EFI_FFS_FILE_HEADER header = { };
-    return isFile
-        && !isLong
-        && ByteReader(item).read(0, header)
-        && (header.Attributes & FFS_ATTRIB_LARGE_FILE) != 0;
 }
 
 static UByteArray withHeader(UByteArray item, const bool isLong, const bool wasLong, const bool isFile)

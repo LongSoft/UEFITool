@@ -22,6 +22,7 @@ WITHOUT WARRANTIES OR REPRESENTATIONS OF ANY KIND, EITHER EXPRESS OR IMPLIED.
 #include "formats/uefi/uefi_section.h"
 #include "formats/uefi/uefi_volume.h"
 #include "types.h"
+#include "utility.h"
 
 static VersionProblem problemAt(const UModelIndex & item, const UString & text)
 {
@@ -87,6 +88,26 @@ static UModelIndex largeFileIn(const TreeModel & model, const UModelIndex & volu
     return UModelIndex();
 }
 
+// A section with a size that is the mark of the longer header in version 3, which reads another size then. Volumes
+// in the volume have versions of their own. Invalid if there is none
+static UModelIndex markedSectionIn(const TreeModel & model, const UModelIndex & index)
+{
+    for (int i = 0; i < model.rowCount(index); i++) {
+        const UModelIndex child = model.index(i, 0, index);
+        if (model.type(child) == Types::Volume)
+            continue;
+        const UByteArray sectionHeader = model.header(child);
+        EFI_COMMON_SECTION_HEADER header = { };
+        const bool isSection = model.type(child) == Types::Section && ByteReader(sectionHeader).read(0, header);
+        if (isSection && uint24ToUint32(header.Size) == EFI_SECTION2_IS_USED)
+            return child;
+        const UModelIndex inside = markedSectionIn(model, child);
+        if (inside.isValid())
+            return inside;
+    }
+    return UModelIndex();
+}
+
 VersionProblem problemOfVersion3(const TreeModel & model, const UModelIndex & volume)
 {
     if (!isPlainVersion2(model, volume))
@@ -95,6 +116,10 @@ VersionProblem problemOfVersion3(const TreeModel & model, const UModelIndex & vo
     const UModelIndex largeFile = largeFileIn(model, volume);
     if (largeFile.isValid())
         return problemAt(largeFile, UString("The volume has a large file of a form that only FFSv2 has"));
+    const UModelIndex markedSection = markedSectionIn(model, volume);
+    if (markedSection.isValid())
+        return problemAt(markedSection,
+                         UString("The volume has a section of FFFFFFh bytes, which marks a larger one in FFSv3"));
     std::vector<UModelIndex> ownCores;
     collectFiles(model, volume, EFI_FV_FILETYPE_SECURITY_CORE, ownCores);
     collectFiles(model, volume, EFI_FV_FILETYPE_PEI_CORE, ownCores);

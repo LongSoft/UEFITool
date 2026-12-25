@@ -246,6 +246,43 @@ TEST_CASE("A volume whose firmware can't read version 3 gets nothing that needs 
     CHECK(str(tried.back().text) == "Needs a longer header, which only FFSv3 has");
 }
 
+TEST_CASE("A new file with the large header of version 2 keeps its volume at that version")
+{
+    const Parsed before(imageWith(fileWith('A', 0x20) + fileWith('B', 0x20), EFI_FIRMWARE_FILE_SYSTEM2_GUID));
+    const std::string oldFile = oldLargeFile('L', std::string(0x100, 'l'));
+    const ItemChanges oldFiles[] = { inserting(before.file('B'), InsertPlaces::Behind, oldFile),
+                                     inserting(volumeOfFile(before, 'B'), InsertPlaces::Into, oldFile),
+                                     replacing(before.file('B'), oldFile, false) };
+    const std::string data(LARGE, 'x');
+    const ItemChanges large[] = {
+        inserting(before.file('A'), InsertPlaces::Before, ffsFile('X', EFI_FV_FILETYPE_RAW, data)),
+        replacing(before.file('A'), data, true),
+    };
+    for (size_t i = 0; i < sizeof(oldFiles) / sizeof(oldFiles[0]); i++) {
+        CAPTURE(i);
+        std::string image;
+        REQUIRE(built(before, oldFiles[i], image).error == ReplaceErrors::None);
+        const Parsed after(image);
+        CHECK(textOf(after.model.full(after.file('L'))) == oldFile);
+        for (size_t k = 0; k < sizeof(large) / sizeof(large[0]); k++) {
+            CAPTURE(k);
+            const ItemChanges lists[] = { together(large[k], oldFiles[i]), together(oldFiles[i], large[k]) };
+            for (size_t n = 0; n < sizeof(lists) / sizeof(lists[0]); n++) {
+                CAPTURE(n);
+                std::vector<BuildLogEntry> log;
+                const ReplaceResult result = built(before, lists[n], image, &log);
+                CHECK(result.error == ReplaceErrors::NeedsVersion3);
+                CHECK(result.index == before.file('A'));
+                CHECK(result.blockedBy == volumeOfFile(before, 'A'));
+                CHECK(image.empty());
+                const std::vector<BuildLogEntry> failed = entriesOf(log, BuildResults::Failed);
+                REQUIRE_FALSE(failed.empty());
+                CHECK(str(failed.back().text) == "A new file has the large header that only FFSv2 has");
+            }
+        }
+    }
+}
+
 static const UINT8 ALIGNED_TO_1000H = 0x28;
 
 // Replaces the data of the file R, so that it has a size with the short header, and checks what became of it

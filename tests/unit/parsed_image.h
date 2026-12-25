@@ -70,6 +70,10 @@ std::string coreCode(const bool knowsVersion3);
 // A core with such code
 std::string coreFile(const char letter, const UINT8 type, const bool knowsVersion3 = true);
 
+// A raw file of any size with the large header that only version 2 of the file system has: the usual one, and the
+// size in 32 bits behind it
+std::string oldLargeFile(const char letter, const std::string & data);
+
 // A volume with the GUID of another file system, and the right checksum for that
 std::string withFileSystem(std::string volume, const UByteArray & guid);
 

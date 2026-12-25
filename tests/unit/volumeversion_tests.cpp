@@ -135,22 +135,33 @@ TEST_CASE("Only a plain volume of version 2 can become one of version 3")
     volume[0x37] = 1;
     CHECK(problemIn(files, volume) == wrongKind);
 
-    // A large file with its size in 32 bits behind the header
-    const std::string body = ffsSection(EFI_SECTION_RAW, std::string(0x20, 'l'));
-    std::string file = ffsFile('L', EFI_FV_FILETYPE_FREEFORM, std::string(4, '\0') + body, FFS_ATTRIB_LARGE_FILE);
-    put(file, 0x14, 0, 3);
-    put(file, 0x18, file.size(), 4);
-    file[0x10] = 0;
-    file[0x11] = 0;
-    file[0x17] = 0;
-    UINT8 sum = 0;
-    for (size_t i = 0; i < 0x1C; i++)
-        sum = (UINT8)(sum + (UINT8)file[i]);
-    file[0x10] = (char)(UINT8)(0 - sum);
-    file[0x11] = (char)0xAA;
-    file[0x17] = (char)0xF8;
+    const std::string file = oldLargeFile('L', std::string(0x20, 'l'));
     CHECK(problemIn(files, volumeOf(fileWith('A', 0x20), file))
           == "L: The volume has a large file of a form that only FFSv2 has");
+}
+
+TEST_CASE("A volume with a section whose size is the mark of the longer header keeps its version")
+{
+    static const size_t MARK = 0xFFFFFF;
+    const std::string cores[] = { peiCore(true), dxeCore(true) };
+    const std::vector<std::string> files(cores, cores + 2);
+    const struct {
+        size_t size;
+        const char* problem;
+    } cases[] = { { MARK - 1, "" },
+                  { MARK, "\xFF: The volume has a section of FFFFFFh bytes, which marks a larger one in FFSv3" } };
+    for (size_t i = 0; i < sizeof(cases) / sizeof(cases[0]); i++) {
+        CAPTURE(i);
+        const std::string section =
+            ffsSection(EFI_SECTION_RAW, std::string(cases[i].size - sizeof(EFI_COMMON_SECTION_HEADER), 's'));
+        const std::string file = ffsFile('S', EFI_FV_FILETYPE_FREEFORM, packedSectionOf(section));
+        CHECK(problemIn(files, volumeOf(fileWith('A', 0x20), file)) == cases[i].problem);
+        // One in a volume of its own doesn't count
+        const std::string inner =
+            ffsSection(EFI_SECTION_FIRMWARE_VOLUME_IMAGE, volumeOf(file, fileWith('B', 0x20)));
+        const std::string holder = ffsFile('V', EFI_FV_FILETYPE_FIRMWARE_VOLUME_IMAGE, inner);
+        CHECK(problemIn(files, volumeOf(fileWith('A', 0x20), holder)) == "");
+    }
 }
 
 TEST_CASE("A volume becomes one of version 3 by its GUID alone")

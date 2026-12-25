@@ -123,6 +123,26 @@ std::string coreFile(const char letter, const UINT8 type, const bool knowsVersio
     return ffsFile((UINT8)letter, type, ffsSection(EFI_SECTION_PE32, coreCode(knowsVersion3)));
 }
 
+std::string oldLargeFile(const char letter, const std::string & data)
+{
+    static const size_t SIZE_FIELD = sizeof(EFI_FFS_FILE_HEADER);
+    static const size_t HEADER_SIZE = SIZE_FIELD + sizeof(UINT32);
+    const std::string room(sizeof(UINT32), '\0');
+    std::string file = ffsFile((UINT8)letter, EFI_FV_FILETYPE_RAW, room + data, FFS_ATTRIB_LARGE_FILE);
+    put(file, offsetof(EFI_FFS_FILE_HEADER, Size), 0, sizeof(EFI_FFS_FILE_HEADER::Size));
+    put(file, SIZE_FIELD, file.size(), sizeof(UINT32));
+    // The state and the checksum of the data don't count
+    const size_t sumOffset = offsetof(EFI_FFS_FILE_HEADER, IntegrityCheck);
+    file[sumOffset] = 0;
+    UINT8 sum = 0;
+    for (size_t i = 0; i < HEADER_SIZE; i++) {
+        if (i != sumOffset + 1 && i != offsetof(EFI_FFS_FILE_HEADER, State))
+            sum = (UINT8)(sum + (UINT8)file[i]);
+    }
+    file[sumOffset] = (char)(UINT8)(0U - sum);
+    return file;
+}
+
 std::string noiseOf(const size_t size, const UINT32 seed)
 {
     // Of the usual generator of C libraries, whose upper bits are the better ones

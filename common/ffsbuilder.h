@@ -411,6 +411,7 @@ private:
     void setDistance(const UModelIndex & index, const UINT32 from, const UINT32 to);
     UINT32 headerGrowthOf(const UModelIndex & index) const;
     UINT8 versionOf(const UModelIndex & volume) const;
+    bool getsOldLargeFile(const UModelIndex & volume) const;
     bool getVersion3(const UModelIndex & index, const UModelIndex & volume, const bool isNew);
     UModelIndex fillerInFrontOf(const UModelIndex & section, const UINT32 room) const;
     bool fitHeader(const UModelIndex & index, const bool isWhole, BuiltBytes & item);
