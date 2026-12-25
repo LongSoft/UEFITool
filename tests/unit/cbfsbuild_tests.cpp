@@ -161,7 +161,7 @@ static std::string cleanlyBuilt(const Parsed & before, const ItemChanges & chang
     const BuildOutcome outcome = judgeBuild(before.image(), after.image(), changes, log);
     CHECK(outcome.isChanged);
     for (size_t i = 0; i < outcome.refusals.size(); i++)
-        FAIL_CHECK(str(outcome.refusals[i].inTheWay.text));
+        FAIL_CHECK((str(outcome.refusals[i].tried.text) + ": " + str(outcome.refusals[i].inTheWay.text)));
     for (size_t i = 0; i < outcome.questions.size(); i++)
         FAIL_CHECK(str(outcome.questions[i].text));
     return image;
@@ -713,6 +713,161 @@ TEST_CASE("A CBFS without an empty file for one that got too large names what is
           == str(usprintf("Let go of the item that is kept in place, or use new data that needs %Xh bytes less "
                           "when it is packed",
                           kept.missing)));
+}
+
+static const size_t FRONT_START = 0x10000;
+static const size_t AMD_START = 0x20000;
+static const size_t BEHIND_START = 0x30000;
+static const size_t CUT_IMAGE_SIZE = 0x40000;
+static const size_t AMD_FILE_HEADER_SIZE = 0x40;
+
+// These files, and one more that fills the rest up to a size
+static std::string filledUp(const std::vector<std::string> & files, const size_t size)
+{
+    const std::string system = systemOf(files);
+    const size_t headerSize = cbfsFile(CBFS_FILE_RAW, "filler", "").size();
+    REQUIRE(system.size() + headerSize <= size);
+    return system + cbfsFile(CBFS_FILE_RAW, "filler", std::string(size - system.size() - headerSize, 'f'));
+}
+
+// An AMD image. A file of the CBFS holds the directory of the PSP and what it leads to, so that the parser finds
+// the files in front of it and those behind it as two items
+static std::string cutImage(const std::vector<std::string> & front, const std::vector<std::string> & behind)
+{
+    std::string image = amdImageWithPspFile(pspFileWithHeader(std::string(0x100, 's'), true, true), 0x300);
+    const std::string amdFile =
+        cbfsFile(CBFS_FILE_AMD_FIRMWARE, "apu/amdfw", image.substr(AMD_START, BEHIND_START - AMD_START),
+                 attribute(FILLER, std::string(0x10, '\0')));
+    REQUIRE(amdFile.size() == BEHIND_START - AMD_START + AMD_FILE_HEADER_SIZE);
+    const size_t amdFileStart = AMD_START - AMD_FILE_HEADER_SIZE;
+    image.replace(FRONT_START, amdFileStart - FRONT_START, filledUp(front, amdFileStart - FRONT_START));
+    image.replace(amdFileStart, amdFile.size(), amdFile);
+    image.replace(BEHIND_START, CUT_IMAGE_SIZE - BEHIND_START, filledUp(behind, CUT_IMAGE_SIZE - BEHIND_START));
+    REQUIRE(image.size() == CUT_IMAGE_SIZE);
+    return image;
+}
+
+static std::vector<UModelIndex> systemsIn(const TreeModel & model, const UModelIndex & index)
+{
+    std::vector<UModelIndex> systems;
+    if (model.type(index) == Types::CbfsFileSystem)
+        systems.push_back(index);
+    for (int i = 0; i < model.rowCount(index); i++) {
+        const std::vector<UModelIndex> inside = systemsIn(model, model.index(i, 0, index));
+        systems.insert(systems.end(), inside.begin(), inside.end());
+    }
+    return systems;
+}
+
+// A file that packs volumes, with one of its own in it
+static std::string packedFileNamed(const std::string & name, const char letter)
+{
+    const std::string inside =
+        ffsFile(letter, EFI_FV_FILETYPE_FREEFORM, ffsSection(EFI_SECTION_RAW, dataOf(DATA_SIZE / 2)));
+    const std::string volume = ffsVolume({ inside }, VOLUME_SIZE);
+    return cbfsFile(CBFS_FILE_RAW, name, lzmaStream(volume), compression(VOLUME_SIZE));
+}
+
+TEST_CASE("The parts of a CBFS that other items cut are those that its files lead to")
+{
+    const Parsed parsed(cutImage({ firstFile() }, { lastFile(), emptyFile(LARGE_ROOM) }));
+    const std::vector<UModelIndex> systems = systemsIn(parsed.model, parsed.model.index(0, 0));
+    REQUIRE(systems.size() == 2);
+    for (size_t i = 0; i < systems.size(); i++)
+        CHECK(cbfsPartsOf(&parsed.model, systems[i]) == systems);
+
+    // Without the file between them, they are two file systems
+    std::string image = textOf(parsed.bytes);
+    image[AMD_START - AMD_FILE_HEADER_SIZE] = 'X';
+    const Parsed separate(image);
+    const std::vector<UModelIndex> alone = systemsIn(separate.model, separate.model.index(0, 0));
+    REQUIRE(alone.size() == 2);
+    for (size_t i = 0; i < alone.size(); i++)
+        CHECK(cbfsPartsOf(&separate.model, alone[i]) == std::vector<UModelIndex>(1, alone[i]));
+}
+
+TEST_CASE("A packed CBFS file without room moves past the items that cut its file system")
+{
+    const std::string old = packedFileNamed("changed", 'Q');
+    const size_t oldSize = aligned(old).size();
+    const std::vector<std::string> full = { firstFile(), old };
+    const std::vector<std::string> roomy = { lastFile(), emptyFile(LARGE_ROOM) };
+    static const char* const targets[] = { "30000h", "10000h" };
+    // In both directions
+    const std::string images[] = { cutImage(full, roomy), cutImage(roomy, full) };
+    for (size_t i = 0; i < sizeof(images) / sizeof(images[0]); i++) {
+        CAPTURE(i);
+        const Parsed before(images[i]);
+        std::vector<BuildLogEntry> log;
+        const ItemChanges changes = replacing(before.raw('Q'), longData(), true);
+        const Parsed after(cleanlyBuilt(before, changes, log));
+        const std::string file = cbfsFile(CBFS_FILE_RAW, "changed", streamIn(after), compression(VOLUME_SIZE));
+        const std::vector<std::string> left = { firstFile(), emptyFile(oldSize) };
+        const std::vector<std::string> taken = { lastFile(), file, emptyFile(LARGE_ROOM - aligned(file).size()) };
+        const std::string expected[] = { cutImage(left, taken), cutImage(taken, left) };
+        CHECK(textOf(after.bytes) == expected[i]);
+        const UINT32 offset = (UINT32)aligned(lastFile()).size();
+        CHECK(textsOf(BuildResults::Moved, log)
+              == std::vector<std::string>(
+                  1, str(usprintf("Moved from 40h to %Xh of the part at %s", offset, targets[i]))));
+    }
+}
+
+TEST_CASE("Two CBFS files can move into one empty file of another part, as long as both have room")
+{
+    const std::vector<std::string> front = { packedFileNamed("one", 'Q'), firstFile(), packedFileNamed("two", 'R'),
+                                             lastFile() };
+    const size_t rooms[] = { 2 * LARGE_ROOM, 0xC00 };
+    for (size_t i = 0; i < sizeof(rooms) / sizeof(rooms[0]); i++) {
+        CAPTURE(rooms[i]);
+        const Parsed before(cutImage(front, { emptyFile(rooms[i]) }));
+        const ItemChanges changes =
+            together(replacing(before.raw('Q'), longData(), true), replacing(before.raw('R'), longData(), true));
+        if (i == 0) {
+            std::vector<BuildLogEntry> log;
+            const Parsed after(cleanlyBuilt(before, changes, log));
+            CHECK(after.model.base(cbfsFileNamed(after, "first"))
+                  == before.model.base(cbfsFileNamed(before, "first")));
+            CHECK(textsOf(BuildResults::Moved, log).size() == 2);
+            CHECK(textOf(after.model.body(after.raw('Q'))) == longData());
+            CHECK(textOf(after.model.body(after.raw('R'))) == longData());
+            continue;
+        }
+        std::string image;
+        const ReplaceResult result = built(before, changes, image);
+        CHECK(result.error == ReplaceErrors::NoRoom);
+        CHECK(result.missing > 0);
+        CHECK(image.empty());
+    }
+}
+
+TEST_CASE("A part of a CBFS with a change of its own keeps its room, and the other file goes on or is refused")
+{
+    // The file behind the cut grows into the empty file that the first one would take
+    const std::vector<std::string> front = { packedFileNamed("one", 'Q'), firstFile() };
+    const std::vector<std::string> behind = { packedFileNamed("two", 'R'), emptyFile(0xA00), lastFile() };
+    const Parsed before(cutImage(front, behind));
+    const ItemChanges changes =
+        together(replacing(before.raw('Q'), longData(), true), replacing(before.raw('R'), longData(), true));
+    std::string image;
+    std::vector<BuildLogEntry> log;
+    const ReplaceResult result = built(before, changes, image, &log);
+    CHECK(result.error == ReplaceErrors::NoRoom);
+    const Parsed alone(cleanlyBuilt(before, replacing(before.raw('Q'), longData(), true), log));
+    CHECK(textOf(alone.model.body(alone.raw('Q'))) == longData());
+}
+
+TEST_CASE("A CBFS file whose name comes twice stays, also when the other one is in another part")
+{
+    const Parsed before(cutImage({ packedFileNamed("twice", 'Q'), firstFile() },
+                                 { cbfsFile(CBFS_FILE_RAW, "twice", "2nd"), emptyFile(LARGE_ROOM) }));
+    std::string image;
+    std::vector<BuildLogEntry> log;
+    const ItemChanges changes = replacing(before.raw('Q'), longData(), true);
+    const ReplaceResult result = built(before, changes, image, &log);
+    CHECK(result.error == ReplaceErrors::NoRoom);
+    CHECK(str(refusalOf(before.model, changes, result, log).inTheWay.text)
+          == "CBFS file twice stays, as another file has the same name");
 }
 
 // Two files, whose headers are in the hash that the second one holds

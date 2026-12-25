@@ -33,19 +33,25 @@ static UINT32 upToNextFile(const UINT32 size)
 
 static CbfsPart packedFile(const UINT32 oldSize, const UINT32 size)
 {
-    const CbfsPart part = { 0, oldSize, size, false, true };
+    const CbfsPart part = { 0, oldSize, size, false, true, false };
     return part;
 }
 
 static CbfsPart otherFile(const UINT32 size)
 {
-    const CbfsPart part = { 0, size, size, false, false };
+    const CbfsPart part = { 0, size, size, false, false, false };
     return part;
 }
 
 static CbfsPart emptyFile(const UINT32 size)
 {
-    const CbfsPart part = { 0, size, size, true, false };
+    const CbfsPart part = { 0, size, size, true, false, false };
+    return part;
+}
+
+static CbfsPart newFile(const UINT32 size)
+{
+    const CbfsPart part = { 0, 0, size, false, true, true };
     return part;
 }
 
@@ -57,7 +63,7 @@ struct System {
 
     explicit System(const std::vector<CbfsPart> & files, const UINT32 wholeSize = 0) : parts(files), size(0)
     {
-        for (size_t i = 0; i < parts.size(); i++) {
+        for (size_t i = 0; i < parts.size() && !parts[i].isNew; i++) {
             parts[i].offset = size;
             size += upToNextFile(parts[i].oldSize);
         }
@@ -208,6 +214,27 @@ TEST_CASE("A file that can't move only grows where it is")
     checkLacks(System(files), 0, 0x40, 1);
     files.erase(files.begin() + 1);
     checkFits(System(files), { "0@0", "empty 80+3C0" }, { });
+}
+
+TEST_CASE("A file from elsewhere gets a place like one that has to move")
+{
+    checkFits(System({ emptyFile(0x200), otherFile(0x40), emptyFile(0x100), newFile(0xC0) }),
+              { "0@0", "1@200", "3@240", "empty 300+40" }, { 3 });
+    // The larger one goes first
+    checkFits(System({ packedFile(0x40, 0x80), otherFile(0x40), emptyFile(0x100), otherFile(0x40),
+                       emptyFile(0x140), newFile(0xC0) }),
+              { "empty 0+40", "1@40", "5@80", "empty 140+40", "3@180", "0@1C0", "empty 240+C0" }, { 0, 5 });
+    checkFits(System({ emptyFile(0x100), otherFile(0x40), newFile(0x80), newFile(0x80) }),
+              { "2@0", "3@80", "1@100" }, { 2, 3 });
+    // The start of the file system isn't its old place
+    checkFits(System({ packedFile(0x100, 0x100), emptyFile(0x100), newFile(0x100) }), { "0@0", "2@100" }, { 2 });
+}
+
+TEST_CASE("A file from elsewhere without room is the one that lacks it")
+{
+    checkLacks(System({ otherFile(0x40), emptyFile(0x100), otherFile(0x40), newFile(0x140) }), 3, 0x40,
+               NO_CBFS_PART);
+    checkLacks(System({ otherFile(0x40), newFile(0x40) }), 1, 0x40, NO_CBFS_PART);
 }
 
 TEST_CASE("What is left of an empty file has to hold a header")

@@ -822,6 +822,84 @@ UINT32 cbfsDataEnd(const UByteArray & file)
     return end <= size && size - end < CBFS_FILE_ALIGNMENT ? (UINT32)end : size;
 }
 
+static void collectSystems(const TreeModel* model, const UModelIndex & index, std::vector<UModelIndex> & systems)
+{
+    if (!model->inImage(index))
+        return;
+    if (model->type(index) == Types::CbfsFileSystem)
+        systems.push_back(index);
+    for (int i = 0; i < model->rowCount(index); i++)
+        collectSystems(model, model->index(i, 0, index), systems);
+}
+
+namespace {
+
+// All files of a CBFS, also those between its parts
+struct CbfsWalk {
+    std::vector<CbfsFile> files;
+    std::vector<UModelIndex> systems; // Those in the image with the name of the same area
+};
+
+}
+
+// The files of the first part lead to all others
+static CbfsWalk walkAround(const TreeModel* model, const UModelIndex & system)
+{
+    CbfsWalk walk;
+    if (!model->inImage(system)) {
+        const UByteArray body = model->body(system);
+        walk.files = readFiles(ByteReader(body), 0);
+        return walk;
+    }
+    std::vector<UModelIndex> all;
+    collectSystems(model, model->index(0, 0), all);
+    for (size_t i = 0; i < all.size(); i++) {
+        if (model->text(all[i]) == model->text(system))
+            walk.systems.push_back(all[i]);
+    }
+    const UByteArray image = model->full(model->index(0, 0));
+    const UINT32 base = model->base(system);
+    for (size_t i = 0; i < walk.systems.size() && model->base(walk.systems[i]) <= base; i++) {
+        walk.files = readFiles(ByteReader(image), model->base(walk.systems[i]));
+        for (size_t k = 0; k < walk.files.size(); k++) {
+            if (walk.files[k].offset == base)
+                return walk;
+        }
+    }
+    return walk;
+}
+
+std::vector<UModelIndex> cbfsPartsOf(const TreeModel* model, const UModelIndex & system)
+{
+    const CbfsWalk walk = walkAround(model, system);
+    std::vector<UModelIndex> parts;
+    for (size_t i = 0; i < walk.systems.size(); i++) {
+        const UModelIndex & other = walk.systems[i];
+        bool isReached = false;
+        for (size_t k = 0; k < walk.files.size(); k++)
+            isReached = isReached || walk.files[k].offset == model->base(other);
+        if (isReached && model->parent(other) == model->parent(system))
+            parts.push_back(other);
+    }
+    if (parts.empty())
+        parts.push_back(system);
+    return parts;
+}
+
+bool hasCbfsNamesake(const TreeModel* model, const UModelIndex & file, const UString & name)
+{
+    const UModelIndex system = model->parent(file);
+    const CbfsWalk walk = walkAround(model, system);
+    UINT32 offset = model->offset(file);
+    if (model->inImage(system))
+        offset = model->base(file);
+    for (size_t i = 0; i < walk.files.size(); i++) {
+        if (walk.files[i].offset != offset && UString(walk.files[i].name.c_str()) == name)
+            return true;
+    }
+    return false;
+}
+
 UString cbfsFileName(const UByteArray & file)
 {
     CbfsFile found;

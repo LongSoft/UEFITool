@@ -60,7 +60,7 @@ private:
 // The next one that isn't empty
 size_t Layout::nextFile(const size_t part) const
 {
-    for (size_t i = part + 1; i < parts.size(); i++) {
+    for (size_t i = part + 1; i < parts.size() && !parts[i].isNew; i++) {
         if (!parts[i].isEmpty)
             return i;
     }
@@ -70,13 +70,14 @@ size_t Layout::nextFile(const size_t part) const
 // Where the next part of any kind was
 UINT32 Layout::offsetBehind(const size_t part) const
 {
-    return part + 1 < parts.size() ? parts[part + 1].offset : size;
+    const size_t next = part + 1;
+    return next < parts.size() && !parts[next].isNew ? parts[next].offset : size;
 }
 
 // Up to the place for the next file. One of the old size keeps its old end, which that of a CBFS can cut off
 UINT32 Layout::neededFor(const size_t part) const
 {
-    if (parts[part].size == parts[part].oldSize)
+    if (parts[part].size == parts[part].oldSize && !parts[part].isNew)
         return offsetBehind(part) - parts[part].offset;
     return (parts[part].size + CBFS_FILE_ALIGNMENT - 1) / CBFS_FILE_ALIGNMENT * CBFS_FILE_ALIGNMENT;
 }
@@ -115,7 +116,7 @@ bool Layout::findPlace(const size_t part)
     size_t best = found.size();
     for (size_t i = 0; i < found.size(); i++) {
         const UINT32 end = found[i].offset + found[i].size;
-        const bool isOldPlace = oldOffset >= found[i].offset && oldOffset < end;
+        const bool isOldPlace = !parts[part].isNew && oldOffset >= found[i].offset && oldOffset < end;
         if (isOldPlace && bytesMissing(end - oldOffset, needed) == 0) {
             settle(part, oldOffset);
             return true;
@@ -135,7 +136,7 @@ void Layout::addEmptyFiles(const Room & room, std::vector<CbfsPlace> & places) c
 {
     std::vector<CbfsPlace> old;
     UINT32 oldSize = 0;
-    for (size_t i = 0; i < parts.size(); i++) {
+    for (size_t i = 0; i < parts.size() && !parts[i].isNew; i++) {
         const CbfsPlace place = { i, parts[i].offset, offsetBehind(i) - parts[i].offset };
         const bool isInRoom = place.offset >= room.offset && place.offset + place.size <= room.offset + room.size;
         if (parts[i].isEmpty && isInRoom) {
@@ -163,6 +164,10 @@ CbfsLayout Layout::build()
     for (size_t i = 0; i < parts.size(); i++) {
         if (parts[i].isEmpty)
             continue;
+        if (parts[i].isNew) {
+            moving.push_back(i);
+            continue;
+        }
         const size_t next = nextFile(i);
         const UINT32 end = next == NO_CBFS_PART ? size : parts[next].offset;
         const UINT32 missing = bytesMissing(end - parts[i].offset, neededFor(i));
@@ -195,7 +200,8 @@ CbfsLayout Layout::build()
             next += 1;
         }
         layout.places.push_back(settled[i]);
-        if (settled[i].offset != parts[settled[i].part].offset)
+        const CbfsPart & part = parts[settled[i].part];
+        if (part.isNew || settled[i].offset != part.offset)
             layout.moved.push_back(settled[i].part);
     }
     if (next < left.size())

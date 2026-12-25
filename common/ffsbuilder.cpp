@@ -17,7 +17,6 @@
 
 #include "builderfields.h"
 #include "bytereader.h"
-#include "cbfslayout.h"
 #include "compression/packing.h"
 #include "formats/amd/amd_psp_file.h"
 #include "formats/coreboot/coreboot_cbfs.h"
@@ -61,7 +60,8 @@ FfsBuilder::FfsBuilder(const TreeModel* treeModel)
       buildsAll(true),
       places(treeModel),
       hasNewCode(false),
-      lacksRoomForFiles(false)
+      lacksRoomForFiles(false),
+      hasNewCbfsParts(false)
 { }
 
 std::vector<OtherOrder> otherOrdersIn(const TreeModel & model, const std::vector<BuildLogEntry> & log)
@@ -116,6 +116,7 @@ void FfsBuilder::reset()
     passingVolumes.clear();
     newOrders.clear();
     singlePackings.clear();
+    movedCbfsFiles.clear();
 }
 
 void FfsBuilder::clearResults()
@@ -127,6 +128,7 @@ void FfsBuilder::clearResults()
     distance = Distance();
     hasNewCode = false;
     lacksRoomForFiles = false;
+    hasNewCbfsParts = false;
     movedUpdates.clear();
 }
 
@@ -423,6 +425,7 @@ void FfsBuilder::startOver(const BuildStart & start)
     distances.clear();
     newReferences.clear();
     newHashes.clear();
+    movedCbfsFiles.clear();
 }
 
 // Lets the sections in a volume that were packed anew have a larger window. Returns false if there are none that
@@ -711,9 +714,11 @@ void FfsBuilder::buildUntilPlacesStay(const UModelIndex & root, UByteArray & ima
         const bool isBuilt = failure.error == ReplaceErrors::None;
         const bool hasMovedCode = isBuilt && markMovedCode(root, Distance());
         const bool hasNewReferences = isBuilt && markFitEntries();
+        const bool hasNewParts = isBuilt && hasNewCbfsParts;
         const bool isRefused = isBuilt && failure.error != ReplaceErrors::None;
-        const bool isSettled = distances == oldDistances && newPlaces == oldPlaces && !hasNewReferences;
-        const bool hasNewAddresses = hasMovedCode || hasNewCode || hasNewReferences;
+        const bool isSettled =
+            distances == oldDistances && newPlaces == oldPlaces && !hasNewReferences && !hasNewParts;
+        const bool hasNewAddresses = hasMovedCode || hasNewCode || hasNewReferences || hasNewParts;
         if (isRefused || isSettled || !hasNewAddresses)
             return;
     }
@@ -1428,20 +1433,29 @@ bool FfsBuilder::buildItemsIn(const UModelIndex & index, BuiltBytes & data)
     }
     if (parts.empty() && !hasOtherItems)
         return false;
+    // A file from another part of a CBFS can be the only change
+    for (size_t i = 0; i < movedCbfsFiles.size(); i++) {
+        if (movedCbfsFiles[i].part != index)
+            continue;
+        hasOtherSizes = true;
+        if (!data.changed.isValid())
+            data.changed = movedCbfsFiles[i].changed;
+    }
     hasOtherSizes = hasOtherSizes || hasOtherItems || orderOf(index) != FileOrders::Old;
     if (hasOtherSizes && failure.error != ReplaceErrors::None)
         return false;
     // The rules for places are those of FFS files, and nothing is known to move in volumes with anything else
     if (hasOtherSizes && holdsFiles(index))
         return placeFiles(index, parts, data);
+    // The ones below only look at items that have another size, and here a file can come from elsewhere
+    if (hasOtherSizes && !hasOtherItems && model->type(index) == Types::CbfsFileSystem)
+        return placeCbfsFiles(index, parts, data);
     if (hasOtherSizes && !hasOtherItems && canPlaceMicrocode(index, parts))
         return placeMicrocode(index, parts, data);
     if (hasOtherSizes && !hasOtherItems && canUsePaddingBehind(index, parts))
         return usePaddingBehind(parts, data);
     if (hasOtherSizes && !hasOtherItems && holdsCbfsSegments(model, index))
         return joinSegments(index, parts, data);
-    if (hasOtherSizes && !hasOtherItems && model->type(index) == Types::CbfsFileSystem)
-        return placeCbfsFiles(index, parts, data);
     if (hasOtherSizes)
         return joinItems(index, parts, data);
     for (size_t i = 0; i < parts.size(); i++)
@@ -1954,67 +1968,193 @@ UString FfsBuilder::reasonToStayInCbfs(const VolumePart & part)
     if (!isPackedCbfsFile(part.bytes))
         return UString("its data isn't packed and can be used there");
     // Firmware takes the first one it finds
-    const UString name = cbfsFileName(part.bytes);
-    const UModelIndex system = model->parent(part.index);
-    for (int i = 0; i < model->rowCount(system); i++) {
-        const UModelIndex other = model->index(i, 0, system);
-        if (other != part.index && model->text(other) == name)
-            return UString("another file has the same name");
-    }
+    if (hasCbfsNamesake(model, part.index, cbfsFileName(part.bytes)))
+        return UString("another file has the same name");
     return UString();
 }
 
-// Gives the files of a CBFS their places after some of them got another size
-bool FfsBuilder::placeCbfsFiles(const UModelIndex & index, const std::vector<VolumePart> & parts,
-                                BuiltBytes & data)
+FfsBuilder::MovedCbfsFile* FfsBuilder::movedCbfsFile(const UModelIndex & file)
 {
-    std::vector<CbfsPart> files;
-    for (size_t i = 0; i < parts.size(); i++) {
-        const UModelIndex & item = parts[i].index;
-        const UINT32 oldSize = model->fullSize(item);
-        const UINT32 size = (UINT32)parts[i].bytes.size();
-        const bool isEmpty =
-            isEmptyCbfsFile(parts[i].bytes) && places.stayReason(item).reason == StayReasons::None;
-        const bool canMove = size != oldSize && reasonToStayInCbfs(parts[i]).isEmpty();
-        const CbfsPart file = { model->offset(item), oldSize, size, isEmpty, canMove };
+    for (size_t i = 0; i < movedCbfsFiles.size(); i++) {
+        if (movedCbfsFiles[i].index == file)
+            return &movedCbfsFiles[i];
+    }
+    return NULL;
+}
+
+// What the layout has to know of a file. One that goes into another part leaves its place empty
+CbfsPart FfsBuilder::cbfsPartOf(const VolumePart & part)
+{
+    const UINT32 oldSize = model->fullSize(part.index);
+    const UINT32 size = (UINT32)part.bytes.size();
+    const MovedCbfsFile* const moved = movedCbfsFile(part.index);
+    const bool isAway = moved && moved->part.isValid();
+    const bool isEmpty =
+        isAway || (isEmptyCbfsFile(part.bytes) && places.stayReason(part.index).reason == StayReasons::None);
+    const bool canMove = !isEmpty && size != oldSize && reasonToStayInCbfs(part).isEmpty();
+    const CbfsPart file = { model->offset(part.index), oldSize, size, isEmpty, canMove, false };
+    return file;
+}
+
+void FfsBuilder::addCbfsFilesFromElsewhere(const UModelIndex & system, std::vector<VolumePart> & parts,
+                                           std::vector<CbfsPart> & files)
+{
+    for (size_t i = 0; i < movedCbfsFiles.size(); i++) {
+        const MovedCbfsFile & moved = movedCbfsFiles[i];
+        if (moved.part != system)
+            continue;
+        const VolumePart part = { moved.index, moved.bytes, 0, UModelIndex() };
+        const CbfsPart file = { 0, 0, (UINT32)moved.bytes.size(), false, true, true };
+        parts.push_back(part);
         files.push_back(file);
     }
-    const CbfsLayout layout = layOutCbfs(files, model->bodySize(index));
-    if (layout.lacking != NO_CBFS_PART) {
-        const VolumePart & file = parts[layout.lacking];
-        UModelIndex behind;
-        if (layout.blockedBy != NO_CBFS_PART)
-            behind = parts[layout.blockedBy].index;
-        const UString reason = reasonToStayInCbfs(file);
-        if (!reason.isEmpty())
-            addLogEntry(file.index, BuildResults::Stays, UString("Stays, as ") + reason);
-        setFailure(ReplaceErrors::NoRoom, file.index, usprintf("Lacks %Xh bytes", layout.missing), layout.missing,
-                   behind);
-        return false;
+}
+
+// Finds another part of a CBFS with room for a file, and sends it there in the next round. A part that has a
+// change of its own can lack room for it then, and the file goes on to one that it wasn't in. Returns false if
+// there is none, with the fewest bytes that are missing
+bool FfsBuilder::findCbfsPart(const UModelIndex & system, const VolumePart & file, const UModelIndex & changed,
+                              UINT32 & missing)
+{
+    MovedCbfsFile* moved = movedCbfsFile(file.index);
+    if (!moved) {
+        const MovedCbfsFile first = { file.index, UModelIndex(), std::vector<UModelIndex>(), file.bytes, changed };
+        movedCbfsFiles.push_back(first);
+        moved = &movedCbfsFiles.back();
+    }
+    moved->fullParts.push_back(system);
+    moved->part = UModelIndex();
+    const std::vector<UModelIndex> others = cbfsPartsOf(model, system);
+    for (size_t i = 0; i < others.size(); i++) {
+        const UModelIndex & other = others[i];
+        const std::vector<UModelIndex> & full = moved->fullParts;
+        if (std::find(full.begin(), full.end(), other) != full.end() || isInOtherChange(other))
+            continue;
+        std::vector<VolumePart> parts;
+        std::vector<CbfsPart> files;
+        for (int k = 0; k < model->rowCount(other); k++) {
+            const UModelIndex item = model->index(k, 0, other);
+            VolumePart part = { item, model->full(item), 0, UModelIndex() };
+            const ItemReplacement* const replacement = replacementOf(item);
+            if (replacement && !replacement->isBody && isEmptyCbfsFile(replacement->bytes))
+                part.bytes = replacement->bytes;
+            files.push_back(cbfsPartOf(part));
+        }
+        addCbfsFilesFromElsewhere(other, parts, files);
+        const CbfsPart added = { 0, 0, (UINT32)file.bytes.size(), false, true, true };
+        files.push_back(added);
+        const CbfsLayout layout = layOutCbfs(files, model->bodySize(other));
+        if (layout.lacking != NO_CBFS_PART) {
+            missing = std::min(missing, layout.missing);
+            continue;
+        }
+        if (!markHolders(other))
+            continue;
+        changedItems.insert(other.internalPointer());
+        moved->part = other;
+        hasNewCbfsParts = true;
+        return true;
+    }
+    return false;
+}
+
+bool FfsBuilder::refuseCbfsFile(const VolumePart & file, const UINT32 missing)
+{
+    const UModelIndex system = model->parent(file.index);
+    UModelIndex behind;
+    for (int i = file.index.row() + 1; i < model->rowCount(system) && !behind.isValid(); i++) {
+        const UModelIndex other = model->index(i, 0, system);
+        if (!isEmptyCbfsFile(model->full(other)) || places.stayReason(other).reason != StayReasons::None)
+            behind = other;
+    }
+    const UString reason = reasonToStayInCbfs(file);
+    if (!reason.isEmpty())
+        addLogEntry(file.index, BuildResults::Stays, UString("Stays, as ") + reason);
+    setFailure(ReplaceErrors::NoRoom, file.index, usprintf("Lacks %Xh bytes", missing), missing, behind);
+    return false;
+}
+
+// Gives the files of a CBFS, or of a part of one, their places after some of them got another size
+bool FfsBuilder::placeCbfsFiles(const UModelIndex & index, const std::vector<VolumePart> & ownParts,
+                                BuiltBytes & data)
+{
+    std::vector<VolumePart> parts = ownParts;
+    std::vector<CbfsPart> files;
+    for (size_t i = 0; i < ownParts.size(); i++) {
+        MovedCbfsFile* const moved = movedCbfsFile(ownParts[i].index);
+        if (moved && moved->bytes != ownParts[i].bytes) {
+            moved->bytes = ownParts[i].bytes;
+            hasNewCbfsParts = true;
+        }
+        files.push_back(cbfsPartOf(ownParts[i]));
+    }
+    addCbfsFilesFromElsewhere(index, parts, files);
+    CbfsLayout layout = layOutCbfs(files, model->bodySize(index));
+    while (layout.lacking != NO_CBFS_PART) {
+        const size_t lacking = layout.lacking;
+        const VolumePart file = parts[lacking];
+        UINT32 missing = layout.missing;
+        UModelIndex changed = data.changed;
+        if (const MovedCbfsFile* const moved = movedCbfsFile(file.index))
+            changed = moved->changed;
+        if (!files[lacking].canMove || !findCbfsPart(index, file, changed, missing))
+            return refuseCbfsFile(file, missing);
+        if (files[lacking].isNew) {
+            parts.erase(parts.begin() + (std::ptrdiff_t)lacking);
+            files.erase(files.begin() + (std::ptrdiff_t)lacking);
+        }
+        else {
+            files[lacking] = cbfsPartOf(file);
+        }
+        layout = layOutCbfs(files, model->bodySize(index));
     }
 
-    const std::vector<UModelIndex> causes(1, data.changed);
     data.bytes.clear();
     for (size_t i = 0; i < layout.places.size(); i++) {
         const CbfsPlace & place = layout.places[i];
-        // A file that a change made an empty one can have any size
-        if (place.part == NO_CBFS_PART || (UINT32)parts[place.part].bytes.size() != place.size) {
+        // A file that a change made an empty one can have any size, and one that went away has no bytes here
+        const bool isOld = place.part != NO_CBFS_PART && !movedAway(parts[place.part].index, index);
+        if (!isOld || (UINT32)parts[place.part].bytes.size() != place.size) {
             data.bytes += emptyCbfsFile(place.size);
             addLogEntry(index, BuildResults::Shrunk,
-                        usprintf("Has an empty file of %Xh bytes at %Xh now", place.size, place.offset), causes);
+                        usprintf("Has an empty file of %Xh bytes at %Xh now", place.size, place.offset),
+                        std::vector<UModelIndex>(1, data.changed));
             logEntries.back().written = placesOf(model, index, place.offset, place.size);
             continue;
         }
         const UModelIndex & item = parts[place.part].index;
-        const UINT32 oldOffset = files[place.part].offset;
         data.bytes += parts[place.part].bytes;
-        setDistance(item, oldOffset, place.offset);
-        if (place.offset == oldOffset)
-            continue;
-        addLogEntry(item, BuildResults::Moved, usprintf("Moved from %Xh to %Xh", oldOffset, place.offset), causes);
-        logEntries.back().written = placesOf(model, index, place.offset, place.size);
+        logCbfsPlace(item, index, place, data.changed);
     }
     return true;
+}
+
+// Whether a file goes into another part than this one
+bool FfsBuilder::movedAway(const UModelIndex & file, const UModelIndex & system)
+{
+    const MovedCbfsFile* const moved = movedCbfsFile(file);
+    return moved && moved->part.isValid() && moved->part != system;
+}
+
+void FfsBuilder::logCbfsPlace(const UModelIndex & file, const UModelIndex & system, const CbfsPlace & place,
+                              const UModelIndex & changed)
+{
+    const UModelIndex oldSystem = model->parent(file);
+    const UINT32 oldOffset = model->offset(file);
+    UString text = usprintf("Moved from %Xh to %Xh", oldOffset, place.offset);
+    UINT32 further = 0; // That the part lies behind the one it was in
+    if (oldSystem != system) {
+        further = model->base(system) - model->base(oldSystem);
+        text += usprintf(" of the part at %Xh", model->base(system));
+    }
+    setDistance(file, oldOffset, place.offset + further);
+    if (oldSystem == system && place.offset == oldOffset)
+        return;
+    UModelIndex cause = changed;
+    if (const MovedCbfsFile* const moved = movedCbfsFile(file))
+        cause = moved->changed;
+    addLogEntry(file, BuildResults::Moved, text, std::vector<UModelIndex>(1, cause));
+    logEntries.back().written = placesOf(model, system, place.offset, place.size);
 }
 
 // The bytes between an item that ends at the position given and the next one. They are calculated anew when they

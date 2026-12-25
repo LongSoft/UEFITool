@@ -20,6 +20,7 @@ WITHOUT WARRANTIES OR REPRESENTATIONS OF ANY KIND, EITHER EXPRESS OR IMPLIED.
 
 #include "basetypes.h"
 #include "builderfields.h"
+#include "cbfslayout.h"
 #include "compression/packing.h"
 #include "records.h"
 #include "ubytearray.h"
@@ -308,6 +309,15 @@ private:
         std::set<const void*> withOtherOrders; // Volumes that lacked room in every other order that was tried
     };
 
+    // A file that has no room in its part of a CBFS and goes into another one
+    struct MovedCbfsFile {
+        UModelIndex index;
+        UModelIndex part;
+        std::vector<UModelIndex> fullParts; // Those without room for it
+        UByteArray bytes;                   // As it was built last
+        UModelIndex changed;                // The change in it
+    };
+
     const TreeModel* model;
     UINT8 lastRoomStep;
     std::vector<ProtectedBytes> protectedBytes;
@@ -337,6 +347,8 @@ private:
     std::map<const void*, NewOrder> newOrders; // By the volume, for the same reason
     std::map<const void*, PackingChoice> singlePackings; // By the section, while orders are compared
     bool lacksRoomForFiles;                              // Whether that is what made the build fail
+    std::vector<MovedCbfsFile> movedCbfsFiles;
+    bool hasNewCbfsParts; // Whether one of these goes elsewhere than in the last round, or has other bytes
 
     void reset();
     void clearResults();
@@ -427,6 +439,16 @@ private:
     bool joinItems(const UModelIndex & index, const std::vector<VolumePart> & parts, BuiltBytes & data);
     bool joinSegments(const UModelIndex & index, const std::vector<VolumePart> & parts, BuiltBytes & data);
     UString reasonToStayInCbfs(const VolumePart & part);
+    MovedCbfsFile* movedCbfsFile(const UModelIndex & file);
+    CbfsPart cbfsPartOf(const VolumePart & part);
+    void addCbfsFilesFromElsewhere(const UModelIndex & system, std::vector<VolumePart> & parts,
+                                   std::vector<CbfsPart> & files);
+    bool findCbfsPart(const UModelIndex & system, const VolumePart & file, const UModelIndex & changed,
+                      UINT32 & missing);
+    bool refuseCbfsFile(const VolumePart & file, const UINT32 missing);
+    bool movedAway(const UModelIndex & file, const UModelIndex & system);
+    void logCbfsPlace(const UModelIndex & file, const UModelIndex & system, const CbfsPlace & place,
+                      const UModelIndex & changed);
     bool placeCbfsFiles(const UModelIndex & index, const std::vector<VolumePart> & parts, BuiltBytes & data);
     bool canPlaceMicrocode(const UModelIndex & index, const std::vector<VolumePart> & parts) const;
     void refuseMicrocode(const UModelIndex & index, const MicrocodeLayout & layout, const UINT32 largest);

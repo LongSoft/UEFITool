@@ -28,6 +28,7 @@ struct CbfsPart {
     UINT32 size;
     bool isEmpty; // An empty file that others may use
     bool canMove;
+    bool isNew; // From elsewhere, so it has no old place. These come behind all others
 };
 
 // Where a file goes, with all bytes up to the next one. A new empty file has no part

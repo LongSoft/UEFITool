@@ -884,20 +884,24 @@ std::vector<size_t> TreeComparison::followOrder(std::vector<ExpectedItem> & expe
     return places;
 }
 
+UString TreeComparison::nameOfCbfsFile(const ExpectedItem & item) const
+{
+    if (item.replacement && !item.replacement->isBody)
+        return cbfsFileName(item.replacement->bytes);
+    return oldModel.text(item.index);
+}
+
 // Puts the files of a CBFS next to those they became. Each has to be where it was, but for those that the build
-// moved, which their names tell. What has no counterpart is behind all others
+// moved, which their names tell. What has no counterpart is kept for later when it can be in another part
 void TreeComparison::pairCbfsFiles(std::vector<ExpectedItem> & expected, std::vector<UModelIndex> & found)
 {
     std::vector<ExpectedItem> inOrder;
-    std::vector<ExpectedItem> missing;
     std::vector<UModelIndex> foundInOrder;
     std::vector<UModelIndex> left = found;
     for (size_t i = 0; i < expected.size(); i++) {
         const UModelIndex & index = expected[i].index;
         const bool hasMoved = movedCbfsFiles.count(index.internalPointer()) > 0;
-        UString name = oldModel.text(index);
-        if (expected[i].replacement && !expected[i].replacement->isBody)
-            name = cbfsFileName(expected[i].replacement->bytes);
+        const UString name = nameOfCbfsFile(expected[i]);
         size_t k = 0;
         for (; k < left.size(); k++) {
             const bool hasName = newModel.text(left[k]) == name;
@@ -906,18 +910,47 @@ void TreeComparison::pairCbfsFiles(std::vector<ExpectedItem> & expected, std::ve
                 break;
         }
         if (k == left.size()) {
-            addDifference(index, UModelIndex(), usprintf("isn't in its place at %Xh", oldModel.offset(index)));
-            missing.push_back(expected[i]);
+            if (hasMoved)
+                goneCbfsFiles.push_back(expected[i]);
+            else
+                addDifference(index, UModelIndex(), usprintf("isn't in its place at %Xh", oldModel.offset(index)));
             continue;
         }
         inOrder.push_back(expected[i]);
         foundInOrder.push_back(left[k]);
         left.erase(left.begin() + (std::ptrdiff_t)k);
     }
-    inOrder.insert(inOrder.end(), missing.begin(), missing.end());
-    foundInOrder.insert(foundInOrder.end(), left.begin(), left.end());
+    newCbfsFiles.insert(newCbfsFiles.end(), left.begin(), left.end());
     expected.swap(inOrder);
     found.swap(foundInOrder);
+}
+
+// A file that isn't in its part of a CBFS any more has to be in another part of the same one
+void TreeComparison::compareMovedCbfsFiles()
+{
+    for (size_t i = 0; i < goneCbfsFiles.size(); i++) {
+        const UModelIndex & index = goneCbfsFiles[i].index;
+        const UINT32 oldPart = oldModel.base(oldModel.parent(index));
+        size_t number = 0;
+        for (; number < newCbfsFiles.size(); number++) {
+            if (newModel.text(newCbfsFiles[number]) != nameOfCbfsFile(goneCbfsFiles[i]))
+                continue;
+            const std::vector<UModelIndex> parts = cbfsPartsOf(&newModel, newModel.parent(newCbfsFiles[number]));
+            bool isSameCbfs = false;
+            for (size_t k = 0; k < parts.size(); k++)
+                isSameCbfs = isSameCbfs || newModel.base(parts[k]) == oldPart;
+            if (isSameCbfs)
+                break;
+        }
+        if (number == newCbfsFiles.size()) {
+            addDifference(index, UModelIndex(), UString("isn't in any part of its CBFS"));
+            continue;
+        }
+        compareExpected(goneCbfsFiles[i], newCbfsFiles[number]);
+        newCbfsFiles.erase(newCbfsFiles.begin() + (std::ptrdiff_t)number);
+    }
+    for (size_t i = 0; i < newCbfsFiles.size(); i++)
+        addDifference(UModelIndex(), newCbfsFiles[i], UString("wasn't there"));
 }
 
 // Whether a new file that goes in front of or behind another one is there. Only other new ones for the same place
@@ -1047,14 +1080,18 @@ void TreeComparison::compareChildren(const UModelIndex & oldParent, const UModel
     if (expected.size() != found.size())
         addDifference(oldParent, newParent,
                       usprintf("has %u items, not %u", (UINT32)found.size(), (UINT32)expected.size()));
-    for (size_t i = 0; i < std::min(expected.size(), found.size()) && differences.size() < MAX_DIFFERENCES; i++) {
-        if (expected[i].index.isValid())
-            oldItems[found[i].internalPointer()] = expected[i].index;
-        if (expected[i].insertion || expected[i].replacement)
-            compareNewItem(expected[i], found[i]);
-        else
-            compareItems(expected[i].index, found[i]);
-    }
+    for (size_t i = 0; i < std::min(expected.size(), found.size()) && differences.size() < MAX_DIFFERENCES; i++)
+        compareExpected(expected[i], found[i]);
+}
+
+void TreeComparison::compareExpected(const ExpectedItem & item, const UModelIndex & newItem)
+{
+    if (item.index.isValid())
+        oldItems[newItem.internalPointer()] = item.index;
+    if (item.insertion || item.replacement)
+        compareNewItem(item, newItem);
+    else
+        compareItems(item.index, newItem);
 }
 
 static bool hasFixedPlace(const TreeModel & model, const UModelIndex & index)
@@ -1169,7 +1206,10 @@ void TreeComparison::compareFitEntries(const UModelIndex & newItem)
 std::vector<TreeDifference> TreeComparison::find()
 {
     differences.clear();
+    goneCbfsFiles.clear();
+    newCbfsFiles.clear();
     compareChildren(UModelIndex(), UModelIndex());
+    compareMovedCbfsFiles();
     comparePlaces(oldModel.index(0, 0));
     compareFitEntries(newModel.index(0, 0));
     if (differences.size() > MAX_DIFFERENCES)

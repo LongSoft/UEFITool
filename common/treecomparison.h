@@ -98,6 +98,8 @@ private:
     std::set<UINT32> newRightHashes;
     std::map<const void*, OtherOrder> reordered; // By the volume
     std::set<const void*> movedCbfsFiles;        // Those that the build says it moved
+    std::vector<ExpectedItem> goneCbfsFiles;     // Those of them that aren't in their part of the CBFS any more
+    std::vector<UModelIndex> newCbfsFiles;       // In a part that didn't have them
     std::vector<StartOrderChange> newStartOrders;
 
     void collectSplitRests(const UModelIndex & index);
@@ -139,7 +141,10 @@ private:
     void compareItems(const UModelIndex & oldItem, const UModelIndex & newItem);
     std::string keyOf(const ExpectedItem & item) const;
     std::vector<size_t> followOrder(std::vector<ExpectedItem> & expected, std::vector<UModelIndex> & found) const;
+    UString nameOfCbfsFile(const ExpectedItem & item) const;
     void pairCbfsFiles(std::vector<ExpectedItem> & expected, std::vector<UModelIndex> & found);
+    void compareMovedCbfsFiles();
+    void compareExpected(const ExpectedItem & item, const UModelIndex & newItem);
     bool isBesideNeighbour(const std::vector<ExpectedItem> & expected, const std::vector<size_t> & places,
                            const size_t number);
     bool hasAllowedOrder(const std::vector<ExpectedItem> & expected, const std::vector<UModelIndex> & found,

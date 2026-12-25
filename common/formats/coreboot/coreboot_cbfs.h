@@ -215,6 +215,13 @@ UINT32 cbfsDataOffset(const UByteArray & file);
 // Where the data of a file ends. One whose header doesn't fit its bytes is used up to its end
 UINT32 cbfsDataEnd(const UByteArray & file);
 
+// The parts of a CBFS that has files with other known items in them, each of which is an item. They have to lie
+// next to each other in the tree, and to be in the image. Any other CBFS is its only part
+std::vector<UModelIndex> cbfsPartsOf(const TreeModel* model, const UModelIndex & system);
+
+// Whether another file has a name, in any part of the CBFS that a file is in
+bool hasCbfsNamesake(const TreeModel* model, const UModelIndex & file, const UString & name);
+
 // The name in the header of a file
 UString cbfsFileName(const UByteArray & file);
 
