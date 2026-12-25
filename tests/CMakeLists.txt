@@ -106,14 +106,16 @@ IF(UEFITOOL_TESTS_FUZZ)
   TARGET_LINK_LIBRARIES(uefitool_bruteforce_fuzzer PRIVATE uefitool_common)
   TARGET_LINK_OPTIONS(uefitool_bruteforce_fuzzer PRIVATE -fsanitize=fuzzer)
   # Targets that wrap the input into an image where the NVRAM, ME, FIT or AMD parser finds it, and the targets
-  # of the joiner of split code, of the verifier of PKCS#7 signatures and of the packers of Deflate and LZ4
-  FOREACH(WRAPPED nvram me fit amd splitcode pkcs7 deflate lz4)
+  # of the joiner of split code, of the verifier of PKCS#7 signatures, of the packers of Deflate and LZ4 and of
+  # the reader of JPEG pictures
+  FOREACH(WRAPPED nvram me fit amd splitcode pkcs7 deflate lz4 jpeg)
     STRING(TOUPPER ${WRAPPED} WRAPPED_UPPER)
     ADD_EXECUTABLE(uefitool_${WRAPPED}_fuzzer fuzz/wrapped_fuzzer.cpp)
     TARGET_COMPILE_DEFINITIONS(uefitool_${WRAPPED}_fuzzer PRIVATE FUZZ_TARGET_${WRAPPED_UPPER})
     TARGET_LINK_LIBRARIES(uefitool_${WRAPPED}_fuzzer PRIVATE uefitool_common)
     TARGET_LINK_OPTIONS(uefitool_${WRAPPED}_fuzzer PRIVATE -fsanitize=fuzzer)
   ENDFOREACH()
+  TARGET_SOURCES(uefitool_jpeg_fuzzer PRIVATE ../UEFITool/jpegreader.cpp)
   # The target of the lists of changes, on an image made with the helpers of the unit tests, whose checks are off
   ADD_EXECUTABLE(uefitool_changelist_fuzzer fuzz/changelist_fuzzer.cpp unit/image_helpers.cpp
                  unit/parsed_image.cpp)
@@ -198,6 +200,7 @@ ADD_EXECUTABLE(uefitool_unit_tests unit/unit_main.cpp unit/image_helpers.cpp
                unit/buildoutcome_tests.cpp unit/buildreport_tests.cpp
                ../UEFIBuilder/arguments.cpp unit/builderarguments_tests.cpp
                ../UEFIBuilder/console.cpp unit/builderconsole_tests.cpp
+               ../UEFITool/jpegreader.cpp unit/jpegreader_tests.cpp
                unit/files_tests.cpp
                ../UEFIBuilder/uefibuilder.cpp unit/uefibuilder_tests.cpp
                unit/buildsession_tests.cpp

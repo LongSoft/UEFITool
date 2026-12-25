@@ -55,6 +55,8 @@ TARGETS = OrderedDict([
     ('deflate', ('uefitool_deflate_fuzzer', os.path.join(F, 'deflate'), 'deflate.dict',
                  ['-max_len=65537', '-timeout=30'])),
     ('lz4', ('uefitool_lz4_fuzzer', os.path.join(F, 'lz4'), 'deflate.dict', ['-max_len=8193', '-timeout=30'])),
+    ('jpeg', ('uefitool_jpeg_fuzzer', os.path.join(F, 'jpeg'), 'jpeg.dict',
+              ['-max_len=65536', '-timeout=10', '-use_value_profile=1'])),
     ('changelist', ('uefitool_changelist_fuzzer', os.path.join(F, 'changelist'), 'changelist.dict',
                     ['-max_len=4096', '-timeout=10'])),
 ])

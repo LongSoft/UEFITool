@@ -22,12 +22,15 @@
  FUZZ_TARGET_DEFLATE packs its input as tight Deflate codes and unpacks them with zlib. There is no image.
 
  FUZZ_TARGET_LZ4 packs its input into an LZ4 frame and unpacks that one. There is no image either.
+
+ FUZZ_TARGET_JPEG gives its input to the reader of JPEG pictures, which only the window has. There is no image.
  */
 
 #include <random>
 
 #include "fuzz_common.h"
 
+#include "../../UEFITool/jpegreader.h"
 #include "../../common/compression/deflate_tight.h"
 #include "../../common/compression/intel_split_code.h"
 #include "../../common/compression/lz4.h"
@@ -35,10 +38,10 @@
 #include "../../common/formats/uefi/uefi_pkcs7.h"
 #include "../../common/third-party/zlib/zlib.h"
 
-#if defined(FUZZ_TARGET_DEFLATE) || defined(FUZZ_TARGET_LZ4)
+#if defined(FUZZ_TARGET_DEFLATE) || defined(FUZZ_TARGET_LZ4) || defined(FUZZ_TARGET_JPEG)
 static void stopWith(const char* const text)
 {
-    fprintf(stderr, "PACKER FAILED: %s\n", text);
+    fprintf(stderr, "CHECK FAILED: %s\n", text);
     abort();
 }
 #endif
@@ -209,8 +212,15 @@ extern "C" int LLVMFuzzerTestOneInput(const unsigned char* data, size_t size)
     if (size < 2 || size > 8 * 1024 + 1)
         return 0;
     packAndUnpack(data, size);
+#elif defined(FUZZ_TARGET_JPEG)
+    if (size > 64 * 1024)
+        return 0;
+    PicturePixels pixels;
+    readJpegPixels(UByteArray(reinterpret_cast<const char*>(data), (int32_t)size), pixels);
+    if (pixels.colors.size() != (size_t)pixels.width * pixels.height * PICTURE_BYTES_PER_PIXEL)
+        stopWith("the picture has pixels without colors, or colors without pixels");
 #else
-#error "Define one of FUZZ_TARGET_NVRAM, _ME, _FIT, _AMD, _SPLITCODE, _PKCS7, _DEFLATE and _LZ4"
+#error "Define one of FUZZ_TARGET_NVRAM, _ME, _FIT, _AMD, _SPLITCODE, _PKCS7, _DEFLATE, _LZ4 and _JPEG"
 #endif
     return 0;
 }
