@@ -119,6 +119,9 @@ A reshape brings moved code to the rules of AGENTS.md without changing what it d
   of it, the minor one by default. Only when the version is released, `version.py release` adds it, dated today,
   at the top of the AppStream metadata's releases. `version.py check`, which every suite runs, fails when the
   metadata lists a newer release than `version.h`. Never edit either by hand.
+- **GUID names:** `python3 guids.py` adds what is new in the list of the LVFS to `common/guids.csv`. It keeps the
+  names that are there, so read the new ones it prints, and expect changed names in the baselines. Do it for every
+  release. `guids.py check`, which every suite runs, fails on a line that is wrong or in the wrong place.
 - **New Python scripts** in the repository follow `version.py` and `tests/*.py`: a shebang, a docstring saying
   what the script does and how to run it, no copyright header.
 

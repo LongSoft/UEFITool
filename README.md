@@ -107,4 +107,4 @@ You can either use [pre-built binaries](https://github.com/LongSoft/UEFITool/rel
 
 Every new release includes an update to the database of known UEFI-related GUIDs build with help of [Linux Vendor Firmware Service](https://fwupd.org).
 
-You can download the up-to-date version of that database using [this link](https://fwupd.org/lvfs/shards/export/csv).
+You can download the up-to-date version of that database using [this link](https://fwupd.org/lvfs/shards/export/csv). In a copy of the sources, `python3 guids.py` adds what is new in it to `common/guids.csv`, and keeps the names and the GUIDs that are there already.

@@ -384,6 +384,8 @@ FIND_PACKAGE(Python3 3.9 COMPONENTS Interpreter)
 IF(Python3_FOUND)
   ADD_TEST(NAME version_${UEFITOOL_BACKEND}
     COMMAND ${Python3_EXECUTABLE} -I ${CMAKE_CURRENT_SOURCE_DIR}/../version.py check)
+  ADD_TEST(NAME guids_${UEFITOOL_BACKEND}
+    COMMAND ${Python3_EXECUTABLE} -I ${CMAKE_CURRENT_SOURCE_DIR}/../guids.py check)
 ENDIF()
 IF(Python3_FOUND AND UEFITOOL_CORPUS)
   # Full corpus trees of the Qt builds, with the model test of the same parse where Qt Test is found, and the log
