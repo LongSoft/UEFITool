@@ -20,21 +20,23 @@ STEP = re.compile(r'^# (grow by [0-9A-F]+h|shrink|remove|double) \[([0-9.]+)\] '
 ERROR = re.compile(r'^error (\d+) missing ([0-9A-F]+)h$')
 MESSAGE = re.compile(r'^message \[([0-9.]+|-)\] (warning|error) (.*)$')
 BUILT = re.compile(r'^built moved=\d+ linked=\d+ notLinked=(?P<not_linked>\d+) grown=\d+ '
-                   r'passed=(?P<passed>\d+) reordered=(?P<reordered>\d+) widened=\d+$')
+                   r'passed=(?P<passed>\d+) reordered=(?P<reordered>\d+) widened=\d+ versions=(?P<versions>\d+)$')
 IMAGE = re.compile(r'^image [0-9a-f]{64}$')  # The SHA-256 of what was built, to compare two builders
 COPY = re.compile(r'^copy \[([0-9.]+)\]$')  # Where the copy of a doubled item is
 HASH_RISKS = {'broken-hash', 'unverified-hash'}
 EFFECT_RISKS = HASH_RISKS | {'recovery', 'moved-target', 'wrong-checksum', 'start-order'}
-RISKS = '|'.join(sorted(EFFECT_RISKS | {'own-file'}))
+RISKS = '|'.join(sorted(EFFECT_RISKS | {'own-file', 'volume-version'}))
 REFUSALS = 'build|not-parsed|tree|message|not-linked|container|capsule'
 EFFECTS = re.compile(r'^effects((?: (?:%s))+)$' % RISKS)
 OUTCOME = re.compile(r'^outcome (?:clean|asks(?P<only>(?: (?:%s))+)|refused(?P<kinds>(?: (?:%s))+)'
                      r'(?: asks(?P<risks>(?: (?:%s))+))?)$' % (RISKS, REFUSALS, RISKS))
 # The errors that a change of size can end in, by their number in ReplaceErrors
-OTHER_SIZE, NOT_PACKABLE, NO_ROOM, SIZE_TOO_LARGE, HAS_TO_STAY, LINKED_TWO_WAYS = 2, 5, 6, 7, 10, 11
+OTHER_SIZE, NOT_PACKABLE, NO_ROOM, SIZE_TOO_LARGE = 2, 5, 6, 7
+HAS_TO_STAY, LINKED_TWO_WAYS, NEEDS_VERSION_3 = 10, 11, 16
 EXPECTED_ERRORS = {OTHER_SIZE: 'has to keep its size', NOT_PACKABLE: "can't be packed", NO_ROOM: 'lacks room',
                    SIZE_TOO_LARGE: 'too large for its header', HAS_TO_STAY: 'would move what has to stay',
-                   LINKED_TWO_WAYS: 'would link code by a guess'}
+                   LINKED_TWO_WAYS: 'would link code by a guess',
+                   NEEDS_VERSION_3: 'is in a volume that has to stay one of version 2'}
 # What a hash or signature covers, or a range that can't be verified any more, as the item that gave its
 # addresses is gone
 HASHES = re.compile(r'\b(?:hash|hashes|signature|signed|verified)\b', re.I)
@@ -127,13 +129,15 @@ def wrong_in_outcome(step, lines, copy):
     if 'message' in refused and not unnamed:
         found.append('refused for messages that a question is about')
 
+    built = BUILT.match(lines[1])
     effects = {risk for m in map(EFFECTS.match, lines) if m for risk in m.group(1).split()}
+    if built and built.group('versions') != '0':
+        effects.add('volume-version')
     found += ['nothing asks about ' + risk for risk in sorted(effects - asked)]
     # A copy of the volume the machine starts from is asked about too, which isn't an effect
     expected = effects | {'recovery'} | ({'own-file'} if messages else set())
     found += ['no reason to ask about ' + risk for risk in sorted(asked - expected)]
 
-    built = BUILT.match(lines[1])
     has_wrong_code = bool(built) and built.group('not_linked') != '0'
     if has_wrong_code and 'not-linked' not in refused:
         found.append('new code is linked for another place, but ' + lines[-1])

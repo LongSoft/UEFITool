@@ -821,7 +821,8 @@ TEST_CASE("A CBFS file in another place is a difference, unless the build says i
     const Parsed before(systemOf({ firstFile(), file, lastFile(), emptyFile(LARGE_ROOM) }));
     const std::string moved =
         systemOf({ firstFile(), emptyFile(size), lastFile(), file, emptyFile(LARGE_ROOM - size) });
-    const std::vector<UModelIndex> files(1, cbfsFileNamed(before, "changed"));
+    LoggedChanges logged;
+    logged.movedCbfsFiles.push_back(cbfsFileNamed(before, "changed"));
     // Another one can take the old place, or its name can be all that is the same
     std::string other = moved;
     other.replace(0x40, size, aligned(cbfsFile(CBFS_FILE_RAW, "other", std::string(size - 0x80, 'o'))));
@@ -835,10 +836,10 @@ TEST_CASE("A CBFS file in another place is a difference, unless the build says i
         const std::vector<TreeDifference> differences = unexplained.find();
         REQUIRE_FALSE(differences.empty());
         if (i == 0) {
-            CHECK(differences[0].before == files[0]);
+            CHECK(differences[0].before == logged.movedCbfsFiles[0]);
             CHECK(str(differences[0].text) == "isn't in its place at 40h");
         }
-        TreeComparison explained(before.model, after.model, ItemChanges(), std::vector<OtherOrder>(), files);
+        TreeComparison explained(before.model, after.model, ItemChanges(), logged);
         CHECK(explained.find().empty() == (i == 0));
     }
 }

@@ -88,7 +88,8 @@ TEST_CASE("Each risk has a name that a user can allow it by")
     CHECK(riskName(RiskKinds::WrongChecksum) == UString("wrong-checksum"));
     CHECK(riskName(RiskKinds::OwnFile) == UString("own-file"));
     CHECK(riskName(RiskKinds::StartOrder) == UString("start-order"));
-    CHECK((UINT8)RiskKinds::Last == (UINT8)RiskKinds::StartOrder);
+    CHECK(riskName(RiskKinds::VolumeVersion) == UString("volume-version"));
+    CHECK((UINT8)RiskKinds::Last == (UINT8)RiskKinds::VolumeVersion);
 }
 
 TEST_CASE("A change that nothing stands against can be saved, and one that changes nothing can't")
@@ -969,6 +970,29 @@ TEST_CASE("Drivers that start in another order are a question, by the trees and 
     CHECK(summary(outcomeInOrder(before, "BCDAe", noLog)) == "refused 3 ");
 }
 
+TEST_CASE("A volume that becomes one of version 3 is a question, with what needs it")
+{
+    const std::string volume = volumeOf(fileWith('A', 0x20), fileWith('B', 0x20));
+    const Parsed before(volume);
+    const Parsed after(withFileSystem(volume, EFI_FIRMWARE_FILE_SYSTEM3_GUID));
+    const UModelIndex index = before.model.parent(before.file('A'));
+    const UModelIndex causes[] = { before.file('B'), UModelIndex() };
+    const std::string reasons[] = { str(nameOf(before.model, before.file('B'))), "a new item" };
+    for (size_t i = 0; i < sizeof(causes) / sizeof(causes[0]); i++) {
+        CAPTURE(i);
+        const std::vector<BuildLogEntry> log(1, logged(BuildResults::NewVersion, index, "", causes[i]));
+        const BuildOutcome outcome = judgeBuild(before.image(), after.image(), ItemChanges(), log);
+        REQUIRE(summary(outcome) == "volume-version 1 ");
+        CHECK(str(outcome.questions[0].text)
+              == "A volume changes from FFSv2 to FFSv3, as something in it gets larger than 16 MB. Only a start "
+                 "shows whether all of the firmware can read it");
+        CHECK(outcome.questions[0].items[0].index == index);
+        CHECK(str(outcome.questions[0].items[0].text) == str(nameOf(before.model, index)) + ", for " + reasons[i]);
+        CHECK(outcome.notes.empty());
+        CHECK(outcome.canBeSaved());
+    }
+}
+
 TEST_CASE("Files that moved past one that has to stay are one note, and another start order is a fault then")
 {
     const Parsed before(volumeInOrder("abFcd"));
@@ -1088,7 +1112,7 @@ TEST_CASE("An image that only holds a flash image is told by where the reset vec
 TEST_CASE("Every reason for a build to fail says what was tried, and what can be done")
 {
     const Parsed before(volumeOf(fileWith('A', 0x20), fileWith('B', 0x20)));
-    for (UINT8 error = ReplaceErrors::NoSuchItem; error <= ReplaceErrors::UnusableStream; error++) {
+    for (UINT8 error = ReplaceErrors::NoSuchItem; error <= ReplaceErrors::NeedsVersion3; error++) {
         CAPTURE((unsigned)error);
         const ReplaceResult result = { error, before.file('B'), 0, UModelIndex(), 0, false };
         const BuildRefusal refusal = refusalOf(before.model, removing(before.file('A')), result, noLog);
@@ -1098,6 +1122,35 @@ TEST_CASE("Every reason for a build to fail says what was tried, and what can be
         CHECK_FALSE(refusal.tried.text.isEmpty());
         CHECK(refusal.waysOut.isEmpty() == (error == ReplaceErrors::NotPackable));
     }
+}
+
+TEST_CASE("An item that gets too large for its header or for its volume is refused with the reason")
+{
+    const Parsed before(volumeOf(fileWith('A', 0x20), fileWith('B', 0x20)));
+    const UModelIndex file = before.file('A');
+    const std::vector<BuildLogEntry> log(1, logged(BuildResults::Failed, file, "The reason"));
+    const ReplaceResult tooLarge = { ReplaceErrors::SizeTooLarge, file, 0, UModelIndex(), 0, false };
+    const BuildRefusal forHeader = refusalOf(before.model, ItemChanges(), tooLarge, log);
+    const std::string name = str(nameOf(before.model, file));
+    CHECK(str(forHeader.tried.text) == name + " gets too large for the size in its header");
+    CHECK(forHeader.inTheWay.index == file);
+    CHECK(str(forHeader.inTheWay.text) == "The reason");
+    CHECK(str(forHeader.waysOut) == "Use a smaller one");
+
+    const ReplaceResult oldVersion = { ReplaceErrors::NeedsVersion3, file, 0, before.file('B'), 0, false };
+    const std::string limit = " gets larger than 16 MB, and FFSv2 can't hold that";
+    const BuildRefusal forVolume = refusalOf(before.model, ItemChanges(), oldVersion, log);
+    CHECK(forVolume.tried.index == file);
+    CHECK(str(forVolume.tried.text) == name + limit);
+    CHECK(forVolume.inTheWay.index == before.file('B'));
+    CHECK(str(forVolume.inTheWay.text) == "The reason");
+    CHECK(str(forVolume.waysOut) == "Use a smaller one");
+
+    // The log can only name the item that a new one goes next to
+    const ItemChanges insertion = inserting(file, InsertPlaces::Behind, std::string(0x1000000, 'n'));
+    CHECK(str(refusalOf(before.model, insertion, oldVersion, log).tried.text) == "The new item" + limit);
+    const ItemChanges small = inserting(file, InsertPlaces::Behind, fileWith('N', 0x20));
+    CHECK(str(refusalOf(before.model, small, oldVersion, log).tried.text) == name + limit);
 }
 
 TEST_CASE("A volume without room names the bytes it lacks, what is in the way and why")

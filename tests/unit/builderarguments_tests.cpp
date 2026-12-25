@@ -97,12 +97,13 @@ TEST_CASE("A plan needs no name for the new image, but may have one")
 TEST_CASE("All risks can be allowed, one by one")
 {
     const Arguments arguments =
-        readAll({ "image.bin", "changes.txt", "--plan", "--allow", "broken-hash", "--allow", "unverified-hash",
-                  "--allow", "recovery", "--allow", "moved-target", "--allow", "wrong-checksum", "--allow",
-                  "own-file", "--allow", "start-order", "--allow", "own-file" });
+        readAll({ "image.bin",       "changes.txt", "--plan",   "--allow", "broken-hash",  "--allow",
+                  "unverified-hash", "--allow",     "recovery", "--allow", "moved-target", "--allow",
+                  "wrong-checksum",  "--allow",     "own-file", "--allow", "start-order",  "--allow",
+                  "volume-version",  "--allow",     "own-file" });
     const std::vector<UINT8> all = { RiskKinds::BrokenHash,  RiskKinds::UnverifiedHash, RiskKinds::Recovery,
                                      RiskKinds::MovedTarget, RiskKinds::WrongChecksum,  RiskKinds::OwnFile,
-                                     RiskKinds::StartOrder,  RiskKinds::OwnFile };
+                                     RiskKinds::StartOrder,  RiskKinds::VolumeVersion,  RiskKinds::OwnFile };
     CHECK(arguments.allowed == all);
 }
 
@@ -196,7 +197,7 @@ TEST_CASE("Words that can't be meant are a problem that is named")
         { { "image.bin", "a.txt", "-o", "a", "--output", "b" }, "The new image can have only one name" },
         { { "image.bin", "a.txt", "--plan", "--allow", "all" },
           "Nothing named all can be allowed, only broken-hash, unverified-hash, recovery, moved-target, "
-          "wrong-checksum, own-file or start-order" },
+          "wrong-checksum, own-file, start-order or volume-version" },
         { { "image.bin", "a.txt", "--plan", "--allow" }, "The option --allow needs a word behind it" },
         { { "", "a.txt", "--plan" }, "One of the words is empty" },
         { { "image.bin", "a.txt", "-o", "" }, "One of the words is empty" },

@@ -303,6 +303,8 @@ static void dumpStep(std::ostream & out, const ParsedImage & image, const ParseO
         << counts[BuildResults::Reordered]
         << " widened="
         << counts[BuildResults::Widened]
+        << " versions="
+        << counts[BuildResults::NewVersion]
         << '\n'
         << "image "
         << sha256Text(built)
@@ -316,8 +318,7 @@ static void dumpStep(std::ostream & out, const ParsedImage & image, const ParseO
     TreeModel newModel;
     FfsParser parser(&newModel);
     (void)parseImage(parser, options, built);
-    TreeComparison comparison(image.model, newModel, changes, otherOrdersIn(image.model, log),
-                              movedCbfsFilesIn(image.model, log));
+    TreeComparison comparison(image.model, newModel, changes, changesIn(image.model, log));
     const std::vector<TreeDifference> differences = comparison.find();
     if (comparison.inserted(0).isValid())
         out << "copy [" << path(comparison.inserted(0)) << "]\n";

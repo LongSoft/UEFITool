@@ -28,6 +28,7 @@ WITHOUT WARRANTIES OR REPRESENTATIONS OF ANY KIND, EITHER EXPRESS OR IMPLIED.
 #include "formats/uefi/uefi_file.h"
 #include "formats/uefi/uefi_pe.h"
 #include "formats/uefi/uefi_section.h"
+#include "formats/uefi/uefi_volume.h"
 #include "newcode.h"
 #include "packedstream.h"
 #include "rebaseimage.h"
@@ -54,8 +55,7 @@ static void collectRightHashes(const TreeModel & model, const UModelIndex & inde
 }
 
 TreeComparison::TreeComparison(const TreeModel & before, const TreeModel & after, const ItemChanges & itemChanges,
-                               const std::vector<OtherOrder> & otherOrders,
-                               const std::vector<UModelIndex> & movedFiles)
+                               const LoggedChanges & logged)
     : oldModel(before),
       newModel(after),
       changes(itemChanges),
@@ -86,10 +86,14 @@ TreeComparison::TreeComparison(const TreeModel & before, const TreeModel & after
     for (size_t i = 0; i < changes.kept.size(); i++)
         keptItems.insert(changes.kept[i].internalPointer());
     oldPlaces.keep(changes.kept);
-    for (size_t i = 0; i < otherOrders.size(); i++)
-        reordered[otherOrders[i].volume.internalPointer()] = otherOrders[i];
-    for (size_t i = 0; i < movedFiles.size(); i++)
-        movedCbfsFiles.insert(movedFiles[i].internalPointer());
+    for (size_t i = 0; i < logged.otherOrders.size(); i++)
+        reordered[logged.otherOrders[i].volume.internalPointer()] = logged.otherOrders[i];
+    for (size_t i = 0; i < logged.movedCbfsFiles.size(); i++)
+        movedCbfsFiles.insert(logged.movedCbfsFiles[i].internalPointer());
+    for (size_t i = 0; i < logged.otherHeaders.size(); i++)
+        otherHeaders.insert(logged.otherHeaders[i].internalPointer());
+    for (size_t i = 0; i < logged.newVersions.size(); i++)
+        newVersions.insert(logged.newVersions[i].internalPointer());
 }
 
 void TreeComparison::collectSplitRests(const UModelIndex & index)
@@ -531,6 +535,19 @@ static bool isLinkedFrom(const UByteArray & original, const UByteArray & image)
     return isTe && hasOtherBaseOnly(original, image);
 }
 
+// How much longer the header of a new item is than in the bytes it came as. The builder exchanges one that can't
+// hold the size
+static int addedToHeader(const TreeModel & model, const UModelIndex & newItem, const UByteArray & bytes)
+{
+    const int added = (int)model.fullSize(newItem) - (int)bytes.size();
+    int longer = 0;
+    if (model.type(newItem) == Types::File)
+        longer = (int)(sizeof(EFI_FFS_FILE_HEADER2) - sizeof(EFI_FFS_FILE_HEADER));
+    else if (model.type(newItem) == Types::Section)
+        longer = (int)(sizeof(EFI_COMMON_SECTION_HEADER2) - sizeof(EFI_COMMON_SECTION_HEADER));
+    return added == longer ? longer : 0;
+}
+
 // Whether an item has the bytes that a change gives it. The builder calculates its header, and links the code in
 // it for its place
 bool TreeComparison::holdsBytes(const UModelIndex & newItem, const UByteArray & bytes, const bool isBody) const
@@ -540,10 +557,11 @@ bool TreeComparison::holdsBytes(const UModelIndex & newItem, const UByteArray & 
     const int headerSize = (int)header.size();
     UByteArray expected = bytes;
     if (!isBody) {
-        int size = (int)bytes.size() - headerSize - (int)newModel.tailSize(newItem);
+        const int start = headerSize - addedToHeader(newModel, newItem, bytes);
+        int size = (int)bytes.size() - start - (int)newModel.tailSize(newItem);
         if (newModel.type(newItem) == Types::CbfsFile)
             size = (int)cbfsDataEnd(bytes) - headerSize;
-        expected = bytes.mid(headerSize, std::max(0, size));
+        expected = bytes.mid(start, std::max(0, size));
     }
     if (found == expected)
         return true;
@@ -781,12 +799,67 @@ void TreeComparison::compareLeaves(const UModelIndex & oldItem, const UModelInde
         addDifference(oldItem, newItem, UString("has another header"));
 }
 
+// The subtype that an item has to have now
+UINT8 TreeComparison::subtypeNow(const UModelIndex & oldItem) const
+{
+    if (newVersions.count(oldItem.internalPointer()) > 0)
+        return Subtypes::Ffs3Volume;
+    return oldModel.subtype(oldItem);
+}
+
+static UString nameOfFileSystem(const UByteArray & guid)
+{
+    return guidToUString(readUnaligned(reinterpret_cast<const EFI_GUID*>(guid.constData())));
+}
+
+// The name that an item has to have now. A volume goes by its file system where it has no name of its own
+UString TreeComparison::nameNow(const UModelIndex & oldItem) const
+{
+    const UString name = oldModel.name(oldItem);
+    if (newVersions.count(oldItem.internalPointer()) > 0
+        && name == nameOfFileSystem(EFI_FIRMWARE_FILE_SYSTEM2_GUID))
+        return nameOfFileSystem(EFI_FIRMWARE_FILE_SYSTEM3_GUID);
+    return name;
+}
+
+static UModelIndex itemBehind(const TreeModel & model, const UModelIndex & index)
+{
+    return model.index(index.row() + 1, 0, model.parent(index));
+}
+
+// Whether an item is a filler that the header of a section with a volume takes bytes from, or gives some back
+bool TreeComparison::givesHeaderRoom(const UModelIndex & oldItem) const
+{
+    const UModelIndex next = itemBehind(oldModel, oldItem);
+    return otherHeaders.count(oldItem.internalPointer()) > 0
+        && otherHeaders.count(next.internalPointer()) > 0
+        && oldModel.subtype(next) == EFI_SECTION_FIRMWARE_VOLUME_IMAGE;
+}
+
+// Such a filler has another size, but the same byte all over, and the volume begins as far behind it as before
+void TreeComparison::compareFillers(const UModelIndex & oldItem, const UModelIndex & newItem)
+{
+    const UModelIndex oldNext = itemBehind(oldModel, oldItem);
+    const UModelIndex newNext = itemBehind(newModel, newItem);
+    const UINT32 oldDistance = oldModel.offset(oldNext) + oldModel.headerSize(oldNext) - oldModel.offset(oldItem);
+    const UINT32 newDistance = newModel.offset(newNext) + newModel.headerSize(newNext) - newModel.offset(newItem);
+    if (oldDistance != newDistance)
+        addDifference(oldItem, newItem, UString("doesn't keep the volume behind it in its place"));
+    const UByteArray filling = oldModel.body(oldItem) + newModel.body(newItem);
+    if (!filling.isEmpty() && !isUniformByte(filling, (UINT8)filling.at(0)))
+        addDifference(oldItem, newItem, UString("is filled with something else"));
+}
+
 void TreeComparison::compareItems(const UModelIndex & oldItem, const UModelIndex & newItem)
 {
     if (oldModel.type(oldItem) != newModel.type(newItem)
-        || oldModel.subtype(oldItem) != newModel.subtype(newItem)
-        || oldModel.name(oldItem) != newModel.name(newItem)) {
+        || subtypeNow(oldItem) != newModel.subtype(newItem)
+        || nameNow(oldItem) != newModel.name(newItem)) {
         addDifference(oldItem, newItem, UString("is of another kind"));
+        return;
+    }
+    if (givesHeaderRoom(oldItem)) {
+        compareFillers(oldItem, newItem);
         return;
     }
     // The parser keeps the used space a volume states only where the files end
@@ -1131,8 +1204,7 @@ void TreeComparison::comparePlaces(const UModelIndex & index)
         UModelIndex found = newModel.findByBase(base);
         while (found.isValid()
                && newModel.base(found) == base
-               && (newModel.type(found) != oldModel.type(index)
-                   || newModel.subtype(found) != oldModel.subtype(index)))
+               && (newModel.type(found) != oldModel.type(index) || newModel.subtype(found) != subtypeNow(index)))
             found = newModel.parent(found);
         bool isThere = found.isValid() && newModel.base(found) == base;
         // Where the order can differ, another file of the same type can lie there. Empty pad files have no

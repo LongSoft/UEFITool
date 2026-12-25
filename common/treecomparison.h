@@ -41,14 +41,13 @@ struct StartOrderChange {
 };
 
 // Every item that the changes don't touch has to be there after a build, with the same bytes and in the same
-// order, but for volumes that the build says it gave another one. Room is the builder's to arrange, code can be
-// linked for a new place, entries of a FIT have to lead to the updates that they led to, and a vendor hash that
-// was right can have another value that is right
+// order, but for what the build says it did. Room is the builder's to arrange, code can be linked for a new
+// place, entries of a FIT have to lead to the updates that they led to, and a vendor hash that was right can have
+// another value that is right
 class TreeComparison {
 public:
     TreeComparison(const TreeModel & before, const TreeModel & after, const ItemChanges & itemChanges,
-                   const std::vector<OtherOrder> & otherOrders = std::vector<OtherOrder>(),
-                   const std::vector<UModelIndex> & movedFiles = std::vector<UModelIndex>());
+                   const LoggedChanges & logged = LoggedChanges());
 
     // Goes through both trees. It stops after a number of differences, as those behind the first few say
     // nothing new
@@ -101,6 +100,8 @@ private:
     std::vector<ExpectedItem> goneCbfsFiles;     // Those of them that aren't in their part of the CBFS any more
     std::vector<UModelIndex> newCbfsFiles;       // In a part that didn't have them
     std::vector<StartOrderChange> newStartOrders;
+    std::set<const void*> otherHeaders; // Items that the build says it gave another header, or room for one
+    std::set<const void*> newVersions;  // Volumes that are of version 3 now, as it says
 
     void collectSplitRests(const UModelIndex & index);
     void collectMicrocodeHolders(const TreeModel & model, const UModelIndex & index);
@@ -128,6 +129,10 @@ private:
                    std::vector<ExpectedItem> & expected, std::vector<UModelIndex> & found);
     bool holdsBytes(const UModelIndex & newItem, const UByteArray & bytes, const bool isBody) const;
     bool isOfKind(const ExpectedItem & item, const UModelIndex & newItem) const;
+    UINT8 subtypeNow(const UModelIndex & oldItem) const;
+    UString nameNow(const UModelIndex & oldItem) const;
+    bool givesHeaderRoom(const UModelIndex & oldItem) const;
+    void compareFillers(const UModelIndex & oldItem, const UModelIndex & newItem);
     UByteArray newBodyOf(const ExpectedItem & item, const UModelIndex & newItem) const;
     void compareNewItem(const ExpectedItem & item, const UModelIndex & newItem);
     bool hasBody(const UModelIndex & oldItem, const UModelIndex & newItem, const UByteArray & expected);

@@ -169,11 +169,15 @@ struct OtherOrder {
     bool hasPassed;        // Files passed some that have to stay
 };
 
-// The volumes that a build gave another order, by its log
-std::vector<OtherOrder> otherOrdersIn(const TreeModel & model, const std::vector<BuildLogEntry> & log);
-
-// The files of a CBFS that a build moved, by its log
-std::vector<UModelIndex> movedCbfsFilesIn(const TreeModel & model, const std::vector<BuildLogEntry> & log);
+// What a build did to items that no change names, and that a comparison of the trees has to know
+struct LoggedChanges {
+    std::vector<OtherOrder> otherOrders;
+    std::vector<UModelIndex> movedCbfsFiles;
+    std::vector<UModelIndex>
+        otherHeaders; // Items with a longer or shorter header, and the fillers in front of them
+    std::vector<UModelIndex> newVersions; // Volumes that are of version 3 of the file system now
+};
+LoggedChanges changesIn(const TreeModel & model, const std::vector<BuildLogEntry> & log);
 
 // What a build tries when a volume lacks room, one after the other until it fits. What a step gained is kept
 namespace RoomSteps {

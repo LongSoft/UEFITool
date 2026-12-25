@@ -19,6 +19,7 @@ WITHOUT WARRANTIES OR REPRESENTATIONS OF ANY KIND, EITHER EXPRESS OR IMPLIED.
 #include <set>
 #include <string>
 
+#include "builderfields.h"
 #include "bytereader.h"
 #include "compression/lz4.h"
 #include "formats/amd/amd_microcode.h"
@@ -64,6 +65,7 @@ UString riskName(const UINT8 risk)
         case RiskKinds::WrongChecksum:  return UString("wrong-checksum");
         case RiskKinds::OwnFile:        return UString("own-file");
         case RiskKinds::StartOrder:     return UString("start-order");
+        case RiskKinds::VolumeVersion:  return UString("volume-version");
     }
     return UString();
 }
@@ -86,6 +88,10 @@ static UString riskText(const UINT8 risk)
             return UString(
                 "Drivers start in another order than before. Most firmware doesn't count on that order, "
                 "but nothing here can tell");
+        case RiskKinds::VolumeVersion:
+            return UString(
+                "A volume changes from FFSv2 to FFSv3, as something in it gets larger than 16 MB. Only a "
+                "start shows whether all of the firmware can read it");
     }
     return UString("There are warnings or errors about the new data");
 }
@@ -479,6 +485,21 @@ static UString sizeOfUnpackedData(const TreeModel & model, const UModelIndex & i
     return text + usprintf("%Xh bytes at most", most);
 }
 
+// An item that gets too large for a volume of version 2. Next to a new one, the item is only where that goes
+static void explainOldVersion(const TreeModel & model, const ItemChanges & changes, const ReplaceResult & result,
+                              const UString & problem, BuildRefusal & refusal)
+{
+    UString name = nameOf(model, result.index);
+    for (size_t i = 0; i < changes.insertions.size(); i++) {
+        const ItemInsertion & insertion = changes.insertions[i];
+        if (insertion.index == result.index && needsLongSectionHeader((UINT64)insertion.bytes.size()))
+            name = UString("The new item");
+    }
+    refusal.tried.text = name + UString(" gets larger than 16 MB, and FFSv2 can't hold that");
+    refusal.inTheWay = lineOf(result.blockedBy, problem);
+    refusal.waysOut = UString("Use a smaller one");
+}
+
 // Whether the user brings a whole new item, whose own header says how much memory it has
 static bool isReplacedAsWhole(const ItemChanges & changes, const UModelIndex & index)
 {
@@ -538,8 +559,10 @@ BuildRefusal refusalOf(const TreeModel & model, const ItemChanges & changes, con
             break;
         case ReplaceErrors::SizeTooLarge:
             refusal.tried.text = name + UString(" gets too large for the size in its header");
+            refusal.inTheWay = lineOf(result.index, failed);
             refusal.waysOut = UString("Use a smaller one");
             break;
+        case ReplaceErrors::NeedsVersion3: explainOldVersion(model, changes, result, failed, refusal); break;
         case ReplaceErrors::NotPlaceable:
             refusal.tried.text = UString("Nothing can be inserted or removed at ") + name;
             refusal.waysOut = UString("Insert and remove whole files in volumes, and whole sections in files");
@@ -580,8 +603,7 @@ public:
           after(imageAfter),
           changes(itemChanges),
           log(buildLog),
-          comparison(imageBefore.model, imageAfter.model, itemChanges, otherOrdersIn(imageBefore.model, buildLog),
-                     movedCbfsFilesIn(imageBefore.model, buildLog)),
+          comparison(imageBefore.model, imageAfter.model, itemChanges, changesIn(imageBefore.model, buildLog)),
           places(&imageBefore.model),
           questions(RiskKinds::Last + 1)
     { }
@@ -600,6 +622,7 @@ private:
 
     void judgeItems();
     void judgeStartOrders();
+    void judgeVersions();
     void judgeEffects(const std::vector<BuildEffect> & effects);
     void judgeCopies();
     void judgeCores();
@@ -650,7 +673,7 @@ void BuildJudge::judgeStartOrders()
         questions[RiskKinds::StartOrder].push_back(lineOf(volume, nameOf(before.model, volume) + text));
         withQuestion.insert(volume.internalPointer());
     }
-    const std::vector<OtherOrder> reordered = otherOrdersIn(before.model, log);
+    const std::vector<OtherOrder> reordered = changesIn(before.model, log).otherOrders;
     for (size_t i = 0; i < reordered.size(); i++) {
         const UModelIndex & volume = reordered[i].volume;
         if (!reordered[i].hasNewStartOrder || withQuestion.count(volume.internalPointer()) > 0)
@@ -659,6 +682,20 @@ void BuildJudge::judgeStartOrders()
                                        UString("Files got another order")
                                            + UString(FOR_ROOM)
                                            + UString(". What firmware starts keeps its own")));
+    }
+}
+
+// The cores can read such a volume, or it would have been refused. Nothing tells that of all other code
+void BuildJudge::judgeVersions()
+{
+    const std::vector<const BuildLogEntry*> volumes = logged(BuildResults::NewVersion);
+    for (size_t i = 0; i < volumes.size(); i++) {
+        const UModelIndex & volume = volumes[i]->index;
+        UString reason("a new item");
+        if (!volumes[i]->causes.empty())
+            reason = nameOf(before.model, volumes[i]->causes[0]);
+        questions[RiskKinds::VolumeVersion].push_back(
+            lineOf(volume, nameOf(before.model, volume) + UString(", for ") + reason));
     }
 }
 
@@ -1328,6 +1365,7 @@ BuildOutcome BuildJudge::judge()
     outcome.log = log;
     judgeItems();
     judgeStartOrders();
+    judgeVersions();
     const std::vector<BuildEffect> effects = effectsOf(before, after, changedPairs());
     judgeEffects(effects);
     judgeCopies();

@@ -16,10 +16,13 @@ WITHOUT WARRANTIES OR REPRESENTATIONS OF ANY KIND, EITHER EXPRESS OR IMPLIED.
 #include <vector>
 
 #include "../../common/builderfields.h"
+#include "../../common/buildoutcome.h"
+#include "../../common/buildsession.h"
 #include "../../common/ffsbuilder.h"
 #include "../../common/formats/uefi/uefi_file.h"
 #include "../../common/formats/uefi/uefi_section.h"
 #include "../../common/formats/uefi/uefi_volume.h"
+#include "../../common/records.h"
 #include "image_helpers.h"
 #include "parsed_image.h"
 #include "unit_tests.h"
@@ -62,9 +65,10 @@ static std::string volumeSection(const std::string & volume)
     return ffsSection(EFI_SECTION_FIRMWARE_VOLUME_IMAGE, volume);
 }
 
+static const UINT8 ALIGNED_TO_10H = 0x08;
+
 static std::string volumeFile(const std::string & sections)
 {
-    static const UINT8 ALIGNED_TO_10H = 0x08;
     return ffsFile('V', EFI_FV_FILETYPE_FIRMWARE_VOLUME_IMAGE, sections, ALIGNED_TO_10H);
 }
 
@@ -422,6 +426,74 @@ TEST_CASE("New files and sections of 16 MB get the header they need")
         CHECK(textOf(afterSection.model.body(newSection)) == data);
         CHECK(hasVersion3(afterSection, volumeOfFile(afterSection, 'A')));
     }
+}
+
+static BuildOutcome outcomeOf(const Parsed & before, const UINT8 kind, const UModelIndex & index,
+                              const std::string & bytes)
+{
+    const ImageChange change = { kind, index, toBytes(bytes), UString() };
+    return tryChanges(before.image(), std::vector<ImageChange>(1, change));
+}
+
+// The questions, each with its items
+static std::string questionsOf(const BuildOutcome & outcome)
+{
+    std::string text;
+    for (size_t i = 0; i < outcome.questions.size(); i++) {
+        text += str(riskName(outcome.questions[i].risk)) + ":";
+        for (size_t k = 0; k < outcome.questions[i].items.size(); k++)
+            text += " " + str(pathOf(outcome.questions[i].items[k].index));
+        text += "\n";
+    }
+    return text;
+}
+
+TEST_CASE("One question names each volume that becomes one of version 3, and what is one stays so without any")
+{
+    // The volume grows over the limit, and with it the one around it
+    const std::string file = volumeFile(fillerOf(8) + volumeSection(fullVolume(LARGE - 3 * BLOCK)));
+    const std::string middle = withSmallBlocks(ffsVolume(std::vector<std::string>(1, file), LARGE - BLOCK));
+    const std::string outer =
+        ffsFile('W', EFI_FV_FILETYPE_FIRMWARE_VOLUME_IMAGE, fillerOf(8) + volumeSection(middle), ALIGNED_TO_10H);
+    const Parsed before(imageWith(outer, EFI_FIRMWARE_FILE_SYSTEM2_GUID));
+    const std::string added = fileWith('N', 3 * BLOCK);
+    const BuildOutcome first = outcomeOf(before, ChangeKinds::InsertInto, volumeOfFile(before, 'I'), added);
+    CHECK(first.refusals.empty());
+    REQUIRE(first.canBeSaved());
+    CHECK(questionsOf(first)
+          == "volume-version: "
+              + str(pathOf(volumeOfFile(before, 'V')))
+              + " "
+              + str(pathOf(volumeOfFile(before, 'W')))
+              + "\n");
+
+    const Parsed saved(textOf(first.image));
+    CHECK(saved.messages == before.messages);
+    CHECK(hasVersion3(saved, volumeOfFile(saved, 'V')));
+    CHECK(hasVersion3(saved, volumeOfFile(saved, 'W')));
+    const BuildOutcome second =
+        outcomeOf(saved, ChangeKinds::InsertInto, volumeOfFile(saved, 'I'), fileWith('M', NEW_FILE));
+    CHECK(second.refusals.empty());
+    CHECK(second.canBeSaved());
+    CHECK(questionsOf(second) == "");
+}
+
+TEST_CASE("A hash over the header of a volume that becomes one of version 3 is asked about as well")
+{
+    Parsed before(imageWith(fileWith('A', 0x20), EFI_FIRMWARE_FILE_SYSTEM2_GUID));
+    const UModelIndex volume = volumeOfFile(before, 'A');
+    INTEGRITY_RECORD record = { };
+    record.offset = before.model.base(volume);
+    record.size = before.model.headerSize(volume);
+    record.group = 100;
+    record.mechanism = IntegrityMechanisms::HpRanges;
+    record.result = IntegrityResults::Valid;
+    REQUIRE(before.model.addRecord(before.model.index(0, 0), record));
+    // The file states a size that is cut off, as nothing else fits into its header
+    const std::string file = ffsFile('X', EFI_FV_FILETYPE_RAW, std::string(LARGE, 'x'));
+    const BuildOutcome outcome = outcomeOf(before, ChangeKinds::InsertBehind, before.file('A'), file);
+    CHECK(outcome.refusals.empty());
+    CHECK(questionsOf(outcome) == "broken-hash: 0\nvolume-version: " + str(pathOf(volume)) + "\n");
 }
 
 TEST_SUITE_END();

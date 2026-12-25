@@ -33,7 +33,8 @@ enum : UINT8 {
     WrongChecksum = 5,  // A checksum that the builder doesn't correct is wrong now
     OwnFile = 6,        // The parser warns about new data
     StartOrder = 7,     // Firmware starts drivers in another order
-    Last = StartOrder
+    VolumeVersion = 8,  // A volume becomes one of version 3 of the file system
+    Last = VolumeVersion
 };
 }
 

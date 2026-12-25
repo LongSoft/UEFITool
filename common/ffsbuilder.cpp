@@ -65,7 +65,8 @@ FfsBuilder::FfsBuilder(const TreeModel* treeModel)
       hasNewCbfsParts(false)
 { }
 
-std::vector<OtherOrder> otherOrdersIn(const TreeModel & model, const std::vector<BuildLogEntry> & log)
+// The volumes that a build gave another order
+static std::vector<OtherOrder> otherOrdersIn(const TreeModel & model, const std::vector<BuildLogEntry> & log)
 {
     std::vector<OtherOrder> orders;
     for (size_t i = 0; i < log.size(); i++) {
@@ -86,14 +87,19 @@ std::vector<OtherOrder> otherOrdersIn(const TreeModel & model, const std::vector
     return orders;
 }
 
-std::vector<UModelIndex> movedCbfsFilesIn(const TreeModel & model, const std::vector<BuildLogEntry> & log)
+LoggedChanges changesIn(const TreeModel & model, const std::vector<BuildLogEntry> & log)
 {
-    std::vector<UModelIndex> moved;
+    LoggedChanges changes;
+    changes.otherOrders = otherOrdersIn(model, log);
     for (size_t i = 0; i < log.size(); i++) {
         if (log[i].result == BuildResults::Moved && model.type(log[i].index) == Types::CbfsFile)
-            moved.push_back(log[i].index);
+            changes.movedCbfsFiles.push_back(log[i].index);
+        else if (log[i].result == BuildResults::OtherHeader)
+            changes.otherHeaders.push_back(log[i].index);
+        else if (log[i].result == BuildResults::NewVersion)
+            changes.newVersions.push_back(log[i].index);
     }
-    return moved;
+    return changes;
 }
 
 void FfsBuilder::reset()

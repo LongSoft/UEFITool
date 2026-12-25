@@ -90,15 +90,17 @@ static UModelIndex largeFileIn(const TreeModel & model, const UModelIndex & volu
 VersionProblem problemOfVersion3(const TreeModel & model, const UModelIndex & volume)
 {
     if (!isPlainVersion2(model, volume))
-        return problemAt(volume, UString("Its file system is another one than FFSv2"));
+        return problemAt(volume,
+                         UString("The volume isn't a standard FFSv2 one, and only those can become FFSv3"));
     const UModelIndex largeFile = largeFileIn(model, volume);
     if (largeFile.isValid())
-        return problemAt(largeFile, UString("It is a large file of a form that only FFSv2 has"));
+        return problemAt(largeFile, UString("The volume has a large file of a form that only FFSv2 has"));
     std::vector<UModelIndex> ownCores;
     collectFiles(model, volume, EFI_FV_FILETYPE_SECURITY_CORE, ownCores);
     collectFiles(model, volume, EFI_FV_FILETYPE_PEI_CORE, ownCores);
     if (!ownCores.empty())
-        return problemAt(ownCores[0], UString("It is a core that firmware finds in ways of its own"));
+        return problemAt(ownCores[0],
+                         UString("The volume has a SEC or PEI core, which firmware finds in ways of its own"));
 
     const struct {
         UINT8 type;

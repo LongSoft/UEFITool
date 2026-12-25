@@ -178,10 +178,11 @@ grow by 1h, 8h and 1000h, shrink, go away or are doubled, and the microcode upda
 parses every result and compares both trees without the builder's help. Each change has a block in the log:
 
 - `# grow by 8h [0.1.0.0] section in the image`: the change. Paths are those of the image as it was.
-- `built moved=1 linked=0 notLinked=0 grown=0 passed=0 reordered=0 widened=0`, or `error 6 missing 40h`. A build
-  may fail for lack of room or an item that has to stay, and then gives a reason (`EXPECTED_ERRORS`). The last
-  three numbers count what the steps for more room did (`RoomSteps`). Such a build is made once more without its
-  last step, and `problem step 3 wasn't needed` says that it fits without that one too.
+- `built moved=1 linked=0 notLinked=0 grown=0 passed=0 reordered=0 widened=0 versions=0`, or
+  `error 6 missing 40h`. A build may fail for lack of room or an item that has to stay, and then gives a reason
+  (`EXPECTED_ERRORS`). `passed`, `reordered` and `widened` count what the steps for more room did (`RoomSteps`).
+  Such a build is made once more without its last step, and `problem step 3 wasn't needed` says that it fits
+  without that one too. `versions` counts the volumes that became FFSv3, which has to be asked about.
 - `image 5f1c...`: the SHA-256 of what was built. A change to the builder that shouldn't change any image can be
   proven with it: compare the logs (`--keep-logs`) of the programs from before and after it.
 - `problem [0.1] now [0.1] has 2 items, not 3`: a difference between the trees that the change doesn't explain, the

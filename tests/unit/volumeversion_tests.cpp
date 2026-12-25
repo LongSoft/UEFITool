@@ -113,11 +113,11 @@ TEST_CASE("A volume with a SEC or PEI core keeps its version, and so does one wi
         CAPTURE(i);
         const std::string core = coreFile('C', types[i]);
         CHECK(problemIn(files, volumeOf(fileWith('A', 0x20), core))
-              == "C: It is a core that firmware finds in ways of its own");
+              == "C: The volume has a SEC or PEI core, which firmware finds in ways of its own");
         const std::string packed =
             packedSectionOf(ffsSection(EFI_SECTION_FIRMWARE_VOLUME_IMAGE, volumeOf(core, fileWith('B', 0x20))));
         CHECK(problemIn(files, volumeOf(fileWith('A', 0x20), ffsFile('V', EFI_FV_FILETYPE_FREEFORM, packed)))
-              == "C: It is a core that firmware finds in ways of its own");
+              == "C: The volume has a SEC or PEI core, which firmware finds in ways of its own");
     }
     const std::string another = volumeOf(fileWith('A', 0x20), coreFile('E', EFI_FV_FILETYPE_DXE_CORE));
     CHECK(problemIn(files, another) == "");
@@ -128,7 +128,7 @@ TEST_CASE("Only a plain volume of version 2 can become one of version 3")
     const std::string cores[] = { peiCore(true), dxeCore(true) };
     const std::vector<std::string> files(cores, cores + 2);
     const std::string plain = volumeOf(fileWith('A', 0x20), fileWith('B', 0x20));
-    const std::string wrongKind = "volume: Its file system is another one than FFSv2";
+    const std::string wrongKind = "volume: The volume isn't a standard FFSv2 one, and only those can become FFSv3";
     CHECK(problemIn(files, withFileSystem(plain, EFI_FIRMWARE_FILE_SYSTEM3_GUID)) == wrongKind);
     CHECK(problemIn(files, withFileSystem(plain, EFI_FIRMWARE_FILE_SYSTEM_GUID)) == wrongKind);
     std::string volume = plain;
@@ -150,7 +150,7 @@ TEST_CASE("Only a plain volume of version 2 can become one of version 3")
     file[0x11] = (char)0xAA;
     file[0x17] = (char)0xF8;
     CHECK(problemIn(files, volumeOf(fileWith('A', 0x20), file))
-          == "L: It is a large file of a form that only FFSv2 has");
+          == "L: The volume has a large file of a form that only FFSv2 has");
 }
 
 TEST_CASE("A volume becomes one of version 3 by its GUID alone")

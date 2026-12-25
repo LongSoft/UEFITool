@@ -17,6 +17,7 @@
 #include <string>
 #include <vector>
 
+#include "../../common/builderfields.h"
 #include "../../common/bytereader.h"
 #include "../../common/ffsbuilder.h"
 #include "../../common/formats/intel/intel_flash_descriptor.h"
@@ -25,6 +26,7 @@
 #include "../../common/formats/uefi/uefi_acpi.h"
 #include "../../common/formats/uefi/uefi_file.h"
 #include "../../common/formats/uefi/uefi_section.h"
+#include "../../common/formats/uefi/uefi_volume.h"
 #include "../../common/treecomparison.h"
 #include "../../common/types.h"
 #include "../../common/utility.h"
@@ -38,9 +40,10 @@ namespace {
 TEST_SUITE_BEGIN("tree comparison");
 
 // The differences, one line for each, with the type of the item from before if there is one
-static std::string differencesIn(const Parsed & before, const Parsed & after, const ItemChanges & changes)
+static std::string differencesIn(const Parsed & before, const Parsed & after, const ItemChanges & changes,
+                                 const LoggedChanges & logged = LoggedChanges())
 {
-    TreeComparison comparison(before.model, after.model, changes);
+    TreeComparison comparison(before.model, after.model, changes, logged);
     const std::vector<TreeDifference> found = comparison.find();
     std::string text;
     for (size_t i = 0; i < found.size(); i++) {
@@ -49,6 +52,14 @@ static std::string differencesIn(const Parsed & before, const Parsed & after, co
         text += str(found[i].text) + "\n";
     }
     return text;
+}
+
+// What a build says that gave a volume another order
+static LoggedChanges inOrder(const OtherOrder & order)
+{
+    LoggedChanges logged;
+    logged.otherOrders.push_back(order);
+    return logged;
 }
 
 // The image that changes make, which has to be possible
@@ -642,7 +653,7 @@ static std::string differencesInOrder(const std::string & oldImage, const std::s
     const Parsed before(oldImage);
     const Parsed after(newImage);
     const OtherOrder order = { before.model.parent(before.file('A')), hasNewStartOrder, !hasNewStartOrder };
-    TreeComparison comparison(before.model, after.model, changes, std::vector<OtherOrder>(1, order));
+    TreeComparison comparison(before.model, after.model, changes, inOrder(order));
     const std::vector<TreeDifference> found = comparison.find();
     std::string text;
     for (size_t i = 0; i < found.size(); i++)
@@ -726,7 +737,7 @@ TEST_CASE("A new file is next to the one that the change names, whatever order t
         const Parsed after(volumeInOrder(cases[i].order));
         const OtherOrder order = { before.model.parent(before.file('A')), true, false };
         const ItemChanges changes = inserting(before.file('A'), cases[i].place, file);
-        TreeComparison comparison(before.model, after.model, changes, std::vector<OtherOrder>(1, order));
+        TreeComparison comparison(before.model, after.model, changes, inOrder(order));
         CHECK(comparison.find().empty() == cases[i].isRight);
         CHECK(comparison.inserted(0) == after.file('N'));
     }
@@ -734,7 +745,7 @@ TEST_CASE("A new file is next to the one that the change names, whatever order t
     const UModelIndex volume = before.model.parent(before.file('A'));
     const OtherOrder order = { volume, true, false };
     const ItemChanges into = inserting(volume, InsertPlaces::Into, file);
-    TreeComparison comparison(before.model, after.model, into, std::vector<OtherOrder>(1, order));
+    TreeComparison comparison(before.model, after.model, into, inOrder(order));
     CHECK(comparison.find().empty());
 }
 
@@ -749,7 +760,7 @@ TEST_CASE("Files that only pass one that has to stay keep their order, and so do
     const Parsed before(volumeOf(a, pinned, padFile(0x200), b));
     const Parsed after(volumeOf(pinned, a, padFile(0x200), b));
     const OtherOrder order = { before.model.parent(before.file('A')), false, true };
-    const std::vector<OtherOrder> orders(1, order);
+    const LoggedChanges orders = inOrder(order);
     const ItemChanges none;
     TreeComparison passed(before.model, after.model, none, orders);
     const std::vector<TreeDifference> found = passed.find();
@@ -773,7 +784,7 @@ TEST_CASE("A driver that gets other data counts for the start order, and one tha
     const Parsed before(volumeInOrder("ABCD"));
     const UModelIndex volume = before.model.parent(before.file('A'));
     const OtherOrder order = { volume, true, false };
-    const std::vector<OtherOrder> orders(1, order);
+    const LoggedChanges orders = inOrder(order);
 
     const Parsed other(volumeInOrder("ACXD"));
     const ItemChanges replaced = replacing(before.file('B'), typedFile('X', EFI_FV_FILETYPE_DRIVER, 0x20), false);
@@ -801,21 +812,119 @@ TEST_CASE("The log of a build names the volumes that got another order")
     log[1].result = BuildResults::Passed;
     log[2].index = before.file('C');
     log[2].result = BuildResults::Passed;
-    CHECK(otherOrdersIn(before.model, std::vector<BuildLogEntry>(1, log[0])).empty());
-    std::vector<OtherOrder> orders = otherOrdersIn(before.model, log);
+    CHECK(changesIn(before.model, std::vector<BuildLogEntry>(1, log[0])).otherOrders.empty());
+    std::vector<OtherOrder> orders = changesIn(before.model, log).otherOrders;
     REQUIRE(orders.size() == 1);
     CHECK(orders[0].volume == volume);
     CHECK_FALSE(orders[0].hasNewStartOrder);
     CHECK(orders[0].hasPassed);
     log[2].index = volume;
     log[2].result = BuildResults::Reordered;
-    orders = otherOrdersIn(before.model, log);
+    orders = changesIn(before.model, log).otherOrders;
     REQUIRE(orders.size() == 1);
     CHECK(orders[0].hasNewStartOrder);
     CHECK(orders[0].hasPassed);
-    orders = otherOrdersIn(before.model, std::vector<BuildLogEntry>(1, log[2]));
+    orders = changesIn(before.model, std::vector<BuildLogEntry>(1, log[2])).otherOrders;
     REQUIRE(orders.size() == 1);
     CHECK_FALSE(orders[0].hasPassed);
+}
+
+TEST_CASE("The log of a build names what got another header, and the volumes of another version")
+{
+    const Parsed before(volumeInOrder("ABC"));
+    std::vector<BuildLogEntry> log(3);
+    log[0].index = before.file('A');
+    log[0].result = BuildResults::OtherHeader;
+    log[1].index = before.model.parent(before.file('A'));
+    log[1].result = BuildResults::NewVersion;
+    log[2].index = before.file('B');
+    log[2].result = BuildResults::Changed;
+    const LoggedChanges logged = changesIn(before.model, log);
+    CHECK(logged.otherHeaders == std::vector<UModelIndex>(1, log[0].index));
+    CHECK(logged.newVersions == std::vector<UModelIndex>(1, log[1].index));
+    CHECK(logged.otherOrders.empty());
+    CHECK(logged.movedCbfsFiles.empty());
+}
+
+TEST_CASE("A volume can be one of version 3 only when the build says so, and has to be one then")
+{
+    const std::string volume = volumeOf(fileWith('A', 0x20), fileWith('B', 0x20));
+    const Parsed before(volume);
+    const Parsed after(withFileSystem(volume, EFI_FIRMWARE_FILE_SYSTEM3_GUID));
+    const UModelIndex index = before.model.parent(before.file('A'));
+    ItemChanges kept;
+    kept.kept.push_back(index);
+    LoggedChanges logged;
+    CHECK(differencesIn(before, after, ItemChanges(), logged)
+          == "Volume is of another kind\nVolume has to stay at 0h, and isn't there\n");
+    logged.newVersions.push_back(index);
+    CHECK(differencesIn(before, after, ItemChanges(), logged) == "");
+    CHECK(differencesIn(before, after, kept, logged) == "");
+    CHECK(differencesIn(before, before, ItemChanges(), logged) != "");
+}
+
+// An image of version 3 with a file of a filler and a volume, whose section has a header of either length
+static std::string volumeBehindFiller(const std::string & filler, const bool isLong)
+{
+    static const UINT8 ALIGNED_TO_10H = 0x08;
+    const std::string inner = volumeOf(fileWith('I', 0x20), fileWith('J', 0x20));
+    const std::string section = ffsSection(EFI_SECTION_FIRMWARE_VOLUME_IMAGE, inner);
+    const std::string file = ffsFile(
+        'V', EFI_FV_FILETYPE_FIRMWARE_VOLUME_IMAGE,
+        ffsSection(EFI_SECTION_RAW, filler) + textOf(withSectionHeader(toBytes(section), isLong)), ALIGNED_TO_10H);
+    return withFileSystem(ffsVolume(std::vector<std::string>(1, file), 0x4000), EFI_FIRMWARE_FILE_SYSTEM3_GUID);
+}
+
+TEST_CASE("A filler can give bytes to the header behind it only when the build says so")
+{
+    const std::string eight(8, '\0');
+    const std::string four(4, '\0');
+    const Parsed before(volumeBehindFiller(eight, false));
+    const Parsed after(volumeBehindFiller(four, true));
+    const UModelIndex filler = before.model.index(0, 0, before.file('V'));
+    const UModelIndex section = before.model.index(1, 0, before.file('V'));
+    LoggedChanges logged;
+    CHECK(differencesIn(before, after, ItemChanges(), logged) != "");
+    logged.otherHeaders.push_back(filler);
+    CHECK(differencesIn(before, after, ItemChanges(), logged) != "");
+    logged.otherHeaders[0] = section;
+    CHECK(differencesIn(before, after, ItemChanges(), logged) != "");
+    logged.otherHeaders.push_back(filler);
+    CHECK(differencesIn(before, after, ItemChanges(), logged) == "");
+
+    const char* const moved = "Section doesn't keep the volume behind it in its place\n";
+    CHECK(differencesIn(before, Parsed(volumeBehindFiller(eight, true)), ItemChanges(), logged) == moved);
+    CHECK(differencesIn(before, Parsed(volumeBehindFiller("", true)), ItemChanges(), logged) == moved);
+    const Parsed otherBytes(volumeBehindFiller(std::string("\0\0\0\x01", 4), true));
+    CHECK(differencesIn(before, otherBytes, ItemChanges(), logged) == "Section is filled with something else\n");
+
+    // The same the other way round, also when nothing was left of the filler
+    const Parsed longer(volumeBehindFiller("", true));
+    LoggedChanges back;
+    back.otherHeaders.push_back(longer.model.index(0, 0, longer.file('V')));
+    back.otherHeaders.push_back(longer.model.index(1, 0, longer.file('V')));
+    CHECK(differencesIn(longer, Parsed(volumeBehindFiller(four, false)), ItemChanges(), back) == "");
+}
+
+TEST_CASE("A new item can have a longer header than the bytes it came as, and nothing else of it can differ")
+{
+    const std::string file = fileWith('N', 0x20);
+    const std::string section = ffsSection(EFI_SECTION_RAW, std::string(0x20, 'n'));
+    const std::string longFile = textOf(withFileHeader(toBytes(file), true));
+    const std::string longSection = textOf(withSectionHeader(toBytes(section), true));
+    const std::string oldFile = fileWith('A', 0x1C);
+    const std::string body = oldFile.substr(sizeof(EFI_FFS_FILE_HEADER));
+    const std::string fileOfBoth = ffsFile('A', EFI_FV_FILETYPE_FREEFORM, body + longSection);
+    const UByteArray version3 = EFI_FIRMWARE_FILE_SYSTEM3_GUID;
+    const Parsed before(withFileSystem(volumeOf(oldFile, fileWith('B', 0x20)), version3));
+    const Parsed withFile(withFileSystem(volumeOf(oldFile, longFile, fileWith('B', 0x20)), version3));
+    const Parsed withSection(withFileSystem(volumeOf(fileOfBoth, fileWith('B', 0x20)), version3));
+    std::string otherFile = file;
+    otherFile[otherFile.size() - 1] = 'x';
+    CHECK(differencesIn(before, withFile, inserting(before.file('A'), InsertPlaces::Behind, file)) == "");
+    CHECK(differencesIn(before, withFile, inserting(before.file('A'), InsertPlaces::Behind, longFile)) == "");
+    CHECK(differencesIn(before, withFile, inserting(before.file('A'), InsertPlaces::Behind, otherFile)) != "");
+    CHECK(differencesIn(before, withSection, inserting(before.file('A'), InsertPlaces::Into, section)) == "");
 }
 
 TEST_CASE("The comparison stops after 20 differences")

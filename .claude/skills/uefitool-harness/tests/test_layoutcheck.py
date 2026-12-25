@@ -6,7 +6,7 @@ import unittest
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', 'scripts'))
 import layoutcheck  # noqa: E402
 
-BUILT = 'built moved=3 linked=1 notLinked=0 grown=0 passed=0 reordered=0 widened=0'
+BUILT = 'built moved=3 linked=1 notLinked=0 grown=0 passed=0 reordered=0 widened=0 versions=0'
 
 
 def log_of(step, *lines):
@@ -183,6 +183,17 @@ class LayoutCheck(unittest.TestCase):
         self.check([], step, reordered)
         self.check(['drivers start in another order, but no volume got one'], step, BUILT, 'effects start-order',
                    outcome='asks start-order')
+
+    def test_a_volume_of_another_version_is_asked_about_and_nothing_else_is(self):
+        step = 'grow by 1000h [0.1.2] section in packed data'
+        changed = BUILT.replace('versions=0', 'versions=2')
+        self.check([], step, changed, outcome='asks volume-version')
+        self.check(['nothing asks about volume-version'], step, changed)
+        self.check(['no reason to ask about volume-version'], step, BUILT, outcome='asks volume-version')
+
+    def test_a_volume_that_cannot_get_another_version_is_a_reason_to_fail(self):
+        self.check([], 'grow by 1000h [0.1.2] section in packed data', 'error 16 missing 0h',
+                   "failed [0.1.2] The PEI core can't read FFSv3", outcome='refused build')
 
     def test_a_step_for_room_has_to_be_needed(self):
         step = 'grow by 1000h [0.1.2] file in packed data'
