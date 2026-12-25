@@ -44,6 +44,8 @@ typedef struct EFI_FFS_FILE_HEADER_ {
     UINT8 State;
 } EFI_FFS_FILE_HEADER;
 
+#define FFS_LARGEST_SHORT_FILE 0xFFFFFF // A larger file needs one of the headers below
+
 // Large file header
 typedef struct EFI_FFS_FILE_HEADER2_ {
     EFI_GUID Name;

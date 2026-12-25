@@ -55,6 +55,16 @@ bool statesAppleCrc32(const UByteArray & volume);
 // Whether a file states a size that is too small in one of the ways known of vendors, which then stays as it is
 bool statesTooLittle(const UByteArray & file);
 
+// Whether a section or file needs the longer header, which only version 3 of the file system has. The size is the
+// one with the short header
+bool needsLongSectionHeader(const UINT64 shortSize);
+bool needsLongFileHeader(const UINT64 shortSize);
+
+// The same item with the longer header or the short one, and its size in that. Its data stays as it is, and its
+// checksums are left to the fields. Data without a whole header comes back as it is
+UByteArray withSectionHeader(const UByteArray & section, const bool isLong);
+UByteArray withFileHeader(const UByteArray & file, const bool isLong);
+
 // Calculates one field over the item as it is. Returns false for an item that doesn't have the field.
 // The parser has code of its own for the same fields, so that the one can be checked against the other
 typedef bool (*FieldCalculator)(const UByteArray & item, const FieldFacts & facts, DerivedField & field);

@@ -29,6 +29,7 @@
 #include "../../common/formats/uefi/uefi_file.h"
 #include "../../common/formats/uefi/uefi_section.h"
 #include "../../common/formats/uefi/uefi_volume.h"
+#include "../../common/utility.h"
 
 namespace {
 
@@ -247,6 +248,96 @@ TEST_CASE("The size of a large file is calculated behind its header, in the widt
     (void)writeFields(lenovo, fileFields(), factsOf(28, FFS_VERSION_2, 2));
     CHECK(lenovo.substr(16, 8) == "\xD1\xAA\x02\x01\xFF\xFF\xFF\xF8");
     CHECK(lenovo.substr(24) == std::string("\x1F\x00\x00\x00\x01\x02\x03", 7));
+}
+
+TEST_CASE("An item needs a longer header where its size doesn't fit the short one")
+{
+    // The size of all ones says that the header of a section goes on
+    CHECK_FALSE(needsLongSectionHeader(0xFFFFFE));
+    CHECK(needsLongSectionHeader(0xFFFFFF));
+    CHECK(needsLongSectionHeader(0x1000000));
+    // An attribute says it of a file
+    CHECK_FALSE(needsLongFileHeader(0xFFFFFF));
+    CHECK(needsLongFileHeader(0x1000000));
+}
+
+static const UINT32 LARGE_BODY = 0xFFFFFB; // Too large for a section by one byte
+
+// Checks that an item with a longer header holds the same, that all fields but its checksums are right, and that
+// it can get the short one back
+static void checkSectionHeaders(const std::string & section, const std::string & longStart, const UINT8 dataOffset)
+{
+    const UByteArray before = toBytes(section);
+    const std::string body = section.substr(dataOffset);
+    const UByteArray larger = withSectionHeader(before, true);
+    CHECK(byteString(larger).substr(0, longStart.size()) == longStart);
+    CHECK(byteString(larger).substr(longStart.size()) == body);
+    CHECK(withSectionHeader(larger, true) == larger);
+    CHECK(withSectionHeader(larger, false) == before);
+    CHECK(withSectionHeader(before, false) == before);
+    std::string written = byteString(larger);
+    (void)writeFields(written, sectionFields(), factsOf((UINT32)longStart.size(), FFS_VERSION_3, 2));
+    CHECK(written == byteString(larger));
+}
+
+TEST_CASE("A section gets the longer header, and the fields behind it move")
+{
+    const std::string body = std::string(8, 'b');
+    checkSectionHeaders(std::string("\x0C\x00\x00\x19", 4) + body,
+                        std::string("\xFF\xFF\xFF\x19\x10\x00\x00\x00", 8), 4);
+    // The data of a GUIDed section begins 4 bytes further, and its header says so
+    const std::string guid(16, 'G');
+    checkSectionHeaders(
+        std::string("\x20\x00\x00\x02", 4) + guid + std::string("\x18\x00\x01\x00", 4) + body,
+        std::string("\xFF\xFF\xFF\x02\x24\x00\x00\x00", 8) + guid + std::string("\x1C\x00\x01\x00", 4), 0x18);
+    const std::string packed("\x78\x56\x34\x12\x01", 5);
+    checkSectionHeaders(std::string("\x11\x00\x00\x01", 4) + packed + body,
+                        std::string("\xFF\xFF\xFF\x01\x15\x00\x00\x00", 8) + packed, 9);
+
+    std::string large = std::string("\x05\x00\x00\x19", 4) + std::string(LARGE_BODY, 'l');
+    const std::string larger = byteString(withSectionHeader(toBytes(large), true));
+    CHECK(larger.size() == 0x1000003);
+    CHECK(larger.substr(0, 8) == std::string("\xFF\xFF\xFF\x19\x03\x00\x00\x01", 8));
+    CHECK(larger.find_first_not_of('l', 8) == std::string::npos);
+}
+
+TEST_CASE("A file gets the longer header, and only its attribute for that changes")
+{
+    // An alignment of 200h and a data checksum
+    std::string file = fileOf(0x58, std::string(8, 'b'));
+    put(file, 20, file.size(), 3);
+    const UByteArray before = toBytes(file);
+    const UByteArray larger = withFileHeader(before, true);
+    CHECK(byteString(larger)
+          == file.substr(0, 19)
+              + std::string("\x59\x00\x00\x00\xF8\x28\x00\x00\x00\x00\x00\x00\x00", 13)
+              + std::string(8, 'b'));
+    CHECK(withFileHeader(larger, true) == larger);
+    CHECK(withFileHeader(larger, false) == before);
+    CHECK(withFileHeader(before, false) == before);
+    std::string written = byteString(larger);
+    (void)writeFields(written, fileFields(), factsOf(32, FFS_VERSION_3, 2));
+    CHECK(written.substr(0, 16) == file.substr(0, 16));
+    CHECK(written.substr(18) == byteString(larger).substr(18));
+
+    const std::string large = fileOf(0, std::string(0xFFFFE8, 'l'));
+    CHECK(byteString(withFileHeader(toBytes(large), true)).substr(24, 8)
+          == std::string("\x08\x00\x00\x01\x00\x00\x00\x00", 8));
+}
+
+TEST_CASE("Data without a whole header stays as it is")
+{
+    const std::string shorter[] = { "", "abc", std::string("\x08\x00\x00\x02GUID", 8), "\xFF\xFF\xFF\x19\x01" };
+    for (size_t i = 0; i < sizeof(shorter) / sizeof(shorter[0]); i++) {
+        CAPTURE(i);
+        const UByteArray data = toBytes(shorter[i]);
+        CHECK(withSectionHeader(data, true) == data);
+        CHECK(withSectionHeader(data, false) == data);
+        CHECK(withFileHeader(data, true) == data);
+        CHECK(withFileHeader(data, false) == data);
+    }
+    const UByteArray cutFile = toBytes(fileOf(FFS_ATTRIB_LARGE_FILE, "1234"));
+    CHECK(withFileHeader(cutFile, false) == cutFile);
 }
 
 TEST_CASE("A file known to state a size that is too small keeps it")

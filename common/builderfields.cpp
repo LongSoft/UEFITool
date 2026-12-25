@@ -207,6 +207,77 @@ std::vector<FieldCalculator> sectionFields()
     return std::vector<FieldCalculator>(fields, fields + sizeof(fields) / sizeof(fields[0]));
 }
 
+bool needsLongSectionHeader(const UINT64 shortSize)
+{
+    return shortSize >= EFI_SECTION2_IS_USED;
+}
+
+bool needsLongFileHeader(const UINT64 shortSize)
+{
+    return shortSize > FFS_LARGEST_SHORT_FILE;
+}
+
+UByteArray withSectionHeader(const UByteArray & section, const bool isLong)
+{
+    const ByteReader reader(section);
+    EFI_COMMON_SECTION_HEADER2 longHeader = { };
+    EFI_COMMON_SECTION_HEADER header = { };
+    if (!reader.read(0, header))
+        return section;
+    const bool wasLong = uint24ToUint32(header.Size) == EFI_SECTION2_IS_USED;
+    const size_t oldSize = wasLong ? sizeof(longHeader) : sizeof(header);
+    if (wasLong == isLong || (wasLong && !reader.read(0, longHeader)))
+        return section;
+
+    UByteArray rest = section.mid((int)oldSize);
+    const int difference = (int)(sizeof(longHeader) - sizeof(header));
+    if (header.Type == EFI_SECTION_GUID_DEFINED) {
+        EFI_GUID_DEFINED_SECTION guidedHeader = { };
+        if (!ByteReader(rest).read(0, guidedHeader))
+            return section;
+        const int start = isLong ? difference : -difference;
+        guidedHeader.DataOffset = (UINT16)(guidedHeader.DataOffset + start);
+        rest = UByteArray(reinterpret_cast<const char*>(&guidedHeader), (int)sizeof(guidedHeader))
+            + rest.mid((int)sizeof(guidedHeader));
+    }
+    if (!isLong) {
+        uint32ToUint24((UINT32)(rest.size() + sizeof(header)), header.Size);
+        return UByteArray(reinterpret_cast<const char*>(&header), (int)sizeof(header)) + rest;
+    }
+    uint32ToUint24(EFI_SECTION2_IS_USED, longHeader.Size);
+    longHeader.Type = header.Type;
+    longHeader.ExtendedSize = (UINT32)(rest.size() + sizeof(longHeader));
+    return UByteArray(reinterpret_cast<const char*>(&longHeader), (int)sizeof(longHeader)) + rest;
+}
+
+UByteArray withFileHeader(const UByteArray & file, const bool isLong)
+{
+    const ByteReader reader(file);
+    EFI_FFS_FILE_HEADER header = { };
+    EFI_FFS_FILE_HEADER2 longHeader = { };
+    if (!reader.read(0, header))
+        return file;
+    const bool wasLong = (header.Attributes & FFS_ATTRIB_LARGE_FILE) != 0;
+    if (wasLong == isLong || (wasLong && !reader.read(0, longHeader)))
+        return file;
+
+    UINT32 shortSize = 0;
+    LE_UINT64 longSize = 0;
+    UByteArray rest = file.mid((int)sizeof(header));
+    if (isLong) {
+        header.Attributes |= FFS_ATTRIB_LARGE_FILE;
+        longSize = (UINT64)(file.size() + sizeof(longSize));
+        rest = UByteArray(reinterpret_cast<const char*>(&longSize), (int)sizeof(longSize)) + rest;
+    }
+    else {
+        header.Attributes &= (UINT8)~FFS_ATTRIB_LARGE_FILE;
+        shortSize = (UINT32)(file.size() - sizeof(longSize));
+        rest = rest.mid((int)sizeof(longSize));
+    }
+    uint32ToUint24(shortSize, header.Size);
+    return UByteArray(reinterpret_cast<const char*>(&header), (int)sizeof(header)) + rest;
+}
+
 // The same attribute stands for a tail in revision 1, and for a size behind the header in version 3 and in later
 // revisions
 void readFileSizes(const UByteArray & file, FieldFacts & facts)
