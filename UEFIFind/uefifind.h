@@ -16,6 +16,7 @@ WITHOUT WARRANTIES OR REPRESENTATIONS OF ANY KIND, EITHER EXPRESS OR IMPLIED.
 
 #include <iterator>
 #include <set>
+#include <utility>
 #include <vector>
 
 #include "../common/basetypes.h"
@@ -35,6 +36,25 @@ struct BytePattern {
     INTN findIn(const UByteArray & data) const;
 };
 
+// The files with a match, each with the section to show for it, if any. A pair is there once, and all of them are
+// in the order they were found in
+class FoundFiles {
+public:
+    typedef std::pair<UModelIndex, UModelIndex> FileAndSection;
+
+    void add(const UModelIndex & file, const UModelIndex & section)
+    {
+        const FileAndSection found(file, section);
+        if (known.insert(found).second)
+            list.push_back(found);
+    }
+    const std::vector<FileAndSection> & all() const { return list; }
+
+private:
+    std::set<FileAndSection> known;
+    std::vector<FileAndSection> list;
+};
+
 class UEFIFind {
 public:
     explicit UEFIFind();
@@ -50,7 +70,7 @@ public:
 
 private:
     USTATUS findFileRecursive(const UModelIndex index, const std::vector<BytePattern> & patterns, const UINT8 mode,
-                              std::set<std::pair<UModelIndex, UModelIndex>> & files, const bool sections);
+                              FoundFiles & files, const bool sections);
 
     FfsParser* ffsParser;
     TreeModel* model;

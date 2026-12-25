@@ -17,7 +17,6 @@ WITHOUT WARRANTIES OR REPRESENTATIONS OF ANY KIND, EITHER EXPRESS OR IMPLIED.
 #include "../common/records.h"
 #include <cctype>
 #include <fstream>
-#include <set>
 #include <string>
 
 
@@ -96,8 +95,7 @@ static bool makePatterns(const UString & pattern, std::vector<BytePattern> & pat
 }
 
 USTATUS UEFIFind::findFileRecursive(const UModelIndex index, const std::vector<BytePattern> & patterns,
-                                    const UINT8 mode, std::set<std::pair<UModelIndex, UModelIndex>> & files,
-                                    const bool sections)
+                                    const UINT8 mode, FoundFiles & files, const bool sections)
 {
     if (!index.isValid())
         return U_SUCCESS;
@@ -145,18 +143,18 @@ USTATUS UEFIFind::findFileRecursive(const UModelIndex index, const std::vector<B
         else if (type != Types::File)
             section = model->findParentOfType(index, Types::Section);
         const UModelIndex file = type == Types::File ? index : model->findParentOfType(index, Types::File);
-        files.insert(std::pair<UModelIndex, UModelIndex>(file, section));
+        files.add(file, section);
     }
     else if (isFound) {
         if (model->type(index) != Types::File) {
             UModelIndex parentFile = model->findParentOfType(index, Types::File);
             if (model->type(index) == Types::Section && model->subtype(index) == EFI_SECTION_FREEFORM_SUBTYPE_GUID)
-                files.insert(std::pair<UModelIndex, UModelIndex>(parentFile, index));
+                files.add(parentFile, index);
             else
-                files.insert(std::pair<UModelIndex, UModelIndex>(parentFile, UModelIndex()));
+                files.add(parentFile, UModelIndex());
         }
         else {
-            files.insert(std::pair<UModelIndex, UModelIndex>(index, UModelIndex()));
+            files.add(index, UModelIndex());
         }
     }
 
@@ -167,7 +165,7 @@ USTATUS UEFIFind::find(const UINT8 mode, const bool count, const UString & patte
                        const bool sections)
 {
     UModelIndex root = model->index(0, 0);
-    std::set<std::pair<UModelIndex, UModelIndex>> files;
+    FoundFiles files;
 
     result.clear();
 
@@ -179,14 +177,13 @@ USTATUS UEFIFind::find(const UINT8 mode, const bool count, const UString & patte
         return returned;
 
     if (count) {
-        if (!files.empty())
-            result += usprintf("%u\n", (UINT32)files.size());
+        if (!files.all().empty())
+            result += usprintf("%u\n", (UINT32)files.all().size());
         return U_SUCCESS;
     }
 
-    for (std::set<std::pair<UModelIndex, UModelIndex>>::const_iterator citer = files.begin(); citer != files.end();
-         ++citer) {
-        std::pair<UModelIndex, UModelIndex> indexes = *citer;
+    for (size_t i = 0; i < files.all().size(); i++) {
+        const FoundFiles::FileAndSection & indexes = files.all()[i];
         FILE_RECORD fileRecord = { };
         (void)model->record(indexes.first, fileRecord);
         result += guidToUString(fileRecord.guid);
