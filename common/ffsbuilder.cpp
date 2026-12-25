@@ -927,19 +927,40 @@ bool FfsBuilder::markFitEntries()
     return newReferences != oldReferences;
 }
 
-// The alignment a volume that moves by the distance given loses, or 0. The parser checks the alignment of volumes
-// of revision 2 at their places in the image, unless they are weakly aligned or of an unknown file system
-static UINT32 lostAlignment(const TreeModel* model, const UModelIndex & index, const UINT32 distance)
+// The alignment a volume asks for, or 1. The parser checks the alignment of volumes of revision 2 at their places
+// in the image, unless they are weakly aligned or of an unknown file system
+static UINT32 volumeAlignment(const TreeModel* model, const UModelIndex & index)
 {
     VOLUME_RECORD volumeRecord = { };
     if (model->type(index) != Types::Volume || !model->record(index, volumeRecord))
-        return 0;
+        return 1;
     const bool isChecked = volumeRecord.revision == 2
         && !volumeRecord.isWeakAligned
         && model->subtype(index) != Subtypes::UnknownVolume;
-    if (!isChecked || volumeRecord.alignment <= 1 || distance % volumeRecord.alignment == 0)
-        return 0;
+    if (!isChecked || volumeRecord.alignment == 0)
+        return 1;
     return volumeRecord.alignment;
+}
+
+// The same for the volume in the new data of a section
+static UINT32 newVolumeAlignment(const ItemReplacement & replacement)
+{
+    static const UINT32 ALIGNMENT_SHIFT = 16;
+    const ByteReader reader(replacement.bytes);
+    UINT32 offset = 0;
+    if (!replacement.isBody) {
+        EFI_COMMON_SECTION_HEADER sectionHeader = { };
+        if (!reader.read(0, sectionHeader) || sectionHeader.Type != EFI_SECTION_FIRMWARE_VOLUME_IMAGE)
+            return 1;
+        offset = sizeof(EFI_COMMON_SECTION_HEADER);
+        if (uint24ToUint32(sectionHeader.Size) == EFI_SECTION2_IS_USED)
+            offset = sizeof(EFI_COMMON_SECTION_HEADER2);
+    }
+    EFI_FIRMWARE_VOLUME_HEADER header = { };
+    const bool isVolume = reader.read(offset, header) && header.Signature == EFI_FV_SIGNATURE;
+    if (!isVolume || header.Revision != 2 || (header.Attributes & EFI_FVB2_WEAK_ALIGNMENT) != 0)
+        return 1;
+    return 1U << ((header.Attributes & EFI_FVB2_ALIGNMENT) >> ALIGNMENT_SHIFT);
 }
 
 // The section alignment that a PE32 image running in place loses when it moves, or 0. Firmware doesn't load one
@@ -959,6 +980,23 @@ UINT32 FfsBuilder::lostCodeAlignment(const UModelIndex & index, const Distance &
     return alignment;
 }
 
+// A new volume in a section moves with that. It has to keep the alignment that the old one had there, as long as
+// it asks for it too. Its other data are the user's to get right
+bool FfsBuilder::checkNewVolume(const UModelIndex & index, const ItemReplacement & replacement,
+                                const Distance & around)
+{
+    if (model->type(index) != Types::Section || model->rowCount(index) == 0)
+        return true;
+    const UModelIndex volume = model->index(0, 0, index);
+    const UINT32 alignment = std::min(volumeAlignment(model, volume), newVolumeAlignment(replacement));
+    const Distance inside = distanceIn(index, distanceOf(index, around));
+    if (inside.inImage % alignment == 0)
+        return true;
+    setFailure(ReplaceErrors::HasToStay, volume,
+               usprintf("Would move, but has to keep its alignment of %Xh", alignment));
+    return false;
+}
+
 // The layout keeps the files in place that have to stay, or finds no room. A section can still move in its file,
 // the last file of a volume begins elsewhere when it gets another size, and the files of a volume in a section
 // move with it, where no layout placed them. Moved is the outermost item that went the same way. An item with new
@@ -966,9 +1004,11 @@ UINT32 FfsBuilder::lostCodeAlignment(const UModelIndex & index, const Distance &
 bool FfsBuilder::checkPlaces(const UModelIndex & index, const Distance & around, const UModelIndex & moved,
                              const bool isInCore)
 {
-    const bool isReplaced = replacementOf(index) != NULL;
-    if ((isReplaced && !places.isKept(index)) || removedItems.count(index.internalPointer()) > 0)
+    const ItemReplacement* const replacement = replacementOf(index);
+    if (removedItems.count(index.internalPointer()) > 0)
         return true;
+    if (replacement && !places.isKept(index))
+        return checkNewVolume(index, *replacement, around);
     const Distance own = distanceOf(index, around);
     const bool isMoved = own.inImage != 0 || own.inVolume != 0;
     if (!isMoved && changedItems.count(index.internalPointer()) == 0)
@@ -995,8 +1035,8 @@ bool FfsBuilder::checkPlaces(const UModelIndex & index, const Distance & around,
                        reason.source);
             return false;
         }
-        UINT32 alignment = lostAlignment(model, index, own.inImage);
-        if (alignment == 0)
+        UINT32 alignment = volumeAlignment(model, index);
+        if (own.inImage % alignment == 0)
             alignment = lostCodeAlignment(index, own);
         if (alignment != 0) {
             setFailure(ReplaceErrors::HasToStay, index,
@@ -1004,7 +1044,7 @@ bool FfsBuilder::checkPlaces(const UModelIndex & index, const Distance & around,
             return false;
         }
     }
-    if (isReplaced)
+    if (replacement)
         return true;
     const UINT8 fileType = model->subtype(index);
     const bool isCore =

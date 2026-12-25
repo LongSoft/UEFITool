@@ -409,6 +409,7 @@ private:
     UINT32 lostCodeAlignment(const UModelIndex & index, const Distance & own);
     bool markMovedCode(const UModelIndex & index, const Distance & around);
     bool markFitEntries();
+    bool checkNewVolume(const UModelIndex & index, const ItemReplacement & replacement, const Distance & around);
     bool checkPlaces(const UModelIndex & index, const Distance & around, const UModelIndex & moved,
                      const bool isInCore);
     void setDistance(const UModelIndex & index, const UINT32 from, const UINT32 to);

@@ -515,6 +515,63 @@ TEST_CASE("A volume in a section doesn't lose its alignment when a section in fr
     }
 }
 
+// A volume section with a new volume that asks for an alignment, or can lie anywhere
+static std::string newVolumeSection(const UINT8 alignmentPower, const bool isWeak)
+{
+    std::string volume = ffsVolume(std::vector<std::string>(1, fileWith('N', 0x20)), 0x100);
+    volume[0x2E] = (char)alignmentPower;
+    if (isWeak)
+        volume[0x2F] = (char)0x80;
+    return ffsSection(EFI_SECTION_FIRMWARE_VOLUME_IMAGE, volume);
+}
+
+TEST_CASE("A new volume in a section doesn't lose the alignment that the old one had")
+{
+    const std::string inner = ffsVolume(std::vector<std::string>(1, fileWith('V', 0x20)), 0x100);
+    const std::string sections[] = { ffsSection(EFI_SECTION_RAW, std::string(8, '\0')),
+                                     ffsSection(EFI_SECTION_FIRMWARE_VOLUME_IMAGE, inner) };
+    const std::string joined = joinSections(std::vector<std::string>(sections, sections + 2));
+    const std::string code = ffsSection(EFI_SECTION_RAW, "other data");
+    const struct {
+        size_t fillerSize;
+        std::string section;
+        UINT8 error;
+    } cases[] = { { 0x18, newVolumeSection(4, false), ReplaceErrors::None },
+                  { 4, newVolumeSection(4, false), ReplaceErrors::HasToStay },
+                  { 0x10, newVolumeSection(4, false), ReplaceErrors::HasToStay },
+                  { 0x10, newVolumeSection(5, false), ReplaceErrors::HasToStay },
+                  { 0x10, newVolumeSection(3, false), ReplaceErrors::None },
+                  { 4, newVolumeSection(4, true), ReplaceErrors::None },
+                  { 4, code, ReplaceErrors::None } };
+    for (size_t isPacked = 0; isPacked < 2; isPacked++) {
+        CAPTURE(isPacked);
+        std::string body = joined;
+        if (isPacked == 1)
+            body = zlibSection(joined);
+        const std::string file = ffsFile('F', EFI_FV_FILETYPE_FIRMWARE_VOLUME_IMAGE, body, 0x08);
+        const Parsed before(volumeOf(padFile(0x20), file, padFile(0x200)));
+        const UModelIndex volume = before.model.parent(before.file('V'));
+        const UModelIndex section = before.model.parent(volume);
+        const UModelIndex filler = before.model.index(0, 0, before.model.parent(section));
+        for (size_t i = 0; i < sizeof(cases) / sizeof(cases[0]); i++) {
+            CAPTURE(i);
+            const std::string newBody = cases[i].section.substr(sizeof(EFI_COMMON_SECTION_HEADER));
+            const ItemChanges newFiller = replacing(filler, std::string(cases[i].fillerSize, '\0'), true);
+            const ItemChanges volumes[] = { replacing(section, cases[i].section, false),
+                                            replacing(section, newBody, true) };
+            for (size_t k = 0; k < 2; k++) {
+                CAPTURE(k);
+                std::string image;
+                const ReplaceResult result = built(before, together(newFiller, volumes[k]), image);
+                CHECK(result.error == cases[i].error);
+                CHECK(image.empty() == (cases[i].error != ReplaceErrors::None));
+                if (result.error != ReplaceErrors::None)
+                    CHECK(result.index == volume);
+            }
+        }
+    }
+}
+
 TEST_CASE("A file that has to stay doesn't move with the volume in a section around it")
 {
     const std::string inner = ffsVolume(std::vector<std::string>(1, fileWith('V', 0x20, FFS_ATTRIB_FIXED)), 0x100);
