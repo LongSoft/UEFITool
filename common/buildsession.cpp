@@ -186,12 +186,23 @@ static bool isWholePhoenixFile(const UByteArray & data)
     return sum == (UINT8)(fileHeader.DataChecksum + fileHeader.State);
 }
 
+// The size of a section in new data. One of 16 MB and more has the longer header of version 3 in a volume of
+// version 2 too, as the builder decides whether that becomes one of version 3
+static UINT32 newSectionSize(const UByteArray & data, const UINT32 offset, const UINT8 ffsVersion)
+{
+    const UINT32 longSize = getSectionSize(data, offset, FFS_VERSION_3);
+    const bool isLarge = longSize > EFI_SECTION2_IS_USED && (UINT64)offset + longSize <= (UINT64)data.size();
+    if (isLarge && ffsVersion == FFS_VERSION_2)
+        return longSize;
+    return getSectionSize(data, offset, ffsVersion);
+}
+
 // Whether data is nothing but sections, one after the other
 static bool isSections(const UByteArray & data, const UINT8 ffsVersion, const bool isAligned)
 {
     UINT64 offset = 0;
     while (offset < (UINT64)data.size()) {
-        const UINT32 size = getSectionSize(data, (UINT32)offset, ffsVersion);
+        const UINT32 size = newSectionSize(data, (UINT32)offset, ffsVersion);
         if (size < sizeof(EFI_COMMON_SECTION_HEADER) || offset + size > (UINT64)data.size())
             return false;
         offset += size;
@@ -253,7 +264,7 @@ static UString dataFaultOf(const TreeModel & model, const ImageChange & change)
                        "replace the body of the section that holds them");
     }
     const bool isSection = isSections(change.bytes, volumeRecord.ffsVersion, !isPhoenix)
-        && getSectionSize(change.bytes, 0, volumeRecord.ffsVersion) == (UINT32)change.bytes.size();
+        && newSectionSize(change.bytes, 0, volumeRecord.ffsVersion) == (UINT32)change.bytes.size();
     if (isSection)
         return UString();
     return UString("The new data isn't a whole section with its header. To give a section other data, replace its "

@@ -581,6 +581,59 @@ TEST_CASE("One question names each volume that becomes one of version 3, and wha
     CHECK(questionsOf(second) == "");
 }
 
+// A volume section over the limit, with the longer header that it needs. None of the files is over it
+static std::string largeVolumeSection()
+{
+    const std::string files[] = { fileWith('J', LARGE / 2), fileWith('K', LARGE / 2) };
+    const std::string volume = ffsVolume(std::vector<std::string>(files, files + 2), LARGE + BLOCK);
+    return textOf(withSectionHeader(toBytes(volumeSection(volume)), true));
+}
+
+TEST_CASE("Whole sections of 16 MB can come into any volume of the UEFI format")
+{
+    const std::string large = largeVolumeSection();
+    const std::string largeRaw =
+        textOf(withSectionHeader(toBytes(ffsSection(EFI_SECTION_RAW, std::string(LARGE, 'x'))), true));
+    const UByteArray fileSystems[] = { EFI_FIRMWARE_FILE_SYSTEM3_GUID, EFI_FIRMWARE_FILE_SYSTEM2_GUID };
+    for (size_t i = 0; i < sizeof(fileSystems) / sizeof(fileSystems[0]); i++) {
+        CAPTURE(i);
+        const std::string file = volumeFile(fillerOf(8) + volumeSection(fullVolume(LARGE / 2)));
+        const Parsed before(imageWith(file, fileSystems[i]));
+        const UModelIndex holder = before.file('V');
+        const UModelIndex section = before.model.index(1, 0, holder);
+        // The other section goes to have room
+        const struct {
+            ImageChange change;
+            bool isAlone;
+        } cases[] = {
+            { changeOf(ChangeKinds::Replace, section, large), true },
+            { changeOf(ChangeKinds::ReplaceBody, holder, fillerOf(4) + large), true },
+            { changeOf(ChangeKinds::InsertInto, holder, largeRaw), false },
+            { changeOf(ChangeKinds::InsertBefore, section, largeRaw), false },
+        };
+        for (size_t k = 0; k < sizeof(cases) / sizeof(cases[0]); k++) {
+            CAPTURE(k);
+            BuildSession session(&before.model);
+            UString problem;
+            CHECK(session.add(cases[k].change, problem) > 0);
+            CHECK(str(problem) == "");
+            std::vector<ImageChange> changes(1, cases[k].change);
+            if (!cases[k].isAlone)
+                changes.push_back(changeOf(ChangeKinds::Remove, section, ""));
+            const BuildOutcome outcome = tryChanges(before.image(), changes);
+            CHECK(outcome.refusals.empty());
+            CHECK(hasQuestion(outcome, RiskKinds::VolumeVersion) == (i == 1));
+        }
+
+        // One that states more than there is, is no whole one
+        BuildSession session(&before.model);
+        UString problem;
+        const std::string cut = large.substr(0, large.size() - 1);
+        CHECK(session.add(changeOf(ChangeKinds::InsertInto, holder, cut), problem) == 0);
+        CHECK(session.add(changeOf(ChangeKinds::InsertInto, holder, large + "xxx"), problem) == 0);
+    }
+}
+
 TEST_CASE("The cores of the new image decide whether a volume can become one of version 3")
 {
     const Parsed old(imageWith(fileWith('A', 0x20), EFI_FIRMWARE_FILE_SYSTEM2_GUID, false));
