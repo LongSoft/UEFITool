@@ -18,10 +18,20 @@ MAGIC, HEADER, ALIGNMENT = b'LARCHIVE', '>IIII', 64
 FIXED_SIZE = len(MAGIC) + struct.calcsize(HEADER)
 EMPTY = (0, 0xFFFFFFFF)
 OLD_STAGE, PAYLOAD = 0x10, 0x20
-COMPRESSION, HASH = b'BCZL', b'hsaH'
-LZMA, SHA256 = 1, 2
+COMPRESSION, HASH, STAGE = b'BCZL', b'hsaH', b'StgH'
+LZMA, LZ4, SHA256 = 1, 2, 2
 STAGE_HEADER, SEGMENT, LAST_SEGMENT = '<IQQII', '>4sIIQII', b'ENTR'
+STAGE_ATTRIBUTE = '>QII'
 MAX_LC_LP = 3  # What coreboot has room for
+LZ4_SIGNATURE, LZ4_HEADER_SIZE = b'\x04\x22\x4d\x18', 7
+# The largest size of a block by what follows the signature: the flags for independent blocks, which are the only
+# ones that coreboot takes, a code of the size and a checksum of both
+LZ4_HEADERS = {b'\x60\x40\x82': 0x10000, b'\x60\x50\xfb': 0x40000, b'\x60\x60\x51': 0x100000,
+               b'\x60\x70\x73': 0x400000}
+LZ4_STORED = 1 << 31  # In the size of a block
+# It copies so many bytes at a time, and relies on so many bytes of text at the end of a block, and on so many
+# behind the start of the last match
+LZ4_STEP, LZ4_LAST_TEXT, LZ4_LAST_MATCH = 8, 5, 12
 HEADERS_HASH = re.compile(re.escape(b'\xadMdtHsh\x15' + struct.pack('>I', SHA256)))
 HASH_SIZE = 32
 FLASH_MAP, AREA = '<8sBBQI32sH', '<II32sH'
@@ -93,8 +103,107 @@ def streams_of(image, file):
     return out
 
 
+def lz4_length(block, at, length):
+    """A length that goes on in the bytes at a place if it is 15, and the place behind them"""
+    more = 255 if length == 15 else 0
+    while more == 255:
+        more = block[at]
+        at += 1
+        length += more
+    return length, at
+
+
+def unlz4_block(block, out, lead):
+    """Appends the data of a block. lead is how much farther the block begins in the memory than the data"""
+    start, at, last_match = len(out), 0, None
+    while True:
+        if len(out) - start + LZ4_STEP > lead + at:
+            raise ValueError('overwrites itself')
+        token = block[at]
+        text, at = lz4_length(block, at + 1, token >> 4)
+        if at + text > len(block):
+            raise IndexError
+        out += block[at:at + text]
+        at += text
+        if at == len(block):
+            break
+        last_match = len(out)
+        distance = block[at] | block[at + 1] << 8
+        length, at = lz4_length(block, at + 2, token & 15)
+        length += 4
+        if not 0 < distance <= len(out) - start:
+            raise ValueError('refers to bytes in front of its block')
+        repeated = out[-distance:]
+        out += (repeated * (length // distance + 1))[:length]
+    if last_match is not None and (text < LZ4_LAST_TEXT or len(out) - last_match < LZ4_LAST_MATCH):
+        raise ValueError('has a match too near to the end of a block')
+
+
+def unlz4(frame, memory=None):
+    """The data of an LZ4 frame, by the rules that coreboot's unpacker has. With a size of memory, the frame lies
+    at the end of it and is unpacked to its start. Raises a ValueError that says what is wrong"""
+    if memory is not None and len(frame) > memory:
+        raise ValueError('is larger than its memory')
+    place = float('inf') if memory is None else memory - len(frame)
+    if frame[:len(LZ4_SIGNATURE)] != LZ4_SIGNATURE:
+        raise ValueError('has no signature of LZ4')
+    largest = LZ4_HEADERS.get(frame[len(LZ4_SIGNATURE):LZ4_HEADER_SIZE])
+    if largest is None:
+        raise ValueError('has a wrong header')
+    out, at = bytearray(), LZ4_HEADER_SIZE
+    try:
+        while True:
+            field, = struct.unpack_from('<I', frame, at)
+            at += 4
+            if field == 0:
+                break
+            size, before = field % LZ4_STORED, len(out)
+            if at + size > len(frame):
+                raise IndexError
+            if field >= LZ4_STORED:
+                out += frame[at:at + size]
+            else:
+                unlz4_block(frame[at:at + size], out, place + at - before)
+            if len(out) - before > largest:
+                raise ValueError('has a block that is larger than its header says')
+            at += size
+    except (IndexError, struct.error):
+        raise ValueError('ends in the middle') from None
+    except ValueError as fault:
+        if str(fault) == 'overwrites itself':
+            raise ValueError('overwrites itself in %Xh bytes of memory' % memory) from None
+        raise
+    if at != len(frame):
+        raise ValueError('has %d bytes behind its end' % (len(frame) - at))
+    return bytes(out)
+
+
+def unlzma(stream):
+    """The data of an LZMA stream that coreboot can unpack. Raises a ValueError that says what is wrong"""
+    if stream[0] % 9 + stream[0] // 9 % 5 > MAX_LC_LP:
+        raise ValueError("has a stream that coreboot doesn't unpack")
+    unpacker = lzma.LZMADecompressor(format=lzma.FORMAT_ALONE)
+    try:
+        data = unpacker.decompress(stream)
+    except lzma.LZMAError:
+        data = None
+    if data is None or not unpacker.eof and len(data) != int.from_bytes(stream[5:13], 'little'):
+        raise ValueError("can't be unpacked")
+    return data
+
+
+def stage_memory(file, size):
+    """How much memory a stage has, None for other files. That of an old one is the size beside its stream"""
+    if file.type == OLD_STAGE:
+        return size
+    attribute = file.attributes.get(STAGE, b'')
+    if len(attribute) < struct.calcsize(STAGE_ATTRIBUTE):
+        return None
+    return struct.unpack_from(STAGE_ATTRIBUTE, attribute)[2]
+
+
 def unpacked(image, file):
-    """(the unpacked data of each LZMA stream in a file, what is wrong about the file)"""
+    """(the unpacked data of each LZMA or LZ4 stream in a file, what is wrong about the file)"""
     out, wrong = [], []
     stored = file.attributes.get(HASH)
     if stored and stored[:4] == struct.pack('>I', SHA256):
@@ -106,19 +215,15 @@ def unpacked(image, file):
             wrong.append('%s has data outside of it' % file.name)
             continue
         last = end
-        if method != LZMA:
+        if method not in (LZMA, LZ4):
             continue
-        properties = image[start]
-        if properties % 9 + properties // 9 % 5 > MAX_LC_LP:
-            wrong.append("%s has a stream that coreboot doesn't unpack" % file.name)
-        unpacker = lzma.LZMADecompressor(format=lzma.FORMAT_ALONE)
         try:
-            data = unpacker.decompress(image[start:end])
-        except lzma.LZMAError:
-            data = None
-        length = int.from_bytes(image[start + 5:start + 13], 'little')
-        if data is None or not unpacker.eof and len(data) != length:
-            wrong.append("%s can't be unpacked" % file.name)
+            if method == LZMA:
+                data = unlzma(image[start:end])
+            else:
+                data = unlz4(image[start:end], stage_memory(file, size))
+        except ValueError as fault:
+            wrong.append('%s %s' % (file.name, fault))
             continue
         if len(data) > size or is_exact and len(data) != size:
             wrong.append('%s unpacks to %Xh bytes, not %Xh' % (file.name, len(data), size))

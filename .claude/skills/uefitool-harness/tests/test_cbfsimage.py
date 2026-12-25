@@ -137,6 +137,111 @@ class FileSystems(unittest.TestCase):
         self.assertEqual(faults(wrong), ['m has a wrong hash'])
 
 
+def sequence(text, distance=0, match=4):
+    """A text with a match behind it, or the last one of a block"""
+    def more(length):
+        return b'' if length < 15 else b'\xff' * ((length - 15) // 255) + bytes([(length - 15) % 255])
+    token = min(len(text), 15) << 4 | (min(match - 4, 15) if distance else 0)
+    out = bytes([token]) + more(len(text)) + text
+    return out + struct.pack('<H', distance) + more(match - 4) if distance else out
+
+
+def lz4_frame(*blocks, header=b'\x60\x40\x82', end=bytes(4)):
+    """Bytes are a packed block, and a string is one that is stored"""
+    out = b'\x04\x22\x4d\x18' + header
+    for block in blocks:
+        stored = isinstance(block, str)
+        data = block.encode() if stored else block
+        out += struct.pack('<I', len(data) | stored << 31) + data
+    return out + end
+
+
+class Lz4(unittest.TestCase):
+    LAST = sequence(b'the last text')
+
+    def check(self, frame, expected, memory=None):
+        try:
+            found = cbfsimage.unlz4(frame, memory)
+        except ValueError as fault:
+            found = str(fault)
+        self.assertEqual(found, expected)
+
+    def test_texts_and_matches(self):
+        self.check(lz4_frame(self.LAST), b'the last text')
+        self.check(lz4_frame(sequence(b'abcd', 4, 8) + self.LAST), b'abcd' * 3 + b'the last text')
+        for text in (14, 15, 269, 270, 525):
+            for match in (4, 18, 19, 273, 274, 529):
+                with self.subTest(text=text, match=match):
+                    self.check(lz4_frame(sequence(b'x' * (text - 1) + b'y', 1, match) + self.LAST),
+                               b'x' * (text - 1) + b'y' * (match + 1) + b'the last text')
+
+    def test_blocks_packed_and_stored(self):
+        self.check(lz4_frame('stored', self.LAST, 'stored'), b'storedthe last textstored')
+        self.check(lz4_frame(), b'')
+
+    def test_a_damaged_frame(self):
+        whole = lz4_frame(sequence(b'abcd', 4, 8) + self.LAST)
+        for size in range(len(whole)):
+            with self.subTest(size=size):
+                self.assertRaises(ValueError, cbfsimage.unlz4, whole[:size])
+        self.check(b'\x05' + whole[1:], 'has no signature of LZ4')
+        self.check(whole + b'x', 'has 1 bytes behind its end')
+        self.check(lz4_frame(self.LAST, header=b'\x60\x40\x83'), 'has a wrong header')
+        self.check(lz4_frame(sequence(b'abcd', 5) + self.LAST), 'refers to bytes in front of its block')
+        self.check(lz4_frame('abcd', sequence(b'', 4) + self.LAST), 'refers to bytes in front of its block')
+
+    def test_what_coreboot_does_not_take(self):
+        self.check(lz4_frame(self.LAST, header=b'\x40\x40\xC0'), 'has a wrong header')
+        near = 'has a match too near to the end of a block'
+        self.check(lz4_frame(sequence(b'abcd', 4, 8) + sequence(b'text')), near)
+        self.check(lz4_frame(sequence(b'abcd', 4, 6) + sequence(b'texts')), near)
+        self.check(lz4_frame(sequence(b'abcd', 4, 7) + sequence(b'texts')), b'abcd' * 2 + b'abctexts')
+        self.check(lz4_frame('x' * 0x10001), 'has a block that is larger than its header says')
+
+    def test_a_frame_that_is_unpacked_over_itself(self):
+        frame = lz4_frame(sequence(b'a', 1, 100) + self.LAST)
+        data = b'a' * 101 + b'the last text'
+        # 8 bytes between the data in front of the last token and the token, and what follows it
+        enough = 101 + 8 + len(self.LAST) + 4
+        self.check(frame, data, enough)
+        self.check(frame, 'overwrites itself in %Xh bytes of memory' % (enough - 1), enough - 1)
+        self.check(frame, 'is larger than its memory', len(frame) - 1)
+
+
+class Lz4Files(unittest.TestCase):
+    STREAM = lz4_frame(sequence(b'a', 1, 100) + Lz4.LAST)
+    DATA = b'a' * 101 + b'the last text'
+    MEMORY = 101 + 8 + len(Lz4.LAST) + 4
+
+    def unpacked(self, whole):
+        return cbfsimage.unpacked(whole, cbfsimage.file_systems(whole)[0].files[0])
+
+    def test_a_stream_is_unpacked_wherever_a_file_has_it(self):
+        def compression(size):
+            return attribute(b'BCZL', struct.pack('>II', 2, size))
+        right = [self.DATA], []
+        self.assertEqual(self.unpacked(file('m', self.STREAM, attributes=compression(len(self.DATA)))), right)
+        self.assertEqual(self.unpacked(file('m', self.STREAM, attributes=compression(9)))[1],
+                         ['m unpacks to %Xh bytes, not 9h' % len(self.DATA)])
+        self.assertEqual(self.unpacked(file('m', self.STREAM[:-5], attributes=compression(9)))[1],
+                         ['m ends in the middle'])
+        payload = struct.pack('>4sIIQII', b'CODE', 2, 56, 0, len(self.STREAM), len(self.DATA))
+        payload += struct.pack('>4sIIQII', b'ENTR', 0, 0, 0, 0, 0) + self.STREAM
+        self.assertEqual(self.unpacked(file('p', payload, PAYLOAD)), right)
+
+    def test_a_stage_needs_memory_to_be_unpacked_over_itself(self):
+        def old(memory):
+            return file('s', struct.pack('<IQQII', 2, 0, 0, len(self.STREAM), memory) + self.STREAM, OLD_STAGE)
+
+        def new(memory):
+            size = attribute(b'BCZL', struct.pack('>II', 2, len(self.DATA)))
+            return file('s', self.STREAM, 0x11, size + attribute(b'StgH', struct.pack('>QII', 0, 0, memory)))
+        for stage in old, new:
+            self.assertEqual(self.unpacked(stage(self.MEMORY)), ([self.DATA], []))
+            self.assertEqual(self.unpacked(stage(self.MEMORY - 1))[1],
+                             ['s overwrites itself in %Xh bytes of memory' % (self.MEMORY - 1)])
+
+
 class After(unittest.TestCase):
     """What is wrong about an image after a change in a file"""
     OLD = FRONT + with_headers_hash(packed_file(), OTHER, empty(ROOM))
