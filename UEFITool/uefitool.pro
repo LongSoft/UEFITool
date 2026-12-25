@@ -63,6 +63,7 @@ HEADERS += uefitool.h \
  ../common/rebaseimage.h \
  ../common/volumelayout.h \
  ../common/microcodelayout.h \
+ ../common/cbfslayout.h \
  ../common/renewedhashes.h \
  ../common/startorder.h \
  ../common/fileorder.h \
@@ -299,6 +300,7 @@ SOURCES += uefitool_main.cpp \
  ../common/rebaseimage.cpp \
  ../common/volumelayout.cpp \
  ../common/microcodelayout.cpp \
+ ../common/cbfslayout.cpp \
  ../common/renewedhashes.cpp \
  ../common/startorder.cpp \
  ../common/fileorder.cpp \

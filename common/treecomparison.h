@@ -47,7 +47,8 @@ struct StartOrderChange {
 class TreeComparison {
 public:
     TreeComparison(const TreeModel & before, const TreeModel & after, const ItemChanges & itemChanges,
-                   const std::vector<OtherOrder> & otherOrders = std::vector<OtherOrder>());
+                   const std::vector<OtherOrder> & otherOrders = std::vector<OtherOrder>(),
+                   const std::vector<UModelIndex> & movedFiles = std::vector<UModelIndex>());
 
     // Goes through both trees. It stops after a number of differences, as those behind the first few say
     // nothing new
@@ -96,6 +97,7 @@ private:
     std::set<UINT32> oldRightHashes;             // Of each tree, the groups of the right hashes and signatures
     std::set<UINT32> newRightHashes;
     std::map<const void*, OtherOrder> reordered; // By the volume
+    std::set<const void*> movedCbfsFiles;        // Those that the build says it moved
     std::vector<StartOrderChange> newStartOrders;
 
     void collectSplitRests(const UModelIndex & index);
@@ -137,6 +139,7 @@ private:
     void compareItems(const UModelIndex & oldItem, const UModelIndex & newItem);
     std::string keyOf(const ExpectedItem & item) const;
     std::vector<size_t> followOrder(std::vector<ExpectedItem> & expected, std::vector<UModelIndex> & found) const;
+    void pairCbfsFiles(std::vector<ExpectedItem> & expected, std::vector<UModelIndex> & found);
     bool isBesideNeighbour(const std::vector<ExpectedItem> & expected, const std::vector<size_t> & places,
                            const size_t number);
     bool hasAllowedOrder(const std::vector<ExpectedItem> & expected, const std::vector<UModelIndex> & found,

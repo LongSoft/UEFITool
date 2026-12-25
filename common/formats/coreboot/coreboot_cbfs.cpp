@@ -822,6 +822,69 @@ UINT32 cbfsDataEnd(const UByteArray & file)
     return end <= size && size - end < CBFS_FILE_ALIGNMENT ? (UINT32)end : size;
 }
 
+UString cbfsFileName(const UByteArray & file)
+{
+    CbfsFile found;
+    return readFile(ByteReader(file), 0, found) ? UString(found.name.c_str()) : UString();
+}
+
+bool hasCbfsPlace(const UByteArray & file)
+{
+    return cbfsAttributeOffset(file, CBFS_ATTRIBUTE_POSITION) != 0
+        || cbfsAttributeOffset(file, CBFS_ATTRIBUTE_ALIGNMENT) != 0
+        || cbfsAttributeOffset(file, CBFS_ATTRIBUTE_PADDING) != 0;
+}
+
+bool isPackedCbfsFile(const UByteArray & file)
+{
+    const ByteReader reader(file);
+    CBFS_FILE_HEADER header;
+    CBFS_COMPRESSION_ATTRIBUTE compression;
+    CBFS_OLD_STAGE_HEADER stage;
+    CBFS_PAYLOAD_SEGMENT segment;
+    if (!reader.read(0, header))
+        return false;
+    const UINT32 attribute = cbfsAttributeOffset(file, CBFS_ATTRIBUTE_COMPRESSION);
+    if (attribute != 0 && reader.read(attribute, compression))
+        return bigEndian32(compression.Algorithm) != CBFS_COMPRESSION_NONE;
+    const UINT32 type = bigEndian32(header.Type);
+    UINT64 offset = bigEndian32(header.DataOffset);
+    if (type == CBFS_FILE_OLD_STAGE)
+        return reader.read(offset, stage) && stage.Compression != CBFS_COMPRESSION_NONE;
+    if (type != CBFS_FILE_PAYLOAD)
+        return false;
+    for (; reader.read(offset, segment) && bigEndian32(segment.Type) != CBFS_SEGMENT_ENTRY;
+         offset += sizeof(segment)) {
+        if (bigEndian32(segment.DataSize) != 0 && bigEndian32(segment.Compression) != CBFS_COMPRESSION_NONE)
+            return true;
+    }
+    return false;
+}
+
+UByteArray emptyCbfsFile(const UINT32 size)
+{
+    static const UINT32 HEADER_SIZE = CBFS_EMPTY_FILE_SIZE;
+    UByteArray file((int)size, (char)ERASED_BYTE);
+    CBFS_FILE_HEADER header = { };
+    header.Signature = CBFS_FILE_SIGNATURE;
+    header.Signature2 = CBFS_FILE_SIGNATURE2;
+    UByteArray bytes(reinterpret_cast<const char*>(&header), (int)sizeof(header));
+    putBigEndian(bytes, offsetof(CBFS_FILE_HEADER, DataSize), size - HEADER_SIZE);
+    putBigEndian(bytes, offsetof(CBFS_FILE_HEADER, Type), CBFS_FILE_EMPTY);
+    putBigEndian(bytes, offsetof(CBFS_FILE_HEADER, DataOffset), HEADER_SIZE);
+    bytes += UByteArray((int)(HEADER_SIZE - sizeof(header)), '\0'); // Its name
+    return bytes + file.mid((int)HEADER_SIZE);
+}
+
+bool isEmptyCbfsFile(const UByteArray & file)
+{
+    CbfsFile found;
+    if (!readFile(ByteReader(file), 0, found) || found.type != CBFS_FILE_EMPTY)
+        return false;
+    const UByteArray data = file.mid((int)found.headerSize);
+    return data.isEmpty() || isUniformByte(data, ERASED_BYTE);
+}
+
 UINT32 cbfsDataHashOffset(const UByteArray & file)
 {
     CBFS_HASH_ATTRIBUTE hash;

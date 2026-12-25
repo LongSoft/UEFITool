@@ -53,6 +53,9 @@ typedef struct CBFS_FILE_HEADER_ {
     // The name follows, up to a zero, and the attributes
 } CBFS_FILE_HEADER;
 
+// The header of an empty file, with a name of one zero that is padded to 4 bytes
+#define CBFS_EMPTY_FILE_SIZE (sizeof(CBFS_FILE_HEADER) + 4)
+
 #define CBFS_FILE_DELETED       0x00
 #define CBFS_FILE_BOOT_BLOCK    0x01
 #define CBFS_FILE_MASTER_HEADER 0x02
@@ -211,6 +214,19 @@ UINT32 cbfsDataOffset(const UByteArray & file);
 
 // Where the data of a file ends. One whose header doesn't fit its bytes is used up to its end
 UINT32 cbfsDataEnd(const UByteArray & file);
+
+// The name in the header of a file
+UString cbfsFileName(const UByteArray & file);
+
+// Whether the header of a file gives it a place or an alignment. Tools fill up a header only for the same reason
+bool hasCbfsPlace(const UByteArray & file);
+
+// Whether firmware has to unpack a file, or a segment in it, before it uses it
+bool isPackedCbfsFile(const UByteArray & file);
+
+// An empty file of a size, and whether a file is one with nothing in it
+UByteArray emptyCbfsFile(const UINT32 size);
+bool isEmptyCbfsFile(const UByteArray & file);
 
 // Where a file has the SHA-256 of its data, from its start on, or 0 if it has none. Then the hash that it needs
 UINT32 cbfsDataHashOffset(const UByteArray & file);

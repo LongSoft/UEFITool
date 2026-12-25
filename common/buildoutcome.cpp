@@ -102,6 +102,8 @@ UString nameOf(const TreeModel & model, const UModelIndex & index)
     UString name = model.name(index);
     if (model.type(index) == Types::File && !model.text(index).isEmpty())
         name = model.text(index);
+    if (model.type(index) == Types::CbfsFile && !model.text(index).isEmpty())
+        name += UString(" ") + model.text(index);
     const UModelIndex file = model.findParentOfType(index, Types::File);
     if (model.type(index) == Types::Section && file.isValid())
         name += UString(" of ") + nameOf(model, file);
@@ -343,6 +345,31 @@ static OutcomeLine linePointingAt(const TreeModel & model, const UModelIndex & s
     return lineOf(source, nameOf(model, source) + UString(" points at it"));
 }
 
+// A CBFS keeps its size, so a larger file needs an empty one, behind it or anywhere if it can move
+static void explainNoCbfsRoom(const TreeModel & model, const ItemChanges & changes, const ReplaceResult & result,
+                              const std::vector<BuildLogEntry> & log, BuildRefusal & refusal)
+{
+    const UString name = nameOf(model, result.index);
+    const UString stays = logTextOf(log, result.index, BuildResults::Stays);
+    refusal.tried.text = name + usprintf(" lacks %Xh bytes", result.missing);
+    if (!stays.isEmpty())
+        refusal.inTheWay = lineOf(result.index, sentenceOn(name, stays, "Stays", "stays"));
+    else if (result.blockedBy.isValid())
+        refusal.inTheWay = lineOf(result.blockedBy,
+                                  nameOf(model, result.blockedBy)
+                                      + UString(" is behind it, and no empty file has room for all of it"));
+    else
+        refusal.inTheWay = lineOf(result.index, UString("The CBFS ends behind it, and has no empty file for it"));
+    const bool isKept = holdsKeptItem(model, changes, result.index);
+    UString text("Use");
+    if (isKept)
+        text = UString("Let go of the item that is kept in place, or use");
+    text += usprintf(" new data that needs %Xh bytes less", result.missing);
+    if (isPackedCbfsFile(model.full(result.index)))
+        text += UString(" when it is packed");
+    refusal.waysOut = text;
+}
+
 static void explainNoRoom(const TreeModel & model, const ItemChanges & changes, const ReplaceResult & result,
                           const std::vector<BuildLogEntry> & log, BuildRefusal & refusal)
 {
@@ -474,7 +501,12 @@ BuildRefusal refusalOf(const TreeModel & model, const ItemChanges & changes, con
             refusal.tried.text = UString("The data in ") + name + UString(" can't be packed again");
             refusal.waysOut = UString();
             break;
-        case ReplaceErrors::NoRoom: explainNoRoom(model, changes, result, log, refusal); break;
+        case ReplaceErrors::NoRoom:
+            if (model.type(result.index) == Types::CbfsFile)
+                explainNoCbfsRoom(model, changes, result, log, refusal);
+            else
+                explainNoRoom(model, changes, result, log, refusal);
+            break;
         case ReplaceErrors::SizeTooLarge:
             refusal.tried.text = name + UString(" gets too large for the size in its header");
             refusal.waysOut = UString("Use a smaller one");
@@ -519,7 +551,8 @@ public:
           after(imageAfter),
           changes(itemChanges),
           log(buildLog),
-          comparison(imageBefore.model, imageAfter.model, itemChanges, otherOrdersIn(imageBefore.model, buildLog)),
+          comparison(imageBefore.model, imageAfter.model, itemChanges, otherOrdersIn(imageBefore.model, buildLog),
+                     movedCbfsFilesIn(imageBefore.model, buildLog)),
           places(&imageBefore.model),
           questions(RiskKinds::Last + 1)
     { }
@@ -551,7 +584,7 @@ private:
     UString wayOutOf(const BuildEffect & effect, const UModelIndex & item) const;
     void judgeMessage(const BuildEffect & effect);
     void judgeLog();
-    void addNote(const UINT8 result, const bool isForMicrocode = false);
+    void addNote(const UINT8 result, const UINT8 kind);
     std::vector<const BuildLogEntry*> logged(const UINT8 result) const;
     void addBinaryNotes();
     void addPassedNote();
@@ -949,22 +982,31 @@ void BuildJudge::judgeMessage(const BuildEffect & effect)
             lineOf(item, UString("The image doesn't have this without the changes")), wayOutOf(effect, item)));
 }
 
-// Whether a line of the log is about an update that moved, or a file or section that grew for its updates. Else
-// only volumes grow, and compressed BIOS binaries, which have notes of their own
-static bool isAboutMicrocode(const TreeModel & model, const BuildLogEntry & entry)
+// What the lines are about that one note counts
+namespace NoteKinds {
+enum : UINT8 { Any = 0, Microcode = 1, Cbfs = 2, Last = Cbfs };
+}
+
+// An update that moved is about microcode, and so is a file or section that grew for its updates. Else only
+// volumes grow, and compressed BIOS binaries, which have notes of their own
+static UINT8 noteKindOf(const TreeModel & model, const BuildLogEntry & entry)
 {
-    const bool isMovedUpdate =
-        entry.result == BuildResults::Moved && model.type(entry.index) == Types::IntelMicrocode;
-    return isMovedUpdate || (entry.result == BuildResults::Grown && model.type(entry.index) != Types::Volume);
+    const UINT8 type = model.type(entry.index);
+    if (type == Types::CbfsFile || type == Types::CbfsPayloadSegment)
+        return NoteKinds::Cbfs;
+    const bool isMovedUpdate = entry.result == BuildResults::Moved && type == Types::IntelMicrocode;
+    if (isMovedUpdate || (entry.result == BuildResults::Grown && type != Types::Volume))
+        return NoteKinds::Microcode;
+    return NoteKinds::Any;
 }
 
 // The changes that follow from those in the list are one note for each kind, with the first one of them
-void BuildJudge::addNote(const UINT8 result, const bool isForMicrocode)
+void BuildJudge::addNote(const UINT8 result, const UINT8 kind)
 {
     UINT32 count = 0;
     const BuildLogEntry* first = NULL;
     for (size_t i = 0; i < log.size(); i++) {
-        if (log[i].result != result || isAboutMicrocode(before.model, log[i]) != isForMicrocode)
+        if (log[i].result != result || noteKindOf(before.model, log[i]) != kind)
             continue;
         if (isCompressedBios(&before.model, log[i].index))
             continue;
@@ -1004,13 +1046,21 @@ void BuildJudge::addNote(const UINT8 result, const bool isForMicrocode)
             one = "new executable asks for more alignment than its place has";
             many = "new executables ask for more alignment than their places have";
     }
-    if (isForMicrocode && result == BuildResults::Moved) {
+    if (kind == NoteKinds::Microcode && result == BuildResults::Moved) {
         one = "microcode update moved";
         many = "microcode updates moved";
     }
-    else if (isForMicrocode) {
+    else if (kind == NoteKinds::Microcode) {
         one = "file with microcode grew";
         many = "files with microcode grew";
+    }
+    else if (kind == NoteKinds::Cbfs && result == BuildResults::Moved) {
+        one = "CBFS file moved";
+        many = "CBFS files moved";
+    }
+    else if (kind == NoteKinds::Cbfs && result == BuildResults::Packed) {
+        one = "CBFS file packed again";
+        many = "CBFS files packed again";
     }
     const char* const words = count == 1 ? one : many;
     UString text = usprintf("%u %s", count, words);
@@ -1183,8 +1233,8 @@ void BuildJudge::judgeLog()
     const UINT8 results[] = { BuildResults::Moved, BuildResults::Grown, BuildResults::Packed, BuildResults::Linked,
                               BuildResults::Unaligned };
     for (size_t i = 0; i < sizeof(results) / sizeof(results[0]); i++) {
-        addNote(results[i]);
-        addNote(results[i], true);
+        for (UINT8 kind = 0; kind <= NoteKinds::Last; kind++)
+            addNote(results[i], kind);
     }
     addBinaryNotes();
     addPassedNote();

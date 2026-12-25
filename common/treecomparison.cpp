@@ -54,7 +54,8 @@ static void collectRightHashes(const TreeModel & model, const UModelIndex & inde
 }
 
 TreeComparison::TreeComparison(const TreeModel & before, const TreeModel & after, const ItemChanges & itemChanges,
-                               const std::vector<OtherOrder> & otherOrders)
+                               const std::vector<OtherOrder> & otherOrders,
+                               const std::vector<UModelIndex> & movedFiles)
     : oldModel(before),
       newModel(after),
       changes(itemChanges),
@@ -87,6 +88,8 @@ TreeComparison::TreeComparison(const TreeModel & before, const TreeModel & after
     oldPlaces.keep(changes.kept);
     for (size_t i = 0; i < otherOrders.size(); i++)
         reordered[otherOrders[i].volume.internalPointer()] = otherOrders[i];
+    for (size_t i = 0; i < movedFiles.size(); i++)
+        movedCbfsFiles.insert(movedFiles[i].internalPointer());
 }
 
 void TreeComparison::collectSplitRests(const UModelIndex & index)
@@ -162,8 +165,11 @@ bool TreeComparison::canHoldRoom(const TreeModel & model, const UModelIndex & in
 
 bool TreeComparison::isRoom(const TreeModel & model, const UModelIndex & index) const
 {
-    const bool isPadFile = model.type(index) == Types::File && model.subtype(index) == EFI_FV_FILETYPE_PAD;
-    return model.type(index) == Types::FreeSpace
+    const UINT8 type = model.type(index);
+    if (type == Types::CbfsFile)
+        return isEmptyCbfsFile(model.full(index));
+    const bool isPadFile = type == Types::File && model.subtype(index) == EFI_FV_FILETYPE_PAD;
+    return type == Types::FreeSpace
         || ((isPadFile || canHoldRoom(model, index)) && isEmptyPlace(model.body(index)));
 }
 
@@ -232,7 +238,8 @@ void TreeComparison::addExpected(const UModelIndex & parent, std::vector<Expecte
             UByteArray file = item.replacement->bytes;
             if (item.replacement->isBody)
                 file = oldModel.header(item.index) + file;
-            isLeftOut = oldModel.type(item.index) == Types::File && isEmptyPadFile(file);
+            isLeftOut = (oldModel.type(item.index) == Types::File && isEmptyPadFile(file))
+                || (oldModel.type(item.index) == Types::CbfsFile && isEmptyCbfsFile(file));
         }
         else if (isRoom(oldModel, item.index))
             isLeftOut = true;
@@ -877,6 +884,42 @@ std::vector<size_t> TreeComparison::followOrder(std::vector<ExpectedItem> & expe
     return places;
 }
 
+// Puts the files of a CBFS next to those they became. Each has to be where it was, but for those that the build
+// moved, which their names tell. What has no counterpart is behind all others
+void TreeComparison::pairCbfsFiles(std::vector<ExpectedItem> & expected, std::vector<UModelIndex> & found)
+{
+    std::vector<ExpectedItem> inOrder;
+    std::vector<ExpectedItem> missing;
+    std::vector<UModelIndex> foundInOrder;
+    std::vector<UModelIndex> left = found;
+    for (size_t i = 0; i < expected.size(); i++) {
+        const UModelIndex & index = expected[i].index;
+        const bool hasMoved = movedCbfsFiles.count(index.internalPointer()) > 0;
+        UString name = oldModel.text(index);
+        if (expected[i].replacement && !expected[i].replacement->isBody)
+            name = cbfsFileName(expected[i].replacement->bytes);
+        size_t k = 0;
+        for (; k < left.size(); k++) {
+            const bool hasName = newModel.text(left[k]) == name;
+            const bool isInPlace = newModel.offset(left[k]) == oldModel.offset(index);
+            if ((hasMoved && hasName) || (!hasMoved && isInPlace))
+                break;
+        }
+        if (k == left.size()) {
+            addDifference(index, UModelIndex(), usprintf("isn't in its place at %Xh", oldModel.offset(index)));
+            missing.push_back(expected[i]);
+            continue;
+        }
+        inOrder.push_back(expected[i]);
+        foundInOrder.push_back(left[k]);
+        left.erase(left.begin() + (std::ptrdiff_t)k);
+    }
+    inOrder.insert(inOrder.end(), missing.begin(), missing.end());
+    foundInOrder.insert(foundInOrder.end(), left.begin(), left.end());
+    expected.swap(inOrder);
+    found.swap(foundInOrder);
+}
+
 // Whether a new file that goes in front of or behind another one is there. Only other new ones for the same place
 // and what has to stay can come between them
 bool TreeComparison::isBesideNeighbour(const std::vector<ExpectedItem> & expected,
@@ -985,7 +1028,10 @@ void TreeComparison::compareChildren(const UModelIndex & oldParent, const UModel
     addExpected(oldParent, expected);
     addContent(newModel, newParent, false, found);
     const std::map<const void*, OtherOrder>::const_iterator order = reordered.find(oldParent.internalPointer());
-    if (order == reordered.end()) {
+    if (oldModel.type(oldParent) == Types::CbfsFileSystem) {
+        pairCbfsFiles(expected, found);
+    }
+    else if (order == reordered.end()) {
         placeInto(oldParent, found, expected);
         takeLoose(oldParent, newParent, expected, found);
     }

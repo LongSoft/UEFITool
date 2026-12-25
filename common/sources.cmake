@@ -242,6 +242,7 @@ SET(COMMON_BUILDER_SOURCES
  treecomparison.cpp
  volumelayout.cpp
  microcodelayout.cpp
+ cbfslayout.cpp
  renewedhashes.cpp
  startorder.cpp
  fileorder.cpp

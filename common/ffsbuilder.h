@@ -60,7 +60,8 @@ enum : UINT8 {
                     // new file, the volume stands for it
     Reordered = 17, // A volume whose drivers got another order
     Widened = 18,   // Data packed with a larger LZMA window than before
-    Shrunk = 19,    // A compressed BIOS binary that left more empty bytes behind it
+    Shrunk = 19,    // A compressed BIOS binary that left more empty bytes behind it, or a CBFS that has another
+                    // empty file
     Stays = 20,  // From here on it isn't what the build did, but what it decided on the way and why: an item that
                  // has to stay where it is
     Tried = 21,  // What a build tried, and how far that led
@@ -159,6 +160,9 @@ struct OtherOrder {
 
 // The volumes that a build gave another order, by its log
 std::vector<OtherOrder> otherOrdersIn(const TreeModel & model, const std::vector<BuildLogEntry> & log);
+
+// The files of a CBFS that a build moved, by its log
+std::vector<UModelIndex> movedCbfsFilesIn(const TreeModel & model, const std::vector<BuildLogEntry> & log);
 
 // What a build tries when a volume lacks room, one after the other until it fits. What a step gained is kept
 namespace RoomSteps {
@@ -422,6 +426,8 @@ private:
     void refuseSizes(const std::vector<VolumePart> & parts, const std::vector<size_t> & stuck);
     bool joinItems(const UModelIndex & index, const std::vector<VolumePart> & parts, BuiltBytes & data);
     bool joinSegments(const UModelIndex & index, const std::vector<VolumePart> & parts, BuiltBytes & data);
+    UString reasonToStayInCbfs(const VolumePart & part);
+    bool placeCbfsFiles(const UModelIndex & index, const std::vector<VolumePart> & parts, BuiltBytes & data);
     bool canPlaceMicrocode(const UModelIndex & index, const std::vector<VolumePart> & parts) const;
     void refuseMicrocode(const UModelIndex & index, const MicrocodeLayout & layout, const UINT32 largest);
     bool placeMicrocode(const UModelIndex & index, const std::vector<VolumePart> & parts, BuiltBytes & data);

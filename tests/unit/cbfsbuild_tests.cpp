@@ -22,6 +22,7 @@
 #include "../../common/ffsbuilder.h"
 #include "../../common/formats/uefi/uefi_file.h"
 #include "../../common/formats/uefi/uefi_section.h"
+#include "../../common/treecomparison.h"
 #include "../../common/types.h"
 #include "../../common/utility.h"
 #include "cbfs_images.h"
@@ -37,6 +38,7 @@ static const UINT32 IMAGE_SIZE = 0x20000;
 static const size_t VOLUME_SIZE = 0x4000;
 static const size_t DATA_SIZE = 0x800; // Of the file that changes
 static const UINT32 MEMORY_SIZE = VOLUME_SIZE + 0x1000;
+static const UINT32 FILLER = 0x46494C4C; // An attribute that nothing knows
 
 // The more of it is random, the more there is to pack
 static std::string dataOf(const size_t randomSize, const UINT32 seed = 7)
@@ -83,7 +85,7 @@ static std::string attributesFor(const UINT32 type, const std::string & stream, 
                                  const std::string & attributes = "")
 {
     for (size_t i = 0; i < CBFS_FILE_ALIGNMENT; i++) {
-        const std::string all = attributes + attribute(CBFS_ATTRIBUTE_PADDING, std::string(i, '\0'));
+        const std::string all = attributes + attribute(FILLER, std::string(i, '\0'));
         const std::string file = fileOfKind(type, stream, VOLUME_SIZE, all);
         if (aligned(file).size() - file.size() == tail)
             return all;
@@ -94,8 +96,14 @@ static std::string attributesFor(const UINT32 type, const std::string & stream, 
 
 static std::string emptyFile(const size_t size)
 {
-    const size_t headerSize = cbfsFile(CBFS_FILE_EMPTY, "", "").size();
-    return cbfsFile(CBFS_FILE_EMPTY, "", std::string(size - headerSize, '\xFF'));
+    static const UINT32 HEADER_SIZE = 0x1C; // With 4 zeros for a name
+    const std::string header = "LARCHIVE"
+        + number((UINT32)size - HEADER_SIZE)
+        + number(CBFS_FILE_EMPTY)
+        + number(0)
+        + number(HEADER_SIZE)
+        + number(0);
+    return header + std::string(size - HEADER_SIZE, '\xFF');
 }
 
 // An image that is one file system. The file lies between two others, and an empty one fills the rest
@@ -256,8 +264,7 @@ TEST_CASE("The settings for a packed CBFS file never need more memory than coreb
     // Too much new data, so that all settings are tried
     const ReplaceResult result =
         built(before, replacing(before.raw('Q'), noiseOf(DATA_SIZE, 1), true), image, &log);
-    CHECK(result.error == ReplaceErrors::OtherSize);
-    CHECK(image.empty());
+    CHECK(result.error == ReplaceErrors::None);
     const std::vector<std::string> tried = textsOf(BuildResults::Tried, log);
     REQUIRE(tried.size() > 1);
     CHECK(tried[0].find("lc1 lp0 pb0") != std::string::npos);
@@ -329,7 +336,7 @@ TEST_CASE("A new CBFS file keeps its header but for a size that is wrong, and is
     }
     std::string image;
     CHECK(built(before, replacing(cbfsFileNamed(before, "changed"), fresh, false), image).error
-          == ReplaceErrors::OtherSize);
+          == ReplaceErrors::NoRoom);
 }
 
 TEST_CASE("New data for all segments of a payload have the size that the list of them states")
@@ -345,19 +352,12 @@ TEST_CASE("New data for all segments of a payload have the size that the list of
     const ReplaceResult result = built(before, longer, image, &log);
     CHECK(result.error == ReplaceErrors::OtherSize);
     const BuildRefusal refusal = refusalOf(before.model, longer, result, log);
-    CHECK(str(refusal.tried.text) == "CBFS file can't have another size");
+    CHECK(str(refusal.tried.text) == "CBFS file changed can't have another size");
     CHECK(refusal.inTheWay.index == payload);
     CHECK(str(refusal.inTheWay.text)
           == str(usprintf("Has %Xh bytes of segments now, but the list of them says %Xh",
                           (UINT32)(body.size() + 4), (UINT32)body.size())));
     CHECK(str(refusal.waysOut) == "Replace its segments instead, as the list of them follows then");
-
-    // A change in a segment has another reason
-    const ItemChanges inside = replacing(before.raw('Q'), noiseOf(DATA_SIZE, 1), true);
-    log.clear();
-    const ReplaceResult tooLong = built(before, inside, image, &log);
-    CHECK(tooLong.index == payload);
-    CHECK(str(refusalOf(before.model, inside, tooLong, log).waysOut) != str(refusal.waysOut));
 
     body.replace(body.size() - 4, 4, "DATA");
     image = cleanlyBuilt(before, replacing(payload, body, true), log);
@@ -374,7 +374,7 @@ TEST_CASE("The last file of a CBFS can't get another size where other data follo
     for (size_t i = 0; i < sizeof(others) / sizeof(others[0]); i++) {
         CAPTURE(i);
         std::string image;
-        CHECK(built(before, replacing(last, others[i], true), image).error == ReplaceErrors::OtherSize);
+        CHECK(built(before, replacing(last, others[i], true), image).error == ReplaceErrors::NoRoom);
     }
     std::vector<BuildLogEntry> log;
     const std::string image = cleanlyBuilt(before, replacing(last, "abcdefghij", true), log);
@@ -396,6 +396,323 @@ TEST_CASE("An image with packed CBFS files is the same when all of it is built a
         CHECK(builder.counts().changed == 0);
         CHECK(builder.counts().same > 0);
     }
+}
+
+static std::string packedFile(const std::string & stream, const std::string & attributes = "")
+{
+    return cbfsFile(CBFS_FILE_RAW, "changed", stream, compression(VOLUME_SIZE) + attributes);
+}
+
+static std::string systemOf(const std::vector<std::string> & files)
+{
+    std::string system;
+    for (size_t i = 0; i < files.size(); i++)
+        system += aligned(files[i]);
+    return system;
+}
+
+static const size_t LARGE_ROOM = 0x2000; // For any of the files here
+
+static std::string firstFile()
+{
+    return cbfsFile(CBFS_FILE_RAW, "first", "1st");
+}
+static std::string lastFile()
+{
+    return cbfsFile(CBFS_FILE_RAW, "last", std::string(0x100, 'l'));
+}
+
+// A change that needs a lot more bytes than there were, and one that needs a lot less
+static std::string longData()
+{
+    return noiseOf(DATA_SIZE, 1);
+}
+static std::string shortData()
+{
+    return std::string(DATA_SIZE, 's');
+}
+
+TEST_CASE("A packed CBFS file takes from the empty file behind it, and gives back to it")
+{
+    static const size_t ROOM = 0x1000;
+    const std::string old = packedFile(lzmaStream(volumeWith(dataOf(DATA_SIZE / 2))));
+    const Parsed before(systemOf({ firstFile(), old, emptyFile(ROOM), lastFile() }));
+    std::vector<BuildLogEntry> log;
+    const Parsed grown(cleanlyBuilt(before, replacing(before.raw('Q'), longData(), true), log));
+    const std::string longer = packedFile(streamIn(grown));
+    REQUIRE(aligned(longer).size() > aligned(old).size());
+    const size_t left = ROOM + aligned(old).size() - aligned(longer).size();
+    CHECK(textOf(grown.bytes) == systemOf({ firstFile(), longer, emptyFile(left), lastFile() }));
+    CHECK(textsOf(BuildResults::Moved, log).empty());
+    const UINT32 offset = (UINT32)(aligned(firstFile()) + aligned(longer)).size();
+    CHECK(textsOf(BuildResults::Shrunk, log)
+          == std::vector<std::string>(
+              1, str(usprintf("Has an empty file of %Xh bytes at %Xh now", (UINT32)left, offset))));
+
+    const Parsed shrunk(cleanlyBuilt(grown, replacing(grown.raw('Q'), shortData(), true), log));
+    const std::string shorter = packedFile(streamIn(shrunk));
+    const size_t more = ROOM + aligned(old).size() - aligned(shorter).size();
+    REQUIRE(more > ROOM);
+    CHECK(textOf(shrunk.bytes) == systemOf({ firstFile(), shorter, emptyFile(more), lastFile() }));
+}
+
+TEST_CASE("A packed CBFS file that got shorter leaves an empty file in front of the next one")
+{
+    const std::string old = packedFile(lzmaStream(volumeWith(dataOf(DATA_SIZE / 2))));
+    const Parsed before(systemOf({ firstFile(), old, lastFile() }));
+    std::vector<BuildLogEntry> log;
+    const Parsed after(cleanlyBuilt(before, replacing(before.raw('Q'), shortData(), true), log));
+    const std::string shorter = packedFile(streamIn(after));
+    const size_t left = aligned(old).size() - aligned(shorter).size();
+    CHECK(textOf(after.bytes) == systemOf({ firstFile(), shorter, emptyFile(left), lastFile() }));
+}
+
+// The hash in the header follows as well
+static std::string hashedFile(const std::string & stream)
+{
+    return packedFile(stream, hashAttribute(stream));
+}
+
+TEST_CASE("A packed CBFS file without room moves into an empty file, and stays there when it gets smaller")
+{
+    const std::string old = hashedFile(lzmaStream(volumeWith(dataOf(DATA_SIZE / 2))));
+    const size_t oldSize = aligned(old).size();
+    const std::string other = cbfsFile(CBFS_FILE_RAW, "other", "2nd");
+    const std::string front = systemOf({ firstFile(), emptyFile(oldSize), lastFile(), emptyFile(0x40), other });
+    const Parsed before(systemOf({ firstFile(), old, lastFile(), emptyFile(0x40), other, emptyFile(LARGE_ROOM) }));
+    std::vector<BuildLogEntry> log;
+    const ItemChanges changes = replacing(before.raw('Q'), longData(), true);
+    const Parsed moved(cleanlyBuilt(before, changes, log));
+    const std::string longer = hashedFile(streamIn(moved));
+    CHECK(textOf(moved.bytes) == front + systemOf({ longer, emptyFile(LARGE_ROOM - aligned(longer).size()) }));
+    CHECK(textsOf(BuildResults::Moved, log)
+          == std::vector<std::string>(1, str(usprintf("Moved from 40h to %Xh", (UINT32)front.size()))));
+    const BuildOutcome outcome = judgeBuild(before.image(), moved.image(), changes, log);
+    std::vector<std::string> notes;
+    for (size_t i = 0; i < outcome.notes.size(); i++)
+        notes.push_back(str(outcome.notes[i].text));
+    CHECK(hasText(notes, str(usprintf("1 CBFS file moved from 40h to %Xh", (UINT32)front.size()))));
+    CHECK(hasText(notes, "1 CBFS file packed again"));
+
+    const Parsed again(cleanlyBuilt(moved, replacing(moved.raw('Q'), dataOf(DATA_SIZE / 2), true), log));
+    const std::string shorter = hashedFile(streamIn(again));
+    REQUIRE(aligned(shorter).size() <= oldSize);
+    CHECK(textOf(again.bytes) == front + systemOf({ shorter, emptyFile(LARGE_ROOM - aligned(shorter).size()) }));
+}
+
+TEST_CASE("The files of a CBFS follow each other after the first, the last or one between empty ones moves")
+{
+    const std::string old = packedFile(lzmaStream(volumeWith(dataOf(DATA_SIZE / 2))));
+    const size_t oldSize = aligned(old).size();
+    const std::vector<std::string> cases[] = {
+        { old, lastFile(), emptyFile(LARGE_ROOM) },
+        { firstFile(), emptyFile(LARGE_ROOM), lastFile(), old },
+        { firstFile(), emptyFile(0x80), old, emptyFile(0x40), lastFile(), emptyFile(LARGE_ROOM) },
+    };
+    for (size_t i = 0; i < sizeof(cases) / sizeof(cases[0]); i++) {
+        CAPTURE(i);
+        const Parsed before(systemOf(cases[i]));
+        std::vector<BuildLogEntry> log;
+        const Parsed after(cleanlyBuilt(before, replacing(before.raw('Q'), longData(), true), log));
+        const std::string file = packedFile(streamIn(after));
+        const std::string left = emptyFile(LARGE_ROOM - aligned(file).size());
+        const std::vector<std::string> expected[] = {
+            { emptyFile(oldSize), lastFile(), file, left },
+            { firstFile(), file, left, lastFile(), emptyFile(oldSize) },
+            { firstFile(), emptyFile(0x80 + oldSize + 0x40), lastFile(), file, left },
+        };
+        CHECK(textOf(after.bytes) == systemOf(expected[i]));
+    }
+}
+
+TEST_CASE("A CBFS file in another place is a difference, unless the build says it moved")
+{
+    const std::string file = packedFile(lzmaStream(volumeWith(dataOf(DATA_SIZE / 2))));
+    const size_t size = aligned(file).size();
+    const Parsed before(systemOf({ firstFile(), file, lastFile(), emptyFile(LARGE_ROOM) }));
+    const std::string moved =
+        systemOf({ firstFile(), emptyFile(size), lastFile(), file, emptyFile(LARGE_ROOM - size) });
+    const std::vector<UModelIndex> files(1, cbfsFileNamed(before, "changed"));
+    // Another one can take the old place, or its name can be all that is the same
+    std::string other = moved;
+    other.replace(0x40, size, aligned(cbfsFile(CBFS_FILE_RAW, "other", std::string(size - 0x80, 'o'))));
+    std::string changed = moved;
+    changed[changed.find("LARCHIVE", 0x40 + size + aligned(lastFile()).size()) + size / 2] ^= 1;
+    const std::string images[] = { moved, other, changed };
+    for (size_t i = 0; i < sizeof(images) / sizeof(images[0]); i++) {
+        CAPTURE(i);
+        const Parsed after(images[i]);
+        TreeComparison unexplained(before.model, after.model, ItemChanges());
+        const std::vector<TreeDifference> differences = unexplained.find();
+        REQUIRE_FALSE(differences.empty());
+        if (i == 0) {
+            CHECK(differences[0].before == files[0]);
+            CHECK(str(differences[0].text) == "isn't in its place at 40h");
+        }
+        TreeComparison explained(before.model, after.model, ItemChanges(), std::vector<OtherOrder>(), files);
+        CHECK(explained.find().empty() == (i == 0));
+    }
+}
+
+TEST_CASE("A CBFS file can be replaced by an empty one, which gives room to others")
+{
+    const std::string old = packedFile(lzmaStream(volumeWith(dataOf(DATA_SIZE / 2))));
+    const std::string unused = cbfsFile(CBFS_FILE_RAW, "unused", std::string(LARGE_ROOM - 0x40, 'u'));
+    const size_t room = aligned(unused).size();
+    const Parsed before(systemOf({ firstFile(), old, unused, lastFile() }));
+    const size_t sizes[] = { room, 0x40, 0x1C, room + 0x1000 };
+    std::vector<BuildLogEntry> log;
+    for (size_t i = 0; i < sizeof(sizes) / sizeof(sizes[0]); i++) {
+        CAPTURE(sizes[i]);
+        const ItemChanges change = replacing(cbfsFileNamed(before, "unused"), emptyFile(sizes[i]), false);
+        CHECK(cleanlyBuilt(before, change, log) == systemOf({ firstFile(), old, emptyFile(room), lastFile() }));
+    }
+    const ItemChanges removal = replacing(cbfsFileNamed(before, "unused"), emptyFile(room), false);
+
+    const Parsed after(cleanlyBuilt(before, together(removal, replacing(before.raw('Q'), longData(), true)), log));
+    const std::string longer = packedFile(streamIn(after));
+    const size_t left = aligned(old).size() + room - aligned(longer).size();
+    CHECK(textOf(after.bytes) == systemOf({ firstFile(), longer, emptyFile(left), lastFile() }));
+}
+
+// The last files of an image that ends at 4 GB: the master header, and the boot block whose last bytes lead to it
+static std::string endOfImage()
+{
+    const std::string master = aligned(
+        cbfsFile(CBFS_FILE_MASTER_HEADER, "master", number(CBFS_MASTER_HEADER_SIGNATURE) + std::string(28, 'm')));
+    std::string block = aligned(cbfsFile(CBFS_FILE_BOOT_BLOCK, "block", std::string(0x100, 'b')));
+    // Up to the boundary, so that nothing follows the address
+    block = cbfsFile(CBFS_FILE_BOOT_BLOCK, "block", std::string(0x100 + block.size() - block.rfind('b') - 1, 'b'));
+    const size_t distance = master.size() - master.find(number(CBFS_MASTER_HEADER_SIGNATURE)) + block.size();
+    const UINT32 address = 0U - (UINT32)distance;
+    for (size_t i = 0; i < sizeof(address); i++)
+        block[block.size() - sizeof(address) + i] = (char)(UINT8)(address >> (8 * i));
+    return master + block;
+}
+
+TEST_CASE("Nothing moves into an empty CBFS file with other bytes in it, or one that has to stay")
+{
+    const std::string old = packedFile(lzmaStream(volumeWith(dataOf(DATA_SIZE / 2))));
+    std::string used = emptyFile(LARGE_ROOM);
+    used[LARGE_ROOM / 2] = 'u';
+    for (int i = 0; i < 3; i++) {
+        CAPTURE(i);
+        const std::string empty = i == 0 ? used : emptyFile(LARGE_ROOM);
+        Parsed before(systemOf({ firstFile(), old, empty, endOfImage() }));
+        const UModelIndex system = firstItem(before.model, Types::CbfsFileSystem);
+        const UModelIndex emptyItem = before.model.index(2, 0, system);
+        ItemChanges changes = replacing(before.raw('Q'), longData(), true);
+        if (i == 1)
+            changes.kept.push_back(emptyItem);
+        if (i == 2) {
+            REFERENCE_RECORD reference = { };
+            reference.value = topAddress((UINT32)before.bytes.size(), before.model.base(emptyItem) + 0x100);
+            reference.width = sizeof(UINT32);
+            reference.encoding = ReferenceEncodings::PhysicalAddress;
+            REQUIRE(before.model.addRecord(cbfsFileNamed(before, "first"), reference));
+        }
+        std::string image;
+        const ReplaceResult result = built(before, changes, image);
+        CHECK(result.error == ReplaceErrors::NoRoom);
+        CHECK(result.index == cbfsFileNamed(before, "changed"));
+        CHECK(result.blockedBy == emptyItem);
+        CHECK(image.empty());
+    }
+}
+
+// A packed file that needs more room than it has, and what a refusal says about it
+struct RefusedFile {
+    std::string attributes;
+    std::string extra; // A file at the end
+    const char* inTheWay;
+};
+
+TEST_CASE("A CBFS file that has to stay says why, and how many bytes it lacks")
+{
+    const RefusedFile cases[] = {
+        { attribute(CBFS_ATTRIBUTE_POSITION, number(0x40)), "",
+          "CBFS file changed stays, as its header gives it a place" },
+        { attribute(CBFS_ATTRIBUTE_ALIGNMENT, number(0x40)), "",
+          "CBFS file changed stays, as its header gives it a place" },
+        { attribute(CBFS_ATTRIBUTE_PADDING, "1234"), "",
+          "CBFS file changed stays, as its header gives it a place" },
+        { "", cbfsFile(CBFS_FILE_RAW, "changed", "2nd"),
+          "CBFS file changed stays, as another file has the same name" },
+    };
+    for (size_t i = 0; i < sizeof(cases) / sizeof(cases[0]); i++) {
+        CAPTURE(i);
+        const std::string old = packedFile(lzmaStream(volumeWith(dataOf(DATA_SIZE / 2))), cases[i].attributes);
+        std::vector<std::string> files = { firstFile(), old, lastFile(), emptyFile(LARGE_ROOM) };
+        if (!cases[i].extra.empty())
+            files.push_back(cases[i].extra);
+        const Parsed before(systemOf(files));
+        const ItemChanges changes = replacing(before.raw('Q'), longData(), true);
+        std::string image;
+        std::vector<BuildLogEntry> log;
+        const ReplaceResult result = built(before, changes, image, &log);
+        CHECK(result.error == ReplaceErrors::NoRoom);
+        CHECK(result.missing > 0);
+        CHECK(result.missing % CBFS_FILE_ALIGNMENT == 0);
+        const BuildRefusal refusal = refusalOf(before.model, changes, result, log);
+        CHECK(str(refusal.tried.text) == str(usprintf("CBFS file changed lacks %Xh bytes", result.missing)));
+        CHECK(str(refusal.inTheWay.text) == cases[i].inTheWay);
+        CHECK(refusal.inTheWay.index == result.index);
+        CHECK(str(refusal.waysOut)
+              == str(usprintf("Use new data that needs %Xh bytes less when it is packed", result.missing)));
+    }
+}
+
+TEST_CASE("A CBFS file whose data isn't packed stays, and grows only where it is")
+{
+    const std::string file = cbfsFile(CBFS_FILE_RAW, "changed", std::string(0x60, 'c'));
+    const std::string newData(0xA0, 'n');
+    const std::string larger = cbfsFile(CBFS_FILE_RAW, "changed", newData);
+    const size_t growth = aligned(larger).size() - aligned(file).size();
+    REQUIRE(growth == CBFS_FILE_ALIGNMENT);
+    const Parsed blocked(systemOf({ firstFile(), file, lastFile(), emptyFile(LARGE_ROOM) }));
+    const ItemChanges changes = replacing(cbfsFileNamed(blocked, "changed"), newData, true);
+    std::string image;
+    std::vector<BuildLogEntry> log;
+    const ReplaceResult result = built(blocked, changes, image, &log);
+    CHECK(result.error == ReplaceErrors::NoRoom);
+    CHECK(result.missing == growth);
+    CHECK(result.blockedBy == cbfsFileNamed(blocked, "last"));
+    const BuildRefusal refusal = refusalOf(blocked.model, changes, result, log);
+    CHECK(str(refusal.inTheWay.text) == "CBFS file changed stays, as its data isn't packed and can be used there");
+    CHECK(str(refusal.waysOut) == "Use new data that needs 40h bytes less");
+
+    const Parsed before(systemOf({ firstFile(), file, emptyFile(LARGE_ROOM), lastFile() }));
+    CHECK(cleanlyBuilt(before, replacing(cbfsFileNamed(before, "changed"), newData, true), log)
+          == systemOf({ firstFile(), larger, emptyFile(LARGE_ROOM - growth), lastFile() }));
+}
+
+TEST_CASE("A CBFS without an empty file for one that got too large names what is behind it")
+{
+    const std::string old = packedFile(lzmaStream(volumeWith(dataOf(DATA_SIZE / 2))));
+    const Parsed before(systemOf({ firstFile(), old, lastFile(), emptyFile(aligned(old).size() + 0x40) }));
+    ItemChanges changes = replacing(before.raw('Q'), longData(), true);
+    std::string image;
+    std::vector<BuildLogEntry> log;
+    const ReplaceResult result = built(before, changes, image, &log);
+    CHECK(result.error == ReplaceErrors::NoRoom);
+    CHECK(result.blockedBy == cbfsFileNamed(before, "last"));
+    const BuildRefusal refusal = refusalOf(before.model, changes, result, log);
+    CHECK(refusal.inTheWay.index == result.blockedBy);
+    CHECK(str(refusal.inTheWay.text) == "CBFS file last is behind it, and no empty file has room for all of it");
+
+    // With the user's own reason, there is another way out
+    const Parsed roomy(systemOf({ firstFile(), old, lastFile(), emptyFile(LARGE_ROOM) }));
+    changes = replacing(roomy.raw('Q'), longData(), true);
+    changes.kept.push_back(cbfsFileNamed(roomy, "changed"));
+    log.clear();
+    const ReplaceResult kept = built(roomy, changes, image, &log);
+    CHECK(kept.error == ReplaceErrors::NoRoom);
+    const BuildRefusal ownRefusal = refusalOf(roomy.model, changes, kept, log);
+    CHECK(str(ownRefusal.inTheWay.text) == "CBFS file changed stays, as it is to be kept in place");
+    CHECK(str(ownRefusal.waysOut)
+          == str(usprintf("Let go of the item that is kept in place, or use new data that needs %Xh bytes less "
+                          "when it is packed",
+                          kept.missing)));
 }
 
 // Two files, whose headers are in the hash that the second one holds

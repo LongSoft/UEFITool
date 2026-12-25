@@ -56,8 +56,8 @@ struct LayoutStep {
 static const char* operationName(const UINT8 operation)
 {
     switch (operation) {
-        case Operations::GrowByte: return "grow by 1h";
-        case Operations::GrowFile: return "grow by 8h";
+        case Operations::GrowByte:   return "grow by 1h";
+        case Operations::GrowFile:   return "grow by 8h";
         case Operations::GrowPage:   return "grow by 1000h";
         case Operations::GrowUpdate: return "grow by 400h";
         case Operations::Shrink:     return "shrink";
@@ -316,7 +316,8 @@ static void dumpStep(std::ostream & out, const ParsedImage & image, const ParseO
     TreeModel newModel;
     FfsParser parser(&newModel);
     (void)parseImage(parser, options, built);
-    TreeComparison comparison(image.model, newModel, changes, otherOrdersIn(image.model, log));
+    TreeComparison comparison(image.model, newModel, changes, otherOrdersIn(image.model, log),
+                              movedCbfsFilesIn(image.model, log));
     const std::vector<TreeDifference> differences = comparison.find();
     if (comparison.inserted(0).isValid())
         out << "copy [" << path(comparison.inserted(0)) << "]\n";
