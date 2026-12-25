@@ -14,8 +14,10 @@ WITHOUT WARRANTIES OR REPRESENTATIONS OF ANY KIND, EITHER EXPRESS OR IMPLIED.
 
 #include "packedstream.h"
 
+#include "bytereader.h"
+#include "compression/lz4.h"
+#include "compression/packing.h"
 #include "formats/amd/amd_psp_file.h"
-#include "formats/coreboot/coreboot_cbfs.h"
 #include "formats/uefi/uefi_section.h"
 #include "types.h"
 #include "utility.h"
@@ -27,14 +29,12 @@ bool isCompressedBios(const TreeModel* model, const UModelIndex & index)
 
 PackedStream packedStreamOf(const TreeModel* model, const UModelIndex & index)
 {
-    // coreboot gives its unpacker of LZMA a fixed amount of memory
-    static const UINT8 COREBOOT_LITERAL_BITS = 3;
     PackedStream stream = { compressionOfSection(model, index), 0, false, 0 };
     const UINT8 type = model->type(index);
     if (type == Types::CbfsFile || type == Types::CbfsPayloadSegment) {
         stream.algorithm = cbfsCompressionOf(model, index);
         stream.isSizeStated = true;
-        stream.mostLiteralBits = COREBOOT_LITERAL_BITS;
+        stream.mostLiteralBits = CBFS_MAX_LITERAL_BITS;
     }
     if (isCompressedBios(model, index)) {
         stream.algorithm = COMPRESSION_ALGORITHM_ZLIB;
@@ -42,4 +42,18 @@ PackedStream packedStreamOf(const TreeModel* model, const UModelIndex & index)
         stream.isSizeStated = true;
     }
     return stream;
+}
+
+UString cbfsStreamFault(const CbfsStream & stream)
+{
+    if (stream.algorithm == COMPRESSION_ALGORITHM_LZMA && lzmaLiteralBits(stream.bytes) > CBFS_MAX_LITERAL_BITS)
+        return usprintf("The new LZMA stream has lc + lp of %u, and coreboot has memory for %u at most",
+                        lzmaLiteralBits(stream.bytes), CBFS_MAX_LITERAL_BITS);
+    LZ4_FRAME_HEADER frame;
+    if (stream.algorithm == COMPRESSION_ALGORITHM_LZ4
+        && ByteReader(stream.bytes).read(0, frame)
+        && frame.Signature == LZ4_FRAME_SIGNATURE
+        && frame.Flags == LZ4_FRAME_FLAGS)
+        return UString("The blocks of the new LZ4 stream can refer to each other, which coreboot doesn't support");
+    return UString();
 }

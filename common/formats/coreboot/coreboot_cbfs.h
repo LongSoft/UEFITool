@@ -112,6 +112,7 @@ typedef struct CBFS_COMPRESSION_ATTRIBUTE_ {
 #define CBFS_COMPRESSION_LZMA 1
 #define CBFS_COMPRESSION_LZ4  2
 #define CBFS_COMPRESSION_ZSTD 3
+#define CBFS_MAX_LITERAL_BITS 3 // Of an LZMA stream (lc + lp), as its unpacker has a fixed amount of memory
 
 typedef struct CBFS_HASH_ATTRIBUTE_ {
     CBFS_ATTRIBUTE Common;
@@ -209,6 +210,20 @@ bool holdsCbfsSegments(const TreeModel* model, const UModelIndex & index);
 // Unpacks new data for a file or a segment, or copies them where nothing is packed. Returns false when that
 // fails, or for a compression that nothing unpacks here
 bool unpackCbfsData(const UByteArray & data, const UINT8 algorithm, UByteArray & unpacked);
+
+// Data as firmware unpacks them, or uses them as they are
+struct CbfsStream {
+    UByteArray bytes;
+    UINT8 algorithm;   // One of COMPRESSION_ALGORITHM_*
+    UINT32 memorySize; // How many bytes they may have in memory, UINT32_MAX where nothing says that
+    bool isStage;      // coreboot unpacks one that is packed with LZ4 over itself
+};
+
+// The data of a file with its header, or those of each segment of a payload
+std::vector<CbfsStream> cbfsStreamsOf(const UByteArray & file);
+
+// New data for a file or a segment, which are packed and used like the old ones
+CbfsStream cbfsStreamLike(const TreeModel* model, const UModelIndex & index, const UByteArray & data);
 
 // Where the data of a file begins, with the list of segments or the header of a stage in it
 UINT32 cbfsDataOffset(const UByteArray & file);

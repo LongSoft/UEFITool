@@ -13,12 +13,14 @@ WITHOUT WARRANTIES OR REPRESENTATIONS OF ANY KIND, EITHER EXPRESS OR IMPLIED.
 
 #include "buildoutcome.h"
 
+#include <algorithm>
 #include <cstring>
 #include <map>
 #include <set>
 #include <string>
 
 #include "bytereader.h"
+#include "compression/lz4.h"
 #include "formats/amd/amd_microcode.h"
 #include "formats/controllers/microchip_manifest.h"
 #include "formats/coreboot/coreboot_cbfs.h"
@@ -470,7 +472,21 @@ static UString sizeOfUnpackedData(const TreeModel & model, const UModelIndex & i
         text = UString("Use one that unpacks to ");
     if (!isStated)
         return text + usprintf("%Xh bytes", size);
-    return text + usprintf("%Xh bytes at most", cbfsMemorySizeOf(&model, index));
+    const CbfsStream old = cbfsStreamLike(&model, index, UByteArray());
+    UINT32 most = old.memorySize;
+    if (old.isStage && old.algorithm == COMPRESSION_ALGORITHM_LZ4)
+        most -= std::min(most, (UINT32)LZ4_LEAST_SPARE_IN_PLACE);
+    return text + usprintf("%Xh bytes at most", most);
+}
+
+// Whether the user brings a whole new item, whose own header says how much memory it has
+static bool isReplacedAsWhole(const ItemChanges & changes, const UModelIndex & index)
+{
+    for (size_t i = 0; i < changes.replacements.size(); i++) {
+        if (changes.replacements[i].index == index && !changes.replacements[i].isBody)
+            return true;
+    }
+    return false;
 }
 
 BuildRefusal refusalOf(const TreeModel & model, const ItemChanges & changes, const ReplaceResult & result,
@@ -491,11 +507,18 @@ BuildRefusal refusalOf(const TreeModel & model, const ItemChanges & changes, con
             refusal.tried.text = name + UString(" can't hold data of another size");
             refusal.inTheWay = lineOf(result.index, failed);
             refusal.waysOut = sizeOfUnpackedData(model, result.index);
+            if (model.type(result.index) == Types::CbfsFile && isReplacedAsWhole(changes, result.index))
+                refusal.waysOut = UString("Give it more memory in its header, or use less code");
             break;
         case ReplaceErrors::OverwritesItself:
             refusal.tried.text = name + UString(" can't be unpacked in the memory it has");
             refusal.inTheWay = lineOf(result.index, failed);
-            refusal.waysOut = UString("Use less new data, or data that is easier to pack");
+            refusal.waysOut = UString("Use new data that is smaller by at least as much");
+            break;
+        case ReplaceErrors::UnusableStream:
+            refusal.tried.text = name + UString(" can't hold data that are packed like the new ones");
+            refusal.inTheWay = lineOf(result.index, failed);
+            refusal.waysOut = UString("Pack the new data with settings that coreboot supports");
             break;
         case ReplaceErrors::Overlapping:
             refusal.tried.text = name + UString(" is changed twice, and one of the changes would be lost");

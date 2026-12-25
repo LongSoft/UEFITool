@@ -22,6 +22,7 @@ WITHOUT WARRANTIES OR REPRESENTATIONS OF ANY KIND, EITHER EXPRESS OR IMPLIED.
 #include "builderfields.h"
 #include "cbfslayout.h"
 #include "compression/packing.h"
+#include "formats/coreboot/coreboot_cbfs.h"
 #include "records.h"
 #include "ubytearray.h"
 #include "ustring.h"
@@ -126,9 +127,10 @@ enum : UINT8 {
                          // code needs. The item in the way is code linked in another way than most
     OtherBootBlock = 12, // A microcode update would get into another one of the blocks that a top swap exchanges
     OtherUnpackedSize =
-        13,               // A new compressed BIOS binary has more or less data in it than the old one, or that of
-                          // a coreboot file is too large for its memory
-    OverwritesItself = 14 // A stage of coreboot has too little memory to be unpacked over itself
+        13,                // A new compressed BIOS binary has more or less data in it than the old one, or that of
+                           // a coreboot file is too large for its memory
+    OverwritesItself = 14, // A stage of coreboot has too little memory to be unpacked over itself
+    UnusableStream = 15    // New packed data for coreboot that its unpacker doesn't support
 };
 }
 
@@ -380,7 +382,9 @@ private:
     void correctTables(const UModelIndex & index, UByteArray & bytes);
     void checkUnpackedSize(const UModelIndex & index, const UByteArray & bytes);
     void checkCbfsData(const UModelIndex & index, const UByteArray & data, BuiltBytes & item);
-    void checkUnpacksInPlace(const UModelIndex & index, const UByteArray & stream);
+    void checkCbfsStreams(const UModelIndex & index, const std::vector<CbfsStream> & streams,
+                          const std::vector<CbfsStream> & before);
+    void checkUnpacksInPlace(const UModelIndex & index, const CbfsStream & stream);
     void addTail(const UModelIndex & index, BuiltBytes & item) const;
     void renewCbfsHash(const UModelIndex & index, BuiltBytes & item);
     Distance distanceOf(const UModelIndex & index, const Distance & around) const;

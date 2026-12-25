@@ -2553,54 +2553,89 @@ void FfsBuilder::checkUnpackedSize(const UModelIndex & index, const UByteArray &
                    usprintf("Unpacks to %Xh bytes instead of %Xh", (UINT32)data.size(), oldSize));
 }
 
-// New data for a file or a segment of a CBFS, which has to fit into the memory for it. An FSP states its size in
-// its own header, and the memory for it is that large
+// Whether coreboot never unpacks one of the streams. Then the firmware of the image has another unpacker
+static bool hasFaultyStream(const std::vector<CbfsStream> & streams)
+{
+    for (size_t i = 0; i < streams.size(); i++) {
+        if (!cbfsStreamFault(streams[i]).isEmpty())
+            return true;
+    }
+    return false;
+}
+
+// Data that the user brings for a CBFS, which coreboot has to be able to unpack into the memory for them. The
+// parser has a message for those that nothing unpacks here
+void FfsBuilder::checkCbfsStreams(const UModelIndex & index, const std::vector<CbfsStream> & streams,
+                                  const std::vector<CbfsStream> & before)
+{
+    for (size_t i = 0; i < streams.size(); i++) {
+        const CbfsStream & stream = streams[i];
+        const UString fault = cbfsStreamFault(stream);
+        if (!fault.isEmpty() && !hasFaultyStream(before)) {
+            setFailure(ReplaceErrors::UnusableStream, index, fault);
+            return;
+        }
+        UByteArray unpacked;
+        if (!unpackCbfsData(stream.bytes, stream.algorithm, unpacked))
+            continue;
+        const UINT32 size = (UINT32)unpacked.size();
+        if (size > stream.memorySize) {
+            setFailure(ReplaceErrors::OtherUnpackedSize, index,
+                       usprintf("Has %Xh bytes of code, but memory for %Xh", size, stream.memorySize));
+            return;
+        }
+        checkUnpacksInPlace(index, stream);
+    }
+}
+
+// New data for a file or a segment of a CBFS. An FSP states its size in its own header, and the memory for it is
+// that large
 void FfsBuilder::checkCbfsData(const UModelIndex & index, const UByteArray & data, BuiltBytes & item)
 {
     const UINT8 type = model->type(index);
     if (type != Types::CbfsFile && type != Types::CbfsPayloadSegment)
         return;
-    if (holdsCbfsSegments(model, index) && (UINT32)data.size() != model->bodySize(index)) {
-        setFailure(ReplaceErrors::OtherSize, index,
-                   usprintf("Has %Xh bytes of segments now, but the list of them says %Xh", (UINT32)data.size(),
-                            model->bodySize(index)));
+    if (holdsCbfsSegments(model, index)) {
+        if ((UINT32)data.size() != model->bodySize(index))
+            setFailure(ReplaceErrors::OtherSize, index,
+                       usprintf("Has %Xh bytes of segments now, but the list of them says %Xh",
+                                (UINT32)data.size(), model->bodySize(index)));
+        else
+            checkCbfsStreams(index, cbfsStreamsOf(model->header(index) + data), cbfsStreamsOf(model->full(index)));
         return;
     }
-    // One that doesn't unpack gets a message of the parser
-    const UINT8 algorithm = cbfsCompressionOf(model, index);
+    const CbfsStream stream = cbfsStreamLike(model, index, data);
+    checkCbfsStreams(index, std::vector<CbfsStream>(1, stream),
+                     std::vector<CbfsStream>(1, cbfsStreamLike(model, index, model->body(index))));
     UByteArray unpacked;
-    if (!unpackCbfsData(data, algorithm, unpacked))
+    if (!unpackCbfsData(data, stream.algorithm, unpacked))
         return;
     const UINT32 size = (UINT32)unpacked.size();
     UINT32 oldSize = model->bodySize(index);
-    if (algorithm != COMPRESSION_ALGORITHM_NONE)
+    if (stream.algorithm != COMPRESSION_ALGORITHM_NONE)
         oldSize = (UINT32)model->uncompressedData(index).size();
-    const UINT32 memorySize = cbfsMemorySizeOf(model, index);
-    const bool isFsp = type == Types::CbfsFile && model->subtype(index) == CBFS_FILE_FSP;
-    if (isFsp && size != oldSize)
+    if (size == oldSize)
+        return;
+    if (type == Types::CbfsFile && model->subtype(index) == CBFS_FILE_FSP)
         setFailure(ReplaceErrors::OtherUnpackedSize, index,
                    usprintf("Has %Xh bytes of code instead of %Xh", size, oldSize));
-    else if (size > memorySize)
-        setFailure(ReplaceErrors::OtherUnpackedSize, index,
-                   usprintf("Has %Xh bytes of code, but memory for %Xh", size, memorySize));
-    else if (algorithm != COMPRESSION_ALGORITHM_NONE && size != oldSize)
+    else if (stream.algorithm != COMPRESSION_ALGORITHM_NONE)
         item.unpackedSize = size;
-    if (size <= memorySize)
-        checkUnpacksInPlace(index, data);
 }
 
 // coreboot unpacks a stage packed with LZ4 over itself, in the memory that the stage has. Other files are unpacked
 // from where they lie
-void FfsBuilder::checkUnpacksInPlace(const UModelIndex & index, const UByteArray & stream)
+void FfsBuilder::checkUnpacksInPlace(const UModelIndex & index, const CbfsStream & stream)
 {
-    if (model->type(index) != Types::CbfsFile || cbfsCompressionOf(model, index) != COMPRESSION_ALGORITHM_LZ4)
+    if (!stream.isStage || stream.algorithm != COMPRESSION_ALGORITHM_LZ4)
         return;
-    const UINT32 memorySize = cbfsMemorySizeOf(model, index);
-    const bool isStage = memorySize != UINT32_MAX;
-    if (isStage && !lz4UnpacksInPlace(stream, memorySize))
-        setFailure(ReplaceErrors::OverwritesItself, index,
-                   usprintf("The new stream would overwrite itself in the %Xh bytes of memory that the stage has",
-                            memorySize));
+    const UINT32 needed = lz4MemoryInPlace(stream.bytes);
+    if (needed > stream.memorySize)
+        setFailure(
+            ReplaceErrors::OverwritesItself, index,
+            usprintf("The new stream needs %Xh bytes of memory to be unpacked over itself, %Xh more than the "
+                     "stage has",
+                     needed, needed - stream.memorySize));
 }
 
 // Adds the tail to the header and the body of an item. That of a file of a CBFS goes on to the place for the next
@@ -2661,6 +2696,10 @@ FfsBuilder::BuiltBytes FfsBuilder::buildReplacement(const UModelIndex & index, c
     if (replacement.isBody) {
         checkCbfsData(index, replacement.bytes, item);
         correctTables(index, item.bytes);
+    }
+    else if (isCbfsFile) {
+        const UByteArray file = replacement.bytes.left((int)cbfsDataEnd(replacement.bytes));
+        checkCbfsStreams(index, cbfsStreamsOf(file), cbfsStreamsOf(model->full(index)));
     }
     BuildLogEntry blocked = { };
     (void)buildFields(index, item, blocked); // Nothing is kept for a hash here
@@ -2775,7 +2814,8 @@ FfsBuilder::BuiltBytes FfsBuilder::buildPacked(const UModelIndex & index, const 
         setFailure(ReplaceErrors::NotPackable, index, UString("Not packed: ") + packed.problem);
         return item;
     }
-    checkUnpacksInPlace(index, packed.bytes);
+    if (model->type(index) == Types::CbfsFile)
+        checkUnpacksInPlace(index, cbfsStreamLike(model, index, packed.bytes));
     const UINT32 offset = packedStreamOf(model, index).offset;
     item.bytes = model->header(index) + model->body(index).left((int)offset) + packed.bytes;
     addTail(index, item);

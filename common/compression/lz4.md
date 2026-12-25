@@ -50,5 +50,10 @@ block are text, and no match begins in its last 12.
 ## In place
 
 coreboot unpacks its stages over themselves, to save memory: it puts the frame at the end of the memory that a stage has and unpacks to its
-start. This works as long as writing doesn't catch up with reading. As it copies 8 bytes at a time, it gives up when less than 8 bytes lie
-between the two in front of a token. `lz4UnpacksInPlace` tells whether this happens. A stage always needs a few bytes more than its data.
+start. This works as long as writing doesn't catch up with reading:
+
+- It copies 8 bytes at a time, and gives up when there are less than 8 bytes between the end of what it has written and the next token.
+- For each match it copies 16 bytes or more, also when the match is shorter. With one of 4 to 7 bytes it can overwrite the next token before
+  it looks, and fail or unpack other data.
+
+`lz4MemoryInPlace` tells how much memory a frame needs for that. It is always at least 13 bytes more than the data.

@@ -16,7 +16,9 @@ WITHOUT WARRANTIES OR REPRESENTATIONS OF ANY KIND, EITHER EXPRESS OR IMPLIED.
 #define PACKEDSTREAM_H
 
 #include "basetypes.h"
+#include "formats/coreboot/coreboot_cbfs.h"
 #include "treemodel.h"
+#include "ustring.h"
 
 struct PackedStream {
     UINT8 algorithm;       // One of COMPRESSION_ALGORITHM_*, NONE for data that isn't packed or in an unknown way
@@ -29,5 +31,8 @@ PackedStream packedStreamOf(const TreeModel* model, const UModelIndex & index);
 
 // Whether an item is a BIOS binary that AMD's PSP unpacks: a header of its own, and a Zlib stream behind it
 bool isCompressedBios(const TreeModel* model, const UModelIndex & index);
+
+// Why coreboot never unpacks a stream, although others can. Nothing if it does, or if the stream is damaged
+UString cbfsStreamFault(const CbfsStream & stream);
 
 #endif // PACKEDSTREAM_H

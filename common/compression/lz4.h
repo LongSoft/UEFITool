@@ -53,8 +53,11 @@ typedef struct LZ4_FRAME_HEADER_ {
 // Returns false if the frame is damaged, has other flags, or unpacks to more than the given size
 bool lz4Decompress(const UByteArray & frame, const UINT32 maxSize, UByteArray & unpacked);
 
-// Whether a frame at the end of so much memory can be unpacked to the start of it, which coreboot does with its
-// stages. Nothing that is still to be read may be overwritten
-bool lz4UnpacksInPlace(const UByteArray & frame, const UINT32 memorySize);
+// The least memory in which a frame that lies at its end can be unpacked to its start, as coreboot does with its
+// stages, without overwriting what is still to be read. Returns 0 if the frame can't be unpacked
+UINT32 lz4MemoryInPlace(const UByteArray & frame);
+
+// That is always so much more than the data take: a step of 8 bytes, the last token and the end mark
+#define LZ4_LEAST_SPARE_IN_PLACE 13
 
 #endif // LZ4_H

@@ -19,27 +19,31 @@
 
 #include "../bytereader.h"
 
-// Firmware copies so many bytes at a time, and so may write a few behind those it wants
+// Firmware copies so many bytes at a time, and so may write a few behind those it wants. It gives up when there
+// are less between what it has written and the next token
 static const UINT64 COPY_STEP = 8;
+// It never copies less for a match, however short that is, and overwrites a token that lies there unnoticed
+static const UINT64 MIN_COPIED_FOR_MATCH = 2 * COPY_STEP;
 
 namespace {
 
-// The unpacked data, and where the frame would lie in the memory they go to
+// The unpacked data, and the memory that they and the frame at its end need when it is unpacked over itself
 struct Output {
     std::string bytes;
     UINT32 maxSize;
-    UINT64 framePlace;
+    UINT64 frameSize;
+    UINT64 memorySize;
 
     bool hasRoomFor(const UINT64 size) const { return size <= maxSize - bytes.size(); }
-    // Whether so much of the frame is still to be read that the next copies don't reach it. Only matches bring the
-    // two nearer to each other, and a text comes behind each of them, so the start of each text is all to look at
-    bool isInFrontOf(const UINT64 offset) const { return bytes.size() + COPY_STEP <= framePlace + offset; }
+    // Nothing that is written up to here may reach this place in the frame, which is read next. Only matches bring
+    // the two nearer to each other, and a text follows each, so the start of each text is all to look at
+    void keepApart(const UINT64 written, const UINT64 offset)
+    {
+        memorySize = std::max(memorySize, written + frameSize - offset);
+    }
 };
 
 } // namespace
-
-// Far behind all data
-static const UINT64 MEMORY_OF_ITS_OWN = UINT32_MAX;
 
 // A length of 15 goes on in the bytes that follow, up to the first one that isn't FFh
 static bool readLength(const ByteReader & reader, const UINT64 end, UINT64 & offset, UINT64 & length)
@@ -63,8 +67,9 @@ static bool unpackBlock(const UByteArray & frame, UINT64 offset, const UINT64 en
     std::string & bytes = output.bytes;
     while (offset < end) {
         UINT8 token = 0;
-        if (!output.isInFrontOf(offset) || !reader.read(offset, token))
+        if (!reader.read(offset, token))
             return false;
+        output.keepApart(bytes.size() + COPY_STEP, offset);
         offset++;
         UINT64 textSize = token >> 4;
         if (!readLength(reader, end, offset, textSize))
@@ -87,6 +92,7 @@ static bool unpackBlock(const UByteArray & frame, UINT64 offset, const UINT64 en
         matchSize += LZ4_MIN_MATCH;
         if (distance == 0 || distance > bytes.size() || !output.hasRoomFor(matchSize))
             return false;
+        output.keepApart(bytes.size() + MIN_COPIED_FOR_MATCH, offset);
         // The match can reach into what it adds itself
         for (UINT64 i = 0; i < matchSize; i++)
             bytes += bytes[bytes.size() - distance];
@@ -126,18 +132,17 @@ static bool unpackFrame(const UByteArray & frame, Output & output)
 
 bool lz4Decompress(const UByteArray & frame, const UINT32 maxSize, UByteArray & unpacked)
 {
-    Output output = { std::string(), maxSize, MEMORY_OF_ITS_OWN };
+    const UINT64 frameSize = (UINT64)frame.size();
+    Output output = { std::string(), maxSize, frameSize, frameSize };
     if (!unpackFrame(frame, output))
         return false;
     unpacked = UByteArray(output.bytes.data(), (int)output.bytes.size());
     return true;
 }
 
-bool lz4UnpacksInPlace(const UByteArray & frame, const UINT32 memorySize)
+UINT32 lz4MemoryInPlace(const UByteArray & frame)
 {
-    if ((UINT32)frame.size() > memorySize)
-        return false;
-    const UINT32 maxSize = std::min(memorySize, (UINT32)INT32_MAX);
-    Output output = { std::string(), maxSize, memorySize - (UINT32)frame.size() };
-    return unpackFrame(frame, output);
+    const UINT64 frameSize = (UINT64)frame.size();
+    Output output = { std::string(), INT32_MAX, frameSize, frameSize };
+    return unpackFrame(frame, output) ? (UINT32)output.memorySize : 0;
 }

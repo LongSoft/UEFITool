@@ -738,45 +738,92 @@ static bool readSegmentOf(const TreeModel* model, const UModelIndex & index, CBF
 }
 
 // The header of an old stage is in that of its item, unless it makes no sense
-static bool readOldStageOf(const TreeModel* model, const UModelIndex & index, CBFS_OLD_STAGE_HEADER & stage)
+static bool readOldStage(const UByteArray & file, CBFS_OLD_STAGE_HEADER & stage)
 {
-    const UByteArray header = model->header(index);
-    return model->subtype(index) == CBFS_FILE_OLD_STAGE && ByteReader(header).read(cbfsDataOffset(header), stage);
+    const ByteReader reader(file);
+    CBFS_FILE_HEADER header;
+    return reader.read(0, header)
+        && bigEndian32(header.Type) == CBFS_FILE_OLD_STAGE
+        && reader.read(bigEndian32(header.DataOffset), stage);
+}
+
+// How the data behind the header of a file are packed
+static UINT8 compressionIn(const UByteArray & header)
+{
+    CBFS_COMPRESSION_ATTRIBUTE compression;
+    const UINT32 offset = cbfsAttributeOffset(header, CBFS_ATTRIBUTE_COMPRESSION);
+    if (offset != 0
+        && ByteReader(header).read(offset, compression)
+        && bigEndian32(compression.Algorithm) != CBFS_COMPRESSION_NONE)
+        return algorithmOf(bigEndian32(compression.Algorithm));
+    CBFS_OLD_STAGE_HEADER stage;
+    return readOldStage(header, stage) ? algorithmOf(stage.Compression) : COMPRESSION_ALGORITHM_NONE;
+}
+
+static UINT32 memorySizeIn(const UByteArray & header)
+{
+    CBFS_STAGE_ATTRIBUTE stage;
+    const UINT32 offset = cbfsAttributeOffset(header, CBFS_ATTRIBUTE_STAGE);
+    if (offset != 0 && ByteReader(header).read(offset, stage))
+        return bigEndian32(stage.MemorySize);
+    CBFS_OLD_STAGE_HEADER oldStage;
+    return readOldStage(header, oldStage) ? (UINT32)oldStage.MemorySize : UINT32_MAX;
 }
 
 UINT8 cbfsCompressionOf(const TreeModel* model, const UModelIndex & index)
 {
+    if (model->type(index) != Types::CbfsPayloadSegment)
+        return compressionIn(model->header(index));
     CBFS_PAYLOAD_SEGMENT segment;
-    if (model->type(index) == Types::CbfsPayloadSegment) {
-        if (!readSegmentOf(model, index, segment))
-            return COMPRESSION_ALGORITHM_UNKNOWN;
-        return algorithmOf(bigEndian32(segment.Compression));
-    }
-    const UByteArray header = model->header(index);
-    const ByteReader reader(header);
-    CBFS_COMPRESSION_ATTRIBUTE compression;
-    const UINT32 offset = cbfsAttributeOffset(header, CBFS_ATTRIBUTE_COMPRESSION);
-    if (offset != 0
-        && reader.read(offset, compression)
-        && bigEndian32(compression.Algorithm) != CBFS_COMPRESSION_NONE)
-        return algorithmOf(bigEndian32(compression.Algorithm));
-    CBFS_OLD_STAGE_HEADER stage;
-    return readOldStageOf(model, index, stage) ? algorithmOf(stage.Compression) : COMPRESSION_ALGORITHM_NONE;
+    if (!readSegmentOf(model, index, segment))
+        return COMPRESSION_ALGORITHM_UNKNOWN;
+    return algorithmOf(bigEndian32(segment.Compression));
 }
 
 UINT32 cbfsMemorySizeOf(const TreeModel* model, const UModelIndex & index)
 {
+    if (model->type(index) != Types::CbfsPayloadSegment)
+        return memorySizeIn(model->header(index));
     CBFS_PAYLOAD_SEGMENT segment;
-    if (model->type(index) == Types::CbfsPayloadSegment)
-        return readSegmentOf(model, index, segment) ? bigEndian32(segment.MemorySize) : UINT32_MAX;
-    const UByteArray header = model->header(index);
-    const ByteReader reader(header);
-    CBFS_STAGE_ATTRIBUTE stage;
-    const UINT32 offset = cbfsAttributeOffset(header, CBFS_ATTRIBUTE_STAGE);
-    if (offset != 0 && reader.read(offset, stage))
-        return bigEndian32(stage.MemorySize);
-    CBFS_OLD_STAGE_HEADER oldStage;
-    return readOldStageOf(model, index, oldStage) ? (UINT32)oldStage.MemorySize : UINT32_MAX;
+    return readSegmentOf(model, index, segment) ? bigEndian32(segment.MemorySize) : UINT32_MAX;
+}
+
+CbfsStream cbfsStreamLike(const TreeModel* model, const UModelIndex & index, const UByteArray & data)
+{
+    CbfsStream stream = { data, cbfsCompressionOf(model, index), cbfsMemorySizeOf(model, index), false };
+    stream.isStage = model->type(index) == Types::CbfsFile && stream.memorySize != UINT32_MAX;
+    return stream;
+}
+
+std::vector<CbfsStream> cbfsStreamsOf(const UByteArray & file)
+{
+    std::vector<CbfsStream> streams;
+    CBFS_FILE_HEADER header;
+    if (!ByteReader(file).read(0, header))
+        return streams;
+    const UByteArray data = file.mid((int)bigEndian32(header.DataOffset));
+    CbfsStream whole = { data, compressionIn(file), memorySizeIn(file), false };
+    whole.isStage = whole.memorySize != UINT32_MAX;
+    CBFS_OLD_STAGE_HEADER stage;
+    if (readOldStage(file, stage))
+        whole.bytes = data.mid((int)sizeof(stage)).left((int)std::min((UINT32)stage.DataSize, (UINT32)INT32_MAX));
+    const bool isList =
+        bigEndian32(header.Type) == CBFS_FILE_PAYLOAD && whole.algorithm == COMPRESSION_ALGORITHM_NONE;
+    if (!isList)
+        return std::vector<CbfsStream>(1, whole);
+    const ByteReader reader(data);
+    CBFS_PAYLOAD_SEGMENT segment;
+    for (UINT64 offset = 0; reader.read(offset, segment) && bigEndian32(segment.Type) != CBFS_SEGMENT_ENTRY;
+         offset += sizeof(segment)) {
+        const UINT32 start = bigEndian32(segment.DataOffset);
+        const UINT32 size = bigEndian32(segment.DataSize);
+        if (size == 0 || !reader.fits(start, size))
+            continue;
+        const CbfsStream part = { data.mid((int)start, (int)size), algorithmOf(bigEndian32(segment.Compression)),
+                                  bigEndian32(segment.MemorySize), false };
+        streams.push_back(part);
+    }
+    return streams;
 }
 
 static void putBigEndian(UByteArray & bytes, const size_t offset, const UINT32 value)
@@ -958,27 +1005,9 @@ bool hasCbfsPlace(const UByteArray & file)
 
 bool isPackedCbfsFile(const UByteArray & file)
 {
-    const ByteReader reader(file);
-    CBFS_FILE_HEADER header;
-    CBFS_COMPRESSION_ATTRIBUTE compression;
-    CBFS_OLD_STAGE_HEADER stage;
-    CBFS_PAYLOAD_SEGMENT segment;
-    if (!reader.read(0, header))
-        return false;
-    const UINT32 attribute = cbfsAttributeOffset(file, CBFS_ATTRIBUTE_COMPRESSION);
-    if (attribute != 0
-        && reader.read(attribute, compression)
-        && bigEndian32(compression.Algorithm) != CBFS_COMPRESSION_NONE)
-        return true;
-    const UINT32 type = bigEndian32(header.Type);
-    UINT64 offset = bigEndian32(header.DataOffset);
-    if (type == CBFS_FILE_OLD_STAGE)
-        return reader.read(offset, stage) && stage.Compression != CBFS_COMPRESSION_NONE;
-    if (type != CBFS_FILE_PAYLOAD)
-        return false;
-    for (; reader.read(offset, segment) && bigEndian32(segment.Type) != CBFS_SEGMENT_ENTRY;
-         offset += sizeof(segment)) {
-        if (bigEndian32(segment.DataSize) != 0 && bigEndian32(segment.Compression) != CBFS_COMPRESSION_NONE)
+    const std::vector<CbfsStream> streams = cbfsStreamsOf(file);
+    for (size_t i = 0; i < streams.size(); i++) {
+        if (streams[i].algorithm != COMPRESSION_ALGORITHM_NONE)
             return true;
     }
     return false;

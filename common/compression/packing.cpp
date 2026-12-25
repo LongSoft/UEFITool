@@ -151,6 +151,15 @@ static bool readLzmaContext(const UINT8 packed, LzmaContext & context)
     return true;
 }
 
+UINT8 lzmaLiteralBits(const UByteArray & stream)
+{
+    LzmaContext context;
+    UINT8 packed = 0;
+    if (!ByteReader(stream).read(0, packed) || !readLzmaContext(packed, context))
+        return 0;
+    return (UINT8)(context.literalBits + context.literalPositionBits);
+}
+
 static UINT8 packLzmaContext(const LzmaContext & context)
 {
     const UINT32 bothPositionBits = context.literalPositionBits + POSITION_BITS_VALUES * context.positionBits;

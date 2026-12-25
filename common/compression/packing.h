@@ -71,6 +71,10 @@ PackedData packLike(const UByteArray & data, const UINT8 algorithm, const UByteA
 // into memory for all of the data and look for matches there, so a larger window costs them nothing
 bool canWidenWindow(const UINT8 algorithm, const UByteArray & stream, const UINT32 dataSize);
 
+// How many bits an LZMA stream uses as the context of a literal, of both kinds together (lc + lp). They tell how
+// much memory its unpacker needs. Returns 0 if there is no header
+UINT8 lzmaLiteralBits(const UByteArray & stream);
+
 // How many bytes other LZMA settings than those for most data gain at most
 UINT32 largestGain(const UINT32 streamSize);
 

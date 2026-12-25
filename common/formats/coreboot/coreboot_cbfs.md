@@ -138,6 +138,9 @@ end, over the headers that the new image has. Coreboot only has room for LZMA st
   file removes that file.
 - **A stage packed with LZ4** is [unpacked over itself](../../compression/lz4.md#in-place) in the memory that its header gives it. A build
   fails when the new stream needs more of it. Files of other types and the segments of a payload are unpacked from where they lie.
+- **New packed data,** alone or in a whole new file, have to be data that coreboot unpacks: they fit into the memory that the header states,
+  the blocks of an LZ4 stream don't refer to each other, and an LZMA stream has `lc + lp` of 3 at most. A build fails otherwise, unless the
+  old data are packed like the new ones, as the firmware has another unpacker then.
 - **Not possible yet** are changes in data packed with Zstandard, and new files other than in the place of an old one.
 
 A signature of [verified boot](coreboot_vboot.md) over the files breaks with any change, which is asked about.

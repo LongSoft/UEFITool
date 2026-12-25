@@ -74,6 +74,10 @@ static const Packer packers[] = { &lzmaPacker, &lz4Stream };
 static UINT32 compressionOf(const std::string & stream)
 {
     static const std::string LZ4_SIGNATURE("\x04\x22\x4D\x18", 4);
+    static const std::string VOLUME_SIGNATURE = "_FVH";
+    static const size_t VOLUME_SIGNATURE_OFFSET = 0x28;
+    if (stream.find(VOLUME_SIGNATURE) == VOLUME_SIGNATURE_OFFSET)
+        return CBFS_COMPRESSION_NONE;
     if (stream.compare(0, LZ4_SIGNATURE.size(), LZ4_SIGNATURE) == 0)
         return CBFS_COMPRESSION_LZ4;
     return CBFS_COMPRESSION_LZMA;
@@ -290,42 +294,40 @@ TEST_CASE("An LZ4 stream that coreboot doesn't take gets one that it takes")
     CHECK(streamIn(after).substr(0, 5) == std::string("\x04\x22\x4D\x18\x60", 5));
 }
 
-// The smallest memory that a stage with this stream can have
-static UINT32 leastMemoryFor(const std::string & stream)
-{
-    UINT32 memorySize = VOLUME_SIZE;
-    while (!lz4UnpacksInPlace(toBytes(stream), memorySize))
-        memorySize++;
-    return memorySize;
-}
+// The ways to give a file another stream
+enum { CHANGE_INSIDE, NEW_BODY, NEW_FILE, WAYS };
 
 TEST_CASE("A stage packed with LZ4 isn't built when it would overwrite itself in its memory")
 {
     static const UINT32 stages[] = { CBFS_FILE_STAGE, CBFS_FILE_OLD_STAGE };
+    static const UINT32 MISSING = 3;
     const std::string old = lz4Stream(volumeWith(dataOf(DATA_SIZE / 2)));
     const std::string data = dataOf(DATA_SIZE / 2, 8);
     const std::string fresh = lz4Stream(volumeWith(data));
-    const UINT32 enough = leastMemoryFor(fresh);
+    const UINT32 enough = lz4MemoryInPlace(toBytes(fresh));
     REQUIRE(enough > VOLUME_SIZE);
-    // By a change in the volume, and by a new stream
-    for (size_t i = 0; i < 2 * sizeof(stages) / sizeof(stages[0]); i++) {
-        const UINT32 type = stages[i / 2];
-        for (UINT32 lacking = 0; lacking < 2; lacking++) {
+    REQUIRE(lz4MemoryInPlace(toBytes(old)) <= enough + MISSING);
+    for (size_t i = 0; i < WAYS * sizeof(stages) / sizeof(stages[0]); i++) {
+        const UINT32 type = stages[i / WAYS];
+        for (UINT32 missing = 0; missing <= MISSING; missing += MISSING) {
             CAPTURE(i);
-            CAPTURE(lacking);
-            const UINT32 memorySize = enough - lacking;
+            CAPTURE(missing);
+            const UINT32 memorySize = enough - missing;
             const std::string attributes = attributesFor(type, old, CBFS_FILE_ALIGNMENT / 2);
+            const std::string wanted = fileOfKind(type, fresh, VOLUME_SIZE, attributes, memorySize);
             const Parsed before(imageWith(fileOfKind(type, old, VOLUME_SIZE, attributes, memorySize)));
             const UModelIndex stage = cbfsFileNamed(before, "changed");
             ItemChanges changes = replacing(before.raw('Q'), data, true);
-            if (i % 2 == 1)
+            if (i % WAYS == NEW_BODY)
                 changes = replacing(stage, fresh, true);
+            else if (i % WAYS == NEW_FILE)
+                changes = replacing(stage, wanted, false);
             std::string image;
             std::vector<BuildLogEntry> log;
             const ReplaceResult result = built(before, changes, image, &log);
-            if (lacking == 0) {
+            if (missing == 0) {
                 CHECK(result.error == ReplaceErrors::None);
-                CHECK(image == imageWith(fileOfKind(type, fresh, VOLUME_SIZE, attributes, memorySize)));
+                CHECK(image == imageWith(wanted));
                 continue;
             }
             CHECK(result.error == ReplaceErrors::OverwritesItself);
@@ -333,10 +335,92 @@ TEST_CASE("A stage packed with LZ4 isn't built when it would overwrite itself in
             CHECK(str(refusal.tried.text) == "CBFS file changed can't be unpacked in the memory it has");
             CHECK(refusal.inTheWay.index == stage);
             CHECK(str(refusal.inTheWay.text)
-                  == str(usprintf(
-                      "The new stream would overwrite itself in the %Xh bytes of memory that the stage has",
-                      memorySize)));
-            CHECK(str(refusal.waysOut) == "Use less new data, or data that is easier to pack");
+                  == str(usprintf("The new stream needs %Xh bytes of memory to be unpacked over itself, "
+                                  "3h more than the stage has",
+                                  enough)));
+            CHECK(str(refusal.waysOut) == "Use new data that is smaller by at least as much");
+        }
+    }
+}
+
+TEST_CASE("A new stream that coreboot doesn't unpack is refused, unless the old one is like that")
+{
+    static const int MANY_LITERAL_BITS = 4;
+    const std::string volume = volumeWith(dataOf(DATA_SIZE / 2));
+    const std::string other = volumeWith(dataOf(DATA_SIZE / 2, 8));
+    const struct {
+        std::string old;
+        std::string fresh;
+        std::string oldLikeIt;
+        const char* reason;
+    } cases[] = {
+        { lz4Stream(volume), storedLz4Frame(other, '\x40'), storedLz4Frame(volume, '\x40'),
+          "The blocks of the new LZ4 stream can refer to each other, which coreboot doesn't support" },
+        { lzmaStream(volume), lzmaStream(other, MANY_LITERAL_BITS), lzmaStream(volume, MANY_LITERAL_BITS),
+          "The new LZMA stream has lc + lp of 4, and coreboot has memory for 3 at most" },
+    };
+    static const size_t KINDS = sizeof(kinds) / sizeof(kinds[0]);
+    static const size_t CASES = sizeof(cases) / sizeof(cases[0]);
+    for (size_t i = 0; i < 2 * CASES * KINDS; i++) {
+        const UINT32 type = kinds[i / 2 / CASES];
+        const bool isBody = i % 2 == 0;
+        for (UINT32 isLikeOld = 0; isLikeOld < 2; isLikeOld++) {
+            CAPTURE(i);
+            CAPTURE(isLikeOld);
+            const size_t number = i / 2 % CASES;
+            const std::string old = isLikeOld ? cases[number].oldLikeIt : cases[number].old;
+            const Parsed before(
+                systemOf({ firstFile(), fileOfKind(type, old, VOLUME_SIZE, ""), emptyFile(LARGE_ROOM * 4) }));
+            const UModelIndex packed = before.model.parent(firstItem(before.model, Types::Volume));
+            const UModelIndex file = cbfsFileNamed(before, "changed");
+            ItemChanges changes = replacing(packed, cases[number].fresh, true);
+            if (!isBody)
+                changes = replacing(file, fileOfKind(type, cases[number].fresh, VOLUME_SIZE, ""), false);
+            std::string image;
+            std::vector<BuildLogEntry> log;
+            const ReplaceResult result = built(before, changes, image, &log);
+            if (isLikeOld) {
+                CHECK(result.error == ReplaceErrors::None);
+                continue;
+            }
+            CHECK(result.error == ReplaceErrors::UnusableStream);
+            const BuildRefusal refusal = refusalOf(before.model, changes, result, log);
+            CHECK(refusal.inTheWay.index == changes.replacements[0].index);
+            CHECK(str(refusal.inTheWay.text) == cases[number].reason);
+            CHECK(str(refusal.waysOut) == "Pack the new data with settings that coreboot supports");
+        }
+    }
+}
+
+TEST_CASE("A whole new CBFS file with code that is too large for its memory is refused")
+{
+    static const UINT32 types[] = { CBFS_FILE_STAGE, CBFS_FILE_OLD_STAGE, CBFS_FILE_PAYLOAD };
+    static const size_t STREAMS = 3; // Two packers, and data that isn't packed
+    const std::string volume = volumeWith(dataOf(DATA_SIZE / 2));
+    for (size_t i = 0; i < STREAMS * sizeof(types) / sizeof(types[0]); i++) {
+        const UINT32 type = types[i / STREAMS];
+        const bool isPacked = i % STREAMS < 2;
+        const std::string stream = isPacked ? packers[i % STREAMS](volume) : volume;
+        for (UINT32 missing = 0; missing < 2; missing++) {
+            CAPTURE(i);
+            CAPTURE(missing);
+            const UINT32 spare = missing ? 0 : 0x40; // For a stage that is unpacked over itself
+            const std::string fresh = fileOfKind(type, stream, VOLUME_SIZE, "", VOLUME_SIZE + spare - missing);
+            const Parsed before(systemOf({ firstFile(), emptyFile(LARGE_ROOM * 4), lastFile() }));
+            const UModelIndex system = firstItem(before.model, Types::CbfsFileSystem);
+            const UModelIndex empty = before.model.index(1, 0, system);
+            const ItemChanges changes = replacing(empty, fresh, false);
+            std::string image;
+            std::vector<BuildLogEntry> log;
+            const ReplaceResult result = built(before, changes, image, &log);
+            CHECK((result.error == ReplaceErrors::OtherUnpackedSize) == (missing == 1));
+            if (missing == 0) {
+                CHECK(result.error == ReplaceErrors::None);
+                continue;
+            }
+            const BuildRefusal refusal = refusalOf(before.model, changes, result, log);
+            CHECK(str(refusal.inTheWay.text) == "Has 4000h bytes of code, but memory for 3FFFh");
+            CHECK(str(refusal.waysOut) == "Give it more memory in its header, or use less code");
         }
     }
 }
@@ -540,7 +624,10 @@ TEST_CASE("A new stream for a CBFS file unpacks to what its memory holds")
                 const BuildRefusal refusal = refusalOf(before.model, replacing(packed, fresh, true), result, log);
                 CHECK(refusal.inTheWay.index == packed);
                 CHECK(str(refusal.inTheWay.text) == str(usprintf(reasons[isOtherFsp], sizes[k])));
-                CHECK(str(refusal.waysOut) == waysOut[isOtherFsp]);
+                std::string wayOut = waysOut[isOtherFsp];
+                if (i % PACKERS == 1 && (kind == CBFS_FILE_STAGE || kind == CBFS_FILE_OLD_STAGE))
+                    wayOut = "Use one that unpacks to 4FF3h bytes at most"; // What no stream does without
+                CHECK(str(refusal.waysOut) == wayOut);
                 continue;
             }
             REQUIRE(result.error == ReplaceErrors::None);
@@ -835,20 +922,23 @@ TEST_CASE("The hash of a CBFS file goes with it when an empty one takes its plac
     CHECK(asked(before, replacing(index, without, false), notes) == std::vector<std::string>(1, "broken-hash"));
 }
 
-TEST_CASE("A whole new CBFS file that states too few unpacked bytes asks")
+TEST_CASE("A whole new CBFS file that states too few unpacked bytes asks, and one with too many doesn't")
 {
     const std::string stream = lz4Stream(volumeWith(dataOf(DATA_SIZE / 2)));
     const Parsed before(systemOf({ firstFile(), packedFile(stream), lastFile() }));
     const UModelIndex file = cbfsFileNamed(before, "changed");
-    for (UINT32 lacking = 0; lacking < 2; lacking++) {
-        CAPTURE(lacking);
+    // coreboot only makes a buffer of the stated size
+    static const size_t sizes[] = { VOLUME_SIZE - 1, VOLUME_SIZE, VOLUME_SIZE + 0x1000 };
+    for (size_t i = 0; i < sizeof(sizes) / sizeof(sizes[0]); i++) {
+        CAPTURE(i);
         const std::string fresh =
             cbfsFile(CBFS_FILE_RAW, "changed", lz4Stream(volumeWith(dataOf(DATA_SIZE / 2, 8))),
-                     compression(stream, VOLUME_SIZE - lacking));
+                     compression(stream, sizes[i]));
         REQUIRE(aligned(fresh).size() == aligned(packedFile(stream)).size());
         std::vector<std::string> notes;
+        const size_t questions = sizes[i] < VOLUME_SIZE ? 1 : 0;
         CHECK(asked(before, replacing(file, fresh, false), notes)
-              == std::vector<std::string>(lacking, "own-file"));
+              == std::vector<std::string>(questions, "own-file"));
     }
 }
 
