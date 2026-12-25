@@ -45,14 +45,17 @@ void print_usage()
         << "                             [ -p PATTERN_1 ... ]" << std::endl
         << "         Dump only the given items, without report or GUID database. A GUID selects the FFS files"
         << std::endl
-        << "         with it, any other text the items with that name or text, such as ME partitions." << std::endl
+        << "         and volumes with it, any other text the items with that name or text, such as ME partitions."
+        << std::endl
         << "         Every item selected is dumped with everything inside it. Without -o, one item goes into"
         << std::endl
         << "         the .dump folder, and each of several into a numbered folder of its own there." << std::endl
         << "         Type is section type or FF to ignore. Mode is one of: all, body, unc_data, header, info, file." << std::endl
         << "         Modes other than all and info skip items with children, except sections of the given type,"
         << std::endl
-        << "         and in unc_data mode items with uncompressed data." << std::endl
+        << "         and in unc_data mode items with uncompressed data. The GUID of a volume in file mode"
+        << std::endl
+        << "         dumps each file of the volume under its name." << std::endl
         << "         Pattern is hex digits, . for any digit: an item is dumped only when it holds the pattern"
         << std::endl
         << "         in its header or body, or in anything inside it, decompressed data included." << std::endl

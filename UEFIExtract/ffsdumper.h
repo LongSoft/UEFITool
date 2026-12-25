@@ -35,6 +35,7 @@ public:
     explicit FfsDumper(TreeModel* treeModel)
         : model(treeModel),
           dumped(false),
+          volumesAsFiles(false),
           counterHeader(0),
           counterBody(0),
           counterUncData(0),
@@ -52,6 +53,7 @@ public:
 private:
     USTATUS recursiveDump(const UModelIndex & root, const UString & path, const DumpMode dumpMode,
                           const UINT8 sectionType, const UString & selector, const bool patternFound);
+    USTATUS dumpFilesOfVolumes(const UModelIndex & index, const UString & path, const EFI_GUID & guid);
     bool isSelected(const UModelIndex & index, const UString & selector) const;
     bool holdsPattern(const UModelIndex & index) const;
     bool holdsPattern(const UByteArray & data) const;
@@ -61,6 +63,7 @@ private:
     UString currentPath;
     UString dumpPath;
     bool dumped;
+    bool volumesAsFiles; // A GUID in file mode, for which a volume gives its files
     int counterHeader, counterBody, counterUncData, counterRaw, counterInfo;
     std::set<UModelIndex> fileList;
     std::vector<UINT8> pattern, patternMask;

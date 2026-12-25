@@ -15,33 +15,63 @@ WITHOUT WARRANTIES OR REPRESENTATIONS OF ANY KIND, EITHER EXPRESS OR IMPLIED.
 #include "ffsdumper.h"
 #include "../common/bytereader.h"
 #include "../common/formats/uefi/uefi_section.h"
+#include "../common/formats/uefi/uefi_volume.h"
 #include "../common/records.h"
 #include "../common/utility.h"
 
 #include <cctype>
+#include <cstddef>
+#include <cstring>
 #include <fstream>
 #include <iomanip>
 #include <iostream>
 #include <sstream>
 #include <string>
 
-// The GUID in an item's header at the given offset, or an empty string when the header is too short for one.
-// Padding has no header and most sections a 4-byte one, so the GUID can't be read without checking.
-static UString headerGuid(const UByteArray & header, const UINT32 offset)
+static bool isSameGuid(const EFI_GUID & first, const EFI_GUID & second)
 {
-    EFI_GUID guid;
-    if (!ByteReader(header).read(offset, guid))
-        return UString();
-    return guidToUString(guid);
+    return memcmp(&first, &second, sizeof(first)) == 0;
 }
 
-// The GUID of a file, or the one the header of any other item starts with. Not every file header starts with it
-static UString itemGuid(const TreeModel* model, const UModelIndex & index)
+// Whether an item's header holds the GUID at the offset. Padding has no header and most sections a 4-byte one, so
+// it can't be read without checking
+static bool isGuidInHeader(const UByteArray & header, const UINT32 offset, const EFI_GUID & guid)
+{
+    EFI_GUID found;
+    return ByteReader(header).read(offset, found) && isSameGuid(found, guid);
+}
+
+// Compares the GUID of a file, or the one the header of any other item starts with. Not every file header starts
+// with it
+static bool isItemWithGuid(const TreeModel* model, const UModelIndex & index, const EFI_GUID & guid)
 {
     FILE_RECORD fileRecord = { };
     if (model->record(index, fileRecord))
-        return guidToUString(fileRecord.guid);
-    return headerGuid(model->header(index), 0);
+        return isSameGuid(fileRecord.guid, guid);
+    return isGuidInHeader(model->header(index), 0, guid);
+}
+
+// Compares the GUID the tree shows for a volume: the one in its extended header, or without one that of its file
+// system
+static bool isVolumeWithGuid(const TreeModel* model, const UModelIndex & index, const EFI_GUID & guid)
+{
+    if (model->type(index) != Types::Volume)
+        return false;
+    VOLUME_RECORD record = { };
+    if (model->record(index, record) && record.hasExtendedHeader)
+        return isSameGuid(record.extendedHeaderGuid, guid);
+    return isGuidInHeader(model->header(index), (UINT32)offsetof(EFI_FIRMWARE_VOLUME_HEADER, FileSystemGuid),
+                          guid);
+}
+
+// The name of an item's folder in a dump: its row, and its text or name. The text of a volume isn't its name
+static UString itemFolderName(const TreeModel* model, const UModelIndex & index)
+{
+    const bool useText = model->type(index) != Types::Volume && !model->text(index).isEmpty();
+    const UString itemName = useText ? model->text(index) : model->name(index);
+    UString name = usprintf("%d %s", index.row(), itemName.toLocal8Bit());
+    fixFileName(name, false);
+    return name;
 }
 
 // A GUID is written as 8-4-4-4-12 hex digits. ustringToGuid can't tell, as it takes any text that starts with one
@@ -78,6 +108,11 @@ USTATUS FfsDumper::dump(const UModelIndex & root, const UString & path, const Du
     fileList.clear();
     this->pattern = pattern;
     this->patternMask = patternMask;
+    EFI_GUID guid = { };
+    volumesAsFiles = dumpMode == DUMP_FILE
+        && sectionType == IgnoreSectionType
+        && isGuidString(selector)
+        && ustringToGuid(selector, guid);
 
     if (changeDirectory(path)) {
         fprintf(stderr, "Directory \"%s\" already exists.\n", static_cast<const char*>(path.toLocal8Bit()));
@@ -88,6 +123,8 @@ USTATUS FfsDumper::dump(const UModelIndex & root, const UString & path, const Du
     dumpPath = path;
 
     USTATUS result = recursiveDump(root, path, dumpMode, sectionType, selector, false);
+    if (!result && volumesAsFiles)
+        result = dumpFilesOfVolumes(root, path, guid);
     if (result) {
         fprintf(stderr, "Dump into \"%s\" stopped: %s.\n", static_cast<const char*>(path.toLocal8Bit()),
                 static_cast<const char*>(errorCodeToUString(result).toLocal8Bit()));
@@ -104,18 +141,25 @@ USTATUS FfsDumper::dump(const UModelIndex & root, const UString & path, const Du
     return U_SUCCESS;
 }
 
-// A GUID selects the files with that GUID, with everything in them, and freeform sections of that subtype GUID.
-// Any other text selects the items with that name or text, with everything below them: ME partitions and CPD
-// entries, for one, have no GUID to select them by
+// A GUID selects the files and volumes with that GUID, with everything in them, and freeform sections of that
+// subtype GUID. In file mode, volumes are left to dumpFilesOfVolumes. Any other text selects the items with that
+// name or text, with everything below them: ME partitions and CPD entries, for one, have no GUID to select them by
 bool FfsDumper::isSelected(const UModelIndex & index, const UString & selector) const
 {
     if (selector.isEmpty())
         return true;
-    if (isGuidString(selector)) {
-        return (model->subtype(index) == EFI_SECTION_FREEFORM_SUBTYPE_GUID
-                && headerGuid(model->header(index), sizeof(EFI_COMMON_SECTION_HEADER)) == selector)
-            || itemGuid(model, index) == selector
-            || itemGuid(model, model->findParentOfType(index, Types::File)) == selector;
+    EFI_GUID guid;
+    if (isGuidString(selector) && ustringToGuid(selector, guid)) {
+        if ((model->subtype(index) == EFI_SECTION_FREEFORM_SUBTYPE_GUID
+             && isGuidInHeader(model->header(index), sizeof(EFI_COMMON_SECTION_HEADER), guid))
+            || isItemWithGuid(model, index, guid)
+            || isItemWithGuid(model, model->findParentOfType(index, Types::File), guid))
+            return true;
+        for (UModelIndex current = index; current.isValid() && !volumesAsFiles; current = model->parent(current)) {
+            if (isVolumeWithGuid(model, current, guid))
+                return true;
+        }
+        return false;
     }
     for (UModelIndex current = index; current.isValid(); current = model->parent(current)) {
         if (model->name(current) == selector || model->text(current) == selector)
@@ -308,22 +352,40 @@ USTATUS FfsDumper::recursiveDump(const UModelIndex & index, const UString & path
 
     for (int i = 0; i < model->rowCount(index); i++) {
         UModelIndex childIndex = index.child(i, 0);
-        bool useText = FALSE;
-        if (model->type(childIndex) != Types::Volume)
-            useText = !model->text(childIndex).isEmpty();
-
         UString childPath = path;
-        if (dumpMode == DUMP_ALL || dumpMode == DUMP_CURRENT) {
-            UString name =
-                usprintf("%d %s", i, (useText ? model->text(childIndex) : model->name(childIndex)).toLocal8Bit());
-            fixFileName(name, false);
-            childPath = usprintf("%s/%s", path.toLocal8Bit(), name.toLocal8Bit());
-        }
+        if (dumpMode == DUMP_ALL || dumpMode == DUMP_CURRENT)
+            childPath = path + UString("/") + itemFolderName(model, childIndex);
         result = recursiveDump(childIndex, childPath, dumpMode, sectionType, selector, found);
         if (result)
             return result;
     }
 
+    return U_SUCCESS;
+}
+
+// Writes every file of each volume with the GUID, under the name of its item and in the folder a dump of all items
+// has for the volume. Without their names, nobody finds one driver among the hundred of a volume
+USTATUS FfsDumper::dumpFilesOfVolumes(const UModelIndex & index, const UString & path, const EFI_GUID & guid)
+{
+    const bool isSelectedVolume = isVolumeWithGuid(model, index, guid) && (pattern.empty() || holdsPattern(index));
+    for (int i = 0; i < model->rowCount(index); i++) {
+        const UModelIndex child = model->index(i, 0, index);
+        const UString childPath = path + UString("/") + itemFolderName(model, child);
+        if (isSelectedVolume && model->type(child) == Types::File) {
+            if (!makePath(path)) {
+                fprintf(stderr, "Cannot create directory \"%s\".\n", static_cast<const char*>(path.toLocal8Bit()));
+                return U_DIR_CREATE;
+            }
+            const USTATUS result = writeFile(childPath + UString(".ffs"),
+                                             model->header(child) + model->body(child) + model->tail(child));
+            if (result)
+                return result;
+            dumped = true;
+        }
+        const USTATUS result = dumpFilesOfVolumes(child, childPath, guid);
+        if (result)
+            return result;
+    }
     return U_SUCCESS;
 }
 

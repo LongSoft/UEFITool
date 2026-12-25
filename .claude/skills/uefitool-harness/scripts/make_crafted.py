@@ -345,6 +345,15 @@ def volume(files, size=0x2000, fs_guid=None, empty=0xFF):
     return v + fill * (size - len(v))
 
 
+def named_volume(name, files, size=0x1000):
+    """An FFSv2 volume with an extended header that holds its GUID, in front of the files."""
+    extended = guid_bytes(name) + struct.pack('<I', 0x14)
+    v = bytearray(volume([extended] + files, size))
+    struct.pack_into('<HH', v, 0x32, 0, 0x48)
+    struct.pack_into('<H', v, 0x32, (-sum(struct.unpack('<36H', v[:0x48]))) & 0xFFFF)
+    return bytes(v)
+
+
 def pad_files_erase_polarity_0():
     """Pad files of 00h in a volume of erase polarity 0, one with data after its free space. Pad files took FFh
     as their empty byte whatever their volume's polarity, so their 00h read as data."""

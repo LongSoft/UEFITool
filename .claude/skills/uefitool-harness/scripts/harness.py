@@ -2318,34 +2318,60 @@ def dump_by_type_image():
     return image, dumps
 
 
-def several_dump_cases(extract, work):
-    """Dumps of several items without output folders: cases of cmd_cli"""
+def volume_dump_cases(extract, work):
+    """Dumps of several items without output folders, and of volumes by their GUID: cases of cmd_cli. The GUID
+    database of the working directory names one of the files, which its GUID must still select."""
     import make_crafted as mc
-    guids = ['44444444-0000-0000-0000-00000000000%d' % n for n in range(3)]
-    missing, first, second = guids
-    files = [mc.ffs_file(first, 0x01, b'first file'), mc.ffs_file(second, 0x01, b'second file')]
-    image = mc.volume(files)
+    guids = ['44444444-0000-0000-0000-00000000000%d' % n for n in range(6)]
+    name, first, second, holder, inner, other = guids
+    files = [mc.ffs_file(guid, 0x01, body) for guid, body in ((first, b'first file'), (second, b'second file'),
+                                                              (inner, b'inner file'), (other, b'other file'))]
+    plain = mc.volume([files[2]], size=0x1000)
+    image = (mc.named_volume(name, [files[0], mc.ffs_file(holder, 0x0B, mc.section(0x17, plain)), files[1]],
+                             size=0x2000) + mc.volume([files[3]], size=0x1000))
+    with open(os.path.join(work, 'guids.csv'), 'w') as f:
+        f.write('%s,NamedFile\n' % second)
 
-    def case(title, arguments, succeeds, expected):
+    def case(title, arguments, succeeds, expected, folder='.dump'):
         path = os.path.join(work, title.replace(' ', '-') + '.bin')
         with open(path, 'wb') as f:
             f.write(image)
+        if folder != '.dump':
+            arguments = arguments + ['-o', path + folder]
         return ('dump: ' + title, [extract, path] + arguments, succeeds,
-                dict((path + '.dump/' + f, data) for f, data in expected.items()), None)
+                dict((path + folder + '/' + f, data) for f, data in expected.items()), None)
     exists = case('several, folder exists', [first, second], False, {'1 ' + first: None})
     os.mkdir(exists[1][1] + '.dump')
     with open(exists[1][1] + '.dump/kept', 'w') as f:
         f.write('of the user')
-    two = ['-m', 'file', 'file']
+    file_mode, two = ['-m', 'file'], ['-m', 'file', 'file']
+    top, below = '0 %s/' % name, '0 %s/1 %s/0 Volume image section/' % (name, holder)
+    ffs2 = '8C8CE578-8A3D-4F1C-9935-896185C32DD3'
     return [case('several items', [first, second] + two, True,
                  {'1 %s/file.ffs' % first: files[0], '2 %s/file.ffs' % second: files[1]}),
             case('an item twice', [first, first, '-m', 'body', 'file'], True,
                  {'1 %s/body.bin' % first: b'first file', '2 %s/file.ffs' % first: files[0]}),
-            case('one of two is missing', [missing, second] + two, False,
+            case('one of two is missing', [ffs2[::-1], second] + two, False,
                  {'2 %s/file.ffs' % second: files[1]}),
-            case('both are missing', [missing, missing[::-1]], False, {'1 ' + missing: None}),
+            case('both are missing', [name[::-1], ffs2[::-1]], False, {'1 ' + name[::-1]: None}),
             exists,
-            case('one item', [first, '-m', 'file'], True, {'file.ffs': files[0]})]
+            case('one item', [first] + file_mode, True, {'file.ffs': files[0]}),
+            case('GUID in small letters', [ffs2.lower()] + file_mode, True,
+                 {'1 %s/0 %s.ffs' % (ffs2, other): files[3]}, '.out'),
+            case('files of a volume', [name] + file_mode, True,
+                 {top + '0 %s.ffs' % first: files[0], top + '2 NamedFile.ffs': files[1],
+                  below + '0 %s/0 %s.ffs' % (ffs2, inner): None, '1 %s/0 %s.ffs' % (ffs2, other): None}, '.out'),
+            case('files of two volumes', [ffs2] + file_mode, True,
+                 {below + '0 %s/0 %s.ffs' % (ffs2, inner): files[2], '1 %s/0 %s.ffs' % (ffs2, other): files[3],
+                  top + '0 %s.ffs' % first: None}, '.out'),
+            case('all of a volume', [name], True,
+                 {top + '0 %s/body.bin' % first: b'first file',
+                  below + '0 %s/0 %s/body.bin' % (ffs2, inner): b'inner file',
+                  '1 %s/0 %s/body.bin' % (ffs2, other): None}, '.out'),
+            case('pattern in a volume', [ffs2, '-p', b'other file'.hex()] + file_mode, True,
+                 {'1 %s/0 %s.ffs' % (ffs2, other): files[3], below + '0 %s/0 %s.ffs' % (ffs2, inner): None},
+                 '.out'),
+            case('by a name of the database', ['NamedFile', '-m', 'body'], True, {'body.bin': b'second file'})]
 
 
 def pem_key_ending(curve, tail):
@@ -2445,7 +2471,7 @@ def cmd_cli(a):
             f.write(keys_image)
         cases.append(('dump: Boot Guard keys', [extract, keyed, 'dump'], True,
                       dict((os.path.join(keyed + '.dump', f), check) for f, check in key_files.items()), None))
-        cases += several_dump_cases(extract, work)
+        cases += volume_dump_cases(extract, work)
         for name, mode, text, expected in finds:
             cases.append((name, [find, typed, mode, 'sections', text.hex().upper()], True, {}, expected))
         patterns = os.path.join(work, 'patterns.txt')
