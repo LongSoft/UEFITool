@@ -77,6 +77,7 @@ the volume header in the first system chunk.
 
 ## What is verified
 
+- **The checksum of each page header**, a CRC-8 (polynomial 7, start value 1) of the first 16 bytes.
 - **The checksum of each chunk** the table leads to. A chunk of zeros with a zero checksum is one that a file reserves
   without writing it.
 - **The default files hash** in the [manifest](intel_me_manifest.md) of a code partition without the module `intl.cfg`.
@@ -91,6 +92,7 @@ the chunks of a file lie apart.
 |---|---|---|---|
 | CSEFS-001 | warning | CSE file system chunks with a wrong checksum: ... | file system |
 | CSEFS-002 | warning | CSE file system files that can't be read: ..., the first has the number ... | file system |
+| CSEFS-003 | warning | CSE file system pages with a wrong header checksum: ... | file system |
 
 ## Decisions
 
@@ -101,7 +103,6 @@ the chunks of a file lie apart.
 ## Not done yet
 
 - The names and places of the single files in the default and the vendor files aren't shown.
-- The checksum of the page header isn't verified.
 - The backup of the file system in the partition `MFSB` of some servers has another format, with that tag.
 
 ## Not known

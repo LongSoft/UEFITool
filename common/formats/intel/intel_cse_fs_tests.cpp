@@ -67,12 +67,28 @@ static std::string chunkOf(const std::string & data, const UINT32 number)
     return chunk;
 }
 
+// The checksum of a page header one bit at a time
+static UINT32 headerChecksum(const std::string & page)
+{
+    const size_t size = offsetof(CSE_FS_PAGE_HEADER, Checksum);
+    UINT32 crc = 1;
+    for (size_t i = 0; i < size * 8; i++) {
+        const UINT32 bit = ((UINT8)page[i / 8] >> (7 - i % 8)) & 1;
+        const UINT32 top = crc >> 7;
+        crc = (crc << 1) & 0xFF;
+        if (top != bit)
+            crc ^= 7;
+    }
+    return crc;
+}
+
 static std::string pageHeader(const UINT32 sequenceNumber, const UINT32 firstChunk)
 {
     std::string page(PAGE, '\xFF');
     put(page, offsetof(CSE_FS_PAGE_HEADER, Signature), CSE_FS_PAGE_SIGNATURE, 4);
     put(page, offsetof(CSE_FS_PAGE_HEADER, SequenceNumber), sequenceNumber, 4);
     put(page, offsetof(CSE_FS_PAGE_HEADER, FirstChunk), firstChunk, 2);
+    put(page, offsetof(CSE_FS_PAGE_HEADER, Checksum), headerChecksum(page), 1);
     return page;
 }
 
@@ -243,6 +259,43 @@ TEST_CASE("Damaged chunks and files of a CSE file system are reported")
               == cases[i].wrongFile);
         CHECK(model.rowCount(firstItem(model, Types::CseFileSystem)) == cases[i].files);
     }
+}
+
+TEST_CASE("A wrong checksum in the header of a page is reported, and the page is read all the same")
+{
+    const std::string good = fileSystem(someFiles());
+    const size_t erased = PAGE; // Its page has no header
+    const struct {
+        size_t offset;
+        const char* message;
+    } cases[] = {
+        { offsetof(CSE_FS_PAGE_HEADER, EraseCount), "CSE file system pages with a wrong header checksum: 1" },
+        { 2 * PAGE + offsetof(CSE_FS_PAGE_HEADER, Checksum),
+          "CSE file system pages with a wrong header checksum: 1" },
+        { offsetof(CSE_FS_PAGE_HEADER, Reserved), NULL },
+        { erased, NULL },
+    };
+    for (size_t i = 0; i < sizeof(cases) / sizeof(cases[0]); i++) {
+        CAPTURE(i);
+        std::string volume = good;
+        volume[cases[i].offset] ^= 1;
+        TreeModel model;
+        FfsParser parser(&model);
+        REQUIRE(parser.parse(toBytes(regionWith(volume))) == U_SUCCESS);
+        CHECK(model.rowCount(firstItem(model, Types::CseFileSystem)) == 3);
+        CHECK(hasMessage(parser, "CSE file system pages") == (cases[i].message != NULL));
+        if (cases[i].message != NULL)
+            CHECK(hasMessage(parser, cases[i].message));
+    }
+
+    // A header with the checksum that the firmware computed for it
+    std::string header(sizeof(CSE_FS_PAGE_HEADER), '\0');
+    put(header, 0, CSE_FS_PAGE_SIGNATURE, 4);
+    put(header, offsetof(CSE_FS_PAGE_HEADER, SequenceNumber), 5, 4);
+    put(header, offsetof(CSE_FS_PAGE_HEADER, EraseCount), 0x12, 4);
+    put(header, offsetof(CSE_FS_PAGE_HEADER, NextErasePage), 3, 2);
+    put(header, offsetof(CSE_FS_PAGE_HEADER, FirstChunk), 0x2A, 2);
+    CHECK(headerChecksum(header) == 0xC0);
 }
 
 TEST_CASE("Files of a CSE file system that share chunks or run in circles are read once")

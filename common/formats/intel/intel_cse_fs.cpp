@@ -15,8 +15,7 @@
 #include "intel_cse_fs.h"
 
 #include <algorithm>
-#include <set>
-#include <utility>
+#include <cstddef>
 #include <vector>
 
 #include "../../bytereader.h"
@@ -30,6 +29,27 @@ static const UINT16 CRC16_START = 0xFFFF;
 static const UINT16 CRC14_MASK = 0x3FFF; // The numbers of chunks are hidden with a CRC of 14 bits
 static const UINT16 CRC_TOP_BIT = 0x8000;
 static const UINT32 BITS_PER_BYTE = 8;
+
+static const UINT8 CRC8_POLYNOMIAL = 0x07;
+static const UINT8 CRC8_START = 1;
+static const UINT8 CRC8_TOP_BIT = 0x80;
+
+// The checksum of a page header, over all fields in front of it
+static UINT8 pageChecksum(const CSE_FS_PAGE_HEADER & header)
+{
+    const UINT8* bytes = reinterpret_cast<const UINT8*>(&header);
+    UINT8 crc = CRC8_START;
+    for (size_t i = 0; i < offsetof(CSE_FS_PAGE_HEADER, Checksum); i++) {
+        crc ^= bytes[i];
+        for (UINT32 bit = 0; bit < BITS_PER_BYTE; bit++) {
+            const bool isSet = (crc & CRC8_TOP_BIT) != 0;
+            crc = (UINT8)(crc << 1);
+            if (isSet)
+                crc ^= CRC8_POLYNOMIAL;
+        }
+    }
+    return crc;
+}
 
 static UINT16 crc16Step(const UINT16 crc, const UINT8 value)
 {
@@ -64,7 +84,15 @@ static UINT16 hidingValue(const UINT16 previousNumber)
 typedef std::vector<UINT32> ChunkPlaces;
 
 struct CseFileSystem {
-    CseFileSystem() : header(), pageCount(0), systemPages(0), dataPages(0), firstDataChunk(0), damagedChunks(0) { }
+    CseFileSystem()
+        : header(),
+          pageCount(0),
+          systemPages(0),
+          dataPages(0),
+          firstDataChunk(0),
+          damagedChunks(0),
+          damagedHeaders(0)
+    { }
 
     CSE_FS_VOLUME_HEADER header;
     std::vector<UINT16> table;
@@ -74,6 +102,7 @@ struct CseFileSystem {
     UINT32 dataPages;
     UINT32 firstDataChunk;
     UINT32 damagedChunks;
+    UINT32 damagedHeaders;
 };
 
 // A page with its place, so that they can be read from the oldest to the newest
@@ -85,7 +114,7 @@ struct CsePage {
     bool operator<(const CsePage & other) const { return sequenceNumber < other.sequenceNumber; }
 };
 
-static std::vector<CsePage> findPages(const ByteReader & reader)
+static std::vector<CsePage> findPages(const ByteReader & reader, UINT32 & damagedHeaders)
 {
     std::vector<CsePage> pages;
     CSE_FS_PAGE_HEADER header;
@@ -93,6 +122,8 @@ static std::vector<CsePage> findPages(const ByteReader & reader)
          offset += CSE_FS_PAGE_SIZE) {
         if (header.Signature != CSE_FS_PAGE_SIGNATURE)
             continue;
+        if (header.Checksum != pageChecksum(header))
+            damagedHeaders++;
         const CsePage page = { header.SequenceNumber, (UINT32)offset, header.FirstChunk };
         pages.push_back(page);
     }
@@ -153,7 +184,7 @@ static bool readChunk(const ByteReader & reader, CseFileSystem & fileSystem, con
 
 static bool readFileSystem(const ByteReader & reader, CseFileSystem & fileSystem)
 {
-    const std::vector<CsePage> pages = findPages(reader);
+    const std::vector<CsePage> pages = findPages(reader, fileSystem.damagedHeaders);
     fileSystem.pageCount = (UINT32)(reader.size() / CSE_FS_PAGE_SIZE);
     for (size_t i = 0; i < pages.size(); i++) {
         if (pages[i].firstChunk == 0) {
@@ -279,6 +310,10 @@ void parseCseFileSystem(ParserContext & context, const UByteArray & partition, c
         context.msgWarning(CseFsMessages::ChunksDamaged,
                            usprintf("CSE file system chunks with a wrong checksum: %u", fileSystem.damagedChunks),
                            index);
+    if (fileSystem.damagedHeaders > 0)
+        context.msgWarning(
+            CseFsMessages::PageHeadersDamaged,
+            usprintf("CSE file system pages with a wrong header checksum: %u", fileSystem.damagedHeaders), index);
     if (damagedFiles > 0)
         context.msgWarning(CseFsMessages::FilesDamaged,
                            usprintf("CSE file system files that can't be read: %u, ", damagedFiles)

@@ -27,6 +27,7 @@ namespace CseFsMessages {
 enum CseFsMessage {
     ChunksDamaged = MessageFormats::CseFs + 1,
     FilesDamaged = MessageFormats::CseFs + 2,
+    PageHeadersDamaged = MessageFormats::CseFs + 3,
 };
 }
 
