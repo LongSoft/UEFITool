@@ -17,7 +17,7 @@ WITHOUT WARRANTIES OR REPRESENTATIONS OF ANY KIND, EITHER EXPRESS OR IMPLIED.
 #include "modular.h"
 #include <string.h>
 
-// Keys go up to 4096 bits, well above Boot Guard's 2048 and 3072, and the longest hash is SHA512's
+// Keys go up to 8192 bits, well above Boot Guard's 2048 and 3072, and the longest hash is SHA512's
 #define RSA_MAX_SIZE      MODULAR_MAX_SIZE
 #define RSA_MAX_HASH_SIZE SHA512_HASH_SIZE
 

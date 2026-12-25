@@ -21,8 +21,8 @@ extern "C" {
 #endif
 
 // Arithmetic modulo an odd number, for the checks of public key signatures. They work on public data only, so
-// nothing here has to run in constant time. The longest moduli are those of 4096-bit RSA keys
-#define MODULAR_MAX_SIZE  512
+// nothing here has to run in constant time. The longest moduli are those of 8192-bit RSA keys
+#define MODULAR_MAX_SIZE  1024
 #define MODULAR_MAX_WORDS (MODULAR_MAX_SIZE / 4)
 
 // A number in 32-bit words, the least significant first, with two more for the carries of a Montgomery
