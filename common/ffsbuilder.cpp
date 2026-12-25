@@ -2542,14 +2542,17 @@ void FfsBuilder::addBuiltFacts(const UModelIndex & index, const BuiltBytes & ite
     facts.hasOtherSize = (UINT32)item.bytes.size() != model->fullSize(index);
     const UINT8 type = model->type(index);
     const ItemReplacement* const replacement = replacementOf(index);
-    const bool hasNewHeader = headerGrowthOf(index) != 0 || (replacement && !replacement->isBody);
+    const bool isWhole = replacement && !replacement->isBody;
+    const bool hasNewHeader = headerGrowthOf(index) != 0 || isWhole;
     const UModelIndex volume = model->findParentOfType(index, Types::Volume);
     if (hasNewHeader && versionOf(volume) != 0) {
         facts.ffsVersion = versionOf(volume);
         if (type == Types::File)
             readFileSizes(item.bytes, facts);
-        else if (type == Types::Section)
+        else if (type == Types::Section && isWhole)
             readSectionSizes(item.bytes, facts);
+        else if (type == Types::Section)
+            facts.headerSize += headerGrowthOf(index);
     }
     if (type == Types::CbfsFile)
         facts.tailSize = item.tailSize;

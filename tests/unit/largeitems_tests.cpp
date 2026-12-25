@@ -18,6 +18,8 @@ WITHOUT WARRANTIES OR REPRESENTATIONS OF ANY KIND, EITHER EXPRESS OR IMPLIED.
 #include "../../common/builderfields.h"
 #include "../../common/buildoutcome.h"
 #include "../../common/buildsession.h"
+#include "../../common/bytereader.h"
+#include "../../common/compression/tiano.h"
 #include "../../common/ffsbuilder.h"
 #include "../../common/formats/uefi/uefi_file.h"
 #include "../../common/formats/uefi/uefi_section.h"
@@ -305,6 +307,56 @@ TEST_CASE("The volume in a packed section gets the longer header, and the packed
     CHECK(after.model.headerSize(after.file('V')) == FILE_HEADER);
     CHECK(hasVersion3(after, volumeOfFile(after, 'V')));
     CHECK(entriesOf(log, BuildResults::Linked).empty());
+}
+
+// What a compressed section states as the size of its data
+static UINT32 statedSize(const Parsed & parsed, const UModelIndex & section)
+{
+    const UByteArray header = parsed.model.header(section);
+    const size_t size = (size_t)header.size();
+    REQUIRE(size > sizeof(EFI_COMPRESSION_SECTION));
+    EFI_COMPRESSION_SECTION compression = { };
+    REQUIRE(ByteReader(header).read(size - sizeof(compression), compression));
+    return compression.UncompressedLength;
+}
+
+static const size_t ADDED = 0x40;
+
+// Data in a compressed section get longer, and its header has to have another size then
+static void checkPackedSection(const std::string & packed, const size_t oldHeader, const size_t newHeader)
+{
+    const std::string file = ffsFile('V', EFI_FV_FILETYPE_FREEFORM, packed);
+    const Parsed before(imageWith(file, EFI_FIRMWARE_FILE_SYSTEM3_GUID));
+    const UModelIndex section = before.model.index(0, 0, before.file('V'));
+    REQUIRE(before.model.headerSize(section) == oldHeader + sizeof(EFI_COMPRESSION_SECTION));
+    const UModelIndex data = before.model.index(0, 0, section);
+    REQUIRE(statedSize(before, section) == before.model.fullSize(data));
+    const std::string longer = textOf(before.model.body(data)) + std::string(ADDED, 'n');
+    std::string image;
+    REQUIRE(built(before, replacing(data, longer, true), image).error == ReplaceErrors::None);
+    const Parsed after(image);
+    CHECK(after.messages == before.messages);
+    const UModelIndex newSection = after.model.index(0, 0, after.file('V'));
+    CHECK(after.model.headerSize(newSection) == newHeader + sizeof(EFI_COMPRESSION_SECTION));
+    const UModelIndex newData = after.model.index(0, 0, newSection);
+    CHECK(statedSize(after, newSection) == after.model.fullSize(newData));
+    CHECK(textOf(after.model.body(newData)) == longer);
+}
+
+TEST_CASE("A packed section states the size of its data behind a longer header, and behind a shorter one again")
+{
+    const std::string data = ffsSection(EFI_SECTION_RAW, std::string(0x40, 'd'));
+    const std::string packed =
+        compressedSection(tianoCompress(toBytes(data), COMPRESSION_ALGORITHM_TIANO), (UINT32)data.size());
+    checkPackedSection(textOf(withSectionHeader(toBytes(packed), true)), sizeof(EFI_COMMON_SECTION_HEADER2),
+                       SECTION_HEADER);
+
+    // Data that are only stored make a section of 16 MB without packing anything
+    const size_t headers = 2 * SECTION_HEADER + sizeof(EFI_COMPRESSION_SECTION);
+    const std::string large = ffsSection(EFI_SECTION_RAW, std::string(LARGE - 0x28 - headers, 'd'));
+    std::string stored = compressedSection(toBytes(large), (UINT32)large.size());
+    stored[headers - SECTION_HEADER - 1] = EFI_NOT_COMPRESSED;
+    checkPackedSection(stored, SECTION_HEADER, sizeof(EFI_COMMON_SECTION_HEADER2));
 }
 
 TEST_CASE("A volume gets smaller again, and with it the header of its section")
