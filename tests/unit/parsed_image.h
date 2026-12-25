@@ -63,6 +63,16 @@ std::vector<std::string> pairedDrivers();
 // than the drivers of a pair do from each other
 std::string packedVolume(const char letter, const std::vector<std::string> & files, const size_t size = 0x10000);
 
+// Code that holds the GUID of version 3 of the file system, as that of a core that can read it, or only the one of
+// version 2
+std::string coreCode(const bool knowsVersion3);
+
+// A core with such code
+std::string coreFile(const char letter, const UINT8 type, const bool knowsVersion3 = true);
+
+// A volume with the GUID of another file system, and the right checksum for that
+std::string withFileSystem(std::string volume, const UByteArray & guid);
+
 // A volume of files, a last one with the letter W, and so much free space at least
 std::string volumeAround(const std::string & files, const size_t room);
 

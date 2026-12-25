@@ -66,6 +66,7 @@ HEADERS += uefitool.h \
  ../common/cbfslayout.h \
  ../common/renewedhashes.h \
  ../common/startorder.h \
+ ../common/volumeversion.h \
  ../common/fileorder.h \
  ../common/ffsparser.h \
  ../common/parserinvariants.h \
@@ -305,6 +306,7 @@ SOURCES += uefitool_main.cpp \
  ../common/cbfslayout.cpp \
  ../common/renewedhashes.cpp \
  ../common/startorder.cpp \
+ ../common/volumeversion.cpp \
  ../common/fileorder.cpp \
  ../common/ffsparser.cpp \
  ../common/bruteforce.cpp \

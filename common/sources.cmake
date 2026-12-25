@@ -247,6 +247,7 @@ SET(COMMON_BUILDER_SOURCES
  cbfslayout.cpp
  renewedhashes.cpp
  startorder.cpp
+ volumeversion.cpp
  fileorder.cpp
  third-party/LZMA/LzmaCompress.c
  third-party/LZMA/SDK/C/LzFind.c

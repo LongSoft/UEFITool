@@ -85,19 +85,42 @@ std::string volumeInOrder(const std::string & letters)
     return ffsVolume(files, 0x1000);
 }
 
-std::string withSmallBlocks(std::string volume)
+static void correctVolumeChecksum(std::string & volume)
 {
-    static const size_t BLOCK_SIZE = 0x100;
-    const size_t map = sizeof(EFI_FIRMWARE_VOLUME_HEADER);
     const size_t checksum = offsetof(EFI_FIRMWARE_VOLUME_HEADER, Checksum);
-    put(volume, map + offsetof(EFI_FV_BLOCK_MAP_ENTRY, NumBlocks), volume.size() / BLOCK_SIZE, sizeof(UINT32));
-    put(volume, map + offsetof(EFI_FV_BLOCK_MAP_ENTRY, Length), BLOCK_SIZE, sizeof(UINT32));
     put(volume, checksum, 0, sizeof(UINT16));
     UINT16 sum = 0;
     for (size_t i = 0; i < VOLUME_HEADER_SIZE; i += sizeof(UINT16))
         sum = (UINT16)(sum + (UINT8)volume[i] + ((UINT8)volume[i + 1] << 8));
     put(volume, checksum, (UINT16)(0U - sum), sizeof(UINT16));
+}
+
+std::string withSmallBlocks(std::string volume)
+{
+    static const size_t BLOCK_SIZE = 0x100;
+    const size_t map = sizeof(EFI_FIRMWARE_VOLUME_HEADER);
+    put(volume, map + offsetof(EFI_FV_BLOCK_MAP_ENTRY, NumBlocks), volume.size() / BLOCK_SIZE, sizeof(UINT32));
+    put(volume, map + offsetof(EFI_FV_BLOCK_MAP_ENTRY, Length), BLOCK_SIZE, sizeof(UINT32));
+    correctVolumeChecksum(volume);
     return volume;
+}
+
+std::string withFileSystem(std::string volume, const UByteArray & guid)
+{
+    volume.replace(offsetof(EFI_FIRMWARE_VOLUME_HEADER, FileSystemGuid), sizeof(EFI_GUID), textOf(guid));
+    correctVolumeChecksum(volume);
+    return volume;
+}
+
+std::string coreCode(const bool knowsVersion3)
+{
+    const UByteArray guid = knowsVersion3 ? EFI_FIRMWARE_FILE_SYSTEM3_GUID : EFI_FIRMWARE_FILE_SYSTEM2_GUID;
+    return "code " + textOf(guid) + " code";
+}
+
+std::string coreFile(const char letter, const UINT8 type, const bool knowsVersion3)
+{
+    return ffsFile((UINT8)letter, type, ffsSection(EFI_SECTION_PE32, coreCode(knowsVersion3)));
 }
 
 std::string noiseOf(const size_t size, const UINT32 seed)
