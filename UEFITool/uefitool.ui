@@ -334,6 +334,7 @@
      <addaction name="actionHexView"/>
      <addaction name="actionBodyHexView"/>
      <addaction name="actionUncompressedHexView"/>
+     <addaction name="actionViewPicture"/>
      <addaction name="separator"/>
      <addaction name="actionHashes"/>
      <addaction name="separator"/>
@@ -722,6 +723,14 @@
    </property>
    <property name="shortcut">
     <string>Ctrl+Alt+D</string>
+   </property>
+  </action>
+  <action name="actionViewPicture">
+   <property name="enabled">
+    <bool>false</bool>
+   </property>
+   <property name="text">
+    <string>View &amp;picture...</string>
    </property>
   </action>
   <action name="actionLoadGuidDatabase">

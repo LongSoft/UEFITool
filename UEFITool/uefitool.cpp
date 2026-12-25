@@ -115,6 +115,7 @@ UEFITool::UEFITool(QWidget* parent)
     searchDialog = new SearchDialog(this);
     hexViewDialog = new HexViewDialog(this);
     hashesDialog = new HashesDialog(this);
+    pictureViewer = new PictureViewer(this);
     goToAddressDialog = new GoToAddressDialog(this);
     referencedItemsMenu = new QMenu(this);
     goToBaseDialog = new GoToBaseDialog(this);
@@ -138,6 +139,7 @@ UEFITool::UEFITool(QWidget* parent)
     connect(ui->actionHexView, SIGNAL(triggered()), this, SLOT(hexView()));
     connect(ui->actionBodyHexView, SIGNAL(triggered()), this, SLOT(bodyHexView()));
     connect(ui->actionUncompressedHexView, SIGNAL(triggered()), this, SLOT(uncompressedHexView()));
+    connect(ui->actionViewPicture, SIGNAL(triggered()), this, SLOT(viewPicture()));
     connect(ui->actionHashes, SIGNAL(triggered()), this, SLOT(showHashes()));
     connect(ui->actionExtract, SIGNAL(triggered()), this, SLOT(extractAsIs()));
     connect(ui->actionExtractBody, SIGNAL(triggered()), this, SLOT(extractBody()));
@@ -438,8 +440,8 @@ void UEFITool::showNoItem()
     enableDock(ui->hexViewDock, false);
     for (QAction* action :
          { ui->actionHashes, ui->actionHexView, ui->actionBodyHexView, ui->actionUncompressedHexView,
-           ui->actionExtract, ui->actionExtractBody, ui->actionExtractUncompressed, ui->actionCopyItemName,
-           ui->actionExpandItemRecursively, ui->actionCollapseItemRecursively })
+           ui->actionViewPicture, ui->actionExtract, ui->actionExtractBody, ui->actionExtractUncompressed,
+           ui->actionCopyItemName, ui->actionExpandItemRecursively, ui->actionCollapseItemRecursively })
         action->setEnabled(false);
     fillReferencedItems(QModelIndex());
     ui->menuItemActions->setEnabled(true);
@@ -483,6 +485,7 @@ void UEFITool::populateUi(const QModelIndex & shown)
     ui->actionHexView->setDisabled(empty);
     ui->actionBodyHexView->setDisabled(model->hasEmptyBody(current));
     ui->actionUncompressedHexView->setDisabled(model->hasEmptyUncompressedData(current));
+    ui->actionViewPicture->setEnabled(PictureViewer::holdsPicture(current));
     ui->actionExtract->setDisabled(empty);
     fillReferencedItems(current);
     ui->actionCopyItemName->setDisabled(model->name(current).isEmpty());
@@ -628,6 +631,13 @@ void UEFITool::uncompressedHexView()
 
     hexViewDialog->setItem(index, HexViewDialog::HexViewType::uncompressedHexView);
     hexViewDialog->exec();
+}
+
+void UEFITool::viewPicture()
+{
+    const QModelIndex index = currentItem();
+    if (index.isValid())
+        pictureViewer->showPicture(index);
 }
 
 void UEFITool::showHashes()
@@ -817,6 +827,13 @@ void UEFITool::extractUncompressed()
     extract(EXTRACT_MODE_UNCOMPRESSED);
 }
 
+static QString pictureExtension(const UINT8 subtype)
+{
+    if (subtype == Subtypes::PngPicture)
+        return ".png";
+    return subtype == Subtypes::BmpPicture ? ".bmp" : ".jpg";
+}
+
 void UEFITool::extract(const UINT8 mode)
 {
     QModelIndex index = currentItem();
@@ -879,6 +896,11 @@ void UEFITool::extract(const UINT8 mode)
                     QFileDialog::getSaveFileName(this, tr("Save executable image to file"),
                                                  name + (subtype == Subtypes::TeExecutableImage ? ".te" : ".efi"),
                                                  tr("Executable image files (*.efi *.te *.bin);;All files (*)"));
+                break;
+            case Types::Picture:
+                path = QFileDialog::getSaveFileName(this, tr("Save picture to file"),
+                                                    name + pictureExtension(subtype),
+                                                    tr("Picture files (*.png *.bmp *.jpg);;All files (*)"));
                 break;
             default:
                 path = QFileDialog::getSaveFileName(this, tr("Save object to file"), name + ".bin",

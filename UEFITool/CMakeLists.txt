@@ -29,6 +29,8 @@ SET(PROJECT_HEADERS
  hexviewdialog.h
  imagechanger.h
  hashesdialog.h
+ pictureviewer.h
+ jpegreader.h
  gotobasedialog.h
  gotoaddressdialog.h
 )
@@ -56,6 +58,8 @@ SET(PROJECT_SOURCES
  hexviewdialog.cpp
  imagechanger.cpp
  hashesdialog.cpp
+ pictureviewer.cpp
+ jpegreader.cpp
  hexlineedit.cpp
  ffsfinder.cpp
  hexspinbox.cpp

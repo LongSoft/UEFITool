@@ -3,6 +3,8 @@
 JPEG, BMP and PNG pictures, such as the logo shown at startup.
 
 - **Code:** `pictures.h` has the structures, `pictures.cpp` the parser, `pictures_tests.cpp` the tests.
+- **Window:** `UEFITool/pictureviewer.*` shows a picture. Qt reads PNG and BMP. Not every Qt reads JPEG, so
+  `UEFITool/jpegreader.*` does it in all builds.
 - **Items:** one item for each picture, without children.
 
 | Item type | Subtype | Shown as |
@@ -45,6 +47,9 @@ Bits per pixel: 24
 - A frame (C0h to C2h) has the dimensions, see `JPEG_FRAME`.
 - Behind a scan (DAh) come coded data without a size. They end at the next marker that isn't a stuffed byte (00h) or a
   restart (D0h to D7h).
+
+- To show the picture, the window reads the tables too: how much each number was divided by (DBh), the codes (C4h), and
+  how often restarts come (DDh). Pictures have 8 bits per color and are baseline (C0h) or, rarely, progressive (C2h).
 
 **PNG.** The signature of 8 bytes, then a row of chunks up to the one named `IEND`. The first one, `IHDR`, holds
 `PNG_HEADER` with the dimensions, the bits of each channel and the color type, which says how many channels a pixel

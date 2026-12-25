@@ -56,6 +56,7 @@
 #include "gotoaddressdialog.h"
 #include "hashesdialog.h"
 #include "hexviewdialog.h"
+#include "pictureviewer.h"
 #include "ffsfinder.h"
 
 
@@ -102,6 +103,7 @@ private slots:
     void hexView();
     void bodyHexView();
     void uncompressedHexView();
+    void viewPicture();
     void selectReferencedItem();
     void goBack();
     void goForward();
@@ -160,6 +162,7 @@ private:
     SearchDialog* searchDialog;
     HexViewDialog* hexViewDialog;
     HashesDialog* hashesDialog;
+    PictureViewer* pictureViewer;
     GoToBaseDialog* goToBaseDialog;
     GoToAddressDialog* goToAddressDialog;
     QMenu* referencedItemsMenu;

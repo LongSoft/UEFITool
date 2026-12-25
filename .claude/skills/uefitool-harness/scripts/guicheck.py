@@ -4,13 +4,16 @@ harness.py gui-check builds the probe and runs them.
 A scenario is text: a step on each line, and below it the lines that it has to print, each after a ">". A "*" in
 such a line stands for any text. gui_steps.h has the steps. The files of a scenario are made here, so that nothing
 depends on a corpus."""
+import base64
 import concurrent.futures
 import hashlib
 import os
 import random
 import re
 import shutil
+import struct
 import subprocess
+import zlib
 
 import make_crafted
 
@@ -178,6 +181,39 @@ def files_of_types():
     return {'image.bin': bytes(image)}
 
 
+# A gray picture of 19 x 13 pixels, whose first one is black
+JPEG = base64.b64decode(
+    '/9j/4AAQSkZJRgABAQAAAQABAAD/2wBDAA0JCgsKCA0LCgsODg0PEyAVExISEyccHhcgLikxMC4pLSwzOko+MzZGNywtQFdBRkxOUlNS'
+    'Mj5aYVpQYEpRUk//wAALCAANABMBAREA/8QAFgABAQEAAAAAAAAAAAAAAAAABgQF/8QAIxAAAAQFBAMAAAAAAAAAAAAAAAQFEgECAyIx'
+    'BhMhURQVI//aAAgBAQAAPwAuRS8WhERS8WjbkS7IWiMiTp8BGRJ0+Ae1DrqmgrZhM9Rv7Dfp5DXOlhNhse+x/9k=')
+JPEG_SCAN = JPEG.index(b'\xff\xda') + 10  # Where the coded data begin
+
+
+def png(width, height, pixels):
+    """A PNG picture of red, green, blue and alpha, whose header can claim another size than it has"""
+    chunks = ((b'IHDR', struct.pack('>IIBBBBB', width, height, 8, 6, 0, 0, 0)), (b'IDAT', zlib.compress(pixels)),
+              (b'IEND', b''))
+    return b'\x89PNG\r\n\x1a\n' + b''.join(
+        struct.pack('>I', len(data)) + name + data + struct.pack('>I', zlib.crc32(name + data))
+        for name, data in chunks)
+
+
+def bmp(width, height, pixel):
+    """A BMP picture of one color, in blue, green and red"""
+    rows = (pixel * width + bytes(-3 * width % 4)) * height
+    return struct.pack('<2sIIIIiiHHIIiiII', b'BM', 54 + len(rows), 0, 54, 40, width, height, 1, 24, 0, len(rows),
+                       0, 0, 0, 0) + rows
+
+
+def files_of_pictures():
+    """An image with a picture of each kind, a damaged one, and one that claims to be larger than any screen"""
+    row = b'\0' + b'\x10\x20\x30\xff' * 5
+    pictures = [png(5, 2, row * 2), bmp(6, 3, b'\x30\x20\x10'), JPEG, JPEG[:JPEG_SCAN] + b'\x12\xff\xd9',
+                png(0xFFFF, 0xFFFF, row)]
+    files = [ffs(letter, picture) for letter, picture in zip('ABCDE', pictures)]
+    return {'image.bin': make_crafted.volume(files), 'image.jpg': JPEG}
+
+
 # Name -> (the files it needs, its steps)
 SCENARIOS = {
     'open and extract': (files_of_volume, '''
@@ -205,6 +241,53 @@ SCENARIOS = {
         select 0.0.0
         tell tree
           > tree: current 0.0.0 | CCCCCCCC-0000-0000-0000-000000000000 | File
+        '''),
+    'pictures': (files_of_pictures, '''
+        tell action actionViewPicture
+          > action: View picture... gray
+        open image.bin
+        select 0.0.0
+        tell action actionViewPicture
+          > action: View picture... gray
+        # The body of this section is the picture
+        select 0.0.0.0
+        do actionViewPicture
+        tell dialog
+          > dialog: Picture: * | 5 x 2, first pixel #102030 | *
+        answer close
+        select 0.0.0.0.0
+        tell action actionViewPicture
+          > action: View picture...
+        do actionViewPicture
+        tell dialog
+          > dialog: Picture: PNG picture | 5 x 2 | 5 x 2, first pixel #102030 | *
+        answer close
+        select 0.0.1.0.0
+        do actionViewPicture
+        tell dialog
+          > dialog: Picture: BMP picture | 6 x 3 | 6 x 3, first pixel #102030 | *
+        answer close
+        select 0.0.2.0.0
+        do actionViewPicture
+        tell dialog
+          > dialog: Picture: JPEG picture | 19 x 13 | 19 x 13, first pixel #0*0*0* | *
+        answer close
+        do actionExtract
+        tell dialog
+          > dialog: Save picture to file | Picture files (*.png *.bmp *.jpg);;All files (*)
+        file out.jpg
+        compare out.jpg image.jpg
+          > compare: same
+        select 0.0.3.0.0
+        do actionViewPicture
+        tell dialog
+          > dialog: message | The picture can't be shown / Its data are damaged, or of a kind that * | OK*
+        answer OK
+        select 0.0.4.0.0
+        do actionViewPicture
+        tell dialog
+          > dialog: message | The picture can't be shown / It has more pixels than UEFITool reads | OK*
+        answer OK
         '''),
     'search in the hex view': (files_of_volume, '''
         open image.bin

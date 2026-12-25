@@ -582,6 +582,11 @@ private:
                 text += "\n" + box->informativeText();
             parts << text.replace("\n", " / ");
         }
+        if (QWidget* const picture = dialog->findChild<QWidget*>("picture")) {
+            const QString firstPixel = picture->grab().toImage().pixelColor(0, 0).name();
+            const QString size = QString("%1 x %2").arg(picture->width()).arg(picture->height());
+            parts << size + ", first pixel " + firstPixel;
+        }
         for (QAbstractButton* button : dialog->findChildren<QAbstractButton*>()) {
             const bool isDefault = box && box->defaultButton() == button;
             if (button->isVisible() && !button->text().isEmpty())

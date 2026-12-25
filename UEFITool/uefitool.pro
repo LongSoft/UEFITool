@@ -19,6 +19,8 @@ HEADERS += uefitool.h \
  hexviewdialog.h \
  imagechanger.h \
  hashesdialog.h \
+ pictureviewer.h \
+ jpegreader.h \
  gotobasedialog.h \
  gotoaddressdialog.h \
  hexlineedit.h \
@@ -270,6 +272,8 @@ SOURCES += uefitool_main.cpp \
  hexviewdialog.cpp \
  imagechanger.cpp \
  hashesdialog.cpp \
+ pictureviewer.cpp \
+ jpegreader.cpp \
  hexlineedit.cpp \
  ffsfinder.cpp \
  hexspinbox.cpp \
