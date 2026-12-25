@@ -463,15 +463,6 @@ TEST_CASE("A packed CBFS file and the code of an old stage are unpacked and sear
     CHECK(str(model.info(cut)).find("Load address") == std::string::npos);
 }
 
-// An LZ4 frame with one block that is stored
-static std::string storedLz4Frame(const std::string & data)
-{
-    std::string frame =
-        std::string("\x04\x22\x4D\x18\x60\x40\xC0", 7) + std::string(4, '\0') + data + std::string(4, '\0');
-    put(frame, 7, data.size() | 0x80000000, 4);
-    return frame;
-}
-
 TEST_CASE("A CBFS file packed with LZ4 is unpacked up to the size its attribute gives")
 {
     const std::string update = microcodeUpdate(0x3D0, 0x400);

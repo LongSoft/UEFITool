@@ -620,6 +620,7 @@ UString compressionTypeToUString(const UINT8 algorithm)
         case COMPRESSION_ALGORITHM_ZLIB:              return UString("Zlib");
         case COMPRESSION_ALGORITHM_BROTLI:            return UString("Brotli");
         case COMPRESSION_ALGORITHM_LZMA_SPLIT_CODE:   return UString("Intel legacy LZMA with split code");
+        case COMPRESSION_ALGORITHM_LZ4:               return UString("LZ4");
     }
 
     return usprintf("Unknown %02Xh", algorithm);

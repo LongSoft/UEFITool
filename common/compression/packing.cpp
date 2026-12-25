@@ -30,6 +30,8 @@
 #include "../utility.h"
 #include "deflate_tight.h"
 #include "intel_split_code.h"
+#include "lz4.h"
+#include "lz4_pack.h"
 #include "tiano.h"
 #include "tiano_tight.h"
 
@@ -537,6 +539,13 @@ static UByteArray packBrotli(const UByteArray & data, const UByteArray & oldStre
     return shortest;
 }
 
+static UByteArray packLz4(const UByteArray & data, const UByteArray & oldStream, Attempts & attempts)
+{
+    const UByteArray stream = lz4Compress(data);
+    addAttempt(attempts, UString("all cheapest ways compared"), stream.size(), oldStream.size());
+    return stream;
+}
+
 bool canPack(const UINT8 algorithm)
 {
     switch (algorithm) {
@@ -548,7 +557,8 @@ bool canPack(const UINT8 algorithm)
         case COMPRESSION_ALGORITHM_LZMAF86:
         case COMPRESSION_ALGORITHM_GZIP:
         case COMPRESSION_ALGORITHM_ZLIB:
-        case COMPRESSION_ALGORITHM_BROTLI:            return true;
+        case COMPRESSION_ALGORITHM_BROTLI:
+        case COMPRESSION_ALGORITHM_LZ4:               return true;
         default:                                      return false;
     }
 }
@@ -567,6 +577,7 @@ static UByteArray pack(const UByteArray & data, const UINT8 algorithm, const UBy
         case COMPRESSION_ALGORITHM_GZIP:            return packGzip(data, oldStream, attempts);
         case COMPRESSION_ALGORITHM_ZLIB:            return packZlib(data, oldStream, choice, attempts);
         case COMPRESSION_ALGORITHM_BROTLI:          return packBrotli(data, oldStream, statedMemory, packed);
+        case COMPRESSION_ALGORITHM_LZ4:             return packLz4(data, oldStream, attempts);
         default:                                    return UByteArray();
     }
 }
@@ -595,6 +606,8 @@ static bool unpacksTo(const UByteArray & stream, const UINT8 algorithm, const UI
         return zlibDecompress(stream, unpacked) == U_SUCCESS && unpacked == data;
     if (algorithm == COMPRESSION_ALGORITHM_BROTLI)
         return brotliDecompress(stream, unpacked) == U_SUCCESS && unpacked == data;
+    if (algorithm == COMPRESSION_ALGORITHM_LZ4)
+        return lz4Decompress(stream, (UINT32)data.size(), unpacked) && unpacked == data;
     UINT8 type = EFI_CUSTOMIZED_COMPRESSION;
     if (isTianoOrEfi11(algorithm))
         type = EFI_STANDARD_COMPRESSION;
@@ -682,7 +695,9 @@ PackedData packLike(const UByteArray & data, const UINT8 algorithm, const UByteA
             packed.problem = UString("no stream fills its place to the last byte");
         return packed;
     }
-    const bool canBeShorter = algorithm == COMPRESSION_ALGORITHM_ZLIB || algorithm == COMPRESSION_ALGORITHM_LZMA;
+    const bool canBeShorter = algorithm == COMPRESSION_ALGORITHM_ZLIB
+        || algorithm == COMPRESSION_ALGORITHM_LZMA
+        || algorithm == COMPRESSION_ALGORITHM_LZ4;
     const bool isSizeStated = canBeShorter && choice.isSizeStated;
     if (stream.size() < oldStream.size() && !isSizeStated)
         stream += UByteArray((size_t)(oldStream.size() - stream.size()), '\0');

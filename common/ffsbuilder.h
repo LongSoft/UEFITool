@@ -112,21 +112,23 @@ struct ItemChanges {
 namespace ReplaceErrors {
 enum : UINT8 {
     None = 0,
-    NoSuchItem = 1,        // Or it is in no item that is built
-    OtherSize = 2,         // The item can't have another size, as the one around it can't move what follows
-    Overlapping = 3,       // With another replacement, so that one of them would be lost
-    ItemsDontFill = 4,     // An item above can't be built from the items in it
-    NotPackable = 5,       // An item above has data in a compression that nothing packs
-    NoRoom = 6,            // A volume above has too little room, and can't grow
-    SizeTooLarge = 7,      // The size of an item above doesn't fit into its header
-    PlacesChange = 8,      // Items move anew each time the code in them is linked for its new place
-    NotPlaceable = 9,      // Only files of a volume and sections can be inserted and removed, and only whole ones
-    HasToStay = 10,        // An item would move in its file, or with it, and something counts on its place
-    LinkedTwoWays = 11,    // The code of a volume is linked in more than one way, and nothing tells which one new
-                           // code needs. The item in the way is code linked in another way than most
-    OtherBootBlock = 12,   // A microcode update would get into another one of the blocks that a top swap exchanges
-    OtherUnpackedSize = 13 // A new compressed BIOS binary has more or less data in it than the old one, or that of
-                           // a coreboot file is too large for its memory
+    NoSuchItem = 1,      // Or it is in no item that is built
+    OtherSize = 2,       // The item can't have another size, as the one around it can't move what follows
+    Overlapping = 3,     // With another replacement, so that one of them would be lost
+    ItemsDontFill = 4,   // An item above can't be built from the items in it
+    NotPackable = 5,     // An item above has data in a compression that nothing packs
+    NoRoom = 6,          // A volume above has too little room, and can't grow
+    SizeTooLarge = 7,    // The size of an item above doesn't fit into its header
+    PlacesChange = 8,    // Items move anew each time the code in them is linked for its new place
+    NotPlaceable = 9,    // Only files of a volume and sections can be inserted and removed, and only whole ones
+    HasToStay = 10,      // An item would move in its file, or with it, and something counts on its place
+    LinkedTwoWays = 11,  // The code of a volume is linked in more than one way, and nothing tells which one new
+                         // code needs. The item in the way is code linked in another way than most
+    OtherBootBlock = 12, // A microcode update would get into another one of the blocks that a top swap exchanges
+    OtherUnpackedSize =
+        13,               // A new compressed BIOS binary has more or less data in it than the old one, or that of
+                          // a coreboot file is too large for its memory
+    OverwritesItself = 14 // A stage of coreboot has too little memory to be unpacked over itself
 };
 }
 
@@ -378,6 +380,7 @@ private:
     void correctTables(const UModelIndex & index, UByteArray & bytes);
     void checkUnpackedSize(const UModelIndex & index, const UByteArray & bytes);
     void checkCbfsData(const UModelIndex & index, const UByteArray & data, BuiltBytes & item);
+    void checkUnpacksInPlace(const UModelIndex & index, const UByteArray & stream);
     void addTail(const UModelIndex & index, BuiltBytes & item) const;
     void renewCbfsHash(const UModelIndex & index, BuiltBytes & item);
     Distance distanceOf(const UModelIndex & index, const Distance & around) const;

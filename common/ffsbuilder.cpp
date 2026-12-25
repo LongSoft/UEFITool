@@ -17,6 +17,7 @@
 
 #include "builderfields.h"
 #include "bytereader.h"
+#include "compression/lz4.h"
 #include "compression/packing.h"
 #include "formats/amd/amd_psp_file.h"
 #include "formats/coreboot/coreboot_cbfs.h"
@@ -2584,6 +2585,22 @@ void FfsBuilder::checkCbfsData(const UModelIndex & index, const UByteArray & dat
                    usprintf("Has %Xh bytes of code, but memory for %Xh", size, memorySize));
     else if (algorithm != COMPRESSION_ALGORITHM_NONE && size != oldSize)
         item.unpackedSize = size;
+    if (size <= memorySize)
+        checkUnpacksInPlace(index, data);
+}
+
+// coreboot unpacks a stage packed with LZ4 over itself, in the memory that the stage has. Other files are unpacked
+// from where they lie
+void FfsBuilder::checkUnpacksInPlace(const UModelIndex & index, const UByteArray & stream)
+{
+    if (model->type(index) != Types::CbfsFile || cbfsCompressionOf(model, index) != COMPRESSION_ALGORITHM_LZ4)
+        return;
+    const UINT32 memorySize = cbfsMemorySizeOf(model, index);
+    const bool isStage = memorySize != UINT32_MAX;
+    if (isStage && !lz4UnpacksInPlace(stream, memorySize))
+        setFailure(ReplaceErrors::OverwritesItself, index,
+                   usprintf("The new stream would overwrite itself in the %Xh bytes of memory that the stage has",
+                            memorySize));
 }
 
 // Adds the tail to the header and the body of an item. That of a file of a CBFS goes on to the place for the next
@@ -2758,6 +2775,7 @@ FfsBuilder::BuiltBytes FfsBuilder::buildPacked(const UModelIndex & index, const 
         setFailure(ReplaceErrors::NotPackable, index, UString("Not packed: ") + packed.problem);
         return item;
     }
+    checkUnpacksInPlace(index, packed.bytes);
     const UINT32 offset = packedStreamOf(model, index).offset;
     item.bytes = model->header(index) + model->body(index).left((int)offset) + packed.bytes;
     addTail(index, item);

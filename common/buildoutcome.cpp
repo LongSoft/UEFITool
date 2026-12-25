@@ -492,6 +492,11 @@ BuildRefusal refusalOf(const TreeModel & model, const ItemChanges & changes, con
             refusal.inTheWay = lineOf(result.index, failed);
             refusal.waysOut = sizeOfUnpackedData(model, result.index);
             break;
+        case ReplaceErrors::OverwritesItself:
+            refusal.tried.text = name + UString(" can't be unpacked in the memory it has");
+            refusal.inTheWay = lineOf(result.index, failed);
+            refusal.waysOut = UString("Use less new data, or data that is easier to pack");
+            break;
         case ReplaceErrors::Overlapping:
             refusal.tried.text = name + UString(" is changed twice, and one of the changes would be lost");
             refusal.inTheWay.index = changeAround(model, changes, result.index);

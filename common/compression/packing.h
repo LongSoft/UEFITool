@@ -31,7 +31,7 @@ static const size_t ALL_ATTEMPTS = SIZE_MAX;
 struct PackingChoice {
     bool hasLargestWindow; // Only for LZMA with and without the filter for x86 code
     size_t attempt;        // The only settings to pack LZMA with, by PackedData::bestAttempt, or ALL_ATTEMPTS
-    bool isSizeStated;     // In front of a Zlib or LZMA stream, which can be shorter than the old one then
+    bool isSizeStated;     // In front of a Zlib, LZMA or LZ4 stream, which can be shorter than the old one then
     UINT8 mostLiteralBits; // Of both kinds, that the unpacker of LZMA has memory for, if the old stream has fewer
     PackingChoice() : hasLargestWindow(false), attempt(ALL_ATTEMPTS), isSizeStated(false), mostLiteralBits(0) { }
 };

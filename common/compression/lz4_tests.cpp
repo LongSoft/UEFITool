@@ -274,7 +274,7 @@ TEST_CASE("An LZ4 frame unpacks over itself in memory that is large enough")
         }
         // The end mark has to outlast the data
         CHECK(enough >= data.size() + sizeof(UINT32));
-        CHECK(lz4UnpacksInPlace(frames[i].frame, INT32_MAX));
+        CHECK(lz4UnpacksInPlace(frames[i].frame, UINT32_MAX)); // More than a byte array holds
     }
 }
 
@@ -285,7 +285,6 @@ TEST_CASE("A damaged LZ4 frame doesn't unpack over itself")
         CAPTURE(size);
         CHECK_FALSE(lz4UnpacksInPlace(whole.left(size), 0x1000));
     }
-    CHECK_FALSE(lz4UnpacksInPlace(whole, 0x80000000)); // More than a byte array holds
 }
 
 TEST_SUITE_END();

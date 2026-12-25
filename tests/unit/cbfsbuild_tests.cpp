@@ -19,6 +19,8 @@
 
 #include "../../common/buildoutcome.h"
 #include "../../common/builderfields.h"
+#include "../../common/compression/lz4.h"
+#include "../../common/compression/lz4_pack.h"
 #include "../../common/ffsbuilder.h"
 #include "../../common/formats/uefi/uefi_file.h"
 #include "../../common/formats/uefi/uefi_section.h"
@@ -55,28 +57,50 @@ static std::string volumeWith(const std::string & data, const size_t size = VOLU
     return ffsVolume({ changed, fileWith('R', 0x100) }, size);
 }
 
-static std::string compression(const size_t unpackedSize)
+static std::string lz4Stream(const std::string & data)
 {
-    return attribute(CBFS_ATTRIBUTE_COMPRESSION, number(CBFS_COMPRESSION_LZMA) + number((UINT32)unpackedSize));
+    return textOf(lz4Compress(toBytes(data)));
+}
+
+typedef std::string (*Packer)(const std::string & data);
+
+static std::string lzmaPacker(const std::string & data)
+{
+    return lzmaStream(data);
+}
+
+static const Packer packers[] = { &lzmaPacker, &lz4Stream };
+
+static UINT32 compressionOf(const std::string & stream)
+{
+    static const std::string LZ4_SIGNATURE("\x04\x22\x4D\x18", 4);
+    if (stream.compare(0, LZ4_SIGNATURE.size(), LZ4_SIGNATURE) == 0)
+        return CBFS_COMPRESSION_LZ4;
+    return CBFS_COMPRESSION_LZMA;
+}
+
+static std::string compression(const std::string & stream, const size_t unpackedSize)
+{
+    return attribute(CBFS_ATTRIBUTE_COMPRESSION, number(compressionOf(stream)) + number((UINT32)unpackedSize));
 }
 
 // A file of one of the kinds that can hold packed code, with a stream in it
 static std::string fileOfKind(const UINT32 type, const std::string & stream, const size_t unpackedSize,
-                              const std::string & attributes)
+                              const std::string & attributes, const UINT32 memorySize = MEMORY_SIZE)
 {
     static const UINT32 LIST_SIZE = 3 * sizeof(CBFS_PAYLOAD_SEGMENT);
     const UINT32 size = (UINT32)stream.size();
     if (type == CBFS_FILE_OLD_STAGE)
-        return cbfsFile(type, "changed", oldStage(CBFS_COMPRESSION_LZMA, stream, MEMORY_SIZE), attributes);
+        return cbfsFile(type, "changed", oldStage(compressionOf(stream), stream, memorySize), attributes);
     if (type == CBFS_FILE_PAYLOAD) {
-        const std::string list = segment(CBFS_SEGMENT_CODE, CBFS_COMPRESSION_LZMA, LIST_SIZE, size, MEMORY_SIZE)
+        const std::string list = segment(CBFS_SEGMENT_CODE, compressionOf(stream), LIST_SIZE, size, memorySize)
             + segment(CBFS_SEGMENT_DATA, CBFS_COMPRESSION_NONE, LIST_SIZE + size + 3, 4, 4)
             + segment(CBFS_SEGMENT_ENTRY, 0, 0, 0, 0);
         return cbfsFile(type, "changed", list + stream + "gap" + "data", attributes);
     }
-    std::string all = compression(unpackedSize);
+    std::string all = compression(stream, unpackedSize);
     if (type == CBFS_FILE_STAGE)
-        all += attribute(CBFS_ATTRIBUTE_STAGE, number(0) + number(0x100000) + number(0x40) + number(MEMORY_SIZE));
+        all += attribute(CBFS_ATTRIBUTE_STAGE, number(0) + number(0x100000) + number(0x40) + number(memorySize));
     return cbfsFile(type, "changed", stream, all + attributes);
 }
 
@@ -176,13 +200,49 @@ static std::string streamIn(const Parsed & parsed)
     return textOf(parsed.model.body(parsed.model.parent(firstItem(parsed.model, Types::Volume))));
 }
 
+static std::string packedFile(const std::string & stream, const std::string & attributes = "")
+{
+    return cbfsFile(CBFS_FILE_RAW, "changed", stream, compression(stream, VOLUME_SIZE) + attributes);
+}
+
+static std::string systemOf(const std::vector<std::string> & files)
+{
+    std::string system;
+    for (size_t i = 0; i < files.size(); i++)
+        system += aligned(files[i]);
+    return system;
+}
+
+static const size_t LARGE_ROOM = 0x2000; // For any of the files here
+
+static std::string firstFile()
+{
+    return cbfsFile(CBFS_FILE_RAW, "first", "1st");
+}
+static std::string lastFile()
+{
+    return cbfsFile(CBFS_FILE_RAW, "last", std::string(0x100, 'l'));
+}
+
+// A change that needs a lot more bytes than there were, and one that needs a lot less
+static std::string longData()
+{
+    return noiseOf(DATA_SIZE, 1);
+}
+static std::string shortData()
+{
+    return std::string(DATA_SIZE, 's');
+}
+
 TEST_CASE("A change in a packed CBFS file is packed again, and its sizes follow")
 {
-    for (size_t i = 0; i < sizeof(kinds) / sizeof(kinds[0]); i++) {
-        CAPTURE(kinds[i]);
-        const std::string stream = lzmaStream(volumeWith(dataOf(DATA_SIZE / 2)));
-        const std::string attributes = attributesFor(kinds[i], stream, CBFS_FILE_ALIGNMENT / 2);
-        const Parsed before(imageWith(fileOfKind(kinds[i], stream, VOLUME_SIZE, attributes)));
+    for (size_t i = 0; i < 2 * sizeof(kinds) / sizeof(kinds[0]); i++) {
+        const UINT32 kind = kinds[i / 2];
+        CAPTURE(kind);
+        const std::string stream = packers[i % 2](volumeWith(dataOf(DATA_SIZE / 2)));
+        CAPTURE(compressionOf(stream));
+        const std::string attributes = attributesFor(kind, stream, CBFS_FILE_ALIGNMENT / 2);
+        const Parsed before(imageWith(fileOfKind(kind, stream, VOLUME_SIZE, attributes)));
         REQUIRE(before.messages == Parsed(imageWith("")).messages);
         const std::string data = dataOf(DATA_SIZE / 2, 8);
         std::vector<BuildLogEntry> log;
@@ -190,8 +250,114 @@ TEST_CASE("A change in a packed CBFS file is packed again, and its sizes follow"
         const Parsed after(image);
         CHECK(textOf(after.model.body(after.raw('Q'))) == data);
         CHECK(streamIn(after) != stream);
-        CHECK(image == imageWith(fileOfKind(kinds[i], streamIn(after), VOLUME_SIZE, attributes)));
+        CHECK(image == imageWith(fileOfKind(kind, streamIn(after), VOLUME_SIZE, attributes)));
         CHECK(textsOf(BuildResults::Packed, log).size() == 1);
+    }
+}
+
+TEST_CASE("A changed segment of a payload leaves one with another compression alone")
+{
+    static const UINT32 LIST_SIZE = 3 * sizeof(CBFS_PAYLOAD_SEGMENT);
+    const std::string volume = volumeWith(dataOf(DATA_SIZE / 2));
+    const std::string other = ffsVolume({ fileWith('S', 0x200) }, VOLUME_SIZE);
+    for (size_t i = 0; i < 2; i++) {
+        CAPTURE(i);
+        const std::string kept = packers[1 - i](other);
+        const auto payload = [&kept](const std::string & stream) {
+            const UINT32 size = (UINT32)stream.size();
+            const std::string list =
+                segment(CBFS_SEGMENT_CODE, compressionOf(stream), LIST_SIZE, size, MEMORY_SIZE)
+                + segment(CBFS_SEGMENT_DATA, compressionOf(kept), LIST_SIZE + size, (UINT32)kept.size(),
+                          MEMORY_SIZE)
+                + segment(CBFS_SEGMENT_ENTRY, 0, 0, 0, 0);
+            return cbfsFile(CBFS_FILE_PAYLOAD, "changed", list + stream + kept);
+        };
+        const Parsed before(systemOf({ firstFile(), payload(packers[i](volume)), emptyFile(LARGE_ROOM) }));
+        std::vector<BuildLogEntry> log;
+        const Parsed after(cleanlyBuilt(before, replacing(before.raw('Q'), longData(), true), log));
+        const std::string changed = aligned(firstFile()) + aligned(payload(streamIn(after)));
+        CHECK(textOf(after.bytes).substr(0, changed.size()) == changed);
+    }
+}
+
+TEST_CASE("An LZ4 stream that coreboot doesn't take gets one that it takes")
+{
+    // Its blocks could look into each other
+    const std::string old = packedFile(storedLz4Frame(volumeWith(dataOf(DATA_SIZE / 2)), '\x40'));
+    const Parsed before(systemOf({ firstFile(), old, lastFile() }));
+    std::vector<BuildLogEntry> log;
+    const Parsed after(cleanlyBuilt(before, replacing(before.raw('Q'), dataOf(DATA_SIZE / 2, 8), true), log));
+    CHECK(streamIn(after).substr(0, 5) == std::string("\x04\x22\x4D\x18\x60", 5));
+}
+
+// The smallest memory that a stage with this stream can have
+static UINT32 leastMemoryFor(const std::string & stream)
+{
+    UINT32 memorySize = VOLUME_SIZE;
+    while (!lz4UnpacksInPlace(toBytes(stream), memorySize))
+        memorySize++;
+    return memorySize;
+}
+
+TEST_CASE("A stage packed with LZ4 isn't built when it would overwrite itself in its memory")
+{
+    static const UINT32 stages[] = { CBFS_FILE_STAGE, CBFS_FILE_OLD_STAGE };
+    const std::string old = lz4Stream(volumeWith(dataOf(DATA_SIZE / 2)));
+    const std::string data = dataOf(DATA_SIZE / 2, 8);
+    const std::string fresh = lz4Stream(volumeWith(data));
+    const UINT32 enough = leastMemoryFor(fresh);
+    REQUIRE(enough > VOLUME_SIZE);
+    // By a change in the volume, and by a new stream
+    for (size_t i = 0; i < 2 * sizeof(stages) / sizeof(stages[0]); i++) {
+        const UINT32 type = stages[i / 2];
+        for (UINT32 lacking = 0; lacking < 2; lacking++) {
+            CAPTURE(i);
+            CAPTURE(lacking);
+            const UINT32 memorySize = enough - lacking;
+            const std::string attributes = attributesFor(type, old, CBFS_FILE_ALIGNMENT / 2);
+            const Parsed before(imageWith(fileOfKind(type, old, VOLUME_SIZE, attributes, memorySize)));
+            const UModelIndex stage = cbfsFileNamed(before, "changed");
+            ItemChanges changes = replacing(before.raw('Q'), data, true);
+            if (i % 2 == 1)
+                changes = replacing(stage, fresh, true);
+            std::string image;
+            std::vector<BuildLogEntry> log;
+            const ReplaceResult result = built(before, changes, image, &log);
+            if (lacking == 0) {
+                CHECK(result.error == ReplaceErrors::None);
+                CHECK(image == imageWith(fileOfKind(type, fresh, VOLUME_SIZE, attributes, memorySize)));
+                continue;
+            }
+            CHECK(result.error == ReplaceErrors::OverwritesItself);
+            const BuildRefusal refusal = refusalOf(before.model, changes, result, log);
+            CHECK(str(refusal.tried.text) == "CBFS file changed can't be unpacked in the memory it has");
+            CHECK(refusal.inTheWay.index == stage);
+            CHECK(str(refusal.inTheWay.text)
+                  == str(usprintf(
+                      "The new stream would overwrite itself in the %Xh bytes of memory that the stage has",
+                      memorySize)));
+            CHECK(str(refusal.waysOut) == "Use less new data, or data that is easier to pack");
+        }
+    }
+}
+
+TEST_CASE("Only a stage packed with LZ4 needs more memory than its data")
+{
+    const std::string data = dataOf(DATA_SIZE / 2, 8);
+    for (size_t i = 0; i < 2 * sizeof(kinds) / sizeof(kinds[0]); i++) {
+        const UINT32 kind = kinds[i / 2];
+        const Packer packer = packers[i % 2];
+        CAPTURE(kind);
+        CAPTURE(i % 2);
+        const std::string old = packer(volumeWith(dataOf(DATA_SIZE / 2)));
+        const std::string attributes = attributesFor(kind, old, CBFS_FILE_ALIGNMENT / 2);
+        const Parsed before(imageWith(fileOfKind(kind, old, VOLUME_SIZE, attributes, VOLUME_SIZE)));
+        std::string image;
+        const ReplaceResult result = built(before, replacing(before.raw('Q'), data, true), image);
+        const bool isStage = kind == CBFS_FILE_STAGE || kind == CBFS_FILE_OLD_STAGE;
+        const bool isRefused = isStage && packer == &lz4Stream;
+        CHECK((result.error == ReplaceErrors::OverwritesItself) == isRefused);
+        CHECK((result.error == ReplaceErrors::None) == !isRefused);
     }
 }
 
@@ -228,11 +394,12 @@ TEST_CASE("The segments behind one with another size move with what lies between
 TEST_CASE("The hash of a packed CBFS file follows its data, and a wrong one stays")
 {
     static const UINT32 hashed[] = { CBFS_FILE_RAW, CBFS_FILE_OLD_STAGE, CBFS_FILE_PAYLOAD };
-    for (size_t i = 0; i < 2 * sizeof(hashed) / sizeof(hashed[0]); i++) {
+    static const size_t VARIANTS = 4; // Two packers, and a right or a wrong hash
+    for (size_t i = 0; i < VARIANTS * sizeof(hashed) / sizeof(hashed[0]); i++) {
         CAPTURE(i);
-        const UINT32 type = hashed[i / 2];
+        const UINT32 type = hashed[i / VARIANTS];
         const bool isRight = i % 2 == 0;
-        const std::string stream = lzmaStream(volumeWith(dataOf(DATA_SIZE / 2)));
+        const std::string stream = packers[i % VARIANTS / 2](volumeWith(dataOf(DATA_SIZE / 2)));
         const std::string attributes = attributesFor(type, stream, CBFS_FILE_ALIGNMENT / 2, hashAttribute(""));
         // The hash is over the data without the header, which begin with the list or the header of the stage
         const std::string withoutHash = fileOfKind(type, stream, VOLUME_SIZE, attributes);
@@ -320,30 +487,34 @@ TEST_CASE("The settings for a packed CBFS file never need more memory than coreb
 
 TEST_CASE("A new stream for a CBFS file unpacks to what its memory holds")
 {
-    const std::string stream = lzmaStream(volumeWith(dataOf(DATA_SIZE / 2)));
-    const UINT32 sizes[] = { VOLUME_SIZE - 0x1000, VOLUME_SIZE, MEMORY_SIZE, MEMORY_SIZE + 0x1000 };
+    static const size_t KINDS = sizeof(kinds) / sizeof(kinds[0]);
+    // A stage packed with LZ4 needs a little more memory than its data
+    const UINT32 sizes[] = { VOLUME_SIZE - 0x1000, VOLUME_SIZE, MEMORY_SIZE - 0x800, MEMORY_SIZE + 0x1000 };
     // By whether it is about an FSP
     static const char* const reasons[] = { "Has %Xh bytes of code, but memory for 5000h",
                                            "Has %Xh bytes of code instead of 4000h" };
     static const char* const waysOut[] = { "Use one that unpacks to 5000h bytes at most",
                                            "Use one that unpacks to 4000h bytes" };
-    for (size_t i = 0; i < sizeof(kinds) / sizeof(kinds[0]); i++) {
+    for (size_t i = 0; i < 2 * KINDS; i++) {
+        const UINT32 kind = kinds[i / 2];
+        const Packer packer = packers[i % 2];
+        const std::string stream = packer(volumeWith(dataOf(DATA_SIZE / 2)));
         for (size_t k = 0; k < sizeof(sizes) / sizeof(sizes[0]); k++) {
-            CAPTURE(kinds[i]);
+            CAPTURE(i);
             CAPTURE(sizes[k]);
-            const std::string attributes = attributesFor(kinds[i], stream, CBFS_FILE_ALIGNMENT / 2);
-            const Parsed before(imageWith(fileOfKind(kinds[i], stream, VOLUME_SIZE, attributes)));
+            const std::string attributes = attributesFor(kind, stream, CBFS_FILE_ALIGNMENT / 2);
+            const Parsed before(imageWith(fileOfKind(kind, stream, VOLUME_SIZE, attributes)));
             // Of the same length as the old one, as there is a volume of any size with a fitting one
             std::string fresh;
             for (size_t random = DATA_SIZE / 2 - 0x40; random < DATA_SIZE && fresh.size() < stream.size();
                  random++)
-                fresh = lzmaStream(volumeWith(dataOf(random, 9), sizes[k]));
+                fresh = packer(volumeWith(dataOf(random, 9), sizes[k]));
             const UModelIndex packed = before.model.parent(firstItem(before.model, Types::Volume));
             std::string image;
             std::vector<BuildLogEntry> log;
             const ReplaceResult result = built(before, replacing(packed, fresh, true), image, &log);
-            const bool isTooLarge = kinds[i] != CBFS_FILE_RAW && sizes[k] > MEMORY_SIZE;
-            const bool isOtherFsp = kinds[i] == CBFS_FILE_FSP && sizes[k] != VOLUME_SIZE;
+            const bool isTooLarge = kind != CBFS_FILE_RAW && sizes[k] > MEMORY_SIZE;
+            const bool isOtherFsp = kind == CBFS_FILE_FSP && sizes[k] != VOLUME_SIZE;
             if (isTooLarge || isOtherFsp) {
                 CHECK(result.error == ReplaceErrors::OtherUnpackedSize);
                 const BuildRefusal refusal = refusalOf(before.model, replacing(packed, fresh, true), result, log);
@@ -353,7 +524,7 @@ TEST_CASE("A new stream for a CBFS file unpacks to what its memory holds")
                 continue;
             }
             REQUIRE(result.error == ReplaceErrors::None);
-            CHECK(image == imageWith(fileOfKind(kinds[i], fresh, sizes[k], attributes)));
+            CHECK(image == imageWith(fileOfKind(kind, fresh, sizes[k], attributes)));
         }
     }
 }
@@ -436,40 +607,6 @@ TEST_CASE("An image with packed CBFS files is the same when all of it is built a
     }
 }
 
-static std::string packedFile(const std::string & stream, const std::string & attributes = "")
-{
-    return cbfsFile(CBFS_FILE_RAW, "changed", stream, compression(VOLUME_SIZE) + attributes);
-}
-
-static std::string systemOf(const std::vector<std::string> & files)
-{
-    std::string system;
-    for (size_t i = 0; i < files.size(); i++)
-        system += aligned(files[i]);
-    return system;
-}
-
-static const size_t LARGE_ROOM = 0x2000; // For any of the files here
-
-static std::string firstFile()
-{
-    return cbfsFile(CBFS_FILE_RAW, "first", "1st");
-}
-static std::string lastFile()
-{
-    return cbfsFile(CBFS_FILE_RAW, "last", std::string(0x100, 'l'));
-}
-
-// A change that needs a lot more bytes than there were, and one that needs a lot less
-static std::string longData()
-{
-    return noiseOf(DATA_SIZE, 1);
-}
-static std::string shortData()
-{
-    return std::string(DATA_SIZE, 's');
-}
-
 TEST_CASE("A packed CBFS file takes from the empty file behind it, and gives back to it")
 {
     static const size_t ROOM = 0x1000;
@@ -513,29 +650,36 @@ static std::string hashedFile(const std::string & stream)
 
 TEST_CASE("A packed CBFS file without room moves into an empty file, and stays there when it gets smaller")
 {
-    const std::string old = hashedFile(lzmaStream(volumeWith(dataOf(DATA_SIZE / 2))));
-    const size_t oldSize = aligned(old).size();
-    const std::string other = cbfsFile(CBFS_FILE_RAW, "other", "2nd");
-    const std::string front = systemOf({ firstFile(), emptyFile(oldSize), lastFile(), emptyFile(0x40), other });
-    const Parsed before(systemOf({ firstFile(), old, lastFile(), emptyFile(0x40), other, emptyFile(LARGE_ROOM) }));
-    std::vector<BuildLogEntry> log;
-    const ItemChanges changes = replacing(before.raw('Q'), longData(), true);
-    const Parsed moved(cleanlyBuilt(before, changes, log));
-    const std::string longer = hashedFile(streamIn(moved));
-    CHECK(textOf(moved.bytes) == front + systemOf({ longer, emptyFile(LARGE_ROOM - aligned(longer).size()) }));
-    CHECK(textsOf(BuildResults::Moved, log)
-          == std::vector<std::string>(1, str(usprintf("Moved from 40h to %Xh", (UINT32)front.size()))));
-    const BuildOutcome outcome = judgeBuild(before.image(), moved.image(), changes, log);
-    std::vector<std::string> notes;
-    for (size_t i = 0; i < outcome.notes.size(); i++)
-        notes.push_back(str(outcome.notes[i].text));
-    CHECK(hasText(notes, str(usprintf("1 CBFS file moved from 40h to %Xh", (UINT32)front.size()))));
-    CHECK(hasText(notes, "1 CBFS file packed again"));
+    for (size_t i = 0; i < sizeof(packers) / sizeof(packers[0]); i++) {
+        CAPTURE(i);
+        const Packer packer = packers[i];
+        const std::string old = hashedFile(packer(volumeWith(dataOf(DATA_SIZE / 2))));
+        const size_t oldSize = aligned(old).size();
+        const std::string other = cbfsFile(CBFS_FILE_RAW, "other", "2nd");
+        const std::string front =
+            systemOf({ firstFile(), emptyFile(oldSize), lastFile(), emptyFile(0x40), other });
+        const Parsed before(
+            systemOf({ firstFile(), old, lastFile(), emptyFile(0x40), other, emptyFile(LARGE_ROOM) }));
+        std::vector<BuildLogEntry> log;
+        const ItemChanges changes = replacing(before.raw('Q'), longData(), true);
+        const Parsed moved(cleanlyBuilt(before, changes, log));
+        const std::string longer = hashedFile(streamIn(moved));
+        CHECK(textOf(moved.bytes) == front + systemOf({ longer, emptyFile(LARGE_ROOM - aligned(longer).size()) }));
+        CHECK(textsOf(BuildResults::Moved, log)
+              == std::vector<std::string>(1, str(usprintf("Moved from 40h to %Xh", (UINT32)front.size()))));
+        const BuildOutcome outcome = judgeBuild(before.image(), moved.image(), changes, log);
+        std::vector<std::string> notes;
+        for (size_t i = 0; i < outcome.notes.size(); i++)
+            notes.push_back(str(outcome.notes[i].text));
+        CHECK(hasText(notes, str(usprintf("1 CBFS file moved from 40h to %Xh", (UINT32)front.size()))));
+        CHECK(hasText(notes, "1 CBFS file packed again"));
 
-    const Parsed again(cleanlyBuilt(moved, replacing(moved.raw('Q'), dataOf(DATA_SIZE / 2), true), log));
-    const std::string shorter = hashedFile(streamIn(again));
-    REQUIRE(aligned(shorter).size() <= oldSize);
-    CHECK(textOf(again.bytes) == front + systemOf({ shorter, emptyFile(LARGE_ROOM - aligned(shorter).size()) }));
+        const Parsed again(cleanlyBuilt(moved, replacing(moved.raw('Q'), dataOf(DATA_SIZE / 2), true), log));
+        const std::string shorter = hashedFile(streamIn(again));
+        REQUIRE(aligned(shorter).size() <= oldSize);
+        CHECK(textOf(again.bytes)
+              == front + systemOf({ shorter, emptyFile(LARGE_ROOM - aligned(shorter).size()) }));
+    }
 }
 
 TEST_CASE("The files of a CBFS follow each other after the first, the last or one between empty ones moves")
@@ -669,6 +813,23 @@ TEST_CASE("The hash of a CBFS file goes with it when an empty one takes its plac
     std::vector<std::string> notes;
     CHECK(asked(before, replacing(index, emptyFile(aligned(file).size()), false), notes).empty());
     CHECK(asked(before, replacing(index, without, false), notes) == std::vector<std::string>(1, "broken-hash"));
+}
+
+TEST_CASE("A whole new CBFS file that states too few unpacked bytes asks")
+{
+    const std::string stream = lz4Stream(volumeWith(dataOf(DATA_SIZE / 2)));
+    const Parsed before(systemOf({ firstFile(), packedFile(stream), lastFile() }));
+    const UModelIndex file = cbfsFileNamed(before, "changed");
+    for (UINT32 lacking = 0; lacking < 2; lacking++) {
+        CAPTURE(lacking);
+        const std::string fresh =
+            cbfsFile(CBFS_FILE_RAW, "changed", lz4Stream(volumeWith(dataOf(DATA_SIZE / 2, 8))),
+                     compression(stream, VOLUME_SIZE - lacking));
+        REQUIRE(aligned(fresh).size() == aligned(packedFile(stream)).size());
+        std::vector<std::string> notes;
+        CHECK(asked(before, replacing(file, fresh, false), notes)
+              == std::vector<std::string>(lacking, "own-file"));
+    }
 }
 
 TEST_CASE("The note on new hashes names one under a signature too")
@@ -863,7 +1024,8 @@ static std::string packedFileNamed(const std::string & name, const char letter)
     const std::string inside =
         ffsFile(letter, EFI_FV_FILETYPE_FREEFORM, ffsSection(EFI_SECTION_RAW, dataOf(DATA_SIZE / 2)));
     const std::string volume = ffsVolume({ inside }, VOLUME_SIZE);
-    return cbfsFile(CBFS_FILE_RAW, name, lzmaStream(volume), compression(VOLUME_SIZE));
+    const std::string stream = lzmaStream(volume);
+    return cbfsFile(CBFS_FILE_RAW, name, stream, compression(stream, VOLUME_SIZE));
 }
 
 TEST_CASE("The parts of a CBFS that other items cut are those that its files lead to")
@@ -899,7 +1061,7 @@ TEST_CASE("A packed CBFS file without room moves past the items that cut its fil
         std::vector<BuildLogEntry> log;
         const ItemChanges changes = replacing(before.raw('Q'), longData(), true);
         const Parsed after(cleanlyBuilt(before, changes, log));
-        const std::string file = cbfsFile(CBFS_FILE_RAW, "changed", streamIn(after), compression(VOLUME_SIZE));
+        const std::string file = packedFile(streamIn(after));
         const std::vector<std::string> left = { firstFile(), emptyFile(oldSize) };
         const std::vector<std::string> taken = { lastFile(), file, emptyFile(LARGE_ROOM - aligned(file).size()) };
         const std::string expected[] = { cutImage(left, taken), cutImage(taken, left) };

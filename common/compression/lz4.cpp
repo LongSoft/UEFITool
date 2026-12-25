@@ -14,6 +14,7 @@
 
 #include "lz4.h"
 
+#include <algorithm>
 #include <string>
 
 #include "../bytereader.h"
@@ -136,6 +137,7 @@ bool lz4UnpacksInPlace(const UByteArray & frame, const UINT32 memorySize)
 {
     if ((UINT32)frame.size() > memorySize)
         return false;
-    Output output = { std::string(), memorySize, memorySize - (UINT32)frame.size() };
+    const UINT32 maxSize = std::min(memorySize, (UINT32)INT32_MAX);
+    Output output = { std::string(), maxSize, memorySize - (UINT32)frame.size() };
     return unpackFrame(frame, output);
 }

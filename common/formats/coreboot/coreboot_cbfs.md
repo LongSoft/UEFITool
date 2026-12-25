@@ -125,9 +125,9 @@ Nothing.
 
 ## For the image builder
 
-Data packed with LZMA are packed again after a change in them, and the sizes in the header, the attributes, the header of a
+Data packed with LZMA or LZ4 are packed again after a change in them, and the sizes in the header, the attributes, the header of a
 stage or the segments of a payload follow. The hash attribute is calculated with the file, and the hash over the headers at the
-end, over the headers that the new image has. Coreboot only has room for streams with `lc + lp` of 3 at most.
+end, over the headers that the new image has. Coreboot only has room for LZMA streams with `lc + lp` of 3 at most.
 
 - **A file that gets smaller** leaves an empty file behind it, where 64 bytes or more are free.
 - **One that lacks room** takes an empty file behind it, moves into another one of its file system, or fails. That can be one
@@ -136,6 +136,8 @@ end, over the headers that the new image has. Coreboot only has room for streams
   where they lie, or when another file has the same name, as coreboot takes the first one.
 - **An empty file** has a header of `CBFS_EMPTY_FILE_SIZE` bytes, no name, and `FFh` behind that. Putting one in the place of a
   file removes that file.
-- **Not possible yet** are changes in data packed with LZ4 or Zstandard, and new files other than in the place of an old one.
+- **A stage packed with LZ4** is [unpacked over itself](../../compression/lz4.md#in-place) in the memory that its header gives it. A build
+  fails when the new stream needs more of it. Files of other types and the segments of a payload are unpacked from where they lie.
+- **Not possible yet** are changes in data packed with Zstandard, and new files other than in the place of an old one.
 
 A signature of [verified boot](coreboot_vboot.md) over the files breaks with any change, which is asked about.

@@ -26,6 +26,7 @@
 #include "../utility.h"
 #include "deflate_tight.h"
 #include "intel_split_code.h"
+#include "lz4_pack.h"
 #include "packing.h"
 #include "tiano.h"
 
@@ -819,6 +820,25 @@ TEST_CASE("A Brotli stream that needs more memory than its section states says h
     CHECK(packLike(data, COMPRESSION_ALGORITHM_BROTLI, tight, 1).memory == 0);
 }
 
+TEST_CASE("An LZ4 stream has the size it needs when that is stated, and is filled up otherwise")
+{
+    const UByteArray data = textOf(0x1000, 1);
+    const UByteArray tight = lz4Compress(data);
+    PackingChoice choice;
+    choice.isSizeStated = true;
+    static const int spares[] = { 0, 7, -7 };
+    for (size_t i = 0; i < sizeof(spares) / sizeof(spares[0]); i++) {
+        CAPTURE(spares[i]);
+        const UByteArray old((size_t)(tight.size() + spares[i]), '\x04');
+        const PackedData stated = packLike(data, COMPRESSION_ALGORITHM_LZ4, old, 0, choice);
+        CHECK(stated.bytes == tight);
+        CHECK(stated.missing == (UINT32)std::max(-spares[i], 0));
+        CHECK(stated.attempts.size() == 1);
+        const PackedData filled = packLike(data, COMPRESSION_ALGORITHM_LZ4, old);
+        CHECK(filled.bytes == tight + UByteArray((size_t)std::max(spares[i], 0), '\0'));
+    }
+}
+
 TEST_CASE("What can't be packed gives nothing")
 {
     const UByteArray data = textOf(0x100, 1);
@@ -833,7 +853,7 @@ TEST_CASE("What can't be packed gives nothing")
         COMPRESSION_ALGORITHM_LZMA,    COMPRESSION_ALGORITHM_LZMA_INTEL_LEGACY,
         COMPRESSION_ALGORITHM_LZMAF86, COMPRESSION_ALGORITHM_LZMA_SPLIT_CODE,
         COMPRESSION_ALGORITHM_GZIP,    COMPRESSION_ALGORITHM_ZLIB,
-        COMPRESSION_ALGORITHM_BROTLI,
+        COMPRESSION_ALGORITHM_BROTLI,  COMPRESSION_ALGORITHM_LZ4,
     };
     for (size_t i = 0; i < sizeof(formats) / sizeof(formats[0]); i++) {
         CHECK(canPack(formats[i]));

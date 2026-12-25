@@ -19,6 +19,7 @@
 #include <cstdlib>
 #include <vector>
 
+#include "../../common/compression/lz4.h"
 #include "../../common/crypto/sha2.h"
 #include "../../common/formats/coreboot/coreboot_flash_map.h"
 #include "../../common/third-party/LZMA/SDK/C/LzmaEnc.h"
@@ -115,6 +116,15 @@ std::string lzmaStream(const std::string & data, const int literalBits)
     std::string bytes(stream.begin(), stream.begin() + (std::ptrdiff_t)(HEADER_SIZE + size));
     put(bytes, SETTINGS_SIZE, data.size(), sizeof(UINT64));
     return bytes;
+}
+
+std::string storedLz4Frame(const std::string & data, const char flags)
+{
+    static const std::string signature("\x04\x22\x4D\x18", 4);
+    static const std::string sizeAndChecksum("\x40\xC0", 2);
+    std::string blockSize(sizeof(UINT32), '\0');
+    put(blockSize, 0, data.size() | LZ4_BLOCK_STORED, sizeof(UINT32));
+    return signature + flags + sizeAndChecksum + blockSize + data + std::string(sizeof(UINT32), '\0');
 }
 
 std::string oldStage(const UINT32 compression, const std::string & data, const UINT32 memorySize)

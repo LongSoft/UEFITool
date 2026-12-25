@@ -714,6 +714,7 @@ static UINT8 algorithmOf(const UINT32 compression)
     switch (compression) {
         case CBFS_COMPRESSION_NONE: return COMPRESSION_ALGORITHM_NONE;
         case CBFS_COMPRESSION_LZMA: return COMPRESSION_ALGORITHM_LZMA;
+        case CBFS_COMPRESSION_LZ4:  return COMPRESSION_ALGORITHM_LZ4;
     }
     return COMPRESSION_ALGORITHM_UNKNOWN;
 }
@@ -820,6 +821,9 @@ bool unpackCbfsData(const UByteArray & data, const UINT8 algorithm, UByteArray &
     unpacked = data;
     if (algorithm == COMPRESSION_ALGORITHM_NONE)
         return true;
+    const UINT64 mostData = std::min((UINT64)data.size() * LZ4_MAX_RATIO, (UINT64)INT32_MAX);
+    if (algorithm == COMPRESSION_ALGORITHM_LZ4)
+        return unpackData(data, CBFS_COMPRESSION_LZ4, mostData, unpacked);
     return algorithm == COMPRESSION_ALGORITHM_LZMA && unpackData(data, CBFS_COMPRESSION_LZMA, 0, unpacked);
 }
 

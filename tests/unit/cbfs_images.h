@@ -49,6 +49,9 @@ std::string headerOf(const std::string & file, const size_t dataSize);
 // An LZMA stream as coreboot has them: literals with a context of so many bits, and a window as large as the data
 std::string lzmaStream(const std::string & data, const int literalBits = 1);
 
+// An LZ4 frame with one block that is stored
+std::string storedLz4Frame(const std::string & data, const char flags = '\x60');
+
 // The data of a stage of the old kind, with its header
 std::string oldStage(const UINT32 compression, const std::string & data, const UINT32 memorySize);
 
