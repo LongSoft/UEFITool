@@ -887,6 +887,143 @@ TEST_CASE("The hash of a changed CBFS file is calculated anew, and so is the one
     CHECK(cleanlyBuilt(before, changes, log) == imageWithHashes("DATA"));
 }
 
+static size_t numberAt(const std::string & bytes, const size_t offset)
+{
+    size_t value = 0;
+    for (size_t i = 0; i < sizeof(UINT32); i++)
+        value = (value << 8) | (UINT8)bytes[offset + i];
+    return value;
+}
+
+// The headers that coreboot goes through from a place in the image on, without those of empty files
+static std::string headersFrom(const std::string & image, const size_t start)
+{
+    std::string headers;
+    size_t offset = start;
+    while (image.compare(offset, 8, "LARCHIVE") == 0) {
+        const size_t dataSize = numberAt(image, offset + 8);
+        const size_t type = numberAt(image, offset + 12);
+        const size_t headerSize = numberAt(image, offset + 20);
+        if (type != CBFS_FILE_EMPTY && type != CBFS_FILE_DELETED)
+            headers += image.substr(offset, headerSize);
+        const size_t size = headerSize + dataSize;
+        offset += (size + CBFS_FILE_ALIGNMENT - 1) / CBFS_FILE_ALIGNMENT * CBFS_FILE_ALIGNMENT;
+    }
+    return headers;
+}
+
+// A file with the hash over the headers of all, whatever it is so far
+static std::string holderOfHash()
+{
+    return cbfsFile(CBFS_FILE_BOOT_BLOCK, "holder", std::string(0x40, 'h') + headersHash(""));
+}
+
+static size_t placeOfHash(const std::string & image)
+{
+    const std::string signature = headersHash("").substr(0, sizeof(CBFS_HEADERS_HASH().Signature));
+    const size_t place = image.find(signature);
+    REQUIRE(place != std::string::npos);
+    return place;
+}
+
+// The same image with the hash that it needs
+static std::string withRightHash(std::string image, const size_t start = 0)
+{
+    const std::string hash = headersHash(headersFrom(image, start));
+    return image.replace(placeOfHash(image), hash.size(), hash);
+}
+
+TEST_CASE("The hash over the headers of CBFS files goes over those of the new image")
+{
+    const std::string old = hashedFile(lzmaStream(volumeWith(dataOf(DATA_SIZE / 2))));
+    const size_t oldSize = aligned(old).size();
+    const Parsed before(
+        withRightHash(systemOf({ old, firstFile(), lastFile(), emptyFile(LARGE_ROOM), holderOfHash() })));
+    REQUIRE(before.messages.empty());
+    std::vector<BuildLogEntry> log;
+    const Parsed after(cleanlyBuilt(before, replacing(before.raw('Q'), longData(), true), log));
+    const std::string file = hashedFile(streamIn(after));
+    CHECK(textOf(after.bytes)
+          == withRightHash(systemOf({ emptyFile(oldSize), firstFile(), lastFile(), file,
+                                      emptyFile(LARGE_ROOM - aligned(file).size()), holderOfHash() })));
+    CHECK(textsOf(BuildResults::Renewed, log).size() >= 1);
+}
+
+TEST_CASE("The hash over the headers follows a CBFS file that leaves, and one that comes")
+{
+    const std::string file = cbfsFile(CBFS_FILE_RAW, "changed", "data");
+    const std::string empty = emptyFile(aligned(file).size());
+    const std::string with = withRightHash(systemOf({ firstFile(), file, lastFile(), holderOfHash() }));
+    const std::string without = withRightHash(systemOf({ firstFile(), empty, lastFile(), holderOfHash() }));
+    std::vector<BuildLogEntry> log;
+    const Parsed first(with);
+    CHECK(cleanlyBuilt(first, replacing(cbfsFileNamed(first, "changed"), empty, false), log) == without);
+    const Parsed second(without);
+    const UModelIndex emptyItem = second.model.index(1, 0, firstItem(second.model, Types::CbfsFileSystem));
+    CHECK(cleanlyBuilt(second, replacing(emptyItem, aligned(file), false), log) == with);
+}
+
+TEST_CASE("The hash over the headers follows a CBFS file into another part")
+{
+    const std::string old = packedFileNamed("changed", 'Q');
+    const Parsed before(withRightHash(
+        cutImage({ emptyFile(0x40), old, firstFile() }, { lastFile(), emptyFile(LARGE_ROOM), holderOfHash() }),
+        FRONT_START));
+    REQUIRE(before.messages.empty());
+    std::vector<BuildLogEntry> log;
+    const std::string image = cleanlyBuilt(before, replacing(before.raw('Q'), longData(), true), log);
+    CHECK(image == withRightHash(image, FRONT_START));
+    CHECK(image.substr(placeOfHash(image)) != textOf(before.bytes).substr(placeOfHash(textOf(before.bytes))));
+    CHECK(textsOf(BuildResults::Moved, log).size() == 1);
+}
+
+TEST_CASE("A wrong hash over the headers of CBFS files stays, and one under a signature asks")
+{
+    const std::string old = packedFileNamed("changed", 'Q');
+    const std::string files = systemOf({ firstFile(), old, lastFile(), emptyFile(LARGE_ROOM), holderOfHash() });
+    const size_t hashSize = headersHash("").size();
+    std::vector<BuildLogEntry> log;
+    const Parsed wrong(files);
+    REQUIRE(wrong.messages.size() == 1);
+    const std::string stillWrong = cleanlyBuilt(wrong, replacing(wrong.raw('Q'), longData(), true), log);
+    CHECK(stillWrong.substr(placeOfHash(stillWrong), hashSize) == headersHash(""));
+
+    // Signed bytes that end behind the hash, and others that end in front of it
+    for (size_t i = 0; i < 2; i++) {
+        CAPTURE(i);
+        Parsed before(withRightHash(files));
+        const UModelIndex holder = cbfsFileNamed(before, "holder");
+        const UINT32 start = before.model.base(holder);
+        const std::string oldImage = textOf(before.bytes);
+        INTEGRITY_RECORD signature = { };
+        signature.offset = start;
+        signature.size = (UINT32)placeOfHash(oldImage) - start;
+        if (i == 0)
+            signature.size += (UINT32)hashSize;
+        signature.group = 1000;
+        signature.mechanism = IntegrityMechanisms::AcmSignature;
+        signature.result = IntegrityResults::Valid;
+        REQUIRE(before.model.addRecord(holder, signature));
+        const ItemChanges changes = replacing(before.raw('Q'), longData(), true);
+        std::string image;
+        REQUIRE(built(before, changes, image, &log).error == ReplaceErrors::None);
+        if (i == 1) {
+            CHECK(image == withRightHash(image));
+            continue;
+        }
+        CHECK(image.substr(placeOfHash(image), hashSize) == oldImage.substr(placeOfHash(oldImage), hashSize));
+        const Parsed after(image);
+        const BuildOutcome outcome = judgeBuild(before.image(), after.image(), changes, log);
+        bool asksForHash = false;
+        for (size_t k = 0; k < outcome.questions.size(); k++) {
+            const std::vector<OutcomeLine> & items = outcome.questions[k].items;
+            for (size_t j = 0; j < items.size(); j++)
+                asksForHash = asksForHash || str(items[j].text).find("CBFS headers hash") != std::string::npos;
+        }
+        CHECK(asksForHash);
+    }
+}
+
 TEST_SUITE_END();
 
 }

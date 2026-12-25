@@ -25,7 +25,6 @@
 #include "../../crypto/sha2.h"
 #include "../../iteminfo.h"
 #include "../../parsercontext.h"
-#include "../../protectedranges.h"
 #include "../../rawarea.h"
 #include "../../types.h"
 #include "../../utility.h"
@@ -539,9 +538,7 @@ USTATUS parseCbfs(ParserContext & context, const UByteArray & data, const UINT32
     return U_SUCCESS;
 }
 
-// Where the headers of the files are that the hash over them covers, with the names and the attributes. They are
-// read from the image, as the tree has a file system in parts where one of its files holds other known items
-static ByteRanges headerRanges(const UByteArray & image, const UINT32 start)
+ByteRanges cbfsHeaderRanges(const UByteArray & image, const UINT32 start)
 {
     ByteRanges ranges;
     const std::vector<CbfsFile> files = readFiles(ByteReader(image), start);
@@ -586,7 +583,7 @@ static std::vector<CbfsHeaders> readAllHeaders(ParserContext & context)
     for (size_t i = 0; i < items.size() && i < MAX_VERIFIED_ITEMS; i++) {
         CbfsHeaders headers;
         headers.item = items[i];
-        headers.ranges = headerRanges(context.openedImage, context.model->base(items[i]));
+        headers.ranges = cbfsHeaderRanges(context.openedImage, context.model->base(items[i]));
         UByteArray data;
         for (size_t k = 0; k < headers.ranges.size(); k++) {
             const UINT64 start = headers.ranges[k].first;
@@ -867,6 +864,19 @@ static CbfsWalk walkAround(const TreeModel* model, const UModelIndex & system)
         }
     }
     return walk;
+}
+
+bool findCbfsWithHeaders(const TreeModel* model, const ByteRanges & headers, UINT32 & start)
+{
+    std::vector<UModelIndex> systems;
+    collectSystems(model, model->index(0, 0), systems);
+    const UByteArray image = model->full(model->index(0, 0));
+    for (size_t i = 0; i < systems.size(); i++) {
+        start = model->base(systems[i]);
+        if (cbfsHeaderRanges(image, start) == headers)
+            return true;
+    }
+    return false;
 }
 
 std::vector<UModelIndex> cbfsPartsOf(const TreeModel* model, const UModelIndex & system)

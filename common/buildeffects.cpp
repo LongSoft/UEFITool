@@ -286,7 +286,8 @@ static bool isBetterKnown(const HashFacts & left, const HashFacts & right)
     return rankOf(left) > rankOf(right);
 }
 
-// The hash of a file of a CBFS is told by the name of the file, as it covers all data of it, however long they are
+// The hash of a file of a CBFS is told by the name of the file, as it covers all data of it, however long they
+// are. The one over the headers of the files covers all of them, wherever they are
 static HashIdentity identityOf(const TreeModel & model, const HashFacts & hash)
 {
     const std::pair<UINT32, bool> place(model.base(hash.holder), model.inImage(hash.holder));
@@ -295,6 +296,8 @@ static HashIdentity identityOf(const TreeModel & model, const HashFacts & hash)
     if (hash.mechanism == IntegrityMechanisms::CbfsFileHash)
         covered = std::make_pair(std::string(static_cast<const char*>(model.text(hash.holder).toLocal8Bit())),
                                  ByteRanges());
+    if (hash.mechanism == IntegrityMechanisms::CbfsHeadersHash)
+        covered.second.clear();
     return std::make_pair(place, std::make_pair(kind, covered));
 }
 
@@ -466,7 +469,9 @@ void EffectFinder::compareHashes()
     const std::vector<bool> isRight = findRightHashes(oldHashes, newHashes);
     for (size_t i = 0; i < oldHashes.size(); i++) {
         UINT64 place = 0;
-        if (isRight[i] && firstChangedByte(oldHashes[i].covered, place))
+        // New headers of files in a CBFS can lie where this hash covered nothing before
+        const bool hasNewRanges = oldHashes[i].mechanism == IntegrityMechanisms::CbfsHeadersHash;
+        if (isRight[i] && (hasNewRanges || firstChangedByte(oldHashes[i].covered, place)))
             newHashHolders.push_back(storedHashes[oldHashes[i].group]);
         if (!isRight[i] && !findHashOverChange(oldHashes[i]))
             hashes.push_back(oldHashes[i]);

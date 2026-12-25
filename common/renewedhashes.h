@@ -37,11 +37,15 @@ struct RenewableHash {
     UINT8 mechanism;
     // What it goes over, in this order. An entry that stands for several identical volumes has one for each
     std::vector<ByteRanges> covered;
+    UINT32 cbfsStart; // For the headers of the files in a CBFS, the place of the first one
 };
 
 // All of an image, each behind those whose bytes it covers. One that something else covers isn't among them, such
 // as a signature that can't be verified, or a hash that nobody knows how to calculate anew
 std::vector<RenewableHash> renewableHashes(const TreeModel* model);
+
+// What a hash goes over in an image that a change made of the old one. The files in a CBFS can be at other places
+std::vector<ByteRanges> coveredIn(const RenewableHash & hash, const UByteArray & image);
 
 // The hash over the bytes of an image. Empty if a range lies outside of it, or if the volumes an entry stands for
 // aren't identical there, so that no hash is right for all of them

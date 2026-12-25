@@ -19,6 +19,7 @@ WITHOUT WARRANTIES OR REPRESENTATIONS OF ANY KIND, EITHER EXPRESS OR IMPLIED.
 #include <utility>
 
 #include "bytereader.h"
+#include "formats/coreboot/coreboot_cbfs.h"
 #include "formats/intel/intel_flash_descriptor.h"
 #include "records.h"
 #include "utility.h"
@@ -169,7 +170,9 @@ static std::vector<StoredEntry> rightEntries(const TreeModel* model, const Found
         const std::vector<size_t> & records = byPlace[order[i]];
         const UModelIndex & holder = found.stored[records[0]].first;
         const STORED_HASH_RECORD & first = found.stored[records[0]].second;
-        RenewableHash hash = { holder, first.offset, first.algorithm, first.form, 0, std::vector<ByteRanges>() };
+        RenewableHash hash = {
+            holder, first.offset, first.algorithm, first.form, 0, std::vector<ByteRanges>(), 0
+        };
         std::set<UINT32> groups;
         bool isRight = model->inImage(holder);
         for (size_t k = 0; k < records.size(); k++) {
@@ -183,6 +186,8 @@ static std::vector<StoredEntry> rightEntries(const TreeModel* model, const Found
             hash.covered.push_back(group->second.covered);
             groups.insert(number);
         }
+        if (isRight && hash.form == StoredHashForms::CbfsHeaders)
+            isRight = findCbfsWithHeaders(model, hash.covered[0], hash.cbfsStart);
         if (!isRight)
             continue;
         const std::pair<const void*, std::set<UINT32>> key(order[i].first, groups);
@@ -296,14 +301,22 @@ static bool readRanges(const UByteArray & image, const ByteRanges & ranges, UByt
     return true;
 }
 
+std::vector<ByteRanges> coveredIn(const RenewableHash & hash, const UByteArray & image)
+{
+    if (hash.form == StoredHashForms::CbfsHeaders)
+        return std::vector<ByteRanges>(1, cbfsHeaderRanges(image, hash.cbfsStart));
+    return hash.covered;
+}
+
 UByteArray hashOver(const RenewableHash & hash, const UByteArray & image)
 {
+    const std::vector<ByteRanges> covered = coveredIn(hash, image);
     UByteArray data;
-    if (hash.covered.empty() || !readRanges(image, hash.covered[0], data))
+    if (covered.empty() || !readRanges(image, covered[0], data))
         return UByteArray();
-    for (size_t i = 1; i < hash.covered.size(); i++) {
+    for (size_t i = 1; i < covered.size(); i++) {
         UByteArray other;
-        if (!readRanges(image, hash.covered[i], other) || other != data)
+        if (!readRanges(image, covered[i], other) || other != data)
             return UByteArray();
     }
     if (hash.form == StoredHashForms::FlashDescriptor)

@@ -20,6 +20,7 @@
 
 #include "../../basetypes.h"
 #include "../../messages.h"
+#include "../../protectedranges.h"
 #include "../../treemodel.h"
 #include "../../ubytearray.h"
 #include "../../ustring.h"
@@ -242,6 +243,13 @@ UByteArray cbfsDataHash(const UByteArray & file);
 // The header of a payload whose segments are at other places or have other sizes. Each new one is the place from
 // the start of the list and the size of a segment with data, in their order
 UByteArray cbfsPayloadHeader(const UByteArray & header, const std::vector<std::pair<UINT32, UINT32>> & places);
+
+// Where the headers of the files are that the hash over them covers, with the names and the attributes, from the
+// first file of a CBFS on. They are read from the image, as the tree can have the CBFS in parts
+ByteRanges cbfsHeaderRanges(const UByteArray & image, const UINT32 start);
+
+// The place of the first file of the CBFS with these headers. Returns false if there is none
+bool findCbfsWithHeaders(const TreeModel* model, const ByteRanges & headers, UINT32 & start);
 
 // Verifies the hashes over the headers of the files. They can lie anywhere in the image, so they need all items
 void verifyCbfsHeaders(ParserContext & context);

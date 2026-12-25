@@ -787,7 +787,11 @@ bool FfsBuilder::markNewHash(const RenewableHash & hash, const UByteArray & oldI
     const bool isKnown = known != hashes.end();
     NewHash wanted = { hash.holder, UByteArray(), hash.mechanism, UModelIndex() };
     UINT32 place = 0;
-    if (findFirstChange(hash.covered, oldImage, image, place)) {
+    // A file that comes to a CBFS changes nothing of what the hash covered before
+    std::vector<ByteRanges> covered = hash.covered;
+    if (hash.form == StoredHashForms::CbfsHeaders)
+        covered.push_back(cbfsHeaderRanges(image, hash.cbfsStart));
+    if (findFirstChange(covered, oldImage, image, place)) {
         wanted.bytes = hashOver(hash, image);
         wanted.cause = model->findByBase(place);
     }
