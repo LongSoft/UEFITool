@@ -2083,6 +2083,23 @@ TEST_CASE("The report tells in words what hashes and signatures cover of each it
     }
 }
 
+TEST_CASE("A line end in a name or text from the image starts no line in the report")
+{
+    TreeModel model;
+    const UModelIndex image =
+        model.addItem(0, Types::Image, Subtypes::UefiImage, UString("Outer\nBase: 0h"), UString("a\r\nb"),
+                      UString(), UByteArray(), toBytes("123456789"), UByteArray());
+    const UModelIndex find = model.addItem(0, Types::File, 0, UString("Inner\nx"), UString("c\nd"), UString(),
+                                           UByteArray(), toBytes("1234"), UByteArray(), image);
+    const std::vector<UString> report = FfsReport(&model).generate(std::vector<UModelIndex>(1, find));
+    for (size_t i = 0; i < report.size(); i++) {
+        CAPTURE(i);
+        CHECK(str(report[i]).find_first_of("\r\n") == std::string::npos);
+    }
+    CHECK(reportHas(report, "|  Outer?Base: 0h | a??b"));
+    CHECK(reportHas(report, "| Inner?x | c?d | found in Outer?Base: 0h a??b"));
+}
+
 TEST_CASE("The report lists brute-force finds after the tree, with the item each was found in")
 {
     const std::string inner = ffsVolume(std::vector<std::string>(

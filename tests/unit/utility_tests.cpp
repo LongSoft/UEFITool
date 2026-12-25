@@ -214,6 +214,12 @@ TEST_CASE("characters that a file name can't hold everywhere become underscores"
     CHECK(str(letter).find_first_not_of('_') == std::string::npos);
 }
 
+TEST_CASE("control characters in a text from the image become question marks, and letters stay")
+{
+    const std::string text = "a\r\n\t\x1B[2J\x7F \xC2\x9B\xC2\xA9\xD0\x9B\xE2\x82\x9B";
+    CHECK(uToUtf8(inOneLine(uFromUtf8(text))) == "a????[2J? ?\xC2\xA9\xD0\x9B\xE2\x82\x9B");
+}
+
 TEST_CASE("a field is zeroed in a copy of the data, and only where the data holds all of it")
 {
     const UByteArray data("\x01\x02\x03\x04", 4);

@@ -27,12 +27,9 @@ WITHOUT WARRANTIES OR REPRESENTATIONS OF ANY KIND, EITHER EXPRESS OR IMPLIED.
 #include "treemodel.h"
 #include "ubytearray.h"
 #include "ustring.h"
+#include "utility.h"
 
 // Changes and what they lead to, in lines of text for users
-
-// A text that names something from an image, for a line of its own. Names there can hold line ends, and characters
-// that a terminal obeys, which become question marks
-UString inOneLine(const UString & text);
 
 // The first word of what a change does, such as "Replace"
 UString actionWord(const ImageChange & change);

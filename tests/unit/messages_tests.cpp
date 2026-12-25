@@ -51,6 +51,11 @@ TEST_CASE("A message line holds the level, the number and the place of the item 
     const Message withoutItem = { MessageLevels::Warning, number, UString("Odd"), UModelIndex() };
     CHECK(str(messageToUString(&model, withoutItem)) == "warning SEC-011: Odd");
 
+    // A name from the image that a message quotes can't start a line of its own
+    const Message quoting = { MessageLevels::Info, number, UString("Fact about a\nerror SEC-011: b"),
+                              UModelIndex() };
+    CHECK(str(messageToUString(&model, quoting)) == "info SEC-011: Fact about a?error SEC-011: b");
+
     // The offset of an item in unpacked data isn't one of the image, the packed section's is
     model.setCompressed(section, true);
     model.setCompressed(unpacked, true);

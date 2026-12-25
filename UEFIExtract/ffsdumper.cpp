@@ -58,6 +58,17 @@ static bool isGuidString(const UString & text)
     return true;
 }
 
+// The text can come from the image, and a line end in it would let it write other fields
+static UString infoText(const TreeModel & model, const UModelIndex & index)
+{
+    const UINT8 type = model.type(index);
+    UString info = UString("Type: ") + itemTypeToUString(type) + UString("\n");
+    info += UString("Subtype: ") + itemSubtypeToUString(type, model.subtype(index)) + UString("\n");
+    if (!model.text(index).isEmpty())
+        info += UString("Text: ") + inOneLine(model.text(index)) + UString("\n");
+    return info + model.info(index) + UString("\n");
+}
+
 USTATUS FfsDumper::dump(const UModelIndex & root, const UString & path, const DumpMode dumpMode,
                         const UINT8 sectionType, const UString & selector, const std::vector<UINT8> & pattern,
                         const std::vector<UINT8> & patternMask)
@@ -276,13 +287,7 @@ USTATUS FfsDumper::recursiveDump(const UModelIndex & index, const UString & path
         // Always dump info unless explicitly prohibited
         if ((dumpMode == DUMP_ALL || dumpMode == DUMP_CURRENT || dumpMode == DUMP_INFO)
             && (sectionType == IgnoreSectionType || model->subtype(index) == sectionType)) {
-            UString info =
-                usprintf("Type: %s\nSubtype: %s\n%s%s\n", itemTypeToUString(model->type(index)).toLocal8Bit(),
-                         itemSubtypeToUString(model->type(index), model->subtype(index)).toLocal8Bit(),
-                         (model->text(index).isEmpty() ? UString("")
-                                                       : usprintf("Text: %s\n", model->text(index).toLocal8Bit()))
-                             .toLocal8Bit(),
-                         model->info(index).toLocal8Bit());
+            const UString info = infoText(*model, index);
 
             UString filename;
             if (counterInfo == 0)
@@ -458,15 +463,7 @@ USTATUS UEFIDumper::recursiveDump(const UModelIndex & index)
         }
     }
     // Info
-    UString info = "Type: "
-        + itemTypeToUString(model.type(index))
-        + "\n"
-        + "Subtype: "
-        + itemSubtypeToUString(model.type(index), model.subtype(index))
-        + "\n";
-    if (model.text(index).length() > 0)
-        info += "Text: " + model.text(index) + "\n";
-    info += model.info(index) + "\n";
+    const UString info = infoText(model, index);
 
     std::ofstream file;
     UString str = name + UString("_info.txt");

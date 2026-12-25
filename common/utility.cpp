@@ -285,6 +285,26 @@ void fixFileName(UString & name, bool replaceSpaces)
     }
 }
 
+UString inOneLine(const UString & text)
+{
+    static const UINT8 DELETE_CHARACTER = 0x7F;
+    // In UTF-8, C2h with one of 80h to 9Fh behind it is a control character too
+    static const UINT8 SECOND_SET = 0xC2;
+    static const UINT8 SECOND_SET_LAST = 0x9F;
+    const std::string bytes = uToUtf8(text);
+    std::string line;
+    for (size_t i = 0; i < bytes.size(); i++) {
+        const UINT8 byte = (UINT8)bytes[i];
+        const UINT8 next = i + 1 < bytes.size() ? (UINT8)bytes[i + 1] : 0;
+        const bool isInSecondSet = byte == SECOND_SET && next >= 0x80 && next <= SECOND_SET_LAST;
+        if (isInSecondSet)
+            i++;
+        const bool isControl = byte < ' ' || byte == DELETE_CHARACTER || isInSecondSet;
+        line += isControl ? '?' : bytes[i];
+    }
+    return uFromUtf8(line);
+}
+
 // Returns text representation of error code
 UString errorCodeToUString(USTATUS errorCode)
 {

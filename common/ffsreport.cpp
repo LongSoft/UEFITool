@@ -50,12 +50,8 @@ std::vector<UString> FfsReport::generate(const std::vector<UModelIndex> & bruteF
         for (size_t i = 0; i < bruteForceFinds.size(); i++) {
             const UModelIndex index = bruteForceFinds[i];
             const UModelIndex parent = index.parent();
-            UString line = itemColumns(index) + model->name(index);
-            if (!model->text(index).isEmpty())
-                line += UString(" | ") + model->text(index);
-            line += UString(" | found in ") + model->name(parent);
-            if (!model->text(parent).isEmpty())
-                line += UString(" ") + model->text(parent);
+            UString line = itemColumns(index) + nameAndText(index, " | ");
+            line += UString(" | found in ") + nameAndText(parent, " ");
             report.push_back(line);
         }
     }
@@ -102,18 +98,22 @@ UString FfsReport::itemColumns(const UModelIndex & index)
         + UString("| ");
 }
 
+// Both can come from the image, and a line end in them would let it write lines of the report
+UString FfsReport::nameAndText(const UModelIndex & index, const char* separator)
+{
+    const UString text = model->text(index);
+    if (text.isEmpty())
+        return inOneLine(model->name(index));
+    return inOneLine(model->name(index) + UString(separator) + text);
+}
+
 USTATUS FfsReport::generateRecursive(std::vector<UString> & report, const UModelIndex & index, const UINT32 level)
 {
     if (!index.isValid())
         return U_SUCCESS; // Nothing to report for invalid index
 
     // Information on current item
-    UString text = model->text(index);
-    report.push_back(itemColumns(index)
-                     + urepeated('-', level)
-                     + UString(" ")
-                     + model->name(index)
-                     + (text.isEmpty() ? UString() : UString(" | ") + text));
+    report.push_back(itemColumns(index) + urepeated('-', level) + UString(" ") + nameAndText(index, " | "));
 
     // Information on child items
     for (int i = 0; i < model->rowCount(index); i++) {

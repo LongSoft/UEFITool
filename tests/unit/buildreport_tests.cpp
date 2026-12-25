@@ -338,10 +338,8 @@ TEST_CASE("A long text for a message is cut behind its first lines")
     CHECK(joined(firstLines(lines, 3)) == "one\none\nand 2 more lines\n");
 }
 
-TEST_CASE("Control characters in a text from the image become question marks, and letters stay")
+TEST_CASE("A line end in a text from the image starts no line in the texts about a build")
 {
-    const std::string text = "a\r\n\t\x1B[2J\x7F \xC2\x9B\xC2\xA9\xD0\x9B\xE2\x82\x9B";
-    CHECK(uToUtf8(inOneLine(uFromUtf8(text))) == "a????[2J? ?\xC2\xA9\xD0\x9B\xE2\x82\x9B");
     BuildOutcome outcome;
     outcome.notes.push_back(lineWith("A file\nRefused: moved"));
     CHECK(joined(outcomeToText(outcome, std::vector<UINT8>())) == "Note: A file?Refused: moved\n");

@@ -14,6 +14,8 @@
 
 #include "messages.h"
 
+#include "utility.h"
+
 struct MessageFormatLetters {
     UINT32 format;
     const char* letters;
@@ -110,5 +112,5 @@ UString messageToUString(const TreeModel* model, const Message & message)
             line += UString(" inside ");
         line += usprintf("%Xh", model->base(item));
     }
-    return line + UString(": ") + message.text;
+    return line + UString(": ") + inOneLine(message.text);
 }

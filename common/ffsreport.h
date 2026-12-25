@@ -35,6 +35,8 @@ private:
 
     UString itemColumns(const UModelIndex & index);
 
+    UString nameAndText(const UModelIndex & index, const char* separator);
+
     USTATUS generateRecursive(std::vector<UString> & report, const UModelIndex & index, const UINT32 level = 0);
 };
 
