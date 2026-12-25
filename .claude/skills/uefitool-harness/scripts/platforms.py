@@ -56,7 +56,7 @@ JOBS = {
         Step('Configure unit tests', TREE, 'cmake -S tests -B @@workspace@@/build-tests'),
         Step('Build unit tests', TREE, 'cmake --build @@workspace@@/build-tests --parallel 4'),
         Step('Run unit tests', TREE, 'ctest --test-dir @@workspace@@/build-tests --output-on-failure'),
-    ], 'a4eac8bd15c494554271ca7d37c300fb35f1efd9b5d62e272619e1d7f532e4a0'),
+    ], '183b6971c3d947fbf083482ae99ff6c9a57db95fc31d06581d1cdbff5ebae1e5'),
     'build_release_linux': Job('bash', {}, [
         Step('Create build directory', TREE, 'cmake -E make_directory @@workspace@@/build'),
         Step('Configure everything', 'build', 'cmake ../UEFITool'),
