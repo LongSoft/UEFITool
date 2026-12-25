@@ -102,6 +102,12 @@ RENEWED = re.compile(r'^ +\[[^\n]*: ([^:\n]+): calculated anew,', re.M)  # A lin
 ASKED = re.compile(r'^( *)(?:Question|Allowed) (\S+): .*\n((?:\1 +.*\n)*)', re.M)
 # The file that lists the drivers to start first, which firmware looks up by its name
 DXE_APRIORI = uuid.UUID('fc510ee7-ffdc-11d4-bd41-0080c73c8881').bytes_le
+# The protocols of the CPU, the timer, and interrupts. Firmware crashes in some of its starts when the drivers that
+# name them come in another order, as the timer can run before the CPU's driver handles interrupts
+INTERRUPT_PROTOCOLS = [uuid.UUID(guid).bytes_le for guid in (
+    '26baccb1-6f42-11d4-bce7-0080c73c8881', '26baccb3-6f42-11d4-bce7-0080c73c8881',
+    '2890b3ea-053d-1643-ad0c-d64808da3ff1', '32898322-2da1-474a-baaa-f3f7cf569470',
+    '38321dba-4fe0-4e17-8aec-413055eaedc1')]
 # How a build ends that takes the steps for more room, by the lines of its log
 STEP = re.compile(r'Step (\d), [^\n]*: (?:lacks ([0-9A-F]+)h bytes, ([0-9A-F]+)h before'
                   r'|fits, ([0-9A-F]+)h bytes were lacking)')
@@ -268,7 +274,8 @@ def files_in(firmware, volume):
 def scattered(firmware, volume):
     """The files of a volume that can change places, in an order that has nothing to do with their contents"""
     files = [i for i in files_in(firmware, volume) if i['subtype'] in ('DXE driver', 'Application', 'Freeform')
-             and firmware.whole(i)[:16] != DXE_APRIORI]
+             and firmware.whole(i)[:16] != DXE_APRIORI
+             and not any(guid in firmware.whole(i) for guid in INTERRUPT_PROTOCOLS)]
     return sorted(files, key=lambda i: hashlib.sha256(firmware.whole(i)[:16]).digest())
 
 
