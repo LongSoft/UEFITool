@@ -81,7 +81,7 @@ the attributes have to lie in the area, and the name has to be text that ends wi
 ## What is verified
 
 The SHA-256 hash of the data of a file, where an attribute holds one. The header, the name and the attributes are in no
-hash.
+hash. In images with verified boot, a [block of its own](coreboot_vboot.md) signs all files of an area.
 
 ## Messages
 

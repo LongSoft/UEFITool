@@ -81,6 +81,7 @@ static const MessageFormatLetters messageFormatLetters[] = {
     { MessageFormats::BiosGuard, "BGS" },
     { MessageFormats::CseFs, "CSEFS" },
     { MessageFormats::Slic, "SLIC" },
+    { MessageFormats::Vboot, "VBOOT" },
 };
 
 UString messageNumberToUString(const UINT32 number)

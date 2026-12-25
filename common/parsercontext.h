@@ -75,7 +75,7 @@ struct ImageState {
     std::vector<std::pair<UModelIndex, UINT64>> indexesAddressDiffs; // Of each bank of an AMD image
     UModelIndex lastVtf;
     std::set<UINT64> vtfEnds; // Of all volume top files outside of compressed data, as a flash can hold copies
-    UModelIndex bootBlock; // Of a coreboot image, when it is what ends at 4 GB
+    UModelIndex bootBlock;    // Of a coreboot image, when it is what ends at 4 GB
     UModelIndex dxeCore;
     bool x86SecCoreFound;
     // Set when the descriptor of an Intel image puts a region past the end of the image. When that is the BIOS
@@ -91,6 +91,14 @@ struct ImageState {
     AmdImageState amd;
 };
 
+// An area of a flash map with its place in the opened image
+struct FlashMapArea {
+    UINT32 map; // The number of the map in the image
+    UINT64 start;
+    UINT64 end;
+    UString name;
+};
+
 // The lists of items kept for later. Each has a name of its own, because a format would silently find nothing if
 // it looked for the items of another one by a type that format no longer uses
 namespace ItemLists {
@@ -104,6 +112,7 @@ enum {
     HpCopyTables,
     HpHashTables,
     HpHashTableSignatures,
+    VbootBlocks,
     AmiHashedRomLayouts,
     LenovoTcpaBlocks,
     LenovoObbDigests,
@@ -298,6 +307,8 @@ struct ParserContext : public MessageSource {
     // The names of the areas in the flash maps of the opened image, each by the offset in the image from which on
     // it is the innermost one, up to the next offset. The name is empty where there is no area
     std::map<UINT32, UString> flashAreas;
+    // All areas of these maps, in the order of each map
+    std::vector<FlashMapArea> flashMapAreas;
     // The name of the area at an offset in the opened image, and where the next one starts, UINT32_MAX without one
     UString flashAreaAt(const UINT32 offset, UINT32 & end) const;
     std::vector<std::pair<UModelIndex, UString>> builtModules; // With the names in their build paths

@@ -233,6 +233,7 @@ ADD_EXECUTABLE(uefitool_unit_tests unit/unit_main.cpp unit/image_helpers.cpp
                ${COMMON}/formats/coreboot/coreboot_archive_tests.cpp
                ${COMMON}/formats/coreboot/coreboot_cbfs_tests.cpp
                ${COMMON}/formats/coreboot/coreboot_flash_map_tests.cpp
+               ${COMMON}/formats/coreboot/coreboot_vboot_tests.cpp
                ${COMMON}/formats/controllers/controller_firmware_tests.cpp
                ${COMMON}/formats/controllers/cypress_firmware_tests.cpp
                ${COMMON}/formats/controllers/ene_firmware_tests.cpp

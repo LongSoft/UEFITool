@@ -391,6 +391,29 @@ TEST_CASE("An RSA signature of a message with wrong padding or the name of anoth
     }
 }
 
+// The same with SHA512
+static const char* rsaPkcs1Sha512 =
+    "2EC52B1B22DB1D85A748E45C9E34D6E4A1CB460E1E088C0DBC912673FB4ABA2AB07258FA415FDCA22DA7302556A826F4"
+    "E1290CC9DA89B909F27FACDB9EB03BC69682D71681B27A18306BFA3A4C1DB86516800B3CEA203ECC03D12B7243A4D690"
+    "8B012A1255174928D86618D02DBBAEC0781556A124DEDD5BD842190AD163B3FF0A3ED7B7BE996DC1A54AFD3062B69098"
+    "D5A09575A6E7A17DFA6296B5B096C35984DCEF76C40E386B419E937BD6A6B8F939B402388A8B4E4D89B3AF5B31EE3FE4"
+    "A56B6B3ACAF7BEBEC4711471EDF861B0AEE27D926ACC95114351B76BEFFCD02B6373F80354A0DA9A8D282130DF533BF0"
+    "F3C5F4547B2D3BCBF46517541D69338D";
+
+TEST_CASE("An RSA signature with SHA512 verifies, and one with another hash than the one asked for doesn't")
+{
+    const UByteArray n = fromHex(manifestKeyModulus);
+    const UByteArray data("UEFITool RSA test", 17);
+    const UByteArray signature = fromHex(rsaPkcs1Sha512);
+    const UINT16 scheme = TCG_SIGNATURE_SCHEME_ID_RSASSA;
+    CHECK(checkRsa(n, 65537, signature, scheme, TCG_HASH_ALGORITHM_ID_SHA512, data) == RSA_SIGNATURE_VALID);
+    CHECK(checkRsa(n, 65537, signature, scheme, TCG_HASH_ALGORITHM_ID_SHA512, data.left(16))
+          == RSA_SIGNATURE_INVALID);
+    CHECK(checkRsa(n, 65537, signature, scheme, TCG_HASH_ALGORITHM_ID_SHA384, data) == RSA_SIGNATURE_INVALID);
+    CHECK(checkRsa(n, 65537, fromHex(rsaPkcs1Sha384), scheme, TCG_HASH_ALGORITHM_ID_SHA512, data)
+          == RSA_SIGNATURE_INVALID);
+}
+
 TEST_CASE("RSA signatures of both Boot Guard schemes verify, and a change to the data or the signature fails them")
 {
     const UByteArray n = fromHex(rsaModulus);

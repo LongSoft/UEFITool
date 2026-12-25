@@ -85,6 +85,7 @@ The GUI shows the level and the number, and a double click leads to the item.
 | CSEFS | CSE file systems | [intel_cse_fs.md](formats/intel/intel_cse_fs.md) |
 | CBFS | CBFS, the file system of coreboot images | [coreboot_cbfs.md](formats/coreboot/coreboot_cbfs.md) |
 | SLIC | SLIC public keys and markers | [microsoft_slic.md](formats/microsoft/microsoft_slic.md) |
+| VBOOT | key blocks of verified boot | [coreboot_vboot.md](formats/coreboot/coreboot_vboot.md) |
 | CTRL | Firmware of controllers | below |
 | MCHP | Manifests of Microchip controllers | [microchip_manifest.md](formats/controllers/microchip_manifest.md) |
 

@@ -25,6 +25,7 @@
 #include "formats/amd/amd_psp_signature.h"
 #include "formats/controllers/ene_firmware.h"
 #include "formats/coreboot/coreboot_flash_map.h"
+#include "formats/coreboot/coreboot_vboot.h"
 #include "formats/dell/dell_hash_table.h"
 #include "formats/dell/dell_sist_block.h"
 #include "formats/dell/dell_volume_hash_table.h"
@@ -98,6 +99,7 @@ USTATUS FfsParser::parse(const UByteArray & buffer)
         verifyHpBootBlocks(context);
         verifyHpCopies(context);
         verifyHpHashTableSignatures(context);
+        verifyVbootBlocks(context);
         verifyInsydeStoredFiles(context);
         verifyPfrBlocks(context);
         verifySlicMarkers(context);

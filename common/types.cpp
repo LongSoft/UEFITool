@@ -192,6 +192,7 @@ UString itemTypeToUString(const UINT8 type)
         case Types::HpHashTableSignature:       return UString("HP flash hash table signature");
         case Types::CseFileSystem:              return UString("CSE file system");
         case Types::CseFile:                    return UString("CSE file");
+        case Types::VbootBlock:                 return UString("Verified boot block");
         case Types::ImageDescriptor:            return UString("Firmware image descriptor");
         case Types::FmpPayload:                 return UString("FMP payload");
         case Types::AsusBackupStore:            return UString("ASUS backup store");
@@ -712,6 +713,7 @@ UString integrityMechanismToUString(const UINT8 mechanism)
         case IntegrityMechanisms::LenovoObbDigest:      return UString("Lenovo OBB digest");
         case IntegrityMechanisms::BiosGuardSignature:   return UString("BIOS Guard script signature");
         case IntegrityMechanisms::HpHashTableSignature: return UString("HP flash hash table signature");
+        case IntegrityMechanisms::VbootSignature:       return UString("Verified boot signature");
     }
 
     return usprintf("Unknown %02Xh", mechanism);

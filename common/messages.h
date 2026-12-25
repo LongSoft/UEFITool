@@ -97,6 +97,7 @@ enum MessageFormat {
     BiosGuard = 60 * MESSAGES_PER_FORMAT,
     CseFs = 61 * MESSAGES_PER_FORMAT,
     Slic = 62 * MESSAGES_PER_FORMAT,
+    Vboot = 63 * MESSAGES_PER_FORMAT,
 };
 }
 

@@ -21,6 +21,7 @@ WITHOUT WARRANTIES OR REPRESENTATIONS OF ANY KIND, EITHER EXPRESS OR IMPLIED.
 #include "formats/amd/amd_microcode.h"
 #include "formats/controllers/microchip_manifest.h"
 #include "formats/coreboot/coreboot_cbfs.h"
+#include "formats/coreboot/coreboot_vboot.h"
 #include "formats/intel/intel_acm.h"
 #include "formats/intel/intel_bios_guard.h"
 #include "formats/intel/intel_boot_guard.h"
@@ -741,6 +742,8 @@ static bool isAboutOwnHash(const UINT32 message)
 {
     switch (message) {
         case CbfsMessages::FileHashInvalid:
+        case VbootMessages::PreambleSignatureInvalid:
+        case VbootMessages::FilesSignatureInvalid:
         case VolumeMessages::SignatureInvalid:
         case SectionMessages::SignatureInvalid:
         case AcmMessages::SignatureInvalid:

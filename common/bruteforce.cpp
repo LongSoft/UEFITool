@@ -612,6 +612,7 @@ static bool cutsRawArea(const UINT8 type)
         case Types::PowerUnitFirmware:
         case Types::CorebootFlashMap:
         case Types::CbfsFileSystem:
+        case Types::VbootBlock:
         case Types::CorebootArchive:
         case Types::Sound:
         case Types::DellVolumeHashTable:

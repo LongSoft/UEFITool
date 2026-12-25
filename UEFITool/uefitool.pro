@@ -96,6 +96,7 @@ HEADERS += uefitool.h \
  ../common/formats/coreboot/coreboot_archive.h \
  ../common/formats/coreboot/coreboot_cbfs.h \
  ../common/formats/coreboot/coreboot_flash_map.h \
+ ../common/formats/coreboot/coreboot_vboot.h \
  ../common/formats/controllers/controller_firmware.h \
  ../common/formats/controllers/cypress_firmware.h \
  ../common/formats/controllers/ene_firmware.h \
@@ -330,6 +331,7 @@ SOURCES += uefitool_main.cpp \
  ../common/formats/coreboot/coreboot_archive.cpp \
  ../common/formats/coreboot/coreboot_cbfs.cpp \
  ../common/formats/coreboot/coreboot_flash_map.cpp \
+ ../common/formats/coreboot/coreboot_vboot.cpp \
  ../common/formats/controllers/controller_firmware.cpp \
  ../common/formats/controllers/cypress_firmware.cpp \
  ../common/formats/controllers/ene_firmware.cpp \

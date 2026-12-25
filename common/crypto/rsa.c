@@ -17,11 +17,11 @@ WITHOUT WARRANTIES OR REPRESENTATIONS OF ANY KIND, EITHER EXPRESS OR IMPLIED.
 #include "modular.h"
 #include <string.h>
 
-// Keys go up to 4096 bits, well above Boot Guard's 2048 and 3072, and the longest hash is SHA384's
+// Keys go up to 4096 bits, well above Boot Guard's 2048 and 3072, and the longest hash is SHA512's
 #define RSA_MAX_SIZE      MODULAR_MAX_SIZE
-#define RSA_MAX_HASH_SIZE SHA384_HASH_SIZE
+#define RSA_MAX_HASH_SIZE SHA512_HASH_SIZE
 
-// Hashes the data with an algorithm Boot Guard signs with, and returns the hash size, or 0 for another algorithm
+// Hashes the data with an algorithm that signatures are made with, and returns the hash size, or 0 for another
 static uint32_t rsa_hash(uint16_t algorithm, const uint8_t* U_COUNTED_BY(size) U_NONNULL data, uint32_t size,
                          uint8_t* U_COUNTED_BY(RSA_MAX_HASH_SIZE) U_NONNULL hash)
 {
@@ -32,6 +32,10 @@ static uint32_t rsa_hash(uint16_t algorithm, const uint8_t* U_COUNTED_BY(size) U
     if (algorithm == TCG_HASH_ALGORITHM_ID_SHA384) {
         sha384(data, size, hash);
         return SHA384_HASH_SIZE;
+    }
+    if (algorithm == TCG_HASH_ALGORITHM_ID_SHA512) {
+        sha512(data, size, hash);
+        return SHA512_HASH_SIZE;
     }
     return 0;
 }
@@ -60,8 +64,14 @@ static enum rsa_signature_check rsa_check_pkcs1(const uint8_t* U_COUNTED_BY(size
                                            0x65, 0x03, 0x04, 0x02, 0x01, 0x05, 0x00, 0x04, 0x20 };
     static const uint8_t sha384_info[] = { 0x30, 0x41, 0x30, 0x0D, 0x06, 0x09, 0x60, 0x86, 0x48, 0x01,
                                            0x65, 0x03, 0x04, 0x02, 0x02, 0x05, 0x00, 0x04, 0x30 };
-    const uint8_t* info = hash_algorithm == TCG_HASH_ALGORITHM_ID_SHA256 ? sha256_info : sha384_info;
+    static const uint8_t sha512_info[] = { 0x30, 0x51, 0x30, 0x0D, 0x06, 0x09, 0x60, 0x86, 0x48, 0x01,
+                                           0x65, 0x03, 0x04, 0x02, 0x03, 0x05, 0x00, 0x04, 0x40 };
+    const uint8_t* info = sha256_info;
     const uint32_t info_size = sizeof(sha256_info);
+    if (hash_algorithm == TCG_HASH_ALGORITHM_ID_SHA384)
+        info = sha384_info;
+    if (hash_algorithm == TCG_HASH_ALGORITHM_ID_SHA512)
+        info = sha512_info;
     if (!rsa_is_padded(em, size, info_size + hash_size)
         || memcmp(em + (size - hash_size - info_size), info, info_size) != 0
         || memcmp(em + (size - hash_size), hash, hash_size) != 0)

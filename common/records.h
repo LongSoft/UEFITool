@@ -159,7 +159,8 @@ enum : UINT8 {
     LenovoTcpaBlock = 49,
     LenovoObbDigest = 50,
     BiosGuardSignature = 51,
-    HpHashTableSignature = 52
+    HpHashTableSignature = 52,
+    VbootSignature = 53
 };
 }
 
@@ -192,7 +193,8 @@ inline bool isSignatureMechanism(const UINT8 mechanism)
         case IntegrityMechanisms::PfrSignature:
         case IntegrityMechanisms::PspSignature:
         case IntegrityMechanisms::PspKeySignature:
-        case IntegrityMechanisms::PspBiosSignature:     return true;
+        case IntegrityMechanisms::PspBiosSignature:
+        case IntegrityMechanisms::VbootSignature:       return true;
     }
     return false;
 }

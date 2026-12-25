@@ -43,6 +43,7 @@ void ParserContext::reset(const UByteArray & image)
     ibbHashes.clear();
     deferredReferences.clear();
     flashAreas.clear();
+    flashMapAreas.clear();
     builtModules.clear();
     integrityGroups = 0;
     bruteForceImageBodies.clear();
