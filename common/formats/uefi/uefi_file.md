@@ -135,3 +135,8 @@ Nothing.
 
 The file record keeps the empty byte and the GUID; a fixed file has a pin. The checksums and a tail follow from the
 new contents. The alignment bytes behind a file are kept with it.
+
+A file too large for the 3 bytes of its size gets the longer header with the large file attribute, which adds 8
+bytes. Only FFSv3 has it, so an FFSv2 volume becomes one of FFSv3. A file that gets small enough again takes the
+shorter header, and a new one with the longer header keeps it. A volume with a large file in the form of FFSv2
+never changes its version, as FFSv3 reads such a header in another way.

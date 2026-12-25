@@ -142,3 +142,10 @@ The volume record keeps the empty byte, FFS version, revision, alignment, extend
 record keeps the used space when it matched. The GUIDs pad files use are kept per volume, as a new pad file takes
 its volume's. The checksum, the block map and an Apple CRC32 follow from the new contents; a signed volume needs a
 new signature (an integrity record with the range it covers).
+
+An FFSv2 volume becomes one of FFSv3 when a file or section in it gets too large for the 3 bytes of its size:
+another GUID, and the checksum that follows from it. Everything else in it stays as it is, as FFSv3 differs only in
+the longer headers. The builder does that only for a volume of revision 2 with the standard GUID, without a large
+file of FFSv2 and without a SEC or PEI core, which the code before them finds in ways of its own. All PEI and DXE
+cores of the image have to know the GUID of FFSv3, and the user is asked, as other code may read the volume as
+well.

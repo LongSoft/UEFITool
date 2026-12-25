@@ -146,3 +146,8 @@ compressed section's records keep the size and kind of compression in its header
 size its data was packed with, as the data has to be packed the same way again; a GUID defined section's records
 keep its GUID and the dictionary size. Sizes and a CRC32 follow from the new contents; a signed section needs a new
 signature.
+
+A section of FFFFFFh bytes and more gets the longer header, which adds 4 bytes and needs an FFSv3 volume around it.
+A volume in the section has to keep its place for its alignment. So the raw section in front of it, which is there
+for that, gives up 4 bytes. Without one that can, the build is refused. A section that gets small enough again
+takes the shorter header, but one with a volume only when such a raw section can take the 4 bytes.
