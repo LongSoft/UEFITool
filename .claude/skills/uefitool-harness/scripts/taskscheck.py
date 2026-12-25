@@ -219,11 +219,16 @@ def option_rom_task(tree, seed):
     return replaced_section(tree, section, RAW, body + body[:len(body) // 2])
 
 
-def drivers_of(tree):
-    """The drivers in volumes that can have a file more or less. Those of older Phoenix firmware can't"""
+def changeable_files(tree, subtype):
+    """The files of a type in volumes that can have a file more or less. Those of older Phoenix firmware can't"""
     old = {i['path'] for i in tree.items if (i['type'], i['subtype']) == ('Volume', 'Phoenix')}
-    return [i for i in tree.items if (i['type'], i['subtype']) == ('File', 'DXE driver') and guid_of(i)
-            and i['path'].rsplit('.', 1)[0] not in old]
+    return [i for i in tree.items if (i['type'], i['subtype']) == ('File', subtype)
+            and i['path'].rpartition('.')[0] not in old]
+
+
+def drivers_of(tree):
+    """The drivers that a list can name, in volumes that can have a file more or less"""
+    return [i for i in changeable_files(tree, 'DXE driver') if guid_of(i)]
 
 
 def insert_task(tree, seed):
@@ -276,7 +281,7 @@ def listed_first(tree, volume):
 def foreign_driver_task(tree, _):
     """A driver that has nothing in common with the others goes into the volume with the DXE core. It needs so much
     room that some images only have it once their files get another order"""
-    core = next((i for i in tree.items if (i['type'], i['subtype']) == ('File', 'DXE core')), None)
+    core = next(iter(changeable_files(tree, 'DXE core')), None)
     if not core:
         return None
     volume = core['path'].rpartition('.')[0]

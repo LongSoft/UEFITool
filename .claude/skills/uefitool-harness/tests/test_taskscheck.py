@@ -321,6 +321,20 @@ class Choices(unittest.TestCase):
         self.assertEqual(task.wrong(other), [])
         self.assertIsNone(taskscheck.foreign_driver_task(drivers(), 0))
 
+    def test_a_foreign_driver_goes_past_volumes_of_older_phoenix_firmware(self):
+        tree = self.dxe_volume('AB')
+        tree.items[0]['subtype'] = 'Phoenix'
+        self.assertIsNone(taskscheck.foreign_driver_task(tree, 0))
+        # Another volume with a DXE core can have it
+        newer = self.dxe_volume('AB')
+        for i in newer.items:
+            path = '1' + i['path'][1:]
+            if i['path'] in newer.data:
+                tree.data[path] = newer.data[i['path']]
+            tree.items.append(dict(i, path=path))
+        task = taskscheck.foreign_driver_task(tree, 0)
+        self.assertEqual(task.line.split('\n')[1], 'insert into item 1 new.bin')
+
     def test_files_with_one_guid_keep_their_order_when_others_do_not(self):
         tree = self.dxe_volume('ABBE')
         for n, end in (('0.2', b'1'), ('0.3', b'2')):
