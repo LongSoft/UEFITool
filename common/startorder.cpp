@@ -20,6 +20,17 @@ WITHOUT WARRANTIES OR REPRESENTATIONS OF ANY KIND, EITHER EXPRESS OR IMPLIED.
 #include "formats/uefi/uefi_section.h"
 #include "types.h"
 
+extern const UByteArray EFI_CPU_ARCH_PROTOCOL_GUID // 26BACCB1-6F42-11D4-BCE7-0080C73C8881
+    ("\xB1\xCC\xBA\x26\x42\x6F\xD4\x11\xBC\xE7\x00\x80\xC7\x3C\x88\x81", 16);
+extern const UByteArray EFI_TIMER_ARCH_PROTOCOL_GUID // 26BACCB3-6F42-11D4-BCE7-0080C73C8881
+    ("\xB3\xCC\xBA\x26\x42\x6F\xD4\x11\xBC\xE7\x00\x80\xC7\x3C\x88\x81", 16);
+extern const UByteArray HARDWARE_INTERRUPT_PROTOCOL_GUID // 2890B3EA-053D-1643-AD0C-D64808DA3FF1
+    ("\xEA\xB3\x90\x28\x3D\x05\x43\x16\xAD\x0C\xD6\x48\x08\xDA\x3F\xF1", 16);
+extern const UByteArray HARDWARE_INTERRUPT_2_PROTOCOL_GUID // 32898322-2DA1-474A-BAAA-F3F7CF569470
+    ("\x22\x83\x89\x32\xA1\x2D\x4A\x47\xBA\xAA\xF3\xF7\xCF\x56\x94\x70", 16);
+extern const UByteArray EFI_LEGACY_8259_PROTOCOL_GUID // 38321DBA-4FE0-4E17-8AEC-413055EAEDC1
+    ("\xBA\x1D\x32\x38\xE0\x4F\x17\x4E\x8A\xEC\x41\x30\x55\xEA\xED\xC1", 16);
+
 bool isStartedType(const UINT8 type)
 {
     switch (type) {
@@ -55,6 +66,18 @@ static bool isAprioriFile(const TreeModel & model, const UModelIndex & file)
     return model.type(file) == Types::File && isAprioriGuid(model.header(file));
 }
 
+static bool namesInterruptProtocol(const UByteArray & file)
+{
+    const UByteArray* const protocols[] = { &EFI_CPU_ARCH_PROTOCOL_GUID, &EFI_TIMER_ARCH_PROTOCOL_GUID,
+                                            &HARDWARE_INTERRUPT_PROTOCOL_GUID, &HARDWARE_INTERRUPT_2_PROTOCOL_GUID,
+                                            &EFI_LEGACY_8259_PROTOCOL_GUID };
+    for (size_t i = 0; i < sizeof(protocols) / sizeof(protocols[0]); i++) {
+        if (file.indexOf(*protocols[i]) >= 0)
+            return true;
+    }
+    return false;
+}
+
 bool isMovableDriver(const UByteArray & file)
 {
     EFI_FFS_FILE_HEADER header = { };
@@ -62,18 +85,18 @@ bool isMovableDriver(const UByteArray & file)
         return false;
     switch (header.Type) {
         case EFI_FV_FILETYPE_FREEFORM:
+        case EFI_FV_FILETYPE_APPLICATION:     return true;
         case EFI_FV_FILETYPE_DRIVER:
-        case EFI_FV_FILETYPE_APPLICATION:
         case EFI_FV_FILETYPE_MM:
         case EFI_FV_FILETYPE_COMBINED_MM_DXE:
-        case EFI_FV_FILETYPE_MM_STANDALONE:   return true;
+        case EFI_FV_FILETYPE_MM_STANDALONE:   return !namesInterruptProtocol(file);
     }
     return false;
 }
 
 bool isMovableDriver(const TreeModel & model, const UModelIndex & file)
 {
-    return model.type(file) == Types::File && isMovableDriver(model.header(file));
+    return model.type(file) == Types::File && isMovableDriver(model.full(file));
 }
 
 bool holdsDriversOnly(const TreeModel & model, const UModelIndex & volume)

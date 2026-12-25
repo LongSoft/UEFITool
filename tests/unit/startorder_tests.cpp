@@ -112,6 +112,28 @@ TEST_CASE("Whether new files can lie anywhere is known by their bytes")
     CHECK_FALSE(isMovableDriver(toBytes("short")));
 }
 
+TEST_CASE("Drivers that name a protocol of the CPU, the timer or interrupts keep their order")
+{
+    const UByteArray protocols[] = {
+        EFI_CPU_ARCH_PROTOCOL_GUID,         EFI_TIMER_ARCH_PROTOCOL_GUID,  HARDWARE_INTERRUPT_PROTOCOL_GUID,
+        HARDWARE_INTERRUPT_2_PROTOCOL_GUID, EFI_LEGACY_8259_PROTOCOL_GUID,
+    };
+    for (size_t i = 0; i < sizeof(protocols) / sizeof(protocols[0]); i++) {
+        CAPTURE(i);
+        // The GUID can lie anywhere in the code, and isn't aligned in a dependency expression
+        const std::string code = std::string(0x21, 'x') + textOf(protocols[i]) + std::string(0x10, 'y');
+        const std::string driver = ffsFile('A', EFI_FV_FILETYPE_DRIVER, ffsSection(EFI_SECTION_PE32, code));
+        CHECK_FALSE(isMovableDriver(toBytes(driver)));
+        const Parsed parsed(volumeOf(driver, fileWith('B', 0x20)));
+        CHECK_FALSE(isMovableDriver(parsed.model, parsed.file('A')));
+        CHECK(isStartedFile(parsed.model, parsed.file('A')));
+        // Only a whole GUID counts
+        std::string other = driver;
+        other[other.size() - 0x11] = 'z';
+        CHECK(isMovableDriver(toBytes(other)));
+    }
+}
+
 TEST_CASE("The a priori files of a volume list what firmware starts first")
 {
     const std::string a(16, 'A');

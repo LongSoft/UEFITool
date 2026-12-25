@@ -20,13 +20,22 @@ WITHOUT WARRANTIES OR REPRESENTATIONS OF ANY KIND, EITHER EXPRESS OR IMPLIED.
 
 #include "treemodel.h"
 
+// The protocols by which drivers deal with the CPU, the timer and interrupts
+extern const UByteArray EFI_CPU_ARCH_PROTOCOL_GUID;         // 26BACCB1-6F42-11D4-BCE7-0080C73C8881
+extern const UByteArray EFI_TIMER_ARCH_PROTOCOL_GUID;       // 26BACCB3-6F42-11D4-BCE7-0080C73C8881
+extern const UByteArray HARDWARE_INTERRUPT_PROTOCOL_GUID;   // 2890B3EA-053D-1643-AD0C-D64808DA3FF1
+extern const UByteArray HARDWARE_INTERRUPT_2_PROTOCOL_GUID; // 32898322-2DA1-474A-BAAA-F3F7CF569470
+extern const UByteArray EFI_LEGACY_8259_PROTOCOL_GUID;      // 38321DBA-4FE0-4E17-8AEC-413055EAEDC1
+
 // Whether firmware starts a file, or looks into it, when its turn comes in the volume: PEI modules, drivers, MM
 // modules, their cores and volume images
 bool isStartedType(const UINT8 type);
 bool isStartedFile(const TreeModel & model, const UModelIndex & file);
 
 // Whether a file can lie anywhere in a volume of drivers: a driver, an MM module, an application, or data that
-// is found by its GUID. An a priori file can't, as it goes first
+// is found by its GUID. An a priori file can't, as it goes first. Nor can a driver that names a protocol above:
+// once the timer runs, firmware crashes at the first interrupt that nothing handles yet, and not all of these
+// drivers state which others have to start before them
 bool isMovableDriver(const UByteArray & file);
 bool isMovableDriver(const TreeModel & model, const UModelIndex & file);
 
