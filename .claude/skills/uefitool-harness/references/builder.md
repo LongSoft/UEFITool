@@ -259,9 +259,13 @@ PNP0501 kind.
 
 It also starts coreboot, if `UEFITOOL_COREBOOT_IMAGE` names an image for QEMU's machine `q35` with a UEFI payload,
 a serial console and an empty file of some megabytes. None is installed with QEMU, so it is `skipped` without the
-variable. The payload gets a new driver, once in its place and once so large that it has to move. Do this after a
-change of how coreboot's files are packed or move. The payload has no shell: a start ends when its boot manager
-finds nothing to boot, and the new driver has to have written its line before that.
+variable. The payload gets a new driver, once in its place and once so large that it has to move. The same payload
+packed with LZ4 is started as well, if it fits into the largest empty file: only repeats of one byte are packed in
+it, so no other packer is needed. Do this after a change of how coreboot's files are packed or move.
+
+The payload has no shell: a start ends when its boot manager finds nothing to boot, and the new driver has to have
+written its line before that. A wrong byte in a text of LZ4 is only one wrong byte of code, with which the firmware
+may start, so the image that must not start has it in the first token.
 
 Its images for the steps that make room (`RoomSteps`) are prepared to need one: the free space is filled up but
 for what the step under test lacks, which the log of a build without any free space says. When it stops with `step

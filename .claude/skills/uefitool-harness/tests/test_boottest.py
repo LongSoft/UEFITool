@@ -16,6 +16,7 @@ sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), '..'
 import bootcode  # noqa: E402
 import bootmachines  # noqa: E402
 import boottest  # noqa: E402
+import cbfsimage  # noqa: E402
 import verifier  # noqa: E402
 
 ITEM = {'path': '0.1', 'base': 4, 'header': 2, 'body': 40, 'tail': 0}
@@ -440,20 +441,106 @@ class Coreboot(unittest.TestCase):
         for place, moves, text, expected in (
                 (0, False, good, True), (1, True, good, True), (1, False, good, False), (0, True, good, False),
                 (0, False, bootcode.DRIVER_LINE, False), (0, False, bootmachines.NOTHING_TO_BOOT, False)):
-            passed, images = self.run_with(boottest.boot_payload, place, text, moves)
+            passed, images = self.run_with(boottest.boot_payload, place, text, 'coreboot', moves)
             self.assertEqual(passed, expected, (place, moves, text))
             name = 'moved-driver' if moves else 'driver'
             self.assertEqual(images.lines, ['insert into item 0.1 %s.bin' % name])
 
     def test_a_payload_with_a_wrong_byte_in_its_stream_must_not_start(self):
         for text, expected in ((b'', True), (bootmachines.NOTHING_TO_BOOT, False)):
-            passed, images = self.run_with(boottest.boot_broken_payload, 1, text)
+            passed, images = self.run_with(boottest.boot_broken_payload, 1, text, 'coreboot')
             self.assertEqual(passed, expected)
             right = coreboot_image(1, self.STREAM[::-1])
             wrong = [n for n, (a, b) in enumerate(zip(images.booted, right)) if a != b]
             self.assertEqual(len(wrong), 1)
             start = right.index(self.STREAM[::-1])
             self.assertTrue(start < wrong[0] < start + len(self.STREAM))
+
+
+class Lz4Payload(unittest.TestCase):
+    """The same payload packed with LZ4, in the place of the largest empty file"""
+    DATA = b'code' + bytes(0x3000) + b'more code' + b'\xff' * 0x2000
+    SMALL, LARGE = 0x100, 0x1000
+
+    def test_a_frame_with_repeats_unpacks_to_the_same_data(self):
+        for data in (b'', b'a', bytes(11), bytes(12), bytes(13), bytes(24), bytes(25), bytes(26), self.DATA,
+                     *(b'x' * text + bytes(run) + b'the end of it' for text in (0, 13, 14, 15, 269, 270)
+                       for run in (12, 18, 19, 20, 274, 275, 530)), bytes(boottest.LZ4_BLOCK + 20)):
+            frame = boottest.lz4_of_repeats(data)
+            self.assertEqual(cbfsimage.unlz4(frame), data)
+        self.assertLess(len(boottest.lz4_of_repeats(self.DATA)), 0x100)
+
+    def image(self, method, stream, *empty_sizes):
+        """A file, the payload with a packed segment and one that isn't, empty files, and the last file"""
+        first, plain = 3 * struct.calcsize(cbfsimage.SEGMENT), b'plain data'
+        payload = struct.pack(cbfsimage.SEGMENT, b'CODE', method, first, 0x1000, len(stream), 0x8000)
+        payload += struct.pack(cbfsimage.SEGMENT, b'DATA', 0, first + len(stream), 0x9000, len(plain), 0x10)
+        payload += struct.pack(cbfsimage.SEGMENT, b'ENTR', 0, 0, 0x1234, 0, 0) + stream + plain
+        size = -(-(48 + len(payload)) // 64) * 64
+        empty = [struct.pack('>8sIIII', b'LARCHIVE', n - 28, 0xFFFFFFFF, 0, 28) + bytes(4) + b'\xff' * (n - 28)
+                 for n in empty_sizes]
+        return b''.join([b'\xff' * 0x40, coreboot_file(b'config', 0x50, b'text', 0x40),
+                         coreboot_file(b'fallback/payload', 0x20, payload, size), *empty,
+                         coreboot_file(b'stage', 0x50, b'text', 0x40)])
+
+    def test_the_payload_moves_into_the_largest_empty_file(self):
+        for method, stream in ((1, lzma.compress(self.DATA, format=lzma.FORMAT_ALONE)),
+                               (2, boottest.lz4_of_repeats(self.DATA)), (0, self.DATA)):
+            old = self.image(method, stream, self.SMALL, self.LARGE)
+            new = boottest.with_lz4_payload(old)
+            (before, ), (after, ) = cbfsimage.file_systems(old), cbfsimage.file_systems(new)
+            self.assertEqual((len(new), after.start, after.end), (len(old), before.start, before.end))
+            self.assertEqual([f.name for f in after.files], ['config', '', '', 'fallback/payload', '', 'stage'])
+            kept = [0, 2, 5]
+            self.assertEqual([after.files[n].start for n in kept], [before.files[n].start for n in (0, 2, 4)])
+            self.assertEqual(after.files[1].start, before.files[1].start)
+            payload = after.files[3]
+            self.assertEqual(payload.start, before.files[3].start)
+            self.assertEqual(cbfsimage.unpacked(new, payload), ([self.DATA, b'plain data'], []))
+            self.assertEqual([s[0] for s in cbfsimage.streams_of(new, payload)], [cbfsimage.LZ4] * 2)
+            entries = [struct.unpack_from(cbfsimage.SEGMENT, new, payload.data + n * 28) for n in range(3)]
+            self.assertEqual([(e[0], e[3], e[5]) for e in entries],
+                             [(b'CODE', 0x1000, 0x8000), (b'DATA', 0x9000, 0x10), (b'ENTR', 0x1234, 0)])
+            for n in (1, 2, 4):
+                file = after.files[n]
+                self.assertIn(file.type, cbfsimage.EMPTY)
+                self.assertEqual(new[file.data:file.end].strip(b'\xff'), b'')
+
+    def test_a_wrong_byte_spoils_all_behind_it(self):
+        text = bytes(range(256)) * 0x40
+        packed = lzma.compress(text, format=lzma.FORMAT_ALONE)
+        self.assertEqual(boottest.wrong_place(cbfsimage.LZMA, 0x10000), boottest.BROKEN_BYTE)
+        self.assertEqual(boottest.wrong_place(cbfsimage.LZMA, len(packed)), len(packed) // 2)
+        frame = bytearray(boottest.lz4_of_repeats(text))
+        # In a text it is one wrong byte
+        frame[boottest.BROKEN_BYTE] ^= 0xFF
+        found = cbfsimage.unlz4(bytes(frame))
+        self.assertEqual(len([n for n in range(len(text)) if text[n] != found[n]]), 1)
+        frame[boottest.BROKEN_BYTE] ^= 0xFF
+        frame[boottest.wrong_place(cbfsimage.LZ4, len(frame))] ^= 0xFF
+        self.assertRaises(ValueError, cbfsimage.unlz4, bytes(frame))
+
+    def test_without_room_there_is_no_such_image(self):
+        self.assertIsNone(boottest.with_lz4_payload(self.image(0, self.DATA)))
+        self.assertIsNone(boottest.with_lz4_payload(self.image(0, self.DATA, 0x80)))
+
+    def test_both_payloads_are_tested(self):
+        class Images:
+            def __init__(self, tools, machine, work, path=None):
+                self.path, self.image = path, path or b'image'
+
+            def saved(self, name, image):
+                return image
+        for packed, expected in ((None, ['coreboot']), (b'packed', ['coreboot', 'coreboot with LZ4'])):
+            out = io.StringIO()
+            with mock.patch.multiple(boottest, Images=Images, with_lz4_payload=lambda image, new=packed: new,
+                                     side_by_side=lambda tests: tests), \
+                    mock.patch.object(bootmachines.COREBOOT, 'firmware', lambda: 'path'), \
+                    contextlib.redirect_stdout(out), tempfile.TemporaryDirectory() as work:
+                tests = boottest.boot_coreboot('tools', work)
+            self.assertEqual(sorted({test[2] for test in tests}), expected)
+            self.assertEqual({test[1].path for test in tests if test[2] != 'coreboot'}, {packed} - {None})
+            self.assertEqual('LZ4: skipped' in out.getvalue(), packed is None)
 
 
 class Results(unittest.TestCase):

@@ -17,7 +17,7 @@ before it don't make enough room, and the prepared image has to boot too.
 
 An image of coreboot gets a new driver in its packed payload, once a small one and once one so large that the
 payload has to move to another place of the file system. The moved payload must not start with a wrong byte in its
-stream.
+stream. The same payload is started packed with LZ4 as well, as it is, with a new driver and with a wrong byte.
 
 The images that must not boot are none that UEFIBuilder saves, so they come from the snapshot tool. So does the one
 with a file whose header checksum the builder has to correct, as UEFIBuilder turns down such a file.
@@ -59,6 +59,11 @@ SHELL_GROWTH, MODULE_GROWTH = 0x1000, 0x3000
 # What a new driver has behind it so that the payload of coreboot needs more room than it has, and where its stream
 # gets a wrong byte
 MOVING_NOISE, BROKEN_BYTE = 0x10000, 0x1000
+# The largest block of an LZ4 frame and the start of a frame with such blocks. A repeat of one byte that is worth a
+# match, and how far before the end of a block the last match has to end
+LZ4_BLOCK, LZ4_START = 0x400000, cbfsimage.LZ4_SIGNATURE + b'\x60\x70\x73'
+REPEAT, LZ4_LAST_BYTES = re.compile(rb'(.)\1{11,}', re.DOTALL), 12
+EMPTY_FILE_HEADER = 28  # With the name, which is empty
 COREBOOT_SECONDS = 60  # How long a good start of coreboot takes at most, with other machines beside it
 # Drivers that the shell can do without
 NOT_NEEDED = ('RamDiskDxe', 'VirtioScsiDxe', 'UdfDxe', 'EbcDxe')
@@ -271,9 +276,9 @@ class Firmware:
 
 class Images(Firmware):
     """The firmware of one machine, and the images made of it"""
-    def __init__(self, tools, machine, work):
+    def __init__(self, tools, machine, work, path=None):
         self.tools, self.machine, self.work = tools, machine, work
-        super().__init__(tools, machine.firmware(), work)
+        super().__init__(tools, path or machine.firmware(), work)
 
     def driver(self, noise_size=0):
         """A new driver for this machine"""
@@ -821,6 +826,78 @@ def payload_of(image):
     return next(f for system in cbfsimage.file_systems(image) for f in system.files if f.type == cbfsimage.PAYLOAD)
 
 
+def lz4_length(length):
+    """What follows the token for a length that its four bits don't hold"""
+    return b'' if length < 15 else b'\xff' * ((length - 15) // 255) + bytes([(length - 15) % 255])
+
+
+def lz4_block(data):
+    """A block in which only the repeats of one byte are packed"""
+    out, at = [], 0
+    for repeat in REPEAT.finditer(data, 0, max(len(data) - LZ4_LAST_BYTES, 0)):
+        text, match = data[at:repeat.start() + 1], repeat.end() - repeat.start() - 1 - 4
+        out += [bytes([min(len(text), 15) << 4 | min(match, 15)]), lz4_length(len(text)), text, b'\1\0',
+                lz4_length(match)]
+        at = repeat.end()
+    text = data[at:]
+    return b''.join([*out, bytes([min(len(text), 15) << 4]), lz4_length(len(text)), text])
+
+
+def lz4_of_repeats(data):
+    """An LZ4 frame from the simplest packer there is, so that the image doesn't depend on that of the builder"""
+    blocks = [lz4_block(data[at:at + LZ4_BLOCK]) for at in range(0, len(data), LZ4_BLOCK)]
+    return b''.join([LZ4_START, *(struct.pack('<I', len(block)) + block for block in blocks), bytes(4)])
+
+
+def lz4_segments(image, payload):
+    """The data of a payload with all its segments packed with LZ4"""
+    first = min(start for _, start, *_ in cbfsimage.streams_of(image, payload)) - payload.data
+    table, frames = bytearray(image[payload.data:payload.data + first]), b''
+    unpackers = {cbfsimage.LZMA: cbfsimage.unlzma, cbfsimage.LZ4: cbfsimage.unlz4}
+    for entry in range(0, first, struct.calcsize(cbfsimage.SEGMENT)):
+        kind, method, offset, address, size, memory = struct.unpack_from(cbfsimage.SEGMENT, table, entry)
+        if kind == cbfsimage.LAST_SEGMENT:
+            break
+        if size:
+            stream = image[payload.data + offset:payload.data + offset + size]
+            frame = lz4_of_repeats(unpackers.get(method, bytes)(stream))
+            struct.pack_into(cbfsimage.SEGMENT, table, entry, kind, cbfsimage.LZ4, first + len(frames), address,
+                             len(frame), memory)
+            frames += frame
+    return bytes(table) + frames
+
+
+def empty_file(size):
+    """A file of coreboot for free space, or nothing for no space"""
+    if not size:
+        return b''
+    header = cbfsimage.MAGIC + struct.pack(cbfsimage.HEADER, size - EMPTY_FILE_HEADER, cbfsimage.EMPTY[1], 0,
+                                           EMPTY_FILE_HEADER)
+    return header.ljust(EMPTY_FILE_HEADER, b'\0').ljust(size, b'\xff')
+
+
+def with_lz4_payload(image):
+    """A coreboot image with its payload packed with LZ4 at the start of the largest empty file, and an empty file
+    in its old place. None if it doesn't fit there"""
+    payload = payload_of(image)
+    system = next(s for s in cbfsimage.file_systems(image) if payload in s.files)
+    empty = [f for f in system.files if f.type in cbfsimage.EMPTY]
+    if not empty:
+        return None
+    room = max(empty, key=lambda f: f.end - f.start)
+    data = lz4_segments(image, payload)
+    header = bytearray(image[payload.start:payload.data])
+    struct.pack_into('>I', header, len(cbfsimage.MAGIC), len(data))
+    file = bytes(header) + data
+    file += b'\xff' * (-len(file) % cbfsimage.ALIGNMENT)
+    left = room.end - room.start - len(file)
+    if left < 0 or 0 < left < EMPTY_FILE_HEADER:
+        return None
+    behind = min([f.start for f in system.files if f.start > payload.start], default=system.end)
+    image = hashimages.with_bytes(image, room.start, file + empty_file(left))
+    return hashimages.with_bytes(image, payload.start, empty_file(behind - payload.start))
+
+
 def with_driver_in_payload(images, name, noise_size):
     """(the path of a coreboot image with a new driver in its payload, whether the payload moved for it)"""
     drivers = [i for i in images.items if i['subtype'] == 'DXE driver']
@@ -830,12 +907,12 @@ def with_driver_in_payload(images, name, noise_size):
         return path, payload_of(f.read()).start != payload_of(images.image).start
 
 
-def boot_unchanged(images):
-    """Whether the image the user named starts at all"""
-    return report('coreboot, as it is', *images.boot('unchanged', images.path))
+def boot_unchanged(images, title):
+    """Whether the image starts at all"""
+    return report(title + ', as it is', *images.boot('unchanged', images.path))
 
 
-def boot_payload(images, moves):
+def boot_payload(images, title, moves):
     """Whether a new driver in the packed payload runs, with the payload in its place or in another one"""
     name = 'moved-driver' if moves else 'driver'
     path, has_moved = with_driver_in_payload(images, name, MOVING_NOISE if moves else 0)
@@ -843,20 +920,27 @@ def boot_payload(images, moves):
     passed = booted and bootcode.DRIVER_LINE in text and has_moved == moves
     if has_moved != moves:
         text += b'\nThe payload has moved' if has_moved else b'\nThe payload has not moved'
-    what = 'coreboot, a new driver in %s payload' % ('a moved' if moves else 'the')
+    what = '%s, a new driver in %s payload' % (title, 'a moved' if moves else 'the')
     return report(what, passed, seconds, text)
 
 
-def boot_broken_payload(images):
-    """Whether a wrong byte in the stream of the moved payload shows. It lies near the start, so that all behind it
-    unpacks to something else"""
+def wrong_place(method, size):
+    """Where in a stream a wrong byte spoils all that is unpacked behind it. In a text of LZ4, which is stored as
+    it is, it would only be one wrong byte of code, so it has to be the first token there"""
+    if method == cbfsimage.LZ4:
+        return cbfsimage.LZ4_HEADER_SIZE + struct.calcsize('<I')
+    return min(BROKEN_BYTE, size // 2)
+
+
+def boot_broken_payload(images, title):
+    """Whether a wrong byte in the stream of a payload with a new driver shows"""
     path, _ = with_driver_in_payload(images, 'broken-driver', MOVING_NOISE)
     with open(path, 'rb') as f:
         image = bytearray(f.read())
-    _, start, end, *_ = cbfsimage.streams_of(image, payload_of(image))[0]
-    image[start + min(BROKEN_BYTE, (end - start) // 2)] ^= 0xFF
+    method, start, end, *_ = cbfsimage.streams_of(image, payload_of(image))[0]
+    image[start + wrong_place(method, end - start)] ^= 0xFF
     booted, seconds, text = images.boot('broken', images.saved('broken', image), COREBOOT_SECONDS * PATIENCE)
-    return report('coreboot, a wrong byte in the payload does not start', not booted, seconds, text)
+    return report(title + ', a wrong byte in the payload does not start', not booted, seconds, text)
 
 
 def common_tests(images, machine):
@@ -900,9 +984,19 @@ def boot_fusion(tools, work):
 def boot_coreboot(tools, work):
     if not bootmachines.COREBOOT.firmware():
         return None
-    images = Images(tools, bootmachines.COREBOOT, work)
-    return side_by_side([(boot_unchanged, images), (boot_payload, images, False), (boot_payload, images, True),
-                         (boot_broken_payload, images)])
+    images, title = Images(tools, bootmachines.COREBOOT, work), 'coreboot'
+    tests = [(boot_unchanged, images, title), (boot_payload, images, title, False),
+             (boot_payload, images, title, True), (boot_broken_payload, images, title)]
+    packed, title = with_lz4_payload(images.image), 'coreboot with LZ4'
+    if packed is None:
+        print('%s: skipped, as the payload lacks the room for that' % title, flush=True)
+        return side_by_side(tests)
+    # The builder packs better than this image is packed, so the payload stays where it is with any new driver
+    folder = os.path.join(work, 'lz4')
+    os.mkdir(folder)
+    images = Images(tools, bootmachines.COREBOOT, folder, images.saved('with-lz4', packed))
+    return side_by_side([*tests, (boot_unchanged, images, title), (boot_payload, images, title, False),
+                         (boot_broken_payload, images, title)])
 
 
 def run_machine(tools, name, test, missing):
