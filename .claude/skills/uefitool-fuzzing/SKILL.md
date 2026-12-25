@@ -31,8 +31,9 @@ their own watchers and word-split paths.
       and the empty blocks. It aborts when zlib unpacks other data or not all of the codes, and when they are
       longer than stored blocks. It has no image to save, so a finding becomes a unit test of the packer. Seeds:
       any data that is packed in images, such as drivers.
-    - `lz4`: the same for the LZ4 packer. The first byte says how often the data is repeated. It aborts when a
-      block has a match too near to its end, too, which our own unpacker takes and others don't.
+    - `lz4`: the same for the LZ4 packer, up to 8 KB behind a byte that says how often they are repeated and from
+      how far away. It aborts when a block has a match too near to its end, too, which our own unpacker takes and
+      others don't.
   - `changelist_fuzzer.cpp`: a list of changes for one small image, which is built with them when every line fits.
     Its input is a text, so a finding becomes a unit test of the list, the resolver or the builder, and never a
     regression image. Seeds: a list for each form of line in `common/changelist.md`.

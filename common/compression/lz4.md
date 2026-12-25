@@ -1,4 +1,4 @@
-# LZ4
+#LZ4
 
 A fast compression without codes for single bytes, used by coreboot images for files that have to be unpacked early.
 
@@ -46,3 +46,9 @@ block are text, and no match begins in its last 12.
 - **Only the two kinds of flags real images have are read.** The others add checksums, the unpacked size or a dictionary.
 - **The frame doesn't tell the unpacked size,** so whoever calls gives the size it may have.
 - **The checksum of the header isn't verified.**
+
+## In place
+
+coreboot unpacks its stages over themselves, to save memory: it puts the frame at the end of the memory that a stage has and unpacks to its
+start. This works as long as writing doesn't catch up with reading. As it copies 8 bytes at a time, it gives up when less than 8 bytes lie
+between the two in front of a token. `lz4UnpacksInPlace` tells whether this happens. A stage always needs a few bytes more than its data.

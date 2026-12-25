@@ -24,6 +24,8 @@
  FUZZ_TARGET_LZ4 packs its input into an LZ4 frame and unpacks that one. There is no image either.
  */
 
+#include <random>
+
 #include "fuzz_common.h"
 
 #include "../../common/compression/deflate_tight.h"
@@ -124,13 +126,24 @@ static void checkEnd(const UByteArray & block)
     }
 }
 
-// The first byte says how often the rest of the input is repeated, for matches from far away and long ones
+// The first byte says how often the rest of the input is repeated, and whether the first copy lies about as far in
+// front of the others as a match can reach
 static void packAndUnpack(const unsigned char* const data, const size_t size)
 {
-    static const UINT8 MOST_REPETITIONS = 16;
-    UByteArray original;
-    for (int i = 0; i <= data[0] % MOST_REPETITIONS; i++)
-        original += UByteArray(reinterpret_cast<const char*>(data) + 1, (int32_t)size - 1);
+    static const UINT8 REPETITIONS_MASK = 0x07;
+    static const UINT8 IS_FAR = 0x80;
+    static const int FAR_SHIFT = 4;
+    static const size_t NEAREST_FAR_COPY = 0xFFFF - 4;
+    const UByteArray part(reinterpret_cast<const char*>(data) + 1, (int32_t)size - 1);
+    UByteArray original = part;
+    if ((data[0] & IS_FAR) != 0) {
+        const size_t distance = NEAREST_FAR_COPY + (data[0] >> FAR_SHIFT & REPETITIONS_MASK);
+        std::minstd_rand random;
+        while ((size_t)original.size() < distance)
+            original += (char)(UINT8)random();
+    }
+    for (int i = 0; i < (data[0] & REPETITIONS_MASK); i++)
+        original += part;
     const UByteArray frame = lz4Compress(original);
     UByteArray unpacked;
     if (!lz4Decompress(frame, (UINT32)original.size(), unpacked))
@@ -193,7 +206,7 @@ extern "C" int LLVMFuzzerTestOneInput(const unsigned char* data, size_t size)
         return 0;
     packAndUnpack(data, size);
 #elif defined(FUZZ_TARGET_LZ4)
-    if (size < 2 || size > 64 * 1024 + 1)
+    if (size < 2 || size > 8 * 1024 + 1)
         return 0;
     packAndUnpack(data, size);
 #else
