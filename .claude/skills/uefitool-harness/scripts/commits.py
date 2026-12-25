@@ -14,6 +14,7 @@ import shlex
 import shutil
 import subprocess
 import tarfile
+from concurrent.futures import ThreadPoolExecutor
 
 import lint
 
@@ -213,7 +214,7 @@ def compile_staged(repo, export, builds, sources):
     shutil.rmtree(export, ignore_errors=True)
     git(repo, 'checkout-index', '-a', '-f', '--prefix=' + export + '/')
     headers = [s for s in sources if s.endswith('.h')]
-    results = []
+    jobs = []
     for build in builds:
         by_file = {os.path.realpath(os.path.join(e['directory'], e['file'])): e for e in compile_commands(build)}
         files = [s for s in sources if not s.endswith('.h')]
@@ -225,11 +226,15 @@ def compile_staged(repo, export, builds, sources):
             if not e:
                 continue
             args = e['arguments'] if 'arguments' in e else shlex.split(e['command'])
-            r = subprocess.run(syntax_only(args, repo, export), cwd=e['directory'], capture_output=True,
-                               text=True, errors='replace')
-            errors = [l for l in r.stderr.splitlines() if 'error' in l][:5]
-            results.append((os.path.basename(build), src, r.returncode == 0, errors))
-    return results
+            jobs.append((os.path.basename(build), src, syntax_only(args, repo, export), e['directory']))
+
+    def compiled(job):
+        build, src, args, folder = job
+        r = subprocess.run(args, cwd=folder, capture_output=True, text=True, errors='replace')
+        return build, src, r.returncode == 0, [l for l in r.stderr.splitlines() if 'error' in l][:5]
+
+    with ThreadPoolExecutor(os.cpu_count() or 4) as pool:
+        return list(pool.map(compiled, jobs))
 
 
 def export_tree(repo, source, dest):

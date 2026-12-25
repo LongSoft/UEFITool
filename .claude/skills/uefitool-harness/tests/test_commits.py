@@ -257,6 +257,38 @@ class Compile(unittest.TestCase):
             repo.close()
             shutil.rmtree(build)
 
+    def test_sources_compile_side_by_side_and_are_named_in_their_order(self):
+        # Each of these compilers waits for the other one, and only the second source has a mistake
+        compiler = textwrap.dedent("""\
+            import os, sys, time
+            source = next(a for a in sys.argv if a.endswith('.cpp'))
+            name = os.path.basename(source)
+            open(name + '.started', 'w').close()
+            other = {'a.cpp': 'b.cpp', 'b.cpp': 'a.cpp'}[name] + '.started'
+            end = time.time() + 5
+            while not os.path.exists(other) and time.time() < end:
+                time.sleep(0.01)
+            if not os.path.exists(other):
+                sys.exit('error: alone')
+            if name == 'b.cpp':
+                sys.exit('error: a mistake')
+            """)
+        repo = Repo({'a.cpp': 'int a;\n', 'b.cpp': 'int b;\n'})
+        build = tempfile.mkdtemp()
+        try:
+            with open(os.path.join(build, 'compiler.py'), 'w') as f:
+                f.write(compiler)
+            sources = [os.path.join(os.path.realpath(repo.path), n) for n in ('a.cpp', 'b.cpp')]
+            with open(os.path.join(build, 'compile_commands.json'), 'w') as f:
+                json.dump([dict(directory=build, file=source, arguments=[sys.executable, 'compiler.py', source])
+                           for source in sources], f)
+            results = commits.compile_staged(repo.path, os.path.join(build, 'export'), [build], ['a.cpp', 'b.cpp'])
+            self.assertEqual([r[1:] for r in results],
+                             [('a.cpp', True, []), ('b.cpp', False, ['error: a mistake'])])
+        finally:
+            repo.close()
+            shutil.rmtree(build)
+
     def test_a_header_stands_for_the_sources_that_include_it(self):
         export = tempfile.mkdtemp()
         try:
