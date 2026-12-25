@@ -284,20 +284,15 @@ USTATUS FfsFinder::findTextPattern(const UModelIndex & index, const UString & pa
             ret = U_SUCCESS;
     }
 
-    const UString bytes = unicode ? ucs2Bytes(pattern) : pattern;
+    // What the tree shows is no data of the image, so it has no encoding. Some names are in the GUID database only
     if (mode == SEARCH_MODE_INFO || mode == SEARCH_MODE_ALL) {
-        UString info = model->info(index);
-        if (!info.isEmpty() && info.indexOf(bytes, 0, caseSensitive) >= 0) {
-            UString encoding("ASCII");
-            if (unicode)
-                encoding = UString("Unicode");
-            msg(encoding
-                    + UString(" text \"")
-                    + UString(pattern)
-                    + UString("\" found in ")
-                    + itemPath(index)
-                    + UString(" information"),
-                index);
+        const UString message = UString("Text \"") + pattern + UString("\" found in the ");
+        if (model->name(index).indexOf(pattern, 0, caseSensitive) >= 0) {
+            msg(message + UString("name of ") + itemPath(index), index);
+            ret = U_SUCCESS;
+        }
+        if (model->info(index).indexOf(pattern, 0, caseSensitive) >= 0) {
+            msg(message + UString("information of ") + itemPath(index), index);
             ret = U_SUCCESS;
         }
         if (mode == SEARCH_MODE_INFO)
@@ -318,6 +313,7 @@ USTATUS FfsFinder::findTextPattern(const UModelIndex & index, const UString & pa
             body.append(model->header(index)).append(model->body(index));
     }
 
+    const UString bytes = unicode ? ucs2Bytes(pattern) : pattern;
     const SearchArea area = mode == SEARCH_MODE_BODY ? BodyArea : HeaderArea;
     if (matchText(index, body, bytes, pattern, unicode, caseSensitive, area))
         ret = U_SUCCESS;

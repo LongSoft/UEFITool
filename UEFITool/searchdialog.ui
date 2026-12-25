@@ -179,7 +179,7 @@
           <item>
            <widget class="QRadioButton" name="textScopeFullRadioButton">
             <property name="text">
-             <string>Header, body and information</string>
+             <string>Header, body, name and information</string>
             </property>
             <property name="checked">
              <bool>true</bool>
@@ -203,7 +203,7 @@
           <item>
            <widget class="QRadioButton" name="textScopeInfoRadioButton">
             <property name="text">
-             <string>Information only</string>
+             <string>Name and information only</string>
             </property>
            </widget>
           </item>

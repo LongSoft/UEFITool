@@ -155,4 +155,30 @@ TEST_CASE("A match tells its place in the whole data of its item")
     finder.findTextPattern(UString("missing"), SEARCH_MODE_ALL, false, Qt::CaseSensitive);
     CHECK(place(finder) == Place(0, 0));
 }
+
+TEST_CASE("A text search finds names and information, whichever way the text would be in the data")
+{
+    TreeModel model;
+    const UModelIndex root = model.addItem(0, Types::Image, 0, UString("image"), UString(), UString(),
+                                           UByteArray(), ba("......"), UByteArray(), UModelIndex());
+    model.addItem(0, Types::File, 0, UString("PciBus"), UString(), UString("Size: 6h (6)\nState: F8h"),
+                  UByteArray(), ba("......"), UByteArray(), root);
+    FfsFinder finder(&model);
+    const std::string inName = "Text \"pcibus\" found in the name of PciBus\n";
+    const std::string inInfo = "Text \"State: f8\" found in the information of PciBus\n";
+    const UINT8 modes[] = { SEARCH_MODE_ALL, SEARCH_MODE_INFO, SEARCH_MODE_HEADER, SEARCH_MODE_BODY };
+    for (size_t i = 0; i < 2 * sizeof(modes) / sizeof(modes[0]); i++) {
+        CAPTURE(i);
+        const UINT8 mode = modes[i / 2];
+        const bool unicode = i % 2 != 0;
+        const bool isShown = mode == SEARCH_MODE_ALL || mode == SEARCH_MODE_INFO;
+        const USTATUS expected = isShown ? U_SUCCESS : U_ITEM_NOT_FOUND;
+        CHECK(finder.findTextPattern(UString("pcibus"), mode, unicode, Qt::CaseInsensitive) == expected);
+        CHECK((found(finder) == inName) == isShown);
+        CHECK(finder.findTextPattern(UString("State: f8"), mode, unicode, Qt::CaseInsensitive) == expected);
+        CHECK((found(finder) == inInfo) == isShown);
+        CHECK(finder.findTextPattern(UString("pcibus"), mode, unicode, Qt::CaseSensitive) == U_ITEM_NOT_FOUND);
+        finder.clearMessages();
+    }
+}
 }
