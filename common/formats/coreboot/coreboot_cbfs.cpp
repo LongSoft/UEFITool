@@ -962,8 +962,10 @@ bool isPackedCbfsFile(const UByteArray & file)
     if (!reader.read(0, header))
         return false;
     const UINT32 attribute = cbfsAttributeOffset(file, CBFS_ATTRIBUTE_COMPRESSION);
-    if (attribute != 0 && reader.read(attribute, compression))
-        return bigEndian32(compression.Algorithm) != CBFS_COMPRESSION_NONE;
+    if (attribute != 0
+        && reader.read(attribute, compression)
+        && bigEndian32(compression.Algorithm) != CBFS_COMPRESSION_NONE)
+        return true;
     const UINT32 type = bigEndian32(header.Type);
     UINT64 offset = bigEndian32(header.DataOffset);
     if (type == CBFS_FILE_OLD_STAGE)

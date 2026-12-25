@@ -733,6 +733,37 @@ TEST_CASE("The hash over the headers of a CBFS leaves out those of the area behi
     }
 }
 
+TEST_CASE("A CBFS file is packed when its attribute, or else the header of its stage, says so")
+{
+    const std::string stream = lzmaStream(std::string(0x100, 'c'));
+    const std::string none =
+        attribute(CBFS_ATTRIBUTE_COMPRESSION, number(CBFS_COMPRESSION_NONE) + number((UINT32)stream.size()));
+    const std::string packed =
+        attribute(CBFS_ATTRIBUTE_COMPRESSION, number(CBFS_COMPRESSION_LZMA) + number(0x100));
+    const std::string stages[] = { oldStage(CBFS_COMPRESSION_NONE, stream),
+                                   oldStage(CBFS_COMPRESSION_LZMA, stream) };
+    const struct {
+        std::string file;
+        bool isPacked;
+    } cases[] = {
+        { cbfsFile(CBFS_FILE_RAW, "file", stream), false },
+        { cbfsFile(CBFS_FILE_RAW, "file", stream, none), false },
+        { cbfsFile(CBFS_FILE_RAW, "file", stream, packed), true },
+        { cbfsFile(CBFS_FILE_OLD_STAGE, "file", stages[0]), false },
+        { cbfsFile(CBFS_FILE_OLD_STAGE, "file", stages[0], none), false },
+        { cbfsFile(CBFS_FILE_OLD_STAGE, "file", stages[1]), true },
+        { cbfsFile(CBFS_FILE_OLD_STAGE, "file", stages[1], none), true },
+    };
+    for (size_t i = 0; i < sizeof(cases) / sizeof(cases[0]); i++) {
+        CAPTURE(i);
+        CHECK(isPackedCbfsFile(toBytes(cases[i].file)) == cases[i].isPacked);
+        TreeModel model;
+        FfsParser parser(&model);
+        REQUIRE(parser.parse(toBytes(cases[i].file)) == U_SUCCESS);
+        CHECK(model.hasEmptyUncompressedData(firstItem(model, Types::CbfsFile)) == !cases[i].isPacked);
+    }
+}
+
 TEST_CASE("The info of a master header has its fields")
 {
     const std::string headers[] = { masterHeader(), masterHeader(0x10), "?" + masterHeader().substr(1),
