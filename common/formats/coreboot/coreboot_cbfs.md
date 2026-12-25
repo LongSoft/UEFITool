@@ -71,7 +71,8 @@ its last four bytes, with the lowest byte first. The address of the [FIT](../int
 before the end.
 
 The program that starts first can hold a hash over the headers of all files, `CBFS_HEADERS_HASH` (12 bytes) with the hash
-behind it: the signature `AD 4D 64 74 48 73 68 15`, the algorithm, and the SHA-256 hash. With it nothing has to be read before
+behind it: the signature `AD 4D 64 74 48 73 68 15`, the algorithm, and the SHA-256 hash. Right behind that is the hash of the
+[flash map](coreboot_flash_map.md), of the same kind and without an algorithm of its own. With both nothing has to be read before
 it is verified. On platforms where another processor starts first, it lies in the program of that one.
 
 The next file starts at the next boundary of 64 bytes, counted from the start of the file system. Free space is a file too, of
@@ -89,6 +90,9 @@ the attributes have to lie in the area, and the name has to be text that ends wi
   isn't empty or deleted, one behind the other in the order of the files. With the hashes in the attributes it covers the data
   too.
 
+- **The hash of the flash map** behind that one. It covers the header of the map and all its areas. Bytes that are all the same
+  stand for no hash.
+
 In images with verified boot, a [block of its own](coreboot_vboot.md) signs all files of an area.
 
 ## Messages
@@ -98,6 +102,7 @@ In images with verified boot, a [block of its own](coreboot_vboot.md) signs all 
 | CBFS-001 | error | Hash of the CBFS file is invalid | the data doesn't have the hash in the attribute |
 | CBFS-002 | error | ... can't be unpacked | damaged data of a file or of a segment of a payload |
 | CBFS-003 | error | Hash of the CBFS headers is invalid | a header, a name or an attribute changed, or a file is new or gone |
+| CBFS-004 | error | Hash of the flash map is invalid | the map changed |
 
 ## Decisions
 
@@ -112,11 +117,11 @@ In images with verified boot, a [block of its own](coreboot_vboot.md) signs all 
 - **A payload whose segments aren't in the order of their data** is searched as a whole.
 - **Which files the hash over the headers is for** isn't stated. It is the file system whose headers have this hash. If there is
   none, the hash is shown as wrong for the files of the area `COREBOOT`, which no update changes, or else for those around it.
+- **Of several flash maps** the hash is that of the one it fits, or else of the first.
 
 ## Not done yet
 
 - Data packed with Zstandard aren't unpacked.
-- Behind the hash over the headers lies one over the flash map, which isn't verified.
 - In an AMD image the items of the PSP directories cut the file system into parts, as they lie in one of its files.
 
 ## Not known
@@ -127,7 +132,7 @@ Nothing.
 
 Data packed with LZMA or LZ4 are packed again after a change in them, and the sizes in the header, the attributes, the header of a
 stage or the segments of a payload follow. The hash attribute is calculated with the file, and the hash over the headers at the
-end, over the headers that the new image has. Coreboot only has room for LZMA streams with `lc + lp` of 3 at most.
+end, over the headers that the new image has. The hash of the flash map follows a change in the map. Coreboot only has room for LZMA streams with `lc + lp` of 3 at most.
 
 - **A file that gets smaller** leaves an empty file behind it, where 64 bytes or more are free.
 - **One that lacks room** takes an empty file behind it, moves into another one of its file system, or fails. That can be one

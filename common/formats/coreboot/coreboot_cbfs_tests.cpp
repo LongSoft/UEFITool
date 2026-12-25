@@ -305,6 +305,99 @@ TEST_CASE("Of several file systems the hash over the headers is that of the one 
     }
 }
 
+// Two flash maps in front of a file system whose only file holds the hash over its header, with bytes behind it
+struct HashedMap {
+    static const UINT32 SECOND_MAP = 0x200;
+    static const UINT32 FILES_START = 0x400;
+    std::string first;
+    std::string second;
+
+    HashedMap()
+        : first(flashMapOf({ { 0, FILES_START, "FMAP" }, { FILES_START, 0x1000, "COREBOOT" } }, 0x3000)),
+          second(flashMapOf({ { SECOND_MAP, SECOND_MAP, "FMAP" } }, 0x3000))
+    { }
+    UByteArray image(const std::string & behind, const std::string & before = std::string()) const
+    {
+        const size_t size = before.size() + HEADERS_HASH_SIZE + behind.size();
+        const std::string header = headerOf(cbfsFile(CBFS_FILE_RAW, "one", std::string(size, 'x')), size);
+        const std::string maps = padTo(padTo(first, SECOND_MAP, 'x') + second, FILES_START, 'x');
+        return imageWithControllerFirmware(maps + header + before + headersHash(header) + behind);
+    }
+};
+
+static const char* const mapLine = "SHA256 flash map hash: ";
+
+TEST_CASE("The hash of the flash map behind the one over the headers is verified")
+{
+    const HashedMap maps;
+    const struct {
+        std::string hash;
+        UINT32 covered; // The place of the map
+        size_t size;
+        bool isValid;
+    } cases[] = {
+        { sha256Of(maps.first), 0, maps.first.size(), true },
+        { sha256Of(maps.second), HashedMap::SECOND_MAP, maps.second.size(), true },
+        { sha256Of("another map"), 0, maps.first.size(), false },
+    };
+    for (size_t i = 0; i < sizeof(cases) / sizeof(cases[0]); i++) {
+        CAPTURE(i);
+        const UByteArray image = maps.image(cases[i].hash);
+        TreeModel model;
+        FfsParser parser(&model);
+        REQUIRE(parser.parse(image) == U_SUCCESS);
+        CHECK(ParserInvariants(&model).verify(image).empty());
+        const UINT32 place = (UINT32)image.indexOf(toBytes(CBFS_HEADERS_HASH_SIGNATURE));
+        UINT32 offset = 0;
+        const UModelIndex holder = model.findByBase(place, UModelIndex(), &offset);
+        CHECK(hasMessage(parser, "Hash of the flash map is invalid") != cases[i].isValid);
+        const std::string info = str(model.info(holder));
+        CHECK(info.find(headersLine + std::string("valid")) != std::string::npos);
+        CHECK((info.find(mapLine + std::string("valid")) != std::string::npos) == cases[i].isValid);
+        CHECK((info.find(mapLine + std::string("invalid")) != std::string::npos) != cases[i].isValid);
+        const std::vector<INTEGRITY_RECORD> records = integrityOf(model, holder);
+        REQUIRE(records.size() == 2);
+        CHECK(records[1].mechanism == IntegrityMechanisms::FlashMapHash);
+        CHECK(records[1].result == integrityResultOf(cases[i].isValid));
+        CHECK(records[1].offset == cases[i].covered);
+        CHECK(records[1].size == cases[i].size);
+        const UString stored = usprintf("SHA-256 at %Xh over %Xh+%Xh: ", (UINT32)(offset + HEADERS_HASH_SIZE),
+                                        cases[i].covered, (UINT32)cases[i].size);
+        CHECK(storedHashes(model, holder, image).find(str(stored)) != std::string::npos);
+    }
+}
+
+TEST_CASE("Without a flash map or its hash, nothing is said about one")
+{
+    const HashedMap maps;
+    HashedMap none;
+    none.first = "no map";
+    none.second = "none";
+    const std::string hash = sha256Of(maps.first);
+    const std::string cut = hash.substr(0, hash.size() - 1);
+    // Up to the next file, so that the file has no bytes behind its data
+    const size_t cutSize = cbfsFile(CBFS_FILE_RAW, "one", "").size() + HEADERS_HASH_SIZE + cut.size();
+    const std::string filler(aligned(std::string(cutSize, 'x')).size() - cutSize, 'x');
+    const UByteArray cases[] = {
+        maps.image(std::string(hash.size(), '\0')),
+        maps.image(std::string(hash.size(), '\xFF')),
+        maps.image(cut, filler),
+        none.image(hash),
+    };
+    for (size_t i = 0; i < sizeof(cases) / sizeof(cases[0]); i++) {
+        CAPTURE(i);
+        TreeModel model;
+        FfsParser parser(&model);
+        REQUIRE(parser.parse(cases[i]) == U_SUCCESS);
+        CHECK(ParserInvariants(&model).verify(cases[i]).empty());
+        CHECK_FALSE(hasMessage(parser, "flash map"));
+        const UINT32 place = (UINT32)cases[i].indexOf(toBytes(CBFS_HEADERS_HASH_SIGNATURE));
+        const UModelIndex holder = model.findByBase(place);
+        CHECK(str(model.info(holder)).find("flash map") == std::string::npos);
+        CHECK(integrityOf(model, holder).size() == 1);
+    }
+}
+
 TEST_CASE("The signature of a hash over the headers alone is none")
 {
     const std::string file = cbfsFile(CBFS_FILE_RAW, "one", "1");

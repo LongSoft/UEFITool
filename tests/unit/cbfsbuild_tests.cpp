@@ -22,6 +22,7 @@
 #include "../../common/compression/lz4.h"
 #include "../../common/compression/lz4_pack.h"
 #include "../../common/ffsbuilder.h"
+#include "../../common/formats/coreboot/coreboot_flash_map.h"
 #include "../../common/formats/uefi/uefi_file.h"
 #include "../../common/formats/uefi/uefi_section.h"
 #include "../../common/treecomparison.h"
@@ -1401,6 +1402,29 @@ TEST_CASE("The hash over the headers follows a CBFS file into another part")
     CHECK(image == withRightHash(image, FRONT_START));
     CHECK(image.substr(placeOfHash(image)) != textOf(before.bytes).substr(placeOfHash(textOf(before.bytes))));
     CHECK(textsOf(BuildResults::Moved, log).size() == 1);
+}
+
+TEST_CASE("The hash of the flash map follows a change in the map")
+{
+    static const size_t FILES_START = 0x200;
+    const std::vector<FlashArea> areas = { { 0, FILES_START, "FMAP" }, { FILES_START, 0x1000, "COREBOOT" } };
+    const std::string map = flashMapOf(areas, 0x2000);
+    std::string newMap = map;
+    newMap[map.size() - 2] = COREBOOT_FLASH_AREA_STATIC;
+    std::string images[2];
+    for (size_t i = 0; i < 2; i++) {
+        const std::string & held = i == 0 ? map : newMap;
+        const std::string holder = cbfsFile(CBFS_FILE_BOOT_BLOCK, "holder", headersHash("") + sha256Of(held));
+        const std::string files = systemOf({ firstFile(), holder, emptyFile(0x1E00) });
+        images[i] = withRightHash(padTo(held, FILES_START, '\xFF') + files, FILES_START);
+    }
+    const Parsed before(images[0]);
+    REQUIRE(before.messages.empty());
+    const UModelIndex mapItem = firstItem(before.model, Types::CorebootFlashMap);
+    REQUIRE(mapItem.isValid());
+    std::vector<BuildLogEntry> log;
+    CHECK(cleanlyBuilt(before, replacing(mapItem, newMap, false), log) == images[1]);
+    CHECK(textsOf(BuildResults::Renewed, log).size() == 1);
 }
 
 TEST_CASE("A wrong hash over the headers of CBFS files stays, and one under a signature asks")

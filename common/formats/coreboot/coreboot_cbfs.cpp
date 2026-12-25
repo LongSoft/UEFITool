@@ -636,7 +636,41 @@ static const CbfsHeaders & headersOf(const ParserContext & context, const UModel
     return all[0];
 }
 
-static void verifyHeadersHash(ParserContext & context, const UINT32 place, const std::vector<CbfsHeaders> & all)
+// The hash is that of the map it fits, and one that fits none is that of the first. Without a hash, all bytes in
+// its place are the same
+static void verifyFlashMapHash(ParserContext & context, const UModelIndex & holder, const UINT32 hashOffset,
+                               const ByteRanges & maps)
+{
+    TreeModel* model = context.model;
+    const UINT64 place = (UINT64)model->base(holder) + hashOffset;
+    const UByteArray stored = context.openedImage.mid((int)place, CBFS_HASH_SIZE);
+    const bool fits = (UINT64)hashOffset + CBFS_HASH_SIZE <= model->fullSize(holder);
+    if (maps.empty() || !fits || isUniformByte(stored, (UINT8)stored.at(0)))
+        return;
+    std::pair<UINT64, UINT64> map;
+    UByteArray calculated;
+    for (size_t i = 0; i < maps.size() && calculated != stored; i++) {
+        const UByteArray data = context.openedImage.mid((int)maps[i].first, (int)(maps[i].second - maps[i].first));
+        const UByteArray hash = hashOf(TCG_HASH_ALGORITHM_ID_SHA256, data);
+        if (i == 0 || hash == stored) {
+            map = maps[i];
+            calculated = hash;
+        }
+    }
+    ItemInfo info;
+    info.hash("SHA256 flash map hash", byteString(stored), byteString(calculated));
+    model->addInfoLine(holder, info.toString());
+    const UINT8 result = integrityResultOf(stored == calculated);
+    context.integrityGroups++;
+    context.addIntegrity(holder, IntegrityMechanisms::FlashMapHash, TCG_HASH_ALGORITHM_ID_SHA256, result,
+                         context.integrityGroups, (UINT32)map.first, (UINT32)(map.second - map.first));
+    context.addStoredHash(holder, context.integrityGroups, TCG_HASH_ALGORITHM_ID_SHA256, hashOffset);
+    if (result == IntegrityResults::Invalid)
+        context.msgError(CbfsMessages::FlashMapHashInvalid, UString("Hash of the flash map is invalid"), holder);
+}
+
+static void verifyHeadersHash(ParserContext & context, const UINT32 place, const std::vector<CbfsHeaders> & all,
+                              const ByteRanges & maps)
 {
     static const char* const label = "CBFS headers hash";
     TreeModel* model = context.model;
@@ -674,6 +708,7 @@ static void verifyHeadersHash(ParserContext & context, const UINT32 place, const
                           StoredHashForms::CbfsHeaders);
     if (result == IntegrityResults::Invalid)
         context.msgError(CbfsMessages::HeadersHashInvalid, UString("Hash of the CBFS headers is invalid"), holder);
+    verifyFlashMapHash(context, holder, hashOffset + CBFS_HASH_SIZE, maps);
 }
 
 void verifyCbfsHeaders(ParserContext & context)
@@ -683,8 +718,11 @@ void verifyCbfsHeaders(ParserContext & context)
         return;
     const UByteArray signature(CBFS_HEADERS_HASH_SIGNATURE, (int)sizeof(CBFS_HEADERS_HASH().Signature));
     int place = context.openedImage.indexOf(signature);
+    ByteRanges maps;
+    if (place >= 0)
+        maps = corebootFlashMaps(context.openedImage);
     for (int i = 0; place >= 0 && i < MAX_VERIFIED_ITEMS; i++) {
-        verifyHeadersHash(context, (UINT32)place, all);
+        verifyHeadersHash(context, (UINT32)place, all, maps);
         place = context.openedImage.indexOf(signature, place + signature.size());
     }
 }

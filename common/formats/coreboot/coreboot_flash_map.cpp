@@ -17,6 +17,7 @@
 #include <cstddef>
 #include <set>
 #include <string>
+#include <utility>
 #include <vector>
 
 #include "../../bytereader.h"
@@ -151,23 +152,51 @@ UINT64 corebootFlashAreaEnd(const std::vector<FlashMapArea> & areas, const UINT6
     return area == NULL ? UINT64_MAX : area->end;
 }
 
-std::vector<FlashMapArea> corebootFlashAreas(const UByteArray & image)
+namespace {
+
+struct FoundMap {
+    UINT32 offset;
+    COREBOOT_FLASH_MAP_HEADER header;
+    std::vector<COREBOOT_FLASH_MAP_AREA> areas;
+};
+
+}
+
+static std::vector<FoundMap> findMaps(const UByteArray & image)
 {
     const ByteReader reader(image);
     const LE_UINT32 words[] = { COREBOOT_FLASH_MAP_SIGNATURE, COREBOOT_FLASH_MAP_SIGNATURE2 };
     const UByteArray signature(reinterpret_cast<const char*>(words), sizeof(words));
-    std::vector<FlashMapArea> areas;
-    UINT32 maps = 0;
-    for (int offset = (int)image.indexOf(signature); offset >= 0 && maps < COREBOOT_FLASH_MAP_MAX_MAPS;
+    std::vector<FoundMap> maps;
+    for (int offset = (int)image.indexOf(signature); offset >= 0 && maps.size() < COREBOOT_FLASH_MAP_MAX_MAPS;
          offset = (int)image.indexOf(signature, offset + (int)signature.size())) {
-        COREBOOT_FLASH_MAP_HEADER header;
-        std::vector<COREBOOT_FLASH_MAP_AREA> mapAreas;
-        if (!readMap(reader, (UINT32)offset, header, mapAreas))
-            continue;
-        maps++;
-        placeAreas(maps, (UINT32)offset, reader.size(), header, mapAreas, areas);
+        FoundMap map;
+        map.offset = (UINT32)offset;
+        if (readMap(reader, map.offset, map.header, map.areas))
+            maps.push_back(map);
     }
+    return maps;
+}
+
+std::vector<FlashMapArea> corebootFlashAreas(const UByteArray & image)
+{
+    const std::vector<FoundMap> maps = findMaps(image);
+    std::vector<FlashMapArea> areas;
+    for (size_t i = 0; i < maps.size(); i++)
+        placeAreas((UINT32)i + 1, maps[i].offset, (UINT64)image.size(), maps[i].header, maps[i].areas, areas);
     return areas;
+}
+
+ByteRanges corebootFlashMaps(const UByteArray & image)
+{
+    const std::vector<FoundMap> maps = findMaps(image);
+    ByteRanges ranges;
+    for (size_t i = 0; i < maps.size(); i++) {
+        const UINT64 size =
+            sizeof(COREBOOT_FLASH_MAP_HEADER) + maps[i].areas.size() * sizeof(COREBOOT_FLASH_MAP_AREA);
+        ranges.push_back(std::make_pair((UINT64)maps[i].offset, maps[i].offset + size));
+    }
+    return ranges;
 }
 
 void findCorebootFlashAreas(ParserContext & context)

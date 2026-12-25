@@ -908,6 +908,7 @@ static bool isAboutOwnHash(const UINT32 message)
     switch (message) {
         case CbfsMessages::FileHashInvalid:
         case CbfsMessages::HeadersHashInvalid:
+        case CbfsMessages::FlashMapHashInvalid:
         case VbootMessages::PreambleSignatureInvalid:
         case VbootMessages::FilesSignatureInvalid:
         case VolumeMessages::SignatureInvalid:

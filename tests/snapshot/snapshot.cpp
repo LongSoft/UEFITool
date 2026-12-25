@@ -261,6 +261,7 @@ static std::string integrityMechanismName(const UINT8 mechanism)
         case IntegrityMechanisms::HpHashTableSignature: return "hp-hash-table-signature";
         case IntegrityMechanisms::VbootSignature:       return "vboot-signature";
         case IntegrityMechanisms::CbfsHeadersHash:      return "cbfs-headers-hash";
+        case IntegrityMechanisms::FlashMapHash:         return "flash-map-hash";
         case IntegrityMechanisms::BiosGuardSignature:   return "bios-guard-signature";
         case IntegrityMechanisms::BootGuardBsis:        return "boot-guard-bsis";
         case IntegrityMechanisms::DellVolumeHash:       return "dell-volume-hash";

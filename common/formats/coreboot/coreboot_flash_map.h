@@ -18,6 +18,7 @@
 #include <vector>
 
 #include "../../basetypes.h"
+#include "../../protectedranges.h"
 #include "../../treemodel.h"
 #include "../../ubytearray.h"
 
@@ -69,6 +70,8 @@ USTATUS parseCorebootFlashMap(ParserContext & context, const UByteArray & data, 
 
 // The areas of all maps in an image, in the order of each map
 std::vector<FlashMapArea> corebootFlashAreas(const UByteArray & image);
+// The places of all maps in an image, each from its header to its last area
+ByteRanges corebootFlashMaps(const UByteArray & image);
 // Where the innermost area at an offset ends, UINT64_MAX where there is none
 UINT64 corebootFlashAreaEnd(const std::vector<FlashMapArea> & areas, const UINT64 offset);
 // Finds the areas of all maps in the opened image, for the paddings and file systems in them
