@@ -299,7 +299,7 @@ TEST_CASE("An unpacker with memory for more contexts than the old LZMA stream ha
     }
     const UByteArray data(bytes.data(), (int)bytes.size());
     UByteArray old = lzmaStream(data);
-    REQUIRE(old[0] == 0x5D); // 3, 0 and 2 bits
+    REQUIRE(old.at(0) == 0x5D); // 3, 0 and 2 bits
     old[0] = 1;
     const UINT8 most[] = { 0, 2, 3, 8 };
     for (size_t i = 0; i < sizeof(most); i++) {
