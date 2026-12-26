@@ -70,6 +70,19 @@ class SourceLists(unittest.TestCase):
                          ['common/formats/intel/pfr.cpp has no pfr%s next to it' % s
                           for s in ('.h', '.md', '_tests.cpp')])
 
+    def test_a_table_of_names_belongs_to_the_format_it_is_named_after(self):
+        for path, old in (('common/sources.cmake', ' formats/intel/pfr.cpp\n'),
+                          ('common/meson.build', "'formats/intel/pfr.cpp', "),
+                          ('UEFITool/uefitool.pro', ' ../common/formats/intel/pfr.cpp \\\n')):
+            self.change(path, old, old + old.replace('pfr.cpp', 'pfr_names.cpp'))
+        self.write('common/formats/intel/pfr_names.cpp', '')
+        self.assertEqual(sourcelists.faults(self.repo), [])
+
+    def test_a_table_of_names_without_its_format_is_found(self):
+        self.write('common/formats/intel/fit_names.cpp', '')
+        self.assertIn('common/formats/intel/fit_names.cpp has no fit_names.h next to it',
+                      sourcelists.faults(self.repo))
+
     def test_a_format_no_build_knows_is_found(self):
         for suffix in ('.cpp', '.h', '.md', '_tests.cpp'):
             self.write('common/formats/amd/psp' + suffix, '')

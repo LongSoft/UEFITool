@@ -45,6 +45,8 @@ def format_faults(repo, qmake, tests):
         if path == 'formats':
             continue # What all formats share
         for name in sorted(n[:-4] for n in names if n.endswith('.cpp') and not n.endswith('_tests.cpp')):
+            if name.endswith('_names') and name[:-len('_names')] + '.cpp' in names:
+                continue # A table that belongs to the format it is named after
             out += ['common/%s/%s.cpp has no %s%s next to it' % (path, name, name, suffix)
                     for suffix in ('.h', '.md', '_tests.cpp') if name + suffix not in names]
         out += ['%s lacks common/%s/%s' % (QMAKE, path, n) for n in sorted(names)
