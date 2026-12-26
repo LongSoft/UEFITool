@@ -58,6 +58,7 @@ UINT32 phoenixHashFileShortBy(const UByteArray & volumeBody, const UINT32 fileOf
 USTATUS parsePhoenixHashFile(ParserContext & context, const UModelIndex & file);
 
 // Verifies the ranges of one file
-void verifyPhoenixHashFile(ParserContext & context, const UModelIndex & root, std::vector<PROTECTED_RANGE> ranges);
+void verifyPhoenixHashFile(ParserContext & context, const UModelIndex & root,
+                           const std::vector<PROTECTED_RANGE> & ranges);
 
 #endif // PHOENIX_HASH_FILE_H

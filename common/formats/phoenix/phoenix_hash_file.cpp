@@ -16,6 +16,7 @@
 
 #include <algorithm>
 #include <cstddef>
+#include <map>
 #include <set>
 #include <string>
 #include <utility>
@@ -276,21 +277,104 @@ static bool findFlash(const TreeModel* model, const UModelIndex & hashFile, UINT
     return findFirstVolume(model, innermost, start);
 }
 
+// Adds the starts of the flash image that a flash map gives when one of its entries is the volume
+static void addStartsByVolume(const TreeModel* model, const ByteReader & reader, const UINT64 mapOffset,
+                              const UModelIndex & volume, std::set<UINT32> & starts)
+{
+    PHOENIX_FLASH_MAP_HEADER header;
+    std::vector<PHOENIX_FLASH_MAP_ENTRY> entries;
+    if (!reader.read(mapOffset, header)
+        || !reader.readArray(mapOffset + sizeof(header), header.NumEntries, entries))
+        return;
+    for (size_t i = 0; i < entries.size(); i++)
+        if (entries[i].Size == model->fullSize(volume))
+            starts.insert(model->base(volume) - entries[i].Offset);
+}
+
+// A chip can hold the areas of the flash in another order than the flash map. The place of the volume with the
+// hash file then tells where the other areas of its part begin
+static std::set<UINT32> startsByVolume(const TreeModel* model, const UModelIndex & hashFile)
+{
+    std::set<UINT32> starts;
+    const UModelIndex volume = model->findParentOfType(hashFile, Types::Volume);
+    if (!volume.isValid())
+        return starts;
+    const UByteArray & signature = PHOENIX_FLASH_MAP_SIGNATURE;
+    for (UModelIndex holder = model->parent(volume); holder.isValid(); holder = model->parent(holder)) {
+        if (!canHoldFlash(model, holder))
+            continue;
+        const UByteArray data = model->body(holder);
+        const ByteReader reader(data);
+        int found = data.indexOf(signature);
+        for (UINT32 maps = 0; found >= 0 && maps < MAX_FLASH_MAPS; maps++) {
+            addStartsByVolume(model, reader, found, volume, starts);
+            found = data.indexOf(signature, found + 1);
+        }
+        if (!starts.empty())
+            break;
+    }
+    return starts;
+}
+
+// Whether a volume of its size lies at the place of the range, with the start of the flash image given
+static bool isWholeVolume(const std::map<UINT32, UINT32> & volumeSizes, const PROTECTED_RANGE & range,
+                          const UINT32 start)
+{
+    const std::map<UINT32, UINT32>::const_iterator found = volumeSizes.find(range.Offset + start);
+    return found != volumeSizes.end() && found->second == range.Size;
+}
+
+// Moves the ranges when none of them is a whole volume where they are, and only one of the other starts makes
+// whole volumes of all of them. Their hashes have no say in that, as a changed volume with an intact copy would
+// look fine
+static void moveToStartByVolume(const ParserContext & context, const std::vector<PROTECTED_RANGE> & ranges,
+                                std::vector<PROTECTED_RANGE> & placed)
+{
+    std::map<UINT32, UINT32> volumeSizes;
+    const std::vector<UModelIndex> volumes = outermostVolumes(context.model);
+    for (size_t i = 0; i < volumes.size(); i++)
+        volumeSizes[context.model->base(volumes[i])] = context.model->fullSize(volumes[i]);
+    for (size_t i = 0; i < placed.size(); i++)
+        if (isWholeVolume(volumeSizes, placed[i], 0))
+            return;
+
+    const std::set<UINT32> starts = startsByVolume(context.model, ranges[0].Source);
+    std::vector<UINT32> fitting;
+    for (std::set<UINT32>::const_iterator start = starts.begin(); start != starts.end(); ++start) {
+        bool areVolumes = true;
+        for (size_t i = 0; i < ranges.size() && areVolumes; i++)
+            areVolumes = isWholeVolume(volumeSizes, ranges[i], *start);
+        if (areVolumes)
+            fitting.push_back(*start);
+    }
+    if (fitting.size() != 1)
+        return;
+    placed = ranges;
+    for (size_t i = 0; i < placed.size(); i++)
+        placed[i].Offset += fitting[0];
+}
+
 // Some files list a range twice, the second time with the hash of as many blank bytes, made before the data was
 // there. Where the first entry proves the range, the second one says nothing about it and counts for nothing
-void verifyPhoenixHashFile(ParserContext & context, const UModelIndex & root, std::vector<PROTECTED_RANGE> ranges)
+void verifyPhoenixHashFile(ParserContext & context, const UModelIndex & root,
+                           const std::vector<PROTECTED_RANGE> & ranges)
 {
     UINT64 flashStart = context.imageState.protectedRegionsBase;
     UINT64 flashEnd = 0;
     const bool isFlashKnown = findFlash(context.model, ranges[0].Source, flashStart, flashEnd);
     const UINT32 base = (UINT32)flashStart;
-    std::set<std::pair<UINT32, UINT32>> validRanges;
-    for (size_t i = 0; i < ranges.size(); i++) {
-        PROTECTED_RANGE & range = ranges[i];
+    std::vector<PROTECTED_RANGE> placed = ranges;
+    for (size_t i = 0; i < placed.size(); i++) {
         // A range that starts before the image wraps to an offset far behind its end, so it is outside too
-        range.Offset += base;
+        placed[i].Offset += base;
         if (isFlashKnown)
-            moveToOwnCopy(context, flashEnd, range);
+            moveToOwnCopy(context, flashEnd, placed[i]);
+    }
+    moveToStartByVolume(context, ranges, placed);
+
+    std::set<std::pair<UINT32, UINT32>> validRanges;
+    for (size_t i = 0; i < placed.size(); i++) {
+        const PROTECTED_RANGE & range = placed[i];
         if (!isRangeInImage(context, root, range, "Phoenix"))
             continue;
         const std::pair<UINT32, UINT32> place(range.Offset, range.Size);

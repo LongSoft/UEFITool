@@ -39,6 +39,12 @@ An image can hold two flash images, or the boot block twice, each with a table o
 with the table if it begins closer to the end of that copy than the next copy ends behind it. A copy has nothing farther
 away from its end, so any other range is the one in the main BIOS.
 
+A chip can hold the areas of the flash in another order than the flash map. The map also has an entry for the volume with the
+file, and the distance between the two places of this volume is that of the ranges too. The map doesn't tell which of its
+entries of the right size it is. So when none of the ranges is a whole volume where it should be, all these entries are
+tried. If only one of them makes every range a whole volume, the ranges are there. The hashes have no say in this: a changed
+range stays invalid, whatever copies the image has.
+
 ## How it is found
 
 By the GUID of the file. Nothing in it tells the algorithm: the entries are read with both hash sizes, and the right one is

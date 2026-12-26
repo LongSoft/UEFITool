@@ -23,6 +23,7 @@
 #include "../../records.h"
 #include "../../treemodel.h"
 #include "../../types.h"
+#include "../../utility.h"
 #include "../uefi/uefi_file.h"
 #include "../uefi/uefi_section.h"
 #include "phoenix_hash_file.h"
@@ -159,6 +160,98 @@ TEST_CASE("A Phoenix flash image whose start is cut off has its ranges counted f
     CHECK(integrityOf(cutModel, cutModel.index(2, 0, firstItem(cutModel, Types::Volume))).empty());
     CHECK(hasMessage(cutParser, "is outside of the opened image, its hash can't be verified"));
     CHECK_FALSE(hasMessage(cutParser, "hash mismatch"));
+}
+
+// A chip with a volume at 0, a smaller one with a Phoenix hash file, a copy of the first one, other data and a
+// top volume. The flash map has the first two at its end, another entry of the size of the smaller one at the
+// offset given, and one of a third size, which would lead to the copy. The only entry of the hash file has the
+// hash of the data given
+static const UINT32 LARGE_SIZE = 0x10000;
+static const UINT32 SMALL_SIZE = 0x8000;
+static const UINT32 CHIP_SIZE = 0x40000;
+static const UINT32 MAP_OFFSET = 0x28000; // Of the first volume
+static std::string firstVolume()
+{
+    return ffsVolume({ ffsFile(0x41, EFI_FV_FILETYPE_RAW, "covered") }, LARGE_SIZE);
+}
+
+static std::string reorderedImage(const std::string & hashed, const UINT32 offset, const UINT32 size,
+                                  const UINT32 otherOffset = 0)
+{
+    const std::vector<std::pair<UINT32, UINT32>> areas = {
+        std::make_pair(otherOffset, SMALL_SIZE),
+        std::make_pair(MAP_OFFSET - SMALL_SIZE, 0x1000u),
+        std::make_pair(MAP_OFFSET, LARGE_SIZE),
+        std::make_pair(MAP_OFFSET + LARGE_SIZE, SMALL_SIZE),
+    };
+    std::string table = std::string("$HASHTBL") + std::string(4, '\0');
+    put(table, 8, 1, 4);
+    table += hashEntry(byteString(hashOf(TCG_HASH_ALGORITHM_ID_SHA256, toBytes(hashed))), offset, size);
+    const std::string guid(PHOENIX_HASH_FILE_GUID.constData(), PHOENIX_HASH_FILE_GUID.size());
+    const std::vector<std::string> files = { ffsFile(0x42, EFI_FV_FILETYPE_RAW, phoenixFlashMap(areas)),
+                                             ffsFileWithGuid(guid, EFI_FV_FILETYPE_RAW, table) };
+    const std::string top = topVolume(std::vector<std::string>());
+    std::string image = firstVolume() + ffsVolume(files, SMALL_SIZE) + firstVolume();
+    image.resize(CHIP_SIZE - top.size(), 'd');
+    return image + top;
+}
+
+// Where the range of such an image was verified, and with which result
+static std::pair<UINT32, UINT8> resultOf(const std::string & image, const std::string & message)
+{
+    TreeModel model;
+    FfsParser parser(&model);
+    REQUIRE(parser.parse(toBytes(image)) == U_SUCCESS);
+    CHECK(ParserInvariants(&model).verify(toBytes(image)).empty());
+    const std::vector<UModelIndex> volumes = outermostVolumes(&model);
+    REQUIRE(volumes.size() == 4);
+    const std::vector<INTEGRITY_RECORD> integrity = integrityOf(model, model.index(1, 0, volumes[1]));
+    REQUIRE(integrity.size() == 1);
+    const size_t wanted = message.empty() ? 0 : 1;
+    CHECK(messageCount(parser, "Phoenix protected range") == wanted);
+    if (!message.empty())
+        CHECK(hasMessage(parser, message.c_str()));
+    return std::make_pair(integrity[0].offset, integrity[0].result);
+}
+
+static std::pair<UINT32, UINT8> validAt(const UINT32 offset)
+{
+    return std::make_pair(offset, (UINT8)IntegrityResults::Valid);
+}
+
+static std::pair<UINT32, UINT8> invalidAt(const UINT32 offset)
+{
+    return std::make_pair(offset, (UINT8)IntegrityResults::Invalid);
+}
+
+TEST_CASE("Phoenix hash file ranges count from the volume of the file where the flash has another order")
+{
+    CHECK(resultOf(reorderedImage(firstVolume(), MAP_OFFSET, LARGE_SIZE), "") == validAt(0));
+}
+
+TEST_CASE("A changed Phoenix protected range in a flash with another order is reported where it is")
+{
+    std::string image = reorderedImage(firstVolume(), MAP_OFFSET, LARGE_SIZE);
+    image[LARGE_SIZE - 1] = 'x';
+    CHECK(resultOf(image, "Phoenix protected range [0h:10000h] hash mismatch") == invalidAt(0));
+}
+
+TEST_CASE("Phoenix protected ranges stay where the flash map puts them unless one other place is clear")
+{
+    // A part of a volume, with the hash that is right at the place the other order gives
+    const UINT32 partSize = 0x40;
+    const std::string part = firstVolume().substr(0, partSize);
+    CHECK(resultOf(reorderedImage(part, MAP_OFFSET, partSize), "Phoenix protected range [28000h:28040h]")
+          == invalidAt(MAP_OFFSET));
+    // The other entry of the map leads to the top volume, which has the size of the range too
+    const UINT32 leadsToTop = MAP_OFFSET - 2 * LARGE_SIZE;
+    CHECK(resultOf(reorderedImage(firstVolume(), MAP_OFFSET, LARGE_SIZE, leadsToTop),
+                   "Phoenix protected range [28000h:38000h]")
+          == invalidAt(MAP_OFFSET));
+    // The range is a volume where the flash map puts it, and the other entry leads to the copy of the first one
+    const UINT32 topOffset = CHIP_SIZE - LARGE_SIZE;
+    const std::string top = topVolume(std::vector<std::string>());
+    CHECK(resultOf(reorderedImage(top, topOffset, LARGE_SIZE, MAP_OFFSET), "") == validAt(topOffset));
 }
 
 TEST_CASE("Phoenix hash file entries hold SHA-384 hashes when only that layout puts their ranges in the image")
