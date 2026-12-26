@@ -51,7 +51,7 @@ jobs:
         working-directory: ${{runner.workspace}}/build
         run: cp ../UEFITool/LICENSE.md ../UEFITool/THIRD-PARTY-LICENSES.txt UEFITool/UEFITool.app/Contents/Resources/
       - name: Signed archive everything
-        if: github.repository_owner == 'LongSoft'
+        if: github.repository_owner == 'LongSoft' && github.event_name != 'pull_request'
         working-directory: ${{runner.workspace}}/build
         env:
           MAC_CERTIFICATE_PASSWORD: ${{ secrets.MAC_CERTIFICATE_PASSWORD }}
