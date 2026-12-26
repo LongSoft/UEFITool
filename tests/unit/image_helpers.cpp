@@ -1989,15 +1989,22 @@ static const UINT32 ME6_GLUT_OFFSET = 0x3000;
 // with glue, an 800h-byte GLUT partition at 3000h
 std::string me6UpdateImage(const bool glue)
 {
-    const std::string ftpr = padTo(meManifest("FTPR", std::string()), 0x1000, 'f');
-    const std::string nftp = padTo(meManifest("NFTP", std::string()), 0x1000, 'n');
-    std::string glt = gltExtension(0, 0);
     std::string glut;
-    if (glue) {
+    if (glue)
+        glut = padTo("GLUT", 0x800, 'g');
+    return me6UpdateImageOf(padTo(meManifest("FTPR", std::string()), 0x1000, 'f'),
+                            padTo(meManifest("NFTP", std::string()), 0x1000, 'n'), glut);
+}
+
+// Such an image with the partitions given, FTPR and NFTP of 1000h bytes each, and without a glue partition when it
+// is empty
+std::string me6UpdateImageOf(const std::string & ftpr, const std::string & nftp, const std::string & glut)
+{
+    std::string glt = gltExtension(0, 0);
+    if (!glut.empty()) {
         // The glue entry follows the manifest and the two entries of the code partitions
         const size_t entry = ME6_MANIFEST_SIZE + 2 * sizeof(ME_UDC_ENTRY);
-        glt = gltExtension((UINT32)(ME6_GLUT_OFFSET - entry), 0x800);
-        glut = padTo("GLUT", 0x800, 'g');
+        glt = gltExtension((UINT32)(ME6_GLUT_OFFSET - entry), (UINT32)glut.size());
     }
     const std::string updp =
         meManifest("UPDP", udcEntry("FTPR", 0x1000 - 0x290, ftpr) + udcEntry("NFTP", 0x2000 - 0x2D4, nftp) + glt);
@@ -2274,12 +2281,59 @@ static const size_t CSE_LZMA_GAP_SIZE = 3;
 static const size_t ME_VERSIONS_SIZE = sizeof(ME_UPV_EXTENSION) + 3 * sizeof(ME_UPV_ENTRY);
 static const UINT32 ME_MDMV_VERSION = 0x10001;
 static const UINT32 ME_PARTITION_VERSION = 0x10001;
-// The memory address its chunk table gives, which the parser only shows
-static const UINT32 ME_CHUNK_MEMORY_ADDRESS = 0x10D00000;
+// The memory address of the first chunk, which is ME_MODULE_MEMORY_ADDRESS but for the top 4 bits
+static const UINT32 ME_CHUNK_MEMORY_ADDRESS = 0x10040000;
+static const size_t ME6_LONGEST_CODEWORD = 19;
+
+// 400h bytes packed with the codes of ME 6 for code or for data: the longest codeword for code, or a letter eight
+// times for data, and one of the shortest for the rest, which stands for 8 bytes
+std::string me6Chunk(const bool isData)
+{
+    const std::string shortest = "1111111";
+    const size_t count = 127;
+    if (isData)
+        return packBits(repeated("1111101", 8) + repeated(shortest, count));
+    return packBits(std::string(ME6_LONGEST_CODEWORD, '0') + "1111110" + repeated(shortest, count));
+}
+
+std::string unpackedMe6Chunk(const bool isData)
+{
+    if (isData)
+        return padTo("pppppppp", ME_CHUNK_SIZE, '\0');
+    std::string unpacked("\x2A\x20\x80\x0F\x01\x00\x02\xD1", 8);
+    while (unpacked.size() < ME_CHUNK_SIZE)
+        unpacked += "\x0A\x24\xC0\x36\x04\x14\x1B\x34";
+    return unpacked;
+}
+
+// An entry of a chunk table
+UINT32 meChunkEntry(const UINT32 kind, const size_t place)
+{
+    return kind << ME_CHUNK_KIND_SHIFT | (UINT32)place;
+}
+
+// A table of chunks of 400h bytes, whose first one belongs to memory address 10040000h
+std::string meChunkTable(const std::string & signature, const std::vector<UINT32> & entries,
+                         const size_t dataOffset, const size_t dataSize)
+{
+    std::string table(sizeof(ME_CHUNK_TABLE_HEADER) + entries.size() * sizeof(UINT32), '\0');
+    table.replace(0, 4, signature);
+    put(table, offsetof(ME_CHUNK_TABLE_HEADER, Count), entries.size(), 4);
+    put(table, offsetof(ME_CHUNK_TABLE_HEADER, MemoryAddress), ME_CHUNK_MEMORY_ADDRESS, 4);
+    put(table, offsetof(ME_CHUNK_TABLE_HEADER, DataSize), dataSize, 4);
+    put(table, offsetof(ME_CHUNK_TABLE_HEADER, DataOffset), dataOffset, 4);
+    put(table, offsetof(ME_CHUNK_TABLE_HEADER, ChunkSize), ME_CHUNK_SIZE, 4);
+    const std::string chipset = "PCH A0";
+    table.replace(offsetof(ME_CHUNK_TABLE_HEADER, Chipset), chipset.size(), chipset);
+    for (size_t i = 0; i < entries.size(); i++)
+        put(table, sizeof(ME_CHUNK_TABLE_HEADER) + i * sizeof(UINT32), entries[i], 4);
+    return table;
+}
 
 // The code partition of meRegionFile with the modules of ME 6 to 10: two Huffman ones with their chunk table at
-// 600h and data at 650h, an LZMA one at 750h and a stored one at 900h. In TXE, entries are longer, LZMA streams
-// have three more zero bytes, and no module is a Huffman one
+// 600h and data at 650h, an LZMA one at 750h and a stored one at 900h. The first Huffman one, BUP, is a chunk of
+// code. The other, KERNEL, is a chunk of data and an empty one. In TXE, entries are longer, LZMA streams have
+// three more zero bytes, and no module is a Huffman one
 std::string meCodePartition(const bool txe)
 {
     const size_t entrySize = txe ? 0x80 : 0x60;
@@ -2289,8 +2343,11 @@ std::string meCodePartition(const bool txe)
         lzma.erase(CSE_LZMA_HEADER_SIZE, CSE_LZMA_GAP_SIZE);
     std::string entries;
     if (!txe) {
-        entries += meModuleEntry("BUP", std::string(0x400, 'b'), ME_CODE_HUFFMAN_OFFSET, 0x80, 1, entrySize);
-        entries += meModuleEntry("KERNEL", std::string(0x800, 'k'), ME_CODE_HUFFMAN_OFFSET, 0x80, 1, entrySize);
+        entries += meModuleEntry("BUP", unpackedMe6Chunk(false), ME_CODE_HUFFMAN_OFFSET, 0x80, 1, entrySize);
+        entries += meModuleEntry("KERNEL", unpackedMe6Chunk(true), ME_CODE_HUFFMAN_OFFSET, 0x80, 1, entrySize);
+        put(entries, entrySize + offsetof(ME_MODULE_ENTRY, MemoryAddress),
+            ME_MODULE_MEMORY_ADDRESS + ME_CHUNK_SIZE, 4);
+        put(entries, entrySize + offsetof(ME_MODULE_ENTRY, CodeSize), 2 * ME_CHUNK_SIZE, 4);
     }
     entries += meModuleEntry("HOSTCOMM", unpackedCseModule(), ME_CODE_LZMA_OFFSET, lzma.size(), 2, entrySize);
     entries += meModuleEntry("TDT", stored, ME_CODE_STORED_OFFSET, 0, 0, entrySize);
@@ -2316,16 +2373,15 @@ std::string meCodePartition(const bool txe)
     partition.resize(0x1000, '\xFF');
     if (!txe) {
         // The table with the entries of its four chunks, and the packed data behind it at 650h
-        std::string table(sizeof(ME_CHUNK_TABLE_HEADER) + 4 * sizeof(UINT32), '\0');
-        table.replace(0, 4, "LLUT");
-        put(table, offsetof(ME_CHUNK_TABLE_HEADER, Count), 4, 4);
-        put(table, offsetof(ME_CHUNK_TABLE_HEADER, MemoryAddress), ME_CHUNK_MEMORY_ADDRESS, 4);
-        put(table, offsetof(ME_CHUNK_TABLE_HEADER, DataSize), 0x100, 4);
-        put(table, offsetof(ME_CHUNK_TABLE_HEADER, DataOffset), 0x1000 + ME_CODE_HUFFMAN_OFFSET + table.size(), 4);
-        put(table, offsetof(ME_CHUNK_TABLE_HEADER, ChunkSize), 0x400, 4);
-        const std::string chipset = "PCH A0";
-        table.replace(offsetof(ME_CHUNK_TABLE_HEADER, Chipset), chipset.size(), chipset);
-        partition.replace(ME_CODE_HUFFMAN_OFFSET, table.size() + 0x100, table + std::string(0x100, 'h'));
+        const std::string code = me6Chunk(false);
+        const size_t place = 0x1000 + ME_CODE_HUFFMAN_OFFSET + sizeof(ME_CHUNK_TABLE_HEADER) + 4 * sizeof(UINT32);
+        const UINT32 empty = meChunkEntry(ME_CHUNK_EMPTY, 0);
+        const std::string table = meChunkTable(
+            "LLUT",
+            { meChunkEntry(ME_CHUNK_CODE, place), meChunkEntry(ME_CHUNK_DATA, place + code.size()), empty, empty },
+            place, 0x100);
+        partition.replace(ME_CODE_HUFFMAN_OFFSET, table.size() + 0x100,
+                          table + padTo(code + me6Chunk(true), 0x100, 'h'));
     }
     partition.replace(ME_CODE_LZMA_OFFSET, lzma.size(), lzma);
     partition.replace(ME_CODE_STORED_OFFSET, stored.size(), stored);

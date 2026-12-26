@@ -250,6 +250,7 @@ HEADERS += uefitool.h \
  ../common/crypto/sha1.h \
  ../common/crypto/sha2.h \
  ../common/third-party/csehuffman/csehuffmantables.h \
+ ../common/third-party/mehuffman/mehuffmantables.h \
  ../common/crypto/sm3.h \
  ../common/crypto/modular.h \
  ../common/crypto/rsa.h \

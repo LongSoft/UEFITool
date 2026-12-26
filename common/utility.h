@@ -131,6 +131,11 @@ USTATUS cseLzmaDecompress(const UByteArray & compressed, UINT32 & dictionarySize
 USTATUS cseHuffmanDecompress(const UByteArray & compressed, const UINT32 decompressedSize, const bool me11Codes,
                              UByteArray & decompressed);
 
+// Unpacks a chunk of a Huffman module of ME 6 to 10, which gives exactly the size asked for. Nothing in the data
+// tells where they end. ME 6 has a set of codes of its own, and each set has symbols for code and for data
+bool meHuffmanDecompress(const UByteArray & packed, const bool me6Codes, const bool isData, const UINT32 size,
+                         UByteArray & unpacked);
+
 // Brotli decompression routine. The memory is the sum of all blocks the unpacker asks for, not the most it has at
 // a time: firmware takes them from one block of a size stated next to the stream, and gives none back
 USTATUS brotliDecompress(const UByteArray & compressed, UByteArray & decompressed, UINT64* memory = NULL);

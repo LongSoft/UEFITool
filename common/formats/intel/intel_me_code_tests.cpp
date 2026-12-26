@@ -25,6 +25,7 @@
 #include "../../records.h"
 #include "../../treemodel.h"
 #include "../../types.h"
+#include "intel_fpt.h"
 #include "intel_me_code.h"
 
 namespace {
@@ -228,7 +229,7 @@ TEST_CASE("A code partition of ME 6 to 10 shows its manifest and modules")
 
     CHECK(model.subtype(children[2]) == Subtypes::ChunkTableMeModule);
     CHECK(str(model.info(children[2]))
-              .find("Chunks: 4\nChunk size: 400h (1024)\nMemory address: 10D00000h\nData offset: 1650h\n"
+              .find("Chunks: 4\nChunk size: 400h (1024)\nMemory address: 10040000h\nData offset: 1650h\n"
                     "Data size: 100h (256)\nChipset: PCH A0")
           != std::string::npos);
     CHECK(model.subtype(children[3]) == Subtypes::HuffmanDataMeModule);
@@ -324,8 +325,10 @@ TEST_CASE("The entries of an ME code partition's manifest record what their hash
                           model.fullSize(children[4]));
         checkRecordedHash(model, entries[3], IntegrityMechanisms::MeModuleHash, stored[i], base + 0x900, 0x80);
         checkRecordedHash(model, entries[5], IntegrityMechanisms::MePartitionHash, code[i], base + 0x4D8, 0xB28);
-        // The chunks of Huffman modules are mixed, so nothing tells which bytes the hash of one covers
-        CHECK(integrityOf(model, entries[0]).empty());
+        // The chunks of Huffman modules are mixed, so the bytes that the hash of one covers are somewhere in all
+        // of them
+        for (size_t j = 0; j < 2; j++)
+            checkRecordedHash(model, entries[j], IntegrityMechanisms::MeModuleHash, valid, base + 0x650, 0x100);
         const std::string erased = "\nImage hash: not verified, the module is erased";
         CHECK((str(model.info(children[6])).find(erased) != std::string::npos) == (i == 4));
     }
@@ -430,9 +433,12 @@ TEST_CASE("Damaged modules of an ME code partition get a message, erased ones do
     // LZMA data that unpacks to nothing
     std::string empty = meCodePartition(false);
     empty.replace(0x750, 0x20, std::string(0x20, '\0'));
-    // A changed byte in the Huffman data, which only the hash of all the code covers
+    // A changed byte in a Huffman module, and one behind the last chunk, which only the hash of all the code
+    // covers
     std::string huffman = meCodePartition(false);
     huffman[0x700] = 'x';
+    std::string unused = meCodePartition(false);
+    unused[0x74F] = 'x';
     // A module that ends behind the partition, and one that starts in another module
     std::string outside = meCodePartition(false);
     put(outside, 0x290 + 3 * 0x60 + 0x38, 0xFC0, 4);
@@ -444,10 +450,11 @@ TEST_CASE("Damaged modules of an ME code partition get a message, erased ones do
     } cases[] = { { changed, { "Module doesn't match its image hash" } },
                   { broken, { "Decompression failed" } },
                   { empty, { "Decompressed data is empty" } },
-                  { huffman, { "Code hash of the partition is invalid" } },
+                  { huffman, { "Module doesn't match its image hash" } },
+                  { unused, { "Code hash of the partition is invalid" } },
                   { outside, { "TDT doesn't fit into its partition, skipped" } },
                   { inside, { "TDT starts in another module, skipped" } } };
-    for (size_t i = 0; i < 6; i++) {
+    for (size_t i = 0; i < sizeof(cases) / sizeof(cases[0]); i++) {
         CAPTURE(i);
         TreeModel model;
         std::vector<std::string> messages;
@@ -490,6 +497,349 @@ TEST_CASE("Huffman modules of an ME code partition without a chunk table stay a 
     CHECK(items[0] == "Manifest 0h 4D8h");
     CHECK(items[1] == "Padding 4D8h 278h");
     CHECK(items[2].find("HOSTCOMM 750h ") == 0);
+}
+
+// The item with the Huffman data of a partition
+static UModelIndex huffmanData(const TreeModel & model, const UModelIndex & partition)
+{
+    const std::vector<UModelIndex> items = childrenOf(model, partition);
+    for (size_t i = 0; i < items.size(); i++) {
+        if (model.subtype(items[i]) == Subtypes::HuffmanDataMeModule)
+            return items[i];
+    }
+    return UModelIndex();
+}
+
+TEST_CASE("The Huffman modules of an ME code partition are unpacked below their data")
+{
+    TreeModel model;
+    std::vector<std::string> messages;
+    const UModelIndex data = huffmanData(model, parseMeCodePartition(meCodePartition(false), model, messages));
+    REQUIRE(data.isValid());
+    CHECK(messages.empty());
+    CHECK(str(model.info(data)).find("Compression algorithm: Huffman\nModules: 2") != std::string::npos);
+    CHECK(model.uncompressedData(data) == toBytes(unpackedMe6Chunk(false) + unpackedMe6Chunk(true)));
+    const std::vector<std::string> items = childItems(model, data);
+    REQUIRE(items.size() == 2);
+    CHECK(items[0] == "BUP 0h 400h");
+    CHECK(items[1] == "KERNEL 400h 400h");
+    const std::string lines[] = { "Chunks: 1\nImage hash: valid\n  Stored hash: ",
+                                  "Chunks: 2, 1 of them empty\nImage hash: valid\n  Stored hash: " };
+    for (int i = 0; i < 2; i++) {
+        CAPTURE(i);
+        const UModelIndex module = model.index(i, 0, data);
+        CHECK(model.type(module) == Types::MeModule);
+        CHECK(model.subtype(module) == Subtypes::CodeMeModule);
+        CHECK(model.compressed(module));
+        CHECK(model.body(module) == toBytes(unpackedMe6Chunk(i == 1)));
+        CHECK(str(model.info(module)).find("Compression algorithm: Huffman\n" + lines[i]) != std::string::npos);
+    }
+}
+
+// A module in the partitions below: where its chunks start, counted from the first one of the table, how many
+// bytes it claims, and what it unpacks to
+struct HuffmanModule {
+    std::string name;
+    int firstChunk;
+    UINT32 codeSize;
+    std::string unpacked;
+};
+// The kind and the bytes of a chunk
+typedef std::pair<UINT32, std::string> HuffmanChunk;
+
+static const UINT32 HUFFMAN_OFFSET = 0x600;
+
+// The bytes of all chunks, and their entries in a table that counts places from the one given
+static std::string chunkBytes(const std::vector<HuffmanChunk> & chunks, const size_t place,
+                              std::vector<UINT32> & entries)
+{
+    std::string bytes;
+    for (size_t i = 0; i < chunks.size(); i++) {
+        entries.push_back(meChunkEntry(chunks[i].first, place + bytes.size()));
+        bytes += chunks[i].second;
+    }
+    return bytes;
+}
+
+// A code partition of 1000h bytes whose Huffman modules start with their chunk tables, or with the data when there
+// are none, and a stored module behind them. The second table is for another place of the partition
+static std::string huffmanPartition(const UINT16 major, const std::vector<HuffmanModule> & modules,
+                                    const std::vector<HuffmanChunk> & chunks, const size_t tableCount)
+{
+    std::string entries;
+    for (size_t i = 0; i < modules.size(); i++) {
+        std::string entry = meModuleEntry(modules[i].name, modules[i].unpacked, HUFFMAN_OFFSET, 0, 1, 0x60);
+        const UINT32 address = 0x20040000 + modules[i].firstChunk * ME_CHUNK_SIZE;
+        put(entry, offsetof(ME_MODULE_ENTRY, MemoryAddress), address, 4);
+        put(entry, offsetof(ME_MODULE_ENTRY, CodeSize), modules[i].codeSize, 4);
+        entries += entry;
+    }
+    const size_t dataOffset =
+        HUFFMAN_OFFSET + tableCount * (sizeof(ME_CHUNK_TABLE_HEADER) + chunks.size() * sizeof(UINT32));
+    std::string tables;
+    std::string bytes;
+    for (size_t i = 0; i < tableCount || bytes.empty(); i++) {
+        const size_t place = 0x1000 + i * 0x10000 + dataOffset;
+        std::vector<UINT32> chunkEntries;
+        bytes = chunkBytes(chunks, place, chunkEntries);
+        if (i < tableCount)
+            tables += meChunkTable("LLUT", chunkEntries, place, bytes.size());
+    }
+    const std::string stored(0x40, 's');
+    entries += meModuleEntry("TDT", stored, (UINT32)(dataOffset + bytes.size()), stored.size(), 0, 0x60);
+    std::string partition = meManifest("FTPR", entries + std::string(0x60, '\xFF'));
+    put(partition, offsetof(CPD_MANIFEST_HEADER, Reserved1), modules.size() + 1, 4);
+    put(partition, offsetof(CPD_MANIFEST_HEADER, VersionMajor), major, 2);
+    return padTo(padTo(partition, HUFFMAN_OFFSET, '\xFF') + tables + bytes + stored, 0x1000, '\xFF');
+}
+
+// 400h bytes packed with the codes of ME 7 and later for code or for data, which are zeros but for the last ones
+static std::string me7Chunk(const bool isData)
+{
+    const std::string zeros = "11111011";
+    if (isData)
+        return packBits(repeated(zeros, 67) + std::string(5 * 15, '0') + repeated("1111111", 4));
+    return packBits(repeated(zeros, 68) + repeated("1111111", 4));
+}
+
+static std::string unpackedMe7Chunk(const bool isData)
+{
+    if (!isData)
+        return std::string(0x3FC, '\0') + "\xD0\xD0\xD0\xD0";
+    std::string unpacked(67 * 15, '\0');
+    for (int i = 0; i < 5; i++)
+        unpacked += std::string("\0\0\x53", 3);
+    return unpacked + "\x08\x08\x08\x08";
+}
+
+TEST_CASE("The chunks of ME Huffman modules can be packed, stored, empty, cut or in front of the table")
+{
+    const std::string stored(ME_CHUNK_SIZE, 't');
+    const std::vector<HuffmanChunk> chunks = { { ME_CHUNK_CODE, me7Chunk(false) },
+                                               { ME_CHUNK_EMPTY, "" },
+                                               { ME_CHUNK_STORED, stored },
+                                               { ME_CHUNK_DATA, me7Chunk(true) } };
+    // The first module starts two chunks before the table and ends inside a stored chunk, the second one ends
+    // inside a packed one, and the third is as long as the table
+    const std::vector<HuffmanModule> modules = {
+        { "BUP", -2, 4 * ME_CHUNK_SIZE + 0x123, unpackedMe7Chunk(false) + stored.substr(0, 0x123) },
+        { "KERNEL", 3, 0x3FF, unpackedMe7Chunk(true).substr(0, 0x3FF) },
+        { "POLICY", 0, 4 * ME_CHUNK_SIZE, unpackedMe7Chunk(false) + stored + unpackedMe7Chunk(true) },
+    };
+    // ME 7 has one table. Server firmware comes twice in a region, with a table for each of the places
+    for (size_t tableCount = 1; tableCount <= 2; tableCount++) {
+        CAPTURE(tableCount);
+        const UINT16 major = tableCount == 1 ? 7 : 3;
+        TreeModel model;
+        std::vector<std::string> messages;
+        const UModelIndex index =
+            parseMeCodePartition(huffmanPartition(major, modules, chunks, tableCount), model, messages);
+        REQUIRE(index.isValid());
+        CHECK(messages.empty());
+        const std::vector<UModelIndex> items = childrenOf(model, index);
+        REQUIRE(items.size() == 4 + tableCount);
+        for (size_t i = 0; i < tableCount; i++) {
+            CHECK(model.subtype(items[2 + i]) == Subtypes::ChunkTableMeModule);
+            CHECK(model.offset(items[2 + i]) == HUFFMAN_OFFSET + i * 0x50);
+            CHECK(model.fullSize(items[2 + i]) == 0x50);
+        }
+        const UModelIndex data = items[2 + tableCount];
+        CHECK(model.subtype(data) == Subtypes::HuffmanDataMeModule);
+        CHECK(model.offset(data) == HUFFMAN_OFFSET + tableCount * 0x50);
+        CHECK(model.offset(items[3 + tableCount]) == model.offset(data) + model.fullSize(data));
+        REQUIRE(model.rowCount(data) == (int)modules.size());
+        for (size_t i = 0; i < modules.size(); i++) {
+            CAPTURE(i);
+            const UModelIndex module = model.index((int)i, 0, data);
+            CHECK(str(model.name(module)) == modules[i].name);
+            CHECK(model.body(module) == toBytes(modules[i].unpacked));
+            CHECK(str(model.info(module)).find("\nImage hash: valid\n") != std::string::npos);
+        }
+        CHECK(str(model.info(model.index(0, 0, data))).find("Chunks: 5, 3 of them empty\n") != std::string::npos);
+    }
+}
+
+TEST_CASE("Damaged Huffman modules get a message, erased ones and the NAND module of ME 6 don't")
+{
+    const std::string unpacked = unpackedMe6Chunk(false);
+    const std::string packed = me6Chunk(false);
+    const std::vector<HuffmanModule> modules = { { "BUP", 0, ME_CHUNK_SIZE, unpacked },
+                                                 { "KERNEL", 1, ME_CHUNK_SIZE, unpacked } };
+    const HuffmanChunk good(ME_CHUNK_CODE, packed);
+    std::vector<HuffmanModule> longer = modules;
+    longer[1].codeSize = 2 * ME_CHUNK_SIZE + 1;
+    std::vector<HuffmanModule> wrongHash = modules;
+    wrongHash[1].unpacked += "x";
+    std::vector<HuffmanModule> nand = wrongHash;
+    nand[1].name = "VE_FW_NAND";
+    // The table is the second item, with its chunk size at 30h and the second entry at 44h
+    std::string outside = huffmanPartition(6, modules, { good, good }, 1);
+    put(outside, HUFFMAN_OFFSET + 0x44, meChunkEntry(ME_CHUNK_CODE, 0x1000 + HUFFMAN_OFFSET), 4);
+    std::string otherSize = huffmanPartition(6, modules, { good, good }, 1);
+    put(otherSize, HUFFMAN_OFFSET + offsetof(ME_CHUNK_TABLE_HEADER, ChunkSize), 0x200, 4);
+    const std::string erasedBytes(packed.size(), '\xFF');
+    const std::string cantUnpack = "KERNEL can't be unpacked: ";
+    const struct {
+        std::string partition;
+        std::string message; // The only one, or none
+        int modules;         // How many are unpacked
+        std::string info;    // Of the data, or of the last module when all are unpacked
+    } cases[] = {
+        // A codeword without a known symbol, a symbol longer than what is left of the chunk, and an unknown kind
+        { huffmanPartition(6, modules, { good, { ME_CHUNK_CODE, packBits("001001011110") } }, 1),
+          cantUnpack + "its chunk 0 is damaged", 1, "Modules: 2" },
+        { huffmanPartition(6, modules, { good, { ME_CHUNK_CODE, packBits("1111110" + repeated("1111111", 200)) } },
+                           1),
+          cantUnpack + "its chunk 0 is damaged", 1, "Modules: 2" },
+        { huffmanPartition(6, modules, { good, { 0x10, packed } }, 1),
+          cantUnpack + "its chunk 0 is of an unknown kind", 1, "Modules: 2" },
+        { outside, cantUnpack + "its chunk 0 lies outside the data", 1, "Modules: 2" },
+        { huffmanPartition(6, longer, { good, good }, 1), cantUnpack + "its chunk 1 isn't in the table", 1,
+          "Modules: 2" },
+        { huffmanPartition(6, modules, { good, { ME_CHUNK_EMPTY, "" } }, 1), cantUnpack + "it has no data", 1,
+          "Modules: 2" },
+        { otherSize, "Huffman modules have chunks of an unknown size, 200h", 0, "Modules: 2" },
+        { huffmanPartition(6, wrongHash, { good, good }, 1), "Module doesn't match its image hash", 2,
+          "Image hash: invalid" },
+        { huffmanPartition(6, modules, { good, { ME_CHUNK_CODE, erasedBytes } }, 1), "", 1,
+          "Modules: 2\nErased modules: KERNEL" },
+        { huffmanPartition(6, nand, { good, good }, 1), "", 2,
+          "Image hash: not verified, it never matches this module" },
+    };
+    for (size_t i = 0; i < sizeof(cases) / sizeof(cases[0]); i++) {
+        CAPTURE(i);
+        TreeModel model;
+        std::vector<std::string> messages;
+        const UModelIndex index = parseMeCodePartition(cases[i].partition, model, messages);
+        const UModelIndex data = huffmanData(model, index);
+        REQUIRE(data.isValid());
+        REQUIRE(messages.empty() == cases[i].message.empty());
+        REQUIRE(messages.size() <= 1);
+        if (!messages.empty())
+            CHECK(messages[0].find(cases[i].message) != std::string::npos);
+        REQUIRE(model.rowCount(data) == cases[i].modules);
+        UModelIndex described = data;
+        if (cases[i].modules == 2)
+            described = model.index(1, 0, data);
+        CHECK(str(model.info(described)).find(cases[i].info) != std::string::npos);
+        // Only a module that was unpacked and has a wrong hash is invalid. The rest can't be verified
+        const std::vector<INTEGRITY_RECORD> found =
+            integrityOf(model, model.index(1, 0, model.index(0, 0, index)));
+        REQUIRE(found.size() == 1);
+        const bool isInvalid = cases[i].info == "Image hash: invalid";
+        const UINT8 result = isInvalid ? IntegrityResults::Invalid : IntegrityResults::NotVerified;
+        CHECK(found[0].result == result);
+    }
+}
+
+TEST_CASE("A Huffman module that claims to unpack to more than any real one isn't unpacked")
+{
+    const std::vector<HuffmanModule> modules = { { "BUP", 0, 0x40000000, unpackedMe6Chunk(false) } };
+    TreeModel model;
+    std::vector<std::string> messages;
+    const std::string partition = huffmanPartition(6, modules, { { ME_CHUNK_CODE, me6Chunk(false) } }, 1);
+    const UModelIndex data = huffmanData(model, parseMeCodePartition(partition, model, messages));
+    REQUIRE(data.isValid());
+    CHECK(model.rowCount(data) == 0);
+    REQUIRE(messages.size() == 1);
+    CHECK(messages[0].find("Packed data unpacks to too much") != std::string::npos);
+}
+
+// A code partition of ME 6 without a chunk table, whose two modules are in the glue table instead, and that table.
+// Places count from the start of the region, and the partition has the offset given there
+static std::string partitionWithGlue(const size_t regionOffset, std::string & glueTable)
+{
+    const std::vector<HuffmanChunk> chunks = { { ME_CHUNK_CODE, me6Chunk(false) },
+                                               { ME_CHUNK_DATA, me6Chunk(true) } };
+    std::vector<UINT32> entries;
+    (void)chunkBytes(chunks, regionOffset + HUFFMAN_OFFSET, entries);
+    glueTable = meChunkTable("GLUT", entries, 0x9000, 0);
+    // The glue partition can end before the table does
+    put(glueTable, offsetof(ME_CHUNK_TABLE_HEADER, Count), 0x100, 4);
+    return huffmanPartition(6,
+                            { { "tls", 0, ME_CHUNK_SIZE, unpackedMe6Chunk(false) },
+                              { "eac", 1, ME_CHUNK_SIZE, unpackedMe6Chunk(true) } },
+                            chunks, 0);
+}
+
+// Checks the Huffman data that the glue table places: it ends where the next module starts
+static void checkGluedModules(const TreeModel & model, const UModelIndex & partition)
+{
+    const UModelIndex data = huffmanData(model, partition);
+    REQUIRE(data.isValid());
+    CHECK(model.offset(data) == HUFFMAN_OFFSET);
+    CHECK(model.fullSize(data) == me6Chunk(false).size() + me6Chunk(true).size());
+    const std::vector<std::string> items = childItems(model, data);
+    REQUIRE(items.size() == 2);
+    CHECK(items[0] == "tls 0h 400h");
+    CHECK(items[1] == "eac 400h 400h");
+    for (int i = 0; i < 2; i++)
+        CHECK(str(model.info(model.index(i, 0, data))).find("\nImage hash: valid\n") != std::string::npos);
+}
+
+static UModelIndex lastPartition(const TreeModel & model)
+{
+    UModelIndex last;
+    const std::vector<UModelIndex> items = childrenOf(model, model.index(0, 0));
+    for (size_t i = 0; i < items.size(); i++) {
+        if (model.type(items[i]) == Types::FptPartition)
+            last = items[i];
+    }
+    return last;
+}
+
+TEST_CASE("The glue partition of an ME 6 region places the Huffman modules of a partition without a chunk table")
+{
+    std::string glue;
+    const std::string partition = partitionWithGlue(0x3000, glue);
+    std::string file = meRegionFile(std::string(0x10, '\xFF'), 0x20).substr(0, 0x1000);
+    const size_t entries = 0x30;
+    file.replace(entries + 0x20, 0x20, file.substr(entries, 0x20));
+    file.replace(entries, 4, "GLUT");
+    put(file, 0x10 + offsetof(FPT_HEADER, NumEntries), 2, 4);
+    put(file, entries + offsetof(FPT_HEADER_ENTRY, Offset), 0x2000, 4);
+    put(file, entries + offsetof(FPT_HEADER_ENTRY, Size), glue.size(), 4);
+    put(file, entries + 0x20 + offsetof(FPT_HEADER_ENTRY, Offset), 0x3000, 4);
+    file = padTo(padTo(file, 0x2000, '\xFF') + glue, 0x3000, '\xFF') + partition;
+    TreeModel model;
+    FfsParser parser(&model);
+    REQUIRE(parser.parse(toBytes(file)) == U_SUCCESS);
+    CHECK(ParserInvariants(&model).verify(toBytes(file)).empty());
+    checkGluedModules(model, lastPartition(model));
+
+    // Without the name of the glue partition, the data stay a padding
+    file.replace(entries, 4, "XXXX");
+    TreeModel unnamed;
+    FfsParser unnamedParser(&unnamed);
+    REQUIRE(unnamedParser.parse(toBytes(file)) == U_SUCCESS);
+    CHECK_FALSE(huffmanData(unnamed, lastPartition(unnamed)).isValid());
+}
+
+TEST_CASE("The glue partition of an ME 6 update image counts places as the chunk table of FTPR does")
+{
+    // FTPR is at 1000h of the image and of the region, or somewhere else in the region
+    for (size_t distance = 0; distance <= 0xF1000; distance += 0xF1000) {
+        CAPTURE(distance);
+        std::string ftpr = huffmanPartition(6, { { "BUP", 0, ME_CHUNK_SIZE, unpackedMe6Chunk(false) } },
+                                            { { ME_CHUNK_CODE, me6Chunk(false) } }, 1);
+        const size_t place = 0x1000 + distance + HUFFMAN_OFFSET + sizeof(ME_CHUNK_TABLE_HEADER) + sizeof(UINT32);
+        const std::string table =
+            meChunkTable("LLUT", { meChunkEntry(ME_CHUNK_CODE, place) }, place, me6Chunk(false).size());
+        ftpr.replace(HUFFMAN_OFFSET, table.size(), table);
+        std::string glue;
+        std::string nftp = partitionWithGlue(0x2000 + distance, glue);
+        nftp.replace(nftp.find("FTPR"), 4, "NFTP");
+        const UByteArray image = toBytes(me6UpdateImageOf(ftpr, nftp, glue));
+        TreeModel model;
+        FfsParser parser(&model);
+        REQUIRE(parser.parse(image) == U_SUCCESS);
+        CHECK(parser.getMessages().empty());
+        CHECK(ParserInvariants(&model).verify(image).empty());
+        const std::vector<UModelIndex> partitions = childrenOf(model, model.index(0, 0));
+        REQUIRE(partitions.size() >= 4);
+        CHECK(model.rowCount(huffmanData(model, partitions[1])) == 1);
+        checkGluedModules(model, partitions[2]);
+    }
 }
 
 TEST_SUITE_END();

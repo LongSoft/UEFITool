@@ -400,6 +400,10 @@ std::string mcpExtension(const UINT32 codeSize, const UINT32 manifestSize);
 // with glue, an 800h-byte GLUT partition at 3000h
 std::string me6UpdateImage(const bool glue = false);
 
+// Such an image with the partitions given, FTPR and NFTP of 1000h bytes each, and without a glue partition when it
+// is empty
+std::string me6UpdateImageOf(const std::string & ftpr, const std::string & nftp, const std::string & glut);
+
 // A file holding one CSE partition: a version 2 CPD named TEST with one entry of 100h bytes at 40h, then FFh
 std::string cpdFile(const UINT8 headerVersion, const UINT32 entries);
 
@@ -441,9 +445,21 @@ UModelIndex parseCseModule(const std::string & file, TreeModel & model, std::vec
 std::string meModuleEntry(const std::string & name, const std::string & unpacked, const UINT32 offset,
                           const size_t packedSize, const UINT8 compression, const size_t entrySize);
 
+// 400h bytes packed with the codes of ME 6 for code or for data, and what they unpack to
+std::string me6Chunk(const bool isData);
+std::string unpackedMe6Chunk(const bool isData);
+
+// An entry of a chunk table
+UINT32 meChunkEntry(const UINT32 kind, const size_t place);
+
+// A table of chunks of 400h bytes, whose first one belongs to memory address 10040000h
+std::string meChunkTable(const std::string & signature, const std::vector<UINT32> & entries,
+                         const size_t dataOffset, const size_t dataSize);
+
 // The code partition of meRegionFile with the modules of ME 6 to 10: two Huffman ones with their chunk table at
-// 600h and data at 650h, an LZMA one at 750h and a stored one at 900h. In TXE, entries are longer, LZMA streams
-// have three more zero bytes, and no module is a Huffman one
+// 600h and data at 650h, an LZMA one at 750h and a stored one at 900h. The first Huffman one, BUP, is a chunk of
+// code. The other, KERNEL, is a chunk of data and an empty one. In TXE, entries are longer, LZMA streams have
+// three more zero bytes, and no module is a Huffman one
 std::string meCodePartition(const bool txe);
 
 // Parses an ME region with that partition and returns the partition's item and the messages

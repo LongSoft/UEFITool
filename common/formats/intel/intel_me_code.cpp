@@ -146,6 +146,23 @@ static bool hasTxeEntries(const ByteReader & reader, const UINT32 firstEntry)
         && next != ME_BLANK_ENTRY;
 }
 
+// Where the chunk tables at the offset start, then where the last of them ends, or nothing without one
+static std::vector<UINT64> meChunkTableBounds(const ByteReader & reader, const UINT64 offset)
+{
+    std::vector<UINT64> bounds;
+    UINT64 next = offset;
+    ME_CHUNK_TABLE_HEADER table;
+    while (bounds.size() < ME_MAX_CHUNK_TABLES
+           && reader.read(next, table)
+           && table.Signature == ME_CHUNK_TABLE_SIGNATURE) {
+        bounds.push_back(next);
+        next += sizeof(table) + (UINT64)table.Count * sizeof(UINT32);
+    }
+    if (!bounds.empty())
+        bounds.push_back(next);
+    return bounds;
+}
+
 // Where the data of a module ends. Nothing tells that of Huffman modules without a chunk table
 static UINT64 meModuleEnd(const ByteReader & reader, const ME_MODULE_ENTRY & entry)
 {
@@ -153,10 +170,11 @@ static UINT64 meModuleEnd(const ByteReader & reader, const ME_MODULE_ENTRY & ent
         const UINT32 size = entry.PackedSize != 0 ? entry.PackedSize : entry.CodeSize;
         return (UINT64)entry.Offset + size;
     }
+    const std::vector<UINT64> bounds = meChunkTableBounds(reader, entry.Offset);
     ME_CHUNK_TABLE_HEADER table;
-    if (!reader.read(entry.Offset, table) || table.Signature != ME_CHUNK_TABLE_SIGNATURE)
+    if (bounds.empty() || !reader.read(entry.Offset, table))
         return reader.size();
-    return (UINT64)entry.Offset + sizeof(table) + (UINT64)table.Count * sizeof(UINT32) + table.DataSize;
+    return bounds.back() + table.DataSize;
 }
 
 // Where the code ends that the hash in the manifest covers, or 0 without an extension that tells
@@ -233,9 +251,253 @@ UString meReservedSizeInfo(const UINT32 reservedSize)
     return info.toString();
 }
 
+// What the Huffman modules need of a chunk table
+struct MeChunkTable {
+    std::vector<UINT32> chunks;
+    UINT32 chunkSize;
+    UINT32 firstAddress; // The memory address of the first chunk, without its top bits
+    UINT32 dataPlace;    // The place that the table gives to the first byte of the data
+};
+
+// Reads the chunk table at the offset. A glue partition can end before its table does
+static bool readMeChunkTable(const UByteArray & bytes, const UINT32 offset, MeChunkTable & table)
+{
+    const ByteReader reader(bytes);
+    ME_CHUNK_TABLE_HEADER header;
+    if (!reader.read(offset, header)
+        || (header.Signature != ME_CHUNK_TABLE_SIGNATURE && header.Signature != ME_GLUE_TABLE_SIGNATURE))
+        return false;
+    const UINT64 chunks = (UINT64)offset + sizeof(header);
+    const UINT64 count = std::min((UINT64)header.Count, (reader.size() - chunks) / sizeof(UINT32));
+    table.chunkSize = header.ChunkSize;
+    table.firstAddress = header.MemoryAddress & ME_MODULE_ADDRESS_MASK;
+    table.dataPlace = header.DataOffset;
+    return count != 0 && reader.readArray(chunks, count, table.chunks);
+}
+
+// A Huffman module put together from its chunks
+struct MeHuffmanModule {
+    UByteArray unpacked;
+    UINT32 chunks;
+    UINT32 emptyChunks;
+    bool isErased;  // Whether a chunk begins with erased bytes. They can be the packed form of real ones, too
+    UString damage; // Why it can't be unpacked, or nothing
+};
+
+// Unpacks a chunk of the size given, whose bytes start in the data. Returns what is wrong with it, or NULL
+static const char* unpackMeChunk(const UByteArray & data, const MeChunkTable & table, const UINT32 chunk,
+                                 const bool me6Codes, MeHuffmanModule & module, UByteArray & unpacked)
+{
+    const UINT32 kind = chunk >> ME_CHUNK_KIND_SHIFT;
+    const UINT32 place = chunk & ME_CHUNK_PLACE_MASK;
+    if (place < table.dataPlace || place - table.dataPlace >= (UINT32)data.size())
+        return "lies outside the data";
+    const int offset = (int)(place - table.dataPlace);
+    const int erasedSize = 16; // More than any chunk but one of zeros begins with
+    module.isErased = module.isErased || isUniformByte(data.mid(offset, erasedSize), ERASED_BYTE);
+    if (kind == ME_CHUNK_STORED) {
+        unpacked = data.mid(offset, (int)table.chunkSize);
+        return NULL;
+    }
+    if (kind != ME_CHUNK_CODE && kind != ME_CHUNK_DATA)
+        return "is of an unknown kind";
+    const UByteArray packed = data.mid(offset, (int)ME_CHUNK_MAX_PACKED_SIZE(table.chunkSize));
+    if (!meHuffmanDecompress(packed, me6Codes, kind == ME_CHUNK_DATA, table.chunkSize, unpacked))
+        return "is damaged";
+    return NULL;
+}
+
+// Puts the chunks of a module together. The empty ones add nothing, nor do those in front of the table's first one
+static void unpackMeHuffmanModule(const UByteArray & data, const MeChunkTable & table,
+                                  const ME_MODULE_ENTRY & entry, const bool me6Codes, MeHuffmanModule & module)
+{
+    const UINT64 start = entry.MemoryAddress & ME_MODULE_ADDRESS_MASK;
+    for (UINT64 done = 0; done < entry.CodeSize; done += table.chunkSize) {
+        const UINT32 number = module.chunks;
+        module.chunks++;
+        const UINT64 distance = start + done - table.firstAddress;
+        const bool isInFront = start + done < table.firstAddress;
+        if (!isInFront && distance / table.chunkSize >= table.chunks.size()) {
+            module.damage = usprintf("its chunk %u isn't in the table", number);
+            return;
+        }
+        UINT32 chunk = ME_CHUNK_EMPTY << ME_CHUNK_KIND_SHIFT;
+        if (!isInFront)
+            chunk = table.chunks[(size_t)(distance / table.chunkSize)];
+        if (chunk >> ME_CHUNK_KIND_SHIFT == ME_CHUNK_EMPTY) {
+            module.emptyChunks++;
+            continue;
+        }
+        UByteArray unpacked;
+        const char* damage = unpackMeChunk(data, table, chunk, me6Codes, module, unpacked);
+        if (damage) {
+            module.damage = usprintf("its chunk %u ", number) + UString(damage);
+            return;
+        }
+        module.unpacked += unpacked.left((int)std::min((UINT64)table.chunkSize, entry.CodeSize - done));
+    }
+    if (module.unpacked.isEmpty())
+        module.damage = UString("it has no data");
+}
+
+// The hash of this module of ME 6 isn't the one of its data in any version, so it tells nothing about an image
+static bool hashNeverMatches(const ME_MODULE_ENTRY & entry)
+{
+    return meModuleName(entry) == UString("VE_FW_NAND");
+}
+
+// Adds the result of a module's hash to its item. Returns false, with a message, when the data don't match it
+static bool checkMeModuleHash(ParserContext & context, const UModelIndex & index, const ME_MODULE_ENTRY & entry,
+                              const UByteArray & data)
+{
+    ItemInfo info;
+    const bool valid = addMeHash(info, "Image hash", meModuleHash(entry), data);
+    context.model->addInfo(index, info.below());
+    if (!valid)
+        context.msgError(MeCodeMessages::ModuleHashInvalid, UString("Module doesn't match its image hash"), index);
+    return valid;
+}
+
+// Adds the item of a module at its offset in all the unpacked data, and returns the result of its hash
+static UINT8 addMeHuffmanModule(ParserContext & context, const UModelIndex & parent, const ME_MODULE_ENTRY & entry,
+                                const MeHuffmanModule & module, const UINT32 offset)
+{
+    UString chunks = usprintf("%u", module.chunks);
+    if (module.emptyChunks != 0)
+        chunks += usprintf(", %u of them empty", module.emptyChunks);
+    ItemInfo info;
+    info.text("Compression algorithm", meCompressionToUString(entry.Flags));
+    info.text("Chunks", chunks);
+    const UModelIndex index =
+        context.model->addItem(offset, Types::MeModule, Subtypes::CodeMeModule, meModuleName(entry), UString(),
+                               info.lines(), UByteArray(), module.unpacked, UByteArray(), parent);
+    if (!hashNeverMatches(entry))
+        return integrityResultOf(checkMeModuleHash(context, index, entry, module.unpacked));
+    ItemInfo hash;
+    hash.text("Image hash", UString("not verified, it never matches this module"));
+    context.model->addInfo(index, hash.below());
+    return IntegrityResults::NotVerified;
+}
+
+// The codes and the chunk table that the Huffman modules of a partition share, and the modules
+struct MeHuffmanModules {
+    MeChunkTable table;
+    bool me6Codes;
+    std::vector<MeCodePart> modules;
+};
+
+// Adds the modules that Huffman data unpack to below their item, one behind the other, and checks their hashes.
+// The chunks of all modules are mixed, so the record of each hash covers all data. Returns false when the hash of
+// the partition can't say more: with a message for a module, or an erased one
+static bool addMeHuffmanModules(ParserContext & context, const UModelIndex & index,
+                                const MeHuffmanModules & shared)
+{
+    TreeModel* model = context.model;
+    const UByteArray data = model->body(index);
+    std::vector<MeHuffmanModule> modules;
+    UByteArray allUnpacked;
+    UString erased;
+    bool allValid = true;
+    const bool knownSize =
+        shared.table.chunkSize == ME_CHUNK_SIZE || shared.table.chunkSize == ME_CHUNK_SIZE_LARGE;
+    if (!knownSize) {
+        context.msgError(MeCodeMessages::ChunkSizeUnknown,
+                         usprintf("Huffman modules have chunks of an unknown size, %Xh", shared.table.chunkSize),
+                         index);
+        allValid = false;
+    }
+    for (size_t i = 0; i < shared.modules.size(); i++) {
+        const MeCodePart & part = shared.modules[i];
+        MeHuffmanModule module = { UByteArray(), 0, 0, false, UString() };
+        const bool mayUnpack = knownSize && context.mayUnpack(index, part.module.CodeSize);
+        if (mayUnpack)
+            unpackMeHuffmanModule(data, shared.table, part.module, shared.me6Codes, module);
+
+        // Real chunks can begin with FFh too, so only a module that is wrong as well counts as erased
+        UByteArray hash(SHA256_HASH_SIZE, '\x00');
+        sha256(module.unpacked.constData(), (unsigned long)module.unpacked.size(), hash.data());
+        const bool isRight = module.damage.isEmpty() && hash == meModuleHash(part.module);
+        if (mayUnpack && !isRight && module.isErased) {
+            if (!erased.isEmpty())
+                erased += UString(", ");
+            erased += meModuleName(part.module);
+            module.unpacked.clear();
+            allValid = false;
+        }
+        else if (!module.damage.isEmpty()) {
+            context.msgError(MeCodeMessages::HuffmanModuleNotUnpacked,
+                             meModuleName(part.module) + UString(" can't be unpacked: ") + module.damage, index);
+            module.unpacked.clear();
+            allValid = false;
+        }
+        allUnpacked += module.unpacked;
+        modules.push_back(module);
+    }
+    ItemInfo info;
+    info.number("Modules", (UINT32)shared.modules.size());
+    if (!erased.isEmpty())
+        info.text("Erased modules", erased);
+    model->addInfo(index, info.below());
+    if (!allUnpacked.isEmpty())
+        context.setUnpackedData(index, allUnpacked);
+
+    UINT32 offset = 0;
+    for (size_t i = 0; i < modules.size(); i++) {
+        UINT8 result = IntegrityResults::NotVerified;
+        if (!modules[i].unpacked.isEmpty())
+            result = addMeHuffmanModule(context, index, shared.modules[i].module, modules[i], offset);
+        offset += (UINT32)modules[i].unpacked.size();
+        allValid = allValid && result != IntegrityResults::Invalid;
+        recordMeHash(context, shared.modules[i].entry, IntegrityMechanisms::MeModuleHash, result,
+                     model->base(index), (UINT32)data.size());
+    }
+    return allValid;
+}
+
+// Adds the chunk tables and the data that the Huffman modules share to the parts of the partition, and reads the
+// table. The modules without one of their own are in the glue table, if any. Without both, nothing tells what is
+// where the modules should be
+static void addMeHuffmanParts(const UByteArray & partition, const MeGlueTable & glue, MeHuffmanModules & huffman,
+                              std::vector<MeCodePart> & parts)
+{
+    if (huffman.modules.empty())
+        return;
+    MeCodePart part = huffman.modules[0];
+    const UINT32 offset = (UINT32)part.offset;
+    const ByteReader reader(partition);
+    const std::vector<UINT64> bounds = meChunkTableBounds(reader, offset);
+    if (!bounds.empty()) {
+        for (size_t i = 0; i + 1 < bounds.size(); i++) {
+            const MeCodePart table = { bounds[i], bounds[i + 1] - bounds[i], Subtypes::ChunkTableMeModule,
+                                       part.module, part.entry };
+            parts.push_back(table);
+        }
+        ME_CHUNK_TABLE_HEADER header = { };
+        (void)reader.read(offset, header);
+        part.offset = bounds.back();
+        part.size = header.DataSize;
+        (void)readMeChunkTable(partition, offset, huffman.table);
+        parts.push_back(part);
+        return;
+    }
+
+    // The data go up to the next module
+    if (!readMeChunkTable(glue.bytes, 0, huffman.table) || offset >= (UINT32)partition.size())
+        return;
+    UINT64 end = (UINT64)partition.size();
+    for (size_t i = 0; i < parts.size(); i++) {
+        if (parts[i].offset > offset)
+            end = std::min(end, parts[i].offset);
+    }
+    huffman.table.dataPlace = glue.partitionOffset + offset;
+    part.size = end - offset;
+    parts.push_back(part);
+}
+
 // The contents of an ME 6 to 10 or TXE 1 and 2 code partition: the manifest, the modules it lists, and in front of
 // them the chunk table and the data that all Huffman modules share
-void parseMeCodePartition(ParserContext & context, const UByteArray & partition, const UModelIndex & index)
+void parseMeCodePartition(ParserContext & context, const UByteArray & partition, const UModelIndex & index,
+                          const MeGlueTable & glue)
 {
     CPD_MANIFEST_HEADER header;
     UByteArray partitionName;
@@ -254,7 +516,8 @@ void parseMeCodePartition(ParserContext & context, const UByteArray & partition,
     const bool isTxe = hasTxeEntries(reader, offset);
     const UINT32 entrySize = isTxe ? ME_MANIFEST_TXE_MODULE_SIZE : ME_MANIFEST_MODULE_SIZE;
     std::vector<MeCodePart> parts;
-    UINT32 chunkTableOffset = 0;
+    MeHuffmanModules huffman = { };
+    huffman.me6Codes = header.VersionMajor == ME_HUFFMAN_CODES_6_MAJOR;
     for (UINT32 i = 0; i < header.Reserved1 && (UINT64)offset + entrySize <= manifestSize; i++) {
         ME_MODULE_ENTRY entry;
         if (!reader.read(offset, entry) || entry.Signature != ME_MODULE_SIGNATURE)
@@ -289,20 +552,10 @@ void parseMeCodePartition(ParserContext & context, const UByteArray & partition,
             parts.push_back(part);
             continue;
         }
-        // Without a chunk table, nothing tells where the Huffman data ends
-        ME_CHUNK_TABLE_HEADER table;
-        if (entry.Offset == chunkTableOffset
-            || !reader.read(entry.Offset, table)
-            || table.Signature != ME_CHUNK_TABLE_SIGNATURE)
-            continue;
-        chunkTableOffset = entry.Offset;
-        const UINT64 tableSize = sizeof(table) + (UINT64)table.Count * sizeof(UINT32);
-        const MeCodePart tablePart = { entry.Offset, tableSize, Subtypes::ChunkTableMeModule, entry, entryIndex };
-        const MeCodePart dataPart = { entry.Offset + tableSize, table.DataSize, Subtypes::HuffmanDataMeModule,
-                                      entry, entryIndex };
-        parts.push_back(tablePart);
-        parts.push_back(dataPart);
+        const MeCodePart part = { entry.Offset, 0, Subtypes::HuffmanDataMeModule, entry, entryIndex };
+        huffman.modules.push_back(part);
     }
+    addMeHuffmanParts(partition, glue, huffman, parts);
     const bool codeHashValid = parseMeManifestExtensions(context, partition, offset, manifestSize, manifest);
 
     std::stable_sort(parts.begin(), parts.end());
@@ -332,9 +585,10 @@ void parseMeCodePartition(ParserContext & context, const UByteArray & partition,
             continue;
         }
         if (part.subtype == Subtypes::HuffmanDataMeModule) {
-            context.model->addItem((UINT32)part.offset, Types::MeModule, part.subtype, name, UString(),
-                                   UString("Compression algorithm: Huffman"), UByteArray(), data, UByteArray(),
-                                   index);
+            const UModelIndex dataIndex = context.model->addItem(
+                (UINT32)part.offset, Types::MeModule, part.subtype, name, UString(),
+                UString("Compression algorithm: Huffman"), UByteArray(), data, UByteArray(), index);
+            modulesValid = addMeHuffmanModules(context, dataIndex, huffman) && modulesValid;
             continue;
         }
         ME_CHUNK_TABLE_HEADER table = { };
@@ -352,8 +606,8 @@ void parseMeCodePartition(ParserContext & context, const UByteArray & partition,
     if (end < (UINT64)partition.size())
         addPadding(context.model, (UINT32)end, partition.mid((int)end), index);
 
-    // Only this hash covers the Huffman modules. Tools that clean an ME erase whole modules, so the hash says
-    // nothing new about a partition with one of them, or with a module that has a message of its own
+    // Tools that clean an ME erase whole modules, so the hash says nothing new about a partition with one of them,
+    // or with a module that has a message of its own
     if (!codeHashValid && modulesValid)
         context.msgError(MeCodeMessages::PartitionHashInvalid, UString("Code hash of the partition is invalid"),
                          index);
@@ -457,13 +711,8 @@ static bool addMeModule(ParserContext & context, const UByteArray & module, cons
 
     const UByteArray hash = meModuleHash(entry);
     if (ME_MODULE_COMPRESSION(entry.Flags) == ME_MODULE_COMPRESSION_NONE) {
-        ItemInfo hashInfo;
-        const bool valid = addMeHash(hashInfo, "Image hash", hash, module);
-        context.model->addInfo(index, hashInfo.below());
+        const bool valid = checkMeModuleHash(context, index, entry, module);
         recordMeHash(context, part.entry, IntegrityMechanisms::MeModuleHash, integrityResultOf(valid), base, size);
-        if (!valid)
-            context.msgError(MeCodeMessages::ModuleHashInvalid, UString("Module doesn't match its image hash"),
-                             index);
         return valid;
     }
     if (ME_MODULE_COMPRESSION(entry.Flags) != ME_MODULE_COMPRESSION_LZMA)
@@ -522,6 +771,30 @@ static std::vector<UINT64> meManifestExtensions(const UByteArray & data, const U
             found.push_back(position);
     }
     return found;
+}
+
+// Where a partition starts in the ME region, by the place that its own chunk table gives to the data behind it
+static bool meOffsetInRegion(const UByteArray & partition, UINT64 & offset)
+{
+    const ByteReader reader(partition);
+    CPD_MANIFEST_HEADER header;
+    UByteArray name;
+    ME_MODULE_ENTRY entry;
+    if (!meManifestAt(partition, 0, header, name))
+        return false;
+    UINT64 entryOffset = (UINT64)header.HeaderLength * sizeof(UINT32) + ME_MANIFEST_NAME_AREA_SIZE;
+    while (reader.read(entryOffset, entry) && entry.Signature == ME_MODULE_SIGNATURE) {
+        entryOffset += ME_MANIFEST_MODULE_SIZE;
+        ME_CHUNK_TABLE_HEADER table;
+        const std::vector<UINT64> bounds = meChunkTableBounds(reader, entry.Offset);
+        if (ME_MODULE_COMPRESSION(entry.Flags) != ME_MODULE_COMPRESSION_HUFFMAN
+            || bounds.empty()
+            || !reader.read(entry.Offset, table))
+            continue;
+        offset = table.DataOffset - bounds.back();
+        return table.DataOffset >= bounds.back();
+    }
+    return false;
 }
 
 struct MeUpdatePartition {
@@ -629,6 +902,24 @@ USTATUS parseMeUpdateImage(ParserContext & context, const UByteArray & image, co
                                    UString(), UString("Version: ") + version, UByteArray(), image, UByteArray(),
                                    parent);
 
+    // The distances between the partitions are those they have in the ME region
+    MeGlueTable glue;
+    UINT64 imageOffset = 0;
+    bool knownOffset = false;
+    for (size_t i = 0; i < partitions.size(); i++) {
+        const UByteArray body = image.mid(partitions[i].offset, partitions[i].size);
+        UINT64 offset = 0;
+        if (partitions[i].subtype == Subtypes::GlutFptPartition) {
+            glue.bytes = body;
+        }
+        else if (!knownOffset && meOffsetInRegion(body, offset) && offset >= partitions[i].offset) {
+            imageOffset = offset - partitions[i].offset;
+            knownOffset = true;
+        }
+    }
+    if (!knownOffset)
+        glue.bytes.clear();
+
     UINT32 end = 0;
     for (size_t i = 0; i < partitions.size(); i++) {
         const MeUpdatePartition & partition = partitions[i];
@@ -667,8 +958,9 @@ USTATUS parseMeUpdateImage(ParserContext & context, const UByteArray & image, co
         if (!hashValid)
             context.msgError(MeCodeMessages::UpdatePartitionHashInvalid,
                              partitionName + UString(" partition hash is invalid"), partitionIndex);
+        glue.partitionOffset = (UINT32)(imageOffset + partition.offset);
         if (partition.subtype == Subtypes::CodeFptPartition)
-            parseMeCodePartition(context, body, partitionIndex);
+            parseMeCodePartition(context, body, partitionIndex, glue);
         end = partition.offset + partition.size;
     }
     if (end < (UINT32)image.size())

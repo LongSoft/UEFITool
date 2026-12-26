@@ -332,6 +332,8 @@ enum MeCodeMessage {
     ModuleUnpackFailed = MessageFormats::MeCode + 5,
     ModuleDataEmpty = MessageFormats::MeCode + 6,
     UpdatePartitionHashInvalid = MessageFormats::MeCode + 7,
+    HuffmanModuleNotUnpacked = MessageFormats::MeCode + 8,
+    ChunkSizeUnknown = MessageFormats::MeCode + 9,
 };
 }
 

@@ -9,7 +9,8 @@ The code here keeps the style of its project: it is neither formatted nor checke
 | Folder | Project | Version | Used for |
 |---|---|---|---|
 | `brotli` | [Brotli](https://github.com/google/brotli) | 1.2.1 | Sections compressed with Brotli |
-| `csehuffman` | See `csehuffman/LICENSE` | - | Huffman tables of Intel ME modules |
+| `csehuffman` | See `csehuffman/LICENSE` | - | Huffman tables of the modules of Intel ME 11 and later |
+| `mehuffman` | See `mehuffman/LICENSE` | 2.4.2 | Huffman tables of the modules of Intel ME 6 to 10 |
 | `LZMA/SDK` | [LZMA SDK](https://github.com/ip7z/7zip) | 26.06 | LZMA and the x86 filter |
 | `LZMA` | [EDK2](https://github.com/tianocore/edk2) | adapted | LZMA streams of firmware sections |
 | `xz` | [XZ Embedded](https://github.com/tukaani-project/xz-embedded) | commit `52f2742` | XZ streams |
@@ -50,8 +51,16 @@ it packs with, and `enc/static_init_lazy.cc` isn't built.
 
 ## csehuffman
 
-`csehuffmantables.h` holds the two Huffman tables of Intel ME modules as C arrays. The tables are the only part that
-was taken, the code that uses them is in `common/utility.cpp`.
+`csehuffmantables.h` holds the two Huffman tables of the modules of Intel ME 11 and later as C arrays. The tables are
+the only part that was taken, the code that uses them is in `common/utility.cpp`.
+
+## mehuffman
+
+`mehuffmantables.h` holds the Huffman tables of the modules of Intel ME 6 and of ME 7 to 10 as C arrays, in the form that
+`csehuffmantables.h` has. The tables are the only part that was taken, the code that uses them is in
+`common/utility.cpp`. A symbol that the project doesn't know has no bytes, and a module that needs one isn't unpacked.
+
+- **Symbols:** one symbol for code and six for data were added to the tables of ME 6. The comment in the file lists them.
 
 ## LZMA
 

@@ -28,6 +28,7 @@
 #include "third-party/LZMA/LzmaCompress.h"
 #include "third-party/LZMA/LzmaDecompress.h"
 #include "third-party/csehuffman/csehuffmantables.h"
+#include "third-party/mehuffman/mehuffmantables.h"
 #include "third-party/xz/xz.h"
 #include "formats/uefi/uefi_file.h"
 #include "formats/uefi/uefi_section.h"
@@ -874,15 +875,17 @@ USTATUS cseLzmaDecompress(const UByteArray & compressed, UINT32 & dictionarySize
 #define CSE_HUFFMAN_CODE_PAGE        0x20
 #define CSE_HUFFMAN_DATA_PAGE        0x60
 
-// A page of a CSE Huffman module is a stream of codewords, highest bit first, that gives exactly 1000h bytes. Bits
-// behind the last codeword are unused
-static bool cseHuffmanPage(const UByteArray & packed, const CSE_HUFFMAN_TABLES & tables, const UINT8* symbols,
-                           UINT8 (&page)[CSE_HUFFMAN_PAGE_SIZE])
+// A page of a CSE Huffman module, or a chunk of an older one, is a stream of codewords, highest bit first, that
+// gives exactly the size of the page. Bits behind the last codeword are unused. A symbol without bytes is one that
+// nobody knows
+template <typename Range>
+static bool huffmanPage(const UByteArray & packed, const Range* ranges, const UINT16* offsets,
+                        const UINT8* symbols, std::vector<UINT8> & page)
 {
     const UINT64 bitCount = (UINT64)packed.size() * 8;
     UINT64 position = 0;
-    UINT32 filled = 0;
-    while (filled < CSE_HUFFMAN_PAGE_SIZE) {
+    size_t filled = 0;
+    while (filled < page.size()) {
         // The next 32 bits, with zeros behind the end of the data. They begin at any bit of the first byte, so
         // they lie in five bytes
         const UINT32 windowBytes = 5;
@@ -897,17 +900,30 @@ static bool cseHuffmanPage(const UByteArray & packed, const CSE_HUFFMAN_TABLES &
         const UINT32 bits = (UINT32)(window >> (8 - position % 8));
 
         // Every value falls into a range, as the last one begins at 0
-        const CSE_HUFFMAN_RANGE* range = tables.ranges;
+        const Range* range = ranges;
         while (bits < range->begin)
             range++;
         position += range->length;
         const UINT32 symbol = range->firstSymbol + range->highest - (bits >> (32 - range->length));
-        const UINT32 length = tables.offsets[symbol + 1] - tables.offsets[symbol];
-        if (position > bitCount || length > CSE_HUFFMAN_PAGE_SIZE - filled)
+        const size_t length = offsets[symbol + 1] - offsets[symbol];
+        if (length == 0 || position > bitCount || length > page.size() - filled)
             return false;
-        memcpy(page + filled, symbols + tables.offsets[symbol], length);
+        memcpy(&page[filled], symbols + offsets[symbol], length);
         filled += length;
     }
+    return true;
+}
+
+bool meHuffmanDecompress(const UByteArray & packed, const bool me6Codes, const bool isData, const UINT32 size,
+                         UByteArray & unpacked)
+{
+    unpacked.clear();
+    const ME_HUFFMAN_TABLES & tables = me6Codes ? me6HuffmanTables : me7HuffmanTables;
+    const ME_HUFFMAN_SYMBOLS & symbols = isData ? tables.data : tables.code;
+    std::vector<UINT8> chunk(size);
+    if (size == 0 || !huffmanPage(packed, tables.ranges, symbols.offsets, symbols.bytes, chunk))
+        return false;
+    unpacked = UByteArray(reinterpret_cast<const char*>(&chunk[0]), (int)size);
     return true;
 }
 
@@ -927,6 +943,7 @@ USTATUS cseHuffmanDecompress(const UByteArray & compressed, const UINT32 decompr
     const CSE_HUFFMAN_TABLES & tables = me11Codes ? me11HuffmanTables : me12HuffmanTables;
     const UByteArray packed = compressed.mid(pageCount * (int)sizeof(UINT32));
     UByteArray unpacked;
+    std::vector<UINT8> page(CSE_HUFFMAN_PAGE_SIZE);
     for (UINT32 i = 0; i < pageCount; i++) {
         const UINT32 start = pages[i] & CSE_HUFFMAN_PAGE_OFFSET_MASK;
         const UINT32 end = i + 1 < pageCount ? pages[i + 1] & CSE_HUFFMAN_PAGE_OFFSET_MASK : (UINT32)packed.size();
@@ -935,13 +952,13 @@ USTATUS cseHuffmanDecompress(const UByteArray & compressed, const UINT32 decompr
         const UINT8* symbols = tables.dataSymbols;
         if (kind == CSE_HUFFMAN_CODE_PAGE)
             symbols = tables.codeSymbols;
-        UINT8 page[CSE_HUFFMAN_PAGE_SIZE];
         if (!isKnownKind
             || start >= end
             || end > (UINT32)packed.size()
-            || !cseHuffmanPage(packed.mid((int)start, (int)(end - start)), tables, symbols, page))
+            || !huffmanPage(packed.mid((int)start, (int)(end - start)), tables.ranges, tables.offsets, symbols,
+                            page))
             return U_HUFFMAN_DECOMPRESSION_FAILED;
-        unpacked += UByteArray(reinterpret_cast<const char*>(page), CSE_HUFFMAN_PAGE_SIZE);
+        unpacked += UByteArray(reinterpret_cast<const char*>(&page[0]), CSE_HUFFMAN_PAGE_SIZE);
     }
     decompressed = unpacked;
     return U_SUCCESS;

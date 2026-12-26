@@ -44,6 +44,7 @@ struct ParserContext;
 #define ME_GLT_SIGNATURE            0x544C4724 //$GLT
 #define ME_UPV_SIGNATURE            0x56505524 //$UPV
 #define ME_CHUNK_TABLE_SIGNATURE    0x54554C4C //LLUT
+#define ME_GLUE_TABLE_SIGNATURE     0x54554C47 //GLUT, a chunk table for all partitions
 
 #define ME_EXTENSION_SIGNATURE_START  '$'    // The first character of every known extension signature
 #define ME_UPDATE_PARTITION_ALIGNMENT 0x1000 // ME 7 update images start their partitions at these boundaries
@@ -89,6 +90,24 @@ typedef struct ME_CHUNK_TABLE_HEADER_ {
     LE_UINT32 Unknown3;
     CHAR8 Chipset[8];
 } ME_CHUNK_TABLE_HEADER;
+
+// An entry of a chunk table has the place of the chunk in the low 25 bits and its kind above them. Places count as
+// the data offset does. Chunk 0 is the one at the table's memory address, whose top 4 bits differ from the
+// modules'
+#define ME_CHUNK_PLACE_MASK      0x1FFFFFF
+#define ME_CHUNK_KIND_SHIFT      25
+#define ME_CHUNK_STORED          0x00
+#define ME_CHUNK_CODE            0x20
+#define ME_CHUNK_EMPTY           0x40 // Adds nothing to its module
+#define ME_CHUNK_DATA            0x60
+#define ME_CHUNK_SIZE            0x400
+#define ME_CHUNK_SIZE_LARGE      0x1000 // In some of ME 6
+#define ME_MODULE_ADDRESS_MASK   0x0FFFFFFF
+#define ME_HUFFMAN_CODES_6_MAJOR 6 // Only this version has the older set of codes
+// The longest codeword has 19 bits, and each gives one byte or more
+#define ME_CHUNK_MAX_PACKED_SIZE(size) ((size) * 19 / 8 + 1)
+// Server firmware that comes twice in a region has one for each of its places
+#define ME_MAX_CHUNK_TABLES 2
 
 // An extension of an ME 6 update partition's manifest naming a code partition of the update image
 typedef struct ME_UDC_ENTRY_ {
@@ -149,9 +168,18 @@ bool meManifestAt(const UByteArray & data, const UINT64 offset, CPD_MANIFEST_HEA
 // Adds the version of the manifest and the number of its modules
 void addMeManifestInfo(ItemInfo & info, const CPD_MANIFEST_HEADER & header);
 
+// The glue partition of ME 6, whose chunk table places the Huffman modules of the partitions that have no table,
+// and where the partition with the modules starts in the ME region, as places count from there
+struct MeGlueTable {
+    MeGlueTable() : partitionOffset(0) { }
+    UByteArray bytes; // Nothing without such a partition
+    UINT32 partitionOffset;
+};
+
 // The contents of an ME 6 to 10 or TXE 1 and 2 code partition: the manifest, the modules it lists, and in front of
 // them the chunk table and the data that all Huffman modules share
-void parseMeCodePartition(ParserContext & context, const UByteArray & partition, const UModelIndex & index);
+void parseMeCodePartition(ParserContext & context, const UByteArray & partition, const UModelIndex & index,
+                          const MeGlueTable & glue = MeGlueTable());
 
 // An ME 6 or 7 update image, whose code partitions follow each other without a partition table. Adds nothing and
 // returns an error when the data isn't one

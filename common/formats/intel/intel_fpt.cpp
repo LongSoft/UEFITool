@@ -98,6 +98,28 @@ static UByteArray fptBytes(const UByteArray & data, const UINT64 offset)
     return offset + size <= (UINT64)data.size() ? data.mid((int)offset, (int)size) : UByteArray();
 }
 
+// The table at the start of the region or behind its ROM bypass vector
+static UByteArray primaryFptBytes(const UByteArray & region)
+{
+    const UByteArray table = fptBytes(region, 0);
+    return table.isEmpty() ? fptBytes(region, ME_ROM_BYPASS_VECTOR_SIZE) : table;
+}
+
+// The glue partition of ME 6, or nothing when the table of the region has none
+static UByteArray fptGluePartition(const UByteArray & region)
+{
+    const UByteArray table = primaryFptBytes(region);
+    const ByteReader reader(table);
+    FPT_HEADER_ENTRY entry;
+    for (UINT64 offset = sizeof(FPT_HEADER); reader.read(offset, entry); offset += sizeof(entry)) {
+        if (fptEntryValid(entry)
+            && memcmp(entry.Name, "GLUT", sizeof(entry.Name)) == 0
+            && ByteReader(region).fits(entry.Offset, entry.Size))
+            return region.mid(entry.Offset, entry.Size);
+    }
+    return UByteArray();
+}
+
 // Code partitions of newer update images can hold boot partitions, with a BPDT at the start that lists them
 static bool startsWithBpdt(const UByteArray & partition)
 {
@@ -209,7 +231,10 @@ static UModelIndex addFptPartition(ParserContext & context, const UByteArray & r
         parseCpdRegion(context, contents, 0, index, cpdIndex);
     }
     else if (hasManifest) {
-        parseMeCodePartition(context, contents, index);
+        MeGlueTable glue;
+        glue.bytes = fptGluePartition(region);
+        glue.partitionOffset = entry.Offset;
+        parseMeCodePartition(context, contents, index, glue);
     }
     else if (entry.Type == 0 && startsWithBpdt(contents)) {
         UModelIndex bpdtIndex;
@@ -220,9 +245,7 @@ static UModelIndex addFptPartition(ParserContext & context, const UByteArray & r
     else if (name == UString("FPTB")) {
         const UByteArray backupTable = fptBytes(contents, 0);
         if (!backupTable.isEmpty()) {
-            UByteArray primaryTable = fptBytes(region, 0);
-            if (primaryTable.isEmpty())
-                primaryTable = fptBytes(region, ME_ROM_BYPASS_VECTOR_SIZE);
+            const UByteArray primaryTable = primaryFptBytes(region);
             addFptBackup(context, backupTable, primaryTable, 0, index);
             if (backupTable.size() < contents.size())
                 addPadding(context.model, (UINT32)backupTable.size(), contents.mid(backupTable.size()), index);

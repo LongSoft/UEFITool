@@ -259,6 +259,25 @@ TEST_CASE("Items around volumes can only be replaced, and those in packed data l
     CHECK(allowedKinds(BuildSession(&intel.model), region) == "1");
 }
 
+TEST_CASE("The modules of an ME code partition can't be changed, as something signed holds their hashes")
+{
+    TreeModel model;
+    std::vector<std::string> messages;
+    const UModelIndex partition = parseMeCodePartition(meCodePartition(false), model, messages);
+    REQUIRE(partition.isValid());
+    const BuildSession session(&model);
+    std::vector<UModelIndex> modules = childrenOf(model, partition);
+    const UModelIndex data = firstOfSubtype(model, Types::MeModule, Subtypes::HuffmanDataMeModule);
+    REQUIRE(model.rowCount(data) == 2);
+    modules.push_back(model.index(0, 0, data));
+    modules.push_back(model.index(1, 0, data));
+    for (size_t i = 0; i < modules.size(); i++) {
+        CAPTURE(i);
+        if (model.type(modules[i]) == Types::MeModule)
+            CHECK(allowedKinds(session, modules[i]) == "");
+    }
+}
+
 TEST_CASE("Only the body of an item that has a header can be replaced by itself")
 {
     TreeModel model;

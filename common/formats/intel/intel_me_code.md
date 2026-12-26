@@ -7,7 +7,7 @@ another, without a partition table.
 - **Code:** `intel_me_code.h` has the layouts, `intel_me_code.cpp` the parser, `intel_me_code_tests.cpp` the tests.
 - **Items:** the manifest, with an item for each module entry and each extension, then the modules in the order
   of their offsets, with paddings between them. Huffman modules share a chunk table and the data behind it, which
-  are items of their own. An update image is an item with its partitions inside.
+  are items of their own, and are shown unpacked below the data. An update image is an item with its partitions inside.
 
 | Item type | Subtype | Shown as |
 |-----------|---------|----------|
@@ -42,6 +42,8 @@ FTPR                FPT partition      Code
   Padding           Padding            Empty (FFh)
   Chunk table       ME module          Chunk table
   Huffman data      ME module          Huffman data
+    KERNEL          ME module          Code
+    ...
   UPDATE            ME module          Code
   ...
 ```
@@ -59,6 +61,15 @@ Entry point: 200F8000h
 Flags: 0001D096h
 Unknown: 0h
 Image hash: ca82da0994b3390ba27b7dd03232b52f591627abb18e215a0092bda8be707bee
+```
+
+The info of an unpacked Huffman module:
+
+```
+Compression algorithm: Huffman
+Chunks: 324, 4 of them empty
+Image hash: valid
+  Stored hash: ca82da0994b3390ba27b7dd03232b52f591627abb18e215a0092bda8be707bee
 ```
 
 ## Layout
@@ -90,7 +101,32 @@ partitions of ME 6 have no blank entry. The header length and the size count dwo
   SHA-256 of all that follows the manifest, in the usual byte order. Since ME 8 the partition version follows it.
 - **`$UPV`:** the partitions an update can replace on their own, with their versions.
 - **Chunk table** (`LLUT`): the places of the chunks of all Huffman modules of the partition, 4 bytes each, behind a
-  header with the count, the chunk size, the memory address and the size and offset of the Huffman data.
+  header with the count, the chunk size, the memory address and the size and offset of the Huffman data. Server
+  firmware that comes twice in a region has two tables, one behind the other, for the two places of the partition.
+- **Glue table** (`GLUT`): in ME 6, some partitions have no chunk table. Their chunks are in the one of the glue
+  partition, which lists those of all partitions. The partition can end before the table does.
+
+### Huffman modules
+
+A module is cut into chunks of 400h bytes, or 1000h in some versions of ME 6. Each is packed on its own, and the chunks of
+all modules are mixed in the data. A chunk that comes more than once is stored once.
+
+- **First chunk:** the memory address of the module less that of the table, divided by the chunk size. The top 4 bits of
+  both don't count. A module can start in front of the table, and its chunks there add nothing.
+- **Table entry:** the place in the low 25 bits, counted as the data offset in the header is, and the kind above them:
+
+| Kind | Meaning |
+|------|---------|
+| 0h | Stored |
+| 20h | Packed with the symbols for code |
+| 40h | Empty, adds nothing to the module: it is not a chunk of zeros |
+| 60h | Packed with the symbols for data |
+
+- **Codewords:** a chunk is a stream of them, highest bit first, that gives exactly the chunk size. Nothing tells how long
+  the packed chunk is. ME 6 has a set of codes of its own, and all other versions share another one. Both sets have two
+  symbols for each codeword, one for code and one for data.
+- **Last chunk:** it is packed as a whole and cut at the code size of the module.
+- **Hash:** the one in the module entry covers the chunks put together this way.
 - **Update images of ME 6:** the update partition's manifest has a `$UDC` extension for each code partition, with
   its name, offset, size and byte-reversed SHA-256, and a `$GLT` extension that places the glue partition.
 - **Update images of ME 7:** the partitions follow each other at 1000h boundaries, each a manifest and the code
@@ -107,6 +143,8 @@ partitions of ME 6 have no blank entry. The header length and the size count dwo
 | MECODE-005 | error | Decompression failed with error ... | module |
 | MECODE-006 | error | Decompressed data is empty | module |
 | MECODE-007 | error | ... partition hash is invalid | ME update image |
+| MECODE-008 | error | ... can't be unpacked: ... | Huffman data |
+| MECODE-009 | error | Huffman modules have chunks of an unknown size, ... | Huffman data |
 
 ## Decisions
 
@@ -115,20 +153,21 @@ partitions of ME 6 have no blank entry. The header length and the size count dwo
 - The contents of a partition end behind its last module or the code that the hash in `$MCP` covers, whichever is
   further. The blank space that a partition table reserves behind them [isn't part of the
   partition](intel_fpt.md).
-- Huffman modules without a chunk table stay a padding: the table is what places their data. Their partition keeps
-  the size in the partition table.
+- Huffman modules without a chunk table use the one of the glue partition, and their data end where the next module
+  starts. Without either table they stay a padding: the table is what places their data. Their partition keeps the size
+  in the partition table.
+- In an update image, places in the glue table count from the start of an ME region that isn't there. The chunk table of
+  another partition tells where that partition would be, and all keep their distances.
 - LZMA modules are unpacked below their item. The hash of a module covers its unpacked data, so it is checked for
   modules that aren't packed and for LZMA ones.
 - A manifest whose partitions can't be found makes no update image.
 - The result of each hash is recorded at the manifest entry that holds it, with the bytes it covers. The hash of a
   module that is erased or can't be unpacked is not verified.
-- The hash of a Huffman module is only shown, without a result: the chunks of all Huffman modules are mixed, and the
-  `$MCP` hash covers them together.
+- The record of a Huffman module's hash covers all Huffman data of the partition, as the chunks of its modules are mixed.
+- A Huffman module that can't be unpacked or doesn't match its hash counts as erased when one of its chunks begins with
+  erased bytes. That alone isn't enough, because a chunk of zeros can be packed as such bytes.
+- `VE_FW_NAND` of ME 6 never matches its hash, so it isn't verified.
 - The RSA signature of the manifest is verified like that of a newer one, see [Intel ME manifests](intel_me_manifest.md).
-
-## Not done yet
-
-- Huffman modules aren't unpacked here.
 
 ## For the image builder
 
