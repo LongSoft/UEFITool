@@ -580,6 +580,48 @@ TEST_CASE("A CBFS file packed with LZ4 is unpacked up to the size its attribute 
     }
 }
 
+TEST_CASE("The checksum in the header of an LZ4 stream is verified, and a wrong one keeps nothing packed")
+{
+    static const char* const WARNING = "Checksum of the LZ4 header is invalid";
+    const std::string update = microcodeUpdate(0x3D0, 0x400);
+    const std::string right = storedLz4Frame(update);
+    std::string wrong = right;
+    wrong[LZ4_FRAME_CHECKSUM_OFFSET] = '\x83';
+    const std::string cut = wrong.substr(0, LZ4_FRAME_CHECKSUM_OFFSET);
+    std::string otherFlags = wrong;
+    otherFlags[4] = '\x68'; // With the unpacked size behind them, so the checksum is elsewhere
+    const struct {
+        std::string stream;
+        const char* line; // In the info, or none
+        bool isWrong;
+        bool isUnpacked;
+    } cases[] = {
+        { right, "\nLZ4 header checksum: 82h, valid", false, true },
+        { wrong, "\nLZ4 header checksum: 83h, invalid, should be 82h", true, true },
+        { cut, NULL, false, false },
+        { otherFlags, NULL, false, false },
+    };
+    const std::string attributes =
+        attribute(CBFS_ATTRIBUTE_COMPRESSION, number(CBFS_COMPRESSION_LZ4) + number((UINT32)update.size()));
+    for (size_t i = 0; i < sizeof(cases) / sizeof(cases[0]); i++) {
+        CAPTURE(i);
+        const UByteArray image = imageWithControllerFirmware(
+            aligned(cbfsFile(CBFS_FILE_MICROCODE, "microcode", cases[i].stream, attributes))
+            + std::string(0x8000, 'x'));
+        TreeModel model;
+        FfsParser parser(&model);
+        REQUIRE(parser.parse(image) == U_SUCCESS);
+        CHECK(ParserInvariants(&model).verify(image).empty());
+        const UModelIndex file = firstItem(model, Types::CbfsFile);
+        const std::string info = str(model.info(file));
+        CHECK((info.find("LZ4 header checksum") != std::string::npos) == (cases[i].line != NULL));
+        if (cases[i].line)
+            CHECK(info.find(cases[i].line) != std::string::npos);
+        CHECK(hasMessage(parser, WARNING) == cases[i].isWrong);
+        CHECK(model.compressed(file) == cases[i].isUnpacked);
+    }
+}
+
 TEST_CASE("The segments of a payload are items, and packed ones are unpacked")
 {
     const std::string stream = compressedFixedFile();

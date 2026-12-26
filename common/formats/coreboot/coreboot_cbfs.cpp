@@ -390,6 +390,23 @@ static bool unpackData(const UByteArray & stream, const UINT32 algorithm, const 
     return result == U_SUCCESS && !unpacked.isEmpty();
 }
 
+// Firmware skips the checksum, so data with a wrong one are used, but a change of them by hand shows in it
+static void verifyLz4Header(ParserContext & context, const UModelIndex & index, const UByteArray & stream)
+{
+    LZ4_FRAME_HEADER header = { };
+    if (!ByteReader(stream).read(0, header) || header.Signature != LZ4_FRAME_SIGNATURE)
+        return;
+    if (header.Flags != LZ4_FRAME_FLAGS && header.Flags != LZ4_FRAME_FLAGS_INDEPENDENT_BLOCKS)
+        return;
+    const UINT8 checksum = lz4HeaderChecksum(header);
+    ItemInfo info;
+    info.checksum("LZ4 header checksum", header.Checksum, checksum, 2);
+    context.model->addInfoLine(index, info.lines());
+    if (header.Checksum != checksum)
+        context.msgWarning(CbfsMessages::Lz4ChecksumInvalid, UString("Checksum of the LZ4 header is invalid"),
+                           index);
+}
+
 // Searches the data of an item for known ones, and unpacks it first
 static void parseData(ParserContext & context, const UModelIndex & index, const CbfsCompression & compression)
 {
@@ -399,6 +416,8 @@ static void parseData(ParserContext & context, const UModelIndex & index, const 
         return;
 
     const UByteArray stream = context.model->body(index);
+    if (compression.algorithm == CBFS_COMPRESSION_LZ4)
+        verifyLz4Header(context, index, stream);
     const UINT64 size = expectedSize(stream, compression);
     if (!context.mayUnpack(index, size))
         return;

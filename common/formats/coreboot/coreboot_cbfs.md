@@ -90,6 +90,7 @@ the attributes have to lie in the area, and the name has to be text that ends wi
   isn't empty or deleted, one behind the other in the order of the files. With the hashes in the attributes it covers the data
   too.
 
+- **The checksum in the header of an LZ4 stream**. Data with a wrong one are unpacked nevertheless, as coreboot skips it.
 - **The hash of the flash map** behind that one. It covers the header of the map and all its areas. Bytes that are all the same
   stand for no hash.
 
@@ -103,6 +104,7 @@ In images with verified boot, a [block of its own](coreboot_vboot.md) signs all 
 | CBFS-002 | error | ... can't be unpacked | damaged data of a file or of a segment of a payload |
 | CBFS-003 | error | Hash of the CBFS headers is invalid | a header, a name or an attribute changed, or a file is new or gone |
 | CBFS-004 | error | Hash of the flash map is invalid | the map changed |
+| CBFS-005 | warning | Checksum of the LZ4 header is invalid | the header of packed data changed, which firmware doesn't notice |
 
 ## Decisions
 

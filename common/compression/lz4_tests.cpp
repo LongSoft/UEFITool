@@ -99,6 +99,38 @@ TEST_CASE("An LZ4 frame can have several blocks, and some of them stored")
     CHECK(unpackedOf(frameOf(storedBlock("abcd") + block(match) + end, '\x40')) == "abcdabcd!");
 }
 
+TEST_CASE("The checksum of an LZ4 frame's header is over its flags and the size of a block")
+{
+    const struct {
+        UINT8 flags;
+        UINT8 maxBlockSize;
+        UINT8 checksum;
+    } headers[] = {
+        { 0x40, 0x40, 0xC0 }, { 0x40, 0x70, 0xDF }, { 0x60, 0x40, 0x82 }, { 0x60, 0x50, 0xFB },
+        { 0x60, 0x60, 0x51 }, { 0x60, 0x70, 0x73 }, { 0x64, 0x40, 0xA7 },
+    };
+    for (size_t i = 0; i < sizeof(headers) / sizeof(headers[0]); i++) {
+        CAPTURE(i);
+        LZ4_FRAME_HEADER header = { };
+        header.Flags = headers[i].flags;
+        header.MaxBlockSize = headers[i].maxBlockSize;
+        CHECK(lz4HeaderChecksum(header) == headers[i].checksum);
+        header.Signature = LZ4_FRAME_SIGNATURE;
+        header.Checksum = 0xFF;
+        CHECK(lz4HeaderChecksum(header) == headers[i].checksum);
+    }
+}
+
+TEST_CASE("An LZ4 frame with a wrong checksum in its header is unpacked nevertheless")
+{
+    static const int CHECKSUM_OFFSET = 6;
+    UByteArray frame = frameOf(block(words) + end);
+    const std::string unpacked = unpackedOf(frame);
+    CHECK(unpacked == "abcdabcdabcdend");
+    frame[CHECKSUM_OFFSET] = (char)(frame.at(CHECKSUM_OFFSET) ^ 1);
+    CHECK(unpackedOf(frame) == unpacked);
+}
+
 TEST_CASE("A damaged LZ4 frame isn't unpacked")
 {
     const std::string blocks = block(words) + end;

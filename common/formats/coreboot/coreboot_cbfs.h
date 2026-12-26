@@ -34,6 +34,7 @@ enum CbfsMessage {
     UnpackFailed = MessageFormats::Cbfs + 2,
     HeadersHashInvalid = MessageFormats::Cbfs + 3,
     FlashMapHashInvalid = MessageFormats::Cbfs + 4,
+    Lz4ChecksumInvalid = MessageFormats::Cbfs + 5,
 };
 }
 

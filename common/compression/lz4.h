@@ -50,7 +50,11 @@ typedef struct LZ4_FRAME_HEADER_ {
 // A byte of a packed block stands for 255 unpacked ones at most
 #define LZ4_MAX_RATIO 255
 
-// Returns false if the frame is damaged, has other flags, or unpacks to more than the given size
+// The value for the checksum field of a header with these flags and this block size
+UINT8 lz4HeaderChecksum(const LZ4_FRAME_HEADER & header);
+
+// Returns false if the frame is damaged, has other flags, or unpacks to more than the given size. The checksum of
+// the header doesn't count, as firmware skips it
 bool lz4Decompress(const UByteArray & frame, const UINT32 maxSize, UByteArray & unpacked);
 
 // The least memory in which a frame that lies at its end can be unpacked to its start, as coreboot does with its

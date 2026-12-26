@@ -121,7 +121,10 @@ std::string lzmaStream(const std::string & data, const int literalBits)
 std::string storedLz4Frame(const std::string & data, const char flags)
 {
     static const std::string signature("\x04\x22\x4D\x18", 4);
-    static const std::string sizeAndChecksum("\x40\xC0", 2);
+    static const char DEPENDENT_BLOCKS = '\x40';
+    std::string sizeAndChecksum("\x40\x82", 2);
+    if (flags == DEPENDENT_BLOCKS)
+        sizeAndChecksum[1] = '\xC0';
     std::string blockSize(sizeof(UINT32), '\0');
     put(blockSize, 0, data.size() | LZ4_BLOCK_STORED, sizeof(UINT32));
     return signature + flags + sizeAndChecksum + blockSize + data + std::string(sizeof(UINT32), '\0');

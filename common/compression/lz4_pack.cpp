@@ -212,12 +212,11 @@ static LZ4_FRAME_HEADER headerFor(const UINT32 dataSize)
     static const struct {
         UINT32 size;
         UINT8 code;
-        UINT8 checksum; // With our flags
     } blockSizes[] = {
-        { 0x10000, 0x40, 0x82 },
-        { 0x40000, 0x50, 0xFB },
-        { 0x100000, 0x60, 0x51 },
-        { LARGEST_BLOCK, 0x70, 0x73 },
+        { 0x10000, 0x40 },
+        { 0x40000, 0x50 },
+        { 0x100000, 0x60 },
+        { LARGEST_BLOCK, 0x70 },
     };
     size_t i = 0;
     while (blockSizes[i].size < std::min(dataSize, LARGEST_BLOCK))
@@ -226,7 +225,7 @@ static LZ4_FRAME_HEADER headerFor(const UINT32 dataSize)
     header.Signature = LZ4_FRAME_SIGNATURE;
     header.Flags = LZ4_FRAME_FLAGS_INDEPENDENT_BLOCKS;
     header.MaxBlockSize = blockSizes[i].code;
-    header.Checksum = blockSizes[i].checksum;
+    header.Checksum = lz4HeaderChecksum(header);
     return header;
 }
 

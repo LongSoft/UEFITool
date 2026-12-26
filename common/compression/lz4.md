@@ -13,7 +13,7 @@ A frame is:
 
 | Offset | What |
 |--------|------|
-| 0 | `LZ4_FRAME_HEADER` (7 bytes): signature, flags, the largest size of a block and a checksum of both |
+| 0 | `LZ4_FRAME_HEADER` (7 bytes): signature, flags, the largest size of a block and a checksum of these two |
 | 7 | the blocks, each with its size (4 bytes) in front |
 | behind them | a size of 0 |
 
@@ -45,7 +45,8 @@ block are text, and no match begins in its last 12.
 
 - **Only the two kinds of flags real images have are read.** The others add checksums, the unpacked size or a dictionary.
 - **The frame doesn't tell the unpacked size,** so whoever calls gives the size it may have.
-- **The checksum of the header isn't verified.**
+- **A wrong checksum of the header** doesn't keep a frame from being unpacked, as coreboot skips it. It is the second byte of the
+  xxHash32 of the flags and the block size, which `lz4HeaderChecksum` calculates. The parser shows whether it is valid.
 
 ## In place
 

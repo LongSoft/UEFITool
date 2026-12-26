@@ -45,6 +45,33 @@ struct Output {
 
 } // namespace
 
+static UINT32 rotatedLeft(const UINT32 value, const UINT32 bits)
+{
+    return value << bits | value >> (32 - bits);
+}
+
+// The second byte of the xxHash32 with a seed of 0. For two bytes that hash has only its last steps: each byte is
+// mixed in by itself, and then the bits of the sum among each other
+UINT8 lz4HeaderChecksum(const LZ4_FRAME_HEADER & header)
+{
+    static const UINT32 PRIME_1 = 0x9E3779B1;
+    static const UINT32 PRIME_2 = 0x85EBCA77;
+    static const UINT32 PRIME_3 = 0xC2B2AE3D;
+    static const UINT32 PRIME_5 = 0x165667B1;
+    static const UINT32 BYTE_ROTATION = 11;
+    static const UINT32 FIRST_SHIFT = 15;
+    static const UINT32 SECOND_SHIFT = 13;
+    static const UINT32 LAST_SHIFT = 16;
+    const UINT8 bytes[] = { header.Flags, header.MaxBlockSize };
+    UINT32 hash = PRIME_5 + (UINT32)sizeof(bytes);
+    for (size_t i = 0; i < sizeof(bytes); i++)
+        hash = rotatedLeft(hash + bytes[i] * PRIME_5, BYTE_ROTATION) * PRIME_1;
+    hash = (hash ^ hash >> FIRST_SHIFT) * PRIME_2;
+    hash = (hash ^ hash >> SECOND_SHIFT) * PRIME_3;
+    hash ^= hash >> LAST_SHIFT;
+    return (UINT8)(hash >> 8);
+}
+
 // A length of 15 goes on in the bytes that follow, up to the first one that isn't FFh
 static bool readLength(const ByteReader & reader, const UINT64 end, UINT64 & offset, UINT64 & length)
 {
