@@ -76,7 +76,8 @@ def run(command, arguments, folder, jobs, env=None):
                               ranges(total, jobs * RANGES_PER_JOB)))
     shutil.rmtree(folder)
     reported = collections.Counter(line for part in parts for line in part[2])
-    problems = [test for part in parts for test in part[1]]
-    problems += ['%s (%d time%s)' % (line, n, '' if n == 1 else 's') for line, n in reported.items()]
+    # What the sanitizers say comes first, as one fault can make a hundred tests fail
+    problems = ['%s (%d time%s)' % (line, n, '' if n == 1 else 's') for line, n in reported.items()]
     problems += [part[3] for part in parts if part[3]]
+    problems += [test for part in parts for test in part[1]]
     return Result(total, sum(part[0] for part in parts), problems)

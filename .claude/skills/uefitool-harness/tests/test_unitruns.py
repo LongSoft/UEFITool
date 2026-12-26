@@ -20,14 +20,14 @@ PROGRAM = textwrap.dedent('''\
     first, last, failed = int(options['first']), int(options['last']), 0
     os.mkdir('own')
     for n in range(first, last + 1):
-        if n == 7 and os.environ.get('BAD') == 'fails':
+        if n == 7 and 'fails' in os.environ.get('BAD', ''):
             print('==\\nTEST CASE:  Test seven\\n\\na_tests.cpp:7: ERROR: CHECK( 1 == 2 ) is NOT correct!\\n')
             failed = 1
-        if n == 7 and os.environ.get('BAD') == 'crashes':
+        if n == 7 and 'crashes' in os.environ.get('BAD', ''):
             print('a_tests.cpp:7: before the end', flush=True)
             # The parent sees a signal as after a crash. os.abort() would make macOS show one to the user each time
             os.kill(os.getpid(), signal.SIGKILL)
-        if n == 7 and os.environ.get('BAD') == 'reports':
+        if n == 7 and 'reports' in os.environ.get('BAD', ''):
             sys.stderr.write('WARNING: ThreadSanitizer: data race (pid=1)\\n'
                              'SUMMARY: ThreadSanitizer: data race a.cpp:3 in f()\\n')
     print('[doctest] test cases: %d | %d passed | %d failed | 0 skipped' % (total, total - failed, failed))
@@ -93,7 +93,10 @@ class UnitRuns(unittest.TestCase):
         self.assertIn('before the end', problems[0])
 
     def test_a_sanitizer_report_is_a_problem_though_all_tests_pass(self):
-        self.assertEqual(self.run_all('reports').problems, ['ThreadSanitizer: data race a.cpp:3 in f() (1 time)'])
+        report = 'ThreadSanitizer: data race a.cpp:3 in f() (1 time)'
+        self.assertEqual(self.run_all('reports').problems, [report])
+        # First, as they say why many tests fail
+        self.assertEqual(self.run_all('fails, reports').problems, [report, 'Test seven (a_tests.cpp:7)'])
 
 
 if __name__ == '__main__':

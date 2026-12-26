@@ -78,9 +78,9 @@ qmake on PATH, and Homebrew's qt@5. The fuzz build uses CC and CXX, Homebrew's L
   record  --from-check [DIR]               record what the last check found changed or new, in every set
   record  --set SET --backends B,B [--from-work DIR | NAMES... | --all]   record baselines (changed and new
                                            images, or all of a new backend's)
-  unit    [--only plain,qt,san] [--suites 'NAME*,NAME*'] [--jobs N] [-- DOCTEST OPTIONS]
+  unit    [--only plain,qt,san | --all] [--suites 'NAME*,NAME*'] [--jobs N] [-- DOCTEST OPTIONS]
                                            build and run the unit tests, in ranges at the same time; reports
-                                           of sanitizers count as failures
+                                           of sanitizers count as failures. --suites is doctest's -ts
   ctest   [--only plain,qt,san] [--full]   run the CTest suites, leaving out the corpus tests the last check
                                            proved and the sanitizer corpus tests; --full runs them all.
                                            check, ctest and compare leave out what passed before on the same
@@ -216,6 +216,9 @@ BUILD_TYPES = {'cov': 'Debug'}
 # All but the programs themselves, and WebAssembly, which has a build of its own
 LAYOUT_STEPS = 24  # So many different changes the snapshot tool knows for --layout-log
 UNIT_BUILDS = [kind for kind in BUILD_OPTIONS if kind != 'root'] + ['wasm']
+# Those whose tests can fail alone: the fuzzers' build and the one for coverage show nothing that these don't
+ALL_UNIT_BUILDS = 'plain,qt,san,qt5,lebytes,tsan'
+SHOWN_PROBLEMS = 20  # Of each build
 # Snapshot backend -> (build kind, tool, tool options); the bruteforce ones parse in brute-force mode
 BACKENDS = {
     'nonqt': ('plain', 'uefitool_snapshot', []), 'qt': ('qt', 'uefitool_snapshot', []),
@@ -390,9 +393,11 @@ def build_problems(output):
 
 # Every build is kept free of warnings, so any warning is new and the build counts as failed. Only what a build
 # compiles shows its warnings: --clean compiles everything again.
-def report_build(kind, r):
+def report_build(kind, r, only_bad=False):
     errors, warnings = build_problems(r.stdout + r.stderr)
     state = 'ok' if r.returncode == 0 else 'FAILED'
+    if only_bad and r.returncode == 0 and not warnings:
+        return True
     print('%-7s %s%s' % (kind, state, ', %d warnings' % len(warnings) if warnings else ''))
     for l in errors[:10] + warnings:
         print('   ', l[:300])
@@ -466,43 +471,50 @@ def console_tool(build, name):
     return os.path.join(BUILDS, build, name, name if build == 'meson' else name.lower())
 
 
+def configure(kind, bdir):
+    """Makes the build folder of a kind ready, or stops the harness"""
+    home = REPO if kind == 'root' else os.path.join(REPO, 'tests')
+    if not os.path.exists(os.path.join(bdir, 'CMakeCache.txt')):
+        source = [home] + (['-DUEFITOOL_CORPUS=' + CORPUS] if kind != 'root' else [])
+        build_type = '-DCMAKE_BUILD_TYPE=' + BUILD_TYPES.get(kind, 'RelWithDebInfo')
+        r = run(['cmake'] + generator() + ['-S'] + source + ['-B', bdir, build_type]
+                + BUILD_OPTIONS[kind] + located_options(kind))
+        if r.returncode:
+            sys.exit('configure %s failed:\n%s' % (kind, r.stdout[-2000:] + r.stderr[-2000:]))
+        return
+    # A build made before one of its kind's options was added gets it now
+    with open(os.path.join(bdir, 'CMakeCache.txt'), errors='replace') as f:
+        cache = f.read()
+    other = other_checkout(cache, home)
+    if other:
+        sys.exit('%s builds the sources in %s: give this checkout a folder of its own with UEFITOOL_BUILDS'
+                 % (bdir, other))
+    missing = missing_options(cache, BUILD_OPTIONS.get(kind, []))
+    if missing:
+        r = run(['cmake'] + missing + [bdir])
+        if r.returncode:
+            sys.exit('configure %s failed:\n%s' % (kind, r.stdout[-2000:] + r.stderr[-2000:]))
+
+
+def build_kind(kind, jobs, clean=False, only_bad=False):
+    """Builds everything of a kind and notes what it was made from. Whether it passed; with only_bad, nothing is
+    printed when it did"""
+    bdir = os.path.join(BUILDS, kind)
+    sources = buildstate.source_hash(REPO)
+    buildstate.forget(bdir)
+    if kind in OTHER_BUILDS:
+        r = OTHER_BUILDS[kind](bdir, jobs, clean)
+    else:
+        configure(kind, bdir)
+        r = run(['cmake', '--build', bdir, '-j', str(jobs)] + (['--clean-first'] if clean else []))
+    good = report_build(kind, r, only_bad)
+    stamp_build(bdir, sources, good)
+    return good
+
+
 def cmd_build(a):
-    good = True
-    for kind in (ALL_BUILDS if a.only == 'all' else a.only).split(','):
-        bdir = os.path.join(BUILDS, kind)
-        sources = buildstate.source_hash(REPO)
-        buildstate.forget(bdir)
-        if kind in OTHER_BUILDS:
-            built = report_build(kind, OTHER_BUILDS[kind](bdir, a.jobs, a.clean))
-            stamp_build(bdir, sources, built)
-            good &= built
-            continue
-        home = REPO if kind == 'root' else os.path.join(REPO, 'tests')
-        if not os.path.exists(os.path.join(bdir, 'CMakeCache.txt')):
-            source = [home] + (['-DUEFITOOL_CORPUS=' + CORPUS] if kind != 'root' else [])
-            build_type = '-DCMAKE_BUILD_TYPE=' + BUILD_TYPES.get(kind, 'RelWithDebInfo')
-            r = run(['cmake'] + generator() + ['-S'] + source + ['-B', bdir, build_type]
-                    + BUILD_OPTIONS[kind] + located_options(kind))
-            if r.returncode:
-                sys.exit('configure %s failed:\n%s' % (kind, r.stdout[-2000:] + r.stderr[-2000:]))
-        else:
-            # A build made before one of its kind's options was added gets it now
-            with open(os.path.join(bdir, 'CMakeCache.txt'), errors='replace') as f:
-                cache = f.read()
-            other = other_checkout(cache, home)
-            if other:
-                sys.exit('%s builds the sources in %s: give this checkout a folder of its own with UEFITOOL_BUILDS'
-                         % (bdir, other))
-            missing = missing_options(cache, BUILD_OPTIONS.get(kind, []))
-            if missing:
-                r = run(['cmake'] + missing + [bdir])
-                if r.returncode:
-                    sys.exit('configure %s failed:\n%s' % (kind, r.stdout[-2000:] + r.stderr[-2000:]))
-        r = run(['cmake', '--build', bdir, '-j', str(a.jobs)] + (['--clean-first'] if a.clean else []))
-        built = report_build(kind, r)
-        stamp_build(bdir, sources, built)
-        good &= built
-    if not good:
+    kinds = (ALL_BUILDS if a.only == 'all' else a.only).split(',')
+    if not all([build_kind(kind, a.jobs, a.clean) for kind in kinds]):
         sys.exit(1)
 
 
@@ -2043,7 +2055,7 @@ def cmd_ctest(a):
 def cmd_unit(a):
     """Builds the unit test binary of each build and runs it, in ranges at the same time: seconds, where the suites
     take many minutes, so a new test is run right after it is written"""
-    kinds = a.only.split(',')
+    kinds = (ALL_UNIT_BUILDS if a.all else a.only).split(',')
     without = [kind for kind in kinds if kind not in UNIT_BUILDS]
     if without:
         sys.exit('no unit tests in %s; there are some in %s' % (', '.join(without), ', '.join(UNIT_BUILDS)))
@@ -2053,24 +2065,20 @@ def cmd_unit(a):
     problems = []
     for kind in kinds:
         bdir = os.path.join(BUILDS, kind)
-        if kind == 'wasm':
-            r = build_wasm(bdir, os.cpu_count() or 4, False)
-            tests = ['node', os.path.join(bdir, 'uefitool_unit_tests.js')]
-        else:
-            # The snapshot tool comes along, so that an image tried next shows the code just tested
-            r = run(['true'] if a.as_built else ['cmake', '--build', bdir, '--target', 'uefitool_unit_tests',
-                                                 'uefitool_snapshot', '-j', str(os.cpu_count() or 4)])
-            tests = [os.path.join(bdir, 'uefitool_unit_tests')]
-        if r.returncode:
-            print('%-7s build FAILED\n%s' % (kind, (r.stdout + r.stderr)[-2000:]))
+        # The whole build, so that an image tried next shows the code just tested, and a check takes the build
+        if not a.as_built and not build_kind(kind, os.cpu_count() or 4, only_bad=True):
             problems.append(kind + ': build')
             continue
+        program = os.path.join(bdir, 'uefitool_unit_tests')
+        tests = ['node', program + '.js'] if kind == 'wasm' else [program]
         result = unitruns.run(tests, arguments, os.path.join(bdir, 'unit-work'), a.jobs, env)
         print('%-7s %d test cases, %d checks, %d problems' % (kind, result.total, result.assertions,
                                                               len(result.problems)))
-        problems += ['%s: %s' % (kind, problem) for problem in result.problems]
+        left_out = len(result.problems) - SHOWN_PROBLEMS
+        problems += ['%s: %s' % (kind, problem) for problem in result.problems[:SHOWN_PROBLEMS]]
+        problems += ['%s: %d more' % (kind, left_out)] if left_out > 0 else []
     # Last, as whoever reads only the end of the output has to see them
-    for problem in problems[:20]:
+    for problem in problems:
         print('failed: ' + problem)
     if problems:
         sys.exit(1)
@@ -3120,6 +3128,7 @@ def main():
     s.add_argument('--work', default=os.path.join(BUILDS, 'check-work'), help="the check's work dirs")
     s.add_argument('--again', action='store_true', help=again_help)
     s = sub.add_parser('unit'); s.add_argument('--only', default='plain')
+    s.add_argument('--all', action='store_true', help='in all builds: ' + ALL_UNIT_BUILDS)
     s.add_argument('--as-built', action='store_true', help='run the tests as built, without building first')
     s.add_argument('--suites', metavar='NAME,NAME', help='only the tests of these suites; * stands for anything')
     s.add_argument('--jobs', type=int, default=max(1, (os.cpu_count() or 4) // 2),

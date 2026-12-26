@@ -1453,6 +1453,59 @@ class ParserSources(unittest.TestCase):
         self.assertTrue(harness.parser_sources())
 
 
+class Unit(unittest.TestCase):
+    def setUp(self):
+        self.folder = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, self.folder)
+        for kind in ('plain', 'san'):
+            os.makedirs(os.path.join(self.folder, kind))
+            with open(os.path.join(self.folder, kind, 'CMakeCache.txt'), 'w') as f:
+                f.write('CMAKE_EXPORT_COMPILE_COMMANDS:BOOL=ON\nUEFITOOL_TESTS_SANITIZE:BOOL=ON\n')
+
+    def unit(self, code=0, output='', problems=(), **options):
+        """(exit code, what it prints, the builds whose tests ran) of a run whose builds end like this"""
+        a = dict(only='plain,san', all=False, as_built=False, suites=None, jobs=1, args=[])
+        a.update(options)
+        ran, built = [], argparse.Namespace(returncode=code, stdout=output, stderr='')
+
+        def tests(command, *rest):
+            ran.append(os.path.basename(os.path.dirname(command[0])))
+            return harness.unitruns.Result(30, 90, list(problems))
+        out, end = io.StringIO(), 0
+        with mock.patch.object(harness, 'BUILDS', self.folder), \
+                mock.patch.object(harness, 'run', return_value=built), \
+                mock.patch.object(harness, 'build_wasm', return_value=built), \
+                mock.patch.object(harness.unitruns, 'run', side_effect=tests), contextlib.redirect_stdout(out):
+            try:
+                harness.cmd_unit(argparse.Namespace(**a))
+            except SystemExit as stop:
+                end = stop.code
+        return end, out.getvalue(), ran
+
+    def test_a_build_for_the_tests_is_as_good_as_any(self):
+        self.assertEqual(self.unit()[0::2], (0, ['plain', 'san']))
+        now = harness.buildstate.source_hash(harness.REPO)
+        self.assertIsNone(harness.buildstate.problem(os.path.join(self.folder, 'plain'), now))
+
+    def test_a_failed_build_shows_its_errors_and_runs_no_tests(self):
+        output = 'a.cpp:7:1: error: no such name\n' + 'note: something else\n' * 500
+        code, out, ran = self.unit(1, output, only='plain')
+        self.assertEqual((code, ran), (1, []))
+        self.assertIn('a.cpp:7:1: error: no such name', out)
+        self.assertNotIn('something else', out)
+
+    def test_each_build_shows_its_own_problems(self):
+        code, out, _ = self.unit(problems=['test %d' % i for i in range(1, 26)])
+        self.assertEqual(code, 1)
+        for kind in ('plain', 'san'):
+            self.assertIn('failed: %s: test 20\n' % kind, out)
+            self.assertNotIn('failed: %s: test 21\n' % kind, out)
+            self.assertIn('failed: %s: 5 more\n' % kind, out)
+
+    def test_all_takes_every_build_whose_tests_say_something_of_their_own(self):
+        self.assertEqual(self.unit(all=True)[2], ['plain', 'qt', 'san', 'qt5', 'lebytes', 'tsan'])
+
+
 class Lint(unittest.TestCase):
     def run_lint(self, text_findings):
         out = io.StringIO()
