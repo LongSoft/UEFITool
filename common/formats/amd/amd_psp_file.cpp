@@ -541,9 +541,9 @@ bool pspNextUnlistedFile(const UByteArray & data, const UINT32 dataOffset, const
 }
 
 // Adds the PSP files in volumes once the volumes are parsed: into the deepest item that holds each, padded
-// around. Padding of exactly its range becomes the file. Another item of its range, or one holding it with
-// decompressed contents, which already show what the file holds, gets a note about it. The directories give the
-// addresses of them all, so they are pinned.
+// around. Padding of exactly its range becomes the file. An item that already shows what the file holds gets a
+// note about it: another one of its range, one with decompressed contents, or a volume that starts with it. The
+// directories give the addresses of them all, so they are pinned.
 void pspAddDeferredFiles(ParserContext & context, const UByteArray & amdImage, const UModelIndex & index)
 {
     TreeModel* model = context.model;
@@ -567,6 +567,8 @@ void pspAddDeferredFiles(ParserContext & context, const UByteArray & amdImage, c
             continue;
         }
         const bool exact = model->base(found) == base && model->fullSize(found) == file.size;
+        const bool volumeStart = model->base(found) == base && model->type(found) == Types::Volume;
+        const bool unpacked = model->rowCount(found) > 0 && model->compressed(model->index(0, 0, found));
         if (exact && model->type(found) == Types::Padding && model->rowCount(found) == 0) {
             model->setType(found, Types::PspFile);
             model->setSubtype(found, file.subtype);
@@ -576,12 +578,14 @@ void pspAddDeferredFiles(ParserContext & context, const UByteArray & amdImage, c
             pspParseFile(context, amdImage, file, found);
             context.addPin(found, PinReasons::LocatedByAddress);
         }
-        else if (exact || (model->rowCount(found) > 0 && model->compressed(model->index(0, 0, found)))) {
+        else if (exact || volumeStart || unpacked) {
             context.addPin(found, PinReasons::LocatedByAddress);
             if (file.offset != notedOffset || file.size != notedSize) {
                 const UString label = itemSubtypeToUString(Types::PspFile, file.subtype) + UString(" file");
-                const UString value =
-                    usprintf("offset %Xh, ", file.offset) + file.name + UString(", ") + file.text;
+                UString value = usprintf("offset %Xh, ", file.offset);
+                if (!exact)
+                    value += usprintf("size %Xh, ", file.size);
+                value += file.name + UString(", ") + file.text;
                 ItemInfo fileInfo;
                 fileInfo.phrases(label.toLocal8Bit(), value);
                 // Parts added after the note start with a line break

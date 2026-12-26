@@ -237,6 +237,35 @@ TEST_CASE("What a directory of an AMD image finds in a volume is pinned to its a
     }
 }
 
+TEST_CASE("An entry of an AMD directory for the start of a volume is noted on the volume")
+{
+    // The entry leads to 600h bytes at 24000h, where the volume starts, or 20h bytes behind its start
+    const struct {
+        UINT32 volume;
+        bool noted;
+    } cases[] = { { 0x24000, true }, { 0x24000 - 0x20, false } };
+    for (size_t i = 0; i < sizeof(cases) / sizeof(cases[0]); i++) {
+        CAPTURE(i);
+        std::string bytes = amdImageWithPspFile(pspFileWithHeader("listed", true, true), 0x600);
+        const std::string file = ffsFile(0x53, EFI_FV_FILETYPE_RAW, std::string(0x100, 'x'));
+        const std::string volume = ffsVolume(std::vector<std::string>(1, file), 0x1000);
+        bytes.replace(cases[i].volume, volume.size(), volume);
+        const UByteArray image = toBytes(bytes);
+        TreeModel model;
+        FfsParser parser(&model);
+        REQUIRE(parser.parse(image) == U_SUCCESS);
+        CHECK(countItems(model, Types::PspFile) == 0);
+        CHECK(hasMessage(parser, "overlaps the header or tail of") == !cases[i].noted);
+        const UModelIndex found = model.findByBase(cases[i].volume);
+        REQUIRE(model.type(found) == Types::Volume);
+        CHECK((str(model.info(found)).find("\nPSP directory file: offset 24000h\n  size 600h\n")
+               != std::string::npos)
+              == cases[i].noted);
+        CHECK(pinsOf(model, found).size() == 1);
+        CHECK(ParserInvariants(&model).verify(image).empty());
+    }
+}
+
 TEST_CASE("The parts a PSP file lists in its signed data are its children")
 {
     for (int i = 0; i < 5; i++) {
