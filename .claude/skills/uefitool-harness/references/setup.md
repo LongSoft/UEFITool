@@ -98,7 +98,7 @@ the machines for CI's jobs (Platforms).
   - `up`, `start` and `stop`, all optional: a command that ends with 0 when the machine runs, and commands that
     start and stop it. `start` and `stop` go together. A run starts a machine whose `up` fails or is missing, and
     stops only what it started.
-  - `host`, optional: machines with the same one take turns when `--parallel` runs several at once, such as two
+  - `host`, optional: machines with the same one take turns while the others run side by side, such as two
     systems in one virtual machine.
   - `values`: the placeholders of the jobs' steps on this machine.
   - The commands run on this computer and are lists of words. A word that starts with `~/` is a path in the
@@ -129,8 +129,10 @@ the machines for CI's jobs (Platforms).
   build, with the sources in `UEFITool/` and the tests' build in `build/tests/` (Windows) or `build-tests/`: copy
   one changed file into it, build there, and run the one test with `-tc=NAME*`, which takes minutes. The next run
   of the job empties the folder.
-- **Several at once:** `--parallel N` runs so many machines side by side. The whole s390x system takes about two
-  hours, as it builds and tests under emulation. Read the last line for the count of jobs, and the exit code.
+- **Several at once:** one machine of each host runs, side by side; `--parallel N` runs fewer. A second run with
+  the same config is refused, as both would use the same folders and stop each other's machines. The whole s390x
+  system takes about two hours, as it builds and tests under emulation. Read the last line for the count of jobs,
+  and the exit code.
 - **Windows:**
   - Windows has PowerShell 5.1. It reads a script without a byte order mark in the code page of the system, takes
     typographic quotes for quotes, and runs no script of several lines from its input: send files.

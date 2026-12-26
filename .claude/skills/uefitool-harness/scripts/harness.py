@@ -2656,9 +2656,10 @@ def cmd_platforms(a):
               'write one')
     out = os.path.join(BUILDS, 'platforms', head.split()[0] + ('-tree' if a.tree else ''))
     try:
-        results = platforms.run_jobs(REPO, keys, config, out, platforms.JOBS, text,
-                                     lambda r: print(platforms.result_line(r), flush=True), a.parallel,
-                                     platforms.working_tree(REPO) if a.tree else None)
+        with platforms.only_run(path):
+            results = platforms.run_jobs(REPO, keys, config, out, platforms.JOBS, text,
+                                         lambda r: print(platforms.result_line(r), flush=True), a.parallel,
+                                         platforms.working_tree(REPO) if a.tree else None)
     except platforms.ConfigError as error:
         sys.exit('platforms: %s: %s' % (path, error))
     print('platforms: ' + platforms.summary(results))
@@ -3179,8 +3180,8 @@ def main():
     s.add_argument('--only', help='jobs, by their keys in main.yml')
     s.add_argument('--fingerprints', action='store_true',
                    help="print each CI job's fingerprint, for its copy in platforms.py")
-    s.add_argument('--parallel', type=int, default=1, metavar='N',
-                   help='so many machines at the same time; those of one host take turns')
+    s.add_argument('--parallel', type=int, metavar='N',
+                   help='so many machines at the same time, in place of one of each host')
     s.add_argument('--tree', action='store_true', help='the working tree as it is, in place of HEAD')
     s = sub.add_parser('analyze'); s.add_argument('--jobs', type=int, default=2)
     s.add_argument('--only', default='clang,spell')

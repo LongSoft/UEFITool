@@ -11,6 +11,8 @@ commit by `harness.py platforms`, so that what fails in CI fails here first.
   A job without a machine is skipped, which is never counted as passed.
 """
 import collections
+import contextlib
+import fcntl
 import fnmatch
 import functools
 import hashlib
@@ -661,11 +663,27 @@ def run_machine(repo, commit, machine, commands, ready, out, report):
             call('stop', stop)
 
 
-def run_jobs(repo, keys, config, out, jobs=JOBS, workflow=None, report=None, parallel=1, tree=None):
+@contextlib.contextmanager
+def only_run(path):
+    """Holds the machines of a config file (or None) for one run at a time. Two runs would share the folders of
+    their jobs: the copy of one takes the sources away under a build of the other, and its end stops the machine.
+    The system lets go of the lock when the process ends, in whatever way"""
+    if path is None:
+        yield
+        return
+    with open(path) as f:
+        try:
+            fcntl.flock(f, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except BlockingIOError:
+            raise ConfigError('another run uses these machines, wait for its end') from None
+        yield
+
+
+def run_jobs(repo, keys, config, out, jobs=JOBS, workflow=None, report=None, parallel=None, tree=None):
     """Runs the jobs (keys, or all of CI's and the mirrored ones) of HEAD, or of another tree, on their machines,
-    so many of these at the same time. Jobs that CI changed since they were copied, and CI's without a copy,
-    aren't run. A list of Result, in the order of jobs and then of the workflow. report gets each result as soon
-    as it is known, as a run takes hours"""
+    so many of these at the same time, or one of each host. Jobs that CI changed since they were copied, and CI's
+    without a copy, aren't run. A list of Result, in the order of jobs and then of the workflow. report gets each
+    result as soon as it is known, as a run takes hours"""
     report, reporting = report or (lambda result: None), threading.Lock()
 
     def report_alone(result):
@@ -711,7 +729,7 @@ def run_jobs(repo, keys, config, out, jobs=JOBS, workflow=None, report=None, par
     def run_host(names):
         return [result for name in names
                 for result in run_machine(repo, commit, config.machines[name], *plans[name], out, report_alone)]
-    with ThreadPoolExecutor(max(1, parallel)) as pool:
+    with ThreadPoolExecutor(max(1, parallel or len(by_host))) as pool:
         for found in pool.map(run_host, by_host.values()):
             results.update((result.job, result) for result in found)
     return [results[key] for key in wanted]

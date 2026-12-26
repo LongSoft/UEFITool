@@ -372,10 +372,37 @@ class Runner(unittest.TestCase):
     # Tells the other job that this one runs, and fails when the other doesn't within five seconds
     MEET = 'touch %s; for i in $(seq 50); do [ -e %s ] && exit 0; sleep 0.1; done; exit 1'
 
-    def test_machines_work_side_by_side_when_asked(self):
+    def test_machines_of_different_hosts_work_side_by_side(self):
         a, b = self.marker('a'), self.marker('b')
         commands = [self.MEET % (a, b), self.MEET % (b, a)]
-        self.assertEqual(self.run_two(commands, ['one', 'two'], 2), ['ok', 'ok'])
+        self.assertEqual(self.run_two(commands, ['one', 'two'], None), ['ok', 'ok'])
+
+    def test_fewer_machines_work_at_once_when_asked(self):
+        first, second = self.marker('first'), self.marker('second')
+        commands = ['sleep 0.5; touch ' + first, 'test -e %s && touch %s' % (first, second)]
+        self.assertEqual(self.run_two(commands, ['one', 'two'], 1), ['ok', 'ok'])
+
+    def test_a_second_run_on_the_same_machines_is_refused(self):
+        path = os.path.join(self.dir, 'machines.json')
+        with open(path, 'w') as f:
+            f.write('{}')
+        # Another process, as a second run is one, that stops by itself should the test fail
+        code = ('import sys, time; sys.path.insert(0, sys.argv[1]); import platforms\n'
+                'with platforms.only_run(sys.argv[2]):\n    print("runs", flush=True); sys.stdin.read()')
+        scripts = os.path.dirname(os.path.abspath(platforms.__file__))
+        with subprocess.Popen([sys.executable, '-B', '-c', code, scripts, path], stdin=subprocess.PIPE,
+                              stdout=subprocess.PIPE, text=True) as other:
+            self.assertEqual(other.stdout.readline(), 'runs\n')
+            with self.assertRaisesRegex(ConfigError, 'another run uses these machines'):
+                with platforms.only_run(path):
+                    pass
+            other.stdin.close()
+            other.wait(10)
+        # Its end frees the machines, however it ended
+        with platforms.only_run(path):
+            pass
+        with platforms.only_run(None):
+            pass
 
     def test_machines_of_one_host_take_turns(self):
         # Two systems in one virtual machine share its memory
