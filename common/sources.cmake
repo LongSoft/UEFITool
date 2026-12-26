@@ -26,6 +26,7 @@ SET(COMMON_SOURCES
  ustring.cpp
  utility.cpp
  formats/absolute/absolute_agent.cpp
+ formats/amd/amd_apcb.cpp
  formats/amd/amd_chipset_firmware.cpp
  formats/amd/amd_efs.cpp
  formats/amd/amd_image.cpp

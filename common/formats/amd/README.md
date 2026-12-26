@@ -22,6 +22,7 @@ Formats of AMD's platforms.
 | [Embedded firmware structure](amd_efs.md) | where the PSP starts, with pointers to the directories |
 | [Directories](amd_psp_directory.md) | tables of the files of the PSP and the BIOS |
 | [Files](amd_psp_file.md) | what the directories list, the BIOS binary among them |
+| [Configuration blocks](amd_apcb.md) | settings of the board for the PSP |
 | [Signatures](amd_psp_signature.md) | the keys of the PSP, and the signatures of keys and files |
 | [Chipset firmware](amd_chipset_firmware.md) | firmware of the controllers in AMD's chipsets |
 | [Microcode](amd_microcode.md) | updates of the processor's microcode |

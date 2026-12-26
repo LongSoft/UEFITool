@@ -269,6 +269,7 @@ The builder has no messages yet. An earlier one used the numbers 001 to 019, so 
 | PSP-036 | error | Signature of the PSP file is invalid | the file was changed, or signed with another key of the same ID |
 | PSP-037 | error | Signature of the PSP key is invalid | the key was changed, so nothing vouches for what it signs |
 | PSP-038 | error | Signature of the BIOS is invalid | the BIOS binary or a BIOS directory was changed |
+| PSP-039 | error | Checksum of the APCB is invalid | the configuration block was changed or damaged |
 
 ## AMI: AMI's keys and hash files
 

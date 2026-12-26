@@ -1,0 +1,65 @@
+/* amd_apcb.h
+
+ Copyright (c) 2026, Nikolaj Schlej. All rights reserved.
+ This program and the accompanying materials
+ are licensed and made available under the terms and conditions of the BSD License
+ which accompanies this distribution.  The full text of the license may be found at
+ http://opensource.org/licenses/bsd-license.php
+
+ THE PROGRAM IS DISTRIBUTED UNDER THE BSD LICENSE ON AN "AS IS" BASIS,
+ WITHOUT WARRANTIES OR REPRESENTATIONS OF ANY KIND, EITHER EXPRESS OR IMPLIED.
+
+ The file with the keys that Insyde's firmware verifies updates with.
+ */
+
+#ifndef AMD_APCB_H
+#define AMD_APCB_H
+
+#include "../../basetypes.h"
+#include "../../parsercontext.h"
+#include "../../treemodel.h"
+#include "../../ubytearray.h"
+
+// Make sure we use right packing rules
+#pragma pack(push, 1)
+
+typedef struct AMD_APCB_HEADER_ {
+    CHAR8 Signature[4];   // APCB
+    LE_UINT16 HeaderSize; // 20h, or 80h with an extension that is the same in all known blocks
+    LE_UINT16 Version;    // 20h or 30h
+    LE_UINT32 Size;       // Of the whole block
+    LE_UINT32 UniqueInstance;
+    UINT8 Checksum; // Makes the sum of all bytes zero. Some tools leave it 0
+    UINT8 Reserved[15];
+} AMD_APCB_HEADER;
+
+typedef struct AMD_APCB_GROUP_HEADER_ {
+    CHAR8 Signature[4]; // Such as MEMG
+    LE_UINT16 GroupId;
+    LE_UINT16 HeaderSize; // 10h
+    LE_UINT16 Version;    // 1
+    LE_UINT16 Reserved;
+    LE_UINT32 Size; // Of the whole group
+} AMD_APCB_GROUP_HEADER;
+
+typedef struct AMD_APCB_ENTRY_HEADER_ {
+    LE_UINT16 GroupId;
+    LE_UINT16 TypeId;
+    LE_UINT16 Size; // Of the whole entry
+    LE_UINT16 InstanceId;
+    UINT8 ContextType;
+    UINT8 ContextFormat;
+    UINT8 UnitSize; // Of a token with its value, or 0 when the data is no list of them
+    UINT8 PriorityMask;
+    UINT8 KeySize; // Of the number at KeyPosition in a unit, by which the units are sorted
+    UINT8 KeyPosition;
+    LE_UINT16 BoardMask;
+} AMD_APCB_ENTRY_HEADER;
+
+// Restore previous packing rules
+#pragma pack(pop)
+
+// Adds the block at the start of a file of a BIOS directory, with its groups and their entries
+USTATUS parseAmdApcb(ParserContext & context, const UByteArray & file, const UModelIndex & fileIndex);
+
+#endif // AMD_APCB_H

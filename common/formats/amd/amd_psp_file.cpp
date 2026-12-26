@@ -28,6 +28,7 @@
 #include "../../treemodel.h"
 #include "../../types.h"
 #include "../../utility.h"
+#include "amd_apcb.h"
 #include "../formats.h"
 #include "amd_efs.h"
 #include "amd_image.h"
@@ -416,7 +417,10 @@ void pspParseFile(ParserContext & context, const UByteArray & amdImage, const PS
         }
     }
     else {
-        pspAddFileParts(context, amdImage.mid(file.offset, file.size), file, fileIndex);
+        const UByteArray data = amdImage.mid(file.offset, file.size);
+        const bool isApcb = file.biosDirectory && (file.type == AMD_BIOS_APCB || file.type == AMD_BIOS_APCB_BK);
+        if (!isApcb || parseAmdApcb(context, data, fileIndex) != U_SUCCESS)
+            pspAddFileParts(context, data, file, fileIndex);
     }
 }
 

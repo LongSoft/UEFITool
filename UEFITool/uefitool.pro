@@ -80,6 +80,7 @@ HEADERS += uefitool.h \
  ../common/parsercontext.h \
  ../common/formats/formats.h \
  ../common/formats/absolute/absolute_agent.h \
+ ../common/formats/amd/amd_apcb.h \
  ../common/formats/amd/amd_chipset_firmware.h \
  ../common/formats/amd/amd_efs.h \
  ../common/formats/amd/amd_image.h \
@@ -329,6 +330,7 @@ SOURCES += uefitool_main.cpp \
  ../common/parsercontext.cpp \
  ../common/formats/formats.cpp \
  ../common/formats/absolute/absolute_agent.cpp \
+ ../common/formats/amd/amd_apcb.cpp \
  ../common/formats/amd/amd_chipset_firmware.cpp \
  ../common/formats/amd/amd_efs.cpp \
  ../common/formats/amd/amd_image.cpp \

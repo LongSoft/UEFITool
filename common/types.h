@@ -288,6 +288,10 @@ enum ItemTypes {
     SignatureList,
     Certificate,
     PublicKey,
+    // What AMD's firmware is configured with
+    ApcbBlock,
+    ApcbGroup,
+    ApcbEntry,
 };
 }
 

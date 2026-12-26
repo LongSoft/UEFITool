@@ -14,6 +14,7 @@ the BIOS binary, which the PSP may decompress before the x86 side starts.
   That size wins over a larger entry size. A signed file ends with its signature.
 - **Parts:** files of types 30h, 44h and 76h hold a table of parts in the signed data of the first one, and the
   entry covers all of them. A file of type 1Ah without a header is S3 data.
+- **Configuration blocks:** files of types 60h and 68h hold an [APCB](amd_apcb.md).
 - **Compressed BIOS binary** (62h with the compressed flag): a header of 100h bytes with the size of the zlib
   stream at 14h, then the stream. The entry states the size it unpacks to.
 
