@@ -90,6 +90,7 @@ SET(COMMON_SOURCES
  formats/insyde/insyde_flash_device_map.cpp
  formats/insyde/insyde_keyboard_firmware.cpp
  formats/insyde/insyde_software_list.cpp
+ formats/insyde/insyde_key_file.cpp
  formats/insyde/insyde_stored_file.cpp
  formats/insyde/insyde_version_table.cpp
  formats/intel/intel_acm.cpp
@@ -138,6 +139,7 @@ SET(COMMON_SOURCES
  formats/msi/msi_data.cpp
  formats/phoenix/phoenix_cmdb.cpp
  formats/phoenix/phoenix_cmos_map.cpp
+ formats/phoenix/phoenix_key_file.cpp
  formats/phoenix/phoenix_evsa.cpp
  formats/phoenix/phoenix_flash_map.cpp
  formats/phoenix/phoenix_hash_file.cpp

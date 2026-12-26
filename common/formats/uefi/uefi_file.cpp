@@ -24,7 +24,9 @@
 #include "uefi_acpi.h"
 #include "uefi_pe.h"
 #include "../hp/hp_rom_layout.h"
+#include "../insyde/insyde_key_file.h"
 #include "../phoenix/phoenix_cmos_map.h"
+#include "../phoenix/phoenix_key_file.h"
 #include "../phoenix/phoenix_hash_file.h"
 #include "uefi_secure_boot_keys.h"
 #include "uefi_startup_ap.h"
@@ -467,6 +469,10 @@ static bool parseNamedRawFile(ParserContext & context, const UByteArray & fileGu
     }
     result = U_SUCCESS;
     if (fileGuid == PHOENIX_CMOS_MAP_FILE_GUID && parsePhoenixCmosMap(context, index) == U_SUCCESS)
+        return true;
+    if (fileGuid == PHOENIX_KEY_FILE_GUID && parsePhoenixKeyFile(context, index) == U_SUCCESS)
+        return true;
+    if (fileGuid == INSYDE_KEY_FILE_GUID && parseInsydeKeyFile(context, index) == U_SUCCESS)
         return true;
     // A file of the HP ROM layout GUID without the table's signature is parsed as other raw files
     return fileGuid == HP_ROM_LAYOUT_FILE_GUID && parseHpRomLayoutFile(context, index) == U_SUCCESS;

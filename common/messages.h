@@ -406,6 +406,7 @@ namespace InsydeMessages {
 enum InsydeMessage {
     MeRecoveryHashInvalid = MessageFormats::Insyde + 1,
     SoftwareListUnpackFailed = MessageFormats::Insyde + 2,
+    ListedKeyLeaked = MessageFormats::Insyde + 3,
 };
 }
 
@@ -417,6 +418,7 @@ enum PhoenixMessage {
     HashFileLayoutUnclear = MessageFormats::Phoenix + 3,
     FlashMapVariableUnreadable = MessageFormats::Phoenix + 4,
     FlashMapUnreadable = MessageFormats::Phoenix + 5,
+    UpdateKeyLeaked = MessageFormats::Phoenix + 6,
 };
 }
 

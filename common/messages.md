@@ -286,6 +286,7 @@ The builder has no messages yet. An earlier one used the numbers 001 to 019, so 
 |---|---|---|---|
 | INS-001 | error | Hash of the ME recovery capsule is invalid |  |
 | INS-002 | error | ... can't be unpacked | software list |
+| INS-003 | warning | Key file lists a leaked key (...), which anyone can sign with |  |
 
 ## PHX: Phoenix flash maps and hash files
 
@@ -296,6 +297,7 @@ The builder has no messages yet. An earlier one used the numbers 001 to 019, so 
 | PHX-003 | warning | Phoenix protected ranges hash file entries fit ... layout, no hash is checked |
 | PHX-004 | error | Phoenix SCT flash map in variable data can't be parsed: ... |
 | PHX-005 | error | Phoenix SCT flash map candidate at offset ... can't be parsed: ... |
+| PHX-006 | warning | Key file lists a leaked key (...), which anyone can sign with |  |
 
 ## DELL: Dell hash tables, signatures and Wi-Fi firmware
 

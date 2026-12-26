@@ -282,6 +282,7 @@ ADD_EXECUTABLE(uefitool_unit_tests unit/unit_main.cpp unit/image_helpers.cpp
                ${COMMON}/formats/insyde/insyde_flash_device_map_tests.cpp
                ${COMMON}/formats/insyde/insyde_keyboard_firmware_tests.cpp
                ${COMMON}/formats/insyde/insyde_software_list_tests.cpp
+               ${COMMON}/formats/insyde/insyde_key_file_tests.cpp
                ${COMMON}/formats/insyde/insyde_stored_file_tests.cpp
                ${COMMON}/formats/insyde/insyde_version_table_tests.cpp
                ${COMMON}/formats/intel/intel_acm_tests.cpp
@@ -330,6 +331,7 @@ ADD_EXECUTABLE(uefitool_unit_tests unit/unit_main.cpp unit/image_helpers.cpp
                ${COMMON}/formats/msi/msi_data_tests.cpp
                ${COMMON}/formats/phoenix/phoenix_cmdb_tests.cpp
                ${COMMON}/formats/phoenix/phoenix_cmos_map_tests.cpp
+               ${COMMON}/formats/phoenix/phoenix_key_file_tests.cpp
                ${COMMON}/formats/phoenix/phoenix_evsa_tests.cpp
                ${COMMON}/formats/phoenix/phoenix_flash_map_tests.cpp
                ${COMMON}/formats/phoenix/phoenix_hash_file_tests.cpp

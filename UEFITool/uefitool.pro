@@ -143,6 +143,7 @@ HEADERS += uefitool.h \
  ../common/formats/insyde/insyde_flash_device_map.h \
  ../common/formats/insyde/insyde_keyboard_firmware.h \
  ../common/formats/insyde/insyde_software_list.h \
+ ../common/formats/insyde/insyde_key_file.h \
  ../common/formats/insyde/insyde_stored_file.h \
  ../common/formats/insyde/insyde_version_table.h \
  ../common/formats/intel/intel_acm.h \
@@ -191,6 +192,7 @@ HEADERS += uefitool.h \
  ../common/formats/msi/msi_data.h \
  ../common/formats/phoenix/phoenix_cmdb.h \
  ../common/formats/phoenix/phoenix_cmos_map.h \
+ ../common/formats/phoenix/phoenix_key_file.h \
  ../common/formats/phoenix/phoenix_evsa.h \
  ../common/formats/phoenix/phoenix_flash_map.h \
  ../common/formats/phoenix/phoenix_hash_file.h \
@@ -390,6 +392,7 @@ SOURCES += uefitool_main.cpp \
  ../common/formats/insyde/insyde_flash_device_map.cpp \
  ../common/formats/insyde/insyde_keyboard_firmware.cpp \
  ../common/formats/insyde/insyde_software_list.cpp \
+ ../common/formats/insyde/insyde_key_file.cpp \
  ../common/formats/insyde/insyde_stored_file.cpp \
  ../common/formats/insyde/insyde_version_table.cpp \
  ../common/formats/intel/intel_acm.cpp \
@@ -438,6 +441,7 @@ SOURCES += uefitool_main.cpp \
  ../common/formats/msi/msi_data.cpp \
  ../common/formats/phoenix/phoenix_cmdb.cpp \
  ../common/formats/phoenix/phoenix_cmos_map.cpp \
+ ../common/formats/phoenix/phoenix_key_file.cpp \
  ../common/formats/phoenix/phoenix_evsa.cpp \
  ../common/formats/phoenix/phoenix_flash_map.cpp \
  ../common/formats/phoenix/phoenix_hash_file.cpp \

@@ -14,12 +14,21 @@
 
 #include "certificates.h"
 
+#include <algorithm>
+#include <string>
+
 #include "crypto/ecdsa.h"
 #include "crypto/rsa.h"
+#include "databases.h"
+#include "iteminfo.h"
+#include "parsercontext.h"
 #include "records.h"
+#include "types.h"
 #include "utility.h"
 
 static const char* const CANT_BE_READ = "it can't be read";
+
+static const UINT32 USUAL_RSA_EXPONENT = 0x10001;
 
 // The object identifiers a certificate is read by, as DER writes them
 // 1.2.840.113549.1.1.1, RSA keys
@@ -53,6 +62,35 @@ bool readCertificateFields(const UByteArray & der, const DerElement & certificat
     return nextDerChild(bodyFields, DER_TAG_SEQUENCE, fields.validity)
         && nextDerChild(bodyFields, DER_TAG_SEQUENCE, fields.subject)
         && nextDerChild(bodyFields, DER_TAG_SEQUENCE, fields.key);
+}
+
+bool isRsaModulus(const UByteArray & modulus)
+{
+    static const UINT32 SIZES[] = { 0x80, 0x100, 0x180, 0x200 };
+    static const UINT32* const END = SIZES + sizeof(SIZES) / sizeof(SIZES[0]);
+    static const UINT8 HIGHEST_BIT = 0x80;
+    if (std::find(SIZES, END, (UINT32)modulus.size()) == END)
+        return false;
+    return ((UINT8)modulus.at(0) & HIGHEST_BIT) != 0 && ((UINT8)modulus.at(modulus.size() - 1) & 1) != 0;
+}
+
+void addRsaKeyItem(ParserContext & context, const RsaKeyItem & item, const UByteArray & modulus,
+                   const UINT32 leakedMessage, const UModelIndex & parent)
+{
+    ItemInfo info;
+    info.text("Key size", usprintf("%u bits", (UINT32)modulus.size() * 8));
+    const UModelIndex index =
+        context.model->addItem(item.offset, Types::PublicKey, 0, UString("RSA key"), UString(), info.lines(),
+                               item.header, item.body, UByteArray(), parent);
+    const std::string bytes(modulus.constData(), (size_t)modulus.size());
+    const std::string lowestFirst(bytes.rbegin(), bytes.rend());
+    const UString leaked = leakedKeyLookup(rsaPublicKeyPem(lowestFirst, USUAL_RSA_EXPONENT));
+    if (leaked.isEmpty())
+        return;
+    context.model->addInfo(index, leakedKeyInfo("Key is leaked", leaked));
+    context.msgWarning(
+        leakedMessage,
+        UString("Key file lists a leaked key (") + leaked + UString("), which anyone can sign with"), index);
 }
 
 static bool isText(const UINT8 tag)

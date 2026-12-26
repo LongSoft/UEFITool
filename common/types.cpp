@@ -202,6 +202,7 @@ UString itemTypeToUString(const UINT8 type)
         case Types::SecureBootKeys:             return UString("Secure Boot keys");
         case Types::SignatureList:              return UString("Signature list");
         case Types::Certificate:                return UString("Certificate");
+        case Types::PublicKey:                  return UString("Public key");
         case Types::ImageDescriptor:            return UString("Firmware image descriptor");
         case Types::FmpPayload:                 return UString("FMP payload");
         case Types::AsusBackupStore:            return UString("ASUS backup store");

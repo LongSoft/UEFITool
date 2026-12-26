@@ -287,6 +287,7 @@ enum ItemTypes {
     SecureBootKeys,
     SignatureList,
     Certificate,
+    PublicKey,
 };
 }
 

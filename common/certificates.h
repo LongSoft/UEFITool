@@ -19,6 +19,7 @@
 
 #include "basetypes.h"
 #include "der.h"
+#include "treemodel.h"
 #include "ubytearray.h"
 #include "ustring.h"
 
@@ -30,6 +31,8 @@ struct CertificateFields {
     DerElement subject;
     DerElement key;
 };
+
+struct ParserContext;
 
 struct RsaKey {
     UByteArray modulus; // Big-endian, without the zero DER puts in front of a high bit
@@ -44,6 +47,20 @@ const char* readRsaKey(const UByteArray & der, const DerElement & keyInfo, RsaKe
 // The modulus of the RSA key in the DER of a SubjectPublicKeyInfo, big-endian and without the zero DER puts in
 // front of a high bit; empty for another key, or DER that can't be read
 UByteArray rsaModulusOfKeyInfo(const UByteArray & der);
+
+// The item of a key in a file with keys: the bytes in front of the modulus, and the modulus
+struct RsaKeyItem {
+    UINT32 offset;
+    UByteArray header;
+    UByteArray body;
+};
+// Whether some bytes, the highest one first, can be the modulus of a key: of a usual size, odd and no shorter than
+// they say
+bool isRsaModulus(const UByteArray & modulus);
+// Adds the item of a key without an exponent, which is 65537. When anyone knows its private part, this gives a
+// warning with the number
+void addRsaKeyItem(ParserContext & context, const RsaKeyItem & item, const UByteArray & modulus,
+                   const UINT32 leakedMessage, const UModelIndex & parent);
 
 const size_t MAX_CERTIFICATES = 8; // Of a chain. Real ones have two or three
 
