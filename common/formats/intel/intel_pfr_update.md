@@ -71,7 +71,8 @@ only changed pages in the map of the stored ones, and a data size that is the nu
 ## What is verified
 
 The flash image is parsed as if it was opened, so its checksums and hashes are verified, and the messages are those
-of any other image.
+of any other image. The hashes of the flash ranges in the manifests of the capsule are verified in it, see [PFR
+blocks](intel_pfr.md).
 
 The checks that need the addresses of the whole flash aren't made in it: the FIT, Boot Guard and the signed manifests
 of PFR in it. Extract the unpacked data of the pages and open them to see those.

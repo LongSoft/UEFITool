@@ -52,6 +52,9 @@ UINT32 pfrUpdatePagesSize(RawAreaSearch & search, const UINT32 offset);
 USTATUS parsePfrUpdatePages(ParserContext & context, const UByteArray & data, const UINT32 localOffset,
                             const UModelIndex & parent);
 
+// Whether an update writes or erases all of a range of the flash, by the header of the item of its pages
+bool pfrUpdateHasRange(const UByteArray & pagesHeader, const UINT32 start, const UINT32 end);
+
 // Whether the content of a capsule has pages behind its manifests
 bool pfrUpdateHasPages(ParserContext & context, const UByteArray & content);
 

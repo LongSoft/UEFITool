@@ -712,6 +712,12 @@ struct PfrFlashStart {
     INT64 offset; // Negative when the image lacks the first bytes of the flash
 };
 
+// The manifests in an update capsule aren't at the places that they have in the flash
+static bool isInPfrCapsule(const TreeModel* model, const UModelIndex & block)
+{
+    return model->findParentOfType(block, Types::PfrBlock).isValid();
+}
+
 // The platform's manifest names the places of the volume manifests in the flash, so the ones in the image tell
 // where the flash starts. Nothing is known when there are none, or when they don't agree
 static PfrFlashStart findPfrFlashStart(const TreeModel* model, const std::vector<UModelIndex> & blocks)
@@ -722,13 +728,14 @@ static PfrFlashStart findPfrFlashStart(const TreeModel* model, const std::vector
         const UByteArray header = model->header(blocks[i]);
         PFR_MANIFEST_HEADER manifest;
         if (model->subtype(blocks[i]) == Subtypes::VolumeManifestPfrBlock
+            && !isInPfrCapsule(model, blocks[i])
             && ByteReader(header).read(PFR_BLOCK_CONTENT_OFFSET, manifest))
             volumeManifests.insert(std::make_pair((UINT16)manifest.VolumeType, model->base(blocks[i])));
     }
 
     PfrFlashStart start = { };
     for (size_t i = 0; i < count; i++) {
-        if (model->subtype(blocks[i]) != Subtypes::PlatformManifestPfrBlock)
+        if (model->subtype(blocks[i]) != Subtypes::PlatformManifestPfrBlock || isInPfrCapsule(model, blocks[i]))
             continue;
         for (int j = 0; j < model->rowCount(blocks[i]); j++) {
             const UByteArray definition = model->header(model->index(j, 0, blocks[i]));
@@ -763,14 +770,42 @@ static const char* pfrUnverifiedReason(const bool flashStartKnown)
     return flashStartKnown ? "the image doesn't hold them" : "the flash start isn't known";
 }
 
+// What the update capsule around a manifest writes to the flash
+struct PfrUpdatedFlash {
+    UModelIndex pages; // The item in the capsule, invalid for a manifest outside of one
+    UByteArray pagesHeader;
+    UByteArray bytes; // Empty if the pages aren't put together
+};
+
+static UModelIndex pfrUpdatePagesOf(const TreeModel* model, const UModelIndex & block)
+{
+    const UModelIndex capsule = model->findParentOfType(block, Types::PfrBlock);
+    if (!capsule.isValid() || model->subtype(capsule) != Subtypes::UpdateCapsulePfrBlock)
+        return UModelIndex();
+    // They come last
+    for (int i = model->rowCount(capsule) - 1; i >= 0; i--) {
+        const UModelIndex child = model->index(i, 0, capsule);
+        if (model->type(child) == Types::PfrBlockEntry
+            && model->subtype(child) == Subtypes::UpdatePagesPfrBlockEntry)
+            return child;
+    }
+    return UModelIndex();
+}
+
 // The ranges are places in the flash. A flash descriptor lies at the start of it, and without one the manifests
-// have to tell where that is
-static PfrRangeResults verifyPfrRanges(ParserContext & context, const UModelIndex & item, PfrFlashStart flashStart)
+// have to tell where that is. The ranges of a manifest in an update capsule lie in the flash that it writes
+static PfrRangeResults verifyPfrRanges(ParserContext & context, const UModelIndex & item, PfrFlashStart flashStart,
+                                       const PfrUpdatedFlash & update)
 {
     TreeModel* model = context.model;
-    const UByteArray & openedImage = context.openedImage;
+    const bool isUpdate = update.pages.isValid();
+    const UByteArray & flash = isUpdate ? update.bytes : context.openedImage;
     const UModelIndex image = model->findParentOfType(item, Types::Image);
-    if (image.isValid() && model->subtype(image) == Subtypes::IntelImage) {
+    if (isUpdate) {
+        flashStart.known = true;
+        flashStart.offset = 0;
+    }
+    else if (image.isValid() && model->subtype(image) == Subtypes::IntelImage) {
         flashStart.known = true;
         flashStart.offset = model->base(image);
     }
@@ -798,7 +833,11 @@ static PfrRangeResults verifyPfrRanges(ParserContext & context, const UModelInde
             reason = "the flash start isn't known";
         else if (definition.Start >= definition.End)
             reason = "the range is empty";
-        else if (offset < 0 || (UINT64)offset + size > (UINT64)openedImage.size())
+        else if (isUpdate && flash.isEmpty())
+            reason = "the pages aren't put together";
+        else if (isUpdate && !pfrUpdateHasRange(update.pagesHeader, definition.Start, definition.End))
+            reason = "the update leaves out a part of it";
+        else if (offset < 0 || (UINT64)offset + size > (UINT64)flash.size())
             reason = "the image doesn't hold the range";
         else if (!context.takeHashingBudget(size))
             reason = "there is too much to hash";
@@ -810,7 +849,7 @@ static PfrRangeResults verifyPfrRanges(ParserContext & context, const UModelInde
             continue;
         }
 
-        const char* data = openedImage.constData() + (size_t)offset;
+        const char* data = flash.constData() + (size_t)offset;
         UINT8 hash[SHA384_HASH_SIZE];
         if (range.algorithm == TCG_HASH_ALGORITHM_ID_SHA256)
             sha256(data, (size_t)size, hash);
@@ -821,13 +860,15 @@ static PfrRangeResults verifyPfrRanges(ParserContext & context, const UModelInde
         if (!valid)
             results.invalid++;
 
-        const UINT8 integrity = integrityResultOf(valid);
-        context.integrityGroups++;
-        context.addIntegrity(item, IntegrityMechanisms::PfrRanges, range.algorithm, integrity,
-                             context.integrityGroups, (UINT32)offset, (UINT32)size);
-        // The signed content has the definition with its hash, but the block has bytes that nothing covers
-        const UINT32 base = model->base(child);
-        context.addSignatureBlock(item, base, base + (UINT32)bytes.size());
+        // The flash that an update writes isn't a part of the opened image, so its ranges cover nothing there
+        if (!isUpdate) {
+            context.integrityGroups++;
+            context.addIntegrity(item, IntegrityMechanisms::PfrRanges, range.algorithm, integrityResultOf(valid),
+                                 context.integrityGroups, (UINT32)offset, (UINT32)size);
+            // The signed content has the definition with its hash, but the block has bytes that nothing covers
+            const UINT32 base = model->base(child);
+            context.addSignatureBlock(item, base, base + (UINT32)bytes.size());
+        }
 
         ItemInfo line;
         line.result("Hash", valid);
@@ -845,7 +886,10 @@ static PfrRangeResults verifyPfrRanges(ParserContext & context, const UModelInde
         line.notVerified("Flash ranges", "none has a hash");
     }
     else if (results.verified == 0) {
-        line.notVerified("Flash ranges", pfrUnverifiedReason(results.flashStartKnown));
+        const char* reason = pfrUnverifiedReason(flashStart.known);
+        if (isUpdate)
+            reason = flash.isEmpty() ? "the pages aren't put together" : "the update leaves them out";
+        line.notVerified("Flash ranges", reason);
     }
     else {
         UString result = results.invalid != 0 ? "invalid" : "valid";
@@ -863,6 +907,7 @@ void verifyPfrBlocks(ParserContext & context)
     std::vector<std::pair<UString, UINT32>> shownKeys;
     std::map<std::string, UString> rootKeyLocations; // By the numbers of the key
     const PfrFlashStart flashStart = findPfrFlashStart(context.model, blocks);
+    PfrUpdatedFlash update; // Its bytes are many, and the manifests of a capsule follow each other
     PfrRangeResults all = { };
     UModelIndex firstManifest;
     for (size_t i = 0; i < blocks.size() && i < MAX_VERIFIED_PFR_BLOCKS; i++) {
@@ -885,12 +930,21 @@ void verifyPfrBlocks(ParserContext & context)
             context.securityInfo += location;
         }
         if (subtype == Subtypes::PlatformManifestPfrBlock || subtype == Subtypes::VolumeManifestPfrBlock) {
-            const PfrRangeResults results = verifyPfrRanges(context, item, flashStart);
-            all.hashes += results.hashes;
-            all.verified += results.verified;
-            all.flashStartKnown = all.flashStartKnown || results.flashStartKnown;
-            if (!firstManifest.isValid())
-                firstManifest = item;
+            const UModelIndex pages = pfrUpdatePagesOf(context.model, item);
+            if (pages != update.pages) {
+                update.pages = pages;
+                update.pagesHeader = context.model->header(pages);
+                update.bytes = context.model->uncompressedData(pages);
+            }
+            const PfrRangeResults results = verifyPfrRanges(context, item, flashStart, update);
+            // What an update leaves out is no fault of the opened image
+            if (!pages.isValid()) {
+                all.hashes += results.hashes;
+                all.verified += results.verified;
+                all.flashStartKnown = all.flashStartKnown || results.flashStartKnown;
+                if (!firstManifest.isValid())
+                    firstManifest = item;
+            }
         }
         context.securityInfo += UString("\n");
     }

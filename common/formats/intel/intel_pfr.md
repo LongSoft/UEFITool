@@ -166,7 +166,9 @@ The raw area search finds a block by `PFR_BLOCK_SIGNATURE` (B6EAFD19h). `pfrBloc
    "not set". Blocks with P-384 keys have no SHA-256 hash, those with P-256 keys have both.
 2. **Signatures:** the root key signs the signing key, and the signing key signs the header. P-256 and P-384.
 3. **Flash ranges:** each range that has a hash against the flash. The items in such a range show as covered.
-   With a signature that can be checked, they count as covered by it, as the signed content has the hashes.
+   With a signature that can be checked, they count as covered by it, as the signed content has the hashes. The
+   ranges of the manifests in an update capsule are verified in the flash image that the update writes, and cover
+   nothing of the opened image.
 4. **Root key:** the image can tell in two ways if the platform trusts it.
    - The key manifest of Boot Guard can have a hash with the usage 10h (PFR root key). It is the SHA-384 hash of
      both numbers of a P-384 key, each in little-endian order.
@@ -211,6 +213,8 @@ range that can't be verified says why in its info, and has no message.
 | A definition of an unknown type ends the list, with an error | without its size, the next one can't be found |
 | The blank rest of the last page is the block's alignment bytes | the size in the header leaves it out |
 | An update capsule whose pages can't be read stays whole | pages are left out of it, so a volume found in it would have holes |
+| The manifests in an update capsule don't tell where the flash starts | they aren't at the places that they have in the flash |
+| A range in an update capsule isn't verified if a page of it is left alone | the capsule doesn't tell what that page holds |
 | In decompressed data, only the content hash is verified | the controller reads the flash |
 | At most `MAX_PFR_DEFINITIONS` (256) definitions of a manifest are read | damaged data must not take forever |
 | At most `MAX_VERIFIED_PFR_BLOCKS` (32) blocks are verified | the same |

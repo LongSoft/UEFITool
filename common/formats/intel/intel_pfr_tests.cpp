@@ -417,6 +417,91 @@ TEST_CASE("The places in the manifests tell where the flash starts in an image w
     }
 }
 
+// The info lines of an item, each with a line break
+static std::string infoLines(const TreeModel & model, const UModelIndex & index)
+{
+    return str(model.info(index)) + "\n";
+}
+
+TEST_CASE("The flash ranges of the manifests in an update capsule are verified in the flash that it writes")
+{
+    const std::string flash = std::string(0x1000, '\x5A') + std::string(0x1000, '\x5B');
+    std::string changed = flash;
+    changed[0x1800]++;
+    const struct {
+        std::string flash;
+        const char* pages;
+        const char* second;
+        const char* block;
+        bool error;
+    } cases[] = {
+        { flash, "wweeeeee", "\nHash: valid\n", "\nFlash ranges: valid\n", false },
+        { flash, "w.eeeeee", "\nHash: not verified, the update leaves out a part of it\n",
+          "\nFlash ranges: valid, 1 not verified\n", false },
+        { flash, "..eeeeee", "\nHash: not verified, the update leaves out a part of it\n",
+          "\nFlash ranges: not verified, the update leaves them out\n", false },
+        { changed, "wweeeeee", "\nHash: invalid\n", "\nFlash ranges: invalid\n", true },
+    };
+    for (size_t i = 0; i < sizeof(cases) / sizeof(cases[0]); i++) {
+        CAPTURE(i);
+        const std::string manifest = pfrBlock(1, platformManifest(flash, 0x3000, 0x4000));
+        const UByteArray image = toBytes(pfrBlock(2, manifest + pfrUpdatePages(cases[i].flash, cases[i].pages)));
+        TreeModel model;
+        FfsParser parser(&model);
+        REQUIRE(parser.parse(image) == U_SUCCESS);
+        CHECK(ParserInvariants(&model).verify(image).empty());
+        const UModelIndex block = firstOfSubtype(model, Types::PfrBlock, Subtypes::PlatformManifestPfrBlock);
+        REQUIRE(block.isValid());
+        CHECK(infoLines(model, block).find(cases[i].block) != std::string::npos);
+        CHECK(infoLines(model, model.index(1, 0, block)).find(cases[i].second) != std::string::npos);
+        CHECK(hasMessage(parser, "Flash range 1000h-2000h in the Intel PFR block has an invalid hash")
+              == cases[i].error);
+        CHECK(!hasMessage(parser, "Flash ranges of the Intel PFR manifests are not verified"));
+
+        // The bytes of the ranges aren't in the image, so nothing in it is covered by their hashes
+        const std::vector<INTEGRITY_RECORD> records = integrityOf(model, block);
+        for (size_t k = 0; k < records.size(); k++)
+            CHECK(records[k].mechanism != IntegrityMechanisms::PfrRanges);
+    }
+}
+
+TEST_CASE("The flash ranges of an update capsule aren't verified when its pages are too many to put together")
+{
+    const std::string flash = std::string(0x1000, '\x5A') + std::string(0x1000, '\x5B');
+    std::string pages(0x10000, 'e');
+    pages.replace(0, 2, "ww");
+    const std::string manifest = pfrBlock(1, platformManifest(flash, 0x3000, 0x4000));
+    TreeModel model;
+    FfsParser parser(&model);
+    REQUIRE(parser.parse(toBytes(pfrBlock(2, manifest + pfrUpdatePages(flash, pages)))) == U_SUCCESS);
+    const UModelIndex block = firstOfSubtype(model, Types::PfrBlock, Subtypes::PlatformManifestPfrBlock);
+    REQUIRE(block.isValid());
+    const char* const reason = "not verified, the pages aren't put together\n";
+    CHECK(infoLines(model, block).find(std::string("\nFlash ranges: ") + reason) != std::string::npos);
+    CHECK(infoLines(model, model.index(0, 0, block)).find(std::string("\nHash: ") + reason) != std::string::npos);
+}
+
+TEST_CASE("The manifests in an update capsule don't tell where the flash around it starts")
+{
+    // A flash with its manifests, and an update of it with the same ones behind it
+    const std::string data = std::string(0x1000, '\x5A') + std::string(0x1000, '\x5B');
+    std::string volumeManifest = std::string("\xD4\xC2\xE7\xA8\x00\x00\x01\x00\x00\x00\x01\x00", 12);
+    volumeManifest += std::string(0x40, '\xFF');
+    const std::string platform = pfrBlock(1, platformManifest(data, 0x3000, 0x3000));
+    const std::string volume = pfrBlock(1, volumeManifest);
+    const std::string manifests = padTo(platform, 0x1000, '\xFF') + volume;
+    const std::string flash = data + manifests.substr(0, 0x1000) + padTo(volume, 0x1000, '\xFF');
+    const std::string capsule = pfrBlock(2, manifests + pfrUpdatePages(flash, "wwwweeee"));
+    const UByteArray image = toBytes(flash + ffsVolume(std::vector<std::string>(), 0x1000) + capsule);
+    TreeModel model;
+    FfsParser parser(&model);
+    REQUIRE(parser.parse(image) == U_SUCCESS);
+    const UModelIndex block = firstItem(model, Types::PfrBlock);
+    REQUIRE(model.base(block) == 0x2000);
+    CHECK(infoLines(model, block).find("\nFlash ranges: valid\n") != std::string::npos);
+    CHECK(!hasMessage(parser, "Flash ranges of the Intel PFR manifests are not verified"));
+}
+
 TEST_CASE("A part of a firmware resilience manifest that can't be read is an error")
 {
     const std::string header = std::string("\x1D\xCE\xB3\x02\x03\x00\x02\x21", 8) + std::string(0x18, '\xFF');

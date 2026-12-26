@@ -70,6 +70,28 @@ static bool mapHasPage(const UByteArray & map, const UINT32 page)
     return ((UINT8)map.at(page / PAGES_PER_BYTE) & (highestBit >> page % PAGES_PER_BYTE)) != 0;
 }
 
+bool pfrUpdateHasRange(const UByteArray & pagesHeader, const UINT32 start, const UINT32 end)
+{
+    PFR_UPDATE_HEADER header;
+    if (start >= end || !ByteReader(pagesHeader).read(0, header))
+        return false;
+    const UByteArray changed = pagesHeader.mid(sizeof(header), header.PageCount / PAGES_PER_BYTE);
+    const UINT32 pageCount = (UINT32)changed.size() * PAGES_PER_BYTE;
+    const UINT32 lastPage = (end - 1) / PFR_UPDATE_PAGE_SIZE;
+    if (lastPage >= pageCount)
+        return false;
+    // A manifest can have many ranges, so eight changed pages are passed at once
+    const UINT8 allPages = 0xFF;
+    UINT32 page = start / PFR_UPDATE_PAGE_SIZE;
+    while (page <= lastPage) {
+        const bool passesByte = page % PAGES_PER_BYTE == 0 && (UINT8)changed.at(page / PAGES_PER_BYTE) == allPages;
+        if (!passesByte && !mapHasPage(changed, page))
+            return false;
+        page += passesByte ? PAGES_PER_BYTE : 1;
+    }
+    return true;
+}
+
 // The flash that an update writes. The pages it leaves alone are blank here, as it doesn't say what they hold
 struct UpdatedFlash {
     UByteArray data;
