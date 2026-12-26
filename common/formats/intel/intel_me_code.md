@@ -145,6 +145,7 @@ all modules are mixed in the data. A chunk that comes more than once is stored o
 | MECODE-007 | error | ... partition hash is invalid | ME update image |
 | MECODE-008 | error | ... can't be unpacked: ... | Huffman data |
 | MECODE-009 | error | Huffman modules have chunks of an unknown size, ... | Huffman data |
+| MECODE-010 | warning | Glue partition ends ... bytes behind the image | ME update image |
 
 ## Decisions
 
@@ -156,6 +157,8 @@ all modules are mixed in the data. A chunk that comes more than once is stored o
 - Huffman modules without a chunk table use the one of the glue partition, and their data end where the next module
   starts. Without either table they stay a padding: the table is what places their data. Their partition keeps the size
   in the partition table.
+- An update image can end a few bytes before its glue partition does. The partition is read as far as it goes then, with a
+  warning. One that starts behind the end means that this is no update image.
 - In an update image, places in the glue table count from the start of an ME region that isn't there. The chunk table of
   another partition tells where that partition would be, and all keep their distances.
 - LZMA modules are unpacked below their item. The hash of a module covers its unpacked data, so it is checked for

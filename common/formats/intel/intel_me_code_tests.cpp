@@ -106,11 +106,26 @@ TEST_CASE("An ME 6 update image holds the glue partition its update partition pl
     CHECK(model.offset(partitions[3]) == 0x3000);
     CHECK(model.fullSize(partitions[3]) == 0x800);
     CHECK(ParserInvariants(&model).verify(image).empty());
+}
 
-    // A glue partition past the end of the image is no ME update image
+TEST_CASE("A glue partition that ends behind an ME 6 update image is read as far as it goes, with a message")
+{
+    const UByteArray image = toBytes(me6UpdateImage(true).substr(0, 0x3400));
+    TreeModel model;
+    FfsParser parser(&model);
+    REQUIRE(parser.parse(image) == U_SUCCESS);
+    REQUIRE(model.subtype(model.index(0, 0)) == Subtypes::MeUpdateImage);
+    const std::vector<UModelIndex> partitions = childrenOf(model, model.index(0, 0));
+    REQUIRE(partitions.size() == 4);
+    CHECK(model.subtype(partitions[3]) == Subtypes::GlutFptPartition);
+    CHECK(model.fullSize(partitions[3]) == 0x400);
+    CHECK(hasMessage(parser, "Glue partition ends 400h bytes behind the image"));
+    CHECK(ParserInvariants(&model).verify(image).empty());
+
+    // One that starts behind it is no ME update image
     TreeModel cutModel;
     FfsParser cutParser(&cutModel);
-    (void)cutParser.parse(toBytes(me6UpdateImage(true).substr(0, 0x3400)));
+    (void)cutParser.parse(toBytes(me6UpdateImage(true).substr(0, 0x3000)));
     CHECK(cutModel.subtype(cutModel.index(0, 0)) == Subtypes::UefiImage);
 }
 

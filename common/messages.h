@@ -334,6 +334,7 @@ enum MeCodeMessage {
     UpdatePartitionHashInvalid = MessageFormats::MeCode + 7,
     HuffmanModuleNotUnpacked = MessageFormats::MeCode + 8,
     ChunkSizeUnknown = MessageFormats::MeCode + 9,
+    GluePartitionCut = MessageFormats::MeCode + 10,
 };
 }
 

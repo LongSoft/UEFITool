@@ -819,6 +819,7 @@ USTATUS parseMeUpdateImage(ParserContext & context, const UByteArray & image, co
 
     const ByteReader reader(image);
     std::vector<MeUpdatePartition> partitions;
+    UINT64 glueMissing = 0;
     if (name == UByteArray("UPDP", 4)) {
         // An ME 6 update partition names the other code partitions of the image in entries leading to their
         // manifests, places the glue partition, if any, and ends where the first of them starts
@@ -849,9 +850,13 @@ USTATUS parseMeUpdateImage(ParserContext & context, const UByteArray & image, co
         ME_GLT_ENTRY glueEntry;
         if (glue.size() == 1 && reader.read(glue[0], glueEntry) && glueEntry.Size > 0) {
             const UINT64 offset = glue[0] + glueEntry.Offset;
-            if (offset + glueEntry.Size > (UINT64)image.size())
+            const UINT64 imageSize = (UINT64)image.size();
+            if (offset >= imageSize)
                 return U_INVALID_ME_PARTITION_TABLE;
-            MeUpdatePartition partition = { (UINT32)offset, glueEntry.Size, Subtypes::GlutFptPartition, 0, 0 };
+            // Some images end a few bytes before their glue partition does
+            const UINT64 size = std::min((UINT64)glueEntry.Size, imageSize - offset);
+            glueMissing = glueEntry.Size - size;
+            MeUpdatePartition partition = { (UINT32)offset, (UINT32)size, Subtypes::GlutFptPartition, 0, 0 };
             partitions.push_back(partition);
         }
         std::sort(partitions.begin(), partitions.end());
@@ -901,6 +906,10 @@ USTATUS parseMeUpdateImage(ParserContext & context, const UByteArray & image, co
     index = context.model->addItem(localOffset, Types::Image, Subtypes::MeUpdateImage, UString("ME update image"),
                                    UString(), UString("Version: ") + version, UByteArray(), image, UByteArray(),
                                    parent);
+
+    if (glueMissing != 0)
+        context.msgWarning(MeCodeMessages::GluePartitionCut,
+                           usprintf("Glue partition ends %Xh bytes behind the image", (UINT32)glueMissing), index);
 
     // The distances between the partitions are those they have in the ME region
     MeGlueTable glue;
