@@ -930,6 +930,7 @@ static bool isAboutOwnHash(const UINT32 message)
         case VbootMessages::FilesSignatureInvalid:
         case VbootMessages::KeyBlockSignatureInvalid:
         case QualcommMessages::SegmentHashInvalid:
+        case QualcommMessages::SignatureInvalid:
         case VolumeMessages::SignatureInvalid:
         case SectionMessages::SignatureInvalid:
         case AcmMessages::SignatureInvalid:

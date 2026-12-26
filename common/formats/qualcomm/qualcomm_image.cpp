@@ -16,6 +16,7 @@
 
 #include <algorithm>
 
+#include "../../certificates.h"
 #include "../../iteminfo.h"
 #include "../../parsercontext.h"
 #include "../../rawarea.h"
@@ -50,6 +51,8 @@ struct ImageHashes {
     bool hasTable;
     QualcommHashSegment segment;
     std::vector<SegmentHash> hashes;
+    QualcommSignatureCheck vendors;
+    QualcommSignatureCheck qualcomms;
 };
 }
 
@@ -221,6 +224,16 @@ static std::string textOf(const UByteArray & bytes)
     return std::string(bytes.constData(), (size_t)bytes.size());
 }
 
+static QualcommSignatureCheck skippedSignature(const ItemRange & signature)
+{
+    QualcommSignatureCheck check = { };
+    check.isSigned = signature.size != 0;
+    check.result = IntegrityResults::NotVerified;
+    check.chainResult = IntegrityResults::NotVerified;
+    check.reason = "there are too many images";
+    return check;
+}
+
 // The table also has places for its own segment and for those without data, which say nothing
 static ImageHashes verifySegments(ParserContext & context, const UByteArray & data, const ElfFile & file,
                                   const std::vector<SegmentGroup> & groups)
@@ -254,6 +267,14 @@ static ImageHashes verifySegments(ParserContext & context, const UByteArray & da
         }
         found.hashes.push_back(hash);
     }
+    if (context.verifiedQualcommImages == MAX_VERIFIED_QUALCOMM_IMAGES) {
+        found.vendors = skippedSignature(found.segment.vendor.signature);
+        found.qualcomms = skippedSignature(found.segment.qualcomm.signature);
+        return found;
+    }
+    context.verifiedQualcommImages++;
+    found.vendors = verifyQualcommSignature(segment, found.segment, true);
+    found.qualcomms = verifyQualcommSignature(segment, found.segment, false);
     return found;
 }
 
@@ -279,6 +300,53 @@ static UString hashInfoOf(const std::vector<ElfSegment> & members, const ImageHa
             addHashLine(label.toLocal8Bit(), found.hashes[j], info);
         }
     }
+    return info.toString();
+}
+
+static const char* schemeName(const UINT8 scheme)
+{
+    switch (scheme) {
+        case CertificateSchemes::RsaPkcs1Sha256: return "RSA PKCS#1 with IDs, SHA-256";
+        case CertificateSchemes::RsaPssSha256:   return "RSA PSS with SHA-256";
+        case CertificateSchemes::EcdsaSha384:    return "ECDSA P-384 with SHA-384";
+        default:                                 return "unknown";
+    }
+}
+
+static std::string labelOf(const char* whose, const char* what)
+{
+    return std::string(whose) + "'s " + what;
+}
+
+static void addSignatureInfo(const char* whose, const QualcommSignatureCheck & check, ItemInfo & info)
+{
+    const std::string signature = labelOf(whose, "signature");
+    if (check.result == IntegrityResults::NotVerified)
+        info.notVerified(signature.c_str(), check.reason);
+    else
+        info.result(signature.c_str(), check.result == IntegrityResults::Valid);
+    if (check.rootHash.isEmpty())
+        return; // No certificate was read
+    const std::string certificates = labelOf(whose, "certificates");
+    if (check.chainResult == IntegrityResults::NotVerified)
+        info.notVerified(certificates.c_str(), "the kind of a key isn't known");
+    else
+        info.result(certificates.c_str(), check.chainResult == IntegrityResults::Valid);
+    if (!check.signer.isEmpty())
+        info.text(labelOf(whose, "signer").c_str(), check.signer);
+    info.text(labelOf(whose, "scheme").c_str(), UString(schemeName(check.scheme)));
+    info.text(labelOf(whose, "root certificate hash").c_str(), hexBytes(textOf(check.rootHash)));
+}
+
+static UString signaturesInfo(const ImageHashes & found)
+{
+    ItemInfo info;
+    if (found.vendors.isSigned)
+        addSignatureInfo("Vendor", found.vendors, info);
+    else
+        info.text("Vendor's signature", UString("none"));
+    if (found.qualcomms.isSigned)
+        addSignatureInfo("Qualcomm", found.qualcomms, info);
     return info.toString();
 }
 
@@ -363,6 +431,57 @@ static UString infoOf(const ElfFile & file)
     return info.toString();
 }
 
+static void addSignatureRecords(ParserContext & context, const UModelIndex & hashSegment,
+                                const ImageHashes & found, const bool isVendors)
+{
+    const QualcommSignatureCheck & check = isVendors ? found.vendors : found.qualcomms;
+    const QualcommHashSegment & hashes = found.segment;
+    const QualcommSigner & signer = isVendors ? hashes.vendor : hashes.qualcomm;
+    if (!check.isSigned)
+        return;
+    // A signature is only as good as the certificates of its key
+    UINT8 result = check.result;
+    if (result == IntegrityResults::Valid)
+        result = check.chainResult;
+    const bool isCurve = check.scheme == CertificateSchemes::EcdsaSha384;
+    const UINT16 algorithm = isCurve ? TCG_HASH_ALGORITHM_ID_SHA384 : TCG_HASH_ALGORITHM_ID_SHA256;
+    const UINT32 base = context.model->base(hashSegment);
+    // The parts up to the table lie behind each other. Only the metadata of the other signer isn't covered
+    std::vector<ItemRange> covered;
+    const ItemRange front = { 0, hashes.commonMetadata.offset + hashes.commonMetadata.size };
+    const ItemRange parts[] = { front, signer.metadata, hashes.table };
+    for (size_t i = 0; i < sizeof(parts) / sizeof(parts[0]); i++) {
+        if (parts[i].size == 0)
+            continue;
+        if (!covered.empty() && covered.back().offset + covered.back().size == parts[i].offset)
+            covered.back().size += parts[i].size;
+        else
+            covered.push_back(parts[i]);
+    }
+    context.integrityGroups++;
+    for (size_t i = 0; i < covered.size(); i++)
+        context.addIntegrity(hashSegment, IntegrityMechanisms::QualcommSignature, algorithm, result,
+                             context.integrityGroups, base + covered[i].offset, covered[i].size);
+    const UINT32 end = signer.certificates.offset + signer.certificates.size;
+    context.addSignatureBlock(hashSegment, base + signer.signature.offset, base + end);
+}
+
+static void addSignatureMessages(ParserContext & context, const UModelIndex & hashSegment,
+                                 const ImageHashes & found)
+{
+    const QualcommSignatureCheck* const checks[] = { &found.vendors, &found.qualcomms };
+    static const char* const invalid[] = { "Vendor's signature of the hashes is invalid",
+                                           "Qualcomm's signature of the hashes is invalid" };
+    static const char* const rootless[] = { "Certificates of the vendor's signature don't lead to its root",
+                                            "Certificates of Qualcomm's signature don't lead to its root" };
+    for (size_t i = 0; i < sizeof(checks) / sizeof(checks[0]); i++) {
+        if (checks[i]->result == IntegrityResults::Invalid)
+            context.msgError(QualcommMessages::SignatureInvalid, UString(invalid[i]), hashSegment);
+        if (checks[i]->chainResult == IntegrityResults::Invalid)
+            context.msgError(QualcommMessages::CertificatesInvalid, UString(rootless[i]), hashSegment);
+    }
+}
+
 // Only what lies in the image as it is can be told by its place there
 static void addHashRecords(ParserContext & context, const UModelIndex & image, const UModelIndex & hashSegment,
                            const ImageHashes & found)
@@ -378,6 +497,8 @@ static void addHashRecords(ParserContext & context, const UModelIndex & image, c
         context.addStoredHash(hashSegment, context.integrityGroups, found.segment.algorithm, hash.place,
                               StoredHashForms::Plain);
     }
+    addSignatureRecords(context, hashSegment, found, true);
+    addSignatureRecords(context, hashSegment, found, false);
 }
 
 static void parseSegments(ParserContext & context, const UByteArray & data, const SegmentGroup & group,
@@ -386,12 +507,15 @@ static void parseSegments(ParserContext & context, const UByteArray & data, cons
     TreeModel* model = context.model;
     const bool isHashSegment = group.isHashSegment();
     const UINT8 type = isHashSegment ? Types::QualcommHashSegment : Types::ElfSegment;
-    const UString hashInfo = isHashSegment ? hashSegmentInfo(found) : hashInfoOf(group.members, found);
+    UString hashInfo = isHashSegment ? hashSegmentInfo(found) : hashInfoOf(group.members, found);
+    if (isHashSegment && found.hasTable)
+        hashInfo += signaturesInfo(found);
     const UByteArray body = data.mid((int)group.offset, (int)(group.end - group.offset));
     const UModelIndex index = model->addItem(group.offset, type, 0, nameOf(group), UString(),
                                              infoOf(group) + hashInfo, UByteArray(), body, UByteArray(), image);
     if (isHashSegment) {
         addHashRecords(context, image, index, found);
+        addSignatureMessages(context, index, found);
         return;
     }
     UINT64 address = 0;

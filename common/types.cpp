@@ -723,6 +723,7 @@ UString integrityMechanismToUString(const UINT8 mechanism)
         case IntegrityMechanisms::CbfsHeadersHash:      return UString("CBFS headers hash");
         case IntegrityMechanisms::FlashMapHash:         return UString("Flash map hash");
         case IntegrityMechanisms::QualcommSegmentHash:  return UString("Qualcomm segment hash");
+        case IntegrityMechanisms::QualcommSignature:    return UString("Qualcomm image signature");
     }
 
     return usprintf("Unknown %02Xh", mechanism);

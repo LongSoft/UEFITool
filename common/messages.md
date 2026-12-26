@@ -86,6 +86,7 @@ The GUI shows the level and the number, and a double click leads to the item.
 | CBFS | CBFS, the file system of coreboot images | [coreboot_cbfs.md](formats/coreboot/coreboot_cbfs.md) |
 | SLIC | SLIC public keys and markers | [microsoft_slic.md](formats/microsoft/microsoft_slic.md) |
 | VBOOT | key blocks of verified boot | [coreboot_vboot.md](formats/coreboot/coreboot_vboot.md) |
+| QCOM | images of Qualcomm boards | [qualcomm_image.md](formats/qualcomm/qualcomm_image.md), [qualcomm_hash_segment.md](formats/qualcomm/qualcomm_hash_segment.md) |
 | CTRL | Firmware of controllers | below |
 | MCHP | Manifests of Microchip controllers | [microchip_manifest.md](formats/controllers/microchip_manifest.md) |
 

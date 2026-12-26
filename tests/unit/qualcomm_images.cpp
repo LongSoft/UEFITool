@@ -19,6 +19,7 @@
 #include "../../common/formats/qualcomm/qualcomm_hash_segment.h"
 #include "../../common/formats/qualcomm/qualcomm_image.h"
 #include "../../common/utility.h"
+#include "certificate_chains.h"
 #include "image_helpers.h"
 
 static const size_t SEGMENT_STEP = 0x10;
@@ -197,14 +198,89 @@ std::string TestHashSegment::make() const
         + vendorCertificates;
 }
 
-std::string hashedElfFile(TestElfFile file, TestHashSegment hashes, const bool isShort)
+static const char VENDORS_SIGNATURE_3[] =
+    "3970F00215AE928FA6B0EADB4232CF0B3BC807C3C63E11ED53EAAFE3C008E7E149EF06C9D95E2E3EA9B5141C0D8D536C1DA06025"
+    "2831074393E4B25124538CB65EA25DC4356C7EA90A17E090F915A1565E325B21E1129549E53CBB5C7AD8861D3A40629EB569432F"
+    "354F866CD2374E7A6797D7B3A9F7E08FF5DABCB04EADCB2A017C8D83CF26917F8ECBB8A72F4433B5EEE577DCEEA8BC49DA7583D4"
+    "030BF85CA9BE18288CAD096202FCB6C00D98B4F0949F90F218674A7A91F45FAEB8EEE8F6725687C3251E0AFF2DC07730CADFD5B4"
+    "DDFF7F73392EA9C5BEBC2C21F1210D0FC633DEECA55EB9C1688052C81F53D5128F988F752A54C05BC2BE247911F4920C";
+
+static const char QUALCOMMS_SIGNATURE_5[] =
+    "B125803F32B3D88502EC5DD00E764CAA4CDAC9B495EB1F97B389012435A9B0297445E2CB5B0886B4B7A6241FD6C8E100E6595475"
+    "BEA8CF5BD16127FCD40CB8481D841A1016B37A154B8A479837AC93228055B60500591697DAABB94497FCCF8A5C1D93D64FC5F4C0"
+    "D1D80E8DDC47A0827DFCF2D7CC4B475BD2B2BD781B56516A156C368278B7246B05403F4833C6C6960EEF5BFD649CE3FDE83BD5BD"
+    "B6E37418419953B4C9FC9F4558A4AD1C1E7745D00F167E158CC2531A95DCBE925646417170CFC12AC64E021382F3612F2A6160CC"
+    "49F490905540B79322695AAD3878CC33C1D771AB6B0666E278EE423A2D2CA721C945FC5BF99890F7691497BCA8F44B5A";
+
+static const char VENDORS_SIGNATURE_5[] =
+    "7F6BB794CF817B7006FEE016B82F7B43DE407043E4B64E898A39A3C3320185E036831356531D0C493DB645B992B15AED8D69E24F"
+    "5CAFB6D569018B30AF5890D9DB5229605A83BC2379B6C44A3D1C62794E92EA5717BD24F1BCAFDE1FE928A839BB7371207D65F67B"
+    "9BC2AFA0C73CBFE546E2CB15BA734F8FAA9609DEEA090C3EAD45780EE7EEEB1C970A7BCC9072B41E26EE97E2CE651CB481BE6740"
+    "3317E8B14D6D8105601A2B39B9A1877BFA45BBBBB53C6C002E11A60F7025AC2AAAC954F9945FCD44DAC0A4B83084C9766868B038"
+    "EC05F5FEAF02866AACD4A2E799C90E680128C00CE33E6FB423AEA8145933D2F5A4EFD89C27F392D1F46D4AA6C64C5ED3";
+
+static const char QUALCOMMS_SIGNATURE_6[] =
+    "3066023100C2DBDAC213F355D698A4CAEBBA0266BFFC34178E1A67914D2D97DA05FACC4B48DA2BEB7E22464297DE869EBC9983C2"
+    "98023100A3674144C2C19B98E9B9F110AD476C316658B3E0A9860DDE6139F15EF1B7C92B8ABD73F46D56234793A8056647A24AA4";
+
+static const char VENDORS_SIGNATURE_6[] =
+    "3065023100A72B29229A5A2A2146E2C941FBC5C48571B2A8E29AB6587C5C1D1411682F562EB6C33023BE0AC5921F2A2757FF3A08"
+    "5E02303B2B9D6C1DAAC88DA7146458AA2D6F145E26148D7FFCA18DCDB0583396E6F9EC81C83D75B9C4307F1608DFE7DF8A89CE";
+
+static const char VENDORS_SIGNATURE_7[] =
+    "306402307B5A8D15D953E000A5D6BF6E57B5CB3BD0390F1A040CEF53832258AE9E44D5675DA12F62255AA186F7A7F84194A2464E"
+    "023038C06D480697A7D2310C7F26AF587BE6C016FDDC3EA34AB544539CF4084AF340E911F1087D1B3E2204B2CB2A4480FF8C";
+
+static const char QUALCOMMS_SIGNATURE_8[] =
+    "3065023100DE09FA0EA55022236109430A903D4B417B57398F7662D161EA3681776957A4B8F4B6C88DEDAA9B3BE7F1FA8C63A1C5"
+    "DB02300BA64DD8030A659C4C19D2FDD6518DBCF313B0FDC2DD0E8BD3D77BF81977EB76D1566C017F7472726E3E3EE6950ECD35";
+
+static const char VENDORS_SIGNATURE_8[] =
+    "3066023100F4C960D9551354E0B4242950F0E959DA29F20AFC1BC6D80941842A9EE4D2847138A53DA4FC6536151B0885A8C6A76B"
+    "08023100DF7B0EA53AE1669CA19F28B8B0734652296AC6AEF7E804CBC9A43DA23E2B0D0F9313579402C995A6FF4E84944DCFECBE";
+
+static const char* vendorsSignature(const UINT32 version)
+{
+    switch (version) {
+        case QUALCOMM_HASH_VERSION_3: return VENDORS_SIGNATURE_3;
+        case QUALCOMM_HASH_VERSION_5: return VENDORS_SIGNATURE_5;
+        case QUALCOMM_HASH_VERSION_6: return VENDORS_SIGNATURE_6;
+        case QUALCOMM_HASH_VERSION_7: return VENDORS_SIGNATURE_7;
+        case QUALCOMM_HASH_VERSION_8: return VENDORS_SIGNATURE_8;
+        default:                      return "";
+    }
+}
+
+static const char* qualcommsSignature(const UINT32 version)
+{
+    switch (version) {
+        case QUALCOMM_HASH_VERSION_5: return QUALCOMMS_SIGNATURE_5;
+        case QUALCOMM_HASH_VERSION_6: return QUALCOMMS_SIGNATURE_6;
+        case QUALCOMM_HASH_VERSION_8: return QUALCOMMS_SIGNATURE_8;
+        default:                      return "";
+    }
+}
+
+static size_t hashSegmentOf(const TestElfFile & file)
 {
     size_t own = 0;
     while (file.segments[own].kind != QualcommSegments::Hashes)
         own++;
+    return own;
+}
+
+static std::string withHashSegment(TestElfFile file, const TestHashSegment & hashes)
+{
+    file.segments[hashSegmentOf(file)].data = hashes.make();
+    return file.make();
+}
+
+void fillHashTable(TestElfFile file, TestHashSegment & hashes, const bool isShort)
+{
+    const size_t own = hashSegmentOf(file);
     const size_t hashSize = isShort ? SHA256_HASH_SIZE : SHA384_HASH_SIZE;
     const std::string none(hashSize, '\0');
-    hashes.table = std::string(file.count() * none.size(), '\0');
+    hashes.table = std::string(file.count() * hashSize, '\0');
     file.segments[own].data = hashes.make();
     const std::string image = file.make();
     hashes.table.clear();
@@ -216,6 +292,58 @@ std::string hashedElfFile(TestElfFile file, TestHashSegment hashes, const bool i
         const bool isHashed = i != own && size != 0;
         hashes.table += isHashed ? sha2(image.substr(places[i], size), !isShort) : none;
     }
-    file.segments[own].data = hashes.make();
-    return file.make();
+}
+
+std::string hashedElfFile(TestElfFile file, TestHashSegment hashes, const bool isShort)
+{
+    fillHashTable(file, hashes, isShort);
+    return withHashSegment(file, hashes);
+}
+
+// A curve's signature has the same room in every file, with zeros behind a shorter one
+static const size_t CURVE_SIGNATURE_SIZE = 0x68;
+static const size_t RSA_SIGNATURE_SIZE = 0x100;
+static const size_t COMMON_METADATA_SIZE = 0x18;
+
+static std::string signatureOf(const char* const digits, const size_t size)
+{
+    std::string signature = bytesOfHex(digits);
+    signature.resize(size);
+    return signature;
+}
+
+TestSignedImage::TestSignedImage(const UINT32 version) : file(elfFileWith("signed image")), hashes(version)
+{
+    static const UINT32 UEFI = 9;
+    const bool isCurve = version >= QUALCOMM_HASH_VERSION_6;
+    const TestChain vendors = isCurve ? ecdsaVendorChain() : rsaPssChain();
+    hashes.vendorCertificates = vendors.certificates;
+    if (version == QUALCOMM_HASH_VERSION_3)
+        hashes.vendorCertificates = rsaIdsChain().certificates;
+    if (version == QUALCOMM_HASH_VERSION_5)
+        hashes.qualcommCertificates = rsaPssChain().certificates;
+    else if (version == QUALCOMM_HASH_VERSION_6 || version == QUALCOMM_HASH_VERSION_8)
+        hashes.qualcommCertificates = ecdsaChipChain().certificates;
+    if (version == QUALCOMM_HASH_VERSION_6) {
+        hashes.qualcommMetadata = std::string(sizeof(QUALCOMM_METADATA_6), 'q');
+        hashes.vendorMetadata = std::string(sizeof(QUALCOMM_METADATA_6), '\0');
+        putField(hashes.vendorMetadata, offsetof(QUALCOMM_METADATA, SoftwareId), UEFI);
+    }
+    else if (isCurve) {
+        hashes.commonMetadata = std::string(COMMON_METADATA_SIZE, '\0');
+        putField(hashes.commonMetadata, offsetof(QUALCOMM_METADATA, SoftwareId), UEFI);
+        hashes.vendorMetadata = std::string(sizeof(QUALCOMM_METADATA_7), 'v');
+    }
+    if (version == QUALCOMM_HASH_VERSION_8)
+        hashes.qualcommMetadata = std::string(sizeof(QUALCOMM_METADATA_7), 'q');
+    const size_t size = isCurve ? CURVE_SIGNATURE_SIZE : RSA_SIGNATURE_SIZE;
+    hashes.vendorSignature = signatureOf(vendorsSignature(version), size);
+    if (!hashes.qualcommCertificates.empty())
+        hashes.qualcommSignature = signatureOf(qualcommsSignature(version), size);
+    fillHashTable(file, hashes, !isCurve);
+}
+
+std::string TestSignedImage::make() const
+{
+    return withHashSegment(file, hashes);
 }

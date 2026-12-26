@@ -165,12 +165,28 @@ struct QualcommHashSegment {
     QualcommTarget target;
     QualcommSigner qualcomm;
     QualcommSigner vendor;
+    bool hasThirdSigner;
+};
+
+// What came out for the signature of the vendor or Qualcomm
+struct QualcommSignatureCheck {
+    bool isSigned;      // False also for a signature of zeros
+    UINT8 scheme;       // One of CertificateSchemes. That of PKCS#1 stands for the one with IDs
+    UINT8 result;       // Of the signature, one of IntegrityResults
+    UINT8 chainResult;  // Of the certificates
+    const char* reason; // Why the signature isn't verified, or NULL
+    UString signer;
+    UByteArray rootHash; // Of the last certificate, by the algorithm of the table
 };
 
 // The table has a hash for each segment of the file. Returns false for an unknown version, and for parts or a
 // table that don't fit into the segment
 bool readQualcommHashSegment(const UByteArray & segment, const size_t segmentCount, QualcommHashSegment & hashes);
 
+// That the certificates lead to a root says nothing about a device's trust in it. The device has a hash in fuses
+// that the root has to have
+QualcommSignatureCheck verifyQualcommSignature(const UByteArray & segment, const QualcommHashSegment & hashes,
+                                               const bool isVendors);
 // Which program the ID stands for, or an empty text
 UString qualcommSoftwareName(const UINT32 id);
 

@@ -31,7 +31,7 @@ The table has a hash for each segment, in the order of the list in the ELF file.
 without data mean nothing.
 
 The metadata say which boards the image is for: `QUALCOMM_METADATA_6` in version 6, `QUALCOMM_METADATA_7` later. The vendor's count, or
-Qualcomm's if there are none.
+Qualcomm's if there are none. Older versions have none, and the software ID is in the first certificate.
 
 ## Where it is
 
@@ -44,8 +44,34 @@ By the kind of the segment. The version has to be a known one, all parts have to
 
 ## What is verified
 
-The hash of each segment with data: SHA-256 if the hashes have 20h bytes, SHA-384 if they have 30h. The results are in the info of the
-segments.
+- **The hash of each segment with data:** SHA-256 if the hashes have 20h bytes, SHA-384 if they have 30h. The results are in the info of
+  the segments.
+- **The signatures of the vendor and of Qualcomm,** with the key of the first certificate behind each. They cover everything from the
+  header to the end of the table.
+- **The certificates:** each one has to be signed by the next one. The last one is the root, which nothing in the file vouches for.
+
+How the hash is signed follows from the first certificate:
+
+| Key | Its own signature | Signature of the hashes |
+|-----|-------------------|-------------------------|
+| on the curve P-384 | any | ECDSA with SHA-384 |
+| RSA | RSASSA-PSS | RSASSA-PSS with SHA-256 |
+| RSA | PKCS#1 | PKCS#1 of a bare hash that has the IDs in it |
+
+The bare hash is made like an HMAC: SHA-256 of the software ID, each byte combined with 36h, and the SHA-256 of the data; then SHA-256 of
+the hardware ID, each byte combined with 5Ch, and the first result. Both IDs have 8 bytes, the highest one first, and come from the name
+in the first certificate, such as `01 0000000000000009 SW_ID` and `02 0011223344556677 HW_ID`.
+
+With two signers, each one covers the header and metadata as if the other one hadn't signed: the sizes of the other one's signature and
+certificates count as 0, and its metadata as zeros. Its size of the metadata stays. The vendor in version 5 is an exception and covers the
+header as it is.
+
+## Messages
+
+| Number | Level | Message | Cause |
+|--------|-------|---------|-------|
+| QCOM-002 | error | Vendor's signature of the hashes is invalid | the header, the metadata or a hash changed. The same with Qualcomm's |
+| QCOM-003 | error | Certificates of the vendor's signature don't lead to its root | a certificate changed, or one is missing |
 
 ## Example
 
@@ -54,6 +80,11 @@ segments.
     Software ID: 9h (UEFI)
     Vendor ID: 51h
     Anti-rollback version: 0
+    Vendor's signature: valid
+    Vendor's certificates: valid
+    Vendor's signer: Example Signer
+    Vendor's scheme: ECDSA P-384 with SHA-384
+    Vendor's root certificate hash: 5F2C...
 
 ## Decisions
 
@@ -62,16 +93,17 @@ segments.
 - **Addresses in the place of sizes:** the fields for Qualcomm's signature hold addresses in version 3, and the second one also in files
   of version 5 that Qualcomm didn't sign. So the size of its certificates counts only with a signature.
 - **A hash segment that shares data with others** is a segment like any other, and nothing is read from it.
+- **No word about trust:** a device compares the hash of the root certificate with the one in its fuses. The file can't tell whether they
+  are the same, so the info only shows the hash, made with the algorithm of the table.
+- **The record of a signature** is invalid too if only the certificates are.
+- **At most 64 files** of an image are verified, as each takes several signatures.
 - **Serial numbers** can bind an image to single devices. The info says how many there are, but doesn't show them.
-
-## Not done yet
-
-- The signatures aren't verified.
 
 ## Not known
 
 - Most fields of the metadata.
+- What the other signers cover if version 8 has a third signature. They aren't verified then.
 
 ## For the image builder
 
-A changed segment needs a new hash, and the signatures cover the table.
+A changed segment needs a new hash, which the signatures cover.

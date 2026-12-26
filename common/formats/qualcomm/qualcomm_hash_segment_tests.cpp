@@ -20,6 +20,8 @@
 #include "../../../tests/unit/image_helpers.h"
 #include "../../../tests/unit/qualcomm_images.h"
 #include "../../../tests/unit/unit_tests.h"
+#include "../../certificates.h"
+#include "../../records.h"
 #include "../../utility.h"
 #include "qualcomm_hash_segment.h"
 
@@ -290,4 +292,148 @@ TEST_CASE("The software ID is in the metadata, from version 6 on")
     }
 }
 
+static QualcommSignatureCheck checkOf(const std::string & segment, const bool isVendors)
+{
+    QualcommHashSegment hashes = { };
+    REQUIRE(readQualcommHashSegment(bytesOf(segment), SEGMENTS, hashes));
+    return verifyQualcommSignature(bytesOf(segment), hashes, isVendors);
+}
+
+TEST_CASE("The signatures of the vendor and of Qualcomm are verified with their certificates")
+{
+    for (size_t i = 0; i < VERSIONS; i++) {
+        CAPTURE(versions[i]);
+        const TestSignedImage image(versions[i]);
+        const std::string segment = image.hashes.make();
+        const QualcommSignatureCheck vendors = checkOf(segment, true);
+        CHECK(vendors.isSigned);
+        CHECK(vendors.result == IntegrityResults::Valid);
+        CHECK(vendors.chainResult == IntegrityResults::Valid);
+        const bool isCurve = versions[i] >= QUALCOMM_HASH_VERSION_6;
+        const char* const name = isCurve ? "Test Vendor Signer" : "Test Signer";
+        CHECK(str(vendors.signer) == name);
+        const int hashSize = isCurve ? SHA384_HASH_SIZE : SHA256_HASH_SIZE;
+        CHECK(vendors.rootHash.size() == hashSize);
+        const QualcommSignatureCheck qualcomms = checkOf(segment, false);
+        CHECK(qualcomms.isSigned == !image.hashes.qualcommSignature.empty());
+        if (!qualcomms.isSigned)
+            continue;
+        CHECK(qualcomms.result == IntegrityResults::Valid);
+        CHECK(qualcomms.chainResult == IntegrityResults::Valid);
+    }
+}
+
+TEST_CASE("The hash of the root certificate is that of the last one")
+{
+    const TestSignedImage image(QUALCOMM_HASH_VERSION_7);
+    const std::vector<Certificate> chain = readCertificates(bytesOf(image.hashes.vendorCertificates));
+    REQUIRE(chain.size() == 3);
+    CHECK(checkOf(image.hashes.make(), true).rootHash == hashOf(TCG_HASH_ALGORITHM_ID_SHA384, chain.back().bytes));
+}
+
+TEST_CASE("A signer doesn't cover the metadata of the other one")
+{
+    for (int isVendors = 0; isVendors <= 1; isVendors++) {
+        CAPTURE(isVendors);
+        TestSignedImage image(QUALCOMM_HASH_VERSION_8);
+        std::string & metadata = isVendors != 0 ? image.hashes.vendorMetadata : image.hashes.qualcommMetadata;
+        metadata.back() ^= 1;
+        const std::string segment = image.hashes.make();
+        CHECK(checkOf(segment, isVendors != 0).result == IntegrityResults::Invalid);
+        CHECK(checkOf(segment, isVendors == 0).result == IntegrityResults::Valid);
+    }
+}
+
+TEST_CASE("Both signers cover the table of hashes")
+{
+    for (size_t i = 0; i < VERSIONS; i++) {
+        CAPTURE(versions[i]);
+        TestSignedImage image(versions[i]);
+        image.hashes.table[0] ^= 1;
+        const std::string segment = image.hashes.make();
+        CHECK(checkOf(segment, true).result == IntegrityResults::Invalid);
+        const QualcommSignatureCheck qualcomms = checkOf(segment, false);
+        if (qualcomms.isSigned)
+            CHECK(qualcomms.result == IntegrityResults::Invalid);
+    }
+}
+
+TEST_CASE("A changed certificate breaks the chain and not the signature")
+{
+    TestSignedImage image(QUALCOMM_HASH_VERSION_7);
+    std::string & certificates = image.hashes.vendorCertificates;
+    const size_t name = certificates.find("Test Vendor Signer");
+    REQUIRE(name != std::string::npos);
+    certificates[name] = 'B';
+    const QualcommSignatureCheck check = checkOf(image.hashes.make(), true);
+    CHECK(check.result == IntegrityResults::Valid);
+    CHECK(check.chainResult == IntegrityResults::Invalid);
+    CHECK(str(check.signer) == "Best Vendor Signer");
+}
+
+TEST_CASE("A signature of zeros is none")
+{
+    TestSignedImage image(QUALCOMM_HASH_VERSION_7);
+    image.hashes.vendorSignature.assign(image.hashes.vendorSignature.size(), '\0');
+    CHECK_FALSE(checkOf(image.hashes.make(), true).isSigned);
+}
+
+static std::string reasonOf(const TestSignedImage & image)
+{
+    const QualcommSignatureCheck check = checkOf(image.hashes.make(), true);
+    CHECK(check.isSigned);
+    CHECK(check.result == IntegrityResults::NotVerified);
+    REQUIRE(check.reason != NULL);
+    return check.reason;
+}
+
+TEST_CASE("A signature that can't be verified comes with the reason")
+{
+    TestSignedImage image(QUALCOMM_HASH_VERSION_8);
+    TestSignedImage old(QUALCOMM_HASH_VERSION_3);
+    SUBCASE("No certificate")
+    {
+        image.hashes.vendorCertificates.assign(0x20, '\xFF');
+        CHECK(reasonOf(image) == "there is no certificate");
+    }
+    SUBCASE("Another kind of key")
+    {
+        const std::string curve("\x2B\x81\x04\x00\x22", 5);
+        const size_t place = image.hashes.vendorCertificates.find(curve);
+        REQUIRE(place != std::string::npos);
+        image.hashes.vendorCertificates[place + curve.size() - 1] = '\x23';
+        CHECK(reasonOf(image) == "the kind of key isn't known");
+    }
+    SUBCASE("No IDs in the certificate")
+    {
+        const size_t place = old.hashes.vendorCertificates.find("HW_ID");
+        REQUIRE(place != std::string::npos);
+        old.hashes.vendorCertificates[place] = 'X';
+        CHECK(reasonOf(old) == "the certificate has no IDs");
+    }
+    SUBCASE("A third signer")
+    {
+        image.hashes.otherSignature = std::string(0x68, 's');
+        CHECK(reasonOf(image) == "there is a third signature");
+    }
+}
+
+TEST_CASE("The software ID of older versions is in the first certificate")
+{
+    for (UINT32 version = QUALCOMM_HASH_VERSION_3; version <= QUALCOMM_HASH_VERSION_5; version += 2) {
+        CAPTURE(version);
+        TestSignedImage image(version);
+        QualcommHashSegment hashes = { };
+        REQUIRE(readQualcommHashSegment(bytesOf(image.hashes.make()), SEGMENTS, hashes));
+        CHECK(hashes.hasSoftwareId);
+        CHECK(hashes.softwareId == QualcommSoftware::Uefi);
+        const size_t place = image.hashes.vendorCertificates.find("SW_ID");
+        REQUIRE(place != std::string::npos);
+        image.hashes.vendorCertificates[place - 2] = 'G'; // No digit
+        REQUIRE(readQualcommHashSegment(bytesOf(image.hashes.make()), SEGMENTS, hashes));
+        CHECK_FALSE(hashes.hasSoftwareId);
+    }
+}
+
+TEST_SUITE_END();
 }

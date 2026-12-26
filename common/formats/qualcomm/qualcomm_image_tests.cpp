@@ -334,6 +334,129 @@ TEST_CASE("The info of a hash segment shows what is set in the metadata, and no 
     CHECK(info.find("287454020") == std::string::npos);
 }
 
+static std::string hashSegmentInfo(const Parsed & image)
+{
+    return str(image.model.info(firstItem(image.model, Types::QualcommHashSegment)));
+}
+
+static std::vector<INTEGRITY_RECORD> signatureRecords(const Parsed & image)
+{
+    return integrityOf(image.model, firstItem(image.model, Types::QualcommHashSegment),
+                       IntegrityMechanisms::QualcommSignature);
+}
+
+TEST_CASE("The info of a signed image tells who signed it and how")
+{
+    const Parsed image(AROUND + TestSignedImage(QUALCOMM_HASH_VERSION_8).make());
+    const std::string info = hashSegmentInfo(image);
+    CAPTURE(info);
+    CHECK(info.find("Vendor's signature: valid\n") != std::string::npos);
+    CHECK(info.find("Vendor's certificates: valid\n") != std::string::npos);
+    CHECK(info.find("Vendor's signer: Test Vendor Signer\n") != std::string::npos);
+    CHECK(info.find("Vendor's scheme: ECDSA P-384 with SHA-384\n") != std::string::npos);
+    CHECK(info.find("Vendor's root certificate hash: ") != std::string::npos);
+    CHECK(info.find("Qualcomm's signature: valid\n") != std::string::npos);
+    CHECK(info.find("Qualcomm's signer: Test Chip Signer\n") != std::string::npos);
+    CHECK(image.messagesWith("QCOM") == 0);
+    CHECK(image.messagesWith("ignature") == 0);
+
+    const Parsed old(AROUND + TestSignedImage(QUALCOMM_HASH_VERSION_3).make());
+    const std::string oldInfo = hashSegmentInfo(old);
+    CHECK(oldInfo.find("Vendor's scheme: RSA PKCS#1 with IDs, SHA-256\n") != std::string::npos);
+    CHECK(oldInfo.find("Qualcomm's") == std::string::npos);
+    CHECK(str(old.model.text(firstItem(old.model, Types::QualcommImage))) == "UEFI");
+
+    const Parsed pss(AROUND + TestSignedImage(QUALCOMM_HASH_VERSION_5).make());
+    CHECK(hashSegmentInfo(pss).find("Vendor's scheme: RSA PSS with SHA-256\n") != std::string::npos);
+}
+
+TEST_CASE("A signer without a name has no line")
+{
+    TestSignedImage test(QUALCOMM_HASH_VERSION_7);
+    const std::string commonName("\x06\x03\x55\x04\x03", 5);
+    std::string & certificates = test.hashes.vendorCertificates;
+    const size_t subject = certificates.find("Test Vendor Signer");
+    REQUIRE(subject != std::string::npos);
+    const size_t place = certificates.rfind(commonName, subject);
+    REQUIRE(place != std::string::npos);
+    certificates[place + commonName.size() - 1] = '\x0A'; // The name of an organization
+    const std::string info = hashSegmentInfo(Parsed(AROUND + test.make()));
+    CHECK(info.find("Vendor's signature: valid\n") != std::string::npos);
+    CHECK(info.find("Vendor's signer") == std::string::npos);
+}
+
+TEST_CASE("Wrong signatures and certificates have a message each")
+{
+    TestSignedImage test(QUALCOMM_HASH_VERSION_8);
+    test.hashes.qualcommMetadata.back() ^= 1;
+    const size_t name = test.hashes.vendorCertificates.find("Test Vendor Signer");
+    REQUIRE(name != std::string::npos);
+    test.hashes.vendorCertificates[name] = 'B';
+    const Parsed image(AROUND + test.make());
+    CHECK(image.messagesWith("Qualcomm's signature of the hashes is invalid") == 1);
+    CHECK(image.messagesWith("Vendor's signature of the hashes is invalid") == 0);
+    CHECK(image.messagesWith("Certificates of the vendor's signature don't lead to its root") == 1);
+    CHECK(image.messagesWith("Certificates of Qualcomm's signature don't lead to its root") == 0);
+    const std::vector<INTEGRITY_RECORD> records = signatureRecords(image);
+    REQUIRE_FALSE(records.empty());
+    for (size_t i = 0; i < records.size(); i++)
+        CHECK(records[i].result == IntegrityResults::Invalid); // One for the signature, one for the certificates
+}
+
+TEST_CASE("A signature covers the header, the metadata of its signer and the table")
+{
+    const TestSignedImage test(QUALCOMM_HASH_VERSION_8);
+    const Parsed image(AROUND + test.make());
+    const UModelIndex segment = firstItem(image.model, Types::QualcommHashSegment);
+    const UINT32 base = image.model.base(segment);
+    const TestHashSegment & hashes = test.hashes;
+    const UINT32 start = (UINT32)(sizeof(QUALCOMM_HASH_HEADER_8) + hashes.commonMetadata.size());
+    const UINT32 vendors = start + (UINT32)hashes.qualcommMetadata.size();
+    const UINT32 table = vendors + (UINT32)hashes.vendorMetadata.size();
+    const UINT32 tableEnd = table + (UINT32)hashes.table.size();
+    std::string covered;
+    const std::vector<INTEGRITY_RECORD> records = signatureRecords(image);
+    for (size_t i = 0; i < records.size(); i++) {
+        CHECK(records[i].result == IntegrityResults::Valid);
+        covered += str(usprintf("%Xh+%Xh\n", (UINT32)records[i].offset - base, (UINT32)records[i].size));
+    }
+    CHECK(covered
+          == str(usprintf("0h+%Xh\n%Xh+%Xh\n0h+%Xh\n%Xh+%Xh\n", start, vendors, tableEnd - vendors, vendors, table,
+                          tableEnd - table)));
+}
+
+TEST_CASE("Only so many images are verified, as signatures take time")
+{
+    const std::string signedImage = TestSignedImage(QUALCOMM_HASH_VERSION_7).make();
+    std::string images;
+    for (int i = 0; i <= MAX_VERIFIED_QUALCOMM_IMAGES; i++)
+        images += signedImage;
+    const Parsed image(AROUND + images);
+    const std::vector<UModelIndex> items =
+        childrenOf(image.model, firstItem(image.model, Types::QualcommImage).parent());
+    int valid = 0;
+    int skipped = 0;
+    for (size_t i = 0; i < items.size(); i++) {
+        const UModelIndex segment = firstItem(image.model, Types::QualcommHashSegment, items[i]);
+        if (image.model.type(items[i]) != Types::QualcommImage || !segment.isValid())
+            continue;
+        const std::string info = str(image.model.info(segment));
+        if (info.find("Vendor's signature: valid\n") != std::string::npos)
+            valid++;
+        if (info.find("Vendor's signature: not verified, there are too many images\n") != std::string::npos)
+            skipped++;
+    }
+    CHECK(valid == MAX_VERIFIED_QUALCOMM_IMAGES);
+    CHECK(skipped == 1);
+}
+
+TEST_CASE("An image without a signature says so")
+{
+    const Parsed image(AROUND + hashedElfFile(elfFileWith(volumeWithFile()), uefiHashes()));
+    CHECK(hashSegmentInfo(image).find("Vendor's signature: none\n") != std::string::npos);
+    CHECK(signatureRecords(image).empty());
+}
+
 TEST_CASE("A software ID without a known name is shown as its number")
 {
     TestHashSegment hashes = uefiHashes();

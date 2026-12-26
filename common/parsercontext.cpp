@@ -38,6 +38,7 @@ void ParserContext::reset(const UByteArray & image)
     unpackedBlocks = 0;
     verifiedAcms = 0;
     verifiedVolumes = 0;
+    verifiedQualcommImages = 0;
     verifiedManifests = 0;
     protectedRanges.clear();
     ibbHashes.clear();

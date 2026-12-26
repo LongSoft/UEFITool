@@ -166,7 +166,8 @@ enum : UINT8 {
     VbootSignature = 53,
     CbfsHeadersHash = 54,
     FlashMapHash = 55,
-    QualcommSegmentHash = 56
+    QualcommSegmentHash = 56,
+    QualcommSignature = 57
 };
 }
 
@@ -181,6 +182,7 @@ inline bool isSignatureMechanism(const UINT8 mechanism)
         case IntegrityMechanisms::BiosGuardSignature:
         case IntegrityMechanisms::HpSignature:
         case IntegrityMechanisms::HpHashTableSignature:
+        case IntegrityMechanisms::QualcommSignature:
         case IntegrityMechanisms::ControllerRanges:
         case IntegrityMechanisms::AcmSignature:
         case IntegrityMechanisms::VolumeSignature:

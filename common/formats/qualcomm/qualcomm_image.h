@@ -26,9 +26,13 @@
 struct ParserContext;
 struct RawAreaSearch;
 
+#define MAX_VERIFIED_QUALCOMM_IMAGES 64 // Of one image. Real ones hold up to 14
+
 namespace QualcommMessages {
 enum QualcommMessage {
     SegmentHashInvalid = MessageFormats::Qualcomm + 1,
+    SignatureInvalid = MessageFormats::Qualcomm + 2,
+    CertificatesInvalid = MessageFormats::Qualcomm + 3,
 };
 }
 

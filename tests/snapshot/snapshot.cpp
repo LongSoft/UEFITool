@@ -263,6 +263,7 @@ static std::string integrityMechanismName(const UINT8 mechanism)
         case IntegrityMechanisms::CbfsHeadersHash:      return "cbfs-headers-hash";
         case IntegrityMechanisms::FlashMapHash:         return "flash-map-hash";
         case IntegrityMechanisms::QualcommSegmentHash:  return "qualcomm-segment-hash";
+        case IntegrityMechanisms::QualcommSignature:    return "qualcomm-signature";
         case IntegrityMechanisms::BiosGuardSignature:   return "bios-guard-signature";
         case IntegrityMechanisms::BootGuardBsis:        return "boot-guard-bsis";
         case IntegrityMechanisms::DellVolumeHash:       return "dell-volume-hash";

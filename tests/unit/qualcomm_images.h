@@ -75,6 +75,19 @@ struct TestHashSegment {
     std::string make() const;
 };
 
+// Fills in the hashes of all other segments with data: SHA-384 ones, or SHA-256 ones if they are short
+void fillHashTable(TestElfFile file, TestHashSegment & hashes, const bool isShort = false);
+
+// A small UEFI image with right hashes, and right signatures of test keys: in version 3 with IDs, in version 5
+// with RSASSA-PSS, later with ECDSA. In versions 5, 6 and 8 Qualcomm signed it too, and not only the vendor
+struct TestSignedImage {
+    TestElfFile file;
+    TestHashSegment hashes;
+
+    explicit TestSignedImage(const UINT32 version);
+    std::string make() const; // With the hash segment as it is now, right or not
+};
+
 // The file with this hash segment in the place of its own one, which gets right hashes of all other segments with
 // data: SHA-384 ones, or SHA-256 ones if they are short
 std::string hashedElfFile(TestElfFile file, TestHashSegment hashes, const bool isShort = false);
