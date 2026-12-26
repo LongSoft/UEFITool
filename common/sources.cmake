@@ -184,6 +184,15 @@ SET(COMMON_SOURCES
  third-party/brotli/dec/prefix.c
  third-party/brotli/dec/state.c
  third-party/brotli/dec/static_init.c
+ third-party/zstd/common/entropy_common.c
+ third-party/zstd/common/error_private.c
+ third-party/zstd/common/fse_decompress.c
+ third-party/zstd/common/xxhash.c
+ third-party/zstd/common/zstd_common.c
+ third-party/zstd/decompress/huf_decompress.c
+ third-party/zstd/decompress/zstd_ddict.c
+ third-party/zstd/decompress/zstd_decompress.c
+ third-party/zstd/decompress/zstd_decompress_block.c
  third-party/LZMA/LzmaDecompress.c
  third-party/LZMA/SDK/C/Bra.c
  third-party/LZMA/SDK/C/Bra86.c
@@ -285,6 +294,19 @@ SET(COMMON_BUILDER_SOURCES
  third-party/brotli/enc/static_dict.c
  third-party/brotli/enc/static_dict_lut.c
  third-party/brotli/enc/utf8_util.c
+ third-party/zstd/compress/fse_compress.c
+ third-party/zstd/compress/hist.c
+ third-party/zstd/compress/huf_compress.c
+ third-party/zstd/compress/zstd_compress.c
+ third-party/zstd/compress/zstd_compress_literals.c
+ third-party/zstd/compress/zstd_compress_sequences.c
+ third-party/zstd/compress/zstd_compress_superblock.c
+ third-party/zstd/compress/zstd_double_fast.c
+ third-party/zstd/compress/zstd_fast.c
+ third-party/zstd/compress/zstd_lazy.c
+ third-party/zstd/compress/zstd_ldm.c
+ third-party/zstd/compress/zstd_opt.c
+ third-party/zstd/compress/zstd_preSplit.c
 )
 
 FOREACH(LIST_NAME COMMON_SOURCES COMMON_NONQT_SOURCES COMMON_BUILDER_SOURCES)

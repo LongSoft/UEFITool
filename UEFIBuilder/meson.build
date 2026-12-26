@@ -10,6 +10,7 @@ executable(
     uefitoolbuilder,
     lzma,
     brotli,
+    zstd,
     xz,
     uefitoolcommon,
   ],

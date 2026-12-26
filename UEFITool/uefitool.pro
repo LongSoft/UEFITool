@@ -523,6 +523,28 @@ SOURCES += uefitool_main.cpp \
  ../common/third-party/brotli/enc/static_dict.c \
  ../common/third-party/brotli/enc/static_dict_lut.c \
  ../common/third-party/brotli/enc/utf8_util.c \
+ ../common/third-party/zstd/common/entropy_common.c \
+ ../common/third-party/zstd/common/error_private.c \
+ ../common/third-party/zstd/common/fse_decompress.c \
+ ../common/third-party/zstd/common/xxhash.c \
+ ../common/third-party/zstd/common/zstd_common.c \
+ ../common/third-party/zstd/decompress/huf_decompress.c \
+ ../common/third-party/zstd/decompress/zstd_ddict.c \
+ ../common/third-party/zstd/decompress/zstd_decompress.c \
+ ../common/third-party/zstd/decompress/zstd_decompress_block.c \
+ ../common/third-party/zstd/compress/fse_compress.c \
+ ../common/third-party/zstd/compress/hist.c \
+ ../common/third-party/zstd/compress/huf_compress.c \
+ ../common/third-party/zstd/compress/zstd_compress.c \
+ ../common/third-party/zstd/compress/zstd_compress_literals.c \
+ ../common/third-party/zstd/compress/zstd_compress_sequences.c \
+ ../common/third-party/zstd/compress/zstd_compress_superblock.c \
+ ../common/third-party/zstd/compress/zstd_double_fast.c \
+ ../common/third-party/zstd/compress/zstd_fast.c \
+ ../common/third-party/zstd/compress/zstd_lazy.c \
+ ../common/third-party/zstd/compress/zstd_ldm.c \
+ ../common/third-party/zstd/compress/zstd_opt.c \
+ ../common/third-party/zstd/compress/zstd_preSplit.c \
  ../common/third-party/LZMA/LzmaCompress.c \
  ../common/third-party/LZMA/LzmaDecompress.c \
  ../common/third-party/LZMA/SDK/C/CpuArch.c \

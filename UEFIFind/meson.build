@@ -7,6 +7,7 @@ executable(
   link_with: [
     lzma,
     brotli,
+    zstd,
     xz,
     uefitoolcommon,
   ],

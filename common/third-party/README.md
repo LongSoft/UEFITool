@@ -14,6 +14,7 @@ The code here keeps the style of its project: it is neither formatted nor checke
 | `LZMA` | [EDK2](https://github.com/tianocore/edk2) | adapted | LZMA streams of firmware sections |
 | `xz` | [XZ Embedded](https://github.com/tukaani-project/xz-embedded) | commit `52f2742` | XZ streams |
 | `zlib` | [zlib](https://github.com/madler/zlib) | 1.4 | zlib and GZip data, CRC-32 |
+| `zstd` | [Zstandard](https://github.com/facebook/zstd) | 1.5.7 | Files of coreboot packed with Zstandard |
 
 ## How changes are marked
 
@@ -79,3 +80,11 @@ fails. The project has no releases, so the version is the commit the files were 
 The C files of the library, without the project's folders of examples, tests and ports.
 
 - **`gzguts.h`:** it includes `unistd.h` everywhere but on Windows, as macOS needs it.
+
+## zstd
+
+From the project's `lib` folder: `zstd.h`, `zstd_errors.h`, and the files of `common`, `compress` and `decompress` that one
+thread needs. The dictionary builder, the formats of versions before 1.0, the threads and the assembler are left out. Only
+builds with the image builder need `compress`, which it packs with.
+
+- **`common/portability_macros.h`:** `ZSTD_DISABLE_ASM` is defined, as the file with assembler isn't here.
