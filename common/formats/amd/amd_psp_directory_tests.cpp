@@ -150,6 +150,50 @@ TEST_CASE("A PSP directory entry of the SEV driver's type is S3 NV data when no 
     }
 }
 
+TEST_CASE("A PSP directory entry for the BIOS directory that leads to other data is a file")
+{
+    const UINT32 directoryOffset = 0x21000; // Those of the image that the helper makes
+    const UINT32 fileOffset = 0x24000;
+    const UINT32 fileSize = 0x1000;
+    // A packed file that begins with zeros, one that begins with other data, and nothing
+    std::string packed(fileSize, 'p');
+    packed.replace(0, 0x14, std::string(0x14, '\0'));
+    const struct {
+        std::string file;
+        bool isFile;
+        const char* message;
+    } cases[] = {
+        { packed, true, "" },
+        { std::string(fileSize, 'p'), true, "" },
+        { std::string(fileSize, '\0'), false, "There is no directory table at offset" },
+        { std::string(fileSize, '\xFF'), false, "There is no directory table at offset" },
+    };
+    for (size_t i = 0; i < sizeof(cases) / sizeof(cases[0]); i++) {
+        CAPTURE(i);
+        std::string bytes = amdImageWithPspFile(cases[i].file, fileSize);
+        const std::string directory = amdDirectory(
+            AMD_PSP_DIRECTORY_HEADER_SIGNATURE,
+            std::vector<std::string>(1, pspEntry(AMD_FW_BIOS_TABLE, fileSize, 0xFFFC0000 + fileOffset)));
+        bytes.replace(directoryOffset, directory.size(), directory);
+        const UByteArray image = toBytes(bytes);
+        TreeModel model;
+        FfsParser parser(&model);
+        REQUIRE(parser.parse(image) == U_SUCCESS);
+        const UModelIndex found = model.findByBase(fileOffset);
+        CHECK((model.type(found) == Types::PspFile) == cases[i].isFile);
+        if (cases[i].isFile) {
+            CHECK(model.name(found) == UString("unknown"));
+            CHECK(model.text(found) == UString("Type 49h"));
+            CHECK(messageCount(parser, "directory") == 0);
+        }
+        else {
+            CHECK(messageCount(parser, cases[i].message) == 1);
+            CHECK(messageCount(parser, "Failed to parse PSP directory file: BIOS L2 A/B directory") == 1);
+        }
+        CHECK(ParserInvariants(&model).verify(image).empty());
+    }
+}
+
 TEST_CASE("A BIOS directory entry of type 99h is named Video BIOS only for a display controller's ROM")
 {
     // A PCI expansion ROM with its PCI data structure at 40h, of a display controller, and one of a network

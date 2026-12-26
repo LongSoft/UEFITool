@@ -615,6 +615,18 @@ static bool parseBiosEntryTarget(ParserContext & context, const UByteArray & amd
     return false;
 }
 
+// Whether an entry of the type that leads to the BIOS directory has a file instead, as on Hygon processors. A
+// packed one begins with zeros, so only an empty place counts as a missing directory
+static bool isFileOfDirectoryType(const UByteArray & amdImage, const AMD_PSP_DIRECTORY_ENTRY & e,
+                                  const UINT32 fileOffset)
+{
+    UINT32 cookie = 0;
+    return e.Type == AMD_FW_BIOS_TABLE
+        && ByteReader(amdImage).read(fileOffset, cookie)
+        && !isAmdDirectoryCookie(cookie)
+        && !isEmptyPlace(amdImage.mid((int)fileOffset, (int)e.Size));
+}
+
 // Parses what a PSP directory entry at offset leads to: a level 2 directory, a recovery slot, the BIOS directory,
 // or a file, which is listed to be added once the directories are parsed. Returns whether the entry leads to a
 // directory now in the tree, which names it
@@ -625,7 +637,8 @@ static bool parsePspEntryTarget(ParserContext & context, const UByteArray & amdI
     TreeModel* model = context.model;
     const ByteReader reader(amdImage);
     const bool slotEntry = e.Type == AMD_FW_RECOVERYAB_A || e.Type == AMD_FW_RECOVERYAB_B;
-    const bool directoryEntry = e.Type == AMD_FW_L2_PTR || slotEntry || e.Type == AMD_FW_BIOS_TABLE;
+    const bool biosEntry = e.Type == AMD_FW_BIOS_TABLE && !isFileOfDirectoryType(amdImage, e, fileOffset);
+    const bool directoryEntry = e.Type == AMD_FW_L2_PTR || slotEntry || biosEntry;
     if (!directoryEntry) {
         // A directory can name a copy of the structure where other firmware has been put since
         UINT32 signature = 0;
@@ -793,6 +806,8 @@ USTATUS pspParsePSPEntries(ParserContext & context, const UByteArray & amdImage,
             && reader.read(fileOffset, fileHeader)
             && fileHeader.Signature != AMD_PSP_FILE_HEADER_SIGNATURE)
             fileName = "S3 NV data";
+        if (isFileOfDirectoryType(amdImage, e, fileOffset))
+            fileName = UNKNOWN_FILE_NAME;
         // Add PSP table entry image tree item
         UModelIndex entryIndex;
         if (!probe)
