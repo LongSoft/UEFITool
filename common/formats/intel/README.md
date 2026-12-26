@@ -12,7 +12,8 @@ Formats of Intel's platforms.
 - The [BIOS info table](intel_bios_info.md) says where the manifests of Boot Guard and the microcode are, as the
   [FIT](intel_fit.md) does.
 - The hash of the key that signs [PFR blocks](intel_pfr.md) can be in the [firmware of a
-  controller](../controllers/controller_firmware.md).
+  controller](../controllers/controller_firmware.md). The [pages](intel_pfr_update.md) of an update capsule make up an
+  [Intel image](intel_image.md).
 - The startup [ACM](intel_acm.md) starts the chain of [Boot Guard](intel_boot_guard.md), which the FIT leads to. The
   [key manifest](intel_key_manifest.md) is its next part, and can have the hash of the root key of PFR too. The [boot
   policy](intel_boot_policy.md) ends it. Platforms without a chipset read the hash that starts the chain from a
@@ -34,6 +35,7 @@ Formats of Intel's platforms.
 |--------|------------|
 | [Firmware interface table](intel_fit.md) | what the processor needs before the BIOS starts |
 | [Intel PFR blocks](intel_pfr.md) | signed blocks of the platform firmware resilience |
+| [Pages of Intel PFR update capsules](intel_pfr_update.md) | what an update of the platform firmware resilience writes to the flash |
 | [Intel FSP boot manifest](intel_fsp.md) | hashes of the parts of the firmware support package |
 | [FSP info header](intel_fsp_info.md) | what a component of the firmware support package is |
 | [FSP settings](intel_fsp_settings.md) | the settings a component of the firmware support package was built with |

@@ -32,6 +32,7 @@ enum PfrMessage {
     DefinitionUnreadable = MessageFormats::Pfr + 7,
     AttestationManifestUnreadable = MessageFormats::Pfr + 8,
     RangesNotVerified = MessageFormats::Pfr + 9,
+    UpdatePagesUnreadable = MessageFormats::Pfr + 10,
 };
 }
 
@@ -48,8 +49,11 @@ enum PfrMessage {
 
 // Manifests of the chipset's flash and of the firmware volumes in it share a type, and their signatures tell
 // them apart
+#define PFR_CONTENT_CONTROLLER_CAPSULE   0
 #define PFR_CONTENT_PCH_MANIFEST         1
 #define PFR_CONTENT_PCH_UPDATE_CAPSULE   2
+#define PFR_CONTENT_BMC_MANIFEST         3
+#define PFR_CONTENT_BMC_UPDATE_CAPSULE   4
 #define PFR_CONTENT_ATTESTATION_MANIFEST 6
 
 typedef struct PFR_BLOCK_HEADER_ {

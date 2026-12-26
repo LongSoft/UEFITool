@@ -32,6 +32,7 @@
 #include "../../utility.h"
 #include "../formats.h"
 #include "intel_fit.h"
+#include "intel_pfr_update.h"
 
 // A range of the flash, with the hash that a manifest has of it. Most ranges of the platform's manifest have none
 struct PfrRange {
@@ -474,6 +475,19 @@ static void recordPfrContentHash(ParserContext & context, const UModelIndex & it
     context.addOwnProtection(item, protection);
 }
 
+// What the type alone tells, which the two manifests of the chipset's flash share
+static UINT8 pfrBlockSubtype(const UINT32 contentType)
+{
+    switch (contentType) {
+        case PFR_CONTENT_CONTROLLER_CAPSULE:   return Subtypes::ControllerCapsulePfrBlock;
+        case PFR_CONTENT_PCH_UPDATE_CAPSULE:   return Subtypes::UpdateCapsulePfrBlock;
+        case PFR_CONTENT_BMC_MANIFEST:         return Subtypes::BmcManifestPfrBlock;
+        case PFR_CONTENT_BMC_UPDATE_CAPSULE:   return Subtypes::BmcCapsulePfrBlock;
+        case PFR_CONTENT_ATTESTATION_MANIFEST: return Subtypes::AttestationManifestPfrBlock;
+        default:                               return Subtypes::UnknownPfrBlock;
+    }
+}
+
 USTATUS parsePfrBlock(ParserContext & context, const UByteArray & block, const UINT32 localOffset,
                       const UModelIndex & parent)
 {
@@ -490,15 +504,11 @@ USTATUS parsePfrBlock(ParserContext & context, const UByteArray & block, const U
     const bool chipsetManifest = blockHeader.ContentType == PFR_CONTENT_PCH_MANIFEST;
     const bool platformManifest = chipsetManifest && manifest.Signature == PFR_PLATFORM_MANIFEST_SIGNATURE;
     const bool volumeManifest = chipsetManifest && manifest.Signature == PFR_VOLUME_MANIFEST_SIGNATURE;
-    UINT8 subtype = Subtypes::UnknownPfrBlock;
+    UINT8 subtype = pfrBlockSubtype(blockHeader.ContentType);
     if (platformManifest)
         subtype = Subtypes::PlatformManifestPfrBlock;
     else if (volumeManifest)
         subtype = Subtypes::VolumeManifestPfrBlock;
-    else if (blockHeader.ContentType == PFR_CONTENT_PCH_UPDATE_CAPSULE)
-        subtype = Subtypes::UpdateCapsulePfrBlock;
-    else if (blockHeader.ContentType == PFR_CONTENT_ATTESTATION_MANIFEST)
-        subtype = Subtypes::AttestationManifestPfrBlock;
 
     UINT8 hash256[sizeof(blockHeader.Sha256)];
     UINT8 hash384[sizeof(blockHeader.Sha384)];
@@ -550,12 +560,20 @@ USTATUS parsePfrBlock(ParserContext & context, const UByteArray & block, const U
     if (model->inImage(index))
         context.verifyLater(ItemLists::IntelPfrBlocks, index);
 
-    // A capsule leaves out the erased pages of the flash, so what looks like a volume in it isn't a whole one
+    // A capsule leaves out some pages of the flash, so without the maps of the pages, what looks like a volume in
+    // it isn't a whole one
+    const bool isCapsule = subtype == Subtypes::UpdateCapsulePfrBlock;
+    if (isCapsule && !pfrUpdateHasPages(context, content)) {
+        context.msgError(
+            PfrMessages::UpdatePagesUnreadable,
+            UString("Pages of the Intel PFR update capsule can't be read. ") + UString(pfrReportRequest), index);
+        return U_SUCCESS;
+    }
     if (isManifest)
         parsePfrManifest(context, index);
     else if (attestationSize != 0)
         parsePfrMeasurements(model, index, (UINT8)content.at(attestationSize - sizeof(UINT32)));
-    else if (blockHeader.ContentType != PFR_CONTENT_PCH_UPDATE_CAPSULE)
+    else
         (void)parseRawArea(context, index);
     return U_SUCCESS;
 }

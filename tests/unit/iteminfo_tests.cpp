@@ -222,6 +222,28 @@ TEST_CASE("Item info takes over the lines of another one")
     CHECK(str(info.toString()) == "Bus: 1\nVendor: Acme\n");
 }
 
+TEST_CASE("The wrong results in an info become results that weren't verified")
+{
+    ItemInfo info;
+    info.hex("Value", 0x12);
+    info.checksum("Header checksum", 0x12, 0x34, 2);
+    info.checksum("Data checksum", 0x12, 0x12, 2);
+    info.result("Signature", false);
+    info.result("Hash", true);
+    info.hash("Image hash", "abc", "abd");
+    info.text("Text", UString("an invalid name"));
+    const std::string expected = "Value: 12h\nHeader checksum: 12h, not verified\nData checksum: 12h, valid\n"
+                                 "Signature: not verified\nHash: valid\nImage hash: not verified\n"
+                                 "  Stored hash: 616263\nText: an invalid name\n";
+    CHECK(str(withoutWrongResults(info.toString())) == expected);
+    CHECK(str(withoutWrongResults(info.lines())) == expected.substr(0, expected.size() - 1));
+    CHECK(str(withoutWrongResults(UString())) == "");
+
+    // Values too long for the line of their label go on below it, one phrase a line
+    CHECK(str(withoutWrongResults(UString("Checksum:\n  1234h\n  invalid\n  should be 5678h\nName: a")))
+          == "Checksum:\n  1234h\n  not verified\nName: a");
+}
+
 TEST_CASE("Item info keeps the rows of a table below its heading as they are")
 {
     // Columns line up by the spaces in the rows, the last of which are kept

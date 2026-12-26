@@ -5,7 +5,8 @@ with them before the platform starts, and restores it from a backup when that fa
 
 - **Code:** `intel_pfr.h` has the structures with all their fields, `intel_pfr.cpp` the parser and the
   verification, `intel_pfr_tests.cpp` the tests.
-- **Items:** a block. A manifest has a child item for each of its definitions or measurements.
+- **Items:** a block. A manifest has a child item for each of its definitions or measurements, and an update capsule
+  the manifests and the [pages](intel_pfr_update.md) in it.
 
 | Item type | Subtype | Shown as |
 |-----------|---------|----------|
@@ -13,6 +14,9 @@ with them before the platform starts, and restores it from a backup when that fa
 | | `VolumeManifestPfrBlock` | PFR block, Firmware volume manifest |
 | | `UpdateCapsulePfrBlock` | PFR block, PCH update capsule |
 | | `AttestationManifestPfrBlock` | PFR block, Attestation firmware manifest |
+| | `ControllerCapsulePfrBlock` | PFR block, Controller update capsule |
+| | `BmcManifestPfrBlock` | PFR block, BMC firmware manifest |
+| | `BmcCapsulePfrBlock` | PFR block, BMC update capsule |
 | | `UnknownPfrBlock` | PFR block, Unknown |
 | `PfrBlockEntry` | `DefinitionPfrBlockEntry` | PFR block entry, Definition |
 | | `MeasurementPfrBlockEntry` | PFR block entry, Measurement |
@@ -44,6 +48,9 @@ Intel PFR block                           PFR block        Attestation firmware 
     Measurement manifest                  PFR block entry  Measurement
     Padding                               Padding          Empty (FFh)
 Intel PFR block                           PFR block        PCH update capsule
+    Intel PFR block                       PFR block        Platform firmware manifest
+    Intel PFR block                       PFR block        Firmware volume manifest
+    Update pages                          PFR block entry  Update pages
 ```
 
 The info of the first block:
@@ -87,10 +94,16 @@ tag: `PFR_ROOT_KEY_TAG` (A757A046h), `PFR_SIGNING_KEY_TAG` (14711C2Fh) and `PFR_
 
 | Type of the content | What | Child items |
 |---------------------|------|-------------|
+| `PFR_CONTENT_CONTROLLER_CAPSULE` (0) | firmware for the controller that verifies the flash | what the raw area search finds |
 | `PFR_CONTENT_PCH_MANIFEST` (1) | a manifest | one for each definition |
-| `PFR_CONTENT_PCH_UPDATE_CAPSULE` (2) | an update capsule for the flash of the chipset | none |
+| `PFR_CONTENT_PCH_UPDATE_CAPSULE` (2) | an update capsule for the flash of the chipset | the manifests and the pages |
+| `PFR_CONTENT_BMC_MANIFEST` (3) | the manifest of the flash of the BMC | what the raw area search finds |
+| `PFR_CONTENT_BMC_UPDATE_CAPSULE` (4) | an update capsule for the flash of the BMC | the manifest and the pages |
 | `PFR_CONTENT_ATTESTATION_MANIFEST` (6) | what a device has to answer with | one for each measurement |
-| other | firmware or a manifest of a controller, or something unknown | what the raw area search finds |
+| other | something unknown | what the raw area search finds |
+
+An update capsule starts with a copy of every manifest, each at the start of a page. The [pages](intel_pfr_update.md)
+follow the last one at once.
 
 A manifest is a `PFR_MANIFEST_HEADER` (20h bytes) and then definitions, up to an FFh. Its signature tells whose
 manifest it is: `PFR_PLATFORM_MANIFEST_SIGNATURE` (02B3CE1Dh) is the platform's, `PFR_VOLUME_MANIFEST_SIGNATURE`
@@ -176,8 +189,9 @@ The content hashes are verified while parsing, the others once the whole image i
 | PFR-007 | error | Definition of type ... in the Intel PFR manifest can't be read | its type is new, or it doesn't fit |
 | PFR-008 | error | Intel PFR attestation manifest can't be read | its layout is new, or it doesn't fit |
 | PFR-009 | warning | Flash ranges of the Intel PFR manifests are not verified | the image doesn't hold them, or the start of the flash isn't known |
+| PFR-010 | error | Pages of the Intel PFR update capsule can't be read | their layout is new, or they don't fit |
 
-The two "can't be read" messages ask for a report with the image, because it can show something new. A single
+The three "can't be read" messages ask for a report with the image, because it can show something new. A single
 range that can't be verified says why in its info, and has no message.
 
 ## Decisions
@@ -196,18 +210,11 @@ range that can't be verified says why in its info, and has no message.
 | The hash of the firmware in it is shown, but not verified | what exactly it covers isn't known |
 | A definition of an unknown type ends the list, with an error | without its size, the next one can't be found |
 | The blank rest of the last page is the block's alignment bytes | the size in the header leaves it out |
-| An update capsule stays whole | erased pages are left out of it, so a volume found in it would have holes |
+| An update capsule whose pages can't be read stays whole | pages are left out of it, so a volume found in it would have holes |
 | In decompressed data, only the content hash is verified | the controller reads the flash |
 | At most `MAX_PFR_DEFINITIONS` (256) definitions of a manifest are read | damaged data must not take forever |
 | At most `MAX_VERIFIED_PFR_BLOCKS` (32) blocks are verified | the same |
 | The bytes hashed and searched count for the one limit of all formats, `MAX_HASHED_IMAGE_SIZES` | the same |
-
-## Not done yet
-
-- **Unpacking update capsules.** The content starts with a copy of every manifest, each at the start of a page.
-  Then comes a header with the tag `CBP_` (80h bytes), the page size and the number of pages, two bitmaps with a
-  bit for each page, and the pages themselves. The first bitmap has the pages the update erases, the second those
-  it then writes, which are the ones that follow. The first page is the highest bit of the first byte.
 
 ## Not known
 

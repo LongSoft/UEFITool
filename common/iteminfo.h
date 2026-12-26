@@ -94,4 +94,8 @@ struct InfoLine {
 // The checksums that an info calls invalid. A format without a message for them says so nowhere else
 std::vector<InfoLine> wrongChecksums(const UString & info);
 
+// An info whose checksums, hashes and signatures that are wrong are said to be not verified instead, for an item
+// with bytes that aren't known
+UString withoutWrongResults(const UString & info);
+
 #endif // ITEMINFO_H

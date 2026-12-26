@@ -51,6 +51,8 @@
 #include "../../common/formats/intel/intel_me_code.h"
 #include "../../common/formats/intel/intel_me_manifest.h"
 #include "../../common/formats/intel/intel_microcode.h"
+#include "../../common/formats/intel/intel_pfr.h"
+#include "../../common/formats/intel/intel_pfr_update.h"
 #include "../../common/formats/intel/intel_vbt.h"
 #include "../../common/formats/uefi/uefi_acpi.h"
 #include "../../common/formats/uefi/uefi_file.h"
@@ -307,6 +309,44 @@ std::string intelImage(const bool reserved)
     if (reserved)
         image += std::string(0x1000, '\x5A');
     return image;
+}
+
+std::string pfrBlock(const UINT32 type, const std::string & content)
+{
+    PFR_BLOCK_HEADER header = { };
+    header.Signature = PFR_BLOCK_SIGNATURE;
+    header.ContentSize = (UINT32)content.size();
+    header.ContentType = type;
+    sha384(content.data(), (unsigned long)content.size(), header.Sha384);
+    std::string block = std::string(reinterpret_cast<const char*>(&header), sizeof(header));
+    block.resize(PFR_BLOCK_CONTENT_OFFSET, '\0');
+    put(block, PFR_BLOCK_KEYS_OFFSET, PFR_BLOCK_KEYS_SIGNATURE, sizeof(UINT32));
+    return block + content;
+}
+
+std::string pfrUpdatePages(const std::string & flash, const std::string & pages)
+{
+    std::string changed(pages.size() / 8, '\0');
+    std::string stored(pages.size() / 8, '\0');
+    std::string data;
+    for (size_t i = 0; i < pages.size(); i++) {
+        const char bit = (char)(0x80 >> i % 8);
+        if (pages[i] == 'w' || pages[i] == 'e')
+            changed[i / 8] |= bit;
+        if (pages[i] == 'w') {
+            stored[i / 8] |= bit;
+            data += padTo(flash.substr(i * 0x1000, 0x1000), 0x1000, '\xFF');
+        }
+    }
+    PFR_UPDATE_HEADER header = { };
+    header.Signature = PFR_UPDATE_SIGNATURE;
+    header.Version = 2;
+    header.PageSize = PFR_UPDATE_PAGE_SIZE;
+    header.PatternSize = 1;
+    header.Pattern = ERASED_BYTE;
+    header.PageCount = (UINT32)pages.size();
+    header.DataSize = (UINT32)data.size();
+    return std::string(reinterpret_cast<const char*>(&header), sizeof(header)) + changed + stored + data;
 }
 
 UByteArray imageWithControllerFirmware(const std::string & area)

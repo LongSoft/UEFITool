@@ -34,19 +34,6 @@ namespace {
 
 TEST_SUITE_BEGIN("intel_pfr");
 
-// A signed block of Intel's platform firmware resilience: the header with the hash of the content, the tag of the
-// block with the keys and signatures, and the content at 400h
-static std::string pfrBlock(const UINT32 type, const std::string & content)
-{
-    std::string block(0x400, '\0');
-    put(block, 0x00, 0xB6EAFD19, 4);
-    put(block, 0x04, content.size(), 4);
-    put(block, 0x08, type, 4);
-    sha384(content.data(), (unsigned long)content.size(), reinterpret_cast<UINT8*>(&block[0x30]));
-    put(block, 0x80, 0xF27F28D7, 4);
-    return block + content;
-}
-
 TEST_CASE("Intel's signed firmware resilience blocks are items with their content as the subtype")
 {
     const std::string volume = ffsVolume(std::vector<std::string>(), 0x1000);
@@ -70,13 +57,18 @@ TEST_CASE("Intel's signed firmware resilience blocks are items with their conten
         { pfrBlock(6, std::string(0x100, 'a')), "Attestation firmware manifest",
           "Content: Attestation firmware manifest\nContent type: 6h\n"
           "Content SHA-256 hash: not set\nContent SHA-384 hash: valid" },
-        // The pages of an update capsule are packed, so the volume in this one isn't parsed
+        // An update capsule holds pages of the flash, so the volume in this one isn't parsed
         { pfrBlock(2, volume), "PCH update capsule",
           "Content: PCH update capsule\nContent type: 2h\n"
           "Content SHA-256 hash: not set\nContent SHA-384 hash: valid" },
-        // Blocks of type 0 hold other firmware
-        { pfrBlock(0, volume), "Unknown",
-          "Content type: 0h\nContent SHA-256 hash: not set\nContent SHA-384 hash: valid" },
+        // Blocks of other types hold other firmware
+        { pfrBlock(0, volume), "Controller update capsule",
+          "Content: Controller update capsule\nContent type: 0h\n"
+          "Content SHA-256 hash: not set\nContent SHA-384 hash: valid" },
+        { pfrBlock(3, std::string(0x100, 'a')), "BMC firmware manifest", "Content: BMC firmware manifest\n" },
+        { pfrBlock(4, std::string(0x100, 'a')), "BMC update capsule", "Content: BMC update capsule\n" },
+        { pfrBlock(5, std::string(0x100, 'a')), "Unknown",
+          "Content type: 5h\nContent SHA-256 hash: not set\nContent SHA-384 hash: valid" },
     };
     for (size_t i = 0; i < sizeof(cases) / sizeof(cases[0]); i++) {
         CAPTURE(i);

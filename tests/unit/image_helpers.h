@@ -84,6 +84,14 @@ std::string intelDescriptor(const std::vector<std::vector<UINT16>> & regions);
 // an empty volume, and a Reserved1 region in block 4 when asked for
 std::string intelImage(const bool reserved);
 
+// A signed block of Intel's platform firmware resilience: the header with the hash of the content, the tag of the
+// block with the keys and signatures, and the content at 400h
+std::string pfrBlock(const UINT32 type, const std::string & content);
+
+// The pages of an update capsule for the flash, with a letter for each page: w writes it, e erases it, and any
+// other one leaves it alone. The number of pages is a multiple of 8
+std::string pfrUpdatePages(const std::string & flash, const std::string & pages);
+
 // A Boot Guard v2 key signature: a 2048-bit RSA key of modulus bytes C3h and exponent 10001h, and a signature that
 // doesn't verify
 std::string keySignatureV2();

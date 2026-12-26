@@ -77,6 +77,7 @@
 #include "intel/intel_key_manifest.h"
 #include "intel/intel_microcode.h"
 #include "intel/intel_pfr.h"
+#include "intel/intel_pfr_update.h"
 #include "intel/intel_platform_boot_policy.h"
 #include "intel/intel_vbt.h"
 #include "lenovo/lenovo_area_table.h"
@@ -245,6 +246,8 @@ static const RawAreaFormat formatTable[] = {
       intelFspManifestSize, parseIntelFspManifest },
     { PFR_BLOCK_SIGNATURE, WHOLE_VALUE, 0, Types::PfrBlock, PFR_BLOCK_ALIGNMENT,
       pfrBlockSize, parsePfrBlock },
+    { PFR_UPDATE_SIGNATURE, WHOLE_VALUE, 0, Types::PfrBlockEntry, 0,
+      pfrUpdatePagesSize, parsePfrUpdatePages },
     { CONTROLLER_DIRECTORY_SIGNATURE, WHOLE_VALUE, 0, Types::ControllerDirectory, 0,
       controllerDirectorySize, parseControllerDirectory },
     { CONTROLLER_MANIFEST_SIGNATURE, WHOLE_VALUE, 0, Types::ControllerManifest, 0,

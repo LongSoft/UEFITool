@@ -544,12 +544,20 @@ UString itemSubtypeToUString(const UINT8 type, const UINT8 subtype)
                 return UString("PCH update capsule");
             if (subtype == Subtypes::AttestationManifestPfrBlock)
                 return UString("Attestation firmware manifest");
+            if (subtype == Subtypes::ControllerCapsulePfrBlock)
+                return UString("Controller update capsule");
+            if (subtype == Subtypes::BmcManifestPfrBlock)
+                return UString("BMC firmware manifest");
+            if (subtype == Subtypes::BmcCapsulePfrBlock)
+                return UString("BMC update capsule");
             break;
         case Types::PfrBlockEntry:
             if (subtype == Subtypes::DefinitionPfrBlockEntry)
                 return UString("Definition");
             if (subtype == Subtypes::MeasurementPfrBlockEntry)
                 return UString("Measurement");
+            if (subtype == Subtypes::UpdatePagesPfrBlockEntry)
+                return UString("Update pages");
             break;
         case Types::ControllerDirectory:
         case Types::ControllerDirectoryEntry:

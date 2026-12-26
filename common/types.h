@@ -495,11 +495,15 @@ enum PfrBlockSubtypes {
     VolumeManifestPfrBlock,
     UpdateCapsulePfrBlock,
     AttestationManifestPfrBlock,
+    ControllerCapsulePfrBlock,
+    BmcManifestPfrBlock,
+    BmcCapsulePfrBlock,
 };
 
 enum PfrBlockEntrySubtypes {
     DefinitionPfrBlockEntry = 249,
     MeasurementPfrBlockEntry,
+    UpdatePagesPfrBlockEntry,
 };
 
 // Whose controller a directory, a manifest, a part of them or a BIOS version is for

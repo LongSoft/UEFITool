@@ -278,3 +278,34 @@ std::vector<InfoLine> wrongChecksums(const UString & info)
     }
     return found;
 }
+
+static bool endsWith(const std::string & text, const std::string & end)
+{
+    return text.size() >= end.size() && text.compare(text.size() - end.size(), end.size(), end) == 0;
+}
+
+UString withoutWrongResults(const UString & info)
+{
+    static const std::string wrong = "invalid";
+    static const std::string unverified = "not verified";
+    static const std::string expected = "should be ";
+    static const std::string computed = "Computed hash: ";
+    std::string lines;
+    std::istringstream stream(uToUtf8(info));
+    std::string line;
+    while (std::getline(stream, line)) {
+        // What was computed says nothing either
+        const std::string text = withoutIndent(line);
+        if (text.compare(0, expected.size(), expected) == 0 || text.compare(0, computed.size(), computed) == 0)
+            continue;
+        const size_t sum = line.find(", " + wrong + ", " + expected);
+        if (sum != std::string::npos)
+            line = line.substr(0, sum) + ", " + unverified;
+        if (text == wrong || endsWith(line, LABEL_END + wrong) || endsWith(line, ", " + wrong))
+            line = line.substr(0, line.size() - wrong.size()) + unverified;
+        lines += line + "\n";
+    }
+    if (!info.isEmpty() && !info.endsWith("\n"))
+        lines.erase(lines.size() - 1);
+    return uFromUtf8(lines);
+}
