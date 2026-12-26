@@ -2,6 +2,7 @@
 import json
 import os
 import shutil
+import struct
 import subprocess
 import sys
 import tempfile
@@ -104,6 +105,30 @@ class Hints(unittest.TestCase):
             self.assertEqual(unpack.hints(path), [])
         finally:
             shutil.rmtree(os.path.dirname(path))
+
+
+class Hints(unittest.TestCase):
+    def hints_of(self, data):
+        with tempfile.NamedTemporaryFile() as f:
+            f.write(data)
+            f.flush()
+            return unpack.hints(f.name)
+
+    def test_an_elf_file_with_the_hashes_of_its_segments_is_firmware(self):
+        def elf(is_64, kind, size):
+            if is_64:
+                header = b'\x7fELF\2\1'.ljust(32, b'\0') + struct.pack('<QQIHHH', 64, 0, 0, 64, 56, 2) + bytes(6)
+                entry = struct.pack('<II6Q', 0, kind << 24, 0x100, 0, 0, size, 0, 0)
+            else:
+                header = b'\x7fELF\1\1'.ljust(28, b'\0') + struct.pack('<IIIHHH', 52, 0, 0, 52, 32, 2) + bytes(6)
+                entry = struct.pack('<8I', 0, 0x100, 0, 0, size, 0, kind << 24, 0)
+            return header + bytes(len(entry)) + entry
+        for is_64 in (False, True):
+            self.assertEqual(self.hints_of(elf(is_64, 2, 8)), ['qualcomm'])
+            self.assertEqual(self.hints_of(b'loader' + elf(is_64, 2, 8)), ['qualcomm'])
+            self.assertEqual(self.hints_of(elf(is_64, 2, 0)), [])
+            self.assertEqual(self.hints_of(elf(is_64, 0, 8)), [])
+            self.assertEqual(self.hints_of(elf(is_64, 2, 8)[:-1]), [])
 
 
 if __name__ == '__main__':

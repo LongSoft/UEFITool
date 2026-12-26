@@ -9,7 +9,7 @@ Safety rules (inputs are untrusted):
   - rar/7z/other: done by bsdtar (libarchive), which refuses absolute paths and '..' unless -P is given
   - nested archives are unpacked up to depth 3; nothing is ever executed
 """
-import hashlib, json, os, shutil, subprocess, sys, zipfile
+import hashlib, json, os, re, shutil, struct, subprocess, sys, zipfile
 
 MAX_ARCHIVE_BYTES = 4 << 30
 MAX_DEPTH = 3
@@ -129,6 +129,28 @@ START_HINTS = {
     b'\x62\x70\xe0\x3b\x51\x1d\xd2\x45\x83\x2b\xf0\x93\x25\x7e\xd4\x61': 'toshiba_capsule',
 }
 
+# The start of an ELF file with 32 or 64 bits. Above bit 23 of a segment's flags is its kind, 2 for the hashes of
+# all segments, which only the boot loaders of Qualcomm boards have
+ELF_START = re.compile(rb'\x7fELF[\x01\x02]\x01')
+KIND_OF_HASHES = 2
+
+def has_hash_segment(data):
+    """Whether an ELF file in the data has a segment with the hashes of the others"""
+    for m in ELF_START.finditer(data):
+        is_64 = data[m.start() + 4] == 2
+        header, entry = ('<32xQ14xHH', '<4xI24xQ') if is_64 else ('<28xI10xHH', '<16xI4xI')
+        if m.start() + struct.calcsize(header) > len(data):
+            continue
+        table, step, count = struct.unpack_from(header, data, m.start())
+        for place in range(m.start() + table, m.start() + table + step * count, step) if step else ():
+            if place + step > len(data) or step < struct.calcsize(entry):
+                break
+            values = struct.unpack_from(entry, data, place)
+            flags, size = values if is_64 else values[::-1]
+            if flags >> 24 & 7 == KIND_OF_HASHES and size:
+                return True
+    return False
+
 def is_text(path):
     """Whether the first 1 MB is text. Blank flash isn't: its FFh bytes don't count as text"""
     with open(path, 'rb') as f:
@@ -147,6 +169,8 @@ def hints(path):
     # ME 6 and 7 update images start with a manifest, header type 4 with $MN2 at 1Ch, and have no other mark
     if data[:4] == b'\x04\0\0\0' and data[0x1C:0x20] == b'$MN2':
         found.add('me_manifest')
+    if has_hash_segment(data):
+        found.add('qualcomm')
     return sorted(found)
 
 def main():
