@@ -78,7 +78,7 @@ static UINT32 sizeWithBlocks(const size_t blocks)
 std::string HashedImage::make() const
 {
     const UINT32 lastBlock = (UINT32)(blocks - 1) * HASHED_VOLUME_SIZE;
-    const HashedRanges ranges = { std::make_pair(0u, HASHED_VOLUME_SIZE),
+    const HashedRanges ranges = { std::make_pair(hashedStart, hashedSize),
                                   std::make_pair(range.first + lastBlock, range.second) };
     return withRightHashes(ranges, sizeWithBlocks(blocks), [this](const std::string & body) {
         std::vector<std::string> files(1, amiHashFileOf(body, AMI_HASH_FILE_GUID));

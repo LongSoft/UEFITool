@@ -39,11 +39,19 @@ std::string withDataChecksum(std::string file);
 struct HashedImage {
     std::vector<std::string> first;
     std::vector<std::string> last;   // Behind the hash file
+    UINT32 hashedStart;              // What the hash covers of the first volume
+    UINT32 hashedSize;
     std::pair<UINT32, UINT32> range; // An offset in the image and a size
     bool isSummed;                   // The hash file has a checksum over its data
     size_t blocks;                   // How often the second volume is there, one behind the other
 
-    HashedImage() : range(HASHED_LAST_FILES, 0x100), isSummed(false), blocks(1) { }
+    HashedImage()
+        : hashedStart(0),
+          hashedSize(HASHED_VOLUME_SIZE),
+          range(HASHED_LAST_FILES, 0x100),
+          isSummed(false),
+          blocks(1)
+    { }
     std::string make() const;
 };
 

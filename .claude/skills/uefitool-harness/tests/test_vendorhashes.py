@@ -5,6 +5,7 @@ import os
 import struct
 import sys
 import unittest
+import uuid
 
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', 'scripts'))
 import make_crafted  # noqa: E402
@@ -139,6 +140,42 @@ class Formats(unittest.TestCase):
     def test_an_image_without_hashes_has_none(self):
         self.assertEqual(found(self.volume), [])
         self.assertEqual(found(b'$HASHTBL' + b'\xff' * 8 + b'HFDM__MHTS__'), [])
+
+
+class GrownRange(unittest.TestCase):
+    """AMI's hash covers a volume up to a place behind its last file, and that place goes with the file"""
+    SIZE, FILES = 0x4000, 0x48
+
+    def image(self, end, covered, start=0):
+        """A volume with files up to a place, and behind it the hash of the part that is covered"""
+        volume = bytearray(b'\xff' * self.SIZE)
+        volume[:self.FILES] = bytes(self.FILES)
+        struct.pack_into('<Q4s', volume, 0x20, self.SIZE, b'_FVH')
+        volume[self.FILES:end] = b'f' * (end - self.FILES)
+        address = 0x100000000 - self.SIZE - 0x1000 + start
+        entry = hashlib.sha256(volume[start:covered]).digest() + struct.pack('<II', address, covered - start)
+        section = struct.pack('<I', 0x19000000 | 4 + 80) + entry + b'\xff' * 40
+        file = uuid.UUID(vendorhashes.AMI_FILES[0]).bytes_le + bytes(8) + section
+        return bytes(volume + file + b'\xff' * (0x1000 - len(file)))
+
+    def check(self, new, count, start=0):
+        old = self.image(0x1100, 0x1400, start)
+        places = {h.place for h in vendorhashes.right_hashes(old)}
+        self.assertEqual(len(places), 1)
+        self.assertEqual(len(vendorhashes.wrong_after(old, new, places, False)), count)
+
+    def test_a_range_that_grew_with_the_files_is_no_finding(self):
+        self.check(self.image(0x1180, 0x1400), 0)
+        self.check(self.image(0x2100, 0x2400), 0)
+
+    def test_it_can_begin_in_the_volume(self):
+        self.check(self.image(0x2100, 0x2400, 0x164), 0, 0x164)
+        self.check(self.image(0x2500, 0x2400, 0x164), 1, 0x164)
+
+    def test_one_that_shrank_or_starts_elsewhere_or_leaves_a_file_out_is(self):
+        self.check(self.image(0x900, 0xC00), 1)
+        self.check(self.image(0x2100, 0x2400, start=0x100), 1)
+        self.check(self.image(0x2500, 0x2400), 1)
 
 
 class After(unittest.TestCase):

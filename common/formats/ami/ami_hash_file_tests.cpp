@@ -383,6 +383,31 @@ TEST_CASE(
     }
 }
 
+TEST_CASE("The hashed part of a volume ends 200h bytes behind the next multiple of 200h behind its last file")
+{
+    const UINT32 headerSize = 0x48;
+    const UINT32 fileSizes[] = { 0x1B7, 0x1B8, 0x1B9, 0x3B8 };
+    const UINT32 ends[] = { 0x400, 0x400, 0x600, 0x600 };
+    for (size_t i = 0; i < sizeof(ends) / sizeof(ends[0]); i++) {
+        CAPTURE(i);
+        const std::string data(fileSizes[i] - sizeof(EFI_FFS_FILE_HEADER), 'x');
+        const std::string volume =
+            ffsVolume(std::vector<std::string>(1, ffsFile('A', EFI_FV_FILETYPE_RAW, data)), 0x1000);
+        REQUIRE(volume.find("xxxx") == headerSize + sizeof(EFI_FFS_FILE_HEADER));
+        CHECK(endOfAmiHashedVolume(toBytes(volume), 0) == ends[i]);
+        CHECK(endOfAmiHashedVolume(toBytes(std::string(0x800, 'p') + volume), 0x800) == 0x800 + ends[i]);
+        CHECK(endOfAmiHashedVolume(toBytes(volume), 8) == 0);
+        CHECK(endOfAmiHashedVolume(toBytes(volume.substr(0, 0x800)), 0) == 0);
+    }
+    // The range can't end behind its volume, and there is none in a volume without free space or without files
+    const std::string full(0x1000 - headerSize - sizeof(EFI_FFS_FILE_HEADER), 'x');
+    const std::string almostFull = full.substr(0, full.size() - 0x100);
+    CHECK(endOfAmiHashedVolume(toBytes(ffsVolume({ ffsFile('A', EFI_FV_FILETYPE_RAW, almostFull) }, 0x1000)), 0)
+          == 0x1000);
+    CHECK(endOfAmiHashedVolume(toBytes(ffsVolume({ ffsFile('A', EFI_FV_FILETYPE_RAW, full) }, 0x1000)), 0) == 0);
+    CHECK(endOfAmiHashedVolume(toBytes(ffsVolume(std::vector<std::string>(), 0x1000)), 0) == 0);
+}
+
 TEST_SUITE_END();
 
 }

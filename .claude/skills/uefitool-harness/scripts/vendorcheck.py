@@ -3,8 +3,9 @@ vendor-check calls this for many images.
 
 Firmware of AMI and Insyde has a module that checks these hashes at each start. UEFIEmulator runs it, for the
 image as it was, with one changed byte, and after UEFIBuilder removed a driver under a hash and calculated that
-anew. How a module tells its verdict doesn't matter: a changed byte has to give another result than the original,
-and the image of UEFIBuilder the same one.
+anew. If that is right, it runs for an image with another driver added, where AMI's hash may have to cover more.
+How a module tells its verdict doesn't matter: a changed byte has to give another result than the original, and the
+images of UEFIBuilder the same one.
 
 A module reads only one copy of each hash. For the others the check looks at the bytes: none can stay the same
 when a byte under it changed.
@@ -39,10 +40,12 @@ MOST_RANGES = 8  # To look for one that the module checks
 WORDS = ('right', 'unused', 'refused', 'finding')
 ENOUGH_IMAGES = 30  # With so many of a vendor one at least has to be right, whatever the others show
 NO_POINTER = b'\xff' * 4
+ALSO_ADDED = 'also with a driver added'
 SHOWN = 100  # Characters of a difference
 QUESTION = re.compile(r'^\s*Question ([a-z-]+)', re.MULTILINE)
 
-# What came out for an image with such a module: one of WORDS, and the reason unless it is right
+# What came out for an image with such a module: one of WORDS, and the reason. For a right one that is empty, or
+# ALSO_ADDED if a driver could be added too
 Result = collections.namedtuple('Result', 'name vendor version word reason')
 
 
@@ -139,6 +142,36 @@ def differences(before, after):
                      for key in before if before[key] != after[key])
 
 
+def verdict(tree, entries, module, original, judge, image):
+    """(one of WORDS, the reason) for an image that UEFIBuilder saved"""
+    if module not in image:
+        return 'finding', 'the module itself changed'
+    if not any(is_changed(entry, tree.image, image) for entry in entries):
+        return 'finding', 'nothing changed under the hash'
+    wrong = differences(original, with_old_hashes(judge(image), entries, tree.image, image))
+    if wrong:
+        return 'finding', 'the module rejects the new image, ' + wrong
+    stayed = old_hashes(entries, tree.image, image)
+    return ('finding', 'the hash at %Xh is the old one' % stayed[0]) if stayed else ('right', '')
+
+
+def look_at_added(tree, entries, module, original, judge, build):
+    """The same for an image with a driver added next to the DXE core. One without room for it, or without a hash
+    over it, shows nothing"""
+    task = taskscheck.foreign_driver_task(tree, 0)
+    if not task:
+        return 'right', ''
+    code, _, image = build(task)
+    if code in (boottest.OPEN_QUESTIONS, boottest.REFUSED):
+        return 'right', ''
+    if code != taskscheck.DONE:
+        return 'finding', 'with a driver added: UEFIBuilder ends with %d' % code
+    if not any(is_changed(entry, tree.image, image) for entry in entries):
+        return 'right', ''
+    word, reason = verdict(tree, entries, module, original, judge, image)
+    return (word, ALSO_ADDED) if word == 'right' else (word, 'with a driver added: ' + reason)
+
+
 def look(tree, vendor, module, judge, build):
     """(one of WORDS, the reason) for an image. judge(image) is what the module does with it, and build(task) the
     exit code of UEFIBuilder, what it printed, and the new image"""
@@ -163,15 +196,10 @@ def look(tree, vendor, module, judge, build):
         return 'refused', '; '.join(taskscheck.refusals(text))
     if code != taskscheck.DONE:
         return 'finding', 'UEFIBuilder ends with %d' % code
-    if module not in image:
-        return 'finding', 'the module itself changed'
-    if not is_changed(entry, tree.image, image):
+    if module in image and not is_changed(entry, tree.image, image):
         return 'finding', 'nothing changed under the hash'
-    wrong = differences(original, with_old_hashes(judge(image), entries, tree.image, image))
-    if wrong:
-        return 'finding', 'the module rejects the new image, ' + wrong
-    stayed = old_hashes(entries, tree.image, image)
-    return ('finding', 'the hash at %Xh is the old one' % stayed[0]) if stayed else ('right', '')
+    word, reason = verdict(tree, entries, module, original, judge, image)
+    return look_at_added(tree, entries, module, original, judge, build) if word == 'right' else (word, reason)
 
 
 def judge_image(vendor, module, folder, image):
@@ -183,6 +211,9 @@ def judge_image(vendor, module, folder, image):
 
 def build_image(tools, path, folder, task):
     """Every question but those about hashes is allowed"""
+    for file, data in task.files.items():
+        with open(os.path.join(folder, file), 'wb') as f:
+            f.write(data)
     with open(os.path.join(folder, 'list.txt'), 'w') as f:
         f.write(task.line + '\n')
     allowed = [word for risk in boottest.RISKS if risk not in boottest.HASH_RISKS for word in ('--allow', risk)]
@@ -237,7 +268,9 @@ def summary(results):
         for word in WORDS:
             found = [r for r in own if r.word == word]
             if word == 'right' and found:
-                lines.append('  %4d  right, with %d versions' % (len(found), len({r.version for r in found})))
+                added = len([r for r in found if r.reason == ALSO_ADDED])
+                lines.append('  %4d  right, with %d versions' % (len(found), len({r.version for r in found}))
+                             + (', %d %s' % (added, ALSO_ADDED) if added else ''))
                 continue
             for reason, count in collections.Counter(r.reason for r in found).most_common():
                 example = next(r.name for r in found if r.reason == reason)

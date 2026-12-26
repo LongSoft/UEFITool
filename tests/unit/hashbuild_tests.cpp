@@ -25,7 +25,9 @@
 #include "../../common/formats/qualcomm/qualcomm_hash_segment.h"
 #include "../../common/formats/qualcomm/qualcomm_image.h"
 #include "../../common/formats/uefi/uefi_file.h"
+#include "../../common/formats/uefi/uefi_pe.h"
 #include "../../common/formats/uefi/uefi_section.h"
+#include "../../common/formats/uefi/uefi_volume.h"
 #include "../../common/types.h"
 #include "../../common/utility.h"
 #include "hashed_images.h"
@@ -386,6 +388,128 @@ TEST_CASE("Hashes follow files that are removed, inserted or get another size")
     (void)builtWithNewHashes(before, replacing(before.raw('A'), std::string(0x500, 'A'), true));
 }
 
+// Three files under a hash that ends behind them, as AMI's tool puts it
+static HashedImage imageHashedToItsFiles(const std::vector<std::string> & files)
+{
+    HashedImage image = imageWithThreeFiles();
+    image.first = files;
+    UINT32 end = sizeof(EFI_FIRMWARE_VOLUME_HEADER) + 2 * sizeof(EFI_FV_BLOCK_MAP_ENTRY);
+    for (size_t i = 0; i < files.size(); i++)
+        end = (UINT32)ALIGN8(end) + (UINT32)files[i].size();
+    const UINT32 step = 0x200;
+    image.hashedSize = (end + step - 1) / step * step + step;
+    return image;
+}
+
+static std::string refusalsOf(const BuildOutcome & outcome)
+{
+    std::string texts;
+    for (size_t i = 0; i < outcome.refusals.size(); i++)
+        texts += str(outcome.refusals[i].tried.text) + ": " + str(outcome.refusals[i].inTheWay.text) + "\n";
+    return texts;
+}
+
+TEST_CASE("The range of AMI's hash grows with the files of its volume")
+{
+    const std::vector<std::string> files = { fileWith('A', 0x100), fileWith('B', 0x100) };
+    // The last ones end in the same 200h bytes as before, at the end of the range, and behind it
+    const UINT32 sizes[] = { 0x10, 0x80, 0x200, 0x3000 };
+    for (size_t blocks = 1; blocks <= 2; blocks++) {
+        CAPTURE(blocks);
+        HashedImage contents = imageHashedToItsFiles(files);
+        contents.blocks = blocks;
+        const Parsed before(contents.make());
+        REQUIRE(countRightHashes(before) == 2 * blocks);
+        for (size_t i = 0; i < sizeof(sizes) / sizeof(sizes[0]); i++) {
+            CAPTURE(i);
+            std::vector<std::string> wanted = files;
+            wanted.push_back(fileWith('D', sizes[i]));
+            HashedImage grown = imageHashedToItsFiles(wanted);
+            grown.blocks = blocks;
+            const ItemChanges insertion = inserting(before.file('B'), InsertPlaces::Behind, wanted.back());
+            std::vector<BuildLogEntry> log;
+            const Parsed after(builtWithNewHashes(before, insertion, &log));
+            CHECK((textOf(after.bytes) == grown.make()));
+            CHECK(entriesOf(log, BuildResults::Renewed).size() == blocks);
+            const BuildOutcome outcome = judgeBuild(before.image(), after.image(), insertion, log);
+            CHECK(refusalsOf(outcome) == "");
+
+            wanted = files;
+            wanted[1] = ffsFile('B', EFI_FV_FILETYPE_FREEFORM,
+                                ffsSection(EFI_SECTION_RAW, std::string(0x100 + sizes[i], 'E')));
+            grown.first = wanted;
+            grown.hashedSize = imageHashedToItsFiles(wanted).hashedSize;
+            const std::string body(0x100 + sizes[i], 'E');
+            CHECK((builtWithNewHashes(before, replacing(before.raw('B'), body, true)) == grown.make()));
+        }
+    }
+}
+
+TEST_CASE("A range of AMI's hash that begins in a volume grows with its files too")
+{
+    const std::vector<std::string> files = { fileWith('A', 0x100), fileWith('B', 0x100) };
+    HashedImage contents = imageHashedToItsFiles(files);
+    contents.hashedStart = 0x164; // Behind the first file, whose alignment bytes begin there
+    contents.hashedSize -= contents.hashedStart;
+    const Parsed before(contents.make());
+    HashedImage grown = imageHashedToItsFiles({ files[0], files[1], fileWith('D', 0x3000) });
+    grown.hashedStart = contents.hashedStart;
+    grown.hashedSize -= grown.hashedStart;
+    const ItemChanges insertion = inserting(before.file('B'), InsertPlaces::Behind, grown.first.back());
+    std::vector<BuildLogEntry> log;
+    const Parsed after(builtWithNewHashes(before, insertion, &log));
+    CHECK((textOf(after.bytes) == grown.make()));
+    CHECK(refusalsOf(judgeBuild(before.image(), after.image(), insertion, log)) == "");
+}
+
+TEST_CASE("The log and the note say how the range of AMI's hash grew")
+{
+    const Parsed before(imageHashedToItsFiles({ fileWith('A', 0x100), fileWith('B', 0x100) }).make());
+    const ItemChanges insertion = inserting(before.file('B'), InsertPlaces::Behind, fileWith('D', 0x3000));
+    std::vector<BuildLogEntry> log;
+    const Parsed after(builtWithNewHashes(before, insertion, &log));
+    const std::vector<BuildLogEntry> renewed = entriesOf(log, BuildResults::Renewed);
+    REQUIRE(renewed.size() == 1);
+    CHECK(str(renewed[0].text).find(", size 3600h, was 600h") != std::string::npos);
+    const BuildOutcome outcome = judgeBuild(before.image(), after.image(), insertion, log);
+    bool isNoted = false;
+    for (size_t i = 0; i < outcome.notes.size(); i++)
+        isNoted = isNoted || str(outcome.notes[i].text).find("over 0h to 600h, now to 3600h") != std::string::npos;
+    CHECK(isNoted);
+}
+
+TEST_CASE("The range of AMI's hash doesn't shrink, and one that ends elsewhere keeps its size")
+{
+    std::string driver = pe32Section(0, 0, 0) + ffsSection(EFI_SECTION_RAW, std::string(0x1000, 'm'));
+    const size_t optionalHeader = driver.find("PE") + sizeof(UINT32) + sizeof(EFI_IMAGE_FILE_HEADER);
+    put(driver, optionalHeader + offsetof(EFI_IMAGE_OPTIONAL_HEADER32, Subsystem),
+        EFI_IMAGE_SUBSYSTEM_EFI_BOOT_SERVICE_DRIVER, sizeof(UINT16));
+    const HashedImage contents =
+        imageHashedToItsFiles({ ffsFile('A', EFI_FV_FILETYPE_DRIVER, driver), fileWith('B', 0x3000) });
+    const Parsed before(contents.make());
+    HashedImage wanted = contents;
+    wanted.first.pop_back();
+    CHECK((builtWithNewHashes(before, removing(before.file('B'))) == wanted.make()));
+
+    // The firmware would run what comes behind the range without a hash over it, so that is refused
+    for (int distance = -0x200; distance <= 0x200; distance += 0x400) {
+        CAPTURE(distance);
+        HashedImage other = contents;
+        other.hashedSize += distance;
+        const Parsed otherwise(other.make());
+        const ItemChanges insertion =
+            inserting(otherwise.file('B'), InsertPlaces::Behind, ffsFile('M', EFI_FV_FILETYPE_DRIVER, driver));
+        std::string image;
+        std::vector<BuildLogEntry> log;
+        REQUIRE(built(otherwise, insertion, image, &log).error == ReplaceErrors::None);
+        other.first.push_back(ffsFile('M', EFI_FV_FILETYPE_DRIVER, driver));
+        CHECK((image == other.make()));
+        const Parsed after(image);
+        const BuildOutcome outcome = judgeBuild(otherwise.image(), after.image(), insertion, log);
+        CHECK(refusalsOf(outcome).find("Volume has room for another executable") != std::string::npos);
+    }
+}
+
 TEST_CASE("A change in packed data is one under the hash over the packed bytes")
 {
     HashedImage contents = imageWithThreeFiles();
@@ -513,6 +637,28 @@ TEST_CASE("A hash that a signature covers keeps its bytes")
         const bool isKept = results[i] != IntegrityResults::Invalid;
         CHECK((hashFileOf(image) == hashFileOf(textOf(before.bytes))) == isKept);
         CHECK(entriesOf(log, BuildResults::Renewed).empty() == isKept);
+    }
+}
+
+TEST_CASE("The range of AMI's hash stays as it is under a signature")
+{
+    const std::vector<std::string> files = { fileWith('A', 0x100), fileWith('B', 0x100) };
+    Parsed before(imageHashedToItsFiles(files).make());
+    const size_t sizeField = 4 + SHA256_HASH_SIZE + sizeof(UINT32); // Behind the header of the section
+    for (size_t place = 4; place <= sizeField; place += sizeField - 4) {
+        CAPTURE(place);
+        Parsed covered(textOf(before.bytes));
+        INTEGRITY_RECORD record = { };
+        record.offset = HASH_SECTION + (UINT32)place;
+        record.size = sizeof(UINT32);
+        record.group = 100;
+        record.mechanism = IntegrityMechanisms::HpRanges;
+        record.result = IntegrityResults::Valid;
+        REQUIRE(covered.model.addRecord(covered.model.index(0, 0), record));
+        std::string image;
+        const ItemChanges insertion = inserting(covered.file('B'), InsertPlaces::Behind, fileWith('D', 0x3000));
+        REQUIRE(built(covered, insertion, image).error == ReplaceErrors::None);
+        CHECK(hashFileOf(image) == hashFileOf(textOf(before.bytes)));
     }
 }
 

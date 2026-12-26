@@ -690,6 +690,40 @@ static void checkFileGuids(ParserContext & context, const VolumeBody & volume)
     }
 }
 
+UINT32 endOfVolumeFiles(const UByteArray & volume)
+{
+    const ByteReader reader(volume);
+    EFI_FIRMWARE_VOLUME_HEADER header;
+    if (!reader.read(0, header) || header.Signature != EFI_FV_SIGNATURE)
+        return 0;
+    EFI_FIRMWARE_VOLUME_EXT_HEADER extendedHeader = { };
+    UINT64 offset = header.HeaderLength;
+    if (header.Revision > 1 && header.ExtHeaderOffset != 0) {
+        if (!reader.read(header.ExtHeaderOffset, extendedHeader))
+            return 0;
+        offset = (UINT64)header.ExtHeaderOffset + extendedHeader.ExtHeaderSize;
+    }
+    offset = ALIGN8(offset);
+    UINT8 ffsVersion = 0;
+    const UINT8 subtype = volumeSubtype(volume, header, (UINT32)std::min(offset, reader.size()));
+    if (subtype == Subtypes::Ffs2Volume)
+        ffsVersion = FFS_VERSION_2;
+    if (subtype == Subtypes::Ffs3Volume)
+        ffsVersion = FFS_VERSION_3;
+    const char emptyByte = (header.Attributes & EFI_FVB_ERASE_POLARITY) != 0 ? ERASED_BYTE : 0;
+    UINT64 end = 0;
+    while (reader.fits(offset, sizeof(EFI_FFS_FILE_HEADER))) {
+        if (isUniformByte(volume.mid((int)offset, sizeof(EFI_FFS_FILE_HEADER)), emptyByte))
+            return (UINT32)end;
+        const UINT32 size = getFileSize(volume, (UINT32)offset, ffsVersion, header.Revision);
+        if (size < sizeof(EFI_FFS_FILE_HEADER) || !reader.fits(offset, size))
+            return 0;
+        end = offset + size;
+        offset = ALIGN8(end);
+    }
+    return 0;
+}
+
 USTATUS parseVolumeBody(ParserContext & context, const UModelIndex & index, const bool probe)
 {
     TreeModel* model = context.model;

@@ -363,7 +363,8 @@ lets UEFIEmulator run it, which runs single modules of a firmware. `UEFIEMULATOR
 the check is skipped. The Python in its `.venv` is used if there is one.
 
 For each image the module runs with the original, then with one changed byte in one range after another until
-it notices one, and last with the image after UEFIBuilder removed a driver from that range.
+it notices one, and last with the image after UEFIBuilder removed a driver from that range. If that is right, it
+runs once more for an image with a driver added next to the DXE core, where AMI's hash may have to cover more.
 
 | Word | Means |
 |---|---|

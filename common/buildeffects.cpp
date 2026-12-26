@@ -103,6 +103,7 @@ private:
     std::map<UINT32, UModelIndex> storedHashes; // The items that hold the hashes of the old image, by group
     std::vector<UModelIndex> newHashHolders;    // Those with hashes that follow a change
     std::vector<RenewableHash> sharedHashes;    // Those of the old image that stand for several volumes
+    std::vector<RenewableHash> growingHashes;   // Those whose range goes with the files of a volume
     // Of pairs of paddings, how many bytes at their ends are the same
     std::map<std::pair<const void*, const void*>, UINT32> sameEnds;
 
@@ -117,6 +118,7 @@ private:
     bool findHashOverChange(const HashFacts & hash);
     void findDroppedHashes(const UModelIndex & index);
     void compareHash(const HashFacts & hash, const HashFacts* hashNow);
+    HashFacts withNewRange(const HashFacts & hash) const;
     std::vector<bool> findRightHashes(const std::vector<HashFacts> & oldHashes,
                                       const std::vector<HashFacts> & newHashes) const;
     void compareHashes();
@@ -420,6 +422,17 @@ void EffectFinder::compareHash(const HashFacts & hash, const HashFacts* const ha
     addEffect(kind, hash.holder, name + text, hash.group);
 }
 
+// The hash with the range that it has to have in the new image
+HashFacts EffectFinder::withNewRange(const HashFacts & hash) const
+{
+    HashFacts expected = hash;
+    for (size_t i = 0; i < growingHashes.size(); i++) {
+        if (growingHashes[i].mechanism == hash.mechanism && growingHashes[i].covered[0] == hash.covered)
+            expected.covered = coveredIn(growingHashes[i], after.bytes)[0];
+    }
+    return expected;
+}
+
 // Which of the stored hashes are as right as before, each with one of the new image. Those that stayed at their
 // place go first, and a hash whose item moved gets one of the others. A signature isn't among them: that it is
 // right again says nothing about whose it is
@@ -442,7 +455,7 @@ std::vector<bool> EffectFinder::findRightHashes(const std::vector<HashFacts> & o
             const bool wasRight = hash.result == IntegrityResults::Valid && storedHashes.count(hash.group) > 0;
             if (!wasRight || isRight[i])
                 continue;
-            const HashIdentity identity = identityOf(before.model, hash);
+            const HashIdentity identity = identityOf(before.model, withNewRange(hash));
             UINT32 & others = rightAnywhere[identity.second];
             UINT32 & same = rightAtPlace[identity];
             if (others == 0 || (pass == 0 && same == 0))
@@ -468,6 +481,8 @@ void EffectFinder::compareHashes()
     for (size_t i = 0; i < renewable.size(); i++) {
         if (renewable[i].covered.size() > 1)
             sharedHashes.push_back(renewable[i]);
+        if (renewable[i].endsBehindFiles)
+            growingHashes.push_back(renewable[i]);
     }
     collectStoredHashes(before.model, before.model.index(0, 0), storedHashes);
     std::vector<HashFacts> hashes;

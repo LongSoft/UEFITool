@@ -1319,6 +1319,9 @@ void BuildJudge::addHashNote()
         text += integrityMechanismToUString(hashes[i].mechanism)
             + usprintf(" over %llXh to %llXh", (unsigned long long)covered[0].first,
                        (unsigned long long)covered[0].second);
+        const UINT64 newEnd = coveredIn(hashes[i], after.bytes)[0][0].second;
+        if (hashes[i].endsBehindFiles && newEnd != covered[0].second)
+            text += usprintf(", now to %llXh", (unsigned long long)newEnd);
         const UINT32 others = (UINT32)covered.size() - 1;
         if (others == 1)
             text += UString(" and 1 more range");

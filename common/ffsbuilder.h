@@ -280,6 +280,7 @@ private:
         UByteArray bytes;
         UINT8 mechanism;
         UModelIndex cause; // The item with the first change under it, as it was
+        UString growth;    // How the size changes that follows it in AMI's file, or nothing
     };
 
     // What the data of a section was packed to in the round before
@@ -393,6 +394,7 @@ private:
     bool holdsNewOrder(const UModelIndex & section) const;
     void buildWithMoreRoom(const UModelIndex & root, const BuildStart & start, UByteArray & image);
     bool isInOtherChange(const UModelIndex & index) const;
+    void addNewRange(const RenewableHash & hash, const UByteArray & image, NewHash & wanted) const;
     bool markNewHash(const RenewableHash & hash, const UByteArray & oldImage, const UByteArray & image);
     void writeNewHash(const NewHash & hash, const UINT32 offset, const UINT32 place, BuiltBytes & item);
     void writeNewHashes(const UModelIndex & index, BuiltBytes & item);

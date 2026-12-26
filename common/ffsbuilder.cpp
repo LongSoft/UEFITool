@@ -20,6 +20,7 @@
 #include "compression/lz4.h"
 #include "compression/packing.h"
 #include "formats/amd/amd_psp_file.h"
+#include "formats/ami/ami_hash_file.h"
 #include "formats/coreboot/coreboot_cbfs.h"
 #include "formats/intel/intel_flash_descriptor.h"
 #include "formats/phoenix/phoenix_volume.h"
@@ -801,6 +802,22 @@ static bool needsDescriptorHash(const TreeModel* model, const RenewableHash & ha
         && isDescriptorHashSet(descriptor.mid(FLASH_DESCRIPTOR_HASH_OFFSET, FLASH_DESCRIPTOR_HASH_SIZE));
 }
 
+// Adds the address and the size of a range that grew to the new hash in front of them
+void FfsBuilder::addNewRange(const RenewableHash & hash, const UByteArray & image, NewHash & wanted) const
+{
+    const std::pair<UINT64, UINT64> covered = coveredIn(hash, image)[0][0];
+    const UINT32 size = (UINT32)(covered.second - covered.first);
+    AMI_HASH_FILE_RANGE range = { };
+    const UByteArray holder = model->full(hash.holder);
+    if (!ByteReader(holder).read(hash.offset, range) || range.Size == size)
+        return;
+    wanted.growth = usprintf(", size %Xh, was %Xh", size, range.Size);
+    range.Size = size;
+    const int hashSize = sizeof(range.Hash);
+    const UByteArray bytes(reinterpret_cast<const char*>(&range), sizeof(range));
+    wanted.bytes += bytes.mid(hashSize);
+}
+
 // Notes the value a hash needs for the image as it was built. Returns whether it has to change for that. One that
 // covers no change keeps its bytes, and so does one that can't be right for all it stands for. New data for the
 // item that holds a hash has the one the user wants, except for a flash descriptor: every change to one goes
@@ -819,7 +836,7 @@ bool FfsBuilder::markNewHash(const RenewableHash & hash, const UByteArray & oldI
     std::map<UINT32, NewHash> & hashes = newHashes[hash.holder.internalPointer()];
     const std::map<UINT32, NewHash>::const_iterator known = hashes.find(hash.offset);
     const bool isKnown = known != hashes.end();
-    NewHash wanted = { hash.holder, UByteArray(), hash.mechanism, UModelIndex() };
+    NewHash wanted = { hash.holder, UByteArray(), hash.mechanism, UModelIndex(), UString() };
     UINT32 place = 0;
     // A file that comes to a CBFS changes nothing of what the hash covered before
     std::vector<ByteRanges> covered = hash.covered;
@@ -828,6 +845,8 @@ bool FfsBuilder::markNewHash(const RenewableHash & hash, const UByteArray & oldI
     if (findFirstChange(covered, oldImage, image, place)) {
         wanted.bytes = hashOver(hash, image);
         wanted.cause = model->findByBase(place);
+        if (hash.endsBehindFiles && !wanted.bytes.isEmpty())
+            addNewRange(hash, image, wanted);
     }
     if (wanted.bytes.isEmpty()) {
         hashes.erase(hash.offset);
@@ -2838,7 +2857,8 @@ void FfsBuilder::writeNewHash(const NewHash & hash, const UINT32 offset, const U
     buildCounts.changed += 1;
     const UString text = integrityMechanismToUString(hash.mechanism)
         + usprintf(": calculated anew, %s..., was %s...", startOfHash(hash.bytes).constData(),
-                   startOfHash(stored).constData());
+                   startOfHash(stored).constData())
+        + hash.growth;
     addLogEntry(hash.holder, BuildResults::Renewed, text, std::vector<UModelIndex>(1, hash.cause));
     logEntries.back().written = placesOf(model, hash.holder, offset, (UINT32)size);
 }
@@ -3042,7 +3062,8 @@ void FfsBuilder::renewCbfsHash(const UModelIndex & index, BuiltBytes & item)
     const UByteArray oldHash = cbfsDataHash(original);
     if (offset == 0 || original.mid((int)offset, oldHash.size()) != oldHash)
         return;
-    const NewHash hash = { index, cbfsDataHash(item.bytes), IntegrityMechanisms::CbfsFileHash, item.changed };
+    const NewHash hash = { index, cbfsDataHash(item.bytes), IntegrityMechanisms::CbfsFileHash, item.changed,
+                           UString() };
     writeNewHash(hash, offset, offset, item);
 }
 

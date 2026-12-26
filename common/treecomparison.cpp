@@ -17,6 +17,7 @@ WITHOUT WARRANTIES OR REPRESENTATIONS OF ANY KIND, EITHER EXPRESS OR IMPLIED.
 #include <cstddef>
 
 #include "bytereader.h"
+#include "formats/ami/ami_hash_file.h"
 #include "formats/coreboot/coreboot_cbfs.h"
 #include "formats/hp/hp_version_block.h"
 #include "formats/intel/intel_fit.h"
@@ -33,6 +34,7 @@ WITHOUT WARRANTIES OR REPRESENTATIONS OF ANY KIND, EITHER EXPRESS OR IMPLIED.
 #include "packedstream.h"
 #include "rebaseimage.h"
 #include "records.h"
+#include "renewedhashes.h"
 #include "resolver.h"
 #include "startorder.h"
 #include "types.h"
@@ -745,6 +747,26 @@ bool TreeComparison::hasSameDataBehindRoom(const UModelIndex & oldItem, const UM
     return isEmptyPlace(longer.left(room)) && longer.mid(room) == shorter;
 }
 
+// The address and the size that have to follow a hash of AMI's whose range goes with the files of its volume.
+// Empty for all others
+UByteArray TreeComparison::newAmiRange(const UModelIndex & oldItem, const UINT32 offset) const
+{
+    const std::vector<RenewableHash> hashes = renewableHashes(&oldModel);
+    for (size_t i = 0; i < hashes.size(); i++) {
+        if (!hashes[i].endsBehindFiles || hashes[i].holder != oldItem || hashes[i].offset != offset)
+            continue;
+        const UByteArray oldBytes = oldModel.full(oldItem);
+        AMI_HASH_FILE_RANGE range = { };
+        if (!ByteReader(oldBytes).read(offset, range))
+            break;
+        const std::pair<UINT64, UINT64> covered = coveredIn(hashes[i], newModel.full(newModel.index(0, 0)))[0][0];
+        range.Size = (UINT32)(covered.second - covered.first);
+        const UByteArray bytes(reinterpret_cast<const char*>(&range), sizeof(range));
+        return bytes.mid(sizeof(range.Hash));
+    }
+    return UByteArray();
+}
+
 // The header and body an item has to have now: its own, but with each hash that was right and is right again as it
 // is in the new tree. The checksum of a file without sections follows such a hash
 UByteArray TreeComparison::withNewHashes(const UModelIndex & oldItem, const UModelIndex & newItem) const
@@ -762,7 +784,10 @@ UByteArray TreeComparison::withNewHashes(const UModelIndex & oldItem, const UMod
             || !hasRightHash(newModel, newItem, hashRecord.offset, newRightHashes))
             continue;
         const int start = (int)hashRecord.offset;
-        const int size = (int)hashOf(hashRecord.algorithm, UByteArray()).size();
+        int size = (int)hashOf(hashRecord.algorithm, UByteArray()).size();
+        const UByteArray range = newAmiRange(oldItem, hashRecord.offset);
+        if (!range.isEmpty() && found.mid(start + size, range.size()) == range)
+            size += (int)range.size();
         const UByteArray newHash = found.mid(start, size);
         if (newHash == bytes.mid(start, size))
             continue;

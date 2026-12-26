@@ -174,6 +174,30 @@ class Checks(unittest.TestCase):
         for code in (1, -11, 6):
             self.assertEqual(self.look(judge_of(0, 1), lambda image, code=code: (code, '', None))[0], 'finding')
 
+    def test_driver_that_is_added(self):
+        """With a DXE core in the first volume, a new driver goes there after the first change was right"""
+        tree = Tree()
+        tree.items.insert(3, item('0.0.1', 'File/DXE core', '33333333-0000-0000-0000-000000000000 | Core',
+                                  base=0x400, header=24, body=0x100))
+        tree.whole = lambda i: tree.image[i['base']:i['base'] + i['header'] + i['body']]
+
+        def look(added):
+            def build(task):
+                self.lines.append(task.line.split('\n')[-1].split()[0])
+                if not task.files:
+                    return 0, '', with_hashes(changed(tree.image, 0x150))
+                return added(changed(tree.image, 0x800))
+            self.lines = []
+            return vendorcheck.look(tree, AMI, MODULE, judge_of(0, 1), build)
+        self.assertEqual(look(lambda image: (0, '', with_hashes(image))), ('right', vendorcheck.ALSO_ADDED))
+        self.assertEqual(self.lines, ['remove', 'insert'])
+        word, reason = look(lambda image: (0, '', image))
+        self.assertEqual(word, 'finding')
+        self.assertIn('with a driver added: the module rejects', reason)
+        self.assertEqual(look(lambda _: (3, 'Refused: the volume is full', None)), ('right', ''))
+        self.assertEqual(look(lambda _: (0, '', tree.image)), ('right', ''))
+        self.assertEqual(look(lambda _: (1, '', None))[0], 'finding')
+
     def test_module_that_changed(self):
         """Then its verdict says nothing about the hashes"""
         def make(image):
@@ -201,6 +225,11 @@ class Images(unittest.TestCase):
         without = vendorcheck.without_tables(image)
         self.assertEqual(without, image[:0xFC0] + b'\xff' * 4 + image[0xFC4:])
         self.assertEqual(vendorcheck.without_tables(bytes(0x1000)), bytes(0x1000))
+
+    def test_summary_of_added_drivers(self):
+        results = [vendorcheck.Result('a', 'ami', 'x', 'right', vendorcheck.ALSO_ADDED),
+                   vendorcheck.Result('b', 'ami', 'x', 'right', '')]
+        self.assertIn('     2  right, with 1 versions, 1 also with a driver added', vendorcheck.summary(results))
 
     def test_summary(self):
         results = [vendorcheck.Result(*fields) for fields in (

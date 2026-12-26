@@ -14,6 +14,7 @@
 
 #include "ami_hash_file.h"
 
+#include <algorithm>
 #include <cstddef>
 #include <string>
 
@@ -29,6 +30,9 @@
 
 // The hash of version 1 covers the files of the volume up to the next multiple of this
 #define AMI_V1_SIZE_ALIGNMENT 0x400
+
+// The tool that makes version 2 looks for the last file in steps of this, and takes one step more
+#define AMI_HASHED_SIZE_STEP 0x200
 
 #define AMI_SHORT_V3_BLANK_SIZE 16 // The FFh bytes at the end of the short form of version 3
 
@@ -316,4 +320,18 @@ void verifyAmiHashFile(ParserContext & context, const UModelIndex & root,
         else
             verifyV2(context, root, ranges[i]);
     }
+}
+
+UINT64 endOfAmiHashedVolume(const UByteArray & image, const UINT32 offset)
+{
+    const ByteReader reader(image);
+    EFI_FIRMWARE_VOLUME_HEADER header;
+    if (!reader.read(offset, header) || !reader.fits(offset, header.FvLength))
+        return 0;
+    const UINT64 end = endOfVolumeFiles(image.mid((int)offset, (int)header.FvLength));
+    if (end == 0)
+        return 0;
+    const UINT64 step = AMI_HASHED_SIZE_STEP;
+    const UINT64 hashedSize = (end + step - 1) / step * step + step;
+    return offset + std::min(hashedSize, (UINT64)header.FvLength);
 }

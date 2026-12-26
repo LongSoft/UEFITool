@@ -136,6 +136,7 @@ private:
     UByteArray newBodyOf(const ExpectedItem & item, const UModelIndex & newItem) const;
     void compareNewItem(const ExpectedItem & item, const UModelIndex & newItem);
     bool hasBody(const UModelIndex & oldItem, const UModelIndex & newItem, const UByteArray & expected);
+    UByteArray newAmiRange(const UModelIndex & oldItem, const UINT32 offset) const;
     UByteArray withNewHashes(const UModelIndex & oldItem, const UModelIndex & newItem) const;
     bool isCalculated(const UModelIndex & oldPart, const UModelIndex & newPart, UINT32 & place,
                       UINT32 & size) const;

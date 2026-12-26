@@ -70,4 +70,8 @@ USTATUS parseAmiHashFile(ParserContext & context, const UByteArray & fileGuid, c
 void verifyAmiHashFile(ParserContext & context, const UModelIndex & root,
                        const std::vector<PROTECTED_RANGE> & ranges);
 
+// Where AMI's tool ends the hashed part of the volume at the offset: 200h bytes behind the next multiple of 200h
+// behind its last file, or at the end of the volume. 0 without such a volume, or if it has no files or free space
+UINT64 endOfAmiHashedVolume(const UByteArray & image, const UINT32 offset);
+
 #endif // AMI_HASH_FILE_H

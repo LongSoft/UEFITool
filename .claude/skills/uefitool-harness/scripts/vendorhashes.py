@@ -216,13 +216,34 @@ def changes(old, new):
     return out
 
 
+def has_grown(h, new, found):
+    """Whether a hash of AMI's covers more of the same volume now, with nothing but blank bytes behind that"""
+    if h.kind != 'ami' or len(h.covers) != 1:
+        return False
+    start, end = h.covers[0]
+    around = [volume for volume in Reader(new).volumes if volume[0] <= start and end <= volume[1]]
+    if not around:
+        return False
+    # The outermost one, as a file can have one of its own
+    volume_end = max(around, key=lambda volume: volume[1] - volume[0])[1]
+    for other in found:
+        if (other.kind, other.place, len(other.covers)) != (h.kind, h.place, 1):
+            continue
+        new_start, new_end = other.covers[0]
+        behind = new[new_end:volume_end]
+        if new_start == start and new_end > end and behind == b'\xff' * len(behind):
+            return True
+    return False
+
+
 def wrong_after(old, new, renewable, is_asked):
     """What is wrong about the hashes that were right in an image, after a change to it. renewable has the places
     of those that could be calculated anew, and is_asked says whether the builder asked about broken hashes"""
-    still = {(h.kind, h.algorithm, h.covers) for h in right_hashes(new)}
+    found = right_hashes(new)
+    still = {(h.kind, h.algorithm, h.covers) for h in found}
     out = []
     for h in right_hashes(old):
-        if (h.kind, h.algorithm, h.covers) in still:
+        if (h.kind, h.algorithm, h.covers) in still or has_grown(h, new, found):
             continue
         name = 'the %s hash at %Xh' % (h.kind, h.place[0])
         start, end = h.place

@@ -19,9 +19,11 @@ WITHOUT WARRANTIES OR REPRESENTATIONS OF ANY KIND, EITHER EXPRESS OR IMPLIED.
 #include <utility>
 
 #include "bytereader.h"
+#include "formats/ami/ami_hash_file.h"
 #include "formats/coreboot/coreboot_cbfs.h"
 #include "formats/intel/intel_flash_descriptor.h"
 #include "records.h"
+#include "types.h"
 #include "utility.h"
 
 // What the records of one hash or signature say
@@ -152,6 +154,23 @@ static void addPlacesInBootBlocks(const std::set<UINT64> & biosEnds, ByteRanges 
 // The hash of each place, with all the groups it has a record for
 typedef std::map<std::pair<const void*, UINT32>, std::vector<size_t>> PlacesOfHashes;
 
+// Finds out whether a hash of AMI's goes over a volume up to where the tool ends it, and where that volume begins.
+// The range can begin behind the first files. Others keep the range they have
+static void findVolumeEndedByAmi(const TreeModel* model, RenewableHash & hash)
+{
+    const UModelIndex root = model->index(0, 0);
+    if (hash.mechanism != IntegrityMechanisms::AmiV2 || hash.covered[0].size() != 1 || model->headerSize(root) > 0)
+        return;
+    const std::pair<UINT64, UINT64> & range = hash.covered[0][0];
+    UModelIndex volume = model->findByBase((UINT32)range.first);
+    if (volume.isValid() && model->type(volume) != Types::Volume)
+        volume = model->findParentOfType(volume, Types::Volume);
+    if (!volume.isValid() || !model->inImage(volume))
+        return;
+    hash.volumeStart = model->base(volume);
+    hash.endsBehindFiles = endOfAmiHashedVolume(model->body(root), hash.volumeStart) == range.second;
+}
+
 // The entries whose hashes are all right and lie in the image. One in packed data would need its file packed again
 static std::vector<StoredEntry> rightEntries(const TreeModel* model, const FoundHashes & found)
 {
@@ -171,7 +190,7 @@ static std::vector<StoredEntry> rightEntries(const TreeModel* model, const Found
         const UModelIndex & holder = found.stored[records[0]].first;
         const STORED_HASH_RECORD & first = found.stored[records[0]].second;
         RenewableHash hash = {
-            holder, first.offset, first.algorithm, first.form, 0, std::vector<ByteRanges>(), 0
+            holder, first.offset, first.algorithm, first.form, 0, std::vector<ByteRanges>(), 0, false, 0
         };
         std::set<UINT32> groups;
         bool isRight = model->inImage(holder);
@@ -190,6 +209,7 @@ static std::vector<StoredEntry> rightEntries(const TreeModel* model, const Found
             isRight = findCbfsWithHeaders(model, hash.covered[0], hash.cbfsStart);
         if (!isRight)
             continue;
+        findVolumeEndedByAmi(model, hash);
         const std::pair<const void*, std::set<UINT32>> key(order[i].first, groups);
         if (known.count(key) == 0) {
             known[key] = entries.size();
@@ -198,7 +218,9 @@ static std::vector<StoredEntry> rightEntries(const TreeModel* model, const Found
         }
         StoredEntry & entry = entries[known[key]];
         entry.hashes.push_back(hash);
-        const UINT32 size = (UINT32)hashOf(hash.algorithm, UByteArray()).size();
+        UINT32 size = (UINT32)hashOf(hash.algorithm, UByteArray()).size();
+        if (hash.endsBehindFiles)
+            size = sizeof(AMI_HASH_FILE_RANGE);
         ByteRanges places = placesOf(model, holder, hash.offset, size);
         addPlacesInCopies(model, holder, places);
         addPlacesInBootBlocks(found.biosEnds, places);
@@ -326,7 +348,12 @@ std::vector<ByteRanges> coveredIn(const RenewableHash & hash, const UByteArray &
 {
     if (hash.form == StoredHashForms::CbfsHeaders)
         return std::vector<ByteRanges>(1, cbfsHeaderRanges(image, hash.cbfsStart));
-    return hash.covered;
+    std::vector<ByteRanges> covered = hash.covered;
+    if (hash.endsBehindFiles) {
+        const UINT64 end = endOfAmiHashedVolume(image, hash.volumeStart);
+        covered[0][0].second = std::max(covered[0][0].second, end);
+    }
+    return covered;
 }
 
 UByteArray hashOver(const RenewableHash & hash, const UByteArray & image)

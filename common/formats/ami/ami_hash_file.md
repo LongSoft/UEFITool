@@ -47,6 +47,9 @@ Hash (SHA256): 4D50435FE6B1CC77D1CDA55F6AE82E5EBB712D6B02930128A947DCEEEA1EC38E
 
 - **Version 1** has no address. The range starts with the outermost volume that holds the DXE core, and covers its files
   up to the next multiple of 400h.
+- **Version 2** mostly has a volume as its first range, from its start or a place in it to one behind its last file: the
+  end of the file, counted from the start of the volume, is rounded up to the next multiple of 200h, and 200h more follow. So a file that ends at 70FF09h gives a range of 710200h
+  bytes. The free space behind it isn't covered. Volumes with the reset vector have ranges that end elsewhere.
 - **The short form of version 3** ends after the first 16 reserved bytes, which are FFh.
 
 An image can hold the BIOS or its boot block twice, each with a file of its own, and the addresses in both are the same. A
@@ -99,5 +102,11 @@ The reserved bytes of version 3.
 ## For the image builder
 
 In versions 2 and 3 the hash of a range is calculated anew after a change in it, as long as nothing signed covers the
-file or its place in the other copy of the boot block. Version 3 has one hash over all ranges. The hash of version 1 stays, as something signed covers it in the images
-that have one. New data for the file itself keep the hashes they come with.
+file or its place in the other copy of the boot block. Version 3 has one hash over all ranges. The hash of version 1
+stays, as something signed covers it in the images that have one. New data for the file itself keep the hashes they come
+with.
+
+**A range of version 2 grows with the files of its volume** (`endOfAmiHashedVolume`). A file behind it would be one that the
+firmware runs without a hash over it, which is refused. So where the range ended as AMI's tool puts it, it ends there again
+behind the new last file, and its size in the hash file follows. It never shrinks, so that what it covered stays covered. A
+range that ended elsewhere keeps its size, because nothing tells how its end was chosen.
