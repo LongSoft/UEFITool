@@ -49,6 +49,7 @@ FAULT, BROKEN_HASH = 'fault of the program', 'Question broken-hash'
 START_ORDER, VOLUME_VERSION = 'Question start-order', 'Question volume-version'
 LARGER_WINDOW = 'Question larger-window'
 WINDOW_LINE = 'LZMA dictionary size: %Xh' % boottest.LARGE_WINDOW  # The only size that the builder makes larger
+LARGE_WINDOW_HEADER = b'\x5d' + struct.pack('<I', boottest.LARGE_WINDOW)  # What LZMA data with it begin with
 GUID_SIZE, FILE_TYPE = 16, 18  # In the header of a file
 # The types of the files that firmware starts, or looks into, in their order: cores, modules, drivers and volumes
 STARTED_TYPES = {3, 4, 5, 6, 7, 8, 0xA, 0xB, 0xC, 0xD, 0xE, 0xF}
@@ -750,14 +751,14 @@ def wrong_question(task, result, text):
     return ['asks about a start order that is as before' if is_asked else "doesn't ask about the new start order"]
 
 
-def wrong_window(old, new, text):
-    """Whether the tool, which printed this, asks about a larger window exactly when more data has it"""
+def wrong_window(old, new, text, files):
+    """Whether the tool, which printed this, asks about a larger window exactly when more data has it. The new
+    files can bring packed data that had it before"""
     before, after = (sum(WINDOW_LINE in i['info'] for i in tree.items) for tree in (old, new))
-    is_asked = LARGER_WINDOW in text
-    if (after > before) == is_asked:
-        return []
-    return ['asks about a larger window that no data has' if is_asked
-            else "doesn't ask about the larger window of packed data"]
+    brought = sum(data.count(LARGE_WINDOW_HEADER) for data in files.values())
+    if LARGER_WINDOW in text:
+        return [] if after > before else ['asks about a larger window that no data has']
+    return [] if after - before <= brought else ["doesn't ask about the larger window of packed data"]
 
 
 def run_tool(tool, image, folder, options):
@@ -785,7 +786,7 @@ def check_task(tools, tree, folder, task):
         wrong_files = task.wrong(result)
         wrong += wrong_files + wrong_hashes(tree, result, plan.out)
         if not wrong_files:
-            wrong += wrong_question(task, result, plan.out) + wrong_window(tree, result, plan.out)
+            wrong += wrong_question(task, result, plan.out) + wrong_window(tree, result, plan.out, task.files)
     with open(os.path.join(folder, 'output.txt'), 'w') as f:
         f.write(plan.out + plan.err + '\n' + run.out + run.err)
     return run.code, wrong, refusals(run.out)

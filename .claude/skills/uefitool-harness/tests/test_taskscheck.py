@@ -444,10 +444,23 @@ class Choices(unittest.TestCase):
         for windows, asks in (((0x4000, 0x1000000, 0x800000), False), ((0x4000, 0x1000000, 0x1000000), True),
                               ((0x1000000, 0x1000000, 0x1000000), True), ((0x4000, 0x1000000), False)):
             new = tree(*windows)
-            self.assertEqual(taskscheck.wrong_window(old, new, question),
+            self.assertEqual(taskscheck.wrong_window(old, new, question, {}),
                              [] if asks else ['asks about a larger window that no data has'])
-            self.assertEqual(taskscheck.wrong_window(old, new, 'Question own-file: '),
+            self.assertEqual(taskscheck.wrong_window(old, new, 'Question own-file: ', {}),
                              ["doesn't ask about the larger window of packed data"] if asks else [])
+
+    def test_a_new_file_can_bring_packed_data_with_a_larger_window(self):
+        def tree(count):
+            packed = dict(item('0', 'Section/GUID defined'), info=[taskscheck.WINDOW_LINE])
+            return Tree([packed] * count)
+
+        question = 'Question larger-window: Packed with a larger dictionary'
+        files = {'new.bin': b'header' + taskscheck.LARGE_WINDOW_HEADER + b'packed'}
+        missing = ["doesn't ask about the larger window of packed data"]
+        self.assertEqual(taskscheck.wrong_window(tree(2), tree(3), '', files), [])
+        self.assertEqual(taskscheck.wrong_window(tree(2), tree(4), '', files), missing)
+        self.assertEqual(taskscheck.wrong_window(tree(2), tree(4), question, files), [])
+        self.assertEqual(taskscheck.wrong_window(tree(2), tree(3), '', {'new.bin': b'header'}), missing)
 
     def binary_tree(self, bodies, stated=0, behind=b'', level=9):
         """An image with a compressed BIOS binary at 100h that has PE32 images with these bodies, and one more in
