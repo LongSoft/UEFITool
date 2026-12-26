@@ -34,7 +34,8 @@ static const UINT32 APCB_OFFSET = 0x24000;
 static const UINT32 APCB_FILE_SIZE = 0x400;
 static const char* const CHECKSUM_MESSAGE = "Checksum of the APCB is invalid";
 
-static std::string entryOf(const UINT32 group, const UINT32 type, const std::string & data, const UINT32 unit = 0)
+static std::string entryOf(const UINT32 group, const UINT32 type, const std::string & data, const UINT32 unit = 0,
+                           const UINT32 keySize = 0)
 {
     std::string bytes(sizeof(AMD_APCB_ENTRY_HEADER), '\0');
     put(bytes, offsetof(AMD_APCB_ENTRY_HEADER, GroupId), group, 2);
@@ -42,6 +43,7 @@ static std::string entryOf(const UINT32 group, const UINT32 type, const std::str
     put(bytes, offsetof(AMD_APCB_ENTRY_HEADER, Size), bytes.size() + data.size(), 2);
     put(bytes, offsetof(AMD_APCB_ENTRY_HEADER, UnitSize), unit, 1);
     put(bytes, offsetof(AMD_APCB_ENTRY_HEADER, PriorityMask), 0x20, 1);
+    put(bytes, offsetof(AMD_APCB_ENTRY_HEADER, KeySize), keySize, 1);
     put(bytes, offsetof(AMD_APCB_ENTRY_HEADER, BoardMask), 0xFFFF, 2);
     return bytes + data;
 }
@@ -117,18 +119,89 @@ TEST_CASE("An APCB shows its groups and their entries, and what follows it is pa
         CHECK(model.text(memory) == UString("MEMG"));
         CHECK(str(model.info(memory)).find("Group ID: 1704h\nVersion: 1\nEntry count: 2") != std::string::npos);
         REQUIRE(model.rowCount(memory) == 2);
-        CHECK(model.text(model.index(1, 0, memory)) == UString("Type 31h"));
+        CHECK(model.text(model.index(1, 0, memory)) == UString("Type 31h (DIMMs on the SMBus)"));
         CHECK(model.body(model.index(0, 0, memory)) == toBytes("data"));
         REQUIRE(model.rowCount(tokens) == 1);
         const std::string info = str(model.info(model.index(0, 0, tokens)));
         CHECK(info.find("Tokens: 3\n") != std::string::npos);
-        CHECK(info.find("Priority mask: 20h\nBoard mask: FFFFh") != std::string::npos);
+        CHECK(info.find("Priority mask: 20h (normal)\nBoard mask: FFFFh") != std::string::npos);
         const UModelIndex rest = model.index(1, 0, model.parent(block));
         CHECK(model.type(rest) == Types::Padding);
         CHECK(model.fullSize(rest) == APCB_FILE_SIZE - bytes.size());
         CHECK_FALSE(hasMessage(parser, CHECKSUM_MESSAGE));
         CHECK(ParserInvariants(&model).verify(image).empty());
     }
+}
+
+static std::string tokenOf(const UINT32 id, const UINT32 value)
+{
+    std::string bytes(8, '\0');
+    put(bytes, 0, id, 4);
+    put(bytes, 4, value, 4);
+    return bytes;
+}
+
+// The text and the info of the only entry of a block
+static std::string shownOf(const std::string & signature, const UINT32 group, const std::string & entry)
+{
+    TreeModel model;
+    FfsParser parser(&model);
+    REQUIRE(parser.parse(imageOf(apcbOf(groupOf(signature, group, entry)))) == U_SUCCESS);
+    const UModelIndex index = firstItem(model, Types::ApcbEntry);
+    REQUIRE(index.isValid());
+    return str(model.text(index)) + "\n" + str(model.info(index));
+}
+
+TEST_CASE("The info of an APCB entry lists its tokens, with names for the known ones")
+{
+    const UINT32 KNOWN = 0x014FBF20;
+    const UINT32 UNKNOWN = 0x014FBF21;
+    const struct {
+        UINT32 type;
+        const char* text;
+        UINT32 value;
+        const char* shown;
+    } cases[] = {
+        { 0, "Type 0h (yes or no)\n", 1, "Yes" },
+        { 0, "Type 0h (yes or no)\n", 0, "No" },
+        { 0, "Type 0h (yes or no)\n", 2, "2h" },
+        { 1, "Type 1h (1-byte values)\n", 0x12, "12h" },
+        { 2, "Type 2h (2-byte values)\n", 0x1234, "1234h" },
+        { 4, "Type 4h (4-byte values)\n", 0x12345678, "12345678h" },
+        { 3, "Type 3h\n", 7, "7h" },
+    };
+    for (size_t i = 0; i < sizeof(cases) / sizeof(cases[0]); i++) {
+        CAPTURE(i);
+        const std::string list = tokenOf(KNOWN, cases[i].value) + tokenOf(UNKNOWN, cases[i].value);
+        const std::string shown = shownOf("TOKN", GROUP_TOKENS, entryOf(GROUP_TOKENS, cases[i].type, list, 8, 4));
+        CHECK(shown.find(cases[i].text) == 0);
+        const std::string value = cases[i].shown;
+        CHECK(shown.find("\nTokens: 2\n  MemLrdimmCapable: " + value + "\n  014FBF21h: " + value + "\n")
+              != std::string::npos);
+    }
+}
+
+TEST_CASE("Entries of an APCB that are no list of tokens with their numbers in front show no tokens")
+{
+    const std::string list = tokenOf(0x014FBF20, 1);
+    const std::string otherGroup = shownOf("MEMG", GROUP_MEMORY, entryOf(GROUP_MEMORY, 4, list, 8, 4));
+    CHECK(otherGroup.find("Tokens: 1\nSize of a token") != std::string::npos);
+    const std::string shortKey = shownOf("TOKN", GROUP_TOKENS, entryOf(GROUP_TOKENS, 4, list, 8, 2));
+    CHECK(shortKey.find("Tokens: 1\nSize of a token") != std::string::npos);
+    const std::string largeUnit = shownOf("TOKN", GROUP_TOKENS, entryOf(GROUP_TOKENS, 4, list + list, 0x10, 4));
+    CHECK(largeUnit.find("Tokens: 1\nSize of a token") != std::string::npos);
+    std::string valueFirst = entryOf(GROUP_TOKENS, 4, list, 8, 4);
+    put(valueFirst, offsetof(AMD_APCB_ENTRY_HEADER, KeyPosition), 4, 1);
+    const std::string laterKey = shownOf("TOKN", GROUP_TOKENS, valueFirst);
+    CHECK(laterKey.find("Tokens: 1\nSize of a token") != std::string::npos);
+}
+
+TEST_CASE("An APCB entry has the name of its type in its group, and one without a name shows the number")
+{
+    CHECK(shownOf("PSPG", 0x1701, entryOf(0x1701, 0x60, "d")).find("Type 60h (How the board ID is read)\n") == 0);
+    CHECK(shownOf("FCHG", 0x1706, entryOf(0x1706, 0x2005, "d")).find("Type 2005h (eSPI setup of the Super I/O)\n")
+          == 0);
+    CHECK(shownOf("MEMG", GROUP_MEMORY, entryOf(GROUP_MEMORY, 0x60, "d")).find("Type 60h\n") == 0);
 }
 
 TEST_CASE("A wrong checksum of an APCB is an error, and one that was never filled in isn't")

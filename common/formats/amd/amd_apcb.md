@@ -24,10 +24,10 @@ At the start of the files of types 60h and 68h (the backup) that a BIOS [directo
 Name             Type          Text
 APCB             APCB
   APCB group     APCB group    MEMG
-    APCB entry   APCB entry    Type 30h
-    APCB entry   APCB entry    Type 31h
+    APCB entry   APCB entry    Type 30h (SPD information)
+    APCB entry   APCB entry    Type 31h (DIMMs on the SMBus)
   APCB group     APCB group    TOKN
-    APCB entry   APCB entry    Type 4h
+    APCB entry   APCB entry    Type 4h (4-byte values)
 ```
 
 The info of the block, and of the last entry:
@@ -37,11 +37,13 @@ Version: 30h                            Type: 4h
 Unique instance: 1234h                  Instance: 0h
 Checksum: 5Ah, valid                    Context type: 2h
 Group count: 2                          Context format: 1h
-                                        Tokens: 3
+                                        Tokens: 2
+                                          MemLrdimmCapable: 1h
+                                          014FBF21h: 12345678h
                                         Size of a token with its value: 8h
                                         Key size: 4h
                                         Key position: 0h
-                                        Priority mask: 20h
+                                        Priority mask: 20h (normal)
                                         Board mask: FFFFh
 ```
 
@@ -65,9 +67,24 @@ The groups fill the block behind its header, and the entries fill their group.
 | `GNBG` | 1705h | the PCI Express ports and the graphics |
 | `FCHG` | 1706h | the chipset part of the processor |
 | `CBSG` | 1707h | the settings of the setup menu, in version 20h |
+| `UNKN` | 1708h | the maker of the board |
 | `TOKN` | 3000h | single values, in version 30h |
 
 An entry of `TOKN` is a list of tokens, each a number of four bytes and its value of four bytes, sorted by the numbers.
+The type of the entry is the size of the values: 0 when they are only yes or no, else 1, 2 or 4 bytes. The number of a
+token means the same in each of them.
+
+The priority mask says which entry counts when several have the same setting:
+
+| Bit | Priority |
+|-----|----------|
+| 01h | hard force |
+| 02h | high |
+| 04h | medium |
+| 08h | event logging |
+| 10h | low |
+| 20h | normal |
+
 The board mask says for which variants of the board an entry counts, one bit for each.
 
 ## How it is found
@@ -86,14 +103,15 @@ Listed with the messages of AMD images (PSP-...) in `common/messages.md`.
 ## Decisions
 
 - **A checksum of 0 isn't used.** Some tools leave it so in version 20h, and these boards start.
-- **Tokens are counted, not listed.** An entry can have hundreds of them, and their numbers tell nothing.
+- **Tokens are listed only when they look as expected:** in the group `TOKN`, 8 bytes each, with a key of 4 bytes in
+  front. Otherwise they are counted. A token without a known name shows its number.
+- **The names are in a header of their own,** `common/third-party/amdapcb/amdapcbnames.h`, as they have another license.
 
 ## Not known
 
-- The extension of the header, which begins with `ECB2`. All known blocks have the same bytes there, but for the last four,
-  which are `BCPA` or `BCBA`.
-- What the types of the entries, the tokens and the priorities mean. A few blocks have 20h bytes of unknown data behind
-  them.
+- The extension of the header, which begins with `ECB2`. All known blocks have the same bytes there, but for the last four.
+  They are the signature backwards, `BCPA`, and `BCBA` in the blocks of many makers.
+- What the types and tokens without a name mean. A few blocks have 20h bytes of unknown data behind them.
 
 ## For the image builder
 

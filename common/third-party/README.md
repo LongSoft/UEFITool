@@ -8,6 +8,7 @@ The code here keeps the style of its project: it is neither formatted nor checke
 
 | Folder | Project | Version | Used for |
 |---|---|---|---|
+| `amdapcb` | See `amdapcb/LICENSE` | - | Names of the entries and tokens of AMD's APCB blocks |
 | `brotli` | [Brotli](https://github.com/google/brotli) | 1.2.1 | Sections compressed with Brotli |
 | `csehuffman` | See `csehuffman/LICENSE` | - | Huffman tables of the modules of Intel ME 11 and later |
 | `mehuffman` | See `mehuffman/LICENSE` | 2.4.2 | Huffman tables of the modules of Intel ME 6 to 10 |
@@ -33,6 +34,12 @@ search for `UEFITool:` finds them. The changes are also listed below. Two kinds 
    `UEFITool/uefitool.pro` when files came or went.
 
 An update of a library is a commit of its own.
+
+## amdapcb
+
+`amdapcbnames.h` holds the names of the types of APCB entries and of their tokens. The names are the only part that was
+taken, the code that uses them is in `common/formats/amd/amd_apcb.cpp`. The names of the types were written out in words, and
+a few long names of tokens are shorter here.
 
 ## brotli
 

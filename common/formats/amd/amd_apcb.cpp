@@ -14,12 +14,14 @@
 
 #include "amd_apcb.h"
 
+#include <algorithm>
 #include <cstring>
 #include <vector>
 
 #include "../../bytereader.h"
 #include "../../iteminfo.h"
 #include "../../messages.h"
+#include "../../third-party/amdapcb/amdapcbnames.h"
 #include "../../types.h"
 #include "../../utility.h"
 
@@ -101,21 +103,97 @@ static bool readGroups(const UByteArray & block, const UINT32 headerSize, std::v
     return !groups.empty();
 }
 
-static ItemInfo entryInfo(const AMD_APCB_ENTRY_HEADER & header)
+static bool isTokenBefore(const APCB_TOKEN_NAME & token, const UINT32 tokenId)
 {
+    return token.TokenId < tokenId;
+}
+
+static UString nameOfToken(const UINT32 tokenId)
+{
+    const APCB_TOKEN_NAME* end = APCB_TOKEN_NAMES + sizeof(APCB_TOKEN_NAMES) / sizeof(APCB_TOKEN_NAMES[0]);
+    const APCB_TOKEN_NAME* found = std::lower_bound(APCB_TOKEN_NAMES, end, tokenId, isTokenBefore);
+    if (found == end || found->TokenId != tokenId)
+        return usprintf("%08Xh", tokenId);
+    return UString(found->Name);
+}
+
+static UString nameOfTokenList(const UINT16 typeId)
+{
+    switch (typeId) {
+        case AMD_APCB_TOKENS_BOOLEAN: return UString("yes or no");
+        case AMD_APCB_TOKENS_1_BYTE:  return UString("1-byte values");
+        case AMD_APCB_TOKENS_2_BYTES: return UString("2-byte values");
+        case AMD_APCB_TOKENS_4_BYTES: return UString("4-byte values");
+    }
+    return UString();
+}
+
+// Empty for a type that isn't known
+static UString nameOfEntry(const AMD_APCB_ENTRY_HEADER & header)
+{
+    if (header.GroupId == AMD_APCB_GROUP_TOKENS)
+        return nameOfTokenList(header.TypeId);
+    for (size_t i = 0; i < sizeof(APCB_ENTRY_TYPE_NAMES) / sizeof(APCB_ENTRY_TYPE_NAMES[0]); i++) {
+        const APCB_ENTRY_TYPE_NAME & known = APCB_ENTRY_TYPE_NAMES[i];
+        if (known.GroupId == header.GroupId && known.TypeId == header.TypeId)
+            return UString(known.Name);
+    }
+    return UString();
+}
+
+static bool hasTokens(const AMD_APCB_ENTRY_HEADER & header)
+{
+    return header.GroupId == AMD_APCB_GROUP_TOKENS
+        && header.UnitSize == sizeof(AMD_APCB_TOKEN)
+        && header.KeySize == sizeof(UINT32)
+        && header.KeyPosition == 0;
+}
+
+static UString valueOfToken(const UINT16 typeId, const UINT32 value)
+{
+    if (typeId == AMD_APCB_TOKENS_BOOLEAN && value <= 1)
+        return value == 0 ? UString("No") : UString("Yes");
+    return usprintf("%Xh", value);
+}
+
+// A line for each token of the entry
+static UString tokenLines(const AMD_APCB_ENTRY_HEADER & header, const UByteArray & data)
+{
+    UString lines;
+    const ByteReader reader(data);
+    AMD_APCB_TOKEN token = { };
+    for (UINT32 offset = 0; reader.read(offset, token); offset += (UINT32)sizeof(token)) {
+        const UString value = valueOfToken(header.TypeId, token.Value);
+        lines += UString("\n") + nameOfToken(token.TokenId) + UString(": ") + value;
+    }
+    return lines;
+}
+
+static ItemInfo entryInfo(const AMD_APCB_ENTRY_HEADER & header, const UByteArray & data)
+{
+    static const std::vector<ItemInfo::BitName> priorities = {
+        { AMD_APCB_PRIORITY_HARD_FORCE, "hard force" },
+        { AMD_APCB_PRIORITY_HIGH, "high" },
+        { AMD_APCB_PRIORITY_MEDIUM, "medium" },
+        { AMD_APCB_PRIORITY_EVENT_LOGGING, "event logging" },
+        { AMD_APCB_PRIORITY_LOW, "low" },
+        { AMD_APCB_PRIORITY_NORMAL, "normal" },
+    };
     ItemInfo info;
     info.hex("Type", header.TypeId);
     info.hex("Instance", header.InstanceId);
     info.hex("Context type", header.ContextType);
     info.hex("Context format", header.ContextFormat);
     if (header.UnitSize != 0) {
-        const UINT32 dataSize = header.Size - (UINT32)sizeof(header);
-        info.number("Tokens", dataSize / header.UnitSize);
+        UString tokens = usprintf("%u", (UINT32)data.size() / header.UnitSize);
+        if (hasTokens(header))
+            tokens += tokenLines(header, data);
+        info.text("Tokens", tokens);
         info.hex("Size of a token with its value", header.UnitSize);
         info.hex("Key size", header.KeySize);
         info.hex("Key position", header.KeyPosition);
     }
-    info.hex("Priority mask", header.PriorityMask, 2);
+    info.bitsByMask("Priority mask", header.PriorityMask, priorities, 2);
     info.hex("Board mask", header.BoardMask, 4);
     return info;
 }
@@ -138,10 +216,14 @@ static void addGroup(ParserContext & context, const UByteArray & block, const Ap
     for (size_t i = 0; i < group.entries.size(); i++) {
         const ApcbEntry & entry = group.entries[i];
         const int entryHeaderSize = (int)sizeof(entry.header);
-        model->addItem(entry.offset - group.offset, Types::ApcbEntry, 0, UString("APCB entry"),
-                       usprintf("Type %Xh", (UINT32)entry.header.TypeId), entryInfo(entry.header).lines(),
-                       block.mid((int)entry.offset, entryHeaderSize),
-                       block.mid((int)entry.offset + entryHeaderSize, (int)entry.header.Size - entryHeaderSize),
+        const UByteArray data =
+            block.mid((int)entry.offset + entryHeaderSize, (int)entry.header.Size - entryHeaderSize);
+        UString text = usprintf("Type %Xh", (UINT32)entry.header.TypeId);
+        const UString name = nameOfEntry(entry.header);
+        if (!name.isEmpty())
+            text += UString(" (") + name + UString(")");
+        model->addItem(entry.offset - group.offset, Types::ApcbEntry, 0, UString("APCB entry"), text,
+                       entryInfo(entry.header, data).lines(), block.mid((int)entry.offset, entryHeaderSize), data,
                        UByteArray(), groupIndex);
     }
 }

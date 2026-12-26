@@ -56,6 +56,27 @@ typedef struct AMD_APCB_ENTRY_HEADER_ {
     LE_UINT16 BoardMask;
 } AMD_APCB_ENTRY_HEADER;
 
+// The entries of this group are lists of tokens, each a number and its value
+#define AMD_APCB_GROUP_TOKENS 0x3000
+
+typedef struct AMD_APCB_TOKEN_ {
+    LE_UINT32 TokenId;
+    LE_UINT32 Value;
+} AMD_APCB_TOKEN;
+
+// The type of an entry with tokens is the size of their values in bytes, or 0 when they are only true or false
+#define AMD_APCB_TOKENS_BOOLEAN 0
+#define AMD_APCB_TOKENS_1_BYTE  1
+#define AMD_APCB_TOKENS_2_BYTES 2
+#define AMD_APCB_TOKENS_4_BYTES 4
+
+#define AMD_APCB_PRIORITY_HARD_FORCE    0x01
+#define AMD_APCB_PRIORITY_HIGH          0x02
+#define AMD_APCB_PRIORITY_MEDIUM        0x04
+#define AMD_APCB_PRIORITY_EVENT_LOGGING 0x08
+#define AMD_APCB_PRIORITY_LOW           0x10
+#define AMD_APCB_PRIORITY_NORMAL        0x20
+
 // Restore previous packing rules
 #pragma pack(pop)
 
