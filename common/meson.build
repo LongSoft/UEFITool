@@ -34,7 +34,9 @@ xz = static_library('xz',
 
 uefitoolcommon = static_library('uefitoolcommon',
   sources: [
+    'certificates.cpp',
     'databases.cpp',
+    'der.cpp',
     'addresses.cpp',
     'integritychecks.cpp',
     'protectedranges.cpp',

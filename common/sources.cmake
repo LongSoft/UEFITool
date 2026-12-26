@@ -15,6 +15,8 @@ SET(COMMON_SOURCES
  parserinvariants.cpp
  integritychecks.cpp
  protectedranges.cpp
+ certificates.cpp
+ der.cpp
  resumemodules.cpp
  rawarea.cpp
  resolver.cpp

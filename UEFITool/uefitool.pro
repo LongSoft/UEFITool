@@ -29,7 +29,9 @@ HEADERS += uefitool.h \
  builderpanel.h \
  changedtreemodel.h \
  coveragedelegate.h \
+ ../common/certificates.h \
  ../common/databases.h \
+ ../common/der.h \
  ../common/nvramparser.h \
  ../common/basetypes.h \
  ../common/bounds_safety.h \
@@ -280,7 +282,9 @@ SOURCES += uefitool_main.cpp \
  hexspinbox.cpp \
  changedtreemodel.cpp \
  coveragedelegate.cpp \
+ ../common/certificates.cpp \
  ../common/databases.cpp \
+ ../common/der.cpp \
  ../common/nvramparser.cpp \
  ../common/addresses.cpp \
  ../common/integritychecks.cpp \

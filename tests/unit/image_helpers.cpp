@@ -22,6 +22,7 @@
 
 #include "../../common/bytereader.h"
 #include "../../common/crypto/sha2.h"
+#include "../../common/der.h"
 #include "../../common/ffsparser.h"
 #include "../../common/formats/amd/amd_efs.h"
 #include "../../common/formats/amd/amd_image.h"
@@ -56,7 +57,6 @@
 #include "../../common/formats/uefi/uefi_nsdb.h"
 #include "../../common/formats/uefi/uefi_option_rom.h"
 #include "../../common/formats/uefi/uefi_pe.h"
-#include "../../common/formats/uefi/uefi_pkcs7.h"
 #include "../../common/formats/uefi/uefi_section.h"
 #include "../../common/formats/uefi/uefi_volume.h"
 #include "../../common/formats/uefi/uefi_vss.h"

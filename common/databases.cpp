@@ -19,7 +19,7 @@
 #include <string>
 #include <vector>
 
-#include "formats/uefi/uefi_pkcs7.h"
+#include "certificates.h"
 #include "iteminfo.h"
 #include "records.h"
 #include "ubytearray.h"
