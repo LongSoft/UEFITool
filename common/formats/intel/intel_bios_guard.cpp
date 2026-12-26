@@ -155,7 +155,7 @@ static void verifyScript(ParserContext & context, const UModelIndex & script)
     const std::string stored = byteString(certificate.mid((int)modulusOffset, (int)type->keySize));
     const std::string modulus(stored.rbegin(), stored.rend());
     const std::string signature = byteString(certificate.mid((int)signatureOffset, (int)type->keySize));
-    LE_UINT32 exponent;
+    LE_UINT32 exponent = { };
     if (!ByteReader(certificate).read(modulusOffset + type->keySize, exponent))
         return;
     const UByteArray data = model->header(script) + model->body(script);

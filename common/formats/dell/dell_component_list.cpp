@@ -48,7 +48,7 @@ bool readComponents(const UByteArray & data, std::vector<Component> & components
         const UINT64 nameSize = ((UINT64)component.header.NameLength + 1) * sizeof(CHAR16);
         if (!reader.fits(offset + headerSize, nameSize))
             return false;
-        LE_UINT16 end;
+        LE_UINT16 end = { };
         if (!reader.read((UINT32)(offset + headerSize + nameSize - sizeof(end)), end) || end != 0)
             return false;
         component.size = (UINT32)(headerSize + nameSize);

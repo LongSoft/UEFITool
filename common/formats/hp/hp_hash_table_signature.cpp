@@ -42,7 +42,7 @@ UINT32 hpHashTableSignatureSize(RawAreaSearch & search, const UINT32 offset)
 {
     const ByteReader & reader = search.reader;
     HP_HASH_TABLE_SIGNATURE_HEADER header;
-    LE_UINT32 levels;
+    LE_UINT32 levels = { };
     if (!reader.fits(offset, HP_HASH_TABLE_SIGNATURE_SIZE)
         || !reader.read(offset, header)
         || !reader.read((UINT64)offset + HSS_SIGNATURE_OFFSET, levels))

@@ -42,6 +42,13 @@
   a little-endian host only: copy into an LE_ type, or read with readUnaligned
 - zero-byte: a source that holds a real zero byte, as a script writes one for \\0. It compiles without a word
 - qt-varargs: usprintf given toLocal8Bit(), a QByteArray in Qt builds, which can't go through varargs
+- unset-read: a variable without a start value whose first read throws the result away, so it stays unset when the
+  data end too early, or an LE_ integer without one that a read fills. GCC 11 warns about some of these even when
+  the result is checked, and clang doesn't
+- two-draws: a statement of a test that draws two made-up numbers. Compilers call the arguments of a function in
+  different orders, so the data differ between them
+- qt-byte: a byte of a changeable UByteArray in a CHECK or REQUIRE by [], which gives an object that doctest can't
+  print with Qt 5. Use at()
 - test-namespace: a unit test source whose tests don't stand in one anonymous namespace, so local types of
   tests in two files get the same name and share one destructor
 
@@ -224,6 +231,40 @@ def qt_varargs(text):
         if '.toLocal8Bit()' in code[m.end():i]:
             found.append(line_of(code, m.start()))
     return found
+
+
+def function_bodies(code):
+    """(offset, text) of what stands in the braces of each function, which close in the first column"""
+    return [(m.start(), m.group(0)) for m in re.finditer(r'^\{\n.*?^\}', code, re.M | re.S)]
+
+
+def unset_reads(text):
+    """(line, name) of the variables without a start value that a read fills, if they are LE_ integers or the
+    result of the read is thrown away"""
+    code, found = strip_code(text), []
+    for start, body in function_bodies(code):
+        for m in re.finditer(r'^ +(LE_U?INT\d+)?[A-Z0-9_]* (\w+);$', body, re.M):
+            read = re.search(r'(\(void\)[^;\n]*)?\bread(?:Array)?\([^;]*?\b%s\)' % m.group(2), body[m.end():])
+            if read and (m.group(1) or read.group(1)):
+                found.append((line_of(code, start + m.start(2)), m.group(2)))
+    return found
+
+
+def doubled_draws(text):
+    """Lines of the statements that draw two made-up numbers"""
+    code = strip_code(text)
+    return [line_of(code, m.start() + len(m.group(0)) - len(m.group(0).lstrip()))
+            for m in re.finditer(r'[^;{}]+', code) if len(re.findall(r'\bnext\(', m.group(0))) > 1]
+
+
+def changeable_bytes(text):
+    """(line, name) of the checks that take a byte of a UByteArray that isn't const by []"""
+    code, found = strip_code(text), []
+    for start, body in function_bodies(code):
+        for name in set(re.findall(r'^ +UByteArray (\w+)\b', body, re.M)):
+            found += [(line_of(code, start + m.start()), name)
+                      for m in re.finditer(r'\b(?:CHECK|REQUIRE)(?:_FALSE)?\([^;]*?\b%s\[' % name, body)]
+    return sorted(found)
 
 
 def git(repo, *args):
@@ -728,6 +769,13 @@ def text_findings(repo, base, check_shape=True):
         if p.startswith(QT_FOLDERS):
             out += ['qt-varargs %s:%d: usprintf gets toLocal8Bit(), a QByteArray in Qt builds' % (p, n)
                     for n in qt_varargs(texts[p])]
+        out += ['unset-read %s:%d: %s has no value when the data end too early; give it = { }' % (p, n, name)
+                for n, name in unset_reads(texts[p])]
+        if p.endswith('_tests.cpp') or p.startswith('tests/'):
+            out += ['two-draws %s:%d: draws two made-up numbers, in an order that is up to the compiler' % (p, n)
+                    for n in doubled_draws(texts[p])]
+            out += ['qt-byte %s:%d: %s[] can\'t be printed with Qt 5; use at()' % (p, n, name)
+                    for n, name in changeable_bytes(texts[p])]
         if p.endswith('_tests.cpp') and outside_test_namespace(texts[p]):
             out.append('test-namespace %s: put everything behind the includes into one anonymous namespace, '
                        'or MSVC 2017 gives local types of tests in different files one name' % p)

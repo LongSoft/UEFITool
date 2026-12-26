@@ -206,6 +206,68 @@ class Names(unittest.TestCase):
         source = 'class Tree *made()\n{\n}\nstruct Tree make(int a)\n{\n}\nstruct Tree::Inner {\n};\n'
         self.assertEqual(lint.doubled_structures({'a.h': header, 'a.cpp': source}), [])
 
+    def test_a_variable_that_a_read_may_leave_unset_is_found(self):
+        code = textwrap.dedent('''\
+            static void f(const ByteReader & reader)
+            {
+                HEADER header;
+                HEADER zeros = { };
+                LE_UINT32 field;
+                UINT8 checked;
+                LE_UINT16 size;
+                LE_UINT16 unread;
+                (void)reader.read(0, header);
+                (void)ByteReader(data).read(0, zeros);
+                (void)reader.read(4, field);
+                if (!reader.read(8, checked))
+                    return;
+                (void)reader.read(9, checked);
+                if (reader.read(10, size) && size != 0)
+                    return;
+            }
+            static void g(const ByteReader & reader, HEADER & header)
+            {
+                UINT32 other;
+                (void)reader.read(0, header);
+            }
+            ''')
+        # GCC can't tell that an integer of a fixed byte order is set, even behind a read that is checked
+        self.assertEqual(lint.unset_reads(code), [(3, 'header'), (5, 'field'), (7, 'size')])
+
+    def test_two_draws_of_made_up_data_in_one_statement_are_found(self):
+        code = textwrap.dedent('''\
+            data += data.substr(next(size - 8),
+                                4 + next(4));
+            const UINT32 from = next(8);
+            const UINT32 length = next(4);
+            for (size_t i = 0; i < next(3); i++)
+                data += (char)next(256); // next(1), next(2)
+            const UINT32 sum = random.next(2) + random.next(3);
+            ''')
+        self.assertEqual(lint.doubled_draws(code), [1, 7])
+
+    def test_a_byte_of_changeable_data_in_a_check_is_found(self):
+        code = textwrap.dedent('''\
+            TEST_CASE("a")
+            {
+                UByteArray bytes = file();
+                const UByteArray fixed = file();
+                std::string text = "a";
+                CHECK(bytes[0] == 'a');
+                REQUIRE(bytes.at(0) == 'a');
+                CHECK(fixed[0] == 'a');
+                CHECK(text[0] == 'a');
+                bytes[0] = 'b';
+                REQUIRE(size == 1 && bytes[at + 1] == 'a');
+            }
+            TEST_CASE("b")
+            {
+                const std::string bytes = "a";
+                CHECK(bytes[0] == 'a');
+            }
+            ''')
+        self.assertEqual(lint.changeable_bytes(code), [(6, 'bytes'), (11, 'bytes')])
+
     def test_words_that_qt_makes_macros_of_are_found(self):
         code = '// slots of a table\nint slots;\nlog("signals");\nvoid emitAll();\nfor (int emit : all)\n'
         self.assertEqual(lint.qt_words(code), [(2, 'slots'), (5, 'emit')])

@@ -138,6 +138,10 @@ Read this before writing parser code. `AGENTS.md` has the rules themselves.
   - MSVC works out the right side of `==` first: read a value into a variable before you compare it with another
     one that is read. It warns when a count is compared with a `bool`.
   - GCC warns of `std::vector<T> v(1, a); v.push_back(b);`: make such a list from an array or a braced list.
+  - An `LE_` integer that a read fills begins with `= { }`: GCC 11 can't see that the read sets it.
+  - A statement draws one made-up number. Compilers call the arguments of a function in different orders, so two
+    draws give other data on Windows.
+  - `CHECK(bytes[0] == ...)` doesn't build with Qt 5 for a `UByteArray` that isn't const: use `at(0)`.
   - Qt 5 has no `std::string += QByteArray`, and `UString(std::string)` is only in the build without Qt: use
     `uFromUtf8` and `uToUtf8`.
   - A string with zero bytes gets its length by `sizeof`, not by hand, and `CHECK((a == b))` with two pairs of

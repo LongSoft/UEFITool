@@ -223,7 +223,7 @@ UINT32 largestGain(const UINT32 streamSize)
 
 bool canWidenWindow(const UINT8 algorithm, const UByteArray & stream, const UINT32 dataSize)
 {
-    LE_UINT32 window;
+    LE_UINT32 window = { };
     if ((algorithm != COMPRESSION_ALGORITHM_LZMA && algorithm != COMPRESSION_ALGORITHM_LZMAF86)
         || !ByteReader(stream).read(LZMA_WINDOW_OFFSET, window))
         return false;
@@ -236,7 +236,7 @@ static UByteArray packLzma(const UByteArray & data, const UByteArray & oldStream
 {
     const ByteReader reader(oldStream);
     UINT8 oldContextByte = 0;
-    LE_UINT32 dictionarySize;
+    LE_UINT32 dictionarySize = { };
     LzmaContext oldContext = { };
     if (!reader.read(0, oldContextByte)
         || !reader.read(LZMA_WINDOW_OFFSET, dictionarySize)
@@ -456,7 +456,7 @@ static UINT32 gzipHeaderSize(const UByteArray & stream)
         return 0;
     UINT32 size = GZIP_HEADER_SIZE;
     if (flags & GZIP_HAS_EXTRA) {
-        LE_UINT16 extraSize;
+        LE_UINT16 extraSize = { };
         if (!reader.read(size, extraSize))
             return 0;
         size += (UINT32)sizeof(extraSize) + extraSize;

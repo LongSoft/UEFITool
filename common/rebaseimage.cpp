@@ -66,7 +66,7 @@ static bool readPeLinks(const ByteReader & reader, ImageLinks & links)
         offset = dosHeader.e_lfanew;
     EFI_IMAGE_PE_HEADER peHeader;
     EFI_IMAGE_FILE_HEADER fileHeader;
-    LE_UINT16 magic;
+    LE_UINT16 magic = { };
     const UINT64 optionalHeader = offset + sizeof(peHeader) + sizeof(fileHeader);
     if (!reader.read(offset, peHeader)
         || peHeader.Signature != EFI_IMAGE_PE_SIGNATURE
@@ -116,7 +116,7 @@ static bool addAddresses(const ByteReader & reader, const ImageLinks & links, co
                          const EFI_IMAGE_BASE_RELOCATION & block, std::vector<Address> & addresses)
 {
     for (UINT32 at = sizeof(block); at + sizeof(UINT16) <= block.SizeOfBlock; at += sizeof(UINT16)) {
-        LE_UINT16 relocation;
+        LE_UINT16 relocation = { };
         if (!reader.read(offset + at, relocation))
             return false;
         const UINT32 kind = relocation >> RELOCATION_KIND_SHIFT;

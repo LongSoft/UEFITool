@@ -144,7 +144,7 @@ static void readSystemPage(const ByteReader & reader, const CsePage & page, CseF
     const UINT64 listOffset = (UINT64)page.offset + sizeof(CSE_FS_PAGE_HEADER);
     UINT16 number = 0;
     for (UINT32 i = 0; i < CSE_FS_SYSTEM_CHUNKS; i++) {
-        LE_UINT16 hidden;
+        LE_UINT16 hidden = { };
         if (!reader.read(listOffset + i * sizeof(hidden), hidden)
             || hidden == CSE_FS_SYSTEM_LIST_END
             || hidden == CSE_FS_SYSTEM_LIST_BLANK)
@@ -288,7 +288,7 @@ static bool addListedFile(const ListedFile & file, UINT64 & dataEnd, FileList & 
 
 template <typename Record> static bool readRecords(const ByteReader & reader, std::vector<Record> & records)
 {
-    LE_UINT32 count;
+    LE_UINT32 count = { };
     return reader.read(0, count) && count != 0 && reader.readArray(sizeof(count), count, records);
 }
 

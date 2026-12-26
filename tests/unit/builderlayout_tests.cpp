@@ -241,7 +241,7 @@ TEST_CASE("Packed data that grows makes its section, its file and the volumes ar
         const size_t offsets[] = { sizeof(EFI_COMMON_SECTION_HEADER), 0, 0x18 };
         if (offsets[i] == 0)
             continue;
-        LE_UINT32 stated;
+        LE_UINT32 stated = { };
         const UByteArray sectionHeader = after.model.header(holder);
         REQUIRE(ByteReader(sectionHeader).read(offsets[i], stated));
         CHECK(stated == unpackedSize);
@@ -328,7 +328,7 @@ TEST_CASE("A section with data that isn't compressed states the new size of the 
     REQUIRE(builder.replace(before.model.index(0, 0), changes, built).error == ReplaceErrors::None);
     const Parsed after(textOf(built));
     CHECK(after.messages == before.messages);
-    LE_UINT32 stated;
+    LE_UINT32 stated = { };
     const UByteArray newHeader = after.model.header(after.raw('P'));
     REQUIRE(ByteReader(newHeader).read(sizeof(EFI_COMMON_SECTION_HEADER), stated));
     CHECK(stated == (UINT32)after.model.bodySize(after.raw('P')));
