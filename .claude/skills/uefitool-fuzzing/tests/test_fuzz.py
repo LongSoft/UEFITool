@@ -7,11 +7,13 @@ import re
 import shutil
 import sys
 import tempfile
+import time
 import unittest
 from unittest import mock
 
 # fuzz.py reads its folders from the environment when it is imported
 FUZZ, BUILDS = tempfile.mkdtemp(), tempfile.mkdtemp()
+LONGEST_START = 30  # Seconds until a test fails whose program did nothing
 os.environ['UEFITOOL_FUZZ'], os.environ['UEFITOOL_BUILDS'] = FUZZ, BUILDS
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', 'scripts'))
 import fuzz  # noqa: E402
@@ -78,9 +80,28 @@ class Start(unittest.TestCase):
         self.build = os.path.join(BUILDS, 'fuzz')
         os.makedirs(self.build)
         fuzz.buildstate.write(self.build, fuzz.buildstate.source_hash(fuzz.REPO), 'c0')
-        settle = mock.patch.object(fuzz, 'SETTLE_SECONDS', 0.5)
-        settle.start()
-        self.addCleanup(settle.stop)
+        self.ending, check = set(), fuzz.check_settled
+
+        def check_started(n, pids):
+            self.wait_for(pids)
+            check(n, pids)
+        for name, value in (('SETTLE_SECONDS', 0), ('check_settled', check_started)):
+            patch = mock.patch.object(fuzz, name, value)
+            patch.start()
+            self.addCleanup(patch.stop)
+
+    def wait_for(self, pids):
+        """Waits until each program has started, or has ended if it is one that does. A busy system can take a
+        second to start a script that was just written, so no fixed time is right"""
+        def is_done(target):
+            return not fuzz.alive(pids[target]) if target in self.ending else os.path.exists(self.mark(target))
+        end = time.monotonic() + LONGEST_START
+        while not all(map(is_done, pids)):
+            self.assertLess(time.monotonic(), end, 'a program did nothing')
+            time.sleep(0.01)
+
+    def mark(self, target):
+        return os.path.join(FUZZ, 'started-' + target)
 
     def tearDown(self):
         for n in ('7', '8'):
@@ -91,11 +112,14 @@ class Start(unittest.TestCase):
             path = os.path.join(FUZZ, name)
             shutil.rmtree(path) if os.path.isdir(path) else os.remove(path)
 
-    def program(self, target, text='echo "$@" > arguments; exec sleep 30'):
+    def program(self, target, text='echo "$@" > arguments', ends=False):
         path = os.path.join(self.build, fuzz.TARGETS[target][0])
         with open(path, 'w') as f:
-            f.write('#!/bin/sh\n%s\n' % text)
+            f.write('#!/bin/sh\n%s\n%s\n' % (text, 'exit 1' if ends else ': > %s; exec sleep 30'
+                                             % self.mark(target)))
         os.chmod(path, 0o755)
+        if ends:
+            self.ending.add(target)
 
     def start(self, split, n='7', as_built=False):
         """(what it prints, why it stopped, or None)"""
@@ -127,7 +151,7 @@ class Start(unittest.TestCase):
     def test_a_campaign_runs_copies_so_the_build_can_change(self):
         self.program('fit')
         self.start('fit=1')
-        self.program('fit', 'exit 1')
+        self.program('fit', ends=True)
         with open(os.path.join(FUZZ, 'programs', fuzz.TARGETS['fit'][0])) as f:
             self.assertIn('sleep', f.read())
 
@@ -139,8 +163,8 @@ class Start(unittest.TestCase):
         self.assertIsNone(self.start('fit=1', n='8')[1])
 
     def test_a_program_that_ends_at_once_ends_the_campaign(self):
-        self.program('fit', 'echo $$ > %s; exec sleep 30' % os.path.join(FUZZ, 'pid-fit'))
-        self.program('changelist', 'echo unknown option; exit 1')
+        self.program('fit', 'echo $$ > %s' % os.path.join(FUZZ, 'pid-fit'))
+        self.program('changelist', 'echo unknown option', ends=True)
         _, why = self.start('fit=1,changelist=1')
         self.assertIn('changelist ended at once', why)
         self.assertIn('unknown option', why)
