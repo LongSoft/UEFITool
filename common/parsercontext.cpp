@@ -33,6 +33,7 @@ void ParserContext::reset(const UByteArray & image)
     pfrRootKeyHash = UByteArray();
     pfrRootKeyHashAlgorithm = 0;
     itemsToVerify.clear();
+    ownResults.clear();
     controllerKeys.clear();
     hashingBudget = (UINT64)image.size() * MAX_HASHED_IMAGE_SIZES;
     unpackedBlocks = 0;

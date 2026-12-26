@@ -698,6 +698,15 @@ void findCoveredItems(TreeModel* model, const UModelIndex & root)
     setCoverageRecursive(model, root, covered);
 }
 
+void setOwnResults(TreeModel* model, const std::vector<std::pair<UModelIndex, UINT8>> & results)
+{
+    for (size_t i = 0; i < results.size(); i++) {
+        const UModelIndex & index = results[i].first;
+        if (model->coverage(index) != ItemCoverage::None)
+            model->setCoverage(index, model->coverage(index), results[i].second, model->coverageKind(index));
+    }
+}
+
 // A volume of the image, with the executables in it that the firmware runs
 struct VolumeWithExecutables {
     UModelIndex volume;

@@ -83,6 +83,9 @@ void checkUnmappedProtectedRanges(ParserContext & context, const UModelIndex & i
 // Works out from all integrity records how much of each item hashes and signatures cover, and their worst result,
 // where a valid signature wins over what can't be verified. Goes last, when the tree is whole
 void findCoveredItems(TreeModel* model, const UModelIndex & root);
+// Gives covered items the result of their own hash instead of the one of all hashes over the packed data they
+// share with others. Goes behind findCoveredItems
+void setOwnResults(TreeModel* model, const std::vector<std::pair<UModelIndex, UINT8>> & results);
 // Warns about the volumes with executables that nothing covers, if others in the image are covered, and about the
 // places in covered volumes where an executable could be added. The other volumes that have such a place get one
 // message for all of them. Needs the results of findCoveredItems

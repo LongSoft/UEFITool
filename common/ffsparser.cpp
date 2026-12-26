@@ -164,6 +164,7 @@ USTATUS FfsParser::parse(const UByteArray & buffer)
         addPlacementRecords(context, root);
         pinUnknownMicrocode(context, root);
         findCoveredItems(context.model, root);
+        setOwnResults(context.model, context.ownResults);
         reportUncoveredVolumes(context, root);
         reportUnsignedHashes(context, root);
         reportWritableExecutables(context);

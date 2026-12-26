@@ -371,12 +371,17 @@ static UINT8 addMeHuffmanModule(ParserContext & context, const UModelIndex & par
     const UModelIndex index =
         context.model->addItem(offset, Types::MeModule, Subtypes::CodeMeModule, meModuleName(entry), UString(),
                                info.lines(), UByteArray(), module.unpacked, UByteArray(), parent);
-    if (!hashNeverMatches(entry))
-        return integrityResultOf(checkMeModuleHash(context, index, entry, module.unpacked));
-    ItemInfo hash;
-    hash.text("Image hash", UString("not verified, it never matches this module"));
-    context.model->addInfo(index, hash.below());
-    return IntegrityResults::NotVerified;
+    UINT8 result = IntegrityResults::NotVerified;
+    if (hashNeverMatches(entry)) {
+        ItemInfo hash;
+        hash.text("Image hash", UString("not verified, it never matches this module"));
+        context.model->addInfo(index, hash.below());
+    }
+    else {
+        result = integrityResultOf(checkMeModuleHash(context, index, entry, module.unpacked));
+    }
+    context.ownResults.push_back(std::make_pair(index, result));
+    return result;
 }
 
 // The codes and the chunk table that the Huffman modules of a partition share, and the modules
@@ -442,15 +447,19 @@ static bool addMeHuffmanModules(ParserContext & context, const UModelIndex & ind
         context.setUnpackedData(index, allUnpacked);
 
     UINT32 offset = 0;
+    UINT8 worst = IntegrityResults::Valid;
     for (size_t i = 0; i < modules.size(); i++) {
         UINT8 result = IntegrityResults::NotVerified;
         if (!modules[i].unpacked.isEmpty())
             result = addMeHuffmanModule(context, index, shared.modules[i].module, modules[i], offset);
         offset += (UINT32)modules[i].unpacked.size();
         allValid = allValid && result != IntegrityResults::Invalid;
+        if (worst != IntegrityResults::Invalid && result != IntegrityResults::Valid)
+            worst = result;
         recordMeHash(context, shared.modules[i].entry, IntegrityMechanisms::MeModuleHash, result,
                      model->base(index), (UINT32)data.size());
     }
+    context.ownResults.push_back(std::make_pair(index, worst));
     return allValid;
 }
 

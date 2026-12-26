@@ -747,6 +747,50 @@ TEST_CASE("Damaged Huffman modules get a message, erased ones and the NAND modul
     }
 }
 
+// The chunks of all modules are mixed, so each hash covers all of the packed data
+TEST_CASE("Each Huffman module is covered with the result of its own hash, and their data with the worst one")
+{
+    const std::string unpacked = unpackedMe6Chunk(false);
+    const std::string packed = me6Chunk(false);
+    const std::string erasedBytes(packed.size(), '\xFF');
+    const HuffmanChunk good(ME_CHUNK_CODE, packed);
+    const struct {
+        std::string name;
+        std::string hashed;
+        HuffmanChunk chunk;
+        UINT8 result;
+    } cases[] = {
+        { "KERNEL", unpacked, good, IntegrityResults::Valid },
+        { "KERNEL", unpacked + "x", good, IntegrityResults::Invalid },
+        { "VE_FW_NAND", unpacked + "x", good, IntegrityResults::NotVerified },
+        { "KERNEL", unpacked, { ME_CHUNK_CODE, erasedBytes }, IntegrityResults::NotVerified },
+    };
+    for (size_t i = 0; i < sizeof(cases) / sizeof(cases[0]); i++) {
+        CAPTURE(i);
+        const std::vector<HuffmanModule> modules = { { "BUP", 0, ME_CHUNK_SIZE, unpacked },
+                                                     { cases[i].name, 1, ME_CHUNK_SIZE, cases[i].hashed },
+                                                     { "POLICY", 2, ME_CHUNK_SIZE, unpacked } };
+        TreeModel model;
+        std::vector<std::string> messages;
+        const UModelIndex data =
+            huffmanData(model,
+                        parseMeCodePartition(huffmanPartition(6, modules, { good, cases[i].chunk, good }, 1),
+                                             model, messages));
+        REQUIRE(data.isValid());
+        CHECK(model.coverage(data) == ItemCoverage::Full);
+        CHECK(model.coverageResult(data) == cases[i].result);
+        const std::vector<UModelIndex> items = childrenOf(model, data);
+        for (size_t j = 0; j < items.size(); j++) {
+            CAPTURE(j);
+            const UINT8 valid = IntegrityResults::Valid;
+            const bool isChanged = str(model.name(items[j])) == cases[i].name;
+            const UINT8 expected = isChanged ? cases[i].result : valid;
+            CHECK(model.coverage(items[j]) == ItemCoverage::Full);
+            CHECK(model.coverageResult(items[j]) == expected);
+        }
+    }
+}
+
 TEST_CASE("A Huffman module that claims to unpack to more than any real one isn't unpacked")
 {
     const std::vector<HuffmanModule> modules = { { "BUP", 0, 0x40000000, unpackedMe6Chunk(false) } };

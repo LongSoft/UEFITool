@@ -167,6 +167,7 @@ all modules are mixed in the data. A chunk that comes more than once is stored o
 - The result of each hash is recorded at the manifest entry that holds it, with the bytes it covers. The hash of a
   module that is erased or can't be unpacked is not verified.
 - The record of a Huffman module's hash covers all Huffman data of the partition, as the chunks of its modules are mixed.
+  The coverage of an unpacked module has the result of its own hash all the same, and that of the data has the worst one.
 - A Huffman module that can't be unpacked or doesn't match its hash counts as erased when one of its chunks begins with
   erased bytes. That alone isn't enough, because a chunk of zeros can be packed as such bytes.
 - `VE_FW_NAND` of ME 6 never matches its hash, so it isn't verified.
