@@ -210,6 +210,7 @@ BUILD_OPTIONS = {
 }
 BUILD_TYPES = {'cov': 'Debug'}
 # All but the programs themselves, and WebAssembly, which has a build of its own
+LAYOUT_STEPS = 24  # So many different changes the snapshot tool knows for --layout-log
 UNIT_BUILDS = [kind for kind in BUILD_OPTIONS if kind != 'root'] + ['wasm']
 # Snapshot backend -> (build kind, tool, tool options); the bruteforce ones parse in brute-force mode
 BACKENDS = {
@@ -705,6 +706,18 @@ def cmd_check(a):
         sys.exit(1)
 
 
+def part_of_images(a, set_name, names):
+    """The images of a set with these names. With --every, only some of a corpus, whose images are much alike. Each
+    of the small sets has only one image for many cases, so they stay whole"""
+    images = [i for i in set_images(set_name) if os.path.basename(i) in set(names)]
+    return images[::a.every] if set_name == 'corpus' else images
+
+
+def left_out_text(a, count):
+    """What the last line of a check adds for the images that --every left out"""
+    return ', --every %d left out %d of the corpus' % (a.every, count) if count else ''
+
+
 def explain_one(tool, work, image, option, unexplained, noted, keep_logs):
     """The lines of a log the tool writes about an image that the snapshot of the same parse doesn't explain, and
     those that are worth a note"""
@@ -714,6 +727,8 @@ def explain_one(tool, work, image, option, unexplained, noted, keep_logs):
         return ['tool exit %d: %s' % (r.returncode, r.stderr.strip()[-300:])], []
     log = read_text(base + '.log')
     found = unexplained(read_text(base + '.snap'), log)
+    if found:
+        print('finding in ' + os.path.basename(image), flush=True)
     # What has nothing to explain isn't kept, as the snapshots of all images take many gigabytes
     if not found:
         os.remove(base + '.snap')
@@ -722,18 +737,19 @@ def explain_one(tool, work, image, option, unexplained, noted, keep_logs):
     return found, noted(log)
 
 
-def explain_logs(a, option, unexplained, noted=lambda log: [], note=''):
+def explain_logs(a, option, unexplained, noted=lambda log: [], note='', end=''):
     """Writes a log of every image, or every few, with an option of the snapshot tool. Prints what nothing
-    explains, and how many images have lines that are worth a note"""
+    explains, and how many images have lines that are worth a note. The last line ends with what the caller adds"""
     require_current([], a.as_built, [a.only])
     tool = os.path.join(BUILDS, a.only, 'uefitool_snapshot')
     chosen = chosen_names(a.sets, a.names, a.filter)
-    failed = count = 0
+    failed = count = others = 0
     for set_name, names in chosen.items():
         work = os.path.join(a.work, '%s-%s' % (set_name, a.only))
         shutil.rmtree(work, ignore_errors=True)
         os.makedirs(work)
-        images = [i for i in set_images(set_name) if os.path.basename(i) in set(names)][::a.every]
+        images = part_of_images(a, set_name, names)
+        others += len(names) - len(images)
         with ThreadPoolExecutor(a.jobs) as pool:
             found = list(pool.map(lambda image: explain_one(tool, work, image, option, unexplained, noted,
                                                             a.keep_logs), images))
@@ -753,7 +769,7 @@ def explain_logs(a, option, unexplained, noted=lambda log: [], note=''):
         for name, lines in notes[:a.show]:
             print('  %s: %s' % (name, '; '.join(lines)))
     # Said once more at the end, as that is what is read of a long output
-    print('findings in %d of %d images' % (failed, count))
+    print('findings in %d of %d images' % (failed, count) + left_out_text(a, others) + end)
     if failed:
         sys.exit(1)
 
@@ -777,7 +793,7 @@ def cmd_layout_check(a):
     parser has to find everything else as it was, with its code linked for where it lies, and what has to stay in
     place"""
     explain_logs(a, ['--layout-log', str(a.steps)], layoutcheck.unexplained, layoutcheck.not_built,
-                 'have changes that can\'t be made')
+                 'have changes that can\'t be made', ', with %d of %d changes in each' % (a.steps, LAYOUT_STEPS))
 
 
 def programs_of(build):
@@ -821,12 +837,17 @@ def cmd_tasks_check(a):
     """Does what people change most in images with UEFIBuilder, and looks for the change in what it saved"""
     require_current([], a.as_built, [a.only, 'root'])
     shutil.rmtree(a.work, ignore_errors=True)
-    failed, everywhere = 0, []
+    failed, others, everywhere = 0, 0, []
     for set_name, names in chosen_names(a.sets, a.names, a.filter).items():
-        images = [i for i in set_images(set_name) if os.path.basename(i) in set(names)][::a.every]
+        images = part_of_images(a, set_name, names)
+        others += len(names) - len(images)
         jobs = [(builder_tools(a.only), image, os.path.join(a.work, set_name),
                  a.task or taskscheck.in_turn(n, a.tasks)) for n, image in enumerate(images)]
-        results = list(zip(map(os.path.basename, images), taskscheck.check_images(jobs, a.jobs)))
+        results = []
+        for image, tasks in zip(map(os.path.basename, images), taskscheck.check_images(jobs, a.jobs)):
+            results.append((image, tasks))
+            for name in [task for task, _, wrong, _ in tasks if wrong]:
+                print('finding in %s, %s' % (image, name), flush=True)
         everywhere += results
         lines, wrong = taskscheck.summary(results)
         failed += wrong
@@ -835,6 +856,7 @@ def cmd_tasks_check(a):
             print('  ' + line)
     if failed:
         print('their lists, files and output are in ' + a.work)
+    print('%d tasks with findings in %d images' % (failed, len(everywhere)) + left_out_text(a, others))
     unmet = taskscheck.without_images(a.task or taskscheck.TASKS, everywhere)
     if unmet and not a.task:
         print('not done in any image: ' + ', '.join(unmet))
@@ -853,7 +875,7 @@ def cmd_verify_check(a):
             program = verifier.program(folder, sanitized=set_name != 'corpus')
             if not program:
                 sys.exit('no C compiler in the PATH')
-            images = [i for i in set_images(set_name) if os.path.basename(i) in set(names)][::a.every]
+            images = part_of_images(a, set_name, names)
             baselines = os.path.join(SETS[set_name][0], 'snapshots', 'qt') if 'qt' in SETS[set_name][1] else None
             jobs = [(program, i, baselines and os.path.join(baselines, os.path.basename(i) + '.snap.gz'))
                     for i in images]
@@ -882,7 +904,7 @@ def cmd_vendor_check(a):
         if 'qt' not in SETS[set_name][1]:
             continue
         baselines = os.path.join(SETS[set_name][0], 'snapshots', 'qt')
-        images = [i for i in set_images(set_name) if os.path.basename(i) in set(names)][::a.every]
+        images = part_of_images(a, set_name, names)
         jobs = [(builder_tools(a.only), i, os.path.join(baselines, os.path.basename(i) + '.snap.gz'))
                 for i in images]
         results += vendorcheck.check_images([job for job in jobs if os.path.exists(job[2])], a.jobs)
@@ -2914,7 +2936,7 @@ def main():
         s.add_argument('--work', default=os.path.join(BUILDS, command.replace('check', 'work')))
         s.add_argument('--jobs', type=int, default=6); s.add_argument('--show', type=int, default=20)
         s.add_argument('--as-built', action='store_true')
-        s.add_argument('--every', type=int, default=1, help='take only each Nth image')
+        s.add_argument('--every', type=int, default=1, help='take only each Nth image of the corpus')
         if command != 'tasks-check':
             s.add_argument('--keep-logs', action='store_true', help='also those of images without findings')
         if command == 'tasks-check':
@@ -2923,14 +2945,15 @@ def main():
                            help='how many tasks to do in each image, up to %d' % len(taskscheck.TASKS))
             s.add_argument('--task', action='append', choices=list(taskscheck.TASKS),
                            help='only this one, in each image it fits; can be given several times')
-    s.add_argument('--steps', type=int, default=4, help='how many changes to try in each image, up to 24')
+    s.add_argument('--steps', type=int, default=4,
+                   help='how many changes to try in each image, up to %d' % LAYOUT_STEPS)
     s = sub.add_parser('verify-check'); s.add_argument('names', nargs='*')
     s.add_argument('--sets', default='corpus,crafted,fuzzregress'); s.add_argument('--filter', metavar='REGEX')
-    s.add_argument('--every', type=int, default=1, help='take only each Nth image')
+    s.add_argument('--every', type=int, default=1, help='take only each Nth image of the corpus')
     s.add_argument('--jobs', type=int, default=8); s.add_argument('--show', type=int, default=20)
     s = sub.add_parser('vendor-check'); s.add_argument('names', nargs='*')
     s.add_argument('--sets', default='corpus'); s.add_argument('--filter', metavar='REGEX')
-    s.add_argument('--every', type=int, default=1, help='take only each Nth image')
+    s.add_argument('--every', type=int, default=1, help='take only each Nth image of the corpus')
     s.add_argument('--only', default='plain', choices=('plain', 'qt', 'san', 'lebytes'), help='the build to run')
     s.add_argument('--as-built', action='store_true')
     s.add_argument('--jobs', type=int, default=8); s.add_argument('--show', type=int, default=20)

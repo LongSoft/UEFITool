@@ -145,6 +145,11 @@ class Choices(unittest.TestCase):
         self.assertEqual((task.line, task.files['new.bin']),
                          ('replace %s 19 2/2 body new.bin' % FIRST, b'abcdefgh' * 3))
 
+    def test_the_hashes_of_the_vendor_do_not_pass_for_raw_data(self):
+        hashes = item('0', 'File/Freeform', FIRST + ' | AMI v3 protected ranges hash file')
+        tree = Tree([hashes, item('0.0', 'Section/Raw', body=16)], {'0.0': b'1' * 16})
+        self.assertIsNone(taskscheck.option_rom_task(tree, 0))
+
     def test_a_copy_of_a_driver_has_a_guid_of_its_own_and_a_valid_header(self):
         tree = drivers()
         task = taskscheck.insert_task(tree, 0)
@@ -393,7 +398,7 @@ class Choices(unittest.TestCase):
         for text, wrong in (("Volume image section of X gets larger than 16 MB, and FFSv2 can't hold that", 0),
                             ("The image isn't what a flash chip holds, but only holds such an image", 0),
                             ('Volume 5C60F367 lacks 20h bytes', 0), ('File D6A2CB7F would move', 1)):
-            self.assertEqual(len(taskscheck.wrong_refusals(task, 'Refused: ' + text)), wrong)
+            self.assertEqual(len(taskscheck.wrong_refusals('large-volume', 'Refused: ' + text)), wrong)
         larger = dict(header=8, place=0, version='FFSv3')
         self.assertEqual(task.wrong(self.with_large_file('ABN', task, 0x1010000, **larger)), [])
         self.assertEqual(task.wrong(tree), ["the new file isn't there once"])
@@ -620,14 +625,24 @@ class Findings(unittest.TestCase):
         silent = self.REFUSED._replace(out='What they lead to')
         self.assertEqual(self.findings(silent, silent), ['is refused without a reason'])
 
-    def test_only_the_expected_refusals_are_right_where_a_task_names_them(self):
-        broken = 'Refused: error 2 at 100h: Volume header checksum is invalid'
-        any_task = taskscheck.Task('', {}, None)
-        self.assertEqual(taskscheck.wrong_refusals(any_task, broken), [])
-        task = any_task._replace(refusals=(' lacks ', "can't hold that"))
-        self.assertEqual(taskscheck.wrong_refusals(task, self.REFUSED.out), [])
-        self.assertEqual(taskscheck.wrong_refusals(task, self.REFUSED.out + '\n' + broken),
+    def test_a_task_is_only_refused_for_the_reasons_it_can_have(self):
+        for task, text, wrong in (
+                ('remove', "The image isn't what a flash chip holds, but only holds such an image", 0),
+                ('remove', 'Volume 5C60F367 lacks 20h bytes', 1), ('driver', 'Volume 5C60F367 lacks 20h bytes', 0),
+                ('driver', "File X can't have another size", 0),
+                ('driver', 'Volume header checksum is invalid', 1),
+                ('driver', "PSP binary can't hold data of another size", 1),
+                ('new-amd-binary', "PSP binary can't hold data of another size", 0),
+                ('insert', 'warning IMG-010 at 0h: Volume has room for another executable at base 20h', 0),
+                ('patch', 'warning IMG-010 at 0h: Volume has room for another executable at base 20h', 1)):
+            with self.subTest(task=task, text=text):
+                self.assertEqual(len(taskscheck.wrong_refusals(task, 'Refused: ' + text)), wrong)
+        broken = self.REFUSED.out + '\nRefused: error 2 at 100h: Volume header checksum is invalid'
+        self.assertEqual(taskscheck.wrong_refusals('driver', broken),
                          ['is refused, as error * at * Volume header checksum is invalid'])
+
+    def test_every_expected_refusal_belongs_to_a_task(self):
+        self.assertLessEqual(set(taskscheck.REFUSALS), set(taskscheck.TASKS))
 
     def test_files_are_there_after_a_good_run_only(self):
         self.assertEqual(self.findings(self.PLANNED, self.DONE._replace(files={'new.fd'})),
@@ -722,7 +737,8 @@ class Runs(unittest.TestCase):
         self.assertEqual(lines, ['driver             0 done, 2 refused, 0 with findings',
                                  '     2  It lacks * bytes, such as a.bin',
                                  'patch              1 done, 0 refused, 1 with findings',
-                                 '  b.bin patch: ends with 2: x'])
+                                 '  b.bin patch: ends with 2: x',
+                                 "    again: harness.py tasks-check --task patch 'b.bin'"])
 
     def test_a_task_that_is_refused_in_every_image_is_a_finding(self):
         refused = [('%d.bin' % n, [('patch', 3, [], ['It lacks * bytes'])]) for n in range(30)]

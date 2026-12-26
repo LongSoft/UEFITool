@@ -28,10 +28,8 @@ import vendorhashes
 
 # line is the change as a list has it, files the ones it names, and wrong(tree) says what is wrong about the
 # result. has_new_start_order(tree) says whether the tool has to ask about one, and asks_version whether about
-# another version of a volume, for tasks that look at it. refusals has a part of each reason that the task may be
-# refused for, None for any
-Task = collections.namedtuple('Task', 'line files wrong has_new_start_order asks_version refusals',
-                              defaults=(None, None, None))
+# another version of a volume, for tasks that look at it
+Task = collections.namedtuple('Task', 'line files wrong has_new_start_order asks_version', defaults=(None, None))
 Run = collections.namedtuple('Run', 'code out err files')
 
 NEW_FILE, SAVED, LOG = 'new.bin', 'new.fd', 'new.fd.log'
@@ -67,7 +65,7 @@ OTHER_LEVELS, MORE_DATA = (6, 5), 0x1000
 NEAR_LIMIT = 0xF00000
 SHORT_HEADER, LONG_HEADER = 4, 8
 CHANGEABLE_VOLUMES = ('FFSv2', 'FFSv3')
-LARGE_VOLUME_REFUSALS = ("can't hold that", "isn't what a flash chip holds", ' lacks ')
+HASH_FILE = 'protected ranges hash file'  # The name of AMI's, whose data the parser checks
 DESCRIPTOR_STRAP = 0x104  # A byte of the flash descriptor without a meaning for the parser
 # On so many images each task works at least once, unless the builder refuses it for no good reason
 ENOUGH_RUNS = 30
@@ -224,7 +222,8 @@ def option_rom_task(tree, seed):
     """Raw data that is half as long again, an option ROM where there is one"""
     by_path = {i['path']: i for i in tree.items}
     sections = [i for i in tree.items if (i['type'], i['subtype']) == ('Section', SUBTYPES[RAW])
-                and MIN_SECTION <= i['body'] <= MAX_SECTION and guid_of(parent_file(by_path, i))]
+                and MIN_SECTION <= i['body'] <= MAX_SECTION and guid_of(parent_file(by_path, i))
+                and HASH_FILE not in parent_file(by_path, i)['name']]
     roms = [i for i in sections if by_path.get(i['path'] + '.0', {}).get('type') == 'Option ROM']
     section = chosen(roms or sections, seed)
     if not section:
@@ -384,8 +383,7 @@ def large_volume_task(tree, _):
         return out
     lines = ['image ' + hashlib.sha256(tree.image).hexdigest(),
              'insert into item %s %s' % (volume['path'], NEW_FILE)]
-    return Task('\n'.join(lines), {NEW_FILE: new}, wrong, asks_version=outer['subtype'] == 'FFSv2',
-                refusals=LARGE_VOLUME_REFUSALS)
+    return Task('\n'.join(lines), {NEW_FILE: new}, wrong, asks_version=outer['subtype'] == 'FFSv2')
 
 
 def removable_drivers(tree):
@@ -669,6 +667,15 @@ def has_coreboot_file(image):
     return cbfsimage.MAGIC in image
 
 
+# A part of each reason that a task may be refused for, apart from those that every task can have
+USUAL_REFUSALS = ("isn't what a flash chip holds", "can't be packed again")
+NO_ROOM = (' lacks ', ' would move', "can't have another size")
+REFUSALS = {
+    'driver': NO_ROOM, 'option-rom': NO_ROOM, 'foreign-driver': NO_ROOM, 'larger-microcode': NO_ROOM,
+    'insert': (*NO_ROOM, 'Volume has room for another executable'), 'large-volume': (' lacks ', "can't hold that"),
+    'amd-binary': NO_ROOM, 'new-amd-binary': ("can't hold data of another size",), 'coreboot-module': NO_ROOM,
+    'coreboot-move': NO_ROOM}
+
 # What the bytes of an image have to have for some of the tasks
 NEEDS = {'larger-microcode': has_fit, 'smaller-microcode': has_fit,
          'unsigned-hash': vendorhashes.right_hashes, 'one-copy': vendorhashes.right_hashes,
@@ -699,12 +706,12 @@ def refusals(text):
     return out
 
 
-def wrong_refusals(task, text):
-    """The reasons for refusals that aren't among those a task expects"""
-    if task.refusals is None:
-        return []
+def wrong_refusals(name, text):
+    """The reasons for refusals that the task with this name can't have. One of them is a fault of the builder, or
+    the task is no change that somebody would make"""
+    expected = (*USUAL_REFUSALS, *REFUSALS.get(name, ()))
     return ['is refused, as ' + reason for reason in refusals(text)
-            if not any(part in reason for part in task.refusals)]
+            if not any(part in reason for part in expected)]
 
 
 def findings(plan, run):
@@ -768,19 +775,19 @@ def run_tool(tool, image, folder, options):
     return Run(r.returncode, r.stdout, r.stderr, set(os.listdir(folder)) - before)
 
 
-def check_task(tools, tree, folder, task):
-    """(the run's exit code, what is wrong, why it was refused)"""
+def check_task(tools, tree, folder, name, task):
+    """(the run's exit code, what is wrong, why it was refused) for the task with this name"""
     image = tree.path
     os.makedirs(folder)
-    for name, data in task.files.items():
-        with open(os.path.join(folder, name), 'wb') as f:
+    for file, data in task.files.items():
+        with open(os.path.join(folder, file), 'wb') as f:
             f.write(data)
     with open(os.path.join(folder, 'list.txt'), 'w') as f:
         f.write(task.line + '\n')
     plan = run_tool(tools.builder, image, folder, ['--plan'])
     allowed = [word for risk in boottest.RISKS for word in ('--allow', risk)]
     run = run_tool(tools.builder, image, folder, ['-o', SAVED, *allowed])
-    wrong = findings(plan, run) + wrong_refusals(task, run.out)
+    wrong = findings(plan, run) + wrong_refusals(name, run.out)
     if run.code == DONE and SAVED in run.files:
         result = boottest.Firmware(tools, os.path.join(folder, SAVED), folder)
         wrong_files = task.wrong(result)
@@ -808,7 +815,7 @@ def check_image(job):
         task = TASKS[name](tree, seed)
         if task:
             place = os.path.join(folder, name)
-            code, wrong, reasons = check_task(tools, tree, place, task)
+            code, wrong, reasons = check_task(tools, tree, place, name, task)
             out.append((name, code, wrong, reasons))
             if not wrong:
                 shutil.rmtree(place)
@@ -853,7 +860,9 @@ def summary(results):
         first = {reason: r[0] for r in reversed(runs) for reason in r[3]}
         lines += ['%6d  %s, such as %s' % (count, reason, first[reason])
                   for reason, count in reasons.most_common()]
-        lines += ['  %s %s: %s' % (image, task, '; '.join(wrong)) for image, wrong in findings_of]
+        for image, wrong in findings_of:
+            lines += ['  %s %s: %s' % (image, task, '; '.join(wrong)),
+                      "    again: harness.py tasks-check --task %s '%s'" % (task, image)]
         if len(runs) >= ENOUGH_RUNS and refused == len(runs):
             lines.append('  %s: is refused in every image' % task)
             wrong_ones += 1

@@ -549,8 +549,8 @@ class ExplainedLogs(unittest.TestCase):
         harness.BUILDS, harness.set_images = self.saved
         shutil.rmtree(self.dir)
 
-    def run_check(self, names, command=harness.cmd_rebuild_check, every=1, keep_logs=False):
-        a = argparse.Namespace(sets='crafted', names=names, filter=None, only='san', jobs=2, show=5, as_built=True,
+    def run_check(self, names, command=harness.cmd_rebuild_check, every=1, keep_logs=False, sets='crafted'):
+        a = argparse.Namespace(sets=sets, names=names, filter=None, only='san', jobs=2, show=5, as_built=True,
                                work=os.path.join(self.dir, 'work'), steps=2, every=every, keep_logs=keep_logs)
         out = io.StringIO()
         with contextlib.redirect_stdout(out):
@@ -590,15 +590,28 @@ class ExplainedLogs(unittest.TestCase):
 
     def test_each_check_can_take_a_part_of_the_images(self):
         for command in (harness.cmd_rebuild_check, harness.cmd_replace_check, harness.cmd_layout_check):
-            out, code = self.run_check([], command, every=3)
+            out, code = self.run_check([], command, every=3, sets='corpus')
             self.assertEqual(code, 0)
             self.assertIn('1 images, 0 with lines', out)
+            self.assertIn('findings in 0 of 1 images, --every 3 left out 2 of the corpus', out)
+
+    def test_a_part_of_the_images_never_leaves_out_crafted_ones(self):
+        out, code = self.run_check([], every=3)
+        self.assertEqual(code, 1)
+        self.assertIn('findings in 2 of 3 images', out.splitlines()[-1])
+        self.assertNotIn('left out', out)
 
     def test_the_last_line_counts_the_images_with_findings(self):
-        out, _ = self.run_check([], harness.cmd_layout_check)
+        out, _ = self.run_check([])
         self.assertEqual(out.splitlines()[-1], 'findings in 2 of 3 images')
         out, _ = self.run_check(['right'], harness.cmd_layout_check)
-        self.assertEqual(out.splitlines()[-1], 'findings in 0 of 1 images')
+        self.assertEqual(out.splitlines()[-1], 'findings in 0 of 1 images, with 2 of 24 changes in each')
+
+    def test_a_finding_is_told_before_the_other_images_are_done(self):
+        out, _ = self.run_check([])
+        lines = out.splitlines()
+        summary = next(n for n, line in enumerate(lines) if 'images,' in line)
+        self.assertLess(lines.index('finding in wrong'), summary)
 
     def test_the_logs_of_images_without_findings_can_stay(self):
         self.run_check(['right'], harness.cmd_layout_check, keep_logs=True)
@@ -1458,6 +1471,14 @@ class TasksCheck(unittest.TestCase):
             except SystemExit as e:
                 code = e.code
         return code, out.getvalue(), [job[3] for job in check.call_args[0][0]]
+
+    def test_a_finding_comes_with_the_command_that_repeats_it(self):
+        results = [[('patch', 0, [], [])], [('driver', 0, ['new.fd is missing'], [])]]
+        code, out, _ = self.run_check(results, 'driver', 'patch')
+        self.assertEqual(code, 1)
+        self.assertIn('finding in 1.bin, driver\n', out)
+        self.assertIn('  1.bin driver: new.fd is missing\n'
+                      "      again: harness.py tasks-check --task driver '1.bin'\n", out)
 
     def test_every_named_task_is_done_in_every_image(self):
         done = [('patch', 0, [], []), ('driver', 0, [], [])]
