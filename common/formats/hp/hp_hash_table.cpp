@@ -30,6 +30,10 @@
 static const UByteArray firstRangeGuid("\xB7\x3F\xE4\x97\xB9\x2E\x41\x6E\x83\x26\x45\xAD\x0D\x27\x00\x91",
                                        sizeof(EFI_GUID));
 
+// {A881D567-6CB0-4EEE-8435-2E72D33E45B5}, big-endian
+static const UByteArray driversRangeGuid("\xA8\x81\xD5\x67\x6C\xB0\x4E\xEE\x84\x35\x2E\x72\xD3\x3E\x45\xB5",
+                                         sizeof(EFI_GUID));
+
 UINT32 hpHashTableSize(RawAreaSearch & search, const UINT32 offset)
 {
     const ByteReader & reader = search.reader;
@@ -123,16 +127,48 @@ static PlacedRange placeRange(const ParserContext & context, const UModelIndex &
     return range;
 }
 
+// Other ranges, such as those with the parts of the PSP, can hold anything
+static bool isVolumeRange(const HP_HASH_TABLE_ENTRY & entry)
+{
+    const UByteArray guid(reinterpret_cast<const char*>(entry.Guid), sizeof(entry.Guid));
+    return guid == firstRangeGuid || guid == driversRangeGuid;
+}
+
+// A copy of the BIOS in another chip can have a volume at another place than the flash of the machine. The range
+// is there when no volume begins at its own place and only one has its size. Its hash has no say in that, as a
+// changed volume with an intact copy would look fine
+static bool findMovedRange(const TreeModel* model, const HP_HASH_TABLE_ENTRY & entry,
+                           const std::vector<UModelIndex> & volumes, UINT64 & offset)
+{
+    if (!isVolumeRange(entry))
+        return false;
+    size_t count = 0;
+    UINT32 base = 0;
+    for (size_t i = 0; i < volumes.size(); i++) {
+        if (model->base(volumes[i]) == offset)
+            return false;
+        if (model->fullSize(volumes[i]) != entry.Size)
+            continue;
+        base = model->base(volumes[i]);
+        count++;
+    }
+    if (count != 1)
+        return false;
+    offset = base;
+    return true;
+}
+
 static ItemInfo verifyEntry(ParserContext & context, const UModelIndex & table, const UModelIndex & item,
-                            const HP_HASH_TABLE_ENTRY & entry)
+                            const HP_HASH_TABLE_ENTRY & entry, const std::vector<UModelIndex> & volumes)
 {
     const char* const label = "Hash";
-    const PlacedRange range = placeRange(context, table, entry);
+    PlacedRange range = placeRange(context, table, entry);
     ItemInfo info;
     if (entry.Size == 0 || !ByteReader(context.openedImage).fits(range.offset, entry.Size)) {
         info.notVerified(label, "the image doesn't hold the range");
         return info;
     }
+    const bool isMoved = findMovedRange(context.model, entry, volumes, range.offset);
     if (!context.takeHashingBudget(entry.Size)) {
         info.notVerified(label, "there is too much to hash");
         return info;
@@ -145,6 +181,8 @@ static ItemInfo verifyEntry(ParserContext & context, const UModelIndex & table, 
         return info;
     }
     info.result(label, valid);
+    if (isMoved)
+        info.hex("Range found at base", range.offset);
     if (!valid)
         context.msgError(
             HpMessages::HashTableHashInvalid,
@@ -157,7 +195,8 @@ static ItemInfo verifyEntry(ParserContext & context, const UModelIndex & table, 
     return info;
 }
 
-static void verifyTable(ParserContext & context, const UModelIndex & table)
+static void verifyTable(ParserContext & context, const UModelIndex & table,
+                        const std::vector<UModelIndex> & volumes)
 {
     TreeModel* model = context.model;
     const UByteArray body = model->body(table);
@@ -168,7 +207,7 @@ static void verifyTable(ParserContext & context, const UModelIndex & table)
         if (!reader.read((UINT64)i * sizeof(entry), entry))
             return;
         const UModelIndex item = model->index(i, 0, table);
-        const ItemInfo result = verifyEntry(context, table, item, entry);
+        const ItemInfo result = verifyEntry(context, table, item, entry, volumes);
         model->addInfoLine(item, result.toString());
         const std::string hash(reinterpret_cast<const char*>(entry.Hash), sizeof(entry.Hash));
         ItemInfo info = entryInfo(entry);
@@ -181,6 +220,9 @@ static void verifyTable(ParserContext & context, const UModelIndex & table)
 void verifyHpHashTables(ParserContext & context)
 {
     const std::vector<UModelIndex> & tables = context.itemsToVerify[ItemLists::HpHashTables];
+    if (tables.empty())
+        return;
+    const std::vector<UModelIndex> volumes = outermostVolumes(context.model);
     for (size_t i = 0; i < tables.size() && i < MAX_VERIFIED_ITEMS; i++)
-        verifyTable(context, tables[i]);
+        verifyTable(context, tables[i], volumes);
 }

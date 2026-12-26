@@ -44,8 +44,8 @@ Hash: valid
 
 - **Address:** a value below 80000000h is the offset in the flash. In AMD images those are the parts of the PSP.
 - **GUID:** tells what a range is, and is the same for the same part in all machines.
-  - Its numbers are big-endian, unlike those of other GUIDs. Read like this, the first two are the GUIDs of volumes: the
-    one the machine starts from, and the one with the drivers.
+  - Its numbers are big-endian, unlike those of other GUIDs. The first two ranges are the volume the machine starts from
+    and the one with the drivers. The volumes themselves don't hold these GUIDs.
 
 ## How it is found
 
@@ -56,6 +56,12 @@ has to fit too.
 
 The hash of each range. One given by its offset in the flash is only certain in an AMD image, which starts where
 the flash does. Elsewhere a hash that doesn't match isn't called invalid.
+
+The second chip of a machine can hold a copy of the BIOS with a volume at another place, while the table states the one in
+the first chip. So when no volume begins at the stated place, and exactly one volume has the size of the range, that one is
+the range, and the info says where it is. This goes for the first two GUIDs only, as the other ranges aren't volumes. The
+hash has no say in this: a changed volume stays invalid, whatever copies the
+image has.
 
 ## Messages
 

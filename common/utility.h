@@ -184,6 +184,8 @@ bool topSwapped(const UINT64 address, const UINT64 imageBase);
 
 // Whether an item is the file that ends at the reset vector of a BIOS
 bool isVolumeTopFile(const TreeModel* model, const UModelIndex & index);
+// The volumes of the opened image that lie in no other one
+std::vector<UModelIndex> outermostVolumes(const TreeModel* model);
 // The last volume top file below an item, outside of compressed data
 UModelIndex lastVtfBelow(const TreeModel* model, const UModelIndex & index);
 

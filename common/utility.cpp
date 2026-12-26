@@ -647,6 +647,26 @@ bool isVolumeTopFile(const TreeModel* model, const UModelIndex & index)
         && model->header(index).left(sizeof(EFI_GUID)) == EFI_FFS_VOLUME_TOP_FILE_GUID;
 }
 
+static void addVolumesBelow(const TreeModel* model, const UModelIndex & index, std::vector<UModelIndex> & volumes)
+{
+    for (int row = 0; row < model->rowCount(index); row++) {
+        const UModelIndex child = model->index(row, 0, index);
+        if (!model->inImage(child))
+            continue;
+        if (model->type(child) == Types::Volume)
+            volumes.push_back(child);
+        else
+            addVolumesBelow(model, child, volumes);
+    }
+}
+
+std::vector<UModelIndex> outermostVolumes(const TreeModel* model)
+{
+    std::vector<UModelIndex> volumes;
+    addVolumesBelow(model, UModelIndex(), volumes);
+    return volumes;
+}
+
 UModelIndex lastVtfBelow(const TreeModel* model, const UModelIndex & index)
 {
     UModelIndex last;

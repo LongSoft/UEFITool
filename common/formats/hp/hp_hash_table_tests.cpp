@@ -154,6 +154,79 @@ TEST_CASE("The hashes of HP's flash hash table are verified with the ranges at t
     CHECK(records[0].size == top.size());
 }
 
+static const UINT32 movedSize = 0x1000;
+static const UINT32 insideTop = 0x2000; // Of the top volume, where no volume begins
+static std::string volumeOf(const std::string & data, const UINT32 size)
+{
+    return ffsVolume({ ffsFile(0x11, EFI_FV_FILETYPE_FREEFORM, data) }, size);
+}
+
+TEST_CASE("A range of HP's flash hash table is the only volume of its size when none begins at its address")
+{
+    const std::string moved = volumeOf("covered", movedSize);
+    const std::string other = volumeOf("other", 2 * movedSize);
+    const std::string top = topVolume(std::vector<std::string>());
+    const UINT32 topStart = 4 * movedSize;
+    const UINT32 imageSize = topStart + (UINT32)top.size();
+    const UINT32 statedOffset = topStart + insideTop;
+    const UINT32 statedAddress = topAddress(imageSize, statedOffset);
+    const std::string table =
+        hashTable(tableEntry(statedAddress, movedSize, moved, firstGuid)
+                  + tableEntry(statedAddress, movedSize, "before a change", otherGuid)
+                  + tableEntry(topAddress(imageSize, 0), 2 * movedSize, other, otherGuid)
+                  + tableEntry(statedAddress, movedSize / 2, moved.substr(0, movedSize / 2), otherGuid)
+                  + tableEntry(statedOffset, movedSize, moved, otherGuid)
+                  + tableEntry(statedOffset, movedSize, "before a change", otherGuid)
+                  + tableEntry(statedAddress, movedSize, moved, std::string(16, 'g')));
+    const UByteArray image = toBytes(moved + other + padTo(table, movedSize, '\0') + top);
+    TreeModel model;
+    FfsParser parser(&model);
+    REQUIRE(parser.parse(image) == U_SUCCESS);
+    CHECK(ParserInvariants(&model).verify(image).empty());
+    const struct {
+        const char* hash;
+        bool isMoved;
+    } expected[] = { { "Hash: valid", true },    { "Hash: invalid", true }, { "Hash: invalid", false },
+                     { "Hash: invalid", false }, { "Hash: valid", true },   { "Hash: not verified", false },
+                     { "Hash: invalid", false } };
+    for (int row = 0; row < 7; row++) {
+        CAPTURE(row);
+        const std::string info = entryInfo(model, row);
+        CHECK(info.find(expected[row].hash) != std::string::npos);
+        const bool isMoved = info.find("\nRange found at base: 0h") != std::string::npos;
+        CHECK(isMoved == expected[row].isMoved);
+    }
+    CHECK(messageCount(parser, "HP flash hash table has an invalid hash of the range at 0h") == 2);
+    CHECK(messageCount(parser, "HP flash hash table has an invalid hash of the range at 6000h") == 2);
+
+    const std::vector<INTEGRITY_RECORD> records =
+        integrityOf(model, firstItem(model, Types::HpHashTable), IntegrityMechanisms::HpHashTable);
+    const std::vector<UINT32> offsets = { 0, 0, 0, statedOffset, 0, statedOffset };
+    REQUIRE(records.size() == offsets.size());
+    for (size_t i = 0; i < records.size(); i++) {
+        CAPTURE(i);
+        CHECK(records[i].offset == offsets[i]);
+    }
+}
+
+TEST_CASE("A range of HP's flash hash table stays at its address when several volumes have its size")
+{
+    const std::string intact = volumeOf("covered", movedSize);
+    const std::string changed = volumeOf("changed", movedSize);
+    const std::string top = topVolume(std::vector<std::string>());
+    const UINT32 topStart = 3 * movedSize;
+    const UINT32 imageSize = topStart + (UINT32)top.size();
+    const std::string table =
+        hashTable(tableEntry(topAddress(imageSize, topStart + insideTop), movedSize, intact, firstGuid)
+                  + tableEntry(topAddress(imageSize, movedSize), movedSize, intact, otherGuid));
+    TreeModel model;
+    FfsParser parser(&model);
+    REQUIRE(parser.parse(toBytes(intact + changed + padTo(table, movedSize, '\0') + top)) == U_SUCCESS);
+    CHECK(messageCount(parser, "HP flash hash table has an invalid hash of the range at 5000h") == 1);
+    CHECK(messageCount(parser, "HP flash hash table has an invalid hash of the range at 1000h") == 1);
+    CHECK(entryInfo(model, 0).find("Range found") == std::string::npos);
+}
+
 TEST_CASE("A flash offset in HP's flash hash table is certain in an AMD image")
 {
     std::string image = amdImageWithCompressedBios(0x9BFFFE0, false);
