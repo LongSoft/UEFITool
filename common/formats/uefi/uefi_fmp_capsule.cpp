@@ -67,8 +67,7 @@ static UINT32 readAuthentication(const UByteArray & content, const UINT32 offset
     ItemInfo & info = capsule.payloadInfo;
     info.number("Monotonic count", authentication.MonotonicCount);
     info.text("Certificate type", UString("PKCS#7"));
-    if (!result.signer.isEmpty())
-        info.text("Signer", result.signer);
+    addPkcs7Signer(info, result);
     if (result.notVerified)
         info.notVerified("Signature", result.notVerified);
     else

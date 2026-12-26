@@ -140,7 +140,7 @@ TEST_CASE("A file with the first value of dbx shows its lists, and its signature
     CHECK(holds(model, keys, "Time: 2024-05-06T07:08:09.0\n"));
     CHECK(holds(model, keys, "Signature lists: 1\n"));
     CHECK(holds(model, keys, "Signature: valid\n"));
-    CHECK(holds(model, keys, "Signer: Example Signer\n"));
+    CHECK(holds(model, keys, "Signer: Example Signer\nIssuer: the signer itself\n"));
     REQUIRE(model.rowCount(keys) == 1);
 
     const UModelIndex list = model.index(0, 0, keys);

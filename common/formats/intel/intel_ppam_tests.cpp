@@ -265,7 +265,9 @@ TEST_CASE("A signed PPAM manifest shows the manifest its signature holds, and th
     CHECK(model.bodySize(item) == bytes.size() - sizeof(INTEL_PPAM_SIGNED_MANIFEST_HEADER));
     const std::string info = str(model.info(item));
     CHECK(holds(info, "\nManifest version: 1\nVendor: Intel\nPPAM ID: 0\nPPAM version: 637C8959h\n"));
-    CHECK(holds(info, "\nSigner: TestCert\nSignature: invalid\nModule SHA-256: valid"));
+    CHECK(holds(info,
+                "\nSigner: TestCert\nIssuer: TestSub\nRoot certificate: not in the signature\n"
+                "Signature: invalid\nModule SHA-256: valid"));
     CHECK(countMessages(parser, "PPAM manifest signature is invalid", item) == 1);
     CHECK(messageLevel(parser, "PPAM manifest signature is invalid") == MessageLevels::Error);
     CHECK(ParserInvariants(&model).verify(image).empty());

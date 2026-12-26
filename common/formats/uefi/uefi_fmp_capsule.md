@@ -42,6 +42,8 @@ Image index: 1
 Monotonic count: 1
 Certificate type: PKCS#7
 Signer: TestCert
+Issuer: TestSub
+Root certificate: not in the signature
 Signature: valid
 Firmware version: 628C2F00h (1653354240)
 Lowest supported version: 1h (1)

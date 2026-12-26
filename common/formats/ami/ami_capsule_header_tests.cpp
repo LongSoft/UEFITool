@@ -508,7 +508,8 @@ TEST_CASE("Aptio capsules signed with RSASSA-PSS, with a root signature of the k
           "\nSignature: valid\nRoot signature: not set" },
         { "the root signing the key", rsaSigned(0x10006, SIGNATURE_10006, ROOT_SIGNATURE_10006),
           "\nSignature: valid\nRoot signature: valid" },
-        { "PKCS#7", pkcs7Signed(), "\nSigner: TestCert\nSignature: valid" },
+        { "PKCS#7", pkcs7Signed(),
+          "\nSigner: TestCert\nIssuer: TestSub\nRoot certificate: not in the signature\nSignature: valid" },
     };
     for (size_t i = 0; i < sizeof(cases) / sizeof(cases[0]); i++) {
         CAPTURE(cases[i].name);

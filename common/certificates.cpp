@@ -15,6 +15,7 @@
 #include "certificates.h"
 
 #include <algorithm>
+#include <cstddef>
 #include <string>
 
 #include "crypto/ecdsa.h"
@@ -38,6 +39,8 @@ static const UByteArray OID_COMMON_NAME("\x55\x04\x03", 3);
 // 1.2.840.113549.1.1.10, RSASSA-PSS, and 1.2.840.113549.1.1.11, PKCS#1 signatures of a SHA-256 hash
 static const UByteArray OID_RSASSA_PSS("\x2A\x86\x48\x86\xF7\x0D\x01\x01\x0A", 9);
 static const UByteArray OID_SHA256_WITH_RSA("\x2A\x86\x48\x86\xF7\x0D\x01\x01\x0B", 9);
+// 1.2.840.113549.1.1.12, the same of a SHA-384 hash
+static const UByteArray OID_SHA384_WITH_RSA("\x2A\x86\x48\x86\xF7\x0D\x01\x01\x0C", 9);
 // 2.16.840.1.101.3.4.2.1
 static const UByteArray OID_SHA256("\x60\x86\x48\x01\x65\x03\x04\x02\x01", 9);
 // 1.2.840.10045.4.3.3, and 1.2.840.10045.2.1 with 1.3.132.0.34 for keys on the curve P-384
@@ -207,6 +210,8 @@ static UINT8 schemeOf(const UByteArray & der, const DerElement & algorithm)
     const UByteArray identifier = derValueOf(der, oid);
     if (identifier == OID_SHA256_WITH_RSA)
         return CertificateSchemes::RsaPkcs1Sha256;
+    if (identifier == OID_SHA384_WITH_RSA)
+        return CertificateSchemes::RsaPkcs1Sha384;
     if (identifier == OID_ECDSA_WITH_SHA384)
         return CertificateSchemes::EcdsaSha384;
     if (identifier == OID_RSASSA_PSS && isAlgorithmPss(der, children))
@@ -273,6 +278,7 @@ static bool readCertificate(const UByteArray & data, const UINT32 offset, Certif
     certificate.scheme = schemeOf(der, algorithm);
     certificate.name = certificateNameOf(der, fields.subject);
     certificate.subject = fields.subject;
+    certificate.issuer = fields.issuer;
     readKey(der, fields.key, certificate);
     return true;
 }
@@ -336,10 +342,13 @@ UINT8 checkSignatureWith(const Certificate & signer, const UINT8 scheme, const U
     UINT16 padding = TCG_SIGNATURE_SCHEME_ID_RSASSA;
     if (scheme == CertificateSchemes::RsaPssSha256)
         padding = TCG_SIGNATURE_SCHEME_ID_RSAPSS;
+    UINT16 hash = TCG_HASH_ALGORITHM_ID_SHA256;
+    if (scheme == CertificateSchemes::RsaPkcs1Sha384)
+        hash = TCG_HASH_ALGORITHM_ID_SHA384;
     const rsa_signature_check check = rsa_check_signature(
         reinterpret_cast<const UINT8*>(signer.key.constData()), (UINT32)signer.key.size(), signer.exponent,
-        reinterpret_cast<const UINT8*>(signature.constData()), (UINT32)signature.size(), padding,
-        TCG_HASH_ALGORITHM_ID_SHA256, reinterpret_cast<const UINT8*>(data.constData()), (UINT32)data.size());
+        reinterpret_cast<const UINT8*>(signature.constData()), (UINT32)signature.size(), padding, hash,
+        reinterpret_cast<const UINT8*>(data.constData()), (UINT32)data.size());
     if (check == RSA_SIGNATURE_NOT_SUPPORTED)
         return IntegrityResults::NotVerified;
     return integrityResultOf(check == RSA_SIGNATURE_VALID);
@@ -359,4 +368,51 @@ UINT8 verifyCertificateChain(const std::vector<Certificate> & chain)
             result = link;
     }
     return result;
+}
+
+static UByteArray subjectOf(const Certificate & certificate)
+{
+    return derBytesOf(certificate.bytes, certificate.subject);
+}
+
+static UByteArray issuerOf(const Certificate & certificate)
+{
+    return derBytesOf(certificate.bytes, certificate.issuer);
+}
+
+bool isSelfIssued(const Certificate & certificate)
+{
+    return subjectOf(certificate) == issuerOf(certificate);
+}
+
+// Several certificates can have the name of the issuer, and then the one that signed counts. Returns the number of
+// certificates when there is none
+static size_t findIssuer(const std::vector<Certificate> & certificates, const Certificate & issued)
+{
+    const UByteArray name = issuerOf(issued);
+    size_t found = certificates.size();
+    for (size_t i = 0; i < certificates.size(); i++) {
+        if (subjectOf(certificates[i]) != name)
+            continue;
+        if (checkSignatureWith(certificates[i], issued.scheme, issued.signature, issued.signedPart)
+            == IntegrityResults::Valid)
+            return i;
+        if (found == certificates.size())
+            found = i;
+    }
+    return found;
+}
+
+std::vector<Certificate> certificateChainOf(std::vector<Certificate> certificates, const size_t first)
+{
+    std::vector<Certificate> chain;
+    size_t next = first;
+    while (next < certificates.size()) {
+        chain.push_back(certificates[next]);
+        certificates.erase(certificates.begin() + (std::ptrdiff_t)next); // So a circle ends
+        if (isSelfIssued(chain.back()))
+            break;
+        next = findIssuer(certificates, chain.back());
+    }
+    return chain;
 }

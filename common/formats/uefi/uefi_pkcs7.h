@@ -15,7 +15,10 @@
 #ifndef UEFI_PKCS7_H
 #define UEFI_PKCS7_H
 
+#include <vector>
+
 #include "../../basetypes.h"
+#include "../../iteminfo.h"
 #include "../../ubytearray.h"
 #include "../../ustring.h"
 
@@ -25,12 +28,19 @@ struct Pkcs7Signature {
     UINT16 hashAlgorithm;    // The TCG ID of the signer's hash, 0 for one the parser doesn't know
     UString signer;          // The common name in the signer's certificate, empty when it has none
     const char* notVerified; // Why the signature isn't verified, NULL when it is
+
+    // The certificates in the signature that vouch for the signer's
+    std::vector<UString> issuers; // From the signer's issuer up. None when the signer issued its own certificate
+    bool rootMissing;             // The certificate of the last issuer isn't in the signature
+    UINT8 chainResult;            // One of IntegrityResults: whether each certificate is signed by the next one
 };
 
 // Verifies a SignedData structure, bare or in a ContentInfo, that signs data kept apart from it
 Pkcs7Signature verifyPkcs7Signature(const UByteArray & signature, const UByteArray & data);
 // Verifies one that holds the data it signs
 Pkcs7Signature verifyPkcs7SignatureOfContent(const UByteArray & signature);
+// Adds lines about the signer and those who vouch for it. No root is trusted: the lines only say what is there
+void addPkcs7Signer(ItemInfo & info, const Pkcs7Signature & signature);
 // The data a SignedData structure holds, empty when it holds none or can't be read
 UByteArray pkcs7Content(const UByteArray & signature);
 

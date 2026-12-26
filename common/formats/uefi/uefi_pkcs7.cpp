@@ -181,10 +181,11 @@ static const char* readSignerInfo(const UByteArray & der, const DerElement & ele
     return NULL;
 }
 
-// The key and the name of the signer
+// The key and the name of the signer, from its certificate
 struct SignerKey {
     RsaKey rsa;
     UString name;
+    UByteArray certificate;
 };
 
 static const char* findSignerKey(const UByteArray & der, const SignedDataParts & parts, const SignerInfo & signer,
@@ -201,6 +202,7 @@ static const char* findSignerKey(const UByteArray & der, const SignedDataParts &
         if (derValueOf(der, fields.serial) != signer.serial || derBytesOf(der, fields.issuer) != signer.issuer)
             continue;
         key.name = certificateNameOf(der, fields.subject);
+        key.certificate = derBytesOf(der, certificate);
         return readRsaKey(der, fields.key, key.rsa);
     }
     return NO_CERTIFICATE;
@@ -260,12 +262,39 @@ static UINT8 checkSignature(const UByteArray & der, const SignerInfo & signer, c
     return IntegrityResults::Invalid;
 }
 
+// The name of a certificate's issuer
+static UString issuerNameOf(const Certificate & certificate)
+{
+    return certificateNameOf(certificate.bytes, certificate.issuer);
+}
+
+static void followIssuers(const UByteArray & der, const SignedDataParts & parts, const UByteArray & signer,
+                          Pkcs7Signature & result)
+{
+    const std::vector<Certificate> certificates = readCertificates(derValueOf(der, parts.certificates));
+    size_t first = 0;
+    while (first < certificates.size() && certificates[first].bytes != signer)
+        first++;
+    const std::vector<Certificate> chain = certificateChainOf(certificates, first);
+    if (chain.empty())
+        return;
+    for (size_t i = 0; i + 1 < chain.size(); i++)
+        result.issuers.push_back(issuerNameOf(chain[i]));
+    result.rootMissing = !isSelfIssued(chain.back());
+    if (result.rootMissing)
+        result.issuers.push_back(issuerNameOf(chain.back()));
+    if (chain.size() > 1)
+        result.chainResult = verifyCertificateChain(chain);
+}
+
 static Pkcs7Signature verifySignature(const UByteArray & signature, const bool dataInside, const UByteArray & data)
 {
     Pkcs7Signature result;
     result.result = IntegrityResults::NotVerified;
     result.hashAlgorithm = 0;
     result.notVerified = CANT_BE_READ;
+    result.rootMissing = false;
+    result.chainResult = IntegrityResults::NotVerified;
     DerElement signedData;
     if (!signedDataOf(signature, signedData))
         return result;
@@ -281,6 +310,8 @@ static Pkcs7Signature verifySignature(const UByteArray & signature, const bool d
     SignerKey key;
     result.notVerified = findSignerKey(signature, parts, signer, key);
     result.signer = key.name;
+    if (!key.certificate.isEmpty())
+        followIssuers(signature, parts, key.certificate, result);
     if (result.notVerified)
         return result;
     const UByteArray & signedBytes = dataInside ? parts.content : data;
@@ -296,6 +327,26 @@ Pkcs7Signature verifyPkcs7Signature(const UByteArray & signature, const UByteArr
 Pkcs7Signature verifyPkcs7SignatureOfContent(const UByteArray & signature)
 {
     return verifySignature(signature, true, UByteArray());
+}
+
+void addPkcs7Signer(ItemInfo & info, const Pkcs7Signature & signature)
+{
+    if (signature.signer.isEmpty())
+        return;
+    info.text("Signer", signature.signer);
+    if (signature.issuers.empty())
+        info.text("Issuer", UString("the signer itself"));
+    for (size_t i = 0; i < signature.issuers.size(); i++)
+        info.text("Issuer", signature.issuers[i]);
+    const size_t missing = signature.rootMissing ? 1 : 0;
+    if (signature.issuers.size() > missing) {
+        if (signature.chainResult == IntegrityResults::NotVerified)
+            info.notVerified("Certificates", "a kind of signature isn't supported");
+        else
+            info.result("Certificates", signature.chainResult == IntegrityResults::Valid);
+    }
+    if (signature.rootMissing)
+        info.text("Root certificate", UString("not in the signature"));
 }
 
 UByteArray pkcs7Content(const UByteArray & signature)

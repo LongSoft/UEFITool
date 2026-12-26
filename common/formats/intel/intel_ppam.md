@@ -54,6 +54,8 @@ PPAM version: 60112DBAh
 SVN: 60112DBAh
 Flags: 0000h (none)
 Signer: PPAM 1.1 Production Signer Key
+Issuer: PPAM Root Production Issuer Key
+Root certificate: not in the signature
 Signature: valid
 Module SHA-256: valid
 ```

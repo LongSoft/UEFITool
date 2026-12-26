@@ -70,7 +70,7 @@ enum : UINT8 { Unknown, Rsa, EcdsaP384 };
 
 // How something is signed
 namespace CertificateSchemes {
-enum : UINT8 { Unknown, RsaPkcs1Sha256, RsaPssSha256, EcdsaSha384 };
+enum : UINT8 { Unknown, RsaPkcs1Sha256, RsaPssSha256, EcdsaSha384, RsaPkcs1Sha384 };
 }
 
 struct Certificate {
@@ -83,6 +83,7 @@ struct Certificate {
     UINT32 exponent;    // Of an RSA key
     UString name;       // The common name of its owner
     DerElement subject; // The whole name, in its bytes
+    DerElement issuer;  // The one of its issuer
 };
 
 // The certificates that lie one behind the other from the start of the data, up to what is none
@@ -94,5 +95,10 @@ UINT8 checkSignatureWith(const Certificate & signer, const UINT8 scheme, const U
 // Whether each certificate is signed by the next one. The last one is the root, and that it signs itself proves
 // nothing: a reader has to know it, or to compare its hash with one that is trusted
 UINT8 verifyCertificateChain(const std::vector<Certificate> & chain);
+// Whether a certificate names itself as its issuer, as a root does
+bool isSelfIssued(const Certificate & certificate);
+// The chain of one of the certificates, which stand in any order: that one, its issuer's, and so on up to a root
+// or to one whose issuer's certificate isn't among them
+std::vector<Certificate> certificateChainOf(std::vector<Certificate> certificates, const size_t first);
 
 #endif // CERTIFICATES_H

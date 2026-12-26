@@ -27,6 +27,7 @@ const char* const TEST_SIGNED_TEXT = "signed data";
 
 TestChain rsaPssChain();      // Three certificates, all signed with RSASSA-PSS
 TestChain rsaIdsChain();      // Two of them with PKCS#1 signatures. The subject of the first one has IDs
+TestChain rsaSha384Chain();   // Three, signed with PKCS#1 and SHA-384. The signature of the text has SHA-256
 TestChain ecdsaVendorChain(); // Three, all on the curve P-384
 TestChain ecdsaChipChain();   // Two
 

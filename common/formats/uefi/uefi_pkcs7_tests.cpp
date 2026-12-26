@@ -14,9 +14,13 @@
 
 #include <string>
 
+#include "../../../tests/unit/certificate_chains.h"
 #include "../../../tests/unit/image_helpers.h"
+#include "../../../tests/unit/parsed_image.h"
 #include "../../../tests/unit/unit_tests.h"
+#include "../../certificates.h"
 #include "../../der.h"
+#include "../../iteminfo.h"
 #include "../../records.h"
 #include "uefi_pkcs7.h"
 
@@ -199,6 +203,140 @@ TEST_CASE("A signature without the data inside isn't verified as one that holds 
     CHECK(result.result == IntegrityResults::NotVerified);
     CHECK(std::string(result.notVerified) == "it doesn't hold the data it signs");
     CHECK(pkcs7Content(signature).isEmpty());
+}
+
+// The certificates of a chain, each with its tag and length
+static std::vector<std::string> certificatesOf(const TestChain & chain)
+{
+    std::vector<std::string> bytes;
+    const std::vector<Certificate> certificates = readCertificates(toBytes(chain.certificates));
+    for (size_t i = 0; i < certificates.size(); i++)
+        bytes.push_back(textOf(certificates[i].bytes));
+    return bytes;
+}
+
+// A signature of the chains' text that has some certificates, by the owner of the one with an issuer and a number
+static std::string signatureBy(const std::string & issuer, const char number, const std::string & certificates,
+                               const std::string & value)
+{
+    const std::string name = derElement(
+        DER_TAG_SEQUENCE,
+        derElement(DER_TAG_SET,
+                   derElement(DER_TAG_SEQUENCE,
+                              derElement(DER_TAG_OID, "\x55\x04\x03") + derElement(DER_TAG_UTF8_STRING, issuer))));
+    const std::string sha256 =
+        derElement(DER_TAG_SEQUENCE, derElement(DER_TAG_OID, bytesOfHex("608648016503040201")));
+    const std::string rsa =
+        derElement(DER_TAG_SEQUENCE, derElement(DER_TAG_OID, bytesOfHex("2A864886F70D010101")));
+    const std::string version = derElement(DER_TAG_INTEGER, std::string(1, '\x01'));
+    const std::string signer = version
+        + derElement(DER_TAG_SEQUENCE, name + derElement(DER_TAG_INTEGER, std::string(1, number)))
+        + sha256
+        + rsa
+        + derElement(DER_TAG_OCTET_STRING, value);
+    const std::string content = derElement(DER_TAG_OID, bytesOfHex("2A864886F70D010701"));
+    return derElement(DER_TAG_SEQUENCE,
+                      version
+                          + derElement(DER_TAG_SET, sha256)
+                          + derElement(DER_TAG_SEQUENCE, content)
+                          + derElement(DER_TAG_CONTEXT_0, certificates)
+                          + derElement(DER_TAG_SET, derElement(DER_TAG_SEQUENCE, signer)));
+}
+
+static std::string linesOf(const Pkcs7Signature & result)
+{
+    ItemInfo info;
+    addPkcs7Signer(info, result);
+    return str(info.toString());
+}
+
+static const std::string ROOT_MISSING = "Root certificate: not in the signature\n";
+
+TEST_CASE("The issuers of the signer are followed through the certificates in the signature")
+{
+    const TestChain chain = rsaSha384Chain();
+    const std::vector<std::string> parts = certificatesOf(chain);
+    REQUIRE(parts.size() == 3);
+    const std::string toMiddle = "Signer: Test Signer\nIssuer: Test Middle CA\n";
+    const std::string toRoot = toMiddle + "Issuer: Test Root CA\nCertificates: valid\n";
+    const struct {
+        std::string certificates;
+        std::string lines;
+    } cases[] = {
+        { parts[0] + parts[1] + parts[2], toRoot },
+        { parts[2] + parts[0] + parts[1], toRoot }, // They have no order
+        { parts[0] + parts[1], toRoot + ROOT_MISSING },
+        { parts[0], toMiddle + ROOT_MISSING },
+        { parts[0] + parts[2], toMiddle + ROOT_MISSING }, // The root without what it signed
+    };
+    for (size_t i = 0; i < sizeof(cases) / sizeof(cases[0]); i++) {
+        CAPTURE(i);
+        const Pkcs7Signature result =
+            verify(signatureBy("Test Middle CA", 1, cases[i].certificates, chain.signature), TEST_SIGNED_TEXT);
+        CHECK(result.result == IntegrityResults::Valid);
+        CHECK(linesOf(result) == cases[i].lines);
+    }
+}
+
+TEST_CASE("A signer that issued its own certificate has no other issuer")
+{
+    // The text isn't signed by it, which its certificate doesn't tell
+    const TestChain chain = rsaSha384Chain();
+    const Pkcs7Signature result =
+        verify(signatureBy("Test Root CA", 3, chain.certificates, chain.signature), TEST_SIGNED_TEXT);
+    CHECK(result.result == IntegrityResults::Invalid);
+    CHECK(linesOf(result) == "Signer: Test Root CA\nIssuer: the signer itself\n");
+}
+
+TEST_CASE("A changed certificate of an issuer makes the certificates invalid and not the signature")
+{
+    // The last byte of a certificate belongs to what its issuer signed it with
+    const TestChain chain = rsaSha384Chain();
+    std::vector<std::string> parts = certificatesOf(chain);
+    REQUIRE(parts.size() == 3);
+    parts[1][parts[1].size() - 1] ^= 1;
+    const std::string changed = signatureBy("Test Middle CA", 1, parts[0] + parts[1] + parts[2], chain.signature);
+    const Pkcs7Signature result = verify(changed, TEST_SIGNED_TEXT);
+    CHECK(result.result == IntegrityResults::Valid);
+    CHECK(result.chainResult == IntegrityResults::Invalid);
+    CHECK(linesOf(result)
+          == "Signer: Test Signer\nIssuer: Test Middle CA\nIssuer: Test Root CA\nCertificates: invalid\n");
+}
+
+TEST_CASE("Of two issuers with one name, the one that signed the certificate counts")
+{
+    // Both chains have a root of the same name
+    const TestChain chain = rsaSha384Chain();
+    const std::vector<std::string> parts = certificatesOf(chain);
+    const std::vector<std::string> others = certificatesOf(rsaIdsChain());
+    REQUIRE(parts.size() == 3);
+    REQUIRE(others.size() == 2);
+    const std::string both = parts[0] + parts[1] + others[1] + parts[2];
+    const Pkcs7Signature result =
+        verify(signatureBy("Test Middle CA", 1, both, chain.signature), TEST_SIGNED_TEXT);
+    CHECK(result.chainResult == IntegrityResults::Valid);
+    CHECK(result.issuers.size() == 2);
+}
+
+TEST_CASE("Certificates that name each other as their issuers end")
+{
+    // Two of the root, each of which says that the other one issued it. The issuer stands in front of the subject
+    const TestChain chain = rsaSha384Chain();
+    const std::vector<std::string> parts = certificatesOf(chain);
+    REQUIRE(parts.size() == 3);
+    const std::string name = "Test Root CA";
+    const std::string otherName = "Test Root CB";
+    std::string first = parts[2];
+    std::string second = parts[2];
+    first.replace(first.find(name), name.size(), otherName);
+    second.replace(second.rfind(name), name.size(), otherName);
+    const Pkcs7Signature result = verify(
+        signatureBy("Test Middle CA", 1, parts[0] + parts[1] + first + second, chain.signature), TEST_SIGNED_TEXT);
+    CHECK(result.chainResult == IntegrityResults::Invalid);
+    CHECK(linesOf(result)
+          == "Signer: Test Signer\nIssuer: Test Middle CA\nIssuer: Test Root CA\nIssuer: Test Root CB\n"
+             "Issuer: Test Root CA\nCertificates: invalid\n"
+              + ROOT_MISSING);
 }
 
 TEST_SUITE_END();

@@ -35,6 +35,10 @@ PCR count: 2
 PCR values: valid
 Signature size: 1109h
 Signer: Project Mu Certified Boot Signer
+Issuer: Microsoft Windows Third Party Component CA 2014
+Issuer: Microsoft Root Certificate Authority 2010
+Certificates: valid
+Root certificate: not in the signature
 Signature: valid
 Measured volumes: valid
 ```

@@ -283,8 +283,7 @@ static ItemProtection addFasrSignature(ItemInfo & info, const UByteArray & data,
     const UINT32 signatureStart = manifest.header.SignatureOffset + (UINT32)sizeof(manifest.signatureSize);
     const UByteArray signature = data.mid((int)signatureStart, (int)manifest.signatureSize);
     const Pkcs7Signature result = verifyPkcs7Signature(signature, data.left((int)manifest.header.SignatureOffset));
-    if (!result.signer.isEmpty())
-        info.text("Signer", result.signer);
+    addPkcs7Signer(info, result);
     if (result.notVerified)
         info.notVerified("Signature", result.notVerified);
     else

@@ -154,7 +154,8 @@ TEST_CASE(
         REQUIRE(payload.isValid());
         const char* result = changed ? "invalid" : "valid";
         const UINT8 expected = changed ? IntegrityResults::Invalid : IntegrityResults::Valid;
-        CHECK(holds(str(model.info(payload)), std::string("\nSigner: TestCert\nSignature: ") + result));
+        const std::string signer = "\nSigner: TestCert\nIssuer: TestSub\nRoot certificate: not in the signature\n";
+        CHECK(holds(str(model.info(payload)), signer + "Signature: " + result));
 
         const std::vector<INTEGRITY_RECORD> integrity = integrityOf(model, payload);
         REQUIRE(integrity.size() == 2);

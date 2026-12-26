@@ -46,7 +46,7 @@ Time: 2024-05-06T07:08:09.0             Signatures: 1
 Signature lists: 2                      Owner: 77FA9ABD-0359-4D32-BD60-28F4E78F784B
 Signature: valid                        Name: Example Signer
 Signer: Example Signer                  Issuer: Example Signer
-                                        Valid from: 2020-01-02
+Issuer: the signer itself               Valid from: 2020-01-02
                                         Valid until: 2040-01-02
                                         Public key: RSA, 2048 bits
 ```

@@ -270,8 +270,7 @@ static void addVariableSignature(ItemInfo & info, const KeyFile & file, const UB
         info.notVerified("Signature", result.notVerified);
     else
         info.result("Signature", result.result == IntegrityResults::Valid);
-    if (!result.signer.isEmpty())
-        info.text("Signer", result.signer);
+    addPkcs7Signer(info, result);
 }
 
 static bool isPkcs7Certificate(const WIN_CERTIFICATE_UEFI_GUID & certificate)

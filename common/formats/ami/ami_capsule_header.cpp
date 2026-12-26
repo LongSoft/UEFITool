@@ -332,8 +332,7 @@ static void verifyPkcs7(const UByteArray & header, const UByteArray & image,
     }
     const Pkcs7Signature pkcs7 = verifyPkcs7Signature(header.mid((int)CERTIFICATE_DATA_OFFSET, (int)dataSize),
                                                       signedData(header, image, signature.ranges));
-    if (!pkcs7.signer.isEmpty())
-        signature.info.text("Signer", pkcs7.signer);
+    addPkcs7Signer(signature.info, pkcs7);
     if (pkcs7.notVerified != NULL) {
         notVerified(signature, pkcs7.notVerified);
         return;

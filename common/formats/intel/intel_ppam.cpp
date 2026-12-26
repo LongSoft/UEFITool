@@ -178,8 +178,7 @@ static UByteArray manifestBytes(const TreeModel* model, const UModelIndex & item
 static void verifySignature(ParserContext & context, const UModelIndex & item, ItemInfo & info)
 {
     const Pkcs7Signature result = verifyPkcs7SignatureOfContent(context.model->body(item));
-    if (!result.signer.isEmpty())
-        info.text("Signer", result.signer);
+    addPkcs7Signer(info, result);
     if (result.signer.contains(UString(INTEL_PPAM_DEBUG_SIGNER_WORD)))
         context.msgWarning(PpamMessages::DebugSigned, UString("PPAM manifest is signed with a debug key"), item);
     if (result.notVerified) {
