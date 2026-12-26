@@ -39,9 +39,10 @@ qmake on PATH, and Homebrew's qt@5. The fuzz build uses CC and CXX, Homebrew's L
                                            that copy-programs made
   layout-compare OLD NEW [--show N]        compare the logs that two runs of layout-check --keep-logs left:
                                            built now, fails now, fails for another reason, another image
-  tasks-check [--tasks N | --task NAME...] [--every N] [--sets S,S] [NAME...] [--filter RX]   do what people change
-                                           most in images with the root build's UEFIBuilder, N of the tasks
-                                           in each image: a newer microcode update, a larger driver or option
+  tasks-check [--tasks N | --task NAME --task NAME...] [--every N] [--sets S,S] [NAME...] [--filter RX]
+                                           do what people change most in images with the root build's
+                                           UEFIBuilder, N of the tasks in each image (2 without it), or
+                                           those named: a newer microcode update, a larger driver or option
                                            ROM, a driver more or less, a patch; fails when a change isn't in
                                            the new image, the tool ends in another way than it should, or no
                                            image has anything for a task named with --task

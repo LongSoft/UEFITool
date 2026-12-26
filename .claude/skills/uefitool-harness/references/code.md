@@ -65,11 +65,11 @@ Read this before writing parser code. `AGENTS.md` has the rules themselves.
     preconditions included; time it on the base branch too, to tell an old cost from a new one.
 - **Patterns:** `makePattern` only resizes its output vectors and ORs mask bits into them, so give it empty
   vectors for each pattern.
-- **Whitespace:** no trailing whitespace on new lines. The sources are clean of it, apart from vendored code
-  and Markdown (where two trailing spaces break a line), so it only shows up as noise in
-  diffs. `stage` and `commit-plan` refuse staged lines that carry it, and `commit-plan` also refuses staged
-  lines that clang-format would change: format the working tree before staging, because git-clang-format
-  can't write the index while the working tree holds other changes.
+- **Whitespace:** no trailing whitespace on new lines. The sources are clean of it, apart from vendored code and
+  Markdown (where two trailing spaces break a line), so it only shows up as noise in diffs. `stage` warns of staged
+  lines that carry it, and `commit-plan` refuses them, as it does with lines that clang-format would change: format
+  the working tree before staging, because git-clang-format can't write the index while the working tree holds
+  other changes.
 - **Records:** the structs in `records.h` are between `clang-format off` and `on`, so a new field keeps
   the hand alignment. Each record is a `record:` line of its item, in the order added. Removing a field changes
   the line of every record of that kind in every baseline; prove nothing else moved with
@@ -133,13 +133,22 @@ Read this before writing parser code. `AGENTS.md` has the rules themselves.
 - **Values** look like those of real images: two fields never get the same value, and a derived one differs from
   what it is derived from. Name a made-up value as made up.
 - **Count per item,** not over the whole tree, when you test records or messages.
-- **Exact numbers:** a test of a limit expects the limit, not a range it lies in.
+- **Exact numbers:** a test of a limit expects the limit, not a range it lies in. That needs fixed data. Of made-up
+  data a test says only what always holds: noise can hold a repeat by chance, and "all but one" is another number
+  with the next generator.
+- **Time:** a new test takes at most two seconds in the plain build (`unit -- -tc='NAME*' -d` prints it). The
+  build with ThreadSanitizer and emulated machines need many times that. For data of 16 MB, pack with zlib, and see
+  `plainFile` in `largeitems_tests.cpp`.
+- **A search for the best result** (a packer) has one test against a search over everything, with small inputs.
+- **Count up** over an index. A loop that counts an unsigned number down past 0 never ends.
 - **Items come from the parser:** a test that makes tree items by hand proves nothing about how the parser makes
   them. Take them from a parsed image.
 - **An order** ("before anything runs") needs two of the things that it orders.
 - **Other compilers and systems** refuse what passes here:
   - MSVC works out the right side of `==` first: read a value into a variable before you compare it with another
     one that is read. It warns when a count is compared with a `bool`.
+  - GCC reads `a.Field < sizeof(b) || c > LIMIT` in a template as the arguments of a template: put the part with
+    `>` first.
   - GCC warns of `std::vector<T> v(1, a); v.push_back(b);`: make such a list from an array or a braced list.
   - An `LE_` integer that a read fills begins with `= { }`: GCC 11 can't see that the read sets it.
   - A statement draws one made-up number. Compilers call the arguments of a function in different orders, so two

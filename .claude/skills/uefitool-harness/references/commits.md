@@ -19,6 +19,8 @@ Read this before splitting work into commits, rewriting a branch, landing it, or
   - UEFIExtract and UEFIFind sources are only in the root and Meson builds, and the plain and Qt builds skip
     them without a word: give `--builds plain,root` when a commit touches them. The same goes for the GUI
     (`UEFITool/`): `--builds root`, and `build --only gui-qt5` for its qmake and Qt 5 build.
+  - `commit` runs format, lint, the builds and their unit tests, but no `check`: that one comes first, by hand.
+    `commit-plan` only compiles each commit, so run lint and the unit tests over the end state before it.
 - **Many commits at once:** `harness.py commit-plan PLAN.json` stages, checks whitespace, compiles and commits
   each commit of a plan in turn, and stops at the first problem. The plan:
   `{"commits": [{"message": "01.txt", "stage": [{"file": "common/formats/uefi/uefi_depex.cpp", "func":
@@ -48,15 +50,26 @@ Read this before splitting work into commits, rewriting a branch, landing it, or
   current, and notices nothing that is built later. What only the copy's build shows, such as a crash or cut texts,
   can come from mixed old and new objects: prove it in a clean build first.
 - **Several finished steps in one tree:** freeze each as a Git tree before the next one comes in. Copy the index
-  file, then run `git add` and `git write-tree` with `GIT_INDEX_FILE` set to the copy. `git read-tree TREE`
-  brings the step back for its commit. One comparison of the last step covers those below it.
+  file, then run `git add` and `git write-tree` with `GIT_INDEX_FILE` set to the copy. `git read-tree TREE` brings
+  the step back for its commit. The comparison with the baselines is only needed for the last step, as it shows the
+  changes of all.
+- **A finished tree into a series of commits:** the points meet in shared files, such as type lists, build lists
+  and tables of messages. Save the state after each point. A script then writes the tree after commit N, builds and
+  tests it, commits it and goes on. Two things make the long check of the finished tree count for the last commit:
+  - lint, `selftest` and the check of the commit command pass once on the finished tree, before the first commit.
+    Otherwise a line that is too long stops the series after a full build;
+  - at the end, every changed file is compared byte by byte with the finished tree.
 - **Output of an intermediate commit:** compiling proves little about what a commit parses.
   `harness.py snapshot-at index [NAME...]`, after staging it, or `snapshot-at REF` builds the snapshot tool
   from those sources in a scratch build (`~/UEFITool-builds/at`, seconds when little changed) and checks it
   against the qt baselines over a set (`--set`, `--filter`); review with `changes`.
 - **Did it go in?** Send the output of a commit to a file, and look at its exit code and at `git status` before you
   note it as done: behind a pipe the code is that of the last program.
-- **AGENTS.md** says what each part does. Read the section of the part you changed: nothing else checks it.
+- **Two trees that changed the same files** are brought together with three versions of each file
+  (`git merge-file`, with the common commit in the middle), never by copying one over the other: a function that
+  only one side had was gone. A script then shows for every changed file where it comes from.
+- **AGENTS.md** says what each part does, and `builder.md` what each part of the builder does. Read the section of
+  the part you changed: nothing else checks it.
 - **The commit command:** `git commit -F <message>`, or the command `UEFITOOL_COMMIT_CMD` names, which gets the
   message file as its last argument. Use the local command when the user has set one up.
 - **No attribution:** no `Co-Authored-By` or other Claude line.
@@ -76,7 +89,8 @@ Read this before splitting work into commits, rewriting a branch, landing it, or
 
 ## Moving code between files
 
-A move changes no behavior: lint it with `--no-shape`, and prove it with a check that changes nothing.
+A move changes no behavior: lint it with `--no-shape`, commit it with `commit --move`, which does the same, and
+prove it with a check that changes nothing.
 - Grep every moved name in `common/`, `tests/` and the programs, and give each user the new include itself, never
   one through a header that is going away. The test helpers, the fuzz targets (`tests/fuzz/fuzz_common.h`, build
   `fuzz`) and the message tests saw whatever a shared header included: build them too.
@@ -121,7 +135,11 @@ A reshape brings moved code to the rules of AGENTS.md without changing what it d
   metadata lists a newer release than `version.h`. Never edit either by hand.
 - **GUID names:** `python3 guids.py` adds what is new in the list of the LVFS to `common/guids.csv`. It keeps the
   names that are there, so read the new ones it prints, and expect changed names in the baselines. Do it for every
-  release. `guids.py check`, which every suite runs, fails on a line that is wrong or in the wrong place.
+  release, in a commit for the list alone. `guids.py check`, which every suite runs, fails on a line that is wrong
+  or in the wrong place.
+- **A script that downloads** names itself with a generic client name: some servers refuse Python's own.
+- **Steps of a workflow** (`main.yml`) can be tried as they are written: give a `run` block to `bash -eo pipefail`
+  in a copy of a build folder.
 - **New Python scripts** in the repository follow `version.py` and `tests/*.py`: a shebang, a docstring saying
   what the script does and how to run it, no copyright header.
 
@@ -145,12 +163,17 @@ only, no corpus needed). Run it after changing any of them, and add a test for w
 - A script that imports a script and then writes it sets `sys.dont_write_bytecode` first, or the next run takes the
   compiled old one for current.
 - A new kind of line in a log goes into the stand-in logs of the tests too.
+- Never name a script like a module of Python: `dis.py` hid the real one from everything in its folder.
+- A folder of a test has a made-up name. One that looks like a home folder can stop a commit command that looks for
+  private paths.
 - `harness.py rewrap PAGE.md` wraps the paragraphs with a line too long for lint.
 
 **A changed page** is tested like code. Write tasks that somebody would have, without a hint at the answer. A fresh
 agent answers them from the old pages and another one from the new ones, both with the file and the line for each
-step, and "own idea" where no page helped. That finds what lint can't: advice that contradicts itself, pointers to
-sections that moved, and passages that no table leads to. Text that changes no answer isn't needed.
+step, and "own idea" where no page helped. Ask the second one also to compare every command, option, file and
+function that the pages name with the scripts and the sources. That finds what lint can't: advice that contradicts
+itself, pointers to sections that moved, and passages that no table leads to. Text that changes no answer isn't
+needed.
 
 A process pool fails in an agent's sandbox, which refuses its semaphores: give a new one the fallback to one
 process that `snapread.scan` has, and use a thread pool for work that runs other programs. In the sandbox,
@@ -161,13 +184,14 @@ process that `snapread.scan` has, and use a thread pool for work that runs other
 1. `harness.py lint --base REF --no-shape` and `format --base REF --check` first, REF being the commit the branch
    lands on. Without `--base` they see only the last change, and a table changed over several commits can come out
    crooked.
-2. `harness.py land --base REF [--compare REF]` runs the audit, all builds, the unit tests in WebAssembly, the
-   tools, the checks of the builder and of the window on the small sets, the comparison in UEFIFind's mode, the
-   whole check, and last the complete suites with Qt 6, Qt 5 and the sanitizers. It moves no branch. After "BUILDS
-   DONE" the sources may change again, but no build may run and no baseline may be recorded before the end. Wait
-   for its exit and its READY TO LAND line; never grep its log for "failed", as the WebAssembly line reads "0
-   failed". A FAILED comparison in UEFIFind's mode lists differences to review, as `compare` does; once they are
-   reviewed and meant, `land --expect 'REGEX=>REPL'` gives that comparison the rules that prove them.
+2. `harness.py land --base REF [--compare REF]` refuses a checkout with changes. It runs the format, lint, the
+   audit, `selftest`, the builds that have tests, the unit tests in WebAssembly, the tools, the checks of the
+   builder and of the window on the small sets, the comparison in UEFIFind's mode, the whole check, and last the
+   complete suites with Qt 6, Qt 5, the sanitizers and `lebytes`. It moves no branch. After "BUILDS DONE" the
+   sources may change again, but no build may run and no baseline may be recorded before the end. Wait for its exit
+   and its READY TO LAND line; never grep its log for "failed", as the WebAssembly line reads "0 failed". A FAILED
+   comparison in UEFIFind's mode lists differences to review, as `compare` does; once they are reviewed and meant,
+   `land --expect 'REGEX=>REPL'` gives that comparison the rules that prove them.
 3. Move the branch with a fast-forward, when the user said so.
 
 `land` runs each step as a new process, so a script of the skill that is edited meanwhile changes what its later
@@ -187,6 +211,11 @@ right behind a check by hand repeats nothing, and one that only changes document
 --merge-base=C^ NEW C`, which lists the conflicts and touches nothing. Then replay on a temporary branch and
 compare it: the messages, the `git patch-id` of each pair, and the difference of both tips, which must be the
 remote's commit alone. The same comparison proves that dropping a commit took nothing else along.
+- Do it in a worktree of its own (`git worktree add --no-track`, which leaves the config alone), and move the
+  branch there with `git reset --keep`. `git worktree list` tells who has a branch checked out: only there can it
+  be moved.
+- A job that builds program by program merges without a conflict and then lacks the branch's new program. Compare
+  what each job of `main.yml` builds with what it packs.
 
 ## More about messages
 

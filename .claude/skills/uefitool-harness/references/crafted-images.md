@@ -47,6 +47,7 @@ so list such cases for them rather than removing code.
   alone: a partition of a BPDT needs its header (`splitBootPartition`, not `bpdtPartition`).
 - Headers have the values that real images have (algorithms, versions, sizes), not any that pass today. A stricter
   reader refuses the others, and the image doesn't reach its code any more.
+- The name of a file of coreboot has a zero behind it. A name that fills its room to the last byte is no file.
 - Two fields never hold the same value, and a list has at least two items of a kind. A mix-up shows only then.
 - Sums of 8 bits cancel out over two levels: a file whose own sum is right adds nothing to the one of the file
   around it. A test of checksums that follow a change below them needs a CRC32 in between.

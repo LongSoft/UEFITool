@@ -2,6 +2,22 @@
 
 Read this before teaching the parser to recognize anything new.
 
+## Before the parser
+
+- **Read it in Python first,** over all samples, together with the first draft of the format's page. A rule that is
+  too narrow shows then, and not after the parser is written. Later the two are compared, item by item.
+- **Survey a table** over many images before you parse it. What always held is the check of its form.
+- **A known format** (a picture, a compression) is compared with its own reference program, on every different
+  sample that the corpus has. Count each feature in the samples: that also says what needs no code. The baselines
+  tell in seconds which images hold an item type (`harness.py reach`).
+- **What ends a walk?** Entries that follow each other without a count end where the firmware stops, such as at the
+  end of an area of the flash map. Look for that limit in the firmware's source.
+- **A flag or a type nobody knows** ends a walk only if the layout behind it can't be read. Where samples show that
+  it stays the same, accept the flag exactly as they have it, show its value, and give it no name. One such flag
+  had turned half a store of variables into a padding.
+- **Where does firmware unpack it?** Over itself, and with how much room, is in the source and in no field.
+- **A comparison that differs everywhere** is usually wrong itself.
+
 ## Probes
 
 A probe for a format no real image holds waits for one (AGENTS.md, real samples first): there is nothing to
@@ -37,7 +53,8 @@ calibrated on the corpus before it is final:
   boards as well as on updates: a board rewrites data and leaves fill behind it.
 - Before designing items and info lines, count the entries of the worst image and measure the longest value.
   After the check, tally every new info line and its empty values; an empty value shows as `empty`.
-- Before writing "no image holds X", search every image at hand, not only the corpus.
+- Before writing "no image holds X", search every image at hand, not only the corpus: the ones that only a boot
+  test uses count too.
 - A probe runs at every hit of its signature, so what it reads behind the header needs a bound: the next
   signature, a limit of entries, or reading one by one up to the first wrong entry. `readArray` before any check
   copies everything each time. Time it on a file full of the signature, at two sizes.
@@ -70,6 +87,11 @@ Each of these was forgotten once, and showed only in a check of many minutes or 
   makes seeds of every item type by itself.
 - **The audit:** run `harness.py audit` on the new texts, after recording and before the commit, as it reads the
   baselines. The check runs a part of it only.
+- **A text of the image in the info:** its label goes into `IMAGE_TEXTS` of `info_audit.py` in the same commit, or
+  the first image with a long one fails the check much later.
+- **Finds that are gone:** in the brute-force differences, look for items that went away, not only for new ones. A
+  picture found inside of an ME image cut the search there, and the image wasn't found any more. A container that
+  states its own size belongs into `bruteForceCutAt`.
 - **What is left over:** once the format is done, list the paddings with data inside and behind its items. Many
   that begin or end alike are a part of the format nobody parsed.
 - **Old tests and scripts:** when an item gets another type or text, search the tests for counts of the old one
@@ -94,7 +116,8 @@ Each of these was forgotten once, and showed only in a check of many minutes or 
   - A source of `common/` goes into `common/sources.cmake`, which all CMake builds share, and into the lists of
     `common/meson.build` and `UEFITool/uefitool.pro`. A header goes into the `HEADERS` of the latter, and a
     `*_tests.cpp` only into `tests/CMakeLists.txt`.
-  - A format in `common/formats/` has its `.cpp`, `.h`, `.md` and `_tests.cpp` next to each other.
+  - A format in `common/formats/` has its `.cpp`, `.h`, `.md` and `_tests.cpp` next to each other. A table of many
+    names goes into a `_names.cpp` that is named after the format and needs no other files.
   - Lint compares these lists with each other and with the files that are there.
 
 ## More about probes
@@ -130,7 +153,20 @@ Each of these was forgotten once, and showed only in a check of many minutes or 
   verified", with the reason.
 - Calibrate the sanity bounds of a signature format on the corpus.
 - An area a map lists twice is one record. Hashed ranges go through `isUsedRange`; a new table of them gets a
-  unit test with entries of size 0 and entries without an address.
+  unit test with entries of size 0 and entries without an address. A size of 0 mostly has a meaning of its own, and
+  isn't an empty range: look it up in the source that verifies it.
+- A signature that can't be verified needs a record over what it covers all the same, or nothing asks about a
+  change there.
+- After fixing a fallback, list every input that reaches it, and test each: "the maps disagree" was fixed, and
+  "there is no map" still went the old way.
+- Before a signature or a hash counts as invalid, try the other byte order and the other places that the format
+  allows: images of one vendor had both.
+- A range that can't be checked gets a record of its own. In one group with others it gets their result, and the
+  part that nobody verified is hidden.
+- What the parser puts together, such as the flash image that an update writes, is proven by hashes that somebody
+  signed over it.
+- Test vectors are signed with a key that is thrown away. List all vectors that the whole plan needs first, and
+  give certificates fixed dates.
 - After a new verifier, tally the reasons for "not verified" and read the DER of each kind (`openssl
   asn1parse`). A count from an earlier search is no expectation.
 - A range nothing states is found by a search, and proven on every copy. A field that only agrees with the data
@@ -153,9 +189,9 @@ at the end that no known signature protects the hashes.
 
 - `addIntegrity` names the bytes a hash or signature covers, with the result. `addSignatureBlock`, right behind
   the records of its group, names the place of the hash, key or signature itself. `parsercontext.h` has both.
-- A hash without a place of its own counts as lying in its whole item. One byte of that item which nothing
-  covers makes all its ranges count as hashed only, though the table is signed. So the parser of a table records
-  the place of each entry.
+- A hash without a place of its own counts as lying in its whole item. If nothing covers one byte of the item that
+  holds the table, all its ranges count as only hashed, though the table is signed. So the parser of a table
+  records the place of each entry.
 - Read the marks in the snapshot of a real image before you say that hashes count as signed: `:hashed` means
   they don't.
 - `harness.py unrecorded` lists the results without a record. Every kind in it has a reason.

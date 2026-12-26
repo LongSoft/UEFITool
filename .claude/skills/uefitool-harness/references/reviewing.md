@@ -19,10 +19,11 @@ Read this before the first review of a change, and whenever a difference needs a
      build sees a read behind the end of a test's own data.
 3. **Rebuild and check:** `harness.py build && harness.py check`. It checks every set and backend, and lists
    the images that changed and the new ones without a baseline. `--sets` and `--backends` narrow it down.
-   - The corpus `qt` run checks the model test of the same parse too, through the Qt snapshot tool's
-     `--modeltest`, so each build parses the corpus once. The model test keeps its own baselines and work dir
-     (`corpus-modeltest-qt`); `record` still records it as its own backend, with `uefitool_modeltest`, whose
-     output is the same. The build log goes along in the same way (`corpus-buildlog-qt`, see `builder.md`).
+   - The corpus `qt` run checks the model test of the same parse too, through the Qt snapshot tool's `--modeltest`,
+     so each build parses the corpus once. The model test keeps its own baselines and work dir
+     (`corpus-modeltest-qt`); `record` still records it as its own backend, with `uefitool_modeltest`, whose output
+     is the same. The build log goes along in the same way (`corpus-buildlog-qt`, see The build log in
+     `builder-checks.md`).
    - A check takes minutes: start it through the agent's background mode and wait for its notice, never with
      a shell `&` or `nohup`, which give none, nor on `pgrep -f` with the command's text, which matches the
      waiting shell itself.
@@ -48,11 +49,11 @@ Read this before the first review of a change, and whenever a difference needs a
 
    Prove that a change does only what you meant, with the rules below. Write each one in single quotes, so the
    shell leaves `$`, `\` and `[` alone.
-   - **Rewritten text:** `--expect 'REGEX=>REPLACEMENT'`, repeated, is applied to both lines of every changed
-     pair, and the pairs that still differ are listed. A rule can rewrite old text into new (`'Xh$=>h'`), or
-     blank out a field the change may touch, such as an entry name in item lines and in the messages that
-     quote it. Rules match leftmost, so start their alternatives with a fixed word or a letter class that
-     excludes `:`; a rule starting `.+ at offset` would swallow a `parseRawArea: ` prefix on one line only.
+   - **Rewritten text:** `--expect 'REGEX=>REPLACEMENT'`, repeated, is applied to both lines of every changed pair,
+     and the pairs that still differ are listed. A rule can rewrite old text into new (`'Xh$=>h'`), or blank out a
+     field the change may touch, such as an entry name in item lines and in the messages that quote it. Rules match
+     leftmost, so start their alternatives with a fixed word: one that starts with `.+` also takes what stands in
+     front of it, and that on one of the two lines only.
    - **Added or moved lines:** pairs then join unrelated lines. `--added REGEX` and `--removed REGEX` drop
      the lines a change may add or remove, `--expect` rules rewrite the rest, and each diff's removed and
      added lines must then be equal as multisets. A fix that only adds items is proven by
@@ -190,6 +191,10 @@ parse the snapshot format again (`scripts/snapread.py` reads it, with items in c
   structure elsewhere. Finds that were wrong before go, and finds that the normal parse takes over move.
 - **Messages that are gone:** for each kind, say what it said and where the fact shows now.
 - **After a fix that moves items,** compare the addresses as well (`itemdiff --addresses`).
+- **Hundreds of changed images:** `harness.py kinds WORKDIR` counts the changed lines by kind. Each kind needs one
+  reason.
+- **A reviewer's proof script** can import a copy of the code of its own. Look at its paths before its output
+  counts for the state after a fix.
 - **Reading a proof** and committing are two steps: a result scrolled past in the same command proves nothing.
 - **Counting items** of two snapshots: count the item blocks only. The summary of the brute-force search at the end
   lists items again.

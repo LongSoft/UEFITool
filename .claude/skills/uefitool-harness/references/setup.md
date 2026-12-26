@@ -48,7 +48,11 @@ the machines for CI's jobs (Platforms).
     gives the Linux output on macOS.
   - On Windows, the same qmake build needs a Qt 5 made with that compiler. One that was unpacked instead of
     installed still holds the paths of the machine it was built on: write a `qt.conf` next to its `qmake`, and
-    replace the paths in its `.pri` and `.prl` files.
+    replace the paths in its `.pri` and `.prl` files. A Qt 6 in another folder than its own takes `qmake -qtconf
+    FILE`, whose `Prefix` and `HostPrefix` name the folder.
+  - A build with a newer SDK than CI's hides faults of the linker. Before a change of the macOS application's Qt
+    lands, build it once with `-DCMAKE_OSX_SYSROOT=` and the SDK that the runner has.
+  - Look at the names in a stripped program in a folder of its own: `atos` finds a dSYM next to it by itself.
   - `root` builds the GUI and tools from the repo root with Qt 6, and `meson` the tools with Meson. An update
     of the macOS SDK breaks the meson and gui-qt5 builds at their next configure: run `meson setup --wipe` in
     the meson folder, and delete the gui-qt5 folder.
@@ -130,8 +134,9 @@ the machines for CI's jobs (Platforms).
   one changed file into it, build there, and run the one test with `-tc=NAME*`, which takes minutes. The next run
   of the job empties the folder.
 - **Several at once:** one machine of each host runs, side by side; `--parallel N` runs fewer. A second run with
-  the same config is refused, as both would use the same folders and stop each other's machines. The whole s390x
-  system takes about two hours, as it builds and tests under emulation. Read the last line for the count of jobs,
+  the same config is refused, as both would use the same folders and stop each other's machines. `s390x_system` is
+  the slowest by far, as it builds and tests under emulation: about an hour for the unit tests of each build, and
+  some hours in all. The other jobs take minutes. Read the last line for the count of jobs,
   and the exit code.
 - **Windows:**
   - Windows has PowerShell 5.1. It reads a script without a byte order mark in the code page of the system, takes
@@ -140,7 +145,9 @@ the machines for CI's jobs (Platforms).
     job needs more than 4 GB on the disk.
   - `ssh -tt` gives a real console, a run without it a pipe: what a program shows can differ. No file can be called
     `con` with any ending, and nothing is unreadable by its permissions.
-- **Linux** shows how a program ends without memory (`RLIMIT_AS`), which macOS ignores.
+- **Linux** shows how a program ends without memory (`RLIMIT_AS`), which macOS ignores. The static tools for x64
+  can be built and run on arm64 as well, with `x86_64-linux-gnu-g++` and `qemu-x86_64`. `chroot` into a folder with
+  nothing but the program shows that it needs nothing else.
 - **Before a reboot of this computer,** shut the virtual machines down. One that was killed can leave a lock next
   to its disk that looks like another computer's.
 - **Warnings:** a job fails on a compiler or linker warning that `ALLOWED` in `platforms.py` doesn't name. An

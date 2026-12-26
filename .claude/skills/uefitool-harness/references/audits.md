@@ -13,8 +13,7 @@ Read this when lint or an audit reports something you don't know, when a tool cr
   keys and shortcuts shared in `UEFITool/uefitool.ui`, lists of sources of the build systems that don't agree
   (`scripts/sourcelists.py`), structures a header declares outside its packing, `toLocal8Bit()` given to
   `usprintf`, unit tests outside one anonymous namespace, and message numbers used twice or not listed once (the
-  docstring of `scripts/lint.py` names each rule, also
-  those left out here). Run it before staging; it must report
+  docstring of `scripts/lint.py` names each rule, also those left out here). Run it before staging; it must report
   nothing. Our C code (`common/crypto`, `bounds_safety.h`) gets the line and format checks only. The line rule also
   reads Python scripts and CMake and Meson files, and a spelling rule finds a term written the way the project
   doesn't, across line breaks and comment marks: brute-force takes its dash everywhere but in the snapshot section
@@ -33,10 +32,11 @@ Read this when lint or an audit reports something you don't know, when a tool cr
     Test cases (`*_tests.cpp`) spell out the bytes they expect and need no names; the tests' helpers do. A
     level that one of doctest's macros opens (`CHECK`, `REQUIRE`) isn't counted.
 - **Info texts and messages:** `harness.py audit` reads every qt and brute-force baseline in a minute or more
-  (longer next to a fuzzing campaign),
-  reduces lines to shapes, and flags format leftovers, hex and decimal values that disagree, stray spaces, empty
-  `()`, `0x` numbers, empty info lines and words not in the dictionary (`anomalies.txt` and `words.txt` in its
-  out dir). Many rules are noisy, so read the anomalies by rule.
+  (longer next to a fuzzing campaign), reduces lines to shapes, and flags format leftovers, hex and decimal values
+  that disagree, stray spaces, empty `()`, `0x` numbers, empty info lines and words not in the dictionary
+  (`anomalies.txt` and `words.txt` in its out dir). Many rules are noisy, so read the anomalies by rule. It reads
+  what is recorded, so a new line is only seen after `record`, and it keeps most cores busy, so not beside virtual
+  machines on this computer.
 - **Labels of info lines** are words with one capital letter at the start, and acronyms in capitals: "Number of
   entries", "Region ID", "Platform_ID". `audit` fails on any other label in the baselines, `check` on one that its
   brute-force runs show for the first time, and `lint` on one in an added line of `common/`. A name with a
@@ -57,9 +57,9 @@ Read this when lint or an audit reports something you don't know, when a tool cr
 - **Command-line tools:** `harness.py cli` runs UEFIExtract, UEFIFind and UEFIBuilder of the root and Meson builds
   where they must fail, on an empty volume it writes, and checks that each one says why on stderr. It also runs
   dumps by GUID, item name and section type, with and without `-t`, to a relative `-o`, checks the files they write
-  and that no empty folders stay, and prints each tool's usage once. No other suite runs the tools, so run it after
-  changing either, and add a case for a dump or usage fix. Read the usage whenever a change touches what a tool
-  returns or accepts: nothing else checks it.
+  and that no empty folders stay, and prints each tool's usage once. The other suites don't look at the arguments,
+  the texts and the exit codes of the tools, so run it after changing one, and add a case for a dump or usage fix.
+  Read the usage whenever a change touches what a tool returns or accepts: nothing else checks it.
   - A new option needs a success case that only the option's own path can pass (for UEFIExtract's `-p`, a
     pattern the image's raw bytes don't hold, found in decompressed data), and a failure case for each refusal.
     Dump cases take an optional pattern.
