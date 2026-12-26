@@ -591,16 +591,73 @@ class Results(unittest.TestCase):
         self.assertTrue(boottest.side_by_side([(test, 'third', True)]))
         self.assertEqual(sorted(seen), ['first', 'second', 'third'])
 
+    def test_a_test_that_raises_is_a_failure_with_its_name_and_the_others_go_on(self):
+        def boot_large(images, machine):
+            raise SystemExit('the image was not saved\nmore of its output')
+
+        def boot_moved(images, machine, count):
+            raise ValueError('no room')
+        seen, out = [], io.StringIO()
+        with contextlib.redirect_stdout(out):
+            passed = boottest.side_by_side([(boot_large, None, 'x86-64'), (boot_moved, None, 'AArch64', 1),
+                                            (lambda images, machine: seen.append(machine) or True, None, 'other')])
+        self.assertFalse(passed)
+        self.assertEqual(seen, ['other'])
+        self.assertIn('x86-64, large: FAILED, SystemExit: the image was not saved\n', out.getvalue())
+        self.assertIn('AArch64, moved: FAILED, ValueError: no room\n', out.getvalue())
+
+    def test_the_folder_of_a_failed_machine_stays_and_is_named(self):
+        def raising(tools, work):
+            raise ValueError('no firmware volume')
+        for test, stays in ((lambda tools, work: True, False), (lambda tools, work: False, True), (raising, True),
+                            (lambda tools, work: None, False)):
+            folders, out = [], io.StringIO()
+
+            def machine(tools, work, test=test, folders=folders):
+                folders.append(work)
+                return test(tools, work)
+            with contextlib.redirect_stdout(out):
+                result = boottest.run_machine('tools', 'AArch64', machine, 'missing')
+            with self.subTest(stays=stays, raises=test is raising):
+                self.assertEqual(os.path.isdir(folders[0]), stays)
+                self.assertEqual(folders[0] in out.getvalue(), stays)
+                self.assertEqual(result is False, stays)
+                failed = 'AArch64: FAILED, ValueError: no firmware volume' in out.getvalue()
+                self.assertEqual(failed, test is raising)
+            shutil.rmtree(folders[0], ignore_errors=True)
+
+    @contextlib.contextmanager
+    def own_folder(self):
+        """Where the folders of failed machines go in a test"""
+        with tempfile.TemporaryDirectory() as folder, mock.patch.object(tempfile, 'tempdir', folder):
+            yield
+
     def run_with(self, arm, x64, fusion=True, coreboot=True, elf=True):
         out = io.StringIO()
         results = {'boot_arm': arm, 'boot_x64': x64, 'boot_fusion': fusion, 'boot_coreboot': coreboot,
                    'boot_elf': elf}
         tests = {name: lambda tool, work, result=result: result for name, result in results.items()}
-        with mock.patch.multiple(boottest, **tests), contextlib.redirect_stdout(out):
+        with mock.patch.multiple(boottest, **tests), contextlib.redirect_stdout(out), self.own_folder():
             return boottest.run('tool'), out.getvalue()
 
+    def test_the_last_line_counts_what_was_reported(self):
+        def machine(tools, work):
+            results = [boottest.report('first', True, 1, b''), boottest.report('second', False, 1, b''),
+                       boottest.side_by_side([(self.fail, None, 'third')])]
+            return all(results)
+        names = ('boot_arm', 'boot_x64', 'boot_fusion', 'boot_coreboot', 'boot_elf')
+        tests = {name: lambda tools, work: None for name in names[1:]}
+        for _ in range(2):  # The count of a run begins anew
+            out = io.StringIO()
+            with mock.patch.multiple(boottest, boot_arm=machine, **tests), contextlib.redirect_stdout(out), \
+                    self.own_folder():
+                self.assertFalse(boottest.run('tool'))
+            self.assertRegex(out.getvalue(),
+                             r'\nboot-test: 3 results, 2 failed, left out: x86-64, AArch64 in Fusion, '
+                                             r'AArch64 in an ELF file, coreboot\n$')
+
     def test_one_failure_fails_the_run_and_a_missing_machine_is_named(self):
-        self.assertEqual(self.run_with(True, True), (True, ''))
+        self.assertEqual(self.run_with(True, True), (True, 'boot-test: 0 results, 0 failed\n'))
         self.assertFalse(self.run_with(False, True)[0])
         self.assertFalse(self.run_with(True, False)[0])
         self.assertFalse(self.run_with(True, True, False)[0])
@@ -611,7 +668,8 @@ class Results(unittest.TestCase):
         self.assertFalse(self.run_with(True, True, True, False)[0])
         passed, out = self.run_with(True, True, True, None)
         self.assertTrue(passed)
-        self.assertRegex(out, r'^coreboot: skipped, .*UEFITOOL_COREBOOT_IMAGE.*\n$')
+        self.assertRegex(out, r'^coreboot: skipped, .*UEFITOOL_COREBOOT_IMAGE.*\n')
+        self.assertTrue(out.endswith('boot-test: 0 results, 0 failed, left out: coreboot\n'))
         self.assertFalse(self.run_with(True, True, elf=False)[0])
         self.assertIn('ELF file: skipped', self.run_with(True, True, elf=None)[1])
 

@@ -417,8 +417,12 @@ class Images(Firmware):
         return self.machine.boot(code, os.path.join(self.work, name), seconds)
 
 
+REPORTED = []  # Whether each result of this run was right
+
+
 def report(name, passed, seconds, text):
     """One call to print for all of it, as the machines run at the same time"""
+    REPORTED.append(passed)
     result = '%-56s %s (%.1f s)' % (name, 'ok' if passed else 'FAILED', seconds)
     if not passed:
         result += '\n  ' + text[-600:].decode('latin-1').replace('\n', '\n  ')
@@ -673,10 +677,26 @@ def boot_other_core(images):
     return report('x86-64, another file with the SEC core', booted, seconds, text)
 
 
+def without_raising(name, test, *args):
+    """What a test returns, or a failure with its name if it raises. The builder's tools end with SystemExit"""
+    try:
+        return test(*args)
+    except (Exception, SystemExit) as e:  # noqa: BLE001
+        REPORTED.append(False)
+        print('%s: FAILED, %s: %s' % (name, type(e).__name__, e), flush=True)
+        return False
+
+
+def name_of(test, images, machine='', *_):
+    """The machine and the name of a function of this file, such as boot_large_volume"""
+    name = test.__name__.replace('boot_', '').replace('_', ' ')
+    return '%s, %s' % (machine, name) if machine else name
+
+
 def side_by_side(tests):
     """Whether all tests of a machine pass. Each has files of its own, and most of its time one program runs"""
     with ThreadPoolExecutor(TESTS_AT_ONCE) as pool:
-        runs = [pool.submit(*test) for test in tests]
+        runs = [pool.submit(without_raising, name_of(*test), *test) for test in tests]
         return all([r.result() for r in runs])
 
 
@@ -1126,13 +1146,15 @@ def boot_elf(tools, work):
 
 
 def run_machine(tools, name, test, missing):
+    """The images and the output of a machine with a failure stay, to look at them"""
     work = tempfile.mkdtemp(prefix='boot-test-')
-    try:
-        result = test(tools, work)
-    finally:
+    result = without_raising(name, test, tools, work)
+    if result is False:
+        print('%s: its files are in %s' % (name, work), flush=True)
+    else:
         shutil.rmtree(work, ignore_errors=True)
     if result is None:
-        print('%s: skipped, as %s' % (name, missing))
+        print('%s: skipped, as %s' % (name, missing), flush=True)
     return result
 
 
@@ -1144,6 +1166,11 @@ def run(tools):
                 ('AArch64 in an ELF file', boot_elf, missing + ', or clang or ld.lld is not'),
                 ('coreboot', boot_coreboot, 'QEMU is not installed or %s names no image' %
                  bootmachines.COREBOOT_IMAGE))
+    REPORTED.clear()
     with ThreadPoolExecutor(len(machines)) as pool:
         runs = [pool.submit(run_machine, tools, *machine) for machine in machines]
-        return False not in [r.result() for r in runs]
+        results = [r.result() for r in runs]
+    skipped = [machine[0] for machine, result in zip(machines, results) if result is None]
+    print('boot-test: %d results, %d failed%s' % (len(REPORTED), REPORTED.count(False),
+                                                  ', left out: ' + ', '.join(skipped) if skipped else ''))
+    return False not in results
