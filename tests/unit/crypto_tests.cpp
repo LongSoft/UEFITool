@@ -941,6 +941,29 @@ TEST_CASE("An XMSS signature verifies with its key, and a change to the message,
     }
 }
 
+TEST_CASE("The key of an LMS signature tells the size of its signatures and the height of its tree")
+{
+    const struct {
+        char type;
+        char oneTimeType;
+        uint32_t height;
+        uint32_t size;
+    } cases[] = {
+        { 5, 4, 5, 1292 }, { 6, 3, 10, 2508 }, { 8, 4, 20, 1772 }, { 9, 4, 25, 1932 }, { 9, 1, 25, 9324 },
+        { 4, 4, 0, 0 },    { 10, 4, 25, 0 },   { 5, 0, 5, 0 },     { 5, 5, 5, 0 },
+    };
+    for (size_t i = 0; i < sizeof(cases) / sizeof(cases[0]); i++) {
+        CAPTURE(i);
+        UByteArray key(LMS_PUBLIC_KEY_SIZE, '\0');
+        key[3] = cases[i].type;
+        key[7] = cases[i].oneTimeType;
+        const uint8_t* bytes = reinterpret_cast<const uint8_t*>(key.constData());
+        CHECK(lms_signature_size(bytes) == cases[i].size);
+        if (cases[i].size != 0)
+            CHECK(lms_tree_height(bytes) == cases[i].height);
+    }
+}
+
 TEST_CASE("An HSS signature verifies with its key, and a change to the message, the signature or a type fails it")
 {
     const struct {

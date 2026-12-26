@@ -23,6 +23,7 @@
 #include "../../../tests/unit/unit_tests.h"
 #include "../../buildoutcome.h"
 #include "../../buildsession.h"
+#include "../../crypto/sha2.h"
 #include "../../ffsparser.h"
 #include "../../third-party/zlib/zlib.h"
 #include "../../treemodel.h"
@@ -226,6 +227,184 @@ TEST_CASE("The keys of an AMD image are shown, and their signatures verified wit
     CHECK(security.find("Key ID: 52525252525252525252525252525252\nKey usage: 0h (AMD code)\n"
                         "Certified by: itself, a root key\nRSA public key:\nB9D12BAED86EB560")
           != std::string::npos);
+}
+
+TEST_CASE("A root key that names no certifier has no signature to verify")
+{
+    std::string key = pspKey('R', 'R', 0);
+    key.replace(offsetof(AMD_PSP_KEY_HEADER, CertifyingKeyId), 16, 16, '\0');
+    TreeModel model;
+    FfsParser parser(&model);
+    REQUIRE(parser.parse(toBytes(amdImageWithFiles(std::vector<std::string>(1, key)))) == U_SUCCESS);
+    CHECK(infoAndRecords(model, 0x24000)
+          == "\nKey ID: 52525252525252525252525252525252\nKey usage: 0h (AMD code)\nKey size: 2048 bits\n"
+             "Certified by: none, a root key\n");
+}
+
+// Makes LMS signatures of RFC 8554 with a tree of 32 leaves and W8. The key is made here from its name, and is
+// good for tests only
+class LmsSigner {
+public:
+    explicit LmsSigner(const char name) : seed(32, name), identifier(16, name)
+    {
+        nodes.resize(2 * LEAVES);
+        for (UINT32 leaf = 0; leaf < LEAVES; leaf++) {
+            std::string ends = prefix(leaf, 0x8080);
+            for (UINT32 chain = 0; chain < CHAINS; chain++)
+                ends += walked(leaf, chain, 0, LAST_STEP);
+            nodes[LEAVES + leaf] = hashOf(prefix(LEAVES + leaf, 0x8282) + hashOf(ends));
+        }
+        for (UINT32 node = LEAVES - 1; node > 0; node--)
+            nodes[node] = hashOf(prefix(node, 0x8383) + nodes[2 * node] + nodes[2 * node + 1]);
+    }
+
+    std::string publicKey() const { return number(LMS_TYPE) + number(OTS_TYPE) + identifier + nodes[1]; }
+
+    std::string sign(const std::string & message, const UINT32 leaf) const
+    {
+        const std::string randomizer(32, 'c');
+        std::string digest = hashOf(prefix(leaf, 0x8181) + randomizer + message);
+        UINT32 checksum = 0;
+        for (size_t i = 0; i < digest.size(); i++)
+            checksum += LAST_STEP - (UINT8)digest[i];
+        digest += number(checksum).substr(2);
+        std::string signature = number(leaf) + number(OTS_TYPE) + randomizer;
+        for (UINT32 chain = 0; chain < CHAINS; chain++)
+            signature += walked(leaf, chain, 0, (UINT8)digest[chain]);
+        signature += number(LMS_TYPE);
+        for (UINT32 node = LEAVES + leaf; node > 1; node /= 2)
+            signature += nodes[node ^ 1]; // The other one of the pair
+        return signature;
+    }
+
+private:
+    static const UINT32 LMS_TYPE = 5; // SHA-256, height 5
+    static const UINT32 OTS_TYPE = 4; // SHA-256, W8
+    static const UINT32 LEAVES = 32;
+    static const UINT32 CHAINS = 34;
+    static const UINT32 LAST_STEP = 255;
+    std::string seed;
+    std::string identifier;
+    std::vector<std::string> nodes; // The root is number 1, the leaves are the last ones
+
+    static std::string number(const UINT32 value)
+    {
+        std::string bytes(4, '\0');
+        for (int i = 0; i < 4; i++)
+            bytes[(size_t)i] = (char)(value >> (24 - 8 * i));
+        return bytes;
+    }
+
+    std::string prefix(const UINT32 of, const UINT32 domain) const
+    {
+        return identifier + number(of) + number(domain).substr(2);
+    }
+
+    static std::string hashOf(const std::string & bytes)
+    {
+        std::string hash(32, '\0');
+        sha256(bytes.data(), (unsigned long)bytes.size(), &hash[0]);
+        return hash;
+    }
+
+    std::string walked(const UINT32 leaf, const UINT32 chain, const UINT32 from, const UINT32 to) const
+    {
+        std::string value = hashOf(seed + number(leaf) + number(chain));
+        for (UINT32 step = from; step < to; step++)
+            value = hashOf(prefix(leaf, chain) + (char)step + value);
+        return value;
+    }
+};
+
+static std::string lmsKey(const LmsSigner & signer, const char id, const char certifyingId, const UINT32 usage)
+{
+    std::string key(offsetof(AMD_PSP_KEY_HEADER, ExponentBits), '\0');
+    const bool isRoot = certifyingId == '\0';
+    const UINT32 version = isRoot ? AMD_PSP_KEY_VERSION : AMD_PSP_KEY_VERSION_LMS;
+    put(key, 0, version, 4);
+    key.replace(offsetof(AMD_PSP_KEY_HEADER, KeyId), 16, 16, id);
+    key.replace(offsetof(AMD_PSP_KEY_HEADER, CertifyingKeyId), 16, 16, certifyingId);
+    put(key, offsetof(AMD_PSP_KEY_HEADER, Usage), usage, 4);
+    return key + signer.publicKey();
+}
+
+// The root key of an image, with two root keys for hash-based signatures behind it
+static std::string rootWithLmsKeys(const LmsSigner & first, const LmsSigner & second)
+{
+    return pspKey('R', 'R', 0) + lmsKey(first, 'L', '\0', 0) + lmsKey(second, 'M', '\0', 0);
+}
+
+TEST_CASE("An LMS key is verified with the root key for such signatures that follows the RSA one")
+{
+    const LmsSigner first('1');
+    const LmsSigner second('2');
+    const LmsSigner own('3');
+    const std::string key = lmsKey(own, 'B', 'M', AMD_PSP_KEY_USAGE_SECURE_BOOT);
+    const std::string unknown = lmsKey(own, 'B', 'N', AMD_PSP_KEY_USAGE_SECURE_BOOT);
+    std::vector<std::string> files;
+    files.push_back(rootWithLmsKeys(first, second));
+    files.push_back(key + second.sign(key, 7));
+    files.push_back(key + first.sign(key, 7)); // Another key than the one it names
+    files.push_back(unknown + second.sign(unknown, 0));
+    TreeModel model;
+    FfsParser parser(&model);
+    REQUIRE(parser.parse(toBytes(amdImageWithFiles(files))) == U_SUCCESS);
+
+    const std::string start = "\nKey ID: 42424242424242424242424242424242\nKey usage: 8h (platform secure boot)\n"
+                              "Key type: LMS with SHA-256, height 5\nCertified by: ";
+    const std::string signer = "4D4D4D4D4D4D4D4D4D4D4D4D4D4D4D4D\nSignature: ";
+    const std::string own_ = " 0h+70h own 70h+50Ch\n";
+    CHECK(infoAndRecords(model, 0x25000) == start + signer + "valid\nSHA-256 signature valid" + own_);
+    CHECK(infoAndRecords(model, 0x26000) == start + signer + "invalid\nSHA-256 signature invalid" + own_);
+    CHECK(infoAndRecords(model, 0x27000)
+          == start
+              + "4E4E4E4E4E4E4E4E4E4E4E4E4E4E4E4E\nSignature: not verified, its key isn't in the image\n"
+              + "SHA-256 signature not verified 0h+57Ch\n");
+    CHECK(messageCount(parser, "Signature of the PSP key is invalid") == 1);
+    const std::string security = str(parser.getSecurityInfo());
+    CHECK(security.find("Key 4C4C4C4C4C4C4C4C4C4C4C4C4C4C4C4C, LMS with SHA-256, height 5, usage 0h\n"
+                        "Key 4D4D4D4D4D4D4D4D4D4D4D4D4D4D4D4D, LMS with SHA-256, height 5, usage 0h\n")
+          != std::string::npos);
+    CHECK(security.find("Certified by: 4D4D4D4D4D4D4D4D4D4D4D4D4D4D4D4D\nLMS public key:\n0000000500000004")
+          != std::string::npos);
+}
+
+TEST_CASE("Checking many LMS signatures ends where the image has no more hashing to give")
+{
+    const LmsSigner root('1');
+    const std::string key = lmsKey(LmsSigner('3'), 'B', 'L', AMD_PSP_KEY_USAGE_SECURE_BOOT);
+    std::vector<std::string> files(20, key + root.sign(key, 7));
+    files[0] = rootWithLmsKeys(root, root);
+    TreeModel model;
+    FfsParser parser(&model);
+    REQUIRE(parser.parse(toBytes(amdImageWithFiles(files))) == U_SUCCESS);
+    int counts[] = { 0, 0 };
+    const char* const results[] = { "Signature: valid\n", "Signature: not verified, there is too much to hash\n" };
+    for (UINT32 i = 1; i < files.size(); i++) {
+        for (int j = 0; j < 2; j++)
+            counts[j] += (int)(infoAndRecords(model, 0x24000 + i * 0x1000).find(results[j]) != std::string::npos);
+    }
+    CHECK(counts[0] > 0);
+    CHECK(counts[1] > 0);
+    CHECK(counts[0] + counts[1] == 19);
+}
+
+TEST_CASE("Data that only starts like an LMS key isn't called one")
+{
+    const std::string key = lmsKey(LmsSigner('3'), 'B', 'M', AMD_PSP_KEY_USAGE_SECURE_BOOT);
+    const size_t lmsType = offsetof(AMD_PSP_KEY_HEADER, ExponentBits) + 3;
+    const size_t oneTimeType = offsetof(AMD_PSP_KEY_HEADER, ModulusBits) + 3;
+    CHECK(isPspKey(toBytes(key)));
+    CHECK_FALSE(isPspKey(toBytes(key.substr(0, key.size() - 1))));
+    const std::pair<size_t, char> changes[] = { std::make_pair(lmsType, '\4'), std::make_pair(lmsType, '\12'),
+                                                std::make_pair(oneTimeType, '\0'),
+                                                std::make_pair(oneTimeType, '\5'), std::make_pair(0, '\2') };
+    for (size_t i = 0; i < sizeof(changes) / sizeof(changes[0]); i++) {
+        CAPTURE(i);
+        std::string changed = key;
+        changed[changes[i].first] = changes[i].second;
+        CHECK_FALSE(isPspKey(toBytes(changed)));
+    }
 }
 
 TEST_CASE("The keys and signatures of an AMD image aren't verified when only volumes are looked for")
@@ -488,13 +667,14 @@ static const UINT32 BIOS_ENTRY = SECOND_TABLE + 0x10 + 3 * sizeof(AMD_BIOS_DIREC
 
 // An AMD image with a level 1 BIOS directory at 22000h that leads to the level 2 one
 static std::string amdImageWithSignedBios(const std::string & bios, const UINT32 size, const UINT16 flags,
-                                          const std::string & signature)
+                                          const std::string & signature,
+                                          const std::string & key = pspKey('B', 'B',
+                                                                           AMD_PSP_KEY_USAGE_SECURE_BOOT))
 {
     const UINT32 imageAddress = 0xFFFC0000;
-    const std::string key = pspKey('B', 'B', AMD_PSP_KEY_USAGE_SECURE_BOOT);
     std::vector<std::string> entries;
     entries.push_back(biosEntry(AMD_BIOS_RTM_PUBKEY, 0, (UINT32)key.size(), imageAddress + 0x26000));
-    entries.push_back(biosEntry(AMD_BIOS_SIG, 0, 0x100, imageAddress + 0x27000));
+    entries.push_back(biosEntry(AMD_BIOS_SIG, 0, (UINT32)signature.size(), imageAddress + 0x27000));
     entries.push_back(biosEntry(AMD_BIOS_BIN, 0, 0x100, imageAddress + 0x2F000));
     entries.push_back(biosEntry(AMD_BIOS_BIN, flags, size, imageAddress + 0x28000));
     const std::string second = amdDirectory(AMD_BHDL2_HEADER_SIGNATURE, entries);
@@ -565,6 +745,43 @@ TEST_CASE("The signature of the BIOS covers the unpacked BIOS and the tables of 
         FfsParser parser(&model);
         const std::string image =
             amdImageWithSignedBios(cases[i].bios, (UINT32)bios.size(), cases[i].flags, cases[i].signature);
+        REQUIRE(parser.parse(toBytes(image)) == U_SUCCESS);
+        CHECK(infoAndRecords(model, 0x27000) == cases[i].expected);
+        CHECK(messageCount(parser, "Signature of the BIOS is invalid") == cases[i].invalid);
+    }
+}
+
+TEST_CASE("The signature of the BIOS can be an LMS signature with its bytes in reverse order")
+{
+    const LmsSigner signer('3');
+    const std::string bios = biosOfSize(0x1000);
+    const std::string key = lmsKey(signer, 'B', 'M', AMD_PSP_KEY_USAGE_SECURE_BOOT);
+    const std::string empty(signer.sign(std::string(), 0).size(), '\xFF');
+    const std::string unsignedImage = amdImageWithSignedBios(bios, 0x1000, RESET_IMAGE, empty, key);
+    const std::string signature =
+        signer.sign(bios + unsignedImage.substr(0x22000, 0x28) + unsignedImage.substr(SECOND_TABLE, 0x70), 31);
+    std::string changed = bios;
+    changed[0x123] = 'x';
+    const std::string start = "\nSigning key ID: 42424242424242424242424242424242\nSignature: ";
+    const struct {
+        std::string bios;
+        std::string signature;
+        std::string expected;
+        int invalid;
+    } cases[] = {
+        { bios, std::string(signature.rbegin(), signature.rend()), start + rangesOfSignedBios("valid", 0x1000),
+          0 },
+        { bios, signature, start + rangesOfSignedBios("valid", 0x1000), 0 },
+        { changed, std::string(signature.rbegin(), signature.rend()),
+          start + rangesOfSignedBios("invalid", 0x1000), 1 },
+        { bios, empty, "\nSignature: not set\n", 0 },
+    };
+    for (size_t i = 0; i < sizeof(cases) / sizeof(cases[0]); i++) {
+        CAPTURE(i);
+        TreeModel model;
+        FfsParser parser(&model);
+        const std::string image =
+            amdImageWithSignedBios(cases[i].bios, 0x1000, RESET_IMAGE, cases[i].signature, key);
         REQUIRE(parser.parse(toBytes(image)) == U_SUCCESS);
         CHECK(infoAndRecords(model, 0x27000) == cases[i].expected);
         CHECK(messageCount(parser, "Signature of the BIOS is invalid") == cases[i].invalid);

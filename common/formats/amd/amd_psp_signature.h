@@ -32,7 +32,8 @@ struct ParserContext;
 #define AMD_PSP_KEY_USAGE_SECURE_BOOT  8
 
 // The start of a public key. The exponent and the modulus follow it, with their lowest byte first, and then the
-// signature of all these bytes with the certifying key. A root key names itself there and has no signature
+// signature of all these bytes with the certifying key. A root key names itself there, or nothing, and has no
+// signature. The key for hash-based signatures has an LMS public key of RFC 8554 in place of the two sizes
 typedef struct AMD_PSP_KEY_HEADER_ {
     LE_UINT32 Version;
     UINT8 KeyId[16];
@@ -42,6 +43,8 @@ typedef struct AMD_PSP_KEY_HEADER_ {
     LE_UINT32 ExponentBits;
     LE_UINT32 ModulusBits;
 } AMD_PSP_KEY_HEADER;
+
+#define AMD_PSP_KEY_VERSION_LMS 4 // Of a signed key for hash-based signatures. A root key has version 1
 
 #define AMD_PSP_KEY_STORE_SIGNATURE 0x42444B24 // "$KDB"
 

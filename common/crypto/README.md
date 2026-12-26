@@ -86,6 +86,9 @@ n = 32: the LMS types of trees of 5 to 25 levels and the LM-OTS types of w = 1, 
 levels and the top LMS key; the signature holds, for every level but the last, a signature of the next level's key and
 that key. Its size has to match the types in it exactly. Types the RFC doesn't define aren't supported.
 
+`lms_check_signature` verifies one LMS signature without the levels around it. `lms_signature_size` tells from a key how
+long its signatures are, and `lms_tree_height` how high its tree is.
+
 ## Byte order
 
 All functions take big-endian numbers, as the standards write them. Many firmware formats keep them in little-endian order,

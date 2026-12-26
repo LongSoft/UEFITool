@@ -23,6 +23,7 @@
 #include <vector>
 
 #include "../../bytereader.h"
+#include "../../crypto/lms.h"
 #include "../../crypto/rsa.h"
 #include "../../iteminfo.h"
 #include "../../parsercontext.h"
@@ -43,10 +44,14 @@
 #define MAX_PSP_KEYS_PER_ID    4
 #define MAX_PSP_KEY_IDS        256
 
-// An RSA key, with the highest byte of the modulus first
+// About what checking an LMS signature hashes in its longest chains, whatever the size of the data
+#define LMS_CHAINS_SIZE 0x80000
+
+// An RSA key, with the highest byte of the modulus first, or an LMS key of RFC 8554
 struct PspKey {
     std::string id;
     std::string modulus;
+    std::string lms; // Its public key, or empty
 };
 typedef std::map<std::string, std::vector<PspKey>> PspKeys; // By their ID
 
@@ -73,10 +78,48 @@ static bool isKnownKeySize(const UINT32 bits)
     return bits == RSA_2048_BITS || bits == RSA_4096_BITS;
 }
 
+static const UINT8* lmsKeyOf(const PspKey & key)
+{
+    return reinterpret_cast<const UINT8*>(key.lms.data());
+}
+
+static UINT32 signatureSizeOf(const PspKey & key)
+{
+    return key.lms.empty() ? (UINT32)key.modulus.size() : lms_signature_size(lmsKeyOf(key));
+}
+
+// How much checking a signature of the key hashes
+static UINT64 hashedSize(const PspKey & key, const UByteArray & data)
+{
+    if (key.lms.empty())
+        return (UINT64)data.size();
+    return (UINT64)data.size() + LMS_CHAINS_SIZE;
+}
+
+// Reads the key for hash-based signatures at an offset of the data. Returns its size without the signature, or 0
+static UINT32 readLmsKey(const UByteArray & data, const UINT64 offset, AMD_PSP_KEY_HEADER & header, PspKey & key)
+{
+    const UINT64 keyOffset = offset + offsetof(AMD_PSP_KEY_HEADER, ExponentBits);
+    const ByteReader reader(data);
+    if (!reader.read(offset, header)
+        || !reader.fits(keyOffset, LMS_PUBLIC_KEY_SIZE)
+        || (header.Version != AMD_PSP_KEY_VERSION && header.Version != AMD_PSP_KEY_VERSION_LMS))
+        return 0;
+    key.id = keyIdOf(header.KeyId);
+    key.modulus.clear();
+    key.lms = byteString(data.mid((int)keyOffset, LMS_PUBLIC_KEY_SIZE));
+    if (signatureSizeOf(key) == 0)
+        return 0;
+    return (UINT32)offsetof(AMD_PSP_KEY_HEADER, ExponentBits) + LMS_PUBLIC_KEY_SIZE;
+}
+
 // Reads the key at an offset of the data. Returns its size without the signature, or 0 when there is no key
 static UINT32 readPspKey(const UByteArray & data, const UINT64 offset, AMD_PSP_KEY_HEADER & header, PspKey & key)
 {
     const ByteReader reader(data);
+    const UINT32 lmsSize = readLmsKey(data, offset, header, key);
+    if (lmsSize != 0)
+        return lmsSize;
     if (!reader.read(offset, header)
         || header.Version != AMD_PSP_KEY_VERSION
         || !isKnownKeySize(header.ModulusBits)
@@ -94,6 +137,7 @@ static UINT32 readPspKey(const UByteArray & data, const UINT64 offset, AMD_PSP_K
         return 0;
     key.id = keyIdOf(header.KeyId);
     key.modulus = reversed(byteString(data.mid(exponentOffset + (int)numberSize, numberSize)));
+    key.lms.clear();
     return size;
 }
 
@@ -110,7 +154,7 @@ static void addKey(PspKeys & keys, const PspKey & key)
         return;
     std::vector<PspKey> & sameId = keys[key.id];
     for (size_t i = 0; i < sameId.size(); i++) {
-        if (sameId[i].modulus == key.modulus)
+        if (sameId[i].modulus == key.modulus && sameId[i].lms == key.lms)
             return;
     }
     if (sameId.size() < MAX_PSP_KEYS_PER_ID)
@@ -143,6 +187,23 @@ static std::vector<std::pair<AMD_PSP_STORED_KEY_HEADER, PspKey>> storedKeys(cons
             keys.push_back(std::make_pair(header, key));
         }
         offset += header.Size;
+    }
+    return keys;
+}
+
+// The root key of newer processors has the root keys for hash-based signatures behind it
+static std::vector<std::pair<AMD_PSP_KEY_HEADER, PspKey>> lmsRootKeys(const UByteArray & file)
+{
+    std::vector<std::pair<AMD_PSP_KEY_HEADER, PspKey>> keys;
+    AMD_PSP_KEY_HEADER header;
+    PspKey key;
+    UINT64 offset = readPspKey(file, 0, header, key);
+    if (offset == 0 || !key.lms.empty())
+        return keys;
+    for (UINT32 size = readLmsKey(file, offset, header, key); size != 0;
+         size = readLmsKey(file, offset, header, key)) {
+        keys.push_back(std::make_pair(header, key));
+        offset += size;
     }
     return keys;
 }
@@ -187,6 +248,9 @@ static PspKeys keysOfImage(ParserContext & context, const std::vector<UModelInde
         const std::vector<std::pair<AMD_PSP_STORED_KEY_HEADER, PspKey>> stored = storedKeys(data);
         for (size_t j = 0; j < stored.size(); j++)
             addKey(keys, stored[j].second);
+        const std::vector<std::pair<AMD_PSP_KEY_HEADER, PspKey>> roots = lmsRootKeys(data);
+        for (size_t j = 0; j < roots.size(); j++)
+            addKey(keys, roots[j].second);
         if (!context.takeHashingBudget((UINT64)data.size()))
             continue;
         addKeysInside(data, RSA_2048_BITS, keys);
@@ -195,6 +259,7 @@ static PspKeys keysOfImage(ParserContext & context, const std::vector<UModelInde
     return keys;
 }
 
+// The hash of the signatures of a size. LMS signatures have other sizes than RSA ones, and use SHA-256
 static UINT16 hashAlgorithmOf(const size_t signatureSize)
 {
     if (signatureSize == RSA_4096_BITS / 8)
@@ -202,22 +267,27 @@ static UINT16 hashAlgorithmOf(const size_t signatureSize)
     return TCG_HASH_ALGORITHM_ID_SHA256;
 }
 
+static bool isValidInOrder(const PspKey & key, const std::string & signature, const UByteArray & data)
+{
+    const UINT8* bytes = reinterpret_cast<const UINT8*>(signature.data());
+    const UINT8* message = reinterpret_cast<const UINT8*>(data.constData());
+    const UINT32 size = (UINT32)signature.size();
+    if (!key.lms.empty())
+        return lms_check_signature(lmsKeyOf(key), bytes, size, message, (UINT32)data.size())
+            == HSS_SIGNATURE_VALID;
+    const UINT8* modulus = reinterpret_cast<const UINT8*>(key.modulus.data());
+    return rsa_check_signature(modulus, (UINT32)key.modulus.size(), RSA_EXPONENT, bytes, size,
+                               TCG_SIGNATURE_SCHEME_ID_RSAPSS, hashAlgorithmOf(size), message, (UINT32)data.size())
+        == RSA_SIGNATURE_VALID;
+}
+
 // Files have the highest byte of the signature first, while keys and the files of older processors have the lowest
-// one there. The padding of a signature rules out that the wrong order fits
+// one there. LMS signatures of keys are as the RFC writes them, and those of the BIOS reversed. The wrong order
+// can't fit by chance
 static bool isValidSignature(const PspKey & key, const PspSignedData & part)
 {
     const std::string stored = byteString(part.signature);
-    const std::string orders[] = { stored, reversed(stored) };
-    for (int i = 0; i < 2; i++) {
-        const auto result = rsa_check_signature(
-            reinterpret_cast<const UINT8*>(key.modulus.data()), (UINT32)key.modulus.size(), RSA_EXPONENT,
-            reinterpret_cast<const UINT8*>(orders[i].data()), (UINT32)orders[i].size(),
-            TCG_SIGNATURE_SCHEME_ID_RSAPSS, hashAlgorithmOf(stored.size()),
-            reinterpret_cast<const UINT8*>(part.data.constData()), (UINT32)part.data.size());
-        if (result == RSA_SIGNATURE_VALID)
-            return true;
-    }
-    return false;
+    return isValidInOrder(key, stored, part.data) || isValidInOrder(key, reversed(stored), part.data);
 }
 
 // Takes the signature of a size at an offset of the file, if it fits
@@ -314,9 +384,9 @@ static PspResult verifyPspFile(ParserContext & context, const UByteArray & file,
     PspResult result = notVerifiedResult("the end of the file is missing");
     for (size_t i = 0; i < signers->second.size(); i++) {
         const PspKey & key = signers->second[i];
-        const std::vector<PspSignedData> parts = signedDataOf(context, file, header, (UINT32)key.modulus.size());
+        const std::vector<PspSignedData> parts = signedDataOf(context, file, header, signatureSizeOf(key));
         for (size_t j = 0; j < parts.size(); j++) {
-            if (!context.takeHashingBudget((UINT64)parts[j].data.size()))
+            if (!context.takeHashingBudget(hashedSize(key, parts[j].data)))
                 return notVerifiedResult("there is too much to hash");
             const bool isValid = isValidSignature(key, parts[j]);
             if (isValid || result.reason != NULL) {
@@ -358,14 +428,26 @@ static void addKeyUsage(ItemInfo & info, const UINT32 usage)
         info.hex("Key usage", usage);
 }
 
+static UString lmsKeyType(const PspKey & key)
+{
+    return usprintf("LMS with SHA-256, height %u", lms_tree_height(lmsKeyOf(key)));
+}
+
+static bool hasNoCertifier(const AMD_PSP_KEY_HEADER & header)
+{
+    return keyIdOf(header.CertifyingKeyId) == std::string(PSP_KEY_ID_SIZE, '\0');
+}
+
 static bool isRootKey(const AMD_PSP_KEY_HEADER & header)
 {
-    return keyIdOf(header.CertifyingKeyId) == keyIdOf(header.KeyId);
+    return hasNoCertifier(header) || keyIdOf(header.CertifyingKeyId) == keyIdOf(header.KeyId);
 }
 
 static void addCertifier(ItemInfo & info, const AMD_PSP_KEY_HEADER & header)
 {
-    if (isRootKey(header))
+    if (hasNoCertifier(header))
+        info.text("Certified by", UString("none, a root key"));
+    else if (isRootKey(header))
         info.text("Certified by", UString("itself, a root key"));
     else
         info.text("Certified by", keyIdText(keyIdOf(header.CertifyingKeyId)));
@@ -388,27 +470,36 @@ static void recordResult(ParserContext & context, const UModelIndex & index, con
 }
 
 // A key with the signature of the key that certifies it, which a root key doesn't have
-static void verifyPspKey(ParserContext & context, const UModelIndex & index, const AMD_PSP_KEY_HEADER & header,
-                         const UINT32 size, const PspKeys & keys)
+static void verifyPspKey(ParserContext & context, const UModelIndex & index, const PspKeys & keys)
 {
+    const UByteArray data = context.model->body(index);
+    AMD_PSP_KEY_HEADER header;
+    PspKey key;
+    const UINT32 size = readPspKey(data, 0, header, key);
     ItemInfo info;
     info.text("Key ID", keyIdText(keyIdOf(header.KeyId)));
     addKeyUsage(info, header.Usage);
-    info.text("Key size", usprintf("%u bits", (UINT32)header.ModulusBits));
+    if (key.lms.empty())
+        info.text("Key size", usprintf("%u bits", (UINT32)header.ModulusBits));
+    else
+        info.text("Key type", lmsKeyType(key));
     addCertifier(info, header);
     if (isRootKey(header)) {
         context.model->addInfoLine(index, info.lines());
         return;
     }
 
-    const UByteArray data = context.model->body(index);
     PspResult result = notVerifiedResult("its key isn't in the image");
     const PspKeys::const_iterator signers = keys.find(keyIdOf(header.CertifyingKeyId));
     for (size_t i = 0; signers != keys.end() && i < signers->second.size(); i++) {
         std::vector<PspSignedData> parts;
-        addSignedData(parts, data, data.left((int)size), size, size, (UINT32)signers->second[i].modulus.size());
+        addSignedData(parts, data, data.left((int)size), size, size, signatureSizeOf(signers->second[i]));
         if (parts.empty() || result.result == IntegrityResults::Valid)
             continue;
+        if (!context.takeHashingBudget(hashedSize(signers->second[i], parts[0].data))) {
+            result = notVerifiedResult("there is too much to hash");
+            break;
+        }
         const PspResult found = { integrityResultOf(isValidSignature(signers->second[i], parts[0])), NULL,
                                   parts[0] };
         result = found;
@@ -455,8 +546,19 @@ static void addSecurityInfo(ParserContext & context, const UModelIndex & index, 
         info.text("Key ID", keyIdText(key.id));
         addKeyUsage(info, header.Usage);
         addCertifier(info, header);
-        text = info.toString() + UString("RSA public key:") + hexBytes(key.modulus, true) + UString("\n");
+        text = info.toString();
+        if (key.lms.empty())
+            text += UString("RSA public key:") + hexBytes(key.modulus, true) + UString("\n");
+        else
+            text += UString("LMS public key:") + hexBytes(key.lms, true) + UString("\n");
     }
+    const std::vector<std::pair<AMD_PSP_KEY_HEADER, PspKey>> roots = lmsRootKeys(data);
+    for (size_t i = 0; i < roots.size(); i++)
+        text += UString("Key ")
+            + keyIdText(roots[i].second.id)
+            + UString(", ")
+            + lmsKeyType(roots[i].second)
+            + usprintf(", usage %Xh\n", (UINT32)roots[i].first.Usage);
     const std::vector<std::pair<AMD_PSP_STORED_KEY_HEADER, PspKey>> stored = storedKeys(data);
     for (size_t i = 0; i < stored.size(); i++) {
         const UString usage =
@@ -515,7 +617,7 @@ static void verifyBiosSignature(ParserContext & context, const AMD_SIGNED_BIOS &
     if (context.model->base(index) != signedBios.signature
         || readPspKey(context.openedImage, signedBios.key, keyHeader, key) == 0)
         return;
-    const int size = (int)key.modulus.size();
+    const int size = (int)signatureSizeOf(key);
     const PspSignedData stored = { UByteArray(), context.openedImage.mid((int)signedBios.signature, size),
                                    ItemRange(), ItemRange() };
     ItemInfo info;
@@ -563,9 +665,8 @@ void verifyPspSignatures(ParserContext & context)
         addSecurityInfo(context, files[i], data, shown);
         AMD_PSP_KEY_HEADER keyHeader;
         PspKey key;
-        const UINT32 keySize = readPspKey(data, 0, keyHeader, key);
-        if (keySize != 0) {
-            verifyPspKey(context, files[i], keyHeader, keySize, keys);
+        if (readPspKey(data, 0, keyHeader, key) != 0) {
+            verifyPspKey(context, files[i], keys);
             continue;
         }
         // Some signed files have another signature in their header, so a key the image has must prove it

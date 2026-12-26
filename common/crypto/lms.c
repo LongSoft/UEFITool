@@ -109,7 +109,7 @@ static const struct lmots_type* U_NULLABLE lmots_find(uint32_t type)
 }
 
 // q, the LM-OTS type, C and the chains, then the LMS type and the path
-static uint32_t lms_signature_size(const struct lmots_type* U_NONNULL ots, uint32_t height)
+static uint32_t lms_size_for(const struct lmots_type* U_NONNULL ots, uint32_t height)
 {
     return 4 + 4 + LMS_N + ots->chains * LMS_N + 4 + height * LMS_N;
 }
@@ -133,7 +133,7 @@ static enum hss_signature_check lms_size_of(const uint8_t* U_COUNTED_BY(size) U_
     height = lms_height(lms_get32(bytes + typeOffset));
     if (height == 0)
         return HSS_SIGNATURE_NOT_SUPPORTED;
-    *signature_size = lms_signature_size(ots, height);
+    *signature_size = lms_size_for(ots, height);
     if (*signature_size > size)
         return HSS_SIGNATURE_INVALID;
     return HSS_SIGNATURE_VALID;
@@ -188,11 +188,24 @@ static void lmots_digest(const uint8_t* U_COUNTED_BY(LMS_IDENTIFIER_SIZE) U_NONN
     lms_put16(digest + LMS_N, checksum << ots->shift);
 }
 
-// One LMS signature with its public key, whose size was found from its types
-static enum hss_signature_check lms_check(const uint8_t* U_COUNTED_BY(LMS_PUBLIC_KEY_SIZE) U_NONNULL key,
-                                          const uint8_t* U_COUNTED_BY(size) U_NONNULL signature, uint32_t size,
-                                          const uint8_t* U_COUNTED_BY(message_size) U_NULLABLE message,
-                                          uint32_t message_size)
+uint32_t lms_signature_size(const uint8_t* U_COUNTED_BY(LMS_PUBLIC_KEY_SIZE) U_NONNULL key)
+{
+    const uint32_t height = lms_tree_height(key);
+    const struct lmots_type* ots = lmots_find(lms_get32(key + LMS_KEY_OTS_TYPE));
+    if (height == 0 || ots == NULL)
+        return 0;
+    return lms_size_for(ots, height);
+}
+
+uint32_t lms_tree_height(const uint8_t* U_COUNTED_BY(LMS_PUBLIC_KEY_SIZE) U_NONNULL key)
+{
+    return lms_height(lms_get32(key + LMS_KEY_TYPE));
+}
+
+enum hss_signature_check lms_check_signature(const uint8_t* U_COUNTED_BY(LMS_PUBLIC_KEY_SIZE) U_NONNULL key,
+                                             const uint8_t* U_COUNTED_BY(size) U_NONNULL signature, uint32_t size,
+                                             const uint8_t* U_COUNTED_BY(message_size) U_NULLABLE message,
+                                             uint32_t message_size)
 {
     const uint8_t* identifier = key + LMS_KEY_I;
     const uint32_t height = lms_height(lms_get32(key + LMS_KEY_TYPE));
@@ -206,7 +219,7 @@ static enum hss_signature_check lms_check(const uint8_t* U_COUNTED_BY(LMS_PUBLIC
     uint32_t level;
     if (height == 0 || ots == NULL)
         return HSS_SIGNATURE_NOT_SUPPORTED;
-    if (size != lms_signature_size(ots, height))
+    if (size != lms_size_for(ots, height))
         return HSS_SIGNATURE_INVALID;
     chainsEnd = 4 + 4 + LMS_N + ots->chains * LMS_N;
     q = lms_get32(signature);
@@ -266,11 +279,12 @@ enum hss_signature_check hss_check_signature(const uint8_t* U_COUNTED_BY(HSS_PUB
         if (level + 1 == levels) {
             if (size != left)
                 return HSS_SIGNATURE_INVALID;
-            return lms_check(levelKey, signature + offset, size, message, message_size);
+            return lms_check_signature(levelKey, signature + offset, size, message, message_size);
         }
         if (left - size < LMS_PUBLIC_KEY_SIZE)
             return HSS_SIGNATURE_INVALID;
-        check = lms_check(levelKey, signature + offset, size, signature + offset + size, LMS_PUBLIC_KEY_SIZE);
+        check = lms_check_signature(levelKey, signature + offset, size, signature + offset + size,
+                                    LMS_PUBLIC_KEY_SIZE);
         if (check != HSS_SIGNATURE_VALID)
             return check;
         levelKey = signature + offset + size;

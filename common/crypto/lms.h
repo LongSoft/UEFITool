@@ -29,6 +29,18 @@ extern "C" {
 
 enum hss_signature_check { HSS_SIGNATURE_VALID, HSS_SIGNATURE_INVALID, HSS_SIGNATURE_NOT_SUPPORTED };
 
+// The size of the signatures made with an LMS public key, or 0 if the RFC doesn't define one of its types
+uint32_t lms_signature_size(const uint8_t* U_COUNTED_BY(LMS_PUBLIC_KEY_SIZE) U_NONNULL key);
+
+// The height of the tree of an LMS public key, or 0 if the RFC doesn't define its type
+uint32_t lms_tree_height(const uint8_t* U_COUNTED_BY(LMS_PUBLIC_KEY_SIZE) U_NONNULL key);
+
+// Checks one LMS signature, without the levels of HSS around it
+enum hss_signature_check lms_check_signature(const uint8_t* U_COUNTED_BY(LMS_PUBLIC_KEY_SIZE) U_NONNULL key,
+                                             const uint8_t* U_COUNTED_BY(size) U_NONNULL signature, uint32_t size,
+                                             const uint8_t* U_COUNTED_BY(message_size) U_NULLABLE message,
+                                             uint32_t message_size);
+
 // Checks an HSS signature of RFC 8554 with the LMS and LM-OTS types of SHA-256 that the RFC defines. The public
 // key and the signature are as the RFC writes them, big-endian. A type the RFC doesn't define isn't supported,
 // and a signature whose size doesn't match its types is invalid

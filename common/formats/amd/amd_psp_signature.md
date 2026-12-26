@@ -17,7 +17,7 @@ and those sign the files that the directories list.
   |--------|------|-------|
   | 00h | 4 | version, 1 |
   | 04h | 16 | ID of the key |
-  | 14h | 16 | ID of the key that certifies it, its own for a root key |
+  | 14h | 16 | ID of the key that certifies it, its own or zeros for a root key |
   | 24h | 4 | what the key signs: 0 AMD code, 1 BIOS code, 2 both, 8 platform secure boot |
   | 38h | 4 | size of the exponent in bits |
   | 3Ch | 4 | size of the modulus in bits, 2048 or 4096 |
@@ -30,8 +30,14 @@ and those sign the files that the directories list.
 - **File:** the header of 100h bytes has the size of the signed data at 14h, whether the file is encrypted at 18h,
   whether it is signed at 30h, and the ID of the key at 38h. The signature covers the header and the signed data.
 
-All signatures are RSASSA-PSS. The size of the signing key decides the hash: SHA-256 for 2048 bits, SHA-384 for
-4096 bits.
+- **Key for hash-based signatures:** the header is the same up to 38h, and an LMS public key of RFC 8554 with 38h bytes
+  is in place of the two sizes and what follows them. A signed key has version 4 and the LMS signature of its certifying
+  key behind it. The meaning of the bytes at 28h to 37h, which aren't zeros here, isn't known.
+- **Root keys for hash-based signatures** are behind the RSA root key, one after the other, in the file with AMD's public
+  key (type 00h). They have version 1 and no signature.
+
+RSA signatures are RSASSA-PSS. The size of the signing key decides the hash: SHA-256 for 2048 bits, SHA-384 for
+4096 bits. LMS signatures use SHA-256.
 
 ## Where the signature of a file is
 
@@ -46,7 +52,8 @@ All signatures are RSASSA-PSS. The size of the signing key decides the hash: SHA
 ## The signature of the BIOS
 
 A BIOS directory can list the key (type 05h) and the signature (type 07h) of the BIOS binary it lists as the one to
-start (type 62h with the reset flag). The signature has its lowest byte first and covers, one behind the other:
+start (type 62h with the reset flag). The signature has its lowest byte first, which reverses all bytes of an LMS one,
+and covers, one behind the other:
 
 - the BIOS binary, unpacked if it is compressed;
 - the table of the level 1 directory, if it leads to this one;
@@ -58,7 +65,7 @@ kind. What the signature covers there isn't known, so nothing is said about it.
 ## Decisions
 
 - **Both byte orders are tried:** files have the highest byte of the signature first, older ones the lowest. The
-  padding of the signature rules out that the wrong order fits.
+  padding of an RSA signature and the types in an LMS one rule out that the wrong order fits.
 - **Keys are collected from the whole image first:** from key files, from stores, and from inside of other files,
   such as the PSP's boot loader. Different keys can share an ID, so each of them is tried.
 - **A missing key isn't an error:** the signature is then not verified, and the info says so.
@@ -66,7 +73,9 @@ kind. What the signature covers there isn't known, so nothing is said about it.
   like any other. What the signature covers in the others isn't known, so there it is not verified.
 - **Headers without `$PS1`** have a signature too, in the firmware of some controllers. Other data can look like such
   a header, so the info speaks of a signature only when the image has the key it names.
-- **The root key isn't judged:** its hash is in the processor, not in the image.
+- **The root key isn't judged:** its hash is in the processor, not in the image. Newer ones name zeros instead of
+  themselves as the ID of the certifying key.
+- **Checking LMS signatures takes long,** as each needs thousands of hashes, so it counts as hashing half a megabyte.
 
 ## Messages
 
