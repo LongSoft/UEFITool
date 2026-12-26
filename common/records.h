@@ -232,7 +232,9 @@ enum : UINT8 {
     BiosRegionAddress = 3,
     RelativeJump = 4,
     StartupPage = 5,
-    SwappedPhysicalAddress = 6 // For after a top swap, which exchanges the two boot blocks below 4 GB
+    SwappedPhysicalAddress = 6, // For after a top swap, which exchanges the two boot blocks below 4 GB
+    ListOffset = 7,             // From the start of the item around the source, which lists it
+    ListEndOffset = 8           // From its end
 };
 }
 

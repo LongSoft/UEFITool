@@ -154,6 +154,42 @@ TEST_CASE("Jumps and startup pages resolve next to the top of the address space"
     }
 }
 
+TEST_CASE("An offset counts from the start or the end of the list that has it")
+{
+    TreeModel model;
+    const UModelIndex root = add(model, 0x100, 0x10000, UModelIndex());
+    const UModelIndex list = add(model, 0x1000, 0x40, root);
+    const UModelIndex entry = add(model, 8, 8, list);
+    const UModelIndex region = add(model, 0x1040, 0x1000, root);
+    const struct {
+        UINT8 encoding;
+        UINT64 value;
+        UModelIndex target; // Not valid if there is none
+        UINT32 offset;
+    } cases[] = {
+        { ReferenceEncodings::ListOffset, 0x40, region, 0 },
+        { ReferenceEncodings::ListOffset, 0x50, region, 0x10 },
+        { ReferenceEncodings::ListEndOffset, 0, region, 0 },
+        { ReferenceEncodings::ListEndOffset, 0x10, region, 0x10 },
+        { ReferenceEncodings::ListEndOffset, 0x1000, UModelIndex(), 0 }, // No item there
+        { ReferenceEncodings::ListOffset, 0x100000, UModelIndex(), 0 },
+        { ReferenceEncodings::ListOffset, 0xFFFFFFFFFFFFFFFFULL, UModelIndex(), 0 },
+    };
+    for (size_t i = 0; i < sizeof(cases) / sizeof(cases[0]); i++) {
+        CAPTURE(i);
+        REFERENCE_RECORD reference = { };
+        reference.value = cases[i].value;
+        reference.width = 4;
+        reference.encoding = cases[i].encoding;
+        ReferenceTarget target;
+        REQUIRE(resolveReference(&model, entry, reference, target) == cases[i].target.isValid());
+        if (!cases[i].target.isValid())
+            continue;
+        CHECK(target.item == cases[i].target);
+        CHECK(target.offset == cases[i].offset);
+    }
+}
+
 TEST_CASE("A top swap exchanges the two blocks below 4 GB, and nothing else")
 {
     const struct {

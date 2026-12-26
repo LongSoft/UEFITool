@@ -38,7 +38,7 @@ Region size: 80000h (524288)
 Region base: 200A85h
 ```
 
-The base is the one in the opened file, like the base of every item.
+The base is the one in the opened file, like the base of every item. Each entry leads to the item that its region starts with.
 
 ## Layout
 
@@ -67,10 +67,6 @@ Nothing. The capsule's signature covers the list.
 ## Messages
 
 None.
-
-## Not done yet
-
-The regions aren't linked to the items they hold.
 
 ## Not known
 

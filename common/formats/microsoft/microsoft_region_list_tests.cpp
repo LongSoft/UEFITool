@@ -19,6 +19,7 @@
 #include "../../../tests/unit/unit_tests.h"
 #include "../../ffsparser.h"
 #include "../../parserinvariants.h"
+#include "../../resolver.h"
 #include "../../treemodel.h"
 #include "../../types.h"
 #include "microsoft_region_list.h"
@@ -115,6 +116,32 @@ TEST_CASE("A list of regions with names counts their offsets from its start")
     CHECK(items[2].name == "_DXE");
     CHECK(items[2].offset == 0x14);
     CHECK(holds(items[2].info, "\nRegion offset: 820h\nRegion size: 700h (1792)\nRegion base: 820h"));
+}
+
+TEST_CASE("The regions of a list lead to the items at their starts")
+{
+    const std::string volume = ffsVolume(std::vector<std::string>(), 0x1000);
+    const std::string lists[] = {
+        listHeader(1, 0x18, 0) + region(0, 0x1000) + region(0x1000, 0x1000),
+        listHeader(2, 0x20, 2) + namedRegion("TSWP", 0x20, 0x1000) + namedRegion("_DXE", 0x1020, 0x1000),
+    };
+    for (size_t i = 0; i < sizeof(lists) / sizeof(lists[0]); i++) {
+        CAPTURE(i);
+        const UByteArray image = toBytes(lists[i] + volume + volume);
+        TreeModel model;
+        FfsParser parser(&model);
+        REQUIRE(parser.parse(image) == U_SUCCESS);
+        CHECK(ParserInvariants(&model).verify(image).empty());
+        const UModelIndex list = firstItem(model, Types::SurfaceRegionList);
+        REQUIRE(model.rowCount(list) == 2);
+        for (int row = 0; row < 2; row++) {
+            CAPTURE(row);
+            const std::vector<ReferencedItem> items = referencedItems(&model, model.index(row, 0, list));
+            REQUIRE(items.size() == 1);
+            CHECK(model.type(items[0].item) == Types::Volume);
+            CHECK(model.base(items[0].item) == lists[i].size() + row * volume.size());
+        }
+    }
 }
 
 TEST_CASE("The base of a region past the end of the address space isn't cut")

@@ -356,6 +356,14 @@ void ItemPlaces::addSwapBlocks(const UModelIndex & index, const UINT32 field)
     }
 }
 
+// Such a reference changes when either of its ends moves
+static bool isRelativeEncoding(const UINT8 encoding)
+{
+    return encoding == ReferenceEncodings::RelativeJump
+        || encoding == ReferenceEncodings::ListOffset
+        || encoding == ReferenceEncodings::ListEndOffset;
+}
+
 void ItemPlaces::collectReferences(const UModelIndex & index)
 {
     const std::vector<ItemRecord> records = model->records(index, RecordKinds::Reference);
@@ -367,7 +375,7 @@ void ItemPlaces::collectReferences(const UModelIndex & index)
             continue;
         if (reference.purpose == ReferencePurposes::FitPointer)
             addSwapBlocks(index, reference.field);
-        const bool isRelative = reference.encoding == ReferenceEncodings::RelativeJump;
+        const bool isRelative = isRelativeEncoding(reference.encoding);
         const bool isUpdate = model->type(target.item) == Types::IntelMicrocode;
         const bool isSlot = isForMicrocode && (!isUpdate || target.offset != 0);
         const Relation relation = { index, target.offset, isRelative,

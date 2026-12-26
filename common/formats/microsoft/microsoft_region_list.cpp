@@ -14,11 +14,13 @@
 
 #include "microsoft_region_list.h"
 
+#include <cstddef>
 #include <vector>
 
 #include "../../bytereader.h"
 #include "../../iteminfo.h"
 #include "../../parsercontext.h"
+#include "../../records.h"
 #include "../../types.h"
 #include "../../utility.h"
 #include "../formats.h"
@@ -27,7 +29,9 @@ struct Region {
     UString name;
     UINT32 offset;
     UINT32 size;
-    UINT64 start; // From the start of the list
+    UINT64 start;       // From the start of the list
+    UINT32 offsetField; // Where the entry has the offset
+    UINT8 encoding;     // Where it counts from
 };
 
 struct RegionList {
@@ -69,6 +73,8 @@ static bool readRegion(const ByteReader & reader, const UINT64 offset, const Reg
         region.offset = entry.Offset;
         region.size = entry.Size;
         region.start = (UINT64)list.header.ListSize + entry.Offset;
+        region.offsetField = offsetof(SURFACE_REGION, Offset);
+        region.encoding = ReferenceEncodings::ListEndOffset;
         return true;
     }
     SURFACE_NAMED_REGION entry;
@@ -78,6 +84,8 @@ static bool readRegion(const ByteReader & reader, const UINT64 offset, const Reg
     region.offset = entry.Offset;
     region.size = entry.Size;
     region.start = entry.Offset;
+    region.offsetField = offsetof(SURFACE_NAMED_REGION, Offset);
+    region.encoding = ReferenceEncodings::ListOffset;
     return true;
 }
 
@@ -124,9 +132,10 @@ USTATUS parseSurfaceRegionList(ParserContext & context, const UByteArray & data,
         regionInfo.hex("Region offset", region.offset);
         regionInfo.size("Region size", region.size);
         regionInfo.hex("Region base", model->base(index) + region.start);
-        model->addItem(entryOffset, Types::SurfaceRegionListEntry, 0, region.name, UString(),
-                       regionInfo.toString(), data.mid(entryOffset, list.entrySize), UByteArray(), UByteArray(),
-                       index);
+        const UModelIndex entry = model->addItem(
+            entryOffset, Types::SurfaceRegionListEntry, 0, region.name, UString(), regionInfo.toString(),
+            data.mid(entryOffset, list.entrySize), UByteArray(), UByteArray(), index);
+        context.deferReference(entry, region.offsetField, sizeof(region.offset), region.offset, region.encoding);
     }
     return U_SUCCESS;
 }

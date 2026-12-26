@@ -153,6 +153,25 @@ UINT64 valueForMoved(const REFERENCE_RECORD & reference, const UINT32 distance)
     return swappedAddress((UINT32)(place + distance), reference.swapSize);
 }
 
+// The offset counts from the start of the list that the source is an entry of
+static bool resolveListOffset(const TreeModel* model, const UModelIndex & source, const UINT64 offset,
+                              ReferenceTarget & target)
+{
+    const UModelIndex list = model->parent(source);
+    const UModelIndex around = model->parent(list);
+    if (!around.isValid() || !model->inImage(list) || offset > UINT32_MAX)
+        return false;
+    const UINT64 base = model->base(list) + offset;
+    if (base > UINT32_MAX)
+        return false;
+    const UModelIndex item = model->findByBase((UINT32)base, around);
+    if (!item.isValid() || item == around)
+        return false;
+    target.item = item;
+    target.offset = (UINT32)base - model->base(item);
+    return true;
+}
+
 bool resolveReference(const TreeModel* model, const UModelIndex & source, const REFERENCE_RECORD & reference,
                       ReferenceTarget & target)
 {
@@ -166,6 +185,11 @@ bool resolveReference(const TreeModel* model, const UModelIndex & source, const 
         case ReferenceEncodings::BiosRegionAddress:
             return resolveBiosRegionAddress(model, source, reference.value, target);
         case ReferenceEncodings::RelativeJump: return resolveRelativeJump(model, source, reference, target);
+        case ReferenceEncodings::ListOffset:   return resolveListOffset(model, source, reference.value, target);
+        case ReferenceEncodings::ListEndOffset:
+            return reference.value <= UINT32_MAX
+                && resolveListOffset(model, source, model->fullSize(model->parent(source)) + reference.value,
+                                     target);
         case ReferenceEncodings::StartupPage:
             return reference.value > 0
                 && reference.value <= UINT8_MAX

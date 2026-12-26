@@ -185,6 +185,10 @@ static std::string referenceEncodingName(const UINT8 encoding)
         return "startup-page";
     if (encoding == ReferenceEncodings::SwappedPhysicalAddress)
         return "swapped-physical-address";
+    if (encoding == ReferenceEncodings::ListOffset)
+        return "list-offset";
+    if (encoding == ReferenceEncodings::ListEndOffset)
+        return "list-end-offset";
     std::ostringstream o;
     o << (unsigned)encoding;
     return o.str();
