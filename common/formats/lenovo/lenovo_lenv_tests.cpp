@@ -166,6 +166,27 @@ TEST_CASE("A LENV store whose header counts more records than it holds says so")
     CHECK(ParserInvariants(&model).verify(image).empty());
 }
 
+TEST_CASE("A LENV store of the newer form has its number of records in the upper half of the field")
+{
+    const std::string records = lenvRecord(0x11, "abc") + lenvRecord(0x22, "de");
+    const UINT32 newerForm = 2;
+    const UINT32 counts[] = { 2, 3 };
+    for (size_t i = 0; i < sizeof(counts) / sizeof(counts[0]); i++) {
+        CAPTURE(i);
+        const UByteArray image = lenvImage(lenvCopy(1, (counts[i] << 16) | newerForm, 0x21, records));
+        TreeModel model;
+        FfsParser parser(&model);
+        REQUIRE(parser.parse(image) == U_SUCCESS);
+        const UModelIndex store = firstItem(model, Types::LenvStore);
+        REQUIRE(store.isValid());
+        const std::string shown = str(usprintf("\nRecord count: %u\nUnknown: 0002h\n", counts[i]));
+        CHECK(str(model.info(store)).find(shown) != std::string::npos);
+        CHECK(messageCount(parser, "LENV store holds 2 records, its header counts 3") == (int)i);
+        CHECK(messageCount(parser, "header counts") == (int)i);
+        CHECK(ParserInvariants(&model).verify(image).empty());
+    }
+}
+
 TEST_CASE("A LENV record of software licensing data shows its fields and the product key")
 {
     std::string data(20, '\0');

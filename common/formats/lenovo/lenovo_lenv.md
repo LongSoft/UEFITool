@@ -47,6 +47,9 @@ In a flash dump, each record is an item with its GUID as its name.
 | 10h | `LENV_RECORD_HEADER` | GUID and size of the first record |
 | 28h | | its data |
 
+The number of records is in the lower half of its field, and the upper half is 0. In a newer form it is in the upper
+half, and the lower half holds a 2.
+
 The other records follow without gaps, up to a GUID of zeros. Zeros fill the rest of the block.
 
 All bytes behind the header are XORed with `Key`. So the tree shows the records as decoded data of the store, in the same
@@ -81,7 +84,8 @@ Nothing tells which of the two copies is the current one. The higher sequence nu
 
 ## Not known
 
-What the other records mean.
+- What the other records mean.
+- What the 2 in the header of the newer form means. It might be a version.
 
 ## For the image builder
 

@@ -42,7 +42,8 @@ enum LenvMessage {
 typedef struct LENV_STORE_HEADER_ {
     LE_UINT32 Signature;
     LE_UINT32 Sequence;
-    LE_UINT32 RecordCount;
+    LE_UINT16 OldCount; // The number of records in stores of the older form, another number in the newer one
+    LE_UINT16 NewCount; // The number of records in stores of the newer form, 0 in the older one
     UINT8 Reserved;
     UINT8 Key;
     LE_UINT16 Checksum;

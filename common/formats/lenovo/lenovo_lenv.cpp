@@ -124,7 +124,11 @@ USTATUS parseLenovoLenvStore(ParserContext & context, const UByteArray & data, c
     const bool isEmpty = isHeaderEmpty && isUniformByte(body, ERASED_BYTE);
     ItemInfo info;
     info.hex("Sequence", header.Sequence);
-    info.number("Record count", header.RecordCount);
+    const bool isNewer = header.NewCount != 0;
+    const UINT32 recordCount = isNewer ? header.NewCount : header.OldCount;
+    info.number("Record count", recordCount);
+    if (isNewer)
+        info.hex("Unknown", header.OldCount, 4);
     info.hex("Reserved", header.Reserved, 2);
     info.hex("XOR key", header.Key, 2);
     if (isEmpty)
@@ -147,6 +151,6 @@ USTATUS parseLenovoLenvStore(ParserContext & context, const UByteArray & data, c
         decoded[i] = (char)(decoded[i] ^ header.Key);
     model->setUncompressedData(index, decoded);
     model->setCompressed(index, true);
-    addRecords(context, decoded, header.RecordCount, index);
+    addRecords(context, decoded, recordCount, index);
     return U_SUCCESS;
 }
