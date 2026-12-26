@@ -26,9 +26,16 @@
 #include <QStyleHints>
 #endif
 #include <QProxyStyle>
+#include <QDialogButtonBox>
 #include <QFontMetrics>
+#include <QGridLayout>
 #include <QHeaderView>
+#include <QLabel>
+#include <QPushButton>
+#include <QScreen>
 #include <QStyledItemDelegate>
+#include <QTextBrowser>
+#include <QtMath>
 
 static const int MAX_VISITED_ITEMS = 100;  // To go back to
 static const int DOCKS_LAYOUT_VERSION = 5; // Raised with each dock that comes or goes, as an older layout lacks it
@@ -969,9 +976,46 @@ void UEFITool::extract(const UINT8 mode)
     extractDir = QFileInfo(path).absolutePath();
 }
 
+// A message box is so narrow that this text would need a window higher than some screens. Here the lines with the
+// names of the makers fit, and what a small screen doesn't hold can be scrolled to
+static void showAboutText(QWidget* parent, const QString & title, const QString & html)
+{
+    static const int WIDTH_IN_CHARACTERS = 110;
+    static const int PERCENT_OF_SCREEN = 80;
+    static const int ICON_SIZE = 64;
+    QDialog dialog(parent);
+    dialog.setWindowTitle(title);
+    QTextBrowser* text = new QTextBrowser(&dialog);
+    text->setFrameShape(QFrame::NoFrame);
+    text->viewport()->setAutoFillBackground(false);
+    text->setOpenExternalLinks(true);
+    text->setHtml(html);
+
+    // The document of the browser has the width of its window only once that is shown
+    QTextDocument measured;
+    measured.setDefaultFont(text->font());
+    measured.setHtml(html);
+    const int width = text->fontMetrics().averageCharWidth() * WIDTH_IN_CHARACTERS;
+    measured.setTextWidth(width);
+    const QSize whole(width, qCeil(measured.size().height()));
+    const QSize screen = QGuiApplication::primaryScreen()->availableSize() * PERCENT_OF_SCREEN / 100;
+    text->setMinimumSize(whole.boundedTo(screen));
+
+    QLabel* icon = new QLabel(&dialog);
+    icon->setPixmap(QIcon(":/uefitool.png").pixmap(ICON_SIZE, ICON_SIZE));
+    QDialogButtonBox* buttons = new QDialogButtonBox(QDialogButtonBox::Ok, &dialog);
+    QObject::connect(buttons, SIGNAL(accepted()), &dialog, SLOT(accept()));
+    QGridLayout* layout = new QGridLayout(&dialog);
+    layout->addWidget(icon, 0, 0, Qt::AlignTop);
+    layout->addWidget(text, 0, 1);
+    layout->addWidget(buttons, 1, 0, 1, 2);
+    buttons->button(QDialogButtonBox::Ok)->setFocus();
+    dialog.exec();
+}
+
 void UEFITool::about()
 {
-    QMessageBox::about(
+    showAboutText(
         this, tr("About UEFITool"),
         tr("<b>UEFITool %1.</b><br><br>"
            "Copyright (c) 2013-2026, Nikolaj (<b>CodeRush</b>) Schlej, Vitaly (<b>vit9696</b>) Cheptsov, <a href=https://github.com/LongSoft/UEFITool/graphs/contributors>et al</a>.<br><br>"

@@ -2,6 +2,7 @@
 <qresource>
     <file alias="guids.csv">../common/guids.csv</file>
     <file alias="leakedkeys.pem">../common/leakedkeys.pem</file>
+    <file alias="uefitool.png">icons/uefitool_128x128.png</file>
     <!-- Drawn from the SVG files of the same names, next to them, at 16, 32 and 48 pixels -->
     <file alias="coverage/column-16.png">icons/coverage/column-16.png</file>
     <file alias="coverage/column-32.png">icons/coverage/column-32.png</file>
