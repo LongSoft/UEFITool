@@ -78,6 +78,35 @@ TEST_CASE("A volume that holds nothing but its header is an empty volume")
     CHECK(ParserInvariants(&model).verify(image).empty());
 }
 
+TEST_CASE("The marker that HP writes over the start of a volume isn't a part of its header checksum")
+{
+    const struct {
+        const char* marker;
+        bool changed; // Whether the header was changed behind the marker too
+        bool valid;
+    } cases[] = {
+        { "HP BB BFR OK\x55\xAA\x55\xAA", false, true },
+        { "HP BB BFR OK\x55\xAA\x55\xAA", true, false },
+        { "HP BB BFR KO\x55\xAA\x55\xAA", false, false },
+    };
+    for (size_t i = 0; i < sizeof(cases) / sizeof(cases[0]); i++) {
+        CAPTURE(i);
+        std::string volume = ffsVolume(std::vector<std::string>(1, ffsFile('A', EFI_FV_FILETYPE_RAW, "a")));
+        volume.replace(0, 16, std::string(cases[i].marker, 16));
+        if (cases[i].changed)
+            put(volume, offsetof(EFI_FIRMWARE_VOLUME_HEADER, Attributes), 0, 1);
+        TreeModel model;
+        FfsParser parser(&model);
+        REQUIRE(parser.parse(toBytes(volume)) == U_SUCCESS);
+        const UModelIndex index = firstItem(model, Types::Volume);
+        REQUIRE(index.isValid());
+        CHECK(hasMessage(parser, "Volume header checksum is invalid") == !cases[i].valid);
+        const std::string info = str(model.info(index));
+        CHECK((info.find("h, valid") != std::string::npos) == cases[i].valid);
+        CHECK((info.find("Marker: HP BB BFR OK") != std::string::npos) == (i != 2));
+    }
+}
+
 TEST_CASE("Files that follow each other without alignment are found")
 {
     // The first file has 1Bh bytes, so the second one starts at 63h, five bytes before the aligned place

@@ -484,20 +484,13 @@ static bool volumeCrc32(const UByteArray & item, const FieldFacts & facts, Deriv
     return setChecksum(item, field, "Volume CRC32", APPLE_CRC32_OFFSET, sizeof(UINT32), crc);
 }
 
-// The 16-bit words of the header add up to 0
-static bool volumeHeaderSum(const UByteArray & item, const FieldFacts & facts, DerivedField & field)
+static bool volumeChecksum(const UByteArray & item, const FieldFacts & facts, DerivedField & field)
 {
     U_UNUSED_PARAMETER(facts);
     EFI_FIRMWARE_VOLUME_HEADER header;
-    std::vector<LE_UINT16> words;
-    if (!readVolumeHeader(item, header)
-        || !ByteReader(item).readArray(0, header.HeaderLength / sizeof(UINT16), words))
-        return false;
-    UINT16 sum = 0;
-    for (size_t i = 0; i < words.size(); i++)
-        sum = (UINT16)(sum + words[i]);
-    return setChecksum(item, field, "Volume header checksum", offsetof(EFI_FIRMWARE_VOLUME_HEADER, Checksum),
-                       sizeof(UINT16), (UINT16)(header.Checksum - sum));
+    return readVolumeHeader(item, header)
+        && setChecksum(item, field, "Volume header checksum", offsetof(EFI_FIRMWARE_VOLUME_HEADER, Checksum),
+                       sizeof(UINT16), volumeHeaderChecksum(item, header));
 }
 
 // The 32-bit words of a volume that ends with a version block of HP add up to 0. An update leaves that to firmware
@@ -523,8 +516,8 @@ static bool volumeHpVersionSum(const UByteArray & item, const FieldFacts & facts
 
 std::vector<FieldCalculator> volumeFields()
 {
-    const FieldCalculator fields[] = { volumeLength, volumeBlocks,    volumeUsedSpace,
-                                       volumeCrc32,  volumeHeaderSum, volumeHpVersionSum };
+    const FieldCalculator fields[] = { volumeLength, volumeBlocks,   volumeUsedSpace,
+                                       volumeCrc32,  volumeChecksum, volumeHpVersionSum };
     return std::vector<FieldCalculator>(fields, fields + sizeof(fields) / sizeof(fields[0]));
 }
 

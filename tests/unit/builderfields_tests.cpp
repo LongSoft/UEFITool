@@ -399,6 +399,19 @@ TEST_CASE("The length and the checksum of a volume are calculated, whatever its 
     CHECK(volume == expected);
 }
 
+TEST_CASE("The header checksum of a volume leaves out the marker that HP writes over its start")
+{
+    std::string volume = volumeOf(0x1000);
+    std::string expected = volumeOf(0x51);
+    // Of a volume that starts with zeros
+    put(expected, 0x32, 0x3525, 2);
+    const std::string marker("HP BB BFR OK\x55\xAA\x55\xAA", 16);
+    volume.replace(0, marker.size(), marker);
+    expected.replace(0, marker.size(), marker);
+    (void)writeFields(volume, volumeFields(), factsOf(0x48, 0, 2));
+    CHECK(volume == expected);
+}
+
 TEST_CASE("The used space and the CRC32 of a volume that has them come before its header checksum")
 {
     // The CRC32 of the digits 1 to 9 is CBF43926h

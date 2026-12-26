@@ -995,8 +995,7 @@ static bool bruteForceRawItemValid(ParserContext & scanner, const UByteArray & c
         EFI_FIRMWARE_VOLUME_HEADER header;
         if (parseVolumeHeader(scratchParser, candidate, 0, UModelIndex(), volumeIndex) != U_SUCCESS
             || !ByteReader(candidate).read(0, header)
-            || calculateChecksum16(reinterpret_cast<const UINT16*>(candidate.constData()), header.HeaderLength)
-                != 0)
+            || volumeHeaderSum(candidate, header.HeaderLength) != 0)
             return false;
         if (!cut)
             return true;

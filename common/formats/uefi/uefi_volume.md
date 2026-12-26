@@ -84,7 +84,9 @@ By the signature `_FVH` at 28h, in raw areas. The file system GUID decides what 
 ## What is verified
 
 - The header, the first entry of its block map and the extended header lie in the data.
-- The header checksum, over a header length that is at least 38h and even.
+- The header checksum, over a header length that is at least 38h and even. HP's firmware writes the marker
+  `HP BB BFR OK` and 4 more bytes over the start of one of its volumes and doesn't correct the checksum, so these 16
+  bytes count as zeros. The marker is in the info.
 - The size against the block map. In a map of one run, the number of blocks or their length is shown as invalid, with
   the value that would match. A volume on blocks of different sizes has a run for each, and their sizes add up.
 - The alignment of a revision 2 volume against its address in the image, outside compressed data and unless it is

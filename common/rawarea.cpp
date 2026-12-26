@@ -129,8 +129,7 @@ static UINT32 volumeSizeBeforeNextVolume(const UByteArray & data, const UINT32 o
         || (UINT64)offset + header.HeaderLength > (UINT64)data.size())
         return size;
     const UByteArray headerBytes = data.mid(offset, header.HeaderLength);
-    if (size == blockMapSize
-        && calculateChecksum16(reinterpret_cast<const UINT16*>(headerBytes.constData()), header.HeaderLength) == 0)
+    if (size == blockMapSize && volumeHeaderSum(headerBytes, header.HeaderLength) == 0)
         return size;
 
     const UINT64 end = (UINT64)offset + size;

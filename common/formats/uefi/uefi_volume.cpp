@@ -24,6 +24,7 @@
 #include <iostream>
 #include <iterator>
 #include "../formats.h"
+#include "../hp/hp_boot_block.h"
 #include "../hp/hp_version_block.h"
 #include "../intel/intel_microcode.h"
 #include "../phoenix/phoenix_hash_file.h"
@@ -252,11 +253,23 @@ static void addBlockMapRuns(const std::vector<EFI_FV_BLOCK_MAP_ENTRY> & runs, co
     info.checksum("Block map size", blocksSize, volumeSize, 0);
 }
 
+bool hasHpVolumeMarker(const UByteArray & volume)
+{
+    return volume.startsWith(UByteArray(HP_BOOT_BLOCK_MARKER2));
+}
+
+UINT16 volumeHeaderSum(const UByteArray & volume, const UINT32 headerLength)
+{
+    const UINT32 markerSize = sizeof(EFI_FIRMWARE_VOLUME_HEADER().ZeroVector);
+    UByteArray header = volume.left(headerLength);
+    if (hasHpVolumeMarker(header) && headerLength >= markerSize)
+        memset(header.data(), 0, markerSize);
+    return (UINT16)(0 - calculateChecksum16(reinterpret_cast<const UINT16*>(header.constData()), headerLength));
+}
+
 UINT16 volumeHeaderChecksum(const UByteArray & volume, const EFI_FIRMWARE_VOLUME_HEADER & volumeHeader)
 {
-    UByteArray header = volume.left(volumeHeader.HeaderLength);
-    reinterpret_cast<EFI_FIRMWARE_VOLUME_HEADER*>(header.data())->Checksum = 0;
-    return calculateChecksum16(reinterpret_cast<const UINT16*>(header.constData()), volumeHeader.HeaderLength);
+    return (UINT16)(volumeHeader.Checksum - volumeHeaderSum(volume, volumeHeader.HeaderLength));
 }
 
 void addVolumeHeaderInfo(const UByteArray & volume, const EFI_FIRMWARE_VOLUME_HEADER & volumeHeader,
@@ -268,6 +281,8 @@ void addVolumeHeaderInfo(const UByteArray & volume, const EFI_FIRMWARE_VOLUME_HE
     zeroVectorRows.push_back(spacedHexBytes(volume.mid(zeroVector, vectorRow)));
     zeroVectorRows.push_back(spacedHexBytes(volume.mid(zeroVector + vectorRow, vectorRow)));
     info.rows("Zero vector", zeroVectorRows);
+    if (hasHpVolumeMarker(volume))
+        info.text("Marker", UString(HP_BOOT_BLOCK_MARKER2));
     info.text("File system GUID", guidToUString(volumeHeader.FileSystemGuid, false));
     info.number("Revision", volumeHeader.Revision);
     info.hex("Attributes", volumeHeader.Attributes, 8);

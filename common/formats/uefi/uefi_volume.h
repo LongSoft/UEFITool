@@ -239,6 +239,11 @@ enum VolumeMessage {
 };
 }
 
+// Whether HP's firmware wrote its marker over the start of a volume
+bool hasHpVolumeMarker(const UByteArray & volume);
+// The sum of the 16-bit words of a volume's header, 0 if its checksum is right. The marker of HP, which comes
+// after the checksum, isn't a part of it. The volume holds the whole header
+UINT16 volumeHeaderSum(const UByteArray & volume, const UINT32 headerLength);
 // What the checksum field of a volume's header should hold
 UINT16 volumeHeaderChecksum(const UByteArray & volume, const EFI_FIRMWARE_VOLUME_HEADER & volumeHeader);
 // The fields of a volume's header up to its block map. The header and its block map are whole
