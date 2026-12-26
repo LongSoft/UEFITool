@@ -89,11 +89,11 @@ class Unexplained(unittest.TestCase):
         self.check(['[0.0.2] CRC32 checksum is wrong now, and no effect says so'], ITEMS + (table,),
                    items_=[items_[0].replace('| item', '| other')] + items_[1:], effects=effects[:1])
 
-    def check_new_hash(self, expected, more=(), more_after=(), **sections):
+    def check_new_hash(self, expected, more=(), more_after=(), items=ITEMS, **sections):
         """The second file holds the hash of the first one, and its checksum follows a new one"""
         records = (integrity(0x48, 0x40, group=5), 'stored-hash group=5 offset=4h algorithm=4h form=1')
         items = tuple(i[:4] + (0x14,) + i[5:] if i[0] == '0.0.1.0' else i
-                      for i in with_item('0.0.1.0', records=records))
+                      for i in with_item('0.0.1.0', records=records, items=items))
         build = BUILD + ['[0.0.1.0] AMI v3 protected range hash: calculated anew, 01234567..., was 89abcdef..., '
                          'as [0.0.0.0] changed',
                          '[0.0.1] File data checksum: 12h, was AAh, as [0.0.1.0] changed']
@@ -436,6 +436,45 @@ class Unexplained(unittest.TestCase):
         items = with_item('0.0.1', info=('Header checksum: 55h, invalid, should be 56h',))
         self.check([], items=items, own=['[0.0.1] own bytes', '98h+1h', '[0.0.0] own bytes'])
         self.check(['own bytes: 98h+1h'], items=items, own=['[0.0.1] own bytes', '[0.0.0] own bytes', '98h+1h'])
+
+    def check_hash_with_own_bytes(self, expected, own, covered=(0x48, 0x11), more=()):
+        """The second file holds a hash of some bytes in front of it, and two headers have a wrong checksum"""
+        records = (integrity(*covered, group=5), 'stored-hash group=5 offset=4h algorithm=4h form=1')
+        items = with_item('0.0', info=('Checksum: 1111h, invalid, should be 2222h',))
+        items = with_item('0.0.0', info=('Header checksum: 22h, invalid, should be 23h',), items=items)
+        items = tuple(i[:4] + (0x14,) + i[5:] if i[0] == '0.0.1.0' else i
+                      for i in with_item('0.0.1.0', records=records, items=items)) + more
+        after = tree_of(i for i in items if i[0] == '0.0.1.0' or i in more).split('\n')[:-1]
+        left_out = ['no item of the kind %s was replaced' % i[1] for i in more]
+        self.check(left_out + expected, items=items, items_=after, own=own)
+
+    def test_a_hash_over_a_field_that_own_bytes_correct_is_new(self):
+        renewed = ['99h+1h', 'A4h+14h']
+        unexplained = ['own bytes: ' + line for line in renewed]
+        self.check_hash_with_own_bytes([], ['[0.0.0] own bytes', '58h+1h'] + renewed)
+        # The header of the file around it stays
+        self.check_hash_with_own_bytes(['own bytes: 98h+1h'], ['[0.0.0] own bytes', '58h+1h', '98h+1h'] + renewed)
+        # Not without a change under it, and not for the change that another item makes
+        self.check_hash_with_own_bytes(unexplained, ['[0.0.0] own bytes'] + renewed)
+        self.check_hash_with_own_bytes(unexplained, ['[0.0.0] own bytes', '58h+1h', '[0.0.1] own bytes'] + renewed)
+
+    def test_a_hash_in_the_own_bytes_of_an_item_stays(self):
+        self.check_hash_with_own_bytes(['own bytes: 99h+1h', 'own bytes: A4h+14h'],
+                                       ['[0.0] own bytes', '32h+2h', '99h+1h', 'A4h+14h'], covered=(0, 0x48))
+
+    def test_a_signed_hash_over_a_field_that_own_bytes_correct_stays(self):
+        signature = ('0.0.2', 'Signature / ', 0xE0, 4, 4, (), (integrity(0xA0, 0x18, group=7, mechanism='rsa'),))
+        self.check_hash_with_own_bytes(['own bytes: 99h+1h', 'own bytes: A4h+14h'],
+                                       ['[0.0.0] own bytes', '58h+1h', '99h+1h', 'A4h+14h'], more=(signature,))
+
+    def test_a_hash_over_a_field_that_is_right_when_the_bytes_are_back_is_new(self):
+        items = with_item('0.0.0.0', info=('Checksum: 44444444h, invalid, should be 55555555h',))
+        build = [BUILD[0], '[0.0.0.0] Section checksum: 99999999h, was 44444444h', BUILD[2],
+                 '[0.0.1.0] AMI v3 protected range hash: calculated anew, 01234567..., was 89abcdef..., '
+                 'as [0.0.0.0] changed', '[0.0.1] File data checksum: 12h, was AAh, as [0.0.1.0] changed']
+        back = ['[0.0.0.0.0] put back', '59h+1h', '78h+4h', '99h+1h', 'A4h+14h']
+        self.check_new_hash([], items=items, build=build, back=back)
+        self.check_new_hash(['put back: 99h+1h', 'put back: A4h+14h'], back=back[:1] + back[3:])
 
     def test_own_bytes_correct_the_size_in_amds_zlib_header(self):
         # AMD's header of 100h bytes ends the header of its section, and states the size of the stream at 14h

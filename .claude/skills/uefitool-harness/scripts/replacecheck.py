@@ -61,6 +61,9 @@ RESULTS = ('valid', 'not-verified', 'invalid', 'gone')
 SIZES = {'File size': (0x14, 3), 'Section size': (0, 3)}
 # Where the length of a volume lies in it, and its width
 VOLUME_LENGTH = 0x20, 8
+# The fields that follow a new hash in the data of their item
+OVER_NEW_HASH = [f for f in rebuildcheck.PLACES if f in rebuildcheck.OVER_DATA
+                 or set(rebuildcheck.OVER_FIELDS.get(f, ())).intersection(rebuildcheck.OVER_DATA)]
 # The name of an item with a key
 KEY = re.compile(r'\bkey\b', re.IGNORECASE)
 SECTIONS = ('replaced', 'build', 'changed', 'effects', 'items', 'wrong tails', 'back', 'parsed', 'own', 'result')
@@ -201,12 +204,8 @@ class Comparison:
         self.loose = {path for path, size in self.grown.items()
                       if size and self.by_path[path.rsplit('.', 1)[0]]['type'] != 'Section'}
         self.changes = Changes(parts['changed'])
-        # The entries whose hashes follow the changes. One in an item that is replaced has the bytes it was given,
-        # but for a flash descriptor and a file of coreboot, whose hashes are calculated for their new bytes
-        self.new_hashes = [e for e in hashread.renewable(items) if self.changes.are_in(sum(e.covered, []))
-                           and e.is_over(self.changes.ranges)
-                           and (e.is_descriptor or e.is_with_file or not set(self.replaced).intersection(
-                               (e.path, *rebuildcheck.parents(e.path))))]
+        self.renewable = hashread.renewable(items)
+        self.new_hashes = self.hashes_over(self.changes, self.replaced)
         checksums = {path: table_checksum(self.by_path[path]) for path in self.replaced}
         self.tables = {path: checksum for path, checksum in checksums.items() if checksum}
         self.new_groups = {group for e in self.new_hashes for group in e.groups}
@@ -218,6 +217,13 @@ class Comparison:
         self.other_trees |= {path for kind, path, _, _ in self.effects if kind == 'other-tree'}
         # Volumes with less than they state keep their header, unless they are replaced as a whole
         self.cut_short = {i['path'] for i in items if any(map(rebuildcheck.TOO_LONG.search, i['messages']))}
+
+    def hashes_over(self, changes, replaced):
+        """The entries whose hashes follow some changes. One in an item that is replaced has the bytes it was
+        given, but the hashes of a flash descriptor and of a file of coreboot are calculated for the new bytes"""
+        return [e for e in self.renewable if changes.are_in(sum(e.covered, [])) and e.is_over(changes.ranges)
+                and (e.is_descriptor or e.is_with_file or not set(replaced).intersection(
+                    (e.path, *rebuildcheck.parents(e.path))))]
 
     def start(self, path):
         """(the packed item in whose data an item lies or None, where it begins there or in the image)"""
@@ -301,6 +307,16 @@ class Comparison:
         for path, _ in self.invalid:
             if path in paths:
                 fields |= {(p, f) for p in (path, *rebuildcheck.parents(path)) for f in rebuildcheck.PLACES}
+        return self.places_in_image(fields)
+
+    def new_hash_places(self, changes, replaced):
+        """The places of the hashes that follow some changes, and of the fields over them"""
+        entries = self.hashes_over(changes, replaced)
+        fields = {(p, f) for e in entries for p in (e.path, *rebuildcheck.parents(e.path)) for f in OVER_NEW_HASH}
+        return sum((e.places for e in entries), self.places_in_image(fields))
+
+    def places_in_image(self, fields):
+        """The places of those fields that don't lie in packed data"""
         found = [self.field_place(path, field) for path, field in fields if path in self.by_path]
         return [place[1:] for place in found if place and place[0] is None]
 
@@ -571,9 +587,11 @@ class Comparison:
 
     def differences(self, label, ranges, paths, extra=()):
         """The bytes that aren't as they were when some items have their old bytes. The fields of these and of the
-        items around them are right then, so one that had been wrong differs"""
+        items around them are right then, so one that had been wrong differs, and a hash over it that no signature
+        covers"""
         around = {p for path in paths for p in (path, *rebuildcheck.parents(path))}
-        places, found = self.corrected_places(around) + list(extra), []
+        places = self.corrected_places(around) + self.new_hash_places(Changes(ranges), paths) + list(extra)
+        found = []
         for line in ranges:
             m = RANGE.match(line)
             if not m or not is_inside(*in_range(m), places):
@@ -607,14 +625,15 @@ class Comparison:
 
     def own_bytes(self):
         """Each item stands in front of what differs with its own bytes in its place"""
-        found, item = [], None
+        ranges, item = collections.defaultdict(list), None
         for line in filter(None, self.parts['own']):
             m = ITEM.match(line)
             if m:
                 item = m.group(1)
             else:
-                found += self.differences('own bytes', [line], [item] if item else [], self.new_header(item))
-        return found
+                ranges[item].append(line)
+        return [line for path, lines in ranges.items()
+                for line in self.differences('own bytes', lines, [path] if path else [], self.new_header(path))]
 
 
 def too_large(log):

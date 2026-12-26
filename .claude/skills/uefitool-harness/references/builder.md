@@ -149,6 +149,7 @@ this must hold:
 - An item with its own bytes in its place, and zeros for its checksums, changes nothing but its wrong fields: the
   builder calculates what the vendor did, with the sizes of header and tail read from the bytes. A volume that
   states more than its place has also gets another length.
+- A hash that no signature covers follows a field that these two builds correct, and so do the fields over it.
 
 A second build does the same to an item in packed data, one for each compression that can be packed. Its sections
 of the log begin with `packed`:
