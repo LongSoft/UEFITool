@@ -431,6 +431,12 @@ UString itemSubtypeToUString(const UINT8 type, const UINT8 subtype)
                 return UString("Boot Guard");
             break;
         case Types::Picture:
+            if (subtype == Subtypes::GifPicture)
+                return UString("GIF");
+            if (subtype == Subtypes::PcxPicture)
+                return UString("PCX");
+            if (subtype == Subtypes::TgaPicture)
+                return UString("TGA");
             if (subtype == Subtypes::JpegPicture)
                 return UString("JPEG");
             if (subtype == Subtypes::BmpPicture)

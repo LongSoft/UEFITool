@@ -539,8 +539,84 @@ static bool signatureAt(const UByteArray & data, const UINT64 offset, const LE_U
     return offset + size <= (UINT64)data.size() && std::memcmp(data.constData() + offset, &signature, size) == 0;
 }
 
-// Whether a file starts before one of the places, which are in offset order, and ends behind it, or the link of an
-// NVAR entry leads past it
+// An FPT follows a ROM bypass vector of 10h bytes when its header checksum covers them (header length 30h) or when
+// they are zero, as in ME regions; FPT 2.1 headers have none. A table starts at the vector when it has one
+static bool fptStoreStartsAt(const UByteArray & data, const UINT32 offset)
+{
+    for (UINT32 vector = 0; vector <= ME_ROM_BYPASS_VECTOR_SIZE; vector += ME_ROM_BYPASS_VECTOR_SIZE) {
+        const UINT64 signatureOffset = (UINT64)offset + vector;
+        if (!signatureAt(data, signatureOffset, FPT_HEADER_SIGNATURE))
+            continue;
+        FPT_HEADER header;
+        const bool roomForVector = signatureOffset >= ME_ROM_BYPASS_VECTOR_SIZE;
+        const bool readable = roomForVector && ByteReader(data).read(signatureOffset, header);
+        const bool lengthHoldsVector =
+            readable && header.HeaderLength == ME_ROM_BYPASS_VECTOR_SIZE + sizeof(FPT_HEADER);
+        const bool zerosInFront = roomForVector
+            && data.mid((int)(signatureOffset - ME_ROM_BYPASS_VECTOR_SIZE), ME_ROM_BYPASS_VECTOR_SIZE)
+                == UByteArray(ME_ROM_BYPASS_VECTOR_SIZE, '\x00');
+        const bool hasVector =
+            readable && header.HeaderVersion != FPT_HEADER_VERSION_21 && (lengthHoldsVector || zerosInFront);
+        if (hasVector == (vector > 0))
+            return true;
+    }
+    return false;
+}
+
+// The bytes past an FPT's start that its header, entries and partitions reach, or 0 when its parser rejects the
+// header, which is all of the data the parser reads. Entries it skips count too, so it is an upper bound
+static UINT64 fptStoreExtent(const UByteArray & data, const UINT32 offset)
+{
+    const ByteReader reader(data);
+    const UINT32 vectorSize = signatureAt(data, offset, FPT_HEADER_SIGNATURE) ? 0 : ME_ROM_BYPASS_VECTOR_SIZE;
+    const UINT64 headerOffset = (UINT64)offset + vectorSize;
+    FPT_HEADER header;
+    if (!reader.read(headerOffset, header) || header.NumEntries >= 0x100)
+        return 0;
+    const UINT64 entriesOffset = headerOffset + sizeof(FPT_HEADER);
+    UINT64 extent = entriesOffset - offset + (UINT64)header.NumEntries * sizeof(FPT_HEADER_ENTRY) + 1;
+    for (UINT32 i = 0; i < header.NumEntries; i++) {
+        FPT_HEADER_ENTRY entry;
+        if (!reader.read(entriesOffset + (UINT64)i * sizeof(entry), entry))
+            return 0;
+        extent = std::max(extent, (UINT64)entry.Offset + entry.Size);
+    }
+    return extent;
+}
+
+// The same for a CPD, whose entries the parser reads only when all of them are in the data
+static UINT64 cpdStoreExtent(const UByteArray & data, const UINT32 offset)
+{
+    const ByteReader reader(data);
+    CPD_REV1_HEADER header;
+    if (!reader.read(offset, header) || (header.HeaderVersion != 1 && header.HeaderVersion != 2))
+        return 0;
+    const UINT64 headerSize = header.HeaderVersion == 2 ? sizeof(CPD_REV2_HEADER) : sizeof(CPD_REV1_HEADER);
+    UINT64 extent = headerSize + (UINT64)header.NumEntries * sizeof(CPD_ENTRY);
+    if (extent > (UINT64)data.size() - offset)
+        return 0;
+    for (UINT32 i = 0; i < header.NumEntries; i++) {
+        CPD_ENTRY entry;
+        if (!reader.read((UINT64)offset + headerSize + (UINT64)i * sizeof(entry), entry))
+            return 0;
+        extent = std::max(extent, (UINT64)entry.Offset.Offset + entry.Length);
+    }
+    return extent;
+}
+
+// The bytes of an ME image that starts at the offset, or 0. The last ones can be missing
+static UINT32 meImageExtent(const UByteArray & data, const UINT32 offset)
+{
+    UINT64 extent = 0;
+    if (fptStoreStartsAt(data, offset))
+        extent = fptStoreExtent(data, offset);
+    else if (signatureAt(data, offset, CPD_SIGNATURE))
+        extent = cpdStoreExtent(data, offset);
+    return (UINT32)std::min(extent, (UINT64)data.size() - offset);
+}
+
+// Whether a file or an ME image starts before one of the places, which are in offset order, and ends behind it, or
+// the link of an NVAR entry leads past it
 static bool bruteForceCutAt(const UByteArray & data, const std::vector<UINT32> & places)
 {
     const ByteReader reader(data);
@@ -560,7 +636,7 @@ static bool bruteForceCutAt(const UByteArray & data, const std::vector<UINT32> &
                     size = entry.Next;
             }
             else if (!ffsFileAt(data, sums, offset, size, large, emptyByte)) {
-                continue;
+                size = meImageExtent(data, offset);
             }
             if (size > places[i] - offset)
                 return true;
@@ -625,8 +701,8 @@ static bool cutsRawArea(const UINT8 type)
 }
 
 // The normal parse takes pictures, option ROMs, variable stores and vendor data wherever they are in a raw area,
-// with padding around them. That cuts a file or an NVAR store which only the search finds, so where there is one,
-// the normal items stay, marked for removal, and one padding with all their data follows them for the search
+// with padding around them. That cuts files, ME images and NVAR stores which only the search finds. Where there is
+// one, the normal items stay, marked for removal, and one padding with all their data follows them for the search
 static void bruteForceJoinCutAreas(ParserContext & context, const UModelIndex & index)
 {
     TreeModel* model = context.model;
@@ -664,71 +740,6 @@ static void bruteForceJoinCutAreas(ParserContext & context, const UModelIndex & 
         }
         first = std::max(row, first + 1);
     }
-}
-
-// An FPT follows a ROM bypass vector of 10h bytes when its header checksum covers them (header length 30h) or when
-// they are zero, as in ME regions; FPT 2.1 headers have none. A table starts at the vector when it has one
-static bool fptStoreStartsAt(const UByteArray & data, const UINT32 offset)
-{
-    for (UINT32 vector = 0; vector <= ME_ROM_BYPASS_VECTOR_SIZE; vector += ME_ROM_BYPASS_VECTOR_SIZE) {
-        const UINT64 signatureOffset = (UINT64)offset + vector;
-        if (!signatureAt(data, signatureOffset, FPT_HEADER_SIGNATURE))
-            continue;
-        FPT_HEADER header;
-        const bool roomForVector = signatureOffset >= ME_ROM_BYPASS_VECTOR_SIZE;
-        const bool readable = roomForVector && ByteReader(data).read(signatureOffset, header);
-        const bool lengthHoldsVector =
-            readable && header.HeaderLength == ME_ROM_BYPASS_VECTOR_SIZE + sizeof(FPT_HEADER);
-        const bool zerosInFront = roomForVector
-            && data.mid((int)(signatureOffset - ME_ROM_BYPASS_VECTOR_SIZE), ME_ROM_BYPASS_VECTOR_SIZE)
-                == UByteArray(ME_ROM_BYPASS_VECTOR_SIZE, '\x00');
-        const bool hasVector =
-            readable && header.HeaderVersion != FPT_HEADER_VERSION_21 && (lengthHoldsVector || zerosInFront);
-        if (hasVector == (vector > 0))
-            return true;
-    }
-    return false;
-}
-
-// The bytes past an FPT's start that its header, entries and partitions reach, or 0 when its parser rejects the
-// header, which is all of the data the parser reads. Entries it skips count too, so it is an upper bound
-static UINT64 fptStoreExtent(const UByteArray & data, const UINT32 offset)
-{
-    const ByteReader reader(data);
-    const UINT32 vectorSize = signatureAt(data, offset, FPT_HEADER_SIGNATURE) ? 0 : ME_ROM_BYPASS_VECTOR_SIZE;
-    const UINT64 headerOffset = (UINT64)offset + vectorSize;
-    FPT_HEADER header;
-    if (!reader.read(headerOffset, header) || header.NumEntries >= 0x100)
-        return 0;
-    const UINT64 entriesOffset = headerOffset + sizeof(FPT_HEADER);
-    UINT64 extent = entriesOffset - offset + (UINT64)header.NumEntries * sizeof(FPT_HEADER_ENTRY) + 1;
-    for (UINT32 i = 0; i < header.NumEntries; i++) {
-        FPT_HEADER_ENTRY entry;
-        if (!reader.read(entriesOffset + (UINT64)i * sizeof(entry), entry))
-            return 0;
-        extent = std::max(extent, (UINT64)entry.Offset + entry.Size);
-    }
-    return extent;
-}
-
-// The same for a CPD, whose entries the parser reads only when all of them are in the data
-static UINT64 cpdStoreExtent(const UByteArray & data, const UINT32 offset)
-{
-    const ByteReader reader(data);
-    CPD_REV1_HEADER header;
-    if (!reader.read(offset, header) || (header.HeaderVersion != 1 && header.HeaderVersion != 2))
-        return 0;
-    const UINT64 headerSize = header.HeaderVersion == 2 ? sizeof(CPD_REV2_HEADER) : sizeof(CPD_REV1_HEADER);
-    UINT64 extent = headerSize + (UINT64)header.NumEntries * sizeof(CPD_ENTRY);
-    if (extent > (UINT64)data.size() - offset)
-        return 0;
-    for (UINT32 i = 0; i < header.NumEntries; i++) {
-        CPD_ENTRY entry;
-        if (!reader.read((UINT64)offset + headerSize + (UINT64)i * sizeof(entry), entry))
-            return 0;
-        extent = std::max(extent, (UINT64)entry.Offset.Offset + entry.Length);
-    }
-    return extent;
 }
 
 std::vector<std::pair<UString, UINT32>> bruteForceWorkByDetector(const BruteForceState & bruteForceState)

@@ -209,6 +209,8 @@ static const RawAreaFormat formatTable[] = {
       jpegPictureSize, parsePicture },
     { PNG_SIGNATURE, WHOLE_VALUE, 0, Types::Picture, 0,
       pngPictureSize, parsePicture },
+    { GIF_SIGNATURE, WHOLE_VALUE, 0, Types::Picture, 0,
+      gifPictureSize, parsePicture },
     { RIFF_SIGNATURE, WHOLE_VALUE, 0, Types::Sound, 0,
       waveSoundSize, parseWaveSound },
     { SONY_PICTURE_SIGNATURE, WHOLE_VALUE, 0, Types::SonyPicture, 0,

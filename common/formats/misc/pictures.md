@@ -1,10 +1,11 @@
 # Pictures
 
-JPEG, BMP and PNG pictures, such as the logo shown at startup.
+JPEG, BMP, PNG, GIF, PCX and TGA pictures, such as the logo shown at startup and the parts of a setup screen.
 
 - **Code:** `pictures.h` has the structures, `pictures.cpp` the parser, `pictures_tests.cpp` the tests.
 - **Window:** `UEFITool/pictureviewer.*` shows a picture. Qt reads PNG and BMP, the latter once `simplifiedBmp` took
-  out what Qt doesn't know. Not every Qt reads JPEG, so `UEFITool/jpegreader.*` does it in all builds.
+  out what Qt doesn't know. For the kinds that not every Qt reads there are `UEFITool/jpegreader.*`, `gifreader.*`,
+  `pcxreader.*` and `tgareader.*`. Of an animated GIF the window shows the first picture.
 - **Items:** one item for each picture, without children.
 
 | Item type | Subtype | Shown as |
@@ -12,6 +13,9 @@ JPEG, BMP and PNG pictures, such as the logo shown at startup.
 | `Picture` | `JpegPicture` | Picture, JPEG |
 | `Picture` | `BmpPicture` | Picture, BMP |
 | `Picture` | `PngPicture` | Picture, PNG |
+| `Picture` | `GifPicture` | Picture, GIF |
+| `Picture` | `PcxPicture` | Picture, PCX |
+| `Picture` | `TgaPicture` | Picture, TGA |
 
 ## Where it is
 
@@ -77,6 +81,24 @@ Bits per pixel: 4
 Marker: IMA, in the bit count and compression fields
 ```
 
+**GIF.** `GIF_HEADER`, a palette if its flags tell of one, and then extensions and pictures up to the byte 3Bh:
+
+| Part | Starts with | Behind that |
+|------|-------------|-------------|
+| Extension | 21h and a label | blocks |
+| Picture | 2Ch and `GIF_PICTURE` | its own palette if it has one, a byte, and blocks |
+
+A block is a byte with its size and that many bytes. One of no bytes is the last. A file with several pictures is an
+animation, and its info tells how many they are.
+
+**PCX.** `PCX_HEADER`, and then the rows, each with one plane of 8 bits or with one each for red, green and blue. A byte
+from C0h on says how often the next one is repeated, in its low six bits. Behind the rows is `PCX_PALETTE`, which only a
+picture of one plane needs.
+
+**TGA.** `TGA_HEADER`, the ID, and then the pixels of 16, 24 or 32 bits. In type 10 a byte in front of some of them says how
+many they are, and whether they are all the same. Some files end with a footer of 1Ah bytes, of which the last 12h are the
+text `TRUEVISION-XFILE.` and a 0.
+
 ## How it is found
 
 - **JPEG:** by its first three bytes at any offset of a raw area. All segments up to the last marker are read, at most
@@ -88,11 +110,17 @@ Marker: IMA, in the bit count and compression fields
   and its info shows the size as wrong. Packed pictures aren't found, as nothing in their header can be compared with the
   data.
 
-What was read of a JPEG picture without an end isn't read again for another one in it.
+- **GIF:** by `GIF87a` or `GIF89a` at any offset. The extensions and pictures have to go on up to the last byte, with one
+  picture at least.
+- **PCX and TGA:** only when they fill a raw section or a PE32 section. The rows of a PCX picture have to end with the
+  section, or with a palette that does. TGA has no signature, so its header may tell of nothing but pixels with their
+  own colors, and they or a footer have to end with the section.
+
+What was read of a JPEG or GIF picture without an end isn't read again for another one in it.
 
 ## What is verified
 
-The CRC32 of every chunk of a PNG picture, shown as "Chunk checksums" in its info. JPEG and BMP have no checksum.
+The CRC32 of every chunk of a PNG picture, shown as "Chunk checksums" in its info. The other kinds have no checksum.
 
 ## Messages
 
@@ -107,7 +135,7 @@ The CRC32 of every chunk of a PNG picture, shown as "Chunk checksums" in its inf
 
 ## Not done yet
 
-Other kinds of pictures, such as GIF, aren't found.
+PCX pictures of fewer than 8 bits and TGA pictures with a palette or in gray aren't found.
 
 ## Not known
 

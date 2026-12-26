@@ -12,6 +12,7 @@
  The tests of the parser of pictures.
  */
 
+#include <cstddef>
 #include <string>
 #include <vector>
 
@@ -22,6 +23,8 @@
 #include "../../treemodel.h"
 #include "../../types.h"
 #include "../../utility.h"
+#include "../intel/intel_cpd.h"
+#include "../intel/intel_cse_extension.h"
 #include "../uefi/uefi_file.h"
 #include "../uefi/uefi_section.h"
 #include "pictures.h"
@@ -307,6 +310,163 @@ TEST_CASE("A PNG picture in a raw area is an item that ends with its last chunk,
     }
 }
 
+// A picture of 4 x 2 pixels with four colors for the whole file, and one of its rows as a second picture with two
+// colors of its own
+static std::string gifPicture()
+{
+    const std::string header("GIF89a\x04\x00\x02\x00\x81\x00\x00", sizeof(GIF_HEADER));
+    const std::string control("\x21\xF9\x04\x00\x0A\x00\x00\x00", 8);
+    const std::string first("\x2C\x00\x00\x00\x00\x04\x00\x02\x00\x00\x02\x03\x84\x8F\x05\x00", 16);
+    const std::string second("\x2C\x00\x00\x00\x00\x04\x00\x01\x00\x80", 10);
+    const std::string secondData("\x02\x02\x84\x51\x00", 5);
+    return header + std::string(12, 'c') + control + first + second + std::string(6, 'c') + secondData + "\x3B";
+}
+
+TEST_CASE("A GIF picture in a raw area is an item that ends behind its last block")
+{
+    const std::string picture = gifPicture();
+    std::string otherVersion = picture;
+    otherVersion[4] = '8';
+    const std::string noPicture = picture.substr(0, sizeof(GIF_HEADER) + 12) + "\x3B";
+    const std::string cut = picture.substr(0, picture.size() - 1);
+    const struct {
+        std::string area;
+        UINT32 base; // Of the picture
+        bool found;
+    } cases[] = {
+        { "data" + picture + "data", 4, true },
+        { cut + picture, (UINT32)cut.size(), true }, // The first one has no end
+        { otherVersion, 0, false },
+        { noPicture, 0, false },
+        { cut, 0, false },
+    };
+    for (size_t i = 0; i < sizeof(cases) / sizeof(cases[0]); i++) {
+        CAPTURE(i);
+        const UByteArray image = imageWithControllerFirmware(cases[i].area);
+        TreeModel model;
+        FfsParser parser(&model);
+        REQUIRE(parser.parse(image) == U_SUCCESS);
+        CHECK(ParserInvariants(&model).verify(image).empty());
+        const size_t expectedCount = cases[i].found ? 1 : 0;
+        REQUIRE(countItems(model, Types::Picture) == expectedCount);
+        if (!cases[i].found)
+            continue;
+        const UModelIndex index = firstItem(model, Types::Picture);
+        CHECK(model.subtype(index) == Subtypes::GifPicture);
+        CHECK(model.name(index) == UString("GIF picture"));
+        CHECK(model.text(index) == UString("4 x 2"));
+        CHECK(model.base(index) == cases[i].base);
+        CHECK(model.fullSize(index) == picture.size());
+        CHECK(str(model.info(index)).find("Dimensions: 4 x 2\nBits per pixel: 2\nPictures: 2")
+              != std::string::npos);
+    }
+}
+
+// The header of a PCX picture of 4 x 2 pixels
+static std::string pcxHeader(const UINT8 planes)
+{
+    PCX_HEADER header = { };
+    header.Maker = 0x0A;
+    header.Version = 5;
+    header.Encoding = 1;
+    header.BitsPerPixel = 8;
+    header.Right = 3;
+    header.Bottom = 1;
+    header.Planes = planes;
+    header.BytesPerRow = 4;
+    return std::string(reinterpret_cast<const char*>(&header), sizeof(header));
+}
+
+// The header of a TGA picture of 4 x 2 pixels
+static std::string tgaHeader(const UINT8 type, const UINT8 bitsPerPixel)
+{
+    TGA_HEADER header = { };
+    header.ImageType = type;
+    header.Width = 4;
+    header.Height = 2;
+    header.BitsPerPixel = bitsPerPixel;
+    return std::string(reinterpret_cast<const char*>(&header), sizeof(header));
+}
+
+static std::string rawSectionVolume(const std::string & body)
+{
+    const std::string file = ffsFile(0x51, EFI_FV_FILETYPE_FREEFORM, ffsSection(EFI_SECTION_RAW, body));
+    return ffsVolume(std::vector<std::string>(1, file));
+}
+
+TEST_CASE("A PCX or TGA picture that fills its section is an item")
+{
+    const std::string palette = "\x0C" + std::string(0x300, 'c');
+    const std::string runs("\xC4\x01\xC3\x02\x03", 5); // Four pixels, three and one
+    const std::string footer = std::string(8, '\0') + std::string("TRUEVISION-XFILE.", 18);
+    std::string unusedPalette = tgaHeader(TGA_PACKED_COLORS, 24);
+    unusedPalette[offsetof(TGA_HEADER, ColorMapSize) + 1] = 1; // 100h colors, though it has no palette
+    const std::string packets = "\x83"
+                                "abc"
+                                "\x03"
+        + std::string(12, 'd');
+    const struct {
+        std::string body;
+        UINT8 subtype;
+        const char* bitsPerPixel;
+    } cases[] = {
+        { pcxHeader(1) + runs + palette, Subtypes::PcxPicture, "8" },
+        { pcxHeader(3) + runs + runs + runs, Subtypes::PcxPicture, "24" },
+        { pcxHeader(3) + runs + runs + runs + palette, Subtypes::PcxPicture, "24" },
+        { tgaHeader(TGA_COLORS, 24) + std::string(24, 'd'), Subtypes::TgaPicture, "24" },
+        { tgaHeader(TGA_COLORS, 32) + std::string(32, 'd') + footer, Subtypes::TgaPicture, "32" },
+        { tgaHeader(TGA_PACKED_COLORS, 24) + packets, Subtypes::TgaPicture, "24" },
+        { unusedPalette + packets, Subtypes::TgaPicture, "24" },
+    };
+    for (size_t i = 0; i < sizeof(cases) / sizeof(cases[0]); i++) {
+        CAPTURE(i);
+        const UByteArray image = toBytes(rawSectionVolume(cases[i].body));
+        TreeModel model;
+        FfsParser parser(&model);
+        REQUIRE(parser.parse(image) == U_SUCCESS);
+        CHECK(ParserInvariants(&model).verify(image).empty());
+        REQUIRE(countItems(model, Types::Picture) == 1);
+        const UModelIndex index = firstItem(model, Types::Picture);
+        CHECK(model.subtype(index) == cases[i].subtype);
+        CHECK(model.type(model.parent(index)) == Types::Section);
+        CHECK(model.text(index) == UString("4 x 2"));
+        CHECK(model.fullSize(index) == cases[i].body.size());
+        const std::string info = std::string("Dimensions: 4 x 2\nBits per pixel: ") + cases[i].bitsPerPixel;
+        CHECK(str(model.info(index)).find(info) != std::string::npos);
+    }
+}
+
+TEST_CASE("Data that only begin like a PCX or TGA picture stay as they were")
+{
+    const std::string palette = "\x0C" + std::string(0x300, 'c');
+    const std::string runs("\xC4\x01\xC3\x02\x03", 5);
+    const std::string bodies[] = {
+        pcxHeader(1) + runs,                                         // No palette
+        pcxHeader(1) + runs + palette + "data",                      // More behind the picture
+        pcxHeader(1) + std::string("\xC4\x01\xC5\x02", 4) + palette, // A run over the last pixel
+        pcxHeader(3) + runs,                                         // Not all planes
+        pcxHeader(2) + runs + runs,                                  // Another count of planes
+        tgaHeader(TGA_COLORS, 24) + std::string(23, 'd'),            // A pixel is cut
+        tgaHeader(TGA_COLORS, 24) + std::string(25, 'd'),            // More behind the picture
+        tgaHeader(TGA_COLORS, 8) + std::string(8, 'd'),              // Pixels without colors
+        tgaHeader(1, 24) + std::string(24, 'd'),                     // Of a type with a palette
+        tgaHeader(TGA_PACKED_COLORS, 24)
+            + "\x88"
+              "abc",                                        // A packet over the last pixel
+        tgaHeader(TGA_COLORS, 24).replace(0xE, 1, 1, '\0'), // Without rows
+    };
+    for (size_t i = 0; i < sizeof(bodies) / sizeof(bodies[0]); i++) {
+        CAPTURE(i);
+        const UByteArray image = toBytes(rawSectionVolume(bodies[i]));
+        TreeModel model;
+        FfsParser parser(&model);
+        REQUIRE(parser.parse(image) == U_SUCCESS);
+        CHECK(ParserInvariants(&model).verify(image).empty());
+        CHECK(countItems(model, Types::Section) == 1);
+        CHECK(countItems(model, Types::Picture) == 0);
+    }
+}
+
 TEST_CASE("A PE32 section that is a picture says so, and one with more behind the picture doesn't")
 {
     // One more segment, as a section smaller than a DOS header isn't looked at
@@ -328,6 +488,37 @@ TEST_CASE("A PE32 section that is a picture says so, and one with more behind th
         CHECK((str(model.text(section)) == "JPEG picture") == isPictureSection);
         CHECK((info.find("\nDimensions: 300 x 200\n") != std::string::npos) == isPictureSection);
         CHECK(hasMessage(parser, "PE32 image with invalid DOS signature") == !isPictureSection);
+    }
+}
+
+TEST_CASE("A picture in an ME image doesn't keep the brute-force search from finding the whole image")
+{
+    static const size_t PICTURE_OFFSET = 0x1800; // In the partition that the table lists, and in the other image
+    const std::string picture = gifPicture();
+    std::string images[] = { meRegionFile(std::string(0x10, '\xFF'), 0x20),
+                             codePartition("FTPR", 1, CPD_EXT_TYPE_PARTITION_INFO, 0x2000, 0x2000) };
+    static const UINT8 types[] = { Types::FptPartition, Types::CpdPartition };
+    // The only entry of the directory reaches over the picture
+    put(images[1], sizeof(CPD_REV1_HEADER) + offsetof(CPD_ENTRY, Length), 0x1C00, sizeof(UINT32));
+    for (size_t i = 0; i < sizeof(images) / sizeof(images[0]); i++) {
+        CAPTURE(i);
+        images[i].resize(0x2000, '\xFF');
+        images[i].replace(PICTURE_OFFSET, picture.size(), picture);
+        const std::string data = std::string(8, 'x') + images[i] + std::string(8, 'x');
+        const UByteArray image = toBytes(topVolume({ ffsFile(0xFF, EFI_FV_FILETYPE_PAD, data) }));
+        TreeModel normalModel;
+        TreeModel model;
+        FfsParser normal(&normalModel);
+        FfsParser parser(&model);
+        REQUIRE(normal.parse(image) == U_SUCCESS);
+        REQUIRE(countItems(normalModel, Types::Picture) == 1);
+        CHECK(countItems(normalModel, types[i]) == 0);
+        parser.setBruteForce(true);
+        REQUIRE(parser.parse(image) == U_SUCCESS);
+        const UModelIndex partition = firstItem(model, types[i]);
+        REQUIRE(partition.isValid());
+        CHECK(model.offset(partition) + model.fullSize(partition) > PICTURE_OFFSET + picture.size());
+        CHECK(ParserInvariants(&model).verify(image).empty());
     }
 }
 

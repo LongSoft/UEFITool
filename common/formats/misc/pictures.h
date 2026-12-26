@@ -115,6 +115,111 @@ typedef struct BMP_HEADER_ {
     LE_UINT32 Compression;
 } BMP_HEADER;
 
+typedef struct PICTURE_COLOR_ {
+    UINT8 Red;
+    UINT8 Green;
+    UINT8 Blue;
+} PICTURE_COLOR;
+
+// A GIF file is a header with a palette behind it, and then extensions and pictures, each with a byte in front
+// that says what it is. Their data are cut into blocks of up to 255 bytes, and a block without data ends them
+#define GIF_SIGNATURE             0x38464947 // GIF8
+#define GIF_HAS_PALETTE           0x80       // In the flags of the header, and in those of a picture
+#define GIF_PALETTE_SIZE          0x07       // The colors are 2 to the power of this and one more
+#define GIF_INTERLACED            0x40       // In the flags of a picture
+#define GIF_EXTENSION             0x21
+#define GIF_PICTURE_START         0x2C
+#define GIF_END                   0x3B
+#define GIF_GRAPHIC_CONTROL_LABEL 0xF9
+#define GIF_HAS_TRANSPARENT_COLOR 0x01
+
+typedef struct GIF_HEADER_ {
+    LE_UINT32 Signature;
+    UINT8 Version[2]; // 7a or 9a
+    LE_UINT16 Width;
+    LE_UINT16 Height;
+    UINT8 Flags;
+    UINT8 BackgroundColor;
+    UINT8 AspectRatio;
+} GIF_HEADER;
+
+typedef struct GIF_PICTURE_ {
+    LE_UINT16 Left;
+    LE_UINT16 Top;
+    LE_UINT16 Width;
+    LE_UINT16 Height;
+    UINT8 Flags;
+} GIF_PICTURE;
+
+typedef struct GIF_GRAPHIC_CONTROL_ {
+    UINT8 Size; // Of the rest
+    UINT8 Flags;
+    LE_UINT16 Delay; // Of an animation, in hundredths of a second
+    UINT8 TransparentColor;
+} GIF_GRAPHIC_CONTROL;
+
+// A PCX picture is a header, the pixels in runs, and a palette at the end if there is one plane of 8 bits
+#define PCX_SIGNATURE      0x01050A // The maker, version 5, and that the pixels are in runs
+#define PCX_SIGNATURE_MASK 0xFFFFFF
+#define PCX_PALETTE_MARKER 0x0C
+#define PCX_BITS_PER_PLANE 8
+#define PCX_COLOR_PLANES   3    // Red, green and blue, one after the other in each row
+#define PCX_RUN            0xC0 // A byte from here on says how often the next one is repeated
+#define PCX_RUN_LENGTH     0x3F
+
+typedef struct PCX_HEADER_ {
+    UINT8 Maker;
+    UINT8 Version;
+    UINT8 Encoding;
+    UINT8 BitsPerPixel; // Of one plane
+    LE_UINT16 Left;
+    LE_UINT16 Top;
+    LE_UINT16 Right; // The last column and row, not the ones behind them
+    LE_UINT16 Bottom;
+    LE_UINT16 HorizontalResolution;
+    LE_UINT16 VerticalResolution;
+    PICTURE_COLOR SmallPalette[16];
+    UINT8 Reserved;
+    UINT8 Planes;
+    LE_UINT16 BytesPerRow; // Of one plane
+    LE_UINT16 PaletteKind;
+    LE_UINT16 ScreenWidth;
+    LE_UINT16 ScreenHeight;
+    UINT8 Unused[54];
+} PCX_HEADER;
+
+typedef struct PCX_PALETTE_ {
+    UINT8 Marker;
+    PICTURE_COLOR Colors[256];
+} PCX_PALETTE;
+
+// A TGA picture has no signature. Its pixels are behind the header and an ID of any bytes
+#define TGA_COLORS         2 // Pixels with colors of their own, not of a palette
+#define TGA_PACKED_COLORS  10
+#define TGA_RIGHT_TO_LEFT  0x10
+#define TGA_TOP_TO_BOTTOM  0x20 // Else the lowest row is the first
+#define TGA_PACKET_IS_RUN  0x80 // In the byte in front of some pixels: they are all the same, and stored once
+#define TGA_PACKET_LENGTH  0x7F // How many they are, less one
+#define TGA_FOOTER_SIZE    0x1A
+#define TGA_MIN_PIXEL_SIZE 2
+#define TGA_MAX_PIXEL_SIZE 4
+#define TGA_FOOTER_MARKER  "TRUEVISION-XFILE." // The last bytes of a footer, with the 0 behind them
+
+typedef struct TGA_HEADER_ {
+    UINT8 IdSize;
+    UINT8 ColorMapType;
+    UINT8 ImageType;
+    LE_UINT16 ColorMapStart;
+    LE_UINT16 ColorMapSize;
+    UINT8 ColorMapBits;
+    LE_UINT16 Left;
+    LE_UINT16 Top;
+    LE_UINT16 Width;
+    LE_UINT16 Height;
+    UINT8 BitsPerPixel;
+    UINT8 Flags; // The low 4 bits are the number of bits for the opacity
+} TGA_HEADER;
+
 // Restore previous packing rules
 #pragma pack(pop)
 
@@ -133,6 +238,10 @@ UINT32 bmpPictureSize(RawAreaSearch & search, const UINT32 offset);
 UINT32 pngPictureSize(RawAreaSearch & search, const UINT32 offset);
 USTATUS parsePicture(ParserContext & context, const UByteArray & data, const UINT32 localOffset,
                      const UModelIndex & parent);
+
+UINT32 gifPictureSize(RawAreaSearch & search, const UINT32 offset);
+// PCX and TGA pictures have too little to be found by in other data, so they have to fill the section
+USTATUS parseSectionPicture(ParserContext & context, const UModelIndex & index);
 
 // Whether the whole of the data is a picture, with its name and the lines of its info
 bool isPicture(const UByteArray & data, UString & name, ItemInfo & info);

@@ -36,6 +36,7 @@
 #include "../dell/dell_component_list.h"
 #include "../hp/hp_boot_block.h"
 #include "../intel/intel_ppam.h"
+#include "../misc/pictures.h"
 #include "../misc/smbios_table.h"
 #include "../phoenix/phoenix_cmos_map.h"
 #include "../phoenix/phoenix_evsa.h"
@@ -1268,6 +1269,8 @@ USTATUS parseRawSectionBody(ParserContext & context, const UModelIndex & index)
     if (parseAcpiTableBody(context, index) == U_SUCCESS)
         return U_SUCCESS;
     if (parseCertificateBody(context, index) == U_SUCCESS || pspParseOwnDirectory(context, index) == U_SUCCESS)
+        return U_SUCCESS;
+    if (parseSectionPicture(context, index) == U_SUCCESS)
         return U_SUCCESS;
     return parseRawArea(context, index);
 }

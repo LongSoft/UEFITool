@@ -435,6 +435,9 @@ enum HpBootBlockSubtypes {
 };
 
 enum PictureSubtypes {
+    GifPicture = 192,
+    PcxPicture,
+    TgaPicture,
     JpegPicture = 197,
     BmpPicture,
     PngPicture,
