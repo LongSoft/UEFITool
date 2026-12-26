@@ -189,6 +189,8 @@ static std::string referenceEncodingName(const UINT8 encoding)
         return "list-offset";
     if (encoding == ReferenceEncodings::ListEndOffset)
         return "list-end-offset";
+    if (encoding == ReferenceEncodings::FlashOffset)
+        return "flash-offset";
     std::ostringstream o;
     o << (unsigned)encoding;
     return o.str();

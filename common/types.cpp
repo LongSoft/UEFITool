@@ -206,6 +206,8 @@ UString itemTypeToUString(const UINT8 type)
         case Types::ApcbBlock:                  return UString("APCB");
         case Types::ApcbGroup:                  return UString("APCB group");
         case Types::ApcbEntry:                  return UString("APCB entry");
+        case Types::FujitsuFlashMap:            return UString("Fujitsu flash map");
+        case Types::FujitsuFlashMapEntry:       return UString("Fujitsu flash map entry");
         case Types::ImageDescriptor:            return UString("Firmware image descriptor");
         case Types::FmpPayload:                 return UString("FMP payload");
         case Types::AsusBackupStore:            return UString("ASUS backup store");

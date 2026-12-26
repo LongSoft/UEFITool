@@ -72,6 +72,7 @@ SET(COMMON_SOURCES
  formats/dell/dell_sist_block.cpp
  formats/dell/dell_volume_hash_table.cpp
  formats/dell/dell_wlan_firmware.cpp
+ formats/fujitsu/fujitsu_flash_map.cpp
  formats/fujitsu/fujitsu_packed.cpp
  formats/hp/hp_boot_block.cpp
  formats/hp/hp_controller_firmware.cpp

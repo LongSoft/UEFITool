@@ -172,6 +172,26 @@ static bool resolveListOffset(const TreeModel* model, const UModelIndex & source
     return true;
 }
 
+// Only an image that begins with the flash descriptor is known to hold the flash from its start
+static bool resolveFlashOffset(const TreeModel* model, const UModelIndex & source, const UINT64 offset,
+                               ReferenceTarget & target)
+{
+    for (UModelIndex index = source; index.isValid(); index = index.parent()) {
+        if (model->type(index) != Types::Image || model->subtype(index) != Subtypes::IntelImage)
+            continue;
+        if (!model->inImage(index) || offset >= model->fullSize(index))
+            return false;
+        const UINT32 base = model->base(index) + (UINT32)offset;
+        const UModelIndex item = model->findByBase(base, index);
+        if (!item.isValid() || item == index)
+            return false;
+        target.item = item;
+        target.offset = base - model->base(item);
+        return true;
+    }
+    return false;
+}
+
 bool resolveReference(const TreeModel* model, const UModelIndex & source, const REFERENCE_RECORD & reference,
                       ReferenceTarget & target)
 {
@@ -186,6 +206,7 @@ bool resolveReference(const TreeModel* model, const UModelIndex & source, const 
             return resolveBiosRegionAddress(model, source, reference.value, target);
         case ReferenceEncodings::RelativeJump: return resolveRelativeJump(model, source, reference, target);
         case ReferenceEncodings::ListOffset:   return resolveListOffset(model, source, reference.value, target);
+        case ReferenceEncodings::FlashOffset:  return resolveFlashOffset(model, source, reference.value, target);
         case ReferenceEncodings::ListEndOffset:
             return reference.value <= UINT32_MAX
                 && resolveListOffset(model, source, model->fullSize(model->parent(source)) + reference.value,

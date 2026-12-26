@@ -25,6 +25,7 @@
 #include "../../compression/tiano.h"
 #include "../amd/amd_psp_directory.h"
 #include "../amd/amd_psp_file.h"
+#include "../fujitsu/fujitsu_flash_map.h"
 #include "uefi_acpi.h"
 #include "uefi_depex.h"
 #include "uefi_pe.h"
@@ -1231,6 +1232,8 @@ USTATUS parseRawSectionBody(ParserContext & context, const UModelIndex & index)
     if (isLenovoObbDigestFile(parentFileGuid) && parseLenovoObbDigest(context, index) == U_SUCCESS)
         return U_SUCCESS;
     if (parentFileGuid == PHOENIX_CMOS_MAP_FILE_GUID && parsePhoenixCmosMap(context, index) == U_SUCCESS)
+        return U_SUCCESS;
+    if (parentFileGuid == FUJITSU_FLASH_MAP_FILE_GUID && parseFujitsuFlashMap(context, index) == U_SUCCESS)
         return U_SUCCESS;
     if (parentFileGuid == INTEL_PPAM_MODULE_FILE_GUID && parseIntelPpamModule(context, index) == U_SUCCESS)
         return U_SUCCESS;

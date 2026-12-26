@@ -292,6 +292,8 @@ enum ItemTypes {
     ApcbBlock,
     ApcbGroup,
     ApcbEntry,
+    FujitsuFlashMap,
+    FujitsuFlashMapEntry,
 };
 }
 
