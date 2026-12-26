@@ -200,6 +200,7 @@ SET(COMMON_SOURCES
  third-party/LZMA/SDK/C/LzmaDec.c
  compression/intel_split_code.cpp
  compression/lz4.cpp
+ compression/zstandard.cpp
  compression/tiano.cpp
  compression/tiano_blocks.cpp
  crypto/sha1.c
@@ -243,6 +244,7 @@ SET(COMMON_BUILDER_SOURCES
  compression/cheapest_way.cpp
  compression/deflate_tight.cpp
  compression/lz4_pack.cpp
+ compression/zstandard_pack.cpp
  compression/match_search.cpp
  builderfields.cpp
  buildeffects.cpp

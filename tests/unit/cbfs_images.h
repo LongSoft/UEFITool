@@ -52,6 +52,8 @@ std::string lzmaStream(const std::string & data, const int literalBits = 1);
 // An LZ4 frame with one block that is stored
 std::string storedLz4Frame(const std::string & data, const char flags = '\x60');
 #define LZ4_FRAME_CHECKSUM_OFFSET 6
+// A Zstandard frame
+std::string zstdStream(const std::string & data, const bool hasChecksum = false);
 
 // The data of a stage of the old kind, with its header
 std::string oldStage(const UINT32 compression, const std::string & data, const UINT32 memorySize);

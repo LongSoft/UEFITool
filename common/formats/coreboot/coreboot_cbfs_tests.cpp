@@ -47,7 +47,8 @@ TEST_CASE("The files of a CBFS are items with their names, types and attributes"
     const std::string data = "data";
     const std::string files = aligned(cbfsFile(CBFS_FILE_RAW, "config", data, hashAttribute(data)))
         + aligned(cbfsFile(CBFS_FILE_STAGE, "fallback/stage", "code", stage), '\x5A') // Old data in the alignment
-        + aligned(cbfsFile(CBFS_FILE_RAW, "locale", "xyz", packed + std::string(8, '\xFF')))
+        + aligned(cbfsFile(CBFS_FILE_RAW, "locale", zstdStream(std::string(0x5000, 'x')),
+                           packed + std::string(8, '\xFF')))
         + aligned(cbfsFile(CBFS_FILE_EMPTY, "", std::string(0x30, '\xFF')))
         + aligned(cbfsFile(CBFS_FILE_CMOS_LAYOUT, "cmos_layout.bin", "cmos"));
     // It doesn't start at a boundary of the image
@@ -577,6 +578,42 @@ TEST_CASE("A CBFS file packed with LZ4 is unpacked up to the size its attribute 
         CHECK(model.compressed(file) == fits);
         CHECK(firstItem(model, Types::IntelMicrocode, file).isValid() == fits);
         CHECK(hasMessage(parser, "CBFS file can't be unpacked") == !fits);
+    }
+}
+
+TEST_CASE("A CBFS file packed with Zstandard is unpacked up to the size its attribute gives")
+{
+    const std::string update = microcodeUpdate(0x3D0, 0x400);
+    const std::string stream = zstdStream(update);
+    std::string damaged = zstdStream(update, true);
+    damaged[damaged.size() - 1] ^= 1; // In the checksum of the data
+    const struct {
+        std::string stream;
+        UINT32 size;
+        bool isUnpacked;
+    } cases[] = {
+        { stream, (UINT32)update.size(), true },
+        { stream, 0xFFFFFFFF, true }, // The header of the stream gives less
+        { stream, (UINT32)update.size() - 1, false },
+        { damaged, (UINT32)update.size(), false },
+        { "no stream", (UINT32)update.size(), false },
+    };
+    for (size_t i = 0; i < sizeof(cases) / sizeof(cases[0]); i++) {
+        CAPTURE(i);
+        const std::string packed =
+            attribute(CBFS_ATTRIBUTE_COMPRESSION, number(CBFS_COMPRESSION_ZSTD) + number(cases[i].size));
+        const UByteArray image = imageWithControllerFirmware(
+            aligned(cbfsFile(CBFS_FILE_MICROCODE, "microcode", cases[i].stream, packed))
+            + std::string(0x8000, 'x'));
+        TreeModel model;
+        FfsParser parser(&model);
+        REQUIRE(parser.parse(image) == U_SUCCESS);
+        CHECK(ParserInvariants(&model).verify(image).empty());
+        const UModelIndex file = firstItem(model, Types::CbfsFile);
+        CHECK(model.compressed(file) == cases[i].isUnpacked);
+        CHECK(firstItem(model, Types::IntelMicrocode, file).isValid() == cases[i].isUnpacked);
+        CHECK(hasMessage(parser, "CBFS file can't be unpacked") == !cases[i].isUnpacked);
+        CHECK(str(model.info(file)).find("Zstandard") != std::string::npos);
     }
 }
 

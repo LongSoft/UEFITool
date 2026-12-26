@@ -123,7 +123,6 @@ In images with verified boot, a [block of its own](coreboot_vboot.md) signs all 
 
 ## Not done yet
 
-- Data packed with Zstandard aren't unpacked.
 - In an AMD image the items of the PSP directories cut the file system into parts, as they lie in one of its files.
 
 ## Not known
@@ -132,9 +131,10 @@ Nothing.
 
 ## For the image builder
 
-Data packed with LZMA or LZ4 are packed again after a change in them, and the sizes in the header, the attributes, the header of a
-stage or the segments of a payload follow. The hash attribute is calculated with the file, and the hash over the headers at the
-end, over the headers that the new image has. The hash of the flash map follows a change in the map. Coreboot only has room for LZMA streams with `lc + lp` of 3 at most.
+Data packed with LZMA, LZ4 or Zstandard are packed again after a change in them, and the sizes in the header, the attributes, the
+header of a stage or the segments of a payload follow. The hash attribute is calculated with the file, and the hash over the
+headers at the end, over the headers that the new image has. The hash of the flash map follows a change in the map. Coreboot
+only has room for LZMA streams with `lc + lp` of 3 at most.
 
 - **A file that gets smaller** leaves an empty file behind it, where 64 bytes or more are free.
 - **One that lacks room** takes an empty file behind it, moves into another one of its file system, or fails. That can be one
@@ -146,8 +146,9 @@ end, over the headers that the new image has. The hash of the flash map follows 
 - **A stage packed with LZ4** is [unpacked over itself](../../compression/lz4.md#in-place) in the memory that its header gives it. A build
   fails when the new stream needs more of it. Files of other types and the segments of a payload are unpacked from where they lie.
 - **New packed data,** alone or in a whole new file, have to be data that coreboot unpacks: they fit into the memory that the header states,
-  the blocks of an LZ4 stream don't refer to each other, and an LZMA stream has `lc + lp` of 3 at most. A build fails otherwise, unless the
+  the blocks of an LZ4 stream don't refer to each other, an LZMA stream has `lc + lp` of 3 at most, and a
+  [Zstandard](../../compression/zstandard.md) stream needs no dictionary and has nothing behind its end. A build fails otherwise, unless the
   old data are packed like the new ones, as the firmware has another unpacker then.
-- **Not possible yet** are changes in data packed with Zstandard, and new files other than in the place of an old one.
+- **Not possible yet** are new files other than in the place of an old one.
 
 A signature of [verified boot](coreboot_vboot.md) over the files breaks with any change, which is asked about.

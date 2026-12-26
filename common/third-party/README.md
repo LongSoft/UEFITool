@@ -88,3 +88,5 @@ thread needs. The dictionary builder, the formats of versions before 1.0, the th
 builds with the image builder need `compress`, which it packs with.
 
 - **`common/portability_macros.h`:** `ZSTD_DISABLE_ASM` is defined, as the file with assembler isn't here.
+
+`common/compression/zstandard.*` has the calls the engine makes.

@@ -237,6 +237,8 @@ HEADERS += uefitool.h \
  ../common/compression/intel_split_code.h \
  ../common/compression/lz4.h \
  ../common/compression/lz4_pack.h \
+ ../common/compression/zstandard.h \
+ ../common/compression/zstandard_pack.h \
  ../common/compression/lzsymbols.h \
  ../common/compression/match_search.h \
  ../common/compression/packing.h \
@@ -558,6 +560,8 @@ SOURCES += uefitool_main.cpp \
  ../common/compression/intel_split_code.cpp \
  ../common/compression/lz4.cpp \
  ../common/compression/lz4_pack.cpp \
+ ../common/compression/zstandard.cpp \
+ ../common/compression/zstandard_pack.cpp \
  ../common/compression/match_search.cpp \
  ../common/compression/packing.cpp \
  ../common/compression/tiano.cpp \

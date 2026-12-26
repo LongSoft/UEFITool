@@ -219,6 +219,8 @@ ADD_EXECUTABLE(uefitool_unit_tests unit/unit_main.cpp unit/image_helpers.cpp
                ${COMMON}/compression/intel_split_code_tests.cpp
                ${COMMON}/compression/lz4_pack_tests.cpp
                ${COMMON}/compression/lz4_tests.cpp
+               ${COMMON}/compression/zstandard_pack_tests.cpp
+               ${COMMON}/compression/zstandard_tests.cpp
                ${COMMON}/compression/packing_tests.cpp
                ${COMMON}/compression/tiano_tests.cpp
                ${COMMON}/compression/tiano_tight_tests.cpp

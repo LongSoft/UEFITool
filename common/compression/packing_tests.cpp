@@ -27,6 +27,7 @@
 #include "deflate_tight.h"
 #include "intel_split_code.h"
 #include "lz4_pack.h"
+#include "zstandard_pack.h"
 #include "packing.h"
 #include "tiano.h"
 
@@ -839,6 +840,26 @@ TEST_CASE("An LZ4 stream has the size it needs when that is stated, and is fille
     }
 }
 
+TEST_CASE("A Zstandard stream has the size it needs when that is stated, and a checksum if the old one had it")
+{
+    const UByteArray data = textOf(0x1000, 1);
+    PackingChoice choice;
+    choice.isSizeStated = true;
+    for (int i = 0; i < 2; i++) {
+        CAPTURE(i);
+        const bool hasChecksum = i != 0;
+        const UByteArray tight = zstdCompress(data, hasChecksum);
+        const UByteArray old = zstdCompress(textOf(0x800, 2), hasChecksum);
+        const PackedData packed = packLike(data, COMPRESSION_ALGORITHM_ZSTD, old, 0, choice);
+        CHECK(packed.bytes == tight);
+        CHECK(packed.missing == (UINT32)std::max((int)tight.size() - (int)old.size(), 0));
+        CHECK(packed.attempts.size() == 1);
+    }
+    // Its unpacker takes nothing behind the end, so a stream that has to fill its place isn't built
+    const UByteArray longer = zstdCompress(textOf(0x4000, 3), false);
+    CHECK(packLike(data, COMPRESSION_ALGORITHM_ZSTD, longer).bytes.isEmpty());
+}
+
 TEST_CASE("What can't be packed gives nothing")
 {
     const UByteArray data = textOf(0x100, 1);
@@ -854,6 +875,7 @@ TEST_CASE("What can't be packed gives nothing")
         COMPRESSION_ALGORITHM_LZMAF86, COMPRESSION_ALGORITHM_LZMA_SPLIT_CODE,
         COMPRESSION_ALGORITHM_GZIP,    COMPRESSION_ALGORITHM_ZLIB,
         COMPRESSION_ALGORITHM_BROTLI,  COMPRESSION_ALGORITHM_LZ4,
+        COMPRESSION_ALGORITHM_ZSTD,
     };
     for (size_t i = 0; i < sizeof(formats) / sizeof(formats[0]); i++) {
         CHECK(canPack(formats[i]));

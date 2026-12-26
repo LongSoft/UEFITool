@@ -22,6 +22,7 @@
 
 #include "../../bytereader.h"
 #include "../../compression/lz4.h"
+#include "../../compression/zstandard.h"
 #include "../../crypto/sha2.h"
 #include "../../iteminfo.h"
 #include "../../parsercontext.h"
@@ -369,11 +370,14 @@ static CbfsContents readContents(const UINT32 type, const UByteArray & body)
 }
 
 // An LZMA stream gives the size it unpacks to, or 0 is returned when that is too large to be true. An LZ4 stream
-// gives none, so it may reach the size the file system has for it
+// gives none, so it may reach the size the file system has for it. A Zstandard stream may reach the lower one of
+// what both state
 static UINT64 expectedSize(const UByteArray & stream, const CbfsCompression & compression)
 {
     if (compression.algorithm == CBFS_COMPRESSION_LZ4)
         return std::min((UINT64)compression.unpackedSize, (UINT64)stream.size() * LZ4_MAX_RATIO);
+    if (compression.algorithm == CBFS_COMPRESSION_ZSTD)
+        return std::min((UINT64)compression.unpackedSize, zstdSizeLimit(stream));
     UINT64 size = 0;
     (void)ByteReader(stream).read(LZMA_UNPACKED_SIZE_OFFSET, size);
     return size <= maxDecompressedSize(stream.size()) ? size : 0;
@@ -384,6 +388,8 @@ static bool unpackData(const UByteArray & stream, const UINT32 algorithm, const 
 {
     if (algorithm == CBFS_COMPRESSION_LZ4)
         return lz4Decompress(stream, (UINT32)maxSize, unpacked) && !unpacked.isEmpty();
+    if (algorithm == CBFS_COMPRESSION_ZSTD)
+        return zstdDecompress(stream, (UINT32)maxSize, unpacked) && !unpacked.isEmpty();
     UINT8 lzmaAlgorithm = COMPRESSION_ALGORITHM_UNKNOWN;
     UINT32 dictionarySize = 0;
     const USTATUS result = decompress(stream, EFI_CUSTOMIZED_COMPRESSION, lzmaAlgorithm, dictionarySize, unpacked);
@@ -412,7 +418,7 @@ static void parseData(ParserContext & context, const UModelIndex & index, const 
 {
     if (compression.algorithm == CBFS_COMPRESSION_NONE)
         (void)parseRawArea(context, index);
-    if (compression.algorithm != CBFS_COMPRESSION_LZMA && compression.algorithm != CBFS_COMPRESSION_LZ4)
+    if (compression.algorithm == CBFS_COMPRESSION_NONE || compression.algorithm > CBFS_COMPRESSION_ZSTD)
         return;
 
     const UByteArray stream = context.model->body(index);
@@ -772,6 +778,7 @@ static UINT8 algorithmOf(const UINT32 compression)
         case CBFS_COMPRESSION_NONE: return COMPRESSION_ALGORITHM_NONE;
         case CBFS_COMPRESSION_LZMA: return COMPRESSION_ALGORITHM_LZMA;
         case CBFS_COMPRESSION_LZ4:  return COMPRESSION_ALGORITHM_LZ4;
+        case CBFS_COMPRESSION_ZSTD: return COMPRESSION_ALGORITHM_ZSTD;
     }
     return COMPRESSION_ALGORITHM_UNKNOWN;
 }
@@ -928,6 +935,8 @@ bool unpackCbfsData(const UByteArray & data, const UINT8 algorithm, UByteArray &
     const UINT64 mostData = std::min((UINT64)data.size() * LZ4_MAX_RATIO, (UINT64)INT32_MAX);
     if (algorithm == COMPRESSION_ALGORITHM_LZ4)
         return unpackData(data, CBFS_COMPRESSION_LZ4, mostData, unpacked);
+    if (algorithm == COMPRESSION_ALGORITHM_ZSTD)
+        return unpackData(data, CBFS_COMPRESSION_ZSTD, zstdSizeLimit(data), unpacked);
     return algorithm == COMPRESSION_ALGORITHM_LZMA && unpackData(data, CBFS_COMPRESSION_LZMA, 0, unpacked);
 }
 
