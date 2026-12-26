@@ -69,6 +69,12 @@ their own watchers and word-split paths.
     no seed holds is hardly ever found by chance (`--test 'NAME*'` takes the images of some tests alone);
   - the `fuzzreplay` and `fuzzreplay_bruteforce` CTests of the fuzz build replay `fuzz-regressions` and
     `crafted` through the image and brute-force targets.
+- **A few large seeds, the rest small:** they decide the speed of a target. With seeds of 30 to 64 KB a packer ran
+  5 times in a second, with seeds of up to 3 KB four times as often. Before the first campaign of a target, time
+  single inputs of the largest size, and lower its `-max_len` until it does some hundred in a second.
+- **Does a seed hold it?** Count the inputs that hold what the new code reads, before the start.
+- **An interpreter or a reader of small inputs** gets random programs first, put together from awkward pieces, such
+  as values at the edges of a range: 100,000 take less than a minute, without a target.
 - **A new target** has to reach every step, or it passes the others and is silently left out of one:
   1. `tests/CMakeLists.txt`: the executable, and for a target that takes whole images a replay test.
   2. `TARGETS` in `fuzz.py`, with its folder, dictionary and options; the default split then gives it a share.
@@ -85,16 +91,18 @@ their own watchers and word-split paths.
 
 ## A campaign
 
-1. **Start:** `harness.py build --only fuzz`, then `fuzz.py start N --hours 8`. It runs a fork worker on every
-   core but two, the same number for each target and the rest on the image target. `--split
-   image=2,nvram=2,me=1,fit=2,amd=5` sets the workers per target: give a new or changed parser the largest
-   share, and leave two cores free so builds stay fast (`start` warns otherwise).
-2. **Watch:** `fuzz.py status N` shows coverage, corpus size, runs, speed and artifacts by kind. In the background,
-   `fuzz.py wait N` prints the status when the campaign ends. A target first reads its whole corpus, which takes
-   ten minutes and more for the large ones and counts for the hours: a campaign of half an hour hardly fuzzes
-   them. "No artifacts" says nothing without the number of runs. A target that works
-   shows a growing corpus and more than a few runs in a second once it has read its corpus, and a coverage near the
-   one of the campaign before.
+1. **Start:** `harness.py build --only fuzz`, then `fuzz.py start N --hours 8`. The workers of all targets together
+   take every core but two: the same number for each target, but at least one, and the rest for the image target.
+   With fewer than 16 cores that leaves none free, so name the targets. `--split image=2,nvram=2,me=1,fit=2,amd=5`
+   sets the workers per target, and a target it doesn't name doesn't start. Give a new or changed parser the
+   largest share, and leave two cores free so builds stay fast (`start` warns otherwise). A laptop needs its power
+   supply, or it sleeps: `pmset -g batt` tells on a Mac.
+2. **Watch:** `fuzz.py status N` shows coverage, corpus size, runs, speed and artifacts by kind. Look at the speed
+   in the first minutes: a target that runs once in a second finds nothing. In the background, `fuzz.py wait N`
+   prints the status when the campaign ends. A target first reads its whole corpus, which takes ten minutes and
+   more for the large ones and counts for the hours: a campaign of half an hour hardly fuzzes them. "No artifacts"
+   says nothing without the number of runs. A target that works shows a growing corpus and more than a few runs in
+   a second once it has read its corpus, and a coverage near the one of the campaign before.
 3. **Triage early:** a new target usually finds its first bugs in minutes. Fix them, then restart, so the
    campaign doesn't spend hours re-finding the same bug.
 4. **Restart after fixes:**
@@ -145,6 +153,8 @@ Patterns seen before:
   gaps; AMD items stop at 16.
 - **Stack overflow** in two functions calling each other: a reference cycle. A probe that adds nothing to the
   tree has nothing that stops it.
+- **Timeouts while the computer slept:** compare the time of the artifact with `pmset -g log`, and measure the
+  processor time of the input, before you look for a loop.
 - **Slow units** of about 30 s: usually a quadratic loop. Two kinds seen:
   - data copied again for every byte or entry;
   - a check repeated for every table entry over data the entries share, such as microcode extended
