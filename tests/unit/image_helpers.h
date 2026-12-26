@@ -41,11 +41,12 @@ std::string acpiTable(const std::string & signature, const size_t size, const UI
                       const std::string & creatorRevision);
 
 // A file with the given 16 GUID bytes, a valid header checksum, no data checksum, and the state of a valid
-// file for erase polarity 1
+// file for erase polarity 1. Its header has room for 24 bits of the size
 std::string ffsFileWithGuid(const std::string & guid, const UINT8 type, const std::string & body,
                             const UINT8 attributes = 0);
 
-// A file with a GUID of 16 copies of one byte
+// A file with a GUID of 16 copies of one byte. As above, a size of 16 MB or more loses its upper bits, and
+// withSectionHeader() and the like give data of that size the header they need
 std::string ffsFile(const UINT8 guidByte, const UINT8 type, const std::string & body, const UINT8 attributes = 0);
 
 // An FFSv2 volume of erase polarity 1 with one block, holding the files at 8-byte steps, of the given size or

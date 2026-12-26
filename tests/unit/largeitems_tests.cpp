@@ -41,13 +41,20 @@ static const size_t LARGE = 0x1000000;      // No longer fits into 24 bits
 static const size_t OUTER_SIZE = 0x1010000; // Of a volume with room for one of them
 static const size_t NEW_FILE = 0x200;
 
+// A file whose data isn't searched for volumes, as that would take most of the time of a test with 16 MB
+static std::string plainFile(const char letter, const size_t size)
+{
+    const std::string section = ffsSection(EFI_SECTION_COMPATIBILITY16, std::string(size, letter));
+    return ffsFile(letter, EFI_FV_FILETYPE_FREEFORM, section);
+}
+
 // A volume of a size, with the file I, one that takes nearly all of it, and less than a block of free space
 static std::string fullVolume(const size_t size)
 {
     static const size_t ROOM = 0x40;
     const std::string small = fileWith('I', 0x20);
     const size_t used = VOLUME_HEADER + ALIGN8(small.size()) + FILE_HEADER + SECTION_HEADER + ROOM;
-    const std::string files[] = { small, fileWith('G', ALIGN8(size - used) - SECTION_HEADER) };
+    const std::string files[] = { small, plainFile('G', ALIGN8(size - used) - SECTION_HEADER) };
     return withSmallBlocks(ffsVolume(std::vector<std::string>(files, files + 2), size));
 }
 
@@ -584,7 +591,7 @@ TEST_CASE("One question names each volume that becomes one of version 3, and wha
 // A volume section over the limit, with the longer header that it needs. None of the files is over it
 static std::string largeVolumeSection()
 {
-    const std::string files[] = { fileWith('J', LARGE / 2), fileWith('K', LARGE / 2) };
+    const std::string files[] = { plainFile('J', LARGE / 2), plainFile('K', LARGE / 2) };
     const std::string volume = ffsVolume(std::vector<std::string>(files, files + 2), LARGE + BLOCK);
     return textOf(withSectionHeader(toBytes(volumeSection(volume)), true));
 }
