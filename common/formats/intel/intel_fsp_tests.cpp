@@ -12,6 +12,7 @@
  The tests of the parser of the boot manifest of Intel's FSP.
  */
 
+#include <cstddef>
 #include <string>
 #include <vector>
 
@@ -23,8 +24,10 @@
 #include "../../treemodel.h"
 #include "../../types.h"
 #include "../uefi/uefi_file.h"
+#include "../uefi/uefi_section.h"
 #include "intel_fit.h"
 #include "intel_fsp.h"
+#include "intel_fsp_info.h"
 #include "intel_key_signature.h"
 
 namespace {
@@ -69,23 +72,11 @@ static const char* fspManifestSignature =
     "0723E25CF261B3A72D63487D2836EED2BD5B88CA29A422E6F3F304FD63FF5A91FBE17A2D974C24F3CB66ED0181CD9C13"
     "52728F4BC59612A5A039B7071B3FCDFD";
 
-// FSP-T is the page before the last one, whose second range the manifest leaves out. The signature header states
-// the scheme of PKCS#1 v1.5, as real manifests do
-static std::string fspManifest(const std::string & page)
+// Puts the key and the signature behind the lists of a manifest. The signature header states the scheme of
+// PKCS#1 v1.5, as real manifests do
+static std::string withSignature(std::string manifest)
 {
-    std::string manifest = std::string("__FBMS__\x10\0\0\0\0\0\x31\x14\x26\0\x11\x02", 20)
-        + fspHashes(0x0F, "all")
-        + std::string("\x01\0\0\0\0\x02", 6)
-        + fspHashes(0, page.substr(0, 0x400) + page.substr(0x800))
-        + fspHashes(1, "m")
-        + std::string("\0\x03", 2)
-        + fspRange(0x20000, 0xFFFFE000, 0x400)
-        + fspRange(0x30000, 0xFFFFE400, 0x400)
-        + fspRange(0x20000, 0xFFFFE800, 0x800)
-        + "\x01\x01"
-        + fspRange(0x20000, 0, 0x1000);
     put(manifest, 12, manifest.size(), 2);
-
     const std::string modulus = bytesOfHex(manifestKeyModulus);
     const std::string signature = bytesOfHex(fspManifestSignature);
     std::string key(10, '\0');
@@ -104,6 +95,84 @@ static std::string fspManifest(const std::string & page)
         + std::string(modulus.rbegin(), modulus.rend())
         + signatureHeader
         + std::string(signature.rbegin(), signature.rend());
+}
+
+static const char* const MANIFEST_HEADER = "__FBMS__\x10\0\0\0\0\0\x31\x14\x26\0\x11\x02";
+
+// FSP-T is the page before the last one, whose second range the manifest leaves out
+static std::string fspManifest(const std::string & page)
+{
+    return withSignature(std::string(MANIFEST_HEADER, sizeof(INTEL_FSP_MANIFEST_HEADER))
+                         + fspHashes(0x0F, "all")
+                         + std::string("\x01\0\0\0\0\x02", 6)
+                         + fspHashes(0, page.substr(0, 0x400) + page.substr(0x800))
+                         + fspHashes(1, "m")
+                         + std::string("\0\x03", 2)
+                         + fspRange(0x20000, 0xFFFFE000, 0x400)
+                         + fspRange(0x30000, 0xFFFFE400, 0x400)
+                         + fspRange(0x20000, 0xFFFFE800, 0x800)
+                         + "\x01\x01"
+                         + fspRange(0x20000, 0, 0x1000));
+}
+
+static const size_t COMPONENT_SIZE = 0x1000;
+static const size_t LEFT_OUT_START = 0x100;
+static const size_t LEFT_OUT_END = 0x200;
+
+// A volume with the info header of a component, which the manifest numbers one lower than the header does
+static std::string componentVolume(const UINT8 number, const char filling)
+{
+    std::string info(INTEL_FSP_INFO_MIN_SIZE, '\0');
+    info.replace(0, 4, "FSPH");
+    put(info, offsetof(INTEL_FSP_INFO_HEADER, HeaderLength), info.size(), 4);
+    put(info, offsetof(INTEL_FSP_INFO_HEADER, HeaderRevision), INTEL_FSP_INFO_COMPONENT_REVISION, 1);
+    put(info, offsetof(INTEL_FSP_INFO_HEADER, ImageSize), COMPONENT_SIZE, 4);
+    put(info, offsetof(INTEL_FSP_INFO_HEADER, ComponentAttributes), (number + 1) << INTEL_FSP_INFO_COMPONENT_SHIFT,
+        2);
+    return ffsVolume({ ffsFile(0x31, EFI_FV_FILETYPE_RAW, ffsSection(EFI_SECTION_RAW, info)),
+                       ffsFile(0x32, EFI_FV_FILETYPE_RAW, std::string(0x800, filling)) },
+                     COMPONENT_SIZE);
+}
+
+static std::string componentRanges(const UINT8 number, const UINT32 size)
+{
+    return std::string(1, (char)number)
+        + "\x03"
+        + fspRange(0, 0, LEFT_OUT_START)
+        + fspRange(INTEL_FSP_RANGE_NOT_HASHED, LEFT_OUT_START, LEFT_OUT_END - LEFT_OUT_START)
+        + fspRange(0, LEFT_OUT_END, size - LEFT_OUT_END);
+}
+
+static std::string componentHashes(const UINT8 number, const std::string & volume)
+{
+    return fspHashes(number, volume.substr(0, LEFT_OUT_START) + volume.substr(LEFT_OUT_END));
+}
+
+// A manifest of FSP-M and FSP-S, in a page of its own. Its signature isn't right
+static std::string componentManifest(const std::string & fspM, const std::string & fspS, const UINT32 sizeOfS)
+{
+    const std::string manifest = withSignature(std::string(MANIFEST_HEADER, sizeof(INTEL_FSP_MANIFEST_HEADER))
+                                               + fspHashes(0x0F, "all")
+                                               + std::string("\x01\0\0\0\0\x02", 6)
+                                               + componentHashes(INTEL_FSP_COMPONENT_M, fspM)
+                                               + componentHashes(INTEL_FSP_COMPONENT_S, fspS)
+                                               + componentRanges(INTEL_FSP_COMPONENT_M, COMPONENT_SIZE)
+                                               + componentRanges(INTEL_FSP_COMPONENT_S, sizeOfS));
+    return manifest + std::string(COMPONENT_SIZE - manifest.size(), '\xFF');
+}
+
+// A volume whose only file holds another one in packed data
+static std::string packedVolume(const std::string & volume)
+{
+    const std::string section = ffsSection(EFI_SECTION_FIRMWARE_VOLUME_IMAGE, volume);
+    return ffsVolume({ ffsFile(0x33, EFI_FV_FILETYPE_FIRMWARE_VOLUME_IMAGE, lzmaSectionOf(section)) },
+                     COMPONENT_SIZE);
+}
+
+static std::string withChange(std::string bytes, const size_t offset)
+{
+    bytes[offset] = (char)~bytes[offset];
+    return bytes;
 }
 
 TEST_CASE("Intel's FSP boot manifest is an item with its signature and the hash of FSP-T checked")
@@ -231,6 +300,95 @@ TEST_CASE("The FSP boot manifest of another copy of the boot block is checked ag
     REQUIRE(second != std::string::npos);
     CHECK(security.find("FSP-T hash: invalid\n", first) < second);
     CHECK(security.find("FSP-T hash: valid\n", second) != std::string::npos);
+}
+
+TEST_CASE("The hashes of FSP-M and FSP-S are checked over the unpacked components")
+{
+    const std::string fspM = componentVolume(INTEL_FSP_COMPONENT_M, 'm');
+    const std::string fspS = componentVolume(INTEL_FSP_COMPONENT_S, 's');
+    const std::string blank(COMPONENT_SIZE, '\xFF');
+    const size_t leftOut = LEFT_OUT_START + 0x10;
+    const size_t hashed = LEFT_OUT_END + 0x10;
+    const struct {
+        std::string fspM;
+        std::string fspS;
+        UINT32 sizeOfS;
+        const char* results;
+        size_t records; // Of FSP-M, the only one whose bytes are bytes of the image
+        const char* message;
+    } cases[] = {
+        { fspM, fspS, COMPONENT_SIZE, "FSP-M hash: valid\nFSP-S hash: valid\n", 2, NULL },
+        { withChange(fspM, leftOut), withChange(fspS, leftOut), COMPONENT_SIZE,
+          "FSP-M hash: valid\nFSP-S hash: valid\n", 2, NULL },
+        { withChange(fspM, hashed), fspS, COMPONENT_SIZE, "FSP-M hash: invalid\nFSP-S hash: valid\n", 2,
+          "FSP-M has an invalid hash in the Intel FSP boot manifest" },
+        { fspM, withChange(fspS, hashed), COMPONENT_SIZE, "FSP-M hash: valid\nFSP-S hash: invalid\n", 2,
+          "FSP-S has an invalid hash in the Intel FSP boot manifest" },
+        { blank, fspS, COMPONENT_SIZE, "FSP-M hash: not verified, it isn't found\nFSP-S hash: valid\n", 0, NULL },
+        { fspM, fspS, COMPONENT_SIZE + 1,
+          "FSP-M hash: valid\nFSP-S hash: not verified, a range lies outside of it\n", 2, NULL },
+    };
+    for (size_t i = 0; i < sizeof(cases) / sizeof(cases[0]); i++) {
+        CAPTURE(i);
+        const UByteArray image = toBytes(componentManifest(fspM, fspS, cases[i].sizeOfS)
+                                         + cases[i].fspM
+                                         + packedVolume(cases[i].fspS)
+                                         + topVolume(std::vector<std::string>(), 0, COMPONENT_SIZE));
+        TreeModel model;
+        FfsParser parser(&model);
+        REQUIRE(parser.parse(image) == U_SUCCESS);
+        CHECK(ParserInvariants(&model).verify(image).empty());
+        const UModelIndex index = firstItem(model, Types::FspManifest);
+        REQUIRE(index.isValid());
+        CHECK((str(model.info(index)) + "\n").find(cases[i].results) != std::string::npos);
+        CHECK(str(parser.getSecurityInfo()).find(cases[i].results) != std::string::npos);
+        CHECK(hasMessage(parser, "has an invalid hash in the Intel FSP") == (cases[i].message != NULL));
+        if (cases[i].message != NULL)
+            CHECK(messageLevel(parser, cases[i].message) == MessageLevels::Error);
+
+        const std::vector<INTEGRITY_RECORD> integrity = integrityOf(model, index);
+        size_t records = 0;
+        for (size_t k = 0; k < integrity.size(); k++) {
+            if (integrity[k].mechanism != IntegrityMechanisms::FspHash)
+                continue;
+            const UINT32 start = records == 0 ? 0 : (UINT32)LEFT_OUT_END;
+            CHECK(integrity[k].offset == COMPONENT_SIZE + start);
+            records++;
+        }
+        CHECK(records == cases[i].records);
+    }
+}
+
+TEST_CASE("Each copy of the FSP boot manifest is checked against its own components")
+{
+    const std::string top = topVolume(std::vector<std::string>(), 0, COMPONENT_SIZE);
+    const std::string fspS = componentVolume(INTEL_FSP_COMPONENT_S, 's');
+    const std::string first = componentVolume(INTEL_FSP_COMPONENT_M, '1');
+    const std::string second = componentVolume(INTEL_FSP_COMPONENT_M, '2');
+    const std::string firstManifest = componentManifest(first, fspS, COMPONENT_SIZE);
+    const std::string secondManifest = componentManifest(second, fspS, COMPONENT_SIZE);
+    const struct {
+        std::string image;
+        const char* results[2];
+    } cases[] = {
+        { firstManifest + first + fspS + top + secondManifest + second + fspS + top, { "valid", "valid" } },
+        { firstManifest + second + fspS + top + secondManifest + first + fspS + top, { "invalid", "invalid" } },
+        // With another number of components than manifests, one that fits is enough
+        { firstManifest + second + fspS + top + secondManifest + first + second + top, { "valid", "valid" } },
+    };
+    for (size_t i = 0; i < sizeof(cases) / sizeof(cases[0]); i++) {
+        CAPTURE(i);
+        TreeModel model;
+        FfsParser parser(&model);
+        REQUIRE(parser.parse(toBytes(cases[i].image)) == U_SUCCESS);
+        const std::string security = str(parser.getSecurityInfo());
+        const size_t place = security.rfind("Intel FSP boot manifest found");
+        REQUIRE(place != std::string::npos);
+        REQUIRE(place != 0);
+        const std::string label = "FSP-M hash: ";
+        CHECK(security.substr(0, place).find(label + cases[i].results[0] + "\n") != std::string::npos);
+        CHECK(security.substr(place).find(label + cases[i].results[1] + "\n") != std::string::npos);
+    }
 }
 
 TEST_SUITE_END();

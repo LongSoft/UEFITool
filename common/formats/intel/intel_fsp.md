@@ -29,6 +29,8 @@ Version: 10h
 FSP version: 02.11.0026.1431
 Signature: valid
 FSP-T hash: valid
+FSP-M hash: valid
+FSP-S hash: valid
 ```
 
 The Security tab lists all hashes and ranges, the key and the signature.
@@ -44,7 +46,8 @@ The Security tab lists all hashes and ranges, the key and the signature.
 | `INTEL_FSP_RANGE_LIST` for each component | its ranges, each an `INTEL_FSP_RANGE` |
 | key signature | see [intel_key_signature.md](intel_key_signature.md) |
 
-The components are FSP-T (0), FSP-M (1) and FSP-S (2).
+The components are FSP-T (0), FSP-M (1) and FSP-S (2). The ranges of FSP-T are addresses, as it runs in place. Those of the
+other two count from the start of the component, whether it is packed in the flash or not.
 
 ## How it is found
 
@@ -54,13 +57,15 @@ manifest that is the body of a raw file stays with that file.
 ## What is verified
 
 - **Signature:** RSASSA-PSS over the manifest up to its key.
-- **FSP-T hash:** the first SHA-384 or SHA-256 hash, over the ranges that aren't marked as left out.
+- **Hashes of the components:** the first SHA-384 or SHA-256 hash of each, over the ranges that aren't marked as left out.
+  FSP-M and FSP-S are found by their [info headers](intel_fsp_info.md), also in packed data. A component starts with the
+  volume that holds its info header, and the header has its size.
 
 ## Messages
 
 | Number | Level | Message | Meaning |
 |--------|-------|---------|---------|
-| FSP-001 | error | FSP-T has an invalid hash in the Intel FSP boot manifest | FSP-T or its hash was changed |
+| FSP-001 | error | FSP-T has an invalid hash in the Intel FSP boot manifest, or FSP-M or FSP-S | the component or its hash was changed |
 | FSP-002 | error | Intel FSP boot manifest signature is invalid | The manifest was changed |
 | FSP-003 | error | Unable to parse FSP Boot Manifest | the FIT leads to something else, or the manifest is damaged |
 
@@ -69,11 +74,8 @@ manifest that is the body of a raw file stays with that file.
 - **The scheme that the signature states isn't used.** It is the one of PKCS#1 v1.5, but the signatures are PSS.
 - **All copies have the addresses of the last one.** The processor starts from the last copy of the boot block. So the
   ranges of each copy are looked up next to it.
-
-## Not done yet
-
-The hashes of FSP-M and FSP-S aren't verified. Both are compressed in the flash, and their ranges count from the start of
-the unpacked data.
+- **Each copy has its own FSP-M and FSP-S.** They belong together in the order of the image. If there aren't as many of them
+  as manifests, a hash is valid when one of them fits.
 
 ## Not known
 
@@ -81,5 +83,6 @@ What the first list of hashes is for, and who verifies it.
 
 ## For the image builder
 
-FSP-T can't change or move without a new manifest, which needs the key. An integrity record covers the signed part of the
+FSP-T can't change or move without a new manifest, which needs the key, and the other two can't change. A packed component
+has no integrity record, as only bytes of the image can have one. The message about its hash stops such a build. An integrity record covers the signed part of the
 manifest, and a signature block record the key and the signature behind it.

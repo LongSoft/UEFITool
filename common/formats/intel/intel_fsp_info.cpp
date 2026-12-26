@@ -182,8 +182,18 @@ USTATUS parseIntelFspInfo(ParserContext & context, const UByteArray & data, cons
     if (fsp.patches.Signature != 0)
         info.number("Patches", fsp.patches.PatchCount);
 
-    context.model->addItem(localOffset, Types::FspInfoHeader, subtypeOfComponent(header),
-                           UString("FSP info header"), imageId, info.lines(), data, UByteArray(), UByteArray(),
-                           parent);
+    const UINT8 subtype = subtypeOfComponent(header);
+    const UModelIndex index =
+        context.model->addItem(localOffset, Types::FspInfoHeader, subtype, UString("FSP info header"), imageId,
+                               info.lines(), data, UByteArray(), UByteArray(), parent);
+    if (subtype == Subtypes::FspMInfoHeader || subtype == Subtypes::FspSInfoHeader)
+        context.verifyLater(ItemLists::IntelFspInfoHeaders, index);
     return U_SUCCESS;
+}
+
+UINT32 intelFspComponentSize(const TreeModel* model, const UModelIndex & infoHeader)
+{
+    INTEL_FSP_INFO_HEADER header;
+    const UByteArray bytes = model->header(infoHeader);
+    return readInfoHeader(ByteReader(bytes), 0, header) ? (UINT32)header.ImageSize : 0;
 }

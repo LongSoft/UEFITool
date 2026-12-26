@@ -27,7 +27,7 @@ struct RawAreaSearch;
 
 namespace FspMessages {
 enum FspMessage {
-    FspTHashInvalid = MessageFormats::Fsp + 1,
+    ComponentHashInvalid = MessageFormats::Fsp + 1,
     ManifestSignatureInvalid = MessageFormats::Fsp + 2,
     ManifestUnreadable = MessageFormats::Fsp + 3,
 };
@@ -90,7 +90,7 @@ USTATUS parseIntelFspManifest(ParserContext & context, const UByteArray & data, 
 // The main fields of the manifest at the offset, for the entry of the FIT that leads to it
 USTATUS showIntelFspManifest(const UByteArray & data, const UINT32 offset, ItemInfo & info);
 
-// Verifies the signature of each manifest and the hash of FSP-T, once the addresses are known
+// Verifies the signature of each manifest and the hashes of the components, once the addresses are known
 void verifyIntelFspManifests(ParserContext & context);
 
 #endif // INTEL_FSP_H

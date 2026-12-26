@@ -100,6 +100,8 @@ typedef struct INTEL_FSP_PATCH_TABLE_ {
 
 // The size of the header at the offset with those behind it, or 0 if there is none
 UINT32 intelFspInfoSize(RawAreaSearch & search, const UINT32 offset);
+// The size of the component that an info header describes, or 0 if the item is none
+UINT32 intelFspComponentSize(const TreeModel* model, const UModelIndex & infoHeader);
 USTATUS parseIntelFspInfo(ParserContext & context, const UByteArray & data, const UINT32 localOffset,
                           const UModelIndex & parent);
 

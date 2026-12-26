@@ -14,6 +14,7 @@
 
 #include "intel_fsp.h"
 
+#include <algorithm>
 #include <cstring>
 #include <string>
 #include <vector>
@@ -28,6 +29,7 @@
 #include "../../utility.h"
 #include "../formats.h"
 #include "../uefi/uefi_file.h"
+#include "intel_fsp_info.h"
 #include "intel_key_signature.h"
 
 #define ADDRESS_SPACE_SIZE 0x100000000ULL
@@ -275,70 +277,192 @@ static const FspHash* findVerifiableHash(const FspComponent & component)
     return NULL;
 }
 
-// The places of the hashed ranges in the image, or the reason why they can't be verified
+// The bytes that a component's ranges lie in: those of the data from start on, where the first one has the number
+// that origin gives in the ranges
+struct FspComponentPlace {
+    const UByteArray* data;
+    UINT64 start;
+    UINT64 size;
+    UINT64 origin;
+    bool isImage;        // Or unpacked data, whose bytes no integrity record can name
+    const char* outside; // The reason when a range doesn't lie in these bytes
+};
+
+typedef std::vector<std::pair<UINT32, UINT32>> FspRangePlaces;
+
+// The places of the hashed ranges in the data, or the reason why they can't be verified
 static const char* findHashedRanges(ParserContext & context, const FspComponent & component,
-                                    const UINT64 addressDiff, std::vector<std::pair<UINT32, UINT32>> & places)
+                                    const FspComponentPlace & place, FspRangePlaces & places)
 {
-    const UINT64 imageSize = (UINT64)context.openedImage.size();
     UINT64 total = 0;
     for (size_t i = 0; i < component.ranges.size(); i++) {
         const INTEL_FSP_RANGE & range = component.ranges[i];
         if (range.Flags & INTEL_FSP_RANGE_NOT_HASHED)
             continue;
-        const UINT64 offset = (UINT64)range.Base - addressDiff;
-        if (range.Base < addressDiff || offset + range.Size > imageSize)
-            return "a range lies outside of the image";
+        const UINT64 offset = (UINT64)range.Base - place.origin;
+        if (range.Base < place.origin || offset + range.Size > place.size)
+            return place.outside;
         total += range.Size;
         const UINT32 size = range.Size;
-        places.push_back(std::make_pair((UINT32)offset, size));
+        places.push_back(std::make_pair((UINT32)(place.start + offset), size));
     }
     if (places.empty())
         return "it has no ranges";
     return context.takeHashingBudget(total) ? NULL : "there is too much to hash";
 }
 
-static ItemInfo verifyHash(ParserContext & context, const UModelIndex & item, const FspComponent & component,
-                           const UINT64 addressDiff)
+static bool isRightHash(const UByteArray & image, const FspRangePlaces & places, const FspHash & stored)
 {
-    static const char* const label = "FSP-T hash";
-    ItemInfo info;
-    const FspHash* stored = findVerifiableHash(component);
-    if (!stored) {
-        info.notVerified(label, "its algorithm isn't supported");
-        return info;
-    }
-    std::vector<std::pair<UINT32, UINT32>> places;
-    const char* reason = findHashedRanges(context, component, addressDiff, places);
-    if (reason != NULL) {
-        info.notVerified(label, reason);
-        return info;
-    }
-
     UByteArray data;
     for (size_t i = 0; i < places.size(); i++)
-        data += context.openedImage.mid(places[i].first, places[i].second);
+        data += image.mid(places[i].first, places[i].second);
     UINT8 hash[SHA384_HASH_SIZE];
-    if (stored->algorithm == TCG_HASH_ALGORITHM_ID_SHA384)
+    if (stored.algorithm == TCG_HASH_ALGORITHM_ID_SHA384)
         sha384(data.constData(), (unsigned long)data.size(), hash);
     else
         sha256(data.constData(), (unsigned long)data.size(), hash);
-    const bool isValid = memcmp(hash, stored->bytes.data(), stored->bytes.size()) == 0;
-    const UINT8 result = integrityResultOf(isValid);
-    context.integrityGroups++;
-    for (size_t i = 0; i < places.size(); i++) {
-        context.addIntegrity(item, IntegrityMechanisms::FspHash, stored->algorithm, result,
-                             context.integrityGroups, places[i].first, places[i].second);
+    return memcmp(hash, stored.bytes.data(), stored.bytes.size()) == 0;
+}
+
+// What the check of a component's hash came to
+struct FspHashCheck {
+    FspHashCheck() : stored(NULL), reason("it isn't found"), isValid(false), isImage(false) { }
+
+    const FspHash* stored;
+    const char* reason; // Why the hash isn't verified, or NULL
+    FspRangePlaces places;
+    bool isValid;
+    bool isImage; // The places are places in the image
+};
+
+static void checkHash(ParserContext & context, const FspComponent & component, const FspComponentPlace & place,
+                      FspHashCheck & check)
+{
+    check.places.clear();
+    check.isImage = place.isImage;
+    check.reason = findHashedRanges(context, component, place, check.places);
+    if (check.reason == NULL)
+        check.isValid = isRightHash(*place.data, check.places, *check.stored);
+}
+
+// The component whose info header the item is. Its offsets count from the start of the volume with the header
+static void checkComponent(ParserContext & context, const FspComponent & component, const UModelIndex & infoHeader,
+                           FspHashCheck & check)
+{
+    const TreeModel* model = context.model;
+    const UModelIndex volume = model->findParentOfType(infoHeader, Types::Volume);
+    if (!volume.isValid())
+        return;
+    FspComponentPlace place = { };
+    place.outside = "a range lies outside of it";
+    place.size = intelFspComponentSize(model, infoHeader);
+    if (model->inImage(volume)) {
+        place.data = &context.openedImage;
+        place.start = model->base(volume);
+        place.isImage = true;
+        place.size = std::min(place.size, (UINT64)context.openedImage.size() - place.start);
+        checkHash(context, component, place, check);
+        return;
     }
-    if (!isValid) {
-        context.msgError(FspMessages::FspTHashInvalid,
-                         UString("FSP-T has an invalid hash in the Intel FSP boot manifest"), item);
+    const UModelIndex holder = model->parent(volume);
+    if (!context.takeHashingBudget(model->fullSize(holder))) {
+        check.reason = "there is too much to hash";
+        return;
     }
-    info.result(label, isValid);
+    // Offsets below unpacked data count from its start, all others from the header of the item around them
+    const UINT32 headerSize = model->holdsUnpackedData(holder) ? 0 : model->headerSize(holder);
+    const UByteArray bytes = model->wholeBody(holder).mid(model->offset(volume) - headerSize);
+    place.data = &bytes;
+    place.size = std::min(place.size, (UINT64)bytes.size());
+    checkHash(context, component, place, check);
+}
+
+// The info headers of a component's kind, in the order of the image
+static std::vector<UModelIndex> infoHeadersOf(ParserContext & context, const UINT8 component)
+{
+    const UINT8 subtype = component == INTEL_FSP_COMPONENT_M ? Subtypes::FspMInfoHeader : Subtypes::FspSInfoHeader;
+    const std::vector<UModelIndex> & all = context.itemsToVerify[ItemLists::IntelFspInfoHeaders];
+    std::vector<UModelIndex> found;
+    for (size_t i = 0; i < all.size() && found.size() < MAX_VERIFIED_ITEMS; i++)
+        if (context.model->subtype(all[i]) == subtype)
+            found.push_back(all[i]);
+    return found;
+}
+
+static const char* hashLabel(const UINT8 component)
+{
+    switch (component) {
+        case INTEL_FSP_COMPONENT_T: return "FSP-T hash";
+        case INTEL_FSP_COMPONENT_M: return "FSP-M hash";
+        case INTEL_FSP_COMPONENT_S: return "FSP-S hash";
+    }
+    return NULL;
+}
+
+static ItemInfo hashResult(ParserContext & context, const UModelIndex & item, const FspComponent & component,
+                           const FspHashCheck & check)
+{
+    ItemInfo info;
+    if (check.reason != NULL) {
+        info.notVerified(hashLabel(component.number), check.reason);
+        return info;
+    }
+    if (check.isImage) {
+        context.integrityGroups++;
+        for (size_t i = 0; i < check.places.size(); i++) {
+            context.addIntegrity(item, IntegrityMechanisms::FspHash, check.stored->algorithm,
+                                 integrityResultOf(check.isValid), context.integrityGroups, check.places[i].first,
+                                 check.places[i].second);
+        }
+    }
+    if (!check.isValid) {
+        context.msgError(FspMessages::ComponentHashInvalid,
+                         componentName(component.number)
+                             + UString(" has an invalid hash in the Intel FSP boot manifest"),
+                         item);
+    }
+    info.result(hashLabel(component.number), check.isValid);
     return info;
 }
 
-// itemAddress is the address at which the processor sees the manifest
-static void verifyManifest(ParserContext & context, const UModelIndex & item, const UINT64 itemAddress)
+// Which of the manifests this is, and the address at which the processor sees it
+struct FspManifestPlace {
+    size_t number;
+    size_t count;
+    UINT64 address;
+};
+
+// FSP-T runs in place, so its ranges are addresses. Each copy of the boot block comes with its own FSP-M and
+// FSP-S. If there aren't as many of them as manifests, it is enough that one of them fits
+static ItemInfo verifyHash(ParserContext & context, const UModelIndex & item, const FspComponent & component,
+                           const FspManifestPlace & manifest)
+{
+    FspHashCheck check;
+    check.stored = findVerifiableHash(component);
+    if (!check.stored) {
+        check.reason = "its algorithm isn't supported";
+    }
+    else if (component.number == INTEL_FSP_COMPONENT_T) {
+        FspComponentPlace place = { };
+        place.data = &context.openedImage;
+        place.size = (UINT64)context.openedImage.size();
+        place.origin = manifest.address - context.model->base(item);
+        place.outside = "a range lies outside of the image";
+        place.isImage = true;
+        checkHash(context, component, place, check);
+    }
+    else {
+        const std::vector<UModelIndex> headers = infoHeadersOf(context, component.number);
+        const bool isPaired = headers.size() == manifest.count;
+        const size_t first = isPaired ? manifest.number : 0;
+        const size_t end = isPaired ? first + 1 : headers.size();
+        for (size_t i = first; i < end && !check.isValid; i++)
+            checkComponent(context, component, headers[i], check);
+    }
+    return hashResult(context, item, component, check);
+}
+
+static void verifyManifest(ParserContext & context, const UModelIndex & item, const FspManifestPlace & place)
 {
     TreeModel* model = context.model;
     const UByteArray bytes = model->header(item) + model->body(item);
@@ -358,8 +482,8 @@ static void verifyManifest(ParserContext & context, const UModelIndex & item, co
     for (size_t i = 0; i < manifest.components.size(); i++) {
         const FspComponent & component = manifest.components[i];
         security += componentLines(component);
-        if (component.number == INTEL_FSP_COMPONENT_T)
-            results.add(verifyHash(context, item, component, itemAddress - model->base(item)));
+        if (hashLabel(component.number) != NULL)
+            results.add(verifyHash(context, item, component, place));
     }
     model->addInfoLine(item, results.lines());
     if (keySignature.keyHeader.KeyAlgorithm == INTEL_BOOT_GUARD_KEY_ALGORITHM_RSA)
@@ -377,7 +501,11 @@ void verifyIntelFspManifests(ParserContext & context)
     UINT64 imageDiff = context.imageState.addressDiff;
     if (imageDiff >= ADDRESS_SPACE_SIZE)
         imageDiff = ADDRESS_SPACE_SIZE - context.openedImage.size();
-    const UINT64 itemAddress = imageDiff + context.model->base(manifests.back());
-    for (size_t i = 0; i < manifests.size() && i < MAX_VERIFIED_ITEMS; i++)
-        verifyManifest(context, manifests[i], itemAddress);
+    FspManifestPlace place = { };
+    place.count = manifests.size();
+    place.address = imageDiff + context.model->base(manifests.back());
+    for (size_t i = 0; i < manifests.size() && i < MAX_VERIFIED_ITEMS; i++) {
+        place.number = i;
+        verifyManifest(context, manifests[i], place);
+    }
 }

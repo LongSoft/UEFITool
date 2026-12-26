@@ -1009,7 +1009,7 @@ static bool isAboutHashes(const UINT32 message)
         case MeCodeMessages::ModuleHashInvalid:
         case MeCodeMessages::UpdatePartitionHashInvalid:
         case PpamMessages::ModuleHashInvalid:
-        case FspMessages::FspTHashInvalid:
+        case FspMessages::ComponentHashInvalid:
         case InsydeMessages::MeRecoveryHashInvalid:
         case CapsuleMessages::FmpSignatureInvalid:
         case CapsuleMessages::AptioSignatureInvalid:

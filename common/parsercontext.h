@@ -120,6 +120,7 @@ enum {
     HpRangeTables,
     InsydeStoredHashes,
     IntelFspManifests,
+    IntelFspInfoHeaders, // Of FSP-M and FSP-S, whose hashes are in the manifests
     ControllerManifests,
     ControllerFirmware, // Where Intel PFR looks for the hash of its root key
     SignedEneFirmware,
