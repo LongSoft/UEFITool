@@ -14,7 +14,7 @@ permissions:
 jobs:
 # Release builds
   build_release_macos:
-    name: Release build (macOS universal, static Qt 6.5.0)
+    name: Release build (macOS universal, static Qt 6.8.6)
     runs-on: macos-latest
     permissions:
       contents: write
@@ -29,12 +29,12 @@ jobs:
       - name: Unpack Qt
         shell: bash
         working-directory: qt
-        run: sudo 7z x qt-6.5.0-static-universal-macos.7z -o/opt
+        run: sudo 7z x qt-6.8.6-static-universal-macos.7z -o/opt
       - name: Create build directory
         run: cmake -E make_directory ${{runner.workspace}}/build
       - name: Configure everything
         working-directory: ${{runner.workspace}}/build
-        run: cmake -DCMAKE_PREFIX_PATH="/opt/qt-6.5.0-static-universal-macos" -DCMAKE_OSX_ARCHITECTURES="x86_64;arm64" -DCMAKE_OSX_DEPLOYMENT_TARGET="11.0" -DCMAKE_C_FLAGS="-gline-tables-only" -DCMAKE_CXX_FLAGS="-gline-tables-only" ../UEFITool
+        run: cmake -DCMAKE_PREFIX_PATH="/opt/qt-6.8.6-static-universal-macos" -DCMAKE_OSX_ARCHITECTURES="x86_64;arm64" -DCMAKE_OSX_DEPLOYMENT_TARGET="12.0" -DCMAKE_C_FLAGS="-gline-tables-only" -DCMAKE_CXX_FLAGS="-gline-tables-only" ../UEFITool
       - name: Build everything
         working-directory: ${{runner.workspace}}/build
         shell: bash

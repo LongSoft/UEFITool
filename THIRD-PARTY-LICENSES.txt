@@ -249,8 +249,11 @@ UEFITool uses the Qt libraries under the GNU Lesser General Public License
 The packages for macOS and Windows hold Qt inside the program:
 - Qt 5.6.3, in the 32-bit package for Windows, is available under version 2.1
   of the LGPL, with the Qt LGPL Exception version 1.1, or under version 3.
-- Qt 6.5.0, in the other packages for Windows and macOS, is available under
-  version 3 of the LGPL.
+- Qt 6.5.0, in the 64-bit package for Windows, is available under version 3 of
+  the LGPL.
+- Qt 6.8.6, in the package for macOS, is available under version 3 of the LGPL.
+  Its source code is changed: it compiles with newer versions of Xcode, and has
+  corrections of later versions of Qt for windows and docks.
 The packages for other systems use the Qt libraries of the operating system.
 
 These licenses follow below, with version 3 of the GNU General Public License,
@@ -258,13 +261,19 @@ which version 3 of the LGPL refers to, and the BSD license of the startup code
 Qt adds to programs for Windows.
 
 The source code of these versions:
+https://download.qt.io/archive/qt/6.8/6.8.6/
 https://download.qt.io/archive/qt/6.5/6.5.0/
 https://download.qt.io/archive/qt/5.6/5.6.3/
+
+The changes to Qt 6.8.6 are the file qtbase-6.8.6.patch in the archive with the
+built libraries, and config.opt next to it holds the options of the build:
+https://github.com/LongSoft/qt-6-static-universal-macos
 
 The source code of UEFITool is public, so it can be built with another version
 of Qt.
 
 Qt contains third-party code under licenses of its own, listed here:
+https://doc.qt.io/qt-6.8/licenses-used-in-qt.html
 https://doc.qt.io/qt-6.5/licenses-used-in-qt.html
 https://doc.qt.io/archives/qt-5.6/3rdparty.html
 
