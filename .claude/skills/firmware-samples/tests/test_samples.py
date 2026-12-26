@@ -7,6 +7,7 @@ import json
 import lzma
 import os
 import shutil
+import struct
 import subprocess
 import sys
 import tempfile
@@ -113,6 +114,39 @@ class Files(unittest.TestCase):
         for n, expected in ((1, main), (2, chip1)):
             with open(os.path.join(self.dir, 'out', 'R440-%d.bin' % n), 'rb') as f:
                 self.assertEqual(f.read(), expected)
+
+    def test_dell_rbut_cuts_amd_images_by_the_records_behind_them(self):
+        def record(name, data):
+            return (b'Append:' + name).ljust(16, b'\0') + struct.pack('<I', 0x20 + len(data)) + data + b'\0' * 12
+        first, second = b'\xff' * 0x20000 + b'\xaa\x55\xaa\x55' + b'\1' * 0xFFFC, b'\2' * 0x10000
+        # The last character of the signature is the size of the header
+        for signature, size in ((b'$RBUT', 0x54), (b'$RBUl', 0x6C)):
+            with self.subTest(signature=signature):
+                header = signature.ljust(size, b'\0')
+                blob = (header + first + b'checksum' + record(b'BlobRBio', second)
+                        + record(b'DpiFlsh2', b'\3' * 0x40) + record(b'BlobRLoc', b''))
+                path, out = os.path.join(self.dir, 'R7415.cap'), os.path.join(self.dir, 'out-%x' % size)
+                write(path, b'\0' * 0x54 + header + lzma.compress(blob, format=lzma.FORMAT_ALONE))
+                samples.dell_rbut(path, out)
+                self.assertEqual(sorted(os.listdir(out)), ['R7415-1.bin', 'R7415-2.bin'])
+                for n, expected in ((1, first), (2, second)):
+                    with open(os.path.join(out, 'R7415-%d.bin' % n), 'rb') as f:
+                        self.assertEqual(f.read(), expected)
+
+    def test_dell_rbut_leaves_out_data_without_an_image(self):
+        header, err = b'$RBUT'.ljust(0x54, b'\0'), io.StringIO()
+        path, out = os.path.join(self.dir, 'bad.cap'), os.path.join(self.dir, 'out')
+        # No record behind the data, and one behind less than the smallest flash image
+        for data in (b'\1' * 0x10000, b'\1' * 0x100 + b'checksum' + b'Append:BlobRBio\0' + b'\0' * 16):
+            write(path, header + lzma.compress(header + data, format=lzma.FORMAT_ALONE))
+            with contextlib.redirect_stderr(err):
+                samples.dell_rbut(path, out)
+            self.assertFalse(os.path.exists(out))
+        self.assertEqual(err.getvalue().count('no flash image'), 2)
+        # Records without a size or cut off end the list, and what came before them is whole
+        for size in (0, 0x20020):
+            data = b'\1' * 0x10000 + b'checksum' + b'Append:BlobRBio\0' + struct.pack('<I', size) + b'\2' * 0x10000
+            self.assertEqual(samples.dell_flash_images(header + data, len(header)), [b'\1' * 0x10000])
 
     def test_a_flash_image_behind_controller_firmware_is_cut_out(self):
         flash = bytearray(0x3000)

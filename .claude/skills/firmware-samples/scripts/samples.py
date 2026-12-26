@@ -4,7 +4,7 @@
 Run with python3 -I. UEFITOOL_CORPUS, UEFITOOL_BUILDS and UEFITOOL_CORPUS_TOOLS (BIOSUtilities/ and its venv/)
 override the folders below; unpack.py and curate.py are next to this script. A sample directory is
 ROOT/<source>-<number>-<label>/ with the downloads in dl/; unpacking writes x/ (innoextract, BIOSUtilities,
-7zz, unar, and decoders of ThinkPad .FL1 and Dell $RBUT images, HP signed BIOS packages, Surface capsules and
+7zz, unar, and decoders of ThinkPad .FL1 and Dell $RBU images, HP signed BIOS packages, Surface capsules and
 flash images behind controller firmware) and bu2/ (BIOSUtilities over what x/ holds).
   stage SOURCE... FOLDER               copy downloaded files into FOLDER/dl, and folders as stored zips,
                                        since unpack skips folders in dl/
@@ -56,6 +56,10 @@ PICTURE_MAGIC = (b'\x89PNG', b'\xff\xd8\xff', b'GIF8')
 TAR_MAGIC = (0x101, b'ustar')  # in the first header block, not at the start
 FL1_HEADER = 0x52  # the Phoenix BCPVPD header before the packed image of a ThinkPad .FL1 file
 RBUT_HEADER = 0x54  # the Dell $RBUT header before the LZMA stream in a PowerEdge BIOS capsule
+RBUT_RECORD = b'Append:'  # the start of a record's name, of 16 bytes, behind the first flash image
+RBUT_RECORD_HEADER = 0x14  # the name and the size of the whole record
+RBUT_RECORD_END = 0xC  # padding and a checksum behind the data of a record
+RBUT_CHECKSUM = 8  # between the first flash image and the first record
 HP_PREAMBLE = 0x200  # the part count and zeros before the first part of an HP signed BIOS package
 HP_PART_HEADER = 0x120  # a part's type GUID, sizes, version and RSA signature in an HP package
 NESTING = 8  # levels of archives inside archives that unpack opens
@@ -246,17 +250,39 @@ def thinkpad_fl1(path, out):
         f.write(image[:end])
 
 
+def dell_flash_images(blob, header):
+    """The flash images in the data of a Dell update for a machine without an Intel descriptor. The first is behind
+    the header, and each other one is a record of its own"""
+    first = blob.find(RBUT_RECORD, header)
+    while first >= 0 and (first - RBUT_CHECKSUM - header) % MIN_IMAGE:
+        first = blob.find(RBUT_RECORD, first + 1)
+    if first < 0:
+        return []
+    images, pos = [blob[header:first - RBUT_CHECKSUM]], first
+    while blob.startswith(RBUT_RECORD, pos) and pos + RBUT_RECORD_HEADER + RBUT_RECORD_END <= len(blob):
+        name, size = struct.unpack_from('<16sI', blob, pos)
+        if size < RBUT_RECORD_HEADER + RBUT_RECORD_END or pos + size > len(blob):
+            break
+        if name.startswith(b'Append:BlobRBio'):
+            images.append(blob[pos + RBUT_RECORD_HEADER:pos + size - RBUT_RECORD_END])
+        pos += size
+    return images
+
+
 def dell_rbut(path, out):
-    # Dell PowerEdge BIOS capsules: the FMP capsule's image is a $RBUT header and an LZMA stream, which unpacks to
-    # the header again and the flash images one after another, the later ones after a short record naming them
+    # Dell PowerEdge BIOS capsules: the FMP capsule's image is a header and an LZMA stream, which unpacks to the
+    # header again and the flash images one after another, the later ones after a short record naming them. The
+    # header begins with $RBU, and the byte behind that is its size
     with open(path, 'rb') as f:
         data = f.read()
+    at = data.find(b'$RBU')
+    header = data[at + 4]
     try:
-        blob = lzma.LZMADecompressor(lzma.FORMAT_ALONE).decompress(data[data.find(b'$RBUT') + RBUT_HEADER:])
+        blob = lzma.LZMADecompressor(lzma.FORMAT_ALONE).decompress(data[at + header:])
     except lzma.LZMAError as e:
-        print('%s: no LZMA stream after the $RBUT header (%s), skipped' % (path, e), file=sys.stderr)
+        print('%s: no LZMA stream after the $RBU header (%s), skipped' % (path, e), file=sys.stderr)
         return
-    pos, count = 0, 0
+    pos, images = 0, []
     while True:
         sig = blob.find(DESCRIPTOR, pos + 0x10)
         if sig < 0:
@@ -268,14 +294,17 @@ def dell_rbut(path, out):
         if start + end > len(blob):
             # Regions past the data are on a second chip the capsule doesn't hold; chips are a power of 2 in size
             end = 1 << ((len(blob) - start).bit_length() - 1)
-        count += 1
-        os.makedirs(out, exist_ok=True)
+        images.append(blob[start:start + end])
+        pos = start + end
+    images = images or dell_flash_images(blob, header)
+    if not images:
+        print('%s: no flash image in the $RBU data, skipped' % path, file=sys.stderr)
+        return
+    os.makedirs(out, exist_ok=True)
+    for count, image in enumerate(images, 1):
         name = '%s-%d.bin' % (os.path.splitext(os.path.basename(path))[0], count)
         with open(os.path.join(out, name), 'wb') as f:
-            f.write(blob[start:start + end])
-        pos = start + end
-    if not count:
-        print('%s: no Intel image in the $RBUT data, skipped' % path, file=sys.stderr)
+            f.write(image)
 
 
 def flash_behind_firmware(path):
@@ -422,7 +451,7 @@ def cmd_unpack(a):
                 found = 0
                 for p in todo:
                     unpacker = (extract if archive_kind(p) else thinkpad_fl1 if head(p, 6) == b'BCPVPD'
-                                else dell_rbut if b'$RBUT' in head(p, 0x100)
+                                else dell_rbut if b'$RBU' in head(p, 0x100)
                                 else hp_package if is_hp_package(p)
                                 else unpack_surface_capsule if is_surface_capsule(p)
                                 else cut_flash if flash_behind_firmware(p)

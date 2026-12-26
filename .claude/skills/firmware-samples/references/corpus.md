@@ -65,12 +65,14 @@ containers: those are unpacked here, and the images they hold go into the corpus
   whole flash image packed with Okumura's LZSS (4 KB ring, flag bit 1 for a literal), then the flash tool's
   settings. The image ends where its descriptor's last region does, and is named after the BIOS ID in the
   header (`ABCD12WW.bin`). The `.FL2` next to it is flash tool data, not an image.
-- **Dell PowerEdge `$RBUT`** (the `.cap` in a server BIOS package): an FMP capsule (6DCBD5ED-...) whose image,
-  after the 28h-byte FMP image header, is a 54h-byte `$RBUT` header ("Copyright ... Dell Inc.") and an LZMA
-  stream (`lzma.FORMAT_ALONE`). It unpacks to the header again, then the flash images one after another, the
-  later ones after a record naming them (`Append:BlobRBio`). Each image starts 10h before its descriptor
-  signature and ends with its last region; one whose regions run past the data is the first chip of two, and
-  is cut at the largest power of 2 that fits.
+- **Dell PowerEdge `$RBU`** (the `.cap` in a server BIOS package): an FMP capsule (6DCBD5ED-...) whose image, after
+  the 28h-byte FMP image header, is a header ("Copyright ... Dell Inc.") and an LZMA stream (`lzma.FORMAT_ALONE`).
+  The header begins with `$RBU`, and the byte behind that is its size: `T` for 54h or `l` for 6Ch. The stream
+  unpacks to the header again, the first flash image, 8 bytes of checksum, and records: a name of 16 bytes
+  (`Append:BlobRBio` is the flash image of another chip), the size of the whole record, the data, and 0Ch more
+  bytes. `unpack` cuts out images for AMD processors by the records, and Intel images by their descriptors: each
+  starts 10h before its descriptor's signature and ends with its last region. One whose regions run past the data
+  is the first chip of two, and is cut at the largest power of 2 that fits.
 - **Dell Linux update packages** (`.BIN`): a shell script with a tar.gz appended, holding the `.cap` above.
 - **HP signed BIOS packages** (the `.bin` in a SoftPaq): a 200h-byte preamble holding only the part count (1 to
   FFh) and zeros, then the parts back to back up to the end of the file. Each part is a 120h-byte header (type

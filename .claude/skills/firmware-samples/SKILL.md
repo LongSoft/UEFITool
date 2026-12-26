@@ -51,7 +51,7 @@ path per line. The corpus layout is in `references/corpus.md`.
    over everything unpacked, which opens the flash tools' own self-extractors (Insyde iFdPacker, for one).
    It goes on level by level until nothing new unpacks, opens programs that carry an archive after their code
    with 7zz (Intel's ME update tool with its `me.bin`), and decodes five vendor formats itself: ThinkPad
-   `.FL1`, Dell `$RBUT`, HP's signed BIOS packages, Microsoft's Surface capsules, and Intel flash images behind
+   `.FL1`, Dell `$RBU`, HP's signed BIOS packages, Microsoft's Surface capsules, and Intel flash images behind
    controller firmware (see `references/corpus.md`). For a format nothing opens, unpack it by hand into `x/`
    and add an unpacker with a test. Intel's `.BIO` updates need a dump of the same board to become an image:
    `scripts/intel_bio.py`, see `references/intel-bio.md`. Folders in `dl/`, such as the one megadl leaves, are
