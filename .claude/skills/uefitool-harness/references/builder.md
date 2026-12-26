@@ -14,7 +14,7 @@ refused, asked or noted, the lists of changes), or a check of built images.
 | how data is packed, or how a compressed BIOS binary gets another size | the same | `replace-check` over every image, `tasks-check --task amd-binary --task new-amd-binary` and the fuzz targets `deflate` and `lz4` |
 | how headers get longer, or volumes become FFSv3 | `tasks-check --task large-volume --every 20` | the same task over every image, `layout-check` and `boot-test` |
 | how files of coreboot are packed or move | `tasks-check --task coreboot-module --task coreboot-move` | `replace-check` and these tasks over every image, and `boot-test` with an image of coreboot |
-| how microcode updates move | the same | `layout-check --steps 0` and `tasks-check --task larger-microcode --task smaller-microcode` over every image |
+| how microcode updates move, come or go | the same | `layout-check --steps 0` and `tasks-check --task larger-microcode --task smaller-microcode --task microcode-insert --task microcode-remove` over every image |
 | which vendor hashes follow a change | `tasks-check --sets crafted --task unsigned-hash --task one-copy` | the same over every image, and `boot-test` |
 | how the hashes of AMI or Insyde are calculated anew | `vendor-check --every 12` | `vendor-check` |
 | which hashes and signatures the parser finds, and what they cover | `record`, then `verify-check --every 10` | `verify-check` |
@@ -223,6 +223,15 @@ images, without the parser: each entry has to lead to the update it led to, or t
 FITs in copies of the BIOS, which no pointer leads to. After a change of how updates move, do them in every image
 that has a FIT, with `--task larger-microcode` and `--task smaller-microcode`. `harness.py layout-check --steps 0`
 makes only such changes too, to the first, a middle and the last update of each image, and compares the trees.
+
+The tasks `microcode-insert` and `microcode-remove` change the number of updates, and with it that of the entries.
+`fitread.py` then works out from the old bytes which entries each FIT has to have, and compares them in their
+order: a new one right behind that of the neighbour, unless the update came to an empty place that the FIT lists.
+The new update is for a CPU that doesn't exist, and in every second image it is as small as one can be. Many
+images refuse it for lack of room. Updates in slots with gaps, FITs in copies of the BIOS or in volumes without
+files and updates that are alone in their file take other paths through the code. They are rare, so a slice of the
+images can miss them. A FIT that the tree doesn't show is in data that the tool doesn't take apart, and has to
+stay as it is.
 
 The task `foreign-driver` puts a driver that packs badly into the volume with the DXE core. Some images only have
 room for it once their files get another order, so it is the one to run after a change of these steps. It reads the

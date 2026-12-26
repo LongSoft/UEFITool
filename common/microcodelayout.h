@@ -33,9 +33,17 @@ struct TakenRoom {
     UINT32 taken;
 };
 
+// A new update, by its offset in the item
+struct AddedPart {
+    size_t part;
+    UINT32 place;
+    UModelIndex entry; // Of a FIT that leads there already, if any
+};
+
 struct MicrocodeLayout {
     UByteArray body;              // Empty when the updates don't fit
     std::vector<MovedPart> moved; // From the first to the last, by their offsets in the item
+    std::vector<AddedPart> added; // In the same order
     std::vector<TakenRoom> taken;
     UINT32 missing;               // How many bytes are too few
     UModelIndex blockedBy;        // An item that stays and is in the way, or the entry of a FIT that leads to the
@@ -45,7 +53,9 @@ struct MicrocodeLayout {
 };
 
 // Puts microcode updates of other sizes into the body of the item around them, which can be larger than it was.
-// Those behind a larger one move up to the next room, and all keep the alignment they have. Everything else stays
+// Those behind a larger one move up to the next room, and all keep the alignment they have. Everything else stays.
+// A part without an item is a new update, and an update without bytes goes. Those that follow it move into its
+// place. A new one goes to an empty place that an entry of a FIT leads to, or else next to its neighbour
 MicrocodeLayout layOutMicrocode(const TreeModel* model, ItemPlaces & places, const UModelIndex & holder,
                                 const std::vector<VolumePart> & parts, const UINT32 bodySize);
 

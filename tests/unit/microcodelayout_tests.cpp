@@ -275,6 +275,194 @@ TEST_CASE("Zeros in front of unknown data are no room where the flash is empty w
     CHECK(result.layout.missing == 0x400);
 }
 
+namespace Edits {
+enum Edit : UINT8 { InsertBefore, InsertBehind, Remove };
+}
+
+// An update that comes next to one of an image, or goes
+struct NewCount {
+    size_t update;
+    UINT8 edit;
+    UINT32 size;
+};
+
+struct PlacedBytes {
+    UINT32 place;
+    std::string bytes;
+};
+
+// The items around the updates of an image, with some more or fewer updates
+struct Edited {
+    Parsed image;
+    UModelIndex holder;
+    std::vector<VolumePart> parts;
+    MicrocodeLayout layout;
+
+    Edited(const std::string & bytes, const std::vector<NewCount> & edits, const UINT32 growth = 0)
+        : image(bytes),
+          holder(image.model.parent(firstItem(image.model, Types::IntelMicrocode)))
+    {
+        const std::vector<UModelIndex> items = childrenOf(image.model, holder);
+        size_t update = 0;
+        for (size_t i = 0; i < items.size(); i++) {
+            VolumePart part = { items[i], image.model.full(items[i]), 0, UModelIndex() };
+            const bool isUpdate = image.model.type(items[i]) == Types::IntelMicrocode;
+            for (size_t k = 0; k < edits.size() && isUpdate; k++) {
+                if (edits[k].update == update && edits[k].edit == Edits::Remove)
+                    part.bytes = UByteArray();
+            }
+            if (isUpdate)
+                addNew(items[i], update, Edits::InsertBefore, edits);
+            parts.push_back(part);
+            if (isUpdate)
+                addNew(items[i], update, Edits::InsertBehind, edits);
+            update += isUpdate ? 1 : 0;
+        }
+        ItemPlaces places(&image.model);
+        layout = layOutMicrocode(&image.model, places, holder, parts, image.model.bodySize(holder) + growth);
+    }
+
+    void addNew(const UModelIndex & neighbour, const size_t update, const UINT8 edit,
+                const std::vector<NewCount> & edits)
+    {
+        for (size_t i = 0; i < edits.size(); i++) {
+            if (edits[i].update != update || edits[i].edit != edit)
+                continue;
+            const VolumePart part = { UModelIndex(), toBytes(std::string(edits[i].size, 'N')), i, neighbour };
+            parts.push_back(part);
+        }
+    }
+
+    // The body has to hold these bytes at their places, and empty ones everywhere else
+    void check(const std::vector<PlacedBytes> & wanted, const std::vector<UINT32> & newPlaces) const
+    {
+        REQUIRE(layout.missing == 0);
+        std::string expected((size_t)layout.body.size(), '\xFF');
+        REQUIRE(!expected.empty());
+        for (size_t i = 0; i < wanted.size(); i++)
+            expected.replace(wanted[i].place, wanted[i].bytes.size(), wanted[i].bytes);
+        CHECK(textOf(layout.body) == expected);
+        REQUIRE(layout.added.size() == newPlaces.size());
+        for (size_t i = 0; i < newPlaces.size(); i++) {
+            CHECK_FALSE(parts[layout.added[i].part].index.isValid());
+            CHECK(layout.added[i].place == image.model.headerSize(holder) + newPlaces[i]);
+        }
+    }
+};
+
+TEST_CASE("A new update gets the place next to its neighbour, and those behind it move")
+{
+    const std::vector<std::string> old = threeUpdates();
+    const std::string added(UPDATE_SIZE, 'N');
+    const std::string larger(0x800, 'N');
+    const std::string image = threeUpdatesWith(0x1000, false);
+    Edited(image, { { 0, Edits::InsertBehind, UPDATE_SIZE } })
+        .check({ { 0, old[0] }, { 0x400, added }, { 0x800, old[1] }, { 0xC00, old[2] } }, { 0x400 });
+    Edited(image, { { 0, Edits::InsertBefore, UPDATE_SIZE } })
+        .check({ { 0, added }, { 0x400, old[0] }, { 0x800, old[1] }, { 0xC00, old[2] } }, { 0 });
+    Edited(image, { { 1, Edits::InsertBefore, 0x800 } })
+        .check({ { 0, old[0] }, { 0x400, larger }, { 0xC00, old[1] }, { 0x1000, old[2] } }, { 0x400 });
+    const Edited last(image, { { 2, Edits::InsertBehind, 0x800 } });
+    last.check({ { 0, old[0] }, { 0x400, old[1] }, { 0x800, old[2] }, { 0xC00, larger } }, { 0xC00 });
+    CHECK(last.layout.moved.empty());
+    Edited(image, { { 0, Edits::InsertBehind, UPDATE_SIZE }, { 2, Edits::InsertBehind, UPDATE_SIZE } })
+        .check({ { 0, old[0] }, { 0x400, added }, { 0x800, old[1] }, { 0xC00, old[2] }, { 0x1000, added } },
+               { 0x400, 0x1000 });
+}
+
+TEST_CASE("The updates behind one that goes move up as far as they follow each other")
+{
+    const std::vector<std::string> old = threeUpdates();
+    const std::string image = threeUpdatesWith(0x800, false);
+    const Edited first(image, { { 0, Edits::Remove, 0 } });
+    first.check({ { 0, old[1] }, { 0x400, old[2] } }, { });
+    CHECK(first.layout.moved.size() == 2);
+    Edited(image, { { 1, Edits::Remove, 0 } }).check({ { 0, old[0] }, { 0x400, old[2] } }, { });
+    const Edited last(image, { { 2, Edits::Remove, 0 } });
+    last.check({ { 0, old[0] }, { 0x400, old[1] } }, { });
+    CHECK(last.layout.moved.empty());
+    Edited(image, { { 0, Edits::Remove, 0 }, { 1, Edits::Remove, 0 } }).check({ { 0, old[2] } }, { });
+
+    // Behind room, an update keeps its place, and so does one that no FIT leads to
+    std::vector<std::string> parts = old;
+    parts.insert(parts.begin() + 2, std::string(0x400, '\xFF'));
+    Edited(microcodeImage(parts, 0x400, false, { 0, 0x400, 0xC00 }), { { 0, Edits::Remove, 0 } })
+        .check({ { 0, old[1] }, { 0xC00, old[2] } }, { });
+    Edited(microcodeImage(old, 0x400, false, { 0, 0x400 }), { { 0, Edits::Remove, 0 } })
+        .check({ { 0, old[1] }, { 0x800, old[2] } }, { });
+}
+
+TEST_CASE("One update goes and another one comes in the same build")
+{
+    const std::vector<std::string> old = threeUpdates();
+    const std::string larger(0x800, 'N');
+    const std::string image = threeUpdatesWith(0x800, false);
+    Edited(image, { { 0, Edits::Remove, 0 }, { 0, Edits::InsertBehind, 0x800 } })
+        .check({ { 0, larger }, { 0x800, old[1] }, { 0xC00, old[2] } }, { 0 });
+    Edited(image, { { 0, Edits::Remove, 0 }, { 2, Edits::InsertBehind, 0x800 } })
+        .check({ { 0, old[1] }, { 0x400, old[2] }, { 0x800, larger } }, { 0x800 });
+}
+
+TEST_CASE("A new update is aligned as the others are, or follows them as they follow each other")
+{
+    const std::string added(UPDATE_SIZE, 'N');
+    const std::vector<std::string> old = threeUpdates();
+    // A single one says nothing on its alignment, whatever its address is
+    Edited(microcodeImage(std::vector<std::string>(1, old[0]), 0x1000, false, { 0 }),
+           { { 0, Edits::InsertBehind, UPDATE_SIZE } })
+        .check({ { 0, old[0] }, { 0x400, added } }, { 0x400 });
+    // Slots of 800h bytes
+    std::vector<std::string> padded;
+    padded.push_back(old[0] + std::string(0x400, '\xFF'));
+    padded.push_back(old[1] + std::string(0x400, '\xFF'));
+    Edited(microcodeImage(padded, 0x1000, false, { 0, 0x800 }), { { 1, Edits::InsertBehind, UPDATE_SIZE } })
+        .check({ { 0, old[0] }, { 0x800, old[1] }, { 0x1000, added } }, { 0x1000 });
+}
+
+TEST_CASE("A new update goes to an empty place that an entry of a FIT leads to, if it is large enough")
+{
+    const std::vector<std::string> old = threeUpdates();
+    const std::string added(UPDATE_SIZE, 'N');
+    const std::string larger(0x800, 'N');
+    // The places at C00h and 1000h, where the last one goes on to the end at 1C00h
+    const std::string image = microcodeImage(old, 0x1000, false, { 0, 0x400, 0x800, 0xC00, 0x1000 });
+    const Edited small(image, { { 0, Edits::InsertBehind, UPDATE_SIZE } });
+    small.check({ { 0, old[0] }, { 0x400, old[1] }, { 0x800, old[2] }, { 0xC00, added } }, { 0xC00 });
+    CHECK(small.layout.moved.empty());
+    Edited(image, { { 0, Edits::InsertBefore, 0x800 } })
+        .check({ { 0, old[0] }, { 0x400, old[1] }, { 0x800, old[2] }, { 0x1000, larger } }, { 0x1000 });
+    Edited(image, { { 0, Edits::InsertBehind, UPDATE_SIZE }, { 0, Edits::InsertBehind, 0x800 } })
+        .check({ { 0, old[0] }, { 0x400, old[1] }, { 0x800, old[2] }, { 0xC00, added }, { 0x1000, larger } },
+               { 0xC00, 0x1000 });
+    // Two entries that lead to the same place are one place
+    Edited(microcodeImage(old, 0x800, false, { 0, 0x400, 0x800, 0x1000, 0x1000 }),
+           { { 1, Edits::InsertBehind, UPDATE_SIZE } })
+        .check({ { 0, old[0] }, { 0x400, old[1] }, { 0x800, old[2] }, { 0x1000, added } }, { 0x1000 });
+    // Too large for any of them, and next to the others the first one is in the way
+    const Edited tooLarge(image, { { 2, Edits::InsertBehind, 0x1000 } });
+    CHECK(tooLarge.layout.missing == 0x1000);
+    CHECK(tooLarge.image.model.type(tooLarge.layout.blockedBy) == Types::IntelFitEntry);
+}
+
+TEST_CASE("A new update that doesn't fit tells how much is missing")
+{
+    const Edited atEnd(threeUpdatesWith(0x400, false), { { 0, Edits::InsertBehind, 0x800 } });
+    CHECK(atEnd.layout.body.isEmpty());
+    CHECK(atEnd.layout.missing == 0x400);
+    CHECK_FALSE(atEnd.layout.blockedBy.isValid());
+    Edited(threeUpdatesWith(0x400, false), { { 2, Edits::InsertBehind, 0x800 } }, 0x400)
+        .check({ { 0, threeUpdates()[0] },
+                 { 0x400, threeUpdates()[1] },
+                 { 0x800, threeUpdates()[2] },
+                 { 0xC00, std::string(0x800, 'N') } },
+               { 0xC00 });
+    // Nothing leads to the second one, so it can't make room
+    const Edited blocked(microcodeImage(threeUpdates(), 0x800, false, { 0 }),
+                         { { 0, Edits::InsertBehind, UPDATE_SIZE } });
+    CHECK(blocked.layout.missing == 0x400);
+    CHECK(blocked.layout.isUpdateInTheWay);
+}
+
 TEST_CASE("What is missing is told with what is in the way")
 {
     SUBCASE("The end of the file")

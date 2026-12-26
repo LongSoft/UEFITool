@@ -1030,32 +1030,50 @@ std::string microcodeImage(const std::vector<std::string> & parts, const UINT32 
     return microcodeImageWith(parts, room, hasTable, entryOffsets, behind);
 }
 
+static const size_t MICROCODE_IMAGE_SIZE = 0x10000;
+
+// The updates in a raw file, then other files, and the FIT in the last one
+static std::string imageOfMicrocodeFiles(const std::string & updates, const std::vector<std::string> & filesBehind,
+                                         const std::string & fit)
+{
+    const size_t fileHeader = sizeof(EFI_FFS_FILE_HEADER);
+    const size_t firstPad = MICROCODE_FILE_BODY - fileHeader - VOLUME_HEADER_SIZE;
+    std::vector<std::string> files;
+    files.push_back(ffsFile(PAD_FILE_GUID_BYTE, EFI_FV_FILETYPE_PAD, std::string(firstPad - fileHeader, '\xFF')));
+    files.push_back(ffsFile('U', EFI_FV_FILETYPE_RAW, updates));
+    files.insert(files.end(), filesBehind.begin(), filesBehind.end());
+    size_t fitPlace = VOLUME_HEADER_SIZE + fileHeader;
+    for (size_t i = 0; i < files.size(); i++)
+        fitPlace += ALIGN8(files[i].size());
+    files.push_back(ffsFile('F', EFI_FV_FILETYPE_RAW, fit));
+    return topVolume(files, topAddress(MICROCODE_IMAGE_SIZE, fitPlace), MICROCODE_IMAGE_SIZE);
+}
+
+std::string microcodeImageWithFit(const std::vector<std::string> & updates, const UINT32 room,
+                                  const std::string & fit)
+{
+    std::string body;
+    for (size_t i = 0; i < updates.size(); i++)
+        body += updates[i];
+    return imageOfMicrocodeFiles(body + std::string(room, '\xFF'), std::vector<std::string>(), fit);
+}
+
 std::string microcodeImageWith(const std::vector<std::string> & parts, const UINT32 room, const bool hasTable,
                                const std::vector<UINT32> & entryOffsets,
                                const std::vector<std::string> & filesBehind)
 {
-    const size_t imageSize = 0x10000;
-    const size_t fileHeader = sizeof(EFI_FFS_FILE_HEADER);
     std::string body;
     for (size_t i = 0; i < parts.size(); i++)
         body += parts[i];
     body += std::string(room, '\xFF');
     if (hasTable)
         body += amiMicrocodeTable(0x10);
-    const size_t firstPad = MICROCODE_FILE_BODY - fileHeader - VOLUME_HEADER_SIZE;
-    std::vector<std::string> files;
-    files.push_back(ffsFile(PAD_FILE_GUID_BYTE, EFI_FV_FILETYPE_PAD, std::string(firstPad - fileHeader, '\xFF')));
-    files.push_back(ffsFile('U', EFI_FV_FILETYPE_RAW, body));
-    files.insert(files.end(), filesBehind.begin(), filesBehind.end());
-    size_t fitPlace = VOLUME_HEADER_SIZE + fileHeader;
-    for (size_t i = 0; i < files.size(); i++)
-        fitPlace += ALIGN8(files[i].size());
     std::vector<std::pair<UINT64, UINT8>> entries;
-    for (size_t i = 0; i < entryOffsets.size(); i++)
-        entries.push_back(std::make_pair((UINT64)topAddress(imageSize, MICROCODE_FILE_BODY + entryOffsets[i]),
-                                         (UINT8)INTEL_FIT_TYPE_MICROCODE));
-    files.push_back(ffsFile('F', EFI_FV_FILETYPE_RAW, fitTable(entries)));
-    return topVolume(files, topAddress(imageSize, fitPlace), imageSize);
+    for (size_t i = 0; i < entryOffsets.size(); i++) {
+        const UINT32 address = topAddress(MICROCODE_IMAGE_SIZE, MICROCODE_FILE_BODY + entryOffsets[i]);
+        entries.push_back(std::make_pair((UINT64)address, (UINT8)INTEL_FIT_TYPE_MICROCODE));
+    }
+    return imageOfMicrocodeFiles(body, filesBehind, fitTable(entries));
 }
 
 std::string imageWithPointer(const std::string & update, const UINT32 place, const bool hasData)

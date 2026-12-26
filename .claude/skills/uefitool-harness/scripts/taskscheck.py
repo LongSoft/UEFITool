@@ -41,6 +41,7 @@ UPDATE_REVISION, UPDATE_CHECKSUM = 4, 16  # Offsets in the header of a microcode
 FILE_HEADER_SUM = 16
 DRIVER_GROWTH, PATCH_SIZE = 0x200, 0x10
 UPDATE_CHANGE = 0x400  # The sizes of updates are multiples of it
+NEW_CPU = '5A5A5'  # The CPU signature of a new update, which no processor has
 MIN_SECTION, MAX_SECTION = 0x10, 0x100000  # Of a section that grows
 SMALL_PART = 4  # The new driver is a copy of one of the smallest quarter
 FAULT, BROKEN_HASH = 'fault of the program', 'Question broken-hash'
@@ -171,6 +172,16 @@ def updates_in_image(tree):
     return [i for i in tree.items if i['type'] == 'Intel microcode' and i['base'] is not None and signature_of(i)]
 
 
+def updates_outside(tree, holders):
+    """The updates of the image that don't lie in an item of these types"""
+    types = {i['path']: i['type'] for i in tree.items}
+    return [i for i in updates_in_image(tree) if types.get(i['path'].rpartition('.')[0]) not in holders]
+
+
+def shown_fits(tree):
+    return {i['base'] for i in tree.items if i['type'] == 'FIT' and i['base'] is not None}
+
+
 def microcode_task(tree, seed):
     """An update with another revision, and with the checksum that keeps the sum of all its words"""
     update = chosen(updates_in_image(tree), seed)
@@ -184,11 +195,14 @@ def microcode_task(tree, seed):
                            lambda _, found: ['the item moved'] if found['base'] != update['base'] else [])
 
 
+FILE_OF_COREBOOT = ('CBFS file',)  # Its updates are found by its size, so none of them can have another one
+
+
 def resized_microcode_task(tree, seed, change):
     """An update that a FIT leads to, with more or less data. Every entry of each FIT has to lead to what it did"""
     named = {entry.offset for fit in fitread.fits_of(tree.image) for entry in fit.entries
              if entry.type == fitread.MICROCODE}
-    update = chosen([i for i in updates_in_image(tree) if i['base'] in named], seed)
+    update = chosen([i for i in updates_outside(tree, FILE_OF_COREBOOT) if i['base'] in named], seed)
     new = update and fitread.resized(tree.whole(update), change)
     if not new:
         return None
@@ -202,6 +216,77 @@ def larger_microcode_task(tree, seed):
 
 def smaller_microcode_task(tree, seed):
     return resized_microcode_task(tree, seed, -UPDATE_CHANGE)
+
+
+# Items that hold one update, or several as one piece, so that none can come or go
+CONTAINERS_OF_ONE = 'CBFS file', 'CPD partition'
+
+
+def named_updates(tree, count=1):
+    """The updates that a FIT leads to and that can get others beside them, if each FIT leads to so many"""
+    offsets = [{entry.offset for entry in fit.entries if entry.type == fitread.MICROCODE}
+               for fit in fitread.fits_of(tree.image)]
+    updates = updates_outside(tree, CONTAINERS_OF_ONE)
+    if any(len([i for i in updates if i['base'] in named]) < count for named in offsets):
+        return []
+    return [i for i in updates if any(i['base'] in named for named in offsets)]
+
+
+def name_of_update(tree, update):
+    signature = signature_of(update)
+    return with_number('microcode ' + signature, updates_of(tree.items, signature), update)
+
+
+def insert_microcode_task(tree, seed):
+    """An update for one more processor behind one that a FIT leads to. In every second image it is a small one"""
+    beside = chosen(named_updates(tree), seed // 2)
+    if not beside:
+        return None
+    new = tree.whole(beside)
+    if seed % 2 and len(new) > UPDATE_CHANGE:
+        new = make_small(new)
+    new = bytearray(new)
+    struct.pack_into('<I', new, fitread.SIGNATURE_OF_CPU, int(NEW_CPU, 16))
+    new = fitread.with_right_sums(new)
+    empty = {entry.offset for fit in fitread.fits_of(tree.image) for entry in fit.entries
+             if entry.type == fitread.MICROCODE} - {i['base'] for i in updates_in_image(tree)}
+
+    def wrong(result):
+        found = updates_of(result.items, NEW_CPU)
+        out = [] if [result.whole(i) for i in found] == [new] else ["the new update isn't there once"]
+        in_front = [i for i in updates_in_image(result) if found and i['base'] < found[0]['base']]
+        is_beside = in_front and result.whole(max(in_front, key=lambda i: i['base'])) == tree.whole(beside)
+        if found and not is_beside and found[0]['base'] not in empty:
+            out.append("the new update isn't behind the old one")
+        return out + fitread.wrong_with_other_count(tree.image, result.image, beside['base'], new,
+                                                    shown_fits(tree))
+    return Task('insert after %s %s' % (name_of_update(tree, beside), NEW_FILE), {NEW_FILE: new}, wrong)
+
+
+def make_small(update):
+    """The smallest update, with the header of another one"""
+    out = bytearray(update[:UPDATE_CHANGE])
+    struct.pack_into('<II', out, fitread.DATA_SIZE, UPDATE_CHANGE - fitread.HEADER_SIZE, UPDATE_CHANGE)
+    return bytes(out)
+
+
+def remove_microcode_task(tree, seed):
+    """An update that a FIT leads to goes, if that leads to others too"""
+    update = chosen(named_updates(tree, 2), seed)
+    if not update:
+        return None
+    old, count = tree.whole(update), len(updates_in_image(tree)) - 1
+    copies = len([i for i in updates_in_image(tree) if tree.whole(i) == old]) - 1
+
+    def wrong(result):
+        updates, out = updates_in_image(result), []
+        if len([i for i in updates if result.whole(i) == old]) != copies:
+            out.append('the update is still there')
+        if len(updates) != count:
+            out.append('%d updates instead of %d' % (len(updates), count))
+        return out + fitread.wrong_with_other_count(tree.image, result.image, update['base'],
+                                                    shown=shown_fits(tree))
+    return Task('remove ' + name_of_update(tree, update), {}, wrong)
 
 
 def driver_images(tree):
@@ -649,6 +734,7 @@ TASKS = collections.OrderedDict([
     ('microcode', microcode_task), ('driver', driver_task), ('option-rom', option_rom_task),
     ('insert', insert_task), ('remove', remove_task), ('patch', patch_task),
     ('larger-microcode', larger_microcode_task), ('smaller-microcode', smaller_microcode_task),
+    ('microcode-insert', insert_microcode_task), ('microcode-remove', remove_microcode_task),
     ('unsigned-hash', unsigned_hash_task), ('one-copy', one_copy_task), ('table-checksum', table_task),
     ('foreign-driver', foreign_driver_task), ('large-volume', large_volume_task), ('amd-binary', amd_binary_task),
     ('new-amd-binary', new_amd_binary_task), ('coreboot-module', coreboot_module_task),
@@ -672,12 +758,14 @@ USUAL_REFUSALS = ("isn't what a flash chip holds", "can't be packed again")
 NO_ROOM = (' lacks ', ' would move', "can't have another size")
 REFUSALS = {
     'driver': NO_ROOM, 'option-rom': NO_ROOM, 'foreign-driver': NO_ROOM, 'larger-microcode': NO_ROOM,
+    'microcode-insert': NO_ROOM, 'microcode-remove': (" can't be removed",),
     'insert': (*NO_ROOM, 'Volume has room for another executable'), 'large-volume': (' lacks ', "can't hold that"),
     'amd-binary': NO_ROOM, 'new-amd-binary': ("can't hold data of another size",), 'coreboot-module': NO_ROOM,
     'coreboot-move': NO_ROOM}
 
 # What the bytes of an image have to have for some of the tasks
 NEEDS = {'larger-microcode': has_fit, 'smaller-microcode': has_fit,
+         'microcode-insert': has_fit, 'microcode-remove': has_fit,
          'unsigned-hash': vendorhashes.right_hashes, 'one-copy': vendorhashes.right_hashes,
          'amd-binary': has_bios_directory, 'new-amd-binary': has_bios_directory,
          'coreboot-module': has_coreboot_file, 'coreboot-move': has_coreboot_file}

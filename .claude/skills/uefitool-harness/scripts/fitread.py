@@ -15,7 +15,7 @@ POINTER = 0x40  # Below 4 GB
 ENTRY_SIZE = 16
 PAGE = 0x1000  # What blocks are aligned to, from the end of an image
 ALIGNMENT = 8  # Of a table in its block, as the data of a file is a multiple of it away from the end at least
-MICROCODE = 1
+MICROCODE, UNUSED = 1, 0x7F  # Types of entries
 MAX_ENTRIES = 256
 TYPE_MASK = 0x7F
 CHECKSUM_VALID = 0x80
@@ -188,6 +188,86 @@ def leads_right(old, new, before, after, replaced, update):
     return after.offset is not None and new[after.offset:after.offset + len(wanted)] == wanted
 
 
+def expected_entries(old, new, entries, distances, place, added):
+    """The entries that a table has to have, as pairs of an old one and the update it has to lead to now, None for
+    what it led to. place is the offset of an update that goes, or that gets the update `added` behind it"""
+    filled = [e for e in entries if added and e.type == MICROCODE and e.offset is not None
+              and not update_size(old, e.offset) and new[e.offset:e.offset + len(added)] == added]
+    out = []
+    for entry, distance in zip(entries, distances):
+        is_there = entry.type == MICROCODE and entry.offset == place
+        if added or not is_there:
+            out.append((entry, distance, added if entry in filled else None, False))
+        if added and is_there and not filled:
+            out.append((entry, distance, added, True))
+    for n in range(len(out) - 1, -1, -1):
+        if len(out) > len(entries) and out[n][0].type == UNUSED:
+            del out[n]
+    return out
+
+
+def wrong_size(old_entry, new_entry, update):
+    """Whether a new entry states another size than one like the old entry would. Both are bytes"""
+    has_size = any(old_entry[8:11])
+    return int.from_bytes(new_entry[8:11], 'little') != (len(update) // ENTRY_SIZE if has_size else 0)
+
+
+def wrong_checksum(old, new, table, old_end, new_end):
+    """Whether the checksum of a changed table is wrong now. One that was wrong stays where the change doesn't give
+    it another right value: with the same byte stored, the sum is the same too"""
+    was, now = old[table:old_end], new[table:new_end]
+    is_as_wrong = now[15] == was[15] and sum(now) % 256 == sum(was) % 256
+    return bool(now[14] & CHECKSUM_VALID and sum(now) % 256 and not is_as_wrong)
+
+
+def wrong_table(old, new, table, main_top, swap, before, expected):
+    """What is wrong about one table that can have more or fewer entries now"""
+    name, now = 'FIT at %Xh' % table, entries_of(new, table, main_top, swap)
+    if len(now) != len(expected):
+        return ['the %s has %d entries instead of %d' % (name, len(now), len(expected))]
+    wrong = []
+    for n, (entry, (was, distance, update, is_new)) in enumerate(zip(now, expected), 1):
+        offset = None if entry.offset is None or distance is None else entry.offset - distance
+        if update:
+            is_right = entry.type == MICROCODE and offset is not None \
+                and new[offset:offset + len(update)] == update
+        else:
+            is_right = leads_right(old, new, was, entry._replace(offset=offset), None, None)
+        if not is_right:
+            wrong.append('entry %d of the %s leads to other bytes' % (n, name))
+        beside = table + (before.index(was) + 1) * ENTRY_SIZE
+        at = table + n * ENTRY_SIZE
+        if is_new and wrong_size(old[beside:beside + ENTRY_SIZE], new[at:at + ENTRY_SIZE], update):
+            wrong.append('the new entry %d of the %s states a wrong size' % (n, name))
+    old_end, new_end = (table + (len(entries) + 1) * ENTRY_SIZE for entries in (before, now))
+    if len(set(old[old_end:new_end])) > 1:
+        wrong.append('the %s grew over data' % name)
+    if wrong_checksum(old, new, table, old_end, new_end):
+        wrong.append('the checksum of the %s is wrong' % name)
+    return wrong
+
+
+def wrong_with_other_count(old, new, place, added=None, shown=None):
+    """What is wrong about the tables of an image in which the update `added` was put behind the one at an offset,
+    or in which that one was removed. `shown` has the offsets of the tables in the tree: the others are in data
+    that the tool doesn't take apart, such as packed pages, and stay as they are"""
+    wrong, fits = [], fits_of(old)
+    now = {(fit.offset, fit.top) for fit in fits_of(new)}
+    tables_of_old = [(fit.offset, fits[0].top if fit.swap else fit.top, fit.swap, fit.entries,
+                      [0] * len(fit.entries)) for fit in fits]
+    wrong += ['the FIT at %Xh is gone' % fit.offset for fit in fits if (fit.offset, fit.top) not in now]
+    for table, distances in copies_of(old, fits):
+        if shown is not None and table not in shown:
+            continue
+        tables_of_old.append((table, fits[0].top, 0, entries_in_copy(old, table, fits[0].top, distances),
+                              distances))
+    for table, main_top, swap, before, distances in tables_of_old:
+        if not wrong:
+            wrong += wrong_table(old, new, table, main_top, swap, before,
+                                 expected_entries(old, new, before, distances, place, added))
+    return wrong
+
+
 def wrong_after(old, new, replaced, update):
     """What is wrong about the tables of an image in which the update at an offset was replaced by this one"""
     wrong, now, fits = [], {fit.offset: fit for fit in fits_of(new)}, fits_of(old)
@@ -208,8 +288,7 @@ def wrong_after(old, new, replaced, update):
         wrong += ['entry %d of the %s leads to other bytes' % (n, name)
                   for n, (old_entry, new_entry) in enumerate(zip(before, after), 1)
                   if not leads_right(old, new, old_entry, new_entry, replaced, update)]
-        table = new[offset:offset + (len(before) + 1) * ENTRY_SIZE]
-        is_changed = table != old[offset:offset + len(table)]
-        if is_changed and table[14] & CHECKSUM_VALID and sum(table) % 256:
+        end = offset + (len(before) + 1) * ENTRY_SIZE
+        if wrong_checksum(old, new, offset, end, end):
             wrong.append('the checksum of the %s is wrong' % name)
     return wrong

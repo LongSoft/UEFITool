@@ -19,10 +19,13 @@
 #include "bytereader.h"
 #include "compression/lz4.h"
 #include "compression/packing.h"
+#include "fitentries.h"
 #include "formats/amd/amd_psp_file.h"
 #include "formats/ami/ami_hash_file.h"
 #include "formats/coreboot/coreboot_cbfs.h"
+#include "formats/intel/intel_fit.h"
 #include "formats/intel/intel_flash_descriptor.h"
+#include "formats/intel/intel_microcode.h"
 #include "formats/phoenix/phoenix_volume.h"
 #include "formats/uefi/uefi_file.h"
 #include "formats/uefi/uefi_section.h"
@@ -112,11 +115,13 @@ void FfsBuilder::reset()
     newPlaces.clear();
     insertions.clear();
     removedItems.clear();
+    removedUpdates.clear();
     changedItems.clear();
     splitRests.clear();
     distances.clear();
     places.clear();
     newReferences.clear();
+    fitEntryChanges.clear();
     newHashes.clear();
     packedBefore.clear();
     packedReordered.clear();
@@ -240,6 +245,12 @@ bool FfsBuilder::holdsSections(const UModelIndex & index) const
     return model->type(model->index(0, 0, index)) == Types::Section;
 }
 
+// Whether an item is a microcode update among others that can move, so that some can come and go there
+bool FfsBuilder::isUpdateWithPlace(const UModelIndex & index) const
+{
+    return model->type(index) == Types::IntelMicrocode && holdsMovableMicrocode(model, model->parent(index));
+}
+
 UINT8 FfsBuilder::checkInsertion(const UModelIndex & root, const ItemInsertion & insertion)
 {
     const UModelIndex & index = insertion.index;
@@ -252,11 +263,15 @@ UINT8 FfsBuilder::checkInsertion(const UModelIndex & root, const ItemInsertion &
     size_t smallest = sizeof(EFI_COMMON_SECTION_HEADER);
     if (isFile)
         smallest = sizeof(EFI_FFS_FILE_HEADER);
+    const bool isUpdate = insertion.place != InsertPlaces::Into && isUpdateWithPlace(index);
+    if (isUpdate)
+        smallest = sizeof(INTEL_MICROCODE_HEADER);
     const bool isInFront =
         insertion.place == InsertPlaces::Before && model->type(index) == Types::FreeSpace && isFile;
     if (insertion.place != InsertPlaces::Into && !isInFront && isPastFiles(index))
         return ReplaceErrors::NotPlaceable;
-    if ((!isFile && !holdsSections(holder)) || (size_t)insertion.bytes.size() < smallest)
+    const bool canHold = isFile || isUpdate || holdsSections(holder);
+    if (!canHold || (size_t)insertion.bytes.size() < smallest)
         return ReplaceErrors::NotPlaceable;
     insertions[index.internalPointer()].push_back(newItems.size());
     newItems.push_back(&insertion);
@@ -272,10 +287,13 @@ UINT8 FfsBuilder::checkRemoval(const UModelIndex & root, const UModelIndex & ind
     const UModelIndex holder = model->parent(index);
     const bool isFile = model->type(index) == Types::File && holdsFiles(holder);
     const bool isSection = model->type(index) == Types::Section && holdsSections(holder);
-    if (!isFile && !isSection)
+    const bool isUpdate = isUpdateWithPlace(index);
+    if (!isFile && !isSection && !isUpdate)
         return ReplaceErrors::NotPlaceable;
     if (replacementOf(index) || !removedItems.insert(index.internalPointer()).second)
         return ReplaceErrors::Overlapping;
+    if (isUpdate)
+        removedUpdates.push_back(index);
     return ReplaceErrors::None;
 }
 
@@ -438,6 +456,7 @@ void FfsBuilder::startOver(const BuildStart & start)
     newPlaces = start.newPlaces;
     distances.clear();
     newReferences.clear();
+    fitEntryChanges.clear();
     newHashes.clear();
     movedCbfsFiles.clear();
     headerGrowths.clear();
@@ -937,31 +956,95 @@ bool FfsBuilder::markMovedCode(const UModelIndex & index, const Distance & aroun
     return isFound;
 }
 
-// Finds the new addresses for the entries of FITs whose updates moved, so that the next build writes them. Returns
-// whether they are others than this one had
-bool FfsBuilder::markFitEntries()
+// Prepares an entry of a FIT for a change that an update needs, or tells why it can't have one
+bool FfsBuilder::refuseFitChange(const UModelIndex & update, const UModelIndex & entry, const char* what)
 {
-    const std::map<const void*, NewReference> oldReferences = newReferences;
-    newReferences.clear();
+    if (!isOtherwiseChanged(entry) && !isOtherwiseChanged(model->parent(entry)) && markHolders(entry)) {
+        changedItems.insert(entry.internalPointer());
+        return false;
+    }
+    setFailure(ReplaceErrors::HasToStay, update,
+               UString(what) + UString(", but the entry of a FIT that leads to it can't be corrected"), 0, entry);
+    return true;
+}
+
+// Finds the new addresses for the entries of FITs whose updates moved
+bool FfsBuilder::markMovedUpdates()
+{
     for (size_t i = 0; i < movedUpdates.size(); i++) {
         const UModelIndex & update = movedUpdates[i].first;
         const std::vector<UModelIndex> entries = places.entriesLeadingTo(update);
         for (size_t k = 0; k < entries.size(); k++) {
             NewReference change = { };
-            const bool isKnown = model->record(entries[k], change.reference);
-            if (!isKnown || isOtherwiseChanged(entries[k]) || !markHolders(entries[k])) {
-                setFailure(ReplaceErrors::HasToStay, update,
-                           UString("Would move, but the entry of a FIT that leads to it can't be corrected"), 0,
-                           entries[k]);
+            (void)model->record(entries[k], change.reference); // Without it, nothing would lead to the update
+            if (refuseFitChange(update, entries[k], "Would move"))
                 return false;
-            }
             change.value = valueForMoved(change.reference, distances[update.internalPointer()]);
             change.cause = movedUpdates[i].second;
             newReferences[entries[k].internalPointer()] = change;
-            changedItems.insert(entries[k].internalPointer());
         }
     }
-    return newReferences != oldReferences;
+    return true;
+}
+
+// Whether a FIT leads to a place that had no update
+bool FfsBuilder::listsEmptyPlace(const UModelIndex & fit, const UINT32 base)
+{
+    const std::vector<EmptyMicrocodePlace> & emptyPlaces = places.emptyMicrocodePlaces();
+    for (size_t i = 0; i < emptyPlaces.size(); i++) {
+        if (emptyPlaces[i].base == base && model->parent(emptyPlaces[i].entry) == fit)
+            return true;
+    }
+    return false;
+}
+
+// Finds the entries that FITs get for new updates: one next to each that leads to the update beside a new one
+bool FfsBuilder::markNewUpdates()
+{
+    for (size_t i = 0; i < newItems.size(); i++) {
+        const UModelIndex & neighbour = newItems[i]->index;
+        if (!isUpdateWithPlace(neighbour))
+            continue;
+        const std::vector<UModelIndex> entries = places.entriesLeadingTo(neighbour);
+        const UINT32 base = model->base(model->parent(neighbour)) + newPlaces[i];
+        for (size_t k = 0; k < entries.size(); k++) {
+            REFERENCE_RECORD reference = { };
+            (void)model->record(entries[k], reference);
+            if (listsEmptyPlace(model->parent(entries[k]), base))
+                continue;
+            if (refuseFitChange(neighbour, entries[k], "Gets a new update beside it"))
+                return false;
+            const UINT64 address = valueForMoved(reference, base - model->base(neighbour));
+            const NewFitEntry entry = { newItems[i]->place, address, i };
+            fitEntryChanges[entries[k].internalPointer()].added.push_back(entry);
+        }
+    }
+    return true;
+}
+
+bool FfsBuilder::markRemovedUpdates()
+{
+    for (size_t i = 0; i < removedUpdates.size(); i++) {
+        const std::vector<UModelIndex> entries = places.entriesLeadingTo(removedUpdates[i]);
+        for (size_t k = 0; k < entries.size(); k++) {
+            if (refuseFitChange(removedUpdates[i], entries[k], "Would go"))
+                return false;
+            fitEntryChanges[entries[k].internalPointer()].removedWith = removedUpdates[i];
+        }
+    }
+    return true;
+}
+
+// Finds what FITs need for the updates that moved, came or go, so that the next build writes it. Returns whether
+// that is something else than this one had
+bool FfsBuilder::markFitEntries()
+{
+    const std::map<const void*, NewReference> oldReferences = newReferences;
+    const FitEntryChanges oldChanges = fitEntryChanges;
+    newReferences.clear();
+    fitEntryChanges.clear();
+    const bool isMarked = markMovedUpdates() && markNewUpdates() && markRemovedUpdates();
+    return isMarked && (newReferences != oldReferences || fitEntryChanges != oldChanges);
 }
 
 // The alignment a volume asks for, or 1. The parser checks the alignment of volumes of revision 2 at their places
@@ -1384,6 +1467,8 @@ FfsBuilder::BuiltBytes FfsBuilder::buildSplitPart(const UModelIndex & index, con
 UByteArray FfsBuilder::buildNewItem(const UModelIndex & index, const UModelIndex & holder, const size_t number)
 {
     UByteArray item = newItems[number]->bytes;
+    if (isUpdateWithPlace(index))
+        return item;
     VOLUME_RECORD volumeRecord = volumeAround(holder);
     const bool isFile = model->type(holder) == Types::Volume;
     if (isFile)
@@ -1511,11 +1596,111 @@ bool FfsBuilder::insertInto(const UModelIndex & index, std::vector<VolumePart> &
     return true;
 }
 
+// Whether an update that is to go can, as nothing but entries of FITs leads to it
+bool FfsBuilder::checkUpdateGoes(const UModelIndex & update)
+{
+    if (places.canMoveAlone(update))
+        return true;
+    const StayReason reason = places.ownStayReason(update, update);
+    setFailure(ReplaceErrors::HasToStay, update,
+               UString("Can't go, but has to stay, as ") + places.stayReasonToUString(reason), 0, reason.source);
+    return false;
+}
+
+bool FfsBuilder::hasFitEntryChanges(const UModelIndex & index) const
+{
+    if (model->type(index) != Types::IntelFit)
+        return false;
+    for (int i = 0; i < model->rowCount(index); i++) {
+        if (fitEntryChanges.count(model->index(i, 0, index).internalPointer()) > 0)
+            return true;
+    }
+    return false;
+}
+
+// Adds the entries for new updates that go to one side of an entry. They are like that one but for the address
+void FfsBuilder::addFitEntries(const UModelIndex & entry, const UINT8 place, std::vector<UByteArray> & entries)
+{
+    const FitEntryChanges::const_iterator change = fitEntryChanges.find(entry.internalPointer());
+    if (change == fitEntryChanges.end())
+        return;
+    REFERENCE_RECORD reference = { };
+    (void)model->record(entry, reference);
+    for (size_t i = 0; i < change->second.added.size(); i++) {
+        const NewFitEntry & added = change->second.added[i];
+        if (added.place != place)
+            continue;
+        UByteArray bytes = model->full(entry);
+        const DerivedField address = { "Address", reference.field, reference.width, 0, false, added.address };
+        writeField(bytes, address);
+        describeMicrocode(bytes, newItems[added.newItem]->bytes);
+        entries.push_back(bytes);
+        buildCounts.changed += 1;
+        addLogEntry(entry, BuildResults::Inserted,
+                    UString("New entry ")
+                        + UString(insertPlaceName(place))
+                        + usprintf(", with the address %016llXh", (unsigned long long)added.address),
+                    std::vector<UModelIndex>(1, newItems[added.newItem]->index));
+    }
+}
+
+// Puts the entries of a FIT together when some come or go. Unused ones make room for new ones
+void FfsBuilder::buildFitBody(const UModelIndex & index, BuiltBytes & data)
+{
+    const size_t oldCount = (size_t)model->rowCount(index);
+    std::vector<UByteArray> entries;
+    for (int i = 0; i < model->rowCount(index); i++) {
+        const UModelIndex entry = model->index(i, 0, index);
+        addFitEntries(entry, InsertPlaces::Before, entries);
+        const FitEntryChanges::const_iterator change = fitEntryChanges.find(entry.internalPointer());
+        if (change != fitEntryChanges.end() && change->second.removedWith.isValid())
+            addLogEntry(entry, BuildResults::Removed, UString("Removed with its update"),
+                        std::vector<UModelIndex>(1, change->second.removedWith));
+        else
+            entries.push_back(buildItem(entry).bytes);
+        addFitEntries(entry, InsertPlaces::Behind, entries);
+        if (change != fitEntryChanges.end() && !data.changed.isValid())
+            data.changed = entry;
+    }
+    const std::vector<UModelIndex> causes(1, data.changed);
+    const size_t dropped = dropUnusedEntries(entries, oldCount);
+    if (dropped > 0)
+        addLogEntry(index, BuildResults::Tried,
+                    usprintf("Unused entries that give their places to new ones: %u", (UINT32)dropped), causes);
+    for (size_t i = 0; i < entries.size(); i++)
+        data.bytes += entries[i];
+    data.header = fitHeaderFor(model->header(index), entries.size());
+    if (entries.size() == oldCount)
+        return;
+    buildCounts.changed += 1;
+    addLogEntry(index, BuildResults::Changed,
+                usprintf("Number of entries: %u, was %u", (UINT32)entries.size(), (UINT32)oldCount), causes);
+}
+
+// Whether FITs have another size, and no other item does
+static bool onlyFitsHaveOtherSizes(const TreeModel* model, const std::vector<VolumePart> & parts)
+{
+    size_t fits = 0;
+    for (size_t i = 0; i < parts.size(); i++) {
+        const UModelIndex & item = parts[i].index;
+        if ((UINT32)parts[i].bytes.size() == model->fullSize(item))
+            continue;
+        if (model->type(item) != Types::IntelFit)
+            return false;
+        fits++;
+    }
+    return fits > 0;
+}
+
 // Puts the items in an item one after the other, with the bytes that align them. Returns false when there are
 // none, or when they don't fill the item
 bool FfsBuilder::buildItemsIn(const UModelIndex & index, BuiltBytes & data)
 {
     data = BuiltBytes();
+    if (hasFitEntryChanges(index)) {
+        buildFitBody(index, data);
+        return true;
+    }
     std::vector<VolumePart> parts;
     bool hasOtherSizes = false;
     bool hasOtherItems = false;
@@ -1530,6 +1715,12 @@ bool FfsBuilder::buildItemsIn(const UModelIndex & index, BuiltBytes & data)
         hasOtherItems = hasOtherItems || isRemoved || isInserted;
         if (isRemoved) {
             addLogEntry(child, BuildResults::Removed, UString("Removed"));
+            // The ones behind an update move into its place
+            const VolumePart gap = { child, UByteArray(), 0, UModelIndex() };
+            if (isUpdateWithPlace(child) && !checkUpdateGoes(child))
+                return false;
+            if (isUpdateWithPlace(child))
+                parts.push_back(gap);
             (void)insertItems(child, InsertPlaces::Behind, parts);
             continue;
         }
@@ -1567,13 +1758,15 @@ bool FfsBuilder::buildItemsIn(const UModelIndex & index, BuiltBytes & data)
     hasOtherSizes = hasOtherSizes || hasOtherItems || orderOf(index) != FileOrders::Old;
     if (hasOtherSizes && failure.error != ReplaceErrors::None)
         return false;
-    // The rules for places are those of FFS files, and nothing is known to move in volumes with anything else
-    if (hasOtherSizes && holdsFiles(index))
+    // The rules for places are those of FFS files, and nothing is known to move in volumes with anything else. A
+    // FIT among other data in a volume isn't a file
+    const bool changesFitsOnly = !hasOtherItems && onlyFitsHaveOtherSizes(model, parts);
+    if (hasOtherSizes && holdsFiles(index) && !changesFitsOnly)
         return placeFiles(index, parts, data);
     // The ones below only look at items that have another size, and here a file can come from elsewhere
     if (hasOtherSizes && !hasOtherItems && model->type(index) == Types::CbfsFileSystem)
         return placeCbfsFiles(index, parts, data);
-    if (hasOtherSizes && !hasOtherItems && canPlaceMicrocode(index, parts))
+    if (hasOtherSizes && canPlaceMicrocode(index, parts))
         return placeMicrocode(index, parts, data);
     if (hasOtherSizes && !hasOtherItems && canUsePaddingBehind(index, parts))
         return usePaddingBehind(parts, data);
@@ -1769,12 +1962,23 @@ bool FfsBuilder::placeFiles(const UModelIndex & index, const std::vector<VolumeP
     return true;
 }
 
-// Whether an item has places for microcode updates, and only those in it got another size
+// The item of a part, or for a new one the item it is next to
+static UModelIndex itemOf(const VolumePart & part)
+{
+    if (part.index.isValid())
+        return part.index;
+    return part.neighbour;
+}
+
+// Whether an item has places for microcode updates, and only those in it got another size, or a FIT there did
 bool FfsBuilder::canPlaceMicrocode(const UModelIndex & index, const std::vector<VolumePart> & parts) const
 {
     for (size_t i = 0; i < parts.size(); i++) {
-        const bool hasOtherSize = (UINT32)parts[i].bytes.size() != model->fullSize(parts[i].index);
-        if (hasOtherSize && model->type(parts[i].index) != Types::IntelMicrocode)
+        const UModelIndex & item = parts[i].index;
+        if (item.isValid() && (UINT32)parts[i].bytes.size() == model->fullSize(item))
+            continue;
+        const UINT8 type = model->type(itemOf(parts[i]));
+        if (type != Types::IntelMicrocode && type != Types::IntelFit)
             return false;
     }
     return holdsMovableMicrocode(model, index);
@@ -1840,6 +2044,17 @@ bool FfsBuilder::placeMicrocode(const UModelIndex & index, const std::vector<Vol
         movedUpdates.push_back(std::make_pair(item, data.changed));
         addLogEntry(item, BuildResults::Moved, usprintf("Moved from %Xh to %Xh", moved.from, moved.to), causes);
     }
+    for (size_t i = 0; i < layout.added.size(); i++) {
+        const AddedPart & added = layout.added[i];
+        newPlaces[parts[added.part].newItem] = added.place;
+        UString text = usprintf("New item: placed at %Xh", added.place);
+        std::vector<UModelIndex> entries;
+        if (added.entry.isValid()) {
+            text += UString(", where an entry of a FIT leads to already");
+            entries.push_back(added.entry);
+        }
+        addLogEntry(parts[added.part].neighbour, BuildResults::Tried, text, entries);
+    }
     for (size_t i = 0; i < layout.taken.size(); i++) {
         const TakenRoom & room = layout.taken[i];
         addLogEntry(parts[room.part].index, BuildResults::Tried,
@@ -1852,8 +2067,9 @@ bool FfsBuilder::placeMicrocode(const UModelIndex & index, const std::vector<Vol
     return true;
 }
 
-// Whether only compressed BIOS binaries have other sizes, in an item that keeps its own. Directories tell the PSP
-// where to find everything there, so nothing moves. A file or section grows with a binary at its end
+// Whether only compressed BIOS binaries and FITs have other sizes, in an item that keeps its own. Directories tell
+// the PSP where to find everything there, and firmware finds a FIT by its address, so nothing moves. A file or
+// section grows with a binary at its end
 bool FfsBuilder::canUsePaddingBehind(const UModelIndex & index, const std::vector<VolumePart> & parts) const
 {
     const UINT8 type = model->type(index);
@@ -1862,7 +2078,9 @@ bool FfsBuilder::canUsePaddingBehind(const UModelIndex & index, const std::vecto
         const UModelIndex & item = parts[i].index;
         if ((UINT32)parts[i].bytes.size() == model->fullSize(item) && headerGrowthOf(item) == 0)
             continue;
-        if (!isCompressedBios(model, item) || (canGrow && i + 1 == parts.size()))
+        const bool isFit = model->type(item) == Types::IntelFit;
+        const bool isLast = i + 1 == parts.size();
+        if (!isFit && (!isCompressedBios(model, item) || (canGrow && isLast)))
             return false;
     }
     return true;
@@ -1908,13 +2126,16 @@ UINT32 FfsBuilder::roomBehind(const std::vector<VolumePart> & parts, const size_
 std::vector<UModelIndex> FfsBuilder::causesOfSize(const UModelIndex & index) const
 {
     for (size_t i = logEntries.size(); i > 0; i--) {
-        if (logEntries[i - 1].index == index && logEntries[i - 1].result == BuildResults::Packed)
+        const UINT8 result = logEntries[i - 1].result;
+        const bool isCause = result == BuildResults::Packed
+            || (result == BuildResults::Changed && model->type(index) == Types::IntelFit);
+        if (logEntries[i - 1].index == index && isCause && !logEntries[i - 1].causes.empty())
             return logEntries[i - 1].causes;
     }
     return std::vector<UModelIndex>(1, index);
 }
 
-// Gives a compressed BIOS binary the empty bytes it needs. The padding behind it begins later then
+// Gives a compressed BIOS binary or a FIT the empty bytes it needs. The padding behind it begins later then
 bool FfsBuilder::takeBytesBehind(const std::vector<VolumePart> & parts, const size_t part)
 {
     const UModelIndex & binary = parts[part].index;
@@ -1939,7 +2160,8 @@ bool FfsBuilder::takeBytesBehind(const std::vector<VolumePart> & parts, const si
     return false;
 }
 
-// Compressed BIOS binaries take bytes from the empty paddings behind them, or leave more there. All else stays
+// Compressed BIOS binaries and FITs take bytes from the empty paddings behind them, or leave more there. All else
+// stays
 bool FfsBuilder::usePaddingBehind(const std::vector<VolumePart> & parts, BuiltBytes & data)
 {
     data.bytes.clear();
@@ -1976,8 +2198,9 @@ bool FfsBuilder::usePaddingBehind(const std::vector<VolumePart> & parts, BuiltBy
 bool FfsBuilder::canJoin(const UModelIndex & index, const std::vector<VolumePart> & parts, const size_t part) const
 {
     const UModelIndex & item = parts[part].index;
-    const bool isUpdate = model->type(item) == Types::IntelMicrocode || model->type(item) == Types::AmdMicrocode;
-    if (!isUpdate || (UINT32)parts[part].bytes.size() == model->fullSize(item))
+    const UINT8 type = model->type(itemOf(parts[part]));
+    const bool isUpdate = type == Types::IntelMicrocode || type == Types::AmdMicrocode;
+    if (!isUpdate || (item.isValid() && (UINT32)parts[part].bytes.size() == model->fullSize(item)))
         return true;
     const UINT8 subtype = model->subtype(index);
     const bool isRaw =
@@ -1994,7 +2217,7 @@ void FfsBuilder::refuseSizes(const std::vector<VolumePart> & parts, const std::v
             const VolumePart & part = parts[stuck[i]];
             if (isCompressedBios(model, part.index) != (isForBinaries != 0))
                 continue;
-            setFailure(ReplaceErrors::OtherSize, part.index,
+            setFailure(ReplaceErrors::OtherSize, itemOf(part),
                        usprintf("Has %Xh bytes now, but the item around it can't move what follows",
                                 (UINT32)part.bytes.size()));
         }

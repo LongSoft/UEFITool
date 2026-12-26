@@ -254,7 +254,7 @@ static void showUsage(std::ostream & out)
         "LIST is a text file with one change in each line. A single CHANGE is one of\n"
         "  replace ITEM FILE          the whole item, with its header\n"
         "  replace ITEM body FILE     only what is behind the header\n"
-        "  insert before ITEM FILE    a new file or section, also \"after\" or \"into\" an item\n"
+        "  insert before ITEM FILE    a new file, section or microcode, also \"after\" or \"into\" an item\n"
         "  remove ITEM\n"
         "  GUID TYPE P:FIND:WRITE     bytes in the sections of a file, also at an offset with O:OFFSET:WRITE\n"
         "An ITEM is one of\n"

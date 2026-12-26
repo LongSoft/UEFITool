@@ -243,7 +243,7 @@ private:
         UINT32 unpackedSize;   // Of a section whose data got another size, 0 for any other item
         UINT64 unpackerMemory; // That a section has to state now, 0 for any other item
         UINT32 tailSize;       // Of the bytes behind the body, such as those up to the next file of a CBFS
-        UByteArray header;     // Of a payload whose segments got other sizes, empty for any other item
+        UByteArray header;     // Of a payload with segments of other sizes, and of a FIT with other entries
 
         BuiltBytes() : usedSpace(0), unpackedSize(0), unpackerMemory(0), tailSize(0) { }
     };
@@ -273,6 +273,30 @@ private:
 
         bool operator==(const NewReference & other) const { return value == other.value && cause == other.cause; }
     };
+
+    // The entry that a FIT gets for a new microcode update, next to that of the update beside it
+    struct NewFitEntry {
+        UINT8 place; // InsertPlaces::Before or Behind
+        UINT64 address;
+        size_t newItem; // The number of the update
+
+        bool operator==(const NewFitEntry & other) const
+        {
+            return address == other.address && newItem == other.newItem;
+        }
+    };
+
+    // What happens to an entry of a FIT and next to it, as updates come and go
+    struct FitEntryChange {
+        UModelIndex removedWith; // The update that goes, if any
+        std::vector<NewFitEntry> added;
+
+        bool operator==(const FitEntryChange & other) const
+        {
+            return removedWith == other.removedWith && added == other.added;
+        }
+    };
+    typedef std::map<const void*, FitEntryChange> FitEntryChanges; // By the entry
 
     // The bytes that a stored hash gets, as something under it changed
     struct NewHash {
@@ -348,6 +372,7 @@ private:
     std::vector<UINT32> newPlaces; // Of the new items, from the start of the item around them, once they are known
     std::map<const void*, std::vector<size_t>> insertions; // The numbers of the new items, by the item they go to
     std::set<const void*> removedItems;
+    std::vector<UModelIndex> removedUpdates;  // Those of them that are microcode
     std::set<const void*> changedItems;       // Those replaced, and all that hold bytes of changed ones
     std::map<UINT32, UModelIndex> splitRests; // The items with the rest of split data, by the split item's base
     ReplaceResult failure;                    // The first item above a change that can't be built
@@ -357,6 +382,7 @@ private:
     bool hasNewCode; // That has to be linked for its place, and anew when that changes
     std::vector<std::pair<UModelIndex, UModelIndex>> movedUpdates; // With the item whose new size moved them
     std::map<const void*, NewReference> newReferences;             // Of the entries of FITs that lead to them
+    FitEntryChanges fitEntryChanges;
     std::map<const void*, std::map<UINT32, NewHash>> newHashes; // By the item that holds them, and the place in it
     PackedSections packedBefore;                                // By the section. Packing takes long
     PackedSections packedReordered;                             // The same for those with files in another order
@@ -413,6 +439,16 @@ private:
     UINT32 lostCodeAlignment(const UModelIndex & index, const Distance & own);
     bool markMovedCode(const UModelIndex & index, const Distance & around);
     bool markFitEntries();
+    bool refuseFitChange(const UModelIndex & update, const UModelIndex & entry, const char* what);
+    bool markMovedUpdates();
+    bool markNewUpdates();
+    bool markRemovedUpdates();
+    bool isUpdateWithPlace(const UModelIndex & index) const;
+    bool listsEmptyPlace(const UModelIndex & fit, const UINT32 base);
+    bool checkUpdateGoes(const UModelIndex & update);
+    bool hasFitEntryChanges(const UModelIndex & index) const;
+    void addFitEntries(const UModelIndex & entry, const UINT8 place, std::vector<UByteArray> & entries);
+    void buildFitBody(const UModelIndex & index, BuiltBytes & data);
     bool checkNewVolume(const UModelIndex & index, const ItemReplacement & replacement, const Distance & around);
     bool checkPlaces(const UModelIndex & index, const Distance & around, const UModelIndex & moved,
                      const bool isInCore);

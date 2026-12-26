@@ -233,6 +233,9 @@ std::string microcodeImage(const std::vector<std::string> & parts, const UINT32 
 std::string microcodeImageWith(const std::vector<std::string> & parts, const UINT32 room, const bool hasTable,
                                const std::vector<UINT32> & entryOffsets,
                                const std::vector<std::string> & filesBehind);
+// The same with nothing behind the updates but the file with the bytes given, which begin with the FIT
+std::string microcodeImageWithFit(const std::vector<std::string> & updates, const UINT32 room,
+                                  const std::string & fit);
 // An update at the start of an image, 800h empty bytes and unknown data behind it, or only empty bytes, and a FIT
 // with entries for the update and for a part of the BIOS at the place given
 std::string imageWithPointer(const std::string & update, const UINT32 place, const bool hasData = true);

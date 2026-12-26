@@ -18,6 +18,7 @@ WITHOUT WARRANTIES OR REPRESENTATIONS OF ANY KIND, EITHER EXPRESS OR IMPLIED.
 #include "builderfields.h"
 #include "bytereader.h"
 #include "ffsparser.h"
+#include "formats/intel/intel_microcode.h"
 #include "formats/coreboot/coreboot_cbfs.h"
 #include "formats/phoenix/phoenix_volume.h"
 #include "formats/uefi/uefi_file.h"
@@ -149,6 +150,9 @@ static bool isOldPhoenixVolume(const TreeModel & model, const UModelIndex & inde
     return model.type(index) == Types::Volume && model.subtype(index) == Subtypes::PhoenixVolume;
 }
 
+// The largest header of what can be inserted: a file, a section, or a microcode update
+static const int LARGEST_NEW_HEADER = (int)sizeof(INTEL_MICROCODE_HEADER);
+
 // What is wrong with a change by itself
 static UString faultOf(const TreeModel & model, const ImageChange & change, const UINT8 error)
 {
@@ -160,13 +164,21 @@ static UString faultOf(const TreeModel & model, const ImageChange & change, cons
     if (isOldPhoenixVolume(model, change.index) || isOldPhoenixVolume(model, model.parent(change.index)))
         return cantBeDone(model, change)
             + UString(", as the files of older Phoenix firmware can only be replaced");
+    const UINT8 type = model.type(change.index);
+    if (!isInsertion(change.kind) && (type == Types::IntelMicrocode || type == Types::AmdMicrocode))
+        return cantBeDone(model, change) + UString(", as the item around it can't follow that");
     if (!isInsertion(change.kind))
         return cantBeDone(model, change) + UString(", as only files of volumes and sections can");
     ImageChange larger = change;
-    larger.bytes = UByteArray((int)sizeof(EFI_FFS_FILE_HEADER), '\0');
+    larger.bytes = UByteArray(LARGEST_NEW_HEADER, '\0');
     const ItemChanges changes = itemChangesOf(std::vector<ImageChange>(1, larger));
-    if (FfsBuilder(&model).check(model.index(0, 0), changes).error == ReplaceErrors::None)
+    const bool isTooSmall = FfsBuilder(&model).check(model.index(0, 0), changes).error == ReplaceErrors::None;
+    if (isTooSmall && type == Types::IntelMicrocode)
+        return faultOfUpdate(change.bytes);
+    if (isTooSmall)
         return UString("The new data is too small for a file or section");
+    if (type == Types::IntelMicrocode)
+        return cantBeDone(model, change) + UString(", as the item around it has no place for another");
     VOLUME_RECORD volumeRecord = { };
     const bool isAmongFiles = change.kind != ChangeKinds::InsertInto
         && model.record(model.parent(change.index), volumeRecord)
@@ -235,6 +247,11 @@ static bool isSections(const UByteArray & data, const UINT8 ffsVersion, const bo
 static UString dataFaultOf(const TreeModel & model, const ImageChange & change)
 {
     const UModelIndex & index = change.index;
+    const bool isUpdate = model.type(index) == Types::IntelMicrocode;
+    if (isUpdate && isInsertion(change.kind))
+        return faultOfUpdate(change.bytes);
+    if (isUpdate)
+        return UString();
     if (model.type(index) == Types::CbfsFile && change.kind == ChangeKinds::Replace) {
         if (isWholeCbfsFile(change.bytes))
             return UString();
@@ -369,7 +386,7 @@ static bool suitsType(const TreeModel & model, const UModelIndex & index, const 
         case ChangeKinds::ReplaceBody:  return isVolumeOrPart && !model.hasEmptyHeader(index);
         case ChangeKinds::InsertBefore:
         case ChangeKinds::InsertBehind:
-        case ChangeKinds::Remove:       return isPart;
+        case ChangeKinds::Remove:       return isPart || type == Types::IntelMicrocode;
         case ChangeKinds::InsertInto:
         case ChangeKinds::Keep:         return isVolumeOrPart;
     }
@@ -380,8 +397,8 @@ bool BuildSession::allows(const UModelIndex & index, const UINT8 kind) const
 {
     if (!index.isValid() || !suitsType(*model, index, kind))
         return false;
-    // Data that is large enough for a file and for a section, as only the item is in question
-    const ImageChange change = { kind, index, UByteArray((int)sizeof(EFI_FFS_FILE_HEADER), '\0'), UString() };
+    // Data that is large enough for whatever can go there, as only the item is in question
+    const ImageChange change = { kind, index, UByteArray(LARGEST_NEW_HEADER, '\0'), UString() };
     const ItemChanges changes = itemChangesOf(std::vector<ImageChange>(1, change));
     return FfsBuilder(model).checkAlone(model->index(0, 0), changes) == ReplaceErrors::None;
 }

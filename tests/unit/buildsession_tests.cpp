@@ -233,7 +233,7 @@ TEST_CASE("An item allows what the menu offers for it, whatever else is in the l
     CHECK(allowedKinds(session, before.raw('B')) == "");
 }
 
-TEST_CASE("Items around volumes can only be replaced, and those in packed data like all others")
+TEST_CASE("Items around volumes can only be replaced but for microcode, and those in packed data like all others")
 {
     const std::string packed =
         ffsFile('P', EFI_FV_FILETYPE_FREEFORM, zlibSection(ffsSection(EFI_SECTION_RAW, "x")));
@@ -244,7 +244,7 @@ TEST_CASE("Items around volumes can only be replaced, and those in packed data l
     CHECK(allowedKinds(session, root) == "");
     const UModelIndex microcode = firstItem(before.model, Types::IntelMicrocode);
     REQUIRE(microcode.isValid());
-    CHECK(allowedKinds(session, microcode) == "1");
+    CHECK(allowedKinds(session, microcode) == "1346");
     const UModelIndex padding = firstItem(before.model, Types::Padding);
     REQUIRE(padding.isValid());
     CHECK(allowedKinds(session, padding) == "1");

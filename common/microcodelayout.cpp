@@ -30,19 +30,28 @@ namespace {
 // What takes a place in the body: an item, or the empty place that an entry of a FIT leads to, which has no size
 struct Piece {
     size_t part; // Its number, or that of all parts for an empty place
-    UModelIndex index;
+    UModelIndex index; // The entry for an empty place, also for a new update that goes there
     UINT32 oldPlace;
     UINT64 place;
     UINT32 size;
     UINT32 room; // Empty bytes in front of the item that belong to it in the tree
     bool canMove;
     bool isAtEnd; // It keeps its distance to the end
+    bool isNew;
 };
 
-// Where updates can begin: at every step from the first place on
+// A place without an update that an entry of a FIT leads to
+struct EmptyPlace {
+    UModelIndex entry;
+    UINT32 place;
+    UINT64 end; // Of the room there
+};
+
+// Where updates can begin: at every step from the first place on. New ones can have a smaller step
 struct UpdatePlaces {
     UINT64 first;
     UINT64 step;
+    UINT64 newStep;
 };
 
 } // namespace
@@ -119,6 +128,11 @@ static UINT32 roomInFront(const TreeModel* model, ItemPlaces & places, const Vol
     return size;
 }
 
+static bool isRemoved(const VolumePart & part)
+{
+    return part.index.isValid() && part.bytes.isEmpty();
+}
+
 static UINT64 greatestCommonDivisor(UINT64 left, UINT64 right)
 {
     while (right != 0) {
@@ -129,8 +143,15 @@ static UINT64 greatestCommonDivisor(UINT64 left, UINT64 right)
     return left;
 }
 
+// The smallest step that keeps to two alignments
+static UINT64 commonStep(const UINT64 left, const UINT64 right)
+{
+    return left / greatestCommonDivisor(left, right) * right;
+}
+
 // Updates keep the alignment that all of them have, by their addresses. AMI's table states another one, which
-// counts from the start of the body and can be the size of a slot. It holds if all updates keep to it
+// counts from the start of the body and can be the size of a slot. It holds if all updates keep to it. Where each
+// update begins at the end of the one before, only their sizes make the alignment, and a new one follows too
 static UpdatePlaces findUpdatePlaces(const TreeModel* model, const UModelIndex & holder,
                                      const std::vector<VolumePart> & parts)
 {
@@ -140,39 +161,160 @@ static UpdatePlaces findUpdatePlaces(const TreeModel* model, const UModelIndex &
     UINT32 addressBits = 0;
     UINT64 stated = 0;
     std::vector<UINT32> updates;
+    bool areInSlots = false;
+    UINT32 end = 0;
     for (size_t i = 0; i < parts.size(); i++) {
+        if (!parts[i].index.isValid())
+            continue;
         const UINT32 place = placeOf(model, holder, parts[i].index);
         AMI_MICROCODE_TABLE table = { };
         if (model->type(parts[i].index) == Types::AmiMicrocodeTable && ByteReader(parts[i].bytes).read(0, table))
             stated = table.Alignment;
         if (model->type(parts[i].index) != Types::IntelMicrocode)
             continue;
+        areInSlots = areInSlots || (!updates.empty() && place != end);
+        end = place + model->fullSize(parts[i].index);
         updates.push_back(place);
         addressBits |= place + distance;
     }
-    UpdatePlaces found = { 0, 1 };
+    UpdatePlaces found = { 0, 1, 1 };
     if (!updates.empty())
         found.first = updates[0];
     if (addressBits != 0)
         found.step = addressBits & (0U - addressBits);
+    found.newStep = found.step;
+    if (!areInSlots)
+        found.newStep = std::min(found.step, (UINT64)INTEL_MICROCODE_SIZE_UNIT);
     bool isKept = stated != 0;
     for (size_t i = 0; i < updates.size() && isKept; i++)
         isKept = updates[i] % stated == 0;
-    if (isKept)
-        found.step = found.step / greatestCommonDivisor(found.step, stated) * stated;
+    if (isKept) {
+        found.step = commonStep(found.step, stated);
+        found.newStep = commonStep(found.newStep, stated);
+    }
     found.first %= found.step;
     return found;
 }
 
-static UINT64 nextPlace(const UpdatePlaces & updatePlaces, const UINT64 end)
+static UINT64 nextPlace(const UpdatePlaces & updatePlaces, const UINT64 end, const bool isNew)
 {
-    const UINT64 past = (end + updatePlaces.step - updatePlaces.first) % updatePlaces.step;
-    return past == 0 ? end : end + updatePlaces.step - past;
+    const UINT64 step = isNew ? updatePlaces.newStep : updatePlaces.step;
+    const UINT64 past = (end + step - updatePlaces.first % step) % step;
+    return past == 0 ? end : end + step - past;
 }
 
 static bool isInFrontOf(const Piece & left, const Piece & right)
 {
     return left.place < right.place;
+}
+
+// Updates that follow each other behind one that goes
+struct UpdateRun {
+    bool isOpen;
+    UINT32 start; // The place of the one that goes, where the next one can begin now
+    UINT32 end;   // Of the last one, by the old places
+};
+
+// The place of a new update next to its neighbour, by the old places
+static Piece newPiece(const TreeModel* model, const UModelIndex & holder, const std::vector<VolumePart> & parts,
+                      const size_t part)
+{
+    UINT32 place = placeOf(model, holder, parts[part].neighbour);
+    for (size_t i = 0; i < part; i++) {
+        if (parts[i].index == parts[part].neighbour)
+            place += model->fullSize(parts[i].index);
+    }
+    const Piece piece = {
+        part, UModelIndex(), place, place, (UINT32)parts[part].bytes.size(), 0, true, false, true
+    };
+    return piece;
+}
+
+// Lets a piece begin at the place of an update that goes, if it follows that one without a gap
+static void joinRun(UpdateRun & run, Piece & piece)
+{
+    run.isOpen = run.isOpen && piece.canMove && piece.oldPlace == run.end;
+    if (!run.isOpen)
+        return;
+    piece.place = run.start;
+    if (!piece.isNew)
+        run.end = piece.oldPlace + piece.size;
+}
+
+static std::vector<EmptyPlace> findEmptyPlaces(const TreeModel* model, ItemPlaces & places,
+                                               const UModelIndex & holder, const std::vector<Piece> & rooms)
+{
+    std::vector<EmptyPlace> found;
+    const UINT64 start = (UINT64)model->base(holder) + model->headerSize(holder);
+    const std::vector<EmptyMicrocodePlace> & all = places.emptyMicrocodePlaces();
+    for (size_t i = 0; i < all.size(); i++) {
+        if (all[i].base < start)
+            continue;
+        const EmptyPlace empty = { all[i].entry, (UINT32)(all[i].base - start), 0 };
+        bool isInRoom = false;
+        for (size_t k = 0; k < rooms.size() && !isInRoom; k++)
+            isInRoom = empty.place >= rooms[k].place && empty.place - rooms[k].place < rooms[k].size;
+        if (isInRoom)
+            found.push_back(empty);
+    }
+    return found;
+}
+
+// The room at an empty place ends with the next item, the next such place, or the body
+static void limitRooms(std::vector<EmptyPlace> & emptyPlaces, const std::vector<Piece> & pieces,
+                       const UINT32 bodySize)
+{
+    for (size_t i = 0; i < emptyPlaces.size(); i++) {
+        EmptyPlace & empty = emptyPlaces[i];
+        empty.end = std::max(bodySize, empty.place);
+        for (size_t k = 0; k < pieces.size(); k++) {
+            if (!pieces[k].isNew && pieces[k].oldPlace > empty.place)
+                empty.end = std::min(empty.end, (UINT64)pieces[k].oldPlace);
+        }
+        for (size_t k = 0; k < emptyPlaces.size(); k++) {
+            if (emptyPlaces[k].place > empty.place)
+                empty.end = std::min(empty.end, (UINT64)emptyPlaces[k].place);
+        }
+    }
+}
+
+// Whether the FIT with an entry leads to an update as well. One in a copy of the BIOS leads to those of the copy
+static bool isInFitOf(const TreeModel* model, ItemPlaces & places, const UModelIndex & entry,
+                      const UModelIndex & update)
+{
+    const std::vector<UModelIndex> entries = places.entriesLeadingTo(update);
+    for (size_t i = 0; i < entries.size(); i++) {
+        if (model->parent(entries[i]) == model->parent(entry))
+            return true;
+    }
+    return false;
+}
+
+// Gives each new update the first empty place with enough room that the FIT of its neighbour lists, if there is
+// one
+static void useEmptyPlaces(const TreeModel* model, ItemPlaces & places, const std::vector<VolumePart> & parts,
+                           std::vector<EmptyPlace> & emptyPlaces, std::vector<Piece> & pieces)
+{
+    for (size_t i = 0; i < pieces.size(); i++) {
+        Piece & piece = pieces[i];
+        size_t number = piece.isNew ? 0 : emptyPlaces.size();
+        while (number < emptyPlaces.size()
+               && (emptyPlaces[number].end - emptyPlaces[number].place < piece.size
+                   || !isInFitOf(model, places, emptyPlaces[number].entry, parts[piece.part].neighbour)))
+            number++;
+        if (number == emptyPlaces.size())
+            continue;
+        const EmptyPlace used = emptyPlaces[number];
+        piece.index = used.entry;
+        piece.oldPlace = used.place;
+        piece.place = used.place;
+        piece.canMove = false;
+        // Several entries can lead there
+        for (size_t k = emptyPlaces.size(); k > 0; k--) {
+            if (emptyPlaces[k - 1].place == used.place)
+                emptyPlaces.erase(emptyPlaces.begin() + (std::ptrdiff_t)(k - 1));
+        }
+    }
 }
 
 // The items that take a place, and the empty places that entries of a FIT lead to, in their order
@@ -181,17 +323,31 @@ static std::vector<Piece> collectPieces(const TreeModel* model, ItemPlaces & pla
 {
     std::vector<Piece> pieces;
     std::vector<Piece> rooms;
+    UpdateRun run = { false, 0, 0 };
     for (size_t i = 0; i < parts.size(); i++) {
         const UModelIndex & index = parts[i].index;
+        if (!index.isValid()) {
+            Piece added = newPiece(model, holder, parts, i);
+            joinRun(run, added);
+            pieces.push_back(added);
+            continue;
+        }
         const UINT32 oldPlace = placeOf(model, holder, index);
-        Piece piece = { i, index, oldPlace, oldPlace, (UINT32)parts[i].bytes.size(), 0, false, false };
+        if (isRemoved(parts[i])) {
+            if (!run.isOpen || run.end != oldPlace)
+                run.start = oldPlace;
+            run.isOpen = true;
+            run.end = oldPlace + model->fullSize(index);
+            continue;
+        }
+        Piece piece = { i, index, oldPlace, oldPlace, (UINT32)parts[i].bytes.size(), 0, false, false, false };
         if (isRoom(model, places, parts[i])) {
             rooms.push_back(piece);
             continue;
         }
         piece.room = roomInFront(model, places, parts[i]);
         if (piece.room > 0) {
-            const Piece front = { i, index, oldPlace, oldPlace, piece.room, 0, false, false };
+            const Piece front = { i, index, oldPlace, oldPlace, piece.room, 0, false, false, false };
             rooms.push_back(front);
             piece.oldPlace += piece.room;
             piece.place += piece.room;
@@ -203,25 +359,23 @@ static std::vector<Piece> collectPieces(const TreeModel* model, ItemPlaces & pla
             && places.stayReason(index).reason == StayReasons::None;
         if (piece.isAtEnd)
             piece.place = bodySize - std::min(bodySize, piece.size);
+        else
+            joinRun(run, piece);
         pieces.push_back(piece);
     }
     // Behind the old end of the body everything is room, whatever lay there
     const UINT32 oldSize = std::min(model->bodySize(holder), bodySize);
-    const Piece behind = { parts.size(), UModelIndex(), oldSize, oldSize, bodySize - oldSize, 0, false, false };
+    const Piece behind = { parts.size(), UModelIndex(), oldSize, oldSize, bodySize - oldSize, 0,
+                           false,        false,         false };
     rooms.push_back(behind);
 
-    const UINT64 start = (UINT64)model->base(holder) + model->headerSize(holder);
-    const std::vector<EmptyMicrocodePlace> & emptyPlaces = places.emptyMicrocodePlaces();
+    std::vector<EmptyPlace> emptyPlaces = findEmptyPlaces(model, places, holder, rooms);
+    limitRooms(emptyPlaces, pieces, bodySize);
+    useEmptyPlaces(model, places, parts, emptyPlaces, pieces);
     for (size_t i = 0; i < emptyPlaces.size(); i++) {
-        if (emptyPlaces[i].base < start)
-            continue;
-        const UINT32 place = (UINT32)(emptyPlaces[i].base - start);
-        bool isInRoom = false;
-        for (size_t k = 0; k < rooms.size() && !isInRoom; k++)
-            isInRoom = place >= rooms[k].place && place - rooms[k].place < rooms[k].size;
-        const Piece piece = { parts.size(), emptyPlaces[i].entry, place, place, 0, 0, false, false };
-        if (isInRoom)
-            pieces.push_back(piece);
+        const UINT32 place = emptyPlaces[i].place;
+        const Piece piece = { parts.size(), emptyPlaces[i].entry, place, place, 0, 0, false, false, false };
+        pieces.push_back(piece);
     }
     std::stable_sort(pieces.begin(), pieces.end(), isInFrontOf);
     return pieces;
@@ -252,9 +406,11 @@ static std::vector<UINT64> findSwapBlocks(const TreeModel* model, ItemPlaces & p
 // addresses there, so an update across the start of a block is torn, and one behind it isn't where the FIT says
 static UINT64 bytesInSwapBlock(const TreeModel* model, const std::vector<UINT64> & swapBlocks, const Piece & piece)
 {
-    if (model->type(piece.index) != Types::IntelMicrocode)
+    if (!piece.isNew && model->type(piece.index) != Types::IntelMicrocode)
         return 0;
-    const UINT64 oldEnd = (UINT64)piece.oldPlace + model->fullSize(piece.index);
+    UINT64 oldEnd = piece.oldPlace;
+    if (!piece.isNew)
+        oldEnd += model->fullSize(piece.index);
     const UINT64 end = piece.place + piece.size;
     for (size_t i = 0; i < swapBlocks.size(); i++) {
         if (oldEnd <= swapBlocks[i] && end > swapBlocks[i])
@@ -271,8 +427,8 @@ static bool placePieces(const TreeModel* model, const UpdatePlaces & updatePlace
     UINT64 end = 0;
     for (size_t i = 0; i < pieces.size(); i++) {
         Piece & piece = pieces[i];
-        if (piece.place < end && piece.canMove)
-            piece.place = nextPlace(updatePlaces, end);
+        if (piece.canMove && (piece.isNew || piece.place < end))
+            piece.place = nextPlace(updatePlaces, std::max(end, piece.place), piece.isNew);
         if (piece.place < end) {
             layout.missing = atMost32Bits(end - piece.place);
             if (!piece.isAtEnd)
@@ -300,6 +456,8 @@ static UByteArray emptyBody(const TreeModel* model, ItemPlaces & places, const U
     std::vector<char> fills(parts.size(), 0);
     std::vector<size_t> rooms;
     for (size_t i = 0; i < parts.size(); i++) {
+        if (!parts[i].index.isValid())
+            continue;
         if (isRoom(model, places, parts[i]) || roomInFront(model, places, parts[i]) > 0)
             rooms.push_back(i);
     }
@@ -315,8 +473,10 @@ static UByteArray emptyBody(const TreeModel* model, ItemPlaces & places, const U
         fills[i - 1] = fill;
     }
     UByteArray body;
-    for (size_t i = 0; i < parts.size(); i++)
-        body += UByteArray((int)model->fullSize(parts[i].index), fills[i]);
+    for (size_t i = 0; i < parts.size(); i++) {
+        if (parts[i].index.isValid())
+            body += UByteArray((int)model->fullSize(parts[i].index), fills[i]);
+    }
     const UINT32 oldSize = std::min((UINT32)body.size(), bodySize);
     return body.left((int)oldSize) + UByteArray((int)(bodySize - oldSize), lastFill);
 }
@@ -344,6 +504,11 @@ MicrocodeLayout layOutMicrocode(const TreeModel* model, ItemPlaces & places, con
             layout.taken.push_back(taken);
         }
         const UINT32 headerSize = model->headerSize(holder);
+        if (piece.isNew) {
+            const AddedPart added = { piece.part, headerSize + (UINT32)piece.place, piece.index };
+            layout.added.push_back(added);
+            continue;
+        }
         const MovedPart moved = { piece.part, headerSize + piece.oldPlace, headerSize + (UINT32)piece.place };
         if (moved.from != moved.to)
             layout.moved.push_back(moved);
@@ -357,7 +522,10 @@ UINT32 largestMicrocodeThatFits(const TreeModel* model, ItemPlaces & places, con
 {
     size_t larger = parts.size();
     for (size_t i = 0; i < parts.size(); i++) {
-        if ((UINT32)parts[i].bytes.size() <= model->fullSize(parts[i].index))
+        UINT32 oldSize = 0;
+        if (parts[i].index.isValid())
+            oldSize = model->fullSize(parts[i].index);
+        if ((UINT32)parts[i].bytes.size() <= oldSize)
             continue;
         if (larger != parts.size())
             return 0;
@@ -368,7 +536,9 @@ UINT32 largestMicrocodeThatFits(const TreeModel* model, ItemPlaces & places, con
     // A larger update never needs less room, so the sizes that fit are the ones up to the largest of them
     std::vector<VolumePart> tried = parts;
     UINT32 fits = 0;
-    UINT32 first = model->fullSize(parts[larger].index) / INTEL_MICROCODE_SIZE_UNIT;
+    UINT32 first = 1;
+    if (parts[larger].index.isValid())
+        first = model->fullSize(parts[larger].index) / INTEL_MICROCODE_SIZE_UNIT;
     UINT32 last = (UINT32)parts[larger].bytes.size() / INTEL_MICROCODE_SIZE_UNIT;
     while (first <= last) {
         const UINT32 middle = first + (last - first) / 2;

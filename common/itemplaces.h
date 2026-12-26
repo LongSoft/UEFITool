@@ -106,7 +106,7 @@ public:
     // Whether a microcode entry of a FIT leads to the start of an update, whatever else does
     bool isNamedByEntry(const UModelIndex & update);
 
-    // The entries of FITs that lead to an update which can move alone
+    // The microcode entries of FITs that lead to the start of an update, whatever else does
     std::vector<UModelIndex> entriesLeadingTo(const UModelIndex & update);
 
     // How many bytes at the start of a padding updates can move into if they are empty: up to the first one that

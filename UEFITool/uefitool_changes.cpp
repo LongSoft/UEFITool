@@ -277,9 +277,12 @@ static FileDialogTexts dialogForBody(const UINT8 type, const UINT8 subtype)
 static FileDialogTexts dialogFor(const TreeModel & model, const ImageChange & change)
 {
     const UINT8 type = model.type(change.index);
+    const bool isBesideItem = change.kind == ChangeKinds::InsertBefore || change.kind == ChangeKinds::InsertBehind;
+    if (isBesideItem && type == Types::IntelMicrocode)
+        return { UEFITool::tr("Select microcode update to insert"), UEFITool::tr("Microcode updates (*.bin)") };
+    if (isBesideItem)
+        return dialogForNewItem(model.type(change.index.parent()));
     switch (change.kind) {
-        case ChangeKinds::InsertBefore:
-        case ChangeKinds::InsertBehind: return dialogForNewItem(model.type(change.index.parent()));
         case ChangeKinds::InsertInto:   return dialogForNewItem(type);
         case ChangeKinds::ReplaceBody:  return dialogForBody(type, model.subtype(change.index));
     }

@@ -156,5 +156,10 @@ The messages about what the entries lead to are in the documents of those format
   builder does that for microcode updates, in every FIT. Everything else that an entry leads to stays in its place.
 - An entry can lead to an empty place, where an update can be added later. No update moves over it, and the address
   stays.
+- A new update gets an entry right beside that of its neighbour, in every FIT that has one. It is a copy with the new
+  address, and states a size and a checksum only if the old one does. The entry of an update that goes is taken out.
+- The FIT stays where it is. A new entry takes the place of an unused one (type 7Fh), or the empty bytes right behind
+  the table. Without either, there is no room for it. Entries that go leave empty bytes. This is so in a volume too, where
+  a FIT can lie between other data instead of files.
 - The CPU reads the FIT before it runs any code, so the FIT and the startup ACM are on the recovery path.
 - The checksum has to be calculated again after any change, unless bit 7 of the type says that it doesn't count.

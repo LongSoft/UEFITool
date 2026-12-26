@@ -121,6 +121,14 @@ class Choices(unittest.TestCase):
         smallest = self.microcode_tree([make_crafted.plain_update(0x906EA, 0x400)], [0])
         self.assertIsNone(taskscheck.TASKS['smaller-microcode'](smallest, 0))
 
+    def test_an_update_in_a_file_of_coreboot_keeps_its_size(self):
+        tree = self.microcode_tree([make_crafted.plain_update(0x906EA, 0x800)], [0])
+        for kind, has_task in (('CPD partition/Data', True), ('CBFS file/Microcode', False)):
+            inside = Tree([item('0', kind)] + tree.items, dict(tree.data))
+            inside.image = tree.image
+            for name in ('larger-microcode', 'smaller-microcode'):
+                self.assertEqual(taskscheck.TASKS[name](inside, 0) is not None, has_task, (kind, name))
+
     def test_the_fit_of_the_saved_image_is_read_from_its_bytes(self):
         old = [make_crafted.plain_update(0x906EA, 0x400), make_crafted.plain_update(0x906EB, 0x400)]
         tree = self.microcode_tree(old, [0, 0x400])
@@ -129,6 +137,39 @@ class Choices(unittest.TestCase):
         self.assertEqual(task.wrong(self.microcode_tree(new, [0, 0x800])), [])
         self.assertEqual(len(task.wrong(self.microcode_tree(new, [0, 0x400]))), 1)
         self.assertIn("the item isn't the new one", task.wrong(tree))
+
+    def test_an_update_for_another_processor_comes_behind_one_that_a_fit_names(self):
+        old = [make_crafted.plain_update(0x906EA, 0x800), make_crafted.plain_update(0x906EB, 0x800)]
+        tree = self.microcode_tree(old, [0])
+        for seed, size in ((0, 0x800), (1, 0x400)):  # Every second one is as small as an update can be
+            task = taskscheck.TASKS['microcode-insert'](tree, seed)
+            new = task.files['new.bin']
+            self.assertEqual(task.line, 'insert after microcode 906EA new.bin')
+            self.assertEqual((len(new), struct.unpack_from('<I', new, 12)[0]), (size, 0x5A5A5))
+            self.assertEqual(sum(struct.unpack('<%dI' % (size // 4), new)) % 2 ** 32, 0)
+        self.assertEqual(task.wrong(self.microcode_tree([old[0], new, old[1]], [0, 0x800])), [])
+        self.assertEqual(task.wrong(self.microcode_tree([*old, new], [0, 0x1000])),
+                         ["the new update isn't behind the old one"])
+        self.assertEqual(task.wrong(tree)[0], "the new update isn't there once")
+        self.assertIsNone(taskscheck.TASKS['microcode-insert'](self.microcode_tree(old, []), 0))
+
+    def test_an_update_is_removed_if_the_fit_names_another_one(self):
+        old = [make_crafted.plain_update(0x906EA, 0x400), make_crafted.plain_update(0x906EB, 0x400)]
+        task = taskscheck.TASKS['microcode-remove'](self.microcode_tree(old, [0, 0x400]), 0)
+        self.assertEqual(task.line, 'remove microcode 906EA')
+        self.assertEqual(task.wrong(self.microcode_tree(old[1:], [0])), [])
+        self.assertEqual(task.wrong(self.microcode_tree(old, [0]))[0], 'the update is still there')
+        self.assertEqual(task.wrong(self.microcode_tree([], []))[0], '0 updates instead of 1')
+        self.assertIsNone(taskscheck.TASKS['microcode-remove'](self.microcode_tree(old, [0]), 0))
+
+    def test_an_update_in_a_container_for_one_gets_none_beside_it(self):
+        old = [make_crafted.plain_update(cpu, 0x400) for cpu in (0x906EA, 0x906EB)]
+        for kind, is_chosen in (('File/Raw', True), ('CBFS file/Microcode', False), ('CPD partition/Code', False)):
+            tree = self.microcode_tree(old, [0, 0x400])
+            tree.items.insert(0, item('0', kind))
+            for name in ('microcode-insert', 'microcode-remove'):
+                with self.subTest(kind=kind, name=name):
+                    self.assertEqual(taskscheck.TASKS[name](tree, 0) is not None, is_chosen)
 
     def test_a_driver_in_packed_data_gets_a_larger_image(self):
         tree = drivers()

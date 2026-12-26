@@ -92,6 +92,11 @@ static UINT32 checksumOf(const UByteArray & bytes)
     return calculateChecksum32(reinterpret_cast<const UINT32*>(bytes.constData()), (UINT32)bytes.size());
 }
 
+bool hasRightMicrocodeChecksum(const UByteArray & update)
+{
+    return checksumOf(update) == 0;
+}
+
 // The table behind the data names more processors that the update is for. It has no size, so it has to fill the
 // rest of the update. Returns whether it does
 static bool readProcessors(const UByteArray & table, INTEL_MICROCODE_EXTENDED_HEADER & header,

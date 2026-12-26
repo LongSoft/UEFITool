@@ -434,7 +434,7 @@ static UByteArray resizedUpdate(const UByteArray & update, const UINT8 operation
 static void collectNamedUpdates(const TreeModel & model, ItemPlaces & places, const UModelIndex & index,
                                 std::vector<UModelIndex> & updates)
 {
-    if (model.type(index) == Types::IntelMicrocode && !places.entriesLeadingTo(index).empty())
+    if (model.type(index) == Types::IntelMicrocode && places.canMoveAlone(index))
         updates.push_back(index);
     for (int i = 0; i < model.rowCount(index); i++)
         collectNamedUpdates(model, places, model.index(i, 0, index), updates);

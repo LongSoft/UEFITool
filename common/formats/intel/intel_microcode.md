@@ -95,7 +95,13 @@ What the data hold.
 
 ## For the image builder
 
-- An update is never changed, only replaced as a whole.
+- An update is never changed, only replaced as a whole. Updates can also be added and removed.
+- A new one goes next to the update that the user chose, or to the first empty place with enough room that the FIT of
+  that update lists already. A place that only the FIT of another copy of the BIOS lists isn't for it. It has to be a
+  whole update with the right checksum. Without gaps between the old ones it begins at a multiple of 400h, else it is
+  aligned as they are.
+- Only an update that a FIT leads to can go, and not the last one of a FIT. Those behind it move up if they follow it
+  without a gap. In slots with gaps they stay, and its slot is empty.
 - If the new one has another size, the updates behind it move, and the entries of every [FIT](intel_fit.md) follow
   them. An update moves only if an entry of a FIT leads to it, as nothing else tells how firmware finds it.
 - An update moves by a multiple of the largest power of two that the addresses of all updates next to it share, so

@@ -163,12 +163,16 @@ def files_of_packed(size=6 << 20):
     return files
 
 
+OTHER_CPU = 0x906ED  # That no update in the image is for
+
+
 def files_of_microcode():
     """An image with three microcode updates that a FIT leads to and room behind them, and other updates"""
     first, second = make_crafted.MICROCODE_CPUS[:2]
     return {'image.bin': make_crafted.volume_with_updates(make_crafted.updates() + b'\xff' * 0x800,
                                                           [0, 0x400, 0x800]),
             'larger.bin': make_crafted.plain_update(first, 0x800),
+            'other.bin': make_crafted.plain_update(OTHER_CPU, 0x400),
             'huge.bin': make_crafted.plain_update(second, 0x4000)}
 
 
@@ -1004,6 +1008,48 @@ SCENARIOS = {
           > tab: - - Way out | Use a smaller update
           > tab: Changes
           > tab: - Replace | Intel microcode with huge.bin (0.0.1.1 at 1800h)
+        '''),
+    'add and remove a microcode update': (files_of_microcode, '''
+        open image.bin
+        select 0.0.1.0
+        do actionInsertAfter
+        tell dialog
+          > dialog: Select microcode update to insert | Microcode updates (*.bin);;All files (*)
+        file other.bin
+        settle
+        tell tab
+          > tab: in front | Can't be saved: FIT lacks 10h bytes | [Save image...] gray [Log]
+          > tab: What is in the way
+          > tab: - Refused | FIT lacks 10h bytes
+          > tab: - - In the way | Nothing is behind it that could give it room, and the FIT has no unused entry
+          > tab: - - Way out | Replace an update that the FIT leads to instead
+          > tab: Changes
+          > tab: - Insert | other.bin after Intel microcode (0.0.1.0 at 1000h)
+        select 0.0.1.2
+        do actionRemove
+        settle
+        tell tab
+          > tab: in front | Can be saved after 1 question | [Save image...] [Log]
+          > tab: Changes
+          > tab: - Insert | other.bin after Intel microcode (0.0.1.0 at 1000h)
+          > tab: - Remove | Intel microcode (0.0.1.* at 1*00h)
+          > tab: What this leads to
+          > tab: - Asks on saving | Something changes that the machine needs to start or to recover from *
+          > tab: - - | Volume with the reset vector on the recovery path changed at 140Ch
+          > tab: - Note | New microcode update for CPU 906ED
+          > tab: - Note | The microcode update for CPU 906EB is gone. That CPU gets none from the image
+        do actionSaveChanges
+        file list.txt
+        do actionSaveImageFile
+        answer Yes
+        file new.bin
+        answer Yes
+        select 0.0.1.1
+        tell info
+          > info: Base: 1400h
+        builder image.bin list.txt -o built.bin --allow recovery
+        compare new.bin built.bin
+          > compare: same
         '''),
     'save before the check has ended': (files_of_packed, '''
         open image.bin

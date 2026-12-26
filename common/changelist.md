@@ -26,9 +26,9 @@ F7731B4C-58A2-4DF4-8980-5645D39ECE58 10 P:75080FBAE8:EB080FBAE8
 |---|---|
 | `replace` item file | Replaces all of the item, with its header |
 | `replace` item `body` file | Replaces only what is behind the header |
-| `insert before` item file, `insert after` item file | Puts a new file or section next to the item, where it stays when files get another order for lack of room |
+| `insert before` item file, `insert after` item file | Puts a new file or section next to the item, where it stays when files get another order for lack of room, or a microcode update next to another one |
 | `insert into` item file | Puts a new file into a volume, or a new section behind the last one of a file |
-| `remove` item | Removes a file or section |
+| `remove` item | Removes a file, a section or a microcode update |
 | `keep` item | Keeps the item in its place, whatever moves around it |
 | `image` SHA-256 | Says which image the list is for. It changes no other one |
 | GUID type patches | Changes bytes of a section |

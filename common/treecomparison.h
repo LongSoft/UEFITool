@@ -73,6 +73,13 @@ private:
         const ItemInsertion* insertion;
         size_t number; // Of the change
         bool isLoose;  // The parser can find other items at its place
+        UModelIndex besideEntry; // For the entry that a FIT gets for a new update, the one next to it
+    };
+
+    struct NewFitEntry {
+        UModelIndex index; // In the new tree
+        UModelIndex beside;
+        size_t number; // Of the change with the update that it is for
     };
 
     const TreeModel & oldModel;
@@ -89,6 +96,8 @@ private:
     std::set<const void*> changedRests;       // Those with bytes of a change in them
     std::vector<UModelIndex> newReplaced;
     std::vector<UModelIndex> newInserted;
+    std::vector<NewFitEntry> newFitEntries;
+    bool hasOtherUpdates;                        // Whether microcode updates come or go
     std::set<const void*> microcodeHolders;      // Of both trees, the items with updates in them
     std::map<const void*, UModelIndex> oldItems; // By the item of the new tree
     std::set<const void*> looseItems;            // Of the old tree, compared by their bytes alone
@@ -107,6 +116,7 @@ private:
     void collectMicrocodeHolders(const TreeModel & model, const UModelIndex & index);
     bool isPaddingBesideMicrocode(const TreeModel & model, const UModelIndex & index) const;
     bool isPaddingBehindBinary(const TreeModel & model, const UModelIndex & index) const;
+    bool isPaddingBehindFit(const TreeModel & model, const UModelIndex & index) const;
     bool canHoldRoom(const TreeModel & model, const UModelIndex & index) const;
     bool isRoom(const TreeModel & model, const UModelIndex & index) const;
     void addContent(const TreeModel & model, const UModelIndex & parent, const bool withRoom,
@@ -114,7 +124,12 @@ private:
     void markHolders(const UModelIndex & index);
     void addDifference(const UModelIndex & oldItem, const UModelIndex & newItem, const UString & text);
     void addInsertions(const UModelIndex & index, const UINT8 place, std::vector<ExpectedItem> & items) const;
-    void addExpected(const UModelIndex & parent, std::vector<ExpectedItem> & items) const;
+    bool isAtListedPlace(const UModelIndex & fit, const ItemInsertion & insertion);
+    void addNewEntries(const UModelIndex & entry, const UModelIndex & update, const UINT8 place,
+                       std::vector<ExpectedItem> & items);
+    void addExpectedEntries(const UModelIndex & fit, std::vector<ExpectedItem> & items);
+    void addExpected(const UModelIndex & parent, std::vector<ExpectedItem> & items);
+    void followEmptyPlaces(std::vector<ExpectedItem> & expected, const std::vector<UModelIndex> & found);
     UByteArray guidOf(const ExpectedItem & item) const;
     static bool isIntoParent(const ExpectedItem & item);
     size_t takeCounterpart(const std::vector<ExpectedItem> & expected, const UModelIndex & newItem,
@@ -142,7 +157,7 @@ private:
                       UINT32 & size) const;
     UByteArray withCalculatedParts(const UModelIndex & oldItem, const UModelIndex & newItem,
                                    const UByteArray & bytes) const;
-    bool hasSameDataBehindRoom(const UModelIndex & oldItem, const UModelIndex & newItem) const;
+    bool hasSameDataBesideRoom(const UModelIndex & oldItem, const UModelIndex & newItem) const;
     void compareLeaves(const UModelIndex & oldItem, const UModelIndex & newItem);
     void compareItems(const UModelIndex & oldItem, const UModelIndex & newItem);
     std::string keyOf(const ExpectedItem & item) const;
@@ -150,6 +165,7 @@ private:
     UString nameOfCbfsFile(const ExpectedItem & item) const;
     void pairCbfsFiles(std::vector<ExpectedItem> & expected, std::vector<UModelIndex> & found);
     void compareMovedCbfsFiles();
+    void compareNewEntry(const ExpectedItem & item, const UModelIndex & newItem);
     void compareExpected(const ExpectedItem & item, const UModelIndex & newItem);
     bool isBesideNeighbour(const std::vector<ExpectedItem> & expected, const std::vector<size_t> & places,
                            const size_t number);
@@ -163,7 +179,9 @@ private:
     bool isOtherData(const UModelIndex & update) const;
     bool findNewTarget(const UModelIndex & oldItem, const UModelIndex & newItem, const ReferenceTarget & oldTarget,
                        ReferenceTarget & newTarget) const;
+    bool isNewUpdateAt(const ReferenceTarget & target) const;
     void compareFitEntries(const UModelIndex & newItem);
+    void compareNewFitEntries();
 };
 
 #endif // TREECOMPARISON_H

@@ -99,6 +99,12 @@ UString positionOf(const TreeModel & model, const UModelIndex & index);
 // Returns false for any other item
 bool microcodeCpuIdOf(const TreeModel & model, const UModelIndex & index, UINT32 & cpuId);
 
+// Whether a change puts something next to a microcode update of Intel, where only another one can go
+bool isBesideUpdate(const TreeModel & model, const ItemInsertion & insertion);
+
+// What is wrong with data that is to become such an update, empty if nothing is
+UString faultOfUpdate(const UByteArray & bytes);
+
 // What stands against changes before any build
 std::vector<BuildRefusal> refusalsBefore(const TreeModel & model, const ItemChanges & changes);
 

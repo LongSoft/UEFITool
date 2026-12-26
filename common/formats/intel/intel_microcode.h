@@ -102,6 +102,9 @@ UINT32 readIntelMicrocodeHeader(const ByteReader & reader, const UINT64 offset, 
 // Whether some bytes are one update of the size that its header states, with nothing behind it
 bool isIntelMicrocodeUpdate(const UByteArray & bytes);
 
+// Whether the checksum of such an update is right. A processor doesn't take one with a wrong checksum
+bool hasRightMicrocodeChecksum(const UByteArray & update);
+
 // The size of the update at the offset, or 0 if there is none
 UINT32 intelMicrocodeSize(RawAreaSearch & search, const UINT32 offset);
 // In an NVRAM volume, where one that doesn't fit is none
