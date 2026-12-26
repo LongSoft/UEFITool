@@ -5,6 +5,7 @@ import io
 import os
 import re
 import shutil
+import subprocess
 import sys
 import tempfile
 import time
@@ -175,6 +176,57 @@ class Start(unittest.TestCase):
     def pid_of(self, target):
         with open(os.path.join(FUZZ, 'pid-' + target)) as f:
             return int(f.read())
+
+
+class UnitSeeds(unittest.TestCase):
+    """The images that the unit tests make become seeds, if they reach code that no seed reaches yet"""
+    def test_the_parser_has_the_place_where_images_are_saved(self):
+        with open(os.path.join(fuzz.REPO, fuzz.PARSER)) as f:
+            text = f.read()
+        changed = fuzz.with_saved_images(text)
+        self.assertEqual(changed.count('saveSeed(buffer);'), 1)
+        self.assertEqual(changed.replace(fuzz.SAVE_SEED, '').replace(fuzz.SAVE_CALL, ''), text)
+        with self.assertRaises(SystemExit):
+            fuzz.with_saved_images('int main() {}')
+
+    def run_tests(self, test_code=0):
+        """What the command prints, the commands it runs, and the images that the fuzzer gets"""
+        commands, images = [], []
+
+        def run(cmd, **kw):
+            commands.append([os.path.basename(cmd[0])] + cmd[1:])
+            if cmd[0].endswith('unit_tests'):
+                for n, data in enumerate((b'one', b'two', b'one')):
+                    with open(os.path.join(kw['env']['UEFITOOL_SEEDS'], '%d' % n), 'wb') as f:
+                        f.write(data)
+                return subprocess.CompletedProcess(cmd, test_code, b'', b'')
+            if cmd[0].endswith('fuzzer'):
+                for name in sorted(os.listdir(cmd[-1])):
+                    with open(os.path.join(cmd[-1], name), 'rb') as f:
+                        images.append(f.read())
+                shutil.copy(os.path.join(cmd[-1], name), cmd[-2])
+            return subprocess.CompletedProcess(cmd, 0, b'', b'')
+        fuzzer = os.path.join(BUILDS, 'fuzz', 'uefitool_treecheck_fuzzer')
+        os.makedirs(os.path.dirname(fuzzer), exist_ok=True)
+        open(fuzzer, 'w').close()
+        self.addCleanup(os.remove, fuzzer)
+        with mock.patch.object(fuzz.steps, 'copy_sources'), mock.patch.object(fuzz.subprocess, 'run', run), \
+                mock.patch.object(fuzz, 'save_images_in'):
+            out, stopped = run_quietly(fuzz.cmd_unit_seeds, argparse.Namespace(target='image', test=['PFR*']))
+        return out, stopped, commands, images
+
+    def test_each_image_is_offered_once_and_only_the_new_ones_stay(self):
+        out, stopped, commands, images = self.run_tests()
+        self.assertIsNone(stopped)
+        self.assertEqual(sorted(images), [b'one', b'two'])
+        self.assertIn(['uefitool_unit_tests', '-tc=PFR*'], commands)
+        self.assertIn('-merge=1', commands[-1])
+        self.assertIn('2 images of the unit tests, 1 of them new seeds', out)
+
+    def test_failed_tests_give_no_seeds(self):
+        _, stopped, commands, _ = self.run_tests(test_code=1)
+        self.assertIn('the unit tests fail', stopped)
+        self.assertEqual(commands[-1][0], 'uefitool_unit_tests')
 
 
 class Verify(unittest.TestCase):

@@ -15,10 +15,12 @@ Run with python3 -I. Layout: ~/UEFITool-fuzz/{programs,corpus,seeds,artifacts<N>
                                optionally save the images they become (UEFITOOL_FUZZ_IMAGE) for regressions
   verify IMAGE... [--old F] [--new T]          an image must fail on the old code and pass on the new one;
                                an image triage named bruteforce-* runs with the brute-force search on
+  unit-seeds [--test NAME*]... [--target image|bruteforce]   build the unit tests in a copy that saves each image
+                               they parse, and add those to the seeds that reach code no seed reaches yet
   regress-add IMAGE...         copy images into fuzz-regressions and record their baselines on every backend
                                of the set, the brute-force ones included
 """
-import argparse, json, os, re, shutil, signal, subprocess, sys, threading, time
+import argparse, hashlib, json, os, re, shutil, signal, subprocess, sys, tempfile, threading, time
 from collections import OrderedDict
 
 HOME = os.path.expanduser('~')
@@ -30,9 +32,30 @@ REGRESSIONS = os.path.join(os.environ.get('UEFITOOL_CORPUS', os.path.join(HOME, 
                            'fuzz-regressions')
 HARNESS = os.path.join(REPO, '.claude', 'skills', 'uefitool-harness', 'scripts', 'harness.py')
 sys.path.insert(0, os.path.dirname(HARNESS))
-import buildstate  # noqa: E402
+import buildstate, steps  # noqa: E402
 
 PROGRAMS = os.path.join(F, 'programs')
+PARSER = os.path.join('common', 'ffsparser.cpp')
+PARSE = 'USTATUS FfsParser::parse(const UByteArray & buffer)\n{\n'  # Every image the parser reads comes in here
+SAVE_SEED = '''#include <cstdio>
+#include <cstdlib>
+
+static void saveSeed(const UByteArray & buffer)
+{
+    static unsigned saved = 0;
+    const char* const folder = getenv("UEFITOOL_SEEDS");
+    if (folder == NULL)
+        return;
+    FILE* const file = fopen((std::string(folder) + "/" + std::to_string(saved)).c_str(), "wb");
+    saved++;
+    if (file == NULL)
+        return;
+    fwrite(buffer.constData(), 1, (size_t)buffer.size(), file);
+    fclose(file);
+}
+
+'''
+SAVE_CALL = '    saveSeed(buffer);\n'
 SETTLE_SECONDS = 5  # A fuzzer that can't run has ended by then: an unknown option, a folder that isn't there
 ENV = dict(os.environ, ASAN_OPTIONS='detect_leaks=0')  # LeakSanitizer does not run on macOS arm64
 
@@ -335,6 +358,58 @@ def cmd_verify(a):
               status.group(0) if status else 'NO RESULT', seconds))
 
 
+def with_saved_images(text):
+    """The source of the parser, changed so that it saves each image in the folder UEFITOOL_SEEDS"""
+    if text.count(PARSE) != 1:
+        sys.exit('%s has no place where images come in: change PARSE in fuzz.py' % PARSER)
+    return text.replace(PARSE, SAVE_SEED + PARSE + SAVE_CALL)
+
+
+def save_images_in(source):
+    path = os.path.join(source, PARSER)
+    with open(path) as f:
+        text = f.read()
+    with open(path, 'w') as f:
+        f.write(with_saved_images(text))
+
+
+def cmd_unit_seeds(a):
+    """The unit tests build small, valid images of every format, also of those that no other seed has"""
+    binary, folder, _, options = TARGETS[a.target]
+    fuzzer = os.path.join(BUILDS, 'fuzz', binary)
+    if not os.path.exists(fuzzer):
+        sys.exit('no %s: run harness.py build --only fuzz first' % fuzzer)
+    source, build = os.path.join(BUILDS, 'unit-seeds-source'), os.path.join(BUILDS, 'unit-seeds')
+    steps.copy_sources(REPO, source)
+    save_images_in(source)
+    for cmd in (['cmake', '-S', os.path.join(source, 'tests'), '-B', build, '-DCMAKE_BUILD_TYPE=RelWithDebInfo'],
+                ['cmake', '--build', build, '--target', 'uefitool_unit_tests', '-j', str(os.cpu_count() or 4)]):
+        r = subprocess.run(cmd, stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
+        if r.returncode:
+            sys.exit('the unit tests don\'t build:\n' + r.stdout.decode('utf-8', 'replace')[-2000:])
+    seeds = os.path.join(folder, 'seeds')
+    os.makedirs(seeds, exist_ok=True)
+    before = len(os.listdir(seeds))
+    with tempfile.TemporaryDirectory() as saved, tempfile.TemporaryDirectory() as images:
+        tests = ['-tc=' + ','.join(a.test)] if a.test else []
+        r = subprocess.run([os.path.join(build, 'uefitool_unit_tests')] + tests, stdout=subprocess.PIPE,
+                           stderr=subprocess.STDOUT, env=dict(os.environ, UEFITOOL_SEEDS=saved))
+        if r.returncode:
+            sys.exit('the unit tests fail:\n' + r.stdout.decode('utf-8', 'replace')[-2000:])
+        for name in os.listdir(saved):
+            path = os.path.join(saved, name)
+            with open(path, 'rb') as f:
+                digest = hashlib.sha1(f.read()).hexdigest()
+            shutil.move(path, os.path.join(images, digest))
+        count = len(os.listdir(images))
+        r = subprocess.run([fuzzer, '-merge=1'] + options + [seeds, images], stdout=subprocess.PIPE,
+                           stderr=subprocess.STDOUT, env=ENV)
+        if r.returncode:
+            sys.exit('the merge fails:\n' + r.stdout.decode('utf-8', 'replace')[-2000:])
+    new = len(os.listdir(seeds)) - before
+    print('%d images of the unit tests, %d of them new seeds in %s' % (count, new, seeds))
+
+
 def cmd_regress_add(a):
     names = []
     for image in a.images:
@@ -366,6 +441,9 @@ def main():
     s.add_argument('--images'); s.add_argument('--timeout', type=int, default=60)
     s = sub.add_parser('verify'); s.add_argument('images', nargs='+')
     s.add_argument('--old'); s.add_argument('--new')
+    s = sub.add_parser('unit-seeds'); s.add_argument('--target', default='image', choices=('image', 'bruteforce'))
+    s.add_argument('--test', metavar='NAME*', action='append', default=[],
+                   help='only the images of the unit tests with this name; can be given several times')
     s = sub.add_parser('regress-add'); s.add_argument('images', nargs='+')
     a = p.parse_args()
     globals()['cmd_' + a.cmd.replace('-', '_')](a)

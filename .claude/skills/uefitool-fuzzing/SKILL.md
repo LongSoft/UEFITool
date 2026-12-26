@@ -64,6 +64,9 @@ their own watchers and word-split paths.
   - the `uefitool_seeds` tool of the tests project extracts items of every format from corpus images.
     `--per-type 12 --max-size 65536` keeps the set small;
   - `scripts/make_amd_seeds.py <corpus> <out>` makes the AMD seeds;
+  - `fuzz.py unit-seeds` takes the images that the unit tests build, which have small, valid ones of every format,
+    and adds those that reach code no seed reaches yet. Run it before a campaign for new code: a format that
+    no seed holds is hardly ever found by chance (`--test 'NAME*'` takes the images of some tests alone);
   - the `fuzzreplay` and `fuzzreplay_bruteforce` CTests of the fuzz build replay `fuzz-regressions` and
     `crafted` through the image and brute-force targets.
 - **A new target** has to reach every step, or it passes the others and is silently left out of one:
