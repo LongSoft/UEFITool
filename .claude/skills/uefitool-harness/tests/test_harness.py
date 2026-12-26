@@ -618,6 +618,35 @@ class ExplainedLogs(unittest.TestCase):
         self.assertEqual(os.listdir(os.path.join(self.dir, 'work', 'crafted-san')), ['right.log'])
 
 
+class LayoutCompare(unittest.TestCase):
+    """layout-compare reads the logs that two runs of the layout check kept"""
+    def compare(self, old, new):
+        with tempfile.TemporaryDirectory() as work:
+            for folder, logs in (('old', old), ('new', new)):
+                os.makedirs(os.path.join(work, folder, 'corpus-plain'))
+                for name, lines in logs.items():
+                    with open(os.path.join(work, folder, 'corpus-plain', name), 'w') as f:
+                        f.write('# shrink [0.1] file in the image\n%s\ndone\n' % lines)
+            out = io.StringIO()
+            with contextlib.redirect_stdout(out):
+                harness.cmd_layout_compare(argparse.Namespace(old=os.path.join(work, 'old'), show=1,
+                                                              new=os.path.join(work, 'new')))
+            return out.getvalue()
+
+    def test_what_became_of_each_change_is_counted_and_the_first_are_shown(self):
+        less, more = 'error 6 missing 8h', 'error 6 missing 100h'
+        out = self.compare({'a.log': less, 'b.log': less, 'c.log': less, 'd.log': less},
+                           {'a.log': less, 'b.log': more, 'c.log': more, 'e.log': more, 'b.snap': less})
+        self.assertEqual(out, '3 images in both folders, 2 only in one\n'
+                              '      2 fails for another reason\n'
+                              '        corpus-plain/b: shrink [0.1] file in the image: error 6 missing 100h\n'
+                              '      1 the same\n')
+
+    def test_folders_without_a_common_log_are_an_error(self):
+        with self.assertRaisesRegex(SystemExit, 'keep-logs'):
+            self.compare({'a.log': ''}, {'b.log': ''})
+
+
 class BuildProblems(unittest.TestCase):
     def test_each_warning_counts_once_and_errors_stay_apart(self):
         output = '\n'.join([

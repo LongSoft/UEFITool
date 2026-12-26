@@ -249,6 +249,29 @@ class LayoutCheck(unittest.TestCase):
         self.assertEqual(layoutcheck.unexplained('', '# turn [0.1] file in the image\ndone\n'),
                          ['unknown step: # turn [0.1] file in the image'])
 
+    def test_two_logs_are_compared_change_by_change(self):
+        first, second = 'grow by 8h [0.1.2] file in the image', 'shrink [0.1.2] file in the image'
+        image, other = 'image ' + '1' * 64, 'image ' + '2' * 64
+        fails, worse = ('error 6 missing 8h', 'lacks 8h'), ('error 6 missing 139000h', 'lacks 139000h')
+        for old, new, kind in (((BUILT, image), (BUILT, image), 'the same'),
+                               ((BUILT, image), (BUILT, other), 'another image'),
+                               (fails, (BUILT, image), 'built now'),
+                               ((BUILT, image), fails, 'fails now'),
+                               (fails, fails, 'the same'),
+                               ((), (BUILT, image), 'another image'),  # A log that ends in a build
+                               (fails, worse, 'fails for another reason')):
+            with self.subTest(kind=kind):
+                compared = layoutcheck.compared(log_of(first, *old), log_of(first, *new))
+                self.assertEqual(compared, [(kind, first, new[0] if kind != 'the same' else '')])
+        # Changes that only one of the logs has, and one that comes twice
+        both = log_of(first, *fails)[:-5] + log_of(second, *fails)
+        self.assertEqual(layoutcheck.compared(both, log_of(first, *worse)),
+                         [('fails for another reason', first, worse[0]), ('only in the old log', second, '')])
+        self.assertEqual(layoutcheck.compared(log_of(second, *fails), both),
+                         [('only in the new log', first, ''), ('the same', second, '')])
+        twice = log_of(first, *fails)[:-5] + log_of(first, BUILT, image)
+        self.assertEqual([kind for kind, _, _ in layoutcheck.compared(twice, twice)], ['the same'] * 2)
+
     def test_changes_without_room_are_counted_by_reason(self):
         log = (log_of('grow by 8h [0.1.2] file in the image', 'error 6 missing 20h', 'why')[:-5]
                + log_of('shrink [0.1.2] file in the image', 'error 6 missing 8h', 'why')[:-5]

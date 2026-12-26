@@ -226,3 +226,39 @@ def not_built(log):
             counts[EXPECTED_ERRORS[int(error.group(1))]] += 1
         counts['would get another size'] += is_read_as_short(lines)
     return ['%s %d' % pair for pair in sorted(counts.items()) if pair[1]]
+
+
+def steps_by_name(log):
+    """The lines of each build behind its name, which counts how often it came before"""
+    steps, seen = {}, collections.Counter()
+    for lines in steps_of(log):
+        steps[(lines[0][2:], seen[lines[0]])] = lines[1:]
+        seen[lines[0]] += 1
+    return steps
+
+
+def verdict_on(old, new):
+    """What became of a change that both logs have, and the line that shows it"""
+    failed, fails = (bool(lines) and bool(ERROR.match(lines[0])) for lines in (old, new))
+    images = [[line for line in lines if IMAGE.match(line)] for lines in (old, new)]
+    if failed != fails:
+        verdict = 'fails now' if fails else 'built now'
+    elif fails:
+        verdict = 'the same' if old == new else 'fails for another reason'
+    else:
+        verdict = 'the same' if images[0] == images[1] else 'another image'
+    return verdict, '' if verdict == 'the same' or not new else new[0]
+
+
+def compared(old_log, new_log):
+    """What became of every change of two logs of one image, in their order: (verdict, change, new line). A check
+    only judges what was built, so a refusal that got worse shows nowhere else"""
+    old, new = steps_by_name(old_log), steps_by_name(new_log)
+    found = []
+    for step in list(new) + [step for step in old if step not in new]:
+        if step in old and step in new:
+            verdict, line = verdict_on(old[step], new[step])
+        else:
+            verdict, line = 'only in the %s log' % ('new' if step in new else 'old'), ''
+        found.append((verdict, step[0], line))
+    return found

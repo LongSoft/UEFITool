@@ -187,8 +187,10 @@ parses every result and compares both trees without the builder's help. Each cha
   Such a build is made once more without its last step, and `problem step 3 wasn't needed` says that it fits
   without that one too. `versions` counts the volumes that became FFSv3, which has to be asked about, and so
   does a larger window (`widened`).
-- `image 5f1c...`: the SHA-256 of what was built. A change to the builder that shouldn't change any image can be
-  proven with it: compare the logs (`--keep-logs`) of the programs from before and after it.
+- `image 5f1c...`: the SHA-256 of what was built. `harness.py layout-compare OLD NEW` compares the logs that two
+  runs with `--keep-logs` left in their folders. Run it for every change to the builder, with the programs from
+  before and after it, and read what `fails now` or `fails for another reason`: the checks only judge images that
+  were built, so a refusal that got worse shows nowhere else. With no change expected, all have to be `the same`.
 - `problem [0.1] now [0.1] has 2 items, not 3`: a difference between the trees that the change doesn't explain, the
   item before and after it. These come from the comparison of the check itself, and each is a finding. The one
   exception is an address that led to free space, where a file that passed others lies now, if the outcome asks

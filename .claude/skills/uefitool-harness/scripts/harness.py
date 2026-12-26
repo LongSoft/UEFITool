@@ -34,6 +34,8 @@ qmake on PATH, and Homebrew's qt@5. The fuzz build uses CC and CXX, Homebrew's L
                                            place, an item that has to stay moved, or the refusals and questions
                                            a user would get don't fit what the build did. These three take
                                            --keep-logs, for the logs of images without findings too
+  layout-compare OLD NEW [--show N]        compare the logs that two runs of layout-check --keep-logs left:
+                                           built now, fails now, fails for another reason, another image
   tasks-check [--tasks N | --task NAME...] [--every N] [--sets S,S] [NAME...] [--filter RX]   do what people change
                                            most in images with the root build's UEFIBuilder, N of the tasks
                                            in each image: a newer microcode update, a larger driver or option
@@ -815,6 +817,28 @@ def cmd_layout_check(a):
     place"""
     explain_logs(a, ['--layout-log', str(a.steps)], layoutcheck.unexplained, layoutcheck.not_built,
                  'have changes that can\'t be made', ', with %d of %d changes in each' % (a.steps, LAYOUT_STEPS))
+
+
+def cmd_layout_compare(a):
+    """Compares the logs that two runs of the layout check kept, change by change. Neither another image nor a
+    refusal that got worse is a finding of the check itself, so they have to be read here"""
+    folders = [{os.path.relpath(os.path.join(place, name), folder) for place, _, names in os.walk(folder)
+                for name in names if name.endswith('.log')} for folder in (a.old, a.new)]
+    names = sorted(folders[0] & folders[1])
+    if not names:
+        sys.exit('no image has a log in both folders. layout-check keeps them all with --keep-logs')
+    counts, shown = collections.Counter(), collections.defaultdict(list)
+    for name in names:
+        old, new = (read_text(os.path.join(folder, name)) for folder in (a.old, a.new))
+        for verdict, step, line in layoutcheck.compared(old, new):
+            counts[verdict] += 1
+            if verdict != 'the same':
+                shown[verdict].append('%s: %s: %s' % (name[:-len('.log')], step, line))
+    print('%d images in both folders, %d only in one' % (len(names), len(folders[0] ^ folders[1])))
+    for verdict, count in sorted(counts.items()):
+        print('%7d %s' % (count, verdict))
+        for line in shown[verdict][:a.show]:
+            print('        ' + line)
 
 
 def programs_of(build):
@@ -3001,6 +3025,8 @@ def main():
                            help='only this one, in each image it fits; can be given several times')
     s.add_argument('--steps', type=int, default=4,
                    help='how many changes to try in each image, up to %d' % LAYOUT_STEPS)
+    s = sub.add_parser('layout-compare'); s.add_argument('old'); s.add_argument('new')
+    s.add_argument('--show', type=int, default=20)
     s = sub.add_parser('verify-check'); s.add_argument('names', nargs='*')
     s.add_argument('--sets', default='corpus,crafted,fuzzregress'); s.add_argument('--filter', metavar='REGEX')
     s.add_argument('--every', type=int, default=1, help='take only each Nth image of the corpus')
