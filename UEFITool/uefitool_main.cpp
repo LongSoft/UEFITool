@@ -67,6 +67,11 @@ public:
 
 int main(int argc, char* argv[])
 {
+#if defined Q_OS_WIN && QT_VERSION >= QT_VERSION_CHECK(6, 5, 0)
+    // The style has to be set before the window is created: Qt 6.7 and later start with another one on Windows 11, and
+    // lists created with that one stay gray when the style changes
+    QApplication::setStyle("Fusion");
+#endif
     UEFIToolApplication a(argc, argv);
     return a.startup();
 }

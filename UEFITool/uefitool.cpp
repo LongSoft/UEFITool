@@ -363,12 +363,11 @@ void UEFITool::init()
 #endif // defined Q_OS_WIN
 #else  // QT_VERSION_MINOR >= 5
     // Qt 6.5.0 added proper support for dark UI mode, including detection and notification on mode change
-    // It also supposed to work in all OSes, but still requires changing the default style on Windows from Vista to Fusion
+    // It also supposed to work in all OSes, but still requires the Fusion style on Windows, which main() sets
     auto styleHints = QGuiApplication::styleHints();
     darkMode = styleHints->colorScheme() == Qt::ColorScheme::Dark;
 
 #if defined Q_OS_WIN
-    QApplication::setStyle(QStyleFactory::create("Fusion"));
     QApplication::setPalette(QApplication::style()->standardPalette());
 #endif
 #endif // QT_VERSION_MINOR
