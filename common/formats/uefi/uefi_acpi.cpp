@@ -47,8 +47,12 @@ USTATUS parseAcpiTable(ParserContext & context, const UByteArray & table, const 
         && secondLength == header.Length)
         return U_INVALID_IMAGE;
 
-    // FACS shares only the signature and length with the common header, so all of it is body
+    // An FSP info header begins with a signature and its length as well
     const UString signature = paddedString(header.Signature, sizeof(header.Signature));
+    if (signature == UString("FSPH"))
+        return U_INVALID_IMAGE;
+
+    // FACS shares only the signature and length with the common header, so all of it is body
     const bool facs = (signature == UString("FACS"));
     const UINT32 headerSize = facs ? 0 : sizeof(EFI_ACPI_DESCRIPTION_HEADER);
     UINT8 subtype = Subtypes::DataAcpiTable;

@@ -112,6 +112,17 @@ TEST_CASE("An FSP info header shows its fields with those of the headers behind 
     CHECK(ParserInvariants(&model).verify(image).empty());
 }
 
+TEST_CASE("An FSP info header that fills its section isn't taken for an ACPI table")
+{
+    const UByteArray image = imageOf(headerOf(3, 0x20, 0x2003, 0x48));
+    TreeModel model;
+    FfsParser parser(&model);
+    REQUIRE(parser.parse(image) == U_SUCCESS);
+    CHECK(countItems(model, Types::AcpiTable) == 0);
+    CHECK(countItems(model, Types::FspInfoHeader) == 1);
+    CHECK(ParserInvariants(&model).verify(image).empty());
+}
+
 TEST_CASE("The component of an FSP is the subtype of its info header")
 {
     const struct {
