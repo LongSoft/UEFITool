@@ -248,6 +248,14 @@ SCENARIOS = {
         tell tree
           > tree: current 0.0.0 | CCCCCCCC-0000-0000-0000-000000000000 | File
         '''),
+    'about': (files_of_volume, '''
+        do actionAbout
+        tell dialog
+          > dialog: About UEFITool | OK
+        answer OK
+        tell dialog
+          > dialog: none
+        '''),
     'pictures': (files_of_pictures, '''
         tell action actionViewPicture
           > action: View picture... gray
