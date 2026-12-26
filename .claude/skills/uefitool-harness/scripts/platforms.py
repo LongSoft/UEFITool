@@ -201,6 +201,9 @@ ALLOWED = [
     Allowed(('build_release_windows_32',), 'common/third-party/brotli/dec/bit_reader.c', 'C4028',
             "Brotli's own code declares a parameter const in one place and not in the other; the copy stays as "
             'upstream has it'),
+    Allowed(('build_release_windows_32',), 'common/third-party/zstd/compress/zstd_compress.c', 'C4028',
+            "Zstandard's own code declares a parameter const in one place and not in the other; the copy stays as "
+            'upstream has it'),
     Allowed(('build_release_windows_32',), 'common/third-party/brotli/dec/bit_reader.h', 'C4100',
             "Qt 5's qmake turns this warning on, and Brotli uses the parameter only in 64-bit builds; the copy "
             'stays as upstream has it'),
