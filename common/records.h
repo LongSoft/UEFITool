@@ -167,7 +167,8 @@ enum : UINT8 {
     CbfsHeadersHash = 54,
     FlashMapHash = 55,
     QualcommSegmentHash = 56,
-    QualcommSignature = 57
+    QualcommSignature = 57,
+    FasrVolumeHash = 58
 };
 }
 

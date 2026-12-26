@@ -135,6 +135,7 @@ enum {
     CseDefaultFilesHashes, // Extensions of manifests without a module for these files
     CseDefaultFiles,       // Lie in the file system
     PspFiles,              // Signed by keys in other files
+    FasrManifests,         // Hold the hashes of volumes
     EfiExecutables,        // PE32 and TE images for the firmware, not for an operating system
 };
 }

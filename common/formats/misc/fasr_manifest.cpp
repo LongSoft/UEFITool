@@ -14,6 +14,8 @@
 
 #include <cstring>
 #include <map>
+#include <string>
+#include <vector>
 
 #include "../../bytereader.h"
 #include "../../iteminfo.h"
@@ -326,11 +328,101 @@ USTATUS parseFasrManifest(ParserContext & context, const UByteArray & data, cons
         context.model->addItem(localOffset, Types::FasrManifest, 0, UString("FASR manifest"), UString(),
                                info.lines(), data.left(headerSize), data.mid(headerSize), UByteArray(), parent);
     context.addOwnProtection(item, protection);
-    if (isComplete(manifest))
+    if (isComplete(manifest)) {
         context.securityInfo += manifestText(context, manifest, computed, item);
-    else
+        context.verifyLater(ItemLists::FasrManifests, item);
+    }
+    else {
         reportDamage(context, manifest, context.model->base(item), item);
+    }
     return U_SUCCESS;
+}
+
+namespace {
+
+struct HashedVolumes {
+    std::map<std::string, std::vector<UModelIndex>> byHash;
+    bool isComplete; // Or the limit for hashing was reached
+};
+
+}
+
+static void hashVolumes(ParserContext & context, const UModelIndex & index, HashedVolumes & volumes)
+{
+    const TreeModel* model = context.model;
+    if (!volumes.isComplete || !model->inImage(index))
+        return;
+    if (model->type(index) == Types::Volume) {
+        volumes.isComplete = context.takeHashingBudget(model->fullSize(index));
+        if (!volumes.isComplete)
+            return;
+        const UByteArray hash = hashOf(TCG_HASH_ALGORITHM_ID_SHA256, model->full(index));
+        volumes.byHash[byteString(hash)].push_back(index);
+    }
+    for (int i = 0; i < model->rowCount(index); i++)
+        hashVolumes(context, model->index(i, 0, index), volumes);
+}
+
+// An image can have several copies of a volume, and each one that fits is a measured one
+static void addMeasuredVolumes(ParserContext & context, const UModelIndex & item,
+                               const std::vector<UModelIndex> & volumes)
+{
+    for (size_t i = 0; i < volumes.size(); i++) {
+        context.integrityGroups++;
+        context.addIntegrity(item, IntegrityMechanisms::FasrVolumeHash, TCG_HASH_ALGORITHM_ID_SHA256,
+                             IntegrityResults::Valid, context.integrityGroups, context.model->base(volumes[i]),
+                             context.model->fullSize(volumes[i]));
+    }
+}
+
+static void findMeasuredVolumes(ParserContext & context, const UModelIndex & item, const HashedVolumes & volumes)
+{
+    TreeModel* model = context.model;
+    FasrManifest manifest;
+    if (!readFasrManifest(model->full(item), 0, manifest))
+        return;
+    bool hasVolumes = false;
+    bool isValid = true;
+    for (size_t i = 0; i < manifest.events.size(); i++) {
+        const FasrEvent & event = manifest.events[i];
+        if (event.type != TCG_EV_EFI_PLATFORM_FIRMWARE_BLOB)
+            continue;
+        hasVolumes = true;
+        const std::map<std::string, std::vector<UModelIndex>>::const_iterator found =
+            volumes.byHash.find(byteString(event.hash));
+        if (found != volumes.byHash.end()) {
+            addMeasuredVolumes(context, item, found->second);
+            continue;
+        }
+        isValid = false;
+        if (volumes.isComplete) {
+            context.msgWarning(FasrMessages::MeasuredVolumeMissing,
+                               usprintf("Event %u of the FASR manifest at %Xh (", (UINT32)i, model->base(item))
+                                   + eventDataText(event.data)
+                                   + UString(") measures no volume of the image"),
+                               item);
+        }
+    }
+    if (!hasVolumes)
+        return;
+    ItemInfo info;
+    if (isValid || volumes.isComplete)
+        info.result("Measured volumes", isValid);
+    else
+        info.notVerified("Measured volumes", "there is too much to hash");
+    model->addInfoLine(item, info.lines());
+}
+
+void verifyFasrManifests(ParserContext & context)
+{
+    const std::vector<UModelIndex> & manifests = context.itemsToVerify[ItemLists::FasrManifests];
+    if (manifests.empty())
+        return;
+    HashedVolumes volumes;
+    volumes.isComplete = true;
+    hashVolumes(context, context.model->index(0, 0), volumes);
+    for (size_t i = 0; i < manifests.size() && i < MAX_VERIFIED_ITEMS; i++)
+        findMeasuredVolumes(context, manifests[i], volumes);
 }
 
 static bool hasSignature(const ByteReader & reader, const UINT64 offset)

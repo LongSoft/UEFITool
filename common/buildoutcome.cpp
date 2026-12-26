@@ -960,6 +960,7 @@ static bool isAboutOwnHash(const UINT32 message)
         case DellMessages::RangeHashInvalid:
         case DellMessages::VolumeHashesMatchNothing:
         case FasrMessages::PcrValueDiffers:
+        case FasrMessages::MeasuredVolumeMissing:
         case SlicMessages::MarkerSignatureInvalid:
         case HpMessages::RangeTableSignatureInvalid:
         case HpMessages::RangeSignatureInvalid:

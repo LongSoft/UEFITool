@@ -34,6 +34,7 @@ enum FasrMessage {
     PcrValueTooBig = MessageFormats::Fasr + 5,
     PcrHashesUnknown = MessageFormats::Fasr + 6,
     PcrValueDiffers = MessageFormats::Fasr + 7,
+    MeasuredVolumeMissing = MessageFormats::Fasr + 8,
 };
 }
 
@@ -121,6 +122,9 @@ UINT32 fasrManifestSize(RawAreaSearch & search, const UINT32 offset);
 // Security tab
 USTATUS parseFasrManifest(ParserContext & context, const UByteArray & data, const UINT32 localOffset,
                           const UModelIndex & parent);
+
+// Finds the volumes that the events of each manifest measure, once the image is parsed
+void verifyFasrManifests(ParserContext & context);
 
 // Returns the lines of the FIT entry that leads to the manifests, the first of which is the item or in its data,
 // or an error without a message if there are none

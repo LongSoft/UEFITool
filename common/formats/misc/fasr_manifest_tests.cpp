@@ -21,6 +21,7 @@
 #include "../../crypto/sha2.h"
 #include "../../ffsparser.h"
 #include "../../parserinvariants.h"
+#include "../../records.h"
 #include "../../treemodel.h"
 #include "../../types.h"
 #include "../../utility.h"
@@ -54,15 +55,30 @@ static std::string tcgEvent(const UINT32 pcr, const UINT32 type, const std::stri
     return event + hash + size + data;
 }
 
-// A FASR manifest whose events start PCR0 at locality 3 and extend it by a version and a separator, and extend
-// PCR2 by a separator. It holds the PCR values they give, with PCR2's first byte changed when badPcr2 is set
-static std::string fasrManifest(const bool badPcr2)
+static std::string sha256Bytes(const std::string & data)
+{
+    std::string hash(SHA256_HASH_SIZE, '\0');
+    sha256(data.data(), (unsigned long)data.size(), &hash[0]);
+    return hash;
+}
+
+// A FASR manifest whose events start PCR0 at locality 3 and extend it by a version, the volumes and a separator,
+// and extend PCR2 by a separator. It holds the PCR values they give, with PCR2's first byte changed when badPcr2
+// is set
+static std::string fasrManifest(const bool badPcr2, const std::vector<std::string> & volumes = { })
 {
     const std::string separatorData(4, '\0');
-    std::string separator(SHA256_HASH_SIZE, '\0');
-    sha256(separatorData.data(), 4, &separator[0]);
+    const std::string separator = sha256Bytes(separatorData);
     const std::string version(SHA256_HASH_SIZE, '\x11');
-    const std::string pcr0 = extendSha256(extendSha256(std::string(31, '\0') + '\x03', version), separator);
+    std::string pcr0 = extendSha256(std::string(31, '\0') + '\x03', version);
+    std::string volumeEvents;
+    for (size_t i = 0; i < volumes.size(); i++) {
+        const std::string hash = sha256Bytes(volumes[i]);
+        const std::string name = "Volume " + std::to_string(i) + std::string(1, '\0');
+        volumeEvents += tcgEvent(0, TCG_EV_EFI_PLATFORM_FIRMWARE_BLOB, hash, name);
+        pcr0 = extendSha256(pcr0, hash);
+    }
+    pcr0 = extendSha256(pcr0, separator);
     std::string pcr2 = extendSha256(std::string(SHA256_HASH_SIZE, '\0'), separator);
     if (badPcr2)
         pcr2[0] = (char)(pcr2[0] ^ 1);
@@ -80,6 +96,7 @@ static std::string fasrManifest(const bool badPcr2)
     const std::string events = tcgEvent(0, TCG_EV_NO_ACTION, std::string(SHA256_HASH_SIZE, '\0'),
                                         std::string("StartupLocality\0\x03", 17))
         + tcgEvent(0, TCG_EV_S_CRTM_VERSION, version, std::string("v1\0", 3))
+        + volumeEvents
         + tcgEvent(0, TCG_EV_SEPARATOR, separator, separatorData)
         + tcgEvent(2, TCG_EV_SEPARATOR, separator, separatorData);
 
@@ -94,7 +111,7 @@ static std::string fasrManifest(const bool badPcr2)
     put(header, 0x1C, header.size() + pcrs.size() + events.size(), 4);
     put(header, 0x20, 2, 4);
     put(header, 0x24, header.size(), 4);
-    put(header, 0x28, 4, 4);
+    put(header, 0x28, 4 + volumes.size(), 4);
     put(header, 0x2C, header.size() + pcrs.size(), 4);
     std::string signatureSize(4, '\0');
     put(signatureSize, 0, 8, 4);
@@ -211,6 +228,57 @@ TEST_CASE("A damaged FASR manifest is an error, and those in front of it are sho
         }
         const std::string info = str(parser.getSecurityInfo());
         CHECK(info.find("FASR manifest found at") == info.rfind("FASR manifest found at"));
+    }
+}
+
+TEST_CASE("The volumes that a FASR manifest measures are found by their hashes")
+{
+    const std::string first = ffsVolume({ ffsFile(0x51, EFI_FV_FILETYPE_RAW, std::string(0x100, '1')) }, 0x1000);
+    const std::string second = ffsVolume({ ffsFile(0x52, EFI_FV_FILETYPE_RAW, std::string(0x100, '2')) }, 0x1000);
+    std::string changed = second;
+    changed[0x100] = 'x';
+    std::string manifest = fasrManifest(false, { first, second });
+    const size_t manifestPlace = 3 * first.size();
+    const struct {
+        std::string volumes;
+        const char* result;
+        std::vector<UINT32> bases; // Of the volumes found, in the order of the events
+        const char* message;
+    } cases[] = {
+        { second + first + second, "valid", { 0x1000, 0, 0x2000 }, NULL },
+        { second + first + changed, "valid", { 0x1000, 0 }, NULL }, // One copy is enough
+        { changed + first + changed,
+          "invalid",
+          { 0x1000 },
+          "Event 3 of the FASR manifest at 3000h (Volume 1) measures no volume of the image" },
+    };
+    for (size_t i = 0; i < sizeof(cases) / sizeof(cases[0]); i++) {
+        CAPTURE(i);
+        const UByteArray image = toBytes(cases[i].volumes + manifest);
+        TreeModel model;
+        FfsParser parser(&model);
+        REQUIRE(parser.parse(image) == U_SUCCESS);
+        CHECK(ParserInvariants(&model).verify(image).empty());
+        const UModelIndex item = firstItem(model, Types::FasrManifest);
+        REQUIRE(item.isValid());
+        CHECK(model.base(item) == manifestPlace);
+        CHECK((str(model.info(item)) + "\n").find("\nMeasured volumes: " + std::string(cases[i].result) + "\n")
+              != std::string::npos);
+        const size_t messageCount = cases[i].message != NULL ? 1 : 0;
+        CHECK(countMessages(parser, "measures no volume", item) == messageCount);
+        if (cases[i].message != NULL)
+            CHECK(messageLevel(parser, cases[i].message) == MessageLevels::Warning);
+
+        const std::vector<INTEGRITY_RECORD> integrity = integrityOf(model, item);
+        std::vector<UINT32> bases;
+        for (size_t k = 0; k < integrity.size(); k++) {
+            if (integrity[k].mechanism != IntegrityMechanisms::FasrVolumeHash)
+                continue;
+            CHECK(integrity[k].size == first.size());
+            CHECK(integrity[k].result == IntegrityResults::Valid);
+            bases.push_back(integrity[k].offset);
+        }
+        CHECK(bases == cases[i].bases);
     }
 }
 

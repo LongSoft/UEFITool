@@ -37,6 +37,7 @@
 #include "formats/insyde/insyde_stored_file.h"
 #include "formats/intel/intel_cpd_hashes.h"
 #include "formats/intel/intel_fsp.h"
+#include "formats/misc/fasr_manifest.h"
 #include "formats/intel/intel_pfr.h"
 #include "formats/intel/intel_bios_guard.h"
 #include "formats/intel/intel_ppam.h"
@@ -110,6 +111,7 @@ USTATUS FfsParser::parse(const UByteArray & buffer)
         verifyCseBootPolicies(context);
         verifyCseDefaultFiles(context);
         verifyPspSignatures(context);
+        verifyFasrManifests(context);
         const bool hasAddresses = context.imageState.lastVtf.isValid()
             || context.imageState.bootBlock.isValid()
             || context.imageState.cutFlashEnd != 0;

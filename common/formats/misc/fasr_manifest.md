@@ -36,6 +36,7 @@ PCR values: valid
 Signature size: 1109h
 Signer: Project Mu Certified Boot Signer
 Signature: valid
+Measured volumes: valid
 ```
 
 The info of the FIT entry, behind the fields of the entry itself:
@@ -67,7 +68,15 @@ Signature size: 1109h
 | `SignatureOffset` | | the size of the signature as a UINT32, then the signature |
 
 The records are those of a TPM's event log, with one SHA-256 hash each. The data of an event is often a string that
-names what it measures.
+names what it measures. What the hash covers depends on the type of the event:
+
+| Type | Hash of |
+|------|---------|
+| `EV_NO_ACTION` | nothing, it is all zeros |
+| `EV_S_CRTM_CONTENTS` | what the ACM measures before the firmware starts |
+| `EV_S_CRTM_VERSION` | the data as UTF-16, with a zero at its end |
+| `EV_EFI_PLATFORM_FIRMWARE_BLOB` | a whole volume of the image |
+| `EV_SEPARATOR` | four zero bytes |
 
 ## How it is found
 
@@ -79,6 +88,9 @@ data.
 The PCR values. Each PCR starts with zeros, and the hash of an event extends it: SHA-256 of the old value and the hash.
 Events of the type `EV_NO_ACTION` extend nothing. One of them, `StartupLocality`, sets the last byte of the value that
 PCR0 starts with.
+
+The volumes: each event of the type `EV_EFI_PLATFORM_FIRMWARE_BLOB` has the hash of a volume that isn't packed. Nothing says
+which one, so the parser hashes all of them. An image can have two copies of a volume, and one that fits is enough.
 
 The signature: a PKCS#7 SignedData over the manifest up to `SignatureOffset`. The info names the signer and says
 whether the signature is valid, or why it isn't verified.
@@ -93,12 +105,13 @@ whether the signature is valid, or why it isn't verified.
 | FASR-005 | error | PCR value ... of the FASR manifest at ... doesn't fit in it | the manifest is damaged, or has more values than the 24 PCRs of a TPM |
 | FASR-006 | error | PCR value ... of the FASR manifest at ... has hashes other than one SHA-256 | as for FASR-003 |
 | FASR-007 | error | PCR... of the FASR manifest at ... differs from the value its events give | one of them was changed |
+| FASR-008 | warning | Event ... of the FASR manifest at ... measures no volume of the image | the volume was changed, or the image doesn't have it |
 
 ## Not done yet
 
-- The hashes of the events aren't compared with the parts of the image that they measure.
+The hash of `EV_S_CRTM_CONTENTS` isn't verified. It is a value that the ACM computes, not one of bytes in the image.
 
 ## For the image builder
 
-A change in a measured part needs other hashes and a new signature. So without the private key nothing in these parts
-can be changed.
+A change in a measured volume needs another hash, other PCR values and a new signature. So without the private key nothing
+in these volumes can be changed. Each has an integrity record with the mechanism `IntegrityMechanisms::FasrVolumeHash`.
