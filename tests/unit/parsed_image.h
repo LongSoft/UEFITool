@@ -112,6 +112,8 @@ struct Parsed {
         REQUIRE(found.isValid());
         return found;
     }
+    // How many messages have the text in them
+    size_t messagesWith(const char* text) const;
     UModelIndex raw(const char letter) const { return model.index(0, 0, file(letter)); }
     UINT32 place(const char letter) const { return model.offset(file(letter)); }
     size_t dataSize(const char letter) const { return (size_t)model.bodySize(raw(letter)); }

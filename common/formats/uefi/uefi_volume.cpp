@@ -322,6 +322,21 @@ static void reportVolumeHeader(ParserContext & context, const EFI_FIRMWARE_VOLUM
                            usprintf("Unknown volume revision %u", volumeHeader.Revision), index);
 }
 
+// Where the volume counts its alignment from: its address, if it lies in a segment that is loaded to one, or its
+// place in the image
+static UINT64 placeForAlignment(const ParserContext & context, const UModelIndex & parent,
+                                const UINT32 localOffset)
+{
+    const TreeModel* model = context.model;
+    const UINT32 base = model->base(parent) + localOffset;
+    for (UModelIndex item = parent; item.isValid(); item = model->parent(item)) {
+        ADDRESS_MAPPING_RECORD mappingRecord = { };
+        if (model->type(item) == Types::ElfSegment && model->record(item, mappingRecord))
+            return mappingRecord.addressDiff + (base - model->base(item));
+    }
+    return base - context.imageState.imageBase;
+}
+
 USTATUS parseVolumeHeader(ParserContext & context, const UByteArray & volume, const UINT32 localOffset,
                           const UModelIndex & parent, UModelIndex & index)
 {
@@ -398,7 +413,7 @@ USTATUS parseVolumeHeader(ParserContext & context, const UByteArray & volume, co
         facts.unaligned = subtype != Subtypes::UnknownVolume
             && !isWeakAligned
             && !model->compressed(parent)
-            && ((model->base(parent) + localOffset - context.imageState.imageBase) % alignment) != 0;
+            && placeForAlignment(context, parent, localOffset) % alignment != 0;
     }
     else {
         facts.unknownRevision = true;

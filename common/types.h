@@ -276,6 +276,11 @@ enum ItemTypes {
     VbootBlock,
     // The block with its root key
     VbootGbb,
+    // An ELF file of Qualcomm's boot loaders, its own headers, and its segments, one of which has their hashes
+    QualcommImage,
+    ElfHeaders,
+    ElfSegment,
+    QualcommHashSegment,
 };
 }
 

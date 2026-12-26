@@ -88,7 +88,8 @@ By the signature `_FVH` at 28h, in raw areas. The file system GUID decides what 
 - The size against the block map. In a map of one run, the number of blocks or their length is shown as invalid, with
   the value that would match. A volume on blocks of different sizes has a run for each, and their sizes add up.
 - The alignment of a revision 2 volume against its address in the image, outside compressed data and unless it is
-  weakly aligned.
+  weakly aligned. In a segment of a [Qualcomm image](../qualcomm/qualcomm_image.md) the address the segment is loaded to
+  counts.
 - An Apple CRC32 in the zero vector, which becomes the text AppleCRC32 when it matches.
 - Files follow each other aligned to 8 bytes, and free space holds only the empty byte.
 - No two valid files share a GUID, apart from pad files. One that is deleted or marked for update can stand next to

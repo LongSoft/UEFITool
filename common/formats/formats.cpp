@@ -92,6 +92,7 @@
 #include "phoenix/phoenix_cmdb.h"
 #include "phoenix/phoenix_evsa.h"
 #include "phoenix/phoenix_flash_map.h"
+#include "qualcomm/qualcomm_image.h"
 #include "sony/sony_picture.h"
 #include "uefi/uefi_ftw.h"
 #include "uefi/uefi_image_descriptor.h"
@@ -200,6 +201,8 @@ static const RawAreaFormat formatTable[] = {
       slicPubkeySize, parseSlicPubkey },
     { SLIC_MARKER_WINDOWS_VALUE, WHOLE_VALUE, offsetof(SLIC_MARKER, WindowsFlag), Types::SlicData, 0,
       slicMarkerSize, parseSlicMarker },
+    { ELF_SIGNATURE, WHOLE_VALUE, 0, Types::QualcommImage, 0,
+      qualcommImageSize, parseQualcommImage },
     { BMP_SIGNATURE, BMP_SIGNATURE_MASK, 0, Types::Picture, 0,
       bmpPictureSize, parsePicture },
     { JPEG_SIGNATURE, JPEG_SIGNATURE_MASK, 0, Types::Picture, 0,

@@ -195,6 +195,7 @@ HEADERS += uefitool.h \
  ../common/formats/phoenix/phoenix_flash_map.h \
  ../common/formats/phoenix/phoenix_hash_file.h \
  ../common/formats/phoenix/phoenix_volume.h \
+ ../common/formats/qualcomm/qualcomm_image.h \
  ../common/formats/sony/sony_picture.h \
  ../common/formats/uefi/uefi_acpi.h \
  ../common/formats/uefi/uefi_capsule.h \
@@ -439,6 +440,7 @@ SOURCES += uefitool_main.cpp \
  ../common/formats/phoenix/phoenix_flash_map.cpp \
  ../common/formats/phoenix/phoenix_hash_file.cpp \
  ../common/formats/phoenix/phoenix_volume.cpp \
+ ../common/formats/qualcomm/qualcomm_image.cpp \
  ../common/formats/sony/sony_picture.cpp \
  ../common/formats/uefi/uefi_acpi.cpp \
  ../common/formats/uefi/uefi_capsule.cpp \

@@ -1,0 +1,60 @@
+/* qualcomm_images.h
+
+ Copyright (c) 2026, Nikolaj Schlej. All rights reserved.
+ This program and the accompanying materials
+ are licensed and made available under the terms and conditions of the BSD License
+ which accompanies this distribution.  The full text of the license may be found at
+ http://opensource.org/licenses/bsd-license.php
+
+ THE PROGRAM IS DISTRIBUTED UNDER THE BSD LICENSE ON AN "AS IS" BASIS,
+ WITHOUT WARRANTIES OR REPRESENTATIONS OF ANY KIND, EITHER EXPRESS OR IMPLIED.
+
+ ELF files with the segments of Qualcomm's boot images, for the tests.
+ */
+
+#ifndef QUALCOMM_IMAGES_H
+#define QUALCOMM_IMAGES_H
+
+#include <cstddef>
+#include <string>
+#include <vector>
+
+#include "../../common/basetypes.h"
+
+const UINT64 ELF_AT_NEXT_PLACE = UINT64_MAX;
+
+struct TestSegment {
+    UINT32 kind; // One of QualcommSegments
+    std::string data;
+    UINT64 address;
+    UINT64 place;      // In the file. The next free one starts at 10h bytes
+    UINT64 memorySize; // That of its data, unless it is larger
+
+    TestSegment(const UINT32 segmentKind, const std::string & bytes, const UINT64 loadAddress = 0)
+        : kind(segmentKind),
+          data(bytes),
+          address(loadAddress),
+          place(ELF_AT_NEXT_PLACE),
+          memorySize(0)
+    { }
+};
+
+// An ELF file whose first segment is its own headers, or one of another maker without that
+struct TestElfFile {
+    bool is64;
+    bool hasHeadersSegment;
+    std::vector<TestSegment> segments;
+
+    explicit TestElfFile(const bool large = true) : is64(large), hasHeadersSegment(true) { }
+    void add(const TestSegment & segment) { segments.push_back(segment); }
+    size_t count() const; // Of all segments
+    // Where the segments begin in the file, without the one of the headers
+    std::vector<size_t> places() const;
+    size_t headersSize() const;
+    std::string make() const;
+};
+
+// One with a hash segment that says nothing, and a segment with the data
+TestElfFile elfFileWith(const std::string & data, const UINT64 address = 0x80000000, const bool large = true);
+
+#endif // QUALCOMM_IMAGES_H

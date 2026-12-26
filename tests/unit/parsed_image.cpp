@@ -212,6 +212,14 @@ std::string volumeAround(const std::string & files, const size_t room)
     return ffsVolume({ files, last }, ALIGN8(aligned + last.size() + room));
 }
 
+size_t Parsed::messagesWith(const char* text) const
+{
+    size_t count = 0;
+    for (size_t i = 0; i < messages.size(); i++)
+        count += messages[i].find(text) != std::string::npos;
+    return count;
+}
+
 UModelIndex fileOf(const TreeModel & model, const UModelIndex & index, const char letter)
 {
     if (model.type(index) == Types::File && model.header(index).at(0) == letter)

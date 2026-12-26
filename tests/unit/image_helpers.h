@@ -57,6 +57,8 @@ std::string volumeWithDataAt100h(const std::string & guid, const std::string & d
 std::string nvramVolume(const std::string & store);
 // An authenticated variable of a VSS or VSS2 store, without alignment bytes behind it
 std::string vss2Variable(const std::string & name, const std::string & data);
+// Changes the checksum of a volume's header to the one its fields add up to
+void sumVolumeHeader(std::string & volume, const size_t headerSize = 0x48);
 // Makes the header of a volume state that its flash erases to 00h
 void stateErasePolarity0(std::string & volume);
 

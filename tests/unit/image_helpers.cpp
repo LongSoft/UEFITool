@@ -166,6 +166,15 @@ std::string nvramVolume(const std::string & store)
     return volumeWithDataAt100h(std::string(NVRAM_MAIN_STORE_VOLUME_GUID.constData(), 16), store);
 }
 
+void sumVolumeHeader(std::string & volume, const size_t headerSize)
+{
+    put(volume, offsetof(EFI_FIRMWARE_VOLUME_HEADER, Checksum), 0, 2);
+    UINT16 sum = 0;
+    for (size_t i = 0; i < headerSize; i += 2)
+        sum = (UINT16)(sum + (UINT8)volume[i] + ((UINT8)volume[i + 1] << 8));
+    put(volume, offsetof(EFI_FIRMWARE_VOLUME_HEADER, Checksum), (UINT16)(0x10000 - sum), 2);
+}
+
 void stateErasePolarity0(std::string & volume)
 {
     put(volume, offsetof(EFI_FIRMWARE_VOLUME_HEADER, Attributes), 0, 4);
