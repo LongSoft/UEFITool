@@ -66,6 +66,8 @@ Only these fields are read:
 
 ## The certificates
 
+The name of a certificate is the common name in it. Without one the info shows the unit, and else the organization.
+
 The signer's certificate names its issuer, whose certificate can be in the signature too, in any order. Each issuer is
 followed to the next one, up to a certificate that names itself, the root, or to an issuer without a certificate here.
 

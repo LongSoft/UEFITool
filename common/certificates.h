@@ -40,7 +40,8 @@ struct RsaKey {
 };
 
 bool readCertificateFields(const UByteArray & der, const DerElement & certificate, CertificateFields & fields);
-// The common name in a certificate's subject, from the first part of the name that holds it as text
+// The common name in a certificate's subject, from the first part of the name that holds it as text. Without
+// one it is the name of the unit, and else that of the organization
 UString certificateNameOf(const UByteArray & der, const DerElement & subject);
 // Reads the RSA key of a certificate. Returns why it can't, or NULL
 const char* readRsaKey(const UByteArray & der, const DerElement & keyInfo, RsaKey & key);
@@ -81,7 +82,7 @@ struct Certificate {
     UINT8 keyKind;
     UByteArray key;     // The modulus of an RSA key, or the two coordinates of a point
     UINT32 exponent;    // Of an RSA key
-    UString name;       // The common name of its owner
+    UString name;       // Of its owner, as certificateNameOf() gives it
     DerElement subject; // The whole name, in its bytes
     DerElement issuer;  // The one of its issuer
 };

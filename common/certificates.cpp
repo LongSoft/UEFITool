@@ -36,6 +36,9 @@ static const UINT32 USUAL_RSA_EXPONENT = 0x10001;
 static const UByteArray OID_RSA_ENCRYPTION("\x2A\x86\x48\x86\xF7\x0D\x01\x01\x01", 9);
 // 2.5.4.3, the common name in a certificate's subject
 static const UByteArray OID_COMMON_NAME("\x55\x04\x03", 3);
+// 2.5.4.10 and 2.5.4.11, the organization and the unit in it
+static const UByteArray OID_ORGANIZATION("\x55\x04\x0A", 3);
+static const UByteArray OID_ORGANIZATIONAL_UNIT("\x55\x04\x0B", 3);
 // 1.2.840.113549.1.1.10, RSASSA-PSS, and 1.2.840.113549.1.1.11, PKCS#1 signatures of a SHA-256 hash
 static const UByteArray OID_RSASSA_PSS("\x2A\x86\x48\x86\xF7\x0D\x01\x01\x0A", 9);
 static const UByteArray OID_SHA256_WITH_RSA("\x2A\x86\x48\x86\xF7\x0D\x01\x01\x0B", 9);
@@ -117,7 +120,8 @@ static UString wideText(const UByteArray & value)
     return uFromUcs2(swapped.data(), swapped.size());
 }
 
-UString certificateNameOf(const UByteArray & der, const DerElement & subject)
+// The first text of one kind in a name
+static UString partOfName(const UByteArray & der, const DerElement & subject, const UByteArray & kind)
 {
     DerChildren parts = derChildrenOf(der, subject);
     DerElement part;
@@ -130,13 +134,24 @@ UString certificateNameOf(const UByteArray & der, const DerElement & subject)
         DerElement type;
         DerElement value;
         if (!nextDerChild(fields, DER_TAG_OID, type)
-            || derValueOf(der, type) != OID_COMMON_NAME
+            || derValueOf(der, type) != kind
             || !readNextDer(fields, value))
             continue;
         if (isText(value.tag))
             return fieldText(der.constData() + value.valueOffset, value.end - value.valueOffset);
         if (value.tag == DER_TAG_BMP_STRING)
             return wideText(derValueOf(der, value));
+    }
+    return UString();
+}
+
+UString certificateNameOf(const UByteArray & der, const DerElement & subject)
+{
+    const UByteArray* const kinds[] = { &OID_COMMON_NAME, &OID_ORGANIZATIONAL_UNIT, &OID_ORGANIZATION };
+    for (size_t i = 0; i < sizeof(kinds) / sizeof(kinds[0]); i++) {
+        const UString name = partOfName(der, subject, *kinds[i]);
+        if (!name.isEmpty())
+            return name;
     }
     return UString();
 }

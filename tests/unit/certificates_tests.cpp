@@ -137,6 +137,37 @@ TEST_CASE("The common name of a certificate can be text of one byte or two for e
     }
 }
 
+TEST_CASE("A certificate without a common name goes by its unit, and else by its organization")
+{
+    const auto attribute = [](const char type, const std::string & value) {
+        const std::string identifier = derElement(DER_TAG_OID, std::string("\x55\x04", 2) + type);
+        const std::string text = derElement(DER_TAG_PRINTABLE, value);
+        return derElement(DER_TAG_SET, derElement(DER_TAG_SEQUENCE, identifier + text));
+    };
+    const std::string country = attribute('\x06', "XX");
+    const std::string organization = attribute('\x0A', "Vendor");
+    const std::string unit = attribute('\x0B', "Tools");
+    const std::string commonName = attribute('\x03', "Key");
+    const std::string emptyName = attribute('\x03', "");
+    const struct {
+        std::string subject;
+        const char* name;
+    } cases[] = {
+        { country + organization + unit + commonName, "Key" },
+        { country + organization + unit, "Tools" },
+        { country + organization, "Vendor" },
+        { country + organization + emptyName, "Vendor" },
+        { country, "" },
+    };
+    for (size_t i = 0; i < sizeof(cases) / sizeof(cases[0]); i++) {
+        CAPTURE(i);
+        const UByteArray der = toBytes(derElement(DER_TAG_SEQUENCE, cases[i].subject));
+        DerElement subject;
+        REQUIRE(readDerElement(der, 0, (UINT32)der.size(), subject));
+        CHECK(str(certificateNameOf(der, subject)) == cases[i].name);
+    }
+}
+
 TEST_CASE("A crafted chain has no more certificates than a real one can have")
 {
     std::string chain;

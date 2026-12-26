@@ -370,8 +370,13 @@ TEST_CASE("The info of a signed image tells who signed it and how")
     CHECK(hashSegmentInfo(pss).find("Vendor's scheme: RSA PSS with SHA-256\n") != std::string::npos);
 }
 
-TEST_CASE("A signer without a name has no line")
+TEST_CASE("A signer without a common name goes by its organization, and one without any name has no line")
 {
+    const std::string organization = "Vendor's signer: Test Vendor Signer\n";
+    const struct {
+        char type; // Of what stands in place of the common name
+        const char* line;
+    } cases[] = { { '\x0A', organization.c_str() }, { '\x06', "" } }; // An organization, a country
     TestSignedImage test(QUALCOMM_HASH_VERSION_7);
     const std::string commonName("\x06\x03\x55\x04\x03", 5);
     std::string & certificates = test.hashes.vendorCertificates;
@@ -379,10 +384,15 @@ TEST_CASE("A signer without a name has no line")
     REQUIRE(subject != std::string::npos);
     const size_t place = certificates.rfind(commonName, subject);
     REQUIRE(place != std::string::npos);
-    certificates[place + commonName.size() - 1] = '\x0A'; // The name of an organization
-    const std::string info = hashSegmentInfo(Parsed(AROUND + test.make()));
-    CHECK(info.find("Vendor's signature: valid\n") != std::string::npos);
-    CHECK(info.find("Vendor's signer") == std::string::npos);
+    for (size_t i = 0; i < sizeof(cases) / sizeof(cases[0]); i++) {
+        CAPTURE(i);
+        certificates[place + commonName.size() - 1] = cases[i].type;
+        const std::string info = hashSegmentInfo(Parsed(AROUND + test.make()));
+        CHECK(info.find("Vendor's signature: valid\n") != std::string::npos);
+        CHECK(info.find(cases[i].line) != std::string::npos);
+        const bool hasLine = info.find("Vendor's signer") != std::string::npos;
+        CHECK(hasLine == (cases[i].line[0] != '\0'));
+    }
 }
 
 TEST_CASE("Wrong signatures and certificates have a message each")
