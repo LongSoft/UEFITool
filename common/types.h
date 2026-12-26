@@ -281,6 +281,8 @@ enum ItemTypes {
     ElfHeaders,
     ElfSegment,
     QualcommHashSegment,
+    // The version of a CSE partition, in a block in front of its manifest
+    CpdVersion,
 };
 }
 

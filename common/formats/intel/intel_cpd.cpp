@@ -345,6 +345,41 @@ UINT64 cpdContentsEnd(const UByteArray & partition)
     return std::min(end, partitionEnd);
 }
 
+static bool isVersionInformation(const CPD_VERSION_INFORMATION & version)
+{
+    return version.FormatVersion == CPD_VERSION_FORMAT
+        && version.Size == sizeof(version)
+        && version.EntryType == CPD_VERSION_ENTRY_TYPE
+        && version.EntrySize == sizeof(version) - offsetof(CPD_VERSION_INFORMATION, EntryType);
+}
+
+// Adds the bytes between two entries as the version information they are, or returns false
+static bool addVersionInformation(ParserContext & context, const UINT32 localOffset, const UByteArray & data,
+                                  const UModelIndex & parent)
+{
+    CPD_VERSION_INFORMATION version;
+    if (data.size() != sizeof(version) || !ByteReader(data).read(0, version) || !isVersionInformation(version))
+        return false;
+    const UByteArray covered =
+        withZeroedField(data, offsetof(CPD_VERSION_INFORMATION, Checksum), sizeof(version.Checksum));
+    const UINT32 checksum =
+        (UINT32)crc32(0, reinterpret_cast<const Bytef*>(covered.constData()), (uInt)covered.size());
+    ItemInfo info;
+    info.text("Version",
+              usprintf("%u.%u.%u.%u", (UINT16)version.VersionMajor, (UINT16)version.VersionMinor,
+                       (UINT16)version.VersionBugfix, (UINT16)version.VersionBuild));
+    info.number("Security version number", version.SecurityVersion);
+    info.hex("Instance ID", version.InstanceId);
+    info.checksum("Checksum", version.Checksum, checksum, 8);
+    const UModelIndex index =
+        context.model->addItem(localOffset, Types::CpdVersion, 0, UString("Version information"), UString(),
+                               info.toString(), UByteArray(), data, UByteArray(), parent);
+    if (version.Checksum != checksum)
+        context.msgError(CpdMessages::VersionChecksumInvalid,
+                         UString("Checksum of the CPD version information is invalid"), index);
+    return true;
+}
+
 // Version 2 headers keep a CRC32 of the header and the entries with the checksum zeroed, version 1 headers a
 // checksum8 of the same bytes. Some version 1 directories cover the header alone, so that checksum is valid too
 static void addCpdChecksum(ItemInfo & info, const UByteArray & table, const UINT8 headerVersion)
@@ -664,7 +699,8 @@ USTATUS parseCpdRegion(ParserContext & context, const UByteArray & region, const
         const UINT32 partOffset = inSecondPart ? start - firstPartSize : localOffset + start;
         const UByteArray partition = region.mid(start, partitions[i].ptEntry.Length);
         if (partitions[i].type == Types::Padding) {
-            addPadding(model, partOffset, partition, partParent);
+            if (!addVersionInformation(context, partOffset, partition, partParent))
+                addPadding(model, partOffset, partition, partParent);
             continue;
         }
         if (partitions[i].type != Types::CpdPartition) {

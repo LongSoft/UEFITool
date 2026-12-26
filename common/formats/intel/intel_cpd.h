@@ -65,6 +65,26 @@ typedef struct CPD_ENTRY_ {
     LE_UINT32 Reserved;
 } CPD_ENTRY;
 
+// What the manifest says about the version, in a block of its own between the table and the first entry
+#define CPD_VERSION_FORMAT     1
+#define CPD_VERSION_ENTRY_TYPE 1
+typedef struct CPD_VERSION_INFORMATION_ {
+    LE_UINT32 FormatVersion;
+    LE_UINT32 Size;
+    LE_UINT32 EntryCount;
+    LE_UINT32 Reserved[2];
+    LE_UINT32 Checksum; // CRC32 of the block with this field zeroed
+    LE_UINT32 EntryType;
+    LE_UINT32 EntrySize;
+    LE_UINT16 VersionMajor;
+    LE_UINT16 VersionMinor;
+    LE_UINT16 VersionBugfix;
+    LE_UINT16 VersionBuild;
+    LE_UINT32 SecurityVersion;
+    LE_UINT32 InstanceId;
+    UINT8 Unknown[0x90];
+} CPD_VERSION_INFORMATION;
+
 // Restore previous packing rules
 #pragma pack(pop)
 

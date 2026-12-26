@@ -198,6 +198,7 @@ UString itemTypeToUString(const UINT8 type)
         case Types::ElfHeaders:                 return UString("ELF headers");
         case Types::ElfSegment:                 return UString("ELF segment");
         case Types::QualcommHashSegment:        return UString("Hash segment");
+        case Types::CpdVersion:                 return UString("CPD version");
         case Types::ImageDescriptor:            return UString("Firmware image descriptor");
         case Types::FmpPayload:                 return UString("FMP payload");
         case Types::AsusBackupStore:            return UString("ASUS backup store");

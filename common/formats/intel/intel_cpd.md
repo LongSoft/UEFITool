@@ -17,6 +17,7 @@ packed with LZMA or Huffman codes, or as they are.
 | `CpdPartition` | `ManifestCpdPartition` | CPD partition, Manifest |
 | `CpdPartition` | `MetadataCpdPartition` | CPD partition, Metadata |
 | `CpdPartition` | `CodeCpdPartition` | CPD partition, Code |
+| `CpdVersion` | | CPD version, "Version information" |
 
 ## Where it is
 
@@ -80,6 +81,25 @@ for each entry:
 | 10h | 4 | Length | |
 | 14h | 4 | Reserved | |
 
+## Version information
+
+Newer partitions have a block of C0h bytes between the table and their first entry, the manifest. No entry leads to it.
+It repeats what the manifest says, so that the version can be read without the manifest:
+
+| Offset | Size | Field | Meaning |
+|--------|------|-------|---------|
+| 0h | 4 | FormatVersion | 1 |
+| 4h | 4 | Size | C0h |
+| 8h | 4 | EntryCount | 1 |
+| Ch | 8 | Reserved | 0 |
+| 14h | 4 | Checksum | CRC32 of the block with this field zeroed |
+| 18h | 4 | EntryType | 1 |
+| 1Ch | 4 | EntrySize | A8h, the rest of the block from 18h on |
+| 20h | 8 | Version | major, minor, bugfix and build, as in the manifest |
+| 28h | 4 | SecurityVersion | as in the manifest, but for a few partitions |
+| 2Ch | 4 | InstanceId | as in the partition's extension of the manifest |
+| 30h | 90h | Unknown | mostly zeros |
+
 ## Modules
 
 - **Huffman modules** start with a chunk table: one dword per 4 KB of unpacked data, the low 25 bits the chunk's
@@ -115,6 +135,7 @@ rest is an item of its own in the second part (`SPLIT_ITEM_REST_RECORD`).
 - **Checksum:** version 2 keeps a CRC32 of the header and the entries, with the checksum field zeroed. Version 1
   keeps a checksum8 of the same bytes, which makes their sum zero; some directories cover the header alone, and
   that checksum is valid too. The result is in the directory's info.
+- **Checksum of the version information,** a CRC32.
 - **Hashes** of the partition, its metadata and its modules, see [Hashes of CSE partitions](intel_cpd_hashes.md), which
   has the messages CPD-023 to CPD-026 too.
 
@@ -144,6 +165,7 @@ rest is an item of its own in the second part (`SPLIT_ITEM_REST_RECORD`).
 | CPD-020 | error | Module matches its image hash neither compressed nor uncompressed |  |
 | CPD-021 | warning | IFWI Partition Manifest hash size is ..., maximum allowed is ..., truncated |  |
 | CPD-022 | warning | CPD extension of unknown type ... found |  |
+| CPD-027 | error | Checksum of the CPD version information is invalid | the block was changed or damaged |
 
 CPD-014 is about a module that is a key file, such as `oem.key`, signed with a leaked key; a leaked key of the
 partition's own manifest is ME-002 in [messages.md](../../messages.md). CPD-021 and CPD-022 come from the
@@ -154,6 +176,14 @@ partition's own manifest is ME-002 in [messages.md](../../messages.md). CPD-021 
 - An entry for the very same bytes as the one before it is a second name for them: it is shown in the table and
   gets no item and no message.
 - A module that is a directory of its own is parsed as one, within the nesting limit.
+
+- What the version information repeats isn't compared with the manifest: a few partitions as they are released differ
+  in it.
+
+## Not known
+
+- The bytes from 30h on of the version information. A few partitions, those of the power controllers above all, have pairs
+  of numbers there, and the names of the first fields are guesses from their values.
 
 ## Not done yet
 

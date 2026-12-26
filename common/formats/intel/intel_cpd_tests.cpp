@@ -110,6 +110,63 @@ TEST_CASE("The checksum of a CPD header is verified in either version")
     CHECK(cpdInfo(damaged).find(", invalid, should be ") != std::string::npos);
 }
 
+// The file of cpdV1File with version information between the table and the entry
+static std::string cpdFileWithVersion(const UINT32 checksumChange)
+{
+    CPD_VERSION_INFORMATION version = { };
+    version.FormatVersion = CPD_VERSION_FORMAT;
+    version.Size = sizeof(version);
+    version.EntryCount = 1;
+    version.EntryType = CPD_VERSION_ENTRY_TYPE;
+    version.EntrySize = sizeof(version) - offsetof(CPD_VERSION_INFORMATION, EntryType);
+    version.VersionMajor = 16;
+    version.VersionMinor = 1;
+    version.VersionBugfix = 25;
+    version.VersionBuild = 2049;
+    version.SecurityVersion = 5;
+    version.InstanceId = 0x8102;
+    version.Checksum =
+        (UINT32)crc32(0, reinterpret_cast<const Bytef*>(&version), sizeof(version)) + checksumChange;
+
+    std::string file = cpdV1File(true);
+    const std::string entry = file.substr(0x40, 0x100);
+    const size_t start = sizeof(CPD_REV1_HEADER) + sizeof(CPD_ENTRY);
+    put(file, sizeof(CPD_REV1_HEADER) + offsetof(CPD_ENTRY, Offset), (UINT32)(start + sizeof(version)), 4);
+    file.replace(start, sizeof(version), std::string(reinterpret_cast<const char*>(&version), sizeof(version)));
+    return file.replace(start + sizeof(version), entry.size(), entry);
+}
+
+TEST_CASE("The version information of a CSE partition is an item with its checksum verified")
+{
+    for (UINT32 change = 0; change < 2; change++) {
+        CAPTURE(change);
+        const UByteArray image = toBytes(cpdFileWithVersion(change));
+        TreeModel model;
+        FfsParser parser(&model);
+        (void)parser.parse(image);
+        CHECK(ParserInvariants(&model).verify(image).empty());
+        const UModelIndex index = firstItem(model, Types::CpdVersion);
+        REQUIRE(index.isValid());
+        CHECK(model.name(index) == UString("Version information"));
+        CHECK(model.fullSize(index) == sizeof(CPD_VERSION_INFORMATION));
+        const std::string info = str(model.info(index));
+        CHECK(info.find("Version: 16.1.25.2049\nSecurity version number: 5\nInstance ID: 8102h\nChecksum: ")
+              != std::string::npos);
+        CHECK((info.find(", valid") != std::string::npos) == (change == 0));
+        CHECK(hasMessage(parser, "Checksum of the CPD version information is invalid") == (change != 0));
+    }
+
+    // Anything else in this place stays a padding
+    std::string file = cpdFileWithVersion(0);
+    const size_t start = sizeof(CPD_REV1_HEADER) + sizeof(CPD_ENTRY);
+    file[start + offsetof(CPD_VERSION_INFORMATION, EntrySize)] ^= 1;
+    TreeModel model;
+    FfsParser parser(&model);
+    (void)parser.parse(toBytes(file));
+    CHECK(countItems(model, Types::CpdVersion) == 0);
+    CHECK(firstItem(model, Types::Padding).isValid());
+}
+
 TEST_CASE("An LZMA module of a CSE partition holds its unpacked data")
 {
     // The image hash covers the module's packed or its unpacked data, and only the hashes tell which
