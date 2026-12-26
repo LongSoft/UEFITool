@@ -15,6 +15,8 @@
 #ifndef CERTIFICATES_H
 #define CERTIFICATES_H
 
+#include <vector>
+
 #include "basetypes.h"
 #include "der.h"
 #include "ubytearray.h"
@@ -41,5 +43,38 @@ const char* readRsaKey(const UByteArray & der, const DerElement & keyInfo, RsaKe
 // The modulus of the RSA key in the DER of a SubjectPublicKeyInfo, big-endian and without the zero DER puts in
 // front of a high bit; empty for another key, or DER that can't be read
 UByteArray rsaModulusOfKeyInfo(const UByteArray & der);
+
+const size_t MAX_CERTIFICATES = 8; // Of a chain. Real ones have two or three
+
+namespace CertificateKeys {
+enum : UINT8 { Unknown, Rsa, EcdsaP384 };
+}
+
+// How something is signed
+namespace CertificateSchemes {
+enum : UINT8 { Unknown, RsaPkcs1Sha256, RsaPssSha256, EcdsaSha384 };
+}
+
+struct Certificate {
+    UByteArray bytes;
+    UByteArray signedPart; // What its issuer signed
+    UByteArray signature;
+    UINT8 scheme; // Of that signature
+    UINT8 keyKind;
+    UByteArray key;     // The modulus of an RSA key, or the two coordinates of a point
+    UINT32 exponent;    // Of an RSA key
+    UString name;       // The common name of its owner
+    DerElement subject; // The whole name, in its bytes
+};
+
+// The certificates that lie one behind the other from the start of the data, up to what is none
+std::vector<Certificate> readCertificates(const UByteArray & data);
+// Checks a signature of some data with the key of a certificate. Returns one of IntegrityResults, where a kind of
+// signature or key that isn't known can't be verified
+UINT8 checkSignatureWith(const Certificate & signer, const UINT8 scheme, const UByteArray & signature,
+                         const UByteArray & data);
+// Whether each certificate is signed by the next one. The last one is the root, and that it signs itself proves
+// nothing: a reader has to know it, or to compare its hash with one that is trusted
+UINT8 verifyCertificateChain(const std::vector<Certificate> & chain);
 
 #endif // CERTIFICATES_H

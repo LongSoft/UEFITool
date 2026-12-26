@@ -31,6 +31,8 @@
 // Writes the lowest bytes of a value, little-endian
 void put(std::string & bytes, const size_t offset, const UINT64 value, const size_t size);
 UByteArray toBytes(const std::string & bytes);
+// An element of DER, with its length in front of the value
+std::string derElement(const UINT8 tag, const std::string & value);
 std::string ffsSection(const UINT8 type, const std::string & body);
 
 // An ACPI table of 24h header bytes and a body of zeros, with a valid checksum

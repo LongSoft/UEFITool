@@ -1639,7 +1639,7 @@ std::string pkcs7TestSignature(const bool withAttributes)
 }
 
 // An element of DER, with a length of one byte below 128 and of two bytes from there on
-static std::string derElement(const UINT8 tag, const std::string & value)
+std::string derElement(const UINT8 tag, const std::string & value)
 {
     const size_t size = value.size();
     if (size < DER_LENGTH_LONG)
