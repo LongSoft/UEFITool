@@ -22,6 +22,7 @@
 #include "../../common/compression/lz4.h"
 #include "../../common/compression/lz4_pack.h"
 #include "../../common/ffsbuilder.h"
+#include "../../common/formats/amd/amd_psp_directory.h"
 #include "../../common/formats/coreboot/coreboot_flash_map.h"
 #include "../../common/formats/uefi/uefi_file.h"
 #include "../../common/formats/uefi/uefi_section.h"
@@ -1109,21 +1110,43 @@ static std::string filledUp(const std::vector<std::string> & files, const size_t
     return system + cbfsFile(CBFS_FILE_RAW, "filler", std::string(size - system.size() - headerSize, 'f'));
 }
 
-// An AMD image. A file of the CBFS holds the directory of the PSP and what it leads to, so that the parser finds
-// the files in front of it and those behind it as two items
-static std::string cutImage(const std::vector<std::string> & front, const std::vector<std::string> & behind)
+// An AMD image. A file of the CBFS has the attribute given, and in its data the directory of the PSP and what that
+// leads to. The bytes behind the data fill the file up to the next one
+static std::string imageAround(std::string image, const std::string & attributes, const size_t bytesBehindData,
+                               const std::vector<std::string> & front, const std::vector<std::string> & behind)
 {
-    std::string image = amdImageWithPspFile(pspFileWithHeader(std::string(0x100, 's'), true, true), 0x300);
+    const std::string data = image.substr(AMD_START, BEHIND_START - AMD_START - bytesBehindData);
     const std::string amdFile =
-        cbfsFile(CBFS_FILE_AMD_FIRMWARE, "apu/amdfw", image.substr(AMD_START, BEHIND_START - AMD_START),
-                 attribute(FILLER, std::string(0x10, '\0')));
-    REQUIRE(amdFile.size() == BEHIND_START - AMD_START + AMD_FILE_HEADER_SIZE);
-    const size_t amdFileStart = AMD_START - AMD_FILE_HEADER_SIZE;
+        cbfsFile(CBFS_FILE_AMD_FIRMWARE, "apu/amdfw", data, attributes) + std::string(bytesBehindData, '\xFF');
+    const size_t amdFileStart = BEHIND_START - amdFile.size();
+    REQUIRE(amdFileStart % CBFS_FILE_ALIGNMENT == 0);
     image.replace(FRONT_START, amdFileStart - FRONT_START, filledUp(front, amdFileStart - FRONT_START));
     image.replace(amdFileStart, amdFile.size(), amdFile);
     image.replace(BEHIND_START, CUT_IMAGE_SIZE - BEHIND_START, filledUp(behind, CUT_IMAGE_SIZE - BEHIND_START));
     REQUIRE(image.size() == CUT_IMAGE_SIZE);
     return image;
+}
+
+static const size_t PSP_FILE_START = 0x24000;
+static const std::string PSP_FILE_DATA(0x100, 's');
+
+static std::string pspImage(const std::string & data)
+{
+    return amdImageWithPspFile(pspFileWithHeader(data, true, true), 0x300);
+}
+
+static std::string wholeImage(const std::vector<std::string> & front, const std::vector<std::string> & behind)
+{
+    return imageAround(pspImage(PSP_FILE_DATA), attribute(FILLER, std::string(0x10, '\0')), 0, front, behind);
+}
+
+// The PSP file ends with the bytes behind the data of its CBFS file, so the parser can't keep the file system in
+// one piece, and finds the files in front of that one and those behind it as two items
+static std::string cutImage(const std::vector<std::string> & front, const std::vector<std::string> & behind)
+{
+    const std::string pspFile = pspFileWithHeader(PSP_FILE_DATA, false, true);
+    return imageAround(amdImageWithPspFile(pspFile, (UINT32)(BEHIND_START - PSP_FILE_START)),
+                       attribute(FILLER, std::string(0x10, '\0')), 0x10, front, behind);
 }
 
 static std::vector<UModelIndex> systemsIn(const TreeModel & model, const UModelIndex & index)
@@ -1146,6 +1169,91 @@ static std::string packedFileNamed(const std::string & name, const char letter)
     const std::string volume = ffsVolume({ inside }, VOLUME_SIZE);
     const std::string stream = lzmaStream(volume);
     return cbfsFile(CBFS_FILE_RAW, name, stream, compression(stream, VOLUME_SIZE));
+}
+
+// The file of the only CBFS that has the data of the PSP in it
+static UModelIndex amdFileOf(const Parsed & parsed)
+{
+    const std::vector<UModelIndex> systems = systemsIn(parsed.model, parsed.model.index(0, 0));
+    REQUIRE(systems.size() == 1);
+    for (int i = 0; i < parsed.model.rowCount(systems[0]); i++) {
+        const UModelIndex file = parsed.model.index(i, 0, systems[0]);
+        if (str(parsed.model.text(file)) == "apu/amdfw")
+            return file;
+    }
+    return UModelIndex();
+}
+
+TEST_CASE("A CBFS stays in one piece around the file that has all data of the PSP")
+{
+    const Parsed parsed(wholeImage({ firstFile() }, { lastFile(), emptyFile(LARGE_ROOM) }));
+    const UModelIndex file = amdFileOf(parsed);
+    REQUIRE(file.isValid());
+    CHECK(parsed.model.base(file) == AMD_START - AMD_FILE_HEADER_SIZE);
+    CHECK(parsed.model.rowCount(parsed.model.parent(file)) == 6); // With one that fills each side
+    std::vector<UINT8> types;
+    for (int i = 0; i < parsed.model.rowCount(file); i++)
+        types.push_back(parsed.model.type(parsed.model.index(i, 0, file)));
+    const std::vector<UINT8> expected = { Types::DirectoryTable, Types::Padding, Types::DirectoryTable,
+                                          Types::Padding,        Types::PspFile, Types::Padding };
+    CHECK(types == expected);
+}
+
+TEST_CASE("A CBFS is cut when the file with the data of the PSP is a packed one")
+{
+    const std::string packed =
+        attribute(CBFS_ATTRIBUTE_COMPRESSION, number(CBFS_COMPRESSION_LZMA) + number(0x20000));
+    const Parsed parsed(
+        imageAround(pspImage(PSP_FILE_DATA), packed + attribute(FILLER, ""), 0, { firstFile() }, { lastFile() }));
+    CHECK(systemsIn(parsed.model, parsed.model.index(0, 0)).size() == 2);
+}
+
+TEST_CASE("A CBFS is cut when a directory that no other table names reaches past the data of the file")
+{
+    static const size_t UNNAMED_START = BEHIND_START - 0x1000;
+    static const UINT32 ONE_PAGE = 1; // The size of its region
+    std::string image = pspImage(PSP_FILE_DATA);
+    const std::string directory =
+        amdDirectory(AMD_PSPL2_DIRECTORY_HEADER_SIGNATURE, std::vector<std::string>(), ONE_PAGE);
+    image.replace(UNNAMED_START, directory.size(), directory);
+    const std::string filler = attribute(FILLER, std::string(0x10, '\0'));
+    const Parsed whole(imageAround(image, filler, 0, { firstFile() }, { lastFile() }));
+    CHECK(systemsIn(whole.model, whole.model.index(0, 0)).size() == 1);
+    const Parsed cut(imageAround(image, filler, 0x10, { firstFile() }, { lastFile() }));
+    CHECK(systemsIn(cut.model, cut.model.index(0, 0)).size() == 2);
+}
+
+// The CBFS file with the data of the PSP has their hash. The PSP file is of a kind without a signature
+static std::string hashedPspImage(const char letter)
+{
+    const std::string image = amdImageWithPspFile(std::string(0x300, letter), 0x300);
+    const std::string hash = hashAttribute(image.substr(AMD_START, BEHIND_START - AMD_START));
+    return imageAround(image, hash + attribute(FILLER, std::string(0x24, '\0')), 0, { firstFile() },
+                       { lastFile() });
+}
+
+TEST_CASE("The hash of the CBFS file with the data of the PSP follows a change in them")
+{
+    const Parsed before(hashedPspImage('s'));
+    const UModelIndex file = amdFileOf(before);
+    CHECK_FALSE(hasText(before.messages, "Hash of the CBFS file is invalid"));
+    std::vector<BuildLogEntry> log;
+    const ItemChanges changes = replacing(before.model.index(4, 0, file), std::string(0x300, 'S'), true);
+    CHECK(cleanlyBuilt(before, changes, log) == hashedPspImage('S'));
+}
+
+TEST_CASE("A packed CBFS file without room moves past the file with the data of the PSP")
+{
+    const std::string old = packedFileNamed("changed", 'Q');
+    const Parsed before(wholeImage({ firstFile(), old }, { lastFile(), emptyFile(LARGE_ROOM) }));
+    std::vector<BuildLogEntry> log;
+    const ItemChanges changes = replacing(before.raw('Q'), longData(), true);
+    const Parsed after(cleanlyBuilt(before, changes, log));
+    const std::string file = packedFile(streamIn(after));
+    CHECK(textOf(after.bytes)
+          == wholeImage({ firstFile(), emptyFile(aligned(old).size()) },
+                        { lastFile(), file, emptyFile(LARGE_ROOM - aligned(file).size()) }));
+    CHECK(textsOf(BuildResults::Moved, log).size() == 1);
 }
 
 TEST_CASE("The parts of a CBFS that other items cut are those that its files lead to")

@@ -123,7 +123,8 @@ In images with verified boot, a [block of its own](coreboot_vboot.md) signs all 
 
 ## Not done yet
 
-- In an AMD image the items of the PSP directories cut the file system into parts, as they lie in one of its files.
+- **In an AMD image** the data of the PSP lie in files of the CBFS. When one of these data reaches past the plain data of a
+  file, or into its header, their items cut the file system into parts.
 
 ## Not known
 

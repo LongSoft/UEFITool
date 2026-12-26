@@ -488,8 +488,8 @@ static void addSegments(ParserContext & context, const UByteArray & body, const 
         addPadding(model, bodyOffset + end, body.mid((int)end), file);
 }
 
-static void addFile(ParserContext & context, const UByteArray & data, const CbfsFile & file, const UINT32 fullSize,
-                    const UModelIndex & parent)
+static UModelIndex addFile(ParserContext & context, const UByteArray & data, const CbfsFile & file,
+                           const UINT32 fullSize, const UModelIndex & parent, const bool withoutData)
 {
     TreeModel* model = context.model;
     const UByteArray body = data.mid((int)(file.offset + file.headerSize), (int)file.dataSize);
@@ -531,10 +531,13 @@ static void addFile(ParserContext & context, const UByteArray & data, const Cbfs
         if (attributes.hashResult == IntegrityResults::Invalid)
             context.msgError(CbfsMessages::FileHashInvalid, UString("Hash of the CBFS file is invalid"), index);
     }
+    if (withoutData)
+        return index;
     if (contents.segments.empty())
         parseData(context, index, compression);
     else
         addSegments(context, body, contents, file.headerSize, index);
+    return index;
 }
 
 // A boot block ends at 4 GB, and the address in its last bytes is that of the master header. Where it leads there,
@@ -565,15 +568,39 @@ static void parseBootBlock(ParserContext & context, const ByteReader & reader, c
         context.imageState.bootBlock = block;
 }
 
-USTATUS parseCbfs(ParserContext & context, const UByteArray & data, const UINT32 localOffset,
-                  const UModelIndex & parent)
+bool findCbfsFilesAround(const UByteArray & system, const ByteRanges & ranges, std::set<UINT32> & files)
 {
-    const std::vector<CbfsFile> files = readFiles(ByteReader(data), 0, UINT64_MAX);
-    if (files.empty())
-        return U_INVALID_PARAMETER;
+    const std::vector<CbfsFile> all = readFiles(ByteReader(system), 0, UINT64_MAX);
+    for (size_t r = 0; r < ranges.size(); r++) {
+        const UINT64 start = ranges[r].first;
+        const UINT64 end = ranges[r].second;
+        if (start >= (UINT64)system.size() || end == 0)
+            continue;
+        size_t i = 0;
+        while (i < all.size() && all[i].end() < end)
+            i++;
+        if (i == all.size() || start < (UINT64)all[i].offset + all[i].headerSize)
+            return false;
+        const UByteArray file = system.mid((int)all[i].offset, (int)(all[i].headerSize + all[i].dataSize));
+        const CbfsContents contents = readContents(all[i].type, file.mid((int)all[i].headerSize));
+        if (isPackedCbfsFile(file) || contents.headerSize != 0)
+            return false;
+        files.insert(all[i].offset);
+    }
+    return true;
+}
+
+std::vector<UModelIndex> parseCbfsAround(ParserContext & context, const UByteArray & data,
+                                         const UINT32 localOffset, const UModelIndex & parent,
+                                         const std::set<UINT32> & files)
+{
+    std::vector<UModelIndex> found;
+    const std::vector<CbfsFile> all = readFiles(ByteReader(data), 0, UINT64_MAX);
+    if (all.empty())
+        return found;
 
     ItemInfo info;
-    info.number("File count", files.size());
+    info.number("File count", all.size());
     const UModelIndex index =
         context.model->addItem(localOffset, Types::CbfsFileSystem, 0, UString("CBFS"), UString(), info.toString(),
                                UByteArray(), data, UByteArray(), parent);
@@ -582,12 +609,24 @@ USTATUS parseCbfs(ParserContext & context, const UByteArray & data, const UINT32
         context.model->setText(index, context.flashAreaAt(context.model->base(index), areaEnd));
         context.verifyLater(ItemLists::CbfsFileSystems, index);
     }
-    for (size_t i = 0; i < files.size(); i++) {
-        const UINT32 next = i + 1 < files.size() ? files[i + 1].offset : (UINT32)data.size();
-        addFile(context, data, files[i], next - files[i].offset, index);
+    for (size_t i = 0; i < all.size(); i++) {
+        const UINT32 next = i + 1 < all.size() ? all[i + 1].offset : (UINT32)data.size();
+        const bool withoutData = files.count(all[i].offset) != 0;
+        const UModelIndex file = addFile(context, data, all[i], next - all[i].offset, index, withoutData);
+        if (withoutData)
+            found.push_back(file);
     }
-    if (files.back().type == CBFS_FILE_BOOT_BLOCK)
-        parseBootBlock(context, ByteReader(data), context.model->index((int)files.size() - 1, 0, index));
+    if (all.back().type == CBFS_FILE_BOOT_BLOCK)
+        parseBootBlock(context, ByteReader(data), context.model->index((int)all.size() - 1, 0, index));
+    return found;
+}
+
+USTATUS parseCbfs(ParserContext & context, const UByteArray & data, const UINT32 localOffset,
+                  const UModelIndex & parent)
+{
+    if (readFiles(ByteReader(data), 0, UINT64_MAX).empty())
+        return U_INVALID_PARAMETER;
+    (void)parseCbfsAround(context, data, localOffset, parent, std::set<UINT32>());
     return U_SUCCESS;
 }
 

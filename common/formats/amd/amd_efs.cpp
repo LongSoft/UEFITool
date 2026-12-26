@@ -135,6 +135,8 @@ USTATUS pspParseEFSDirectories(ParserContext & context, const UByteArray & amdIm
         return U_INVALID_FLASH_DESCRIPTOR;
     }
     UINT32 endOffset = offset + fetSize;
+    if (probe)
+        context.imageState.amd.probedRanges.push_back(std::make_pair(offset, endOffset));
 
     // Get some info about root firmwares
     USTATUS result;

@@ -15,6 +15,7 @@
 #ifndef COREBOOT_CBFS_H
 #define COREBOOT_CBFS_H
 
+#include <set>
 #include <utility>
 #include <vector>
 
@@ -197,6 +198,15 @@ UString cbfsFileSubtypeToUString(const UINT8 subtype);
 UINT32 cbfsSize(RawAreaSearch & search, const UINT32 offset);
 USTATUS parseCbfs(ParserContext & context, const UByteArray & data, const UINT32 localOffset,
                   const UModelIndex & parent);
+
+// Finds the files of a CBFS whose data hold the ranges given, all of them by their offsets in the CBFS. Returns
+// false when a range that begins or ends in it isn't in the plain data of one file
+bool findCbfsFilesAround(const UByteArray & system, const ByteRanges & ranges, std::set<UINT32> & files);
+
+// Parses a CBFS, but leaves the data of the files at these offsets to the caller. Returns the items of these files
+std::vector<UModelIndex> parseCbfsAround(ParserContext & context, const UByteArray & data,
+                                         const UINT32 localOffset, const UModelIndex & parent,
+                                         const std::set<UINT32> & files);
 
 // Where a file has an attribute, from its start on, or 0 if it has none of this kind
 UINT32 cbfsAttributeOffset(const UByteArray & file, const UINT32 tag);

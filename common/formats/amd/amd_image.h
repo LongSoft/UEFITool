@@ -153,12 +153,16 @@ struct AmdImageState {
     bool insertAnywhere;
     UINT32 directoryDepth;
     std::set<UINT32> probedDirectories;
+    // Of the structures, tables and regions that a probe found, as ByteRanges
+    std::vector<std::pair<UINT64, UINT64>> probedRanges;
     std::vector<PSP_FILE_SPEC> files;
     std::vector<PSP_FILE_ITEM> deferredFiles;
     std::vector<AMD_SIGNED_BIOS> signedBioses; // Verified once the tree is complete
     // The image base and destination of each BIOS image the PSP decompresses before the x86 side starts
     std::vector<std::pair<UINT32, UINT64>> biosImages;
     std::vector<std::pair<UINT32, UINT32>> volumeRanges;
+    std::vector<std::pair<UINT64, UINT64>> fileSystems; // Each CBFS of the bank parsed, as ByteRanges
+    std::vector<UModelIndex> cbfsAmdFiles; // Its CBFS files that take items of the bank into their data
     // The regions HP's ROM layout table names in the bank parsed, as offsets and sizes in it
     std::vector<std::pair<UINT32, UINT32>> hpRegions;
 };

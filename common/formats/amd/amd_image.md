@@ -43,6 +43,9 @@ the PSP uses the first view, so its references are encoded as AMD physical addre
   volumes are added once the volume is parsed, and a file over a padding without children becomes that item.
 - **An item that would overlap one already in the tree is skipped** with a message. Real images have genuine
   overlaps, such as NV storage and pad files that directories list as well.
+- **A CBFS goes in first** when each part of the PSP's data that lies in it is inside the plain data of one of its files. A
+  first pass over the directories finds these parts, and their items then go into those files. In any other case the items
+  come first and cut the file system.
 - **Nesting:** AMD items stop at 16 levels against malformed tables; real ones are at most 7 deep.
 
 ## Messages

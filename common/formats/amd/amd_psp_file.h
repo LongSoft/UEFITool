@@ -16,6 +16,7 @@
 #define AMD_PSP_FILE_H
 
 #include "../../basetypes.h"
+#include "../../protectedranges.h"
 #include "../../treemodel.h"
 #include "../../ubytearray.h"
 #include "amd_image.h"
@@ -80,6 +81,8 @@ typedef struct AMD_PSP_FILE_PART_ {
 UINT32 compressedBiosSize(const ByteReader & reader, const UINT32 offset, const UINT32 unpackedSize);
 USTATUS decompressBios(const UByteArray & fileImage, UByteArray & decompressed);
 void pspAddListedFiles(ParserContext & context, const UByteArray & amdImage, const UModelIndex & index);
+// Where the files are that a probe has listed
+ByteRanges pspListedRanges(const UByteArray & amdImage, const std::vector<PSP_FILE_SPEC> & files);
 USTATUS pspAddFile(ParserContext & context, const UByteArray & amdImage, const PSP_FILE_ITEM & file,
                    const UModelIndex & index, UModelIndex & fileIndex);
 void pspParseFile(ParserContext & context, const UByteArray & amdImage, const PSP_FILE_ITEM & file,

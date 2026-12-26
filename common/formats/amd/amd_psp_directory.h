@@ -414,7 +414,8 @@ USTATUS pspParsePSPEntries(ParserContext & context, const UByteArray & amdImage,
 USTATUS pspParseDirectory(ParserContext & context, const UByteArray & amdImage, const UINT32 offset,
                           const Subtypes::DirectorySubtypes expected, const UModelIndex & parent,
                           UModelIndex & index, const bool probe = false);
-void pspParseUnnamedDirectories(ParserContext & context, const UByteArray & amdImage, const UModelIndex & index);
+void pspParseUnnamedDirectories(ParserContext & context, const UByteArray & amdImage, const UModelIndex & index,
+                                const bool probe = false);
 void pspParseHpCopies(ParserContext & context, const UByteArray & amdImage,
                       const std::vector<std::pair<UINT32, UINT32>> & regions,
                       const std::vector<std::pair<UINT32, UString>> & fetDirectories, const UModelIndex & index);

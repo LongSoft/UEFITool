@@ -264,6 +264,11 @@ static UINT32 listedFileSize(const ByteReader & reader, const PSP_FILE_SPEC & f)
     return f.size;
 }
 
+static bool hasFileSize(const PSP_FILE_SPEC & file)
+{
+    return file.size != 0 && file.size != UINT32_MAX;
+}
+
 // Adds a file the entries of a group name, an item for each entry whose parent differs. A compressed BIOS binary
 // is decompressed once, for the first of them
 static void addListedFileGroup(ParserContext & context, const UByteArray & amdImage,
@@ -274,7 +279,7 @@ static void addListedFileGroup(ParserContext & context, const UByteArray & amdIm
     const PSP_FILE_SPEC & ref = *group.front();
     const FileSpecDifferences diff = specDifferences(group);
     const UString name = listedFileName(ref, diff);
-    if (ref.size == 0 || ref.size == UINT32_MAX) {
+    if (!hasFileSize(ref)) {
         const char* kind = directoryKind(ref.dir);
         if (diff.dir)
             kind = "PSP/BIOS";
@@ -329,6 +334,19 @@ static void addListedFileGroup(ParserContext & context, const UByteArray & amdIm
         UModelIndex fileIndex;
         pspAddFile(context, amdImage, file, index, fileIndex);
     }
+}
+
+ByteRanges pspListedRanges(const UByteArray & amdImage, const std::vector<PSP_FILE_SPEC> & files)
+{
+    const ByteReader reader(amdImage);
+    ByteRanges ranges;
+    for (size_t i = 0; i < files.size(); i++) {
+        if (!hasFileSize(files[i]))
+            continue;
+        const UINT64 start = files[i].offset;
+        ranges.push_back(std::make_pair(start, start + listedFileSize(reader, files[i])));
+    }
+    return ranges;
 }
 
 void pspAddListedFiles(ParserContext & context, const UByteArray & amdImage, const UModelIndex & index)

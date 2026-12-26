@@ -28,6 +28,7 @@
 #include "../../treemodel.h"
 #include "../../types.h"
 #include "../../utility.h"
+#include "../coreboot/coreboot_cbfs.h"
 #include "../formats.h"
 #include "../hp/hp_rom_layout.h"
 #include "../uefi/uefi_file.h"
@@ -409,6 +410,60 @@ static void dropVolumeAround(ParserContext & context, const UINT32 efsOffset)
     }
 }
 
+// Where everything is that the structures of a bank lead to
+static ByteRanges amdRangesOf(ParserContext & context, const UByteArray & bankImage, const AmdRom & rom)
+{
+    AmdImageState & amd = context.imageState.amd;
+    const AmdImageState outerState = amd;
+    amd.probedDirectories.clear();
+    amd.probedRanges.clear();
+    amd.files.clear();
+    UModelIndex index;
+    for (size_t i = 0; i < rom.efs.size(); i++) {
+        AmdEfsItem efs = AmdEfsItem();
+        (void)pspParseEFSDirectories(context, bankImage, rom.efs[i] - rom.start, UModelIndex(), index, efs, true);
+    }
+    pspParseUnnamedDirectories(context, bankImage, UModelIndex(), true);
+    ByteRanges ranges = pspListedRanges(bankImage, amd.files);
+    ranges.insert(ranges.end(), amd.probedRanges.begin(), amd.probedRanges.end());
+    amd = outerState;
+    return ranges;
+}
+
+// Adds each CBFS that has all of its AMD data in the data of single files, where the items of these data then go.
+// The items cut any other CBFS, and its parts are found between them later
+static void addFileSystems(ParserContext & context, const UByteArray & bankImage, const AmdRom & rom,
+                           const UModelIndex & bankIndex)
+{
+    AmdImageState & amd = context.imageState.amd;
+    amd.cbfsAmdFiles.clear();
+    if (amd.fileSystems.empty())
+        return;
+    const ByteRanges ranges = amdRangesOf(context, bankImage, rom);
+    const UINT64 imageBase = context.imageState.imageBase;
+    const UINT64 protectedRegionsBase = context.imageState.protectedRegionsBase;
+    context.imageState.imageBase = context.model->base(bankIndex);
+    context.imageState.protectedRegionsBase = context.imageState.imageBase;
+    for (size_t i = 0; i < amd.fileSystems.size(); i++) {
+        const UINT64 start = amd.fileSystems[i].first;
+        const UINT64 end = amd.fileSystems[i].second;
+        ByteRanges inside;
+        for (size_t r = 0; r < ranges.size(); r++) {
+            if (ranges[r].first < end && ranges[r].second > start)
+                inside.push_back(
+                    std::make_pair(std::max(ranges[r].first, start) - start, ranges[r].second - start));
+        }
+        const UByteArray data = bankImage.mid((int)start, (int)(end - start));
+        std::set<UINT32> files;
+        if (!findCbfsFilesAround(data, inside, files))
+            continue;
+        const std::vector<UModelIndex> found = parseCbfsAround(context, data, (UINT32)start, bankIndex, files);
+        amd.cbfsAmdFiles.insert(amd.cbfsAmdFiles.end(), found.begin(), found.end());
+    }
+    context.imageState.imageBase = imageBase;
+    context.imageState.protectedRegionsBase = protectedRegionsBase;
+}
+
 // Parses a ROM of an AMD image, numbered as a bank when banks is set: its directories, the files they list, its
 // structures, and the volumes and everything else between them
 static void parseAmdBank(ParserContext & context, const UByteArray & amdImage, const AmdRom & rom,
@@ -436,6 +491,7 @@ static void parseAmdBank(ParserContext & context, const UByteArray & amdImage, c
         dropVolumeAround(context, rom.efs[k] - rom.start);
     context.imageState.amd.deferredFiles.clear();
     context.imageState.amd.files.clear();
+    addFileSystems(context, bankImage, rom, bankIndex);
     std::vector<AmdEfsItem> parsedStructures;
     UModelIndex efsIndex;
     for (size_t k = 0; k < rom.efs.size(); k++) {
@@ -461,8 +517,11 @@ static void parseAmdBank(ParserContext & context, const UByteArray & amdImage, c
     context.imageState.imageBase = model->base(bankIndex);
     context.imageState.protectedRegionsBase = context.imageState.imageBase;
     parseAmdRawAreas(context, bankIndex);
+    for (size_t i = 0; i < context.imageState.amd.cbfsAmdFiles.size(); i++)
+        parseAmdRawAreas(context, context.imageState.amd.cbfsAmdFiles[i]);
     pspAddDeferredFiles(context, bankImage, bankIndex);
     context.imageState.amd.volumeRanges.clear();
+    context.imageState.amd.cbfsAmdFiles.clear();
 
     std::pair<UModelIndex, UINT64> p;
     p.first = bankIndex;
@@ -557,15 +616,18 @@ USTATUS parseAmdFlashEnd(ParserContext & context, const UByteArray & image, cons
     return U_SUCCESS;
 }
 
-// An AMD image, bank, directory region or PSP file, which PSP structures are placed into by range
+// An AMD image, bank, directory region, PSP file or the CBFS file with these, which PSP structures are placed into
+// by range
 bool isAmdContainer(ParserContext & context, const UModelIndex & index)
 {
-    TreeModel* model = context.model;
-    const UINT8 type = model->type(index);
-    const UINT8 subtype = model->subtype(index);
-    return (type == Types::Image && subtype == Subtypes::AmdImage)
-        || type == Types::DirectoryRegion
-        || type == Types::PspFile;
+    const UINT8 type = context.model->type(index);
+    if (type == Types::Image)
+        return context.model->subtype(index) == Subtypes::AmdImage;
+    if (type == Types::CbfsFile) {
+        const std::vector<UModelIndex> & files = context.imageState.amd.cbfsAmdFiles;
+        return std::find(files.begin(), files.end(), index) != files.end();
+    }
+    return type == Types::DirectoryRegion || type == Types::PspFile;
 }
 
 // Parses the bytes of an AMD image, bank, directory region or PSP file no item covers as raw areas,
@@ -594,6 +656,7 @@ USTATUS parseAmdRawAreas(ParserContext & context, const UModelIndex & index, con
 void findAmdVolumes(ParserContext & context, const UByteArray & bankImage, const UModelIndex & bankIndex)
 {
     context.imageState.amd.volumeRanges.clear();
+    context.imageState.amd.fileSystems.clear();
     // What the search reports is reported again when the bank is parsed
     const size_t messageCount = context.messageCount();
     const UINT64 bankSize = (UINT64)bankImage.size();
@@ -604,6 +667,8 @@ void findAmdVolumes(ParserContext & context, const UByteArray & bankImage, const
         const UINT64 itemEnd = std::min((UINT64)item.offset + item.size, bankSize);
         if (item.type == Types::Volume)
             context.imageState.amd.volumeRanges.push_back(std::make_pair(item.offset, (UINT32)itemEnd));
+        if (item.type == Types::CbfsFileSystem)
+            context.imageState.amd.fileSystems.push_back(std::make_pair(item.offset, itemEnd));
         if (itemEnd >= bankSize)
             break;
         result = findNextRawAreaItem(context, search, (UINT32)itemEnd, item);

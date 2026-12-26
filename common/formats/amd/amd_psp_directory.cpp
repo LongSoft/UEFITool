@@ -405,6 +405,8 @@ USTATUS pspParseISHDirectory(ParserContext & context, const UByteArray & amdImag
 
     // Add ISH directory image tree item
     USTATUS result;
+    if (probe)
+        context.imageState.amd.probedRanges.push_back(std::make_pair(offset, (UINT64)offset + length));
     if (!probe) {
         const UString dirName = "ISH directory table";
         ItemInfo info;
@@ -1147,6 +1149,8 @@ USTATUS pspParseDirectory(ParserContext & context, const UByteArray & amdImage, 
     // A parse stops at a table already in the tree, a probe adds nothing to it and parses each table once
     if (probe && !context.imageState.amd.probedDirectories.insert(offset).second)
         return U_SUCCESS;
+    if (probe)
+        context.imageState.amd.probedRanges.push_back(std::make_pair(offset, (UINT64)offset + regionSize));
 
     // The entry that leads to a level 2 directory is in the table of the level 1 directory
     UModelIndex firstTable;
@@ -1295,7 +1299,8 @@ void pspParseHpCopies(ParserContext & context, const UByteArray & amdImage,
 
 // Parses the directories no other table of a ROM names, such as backup copies only the BIOS knows. They start at
 // multiples of 4 KB, and their checksum has to be valid. What looks like one in a volume is data of a file
-void pspParseUnnamedDirectories(ParserContext & context, const UByteArray & amdImage, const UModelIndex & index)
+void pspParseUnnamedDirectories(ParserContext & context, const UByteArray & amdImage, const UModelIndex & index,
+                                const bool probe)
 {
     TreeModel* model = context.model;
     const ByteReader reader(amdImage);
@@ -1306,13 +1311,18 @@ void pspParseUnnamedDirectories(ParserContext & context, const UByteArray & amdI
             || inAmdVolume(context, directory, sizeof(AMD_PSPBIOS_COMMON_HEADER))
             || !pspDirectoryChecksumValid(amdImage, directory))
             continue;
+        UModelIndex directoryIndex;
+        if (probe) {
+            (void)pspParseDirectory(context, amdImage, directory, Subtypes::AnyDirectory, index, directoryIndex,
+                                    probe);
+            continue;
+        }
         const UINT32 base = model->base(index) + directory;
         const UModelIndex found = model->findByBase(base, index);
         if (found.isValid()
             && model->base(found) == base
             && (model->type(found) == Types::DirectoryTable || model->type(found) == Types::DirectoryRegion))
             continue;
-        UModelIndex directoryIndex;
         if (pspParseDirectory(context, amdImage, directory, Subtypes::AnyDirectory, index, directoryIndex)
                 == U_SUCCESS
             && !context.imageState.amd.missingStart)
