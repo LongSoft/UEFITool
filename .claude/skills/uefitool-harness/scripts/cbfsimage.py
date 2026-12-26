@@ -10,6 +10,11 @@ import struct
 
 import vendorhashes
 
+try:
+    from compression import zstd
+except ImportError:  # Before Python 3.14
+    zstd = None
+
 # data is where the data begins, end where it ends. The attributes are {tag: bytes}
 File = collections.namedtuple('File', 'start name type data end attributes')
 System = collections.namedtuple('System', 'start files end')
@@ -19,7 +24,7 @@ FIXED_SIZE = len(MAGIC) + struct.calcsize(HEADER)
 EMPTY = (0, 0xFFFFFFFF)
 OLD_STAGE, PAYLOAD = 0x10, 0x20
 COMPRESSION, HASH, STAGE = b'BCZL', b'hsaH', b'StgH'
-LZMA, LZ4, SHA256 = 1, 2, 2
+LZMA, LZ4, ZSTD, SHA256 = 1, 2, 3, 2
 STAGE_HEADER, SEGMENT, LAST_SEGMENT = '<IQQII', '>4sIIQII', b'ENTR'
 STAGE_ATTRIBUTE = '>QII'
 MAX_LC_LP = 3  # What coreboot has room for
@@ -241,6 +246,19 @@ def unlzma(stream):
     return data
 
 
+def unzstd(stream):
+    """The data of a Zstandard stream. Raises a ValueError that says what is wrong"""
+    if zstd is None:
+        raise ValueError("can't be checked before Python 3.14")
+    try:
+        return zstd.decompress(stream)
+    except zstd.ZstdError:
+        raise ValueError("can't be unpacked") from None
+
+
+UNPACKERS = {LZMA: unlzma, LZ4: unlz4, ZSTD: unzstd}
+
+
 def stage_memory(file, size):
     """How much memory a stage has, None for other files. That of an old one is the size beside its stream"""
     if file.type == OLD_STAGE:
@@ -252,7 +270,7 @@ def stage_memory(file, size):
 
 
 def unpacked(image, file):
-    """(the unpacked data of each LZMA or LZ4 stream in a file, what is wrong about the file)"""
+    """(the unpacked data of each packed stream in a file, what is wrong about the file)"""
     out, wrong = [], []
     stored = file.attributes.get(HASH)
     if stored and stored[:4] == struct.pack('>I', SHA256):
@@ -264,13 +282,12 @@ def unpacked(image, file):
             wrong.append('%s has data outside of it' % file.name)
             continue
         last = end
-        if method not in (LZMA, LZ4):
+        if method not in UNPACKERS:
             continue
+        # Only LZ4 is unpacked over itself
+        memory = [stage_memory(file, size)] if method == LZ4 else []
         try:
-            if method == LZMA:
-                data = unlzma(image[start:end])
-            else:
-                data = unlz4(image[start:end], stage_memory(file, size))
+            data = UNPACKERS[method](image[start:end], *memory)
         except ValueError as fault:
             wrong.append('%s %s' % (file.name, fault))
             continue

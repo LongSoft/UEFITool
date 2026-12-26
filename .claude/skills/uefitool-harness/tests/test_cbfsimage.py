@@ -6,6 +6,7 @@ import random
 import struct
 import sys
 import unittest
+from unittest import mock
 
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', 'scripts'))
 import cbfsimage  # noqa: E402
@@ -258,6 +259,30 @@ class Lz4Files(unittest.TestCase):
             self.assertEqual(self.unpacked(stage(self.MEMORY)), ([self.DATA], []))
             self.assertEqual(self.unpacked(stage(self.MEMORY - 1))[1],
                              ['s overwrites itself in %Xh bytes of memory' % (self.MEMORY - 1)])
+
+
+class ZstandardFiles(unittest.TestCase):
+    STREAM = bytes.fromhex(
+        '28b52ffd04682d01002202070ce06d6052f626b8fbc00f022c4fbfc7a05a5ec087cdd787bcaea14601004b484d26c225'
+        '3f05')
+    DATA = b'a line that repeats, ' * 9 + b'the last text'
+
+    def unpacked(self, stream, size):
+        whole = file('m', stream, attributes=attribute(b'BCZL', struct.pack('>II', 3, size)))
+        return cbfsimage.unpacked(whole, cbfsimage.file_systems(whole)[0].files[0])
+
+    @unittest.skipIf(cbfsimage.zstd is None, 'Python 3.14 has the unpacker')
+    def test_a_stream_is_unpacked_and_has_its_size(self):
+        size = len(self.DATA)
+        self.assertEqual(self.unpacked(self.STREAM, size), ([self.DATA], []))
+        self.assertEqual(self.unpacked(self.STREAM, size + 1)[1],
+                         ['m unpacks to %Xh bytes, not %Xh' % (size, size + 1)])
+        for damaged in (self.STREAM[:-1], self.STREAM[:-1] + b'x', self.STREAM + b'x', b'no stream'):
+            self.assertEqual(self.unpacked(damaged, size), ([], ["m can't be unpacked"]))
+
+    def test_an_older_python_says_that_it_lacks_the_unpacker(self):
+        with mock.patch.object(cbfsimage, 'zstd', None):
+            self.assertEqual(self.unpacked(self.STREAM, 9), ([], ["m can't be checked before Python 3.14"]))
 
 
 class After(unittest.TestCase):

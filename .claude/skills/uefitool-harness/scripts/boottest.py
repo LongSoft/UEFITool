@@ -952,14 +952,13 @@ def lz4_segments(image, payload):
     """The data of a payload with all its segments packed with LZ4"""
     first = min(start for _, start, *_ in cbfsimage.streams_of(image, payload)) - payload.data
     table, frames = bytearray(image[payload.data:payload.data + first]), b''
-    unpackers = {cbfsimage.LZMA: cbfsimage.unlzma, cbfsimage.LZ4: cbfsimage.unlz4}
     for entry in range(0, first, struct.calcsize(cbfsimage.SEGMENT)):
         kind, method, offset, address, size, memory = struct.unpack_from(cbfsimage.SEGMENT, table, entry)
         if kind == cbfsimage.LAST_SEGMENT:
             break
         if size:
             stream = image[payload.data + offset:payload.data + offset + size]
-            frame = lz4_of_repeats(unpackers.get(method, bytes)(stream))
+            frame = lz4_of_repeats(cbfsimage.UNPACKERS.get(method, bytes)(stream))
             struct.pack_into(cbfsimage.SEGMENT, table, entry, kind, cbfsimage.LZ4, first + len(frames), address,
                              len(frame), memory)
             frames += frame
