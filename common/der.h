@@ -28,6 +28,7 @@
 #define DER_TAG_TELETEX      0x14 // TeletexString, which certificates use for plain text too
 #define DER_TAG_IA5_STRING   0x16
 #define DER_TAG_UTC_TIME     0x17 // With two digits of the year
+#define DER_TAG_BMP_STRING   0x1E // Two bytes for each character, the high one first
 #define DER_TAG_SEQUENCE     0x30
 #define DER_TAG_SET          0x31
 #define DER_TAG_CONTEXT_0    0xA0 // The first optional or chosen field of a structure

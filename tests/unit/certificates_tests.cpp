@@ -16,6 +16,7 @@
 #include <vector>
 
 #include "../../common/certificates.h"
+#include "../../common/der.h"
 #include "../../common/records.h"
 #include "certificate_chains.h"
 #include "image_helpers.h"
@@ -107,6 +108,32 @@ TEST_CASE("Padding behind the last certificate isn't read, and neither is one th
         CAPTURE(size);
         const size_t whole = size < first ? 0 : 1;
         CHECK(certificatesOf(chain.certificates.substr(0, size)).size() == whole);
+    }
+}
+
+TEST_CASE("The common name of a certificate can be text of one byte or two for each character")
+{
+    const struct {
+        UINT8 tag;
+        std::string value;
+        const char* name;
+    } cases[] = {
+        { DER_TAG_UTF8_STRING, "Key", "Key" },
+        { DER_TAG_BMP_STRING, std::string("\0K\0e\0y", 6), "Key" }, // The high byte comes first
+        { DER_TAG_BMP_STRING, std::string("\0K\0e\0", 5), "Ke" },   // Half a character at the end
+        { DER_TAG_BMP_STRING, std::string(), "" },
+        { DER_TAG_INTEGER, "Key", "" },
+    };
+    for (size_t i = 0; i < sizeof(cases) / sizeof(cases[0]); i++) {
+        CAPTURE(i);
+        const std::string attribute =
+            derElement(DER_TAG_OID, "\x55\x04\x03") + derElement(cases[i].tag, cases[i].value);
+        const std::string name =
+            derElement(DER_TAG_SEQUENCE, derElement(DER_TAG_SET, derElement(DER_TAG_SEQUENCE, attribute)));
+        const UByteArray der = toBytes(name);
+        DerElement subject;
+        REQUIRE(readDerElement(der, 0, (UINT32)der.size(), subject));
+        CHECK(str(certificateNameOf(der, subject)) == cases[i].name);
     }
 }
 

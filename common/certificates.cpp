@@ -101,6 +101,19 @@ static bool isText(const UINT8 tag)
         || tag == DER_TAG_IA5_STRING;
 }
 
+// The name in two bytes for each character, the high one first
+static UString wideText(const UByteArray & value)
+{
+    const size_t size = (size_t)value.size() / 2;
+    std::string swapped;
+    for (size_t i = 0; i < size; i++) {
+        const int at = (int)(i * 2);
+        swapped += value.at(at + 1);
+        swapped += value.at(at);
+    }
+    return uFromUcs2(swapped.data(), swapped.size());
+}
+
 UString certificateNameOf(const UByteArray & der, const DerElement & subject)
 {
     DerChildren parts = derChildrenOf(der, subject);
@@ -119,6 +132,8 @@ UString certificateNameOf(const UByteArray & der, const DerElement & subject)
             continue;
         if (isText(value.tag))
             return fieldText(der.constData() + value.valueOffset, value.end - value.valueOffset);
+        if (value.tag == DER_TAG_BMP_STRING)
+            return wideText(derValueOf(der, value));
     }
     return UString();
 }
