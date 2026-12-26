@@ -65,6 +65,11 @@ Read this when lint or an audit reports something you don't know, when a tool cr
     Dump cases take an optional pattern.
   - UEFIFind searches an item's children rather than its uncompressed data, so it misses a match that crosses
     two sections in decompressed data; UEFIExtract `-p` finds it. This difference is known.
+- **What UEFIExtract writes:** no check has baselines of its reports, dumps and lists of GUIDs. Before a change
+  that can touch them, save the old programs with `harness.py copy-programs DIR --only root`. After it, `harness.py
+  extract-compare DIR --every 40` names each file that is new, gone or different, and the first line that differs
+  in a text. Every difference has to be one the change is for. Never run UEFIExtract on the corpus by hand: it
+  follows a link to its image and writes next to the real file, so copy the image first.
 
 ## Warnings about what is missing
 

@@ -34,6 +34,9 @@ qmake on PATH, and Homebrew's qt@5. The fuzz build uses CC and CXX, Homebrew's L
                                            place, an item that has to stay moved, or the refusals and questions
                                            a user would get don't fit what the build did. These three take
                                            --keep-logs, for the logs of images without findings too
+  extract-compare DIR [--every N] [--sets S,S] [NAME...] [--filter RX]   compare the reports and dumps that the
+                                           root build's UEFIExtract writes with those of the one in a folder
+                                           that copy-programs made
   layout-compare OLD NEW [--show N]        compare the logs that two runs of layout-check --keep-logs left:
                                            built now, fails now, fails for another reason, another image
   tasks-check [--tasks N | --task NAME...] [--every N] [--sets S,S] [NAME...] [--filter RX]   do what people change
@@ -182,7 +185,8 @@ from concurrent.futures import ProcessPoolExecutor, ThreadPoolExecutor
 # no bytecode cache is left in the skill's folder
 sys.dont_write_bytecode = True
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-import boottest, buildertool, buildstate, commits, coverage, distill, elfread, guicheck  # noqa: E402
+import boottest, buildertool, buildstate, commits, coverage, distill, elfread  # noqa: E402
+import extractcompare, guicheck  # noqa: E402
 import info_audit, layoutcheck, lint, passes, platforms, rebuildcheck, replacecheck, rewrap  # noqa: E402
 import shape, snapread, steps, taskscheck, unitruns, vendorcheck, verifier, verifycheck  # noqa: E402
 
@@ -216,6 +220,8 @@ BUILD_OPTIONS = {
 }
 BUILD_TYPES = {'cov': 'Debug'}
 # All but the programs themselves, and WebAssembly, which has a build of its own
+# Image names for the console tools: spaces, letters outside of ASCII, characters that a shell or a text reads
+AWKWARD_NAMES = ("two  spaces and 'quotes'.bin", 'B\u00edos \u6f22\u5b57.bin', '100% {0} $HOME;.bin', '.hidden')
 LAYOUT_STEPS = 24  # So many different changes the snapshot tool knows for --layout-log
 UNIT_BUILDS = [kind for kind in BUILD_OPTIONS if kind != 'root'] + ['wasm']
 # Those whose tests can fail alone: the fuzzers' build and the one for coverage show nothing that these don't
@@ -876,6 +882,31 @@ def cmd_copy_programs(a):
 def builder_tools(kind):
     return boottest.Tools(os.path.join(BUILDS, kind, 'uefitool_snapshot'),
                           console_tool('root', 'UEFIBuilder'))
+
+
+def cmd_extract_compare(a):
+    """Compares all that UEFIExtract of a copy-programs folder writes about each image with what the root build's
+    writes. A difference is no fault by itself, but the command fails for it, so that nothing is overlooked"""
+    require_current([], a.as_built, ['root'])
+    new = console_tool('root', 'UEFIExtract')
+    old = os.path.join(a.dir, os.path.relpath(new, BUILDS))
+    if not os.path.exists(old):
+        sys.exit('no %s (harness.py copy-programs DIR --only root)' % old)
+    chosen = chosen_names(a.sets, a.names, a.filter)
+    differ = count = others = 0
+    for set_name, names in chosen.items():
+        images = part_of_images(a, set_name, names)
+        others += len(names) - len(images)
+        count += len(images)
+        with ThreadPoolExecutor(a.jobs) as pool:
+            for image, found in zip(images, pool.map(lambda i: extractcompare.compared(old, new, i), images)):
+                differ += bool(found)
+                for line in found and ['%s: %d differences' % (os.path.basename(image), len(found))] + [
+                        '  ' + line for line in found[:a.show]]:
+                    print(line)
+    print('extract-compare: %d of %d images differ' % (differ, count) + left_out_text(a, others))
+    if differ:
+        sys.exit(1)
 
 
 def cmd_tasks_check(a):
@@ -2554,6 +2585,10 @@ def cmd_cli(a):
         typed = os.path.join(work, 'typed.bin')
         with open(typed, 'wb') as f:
             f.write(dump_image)
+        # A name is only text to the tools, whatever its letters are
+        named = [os.path.join(work, name) for name in AWKWARD_NAMES]
+        for path in named:
+            shutil.copyfile(typed, path)
         cases = [('report', [extract, image, 'report'], True),
                  ('missing input', [extract, os.path.join(work, 'missing.bin')], False),
                  ('unknown mode', [extract, image, guid, '-m', 'foo'], False),
@@ -2573,6 +2608,11 @@ def cmd_cli(a):
                  ('find: text with odd letters', [find, image, 'body', 'list', 'text:caf\u00e9'], False),
                  ('find: missing pattern file', [find, image, 'file', os.path.join(work, 'none.txt')], False)]
         cases = [c + ({}, None) for c in cases]
+        for n, path in enumerate(named, 1):
+            is_report = {path + '.report.txt': lambda data: b'33333333-0000-0000-0000-000000000002' in data}
+            _, mode, pattern, expected = finds[0]
+            cases += [('report: awkward name %d' % n, [extract, path, 'report'], True, is_report, None),
+                      ('find: awkward name %d' % n, [find, path, mode, 'sections', pattern], True, {}, expected)]
         for n, (name, item, mode, stype, files, pattern) in enumerate(dumps):
             out = os.path.join(work, 'typed-%d' % n)
             cases.append((name, [extract, typed, item, '-o', out, '-m', mode] + (['-t', stype] if stype else [])
@@ -3025,6 +3065,12 @@ def main():
                            help='only this one, in each image it fits; can be given several times')
     s.add_argument('--steps', type=int, default=4,
                    help='how many changes to try in each image, up to %d' % LAYOUT_STEPS)
+    s = sub.add_parser('extract-compare'); s.add_argument('dir', help='a folder that copy-programs made')
+    s.add_argument('names', nargs='*'); s.add_argument('--filter', metavar='REGEX')
+    s.add_argument('--sets', default='corpus,crafted,fuzzregress')
+    s.add_argument('--every', type=int, default=40, help='take only each Nth image of the corpus')
+    s.add_argument('--jobs', type=int, default=6); s.add_argument('--show', type=int, default=10)
+    s.add_argument('--as-built', action='store_true')
     s = sub.add_parser('layout-compare'); s.add_argument('old'); s.add_argument('new')
     s.add_argument('--show', type=int, default=20)
     s = sub.add_parser('verify-check'); s.add_argument('names', nargs='*')
