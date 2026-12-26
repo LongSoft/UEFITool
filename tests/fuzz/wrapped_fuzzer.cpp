@@ -22,11 +22,13 @@
  FUZZ_TARGET_DEFLATE packs its input as tight Deflate codes and unpacks them with zlib. There is no image.
 
  FUZZ_TARGET_LZ4 packs its input into an LZ4 frame and unpacks that one. There is no image either.
+ FUZZ_TARGET_ZSTD does the same with Zstandard, or unpacks its input.
 
  FUZZ_TARGET_JPEG gives its input to the reader of JPEG pictures, which only the window has. There is no image.
  FUZZ_TARGET_PICTURES gives it to those of GIF, PCX and TGA pictures, one after the other.
  */
 
+#include <algorithm>
 #include <random>
 
 #include "fuzz_common.h"
@@ -39,6 +41,8 @@
 #include "../../common/compression/intel_split_code.h"
 #include "../../common/compression/lz4.h"
 #include "../../common/compression/lz4_pack.h"
+#include "../../common/compression/zstandard.h"
+#include "../../common/compression/zstandard_pack.h"
 #include "../../common/formats/uefi/uefi_pkcs7.h"
 #include "../../common/third-party/zlib/zlib.h"
 
@@ -46,7 +50,10 @@
 #define FUZZ_TARGET_READS_PIXELS
 #endif
 
-#if defined(FUZZ_TARGET_DEFLATE) || defined(FUZZ_TARGET_LZ4) || defined(FUZZ_TARGET_READS_PIXELS)
+#if defined(FUZZ_TARGET_DEFLATE)                                                                                  \
+    || defined(FUZZ_TARGET_LZ4)                                                                                   \
+    || defined(FUZZ_TARGET_ZSTD)                                                                                  \
+    || defined(FUZZ_TARGET_READS_PIXELS)
 static void stopWith(const char* const text)
 {
     fprintf(stderr, "CHECK FAILED: %s\n", text);
@@ -186,6 +193,49 @@ static void packAndUnpack(const unsigned char* const data, const size_t size)
 }
 #endif
 
+#if defined(FUZZ_TARGET_ZSTD)
+
+// The most that a stream of the fuzzer may claim, so that it doesn't spend its time on clearing memory
+static const UINT64 MOST_UNPACKED = 0x100000;
+
+static void unpackStream(const UByteArray & stream)
+{
+    (void)zstdHasChecksum(stream);
+    const UINT64 limit = zstdSizeLimit(stream);
+    UByteArray unpacked;
+    if (!zstdDecompress(stream, (UINT32)std::min(limit, MOST_UNPACKED), unpacked))
+        return;
+    if ((UINT64)unpacked.size() > limit)
+        stopWith("the stream unpacks to more than its headers tell");
+}
+
+// The first byte says whether the rest is a stream or data to pack, how often the data are repeated, and whether
+// they get a checksum
+static void unpackOrPack(const unsigned char* const data, const size_t size)
+{
+    static const UINT8 IS_STREAM = 0x80;
+    static const UINT8 HAS_CHECKSUM = 0x40;
+    static const UINT8 REPETITIONS_MASK = 0x07;
+    const UByteArray part(reinterpret_cast<const char*>(data) + 1, (int32_t)size - 1);
+    if ((data[0] & IS_STREAM) != 0) {
+        unpackStream(part);
+        return;
+    }
+    UByteArray original = part;
+    for (int i = 0; i < (data[0] & REPETITIONS_MASK); i++)
+        original += part;
+    const bool hasChecksum = (data[0] & HAS_CHECKSUM) != 0;
+    const UByteArray stream = zstdCompress(original, hasChecksum);
+    UByteArray unpacked;
+    if (!zstdDecompress(stream, (UINT32)original.size(), unpacked))
+        stopWith("the frame doesn't unpack");
+    if (unpacked != original)
+        stopWith("the frame gives other data");
+    if (zstdHasChecksum(stream) != hasChecksum || zstdSizeLimit(stream) != (UINT64)original.size())
+        stopWith("the header of the frame is wrong");
+}
+#endif
+
 extern "C" int LLVMFuzzerTestOneInput(const unsigned char* data, size_t size)
 {
 #if defined(FUZZ_TARGET_NVRAM)
@@ -234,6 +284,10 @@ extern "C" int LLVMFuzzerTestOneInput(const unsigned char* data, size_t size)
     if (size < 2 || size > 8 * 1024 + 1)
         return 0;
     packAndUnpack(data, size);
+#elif defined(FUZZ_TARGET_ZSTD)
+    if (size < 2 || size > 8 * 1024 + 1)
+        return 0;
+    unpackOrPack(data, size);
 #elif defined(FUZZ_TARGET_JPEG)
     if (size > 64 * 1024)
         return 0;
@@ -246,7 +300,8 @@ extern "C" int LLVMFuzzerTestOneInput(const unsigned char* data, size_t size)
     checkReader(readPcxPixels, picture);
     checkReader(readTgaPixels, picture);
 #else
-#error "Define one of FUZZ_TARGET_NVRAM, _ME, _FIT, _AMD, _SPLITCODE, _PKCS7, _DEFLATE, _LZ4, _JPEG and _PICTURES"
+#error                                                                                                            \
+    "Define one of FUZZ_TARGET_NVRAM, _ME, _FIT, _AMD, _SPLITCODE, _PKCS7, _DEFLATE, _LZ4, _ZSTD, _JPEG, _PICTURES"
 #endif
     return 0;
 }
