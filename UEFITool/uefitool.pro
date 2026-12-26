@@ -190,6 +190,7 @@ HEADERS += uefitool.h \
  ../common/formats/lenovo/lenovo_lenv.h \
  ../common/formats/lenovo/lenovo_obb_digest.h \
  ../common/formats/lenovo/lenovo_tcpa_block.h \
+ ../common/formats/lenovo/lenovo_tpm_firmware.h \
  ../common/formats/lenovo/lenovo_vpd.h \
  ../common/formats/microsoft/microsoft_region_list.h \
  ../common/formats/microsoft/microsoft_slic.h \
@@ -450,6 +451,7 @@ SOURCES += uefitool_main.cpp \
  ../common/formats/lenovo/lenovo_lenv.cpp \
  ../common/formats/lenovo/lenovo_obb_digest.cpp \
  ../common/formats/lenovo/lenovo_tcpa_block.cpp \
+ ../common/formats/lenovo/lenovo_tpm_firmware.cpp \
  ../common/formats/lenovo/lenovo_vpd.cpp \
  ../common/formats/microsoft/microsoft_region_list.cpp \
  ../common/formats/microsoft/microsoft_slic.cpp \

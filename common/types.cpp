@@ -234,6 +234,7 @@ UString itemTypeToUString(const UINT8 type)
         case Types::LenovoAreaTableEntry:       return UString("Lenovo area table entry");
         case Types::LenovoArea:                 return UString("Lenovo area");
         case Types::LenovoVpd:                  return UString("Lenovo VPD");
+        case Types::LenovoTpmFirmware:          return UString("Lenovo TPM firmware");
         case Types::SonyPicture:                return UString("Sony picture");
     }
 

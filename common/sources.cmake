@@ -133,6 +133,7 @@ SET(COMMON_SOURCES
  formats/lenovo/lenovo_lenv.cpp
  formats/lenovo/lenovo_obb_digest.cpp
  formats/lenovo/lenovo_tcpa_block.cpp
+ formats/lenovo/lenovo_tpm_firmware.cpp
  formats/lenovo/lenovo_vpd.cpp
  formats/microsoft/microsoft_region_list.cpp
  formats/microsoft/microsoft_slic.cpp

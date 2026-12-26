@@ -294,6 +294,7 @@ enum ItemTypes {
     ApcbEntry,
     FujitsuFlashMap,
     FujitsuFlashMapEntry,
+    LenovoTpmFirmware,
 };
 }
 
