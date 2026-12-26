@@ -101,8 +101,8 @@ static bool readElf(const ByteReader & reader, const UINT32 offset, ElfFile & fi
         || header.SegmentCount > MAX_ELF_SEGMENTS)
         return false;
     const UINT64 listSize = header.SegmentCount * sizeof(SEGMENT);
-    if (header.SegmentsOffset < sizeof(header)
-        || header.SegmentsOffset > UINT32_MAX
+    if (header.SegmentsOffset > UINT32_MAX
+        || header.SegmentsOffset < sizeof(header)
         || !reader.fits((UINT64)offset + header.SegmentsOffset, listSize))
         return false;
     file.machine = header.Machine;
