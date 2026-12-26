@@ -70,6 +70,8 @@ typedef struct _DVAR_ENTRY_HEADER {
 #define DVAR_ENTRY_FLAG_NAME_ID     0x02
 // This kind of variables is used to store namespace guids, the "deleted" state for them is ignored
 #define DVAR_ENTRY_FLAG_NAMESPACE_GUID 0x04
+// The data isn't current. The layout stays the same
+#define DVAR_ENTRY_FLAG_DATA_STALE 0x10
 
 // Bit 0 stands for a data size of 16 bits, bit 2 for a name ID of 16 bits. Entries with a string for a name have
 // the first two of these types

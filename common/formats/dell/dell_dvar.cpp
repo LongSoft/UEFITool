@@ -41,15 +41,21 @@ static bool hasGuid(const DvarEntry & entry)
     return (entry.flags & DVAR_ENTRY_FLAG_NAMESPACE_GUID) != 0;
 }
 
+// The flags that say which kind of name an entry has, and those that nobody knows
+static UINT8 nameFlagsOf(const DvarEntry & entry)
+{
+    return entry.flags & (UINT8) ~(DVAR_ENTRY_FLAG_NAMESPACE_GUID | DVAR_ENTRY_FLAG_DATA_STALE);
+}
+
 // An entry has a string or an ID for a name, never both
 static bool hasNameString(const DvarEntry & entry)
 {
-    return (entry.flags & ~DVAR_ENTRY_FLAG_NAMESPACE_GUID) == DVAR_ENTRY_FLAG_NAME_STRING;
+    return nameFlagsOf(entry) == DVAR_ENTRY_FLAG_NAME_STRING;
 }
 
 static bool hasNameId(const DvarEntry & entry)
 {
-    return (entry.flags & ~DVAR_ENTRY_FLAG_NAMESPACE_GUID) == DVAR_ENTRY_FLAG_NAME_ID;
+    return nameFlagsOf(entry) == DVAR_ENTRY_FLAG_NAME_ID;
 }
 
 static bool hasNameId16(const DvarEntry & entry)

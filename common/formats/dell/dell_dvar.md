@@ -46,6 +46,9 @@ An entry starts with `DVAR_ENTRY_HEADER`. These fields come behind it, each only
 
 The GUID, the characters of the name and the data aren't inverted.
 
+An entry whose data isn't current can have the flag `DVAR_ENTRY_FLAG_DATA_STALE`, with either kind of name. Its layout is the
+same as without the flag. All that were seen are deleted ones with a string for a name.
+
 ## Namespaces
 
 Entries name their vendor by the ID of a namespace. One entry of each namespace also holds its GUID, and the parser

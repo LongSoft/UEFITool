@@ -210,6 +210,52 @@ TEST_CASE("A DVAR entry that isn't stored is invalid, and one with a namespace G
     }
 }
 
+TEST_CASE("A DVAR entry whose data is stale is read like any other, and so are the entries behind it")
+{
+    const UINT8 states[] = { DVAR_ENTRY_STATE_DELETED, DVAR_ENTRY_STATE_STORED };
+    for (size_t i = 0; i < sizeof(states); i++) {
+        CAPTURE(i);
+        const UINT8 flags = DVAR_ENTRY_FLAG_NAME_STRING | DVAR_ENTRY_FLAG_DATA_STALE;
+        const std::string flagged = rawEntry(states[i], flags, DVAR_ENTRY_TYPE_DATA_SIZE_16,
+                                             "\xFA"
+                                             "Setup"
+                                             "\xFD\xFE"
+                                                 + std::string(0x102, 'd'));
+        const std::string behind =
+            dvarEntry(DVAR_ENTRY_FLAG_NAME_ID, DVAR_ENTRY_TYPE_NAME_ID_8_DATA_SIZE_8, 2, "", "\x23", "ab");
+        const UByteArray image = imageWith(dvarStore(namespaceEntry() + flagged + behind, 0x200));
+        TreeModel model;
+        FfsParser parser(&model);
+        REQUIRE(parser.parse(image) == U_SUCCESS);
+        CHECK(messageCount(parser, "DVAR") + messageCount(parser, "variable") == 0);
+        const UModelIndex store = firstItem(model, Types::DellDvarStore);
+        REQUIRE(model.rowCount(store) == 4);
+        const UModelIndex index = model.index(1, 0, store);
+        const bool isStored = states[i] == DVAR_ENTRY_STATE_STORED;
+        const UINT8 wanted = isStored ? Subtypes::NameStringDvarEntry : Subtypes::InvalidDvarEntry;
+        CHECK(model.subtype(index) == wanted);
+        CHECK(str(model.info(index)).find("\nFlags: 11h\n") != std::string::npos);
+        CHECK(str(model.info(index)).find("\nName: Setup") != std::string::npos);
+        CHECK(model.body(index).size() == 0x102);
+        CHECK(str(model.text(model.index(2, 0, store))) == "23");
+        CHECK(ParserInvariants(&model).verify(image).empty());
+    }
+}
+
+TEST_CASE("The data of a DVAR entry with an ID for a name can be stale too")
+{
+    const UINT8 flags = DVAR_ENTRY_FLAG_NAME_ID | DVAR_ENTRY_FLAG_DATA_STALE;
+    const std::string stale = dvarEntry(flags, DVAR_ENTRY_TYPE_NAME_ID_8_DATA_SIZE_8, 2, "", "\x23", "ab");
+    TreeModel model;
+    FfsParser parser(&model);
+    REQUIRE(parser.parse(imageWith(dvarStore(namespaceEntry() + stale, 0x200))) == U_SUCCESS);
+    CHECK(messageCount(parser, "DVAR") == 0);
+    const UModelIndex index = model.index(1, 0, firstItem(model, Types::DellDvarStore));
+    CHECK(model.subtype(index) == Subtypes::NameIdDvarEntry);
+    CHECK(str(model.text(index)) == "23");
+    CHECK(model.body(index) == toBytes("ab"));
+}
+
 TEST_CASE("A deleted DVAR entry needs no namespace, and the first GUID of a namespace counts for its variables")
 {
     const std::string deleted =
@@ -248,6 +294,10 @@ TEST_CASE("An unknown DVAR entry has a message for each unknown field, and the r
         { DVAR_ENTRY_STATE_STORED, 0x03, 0, "DVAR entry with unknown flags 03" },
         { DVAR_ENTRY_STATE_STORED, 0x00, 0, "DVAR entry with unknown flags 00" },
         { DVAR_ENTRY_STATE_STORED, 0x0A, 0, "DVAR entry with unknown flags 0A" },
+        // The flag for stale data alone names no kind of name
+        { DVAR_ENTRY_STATE_STORED, DVAR_ENTRY_FLAG_DATA_STALE, 0, "DVAR entry with unknown flags 10" },
+        { DVAR_ENTRY_STATE_STORED, 0x13, 0, "DVAR entry with unknown flags 13" },
+        { DVAR_ENTRY_STATE_STORED, 0x22, 0, "DVAR entry with unknown flags 22" },
         { DVAR_ENTRY_STATE_STORED, DVAR_ENTRY_FLAG_NAME_ID, 0x02, "DVAR entry with unknown type 02" },
         // A data size of 16 bits comes with a string, or with a name ID of 16 bits
         { DVAR_ENTRY_STATE_STORED, DVAR_ENTRY_FLAG_NAME_ID, 0x01, "DVAR entry with unknown type 01" },
