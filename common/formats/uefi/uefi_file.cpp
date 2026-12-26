@@ -26,6 +26,7 @@
 #include "../hp/hp_rom_layout.h"
 #include "../phoenix/phoenix_cmos_map.h"
 #include "../phoenix/phoenix_hash_file.h"
+#include "uefi_secure_boot_keys.h"
 #include "uefi_startup_ap.h"
 #include "../../iteminfo.h"
 #include "../../records.h"
@@ -495,6 +496,8 @@ static USTATUS parseRawFileData(ParserContext & context, const UModelIndex & ind
         return U_SUCCESS;
     }
     if (parseAcpiTableBody(context, index) == U_SUCCESS)
+        return U_SUCCESS;
+    if (parseCertificateBody(context, index) == U_SUCCESS)
         return U_SUCCESS;
     return parseRawArea(context, index);
 }

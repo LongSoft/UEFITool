@@ -344,6 +344,7 @@ ADD_EXECUTABLE(uefitool_unit_tests unit/unit_main.cpp unit/image_helpers.cpp
                ${COMMON}/formats/uefi/uefi_trusted_key_hash_tests.cpp
                ${COMMON}/formats/uefi/uefi_fmp_capsule_tests.cpp
                ${COMMON}/formats/uefi/uefi_pkcs7_tests.cpp
+               ${COMMON}/formats/uefi/uefi_secure_boot_keys_tests.cpp
                ${COMMON}/formats/uefi/uefi_ftw_tests.cpp
                ${COMMON}/formats/uefi/uefi_image_descriptor_tests.cpp
                ${COMMON}/formats/uefi/uefi_default_settings_tests.cpp

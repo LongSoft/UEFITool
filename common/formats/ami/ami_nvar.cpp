@@ -24,6 +24,7 @@
 #include "../../records.h"
 #include "../../types.h"
 #include "../../utility.h"
+#include "../uefi/uefi_secure_boot_keys.h"
 
 extern const UByteArray NVRAM_NVAR_STORE_FILE_GUID // CEF5B9A3-476D-497F-9FDC-E98143E0422C
     ("\xA3\xB9\xF5\xCE\x6D\x47\x7F\x49\x9F\xDC\xE9\x81\x43\xE0\x42\x2C", 16);
@@ -347,6 +348,7 @@ static void addEntry(NvarStore & store, const NvarEntry & entry)
         && isEntryAt(ByteReader(body), 0)
         && !isNestedTooDeep(store.context.model, index))
         (void)parseAmiNvar(store.context, index);
+    parseSecureBootKeyVariable(store.context, text, index);
 }
 
 // How many GUIDs that no entry names any more stand between the free space and the ones in use. Blank bytes fewer

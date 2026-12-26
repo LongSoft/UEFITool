@@ -48,6 +48,9 @@ bool isBcd(const UINT8 value, const UINT8 first, const UINT8 last);
 bool isBcdDate(const UINT8 day, const UINT8 month, const UINT16 year, const UINT16 firstYear,
                const UINT16 lastYear);
 
+// An EFI_TIME as text, in the ISO 8601 form
+UString efiTimeToUString(const EFI_TIME & time);
+
 // The text in a field of fixed size, up to the first byte that isn't printable, and without spaces at its end
 UString fieldText(const char* field, const size_t size);
 

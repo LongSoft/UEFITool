@@ -26,6 +26,7 @@
 struct CertificateFields {
     DerElement serial;
     DerElement issuer;
+    DerElement validity; // The first and the last time
     DerElement subject;
     DerElement key;
 };

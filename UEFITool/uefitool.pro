@@ -205,6 +205,7 @@ HEADERS += uefitool.h \
  ../common/formats/uefi/uefi_trusted_key_hash.h \
  ../common/formats/uefi/uefi_fmp_capsule.h \
  ../common/formats/uefi/uefi_pkcs7.h \
+ ../common/formats/uefi/uefi_secure_boot_keys.h \
  ../common/formats/uefi/uefi_ftw.h \
  ../common/formats/uefi/uefi_image_descriptor.h \
  ../common/formats/uefi/uefi_default_settings.h \
@@ -451,6 +452,7 @@ SOURCES += uefitool_main.cpp \
  ../common/formats/uefi/uefi_trusted_key_hash.cpp \
  ../common/formats/uefi/uefi_fmp_capsule.cpp \
  ../common/formats/uefi/uefi_pkcs7.cpp \
+ ../common/formats/uefi/uefi_secure_boot_keys.cpp \
  ../common/formats/uefi/uefi_ftw.cpp \
  ../common/formats/uefi/uefi_image_descriptor.cpp \
  ../common/formats/uefi/uefi_default_settings.cpp \

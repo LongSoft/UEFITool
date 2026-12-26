@@ -23,6 +23,7 @@ are in `common/utility.h`.
 | [Capsules](uefi_capsule.md) | updates of the firmware, with the image and a header |
 | [FMP capsules](uefi_fmp_capsule.md) | updates for the firmware management protocol |
 | [PKCS#7 signatures](uefi_pkcs7.md) | signatures in UEFI certificates, of data kept apart from them |
+| [Secure Boot keys](uefi_secure_boot_keys.md) | the certificates and hashes that Secure Boot trusts or forbids |
 | [Firmware image descriptors](uefi_image_descriptor.md) | what an update is matched against |
 | [FTW store](uefi_ftw.md) | what the firmware was about to write to the flash |
 | [Default settings](uefi_default_settings.md) | default settings for several boards, with a section for each |

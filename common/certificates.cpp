@@ -45,13 +45,12 @@ bool readCertificateFields(const UByteArray & der, const DerElement & certificat
     DerChildren bodyFields = derChildrenOf(der, body);
     DerElement version;
     DerElement algorithm;
-    DerElement validity;
     (void)nextDerChild(bodyFields, DER_TAG_CONTEXT_0, version);
     if (!nextDerChild(bodyFields, DER_TAG_INTEGER, fields.serial)
         || !nextDerChild(bodyFields, DER_TAG_SEQUENCE, algorithm)
         || !nextDerChild(bodyFields, DER_TAG_SEQUENCE, fields.issuer))
         return false;
-    return nextDerChild(bodyFields, DER_TAG_SEQUENCE, validity)
+    return nextDerChild(bodyFields, DER_TAG_SEQUENCE, fields.validity)
         && nextDerChild(bodyFields, DER_TAG_SEQUENCE, fields.subject)
         && nextDerChild(bodyFields, DER_TAG_SEQUENCE, fields.key);
 }

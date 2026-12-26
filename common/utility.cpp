@@ -105,6 +105,12 @@ UString paddedString(const CHAR8* chars, const UINT32 size)
     return UString(text.c_str());
 }
 
+UString efiTimeToUString(const EFI_TIME & time)
+{
+    return usprintf("%04u-%02u-%02uT%02u:%02u:%02u.%u", time.Year, time.Month, time.Day, time.Hour, time.Minute,
+                    time.Second, time.Nanosecond);
+}
+
 UString fieldText(const char* field, const size_t size)
 {
     std::string text;

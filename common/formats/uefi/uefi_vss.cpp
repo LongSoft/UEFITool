@@ -23,13 +23,7 @@
 #include "../../utility.h"
 #include "../../third-party/zlib/zlib.h"
 #include "../formats.h"
-
-// An EFI_TIME as text, in the ISO 8601 form
-static UString efiTimeToUString(const EFI_TIME & time)
-{
-    return usprintf("%04u-%02u-%02uT%02u:%02u:%02u.%u", time.Year, time.Month, time.Day, time.Hour, time.Minute,
-                    time.Second, time.Nanosecond);
-}
+#include "uefi_secure_boot_keys.h"
 
 #define UNWRITTEN_SIZE 0xFFFFFFFF
 
@@ -407,6 +401,7 @@ static void addVariable(ParserContext & context, const UByteArray & variables, c
         const UINT32 end = offset + variable.headerSize + variable.dataSize;
         context.model->setAlignmentBytes(index, variables.mid(end, variable.alignmentSize));
     }
+    parseSecureBootKeyVariable(context, text, index);
 }
 
 USTATUS parseVssStore(ParserContext & context, const UByteArray & data, const UINT32 localOffset,

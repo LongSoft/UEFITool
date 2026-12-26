@@ -152,6 +152,7 @@ SET(COMMON_SOURCES
  formats/uefi/uefi_trusted_key_hash.cpp
  formats/uefi/uefi_fmp_capsule.cpp
  formats/uefi/uefi_pkcs7.cpp
+ formats/uefi/uefi_secure_boot_keys.cpp
  formats/uefi/uefi_ftw.cpp
  formats/uefi/uefi_image_descriptor.cpp
  formats/uefi/uefi_default_settings.cpp

@@ -24,6 +24,7 @@
 #include "../../types.h"
 #include "../../utility.h"
 #include "../formats.h"
+#include "../uefi/uefi_secure_boot_keys.h"
 #include "phoenix_flash_map.h"
 
 extern const UByteArray PHOENIX_EVSA_FILE_GUID // DAB78572-E8D1-4C3F-9A1E-F27E9CAF686D
@@ -245,8 +246,10 @@ static void addVariable(ParserContext & context, const UByteArray & data, const 
     info.hex("GUID ID", guidId, 4);
     info.add(attributesInfo(entry.data.Attributes));
     const UModelIndex index = addEntry(context, data, entry, subtype, name, text, info, parent);
-    if (isValid)
+    if (isValid) {
         parsePhoenixFlashMapVariable(context, index);
+        parseSecureBootKeyVariable(context, text, index);
+    }
 
     if (!hasGuid && !hasName)
         context.msgError(EvsaMessages::GuidAndNameInvalid,

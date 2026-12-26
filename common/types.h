@@ -283,6 +283,10 @@ enum ItemTypes {
     QualcommHashSegment,
     // The version of a CSE partition, in a block in front of its manifest
     CpdVersion,
+    // What Secure Boot trusts, and certificates
+    SecureBootKeys,
+    SignatureList,
+    Certificate,
 };
 }
 

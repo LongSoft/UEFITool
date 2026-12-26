@@ -40,6 +40,7 @@
 #include "../phoenix/phoenix_volume.h"
 #include "uefi_default_settings.h"
 #include "uefi_package_offsets.h"
+#include "uefi_secure_boot_keys.h"
 #include "../../iteminfo.h"
 #include "../../records.h"
 #include "../../types.h"
@@ -1240,6 +1241,8 @@ USTATUS parseRawSectionBody(ParserContext & context, const UModelIndex & index)
         parentFileGuid == DEFAULT_SETTINGS_FILE_GUID || parentFileGuid == SHORT_DEFAULT_SETTINGS_FILE_GUID;
     if (hasSettings && parseDefaultSettings(context, index) == U_SUCCESS)
         return U_SUCCESS;
+    if (isSecureBootKeyFile(parentFileGuid) && parseSecureBootKeyFile(context, parentFileGuid, index) == U_SUCCESS)
+        return U_SUCCESS;
     if (addPackageOffsets(context, index))
         return U_SUCCESS;
 
@@ -1259,6 +1262,8 @@ USTATUS parseRawSectionBody(ParserContext & context, const UModelIndex & index)
         return U_SUCCESS;
     }
     if (parseAcpiTableBody(context, index) == U_SUCCESS)
+        return U_SUCCESS;
+    if (parseCertificateBody(context, index) == U_SUCCESS)
         return U_SUCCESS;
     return parseRawArea(context, index);
 }
