@@ -7,6 +7,8 @@ import shutil
 import subprocess
 import sys
 import tempfile
+import textwrap
+import threading
 import unittest
 
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', 'scripts'))
@@ -314,6 +316,12 @@ class CopiedSources(Repository):
         with open(os.path.join(copy, 'common', 'new.cpp')) as f:
             self.assertEqual(f.read(), 'int n;\n')
         self.assertEqual(os.stat(one).st_mtime, 1000)
+        # The tests of a script can read any file of the repository
+        self.assertFalse(os.path.exists(os.path.join(copy, 'common', 'one.md')))
+        self.write('skill/scripts/three.py', 'THREE = 3\n')
+        steps.copy_sources(self.repo, copy, buildstate.all_files(self.repo))
+        for name in ('common/one.md', 'skill/scripts/three.py'):
+            self.assertTrue(os.path.exists(os.path.join(copy, name)), name)
         self.assertFalse(os.path.exists(os.path.join(copy, 'common', 'formats', 'two.cpp')))
 
 
@@ -336,7 +344,7 @@ class Mutate(Repository):
     def mutate(self, *variants, tests=('One*',)):
         with contextlib.redirect_stdout(io.StringIO()) as out:
             faults = steps.parse_faults('common/one.cpp', variants)
-            missed = steps.mutate(self.repo, 'build', faults, list(tests), 2, self.run_tool)
+            missed = steps.mutate([(self.repo, 'build')], faults, list(tests), 2, self.run_tool)
         return missed, out.getvalue()
 
     def test_each_variant_is_tried_alone_and_the_file_comes_back(self):
@@ -357,7 +365,7 @@ class Mutate(Repository):
         self.assertEqual(read, [steps.Fault('a higher limit', 'common/one.cpp', 'limit = 5', 'limit = 6'),
                                 steps.Fault('int one = 1; => ', 'common/one.cpp', 'int one = 1;\n', '')])
         with contextlib.redirect_stdout(io.StringIO()):
-            self.assertEqual(steps.mutate(self.repo, 'build', read, [], 2, self.run_tool), ['a higher limit'])
+            self.assertEqual(steps.mutate([(self.repo, 'build')], read, [], 2, self.run_tool), ['a higher limit'])
 
     def test_a_file_of_faults_without_a_place_is_refused(self):
         self.write('faults.json', json.dumps([{'file': 'common/one.cpp', 'new': 'x'}]))
@@ -390,6 +398,59 @@ class Mutate(Repository):
         self.assertEqual(missed, ['limit = 5 => limit = 6'])
         self.assertIn('endless', out)
         self.assertGreaterEqual(min(l for l in limits if l), 10)
+
+    def test_faults_are_tried_at_once_in_copies_of_their_own(self):
+        with tempfile.TemporaryDirectory() as folder:
+            places = [tuple(os.path.join(folder, '%s-%d' % (kind, n)) for kind in ('source', 'build'))
+                      for n in (1, 2)]
+            for source, _ in places:
+                os.makedirs(os.path.join(source, 'common'))
+                shutil.copy(os.path.join(self.repo, 'common', 'one.cpp'), os.path.join(source, 'common'))
+            both, broken = threading.Barrier(2, timeout=20), []
+
+            def run_tool(cmd, **kw):
+                source = cmd[2] if cmd[0] == 'cmake' else os.path.dirname(cmd[0])
+                with open(os.path.join(source.replace('build', 'source'), 'common', 'one.cpp')) as f:
+                    text = f.read()
+                if cmd[0] != 'cmake' and text != 'int one = 1;\nint limit = 5;\n':
+                    both.wait()  # Neither of the two goes on before the other one runs
+                    broken.append(text)
+                failed = cmd[0] != 'cmake' and 'one = 1' not in text
+                return subprocess.CompletedProcess(cmd, int(failed), b'[doctest] test cases:   3 |')
+            faults = steps.parse_faults('common/one.cpp', ['limit = 5=>limit = 6', 'one = 1=>one = 2'])
+            with contextlib.redirect_stdout(io.StringIO()):
+                self.assertEqual(steps.mutate(places, faults, [], 2, run_tool), ['limit = 5 => limit = 6'])
+            self.assertEqual(sorted(broken), ['int one = 1;\nint limit = 6;\n', 'int one = 2;\nint limit = 5;\n'])
+
+    def test_a_script_is_tried_with_its_own_tests_and_without_a_build(self):
+        self.write('skill/scripts/two.py', 'ONE = 1\nLIMIT = 5\n')
+        self.write('skill/tests/test_two.py', textwrap.dedent('''\
+            import os, sys, unittest
+            sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', 'scripts'))
+            import two
+
+
+            class One(unittest.TestCase):
+                def test_one(self):
+                    self.assertEqual(two.ONE, 1)
+
+
+            class Other(unittest.TestCase):
+                def test_nothing(self):
+                    pass
+
+
+            if __name__ == '__main__':
+                unittest.main()
+            '''))
+        faults = steps.parse_faults('skill/scripts/two.py', ['ONE = 1=>ONE = 2', 'LIMIT = 5=>LIMIT = 6'])
+        for tests, expected in (([], ['LIMIT = 5 => LIMIT = 6']),
+                                (['Other'], ['ONE = 1 => ONE = 2', 'LIMIT = 5 => LIMIT = 6'])):
+            with contextlib.redirect_stdout(io.StringIO()):
+                self.assertEqual(steps.mutate([(self.repo, None)], faults, tests, 2), expected)
+        with self.assertRaises(steps.Stopped):
+            steps.mutate([(self.repo, None)], faults, ['Absent'], 2)
+        self.assertEqual(self.read('skill/scripts/two.py'), 'ONE = 1\nLIMIT = 5\n')
 
     def test_a_place_must_be_there_once(self):
         for variant in ('absent=>x', 'n=>m', 'no arrow'):

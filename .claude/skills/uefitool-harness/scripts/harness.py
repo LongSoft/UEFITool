@@ -122,8 +122,9 @@ qmake on PATH, and Homebrew's qt@5. The fuzz build uses CC and CXX, Homebrew's L
                                            CI's build and test steps of every job, for HEAD or with --tree for
                                            the working tree, on the machines
                                            of the config UEFITOOL_PLATFORMS names (references/setup.md)
-  mutate  FILE 'OLD=>NEW'... | --faults JSON [--test NAME]...   break new code in one place at a time, in a copy
-                                           of the sources; a unit test must notice
+  mutate  FILE 'OLD=>NEW'... | --faults JSON [--test NAME]... [--jobs N]   break new code in one place at a time,
+                                           in copies of the sources; a unit test must notice, or a test of
+                                           test_NAME.py for a script NAME.py
   kinds   WORKDIR                          the lines a change adds and removes, counted by their kind
   parents WORKDIR [TYPE_REGEX] [--offsets]   the items a change adds, counted by what they lie in
   tree    SNAP [--depth N] [--grep RX]     an image's items (SNAP: a snapshot file or a baseline's image name)
@@ -1176,20 +1177,26 @@ def cmd_land(a):
 
 
 def cmd_mutate(a):
-    """Breaks new code in one place at a time, in a copy of the sources with a build of its own: a fault the unit
-    tests don't notice is a missing test"""
+    """Breaks new code in one place at a time, in copies of the sources with builds of their own: a fault the unit
+    tests don't notice is a missing test. A script is tried with its own tests and needs no build"""
     if bool(a.faults) == bool(a.variants):
         sys.exit('mutate takes FILE and OLD=>NEW..., or --faults with a file of them')
     faults = stopped_message(steps.read_faults, a.faults) if a.faults else \
         stopped_message(steps.parse_faults, a.file, a.variants)
-    source, build = os.path.join(BUILDS, 'mutate-source'), os.path.join(BUILDS, 'mutate')
-    steps.copy_sources(REPO, source)
-    if not os.path.exists(os.path.join(build, 'CMakeCache.txt')):
-        r = run(['cmake'] + generator() + ['-S', os.path.join(source, 'tests'), '-B', build,
-                                           '-DCMAKE_BUILD_TYPE=RelWithDebInfo'])
-        if r.returncode:
-            sys.exit('configure failed:\n' + (r.stdout + r.stderr)[-2000:])
-    missed = stopped_message(steps.mutate, source, build, faults, a.test, os.cpu_count() or 4)
+    needs_build = not all(steps.is_script(fault.path) for fault in faults)
+    names = None if needs_build else buildstate.all_files(REPO)
+    places = []
+    for n in range(1, min(a.jobs, len(faults)) + 1):
+        kind = ('mutate' if needs_build else 'mutate-scripts') + ('-%d' % n if n > 1 else '')
+        source, build = os.path.join(BUILDS, kind + '-source'), os.path.join(BUILDS, kind)
+        steps.copy_sources(REPO, source, names)
+        if needs_build and not os.path.exists(os.path.join(build, 'CMakeCache.txt')):
+            r = run(['cmake'] + generator() + ['-S', os.path.join(source, 'tests'), '-B', build,
+                                               '-DCMAKE_BUILD_TYPE=RelWithDebInfo'])
+            if r.returncode:
+                sys.exit('configure failed:\n' + (r.stdout + r.stderr)[-2000:])
+        places.append((source, build))
+    missed = stopped_message(steps.mutate, places, faults, a.test, os.cpu_count() or 4)
     print('%d of %d faults noticed' % (len(faults) - len(missed), len(faults)))
     if missed:
         sys.exit(1)
@@ -3118,6 +3125,8 @@ def main():
     s.add_argument('--faults', metavar='JSON', help='a list of {"file", "old", "new", "name"} instead')
     s.add_argument('--test', metavar='NAME*', action='append', default=[],
                    help='only the unit tests with this name; can be given several times')
+    s.add_argument('--jobs', type=int, default=1,
+                   help='how many faults to try at once, each in a copy and a build of its own that are kept')
     s = sub.add_parser('time-compare'); s.add_argument('ref', nargs='?', help='git ref, or index')
     s.add_argument('--set', default='corpus', choices=sorted(SETS)); s.add_argument('--filter')
     s.add_argument('--largest', type=int, help='only the N largest images')

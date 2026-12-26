@@ -9,12 +9,14 @@ import contextlib
 import filecmp
 import json
 import os
+import queue
 import re
 import shutil
 import subprocess
 import sys
 import tempfile
 import time
+from concurrent.futures import ThreadPoolExecutor
 
 import buildstate
 import commits
@@ -212,10 +214,11 @@ def land(repo, harness, base, ref, log_path, wasm=True, expect=(), again=False):
     print('READY TO LAND')
 
 
-def copy_sources(repo, dest):
-    """Makes dest hold the sources of the working tree. Only files whose content differs are written, so a build of
-    the copy goes on where it was, and whatever a stopped run left broken there is put right"""
-    wanted = set(buildstate.source_files(repo))
+def copy_sources(repo, dest, names=None):
+    """Makes dest hold the sources of the working tree, or these files of it. Only files whose content differs are
+    written, so a build of the copy goes on where it was, and whatever a stopped run left broken there is put
+    right"""
+    wanted = set(buildstate.source_files(repo) if names is None else names)
     for name in wanted:
         new, old = os.path.join(repo, name), os.path.join(dest, name)
         if not (os.path.exists(old) and filecmp.cmp(new, old, shallow=False)):
@@ -258,50 +261,86 @@ def read_faults(path):
     return faults
 
 
-def mutate(source, build, faults, tests, jobs, run=subprocess.run):
-    """Breaks the code in one place at a time and runs the unit tests: a fault no test notices is missed. One whose
-    tests don't end is stopped, and counts as noticed: it would take all memory there is. source is a copy of the
-    sources, so that nobody builds or commits a broken one"""
-    missed = []
+def is_script(path):
+    """Whether a fault is in a script, whose tests need no build"""
+    return path.endswith('.py')
 
+
+def test_command(source, build, path, tests):
+    """What tries the code in this file: the unit tests, or for a script the file of tests that belongs to it"""
+    if not is_script(path):
+        return [os.path.join(build, 'uefitool_unit_tests')] + (['-tc=' + ','.join(tests)] if tests else [])
+    scripts, name = os.path.split(path)
+    # Python takes a file for unchanged that has the same size and the same second, so it keeps no compiled ones
+    test = os.path.join(source, os.path.dirname(scripts), 'tests', 'test_' + name)
+    return [sys.executable, '-I', '-B', test] + tests
+
+
+def time_limits(place, paths, tests, output_of):
+    """How long the tests of each file may take once it is broken. They have to exist, and to pass before that"""
+    limits, of_command = {}, {}
+    for path in paths:
+        cmd = tuple(test_command(place[0], place[1], path, tests))
+        if cmd not in of_command:
+            started = time.time()
+            failed, text = output_of(cmd)
+            if failed:
+                raise Stopped('the tests fail before anything is broken:\n' + text[-1000:])
+            if re.search(r'test cases:\s+0 ', text):
+                raise Stopped('no test matches ' + (', '.join(tests) or 'at all'))
+            of_command[cmd] = max(ENDLESS_SECONDS, ENDLESS_FACTOR * (time.time() - started))
+        limits[path] = of_command[cmd]
+    return limits
+
+
+def mutate(places, faults, tests, jobs, run=subprocess.run):
+    """Breaks the code in one place at a time and runs its tests: a fault no test notices is missed. One whose
+    tests don't end is stopped, and counts as noticed: it would take all memory there is. places are copies of the
+    sources, each with a build of its own, so that nobody builds or commits a broken one. Each copy tries one
+    fault at a time, and all of them together use this many jobs"""
     def output_of(cmd, limit=None):
-        result = run(cmd, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, timeout=limit)
+        result = run(list(cmd), stdout=subprocess.PIPE, stderr=subprocess.STDOUT, timeout=limit)
         return result.returncode, result.stdout.decode('utf-8', 'replace')
 
-    def build_tests():
-        return output_of(['cmake', '--build', build, '--target', 'uefitool_unit_tests', '-j', str(jobs)])
+    def build_tests(build):
+        return output_of(['cmake', '--build', build, '--target', 'uefitool_unit_tests', '-j',
+                          str(max(1, jobs // len(places)))])
 
-    def run_tests(limit=None):
-        chosen = ['-tc=' + ','.join(tests)] if tests else []
-        return output_of([os.path.join(build, 'uefitool_unit_tests')] + chosen, limit)
-
-    originals = {fault.path: commits.read_text(os.path.join(source, fault.path)) for fault in faults}
+    originals = {fault.path: commits.read_text(os.path.join(places[0][0], fault.path)) for fault in faults}
     for fault in faults:
         count = originals[fault.path].count(fault.old)
         if count != 1:
             raise Stopped('%d places in %s read: %s' % (count, fault.path, fault.old))
-    failed, text = build_tests()
-    if failed:
-        raise Stopped('the unit tests don\'t build:\n' + text[-2000:])
-    started = time.time()
-    failed, text = run_tests()
-    limit = max(ENDLESS_SECONDS, ENDLESS_FACTOR * (time.time() - started))
-    if failed:
-        raise Stopped('the tests fail before anything is broken')
-    if re.search(r'test cases:\s+0 ', text):
-        raise Stopped('no test matches ' + (', '.join(tests) or 'at all'))
-    for fault in faults:
-        target, original = os.path.join(source, fault.path), originals[fault.path]
+    free = queue.SimpleQueue()
+    for place in places:
+        free.put(place)
+
+    def result_of(fault):
+        place = free.get()
+        target = os.path.join(place[0], fault.path)
         with open(target, 'w') as f:
-            f.write(original.replace(fault.old, fault.new))
+            f.write(originals[fault.path].replace(fault.old, fault.new))
         try:
-            result = 'doesn\'t build' if build_tests()[0] else 'noticed' if run_tests(limit)[0] else 'MISSED'
+            if not is_script(fault.path) and build_tests(place[1])[0]:
+                result = 'doesn\'t build'
+            elif output_of(test_command(place[0], place[1], fault.path, tests), limits[fault.path])[0]:
+                result = 'noticed'
+            else:
+                result = 'MISSED'
         except subprocess.TimeoutExpired:
             result = 'endless'
         finally:
             with open(target, 'w') as f:
-                f.write(original)
+                f.write(originals[fault.path])
+            free.put(place)
         print('%-14s %s' % (result, fault.name), flush=True)
-        if result in ('doesn\'t build', 'MISSED'):
-            missed.append(fault.name)
-    return missed
+        return result
+
+    with ThreadPoolExecutor(len(places)) as pool:
+        if not all(map(is_script, originals)):
+            for failed, text in pool.map(lambda place: build_tests(place[1]), places):
+                if failed:
+                    raise Stopped('the unit tests don\'t build:\n' + text[-2000:])
+        limits = time_limits(places[0], list(originals), tests, output_of)
+        results = list(pool.map(result_of, faults))
+    return [fault.name for fault, result in zip(faults, results) if result in ('doesn\'t build', 'MISSED')]

@@ -121,6 +121,9 @@ Read this before writing parser code. `AGENTS.md` has the rules themselves.
   something does NOT appear passes silently after a rename, so it needs this most.
   - A guard whose loss no test can show is first a question: can the case happen at all? If not, take it out.
   - It breaks a copy of the sources, with a build of its own, so the checkout and its builds stay as they are.
+    `--jobs N` tries N faults at once, each in a copy and a build that are kept: worth it for ten faults or more.
+  - For a script FILE of the skills, the tests in `test_NAME.py` have to notice, and nothing is built. Test names
+    are then those of `unittest`, such as `LayoutCheck`.
   - Each fault ends as `noticed`, `endless` (as good), `MISSED` or `doesn't build`. The last one proves nothing:
     write it in another way. One that changes no result, as `<` for `<=` where both give the same, is no gap.
   - OLD has to stand exactly once in the file, so take enough of the line.

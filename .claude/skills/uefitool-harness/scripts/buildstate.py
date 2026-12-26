@@ -16,12 +16,17 @@ FOLDERS = ('common', 'tests', 'UEFITool', 'UEFIExtract', 'UEFIFind', 'UEFIBuilde
            'meson.build')
 
 
-def source_files(repo):
-    """The tracked and the new files of the source folders, documents left out: no build reads those"""
-    r = subprocess.run(['git', '-C', repo, 'ls-files', '-z', '-co', '--exclude-standard', '--'] + list(FOLDERS),
+def all_files(repo, folders=()):
+    """The tracked and the new files of the repository, or of some of its folders"""
+    r = subprocess.run(['git', '-C', repo, 'ls-files', '-z', '-co', '--exclude-standard', '--'] + list(folders),
                        stdout=subprocess.PIPE, check=True)
     names = set(r.stdout.decode('utf-8', 'surrogateescape').split('\0'))
-    return sorted(n for n in names if n and not n.endswith('.md') and os.path.isfile(os.path.join(repo, n)))
+    return sorted(n for n in names if n and os.path.isfile(os.path.join(repo, n)))
+
+
+def source_files(repo):
+    """The files of the source folders, documents left out: no build reads those"""
+    return [n for n in all_files(repo, FOLDERS) if not n.endswith('.md')]
 
 
 def source_hash(repo):
