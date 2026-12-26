@@ -480,6 +480,8 @@ enum ControllerMessage {
     HuaweiHashInvalid = MessageFormats::Controller + 22,
     HpHssKeysSignatureInvalid = MessageFormats::Controller + 23,
     HpHssCodeSignatureInvalid = MessageFormats::Controller + 24,
+    HuaweiPackageChecksumInvalid = MessageFormats::Controller + 25,
+    HuaweiPackageFirmwareChecksumInvalid = MessageFormats::Controller + 26,
 };
 }
 

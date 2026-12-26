@@ -17,22 +17,97 @@
 #include <cstddef>
 #include <cstring>
 #include <string>
+#include <vector>
 
 #include "../../bytereader.h"
 #include "../../messages.h"
 #include "../../parsercontext.h"
+#include "../../rawarea.h"
 #include "../../records.h"
 #include "../../types.h"
 #include "../../utility.h"
 #include "../controllers/controller_firmware.h"
 #include "../formats.h"
 
+// CRC-32 with the highest bit first, as MPEG-2 has it
+static UINT32 packageChecksum(const UByteArray & data)
+{
+    const UINT32 polynomial = 0x04C11DB7;
+    const UINT32 highestBit = 0x80000000;
+    const UINT32 bitsBelowHighestByte = 24;
+    UINT32 checksum = UINT32_MAX;
+    for (int i = 0; i < (int)data.size(); i++) {
+        checksum ^= (UINT32)(UINT8)data.at(i) << bitsBelowHighestByte;
+        for (UINT32 bit = 0; bit < 8; bit++) {
+            const bool isSet = (checksum & highestBit) != 0;
+            checksum <<= 1;
+            if (isSet)
+                checksum ^= polynomial;
+        }
+    }
+    return checksum;
+}
+
+UINT32 huaweiPackageSize(RawAreaSearch & search, const UINT32 offset)
+{
+    HUAWEI_PACKAGE_HEADER header;
+    if (!search.reader.read(offset, header)
+        || memcmp(header.Signature, HUAWEI_PACKAGE_SIGNATURE2, sizeof(header.Signature)) != 0
+        || header.AreaSize != sizeof(HUAWEI_SHORT_AREA_TABLE)
+        || header.FirmwareSize > HUAWEI_FIRMWARE_MAX_SIZE)
+        return 0;
+    if (header.FirmwareAddress != header.AreaAddress + header.AreaSize)
+        return 0;
+    const UINT32 size = (UINT32)sizeof(header) + header.AreaSize + header.FirmwareSize;
+    if (!search.reader.fits(offset, size))
+        return 0;
+    return size;
+}
+
+USTATUS parseHuaweiPackage(ParserContext & context, const UByteArray & data, const UINT32 localOffset,
+                           const UModelIndex & parent)
+{
+    HUAWEI_PACKAGE_HEADER header;
+    if (!ByteReader(data).read(0, header))
+        return U_INVALID_PARAMETER;
+    const UINT32 checksumEnd = offsetof(HUAWEI_PACKAGE_HEADER, Unknown);
+    const UINT32 headerChecksum = packageChecksum(data.mid(checksumEnd, (UINT32)sizeof(header) - checksumEnd));
+    const UINT32 firmwareChecksum = packageChecksum(data.mid(sizeof(header)));
+    ControllerFirmwareInfo item("Huawei/Lenovo controller package", Types::EmbeddedControllerFirmware,
+                                Subtypes::HuaweiControllerFirmware);
+    item.headerSize = sizeof(header);
+    item.info.checksum("Header checksum", header.HeaderChecksum, headerChecksum, 8);
+    item.info.checksum("Firmware checksum", header.FirmwareChecksum, firmwareChecksum, 8);
+    item.info.hex("Address of the area table", header.AreaAddress, 8);
+    item.info.hex("Address of the second part", header.SecondAddress, 8);
+    item.info.size("Size of the second part", header.SecondSize);
+    if (header.HeaderChecksum != headerChecksum)
+        item.addError(ControllerMessages::HuaweiPackageChecksumInvalid, "header checksum is invalid");
+    if (header.FirmwareChecksum != firmwareChecksum)
+        item.addError(ControllerMessages::HuaweiPackageFirmwareChecksumInvalid, "firmware checksum is invalid");
+    const UModelIndex index = addControllerFirmware(context, data, localOffset, parent, item);
+    return parseRawArea(context, index);
+}
+
+static bool isShortAreaTable(const ByteReader & reader, const UINT32 offset)
+{
+    std::vector<UINT8> bytes;
+    const UINT32 hashOffset = offsetof(HUAWEI_SHORT_AREA_TABLE, Hash);
+    if (!reader.readArray(offset, sizeof(HUAWEI_SHORT_AREA_TABLE), bytes))
+        return false;
+    const UByteArray table(reinterpret_cast<const char*>(&bytes[0]), (int)bytes.size());
+    return table.mid(hashOffset) == hashOf(TCG_HASH_ALGORITHM_ID_SHA256, table.left(hashOffset));
+}
+
 UINT32 huaweiAreaTableSize(RawAreaSearch & search, const UINT32 offset)
 {
     HUAWEI_AREA_TABLE table;
     if (!search.reader.read(offset, table)
-        || memcmp(table.Signature, HUAWEI_AREA_SIGNATURE2, sizeof(table.Signature)) != 0
-        || !search.reader.fits(offset, HUAWEI_AREA_SIZE))
+        || memcmp(table.Signature, HUAWEI_AREA_SIGNATURE2, sizeof(table.Signature)) != 0)
+        return 0;
+    if (isShortAreaTable(search.reader, offset))
+        return sizeof(HUAWEI_SHORT_AREA_TABLE);
+    if (!search.reader.fits(offset, HUAWEI_AREA_SIZE))
         return 0;
     return HUAWEI_AREA_SIZE;
 }
@@ -40,16 +115,20 @@ UINT32 huaweiAreaTableSize(RawAreaSearch & search, const UINT32 offset)
 USTATUS parseHuaweiAreaTable(ParserContext & context, const UByteArray & data, const UINT32 localOffset,
                              const UModelIndex & parent)
 {
-    HUAWEI_AREA_TABLE table;
-    if (!ByteReader(data).read(0, table))
+    HUAWEI_AREA_TABLE table = { };
+    const bool isShort = data.size() == (int)sizeof(HUAWEI_SHORT_AREA_TABLE);
+    if (!isShort && !ByteReader(data).read(0, table))
         return U_INVALID_PARAMETER;
-    const UINT32 hashOffset = offsetof(HUAWEI_AREA_TABLE, Hash);
+    UINT32 hashOffset = offsetof(HUAWEI_AREA_TABLE, Hash);
+    if (isShort)
+        hashOffset = offsetof(HUAWEI_SHORT_AREA_TABLE, Hash);
     const bool valid =
         data.mid(hashOffset, SHA256_HASH_SIZE) == hashOf(TCG_HASH_ALGORITHM_ID_SHA256, data.left(hashOffset));
-    ControllerFirmwareInfo item("Huawei controller area table", Types::EmbeddedControllerFirmware,
+    ControllerFirmwareInfo item("Huawei/Lenovo controller area table", Types::EmbeddedControllerFirmware,
                                 Subtypes::HuaweiControllerFirmware);
-    item.headerSize = sizeof(table);
-    item.info.hex("Distance between copies", table.CopyDistance);
+    item.headerSize = hashOffset + SHA256_HASH_SIZE;
+    if (!isShort)
+        item.info.hex("Distance between copies", table.CopyDistance);
     const ItemRange covered = { 0, hashOffset };
     const ItemRange own = { hashOffset, SHA256_HASH_SIZE };
     item.addHash(TCG_HASH_ALGORITHM_ID_SHA256, valid, covered, own);
@@ -100,8 +179,11 @@ static void verify(const HuaweiVerification & verification, ControllerFirmwareIn
             item.addError(ControllerMessages::HuaweiHashInvalid, "hash is invalid");
         return;
     }
-    const std::string key(reinterpret_cast<const char*>(verification.key), HUAWEI_KEY_SIZE);
-    const std::string signature(field, HUAWEI_KEY_SIZE);
+    std::string key(reinterpret_cast<const char*>(verification.key), HUAWEI_KEY_SIZE);
+    const size_t unused = HUAWEI_KEY_SIZE - HUAWEI_SHORT_KEY_SIZE;
+    if (key.compare(0, unused, std::string(unused, '\0')) == 0)
+        key.erase(0, unused);
+    const std::string signature(field, key.size());
     const bool valid = controllerPssSignatureValid(key, verification.exponent, signature, verification.data);
     item.addKey(verification.keyName, key);
     item.addKey(verification.signatureName, signature);
@@ -119,7 +201,7 @@ USTATUS parseHuaweiControllerFirmware(ParserContext & context, const UByteArray 
     if (!ByteReader(data).read(0, header))
         return U_INVALID_PARAMETER;
     const UByteArray code = data.mid(sizeof(header));
-    ControllerFirmwareInfo item("Huawei controller firmware", Types::EmbeddedControllerFirmware,
+    ControllerFirmwareInfo item("Huawei/Lenovo controller firmware", Types::EmbeddedControllerFirmware,
                                 Subtypes::HuaweiControllerFirmware);
     item.headerSize = sizeof(header);
     describeControllerCode(code, item);

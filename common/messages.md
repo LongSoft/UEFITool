@@ -348,8 +348,10 @@ The builder has no messages yet. An earlier one used the numbers 001 to 019, so 
 | CTRL-017 | error | ... checksum is invalid | ASUS |
 | CTRL-018 | error | ... hash is invalid | ASUS |
 | CTRL-019 | error | ... signature is invalid | ASUS |
-| CTRL-020 | error | ... hash is invalid | Huawei, an area of the firmware |
-| CTRL-021 | error | ... signature is invalid | Huawei |
-| CTRL-022 | error | ... hash is invalid | Huawei |
+| CTRL-020 | error | ... hash is invalid | Huawei/Lenovo, an area of the firmware |
+| CTRL-021 | error | ... signature is invalid | Huawei/Lenovo |
+| CTRL-022 | error | ... hash is invalid | Huawei/Lenovo |
 | CTRL-023 | error | HP controller firmware HSS signature of the keys is invalid |  |
 | CTRL-024 | error | HP controller firmware HSS signature of the code is invalid |  |
+| CTRL-025 | error | ... header checksum is invalid | Huawei/Lenovo, a package |
+| CTRL-026 | error | ... firmware checksum is invalid | Huawei/Lenovo, a package |

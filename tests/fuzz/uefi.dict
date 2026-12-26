@@ -1,6 +1,9 @@
 # Signatures the UEFITool parsers look for (from common/*.h), as a libFuzzer/AFL dictionary
 fv="_FVH"
 fit="_FIT_   "
+huawei_package="\xe1\x00pkhed\x01"
+huawei_area="\xe1\x00area\x20\x01"
+huawei_firmware="\xe1\x00image\x01"
 ifd="\x5a\xa5\xf0\x0f"
 fpt="$FPT"
 cpd="$CPD"

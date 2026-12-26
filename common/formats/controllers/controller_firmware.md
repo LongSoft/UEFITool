@@ -11,7 +11,7 @@ its own. This one is about what those formats share.
 | Cypress | [USB-C](cypress_firmware.md) |
 | ENE | [embedded controllers](ene_firmware.md) |
 | HP | [embedded controllers and Super I/O](../hp/hp_controller_firmware.md) |
-| Huawei | [embedded controllers](../huawei/huawei_controller_firmware.md) |
+| Huawei, Lenovo | [embedded controllers](../huawei/huawei_controller_firmware.md) |
 | Infineon | [USB-C](infineon_firmware.md) |
 | Intel | [power unit of Cedarview processors](../intel/intel_punit_firmware.md) |
 | Insyde | [keyboard controllers](../insyde/insyde_keyboard_firmware.md) |

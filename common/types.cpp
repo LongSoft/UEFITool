@@ -465,7 +465,7 @@ UString itemSubtypeToUString(const UINT8 type, const UINT8 subtype)
                 case Subtypes::EneControllerFirmware:       return UString("ENE");
                 case Subtypes::NuvotonControllerFirmware:   return UString("Nuvoton");
                 case Subtypes::AmdControllerFirmware:       return UString("AMD");
-                case Subtypes::HuaweiControllerFirmware:    return UString("Huawei");
+                case Subtypes::HuaweiControllerFirmware:    return UString("Huawei/Lenovo");
                 case Subtypes::HpControllerFirmware:        return UString("HP");
                 case Subtypes::InsydeControllerFirmware:    return UString("Insyde");
                 case Subtypes::AsusControllerFirmware:      return UString("ASUS");

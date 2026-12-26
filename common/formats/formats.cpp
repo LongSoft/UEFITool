@@ -318,6 +318,8 @@ static const RawAreaFormat formatTable[] = {
       asusControllerFirmwareSize, parseAsusControllerFirmware },
     { ASUS_CONTROLLER_HASHED, WHOLE_VALUE, 0, Types::ControllerFirmware, 0,
       asusControllerFirmwareSize, parseAsusControllerFirmware },
+    { HUAWEI_PACKAGE_SIGNATURE, WHOLE_VALUE, 0, Types::EmbeddedControllerFirmware, 0,
+      huaweiPackageSize, parseHuaweiPackage },
     { HUAWEI_AREA_SIGNATURE, WHOLE_VALUE, 0, Types::EmbeddedControllerFirmware, 0,
       huaweiAreaTableSize, parseHuaweiAreaTable },
     { HUAWEI_FIRMWARE_SIGNATURE, WHOLE_VALUE, 0, Types::EmbeddedControllerFirmware, 0,
