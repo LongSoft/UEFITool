@@ -34,7 +34,7 @@ jobs:
         run: cmake -E make_directory ${{runner.workspace}}/build
       - name: Configure everything
         working-directory: ${{runner.workspace}}/build
-        run: cmake -DCMAKE_PREFIX_PATH="/opt/qt-6.5.0-static-universal-macos" -DCMAKE_OSX_ARCHITECTURES="x86_64;arm64" -DCMAKE_OSX_DEPLOYMENT_TARGET="11.0" ../UEFITool
+        run: cmake -DCMAKE_PREFIX_PATH="/opt/qt-6.5.0-static-universal-macos" -DCMAKE_OSX_ARCHITECTURES="x86_64;arm64" -DCMAKE_OSX_DEPLOYMENT_TARGET="11.0" -DCMAKE_C_FLAGS="-gline-tables-only" -DCMAKE_CXX_FLAGS="-gline-tables-only" ../UEFITool
       - name: Build everything
         working-directory: ${{runner.workspace}}/build
         shell: bash
@@ -47,6 +47,18 @@ jobs:
         run: ctest --test-dir ${{runner.workspace}}/build-tests --output-on-failure
       - name: Create dist directory
         run: cmake -E make_directory ${{runner.workspace}}/UEFITool/dist
+      # Only the dSYM of the same build gives the addresses of a crash report their functions and lines
+      - name: Move the symbols of the application into a package of their own
+        working-directory: ${{runner.workspace}}/build
+        shell: bash
+        run: |
+          UEFITOOL_VER=$(cat ../UEFITool/version.h | grep PROGRAM_VERSION | cut -d'"' -f2)
+          dsymutil UEFITool/UEFITool.app/Contents/MacOS/UEFITool -o UEFITool/UEFITool.app.dSYM
+          strip -u -r UEFITool/UEFITool.app/Contents/MacOS/UEFITool
+          strip -S UEFIExtract/UEFIExtract UEFIFind/UEFIFind
+          cd UEFITool
+          zip -qry ../../UEFITool/dist/UEFITool_${UEFITOOL_VER}_universal_mac_dSYM.zip ./UEFITool.app.dSYM
+          zip -qj ../../UEFITool/dist/UEFITool_${UEFITOOL_VER}_universal_mac_dSYM.zip ../../UEFITool/LICENSE.md ../../UEFITool/THIRD-PARTY-LICENSES.txt
       - name: Put the licenses into the application
         working-directory: ${{runner.workspace}}/build
         run: cp ../UEFITool/LICENSE.md ../UEFITool/THIRD-PARTY-LICENSES.txt UEFITool/UEFITool.app/Contents/Resources/
