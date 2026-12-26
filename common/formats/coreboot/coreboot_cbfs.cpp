@@ -219,6 +219,13 @@ struct CbfsAttributes {
 
 }
 
+static std::string sha256Of(const UByteArray & data)
+{
+    UINT8 hash[CBFS_HASH_SIZE];
+    sha256(data.constData(), (unsigned long)data.size(), hash);
+    return std::string(hash, hash + sizeof(hash));
+}
+
 static void readHash(const ByteReader & reader, const CbfsFile & file, const UByteArray & body,
                      CbfsAttributes & attributes)
 {
@@ -233,10 +240,16 @@ static void readHash(const ByteReader & reader, const CbfsFile & file, const UBy
         attributes.info.notVerified("Data hash", "the algorithm isn't supported");
         return;
     }
-    UINT8 computed[CBFS_HASH_SIZE];
-    sha256(body.constData(), (unsigned long)body.size(), computed);
     const std::string storedHash(stored.begin(), stored.end());
-    const std::string computedHash(computed, computed + sizeof(computed));
+    const std::string computedHash = sha256Of(body);
+    // The build makes the hash of a file that it fills in later while that still holds zeros, and nothing checks
+    // it
+    const bool isOfZeros =
+        storedHash != computedHash && storedHash == sha256Of(UByteArray((int)body.size(), '\0'));
+    if (isOfZeros) {
+        attributes.info.notVerified("SHA256 data hash", "it is that of zeros");
+        return;
+    }
     attributes.hashResult = storedHash == computedHash ? IntegrityResults::Valid : IntegrityResults::Invalid;
     attributes.info.hash("SHA256 data hash", storedHash, computedHash);
 }

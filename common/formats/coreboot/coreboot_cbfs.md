@@ -85,11 +85,11 @@ the attributes have to lie in the area, and the name has to be text that ends wi
 
 ## What is verified
 
-- **The SHA-256 hash of the data of a file**, where an attribute holds one.
+- **The SHA-256 hash of the data of a file**, where an attribute holds one. Files that a later step of the build fills in,
+  such as the manifests of Boot Guard, can keep the hash of the zeros they held before. Such a hash is "not verified".
 - **The hash over the headers**, where the image has one. It covers the header, the name and the attributes of each file that
   isn't empty or deleted, one behind the other in the order of the files. With the hashes in the attributes it covers the data
   too.
-
 - **The checksum in the header of an LZ4 stream**. Data with a wrong one are unpacked nevertheless, as coreboot skips it.
 - **The hash of the flash map** behind that one. It covers the header of the map and all its areas. Bytes that are all the same
   stand for no hash.

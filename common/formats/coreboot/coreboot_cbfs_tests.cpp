@@ -126,6 +126,29 @@ TEST_CASE("A wrong hash of a CBFS file is an error, and one of another kind isn'
     CHECK(records[0].size == data.size());
 }
 
+TEST_CASE("The hash of a CBFS file that was filled in later isn't wrong, as it's that of an empty one")
+{
+    // The hash was made when the file held zeros. In a file of another size it is wrong
+    const std::string data = "data";
+    const std::string files =
+        aligned(cbfsFile(CBFS_FILE_RAW, "later", data, hashAttribute(std::string(data.size(), '\0'))))
+        + aligned(cbfsFile(CBFS_FILE_RAW, "wrong", data, hashAttribute(std::string(data.size() + 1, '\0'))));
+    const UByteArray image = imageWithControllerFirmware(files);
+    TreeModel model;
+    FfsParser parser(&model);
+    REQUIRE(parser.parse(image) == U_SUCCESS);
+    CHECK(ParserInvariants(&model).verify(image).empty());
+    const UModelIndex index = firstItem(model, Types::CbfsFileSystem);
+    REQUIRE(model.rowCount(index) == 2);
+    const UModelIndex later = model.index(0, 0, index);
+    CHECK(countMessages(parser, "Hash of the CBFS file is invalid", later) == 0);
+    CHECK(countMessages(parser, "Hash of the CBFS file is invalid", model.index(1, 0, index)) == 1);
+    CHECK(str(model.info(later)).find("SHA256 data hash: not verified, it is that of zeros") != std::string::npos);
+    const std::vector<INTEGRITY_RECORD> records = integrityOf(model, later);
+    REQUIRE(records.size() == 1);
+    CHECK(records[0].result == IntegrityResults::NotVerified);
+}
+
 TEST_CASE("The hash of a CBFS file without data is verified, but covers no bytes")
 {
     const std::string none;
