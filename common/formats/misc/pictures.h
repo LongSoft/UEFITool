@@ -60,7 +60,13 @@ typedef struct JPEG_FRAME_ {
 #define BMP_SIGNATURE       0x4D42 // BM
 #define BMP_SIGNATURE_MASK  0xFFFF
 #define BMP_INFO_SIZE       0x28 // Of the header from InfoSize on
+#define BMP_INFO_SIZE_3     0x38 // The later ones hold the masks of the colors, then the color space
+#define BMP_INFO_SIZE_4     0x6C
+#define BMP_INFO_SIZE_5     0x7C
 #define BMP_MAX_EXTRA_BYTES 3    // Some files have a few bytes more at their end
+
+#define BMP_COMPRESSION_NONE  0
+#define BMP_COMPRESSION_MASKS 3 // Not packed either: masks tell which bits of a pixel are red, green and blue
 
 // Some pictures have "IMA" in the high byte of the bit count and the low two bytes of the compression. The other
 // bytes of those fields hold their values
@@ -99,7 +105,7 @@ typedef struct PNG_HEADER_ {
 typedef struct BMP_HEADER_ {
     LE_UINT16 Signature;
     LE_UINT32 FileSize;
-    LE_UINT32 Reserved;
+    LE_UINT32 Reserved; // For the program that made the picture
     LE_UINT32 DataOffset;
     LE_UINT32 InfoSize;
     LE_INT32 Width;
@@ -111,6 +117,10 @@ typedef struct BMP_HEADER_ {
 
 // Restore previous packing rules
 #pragma pack(pop)
+
+// The picture for a program that knows neither the marker nor the header of 38h bytes. What follows the first 28h
+// bytes of that header lies where it would behind the shortest one
+UByteArray simplifiedBmp(const UByteArray & picture);
 
 // The byte behind the prefix of a marker of a JPEG picture
 bool readJpegMarker(const ByteReader & reader, const UINT64 offset, UINT8 & marker);

@@ -3,8 +3,8 @@
 JPEG, BMP and PNG pictures, such as the logo shown at startup.
 
 - **Code:** `pictures.h` has the structures, `pictures.cpp` the parser, `pictures_tests.cpp` the tests.
-- **Window:** `UEFITool/pictureviewer.*` shows a picture. Qt reads PNG and BMP, the latter without the
-  marker described below. Not every Qt reads JPEG, so `UEFITool/jpegreader.*` does it in all builds.
+- **Window:** `UEFITool/pictureviewer.*` shows a picture. Qt reads PNG and BMP, the latter once `simplifiedBmp` took
+  out what Qt doesn't know. Not every Qt reads JPEG, so `UEFITool/jpegreader.*` does it in all builds.
 - **Items:** one item for each picture, without children.
 
 | Item type | Subtype | Shown as |
@@ -63,7 +63,9 @@ has.
 | 4 | CRC32 of the name and the data, highest byte first |
 
 **BMP.** `BMP_HEADER` with the size of the file and the dimensions, then the rows of pixels. Each row takes a multiple of
-4 bytes.
+4 bytes, and they go from the bottom to the top unless the height is negative. From `InfoSize` on the header has 28h, 38h,
+6Ch or 7Ch bytes. A compression of 3 only means that masks tell which bits of a pixel are red, green and blue. They are in
+the longer headers, and behind the shortest one.
 
 Some pictures have the letters `IMA` at 1Dh to 1Fh, in the high byte of the bit count and the low two bytes of the
 compression. The other bytes of the two fields hold their values: the bit count is its low byte, and the compression
@@ -82,7 +84,9 @@ Marker: IMA, in the bit count and compression fields
 - **PNG:** by its signature at any offset. The first chunk has to be a header, and the chunks have to go on up to
   the last one without leaving the data.
 - **BMP:** by the letters `BM` at any offset. They are common, so the size of the file has to be the size of its pixels,
-  with up to 3 bytes more. Only pictures without compression are known.
+  with up to 3 bytes more. Some pictures state a wrong size: one that fills a whole section or file counts all the same,
+  and its info shows the size as wrong. Packed pictures aren't found, as nothing in their header can be compared with the
+  data.
 
 What was read of a JPEG picture without an end isn't read again for another one in it.
 

@@ -106,6 +106,99 @@ TEST_CASE("A BMP picture in a raw area is an item when its size is that of its p
     }
 }
 
+// 3 x 2 pixels behind a header of this size
+static std::string bmpPicture(const UINT32 infoSize, const UINT16 bitsPerPixel, const UINT32 compression,
+                              const UINT32 colorsSize = 0)
+{
+    static const UINT32 WIDTH = 3;
+    static const UINT32 HEIGHT = 2;
+    const UINT32 dataOffset = (UINT32)offsetof(BMP_HEADER, InfoSize) + infoSize + colorsSize;
+    const UINT32 rowSize = (WIDTH * bitsPerPixel + 31) / 32 * 4;
+    std::string picture("BM");
+    picture.resize(dataOffset + rowSize * HEIGHT, '\0');
+    put(picture, offsetof(BMP_HEADER, FileSize), (UINT32)picture.size(), sizeof(UINT32));
+    put(picture, offsetof(BMP_HEADER, DataOffset), dataOffset, sizeof(UINT32));
+    put(picture, offsetof(BMP_HEADER, InfoSize), infoSize, sizeof(UINT32));
+    put(picture, offsetof(BMP_HEADER, Width), WIDTH, sizeof(UINT32));
+    put(picture, offsetof(BMP_HEADER, Height), HEIGHT, sizeof(UINT32));
+    put(picture, offsetof(BMP_HEADER, Planes), 1, sizeof(UINT16));
+    put(picture, offsetof(BMP_HEADER, BitsPerPixel), bitsPerPixel, sizeof(UINT16));
+    put(picture, offsetof(BMP_HEADER, Compression), compression, sizeof(UINT32));
+    return picture;
+}
+
+TEST_CASE("A BMP picture with a longer header or with masks of its colors is an item like any other")
+{
+    static const UINT32 MASKS_SIZE = 3 * sizeof(UINT32);
+    std::string withReservedBytes = bmpPicture(0x28, 24, BMP_COMPRESSION_NONE);
+    put(withReservedBytes, offsetof(BMP_HEADER, Reserved), 0x12345678, sizeof(UINT32));
+    struct {
+        std::string picture;
+        bool isPicture;
+    } const cases[] = {
+        { withReservedBytes, true },
+        { bmpPicture(0x28, 16, BMP_COMPRESSION_MASKS, MASKS_SIZE), true },
+        { bmpPicture(0x38, 32, BMP_COMPRESSION_MASKS), true },
+        { bmpPicture(0x6C, 32, BMP_COMPRESSION_MASKS), true },
+        { bmpPicture(0x7C, 24, BMP_COMPRESSION_NONE), true },
+        { bmpPicture(0x30, 24, BMP_COMPRESSION_NONE), false },  // No header is that long
+        { bmpPicture(0x6C, 24, BMP_COMPRESSION_MASKS), false }, // Only 16 and 32 bits have masks
+        { bmpPicture(0x6C, 32, 1), false },
+    };
+    for (size_t i = 0; i < sizeof(cases) / sizeof(cases[0]); i++) {
+        CAPTURE(i);
+        const UByteArray image = imageWithControllerFirmware("data" + cases[i].picture + "data");
+        TreeModel model;
+        FfsParser parser(&model);
+        REQUIRE(parser.parse(image) == U_SUCCESS);
+        CHECK(ParserInvariants(&model).verify(image).empty());
+        const size_t expectedCount = cases[i].isPicture ? 1 : 0;
+        REQUIRE(countItems(model, Types::Picture) == expectedCount);
+        if (expectedCount == 0)
+            continue;
+        const UModelIndex index = firstItem(model, Types::Picture);
+        CHECK(model.text(index) == UString("3 x 2"));
+        CHECK(model.fullSize(index) == cases[i].picture.size());
+    }
+}
+
+TEST_CASE("A BMP picture that fills its section is an item even if its header states another size")
+{
+    struct {
+        UINT32 stated;
+        size_t before;
+        size_t behind;
+        bool isPicture;
+    } const cases[] = {
+        { 0, 0, 0, true },
+        { 0x1000, 0, 3, true },
+        { 0x1000, 0, 4, false },
+        { 0x1000, 4, 0, false },
+    };
+    for (size_t i = 0; i < sizeof(cases) / sizeof(cases[0]); i++) {
+        CAPTURE(i);
+        std::string picture = bmpPicture(0x28, 24, BMP_COMPRESSION_NONE);
+        put(picture, offsetof(BMP_HEADER, FileSize), cases[i].stated, sizeof(UINT32));
+        const std::string content =
+            std::string(cases[i].before, 'a') + picture + std::string(cases[i].behind, 'b');
+        const std::string file = ffsFile(0x51, EFI_FV_FILETYPE_FREEFORM, ffsSection(EFI_SECTION_RAW, content));
+        const UByteArray image = toBytes(ffsVolume(std::vector<std::string>(1, file)));
+        TreeModel model;
+        FfsParser parser(&model);
+        REQUIRE(parser.parse(image) == U_SUCCESS);
+        CHECK(ParserInvariants(&model).verify(image).empty());
+        const size_t expectedCount = cases[i].isPicture ? 1 : 0;
+        REQUIRE(countItems(model, Types::Picture) == expectedCount);
+        if (expectedCount == 0)
+            continue;
+        const UModelIndex index = firstItem(model, Types::Picture);
+        CHECK(model.text(index) == UString("3 x 2"));
+        CHECK(model.fullSize(index) == content.size());
+        const std::string stated = str(usprintf("Stated size: %Xh (%u), wrong", cases[i].stated, cases[i].stated));
+        CHECK(str(model.info(index)).find(stated) != std::string::npos);
+    }
+}
+
 TEST_CASE("A BMP picture with IMA in place of parts of its bit count and compression is read without them")
 {
     for (int i = 0; i < 2; i++) {
@@ -132,6 +225,20 @@ TEST_CASE("A BMP picture with IMA in place of parts of its bit count and compres
                         "Marker: IMA, in the bit count and compression fields\n")
               != std::string::npos);
     }
+}
+
+TEST_CASE("A simplified BMP picture has the shortest header and no marker, with everything else in its place")
+{
+    const std::string plain = bmpPicture(0x28, 32, BMP_COMPRESSION_MASKS, 0x10);
+    CHECK(simplifiedBmp(toBytes(plain)) == toBytes(plain));
+    CHECK(simplifiedBmp(toBytes(bmpPicture(0x38, 32, BMP_COMPRESSION_MASKS))) == toBytes(plain));
+    CHECK(simplifiedBmp(toBytes("BM")) == toBytes("BM"));
+    const std::string longer = bmpPicture(0x6C, 32, BMP_COMPRESSION_MASKS);
+    CHECK(simplifiedBmp(toBytes(longer)) == toBytes(longer));
+
+    std::string marked = plain;
+    marked.replace(offsetof(BMP_HEADER, BitsPerPixel) + 1, 5, std::string("IMA\3\0", 5));
+    CHECK(simplifiedBmp(toBytes(marked)) == toBytes(plain));
 }
 
 static std::string bigEndianBytes(const UINT32 value)

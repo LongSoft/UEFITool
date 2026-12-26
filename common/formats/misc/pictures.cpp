@@ -23,13 +23,23 @@
 #include "../formats.h"
 
 struct Picture {
-    Picture() : subtype(0), width(0), height(0), bitsPerPixel(0), size(0), marked(false), checksumsValid(false) { }
+    Picture()
+        : subtype(0),
+          width(0),
+          height(0),
+          bitsPerPixel(0),
+          size(0),
+          statedSize(0),
+          marked(false),
+          checksumsValid(false)
+    { }
 
     UINT8 subtype;
     UINT32 width;
     UINT32 height;
     UINT32 bitsPerPixel; // 0 if the format doesn't have it
     UINT32 size;         // What was read of it when it isn't a whole picture
+    UINT32 statedSize;   // By the header of a BMP picture, which can be wrong
     bool marked;         // A BMP picture with "IMA" in its header
     bool checksumsValid; // Of all chunks of a PNG picture, once they are verified
 };
@@ -97,23 +107,58 @@ static bool readJpeg(const ByteReader & reader, const UINT32 start, Picture & pi
     return false;
 }
 
-// The size stands in the header, and is that of the pixels: every row takes a multiple of 4 bytes
+// Takes the marker out of the header. Returns whether there was one
+static bool clearBmpMarker(BMP_HEADER & header)
+{
+    if (header.BitsPerPixel >> 8 != BMP_MARKER_BITS_PER_PIXEL
+        || (UINT16)header.Compression != BMP_MARKER_COMPRESSION)
+        return false;
+    header.BitsPerPixel = (UINT8)header.BitsPerPixel;
+    header.Compression = header.Compression >> 16;
+    return true;
+}
+
+UByteArray simplifiedBmp(const UByteArray & picture)
+{
+    BMP_HEADER header;
+    if (!ByteReader(picture).read(0, header))
+        return picture;
+    clearBmpMarker(header);
+    if (header.InfoSize == BMP_INFO_SIZE_3)
+        header.InfoSize = BMP_INFO_SIZE;
+    return UByteArray(reinterpret_cast<const char*>(&header), sizeof(header)) + picture.mid(sizeof(header));
+}
+
+static bool isBmpInfoSize(const UINT32 size)
+{
+    return size == BMP_INFO_SIZE || size == BMP_INFO_SIZE_3 || size == BMP_INFO_SIZE_4 || size == BMP_INFO_SIZE_5;
+}
+
+static bool isBmpUnpacked(const UINT32 compression, const UINT32 bitsPerPixel)
+{
+    if (compression == BMP_COMPRESSION_MASKS)
+        return bitsPerPixel == 16 || bitsPerPixel == 32;
+    return compression == BMP_COMPRESSION_NONE && bitsPerPixel != 0;
+}
+
+// Whether that many bytes hold pixels of this size, with nothing else behind them
+static bool isBmpSize(const UINT64 size, const UINT64 pixelsEnd)
+{
+    return pixelsEnd <= size && size - pixelsEnd <= BMP_MAX_EXTRA_BYTES;
+}
+
+// The size stands in the header, and is that of the pixels: every row takes a multiple of 4 bytes. Only a picture
+// that fills the data counts without that
 static bool readBmp(const ByteReader & reader, const UINT32 start, Picture & picture)
 {
     BMP_HEADER header;
-    if (!reader.read(start, header) || header.Reserved != 0 || header.DataOffset < sizeof(header))
+    if (!reader.read(start, header) || header.DataOffset < sizeof(header))
         return false;
-    UINT32 bitsPerPixel = header.BitsPerPixel;
-    UINT32 compression = header.Compression;
-    picture.marked = header.BitsPerPixel >> 8 == BMP_MARKER_BITS_PER_PIXEL
-        && (UINT16)header.Compression == BMP_MARKER_COMPRESSION;
-    if (picture.marked) {
-        bitsPerPixel = (UINT8)header.BitsPerPixel;
-        compression = header.Compression >> 16;
-    }
-    if (header.InfoSize != BMP_INFO_SIZE || header.Planes != 1 || compression != 0)
+    picture.marked = clearBmpMarker(header);
+    const UINT32 bitsPerPixel = header.BitsPerPixel;
+    if (!isBmpInfoSize(header.InfoSize) || header.Planes != 1 || !isBmpUnpacked(header.Compression, bitsPerPixel))
         return false;
-    if (header.Width <= 0 || header.Height == 0 || bitsPerPixel == 0)
+    if (header.Width <= 0 || header.Height == 0)
         return false;
     picture.subtype = Subtypes::BmpPicture;
     picture.width = (UINT32)header.Width;
@@ -121,12 +166,15 @@ static bool readBmp(const ByteReader & reader, const UINT32 start, Picture & pic
     if (header.Height < 0)
         picture.height = 0U - picture.height;
     picture.bitsPerPixel = bitsPerPixel;
-    picture.size = header.FileSize;
+    picture.statedSize = header.FileSize;
     const UINT64 rowSize = ((UINT64)picture.width * bitsPerPixel + 31) / 32 * 4;
-    const UINT64 size = header.DataOffset + rowSize * picture.height;
-    return size <= header.FileSize
-        && header.FileSize - size <= BMP_MAX_EXTRA_BYTES
-        && reader.fits(start, header.FileSize);
+    const UINT64 pixelsEnd = header.DataOffset + rowSize * picture.height;
+    if (isBmpSize(header.FileSize, pixelsEnd) && reader.fits(start, header.FileSize)) {
+        picture.size = header.FileSize;
+        return true;
+    }
+    picture.size = (UINT32)reader.size();
+    return start == 0 && isBmpSize(reader.size(), pixelsEnd);
 }
 
 // The channels of a pixel, by the color type
@@ -252,6 +300,8 @@ static ItemInfo pictureInfo(const Picture & picture)
     info.text("Dimensions", dimensions(picture));
     if (picture.bitsPerPixel != 0)
         info.number("Bits per pixel", picture.bitsPerPixel);
+    if (picture.subtype == Subtypes::BmpPicture && picture.statedSize != picture.size)
+        info.text("Stated size", usprintf("%Xh (%u), wrong", picture.statedSize, picture.statedSize));
     if (picture.marked)
         info.text("Marker", UString("IMA, in the bit count and compression fields"));
     if (picture.subtype == Subtypes::PngPicture)
