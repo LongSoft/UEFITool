@@ -23,8 +23,8 @@ Read this before changing `UEFITool/`.
     the window is the one of a new user, which nobody with saved settings ever sees.
   - For a question it doesn't ask, change `scripts/gui_probe.cpp`. It is linked from the objects of the root build.
     A copy of the sources with a build folder of its own can mix old and new objects, whose crashes and cut texts
-    are no faults of the program: prove such a fault in a clean
-    build (`harness.py build --only root --clean`) before you fix it.
+    are no faults of the program: prove such a fault in a clean build (`harness.py build --only root --clean`)
+    before you fix it.
 - **Scenarios:** `harness.py gui-check` drives the window through the scenarios of `scripts/guicheck.py`, as a user
   would, also in its dialogs, and compares what it shows with what it has to show. A change of what the window does
   begins with a scenario that fails.
@@ -82,6 +82,27 @@ Read this before changing `UEFITool/`.
     members that don't exist otherwise.
   - The tests of the text search (`UEFITool/ffsfinder.*`) are in the Qt builds: `harness.py unit --only qt`.
 
+## The builder's part of the window
+
+`imagechanger.*` has the session of the opened image, and tries changes in a thread while the window goes on. The
+view shows `changedtreemodel.*`: the engine's tree, which stays as it is, with marks and with lines for new items.
+So code of the window asks `currentItem()` for the selected item, and never the view. `builderpanel.*` is the
+Builder tab, and `uefitool_changes.cpp` has the actions, the questions and the saving. The engine's side is in
+`builder.md`.
+
+## Another version of Qt
+
+- **Compare the pictures:** link `scripts/gui_probe.cpp` against each build and compare its pictures byte by byte.
+  A static Qt needs a source with `Q_IMPORT_PLUGIN(QOffscreenIntegrationPlugin)` and `libqoffscreen.a`, and crashes
+  offscreen when it has no Fusion style.
+- **Pictures of the real platform without a window:** an event filter that sets `Qt::WA_DontShowOnScreen` on every
+  window at `QEvent::Polish`. It has to run outside of an agent's sandbox. The same tool runs on Windows over ssh,
+  with `QT_SCALE_FACTOR=2` for sharp pictures.
+- Some things are only settled once the main loop runs, such as a tab bar that Qt retires: take a picture from a
+  timer inside `exec()`.
+- Look at the start of the released program too, on Windows 11 as well. A style that is set after the widgets exist
+  can leave traces of the one before.
+
 ## Icons and screenshots
 
 - A picture comes with its original (SVG), and the files of the program are drawn from that one. Look at an icon at
@@ -102,4 +123,6 @@ Read this before changing `UEFITool/`.
 - A shortcut must not be one of the system's, such as Ctrl+H, which hides a program on macOS. Both menus that show
   an action come from one list.
 - What an action computes is a function in `common/` with a test. The window only shows it.
+- A dialog without buttons ends its text with `| ` in `tell dialog`, so the expected line of a scenario needs
+  `| *`.
 - An open window keeps the build it was started from: start it again after a build.

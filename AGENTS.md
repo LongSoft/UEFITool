@@ -25,7 +25,8 @@ The engine is in `common/`. It builds with Qt types (`QByteArray`, `QString`) or
   - `nvramparser.*`: the stores in NVRAM volumes; `bruteforce.*`: the brute-force search.
   - `utility.*`: helpers every part uses, such as GUID texts, 24-bit sizes, checksums and decompression.
 - **Formats:** `common/formats/<vendor>/` has a folder for each vendor, with one set of files per format:
-  - the parser (`.cpp`, `.h`), its tests (`_tests.cpp`) and a document of the format (`.md`);
+  - the parser (`.cpp`, `.h`), its tests (`_tests.cpp`) and a document of the format (`.md`), and a table of many
+    names in a file of its own (`_names.cpp`);
   - a `README.md` in folders with several formats, which says how they belong together;
   - the tables in `common/formats/formats.cpp`, by which the searches in raw areas and NVRAM volumes find them;
   - `ParserContext`, through which they use the rest of the parser.
@@ -34,9 +35,9 @@ The engine is in `common/`. It builds with Qt types (`QByteArray`, `QString`) or
 - **Compression:** `common/compression/` unpacks and packs EFI 1.1 and Tiano streams, with code of our own.
   `packing.*` packs data in any format the parser unpacks into the place of an old stream. Where the libraries'
   packers give too long streams, `tiano_tight.*` and `deflate_tight.*` make shorter ones, with the search in
-  `cheapest_way.*`. LZ4 has a packer of its own, `lz4_pack.*`, and `zstandard_pack.*` calls the one of its library.
-  The libraries in `common/third-party/` are copies:
-  its `README.md` lists their versions and our changes to them.
+  `cheapest_way.*`. LZ4 is unpacked and packed by our own `lz4.*` and `lz4_pack.*`, Intel's split code is unpacked
+  by `intel_split_code.*`, and `zstandard.*` and `zstandard_pack.*` call their library. The libraries in
+  `common/third-party/` are copies: its `README.md` lists their versions and our changes to them.
 - **Tree:** `treemodel.*` and `treeitem.*`.
   - An item's header, body and tail never change after it is created; there are deliberately no methods to
     update them.
@@ -64,55 +65,10 @@ The engine is in `common/`. It builds with Qt types (`QByteArray`, `QString`) or
     children lie in the whole of its data, and the rest is also an item of its own at its place.
 
   A violation is a parser bug.
-- **Builder:** `ffsbuilder.*` builds an image anew from the items of its tree, and `builderfields.*` calculates the
-  sizes and checksums of volumes, files and sections with code of its own, so that builder and parser check each
-  other. The console tool has all of its own code in `UEFIBuilder/`: the arguments, the console and the exit codes.
-  What is allowed, refused or asked is decided in `common/`, for every program alike.
-  - It replaces items by others of any size, inserts and removes files and sections, and corrects the fields over
-    them. Packed data with a change in it is packed again, and its section gets the size of the new stream; where
-    nothing around it has the room, the build fails and says how many bytes it lacks. `packedstream.*` tells
-    which items hold packed data. AMD's compressed BIOS binary is one outside of sections, and takes room from the
-    empty padding behind it.
-  - `volumelayout.*` and `layout.*` give the files of a volume new places when sizes change, with pad files in
-    the room between them. A volume in a file or section grows by whole blocks when it lacks room, but never one
-    that ends at 4 GB, as its addresses count from there.
-  - A build that lacks room for files takes the steps of `RoomSteps`, one after the other, until it fits, and only
-    then: files that pass those that have to stay, drivers of packed volumes in another order, and as the last
-    resort a larger LZMA window. The last two are questions. `fileorder.*` makes the orders, and `startorder.*`
-    knows which files firmware starts by their order. The log names each volume with another order
-    (`otherOrdersIn`), and anywhere else one is a fault.
-  - `microcodelayout.*` gives the microcode updates in a file, volume or region new places when one of them gets
-    another size. Only those move that entries of a FIT lead to.
-  - `cbfslayout.*` does it for the files of coreboot's file system. Only packed ones move, into empty files.
-  - `renewedhashes.*` tells which vendor hashes no signature covers, by the records of where they are stored
-    (`ParserContext::addStoredHash`), and calculates them over a new image. New data from the user keep the hashes
-    and checksums they come with. The hash of a flash descriptor is an exception, and so are the checksums of ACPI
-    and Video BIOS tables in a new body.
-  - `itemplaces.*` tells which items have to stay where they are, and why: the parser's pins, cores, code that
-    can't be linked anew, items whose addresses others keep, and those a list of changes asks to keep.
-    `rebaseimage.*` and `newcode.*` link code that moved or is new for the place it runs at. The other code of a
-    volume tells what new code is linked for, and where that is linked in more than one way, the build fails.
-  - Every build keeps a log of what it decided and why (`FfsBuilder::log`).
-  - `buildeffects.*` compares the parsed result with the image as it was: the hashes and signatures that break,
-    the checksums that only the info of an item calls wrong, the recovery paths that changed, and the messages and
-    items that are new.
-  - `treecomparison.*` compares both trees with the changes in hand: every item they don't touch has to be there
-    with its bytes, and it tells which new item is which old or inserted one.
-  - `buildoutcome.*` sorts what these find into refusals, questions only the user can decide (`RiskKinds`) and
-    notes, in words for users. A build with a refusal isn't saved, and there is no way around one.
-  - `buildreport.*` puts changes, outcomes and the build log into lines of text for users.
-  - `buildsession.*` keeps the list of changes to an opened image and turns down those that don't fit it or each
-    other. `tryChanges` builds, parses and judges in one call that changes nothing, so it can run in a thread.
-  - `itemcopies.*` finds the other places that hold the same file, section or volume, packed or relinked.
-  - The GUI's part is in `UEFITool/`. `imagechanger.*` has the session of the opened image, and tries changes in a
-    thread while the window goes on. The view shows `changedtreemodel.*`: the engine's tree, which stays as it is,
-    with marks and with lines for new items. So code of the window asks `currentItem()` for the selected item, and
-    never the view. `builderpanel.*` is the Builder tab, and `uefitool_changes.cpp` has the actions, the questions
-    and the saving.
-  - `files.*` reads files, and writes them whole or not at all, for the console tool and the GUI.
-  - `changelist.*` reads and writes lists of changes as text files. `changelist.md` is their format, for users.
-    `listresolver.*` finds the items their lines mean in an image, and names the items of changes for a list.
-    `listfiles.*` reads the files a list names, and saves a list with those it needs.
+- **Builder:** `ffsbuilder.*` builds an image anew from the items of its tree. `buildsession.*` keeps a list of
+  changes, builds with them, parses the result and judges it. What is allowed, refused or asked is decided in
+  `common/`, for the window and UEFIBuilder alike, and an image with a refusal is never saved. The parts and the
+  rules are in `builder.md` of the `uefitool-harness` skill: read it before you change any of them.
 
 ## Building
 
@@ -171,7 +127,7 @@ The engine is in `common/`. It builds with Qt types (`QByteArray`, `QString`) or
   - A function has at most 8 parameters. `TreeModel::addItem` is the one exception.
   - A statement does one thing: no `++` inside a call, an index or a condition, no assignment inside a condition,
     and one variable per declaration. There is no `goto`, and nothing is thrown or caught.
-  - A commit that only moves code leaves its shape to the next one (`lint --no-shape`).
+  - A commit that only moves code leaves its shape to the next one (`lint --no-shape`, `commit --move`).
 - **Image parsers:** Intel and AMD image parsers run on whole images and capsule bodies, never on the contents
   of FFS files or sections. Treat both vendors alike. The brute-force mode is the exception: after the normal
   parse, it parses raw file and section bodies as Intel and AMD images too. An image found follows the normal
