@@ -535,8 +535,7 @@ static UString entryNameTail(const UString & fileName, const UINT32 subProgram, 
 }
 
 // The info of a BIOS directory entry, with where its file is
-static UString biosEntryInfo(ParserContext & context, const UModelIndex & parent,
-                             const AMD_BIOS_DIRECTORY_ENTRY & e, const UINT32 fileOffset)
+static UString biosEntryInfo(const AMD_BIOS_DIRECTORY_ENTRY & e, const UString & place)
 {
     ItemInfo info;
     info.hex("Type", e.Type, 2);
@@ -552,7 +551,7 @@ static UString biosEntryInfo(ParserContext & context, const UModelIndex & parent
     info.yesNo("  Compressed", e.Compressed);
     info.size("File size", e.Size);
     const UINT64 address = e.Address;
-    info.phrases("File location", usprintf("%" PRIX64 "h, ", address) + pspLocation(context, parent, fileOffset));
+    info.phrases("File location", usprintf("%" PRIX64 "h, ", address) + place);
     info.hex("Address mode", e.AddrMode, 1);
     info.hex("Destination", e.Destination);
     return info.toString();
@@ -573,6 +572,33 @@ static UString pspEntryInfo(const AMD_PSP_DIRECTORY_ENTRY & e, const UString & p
     info.phrases("File location", usprintf("%" PRIX64 "h, ", address) + place);
     info.hex("Address mode", e.AddrMode, 1);
     return info.toString();
+}
+
+// Whether the processor starts in the file of an entry, which then ends in a jump
+static bool startsBios(const AMD_BIOS_DIRECTORY_ENTRY & e)
+{
+    return e.Type == AMD_BIOS_BIN && e.ResetImage && !e.Compressed;
+}
+
+// Where the BIOS binary of an entry begins in the data around the bank if it lies in front of that, or UINT32_MAX.
+// Its address counts from the start of the flash then, and those of all other entries from the start of the bank.
+// Other data can be in front of the flash, but a bank begins at a multiple of 16 MB in it
+static UINT32 biosInFrontOfBank(const ParserContext & context, const UByteArray & bank,
+                                const AMD_BIOS_DIRECTORY_ENTRY & e, const UINT32 fileOffset)
+{
+    const AmdImageState & state = context.imageState.amd;
+    if (!startsBios(e) || e.AddrMode != AMD_ADDR_REL_BIOS || state.aroundBank == NULL)
+        return UINT32_MAX;
+    const UINT32 flashStart = state.bankStart % AMD_FLASH_WINDOW_SIZE;
+    const UINT64 address = e.Address;
+    const UINT32 sizeInFront = state.bankStart - flashStart;
+    if (address >= sizeInFront || e.Size > sizeInFront - address)
+        return UINT32_MAX;
+    const UINT32 start = flashStart + (UINT32)address;
+    const bool isInBank = fileOffset != UINT32_MAX && endsInStartupJump(bank, fileOffset, e.Size);
+    if (isInBank || !endsInStartupJump(*state.aroundBank, start, e.Size))
+        return UINT32_MAX;
+    return start;
 }
 
 // Parses what a BIOS directory entry leads to: a level 2 directory, or a file, which is listed to be added once
@@ -599,8 +625,7 @@ static bool parseBiosEntryTarget(ParserContext & context, const UByteArray & amd
     }
 
     // Some images give a wrong address for the BIOS binary, and an item there would cut the volume it ends in
-    const bool startsBios = e.Type == AMD_BIOS_BIN && e.ResetImage && !e.Compressed;
-    if (startsBios && !endsInStartupJump(amdImage, fileOffset, e.Size)) {
+    if (startsBios(e) && !endsInStartupJump(amdImage, fileOffset, e.Size)) {
         if (!probe)
             context.msgWarning(PspMessages::BiosBinaryMissing,
                                usprintf("No BIOS binary at offset %Xh, the %Xh bytes there don't end in a jump",
@@ -738,24 +763,34 @@ USTATUS pspParseBIOSEntries(ParserContext & context, const UByteArray & amdImage
         UString fileName = biosFileName(e.Type);
         const UINT32 fileOffset = pspFileOffset(context, amdImage, offset, context.imageState.amd.slotBase,
                                                 dirMode, e.Size, e.AddressMode);
-        if (!probe && fileOffset != UINT32_MAX)
-            collectSignedBios(signedBios, e, reader, fileOffset, model->base(parent) - offset);
+        const UINT32 inFront = probe ? UINT32_MAX : biosInFrontOfBank(context, amdImage, e, fileOffset);
+        const UINT32 baseAround = model->base(parent) - offset - context.imageState.amd.bankStart;
+        UString place;
+        if (inFront != UINT32_MAX) {
+            collectSignedBios(signedBios, e, reader, inFront, baseAround);
+            place = usprintf("base: %Xh, in front of the bank", baseAround + inFront);
+        }
+        else if (!probe) {
+            if (fileOffset != UINT32_MAX)
+                collectSignedBios(signedBios, e, reader, fileOffset, model->base(parent) - offset);
+            place = pspLocation(context, parent, fileOffset);
+        }
         // A type without a known name is named after its file, when that tells what it is
         if (fileName == UNKNOWN_FILE_NAME && fileOffset != UINT32_MAX)
             fileName = nameByContents(e.Type, amdImage.mid(fileOffset, e.Size));
         // Add BIOS table entry image tree item
         UModelIndex entryIndex;
         if (!probe)
-            entryIndex = model->addItem(
-                entryOffset - offset, Types::DirectoryTableEntry, type, usprintf("%u - ", i + 1),
-                entryText(e.Type, e.SubProgram, e.Instance), biosEntryInfo(context, parent, e, fileOffset),
-                UByteArray(), amdImage.mid(entryOffset, sizeof(AMD_BIOS_DIRECTORY_ENTRY)), UByteArray(), parent);
+            entryIndex =
+                model->addItem(entryOffset - offset, Types::DirectoryTableEntry, type, usprintf("%u - ", i + 1),
+                               entryText(e.Type, e.SubProgram, e.Instance), biosEntryInfo(e, place), UByteArray(),
+                               amdImage.mid(entryOffset, sizeof(AMD_BIOS_DIRECTORY_ENTRY)), UByteArray(), parent);
 
         UString nameTail = entryNameTail(fileName, e.SubProgram, e.Instance);
         // A value entry holds a value in its location field, there is no file. An override block without a
         // location is made in the memory at its destination, and the size is the room for it there
         const bool onlyInMemory = e.Type == AMD_BIOS_APOB && e.Address == 0;
-        const bool fileThere = e.Size != UINT32_MAX && !onlyInMemory;
+        const bool fileThere = e.Size != UINT32_MAX && !onlyInMemory && inFront == UINT32_MAX;
         if (fileThere && fileOffset == UINT32_MAX) {
             if (!probe && !context.imageState.amd.missingStart)
                 context.msgError(PspMessages::BiosFileLocationInvalid,

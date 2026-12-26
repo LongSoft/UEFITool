@@ -55,6 +55,10 @@ location has its mode in bits 62-63.
   those of version 1.
 - **A BIOS binary with the reset image flag ends in a jump.** If it doesn't, the directory's address is wrong,
   and the entry says so.
+- **A BIOS binary can lie in front of the bank.** Its address in mode 1 counts from the start of the flash then, while those of
+  all other entries count from the start of the bank. A bank begins at a multiple of 16 MB in the flash. So if the bank has no jump at the end of the binary, but the flash in
+  front of it has, the binary is taken from there. It gets no item of its own among the files of the PSP: the volumes in it
+  are items in front of the bank.
 - **PSP entry 49h can be a file.** On Hygon processors it names a packed file, which begins with zeros where a directory
   has its cookie. So whatever isn't a directory there is a file of an unknown name, unless the place is empty.
 - **An override block** (BIOS entry 61h) without a location is made in the memory while the machine starts, so it is no

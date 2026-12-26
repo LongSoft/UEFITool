@@ -106,6 +106,49 @@ TEST_CASE("A BIOS binary the PSP copies to RAM doesn't map its AMD image")
     CHECK(ParserInvariants(&model).verify(image).empty());
 }
 
+TEST_CASE("A BIOS binary can lie in front of the bank, with an address that counts from the start of the flash")
+{
+    const UINT32 bankStart = 0x1000000;
+    const UINT32 biosStart = 0x8000;
+    const UINT32 biosSize = 0x8000;
+    const UINT64 fromStart = 1ULL << 62;          // The address mode of the entry
+    const UINT32 usesModesOfEntries = 0x82100001; // In a directory of version 1
+    std::string entry(24, '\0');
+    entry[0] = (char)AMD_BIOS_BIN;
+    put(entry, 2, 0x0001, 2); // reset image
+    put(entry, 4, biosSize, 4);
+    put(entry, 8, fromStart | biosStart, 8);
+    put(entry, 16, 0x9D00000, 8);
+    std::string bank(0x40000, '\xFF');
+    placeAmdDirectories(bank, std::vector<std::string>(1, entry), usesModesOfEntries);
+    std::string volume = topVolume(std::vector<std::string>(), 0, biosSize);
+    volume.replace(volume.size() - 0x10, 3, "\x90\x90\xE9");
+    const struct {
+        bool hasBios;
+        UINT32 inFront; // Other data in front of the flash, as in a program that updates it
+        const char* place;
+    } cases[] = {
+        { true, 0, "8000h, base: 8000h, in front of the bank" },
+        { true, 0x330, "8000h, base: 8330h, in front of the bank" },
+        { false, 0, "8000h, base: 1008000h" },
+    };
+    for (size_t i = 0; i < sizeof(cases) / sizeof(cases[0]); i++) {
+        CAPTURE(i);
+        std::string front(bankStart, '\xFF');
+        if (cases[i].hasBios)
+            front.replace(biosStart, volume.size(), volume);
+        const UByteArray image = toBytes(std::string(cases[i].inFront, 'p') + front + bank);
+        TreeModel model;
+        FfsParser parser(&model);
+        REQUIRE(parser.parse(image) == U_SUCCESS);
+        CHECK(ParserInvariants(&model).verify(image).empty());
+        const UModelIndex index = firstItem(model, Types::DirectoryTableEntry);
+        REQUIRE(index.isValid());
+        CHECK(hasMessage(parser, "No BIOS binary at offset 8000h") == !cases[i].hasBios);
+        CHECK(str(model.info(index)).find(cases[i].place) != std::string::npos);
+    }
+}
+
 TEST_CASE("Bytes behind the flash of an AMD image don't move its end from 4 GB")
 {
     // A 16 MB flash with 410h more bytes after it, with and without a volume top file at the end of the flash

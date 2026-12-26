@@ -134,6 +134,8 @@ struct AmdImageState {
           romSize(AMD_DEFAULT_ROM_SIZE),
           slotBase(0),
           missingStart(0),
+          aroundBank(NULL),
+          bankStart(0),
           outOfRange(0),
           insertAnywhere(false),
           directoryDepth(0)
@@ -144,6 +146,9 @@ struct AmdImageState {
     UINT32 slotBase;
     // Size of the part of the ROM in front of the data parsed, if that is a copy of only its end
     UINT32 missingStart;
+    // What the bank parsed is a part of, and where it begins there. NULL when no bank is parsed
+    const UByteArray* aroundBank;
+    UINT32 bankStart;
     UINT32 outOfRange;
     bool insertAnywhere;
     UINT32 directoryDepth;

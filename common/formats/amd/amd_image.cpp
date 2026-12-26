@@ -423,6 +423,8 @@ static void parseAmdBank(ParserContext & context, const UByteArray & amdImage, c
                                    UString(), UString(), UByteArray(), bankImage, UByteArray(), amdIndex);
     context.imageState.amd.romSize = amdRomSize((UINT32)bankImage.size());
     context.imageState.amd.slotBase = 0;
+    context.imageState.amd.aroundBank = &amdImage;
+    context.imageState.amd.bankStart = rom.start;
     context.imageState.amd.hpRegions.clear();
     for (size_t r = 0; r < hpRegions.size(); r++) {
         if (hpRegions[r].first >= rom.start && hpRegions[r].first < rom.end)
@@ -449,6 +451,7 @@ static void parseAmdBank(ParserContext & context, const UByteArray & amdImage, c
         context.msgError(AmdImageMessages::EmbeddedFirmwareIncomplete, message, bankIndex);
     }
     pspParseUnnamedDirectories(context, bankImage, bankIndex);
+    context.imageState.amd.aroundBank = NULL;
     pspAddListedFiles(context, bankImage, bankIndex);
     for (size_t k = 0; k < parsedStructures.size(); k++)
         pspAddEFSTable(context, bankImage, parsedStructures[k], bankIndex);
