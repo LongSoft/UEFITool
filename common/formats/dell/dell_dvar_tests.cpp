@@ -358,6 +358,113 @@ TEST_CASE("A DVAR entry that runs past the end of its store has a message, and t
     }
 }
 
+TEST_CASE("The info of a DVAR store tells its state")
+{
+    const struct {
+        UINT8 state;
+        const char* line;
+    } cases[] = {
+        { DVAR_STORE_STATE_ERASED, "State: 80h (erased)" },
+        { DVAR_STORE_STATE_ACTIVATING, "State: 81h (becoming active)" },
+        { DVAR_STORE_STATE_ACTIVE, "State: 83h (active)" },
+        { DVAR_STORE_STATE_DEACTIVATING, "State: 87h (becoming inactive)" },
+        { DVAR_STORE_STATE_INACTIVE, "State: 8Fh (inactive)" },
+        { 0x01, "State: 01h (unknown)" },
+    };
+    for (size_t i = 0; i < sizeof(cases) / sizeof(cases[0]); i++) {
+        CAPTURE(i);
+        std::string store = dvarStore(namespaceEntry(), 0x200);
+        store[offsetof(DVAR_STORE_HEADER, StateC)] = (char)~cases[i].state;
+        TreeModel model;
+        FfsParser parser(&model);
+        REQUIRE(parser.parse(imageWith(store)) == U_SUCCESS);
+        CHECK(str(model.info(firstItem(model, Types::DellDvarStore))).find(cases[i].line) != std::string::npos);
+    }
+}
+
+TEST_CASE("The info of a DVAR entry names its attributes")
+{
+    const struct {
+        UINT8 attributes;
+        const char* lines;
+    } cases[] = {
+        { 0x07, "\nAttributes: 07h (NonVolatile, BootService, Runtime)\n" },
+        { 0x23, "\nAttributes: 23h\n  NonVolatile\n  BootService\n  TimeBasedAuthWrite\n" },
+    };
+    for (size_t i = 0; i < sizeof(cases) / sizeof(cases[0]); i++) {
+        CAPTURE(i);
+        std::string entry = dvarEntry(DVAR_ENTRY_FLAG_NAME_ID, 0, 2, "", "\x23", "ab");
+        entry[offsetof(DVAR_ENTRY_HEADER, AttributesC)] = (char)~cases[i].attributes;
+        TreeModel model;
+        FfsParser parser(&model);
+        REQUIRE(parser.parse(imageWith(dvarStore(namespaceEntry() + entry, 0x200))) == U_SUCCESS);
+        const UModelIndex store = firstItem(model, Types::DellDvarStore);
+        CHECK(str(model.info(model.index(1, 0, store))).find(cases[i].lines) != std::string::npos);
+    }
+}
+
+TEST_CASE("Some name IDs of DVAR entries have a name, which depends on the GUID of the namespace")
+{
+    static const std::string SYSTEM("\xE0\xCE\x7A\x41\xA9\x6F\x82\x4A\x99\xD7\xF9\xB1\xDD\x27\x1E\x48", 16);
+    static const std::string DATES("\xF7\xC6\x46\x97\xD6\x68\xE7\x49\xB1\x01\xD0\x28\x4F\x2D\xC8\xB5", 16);
+    const struct {
+        std::string guid;
+        UINT16 nameId;
+        const char* text;
+    } cases[] = {
+        { SYSTEM, 0x79, "79 (LCD brightness)" },
+        { SYSTEM, 0x445, "445 (AC recovery)" },
+        { SYSTEM, 0x446, "446" },
+        { SYSTEM, 0xE30, "E30 (product name)" },
+        { SYSTEM, 0xC6AC, "C6AC (start the data wipe)" },
+        { SYSTEM, 0xFFFE, "FFFE" },
+        { DATES, 0x2502, "2502 (manufacturing date)" },
+        { DATES, 0x2503, "2503 (date of the first power-on)" },
+        { DATES, 0xE30, "E30" },
+        { SYSTEM, 0x2502, "2502" },
+        { std::string(16, 'N'), 0xE30, "E30" },
+    };
+    for (size_t i = 0; i < sizeof(cases) / sizeof(cases[0]); i++) {
+        CAPTURE(i);
+        std::string nameId(2, '\0');
+        put(nameId, 0, 0xFFFF - cases[i].nameId, 2);
+        const std::string rest = nameId + "\xFE" + "d";
+        const std::string named = rawEntry(DVAR_ENTRY_STATE_STORED, DVAR_ENTRY_FLAG_NAME_ID,
+                                           DVAR_ENTRY_TYPE_NAME_ID_16_DATA_SIZE_8, rest);
+        const std::string deleted = rawEntry(DVAR_ENTRY_STATE_DELETED, DVAR_ENTRY_FLAG_NAME_ID,
+                                             DVAR_ENTRY_TYPE_NAME_ID_16_DATA_SIZE_8, rest);
+        std::string space = namespaceEntry();
+        space.replace(sizeof(DVAR_ENTRY_HEADER), cases[i].guid.size(), cases[i].guid);
+        TreeModel model;
+        FfsParser parser(&model);
+        REQUIRE(parser.parse(imageWith(dvarStore(space + named + deleted, 0x200))) == U_SUCCESS);
+        const UModelIndex store = firstItem(model, Types::DellDvarStore);
+        REQUIRE(model.rowCount(store) == 4);
+        CHECK(str(model.text(model.index(1, 0, store))) == cases[i].text);
+        const std::string digits = str(usprintf("%X", cases[i].nameId));
+        const std::string line = "Name ID: " + digits + "h" + std::string(cases[i].text).substr(digits.size());
+        CHECK(str(model.info(model.index(1, 0, store))).find(line) != std::string::npos);
+        CHECK(str(model.text(model.index(2, 0, store))).empty());
+    }
+}
+
+TEST_CASE("Every known DVAR variable is found by its ID, and its name fits in the info")
+{
+    EFI_GUID system;
+    const std::string guid("\xE0\xCE\x7A\x41\xA9\x6F\x82\x4A\x99\xD7\xF9\xB1\xDD\x27\x1E\x48", 16);
+    memcpy(&system, guid.data(), sizeof(system));
+    // A table that isn't in the order of the IDs would lose names
+    size_t count = 0;
+    for (UINT32 nameId = 0; nameId <= 0xFFFF; nameId++) {
+        const std::string name = dellDvarName(system, nameId);
+        CAPTURE(nameId);
+        CHECK(name.size() <= 40);
+        if (!name.empty())
+            count++;
+    }
+    CHECK(count == 476);
+}
+
 TEST_CASE("The DVAR signature alone is no store")
 {
     const std::string known = namespaceEntry();

@@ -23,11 +23,13 @@
 #include "../../types.h"
 #include "../../utility.h"
 #include "../formats.h"
+#include "../uefi/uefi_vss.h"
 
 struct DvarEntry {
     UINT8 state;
     UINT8 flags;
     UINT8 type;
+    UINT8 attributes;
     UINT8 namespaceId;
     EFI_GUID guid; // Only with the flag for it
     UString name;  // Empty for a name ID
@@ -119,6 +121,7 @@ static bool readEntry(const UByteArray & store, const UINT32 entryOffset, DvarEn
     entry.state = (UINT8)~header.StateC;
     entry.flags = (UINT8)~header.FlagsC;
     entry.type = (UINT8)~header.TypeC;
+    entry.attributes = (UINT8)~header.AttributesC;
     entry.namespaceId = (UINT8)~header.NamespaceIdC;
     if (!isKnown(entry))
         return true;
@@ -184,6 +187,18 @@ static void reportUnknownFields(ParserContext & context, const DvarEntry & entry
     }
 }
 
+static const char* nameOfStoreState(const UINT8 state)
+{
+    switch (state) {
+        case DVAR_STORE_STATE_ERASED:       return "erased";
+        case DVAR_STORE_STATE_ACTIVATING:   return "becoming active";
+        case DVAR_STORE_STATE_ACTIVE:       return "active";
+        case DVAR_STORE_STATE_DEACTIVATING: return "becoming inactive";
+        case DVAR_STORE_STATE_INACTIVE:     return "inactive";
+    }
+    return "unknown";
+}
+
 // The state of an entry with a namespace GUID is the one of its variable, and the GUID stays in use
 static bool isDeleted(const DvarEntry & entry)
 {
@@ -202,28 +217,35 @@ static void addEntry(ParserContext & context, const UByteArray & store, const UI
     if (isDeleted(entry))
         subtype = Subtypes::InvalidDvarEntry;
 
+    UString name("Invalid");
+    UString text;
+    UString meaning;
+    UString namespaceGuid;
+    if (!isDeleted(entry) && !isOrphan) {
+        const EFI_GUID guid = hasGuid(entry) ? entry.guid : space->second;
+        name = guidToUString(guid);
+        namespaceGuid = guidToUString(guid, false);
+        text = entry.name;
+        if (!hasNameString(entry)) {
+            const UString known(dellDvarName(guid, entry.nameId));
+            if (!known.isEmpty())
+                meaning = UString(" (") + known + UString(")");
+            text = usprintf("%X", entry.nameId) + meaning;
+        }
+    }
+
     ItemInfo info;
     info.hex("State", entry.state, 2);
     info.hex("Flags", entry.flags, 2);
     info.hex("Type", entry.type, 2);
+    info.add(vssAttributesInfo(entry.attributes, 2));
     info.hex("Namespace ID", entry.namespaceId);
-    UString text = entry.name;
-    if (hasNameString(entry)) {
+    if (hasNameString(entry))
         info.text("Name", entry.name);
-    }
-    else {
-        text = usprintf("%X", entry.nameId);
-        info.hex("Name ID", entry.nameId);
-    }
-    UString name("Invalid");
-    if (isDeleted(entry) || isOrphan) {
-        text = UString();
-    }
-    else {
-        const EFI_GUID guid = hasGuid(entry) ? entry.guid : space->second;
-        name = guidToUString(guid);
-        info.text("Namespace GUID", guidToUString(guid, false));
-    }
+    else
+        info.text("Name ID", usprintf("%Xh", entry.nameId) + meaning);
+    if (!namespaceGuid.isEmpty())
+        info.text("Namespace GUID", namespaceGuid);
 
     const UModelIndex index = context.model->addItem(
         offset, Types::DellDvarEntry, subtype, name, text, info.lines(), store.mid(offset, entry.headerSize),
@@ -243,7 +265,8 @@ USTATUS parseDellDvar(ParserContext & context, const UByteArray & data, const UI
     if (!ByteReader(data).read(0, header))
         return U_INVALID_STORE;
     ItemInfo info;
-    info.hex("Flags", (UINT8)~header.FlagsC, 2);
+    const UINT8 state = (UINT8)~header.StateC;
+    info.named("State", state, UString(nameOfStoreState(state)), 2);
     const UModelIndex index = context.model->addItem(
         localOffset, Types::DellDvarStore, 0, UString("Dell DVAR Store"), UString(), info.lines(),
         data.left(sizeof(header)), data.mid(sizeof(header)), UByteArray(), parent);

@@ -42,9 +42,16 @@ enum DvarMessage {
 typedef struct _DVAR_STORE_HEADER {
     LE_UINT32 Signature;
     LE_UINT32 StoreSizeC; // Of the store, with this header
-    UINT8 FlagsC;
+    UINT8 StateC;
     // DVAR_ENTRY Entries[];
 } DVAR_STORE_HEADER;
+
+// An image can have two stores: the active one, and an inactive one with an older copy
+#define DVAR_STORE_STATE_ERASED       0x80
+#define DVAR_STORE_STATE_ACTIVATING   0x81
+#define DVAR_STORE_STATE_ACTIVE       0x83
+#define DVAR_STORE_STATE_DEACTIVATING 0x87
+#define DVAR_STORE_STATE_INACTIVE     0x8F
 
 // A blank byte in place of the state ends the entries
 typedef struct _DVAR_ENTRY_HEADER {
@@ -82,6 +89,10 @@ typedef struct _DVAR_ENTRY_HEADER {
 
 // Restore previous packing rules
 #pragma pack(pop)
+
+// What the variable with an ID for a name is, or an empty text when that isn't known. The ID of a namespace
+// differs from image to image, so only its GUID tells which one it is
+const char* dellDvarName(const EFI_GUID & space, const UINT32 nameId);
 
 // The size of the store at the offset, or 0 if there is none
 UINT32 dellDvarSize(RawAreaSearch & search, const UINT32 offset);

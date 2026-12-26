@@ -157,7 +157,7 @@ typedef struct VSS_STORE_TRAILER_ {
 // Restore previous packing rules
 #pragma pack(pop)
 
-extern ItemInfo vssAttributesInfo(const UINT32 attributes);
+extern ItemInfo vssAttributesInfo(const UINT32 attributes, const UINT32 digits = 8);
 
 // The size of the store at the offset, or 0 if there is none. In an NVRAM volume a damaged store has a message,
 // and everywhere else it is none

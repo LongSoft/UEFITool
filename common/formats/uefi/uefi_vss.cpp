@@ -36,7 +36,7 @@ extern const UByteArray NVRAM_VSS2_STORE_GUID // DDCF3617-3275-4164-98B6-FE85707
 extern const UByteArray NVRAM_FDC_STORE_GUID // DDCF3616-3275-4164-98B6-FE85707FFE7D
     ("\x16\x36\xCF\xDD\x75\x32\x64\x41\x98\xB6\xFE\x85\x70\x7F\xFE\x7D");
 
-ItemInfo vssAttributesInfo(const UINT32 attributes)
+ItemInfo vssAttributesInfo(const UINT32 attributes, const UINT32 digits)
 {
     static const std::vector<ItemInfo::BitName> names = {
         { NVRAM_VSS_VARIABLE_NON_VOLATILE, "NonVolatile" },
@@ -49,7 +49,7 @@ ItemInfo vssAttributesInfo(const UINT32 attributes)
         { NVRAM_VSS_VARIABLE_APPLE_DATA_CHECKSUM, "AppleChecksum" },
     };
     ItemInfo info;
-    info.bitsByMask("Attributes", attributes, names, 8);
+    info.bitsByMask("Attributes", attributes, names, digits);
     return info;
 }
 

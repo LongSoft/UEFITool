@@ -383,6 +383,7 @@ SOURCES += uefitool_main.cpp \
  ../common/formats/controllers/ti_firmware.cpp \
  ../common/formats/dell/dell_component_list.cpp \
  ../common/formats/dell/dell_dvar.cpp \
+ ../common/formats/dell/dell_dvar_names.cpp \
  ../common/formats/dell/dell_hash_table.cpp \
  ../common/formats/dell/dell_record_table.cpp \
  ../common/formats/dell/dell_signature.cpp \

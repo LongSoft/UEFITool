@@ -66,6 +66,7 @@ SET(COMMON_SOURCES
  formats/controllers/ti_firmware.cpp
  formats/dell/dell_component_list.cpp
  formats/dell/dell_dvar.cpp
+ formats/dell/dell_dvar_names.cpp
  formats/dell/dell_hash_table.cpp
  formats/dell/dell_record_table.cpp
  formats/dell/dell_signature.cpp

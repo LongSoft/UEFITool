@@ -25,13 +25,14 @@ Name                                    Type        Subtype         Text
 Dell DVAR Store                         DVAR store
   417ACEE0-6FA9-4A82-99D7-F9B1DD271E48  DVAR entry  Namespace GUID  40
   Invalid                               DVAR entry  Invalid
-  417ACEE0-6FA9-4A82-99D7-F9B1DD271E48  DVAR entry  Name ID         ...
+  417ACEE0-6FA9-4A82-99D7-F9B1DD271E48  DVAR entry  Name ID         E30 (product name)
   Free space                            Free space
 ```
 
 ## Layout
 
-`DVAR_STORE_HEADER` has the signature `DVAR`, the size of the whole store and its flags. The entries follow without gaps
+`DVAR_STORE_HEADER` has the signature `DVAR`, the size of the whole store and its state. An image can have two stores. One of
+them is active then, and the other one is inactive, with an older copy of the variables. The entries follow without gaps
 until a blank byte in place of the state of the next one, or until the store ends.
 
 An entry starts with `DVAR_ENTRY_HEADER`. These fields come behind it, each only in the entries that have it:
@@ -46,6 +47,10 @@ An entry starts with `DVAR_ENTRY_HEADER`. These fields come behind it, each only
 
 The GUID, the characters of the name and the data aren't inverted.
 
+The type has two bits for the length of each of these fields, from the lowest ones on: data size, name or name ID, namespace ID and
+attributes. A 0 stands for one byte and a 1 for two. Only the types in which the last two are 0 are read, as no other one was seen.
+The attributes are those of UEFI variables.
+
 An entry whose data isn't current can have the flag `DVAR_ENTRY_FLAG_DATA_STALE`, with either kind of name. Its layout is the
 same as without the flag. All that were seen are deleted ones with a string for a name.
 
@@ -56,6 +61,31 @@ gives that GUID to all others with the same ID as their name. It can stand behin
 
 The state of an entry with a GUID is the one of its variable. Its GUID stays in use when the variable is deleted, so
 such an entry is never shown as invalid.
+
+## Names
+
+Most entries have a number for a name. The text and the info show what the known ones are behind the number, such as
+`445 (AC recovery)`. The tables of `dell_dvar_names.cpp` hold them. The ID of a namespace differs from image to image, so its GUID counts:
+
+| Namespace | What it holds |
+|-----------|---------------|
+| 417ACEE0-6FA9-4A82-99D7-F9B1DD271E48 | the computer's identification and nearly all settings of the setup program |
+| 9746C6F7-68D6-49E7-B101-D0284F2DC8B5 | data of the manufacturing |
+
+The meaning is that of the setup program's question or of Dell's SMBIOS token with the same value. These hold data other than a setting:
+
+| Name ID | Meaning | Data |
+|---------|---------|------|
+| E30h | product name | text up to the first zero |
+| E31h | system ID | 2 bytes |
+| 2618h | service tag | 7 characters |
+| 617h, 61Bh | asset tag, ownership tag | text |
+| 2502h, 2503h | manufacturing date, date of the first power-on | YYYYMMDD. The second one isn't always filled in |
+
+## Not known
+
+- What the name IDs without a name mean. One that has different meanings on different computers has no name in the table either.
+- The variables of all other namespaces.
 
 ## Messages
 
