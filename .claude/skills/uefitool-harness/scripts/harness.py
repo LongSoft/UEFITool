@@ -16,7 +16,8 @@ qmake on PATH, and Homebrew's qt@5. The fuzz build uses CC and CXX, Homebrew's L
                                            the corpus qt run checks the model test of the same parse too;
                                            --quick takes only the corpus's quick set (see distill), --names
                                            and --filter only some images; --strict fails when any image
-                                           changed; fails on a label in new lines that isn't written as words
+                                           changed; fails on a label in new lines that isn't written as words.
+                                           The quick rules of lint come before a check of the whole corpus
   copy-programs DIR [--only plain,qt,root]  copy the programs of these builds into a new folder that serves as
                                            UEFITOOL_BUILDS, for a long run while the sources change
   rebuild-check [--every N] [--sets S,S] [--only KIND] [NAME...] [--filter RX]   build every image anew from its
@@ -672,6 +673,11 @@ def cmd_check(a):
     if why:
         print('%s: %s' % (step, why))
         return
+    if whole and 'corpus' in sets and not a.as_built:
+        found = lint.text_findings(REPO, 'HEAD')
+        if found:
+            sys.exit('\n'.join(found) + '\n%d findings of lint, so the long check would be for sources that '
+                     'change again (--as-built runs it all the same)' % len(found))
     quick = quick_check_names() if a.quick and 'corpus' in a.sets.split(',') and chosen is None else None
     corpus_names = lambda set_name: chosen[set_name] if chosen else quick if set_name == 'corpus' else None
     # What another run of its set takes along doesn't run on its own
@@ -2966,7 +2972,7 @@ def main():
                    help='only the images with such a line in a baseline of these backends')
     s.add_argument('--strict', action='store_true', help='fail when any image changed, is new or failed')
     s.add_argument('--again', action='store_true', help=again_help)
-    s.add_argument('--as-built', action='store_true', help='also with a build of other sources')
+    s.add_argument('--as-built', action='store_true', help='also with a build of other sources, and without lint')
     for command in ('rebuild-check', 'replace-check', 'tasks-check', 'layout-check'):
         s = sub.add_parser(command); s.add_argument('names', nargs='*')
         s.add_argument('--sets', default='corpus,crafted,fuzzregress'); s.add_argument('--filter', metavar='REGEX')

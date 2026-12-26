@@ -1165,6 +1165,26 @@ class Passed(unittest.TestCase):
         out = run_quietly(harness.cmd_check, argparse.Namespace(**a))
         return len(self.runs), out
 
+    def test_a_whole_check_of_the_corpus_waits_for_the_quick_rules_of_lint(self):
+        harness.SETS['corpus'] = harness.SETS['crafted']
+        found = ['long-line a.cpp:1: 120 columns']
+        with mock.patch.object(harness, 'require_current'), \
+                mock.patch.object(harness, 'note_quick_misses'), \
+                mock.patch.object(harness.lint, 'text_findings', return_value=found) as rules:
+            with self.assertRaises(SystemExit) as end:
+                self.check(sets='corpus', as_built=False)
+            self.assertIn('long-line a.cpp:1: 120 columns\n1 findings of lint', end.exception.code)
+            self.assertEqual(self.runs, [])
+            # Runs that end soon, those of another state of the sources, and those that passed before go on
+            for options in ({'sets': 'crafted', 'as_built': False}, {'sets': 'corpus', 'as_built': True},
+                            {'sets': 'corpus', 'as_built': False, 'names': ['a.bin']}):
+                rules.reset_mock()
+                self.assertEqual(self.check(**options)[0], 1)
+                rules.assert_not_called()
+            rules.return_value = []
+            self.assertEqual(self.check(sets='corpus', as_built=False, again=True)[0], 1)
+            rules.assert_called_once()
+
     def ctest(self, only='qt', full=True, again=False):
         del self.runs[:]
         out = run_quietly(harness.cmd_ctest, argparse.Namespace(
