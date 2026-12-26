@@ -212,6 +212,43 @@ TEST_CASE("The directories of every firmware entry table of an AMD ROM come befo
     CHECK(ParserInvariants(&model).verify(image).empty());
 }
 
+TEST_CASE("The files of an AMD image lie side by side, even if a volume spans the table that leads to them")
+{
+    // The volume begins with the image, and its only file ends behind the firmware entry table
+    const UINT32 imageAddress = 0xFFFC0000;
+    const UINT32 directory = 0x21000;
+    const UINT32 firstFile = 0x22000;
+    const UINT32 fileSize = 0x40;
+    const UINT32 count = 20;
+    const std::string file = ffsFile('V', EFI_FV_FILETYPE_RAW, std::string(AMD_EMBEDDED_FIRMWARE_OFFSET, 'v'));
+    std::string bytes = ffsVolume(std::vector<std::string>(1, file), 0x30000).substr(0, 0x20000);
+    bytes.resize(0x40000, '\xFF');
+    std::vector<std::string> entries;
+    for (UINT32 i = 0; i < count; i++) {
+        const UINT32 offset = firstFile + 2 * i * fileSize;
+        entries.push_back(pspEntry(AMD_ABL0, fileSize, imageAddress + offset));
+        bytes.replace(offset, fileSize, std::string(fileSize, (char)('a' + i)));
+    }
+    const std::string table = amdDirectory(AMD_PSP_DIRECTORY_HEADER_SIGNATURE, entries);
+    bytes.replace(directory, table.size(), table);
+    put(bytes, AMD_EMBEDDED_FIRMWARE_OFFSET, AMD_EMBEDDED_FIRMWARE_SIGNATURE, 4);
+    put(bytes, AMD_EMBEDDED_FIRMWARE_OFFSET + offsetof(AMD_EMBEDDED_FIRMWARE, PSP_Directory),
+        imageAddress + directory, 4);
+    const UByteArray image = toBytes(bytes);
+    TreeModel model;
+    FfsParser parser(&model);
+    REQUIRE(parser.parse(image) == U_SUCCESS);
+    CHECK(countItems(model, Types::PspFile) == count);
+    const UModelIndex root = model.index(0, 0);
+    for (UINT32 i = 0; i < count; i++) {
+        CAPTURE(i);
+        const UModelIndex found = model.findByBase(firstFile + 2 * i * fileSize);
+        CHECK(model.type(found) == Types::PspFile);
+        CHECK(model.parent(found) == root);
+    }
+    CHECK(ParserInvariants(&model).verify(image).empty());
+}
+
 TEST_SUITE_END();
 
 }

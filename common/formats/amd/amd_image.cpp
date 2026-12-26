@@ -398,6 +398,17 @@ static std::vector<AmdRom> amdRoms(ParserContext & context, const UByteArray & a
     return roms;
 }
 
+// Forgets a volume around an embedded firmware structure. The structure and what it leads to are items of the
+// bank, so such a volume can't be one, and nothing has to wait for it
+static void dropVolumeAround(ParserContext & context, const UINT32 efsOffset)
+{
+    std::vector<std::pair<UINT32, UINT32>> & ranges = context.imageState.amd.volumeRanges;
+    for (size_t i = ranges.size(); i > 0; i--) {
+        if (ranges[i - 1].first <= efsOffset && efsOffset < ranges[i - 1].second)
+            ranges.erase(ranges.begin() + (std::ptrdiff_t)(i - 1));
+    }
+}
+
 // Parses a ROM of an AMD image, numbered as a bank when banks is set: its directories, the files they list, its
 // structures, and the volumes and everything else between them
 static void parseAmdBank(ParserContext & context, const UByteArray & amdImage, const AmdRom & rom,
@@ -419,6 +430,8 @@ static void parseAmdBank(ParserContext & context, const UByteArray & amdImage, c
                 std::make_pair(hpRegions[r].first - rom.start, hpRegions[r].second));
     }
     findAmdVolumes(context, bankImage, bankIndex);
+    for (size_t k = 0; k < rom.efs.size(); k++)
+        dropVolumeAround(context, rom.efs[k] - rom.start);
     context.imageState.amd.deferredFiles.clear();
     context.imageState.amd.files.clear();
     std::vector<AmdEfsItem> parsedStructures;
