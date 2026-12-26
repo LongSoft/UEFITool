@@ -794,12 +794,14 @@ static bool leadsToUpdate(const TreeModel* model, const UModelIndex & item, cons
 
 // Of a FIT that nothing points to, nobody knows who reads it. Many lie in a copy of the whole BIOS, whose
 // addresses are for the place of the original. There, an entry leads to the update of the copy, which lies as far
-// from the FIT as in the original. Other entries only count where they lead to an update, and don't tell how
-// firmware finds that
+// from the FIT as in the original, or to an empty place there. Other entries only count where they lead to an
+// update, and don't tell how firmware finds that
 static void followCopiedFit(ParserContext & context, const UModelIndex & fit,
                             const std::vector<UINT32> & originals)
 {
     const TreeModel* model = context.model;
+    std::set<UINT32> distances;
+    std::vector<UModelIndex> withoutUpdate;
     for (int i = 0; i < model->rowCount(fit); i++) {
         const UModelIndex item = model->index(i, 0, fit);
         UINT64 address = 0;
@@ -814,11 +816,24 @@ static void followCopiedFit(ParserContext & context, const UModelIndex & fit,
         }
         if (isInCopy) {
             (void)context.addReference(item, reference);
+            distances.insert(reference.copyDistance);
             continue;
         }
         reference.copyDistance = 0;
         if (leadsToUpdate(model, item, reference))
             (void)context.addRecord(item, reference);
+        else
+            withoutUpdate.push_back(item);
+    }
+    for (size_t i = 0; i < withoutUpdate.size() && distances.size() == 1; i++) {
+        UINT64 address = 0;
+        (void)readMicrocodeAddress(model, withoutUpdate[i], address);
+        REFERENCE_RECORD reference =
+            addressReference(address, offsetof(INTEL_FIT_ENTRY, Address), sizeof(address), 0);
+        reference.copyDistance = *distances.begin();
+        ReferenceTarget target;
+        if (resolveReference(model, withoutUpdate[i], reference, target))
+            (void)context.addReference(withoutUpdate[i], reference);
     }
 }
 

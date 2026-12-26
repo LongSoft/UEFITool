@@ -425,6 +425,24 @@ TEST_CASE("The FIT in a copy of the whole BIOS belongs to the updates of the cop
     Rebuilt(image, inMain, larger, inCopy, larger).check(changed + between + changed);
 }
 
+TEST_CASE("The FIT in a copy of the whole BIOS leads to the empty places of the copy too")
+{
+    const std::string bios = imageOf({ first, second }, 0x1000, { 0, 0x400, 0x1000 });
+    const std::string image = bios + std::string(2 * IMAGE_SIZE, '\xFF') + bios;
+    const std::string larger = microcodeFor(0x906EA, 0xC00);
+    const std::string changed = imageOf({ larger, second }, 0x800, { 0, 0xC00, 0x1000 });
+    const std::string tooLarge = microcodeFor(0x906EA, 0x1000); // The other update would be at the empty place
+    for (UINT32 start = 0; start <= 3 * IMAGE_SIZE; start += 3 * IMAGE_SIZE) {
+        CAPTURE(start);
+        std::string wanted = image;
+        Rebuilt(image, start + MICROCODE_FILE_BODY, larger)
+            .checkBytes(wanted.replace(start, bios.size(), changed));
+        const Rebuilt refused(image, start + MICROCODE_FILE_BODY, tooLarge);
+        CHECK(refused.result.error == ReplaceErrors::NoRoom);
+        CHECK(refused.before.model.type(refused.result.blockedBy) == Types::IntelFitEntry);
+    }
+}
+
 TEST_CASE("The FITs in a copy of two boot blocks belong to the updates of the copy")
 {
     const std::string larger = microcodeFor(0x906EA, 0x800);
