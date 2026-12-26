@@ -12,6 +12,7 @@
  The tests of Qualcomm's ELF files.
  */
 
+#include <algorithm>
 #include <cstddef>
 #include <string>
 #include <vector>
@@ -26,6 +27,7 @@
 #include "../../utility.h"
 #include "../uefi/uefi_file.h"
 #include "../uefi/uefi_volume.h"
+#include "qualcomm_hash_segment.h"
 #include "qualcomm_image.h"
 
 namespace {
@@ -186,6 +188,160 @@ TEST_CASE("An ELF file that isn't Qualcomm's stays a padding, and what is in it 
     const Parsed parsed(image);
     CHECK(countItems(parsed.model, Types::QualcommImage) == count);
     CHECK(countItems(parsed.model, Types::Volume) >= 1);
+}
+
+// Each hash of the image's segments as its result, and the place it covers from the start of the image
+static std::string segmentHashes(const Parsed & image)
+{
+    const UModelIndex item = firstItem(image.model, Types::QualcommImage);
+    const std::vector<INTEGRITY_RECORD> records = integrityOf(
+        image.model, firstItem(image.model, Types::QualcommHashSegment), IntegrityMechanisms::QualcommSegmentHash);
+    std::string text;
+    for (size_t i = 0; i < records.size(); i++)
+        text += str(integrityResultToUString(records[i].result))
+            + str(usprintf(" %Xh+%Xh\n", (UINT32)records[i].offset - image.model.base(item),
+                           (UINT32)records[i].size));
+    return text;
+}
+
+static TestHashSegment uefiHashes(const UINT32 version = QUALCOMM_HASH_VERSION_7)
+{
+    static const UINT32 UEFI = 9;
+    TestHashSegment hashes(version);
+    hashes.commonMetadata = std::string(0x18, '\0');
+    put(hashes.commonMetadata, offsetof(QUALCOMM_METADATA, SoftwareId), UEFI, sizeof(UINT32));
+    return hashes;
+}
+
+TEST_CASE("The hashes of all segments with data are verified")
+{
+    for (int isShort = 0; isShort <= 1; isShort++) {
+        CAPTURE(isShort);
+        TestElfFile file = elfFileWith(volumeWithFile());
+        TestSegment blank(QualcommSegments::Data, "");
+        blank.memorySize = 0x2000;
+        file.add(blank);
+        file.add(TestSegment(QualcommSegments::Data, std::string(0x20, 'x')));
+        const std::string elf = hashedElfFile(file, uefiHashes(), isShort != 0);
+        const Parsed image(AROUND + elf + AROUND);
+        const size_t hashSize = isShort != 0 ? SHA256_HASH_SIZE : SHA384_HASH_SIZE;
+        file.segments[0].data.resize(sizeof(QUALCOMM_HASH_HEADER_7) + 0x18 + file.count() * hashSize);
+        const std::vector<size_t> places = file.places();
+        CHECK(segmentHashes(image)
+              == str(usprintf("valid 0h+%Xh\nvalid %Xh+1000h\nvalid %Xh+20h\n", (UINT32)file.headersSize(),
+                              (UINT32)places[1], (UINT32)places[3])));
+        CHECK(image.messagesWith("QCOM") == 0);
+        CHECK(image.messagesWith("Hash of segment") == 0);
+        const UModelIndex item = firstItem(image.model, Types::QualcommImage);
+        CHECK(str(image.model.text(item)) == "UEFI");
+        const std::string info = str(image.model.info(firstItem(image.model, Types::QualcommHashSegment)));
+        CHECK(info.find("Version: 7\n") != std::string::npos);
+        const char* const algorithm = isShort != 0 ? "Hash algorithm: SHA-256\n" : "Hash algorithm: SHA-384\n";
+        CHECK(info.find(algorithm) != std::string::npos);
+        CHECK(info.find("Software ID: 9h (UEFI)\n") != std::string::npos);
+        const std::vector<UModelIndex> children = childrenOf(image.model, item);
+        CHECK(str(image.model.info(children.front())).find("Hash: valid") != std::string::npos);
+        CHECK(str(image.model.info(children.back())).find("Hash: valid") != std::string::npos);
+    }
+}
+
+TEST_CASE("A changed segment has a wrong hash, and the others stay valid")
+{
+    std::string elf = hashedElfFile(elfFileWith(volumeWithFile()), uefiHashes());
+    elf.back() = (char)(elf.back() ^ 1);
+    const Parsed image(AROUND + elf);
+    CHECK(image.messagesWith("Hash of segment 2 is invalid") == 1);
+    CHECK(image.messagesWith("Hash of segment") == 1);
+    const std::string hashes = segmentHashes(image);
+    CHECK(hashes.find("valid 0h+") == 0);
+    CHECK(hashes.find("\ninvalid ") != std::string::npos);
+    const UModelIndex item = firstItem(image.model, Types::QualcommImage);
+    const std::string info = str(image.model.info(childrenOf(image.model, item).back()));
+    CHECK(info.find("Hash: invalid\n") != std::string::npos);
+    CHECK(info.find("Stored hash: ") != std::string::npos);
+    CHECK(info.find("Computed hash: ") != std::string::npos);
+}
+
+TEST_CASE("Each of several overlapping segments has a hash of its own")
+{
+    TestElfFile file = elfFileWith(volumeWithFile());
+    const UINT64 place = 0x2000;
+    TestSegment whole(QualcommSegments::Data, std::string(0x60, 'a'), 0x1000);
+    whole.place = place;
+    file.add(whole);
+    TestSegment part(QualcommSegments::Data, std::string(0x50, 'a'), 0x1020);
+    part.place = place + 0x20;
+    file.add(part);
+    std::string elf = hashedElfFile(file, uefiHashes());
+    elf[(size_t)place] = 'b'; // Only in the first of the two
+    const Parsed image(AROUND + elf);
+    const std::string hashes = segmentHashes(image);
+    CHECK(hashes.find("invalid 2000h+60h\nvalid 2020h+50h\n") != std::string::npos);
+    CHECK(image.messagesWith("Hash of segment 3 is invalid") == 1);
+    CHECK(image.messagesWith("Hash of segment 4 is invalid") == 0);
+    const UModelIndex item = firstItem(image.model, Types::QualcommImage);
+    const std::string info = str(image.model.info(childrenOf(image.model, item).back()));
+    CHECK(info.find("Hash of segment 3: invalid\n") != std::string::npos);
+    CHECK(info.find("Hash of segment 4: valid") != std::string::npos);
+}
+
+TEST_CASE("A hash segment without a table that fits says so, and nothing is verified")
+{
+    const Parsed image(AROUND + elfFileWith(volumeWithFile()).make());
+    CHECK(segmentHashes(image).empty());
+    CHECK(image.messagesWith("Hash of segment") == 0);
+    CHECK(str(image.model.info(firstItem(image.model, Types::QualcommHashSegment))).find("Hashes: not verified, ")
+          != std::string::npos);
+    CHECK(str(image.model.text(firstItem(image.model, Types::QualcommImage))).empty());
+}
+
+TEST_CASE("The hash of a segment protects the volume in it")
+{
+    const Parsed image(AROUND + hashedElfFile(elfFileWith(volumeWithFile()), uefiHashes()) + AROUND);
+    const UModelIndex volume = firstItem(image.model, Types::Volume);
+    CHECK(image.model.coverage(volume) == ItemCoverage::Full);
+    CHECK(image.model.coverageResult(volume) == IntegrityResults::Valid);
+    // Each recorded place in the table holds the hash of what it covers
+    const std::string stored =
+        storedHashes(image.model, firstItem(image.model, Types::QualcommHashSegment), image.bytes);
+    CAPTURE(stored);
+    CHECK(stored.find("SHA-384 at 40h over ") == 0);
+    CHECK(std::count(stored.begin(), stored.end(), '\n') == 2);
+    CHECK(stored.find("wrong") == std::string::npos);
+}
+
+TEST_CASE("The info of a hash segment shows what is set in the metadata, and no serial number")
+{
+    TestHashSegment hashes = uefiHashes();
+    hashes.vendorMetadata = std::string(sizeof(QUALCOMM_METADATA_7), '\0');
+    const std::string elf = hashedElfFile(elfFileWith(volumeWithFile()), hashes);
+    const Parsed blank(AROUND + elf);
+    const std::string blankInfo = str(blank.model.info(firstItem(blank.model, Types::QualcommHashSegment)));
+    CHECK(blankInfo.find("Anti-rollback version: 0\n") != std::string::npos);
+    CHECK(blankInfo.find("Vendor ID") == std::string::npos);
+    CHECK(blankInfo.find("Product ID") == std::string::npos);
+    CHECK(blankInfo.find("Serial numbers") == std::string::npos);
+
+    put(hashes.vendorMetadata, offsetof(QUALCOMM_METADATA_7, VendorId), 0x51, sizeof(UINT32));
+    put(hashes.vendorMetadata, offsetof(QUALCOMM_METADATA_7, ProductId), 0x622B, sizeof(UINT32));
+    put(hashes.vendorMetadata, offsetof(QUALCOMM_METADATA_7, SerialNumbers), 0x11223344, sizeof(UINT32));
+    const Parsed image(AROUND + hashedElfFile(elfFileWith(volumeWithFile()), hashes));
+    const std::string info = str(image.model.info(firstItem(image.model, Types::QualcommHashSegment)));
+    CHECK(info.find("Vendor ID: 51h\n") != std::string::npos);
+    CHECK(info.find("Product ID: 622Bh\n") != std::string::npos);
+    CHECK(info.find("Serial numbers: 1, not shown\n") != std::string::npos);
+    CHECK(info.find("11223344") == std::string::npos);
+    CHECK(info.find("287454020") == std::string::npos);
+}
+
+TEST_CASE("A software ID without a known name is shown as its number")
+{
+    TestHashSegment hashes = uefiHashes();
+    put(hashes.commonMetadata, offsetof(QUALCOMM_METADATA, SoftwareId), 0x1234, sizeof(UINT32));
+    const Parsed image(AROUND + hashedElfFile(elfFileWith(volumeWithFile()), hashes));
+    CHECK(str(image.model.text(firstItem(image.model, Types::QualcommImage))).empty());
+    CHECK(str(image.model.info(firstItem(image.model, Types::QualcommHashSegment))).find("Software ID: 1234h\n")
+          != std::string::npos);
 }
 
 TEST_CASE("Overlapping segments are one item, and segments can lie in any order")

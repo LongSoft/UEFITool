@@ -23,6 +23,7 @@
 #include "../../types.h"
 #include "../../utility.h"
 #include "../formats.h"
+#include "qualcomm_hash_segment.h"
 
 namespace {
 
@@ -31,8 +32,25 @@ struct SegmentGroup {
     UINT32 offset;
     UINT32 end;
     std::vector<ElfSegment> members;
+
+    bool isHashSegment() const { return members.size() == 1 && members[0].kind() == QualcommSegments::Hashes; }
 };
 
+// The hash of a segment in the table, and what came out for it
+struct SegmentHash {
+    UINT32 number;     // Of the segment
+    ItemRange covered; // In the file
+    UINT32 place;      // In the hash segment
+    UINT8 result;
+    std::string stored;
+    std::string computed;
+};
+
+struct ImageHashes {
+    bool hasTable;
+    QualcommHashSegment segment;
+    std::vector<SegmentHash> hashes;
+};
 }
 
 bool ElfFile::hasHashes() const
@@ -198,6 +216,102 @@ static bool addressOf(const SegmentGroup & group, UINT64 & address)
     return true;
 }
 
+static std::string textOf(const UByteArray & bytes)
+{
+    return std::string(bytes.constData(), (size_t)bytes.size());
+}
+
+// The table also has places for its own segment and for those without data, which say nothing
+static ImageHashes verifySegments(ParserContext & context, const UByteArray & data, const ElfFile & file,
+                                  const std::vector<SegmentGroup> & groups)
+{
+    ImageHashes found = { };
+    size_t own = 0;
+    while (own < groups.size() && !groups[own].isHashSegment())
+        own++;
+    if (own == groups.size())
+        return found;
+    const UByteArray segment = data.mid((int)groups[own].offset, (int)(groups[own].end - groups[own].offset));
+    found.hasTable = readQualcommHashSegment(segment, file.segments.size(), found.segment);
+    if (!found.hasTable)
+        return found;
+    const UINT32 hashSize = found.segment.hashSize;
+    for (size_t i = 0; i < file.segments.size(); i++) {
+        const ElfSegment & covered = file.segments[i];
+        if (covered.size == 0 || covered.kind() == QualcommSegments::Hashes)
+            continue;
+        SegmentHash hash = { };
+        hash.number = covered.number;
+        hash.covered.offset = covered.offset;
+        hash.covered.size = covered.size;
+        hash.place = found.segment.table.offset + (UINT32)i * hashSize;
+        hash.result = IntegrityResults::NotVerified;
+        if (context.takeHashingBudget(covered.size)) {
+            const UByteArray bytes = data.mid((int)covered.offset, (int)covered.size);
+            hash.stored = textOf(segment.mid((int)hash.place, (int)hashSize));
+            hash.computed = textOf(hashOf(found.segment.algorithm, bytes));
+            hash.result = integrityResultOf(hash.stored == hash.computed);
+        }
+        found.hashes.push_back(hash);
+    }
+    return found;
+}
+
+static void addHashLine(const char* label, const SegmentHash & hash, ItemInfo & info)
+{
+    if (hash.result == IntegrityResults::NotVerified)
+        info.notVerified(label, "there is too much to hash");
+    else
+        info.hash(label, hash.stored, hash.computed);
+}
+
+// What came out for the segments of an item
+static UString hashInfoOf(const std::vector<ElfSegment> & members, const ImageHashes & found)
+{
+    ItemInfo info;
+    for (size_t i = 0; i < members.size(); i++) {
+        for (size_t j = 0; j < found.hashes.size(); j++) {
+            if (found.hashes[j].number != members[i].number)
+                continue;
+            UString label("Hash");
+            if (members.size() != 1)
+                label = usprintf("Hash of segment %u", members[i].number);
+            addHashLine(label.toLocal8Bit(), found.hashes[j], info);
+        }
+    }
+    return info.toString();
+}
+
+static UString hashSegmentInfo(const ImageHashes & found)
+{
+    ItemInfo info;
+    if (!found.hasTable) {
+        info.notVerified("Hashes", "no known version or no table that fits");
+        return info.toString();
+    }
+    const QualcommHashSegment & segment = found.segment;
+    const bool isShort = segment.algorithm == TCG_HASH_ALGORITHM_ID_SHA256;
+    const char* const algorithm = isShort ? "SHA-256" : "SHA-384";
+    info.number("Version", segment.version);
+    info.text("Hash algorithm", UString(algorithm));
+    const UString name = qualcommSoftwareName(segment.softwareId);
+    if (segment.hasSoftwareId && !name.isEmpty())
+        info.named("Software ID", segment.softwareId, name);
+    else if (segment.hasSoftwareId)
+        info.hex("Software ID", segment.softwareId);
+    const QualcommTarget & target = segment.target;
+    if (!target.isKnown)
+        return info.toString();
+    if (target.vendorId != 0)
+        info.hex("Vendor ID", target.vendorId);
+    if (target.productId != 0)
+        info.hex("Product ID", target.productId);
+    info.number("Anti-rollback version", target.rollbackVersion);
+    if (target.serialNumbers != 0)
+        info.text("Serial numbers", usprintf("%u, not shown", target.serialNumbers));
+    return info.toString();
+}
+
 static UString infoOf(const SegmentGroup & group)
 {
     ItemInfo info;
@@ -249,17 +363,37 @@ static UString infoOf(const ElfFile & file)
     return info.toString();
 }
 
+// Only what lies in the image as it is can be told by its place there
+static void addHashRecords(ParserContext & context, const UModelIndex & image, const UModelIndex & hashSegment,
+                           const ImageHashes & found)
+{
+    if (!context.model->inImage(image))
+        return;
+    const UINT32 base = context.model->base(image);
+    for (size_t i = 0; i < found.hashes.size(); i++) {
+        const SegmentHash & hash = found.hashes[i];
+        context.integrityGroups++;
+        context.addIntegrity(hashSegment, IntegrityMechanisms::QualcommSegmentHash, found.segment.algorithm,
+                             hash.result, context.integrityGroups, base + hash.covered.offset, hash.covered.size);
+        context.addStoredHash(hashSegment, context.integrityGroups, found.segment.algorithm, hash.place,
+                              StoredHashForms::Plain);
+    }
+}
+
 static void parseSegments(ParserContext & context, const UByteArray & data, const SegmentGroup & group,
-                          const UModelIndex & image)
+                          const ImageHashes & found, const UModelIndex & image)
 {
     TreeModel* model = context.model;
-    const bool isHashSegment = group.members.size() == 1 && group.members[0].kind() == QualcommSegments::Hashes;
+    const bool isHashSegment = group.isHashSegment();
     const UINT8 type = isHashSegment ? Types::QualcommHashSegment : Types::ElfSegment;
+    const UString hashInfo = isHashSegment ? hashSegmentInfo(found) : hashInfoOf(group.members, found);
     const UByteArray body = data.mid((int)group.offset, (int)(group.end - group.offset));
-    const UModelIndex index = model->addItem(group.offset, type, 0, nameOf(group), UString(), infoOf(group),
-                                             UByteArray(), body, UByteArray(), image);
-    if (isHashSegment)
+    const UModelIndex index = model->addItem(group.offset, type, 0, nameOf(group), UString(),
+                                             infoOf(group) + hashInfo, UByteArray(), body, UByteArray(), image);
+    if (isHashSegment) {
+        addHashRecords(context, image, index, found);
         return;
+    }
     UINT64 address = 0;
     if (addressOf(group, address)) {
         ADDRESS_MAPPING_RECORD mappingRecord = { };
@@ -278,13 +412,27 @@ USTATUS parseQualcommImage(ParserContext & context, const UByteArray & data, con
         return U_INVALID_PARAMETER;
     TreeModel* model = context.model;
     const char* const name = file.hasHashes() ? "Qualcomm image" : "ELF file";
-    const UModelIndex index = model->addItem(localOffset, Types::QualcommImage, 0, UString(name), UString(),
-                                             infoOf(file), UByteArray(), data, UByteArray(), parent);
-    model->addItem(0, Types::ElfHeaders, 0, UString("ELF headers"), UString(), UString(), UByteArray(),
-                   data.left((int)file.headersSize), UByteArray(), index);
     const std::vector<SegmentGroup> groups = groupsOf(file);
+    const ImageHashes found = verifySegments(context, data, file, groups);
+    UString text;
+    if (found.segment.hasSoftwareId)
+        text = qualcommSoftwareName(found.segment.softwareId);
+    const UModelIndex index = model->addItem(localOffset, Types::QualcommImage, 0, UString(name), text,
+                                             infoOf(file), UByteArray(), data, UByteArray(), parent);
+    std::vector<ElfSegment> headers;
+    for (size_t i = 0; i < file.segments.size(); i++) {
+        if (isOwnHeaders(file, file.segments[i]))
+            headers.push_back(file.segments[i]);
+    }
+    model->addItem(0, Types::ElfHeaders, 0, UString("ELF headers"), UString(), hashInfoOf(headers, found),
+                   UByteArray(), data.left((int)file.headersSize), UByteArray(), index);
     for (size_t i = 0; i < groups.size(); i++)
-        parseSegments(context, data, groups[i], index);
+        parseSegments(context, data, groups[i], found, index);
+    for (size_t i = 0; i < found.hashes.size(); i++) {
+        if (found.hashes[i].result == IntegrityResults::Invalid)
+            context.msgError(QualcommMessages::SegmentHashInvalid,
+                             usprintf("Hash of segment %u is invalid", found.hashes[i].number), index);
+    }
     parseGaps(context, index);
     return U_SUCCESS;
 }

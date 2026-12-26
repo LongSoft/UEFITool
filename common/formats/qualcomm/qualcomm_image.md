@@ -76,8 +76,14 @@ than 128 segments, and one whose segments have more than four times the data of 
 
 ## What is verified
 
-Nothing in the file itself yet. The [alignment of a volume](../uefi/uefi_volume.md) in a segment counts from the address it is
+The hash of each segment with data, from the table in the [hash segment](qualcomm_hash_segment.md). The [alignment of a volume](../uefi/uefi_volume.md) in a segment counts from the address it is
 loaded to, and not from its place in the file.
+
+## Messages
+
+| Number | Level | Message | Cause |
+|--------|-------|---------|-------|
+| QCOM-001 | error | Hash of segment ... is invalid | the data of the segment changed |
 
 ## What isn't known
 

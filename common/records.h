@@ -165,7 +165,8 @@ enum : UINT8 {
     HpHashTableSignature = 52,
     VbootSignature = 53,
     CbfsHeadersHash = 54,
-    FlashMapHash = 55
+    FlashMapHash = 55,
+    QualcommSegmentHash = 56
 };
 }
 

@@ -142,6 +142,7 @@ SET(COMMON_SOURCES
  formats/phoenix/phoenix_flash_map.cpp
  formats/phoenix/phoenix_hash_file.cpp
  formats/phoenix/phoenix_volume.cpp
+ formats/qualcomm/qualcomm_hash_segment.cpp
  formats/qualcomm/qualcomm_image.cpp
  formats/sony/sony_picture.cpp
  formats/uefi/uefi_acpi.cpp

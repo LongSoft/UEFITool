@@ -16,7 +16,9 @@
 
 #include <algorithm>
 
+#include "../../common/formats/qualcomm/qualcomm_hash_segment.h"
 #include "../../common/formats/qualcomm/qualcomm_image.h"
+#include "../../common/utility.h"
 #include "image_helpers.h"
 
 static const size_t SEGMENT_STEP = 0x10;
@@ -129,4 +131,91 @@ TestElfFile elfFileWith(const std::string & data, const UINT64 address, const bo
     file.add(TestSegment(QualcommSegments::Hashes, std::string(hashSegmentSize, '\0')));
     file.add(TestSegment(QualcommSegments::Data, data, address));
     return file;
+}
+
+static void putField(std::string & header, const size_t offset, const size_t value)
+{
+    put(header, offset, value, sizeof(UINT32));
+}
+
+static std::string oldHashHeader(const TestHashSegment & segment)
+{
+    const bool hasMetadata = segment.version == QUALCOMM_HASH_VERSION_6;
+    const size_t size = hasMetadata ? sizeof(QUALCOMM_HASH_HEADER_6) : sizeof(QUALCOMM_HASH_HEADER_5);
+    std::string header(size, '\0');
+    putField(header, offsetof(QUALCOMM_HASH_HEADER_5, QualcommSignatureSize), segment.qualcommSignature.size());
+    putField(header, offsetof(QUALCOMM_HASH_HEADER_5, QualcommCertificatesSize),
+             segment.qualcommCertificates.size());
+    putField(header, offsetof(QUALCOMM_HASH_HEADER_5, TableSize), segment.table.size());
+    putField(header, offsetof(QUALCOMM_HASH_HEADER_5, SignatureSize), segment.vendorSignature.size());
+    putField(header, offsetof(QUALCOMM_HASH_HEADER_5, CertificatesSize), segment.vendorCertificates.size());
+    if (hasMetadata) {
+        putField(header, offsetof(QUALCOMM_HASH_HEADER_6, QualcommMetadataSize), segment.qualcommMetadata.size());
+        putField(header, offsetof(QUALCOMM_HASH_HEADER_6, MetadataSize), segment.vendorMetadata.size());
+    }
+    return header;
+}
+
+static std::string newHashHeader(const TestHashSegment & segment)
+{
+    const bool hasOther = segment.version == QUALCOMM_HASH_VERSION_8;
+    const size_t size = hasOther ? sizeof(QUALCOMM_HASH_HEADER_8) : sizeof(QUALCOMM_HASH_HEADER_7);
+    std::string header(size, '\0');
+    putField(header, offsetof(QUALCOMM_HASH_HEADER_7, CommonMetadataSize), segment.commonMetadata.size());
+    putField(header, offsetof(QUALCOMM_HASH_HEADER_7, QualcommMetadataSize), segment.qualcommMetadata.size());
+    putField(header, offsetof(QUALCOMM_HASH_HEADER_7, MetadataSize), segment.vendorMetadata.size());
+    putField(header, offsetof(QUALCOMM_HASH_HEADER_7, TableSize), segment.table.size());
+    putField(header, offsetof(QUALCOMM_HASH_HEADER_7, QualcommSignatureSize), segment.qualcommSignature.size());
+    putField(header, offsetof(QUALCOMM_HASH_HEADER_7, QualcommCertificatesSize),
+             segment.qualcommCertificates.size());
+    if (!hasOther) {
+        putField(header, offsetof(QUALCOMM_HASH_HEADER_7, SignatureSize), segment.vendorSignature.size());
+        putField(header, offsetof(QUALCOMM_HASH_HEADER_7, CertificatesSize), segment.vendorCertificates.size());
+        return header;
+    }
+    putField(header, offsetof(QUALCOMM_HASH_HEADER_8, OtherSignatureSize), segment.otherSignature.size());
+    putField(header, offsetof(QUALCOMM_HASH_HEADER_8, OtherCertificatesSize), segment.otherCertificates.size());
+    putField(header, offsetof(QUALCOMM_HASH_HEADER_8, SignatureSize), segment.vendorSignature.size());
+    putField(header, offsetof(QUALCOMM_HASH_HEADER_8, CertificatesSize), segment.vendorCertificates.size());
+    return header;
+}
+
+std::string TestHashSegment::make() const
+{
+    std::string header = version < QUALCOMM_HASH_VERSION_7 ? oldHashHeader(*this) : newHashHeader(*this);
+    putField(header, offsetof(QUALCOMM_HASH_HEADER_5, Version), version);
+    return header
+        + commonMetadata
+        + qualcommMetadata
+        + vendorMetadata
+        + table
+        + qualcommSignature
+        + qualcommCertificates
+        + otherSignature
+        + otherCertificates
+        + vendorSignature
+        + vendorCertificates;
+}
+
+std::string hashedElfFile(TestElfFile file, TestHashSegment hashes, const bool isShort)
+{
+    size_t own = 0;
+    while (file.segments[own].kind != QualcommSegments::Hashes)
+        own++;
+    const size_t hashSize = isShort ? SHA256_HASH_SIZE : SHA384_HASH_SIZE;
+    const std::string none(hashSize, '\0');
+    hashes.table = std::string(file.count() * none.size(), '\0');
+    file.segments[own].data = hashes.make();
+    const std::string image = file.make();
+    hashes.table.clear();
+    if (file.hasHeadersSegment)
+        hashes.table += sha2(image.substr(0, file.headersSize()), !isShort);
+    const std::vector<size_t> places = file.places();
+    for (size_t i = 0; i < file.segments.size(); i++) {
+        const size_t size = file.segments[i].data.size();
+        const bool isHashed = i != own && size != 0;
+        hashes.table += isHashed ? sha2(image.substr(places[i], size), !isShort) : none;
+    }
+    file.segments[own].data = hashes.make();
+    return file.make();
 }

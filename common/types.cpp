@@ -722,6 +722,7 @@ UString integrityMechanismToUString(const UINT8 mechanism)
         case IntegrityMechanisms::VbootSignature:       return UString("Verified boot signature");
         case IntegrityMechanisms::CbfsHeadersHash:      return UString("CBFS headers hash");
         case IntegrityMechanisms::FlashMapHash:         return UString("Flash map hash");
+        case IntegrityMechanisms::QualcommSegmentHash:  return UString("Qualcomm segment hash");
     }
 
     return usprintf("Unknown %02Xh", mechanism);

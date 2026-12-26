@@ -38,6 +38,7 @@ WITHOUT WARRANTIES OR REPRESENTATIONS OF ANY KIND, EITHER EXPRESS OR IMPLIED.
 #include "formats/microsoft/microsoft_slic.h"
 #include "formats/misc/fasr_manifest.h"
 #include "formats/phoenix/phoenix_volume.h"
+#include "formats/qualcomm/qualcomm_image.h"
 #include "formats/uefi/uefi_capsule.h"
 #include "formats/uefi/uefi_file.h"
 #include "formats/uefi/uefi_section.h"
@@ -928,6 +929,7 @@ static bool isAboutOwnHash(const UINT32 message)
         case VbootMessages::PreambleSignatureInvalid:
         case VbootMessages::FilesSignatureInvalid:
         case VbootMessages::KeyBlockSignatureInvalid:
+        case QualcommMessages::SegmentHashInvalid:
         case VolumeMessages::SignatureInvalid:
         case SectionMessages::SignatureInvalid:
         case AcmMessages::SignatureInvalid:

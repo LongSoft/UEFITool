@@ -57,4 +57,26 @@ struct TestElfFile {
 // One with a hash segment that says nothing, and a segment with the data
 TestElfFile elfFileWith(const std::string & data, const UINT64 address = 0x80000000, const bool large = true);
 
+// A hash segment, whose parts lie behind its header in this order. Those its version doesn't have stay empty
+struct TestHashSegment {
+    UINT32 version;
+    std::string commonMetadata;
+    std::string qualcommMetadata;
+    std::string vendorMetadata;
+    std::string table;
+    std::string qualcommSignature;
+    std::string qualcommCertificates;
+    std::string otherSignature;
+    std::string otherCertificates;
+    std::string vendorSignature;
+    std::string vendorCertificates;
+
+    explicit TestHashSegment(const UINT32 number) : version(number) { }
+    std::string make() const;
+};
+
+// The file with this hash segment in the place of its own one, which gets right hashes of all other segments with
+// data: SHA-384 ones, or SHA-256 ones if they are short
+std::string hashedElfFile(TestElfFile file, TestHashSegment hashes, const bool isShort = false);
+
 #endif // QUALCOMM_IMAGES_H

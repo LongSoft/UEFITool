@@ -98,6 +98,7 @@ enum MessageFormat {
     CseFs = 61 * MESSAGES_PER_FORMAT,
     Slic = 62 * MESSAGES_PER_FORMAT,
     Vboot = 63 * MESSAGES_PER_FORMAT,
+    Qualcomm = 64 * MESSAGES_PER_FORMAT,
 };
 }
 

@@ -19,11 +19,18 @@
 
 #include "../../basetypes.h"
 #include "../../bytereader.h"
+#include "../../messages.h"
 #include "../../treemodel.h"
 #include "../../ubytearray.h"
 
 struct ParserContext;
 struct RawAreaSearch;
+
+namespace QualcommMessages {
+enum QualcommMessage {
+    SegmentHashInvalid = MessageFormats::Qualcomm + 1,
+};
+}
 
 // Make sure we use right packing rules
 #pragma pack(push, 1)
