@@ -122,10 +122,12 @@ the entries, 20h bytes each.
 - Partitions are placed in offset order. One that overlaps the table is skipped, one that runs past the region is
   cut at its end.
 - A partition that starts with a CPD and starts inside the partition before it becomes that partition's child,
-  cut at the outer partition's end with a message: update partitions (FTUP) hold the partitions they update, and
-  a debug launch module can sit in the unused end of FTPR. From its start on, it takes the place of the outer
-  partition's own contents. Other partitions that start inside the one before are skipped with a message, as are
-  copies of the one before.
+  cut at the outer partition's end: update partitions (FTUP) hold the partitions they update, and a debug launch
+  module (DLMP) can sit in the unused end of FTPR. From its start on, it takes the place of the outer partition's
+  own contents. Other partitions that start inside the one before are skipped with a message, as are copies of the
+  one before.
+- The entry of DLMP can reserve more than is left of FTPR, and with it the first bytes of the next partition. That
+  gives a message only when it cuts the contents of DLMP, and its info shows the size in the table.
 - The table often reserves more space for a code partition than it uses. The partition ends at the length its
   manifest states, or behind its last item when that is further or the manifest states none. The blank rest is a
   padding behind the partition, together with a gap up to the next one that is blank alike. The hashes and

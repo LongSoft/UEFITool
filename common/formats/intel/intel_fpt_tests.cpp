@@ -12,7 +12,9 @@
  The tests of the parser of ME partition tables (FPT).
  */
 
+#include <algorithm>
 #include <cstddef>
+#include <cstring>
 #include <string>
 #include <vector>
 
@@ -360,6 +362,56 @@ TEST_CASE("Partitions inside another one end with their contents as well")
     CHECK(inside[0] == "NFTP 0h 400h");
     CHECK(inside[1] == "Padding 400h 600h");
     CHECK(inside[2] == "WCOD A00h 600h");
+}
+
+TEST_CASE("A partition inside another one is only cut at its end when its contents cross it")
+{
+    // The table reserves 1600h bytes for DLMP, 600h of them in FTPR, and the rest are those of MFS
+    const UINT32 offsets[] = { 0x1A00, 0x2000 };
+    const UINT32 reserved[] = { 0x1600, 0x1000 };
+    const char* const names[] = { "DLMP", "MFS" };
+    const struct {
+        UINT32 used;
+        const char* item;
+        bool cut;
+    } cases[] = { { 0x400, "DLMP A00h 400h", false }, { 0x800, "DLMP A00h 600h", true } };
+    for (size_t i = 0; i < 2; i++) {
+        CAPTURE(i);
+        std::string file = meRegionFile(std::string(0x10, '\xFF'), 0x20).substr(0, 0x2000);
+        file += std::string(0x1000, 'm');
+        const std::string outer = codePartition("FTPR", 2, CPD_EXT_TYPE_PARTITION_INFO, 0x800, 0x800);
+        const std::string inner =
+            codePartition("DLMP", 2, CPD_EXT_TYPE_PARTITION_INFO, cases[i].used, cases[i].used);
+        file.replace(0x1000, 0x1000, padTo(outer, 0x1000, '\xFF'));
+        file.replace(offsets[0], 0x600, padTo(inner, 0x600, '\xFF').substr(0, 0x600));
+        for (size_t k = 0; k < 2; k++) {
+            const size_t entry = 0x50 + k * sizeof(FPT_HEADER_ENTRY);
+            file.replace(entry, sizeof(FPT_HEADER_ENTRY), std::string(sizeof(FPT_HEADER_ENTRY), '\0'));
+            file.replace(entry, strlen(names[k]), names[k]);
+            put(file, entry + offsetof(FPT_HEADER_ENTRY, Offset), offsets[k], 4);
+            put(file, entry + offsetof(FPT_HEADER_ENTRY, Size), reserved[k], 4);
+        }
+        file[0x70 + 0x1C] = 1;
+        put(file, 0x14, 3, 4);
+        TreeModel model;
+        FfsParser parser(&model);
+        REQUIRE(parser.parse(toBytes(file)) == U_SUCCESS);
+        CHECK(hasMessage(parser, "FPT partition crosses the end of the one it starts in, truncated")
+              == cases[i].cut);
+        const UModelIndex root = model.index(0, 0);
+        REQUIRE(model.rowCount(root) == 4);
+        const UModelIndex ftpr = model.index(2, 0, root);
+        const std::vector<std::string> inside = childItems(model, ftpr);
+        REQUIRE(inside.size() >= 2);
+        CHECK(std::count(inside.begin(), inside.end(), cases[i].item) == 1);
+        CHECK(ParserInvariants(&model).verify(toBytes(file)).empty());
+
+        // The size in the table is stated, also where it goes on behind the outer partition
+        const UModelIndex dlmp = model.findByBase(offsets[0]);
+        const UModelIndex partition = model.findParentOfType(dlmp, Types::FptPartition);
+        REQUIRE(partition.isValid());
+        CHECK(str(model.info(partition)).find("Reserved size: 1600h (5632)") != std::string::npos);
+    }
 }
 
 TEST_CASE("The blank rest of a partition and the gap behind it are one padding only when they are blank alike")

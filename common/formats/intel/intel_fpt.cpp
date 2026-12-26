@@ -48,6 +48,7 @@ struct FptPartitionInfo {
     UModelIndex index;
     size_t container; // For a partition nested in another one, the index of that one in the partition map
     bool unlisted;    // Found behind the last partition of the table, which has no entry for it
+    UINT32 cutOff;    // For a nested one, the bytes its entry reserves behind the end of the outer one
     // A partition goes before the ones it holds, which start where it does or later and are smaller
     friend bool operator<(const FptPartitionInfo & lhs, const FptPartitionInfo & rhs)
     {
@@ -267,8 +268,9 @@ static UINT32 addWholeFptPartition(ParserContext & context, const UByteArray & r
         entry.Size = mePartitionUsedSize(region.mid(entry.Offset, entry.Size));
     const UModelIndex index =
         addFptPartition(context, region, entry, entry.Size, offset, parent, meVersion, partition.unlisted);
-    if (entry.Size < partition.ptEntry.Size)
-        context.model->addInfoLine(index, meReservedSizeInfo(partition.ptEntry.Size));
+    const UINT32 reservedSize = partition.ptEntry.Size + partition.cutOff;
+    if (entry.Size < reservedSize)
+        context.model->addInfoLine(index, meReservedSizeInfo(reservedSize));
     return entry.Size;
 }
 
@@ -526,14 +528,18 @@ USTATUS parseFptRegion(ParserContext & context, const UByteArray & region, const
 
         // A partition with children that starts in the previous one takes precedence there as its child, cut at
         // its end. Update partitions hold the code partitions they update, and a debug launch module can sit in
-        // the unused end of a code partition. Copies of the previous partition add nothing and are skipped
+        // the unused end of a code partition, with an entry that reserves bytes of the next partition too
         if (partition.ptEntry.Offset < previousPartitionEnd
             && nestsInPrevious(region, partition, consistent, nested)) {
-            if (partition.ptEntry.Offset + partition.ptEntry.Size > previousPartitionEnd) {
-                context.msgError(FptMessages::PartitionCrossesEnd,
-                                 UString("FPT partition crosses the end of the one it starts in, truncated"),
-                                 partition.index);
-                partition.ptEntry.Size = previousPartitionEnd - partition.ptEntry.Offset;
+            const UINT32 room = previousPartitionEnd - partition.ptEntry.Offset;
+            if (partition.ptEntry.Size > room) {
+                const UByteArray reserved = region.mid(partition.ptEntry.Offset, partition.ptEntry.Size);
+                if (cpdContentsEnd(reserved) > room)
+                    context.msgError(FptMessages::PartitionCrossesEnd,
+                                     UString("FPT partition crosses the end of the one it starts in, truncated"),
+                                     partition.index);
+                partition.cutOff = partition.ptEntry.Size - room;
+                partition.ptEntry.Size = room;
             }
             partition.container = consistent.size() - 1;
             nested.push_back(partition);
