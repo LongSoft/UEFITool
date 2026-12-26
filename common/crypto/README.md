@@ -42,8 +42,8 @@ SHA-1 isn't safe any more, as two texts with the same hash can be made. It is he
 | | Supported | Otherwise |
 |---|---|---|
 | Scheme | PKCS#1 v1.5 (`TCG_SIGNATURE_SCHEME_ID_RSASSA`), PSS (`…_RSAPSS`) | `RSA_SIGNATURE_NOT_SUPPORTED` |
-| Hash | SHA-256, SHA-384 | `RSA_SIGNATURE_NOT_SUPPORTED` |
-| Size of the modulus | up to 4096 bits, a multiple of 32 | `RSA_SIGNATURE_NOT_SUPPORTED` |
+| Hash | SHA-256, SHA-384, SHA-512 | `RSA_SIGNATURE_NOT_SUPPORTED` |
+| Size of the modulus | up to 8192 bits, a multiple of 32 | `RSA_SIGNATURE_NOT_SUPPORTED` |
 | Modulus | odd, the first byte not 0 | `RSA_SIGNATURE_INVALID` |
 | Modulus for PSS | the highest bit set | `RSA_SIGNATURE_NOT_SUPPORTED` |
 | Signature | as long as the modulus, and a smaller number | `RSA_SIGNATURE_INVALID` |
@@ -93,7 +93,7 @@ Intel's manifests for example. The parser of the format turns them around first.
 
 ## Modular arithmetic
 
-Numbers are arrays of 32-bit words, the lowest first, of a fixed size that has room for 4096 bits. The products use
+Numbers are arrays of 32-bit words, the lowest first, of a fixed size that has room for 8192 bits. The products use
 Montgomery multiplication, which needs numbers in a form of their own: `modular_enter` brings them into it,
 `modular_leave` back. A product of one number in this form and one that isn't is a number that isn't, which saves a
 conversion now and then.

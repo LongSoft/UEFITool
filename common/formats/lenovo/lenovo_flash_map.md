@@ -56,12 +56,9 @@ None.
 ## Decisions
 
 - **All ranges have the same name**, because the map doesn't say what they are for.
-
-## Not done yet
-
-Outside an AMD image the ranges aren't linked to the items they cover. Their offsets count from the start of the
-flash, and only in an AMD image is the opened image known to start there: there each range's offset is a
-reference, resolved the way the PSP addresses the flash.
+- **The offset of each range leads to an item only in an AMD image**, resolved the way the PSP addresses the flash. The
+  offsets count from the start of the flash, and no other image is known to start there. Only AMD boards are known to
+  have this table.
 
 ## Not known
 

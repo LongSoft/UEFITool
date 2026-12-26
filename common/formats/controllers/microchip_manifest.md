@@ -187,6 +187,7 @@ A signature that can't be verified says why in the info of its list, and has no 
 | Without a flash descriptor, the flash ends at 4 GB | that is where the processor starts |
 | The size of the flash comes from the end of the last range | the manifest doesn't state it, and the ranges reach up to the end |
 | A size that isn't a power of two is "not known" | then the last range ends somewhere else |
+| The ranges of the list without a key aren't verified here | [AMI's hashed ROM layout](../ami/ami_hashed_rom_layout.md) in the image has hashes of them |
 | The key is shown, but not judged | the signature of the Intel PFR block around the manifest covers it, and that is verified there |
 | At most `MAX_VERIFIED_CONTROLLER_MANIFESTS` (16) manifests are verified | damaged data must not take forever |
 | The bytes hashed count for the one limit of all formats, `MAX_HASHED_IMAGE_SIZES` | the same |
@@ -204,8 +205,7 @@ A signature that can't be verified says why in the info of its list, and has no 
   fits "version info" for the last two letters.
 - **Whose format it is.** The chip and the header of its firmware (`PHCM`) are Microchip's. The firmware calls
   itself NIGHTFURY, and `OPFN` read backwards is `NFPO`, so both tables probably belong to that software.
-- **What the list without a key is for.** The controller skips it. The SHA-256 hashes of most of its ranges stand
-  in a table inside one of them, which isn't decoded yet.
+- **What the list without a key is for.** The controller skips it.
 - **The location of the signature in the list without a key.** It is the same one as in the list with the key,
   but the signature doesn't cover the ranges of this list.
 - **The bytes behind the revision of the manifest:** 01 00, and then 16 that look like a placeholder.
