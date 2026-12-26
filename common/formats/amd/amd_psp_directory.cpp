@@ -558,9 +558,8 @@ static UString biosEntryInfo(ParserContext & context, const UModelIndex & parent
     return info.toString();
 }
 
-// The info of a PSP directory entry, with where its file is
-static UString pspEntryInfo(ParserContext & context, const UModelIndex & parent, const AMD_PSP_DIRECTORY_ENTRY & e,
-                            const UINT32 fileOffset)
+// The info of a PSP directory entry, with the place its location leads to
+static UString pspEntryInfo(const AMD_PSP_DIRECTORY_ENTRY & e, const UString & place)
 {
     ItemInfo info;
     info.hex("Type", e.Type, 2);
@@ -571,7 +570,7 @@ static UString pspEntryInfo(ParserContext & context, const UModelIndex & parent,
     info.yesNo("  Writable", e.Writable);
     info.size("File size", e.Size);
     const UINT64 address = e.Address;
-    info.phrases("File location", usprintf("%" PRIX64 "h, ", address) + pspLocation(context, parent, fileOffset));
+    info.phrases("File location", usprintf("%" PRIX64 "h, ", address) + place);
     info.hex("Address mode", e.AddrMode, 1);
     return info.toString();
 }
@@ -797,10 +796,11 @@ USTATUS pspParsePSPEntries(ParserContext & context, const UByteArray & amdImage,
         // Add PSP table entry image tree item
         UModelIndex entryIndex;
         if (!probe)
-            entryIndex = model->addItem(
-                entryOffset - offset, Types::DirectoryTableEntry, type, usprintf("%u - ", i + 1),
-                entryText(e.Type, e.SubProgram, e.Instance), pspEntryInfo(context, parent, e, fileOffset),
-                UByteArray(), amdImage.mid(entryOffset, sizeof(AMD_PSP_DIRECTORY_ENTRY)), UByteArray(), parent);
+            entryIndex =
+                model->addItem(entryOffset - offset, Types::DirectoryTableEntry, type, usprintf("%u - ", i + 1),
+                               entryText(e.Type, e.SubProgram, e.Instance),
+                               pspEntryInfo(e, pspLocation(context, parent, fileOffset)), UByteArray(),
+                               amdImage.mid(entryOffset, sizeof(AMD_PSP_DIRECTORY_ENTRY)), UByteArray(), parent);
 
         UString nameTail = entryNameTail(fileName, e.SubProgram, e.Instance);
         // The soft fuse chain and other value entries hold a value in their location field, there is no file
@@ -1122,6 +1122,73 @@ USTATUS pspParseDirectory(ParserContext & context, const UByteArray & amdImage, 
     context.imageState.amd.directoryDepth--;
 
     return result;
+}
+
+// Reads the entries of a directory that has the data for itself. Its files have to follow each other in the data
+static bool readOwnEntries(const UByteArray & data, const UINT32 count,
+                           std::vector<AMD_PSP_DIRECTORY_ENTRY> & entries)
+{
+    const ByteReader reader(data);
+    UINT64 end = sizeof(AMD_PSPBIOS_COMMON_HEADER) + (UINT64)count * sizeof(AMD_PSP_DIRECTORY_ENTRY);
+    for (UINT32 i = 0; i < count; i++) {
+        AMD_PSP_DIRECTORY_ENTRY entry = { };
+        const UINT64 offset = sizeof(AMD_PSPBIOS_COMMON_HEADER) + (UINT64)i * sizeof(entry);
+        if (!reader.read(offset, entry))
+            return false;
+        const UINT64 address = entry.Address;
+        if (address < end || address > (UINT64)data.size() || !reader.fits(address, entry.Size))
+            return false;
+        end = address + entry.Size;
+        entries.push_back(entry);
+    }
+    return true;
+}
+
+USTATUS pspParseOwnDirectory(ParserContext & context, const UModelIndex & index)
+{
+    TreeModel* model = context.model;
+    const UByteArray data = model->body(index);
+    AMD_PSPBIOS_COMMON_HEADER header;
+    std::vector<AMD_PSP_DIRECTORY_ENTRY> entries;
+    if (!ByteReader(data).read(0, header)
+        || header.Cookie != AMD_PSP_DIRECTORY_HEADER_SIGNATURE
+        || !pspDirectoryChecksumValid(data, 0)
+        || !readOwnEntries(data, header.NumEntries, entries))
+        return U_INVALID_PARAMETER;
+
+    const UINT32 start = model->headerSize(index);
+    const UINT32 headerSize = sizeof(header);
+    const UINT32 entrySize = sizeof(AMD_PSP_DIRECTORY_ENTRY);
+    const UINT32 tableSize = headerSize + (UINT32)entries.size() * entrySize;
+    ItemInfo info;
+    info.number("Entry count", entries.size());
+    info.checksum("Checksum", header.Checksum, header.Checksum, 8);
+    info.hex("Additional info", header.AdditionalInfo.raw, 8);
+    const UModelIndex table = model->addItem(
+        start, Types::DirectoryTable, Subtypes::PSPDirectory, UString("PSP directory table"), UString(),
+        info.lines(), data.left(headerSize), data.mid(headerSize, tableSize - headerSize), UByteArray(), index);
+    UINT32 end = tableSize;
+    for (UINT32 i = 0; i < (UINT32)entries.size(); i++) {
+        const AMD_PSP_DIRECTORY_ENTRY & entry = entries[i];
+        const UINT32 offset = (UINT32)entry.Address;
+        const UINT32 size = entry.Size;
+        const UString text = entryText(entry.Type, entry.SubProgram, entry.Instance);
+        const UString name = pspFileName(entry.Type);
+        const UINT32 entryOffset = headerSize + i * entrySize;
+        model->addItem(entryOffset, Types::DirectoryTableEntry, Subtypes::PSPDirectory,
+                       usprintf("%u - ", i + 1) + entryNameTail(name, entry.SubProgram, entry.Instance), text,
+                       pspEntryInfo(entry, UString("from the start of the directory")), UByteArray(),
+                       data.mid(entryOffset, entrySize), UByteArray(), table);
+        if (offset > end)
+            addPadding(model, start + end, data.mid(end, offset - end), index);
+        if (size > 0)
+            model->addItem(start + offset, Types::PspFile, Subtypes::PSPDirectory, name, text, UString(),
+                           UByteArray(), data.mid(offset, size), UByteArray(), index);
+        end = offset + size;
+    }
+    if (end < (UINT32)data.size())
+        addPadding(model, start + end, data.mid(end), index);
+    return U_SUCCESS;
 }
 
 // HP keeps a copy of the region holding the directories of the structure, which no pointer of the structure

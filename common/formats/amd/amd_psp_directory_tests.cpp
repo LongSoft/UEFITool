@@ -45,6 +45,7 @@
 #include "../../utility.h"
 #include "amd_psp_directory.h"
 #include "../uefi/uefi_file.h"
+#include "../uefi/uefi_section.h"
 
 namespace {
 
@@ -284,6 +285,66 @@ TEST_CASE("A combo directory entry whose directory is past the end of the image 
           == 1);
     CHECK_FALSE(hasMessage(parser, "Directory table location (21000h)"));
     CHECK(ParserInvariants(&model).verify(image).empty());
+}
+
+// A directory of files C0h and C1h in the raw section of a file, at these offsets from its start
+static UByteArray imageWithOwnDirectory(const UINT64 firstOffset, const UINT64 secondOffset,
+                                        const UINT32 cookie = AMD_PSP_DIRECTORY_HEADER_SIGNATURE)
+{
+    std::string data(0x1000, '\xFF');
+    const std::string directory = amdDirectory(
+        cookie, { pspEntry(0xC0, 0x200, firstOffset), pspEntry(0xC1, 0x90, secondOffset) }, 0x20000401);
+    data.replace(0, directory.size(), directory);
+    data.replace(0x400, 0x200, std::string(0x200, 'a'));
+    data.replace(0x600, 0x90, std::string(0x90, 'b'));
+    return toBytes(ffsVolume({ ffsFile(0x51, EFI_FV_FILETYPE_FREEFORM, ffsSection(EFI_SECTION_RAW, data)) }));
+}
+
+TEST_CASE("A PSP directory that starts a raw section is shown with the files behind it")
+{
+    const UByteArray image = imageWithOwnDirectory(0x400, 0x600);
+    TreeModel model;
+    FfsParser parser(&model);
+    REQUIRE(parser.parse(image) == U_SUCCESS);
+    const UModelIndex table = firstItem(model, Types::DirectoryTable);
+    REQUIRE(table.isValid());
+    CHECK(str(model.name(table)) == "PSP directory table");
+    CHECK(str(model.info(table)).find("Entry count: 2\n") != std::string::npos);
+    REQUIRE(model.rowCount(table) == 2);
+    CHECK(str(model.name(model.index(1, 0, table))) == "2 - unknown");
+    CHECK(str(model.text(model.index(1, 0, table))) == "Type C1h");
+    CHECK(str(model.info(model.index(1, 0, table))).find("File location: 600h, from the start of the directory")
+          != std::string::npos);
+
+    // The table, a padding, both files and the free rest
+    const UModelIndex section = model.parent(table);
+    CHECK(model.type(section) == Types::Section);
+    REQUIRE(model.rowCount(section) == 5);
+    const UModelIndex file = model.index(3, 0, section);
+    CHECK(model.type(file) == Types::PspFile);
+    CHECK(str(model.text(file)) == "Type C1h");
+    CHECK(model.body(file) == toBytes(std::string(0x90, 'b')));
+    CHECK(ParserInvariants(&model).verify(image).empty());
+}
+
+TEST_CASE("A PSP directory in a raw section isn't shown when its files aren't in order behind it")
+{
+    // In the table, over each other, out of order, past the end, at an address of 64 bits, and a wrong cookie
+    const UByteArray images[] = { imageWithOwnDirectory(0x20, 0x600),
+                                  imageWithOwnDirectory(0x400, 0x5FF),
+                                  imageWithOwnDirectory(0x600, 0x400),
+                                  imageWithOwnDirectory(0x400, 0xF71),
+                                  imageWithOwnDirectory(0x400, 0x100000600ULL),
+                                  imageWithOwnDirectory(0x400, 0x600, AMD_BIOS_HEADER_SIGNATURE) };
+    for (size_t i = 0; i < sizeof(images) / sizeof(images[0]); i++) {
+        CAPTURE(i);
+        TreeModel model;
+        FfsParser parser(&model);
+        REQUIRE(parser.parse(images[i]) == U_SUCCESS);
+        CHECK(countItems(model, Types::DirectoryTable) == 0);
+        CHECK(countItems(model, Types::PspFile) == 0);
+        CHECK(ParserInvariants(&model).verify(images[i]).empty());
+    }
 }
 
 TEST_SUITE_END();

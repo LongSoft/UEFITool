@@ -23,6 +23,9 @@ the place and size of a file or a value.
 - **Header:** 16 bytes, in version 1 headers too; bits 23:20 of the additional info don't give its size. The
   region is DirSize << 12. The checksum is Fletcher-32 over the table from offset 8.
 - **Value entries:** an entry of size FFFFFFFFh holds a value, not a file.
+- **In a file of a volume:** the raw section of the file 83E1F409-21A3-491D-A415-B163A153776D holds a PSP directory of
+  its own with entries C0h to C4h. Their files follow in the same section, and their locations count from its start.
+  What they are for isn't known.
 
 ## Address modes
 

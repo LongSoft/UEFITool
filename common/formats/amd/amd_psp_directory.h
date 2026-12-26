@@ -419,6 +419,9 @@ void pspParseHpCopies(ParserContext & context, const UByteArray & amdImage,
                       const std::vector<std::pair<UINT32, UINT32>> & regions,
                       const std::vector<std::pair<UINT32, UString>> & fetDirectories, const UModelIndex & index);
 
+// A PSP directory that starts the body of an item, with its files behind it and their offsets counted from there
+USTATUS pspParseOwnDirectory(ParserContext & context, const UModelIndex & index);
+
 // Whether a dword is the cookie of a PSP, BIOS or combo directory table, which image slot headers don't have
 bool isAmdDirectoryCookie(const UINT32 cookie);
 // A directory table at offset with a known cookie and a valid checksum, which proves one no pointer names

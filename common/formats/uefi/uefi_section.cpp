@@ -23,6 +23,7 @@
 #include <iostream>
 #include <iterator>
 #include "../../compression/tiano.h"
+#include "../amd/amd_psp_directory.h"
 #include "../amd/amd_psp_file.h"
 #include "uefi_acpi.h"
 #include "uefi_depex.h"
@@ -1263,7 +1264,7 @@ USTATUS parseRawSectionBody(ParserContext & context, const UModelIndex & index)
     }
     if (parseAcpiTableBody(context, index) == U_SUCCESS)
         return U_SUCCESS;
-    if (parseCertificateBody(context, index) == U_SUCCESS)
+    if (parseCertificateBody(context, index) == U_SUCCESS || pspParseOwnDirectory(context, index) == U_SUCCESS)
         return U_SUCCESS;
     return parseRawArea(context, index);
 }
