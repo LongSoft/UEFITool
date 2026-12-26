@@ -628,7 +628,7 @@ static float valueAt(const Jpeg & jpeg, const size_t number, const UINT32 x, con
     return component.blocks[block * BLOCK_SIZE + row % BLOCK_SIDE * BLOCK_SIDE + column % BLOCK_SIDE];
 }
 
-static void addColors(const Jpeg & jpeg, const UINT32 x, const UINT32 y, std::vector<UINT8> & colors)
+static void addColors(const Jpeg & jpeg, const UINT32 x, const UINT32 y, PicturePixels & pixels)
 {
     // How much of the two color components is in red, green and blue
     static const float RED_OF_RED = 1.402F;
@@ -642,9 +642,9 @@ static void addColors(const Jpeg & jpeg, const UINT32 x, const UINT32 y, std::ve
         blue = valueAt(jpeg, 1, x, y) - MIDDLE;
         red = valueAt(jpeg, 2, x, y) - MIDDLE;
     }
-    colors.push_back(toByte(brightness + RED_OF_RED * red));
-    colors.push_back(toByte(brightness - BLUE_OF_GREEN * blue - RED_OF_GREEN * red));
-    colors.push_back(toByte(brightness + BLUE_OF_BLUE * blue));
+    pixels.add(toByte(brightness + RED_OF_RED * red),
+               toByte(brightness - BLUE_OF_GREEN * blue - RED_OF_GREEN * red),
+               toByte(brightness + BLUE_OF_BLUE * blue), PICTURE_OPAQUE);
 }
 
 USTATUS readJpegPixels(const UByteArray & data, PicturePixels & pixels)
@@ -661,7 +661,7 @@ USTATUS readJpegPixels(const UByteArray & data, PicturePixels & pixels)
     pixels.colors.reserve((size_t)jpeg.width * jpeg.height * PICTURE_BYTES_PER_PIXEL);
     for (UINT32 y = 0; y < jpeg.height; y++) {
         for (UINT32 x = 0; x < jpeg.width; x++)
-            addColors(jpeg, x, y, pixels.colors);
+            addColors(jpeg, x, y, pixels);
     }
     return U_SUCCESS;
 }

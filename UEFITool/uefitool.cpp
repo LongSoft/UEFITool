@@ -829,9 +829,14 @@ void UEFITool::extractUncompressed()
 
 static QString pictureExtension(const UINT8 subtype)
 {
-    if (subtype == Subtypes::PngPicture)
-        return ".png";
-    return subtype == Subtypes::BmpPicture ? ".bmp" : ".jpg";
+    switch (subtype) {
+        case Subtypes::GifPicture: return ".gif";
+        case Subtypes::PcxPicture: return ".pcx";
+        case Subtypes::TgaPicture: return ".tga";
+        case Subtypes::BmpPicture: return ".bmp";
+        case Subtypes::PngPicture: return ".png";
+        default:                   return ".jpg";
+    }
 }
 
 void UEFITool::extract(const UINT8 mode)

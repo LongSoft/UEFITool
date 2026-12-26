@@ -25,7 +25,10 @@
 
 #include "../common/formats/misc/pictures.h"
 #include "../common/types.h"
+#include "gifreader.h"
 #include "jpegreader.h"
+#include "pcxreader.h"
+#include "tgareader.h"
 
 PictureViewer::PictureViewer(QWidget* parent)
     : QDialog(parent, Qt::WindowTitleHint | Qt::WindowSystemMenuHint | Qt::WindowCloseButtonHint),
@@ -52,18 +55,30 @@ bool PictureViewer::holdsPicture(const UModelIndex & index)
     return model->type(index) == Types::Section && isPicture(model->body(index), name, info);
 }
 
-static USTATUS readJpeg(const QByteArray & data, QImage & image)
+typedef USTATUS (*PixelReader)(const UByteArray & data, PicturePixels & pixels);
+
+static USTATUS readPixels(const PixelReader read, const QByteArray & data, QImage & image)
 {
     PicturePixels pixels;
-    const USTATUS status = readJpegPixels(data, pixels);
+    const USTATUS status = read(data, pixels);
     if (status != U_SUCCESS)
         return status;
     const int width = (int)pixels.width;
     const int height = (int)pixels.height;
     const int bytesPerLine = width * PICTURE_BYTES_PER_PIXEL;
-    const QImage colors(pixels.colors.data(), width, height, bytesPerLine, QImage::Format_RGB888);
+    const QImage colors(pixels.colors.data(), width, height, bytesPerLine, QImage::Format_RGBA8888);
     image = colors.copy(); // Until here it only points to the pixels
     return U_SUCCESS;
+}
+
+// The kinds that Qt can't read in all builds
+static PixelReader pixelReaderOf(const QByteArray & data)
+{
+    if (data.startsWith("GIF8"))
+        return readGifPixels;
+    if (data.startsWith("\x0A\x05\x01"))
+        return readPcxPixels;
+    return data.startsWith("\xFF\xD8") ? readJpegPixels : readTgaPixels; // TGA has nothing to know it by
 }
 
 // The formats are known from the parser, so Qt tries no other one of those it can read
@@ -71,7 +86,7 @@ static USTATUS readPicture(QByteArray data, QImage & image)
 {
     const bool isPng = data.startsWith("\x89PNG");
     if (!isPng && !data.startsWith("BM"))
-        return readJpeg(data, image);
+        return readPixels(pixelReaderOf(data), data, image);
     if (!isPng)
         data = simplifiedBmp(data);
     QBuffer buffer(&data);

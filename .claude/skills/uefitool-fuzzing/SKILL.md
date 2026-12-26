@@ -11,8 +11,8 @@ their own watchers and word-split paths.
 
 ## Targets and builds
 
-- **Targets:** `tests/fuzz/`. Every target but `splitcode`, `pkcs7`, `deflate`, `lz4`, `jpeg` and `changelist`
-  parses an image and aborts on the first invariant violation.
+- **Targets:** `tests/fuzz/`. Every target but `splitcode`, `pkcs7`, `deflate`, `lz4`, `jpeg`, `pictures` and
+  `changelist` parses an image and aborts on the first invariant violation.
   - `treecheck_fuzzer`: whole images, called "image" in fuzz.py. Built with `FUZZ_BRUTE_FORCE` it is the
     `bruteforce` target, which parses them with the brute-force search on.
   - `wrapped_fuzzer.cpp`: puts its input where one parser looks for data (`fuzz_common.h`):
@@ -36,6 +36,10 @@ their own watchers and word-split paths.
       others don't.
     - `jpeg`: the window's reader of JPEG pictures. It has no image to save, so a finding becomes a unit test of
       the reader. Seeds: JPEG pictures of up to 64 KB, some of them progressive, gray or with restarts.
+    - `pictures`: the same for the readers of GIF, PCX and TGA pictures, which all get each input. Seeds: pictures
+      of few pixels, as one that fills a screen takes far longer to read. Some GIFs should be animated or
+      interlaced, and there should be PCX ones with a palette and with planes, and TGA ones of each number of bits,
+      packed and not.
   - `changelist_fuzzer.cpp`: a list of changes for one small image, which is built with them when every line fits.
     Its input is a text, so a finding becomes a unit test of the list, the resolver or the builder, and never a
     regression image. Seeds: a list for each form of line in `common/changelist.md`.

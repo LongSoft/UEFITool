@@ -24,13 +24,17 @@
  FUZZ_TARGET_LZ4 packs its input into an LZ4 frame and unpacks that one. There is no image either.
 
  FUZZ_TARGET_JPEG gives its input to the reader of JPEG pictures, which only the window has. There is no image.
+ FUZZ_TARGET_PICTURES gives it to those of GIF, PCX and TGA pictures, one after the other.
  */
 
 #include <random>
 
 #include "fuzz_common.h"
 
+#include "../../UEFITool/gifreader.h"
 #include "../../UEFITool/jpegreader.h"
+#include "../../UEFITool/pcxreader.h"
+#include "../../UEFITool/tgareader.h"
 #include "../../common/compression/deflate_tight.h"
 #include "../../common/compression/intel_split_code.h"
 #include "../../common/compression/lz4.h"
@@ -38,12 +42,30 @@
 #include "../../common/formats/uefi/uefi_pkcs7.h"
 #include "../../common/third-party/zlib/zlib.h"
 
-#if defined(FUZZ_TARGET_DEFLATE) || defined(FUZZ_TARGET_LZ4) || defined(FUZZ_TARGET_JPEG)
+#if defined(FUZZ_TARGET_JPEG) || defined(FUZZ_TARGET_PICTURES)
+#define FUZZ_TARGET_READS_PIXELS
+#endif
+
+#if defined(FUZZ_TARGET_DEFLATE) || defined(FUZZ_TARGET_LZ4) || defined(FUZZ_TARGET_READS_PIXELS)
 static void stopWith(const char* const text)
 {
     fprintf(stderr, "CHECK FAILED: %s\n", text);
     abort();
 }
+#endif
+
+#if defined(FUZZ_TARGET_READS_PIXELS)
+
+static void checkReader(USTATUS (*const read)(const UByteArray &, PicturePixels &), const UByteArray & picture)
+{
+    PicturePixels pixels;
+    const USTATUS status = read(picture, pixels);
+    if (pixels.colors.size() != (size_t)pixels.width * pixels.height * PICTURE_BYTES_PER_PIXEL)
+        stopWith("the picture has pixels without colors, or colors without pixels");
+    if ((status == U_SUCCESS) == pixels.colors.empty())
+        stopWith("the result of the reader doesn't fit the pixels");
+}
+
 #endif
 
 #if defined(FUZZ_TARGET_DEFLATE)
@@ -215,12 +237,16 @@ extern "C" int LLVMFuzzerTestOneInput(const unsigned char* data, size_t size)
 #elif defined(FUZZ_TARGET_JPEG)
     if (size > 64 * 1024)
         return 0;
-    PicturePixels pixels;
-    readJpegPixels(UByteArray(reinterpret_cast<const char*>(data), (int32_t)size), pixels);
-    if (pixels.colors.size() != (size_t)pixels.width * pixels.height * PICTURE_BYTES_PER_PIXEL)
-        stopWith("the picture has pixels without colors, or colors without pixels");
+    checkReader(readJpegPixels, UByteArray(reinterpret_cast<const char*>(data), (int32_t)size));
+#elif defined(FUZZ_TARGET_PICTURES)
+    if (size > 64 * 1024)
+        return 0;
+    const UByteArray picture(reinterpret_cast<const char*>(data), (int32_t)size);
+    checkReader(readGifPixels, picture);
+    checkReader(readPcxPixels, picture);
+    checkReader(readTgaPixels, picture);
 #else
-#error "Define one of FUZZ_TARGET_NVRAM, _ME, _FIT, _AMD, _SPLITCODE, _PKCS7, _DEFLATE, _LZ4 and _JPEG"
+#error "Define one of FUZZ_TARGET_NVRAM, _ME, _FIT, _AMD, _SPLITCODE, _PKCS7, _DEFLATE, _LZ4, _JPEG and _PICTURES"
 #endif
     return 0;
 }

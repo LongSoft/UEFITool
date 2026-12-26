@@ -91,7 +91,8 @@ void checkPoint(const PicturePixels & pixels, const Point & point)
     CAPTURE(point.y);
     for (int i = 0; i < 3; i++) {
         CAPTURE(i);
-        const int found = pixels.colors[(size_t)((point.y * pictureWidth + point.x) * 3 + i)];
+        const size_t pixel = (size_t)(point.y * pictureWidth + point.x) * PICTURE_BYTES_PER_PIXEL;
+        const int found = pixels.colors[pixel + i];
         CHECK(std::abs(found - point.colors[i]) <= 2);
     }
 }
@@ -141,7 +142,7 @@ TEST_CASE("Baseline and progressive JPEG pictures give their pixels")
         REQUIRE(readJpegPixels(toBytes(bytesOf(cases[i].hex)), pixels) == U_SUCCESS);
         CHECK(pixels.width == pictureWidth);
         CHECK(pixels.height == pictureHeight);
-        REQUIRE(pixels.colors.size() == (size_t)(pictureWidth * pictureHeight * 3));
+        REQUIRE(pixels.colors.size() == (size_t)(pictureWidth * pictureHeight * PICTURE_BYTES_PER_PIXEL));
         for (size_t j = 0; j < sizeof(cases[i].points) / sizeof(cases[i].points[0]); j++)
             checkPoint(pixels, cases[i].points[j]);
     }
@@ -163,8 +164,8 @@ TEST_CASE("A JPEG picture that ends early or holds other bytes doesn't give pixe
             changed[i / 8] = (char)(changed[i / 8] ^ 1 << i % 8);
             PicturePixels pixels;
             const USTATUS status = readJpegPixels(toBytes(changed), pixels);
-            const size_t size = status == U_SUCCESS ? (size_t)pixels.width * pixels.height * 3 : 0;
-            CHECK(pixels.colors.size() == size);
+            CHECK(pixels.colors.size() == (size_t)pixels.width * pixels.height * PICTURE_BYTES_PER_PIXEL);
+            CHECK(pixels.colors.empty() == (status != U_SUCCESS));
         }
     }
 }
