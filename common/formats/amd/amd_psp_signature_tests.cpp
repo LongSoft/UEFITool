@@ -269,6 +269,9 @@ TEST_CASE("The signatures of PSP files are verified over the bytes they were mad
           "valid\nSHA-256 signature valid 0h+140h own 140h+100h\n" },
         { "of the unpacked data", packed + bytesOfHex(unpackedSignature),
           "valid\nSHA-256 signature valid 0h+190h own 190h+100h\n" },
+        { "of the unpacked data, at the end of the file",
+          packed + std::string(0x70, '\0') + bytesOfHex(unpackedSignature),
+          "valid\nSHA-256 signature valid 0h+190h own 200h+100h\n" },
         { "of the packed data", packed + bytesOfHex(storedSignature),
           "valid\nSHA-256 signature valid 0h+190h own 190h+100h\n" },
         { "of data packed before it was signed", packedFirst + bytesOfHex(packedFirstSignature),
@@ -289,7 +292,7 @@ TEST_CASE("The signatures of PSP files are verified over the bytes they were mad
         CHECK(infoAndRecords(model, 0x25000)
               == std::string("\nSigning key ID: 53535353535353535353535353535353\nSignature: ")
                   + cases[i].expected);
-        const int invalidMessages = i == 8 ? 1 : 0;
+        const int invalidMessages = cases[i].description == "of other data" ? 1 : 0;
         CHECK(messageCount(parser, "Signature of the PSP file is invalid") == invalidMessages);
     }
 }

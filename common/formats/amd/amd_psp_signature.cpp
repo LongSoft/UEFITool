@@ -270,9 +270,14 @@ static std::vector<PspSignedData> signedDataOf(ParserContext & context, const UB
         if (end > (UINT64)file.size())
             return parts;
         if (unpackPspData(context, file.mid((int)headerSize, (int)header.CompressedSize), unpacked)
-            && header.SignedSize <= (UINT64)unpacked.size())
-            addSignedData(parts, file, file.left((int)headerSize) + unpacked.left((int)header.SignedSize),
-                          (UINT32)end, end, signatureSize);
+            && header.SignedSize <= (UINT64)unpacked.size()) {
+            const UByteArray data = file.left((int)headerSize) + unpacked.left((int)header.SignedSize);
+            addSignedData(parts, file, data, (UINT32)end, end, signatureSize);
+            // Some streams are padded further, and the signature ends with the file
+            if (header.SizeInFlash > end + signatureSize && header.SizeInFlash <= (UINT64)file.size())
+                addSignedData(parts, file, data, (UINT32)end, (UINT64)header.SizeInFlash - signatureSize,
+                              signatureSize);
+        }
         addSignedData(parts, file, file.left((int)end), (UINT32)end, end, signatureSize);
         return parts;
     }

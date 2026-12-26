@@ -38,7 +38,8 @@ All signatures are RSASSA-PSS. The size of the signing key decides the hash: SHA
 - **Usually** right behind the signed data. In some files it is at the end of the size in the flash instead, behind
   bytes that it doesn't cover.
 - **Signed before compressing:** the size of the signed data is then neither the size of the zlib stream nor that
-  size aligned to 16 bytes. The signature covers the header and the unpacked data, and lies behind the stream.
+  size aligned to 16 bytes. The signature covers the header and the unpacked data, and lies behind the stream, or at
+  the end of the size in the flash if the stream is padded further.
 - **A signed file in a compressed one:** the header has no size of the zlib stream. The stream holds a whole file
   with a header and a signature of its own.
 
