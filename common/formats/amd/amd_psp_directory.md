@@ -57,6 +57,8 @@ location has its mode in bits 62-63.
   and the entry says so.
 - **PSP entry 49h can be a file.** On Hygon processors it names a packed file, which begins with zeros where a directory
   has its cookie. So whatever isn't a directory there is a file of an unknown name, unless the place is empty.
+- **An override block** (BIOS entry 61h) without a location is made in the memory while the machine starts, so it is no
+  file, even if the entry states a size.
 - **Backup directories** keep entries nobody updates, so an entry can lead into other firmware by now.
 - **An ISH table with an invalid checksum** is taken only when a directory's cookie is at its level 2 address.
 

@@ -194,6 +194,25 @@ TEST_CASE("A PSP directory entry for the BIOS directory that leads to other data
     }
 }
 
+TEST_CASE("An override block without a location is no file, whatever size its BIOS directory entry has")
+{
+    // The size reaches over the embedded firmware structure and the directories
+    std::string entry(24, '\0');
+    entry[0] = (char)AMD_BIOS_APOB;
+    put(entry, 4, 0x30000, 4);
+    put(entry, 16, 0x4000000, 8);
+    std::string bytes(0x40000, '\xFF');
+    placeAmdDirectories(bytes, std::vector<std::string>(1, entry));
+    const UByteArray image = toBytes(bytes);
+    TreeModel model;
+    FfsParser parser(&model);
+    REQUIRE(parser.parse(image) == U_SUCCESS);
+    CHECK(itemNamed(model, UString("1 - AMD Platform Override Block")).isValid());
+    CHECK(countItems(model, Types::PspFile) == 0);
+    CHECK(messageCount(parser, "AMD Platform Override Block") == 0);
+    CHECK(ParserInvariants(&model).verify(image).empty());
+}
+
 TEST_CASE("A BIOS directory entry of type 99h is named Video BIOS only for a display controller's ROM")
 {
     // A PCI expansion ROM with its PCI data structure at 40h, of a display controller, and one of a network

@@ -752,8 +752,10 @@ USTATUS pspParseBIOSEntries(ParserContext & context, const UByteArray & amdImage
                 UByteArray(), amdImage.mid(entryOffset, sizeof(AMD_BIOS_DIRECTORY_ENTRY)), UByteArray(), parent);
 
         UString nameTail = entryNameTail(fileName, e.SubProgram, e.Instance);
-        // A value entry holds a value in its location field, there is no file
-        const bool fileThere = e.Size != UINT32_MAX;
+        // A value entry holds a value in its location field, there is no file. An override block without a
+        // location is made in the memory at its destination, and the size is the room for it there
+        const bool onlyInMemory = e.Type == AMD_BIOS_APOB && e.Address == 0;
+        const bool fileThere = e.Size != UINT32_MAX && !onlyInMemory;
         if (fileThere && fileOffset == UINT32_MAX) {
             if (!probe && !context.imageState.amd.missingStart)
                 context.msgError(PspMessages::BiosFileLocationInvalid,
