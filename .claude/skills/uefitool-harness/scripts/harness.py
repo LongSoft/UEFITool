@@ -42,6 +42,9 @@ qmake on PATH, and Homebrew's qt@5. The fuzz build uses CC and CXX, Homebrew's L
   verify-check [--every N] [--sets S,S] [NAME...] [--filter RX]   compare the hashes and signatures in the
                                            baselines with what a program of its own says, which knows them from
                                            the documents of the formats; fails when the two differ
+  elf-check [PATH...] [--only KIND]        compare the ELF files of Qualcomm boards, their segments, hashes and
+                                           signatures in these files and folders with what a reader of its own
+                                           says; without a PATH in the images whose baselines have such files
   vendor-check [--every N] [--sets S,S] [--only KIND] [NAME...] [--filter RX]   remove a driver under a hash of AMI
                                            or Insyde with the root build's UEFIBuilder, and let the module of
                                            the firmware that checks the hash judge the new image; fails when it
@@ -170,15 +173,15 @@ qmake on PATH, and Homebrew's qt@5. The fuzz build uses CC and CXX, Homebrew's L
   selftest                                 run the tests of every skill's scripts
 """
 import argparse, ast, base64, collections, gzip, json, os, re, shlex, shutil, subprocess, sys, tempfile, time
-from concurrent.futures import ThreadPoolExecutor
+from concurrent.futures import ProcessPoolExecutor, ThreadPoolExecutor
 
 # python3 -I leaves the script's folder off sys.path; the modules next to this script are the repo's own, and
 # no bytecode cache is left in the skill's folder
 sys.dont_write_bytecode = True
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-import boottest, buildertool, buildstate, commits, coverage, distill, guicheck, info_audit, lint  # noqa: E402
-import layoutcheck, passes, platforms, rebuildcheck, replacecheck, rewrap, shape, snapread  # noqa: E402
-import steps, taskscheck, unitruns, vendorcheck, verifier, verifycheck  # noqa: E402
+import boottest, buildertool, buildstate, commits, coverage, distill, elfread, guicheck  # noqa: E402
+import info_audit, layoutcheck, lint, passes, platforms, rebuildcheck, replacecheck, rewrap  # noqa: E402
+import shape, snapread, steps, taskscheck, unitruns, vendorcheck, verifier, verifycheck  # noqa: E402
 
 HOME = os.path.expanduser('~')
 REPO = os.path.abspath(os.path.join(os.path.dirname(__file__), '..', '..', '..', '..'))
@@ -890,6 +893,42 @@ def cmd_verify_check(a):
             for line in result.findings:
                 print('    ' + line)
     if failed:
+        sys.exit(1)
+
+
+def elf_check_paths(paths):
+    """The files to look at: these and those in these folders, or the images whose baselines have such files"""
+    if not paths:
+        chosen = chosen_names('corpus,crafted', None, None, r'^\[[0-9.]+\] Qualcomm image / ')
+        return [i for set_name, names in chosen.items() for i in set_images(set_name)
+                if os.path.basename(i) in set(names)]
+    found = []
+    for path in map(os.path.expanduser, paths):
+        if not os.path.exists(path):
+            sys.exit('there is no ' + path)
+        inside = [os.path.join(folder, name) for folder, _, names in os.walk(path) for name in names]
+        found += [p for p in sorted(inside) if os.path.isfile(p)] if os.path.isdir(path) else [path]
+    return found
+
+
+def cmd_elf_check(a):
+    """Compares the ELF files that the parser finds, and what it says of their hashes and signatures, with those of
+    a reader that shares no code with it"""
+    require_current([], a.as_built, [a.only])
+    tool = os.path.join(BUILDS, a.only, 'uefitool_snapshot')
+    paths, counts = elf_check_paths(a.paths), collections.Counter()
+    with ProcessPoolExecutor(a.jobs) as pool:
+        results = list(pool.map(elfread.check, [([tool], path) for path in paths]))
+    for result in results:
+        counts.update(result.counts)
+    print(', '.join('%d %s' % (counts[key], key) for key in sorted(counts)) or 'no such file')
+    wrong = [r for r in results if r.findings]
+    for result in wrong[:a.show]:
+        print('  ' + result.path)
+        for line in result.findings[:a.show]:
+            print('    ' + line)
+    print('findings in %d of %d images' % (len(wrong), len(results)))
+    if wrong or not counts['files']:
         sys.exit(1)
 
 
@@ -2950,6 +2989,10 @@ def main():
     s = sub.add_parser('verify-check'); s.add_argument('names', nargs='*')
     s.add_argument('--sets', default='corpus,crafted,fuzzregress'); s.add_argument('--filter', metavar='REGEX')
     s.add_argument('--every', type=int, default=1, help='take only each Nth image of the corpus')
+    s.add_argument('--jobs', type=int, default=8); s.add_argument('--show', type=int, default=20)
+    s = sub.add_parser('elf-check'); s.add_argument('paths', nargs='*')
+    s.add_argument('--only', default='plain', choices=('plain', 'qt', 'san', 'lebytes'), help='the build to run')
+    s.add_argument('--as-built', action='store_true')
     s.add_argument('--jobs', type=int, default=8); s.add_argument('--show', type=int, default=20)
     s = sub.add_parser('vendor-check'); s.add_argument('names', nargs='*')
     s.add_argument('--sets', default='corpus'); s.add_argument('--filter', metavar='REGEX')

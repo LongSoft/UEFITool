@@ -26,6 +26,11 @@ import tempfile
 import uuid
 import zlib
 
+# With -I the folder of this script isn't searched
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import elfimages  # noqa: E402
+import elfsigned  # noqa: E402
+
 FFS2_GUID = uuid.UUID('8C8CE578-8A3D-4F1C-9935-896185C32DD3').bytes_le
 NVAR_STORE_FILE_GUID = uuid.UUID('CEF5B9A3-476D-497F-9FDC-E98143E0422C').bytes_le
 
@@ -1209,6 +1214,93 @@ def microcode_in_the_image():
     return image + b'\xff' * (TOP_VOLUME_SIZE - len(image)) + top_volume([], base + 0x1000)
 
 
+class JunkSigner:
+    """Signs with random bytes. The key of its certificates is the base point of the curve, which is no secret"""
+    size = 104
+
+    def __init__(self, count=2):
+        point = b'\0\4' + b''.join(n.to_bytes(48, 'big') for n in elfsigned.BASE)
+        der = elfimages.der
+        kind = der(0x30, der(6, bytes.fromhex('2A8648CE3D0201')), der(6, elfsigned.OID_P384))
+        key = der(0x30, kind, der(3, point))
+        scheme = der(0x30, der(6, bytes.fromhex('2A8648CE3D040303')))
+        self.certificates = b''.join(elfimages.certificate('Crafted %d' % n, key, scheme, self.sign)
+                                     for n in range(count))
+
+    def sign(self, data):
+        half = (len(data) % 251 + 1).to_bytes(1, 'big') * 47
+        return elfimages.der(0x30, elfimages.der(2, b'\1' + half), elfimages.der(2, b'\2' + half))
+
+
+def small_volume():
+    return bytes(volume_header(0x1000, checksum=True)).ljust(0x1000, b'\xff')
+
+
+def qualcomm_versions():
+    """A loader without hashes right in front of a file of version 3, both with 32 bits, then a file of each later
+    version, with the metadata it can have. Each has a volume, and a segment without data"""
+    loader = elfimages.elf([(0, b'loader', None)], is_64=False)
+    others = ((0, small_volume(), 0x1000), (1, b'', None))
+    out = loader + elfimages.signed_image(3, others=others, is_64=False)
+    common = struct.pack('<6I', 0, 0, 9, 0, 3, 0)
+    later = struct.pack('<8I', 0, 0, 0, 0, 0, 0, 0, 1).ljust(0xE0, b'\0')
+    older = struct.pack('<6I', 0, 0, 9, 0, 1, 2).ljust(0x78, b'\0')
+    for version, metadata in ((5, (b'', b'', b'')), (6, (b'', b'', older)), (7, (common, b'', later)),
+                              (8, (common, later, later))):
+        out = out.ljust(-(-len(out) // 0x1000) * 0x1000, b'\xff')
+        out += elfimages.signed_image(version, metadata=metadata, others=others)
+    return out
+
+
+def qualcomm_segments():
+    """Files whose segments overlap, lie at the same place, or hold another file or only its start, one with a
+    segment in its headers, and one that is cut"""
+    inner = elfimages.signed_image(others=((0, small_volume(), 0x1000), ))
+    files = [
+        elfimages.signed_image(others=((0, small_volume(), 0x1000), (0, bytes(0x100), 0x1F80),
+                                       (0, b'tail', None))),
+        elfimages.signed_image(others=((0, b'same' * 8, 0x1000), (0, b'same' * 8, 0x1000), (0, b'', 0x1008))),
+        elfimages.signed_image(others=((5, inner, 0x1000), )),
+        elfimages.signed_image(others=((0, inner[:0x1800], 0x1000), )) + inner[0x1800:],
+        elfimages.signed_image(others=((0, bytes(4), 0x30), )),
+    ]
+    cut = elfimages.signed_image(others=((0, small_volume(), 0x1000), ))[:-0x100]
+    return b''.join(f.ljust(-(-len(f) // 0x1000) * 0x1000, b'\xff') for f in files) + cut
+
+
+def qualcomm_wrong_hashes():
+    """Files with a wrong hash of one segment, with an unknown version, with a table of the wrong size, with the
+    room for a signature but none in it, and with a wrong signature whose certificates don't lead to each other"""
+    others = ((0, small_volume(), 0x1000), (0, b'data' * 8, None))
+    right = elfimages.signed_image(others=others)
+    signed = elfimages.signed_image(others=others, signers={'vendor': JunkSigner()})
+    first = JunkSigner().sign(b'')[:8]
+    header = right.index(struct.pack('<2I', 0, 7), 0x100)
+    unknown = bytearray(right)
+    unknown[header + 4] = 9
+    short = bytearray(right)
+    short[header + 20] -= 1
+    empty = bytearray(signed)
+    start = signed.index(first[:1], header + 40 + 4 * 48)
+    empty[start:start + JunkSigner.size] = bytes(JunkSigner.size)
+    files = [right[:-1] + b'!', bytes(unknown), bytes(short), bytes(empty), signed]
+    return b''.join(f.ljust(-(-len(f) // 0x1000) * 0x1000, b'\xff') for f in files)
+
+
+def qualcomm_nested_files(size):
+    """Files in files, each with the hash of all that is in it"""
+    out = small_volume()
+    while len(out) < size:
+        out = elfimages.signed_image(others=((0, out + bytes(size // 100), None), ))
+    return out
+
+
+def qualcomm_many_signatures(size):
+    """Small files side by side, each with a signature and a long chain of certificates"""
+    file = elfimages.signed_image(others=((0, small_volume(), None), ), signers={'vendor': JunkSigner(16)})
+    return fill(file.ljust(-(-len(file) // 0x1000) * 0x1000, b'\xff'), size)
+
+
 def junk(size, seed=0x5EED):
     """Pseudo-random bytes with no structure, the same for a seed: the brute-force search goes through all of
     them"""
@@ -1270,6 +1362,8 @@ WORST_CASES = {
     # probes as the start of a ROM
     'amd-structure-fill': lambda: fill(b'\x00\x00\x00\x00\xaa\x55\xaa\x55', 16 << 20),
     # Brute-force search time must grow linearly with the data, so the 64 MB one takes at most 5 times as long
+    'qualcomm-nested-files': lambda: qualcomm_nested_files(16 << 20),
+    'qualcomm-many-signatures': lambda: qualcomm_many_signatures(16 << 20),
     'bf-junk-16m': lambda: junk(16 << 20),
     'bf-junk-64m': lambda: junk(64 << 20),
 }
@@ -1328,6 +1422,9 @@ def builders(corpus):
         'crafted-leaked-keys.bin': leaked_keys,
         'crafted-older-phoenix-volume.bin': older_phoenix_volume,
         'crafted-raw-file-probes.bin': raw_file_probes,
+        'crafted-qualcomm-versions.bin': qualcomm_versions,
+        'crafted-qualcomm-segments.bin': qualcomm_segments,
+        'crafted-qualcomm-wrong-hashes.bin': qualcomm_wrong_hashes,
         'crafted-bf-volume-in-unknown-section.bin': bf_volume_in_unknown_section,
         'crafted-bf-cut-volume.bin': bf_cut_volume,
         'crafted-bf-images-in-raw-files.bin': bf_images_in_raw_files,

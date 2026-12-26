@@ -1,5 +1,6 @@
 """The vendor hashes that are right in an image, found in its bytes alone, without the parser or a snapshot.
-AMI, Dell, Insyde, Lenovo and Phoenix keep hashes of volumes or ranges, and Intel one of the flash descriptor.
+AMI, Dell, Insyde, Lenovo and Phoenix keep hashes of volumes or ranges, Intel one of the flash descriptor, and
+Qualcomm those of the segments of ELF files.
 tasks-check compares those of an image with those of the one the builder saved.
 
 Only a hash that is right is one: what the bytes around it say it covers has to have it. So nothing here has to
@@ -10,6 +11,8 @@ import hashlib
 import re
 import struct
 import uuid
+
+import elfread
 
 # covers has the (start, end) of the ranges that are hashed one after another
 Hash = collections.namedtuple('Hash', 'kind algorithm place covers')
@@ -180,11 +183,19 @@ class Reader:
                 self.found.append(Hash('descriptor', 'sha256', (start + first, start + last),
                                        ((start, start + PAGE), )))
 
+    def read_segments(self):
+        for file in elfread.files(self.image):
+            hashes = file.hashes(self.image)
+            for number, (start, _) in hashes.places.items() if hashes else ():
+                segment = file.segments[number]
+                place = file.place + segment.offset
+                self.add('segment', hashes.algorithm, start, ((place, place + segment.size), ))
+
 
 def right_hashes(image):
     reader = Reader(image)
     for read in (reader.read_ami, reader.read_insyde, reader.read_phoenix, reader.read_dell, reader.read_lenovo,
-                 reader.read_descriptors):
+                 reader.read_descriptors, reader.read_segments):
         read()
     return list(dict.fromkeys(reader.found))
 

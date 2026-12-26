@@ -12,8 +12,9 @@ def item(path, base, *records):
     return {'path': path, 'base': base, 'records': list(records)}
 
 
-def covers(group, start, size, result='valid'):
-    return 'integrity mechanism=x algorithm=Bh result=%s group=%d range=%Xh+%Xh' % (result, group, start, size)
+def covers(group, start, size, result='valid', mechanism='x'):
+    return 'integrity mechanism=%s algorithm=Bh result=%s group=%d range=%Xh+%Xh' % (
+        mechanism, result, group, start, size)
 
 
 def stores(group, offset=0, algorithm='B', form=1):
@@ -43,6 +44,22 @@ class Renewable(unittest.TestCase):
     def test_the_hash_of_a_coreboot_file_follows_its_data_also_under_a_signature(self):
         known = item('0', 0x100, covers(1, 0x140, 0x80), stores(1, 0x18, form=4))
         self.check([('0', [(0x118, 0x138)])], known, item('1', 0x300, covers(2, 0x100, 0x100)))
+
+    def test_the_signature_of_the_table_doesnt_keep_the_hash_of_a_segment(self):
+        # A segment of 80h bytes at 1000h, with its hash in a table at 100h that is signed
+        known = item('0', 0x100, covers(1, 0x1000, 0x80, mechanism='qualcomm-segment-hash'), stores(1))
+        signed = item('1', 0x200, covers(2, 0x100, 0x40, mechanism='qualcomm-signature'),
+                      'signature-block group=2 range=200h+80h')
+        free = [('0', [(0x100, 0x120)])]
+        self.check(free, known, signed)
+        self.check([], known, item('1', 0x200, covers(2, 0x100, 0x40), 'signature-block group=2 range=200h+80h'))
+        self.check([], known, signed, item('2', 0x300, covers(3, 0x100, 0x40)))
+        # Another signature keeps it, unless it covers the segment too
+        for start, size, expected in ((0x100, 0xF80, free), (0x100, 0xF7F, []), (0x1000, 0x80, free)):
+            outer = item('2', 0x3000, covers(3, start, size), 'signature-block group=3 range=3000h+80h')
+            self.check(expected, known, signed, outer)
+        # Any other hash is kept by both
+        self.check([], item('0', 0x100, covers(1, 0x1000, 0x80), stores(1)), signed)
 
     def test_what_covers_a_hash_in_a_volume_keeps_the_one_in_its_copy(self):
         copy = dict(item('0', 0x100, 'volume-copy base=1100h relocated=0'), header=0x10, body=0x1F0, tail=0)

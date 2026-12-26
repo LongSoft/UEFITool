@@ -3,7 +3,8 @@ each hash is stored and what it covers. One that is right, and that no other has
 calculated anew after a change, and so can one that only such hashes cover. A hash in a copy of a volume counts as
 covered by what covers it in the volume, and one in a boot block by what covers its place in another one. What
 covers all of a flash descriptor doesn't keep its hash, and that of a file of coreboot follows its data in any
-case, as the size of these can change. replacecheck.py expects just these to change.
+case, as the size of these can change. Neither does the signature of a table with the hashes of segments, as some
+boards start without a right one, but none with a wrong hash. replacecheck.py expects just these to change.
 """
 import re
 
@@ -22,6 +23,7 @@ MAX_LEVELS = 4
 # A flash descriptor has its hash in itself, and in each backup copy with the same bytes
 DESCRIPTOR = '2'
 COREBOOT_FILE = '4'
+SEGMENT_HASH, SEGMENTS_SIGNATURE = 'qualcomm-segment-hash', 'qualcomm-signature'
 DESCRIPTOR_SIZE, DESCRIPTOR_HASH = 0x1000, 0x320
 
 
@@ -76,6 +78,16 @@ class Entry:
         return start < end
 
 
+def signatures_of_segment(entry, mechanisms, signed, live):
+    """The groups that break with any change to the segment of this hash: the signatures of its table, and those
+    over all of the segment"""
+    if not any(mechanisms[g] == SEGMENT_HASH for g in entry.groups):
+        return set()
+    start, end = entry.covered[0][0]
+    return {g for g in signed & set(live) if mechanisms.get(g) == SEGMENTS_SIGNATURE
+            or any(a <= start and end <= b for a, b in live[g])}
+
+
 def in_copies(place, volumes):
     """The same place in the copies of the volumes around it"""
     return [(place[0] - start + copy, place[1] - start + copy) for start, end, copy in volumes
@@ -94,11 +106,12 @@ def in_boot_blocks(place, ends):
 def renewable(items):
     """The entries whose hashes can be calculated anew"""
     live, results, stored, volumes, ends = {}, {}, {}, [], set()
+    mechanisms, signed = {}, set()
     for item in items:
         if rebuildcheck.DROPPED in item['records']:
             return []
         for m in filter(None, map(INTEGRITY.match, item['records'])):
-            results[m.group(3)] = m.group(2)
+            results[m.group(3)], mechanisms[m.group(3)] = m.group(2), m.group(1)
             ranges = live.setdefault(m.group(3), [])
             if m.group(4):
                 ranges.append((int(m.group(4), 16), int(m.group(4), 16) + int(m.group(5), 16)))
@@ -122,10 +135,15 @@ def renewable(items):
         for m in filter(None, map(rebuildcheck.SIGNATURE.match, item['records'])):
             start = int(m.group(2), 16)
             live.setdefault(m.group(1), []).append((start, start + int(m.group(3), 16)))
+            signed.add(m.group(1))
     live = {group: ranges for group, ranges in live.items() if results.get(group) != 'invalid'}
     left, found = list(entries.values()), []
     for _ in range(MAX_LEVELS):
-        free = [e for e in left if not any(g not in e.groups and e.is_kept_by(r) for g, r in live.items())]
+        free = []
+        for entry in left:
+            own = entry.groups | signatures_of_segment(entry, mechanisms, signed, live)
+            if not any(g not in own and entry.is_kept_by(ranges) for g, ranges in live.items()):
+                free.append(entry)
         found += free
         left = [e for e in left if e not in free]
         for entry in free:

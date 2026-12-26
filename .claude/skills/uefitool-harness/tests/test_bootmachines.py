@@ -11,6 +11,8 @@ sys.dont_write_bytecode = True
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', 'scripts'))
 import bootcode  # noqa: E402
 import bootmachines  # noqa: E402
+import elfimages  # noqa: E402
+import elfread  # noqa: E402
 
 
 class WithPrograms(unittest.TestCase):
@@ -184,6 +186,18 @@ class SerialPorts(unittest.TestCase):
             self.assertEqual((low & 0xFFE0001F, high & 0xFFE0001F), (0xD2800009, 0xF2A00009))  # movz, movk to x9
             self.assertEqual((high >> 5 & 0xFFFF) << 16 | low >> 5 & 0xFFFF, machine.port)
         self.assertNotEqual(bootmachines.ARM.port, bootmachines.FUSION.port)
+
+
+class SignedElf(unittest.TestCase):
+    def test_segments_lie_at_their_addresses_in_the_flash(self):
+        image = elfimages.signed_image(others=((0, b'first', None, 0x100), (0, b'second', 0x1000, 0)))
+        self.assertEqual(bootmachines.flash_of(image, 0x108), b'second'.ljust(0x100, b'\0') + b'first\0\0\0')
+        table = elfread.files(image)[0].hashes(image)
+        self.assertEqual(set(table.results.values()), {True})
+
+    def test_a_segment_behind_the_flash_is_none_of_it(self):
+        image = elfimages.signed_image(others=((0, b'first', None, 0x100), (0, b'far', None, 0x40000000)))
+        self.assertEqual(bootmachines.flash_of(image, 0x108)[0x100:], b'first\0\0\0')
 
 
 if __name__ == '__main__':

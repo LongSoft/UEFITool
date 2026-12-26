@@ -8,6 +8,7 @@ import unittest
 
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', 'scripts'))
 import make_crafted  # noqa: E402
+import elfimages  # noqa: E402
 import vendorhashes  # noqa: E402
 
 SHA256 = 'sha256'
@@ -123,6 +124,17 @@ class Formats(unittest.TestCase):
         entry = hashlib.sha256(b'\xff' * blank[1]).digest() + struct.pack('<II', *blank)
         image = image[:table + 40] + entry + image[table + 80:]
         self.assertEqual([h[2] for h in found(image)], [((0, 0x2000), ), ((blank[0], sum(blank)), )])
+
+    def test_the_segments_of_a_signed_elf_file(self):
+        file = elfimages.signed_image(others=((0, b'one', 0x1000), (0, b'two', 0x2000)))
+        image = bytes(0x100) + file
+        found = [h for h in vendorhashes.right_hashes(image) if h.kind == 'segment']
+        self.assertEqual([(h.algorithm, h.covers) for h in found[1:]],
+                         [('sha384', ((0x1100, 0x1103), )), ('sha384', ((0x2100, 0x2103), ))])
+        self.assertEqual(image[slice(*found[1].place)], hashlib.sha384(b'one').digest())
+        changed = image.replace(b'one', b'One')
+        self.assertEqual(vendorhashes.wrong_after(image, changed, set(), True), [])
+        self.assertEqual(len(vendorhashes.wrong_after(image, changed, {found[1].place}, True)), 1)
 
     def test_an_image_without_hashes_has_none(self):
         self.assertEqual(found(self.volume), [])

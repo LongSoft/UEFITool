@@ -19,6 +19,9 @@ An image of coreboot gets a new driver in its packed payload, once a small one a
 payload has to move to another place of the file system. The moved payload must not start with a wrong byte in its
 stream. The same payload is started packed with LZ4 as well, as it is, with a new driver and with a wrong byte.
 
+QEMU's firmware also starts from an ELF file with the hashes of its segments, through a loader that starts nothing
+with a wrong one. It has to run with a new driver, whose segment gets a new hash, and must not with the old hash.
+
 A file of zeros makes the packed volume of the drivers larger than 16 MB, once the volume in flash has version 3
 of the file system. Drivers have to start from it, also a new one. With version 2 in flash it must not boot.
 
@@ -41,6 +44,7 @@ from concurrent.futures import ThreadPoolExecutor
 import bootcode
 import bootmachines
 import cbfsimage
+import elfread
 import hashimages
 import manifests
 import snapread
@@ -67,6 +71,7 @@ MOVING_NOISE, BROKEN_BYTE = 0x10000, 0x1000
 LZ4_BLOCK, LZ4_START = 0x400000, cbfsimage.LZ4_SIGNATURE + b'\x60\x70\x73'
 REPEAT, LZ4_LAST_BYTES = re.compile(rb'(.)\1{11,}', re.DOTALL), 12
 EMPTY_FILE_HEADER = 28  # With the name, which is empty
+WRONG_SEGMENT = b'[wrong hash of a segment]'  # What our loader shows, before it turns the machine off
 COREBOOT_SECONDS = 60  # How long a good start of coreboot takes at most, with other machines beside it
 # Drivers that the shell can do without
 NOT_NEEDED = ('RamDiskDxe', 'VirtioScsiDxe', 'UdfDxe', 'EbcDxe')
@@ -1037,6 +1042,22 @@ def boot_broken_payload(images, title):
     return report(title + ', a wrong byte in the payload does not start', not booted, seconds, text)
 
 
+def boot_old_hash(images, title):
+    """Whether the loader turns an image with a new driver down that has the old hash of its segment"""
+    images.new_bytes('old-hash-driver', images.driver())
+    volume = next(i for i in images.items if i['subtype'] == 'DXE driver')['path'].rsplit('.', 1)[0]
+    path = images.changed('old-hash', ['insert into item %s old-hash-driver.bin' % volume])
+    with open(path, 'rb') as f:
+        image = bytearray(f.read())
+    renewed = [place for place in elfread.files(images.image)[0].hashes(images.image).places.values()
+               if image[slice(*place)] != images.image[slice(*place)]]
+    for place in renewed:
+        image[slice(*place)] = images.image[slice(*place)]
+    booted, seconds, text = images.boot('old-hash', images.saved('old-hash', image))
+    passed = len(renewed) == 1 and not booted and WRONG_SEGMENT in text
+    return report(title + ', a new driver with the old hash does not start', passed, seconds, text)
+
+
 def common_tests(images, machine):
     """What all machines boot, those that take longest first"""
     return [(test, images, machine) for test in (boot_reordered, boot_wider, boot_inserted, boot_with_packed_text,
@@ -1093,6 +1114,18 @@ def boot_coreboot(tools, work):
                          (boot_broken_payload, images, title)])
 
 
+def boot_elf(tools, work):
+    machine = bootmachines.SIGNED_ELF
+    if not machine.firmware():
+        return None
+    path = os.path.join(work, 'firmware.elf')
+    with open(path, 'wb') as f:
+        f.write(machine.elf_file())
+    images, title = Images(tools, machine, work, path), 'AArch64 in an ELF file'
+    return side_by_side([(boot_unchanged, images, title), (boot_inserted, images, title),
+                         (boot_old_hash, images, title)])
+
+
 def run_machine(tools, name, test, missing):
     work = tempfile.mkdtemp(prefix='boot-test-')
     try:
@@ -1109,6 +1142,7 @@ def run(tools):
     missing = 'the program that runs it or its firmware is not installed'
     machines = (('AArch64', boot_arm, missing), ('x86-64', boot_x64, missing),
                 ('AArch64 in Fusion', boot_fusion, missing),
+                ('AArch64 in an ELF file', boot_elf, missing + ', or clang or ld.lld is not'),
                 ('coreboot', boot_coreboot, 'QEMU is not installed or %s names no image' %
                  bootmachines.COREBOOT_IMAGE))
     with ThreadPoolExecutor(len(machines)) as pool:

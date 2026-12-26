@@ -18,6 +18,7 @@ refused, asked or noted, the lists of changes), or a check of built images.
 | which vendor hashes follow a change | `tasks-check --sets crafted --task unsigned-hash --task one-copy` | the same over every image, and `boot-test` |
 | how the hashes of AMI or Insyde are calculated anew | `vendor-check --every 12` | `vendor-check` |
 | which hashes and signatures the parser finds, and what they cover | `record`, then `verify-check --every 10` | `verify-check` |
+| what the parser says about the ELF files of Qualcomm boards | `elf-check`, and `elf-check` with your folder of such files | the same, and `boot-test` |
 | lists of changes, what is refused or asked | `tasks-check --every 40` | `tasks-check --every 5` |
 | the text of a note, a question or a refusal | `gui-check` and `cli`, which compare such texts | `layout-check` over every image, which reads notes |
 | how items are replaced, moved or linked | | `boot-test` |
@@ -280,6 +281,11 @@ The payload has no shell: a start ends when its boot manager finds nothing to bo
 written its line before that. A wrong byte in a text of LZ4 is only one wrong byte of code, with which the firmware
 may start, so the image that must not start has it in the first token.
 
+QEMU's AArch64 firmware is also started from an ELF file with the hashes of its segments, as Qualcomm boards have
+them (`SignedElf`). QEMU starts the loader of `elfloader.c` first. It hashes each segment where the firmware will
+run from, compares it with the table in the file, and turns the machine off if one is wrong. The file with a new
+driver has to run, and the same file with the old hash must not. The loader doesn't look at signatures.
+
 Its images for the steps that make room (`RoomSteps`) are prepared to need one: the free space is filled up but
 for what the step under test lacks, which the log of a build without any free space says. When it stops with `step
 2 gains too little to be tested`, the packer or the firmware of the machine is another one, and nothing is wrong
@@ -337,6 +343,18 @@ belongs into the repository.
 A new format gets its tests in `test_verifier.py` first, then the code in C, then its name in `MECHANISMS` of
 `verifycheck.py`. Read numbers byte by byte, and check each place with `is_inside` or `range_at` before you read
 there: images state ranges that aren't in them.
+
+## The ELF files of Qualcomm boards
+
+`elfread.py` reads these files, their hashes and signatures from an image's bytes, with the arithmetic of
+`elfsigned.py`, and shares no code with the parser. `harness.py elf-check` compares it with the snapshots that the
+parser makes now, so nothing has to be recorded first. It takes files and folders too: run it over all the files
+you have, as most of them hold no volumes and aren't in the corpus. What both get wrong shows nowhere, so change
+`elfread.py` by the page of the format and never by the parser's code.
+
+`elfimages.py` makes such files for tests, crafted images and the boot test. The tests sign them with keys that
+they make for each run. `tasks-check` takes the hashes of segments for vendor hashes (`vendorhashes.py`), and
+`hashread.py` knows that the signature of their table doesn't keep them from following a change.
 
 ## What the vendors' own code says
 

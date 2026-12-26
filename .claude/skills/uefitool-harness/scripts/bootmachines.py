@@ -1,6 +1,7 @@
 """The machines boottest.py boots its images on: QEMU's for AArch64 and x86-64, and VMware Fusion's for AArch64.
 Each has firmware of its own, and shows by its shell on the serial console that it booted. QEMU also runs coreboot,
-with an image that the user names, as none comes with it. Its payload only gets to its boot manager.
+with an image that the user names, as none comes with it. Its payload only gets to its boot manager. And it runs
+its own firmware from an ELF file whose segments have hashes, which a loader of ours checks first.
 """
 import os
 import re
@@ -9,6 +10,9 @@ import subprocess
 import time
 
 import bootcode
+import elfimages
+import elfread
+import verifier
 
 MARKER = b'UEFITOOL-BOOT-OK'  # What the shell writes in QEMU, from a script on a disk
 PROMPT = b'Shell> '  # What it shows without a disk
@@ -20,6 +24,12 @@ PAGE = 0x1000
 ARM_FLASH = 0x200000  # AArch64 firmware has nothing behind it, and gives drivers no access to the rest
 FUSION_LIBRARY = '/Applications/VMware Fusion.app/Contents/Library'
 STOP_SECONDS = 60
+# Where the loader of elfloader.c and the ELF file lie in RAM, and what the loader is compiled and linked with
+LOADER_ADDRESS, ELF_ADDRESS, SEGMENT_START = 0x4F000000, 0x50000000, 0x10000
+COMPILER = ['clang', '--target=aarch64-none-elf', '-std=c99', '-O2', '-ffreestanding', '-fno-builtin',
+            '-fno-stack-protector', '-mgeneral-regs-only', '-mstrict-align', '-c']
+LINKER = 'ld.lld'
+LAYOUT = 'SECTIONS { . = 0x%X; .all : { *(.text.start) *(.text*) *(.rodata*) } }' % LOADER_ADDRESS
 
 
 def console_text(data):
@@ -86,6 +96,10 @@ class Qemu:
     def boot(self, code, work, seconds):
         """(whether the shell ran its script, the seconds it took, the text of the console)"""
         new_folder(work)
+        return self.boot_in(work, code, seconds)
+
+    def boot_in(self, work, code, seconds, more=()):
+        """Boots with more arguments, in a folder that is there"""
         disk = os.path.join(work, 'disk')
         os.makedirs(disk)
         shutil.copyfile(os.path.join(self.folder(), self.variables), os.path.join(work, 'variables.fd'))
@@ -96,8 +110,55 @@ class Qemu:
                    '-net', 'none', '-serial', 'file:' + console, *self.arguments,
                    '-drive', 'if=pflash,format=raw,readonly=on,file=' + code,
                    '-drive', 'if=pflash,format=raw,file=' + os.path.join(work, 'variables.fd'),
-                   '-drive', 'if=none,id=esp,format=raw,file=fat:rw:' + disk]
+                   '-drive', 'if=none,id=esp,format=raw,file=fat:rw:' + disk, *more]
         return run_until(MARKER, command, console, work, seconds)
+
+
+def flash_of(image, size):
+    """A flash of this size with the segments of an ELF file at their addresses"""
+    file, flash = elfread.read(image, 0), bytearray(size)
+    for s in file.segments:
+        if s.kind == 0 and s.address + s.size <= size:
+            flash[s.address:s.address + s.size] = image[s.offset:s.offset + s.size]
+    return bytes(flash)
+
+
+class SignedElf(Qemu):
+    """QEMU's firmware for AArch64 in an ELF file. The loader runs before it, finds the file in RAM, and compares
+    the segments in the flash with their hashes"""
+    def firmware(self):
+        return super().firmware() if shutil.which(COMPILER[0]) and self.linker() else None
+
+    @staticmethod
+    def linker():
+        """The one in the PATH, or the one beside the linker that the verifier uses"""
+        other = os.path.join(os.path.dirname(verifier.linker() or ''), LINKER)
+        return shutil.which(LINKER) or (other if os.path.exists(other) else None)
+
+    def elf_file(self):
+        with open(self.firmware(), 'rb') as f:
+            code = f.read(ARM_FLASH)
+        return elfimages.signed_image(others=((0, code, SEGMENT_START, 0), ))
+
+    def loader(self, work):
+        """The path of the compiled loader"""
+        source = os.path.join(os.path.dirname(os.path.abspath(__file__)), 'elfloader.c')
+        layout, compiled, linked = (os.path.join(work, name) for name in ('loader.ld', 'loader.o', 'loader.bin'))
+        with open(layout, 'w') as f:
+            f.write(LAYOUT)
+        subprocess.run([*COMPILER, source, '-o', compiled], check=True)
+        subprocess.run([self.linker(), '--oformat=binary', '-T', layout, compiled, '-o', linked], check=True)
+        return linked
+
+    def boot(self, code, work, seconds):
+        new_folder(work)
+        flash = os.path.join(work, 'flash.fd')
+        with open(code, 'rb') as f, open(flash, 'wb') as out:
+            out.write(flash_of(f.read(), os.path.getsize(self.firmware())))
+        in_ram = 'loader,force-raw=on,file=%s,addr=0x%X'
+        return self.boot_in(work, flash, seconds, [
+            '-device', in_ram % (code, ELF_ADDRESS),
+            '-device', in_ram % (self.loader(work), LOADER_ADDRESS) + ',cpu-num=0'])
 
 
 class Coreboot:
@@ -183,5 +244,6 @@ ARM = Qemu('qemu-system-aarch64', 'edk2-aarch64-code.fd', 'edk2-arm-vars.fd',
            ['-machine', 'virt', '-cpu', 'cortex-a72', '-device', 'virtio-blk-device,drive=esp'], bootcode.ARM64)
 X64 = Qemu('qemu-system-x86_64', 'edk2-x86_64-code.fd', 'edk2-i386-vars.fd',
            ['-machine', 'q35', '-device', 'ide-hd,drive=esp'], bootcode.X64)
+SIGNED_ELF = SignedElf(ARM.program, ARM.code, ARM.variables, ARM.arguments, ARM.number)
 FUSION = Fusion()
 COREBOOT = Coreboot()

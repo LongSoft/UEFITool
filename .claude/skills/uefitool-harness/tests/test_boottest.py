@@ -591,9 +591,10 @@ class Results(unittest.TestCase):
         self.assertTrue(boottest.side_by_side([(test, 'third', True)]))
         self.assertEqual(sorted(seen), ['first', 'second', 'third'])
 
-    def run_with(self, arm, x64, fusion=True, coreboot=True):
+    def run_with(self, arm, x64, fusion=True, coreboot=True, elf=True):
         out = io.StringIO()
-        results = {'boot_arm': arm, 'boot_x64': x64, 'boot_fusion': fusion, 'boot_coreboot': coreboot}
+        results = {'boot_arm': arm, 'boot_x64': x64, 'boot_fusion': fusion, 'boot_coreboot': coreboot,
+                   'boot_elf': elf}
         tests = {name: lambda tool, work, result=result: result for name, result in results.items()}
         with mock.patch.multiple(boottest, **tests), contextlib.redirect_stdout(out):
             return boottest.run('tool'), out.getvalue()
@@ -611,6 +612,8 @@ class Results(unittest.TestCase):
         passed, out = self.run_with(True, True, True, None)
         self.assertTrue(passed)
         self.assertRegex(out, r'^coreboot: skipped, .*UEFITOOL_COREBOOT_IMAGE.*\n$')
+        self.assertFalse(self.run_with(True, True, elf=False)[0])
+        self.assertIn('ELF file: skipped', self.run_with(True, True, elf=None)[1])
 
 
 if __name__ == '__main__':
