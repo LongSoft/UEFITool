@@ -39,6 +39,17 @@ the machines for CI's jobs (Platforms).
     are the classes a big-endian host has. Its suites check the `nonqt` baselines on every set, so a field read
     as the host's own integer, or a class where a plain integer is needed, fails here and not only on a
     big-endian host. `commit` runs its unit tests, and `land` its suites.
+  - `s390x` and `s390x-qt` are the unit tests on a big-endian processor, without and with Qt:
+    `harness.py unit --only s390x --suites 'intel_fit*'`. They need `UEFITOOL_PLATFORMS` and its machine for
+    `build_release_linux_s390x` (Platforms, below), which cross-compiles the working tree and runs the tests
+    under QEMU's user mode. A machine that is off is started and stopped again when the config says how, as by
+    `platforms`. For a parser `s390x` is enough while you work.
+    - The machine keeps the builds of each checkout, by the name of its folder, in `DIR/s390x-NAME-kept`. The
+      first one takes minutes. After that one format takes seconds, or a minute or two when a header changed
+      that many sources include, and all tests of a build take some minutes.
+    - A compiler warning counts as a problem, as in the CI job.
+    - `all` leaves them out. They don't replace the CI job, which builds the programs too, or `s390x_system`,
+      which has a kernel and a compiler of its own for the processor.
   - `tsan` is the Qt test build with ThreadSanitizer, for what the GUI does in threads. Its unit tests fail
     when two threads use the same data and one of them changes it: `build --only tsan`, then
     `unit --only tsan --as-built`. `all` leaves it out.
@@ -122,7 +133,7 @@ the machines for CI's jobs (Platforms).
   - Ubuntu 22.04 for `build_release_linux`, `build_test_linux_meson` and `build_test_linux_fuzzer`: the
     packages of their `Get Qt` and `Get Deps` steps, Ninja and clang.
   - Ubuntu 24.04 for `build_release_linux_s390x`: the packages of its first step, the s390x cross compiler,
-    QEMU in user mode and Qt for s390x.
+    QEMU in user mode and Qt for s390x. `unit --only s390x` also needs Ninja and Python there.
   - FreeBSD 14 with bash, CMake and qt6-base.
   - Windows with Visual Studio 2022 or its Build Tools and the v141_xp toolset, CMake, and both static Qts. For
     MinGW: Qt 6.5.0 for MinGW and its compiler, put on `PATH` through `env`.

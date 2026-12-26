@@ -86,7 +86,10 @@ qmake on PATH, and Homebrew's qt@5. The fuzz build uses CC and CXX, Homebrew's L
                                            images, or all of a new backend's)
   unit    [--only plain,qt,san | --all] [--suites 'NAME*,NAME*'] [--jobs N] [-- DOCTEST OPTIONS]
                                            build and run the unit tests, in ranges at the same time; reports
-                                           of sanitizers count as failures. --suites is doctest's -ts
+                                           of sanitizers count as failures. --suites is doctest's -ts.
+                                           s390x and s390x-qt are the tests on a big-endian processor, on the
+                                           machine that the config UEFITOOL_PLATFORMS names has for CI's s390x
+                                           job
   ctest   [--only plain,qt,san] [--full]   run the CTest suites, leaving out the corpus tests the last check
                                            proved and the sanitizer corpus tests; --full runs them all.
                                            check, ctest and compare leave out what passed before on the same
@@ -187,7 +190,7 @@ from concurrent.futures import ProcessPoolExecutor, ThreadPoolExecutor
 # no bytecode cache is left in the skill's folder
 sys.dont_write_bytecode = True
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-import boottest, buildertool, buildstate, commits, coverage, distill, elfread  # noqa: E402
+import bigendian, boottest, buildertool, buildstate, commits, coverage, distill, elfread  # noqa: E402
 import extractcompare, guicheck  # noqa: E402
 import info_audit, layoutcheck, lint, passes, platforms, rebuildcheck, replacecheck, rewrap  # noqa: E402
 import shape, snapread, steps, taskscheck, unitruns, vendorcheck, verifier, verifycheck  # noqa: E402
@@ -225,8 +228,9 @@ BUILD_TYPES = {'cov': 'Debug'}
 # Image names for the console tools: spaces, letters outside of ASCII, characters that a shell or a text reads
 AWKWARD_NAMES = ("two  spaces and 'quotes'.bin", 'B\u00edos \u6f22\u5b57.bin', '100% {0} $HOME;.bin', '.hidden')
 LAYOUT_STEPS = 24  # So many different changes the snapshot tool knows for --layout-log
-UNIT_BUILDS = [kind for kind in BUILD_OPTIONS if kind != 'root'] + ['wasm']
-# Those whose tests can fail alone: the fuzzers' build and the one for coverage show nothing that these don't
+UNIT_BUILDS = [kind for kind in BUILD_OPTIONS if kind != 'root'] + ['wasm'] + list(bigendian.KINDS)
+# Those whose tests can fail alone: the fuzzers' build and the one for coverage show nothing that these don't. The
+# tests on a big-endian processor need a machine for them
 ALL_UNIT_BUILDS = 'plain,qt,san,qt5,lebytes,tsan'
 SHOWN_PROBLEMS = 20  # Of each build
 # Snapshot backend -> (build kind, tool, tool options); the bruteforce ones parse in brute-force mode
@@ -2115,6 +2119,22 @@ def cmd_ctest(a):
         sys.exit(1)
 
 
+def unit_far(kinds, arguments):
+    """The unit tests on the big-endian machine: prints a line for each build and returns the problems"""
+    config, path = platforms_config()
+    if config is None:
+        sys.exit('unit: UEFITOOL_PLATFORMS names no config with a machine for %s: references/setup.md says how to '
+                 'write one' % ', '.join(kinds))
+    try:
+        counts, problems, log = bigendian.run(REPO, config, kinds, arguments, os.path.join(BUILDS, 's390x'))
+    except platforms.ConfigError as error:
+        sys.exit('unit: %s: %s' % (path, error))
+    for kind, total, checks in counts:
+        print('%-7s %d test cases, %d checks' % (kind, total, checks))
+    print('%s: %d problems%s' % (', '.join(kinds), len(problems), ' (log: %s)' % log if problems and log else ''))
+    return problems
+
+
 def cmd_unit(a):
     """Builds the unit test binary of each build and runs it, in ranges at the same time: seconds, where the suites
     take many minutes, so a new test is run right after it is written"""
@@ -2125,8 +2145,9 @@ def cmd_unit(a):
     arguments = a.args + (['-ts=' + ','.join(name.strip() for name in a.suites.split(','))] if a.suites else [])
     env = dict(os.environ)
     env.setdefault('QT_QPA_PLATFORM', 'offscreen')
-    problems = []
-    for kind in kinds:
+    far = [kind for kind in kinds if kind in bigendian.KINDS]
+    problems = unit_far(far, arguments) if far else []
+    for kind in (kind for kind in kinds if kind not in far):
         bdir = os.path.join(BUILDS, kind)
         # The whole build, so that an image tried next shows the code just tested, and a check takes the build
         if not a.as_built and not build_kind(kind, os.cpu_count() or 4, only_bad=True):
@@ -2699,6 +2720,17 @@ def cmd_lint(a):
     sys.exit(1 if found else 0)
 
 
+def platforms_config():
+    """(the config that UEFITOOL_PLATFORMS names, its path), or (None, None) without one"""
+    path = os.environ.get('UEFITOOL_PLATFORMS')
+    if not path:
+        return None, None
+    try:
+        return platforms.load_config(path, platforms.JOBS), path
+    except (OSError, ValueError, platforms.ConfigError) as error:
+        sys.exit('platforms: %s: %s' % (path, error))
+
+
 def cmd_platforms(a):
     """Runs CI's jobs on the machines of the config that UEFITOOL_PLATFORMS names, for HEAD or the working tree"""
     workflow = os.path.join(REPO, '.github', 'workflows', 'main.yml')
@@ -2719,12 +2751,7 @@ def cmd_platforms(a):
     unknown = [key for key in keys or [] if key not in platforms.JOBS and key not in blocks]
     if unknown:
         sys.exit('platforms: no such job: ' + ', '.join(unknown))
-    config, path = None, os.environ.get('UEFITOOL_PLATFORMS')
-    if path:
-        try:
-            config = platforms.load_config(path, platforms.JOBS)
-        except (OSError, ValueError, platforms.ConfigError) as error:
-            sys.exit('platforms: %s: %s' % (path, error))
+    config, path = platforms_config()
     head = run(['git', '-C', REPO, 'log', '-1', '--format=%h %s']).stdout.strip()
     dirty = run(['git', '-C', REPO, 'status', '--porcelain']).stdout.strip()
     what = ' (uncommitted changes left out)' if dirty else ''

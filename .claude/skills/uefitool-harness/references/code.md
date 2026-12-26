@@ -52,6 +52,10 @@ Read this before writing parser code. `AGENTS.md` has the rules themselves.
     `LE_` variable: `const LE_UINT32 signature = ...`, then the cast of its address.
   - `memcpy` from image bytes into a plain integer is right on a little-endian host only, and tests do it as
     easily as parsers. No suite on such a host shows it, `lebytes` neither; lint's host-copy rule does.
+  - After a change to a structure, or to code that reads or writes its fields, run the format's tests on a
+    big-endian processor: `harness.py unit --only s390x --suites 'NAME*'` (`setup.md`). It takes seconds once
+    the build is there, and shows what `lebytes` and lint can't, such as a field or variable of a plain
+    integer type.
 - **Casts:** pointer casts are `reinterpret_cast`, or `static_cast` for void pointers, downcasts and conversion
   operators (`toLocal8Bit()`); integer casts stay C-style. Keep `const`.
 - **Work per entry:** a check repeated for every table entry over data the entries share costs entries times

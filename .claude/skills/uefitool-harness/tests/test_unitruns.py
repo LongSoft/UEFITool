@@ -5,6 +5,7 @@ import sys
 import tempfile
 import textwrap
 import unittest
+from unittest import mock
 
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', 'scripts'))
 import unitruns  # noqa: E402
@@ -58,9 +59,9 @@ class UnitRuns(unittest.TestCase):
         with open(self.program, 'w') as f:
             f.write(PROGRAM)
 
-    def run_all(self, bad='', arguments=(), jobs=3):
+    def run_all(self, bad='', arguments=(), jobs=3, split=None):
         return unitruns.run([sys.executable, self.program], list(arguments), os.path.join(self.dir, 'work'), jobs,
-                            dict(os.environ, BAD=bad))
+                            dict(os.environ, BAD=bad), split)
 
     def test_the_ranges_hold_every_test_once(self):
         self.assertEqual(unitruns.ranges(10, 3), [(1, 3), (4, 6), (7, 10)])
@@ -77,6 +78,11 @@ class UnitRuns(unittest.TestCase):
     def test_a_filter_holds_for_the_count_and_for_each_range(self):
         result = self.run_all(arguments=['-ts=Files'])
         self.assertEqual((result.total, result.assertions, result.problems), (4, 12, []))
+
+    def test_the_caller_can_ask_for_shorter_ranges(self):
+        with mock.patch.object(unitruns, 'run_range', wraps=unitruns.run_range) as ranged:
+            result = self.run_all(split=5)
+        self.assertEqual((ranged.call_count, result.total, result.problems), (5, 10, []))
 
     def test_a_filter_that_leaves_no_test_is_a_problem(self):
         with open(self.program, 'w') as f:

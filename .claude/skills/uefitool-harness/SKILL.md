@@ -139,8 +139,9 @@ and big-endian s390x. Before a branch lands, `harness.py platforms` runs every C
 HEAD on the machines of a local config (`references/setup.md`, Platforms), and puts the logs in
 `UEFITOOL_BUILDS/platforms/HASH/` (`HASH-tree/` with `--tree`). Run it in the middle of a long stage too: the
 compilers there refuse and warn of things that no build here does. `--only JOB` runs one, `--parallel N` several
-machines at once, and `--tree` the working tree in place of HEAD, for a fault that only one system shows. Each job
-ends as one of:
+machines at once, and `--tree` the working tree in place of HEAD, for a fault that only one system shows. For the
+byte order alone, `harness.py unit --only s390x` runs the unit tests of the working tree on a big-endian
+processor, in seconds for one format (`references/setup.md`). Each job of `platforms` ends as one of:
 - `ok`: every step passed, with no compiler warning that `ALLOWED` in `platforms.py` doesn't name;
 - `failed`: a step failed, a warning outside the list came up, or the machine didn't answer;
 - `changed`: CI changed the job since its steps were copied, so it didn't run: copy them again;

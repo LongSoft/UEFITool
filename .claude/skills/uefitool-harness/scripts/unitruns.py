@@ -61,8 +61,8 @@ def run_range(command, folder, env, first, last):
     return int(checks.group(1)) if checks else 0, failed, reported, ended
 
 
-def run(command, arguments, folder, jobs, env=None):
-    """Runs the tests of a program that pass the filters among the arguments"""
+def run(command, arguments, folder, jobs, env=None, split=None):
+    """Runs the tests of a program that pass the filters among the arguments, split into so many ranges"""
     r = run_quietly(command + arguments + ['--count'], env=env)
     count = re.search(r'passing the current filters: (\d+)', r.stdout)
     if not count:
@@ -73,7 +73,7 @@ def run(command, arguments, folder, jobs, env=None):
     shutil.rmtree(folder, ignore_errors=True)
     with ThreadPoolExecutor(jobs) as pool:
         parts = list(pool.map(lambda part: run_range(command + arguments, folder, env, *part),
-                              ranges(total, jobs * RANGES_PER_JOB)))
+                              ranges(total, split or jobs * RANGES_PER_JOB)))
     shutil.rmtree(folder)
     reported = collections.Counter(line for part in parts for line in part[2])
     # What the sanitizers say comes first, as one fault can make a hundred tests fail
