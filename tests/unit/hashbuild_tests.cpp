@@ -18,9 +18,12 @@
 #include <vector>
 
 #include "../../common/buildoutcome.h"
+#include "../../common/buildsession.h"
 #include "../../common/ffsbuilder.h"
 #include "../../common/formats/ami/ami_hash_file.h"
 #include "../../common/formats/intel/intel_flash_descriptor.h"
+#include "../../common/formats/qualcomm/qualcomm_hash_segment.h"
+#include "../../common/formats/qualcomm/qualcomm_image.h"
 #include "../../common/formats/uefi/uefi_file.h"
 #include "../../common/formats/uefi/uefi_section.h"
 #include "../../common/types.h"
@@ -28,6 +31,7 @@
 #include "hashed_images.h"
 #include "image_helpers.h"
 #include "parsed_image.h"
+#include "qualcomm_images.h"
 #include "unit_tests.h"
 
 namespace {
@@ -541,6 +545,125 @@ TEST_CASE("A hash file that is replaced or removed in the same build isn't writt
     std::vector<BuildLogEntry> log;
     REQUIRE(built(before, changes, image, &log).error == ReplaceErrors::None);
     CHECK(entriesOf(log, BuildResults::Renewed).empty());
+}
+
+// Whether the hashes of all segments are right in every ELF file of an image
+static bool areSegmentHashesRight(const std::string & image)
+{
+    const Parsed parsed(image);
+    const std::vector<INTEGRITY_RECORD> records =
+        integrityOf(parsed.model, parsed.model.index(0, 0), IntegrityMechanisms::QualcommSegmentHash);
+    for (size_t i = 0; i < records.size(); i++) {
+        if (records[i].result != IntegrityResults::Valid)
+            return false;
+    }
+    return parsed.messagesWith("Hash of segment") == 0;
+}
+
+static BuildOutcome outcomeOfOtherFile(const Parsed & before)
+{
+    const ImageChange change = { ChangeKinds::ReplaceBody, before.raw('A'), toBytes(std::string(0x100, 'D')),
+                                 UString() };
+    return tryChanges(before.image(), std::vector<ImageChange>(1, change));
+}
+
+static const std::string AROUND_ELF(0x100, '\xFF');
+
+TEST_CASE("A changed file in a segment gets the segment a new hash and asks about the signature")
+{
+    const Parsed before(AROUND_ELF + signedElfWithFiles() + AROUND_ELF);
+    REQUIRE(before.messagesWith("signature") == 0);
+    const BuildOutcome outcome = outcomeOfOtherFile(before);
+    CHECK(outcome.refusals.empty());
+    REQUIRE(outcome.questions.size() == 1);
+    CHECK(outcome.questions[0].risk == RiskKinds::BrokenHash);
+    REQUIRE(outcome.questions[0].items.size() == 1);
+    CHECK(outcome.questions[0].items[0].index == firstItem(before.model, Types::QualcommHashSegment));
+    CHECK(str(outcome.questions[0].items[0].text).find("Qualcomm image signature") != std::string::npos);
+    const std::vector<BuildLogEntry> renewed = entriesOf(outcome.log, BuildResults::Renewed);
+    REQUIRE(renewed.size() == 1);
+    CHECK(str(renewed[0].text).find("Qualcomm segment hash: calculated anew, ") == 0);
+    CHECK(areSegmentHashesRight(textOf(outcome.image)));
+}
+
+// The same image without its signature
+static std::string unsignedElfWithFiles()
+{
+    TestHashSegment hashes(QUALCOMM_HASH_VERSION_7);
+    const std::vector<std::string> files = { fileWith('A', 0x100), fileWith('B', 0x100) };
+    return hashedElfFile(elfFileWith(ffsVolume(files, 0x1000)), hashes);
+}
+
+TEST_CASE("Nobody is asked about a changed segment that isn't signed")
+{
+    const BuildOutcome outcome = outcomeOfOtherFile(Parsed(AROUND_ELF + unsignedElfWithFiles()));
+    CHECK(outcome.refusals.empty());
+    CHECK(outcome.questions.empty());
+    CHECK(entriesOf(outcome.log, BuildResults::Renewed).size() == 1);
+    CHECK(areSegmentHashesRight(textOf(outcome.image)));
+}
+
+TEST_CASE("The hashes of an ELF file in another one and of the one around it are both calculated anew")
+{
+    TestElfFile outer;
+    outer.add(TestSegment(QualcommSegments::Hashes, ""));
+    outer.add(TestSegment(QualcommSegments::NestedElf, signedElfWithFiles()));
+    const Parsed before(AROUND_ELF + hashedElfFile(outer, TestHashSegment(QUALCOMM_HASH_VERSION_6)));
+    REQUIRE(countItems(before.model, Types::QualcommImage) == 2);
+    const BuildOutcome outcome = outcomeOfOtherFile(before);
+    CHECK(outcome.refusals.empty());
+    CHECK(outcome.questions.size() == 1);
+    CHECK(entriesOf(outcome.log, BuildResults::Renewed).size() == 2);
+    CHECK(areSegmentHashesRight(textOf(outcome.image)));
+}
+
+TEST_CASE("Only a signature that covers a part of a segment keeps its hash")
+{
+    const std::string elf = unsignedElfWithFiles();
+    for (int isWhole = 0; isWhole <= 1; isWhole++) {
+        CAPTURE(isWhole);
+        Parsed before(AROUND_ELF + elf);
+        const UModelIndex hashes = firstItem(before.model, Types::QualcommHashSegment);
+        const UModelIndex root = before.model.index(0, 0);
+        const UModelIndex covered = isWhole != 0 ? root : hashes;
+        cover(before, covered, IntegrityMechanisms::FmpSignature, IntegrityResults::NotVerified);
+        std::string image;
+        std::vector<BuildLogEntry> log;
+        const ReplaceResult result =
+            built(before, replacing(before.raw('A'), std::string(0x100, 'D'), true), image, &log);
+        REQUIRE(result.error == ReplaceErrors::None);
+        CHECK(entriesOf(log, BuildResults::Renewed).size() == (size_t)isWhole);
+        CHECK(areSegmentHashesRight(image) == (isWhole != 0));
+    }
+}
+
+TEST_CASE("The wrong hash of a segment stays wrong")
+{
+    std::string bytes = AROUND_ELF + unsignedElfWithFiles();
+    const Parsed right(bytes);
+    const UModelIndex segment = firstItem(right.model, Types::QualcommHashSegment);
+    bytes[right.model.base(segment) + right.model.fullSize(segment) - 1] ^=
+        1; // The last hash is that of the volume
+    const Parsed before(bytes);
+    REQUIRE(before.messagesWith("Hash of segment 2 is invalid") == 1);
+    std::string image;
+    REQUIRE(built(before, replacing(before.raw('A'), std::string(0x100, 'D'), true), image).error
+            == ReplaceErrors::None);
+    CHECK(Parsed(image).messagesWith("Hash of segment 2 is invalid") == 1);
+}
+
+TEST_CASE("A segment can be replaced by one of the same size, as any other item in a fixed place")
+{
+    TestElfFile file = elfFileWith(std::string(0x40, 'a'));
+    file.add(TestSegment(QualcommSegments::Data, std::string(0x40, 'b')));
+    const Parsed before(AROUND_ELF + hashedElfFile(file, TestHashSegment(QUALCOMM_HASH_VERSION_7)));
+    const UModelIndex segment = firstItem(before.model, Types::ElfSegment);
+    REQUIRE(segment.isValid());
+    std::string image;
+    CHECK(built(before, replacing(segment, std::string(0x40, 'c'), false), image).error == ReplaceErrors::None);
+    CHECK(areSegmentHashesRight(image));
+    CHECK(built(before, replacing(segment, std::string(0x41, 'c'), false), image).error
+          == ReplaceErrors::OtherSize);
 }
 
 TEST_CASE("A change that no hash covers leaves them all alone")

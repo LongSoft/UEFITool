@@ -240,6 +240,25 @@ static void addCoversOfDescriptor(const std::map<UINT32, RecordGroup> & groups, 
     }
 }
 
+// The hash of a segment lies in a table that is signed. A device without a root's hash in its fuses can start with
+// a broken signature, and a wrong hash is of no use anywhere. So the signatures of the table don't keep the hash,
+// and neither do those that cover the whole segment, as they break with any change to it
+static void addSignaturesOfSegment(const std::map<UINT32, RecordGroup> & groups, const StoredEntry & entry,
+                                   CoverCounter & counter)
+{
+    const std::pair<UINT64, UINT64> & segment = entry.hashes[0].covered[0][0];
+    for (std::map<UINT32, RecordGroup>::const_iterator it = groups.begin(); it != groups.end(); ++it) {
+        if (it->second.result == IntegrityResults::Invalid || !isSignatureMechanism(it->second.mechanism))
+            continue;
+        const ByteRanges covered = joined(it->second.covered);
+        bool isWhole = it->second.mechanism == IntegrityMechanisms::QualcommSignature;
+        for (size_t i = 0; i < covered.size(); i++)
+            isWhole = isWhole || (covered[i].first <= segment.first && covered[i].second >= segment.second);
+        if (isWhole)
+            addGroup(it->second, counter);
+    }
+}
+
 // Goes from the outermost hashes inwards: once those over a hash can be made anew, so can it. What is left in the
 // end lies under something else, or in a circle of hashes that cover each other
 std::vector<RenewableHash> renewableHashes(const TreeModel* model)
@@ -269,6 +288,8 @@ std::vector<RenewableHash> renewableHashes(const TreeModel* model)
                 addGroup(found.groups[*it], own);
             if (left[i].hashes[0].form == StoredHashForms::FlashDescriptor)
                 addCoversOfDescriptor(found.groups, left[i], own);
+            if (left[i].hashes[0].mechanism == IntegrityMechanisms::QualcommSegmentHash)
+                addSignaturesOfSegment(found.groups, left[i], own);
             own.sort();
             if (!isFree(left[i], covers, own)) {
                 others.push_back(left[i]);

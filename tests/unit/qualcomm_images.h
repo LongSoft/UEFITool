@@ -92,4 +92,7 @@ struct TestSignedImage {
 // data: SHA-384 ones, or SHA-256 ones if they are short
 std::string hashedElfFile(TestElfFile file, TestHashSegment hashes, const bool isShort = false);
 
+// A UEFI image whose segment is a volume with the files A and B, signed by its vendor
+std::string signedElfWithFiles();
+
 #endif // QUALCOMM_IMAGES_H

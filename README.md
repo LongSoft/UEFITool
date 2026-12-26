@@ -32,7 +32,7 @@ There are some other projects that use UEFITool's engine:
 Both the GUI and UEFIBuilder correct what depends on the changed bytes, and say so:
 
 * **Sizes and checksums** of sections, files and volumes always follow.
-* **Hashes** by which vendors protect volumes (AMI, Dell, Insyde, Lenovo and Phoenix) are calculated anew if nothing signed covers them, and so is the one of Intel's flash descriptor.
+* **Hashes** by which vendors protect volumes (AMI, Dell, Insyde, Lenovo and Phoenix) are calculated anew if nothing signed covers them, and so is the one of Intel's flash descriptor. Those of the segments in images of Qualcomm boards are too, with a question about their signature.
 * **Checksums of ACPI and Video BIOS tables** follow a patch of their section or a new body for it, if they were right before.
 * **Signatures**, and the hashes under them, such as those of Boot Guard, stay as they are, since only the vendor can sign them anew. A question tells which of them won't be right any more.
 * **Room:** files move up into empty pad files and free space. Where that isn't enough, three more ways are tried, each only if those before it don't make enough room:

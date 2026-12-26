@@ -27,8 +27,8 @@ const size_t MAX_HASH_LEVELS = 4;
 // Of the BIOS or its boot block. Real images have two, and in one with more of them than this no hash is changed
 const size_t MAX_BIOS_COPIES = 16;
 
-// A right hash that no signature covers, directly or through another hash. Whoever changes what it covers can
-// calculate it anew, as the firmware's vendor would have
+// A right hash that no signature covers, directly or through another hash, but for one that breaks with the change
+// in any case. Whoever changes what it covers can calculate it anew, as the firmware's vendor would have
 struct RenewableHash {
     UModelIndex holder;
     UINT32 offset; // In the bytes of the holder, with its header
