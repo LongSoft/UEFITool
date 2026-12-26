@@ -8,8 +8,8 @@ TEMPLATE = app
 
 CONFIG += c++11
 
-# The macOS release targets 11.0; the default of Qt 5 is older than the C++ library of current SDKs supports
-macx: QMAKE_MACOSX_DEPLOYMENT_TARGET = 11.0
+# The default of Qt 5 is older than the C++ library of current SDKs supports. Qt 6 sets the oldest macOS it runs on
+macx:equals(QT_MAJOR_VERSION, 5): QMAKE_MACOSX_DEPLOYMENT_TARGET = 11.0
 
 HEADERS += uefitool.h \
  searchdialog.h \
