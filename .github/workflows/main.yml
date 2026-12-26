@@ -120,13 +120,25 @@ jobs:
           sudo apt-get install -qq zip cmake libgl1-mesa-dev qt6-base-dev
       - name: Create build directory
         run: cmake -E make_directory ${{runner.workspace}}/build
-      - name: Configure everything
-        working-directory: ${{runner.workspace}}/build
-        run: cmake ../UEFITool
+      # The command line tools are static, so they run on any distribution, however old its C library is
       - name: Build everything
         working-directory: ${{runner.workspace}}/build
         shell: bash
-        run: cmake --build . --config Release --parallel 4
+        run: |
+          for tool in UEFIExtract UEFIFind; do
+            cmake -S ../UEFITool/$tool -B $tool -DCMAKE_EXE_LINKER_FLAGS=-static
+            cmake --build $tool --parallel 4
+          done
+          cmake -S ../UEFITool/UEFITool -B UEFITool
+          cmake --build UEFITool --parallel 4
+      - name: Check that the command line tools are static and start
+        working-directory: ${{runner.workspace}}/build
+        shell: bash
+        run: |
+          file UEFIExtract/uefiextract | grep 'x86-64.*statically linked'
+          file UEFIFind/uefifind | grep 'x86-64.*statically linked'
+          ./UEFIExtract/uefiextract --version
+          ./UEFIFind/uefifind --version
       - name: Configure unit tests
         run: cmake -S tests -B ${{runner.workspace}}/build-tests
       - name: Build unit tests

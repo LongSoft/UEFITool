@@ -238,6 +238,26 @@ OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE
 OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 
 ------------------------------------------------------------------------------
+GNU C Library, in UEFIExtract and UEFIFind for Linux
+------------------------------------------------------------------------------
+
+Copyright (C) Free Software Foundation, Inc. and other contributors.
+
+The packages of UEFIExtract and UEFIFind for Linux hold the GNU C Library inside
+the programs. It is available under version 2.1 of the GNU Lesser General Public
+License (LGPL), which follows below with the licenses of Qt, or under any later
+version.
+
+The library comes from Ubuntu, and its source code is here:
+https://launchpad.net/ubuntu/+source/glibc
+
+The source code of UEFIExtract and UEFIFind is public, so they can be built with
+another version of the library.
+
+It contains code under licenses of its own, listed here:
+https://sourceware.org/git/?p=glibc.git;a=blob_plain;f=LICENSES;hb=HEAD
+
+------------------------------------------------------------------------------
 Qt, in UEFITool
 ------------------------------------------------------------------------------
 
