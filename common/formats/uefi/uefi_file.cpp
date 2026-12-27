@@ -217,6 +217,7 @@ struct FileHeaderFacts {
           alignmentAboveVolume(false),
           invalidHeaderChecksum(false),
           invalidDataChecksum(false),
+          olderFixedChecksum(false),
           invalidTail(false),
           unknownType(false),
           tooSmallForTail(false),
@@ -231,6 +232,7 @@ struct FileHeaderFacts {
     bool alignmentAboveVolume;
     bool invalidHeaderChecksum;
     bool invalidDataChecksum;
+    bool olderFixedChecksum;
     bool invalidTail;
     bool unknownType;
     bool tooSmallForTail;
@@ -278,7 +280,10 @@ static void checkFileChecksums(const EFI_FFS_FILE_HEADER & fileHeader, const UBy
         facts.calculatedData = FFS_FIXED_CHECKSUM;
     else
         facts.calculatedData = FFS_FIXED_CHECKSUM2;
-    facts.invalidDataChecksum = storedData != facts.calculatedData;
+    // A fixed value says nothing about the data. Some tools write the one of revision 1 into volumes of revision 2
+    facts.olderFixedChecksum =
+        !summed && !body.isEmpty() && volumeRevision != 1 && storedData == FFS_FIXED_CHECKSUM;
+    facts.invalidDataChecksum = !facts.olderFixedChecksum && storedData != facts.calculatedData;
 }
 
 // Files that the processor reads by their address, such as an ACM, are aligned by their place in the image,
@@ -309,6 +314,12 @@ static void reportFileHeader(ParserContext & context, const EFI_FFS_FILE_HEADER 
                          usprintf("Invalid file data checksum %02Xh, should be %02Xh",
                                   fileHeader.IntegrityCheck.Checksum.File, facts.calculatedData),
                          index);
+    if (facts.olderFixedChecksum)
+        context.msgWarning(FileMessages::FixedChecksumOfRevision1,
+                           usprintf("File has the fixed data checksum %02Xh of revision 1 volumes, should be "
+                                    "%02Xh",
+                                    fileHeader.IntegrityCheck.Checksum.File, facts.calculatedData),
+                           index);
     if (facts.invalidTail)
         context.msgError(FileMessages::TailInvalid, usprintf("Invalid file tail value %04Xh", facts.tailValue),
                          index);

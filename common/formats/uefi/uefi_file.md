@@ -79,7 +79,8 @@ starts with a header's worth of the volume's empty byte.
 
 - The header checksum: the header sums to 0 without the data checksum and the state.
 - The data checksum: the data sums to 0 with it when the checksum attribute is set; otherwise it holds AAh
-  (revision 1: 5Ah).
+  (revision 1: 5Ah). A file without the attribute that has 5Ah in a volume of revision 2 gets a warning, as the
+  tool that built it wrote the older constant, which says nothing about the data. Any other value is an error.
 - The tail of a revision 1 file.
 - The alignment of the data. Data that is aligned by its place in the image is right, as the firmware reads files
   such as an ACM by their address, whatever the volume states. Other data, such as all in unpacked volumes, has to
@@ -105,6 +106,7 @@ starts with a header's worth of the volume's empty byte.
 | FILE-013 | error | File with a tail is too small |
 | FILE-014 | error | Data checksum attribute set for empty file |
 | FILE-015 | warning | Non-UEFI data found in padding file |
+| FILE-016 | warning | File has the fixed data checksum ... of revision 1 volumes, should be ... |
 
 FILE-001 to FILE-006 come from the volume parser, which reads the files.
 

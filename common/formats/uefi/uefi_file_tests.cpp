@@ -147,6 +147,54 @@ TEST_CASE("The place of unpacked data says nothing about the alignment of a file
     }
 }
 
+TEST_CASE("The fixed data checksum of revision 1 in a volume of revision 2 is a warning, another one an error")
+{
+    const std::string body(0x20, 'x'); // Its checksum is 00h
+    const struct {
+        UINT8 revision;
+        UINT8 attributes;
+        UINT8 checksum;
+        std::string body;
+        bool isWarning;
+        bool isError;
+    } cases[] = {
+        { 2, 0, 0xAA, body, false, false },
+        { 2, 0, 0x5A, body, true, false },
+        { 2, 0, 0x5B, body, false, true },
+        { 2, 0, 0, body, false, true },
+        { 2, FFS_ATTRIB_CHECKSUM, 0, body, false, false },
+        { 2, FFS_ATTRIB_CHECKSUM, 0x5A, body, false, true },
+        { 2, 0, 0x5A, std::string(), false, false },
+        { 1, 0, 0x5A, body, false, false },
+        { 1, 0, 0xAA, body, false, true },
+    };
+    for (size_t i = 0; i < sizeof(cases) / sizeof(cases[0]); i++) {
+        CAPTURE(i);
+        std::string file = ffsFile(0x22, EFI_FV_FILETYPE_RAW, cases[i].body, cases[i].attributes);
+        file[offsetof(EFI_FFS_FILE_HEADER, IntegrityCheck.Checksum.File)] = (char)cases[i].checksum;
+        std::string volume = ffsVolume(std::vector<std::string>(1, file), 0x1000);
+        volume[offsetof(EFI_FIRMWARE_VOLUME_HEADER, Revision)] = (char)cases[i].revision;
+        sumVolumeHeader(volume);
+        TreeModel model;
+        FfsParser parser(&model);
+        REQUIRE(parser.parse(toBytes(volume)) == U_SUCCESS);
+        const UModelIndex index = firstItem(model, Types::File);
+        const size_t warnings = cases[i].isWarning ? 1 : 0;
+        const size_t errors = cases[i].isError ? 1 : 0;
+        const char* const older = "File has the fixed data checksum 5Ah of revision 1 volumes";
+        CHECK(countMessages(parser, older, index) == warnings);
+        CHECK(countMessages(parser, "Invalid file data checksum", index) == errors);
+        if (cases[i].isWarning) {
+            CHECK(messageLevel(parser, older) == MessageLevels::Warning);
+            CHECK(hasMessage(parser, " volumes, should be AAh"));
+        }
+        // The info compares it with what the volume asks for, as the image builder does
+        const std::string wrong = "\nData checksum: " + str(usprintf("%02Xh", cases[i].checksum)) + ", invalid";
+        const bool isWrong = str(model.info(index)).find(wrong) != std::string::npos;
+        CHECK(isWrong == (cases[i].isWarning || cases[i].isError));
+    }
+}
+
 TEST_CASE("The data of a pad file is searched for items like any other raw area")
 {
     const std::string update = microcodeUpdate(0x3D0, 0x400);

@@ -235,6 +235,7 @@ enum FileMessage {
     TooSmallForTail = MessageFormats::File + 13,
     EmptyWithDataChecksum = MessageFormats::File + 14,
     NonUefiDataInPadFile = MessageFormats::File + 15,
+    FixedChecksumOfRevision1 = MessageFormats::File + 16,
 };
 }
 
