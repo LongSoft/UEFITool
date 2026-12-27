@@ -114,6 +114,32 @@ TEST_CASE("HP's table of the differences between the two BIOS copies is an item 
     }
 }
 
+TEST_CASE("The size of HP's copies comes from the place that reaches furthest, which needn't be the last one")
+{
+    // The last page ends in the middle of the place before the last one, which has the same offset and one byte
+    std::string table = hpDifferenceTable(248, "\x35", "", 0x11FFF);
+    table.insert(table.size() - 1, 1, '\0');
+    std::string first;
+    for (UINT32 i = 0; i < 0x13000; i++)
+        first += (char)(i * 7 + i / 0x100);
+    first.replace(0x12010, table.size(), table);
+    std::string second = first;
+    second[8] = (char)(second[8] + 0x35);
+    for (size_t place = 0x10; place <= 0x7C8; place += 8) {
+        const UINT32 value = (UINT8)first[place] + (UINT8)first[place + 1] * 0x100 + 0x130;
+        put(second, place, value & 0xFFFF, 2);
+    }
+    const UByteArray image = toBytes(first + second + ffsVolume(std::vector<std::string>(), 0x1000));
+    TreeModel model;
+    FfsParser parser(&model);
+    REQUIRE(parser.parse(image) == U_SUCCESS);
+    CHECK(ParserInvariants(&model).verify(image).empty());
+    const std::string info = str(model.info(firstItem(model, Types::HpCopyTable)));
+    CHECK(info.find("Copy size: 13000h (77824)\nPlace count: 251\n") != std::string::npos);
+    // The two bytes of the place that reaches into the last page weren't changed in the second copy
+    CHECK(info.find("Copies match: no, 2 bytes differ, first at 11FFFh") != std::string::npos);
+}
+
 TEST_SUITE_END();
 
 }

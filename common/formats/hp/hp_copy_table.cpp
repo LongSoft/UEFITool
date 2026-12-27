@@ -127,13 +127,17 @@ static bool readCopyTable(const ByteReader & reader, const UINT32 start, CopyTab
         || !readPlaces(reader, start, offset, table)
         || table.places.size() < HP_COPY_TABLE_MIN_PLACES)
         return false;
-    const CopyPlace & last = table.places.back();
-    if (last.offset < HP_COPY_MIN_SIZE)
+    if (table.places.back().offset < HP_COPY_MIN_SIZE)
         return false;
 
-    // The copy ends with the page of its last place
-    const UINT32 lastSize = last.twoBytes ? sizeof(UINT16) : sizeof(UINT8);
-    const UINT32 pages = (last.offset + lastSize + HP_COPY_PAGE_SIZE - 1) / HP_COPY_PAGE_SIZE;
+    // The copy ends with the page of its last byte that differs. Places can have the same offset, so the last one
+    // needn't reach furthest
+    UINT32 end = 0;
+    for (size_t i = 0; i < table.places.size(); i++) {
+        const UINT32 size = table.places[i].twoBytes ? sizeof(UINT16) : sizeof(UINT8);
+        end = std::max(end, table.places[i].offset + size);
+    }
+    const UINT32 pages = (end + HP_COPY_PAGE_SIZE - 1) / HP_COPY_PAGE_SIZE;
     table.copySize = pages * HP_COPY_PAGE_SIZE;
     table.size = (UINT32)(offset - start);
     return true;
