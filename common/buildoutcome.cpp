@@ -1108,8 +1108,9 @@ void BuildJudge::judgeCores()
         std::vector<UModelIndex> oldCores;
         std::vector<UModelIndex> newCores;
         collectCores(before.model, changes.replacements[i].index, oldCores);
-        if (comparison.replaced(i).isValid())
-            collectCores(after.model, comparison.replaced(i), newCores);
+        const std::vector<UModelIndex> newItems = comparison.replacedItems(i);
+        for (size_t k = 0; k < newItems.size(); k++)
+            collectCores(after.model, newItems[k], newCores);
         for (size_t k = 0; k < oldCores.size(); k++) {
             size_t match = 0;
             while (match < newCores.size()
@@ -1374,9 +1375,11 @@ std::vector<ItemPair> BuildJudge::newItems() const
 {
     std::vector<ItemPair> items;
     for (size_t i = 0; i < changes.replacements.size(); i++) {
-        const ItemPair item = { changes.replacements[i].index, comparison.replaced(i) };
-        if (item.after.isValid())
+        const std::vector<UModelIndex> found = comparison.replacedItems(i);
+        for (size_t k = 0; k < found.size(); k++) {
+            const ItemPair item = { changes.replacements[i].index, found[k] };
             items.push_back(item);
+        }
     }
     for (size_t i = 0; i < changes.insertions.size(); i++) {
         const ItemPair item = { UModelIndex(), comparison.inserted(i) };

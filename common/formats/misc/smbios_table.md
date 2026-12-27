@@ -85,4 +85,4 @@ Nothing.
 ## For the image builder
 
 The table and the padding behind it move with their section: the firmware finds them by the GUIDs of the file and the
-section, not by an address. A structure that grows takes room from the free space behind the table.
+section, not by an address. A table of another size moves the padding behind it. A single structure keeps its size.

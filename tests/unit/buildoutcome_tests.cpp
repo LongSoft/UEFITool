@@ -1246,6 +1246,61 @@ TEST_CASE("A flash image can have the volume with the reset vector in a file")
     }
 }
 
+// A volume with a file and the start of the DXE core, which is broken if its header checksum is wrong
+static std::string volumeWithCore(const char letter, const bool isBroken)
+{
+    std::string core = ffsFile((UINT8)letter, EFI_FV_FILETYPE_DXE_CORE, ffsSection(EFI_SECTION_RAW, "core"));
+    if (isBroken)
+        core[offsetof(EFI_FFS_FILE_HEADER, IntegrityCheck)] ^= 0x55;
+    return ffsVolume({ fileWith('y', 0x20), core }, 0x400);
+}
+
+TEST_CASE("New data for a padding with items in it can be several items, and all of them are new")
+{
+    const std::string front = "data in front" + std::string(3, '\x11');
+    const std::string right = front + volumeWithCore('P', false) + volumeWithCore('Q', false);
+    // In the free space of a volume, where a message says that something is there
+    const std::string volume = ffsVolume({ fileWith('A', 0x20) }, 0x2000);
+    const size_t place = 0x1000;
+    std::string image = volume;
+    image.replace(place, right.size(), right);
+    const Parsed before(image);
+    UModelIndex padding = before.model.findByBase((UINT32)place);
+    while (before.model.type(padding) != Types::Padding || before.model.rowCount(padding) == 0)
+        padding = before.model.parent(padding);
+    const std::string old = textOf(before.model.full(padding));
+    REQUIRE(old.find(right) != std::string::npos);
+    REQUIRE(before.messages.size() > 0);
+
+    const BuildOutcome same = outcomeOf(before, replacing(padding, old, false));
+    CHECK(summary(same) == "");
+    CHECK_FALSE(same.isChanged);
+
+    std::string other = old;
+    other[other.find("data")] = 'D';
+    const BuildOutcome changed = outcomeOf(before, replacing(padding, other, false));
+    CHECK(summary(changed) == "");
+    CHECK(changed.isChanged);
+
+    // A message about the new data is a question, wherever in it the item lies
+    for (int i = 0; i < 2; i++) {
+        CAPTURE(i);
+        std::string broken = old;
+        broken.replace(old.find(right), right.size(),
+                       front + volumeWithCore('P', i == 0) + volumeWithCore('Q', i == 1));
+        const BuildOutcome outcome = outcomeOf(before, replacing(padding, broken, false));
+        CHECK(outcome.refusals.empty());
+        REQUIRE(outcome.questions.size() == 1);
+        CHECK(outcome.questions[0].risk == RiskKinds::OwnFile);
+    }
+
+    // Both cores have to be somewhere in the new data
+    std::string without = old;
+    without.replace(old.find(right) + front.size() + 0x400, 0x400, std::string(0x400, '\x22'));
+    const BuildOutcome lost = outcomeOf(before, replacing(padding, without, false));
+    CHECK(holds(lost.questions[0].items[0].text, "a core of the firmware, isn't there any more"));
+}
+
 TEST_CASE("Every reason for a build to fail says what was tried, and what can be done")
 {
     const Parsed before(volumeOf(fileWith('A', 0x20), fileWith('B', 0x20)));

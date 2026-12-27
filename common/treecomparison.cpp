@@ -590,27 +590,51 @@ UByteArray TreeComparison::withCalculatedParts(const UModelIndex & oldItem, cons
     return expected;
 }
 
-// Compares a run of items whose place in the new tree other items can have. Takes those that are there from the
-// ones found. The bytes have to be the right ones, whatever items they are in now
-void TreeComparison::compareRange(const std::vector<ExpectedItem> & run, const UModelIndex & oldParent,
-                                  const UModelIndex & newParent, std::vector<UModelIndex> & found)
+// Finds the items of the new tree that lie between two offsets in an item, each as a whole. One that goes on in
+// front of them or behind them counts too, but of a padding with items in it only those that lie there
+void TreeComparison::addItemsBetween(const UINT32 start, const UINT32 end, const UModelIndex & around,
+                                     const UModelIndex & parent, std::vector<UModelIndex> & items) const
 {
-    const UINT32 start = offsetIn(oldModel, run.front().index, oldParent);
-    const UINT32 end = offsetIn(oldModel, run.back().index, oldParent) + oldModel.fullSize(run.back().index);
+    for (int i = 0; i < newModel.rowCount(parent); i++) {
+        const UModelIndex item = newModel.index(i, 0, parent);
+        const UINT32 itemStart = offsetIn(newModel, item, around);
+        const UINT32 itemEnd = itemStart + newModel.fullSize(item);
+        if (itemEnd <= start || itemStart >= end)
+            continue;
+        const bool isWhole = itemStart >= start && itemEnd <= end;
+        if (!isWhole && newModel.type(item) == Types::Padding && newModel.rowCount(item) > 0)
+            addItemsBetween(start, end, around, item, items);
+        else
+            items.push_back(item);
+    }
+}
+
+// Compares a run of items whose place in the new tree other items can have. Takes those that are there from the
+// ones found. The bytes have to be the right ones, whatever items they are in now. New data of another size moves
+// what lies behind it, by the bytes that are counted here
+void TreeComparison::compareRange(const std::vector<ExpectedItem> & run, const UModelIndex & oldParent,
+                                  const UModelIndex & newParent, std::vector<UModelIndex> & found, INT64 & moved)
+{
+    std::vector<std::pair<UINT32, UINT32>> places; // The starts and ends of the items in the new parent
+    for (size_t i = 0; i < run.size(); i++) {
+        UINT32 firstBytes = 0;
+        const UINT32 newSize = (UINT32)bytesFor(run[i], firstBytes).size();
+        const UINT32 newStart = (UINT32)(offsetIn(oldModel, run[i].index, oldParent) + moved);
+        places.push_back(std::make_pair(newStart, newStart + newSize));
+        moved += (INT64)newSize - oldModel.fullSize(run[i].index);
+    }
+    const UINT32 start = places.front().first;
+    const UINT32 end = places.back().second;
     std::vector<UModelIndex> pieces;
     addContent(newModel, newParent, true, pieces);
     UByteArray bytes;
-    std::vector<UModelIndex> newItems(run.size());
     for (size_t i = 0; i < pieces.size(); i++) {
         const UINT32 offset = offsetIn(newModel, pieces[i], newParent);
         if (offset < start || offset >= end)
             continue;
         bytes += newModel.full(pieces[i]);
         for (size_t k = 0; k < run.size(); k++) {
-            const UINT32 place = offsetIn(oldModel, run[k].index, oldParent);
-            if (place >= offset && place - offset < newModel.fullSize(pieces[i]))
-                newItems[k] = pieces[i];
-            if (place <= offset)
+            if (places[k].first <= offset)
                 oldItems[pieces[i].internalPointer()] = run[k].index;
         }
         found.erase(std::remove(found.begin(), found.end(), pieces[i]), found.end());
@@ -618,14 +642,19 @@ void TreeComparison::compareRange(const std::vector<ExpectedItem> & run, const U
     for (size_t i = 0; i < run.size(); i++) {
         UINT32 firstBytes = 0;
         UByteArray wanted = bytesFor(run[i], firstBytes);
+        std::vector<UModelIndex> newItems;
+        addItemsBetween(places[i].first, places[i].second, newParent, newParent, newItems);
+        UModelIndex newItem;
+        if (!newItems.empty())
+            newItem = newItems.front();
         if (run[i].replacement)
-            wanted = withCalculatedParts(run[i].index, newItems[i], wanted);
-        const UINT32 place = offsetIn(oldModel, run[i].index, oldParent) - start + firstBytes;
+            wanted = withCalculatedParts(run[i].index, newItem, wanted);
+        const UINT32 place = places[i].first - start + firstBytes;
         looseItems.insert(run[i].index.internalPointer());
         if (run[i].replacement)
-            newReplaced[run[i].number] = newItems[i];
+            newReplaced[run[i].number] = newItems;
         if (bytes.mid((int)place, (int)((UINT32)wanted.size() - firstBytes)) != wanted.mid((int)firstBytes))
-            addDifference(run[i].index, newItems[i],
+            addDifference(run[i].index, newItem,
                           usprintf("has another body, at %Xh", oldModel.base(run[i].index)));
     }
 }
@@ -636,6 +665,7 @@ void TreeComparison::takeLoose(const UModelIndex & oldParent, const UModelIndex 
     markLoose(expected);
     std::vector<ExpectedItem> others;
     std::vector<ExpectedItem> run;
+    INT64 moved = 0;
     for (size_t i = 0; i < expected.size(); i++) {
         if (expected[i].isLoose)
             run.push_back(expected[i]);
@@ -643,7 +673,7 @@ void TreeComparison::takeLoose(const UModelIndex & oldParent, const UModelIndex 
             others.push_back(expected[i]);
         const bool isEnd = i + 1 == expected.size() || !expected[i + 1].isLoose;
         if (!run.empty() && isEnd) {
-            compareRange(run, oldParent, newParent, found);
+            compareRange(run, oldParent, newParent, found, moved);
             run.clear();
         }
     }
@@ -806,7 +836,7 @@ void TreeComparison::compareNewItem(const ExpectedItem & item, const UModelIndex
             isSame = holdsBytes(newItem, item.insertion->bytes, false);
     }
     else {
-        newReplaced[item.number] = newItem;
+        newReplaced[item.number].assign(1, newItem);
         if (isNewUpdate(oldModel, *item.replacement))
             isSame = newModel.full(newItem) == bytesWith(oldModel, *item.replacement);
         else if (item.replacement->isBody)
@@ -1535,7 +1565,13 @@ std::vector<TreeDifference> TreeComparison::find()
 
 UModelIndex TreeComparison::replaced(const size_t number) const
 {
-    return number < newReplaced.size() ? newReplaced[number] : UModelIndex();
+    const std::vector<UModelIndex> items = replacedItems(number);
+    return items.empty() ? UModelIndex() : items.front();
+}
+
+std::vector<UModelIndex> TreeComparison::replacedItems(const size_t number) const
+{
+    return number < newReplaced.size() ? newReplaced[number] : std::vector<UModelIndex>();
 }
 
 UModelIndex TreeComparison::inserted(const size_t number) const

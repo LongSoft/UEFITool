@@ -56,6 +56,8 @@ public:
     // What became of a replaced or inserted item, by its number in the changes. Invalid if it isn't there, or
     // if it is an empty pad file. It is known once the trees were compared, as is the next one
     UModelIndex replaced(const size_t number) const;
+    // All items that the data of a replacement became, each with what is in it
+    std::vector<UModelIndex> replacedItems(const size_t number) const;
     UModelIndex inserted(const size_t number) const;
 
     // The volumes whose drivers firmware starts in another order, as both trees tell. What an a priori file lists
@@ -94,7 +96,7 @@ private:
     std::set<const void*> holders;            // Items around changes
     std::map<UINT32, UModelIndex> splitRests; // Items with the rest of split data, by the base of the split item
     std::set<const void*> changedRests;       // Those with bytes of a change in them
-    std::vector<UModelIndex> newReplaced;
+    std::vector<std::vector<UModelIndex>> newReplaced;
     std::vector<UModelIndex> newInserted;
     std::vector<NewFitEntry> newFitEntries;
     bool hasOtherUpdates;                        // Whether microcode updates come or go
@@ -139,8 +141,10 @@ private:
                    std::vector<ExpectedItem> & expected) const;
     void markLoose(std::vector<ExpectedItem> & items) const;
     UByteArray bytesFor(const ExpectedItem & item, UINT32 & firstBytes) const;
+    void addItemsBetween(const UINT32 start, const UINT32 end, const UModelIndex & around,
+                         const UModelIndex & parent, std::vector<UModelIndex> & items) const;
     void compareRange(const std::vector<ExpectedItem> & run, const UModelIndex & oldParent,
-                      const UModelIndex & newParent, std::vector<UModelIndex> & found);
+                      const UModelIndex & newParent, std::vector<UModelIndex> & found, INT64 & moved);
     void takeLoose(const UModelIndex & oldParent, const UModelIndex & newParent,
                    std::vector<ExpectedItem> & expected, std::vector<UModelIndex> & found);
     bool holdsBytes(const UModelIndex & newItem, const UByteArray & bytes, const bool isBody) const;

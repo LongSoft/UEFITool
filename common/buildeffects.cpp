@@ -175,9 +175,15 @@ EffectFinder::EffectFinder(const ParsedImage & imageBefore, const ParsedImage & 
             emptiedFiles.insert(newItems[i].before.internalPointer());
             continue;
         }
-        newNumbers[newItems[i].after.internalPointer()] = i + 1;
-        if (newItems[i].before.isValid())
-            oldNumbers[newItems[i].before.internalPointer()] = i + 1;
+        size_t number = i + 1;
+        if (newItems[i].before.isValid()) {
+            // The new data for one item can be several
+            size_t & oldNumber = oldNumbers[newItems[i].before.internalPointer()];
+            if (oldNumber == 0)
+                oldNumber = number;
+            number = oldNumber;
+        }
+        newNumbers[newItems[i].after.internalPointer()] = number;
     }
 }
 

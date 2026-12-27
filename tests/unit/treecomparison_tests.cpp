@@ -23,6 +23,7 @@
 #include "../../common/formats/intel/intel_flash_descriptor.h"
 #include "../../common/formats/intel/intel_fit.h"
 #include "../../common/formats/intel/intel_microcode.h"
+#include "../../common/formats/misc/pictures.h"
 #include "../../common/formats/uefi/uefi_acpi.h"
 #include "../../common/formats/uefi/uefi_file.h"
 #include "../../common/formats/uefi/uefi_section.h"
@@ -288,6 +289,60 @@ TEST_CASE("Only the bytes count where a raw area got other data, not the items t
     std::string wrong = changed(before, changes);
     wrong[first.size() + 0x10] = 'V';
     CHECK(differencesIn(before, Parsed(wrong), changes) == "Padding has another body, at 200h\n");
+}
+
+// A BMP picture with this many rows of four pixels
+static std::string picture(const UINT32 rows, const char color)
+{
+    const UINT32 dataOffset = 0x36;
+    std::string bytes("BM");
+    bytes.resize(dataOffset, '\0');
+    bytes.resize(dataOffset + rows * 16, color);
+    put(bytes, offsetof(BMP_HEADER, FileSize), bytes.size(), 4);
+    put(bytes, offsetof(BMP_HEADER, DataOffset), dataOffset, 4);
+    put(bytes, offsetof(BMP_HEADER, InfoSize), dataOffset - offsetof(BMP_HEADER, InfoSize), 4);
+    put(bytes, offsetof(BMP_HEADER, Width), 4, 4);
+    put(bytes, offsetof(BMP_HEADER, Height), rows, 4);
+    put(bytes, offsetof(BMP_HEADER, Planes), 1, 2);
+    put(bytes, offsetof(BMP_HEADER, BitsPerPixel), 32, 2);
+    return bytes;
+}
+
+TEST_CASE("Pictures of another size in a section move the data behind them")
+{
+    const auto dataWith = [](const std::string & first, const std::string & second) {
+        return first + std::string(0x30, 'U') + second + std::string(0x21, 'V');
+    };
+    const std::string data = dataWith(picture(4, 'a'), picture(6, 'b'));
+    const Parsed before(
+        volumeOf(ffsFile('A', EFI_FV_FILETYPE_FREEFORM, ffsSection(EFI_SECTION_RAW, data)), fileWith('B', 0x20)));
+    const UModelIndex section = before.model.index(0, 0, before.file('A'));
+    REQUIRE(before.model.rowCount(section) == 4);
+    const UINT32 rows[] = { 1, 4, 9 };
+    for (size_t i = 0; i < 3; i++) {
+        for (size_t k = 0; k < 3; k++) {
+            CAPTURE(i);
+            CAPTURE(k);
+            const std::string first = picture(rows[i], 'c');
+            const std::string second = picture(rows[k], 'd');
+            const ItemChanges changes = together(replacing(before.model.index(0, 0, section), first, false),
+                                                 replacing(before.model.index(2, 0, section), second, false));
+            const std::string image = changed(before, changes);
+            const Parsed after(image);
+            const UModelIndex newSection = after.model.index(0, 0, after.file('A'));
+            CHECK((byteString(after.model.body(newSection)) == dataWith(first, second)));
+            TreeComparison comparison(before.model, after.model, changes);
+            CHECK(comparison.find().empty());
+            CHECK(comparison.replaced(0) == after.model.index(0, 0, newSection));
+            CHECK(comparison.replaced(1) == after.model.index(2, 0, newSection));
+            CHECK(comparison.itemBefore(after.model.index(3, 0, newSection)) == before.model.index(3, 0, section));
+
+            // A change behind them is one all the same
+            std::string wrong = image;
+            wrong[wrong.find("VVV") + 0x20] = 'W';
+            CHECK(differencesIn(before, Parsed(wrong), changes).find("Padding has another body, at ") == 0);
+        }
+    }
 }
 
 TEST_CASE("The length in the header of an ACPI table is no difference when its body has another size")
