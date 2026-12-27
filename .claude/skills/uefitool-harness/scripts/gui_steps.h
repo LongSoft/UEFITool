@@ -42,7 +42,8 @@
 //                               item selected, and closes what it opens. Prints the gray ones and which keys fail
 //   compare FILE FILE           prints whether two files have the same bytes
 //   write FILE TEXT             gives a file another content
-//   disk-room [BYTES]           lets no file grow above this size, as on a full disk, or ends that. Not on Windows
+//   disk-room [BYTES]           lets no file grow above this size, as on a full disk, or ends that. Windows can't,
+//                               so it ends the scenario here
 //   lock FILE                   makes a file that nobody can read
 //   link FILE NEW               gives a file another name
 //   damage FILE OFFSET          changes a byte of a file, at an offset in hex digits
@@ -772,7 +773,8 @@ private:
     {
 #ifdef Q_OS_WIN
         Q_UNUSED(size)
-        return "Windows has no such limit";
+        endUnchecked("Windows can't limit the size of files");
+        return "";
 #else
         signal(SIGXFSZ, SIG_IGN); // Writing fails then, as on a full disk, and doesn't end the program
         struct rlimit limit;
@@ -787,7 +789,13 @@ private:
         const QSize room = QGuiApplication::primaryScreen()->availableSize();
         if (room.width() >= width && room.height() >= height)
             return;
-        say(QString("no room: the screen has %1 x %2").arg(room.width()).arg(room.height()));
+        endUnchecked(QString("the screen has %1 x %2").arg(room.width()).arg(room.height()));
+    }
+
+    // Ends the scenario without a finding, but the check says that the rest of it wasn't run
+    static void endUnchecked(const QString & reason)
+    {
+        say("no room: " + reason);
         say("done");
         std::_Exit(0);
     }
