@@ -23,6 +23,9 @@ key manifest holds, the processes and threads of a module, and more.
 Types 1Bh and 1Ch mean one thing in a metadata entry (IV Metadata, IPL Metadata) and another in a manifest (Key
 Revocation, Sub-binary Info).
 
+Type 2Bh is the last extension of key manifests in an OSSE region. It has a count at 8h and as many numbers of 32
+bits behind it, which are items. What they mean isn't known, so it goes by its number.
+
 ## Example
 
 ```

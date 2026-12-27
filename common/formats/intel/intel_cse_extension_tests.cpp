@@ -62,6 +62,30 @@ TEST_CASE("The instance ID of a LOCL or WCOD partition is its Text, from either 
     }
 }
 
+TEST_CASE("Extension 2Bh has a count and as many numbers, which are items")
+{
+    const size_t extension = 0x40 + sizeof(CPD_MANIFEST_HEADER) + 0x10;
+    const UINT32 numbers[] = { 0x12345678, 9, 0 };
+    const size_t count = sizeof(numbers) / sizeof(numbers[0]);
+    std::string partition = codePartition("FTPR", 2, CPD_EXT_TYPE_DWORD_LIST, 0x1000, 0x1000);
+    put(partition, extension + offsetof(CPD_EXT_DWORD_LIST, EntryCount), count, 4);
+    for (size_t i = 0; i < count; i++)
+        put(partition, extension + sizeof(CPD_EXT_DWORD_LIST) + i * 4, numbers[i], 4);
+    TreeModel model;
+    FfsParser parser(&model);
+    REQUIRE(parser.parse(toBytes(partition)) == U_SUCCESS);
+    CHECK(ParserInvariants(&model).verify(toBytes(partition)).empty());
+    const UModelIndex manifest = firstOfSubtype(model, Types::CpdPartition, Subtypes::ManifestCpdPartition);
+    REQUIRE(model.rowCount(manifest) == 2);
+    const UModelIndex list = model.index(1, 0, manifest);
+    CHECK(str(model.info(list)).find("\nEntries: 3") != std::string::npos);
+    REQUIRE(model.rowCount(list) >= (int)count);
+    const UModelIndex first = model.index(0, 0, list);
+    CHECK(str(model.name(first)) == "Entry 0");
+    CHECK(str(model.info(first)).find("Value: 12345678h") != std::string::npos);
+    CHECK(str(model.info(model.index(1, 0, list))).find("Value: 00000009h") != std::string::npos);
+}
+
 TEST_CASE("An extension of an unknown type is an item named by its type, with a warning")
 {
     // The second extension of the manifest of codePartition has the type given
