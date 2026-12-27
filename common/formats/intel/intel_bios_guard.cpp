@@ -241,6 +241,18 @@ static UString instructionLines(const UByteArray & script)
     return info.toString();
 }
 
+// Whether nothing in a script is unknown, and each jump stays in it
+static bool isKnownCode(const std::vector<BIOS_GUARD_INSTRUCTION> & instructions)
+{
+    for (const BIOS_GUARD_INSTRUCTION & instruction : instructions) {
+        if (instructionTypeOf(instruction) == NULL)
+            return false;
+        if (isJump(instruction.Number) && instruction.Third >= instructions.size())
+            return false;
+    }
+    return true;
+}
+
 // The first three instructions behind the one that begins a script set registers to source, size and target
 static const UINT32 BIOS_GUARD_COPY_NUMBERS = 3;
 
@@ -277,16 +289,21 @@ bool findBiosGuardCopy(const UByteArray & script, const UByteArray & knownHash, 
 
 static bool readHeader(const ByteReader & reader, const UINT32 offset, BIOS_GUARD_HEADER & header)
 {
-    if (!reader.read(offset, header) || platformName(header).empty() || header.DataSize != 0)
+    if (!reader.read(offset, header) || platformName(header).empty())
         return false;
     const UINT32 size = header.ScriptSize;
     if (size == 0 || size > BIOS_GUARD_MAX_SCRIPT_SIZE || size % BIOS_GUARD_INSTRUCTION_SIZE != 0)
         return false;
-    const UINT64 last = (UINT64)offset + sizeof(header) + size - BIOS_GUARD_INSTRUCTION_SIZE;
+    const UINT64 script = (UINT64)offset + sizeof(header);
+    const UINT64 last = script + size - BIOS_GUARD_INSTRUCTION_SIZE;
     UINT8 code;
-    return reader.read(last, code)
-        && code == BIOS_GUARD_END_INSTRUCTION
-        && isFilledWith(reader, last + sizeof(code), BIOS_GUARD_INSTRUCTION_SIZE - sizeof(code), 0);
+    if (!reader.read(last, code)
+        || code != BIOS_GUARD_END_INSTRUCTION
+        || !isFilledWith(reader, last + sizeof(code), BIOS_GUARD_INSTRUCTION_SIZE - sizeof(code), 0))
+        return false;
+    // Data that are missing prove nothing, so the script has to
+    return header.DataSize == 0
+        || (!reader.fits(script + size, header.DataSize) && isKnownCode(instructionsOf(reader, script, size)));
 }
 
 UINT32 intelBiosGuardScriptSize(RawAreaSearch & search, const UINT32 offset)
@@ -313,6 +330,9 @@ static ItemInfo scriptInfo(const BIOS_GUARD_HEADER & header)
     info.bits("Attributes", header.Attributes, attributes, 8);
     info.text("Script version", usprintf("%u.%u", header.ScriptVersionMajor, header.ScriptVersionMinor));
     info.size("Script size", header.ScriptSize);
+    if (header.DataSize != 0)
+        info.phrases("Data size",
+                     usprintf("%Xh (%u), not in the package", (UINT32)header.DataSize, (UINT32)header.DataSize));
     info.hex("BIOS SVN", header.BiosSvn, 8);
     info.hex("EC SVN", header.EcSvn, 8);
     info.hex("Vendor info", header.VendorInfo, 8);
@@ -336,8 +356,8 @@ USTATUS parseIntelBiosGuardScript(ParserContext & context, const UByteArray & da
     return U_SUCCESS;
 }
 
-// The signature is one of all in front of the certificate
-static void verifyScript(ParserContext & context, const UModelIndex & script)
+// The signature is one of all in front of the certificate, and of the data that the script writes
+static void verifyScript(ParserContext & context, const UModelIndex & script, const bool isWithoutData)
 {
     const char* const label = "Signature";
     TreeModel* model = context.model;
@@ -366,7 +386,10 @@ static void verifyScript(ParserContext & context, const UModelIndex & script)
     info.text("Signature scheme",
               usprintf("RSA-%u with ", type->keySize * 8) + hashTypeToUString(type->hashAlgorithm));
     UINT8 result = IntegrityResults::NotVerified;
-    if (check == RSA_SIGNATURE_NOT_SUPPORTED) {
+    if (isWithoutData) {
+        info.notVerified(label, "the data aren't in the package");
+    }
+    else if (check == RSA_SIGNATURE_NOT_SUPPORTED) {
         info.notVerified(label, "its key isn't supported");
     }
     else {
@@ -416,7 +439,7 @@ void verifyIntelBiosGuardScripts(ParserContext & context)
         BIOS_GUARD_HEADER header = { };
         (void)ByteReader(headerBytes).read(0, header);
         if ((header.Attributes & BIOS_GUARD_ATTRIBUTE_SIGNED) != 0 && i < MAX_VERIFIED_ITEMS)
-            verifyScript(context, scripts[i]);
+            verifyScript(context, scripts[i], header.DataSize != 0);
         const UByteArray script = model->body(scripts[i]);
         model->addInfoLine(scripts[i], copyLines(script) + instructionLines(script));
     }

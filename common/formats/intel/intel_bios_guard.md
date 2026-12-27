@@ -13,14 +13,16 @@ firmware hands it scripts, and it runs only those signed with the key of the pla
 
 ## Where it is
 
-In the raw section of two freeform files in the volume with the DXE drivers:
+In the raw section of three freeform files in the volume with the DXE drivers:
 
 | File | Name | What its script does |
 |------|------|----------------------|
 | DD1481F4-12F9-4D69-AC11-855FFAC32816 | BiosGuard_PBB | copies the boot block over its backup |
 | 9370D781-EC98-4D3C-B88B-F8676A54BDEA | BiosGuard_PBBr | copies the backup over the boot block |
+| 36914867-7EBB-4C12-A7BA-BA51191B0424 | BiosGuard_SBB | writes the rest of the BIOS |
 
-The scripts are the same but for two numbers that are exchanged.
+The first two scripts are the same but for two numbers that are exchanged. The third file can hold several packages, each for
+another part of the flash, with the text `_PFAT_SBBCER_ED_` behind the last one.
 
 ## Example
 
@@ -60,7 +62,7 @@ leads to an instruction by its number.
 |--------|------|
 | 0 | `BIOS_GUARD_HEADER` (30h bytes): versions, platform, attributes, sizes, security version numbers |
 | 30h | the script, instructions of 8 bytes each (`BIOS_GUARD_INSTRUCTION`). The last one is FFh |
-| behind the script | data for the flash, which the scripts in files don't have |
+| behind the script | data for the flash, which the scripts in files don't have, even if the header states a size |
 | behind the data | the certificate of a signed script: `BIOS_GUARD_CERTIFICATE_HEADER`, modulus, exponent, signature |
 
 The modulus is little-endian, the signature big-endian. The two types in the certificate header go together:
@@ -74,12 +76,13 @@ The modulus is little-endian, the signature big-endian. The two types in the cer
 ## How it is found
 
 By its version at any offset of a raw area. The platform has to be a printable name with zeros behind it, the script
-has to fit and to end with the instruction FFh, and there can't be data.
+has to fit and to end with the instruction FFh. If the header states a size of data, these have to be missing, and
+nothing in the script may be unknown.
 
 ## What is verified
 
-The signature, a PKCS#1 v1.5 one over the header and the script, with the key in the certificate. That this is the key
-the platform accepts can't be told from the image.
+The signature, a PKCS#1 v1.5 one over the header, the script and its data, with the key in the certificate. That this is
+the key the platform accepts can't be told from the image. Without the data it can't be verified.
 
 ## Messages
 

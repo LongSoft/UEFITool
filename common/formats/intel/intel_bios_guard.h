@@ -87,8 +87,8 @@ bool findBiosGuardCopy(const UByteArray & script, const UByteArray & knownHash, 
 // The one of the script that copies the boot block and its backup over each other
 extern const UByteArray BIOS_GUARD_COPY_SCRIPT_HASH;
 
-// The size of the script at the offset, or 0 if there is none. One with data is a part of an update package, and
-// these aren't parsed
+// The size of the script at the offset, or 0 if there is none. One with its data is a part of an update package,
+// and these aren't parsed
 UINT32 intelBiosGuardScriptSize(RawAreaSearch & search, const UINT32 offset);
 USTATUS parseIntelBiosGuardScript(ParserContext & context, const UByteArray & data, const UINT32 localOffset,
                                   const UModelIndex & parent);

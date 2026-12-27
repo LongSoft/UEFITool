@@ -221,12 +221,13 @@ static std::string instruction(const UINT16 number, const UINT8 first = 0, const
     return bytes;
 }
 
-// A script without a signature
-static std::string scriptOf(const std::string & instructions)
+// A script without a signature, which states the size of its data
+static std::string scriptOf(const std::string & instructions, const UINT32 dataSize = 0)
 {
     std::string header = scriptWithHeader().substr(0, sizeof(BIOS_GUARD_HEADER));
     header[offsetof(BIOS_GUARD_HEADER, Attributes)] = 0;
     put(header, offsetof(BIOS_GUARD_HEADER, ScriptSize), instructions.size(), 4);
+    put(header, offsetof(BIOS_GUARD_HEADER, DataSize), dataSize, 4);
     return header + instructions;
 }
 
@@ -289,6 +290,47 @@ TEST_CASE("The three numbers of a known BIOS Guard script tell what it copies")
     for (size_t i = 0; i < sizeof(others) / sizeof(others[0]); i++) {
         CAPTURE(i);
         CHECK_FALSE(findBiosGuardCopy(toBytes(others[i]), known, copy));
+    }
+}
+
+TEST_CASE("A BIOS Guard package whose data aren't with it is an item, also with another one behind it")
+{
+    const std::string code = instruction(0x01) + instruction(0x51, 7, 0, 0x1000) + instruction(0xFF);
+    std::string package = scriptOf(code, 0x400000);
+    package[offsetof(BIOS_GUARD_HEADER, Attributes)] = BIOS_GUARD_ATTRIBUTE_SIGNED;
+    package += testCertificate();
+    const UByteArray image = imageWithControllerFirmware(package + package + "_END_");
+    TreeModel model;
+    FfsParser parser(&model);
+    REQUIRE(parser.parse(image) == U_SUCCESS);
+    CHECK(ParserInvariants(&model).verify(image).empty());
+    CHECK(messageCount(parser, "BIOS Guard") == 0);
+    CHECK(countItems(model, Types::BiosGuardScript) == 2);
+    const UModelIndex index = firstItem(model, Types::BiosGuardScript);
+    REQUIRE(index.isValid());
+    CHECK(model.fullSize(index) == package.size());
+    const std::string info = str(model.info(index));
+    CHECK(info.find("\nData size: 400000h (4194304), not in the package\n") != std::string::npos);
+    CHECK(info.find("\nSignature: not verified, the data aren't in the package\n") != std::string::npos);
+    CHECK(ownProtections(model, index).find("signature not verified") != std::string::npos);
+}
+
+TEST_CASE("A BIOS Guard package with its data, or without them but with an unknown instruction, is no item")
+{
+    const std::string begin = instruction(0x01);
+    const std::string end = instruction(0xFF);
+    const std::string packages[] = {
+        scriptOf(begin + end, 0x10) + std::string(0x10, 'd'),
+        scriptOf(begin + instruction(0x18) + end, 0x400000),
+        scriptOf(begin + instruction(0x90, 0, 0, 3) + end, 0x400000), // A jump behind the end
+        scriptOf(begin + instruction(0x14, 0, 9) + end, 0x400000),    // An operand that has no meaning
+    };
+    for (size_t i = 0; i < sizeof(packages) / sizeof(packages[0]); i++) {
+        CAPTURE(i);
+        TreeModel model;
+        FfsParser parser(&model);
+        REQUIRE(parser.parse(imageWithControllerFirmware(packages[i])) == U_SUCCESS);
+        CHECK(countItems(model, Types::BiosGuardScript) == 0);
     }
 }
 
