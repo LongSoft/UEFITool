@@ -683,6 +683,7 @@ void parseGap(ParserContext & context, const UModelIndex & index, const UINT32 a
               const UModelIndex & before, const bool rawArea)
 {
     TreeModel* model = context.model;
+    const UModelIndex outerInsertionPoint = model->getInsertionPoint(); // Of a gap that this one lies in
     model->setInsertionPoint(before);
     if (!rawArea || U_STORES_NOT_FOUND == parseRawArea(context, index, areaOffset, areaSize)) {
         const UByteArray padding = model->body(index).mid(areaOffset, areaSize);
@@ -691,5 +692,5 @@ void parseGap(ParserContext & context, const UModelIndex & index, const UINT32 a
         else
             addPadding(model, model->headerSize(index) + areaOffset, padding, index);
     }
-    model->setInsertionPoint(UModelIndex());
+    model->setInsertionPoint(outerInsertionPoint);
 }

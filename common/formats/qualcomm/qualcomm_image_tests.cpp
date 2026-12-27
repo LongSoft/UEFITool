@@ -165,6 +165,23 @@ TEST_CASE("ELF files behind each other are items of their own, also a first one 
     CHECK(countItems(image.model, Types::QualcommHashSegment) == 2);
 }
 
+TEST_CASE("What follows an ELF file in front of an item found before keeps its place")
+{
+    std::string bytes(0x40000, '\xFF');
+    placeAmdDirectories(bytes, std::vector<std::string>());
+    const std::string file = elfFileWith("one").make();
+    const std::string volume = volumeWithFile();
+    bytes.replace(0x1000, file.size(), file);
+    bytes.replace(0x8000, volume.size(), volume);
+    const Parsed image(bytes);
+    const UModelIndex elf = firstItem(image.model, Types::QualcommImage);
+    const UModelIndex behind = firstItem(image.model, Types::Volume);
+    REQUIRE(elf.isValid());
+    REQUIRE(behind.isValid());
+    REQUIRE(image.model.parent(behind) == image.model.parent(elf));
+    CHECK(behind.row() == elf.row() + 2); // With a padding between them
+}
+
 TEST_CASE("An ELF file that isn't Qualcomm's stays a padding, and what is in it is found")
 {
     TestElfFile other;
