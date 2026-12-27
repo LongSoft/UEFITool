@@ -1,4 +1,4 @@
-/* builderconsole_tests.cpp
+/* console_tests.cpp
 
  Copyright (c) 2026, Nikolaj Schlej. All rights reserved.
  This program and the accompanying materials
@@ -16,12 +16,12 @@
 #include <string>
 #include <vector>
 
-#include "../../UEFIBuild/console.h"
+#include "../../common/console.h"
 #include "unit_tests.h"
 
 namespace {
 
-TEST_SUITE_BEGIN("builder console");
+TEST_SUITE_BEGIN("console");
 
 #if defined(_WIN32)
 
@@ -58,6 +58,19 @@ TEST_CASE("Text goes to the usual streams")
 }
 
 #endif
+
+TEST_CASE("The usual streams are as before once the ones for a console are gone")
+{
+    std::streambuf* const output = std::cout.rdbuf();
+    std::streambuf* const errors = std::cerr.rdbuf();
+    {
+        const ConsoleStreams streams;
+        CHECK(std::cout.rdbuf() == systemOutput().rdbuf());
+        CHECK(std::cerr.rdbuf() == systemErrors().rdbuf());
+    }
+    CHECK(std::cout.rdbuf() == output);
+    CHECK(std::cerr.rdbuf() == errors);
+}
 
 TEST_SUITE_END();
 

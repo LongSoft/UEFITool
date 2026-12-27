@@ -13,7 +13,7 @@ WITHOUT WARRANTIES OR REPRESENTATIONS OF ANY KIND, EITHER EXPRESS OR IMPLIED.
 
 #include "console.h"
 
-#include "../common/files.h"
+#include "files.h"
 
 #include <iostream>
 
@@ -130,3 +130,16 @@ std::ostream & systemErrors()
 }
 
 #endif
+
+ConsoleStreams::ConsoleStreams()
+    : output(std::cout.rdbuf(systemOutput().rdbuf())),
+      errors(std::cerr.rdbuf(systemErrors().rdbuf()))
+{ }
+
+ConsoleStreams::~ConsoleStreams()
+{
+    std::cout.flush();
+    std::cerr.flush();
+    std::cout.rdbuf(output);
+    std::cerr.rdbuf(errors);
+}

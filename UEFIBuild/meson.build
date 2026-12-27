@@ -4,7 +4,7 @@ executable(
     'uefibuild_main.cpp',
     'uefibuild.cpp',
     'arguments.cpp',
-    'console.cpp',
+    '../common/console.cpp',
   ],
   link_with: [
     uefitoolbuilder,

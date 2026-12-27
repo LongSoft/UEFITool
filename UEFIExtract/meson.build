@@ -6,6 +6,7 @@ executable(
     'patternfinder.cpp',
     'findcommand.cpp',
     'searchpattern.cpp',
+    '../common/console.cpp',
   ],
   link_with: [
     lzma,

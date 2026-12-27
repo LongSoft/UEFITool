@@ -16,6 +16,7 @@ SET(PROJECT_SOURCES
  patternfinder.cpp
  findcommand.cpp
  searchpattern.cpp
+ ../common/console.cpp
 )
 
 ADD_EXECUTABLE(UEFIExtract ${PROJECT_SOURCES} uefiextract.manifest)

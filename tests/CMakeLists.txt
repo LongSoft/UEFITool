@@ -209,7 +209,7 @@ ADD_EXECUTABLE(uefitool_unit_tests unit/unit_main.cpp unit/image_helpers.cpp
                unit/buildeffects_tests.cpp
                unit/buildoutcome_tests.cpp unit/buildreport_tests.cpp
                ../UEFIBuild/arguments.cpp unit/builderarguments_tests.cpp
-               ../UEFIBuild/console.cpp unit/builderconsole_tests.cpp
+               ../common/console.cpp unit/console_tests.cpp
                ../UEFITool/jpegreader.cpp unit/jpegreader_tests.cpp
                ../UEFITool/gifreader.cpp ../UEFITool/pcxreader.cpp ../UEFITool/tgareader.cpp
                ../UEFITool/webpreader.cpp unit/picturereaders_tests.cpp

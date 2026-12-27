@@ -28,6 +28,20 @@ std::vector<std::string> systemArguments(int argc, char* argv[]);
 std::ostream & systemOutput();
 std::ostream & systemErrors();
 
+// While there is one, std::cout and std::cerr write to these streams too, for code that knows only them
+class ConsoleStreams {
+public:
+    ConsoleStreams();
+    ~ConsoleStreams();
+
+private:
+    ConsoleStreams(const ConsoleStreams &);
+    ConsoleStreams & operator=(const ConsoleStreams &);
+
+    std::streambuf* output;
+    std::streambuf* errors;
+};
+
 #if defined(_WIN32)
 
 // The words of a command line behind the name of the program

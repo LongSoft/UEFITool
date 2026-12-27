@@ -14,6 +14,7 @@ WITHOUT WARRANTIES OR REPRESENTATIONS OF ANY KIND, EITHER EXPRESS OR IMPLIED.
 
 #include "../version.h"
 #include "../common/basetypes.h"
+#include "../common/console.h"
 #include "../common/ustring.h"
 #include "../common/filesystem.h"
 #include "../common/ffsparser.h"
@@ -133,7 +134,7 @@ template <typename T> static T valueFor(const std::vector<T> & values, const siz
     return values.size() == 1 ? values[0] : values[item];
 }
 
-int main(int argc, char* argv[])
+static int run(int argc, const char* const* argv)
 {
     initGuidDatabase("guids.csv");
     initKeyDatabase("leakedkeys.pem");
@@ -145,7 +146,7 @@ int main(int argc, char* argv[])
 
     // The option can come anywhere after the image path, and is taken out before the other arguments are read
     bool bruteForce = false;
-    std::vector<char*> args;
+    std::vector<const char*> args;
     for (int i = 0; i < argc; i++) {
         if (i >= 2 && !std::strcmp(argv[i], "--brute-force"))
             bruteForce = true;
@@ -373,4 +374,14 @@ int main(int argc, char* argv[])
     // If parameters are different, show version and usage information
     print_usage();
     return 1;
+}
+
+int main(int argc, char* argv[])
+{
+    const ConsoleStreams streams;
+    const std::vector<std::string> words = systemArguments(argc, argv);
+    std::vector<const char*> arguments(1, "UEFIExtract");
+    for (size_t i = 0; i < words.size(); i++)
+        arguments.push_back(words[i].c_str());
+    return run((int)arguments.size(), arguments.data());
 }

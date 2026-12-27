@@ -14,7 +14,7 @@ SET(PROJECT_SOURCES
  uefibuild_main.cpp
  uefibuild.cpp
  arguments.cpp
- console.cpp
+ ../common/console.cpp
 )
 
 ADD_EXECUTABLE(UEFIBuild ${PROJECT_SOURCES} uefibuild.manifest)

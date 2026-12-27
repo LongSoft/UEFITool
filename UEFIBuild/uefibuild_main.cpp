@@ -16,7 +16,7 @@ WITHOUT WARRANTIES OR REPRESENTATIONS OF ANY KIND, EITHER EXPRESS OR IMPLIED.
 #include <new>
 
 #include "../common/databases.h"
-#include "console.h"
+#include "../common/console.h"
 #include "uefibuild.h"
 
 // Without this the program would be aborted, which some systems report with the code for a refused change
