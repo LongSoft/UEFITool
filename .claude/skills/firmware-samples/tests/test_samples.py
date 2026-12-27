@@ -29,6 +29,12 @@ def write(path, data):
 
 
 class Files(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        # The sources that a corpus knows; a test that changes them writes them again
+        cls.projects = os.path.join(os.environ['UEFITOOL_CORPUS'], 'meta', 'projects.json')
+        write(cls.projects, b'{"source": "Some source"}')
+
     def setUp(self):
         self.dir = tempfile.mkdtemp()
 
@@ -411,6 +417,62 @@ class Files(unittest.TestCase):
         self.assertTrue(os.path.exists(picked))
         recorded = samples.read_json(os.path.join(corpus, 'meta', 'projects-picked-sources.json'))
         self.assertEqual(recorded, [['source-12-board-odd_name_1_.bin', source]])
+
+    def test_pick_refuses_a_folder_whose_tag_no_source_has(self):
+        # Such a folder, named after a date, gave the files names that can never change again
+        source = os.path.join(self.dir, 'round-2026-12', 'source-16-board', 'x', 'image.bin')
+        write(source, b'data')
+        listing = os.path.join(self.dir, 'list.txt')
+        samples.write_list(listing, [source])
+        self.addCleanup(samples.write_json, self.projects, {'source': 'Some source'})
+        sources = os.path.join(os.environ['UEFITOOL_CORPUS'], 'meta', 'projects-picked-sources.json')
+        self.addCleanup(os.remove, sources)
+        with contextlib.redirect_stdout(io.StringIO()):
+            samples.cmd_pick(argparse.Namespace(list=listing, again=False))
+        self.assertIn(['source-16-board-image.bin', source], samples.read_json(sources))
+        samples.write_json(self.projects, {'other': 'Another source'})
+        with self.assertRaisesRegex(SystemExit, 'samples.py tag.*source-16-board/x/image.bin'):
+            samples.cmd_pick(argparse.Namespace(list=listing, again=False))
+
+    def test_pick_leaves_out_a_windows_program_and_says_what_to_do(self):
+        paths = [os.path.join(self.dir, 'source-17-board', 'x', name) for name in ('update.fd', 'image.bin')]
+        write(paths[0], b'MZ' + bytes(100))
+        write(paths[1], b'image')
+        listing = os.path.join(self.dir, 'list.txt')
+        samples.write_list(listing, paths)
+        sources = os.path.join(os.environ['UEFITOOL_CORPUS'], 'meta', 'projects-picked-sources.json')
+        self.addCleanup(os.remove, sources)
+        with contextlib.redirect_stdout(io.StringIO()) as out:
+            samples.cmd_pick(argparse.Namespace(list=listing, again=False))
+        self.assertIn('left out, a Windows program: take the image out of it: ' + paths[0], out.getvalue())
+        self.assertEqual([n for n, _ in samples.read_json(sources)], ['source-17-board-image.bin'])
+
+    def test_a_corpus_can_begin_with_nothing(self):
+        corpus = os.path.join(self.dir, 'corpus')
+        image = os.path.join(self.dir, 'source-18-board', 'x', 'board.bin')
+        write(image, bytes(16) + samples.DESCRIPTOR + bytes(range(256)) * 512)
+        listing = os.path.join(self.dir, 'list.txt')
+        import harness
+        saved = samples.CORPUS, samples.record_new, harness.require_current
+        self.addCleanup(lambda: [setattr(samples, 'CORPUS', saved[0]), setattr(samples, 'record_new', saved[1]),
+                                 setattr(harness, 'require_current', saved[2])])
+        recorded = []
+        samples.CORPUS = corpus
+        samples.record_new = lambda names, as_built=False: recorded.extend(names)
+        harness.require_current = lambda *args: None
+        with contextlib.redirect_stdout(io.StringIO()):
+            samples.cmd_tag(argparse.Namespace(tag='source', description='Some source'))
+            samples.cmd_collect(argparse.Namespace(roots=[self.dir], out=listing, exclude=[]))
+            samples.cmd_pick(argparse.Namespace(list=listing, again=False))
+            samples.cmd_curate(argparse.Namespace(as_built=False))
+        self.assertEqual(recorded, ['source-18-board-board.bin'])
+        self.assertEqual(os.listdir(os.path.join(corpus, 'images')), recorded)
+
+    def test_curate_names_the_new_files_that_it_left_out(self):
+        output = ('left out: downloads/projects-picked/old.bin (no firmware signature)\n'
+                  'left out: downloads/projects-picked/new.bin (no firmware signature)\n12 images\n')
+        self.assertEqual(samples.newly_left_out(output, {'downloads/projects-picked/old.bin'}),
+                         ['downloads/projects-picked/new.bin (no firmware signature)'])
 
     def test_pick_leaves_out_an_excluded_file_and_says_why(self):
         # Curating leaves such a file out without a word, so the image was missing with no reason in sight

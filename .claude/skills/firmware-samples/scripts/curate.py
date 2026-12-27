@@ -13,7 +13,9 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from unpack import is_text  # noqa: E402
 
 root = sys.argv[1]
-issues = {i['number']: i for i in json.load(open(os.path.join(root, 'meta', 'issues_all.json')))}
+# The titles of UEFITool's issues, for images from there. A corpus without such images needs no list of them
+ISSUES_FILE = os.path.join(root, 'meta', 'issues_all.json')
+issues = {i['number']: i for i in json.load(open(ISSUES_FILE))} if os.path.exists(ISSUES_FILE) else {}
 # The sources images were picked from; meta/projects/<tag>.json can hold the titles of a source's numbers
 PROJECTS_FILE = os.path.join(root, 'meta', 'projects.json')
 # The tag of each source with its description; the corpus keeps them
@@ -51,6 +53,19 @@ def classify(issue, base, has_fw):
         return 'crash-regression'
     return 'firmware' if has_fw else 'unknown'
 
+def project_of(origin):
+    """(tag, number) of a file picked from a source, or None for the user's issues and local collections"""
+    m = re.match(r'^([a-z]+)-(\d{1,6})-', origin)  # the numbers of some sources have six digits
+    return (m.group(1), int(m.group(2))) if m and m.group(1) in PROJECTS else None
+
+
+def tell_left_out(entry):
+    """Names a file that somebody picked from a source, as nothing else shows that it isn't in the corpus"""
+    if project_of(entry['origin']):
+        reason = 'a Windows program' if entry['magic'] == 'pe' else 'no firmware signature'
+        print('left out: %s (%s)' % (entry['path'], reason))
+
+
 # An origin that starts with a known tag but doesn't match the project pattern would be named as a local
 # collection, and corpus names never change: stop before naming anything
 untagged = sorted({e['origin'] for mpath in sys.argv[2:] for e in json.load(open(mpath))['entries']
@@ -81,20 +96,21 @@ for mpath in sorted(sys.argv[2:]):
             archives.append(e['path'])
             continue
         if not has_fw and (ext in SKIP_EXT or e['size'] < 4096 or e['magic'] == 'pe'):
+            tell_left_out(e)
             continue
         seen.add(e['sha256'])
         m = re.match(r'^(\d{1,4})-', e['origin'])  # issue numbers only; hash-prefixed names must not match
         issue = int(m.group(1)) if m else None
-        pm = re.match(r'^([a-z]+)-(\d{1,6})-', e['origin'])  # the numbers of some sources have six digits
-        project = pm.group(1) if pm and pm.group(1) in PROJECTS else None
-        project_issue = int(pm.group(2)) if project else None
+        project, project_issue = project_of(e['origin']) or (None, None)
         if issue is None and not any(not h.endswith('?') for h in e['hints']):  # weak hints ('?') don't count
             # Local collections are mostly legacy BIOS/EC dumps; keep only files with UEFI/Intel/AMD signatures
             skipped_local[os.path.splitext(e['path'])[1].lower() or '(none)'] += 1
+            tell_left_out(e)
             continue
         if issue is None and e['magic'] == 'pe':
             # Local collections: executables are flashers/updaters (their payloads are unpacked separately)
             skipped_local['(executable)'] += 1
+            tell_left_out(e)
             continue
         base = re.sub(r'[^A-Za-z0-9._+-]', '_', os.path.basename(e['path']))[:80]
         if project:

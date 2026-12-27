@@ -27,8 +27,7 @@ path per line. The corpus layout is in `references/corpus.md`.
 ## Where images come from
 
 - **Your own devices:** dumps of their flash chips, and the vendor's update packages for them. They have no number
-  and go
-  in as `ROOT/<tag>-0-<label>/dl/`; add the tag first (`samples.py tag`).
+  and go in as `ROOT/<tag>-0-<label>/dl/`; add the tag first (`samples.py tag`).
 - **A format only crafted images reach:** `harness.py coverage --only-in crafted` (the `uefitool-harness`
   skill) lists the parser code no real image reaches; those formats need images most. Support for a new
   format waits for its first real image (AGENTS.md, real samples first). The formats deferred so far are in
@@ -38,26 +37,26 @@ path per line. The corpus layout is in `references/corpus.md`.
 
 ## Steps
 
+A new corpus needs nothing in advance: the steps make `~/UEFITool-corpus` as they go.
+
 1. **Set up:** put each sample into `ROOT/<source>-<number>-<label>/dl/`. The source is a short lowercase tag (see
-   the
-   corpus's `meta/projects.json`), the number is 0 or tells samples of one source apart, and the name gives every
-   later
-   step the sample's origin. A file saved without an extension is fine: archives are recognised by their first
-   bytes. A folder goes in with `samples.py stage SOURCE... ROOT/<folder>`, which zips folders, because `unpack`
-   skips folders in `dl/` (it says so for each).
-2. **Unpack:** `samples.py unpack ROOT`. It runs innoextract, BIOSUtilities, 7zz and unar on installers, 7zz
-   or unar on archives (and on archives inside them, found by name or first bytes, tar by its `ustar` at
-   101h), 7zz on shell scripts with an archive appended (Dell's Linux `.BIN` packages), then BIOSUtilities
-   over everything unpacked, which opens the flash tools' own self-extractors (Insyde iFdPacker, for one).
-   It goes on level by level until nothing new unpacks, opens programs that carry an archive after their code
-   with 7zz (Intel's ME update tool with its `me.bin`), and decodes five vendor formats itself: ThinkPad
-   `.FL1`, Dell `$RBU`, HP's signed BIOS packages, Microsoft's Surface capsules, and Intel flash images behind
-   controller firmware (see `references/corpus.md`). For a format nothing opens, unpack it by hand into `x/`
-   and add an unpacker with a test. Intel's `.BIO` updates need a dump of the same board to become an image:
+   the corpus's `meta/projects.json`), the number is 0 or tells samples of one source apart, and the name gives
+   every later step the sample's origin. A file saved without an extension is fine: archives are recognised by
+   their first bytes. A folder goes in with `samples.py stage SOURCE... ROOT/<folder>`, which zips folders, because
+   `unpack` skips folders in `dl/` (it says so for each).
+2. **Unpack:** `samples.py unpack ROOT`. It runs innoextract, BIOSUtilities, 7zz and unar on installers, 7zz or
+   unar on archives (and on archives inside them, found by name or first bytes, tar by its `ustar` at 101h), 7zz on
+   shell scripts with an archive appended (Dell's Linux `.BIN` packages), then BIOSUtilities over everything
+   unpacked, which opens the flash tools' own self-extractors (Insyde iFdPacker, for one). It also opens the
+   archives in what it unpacked, up to eight levels deep, and programs that carry an archive after their code with
+   7zz (Intel's ME update tool with its `me.bin`), and decodes five vendor formats itself: ThinkPad `.FL1`, Dell
+   `$RBU`, HP's signed BIOS packages, Microsoft's Surface capsules, and Intel flash images behind controller
+   firmware (see `references/corpus.md`). For a format nothing opens, unpack it by hand into `x/` and add an
+   unpacker with a test. Intel's `.BIO` updates need a dump of the same board to become an image:
    `scripts/intel_bio.py`, see `references/intel-bio.md`. Folders in `dl/`, such as the one megadl leaves, are
    skipped.
 3. **Collect:** `samples.py collect ROOT --out ROOT/candidates.txt --exclude <earlier lists>`. It keeps files
-   of 64 KB to 256 MB that aren't executables, pictures, text or archives, and aren't already in the corpus or
+   of 64 KB to 256 MB that aren't Windows programs, pictures, text or archives, and aren't already in the corpus or
    an earlier list.
 4. **Check:** `samples.py check ROOT/candidates.txt`. Every candidate goes through the harness builds:
    - plain treecheck: parse status and violations;
@@ -65,18 +64,22 @@ path per line. The corpus layout is in `references/corpus.md`.
    - Qt model test;
    - the root item type.
 
-   A `BAD` line is a parser bug to fix before anything is added (see the `uefitool-harness` skill). A `NOFW`
-   line parsed, but the parser found nothing in it but padding, such as a second SPI chip's dump: don't pick
-   it. ME region files and the update images of ME 8 and later parse as ME regions, ME 6 and 7 update images
-   as ME update images, and files holding one CSE partition, such as Integrated Sensor Hub updates, as that
-   partition: all are firmware to pick. Each line counts the image's messages, and the leaked-key messages
-   follow it.
-   A `wanted:` line names a format whose support waits for a real image: pick the image, and tell the user.
-   A `TEXT` line is a text file, such as hex records with a capsule header, which curate leaves out.
+   It runs the builds as they are, so build first. A `BAD` line is a parser bug to fix before anything is added
+   (see the `uefitool-harness` skill), or an image that takes over 30 seconds: try that one again on a quiet
+   machine. A `NOFW` line parsed, but the parser found nothing in it but padding, such as a second SPI chip's dump:
+   don't pick it. ME region files and the update images of ME 8 and later parse as ME regions, ME 6 and 7 update
+   images as ME update images, and files holding one CSE partition, such as Integrated Sensor Hub updates, as that
+   partition: all are firmware to pick. Each line counts the image's messages, and the leaked-key messages follow
+   it. A `wanted:` line names a format whose support waits for a real image: pick the image, and tell the user. A
+   `TEXT` line is a text file, such as hex records with a capsule header, which curate leaves out.
 
    Read the messages of the good ones as well: an error on an undamaged vendor image, or an offset that can't be,
    is more often a mistake of the parser than of the image. The descriptor's checks (IFD-012 and IFD-013) can be
    right on a coreboot image: look at the bytes that differ.
+   - Group the warnings of all new images by their number, and look at one image for each number that several
+     undamaged ones have. A rule that is too strict shows this way.
+   - An image of a processor that `common/knownprocessors.cpp` lacks makes UEFITool ask its user for a sample. Once
+     the images are parsed right, the processor goes into that list, as a change of its own.
    - Two images are compared by their files, as a set of GUIDs and body hashes. A script that sums the data of
      FFS files leaves out the 2-byte tail of FFSv1 files.
    - Write a GUID as UEFITool shows it, never as the hex of its first bytes.
@@ -95,7 +98,11 @@ path per line. The corpus layout is in `references/corpus.md`.
    - A file on the corpus's exclusion list is left out, with the reason. Read it again when the parser has learned
      something since: a container that was replaced by the image in it is a sample of the container today. `pick
      --again` brings such a file back.
-   - A new source tag needs an entry in the corpus's `meta/projects.json`: `samples.py tag TAG DESCRIPTION`.
+   - A Windows program is left out, whatever its name ends in (`.fd` and `.rom` too): take the image out of it. In
+     flashers it is often a resource that begins with `$_IFLASH_BIOSIMG` and the size.
+   - A new source tag needs an entry in the corpus's `meta/projects.json`: `samples.py tag TAG DESCRIPTION`. The
+     name comes from the first folder of the path that looks like `<tag>-<number>-`, and one with an unknown tag,
+     such as your own folder named after a date, is refused.
 6. **Curate:** `samples.py curate`. It stops first when a build the corpus backends run is stale. It rebuilds
    the manifest and `images/`, then checks every old name still holds the same file; otherwise it restores
    `images/` and stops. Then it records baselines for the new images on the corpus set's backends, and fails
@@ -104,13 +111,14 @@ path per line. The corpus layout is in `references/corpus.md`.
      change. Curate when the working tree's parser is the committed one.
    - Curate swaps `images/`, so no `check`, `record` or `distill` may run meanwhile.
    - It prints each new name with its source. Names never change once recorded, so read them now; an origin
-     that starts with a known tag but has no number stops it before anything is named.
-     Renaming images added by mistake is in `references/corpus.md`.
-   - Only files with a strong firmware signature get in; weak-only matches stay out. The signatures are
-     `HINTS` in `scripts/unpack.py`; capsule GUIDs and the mark of a PFR capsule count only at the start of a file.
-     The flash of a Thunderbolt controller counts only with the pointers that lead to its labels.
-     A picked file without one only shows in the count behind "without firmware signatures, not included", so
-     look at that line and find out why.
+     that starts with a known tag but has no number stops it before anything is named. Renaming images added by
+     mistake is in `references/corpus.md`.
+   - `LEFT OUT:` names each file picked since the last time that it didn't take, with the reason. Find out why.
+   - It wants current builds. While somebody changes the parser, give it copies of the programs of the last commit
+     (`harness.py copy-programs DIR`, `UEFITOOL_BUILDS=DIR`, `--as-built`).
+   - Only files with a strong firmware signature get in; weak-only matches stay out. The signatures are `HINTS` in
+     `scripts/unpack.py`; most capsule GUIDs and the mark of a PFR capsule count only at the start of a file. The
+     flash of a Thunderbolt controller counts only with the pointers that lead to its labels.
    - Curate rebuilds only the projects manifest. After changing `HINTS`, run `samples.py rehint` to
      recompute the hints of every manifest, then `curate`, and check that no image was added or lost.
    - Finish with `harness.py check`; nothing old may change.

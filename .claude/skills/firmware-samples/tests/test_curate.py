@@ -80,6 +80,25 @@ class Curate(unittest.TestCase):
         self.assertEqual(os.stat(image).st_ino,
                          os.stat(os.path.join(self.root, 'extracted/005-bios.zip/BIOS.ROM')).st_ino)
 
+    def test_each_file_of_a_source_that_is_left_out_is_named_with_the_reason(self):
+        manifest = os.path.join(self.root, 'meta', 'manifest_test.json')
+        with open(manifest) as f:
+            data = json.load(f)
+        # Bytes that no text has, as text files are left out without a word
+        for name, content, hints, magic in (('source-15-weak.bin', b'\x01\xF1' * 0x1800, ['bpdt?'], None),
+                                            ('source-17-nothing.bin', b'\x02\xF2' * 0x400, [], None),
+                                            ('source-16-tool.bin', IFD + b'7', ['ifd'], 'pe')):
+            path = 'downloads/projects/' + name
+            data['entries'].append(leaf(self.root, path, content, name, hints, magic=magic))
+        write_json(manifest, data)
+        r = subprocess.run([sys.executable, '-I', os.path.join(SCRIPTS, 'curate.py'), self.root, manifest],
+                           capture_output=True, text=True, cwd=self.root)
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertEqual([l for l in r.stdout.splitlines() if l.startswith('left out: ')],
+                         ['left out: downloads/projects/source-15-weak.bin (no firmware signature)',
+                          'left out: downloads/projects/source-17-nothing.bin (no firmware signature)',
+                          'left out: downloads/projects/source-16-tool.bin (a Windows program)'])
+
     def test_an_archive_leaf_is_not_an_image(self):
         # A cabinet's stored data holds firmware signatures, but its bytes are not an image
         manifest = os.path.join(self.root, 'meta', 'manifest_test.json')

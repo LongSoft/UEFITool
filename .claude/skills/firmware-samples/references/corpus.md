@@ -7,7 +7,7 @@ Real firmware images, kept local because they are vendor binaries: never commit 
 ```
 ~/UEFITool-corpus/            (UEFITOOL_CORPUS)
   images/          flat, deduplicated corpus: hardlinks into extracted/ and downloads/; the input of the tests
-  corpus.json      one record per image: name, sha256, size, class, signature hints, the issue it came from
+  corpus.json      one record per image: name, sha256, size, class_, signature hints, the issue it came from
                    and its title, the archive chain
   exclude.json     sha256 -> reason, for files that pass the filters but aren't firmware (flashing tools)
   meta/            issue dumps, titles by source (projects/<tag>.json), per-source manifests
@@ -32,13 +32,20 @@ Names never change once an image is in: baselines are stored by name.
 - `L-<path>`: from a local collection, the relative path with every run of other characters made one `_`.
 - A name already taken gets the first 8 hex digits of the file's sha256 after its prefix.
 
-Images just added under a wrong name, before anything refers to them, can still be renamed: move their
-baselines aside, drop their records from `corpus.json`, fix what named them (the sample folder or the tag),
-curate again, and compare the new baselines with the old ones, which must differ in nothing.
+Images just added under a wrong name, before anything refers to them, can still be renamed: move their baselines
+aside, and drop their records from `corpus.json`. Their copies in `downloads/projects-picked/` have the wrong name
+too: delete those with their lines in `meta/projects-picked-sources.json`. Then fix what named them (the sample
+folder or the tag), pick and curate again, and compare the new baselines with the old ones, which must differ in
+nothing.
 
-## Classes in corpus.json
+**Removing an image,** only when the user asks for it: name its hash with the reason in `exclude.json`, take its
+record out of `corpus.json`, move its baselines aside, and curate. `curate` stops when a name of `corpus.json` is
+gone, so the record goes first. The file itself stays under `downloads/` or `extracted/`.
 
-- `firmware`: at least one strong UEFI, Intel, AMD, coreboot or NVRAM signature (hints without `?`).
+## Classes (`class_` in corpus.json)
+
+- `firmware`: at least one UEFI, Intel, AMD, coreboot or NVRAM signature. A file that isn't from a UEFITool issue
+  needs a strong one, a hint without `?`.
 - `unknown`: no signature, kept on purpose as negative samples, such as EC firmware or a descriptor-only image.
 - `crash-regression`: fuzzer inputs from UEFITool issues, malformed on purpose. They must not crash or hang.
 
@@ -47,8 +54,9 @@ curate again, and compare the new baselines with the old ones, which must differ
 - UEFIExtract resolves symlinks, and writes its output next to the target. Tools work on copies, clones or
   hardlinks, never symlinks.
 - UEFITool's own binaries, AFU and vendor flashers contain `_FVH` and `$FPT`, so a signature alone can't tell a
-  tool from an image. Mach-O, BOM and text files are always left out; MZ and ELF files stay, because some
-  images come wrapped in an executable and Qualcomm XBL is an ELF. Known tools go into `exclude.json`.
+  tool from an image. Mach-O, BOM and text files are always left out, and `collect` and `pick` leave out Windows
+  programs (`MZ`) as well: an image that comes wrapped in one is taken out of it. ELF files stay, as Qualcomm XBL
+  is one. Known tools go into `exclude.json`.
 - A file that starts with FFh bytes must not count as text.
 - An archive the manifest kept as a leaf (a cabinet, bzip2, xz, or anything nested too deep) never becomes an
   image, even with firmware signatures in its stored data: curate lists it, and `samples.py unpack` opens it.

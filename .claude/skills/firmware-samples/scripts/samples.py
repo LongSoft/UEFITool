@@ -471,8 +471,14 @@ def sha256(path):
         return hashlib.sha256(f.read()).hexdigest()
 
 
+def corpus_images():
+    """The records of the images in the corpus, none for one that nothing was added to yet"""
+    path = os.path.join(CORPUS, 'corpus.json')
+    return read_json(path) if os.path.exists(path) else []
+
+
 def cmd_collect(a):
-    known = {c['sha256'] for c in read_json(os.path.join(CORPUS, 'corpus.json'))}
+    known = {c['sha256'] for c in corpus_images()}
     for lst in a.exclude:
         known |= {sha256(p) for p in read_list(lst) if os.path.exists(p)}
     out, seen = [], set()
@@ -575,9 +581,20 @@ def short_name(name, limit=110):
     return stem[:limit - len(ext)] + ext if 0 < len(ext) <= 10 else name[:limit]
 
 
+def sample_of(path, tags):
+    """(sample folder, source tag, number) of a file: the first folder of its path named after a known source"""
+    for part in path.split(os.sep):
+        m = re.match(r'^([a-z]+)-(\d+)-', part)
+        if m and m.group(1) in tags:
+            return part, m.group(1), m.group(2)
+    sys.exit('no folder of this path is named <source>-<number>-<label> after a source in meta/projects.json; add '
+             'the source with samples.py tag, as names never change: ' + path)
+
+
 def cmd_pick(a):
     """The sample directory name gives the source tag and the number, ROOT/<source>-<number>-<label>/... A file
     that exclude.json names is left out with its reason, or comes back with --again"""
+    tags = read_json(os.path.join(CORPUS, 'meta', 'projects.json'))
     excluded_path = os.path.join(CORPUS, 'exclude.json')
     excluded = read_json(excluded_path) if os.path.exists(excluded_path) else {}
     paths = []
@@ -586,6 +603,10 @@ def cmd_pick(a):
         if digest in excluded and not a.again:
             print('left out, %s: %s' % (excluded[digest], path))
             continue
+        if head(path, 2) == b'MZ':
+            print('left out, a Windows program: take the image out of it: ' + path)
+            continue
+        sample_of(path, tags)
         if excluded.pop(digest, None):
             write_json(excluded_path, excluded)
         paths.append((path, digest))
@@ -602,8 +623,7 @@ def cmd_pick(a):
         if any(os.path.exists(c) and sha256(c) == digest for c in copies[path]):
             print('already picked: ' + path)
             continue
-        sample = next(part for part in path.split(os.sep) if re.match(r'^[a-z]+-\d+-', part))
-        tag, issue = re.match(r'^([a-z]+)-(\d+)-', sample).groups()
+        sample, tag, issue = sample_of(path, tags)
         # The sample folder's label goes into the name: unpackers name every output of a package alike
         prefix = re.sub(r'[^A-Za-z0-9._+-]+', '_', sample).strip('_')
         base = re.sub(r'[^A-Za-z0-9._+-]+', '_', os.path.basename(path)).strip('_')
@@ -614,7 +634,7 @@ def cmd_pick(a):
         names.add(name)
         sources.append([name, path])
     write_json(sources_path, sources)
-    print(len(sources), 'picked files in total; add new source tags to meta/projects.json')
+    print(len(sources), 'picked files in total')
 
 
 def corpus_backends():
@@ -623,23 +643,32 @@ def corpus_backends():
     return harness.SETS['corpus'][1]
 
 
-def record_new(names):
+def record_new(names, as_built=False):
     """Records the baselines of new images; a failure ends the command with the images left without them"""
     r = subprocess.run([sys.executable, '-I', HARNESS, 'record', '--set', 'corpus', '--backends',
-                        ','.join(corpus_backends())] + names)
+                        ','.join(corpus_backends())] + ['--as-built'] * as_built + names)
     if r.returncode:
         sys.exit('record failed, so these images have no baselines yet: ' + ' '.join(names))
+
+
+def newly_left_out(output, known):
+    """The files that curate.py says it left out, but for those that were picked before this time"""
+    found = re.findall(r'^left out: ((.*) \([^()]*\))$', output, re.M)
+    return [line for line, path in found if path not in known]
 
 
 def cmd_curate(a):
     # Stale builds would make record refuse after images/ changed, leaving the new images without baselines
     import harness  # noqa: E402
-    harness.require_current(corpus_backends())
-    old = {c['name']: c['sha256'] for c in read_json(os.path.join(CORPUS, 'corpus.json'))}
+    harness.require_current(corpus_backends(), a.as_built)
+    old = {c['name']: c['sha256'] for c in corpus_images()}
+    manifest = os.path.join(CORPUS, 'meta', 'manifest_projects.json')
+    known = {e['path'] for e in read_json(manifest)['entries']} if os.path.exists(manifest) else set()
     r = run([sys.executable, '-I', os.path.join(SCRIPTS, 'unpack.py'), 'downloads/projects-picked',
              'extracted/projects-picked', 'meta/manifest_projects.json'], cwd=CORPUS, timeout=7200)
     print(r.stdout.strip().splitlines()[-1] if r and r.stdout.strip() else 'unpack.py failed')
     images, backup = os.path.join(CORPUS, 'images'), os.path.join(CORPUS, 'images.bak')
+    os.makedirs(images, exist_ok=True)
     os.rename(images, backup)
     manifests = sorted(os.path.join('meta', f) for f in os.listdir(os.path.join(CORPUS, 'meta'))
                        if f.startswith('manifest_') and f.endswith('.json'))
@@ -649,7 +678,9 @@ def cmd_curate(a):
         os.rename(backup, images)
         sys.exit('curate.py failed, images/ restored:\n' + ((r.stdout + r.stderr).strip() if r else 'timeout'))
     print(r.stdout.strip().splitlines()[-1])
-    new = {c['name']: c['sha256'] for c in read_json(os.path.join(CORPUS, 'corpus.json'))}
+    for line in newly_left_out(r.stdout, known):
+        print('LEFT OUT: ' + line)
+    new = {c['name']: c['sha256'] for c in corpus_images()}
     changed = [n for n in old if new.get(n) != old[n]]
     if changed:
         # An old image lost its name or file: put the old images back and stop
@@ -660,11 +691,11 @@ def cmd_curate(a):
     added = sorted(set(new) - set(old))
     print('%d images, %d new' % (len(new), len(added)))
     # Names never change once recorded, so read each new one, and the project it was given, now
-    projects = {c['name']: c.get('project') for c in read_json(os.path.join(CORPUS, 'corpus.json'))}
+    projects = {c['name']: c.get('project') for c in corpus_images()}
     for n in added:
         print('  %s  (%s)' % (n, projects.get(n) or 'no project'))
     if added:
-        record_new(added)
+        record_new(added, a.as_built)
 
 
 def cmd_rehint(a):
@@ -693,7 +724,8 @@ def main():
     s.add_argument('--exclude', nargs='*', default=[])
     s = sub.add_parser('check'); s.add_argument('list'); s.add_argument('--jobs', type=int, default=4)
     s = sub.add_parser('pick'); s.add_argument('list'); s.add_argument('--again', action='store_true')
-    sub.add_parser('curate')
+    s = sub.add_parser('curate')
+    s.add_argument('--as-built', action='store_true', help='also with builds of other sources, such as copies')
     sub.add_parser('rehint')
     a = p.parse_args()
     globals()['cmd_' + a.cmd](a)
