@@ -137,12 +137,16 @@ static void recordSlicSignature(ParserContext & context, const UModelIndex & mar
     context.addOwnProtection(marker, protection);
 }
 
+// A signature is a number with its highest byte first, and never that small
+static const int ZEROS_OF_UNSET_SIGNATURE = 16;
+
 // Finds the keys of the image that are set, and tells whether the marker's signature is. Where they aren't, both
-// have the same data, or the signature has bytes of one value
+// have the same data, or the signature has bytes of one value or begins with zeros
 static bool findSlicKeys(ParserContext & context, const UByteArray & signature, std::vector<UModelIndex> & keys)
 {
     const std::vector<UModelIndex> & all = context.itemsToVerify[ItemLists::SlicPubkeys];
-    bool isSignatureSet = !isUniformByte(signature, (UINT8)signature.at(0));
+    bool isSignatureSet = !isUniformByte(signature, (UINT8)signature.at(0))
+        && !isUniformByte(signature.left(ZEROS_OF_UNSET_SIGNATURE), 0);
     for (size_t i = 0; i < all.size() && i < MAX_VERIFIED_ITEMS; i++) {
         const UByteArray keyBytes = context.model->header(all[i]);
         const ByteReader reader(keyBytes);

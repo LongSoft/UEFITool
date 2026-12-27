@@ -237,8 +237,11 @@ TEST_CASE("A SLIC key and marker in files are items too, and are not set when bo
     CHECK(unset.find("signature") == std::string::npos);
     CHECK(unset.find("SLIC marker is invalid") == std::string::npos);
 
+    // The zeros at the start are none of a signature, whatever the key has
+    CHECK(slicFilesInfo(slicPubkey(), marker).find("\nSignature: not set") != std::string::npos);
+
     // Other data than that of an unset key can be a signature, whose key isn't there
-    marker[sizeof(SLIC_MARKER) - 1] = '\1';
+    marker[offsetof(SLIC_MARKER, Signature)] = '\1';
     CHECK(slicFilesInfo(key, marker).find("\nSignature: not verified, the image doesn't hold the key")
           != std::string::npos);
 
