@@ -204,9 +204,14 @@ static LayoutItem layoutItemOf(const TreeModel* model, const StayReason & reason
         item.offset = facts.newSize - (facts.oldSize - item.offset) + oldSize - item.size;
         item.isFixed = true;
     }
-    // The old place can be a wrong one for the data behind a header of another size
-    const bool hasOtherHeader = isFile && item.alignedOffset != model->headerSize(part.index);
-    const bool isUnaligned = hasOtherHeader && (item.offset + item.alignedOffset) % item.alignment != 0;
+    // The old place can be a wrong one for data behind a header of another size, or that asks for more alignment
+    const UByteArray oldBytes = model->header(part.index);
+    EFI_FFS_FILE_HEADER oldHeader;
+    bool asksForOther = false;
+    if (isFile && ByteReader(oldBytes).read(0, oldHeader))
+        asksForOther = item.alignedOffset != model->headerSize(part.index)
+            || item.alignment != fileAlignment(oldHeader.Attributes, facts.revision);
+    const bool isUnaligned = asksForOther && (item.offset + item.alignedOffset) % item.alignment != 0;
     if (isUnaligned && !item.isFixed)
         item.offset = UINT32_MAX;
     return item;

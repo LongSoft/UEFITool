@@ -1075,6 +1075,32 @@ TEST_CASE("A file that replaces another one gets the state that the volume needs
     CHECK(image.substr(0x48, other.size()) == other);
 }
 
+TEST_CASE("A file that replaces another one goes to a place with the alignment it asks for")
+{
+    const Parsed before(volumeOf(fileWith('A', 0x21), fileWith('B', 0x20), fileWith('C', 0x20)));
+    const UINT8 alignment128 = 0x10; // The attribute for data at a multiple of 80h
+    const size_t sizes[] = { 0x20, 0x10, 0x90 };
+    for (size_t i = 0; i < sizeof(sizes) / sizeof(sizes[0]); i++) {
+        CAPTURE(i);
+        const std::string file = ffsFile('N', EFI_FV_FILETYPE_RAW, std::string(sizes[i], 'N'), alignment128);
+        std::string image;
+        REQUIRE(built(before, replacing(before.file('B'), file, false), image).error == ReplaceErrors::None);
+        const Parsed after(image);
+        const UModelIndex found = after.file('N');
+        CHECK((after.model.offset(found) + after.model.headerSize(found)) % 0x80 == 0);
+        CHECK(after.place('A') == before.place('A'));
+        CHECK(after.messages == before.messages);
+    }
+    // One that asks for nothing new stays, though its data was never where it asks
+    const std::string unaligned = ffsFile('B', EFI_FV_FILETYPE_RAW, std::string(0x20, 'B'), alignment128);
+    const Parsed wrong(volumeOf(fileWith('A', 0x21), unaligned, fileWith('C', 0x20)));
+    std::string other = unaligned;
+    other[other.size() - 1] = 'b';
+    std::string image;
+    REQUIRE(built(wrong, replacing(wrong.file('B'), other, false), image).error == ReplaceErrors::None);
+    CHECK(Parsed(image).place('B') == wrong.place('B'));
+}
+
 TEST_CASE("A file that is removed leaves a pad file or free space")
 {
     const Parsed before(volumeOf(fileWith('A', 0x100), fileWith('B', 0x100), fileWith('C', 0x100)));
