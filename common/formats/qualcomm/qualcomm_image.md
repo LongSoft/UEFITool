@@ -84,6 +84,7 @@ loaded to, and not from its place in the file.
 | Number | Level | Message | Cause |
 |--------|-------|---------|-------|
 | QCOM-001 | error | Hash of segment ... is invalid | the data of the segment changed |
+| QCOM-004 | warning | Segment ... is a second one with hashes, and no hash covers it | real files have one such segment. Only the first one is read |
 
 ## What isn't known
 

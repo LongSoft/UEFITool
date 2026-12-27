@@ -302,6 +302,24 @@ TEST_CASE("Each of several overlapping segments has a hash of its own")
     CHECK(info.find("Hash of segment 4: valid") != std::string::npos);
 }
 
+TEST_CASE("Only the first hash segment has the hashes, and another one is a segment without any")
+{
+    TestElfFile file = elfFileWith(volumeWithFile());
+    file.add(TestSegment(QualcommSegments::Hashes, std::string(0x400, '3')));
+    const Parsed image(AROUND + hashedElfFile(file, uefiHashes()));
+    CHECK(countItems(image.model, Types::QualcommHashSegment) == 1);
+    CHECK(image.messagesWith("Hash of segment") == 0);
+    const UModelIndex item = firstItem(image.model, Types::QualcommImage);
+    const UModelIndex second = childrenOf(image.model, item).back();
+    CHECK(image.model.type(second) == Types::ElfSegment);
+    CHECK(image.model.records(second, RecordKinds::Integrity).empty());
+    CHECK(image.model.records(second, RecordKinds::StoredHash).empty());
+    const std::string info = str(image.model.info(second));
+    CHECK(info.find("Hash: not verified, the file has another segment with hashes") != std::string::npos);
+    CHECK(info.find("Version: ") == std::string::npos);
+    CHECK(image.messagesWith("Segment 3 is a second one with hashes, and no hash covers it") == 1);
+}
+
 TEST_CASE("A hash segment without a table that fits says so, and nothing is verified")
 {
     const Parsed image(AROUND + elfFileWith(volumeWithFile()).make());

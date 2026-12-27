@@ -33,6 +33,7 @@ enum QualcommMessage {
     SegmentHashInvalid = MessageFormats::Qualcomm + 1,
     SignatureInvalid = MessageFormats::Qualcomm + 2,
     CertificatesInvalid = MessageFormats::Qualcomm + 3,
+    SecondHashSegment = MessageFormats::Qualcomm + 4,
 };
 }
 

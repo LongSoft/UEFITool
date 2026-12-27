@@ -49,6 +49,7 @@ struct SegmentHash {
 };
 
 struct ImageHashes {
+    size_t group; // Of the segment with them, or the number of all groups
     bool hasTable;
     QualcommHashSegment segment;
     std::vector<SegmentHash> hashes;
@@ -243,6 +244,7 @@ static ImageHashes verifySegments(ParserContext & context, const UByteArray & da
     size_t own = 0;
     while (own < groups.size() && !groups[own].isHashSegment())
         own++;
+    found.group = own;
     if (own == groups.size())
         return found;
     const UByteArray segment = data.mid((int)groups[own].offset, (int)(groups[own].end - groups[own].offset));
@@ -512,15 +514,28 @@ static void addHashRecords(ParserContext & context, const UModelIndex & image, c
     addSignatureRecords(context, hashSegment, found, false);
 }
 
-static void parseSegments(ParserContext & context, const UByteArray & data, const SegmentGroup & group,
-                          const ImageHashes & found, const UModelIndex & image)
+// No real file has more than one segment with hashes, so only the first one counts
+static UString otherHashSegmentInfo()
+{
+    ItemInfo info;
+    info.notVerified("Hash", "the file has another segment with hashes");
+    return info.toString();
+}
+
+static void parseSegments(ParserContext & context, const UByteArray & data,
+                          const std::vector<SegmentGroup> & groups, const size_t number, const ImageHashes & found,
+                          const UModelIndex & image)
 {
     TreeModel* model = context.model;
-    const bool isHashSegment = group.isHashSegment();
+    const SegmentGroup & group = groups[number];
+    const bool isHashSegment = number == found.group;
+    const bool isOtherHashSegment = group.isHashSegment() && !isHashSegment;
     const UINT8 type = isHashSegment ? Types::QualcommHashSegment : Types::ElfSegment;
     UString hashInfo = isHashSegment ? hashSegmentInfo(found) : hashInfoOf(group.members, found);
     if (isHashSegment && found.hasTable)
         hashInfo += signaturesInfo(found);
+    if (isOtherHashSegment)
+        hashInfo = otherHashSegmentInfo();
     const UByteArray body = data.mid((int)group.offset, (int)(group.end - group.offset));
     const UModelIndex index = model->addItem(group.offset, type, 0, nameOf(group), UString(),
                                              infoOf(group) + hashInfo, UByteArray(), body, UByteArray(), image);
@@ -529,6 +544,9 @@ static void parseSegments(ParserContext & context, const UByteArray & data, cons
         addSignatureMessages(context, index, found);
         return;
     }
+    if (isOtherHashSegment)
+        context.msgWarning(QualcommMessages::SecondHashSegment,
+                           nameOf(group) + UString(" is a second one with hashes, and no hash covers it"), index);
     UINT64 address = 0;
     if (addressOf(group, address)) {
         ADDRESS_MAPPING_RECORD mappingRecord = { };
@@ -562,7 +580,7 @@ USTATUS parseQualcommImage(ParserContext & context, const UByteArray & data, con
     model->addItem(0, Types::ElfHeaders, 0, UString("ELF headers"), UString(), hashInfoOf(headers, found),
                    UByteArray(), data.left((int)file.headersSize), UByteArray(), index);
     for (size_t i = 0; i < groups.size(); i++)
-        parseSegments(context, data, groups[i], found, index);
+        parseSegments(context, data, groups, i, found, index);
     for (size_t i = 0; i < found.hashes.size(); i++) {
         if (found.hashes[i].result == IntegrityResults::Invalid)
             context.msgError(QualcommMessages::SegmentHashInvalid,
