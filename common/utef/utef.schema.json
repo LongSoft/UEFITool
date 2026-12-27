@@ -1,0 +1,911 @@
+{
+ "$schema": "https://json-schema.org/draft/2020-12/schema",
+ "title": "A line of UTEF, version 1",
+ "type": "object",
+ "properties": {
+  "kind": {
+   "enum": [
+    "start", "end", "problem", "item", "message", "change", "remark", "resolved", "refusal", "question", "note",
+    "log", "module", "call", "interface", "variable", "handler", "access", "code", "hob", "service", "made-up",
+    "state"
+   ]
+  }
+ },
+ "required": ["kind"],
+ "allOf": [
+  {"if": {"properties": {"kind": {"const": "start"}}}, "then": {"$ref": "#/$defs/line-start"}},
+  {"if": {"properties": {"kind": {"const": "end"}}}, "then": {"$ref": "#/$defs/line-end"}},
+  {"if": {"properties": {"kind": {"const": "problem"}}}, "then": {"$ref": "#/$defs/line-problem"}},
+  {"if": {"properties": {"kind": {"const": "item"}}}, "then": {"$ref": "#/$defs/line-item"}},
+  {"if": {"properties": {"kind": {"const": "message"}}}, "then": {"$ref": "#/$defs/line-message"}},
+  {"if": {"properties": {"kind": {"const": "change"}}}, "then": {"$ref": "#/$defs/line-change"}},
+  {"if": {"properties": {"kind": {"const": "remark"}}}, "then": {"$ref": "#/$defs/line-remark"}},
+  {"if": {"properties": {"kind": {"const": "resolved"}}}, "then": {"$ref": "#/$defs/line-resolved"}},
+  {"if": {"properties": {"kind": {"const": "refusal"}}}, "then": {"$ref": "#/$defs/line-refusal"}},
+  {"if": {"properties": {"kind": {"const": "question"}}}, "then": {"$ref": "#/$defs/line-question"}},
+  {"if": {"properties": {"kind": {"const": "note"}}}, "then": {"$ref": "#/$defs/line-note"}},
+  {"if": {"properties": {"kind": {"const": "log"}}}, "then": {"$ref": "#/$defs/line-log"}},
+  {"if": {"properties": {"kind": {"const": "module"}}}, "then": {"$ref": "#/$defs/line-module"}},
+  {"if": {"properties": {"kind": {"const": "call"}}}, "then": {"$ref": "#/$defs/line-call"}},
+  {"if": {"properties": {"kind": {"const": "interface"}}}, "then": {"$ref": "#/$defs/line-interface"}},
+  {"if": {"properties": {"kind": {"const": "variable"}}}, "then": {"$ref": "#/$defs/line-variable"}},
+  {"if": {"properties": {"kind": {"const": "handler"}}}, "then": {"$ref": "#/$defs/line-handler"}},
+  {"if": {"properties": {"kind": {"const": "access"}}}, "then": {"$ref": "#/$defs/line-access"}},
+  {"if": {"properties": {"kind": {"const": "code"}}}, "then": {"$ref": "#/$defs/line-code"}},
+  {"if": {"properties": {"kind": {"const": "hob"}}}, "then": {"$ref": "#/$defs/line-hob"}},
+  {"if": {"properties": {"kind": {"const": "service"}}}, "then": {"$ref": "#/$defs/line-service"}},
+  {"if": {"properties": {"kind": {"const": "made-up"}}}, "then": {"$ref": "#/$defs/line-made-up"}},
+  {"if": {"properties": {"kind": {"const": "state"}}}, "then": {"$ref": "#/$defs/line-state"}}
+ ],
+ "$defs": {
+  "number":
+   {"description": "A size, a place or a count", "type": "integer", "minimum": 0, "maximum": 9007199254740991},
+  "count": {"type": "integer", "minimum": 1, "maximum": 9007199254740991},
+  "text": {"description": "Text for people, or from the image", "type": "string", "minLength": 1},
+  "name": {"description": "A fixed name", "type": "string", "pattern": "^[a-z0-9]+(-[a-z0-9]+)*$"},
+  "path": {
+   "description": "The rows that lead to an item, from the root on",
+   "type": "string",
+   "pattern": "^(0|[1-9][0-9]*)(\\.(0|[1-9][0-9]*))*$"
+  },
+  "guid": {"type": "string", "pattern": "^[0-9A-F]{8}(-[0-9A-F]{4}){3}-[0-9A-F]{12}$"},
+  "hex": {
+   "description": "An address, or a value of the processor or the chipset",
+   "type": "string",
+   "pattern": "^0x(0|[1-9a-f][0-9a-f]{0,15})$"
+  },
+  "bytes": {"type": "string", "pattern": "^([0-9a-f]{2})+$"},
+  "digits": {
+   "description": "Bytes in hex digits, with a . for a digit that can be any or stays as it is",
+   "type": "string",
+   "pattern": "^([0-9a-f.]{2})+$"
+  },
+  "range": {
+   "type": "object",
+   "properties": {"at": {"$ref": "#/$defs/number"}, "size": {"$ref": "#/$defs/number"}},
+   "required": ["at", "size"],
+   "additionalProperties": false
+  },
+  "file": {
+   "type": "object",
+   "properties": {"sha256": {"type": "string", "pattern": "^[0-9a-f]{64}$"}, "size": {"$ref": "#/$defs/number"}},
+   "required": ["sha256"],
+   "additionalProperties": false
+  },
+  "which": {
+   "anyOf": [
+    {"const": "all"},
+    {
+     "type": "object",
+     "properties": {"number": {"$ref": "#/$defs/count"}, "of": {"$ref": "#/$defs/count"}},
+     "required": ["number", "of"],
+     "additionalProperties": false
+    }
+   ]
+  },
+  "patch": {
+   "type": "object",
+   "properties":
+    {"write": {"$ref": "#/$defs/digits"}, "find": {"$ref": "#/$defs/digits"}, "at": {"$ref": "#/$defs/number"}},
+   "required": ["write"],
+   "additionalProperties": false,
+   "oneOf": [{"required": ["find"]}, {"required": ["at"]}]
+  },
+  "type": {
+   "description": "The type of an item",
+   "enum": [
+    "capsule", "image", "region", "padding", "volume", "file", "section", "free-space", "vss-store", "vss2-store",
+    "ftw-store", "fdc-store", "sysf-store", "evsa-store", "phoenix-flash-map-store",
+    "insyde-flash-device-map-store", "dell-dvar-store", "cmdb-store", "nvar-guid-store", "nvar-entry", "vss-entry",
+    "sysf-entry", "evsa-entry", "phoenix-flash-map-entry", "insyde-flash-device-map-entry", "dell-dvar-entry",
+    "intel-microcode", "slic-data", "ifwi-header", "ifwi-partition", "fpt-store", "fpt-entry", "fpt-partition",
+    "bpdt-store", "bpdt-entry", "bpdt-partition", "cpd-store", "cpd-entry", "cpd-partition", "cpd-extension",
+    "cpd-extension-entry", "startup-ap-data-entry", "directory-table", "directory-table-entry", "amd-microcode",
+    "directory-region", "psp-file", "acpi-table", "flash-descriptor", "executable-image", "me-partition",
+    "intel-acm", "boot-guard-key-manifest", "controller-firmware", "pfr-block", "option-rom", "video-bios-table",
+    "picture", "boot-policy-element", "me-module", "me-manifest-entry", "pfr-block-entry", "controller-directory",
+    "controller-directory-entry", "controller-manifest", "controller-range-list", "controller-bios-version",
+    "bios-info-table", "bios-info-entry", "embedded-controller-firmware", "super-io-firmware",
+    "keyboard-controller-firmware", "usb-controller-firmware", "usbc-controller-firmware", "chipset-firmware",
+    "ami-rom-layout", "ami-rom-layout-entry", "hp-volume-block", "insyde-stored-file", "insyde-software-list",
+    "insyde-version-table", "insyde-dmi-store", "insyde-dmi-entry", "phoenix-flash-directory",
+    "phoenix-flash-directory-entry", "phoenix-variable-store", "phoenix-variable-entry", "phoenix-block-directory",
+    "nsdb-store", "nsdb-entry", "fsp-manifest", "asus-backup-store", "dell-hash-table", "dell-hash-table-entry",
+    "dell-ecc-table", "dell-record-table", "dell-sist-block", "fujitsu-packed-data", "hp-boot-block",
+    "hp-signature-page", "hp-copy-table", "hp-flash-log", "hp-version-block", "hp-range-table",
+    "hp-range-table-entry", "hp-rom-layout", "hp-rom-layout-entry", "lenv-store", "lenv-entry", "lenovo-flash-map",
+    "lenovo-flash-map-entry", "lenovo-area-table", "lenovo-area-table-entry", "lenovo-area", "lenovo-vpd",
+    "sony-picture", "ami-microcode-table", "boot-guard-boot-policy", "intel-fit", "intel-fit-entry",
+    "platform-boot-policy", "fasr-manifest", "pcd-database", "fsp-info-header", "image-descriptor", "fmp-payload",
+    "phoenix-cmos-map", "phoenix-cmos-variable", "ami-firmware-id", "bios-id", "default-settings",
+    "surface-region-list", "surface-region-list-entry", "power-unit-firmware", "imd-directory", "imd-record",
+    "absolute-agent", "smbios-table", "smbios-structure", "ami-dmi-store", "ami-dmi-entry", "dell-wlan-firmware",
+    "aptio-capsule-header", "fsp-settings", "ppam-module", "ppam-manifest", "ami-sign-on", "dell-component",
+    "volume-template", "coreboot-flash-map", "coreboot-flash-map-area", "cbfs-file-system", "cbfs-file",
+    "cbfs-payload-segment", "coreboot-archive", "coreboot-archive-file", "sound", "dell-volume-hash-table",
+    "dell-volume-hash-table-entry", "hp-hash-table", "hp-hash-table-entry", "ami-hashed-rom-layout",
+    "ami-hashed-rom-layout-entry", "lenovo-tcpa-block", "lenovo-tcpa-record", "bios-guard-script",
+    "hp-hash-table-signature", "cse-file-system", "cse-file", "vboot-block", "vboot-gbb", "qualcomm-image",
+    "elf-headers", "elf-segment", "qualcomm-hash-segment", "cpd-version", "secure-boot-keys", "signature-list",
+    "certificate", "public-key", "apcb-block", "apcb-group", "apcb-entry", "fujitsu-flash-map",
+    "fujitsu-flash-map-entry", "lenovo-tpm-firmware", "dstr-page", "var2-store", "var2-entry", "picture-list",
+    "hp-volume-signature", "gpnv-store", "gpnv-block", "hp-boot-copy-mark", "ami-boot-guard-settings",
+    "thunderbolt-firmware"
+   ]
+  },
+  "place": {
+   "type": "array",
+   "items": {"$ref": "#/$defs/range"},
+   "minItems": 1,
+   "description": "Where an item lies: in the image, then in the data that each item before has inside"
+  },
+  "item": {
+   "type": "object",
+   "properties": {
+    "place": {"$ref": "#/$defs/place"},
+    "type": {"$ref": "#/$defs/type"},
+    "guid": {"$ref": "#/$defs/guid"},
+    "path": {"$ref": "#/$defs/path"}
+   },
+   "required": ["place", "type"],
+   "additionalProperties": false,
+   "description": "An item of the image"
+  },
+  "item-name": {
+   "description": "What a change names an item by",
+   "oneOf": [
+    {"$ref": "#/$defs/item"},
+    {
+     "type": "object",
+     "properties": {"path": {"$ref": "#/$defs/path"}},
+     "required": ["path"],
+     "additionalProperties": false
+    },
+    {
+     "type": "object",
+     "properties": {
+      "region": {
+       "enum": [
+        "descriptor", "bios", "me", "gbe", "pdr", "dev-exp1", "bios2", "microcode", "ec", "dev-exp2", "ie",
+        "tgbe1", "tgbe2", "reserved1", "reserved2", "ptt", "osse", "padding", "ese", "imd", "psp-l1", "psp-l2",
+        "bios-l1", "bios-l2"
+       ]
+      },
+      "which": {"$ref": "#/$defs/which"}
+     },
+     "required": ["region"],
+     "additionalProperties": false
+    },
+    {
+     "type": "object",
+     "properties": {
+      "guid": {"$ref": "#/$defs/guid"},
+      "section": {"type": "integer", "minimum": 0, "maximum": 255},
+      "which": {"$ref": "#/$defs/which"}
+     },
+     "required": ["guid"],
+     "additionalProperties": false
+    },
+    {
+     "type": "object",
+     "properties": {"volume": {"$ref": "#/$defs/guid"}, "which": {"$ref": "#/$defs/which"}},
+     "required": ["volume"],
+     "additionalProperties": false
+    },
+    {
+     "type": "object",
+     "properties": {"microcode": {"$ref": "#/$defs/hex"}, "which": {"$ref": "#/$defs/which"}},
+     "required": ["microcode"],
+     "additionalProperties": false
+    }
+   ]
+  },
+  "line-start": {
+   "type": "object",
+   "properties": {
+    "kind": {"const": "start"},
+    "format": {"const": "utef"},
+    "version": {"const": 1},
+    "content": {"enum": ["tree", "findings", "changes", "outcome", "run"]},
+    "program": {"$ref": "#/$defs/text"},
+    "program_version": {"$ref": "#/$defs/text"},
+    "image": {"$ref": "#/$defs/file"},
+    "data": {"$ref": "#/$defs/file"}
+   },
+   "required": ["kind", "format", "version", "content"],
+   "patternProperties": {"^x-": true},
+   "additionalProperties": false,
+   "allOf": [
+    {
+     "if": {"properties": {"content": {"enum": ["tree", "findings", "outcome"]}}},
+     "then": {"required": ["program", "program_version"]}
+    },
+    {"if": {"properties": {"content": {"const": "tree"}}}, "else": {"properties": {"data": false}}}
+   ]
+  },
+  "line-end": {
+   "type": "object",
+   "properties": {
+    "kind": {"const": "end"},
+    "exit": {
+     "enum": [
+      "done", "wrong-arguments", "wrong-list", "wrong-file", "refused", "open-questions", "nothing-to-change",
+      "no-memory", "ended-otherwise"
+     ]
+    },
+    "exit_code": {"$ref": "#/$defs/number"},
+    "new_image": {"$ref": "#/$defs/file"}
+   },
+   "required": ["kind"],
+   "patternProperties": {"^x-": true},
+   "additionalProperties": false
+  },
+  "line-problem": {
+   "type": "object",
+   "properties": {"kind": {"const": "problem"}, "text": {"$ref": "#/$defs/text"}},
+   "required": ["kind", "text"],
+   "patternProperties": {"^x-": true},
+   "additionalProperties": false
+  },
+  "line-item": {
+   "type": "object",
+   "properties": {
+    "kind": {"const": "item"},
+    "path": {"$ref": "#/$defs/path"},
+    "place": {"$ref": "#/$defs/place"},
+    "type": {"$ref": "#/$defs/type"},
+    "at": {"$ref": "#/$defs/number"},
+    "header": {"$ref": "#/$defs/number"},
+    "body": {"$ref": "#/$defs/number"},
+    "subtype": {"$ref": "#/$defs/name"},
+    "number": {"type": "integer", "minimum": 0, "maximum": 255},
+    "tail": {"$ref": "#/$defs/number"},
+    "guid": {"$ref": "#/$defs/guid"},
+    "name": {"$ref": "#/$defs/text"},
+    "text": {"$ref": "#/$defs/text"},
+    "packing": {
+     "enum": [
+      "efi11", "tiano", "lzma", "lzma-intel-legacy", "lzma-x86", "gzip", "zlib", "brotli", "lzma-split-code",
+      "lz4", "zstd", "xz", "huffman", "xor", "chunks", "unknown"
+     ]
+    },
+    "inner": {"$ref": "#/$defs/range"},
+    "image_ranges": {"type": "array", "items": {"$ref": "#/$defs/range"}, "minItems": 1},
+    "address": {"$ref": "#/$defs/hex"},
+    "coverage": {
+     "type": "object",
+     "properties": {
+      "amount": {"enum": ["partial", "full"]},
+      "by": {"enum": ["hash", "signature"]},
+      "result": {"enum": ["valid", "invalid", "not-verified"]}
+     },
+     "required": ["amount", "by", "result"],
+     "additionalProperties": false
+    },
+    "info": {"$ref": "#/$defs/text"}
+   },
+   "required": ["kind", "path", "place", "type", "at", "header", "body"],
+   "patternProperties": {"^x-": true},
+   "additionalProperties": false,
+   "allOf": [
+    {
+     "if": {"properties": {"type": {"enum": ["file", "section"]}}},
+     "then": {"required": ["number"]},
+     "else": {"properties": {"number": false}}
+    },
+    {
+     "if": {
+      "properties": {
+       "type": {
+        "enum": [
+         "capsule", "image", "region", "padding", "volume", "file", "section", "nvar-entry", "vss-entry",
+         "sysf-entry", "evsa-entry", "phoenix-flash-map-entry", "dell-dvar-entry", "slic-data", "ifwi-header",
+         "ifwi-partition", "fpt-store", "fpt-entry", "fpt-partition", "cpd-partition", "startup-ap-data-entry",
+         "directory-table", "directory-table-entry", "directory-region", "psp-file", "acpi-table",
+         "flash-descriptor", "executable-image", "me-partition", "intel-acm", "controller-firmware", "pfr-block",
+         "picture", "me-module", "me-manifest-entry", "pfr-block-entry", "controller-directory",
+         "controller-directory-entry", "controller-manifest", "controller-range-list", "controller-bios-version",
+         "bios-info-entry", "embedded-controller-firmware", "super-io-firmware", "keyboard-controller-firmware",
+         "usb-controller-firmware", "usbc-controller-firmware", "chipset-firmware", "ami-rom-layout-entry",
+         "hp-boot-block", "fsp-info-header", "power-unit-firmware", "ami-dmi-store", "fsp-settings",
+         "ppam-manifest", "cbfs-file", "cbfs-payload-segment", "ami-hashed-rom-layout-entry", "var2-entry",
+         "ami-boot-guard-settings", "thunderbolt-firmware"
+        ]
+       }
+      }
+     },
+     "then": {"required": ["subtype"]},
+     "else": {"properties": {"subtype": false}}
+    },
+    {
+     "if": {"properties": {"type": {"enum": ["capsule"]}}},
+     "then":
+      {"properties": {"subtype": {"enum": ["aptio-signed", "aptio-unsigned", "uefi", "toshiba", "unknown"]}}}
+    },
+    {
+     "if": {"properties": {"type": {"enum": ["image"]}}},
+     "then": {"properties": {"subtype": {"enum": ["intel", "uefi", "amd", "me-update", "unknown"]}}}
+    },
+    {
+     "if": {"properties": {"type": {"enum": ["region"]}}},
+     "then": {
+      "properties": {
+       "subtype": {
+        "enum": [
+         "descriptor", "bios", "me", "gbe", "pdr", "dev-exp1", "bios2", "microcode", "ec", "dev-exp2", "ie",
+         "tgbe1", "tgbe2", "reserved1", "reserved2", "ptt", "osse", "padding", "ese", "imd", "psp-l1", "psp-l2",
+         "bios-l1", "bios-l2", "unknown"
+        ]
+       }
+      }
+     }
+    },
+    {
+     "if": {"properties": {"type": {"enum": ["padding"]}}},
+     "then": {"properties": {"subtype": {"enum": ["zero", "one", "data", "unknown"]}}}
+    },
+    {
+     "if": {"properties": {"type": {"enum": ["volume"]}}},
+     "then":
+      {"properties": {"subtype": {"enum": ["unknown", "ffs2", "ffs3", "nvram", "apple-microcode", "phoenix"]}}}
+    },
+    {
+     "if": {"properties": {"type": {"enum": ["file"]}}},
+     "then": {
+      "properties": {
+       "subtype": {
+        "enum": [
+         "raw", "freeform", "sec-core", "pei-core", "dxe-core", "pei-module", "dxe-driver", "combined-pei-dxe",
+         "application", "smm-module", "volume-image", "combined-smm-dxe", "smm-core", "mm-standalone-module",
+         "mm-standalone-core", "phoenix-flash-code", "pad", "unknown"
+        ]
+       }
+      }
+     }
+    },
+    {
+     "if": {"properties": {"type": {"enum": ["section"]}}},
+     "then": {
+      "properties": {
+       "subtype": {
+        "enum": [
+         "compressed", "guid-defined", "disposable", "pe32", "pic", "te", "dxe-depex", "version", "ui", "16-bit",
+         "volume-image", "freeform-guid", "raw", "pei-depex", "mm-depex", "insyde-postcode", "phoenix-postcode",
+         "phoenix-pe32", "phoenix-code-reference", "unknown"
+        ]
+       }
+      }
+     }
+    },
+    {
+     "if": {"properties": {"type": {"enum": ["nvar-entry"]}}},
+     "then": {"properties": {"subtype": {"enum": ["invalid", "invalid-link", "link", "data", "full", "unknown"]}}}
+    },
+    {
+     "if": {"properties": {"type": {"enum": ["vss-entry"]}}},
+     "then": {"properties": {"subtype": {"enum": ["invalid", "standard", "apple", "auth", "intel", "unknown"]}}}
+    },
+    {
+     "if": {"properties": {"type": {"enum": ["sysf-entry"]}}},
+     "then": {"properties": {"subtype": {"enum": ["invalid", "normal", "unknown"]}}}
+    },
+    {
+     "if": {"properties": {"type": {"enum": ["evsa-entry"]}}},
+     "then": {"properties": {"subtype": {"enum": ["invalid", "unknown", "guid", "name", "data"]}}}
+    },
+    {
+     "if": {"properties": {"type": {"enum": ["phoenix-flash-map-entry"]}}},
+     "then": {"properties": {"subtype": {"enum": ["volume", "data", "unknown"]}}}
+    },
+    {
+     "if": {"properties": {"type": {"enum": ["dell-dvar-entry"]}}},
+     "then":
+      {"properties": {"subtype": {"enum": ["invalid", "namespace-guid", "name-id", "name-string", "unknown"]}}}
+    },
+    {
+     "if": {"properties": {"type": {"enum": ["slic-data"]}}},
+     "then": {"properties": {"subtype": {"enum": ["pubkey", "marker", "unknown"]}}}
+    },
+    {
+     "if": {"properties": {"type": {"enum": ["ifwi-header", "fpt-store", "ami-boot-guard-settings"]}}},
+     "then": {"properties": {"subtype": {"enum": ["primary", "backup", "unknown"]}}}
+    },
+    {
+     "if": {"properties": {"type": {"enum": ["ifwi-partition"]}}},
+     "then": {"properties": {"subtype": {"enum": ["boot", "data", "unknown"]}}}
+    },
+    {
+     "if": {"properties": {"type": {"enum": ["fpt-entry"]}}},
+     "then": {"properties": {"subtype": {"enum": ["valid", "invalid", "unknown"]}}}
+    },
+    {
+     "if": {"properties": {"type": {"enum": ["fpt-partition", "me-partition"]}}},
+     "then": {
+      "properties":
+       {"subtype": {"enum": ["code", "data", "glut", "nvram", "generic", "effs", "unknown", "zero", "one"]}}
+     }
+    },
+    {
+     "if": {"properties": {"type": {"enum": ["cpd-partition"]}}},
+     "then": {"properties": {"subtype": {"enum": ["manifest", "metadata", "key", "code", "unknown"]}}}
+    },
+    {
+     "if": {"properties": {"type": {"enum": ["startup-ap-data-entry"]}}},
+     "then": {"properties": {"subtype": {"enum": ["x86-128k", "unknown"]}}}
+    },
+    {
+     "if": {"properties": {"type": {"enum": ["directory-table"]}}},
+     "then": {"properties": {"subtype": {"enum": ["psp", "combo", "bios", "ish", "firmware-entry", "unknown"]}}}
+    },
+    {
+     "if": {"properties": {"type": {"enum": ["directory-table-entry"]}}},
+     "then": {"properties": {"subtype": {"enum": ["psp", "combo", "bios", "unknown"]}}}
+    },
+    {
+     "if": {"properties": {"type": {"enum": ["directory-region"]}}},
+     "then": {"properties": {"subtype": {"enum": ["psp-l1", "psp-l2", "bios-l1", "bios-l2", "unknown"]}}}
+    },
+    {
+     "if": {"properties": {"type": {"enum": ["psp-file"]}}},
+     "then": {"properties": {"subtype": {"enum": ["psp", "bios", "any", "unlisted", "unknown"]}}}
+    },
+    {
+     "if": {"properties": {"type": {"enum": ["acpi-table"]}}},
+     "then": {"properties": {"subtype": {"enum": ["aml", "data", "facs", "unknown"]}}}
+    },
+    {
+     "if": {"properties": {"type": {"enum": ["flash-descriptor"]}}},
+     "then": {"properties": {"subtype": {"enum": ["main", "backup", "spare", "unknown"]}}}
+    },
+    {
+     "if": {"properties": {"type": {"enum": ["executable-image"]}}},
+     "then": {"properties": {"subtype": {"enum": ["pe32", "te", "unknown"]}}}
+    },
+    {
+     "if": {"properties": {"type": {"enum": ["intel-acm"]}}},
+     "then": {"properties": {"subtype": {"enum": ["txt", "startup", "boot-guard", "unknown"]}}}
+    },
+    {
+     "if": {
+      "properties": {
+       "type": {
+        "enum": [
+         "controller-firmware", "embedded-controller-firmware", "super-io-firmware",
+         "keyboard-controller-firmware", "usb-controller-firmware", "usbc-controller-firmware", "chipset-firmware",
+         "power-unit-firmware", "thunderbolt-firmware"
+        ]
+       }
+      }
+     },
+     "then": {
+      "properties": {
+       "subtype": {
+        "enum": [
+         "smsc", "microchip", "ite", "ene", "nuvoton", "amd", "huawei", "hp", "insyde", "asus", "cypress",
+         "infineon", "ti", "parade", "intel", "unknown", "loader", "parts", "part", "page"
+        ]
+       }
+      }
+     }
+    },
+    {
+     "if": {"properties": {"type": {"enum": ["pfr-block"]}}},
+     "then": {
+      "properties": {
+       "subtype": {
+        "enum": [
+         "unknown", "platform-manifest", "volume-manifest", "update-capsule", "attestation-manifest",
+         "controller-capsule", "bmc-manifest", "bmc-capsule"
+        ]
+       }
+      }
+     }
+    },
+    {
+     "if": {"properties": {"type": {"enum": ["picture"]}}},
+     "then": {"properties": {"subtype": {"enum": ["webp", "gif", "pcx", "tga", "jpeg", "bmp", "png", "unknown"]}}}
+    },
+    {
+     "if": {"properties": {"type": {"enum": ["me-module"]}}},
+     "then": {"properties": {"subtype": {"enum": ["manifest", "chunk-table", "huffman-data", "code", "unknown"]}}}
+    },
+    {
+     "if": {"properties": {"type": {"enum": ["me-manifest-entry"]}}},
+     "then": {"properties": {"subtype": {"enum": ["module", "extension", "unknown"]}}}
+    },
+    {
+     "if": {"properties": {"type": {"enum": ["pfr-block-entry"]}}},
+     "then": {"properties": {"subtype": {"enum": ["definition", "measurement", "update-pages", "unknown"]}}}
+    },
+    {
+     "if": {
+      "properties": {
+       "type": {
+        "enum": [
+         "controller-directory", "controller-directory-entry", "controller-manifest", "controller-range-list",
+         "controller-bios-version"
+        ]
+       }
+      }
+     },
+     "then": {"properties": {"subtype": {"enum": ["microchip", "unknown"]}}}
+    },
+    {
+     "if": {"properties": {"type": {"enum": ["bios-info-entry"]}}},
+     "then": {
+      "properties": {
+       "subtype":
+        {"enum": ["unknown", "ibb", "post-ibb", "not-in-fit", "microcode", "acm", "manifest", "policy", "unused"]}
+      }
+     }
+    },
+    {
+     "if": {"properties": {"type": {"enum": ["ami-rom-layout-entry", "ami-hashed-rom-layout-entry"]}}},
+     "then": {"properties": {"subtype": {"enum": ["unknown", "volume", "data"]}}}
+    },
+    {
+     "if": {"properties": {"type": {"enum": ["hp-boot-block"]}}},
+     "then": {"properties": {"subtype": {"enum": ["backup", "signature", "unknown"]}}}
+    },
+    {
+     "if": {"properties": {"type": {"enum": ["fsp-info-header"]}}},
+     "then": {"properties": {"subtype": {"enum": ["unknown", "whole", "fsp-t", "fsp-m", "fsp-s", "fsp-o"]}}}
+    },
+    {
+     "if": {"properties": {"type": {"enum": ["ami-dmi-store"]}}},
+     "then": {
+      "properties": {
+       "subtype":
+        {"enum": ["four-byte-records", "six-byte-records", "seven-byte-records", "nine-byte-records", "unknown"]}
+      }
+     }
+    },
+    {
+     "if": {"properties": {"type": {"enum": ["fsp-settings"]}}},
+     "then": {"properties": {"subtype": {"enum": ["fsp-t", "fsp-m", "fsp-s", "unknown"]}}}
+    },
+    {
+     "if": {"properties": {"type": {"enum": ["ppam-manifest"]}}},
+     "then": {"properties": {"subtype": {"enum": ["signed", "unsigned", "unknown"]}}}
+    },
+    {
+     "if": {"properties": {"type": {"enum": ["cbfs-file"]}}},
+     "then": {
+      "properties": {
+       "subtype": {
+        "enum": [
+         "deleted", "boot-block", "master-header", "cache", "old-stage", "stage", "payload", "fit-payload",
+         "option-rom", "boot-splash", "raw", "vsa", "mbi", "microcode", "intel-fit", "fsp", "mrc", "mma", "efi",
+         "structure", "amd-firmware", "cmos-default", "spd", "mrc-cache", "cmos-layout", "empty", "unknown"
+        ]
+       }
+      }
+     }
+    },
+    {
+     "if": {"properties": {"type": {"enum": ["cbfs-payload-segment"]}}},
+     "then": {"properties": {"subtype": {"enum": ["code", "data", "unknown"]}}}
+    },
+    {
+     "if": {"properties": {"type": {"enum": ["var2-entry"]}}},
+     "then": {"properties": {"subtype": {"enum": ["group", "variable", "unknown"]}}}
+    }
+   ]
+  },
+  "line-message": {
+   "type": "object",
+   "properties": {
+    "kind": {"const": "message"},
+    "level": {"enum": ["info", "warning", "error"]},
+    "code": {"type": "string", "pattern": "^[A-Za-z0-9]+(-[A-Za-z0-9]+)*$"},
+    "text": {"$ref": "#/$defs/text"},
+    "item": {"$ref": "#/$defs/item"}
+   },
+   "required": ["kind", "level", "code", "text"],
+   "patternProperties": {"^x-": true},
+   "additionalProperties": false
+  },
+  "line-change": {
+   "type": "object",
+   "properties": {
+    "kind": {"const": "change"},
+    "do": {"enum": ["replace", "insert", "remove", "keep", "patch"]},
+    "item": {"$ref": "#/$defs/item-name"},
+    "part": {"enum": ["body"]},
+    "place": {"enum": ["before", "after", "into"]},
+    "file": {"$ref": "#/$defs/text"},
+    "bytes": {"$ref": "#/$defs/bytes"},
+    "patches": {"type": "array", "items": {"$ref": "#/$defs/patch"}, "minItems": 1}
+   },
+   "required": ["kind", "do", "item"],
+   "patternProperties": {"^x-": true},
+   "additionalProperties": false,
+   "allOf": [
+    {
+     "if": {"properties": {"do": {"const": "patch"}}},
+     "then": {"required": ["patches"]},
+     "else": {"properties": {"patches": false}}
+    },
+    {
+     "if": {"properties": {"do": {"const": "insert"}}},
+     "then": {"required": ["place"]},
+     "else": {"properties": {"place": false}}
+    },
+    {"if": {"properties": {"do": {"const": "replace"}}}, "then": {}, "else": {"properties": {"part": false}}},
+    {
+     "if": {"properties": {"do": {"enum": ["replace", "insert"]}}},
+     "then": {"oneOf": [{"required": ["file"]}, {"required": ["bytes"]}]},
+     "else": {"properties": {"file": false, "bytes": false}}
+    }
+   ]
+  },
+  "line-remark": {
+   "type": "object",
+   "properties": {
+    "kind": {"const": "remark"},
+    "level": {"enum": ["info", "error"]},
+    "text": {"$ref": "#/$defs/text"},
+    "line": {"$ref": "#/$defs/count"},
+    "items": {"type": "array", "items": {"$ref": "#/$defs/item"}, "minItems": 1}
+   },
+   "required": ["kind", "level", "text"],
+   "patternProperties": {"^x-": true},
+   "additionalProperties": false
+  },
+  "line-resolved": {
+   "type": "object",
+   "properties": {
+    "kind": {"const": "resolved"},
+    "line": {"$ref": "#/$defs/count"},
+    "items": {"type": "array", "items": {"$ref": "#/$defs/item"}, "minItems": 1}
+   },
+   "required": ["kind", "line", "items"],
+   "patternProperties": {"^x-": true},
+   "additionalProperties": false
+  },
+  "line-refusal": {
+   "type": "object",
+   "properties": {
+    "kind": {"const": "refusal"},
+    "reason":
+     {"enum": ["build", "not-parsed", "other-tree", "new-message", "not-linked", "container", "pfr-capsule"]},
+    "error": {
+     "enum": [
+      "no-such-item", "other-size", "overlapping", "items-dont-fill", "not-packable", "no-room", "size-too-large",
+      "places-change", "not-placeable", "has-to-stay", "linked-two-ways", "other-boot-block",
+      "other-unpacked-size", "overwrites-itself", "unusable-stream", "needs-version3"
+     ]
+    },
+    "tried": {
+     "type": "object",
+     "properties": {"item": {"$ref": "#/$defs/item"}, "text": {"$ref": "#/$defs/text"}},
+     "minProperties": 1,
+     "additionalProperties": false
+    },
+    "missing": {"$ref": "#/$defs/number"},
+    "in_the_way": {
+     "type": "object",
+     "properties": {"item": {"$ref": "#/$defs/item"}, "text": {"$ref": "#/$defs/text"}},
+     "minProperties": 1,
+     "additionalProperties": false
+    },
+    "ways_out": {"$ref": "#/$defs/text"}
+   },
+   "required": ["kind", "reason"],
+   "patternProperties": {"^x-": true},
+   "additionalProperties": false
+  },
+  "line-question": {
+   "type": "object",
+   "properties": {
+    "kind": {"const": "question"},
+    "risk": {
+     "enum": [
+      "broken-hash", "unverified-hash", "recovery", "moved-target", "wrong-checksum", "own-file", "start-order",
+      "volume-version", "larger-window"
+     ]
+    },
+    "text": {"$ref": "#/$defs/text"},
+    "allowed": {"type": "boolean"},
+    "items": {
+     "type": "array",
+     "items": {
+      "type": "object",
+      "properties": {"item": {"$ref": "#/$defs/item"}, "text": {"$ref": "#/$defs/text"}},
+      "minProperties": 1,
+      "additionalProperties": false
+     },
+     "minItems": 1
+    }
+   },
+   "required": ["kind", "risk", "text", "allowed"],
+   "patternProperties": {"^x-": true},
+   "additionalProperties": false
+  },
+  "line-note": {
+   "type": "object",
+   "properties": {"kind": {"const": "note"}, "text": {"$ref": "#/$defs/text"}, "item": {"$ref": "#/$defs/item"}},
+   "required": ["kind", "text"],
+   "patternProperties": {"^x-": true},
+   "additionalProperties": false
+  },
+  "line-log": {
+   "type": "object",
+   "properties": {
+    "kind": {"const": "log"},
+    "result": {
+     "enum": [
+      "changed", "not-packed", "copied", "kept", "right-now", "replaced", "packed", "moved", "grown", "linked",
+      "inserted", "removed", "not-linked", "unaligned", "renewed", "passed", "reordered", "widened", "shrunk",
+      "other-header", "new-version", "stays", "tried", "failed", "unchanged"
+     ]
+    },
+    "text": {"$ref": "#/$defs/text"},
+    "item": {"$ref": "#/$defs/item"},
+    "causes": {"type": "array", "items": {"$ref": "#/$defs/item"}, "minItems": 1},
+    "written": {"type": "array", "items": {"$ref": "#/$defs/range"}, "minItems": 1},
+    "packed_size": {"$ref": "#/$defs/number"}
+   },
+   "required": ["kind", "result", "text"],
+   "patternProperties": {"^x-": true},
+   "additionalProperties": false
+  },
+  "line-module": {
+   "type": "object",
+   "properties": {
+    "kind": {"const": "module"},
+    "id": {"$ref": "#/$defs/count"},
+    "role": {"enum": ["main", "needed"]},
+    "item": {"$ref": "#/$defs/item"},
+    "text": {"$ref": "#/$defs/text"},
+    "wanted_for": {"$ref": "#/$defs/guid"}
+   },
+   "required": ["kind", "id", "role"],
+   "patternProperties": {"^x-": true},
+   "additionalProperties": false
+  },
+  "line-call": {
+   "type": "object",
+   "properties": {
+    "kind": {"const": "call"},
+    "module": {"$ref": "#/$defs/count"},
+    "what": {"enum": ["entry", "notification", "handler"]},
+    "ending": {"enum": ["returned", "loop", "waits", "fault", "limit", "reset", "exit"]},
+    "guid": {"$ref": "#/$defs/guid"},
+    "number": {"$ref": "#/$defs/number"},
+    "status": {"$ref": "#/$defs/hex"},
+    "status_name": {"$ref": "#/$defs/name"},
+    "address": {"$ref": "#/$defs/hex"},
+    "reason": {"$ref": "#/$defs/text"}
+   },
+   "required": ["kind", "module", "what", "ending"],
+   "patternProperties": {"^x-": true},
+   "additionalProperties": false,
+   "allOf": [
+    {
+     "if": {"properties": {"ending": {"const": "returned"}}},
+     "then": {"required": ["status"]},
+     "else": {"required": ["reason"]}
+    }
+   ]
+  },
+  "line-interface": {
+   "type": "object",
+   "properties": {
+    "kind": {"const": "interface"},
+    "guid": {"$ref": "#/$defs/guid"},
+    "change": {"enum": ["installed", "removed", "found", "called", "missing", "unmet", "waited-for", "stand-in"]},
+    "module": {"$ref": "#/$defs/count"},
+    "provider": {"$ref": "#/$defs/count"},
+    "function": {"$ref": "#/$defs/number"},
+    "times": {"$ref": "#/$defs/count"}
+   },
+   "required": ["kind", "guid", "change"],
+   "patternProperties": {"^x-": true},
+   "additionalProperties": false
+  },
+  "line-variable": {
+   "type": "object",
+   "properties": {
+    "kind": {"const": "variable"},
+    "module": {"$ref": "#/$defs/count"},
+    "guid": {"$ref": "#/$defs/guid"},
+    "name": {"$ref": "#/$defs/text"},
+    "change": {"enum": ["read", "missing", "written", "deleted"]},
+    "bytes": {"$ref": "#/$defs/bytes"}
+   },
+   "required": ["kind", "module", "guid", "name", "change"],
+   "patternProperties": {"^x-": true},
+   "additionalProperties": false
+  },
+  "line-handler": {
+   "type": "object",
+   "properties": {
+    "kind": {"const": "handler"},
+    "module": {"$ref": "#/$defs/count"},
+    "how": {
+     "enum":
+      ["guid", "any", "software", "sleep", "io-trap", "timer", "gpi", "power-button", "standby-button", "usb"]
+    },
+    "function": {"$ref": "#/$defs/hex"},
+    "guid": {"$ref": "#/$defs/guid"},
+    "number": {"$ref": "#/$defs/number"}
+   },
+   "required": ["kind", "module", "how", "function"],
+   "patternProperties": {"^x-": true},
+   "additionalProperties": false
+  },
+  "line-access": {
+   "type": "object",
+   "properties": {
+    "kind": {"const": "access"},
+    "module": {"$ref": "#/$defs/count"},
+    "how": {"enum": ["read", "write", "run"]},
+    "where": {"enum": ["buffer", "outside"]},
+    "address": {"$ref": "#/$defs/hex"},
+    "size": {"$ref": "#/$defs/count"},
+    "from": {"$ref": "#/$defs/hex"},
+    "times": {"$ref": "#/$defs/count"}
+   },
+   "required": ["kind", "module", "how", "where", "address", "size", "from", "times"],
+   "patternProperties": {"^x-": true},
+   "additionalProperties": false
+  },
+  "line-code": {
+   "type": "object",
+   "properties": {
+    "kind": {"const": "code"},
+    "value": {"$ref": "#/$defs/hex"},
+    "type": {"$ref": "#/$defs/hex"},
+    "port": {"$ref": "#/$defs/hex"}
+   },
+   "required": ["kind", "value"],
+   "patternProperties": {"^x-": true},
+   "additionalProperties": false,
+   "oneOf": [{"required": ["type"]}, {"required": ["port"]}]
+  },
+  "line-hob": {
+   "type": "object",
+   "properties": {
+    "kind": {"const": "hob"},
+    "type": {"$ref": "#/$defs/number"},
+    "bytes": {"type": "string", "pattern": "^([0-9a-f]{2})*$"}
+   },
+   "required": ["kind", "type", "bytes"],
+   "patternProperties": {"^x-": true},
+   "additionalProperties": false
+  },
+  "line-service": {
+   "type": "object",
+   "properties": {
+    "kind": {"const": "service"},
+    "name": {"$ref": "#/$defs/text"},
+    "times": {"$ref": "#/$defs/count"},
+    "module": {"$ref": "#/$defs/count"}
+   },
+   "required": ["kind", "name", "times"],
+   "patternProperties": {"^x-": true},
+   "additionalProperties": false
+  },
+  "line-made-up": {
+   "type": "object",
+   "properties":
+    {"kind": {"const": "made-up"}, "text": {"$ref": "#/$defs/text"}, "times": {"$ref": "#/$defs/count"}},
+   "required": ["kind", "text", "times"],
+   "patternProperties": {"^x-": true},
+   "additionalProperties": false
+  },
+  "line-state": {
+   "type": "object",
+   "properties": {
+    "kind": {"const": "state"},
+    "boot_mode": {"$ref": "#/$defs/hex"},
+    "ignored_writes": {"$ref": "#/$defs/number"},
+    "buffer": {"$ref": "#/$defs/bytes"}
+   },
+   "required": ["kind"],
+   "patternProperties": {"^x-": true},
+   "additionalProperties": false
+  }
+ }
+}

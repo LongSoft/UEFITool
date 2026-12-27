@@ -1,0 +1,10 @@
+{"kind":"start","format":"utef","version":1,"content":"outcome","program":"UEFIBuild","program_version":"0.42.0","image":{"sha256":"5489182cdf7d3d1cdaf5ee0745daa6b05f15c4c657b2a244b99a13d0cb708421","size":4096}}
+{"kind":"resolved","line":2,"items":[{"place":[{"at":120,"size":421},{"at":812,"size":36}],"type":"section","path":"0.0.0.0.0.0.1.0"}]}
+{"kind":"resolved","line":3,"items":[{"place":[{"at":544,"size":65}],"type":"file","guid":"000000A7-1111-4111-8111-0000000000A7","path":"0.0.1"}]}
+{"kind":"resolved","line":4,"items":[{"place":[{"at":568,"size":41}],"type":"section","path":"0.0.1.0"}]}
+{"kind":"note","text":"1 section packed again"}
+{"kind":"log","result":"replaced","item":{"place":[{"at":120,"size":421},{"at":812,"size":36}],"type":"section","path":"0.0.0.0.0.0.1.0"},"text":"Body replaced"}
+{"kind":"log","result":"unchanged","item":{"place":[{"at":120,"size":421},{"at":788,"size":96}],"type":"file","guid":"000000A2-1111-4111-8111-0000000000A2","path":"0.0.0.0.0.0.1"},"text":"File size: 60h is still right"}
+{"kind":"log","result":"packed","item":{"place":[{"at":120,"size":421}],"type":"section","guid":"EE4E5898-3914-4259-9D6E-DC7BD79403CF","path":"0.0.0.0"},"text":"Packed again","causes":[{"place":[{"at":120,"size":421},{"at":812,"size":36}],"type":"section","path":"0.0.0.0.0.0.1.0"}],"packed_size":395}
+{"kind":"log","result":"replaced","item":{"place":[{"at":568,"size":41}],"type":"section","path":"0.0.1.0"},"text":"Body replaced","written":[{"at":572,"size":37}]}
+{"kind":"end","exit":"done","exit_code":0,"new_image":{"sha256":"e2a082db94f9c09222f50d2004b60e93ca7c5c671f7aa3cb9f9edafda3077b5b","size":4096}}

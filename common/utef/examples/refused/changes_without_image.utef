@@ -1,0 +1,3 @@
+{"kind":"start","format":"utef","version":1,"content":"changes"}
+{"kind":"change","do":"remove","item":{"place":[{"at":544,"size":65}],"type":"file","guid":"000000A7-1111-4111-8111-0000000000A7","path":"0.0.1"}}
+{"kind":"end"}

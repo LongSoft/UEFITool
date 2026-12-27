@@ -1,0 +1,5 @@
+{"kind":"start","format":"utef","version":1,"content":"outcome","program":"UEFIBuild","program_version":"0.42.0","image":{"sha256":"5489182cdf7d3d1cdaf5ee0745daa6b05f15c4c657b2a244b99a13d0cb708421","size":4096}}
+{"kind":"remark","level":"info","line":4,"text":"The patch was applied at 2 places","items":[{"place":[{"at":568,"size":41}],"type":"section","path":"0.0.1.0"}]}
+{"kind":"question","risk":"start-order","allowed":true,"text":"Firmware starts the drivers of a volume in another order","items":[{"item":{"place":[{"at":120,"size":421},{"at":4,"size":4096}],"type":"volume","guid":"000000A5-1111-4111-8111-0000000000A5","path":"0.0.0.0.0.0"}}]}
+{"kind":"question","risk":"own-file","allowed":false,"text":"UEFITool warns about new data","items":[{"item":{"place":[{"at":120,"size":421},{"at":100,"size":686}],"type":"file","guid":"000000A1-1111-4111-8111-0000000000A1","path":"0.0.0.0.0.0.0"},"text":"The size of a section is wrong"}]}
+{"kind":"end","exit":"open-questions","exit_code":4}
