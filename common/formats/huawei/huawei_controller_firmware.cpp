@@ -86,7 +86,8 @@ USTATUS parseHuaweiPackage(ParserContext & context, const UByteArray & data, con
     if (header.FirmwareChecksum != firmwareChecksum)
         item.addError(ControllerMessages::HuaweiPackageFirmwareChecksumInvalid, "firmware checksum is invalid");
     const UModelIndex index = addControllerFirmware(context, data, localOffset, parent, item);
-    return parseRawArea(context, index);
+    (void)parseRawArea(context, index); // The package is an item, also with nothing known in it
+    return U_SUCCESS;
 }
 
 static bool isShortAreaTable(const ByteReader & reader, const UINT32 offset)

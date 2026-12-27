@@ -98,11 +98,15 @@ TEST_CASE("A short area table ends behind its hash, and the firmware follows it 
     CHECK_FALSE(hasMessage(parser, "hash is invalid"));
 }
 
-TEST_CASE("The package header in front of the area table has two checksums")
+static const UINT32 PACKAGE_HEADER_SIZE = 0x2C;
+static const UINT32 PACKAGE_AREA_SIZE = 0x50;
+static const UINT32 PACKAGE_FIRMWARE_SIZE = 0x1000;
+
+static std::string controllerPackage()
 {
-    const UINT32 headerSize = 0x2C;
-    const UINT32 areaSize = 0x50;
-    const UINT32 firmwareSize = 0x1000;
+    const UINT32 headerSize = PACKAGE_HEADER_SIZE;
+    const UINT32 areaSize = PACKAGE_AREA_SIZE;
+    const UINT32 firmwareSize = PACKAGE_FIRMWARE_SIZE;
     std::string package("\xE1\0pkhed\x01", 8);
     package += std::string(headerSize - 8, '\0') + shortAreaTable() + std::string(firmwareSize, '\x5A');
     put(package, 0x0C, 1, 4);
@@ -114,6 +118,12 @@ TEST_CASE("The package header in front of the area table has two checksums")
     put(package, 0x24, 0x5C48, 4);
     put(package, 0x28, 0x172BEE95, 4); // Of the area table and the firmware
     put(package, 0x08, 0x65C6FD14, 4); // Of the header behind it
+    return package;
+}
+
+TEST_CASE("The package header in front of the area table has two checksums")
+{
+    const std::string package = controllerPackage();
     const struct {
         int damage; // Where a bit is changed, or -1
         bool isItem;
@@ -139,8 +149,8 @@ TEST_CASE("The package header in front of the area table has two checksums")
         CHECK((str(model.name(item)) == "Huawei/Lenovo controller package") == cases[i].isItem);
         if (!cases[i].isItem)
             continue;
-        CHECK(model.headerSize(item) == headerSize);
-        CHECK(model.fullSize(item) == headerSize + areaSize + firmwareSize);
+        CHECK(model.headerSize(item) == PACKAGE_HEADER_SIZE);
+        CHECK(model.fullSize(item) == PACKAGE_HEADER_SIZE + PACKAGE_AREA_SIZE + PACKAGE_FIRMWARE_SIZE);
         REQUIRE(model.rowCount(item) == 2);
         CHECK(str(model.name(model.index(0, 0, item))) == "Huawei/Lenovo controller area table");
         CHECK(model.type(model.index(1, 0, item)) == Types::Padding);
@@ -148,6 +158,19 @@ TEST_CASE("The package header in front of the area table has two checksums")
         CHECK(hasMessage(parser, "Huawei/Lenovo controller package header checksum is invalid") == (i == 1));
         CHECK(hasMessage(parser, "Huawei/Lenovo controller package firmware checksum is invalid") == (i == 2));
     }
+}
+
+TEST_CASE("A package with nothing known in it is one item without others")
+{
+    std::string package = controllerPackage();
+    package.replace(PACKAGE_HEADER_SIZE, PACKAGE_AREA_SIZE, std::string(PACKAGE_AREA_SIZE, 'x'));
+    TreeModel model;
+    FfsParser parser(&model);
+    const UModelIndex item = parseOneController(model, parser, package, Types::EmbeddedControllerFirmware);
+    REQUIRE(item.isValid());
+    CHECK(str(model.name(item)) == "Huawei/Lenovo controller package");
+    CHECK(model.rowCount(item) == 0);
+    CHECK(countItems(model, Types::Padding) == 2); // In front of the package and behind it
 }
 
 TEST_CASE("Huawei/Lenovo controller firmware has two hashes, or two signatures when it holds a key")
