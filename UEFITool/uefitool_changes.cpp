@@ -189,7 +189,15 @@ void UEFITool::showChanges()
     updateChangeActions();
 }
 
-// Says what is in the way of the changes, also if the tab was closed. For nothing else it comes to the front
+// The Builder tab says what a new change leads to. If it was closed it stays so, and Qt would keep it behind the
+// others later if it were raised now
+void UEFITool::showNewChange()
+{
+    if (!ui->builderMessagesDock->isHidden())
+        ui->builderMessagesDock->raise();
+}
+
+// Says what is in the way of the changes, also if the tab was closed
 void UEFITool::showRefusal()
 {
     ui->builderMessagesDock->show();
@@ -387,7 +395,9 @@ void UEFITool::changeItem(const UINT8 kind)
     if (!chooseCopies(change, changes))
         return;
     UString problem;
-    if (!changer->add(changes, problem))
+    if (changer->add(changes, problem))
+        showNewChange();
+    else
         showMessage(QMessageBox::Critical, changeFailed(), problem);
     updateChangeActions(); // A click has changed the check mark, also if the item can't be kept
 }
@@ -472,6 +482,7 @@ void UEFITool::loadChanges()
         showMessage(QMessageBox::Critical, title, conflict);
         return;
     }
+    showNewChange();
     if (countBefore == 0)
         changer->setSaved(); // The file has all changes there are
     const std::vector<NumberedChange> changes = changer->list();

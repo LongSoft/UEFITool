@@ -560,7 +560,7 @@ def loaded(image, name, change, risks=(), folder='.'):
         file %s.txt
         settle
         tell tab
-          > tab: behind | Can be saved*
+          > tab: in front | Can be saved*
           > tab: Changes
           %s
         do actionSaveImageFile
@@ -1016,7 +1016,7 @@ SCENARIOS = {
           > tree: current 0.0.0 | AAAAAAAA-0000-0000-0000-000000000000 | File
           > tree: 0.0.0 | AAAAAAAA-0000-0000-0000-000000000000 | Replace | File
         tell tab
-          > tab: behind | Can be saved*
+          > tab: in front | Can be saved*
           > tab: Changes
           > tab: - Replace | AAAAAAAA-0000-0000-0000-000000000000 with c.ffs (0.0.0 at 48h)
         picture tree
@@ -1168,7 +1168,7 @@ SCENARIOS = {
         do actionRemove
         settle
         tell tab
-          > tab: behind | Can be saved after 1 question | [Save image...] [Log]
+          > tab: in front | Can be saved after 1 question | [Save image...] [Log]
           > tab: Changes
           > tab: - Replace | AAAAAAAA-0000-0000-0000-000000000000 with larger.ffs (0.0.0 at 48h)
           > tab: - Insert | e.ffs before CCCCCCCC-0000-0000-0000-000000000000 (0.0.2 at 10A8h)
@@ -1246,7 +1246,7 @@ SCENARIOS = {
         do actionRemove
         settle
         tell tab
-          > tab: behind | Can be saved*
+          > tab: in front | Can be saved*
           > tab: Changes
           > tab: - Remove | BBBBBBBB-0000-0000-0000-000000000000 (0.0.1 at 88h)
         select 0.0.0
@@ -1355,7 +1355,7 @@ SCENARIOS = {
         answer Only this one
         settle
         tell tab
-          > tab: behind | Can be saved after 1 question | [Save image...] [Log]
+          > tab: in front | Can be saved after 1 question | [Save image...] [Log]
           > tab: Changes
           > tab: - Remove | AAAAAAAA-0000-0000-0000-000000000000 (0.0.0 at 48h)
           > tab: What this leads to
@@ -1366,7 +1366,7 @@ SCENARIOS = {
         answer Both of them
         settle
         tell tab
-          > tab: behind | Can be saved | [Save image...] [Log]
+          > tab: in front | Can be saved | [Save image...] [Log]
           > tab: Changes
           > tab: - Remove | AAAAAAAA-0000-0000-0000-000000000000 (0.0.0 at 48h)
           > tab: - Remove | AAAAAAAA-0000-0000-0000-000000000000 (0.1.0 at 2048h)
@@ -1422,7 +1422,7 @@ SCENARIOS = {
           > tree: 0.0.1 | BBBBBBBB-0000-0000-0000-000000000000 | Keep | File
           > tree: 0.0.2 | d.ffs | Insert | File
         tell tab
-          > tab: behind | Can be saved*
+          > tab: in front | Can be saved*
           > tab: Changes
           > tab: - Replace | AAAAAAAA-0000-0000-0000-000000000000 with b\u00e4r \u0416.ffs (0.0.0 at 48h)
           > tab: - Insert | d.ffs after BBBBBBBB-0000-0000-0000-000000000000 (0.0.1 at 88h)
@@ -1564,7 +1564,7 @@ SCENARIOS = {
         answer OK
         settle
         tell tab
-          > tab: behind | Can be saved*
+          > tab: in front | Can be saved*
           > tab: Changes
           > tab: - Patch | Raw section of AAAAAAAA-0000-0000-0000-000000000000 (0.0.0.0 at 60h)
         do actionSaveChanges
@@ -1574,7 +1574,7 @@ SCENARIOS = {
         file list.txt
         settle
         tell tab
-          > tab: behind | Can be saved*
+          > tab: in front | Can be saved*
           > tab: Changes
           > tab: - Replace | the body of Raw section of AAAAAAAA-* with list.txt.1.bin (0.0.0.0 at 60h)
         '''),
@@ -1606,7 +1606,7 @@ SCENARIOS = {
         tell tree
           > tree: current 0.0.0 | AAAAAAAA-0000-0000-0000-000000000000 | File
         tell tab
-          > tab: behind | Another database was loaded. Open the image again to change it. |*
+          > tab: in front | Another database was loaded. Open the image again to change it. |*
         tell action actionRemove
           > action: Remove gray
         tell action actionLoadChanges
@@ -1659,7 +1659,7 @@ SCENARIOS = {
         file c.ffs
         settle
         tell tab
-          > tab: behind | Can be saved | [Save image...] [Log]
+          > tab: in front | Can be saved | [Save image...] [Log]
           > *
           > *
         do actionSaveChanges
@@ -1726,7 +1726,7 @@ SCENARIOS = {
         file larger.bin
         settle
         tell tab
-          > tab: behind | Can be saved after 1 question | [Save image...] [Log]
+          > tab: in front | Can be saved after 1 question | [Save image...] [Log]
           > tab: Changes
           > tab: - Replace | Intel microcode with larger.bin (0.0.1.0 at 1000h)
           > tab: What this leads to
@@ -1835,7 +1835,7 @@ SCENARIOS = {
         tell dialog
           > dialog: none
         tell tab
-          > tab: behind | Checking... | [Save image...] [Log] gray
+          > tab: in front | Checking... | [Save image...] [Log] gray
           > *
           > *
         do actionSaveImageFile
@@ -1940,7 +1940,7 @@ SCENARIOS = {
         file b.ffs
         settle
         tell tab
-          > tab: behind | Can be saved after 1 question | [Save image...] [Log]
+          > tab: in front | Can be saved after 1 question | [Save image...] [Log]
           > *
           > *
           > tab: What this leads to
@@ -1965,6 +1965,37 @@ SCENARIOS = {
         file list.txt
         same-as-list image.bin list.txt new.bin own-file
           > same-as-list: same
+        '''),
+    'a change brings the Builder tab to the front': (files_of_volume, '''
+        open image.bin
+        select 0.0.0
+        tell layout
+          > layout: *, in front: Information, Parser, Structure
+        do actionRemove
+        tell layout
+          > layout: *, in front: Builder, Information, Structure
+        raise parserMessagesDock
+        select 0.0.1
+        tell layout
+          > layout: *, in front: Information, Parser, Structure
+        do actionKeepInPlace
+        tell layout
+          > layout: *, in front: Builder, Information, Structure
+        settle
+        do actionSaveChanges
+        file list.txt
+        raise parserMessagesDock
+        do actionTakeBackLast
+        settle
+        tell layout
+          > layout: *, in front: Information, Parser, Structure
+        do actionTakeBackLast
+        settle
+        do actionLoadChanges
+        file list.txt
+        settle
+        tell layout
+          > layout: *, in front: Builder, Information, Structure
         '''),
     'what is refused is not saved': (files_of_volume, '''
         open image.bin
@@ -2205,7 +2236,7 @@ SCENARIOS = {
         file list.utef
         settle
         tell tab
-          > tab: behind | Can be saved | [Save image...] [Log]
+          > tab: in front | Can be saved | [Save image...] [Log]
           > tab: Changes
           > tab: - Insert | c.ffs after *
           > tab: What this leads to

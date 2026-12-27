@@ -250,6 +250,7 @@ private:
     void saveChanges();
     void forgetLists(const std::vector<NumberedChange> & changes);
     std::string problemWithOutput(const QString & path, const bool isList) const;
+    void showNewChange();
     void showRefusal();
     bool waitForCheck();
     bool askQuestions(const BuildOutcome & outcome);

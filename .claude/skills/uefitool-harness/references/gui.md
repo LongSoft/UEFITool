@@ -76,7 +76,8 @@ Read this before changing `UEFITool/`.
   the image: a build replaces the running program.
 - **Checklist:**
   - The Parser tab is in front after an image is opened, whatever the others hold. Only an action the user started,
-    such as a search, brings its own tab to the front.
+    such as a search or a change of an item, brings its own tab to the front. A closed tab isn't raised, as Qt
+    then keeps it behind the others when it opens again.
   - One kind of content per tab: a table and a text don't share one. A tab without content is gray, not hidden.
   - No column that is empty for a whole image. Count over the baselines how often a column or an entry has
     something to show before you add it or take it out.
