@@ -236,6 +236,9 @@ UString itemTypeToUString(const UINT8 type)
         case Types::LenovoVpd:                  return UString("Lenovo VPD");
         case Types::LenovoTpmFirmware:          return UString("Lenovo TPM firmware");
         case Types::SonyPicture:                return UString("Sony picture");
+        case Types::DstrPage:                   return UString("DStr page");
+        case Types::Var2Store:                  return UString("VAR2 store");
+        case Types::Var2Entry:                  return UString("VAR2 entry");
     }
 
     return usprintf("Unknown %02Xh", type);
@@ -325,6 +328,12 @@ UString itemSubtypeToUString(const UINT8 type, const UINT8 subtype)
                 return UString("Invalid");
             if (subtype == Subtypes::NormalSysFEntry)
                 return UString("Normal");
+            break;
+        case Types::Var2Entry:
+            if (subtype == Subtypes::GroupVar2Entry)
+                return UString("Group");
+            if (subtype == Subtypes::VariableVar2Entry)
+                return UString("Variable");
             break;
         case Types::EvsaEntry:
             if (subtype == Subtypes::InvalidEvsaEntry)

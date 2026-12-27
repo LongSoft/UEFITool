@@ -696,6 +696,8 @@ static bool cutsRawArea(const UINT8 type)
         case Types::DellVolumeHashTable:
         case Types::LenovoTcpaBlock:
         case Types::LenovoTpmFirmware:
+        case Types::DstrPage:
+        case Types::Var2Store:
         case Types::SurfaceRegionList:    return true;
         default:                          return false;
     }

@@ -153,6 +153,7 @@ SET(COMMON_SOURCES
  formats/phoenix/phoenix_volume.cpp
  formats/qualcomm/qualcomm_hash_segment.cpp
  formats/qualcomm/qualcomm_image.cpp
+ formats/qualcomm/qualcomm_var2.cpp
  formats/sony/sony_picture.cpp
  formats/uefi/uefi_acpi.cpp
  formats/uefi/uefi_capsule.cpp

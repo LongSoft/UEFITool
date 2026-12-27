@@ -95,6 +95,7 @@
 #include "phoenix/phoenix_evsa.h"
 #include "phoenix/phoenix_flash_map.h"
 #include "qualcomm/qualcomm_image.h"
+#include "qualcomm/qualcomm_var2.h"
 #include "sony/sony_picture.h"
 #include "uefi/uefi_ftw.h"
 #include "uefi/uefi_image_descriptor.h"
@@ -207,6 +208,10 @@ static const RawAreaFormat formatTable[] = {
       slicMarkerSize, parseSlicMarker },
     { ELF_SIGNATURE, WHOLE_VALUE, 0, Types::QualcommImage, 0,
       qualcommImageSize, parseQualcommImage },
+    { DSTR_PAGE_SIGNATURE, WHOLE_VALUE, 0, Types::Var2Store, 0,
+      qualcommVar2Size, parseQualcommVar2 },
+    { VAR2_STORE_SIGNATURE, WHOLE_VALUE, 0, Types::Var2Store, 0,
+      qualcommVar2Size, parseQualcommVar2 },
     { BMP_SIGNATURE, BMP_SIGNATURE_MASK, 0, Types::Picture, 0,
       bmpPictureSize, parsePicture },
     { JPEG_SIGNATURE, JPEG_SIGNATURE_MASK, 0, Types::Picture, 0,

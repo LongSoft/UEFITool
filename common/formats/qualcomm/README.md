@@ -9,3 +9,4 @@ FFS volumes: the first loader, and the UEFI image it starts.
 |--------|------------|
 | [Qualcomm image](qualcomm_image.md) | an ELF file with its segments, one of which has the hashes of the others |
 | [Hash segment](qualcomm_hash_segment.md) | the hashes, metadata and signatures of an image |
+| [VAR2 store](qualcomm_var2.md) | the UEFI variables, in the flash between the images |

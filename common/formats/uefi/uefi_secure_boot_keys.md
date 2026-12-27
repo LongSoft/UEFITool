@@ -26,7 +26,8 @@ as files and writes them when Secure Boot is set up, and an image read from a bo
   | 9D7A05E9-F740-44C3-858B-75586A8F9C8E | dbx | what may not be started |
 
 - **Variables:** these four, `dbt` and `dbr`, and their default values, whose names end in `Default`, in
-  [VSS](uefi_vss.md), [NVAR](../ami/ami_nvar.md) and [EVSA](../phoenix/phoenix_evsa.md) stores.
+  [VSS](uefi_vss.md), [NVAR](../ami/ami_nvar.md), [EVSA](../phoenix/phoenix_evsa.md) and
+  [VAR2](../qualcomm/qualcomm_var2.md) stores.
 - **Certificates:** raw files and raw sections with any GUID, when the certificate fills them.
 
 ## Example

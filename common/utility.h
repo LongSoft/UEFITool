@@ -195,7 +195,8 @@ UModelIndex addPadding(TreeModel* model, const UINT32 offset, const UByteArray &
 
 // Adds what is behind the last entry of a store: free space when all of it is blank, a padding when it isn't, and
 // nothing when the store is full
-void addStoreRest(TreeModel* model, const UINT32 offset, const UByteArray & rest, const UModelIndex & store);
+void addStoreRest(TreeModel* model, const UINT32 offset, const UByteArray & rest, const UModelIndex & store,
+                  const UINT8 emptyByte = ERASED_BYTE);
 
 // Make pattern from a hexstring with an assumption of . being any char
 bool makePattern(const CHAR8* textPattern, std::vector<UINT8> & pattern, std::vector<UINT8> & patternMask);

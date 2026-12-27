@@ -222,6 +222,7 @@ UString uniqueItemName(const UModelIndex & index)
         case Types::VssEntry:
         case Types::SysFEntry:
         case Types::EvsaEntry:
+        case Types::Var2Entry:
         case Types::PhoenixFlashMapEntry:
         case Types::InsydeFlashDeviceMapEntry:
         case Types::AcpiTable:
@@ -691,11 +692,12 @@ UModelIndex addPadding(TreeModel* model, const UINT32 offset, const UByteArray &
                           UString(), UByteArray(), padding, UByteArray(), parent);
 }
 
-void addStoreRest(TreeModel* model, const UINT32 offset, const UByteArray & rest, const UModelIndex & store)
+void addStoreRest(TreeModel* model, const UINT32 offset, const UByteArray & rest, const UModelIndex & store,
+                  const UINT8 emptyByte)
 {
     if (rest.isEmpty())
         return;
-    if (!isUniformByte(rest, ERASED_BYTE)) {
+    if (!isUniformByte(rest, emptyByte)) {
         addPadding(model, offset, rest, store);
         return;
     }

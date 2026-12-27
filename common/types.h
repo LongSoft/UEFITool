@@ -295,6 +295,10 @@ enum ItemTypes {
     FujitsuFlashMap,
     FujitsuFlashMapEntry,
     LenovoTpmFirmware,
+    // A page around a store of Qualcomm's UEFI variables, the store, and its groups and variables
+    DstrPage,
+    Var2Store,
+    Var2Entry,
 };
 }
 
@@ -383,6 +387,11 @@ enum VssEntrySubtypes {
     AppleVssEntry,
     AuthVssEntry,
     IntelVssEntry,
+};
+
+enum Var2EntrySubtypes {
+    GroupVar2Entry = 145,
+    VariableVar2Entry,
 };
 
 enum SysFEntrySubtypes {

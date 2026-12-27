@@ -85,6 +85,7 @@ static const MessageFormatLetters messageFormatLetters[] = {
     { MessageFormats::Slic, "SLIC" },
     { MessageFormats::Vboot, "VBOOT" },
     { MessageFormats::Qualcomm, "QCOM" },
+    { MessageFormats::Var2, "VAR2" },
 };
 
 UString messageNumberToUString(const UINT32 number)
