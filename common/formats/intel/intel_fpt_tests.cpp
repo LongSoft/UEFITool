@@ -150,6 +150,60 @@ TEST_CASE("A partition table whose tool version was never written says so")
     }
 }
 
+TEST_CASE("The last partition of an ME partition table takes the rest of the region when its size isn't set")
+{
+    // FTPR at 1000h, and NFTP behind it or in front of it
+    const struct {
+        UINT32 ftprSize;
+        UINT32 nftpOffset;
+        UINT32 nftpSize;
+        const char* notFitting; // The entry with a message
+    } cases[] = {
+        { 0x1000, 0x2000, FPT_ENTRY_SIZE_NOT_SET, "" },
+        { 0x1000, 0x2000, 0xFFFFFFFE, "NFTP" },
+        { 0x1000, 0x2000, 0x1800, "NFTP" },
+        { 0x1000, 0x2000, 0x1000, "" },
+        { FPT_ENTRY_SIZE_NOT_SET, 0x2000, 0x1000, "FTPR" },
+        { FPT_ENTRY_SIZE_NOT_SET, 0x800, 0x800, "" },
+    };
+    for (size_t i = 0; i < sizeof(cases) / sizeof(cases[0]); i++) {
+        CAPTURE(i);
+        std::string file = meRegionFile(std::string(0x10, '\xFF'), 0x20) + std::string(0x1000, 'n');
+        const size_t table = ME_ROM_BYPASS_VECTOR_SIZE;
+        const size_t ftpr = table + sizeof(FPT_HEADER);
+        const size_t nftp = ftpr + sizeof(FPT_HEADER_ENTRY);
+        put(file, table + offsetof(FPT_HEADER, NumEntries), 2, 4);
+        file.replace(nftp, sizeof(FPT_HEADER_ENTRY), file.substr(ftpr, sizeof(FPT_HEADER_ENTRY)));
+        file.replace(nftp, 4, "NFTP");
+        put(file, ftpr + offsetof(FPT_HEADER_ENTRY, Size), cases[i].ftprSize, 4);
+        put(file, nftp + offsetof(FPT_HEADER_ENTRY, Offset), cases[i].nftpOffset, 4);
+        put(file, nftp + offsetof(FPT_HEADER_ENTRY, Size), cases[i].nftpSize, 4);
+        TreeModel model;
+        FfsParser parser(&model);
+        REQUIRE(parser.parse(toBytes(file)) == U_SUCCESS);
+        CHECK(ParserInvariants(&model).verify(toBytes(file)).empty());
+
+        const UModelIndex root = model.index(0, 0);
+        const char* names[] = { "FTPR", "NFTP" };
+        const UINT32 sizes[] = { cases[i].ftprSize, cases[i].nftpSize };
+        for (int j = 0; j < 2; j++) {
+            CAPTURE(j);
+            const UModelIndex entry = itemNamed(model, UString(names[j]), firstItem(model, Types::FptStore));
+            REQUIRE(model.type(entry) == Types::FptEntry);
+            const size_t messages = countMessages(parser, "FPT partition can't fit into the region", entry);
+            const size_t expected = std::string(cases[i].notFitting) == names[j] ? 1 : 0;
+            CHECK(messages == expected);
+            const bool notSet =
+                str(model.info(entry)).find("Partition length: FFFFFFFFh (not set)") != std::string::npos;
+            CHECK(notSet == (sizes[j] == FPT_ENTRY_SIZE_NOT_SET));
+        }
+        // The one that is last ends with the region
+        const UModelIndex last = model.index(model.rowCount(root) - 1, 0, root);
+        const UINT32 end = model.base(last) + model.fullSize(last);
+        CHECK(end == file.size());
+    }
+}
+
 TEST_CASE("The backup of an ME partition table in a partition of its own is shown as a table")
 {
     // FTPR becomes the partition FPTB, which holds a copy of the table without the 16 bytes in front of it

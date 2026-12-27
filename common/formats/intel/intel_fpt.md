@@ -85,7 +85,7 @@ the entries, 20h bytes each.
 | 0h | 4 | Name | |
 | 4h | 4 | Owner | Shown unless all 00h or all FFh, as most entries leave it |
 | 8h | 4 | Offset | From the start of the region |
-| Ch | 4 | Size | |
+| Ch | 4 | Size | FFFFFFFFh when it isn't set |
 | 10h | 12 | Reserved | |
 | 1Ch | 1 | Type, CopyToDramCache | Bits 0-6 the type: 0 code, 1 data, 2 NVRAM, 3 generic, 4 EFFS; bit 7 a flag |
 | 1Dh | 1 | BuiltWithLength1 | Bit 7, a flag |
@@ -121,6 +121,10 @@ the entries, 20h bytes each.
   the table.
 - Partitions are placed in offset order. One that overlaps the table is skipped, one that runs past the region is
   cut at its end.
+- The last partition of older firmware, such as NFTP, often has a size of FFFFFFFFh. That is no size, so it takes
+  the rest of the region without a message, and the info of its entry says that the size isn't set. When another
+  partition starts behind it, something is wrong with the table, and FPT-007 comes as for any other size that
+  doesn't fit.
 - A partition that starts with a CPD and starts inside the partition before it becomes that partition's child,
   cut at the outer partition's end: update partitions (FTUP) hold the partitions they update, and a debug launch
   module (DLMP) can sit in the unused end of FTPR. From its start on, it takes the place of the outer partition's

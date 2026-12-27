@@ -389,7 +389,10 @@ static UModelIndex addFptEntry(ParserContext & context, const FPT_HEADER_ENTRY &
 {
     ItemInfo info;
     info.hex("Partition offset", entry.Offset);
-    info.hex("Partition length", entry.Size);
+    if (entry.Size == FPT_ENTRY_SIZE_NOT_SET)
+        info.named("Partition length", entry.Size, UString("not set"));
+    else
+        info.hex("Partition length", entry.Size);
     addFptPartitionType(info, entry.Type);
     addFptOwnerAndFlags(info, entry);
     const UINT8 subtype = fptEntryValid(entry) ? Subtypes::ValidFptEntry : Subtypes::InvalidFptEntry;
@@ -517,8 +520,11 @@ USTATUS parseFptRegion(ParserContext & context, const UByteArray & region, const
                                  partition.index);
                 continue;
             }
-            context.msgError(FptMessages::PartitionTooBig,
-                             UString("FPT partition can't fit into the region, truncated"), partition.index);
+            // A partition without a size ends with the region, so no other one can start behind it
+            const bool takesRest = partition.ptEntry.Size == FPT_ENTRY_SIZE_NOT_SET && i + 1 == partitions.size();
+            if (!takesRest)
+                context.msgError(FptMessages::PartitionTooBig,
+                                 UString("FPT partition can't fit into the region, truncated"), partition.index);
             partition.ptEntry.Size = (UINT32)region.size() - (UINT32)partition.ptEntry.Offset;
         }
 
