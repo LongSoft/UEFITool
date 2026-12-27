@@ -56,6 +56,18 @@ class Scenarios(unittest.TestCase):
         self.check(['step 5, tell tree: "tree: 0.0.2 | C.ffs | Keep" is too much'],
                    TOLD[:8] + ['tree: 0.0.2 | C.ffs | Keep'] + TOLD[8:])
 
+    def test_what_was_triggered_is_no_output_of_a_step(self):
+        self.check([], TOLD[:2] + ['used actionAbout'] + TOLD[2:])
+
+    def test_actions_that_no_scenario_uses(self):
+        outputs = [output(TOLD[:2] + ['used actionAbout'] + TOLD[2:]), output(['step 1', 'used actionQuit'])]
+        actions = ['actionAbout', 'actionHashes', 'actionQuit', 'actionAboutQt']
+        self.assertEqual(guicheck.unused(outputs, actions), ['actionHashes', 'actionAboutQt'])
+
+    def test_the_actions_a_window_has(self):
+        lines = ['has actionAbout | F1', 'has actionQuit | ', 'step 1', 'done']
+        self.assertEqual(guicheck.actions_in(output(lines)), {'actionAbout': 'F1', 'actionQuit': ''})
+
     def test_a_step_that_cant_be_done_is_found(self):
         self.check(['step 2, do actionAbout: it is gray'],
                    TOLD[:2] + ['failed: it is gray'] + TOLD[2:])

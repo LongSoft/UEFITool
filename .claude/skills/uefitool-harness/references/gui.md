@@ -42,6 +42,9 @@ Read this before changing `UEFITool/`.
     with one size it fits by chance.
   - The color of a pixel is told in lower case (`#ff8000`).
   - A new option of a check is tried once with something that has to look different with it.
+- **Every action:** `gui-check` without names also fails when an action of the window is used by no scenario, so a
+  new action needs one. The scenarios "all actions while ..." and "all keys while ..." take everything that isn't
+  gray in one state of the window, and tell the gray ones: a new action goes into those lists.
 - **Every kind of item:** `harness.py gui-gallery --out DIR` picks few images that hold all kinds of items the
   baselines have, goes to one item of each in the window, without a screen, and writes a page with the tree, the
   info and the menu of each. Run it after a change of names, types, the info panel or the item menu.

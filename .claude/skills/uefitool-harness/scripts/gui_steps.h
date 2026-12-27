@@ -16,6 +16,23 @@
 //   tell WHAT                   prints the tree, tab, info, dialog, docks, window, action NAME, clipboard or hex,
 //                               which is the hint of the search in the hex view, the cursor with what is
 //                               selected, the problems, and whether the fields and buttons line up
+//   tell room COLUMN TEXT       prints whether a text fits into a column of the tree
+//   tell expanded               prints the lines of the tree that are open
+//   tell status                 prints the text of the status bar
+//   tell list NAME              prints the lines of a list or table of messages, by its object name
+//   tell recent                 prints the recently opened files of the File menu
+//   tell file FILE              prints the lines of a text file
+//   list-menu NAME LINE [ENTRY] opens the right-click menu of such a list on a line, counted from 0
+//   double-click-list NAME LINE clicks twice on a line of such a list
+//   page TEXT                   shows a page of the dialog in front
+//   type FIELD TEXT             writes into a field of the dialog in front, by its object name
+//   key KEYS                    presses keys such as Ctrl+Shift+E in the dialog in front, or in the window
+//   copy TEXT                   puts a text into the clipboard
+//   await FILE                  waits until another program has written a file
+//   tell field FIELD            prints the text of a field of the dialog in front
+//   program FILE                the program that opens an image in a new window
+//   sweep [keys]                takes every action that isn't gray, from its menu or by its keys, with the same
+//                               item selected, and closes what it opens. Prints the gray ones and which keys fail
 //   compare FILE FILE           prints whether two files have the same bytes
 //   write FILE TEXT             gives a file another content
 //   lock FILE                   makes a file that nobody can read
@@ -28,7 +45,8 @@
 //   font SIZE                   gives the window a font of this size
 //   dark                        gives the window the colors of a dark desktop
 //
-// A step that can't be done prints "failed: " and why.
+// A step that can't be done prints "failed: " and why. Before the first step it prints "has " with the name and
+// keys of each action of the window, and "used " with its name whenever one is triggered.
 #ifndef GUI_STEPS_H
 #define GUI_STEPS_H
 
@@ -36,8 +54,15 @@
 #include <cstdlib>
 #include "uefitool.h"
 
+// Hands a key to a window as the platform does. Qt exports it for its own tests, and has it in no header
+QT_BEGIN_NAMESPACE
+Q_GUI_EXPORT void qt_handleKeyEvent(QWindow* window, QEvent::Type type, int key, Qt::KeyboardModifiers modifiers,
+                                    const QString & text, bool isRepeated, ushort count);
+QT_END_NAMESPACE
+
 static const int STEP_MS = 30;
 static const int CHECK_LIMIT_MS = 60000;
+static const int FILE_LIMIT_MS = 5000;
 static const char CHECKING[] = "Checking...";
 static const QRgb DARK = 0x2D2D2D; // Qt derives the other colors from it
 
@@ -46,7 +71,18 @@ public:
     Steps(UEFITool & toolWindow, const QString & outFolder, const QStringList & stepLines)
         : window(toolWindow), folder(outFolder), lines(stepLines), next(0), depth(0), isWaiting(false)
     { }
-    void start() { goOn(); }
+    void start()
+    {
+        for (const QAction* action : window.findChildren<QAction*>(QRegularExpression("^action"))) {
+            const QString name = action->objectName();
+            say("has " + name + " | " + action->shortcut().toString(QKeySequence::PortableText));
+            QObject::connect(action, &QAction::triggered, &window, [this, name]() {
+                used << name;
+                say("used " + name);
+            });
+        }
+        goOn();
+    }
 
 private:
     friend class Gallery;
@@ -56,6 +92,7 @@ private:
     const QStringList lines;
     int next;
     int depth; // How many steps are not back yet. One that opened a dialog comes back when it is closed
+    QStringList used; // The actions triggered so far
     bool isWaiting;
 
     void goOn() { QTimer::singleShot(STEP_MS, &window, [this]() { tick(); }); }
@@ -86,9 +123,10 @@ private:
     // Lets the window go on, but not the steps
     void pause()
     {
+        const bool wasWaiting = isWaiting;
         isWaiting = true;
         wait(2 * STEP_MS);
-        isWaiting = false;
+        isWaiting = wasWaiting;
     }
 
     // A dialog that is still open keeps the steps below it from coming back, so the program can't end by itself
@@ -171,6 +209,24 @@ private:
             return openMenu(tree(), "menu", rest);
         else if (step == "line-menu")
             return openMenu(tabView(), "line-menu", rest);
+        else if (step == "list-menu")
+            return openListMenu(rest.section(' ', 0, 0), rest.section(' ', 1, 1).toInt(), rest.section(' ', 2));
+        else if (step == "double-click-list")
+            return doubleClickList(rest.section(' ', 0, 0), rest.section(' ', 1).toInt());
+        else if (step == "page")
+            return showPage(rest);
+        else if (step == "type")
+            return type(rest.section(' ', 0, 0), rest.section(' ', 1));
+        else if (step == "key")
+            pressKeys(rest);
+        else if (step == "sweep")
+            sweep(rest == "keys");
+        else if (step == "copy")
+            QApplication::clipboard()->setText(rest);
+        else if (step == "await")
+            return await(rest);
+        else if (step == "program")
+            window.setProgramPath(rest);
         else if (step == "file")
             return chooseFile(rest);
         else if (step == "answer")
@@ -223,7 +279,7 @@ private:
     void savePicture(const QString & name)
     {
         QWidget* const dialog = QApplication::activeModalWidget();
-        save(dialog ? dialog : &window, folder + "/" + name);
+        save(dialog ? dialog : &window, folder + "/" + name); // Which adds .png
     }
 
     static void quit()
@@ -334,6 +390,166 @@ private:
         return problem;
     }
 
+    // A line of a list or table of messages
+    QModelIndex lineOf(QAbstractItemView* view, const int line)
+    {
+        if (!view || !view->model())
+            return QModelIndex();
+        for (QWidget* above = view; above; above = above->parentWidget()) {
+            if (QDockWidget* dock = qobject_cast<QDockWidget*>(above))
+                dock->raise();
+        }
+        const QModelIndex index = view->model()->index(line, 0);
+        if (index.isValid())
+            bringToView(view, index);
+        return index;
+    }
+
+    QString openListMenu(const QString & name, const int line, const QString & entry)
+    {
+        QAbstractItemView* view = window.findChild<QAbstractItemView*>(name);
+        if (!lineOf(view, line).isValid())
+            return "there is no such line";
+        return openMenu(view, "list-menu", entry);
+    }
+
+    QString doubleClickList(const QString & name, const int line)
+    {
+        QAbstractItemView* view = window.findChild<QAbstractItemView*>(name);
+        const QModelIndex index = lineOf(view, line);
+        if (!index.isValid())
+            return "there is no such line";
+        doubleClick(view->viewport(), placeOf(view, index));
+        return QString();
+    }
+
+    static QString showPage(const QString & text)
+    {
+        QWidget* dialog = QApplication::activeModalWidget();
+        QTabWidget* pages = dialog ? dialog->findChild<QTabWidget*>() : nullptr;
+        for (int i = 0; pages && i < pages->count(); i++) {
+            if (withoutKey(pages->tabText(i)) != text)
+                continue;
+            pages->setCurrentIndex(i);
+            return QString();
+        }
+        return "there is no such page";
+    }
+
+    static QWidget* fieldOf(const QString & name)
+    {
+        QWidget* dialog = QApplication::activeModalWidget();
+        QWidget* field = dialog ? dialog->findChild<QWidget*>(name) : nullptr;
+        return field && field->isVisible() ? field : nullptr;
+    }
+
+    static QString tellField(const QString & name)
+    {
+        const QWidget* field = fieldOf(name);
+        if (!field)
+            return "there is no such field";
+        say("field: " + field->property(field->inherits("QComboBox") ? "currentText" : "text").toString());
+        return QString();
+    }
+
+    // As with a keyboard, so what a field refuses doesn't get into it
+    static QString type(const QString & name, const QString & text)
+    {
+        QWidget* field = fieldOf(name);
+        if (!field)
+            return "there is no such field";
+        if (QComboBox* list = qobject_cast<QComboBox*>(field)) {
+            const int entry = list->findText(text);
+            list->setCurrentIndex(entry);
+            return entry < 0 ? "the list has no such entry" : "";
+        }
+        QLineEdit* line = qobject_cast<QLineEdit*>(field);
+        if (!line)
+            line = field->findChild<QLineEdit*>();
+        if (!line)
+            return "it takes no text";
+        line->selectAll();
+        QKeyEvent clear(QEvent::KeyPress, Qt::Key_Delete, Qt::NoModifier);
+        QApplication::sendEvent(line, &clear);
+        for (const QChar & character : text) {
+            QKeyEvent press(QEvent::KeyPress, 0, Qt::NoModifier, QString(character));
+            QApplication::sendEvent(line, &press);
+        }
+        return QString();
+    }
+
+    // Shortcuts are looked up first, and then the widget with the focus gets the keys
+    void pressKeys(const QString & text)
+    {
+        QWidget* const dialog = front();
+        QWidget* const receiver = dialog ? dialog : &window;
+        receiver->activateWindow();
+        pause();
+        QWindow* const target = receiver->windowHandle();
+        const QKeySequence sequence(text, QKeySequence::PortableText);
+#if QT_VERSION_MAJOR >= 6
+        const int keys = sequence[0].toCombined();
+#else
+        const int keys = sequence[0];
+#endif
+        const int mask = (int)Qt::KeyboardModifierMask;
+        for (const QEvent::Type type : { QEvent::KeyPress, QEvent::KeyRelease })
+            qt_handleKeyEvent(target, type, keys & ~mask, Qt::KeyboardModifiers(keys & mask), QString(), false, 1);
+        pause();
+    }
+
+    void sweep(const bool isByKeys)
+    {
+        QStringList gray, names;
+        for (const QAction* action : window.findChildren<QAction*>(QRegularExpression("^action"))) {
+            const QString name = action->objectName();
+            if (!action->isEnabled())
+                gray << QString(name).remove("action");
+            else if (name != "actionQuit" && name != "actionBruteForce")
+                names << name;
+        }
+        const int inLine = 5;
+        for (int i = 0; i < gray.size(); i += inLine)
+            say("gray: " + QStringList(gray.mid(i, inLine)).join(", "));
+        if (!gray.contains("BruteForce"))
+            names << "actionBruteForce"; // The last one, as no change can be made after it
+
+        QTimer closer;
+        QObject::connect(&closer, &QTimer::timeout, [this]() {
+            if (QWidget* dialog = front())
+                dialog->close();
+            else if (QWidget* menu = QApplication::activePopupWidget())
+                menu->close();
+        });
+        isWaiting = true;
+        closer.start(STEP_MS);
+        const QString path = pathOf(tree()->currentIndex());
+        for (const QString & name : names) {
+            if (!path.isEmpty())
+                select(path, 0);
+            sweepOne(window.findChild<QAction*>(name), isByKeys);
+        }
+        wait(2 * STEP_MS);
+        isWaiting = false;
+    }
+
+    void sweepOne(QAction* action, const bool isByKeys)
+    {
+        const QString name = action->objectName();
+        const QString keys = action->shortcut().toString(QKeySequence::PortableText);
+        if (!action->isEnabled())
+            say("sweep: " + name + " became gray");
+        else if (!isByKeys)
+            action->trigger();
+        else if (!keys.isEmpty()) {
+            used.clear();
+            pressKeys(keys);
+            if (used != QStringList(name))
+                say("sweep: " + keys + " is " + name + ", and triggers "
+                    + (used.isEmpty() ? QString("nothing") : used.join(", ")));
+        }
+    }
+
     QString chooseFile(const QString & file)
     {
         QFileDialog* dialog = qobject_cast<QFileDialog*>(QApplication::activeModalWidget());
@@ -347,7 +563,7 @@ private:
 
     QString answer(const QString & text)
     {
-        QWidget* dialog = QApplication::activeModalWidget();
+        QWidget* dialog = front();
         if (!dialog)
             return "no dialog is open";
         if (text == "close") {
@@ -437,6 +653,20 @@ private:
             return tellAction(rest);
         else if (what == "hex")
             return rest == "width" ? tellHexWidth() : tellHex();
+        else if (what == "room")
+            return tellRoom(rest.section(' ', 0, 0), rest.section(' ', 1));
+        else if (what == "field")
+            return tellField(rest);
+        else if (what == "status")
+            say("status: " + window.statusBar()->currentMessage());
+        else if (what == "expanded")
+            tellExpanded();
+        else if (what == "list")
+            return tellList(rest);
+        else if (what == "recent")
+            tellRecent();
+        else if (what == "file")
+            tellFile(rest);
         else if (what == "clipboard")
             say("clipboard: " + QApplication::clipboard()->text().replace("\n", " / "));
         else
@@ -462,6 +692,77 @@ private:
             say("tree: " + pathOf(index) + " | " + index.data().toString() + " | " + action + " | "
                 + index.sibling(index.row(), TreeColumns::Type).data().toString());
         }
+    }
+
+    void tellExpanded()
+    {
+        QStringList paths;
+        for (const QModelIndex & index : below(tree()->model(), QModelIndex())) {
+            if (tree()->isExpanded(index) && tree()->model()->hasChildren(index))
+                paths << pathOf(index);
+        }
+        say("expanded: " + (paths.isEmpty() ? QString("none") : paths.join(", ")));
+    }
+
+    QString tellList(const QString & name)
+    {
+        const QAbstractItemView* view = window.findChild<QAbstractItemView*>(name);
+        if (!view || !view->model())
+            return "there is no such list";
+        const int lineCount = view->model()->rowCount();
+        for (int line = 0; line < lineCount; line++)
+            say("list: " + lineText(view->model()->index(line, 0)));
+        if (lineCount == 0)
+            say("list: empty");
+        return QString();
+    }
+
+    void tellRecent()
+    {
+        QStringList files;
+        for (const QAction* action : window.findChild<QMenu*>("menuFile")->actions()) {
+            if (action->data().isValid())
+                files << QFileInfo(action->data().toString()).fileName() + " " + action->shortcut().toString();
+        }
+        say("recent: " + (files.isEmpty() ? QString("none") : files.join(", ")));
+    }
+
+    static QString await(const QString & name)
+    {
+        QElapsedTimer timer;
+        timer.start();
+        while (!QFile::exists(name) && timer.elapsed() < FILE_LIMIT_MS)
+            QThread::msleep(STEP_MS);
+        return QFile::exists(name) ? "" : "the file doesn't come";
+    }
+
+    static void tellFile(const QString & name)
+    {
+        QFile file(name);
+        if (!file.open(QFile::ReadOnly | QFile::Text)) {
+            say(QString("file: ") + (file.exists() ? "can't be read" : "isn't there"));
+            return;
+        }
+        const QStringList texts = QString::fromUtf8(file.readAll()).split('\n');
+        for (int i = 0; i < texts.size(); i++) {
+            if (i + 1 < texts.size() || !texts[i].isEmpty() || texts.size() == 1)
+                say("file: " + texts[i]);
+        }
+    }
+
+    // Whether a text fits into a column of the tree as wide as it is
+    QString tellRoom(const QString & column, const QString & text)
+    {
+        const QHeaderView* const header = tree()->header();
+        for (int i = 0; i < header->count(); i++) {
+            if (header->model()->headerData(i, Qt::Horizontal).toString() != column)
+                continue;
+            const int margin = tree()->style()->pixelMetric(QStyle::PM_FocusFrameHMargin, nullptr, tree()) + 1;
+            const int needed = tree()->fontMetrics().boundingRect(text).width() + 2 * margin;
+            say("room: " + text + (needed <= header->sectionSize(i) ? " fits" : " is cut"));
+            return QString();
+        }
+        return "the tree has no such column";
     }
 
     void tellTab()
@@ -592,9 +893,21 @@ private:
         return QString();
     }
 
+    // The dialog in front. A few leave the window usable, such as the one about Qt on macOS
+    static QWidget* front()
+    {
+        if (QWidget* const dialog = QApplication::activeModalWidget())
+            return dialog;
+        for (QWidget* widget : QApplication::topLevelWidgets()) {
+            if (widget->isVisible() && qobject_cast<QDialog*>(widget))
+                return widget;
+        }
+        return nullptr;
+    }
+
     static QString dialogText()
     {
-        QWidget* dialog = QApplication::activeModalWidget();
+        QWidget* dialog = front();
         if (!dialog)
             return "none";
         if (const QFileDialog* files = qobject_cast<QFileDialog*>(dialog))

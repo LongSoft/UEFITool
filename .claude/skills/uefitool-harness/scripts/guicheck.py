@@ -19,6 +19,7 @@ import make_crafted
 
 RAW_FILE, FREEFORM_FILE, PAD_FILE = 0x01, 0x02, 0xF0
 NAME = '%s%s%s%s%s%s%s%s-0000-0000-0000-000000000000'
+USED, ACTION = 'used ', 'has '
 LENOVO_DIGEST_FILE = 'F57757FC-2603-404F-AAE2-34C6232388E8'
 
 
@@ -61,15 +62,34 @@ def compare(where, told, expected):
     return found
 
 
+def told_lines(output):
+    """What the probe printed, without the lines of Qt and of the system"""
+    return [line[len('PROBE '):] for line in output.splitlines() if line.startswith('PROBE ')]
+
+
+def unused(outputs, actions):
+    """The actions that were triggered in none of the runs, whether from a menu, by a key or by a step"""
+    used = {line[len(USED):] for output in outputs for line in told_lines(output) if line.startswith(USED)}
+    return [name for name in actions if name not in used]
+
+
+def actions_in(output):
+    """{name: keys} of all actions that a window told"""
+    lines = [line[len(ACTION):].split(' | ') for line in told_lines(output) if line.startswith(ACTION)]
+    return {fields[0]: fields[1].strip() for fields in lines}
+
+
 def findings(steps, output, code):
     """What is wrong in a run: its output, and its exit code, or None when it had to be stopped"""
     told, last = {}, 0
     found, ended = [], False
-    for line in (l[len('PROBE '):] for l in output.splitlines() if l.startswith('PROBE ')):
+    for line in told_lines(output):
         if re.fullmatch(r'step \d+', line):
             last = int(line.split()[1])
         elif line == 'done':
             ended = True
+        elif line.startswith(USED):
+            continue
         elif line.startswith('left open: '):
             found.append('a dialog was left open: ' + line[len('left open: '):])
         else:
@@ -216,6 +236,32 @@ def bmp(width, height, pixel):
     rows = (pixel * width + bytes(-3 * width % 4)) * height
     return struct.pack('<2sIIIIiiHHIIiiII', b'BM', 54 + len(rows), 0, 54, 40, width, height, 1, 24, 0, len(rows),
                        0, 0, 0, 0) + rows
+
+
+def files_of_compressed():
+    """An image with a section packed with LZMA, and what is in it"""
+    inner = make_crafted.raw_section(b'section ' * 200)
+    packed = make_crafted.guided(make_crafted.LZMA_GUID, 0x01, b'', make_crafted.lzma_alone(inner))
+    return {'image.bin': make_crafted.volume([make_crafted.ffs_file(A, FREEFORM_FILE, packed)]),
+            'section.sct': inner}
+
+
+def files_of_names():
+    """An image with a file whose name has letters outside of Latin, and one with a key that a FIT leads to"""
+    ui_section = make_crafted.section(0x15, 'Тест'.encode('utf-16-le') + bytes(2))
+    named = make_crafted.ffs_file(A, FREEFORM_FILE, make_crafted.sections(make_crafted.raw_section(b'a' * 32),
+                                                                          ui_section))
+    return {'image.bin': make_crafted.volume([named]),
+            'key.bin': make_crafted.fit_volume([(0x0B, make_crafted.km_v1(0x14))]),
+            'nameless.bin': make_crafted.volume([ffs('B', b'b' * 32)]), 'locked.txt': b'kept',
+            'keys.txt': b'A key\n-----BEGIN PUBLIC KEY-----\nMIGd\n-----END PUBLIC KEY-----\n'}
+
+
+def files_of_references():
+    """An image whose last file leads to a FIT, and one where it leads to the volume to start from as well"""
+    image = make_crafted.volume_with_updates(make_crafted.updates() + b'\xff' * 0x800, [0, 0x400, 0x800])
+    volume_address = (0x100000000 - len(image)).to_bytes(4, 'little')
+    return {'one.bin': image, 'two.bin': image[:-4] + volume_address}
 
 
 def files_of_pictures():
@@ -379,6 +425,16 @@ SCENARIOS = {
           > hex: Find bytes, .. is any byte | at 1Eh 61 61 61 |
           > hex fields: aligned
           > hex buttons: aligned
+        '''),
+    'room for types and subtypes': (files_of_volume, '''
+        open image.bin
+        tell room Type AMI ROM layout entry
+          > room: AMI ROM layout entry fits
+        tell room Subtype PEI dependency
+          > room: PEI dependency fits
+        font 16
+        tell room Type AMI ROM layout entry
+          > room: AMI ROM layout entry is cut
         '''),
     'width of the hex view': (files_of_volume, '''
         open image.bin
@@ -1361,11 +1417,554 @@ SCENARIOS = {
         tell action actionRemove
           > action: Remove
         '''),
+    'open by dialog, key and in a new window': (files_of_volume, '''
+        tell recent
+          > recent: none
+        do actionOpenImageFile
+        tell dialog
+          > dialog: Open BIOS image file | BIOS image files (*.rom *.bin *.cap *.scap *.bio *.fd *.wph *.dec)*
+        answer close
+        tell tree
+          > tree: current none
+        do actionOpenImageFile
+        file image.bin
+        tell tree
+          > tree: current 0 | UEFI image | Image
+        program /usr/bin/gzip
+        do actionOpenImageFileInNewWindow
+        tell dialog
+          > dialog: Open BIOS image file in new window | BIOS image files (*.rom *.bin *.cap *.scap *.bio *.f*
+        file a.ffs
+        await a.ffs.gz
+        open other.bin
+        open missing.bin
+        tell tree
+          > tree: current 0 | UEFI image | Image
+        tell recent
+          > recent: other.bin Alt+1, image.bin Alt+2
+        key Alt+2
+        tell recent
+          > recent: image.bin Alt+1, other.bin Alt+2
+        do actionClearRecentlyOpenedFilesList
+        tell recent
+          > recent: none
+        tell action actionClearRecentlyOpenedFilesList
+          > action: Clear recently opened files list gray
+        '''),
+    'report': (files_of_names, '''
+        open image.bin
+        do actionGenerateReport
+        tell dialog
+          > dialog: Save report to text file | Text files (*.txt);;All files (*)
+        file report.txt
+        tell file report.txt
+          > file:         Type         |        Subtype        |   Base   |   Size   |  CRC32   |           C*
+          > file:  Image               | UEFI                  | 00000000 | 00002000 | 77444514 |*
+          > file:  Volume              | FFSv2                 | 00000000 | 00002000 | 77444514 |*
+          > file:  File                | Freeform              | 00000048 | 0000004A | FD8B55E3 |*
+          > file:  Section             | Raw                   | 00000060 | 00000024 | 1B7278F9 |*
+          > file:  Section             | UI                    | 00000084 | 0000000E | ED37F846 |*
+          > file:  Free space          |                       | 00000098 | 00001F68 | E4D242B3 |*
+        lock locked.txt
+        do actionGenerateReport
+        file locked.txt
+        answer Yes
+        tell dialog
+          > dialog: message | Can't write */locked.txt | OK*
+        answer OK
+        '''),
+    'export of GUIDs and keys': (files_of_names, '''
+        open nameless.bin
+        tell action actionExportDiscoveredGuids
+          > action: Export discovered GUIDs... gray
+        tell action actionExportDiscoveredKeys
+          > action: Export discovered public keys... gray
+        open image.bin
+        tell action actionExportDiscoveredGuids
+          > action: Export discovered GUIDs...
+        do actionExportDiscoveredGuids
+        tell dialog
+          > dialog: Save parsed GUIDs to database | Comma-separated values files (*.csv);;All files (*)
+        file guids.csv
+        tell file guids.csv
+          > file: AAAAAAAA-0000-0000-0000-000000000000,Тест
+        lock locked.txt
+        do actionExportDiscoveredGuids
+        file locked.txt
+        answer Yes
+        tell dialog
+          > dialog: message | Can't write */locked.txt | OK*
+        answer OK
+        open key.bin
+        do actionExportDiscoveredKeys
+        tell dialog
+          > dialog: Save discovered public keys | PEM files (*.pem);;All files (*)
+        file keys.pem
+        tell file keys.pem
+          > file: # Public keys, each as a PEM block after a line that says what the key is
+          > *
+          > file: Key Manifest key from key.bin
+          > file: -----BEGIN PUBLIC KEY-----
+          > file: MIIBITANBgkqhkiG9w0BAQEFAAOCAQ4AMIIBCQKCAQARERERERERERERERERERER
+          > file: ERERERERERERERERERERERERERERERERERERERERERERERERERERERERERERERER
+          > file: ERERERERERERERERERERERERERERERERERERERERERERERERERERERERERERERER
+          > file: ERERERERERERERERERERERERERERERERERERERERERERERERERERERERERERERER
+          > file: ERERERERERERERERERERERERERERERERERERERERERERERERERERERERERERERER
+          > file: ERERERERERERERERERERERERERERERERERERERERERERERERERERERERERERERER
+          > file: AgMBAAE=
+          > file: -----END PUBLIC KEY-----
+        do actionExportDiscoveredKeys
+        file locked.txt
+        answer Yes
+        tell dialog
+          > dialog: message | Can't write */locked.txt | OK*
+        answer OK
+        '''),
+    'search': (files_of_volume, '''
+        open image.bin
+        do actionSearch
+        tell dialog
+          > dialog: Search | Body only, Cancel, Header and body, Header only, OK
+        page Hex pattern
+        type hexEdit AA zz AAAA
+        answer Header only
+        answer OK
+        tell list finderMessagesListWidget
+          > list: Hex pattern "AAAAAA" found as "AAAAAA" in AAAAAAAA-0000-0000-0000-000000000000 at header-of*
+          > list: Hex pattern "AAAAAA" found as "AAAAAA" in AAAAAAAA-0000-0000-0000-000000000000 at header-of*
+        do actionSearch
+        answer Body only
+        answer OK
+        tell list finderMessagesListWidget
+          > list: Hex pattern "AAAAAA" found as "AAAAAA" in AAAAAAAA-0000-0000-0000-000000000000 at header-of*
+          > list: Hex pattern "AAAAAA" found as "AAAAAA" in AAAAAAAA-0000-0000-0000-000000000000 at header-of*
+          > list: Hex pattern "AAAAAA" could not be found
+        double-click-list finderMessagesListWidget 0
+        tell tree
+          > tree: current 0.0.0 | AAAAAAAA-0000-0000-0000-000000000000 | File
+        list-menu finderMessagesListWidget 0 Clear
+          > list-menu: Copy, Copy all, Clear
+        tell list finderMessagesListWidget
+          > list: empty
+        do actionSearch
+        page GUID
+        type guidEdit BBBBBBBB-0000-0000-0000-000000000000
+        answer OK
+        tell list finderMessagesListWidget
+          > list: GUID pattern "BBBBBBBB-0000-0000-0000-000000000000" found as "BBBBBBBB000000000000000000000*
+        do actionSearch
+        page Text
+        type textEdit AAAAAAAA-0000
+        answer Name and information only
+        answer OK
+        tell list finderMessagesListWidget
+          > list: GUID pattern "BBBBBBBB-0000-0000-0000-000000000000" found as "BBBBBBBB000000000000000000000*
+          > list: Text "AAAAAAAA-0000" found in the name of AAAAAAAA-0000-0000-0000-000000000000
+          > list: Text "AAAAAAAA-0000" found in the information of AAAAAAAA-0000-0000-0000-000000000000
+        do actionSearch
+        type textEdit
+        answer OK
+        tell list finderMessagesListWidget
+          > list: GUID pattern "BBBBBBBB-0000-0000-0000-000000000000" found as "BBBBBBBB000000000000000000000*
+          > list: Text "AAAAAAAA-0000" found in the name of AAAAAAAA-0000-0000-0000-000000000000
+          > list: Text "AAAAAAAA-0000" found in the information of AAAAAAAA-0000-0000-0000-000000000000
+        list-menu finderMessagesListWidget 0
+          > list-menu: Copy, Copy all, Clear
+        list-menu finderMessagesListWidget 1 Copy
+          > list-menu: Copy, Copy all, Clear
+        tell clipboard
+          > clipboard: Text "AAAAAAAA-0000" found in the name of AAAAAAAA-0000-0000-0000-000000000000
+        list-menu finderMessagesListWidget 0 Copy all
+          > list-menu: Copy, Copy all, Clear
+        tell clipboard
+          > clipboard: GUID pattern "BBBBBBBB-0000-0000-0000-000000000000" found as "BBBBBBBB0000000000000000*
+        '''),
+    'hex and GUID fields': (files_of_volume, '''
+        open image.bin
+        do actionSearch
+        page GUID
+        type guidEdit AAAAAAAA-0000-0000-0000-000000000000
+        key End
+        key Del
+        key Backspace
+        tell field guidEdit
+          > field: AAAAAAAA-0000-0000-0000-00000000000.
+        key Home
+        key Backspace
+        key Del
+        tell field guidEdit
+          > field: .AAAAAAA-0000-0000-0000-00000000000.
+        key Ctrl+A
+        key Backspace
+        tell field guidEdit
+          > field: ........-....-....-....-............
+        copy {BBBBBBBB-0000-0000-0000-00000000000.}
+        key Ctrl+A
+        key Ctrl+V
+        tell field guidEdit
+          > field: BBBBBBBB-0000-0000-0000-00000000000.
+        tell clipboard
+          > clipboard: {BBBBBBBB-0000-0000-0000-00000000000.}
+        page Hex pattern
+        copy 0xAA, 0xBB .. CC
+        key Ctrl+V
+        tell field hexEdit
+          > field: AABB..CC
+        answer Cancel
+        '''),
+    'go to a base': (files_of_volume, '''
+        open image.bin
+        do actionGoToBase
+        tell dialog
+          > dialog: Select item at base | Cancel, OK
+        type hexSpinBox 90
+        answer OK
+        tell tree
+          > tree: current 0.0.1 | BBBBBBBB-0000-0000-0000-000000000000 | File
+        do actionGoToBase
+        type hexSpinBox FFFFFF
+        answer OK
+        tell tree
+          > tree: current 0.0.1 | BBBBBBBB-0000-0000-0000-000000000000 | File
+        tell status
+          > status: No item at base FFFFFFh
+        do actionGoToBase
+        type hexSpinBox 1000
+        answer OK
+        tell tree
+          > tree: current 0.0.2 | Volume free space | Free space
+        do actionGoBack
+        tell tree
+          > tree: current 0.0.1 | BBBBBBBB-0000-0000-0000-000000000000 | File
+        do actionGoForward
+        tell tree
+          > tree: current 0.0.2 | Volume free space | Free space
+        tell action actionGoForward
+          > action: Go forward gray
+        '''),
+    'go to an address': (files_of_microcode, '''
+        open image.bin
+        do actionGoToAddress
+        tell dialog
+          > dialog: Select item at address | Cancel, OK
+        type hexSpinBox FFFF1410
+        answer OK
+        tell tree
+          > tree: current 0.0.1.1 | Intel microcode | Intel microcode
+        do actionGoToAddress
+        type hexSpinBox 10
+        answer OK
+        tell tree
+          > tree: current 0.0.1.1 | Intel microcode | Intel microcode
+        tell status
+          > status: No item at address 10h
+        '''),
+    'go to a referenced item': (files_of_references, '''
+        open one.bin
+        select 0.0.5
+        do actionSelectReferencedItem
+        tell tree
+          > tree: current 0.0.3.0 | FIT | FIT
+        open two.bin
+        select 0.0.5
+        menu
+          > menu: Hex view..., Body hex view..., Boot volume: EfiFirmwareFileSystem2Guid, FIT pointer: FIT, H*
+        menu FIT pointer: FIT
+          > menu: Hex view..., Body hex view..., Boot volume: EfiFirmwareFileSystem2Guid, FIT pointer: FIT, H*
+        tell tree
+          > tree: current 0.0.3.0 | FIT | FIT
+        '''),
+    'views, hashes and name of an item': (files_of_volume, '''
+        open image.bin
+        select 0.0.0.0
+        do actionHexView
+        tell dialog
+          > dialog: Hex view: Raw section | Aa, Go
+        answer close
+        do actionExtractBody
+        tell dialog
+          > dialog: Save object body to file | Binary files (*.bin);;All files (*)
+        file body.out
+        tell file body.out
+          > file: aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
+        do actionHashes
+        tell dialog
+          > dialog: Hashes: Raw section | Close, Copy hash
+        answer Copy hash
+        tell clipboard
+          > clipboard: 1B7278F9
+        answer Close
+        tell action actionUncompressedHexView
+          > action: Uncompressed hex view... gray
+        tell action actionExtractUncompressed
+          > action: Extract uncompressed... gray
+        select 0.0.0
+        do actionCopyItemName
+        tell clipboard
+          > clipboard: AAAAAAAA-0000-0000-0000-000000000000
+        select 0
+        tell expanded
+          > expanded: 0, 0.0, 0.0.0
+        do actionCollapseItemRecursively
+        tell expanded
+          > expanded: none
+        do actionExpandItemRecursively
+        tell expanded
+          > expanded: 0, 0.0, 0.0.0, 0.0.1
+        '''),
+    'uncompressed data of an item': (files_of_compressed, '''
+        open image.bin
+        select 0.0.0.0
+        do actionUncompressedHexView
+        tell dialog
+          > dialog: Uncompressed hex view: LzmaCustomDecompressGuid | Aa, Go
+        answer close
+        do actionExtractUncompressed
+        tell dialog
+          > dialog: Save object to file | Binary files (*.bin);;All files (*)
+        file unpacked.bin
+        compare unpacked.bin section.sct
+          > compare: same
+        '''),
+    'databases': (files_of_names, '''
+        write guids.csv BBBBBBBB-0000-0000-0000-000000000000,OurOwnName
+        do actionLoadGuidDatabase
+        tell dialog
+          > dialog: Select GUID database file to load | Comma-separated values files (*.csv);;All files (*)
+        file guids.csv
+        tell dialog
+          > dialog: none
+        open nameless.bin
+        select 0.0.0
+        tell tree
+          > tree: current 0.0.0 | OurOwnName | File
+        do actionUnloadGuidDatabase
+        tell dialog
+          > dialog: message | Show the opened file without its names? / The tree position will be lost. | No**
+        answer Yes
+        select 0.0.0
+        tell tree
+          > tree: current 0.0.0 | BBBBBBBB-0000-0000-0000-000000000000 | File
+        do actionLoadDefaultGuidDatabase
+        tell dialog
+          > dialog: message | Apply default GUID database on the opened file? / The tree position will be los*
+        answer No
+        do actionUnloadKeyDatabase
+        tell dialog
+          > dialog: message | Check the opened file without its keys? / The tree position will be lost. | No**
+        answer Yes
+        do actionLoadKeyDatabase
+        tell dialog
+          > dialog: Select leaked key database file to load | PEM files (*.pem);;All files (*)
+        file keys.txt
+        tell dialog
+          > dialog: message | Apply new leaked key database on the opened file? / The tree position will be l*
+        answer No
+        do actionLoadDefaultKeyDatabase
+        tell dialog
+          > dialog: message | Apply default leaked key database on the opened file? / The tree position will*
+        answer Yes
+        '''),
+    'files without a database': (files_of_names, '''
+        write guids.csv BBBBBBBB-0000-0000-0000-000000000000,OurOwnName
+        do actionLoadGuidDatabase
+        file guids.csv
+        open nameless.bin
+        do actionLoadGuidDatabase
+        file keys.txt
+        tell dialog
+          > dialog: message | No named GUIDs found in */keys.txt / The database stays as it was. | OK*
+        answer OK
+        do actionLoadKeyDatabase
+        file guids.csv
+        tell dialog
+          > dialog: message | No leaked keys found in */guids.csv / The database stays as it was. | OK*
+        answer OK
+        select 0.0.0
+        tell action actionRemove
+          > action: Remove
+        open nameless.bin
+        select 0.0.0
+        tell tree
+          > tree: current 0.0.0 | OurOwnName | File
+        '''),
+    'docks are reset': (files_of_volume, '''
+        do actionLockDocks
+        hide infoDock
+        hide parserMessagesDock
+        raise finderMessagesDock
+        tell docks
+          > docks: gray Security, Hex view, Builder, Brute-force, Verification, Structure, Parser, Informatio*
+        do actionResetDocks
+        tell docks
+          > docks: gray Hex view, Security, Search, Builder, Brute-force, Verification, Structure, Parser, In*
+        do actionLockDocks
+        tell action actionLockDocks
+          > action: Lock docks layout [x]
+        do actionResetDocks
+        tell docks
+          > docks: gray Hex view, Security, Search, Builder, Brute-force, Verification, Structure, Parser, In*
+        '''),
+    'help': (files_of_volume, '''
+        do actionAboutQt
+        tell dialog
+          > dialog: message | <h3>About Qt</h3>* | OK*
+        answer OK
+        key F1
+        tell dialog
+          > dialog: About UEFITool | OK
+        answer OK
+        '''),
+    'all actions while nothing is open': (files_of_volume, '''
+        sweep
+          > gray: InsertAfter, InsertBefore, Replace, Extract, ExtractBody
+          > gray: Remove, InsertInto, SaveImageFile, LoadChanges, SaveChanges
+          > gray: KeepInPlace, TakeBack, TakeBackLast, Search, MessagesClear
+          > gray: ReplaceBody, MessagesCopy, MessagesCopyAll, ExtractUncompressed, GoBack
+          > gray: GoForward, SelectReferencedItem, HexView, GoToBase, BodyHexView
+          > gray: UncompressedHexView, ViewPicture, GoToAddress, BruteForce, GenerateReport
+          > gray: ExportDiscoveredGuids, ExportDiscoveredKeys, CopyItemName, ExpandItemRecursively, CollapseI*
+          > gray: ClearRecentlyOpenedFilesList, Hashes
+        tell dialog
+          > dialog: none
+        '''),
+    'all keys while nothing is open': (files_of_volume, '''
+        sweep keys
+          > gray: InsertAfter, InsertBefore, Replace, Extract, ExtractBody
+          > gray: Remove, InsertInto, SaveImageFile, LoadChanges, SaveChanges
+          > gray: KeepInPlace, TakeBack, TakeBackLast, Search, MessagesClear
+          > gray: ReplaceBody, MessagesCopy, MessagesCopyAll, ExtractUncompressed, GoBack
+          > gray: GoForward, SelectReferencedItem, HexView, GoToBase, BodyHexView
+          > gray: UncompressedHexView, ViewPicture, GoToAddress, BruteForce, GenerateReport
+          > gray: ExportDiscoveredGuids, ExportDiscoveredKeys, CopyItemName, ExpandItemRecursively, CollapseI*
+          > gray: ClearRecentlyOpenedFilesList, Hashes
+        tell dialog
+          > dialog: none
+        '''),
+    'all actions while a file is selected': (files_of_volume, '''
+        open image.bin
+        select 0.0.0
+        sweep
+          > gray: SaveImageFile, SaveChanges, TakeBack, TakeBackLast, MessagesClear
+          > gray: MessagesCopy, MessagesCopyAll, ExtractUncompressed, GoBack, GoForward
+          > gray: SelectReferencedItem, UncompressedHexView, ViewPicture, GoToAddress, ExportDiscoveredGuids
+          > gray: ExportDiscoveredKeys
+        tell dialog
+          > dialog: none
+        '''),
+    'all keys while a file is selected': (files_of_volume, '''
+        open image.bin
+        select 0.0.0
+        sweep keys
+          > gray: SaveImageFile, SaveChanges, TakeBack, TakeBackLast, MessagesClear
+          > gray: MessagesCopy, MessagesCopyAll, ExtractUncompressed, GoBack, GoForward
+          > gray: SelectReferencedItem, UncompressedHexView, ViewPicture, GoToAddress, ExportDiscoveredGuids
+          > gray: ExportDiscoveredKeys
+        tell dialog
+          > dialog: none
+        '''),
+    'all actions while a section is selected': (files_of_volume, '''
+        open image.bin
+        select 0.0.0.0
+        sweep
+          > gray: InsertInto, SaveImageFile, SaveChanges, TakeBack, TakeBackLast
+          > gray: MessagesClear, MessagesCopy, MessagesCopyAll, ExtractUncompressed, GoBack
+          > gray: GoForward, SelectReferencedItem, UncompressedHexView, ViewPicture, GoToAddress
+          > gray: ExportDiscoveredGuids, ExportDiscoveredKeys, ExpandItemRecursively, CollapseItemRecursively
+        tell dialog
+          > dialog: none
+        '''),
+    'all keys while a section is selected': (files_of_volume, '''
+        open image.bin
+        select 0.0.0.0
+        sweep keys
+          > gray: InsertInto, SaveImageFile, SaveChanges, TakeBack, TakeBackLast
+          > gray: MessagesClear, MessagesCopy, MessagesCopyAll, ExtractUncompressed, GoBack
+          > gray: GoForward, SelectReferencedItem, UncompressedHexView, ViewPicture, GoToAddress
+          > gray: ExportDiscoveredGuids, ExportDiscoveredKeys, ExpandItemRecursively, CollapseItemRecursively
+        tell dialog
+          > dialog: none
+        '''),
+    'all actions while the image is selected': (files_of_volume, '''
+        open image.bin
+        select 0
+        sweep
+          > gray: InsertAfter, InsertBefore, Replace, Remove, InsertInto
+          > gray: SaveImageFile, SaveChanges, KeepInPlace, TakeBack, TakeBackLast
+          > gray: MessagesClear, ReplaceBody, MessagesCopy, MessagesCopyAll, ExtractUncompressed
+          > gray: GoBack, GoForward, SelectReferencedItem, UncompressedHexView, ViewPicture
+          > gray: GoToAddress, ExportDiscoveredGuids, ExportDiscoveredKeys
+        tell dialog
+          > dialog: none
+        '''),
+    'all keys while the image is selected': (files_of_volume, '''
+        open image.bin
+        select 0
+        sweep keys
+          > gray: InsertAfter, InsertBefore, Replace, Remove, InsertInto
+          > gray: SaveImageFile, SaveChanges, KeepInPlace, TakeBack, TakeBackLast
+          > gray: MessagesClear, ReplaceBody, MessagesCopy, MessagesCopyAll, ExtractUncompressed
+          > gray: GoBack, GoForward, SelectReferencedItem, UncompressedHexView, ViewPicture
+          > gray: GoToAddress, ExportDiscoveredGuids, ExportDiscoveredKeys
+        tell dialog
+          > dialog: none
+        '''),
+    'all actions while something is marked': (files_of_volume, '''
+        open image.bin
+        select 0.0.0
+        do actionRemove
+        settle
+        sweep
+          > gray: MessagesClear, MessagesCopy, MessagesCopyAll, ExtractUncompressed, GoBack
+          > gray: GoForward, SelectReferencedItem, UncompressedHexView, ViewPicture, GoToAddress
+          > gray: ExportDiscoveredGuids, ExportDiscoveredKeys
+          > sweep: actionTakeBackLast became gray
+        tell dialog
+          > dialog: none
+        '''),
+    'all keys while something is marked': (files_of_volume, '''
+        open image.bin
+        select 0.0.0
+        do actionRemove
+        settle
+        sweep keys
+          > gray: MessagesClear, MessagesCopy, MessagesCopyAll, ExtractUncompressed, GoBack
+          > gray: GoForward, SelectReferencedItem, UncompressedHexView, ViewPicture, GoToAddress
+          > gray: ExportDiscoveredGuids, ExportDiscoveredKeys
+        tell dialog
+          > dialog: none
+        '''),
+    'all actions after a brute-force search': (files_of_volume, '''
+        open image.bin
+        do actionBruteForce
+        select 0.0.0
+        sweep
+          > gray: InsertAfter, InsertBefore, Replace, Remove, InsertInto
+          > gray: SaveImageFile, LoadChanges, SaveChanges, KeepInPlace, TakeBack
+          > gray: TakeBackLast, MessagesClear, ReplaceBody, MessagesCopy, MessagesCopyAll
+          > gray: ExtractUncompressed, GoBack, GoForward, SelectReferencedItem, UncompressedHexView
+          > gray: ViewPicture, GoToAddress, BruteForce, ExportDiscoveredGuids, ExportDiscoveredKeys
+        tell dialog
+          > dialog: none
+        '''),
+    'all keys after a brute-force search': (files_of_volume, '''
+        open image.bin
+        do actionBruteForce
+        select 0.0.0
+        sweep keys
+          > gray: InsertAfter, InsertBefore, Replace, Remove, InsertInto
+          > gray: SaveImageFile, LoadChanges, SaveChanges, KeepInPlace, TakeBack
+          > gray: TakeBackLast, MessagesClear, ReplaceBody, MessagesCopy, MessagesCopyAll
+          > gray: ExtractUncompressed, GoBack, GoForward, SelectReferencedItem, UncompressedHexView
+          > gray: ViewPicture, GoToAddress, BruteForce, ExportDiscoveredGuids, ExportDiscoveredKeys
+        tell dialog
+          > dialog: none
+        '''),
 }
 
 
 def run_scenario(probe, builder, name, out, timeout):
-    """Runs one scenario in an empty folder of its own, and returns what is wrong"""
+    """Runs one scenario in an empty folder of its own, and returns what is wrong, and what the probe printed"""
     folder = os.path.join(out, name.replace(' ', '-'))
     shutil.rmtree(folder, ignore_errors=True)
     os.makedirs(folder)
@@ -1385,12 +1984,12 @@ def run_scenario(probe, builder, name, out, timeout):
         output, code = (e.stderr or b'').decode('utf-8', 'replace'), None
     with open(os.path.join(folder, 'output.txt'), 'w') as f:
         f.write(output)
-    return findings(steps, output, code)
+    return findings(steps, output, code), output
 
 
 def check(probe, builder, names, out, jobs, timeout):
-    """Yields the name of each scenario with what is wrong in it"""
+    """Yields the name of each scenario with what is wrong in it, and what the probe printed"""
     with concurrent.futures.ThreadPoolExecutor(jobs) as pool:
         runs = [(name, pool.submit(run_scenario, probe, builder, name, out, timeout)) for name in names]
         for name, future in runs:
-            yield name, future.result()
+            yield (name,) + future.result()

@@ -2427,12 +2427,18 @@ def cmd_gui_check(a):
     if unknown:
         sys.exit('no such scenario: %s. There are: %s' % (', '.join(unknown), ', '.join(guicheck.SCENARIOS)))
     require_current([], a.as_built, ['root'])
-    bad = 0
+    bad, outputs = 0, []
     builder = console_tool('root', 'UEFIBuild')
-    for name, found in guicheck.check(build_probe(), builder, names, os.path.abspath(a.out), a.jobs, a.timeout):
+    for name, found, output in guicheck.check(build_probe(), builder, names, os.path.abspath(a.out), a.jobs,
+                                              a.timeout):
+        outputs.append(output)
         print('%s: %s' % (name, 'ok' if not found else '%d findings' % len(found)))
         print(''.join('  %s\n' % line for line in found), end='')
         bad += bool(found)
+    if not a.names:
+        unused = guicheck.unused(outputs, guicheck.actions_in(outputs[0]))
+        print(''.join('no scenario uses %s\n' % name for name in unused), end='')
+        bad += bool(unused)
     print('%d scenarios, %d with findings; their files, output and pictures are in %s' % (len(names), bad, a.out))
     if bad:
         sys.exit(1)
