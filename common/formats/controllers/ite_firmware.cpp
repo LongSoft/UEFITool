@@ -96,14 +96,41 @@ static UINT32 findNextItem(RawAreaSearch & search, const UINT32 offset, const UI
     return dataSize;
 }
 
-// The controller reads whole banks, so the firmware ends in front of the first blank one
+// Whether the record that names a chip of this maker stands at the offset
+static bool readChipRecord(const ByteReader & reader, const UINT64 offset, ITE_CHIP_RECORD & record)
+{
+    return reader.read(offset, record)
+        && memcmp(record.Signature, ITE_CHIP_RECORD_SIGNATURE, sizeof(record.Signature)) == 0
+        && record.Maker == ITE_CHIP_RECORD_MAKER
+        && memcmp(record.Chip, ITE_CHIP_RECORD_NAME, strlen(ITE_CHIP_RECORD_NAME)) == 0;
+}
+
+static bool isBlankBank(const UByteArray & data, const UINT64 bank, const UINT32 end)
+{
+    return isBlankData(data.mid((int)bank, (int)std::min((UINT64)ITE_BANK_SIZE, end - bank)));
+}
+
+// The controller reads whole banks, so the firmware ends in front of the first blank one. It goes on behind blank
+// banks if the next one starts with the record of the chip
 static UINT32 sizeUpToBlankBank(const UByteArray & data, const UINT32 offset, const UINT32 end)
 {
+    const ByteReader reader(data);
+    UINT64 blankBank = offset;
+    bool isBehindBlank = false;
     for (UINT64 bank = offset; bank < end; bank += ITE_BANK_SIZE) {
-        const UINT64 bankSize = std::min((UINT64)ITE_BANK_SIZE, end - bank);
-        if (isBlankData(data.mid((int)bank, (int)bankSize)))
-            return (UINT32)(bank - offset);
+        if (isBlankBank(data, bank, end)) {
+            if (!isBehindBlank)
+                blankBank = bank;
+            isBehindBlank = true;
+            continue;
+        }
+        ITE_CHIP_RECORD record;
+        if (isBehindBlank && !readChipRecord(reader, bank, record))
+            return (UINT32)(blankBank - offset);
+        isBehindBlank = false;
     }
+    if (isBehindBlank)
+        return (UINT32)(blankBank - offset);
     return end - offset;
 }
 
@@ -132,6 +159,22 @@ static void describeSignature(const UByteArray & firmware, const ITE_CODE_HEADER
     item.info.size("Code size", header.CodeSize);
     item.addKey("RSA signature", byteString(firmware.mid(header.CodeSize, signatureSize)));
     item.results.notVerified("Signature", "the firmware doesn't hold the key");
+}
+
+static void describeChipRecord(const UByteArray & firmware, ItemInfo & info)
+{
+    const UByteArray signature(ITE_CHIP_RECORD_SIGNATURE);
+    const ByteReader reader(firmware);
+    for (int offset = (int)firmware.indexOf(signature); offset >= 0;
+         offset = (int)firmware.indexOf(signature, offset + 1)) {
+        ITE_CHIP_RECORD record;
+        if (!readChipRecord(reader, (UINT64)offset, record))
+            continue;
+        const UINT32 chipOffset = (UINT32)offset + (UINT32)offsetof(ITE_CHIP_RECORD, Chip);
+        info.text("Chip in the $JIG$ record", printableText(firmware, chipOffset, sizeof(record.Chip)));
+        info.hex("Record offset", (UINT32)offset);
+        return;
+    }
 }
 
 USTATUS parseIteFirmware(ParserContext & context, const UByteArray & data, const UINT32 localOffset,
@@ -166,6 +209,7 @@ USTATUS parseIteFirmware(ParserContext & context, const UByteArray & data, const
     else {
         describeSignature(data, header, item);
     }
+    describeChipRecord(data, item.info);
     addControllerFirmware(context, data, localOffset, parent, item);
     return U_SUCCESS;
 }

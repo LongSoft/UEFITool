@@ -70,6 +70,19 @@ typedef struct ITE_CODE_HEADER_ {
 // Older firmware doesn't state its size. The controller maps its code in banks of this size
 #define ITE_BANK_SIZE 0x8000
 
+// The record that names the chip. It stands somewhere in the code, or at the start of a bank behind blank ones
+#define ITE_CHIP_RECORD_SIGNATURE "$JIG$"
+#define ITE_CHIP_RECORD_MAKER     'I'
+#define ITE_CHIP_RECORD_NAME      "IT" // What the name of every chip starts with
+
+typedef struct ITE_CHIP_RECORD_ {
+    char Signature[5];
+    UINT8 Unknown;
+    char Maker;
+    char Chip[8];
+    UINT8 Unknown2;
+} ITE_CHIP_RECORD;
+
 // Firmware of other chips can be compiled into the code of such firmware. Only what starts at a multiple of this
 // size, from the start of the firmware, stands behind it
 #define ITE_FIRMWARE_ALIGNMENT     0x1000

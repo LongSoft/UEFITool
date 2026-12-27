@@ -111,6 +111,70 @@ TEST_CASE("The blank rest of ITE controller firmware in front of a volume isn't 
     CHECK(ParserInvariants(&model).verify(image).empty());
 }
 
+// The record that names the chip, at the start of a page that is blank otherwise
+static std::string chipRecord(const std::string & chip)
+{
+    std::string page(0x1000, '\xFF');
+    page.replace(0, 0x30, 0x30, '\0');
+    page.replace(0, 6, "$JIG$\x01");
+    page.replace(6, chip.size(), chip);
+    put(page, 0x0F, 0x02, 1);
+    return page;
+}
+
+TEST_CASE("ITE controller firmware goes on behind blank banks if the next one starts with the record of its chip")
+{
+    const std::string firmware = iteFirmware("ITE51300-SB-V.001", 0x10100);
+    const std::string blankBanks = std::string(0x8000 - 0x100, '\0') + std::string(0x10000, '\xFF');
+    const std::string lastPages = std::string(0x1000, '\xFF') + std::string(0x1000, '\0');
+    SUBCASE("Up to the next item, with the pages behind the record")
+    {
+        const std::string whole = firmware + blankBanks + chipRecord("IIT8987") + lastPages;
+        const UByteArray image = imageWithControllerFirmware(whole);
+        TreeModel model;
+        FfsParser parser(&model);
+        REQUIRE(parser.parse(image) == U_SUCCESS);
+        REQUIRE(countItems(model, Types::EmbeddedControllerFirmware) == 1);
+        const UModelIndex item = firstItem(model, Types::EmbeddedControllerFirmware);
+        CHECK(model.bodySize(item) == whole.size());
+        CHECK(str(model.info(item)).find("Chip in the $JIG$ record: IT8987\nRecord offset: 28000h")
+              != std::string::npos);
+        CHECK(ParserInvariants(&model).verify(image).empty());
+    }
+    SUBCASE("Not for a record of another maker, a cut one, or one that isn't at the start of a bank")
+    {
+        const std::string others[] = { chipRecord("EKB930"), chipRecord("EIT8987"), chipRecord("I"),
+                                       std::string(0x1000, '\xFF') + chipRecord("IIT8987") };
+        for (size_t i = 0; i < sizeof(others) / sizeof(others[0]); i++) {
+            CAPTURE(i);
+            const UByteArray image = imageWithControllerFirmware(firmware + blankBanks + others[i] + lastPages);
+            TreeModel model;
+            FfsParser parser(&model);
+            REQUIRE(parser.parse(image) == U_SUCCESS);
+            const UModelIndex item = firstItem(model, Types::EmbeddedControllerFirmware);
+            REQUIRE(item.isValid());
+            CHECK(model.bodySize(item) == 0x18000);
+            CHECK(str(model.info(item)).find("$JIG$") == std::string::npos);
+            CHECK(ParserInvariants(&model).verify(image).empty());
+        }
+    }
+}
+
+TEST_CASE("The record of its chip can stand inside of the code of ITE controller firmware")
+{
+    std::string firmware = iteFirmware("ITE EC-V14.6", 0x10000);
+    firmware.replace(0x4321, 0x10, chipRecord("IIT8995").substr(0, 0x10));
+    const UByteArray image = imageWithControllerFirmware(firmware);
+    TreeModel model;
+    FfsParser parser(&model);
+    REQUIRE(parser.parse(image) == U_SUCCESS);
+    const UModelIndex item = firstItem(model, Types::EmbeddedControllerFirmware);
+    REQUIRE(item.isValid());
+    CHECK(model.bodySize(item) == firmware.size());
+    CHECK(str(model.info(item)).find("Chip in the $JIG$ record: IT8995\nRecord offset: 4321h")
+          != std::string::npos);
+}
+
 TEST_CASE("The header of newer ITE controller firmware gives its size, and the one of a loader its end")
 {
     std::string loader = iteFirmware("ITELA1S-SB-V0.0720250312-NBD2", 0x2000);

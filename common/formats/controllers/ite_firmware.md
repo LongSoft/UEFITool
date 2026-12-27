@@ -28,6 +28,8 @@ Its info:
 ```
 Firmware name: ITE8380-EC-V1.43
 Size: not stated in the firmware
+Chip in the $JIG$ record: IT8995
+Record offset: 13900h
 ```
 
 ## Layout
@@ -44,6 +46,11 @@ offset of the code it loads, which is where the loader ends.
 
 **Older firmware** has no header, and nothing in it tells its size.
 
+**The chip's record** (`ITE_CHIP_RECORD`, 10h bytes) starts with `$JIG$` and has a letter for the maker, `I`, and the name
+of the chip. Some firmware has it somewhere in its code. In other firmware it is at the start of a bank, with only blank
+banks between the code and it. The page 2000h bytes behind it then starts with 00 11 22 33 44 55, which looks like a MAC
+address to be replaced, and has only zeros after that.
+
 ## How it is found
 
 By the marker, all of whose fixed bytes must be right, with the start of code or a table of jumps in front of it.
@@ -51,7 +58,8 @@ By the marker, all of whose fixed bytes must be right, with the start of code or
 Firmware without a header ends at the first of these:
 - the next item, where firmware of other controllers that isn't at a multiple of `ITE_FIRMWARE_ALIGNMENT` (1000h) from the
   start counts as a part of the code;
-- the first blank bank of `ITE_BANK_SIZE` (8000h) bytes, because the controller reads whole banks;
+- the first blank bank of `ITE_BANK_SIZE` (8000h) bytes, because the controller reads whole banks, unless the first bank
+  behind it that isn't blank starts with the chip's record;
 - the end of the data.
 
 ## What is verified
@@ -74,7 +82,8 @@ Nothing.
 
 ## Not known
 
-- **The other fields of the marker.**
+- **The other fields of the marker**, and the two numbers in the chip's record.
+- **Why the record can name another chip than the firmware's name does**, such as IT8987 in ITE51300 firmware.
 - **How the signature is made**, and what it covers.
 
 ## For the image builder
