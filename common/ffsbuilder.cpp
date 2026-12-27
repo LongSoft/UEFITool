@@ -2213,14 +2213,19 @@ bool FfsBuilder::usePaddingBehind(const std::vector<VolumePart> & parts, BuiltBy
 
 // Whether a file or section can get another size with one of its items. What follows a microcode update would move
 // with it: the code around it in an executable, or other updates that no FIT leads to. So it has to be the last
-// item of raw data
+// item of raw data. A variable can't take along the store around it, whose end firmware finds by the size
 bool FfsBuilder::canJoin(const UModelIndex & index, const std::vector<VolumePart> & parts, const size_t part) const
 {
     const UModelIndex & item = parts[part].index;
     const UINT8 type = model->type(itemOf(parts[part]));
     const bool isUpdate = type == Types::IntelMicrocode || type == Types::AmdMicrocode;
-    if (!isUpdate || (item.isValid() && (UINT32)parts[part].bytes.size() == model->fullSize(item)))
+    const bool isVariable = type == Types::NvarEntry;
+    if (!isUpdate && !isVariable)
         return true;
+    if (item.isValid() && (UINT32)parts[part].bytes.size() == model->fullSize(item))
+        return true;
+    if (isVariable)
+        return false;
     const UINT8 subtype = model->subtype(index);
     const bool isRaw =
         model->type(index) == Types::File ? subtype == EFI_FV_FILETYPE_RAW : subtype == EFI_SECTION_RAW;

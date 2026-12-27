@@ -19,6 +19,7 @@
 #include "../../common/compression/tiano.h"
 #include "../../common/ffsbuilder.h"
 #include "../../common/ffsparser.h"
+#include "../../common/formats/ami/ami_nvar.h"
 #include "../../common/formats/phoenix/phoenix_hash_file.h"
 #include "../../common/formats/uefi/uefi_file.h"
 #include "../../common/formats/uefi/uefi_pe.h"
@@ -1614,6 +1615,45 @@ TEST_CASE("Code that replaces the body of a section is linked for its place, wha
         const Parsed after(image);
         CHECK(textOf(after.model.body(after.raw('M'))) == bodies[i % 2]);
         CHECK(after.messages == before.messages);
+    }
+}
+
+// An entry of an NVAR store with a name and data, whose GUID is the first one of the store
+static std::string nvarEntry(const std::string & name, const std::string & data)
+{
+    std::string entry("NVAR\0\0\xFF\xFF\xFF\0", sizeof(NVAR_ENTRY_HEADER));
+    entry[9] = (char)(NVRAM_NVAR_ENTRY_ASCII_NAME | NVRAM_NVAR_ENTRY_VALID);
+    entry += std::string(1, '\0') + name + std::string(1, '\0') + data;
+    put(entry, offsetof(NVAR_ENTRY_HEADER, Size), entry.size(), 2);
+    return entry;
+}
+
+TEST_CASE("A variable of an NVAR store keeps its size, also the last one")
+{
+    std::string store = nvarEntry("First", "one") + nvarEntry("Last", "0123456789");
+    store += std::string(0x200 - store.size(), '\xFF') + std::string(sizeof(EFI_GUID), 'G');
+    const std::string guid(NVRAM_NVAR_STORE_FILE_GUID.constData(), sizeof(EFI_GUID));
+    const std::string files[] = { ffsFileWithGuid(guid, EFI_FV_FILETYPE_RAW, store), fileWith('B', 0x40) };
+    const Parsed before(ffsVolume(std::vector<std::string>(files, files + 2), 0x1000));
+    const UModelIndex first = firstItem(before.model, Types::NvarEntry);
+    const UModelIndex entries[] = { first, before.model.index(1, 0, before.model.parent(first)) };
+    REQUIRE(before.model.type(entries[1]) == Types::NvarEntry);
+    for (size_t i = 0; i < 2; i++) {
+        CAPTURE(i);
+        const std::string body = textOf(before.model.body(entries[i]));
+        std::string image;
+        const std::string others[] = { body.substr(1), body + "x" };
+        for (size_t k = 0; k < 2; k++) {
+            CAPTURE(k);
+            const ReplaceResult result = built(before, replacing(entries[i], others[k], true), image);
+            CHECK(result.error == ReplaceErrors::OtherSize);
+            CHECK(result.index == entries[i]);
+        }
+        const std::string same(body.size(), 's');
+        REQUIRE(built(before, replacing(entries[i], same, true), image).error == ReplaceErrors::None);
+        std::string expected = textOf(before.bytes);
+        expected.replace(expected.find(body), body.size(), same);
+        CHECK((image == expected));
     }
 }
 
