@@ -53,12 +53,18 @@ static bool isBlankCookie(const UByteArray & amdImage, const UINT32 offset)
     return ByteReader(amdImage).read(offset, cookie) && (cookie == 0 || cookie == AMD_ERASED_DWORD);
 }
 
+// An unused pointer is 0 or erased. Some have an erased one without its highest byte
+static bool isUnusedPointer(const UINT32 pointer)
+{
+    return pointer == 0 || pointer == AMD_ERASED_DWORD || pointer == AMD_ERASED_24_BITS;
+}
+
 // Adds a pointer of the embedded firmware structure as a line of its info, with the offset it leads to
 static void addEfsPointer(ItemInfo & info, const UString & name, const UINT32 pointer, const UINT32 offset,
                           const bool found)
 {
     UString value = usprintf("%08Xh, ", pointer);
-    if (pointer == 0 || pointer == AMD_ERASED_DWORD)
+    if (isUnusedPointer(pointer))
         value += UString("not provided");
     else if (offset == UINT32_MAX)
         value += UString("outside of the image");
@@ -204,8 +210,7 @@ USTATUS pspParseEFSDirectories(ParserContext & context, const UByteArray & amdIm
         result = U_INVALID_PARAMETER;
         UINT32 dirPtr = 0;
         (void)reader.read(dirPtrOffs, dirPtr);
-        // A pointer of 0 or FFFFFFFFh is unused
-        if (dirPtr == 0 || dirPtr == AMD_ERASED_DWORD) {
+        if (isUnusedPointer(dirPtr)) {
             addEfsPointer(efs.pointers, UString(dir.name) + UString(" directory"), dirPtr, 0, false);
             continue;
         }
@@ -259,7 +264,7 @@ USTATUS pspParseEFSDirectories(ParserContext & context, const UByteArray & amdIm
         result = U_INVALID_PARAMETER;
         UINT32 dirPtr = 0;
         (void)reader.read(dirPtrOffs, dirPtr);
-        if (dirPtr == 0 || dirPtr == AMD_ERASED_DWORD) {
+        if (isUnusedPointer(dirPtr)) {
             addEfsPointer(efs.pointers, UString(dir.name) + UString(" directory"), dirPtr, 0, false);
             continue;
         }

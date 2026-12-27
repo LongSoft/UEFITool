@@ -19,8 +19,8 @@ the PSP and BIOS directories of each processor family the flash serves, and to f
 
 - **A quick check comes first:** before a candidate is probed, the PSP directory pointers are read in place and
   one must lead to a directory's cookie. Without it, data of the signature repeated made the search quadratic.
-- **Pointers of 0 and FFFFFFFFh are unused.** The backup PSP directory pointer can lead to the ISH table of slot
-  A, which is taken only with a valid checksum.
+- **Pointers of 0, FFFFFFFFh and 00FFFFFFh are unused.** The backup PSP directory pointer can lead to the ISH table
+  of slot A, which is taken only with a valid checksum.
 - **The entry table and its first-level directories are recovery paths:** the PSP finds them at fixed places.
 
 ## Messages

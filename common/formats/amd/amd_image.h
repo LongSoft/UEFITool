@@ -28,6 +28,7 @@ struct ParserContext;
 
 // Four bytes of erased flash, which a pointer, a cookie or a checksum that is unused holds
 #define AMD_ERASED_DWORD 0xFFFFFFFF
+#define AMD_ERASED_24_BITS 0x00FFFFFF
 
 // The flash is mapped below 4 GB in windows of 16 MB. The top window starts at AMD_FLASH_MAPPING_BASE, and no
 // flash is large enough to hold an offset from there on

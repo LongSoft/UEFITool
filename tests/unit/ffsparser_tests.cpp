@@ -135,6 +135,30 @@ TEST_CASE("Unused pointers of the embedded firmware structure name no directory,
     CHECK(parser.getMessages().empty());
 }
 
+TEST_CASE("A directory pointer of 00FFFFFFh is unused too, and one that is only close to it is wrong")
+{
+    const UINT32 bios3 = AMD_EMBEDDED_FIRMWARE_OFFSET + offsetof(AMD_EMBEDDED_FIRMWARE, BIOS3_Entry);
+    const UINT32 backup = AMD_EMBEDDED_FIRMWARE_OFFSET + offsetof(AMD_EMBEDDED_FIRMWARE, BackupPSP_Directory);
+    std::string image(0x40000, '\xFF');
+    placeAmdDirectories(image, std::vector<std::string>());
+    put(image, bios3, 0x00FFFFFF, 4);
+    put(image, backup, 0x00FFFFFF, 4);
+    TreeModel model;
+    FfsParser parser(&model);
+    REQUIRE(parser.parse(toBytes(image)) == U_SUCCESS);
+    const std::string info = embeddedFirmwareInfo(model);
+    CHECK(info.find("BIOS3 directory pointer: 00FFFFFFh, not provided\n") != std::string::npos);
+    CHECK(info.find("Backup PSP directory pointer: 00FFFFFFh, not provided\n") != std::string::npos);
+    CHECK(parser.getMessages().empty());
+
+    put(image, bios3, 0x04FFFFFF, 4);
+    put(image, 0x3FFFC, 0x12345678, 4); // Its target isn't blank
+    TreeModel otherModel;
+    FfsParser otherParser(&otherModel);
+    REQUIRE(otherParser.parse(toBytes(image)) == U_SUCCESS);
+    CHECK(hasMessage(otherParser, "BIOS3 directory table is invalid (04FFFFFFh)"));
+}
+
 TEST_CASE("The embedded firmware structure shows its pointers and generation, and its tables who names them")
 {
     const UINT32 imageAddress = 0xFFFC0000;
