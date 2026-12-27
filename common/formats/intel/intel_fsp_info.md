@@ -62,6 +62,8 @@ Patches: 0
 
 - All offsets count from the start of the component. A function that a component doesn't have is at offset 0, and has no
   line in the info.
+- What the offsets lead to can lie in a volume behind the one with the header. It stays in its place when an image
+  is changed, and so does the header.
 - The info header grew with its revisions: 48h bytes up to revision 4, then 4Ch, 50h and 58h. Its own length says which
   fields are there.
 - From revision 6 on, the revision and the build number of the component have 16 bits. Their high bytes are in a field

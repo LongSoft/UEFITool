@@ -240,7 +240,8 @@ enum : UINT8 {
     SwappedPhysicalAddress = 6, // For after a top swap, which exchanges the two boot blocks below 4 GB
     ListOffset = 7,             // From the start of the item around the source, which lists it
     ListEndOffset = 8,          // From its end
-    FlashOffset = 9             // From the start of the image with a flash descriptor around the source
+    FlashOffset = 9,            // From the start of the image with a flash descriptor around the source
+    VolumeOffset = 10           // From the start of the volume around the source, also into the volumes behind it
 };
 }
 

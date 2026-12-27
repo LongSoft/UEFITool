@@ -908,6 +908,37 @@ TEST_CASE("An item that a reference leads to stays, and the log names what point
           == "Stays, as something points at it: " + microcode + ", Microcode\n");
 }
 
+TEST_CASE("The info header of an FSP stays, and so does what its offsets lead to")
+{
+    std::string header(0x48, '\0');
+    header.replace(0, 4, "FSPH");
+    put(header, 4, header.size(), 4);
+    put(header, 0x0B, 3, 1);
+    // The header is in the first file, and the configuration is the data of file C
+    const UINT32 headers = (UINT32)(sizeof(EFI_FFS_FILE_HEADER) + sizeof(EFI_COMMON_SECTION_HEADER));
+    const std::string first = fileWith('A', 0x100);
+    const UINT32 place = 0x48 + (UINT32)(ALIGN8(headers + header.size()) + ALIGN8(first.size()));
+    put(header, 0x24, place + sizeof(EFI_FFS_FILE_HEADER), 4);
+    const std::string holder = ffsFile('H', EFI_FV_FILETYPE_RAW, ffsSection(EFI_SECTION_RAW, header));
+    const Parsed before(volumeOf(holder, first, fileWith('C', 0x40), fileWith('D', 0x40)));
+    REQUIRE(before.place('C') == place);
+    const UModelIndex info = firstItem(before.model, Types::FspInfoHeader);
+    REQUIRE(info.isValid());
+    std::string image;
+    const ReplaceResult larger = resized(before, 'A', 0x140, image);
+    CHECK(larger.error == ReplaceErrors::NoRoom);
+    CHECK(larger.blockedBy == before.file('C'));
+    const UModelIndex holderFile = before.model.findParentOfType(info, Types::File);
+    const std::string added = fileWith('N', 0x20);
+    CHECK(built(before, inserting(holderFile, InsertPlaces::Before, added), image).error != ReplaceErrors::None);
+
+    // A smaller file leaves its room to a pad file, and nothing leads to what is behind file C
+    REQUIRE(resized(before, 'A', 0xC0, image).error == ReplaceErrors::None);
+    CHECK(Parsed(image).place('C') == place);
+    REQUIRE(resized(before, 'C', 0x60, image).error == ReplaceErrors::None);
+    CHECK(Parsed(image).place('C') == place);
+}
+
 TEST_CASE("The log tells which items stay for a reason that the parser has no pin for")
 {
     const struct {

@@ -151,6 +151,34 @@ static void addFunctions(const INTEL_FSP_INFO_HEADER & header, ItemInfo & info)
     }
 }
 
+// Firmware finds the configuration data and the functions of a component by these offsets, so what they lead to
+// can't move on its own
+static void addReferences(ParserContext & context, const INTEL_FSP_INFO_HEADER & header, const UModelIndex & index)
+{
+    const struct {
+        size_t field;
+        UINT32 offset;
+    } places[] = {
+        { offsetof(INTEL_FSP_INFO_HEADER, ConfigurationOffset), header.ConfigurationOffset },
+        { offsetof(INTEL_FSP_INFO_HEADER, TempRamInitOffset), header.TempRamInitOffset },
+        { offsetof(INTEL_FSP_INFO_HEADER, FspInitOffset), header.FspInitOffset },
+        { offsetof(INTEL_FSP_INFO_HEADER, NotifyPhaseOffset), header.NotifyPhaseOffset },
+        { offsetof(INTEL_FSP_INFO_HEADER, MemoryInitOffset), header.MemoryInitOffset },
+        { offsetof(INTEL_FSP_INFO_HEADER, TempRamExitOffset), header.TempRamExitOffset },
+        { offsetof(INTEL_FSP_INFO_HEADER, SiliconInitOffset), header.SiliconInitOffset },
+        { offsetof(INTEL_FSP_INFO_HEADER, MultiPhaseSiliconInitOffset), header.MultiPhaseSiliconInitOffset },
+        { offsetof(INTEL_FSP_INFO_HEADER, MultiPhaseMemoryInitOffset), header.MultiPhaseMemoryInitOffset },
+        { offsetof(INTEL_FSP_INFO_HEADER, SmmInitOffset), header.SmmInitOffset },
+    };
+    if (!context.model->findParentOfType(index, Types::Volume).isValid())
+        return;
+    for (size_t i = 0; i < sizeof(places) / sizeof(places[0]); i++) {
+        if (places[i].offset != 0)
+            context.deferReference(index, (UINT32)places[i].field, sizeof(UINT32), places[i].offset,
+                                   ReferenceEncodings::VolumeOffset);
+    }
+}
+
 USTATUS parseIntelFspInfo(ParserContext & context, const UByteArray & data, const UINT32 localOffset,
                           const UModelIndex & parent)
 {
@@ -186,6 +214,7 @@ USTATUS parseIntelFspInfo(ParserContext & context, const UByteArray & data, cons
     const UModelIndex index =
         context.model->addItem(localOffset, Types::FspInfoHeader, subtype, UString("FSP info header"), imageId,
                                info.lines(), data, UByteArray(), UByteArray(), parent);
+    addReferences(context, header, index);
     if (subtype == Subtypes::FspMInfoHeader || subtype == Subtypes::FspSInfoHeader)
         context.verifyLater(ItemLists::IntelFspInfoHeaders, index);
     return U_SUCCESS;

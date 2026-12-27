@@ -172,6 +172,35 @@ static bool resolveListOffset(const TreeModel* model, const UModelIndex & source
     return true;
 }
 
+// A component can have several volumes, one behind the other, and offsets that count from the first one. In packed
+// data the items have offsets too, though no address
+static bool resolveVolumeOffset(const TreeModel* model, const UModelIndex & source, const UINT64 offset,
+                                ReferenceTarget & target)
+{
+    const UModelIndex volume = model->findParentOfType(source, Types::Volume);
+    const UModelIndex around = model->parent(volume);
+    if (!around.isValid() || offset > UINT32_MAX)
+        return false;
+    UModelIndex item = around;
+    UINT64 place = model->offset(volume) + offset;
+    for (int i = 0; i < model->rowCount(item); i++) {
+        const UModelIndex child = model->index(i, 0, item);
+        const UINT64 start = model->offset(child);
+        if (place < start || place - start >= model->fullSize(child))
+            continue;
+        item = child;
+        place -= start;
+        if (model->holdsUnpackedData(child))
+            break;
+        i = -1; // On with the items in this one
+    }
+    if (item == around)
+        return false;
+    target.item = item;
+    target.offset = (UINT32)place;
+    return true;
+}
+
 // Only an image that begins with the flash descriptor is known to hold the flash from its start
 static bool resolveFlashOffset(const TreeModel* model, const UModelIndex & source, const UINT64 offset,
                                ReferenceTarget & target)
@@ -207,6 +236,7 @@ bool resolveReference(const TreeModel* model, const UModelIndex & source, const 
         case ReferenceEncodings::RelativeJump: return resolveRelativeJump(model, source, reference, target);
         case ReferenceEncodings::ListOffset:   return resolveListOffset(model, source, reference.value, target);
         case ReferenceEncodings::FlashOffset:  return resolveFlashOffset(model, source, reference.value, target);
+        case ReferenceEncodings::VolumeOffset: return resolveVolumeOffset(model, source, reference.value, target);
         case ReferenceEncodings::ListEndOffset:
             return reference.value <= UINT32_MAX
                 && resolveListOffset(model, source, model->fullSize(model->parent(source)) + reference.value,

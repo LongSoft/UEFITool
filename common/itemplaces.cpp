@@ -376,17 +376,26 @@ void ItemPlaces::collectReferences(const UModelIndex & index)
         if (reference.purpose == ReferencePurposes::FitPointer)
             addSwapBlocks(index, reference.field);
         const bool isRelative = isRelativeEncoding(reference.encoding);
+        UModelIndex origin;
+        if (isRelative)
+            origin = index;
+        else if (reference.encoding == ReferenceEncodings::VolumeOffset)
+            origin = model->findParentOfType(index, Types::Volume);
         const bool isUpdate = model->type(target.item) == Types::IntelMicrocode;
         const bool isSlot = isForMicrocode && (!isUpdate || target.offset != 0);
-        const Relation relation = { index, target.offset, isRelative,
+        const Relation relation = { index, target.offset, origin,
                                     isForMicrocode && (!isUpdate || target.offset == 0) };
         relations[target.item.internalPointer()].push_back(relation);
         if (isSlot) {
             const EmptyMicrocodePlace slot = { model->base(target.item) + target.offset, index };
             emptyPlaces.push_back(slot);
         }
-        if (isRelative) {
-            const Relation back = { target.item, 0, true, false };
+        // Firmware looks for what holds the offsets of a volume at its place in there, so it stays as well
+        if (origin.isValid()) {
+            UModelIndex backOrigin = origin;
+            if (isRelative)
+                backOrigin = target.item;
+            const Relation back = { target.item, 0, backOrigin, false };
             relations[index.internalPointer()].push_back(back);
         }
     }
@@ -412,7 +421,7 @@ bool ItemPlaces::isReferenced(const UModelIndex & index, const UModelIndex & mov
         return false;
     for (size_t i = 0; i < found->second.size(); i++) {
         const Relation & relation = found->second[i];
-        if (relation.isRelative && isIn(model, relation.other, moved))
+        if (relation.origin.isValid() && isIn(model, relation.origin, moved))
             continue;
         if (reason.reason != StayReasons::Referenced || !relation.isMicrocodeEntry)
             reason.source = relation.other;

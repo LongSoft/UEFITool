@@ -134,11 +134,11 @@ private:
     // How many images of a volume are linked at each distance from their place
     typedef std::map<UINT32, UINT32> ImageCounts;
 
-    // The other end of a reference, and whether it only holds for both ends together
+    // The other end of a reference
     struct Relation {
         UModelIndex other;
-        UINT32 offset; // In the item
-        bool isRelative;
+        UINT32 offset;         // In the item
+        UModelIndex origin;    // It stays right when this moves along. There is none for an address
         bool isMicrocodeEntry; // Of a FIT, and leads to the start of the item
     };
 

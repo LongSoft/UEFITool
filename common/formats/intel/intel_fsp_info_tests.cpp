@@ -19,6 +19,8 @@
 #include "../../../tests/unit/unit_tests.h"
 #include "../../ffsparser.h"
 #include "../../parserinvariants.h"
+#include "../../records.h"
+#include "../../resolver.h"
 #include "../../treemodel.h"
 #include "../../types.h"
 #include "../uefi/uefi_file.h"
@@ -269,6 +271,65 @@ TEST_CASE("The item of an FSP info header ends behind the last header that fits"
     CHECK(model.headerSize(item) == size);
     CHECK(holds(str(model.info(item)), "\nProducer ID: ") == isExtended);
     CHECK(ParserInvariants(&model).verify(image).empty());
+}
+
+TEST_CASE(
+    "The offsets in an FSP info header lead to items of the component, also in the volume behind and unpacked")
+{
+    std::string header = headerOf(3, 0x20, 0x2003, 0x48);
+    const std::string first =
+        ffsFile(0x31, EFI_FV_FILETYPE_RAW, ffsSection(EFI_SECTION_RAW, std::string(0x20, 'a')));
+    const std::string second =
+        ffsFile(0x33, EFI_FV_FILETYPE_FREEFORM, ffsSection(EFI_SECTION_RAW, "$ABCUPD$" + std::string(0x18, 'c')));
+    const UINT32 headers = 0x18 + 4; // Of a file and its section
+    const UINT32 volumeSize = 0x800;
+    const UINT32 fileH = 0x48 + (UINT32)ALIGN8(first.size());
+    const UINT32 fileC = fileH + (UINT32)ALIGN8(headers + header.size());
+    put(header, 0x24, fileC + headers, 4);             // The configuration
+    put(header, 0x30, 0x48 + headers + 8, 4);          // Behind the start of the first section
+    put(header, 0x3C, volumeSize + 0x48 + headers, 4); // In the volume behind
+    put(header, 0x40, 2 * volumeSize + 0x100, 4);      // Outside of everything
+    const std::string holder = ffsFile(0x32, EFI_FV_FILETYPE_RAW, ffsSection(EFI_SECTION_RAW, header));
+    const std::string volumes =
+        ffsVolume({ first, holder, second }, volumeSize) + ffsVolume({ second }, volumeSize);
+    // As they are, and in packed data
+    const std::string images[] = {
+        volumes,
+        ffsVolume({ ffsFile(0x40, EFI_FV_FILETYPE_FREEFORM, zlibSection(ffsSection(EFI_SECTION_RAW, volumes))) })
+    };
+    for (size_t i = 0; i < 2; i++) {
+        CAPTURE(i);
+        TreeModel model;
+        FfsParser parser(&model);
+        REQUIRE(parser.parse(toBytes(images[i])) == U_SUCCESS);
+        const UModelIndex index = firstItem(model, Types::FspInfoHeader);
+        REQUIRE(index.isValid());
+        const std::vector<ItemRecord> records = model.records(index, RecordKinds::Reference);
+        REQUIRE(records.size() == 4);
+        const struct {
+            UINT32 field;
+            std::string start; // Of the item that it leads to, none if there is no item
+            UINT32 offset;
+        } expected[] = {
+            { 0x24, "$ABCUPD$", 4 }, { 0x30, "aaaaaaaa", 4 + 8 }, { 0x3C, "$ABCUPD$", 4 }, { 0x40, "", 0 }
+        };
+        for (size_t k = 0; k < 4; k++) {
+            CAPTURE(k);
+            REFERENCE_RECORD reference = { };
+            REQUIRE(ByteReader(records[k].data).read(0, reference));
+            CHECK(reference.field == expected[k].field);
+            CHECK(reference.width == 4);
+            CHECK(reference.encoding == ReferenceEncodings::VolumeOffset);
+            CHECK((reference.notFound != 0) == expected[k].start.empty());
+            ReferenceTarget target = { };
+            REQUIRE(resolveReference(&model, index, reference, target) == !expected[k].start.empty());
+            if (expected[k].start.empty())
+                continue;
+            CHECK(model.type(target.item) == Types::Section);
+            CHECK(model.body(target.item).left(8) == toBytes(expected[k].start));
+            CHECK(target.offset == expected[k].offset);
+        }
+    }
 }
 
 TEST_CASE("Other data with the signature of an FSP info header isn't one")
