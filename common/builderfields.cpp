@@ -333,8 +333,9 @@ static bool fileSize(const UByteArray & item, const FieldFacts & facts, DerivedF
 static bool fileDataChecksum(const UByteArray & item, const FieldFacts & facts, DerivedField & field)
 {
     EFI_FFS_FILE_HEADER header;
-    if (!ByteReader(item).read(0, header) || (UINT64)facts.headerSize + facts.tailSize >= (UINT32)item.size())
+    if (!ByteReader(item).read(0, header) || (UINT64)facts.headerSize + facts.tailSize > (UINT32)item.size())
         return false;
+    // Firmware checks it in files without data too
     UINT8 checksum = FFS_FIXED_CHECKSUM2;
     if (header.Attributes & FFS_ATTRIB_CHECKSUM) {
         const UINT32 dataSize = (UINT32)item.size() - facts.headerSize - facts.tailSize;

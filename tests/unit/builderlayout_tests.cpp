@@ -968,6 +968,17 @@ TEST_CASE("A new file that needs a longer header isn't inserted where nothing te
     CHECK(failed == "The image has no PEI core, so nothing tells whether its firmware can read FFSv3");
 }
 
+TEST_CASE("A pad file without data has the data checksum that firmware asks of every file")
+{
+    const Parsed before(volumeOf(fileWith('A', 0x100), fileWith('B', 0x100)));
+    const Parsed after(withSize(before, 'A', 0x100 - sizeof(EFI_FFS_FILE_HEADER)));
+    CHECK(after.place('B') == before.place('B'));
+    const UModelIndex pad = after.model.index(1, 0, after.model.parent(after.file('A')));
+    REQUIRE(after.model.subtype(pad) == EFI_FV_FILETYPE_PAD);
+    REQUIRE(after.model.fullSize(pad) == sizeof(EFI_FFS_FILE_HEADER));
+    CHECK((UINT8)after.model.header(pad).at(0x11) == FFS_FIXED_CHECKSUM2);
+}
+
 TEST_CASE("A file that is removed leaves a pad file or free space")
 {
     const Parsed before(volumeOf(fileWith('A', 0x100), fileWith('B', 0x100), fileWith('C', 0x100)));

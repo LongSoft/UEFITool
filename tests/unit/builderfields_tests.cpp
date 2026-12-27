@@ -205,15 +205,20 @@ TEST_CASE("The data checksum of a file that isn't summed is the fixed one of its
     CHECK(revision2.substr(16, 2) == "\xD3\xAA");
 }
 
-TEST_CASE("An empty file keeps its data checksum")
+TEST_CASE("A file without data has the fixed data checksum, or the sum of nothing")
 {
-    const UINT8 attributes[] = { 0, FFS_ATTRIB_CHECKSUM };
-    for (size_t i = 0; i < 2; i++) {
-        std::string file = fileOf(attributes[i], "");
+    const struct {
+        UINT8 attributes;
+        UINT8 revision;
+        UINT8 checksum;
+    } cases[] = { { 0, 2, FFS_FIXED_CHECKSUM2 }, { 0, 1, FFS_FIXED_CHECKSUM }, { FFS_ATTRIB_CHECKSUM, 2, 0 } };
+    for (size_t i = 0; i < sizeof(cases) / sizeof(cases[0]); i++) {
+        std::string file = fileOf(cases[i].attributes, "");
         file[17] = 0x12;
         CAPTURE(i);
-        CHECK(writeFields(file, fileFields(), factsOf(24, FFS_VERSION_2, 2)).size() == 2);
-        CHECK(file[17] == 0x12);
+        const FieldFacts facts = factsOf(24, FFS_VERSION_2, cases[i].revision);
+        CHECK(writeFields(file, fileFields(), facts).size() == 3);
+        CHECK((UINT8)file[17] == cases[i].checksum);
     }
 }
 
