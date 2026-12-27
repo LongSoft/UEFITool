@@ -146,6 +146,7 @@ all modules are mixed in the data. A chunk that comes more than once is stored o
 | MECODE-008 | error | ... can't be unpacked: ... | Huffman data |
 | MECODE-009 | error | Huffman modules have chunks of an unknown size, ... | Huffman data |
 | MECODE-010 | warning | Glue partition ends ... bytes behind the image | ME update image |
+| MECODE-011 | info | Module is marked as LZMA, but isn't LZMA data, left packed | the partition's hash is valid |
 
 ## Decisions
 
@@ -163,6 +164,10 @@ all modules are mixed in the data. A chunk that comes more than once is stored o
   another partition tells where that partition would be, and all keep their distances.
 - LZMA modules are unpacked below their item. The hash of a module covers its unpacked data, so it is checked for
   modules that aren't packed and for LZMA ones.
+- TXE 2.0.5 and later have a module, PAVP, whose entry says LZMA, but whose data has no LZMA header and no pattern
+  at all. What it is instead, nothing in the image tells. The valid `$MCP` hash over it shows that it was built
+  like this, so it gets an info and stays packed. Without that proof, or with an LZMA header, a module that can't
+  be unpacked is damaged.
 - A manifest whose partitions can't be found makes no update image.
 - The result of each hash is recorded at the manifest entry that holds it, with the bytes it covers. The hash of a
   module that is erased or can't be unpacked is not verified.

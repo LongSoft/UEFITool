@@ -112,7 +112,8 @@ static UINT32 meExtensionSize(const ByteReader & reader, const UINT64 offset, co
 }
 
 static bool parseMeManifestExtensions(ParserContext & context, const UByteArray & partition, const UINT32 start,
-                                      const UINT32 manifestSize, const UModelIndex & manifest);
+                                      const UINT32 manifestSize, const UModelIndex & manifest,
+                                      UINT32 & provenSize);
 
 struct MeCodePart {
     UINT64 offset;
@@ -124,7 +125,7 @@ struct MeCodePart {
 };
 
 static bool addMeModule(ParserContext & context, const UByteArray & module, const MeCodePart & part,
-                        const bool isTxe, const UModelIndex & parent);
+                        const bool isTxe, const bool isProven, const UModelIndex & parent);
 
 // The name of a module, or of the chunk table and the data that the Huffman modules share
 static UString meCodePartName(const MeCodePart & part)
@@ -565,7 +566,9 @@ void parseMeCodePartition(ParserContext & context, const UByteArray & partition,
         huffman.modules.push_back(part);
     }
     addMeHuffmanParts(partition, glue, huffman, parts);
-    const bool codeHashValid = parseMeManifestExtensions(context, partition, offset, manifestSize, manifest);
+    UINT32 provenSize = 0;
+    const bool codeHashValid =
+        parseMeManifestExtensions(context, partition, offset, manifestSize, manifest, provenSize);
 
     std::stable_sort(parts.begin(), parts.end());
     bool modulesValid = true;
@@ -590,7 +593,8 @@ void parseMeCodePartition(ParserContext & context, const UByteArray & partition,
         end = part.offset + part.size;
         const UByteArray data = partition.mid((int)part.offset, (int)part.size);
         if (part.subtype == Subtypes::CodeMeModule) {
-            modulesValid = addMeModule(context, data, part, isTxe, index) && modulesValid;
+            const bool isProven = provenSize != 0 && end <= (UINT64)manifestSize + provenSize;
+            modulesValid = addMeModule(context, data, part, isTxe, isProven, index) && modulesValid;
             continue;
         }
         if (part.subtype == Subtypes::HuffmanDataMeModule) {
@@ -623,9 +627,9 @@ void parseMeCodePartition(ParserContext & context, const UByteArray & partition,
 }
 
 // Adds the extensions behind the module entries, with paddings for the unused bytes between them. Returns false
-// when the code of the partition doesn't match the hash one of them holds
+// when the code of the partition doesn't match the hash one of them holds, and else how much of it that proves
 static bool parseMeManifestExtensions(ParserContext & context, const UByteArray & partition, const UINT32 start,
-                                      const UINT32 manifestSize, const UModelIndex & manifest)
+                                      const UINT32 manifestSize, const UModelIndex & manifest, UINT32 & provenSize)
 {
     const ByteReader reader(partition);
     bool codeHashValid = true;
@@ -661,6 +665,8 @@ static bool parseMeManifestExtensions(ParserContext & context, const UByteArray 
             if (!codeHashChecked && reader.fits(manifestSize, sizes.CodeSize)) {
                 const UByteArray code = partition.mid(manifestSize, sizes.CodeSize);
                 codeHashValid = addMeHash(lines, "Code hash", hash, code);
+                if (codeHashValid)
+                    provenSize = sizes.CodeSize;
                 codeHashChecked = true;
                 isCodeHash = true;
             }
@@ -696,10 +702,20 @@ static bool parseMeManifestExtensions(ParserContext & context, const UByteArray 
     return codeHashValid;
 }
 
+// The size that LZMA data unpacks to stands behind five bytes of settings
+static const UINT32 LZMA_UNPACKED_SIZE_OFFSET = 5;
+
+// Whether a module begins like LZMA data, which states a size that fits into the module's code
+static bool hasLzmaHeader(const UByteArray & module, const ME_MODULE_ENTRY & entry)
+{
+    LE_UINT64 unpackedSize = { };
+    return ByteReader(module).read(LZMA_UNPACKED_SIZE_OFFSET, unpackedSize) && unpackedSize <= entry.CodeSize;
+}
+
 // Adds a module that isn't a Huffman one, with its unpacked data below it, and checks its hash, which covers the
-// unpacked data. Returns false for a damaged or erased one
+// unpacked data. Returns false for a damaged or erased one. The hash of the partition can prove that it isn't
 static bool addMeModule(ParserContext & context, const UByteArray & module, const MeCodePart & part,
-                        const bool isTxe, const UModelIndex & parent)
+                        const bool isTxe, const bool isProven, const UModelIndex & parent)
 {
     const ME_MODULE_ENTRY & entry = part.module;
     ItemInfo info;
@@ -726,6 +742,18 @@ static bool addMeModule(ParserContext & context, const UByteArray & module, cons
     }
     if (ME_MODULE_COMPRESSION(entry.Flags) != ME_MODULE_COMPRESSION_LZMA)
         return true;
+
+    // Some versions of TXE have a module that is no LZMA data, whatever its entry states
+    if (isProven && !hasLzmaHeader(module, entry)) {
+        ItemInfo packed;
+        packed.text("Image hash", UString("not verified, the module isn't unpacked"));
+        context.model->addInfo(index, packed.below());
+        recordMeHash(context, part.entry, IntegrityMechanisms::MeModuleHash, IntegrityResults::NotVerified, base,
+                     size);
+        context.msgInfo(MeCodeMessages::ModuleNotLzma,
+                        UString("Module is marked as LZMA, but isn't LZMA data, left packed"), index);
+        return true;
+    }
 
     // TXE has the three zero bytes behind the LZMA header that newer partitions have
     UByteArray unpacked;

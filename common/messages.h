@@ -337,6 +337,7 @@ enum MeCodeMessage {
     HuffmanModuleNotUnpacked = MessageFormats::MeCode + 8,
     ChunkSizeUnknown = MessageFormats::MeCode + 9,
     GluePartitionCut = MessageFormats::MeCode + 10,
+    ModuleNotLzma = MessageFormats::MeCode + 11,
 };
 }
 

@@ -13,11 +13,13 @@
  */
 
 #include <cstddef>
+#include <cstring>
 #include <string>
 #include <vector>
 
 #include "../../../tests/unit/image_helpers.h"
 #include "../../../tests/unit/unit_tests.h"
+#include "../../crypto/sha2.h"
 #include "../../ffsparser.h"
 #include "../../messages.h"
 #include "../../parsercontext.h"
@@ -402,6 +404,64 @@ TEST_CASE("A code partition of TXE 1 and 2 shows its modules")
               != std::string::npos);
         CHECK(model.rowCount(children[2]) == 0);
         CHECK(model.uncompressedData(children[2]) == toBytes(unpackedCseModule()));
+    }
+}
+
+// Puts the hash of the code into the partition of meCodePartition, over codeSize bytes behind the manifest
+static void sumMeCode(std::string & partition, const UINT32 codeSize = 0)
+{
+    const size_t extension = partition.find("$MCP");
+    ME_MCP_EXTENSION sizes;
+    memcpy(&sizes, partition.data() + extension, sizeof(sizes));
+    if (codeSize != 0)
+        sizes.CodeSize = codeSize;
+    const std::string code = partition.substr(sizes.ManifestSize, sizes.CodeSize);
+    sha256(code.data(), (unsigned long)code.size(), sizes.CodeHash);
+    memcpy(&partition[extension], &sizes, sizeof(sizes));
+}
+
+TEST_CASE("An ME module marked as LZMA that isn't LZMA data is an info only if the partition's hash proves it")
+{
+    // The LZMA module is at 750h, and the three bytes behind its header are zeros in TXE
+    const size_t module = 0x750;
+    const size_t gap = module + 13;
+    const struct {
+        bool isTxe;
+        size_t changed;
+        size_t count;
+        bool isSummed;
+        UINT32 codeSize;
+        bool isInfo;
+    } cases[] = {
+        { true, module, 0x20, true, 0, true },      { false, module, 0x20, true, 0, true },
+        { true, module, 0x20, false, 0, false },    { false, module, 0x20, false, 0, false },
+        { true, module, 0x20, true, 0x100, false }, { true, gap, 3, true, 0, false },
+    };
+    for (size_t i = 0; i < sizeof(cases) / sizeof(cases[0]); i++) {
+        CAPTURE(i);
+        std::string partition = meCodePartition(cases[i].isTxe);
+        partition.replace(cases[i].changed, cases[i].count, std::string(cases[i].count, 'x'));
+        if (cases[i].isSummed)
+            sumMeCode(partition, cases[i].codeSize);
+        TreeModel model;
+        std::vector<std::string> messages;
+        const UModelIndex index = parseMeCodePartition(partition, model, messages);
+        REQUIRE(index.isValid());
+        REQUIRE(messages.size() == 1);
+        const char* expected = "Decompression failed";
+        if (cases[i].isInfo)
+            expected = "Module is marked as LZMA, but isn't LZMA data, left packed";
+        CHECK(messages[0].find(expected) == 0);
+        const UModelIndex packed = model.findByBase(model.base(index) + (UINT32)module);
+        REQUIRE(model.type(packed) == Types::MeModule);
+        CHECK(model.hasEmptyUncompressedData(packed));
+        CHECK((str(model.info(packed)).find("Image hash: not verified, ") != std::string::npos)
+              == cases[i].isInfo);
+        const UModelIndex manifest = model.index(0, 0, index);
+        const std::vector<INTEGRITY_RECORD> found =
+            integrityOf(model, itemNamed(model, UString("HOSTCOMM"), manifest));
+        REQUIRE(found.size() == 1);
+        CHECK(found[0].result == IntegrityResults::NotVerified);
     }
 }
 
