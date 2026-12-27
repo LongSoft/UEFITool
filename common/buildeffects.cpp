@@ -122,6 +122,7 @@ private:
     std::vector<bool> findRightHashes(const std::vector<HashFacts> & oldHashes,
                                       const std::vector<HashFacts> & newHashes) const;
     void compareHashes();
+    void compareRoots();
     bool isAtNewHash(const UINT64 place) const;
     bool hasOnlyNewHashes(const UModelIndex & index) const;
     void compareRecoveryPaths(const UModelIndex & index);
@@ -510,6 +511,46 @@ void EffectFinder::compareHashes()
                 hashNow = &same->second[i];
             compareHash(it->second[i], hashNow);
         }
+    }
+}
+
+// The root certificates of an image, by the place of the item with the signature and by the signer
+typedef std::pair<UINT32, UINT8> RootPlace;
+struct RootCertificate {
+    UModelIndex holder;
+    std::string content; // The record with the hash
+};
+
+static void collectRoots(const TreeModel & model, const UModelIndex & index,
+                         std::map<RootPlace, RootCertificate> & roots)
+{
+    const std::vector<ItemRecord> records = model.records(index, RecordKinds::RootCertificate);
+    for (size_t i = 0; i < records.size(); i++) {
+        ROOT_CERTIFICATE_RECORD rootRecord = { };
+        if (!ByteReader(records[i].data).read(0, rootRecord))
+            continue;
+        const UByteArray & data = records[i].data;
+        const RootCertificate root = { index, std::string(data.constData(), (size_t)data.size()) };
+        roots[RootPlace(model.base(index), rootRecord.signer)] = root;
+    }
+    for (int i = 0; i < model.rowCount(index); i++)
+        collectRoots(model, model.index(i, 0, index), roots);
+}
+
+// Nothing in an image vouches for a root certificate, so with another one all signatures can still be right. One
+// that isn't there any more has lost its signature too, which the hashes tell
+void EffectFinder::compareRoots()
+{
+    std::map<RootPlace, RootCertificate> oldRoots;
+    std::map<RootPlace, RootCertificate> newRoots;
+    collectRoots(before.model, before.model.index(0, 0), oldRoots);
+    collectRoots(after.model, after.model.index(0, 0), newRoots);
+    for (std::map<RootPlace, RootCertificate>::const_iterator it = oldRoots.begin(); it != oldRoots.end(); ++it) {
+        const std::map<RootPlace, RootCertificate>::const_iterator now = newRoots.find(it->first);
+        if (now != newRoots.end() && now->second.content != it->second.content)
+            addEffect(BuildEffectKinds::MayBreakHash, it->second.holder,
+                      UString("The root certificate is another one now. Devices with the hash of the old one in "
+                              "their fuses refuse the image"));
     }
 }
 
@@ -909,6 +950,7 @@ std::vector<BuildEffect> EffectFinder::find()
     const UModelIndex root = before.model.index(0, 0);
     findChanges();
     compareHashes();
+    compareRoots();
     if (!changes.empty())
         findDroppedHashes(root);
     compareRecoveryPaths(root);

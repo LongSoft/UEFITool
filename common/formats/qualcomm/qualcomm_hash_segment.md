@@ -109,5 +109,6 @@ header as it is.
 - **After a change in a segment** its hash is calculated anew, in an ELF file within another one from the inside to the outside.
 - **The signatures break with that,** as nobody but the signer can make new ones. So the builder asks first. Whether a device starts such an
   image depends on its fuses: without a root's hash in them it checks the hashes at most, and with one it refuses the image.
+- **Another root certificate** leaves all signatures right, as nothing in the file vouches for it. The builder asks about it too.
 - **A segment keeps its size and place.** The files in a volume can move, and a whole segment can be replaced by one of the same size.
 - **A hash that was wrong before** stays as it is.

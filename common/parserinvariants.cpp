@@ -150,6 +150,7 @@ void ParserInvariants::checkItem(const UModelIndex & index, const bool removed)
     std::set<std::string> integrity;
     std::set<UINT32> integrityGroups;
     std::set<std::string> signatureBlocks;
+    std::set<UINT8> rootSigners;
     for (size_t i = 0; i < records.size(); i++) {
         const ItemRecord & record = records[i];
         if (record.kind == RecordKinds::PadFileGuid) {
@@ -231,6 +232,11 @@ void ParserInvariants::checkItem(const UModelIndex & index, const bool removed)
             if (end > model->fullSize(index))
                 report("R8-integrity", index,
                        UString("a stored hash runs past the item at ") + hex(hashRecord.offset));
+        }
+        else if (record.kind == RecordKinds::RootCertificate) {
+            ROOT_CERTIFICATE_RECORD rootRecord = { };
+            if (ByteReader(record.data).read(0, rootRecord) && !rootSigners.insert(rootRecord.signer).second)
+                report("R5-facts", index, "two root certificates of one signer");
         }
         else {
             kindCounts[record.kind]++;

@@ -48,6 +48,7 @@ enum : UINT16 {
     SignatureBlock = 111,
     StoredHash = 112,
     HashedRegion = 113,
+    RootCertificate = 114,
     Reference = 120,
     Pin = 130,
     RecoveryPath = 140,
@@ -442,6 +443,24 @@ typedef struct HASHED_REGION_RECORD_ {
     enum { kind = RecordKinds::HashedRegion };
 } HASHED_REGION_RECORD;
 
+// Whose signature a root certificate stands behind
+namespace CertificateSigners {
+enum : UINT8 {
+    Vendor = 1,
+    Qualcomm = 2
+};
+}
+
+// Added to an item with a signature for the last certificate of each signer. Nothing in the image vouches for it:
+// a device compares its hash with the one in its fuses. A hash shorter than the field has zeros behind it
+typedef struct ROOT_CERTIFICATE_RECORD_ {
+    UINT16   algorithm;
+    UINT8    signer; // One of CertificateSigners
+    UINT8    reserved;
+    UINT8    hash[SHA384_HASH_SIZE];
+    enum { kind = RecordKinds::RootCertificate };
+} ROOT_CERTIFICATE_RECORD;
+
 // Added to what tells that firmware copies the boot block over its backup or back, as offsets in the image. The
 // boot block is the second range. A script that does it is certain, data that such firmware uses are not
 typedef struct COPIED_RANGES_RECORD_ {
@@ -522,6 +541,8 @@ static_assert(sizeof(INTEGRITY_RECORD) == 16, "INTEGRITY_RECORD must not have pa
 static_assert(sizeof(SIGNATURE_BLOCK_RECORD) == 4 + 4 + 4, "SIGNATURE_BLOCK_RECORD must not have padding");
 static_assert(sizeof(STORED_HASH_RECORD) == 4 + 4 + 4, "STORED_HASH_RECORD must not have padding");
 static_assert(sizeof(HASHED_REGION_RECORD) == 4 + 4, "HASHED_REGION_RECORD must not have padding");
+static_assert(sizeof(ROOT_CERTIFICATE_RECORD) == 4 + SHA384_HASH_SIZE,
+              "ROOT_CERTIFICATE_RECORD must not have padding");
 static_assert(sizeof(COPIED_RANGES_RECORD) == 4 * 4, "COPIED_RANGES_RECORD must not have padding");
 static_assert(sizeof(BOOT_BLOCK_COPY_RECORD) == 4 + 4, "BOOT_BLOCK_COPY_RECORD must not have padding");
 static_assert(sizeof(REFERENCE_RECORD) == 24, "REFERENCE_RECORD must not have padding");

@@ -15,6 +15,7 @@
 #include "qualcomm_image.h"
 
 #include <algorithm>
+#include <cstring>
 
 #include "../../certificates.h"
 #include "../../iteminfo.h"
@@ -464,6 +465,16 @@ static void addSignatureRecords(ParserContext & context, const UModelIndex & has
                              context.integrityGroups, base + covered[i].offset, covered[i].size);
     const UINT32 end = signer.certificates.offset + signer.certificates.size;
     context.addSignatureBlock(hashSegment, base + signer.signature.offset, base + end);
+
+    ROOT_CERTIFICATE_RECORD root = { };
+    if (check.rootHash.isEmpty() || (size_t)check.rootHash.size() > sizeof(root.hash))
+        return;
+    root.algorithm = hashes.algorithm;
+    root.signer = CertificateSigners::Qualcomm;
+    if (isVendors)
+        root.signer = CertificateSigners::Vendor;
+    memcpy(root.hash, check.rootHash.constData(), (size_t)check.rootHash.size());
+    (void)context.addRecord(hashSegment, root);
 }
 
 static void addSignatureMessages(ParserContext & context, const UModelIndex & hashSegment,

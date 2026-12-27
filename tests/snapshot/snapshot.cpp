@@ -384,6 +384,7 @@ static std::string recordText(const TreeModel & model, const UModelIndex & index
     INTEGRITY_RECORD integrity;
     SIGNATURE_BLOCK_RECORD signatureBlock;
     STORED_HASH_RECORD storedHash;
+    ROOT_CERTIFICATE_RECORD root;
     RECOVERY_PATH_RECORD recoveryPath;
     PE32_IMAGE_SECTION_RECORD pe32;
     IMAGE_RELOCATIONS_RECORD relocations;
@@ -517,6 +518,11 @@ static std::string recordText(const TreeModel & model, const UModelIndex & index
     else if (decode(record, storedHash)) {
         o << "stored-hash group=" << storedHash.group << " offset=" << hex(storedHash.offset);
         o << " algorithm=" << hex(storedHash.algorithm) << " form=" << (unsigned)storedHash.form;
+    }
+    else if (decode(record, root)) {
+        const UByteArray hash(reinterpret_cast<const char*>(root.hash), (int)sizeof(root.hash));
+        o << "root-certificate signer=" << (unsigned)root.signer << " algorithm=" << hex(root.algorithm);
+        o << " hash=" << hash.toHex().constData();
     }
     else if (decode(record, pin)) {
         o << "pin reason=" << pinReasonName(pin.reason);

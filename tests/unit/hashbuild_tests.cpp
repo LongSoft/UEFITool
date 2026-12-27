@@ -732,6 +732,42 @@ TEST_CASE("A changed file in a segment gets the segment a new hash and asks abou
     CHECK(areSegmentHashesRight(textOf(outcome.image)));
 }
 
+// What comes out when the hash segment of an image gets these bytes
+static BuildOutcome outcomeOfHashSegment(const Parsed & before, const std::string & segment)
+{
+    const ImageChange change = { ChangeKinds::ReplaceBody, firstItem(before.model, Types::QualcommHashSegment),
+                                 toBytes(segment), UString() };
+    return tryChanges(before.image(), std::vector<ImageChange>(1, change));
+}
+
+TEST_CASE("Another root certificate in a hash segment is asked about, though all signatures are right")
+{
+    const TestSignedImage right(QUALCOMM_HASH_VERSION_8);
+    const Parsed before(AROUND_ELF + right.make() + AROUND_ELF);
+    REQUIRE(before.messagesWith("ignature") == 0);
+
+    // The signature of the root is at its end, and nobody vouches for it
+    for (int isVendors = 0; isVendors <= 1; isVendors++) {
+        CAPTURE(isVendors);
+        TestSignedImage other = right;
+        std::string & certificates =
+            isVendors != 0 ? other.hashes.vendorCertificates : other.hashes.qualcommCertificates;
+        certificates[certificates.size() - 1] ^= 1;
+        const BuildOutcome outcome = outcomeOfHashSegment(before, other.hashes.make());
+        CHECK(outcome.refusals.empty());
+        REQUIRE(outcome.questions.size() == 1);
+        CHECK(outcome.questions[0].risk == RiskKinds::UnverifiedHash);
+        REQUIRE(outcome.questions[0].items.size() == 1);
+        CHECK(outcome.questions[0].items[0].index == firstItem(before.model, Types::QualcommHashSegment));
+        CHECK(str(outcome.questions[0].items[0].text)
+              == "The root certificate is another one now. Devices with the hash of the old one in their fuses "
+                 "refuse the image");
+        CHECK(Parsed(textOf(outcome.image)).messagesWith("ertificates") == 0);
+    }
+
+    CHECK(outcomeOfHashSegment(before, right.hashes.make()).questions.empty());
+}
+
 // The same image without its signature
 static std::string unsignedElfWithFiles()
 {

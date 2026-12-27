@@ -387,6 +387,29 @@ TEST_CASE("The info of a signed image tells who signed it and how")
     CHECK(hashSegmentInfo(pss).find("Vendor's scheme: RSA PSS with SHA-256\n") != std::string::npos);
 }
 
+TEST_CASE("The hashes of the root certificates are kept for the builder")
+{
+    const Parsed image(AROUND + TestSignedImage(QUALCOMM_HASH_VERSION_8).make());
+    const UModelIndex segment = firstItem(image.model, Types::QualcommHashSegment);
+    const std::vector<ItemRecord> records = image.model.records(segment, RecordKinds::RootCertificate);
+    REQUIRE(records.size() == 2);
+    const std::string info = hashSegmentInfo(image);
+    const UINT8 signers[] = { CertificateSigners::Vendor, CertificateSigners::Qualcomm };
+    for (size_t i = 0; i < records.size(); i++) {
+        CAPTURE(i);
+        ROOT_CERTIFICATE_RECORD root = { };
+        REQUIRE(ByteReader(records[i].data).read(0, root));
+        CHECK(root.signer == signers[i]);
+        CHECK(root.algorithm == TCG_HASH_ALGORITHM_ID_SHA384);
+        const std::string hash = str(hexBytes(std::string(reinterpret_cast<const char*>(root.hash), 0x30)));
+        CHECK(info.find("root certificate hash: " + hash.substr(0, 0x20)) != std::string::npos);
+    }
+
+    const Parsed old(AROUND + TestSignedImage(QUALCOMM_HASH_VERSION_3).make());
+    const UModelIndex oldSegment = firstItem(old.model, Types::QualcommHashSegment);
+    CHECK(old.model.records(oldSegment, RecordKinds::RootCertificate).size() == 1);
+}
+
 TEST_CASE("A signer without a common name goes by its organization, and one without any name has no line")
 {
     const std::string organization = "Vendor's signer: Test Vendor Signer\n";
