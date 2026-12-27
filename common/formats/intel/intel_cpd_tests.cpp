@@ -90,6 +90,39 @@ static std::string cpdInfo(const std::string & file)
     return str(model.info(table));
 }
 
+TEST_CASE("Metadata without a module is a warning only if it describes one")
+{
+    const struct {
+        UINT32 extensionType;
+        bool isWarning;
+    } cases[] = {
+        { CPD_EXT_TYPE_MODULE_ATTRIBUTES, true },
+        { CPD_EXT_TYPE_BOOT_POLICY, false },
+    };
+    const size_t metadata = 0x200;
+    const size_t metadataSize = sizeof(CPD_EXT_MODULE_ATTRIBUTES);
+    for (size_t i = 0; i < 2; i++) {
+        CAPTURE(i);
+        // A manifest without anything in it, and the metadata
+        std::string file = cpdV1File(false);
+        const size_t manifestEntry = sizeof(CPD_REV1_HEADER);
+        const size_t metadataEntry = manifestEntry + sizeof(CPD_ENTRY);
+        file.replace(manifestEntry, 8, "TEST.man");
+        file.replace(metadataEntry, 7, "BPM.met");
+        put(file, metadataEntry + offsetof(CPD_ENTRY, Offset), metadata, 4);
+        put(file, metadataEntry + offsetof(CPD_ENTRY, Length), metadataSize, 4);
+        put(file, offsetof(CPD_REV1_HEADER, NumEntries), 2, 4);
+        file.replace(metadata, metadataSize, std::string(metadataSize, '\0'));
+        put(file, metadata, cases[i].extensionType, 4);
+        put(file, metadata + 4, metadataSize, 4);
+        TreeModel model;
+        FfsParser parser(&model);
+        (void)parser.parse(toBytes(file));
+        REQUIRE(countItems(model, Types::CpdPartition) == 2);
+        CHECK(hasMessage(parser, "CPD metadata without a code partition") == cases[i].isWarning);
+    }
+}
+
 TEST_CASE("The checksum of a CPD header is verified in either version")
 {
     // Version 2 keeps a CRC32 of the header and the entries, with the checksum zeroed

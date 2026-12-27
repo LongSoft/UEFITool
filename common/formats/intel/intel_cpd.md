@@ -148,7 +148,7 @@ rest is an item of its own in the second part (`SPLIT_ITEM_REST_RECORD`).
 | CPD-003 | warning | Unknown CPD partition table header version ... |  |
 | CPD-004 | error | CPD too small to fit the whole partition table |  |
 | CPD-005 | error | Partition size mismatch between partition table (...) and partition metadata (...) |  |
-| CPD-006 | warning | CPD metadata without a code partition |  |
+| CPD-006 | warning | CPD metadata without a code partition | metadata with the attributes of a module |
 | CPD-007 | error | CPD partition has intersection with CPD partition table, skipped |  |
 | CPD-008 | error | CPD partition is located outside of the opened image, skipped |  |
 | CPD-009 | error | CPD partition is compressed but doesn't have metadata and can't fit into its region, length adjusted |  |

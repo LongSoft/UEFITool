@@ -565,7 +565,8 @@ USTATUS parseCpdRegion(ParserContext & context, const UByteArray & region, const
             partitions[j].hasMetaData = true;
             partitions[j].attributes = attributes;
         }
-        else {
+        else if (!attributes.isEmpty()) {
+            // Metadata without the attributes of a module, such as that of a boot policy, belongs to none
             context.msgWarning(CpdMessages::MetadataWithoutCode, UString("CPD metadata without a code partition"),
                                partitions[i].index);
         }
