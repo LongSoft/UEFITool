@@ -334,6 +334,63 @@ TEST_CASE("A section with data that isn't compressed states the new size of the 
     CHECK(stated == (UINT32)after.model.bodySize(after.raw('P')));
 }
 
+TEST_CASE("A new body of a packed section makes its header state what the body unpacks to")
+{
+    const UINT64 memory = 0x100000;
+    const size_t sizes[] = { 0x800, 0x90, 0x801 };
+    std::string images[3][4];
+    for (size_t i = 0; i < 3; i++) {
+        const std::string data = ffsSection(EFI_SECTION_RAW, std::string(sizes[i], 'a'));
+        const UINT32 size = (UINT32)data.size();
+        std::string stored = compressedSection(toBytes(data), size);
+        stored[sizeof(EFI_COMMON_SECTION_HEADER) + offsetof(EFI_COMPRESSION_SECTION, CompressionType)] =
+            EFI_NOT_COMPRESSED;
+        images[i][0] = stored;
+        images[i][1] = compressedSection(tianoCompress(toBytes(data), COMPRESSION_ALGORITHM_TIANO), size);
+        images[i][2] = brotliSection(brotliStream(data), size, memory);
+        images[i][3] = zlibSection(data);
+    }
+    for (size_t kind = 0; kind < 4; kind++) {
+        CAPTURE(kind);
+        const std::string file = ffsFile('P', EFI_FV_FILETYPE_FREEFORM, images[0][kind]);
+        const Parsed before(volumeOf(file, padFile(0x400), fileWith('C', 0x20)));
+        const UModelIndex section = before.model.index(0, 0, before.file('P'));
+        for (size_t i = 0; i < 3; i++) {
+            CAPTURE(i);
+            const std::string body = images[i][kind].substr(before.model.headerSize(section));
+            std::string image;
+            REQUIRE(built(before, replacing(section, body, true), image).error == ReplaceErrors::None);
+            const Parsed after(image);
+            CHECK(after.messages == before.messages);
+            CHECK(textOf(after.model.full(after.model.index(0, 0, after.file('P')))) == images[i][kind]);
+        }
+    }
+}
+
+TEST_CASE("A new body of a Brotli section makes its header state more memory when its unpacker needs more")
+{
+    const std::string data = ffsSection(EFI_SECTION_RAW, std::string(0x4000, 'a'));
+    const std::string stream = brotliStream(data);
+    UByteArray unpacked;
+    UINT64 needed = 0;
+    REQUIRE(brotliDecompress(toBytes(stream), unpacked, &needed) == U_SUCCESS);
+    const UINT64 memories[] = { 0x10, 0x100000 };
+    for (size_t i = 0; i < 2; i++) {
+        CAPTURE(i);
+        const std::string small = ffsSection(EFI_SECTION_RAW, "a");
+        const std::string old = brotliSection(brotliStream(small), small.size(), memories[i]);
+        const std::string file = ffsFile('P', EFI_FV_FILETYPE_FREEFORM, old);
+        const Parsed before(volumeOf(file, padFile(0x400), fileWith('C', 0x20)));
+        const UModelIndex section = before.model.index(0, 0, before.file('P'));
+        std::string image;
+        REQUIRE(built(before, replacing(section, stream, true), image).error == ReplaceErrors::None);
+        const Parsed after(image);
+        const UINT64 stated = statedUnpackerMemory(&after.model, after.model.index(0, 0, after.file('P')));
+        CHECK(stated >= needed);
+        CHECK((stated == memories[i]) == (memories[i] > needed));
+    }
+}
+
 TEST_CASE("The last file of a volume ends with it, and can't get a size that would begin it between two places")
 {
     const std::string section = ffsSection(EFI_SECTION_RAW, std::string(0x1C, 'v'));

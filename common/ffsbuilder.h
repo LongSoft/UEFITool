@@ -427,6 +427,7 @@ private:
     void writeDescriptorHashes(const UModelIndex & index, BuiltBytes & item);
     void correctTables(const UModelIndex & index, UByteArray & bytes);
     void checkUnpackedSize(const UModelIndex & index, const UByteArray & bytes);
+    void readUnpackedSize(const UModelIndex & index, const UByteArray & data, BuiltBytes & item) const;
     void checkCbfsData(const UModelIndex & index, const UByteArray & data, BuiltBytes & item);
     void checkCbfsStreams(const UModelIndex & index, const std::vector<CbfsStream> & streams,
                           const std::vector<CbfsStream> & before);

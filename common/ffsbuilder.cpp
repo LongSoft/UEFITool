@@ -3198,6 +3198,42 @@ void FfsBuilder::checkUnpackedSize(const UModelIndex & index, const UByteArray &
                    usprintf("Unpacks to %Xh bytes instead of %Xh", (UINT32)data.size(), oldSize));
 }
 
+// A new body of a packed section unpacks to another size than the old one, and some kinds of sections state that
+// size in the header, which the user doesn't bring. Data that can't be unpacked is left to the parser's messages
+void FfsBuilder::readUnpackedSize(const UModelIndex & index, const UByteArray & data, BuiltBytes & item) const
+{
+    const UByteArray header = model->header(index);
+    UINT32 oldSize = (UINT32)model->uncompressedData(index).size();
+    UByteArray unpacked;
+    EFI_COMPRESSION_SECTION compression;
+    if (compressionOfSection(model, index) == COMPRESSION_ALGORITHM_BROTLI) {
+        UINT64 needed = 0;
+        UINT64 limit = 0;
+        if (brotliDecompress(data, unpacked, &needed) != U_SUCCESS)
+            return;
+        (void)brotliMemoryLimit(model->body(index), statedUnpackerMemory(model, index), limit);
+        item.unpackerMemory = brotliMemoryToState(needed, limit);
+    }
+    else if (model->subtype(index) == EFI_SECTION_COMPRESSION
+             && (size_t)header.size() >= sizeof(EFI_COMMON_SECTION_HEADER) + sizeof(compression)
+             && ByteReader(header).read((size_t)header.size() - sizeof(compression), compression)) {
+        UINT8 algorithm = compressionOfSection(model, index);
+        UINT32 dictionarySize = 0;
+        if (compression.CompressionType == EFI_NOT_COMPRESSED) {
+            unpacked = data;
+            oldSize = model->bodySize(index);
+        }
+        else if (decompress(data, compression.CompressionType, algorithm, dictionarySize, unpacked) != U_SUCCESS) {
+            return;
+        }
+    }
+    else {
+        return; // Only the stream states it, if anything does
+    }
+    if ((UINT32)unpacked.size() != oldSize)
+        item.unpackedSize = (UINT32)unpacked.size();
+}
+
 // Whether coreboot never unpacks one of the streams. Then the firmware of the image has another unpacker
 static bool hasFaultyStream(const std::vector<CbfsStream> & streams)
 {
@@ -3353,6 +3389,8 @@ FfsBuilder::BuiltBytes FfsBuilder::buildReplacement(const UModelIndex & index, c
         addLogEntry(index, BuildResults::Changed, state);
     checkUnpackedSize(index, item.bytes);
     if (replacement.isBody) {
+        if (type == Types::Section)
+            readUnpackedSize(index, replacement.bytes, item);
         checkCbfsData(index, replacement.bytes, item);
         correctTables(index, item.bytes);
     }

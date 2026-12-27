@@ -513,6 +513,23 @@ static int brotliWindowBits(const UINT8 start)
     return small == 1 ? BROTLI_MAX_WINDOW_BITS : SMALL_BITS + small;
 }
 
+bool brotliMemoryLimit(const UByteArray & oldStream, const UINT64 statedMemory, UINT64 & limit)
+{
+    UByteArray unpacked;
+    limit = 0;
+    const bool isUnpacked = brotliDecompress(oldStream, unpacked, &limit) == U_SUCCESS;
+    if (!isUnpacked)
+        limit = 0;
+    if (statedMemory > BROTLI_MEMORY_RESERVE)
+        limit = std::max(limit, statedMemory - BROTLI_MEMORY_RESERVE);
+    return isUnpacked;
+}
+
+UINT64 brotliMemoryToState(const UINT64 needed, const UINT64 limit)
+{
+    return needed > limit ? needed + BROTLI_MEMORY_RESERVE : 0;
+}
+
 // The first stream that fits and gets along with the memory the section states, or else the shortest one. The
 // memory is what the section has to state for that one
 static UByteArray packBrotli(const UByteArray & data, const UByteArray & oldStream, const UINT64 statedMemory,
@@ -520,10 +537,8 @@ static UByteArray packBrotli(const UByteArray & data, const UByteArray & oldStre
 {
     UByteArray unpacked;
     UINT64 memoryLimit = 0;
-    if (brotliDecompress(oldStream, unpacked, &memoryLimit) != U_SUCCESS)
+    if (!brotliMemoryLimit(oldStream, statedMemory, memoryLimit))
         return UByteArray();
-    if (statedMemory > BROTLI_MEMORY_RESERVE)
-        memoryLimit = std::max(memoryLimit, statedMemory - BROTLI_MEMORY_RESERVE);
 
     UByteArray shortest;
     const int windowBits = brotliWindowBits((UINT8)oldStream.at(0));
@@ -543,7 +558,7 @@ static UByteArray packBrotli(const UByteArray & data, const UByteArray & oldStre
         if (!shortest.isEmpty() && stream.size() >= shortest.size())
             continue;
         shortest = stream;
-        packed.memory = needed > memoryLimit ? needed + BROTLI_MEMORY_RESERVE : 0;
+        packed.memory = brotliMemoryToState(needed, memoryLimit);
         if (packed.memory == 0 && shortest.size() <= oldStream.size())
             break;
     }

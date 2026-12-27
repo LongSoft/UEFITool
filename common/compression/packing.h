@@ -67,6 +67,13 @@ bool canPack(const UINT8 algorithm);
 PackedData packLike(const UByteArray & data, const UINT8 algorithm, const UByteArray & oldStream,
                     const UINT64 statedMemory = 0, const PackingChoice & choice = PackingChoice());
 
+// How much memory the unpacker of a new Brotli stream may need without another number in the header of its
+// section: what the section states, less a reserve, or what the old stream needed if that is more. Returns false
+// when the old stream can't be unpacked
+bool brotliMemoryLimit(const UByteArray & oldStream, const UINT64 statedMemory, UINT64 & limit);
+// What the section has to state for a stream that needs so much, or 0 when what it states is enough
+UINT64 brotliMemoryToState(const UINT64 needed, const UINT64 limit);
+
 // Whether an LZMA stream has a window that is smaller than its data, and than the largest one. The unpacker of
 // EDK2 looks for matches in the data it has written, so it doesn't matter there. Others can need memory for it
 bool canWidenWindow(const UINT8 algorithm, const UByteArray & stream, const UINT32 dataSize);
