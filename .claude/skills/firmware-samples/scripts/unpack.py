@@ -119,6 +119,7 @@ HINTS = {
     b'\x8b\xa6\x3c\x4a\x23\x77\xfb\x48\x80\x3d\x57\x8c\xc1\xfe\xc4\x4d': 'aptio_capsule_signed',
     b'\x90\xbb\xee\x14\x0a\x89\xdb\x43\xae\xd1\x5d\x3c\x45\x88\xa4\x18': 'aptio_capsule',
     b'$PSP': 'amd_psp', b'$BHD': 'amd_bhd', b'\xaa\x55\xaa\x55': 'amd_ef?', b'NVAR': 'nvar', b'$VSS': 'vss',
+    b'LARCHIVE': 'cbfs',
 }
 # The other capsule GUIDs parseCapsule accepts count only at the start of a file: drivers hold them as data
 START_HINTS = {
@@ -128,6 +129,9 @@ START_HINTS = {
     b'\x76\xfe\xb5\x25\x43\x82\x5c\x4a\xa9\xbd\x7e\xe3\x24\x61\x98\xb5': 'lenovo_capsule',
     b'\x62\x70\xe0\x3b\x51\x1d\xd2\x45\x83\x2b\xf0\x93\x25\x7e\xd4\x61': 'toshiba_capsule',
 }
+
+# The first block of an update capsule for platform firmware resilience, too short a mark for other places
+PFR_START = b'\x19\xfd\xea\xb6'
 
 # The start of an ELF file with 32 or 64 bits. Above bit 23 of a segment's flags is its kind, 2 for the hashes of
 # all segments, which only the boot loaders of Qualcomm boards have
@@ -169,6 +173,8 @@ def hints(path):
     # ME 6 and 7 update images start with a manifest, header type 4 with $MN2 at 1Ch, and have no other mark
     if data[:4] == b'\x04\0\0\0' and data[0x1C:0x20] == b'$MN2':
         found.add('me_manifest')
+    if data.startswith(PFR_START):
+        found.add('pfr_capsule')
     if has_hash_segment(data):
         found.add('qualcomm')
     return sorted(found)

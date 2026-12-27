@@ -130,6 +130,15 @@ class Hints(unittest.TestCase):
             self.assertEqual(self.hints_of(elf(is_64, 0, 8)), [])
             self.assertEqual(self.hints_of(elf(is_64, 2, 8)[:-1]), [])
 
+    def test_a_coreboot_image_without_volumes_is_firmware(self):
+        self.assertEqual(self.hints_of(bytes(0x40) + b'LARCHIVE' + bytes(0x40)), ['cbfs'])
+        self.assertEqual(self.hints_of(b'__FMAP__' + bytes(0x40)), [])
+
+    def test_a_pfr_capsule_is_firmware_by_the_start_of_its_file(self):
+        block = b'\x19\xfd\xea\xb6' + bytes(0x40)
+        self.assertEqual(self.hints_of(block), ['pfr_capsule'])
+        self.assertEqual(self.hints_of(bytes(4) + block), [])
+
 
 if __name__ == '__main__':
     unittest.main()

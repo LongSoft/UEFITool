@@ -38,7 +38,7 @@ curate again, and compare the new baselines with the old ones, which must differ
 
 ## Classes in corpus.json
 
-- `firmware`: at least one strong UEFI, Intel, AMD or NVRAM signature (hints without `?`).
+- `firmware`: at least one strong UEFI, Intel, AMD, coreboot or NVRAM signature (hints without `?`).
 - `unknown`: no signature, kept on purpose as negative samples, such as EC firmware or a descriptor-only image.
 - `crash-regression`: fuzzer inputs from UEFITool issues, malformed on purpose. They must not crash or hang.
 
