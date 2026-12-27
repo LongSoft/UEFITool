@@ -33,9 +33,12 @@ namespace {
 
 TEST_SUITE_BEGIN("wantedsamples");
 
-static const char request[] = "Please consider attaching it to an issue at https://github.com/LongSoft/UEFITool/"
-                              "issues. A dump of your own machine can contain serial numbers, network addresses "
-                              "and a Windows product key, and issues are public.";
+static const char request[] =
+    "Nothing is wrong with it, but it would help as a sample. A dump of your own machine "
+    "holds private data, such as serial numbers, network addresses and a Windows product "
+    "key, and issues are public. If that is fine with you, and no issue has such an "
+    "image yet, please attach it as a zip file, or a link to the maker's file: "
+    "https://github.com/LongSoft/UEFITool/issues";
 static const UINT32 KNOWN = 0x000906A3;
 static const UINT32 UNKNOWN = 0x00400F10; // Made up, family 13h, model 1
 static const UINT32 OTHER_UNKNOWN = 0x00500F20;
@@ -107,9 +110,10 @@ TEST_CASE("An image with microcode for an unknown processor is asked for once")
     updates.push_back(microcodeFor(KNOWN, UPDATE_SIZE));
     updates.push_back(microcodeFor(UNKNOWN, UPDATE_SIZE));
     updates.push_back(microcodeFor(OTHER_UNKNOWN, UPDATE_SIZE));
-    CHECK(requestFor(imageWith(updates), &type)
-          == std::string("This image is for a processor that UEFITool doesn't know yet (CPUID 400F10h). ")
-              + request);
+    CHECK(
+        requestFor(imageWith(updates), &type)
+        == std::string("This image has microcode for a processor that UEFITool doesn't know yet (CPUID 400F10h). ")
+            + request);
     CHECK(type == Types::IntelMicrocode);
 
     CHECK(requestFor(imageWith(microcodeFor(KNOWN, UPDATE_SIZE))) == "");
@@ -184,8 +188,8 @@ TEST_CASE("A used Xeon 6 board is asked for, which has boot options")
 {
     UINT8 type = 0;
     CHECK(requestFor(imageWithVariable(XEON_6, "Boot0001"), &type)
-          == std::string("This image is a dump of a Xeon 6 board that has been in use, and UEFITool wasn't tried "
-                         "with one yet. ")
+          == std::string("This looks like a dump of a Xeon 6 board that has been in use, and UEFITool hasn't been "
+                         "tested with one yet. ")
               + request);
     CHECK(type == Types::IntelMicrocode);
     CHECK(requestFor(imageWithVariable(XEON_6, "Boot00aF")) != "");

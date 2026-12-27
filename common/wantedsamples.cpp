@@ -84,24 +84,25 @@ void askForSample(ParserContext & context)
     UModelIndex item;
     if (state.unknownProcessor.isValid()) {
         item = state.unknownProcessor;
-        reason = usprintf("This image is for a processor that UEFITool doesn't know yet (CPUID %Xh). ",
+        reason = usprintf("This image has microcode for a processor that UEFITool doesn't know yet (CPUID %Xh). ",
                           state.unknownProcessorId);
     }
     else if (state.xeon6Microcode.isValid() && holdsBootOption(context.model, context.model->index(0, 0))) {
         item = state.xeon6Microcode;
-        reason = UString("This image is a dump of a Xeon 6 board that has been in use, and UEFITool wasn't "
-                         "tried with one yet. ");
+        reason = UString("This looks like a dump of a Xeon 6 board that has been in use, and UEFITool hasn't "
+                         "been tested with one yet. ");
     }
     else {
         return;
     }
-    // What a dump can hold has to be known before anyone uploads one
-    context.msgInfo(
-        ImageMessages::SampleWanted,
-        reason
-            + UString("Please consider attaching it to an issue at "
-                      "https://github.com/LongSoft/UEFITool/issues. A dump of your own machine can "
-                      "contain serial numbers, network addresses and a Windows product key, and issues "
-                      "are public."),
-        item);
+    // What a dump can hold has to be known before anyone uploads one. A list of messages can show only the start
+    // of a line, so the warning is in front of the request
+    context.msgInfo(ImageMessages::SampleWanted,
+                    reason
+                        + UString("Nothing is wrong with it, but it would help as a sample. A dump of your own "
+                                  "machine holds private data, such as serial numbers, network addresses and a "
+                                  "Windows product key, and issues are public. If that is fine with you, and no "
+                                  "issue has such an image yet, please attach it as a zip file, or a link to the "
+                                  "maker's file: https://github.com/LongSoft/UEFITool/issues"),
+                    item);
 }
