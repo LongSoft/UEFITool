@@ -58,10 +58,11 @@ static std::vector<std::string> amiV2HashedFiles(const bool compressed)
 
 // A volume holding a DXE core at offset 0, with its files ending at 400h, then a volume ending at 4 GB with
 // an AMI v1 hash file of a wrong hash over the given size
-static UByteArray amiV1Image(const UINT32 hashedSize)
+static UByteArray amiV1Image(const UINT32 hashedSize, const UByteArray & coreGuid = EFI_DXE_CORE_GUID,
+                             const UINT8 coreType = EFI_FV_FILETYPE_DXE_CORE)
 {
     const std::string dxeCore =
-        ffsFileWithGuid(std::string(EFI_DXE_CORE_GUID.constData(), 16), EFI_FV_FILETYPE_DXE_CORE,
+        ffsFileWithGuid(std::string(coreGuid.constData(), 16), coreType,
                         ffsSection(EFI_SECTION_RAW, std::string(0x400 - 0x48 - 0x18 - 4, 'd')));
     std::string hashFile = std::string(SHA256_HASH_SIZE, '\x5A') + std::string(4, '\0');
     put(hashFile, SHA256_HASH_SIZE, hashedSize, 4);
@@ -189,6 +190,25 @@ TEST_CASE("An AMI v1 mismatch says when the volume's files end elsewhere than th
     CHECK(
         hasMessage(sameParser, "AMI v1 protected range [0h:400h] hash mismatch, opened image may refuse to boot"));
     CHECK_FALSE(hasMessage(sameParser, "the files of the volume end at"));
+}
+
+TEST_CASE("The DXE core that tells where AMI's hashed volume lies has any GUID")
+{
+    TreeModel model;
+    FfsParser parser(&model);
+    REQUIRE(parser.parse(amiV1Image(0x400, UByteArray(16, 0x11))) == U_SUCCESS);
+    CHECK(hasMessage(parser, "AMI v1 protected range [0h:400h] hash mismatch, opened image may refuse to boot"));
+
+    // Without one, the hash is still in the list, as nothing tells which volume it is for
+    const UByteArray image = amiV1Image(0x400, UByteArray(16, 0x11), EFI_FV_FILETYPE_FREEFORM);
+    TreeModel otherModel;
+    FfsParser otherParser(&otherModel);
+    REQUIRE(otherParser.parse(image) == U_SUCCESS);
+    CHECK(hasMessage(otherParser, "AMI v1 protected range hash can't be verified"));
+    const UModelIndex root = otherModel.index(0, 0);
+    const UModelIndex hashFile = otherModel.index(0, 0, otherModel.index(otherModel.rowCount(root) - 1, 0, root));
+    CHECK(hasUnplacedHash(otherModel, otherModel.index(0, 0, hashFile), IntegrityMechanisms::AmiV1));
+    CHECK(ParserInvariants(&otherModel).verify(image).empty());
 }
 
 TEST_CASE("An AMI hash file of FFh only is not filled in")

@@ -429,7 +429,9 @@ USTATUS parseFileHeader(ParserContext & context, const UByteArray & file, const 
 
     // The first DXE core tells where the DXE volume of older AMI firmware is, and where the ranges after the IBB
     // protected by Boot Guard are
-    const bool isDxeCore = fileGuid == EFI_DXE_CORE_GUID || fileGuid == AMI_CORE_DXE_GUID;
+    const bool isDxeCore = fileHeader.Type == EFI_FV_FILETYPE_DXE_CORE
+        || fileGuid == EFI_DXE_CORE_GUID
+        || fileGuid == AMI_CORE_DXE_GUID;
     if (isDxeCore && !context.imageState.dxeCore.isValid())
         context.imageState.dxeCore = index;
 

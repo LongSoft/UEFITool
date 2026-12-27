@@ -24,6 +24,8 @@
 #include "../../treemodel.h"
 #include "../../types.h"
 #include "../../utility.h"
+#include "../uefi/uefi_file.h"
+#include "../uefi/uefi_section.h"
 #include "intel_boot_policy.h"
 
 namespace {
@@ -630,6 +632,35 @@ TEST_CASE("A version 2 post-IBB hash of no data protects no range")
     CHECK(hasUnplacedHash(otherModel, firstItem(otherModel, Types::BootGuardBootPolicy),
                           IntegrityMechanisms::BootGuardPostIbb));
     CHECK(ParserInvariants(&otherModel).verify(other).empty());
+}
+
+TEST_CASE("The post-IBB hash covers the outermost volume with the DXE core, whatever GUID the core has")
+{
+    const std::string core =
+        ffsFileWithGuid(std::string(16, '\x11'), EFI_FV_FILETYPE_DXE_CORE, ffsSection(EFI_SECTION_RAW, "core"));
+    const std::string volume = ffsVolume(std::vector<std::string>(1, core), 0x1000);
+    const std::string hash = byteString(hashOf(TCG_HASH_ALGORITHM_ID_SHA256, toBytes(volume)));
+    const std::string policies = byteString(manifestImage(
+        std::vector<std::string>(1, bootPolicyV2(TCG_HASH_ALGORITHM_ID_SHA256, hash)), std::vector<size_t>(1, 0)));
+    for (int isChanged = 0; isChanged < 2; isChanged++) {
+        CAPTURE(isChanged);
+        std::string bytes = volume + policies;
+        if (isChanged)
+            bytes[0xFFF] ^= 1;
+        const UByteArray image = toBytes(bytes);
+        TreeModel model;
+        FfsParser parser(&model);
+        REQUIRE(parser.parse(image) == U_SUCCESS);
+        CHECK(hasMessage(parser, "Post-IBB protected range [0h:1000h] hash mismatch") == (isChanged != 0));
+        const UModelIndex policy = firstItem(model, Types::BootGuardBootPolicy);
+        const std::vector<INTEGRITY_RECORD> records =
+            integrityOf(model, policy, IntegrityMechanisms::BootGuardPostIbb);
+        REQUIRE(records.size() == 1);
+        CHECK(records[0].offset == 0);
+        CHECK(records[0].size == 0x1000);
+        CHECK(records[0].result == integrityResultOf(!isChanged));
+        CHECK(ParserInvariants(&model).verify(image).empty());
+    }
 }
 
 TEST_CASE("A segment a Boot Policy lists twice is one integrity record")
