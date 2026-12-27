@@ -275,7 +275,10 @@ static ItemInfo verifyChecksum(ParserContext & context, const UModelIndex & item
         info.notVerified(label, "its volume has no whole number of words");
         return info;
     }
-    const UINT32 computed = stored + calculateChecksum32(words.data(), size);
+    UINT32 sum = 0;
+    for (size_t i = 0; i < words.size(); i++)
+        sum += words[i];
+    const UINT32 computed = stored - sum;
     if (stored == HP_VOLUME_CHECKSUM_NOT_SET && computed != stored) {
         info.text(label, UString("not set"));
         return info;
