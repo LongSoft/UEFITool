@@ -41,7 +41,7 @@ qmake on PATH, and Homebrew's qt@5. The fuzz build uses CC and CXX, Homebrew's L
                                            built now, fails now, fails for another reason, another image
   tasks-check [--tasks N | --task NAME --task NAME...] [--every N] [--sets S,S] [NAME...] [--filter RX]
                                            do what people change most in images with the root build's
-                                           UEFIBuilder, N of the tasks in each image (2 without it), or
+                                           UEFIBuild, N of the tasks in each image (2 without it), or
                                            those named: a newer microcode update, a larger driver or option
                                            ROM, a driver more or less, a patch; fails when a change isn't in
                                            the new image, the tool ends in another way than it should, or no
@@ -53,12 +53,12 @@ qmake on PATH, and Homebrew's qt@5. The fuzz build uses CC and CXX, Homebrew's L
                                            signatures in these files and folders with what a reader of its own
                                            says; without a PATH in the images whose baselines have such files
   vendor-check [--every N] [--sets S,S] [--only KIND] [NAME...] [--filter RX]   remove a driver under a hash of AMI
-                                           or Insyde with the root build's UEFIBuilder, and let the module of
+                                           or Insyde with the root build's UEFIBuild, and let the module of
                                            the firmware that checks the hash judge the new image; fails when it
                                            rejects one. UEFIEMULATOR names the folder of UEFIEmulator, which
                                            runs these modules
   boot-test [--only KIND]                  change items of the firmware that comes with QEMU and VMware Fusion
-                                           with the root build's UEFIBuilder, and boot it: an AArch64 and an
+                                           with the root build's UEFIBuild, and boot it: an AArch64 and an
                                            x86-64 machine in QEMU and an AArch64 one in Fusion have to reach
                                            the shell. Skips a machine that isn't installed
                                            UEFITOOL_COREBOOT_IMAGE names an image of coreboot for QEMU whose
@@ -180,7 +180,7 @@ qmake on PATH, and Homebrew's qt@5. The fuzz build uses CC and CXX, Homebrew's L
                                            differs from REF's REPO_PATH in layout only
   cli     [--builds root,meson]            run UEFIExtract on cases where it must fail, and check that it
                                            says why on stderr; then dump by section type and Boot Guard
-                                           keys, and search with every option; and run UEFIBuilder for each
+                                           keys, and search with every option; and run UEFIBuild for each
                                            of its exit codes, which may leave no file but a new image and
                                            its log
   selftest                                 run the tests of every skill's scripts
@@ -874,7 +874,7 @@ def cmd_layout_compare(a):
 def programs_of(build):
     """The programs of a build, relative to its folder: those of the tests, and the console tools"""
     found = []
-    for folder in ('', 'UEFIExtract', 'UEFIBuilder'):
+    for folder in ('', 'UEFIExtract', 'UEFIBuild'):
         place = os.path.join(build, folder)
         for name in sorted(os.listdir(place)) if os.path.isdir(place) else []:
             path = os.path.join(place, name)
@@ -922,7 +922,7 @@ def cmd_copy_programs(a):
 
 def builder_tools(kind):
     return boottest.Tools(os.path.join(BUILDS, kind, 'uefitool_snapshot'),
-                          console_tool('root', 'UEFIBuilder'))
+                          console_tool('root', 'UEFIBuild'))
 
 
 def cmd_extract_compare(a):
@@ -951,7 +951,7 @@ def cmd_extract_compare(a):
 
 
 def cmd_tasks_check(a):
-    """Does what people change most in images with UEFIBuilder, and looks for the change in what it saved"""
+    """Does what people change most in images with UEFIBuild, and looks for the change in what it saved"""
     require_current([], a.as_built, [a.only, 'root'])
     shutil.rmtree(a.work, ignore_errors=True)
     failed, others, everywhere = 0, 0, []
@@ -1047,7 +1047,7 @@ def cmd_elf_check(a):
 
 
 def cmd_vendor_check(a):
-    """Lets the vendors' own modules judge images that UEFIBuilder saved"""
+    """Lets the vendors' own modules judge images that UEFIBuild saved"""
     if not vendorcheck.emulator():
         print("skipped: UEFIEMULATOR doesn't name the folder of UEFIEmulator")
         return
@@ -1076,7 +1076,7 @@ def cmd_vendor_check(a):
 
 
 def cmd_boot_test(a):
-    """Boots firmware images UEFIBuilder saved, as only a machine shows that they still work"""
+    """Boots firmware images UEFIBuild saved, as only a machine shows that they still work"""
     require_current([], a.as_built, [a.only, 'root'])
     if not boottest.run(builder_tools(a.only)):
         sys.exit(1)
@@ -2382,7 +2382,7 @@ def cmd_gui_check(a):
         sys.exit('no such scenario: %s. There are: %s' % (', '.join(unknown), ', '.join(guicheck.SCENARIOS)))
     require_current([], a.as_built, ['root'])
     bad = 0
-    builder = console_tool('root', 'UEFIBuilder')
+    builder = console_tool('root', 'UEFIBuild')
     for name, found in guicheck.check(build_probe(), builder, names, os.path.abspath(a.out), a.jobs, a.timeout):
         print('%s: %s' % (name, 'ok' if not found else '%d findings' % len(found)))
         print(''.join('  %s\n' % line for line in found), end='')
@@ -2892,7 +2892,7 @@ def cli_builds(chosen):
     are"""
     names = (chosen or 'root,meson').split(',')
     absent = [name for name in names if not all(os.path.exists(console_tool(name, tool)) for tool in
-                                                ('UEFIExtract', 'UEFIBuilder'))]
+                                                ('UEFIExtract', 'UEFIBuild'))]
     if absent and (chosen or absent == names):
         sys.exit('not built: %s (harness.py build --only %s)' % (', '.join(absent), ','.join(absent)))
     for name in absent:
@@ -2904,13 +2904,13 @@ def cmd_cli(a):
     """Runs UEFIExtract of each build where it must fail, and checks that each run fails with a message on stderr,
     so an error is never only an exit code. The input is an empty volume. Then dumps by section type must succeed
     and write the expected files, and searches must print what they found and nothing else. A dump of an image with
-    Boot Guard keys must write them as PEM files. UEFIBuilder has cases of its own."""
+    Boot Guard keys must write them as PEM files. UEFIBuild has cases of its own."""
     import make_crafted
     ok, guid, usage_shown = True, '11111111-0000-0000-0000-000000000000', False
     dump_image, dumps = dump_by_type_image()
     keys_image, key_files = boot_guard_keys_image()
     for build in cli_builds(a.builds):
-        extract, builder = [console_tool(build, name) for name in ('UEFIExtract', 'UEFIBuilder')]
+        extract, builder = [console_tool(build, name) for name in ('UEFIExtract', 'UEFIBuild')]
         work = os.path.join(BUILDS, 'cli-work', build)
         for protected in (os.path.join(work, 'ro'), os.path.join(work, 'builder', 'protected')):
             if os.path.isdir(protected):

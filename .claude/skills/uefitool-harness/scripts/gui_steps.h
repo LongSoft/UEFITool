@@ -20,7 +20,7 @@
 //   write FILE TEXT             gives a file another content
 //   lock FILE                   makes a file that nobody can read
 //   link FILE NEW               gives a file another name
-//   builder ARGUMENTS           runs UEFIBuilder, and prints how it ended if that isn't well
+//   builder ARGUMENTS           runs UEFIBuild, and prints how it ended if that isn't well
 //   press BUTTON                presses a button of the Builder tab
 //   raise DOCK                  brings a tab to the front, by its object name
 //   hide DOCK                   closes a tab, as the button in its title does
@@ -392,12 +392,12 @@ private:
     static QString runBuilder(const QString & arguments)
     {
         QProcess process;
-        process.start(QString::fromLocal8Bit(qgetenv("UEFIBUILDER")), arguments.split(' '));
+        process.start(QString::fromLocal8Bit(qgetenv("UEFIBUILD")), arguments.split(' '));
         if (!process.waitForFinished(CHECK_LIMIT_MS))
-            return "UEFIBuilder doesn't run";
+            return "UEFIBuild doesn't run";
         if (process.exitCode() == 0)
             return QString();
-        return QString("UEFIBuilder ended with %1: ").arg(process.exitCode())
+        return QString("UEFIBuild ended with %1: ").arg(process.exitCode())
             + QString::fromUtf8(process.readAllStandardError()).trimmed();
     }
 

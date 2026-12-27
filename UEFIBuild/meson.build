@@ -1,8 +1,8 @@
 executable(
-  'UEFIBuilder',
+  'UEFIBuild',
   sources: [
-    'uefibuilder_main.cpp',
-    'uefibuilder.cpp',
+    'uefibuild_main.cpp',
+    'uefibuild.cpp',
     'arguments.cpp',
     'console.cpp',
   ],

@@ -89,7 +89,7 @@ class ConsoleTools(unittest.TestCase):
         # Only a file system that takes no notice of cases finds one by the name of the other
         self.assertTrue(harness.console_tool('root', 'UEFIExtract').endswith('root/UEFIExtract/uefiextract'))
         self.assertTrue(harness.console_tool('meson', 'UEFIExtract').endswith('meson/UEFIExtract/UEFIExtract'))
-        self.assertTrue(harness.builder_tools('plain').builder.endswith('root/UEFIBuilder/uefibuilder'))
+        self.assertTrue(harness.builder_tools('plain').builder.endswith('root/UEFIBuild/uefibuild'))
 
 
 class Pairs(unittest.TestCase):
@@ -994,7 +994,7 @@ class Programs(unittest.TestCase):
         self.addCleanup(lambda: setattr(harness, 'BUILDS', saved))
         harness.BUILDS = os.path.join(self.dir, 'builds')
         for name in ('plain/uefitool_snapshot', 'plain/uefitool_unit_tests', 'plain/libuefitool.a',
-                     'root/UEFIBuilder/UEFIBuilder', 'root/UEFIBuilder/Makefile',
+                     'root/UEFIBuild/UEFIBuild', 'root/UEFIBuild/Makefile',
                      'root/UEFITool/UEFITool.app/Contents/MacOS/UEFITool',
                      'root/UEFITool/UEFITool.app/Contents/Info.plist', 'root/UEFITool/main.o'):
             path = os.path.join(harness.BUILDS, name)
@@ -1015,7 +1015,7 @@ class Programs(unittest.TestCase):
                  for root, _, names in os.walk(os.path.join(self.dir, 'copy')) for name in names]
         self.assertEqual(sorted(found), [
             'plain/uefitool-sources.json', 'plain/uefitool_snapshot', 'plain/uefitool_unit_tests',
-            'root/UEFIBuilder/UEFIBuilder', 'root/UEFITool/UEFITool.app/Contents/Info.plist',
+            'root/UEFIBuild/UEFIBuild', 'root/UEFITool/UEFITool.app/Contents/Info.plist',
             'root/UEFITool/UEFITool.app/Contents/MacOS/UEFITool', 'root/uefitool-sources.json'])
         self.assertTrue(os.access(os.path.join(self.dir, 'copy', 'plain', 'uefitool_snapshot'), os.X_OK))
         self.assertIsNone(harness.buildstate.problem(os.path.join(self.dir, 'copy', 'plain'), 'sources'))
@@ -1423,7 +1423,7 @@ class Timing(unittest.TestCase):
 class Cli(unittest.TestCase):
     def test_a_build_that_is_not_there_is_left_out_unless_it_was_asked_for(self):
         with tempfile.TemporaryDirectory() as builds, mock.patch.object(harness, 'BUILDS', builds):
-            for name in ('UEFIExtract', 'UEFIBuilder'):
+            for name in ('UEFIExtract', 'UEFIBuild'):
                 path = os.path.join(builds, 'root', name, name)
                 os.makedirs(os.path.dirname(path))
                 open(path, 'w').close()

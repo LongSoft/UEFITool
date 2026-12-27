@@ -9,14 +9,14 @@
  THE PROGRAM IS DISTRIBUTED UNDER THE BSD LICENSE ON AN "AS IS" BASIS,
  WITHOUT WARRANTIES OR REPRESENTATIONS OF ANY KIND, EITHER EXPRESS OR IMPLIED.
 
- The command line of UEFIBuilder
+ The command line of UEFIBuild
  */
 
 #include <iostream>
 #include <string>
 #include <vector>
 
-#include "../../UEFIBuilder/console.h"
+#include "../../UEFIBuild/console.h"
 #include "unit_tests.h"
 
 namespace {
@@ -27,7 +27,7 @@ TEST_SUITE_BEGIN("builder console");
 
 TEST_CASE("The words of a command line keep the letters that the system's code page lacks")
 {
-    const std::wstring program = L"\"C:\\a b\\UEFIBuilder.exe\"";
+    const std::wstring program = L"\"C:\\a b\\UEFIBuild.exe\"";
     const std::vector<std::string> words = wordsOf((program + L" \"b\u00E4r \u0416.bin\" remove \"\"").c_str());
     REQUIRE(words.size() == 3);
     CHECK(words[0] == "b\xC3\xA4r \xD0\x96.bin");
@@ -40,7 +40,7 @@ TEST_CASE("The words of a command line keep the letters that the system's code p
 
 TEST_CASE("The words of a run are those behind the name of the program")
 {
-    char program[] = "UEFIBuilder";
+    char program[] = "UEFIBuild";
     char first[] = "image.bin";
     char second[] = "a b";
     char* words[] = { program, first, second };

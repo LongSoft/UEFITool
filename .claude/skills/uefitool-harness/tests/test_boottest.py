@@ -359,7 +359,7 @@ class Changes(unittest.TestCase):
 
 
 class Hashes(unittest.TestCase):
-    """What the verifier says in the machine, against what UEFIBuilder said before"""
+    """What the verifier says in the machine, against what UEFIBuild said before"""
     ASKED = """What they lead to
   Allowed broken-hash: Hashes or signatures that are right won't be any more
     AMI v3 protected range hash covers the change at 200h
@@ -382,18 +382,18 @@ class Hashes(unittest.TestCase):
 
     def test_a_wrong_one_without_a_question(self):
         self.assertEqual(boottest.disagreements([self.WRONG, self.OTHER], 'Changes\n'),
-                         ['AMI v3 protected range hash is wrong, and UEFIBuilder did not ask about it'])
+                         ['AMI v3 protected range hash is wrong, and UEFIBuild did not ask about it'])
         broken = self.OTHER._replace(is_right=False)
         self.assertEqual(boottest.disagreements([self.WRONG, broken], self.ASKED),
-                         ['Dell volume hash is wrong, and UEFIBuilder did not ask about it'])
+                         ['Dell volume hash is wrong, and UEFIBuild did not ask about it'])
 
     def test_a_question_without_a_wrong_one(self):
         self.assertEqual(boottest.disagreements([self.RIGHT, self.OTHER], self.ASKED),
-                         ['UEFIBuilder asked about the AMI v3 protected range hash, which is right'])
+                         ['UEFIBuild asked about the AMI v3 protected range hash, which is right'])
 
     def test_a_question_about_a_hash_that_the_verifier_does_not_see(self):
         self.assertEqual(boottest.disagreements([self.OTHER], self.ASKED),
-                         ['UEFIBuilder asked about the AMI v3 protected range hash, which the verifier has not '
+                         ['UEFIBuild asked about the AMI v3 protected range hash, which the verifier has not '
                           'found'])
 
     def test_old_hashes(self):
@@ -428,14 +428,14 @@ class Hashes(unittest.TestCase):
         note = '  Note: 9 hashes calculated anew, the first one: Dell volume hash over 1000h to 2000h\n'
         self.assertEqual(boottest.not_stated(note + 2 * line, old, new), [])
         self.assertEqual(boottest.not_stated(note + line, old, new),
-                         ['UEFIBuilder stated 1 new AMI v3 protected range hash instead of 2'])
+                         ['UEFIBuild stated 1 new AMI v3 protected range hash instead of 2'])
         dell = line.replace('AMI v3 protected range', 'Dell volume')
         self.assertEqual(boottest.not_stated(2 * line + dell, old, new),
-                         ['UEFIBuilder stated 1 new Dell volume hash instead of 0'])
+                         ['UEFIBuild stated 1 new Dell volume hash instead of 0'])
         new[2] = ('dell-volume-hash', b'6')
         self.assertEqual(boottest.not_stated(2 * line + 4 * dell, old, new), [])
         self.assertEqual(boottest.not_stated(2 * line + 3 * dell, old, new),
-                         ['UEFIBuilder stated 3 new Dell volume hash instead of 4'])
+                         ['UEFIBuild stated 3 new Dell volume hash instead of 4'])
 
     def test_which_kinds_are_wrong(self):
         """One wrong hash is enough for its kind"""

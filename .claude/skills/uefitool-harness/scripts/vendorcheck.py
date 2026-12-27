@@ -1,11 +1,11 @@
-"""Lets the vendors' own code say whether the hashes in the images that UEFIBuilder saves are right. harness.py
+"""Lets the vendors' own code say whether the hashes in the images that UEFIBuild saves are right. harness.py
 vendor-check calls this for many images.
 
 Firmware of AMI and Insyde has a module that checks these hashes at each start. UEFIEmulator runs it, for the
-image as it was, with one changed byte, and after UEFIBuilder removed a driver under a hash and calculated that
+image as it was, with one changed byte, and after UEFIBuild removed a driver under a hash and calculated that
 anew. If that is right, it runs for an image with another driver added, where AMI's hash may have to cover more.
 How a module tells its verdict doesn't matter: a changed byte has to give another result than the original, and the
-images of UEFIBuilder the same one.
+images of UEFIBuild the same one.
 
 A module reads only one copy of each hash. For the others the check looks at the bytes: none can stay the same
 when a byte under it changed.
@@ -143,7 +143,7 @@ def differences(before, after):
 
 
 def verdict(tree, entries, module, original, judge, image):
-    """(one of WORDS, the reason) for an image that UEFIBuilder saved"""
+    """(one of WORDS, the reason) for an image that UEFIBuild saved"""
     if module not in image:
         return 'finding', 'the module itself changed'
     if not any(is_changed(entry, tree.image, image) for entry in entries):
@@ -165,7 +165,7 @@ def look_at_added(tree, entries, module, original, judge, build):
     if code in (boottest.OPEN_QUESTIONS, boottest.REFUSED):
         return 'right', ''
     if code != taskscheck.DONE:
-        return 'finding', 'with a driver added: UEFIBuilder ends with %d' % code
+        return 'finding', 'with a driver added: UEFIBuild ends with %d' % code
     if not any(is_changed(entry, tree.image, image) for entry in entries):
         return 'right', ''
     word, reason = verdict(tree, entries, module, original, judge, image)
@@ -174,7 +174,7 @@ def look_at_added(tree, entries, module, original, judge, build):
 
 def look(tree, vendor, module, judge, build):
     """(one of WORDS, the reason) for an image. judge(image) is what the module does with it, and build(task) the
-    exit code of UEFIBuilder, what it printed, and the new image"""
+    exit code of UEFIBuild, what it printed, and the new image"""
     entries = entries_of(tree, vendor)
     drivers = drivers_by_hash(tree, entries)
     if not drivers:
@@ -195,7 +195,7 @@ def look(tree, vendor, module, judge, build):
     if code == boottest.REFUSED:
         return 'refused', '; '.join(taskscheck.refusals(text))
     if code != taskscheck.DONE:
-        return 'finding', 'UEFIBuilder ends with %d' % code
+        return 'finding', 'UEFIBuild ends with %d' % code
     if module in image and not is_changed(entry, tree.image, image):
         return 'finding', 'nothing changed under the hash'
     word, reason = verdict(tree, entries, module, original, judge, image)
@@ -279,7 +279,7 @@ def summary(results):
 
 
 def without_right(results):
-    """The vendors with no image that is right, although there were many or UEFIBuilder refused to change one. A
+    """The vendors with no image that is right, although there were many or UEFIBuild refused to change one. A
     check like that shows nothing"""
     images = collections.Counter(r.vendor for r in results)
     words = {(r.vendor, r.word) for r in results}

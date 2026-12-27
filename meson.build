@@ -12,4 +12,4 @@ zlib = dependency('zlib')
 
 subdir('common')
 subdir('UEFIExtract')
-subdir('UEFIBuilder')
+subdir('UEFIBuild')

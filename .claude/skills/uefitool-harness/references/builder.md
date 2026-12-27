@@ -103,7 +103,7 @@ check each other. What is allowed, refused or asked is decided in `common/`, for
 - `buildsession.*` keeps the list of changes to an opened image and turns down those that don't fit it or each
   other. `tryChanges` builds, parses and judges in one call that changes nothing, so it can run in a thread.
 - `itemcopies.*` finds the other places that hold the same file, section or volume, packed or relinked.
-- The GUI's part is in `UEFITool/` (`gui.md`), the console tool's in `UEFIBuilder/`: arguments, console, exit
+- The GUI's part is in `UEFITool/` (`gui.md`), the console tool's in `UEFIBuild/`: arguments, console, exit
   codes.
 - `files.*` reads files, and writes them whole or not at all, for the console tool and the GUI.
 - `changelist.*` reads and writes lists of changes as text files. `changelist.md` is their format, for users.
@@ -137,7 +137,7 @@ check each other. What is allowed, refused or asked is decided in `common/`, for
 - **Parse the result.** What was changed is parsed again, and what the parser says about it decides. A right
   checksum over a wrong length made the next parse worse, and no comparison of bytes showed that. To say what a
   change breaks, compare what the parser says about both images; don't guess it from where a value lies.
-- **Try it on real images.** Before the commit, `UEFIBuilder IMAGE LIST --plan` on images with the format, and a
+- **Try it on real images.** Before the commit, `UEFIBuild IMAGE LIST --plan` on images with the format, and a
   small script that makes the change in all of them. Unit tests of the builder were green where one real image had
   a signature over the hash. Every limit that a document names is tried this way as well.
 - **Facts come from records,** not from the bytes of a header: files of older Phoenix firmware have their GUID at

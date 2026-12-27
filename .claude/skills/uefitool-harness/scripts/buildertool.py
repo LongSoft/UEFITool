@@ -1,4 +1,4 @@
-"""Runs UEFIBuilder once for each way it can end, as scripts see it: exit code, output and the files it leaves.
+"""Runs UEFIBuild once for each way it can end, as scripts see it: exit code, output and the files it leaves.
 harness.py cli calls this.
 
 Whatever a run does, the image and the files the changes use stay as they are, nothing is left of a run that
@@ -53,7 +53,7 @@ def cases(folder):
     image, saved = 'image.bin', ('new.bin', 'new.bin.log')
     return [
         Case('help', ['--help'], 0, 'Usage:', ()),
-        Case('version', ['--version'], 0, 'UEFIBuilder ', ()),
+        Case('version', ['--version'], 0, 'UEFIBuild ', ()),
         Case('no words', [], 1, '--help', ()),
         Case('unknown option', [image, 'changes.txt', '--force'], 1, '--force', ()),
         Case('unknown risk', [image, 'changes.txt', '--plan', '--allow', 'all'], 1, 'broken-hash', ()),

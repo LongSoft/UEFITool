@@ -24,7 +24,7 @@ rules for the code; this page has the way a change goes, and the references have
 | change the GUI, or build it with another Qt | `references/gui.md` |
 | make an image for a rare branch or a worst case | `references/crafted-images.md` |
 | name a cause in a message, split, rewrite or land commits, or change a script of a skill | `references/commits.md` |
-| change UEFIExtract or the options of UEFIBuilder, time a change, or read a lint, audit or crash report you don't know | `references/audits.md` |
+| change UEFIExtract or the options of UEFIBuild, time a change, or read a lint, audit or crash report you don't know | `references/audits.md` |
 | set up the corpus, the builds or the machines for CI's jobs | `references/setup.md` |
 | touch `pspParse*`, `parseAMDImage` or the AMD fuzz target | `references/amd-psp.md` |
 | touch the ME region, FPT, BPDT or CPD parsers in `common/formats/intel/` | `references/intel-me.md` |

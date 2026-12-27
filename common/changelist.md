@@ -1,11 +1,11 @@
 # Lists of changes
 
 A list of changes is a text file that says what to change in an image, one change per line. The patch files of older
-versions are such lists too. UEFIBuilder takes a list, or the words of a single line of one:
+versions are such lists too. UEFIBuild takes a list, or the words of a single line of one:
 
 ```
-UEFIBuilder image.bin changes.txt -o new.bin
-UEFIBuilder image.bin remove 8C783970-F02A-4A4D-AF09-8797A51EEC8D 2/3 -o new.bin
+UEFIBuild image.bin changes.txt -o new.bin
+UEFIBuild image.bin remove 8C783970-F02A-4A4D-AF09-8797A51EEC8D 2/3 -o new.bin
 ```
 
 UEFITool adds the changes of a list to those of the opened image with "Load list of changes..." in its File menu, and

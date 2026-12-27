@@ -48,7 +48,7 @@ source folders.
 - **GUI with qmake, Qt 5 or Qt 6:** `mkdir build-qmake && cd build-qmake && qmake ../UEFITool/uefitool.pro &&
   make`.
 - **One of the command-line tools alone:** `cmake -S UEFIExtract -B build-uefiextract && cmake --build
-  build-uefiextract`, and the same for `UEFIBuilder`; or `meson setup build-meson && meson compile -C build-meson`
+  build-uefiextract`, and the same for `UEFIBuild`; or `meson setup build-meson && meson compile -C build-meson`
   for both.
 - **Speed:** add `--parallel 4` to `cmake --build` to compile several files at once.
 - **Build type:** programs are built as Release unless `-DCMAKE_BUILD_TYPE` or Meson's `--buildtype` names

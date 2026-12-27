@@ -1,6 +1,6 @@
 CMAKE_MINIMUM_REQUIRED(VERSION 3.22)
 
-PROJECT(UEFIBuilder)
+PROJECT(UEFIBuild)
 
 SET(CMAKE_CXX_STANDARD 11)
 SET(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -11,26 +11,26 @@ IF(NOT TARGET uefitool_common)
 ENDIF()
 
 SET(PROJECT_SOURCES
- uefibuilder_main.cpp
- uefibuilder.cpp
+ uefibuild_main.cpp
+ uefibuild.cpp
  arguments.cpp
  console.cpp
 )
 
-ADD_EXECUTABLE(UEFIBuilder ${PROJECT_SOURCES} uefibuilder.manifest)
+ADD_EXECUTABLE(UEFIBuild ${PROJECT_SOURCES} uefibuild.manifest)
 
-TARGET_LINK_LIBRARIES(UEFIBuilder PRIVATE uefitool_builder)
+TARGET_LINK_LIBRARIES(UEFIBuild PRIVATE uefitool_builder)
 
 # The warnings qmake turns on by default, so every build shows a new warning, not only the qmake one
 IF(CMAKE_CXX_COMPILER_ID MATCHES "GNU|Clang")
- TARGET_COMPILE_OPTIONS(UEFIBuilder PRIVATE -Wall -Wextra)
+ TARGET_COMPILE_OPTIONS(UEFIBuild PRIVATE -Wall -Wextra)
 ENDIF()
 
 IF(UNIX)
- SET_TARGET_PROPERTIES(UEFIBuilder PROPERTIES OUTPUT_NAME uefibuilder)
+ SET_TARGET_PROPERTIES(UEFIBuild PROPERTIES OUTPUT_NAME uefibuild)
 ENDIF()
 
 INSTALL(
- TARGETS UEFIBuilder
+ TARGETS UEFIBuild
  RUNTIME DESTINATION bin
 )

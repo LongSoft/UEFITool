@@ -1,4 +1,4 @@
-/* uefibuilder_main.cpp
+/* uefibuild_main.cpp
 
 Copyright (c) 2026, Nikolaj Schlej. All rights reserved.
 This program and the accompanying materials
@@ -17,12 +17,12 @@ WITHOUT WARRANTIES OR REPRESENTATIONS OF ANY KIND, EITHER EXPRESS OR IMPLIED.
 
 #include "../common/databases.h"
 #include "console.h"
-#include "uefibuilder.h"
+#include "uefibuild.h"
 
 // Without this the program would be aborted, which some systems report with the code for a refused change
 static void stopWithoutMemory()
 {
-    std::fputs("UEFIBuilder: There isn't enough memory\n", stderr);
+    std::fputs("UEFIBuild: There isn't enough memory\n", stderr);
     std::_Exit(ExitCodes::NoMemory);
 }
 

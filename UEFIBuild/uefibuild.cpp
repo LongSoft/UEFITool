@@ -1,4 +1,4 @@
-/* uefibuilder.cpp
+/* uefibuild.cpp
 
 Copyright (c) 2026, Nikolaj Schlej. All rights reserved.
 This program and the accompanying materials
@@ -11,7 +11,7 @@ WITHOUT WARRANTIES OR REPRESENTATIONS OF ANY KIND, EITHER EXPRESS OR IMPLIED.
 
 */
 
-#include "uefibuilder.h"
+#include "uefibuild.h"
 
 #include <algorithm>
 
@@ -26,7 +26,7 @@ WITHOUT WARRANTIES OR REPRESENTATIONS OF ANY KIND, EITHER EXPRESS OR IMPLIED.
 #include "../version.h"
 #include "arguments.h"
 
-static const char PROGRAM_NAME[] = "UEFIBuilder";
+static const char PROGRAM_NAME[] = "UEFIBuild";
 
 namespace {
 
@@ -247,9 +247,9 @@ static void showUsage(std::ostream & out)
     out << PROGRAM_NAME << " " PROGRAM_VERSION "\n"
         "Changes an image, says what that leads to, and saves the new image unless something stands against it.\n"
         "\n"
-        "Usage: UEFIBuilder IMAGE LIST -o NEW_IMAGE [options]\n"
-        "       UEFIBuilder IMAGE CHANGE -o NEW_IMAGE [options]\n"
-        "       UEFIBuilder {-h | --help | -v | --version}\n"
+        "Usage: UEFIBuild IMAGE LIST -o NEW_IMAGE [options]\n"
+        "       UEFIBuild IMAGE CHANGE -o NEW_IMAGE [options]\n"
+        "       UEFIBuild {-h | --help | -v | --version}\n"
         "\n"
         "LIST is a text file with one change in each line. A single CHANGE is one of\n"
         "  replace ITEM FILE          the whole item, with its header\n"

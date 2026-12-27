@@ -19,16 +19,19 @@ UEFITool is a cross-platform open source application written in C++/Qt, that par
 Project development started in the middle of 2013 because of the lack of cross-platform open source utilities for tinkering with UEFI images.  
 
 In the beginning of 2015 the major refactoring round was started to make the program compatible with newer UEFI features including FFSv3 volumes and fixed image elements. 
-The result is in versions A1 to A78, and in 0.40.0 and newer. Images can be changed in the GUI, and from the command line with UEFIBuilder, which takes the place of UEFIPatch and UEFIReplace of versions up to 0.28.
+The result is in versions A1 to A78, and in 0.40.0 and newer.
 
-## Derived projects
+## Programs
 
-There are some other projects that use UEFITool's engine:
-* UEFIExtract, which uses ffsParser to parse supplied firmware image into a tree structure and dumps the parsed structure recursively on the FS. Jethro Beekman's [tree](https://github.com/jethrogb/uefireverse) utility can be used to work with the extracted tree. It also finds the image elements that contain a specified pattern, which was the job of UEFIFind, a tool of its own up to version A78 that was developed for UBU (UEFI BIOS Updater) project.
+* **UEFITool** shows an image as a tree in a window, checks it, and changes it.
+* **UEFIExtract** parses an image on the command line, extracts its items and finds patterns in them. It never changes the image.
+* **UEFIBuild** changes an image on the command line. It takes the place of UEFIPatch and UEFIReplace of versions up to 0.28.
+
+All three use the same engine. Jethro Beekman's [tree](https://github.com/jethrogb/uefireverse) utility can be used to work with the tree that UEFIExtract extracts. The search of UEFIExtract was a program of its own up to version A78, UEFIFind, which was developed for the UBU (UEFI BIOS Updater) project.
 
 ## What follows a change
 
-Both the GUI and UEFIBuilder correct what depends on the changed bytes, and say so:
+Both the GUI and UEFIBuild correct what depends on the changed bytes, and say so:
 
 * **Sizes and checksums** of sections, files and volumes always follow.
 * **Hashes** by which vendors protect volumes (AMI, Dell, Insyde, Lenovo and Phoenix) are calculated anew if nothing signed covers them, and so is the one of Intel's flash descriptor. The part of a volume that AMI's hash covers grows when a file is added behind it. Those of the segments in images of Qualcomm boards are too, with a question about their signature.
@@ -74,37 +77,37 @@ The right-click menu of an item inserts, replaces and removes files and sections
 * Before the image is saved, it asks about what only the user can decide, such as a hash that the firmware may check and that won't be right any more.
 * A new image never takes the place of the opened one.
 * If an item is in the image several times, a question offers to change all of its copies.
-* The `File` menu saves the changes as a list, which can be loaded for another image, and which UEFIBuilder takes too.
+* The `File` menu saves the changes as a list, which can be loaded for another image, and which UEFIBuild takes too.
 
 ## Changing images from the command line
 
-UEFIBuilder applies a list of changes to an image. It says what the changes lead to, and writes the new image and a log only if nothing stands against it:
+UEFIBuild applies a list of changes to an image. It says what the changes lead to, and writes the new image and a log only if nothing stands against it:
 
 ```
-UEFIBuilder image.bin changes.txt --plan
-UEFIBuilder image.bin changes.txt -o new.bin
+UEFIBuild image.bin changes.txt --plan
+UEFIBuild image.bin changes.txt -o new.bin
 ```
 
 The list is a text file with one change per line, described in [changelist.md](common/changelist.md). A single change can be given in the same words instead of a list:
 
 ```
-UEFIBuilder image.bin replace 4A538818-5AE0-4EB2-B2EB-488B23657022 10 body driver.efi -o new.bin
-UEFIBuilder image.bin remove 8C783970-F02A-4A4D-AF09-8797A51EEC8D -o new.bin
+UEFIBuild image.bin replace 4A538818-5AE0-4EB2-B2EB-488B23657022 10 body driver.efi -o new.bin
+UEFIBuild image.bin remove 8C783970-F02A-4A4D-AF09-8797A51EEC8D -o new.bin
 ```
 
-* **Questions:** some changes only the user can decide about, such as one that breaks a hash the firmware may check. Such a question stops UEFIBuilder until it is answered with `--allow` and the name it shows, for example `--allow broken-hash`.
+* **Questions:** some changes only the user can decide about, such as one that breaks a hash the firmware may check. Such a question stops UEFIBuild until it is answered with `--allow` and the name it shows, for example `--allow broken-hash`.
 * **Refusals:** a change that would leave the image damaged, or has no room, is refused, and no option allows it.
 * **Exit codes:** 0 done, 1 wrong arguments, 2 a list with a mistake or for another image, 3 refused, 4 open questions, 5 nothing to change, 6 a file that can't be read or written, 7 not enough memory. With any code but 0 there is no new image, and older files stay as they were.
 
-These commands take the place of those of the tools of versions up to 0.28. Where a file or section is in the image several times, UEFIReplace changed the first one unless it got `-all`. UEFIBuilder lists them instead, and the change has to say which one it means, for example `1/2` behind the GUID and the type:
+These commands take the place of those of the tools of versions up to 0.28. Where a file or section is in the image several times, UEFIReplace changed the first one unless it got `-all`. UEFIBuild lists them instead, and the change has to say which one it means, for example `1/2` behind the GUID and the type:
 
 | Before | Now |
 |---|---|
-| `UEFIPatch image.bin patches.txt -o new.bin` | `UEFIBuilder image.bin patches.txt -o new.bin` |
-| `UEFIPatch image.bin -p "GUID 10 P:01:02" -o new.bin` | `UEFIBuilder image.bin GUID 10 P:01:02 -o new.bin` |
-| `UEFIReplace image.bin GUID 10 body.efi -o new.bin` | `UEFIBuilder image.bin replace GUID 10 body body.efi -o new.bin` |
-| `UEFIReplace image.bin GUID 10 section.sct -o new.bin -asis` | `UEFIBuilder image.bin replace GUID 10 section.sct -o new.bin` |
-| `UEFIReplace image.bin GUID 10 body.efi -o new.bin -all` | `UEFIBuilder image.bin replace GUID 10 all body body.efi -o new.bin` |
+| `UEFIPatch image.bin patches.txt -o new.bin` | `UEFIBuild image.bin patches.txt -o new.bin` |
+| `UEFIPatch image.bin -p "GUID 10 P:01:02" -o new.bin` | `UEFIBuild image.bin GUID 10 P:01:02 -o new.bin` |
+| `UEFIReplace image.bin GUID 10 body.efi -o new.bin` | `UEFIBuild image.bin replace GUID 10 body body.efi -o new.bin` |
+| `UEFIReplace image.bin GUID 10 section.sct -o new.bin -asis` | `UEFIBuild image.bin replace GUID 10 section.sct -o new.bin` |
+| `UEFIReplace image.bin GUID 10 body.efi -o new.bin -all` | `UEFIBuild image.bin replace GUID 10 all body body.efi -o new.bin` |
 
 ## Alternatives
 
@@ -120,7 +123,7 @@ Right now there are some alternatives to UEFITool that you could find useful too
 
 You can either use [pre-built binaries](https://github.com/LongSoft/UEFITool/releases) or build the binaries yourself.  
 * To build a binary that uses Qt library (UEFITool) you need a C++ compiler and an instance of [Qt5 or Qt6](https://www.qt.io) library. Install both of them, get the sources, generate makefiles using qmake in a separate build folder (`mkdir build && cd build && qmake ../UEFITool/uefitool.pro`) and use your system's make command on that generated files (i.e. `nmake release`, `make release` and so on). If qmake runs in the repository root on Linux, the `UEFITool` binary goes into `bin`, because the `UEFITool` folder there has its name. Qt6-based builds can also use CMAKE as an alternative build system (`cmake -S . -B build && cmake --build build`).
-* To build a binary that doesn't use Qt (UEFIExtract, UEFIBuilder), you need a C++ compiler and [CMAKE](https://cmake.org) utility to generate a makefile for your OS and build environment. Install both of them, get the sources, generate makefiles using cmake in a separate build folder (`cmake -S UEFIExtract -B build-uefiextract`) and build with `cmake --build build-uefiextract`, which runs your system's make command on the generated files. Don't build in the repository root: the `UEFIExtract` binary would then get the name of the `UEFIExtract` folder. Non-Qt builds can also use Meson as an alternative build system.
+* To build a binary that doesn't use Qt (UEFIExtract, UEFIBuild), you need a C++ compiler and [CMAKE](https://cmake.org) utility to generate a makefile for your OS and build environment. Install both of them, get the sources, generate makefiles using cmake in a separate build folder (`cmake -S UEFIExtract -B build-uefiextract`) and build with `cmake --build build-uefiextract`, which runs your system's make command on the generated files. Don't build in the repository root: the `UEFIExtract` binary would then get the name of the `UEFIExtract` folder. Non-Qt builds can also use Meson as an alternative build system.
 
 ## Known issues
 

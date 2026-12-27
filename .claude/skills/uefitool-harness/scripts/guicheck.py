@@ -1376,7 +1376,7 @@ def run_scenario(probe, builder, name, out, timeout):
     steps = parse(text)
     with open(os.path.join(folder, 'steps.txt'), 'w') as f:
         f.write(steps_file(steps))
-    env = dict(os.environ, QT_QPA_PLATFORM='offscreen', UEFIBUILDER=builder)
+    env = dict(os.environ, QT_QPA_PLATFORM='offscreen', UEFIBUILD=builder)
     try:
         r = subprocess.run([probe, folder, '--steps', 'steps.txt'], cwd=folder, env=env, capture_output=True,
                            text=True, errors='replace', timeout=timeout)

@@ -1,4 +1,4 @@
-/* uefibuilder_tests.cpp
+/* uefibuild_tests.cpp
 
  Copyright (c) 2026, Nikolaj Schlej. All rights reserved.
  This program and the accompanying materials
@@ -22,7 +22,7 @@
 #endif
 
 #include "../../common/files.h"
-#include "../../UEFIBuilder/uefibuilder.h"
+#include "../../UEFIBuild/uefibuild.h"
 #include "../../common/buildsession.h"
 #include "../../common/formats/uefi/uefi_file.h"
 #include "../../common/formats/uefi/uefi_section.h"
@@ -36,7 +36,7 @@ namespace {
 
 TEST_SUITE_BEGIN("console tool");
 
-static const char FOLDER[] = "uefibuilder_tests";
+static const char FOLDER[] = "uefibuild_tests";
 
 typedef std::vector<std::string> Words;
 
@@ -539,7 +539,7 @@ TEST_CASE("Help and the version are no failure, and wrong words are one")
     CHECK(holds(help.out, "--allow"));
     const Run version = runWith({ "--version" });
     CHECK(version.code == ExitCodes::Done);
-    CHECK(holds(version.out, "UEFIBuilder "));
+    CHECK(holds(version.out, "UEFIBuild "));
     const Run none = runWith(Words());
     CHECK(none.code == ExitCodes::WrongArguments);
     CHECK(holds(none.err, "No image is named"));

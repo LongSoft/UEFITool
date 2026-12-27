@@ -1,4 +1,4 @@
-"""What people change most in images, done with UEFIBuilder. harness.py tasks-check calls this for many images.
+"""What people change most in images, done with UEFIBuild. harness.py tasks-check calls this for many images.
 
 For each image it writes a list for each task it has an item for, runs the tool with it as a plan and with every
 question allowed, and looks for the change in the saved image with the snapshot tool. It finds the items and counts

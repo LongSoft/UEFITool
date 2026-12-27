@@ -8,7 +8,7 @@ or `boot-test` a new part. Which check runs when is in `builder.md`.
 1. Repeat it alone. `tasks-check` prints the command with each finding. Give the image's name and `--task`, as an
    image gets its tasks by its place in the list, and with `--filter` it has another place. Add `--work NEWDIR`:
    the command empties its folder first, and that is where the long run left the files of the finding.
-2. Ask the program from before your change the same (`UEFIBuilder` or `uefitool_snapshot --insert-behind`). A
+2. Ask the program from before your change the same (`UEFIBuild` or `uefitool_snapshot --insert-behind`). A
    question or a refusal that it has as well isn't new.
 3. Look at the bytes of the new image before you blame the builder: the line can come from a rule of the parser.
 4. Read the whole block of the change in the log, not only the line. Look at what the change itself did to the
@@ -153,7 +153,7 @@ the log:
 
 ## What people do, and whether it boots
 
-`harness.py tasks-check --every 5` does with UEFIBuilder what people change most: a newer microcode update, a
+`harness.py tasks-check --every 5` does with UEFIBuild what people change most: a newer microcode update, a
 larger driver or option ROM, a driver more or less, and a patch. It finds the items by itself and looks for the
 change in the image that was saved. A refusal is no fault, but read the reasons it counts: a new one, or many more
 of one, is worth a look. A task that is refused in all images is a finding once there are 30 of them.
@@ -206,7 +206,7 @@ follow, in every volume it stands for, `one-copy` in one of the volumes alone, a
 or Video BIOS table. After a change of which hashes follow, do the first two in every image.
 
 `harness.py boot-test` shows that such an image also works. It gives items of the firmware that comes with QEMU
-and VMware Fusion other bytes, some of them in packed data, boots it, and waits for the shell. UEFIBuilder of the
+and VMware Fusion other bytes, some of them in packed data, boots it, and waits for the shell. UEFIBuild of the
 `root` build makes these images, from lists as users write them. One of the images gets the same file with nothing
 corrected. It must not boot, or the test would prove nothing. Read its lines, not only the exit code: a machine
 whose program or firmware isn't installed is `skipped`, and that counts as no failure.
@@ -250,8 +250,8 @@ only some of its starts when a driver comes before one that it needs, so one goo
 The tests of hashes in `boot-test` put the verifier of the next section among the drivers, where it reads the flash
 of the running machine. `hashimages.py` makes the hash files a vendor's build would have, over the volume with the
 drivers. They lie in another volume, as no hash can cover itself. Three images are booted: as prepared, after
-UEFIBuilder added a driver, and the changed one with the old hashes. In the last one each hash whose bytes changed
-has to be wrong. What UEFIBuilder asked has to agree with the verifier: a wrong hash without a question fails the
+UEFIBuild added a driver, and the changed one with the old hashes. In the last one each hash whose bytes changed
+has to be wrong. What UEFIBuild asked has to agree with the verifier: a wrong hash without a question fails the
 test, and so does a question about a right one. Its log has to state each hash it calculated anew, and the verifier
 has to find as many hashes of each kind as the image has. A hash that nobody finds is no right one. These tests
 need Clang and LLD in the PATH, and are `skipped` without them.
@@ -259,7 +259,7 @@ need Clang and LLD in the PATH, and are `skipped` without them.
 On x86-64 these images also have a FIT and signed manifests of Boot Guard (`signed_images`), if `openssl` is
 installed. The key is made for the run and deleted before the first start. Nothing in the machine enforces the
 manifests; only the verifier reads them. In the open image, the initial boot block doesn't hold the hash files,
-so UEFIBuilder can calculate them anew. In the sealed one it does. There UEFIBuilder has to ask before it breaks
+so UEFIBuild can calculate them anew. In the sealed one it does. There UEFIBuild has to ask before it breaks
 a signature or leaves a hash wrong, and the machine has to find those wrong and no others.
 
 A driver can't read all of the flash on AArch64: the first page and what no volume uses aren't mapped, and reading
@@ -322,14 +322,14 @@ lets UEFIEmulator run it, which runs single modules of a firmware. `UEFIEMULATOR
 the check is skipped. The Python in its `.venv` is used if there is one.
 
 For each image the module runs with the original, then with one changed byte in one range after another until
-it notices one, and last with the image after UEFIBuilder removed a driver from that range. If that is right, it
+it notices one, and last with the image after UEFIBuild removed a driver from that range. If that is right, it
 runs once more for an image with a driver added next to the DXE core, where AMI's hash may have to cover more.
 
 | Word | Means |
 |---|---|
 | `right` | the changed byte gave another result, and the new image the same one as the original. No copy of a hash is the old one |
 | `unused` | the module rejects the original, or notices no changed byte, or no driver is under a hash that can follow. Such an image shows nothing |
-| `refused` | UEFIBuilder refused the change, or asked about a hash |
+| `refused` | UEFIBuild refused the change, or asked about a hash |
 | `finding` | the module rejects the new image, nothing changed under the hash, a hash is still the old one, or a program failed |
 
 - A module reads only one copy of the hashes, such as the last flash map of an image. For the others the check only
@@ -343,7 +343,7 @@ runs once more for an image with a driver added next to the DXE core, where AMI'
 - What the module needs from the rest of the firmware is in `vendorrun.py`: the value of a register, a timer that
   moves on, or the address of Insyde's flash map. A module that never notices anything probably needs one more such
   answer. UEFIEmulator's own `--log` (see its `README.md`) prints what a module asks for.
-- A vendor without any image that is `right` fails the check if there were many of its images, or if UEFIBuilder
+- A vendor without any image that is `right` fails the check if there were many of its images, or if UEFIBuild
   refused one: nothing was shown then.
 - Insyde's module looks only at boot volumes that can't change. The other areas of the map are for other modules.
 

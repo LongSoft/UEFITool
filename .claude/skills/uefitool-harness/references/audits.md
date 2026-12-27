@@ -54,7 +54,7 @@ Read this when lint or an audit reports something you don't know, when a tool cr
   code skipped and the project's names (TE, FPT, ABL...) ignored. Analyzer findings can be false
   positives on paths earlier checks rule out, so read the code before changing anything.
 - **Warnings:** fix a warning where it is, also in vendored code (keep the change small).
-- **Command-line tools:** `harness.py cli` runs UEFIExtract and UEFIBuilder of the root and Meson builds, or of the
+- **Command-line tools:** `harness.py cli` runs UEFIExtract and UEFIBuild of the root and Meson builds, or of the
   one that is there (`--builds root,meson` asks for both), where they must fail, on an empty volume it writes, and
   checks that each one says why on stderr. It also runs dumps by GUID, item name and section type, with and without
   `-t`, to a relative `-o`, checks the files they write and that no empty folders stay, runs searches with every

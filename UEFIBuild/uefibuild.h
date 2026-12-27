@@ -1,4 +1,4 @@
-/* uefibuilder.h
+/* uefibuild.h
 
 Copyright (c) 2026, Nikolaj Schlej. All rights reserved.
 This program and the accompanying materials
@@ -11,8 +11,8 @@ WITHOUT WARRANTIES OR REPRESENTATIONS OF ANY KIND, EITHER EXPRESS OR IMPLIED.
 
 */
 
-#ifndef UEFIBUILDER_H
-#define UEFIBUILDER_H
+#ifndef UEFIBUILD_H
+#define UEFIBUILD_H
 
 #include <ostream>
 #include <string>
@@ -39,4 +39,4 @@ enum : UINT8 {
 // is no new image to the other
 UINT8 runBuilder(const std::vector<std::string> & words, std::ostream & out, std::ostream & err);
 
-#endif // UEFIBUILDER_H
+#endif // UEFIBUILD_H

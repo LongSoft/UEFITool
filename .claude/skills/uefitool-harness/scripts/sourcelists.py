@@ -12,7 +12,7 @@ MESON = 'common/meson.build'
 QMAKE = 'UEFITool/uefitool.pro'
 TESTS = 'tests/CMakeLists.txt'
 PROGRAMS = (SOURCES, MESON, QMAKE, 'UEFITool/CMakeLists.txt', 'UEFIExtract/CMakeLists.txt',
-            'UEFIBuilder/CMakeLists.txt')
+            'UEFIBuild/CMakeLists.txt')
 SET = re.compile(r'^SET\((COMMON_\w+)\n(.*?)^\)', re.M | re.S)
 # Meson takes zlib from the system, and only what it needs of the LZMA SDK
 MESON_LEAVES_OUT = ('third-party/zlib/', 'third-party/LZMA/SDK/')

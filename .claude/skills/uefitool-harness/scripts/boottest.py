@@ -1,4 +1,4 @@
-"""Boots images UEFIBuilder saved, in QEMU and VMware Fusion and with the firmware that comes with them. harness.py
+"""Boots images UEFIBuild saved, in QEMU and VMware Fusion and with the firmware that comes with them. harness.py
 boot-test calls this. A changed text on the serial console shows that the new bytes run, and the firmware's shell
 that the rest still works. A file with a wrong header checksum keeps the firmware from booting. The same file boots
 when the builder put it in, so the checksum is right for the firmware as well, and not only for the parser.
@@ -25,8 +25,8 @@ with a wrong one. It has to run with a new driver, whose segment gets a new hash
 A file of zeros makes the packed volume of the drivers larger than 16 MB, once the volume in flash has version 3
 of the file system. Drivers have to start from it, also a new one. With version 2 in flash it must not boot.
 
-The images that must not boot are none that UEFIBuilder saves, so they come from the snapshot tool. So does the one
-with a file whose header checksum the builder has to correct, as UEFIBuilder turns down such a file.
+The images that must not boot are none that UEFIBuild saves, so they come from the snapshot tool. So does the one
+with a file whose header checksum the builder has to correct, as UEFIBuild turns down such a file.
 """
 import collections
 import hashlib
@@ -50,7 +50,7 @@ import manifests
 import snapread
 import verifier
 
-# The snapshot tool, and UEFIBuilder
+# The snapshot tool, and UEFIBuild
 Tools = collections.namedtuple('Tools', 'snapshot builder')
 
 OLD_TEXT, NEW_TEXT = b'UEFI firmware (version ', b'UEFITool test (version '
@@ -89,12 +89,12 @@ LARGE_SIZE, OVER_LIMIT, LARGE_FILE_BYTE = 0x1000000, 0x10000, 0x60
 OLD_VERSION_TEXT = b'non-FFS3 formatted FV'  # What firmware says about a large section in a volume of version 2
 PE_OFFSET, CHARACTERISTICS_OFFSET = 0x3C, 22  # In the DOS header, and in the PE header it leads to
 LZMA_DATA_OFFSET, LZMA_SIZE_OFFSET = 0x14, 5  # In the header of a GUIDed section, and in that of LZMA data
-# What UEFIBuilder asks about. The firmware here verifies nothing, so every answer is yes
+# What UEFIBuild asks about. The firmware here verifies nothing, so every answer is yes
 HASH_RISKS = ('broken-hash', 'unverified-hash')
 RISKS = (*HASH_RISKS, 'recovery', 'moved-target', 'wrong-checksum', 'own-file', 'start-order',
          'volume-version', 'larger-window')
 REFUSED, OPEN_QUESTIONS = 3, 4  # Its exit codes for changes that nothing allows, and for those a yes allows
-# How UEFIBuilder names the hashes that the verifier finds, and the questions about them, answered or not
+# How UEFIBuild names the hashes that the verifier finds, and the questions about them, answered or not
 HASH_NAMES = {'ami-v2': 'AMI v2 protected range hash', 'ami-v3': 'AMI v3 protected range hash',
               'dell-volume-hash': 'Dell volume hash', 'insyde': 'Insyde flash map hash',
               'phoenix': 'Phoenix protected range hash', 'lenovo-obb-digest': 'Lenovo OBB digest',
@@ -105,7 +105,7 @@ HASH_NAMES = {'ami-v2': 'AMI v2 protected range hash', 'ami-v3': 'AMI v3 protect
 SIGNED_HASHES = {'boot-guard-ibb': 3, 'key-manifest-signature': 1, 'boot-policy-key': 1,
                  'boot-policy-signature': 1}
 DELL_DIGESTS = 4  # Of each volume, one for each algorithm. The verifier says one word on all of them
-RENEWED = re.compile(r'^ +\[[^\n]*: ([^:\n]+): calculated anew,', re.M)  # A line of UEFIBuilder's log
+RENEWED = re.compile(r'^ +\[[^\n]*: ([^:\n]+): calculated anew,', re.M)  # A line of UEFIBuild's log
 ASKED = re.compile(r'^( *)(?:Question|Allowed) (\S+): .*\n((?:\1 +.*\n)*)', re.M)
 # The file that lists the drivers to start first, which firmware looks up by its name
 DXE_APRIORI = uuid.UUID('fc510ee7-ffdc-11d4-bd41-0080c73c8881').bytes_le
@@ -357,7 +357,7 @@ class Images(Firmware):
         return bootcode.driver(self.machine.number, noise_size, self.machine.port)
 
     def run_builder(self, name, lines, firmware=None, options=(), risks=RISKS):
-        """UEFIBuilder's run with a list of these lines, for this image or another, and a yes to these questions"""
+        """UEFIBuild's run with a list of these lines, for this image or another, and a yes to these questions"""
         firmware = firmware or self
         text = ['image ' + hashlib.sha256(firmware.image).hexdigest(), *lines]
         with open(os.path.join(self.work, name + '.txt'), 'w') as f:
@@ -367,10 +367,10 @@ class Images(Firmware):
         return subprocess.run(command, stdout=subprocess.PIPE, stderr=subprocess.PIPE, encoding='utf-8')
 
     def changed(self, name, lines, firmware=None):
-        """The path of the image UEFIBuilder saved"""
+        """The path of the image UEFIBuild saved"""
         r = self.run_builder(name, lines, firmware)
         if r.returncode:
-            raise RuntimeError('UEFIBuilder ended with %d:\n%s%s' % (r.returncode, r.stdout, r.stderr))
+            raise RuntimeError('UEFIBuild ended with %d:\n%s%s' % (r.returncode, r.stdout, r.stderr))
         return self.image_path(name)
 
     def is_refused(self, name, lines):
@@ -720,7 +720,7 @@ def boot_wrong_checksum(images, machine):
 
 
 def disagreements(verdicts, output):
-    """A line for each hash that is wrong in the running machine though UEFIBuilder didn't ask about it, and for
+    """A line for each hash that is wrong in the running machine though UEFIBuild didn't ask about it, and for
     each it asked about that isn't wrong"""
     if verdicts is None:
         return ['the verifier did not come to its end']
@@ -729,11 +729,11 @@ def disagreements(verdicts, output):
     for mechanism, name in HASH_NAMES.items():
         found = [v.is_right for v in verdicts if v.mechanism == mechanism]
         if not all(found) and name not in asked:
-            lines.append(name + ' is wrong, and UEFIBuilder did not ask about it')
+            lines.append(name + ' is wrong, and UEFIBuild did not ask about it')
         elif name in asked and not found:
-            lines.append('UEFIBuilder asked about the %s, which the verifier has not found' % name)
+            lines.append('UEFIBuild asked about the %s, which the verifier has not found' % name)
         elif name in asked and all(found):
-            lines.append('UEFIBuilder asked about the %s, which is right' % name)
+            lines.append('UEFIBuild asked about the %s, which is right' % name)
     return lines
 
 
@@ -768,12 +768,12 @@ def miscounted(verdicts, expected):
 
 
 def not_stated(log, old, new):
-    """A line for each kind of hash that changed more or less often than UEFIBuilder's log says. The old and the
+    """A line for each kind of hash that changed more or less often than UEFIBuild's log says. The old and the
     new hashes are in the same order"""
     changed = collections.Counter(HASH_NAMES[m] for (m, before), (_, after) in zip(old, new) if before != after
                                   for _ in range(DELL_DIGESTS if m == 'dell-volume-hash' else 1))
     stated = collections.Counter(RENEWED.findall(log))
-    return ['UEFIBuilder stated %d new %s instead of %d' % (stated[name], name, changed[name])
+    return ['UEFIBuild stated %d new %s instead of %d' % (stated[name], name, changed[name])
             for name in sorted(set(changed) | set(stated)) if stated[name] != changed[name]]
 
 
@@ -867,7 +867,7 @@ def hashes_of(files):
 
 
 def boot_new_hashes(images, machine, prepared, files, others):
-    """Whether hashes that UEFIBuilder calculates anew are right in the running machine, and the old ones wrong.
+    """Whether hashes that UEFIBuild calculates anew are right in the running machine, and the old ones wrong.
     The firmware has other hashes too, which stay right, {mechanism: count}"""
     run = images.run_builder('new-hashes', [with_new_driver(prepared)], prepared,
                              risks=[r for r in RISKS if r not in HASH_RISKS])
@@ -900,7 +900,7 @@ def boot_new_hashes(images, machine, prepared, files, others):
 
 
 def boot_sealed(images, machine, sealed, files):
-    """Whether UEFIBuilder asks about each hash and signature that a change breaks in signed data, or under a hash
+    """Whether UEFIBuild asks about each hash and signature that a change breaks in signed data, or under a hash
     in them, and the running machine finds those wrong and no others"""
     images.new_bytes('data', hashimages.data_room(b'changed'))
     images.new_bytes('key-manifest', hashimages.next_key_manifest(sealed.image))

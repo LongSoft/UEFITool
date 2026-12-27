@@ -15,7 +15,7 @@
 #include <string>
 #include <vector>
 
-#include "../../UEFIBuilder/arguments.h"
+#include "../../UEFIBuild/arguments.h"
 #include "../../common/buildoutcome.h"
 #include "../../common/buildsession.h"
 #include "../../common/changelist.h"

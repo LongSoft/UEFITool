@@ -212,13 +212,13 @@ ADD_EXECUTABLE(uefitool_unit_tests unit/unit_main.cpp unit/image_helpers.cpp
                unit/rebaseimage_tests.cpp
                unit/buildeffects_tests.cpp
                unit/buildoutcome_tests.cpp unit/buildreport_tests.cpp
-               ../UEFIBuilder/arguments.cpp unit/builderarguments_tests.cpp
-               ../UEFIBuilder/console.cpp unit/builderconsole_tests.cpp
+               ../UEFIBuild/arguments.cpp unit/builderarguments_tests.cpp
+               ../UEFIBuild/console.cpp unit/builderconsole_tests.cpp
                ../UEFITool/jpegreader.cpp unit/jpegreader_tests.cpp
                ../UEFITool/gifreader.cpp ../UEFITool/pcxreader.cpp ../UEFITool/tgareader.cpp
                ../UEFITool/webpreader.cpp unit/picturereaders_tests.cpp
                unit/files_tests.cpp
-               ../UEFIBuilder/uefibuilder.cpp unit/uefibuilder_tests.cpp
+               ../UEFIBuild/uefibuild.cpp unit/uefibuild_tests.cpp
                unit/buildsession_tests.cpp
                unit/changelist_tests.cpp
                unit/cbfsbuild_tests.cpp

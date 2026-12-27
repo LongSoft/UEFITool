@@ -7,7 +7,7 @@ Instructions for coding agents working on UEFITool (the `main` branch and branch
 UEFITool parses UEFI firmware images into a tree. The same engine drives three programs:
 - the Qt GUI (`UEFITool/`);
 - UEFIExtract (`UEFIExtract/`), which dumps and searches the tree and writes reports;
-- UEFIBuilder (`UEFIBuilder/`), which changes images by a list of changes.
+- UEFIBuild (`UEFIBuild/`), which changes images by a list of changes.
 
 The engine is in `common/`. It builds with Qt types (`QByteArray`, `QString`) or with its own replacements
 (`ubytearray.h`, `ustring.h`). Every change must work both ways.
@@ -68,14 +68,14 @@ The engine is in `common/`. It builds with Qt types (`QByteArray`, `QString`) or
   A violation is a parser bug.
 - **Builder:** `ffsbuilder.*` builds an image anew from the items of its tree. `buildsession.*` keeps a list of
   changes, builds with them, parses the result and judges it. What is allowed, refused or asked is decided in
-  `common/`, for the window and UEFIBuilder alike, and an image with a refusal is never saved. The parts and the
+  `common/`, for the window and UEFIBuild alike, and an image with a refusal is never saved. The parts and the
   rules are in `builder.md` of the `uefitool-harness` skill: read it before you change any of them.
 
 ## Building
 
 - **GUI and command-line tools:** `cmake -S . -B build && cmake --build build` (Qt 6), or qmake with
   `UEFITool/uefitool.pro` (Qt 5 or Qt 6).
-- **UEFIExtract and UEFIBuilder alone:** `cmake UEFIExtract`, or `meson`.
+- **UEFIExtract and UEFIBuild alone:** `cmake UEFIExtract`, or `meson`.
 - **Tests:** a separate CMake project in `tests/`:
   - unit tests (doctest);
   - snapshot, treecheck and Qt model tests over a local firmware corpus;

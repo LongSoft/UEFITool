@@ -239,7 +239,7 @@ UEFITool/XCBuildData
 UEFIDump/UEFIDump
 UEFIExtract/UEFIExtract
 UEFIExtract/guids.csv
-UEFIBuilder/UEFIBuilder
+UEFIBuild/UEFIBuild
 .qmake.stash
 CMakeCache.txt
 CMakeFiles
