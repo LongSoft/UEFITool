@@ -103,6 +103,10 @@ ipch/
 *.vsp
 *.vspx
 
+# Profiles of coverage builds
+*.profraw
+*.profdata
+
 # Guidance Automation Toolkit
 *.gpState
 
