@@ -402,7 +402,7 @@ typedef struct LAST_SECTION_PADDING_RECORD_ {
 } LAST_SECTION_PADDING_RECORD;
 
 // Added to the item whose bytes hold a hash or signature, once for each range of image bytes it covers: the
-// range as an offset from the start of the image and a size (0 when no range is named), the TCG hash algorithm,
+// range as an offset from the start of the image and a size (0 when no range is known), the TCG hash algorithm,
 // the mechanism, the result, and a group number shared by the ranges that one hash covers
 typedef struct INTEGRITY_RECORD_ {
     UINT32   offset;

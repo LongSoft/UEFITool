@@ -670,9 +670,8 @@ static void keepIbbHashes(ParserContext & context, const UModelIndex & item, con
     if (isHash(ibb.obbHash)) {
         context.protectedRanges.push_back(rangeOfPolicy(PROTECTED_RANGE_INTEL_BOOT_GUARD_OBB, item, ibb.obbHash));
         // The policy names no OBB range, and a guessed one would free or block the wrong bytes
-        context.integrityGroups += 1;
-        context.addIntegrity(item, IntegrityMechanisms::BootGuardObb, ibb.obbHash.algorithm,
-                             IntegrityResults::NotVerified, context.integrityGroups, 0, 0);
+        context.addUnplacedHash(item, IntegrityMechanisms::BootGuardObb, ibb.obbHash.algorithm,
+                                IntegrityResults::NotVerified);
     }
     for (size_t i = 0; i < ibb.hashes.size(); i++) {
         if (isSm3Placeholder(ibb.hashes[i]))

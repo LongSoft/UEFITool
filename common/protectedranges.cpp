@@ -36,6 +36,7 @@
 #include "types.h"
 #include "utility.h"
 
+static const UINT64 ADDRESS_SPACE_SIZE = 0x100000000ULL; // Of the 32 bits that the flash ends below
 static const size_t MAX_FLASH_COPIES = 4; // Looked at for each range, of which real images have two
 
 bool isUsedRange(const UINT32 base, const UINT32 size)
@@ -123,7 +124,7 @@ void placeRangeInCopy(const ParserContext & context, PROTECTED_RANGE & range)
     const UINT64 addressDiff = rangeAddressDiff(context, range);
     placeRange(context, range);
     if (addressDiff <= UINT32_MAX)
-        moveToOwnCopy(context, 0x100000000ULL - addressDiff, range);
+        moveToOwnCopy(context, ADDRESS_SPACE_SIZE - addressDiff, range);
 }
 
 // A range outside of the opened image can have an offset before its start, so its addresses are shown, if known
@@ -182,6 +183,29 @@ void keepRangeResult(ParserContext & context, const PROTECTED_RANGE & range, con
         context.addStoredHash(range.Source, context.integrityGroups, range.AlgorithmId, range.HashOffset);
 }
 
+void keepPartInImage(ParserContext & context, const PROTECTED_RANGE & range, const UINT8 mechanism)
+{
+    const UINT64 imageSize = (UINT64)context.openedImage.size();
+    UINT64 start = range.Offset;
+    UINT64 end = start + range.Size;
+    // The offset of a range that starts before the image is negative
+    if (start >= imageSize && end > ADDRESS_SPACE_SIZE) {
+        start = 0;
+        end -= ADDRESS_SPACE_SIZE;
+    }
+    end = std::min(end, imageSize);
+    if (start >= end)
+        return;
+    context.integrityGroups++;
+    context.addIntegrity(range.Source, mechanism, range.AlgorithmId, IntegrityResults::NotVerified,
+                         context.integrityGroups, (UINT32)start, (UINT32)(end - start));
+}
+
+void keepUnplacedHash(ParserContext & context, const PROTECTED_RANGE & range, const UINT8 mechanism)
+{
+    context.addUnplacedHash(range.Source, mechanism, range.AlgorithmId, IntegrityResults::NotVerified);
+}
+
 // The range is the outermost volume with the DXE core
 static void verifyPostIbbRange(ParserContext & context, const UModelIndex & root, PROTECTED_RANGE range)
 {
@@ -191,6 +215,7 @@ static void verifyPostIbbRange(ParserContext & context, const UModelIndex & root
         context.msgWarning(
             ProtectedRangeMessages::PostIbbWithoutDxeCore,
             UString("Can't determine DXE volume offset, post-IBB protected range hash can't be verified"), root);
+        keepUnplacedHash(context, range, IntegrityMechanisms::BootGuardPostIbb);
         return;
     }
     const UModelIndex volume = model->findLastParentOfType(dxeCore, Types::Volume);
@@ -198,12 +223,15 @@ static void verifyPostIbbRange(ParserContext & context, const UModelIndex & root
         context.msgWarning(
             ProtectedRangeMessages::PostIbbWithoutDxeVolume,
             UString("Can't determine DXE volume offset, post-IBB protected range hash can't be verified"), root);
+        keepUnplacedHash(context, range, IntegrityMechanisms::BootGuardPostIbb);
         return;
     }
     range.Offset = model->base(volume);
     range.Size = model->fullSize(volume);
-    if (!isRangeInImage(context, root, range, "Post-IBB"))
+    if (!isRangeInImage(context, root, range, "Post-IBB")) {
+        keepPartInImage(context, range, IntegrityMechanisms::BootGuardPostIbb);
         return;
+    }
     const UINT8 result = verifyRange(context, range);
     if (result == IntegrityResults::NotVerified)
         context.msgWarning(ProtectedRangeMessages::PostIbbAlgorithmUnknown,
@@ -219,8 +247,10 @@ static void verifyPostIbbRange(ParserContext & context, const UModelIndex & root
 static void verifyMicrosoftRange(ParserContext & context, const UModelIndex & root, PROTECTED_RANGE range)
 {
     placeRange(context, range);
-    if (!isRangeInImage(context, root, range, "Microsoft PMDA"))
+    if (!isRangeInImage(context, root, range, "Microsoft PMDA")) {
+        keepPartInImage(context, range, IntegrityMechanisms::MicrosoftPmda);
         return;
+    }
     const UINT8 result = verifyRange(context, range);
     if (result == IntegrityResults::NotVerified)
         context.msgWarning(ProtectedRangeMessages::MicrosoftAlgorithmUnknown,
@@ -238,8 +268,10 @@ static void verifyBsisRange(ParserContext & context, const UModelIndex & root, P
 {
     const char* const kind = "Boot Guard BSIS";
     placeRange(context, range);
-    if (!isRangeInImage(context, root, range, kind))
+    if (!isRangeInImage(context, root, range, kind)) {
+        keepPartInImage(context, range, IntegrityMechanisms::BootGuardBsis);
         return;
+    }
     const UINT8 result = verifyRange(context, range);
     if (result == IntegrityResults::NotVerified)
         context.msgWarning(ProtectedRangeMessages::BsisAlgorithmUnknown,
@@ -255,8 +287,10 @@ static void verifyBsisRange(ParserContext & context, const UModelIndex & root, P
 static void verifyInsydeRange(ParserContext & context, const UModelIndex & root, PROTECTED_RANGE range)
 {
     placeRangeInCopy(context, range);
-    if (!isRangeInImage(context, root, range, "Insyde"))
+    if (!isRangeInImage(context, root, range, "Insyde")) {
+        keepPartInImage(context, range, IntegrityMechanisms::Insyde);
         return;
+    }
     const UINT8 result = verifyRange(context, range);
     if (result == IntegrityResults::Invalid)
         context.msgError(ProtectedRangeMessages::InsydeHashInvalid, rangeMismatchText("Insyde", range),
@@ -437,7 +471,7 @@ void checkUnmappedProtectedRanges(ParserContext & context, const UModelIndex & i
         const UINT8 type = protectedRanges[i].Type;
         if (type == PROTECTED_RANGE_VENDOR_HASH_PHOENIX
             || type == PROTECTED_RANGE_VENDOR_HASH_AMI_V1
-            || rangeAddressDiff(context, protectedRanges[i]) < 0x100000000ULL)
+            || rangeAddressDiff(context, protectedRanges[i]) < ADDRESS_SPACE_SIZE)
             found.push_back(protectedRanges[i]);
     }
     if (found.size() != protectedRanges.size())

@@ -93,15 +93,17 @@ TEST_CASE("The entries of Dell's volume hash table are matched with the volumes 
     CHECK(str(parser.getSecurityInfo()).find(hash.substr(0, 32)) != std::string::npos);
 
     const std::vector<INTEGRITY_RECORD> records = integrityOf(model, table, IntegrityMechanisms::DellVolumeHash);
-    const UINT32 offsets[] = { 0x1000, 0x3000, 0 };
-    const UINT32 sizes[] = { 0x2000, 0x2000, 0x1000 };
-    REQUIRE(records.size() == 3);
-    for (size_t i = 0; i < 3; i++) {
+    // The last entry fits no volume, and its record has no range
+    const UINT32 offsets[] = { 0x1000, 0x3000, 0, 0 };
+    const UINT32 sizes[] = { 0x2000, 0x2000, 0x1000, 0 };
+    REQUIRE(records.size() == 4);
+    for (size_t i = 0; i < 4; i++) {
         CAPTURE(i);
         CHECK(records[i].offset == offsets[i]);
         CHECK(records[i].size == sizes[i]);
-        CHECK(records[i].result == IntegrityResults::Valid);
+        CHECK((records[i].result == IntegrityResults::Valid) == (i != 3));
     }
+    CHECK(records[3].result == IntegrityResults::NotVerified);
     CHECK(records[0].group != records[1].group);
 
     // Each volume of an entry has all four hashes in it, and those of no volume are nowhere
@@ -183,11 +185,13 @@ TEST_CASE("A packed Dell volume hash table is matched with the volumes of the fl
     CHECK(info(model, found, 0).find("Hashes: not verified, no volume has them") != std::string::npos);
     CHECK(info(model, found, 1).find(" at 0h\nHashes: valid") != std::string::npos);
     const std::vector<INTEGRITY_RECORD> integrity = integrityOf(model, found);
-    REQUIRE(integrity.size() == 1);
-    CHECK(integrity[0].mechanism == IntegrityMechanisms::DellVolumeHash);
-    CHECK(integrity[0].result == IntegrityResults::Valid);
-    CHECK(integrity[0].offset == 0);
-    CHECK(integrity[0].size == inFlash.size());
+    REQUIRE(integrity.size() == 2);
+    CHECK(integrity[0].result == IntegrityResults::NotVerified);
+    CHECK(integrity[0].size == 0);
+    CHECK(integrity[1].mechanism == IntegrityMechanisms::DellVolumeHash);
+    CHECK(integrity[1].result == IntegrityResults::Valid);
+    CHECK(integrity[1].offset == 0);
+    CHECK(integrity[1].size == inFlash.size());
     CHECK(model.coverage(model.index(0, 0, model.index(0, 0))) == ItemCoverage::Full);
     CHECK(str(parser.getSecurityInfo()).find("Dell volume hash table found\n") != std::string::npos);
 }
@@ -206,7 +210,7 @@ TEST_CASE("A volume that the PSP of an AMD image unpacks isn't taken for one in 
     const UModelIndex table = firstItem(model, Types::DellVolumeHashTable);
     REQUIRE(model.rowCount(table) == 1);
     CHECK(info(model, table, 0).find("Hashes: not verified, no volume has them") != std::string::npos);
-    CHECK(integrityOf(model, table).empty());
+    CHECK(hasUnplacedHash(model, table, IntegrityMechanisms::DellVolumeHash));
 }
 
 TEST_CASE("A Dell volume hash table stays with its file outside a volume, which the brute-force search finds")

@@ -351,6 +351,10 @@ struct ParserContext : public MessageSource {
     // in decompressed data, the bytes can't
     void addIntegrity(const UModelIndex & source, const UINT8 mechanism, const UINT16 algorithm,
                       const UINT8 result, const UINT32 group, const UINT32 offset, const UINT32 size);
+    // Records a hash or signature that fits no data of the image, or doesn't say what it covers. It is a check
+    // without a range, and one that is right can't be among them
+    void addUnplacedHash(const UModelIndex & source, const UINT8 mechanism, const UINT16 algorithm,
+                         const UINT8 result);
     // Records the bytes from start to end that the signature with the records of the last group can't cover, as
     // they hold its key and the signature itself
     void addSignatureBlock(const UModelIndex & source, const UINT32 start, const UINT32 end);

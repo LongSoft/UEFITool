@@ -119,6 +119,11 @@ TEST_CASE("An OBB digest covers every volume of the image that has it")
         CAPTURE(info);
         CHECK(info.find(cases[i].result) != std::string::npos);
         CHECK((info.find("Volume hash") == std::string::npos) == cases[i].result.empty());
+        CHECK(ParserInvariants(&model).verify(image).empty());
+        if (cases[i].result.find("no volume of the image has it") != std::string::npos) {
+            CHECK(hasUnplacedHash(model, section, IntegrityMechanisms::LenovoObbDigest));
+            continue;
+        }
         const std::vector<INTEGRITY_RECORD> records = integrityOf(model, section);
         REQUIRE(records.size() == cases[i].bases.size());
         std::string stored;
@@ -134,7 +139,6 @@ TEST_CASE("An OBB digest covers every volume of the image that has it")
         }
         if (records.size() == 2)
             CHECK(records[0].group != records[1].group);
-        CHECK(ParserInvariants(&model).verify(image).empty());
     }
 }
 
@@ -147,7 +151,9 @@ TEST_CASE("The volumes in a volume aren't tried for an OBB digest")
     TreeModel model;
     FfsParser parser(&model);
     REQUIRE(parser.parse(toBytes(outer + ffsVolume({ files }, VOLUME_SIZE))) == U_SUCCESS);
-    CHECK(countIntegrity(model, model.index(0, 0)) == 0);
+    CHECK(countIntegrity(model, model.index(0, 0)) == 1);
+    const UModelIndex last = model.index(model.rowCount(model.index(0, 0)) - 1, 0, model.index(0, 0));
+    CHECK(hasUnplacedHash(model, firstItem(model, Types::Section, last), IntegrityMechanisms::LenovoObbDigest));
 }
 
 TEST_CASE("A volume that the PSP of an AMD image unpacks isn't tried for an OBB digest")
@@ -161,8 +167,9 @@ TEST_CASE("A volume that the PSP of an AMD image unpacks isn't tried for an OBB 
     FfsParser parser(&model);
     REQUIRE(parser.parse(toBytes(image)) == U_SUCCESS);
     REQUIRE(countItems(model, Types::Volume) == 2);
-    CHECK(countIntegrity(model, model.index(0, 0)) == 0);
     const UModelIndex section = firstItem(model, Types::Section);
+    CHECK(countIntegrity(model, model.index(0, 0)) == 1);
+    CHECK(hasUnplacedHash(model, section, IntegrityMechanisms::LenovoObbDigest));
     CHECK(str(model.info(section)).find("Volume hash: not verified, no volume of the image has it")
           != std::string::npos);
 }

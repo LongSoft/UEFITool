@@ -271,14 +271,21 @@ TEST_CASE("The volumes that a FASR manifest measures are found by their hashes")
 
         const std::vector<INTEGRITY_RECORD> integrity = integrityOf(model, item);
         std::vector<UINT32> bases;
+        size_t unplaced = 0;
         for (size_t k = 0; k < integrity.size(); k++) {
             if (integrity[k].mechanism != IntegrityMechanisms::FasrVolumeHash)
                 continue;
+            if (integrity[k].size == 0) {
+                CHECK(integrity[k].result == IntegrityResults::Invalid);
+                unplaced++;
+                continue;
+            }
             CHECK(integrity[k].size == first.size());
             CHECK(integrity[k].result == IntegrityResults::Valid);
             bases.push_back(integrity[k].offset);
         }
         CHECK(bases == cases[i].bases);
+        CHECK(unplaced == messageCount);
     }
 }
 

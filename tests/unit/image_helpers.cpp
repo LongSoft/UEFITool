@@ -1278,6 +1278,12 @@ std::vector<INTEGRITY_RECORD> integrityOf(const TreeModel & model, const UModelI
     return integrity;
 }
 
+bool hasUnplacedHash(const TreeModel & model, const UModelIndex & item, const UINT8 mechanism, const UINT8 result)
+{
+    const std::vector<INTEGRITY_RECORD> records = integrityOf(model, item, mechanism);
+    return records.size() == 1 && records[0].offset == 0 && records[0].size == 0 && records[0].result == result;
+}
+
 static const char* hashAlgorithmName(const UINT16 algorithm)
 {
     switch (algorithm) {

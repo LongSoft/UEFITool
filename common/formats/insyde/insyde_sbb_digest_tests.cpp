@@ -286,7 +286,10 @@ TEST_CASE("A digest that fits nothing is not verified, and the info says why")
         const std::string info = str(model.info(digests[0])) + "\n";
         CAPTURE(info);
         CHECK(info.find(lines[i]) != std::string::npos);
-        CHECK(integrityOf(model, digests[0]).empty());
+        const bool isSet = i != 5;
+        CHECK(hasUnplacedHash(model, digests[0], IntegrityMechanisms::InsydeSbbDigest) == isSet);
+        CHECK(integrityOf(model, digests[0]).empty() != isSet);
+        CHECK(ParserInvariants(&model).verify(image).empty());
         CHECK(messageCount(parser, "digest") == 0);
     }
 }

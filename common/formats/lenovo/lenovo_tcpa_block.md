@@ -77,8 +77,8 @@ the size that belongs to it.
 - **Microcode updates:** the hash is compared with all updates in the image.
 - **The version:** the hash is compared with the version in the header.
 
-A hash that fits nothing is "not verified" and gets no message, only a wrong hash of the version is "invalid". The
-signatures aren't verified.
+A hash that fits nothing is "not verified" and listed without a range, and it gets no message. Only a wrong hash of the
+version is "invalid". The signatures aren't verified.
 
 ## Messages
 

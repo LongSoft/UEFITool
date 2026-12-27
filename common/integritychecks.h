@@ -27,7 +27,7 @@ struct IntegrityCheck {
     UINT8 mechanism;
     UINT16 algorithm;
     UINT8 result;
-    UINT32 rangeCount; // 0 when the bytes it covers aren't in the image as they are
+    UINT32 rangeCount; // 0 when the bytes it covers aren't known, or aren't in the image as they are
     UINT32 offset;     // Of the first range, from the start of the image
     UINT64 size;       // Of all ranges
 };

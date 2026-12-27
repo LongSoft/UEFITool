@@ -118,6 +118,8 @@ static ItemInfo verifyFirstSignature(ParserContext & context, const UModelIndex 
         return info;
     }
     info.text(label, UString("invalid, no volume has the signed hash"));
+    context.addUnplacedHash(item, IntegrityMechanisms::HpSignature, TCG_HASH_ALGORITHM_ID_SHA256,
+                            IntegrityResults::Invalid);
     context.msgError(HpMessages::SignaturePageHashUnknown,
                      UString("No volume has the hash that the HP $FVMNSIG page signs"), item);
     return info;

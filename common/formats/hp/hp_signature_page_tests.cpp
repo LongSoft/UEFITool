@@ -165,6 +165,39 @@ static std::string flashWithSignatures(const SignedFlash & kind)
     return flash;
 }
 
+TEST_CASE("The first signature of HP's page covers the volume with its hash, or no known bytes")
+{
+    const SignedFlash kind = { false, false, false, false, false, true, 0xFFFF0000 + PAGE, REGION_SIZE, 0 };
+    const std::string flash = flashWithSignatures(kind);
+    const UByteArray hash =
+        hashOf(TCG_HASH_ALGORITHM_ID_SHA256, toBytes(flash.substr(MAIN_VOLUME, MAIN_VOLUME_SIZE)));
+    const std::string signature = weakKeySignature(TCG_HASH_ALGORITHM_ID_SHA256, byteString(hash));
+    for (int isChanged = 0; isChanged < 2; isChanged++) {
+        CAPTURE(isChanged);
+        std::string bytes = flash;
+        bytes.replace(PAGE + sizeof(HP_SIGNATURE_PAGE_HEADER) - signature.size(), signature.size(),
+                      std::string(signature.rbegin(), signature.rend()));
+        if (isChanged)
+            bytes[MAIN_VOLUME + MAIN_VOLUME_SIZE - 1] ^= 1;
+        const UByteArray image = toBytes(bytes);
+        TreeModel model;
+        FfsParser parser(&model);
+        REQUIRE(parser.parse(image) == U_SUCCESS);
+        CHECK(ParserInvariants(&model).verify(image).empty());
+        const UModelIndex item = firstItem(model, Types::HpSignaturePage);
+        const std::string result = isChanged ? "invalid, no volume has the signed hash" : "valid";
+        CHECK(str(model.info(item)).find("Signature 1: " + result + "\n") != std::string::npos);
+        CHECK(hasMessage(parser, "No volume has the hash that the HP $FVMNSIG page signs") == (isChanged != 0));
+        const std::vector<INTEGRITY_RECORD> records = integrityOf(model, item, IntegrityMechanisms::HpSignature);
+        REQUIRE(!records.empty());
+        CHECK(records[0].result == integrityResultOf(!isChanged));
+        const UINT32 offset = isChanged ? 0 : MAIN_VOLUME;
+        const UINT32 size = isChanged ? 0 : MAIN_VOLUME_SIZE;
+        CHECK(records[0].offset == offset);
+        CHECK(records[0].size == size);
+    }
+}
+
 TEST_CASE("The second signature of HP's page covers the flash as it was delivered")
 {
     const UINT32 page = 0xFFFF0000 + PAGE;

@@ -204,7 +204,7 @@ void ParserInvariants::checkItem(const UModelIndex & index, const bool removed)
                 report("R8-integrity", index,
                        UString("an integrity record runs past the image at ") + hex(integrityRecord.offset));
             if (integrityRecord.size == 0
-                && (integrityRecord.mechanism != IntegrityMechanisms::BootGuardObb || integrityRecord.offset != 0))
+                && (integrityRecord.result == IntegrityResults::Valid || integrityRecord.offset != 0))
                 report("R8-integrity", index,
                        UString("an integrity record of size 0 at ") + hex(integrityRecord.offset));
         }

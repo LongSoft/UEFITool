@@ -54,7 +54,8 @@ signature has to be blank.
 ## What is verified
 
 - **Signature 1:** the page doesn't tell which volume it covers, so the volume whose SHA-256 hash the signature
-  holds is looked for. Volumes inside of other volumes don't count.
+  holds is looked for. Volumes inside of other volumes don't count. If none has it, the hash is invalid, and
+  listed without a range.
 - **Signature 2:** it covers the flash as it was delivered. Its SHA-256 hash is that of a flash full of FFh with
   some regions of the [ROM layout table](hp_rom_layout.md) at their places: types 01h to 05h, 21h, and 09h if the
   table has neither 14h nor 21h. In these bytes,

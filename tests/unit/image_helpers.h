@@ -361,6 +361,10 @@ std::string bootPolicyV2(const UINT16 postIbbAlgorithm, const std::string & post
 // right hash of them or a wrong one
 std::string ibbPolicy(const size_t listed, const bool right);
 
+// Whether the item has one record of the hash without a range, and no other of its kind
+bool hasUnplacedHash(const TreeModel & model, const UModelIndex & item, const UINT8 mechanism,
+                     const UINT8 result = IntegrityResults::NotVerified);
+
 // The records of the IBB on the policy that this entry of the FIT leads to
 std::vector<INTEGRITY_RECORD> ibbRecords(const TreeModel & model, const int entry);
 

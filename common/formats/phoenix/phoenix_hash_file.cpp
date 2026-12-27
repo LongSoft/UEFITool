@@ -375,8 +375,10 @@ void verifyPhoenixHashFile(ParserContext & context, const UModelIndex & root,
     std::set<std::pair<UINT32, UINT32>> validRanges;
     for (size_t i = 0; i < placed.size(); i++) {
         const PROTECTED_RANGE & range = placed[i];
-        if (!isRangeInImage(context, root, range, "Phoenix"))
+        if (!isRangeInImage(context, root, range, "Phoenix")) {
+            keepPartInImage(context, range, IntegrityMechanisms::Phoenix);
             continue;
+        }
         const std::pair<UINT32, UINT32> place(range.Offset, range.Size);
         const UINT8 result = verifyRange(context, range);
         if (result == IntegrityResults::Valid)

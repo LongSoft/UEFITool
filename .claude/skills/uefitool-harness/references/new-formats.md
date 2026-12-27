@@ -201,6 +201,8 @@ Each of these was forgotten once, and showed only in a check of many minutes or 
   isn't an empty range: look it up in the source that verifies it.
 - A signature that can't be verified needs a record over what it covers all the same, or nothing asks about a
   change there.
+- A hash whose range isn't known or lies outside of the image needs a record too, or the Verification tab leaves
+  it out: `addUnplacedHash` adds one without a range, and `keepPartInImage` one for the part that is there.
 - After fixing a fallback, list every input that reaches it, and test each: "the maps disagree" was fixed, and
   "there is no map" still went the old way.
 - Before a signature or a hash counts as invalid, try the other byte order and the other places that the format

@@ -431,19 +431,23 @@ TEST_CASE("An item inside compressed data can have integrity records, as they co
     CHECK(broken(model) == only("R8-integrity"));
 }
 
-TEST_CASE("An integrity record of size 0 breaks R8 unless it is the OBB hash's")
+TEST_CASE("An integrity record of size 0 breaks R8 at another offset than 0, or if the hash is valid")
 {
     TreeModel model;
     const UModelIndex root = mappedImage(model);
-    CHECK(model.addRecord(model.index(0, 0, root), integrity(IntegrityMechanisms::BootGuardObb, 0, 0)));
+    INTEGRITY_RECORD unplaced = integrity(IntegrityMechanisms::AmiV2, 0, 0);
+    unplaced.result = IntegrityResults::NotVerified;
+    CHECK(model.addRecord(model.index(0, 0, root), unplaced));
+    unplaced.result = IntegrityResults::Invalid;
+    CHECK(model.addRecord(model.index(1, 0, root), unplaced));
     CHECK(broken(model).empty());
 
     CHECK(model.addRecord(model.index(1, 0, root), integrity(IntegrityMechanisms::AmiV2, 0, 0)));
     CHECK(broken(model) == only("R8-integrity"));
 
     TreeModel moved;
-    CHECK(moved.addRecord(moved.index(0, 0, mappedImage(moved)),
-                          integrity(IntegrityMechanisms::BootGuardObb, 4, 0)));
+    unplaced.offset = 4;
+    CHECK(moved.addRecord(moved.index(0, 0, mappedImage(moved)), unplaced));
     CHECK(broken(moved) == only("R8-integrity"));
 }
 

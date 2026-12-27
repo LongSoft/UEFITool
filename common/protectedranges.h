@@ -76,6 +76,12 @@ UString rangeMismatchText(const char* kind, const PROTECTED_RANGE & range);
 void keepRangeResult(ParserContext & context, const PROTECTED_RANGE & range, const UINT8 mechanism,
                      const UINT8 result);
 
+// Records that a hash can't be verified, with the part of its range that lies in the image
+void keepPartInImage(ParserContext & context, const PROTECTED_RANGE & range, const UINT8 mechanism);
+
+// The same for a hash whose range isn't known
+void keepUnplacedHash(ParserContext & context, const PROTECTED_RANGE & range, const UINT8 mechanism);
+
 // Verifies what needs no addresses of the whole image: the range and hash tables of HP, the hashed ROM layouts of
 // AMI, the root keys of PFR, and the manifests of controllers
 void verifyVendorTables(ParserContext & context, const UModelIndex & index);

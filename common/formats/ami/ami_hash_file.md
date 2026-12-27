@@ -66,6 +66,9 @@ second address is 0 or above the first.
 The hash of each range, once the addresses of the image are known. The ranges of version 3 are hashed together. A range
 whose address and size are 0 or FFFFFFFFh isn't used.
 
+A range of version 1 or 2 that lies only partly in the image is not verified, and the part that is there is marked as
+such. If no part of it is there, the hash is listed without a range.
+
 ## Messages
 
 | Number | Meaning |

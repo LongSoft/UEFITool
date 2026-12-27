@@ -396,6 +396,10 @@ static void findMeasuredVolumes(ParserContext & context, const UModelIndex & ite
             continue;
         }
         isValid = false;
+        UINT8 result = IntegrityResults::NotVerified;
+        if (volumes.isComplete)
+            result = IntegrityResults::Invalid;
+        context.addUnplacedHash(item, IntegrityMechanisms::FasrVolumeHash, TCG_HASH_ALGORITHM_ID_SHA256, result);
         if (volumes.isComplete) {
             context.msgWarning(FasrMessages::MeasuredVolumeMissing,
                                usprintf("Event %u of the FASR manifest at %Xh (", (UINT32)i, model->base(item))

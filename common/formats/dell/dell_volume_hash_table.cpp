@@ -164,6 +164,8 @@ static void verifyEntry(ParserContext & context, const UModelIndex & table, cons
     }
     if (found.empty()) {
         info.notVerified("Hashes", "no volume has them");
+        context.addUnplacedHash(table, IntegrityMechanisms::DellVolumeHash, TCG_HASH_ALGORITHM_ID_SHA256,
+                                IntegrityResults::NotVerified);
         context.msgWarning(DellMessages::VolumeHashesMatchNothing,
                            UString("Dell volume hash table has the hashes of a volume that isn't there"), entry);
     }

@@ -62,7 +62,7 @@ flash whose bytes have the hashes.
 ## Decisions
 
 **Hashes that no volume has** are not verified, not invalid. An image with two tables can have one that is for an
-older version, and nothing tells which volume the hashes are for.
+older version, and nothing tells which volume the hashes are for. The Verification tab lists them without a range.
 
 ## Not done yet
 

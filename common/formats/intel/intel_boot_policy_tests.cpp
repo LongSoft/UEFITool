@@ -627,6 +627,9 @@ TEST_CASE("A version 2 post-IBB hash of no data protects no range")
     FfsParser otherParser(&otherModel);
     REQUIRE(otherParser.parse(other) == U_SUCCESS);
     CHECK(hasMessage(otherParser, "post-IBB protected range hash can't be verified"));
+    CHECK(hasUnplacedHash(otherModel, firstItem(otherModel, Types::BootGuardBootPolicy),
+                          IntegrityMechanisms::BootGuardPostIbb));
+    CHECK(ParserInvariants(&otherModel).verify(other).empty());
 }
 
 TEST_CASE("A segment a Boot Policy lists twice is one integrity record")

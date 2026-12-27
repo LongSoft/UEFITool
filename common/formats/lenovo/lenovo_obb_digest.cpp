@@ -101,6 +101,8 @@ void verifyLenovoObbDigests(ParserContext & context)
             if (!volumes.isComplete)
                 reason = "there is too much to hash";
             info.notVerified("Volume hash", reason);
+            context.addUnplacedHash(sections[i], IntegrityMechanisms::LenovoObbDigest,
+                                    TCG_HASH_ALGORITHM_ID_SHA256, IntegrityResults::NotVerified);
             model->addInfoLine(sections[i], info.toString());
             continue;
         }

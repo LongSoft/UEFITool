@@ -159,7 +159,7 @@ TEST_CASE("A hash an item has of itself is recorded in the image, and passed ove
     CHECK(integrityOf(model, inside)[0].offset == 0x10);
 }
 
-TEST_CASE("A hash or signature of no bytes isn't recorded, except for that of an OBB, whose bytes aren't named")
+TEST_CASE("A hash or signature of no bytes isn't recorded, unless nothing tells which bytes it covers")
 {
     TreeModel model;
     ParserContext context(&model);
@@ -179,9 +179,9 @@ TEST_CASE("A hash or signature of no bytes isn't recorded, except for that of an
     CHECK(model.records(image, RecordKinds::SignatureBlock).empty());
     CHECK(ParserInvariants(&model).verify(data).empty());
 
-    context.addIntegrity(image, IntegrityMechanisms::BootGuardObb, TCG_HASH_ALGORITHM_ID_SHA256,
-                         IntegrityResults::Valid, 1, 0, 0);
-    CHECK(integrityOf(model, image).size() == 1);
+    context.addUnplacedHash(image, IntegrityMechanisms::BootGuardObb, TCG_HASH_ALGORITHM_ID_SHA256,
+                            IntegrityResults::NotVerified);
+    CHECK(hasUnplacedHash(model, image, IntegrityMechanisms::BootGuardObb));
     CHECK(ParserInvariants(&model).verify(data).empty());
 }
 }

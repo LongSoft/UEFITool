@@ -233,6 +233,8 @@ void verifyInsydeSbbDigests(ParserContext & context)
             choice++;
         if (choice == known.size()) {
             info.notVerified("Hash", problem);
+            context.addUnplacedHash(sections[i], IntegrityMechanisms::InsydeSbbDigest,
+                                    TCG_HASH_ALGORITHM_ID_SHA256, IntegrityResults::NotVerified);
         }
         else {
             info.result("Hash", true);

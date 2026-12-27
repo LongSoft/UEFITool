@@ -197,6 +197,7 @@ static void verifyV1(ParserContext & context, const UModelIndex & root, PROTECTE
         context.msgWarning(
             ProtectedRangeMessages::AmiV1WithoutDxeCore,
             UString("Can't determine DXE volume offset, AMI v1 protected range hash can't be verified"), root);
+        keepUnplacedHash(context, range, IntegrityMechanisms::AmiV1);
         return;
     }
     const UModelIndex volume = model->findLastParentOfType(dxeCore, Types::Volume);
@@ -204,11 +205,14 @@ static void verifyV1(ParserContext & context, const UModelIndex & root, PROTECTE
         context.msgWarning(
             ProtectedRangeMessages::AmiV1WithoutDxeVolume,
             UString("Can't determine DXE volume offset, AMI v1 protected range hash can't be verified"), root);
+        keepUnplacedHash(context, range, IntegrityMechanisms::AmiV1);
         return;
     }
     range.Offset = model->base(volume);
-    if (!isRangeInImage(context, root, range, "AMI v1"))
+    if (!isRangeInImage(context, root, range, "AMI v1")) {
+        keepPartInImage(context, range, IntegrityMechanisms::AmiV1);
         return;
+    }
     const UINT8 result = verifyRange(context, range);
     if (result == IntegrityResults::Invalid) {
         // A volume whose files end elsewhere than the range was changed after the hash was made
@@ -245,8 +249,10 @@ static void verifyV2(ParserContext & context, const UModelIndex & root, const PR
 {
     PROTECTED_RANGE range = addressedRange;
     placeRangeInCopy(context, range);
-    if (!isRangeInImage(context, root, range, "AMI v2"))
+    if (!isRangeInImage(context, root, range, "AMI v2")) {
+        keepPartInImage(context, range, IntegrityMechanisms::AmiV2);
         return;
+    }
     const UINT8 result = verifyRange(context, range);
     if (result == IntegrityResults::Invalid && isBackupOfValidBlock(context, addressedRange)) {
         // The backup starts with a volume. Without one the range holds other data, which no hash protects
@@ -267,6 +273,7 @@ static void verifyV2(ParserContext & context, const UModelIndex & root, const PR
         info.hex("Range address", addressedRange.Offset);
         info.notVerified("Range hash", "only the hashed ROM layout in it differs");
         context.model->addInfoLine(range.Source, info.toString());
+        keepPartInImage(context, range, IntegrityMechanisms::AmiV2);
         return;
     }
     if (result == IntegrityResults::Invalid)

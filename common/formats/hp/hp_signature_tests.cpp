@@ -134,8 +134,10 @@ TEST_CASE("HP's signatures of the main volume, the boot block and its backup are
         CHECK(hasMessage(parser, "No volume has the hash that the HP $FVMNSIG page signs")
               == (cases[i].page == noVolume));
         const std::vector<INTEGRITY_RECORD> pageIntegrity = integrityOf(model, page);
-        const int pageIntegrityCount = volumeValid ? 1 : 0;
+        const int pageIntegrityCount = cases[i].page != noKey ? 1 : 0;
         REQUIRE(pageIntegrity.size() == pageIntegrityCount);
+        CHECK(hasUnplacedHash(model, page, IntegrityMechanisms::HpSignature, IntegrityResults::Invalid)
+              == (cases[i].page == noVolume));
         if (volumeValid) {
             CHECK(pageIntegrity[0].mechanism == IntegrityMechanisms::HpSignature);
             CHECK(pageIntegrity[0].offset == 0x4000);

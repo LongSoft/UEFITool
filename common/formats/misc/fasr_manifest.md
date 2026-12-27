@@ -94,7 +94,8 @@ Events of the type `EV_NO_ACTION` extend nothing. One of them, `StartupLocality`
 PCR0 starts with.
 
 The volumes: each event of the type `EV_EFI_PLATFORM_FIRMWARE_BLOB` has the hash of a volume that isn't packed. Nothing says
-which one, so the parser hashes all of them. An image can have two copies of a volume, and one that fits is enough.
+which one, so the parser hashes all of them. An image can have two copies of a volume, and one that fits is enough. The hash
+of an event that fits none is listed without a range.
 
 The signature: a PKCS#7 SignedData over the manifest up to `SignatureOffset`. The info names the signer and says
 whether the signature is valid, or why it isn't verified.

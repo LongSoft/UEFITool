@@ -42,7 +42,8 @@ By the GUID of the file and the size of its raw section.
 ## What is verified
 
 The hash is compared with all bytes of each volume that isn't part of another one, and every volume that has it is covered. An
-image with a backup of the BIOS has the main volume twice. If no volume has the hash, it is "not verified".
+image with a backup of the BIOS has the main volume twice. If no volume has the hash, it is "not verified", and
+listed without a range.
 
 ## Messages
 

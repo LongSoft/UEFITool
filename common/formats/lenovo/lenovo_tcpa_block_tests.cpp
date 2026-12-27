@@ -178,7 +178,7 @@ TEST_CASE("A TCPA block shows its records, and the hashes cover the ranges and m
     CHECK(str(model.info(model.index(0, 0, mainBlock))).find("\nBase of the range: 1000h\n") != std::string::npos);
 
     const std::vector<INTEGRITY_RECORD> ranges = integrityOf(model, mainBlock);
-    REQUIRE(ranges.size() == 2);
+    REQUIRE(ranges.size() == 3);
     CHECK(ranges[0].mechanism == IntegrityMechanisms::LenovoTcpaBlock);
     CHECK(ranges[0].algorithm == TCG_HASH_ALGORITHM_ID_SHA1);
     CHECK(ranges[0].result == IntegrityResults::Valid);
@@ -186,6 +186,10 @@ TEST_CASE("A TCPA block shows its records, and the hashes cover the ranges and m
     CHECK(ranges[0].size == VOLUME_SIZE);
     CHECK(ranges[1].offset == VOLUME_SIZE + FILE_DATA);
     CHECK(ranges[0].group != ranges[1].group);
+    // No range of the image has the third hash
+    CHECK(ranges[2].result == IntegrityResults::NotVerified);
+    CHECK(ranges[2].offset == 0);
+    CHECK(ranges[2].size == 0);
     const std::vector<INTEGRITY_RECORD> updates = integrityOf(model, cpuBlock);
     REQUIRE(updates.size() == 1);
     CHECK(updates[0].offset == start);

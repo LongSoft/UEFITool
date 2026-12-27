@@ -38,7 +38,7 @@ bytes, whatever is in them:
 | firmware of the embedded controller (A73EF3BF) | in some images |
 
 The parser tries the three choices that are known, and covers what the right one hashes. If none has the hash, it
-is "not verified", never "invalid", as a vendor can choose other areas.
+is "not verified", never "invalid", as a vendor can choose other areas, and it is listed without a range.
 
 ## Messages
 

@@ -291,14 +291,27 @@ void ParserContext::dropRecord(const UModelIndex & index)
 void ParserContext::addIntegrity(const UModelIndex & source, const UINT8 mechanism, const UINT16 algorithm,
                                  const UINT8 result, const UINT32 group, const UINT32 offset, const UINT32 size)
 {
-    // A hash of no bytes covers nothing. Only the one of the OBB has a record without bytes, as the Boot Guard
-    // policy doesn't name them
-    if (!source.isValid() || (size == 0 && mechanism != IntegrityMechanisms::BootGuardObb))
+    // A hash of no bytes covers nothing
+    if (!source.isValid() || size == 0)
         return;
     INTEGRITY_RECORD integrityRecord = { };
     integrityRecord.offset = offset;
     integrityRecord.size = size;
     integrityRecord.group = group;
+    integrityRecord.algorithm = algorithm;
+    integrityRecord.mechanism = mechanism;
+    integrityRecord.result = result;
+    (void)addRecord(source, integrityRecord);
+}
+
+void ParserContext::addUnplacedHash(const UModelIndex & source, const UINT8 mechanism, const UINT16 algorithm,
+                                    const UINT8 result)
+{
+    if (!source.isValid() || result == IntegrityResults::Valid)
+        return;
+    integrityGroups++;
+    INTEGRITY_RECORD integrityRecord = { };
+    integrityRecord.group = integrityGroups;
     integrityRecord.algorithm = algorithm;
     integrityRecord.mechanism = mechanism;
     integrityRecord.result = result;

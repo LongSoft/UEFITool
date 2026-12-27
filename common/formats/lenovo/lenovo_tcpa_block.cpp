@@ -211,14 +211,15 @@ static void verifyRange(ParserContext & context, const UModelIndex & block, cons
 {
     const char* const label = "Hash";
     const std::string expected(reinterpret_cast<const char*>(record.Sha1), SHA1_HASH_SIZE);
+    const char* problem = "no range of the image has it";
     bool isFound = false;
     for (std::set<UINT32>::const_iterator start = starts.begin(); start != starts.end(); ++start) {
         const UINT64 offset = (UINT64)*start + record.Offset;
         if (record.Size == 0 || offset + record.Size > (UINT64)context.openedImage.size())
             continue;
         if (!context.takeHashingBudget(record.Size)) {
-            info.notVerified(label, "there is too much to hash");
-            return;
+            problem = "there is too much to hash";
+            break;
         }
         if (byteString(sha1Of(context.openedImage.mid((int)offset, (int)record.Size))) != expected)
             continue;
@@ -226,10 +227,13 @@ static void verifyRange(ParserContext & context, const UModelIndex & block, cons
         info.hex("Base of the range", offset);
         addValidRange(context, block, (UINT32)offset, record.Size);
     }
-    if (isFound)
+    if (isFound) {
         info.result(label, true);
-    else
-        info.notVerified(label, "no range of the image has it");
+        return;
+    }
+    info.notVerified(label, problem);
+    context.addUnplacedHash(block, IntegrityMechanisms::LenovoTcpaBlock, TCG_HASH_ALGORITHM_ID_SHA1,
+                            IntegrityResults::NotVerified);
 }
 
 static void verifyMicrocode(ParserContext & context, const UModelIndex & block,

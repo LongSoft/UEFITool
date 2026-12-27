@@ -67,9 +67,12 @@ TEST_CASE("A protected range outside of the image is named by its addresses")
         UINT32 address;
         UINT32 size;
         std::string place;
+        UINT32 partOffset; // What the image has of it
+        UINT32 partSize;
     } cases[] = {
-        { 0xFFE80000, 0x80000, "[FFE80000h:FFF00000h]" }, // Before the start of the image
-        { 0xFFFFF000, 0x2000, "[FFFFF000h:100001000h]" },
+        { 0xFFE80000, 0x80000, "[FFE80000h:FFF00000h]", 0, 0 }, // Before the start of the image
+        { 0xFFFEF000, 0x2000, "[FFFEF000h:FFFF1000h]", 0, 0x1000 },
+        { 0xFFFFF000, 0x2000, "[FFFFF000h:100001000h]", 0xF000, 0x1000 },
     };
     for (size_t i = 0; i < sizeof(cases) / sizeof(cases[0]); i++) {
         CAPTURE(i);
@@ -80,6 +83,15 @@ TEST_CASE("A protected range outside of the image is named by its addresses")
         REQUIRE(parser.parse(topOfFlash(SegmentList(), pmdaElement("TAG1", cases[i].address, cases[i].size)))
                 == U_SUCCESS);
         CHECK(messageCount(parser, "Microsoft PMDA" + place) == 1);
+        const std::vector<INTEGRITY_RECORD> records =
+            integrityOf(model, firstItem(model, Types::BootGuardBootPolicy), IntegrityMechanisms::MicrosoftPmda);
+        const size_t recordCount = cases[i].partSize != 0 ? 1 : 0;
+        REQUIRE(records.size() == recordCount);
+        for (size_t r = 0; r < records.size(); r++) {
+            CHECK(records[r].offset == cases[i].partOffset);
+            CHECK(records[r].size == cases[i].partSize);
+            CHECK(records[r].result == IntegrityResults::NotVerified);
+        }
 
         TreeModel ibbModel;
         FfsParser ibbParser(&ibbModel);

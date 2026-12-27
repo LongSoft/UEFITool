@@ -386,8 +386,10 @@ TEST_CASE("An older hash that only the signed layout in its range makes wrong is
         CHECK(hasMessage(parser, mismatch) == cases[i].isError);
         const std::vector<INTEGRITY_RECORD> olderHash =
             integrityOf(model, hashSection(model), IntegrityMechanisms::AmiV2);
-        const size_t expected = cases[i].isError ? 1 : 0;
-        CHECK(olderHash.size() == expected);
+        REQUIRE(olderHash.size() == 1);
+        CHECK(olderHash[0].offset == cases[i].start);
+        CHECK((olderHash[0].result == IntegrityResults::Invalid) == cases[i].isError);
+        CHECK((olderHash[0].result == IntegrityResults::NotVerified) != cases[i].isError);
     }
 
     TreeModel model;
