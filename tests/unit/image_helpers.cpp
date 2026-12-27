@@ -56,6 +56,7 @@
 #include "../../common/formats/intel/intel_pfr_update.h"
 #include "../../common/formats/intel/intel_vbt.h"
 #include "../../common/formats/uefi/uefi_acpi.h"
+#include "../../common/formats/uefi/uefi_capsule.h"
 #include "../../common/formats/uefi/uefi_file.h"
 #include "../../common/formats/uefi/uefi_nsdb.h"
 #include "../../common/formats/uefi/uefi_option_rom.h"
@@ -555,6 +556,16 @@ std::string pspEntry(const UINT8 type, const UINT32 size, const UINT64 address)
     put(entry, 4, size, 4);
     put(entry, 8, address, 8);
     return entry;
+}
+
+std::string uefiCapsule(const std::string & guid, const UINT32 flags, const std::string & image)
+{
+    std::string header(sizeof(EFI_CAPSULE_HEADER), '\0');
+    header.replace(offsetof(EFI_CAPSULE_HEADER, CapsuleGuid), sizeof(EFI_GUID), guid);
+    put(header, offsetof(EFI_CAPSULE_HEADER, HeaderSize), sizeof(EFI_CAPSULE_HEADER), 4);
+    put(header, offsetof(EFI_CAPSULE_HEADER, Flags), flags, 4);
+    put(header, offsetof(EFI_CAPSULE_HEADER, CapsuleImageSize), sizeof(EFI_CAPSULE_HEADER) + image.size(), 4);
+    return header + image;
 }
 
 std::string hpBootBlock(const std::string & marker, const std::string & content, const size_t size)

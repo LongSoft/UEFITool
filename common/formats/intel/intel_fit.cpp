@@ -592,6 +592,21 @@ static void addEntryReference(ParserContext & context, const FitTable & table, c
     (void)context.addReference(table.item, field, sizeof(address), address, ReferenceEncodings::PhysicalAddress);
 }
 
+// An update can have the parts of the flash in another order, or only some of them, so an address that isn't in it
+// is no fault of the table
+static void reportEntryOutside(ParserContext & context, const FitTable & table, const UINT32 number)
+{
+    const INTEL_FIT_ENTRY & entry = table.entries[number];
+    const UString text =
+        usprintf("FIT entry #%u of type %02Xh points to %016" PRIX64 "h, outside of the opened image", number,
+                 (UINT32)entry.Type, entry.Address);
+    UINT8 level = MessageLevels::Error;
+    if (context.model->findParentOfType(table.item, Types::Capsule).isValid())
+        level = MessageLevels::Warning;
+    const Message message = { level, FitMessages::EntryOutsideImage, text, table.item };
+    context.addMessage(message);
+}
+
 // Finds the item an entry points at, which the processor expects at that address, and reads what it is
 static FitComponent followEntry(ParserContext & context, const FitTable & table, const UINT32 number,
                                 FitBootGuard & bootGuard)
@@ -629,11 +644,7 @@ static FitComponent followEntry(ParserContext & context, const FitTable & table,
                          table.item);
     }
     else if (!unused) {
-        context.msgError(FitMessages::EntryOutsideImage,
-                         usprintf("FIT entry #%u of type %02Xh points to %016" PRIX64
-                                  "h, outside of the opened image",
-                                  number, (UINT32)entry.Type, entry.Address),
-                         table.item);
+        reportEntryOutside(context, table, number);
     }
     return component;
 }

@@ -24,6 +24,7 @@
 #include "../../treemodel.h"
 #include "../../types.h"
 #include "../../utility.h"
+#include "../uefi/uefi_capsule.h"
 #include "../uefi/uefi_file.h"
 #include "../uefi/uefi_section.h"
 #include "../uefi/uefi_volume.h"
@@ -380,6 +381,25 @@ TEST_CASE("A FIT entry outside the image is a reference that leads nowhere, and 
     CHECK(hasMessage(parser, "FIT entry #2 of type 07h points to 0000000100001000h, outside of the opened image"));
     CHECK(messageCount(parser, "outside of the opened image") == 2);
     CHECK(ParserInvariants(&model).verify(image).empty());
+}
+
+TEST_CASE("A FIT entry outside of an update capsule is a warning, as the capsule can have the flash in parts")
+{
+    std::vector<std::pair<UINT64, UINT8>> entries;
+    entries.push_back(std::make_pair(0x100000000ULL - 0x20000, (UINT8)INTEL_FIT_TYPE_MICROCODE));
+    const std::vector<std::string> files(1, ffsFile(0x46, EFI_FV_FILETYPE_RAW, fitTable(entries)));
+    const std::string flash = topVolume(files, topAddress(0x10000, 0x48 + 0x18));
+    const std::string capsule = uefiCapsule(std::string(EFI_CAPSULE_GUID.constData(), sizeof(EFI_GUID)), 0, flash);
+    const char text[] = "FIT entry #1 of type 01h points to 00000000FFFE0000h, outside of the opened image";
+    const std::pair<std::string, int> cases[] = { std::make_pair(flash, (int)MessageLevels::Error),
+                                                  std::make_pair(capsule, (int)MessageLevels::Warning) };
+    for (const std::pair<std::string, int> & image : cases) {
+        CAPTURE(image.second);
+        TreeModel model;
+        FfsParser parser(&model);
+        REQUIRE(parser.parse(toBytes(image.first)) == U_SUCCESS);
+        CHECK(messageLevel(parser, text) == image.second);
+    }
 }
 
 TEST_CASE("A FIT entry without an address and a size is empty, and leads nowhere")

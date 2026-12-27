@@ -287,6 +287,9 @@ size_t countMessages(const FfsParser & parser, const std::string & text, const U
 bool unknownVolumeData(const FfsParser & parser);
 size_t messageCount(const FfsParser & parser, const std::string & text);
 
+// A header of the UEFI layout in front of the image
+std::string uefiCapsule(const std::string & guid, const UINT32 flags, const std::string & image);
+
 // The level of the first message with the text, or -1 when there is none
 int messageLevel(const FfsParser & parser, const std::string & text);
 // Where the first message with the number stands in the list, or -1

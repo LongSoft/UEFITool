@@ -37,17 +37,6 @@ static std::string capsuleImage()
         std::vector<std::string>(1, ffsFile(0x41, EFI_FV_FILETYPE_APPLICATION, pe32Section(0, 0, 0))));
 }
 
-// A header of the UEFI layout in front of the image
-static std::string uefiCapsule(const std::string & guid, const UINT32 flags, const std::string & image)
-{
-    std::string header(sizeof(EFI_CAPSULE_HEADER), '\0');
-    header.replace(offsetof(EFI_CAPSULE_HEADER, CapsuleGuid), sizeof(EFI_GUID), guid);
-    put(header, offsetof(EFI_CAPSULE_HEADER, HeaderSize), sizeof(EFI_CAPSULE_HEADER), 4);
-    put(header, offsetof(EFI_CAPSULE_HEADER, Flags), flags, 4);
-    put(header, offsetof(EFI_CAPSULE_HEADER, CapsuleImageSize), sizeof(EFI_CAPSULE_HEADER) + image.size(), 4);
-    return header + image;
-}
-
 // A function, as the GUID is a global of another file, which may be set up after the statics here
 static std::string uefiCapsuleGuid()
 {
