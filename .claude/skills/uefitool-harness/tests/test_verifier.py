@@ -78,11 +78,11 @@ class Program(unittest.TestCase):
         with WITHOUT_WARNINGS:
             cls.program = verifier.program(cls.dir, sanitized=True)
 
-    def verdicts(self, image, top=None):
+    def verdicts(self, image, top=None, swap=0):
         path = os.path.join(self.dir, 'image.bin')
         with open(path, 'wb') as f:
             f.write(image)
-        return verifier.run(self.program, path, len(image) if top is None else top)
+        return verifier.run(self.program, path, len(image) if top is None else top, swap)
 
     def image(self):
         """Bytes that differ everywhere, so a range at another place has another hash"""
@@ -295,6 +295,9 @@ class InsydeMap(Program):
         right = [Verdict('insyde', True, self.place(n), (area,)) for n, area in enumerate(self.AREAS)]
         self.assertEqual(self.verdicts(image), right)
         self.assertEqual([v.is_right for v in self.verdicts(changed(image, 0x2150))], [True, False, False])
+        # Only the manifests of a second boot block are read as after a top swap. A copy of an area in the other
+        # block would make a wrong hash look right
+        self.assertEqual(self.verdicts(image, swap=0x4000), [])
 
     def test_areas_that_can_change(self):
         image = volumes_and(self.map_of(volumes_and(b''), attributes=(1, 0, 1)))
@@ -547,6 +550,20 @@ class BootGuard(Program):
         for order in (entries, (entries[1], entries[0], entries[2])):
             blank = with_bytes(with_bytes(image, 0x7000, b'\xff' * 0x400), self.FIT, self.fit(*order))
             self.assertEqual(sorted(self.words(blank)), sorted(self.words(other)))
+
+    def test_second_boot_block(self):
+        """A top swap exchanges the two blocks below 4 GB, so an address in one leads to the other. A segment in
+        both would be taken apart"""
+        block = 0x4000
+        segments = (0, 0x1000, 0), (0x8400, 0x800, 0), (0xC000, 0x800, 0)
+        for places, ranges in ((segments, ((0, 0x1000), (0xC400, 0x800), (0x8000, 0x800))),
+                               (((0xBC00, 0x800, 0),), None)):
+            image = self.image(self.key_manifest, lambda image: self.policy(image, places))
+            image = image[:-2 * block] + image[-block:] + image[-2 * block:-block]
+            self.assertEqual(self.verdicts(image), [])
+            found = {v.mechanism: (v.is_right, v.ranges) for v in self.verdicts(image, swap=block)}
+            self.assertEqual(found.pop('boot-guard-ibb', None), ranges and (True, ranges))
+            self.assertEqual([is_right for is_right, _ in found.values()], [True] * 3)
 
     def test_damaged_manifests(self):
         """The program comes to its end, with its checks for memory errors, and says nothing of what isn't there"""

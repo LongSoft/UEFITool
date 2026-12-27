@@ -22,7 +22,8 @@ FILE_HEADER_SIZE, FILE_SIZE = 24, 20  # The size has 3 bytes
 SECONDS = 300
 # What the parser says instead of a record about a wrong hash of AMI that is no error. The document of the hash
 # file has the reasons
-NO_ERRORS = re.compile('only the hashed ROM layout in it differs|Boot block backup at .*: not in the image')
+NO_ERRORS = re.compile('only the hashed ROM layout in it differs|Boot block backup at .*: not in the image'
+                       '|not verified, a range ends inside another volume')
 RANKS = {False: 0, None: 1, True: 2}
 
 WORDS = {True: 'right', False: 'wrong', None: 'unused'}
@@ -42,6 +43,26 @@ def tops(image):
             found.add(start + size)
         start = image.find(TOP_FILE, start + 1)
     return found
+
+
+def swaps_below(image, top):
+    """The sizes that the two blocks of a top swap below this offset can have. The second one has a pointer of
+    its own, whose address leads to a table after the swap"""
+    size = fitread.MIN_BLOCK
+    while size <= fitread.MAX_BLOCK and top >= 2 * size:
+        pointer = top - size - fitread.POINTER
+        address = int.from_bytes(image[pointer:pointer + 4], 'little')
+        table = fitread.offset_of(address, len(image), top, size)
+        if table is not None and image.startswith(fitread.SIGNATURE, table):
+            yield size
+        size *= 2
+
+
+def views(image):
+    """The pairs of an offset that can be at 4 GB and the size of the blocks that a top swap exchanges below it, 0
+    without a swap"""
+    places = tops(image)
+    return {(top, 0) for top in places} | {(top, size) for top in places for size in swaps_below(image, top)}
 
 
 def recorded(items, mechanisms):
@@ -81,6 +102,14 @@ def without_expected(verdicts, items):
             if v.is_right is not False or not any(start <= v.place < end for start, end in places)]
 
 
+def without_capsules(ours, parsers, items):
+    """Without what lies in an update capsule and has no record. The parser shows the pages in it as a whole"""
+    places = [(i['base'], i['base'] + snapread.size(i)) for i in items
+              if i['type'] == 'PFR block' and i['base'] is not None]
+    return {key: found for key, found in ours.items()
+            if key in parsers or not any(start <= key[1] < end for start, end in places)}
+
+
 def best(verdicts):
     """{(mechanism, place): the verdicts that count}, from those for every offset that can be at 4 GB. A hash is
     right if it is for one of them, and one that nothing relies on for one of them says nothing. The verdicts with
@@ -117,7 +146,7 @@ def difference(verdicts, result, ranges, is_backup_possible):
 def differences(ours, parsers):
     """A line for each hash that the two see in another way"""
     lines = []
-    # The parser verifies only the manifests of the last boot block, and an image can have a backup of it
+    # The parser verifies only manifests that a table with a pointer leads to, and an image can have copies of them
     has_signatures = {mechanism for mechanism, _ in parsers if mechanism in SIGNATURES}
     for mechanism, place in sorted(set(ours) | set(parsers)):
         result, ranges = parsers.get((mechanism, place), (None, ()))
@@ -177,15 +206,15 @@ def implied_tops(found, parsers):
 
 
 def run_for(program, path, places):
-    """{offset: verdicts} for each of these offsets at 4 GB"""
+    """{view: verdicts} for each of these pairs of views()"""
     found = {}
-    for top in sorted(places):
+    for top, swap in sorted(places):
         try:
-            found[top] = verifier.run(program, path, top, SECONDS)
+            found[top, swap] = verifier.run(program, path, top, swap, SECONDS)
         except (OSError, subprocess.SubprocessError) as error:
             text = getattr(error, 'stderr', None) or str(error)
             raise RuntimeError('the verifier failed with the top %Xh: %s' % (top, text.strip()[:300])) from error
-        if found[top] is None:
+        if found[top, swap] is None:
             raise RuntimeError('the verifier came to no end with the top %Xh' % top)
     return found
 
@@ -201,12 +230,13 @@ def check(job):
     items = snapread.parse(snapread.read(snapshot)) if snapshot else []
     parsers, packed = recorded(items, MECHANISMS)
     try:
-        found = run_for(program, path, tops(image))
-        more = {top for top in implied_tops(found, parsers) if 0 < top <= len(image)}
+        found = run_for(program, path, views(image))
+        without_swap = {top: verdicts for (top, swap), verdicts in found.items() if not swap}
+        more = {(top, 0) for top in implied_tops(without_swap, parsers) if 0 < top <= len(image)}
         found.update(run_for(program, path, more))
     except RuntimeError as error:
         return Result(name, [str(error)], counts)
-    ours = best(without_expected([v for top in sorted(found) for v in found[top]], items))
+    ours = best(without_expected([v for view in sorted(found) for v in found[view]], items))
     for (mechanism, _), verdicts in ours.items():
         counts[mechanism, WORDS[verdicts[0].is_right]] += 1
     if not snapshot:
@@ -214,6 +244,7 @@ def check(job):
     for mechanism, count in packed.items():
         counts[mechanism, 'packed'] += count
     compared = {key: verdicts for key, verdicts in ours.items() if key[0] in MECHANISMS}
+    compared = without_capsules(compared, parsers, items)
     return Result(name, differences(compared, parsers) + boot_guard_differences(ours, items), counts)
 
 

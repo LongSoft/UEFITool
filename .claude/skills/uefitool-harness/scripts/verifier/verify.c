@@ -15,7 +15,19 @@ int range_at(const Flash* flash, u64 address, u64 size, Range* range)
         return 0;
     range->offset = address - flash->address;
     range->size = size;
-    return is_inside(flash, range->offset, size);
+    if (!is_inside(flash, range->offset, size))
+        return 0;
+    if (flash->swap == 0 || range->offset + size <= flash->size - 2 * flash->swap)
+        return 1;
+    // What lies in more than one of the exchanged blocks isn't in one piece in the image
+    const u64 upper = flash->size - flash->swap;
+    if (range->offset >= upper)
+        range->offset -= flash->swap;
+    else if (range->offset >= upper - flash->swap && range->offset + size <= upper)
+        range->offset += flash->swap;
+    else
+        return 0;
+    return 1;
 }
 
 u64 number(const u8* bytes, u32 size)
@@ -95,7 +107,10 @@ void report(const char* mechanism, Verdict verdict, u64 place, const Range* rang
 void verify_all(const Flash* flash)
 {
     write_text("\r\n");
-    verify_hash_files(flash);
+    // After a top swap only the manifests of the second boot block count. A copy of a range in the other block
+    // would make a wrong hash in a file look right
+    if (flash->swap == 0)
+        verify_hash_files(flash);
     verify_boot_guard(flash);
     write_text("[verify done ");
     write_hex(verdicts);

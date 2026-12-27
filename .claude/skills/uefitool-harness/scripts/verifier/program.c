@@ -59,8 +59,8 @@ int main(int count, char** arguments)
 {
     Flash flash;
     const int is_digest = count > 3 && strcmp(arguments[1], "--digest") == 0;
-    if (count != 3 && !is_digest) {
-        fprintf(stderr, "usage: program IMAGE TOP\n");
+    if (count != 3 && count != 4 && !is_digest) {
+        fprintf(stderr, "usage: program IMAGE TOP [SWAP]\n");
         return 2;
     }
     u8* const bytes = read_file(arguments[1 + is_digest], &flash.size);
@@ -78,6 +78,12 @@ int main(int count, char** arguments)
         if (top < flash.size)
             flash.size = top;
         flash.address = FOUR_GB - flash.size;
+        flash.swap = count == 4 ? strtoull(arguments[3], 0, 16) : 0;
+        if (flash.swap > flash.size / 2) {
+            fprintf(stderr, "the blocks of the top swap are larger than the image\n");
+            free(bytes);
+            return 2;
+        }
         verify_all(&flash);
     }
     free(bytes);

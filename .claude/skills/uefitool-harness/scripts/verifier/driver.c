@@ -33,7 +33,7 @@ void* memcpy(void* to, const void* from, u64 size)
 
 u64 entry(void* image, void* table)
 {
-    const Flash flash = { (const u8*)START, SIZE, START };
+    const Flash flash = { (const u8*)START, SIZE, START, 0 };
     (void)image;
     (void)table;
     verify_all(&flash);

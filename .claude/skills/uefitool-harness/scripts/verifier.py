@@ -82,7 +82,9 @@ def verdicts(text):
     return found
 
 
-def run(path, image, top, seconds=None):
-    """The verdicts on the bytes of an image in front of this offset, which is at 4 GB"""
-    result = subprocess.run([path, image, '%x' % top], check=True, capture_output=True, text=True, timeout=seconds)
+def run(path, image, top, swap=0, seconds=None):
+    """The verdicts on the bytes of an image in front of this offset, which is at 4 GB. With a size in swap, a top
+    swap has exchanged the two blocks of this size there"""
+    result = subprocess.run([path, image, '%x' % top, '%x' % swap], check=True, capture_output=True, text=True,
+                            timeout=seconds)
     return verdicts(result.stdout)

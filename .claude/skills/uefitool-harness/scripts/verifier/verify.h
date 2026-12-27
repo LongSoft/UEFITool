@@ -18,6 +18,7 @@ typedef struct {
     const u8* bytes;
     u64 size;
     u64 address; // Of the first byte. The formats state places by it
+    u64 swap;    // Size of each of the two blocks below 4 GB if a top swap has exchanged them, otherwise 0
 } Flash;
 
 // The algorithms by the numbers that the TCG gave them

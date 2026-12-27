@@ -238,13 +238,27 @@ class Differences(unittest.TestCase):
 [0.5] Section / Raw | Raw section
   offset=6000h base=6000h header=4h body=500h tail=0h compressed=0
   | Boot block backup at FF850000h: hash invalid
+[0.6] Section / Raw | Raw section
+  offset=7000h base=7000h header=4h body=500h tail=0h compressed=0
+  | Range hash: not verified, a range ends inside another volume
 """)
-        found = [WRONG._replace(place=place) for place in (0x2100, 0x3100, 0x4100, 0x5100, 0x6100)]
+        found = [WRONG._replace(place=place) for place in (0x2100, 0x3100, 0x4100, 0x5100, 0x6100, 0x7100)]
         self.assertEqual(verifycheck.without_expected([RIGHT, *found], items), [RIGHT, found[1], found[4]])
         unused = [v._replace(is_right=None) for v in found]
         self.assertEqual(verifycheck.without_expected(unused, items), unused)
         right = found[0]._replace(is_right=True)
         self.assertEqual(verifycheck.without_expected([right], items), [right])
+
+
+    def test_hashes_in_update_capsules(self):
+        """The parser shows the pages in a capsule as a whole, so it has no record of a manifest there"""
+        items = snapread.parse(TREE % ('valid', 'valid') + """[0.1] PFR block / Intel PFR block
+  offset=2000h base=2000h header=10h body=500h tail=0h compressed=0
+""")
+        inside, outside = ('boot-policy-signature', 0x2100), ('boot-policy-signature', 0x3100)
+        ours = {inside: [RIGHT], outside: [RIGHT]}
+        self.assertEqual(verifycheck.without_capsules(ours, {}, items), {outside: [RIGHT]})
+        self.assertEqual(verifycheck.without_capsules(ours, {inside: ('invalid', ())}, items), ours)
 
 
 class Tops(unittest.TestCase):
@@ -263,6 +277,16 @@ class Tops(unittest.TestCase):
         image[0x100:0x110] = b'_FIT_   ' + struct.pack('<IHBB', 2, 0x100, 0, 0)
         struct.pack_into('<I', image, 0x2000 - 0x40, (1 << 32) - 0x2000 + 0x100)
         self.assertEqual(sorted(verifycheck.tops(bytes(image))), [0x2000, 0x3000])
+        self.assertEqual(sorted(verifycheck.views(bytes(image))), [(0x2000, 0), (0x3000, 0)])
+
+    def test_table_of_the_second_boot_block(self):
+        """It lies in this block, or below both. Then its address is the same before and after a swap"""
+        for second, address, more in ((0x10100, 0xffff0100, [(0x20000, 0)]), (0x8100, 0xfffd8100, [])):
+            image = bytearray(b'\xff' * 0x30000)
+            for top, table, pointer in ((0x30000, 0x20100, 0xffff0100), (0x20000, second, address)):
+                image[table:table + 0x10] = b'_FIT_   ' + struct.pack('<IHBB', 2, 0x100, 0, 0)
+                struct.pack_into('<I', image, top - 0x40, pointer)
+            self.assertEqual(sorted(verifycheck.views(bytes(image))), [*more, (0x30000, 0), (0x30000, 0x10000)])
 
 
 class Image(unittest.TestCase):
