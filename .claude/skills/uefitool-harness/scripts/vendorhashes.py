@@ -124,10 +124,13 @@ class Reader:
 
     def read_phoenix_entries(self, algorithm, size, places):
         """The offsets of all entries count from the start of a flash. It is where most hashes are right, as an
-        area can be there twice. An image can also hold two equal flashes, and a table is for the one around it"""
+        area can be there twice. An image can also hold two equal flashes, and a table is for the one around it.
+        A start in front of the image that cuts off some of the ranges is none, if the image has room for all"""
         entries = [(place, *struct.unpack_from('<II', self.image, place + size)) for place in places]
+        has_room = all(offset + length <= len(self.image) for _, offset, length in entries)
+        first = min((offset for _, offset, _ in entries), default=0) if has_room else len(self.image)
         for wanted in sorted(entries, key=lambda e: e[2]):
-            bases = {0} | {start - wanted[1] for start, _ in self.volumes}
+            bases = {0} | {start - wanted[1] for start, _ in self.volumes if start - wanted[1] >= -first}
             bases = [b for b in bases
                      if self.has_hash(algorithm, size, wanted, b) and not self.is_blank(b, wanted)]
             if bases:

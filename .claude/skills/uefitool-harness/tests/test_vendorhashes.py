@@ -118,6 +118,15 @@ class Formats(unittest.TestCase):
         self.assertEqual(found(image * 2), [('phoenix', SHA256, ((0, 0x2000), )),
                                             ('phoenix', SHA256, ((size, size + 0x2000), ))])
 
+    def test_the_flash_begins_in_front_of_the_image_only_if_that_keeps_all_phoenix_ranges(self):
+        image = make_crafted.phoenix_range_listed_twice()
+        table = image.index(b'$HASHTBL') + 12
+        digest = image[table:table + 32]
+        for other, expected in ((0x3000, [('phoenix', SHA256, ((0, 0x2000), ))]), (0, [])):
+            entries = digest + struct.pack('<II', 0x1000, 0x2000) + bytes(32) + struct.pack('<II', other, 0x1000)
+            with self.subTest(other=other):
+                self.assertEqual(found(image[:table] + entries + image[table + len(entries):]), expected)
+
     def test_a_blank_range_has_a_hash_too(self):
         image = make_crafted.phoenix_range_listed_twice()
         table = image.index(b'$HASHTBL') + 12
