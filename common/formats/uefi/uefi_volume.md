@@ -68,8 +68,8 @@ The header, 38h bytes, then the block map:
 | 37h | 1 | the revision, 1 or 2 |
 | 38h | 8 each | the block map: the number of blocks and their length, up to an entry of zeros |
 
-The extended header, at its offset, holds the GUID of the volume, its size, and [entries](uefi_volume_entry.md). The
-files start at the end of the header, or of the extended header, aligned to 8 bytes.
+The extended header, at its offset, holds the GUID of the volume, its size, and [entries](uefi_volume_entry.md).
+The files start at the end of the header, or of the extended header, aligned to 8 bytes.
 
 ## How it is found
 
@@ -85,13 +85,14 @@ By the signature `_FVH` at 28h, in raw areas. The file system GUID decides what 
 
 - The header, the first entry of its block map and the extended header lie in the data.
 - The header checksum, over a header length that is at least 38h and even. HP's firmware writes the marker
-  `HP BB BFR OK` and 4 more bytes over the start of one of its volumes and doesn't correct the checksum, so these 16
-  bytes count as zeros. The marker is in the info.
-- The size against the block map. In a map of one run, the number of blocks or their length is shown as invalid, with
-  the value that would match. A volume on blocks of different sizes has a run for each, and their sizes add up.
+  `HP BB BFR OK` and 4 more bytes over the start of one of its volumes and doesn't correct the checksum, so these
+  16 bytes count as zeros. The marker is in the info.
+- The size against the block map. In a map of one run, the number of blocks or their length is shown as invalid,
+  with the value that would match. A volume on blocks of different sizes has a run for each, and their sizes add
+  up.
 - The alignment of a revision 2 volume against its address in the image, outside compressed data and unless it is
-  weakly aligned. In a segment of a [Qualcomm image](../qualcomm/qualcomm_image.md) the address the segment is loaded to
-  counts.
+  weakly aligned. In a segment of a [Qualcomm image](../qualcomm/qualcomm_image.md) the address the segment is
+  loaded to counts.
 - An Apple CRC32 in the zero vector, which becomes the text AppleCRC32 when it matches.
 - Files follow each other aligned to 8 bytes, and free space holds only the empty byte.
 - No two valid files share a GUID, apart from pad files. One that is deleted or marked for update can stand next to
@@ -116,7 +117,6 @@ By the signature `_FVH` at 28h, in raw areas. The file system GUID decides what 
 | VOL-012 | warning | Unaligned volume |
 | VOL-013 | warning | Unknown volume revision ... |
 | VOL-014 | warning | Non-UEFI data found in volume free space |
-| VOL-015 | warning | Unknown FFS version ... |
 | VOL-016 | error | Entry of the extended volume header at ... has an invalid size |
 | VOL-017 | error | RSA signature of the volume is invalid |
 
@@ -128,6 +128,8 @@ VOL-001 to VOL-003 come from the search of raw areas, which decides the size of 
 - **Volumes in compressed data** aren't checked for alignment, because they are copied into memory before use.
 - **A weakly aligned volume** can lie at any address. Its files keep their alignment only where it was linked, so
   it can't be moved.
+- **A volume of an unknown file system** keeps its body in one piece. Its GUID is what isn't known about it, so
+  VOL-009 is the only message for that.
 - **A volume with only a header** names an area that holds no files yet, and is kept as a volume.
 - **A file that fails to parse** stays in the tree as non-UEFI data, and the volume goes on behind it.
 

@@ -170,6 +170,32 @@ TEST_CASE("A volume of zero file system GUID is an Apple microcode volume only w
     CHECK(firstOfSubtype(dataModel, Types::Volume, Subtypes::UnknownVolume).isValid());
 }
 
+TEST_CASE("A volume of an unknown file system gets one message, and its body stays whole")
+{
+    const std::string file = ffsFile(0x51, EFI_FV_FILETYPE_RAW, std::string(0x20, 'x'));
+    for (int i = 0; i < 2; i++) {
+        CAPTURE(i);
+        const bool isKnown = i == 0;
+        std::string volume = ffsVolume(std::vector<std::string>(1, file), 0x1000);
+        if (!isKnown)
+            volume.replace(offsetof(EFI_FIRMWARE_VOLUME_HEADER, FileSystemGuid), sizeof(EFI_GUID),
+                           std::string(sizeof(EFI_GUID), '\x33'));
+        sumVolumeHeader(volume);
+        const UByteArray image = toBytes(volume);
+        TreeModel model;
+        FfsParser parser(&model);
+        REQUIRE(parser.parse(image) == U_SUCCESS);
+        const UModelIndex index = firstItem(model, Types::Volume);
+        REQUIRE(index.isValid());
+        CHECK((model.subtype(index) == Subtypes::UnknownVolume) == !isKnown);
+        const size_t messages = isKnown ? 0 : 1;
+        CHECK(countMessages(parser, "Unknown file system 33333333-3333-", index) == messages);
+        CHECK(countMessages(parser, std::string(), index) == messages);
+        CHECK((model.rowCount(index) == 0) == !isKnown);
+        CHECK(ParserInvariants(&model).verify(image).empty());
+    }
+}
+
 TEST_CASE("A volume of HP's file system GUID with a VSS2 store after its header is an NVRAM volume")
 {
     const UByteArray image = toBytes(hpVolume(vss2Store(NVRAM_VSS2_AUTH_VAR_KEY_DATABASE_GUID)));

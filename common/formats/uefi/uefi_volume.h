@@ -233,7 +233,6 @@ enum VolumeMessage {
     Unaligned = MessageFormats::Volume + 12,
     RevisionUnknown = MessageFormats::Volume + 13,
     NonUefiDataInFreeSpace = MessageFormats::Volume + 14,
-    FfsVersionUnknown = MessageFormats::Volume + 15,
     EntrySizeInvalid = MessageFormats::Volume + 16,
     SignatureInvalid = MessageFormats::Volume + 17,
 };

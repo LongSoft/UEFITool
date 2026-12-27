@@ -764,11 +764,9 @@ USTATUS parseVolumeBody(ParserContext & context, const UModelIndex & index, cons
         volume.usedSpace = volumeRecord.usedSpace;
         revision = volumeRecord.revision;
     }
-    if (ffsVersion != FFS_VERSION_2 && ffsVersion != FFS_VERSION_3) {
-        context.msgWarning(VolumeMessages::FfsVersionUnknown, usprintf("Unknown FFS version %d", ffsVersion),
-                           index);
+    // An unknown file system, which the message about its GUID names, has no files to look for
+    if (ffsVersion != FFS_VERSION_2 && ffsVersion != FFS_VERSION_3)
         return U_SUCCESS;
-    }
 
     const UINT32 volumeBodySize = (UINT32)volume.data.size();
     UINT32 fileOffset = 0;
