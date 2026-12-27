@@ -792,3 +792,16 @@ UModelIndex TreeModel::updatedIndex(const UModelIndex* oldIndex) const
 
     return index(static_cast<TreeItem*>(oldIndex->internalPointer())->row(), 0, oldIndex->parent());
 }
+
+UString pathOf(const UModelIndex & index)
+{
+    UString rows;
+    for (UModelIndex item = index; item.isValid(); item = item.parent()) {
+        const UString row = usprintf("%u", (UINT32)item.row());
+        if (rows.isEmpty())
+            rows = row;
+        else
+            rows = row + UString(".") + rows;
+    }
+    return rows;
+}

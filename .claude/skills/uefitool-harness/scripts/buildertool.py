@@ -10,6 +10,7 @@ import os
 import subprocess
 
 import make_crafted
+import utefschema
 
 # words are what the tool is started with, text is printed on stdout or stderr, and new names the files it makes
 Case = collections.namedtuple('Case', 'name words code text new')
@@ -21,6 +22,7 @@ ELSEWHERE = '33333333-0000-0000-0000-000000000009'
 FREEFORM, DRIVER, PE32 = 0x02, 0x07, 0x10
 NEW_BODY = b'a new body of another size'
 SPACED = 'new image \u00fc.bin'
+SCHEMA = utefschema.load(os.path.join(os.path.dirname(os.path.abspath(__file__)), *['..'] * 4))
 LONG = '/'.join(['long' * 25] * 3) + '/'  # More letters than the 260 that Windows takes by itself
 
 
@@ -84,6 +86,11 @@ def cases(folder):
         Case('list in UTEF with bytes', [image, 'bytes.utef', '-o', 'new.bin'], 0, 'Saved as new.bin', saved),
         Case('unknown condition', [image, 'condition.utef', '-o', 'new.bin'], 2, 'Line 2: ', ()),
         Case('UTEF for another image', [image, 'other image.utef', '-o', 'new.bin'], 2, 'SHA-256', ()),
+        Case('outcome in UTEF', [image, 'changes.utef', '-o', 'new.bin', '--log', '--utef'], 0, '"done"', saved),
+        Case('refusal in UTEF', [image, 'replace', FIRST, '19', 'body', 'large.bin', '--plan', '--utef'], 3,
+             '"refused"', ()),
+        Case('wrong words in UTEF', [image, 'changes.txt', '--utef'], 1, '"wrong-arguments"', ()),
+        Case('no image in UTEF', ['missing.bin', 'changes.txt', '--plan', '--utef'], 6, '"wrong-file"', ()),
         Case('names with spaces', [os.path.join(folder, image), 'replace', FIRST, '19', 'body', 'new body.bin',
                                    '-o', SPACED], 0, 'Saved as', (SPACED, SPACED + '.log')),
         Case('long names', [LONG + image, LONG + 'changes.txt', '-o', LONG + 'new.bin'], 0, 'Saved as',
@@ -130,6 +137,20 @@ def snapshot(folder):
     return found
 
 
+def stream_faults(printed, code):
+    """What is wrong about an outcome for other programs, which is all that stdout may hold"""
+    if '\r' in printed or not printed.endswith('\n'):
+        return ['wrong line ends']
+    try:
+        lines = [json.loads(line) for line in printed.splitlines()]
+    except ValueError as e:
+        return ['not all lines are JSON: %s' % e]
+    kinds = [line['kind'] for line in lines]
+    if kinds[0] != 'start' or kinds[-1] != 'end' or lines[-1]['exit_code'] != code:
+        return ['wrong start or end']
+    return utefschema.stream_faults(printed, SCHEMA)
+
+
 def faults(case, outcome, before, after):
     """What is wrong about a run, from what it printed and the files before and after it"""
     out = []
@@ -141,6 +162,8 @@ def faults(case, outcome, before, after):
         out.append('on stderr: %r' % outcome.err[:80])
     if case.text not in outcome.out + outcome.err:
         out.append("%r isn't printed" % case.text)
+    if '--utef' in case.words:
+        out += stream_faults(outcome.out, outcome.code)
     out += ['%s is missing' % name for name in case.new if name not in after]
     out += ['%s is left over' % name for name in sorted(set(after) - set(before) - set(case.new))]
     for name in sorted(set(before) - set(case.new)):
@@ -166,10 +189,10 @@ def check(tool, extract, folder):
     try:
         for case in cases(folder):
             before = snapshot(folder)
-            r = subprocess.run([tool] + case.words, cwd=folder, capture_output=True, encoding='utf-8',
-                               errors='replace', timeout=120)
-            yield case.name, r.returncode, faults(case, Outcome(r.returncode, r.stdout, r.stderr), before,
-                                                  snapshot(folder))
+            r = subprocess.run([tool] + case.words, cwd=folder, capture_output=True, timeout=120)
+            # Read as bytes, as Python would hide wrong line ends
+            out, err = r.stdout.decode('utf-8', 'replace'), r.stderr.decode('utf-8', 'replace')
+            yield case.name, r.returncode, faults(case, Outcome(r.returncode, out, err), before, snapshot(folder))
         yield 'new body in the image', 0, body_faults(extract, folder)
     finally:
         os.chmod(os.path.join(folder, 'protected'), 0o700)

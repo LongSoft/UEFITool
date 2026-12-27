@@ -13,14 +13,12 @@ WITHOUT WARRANTIES OR REPRESENTATIONS OF ANY KIND, EITHER EXPRESS OR IMPLIED.
 
 #include "changes.h"
 
-#include "../buildoutcome.h"
 #include "../buildsession.h"
 #include "../listresolver.h"
 #include "../types.h"
 #include "../utility.h"
+#include "lines.h"
 #include "names.h"
-#include "places.h"
-#include "treewriter.h"
 
 static std::string textOf(const UByteArray & bytes)
 {
@@ -122,7 +120,7 @@ static std::vector<JsonObject> itemsByPlace(const TreeModel & model, const ItemS
     std::vector<JsonObject> items;
     for (size_t i = 0; i < matches.size(); i++) {
         if (item.which == 0 || item.which == i + 1)
-            items.push_back(utefPointer(pointerTo(model, matches[i]), uToUtf8(pathOf(matches[i]))));
+            items.push_back(utefPointer(model, matches[i]));
     }
     if (items.empty())
         items.push_back(JsonObject());

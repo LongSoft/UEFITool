@@ -63,9 +63,11 @@ HEADERS += uefitool.h \
  ../common/changelist.h \
  ../common/utef/json.h \
  ../common/utef/names.h \
+ ../common/utef/lines.h \
  ../common/utef/changes.h \
  ../common/utef/places.h \
  ../common/utef/treewriter.h \
+ ../common/utef/outcomewriter.h \
  ../common/files.h \
  ../common/filesystem.h \
  ../common/itemcopies.h \
@@ -342,8 +344,7 @@ SOURCES += uefitool_main.cpp \
  ../common/changelist.cpp \
  ../common/utef/json.cpp \
  ../common/utef/names.cpp \
- ../common/utef/changes.cpp \
- ../common/utef/changeswriter.cpp \
+ ../common/utef/lines.cpp \
  ../common/utef/places.cpp \
  ../common/utef/treewriter.cpp \
  ../common/files.cpp \
@@ -351,6 +352,9 @@ SOURCES += uefitool_main.cpp \
  ../common/itemcopies.cpp \
  ../common/listfiles.cpp \
  ../common/listresolver.cpp \
+ ../common/utef/changes.cpp \
+ ../common/utef/changeswriter.cpp \
+ ../common/utef/outcomewriter.cpp \
  ../common/treecomparison.cpp \
  ../common/ffsbuilder.cpp \
  ../common/packedstream.cpp \

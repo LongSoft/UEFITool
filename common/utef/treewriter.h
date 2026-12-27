@@ -60,19 +60,6 @@ private:
     void writeMessage(std::ostream & out, const Message & message, const std::string & path) const;
 };
 
-// An address or a value of the processor
-std::string utefHex(const UINT64 number);
-
-// An item that a line points to, with its path as a hint
-JsonObject utefPointer(const ItemPointer & pointer, const std::string & path);
-
-// What a stream is about, for its first line
-JsonObject utefFile(const UByteArray & bytes);
-JsonObject utefStart(const std::string & content, const std::string & program, const std::string & version);
-
-// The last line. The result in a word is one of the schema
-JsonObject utefEnd(const std::string & exit, const UINT64 exitCode);
-
 // A stream of a tree that couldn't be made, which says why. The image can be missing
 void writeUtefProblem(std::ostream & out, const std::string & version, const UByteArray* image,
                       const std::string & problem, const std::string & exit, const UINT64 exitCode);

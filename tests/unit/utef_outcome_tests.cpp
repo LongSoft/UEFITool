@@ -1,0 +1,372 @@
+/* utef_outcome_tests.cpp
+
+ Copyright (c) 2026, Nikolaj Schlej. All rights reserved.
+ This program and the accompanying materials
+ are licensed and made available under the terms and conditions of the BSD License
+ which accompanies this distribution.  The full text of the license may be found at
+ http://opensource.org/licenses/bsd-license.php
+
+ THE PROGRAM IS DISTRIBUTED UNDER THE BSD LICENSE ON AN "AS IS" BASIS,
+ WITHOUT WARRANTIES OR REPRESENTATIONS OF ANY KIND, EITHER EXPRESS OR IMPLIED.
+
+ Tests of what UEFIBuild says about changes in UTEF.
+ */
+
+#include <algorithm>
+#include <fstream>
+#include <iterator>
+#include <sstream>
+#include <string>
+#include <vector>
+
+#include "../../UEFIBuild/uefibuild.h"
+#include "../../common/buildoutcome.h"
+#include "../../common/buildreport.h"
+#include "../../common/files.h"
+#include "../../common/formats/uefi/uefi_file.h"
+#include "../../common/formats/uefi/uefi_section.h"
+#include "../../common/utef/json.h"
+#include "../../common/utef/outcomewriter.h"
+#include "image_helpers.h"
+#include "parsed_image.h"
+#include "test_folder.h"
+#include "unit_tests.h"
+
+namespace {
+
+TEST_SUITE_BEGIN("UTEF outcome");
+
+typedef std::vector<std::string> Words;
+
+static std::string wholeFile(const std::string & path)
+{
+    std::ifstream file(path.c_str(), std::ios::binary);
+    return std::string((std::istreambuf_iterator<char>(file)), std::istreambuf_iterator<char>());
+}
+
+// The names that the schema allows for a field of a kind of line, in its order
+static Words namesInSchema(const std::string & line, const std::string & field)
+{
+    std::string text = wholeFile(UEFITOOL_UTEF_SCHEMA);
+    for (char & letter : text) {
+        if (letter == '\n')
+            letter = ' ';
+    }
+    JsonValue schema;
+    std::string problem;
+    REQUIRE(readJson(text, schema, problem));
+    const JsonValue* value = &schema;
+    for (const std::string & name :
+         { std::string("$defs"), line, std::string("properties"), field, std::string("enum") }) {
+        value = value->field(name);
+        REQUIRE(value != NULL);
+    }
+    Words names;
+    for (const JsonValue & item : value->items)
+        names.push_back(item.text);
+    return names;
+}
+
+TEST_CASE("the schema lists every result of a build, every reason and every error by its name")
+{
+    const struct {
+        const char* line;
+        const char* field;
+        const char* (*nameOfNumber)(const UINT8 number);
+    } lists[] = {
+        { "line-log", "result", utefResultName },
+        { "line-refusal", "reason", utefReasonName },
+        { "line-refusal", "error", utefErrorName },
+    };
+    for (const auto & list : lists) {
+        CAPTURE(list.field);
+        const Words names = namesInSchema(list.line, list.field);
+        CHECK_FALSE(list.nameOfNumber(0));
+        CHECK_FALSE(list.nameOfNumber((UINT8)(names.size() + 1)));
+        for (size_t i = 0; i < names.size(); i++) {
+            CAPTURE(names[i]);
+            REQUIRE(list.nameOfNumber((UINT8)(i + 1)));
+            CHECK(names[i] == list.nameOfNumber((UINT8)(i + 1)));
+        }
+    }
+    const Words risks = namesInSchema("line-question", "risk");
+    REQUIRE(risks.size() == RiskKinds::Last);
+    for (UINT8 risk = 1; risk <= RiskKinds::Last; risk++)
+        CHECK(risks[risk - 1] == str(riskName(risk)));
+}
+
+struct Stream {
+    UINT8 code;
+    std::string text;
+    std::string err;
+    std::vector<JsonValue> lines;
+
+    // The texts of a field in all lines of a kind that have it
+    Words texts(const std::string & kind, const std::string & field) const
+    {
+        Words found;
+        for (const JsonValue & line : lines) {
+            if (line.field("kind")->text == kind && line.field(field))
+                found.push_back(line.field(field)->text);
+        }
+        return found;
+    }
+    std::vector<JsonValue> ofKind(const std::string & kind) const
+    {
+        std::vector<JsonValue> found;
+        for (const JsonValue & line : lines) {
+            if (line.field("kind")->text == kind)
+                found.push_back(line);
+        }
+        return found;
+    }
+};
+
+// Runs the tool, and checks what each of its streams has
+static Stream streamOf(Words words)
+{
+    words.push_back("--utef");
+    std::ostringstream out;
+    std::ostringstream err;
+    Stream stream;
+    stream.code = runBuilder(words, out, err);
+    stream.text = out.str();
+    stream.err = err.str();
+    CHECK((stream.code == ExitCodes::Done) == stream.err.empty());
+    std::istringstream text(stream.text);
+    std::string line;
+    while (std::getline(text, line)) {
+        CAPTURE(line);
+        JsonValue value;
+        std::string problem;
+        REQUIRE(readJson(line, value, problem));
+        REQUIRE(value.field("kind"));
+        stream.lines.push_back(value);
+    }
+    REQUIRE(stream.lines.size() >= 2);
+    CHECK(stream.text[stream.text.size() - 1] == '\n');
+    const JsonValue & start = stream.lines.front();
+    CHECK(start.field("kind")->text == "start");
+    CHECK(start.field("content")->text == "outcome");
+    CHECK(start.field("program")->text == "UEFIBuild");
+    CHECK(start.field("program_version")->text.find(' ') == std::string::npos);
+    CHECK(start.field("image"));
+    const JsonValue & end = stream.lines.back();
+    CHECK(end.field("kind")->text == "end");
+    CHECK(end.field("exit_code")->number == stream.code);
+    return stream;
+}
+
+static std::string exitOf(const Stream & stream)
+{
+    return stream.lines.back().field("exit")->text;
+}
+
+struct OutcomeFolder : TestFolder {
+    std::string image;
+    std::string output;
+
+    OutcomeFolder() : TestFolder("utef_outcome_tests")
+    {
+        image = file("image.bin",
+                     volumeOf(fileWith('A', 0x20), fileWith('B', 0x20), fileWith('B', 0x30), padFile(0x200)));
+        output = file("new.bin");
+        file("new.bin.log");
+        file("c.ffs", fileWith('C', 0x20));
+        file("large.ffs", fileWith('C', 0x4000));
+        file("strange.ffs",
+             ffsFile('N', EFI_FV_FILETYPE_DRIVER, ffsSection(EFI_SECTION_PE32, std::string(0x40, 'N'))));
+    }
+
+    std::string list(const std::string & text) { return file("changes.txt", text); }
+};
+
+TEST_CASE("each exit code has its word, for a plan as well")
+{
+    OutcomeFolder folder;
+    const std::string a = guidOf('A');
+    const struct {
+        std::string list;
+        UINT8 code;
+        const char* exit;
+        const char* kind;
+        const char* text;
+    } cases[] = {
+        { "remove " + a, ExitCodes::Done, "done", "resolved", "" },
+        { "delete " + a, ExitCodes::WrongList, "wrong-list", "remark", "delete is neither a change" },
+        { "remove " + guidOf('B'), ExitCodes::WrongList, "wrong-list", "remark", "2 items fit " },
+        { "replace " + a + " large.ffs", ExitCodes::Refused, "refused", "refusal", "" },
+        { "replace " + a + " strange.ffs", ExitCodes::OpenQuestions, "open-questions", "question", "The parser" },
+        { a + " 19 P:99:98", ExitCodes::NothingToChange, "nothing-to-change", "remark", "Nothing in " },
+        { "keep " + a, ExitCodes::NothingToChange, "nothing-to-change", "resolved", "" },
+        { "replace " + a + " missing.ffs", ExitCodes::WrongFile, "wrong-file", "remark",
+          "missing.ffs can't be read" },
+    };
+    for (const auto & example : cases) {
+        CAPTURE(example.list);
+        const std::string list = folder.list(example.list);
+        for (const Words & words :
+             { Words { folder.image, list, "--plan" }, Words { folder.image, list, "-o", folder.output } }) {
+            const Stream stream = streamOf(words);
+            CHECK(stream.code == example.code);
+            CHECK(exitOf(stream) == example.exit);
+            const std::vector<JsonValue> lines = stream.ofKind(example.kind);
+            REQUIRE(!lines.empty());
+            const JsonValue* const text = lines[0].field("text");
+            if (text && example.kind != std::string("question"))
+                CHECK(text->text.find(example.text) != std::string::npos);
+            CHECK(stream.ofKind("log").empty());
+            // Only an image that was saved is named
+            const JsonValue* const newImage = stream.lines.back().field("new_image");
+            const bool isNamed = newImage != NULL;
+            CHECK(isNamed == isThere(folder.output));
+            if (newImage) {
+                const std::string saved = wholeFile(folder.output);
+                CHECK(newImage->field("size")->number == saved.size());
+                CHECK(newImage->field("sha256")->text == sha256Text(toBytes(saved)));
+            }
+            removeFile(folder.output);
+            removeFile(folder.output + ".log");
+        }
+    }
+}
+
+TEST_CASE("what keeps the program from its work is a problem, without the names of folders")
+{
+    OutcomeFolder folder;
+    const std::string list = folder.list("remove " + guidOf('A'));
+    const std::string missing = folder.path + "/missing.bin";
+    const std::string notes = folder.file("notes.txt", std::string(0x1000, 'n'));
+    const struct {
+        Words words;
+        const char* exit;
+        std::string problem;
+    } cases[] = {
+        { { missing, list, "--plan" }, "wrong-file", "missing.bin can't be read" },
+        { { folder.image, missing, "--plan" }, "wrong-file", "missing.bin can't be read" },
+        { { notes, list, "--plan" }, "wrong-file", "notes.txt isn't an image, or holds nothing that is known" },
+        { { folder.image, list, "-o", folder.image },
+          "wrong-file",
+          "image.bin is the image the changes are for, which stays as it is" },
+        { { folder.image, list, "--force" }, "wrong-arguments", "There is no option --force" },
+        { { folder.image, list },
+          "wrong-arguments",
+          "Say where the new image goes with -o FILE, or ask only for the --plan" },
+    };
+    for (const auto & example : cases) {
+        CAPTURE(example.problem);
+        std::ostringstream out;
+        std::ostringstream err;
+        Words words = example.words;
+        words.push_back("--utef");
+        const UINT8 code = runBuilder(words, out, err);
+        CHECK(code != ExitCodes::Done);
+        CHECK(!err.str().empty());
+        const std::string text = out.str();
+        CAPTURE(text);
+        CHECK(text.find("{\"kind\":\"problem\",\"text\":\"" + example.problem + "\"}\n") != std::string::npos);
+        CHECK(text.find("\"exit\":\"" + std::string(example.exit) + "\"") != std::string::npos);
+        CHECK(text.find(folder.path) == std::string::npos);
+    }
+}
+
+TEST_CASE("a refusal has the item, the error and the bytes that are missing")
+{
+    OutcomeFolder folder;
+    const Stream stream =
+        streamOf({ folder.image, folder.list("replace " + guidOf('A') + " large.ffs"), "--plan" });
+    REQUIRE(stream.ofKind("refusal").size() == 1);
+    const JsonValue refusal = stream.ofKind("refusal")[0];
+    CHECK(refusal.field("reason")->text == "build");
+    REQUIRE(refusal.field("error"));
+    CHECK(refusal.field("error")->text == "no-room");
+    REQUIRE(refusal.field("missing"));
+    CHECK(refusal.field("missing")->number > 0);
+    const JsonValue* const tried = refusal.field("tried");
+    REQUIRE(tried);
+    // The text has the same number, in hex digits
+    const std::string missing = str(usprintf("%Xh", (UINT32)refusal.field("missing")->number));
+    CHECK(tried->field("text")->text.find(missing) != std::string::npos);
+    REQUIRE(tried->field("item"));
+    CHECK(tried->field("item")->field("type")->text == "volume");
+    CHECK(tried->field("item")->field("path")->text == "0.0");
+}
+
+TEST_CASE("a question says whether it was allowed, and points to its items")
+{
+    OutcomeFolder folder;
+    const Words words = { folder.image, folder.list("replace " + guidOf('A') + " strange.ffs"), "--plan" };
+    const Stream open = streamOf(words);
+    REQUIRE(open.ofKind("question").size() == 1);
+    CHECK(open.texts("question", "risk") == Words { "own-file" });
+    CHECK_FALSE(open.ofKind("question")[0].field("allowed")->isTrue);
+    CHECK(open.ofKind("question")[0].field("items")->items.size() == 1);
+
+    Words allowed = words;
+    allowed.push_back("--allow");
+    allowed.push_back("own-file");
+    const Stream answered = streamOf(allowed);
+    CHECK(answered.code == ExitCodes::Done);
+    CHECK(answered.ofKind("question")[0].field("allowed")->isTrue);
+}
+
+TEST_CASE("the lines of a list lead to their items, and a single change is line 1")
+{
+    OutcomeFolder folder;
+    const std::string b = guidOf('B');
+    const Stream list =
+        streamOf({ folder.image, folder.list("# Two\n\nremove " + b + " all\nkeep " + guidOf('A')), "--plan" });
+    const std::vector<JsonValue> resolved = list.ofKind("resolved");
+    REQUIRE(resolved.size() == 2);
+    CHECK(resolved[0].field("line")->number == 3);
+    REQUIRE(resolved[0].field("items")->items.size() == 2);
+    CHECK(resolved[0].field("items")->items[0].field("path")->text == "0.0.1");
+    CHECK(resolved[0].field("items")->items[1].field("path")->text == "0.0.2");
+    CHECK(resolved[0].field("items")->items[1].field("guid")->text == b);
+    CHECK(resolved[1].field("line")->number == 4);
+
+    const Stream single = streamOf({ folder.image, "remove", guidOf('A'), "--plan" });
+    REQUIRE(single.ofKind("resolved").size() == 1);
+    CHECK(single.ofKind("resolved")[0].field("line")->number == 1);
+    const Stream several = streamOf({ folder.image, "remove", b, "--plan" });
+    REQUIRE(several.ofKind("remark").size() == 1);
+    CHECK(several.ofKind("remark")[0].field("line")->number == 1);
+    CHECK(several.texts("remark", "level") == Words { "error" });
+    CHECK(several.ofKind("remark")[0].field("items")->items.size() == 2);
+}
+
+TEST_CASE("a line that does nothing is no mistake")
+{
+    OutcomeFolder folder;
+    const std::string a = guidOf('A');
+    const Stream stream = streamOf({ folder.image, folder.list(a + " 19 P:99:98"), "--plan" });
+    REQUIRE(stream.ofKind("remark").size() == 2);
+    CHECK(stream.texts("remark", "level") == Words { "info", "info" });
+    CHECK(stream.ofKind("remark")[0].field("line")->number == 1);
+    // This one is about the whole list
+    CHECK_FALSE(stream.ofKind("remark")[1].field("line"));
+}
+
+TEST_CASE("the log has what was done, if it is asked for")
+{
+    OutcomeFolder folder;
+    const Stream stream =
+        streamOf({ folder.image, folder.list("replace " + guidOf('A') + " c.ffs"), "--plan", "--log" });
+    const std::vector<JsonValue> log = stream.ofKind("log");
+    REQUIRE(!log.empty());
+    const Words results = stream.texts("log", "result");
+    CHECK(results.size() == log.size());
+    CHECK(std::find(results.begin(), results.end(), "replaced") != results.end());
+    for (const JsonValue & entry : log) {
+        CHECK(entry.field("text"));
+        if (entry.field("result")->text != "replaced")
+            continue;
+        CHECK(entry.field("item")->field("path")->text == "0.0.0");
+        REQUIRE(entry.field("written"));
+        CHECK(entry.field("written")->items[0].field("at")->number == 0x48);
+    }
+}
+
+TEST_SUITE_END();
+
+}

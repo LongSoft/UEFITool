@@ -15,83 +15,11 @@ WITHOUT WARRANTIES OR REPRESENTATIONS OF ANY KIND, EITHER EXPRESS OR IMPLIED.
 
 #include "../types.h"
 #include "../utility.h"
+#include "lines.h"
 #include "names.h"
 #include "places.h"
 
 static const char* const programName = "UEFIExtract";
-
-static std::string inUtf8(const UString & text)
-{
-#if defined(QT_CORE_LIB)
-    return text.toStdString();
-#else
-    return std::string(text.toLocal8Bit());
-#endif
-}
-
-static std::string typeNameOf(const UINT8 type)
-{
-    const char* const name = utefTypeName(type);
-    return name ? name : "unknown";
-}
-
-std::string utefHex(const UINT64 number)
-{
-    static const char digits[] = "0123456789abcdef";
-    static const UINT64 base = sizeof(digits) - 1;
-    std::string text;
-    for (UINT64 rest = number; rest != 0 || text.empty(); rest /= base)
-        text.insert(text.begin(), digits[rest % base]);
-    return "0x" + text;
-}
-
-static JsonObject rangeOf(const UINT64 at, const UINT64 size)
-{
-    JsonObject range;
-    range.number("at", at).number("size", size);
-    return range;
-}
-
-static std::vector<JsonObject> rangesOf(const ItemPlace & place)
-{
-    std::vector<JsonObject> ranges;
-    for (const PlaceRange & range : place)
-        ranges.push_back(rangeOf(range.at, range.size));
-    return ranges;
-}
-
-JsonObject utefPointer(const ItemPointer & pointer, const std::string & path)
-{
-    JsonObject item;
-    item.list("place", rangesOf(pointer.place)).text("type", typeNameOf(pointer.type));
-    if (pointer.hasGuid)
-        item.text("guid", inUtf8(guidToUString(pointer.guid, false)));
-    return item.text("path", path);
-}
-
-JsonObject utefFile(const UByteArray & bytes)
-{
-    const UByteArray digits = hashOf(TCG_HASH_ALGORITHM_ID_SHA256, bytes).toHex();
-    JsonObject file;
-    file.text("sha256", std::string(digits.constData(), (size_t)digits.size()));
-    file.number("size", (UINT64)bytes.size());
-    return file;
-}
-
-JsonObject utefStart(const std::string & content, const std::string & program, const std::string & version)
-{
-    JsonObject line;
-    line.text("kind", "start").text("format", "utef").number("version", 1).text("content", content);
-    line.text("program", program).text("program_version", version);
-    return line;
-}
-
-JsonObject utefEnd(const std::string & exit, const UINT64 exitCode)
-{
-    JsonObject line;
-    line.text("kind", "end").text("exit", exit).number("exit_code", exitCode);
-    return line;
-}
 
 void writeUtefProblem(std::ostream & out, const std::string & version, const UByteArray* image,
                       const std::string & problem, const std::string & exit, const UINT64 exitCode)
@@ -99,9 +27,7 @@ void writeUtefProblem(std::ostream & out, const std::string & version, const UBy
     JsonObject start = utefStart("tree", programName, version);
     if (image)
         start.object("image", utefFile(*image));
-    JsonObject line;
-    line.text("kind", "problem").text("text", problem);
-    out << start.str() << "\n" << line.str() << "\n" << utefEnd(exit, exitCode).str() << "\n";
+    out << start.str() << "\n" << utefProblem(problem).str() << "\n" << utefEnd(exit, exitCode).str() << "\n";
 }
 
 UtefTreeWriter::UtefTreeWriter(const ParsedImage & image, const std::string & version)
@@ -162,22 +88,22 @@ void UtefTreeWriter::writeItems(std::ostream & out, const Item & item, const boo
     const UINT8 type = model.type(index);
     const char* const subtypeName = utefSubtypeName(type, model.subtype(index));
     JsonObject line;
-    line.text("kind", "item").text("path", item.path).text("type", typeNameOf(type));
+    line.text("kind", "item").text("path", item.path).text("type", utefTypeText(type));
     if (subtypeName)
         line.text("subtype", subtypeName);
     if (type == Types::File || type == Types::Section)
         line.number("number", model.subtype(index));
     EFI_GUID guid = { };
     if (guidOfItem(model, index, guid))
-        line.text("guid", inUtf8(guidToUString(guid, false)));
+        line.text("guid", uToUtf8(guidToUString(guid, false)));
     else
-        line.text("name", inUtf8(model.name(index)));
-    line.text("text", inUtf8(model.text(index)));
+        line.text("name", uToUtf8(model.name(index)));
+    line.text("text", uToUtf8(model.text(index)));
     addData(line, item);
     addCoverage(line, index);
-    line.list("place", rangesOf(placeOf(model, index)));
+    line.list("place", utefRanges(placeOf(model, index)));
     if (hasInfo)
-        line.text("info", inUtf8(model.info(index)));
+        line.text("info", uToUtf8(model.info(index)));
     out << line.str() << "\n";
 
     const std::map<const void*, std::vector<size_t>>::const_iterator messages =
@@ -212,12 +138,12 @@ void UtefTreeWriter::addData(JsonObject & line, const Item & item) const
         line.text("packing", packing);
     const std::map<const void*, UINT64>::const_iterator own = starts.find(item.index.internalPointer());
     if (own != starts.end())
-        line.object("inner", rangeOf(own->second, (UINT64)model.uncompressedData(item.index).size()));
+        line.object("inner", utefRange(own->second, (UINT64)model.uncompressedData(item.index).size()));
     // Behind the image lie only joined data that are in the image too, or unpacked ones that aren't
     if (item.isInImage && at >= (UINT64)image.bytes.size()) {
         std::vector<JsonObject> ranges;
         for (const std::pair<UINT32, UINT32> & range : model.imageRanges(item.index))
-            ranges.push_back(rangeOf(range.first, range.second));
+            ranges.push_back(utefRange(range.first, range.second));
         line.list("image_ranges", ranges);
     }
     if (model.address(item.index) != NO_ITEM_ADDRESS)
@@ -249,8 +175,8 @@ void UtefTreeWriter::addCoverage(JsonObject & line, const UModelIndex & index) c
 void UtefTreeWriter::writeMessage(std::ostream & out, const Message & message, const std::string & path) const
 {
     JsonObject line;
-    line.text("kind", "message").text("level", inUtf8(messageLevelToUString(message.level)));
-    line.text("code", inUtf8(messageNumberToUString(message.number))).text("text", inUtf8(message.text));
+    line.text("kind", "message").text("level", uToUtf8(messageLevelToUString(message.level)));
+    line.text("code", uToUtf8(messageNumberToUString(message.number))).text("text", uToUtf8(message.text));
     if (!path.empty()) {
         line.object("item", utefPointer(pointerTo(image.model, message.index), path));
     }

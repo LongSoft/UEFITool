@@ -42,6 +42,20 @@ class Faults(unittest.TestCase):
                          ['new.bin.log is missing', 'new.bin.tmp is left over', 'image.bin changed',
                           'old.bin is gone'])
 
+    def test_an_outcome_for_programs_is_all_there_is_on_stdout(self):
+        case = Case('stream', ['image.bin', '--utef'], 0, '', ())
+        start = ('{"kind":"start","format":"utef","version":1,"content":"outcome","program":"UEFIBuild",'
+                 '"program_version":"1"}\n')
+        stream = start + '{"kind":"end","exit":"done","exit_code":0}\n'
+        self.assertEqual(self.faults(case, Outcome(0, stream, '')), [])
+        self.assertEqual(self.faults(case, Outcome(0, stream.replace('\n', '\r\n'), '')), ['wrong line ends'])
+        self.assertEqual(self.faults(case, Outcome(0, stream.replace(':0', ':3'), '')), ['wrong start or end'])
+        self.assertEqual(self.faults(case, Outcome(0, start, '')), ['wrong start or end'])
+        note = start + '{"kind":"note"}\n' + stream[len(start):]
+        self.assertEqual(self.faults(case, Outcome(0, note, '')), ['line 2: line lacks text'])
+        found = self.faults(case, Outcome(0, 'Saved as new.bin\n' + stream, ''))
+        self.assertEqual([text.split(':')[0] for text in found], ['not all lines are JSON'])
+
     def test_a_file_that_is_replaced_may_change(self):
         case = Case('done', ['image.bin'], 0, '', ('new.bin',))
         self.assertEqual(self.faults(case, Outcome(0, '', ''), {'new.bin': b'a'}, {'new.bin': b'b'}), [])

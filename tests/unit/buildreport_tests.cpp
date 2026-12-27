@@ -98,11 +98,18 @@ TEST_CASE("Each kind of change says what it does, with which file and where")
 TEST_CASE("An outcome is told in the order of its weight, and an allowed question isn't an open one")
 {
     BuildOutcome outcome;
-    const BuildRefusal withWayOut = { RefusalKinds::Build, ReplaceErrors::NoRoom,
+    const BuildRefusal withWayOut = { RefusalKinds::Build,
+                                      ReplaceErrors::NoRoom,
+                                      0,
                                       lineWith("The volume lacks 10h bytes"),
-                                      lineWith("The last file has to stay"), UString("Remove a file") };
-    const BuildRefusal alone = { RefusalKinds::Build, ReplaceErrors::NotPackable,
-                                 lineWith("The data can't be packed again"), lineWith(""), UString() };
+                                      lineWith("The last file has to stay"),
+                                      UString("Remove a file") };
+    const BuildRefusal alone = { RefusalKinds::Build,
+                                 ReplaceErrors::NotPackable,
+                                 0,
+                                 lineWith("The data can't be packed again"),
+                                 lineWith(""),
+                                 UString() };
     outcome.refusals.push_back(withWayOut);
     outcome.refusals.push_back(alone);
     BuildQuestion open = { RiskKinds::BrokenHash, UString("A hash breaks"), std::vector<OutcomeLine>() };
@@ -138,8 +145,8 @@ static BuildOutcome savedOutcome()
 
 static BuildRefusal refusalWith(const char* const tried, const char* const inTheWay, const char* const waysOut)
 {
-    const BuildRefusal refusal = { RefusalKinds::Build, ReplaceErrors::NoRoom, lineWith(tried), lineWith(inTheWay),
-                                   UString(waysOut) };
+    const BuildRefusal refusal = { RefusalKinds::Build, ReplaceErrors::NoRoom, 0,
+                                   lineWith(tried),     lineWith(inTheWay),    UString(waysOut) };
     return refusal;
 }
 

@@ -18,15 +18,41 @@ WITHOUT WARRANTIES OR REPRESENTATIONS OF ANY KIND, EITHER EXPRESS OR IMPLIED.
 #include "../common/buildreport.h"
 #include "../common/buildsession.h"
 #include "../common/changelist.h"
+#include "../common/console.h"
 #include "../common/ffsparser.h"
 #include "../common/files.h"
 #include "../common/listfiles.h"
 #include "../common/listresolver.h"
+#include "../common/utef/lines.h"
+#include "../common/utef/outcomewriter.h"
 #include "../common/utility.h"
 #include "../version.h"
 #include "arguments.h"
 
 static const char PROGRAM_NAME[] = "UEFIBuild";
+
+// The result in a word, as the schema of UTEF has it
+static const char* exitName(const UINT8 code)
+{
+    switch (code) {
+        case ExitCodes::Done:            return "done";
+        case ExitCodes::WrongArguments:  return "wrong-arguments";
+        case ExitCodes::WrongList:       return "wrong-list";
+        case ExitCodes::Refused:         return "refused";
+        case ExitCodes::OpenQuestions:   return "open-questions";
+        case ExitCodes::NothingToChange: return "nothing-to-change";
+        case ExitCodes::WrongFile:       return "wrong-file";
+        case ExitCodes::NoMemory:        return "no-memory";
+    }
+    return "ended-otherwise";
+}
+
+// Without the date behind it, so that the same changes always give the same text
+static JsonObject startOfStream()
+{
+    const std::string version = PROGRAM_VERSION;
+    return utefStart("outcome", PROGRAM_NAME, version.substr(0, version.find(' ')));
+}
 
 namespace {
 
@@ -34,33 +60,45 @@ class BuilderRun {
 public:
     BuilderRun(const Arguments & runArguments, std::ostream & outStream, std::ostream & errStream)
         : arguments(runArguments),
-          out(outStream),
-          err(errStream)
-    { }
+          out(NULL),
+          utef(outStream),
+          err(errStream),
+          isSaved(false)
+    {
+        if (!arguments.isUtef)
+            out.rdbuf(outStream.rdbuf());
+    }
     UINT8 run();
 
 private:
     const Arguments & arguments;
-    std::ostream & out;
+    std::ostream out;    // For people. It goes nowhere if the outcome is for other programs
+    std::ostream & utef; // For other programs, and only used if they are asked for
     std::ostream & err;
     UByteArray image;
     ChangeList list;
     ListFiles files;
+    UByteArray savedImage;
+    bool isSaved;
     std::vector<ListRemark> skipped; // What is said about lines that did nothing, for the log
 
     std::string logName() const { return arguments.output + ".log"; }
     UINT8 stop(const UINT8 code, const std::string & why);
+    UINT8 stopAtFile(const std::string & name, const std::string & why);
+    void writeRemarks(const std::vector<ListRemark> & remarks, const TreeModel & model, const bool areMistakes);
     std::vector<UString> remarkLines(const ListRemark & remark, const TreeModel & model) const;
     std::string remarkText(const ListRemark & remark) const;
     void showProblems(const std::vector<ListRemark> & problems, const TreeModel & model);
     void showSkipped(const std::vector<ListRemark> & notes);
     std::vector<UString> skippedInOrder() const;
+    void showLines(const ResolvedList & resolved, const TreeModel & model);
     UINT8 readList();
     UINT8 readFiles();
     UINT8 checkOutput(const std::string & name);
     UINT8 change(const ParsedImage & parsed);
     std::string withoutQuestions(const BuildOutcome & outcome) const;
     UINT8 save(const BuildOutcome & outcome, const std::string & log);
+    UINT8 work();
 };
 
 } // namespace
@@ -70,6 +108,45 @@ UINT8 BuilderRun::stop(const UINT8 code, const std::string & why)
     out.flush();
     err << PROGRAM_NAME << ": " << why << std::endl;
     return code;
+}
+
+// Other programs get the name of the file without its folder, which can hold the name of a user
+UINT8 BuilderRun::stopAtFile(const std::string & name, const std::string & why)
+{
+    if (arguments.isUtef)
+        utef << utefProblem(nameAlone(name) + why).str() << "\n";
+    return stop(ExitCodes::WrongFile, name + why);
+}
+
+// A single change stands in the second line of the list that is made for it, but it is the first one there is
+static UINT32 lineOfCommand(const UINT32 line)
+{
+    return line > 0 ? line - 1 : 0;
+}
+
+void BuilderRun::writeRemarks(const std::vector<ListRemark> & remarks, const TreeModel & model,
+                              const bool areMistakes)
+{
+    if (!arguments.isUtef)
+        return;
+    std::vector<ListRemark> written = remarks;
+    for (ListRemark & remark : written) {
+        if (!arguments.command.empty())
+            remark.line = lineOfCommand(remark.line);
+    }
+    writeUtefRemarks(utef, model, written, areMistakes);
+}
+
+void BuilderRun::showLines(const ResolvedList & resolved, const TreeModel & model)
+{
+    if (!arguments.isUtef)
+        return;
+    std::vector<ResolvedLine> written = resolved.lines;
+    for (ResolvedLine & line : written) {
+        if (!arguments.command.empty())
+            line.line = lineOfCommand(line.line);
+    }
+    writeUtefResolved(utef, model, written);
 }
 
 // What is said about a line, which has no number if it is the only one
@@ -99,6 +176,7 @@ void BuilderRun::showSkipped(const std::vector<ListRemark> & notes)
 {
     for (size_t i = 0; i < notes.size(); i++)
         out << remarkText(notes[i]) << std::endl;
+    writeRemarks(notes, TreeModel(), false);
     skipped.insert(skipped.end(), notes.begin(), notes.end());
 }
 
@@ -124,12 +202,13 @@ UINT8 BuilderRun::readList()
     const std::string command = "image " + sha256Text(image) + "\n" + arguments.command;
     UByteArray text(command.data(), (int)command.size());
     if (!arguments.list.empty() && !readFile(arguments.list, text))
-        return stop(ExitCodes::WrongFile, arguments.list + " can't be read");
+        return stopAtFile(arguments.list, " can't be read");
     std::vector<ListRemark> problems;
     std::vector<ListRemark> notes;
     const bool isRight = readChangeList(text, list, problems, notes);
     showSkipped(notes);
     showProblems(problems, TreeModel());
+    writeRemarks(problems, TreeModel(), true);
     return isRight ? ExitCodes::Done : ExitCodes::WrongList;
 }
 
@@ -138,7 +217,15 @@ UINT8 BuilderRun::readFiles()
     files = readListFiles(arguments.list, list);
     for (size_t i = 0; i < files.unreadable.size(); i++)
         stop(ExitCodes::WrongFile, remarkText(files.unreadable[i]));
+    writeRemarks(files.unreadable, TreeModel(), true);
     return files.unreadable.empty() ? ExitCodes::Done : ExitCodes::WrongFile;
+}
+
+static std::string withoutFolder(const std::string & text, const std::string & name)
+{
+    std::string changed = text;
+    const size_t start = changed.find(name);
+    return start == std::string::npos ? changed : changed.replace(start, name.size(), nameAlone(name));
 }
 
 // What can't be written is found out here, so that nobody waits for a build that can't be saved, and a plan says
@@ -150,6 +237,8 @@ UINT8 BuilderRun::checkOutput(const std::string & name)
     const std::string problem = outputProblem(name, arguments.image, used);
     if (problem.empty())
         return ExitCodes::Done;
+    if (arguments.isUtef)
+        utef << utefProblem(withoutFolder(problem, name)).str() << "\n";
     return stop(ExitCodes::WrongFile, problem);
 }
 
@@ -162,10 +251,11 @@ UINT8 BuilderRun::save(const BuildOutcome & outcome, const std::string & log)
     newFiles.push_back(newLog);
     newFiles.push_back(newImage);
     if (!writeFiles(newFiles))
-        return stop(ExitCodes::WrongFile,
-                    arguments.output
-                        + " and its log can't be written, and older ones stay as they were."
+        return stopAtFile(arguments.output,
+                          " and its log can't be written, and older ones stay as they were."
                           " The disk may be full, or another program may have one of them open");
+    savedImage = outcome.image;
+    isSaved = true;
     out << "Saved as " << arguments.output << std::endl;
     return ExitCodes::Done;
 }
@@ -187,6 +277,8 @@ UINT8 BuilderRun::change(const ParsedImage & parsed)
     const ResolvedList resolved = resolveChangeList(parsed, list, files.bytes);
     showSkipped(resolved.notes);
     showProblems(resolved.problems, parsed.model);
+    writeRemarks(resolved.problems, parsed.model, !resolved.changesNothing);
+    showLines(resolved, parsed.model);
     if (resolved.changesNothing)
         return ExitCodes::NothingToChange;
     if (!resolved.problems.empty())
@@ -197,6 +289,10 @@ UINT8 BuilderRun::change(const ParsedImage & parsed)
     if (arguments.showsLog)
         out << donePart(parsed.model, outcome.log);
     out.flush();
+    if (arguments.isUtef)
+        writeUtefOutcome(utef, parsed.model, outcome, arguments.allowed);
+    if (arguments.isUtef && arguments.showsLog)
+        writeUtefLog(utef, parsed.model, outcome.log);
 
     const std::string options = withoutQuestions(outcome);
     if (!outcome.refusals.empty())
@@ -214,10 +310,16 @@ UINT8 BuilderRun::change(const ParsedImage & parsed)
     return save(outcome, log);
 }
 
-UINT8 BuilderRun::run()
+UINT8 BuilderRun::work()
 {
-    if (!readFile(arguments.image, image))
-        return stop(ExitCodes::WrongFile, arguments.image + " can't be read");
+    const bool isRead = readFile(arguments.image, image);
+    JsonObject start = startOfStream();
+    if (isRead)
+        start.object("image", utefFile(image));
+    if (arguments.isUtef)
+        utef << start.str() << "\n";
+    if (!isRead)
+        return stopAtFile(arguments.image, " can't be read");
     UINT8 code = readList();
     if (code == ExitCodes::Done)
         code = readFiles();
@@ -232,13 +334,26 @@ UINT8 BuilderRun::run()
     FfsParser parser(&model);
     const USTATUS result = parser.parse(image);
     if (result == U_STORES_NOT_FOUND) // The last thing it looks for
-        return stop(ExitCodes::WrongFile, arguments.image + " isn't an image, or holds nothing that is known");
+        return stopAtFile(arguments.image, " isn't an image, or holds nothing that is known");
     if (result != U_SUCCESS)
-        return stop(ExitCodes::WrongFile,
-                    arguments.image + " can't be read as an image: " + uToUtf8(errorCodeToUString(result)));
+        return stopAtFile(arguments.image, " can't be read as an image: " + uToUtf8(errorCodeToUString(result)));
     const std::vector<Message> messages = parser.getMessages();
     const ParsedImage parsed = { image, model, messages };
     return change(parsed);
+}
+
+UINT8 BuilderRun::run()
+{
+    if (!arguments.isUtef)
+        return work();
+    keepLineFeeds();
+    const UINT8 code = work();
+    JsonObject end = utefEnd(exitName(code), code);
+    if (isSaved)
+        end.object("new_image", utefFile(savedImage));
+    utef << end.str() << "\n";
+    utef.flush();
+    return code;
 }
 
 // clang-format off
@@ -268,6 +383,7 @@ static void showUsage(std::ostream & out)
         "  -o, --output NEW_IMAGE     what was done goes to NEW_IMAGE.log\n"
         "  --plan                     only say what the changes lead to, and write nothing\n"
         "  --log                      show the log too\n"
+        "  --utef                     say it all in the UEFITool Exchange Format, for other programs\n"
         "  --allow RISK               answer a question with yes: broken-hash, unverified-hash, recovery,\n"
         "                             moved-target, wrong-checksum, own-file, start-order, volume-version\n"
         "                             or larger-window. For several, give the option several times\n"
@@ -280,12 +396,22 @@ static void showUsage(std::ostream & out)
 }
 // clang-format on
 
+static void writeWrongArguments(const std::string & problem, std::ostream & out)
+{
+    keepLineFeeds();
+    out << startOfStream().str() << "\n" << utefProblem(problem).str() << "\n";
+    out << utefEnd(exitName(ExitCodes::WrongArguments), ExitCodes::WrongArguments).str() << "\n";
+    out.flush();
+}
+
 UINT8 runBuilder(const std::vector<std::string> & words, std::ostream & out, std::ostream & err)
 {
     Arguments arguments;
     std::string problem;
     if (!readArguments(words, arguments, problem)) {
         err << PROGRAM_NAME << ": " << problem << "\nTry " << PROGRAM_NAME << " --help" << std::endl;
+        if (arguments.isUtef)
+            writeWrongArguments(problem, out);
         return ExitCodes::WrongArguments;
     }
     if (arguments.asksForHelp) {

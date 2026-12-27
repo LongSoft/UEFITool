@@ -63,7 +63,8 @@ struct OutcomeLine {
 
 struct BuildRefusal {
     UINT8 kind;
-    UINT8 error; // One of ReplaceErrors for a build that failed
+    UINT8 error;    // One of ReplaceErrors for a build that failed
+    UINT32 missing; // How many bytes of room are too few, or 0
     OutcomeLine tried;
     OutcomeLine inTheWay;
     UString waysOut; // Empty if there are none
@@ -91,8 +92,7 @@ struct BuildOutcome {
 // An item in words. A file goes by the name its section gives it, and a section by its file
 UString nameOf(const TreeModel & model, const UModelIndex & index);
 
-// Where an item is: its rows in the tree, such as 0.0.1, alone and with its offset if it isn't in packed data
-UString pathOf(const UModelIndex & index);
+// Where an item is: its rows in the tree, with its offset if it isn't in packed data
 UString positionOf(const TreeModel & model, const UModelIndex & index);
 
 // The CPU ID that the header of a microcode update names, in the short form for AMD's, as the tree shows it.

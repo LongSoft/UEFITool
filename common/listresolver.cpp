@@ -200,6 +200,7 @@ private:
     void addProblem(const UINT32 line, const UString & text,
                     const std::vector<UModelIndex> & matches = std::vector<UModelIndex>());
     void addNote(const UINT32 line, const UString & text);
+    void addItems(const UINT32 line, const std::vector<UModelIndex> & items);
     std::vector<UModelIndex> chosenBy(const ChangeLine & line);
     void planChange(const ChangeLine & line, const UByteArray & file);
     void planPatches(const ChangeLine & line);
@@ -219,6 +220,13 @@ void ListResolver::addNote(const UINT32 line, const UString & text)
 {
     const ListRemark remark = { line, text, std::vector<UModelIndex>() };
     result.notes.push_back(remark);
+}
+
+void ListResolver::addItems(const UINT32 line, const std::vector<UModelIndex> & items)
+{
+    const ResolvedLine resolved = { line, items };
+    if (!items.empty())
+        result.lines.push_back(resolved);
 }
 
 // The items a line means, none with a problem
@@ -254,6 +262,7 @@ std::vector<UModelIndex> ListResolver::chosenBy(const ChangeLine & line)
 void ListResolver::planChange(const ChangeLine & line, const UByteArray & file)
 {
     const std::vector<UModelIndex> items = chosenBy(line);
+    addItems(line.line, items);
     for (size_t i = 0; i < items.size(); i++) {
         PlannedChange plan = { };
         plan.change.kind = line.kind;
@@ -310,6 +319,7 @@ void ListResolver::planPatches(const ChangeLine & line)
     }
     if (sections.empty() && !isCertain)
         addNote(line.line, uFromUtf8(itemSpecToText(line.item)) + UString(" isn't in the image"));
+    addItems(line.line, sections);
     for (size_t i = 0; i < sections.size(); i++)
         patchSection(line, sections[i]);
 }

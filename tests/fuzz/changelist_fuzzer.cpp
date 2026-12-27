@@ -33,6 +33,7 @@
 #include "../../common/listresolver.h"
 #include "../../common/types.h"
 #include "../../common/utef/changes.h"
+#include "../../common/utef/json.h"
 #include "../unit/image_helpers.h"
 #include "../unit/parsed_image.h"
 
@@ -221,10 +222,15 @@ static void checkListOf(const ParsedImage & image, const std::vector<ImageChange
         fail("the list of changes means others:", textOf(writeChangeList(list)));
 }
 
-// A list has to mean the same changes in the exchange format, whichever form it had
+// A list has to mean the same changes in the exchange format, whichever form it had. A name that isn't UTF-8 can't
+// stay as it is there, and names stand for what a file holds here
 static void checkExchanged(const ParsedImage & image, const ChangeList & list,
                            const std::vector<ImageChange> & changes, const std::string & input)
 {
+    for (const ChangeLine & line : list.lines) {
+        if (wholeCharacters(uToUtf8(line.file)) != uToUtf8(line.file))
+            return;
+    }
     const UByteArray text = writeUtefChanges(image, list, "UEFITool", "1");
     ChangeList again;
     std::vector<ListRemark> problems;

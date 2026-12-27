@@ -10,8 +10,7 @@ SET(COMMON_SOURCES
  filesystem.cpp
  utef/json.cpp
  utef/names.cpp
- utef/changes.cpp
- utef/changeswriter.cpp
+ utef/lines.cpp
  utef/places.cpp
  utef/treewriter.cpp
  ffsparser.cpp
@@ -272,6 +271,9 @@ SET(COMMON_BUILDER_SOURCES
  itemcopies.cpp
  listfiles.cpp
  listresolver.cpp
+ utef/changes.cpp
+ utef/changeswriter.cpp
+ utef/outcomewriter.cpp
  ffsbuilder.cpp
  packedstream.cpp
  layout.cpp

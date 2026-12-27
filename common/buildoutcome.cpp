@@ -157,19 +157,6 @@ UString faultOfUpdate(const UByteArray & bytes)
     return UString();
 }
 
-UString pathOf(const UModelIndex & index)
-{
-    UString rows;
-    for (UModelIndex item = index; item.isValid(); item = item.parent()) {
-        const UString row = usprintf("%u", (UINT32)item.row());
-        if (rows.isEmpty())
-            rows = row;
-        else
-            rows = row + UString(".") + rows;
-    }
-    return rows;
-}
-
 UString positionOf(const TreeModel & model, const UModelIndex & index)
 {
     if (!model.inImage(index))
@@ -186,7 +173,7 @@ static OutcomeLine lineOf(const UModelIndex & index, const UString & text)
 static BuildRefusal refusalOfKind(const UINT8 kind, const OutcomeLine & tried, const OutcomeLine & inTheWay,
                                   const UString & waysOut)
 {
-    const BuildRefusal refusal = { kind, ReplaceErrors::None, tried, inTheWay, waysOut };
+    const BuildRefusal refusal = { kind, ReplaceErrors::None, 0, tried, inTheWay, waysOut };
     return refusal;
 }
 
@@ -681,6 +668,7 @@ BuildRefusal refusalOf(const TreeModel & model, const ItemChanges & changes, con
     BuildRefusal refusal = refusalOfKind(RefusalKinds::Build, lineOf(result.index, UString()),
                                          lineOf(result.blockedBy, failed), UString(REPORT_IT));
     refusal.error = result.error;
+    refusal.missing = result.missing;
     switch (result.error) {
         case ReplaceErrors::NoSuchItem:
             refusal.tried.text = UString("The item of a change isn't in the image");

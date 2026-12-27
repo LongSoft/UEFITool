@@ -22,11 +22,18 @@ WITHOUT WARRANTIES OR REPRESENTATIONS OF ANY KIND, EITHER EXPRESS OR IMPLIED.
 #include "treemodel.h"
 #include "ubytearray.h"
 
+// The items that a line of a list means. A line that means none isn't there
+struct ResolvedLine {
+    UINT32 line;
+    std::vector<UModelIndex> items;
+};
+
 // The changes a list means in an image
 struct ResolvedList {
     std::vector<ImageChange> changes; // None if there is any problem
     std::vector<ListRemark> problems; // One about the list as a whole has the line 0
     std::vector<ListRemark> notes;
+    std::vector<ResolvedLine> lines;
     bool changesNothing; // The only problem is that no line changes anything
 
     ResolvedList() : changesNothing(false) { }

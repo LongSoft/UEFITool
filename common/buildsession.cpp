@@ -88,7 +88,11 @@ static BuildOutcome tryOnce(const ParsedImage & image, const ItemChanges & sorte
             + errorCodeToUString(status)
             + UString("\"");
         const OutcomeLine tried = { image.model.index(0, 0), text };
-        const BuildRefusal refusal = { RefusalKinds::NotParsed, ReplaceErrors::None, tried, OutcomeLine(),
+        const BuildRefusal refusal = { RefusalKinds::NotParsed,
+                                       ReplaceErrors::None,
+                                       0,
+                                       tried,
+                                       OutcomeLine(),
                                        UString("Take back the change that the image can't be read with") };
         outcome.isChanged = true;
         outcome.refusals.push_back(refusal);

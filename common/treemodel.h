@@ -285,4 +285,7 @@ inline UString UModelIndex::data(int role) const
 }
 #endif
 
+// Where an item is in the tree: its rows, such as 0.0.1. Empty for no item
+UString pathOf(const UModelIndex & index);
+
 #endif // TREEMODEL_H

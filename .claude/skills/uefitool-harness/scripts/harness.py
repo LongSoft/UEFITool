@@ -198,7 +198,8 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import bigendian, boottest, buildertool, buildstate, commits, coverage, distill, elfread  # noqa: E402
 import extractcompare, gallery, guicheck  # noqa: E402
 import info_audit, layoutcheck, lint, passes, platforms, rebuildcheck, replacecheck, rewrap  # noqa: E402
-import shape, snapread, steps, taskscheck, unitruns, vendorcheck, verifier, verifycheck  # noqa: E402
+import shape, snapread, steps, taskscheck, unitruns, utefschema, vendorcheck, verifier  # noqa: E402
+import verifycheck  # noqa: E402
 
 HOME = os.path.expanduser('~')
 REPO = os.path.abspath(os.path.join(os.path.dirname(__file__), '..', '..', '..', '..'))
@@ -2696,6 +2697,10 @@ def utef_faults(printed, code, image=None, data_path=None, has_info=False):
         return 'wrong start or end'
     if image is None:
         return '' if kinds == ['start', 'problem', 'end'] and end['exit'] != 'done' else 'not only a problem'
+
+    unfit = utefschema.stream_faults(printed.decode('utf-8'), utefschema.load(REPO))
+    if unfit:
+        return 'against the schema: ' + unfit[0]
 
     def file_of(data):
         return {'sha256': hashlib.sha256(data).hexdigest(), 'size': len(data)}
