@@ -37,7 +37,10 @@
 //   write FILE TEXT             gives a file another content
 //   lock FILE                   makes a file that nobody can read
 //   link FILE NEW               gives a file another name
-//   builder ARGUMENTS           runs UEFIBuild, and prints how it ended if that isn't well
+//   damage FILE OFFSET          changes a byte of a file, at an offset in hex digits
+//   same-as-list IMAGE LIST SAVED [RISK...]
+//                               runs UEFIBuild on an image with a list of changes and these risks allowed, and
+//                               prints whether a saved image is the same, or the first offset where it isn't
 //   press BUTTON                presses a button of the Builder tab
 //   raise DOCK                  brings a tab to the front, by its object name
 //   hide DOCK                   closes a tab, as the button in its title does
@@ -65,6 +68,8 @@ static const int CHECK_LIMIT_MS = 60000;
 static const int FILE_LIMIT_MS = 5000;
 static const char CHECKING[] = "Checking...";
 static const QRgb DARK = 0x2D2D2D; // Qt derives the other colors from it
+static const char BUILT[] = "built-from-list.bin"; // What UEFIBuild makes
+static const char ELSEWHERE[] = "elsewhere";       // The folder it runs in
 
 class Steps {
 public:
@@ -245,8 +250,10 @@ private:
             QFile::setPermissions(rest, QFile::Permissions());
         else if (step == "link")
             QFile::link(QFileInfo(rest.section(' ', 0, 0)).absoluteFilePath(), rest.section(' ', 1));
-        else if (step == "builder")
-            return runBuilder(rest);
+        else if (step == "damage")
+            return damage(rest.section(' ', 0, 0), rest.section(' ', 1).toLongLong(nullptr, 16));
+        else if (step == "same-as-list")
+            return sameAsList(rest.split(' '));
         else if (step == "press")
             return press(tab(), rest);
         else if (step == "raise")
@@ -607,16 +614,54 @@ private:
         return QString();
     }
 
-    static QString runBuilder(const QString & arguments)
+    struct BuilderRun {
+        int code;
+        QString errors;
+    };
+
+    // Runs UEFIBuild on an image with a list, and allows risks. The files of a list are relative to its own
+    // folder, so the program runs in another one
+    static BuilderRun buildFromList(const QString & image, const QString & list, const QStringList & risks)
     {
+        QDir().mkpath(ELSEWHERE);
+        QFile::remove(BUILT);
+        QStringList arguments = { QFileInfo(image).absoluteFilePath(), QFileInfo(list).absoluteFilePath(), "-o",
+                                  QFileInfo(BUILT).absoluteFilePath() };
+        for (const QString & risk : risks)
+            arguments << "--allow" << risk;
         QProcess process;
-        process.start(QString::fromLocal8Bit(qgetenv("UEFIBUILD")), arguments.split(' '));
+        process.setWorkingDirectory(ELSEWHERE);
+        process.start(QString::fromLocal8Bit(qgetenv("UEFIBUILD")), arguments);
         if (!process.waitForFinished(CHECK_LIMIT_MS))
-            return "UEFIBuild doesn't run";
-        if (process.exitCode() == 0)
-            return QString();
-        return QString("UEFIBuild ended with %1: ").arg(process.exitCode())
-            + QString::fromUtf8(process.readAllStandardError()).trimmed();
+            return { -1, "it doesn't run" };
+        return { process.exitCode(), QString::fromUtf8(process.readAllStandardError()).trimmed() };
+    }
+
+    // Where two files begin to differ, or -1
+    static qint64 firstDifference(const QByteArray & first, const QByteArray & second)
+    {
+        if (first == second)
+            return -1;
+        const qint64 size = std::min(first.size(), second.size());
+        const char* const end = first.constData() + size;
+        return std::mismatch(first.constData(), end, second.constData()).first - first.constData();
+    }
+
+    static QString sameAsList(const QStringList & words)
+    {
+        if (words.size() < 3)
+            return "it needs an image, a list and a saved image";
+        if (!QFile::exists(words[2]))
+            return words[2] + " isn't there";
+        const BuilderRun run = buildFromList(words[0], words[1], words.mid(3));
+        if (run.code != 0)
+            return QString("UEFIBuild ended with %1: ").arg(run.code) + run.errors;
+        const qint64 offset = firstDifference(bytesOf(BUILT), bytesOf(words[2]));
+        QString result("same");
+        if (offset >= 0)
+            result = QString("differs at %1h").arg(QString::number(offset, 16).toUpper());
+        say("same-as-list: " + result);
+        return QString();
     }
 
     QString topLine() const
@@ -937,17 +982,32 @@ private:
         return parts.join(" | ");
     }
 
+    static QByteArray bytesOf(const QString & name)
+    {
+        QFile file(name);
+        return file.open(QFile::ReadOnly) ? file.readAll() : QByteArray();
+    }
+
     static QString comparison(const QString & first, const QString & second)
     {
-        QByteArray bytes[2];
-        const QString names[] = { first, second };
-        for (int i = 0; i < 2; i++) {
-            QFile file(names[i]);
-            if (!file.open(QFile::ReadOnly))
-                return names[i] + " isn't there";
-            bytes[i] = file.readAll();
+        for (const QString & name : { first, second }) {
+            if (!QFileInfo(name).isReadable())
+                return name + " isn't there";
         }
-        return bytes[0] == bytes[1] ? "same" : "different";
+        return bytesOf(first) == bytesOf(second) ? "same" : "different";
+    }
+
+    static QString damage(const QString & name, const qint64 offset)
+    {
+        QByteArray bytes = bytesOf(name);
+        if (offset < 0 || offset >= bytes.size())
+            return "the file has no such byte";
+        bytes[(int)offset] = (char)~bytes.at((int)offset);
+        QFile file(name);
+        if (!file.open(QFile::WriteOnly))
+            return "it can't be written";
+        file.write(bytes);
+        return QString();
     }
 
     static QString write(const QString & name, const QString & text)

@@ -793,9 +793,8 @@ SCENARIOS = {
         select 0.1.0
         tell tree
           > tree: current 0.1.0 | Padding file | File
-        builder image.bin list.txt -o built.bin
-        compare new.bin built.bin
-          > compare: same
+        same-as-list image.bin list.txt new.bin
+          > same-as-list: same
         '''),
     'a list of changes': (files_of_lists, '''
         tell action actionLoadChanges
@@ -845,6 +844,11 @@ SCENARIOS = {
         file again.txt
         compare list.txt again.txt
           > compare: same
+        do actionSaveImageFile
+        file new.bin
+        answer No
+        same-as-list image.bin list.txt new.bin
+          > same-as-list: same
         do actionLoadChanges
         file twice.txt
         tell dialog
@@ -1052,9 +1056,8 @@ SCENARIOS = {
         tell dialog
           > dialog: message | Image saved. Open the modified image? | No, Yes*
         answer No
-        builder image.bin list.txt -o built.bin
-        compare new.bin built.bin
-          > compare: same
+        same-as-list image.bin list.txt new.bin
+          > same-as-list: same
         tell tree
           > tree: current 0.0.0 | AAAAAAAA-0000-0000-0000-000000000000 | File
           > tree: 0.0.0 | AAAAAAAA-0000-0000-0000-000000000000 | Replace | File
@@ -1067,6 +1070,28 @@ SCENARIOS = {
         select 0.0.0
         tell tree
           > tree: current 0.0.0 | CCCCCCCC-0000-0000-0000-000000000000 | File
+        '''),
+    'a saved image that was damaged': (files_of_volume, '''
+        open image.bin
+        select 0.0.0
+        do actionReplace
+        file c.ffs
+        settle
+        do actionSaveChanges
+        file list.txt
+        do actionSaveImageFile
+        file new.bin
+        answer No
+        same-as-list image.bin list.txt new.bin
+          > same-as-list: same
+        damage new.bin 1234
+        same-as-list image.bin list.txt new.bin
+          > same-as-list: differs at 1234h
+        write new.bin
+        same-as-list image.bin list.txt new.bin
+          > same-as-list: differs at 0h
+        same-as-list image.bin list.txt missing.bin
+          > failed: missing.bin isn't there
         '''),
     'replace a microcode update by a larger one': (files_of_microcode, '''
         open image.bin
@@ -1097,13 +1122,12 @@ SCENARIOS = {
         file new.bin
         tell dialog
           > dialog: message | Image saved. Open the modified image? | No, Yes*
+        same-as-list image.bin list.txt new.bin recovery
+          > same-as-list: same
         answer Yes
         select 0.0.1.1
         tell info
           > info: Base: 1800h
-        builder image.bin list.txt -o built.bin --allow recovery
-        compare new.bin built.bin
-          > compare: same
         do actionReplace
         file huge.bin
         settle
@@ -1150,13 +1174,12 @@ SCENARIOS = {
         do actionSaveImageFile
         answer Yes
         file new.bin
+        same-as-list image.bin list.txt new.bin recovery
+          > same-as-list: same
         answer Yes
         select 0.0.1.1
         tell info
           > info: Base: 1400h
-        builder image.bin list.txt -o built.bin --allow recovery
-        compare new.bin built.bin
-          > compare: same
         '''),
     'save before the check has ended': (files_of_packed, '''
         open image.bin
@@ -1183,9 +1206,8 @@ SCENARIOS = {
         answer No
         do actionSaveChanges
         file list.txt
-        builder image.bin list.txt -o built.bin
-        compare new.bin built.bin
-          > compare: same
+        same-as-list image.bin list.txt new.bin
+          > same-as-list: same
         '''),
     'close while the changes are checked': (files_of_packed, '''
         open image.bin
@@ -1301,9 +1323,8 @@ SCENARIOS = {
         answer No
         do actionSaveChanges
         file list.txt
-        builder image.bin list.txt -o built.bin --allow own-file
-        compare new.bin built.bin
-          > compare: same
+        same-as-list image.bin list.txt new.bin own-file
+          > same-as-list: same
         '''),
     'what is refused is not saved': (files_of_volume, '''
         open image.bin
