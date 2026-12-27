@@ -241,6 +241,8 @@ UString itemTypeToUString(const UINT8 type)
         case Types::DstrPage:                   return UString("DStr page");
         case Types::Var2Store:                  return UString("VAR2 store");
         case Types::Var2Entry:                  return UString("VAR2 entry");
+        case Types::GpnvStore:                  return UString("GPNV store");
+        case Types::GpnvBlock:                  return UString("GPNV block");
     }
 
     return usprintf("Unknown %02Xh", type);

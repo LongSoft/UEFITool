@@ -302,6 +302,9 @@ enum ItemTypes : UINT8 {
     // Pictures one behind the other in a section, which setup shows
     PictureList,
     HpVolumeSignature,
+    // ASUS's log of the machine's data, and one version of a piece of it
+    GpnvStore,
+    GpnvBlock,
 };
 }
 

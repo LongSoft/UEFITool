@@ -105,6 +105,7 @@ HEADERS += uefitool.h \
  ../common/formats/apple/apple_sysf.h \
  ../common/formats/asus/asus_backup_store.h \
  ../common/formats/asus/asus_controller_firmware.h \
+ ../common/formats/asus/asus_gpnv.h \
  ../common/formats/coreboot/coreboot_archive.h \
  ../common/formats/coreboot/coreboot_cbfs.h \
  ../common/formats/coreboot/coreboot_flash_map.h \
@@ -370,6 +371,7 @@ SOURCES += uefitool_main.cpp \
  ../common/formats/apple/apple_sysf.cpp \
  ../common/formats/asus/asus_backup_store.cpp \
  ../common/formats/asus/asus_controller_firmware.cpp \
+ ../common/formats/asus/asus_gpnv.cpp \
  ../common/formats/coreboot/coreboot_archive.cpp \
  ../common/formats/coreboot/coreboot_cbfs.cpp \
  ../common/formats/coreboot/coreboot_flash_map.cpp \

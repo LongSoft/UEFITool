@@ -23,6 +23,7 @@
 #include "apple/apple_sysf.h"
 #include "asus/asus_backup_store.h"
 #include "asus/asus_controller_firmware.h"
+#include "asus/asus_gpnv.h"
 #include "controllers/cypress_firmware.h"
 #include "controllers/ene_firmware.h"
 #include "controllers/infineon_firmware.h"
@@ -123,6 +124,8 @@ static const RawAreaFormat formatTable[] = {
       amiRomLayoutSize, parseAmiRomLayout },
     { ASUS_BACKUP_SIGNATURE, WHOLE_VALUE, 0, Types::AsusBackupStore, 0,
       asusBackupStoreSize, parseAsusBackupStore },
+    { ASUS_GPNV_SIGNATURE, WHOLE_VALUE, 0, Types::GpnvStore, 0,
+      asusGpnvSize, parseAsusGpnv },
     { COREBOOT_ARCHIVE_SIGNATURE, WHOLE_VALUE, 0, Types::CorebootArchive, 0,
       corebootArchiveSize, parseCorebootArchive },
     { CBFS_FILE_SIGNATURE, WHOLE_VALUE, 0, Types::CbfsFileSystem, 0,

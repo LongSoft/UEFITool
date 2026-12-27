@@ -1,6 +1,6 @@
 # Formats of ASUS
 
-Two formats of ASUS, which don't belong together.
+Three formats of ASUS, which don't belong together.
 
 ## Formats
 
@@ -8,3 +8,4 @@ Two formats of ASUS, which don't belong together.
 |--------|------------|
 | [ASUS backup store](asus_backup_store.md) | data of a single board |
 | [ASUS firmware of controllers](asus_controller_firmware.md) | firmware of the controllers in handhelds |
+| [ASUS GPNV store](asus_gpnv.md) | a log with data of a single machine |
