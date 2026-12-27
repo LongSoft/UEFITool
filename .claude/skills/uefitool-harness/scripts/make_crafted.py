@@ -1328,6 +1328,16 @@ def guided_chain(size):
     return bytes(out) + b'\x5c' * (size - len(out))
 
 
+def damaged_sections(size):
+    """A run of CRC32 GUID-defined sections of 24 bytes whose data would start behind them, and a real PE32 section
+    at its end, so that the run looks real up to the first section that is parsed"""
+    crc32 = uuid.UUID('FC1BCDB0-7D31-49AA-936A-A4600D9DD083').bytes_le
+    one = struct.pack('<I', 24 | 0x02000000) + crc32 + struct.pack('<HH', 0x100, 0)
+    last = section(0x10, pe32_plus_image(0x200, 0x40, b'\xc3' * 0x40))
+    run = one * ((size - len(last)) // len(one)) + last
+    return run + b'\x5c' * (size - len(run))
+
+
 def pe_run(size):
     """PE headers every 200h bytes, each with a section claiming 16 MB of raw data"""
     header = bytearray(0x40)
@@ -1352,6 +1362,7 @@ BRUTE_FORCE_FILLS = {
     'mz-fill': lambda size: fill(b'MZ', size),
     'nvar-run': nvar_run,
     'guided-chain': guided_chain,
+    'damaged-sections': damaged_sections,
     'pe-run': pe_run,
 }
 

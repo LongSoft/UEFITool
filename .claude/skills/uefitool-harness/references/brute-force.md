@@ -22,6 +22,8 @@ below them. Its detectors run at every offset of every leaf.
   - A detector's first test is inline and cheap: a call into another file at every offset doubled one cost.
   - A probe that walks a run and then rejects it still pays for the walk, or skips past the run; otherwise
     every start inside the run walks the rest of it again.
+  - A chain of sections that ends in a broken one is walked again from each of its sections, so the walk is paid
+    for too. The crafted fill `damaged-sections` is made of such chains.
   - The `bf-*` worst cases come at 4 and 16 MB: run `harness.py worst-case bf-` after any change to a
     detector's walk or accept rule.
 - **Review:** compare a `bruteforce-nonqt` work dir with the normal baselines (`--against qt`): `changes
