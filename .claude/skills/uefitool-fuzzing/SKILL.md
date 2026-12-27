@@ -66,13 +66,18 @@ their own watchers and word-split paths.
   - `scripts/make_amd_seeds.py <corpus> <out>` makes the AMD seeds;
   - `fuzz.py unit-seeds` takes the images that the unit tests build, which have small, valid ones of every format,
     and adds those that reach code no seed reaches yet. Run it before a campaign for new code: a format that
-    no seed holds is hardly ever found by chance (`--test 'NAME*'` takes the images of some tests alone);
+    no seed holds is hardly ever found by chance (`--test 'NAME*'` takes the images of some tests alone). It fills
+    the image target, or `--target bruteforce` or `fit`; the other targets take pieces, not images;
   - the `fuzzreplay` and `fuzzreplay_bruteforce` CTests of the fuzz build replay `fuzz-regressions` and
     `crafted` through the image and brute-force targets.
 - **A few large seeds, the rest small:** they decide the speed of a target. With seeds of 30 to 64 KB a packer ran
   5 times in a second, with seeds of up to 3 KB four times as often. Before the first campaign of a target, time
   single inputs of the largest size, and lower its `-max_len` until it does some hundred in a second.
-- **Does a seed hold it?** Count the inputs that hold what the new code reads, before the start.
+- **Do the inputs reach the new code?** `fuzz.py reach TARGET --base REF` runs the inputs once and names the
+  functions changed since REF that none of them reaches. Such a function needs a seed before the campaign, or "no
+  artifacts" says nothing about it. `--every N` takes a part of a large corpus. Write a unit test whose image gets
+  there, and `unit-seeds --test` makes the seed of it.
+- **The reader of a new library** gets a target and some minutes before the program uses it.
 - **An interpreter or a reader of small inputs** gets random programs first, put together from awkward pieces, such
   as values at the edges of a range: 100,000 take less than a minute, without a target.
 - **A new target** has to reach every step, or it passes the others and is silently left out of one:
@@ -91,12 +96,13 @@ their own watchers and word-split paths.
 
 ## A campaign
 
-1. **Start:** `harness.py build --only fuzz`, then `fuzz.py start N --hours 8`. The workers of all targets together
-   take every core but two: the same number for each target, but at least one, and the rest for the image target.
-   With fewer than 16 cores that leaves none free, so name the targets. `--split image=2,nvram=2,me=1,fit=2,amd=5`
-   sets the workers per target, and a target it doesn't name doesn't start. Give a new or changed parser the
-   largest share, and leave two cores free so builds stay fast (`start` warns otherwise). A laptop needs its power
-   supply, or it sleeps: `pmset -g batt` tells on a Mac.
+1. **Start:** `harness.py build --only fuzz`, `fuzz.py reach` for new code (Seeds, above), then
+   `fuzz.py start N --hours 8`. The workers of all targets together take every core but two: the same number for
+   each target, but at least one, and the rest for the image target. As every target gets one, a computer with few
+   cores has none left then: name the targets. `--split image=2,nvram=2,me=1,fit=2,amd=5` sets the workers per
+   target, and a target it doesn't name doesn't start. Give a new or changed parser the largest share, and leave
+   two cores free so builds stay fast (`start` warns otherwise). A laptop needs its power supply, or it sleeps:
+   `pmset -g batt` tells on a Mac.
 2. **Watch:** `fuzz.py status N` shows coverage, corpus size, runs, speed and artifacts by kind. Look at the speed
    in the first minutes: a target that runs once in a second finds nothing. In the background, `fuzz.py wait N`
    prints the status when the campaign ends. A target first reads its whole corpus, which takes ten minutes and

@@ -15,8 +15,10 @@ Run with python3 -I. Layout: ~/UEFITool-fuzz/{programs,corpus,seeds,artifacts<N>
                                optionally save the images they become (UEFITOOL_FUZZ_IMAGE) for regressions
   verify IMAGE... [--old F] [--new T]          an image must fail on the old code and pass on the new one;
                                an image triage named bruteforce-* runs with the brute-force search on
-  unit-seeds [--test NAME*]... [--target image|bruteforce]   build the unit tests in a copy that saves each image
-                               they parse, and add those to the seeds that reach code no seed reaches yet
+  unit-seeds [--test NAME*]... [--target image|bruteforce|fit]   build the unit tests in a copy that saves each
+                               image they parse, and add those to the seeds that reach code no seed reaches yet
+  reach TARGET [--base REF] [--every N]   run the inputs of a target once, and name the functions and lines of
+                               common/ changed since REF (default HEAD) that none of them reaches
   regress-add IMAGE...         copy images into fuzz-regressions and record their baselines on every backend
                                of the set, the brute-force ones included
 """
@@ -32,7 +34,12 @@ REGRESSIONS = os.path.join(os.environ.get('UEFITOOL_CORPUS', os.path.join(HOME, 
                            'fuzz-regressions')
 HARNESS = os.path.join(REPO, '.claude', 'skills', 'uefitool-harness', 'scripts', 'harness.py')
 sys.path.insert(0, os.path.dirname(HARNESS))
-import buildstate, steps  # noqa: E402
+import buildstate, fitread, lint, steps  # noqa: E402
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import reach  # noqa: E402
+
+# Where tests/fuzz/fuzz_common.h puts the input of the fit target
+FIT_VOLUME_SIZE, FIT_INPUT_OFFSET = 0x80000, 0x60
 
 PROGRAMS = os.path.join(F, 'programs')
 PARSER = os.path.join('common', 'ffsparser.cpp')
@@ -373,6 +380,20 @@ def save_images_in(source):
         f.write(with_saved_images(text))
 
 
+def fit_input(image):
+    """The input that puts an image with a FIT where the target reads its input: at the end of the last 512 KB
+    below 4 GB, so that all addresses still hold, with the table at its start, where the target's pointer leads.
+    None for an image without a FIT"""
+    first = next((fit for fit in fitread.fits_of(image) if not fit.swap), None) if image else None
+    if first is None:
+        return None
+    count = int.from_bytes(image[first.offset + 8:first.offset + 11], 'little')
+    table = image[first.offset:first.offset + count * fitread.ENTRY_SIZE]
+    volume = (b'\xFF' * FIT_VOLUME_SIZE + image[:first.top])[-FIT_VOLUME_SIZE:]
+    data = volume[FIT_INPUT_OFFSET:-FIT_INPUT_OFFSET]
+    return table + data[len(table):]
+
+
 def cmd_unit_seeds(a):
     """The unit tests build small, valid images of every format, also of those that no other seed has"""
     binary, folder, _, options = TARGETS[a.target]
@@ -397,10 +418,12 @@ def cmd_unit_seeds(a):
         if r.returncode:
             sys.exit('the unit tests fail:\n' + r.stdout.decode('utf-8', 'replace')[-2000:])
         for name in os.listdir(saved):
-            path = os.path.join(saved, name)
-            with open(path, 'rb') as f:
-                digest = hashlib.sha1(f.read()).hexdigest()
-            shutil.move(path, os.path.join(images, digest))
+            with open(os.path.join(saved, name), 'rb') as f:
+                data = f.read()
+            data = fit_input(data) if a.target == 'fit' else data
+            if data is not None:
+                with open(os.path.join(images, hashlib.sha1(data).hexdigest()), 'wb') as f:
+                    f.write(data)
         count = len(os.listdir(images))
         r = subprocess.run([fuzzer, '-merge=1'] + options + [seeds, images], stdout=subprocess.PIPE,
                            stderr=subprocess.STDOUT, env=ENV)
@@ -408,6 +431,42 @@ def cmd_unit_seeds(a):
             sys.exit('the merge fails:\n' + r.stdout.decode('utf-8', 'replace')[-2000:])
     new = len(os.listdir(seeds)) - before
     print('%d images of the unit tests, %d of them new seeds in %s' % (count, new, seeds))
+
+
+def changed_code(base):
+    """The lines of the parsers added since base, by file"""
+    added = {}
+    for path, number, _ in lint.added_lines(REPO, base, ['common/*.cpp']):
+        if not path.endswith('_tests.cpp'):
+            added.setdefault(path, set()).add(number)
+    return added
+
+
+def cmd_reach(a):
+    """A campaign says nothing about code that no input reaches, and it hardly finds the way there by itself"""
+    binary, folder, _, options = TARGETS[a.target]
+    build = os.path.join(BUILDS, 'fuzz')
+    why = None if a.as_built else buildstate.problem(build, buildstate.source_hash(REPO))
+    if why or not os.path.exists(os.path.join(build, binary)):
+        sys.exit('fuzz build: %s: run harness.py build --only fuzz first' % (why or 'no ' + binary))
+    added = changed_code(a.base)
+    if not added:
+        sys.exit('no source of the parsers changed since ' + a.base)
+    folders = [os.path.join(folder, kind) for kind in ('corpus', 'seeds')]
+    inputs = [os.path.join(place, name) for place in folders if os.path.isdir(place)
+              for name in sorted(os.listdir(place)) if os.path.isfile(os.path.join(place, name))][::a.every]
+    print('%d inputs of %s' % (len(inputs), a.target))
+    try:
+        parts = reach.replay(os.path.join(build, binary), inputs, options, a.jobs, ENV)
+        found = reach.changed_functions(parts, added)
+    except ValueError as e:
+        sys.exit(str(e))
+    for path, name, line, covered, missing in found:
+        if not covered:
+            print('not reached: %s (%s:%d)' % (name, path, line))
+        elif missing:
+            print('%s (%s:%d): never reached: %s' % (name, path, line, ' '.join(map(str, missing))))
+    print('%d of %d changed functions reached' % (sum(f[3] for f in found), len(found)))
 
 
 def cmd_regress_add(a):
@@ -441,7 +500,13 @@ def main():
     s.add_argument('--images'); s.add_argument('--timeout', type=int, default=60)
     s = sub.add_parser('verify'); s.add_argument('images', nargs='+')
     s.add_argument('--old'); s.add_argument('--new')
-    s = sub.add_parser('unit-seeds'); s.add_argument('--target', default='image', choices=('image', 'bruteforce'))
+    s = sub.add_parser('reach'); s.add_argument('target', choices=TARGETS)
+    s.add_argument('--base', default='HEAD', help='what the changes are since; HEAD for uncommitted ones')
+    s.add_argument('--every', type=int, default=1, help='take only each Nth input')
+    s.add_argument('--jobs', type=int, default=max(1, (os.cpu_count() or 4) // 2))
+    s.add_argument('--as-built', action='store_true', help='also with a fuzzer built from other sources')
+    s = sub.add_parser('unit-seeds')
+    s.add_argument('--target', default='image', choices=('image', 'bruteforce', 'fit'))
     s.add_argument('--test', metavar='NAME*', action='append', default=[],
                    help='only the images of the unit tests with this name; can be given several times')
     s = sub.add_parser('regress-add'); s.add_argument('images', nargs='+')

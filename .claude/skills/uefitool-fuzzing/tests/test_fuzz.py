@@ -17,7 +17,7 @@ FUZZ, BUILDS = tempfile.mkdtemp(), tempfile.mkdtemp()
 LONGEST_START = 30  # Seconds until a test fails whose program did nothing
 os.environ['UEFITOOL_FUZZ'], os.environ['UEFITOOL_BUILDS'] = FUZZ, BUILDS
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', 'scripts'))
-import fuzz  # noqa: E402
+import fuzz, reach  # noqa: E402
 
 
 def run_quietly(command, a):
@@ -227,6 +227,70 @@ class UnitSeeds(unittest.TestCase):
         _, stopped, commands, _ = self.run_tests(test_code=1)
         self.assertIn('the unit tests fail', stopped)
         self.assertEqual(commands[-1][0], 'uefitool_unit_tests')
+
+
+class FitSeeds(unittest.TestCase):
+    """The target puts its input 60h bytes behind the start of the last 512 KB below 4 GB, with the FIT in front"""
+    def image(self, size):
+        fit = bytearray(32)
+        fit[0:8], fit[8:12], fit[12:14] = b'_FIT_   ', (2).to_bytes(4, 'little'), b'\x00\x01'
+        fit[16:20], fit[30] = (0xFFFFF000).to_bytes(4, 'little'), 1
+        image = bytearray(b'\x11' * size)
+        image[-0x800:-0x800 + 32] = fit
+        image[-0x40:-0x3C] = (0x100000000 - 0x800).to_bytes(4, 'little')
+        return bytes(image), bytes(fit)
+
+    def test_the_table_comes_first_and_every_address_still_leads_to_its_data(self):
+        for size in (0x10000, 0x80000, 0x100000):
+            image, fit = self.image(size)
+            data = fuzz.fit_input(image)
+            self.assertEqual(len(data), 0x80000 - 2 * 0x60)
+            self.assertEqual(data[:32], fit)
+            # What is at an address of the image is in the target's volume at the same one
+            self.assertEqual(data[0x80000 - 0x1000 - 0x60:][:16], image[-0x1000:][:16])
+            self.assertEqual(data[0x80000 - 0x800 - 0x60:][:32], fit)
+
+    def test_an_image_without_a_table_gives_no_input(self):
+        self.assertIsNone(fuzz.fit_input(b'\x11' * 0x10000))
+        self.assertIsNone(fuzz.fit_input(b''))
+
+
+class Reach(unittest.TestCase):
+    LOG = '\n'.join(['INFO: seed corpus: files: 3',
+                     'COVERED_FUNC: hits: 5 edges: 3/6 parseOne(UByteArray const&) /r/common/one.cpp:10',
+                     '  UNCOVERED_PC: /r/common/one.cpp:12', '  UNCOVERED_PC: /r/common/one.cpp:14',
+                     'UNCOVERED_FUNC: hits: 0 edges: 0/4 parseTwo(int) /r/common/one.cpp:20',
+                     'COVERED_FUNC: hits: 1 edges: 1/1 other() /r/common/other.cpp:1'])
+
+    def test_the_changed_lines_that_no_input_reaches_are_found(self):
+        functions = reach.functions_of(self.LOG)
+        self.assertEqual([(f.name, f.line, f.covered, sorted(f.missing)) for f in functions],
+                         [('parseOne', 10, True, [12, 14]), ('parseTwo', 20, False, []), ('other', 1, True, [])])
+        found = reach.changed_functions([functions], {'common/one.cpp': {11, 12, 21}})
+        self.assertEqual(found, [('common/one.cpp', 'parseOne', 10, True, [12]),
+                                 ('common/one.cpp', 'parseTwo', 20, False, [21])])
+
+    def test_a_list_that_names_files_without_their_folders_is_read_too(self):
+        # libFuzzer does so on some systems. No changed file was found then, and "0 of 0 reached" looked fine
+        functions = reach.functions_of(self.LOG.replace('/r/common/', ''))
+        found = reach.changed_functions([functions], {'common/one.cpp': {12, 21}})
+        self.assertEqual([(f[1], f[3]) for f in found], [('parseOne', True), ('parseTwo', False)])
+
+    def test_no_changed_function_in_the_list_is_no_pass(self):
+        with self.assertRaisesRegex(ValueError, 'none of the changed.*common/three.cpp'):
+            reach.changed_functions([reach.functions_of(self.LOG)], {'common/three.cpp': {1}})
+
+    def test_a_line_that_one_part_of_the_inputs_reaches_counts(self):
+        further = self.LOG.replace('  UNCOVERED_PC: /r/common/one.cpp:12\n', '')
+        further = further.replace('UNCOVERED_FUNC: hits: 0 edges: 0/4', 'COVERED_FUNC: hits: 1 edges: 1/4')
+        parts = [reach.functions_of(self.LOG), reach.functions_of(further)]
+        found = reach.changed_functions(parts, {'common/one.cpp': {12, 21}})
+        self.assertEqual(found, [('common/one.cpp', 'parseOne', 10, True, []),
+                                 ('common/one.cpp', 'parseTwo', 20, True, [])])
+
+    def test_a_list_without_a_covered_function_means_that_the_names_are_missing(self):
+        with self.assertRaisesRegex(ValueError, 'no function'):
+            reach.changed_functions([[]], {'common/one.cpp': {12}})
 
 
 class Verify(unittest.TestCase):
