@@ -28,6 +28,11 @@ bool canRunInPlace(const UINT8 fileType)
         || fileType == EFI_FV_FILETYPE_COMBINED_PEIM_DRIVER;
 }
 
+static bool isImageSection(const UINT8 type)
+{
+    return type == EFI_SECTION_PE32 || type == EFI_SECTION_TE;
+}
+
 // The size a section states, in version 3 also behind its header. 0 for a section that isn't there as a whole
 static UINT32 statedSectionSize(const ByteReader & reader, const UINT64 offset, const UINT8 ffsVersion,
                                 EFI_COMMON_SECTION_HEADER & header)
@@ -53,8 +58,7 @@ static std::vector<NewImage> imagesFrom(const UByteArray & item, const UINT32 st
         if (size == 0)
             break;
         readSectionSizes(item.mid((int)offset, (int)sizeof(EFI_COMMON_SECTION_HEADER2)), facts);
-        const bool isImage = header.Type == EFI_SECTION_PE32 || header.Type == EFI_SECTION_TE;
-        if (isImage && size > facts.headerSize) {
+        if (isImageSection(header.Type) && size > facts.headerSize) {
             const NewImage image = { (UINT32)offset + facts.headerSize, size - facts.headerSize };
             images.push_back(image);
         }
@@ -74,7 +78,18 @@ std::vector<NewImage> imagesInFile(const UByteArray & file, const UINT8 ffsVersi
 
 std::vector<NewImage> imagesInSection(const UByteArray & section, const UINT8 ffsVersion)
 {
+    std::vector<NewImage> images;
+    EFI_COMMON_SECTION_HEADER header;
+    if (!ByteReader(section).read(0, header) || !isImageSection(header.Type))
+        return images;
     FieldFacts facts = { };
     facts.ffsVersion = ffsVersion;
-    return imagesFrom(section, 0, facts);
+    readSectionSizes(section, facts);
+    // The header can still state the size of the data that was there before
+    const UINT32 size = (UINT32)section.size();
+    if (size > facts.headerSize) {
+        const NewImage image = { facts.headerSize, size - facts.headerSize };
+        images.push_back(image);
+    }
+    return images;
 }

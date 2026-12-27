@@ -1479,6 +1479,30 @@ TEST_CASE("Code that states the base of the code it replaces is left as it is")
     }
 }
 
+TEST_CASE("Code that replaces the body of a section is linked for its place, whatever its size")
+{
+    const UINT32 volumeAddress = 0x820000;
+    const size_t headers = sizeof(EFI_FFS_FILE_HEADER) + sizeof(EFI_COMMON_SECTION_HEADER);
+    const UINT32 address = volumeAddress + 0x48 + (UINT32)(ALIGN8(fileWith('A', 0x100).size()) + headers);
+    const size_t start = sizeof(EFI_COMMON_SECTION_HEADER);
+    const std::string more(0x40, '\0');
+    const std::string bodies[] = { teLinkedFor(address).substr(start), teLinkedFor(address).substr(start) + more };
+    const std::string otherBodies[] = { teLinkedFor(0x1000).substr(start),
+                                        teLinkedFor(0x1000).substr(start) + more };
+    for (size_t i = 0; i < 4; i++) {
+        CAPTURE(i);
+        const Parsed before(volumeWithModuleM(volumeAddress, ffsSection(EFI_SECTION_TE, bodies[i / 2])));
+        std::string image;
+        std::vector<BuildLogEntry> log;
+        const ItemChanges changes = replacing(before.raw('M'), otherBodies[i % 2], true);
+        REQUIRE(built(before, changes, image, &log).error == ReplaceErrors::None);
+        CHECK(countOf(log, BuildResults::NotLinked) == 0);
+        const Parsed after(image);
+        CHECK(textOf(after.model.body(after.raw('M'))) == bodies[i % 2]);
+        CHECK(after.messages == before.messages);
+    }
+}
+
 // A PE32 module linked for the address given that asks for an alignment of 1000h, as many in firmware do
 static std::string peAskingForPage(const UINT32 address)
 {
