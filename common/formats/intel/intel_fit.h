@@ -44,6 +44,7 @@ enum FitMessage {
     CandidateNotReferenced = MessageFormats::Fit + 13,
     Found = MessageFormats::Fit + 14,
     AcmMissing = MessageFormats::Fit + 15,
+    TooManyEntries = MessageFormats::Fit + 16,
 };
 }
 
@@ -72,8 +73,8 @@ typedef struct INTEL_FIT_ENTRY_ {
 // The first entry is the header, with the signature in place of the address
 #define INTEL_FIT_SIGNATURE      0x2020205F5449465FULL // "_FIT_   "
 #define INTEL_FIT_HEADER_VERSION 0x0100
-// Larger tables are damaged or made up, and an item for each entry would only fill the tree
-#define INTEL_FIT_MAX_ITEM_ENTRIES 0x100
+// Larger tables are damaged or made up. Each entry is followed, and would only fill the tree
+#define INTEL_FIT_MAX_ENTRIES 0x100
 // An entry that points here leads nowhere
 #define INTEL_FIT_ADDRESS_PLACEHOLDER 0xFFFFFFFFULL
 // The sizes of startup modules are counted in units of this many bytes

@@ -54,6 +54,8 @@ enum AcmMessage {
 #define INTEL_ACM_HEADER_VERSION_4_0 0x00040000
 #define INTEL_ACM_HEADER_VERSION_5_4 0x00050004
 
+#define INTEL_ACM_MAX_KEY_SIZE 0x400
+
 // Version 0.0 states the exponent of its key, the ones after it all have this one
 #define INTEL_ACM_HARDCODED_RSA_EXPONENT 0x10001
 #define INTEL_ACM_OLD_RSA_EXPONENT       0x11

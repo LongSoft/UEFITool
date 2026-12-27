@@ -226,6 +226,9 @@ bool addUnpackedMeModule(ParserContext & context, const UModelIndex & index, con
     return valid;
 }
 
+// How often the size of a partition is read at most for the metadata of its modules
+static const UINT32 MAX_METADATA_READS = 8;
+
 // The module attributes extension of a metadata entry, which gives the compressed size of its module, or nothing
 // when the entry has none. Of several, the last one counts
 static UByteArray cpdModuleAttributes(const UByteArray & metadata)
@@ -246,6 +249,20 @@ static UByteArray cpdModuleAttributes(const UByteArray & metadata)
         offset += extHeader.Length;
     }
     return attributes;
+}
+
+// The same for an entry of a table. The entries of a damaged table can all name the same bytes, so only a few
+// times the size of the partition is read for all of them, and the rest have no attributes
+static UByteArray attributesOfEntry(const UByteArray & partition, const CPD_ENTRY & entry, UINT64 & budget)
+{
+    const UINT32 offset = entry.Offset.Offset;
+    if (offset >= (UINT32)partition.size())
+        return UByteArray();
+    const UINT32 size = std::min((UINT32)entry.Length, (UINT32)partition.size() - offset);
+    if (size > budget)
+        return UByteArray();
+    budget -= size;
+    return cpdModuleAttributes(partition.mid(offset, size));
 }
 
 UINT32 cpdPartitionSize(const UByteArray & region, const UINT64 offset)
@@ -303,12 +320,12 @@ static std::map<UString, UINT32> cpdModuleLengths(const UByteArray & partition,
                                                   const std::vector<CPD_ENTRY> & entries)
 {
     std::map<UString, UINT32> lengths;
+    UINT64 budget = (UINT64)partition.size() * MAX_METADATA_READS;
     for (size_t i = 0; i < entries.size(); i++) {
         UString name = cpdEntryName(entries[i]);
         if (!name.endsWith(".met") || entries[i].Offset.Offset >= (UINT32)partition.size())
             continue;
-        const UByteArray attributes =
-            cpdModuleAttributes(partition.mid(entries[i].Offset.Offset, entries[i].Length));
+        const UByteArray attributes = attributesOfEntry(partition, entries[i], budget);
         CPD_EXT_MODULE_ATTRIBUTES header;
         if (!ByteReader(attributes).read(0, header))
             continue;
@@ -529,6 +546,7 @@ USTATUS parseCpdRegion(ParserContext & context, const UByteArray & region, const
                                                   sizeof(partitions[j].ptEntry.EntryName));
         partitionsByName.insert(std::make_pair(partitionName, j));
     }
+    UINT64 metadataBudget = (UINT64)region.size() * MAX_METADATA_READS;
     UINT32 i = 1; // manifest is index 0, .met partitions start at index 1
     while (i < partitions.size()) {
         name = uFromLatin1(reinterpret_cast<const char*>(partitions[i].ptEntry.EntryName),
@@ -544,8 +562,7 @@ USTATUS parseCpdRegion(ParserContext & context, const UByteArray & region, const
         }
 
         // Without a module attributes extension, the length of the module stays unknown
-        const UByteArray partition = region.mid(partitions[i].ptEntry.Offset.Offset, partitions[i].ptEntry.Length);
-        const UByteArray attributes = cpdModuleAttributes(partition);
+        const UByteArray attributes = attributesOfEntry(region, partitions[i].ptEntry, metadataBudget);
         CPD_EXT_MODULE_ATTRIBUTES attrHeader;
         UINT32 length = UINT32_MAX;
         if (ByteReader(attributes).read(0, attrHeader))

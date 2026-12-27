@@ -64,6 +64,10 @@ typedef struct INTEL_KEY_MANIFEST_V2_HEADER_ {
     LE_UINT16 HashCount;
 } INTEL_KEY_MANIFEST_V2_HEADER;
 
+// Each usage below is a bit of 64, so no manifest needs more hashes. Data can hold the signature of a manifest at
+// every few bytes, and the hashes are read each time
+#define INTEL_KEY_MANIFEST_MAX_HASHES 64
+
 // What the key of a hash signs, in version 2
 #define INTEL_KEY_MANIFEST_USAGE_BOOT_POLICY  0x01
 #define INTEL_KEY_MANIFEST_USAGE_FIT_PATCH    0x02

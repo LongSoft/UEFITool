@@ -391,6 +391,30 @@ TEST_CASE("Each copy of the FSP boot manifest is checked against its own compone
     }
 }
 
+TEST_CASE("An FSP boot manifest with a hash larger than any algorithm gives is damaged")
+{
+    for (UINT32 i = 0; i < 2; i++) {
+        CAPTURE(i);
+        const UINT32 size = SHA512_HASH_SIZE + i;
+        std::string hashes(13, '\0');
+        put(hashes, 0, 0x0F, 1);
+        put(hashes, 1, hashes.size() - 4 + size, 2);
+        put(hashes, 3, 1, 2);
+        put(hashes, 5, TCG_HASH_ALGORITHM_ID_SHA512, 2);
+        put(hashes, 7, size, 2);
+        hashes = hashes.substr(0, 9) + std::string(size, 'h');
+        const std::string manifest = withSignature(std::string(MANIFEST_HEADER, sizeof(INTEL_FSP_MANIFEST_HEADER))
+                                                   + hashes
+                                                   + std::string("\0\0\0\0\0\0", 6));
+        const std::string page = manifest + std::string(COMPONENT_SIZE - manifest.size(), '\xFF');
+        TreeModel model;
+        FfsParser parser(&model);
+        REQUIRE(parser.parse(toBytes(page + topVolume(std::vector<std::string>(), 0, COMPONENT_SIZE)))
+                == U_SUCCESS);
+        CHECK(countItems(model, Types::FspManifest) == 1 - (int)i);
+    }
+}
+
 TEST_SUITE_END();
 
 }

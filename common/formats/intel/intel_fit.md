@@ -147,6 +147,7 @@ they differ. Never add a rule that takes the first or the last one.
 | FIT-013 | info | FIT table candidate found, but not referenced from the last VTF | a FIT that a second boot block leads to says so in its info instead |
 | FIT-014 | info | FIT found at address ... | the one the processor reads, and the quickest way to it |
 | FIT-015 | warning | ACM entry of the FIT leads to ... at base ..., and there is no ACM | the entry leads to a volume or to a FIT |
+| FIT-016 | error | The FIT counts ... entries, at most 256 are followed | no real table is as long, and none of its entries is followed |
 
 The messages about what the entries lead to are in the documents of those formats.
 

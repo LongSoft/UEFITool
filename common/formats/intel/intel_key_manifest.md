@@ -93,6 +93,8 @@ Those about its signature and its key are in [intel_boot_guard.md](intel_boot_gu
 - **Several manifests:** a FIT should list one. If it lists more and they differ, none is checked, because nothing in the
   image says which one the processor takes.
 - **All four hashes of the key are shown,** because the image doesn't say which one the fuses hold.
+- **A manifest has at most `INTEL_KEY_MANIFEST_MAX_HASHES` (64) hashes,** one for each usage that the 64 bits of the
+  field can name. Data with more of them isn't a key manifest.
 
 ## Not done yet
 

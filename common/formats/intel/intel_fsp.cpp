@@ -67,6 +67,7 @@ static bool readHashes(const ByteReader & reader, UINT64 & offset, FspComponent 
         INTEL_FSP_HASH_HEADER hashHeader;
         FspHash hash;
         if (!reader.read(offset, hashHeader)
+            || hashHeader.Size > SHA512_HASH_SIZE
             || !reader.readArray(offset + sizeof(hashHeader), hashHeader.Size, hash.bytes))
             return false;
         hash.algorithm = hashHeader.Algorithm;

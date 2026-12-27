@@ -180,6 +180,8 @@ partition's own manifest is ME-002 in [messages.md](../../messages.md). CPD-021 
 
 - What the version information repeats isn't compared with the manifest: a few partitions as they are released
   differ in it.
+- The metadata of all modules are read up to `MAX_METADATA_READS` (8) times the size of the partition, as the entries of a
+  damaged table can all name the same bytes. A module behind that counts as one without metadata.
 
 ## Not known
 

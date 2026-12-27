@@ -444,28 +444,24 @@ TEST_CASE("A FIT entry without an address and a size is empty, and leads nowhere
     CHECK(ParserInvariants(&model).verify(image).empty());
 }
 
-TEST_CASE("A FIT with more entries than an item holds records for pins the FIT's item and says so")
+TEST_CASE("A FIT with more entries than any real one isn't followed")
 {
-    const std::vector<std::pair<UINT64, UINT8>> entries(
-        5000, std::make_pair((UINT64)topAddress(0x20000, 0x60), (UINT8)INTEL_FIT_TYPE_BIOS_STARTUP_MODULE));
-    std::vector<std::string> files;
-    files.push_back(ffsFile(0x41, EFI_FV_FILETYPE_RAW, std::string(16, 'x')));
-    files.push_back(ffsFile(0x46, EFI_FV_FILETYPE_RAW, fitTable(entries)));
-    const UByteArray image = toBytes(topVolume(files, topAddress(0x20000, 0x88), 0x20000));
-    TreeModel model;
-    FfsParser parser(&model);
-    REQUIRE(parser.parse(image) == U_SUCCESS);
-    const UModelIndex fitFile = model.index(1, 0, firstItem(model, Types::Volume));
-    CHECK(model.recordCount(fitFile) == MAX_ITEM_RECORDS);
-    const std::vector<ItemRecord> records = model.records(fitFile);
-    REQUIRE(!records.empty());
-    REQUIRE(records.back().kind == RecordKinds::Pin);
-    PIN_RECORD pinRecord = { };
-    REQUIRE(ByteReader(records.back().data).read(0, pinRecord));
-    CHECK(pinRecord.reason == PinReasons::NotUnderstood);
-    CHECK(pinRecord.detail == NotUnderstoodCauses::RecordsDropped);
-    CHECK(messageCount(parser, "Too many records for one item") == 1);
-    CHECK(ParserInvariants(&model).verify(image).empty());
+    for (size_t count = 255; count <= 256; count++) {
+        CAPTURE(count);
+        const std::vector<std::pair<UINT64, UINT8>> entries(
+            count, std::make_pair((UINT64)topAddress(0x20000, 0x60), (UINT8)INTEL_FIT_TYPE_BIOS_STARTUP_MODULE));
+        std::vector<std::string> files;
+        files.push_back(ffsFile(0x41, EFI_FV_FILETYPE_RAW, std::string(16, 'x')));
+        files.push_back(ffsFile(0x46, EFI_FV_FILETYPE_RAW, fitTable(entries)));
+        const UByteArray image = toBytes(topVolume(files, topAddress(0x20000, 0x88), 0x20000));
+        TreeModel model;
+        FfsParser parser(&model);
+        REQUIRE(parser.parse(image) == U_SUCCESS);
+        const bool isFollowed = count == 255; // The header is an entry too
+        CHECK(hasMessage(parser, "The FIT counts 257 entries, at most 256 are followed") == !isFollowed);
+        CHECK(firstItem(model, Types::IntelFit).isValid() == isFollowed);
+        CHECK(ParserInvariants(&model).verify(image).empty());
+    }
 }
 
 TEST_CASE("A FIT pointer at the end of the image goes on the item holding all of it")

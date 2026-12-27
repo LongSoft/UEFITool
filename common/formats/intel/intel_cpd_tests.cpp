@@ -13,6 +13,7 @@
  */
 
 #include <cstddef>
+#include <cstring>
 #include <string>
 #include <vector>
 
@@ -568,6 +569,37 @@ TEST_CASE("Parts of a split partition that don't make a whole are read on their 
             truncated = truncated || message.find("can't fit into its region, truncated") != std::string::npos;
         }
         CHECK(truncated);
+    }
+}
+
+TEST_CASE("The metadata of a code partition is read until its entries name far more than the partition holds")
+{
+    for (UINT32 i = 0; i < 2; i++) {
+        CAPTURE(i);
+        // Entries for metadata of the whole partition, then a packed module and its own metadata
+        const UINT32 wholeEntries = i == 0 ? 7 : 8;
+        std::string file = cpdFile(2, wholeEntries + 3);
+        const size_t metadataSize = sizeof(CPD_EXT_MODULE_ATTRIBUTES);
+        const auto putEntry = [&file](const UINT32 number, const char* name, const UINT32 offset,
+                                      const UINT32 length) {
+            const size_t entry = sizeof(CPD_REV2_HEADER) + number * sizeof(CPD_ENTRY);
+            std::string bytes(sizeof(CPD_ENTRY), '\0');
+            bytes.replace(0, strlen(name), name);
+            put(bytes, offsetof(CPD_ENTRY, Offset), offset, 4);
+            put(bytes, offsetof(CPD_ENTRY, Length), length, 4);
+            file.replace(entry, bytes.size(), bytes);
+        };
+        for (UINT32 number = 1; number <= wholeEntries; number++)
+            putEntry(number, "x.met", 0, (UINT32)file.size());
+        putEntry(wholeEntries + 1, "ptt", 0x600 | 1U << 25, 0x2E000);
+        putEntry(wholeEntries + 2, "ptt.met", 0x400, (UINT32)metadataSize);
+        file.replace(0x400, metadataSize, std::string(metadataSize, '\0'));
+        put(file, 0x400, CPD_EXT_TYPE_MODULE_ATTRIBUTES, 4);
+        put(file, 0x400 + 4, metadataSize, 4);
+        put(file, 0x400 + offsetof(CPD_EXT_MODULE_ATTRIBUTES, CompressedSize), 0x80, 4);
+        const UINT64 end = cpdContentsEnd(toBytes(file));
+        const UINT64 expected = i == 0 ? 0x680 : file.size();
+        CHECK(end == expected);
     }
 }
 

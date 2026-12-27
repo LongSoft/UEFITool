@@ -63,7 +63,9 @@ static bool readVersion1(const ByteReader & reader, const UINT64 offset, IntelKe
 static bool readVersion2(const ByteReader & reader, const UINT64 offset, IntelKeyManifest & manifest)
 {
     INTEL_KEY_MANIFEST_V2_HEADER header;
-    if (!reader.read(offset, header) || header.Header.TotalSize != 0)
+    if (!reader.read(offset, header)
+        || header.Header.TotalSize != 0
+        || header.HashCount > INTEL_KEY_MANIFEST_MAX_HASHES)
         return false;
     UINT64 hashesSize = 0;
     for (UINT16 i = 0; i < header.HashCount; i++) {

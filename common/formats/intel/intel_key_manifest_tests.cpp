@@ -213,6 +213,26 @@ TEST_CASE("A key manifest without hashes is an error")
     CHECK(messageLevel(parser, "Key Manifest without KM hashes") == MessageLevels::Error);
 }
 
+TEST_CASE("A key manifest has at most one hash for each of its usages")
+{
+    for (UINT32 count = INTEL_KEY_MANIFEST_MAX_HASHES; count <= INTEL_KEY_MANIFEST_MAX_HASHES + 1; count++) {
+        CAPTURE(count);
+        std::string manifest = keyManifestV2();
+        const size_t hashSize = sizeof(INTEL_KEY_MANIFEST_HASH_HEADER) + SHA256_HASH_SIZE;
+        const std::string hash = manifest.substr(sizeof(INTEL_KEY_MANIFEST_V2_HEADER), hashSize);
+        for (UINT32 i = 1; i < count; i++)
+            manifest.insert(sizeof(INTEL_KEY_MANIFEST_V2_HEADER), hash);
+        put(manifest, offsetof(INTEL_KEY_MANIFEST_V2_HEADER, HashCount), count, 2);
+        put(manifest, offsetof(INTEL_KEY_MANIFEST_V2_HEADER, Header.KeySignatureOffset),
+            sizeof(INTEL_KEY_MANIFEST_V2_HEADER) + count * hashSize, 2);
+        TreeModel model;
+        FfsParser parser(&model);
+        REQUIRE(parser.parse(componentImage(manifest)) == U_SUCCESS);
+        const size_t expected = count == INTEL_KEY_MANIFEST_MAX_HASHES ? 1 : 0;
+        CHECK(countItems(model, Types::BootGuardKeyManifest) == expected);
+    }
+}
+
 TEST_CASE("The Security tab shows the hashes of a key manifest's key that fuses can hold")
 {
     TreeModel model;

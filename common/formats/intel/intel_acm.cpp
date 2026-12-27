@@ -90,7 +90,7 @@ bool readIntelAcm(const ByteReader & reader, const UINT64 offset, IntelAcm & acm
     if (hasExponent)
         signatureOffset += sizeof(acm.exponent);
     const UINT64 xmssOffset = signatureOffset + keySize;
-    if (keySize == 0 || xmssOffset > headerSize)
+    if (keySize == 0 || keySize > INTEL_ACM_MAX_KEY_SIZE || xmssOffset > headerSize)
         return false;
     acm.exponent = INTEL_ACM_HARDCODED_RSA_EXPONENT;
     if (hasExponent)

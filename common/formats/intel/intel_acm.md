@@ -111,6 +111,7 @@ ACM-006 and ACM-007 are about any module of the image, the others about the one 
 
 - **Only the first 32 modules of an image are verified,** the ones shown for the FIT included. Real images have up to 8
   modules, while a damaged one could be full of small ones, each of which takes some milliseconds.
+- **A key has at most `INTEL_ACM_MAX_KEY_SIZE` (400h) bytes.** A header that states more is none.
 
 ## Not done yet
 

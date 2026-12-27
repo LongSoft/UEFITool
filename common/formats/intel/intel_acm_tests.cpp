@@ -543,6 +543,21 @@ TEST_CASE("Bytes that only start like an ACM make no item")
     }
 }
 
+TEST_CASE("An ACM can have a key of up to 400h bytes")
+{
+    for (UINT32 i = 0; i < 2; i++) {
+        CAPTURE(i);
+        const UINT32 keyDwords = 0x100 + i;
+        const UINT32 headerDwords = sizeof(INTEL_ACM_HEADER) / 4 + 2 * keyDwords;
+        std::string acm = acmV3(headerDwords + 0x40, 4 * (headerDwords + 0x40));
+        put(acm, offsetof(INTEL_ACM_HEADER, HeaderSize), headerDwords, 4);
+        put(acm, offsetof(INTEL_ACM_HEADER, KeySize), keyDwords, 4);
+        const UByteArray bytes = toBytes(acm);
+        IntelAcm read;
+        CHECK(readIntelAcm(ByteReader(bytes), 0, read) == (i == 0));
+    }
+}
+
 TEST_CASE("A FIT entry shows a startup ACM's size in bytes")
 {
     const UINT32 moduleDwords = ACM_V3_HEADER_DWORDS + 0x40;

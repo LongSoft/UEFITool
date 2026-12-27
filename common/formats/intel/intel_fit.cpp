@@ -114,7 +114,7 @@ UINT32 intelFitSize(RawAreaSearch & search, const UINT32 offset)
     if (!search.reader.read(offset, header) || header.Address != INTEL_FIT_SIGNATURE)
         return 0;
     const bool isHeader = header.Version == INTEL_FIT_HEADER_VERSION && header.Type == INTEL_FIT_TYPE_HEADER;
-    if (!isHeader || header.Size < 2 || header.Size > INTEL_FIT_MAX_ITEM_ENTRIES)
+    if (!isHeader || header.Size < 2 || header.Size > INTEL_FIT_MAX_ENTRIES)
         return 0;
     if (!search.reader.readArray(offset, header.Size, entries))
         return 0;
@@ -360,11 +360,19 @@ static bool readFit(ParserContext & context, FitTable & table)
     const UByteArray data = context.model->full(table.item);
     const ByteReader reader(data);
     INTEL_FIT_ENTRY header;
-    if (!reader.read(table.offset, header) || !reader.readArray(table.offset, header.Size, table.entries)) {
+    if (!reader.read(table.offset, header) || !reader.fits(table.offset, (UINT64)header.Size * sizeof(header))) {
         context.msgError(FitMessages::TableTooBig, UString("Not enough space to contain the whole FIT table"),
                          table.item);
         return false;
     }
+    if (header.Size > INTEL_FIT_MAX_ENTRIES) {
+        context.msgError(FitMessages::TooManyEntries,
+                         usprintf("The FIT counts %u entries, at most %u are followed", (UINT32)header.Size,
+                                  INTEL_FIT_MAX_ENTRIES),
+                         table.item);
+        return false;
+    }
+    (void)reader.readArray(table.offset, header.Size, table.entries);
     if (table.entries.empty()) {
         context.msgError(FitMessages::HeaderSizeZero, UString("FIT header size is 0"), table.item);
         return false;
