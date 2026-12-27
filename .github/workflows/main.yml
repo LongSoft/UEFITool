@@ -108,7 +108,7 @@ jobs:
           file_glob: true
 
   build_release_linux:
-    name: Release build (Linux x64, shared Qt 6)
+    name: Release build of UEFITool (Linux x64, shared Qt 6)
     runs-on: ubuntu-22.04
     permissions:
       contents: write
@@ -120,25 +120,13 @@ jobs:
           sudo apt-get install -qq zip cmake libgl1-mesa-dev qt6-base-dev
       - name: Create build directory
         run: cmake -E make_directory ${{runner.workspace}}/build
-      # The command line tools are static, so they run on any distribution, however old its C library is
+      - name: Configure everything
+        working-directory: ${{runner.workspace}}/build
+        run: cmake ../UEFITool
       - name: Build everything
         working-directory: ${{runner.workspace}}/build
         shell: bash
-        run: |
-          for tool in UEFIExtract UEFIFind; do
-            cmake -S ../UEFITool/$tool -B $tool -DCMAKE_EXE_LINKER_FLAGS=-static
-            cmake --build $tool --parallel 4
-          done
-          cmake -S ../UEFITool/UEFITool -B UEFITool
-          cmake --build UEFITool --parallel 4
-      - name: Check that the command line tools are static and start
-        working-directory: ${{runner.workspace}}/build
-        shell: bash
-        run: |
-          file UEFIExtract/uefiextract | grep 'x86-64.*statically linked'
-          file UEFIFind/uefifind | grep 'x86-64.*statically linked'
-          ./UEFIExtract/uefiextract --version
-          ./UEFIFind/uefifind --version
+        run: cmake --build . --config Release --parallel 4
       - name: Configure unit tests
         run: cmake -S tests -B ${{runner.workspace}}/build-tests
       - name: Build unit tests
@@ -155,18 +143,87 @@ jobs:
         run: ctest --test-dir ${{runner.workspace}}/build-tests-qt --output-on-failure
       - name: Create dist directory
         run: cmake -E make_directory ${{runner.workspace}}/UEFITool/dist
-      - name: Archive everything
+      - name: Archive UEFITool
         working-directory: ${{runner.workspace}}/build
         shell: bash
         run: |
           UEFITOOL_VER=$(cat ../UEFITool/version.h | grep PROGRAM_VERSION | cut -d'"' -f2) ; \
-          zip -qryj ../UEFITool/dist/UEFIExtract_${UEFITOOL_VER}_x64_linux.zip ./UEFIExtract/uefiextract ../UEFITool/LICENSE.md ../UEFITool/THIRD-PARTY-LICENSES.txt
-          zip -qryj ../UEFITool/dist/UEFIFind_${UEFITOOL_VER}_x64_linux.zip ./UEFIFind/uefifind ../UEFITool/LICENSE.md ../UEFITool/THIRD-PARTY-LICENSES.txt
           zip -qryj ../UEFITool/dist/UEFITool_${UEFITOOL_VER}_x64_linux.zip ./UEFITool/uefitool ../UEFITool/LICENSE.md ../UEFITool/THIRD-PARTY-LICENSES.txt
       - name: Upload to artifacts
         uses: actions/upload-artifact@v6
         with:
           name: Linux builds
+          path: dist/*.zip
+      - name: Upload to releases
+        if: github.event_name == 'release'
+        uses: svenstaro/upload-release-action@v2
+        with:
+          repo_token: ${{ secrets.GITHUB_TOKEN }}
+          file: dist/*.zip
+          tag: ${{ github.ref }}
+          file_glob: true
+
+  # Static programs run on any distribution, however old its C library is. They need musl for that: glibc loads parts
+  # of itself with dlopen even in a static program, and those have to be of the very version it was linked with
+  build_release_linux_tools:
+    name: Release build of the command line tools (Linux ${{matrix.arch}}, static with musl)
+    runs-on: ubuntu-24.04
+    container: alpine:3.25
+    permissions:
+      contents: write
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - arch: x64
+            target: x86_64
+            file: 'LSB.*x86-64.*statically linked'
+          - arch: s390x
+            target: s390x
+            file: 'MSB.*S/390.*statically linked'
+            emulator: qemu-s390x
+    env:
+      CROSS: >-
+        -DCMAKE_SYSTEM_NAME=Linux -DCMAKE_SYSTEM_PROCESSOR=${{matrix.target}} -DCMAKE_SYSROOT=/sysroot
+        -DCMAKE_C_COMPILER=clang -DCMAKE_C_COMPILER_TARGET=${{matrix.target}}-alpine-linux-musl
+        -DCMAKE_CXX_COMPILER=clang++ -DCMAKE_CXX_COMPILER_TARGET=${{matrix.target}}-alpine-linux-musl
+        -DCMAKE_CROSSCOMPILING_EMULATOR=${{matrix.emulator}}
+      STATIC: -static -fuse-ld=lld
+    steps:
+      - uses: actions/checkout@v6
+      - name: Get the compiler, and the libraries for ${{matrix.target}}
+        run: |
+          apk add clang lld llvm cmake make file zip ${{matrix.emulator}}
+          apk add --root /sysroot --initdb --arch ${{matrix.target}} --keys-dir /usr/share/apk/keys/${{matrix.target}} \
+            --repositories-file /etc/apk/repositories --no-scripts musl-dev libstdc++-dev gcc
+      - name: Build the command line tools
+        run: |
+          for tool in UEFIExtract UEFIFind; do
+            cmake -S $tool -B build/$tool $CROSS -DCMAKE_EXE_LINKER_FLAGS="$STATIC"
+            cmake --build build/$tool --parallel 4
+          done
+      - name: Check that they are static and start
+        run: |
+          file build/UEFIExtract/uefiextract | grep '${{matrix.file}}'
+          file build/UEFIFind/uefifind | grep '${{matrix.file}}'
+          ${{matrix.emulator}} build/UEFIExtract/uefiextract --version
+          ${{matrix.emulator}} build/UEFIFind/uefifind --version
+      - name: Build unit tests
+        run: |
+          cmake -S tests -B build-tests $CROSS -DCMAKE_EXE_LINKER_FLAGS="$STATIC"
+          cmake --build build-tests --parallel 4
+      - name: Run unit tests
+        run: ctest --test-dir build-tests --output-on-failure
+      - name: Archive the command line tools
+        run: |
+          mkdir -p dist
+          UEFITOOL_VER=$(cat version.h | grep PROGRAM_VERSION | cut -d'"' -f2)
+          zip -qryj dist/UEFIExtract_${UEFITOOL_VER}_${{matrix.arch}}_linux.zip build/UEFIExtract/uefiextract LICENSE.md THIRD-PARTY-LICENSES.txt
+          zip -qryj dist/UEFIFind_${UEFITOOL_VER}_${{matrix.arch}}_linux.zip build/UEFIFind/uefifind LICENSE.md THIRD-PARTY-LICENSES.txt
+      - name: Upload to artifacts
+        uses: actions/upload-artifact@v6
+        with:
+          name: Linux ${{matrix.arch}} command line tools
           path: dist/*.zip
       - name: Upload to releases
         if: github.event_name == 'release'
@@ -432,7 +489,7 @@ jobs:
         run: ctest --test-dir build-tests-qt5 --output-on-failure
 
   build_release_linux_s390x:
-    name: Release build and big-endian unit tests (Linux s390x, GCC cross, QEMU user mode, shared Qt 6)
+    name: Release build of UEFITool and big-endian unit tests (Linux s390x, GCC cross, QEMU user mode, shared Qt 6)
     runs-on: ubuntu-24.04
     permissions:
       contents: write
@@ -460,23 +517,14 @@ jobs:
           sudo apt update
           sudo apt-get install -qq --no-install-recommends \
             g++-s390x-linux-gnu qemu-user zip qt6-base-dev:s390x qt6-base-dev-tools
-      # The command line tools are static, so they run on any distribution, however old its C library is
       - name: Build everything
         run: |
-          for tool in UEFIExtract UEFIFind; do
-            cmake -S $tool -B build/$tool $CROSS -DCMAKE_EXE_LINKER_FLAGS=-static
-            cmake --build build/$tool --parallel 4
-          done
-          cmake -S UEFITool -B build/UEFITool $CROSS
-          cmake --build build/UEFITool --parallel 4
+          cmake -S . -B build $CROSS
+          cmake --build build --parallel 4
       # The GUI has no option that ends it, so it has to be still running when the time is up
-      - name: Check that the programs are big-endian and start
+      - name: Check that UEFITool is big-endian and starts
         run: |
-          file build/UEFIExtract/uefiextract | grep 'MSB.*S/390.*statically linked'
-          file build/UEFIFind/uefifind | grep 'MSB.*S/390.*statically linked'
           file build/UEFITool/uefitool | grep 'MSB.*S/390'
-          qemu-s390x build/UEFIExtract/uefiextract --version
-          qemu-s390x build/UEFIFind/uefifind --version
           timeout 20 qemu-s390x -L /usr/s390x-linux-gnu build/UEFITool/uefitool || test $? -eq 124
       - name: Configure unit tests
         run: cmake -S tests -B build-tests $CROSS "$EMULATOR"
@@ -490,12 +538,10 @@ jobs:
         run: cmake --build build-tests-qt --parallel 4
       - name: Run unit tests (Qt 6)
         run: ctest --test-dir build-tests-qt --output-on-failure
-      - name: Archive everything
+      - name: Archive UEFITool
         run: |
           mkdir -p dist
           UEFITOOL_VER=$(cat version.h | grep PROGRAM_VERSION | cut -d'"' -f2)
-          zip -qryj dist/UEFIExtract_${UEFITOOL_VER}_s390x_linux.zip build/UEFIExtract/uefiextract LICENSE.md THIRD-PARTY-LICENSES.txt
-          zip -qryj dist/UEFIFind_${UEFITOOL_VER}_s390x_linux.zip build/UEFIFind/uefifind LICENSE.md THIRD-PARTY-LICENSES.txt
           zip -qryj dist/UEFITool_${UEFITOOL_VER}_s390x_linux.zip build/UEFITool/uefitool LICENSE.md THIRD-PARTY-LICENSES.txt
       - name: Upload to artifacts
         uses: actions/upload-artifact@v6

@@ -238,24 +238,33 @@ OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE
 OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 
 ------------------------------------------------------------------------------
-GNU C Library, in UEFIExtract and UEFIFind for Linux
+musl, in UEFIExtract and UEFIFind for Linux
 ------------------------------------------------------------------------------
 
-Copyright (C) Free Software Foundation, Inc. and other contributors.
+Copyright (c) 2005-2020 Rich Felker, et al.
 
-The packages of UEFIExtract and UEFIFind for Linux hold the GNU C Library inside
-the programs. It is available under version 2.1 of the GNU Lesser General Public
-License (LGPL), which follows below with the licenses of Qt, or under any later
-version.
+Permission is hereby granted, free of charge, to any person obtaining
+a copy of this software and associated documentation files (the
+"Software"), to deal in the Software without restriction, including
+without limitation the rights to use, copy, modify, merge, publish,
+distribute, sublicense, and/or sell copies of the Software, and to
+permit persons to whom the Software is furnished to do so, subject to
+the following conditions:
 
-The library comes from Ubuntu, and its source code is here:
-https://launchpad.net/ubuntu/+source/glibc
+The above copyright notice and this permission notice shall be
+included in all copies or substantial portions of the Software.
 
-The source code of UEFIExtract and UEFIFind is public, so they can be built with
-another version of the library.
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND,
+EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF
+MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT.
+IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY
+CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT,
+TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE
+SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 
-It contains code under licenses of its own, listed here:
-https://sourceware.org/git/?p=glibc.git;a=blob_plain;f=LICENSES;hb=HEAD
+Parts of musl are under other permissive licenses, which the file COPYRIGHT
+of its source code lists:
+https://musl.libc.org/releases/
 
 ------------------------------------------------------------------------------
 Qt, in UEFITool
