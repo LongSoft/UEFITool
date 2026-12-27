@@ -134,10 +134,15 @@ std::vector<UModelIndex> matchesOf(const TreeModel & model, const ItemSpec & ite
     return matches;
 }
 
+// Each item is compared with each other one, and nobody chooses among more by reading this
+static const size_t MAX_COMPARED_ITEMS = 100;
+
 // Which of several items hold the same, in the words of a list, such as "1/3 and 3/3 hold the same"
 static UString sameOnes(const TreeModel & model, const std::vector<UModelIndex> & matches)
 {
     UString text;
+    if (matches.size() > MAX_COMPARED_ITEMS)
+        return text;
     std::vector<bool> isTold(matches.size(), false);
     for (size_t i = 0; i < matches.size(); i++) {
         if (isTold[i])

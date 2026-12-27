@@ -446,6 +446,20 @@ TEST_CASE("The list made of changes leads back to them")
     CHECK(textOf(writeChangeList(list)) == "replace region ME me.bin\n");
 }
 
+TEST_CASE("Which items hold the same is told only when a line fits few enough of them")
+{
+    for (size_t i = 0; i < 2; i++) {
+        CAPTURE(i);
+        std::string volumes;
+        for (size_t count = 0; count < 100 + i; count++)
+            volumes += volumeOf(fileWith('A', 0x20), "");
+        const Parsed image(volumes);
+        const std::string text = textsOf(resolved(image, "remove " + guidOf('A')).problems);
+        CHECK(holds(text, " items fit"));
+        CHECK(holds(text, " hold the same") == (i == 0));
+    }
+}
+
 TEST_SUITE_END();
 
 }
