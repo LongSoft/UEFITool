@@ -1066,6 +1066,25 @@ TEST_CASE("The brute-force search finds no Intel image that is only partly in it
     CHECK_FALSE(firstItem(model, Types::Image, firstItem(model, Types::File)).isValid());
 }
 
+TEST_CASE("The brute-force search finds a section behind many bytes that look like headers of large ones")
+{
+    // Each of these headers claims 1000h bytes, and no section follows there
+    std::string data;
+    for (UINT32 i = 0; i < 0x400; i++)
+        data += std::string("\x00\x10\x00\x19", 4);
+    data += std::string(0x1000, '\x5A');
+    data += ffsSection(EFI_SECTION_PE32, peWithSection(std::string(0x40, '\xC3')));
+    const std::string file = ffsFile(0x74, EFI_FV_FILETYPE_RAW, data);
+    const UByteArray image = toBytes(ffsVolume(std::vector<std::string>(1, file), 0x6000));
+    TreeModel model;
+    FfsParser parser(&model);
+    parser.setBruteForce(true);
+    REQUIRE(parser.parse(image) == U_SUCCESS);
+    CHECK_FALSE(hasMessage(parser, "Brute-force search stopped looking for sections"));
+    CHECK(firstItem(model, Types::Section, firstItem(model, Types::File)).isValid());
+    CHECK(ParserInvariants(&model).verify(image).empty());
+}
+
 // The records of one kind on the items at or below index
 static size_t recordsBelow(const TreeModel & model, const UModelIndex & index, const UINT16 kind)
 {

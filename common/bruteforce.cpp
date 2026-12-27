@@ -583,8 +583,9 @@ static UINT64 fptStoreExtent(const UByteArray & data, const UINT32 offset)
     return extent;
 }
 
-// The same for a CPD, whose entries the parser reads only when all of them are in the data
-static UINT64 cpdStoreExtent(const UByteArray & data, const UINT32 offset)
+// The same for a CPD, whose entries the parser reads only when all of them are in the data. The table comes out of
+// the budget, as each of many headers in a row can claim all the rest for its entries
+static UINT64 cpdStoreExtent(const UByteArray & data, const UINT32 offset, UINT64 & tableBudget)
 {
     const ByteReader reader(data);
     CPD_REV1_HEADER header;
@@ -592,8 +593,9 @@ static UINT64 cpdStoreExtent(const UByteArray & data, const UINT32 offset)
         return 0;
     const UINT64 headerSize = header.HeaderVersion == 2 ? sizeof(CPD_REV2_HEADER) : sizeof(CPD_REV1_HEADER);
     UINT64 extent = headerSize + (UINT64)header.NumEntries * sizeof(CPD_ENTRY);
-    if (extent > (UINT64)data.size() - offset)
+    if (extent > (UINT64)data.size() - offset || extent > tableBudget)
         return 0;
+    tableBudget -= extent;
     for (UINT32 i = 0; i < header.NumEntries; i++) {
         CPD_ENTRY entry;
         if (!reader.read((UINT64)offset + headerSize + (UINT64)i * sizeof(entry), entry))
@@ -604,13 +606,13 @@ static UINT64 cpdStoreExtent(const UByteArray & data, const UINT32 offset)
 }
 
 // The bytes of an ME image that starts at the offset, or 0. The last ones can be missing
-static UINT32 meImageExtent(const UByteArray & data, const UINT32 offset)
+static UINT32 meImageExtent(const UByteArray & data, const UINT32 offset, UINT64 & tableBudget)
 {
     UINT64 extent = 0;
     if (fptStoreStartsAt(data, offset))
         extent = fptStoreExtent(data, offset);
     else if (signatureAt(data, offset, CPD_SIGNATURE))
-        extent = cpdStoreExtent(data, offset);
+        extent = cpdStoreExtent(data, offset, tableBudget);
     return (UINT32)std::min(extent, (UINT64)data.size() - offset);
 }
 
@@ -621,6 +623,7 @@ static bool bruteForceCutAt(const UByteArray & data, const std::vector<UINT32> &
     const ByteReader reader(data);
     std::vector<UINT8> sums;
     runningSums(data, sums);
+    UINT64 tableBudget = (UINT64)data.size() * MAX_HASHED_IMAGE_SIZES;
     UINT32 offset = 0;
     for (size_t i = 0; i < places.size(); i++) {
         for (; offset < places[i]; offset++) {
@@ -635,7 +638,7 @@ static bool bruteForceCutAt(const UByteArray & data, const std::vector<UINT32> &
                     size = entry.Next;
             }
             else if (!ffsFileAt(data, sums, offset, size, large, emptyByte)) {
-                size = meImageExtent(data, offset);
+                size = meImageExtent(data, offset, tableBudget);
             }
             if (size > places[i] - offset)
                 return true;
@@ -1290,8 +1293,13 @@ static bool bruteForceMeStoreAt(const UINT8 detector, const UByteArray & data, c
 
     // A table is parsed over the bytes its entries reach, which its parser reads no further than, not over all
     // the rest of the data. A header its parser rejects is rejected here
-    const UINT64 extent = detector == BfFptStore ? fptStoreExtent(data, offset) : cpdStoreExtent(data, offset);
     const UINT32 rest = (UINT32)data.size() - offset;
+    UINT64 tableBudget = rest;
+    UINT64 extent;
+    if (detector == BfFptStore)
+        extent = fptStoreExtent(data, offset);
+    else
+        extent = cpdStoreExtent(data, offset, tableBudget);
     const UINT32 candidateSize = extent < rest ? (UINT32)extent : rest;
     if (extent == 0 || !bruteForceSpend(leafIndex, detector, offset, candidateSize))
         return false;
@@ -1759,7 +1767,8 @@ static bool bruteForceSectionsAt(const UByteArray & data, const UINT32 offset, B
     const UINT8* bytes = reinterpret_cast<const UINT8*>(data.constData());
     if ((UINT64)offset + sizeof(EFI_COMMON_SECTION_HEADER) > (UINT64)data.size()
         || !bruteForceSectionTypeKnown(bytes[offset + offsetof(EFI_COMMON_SECTION_HEADER, Type)])
-        || leafIndex.noSections[offset])
+        || leafIndex.noSections[offset]
+        || leafIndex.workOutAt[BfSections] != UINT32_MAX)
         return false;
     std::vector<UINT32> starts;
     std::vector<UINT32> sizes;
@@ -1794,7 +1803,12 @@ static bool bruteForceSectionsAt(const UByteArray & data, const UINT32 offset, B
             break;
         at = next;
     }
-    if (firstValid == SIZE_MAX) {
+    // The walk is charged too, as sections that fail their parser below can each start another one over the rest.
+    // It reads their headers alone: bytes that look like the header of a large section by chance are in all data
+    const UINT32 headersSize = sizeof(EFI_COMMON_SECTION_HEADER) + sizeof(EFI_GUID_DEFINED_SECTION);
+    const UINT64 walked = (UINT64)starts.size() * headersSize;
+    const bool isAllowed = bruteForceSpend(leafIndex, BfSections, offset, walked);
+    if (firstValid == SIZE_MAX || !isAllowed) {
         for (size_t i = 0; i < starts.size(); i++)
             leafIndex.noSections[starts[i]] = true;
         return false;
