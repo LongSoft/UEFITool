@@ -64,7 +64,7 @@ TEST_CASE("AMI's ROM layout is a table with an item for every area of the image"
         CHECK(str(model.info(first))
                   .find("GUID: B5F7DCC1-568C-50F8-A4DD-E39D1F93FDA1\nAddress: FFE00000h\n"
                         "Area offset: 1000h\nArea size: 20000h (131072)\nType: 0h (volume)\n"
-                        "Attributes: 0000020Ah")
+                        "Attributes: 0000020Ah (early PEI, DXE IPL, signed)")
               != std::string::npos);
         const UModelIndex second = model.index(1, 0, index);
         CHECK(model.name(second) == UString("Unnamed area"));
@@ -128,7 +128,8 @@ TEST_CASE("The older ROM layout has areas without GUIDs, and ends with an empty 
         CHECK(str(model.name(first)) == "Unnamed area");
         CHECK(str(model.info(first))
                   .find("\nAddress: FFF00000h\nArea offset: F00000h\nArea size: 100000h (1048576)"
-                        "\nType: 0h (volume)\nAttributes: 0000660Ah")
+                        "\nType: 0h (volume)\nAttributes: 0000660Ah\n  early PEI\n  DXE IPL\n  signed\n  vital"
+                        "\n  updated at boot time\n  updated at run time")
               != std::string::npos);
         CHECK(str(model.info(first)).find("GUID") == std::string::npos);
         CHECK(model.subtype(model.index(1, 0, index)) == Subtypes::DataAmiRomArea);

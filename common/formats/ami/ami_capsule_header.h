@@ -65,9 +65,6 @@ struct ParserContext;
 // The names of the flags of UEFI capsules and of those above whose meaning is known
 std::vector<ItemInfo::BitName> aptioCapsuleFlagNames();
 
-// The attribute of an area of the map that the signature covers
-#define AMI_ROM_AREA_SIGNED 0x00000200U
-
 // Bytes a signature covers, in the header or in the image the capsule holds
 struct AptioSignedRange {
     bool inHeader;

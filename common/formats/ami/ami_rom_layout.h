@@ -46,6 +46,21 @@ typedef struct AMI_ROM_AREA_ {
     LE_UINT32 Type; // One of AMI_ROM_AREA_*
     LE_UINT32 Attributes;
 } AMI_ROM_AREA;
+// The first ones tell when the firmware makes a volume known to its parts
+#define AMI_ROM_AREA_EARLY_PEI    0x00000002U
+#define AMI_ROM_AREA_PEI_MEMORY   0x00000004U
+#define AMI_ROM_AREA_DXE_IPL      0x00000008U
+#define AMI_ROM_AREA_BDS          0x00000010U
+#define AMI_ROM_AREA_PEI_COPIED   0x00000020U
+#define AMI_ROM_AREA_VERIFY       0x00000040U
+#define AMI_ROM_AREA_NOT_CRITICAL 0x00000080U
+#define AMI_ROM_AREA_SIGNED       0x00000200U // The signature of an update file covers the area
+#define AMI_ROM_AREA_VITAL        0x00000400U
+#define AMI_ROM_AREA_EARLY_DXE    0x00000800U
+#define AMI_ROM_AREA_READ_ONLY    0x00001000U
+#define AMI_ROM_AREA_BOOT_UPDATE  0x00002000U
+#define AMI_ROM_AREA_RUN_UPDATE   0x00004000U
+#define AMI_ROM_AREA_MEASURED     0x00008000U
 
 typedef struct AMI_ROM_LAYOUT_ENTRY_ {
     EFI_GUID Guid; // Zeros for an area without a name

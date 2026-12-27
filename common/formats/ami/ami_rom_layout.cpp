@@ -57,13 +57,31 @@ UINT8 amiRomAreaSubtype(const UINT32 type)
     return Subtypes::UnknownAmiRomArea;
 }
 
+static std::vector<ItemInfo::BitName> attributeNames()
+{
+    return { { AMI_ROM_AREA_EARLY_PEI, "early PEI" },
+             { AMI_ROM_AREA_PEI_MEMORY, "PEI with memory" },
+             { AMI_ROM_AREA_DXE_IPL, "DXE IPL" },
+             { AMI_ROM_AREA_BDS, "BDS" },
+             { AMI_ROM_AREA_PEI_COPIED, "PEI, copied to memory" },
+             { AMI_ROM_AREA_VERIFY, "verify" },
+             { AMI_ROM_AREA_NOT_CRITICAL, "not critical" },
+             { AMI_ROM_AREA_SIGNED, "signed" },
+             { AMI_ROM_AREA_VITAL, "vital" },
+             { AMI_ROM_AREA_EARLY_DXE, "early DXE" },
+             { AMI_ROM_AREA_READ_ONLY, "read-only" },
+             { AMI_ROM_AREA_BOOT_UPDATE, "updated at boot time" },
+             { AMI_ROM_AREA_RUN_UPDATE, "updated at run time" },
+             { AMI_ROM_AREA_MEASURED, "measured" } };
+}
+
 void addAmiRomAreaFields(const AMI_ROM_AREA & area, ItemInfo & info)
 {
     info.hex("Address", area.Address);
     info.hex("Area offset", area.Offset);
     info.size("Area size", area.Size);
     info.named("Type", area.Type, areaTypeName(area.Type));
-    info.hex("Attributes", area.Attributes, 8);
+    info.bitsByMask("Attributes", area.Attributes, attributeNames(), 8);
 }
 
 static UString areaName(const AMI_ROM_LAYOUT_ENTRY & area)

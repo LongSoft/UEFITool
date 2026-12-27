@@ -48,6 +48,11 @@ Area offset: E20000h
 Area size: D49FBh (870907)
 Type: 0h (volume)
 Attributes: 00006602h
+  early PEI
+  signed
+  vital
+  updated at boot time
+  updated at run time
 Hash: valid
 ```
 

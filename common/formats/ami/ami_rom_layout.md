@@ -40,7 +40,7 @@ Address: FFE00000h
 Area offset: 1000h
 Area size: 20000h (131072)
 Type: 0h (volume)
-Attributes: 0000020Ah
+Attributes: 0000020Ah (early PEI, DXE IPL, signed)
 ```
 
 ## Layout
@@ -52,6 +52,9 @@ Attributes: 0000020Ah
 
 The older layout has no header. It is a list of `AMI_ROM_AREA` (18h bytes), which are the entries above without their
 GUID, and ends with one of zeros. That one is the tail of the table's item.
+
+The first attributes tell when the firmware makes a volume known: early in PEI, once PEI has memory, in the DXE IPL, early in
+DXE or in BDS. A vital volume is needed for a recovery.
 
 ## How it is found
 
@@ -80,7 +83,7 @@ Nothing.
 
 ## Not known
 
-What the bits of the attributes mean.
+What the bit 100h of the attributes means.
 
 ## For the image builder
 
