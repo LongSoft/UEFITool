@@ -1438,6 +1438,25 @@ class Cli(unittest.TestCase):
             with self.assertRaisesRegex(SystemExit, 'root'):
                 harness.cli_builds(None)
 
+    def test_a_word_of_the_usage_needs_a_run_that_succeeds(self):
+        usages = ('UEFIExtract imagefile find {all} PATTERN [ --count ]\nMode is one of: body, file.\n',
+                  'CHANGE is one of\n  remove ITEM\nAn ITEM is one of\n  GUID TYPE  a section\n\nOptions:\n'
+                  '  --allow RISK  answer with yes: own-file.\nExit codes: 0 done, 3 refused, 7 no memory. With\n')
+        done = ['extract', 'image', 'find', 'all', 'AA', '--count']
+        extracted = ['extract', 'image', 'Name', '-m', 'body', 'file']
+        guid = '33333333-0000-0000-0000-000000000001'
+        case = harness.buildertool.Case
+        builds = [case('remove', ['image', 'remove', guid, '10', '--allow', 'own-file'], 0, '', ()),
+                  case('list', ['image', 'list'], 0, '', ()),
+                  case('refused', ['image', 'remove', guid], 3, '', ())]
+        both = [('', words, True, {}, None) for words in (done, extracted)]
+        self.assertEqual(harness.untried_words(usages, both, builds), [])
+        refused = [('', done, 'why', {}, None), ('', extracted, True, {}, None)]
+        self.assertEqual(harness.untried_words(usages, refused, builds[1:]),
+                         ['UEFIExtract: mode find', 'UEFIExtract: option --count', 'UEFIExtract: scope all',
+                          'UEFIBuild: change remove', 'UEFIBuild: item GUID', 'UEFIBuild: item TYPE',
+                          'UEFIBuild: option --allow', 'UEFIBuild: risk own-file'])
+
 
 class Compare(unittest.TestCase):
     def setUp(self):

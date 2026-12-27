@@ -12,8 +12,9 @@ import subprocess
 import make_crafted
 import utefschema
 
-# words are what the tool is started with, text is printed on stdout or stderr, and new names the files it makes
-Case = collections.namedtuple('Case', 'name words code text new')
+# words are what the tool is started with, text is printed on stdout or stderr, and new names the files it makes.
+# holds says of the bytes of the first of them whether they are right
+Case = collections.namedtuple('Case', 'name words code text new holds', defaults=(None,))
 Outcome = collections.namedtuple('Outcome', 'code out err')
 
 FIRST = '33333333-0000-0000-0000-000000000001'
@@ -23,6 +24,11 @@ FREEFORM, DRIVER, PE32 = 0x02, 0x07, 0x10
 NEW_BODY = b'a new body of another size'
 SPACED = 'new image \u00fc.bin'
 SCHEMA = utefschema.load(os.path.join(os.path.dirname(os.path.abspath(__file__)), *['..'] * 4))
+NAMED_VOLUME = '44444444-0000-0000-0000-000000000040'
+TWIN = '33333333-0000-0000-0000-000000000003'  # Of two files
+OLD_REGION, NEW_REGION = b'platform data...' * 0x100, b'other platform..' * 0x100
+RISKS = ('broken-hash', 'unverified-hash', 'recovery', 'moved-target', 'wrong-checksum', 'own-file', 'start-order',
+         'volume-version', 'larger-window')
 LONG = '/'.join(['long' * 25] * 3) + '/'  # More letters than the 260 that Windows takes by itself
 
 
@@ -31,6 +37,18 @@ def utef_list(*changes, **start):
     lines = [dict({'kind': 'start', 'format': 'utef', 'version': 1, 'content': 'changes'}, **start)]
     lines += [dict({'kind': 'change'}, **change) for change in changes] + [{'kind': 'end'}]
     return ''.join(json.dumps(line) + '\n' for line in lines).encode()
+
+
+def image_with_parts():
+    """An image with everything that a change can name: regions, a volume with a GUID, two files with the same one,
+    and microcode"""
+    def file(guid, body):
+        return make_crafted.ffs_file(guid, FREEFORM, make_crafted.raw_section(body))
+    named = make_crafted.named_volume(NAMED_VOLUME, [file(FIRST, b'the first file'), file(TWIN, b'twin file 1'),
+                                                     file(TWIN, b'twin file 2')], size=0x2000)
+    updates = make_crafted.updates(0x800) + b'\xff' * 0x800
+    return (make_crafted.descriptor({0: (0, 0), 4: (1, 1), 1: (2, 0x13)}) + OLD_REGION + named
+            + make_crafted.volume_with_updates(updates, [0, 0x800, 0x1000]))
 
 
 def write_inputs(folder):
@@ -55,6 +73,11 @@ def write_inputs(folder):
         'place.txt': b'remove item 0.0.0\n',
         'protected/image.bin': make_crafted.volume([first], size=0x1000),
         'kept.bin': b'an older image',
+        'parts.bin': image_with_parts(),
+        'region.bin': NEW_REGION,
+        'new.ffs': make_crafted.ffs_file(ELSEWHERE, FREEFORM, make_crafted.raw_section(b'an inserted file')),
+        'new.sct': make_crafted.raw_section(b'an inserted section'),
+        '-new.bin': NEW_BODY,
         LONG + 'image.bin': make_crafted.volume([first, second], size=0x1000),
         LONG + 'changes.txt': changes.encode(),
         LONG + 'new body.bin': NEW_BODY,
@@ -68,12 +91,54 @@ def write_inputs(folder):
     os.chmod(os.path.join(folder, 'kept.bin'), 0o400)
 
 
+def holding(*parts, without=()):
+    """Whether an image has all of the parts, in this order, and none of the others"""
+    def check(data):
+        places = [data.find(part) for part in parts]
+        return -1 not in places and places == sorted(places) and not any(part in data for part in without)
+    return check
+
+
+def naming_cases():
+    """Every way to name an item, and every change to one that the other cases lack"""
+    first, twins = b'the first file', (b'twin file 1', b'twin file 2')
+    inserted, section = b'an inserted file', b'an inserted section'
+    cpus = [cpu.to_bytes(4, 'little') for cpu in make_crafted.MICROCODE_CPUS]
+    saved = ('new.bin', 'new.bin.log')
+
+    def case(name, words, holds):
+        return Case(name, ['parts.bin'] + words + ['-o', 'new.bin'], 0, 'Saved as new.bin', saved, holds)
+    return [
+        case('region', ['replace', 'region', 'PDR', 'region.bin'],
+             holding(NEW_REGION, first, without=[OLD_REGION])),
+        case('microcode', ['remove', 'microcode', '%X' % make_crafted.MICROCODE_CPUS[2], '--allow', 'recovery'],
+             holding(first, *cpus[:2], without=cpus[2:])),
+        case('into a volume', ['insert', 'into', 'volume', NAMED_VOLUME, 'new.ffs'],
+             holding(first, *twins, inserted)),
+        case('before a file', ['insert', 'before', TWIN, '1/2', 'new.ffs'], holding(first, inserted, *twins)),
+        case('into a file', ['insert', 'into', FIRST, 'new.sct'], holding(first, section, *twins)),
+        case('second of two', ['remove', TWIN, '2/2'], holding(first, twins[0], without=[twins[1]])),
+        case('all of two', ['remove', TWIN, 'all'], holding(first, without=twins)),
+        case('a file', ['remove', FIRST, 'file'], holding(*twins, without=[first])),
+        case('at an address', ['remove', 'at', '2060'], holding(*twins, without=[first])),
+        case('item of the tree', ['remove', 'item', '0.2.0.1'], holding(first, twins[1], without=[twins[0]])),
+        case('bytes at an offset', [FIRST, '19', 'O:4:' + b'FIRST'.hex()],
+             holding(b'the FIRST file', *twins, without=[first])),
+        Case('one of two not said', ['parts.bin', 'remove', TWIN, '-o', 'new.bin'], 2, '2 items fit', ()),
+        Case('name behind --', ['parts.bin', '--output', 'new.bin', '--', 'replace', FIRST, '19', 'body',
+                                '-new.bin'],
+             0, 'Saved as new.bin', saved, holding(NEW_BODY, *twins, without=[first])),
+    ]
+
+
 def cases(folder):
     """What to run in the folder, whose path makes some of the names absolute"""
     image, saved = 'image.bin', ('new.bin', 'new.bin.log')
     return [
         Case('help', ['--help'], 0, 'Usage:', ()),
+        Case('short help', ['-h'], 0, 'Usage:', ()),
         Case('version', ['--version'], 0, 'UEFIBuild ', ()),
+        Case('short version', ['-v'], 0, 'UEFIBuild ', ()),
         Case('no words', [], 1, '--help', ()),
         Case('unknown option', [image, 'changes.txt', '--force'], 1, '--force', ()),
         Case('unknown risk', [image, 'changes.txt', '--plan', '--allow', 'all'], 1, 'broken-hash', ()),
@@ -109,6 +174,8 @@ def cases(folder):
                               'recovery'], 4, '--allow own-file', ()),
         Case('answered question', [image, 'insert', 'after', FIRST, 'strange.ffs', '-o', 'new.bin', '--allow',
                                    'own-file'], 0, 'Allowed own-file', saved),
+        Case('every answer', [image, 'changes.txt', '--plan']
+             + [word for risk in RISKS for word in ('--allow', risk)], 0, 'can be saved', ()),
         Case('nothing to change', [image, FIRST, '19', 'P:00:01', '-o', 'new.bin'], 5, 'Nothing in ', ()),
         Case('missing image', ['missing.bin', 'changes.txt', '--plan'], 6, 'missing.bin', ()),
         Case('missing file', [image, 'replace', FIRST, 'missing.ffs', '-o', 'new.bin'], 6, 'missing.ffs', ()),
@@ -123,7 +190,7 @@ def cases(folder):
         Case('protected output', [image, 'changes.txt', '-o', 'kept.bin'], 6, 'kept.bin is write-protected', ()),
         Case('plan for a protected output', [image, 'changes.txt', '-o', 'kept.bin', '--plan'], 6,
              'kept.bin is write-protected', ()),
-    ]
+    ] + naming_cases()
 
 
 def snapshot(folder):
@@ -165,6 +232,8 @@ def faults(case, outcome, before, after):
     if '--utef' in case.words:
         out += stream_faults(outcome.out, outcome.code)
     out += ['%s is missing' % name for name in case.new if name not in after]
+    if case.holds and case.new[0] in after and not case.holds(after[case.new[0]]):
+        out.append('%s holds something else' % case.new[0])
     out += ['%s is left over' % name for name in sorted(set(after) - set(before) - set(case.new))]
     for name in sorted(set(before) - set(case.new)):
         if name not in after:

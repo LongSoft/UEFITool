@@ -198,8 +198,8 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import bigendian, boottest, buildertool, buildstate, commits, coverage, distill, elfread  # noqa: E402
 import extractcompare, gallery, guicheck  # noqa: E402
 import info_audit, layoutcheck, lint, passes, platforms, rebuildcheck, replacecheck, rewrap  # noqa: E402
-import shape, snapread, steps, taskscheck, unitruns, utefschema, vendorcheck, verifier  # noqa: E402
-import verifycheck  # noqa: E402
+import shape, snapread, steps, taskscheck, unitruns, usagewords, utefschema, vendorcheck  # noqa: E402
+import verifier, verifycheck  # noqa: E402
 
 HOME = os.path.expanduser('~')
 REPO = os.path.abspath(os.path.join(os.path.dirname(__file__), '..', '..', '..', '..'))
@@ -2774,6 +2774,10 @@ def volume_dump_cases(extract, work):
             case('both are missing', [name[::-1], ffs2[::-1]], False, {'1 ' + name[::-1]: None}),
             exists,
             case('one item', [first] + file_mode, True, {'file.ffs': files[0]}),
+            case('header', [first, '-m', 'header'], True, {'header.bin': files[0][:24], 'body.bin': None}),
+            case('all parts', [first, '-m', 'all'], True,
+                 {top + '0 %s/header.bin' % first: files[0][:24], top + '0 %s/body.bin' % first: b'first file',
+                  top + '0 %s/info.txt' % first: lambda info: b'Type: 01h' in info}),
             case('one mode for all', [first, second] + file_mode, True,
                  {'1 %s/file.ffs' % first: files[0], '2 %s/file.ffs' % second: files[1]}),
             case('one pattern for all', [first, second, '-m', 'body', '-p', b'second'.hex()], False,
@@ -3033,6 +3037,36 @@ def search_cases(extract, work, typed):
             + refused_search_cases(make, typed))
 
 
+def usage_cases(extract, image):
+    """What UEFIExtract says about itself, and the call with nothing but an image: cases of cmd_cli"""
+    def prints(pattern):
+        return lambda printed, code: '' if re.match(pattern, printed) else 'printed %r' % printed[:40]
+    # Only leaves of the tree have their data in the folder then
+    volume = image + '.dump/0 8C8CE578-8A3D-4F1C-9935-896185C32DD3/'
+    return ([('usage: ' + word, [extract, word], True, {}, prints(pattern))
+             for word, pattern in (('-h', rb'UEFIExtract .*\s+Usage: '), ('--help', rb'UEFIExtract .*\s+Usage: '),
+                                   ('-v', rb'\d+\.\d+\.\d+ '), ('--version', rb'\d+\.\d+\.\d+ '))]
+            + [('usage: only an image', [extract, image], True,
+                {image + '.report.txt': bool, volume + 'body.bin': None,
+                 volume + '3 33333333-0000-0000-0000-000000000006/body.bin': bool}, None)])
+
+
+def untried_words(usages, cases, builder_cases):
+    """What the usage texts of UEFIExtract and UEFIBuild name and no case of cmd_cli does. A run that is refused
+    says nothing about its words, only its exit code counts"""
+    extract_tried, build_tried = set(), set()
+    for _, command, succeeds, _, _ in cases:
+        if succeeds is True:
+            extract_tried |= usagewords.tried_extract(command[1:])
+    for case in builder_cases:
+        build_tried |= {pair for pair in usagewords.tried_build(case.words, case.code)
+                        if not case.code or pair[0] == 'exit code'}
+    # Nothing makes the memory run out without harm to the computer
+    missing = {'UEFIExtract': usagewords.untried(usagewords.of_extract(usages[0]), extract_tried),
+               'UEFIBuild': usagewords.untried(usagewords.of_build(usages[1]), build_tried, {('exit code', '7')})}
+    return ['%s: %s' % (tool, word) for tool, words in missing.items() for word in words]
+
+
 def cli_builds(chosen):
     """The builds whose tools are tried: the chosen ones, which have to be there, or those of root and meson that
     are"""
@@ -3113,7 +3147,9 @@ def cmd_cli(a):
             f.write(keys_image)
         cases.append(('dump: Boot Guard keys', [extract, keyed, 'dump'], True,
                       dict((os.path.join(keyed + '.dump', f), check) for f, check in key_files.items()), None))
-        cases += (volume_dump_cases(extract, work) + search_cases(extract, work, typed)
+        shutil.copyfile(typed, os.path.join(work, 'only an image.bin'))
+        cases += (usage_cases(extract, os.path.join(work, 'only an image.bin'))
+                  + volume_dump_cases(extract, work) + search_cases(extract, work, typed)
                   + long_name_cases(extract, work, dump_image) + utef_cases(extract, work, typed, dump_image))
         try:
             for name, cmd, succeeds, files, stdout in cases:
@@ -3152,10 +3188,16 @@ def cmd_cli(a):
                                                      ', '.join(wrong)[:80]))
         if not usage_shown:
             # What the tools accept and return, to read whenever a change touches either
+            usages = []
             for words in ([extract], [builder, '--help']):
                 r = subprocess.run(words, capture_output=True, text=True, errors='replace', timeout=60)
-                print('\n' + (r.stdout + r.stderr).strip() + '\n')
+                usages.append(r.stdout + r.stderr)
+                print('\n' + usages[-1].strip() + '\n')
             usage_shown = True
+            untried = untried_words(usages, cases, buildertool.cases(work))
+            ok = ok and not untried
+            print('%-6s %-26s %-6s %s' % (build, 'all words of the usage', 'FAILED' if untried else 'ok',
+                                         ', '.join(untried)))
     sys.exit(0 if ok else 1)
 
 

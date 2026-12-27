@@ -42,6 +42,13 @@ class Faults(unittest.TestCase):
                          ['new.bin.log is missing', 'new.bin.tmp is left over', 'image.bin changed',
                           'old.bin is gone'])
 
+    def test_the_new_image_has_to_hold_what_the_change_leads_to(self):
+        case = Case('done', ['image.bin'], 0, '', ('new.bin',),
+                    buildertool.holding(b'one', b'two', without=[b'old']))
+        for data, wrong in ((b'one two', False), (b'two one', True), (b'one', True), (b'one two old', True)):
+            self.assertEqual(self.faults(case, Outcome(0, '', ''), {}, {'new.bin': data}),
+                             ['new.bin holds something else'] * wrong)
+
     def test_an_outcome_for_programs_is_all_there_is_on_stdout(self):
         case = Case('stream', ['image.bin', '--utef'], 0, '', ())
         start = ('{"kind":"start","format":"utef","version":1,"content":"outcome","program":"UEFIBuild",'

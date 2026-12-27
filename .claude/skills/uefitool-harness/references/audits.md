@@ -61,6 +61,9 @@ Read this when lint or an audit reports something you don't know, when a tool cr
   option, whose whole output it compares, and prints each tool's usage once. The other suites don't look at the
   arguments, the texts and the exit codes of the tools, so run it after changing one, and add a case for a dump or
   usage fix. Read the usage whenever a change touches what a tool returns or accepts: nothing else checks it.
+  - Every option, mode, scope, change, kind of item and answer that a usage text names needs a run that
+    succeeds, and every exit code of UEFIBuild a run that ends with it. `scripts/usagewords.py` reads them from
+    the text, and `cli` fails and names what has no case. If the form of a usage changes, its patterns follow.
   - A new option needs a success case that only the option's own path can pass (for UEFIExtract's `-p`, a
     pattern the image's raw bytes don't hold, found in decompressed data), and a failure case for each refusal.
     Dump cases take an optional pattern.
