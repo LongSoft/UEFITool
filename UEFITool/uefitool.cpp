@@ -1045,7 +1045,7 @@ void UEFITool::about()
            "Engine uses Intel ME Huffman tables made by "
            "<a href=https://github.com/ptresearch>Positive Technologies</a> and "
            "<a href=https://github.com/platomav>Plato Mavropoulos</a>, "
-           "and those of older versions made by bla.<br>"
+           "and those of older versions made by <b>bla</b>.<br>"
            "Engine uses names of AMD APCB settings made by "
            "<a href=https://github.com/oxidecomputer>Oxide Computer</a>.<br>"
            "GUID database is built with help of "
