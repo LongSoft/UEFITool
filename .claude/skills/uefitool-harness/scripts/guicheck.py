@@ -7,6 +7,7 @@ depends on a corpus."""
 import base64
 import concurrent.futures
 import hashlib
+import lzma
 import os
 import random
 import re
@@ -20,7 +21,8 @@ import make_crafted
 RAW_FILE, FREEFORM_FILE, PAD_FILE = 0x01, 0x02, 0xF0
 NAME = '%s%s%s%s%s%s%s%s-0000-0000-0000-000000000000'
 # How lines begin that aren't what a step has to print, but tell what the scenarios reach
-ACTION, USED, OFFERED, MADE = 'has ', 'used ', 'offers ', 'made '
+ACTION, USED, OFFERED, MADE, ASKED, REFUSED = 'has ', 'used ', 'offers ', 'made ', 'asked ', 'refused '
+ANSWERS = 'no', 'not allowed', 'yes'  # To a question: in the window, by UEFIBuild, and by both with the same image
 LENOVO_DIGEST_FILE = 'F57757FC-2603-404F-AAE2-34C6232388E8'
 
 
@@ -83,21 +85,24 @@ def kinds_in(header, name):
     return kinds
 
 
-def unused(outputs, changes):
-    """What none of the runs did: the actions of the window, and the changes that an item was offered, whose kinds
-    are told by their numbers"""
+def unused(outputs, changes, risks, refusals):
+    """What none of the runs did: the actions of the window, the changes that an item was offered, and the
+    questions and refusals of the engine. The last three are the kinds of each by their numbers"""
     told = [line for output in outputs for line in told_lines(output)]
 
     def all_with(begin):
         return list(dict.fromkeys(line[len(begin):] for line in told if line.startswith(begin)))
 
-    used, made = (set(all_with(begin)) for begin in (USED, MADE))
+    used, made, asked, refused = (set(all_with(begin)) for begin in (USED, MADE, ASKED, REFUSED))
     missing = ['no scenario uses ' + name for name in (line.split(' | ')[0] for line in all_with(ACTION))
                if name not in used]
     for change in sorted(set(all_with(OFFERED)) - made):
         kind, item_type = change.split(' | ')
         missing.append('no scenario saves an image after %s of %s' % (changes[int(kind)], item_type))
-    return missing
+    missing += ['no scenario has the question %s and its answer "%s"' % (risks[number], answer)
+                for number in risks for answer in ANSWERS if '%d | %s' % (number, answer) not in asked]
+    return missing + ['no scenario shows the refusal ' + refusals[number] for number in refusals
+                      if str(number) not in refused]
 
 
 def findings(steps, output, code):
@@ -109,7 +114,7 @@ def findings(steps, output, code):
             last = int(line.split()[1])
         elif line == 'done':
             ended = True
-        elif line.startswith((USED, OFFERED, MADE)):
+        elif line.startswith((USED, OFFERED, MADE, ASKED, REFUSED)):
             continue
         elif line.startswith('left open: '):
             found.append('a dialog was left open: ' + line[len('left open: '):])
@@ -222,6 +227,109 @@ def amd_update(filler):
     header = struct.pack('<HBBIHBBIHHHHHBBBBBB', 0x2020, 0x01, 0x01, 0x08701021, 0x8004, 0x20, *[0] * 6, 0x7110,
                          *[0] * 6)
     return header + filler * (0x3C0 - len(header))
+
+
+def noise(size, seed):
+    """Bytes that no compression makes smaller"""
+    return random.Random(seed).getrandbits(8 * size).to_bytes(size, 'little')
+
+
+def packed_with_window(data, window):
+    """LZMA data like make_crafted's, whose decoder has to keep so many bytes"""
+    packed = bytearray(lzma.compress(data, format=lzma.FORMAT_ALONE,
+                                     filters=[{'id': lzma.FILTER_LZMA1, 'dict_size': window}]))
+    packed[5:13] = struct.pack('<Q', len(data))
+    return bytes(packed)
+
+
+def volume_around_packed(files, size, window):
+    """A volume with a file that holds another volume in packed data, and a file behind it"""
+    inner = make_crafted.section(0x17, make_crafted.volume(files, size))
+    packed = make_crafted.guided(make_crafted.LZMA_GUID, 0x01, b'', packed_with_window(inner, window))
+    holder = make_crafted.ffs_file(NAME % (('E',) * 8), 0x0B, packed)
+    return make_crafted.volume([holder, ffs('F', b'f' * 0x100)], (len(holder) + 0x1400) // 0x1000 * 0x1000)
+
+
+def files_of_questions():
+    """Images, and data that leads to each question of the engine when it gets into them"""
+    files = files_of_microcode()
+    files['fit.bin'] = files.pop('image.bin')
+    a, table = ffs('A', b'a' * 32), make_crafted.acpi_table(b'SSDT', b'SCENARIO', b'\x10\x0a' * 8)
+    files.update({
+        'x.bin': b'x' * 64, 'half.bin': b'x' * 32, 'key.bin': b'x' * len(make_crafted.km_v1(0x14)), 'a.ffs': a,
+        'hash.bin': make_crafted.hash_under_an_unknown_one(),
+        'policy.bin': make_crafted.volume_with_pmda([make_crafted.filled(a)], 0x48 + 24,
+                                                    make_crafted.raw_section(b'a' * 32),
+                                                    make_crafted.UNKNOWN_HASHES),
+        'target.bin': make_crafted.fit_volume([(0x0B, make_crafted.km_v1(0x14))]),
+        'acpi.bin': make_crafted.volume([
+            make_crafted.ffs_file(A, FREEFORM_FILE, make_crafted.raw_section(table))]),
+        'sum.sct': make_crafted.raw_section(make_crafted.acpi_table(b'SSDT', b'SCENARIO', b'\x10\x0b' * 8,
+                                                                    valid=False)),
+        'plain.bin': make_crafted.volume([a])})
+
+    # Drivers that LZMA can only pack well with a window that reaches from one to the next but one
+    drivers = [make_crafted.ffs_file(NAME % ((letter,) * 8), 0x07, make_crafted.raw_section(
+        noise(0x1000, i % 2) + noise(0x100, 10 + i))) for i, letter in enumerate('ABCD')]
+    files['order.bin'] = volume_around_packed(drivers, 0x8000, 0x1800)
+    files['driver.ffs'] = make_crafted.ffs_file(NAME % (('9',) * 8), 0x07,
+                                                make_crafted.raw_section(noise(0x1000, 99)))
+    same = noise(0x4000, 1)
+    files['window.bin'] = volume_around_packed([ffs('A', same), ffs('B', same)], 0xE000, 0x1000)
+    files['same.ffs'] = ffs('C', same)
+
+    # Cores that name the newer file system, and a volume of the older one that gets a file only the newer can hold
+    cores = [make_crafted.ffs_file(NAME % ((letter,) * 8), ftype, make_crafted.section(
+        0x10, b'code ' + make_crafted.FFS3_GUID + b' code')) for letter, ftype in (('E', 0x04), ('F', 0x05))]
+    files['version.bin'] = make_crafted.volume(cores) + make_crafted.volume([a], 0x1010000)
+    files['large.ffs'] = make_crafted.large_ffs_file(NAME % (('D',) * 8), RAW_FILE, b'x' * 0x1000000)
+    return files
+
+
+def code_file(letter, address):
+    """A PEI module with a TE image that has no relocations and is linked for an address"""
+    stripped = 0x1B8
+    header = struct.pack('<HHBBHIIQIIII', 0x5A56, 0x014C, 0, 0x0B, stripped, 0x50, 0x50,
+                         address + 0x28 - stripped, 0, 0, 0, 0)
+    return make_crafted.ffs_file(NAME % ((letter,) * 8), 0x06, make_crafted.section(0x12, header + b'\xc3' * 0x40))
+
+
+def pfr_block(kind, content):
+    """A signed block of Intel PFR without its signatures"""
+    header = struct.pack('<IIII32s48s', 0xB6EAFD19, len(content), kind, 0, b'', hashlib.sha384(content).digest())
+    return (header.ljust(0x80, b'\0') + struct.pack('<I', 0xF27F28D7)).ljust(0x400, b'\0') + content
+
+
+def update_capsule(volume):
+    """An update capsule of Intel PFR for eight pages of flash, which begin with a volume"""
+    page, pages = 0x1000, 8
+    manifest = pfr_block(1, struct.pack('<II', 0x02B3CE1D, 0x21020003) + b'\xff' * 0xF8)
+    header = struct.pack('<7I', 0x5F504243, 2, page, 1, 0xFF, pages, len(volume)).ljust(0x80, b'\0')
+    stored = 0xFF00 >> len(volume) // page & 0xFF
+    return pfr_block(2, manifest.ljust(page, b'\xff') + header + bytes([0xFF, stored]) + volume)
+
+
+def files_of_refusals():
+    """Images, and data for changes that the engine refuses for each of its reasons"""
+    a = ffs('A', b'a' * 32)
+    code_base = 0x820000 + 0x48 + 24 + 4  # Behind the headers of the volume, the first file and its section
+    code = code_file('A', code_base)
+    behind = code_file('B', code_base + len(make_crafted.filled(code)))
+    inner = make_crafted.section(0x17, make_crafted.volume([a], 0x1000))
+    top = make_crafted.section(0x17, make_crafted.top_volume([make_crafted.filled(a)], 0xFFFFFFFF))
+    regions = make_crafted.descriptor({0: (0, 3), 2: (4, 4), 1: (5, 5)}, v2=True)
+    copies = (regions * 2).ljust(0x4000, b'\xff')
+    capsule = make_crafted.guid_bytes('3B6686BD-0D76-4030-B70E-B5519E2FC5A0')
+    return {'room.bin': make_crafted.volume([a]), 'stores.bin': make_crafted.volume([a]),
+            'large.ffs': ffs('F', b'f' * 0x2000),
+            'capsule.bin': capsule.ljust(0x2000, b'\0'),
+            'nested.bin': make_crafted.volume([make_crafted.ffs_file(B, 0x0B, inner)]), 'x.bin': b'x' * 0x1000,
+            'copies.bin': copies.ljust(0x5000, b'\xff') + make_crafted.volume([], 0x1000),
+            'region.bin': regions + regions[:0xF00] + b'\0' + regions[0xF01:] + copies[0x2000:],
+            'code.bin': make_crafted.volume([code, behind, ffs('C', b'c' * 32)]),
+            'code.ffs': code_file('D', 0x1000),
+            'top.bin': make_crafted.volume([make_crafted.ffs_file(B, 0x0B, top)], 0x12000),
+            'update.bin': update_capsule(make_crafted.volume([a]))}
 
 
 def files_of_types():
@@ -359,6 +467,70 @@ def holds(path, name, data, action='actionExtract'):
         compare %s-item.bin %s
           > compare: same
         ''' % (path, action, name, name, data)
+
+
+def asked(image, path, action, data, risks):
+    """The steps that change the item at a path with a file, which leads to these questions. A no to any of them
+    saves nothing and keeps the change, and UEFIBuild asks the same. A yes to all saves what UEFIBuild makes with
+    the risks allowed, and the new image holds the file"""
+    name = image.split('.')[0]
+    place = path
+    if action == 'actionInsertAfter':
+        parent, row = path.rsplit('.', 1)
+        place = '%s.%d' % (parent, int(row) + 1)
+    refusals = ['''
+        do actionSaveImageFile
+        %s
+        answer No
+        tell dialog
+          > dialog: none
+        ''' % ('answer Yes\n' * answered) for answered in range(len(risks))]
+    return '''
+        open %s
+        select %s
+        do %s
+        file %s
+        settle
+        do actionSaveChanges
+        file %s-list.txt
+        ''' % (image, path, action, data, name) + ''.join(refusals) + '''
+        compare %s-new.bin %s
+          > compare: %s-new.bin isn't there
+        refused-as-list %s %s-list.txt
+          > refused-as-list: asked, the same words
+        do actionSaveImageFile
+        %s
+        file %s-new.bin
+        answer No
+        same-as-list %s %s-list.txt %s-new.bin %s
+          > same-as-list: same
+        open %s-new.bin
+        ''' % (name, image, name, image, name, 'answer Yes\n' * len(risks), name, image, name, name,
+               ' '.join(risks), name) + holds(
+        place, name, data, 'actionExtractBody' if action == 'actionReplaceBody' else 'actionExtract')
+
+
+def refused(image, change, why, lines):
+    """The steps that make a change that is refused with these words, by UEFIBuild too. The Builder tab has these
+    lines below them, and nothing can be saved"""
+    name = image.split('.')[0]
+    return '''
+        open %s
+        %s
+        settle
+        tell tab
+          > tab: in front | Can't be saved: %s | [Save image...] gray [Log]
+          > tab: What is in the way
+          > tab: - Refused | %s
+          %s
+        do actionSaveImageFile
+        tell dialog
+          > dialog: none
+        do actionSaveChanges
+        file %s-list.txt
+        refused-as-list %s %s-list.txt
+          > refused-as-list: refused, the same words
+        ''' % (image, change, why, why, '\n'.join('> tab: ' + line for line in lines), name, image, name)
 
 
 # Name -> (the files it needs, its steps)
@@ -693,6 +865,71 @@ SCENARIOS = {
         tell info
           > info: Base: A0h
         '''),
+    'questions about hashes and checksums': (
+        files_of_questions,
+        asked('hash.bin', '0.0.0.0', 'actionReplaceBody', 'x.bin', ['broken-hash'])
+        + asked('policy.bin', '0.0.0.0', 'actionReplaceBody', 'half.bin', ['unverified-hash', 'recovery'])
+        + asked('acpi.bin', '0.0.0.0', 'actionReplace', 'sum.sct', ['wrong-checksum'])),
+    'questions about what the machine starts': (
+        files_of_questions,
+        asked('fit.bin', '0.0.1.0', 'actionReplace', 'larger.bin', ['recovery'])
+        + asked('target.bin', '0.0.0', 'actionReplaceBody', 'key.bin', ['recovery', 'moved-target', 'own-file'])
+        + asked('order.bin', '0.0.0.0.0.0.3', 'actionInsertAfter', 'driver.ffs', ['start-order'])),
+    'questions about files and packed data': (
+        files_of_questions,
+        asked('plain.bin', '0.0.0', 'actionInsertAfter', 'a.ffs', ['own-file'])
+        + asked('version.bin', '0.1.0', 'actionInsertAfter', 'large.ffs', ['volume-version'])
+        + asked('window.bin', '0.0.0.0.0.0.1', 'actionInsertAfter', 'same.ffs', ['larger-window'])),
+    'changes that are refused': (files_of_refusals, refused('room.bin', '''
+        select 0.0.0
+        do actionInsertAfter
+        file large.ffs
+        ''', 'EfiFirmwareFileSystem2Guid lacks A8h bytes', [
+            "- - In the way | It can't grow, as the image keeps its size",
+            '- - Way out | Remove a file from it, or use a smaller one', 'Changes',
+            '- Insert | large.ffs after %s (0.0.0 at 48h)' % A]) + refused('stores.bin', '''
+        select 0.0
+        do actionReplace
+        file capsule.bin
+        ''', 'Reading the changed image fails with the error "Stores not found"', [
+            "- - Way out | Take back the change that the image can't be read with", 'Changes',
+            '- Replace | EfiFirmwareFileSystem2Guid with capsule.bin (0.0 at 0h)']) + refused('nested.bin', '''
+        select 0.0.0.0.0
+        do actionReplace
+        file x.bin
+        ''', 'EfiFirmwareFileSystem2Guid has another body, at 64h', [
+            "- - In the way | The new data doesn't read as such an item",
+            '- - Way out | Use an item of the same kind with its header, or replace only the body', 'Changes',
+            '- Replace | EfiFirmwareFileSystem2Guid with x.bin (0.0.0.0.0 at 64h)']) + refused('copies.bin', '''
+        select 0.0
+        do actionReplace
+        file region.bin
+        ''', 'error IFD-012 at 0h: Descriptor backup copy at 1000h differs from the descriptor', [
+            "- - In the way | The image doesn't have this without the changes",
+            '- - Way out | Make the same change in the descriptor at 0h', 'Changes',
+            '- Replace | Descriptor region with region.bin (0.0 at 0h)', 'What this leads to',
+            '- Asks on saving | *', '- - | Flash descriptor on the recovery path changed at 1F00h'
+        ]) + refused('code.bin', '''
+        select 0.0.2
+        do actionInsertAfter
+        file code.ffs
+        ''', "Code at 1Ch of the new bytes: would run at 8201B4h, but can't be linked for it", [
+            '- - In the way | Nothing in it lists its addresses, and it is linked for another place',
+            '- - Way out | Use a module with relocations, or one that is linked for this place', 'Changes',
+            '- Insert | code.ffs after CCCCCCCC-0000-0000-0000-000000000000 (0.0.2 at 158h)'
+        ]) + refused('top.bin', '''
+        select 0.0.0.0.0.0
+        do actionRemove
+        ''', "The image isn't what a flash chip holds, but only holds such an image", [
+            '- - In the way | %s holds the flash image' % B,
+            '- - Way out | Open the flash image itself, and change that', 'Changes',
+            '- Remove | %s (0.0.0.0.0.0 at ACh)' % A]) + refused('update.bin', '''
+        select 0.0.2.0.0.0
+        do actionRemove
+        ''', A + ' lies in an update capsule', [
+            '- - In the way | The capsule is signed as a whole, and only its vendor can sign it again',
+            '- - Way out | Open the flash image itself, and change that', 'Changes',
+            '- Remove | %s (0.0.2.0.0.0 in packed data)' % A])),
     'replace a file': (files_of_volume, '''
         open image.bin
         tell tab

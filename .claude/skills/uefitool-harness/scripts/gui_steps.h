@@ -41,6 +41,9 @@
 //   same-as-list IMAGE LIST SAVED [RISK...]
 //                               runs UEFIBuild on an image with a list of changes and these risks allowed, and
 //                               prints whether a saved image is the same, or the first offset where it isn't
+//   refused-as-list IMAGE LIST [RISK...]
+//                               the same where UEFIBuild has to make no image, and prints whether it refuses or
+//                               asks, and whether it says the same as the Builder tab
 //   press BUTTON                presses a button of the Builder tab
 //   raise DOCK                  brings a tab to the front, by its object name
 //   hide DOCK                   closes a tab, as the button in its title does
@@ -54,6 +57,9 @@
 //   offers CHANGE | TYPE        the engine takes this change for an item of this type, which the opened image has
 //                               or which fills an image alone
 //   made CHANGE | TYPE          the change is in an image that UEFIBuild made the same of
+//   asked RISK | ANSWER         a question was answered with "no" in the window, was open in UEFIBuild ("not
+//                               allowed"), or was answered with "yes" for an image that UEFIBuild made the same of
+//   refused REFUSAL             the window and UEFIBuild refused changes with the same words
 #ifndef GUI_STEPS_H
 #define GUI_STEPS_H
 
@@ -303,6 +309,8 @@ private:
             return damage(rest.section(' ', 0, 0), rest.section(' ', 1).toLongLong(nullptr, 16));
         else if (step == "same-as-list")
             return sameAsList(rest.split(' '));
+        else if (step == "refused-as-list")
+            return refusedAsList(rest.split(' '));
         else if (step == "press")
             return press(tab(), rest);
         else if (step == "raise")
@@ -626,6 +634,9 @@ private:
             dialog->close();
             return QString();
         }
+        const QMessageBox* const box = qobject_cast<QMessageBox*>(dialog);
+        if (box && text == "No")
+            tellAsked("no", box->text());
         return press(dialog, text);
     }
 
@@ -665,14 +676,16 @@ private:
 
     struct BuilderRun {
         int code;
+        QString output;
         QString errors;
     };
 
     // Runs UEFIBuild on an image with a list, and allows risks. The files of a list are relative to its own
-    // folder, so the program runs in another one
+    // folder, so the program runs in another one. It reads the names of GUIDs from there, and gets the window's
     static BuilderRun buildFromList(const QString & image, const QString & list, const QStringList & risks)
     {
         QDir().mkpath(ELSEWHERE);
+        QFile::copy(":/guids.csv", QString(ELSEWHERE) + "/guids.csv");
         QFile::remove(BUILT);
         QStringList arguments = { QFileInfo(image).absoluteFilePath(), QFileInfo(list).absoluteFilePath(), "-o",
                                   QFileInfo(BUILT).absoluteFilePath() };
@@ -682,8 +695,9 @@ private:
         process.setWorkingDirectory(ELSEWHERE);
         process.start(QString::fromLocal8Bit(qgetenv("UEFIBUILD")), arguments);
         if (!process.waitForFinished(CHECK_LIMIT_MS))
-            return { -1, "it doesn't run" };
-        return { process.exitCode(), QString::fromUtf8(process.readAllStandardError()).trimmed() };
+            return { -1, QString(), "it doesn't run" };
+        return { process.exitCode(), QString::fromUtf8(process.readAllStandardOutput()),
+                 QString::fromUtf8(process.readAllStandardError()).trimmed() };
     }
 
     // Where two files begin to differ, or -1
@@ -722,6 +736,72 @@ private:
         for (const NumberedChange & numbered : changer().list())
             say(QString("made %1 | ").arg(numbered.change.kind)
                 + itemTypeToUString(model.type(numbered.change.index)));
+        tellAsked("yes", QString());
+    }
+
+    // Tells the questions of the changes, or only the one that a dialog begins with
+    void tellAsked(const QString & answer, const QString & dialogText) const
+    {
+        for (const BuildQuestion & question : changer().outcome().questions) {
+            if (dialogText.isEmpty() || dialogText.startsWith(question.text))
+                say(QString("asked %1 | ").arg(question.risk) + answer);
+        }
+    }
+
+    bool canSave() const
+    {
+        for (const QAbstractButton* button : tab()->findChildren<QAbstractButton*>()) {
+            if (withoutKey(button->text()) == "Save image...")
+                return button->isEnabled();
+        }
+        return false;
+    }
+
+    // What the Builder tab says of the outcome, without the list of changes: a text for each line
+    QStringList outcomeInTab() const
+    {
+        QStringList texts;
+        const QAbstractItemModel* const model = tabView()->model();
+        for (int part = 0; part < model->rowCount(); part++) {
+            const QModelIndex heading = model->index(part, 0);
+            if (heading.data().toString() == "Changes")
+                continue;
+            for (const QModelIndex & line : below(model, heading))
+                texts << line.sibling(line.row(), 1).data().toString();
+        }
+        return texts;
+    }
+
+    QString refusedAsList(const QStringList & words)
+    {
+        if (words.size() < 2)
+            return "it needs an image and a list";
+        const BuilderRun run = buildFromList(words[0], words[1], words.mid(2));
+        const bool isRefused = run.code == 3;
+        if (!isRefused && run.code != 4)
+            return QString("UEFIBuild ended with %1: ").arg(run.code) + run.errors;
+        if (QFile::exists(BUILT))
+            return "UEFIBuild left an image";
+        if (isRefused == canSave())
+            return "the window doesn't say the same with its button to save";
+        const QStringList texts = outcomeInTab();
+        const QStringList told = run.output.section("What they lead to\n", 1).trimmed().split('\n');
+        QString result("the same words");
+        for (int i = 0; i < std::max(texts.size(), told.size()); i++) {
+            // The console has a word in front of most lines, which the tab shows in another column
+            if (told.value(i).trimmed() == texts.value(i) || told.value(i).endsWith(": " + texts.value(i)))
+                continue;
+            result = "\"" + told.value(i).trimmed() + "\" instead of \"" + texts.value(i) + "\"";
+            break;
+        }
+        say(QString("refused-as-list: ") + (isRefused ? "refused" : "asked") + ", " + result);
+        if (result != "the same words")
+            return QString();
+        for (const BuildRefusal & refusal : changer().outcome().refusals)
+            say(QString("refused %1").arg(refusal.kind));
+        if (!isRefused)
+            tellAsked("not allowed", QString());
+        return QString();
     }
 
     QString topLine() const

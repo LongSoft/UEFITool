@@ -45,10 +45,14 @@ Read this before changing `UEFITool/`.
 - **Every action:** `gui-check` without names also fails when an action of the window is used by no scenario, so a
   new action needs one. The scenarios "all actions while ..." and "all keys while ..." take everything that isn't
   gray in one state of the window, and tell the gray ones: a new action goes into those lists.
-- **Every change:** it fails as well when the engine takes a change for a type of item that no scenario saves.
+- **Every change, question and refusal:** it fails as well when the engine takes a change for a type of item that
+  no scenario saves, and for a question (`RiskKinds`) or a refusal (`RefusalKinds`) that no scenario shows.
   - What the window saves is proven with `same-as-list`: UEFIBuild has to make the same image, byte for byte, of
     the list of changes that the window saved. The step comes before the new image is opened, as that ends the
     list. `saved()` in `scripts/guicheck.py` has the steps around a change.
+  - A question needs each answer: `asked()` says no in the window, lets UEFIBuild ask the same, and says yes.
+    `refused()` has the steps for a refusal. `refused-as-list` compares the words of the Builder tab with
+    UEFIBuild's.
   - Name what a scenario saves unlike its other files. The question before a file is overwritten stays open
     otherwise, and all later steps fail.
 - **Every kind of item:** `harness.py gui-gallery --out DIR` picks few images that hold all kinds of items the

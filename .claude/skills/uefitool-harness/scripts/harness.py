@@ -2436,8 +2436,12 @@ def cmd_gui_check(a):
         print(''.join('  %s\n' % line for line in found), end='')
         bad += bool(found)
     if not a.names:
-        with open(os.path.join(REPO, 'common', 'buildsession.h')) as f:
-            unused = guicheck.unused(outputs, guicheck.kinds_in(f.read(), 'ChangeKinds'))
+        with open(os.path.join(REPO, 'common', 'buildsession.h')) as session, \
+                open(os.path.join(REPO, 'common', 'buildoutcome.h')) as outcome:
+            changes, judged = session.read(), outcome.read()
+        unused = guicheck.unused(outputs, guicheck.kinds_in(changes, 'ChangeKinds'),
+                                 guicheck.kinds_in(judged, 'RiskKinds'),
+                                 guicheck.kinds_in(judged, 'RefusalKinds'))
         print(''.join(line + '\n' for line in unused), end='')
         bad += bool(unused)
     print('%d scenarios, %d with findings; their files, output and pictures are in %s' % (len(names), bad, a.out))

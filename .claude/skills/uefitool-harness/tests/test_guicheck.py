@@ -57,20 +57,30 @@ class Scenarios(unittest.TestCase):
                    TOLD[:8] + ['tree: 0.0.2 | C.ffs | Keep'] + TOLD[8:])
 
     def test_what_was_triggered_is_no_output_of_a_step(self):
-        for line in ('used actionAbout', 'offers 1 | File', 'made 1 | File'):
+        for line in ('used actionAbout', 'offers 1 | File', 'made 1 | File', 'asked 6 | no', 'refused 2'):
             self.check([], TOLD[:2] + [line] + TOLD[2:])
 
     def test_actions_that_no_scenario_uses(self):
         outputs = [output(['has actionAbout | F1', 'has actionHashes | ', 'has actionQuit | ', 'step 1',
                            'used actionAbout']), output(['step 1', 'used actionQuit'])]
-        self.assertEqual(guicheck.unused(outputs, {}), ['no scenario uses actionHashes'])
+        self.assertEqual(guicheck.unused(outputs, {}, {}, {}), ['no scenario uses actionHashes'])
 
     def test_changes_that_are_offered_and_made_in_no_scenario(self):
         outputs = [output(['step 1', 'offers 1 | File', 'offers 2 | File', 'step 2', 'made 1 | File']),
                    output(['step 1', 'offers 1 | Region', 'offers 1 | File', 'made 1 | Volume'])]
-        self.assertEqual(guicheck.unused(outputs, {1: 'Replace', 2: 'ReplaceBody'}),
+        self.assertEqual(guicheck.unused(outputs, {1: 'Replace', 2: 'ReplaceBody'}, {}, {}),
                          ['no scenario saves an image after Replace of Region',
                           'no scenario saves an image after ReplaceBody of File'])
+
+    def test_questions_need_each_answer(self):
+        told = ['step 1', 'asked 1 | no', 'asked 1 | not allowed', 'asked 1 | yes', 'asked 2 | yes']
+        self.assertEqual(guicheck.unused([output(told)], {}, {1: 'BrokenHash', 2: 'Recovery'}, {}),
+                         ['no scenario has the question Recovery and its answer "no"',
+                          'no scenario has the question Recovery and its answer "not allowed"'])
+
+    def test_refusals_that_no_scenario_shows(self):
+        self.assertEqual(guicheck.unused([output(['step 1', 'refused 2'])], {}, {}, {1: 'Build', 2: 'NotParsed'}),
+                         ['no scenario shows the refusal Build'])
 
     def test_the_kinds_of_an_enumeration(self):
         header = '''
