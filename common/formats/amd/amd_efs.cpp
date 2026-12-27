@@ -46,13 +46,6 @@ static bool isAmdSlotHeader(const UByteArray & amdImage, const UINT32 offset)
         == tbl.Checksum;
 }
 
-// Erased flash or zeros where a directory should start, so there is none
-static bool isBlankCookie(const UByteArray & amdImage, const UINT32 offset)
-{
-    UINT32 cookie = 0;
-    return ByteReader(amdImage).read(offset, cookie) && (cookie == 0 || cookie == AMD_ERASED_DWORD);
-}
-
 // An unused pointer is 0 or erased. Some have an erased one without its highest byte
 static bool isUnusedPointer(const UINT32 pointer)
 {

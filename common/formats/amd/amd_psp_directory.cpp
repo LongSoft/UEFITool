@@ -105,6 +105,12 @@ bool pspDirectoryChecksumValid(const UByteArray & amdImage, const UINT32 offset)
         && fletcher32(amdImage.mid(offset + checksumOffset, (int)(tableSize - checksumOffset))) == header.Checksum;
 }
 
+bool isBlankCookie(const UByteArray & amdImage, const UINT32 offset)
+{
+    UINT32 cookie = 0;
+    return ByteReader(amdImage).read(offset, cookie) && (cookie == 0 || cookie == AMD_ERASED_DWORD);
+}
+
 // PSP and BIOS directories number their entry types separately, so the same value can name
 // different files in each, and each directory has its own names
 UString pspFileName(const UINT8 type)
@@ -520,7 +526,8 @@ USTATUS pspParseComboEntries(ParserContext & context, const UByteArray & amdImag
         if (probe)
             continue;
 
-        if (dirOffset < UINT32_MAX && result != U_SUCCESS) {
+        // The maker can leave out the directory of a processor that the board doesn't take
+        if (dirOffset < UINT32_MAX && result != U_SUCCESS && !isBlankCookie(amdImage, dirOffset)) {
             context.msgError(
                 PspMessages::ComboDirectoryFailed,
                 usprintf("Failed to parse directory table pointed to by Combo directory table (entry %u)", i + 1),

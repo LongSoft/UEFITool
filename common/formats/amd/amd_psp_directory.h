@@ -435,6 +435,8 @@ USTATUS pspParseOwnDirectory(ParserContext & context, const UModelIndex & index)
 
 // Whether a dword is the cookie of a PSP, BIOS or combo directory table, which image slot headers don't have
 bool isAmdDirectoryCookie(const UINT32 cookie);
+// Erased flash or zeros where a directory should start, so there is none
+bool isBlankCookie(const UByteArray & amdImage, const UINT32 offset);
 // A directory table at offset with a known cookie and a valid checksum, which proves one no pointer names
 bool pspDirectoryChecksumValid(const UByteArray & amdImage, const UINT32 offset);
 

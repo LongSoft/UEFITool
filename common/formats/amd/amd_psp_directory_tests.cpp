@@ -350,6 +350,36 @@ TEST_CASE("A combo directory entry whose directory is past the end of the image 
     CHECK(ParserInvariants(&model).verify(image).empty());
 }
 
+TEST_CASE("A combo directory entry for an empty place is no error, and one for other data is")
+{
+    const UINT32 imageAddress = 0xFFFC0000;
+    const std::pair<std::string, bool> cases[] = { std::make_pair(std::string(4, '\xFF'), false),
+                                                   std::make_pair(std::string("data"), true) };
+    for (const std::pair<std::string, bool> & place : cases) {
+        CAPTURE(place.second);
+        std::string combo(sizeof(AMD_PSP_COMBO_DIRECTORY_HEADER) + sizeof(AMD_PSP_COMBO_ENTRY), '\0');
+        put(combo, 0, AMD_PSP_COMBO_DIRECTORY_HEADER_SIGNATURE, 4);
+        put(combo, offsetof(AMD_PSP_COMBO_DIRECTORY_HEADER, NumEntries), 1, 4);
+        put(combo, sizeof(AMD_PSP_COMBO_DIRECTORY_HEADER) + offsetof(AMD_PSP_COMBO_ENTRY, L2Address),
+            imageAddress + 0x23000, 4);
+        put(combo, offsetof(AMD_PSP_COMBO_DIRECTORY_HEADER, Checksum),
+            fletcher32(combo.substr(offsetof(AMD_PSP_COMBO_DIRECTORY_HEADER, NumEntries))), 4);
+        std::string bytes(0x40000, '\xFF');
+        bytes.replace(0x21000, combo.size(), combo);
+        bytes.replace(0x23000, 4, place.first);
+        put(bytes, AMD_EMBEDDED_FIRMWARE_OFFSET, AMD_EMBEDDED_FIRMWARE_SIGNATURE, 4);
+        put(bytes, AMD_EMBEDDED_FIRMWARE_OFFSET + offsetof(AMD_EMBEDDED_FIRMWARE, PSP_Directory),
+            imageAddress + 0x21000, 4);
+        TreeModel model;
+        FfsParser parser(&model);
+        REQUIRE(parser.parse(toBytes(bytes)) == U_SUCCESS);
+        CHECK(hasMessage(parser, "Failed to parse directory table pointed to by Combo directory table (entry 1)")
+              == place.second);
+        CHECK(hasMessage(parser, "There is no directory table at offset 23000h") == !place.second);
+        CHECK(ParserInvariants(&model).verify(toBytes(bytes)).empty());
+    }
+}
+
 // A directory of files C0h and C1h in the raw section of a file, at these offsets from its start
 static UByteArray imageWithOwnDirectory(const UINT64 firstOffset, const UINT64 secondOffset,
                                         const UINT32 cookie = AMD_PSP_DIRECTORY_HEADER_SIGNATURE)

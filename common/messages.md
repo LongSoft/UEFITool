@@ -251,7 +251,7 @@ The builder has no messages yet. An earlier one used the numbers 001 to 019, so 
 | PSP-008 | warning | Unknown directory table at offset ... |  |
 | PSP-009 | error | Failed to parse PSP directory table pointed to by ISH directory table |  |
 | PSP-010 | error | PSP directory table location (...) is invalid |  |
-| PSP-011 | error | Failed to parse directory table pointed to by Combo directory table (entry ...) |  |
+| PSP-011 | error | Failed to parse directory table pointed to by Combo directory table (entry ...) | not for an empty place, which gives PSP-022 |
 | PSP-012 | error | Directory table location (...) pointed to by Combo directory table (entry ...) is invalid |  |
 | PSP-013 | error | Invalid location (...) or mode (...) for file: ... | BIOS directory |
 | PSP-014 | warning | No BIOS binary at offset ..., the ... bytes there don't end in a jump |  |
