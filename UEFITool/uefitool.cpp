@@ -1289,21 +1289,22 @@ void UEFITool::openImageFile(QString path)
     // A file that can't be read asks nothing. The question about the changes can save the new image under this
     // very name, so the file is read after it
     QFile inputFile(path);
-    bool isOpen = inputFile.open(QFile::ReadOnly);
-    if (isOpen) {
-        inputFile.close();
-        if (!mayLoseChanges())
-            return;
-        isOpen = inputFile.open(QFile::ReadOnly);
-    }
-    if (!isOpen) {
-        QMessageBox::critical(this, tr("Image parsing failed"), tr("Can't open input file for reading"),
-                              QMessageBox::Ok);
+    QString problem;
+    if (!inputFile.open(QFile::ReadOnly))
+        problem = tr("Can't open input file for reading");
+    else if (inputFile.size() > INT32_MAX)
+        problem = tr("The file is too large for an image");
+    inputFile.close();
+    if (problem.isEmpty() && !mayLoseChanges())
+        return;
+    // A read can break off, and the part that came isn't the image
+    QByteArray buffer;
+    if (problem.isEmpty() && !readFile(uToUtf8(path), buffer))
+        problem = tr("Can't read the whole input file");
+    if (!problem.isEmpty()) {
+        QMessageBox::critical(this, tr("Image parsing failed"), problem, QMessageBox::Ok);
         return;
     }
-
-    const QByteArray buffer = inputFile.readAll();
-    inputFile.close();
     parseImage(buffer, path);
 }
 
@@ -1530,10 +1531,11 @@ void UEFITool::dragEnterEvent(QDragEnterEvent* event)
 
 void UEFITool::dropEvent(QDropEvent* event)
 {
-    if (parsing)
+    // What is dragged can say that it is a list of files and have none
+    const QList<QUrl> files = event->mimeData()->urls();
+    if (parsing || files.isEmpty())
         return;
-    QString path = event->mimeData()->urls().at(0).toLocalFile();
-    openImageFile(path);
+    openImageFile(files.first().toLocalFile());
 }
 
 // What a message in a list is about: an item, and for a search result the place of the match in the item's data

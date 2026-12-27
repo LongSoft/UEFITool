@@ -2197,6 +2197,18 @@ SCENARIOS = {
         tell clipboard
           > clipboard: Hex pattern*
         '''),
+    'a file too large for an image': (files_of_volume, '''
+        open image.bin
+        write large.bin x
+        enlarge large.bin 2147483648
+        open large.bin
+        tell dialog
+          > dialog: message | The file is too large for an image | OK*
+        answer OK
+        select 0.0.0
+        tell tree
+          > tree: current 0.0.0 | AAAAAAAA-0000-0000-0000-000000000000 | File
+        '''),
     'extract to a full disk': (files_of_volume, '''
         open image.bin
         write older.bin kept

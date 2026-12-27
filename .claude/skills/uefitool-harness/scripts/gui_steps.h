@@ -42,6 +42,7 @@
 //                               item selected, and closes what it opens. Prints the gray ones and which keys fail
 //   compare FILE FILE           prints whether two files have the same bytes
 //   write FILE TEXT             gives a file another content
+//   enlarge FILE SIZE           gives a file this many bytes, which take no room on most disks
 //   disk-room [BYTES]           lets no file grow above this size, as on a full disk, or ends that. Windows can't,
 //                               so it ends the scenario here
 //   lock FILE                   makes a file that nobody can read
@@ -354,6 +355,8 @@ private:
             QApplication::setPalette(QPalette(QColor(DARK), QColor(DARK)));
         else if (step == "write")
             return write(rest.section(' ', 0, 0), rest.section(' ', 1));
+        else if (step == "enlarge")
+            return enlarge(rest.section(' ', 0, 0), rest.section(' ', 1).toLongLong());
         else if (step == "picture")
             savePicture(rest);
         else
@@ -1429,6 +1432,11 @@ private:
             return "it can't be written";
         file.write(text.toUtf8());
         return QString();
+    }
+
+    static QString enlarge(const QString & name, const qint64 size)
+    {
+        return QFile::resize(name, size) ? QString() : QString("it can't get this size");
     }
 };
 
