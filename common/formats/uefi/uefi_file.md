@@ -81,8 +81,9 @@ starts with a header's worth of the volume's empty byte.
 - The data checksum: the data sums to 0 with it when the checksum attribute is set; otherwise it holds AAh
   (revision 1: 5Ah).
 - The tail of a revision 1 file.
-- The alignment of the data, against the file's own alignment and the volume's. It counts from the start of the volume
-  or of the image, as an ACM has to be aligned by its address, also in a volume that begins elsewhere.
+- The alignment of the data. Data that is aligned by its place in the image is right, as the firmware reads files
+  such as an ACM by their address, whatever the volume states. Other data, such as all in unpacked volumes, has to
+  be aligned from the start of its volume, and the volume to at least as much as the file.
 - The type is one of the PI specification.
 
 ## Messages

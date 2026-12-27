@@ -250,6 +250,9 @@ UINT16 volumeHeaderChecksum(const UByteArray & volume, const EFI_FIRMWARE_VOLUME
 void addVolumeHeaderInfo(const UByteArray & volume, const EFI_FIRMWARE_VOLUME_HEADER & volumeHeader,
                          const UINT32 volumeSize, ItemInfo & info);
 
+// Where alignment of what stands at an offset in an item is counted from: its address, if it lies in a segment
+// that is loaded to one, or its place in the image, without a header in front of that
+UINT64 placeForAlignment(const ParserContext & context, const UModelIndex & parent, const UINT32 localOffset);
 bool volumeFacts(ParserContext & context, const UModelIndex & index, VOLUME_RECORD & facts);
 // Where the last file of a volume ends that has free space behind it, by its bytes alone. 0 if it has no files or
 // no free space, or if they can't be read

@@ -336,10 +336,7 @@ static void reportVolumeHeader(ParserContext & context, const EFI_FIRMWARE_VOLUM
                            usprintf("Unknown volume revision %u", volumeHeader.Revision), index);
 }
 
-// Where the volume counts its alignment from: its address, if it lies in a segment that is loaded to one, or its
-// place in the image
-static UINT64 placeForAlignment(const ParserContext & context, const UModelIndex & parent,
-                                const UINT32 localOffset)
+UINT64 placeForAlignment(const ParserContext & context, const UModelIndex & parent, const UINT32 localOffset)
 {
     const TreeModel* model = context.model;
     const UINT32 base = model->base(parent) + localOffset;

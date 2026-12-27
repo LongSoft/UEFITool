@@ -24,14 +24,16 @@
 #include "../../types.h"
 #include "uefi_file.h"
 #include "uefi_section.h"
+#include "uefi_volume.h"
 #include "../ami/ami_nvar.h"
 
 namespace {
 
 TEST_SUITE_BEGIN("uefi_file");
 
-// A volume whose second file asks for data aligned to 16 bytes
-static std::string volumeWithAlignedFile(const bool alignedInVolume)
+// A volume whose second file asks for data aligned to 16 bytes. The volume states its own alignment as a power
+// of 2
+static std::string volumeWithAlignedFile(const bool alignedInVolume, const UINT8 volumeAlignment = 4)
 {
     // The header of the volume and of an empty file end at 60h, and the data of the next file is at 78h
     const UINT8 alignment16 = 1 << 3;
@@ -41,7 +43,20 @@ static std::string volumeWithAlignedFile(const bool alignedInVolume)
     std::vector<std::string> files;
     files.push_back(ffsFile(0x22, EFI_FV_FILETYPE_FREEFORM, bodyInFront));
     files.push_back(ffsFile(0x33, EFI_FV_FILETYPE_FREEFORM, std::string(0x20, '\x5A'), alignment16));
-    return ffsVolume(files, 0x1000);
+    std::string volume = ffsVolume(files, 0x1000);
+    volume[offsetof(EFI_FIRMWARE_VOLUME_HEADER, Attributes) + 2] = (char)volumeAlignment;
+    sumVolumeHeader(volume);
+    return volume;
+}
+
+// The image in a UEFI capsule, whose header takes 8 bytes more than a multiple of 16
+static std::string inCapsule(const std::string & image)
+{
+    const UINT32 headerSize = 0x38;
+    std::string header = bytesOfHex("BD86663B760D3040B70EB5519E2FC5A0") + std::string(headerSize - 0x10, '\0');
+    put(header, 0x10, headerSize, 4);
+    put(header, 0x18, headerSize + image.size(), 4);
+    return header + image;
 }
 
 TEST_CASE("The data of a file is aligned from the start of its volume, or by its place in the image")
@@ -64,9 +79,60 @@ TEST_CASE("The data of a file is aligned from the start of its volume, or by its
     }
 }
 
+TEST_CASE("A volume aligned to less than one of its files is reported unless the data is aligned by its place")
+{
+    const struct {
+        size_t bytesInFront;
+        bool alignedInVolume;
+        UINT8 volumeAlignment;
+        bool isReported;
+    } cases[] = {
+        { 0, true, 3, false }, { 8, false, 3, false }, { 0x10, true, 3, false },
+        { 8, true, 3, true },  { 0, false, 3, true },  { 8, true, 0, true },
+        { 0, true, 4, false }, { 0, false, 4, false }, { 8, true, 5, false },
+    };
+    for (size_t i = 0; i < sizeof(cases) / sizeof(cases[0]); i++) {
+        CAPTURE(i);
+        const std::string volume = volumeWithAlignedFile(cases[i].alignedInVolume, cases[i].volumeAlignment);
+        TreeModel model;
+        FfsParser parser(&model);
+        REQUIRE(parser.parse(toBytes(std::string(cases[i].bytesInFront, '\x5A') + volume)) == U_SUCCESS);
+        CHECK(countItems(model, Types::File) == 2);
+        CHECK((messagePosition(parser, FileMessages::AlignmentAboveVolume) >= 0) == cases[i].isReported);
+    }
+}
+
+TEST_CASE("The place of a file in the image doesn't count the header in front of the image")
+{
+    for (int i = 0; i < 2; i++) {
+        CAPTURE(i);
+        const bool isAligned = i == 0;
+        std::string image = volumeWithAlignedFile(true, 3);
+        if (!isAligned)
+            image.insert(0, std::string(8, '\x5A'));
+        TreeModel model;
+        FfsParser parser(&model);
+        REQUIRE(parser.parse(toBytes(inCapsule(image))) == U_SUCCESS);
+        CHECK(countItems(model, Types::Capsule) == 1);
+        CHECK(countItems(model, Types::File) == 2);
+        CHECK((messagePosition(parser, FileMessages::AlignmentAboveVolume) >= 0) == !isAligned);
+        CHECK(!hasMessage(parser, "Unaligned file"));
+    }
+}
+
+TEST_CASE("A file isn't aligned when only the header in front of the image makes its offset a multiple")
+{
+    TreeModel model;
+    FfsParser parser(&model);
+    REQUIRE(parser.parse(toBytes(inCapsule(volumeWithAlignedFile(false)))) == U_SUCCESS);
+    CHECK(countItems(model, Types::Capsule) == 1);
+    CHECK(hasMessage(parser, "Unaligned file"));
+}
+
 TEST_CASE("The place of unpacked data says nothing about the alignment of a file in them")
 {
-    const std::string volumeSection = ffsSection(EFI_SECTION_FIRMWARE_VOLUME_IMAGE, volumeWithAlignedFile(false));
+    const std::string volumeSection =
+        ffsSection(EFI_SECTION_FIRMWARE_VOLUME_IMAGE, volumeWithAlignedFile(false, 3));
     // At all places that a section can have in 16 bytes
     for (size_t size = 0; size < 0x10; size += 4) {
         CAPTURE(size);
@@ -77,6 +143,7 @@ TEST_CASE("The place of unpacked data says nothing about the alignment of a file
         REQUIRE(parser.parse(toBytes(ffsVolume(std::vector<std::string>(1, file), 0x1000))) == U_SUCCESS);
         CHECK(countItems(model, Types::File) == 3);
         CHECK(hasMessage(parser, "Unaligned file"));
+        CHECK(messagePosition(parser, FileMessages::AlignmentAboveVolume) >= 0);
     }
 }
 

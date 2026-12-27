@@ -281,14 +281,12 @@ static void checkFileChecksums(const EFI_FFS_FILE_HEADER & fileHeader, const UBy
     facts.invalidDataChecksum = storedData != facts.calculatedData;
 }
 
-// Data is aligned from the start of the volume. Files that the processor reads by their address, such as an ACM,
-// can be aligned by that alone, in a volume that begins elsewhere
-static bool isDataAligned(const TreeModel & model, const UModelIndex & parent, const UINT32 dataOffset,
-                          const UINT32 alignment)
+// Files that the processor reads by their address, such as an ACM, are aligned by their place in the image,
+// whatever the volume around them is aligned to. Where unpacked data goes isn't known
+static bool isAlignedInImage(const ParserContext & context, const UModelIndex & parent, const UINT32 dataOffset,
+                             const UINT32 alignment)
 {
-    if (dataOffset % alignment == 0)
-        return true;
-    return model.inImage(parent) && (model.base(parent) + dataOffset) % alignment == 0;
+    return context.model->inImage(parent) && placeForAlignment(context, parent, dataOffset) % alignment == 0;
 }
 
 static void reportFileHeader(ParserContext & context, const EFI_FFS_FILE_HEADER & fileHeader,
@@ -347,10 +345,12 @@ USTATUS parseFileHeader(ParserContext & context, const UByteArray & file, const 
 
     FileHeaderFacts facts;
     facts.alignment = fileAlignment(fileHeader.Attributes, volumeRevision);
-    facts.unaligned = !isDataAligned(*model, parent, localOffset + headerSize, facts.alignment);
+    const UINT32 dataOffset = localOffset + headerSize;
+    const bool alignedInImage = isAlignedInImage(context, parent, dataOffset, facts.alignment);
+    facts.unaligned = !alignedInImage && dataOffset % facts.alignment != 0;
     facts.volumeAlignment = volumeRecord.alignment;
     facts.alignmentAboveVolume =
-        inVolume && !volumeRecord.isWeakAligned && volumeRecord.alignment < facts.alignment;
+        !alignedInImage && inVolume && !volumeRecord.isWeakAligned && volumeRecord.alignment < facts.alignment;
 
     // Files without data are allowed
     UByteArray body;
