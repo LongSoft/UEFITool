@@ -196,6 +196,7 @@ HEADERS += uefitool.h \
  ../common/formats/microsoft/microsoft_region_list.h \
  ../common/formats/microsoft/microsoft_slic.h \
  ../common/formats/misc/fasr_manifest.h \
+ ../common/formats/misc/picture_list.h \
  ../common/formats/misc/pictures.h \
  ../common/formats/misc/sounds.h \
  ../common/formats/misc/smbios_table.h \
@@ -461,6 +462,7 @@ SOURCES += uefitool_main.cpp \
  ../common/formats/microsoft/microsoft_region_list.cpp \
  ../common/formats/microsoft/microsoft_slic.cpp \
  ../common/formats/misc/fasr_manifest.cpp \
+ ../common/formats/misc/picture_list.cpp \
  ../common/formats/misc/pictures.cpp \
  ../common/formats/misc/sounds.cpp \
  ../common/formats/misc/smbios_table.cpp \

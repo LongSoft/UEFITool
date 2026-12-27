@@ -222,6 +222,8 @@ static const RawAreaFormat formatTable[] = {
       gifPictureSize, parsePicture },
     { RIFF_SIGNATURE, WHOLE_VALUE, 0, Types::Sound, 0,
       waveSoundSize, parseWaveSound },
+    { RIFF_SIGNATURE, WHOLE_VALUE, 0, Types::Picture, 0,
+      webpPictureSize, parsePicture },
     { SONY_PICTURE_SIGNATURE, WHOLE_VALUE, 0, Types::SonyPicture, 0,
       sonyPictureSize, parseSonyPicture },
     { PCI_EXPANSION_ROM_SIGNATURE, PCI_EXPANSION_ROM_SIGNATURE_MASK, 0, Types::OptionRom, 0,

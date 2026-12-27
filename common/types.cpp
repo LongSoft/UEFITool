@@ -180,6 +180,7 @@ UString itemTypeToUString(const UINT8 type)
         case Types::CorebootArchive:            return UString("Coreboot archive");
         case Types::CorebootArchiveFile:        return UString("Coreboot archive file");
         case Types::Sound:                      return UString("Sound");
+        case Types::PictureList:                return UString("Picture list");
         case Types::DellVolumeHashTable:        return UString("Dell volume hash table");
         case Types::DellVolumeHashTableEntry:   return UString("Dell volume hash table entry");
         case Types::HpHashTable:                return UString("HP flash hash table");
@@ -441,6 +442,8 @@ UString itemSubtypeToUString(const UINT8 type, const UINT8 subtype)
                 return UString("Boot Guard");
             break;
         case Types::Picture:
+            if (subtype == Subtypes::WebpPicture)
+                return UString("WebP");
             if (subtype == Subtypes::GifPicture)
                 return UString("GIF");
             if (subtype == Subtypes::PcxPicture)

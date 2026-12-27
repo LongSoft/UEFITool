@@ -842,8 +842,17 @@ static QString pictureExtension(const UINT8 subtype)
         case Subtypes::TgaPicture: return ".tga";
         case Subtypes::BmpPicture: return ".bmp";
         case Subtypes::PngPicture: return ".png";
+        case Subtypes::WebpPicture: return ".webp";
         default:                   return ".jpg";
     }
+}
+
+// The name of a file for a picture, with or without what its container puts in front of it
+static QString savedPicturePath(QWidget* const parent, const QString & name, const QString & extension)
+{
+    return QFileDialog::getSaveFileName(
+        parent, UEFITool::tr("Save picture to file"), name + extension,
+        UEFITool::tr("Picture files (*.png *.bmp *.jpg *.gif *.pcx *.tga *.webp);;All files (*)"));
 }
 
 void UEFITool::extract(const UINT8 mode)
@@ -910,10 +919,11 @@ void UEFITool::extract(const UINT8 mode)
                                                  tr("Executable image files (*.efi *.te *.bin);;All files (*)"));
                 break;
             case Types::Picture:
-                path = QFileDialog::getSaveFileName(this, tr("Save picture to file"),
-                                                    name + pictureExtension(subtype),
-                                                    tr("Picture files (*.png *.bmp *.jpg);;All files (*)"));
-                break;
+                if (model->headerSize(index) == 0) {
+                    path = savedPicturePath(this, name, pictureExtension(subtype));
+                    break;
+                }
+                // Falls through - with a header in front of it, no program knows the file as a picture
             default:
                 path = QFileDialog::getSaveFileName(this, tr("Save object to file"), name + ".bin",
                                                     tr("Binary files (*.bin);;All files (*)"));
@@ -921,6 +931,7 @@ void UEFITool::extract(const UINT8 mode)
     }
     else if (mode == EXTRACT_MODE_BODY) {
         switch (type) {
+            case Types::Picture: path = savedPicturePath(this, name, pictureExtension(subtype)); break;
             case Types::Capsule:
                 path = QFileDialog::getSaveFileName(this, tr("Save capsule body to image file"), name + ".rom",
                                                     tr("Image files (*.rom *.bin);;All files (*)"));

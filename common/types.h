@@ -299,6 +299,8 @@ enum ItemTypes {
     DstrPage,
     Var2Store,
     Var2Entry,
+    // Pictures one behind the other in a section, which setup shows
+    PictureList,
 };
 }
 
@@ -448,6 +450,7 @@ enum PictureSubtypes {
     GifPicture = 192,
     PcxPicture,
     TgaPicture,
+    WebpPicture,
     JpegPicture = 197,
     BmpPicture,
     PngPicture,

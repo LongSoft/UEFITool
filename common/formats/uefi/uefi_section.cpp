@@ -37,6 +37,7 @@
 #include "../hp/hp_boot_block.h"
 #include "../insyde/insyde_sbb_digest.h"
 #include "../intel/intel_ppam.h"
+#include "../misc/picture_list.h"
 #include "../misc/pictures.h"
 #include "../misc/smbios_table.h"
 #include "../phoenix/phoenix_cmos_map.h"
@@ -1273,7 +1274,7 @@ USTATUS parseRawSectionBody(ParserContext & context, const UModelIndex & index)
         return U_SUCCESS;
     if (parseCertificateBody(context, index) == U_SUCCESS || pspParseOwnDirectory(context, index) == U_SUCCESS)
         return U_SUCCESS;
-    if (parseSectionPicture(context, index) == U_SUCCESS)
+    if (parseSectionPicture(context, index) == U_SUCCESS || parsePictureList(context, index) == U_SUCCESS)
         return U_SUCCESS;
     return parseRawArea(context, index);
 }

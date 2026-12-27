@@ -362,6 +362,129 @@ TEST_CASE("A GIF picture in a raw area is an item that ends behind its last bloc
     }
 }
 
+// A chunk of a WebP picture, which ends at an even offset
+static std::string webpChunk(const std::string & name, const std::string & data)
+{
+    std::string size(4, '\0');
+    put(size, 0, data.size(), 4);
+    return name + size + data + std::string(data.size() % 2, '\0');
+}
+
+static std::string webpPicture(const std::string & chunks)
+{
+    std::string size(4, '\0');
+    put(size, 0, chunks.size() + 4, 4);
+    return "RIFF" + size + "WEBP" + chunks;
+}
+
+// The headers of pictures of 300 x 200 pixels, with a few bytes where the coded ones would be
+static const std::string lossyWebp("\x30\x01\x00\x9D\x01\x2A\x2C\x41\xC8\x80pixels!", 17);
+static const std::string losslessWebp("\x2F\x2B\xC1\x31\x10pixels", 11);
+static const std::string extendedWebp("\x10\x00\x00\x00\x2B\x01\x00\xC7\x00\x00", 10);
+static const std::string animatedWebp("\x02\x00\x00\x00\x2B\x01\x00\xC7\x00\x00", 10);
+
+TEST_CASE("A WebP picture in a raw area is an item that ends with its last chunk")
+{
+    const std::string frame = webpChunk("ANMF", std::string(16, '\0') + webpChunk("VP8L", losslessWebp));
+    const struct {
+        std::string picture;
+        std::string info;
+    } cases[] = {
+        { webpPicture(webpChunk("VP8 ", lossyWebp)), "Compression: lossy" },
+        { webpPicture(webpChunk("VP8L", losslessWebp)), "Compression: lossless" },
+        { webpPicture(webpChunk("VP8X", extendedWebp) + webpChunk("ALPH", "alpha") + webpChunk("VP8 ", lossyWebp)),
+          "Compression: lossy" },
+        { webpPicture(
+              webpChunk("VP8X", extendedWebp) + webpChunk("VP8L", losslessWebp) + webpChunk("EXIF", "text")),
+          "Compression: lossless" },
+        { webpPicture(webpChunk("VP8X", animatedWebp) + webpChunk("ANIM", "colors") + frame + frame + frame),
+          "Pictures: 3" },
+    };
+    for (size_t i = 0; i < sizeof(cases) / sizeof(cases[0]); i++) {
+        CAPTURE(i);
+        const UByteArray image = imageWithControllerFirmware("data" + cases[i].picture + "data");
+        TreeModel model;
+        FfsParser parser(&model);
+        REQUIRE(parser.parse(image) == U_SUCCESS);
+        CHECK(ParserInvariants(&model).verify(image).empty());
+        CHECK(countItems(model, Types::Sound) == 0);
+        REQUIRE(countItems(model, Types::Picture) == 1);
+        const UModelIndex index = firstItem(model, Types::Picture);
+        CHECK(model.subtype(index) == Subtypes::WebpPicture);
+        CHECK(itemSubtypeToUString(Types::Picture, Subtypes::WebpPicture) == UString("WebP"));
+        CHECK(model.name(index) == UString("WebP picture"));
+        CHECK(model.text(index) == UString("300 x 200"));
+        CHECK(model.base(index) == 4);
+        CHECK(model.fullSize(index) == cases[i].picture.size());
+        const std::string expected = "\nDimensions: 300 x 200\n" + cases[i].info + "\n";
+        const std::string info = str(model.info(index));
+        REQUIRE(info.size() > expected.size());
+        CHECK(info.substr(info.size() - expected.size()) == expected);
+    }
+}
+
+TEST_CASE("Data that only begin like a WebP picture are none")
+{
+    const std::string lossy = webpChunk("VP8 ", lossyWebp);
+    const std::string extended = webpChunk("VP8X", extendedWebp);
+    std::string otherForm = webpPicture(lossy);
+    otherForm.replace(8, 4, "WAVE");
+    std::string longer = webpPicture(lossy);
+    longer[4] = (char)(longer[4] + 2); // The size is 2 more than the chunks have
+    std::string shorter = webpPicture(lossy + lossy);
+    shorter[4] = (char)(shorter[4] - 2);
+    std::string beyondData = webpPicture(lossy);
+    put(beyondData, 4, 0xFFFFFFFF, 4);
+    std::string chunkBeyondData = webpPicture(lossy);
+    put(chunkBeyondData, 4, 0x100000, 4);
+    put(chunkBeyondData, 16, 0x100000 - 12, 4); // It ends with the picture
+    std::string largeChunk = webpPicture(lossy);
+    put(largeChunk, 16, 0xFFFFFFFF, 4);
+    const std::string cases[] = {
+        otherForm,
+        longer,
+        shorter,
+        beyondData,
+        chunkBeyondData,
+        largeChunk,
+        webpPicture(""),
+        webpPicture(webpChunk("VP8 ", std::string(lossyWebp).replace(3, 1, "x"))),       // Another start code
+        webpPicture(webpChunk("VP8 ", std::string(lossyWebp).replace(0, 1, "\x31"))),    // No key frame
+        webpPicture(webpChunk("VP8 ", std::string(lossyWebp).replace(6, 2, 2, '\0'))),   // No columns
+        webpPicture(webpChunk("VP8 ", std::string(lossyWebp).replace(8, 2, 2, '\0'))),   // No rows
+        webpPicture(webpChunk("VP8 ", lossyWebp.substr(0, 9))),                          // A header cut short
+        webpPicture(webpChunk("VP8L", std::string(losslessWebp).replace(0, 1, "x"))),    // Another signature
+        webpPicture(webpChunk("VP8L", std::string(losslessWebp).replace(4, 1, "\x30"))), // Another version
+        webpPicture(webpChunk("VP8L", losslessWebp.substr(0, 4))),                       // A header cut short
+        webpPicture(webpChunk("VP8X", extendedWebp.substr(0, 9)) + lossy),               // A header cut short
+        webpPicture(extended + webpChunk("ALPH", "alpha")),                              // Nothing to show
+        webpPicture(webpChunk("ALPH", "alpha") + lossy),                                 // Without a header
+    };
+    for (size_t i = 0; i < sizeof(cases) / sizeof(cases[0]); i++) {
+        CAPTURE(i);
+        const UByteArray image = imageWithControllerFirmware("data" + cases[i] + "dataxx");
+        TreeModel model;
+        FfsParser parser(&model);
+        REQUIRE(parser.parse(image) == U_SUCCESS);
+        CHECK(ParserInvariants(&model).verify(image).empty());
+        CHECK(countItems(model, Types::Picture) == 0);
+        CHECK_FALSE(hasMessage(parser, "overlaps the end of data"));
+    }
+}
+
+TEST_CASE("A WebP picture is found behind one that turned out to be none")
+{
+    const std::string picture = webpPicture(webpChunk("VP8 ", lossyWebp));
+    std::string damaged = webpPicture(webpChunk("VP8 ", lossyWebp) + webpChunk("EXIF", "text"));
+    put(damaged, damaged.size() - 8, 0x100, 4); // The last chunk is larger than the picture
+    const UByteArray image = imageWithControllerFirmware(damaged + picture);
+    TreeModel model;
+    FfsParser parser(&model);
+    REQUIRE(parser.parse(image) == U_SUCCESS);
+    REQUIRE(countItems(model, Types::Picture) == 1);
+    CHECK(model.offset(firstItem(model, Types::Picture)) == damaged.size());
+}
+
 // The header of a PCX picture of 4 x 2 pixels
 static std::string pcxHeader(const UINT8 planes)
 {

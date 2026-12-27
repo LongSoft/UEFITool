@@ -9,7 +9,7 @@
  THE PROGRAM IS DISTRIBUTED UNDER THE BSD LICENSE ON AN "AS IS" BASIS,
  WITHOUT WARRANTIES OR REPRESENTATIONS OF ANY KIND, EITHER EXPRESS OR IMPLIED.
 
- JPEG and BMP pictures.
+ JPEG, BMP, PNG, GIF, PCX, TGA and WebP pictures.
  */
 
 #ifndef PICTURES_H
@@ -220,6 +220,49 @@ typedef struct TGA_HEADER_ {
     UINT8 Flags; // The low 4 bits are the number of bits for the opacity
 } TGA_HEADER;
 
+// A WebP picture is a RIFF file like a WAVE sound (sounds.h). Its first chunk has the dimensions and says how the
+// pixels are coded. An extended header is a chunk of its own in front of the ones with the pixels
+#define WEBP_FORM           0x50424557UL // WEBP
+#define WEBP_LOSSY          0x20385056UL // "VP8 "
+#define WEBP_LOSSLESS       0x4C385056UL // VP8L
+#define WEBP_EXTENDED       0x58385056UL // VP8X
+#define WEBP_ANIMATED_FRAME 0x464D4E41UL // ANMF, one for each picture of an animation
+
+#define WEBP_LOSSY_START       0x2A019D // Behind the tag of a frame that needs no other one
+#define WEBP_LOSSY_NEEDS_OTHER 0x01     // In the first byte of the tag
+#define WEBP_LOSSLESS_START    0x2F
+
+typedef struct WEBP_LOSSY_HEADER_ {
+    UINT8 FrameTag[3];
+    UINT8 Start[3];
+    union {
+        LE_UINT16 WidthValue;
+        LittleEndianBits<UINT16, 0, 14> Width; // The other bits say how much a viewer enlarges it
+    };
+    union {
+        LE_UINT16 HeightValue;
+        LittleEndianBits<UINT16, 0, 14> Height;
+    };
+} WEBP_LOSSY_HEADER;
+
+typedef struct WEBP_LOSSLESS_HEADER_ {
+    UINT8 Start;
+    union {
+        LE_UINT32 Value;
+        LittleEndianBits<UINT32, 0, 14> WidthLessOne;
+        LittleEndianBits<UINT32, 14, 14> HeightLessOne;
+        LittleEndianBits<UINT32, 28, 1> HasOpacity;
+        LittleEndianBits<UINT32, 29, 3> Version; // 0
+    };
+} WEBP_LOSSLESS_HEADER;
+
+typedef struct WEBP_EXTENDED_HEADER_ {
+    UINT8 Flags; // 10h for opacity, 02h for an animation
+    UINT8 Reserved[3];
+    UINT8 WidthLessOne[3];
+    UINT8 HeightLessOne[3];
+} WEBP_EXTENDED_HEADER;
+
 // Restore previous packing rules
 #pragma pack(pop)
 
@@ -238,8 +281,12 @@ UINT32 bmpPictureSize(RawAreaSearch & search, const UINT32 offset);
 UINT32 pngPictureSize(RawAreaSearch & search, const UINT32 offset);
 USTATUS parsePicture(ParserContext & context, const UByteArray & data, const UINT32 localOffset,
                      const UModelIndex & parent);
+// The same for a picture with a header of the format it is kept in, which begins at the offset
+USTATUS parsePictureWithHeader(ParserContext & context, const UByteArray & header, const UByteArray & data,
+                               const UINT32 localOffset, const UModelIndex & parent);
 
 UINT32 gifPictureSize(RawAreaSearch & search, const UINT32 offset);
+UINT32 webpPictureSize(RawAreaSearch & search, const UINT32 offset);
 // PCX and TGA pictures have too little to be found by in other data, so they have to fill the section
 USTATUS parseSectionPicture(ParserContext & context, const UModelIndex & index);
 

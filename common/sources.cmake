@@ -140,6 +140,7 @@ SET(COMMON_SOURCES
  formats/microsoft/microsoft_region_list.cpp
  formats/microsoft/microsoft_slic.cpp
  formats/misc/fasr_manifest.cpp
+ formats/misc/picture_list.cpp
  formats/misc/pictures.cpp
  formats/misc/sounds.cpp
  formats/misc/smbios_table.cpp

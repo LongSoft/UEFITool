@@ -288,7 +288,7 @@ SCENARIOS = {
         answer close
         do actionExtract
         tell dialog
-          > dialog: Save picture to file | Picture files (*.png *.bmp *.jpg);;All files (*)
+          > dialog: Save picture to file | Picture files (*.png *.bmp *.jpg *.gif *.pcx *.tga *.webp);;*
         file out.jpg
         compare out.jpg image.jpg
           > compare: same

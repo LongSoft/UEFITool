@@ -15,12 +15,14 @@
 #include "pictures.h"
 
 #include <algorithm>
+#include <cstddef>
 
 #include "../../bytereader.h"
 #include "../../parsercontext.h"
 #include "../../types.h"
 #include "../../utility.h"
 #include "../formats.h"
+#include "sounds.h"
 
 struct Picture {
     Picture()
@@ -31,6 +33,7 @@ struct Picture {
           size(0),
           statedSize(0),
           pictureCount(0),
+          lossless(false),
           marked(false),
           checksumsValid(false)
     { }
@@ -41,7 +44,8 @@ struct Picture {
     UINT32 bitsPerPixel; // 0 if the format doesn't have it
     UINT32 size;         // What was read of it when it isn't a whole picture
     UINT32 statedSize;   // By the header of a BMP picture, which can be wrong
-    UINT32 pictureCount; // Of a GIF picture, which is an animation if it has several
+    UINT32 pictureCount; // Of a GIF picture, which is an animation if it has several, and of an animated WebP one
+    bool lossless;       // A WebP picture that isn't lossy
     bool marked;         // A BMP picture with "IMA" in its header
     bool checksumsValid; // Of all chunks of a PNG picture, once they are verified
 };
@@ -305,6 +309,80 @@ static bool readGif(const ByteReader & reader, const UINT32 start, Picture & pic
     return kind == GIF_END && picture.pictureCount != 0 && picture.width != 0 && picture.height != 0;
 }
 
+static bool readWebpLossy(const ByteReader & reader, const UINT64 offset, Picture & picture)
+{
+    WEBP_LOSSY_HEADER header;
+    if (!reader.read(offset, header) || uint24ToUint32(header.Start) != WEBP_LOSSY_START)
+        return false;
+    picture.width = header.Width;
+    picture.height = header.Height;
+    return (header.FrameTag[0] & WEBP_LOSSY_NEEDS_OTHER) == 0;
+}
+
+static bool readWebpLossless(const ByteReader & reader, const UINT64 offset, Picture & picture)
+{
+    WEBP_LOSSLESS_HEADER header;
+    if (!reader.read(offset, header) || header.Start != WEBP_LOSSLESS_START || header.Version != 0)
+        return false;
+    picture.width = header.WidthLessOne + 1U;
+    picture.height = header.HeightLessOne + 1U;
+    return true;
+}
+
+static bool readWebpExtended(const ByteReader & reader, const UINT64 offset, Picture & picture)
+{
+    WEBP_EXTENDED_HEADER header;
+    if (!reader.read(offset, header))
+        return false;
+    picture.width = uint24ToUint32(header.WidthLessOne) + 1U;
+    picture.height = uint24ToUint32(header.HeightLessOne) + 1U;
+    return true;
+}
+
+// The data of a chunk that begins at the offset, by which the picture has its dimensions
+static bool readWebpHeader(const ByteReader & reader, const UINT64 offset, const RIFF_CHUNK & chunk,
+                           Picture & picture)
+{
+    if (chunk.Name == WEBP_LOSSY)
+        return chunk.Size >= sizeof(WEBP_LOSSY_HEADER) && readWebpLossy(reader, offset, picture);
+    if (chunk.Name == WEBP_LOSSLESS)
+        return chunk.Size >= sizeof(WEBP_LOSSLESS_HEADER) && readWebpLossless(reader, offset, picture);
+    return chunk.Name == WEBP_EXTENDED
+        && chunk.Size >= sizeof(WEBP_EXTENDED_HEADER)
+        && readWebpExtended(reader, offset, picture);
+}
+
+// The chunks have to fill the size that stands in the header
+static bool readWebp(const ByteReader & reader, const UINT32 start, Picture & picture)
+{
+    RIFF_HEADER header;
+    RIFF_CHUNK chunk;
+    UINT64 offset = (UINT64)start + sizeof(header);
+    if (!reader.read(start, header) || header.Form != WEBP_FORM || !reader.read(offset, chunk))
+        return false;
+    const UINT64 size = (UINT64)header.Size + offsetof(RIFF_HEADER, Form);
+    if (!reader.fits(start, size) || !readWebpHeader(reader, offset + sizeof(chunk), chunk, picture))
+        return false;
+    picture.subtype = Subtypes::WebpPicture;
+    const UINT64 end = start + size;
+    bool hasPixels = false;
+    while (offset < end && reader.read(offset, chunk)) {
+        const UINT64 next = offset + sizeof(chunk) + chunk.Size + chunk.Size % 2;
+        if (next > end)
+            break;
+        if (chunk.Name == WEBP_ANIMATED_FRAME)
+            picture.pictureCount++;
+        if (chunk.Name == WEBP_LOSSY || chunk.Name == WEBP_LOSSLESS) {
+            hasPixels = true;
+            picture.lossless = chunk.Name == WEBP_LOSSLESS;
+        }
+        offset = next;
+    }
+    picture.size = (UINT32)(offset - start);
+    const bool hasDimensions = picture.width != 0 && picture.height != 0;
+    return offset == end && hasDimensions && (hasPixels || picture.pictureCount != 0);
+}
+
 // The offset behind the runs that stand for the size, or 0 if they don't end with it
 static UINT64 pcxRunsEnd(const ByteReader & reader, UINT64 offset, const UINT64 size)
 {
@@ -424,6 +502,8 @@ static bool readPicture(const ByteReader & reader, const UINT32 start, Picture &
         return false;
     if (value == GIF_SIGNATURE)
         return readGif(reader, start, picture);
+    if (value == RIFF_SIGNATURE)
+        return readWebp(reader, start, picture);
     if ((value & JPEG_SIGNATURE_MASK) == JPEG_SIGNATURE)
         return readJpeg(reader, start, picture);
     if (value == PNG_SIGNATURE)
@@ -433,28 +513,34 @@ static bool readPicture(const ByteReader & reader, const UINT32 start, Picture &
     return start == 0 && readWholePicture(reader, picture);
 }
 
+typedef bool (*PictureReader)(const ByteReader & reader, const UINT32 start, Picture & picture);
+
 // A picture without an end covers the data read to find that out: no other one starts in it, and looking for it
 // would read the same data again and again
-UINT32 jpegPictureSize(RawAreaSearch & search, const UINT32 offset)
+static UINT32 pictureSizeWith(const PictureReader read, RawAreaSearch & search, const UINT32 offset)
 {
     Picture picture;
     if (offset < search.coveredEnd)
         return 0;
-    if (readJpeg(search.reader, offset, picture))
+    if (read(search.reader, offset, picture))
         return picture.size;
     search.coveredEnd = offset + picture.size;
     return 0;
 }
 
+UINT32 jpegPictureSize(RawAreaSearch & search, const UINT32 offset)
+{
+    return pictureSizeWith(readJpeg, search, offset);
+}
+
 UINT32 gifPictureSize(RawAreaSearch & search, const UINT32 offset)
 {
-    Picture picture;
-    if (offset < search.coveredEnd)
-        return 0;
-    if (readGif(search.reader, offset, picture))
-        return picture.size;
-    search.coveredEnd = offset + picture.size;
-    return 0;
+    return pictureSizeWith(readGif, search, offset);
+}
+
+UINT32 webpPictureSize(RawAreaSearch & search, const UINT32 offset)
+{
+    return pictureSizeWith(readWebp, search, offset);
 }
 
 UINT32 bmpPictureSize(RawAreaSearch & search, const UINT32 offset)
@@ -481,6 +567,8 @@ static UString pictureName(const Picture & picture)
         return UString("PNG picture");
     if (picture.subtype == Subtypes::GifPicture)
         return UString("GIF picture");
+    if (picture.subtype == Subtypes::WebpPicture)
+        return UString("WebP picture");
     if (picture.subtype == Subtypes::PcxPicture)
         return UString("PCX picture");
     if (picture.subtype == Subtypes::TgaPicture)
@@ -503,6 +591,9 @@ static ItemInfo pictureInfo(const Picture & picture)
         info.text("Stated size", usprintf("%Xh (%u), wrong", picture.statedSize, picture.statedSize));
     if (picture.pictureCount != 0)
         info.number("Pictures", picture.pictureCount);
+    const char* const compression = picture.lossless ? "lossless" : "lossy";
+    if (picture.pictureCount == 0 && picture.subtype == Subtypes::WebpPicture)
+        info.text("Compression", UString(compression));
     if (picture.marked)
         info.text("Marker", UString("IMA, in the bit count and compression fields"));
     if (picture.subtype == Subtypes::PngPicture)
@@ -513,6 +604,12 @@ static ItemInfo pictureInfo(const Picture & picture)
 USTATUS parsePicture(ParserContext & context, const UByteArray & data, const UINT32 localOffset,
                      const UModelIndex & parent)
 {
+    return parsePictureWithHeader(context, UByteArray(), data, localOffset, parent);
+}
+
+USTATUS parsePictureWithHeader(ParserContext & context, const UByteArray & header, const UByteArray & data,
+                               const UINT32 localOffset, const UModelIndex & parent)
+{
     Picture picture;
     if (!readPicture(ByteReader(data), 0, picture))
         return U_INVALID_PARAMETER;
@@ -520,7 +617,7 @@ USTATUS parsePicture(ParserContext & context, const UByteArray & data, const UIN
         picture.checksumsValid = pngChecksumsValid(data);
     const UModelIndex index = context.model->addItem(
         localOffset, Types::Picture, picture.subtype, pictureName(picture), dimensions(picture),
-        pictureInfo(picture).toString(), UByteArray(), data, UByteArray(), parent);
+        pictureInfo(picture).toString(), header, data, UByteArray(), parent);
     const bool checksumInvalid = picture.subtype == Subtypes::PngPicture && !picture.checksumsValid;
     if (checksumInvalid)
         context.msgError(PictureMessages::PngChecksumInvalid,
