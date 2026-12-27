@@ -215,6 +215,35 @@ TEST_CASE("Only the digests in the boot block and its backup tell where these ar
     }
 }
 
+TEST_CASE("The digest tells which ranges the firmware may copy over each other, also when it can't be verified")
+{
+    for (int i = 0; i < 3; i++) {
+        CAPTURE(i);
+        DigestImage made;
+        if (i == 1)
+            made.digest = std::string(SHA256_HASH_SIZE, 'x');
+        made.hasBackup = i != 2;
+        const UByteArray image = toBytes(made.make());
+        TreeModel model;
+        FfsParser parser(&model);
+        REQUIRE(parser.parse(image) == U_SUCCESS);
+        CHECK(ParserInvariants(&model).verify(image).empty());
+        std::vector<UModelIndex> digests;
+        findDigests(model, model.index(0, 0), digests);
+        REQUIRE(!digests.empty());
+        for (size_t d = 0; d < digests.size(); d++) {
+            COPIED_RANGES_RECORD ranges = { };
+            REQUIRE(model.record(digests[d], ranges) == made.hasBackup);
+            if (!made.hasBackup)
+                continue;
+            CHECK(ranges.first == (UINT32)image.size() - 2 * BOOT_BLOCK_SIZE);
+            CHECK(ranges.second == (UINT32)image.size() - BOOT_BLOCK_SIZE);
+            CHECK(ranges.size == BOOT_BLOCK_SIZE);
+            CHECK_FALSE(ranges.certain);
+        }
+    }
+}
+
 TEST_CASE("Two digests in one boot block don't stand for a backup")
 {
     DigestImage made;

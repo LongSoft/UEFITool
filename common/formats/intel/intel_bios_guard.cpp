@@ -14,6 +14,7 @@
 
 #include "intel_bios_guard.h"
 
+#include <algorithm>
 #include <string>
 #include <vector>
 
@@ -287,6 +288,20 @@ bool findBiosGuardCopy(const UByteArray & script, const UByteArray & knownHash, 
     return true;
 }
 
+bool biosGuardCopiedRanges(const BiosGuardCopy & copy, const UINT32 regionBase, const UINT32 regionSize,
+                           COPIED_RANGES_RECORD & ranges)
+{
+    const UINT32 first = std::min(copy.source, copy.target);
+    const UINT32 second = std::max(copy.source, copy.target);
+    if (copy.size == 0 || second - first < copy.size || (UINT64)second + copy.size > regionSize)
+        return false;
+    ranges.first = regionBase + first;
+    ranges.second = regionBase + second;
+    ranges.size = copy.size;
+    ranges.certain = TRUE;
+    return true;
+}
+
 static bool readHeader(const ByteReader & reader, const UINT32 offset, BIOS_GUARD_HEADER & header)
 {
     if (!reader.read(offset, header) || platformName(header).empty())
@@ -417,7 +432,15 @@ static void verifyScript(ParserContext & context, const UModelIndex & script, co
     context.securityInfo += UString("\n");
 }
 
-static UString copyLines(const UByteArray & script)
+// Whether offsets in the BIOS region count from the start of an item, which is the image when that has no regions
+static bool isBiosRegion(const TreeModel & model, const UModelIndex & index)
+{
+    if (model.type(index) == Types::Region)
+        return model.subtype(index) == Subtypes::BiosRegion;
+    return model.type(index) == Types::Image && model.subtype(index) == Subtypes::UefiImage;
+}
+
+static UString copyLines(ParserContext & context, const UModelIndex & index, const UByteArray & script)
 {
     BiosGuardCopy copy = { };
     ItemInfo info;
@@ -425,6 +448,15 @@ static UString copyLines(const UByteArray & script)
         info.size("Copy size", copy.size);
         info.text("Copy source", usprintf("%Xh of the BIOS region", copy.source));
         info.text("Copy target", usprintf("%Xh of the BIOS region", copy.target));
+        const TreeModel & model = *context.model;
+        UModelIndex region = model.parent(index);
+        while (region.isValid() && !isBiosRegion(model, region))
+            region = model.parent(region);
+        COPIED_RANGES_RECORD ranges = { };
+        if (region.isValid()
+            && model.inImage(region)
+            && biosGuardCopiedRanges(copy, model.base(region), model.fullSize(region), ranges))
+            (void)context.addRecord(index, ranges);
     }
     return info.toString();
 }
@@ -441,6 +473,6 @@ void verifyIntelBiosGuardScripts(ParserContext & context)
         if ((header.Attributes & BIOS_GUARD_ATTRIBUTE_SIGNED) != 0 && i < MAX_VERIFIED_ITEMS)
             verifyScript(context, scripts[i], header.DataSize != 0);
         const UByteArray script = model->body(scripts[i]);
-        model->addInfoLine(scripts[i], copyLines(script) + instructionLines(script));
+        model->addInfoLine(scripts[i], copyLines(context, scripts[i], script) + instructionLines(script));
     }
 }

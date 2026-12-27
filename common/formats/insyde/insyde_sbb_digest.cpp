@@ -80,7 +80,8 @@ static const UINT64 FLASH_END = 0x100000000ULL; // As an address
 struct DigestRegion {
     UINT64 end; // As an address
     HASHED_REGION_RECORD place;
-    UINT64 addressDiff; // Between the addresses and the offsets in the image
+    COPIED_RANGES_RECORD copies; // The backup and the boot block, with a size of 0 if they aren't known
+    UINT64 addressDiff;          // Between the addresses and the offsets in the image
     std::vector<InsydeFlashArea> areas;
 };
 
@@ -144,6 +145,11 @@ static const char* findRegion(ParserContext & context, const std::vector<UModelI
     if (last < FLASH_END - distance)
         return "the boot block has no backup";
     region.end = FLASH_END - 2 * distance;
+    if (region.end < region.addressDiff)
+        return "the boot block has no backup";
+    region.copies.first = (UINT32)(region.end - region.addressDiff);
+    region.copies.second = region.copies.first + (UINT32)distance;
+    region.copies.size = (UINT32)distance;
     UINT64 start = region.end;
     const std::vector<InsydeFlashArea> areas = insydeFlashAreas(context);
     if (areas.empty())
@@ -202,7 +208,7 @@ void verifyInsydeSbbDigests(ParserContext & context)
     if (sections.empty())
         return;
     TreeModel* model = context.model;
-    DigestRegion region;
+    DigestRegion region = { };
     const char* problem = findRegion(context, sections, region);
     std::vector<std::pair<UByteArray, ByteRanges>> known; // The hash for each choice
     if (problem == NULL) {
@@ -219,6 +225,8 @@ void verifyInsydeSbbDigests(ParserContext & context)
     }
     for (size_t i = 0; i < sections.size() && i < MAX_VERIFIED_ITEMS; i++) {
         const UByteArray digest = model->body(sections[i]);
+        if (region.copies.size != 0)
+            (void)context.addRecord(sections[i], region.copies);
         ItemInfo info;
         size_t choice = 0;
         while (choice < known.size() && known[choice].first != digest)

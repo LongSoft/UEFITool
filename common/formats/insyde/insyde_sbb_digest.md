@@ -58,3 +58,8 @@ from the disk any more.
 
 A change in an area that is taken as FFh doesn't change the digest. The record of the hash has the form
 `ErasedGaps`, and the region is a record of its own.
+
+Two places of the digest also tell where the boot block and its backup are. Firmware with this file can copy one
+over the other after an update, which nothing in the image proves, so the builder's note about a change to only one
+of them says "may". A [BIOS Guard script](../intel/intel_bios_guard.md) that does it is certain, and is named
+instead.

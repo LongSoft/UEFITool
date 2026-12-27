@@ -19,6 +19,7 @@
 #include "../../../tests/unit/unit_tests.h"
 #include "../../ffsparser.h"
 #include "../../parserinvariants.h"
+#include "../../records.h"
 #include "../../treemodel.h"
 #include "../../types.h"
 #include "../../utility.h"
@@ -290,6 +291,34 @@ TEST_CASE("The three numbers of a known BIOS Guard script tell what it copies")
     for (size_t i = 0; i < sizeof(others) / sizeof(others[0]); i++) {
         CAPTURE(i);
         CHECK_FALSE(findBiosGuardCopy(toBytes(others[i]), known, copy));
+    }
+}
+
+TEST_CASE("What a script copies becomes two ranges of the image, the boot block as the second one")
+{
+    const UINT32 base = 0x1000;
+    const UINT32 regionSize = 0x8000;
+    const BiosGuardCopy copies[] = { { 0x6000, 0x4000, 0x2000 }, { 0x4000, 0x6000, 0x2000 } };
+    for (size_t i = 0; i < sizeof(copies) / sizeof(copies[0]); i++) {
+        CAPTURE(i);
+        COPIED_RANGES_RECORD ranges = { };
+        REQUIRE(biosGuardCopiedRanges(copies[i], base, regionSize, ranges));
+        CHECK(ranges.first == 0x5000);
+        CHECK(ranges.second == 0x7000);
+        CHECK(ranges.size == 0x2000);
+        CHECK(ranges.certain);
+    }
+    const BiosGuardCopy others[] = {
+        { 0x6000, 0x4000, 0x2001 },     // Runs past the region and over the other range
+        { 0x7000, 0x1000, 0x2000 },     // Runs past the region
+        { 0x4000, 0x5000, 0x2000 },     // One over the other
+        { 0x4000, 0x6000, 0 },          // Nothing
+        { 0xFFFFF000, 0x4000, 0x2000 }, // Its end isn't a number of 32 bits
+    };
+    for (size_t i = 0; i < sizeof(others) / sizeof(others[0]); i++) {
+        CAPTURE(i);
+        COPIED_RANGES_RECORD ranges = { };
+        CHECK_FALSE(biosGuardCopiedRanges(others[i], base, regionSize, ranges));
     }
 }
 

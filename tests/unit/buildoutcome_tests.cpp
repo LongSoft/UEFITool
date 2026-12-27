@@ -440,6 +440,75 @@ TEST_CASE("A change to the copy of the volume with the reset vector is a questio
     }
 }
 
+// Four parts of which firmware copies the third over the second, or back
+static void addCopiedRanges(TreeModel & model, const UModelIndex & index, const bool isCertain,
+                            const UINT32 size = 0x10)
+{
+    COPIED_RANGES_RECORD ranges = { };
+    ranges.first = 0x10;
+    ranges.second = 0x20;
+    ranges.size = size;
+    ranges.certain = isCertain;
+    REQUIRE(model.addRecord(index, ranges));
+}
+
+TEST_CASE("A change to one of two ranges that firmware copies over each other is noted")
+{
+    PlainImage image;
+    image.bytes[0x15] = 'o'; // They differ here already
+    addCopiedRanges(image.model, image.root, false);
+    const std::string note =
+        "After an update, the firmware may copy the boot block at 20h over its backup at 10h, "
+        "or back. They differ in more places now, so that can undo a change";
+    const std::pair<UINT32, size_t> places[] = { { 0x0F, 0 }, { 0x10, 1 }, { 0x15, 0 }, { 0x25, 0 },
+                                                 { 0x1F, 1 }, { 0x20, 1 }, { 0x2F, 1 }, { 0x30, 0 } };
+    for (size_t i = 0; i < sizeof(places) / sizeof(places[0]); i++) {
+        CAPTURE(i);
+        const BuildOutcome outcome = outcomeOf(image, places[i].first);
+        CHECK(summary(outcome).empty());
+        REQUIRE(outcome.notes.size() == places[i].second);
+        if (!outcome.notes.empty()) {
+            CHECK(str(outcome.notes[0].text) == note);
+            CHECK(outcome.notes[0].index == image.root);
+        }
+    }
+}
+
+TEST_CASE("The same change in both ranges that firmware copies over each other isn't noted")
+{
+    PlainImage image;
+    addCopiedRanges(image.model, image.root, true);
+    UByteArray changed = image.bytes;
+    changed[0x11] = 'X';
+    changed[0x21] = 'X';
+    const ParsedImage before = { image.bytes, image.model, image.messages };
+    const ParsedImage after = { changed, image.model, image.messages };
+    CHECK(judgeBuild(before, after, ItemChanges(), noLog).notes.empty());
+}
+
+TEST_CASE("Two ranges that several items name are noted once, by one that is certain")
+{
+    PlainImage image;
+    const UString none;
+    std::vector<UModelIndex> items;
+    for (UINT32 i = 0; i < 4; i++) {
+        items.push_back(image.model.addItem(i, Types::BiosGuardScript, 0, UString("script"), none, none,
+                                            UByteArray(), image.bytes.left(1), UByteArray(), image.root));
+        addCopiedRanges(image.model, items[i], i == 1 || i == 2);
+    }
+    const BuildOutcome outcome = outcomeOf(image, 0x21);
+    REQUIRE(outcome.notes.size() == 1);
+    CHECK(outcome.notes[0].index == items[1]);
+    CHECK(holds(outcome.notes[0].text, "the firmware copies the boot block at 20h over its backup at 10h"));
+}
+
+TEST_CASE("Ranges that run past the image are not compared")
+{
+    PlainImage image;
+    addCopiedRanges(image.model, image.root, true, 0x21);
+    CHECK(outcomeOf(image, 0x21).notes.empty());
+}
+
 TEST_CASE("A core of the firmware that isn't there any more is a question")
 {
     const std::string core =

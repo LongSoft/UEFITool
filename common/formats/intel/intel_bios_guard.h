@@ -17,6 +17,7 @@
 
 #include "../../basetypes.h"
 #include "../../messages.h"
+#include "../../records.h"
 #include "../../treemodel.h"
 #include "../../ubytearray.h"
 
@@ -83,6 +84,10 @@ bool biosGuardScriptHash(const UByteArray & script, UByteArray & hash);
 
 // Reads these numbers from a script that has the hash of a known one
 bool findBiosGuardCopy(const UByteArray & script, const UByteArray & knownHash, BiosGuardCopy & copy);
+
+// The two ranges of the image that this is about. Returns false if they don't lie in the region, or overlap
+bool biosGuardCopiedRanges(const BiosGuardCopy & copy, const UINT32 regionBase, const UINT32 regionSize,
+                           COPIED_RANGES_RECORD & ranges);
 
 // The one of the script that copies the boot block and its backup over each other
 extern const UByteArray BIOS_GUARD_COPY_SCRIPT_HASH;

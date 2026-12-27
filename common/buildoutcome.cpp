@@ -795,6 +795,7 @@ private:
     void judgeWindows();
     void judgeEffects(const std::vector<BuildEffect> & effects);
     void judgeCopies();
+    void judgeCopiedRanges();
     void judgeCores();
     bool hasGapInFront(const UModelIndex & update, int updatesInFront) const;
     void judgeMicrocodeGap(const UModelIndex & update, std::set<const void*> & behindGaps);
@@ -980,6 +981,74 @@ void BuildJudge::judgeCopies()
             questions[RiskKinds::Recovery].push_back(lineOf(
                 copy, usprintf("Copy at %Xh of the volume with the reset vector changed", copyRecord.base)));
         }
+    }
+}
+
+namespace {
+
+struct CopiedRanges {
+    COPIED_RANGES_RECORD ranges;
+    UModelIndex index; // Of the item that tells of them
+};
+
+} // namespace
+
+// Collects each pair of ranges once, with an item that is certain if there is one
+static void collectCopiedRanges(const TreeModel & model, const UModelIndex & index,
+                                std::vector<CopiedRanges> & found)
+{
+    CopiedRanges copied = { COPIED_RANGES_RECORD(), index };
+    if (model.record(index, copied.ranges)) {
+        size_t same = 0;
+        while (same < found.size()
+               && (found[same].ranges.first != copied.ranges.first
+                   || found[same].ranges.second != copied.ranges.second
+                   || found[same].ranges.size != copied.ranges.size))
+            same++;
+        if (same == found.size())
+            found.push_back(copied);
+        else if (copied.ranges.certain && !found[same].ranges.certain)
+            found[same] = copied;
+    }
+    for (int i = 0; i < model.rowCount(index); i++)
+        collectCopiedRanges(model, model.index(i, 0, index), found);
+}
+
+// Whether two ranges differ in a place where they were the same before
+static bool differInMorePlaces(const UByteArray & before, const UByteArray & after,
+                               const COPIED_RANGES_RECORD & ranges)
+{
+    const UINT64 end = (UINT64)ranges.second + ranges.size;
+    if (ranges.first > ranges.second || end > (UINT64)before.size() || end > (UINT64)after.size())
+        return false;
+    const char* const first = after.constData() + ranges.first;
+    const char* const second = after.constData() + ranges.second;
+    if (std::memcmp(first, second, ranges.size) == 0)
+        return false;
+    const char* const oldFirst = before.constData() + ranges.first;
+    const char* const oldSecond = before.constData() + ranges.second;
+    for (UINT32 i = 0; i < ranges.size; i++) {
+        if (first[i] != second[i] && oldFirst[i] == oldSecond[i])
+            return true;
+    }
+    return false;
+}
+
+// The machine starts from either of the two, so this is no question
+void BuildJudge::judgeCopiedRanges()
+{
+    std::vector<CopiedRanges> pairs;
+    collectCopiedRanges(before.model, before.model.index(0, 0), pairs);
+    for (size_t i = 0; i < pairs.size(); i++) {
+        const COPIED_RANGES_RECORD & ranges = pairs[i].ranges;
+        if (!differInMorePlaces(before.bytes, after.bytes, ranges))
+            continue;
+        const char* const copies = ranges.certain ? "copies" : "may copy";
+        outcome.notes.push_back(lineOf(
+            pairs[i].index,
+            usprintf("After an update, the firmware %s the boot block at %Xh over its backup at %Xh, or back. "
+                     "They differ in more places now, so that can undo a change",
+                     copies, ranges.second, ranges.first)));
     }
 }
 
@@ -1637,6 +1706,7 @@ BuildOutcome BuildJudge::judge()
     const std::vector<BuildEffect> effects = effectsOf(before, after, changedPairs());
     judgeEffects(effects);
     judgeCopies();
+    judgeCopiedRanges();
     judgeCores();
     judgeMicrocode();
     for (size_t i = 0; i < effects.size(); i++) {
