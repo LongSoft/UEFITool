@@ -76,12 +76,14 @@ static const UINT32 EC_FIRMWARE = 0x7000;
 static const UINT32 EC_FIRMWARE_2 = 0x8000;
 static const UINT32 NVRAM = 0x9000;
 static const UINT32 BOOT_BLOCK = 0xA000;
+static const UINT32 PD_FIRMWARE = 0xB000;
 static const UINT32 REGION_SIZE = 0x1000;
 static const UINT32 SECOND_SIGNATURE = PAGE + 0x131;
 
 struct SignedFlash {
     bool hasDescriptor;
     bool hasSecondFirmware;
+    bool hasPdFirmware;
     bool isBackupUsed;
     bool hasTemplate;
     bool hasKey;
@@ -110,6 +112,8 @@ static std::string layoutOf(const SignedFlash & kind)
         + hpLayoutEntry(0x09, flash + EC_FIRMWARE, REGION_SIZE);
     if (kind.hasSecondFirmware)
         entries += hpLayoutEntry(0x14, flash + EC_FIRMWARE_2, REGION_SIZE);
+    if (kind.hasPdFirmware)
+        entries += hpLayoutEntry(0x21, flash + PD_FIRMWARE, REGION_SIZE);
     return entries + std::string(16, '\0');
 }
 
@@ -134,7 +138,9 @@ static std::string flashWithSignatures(const SignedFlash & kind)
     flash.replace(PAGE, page.size(), page);
     flash.replace(BACKUP, REGION_SIZE, deliveredHeader + std::string(REGION_SIZE - 12, 'b'));
     flash.replace(BOOT_BLOCK, REGION_SIZE, std::string(REGION_SIZE, 'x'));
-    if (!kind.hasSecondFirmware)
+    if (kind.hasPdFirmware)
+        flash.replace(PD_FIRMWARE, REGION_SIZE, std::string(REGION_SIZE, 'p'));
+    else if (!kind.hasSecondFirmware)
         flash.replace(EC_FIRMWARE, REGION_SIZE, std::string(REGION_SIZE, 'e'));
     std::vector<std::vector<UINT16>> regions;
     regions.push_back(region(0, 0, 0));
@@ -167,29 +173,46 @@ TEST_CASE("The second signature of HP's page covers the flash as it was delivere
         const char* result;
         UINT8 record; // One of IntegrityResults, NotVerified for no record
     } cases[] = {
-        { { false, false, false, false, true, page, REGION_SIZE, 0 }, "valid", IntegrityResults::Valid },
-        { { true, true, true, true, true, page, REGION_SIZE, 0 }, "valid", IntegrityResults::Valid },
-        { { true, true, true, true, true, page, REGION_SIZE, NVRAM }, "valid", IntegrityResults::Valid },
-        { { true, true, true, true, true, page, REGION_SIZE, EC_FIRMWARE }, "valid", IntegrityResults::Valid },
-        { { true, false, true, true, true, page, REGION_SIZE, EC_FIRMWARE },
+        { { false, false, false, false, false, true, page, REGION_SIZE, 0 }, "valid", IntegrityResults::Valid },
+        { { true, true, false, true, true, true, page, REGION_SIZE, 0 }, "valid", IntegrityResults::Valid },
+        { { true, true, false, true, true, true, page, REGION_SIZE, NVRAM }, "valid", IntegrityResults::Valid },
+        { { true, true, false, true, true, true, page, REGION_SIZE, EC_FIRMWARE },
+          "valid",
+          IntegrityResults::Valid },
+        { { true, false, false, true, true, true, page, REGION_SIZE, EC_FIRMWARE },
           "invalid",
           IntegrityResults::Invalid },
-        { { true, true, true, true, true, page, REGION_SIZE, BOOT_BLOCK }, "invalid", IntegrityResults::Invalid },
-        { { true, true, true, true, true, page, REGION_SIZE, BACKUP + 12 }, "invalid", IntegrityResults::Invalid },
-        { { true, true, true, true, true, page, REGION_SIZE, PAGE + 0x20 }, "invalid", IntegrityResults::Invalid },
-        { { true, true, true, false, true, page, REGION_SIZE, 0 },
+        { { true, false, true, true, true, true, page, REGION_SIZE, EC_FIRMWARE },
+          "valid",
+          IntegrityResults::Valid },
+        { { true, true, true, true, true, true, page, REGION_SIZE, EC_FIRMWARE_2 },
+          "valid",
+          IntegrityResults::Valid },
+        { { true, false, true, true, true, true, page, REGION_SIZE, PD_FIRMWARE },
+          "invalid",
+          IntegrityResults::Invalid },
+        { { true, true, false, true, true, true, page, REGION_SIZE, BOOT_BLOCK },
+          "invalid",
+          IntegrityResults::Invalid },
+        { { true, true, false, true, true, true, page, REGION_SIZE, BACKUP + 12 },
+          "invalid",
+          IntegrityResults::Invalid },
+        { { true, true, false, true, true, true, page, REGION_SIZE, PAGE + 0x20 },
+          "invalid",
+          IntegrityResults::Invalid },
+        { { true, true, false, true, false, true, page, REGION_SIZE, 0 },
           "the image doesn't hold the old header of the boot block's backup",
           IntegrityResults::NotVerified },
-        { { true, true, true, true, true, page + 0x1000, REGION_SIZE, 0 },
+        { { true, true, false, true, true, true, page + 0x1000, REGION_SIZE, 0 },
           "no ROM layout table leads to the page",
           IntegrityResults::NotVerified },
-        { { true, true, true, true, true, page, 0, 0 },
+        { { true, true, false, true, true, true, page, 0, 0 },
           "no ROM layout table leads to the page",
           IntegrityResults::NotVerified },
-        { { true, true, true, true, true, page, 0x6001, 0 },
+        { { true, true, false, true, true, true, page, 0x6001, 0 },
           "the ROM layout table doesn't fit the image",
           IntegrityResults::NotVerified },
-        { { true, true, true, true, false, page, REGION_SIZE, 0 },
+        { { true, true, false, true, true, false, page, REGION_SIZE, 0 },
           "the image doesn't hold the key",
           IntegrityResults::NotVerified },
     };
@@ -229,7 +252,9 @@ TEST_CASE("The second signature of HP's page covers the flash as it was delivere
         else
             expected.push_back(std::make_pair(BACKUP, REGION_SIZE));
         expected.push_back(std::make_pair(BOOT_BLOCK, REGION_SIZE));
-        if (!kind.hasSecondFirmware)
+        if (kind.hasPdFirmware)
+            expected.push_back(std::make_pair(PD_FIRMWARE, REGION_SIZE));
+        else if (!kind.hasSecondFirmware)
             expected.push_back(std::make_pair(EC_FIRMWARE, REGION_SIZE));
         if (kind.hasDescriptor)
             expected.push_back(std::make_pair((UINT32)0x10, (UINT32)4));
@@ -297,7 +322,7 @@ TEST_CASE("A ROM layout table with a region that is too small doesn't tell what 
 
 TEST_CASE("The flash that HP's page signs can have other bytes behind it in the file")
 {
-    const SignedFlash kind = { true, true, true, true, true, 0xFFFF0000 + PAGE, REGION_SIZE, 0 };
+    const SignedFlash kind = { true, true, false, true, true, true, 0xFFFF0000 + PAGE, REGION_SIZE, 0 };
     const std::string flash = flashWithSignatures(kind);
     const struct {
         std::string image;

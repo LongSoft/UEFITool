@@ -56,8 +56,8 @@ signature has to be blank.
 - **Signature 1:** the page doesn't tell which volume it covers, so the volume whose SHA-256 hash the signature
   holds is looked for. Volumes inside of other volumes don't count.
 - **Signature 2:** it covers the flash as it was delivered. Its SHA-256 hash is that of a flash full of FFh with
-  some regions of the [ROM layout table](hp_rom_layout.md) at their places: types 01h to 05h, and 09h if the table
-  has no 14h. In these bytes,
+  some regions of the [ROM layout table](hp_rom_layout.md) at their places: types 01h to 05h, 21h, and 09h if the
+  table has neither 14h nor 21h. In these bytes,
   - the 100h bytes of this signature are FFh, and the first signature stays;
   - the signature of a flash descriptor at 10h (4 bytes) is there too, if the flash has one;
   - the first 12 bytes of the boot block's backup are those in the raw section of the file

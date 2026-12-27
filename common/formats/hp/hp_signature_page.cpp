@@ -202,16 +202,19 @@ static const char* findDeliveredFlash(const ParserContext & context, const UMode
 {
     static const UINT32 types[] = { HP_ROM_LAYOUT_TYPE_MAIN_VOLUME,       HP_ROM_LAYOUT_TYPE_SIGNATURE_PAGE,
                                     HP_ROM_LAYOUT_TYPE_BOOT_BLOCK_BACKUP, HP_ROM_LAYOUT_TYPE_BOOT_BLOCK,
-                                    HP_ROM_LAYOUT_TYPE_PSP_DATA,          HP_ROM_LAYOUT_TYPE_EC_FIRMWARE };
+                                    HP_ROM_LAYOUT_TYPE_PSP_DATA,          HP_ROM_LAYOUT_TYPE_PD_FIRMWARE,
+                                    HP_ROM_LAYOUT_TYPE_EC_FIRMWARE };
     const TreeModel* model = context.model;
     found.flash.size = flashSizeOf(context.openedImage);
     LayoutEntries entries;
     if (!findLayout(model, root, page, found.flash.size, entries))
         return "no ROM layout table leads to the page";
-    const bool hasSecondFirmware = entryOfType(entries, HP_ROM_LAYOUT_TYPE_EC_FIRMWARE_2) != NULL;
+    // The EC firmware counts only in tables that have neither a second copy of it nor PD firmware
+    const bool withoutFirmware = entryOfType(entries, HP_ROM_LAYOUT_TYPE_EC_FIRMWARE_2) != NULL
+        || entryOfType(entries, HP_ROM_LAYOUT_TYPE_PD_FIRMWARE) != NULL;
     for (size_t i = 0; i < sizeof(types) / sizeof(types[0]); i++) {
         const HP_ROM_LAYOUT_ENTRY* const entry = entryOfType(entries, types[i]);
-        if (entry == NULL || (types[i] == HP_ROM_LAYOUT_TYPE_EC_FIRMWARE && hasSecondFirmware))
+        if (entry == NULL || (types[i] == HP_ROM_LAYOUT_TYPE_EC_FIRMWARE && withoutFirmware))
             continue;
         UINT64 start = entry->Address % found.flash.size;
         const UINT64 end = start + entry->Size;

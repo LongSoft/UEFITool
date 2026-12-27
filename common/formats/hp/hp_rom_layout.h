@@ -59,7 +59,9 @@ typedef struct HP_ROM_LAYOUT_ENTRY_ {
 #define HP_ROM_LAYOUT_TYPE_EC_FIRMWARE_2       0x14 // Another copy of the size of the first
 #define HP_ROM_LAYOUT_TYPE_PCB                 0x15 // AMD images only
 #define HP_ROM_LAYOUT_TYPE_FLASH_LOG           0x18 // A page in the machine's data
-#define HP_ROM_LAYOUT_TYPE_PSP_DIRECTORY       0x23 // AMD images only, as the next three
+#define HP_ROM_LAYOUT_TYPE_PD_FIRMWARE         0x21 // AMD images only, as all below
+#define HP_ROM_LAYOUT_TYPE_PD_FIRMWARE_2       0x22 // Another copy
+#define HP_ROM_LAYOUT_TYPE_PSP_DIRECTORY       0x23
 #define HP_ROM_LAYOUT_TYPE_PSP_DIRECTORY_2     0x24
 #define HP_ROM_LAYOUT_TYPE_APOB                0x25
 #define HP_ROM_LAYOUT_TYPE_PSP_DIRECTORY_3     0x26

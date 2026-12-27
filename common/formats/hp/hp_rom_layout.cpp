@@ -69,6 +69,8 @@ static const struct {
     { HP_ROM_LAYOUT_TYPE_EC_FIRMWARE_2, false, "Second EC firmware" },
     { HP_ROM_LAYOUT_TYPE_PCB, false, "Platform configuration block" },
     { HP_ROM_LAYOUT_TYPE_FLASH_LOG, false, "Flash log" },
+    { HP_ROM_LAYOUT_TYPE_PD_FIRMWARE, false, "First PD firmware" },
+    { HP_ROM_LAYOUT_TYPE_PD_FIRMWARE_2, false, "Second PD firmware" },
     { HP_ROM_LAYOUT_TYPE_PSP_DIRECTORY, false, "PSP directory" },
     { HP_ROM_LAYOUT_TYPE_PSP_DIRECTORY_2, false, "PSP directory" },
     { HP_ROM_LAYOUT_TYPE_APOB, false, "APOB" },

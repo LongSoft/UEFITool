@@ -62,6 +62,7 @@ The types whose meaning is known have a name:
 | 0Ah | Firmware entry table | the AMD firmware entry table |
 | 15h | Platform configuration block | the AMD platform configuration block in the BIOS directory |
 | 18h | Flash log | the page with the flash log, in the region of type 08h |
+| 21h, 22h | First PD firmware, Second PD firmware | two copies of a firmware with the marker `$_PDFW_$` and the number of the board, probably for USB Power Delivery |
 | 23h, 24h, 26h | PSP directory | directories of the PSP |
 | 25h | APOB | the AMD output block of the memory training |
 

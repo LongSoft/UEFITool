@@ -88,23 +88,25 @@ TEST_CASE("The entries of HP's ROM layout are named after what their type leads 
     std::vector<std::string> files;
     files.push_back(hpLayoutFile(hpLayoutEntry(0x01, 0xFF000000, 0x1000)
                                  + hpLayoutEntry(0x04, 0xFF001000, 0x1000)
-                                 + hpLayoutEntry(0x2F, 0xFF002000, 0x1000)
+                                 + hpLayoutEntry(0x21, 0xFF002000, 0x1000)
+                                 + hpLayoutEntry(0x2F, 0xFF003000, 0x1000)
                                  + std::string(16, '\0')));
     const UByteArray image = toBytes(topVolume(files));
     TreeModel model;
     FfsParser parser(&model);
     REQUIRE(parser.parse(image) == U_SUCCESS);
     const UModelIndex table = firstItem(model, Types::HpRomLayout);
-    REQUIRE(model.rowCount(table) == 3);
+    REQUIRE(model.rowCount(table) == 4);
     const struct {
         const char* name;
         const char* type;
     } expected[] = {
         { "Main volume", "Type: 01h (Main volume)\n" },
         { "First boot block", "Type: 04h (First boot block)\n" },
+        { "First PD firmware", "Type: 21h (First PD firmware)\n" },
         { "Type 2Fh", "Type: 2Fh\n" },
     };
-    for (int i = 0; i < 3; i++) {
+    for (int i = 0; i < 4; i++) {
         CAPTURE(i);
         const UModelIndex entry = model.index(i, 0, table);
         CHECK(str(model.name(entry)) == expected[i].name);
