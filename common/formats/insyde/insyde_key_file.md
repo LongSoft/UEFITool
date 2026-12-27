@@ -1,6 +1,6 @@
 # Insyde's key file
 
-The public keys that Insyde's firmware verifies updates and parts of itself with. Some images list up to five of them.
+The public keys that Insyde's firmware verifies updates with. Some images list up to five of them.
 
 - **Code:** `insyde_key_file.h` has the GUID, `insyde_key_file.cpp` the parser, `insyde_key_file_tests.cpp` the tests.
   `common/certificates.h` adds the items of the keys.
@@ -43,7 +43,7 @@ The exponent isn't stored, and 65537 is the only one that is used with such keys
 
 ## Not known
 
-Which key is for what. The firmware may use one for updates and another one for the parts it verifies when it starts.
+Which updates each of several keys is for.
 
 ## Changing it
 

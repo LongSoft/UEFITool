@@ -51,6 +51,7 @@ std::vector<ItemInfo::BitName> aptioCapsuleFlagNames()
         { APTIO_CAPSULE_FLAG_PSS, "PSS padding" },
         { APTIO_CAPSULE_FLAG_HEADER_SIGNED, "header signed" },
         { APTIO_CAPSULE_FLAG_KEY_SIGNED, "root signs modulus only" },
+        { APTIO_CAPSULE_FLAG_EMPTY, "not signed" },
         { APTIO_CAPSULE_FLAG_HMFT, "hashed ROM layout" },
     };
     std::vector<ItemInfo::BitName> names = uefiCapsuleFlagNames();

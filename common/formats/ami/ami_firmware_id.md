@@ -45,7 +45,7 @@ The header is the same in all versions:
 | 4 | 1 | version of the structure |
 | 5 | 2 | size of the structure |
 | 7 | 9 | tag of the BIOS, which names the board or the platform |
-| 10h | 10h | a GUID |
+| 10h | 10h | GUID of the firmware project |
 | 20h | 3 and 3 | major and minor version of AMI's core |
 | 26h | 3 and 3 | major and minor version of the project |
 
@@ -62,7 +62,10 @@ size:
 | 5 | 121 | | yes | yes | yes | 1 |
 
 - **Build time:** year in 2 bytes, then month, day, hour, minute and second in one byte each.
-- **ACPI IDs:** FFFFh, the ID of the OEM in 6 characters, and the OEM's ID of the tables in 8.
+- **GUID:** a vendor sets one for each project. B5C59087-FEAC-4B41-9D80-790BA5AA070F is the default, which many different
+  boards kept.
+- **ACPI IDs:** the number of a sign-on string, which is always FFFFh, the ID of the OEM in 6 characters, and the OEM's ID of
+  the tables in 8.
 - **License:** the size of the data in 4 bytes, always 49, and the data of Microsoft's MSDM table, which end with a
   Windows product key of 29 characters. Without a key, all bytes are FFh.
 
@@ -80,5 +83,4 @@ None.
 
 ## Not known
 
-- What the GUID identifies. Many different boards have the same one.
 - What the zeros at the end of two of the kinds are for.

@@ -124,7 +124,7 @@ CAP-016 when its signature isn't verified, with the reason. A copy has none for 
 
 ## Not known
 
-- What the flags 8h and 10h mean. Copies with the flag 8h have no signature, but not all copies without one have it.
+- What the flag 10h means. The flag 8h marks a capsule without a signature, but not all of these have it.
 - Why some copies in genuine images fail.
 - What some root signatures sign: their padding is valid, but the hash is that of no part of the header.
 - What the area of the size 0 at the address AA55h stands for, which is the map of some empty copies.

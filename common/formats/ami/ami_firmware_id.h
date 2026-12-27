@@ -56,7 +56,7 @@ typedef struct AMI_FIRMWARE_ID_TIME_ {
 
 // What the headers of the ACPI tables say
 typedef struct AMI_FIRMWARE_ID_ACPI_ {
-    LE_UINT16 Reserved; // FFFFh
+    LE_UINT16 SignOnString; // Its number, always FFFFh
     CHAR8 OemId[6];
     CHAR8 OemTableId[8];
 } AMI_FIRMWARE_ID_ACPI;
