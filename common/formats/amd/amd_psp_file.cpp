@@ -574,9 +574,29 @@ static UModelIndex nvramVolumeOf(ParserContext & context, const PSP_FILE_ITEM & 
     return UModelIndex();
 }
 
+// The volume that a part of the BIOS begins in: its start-up firmware, its data for waking from S3, or its binary
+static UModelIndex volumeOfBiosPart(ParserContext & context, const PSP_FILE_ITEM & file, const UModelIndex & index)
+{
+    bool isPart = file.type == AMD_FW_BIOS_RTM || file.type == AMD_SEV_DRIVER;
+    if (file.biosDirectory)
+        isPart = file.type == AMD_BIOS_BIN;
+    if (!isPart)
+        return UModelIndex();
+    const std::vector<std::pair<UINT32, UINT32>> & ranges = context.imageState.amd.volumeRanges;
+    for (size_t i = 0; i < ranges.size(); i++) {
+        if (file.offset < ranges[i].first || file.offset >= ranges[i].second)
+            continue;
+        const UModelIndex volume = context.model->findByBase(context.model->base(index) + ranges[i].first, index);
+        if (context.model->type(volume) == Types::Volume)
+            return volume;
+    }
+    return UModelIndex();
+}
+
 // Adds a PSP file that waited for the volumes as an item. The entries for the BIOS NV storage divide an NVRAM
-// volume by ranges that don't follow the stores in it, or begin in front of it. For one that can't be an item
-// there, the volume shows what is in it, and is returned
+// volume by ranges that don't follow the stores in it, or begin in front of it. Those for a part of the BIOS can
+// begin between the items of a volume, and end behind it. For one that can't be an item there, the volume shows
+// what is in it, and is returned
 static UModelIndex addDeferredFile(ParserContext & context, const UByteArray & amdImage,
                                    const PSP_FILE_ITEM & file, const UModelIndex & index)
 {
@@ -588,10 +608,11 @@ static UModelIndex addDeferredFile(ParserContext & context, const UByteArray & a
         parseGaps(context, context.model->parent(fileIndex), false, false);
         return UModelIndex();
     }
-    const bool nvStorage = file.biosDirectory && file.type == AMD_BIOS_NV_ST;
-    if (!nvStorage || result != U_INVALID_PARAMETER)
+    if (result != U_INVALID_PARAMETER)
         return UModelIndex();
-    const UModelIndex volume = nvramVolumeOf(context, file, index);
+    UModelIndex volume = volumeOfBiosPart(context, file, index);
+    if (file.biosDirectory && file.type == AMD_BIOS_NV_ST)
+        volume = nvramVolumeOf(context, file, index);
     if (volume.isValid())
         context.dropMessagesAfter(messageCount);
     return volume;

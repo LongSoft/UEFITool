@@ -246,7 +246,7 @@ The builder has no messages yet. An earlier one used the numbers 001 to 019, so 
 | PSP-003 | error | ... at offset ... overlaps the header or tail of ..., skipped |  |
 | PSP-004 | warning | ... at offset ... would be nested more than ... levels deep, skipped |  |
 | PSP-005 | warning | ... at offset ... is inside ..., skipped |  |
-| PSP-006 | error | ... at offset ... overlaps ..., skipped | not for BIOS NV storage in an NVRAM volume |
+| PSP-006 | error | ... at offset ... overlaps ..., skipped | not for BIOS NV storage in an NVRAM volume, and not for the BIOS RTM firmware, S3 NV data or BIOS binary that begins inside a volume |
 | PSP-007 | error | ISH directory table at offset ... checksum is invalid |  |
 | PSP-008 | warning | Unknown directory table at offset ... |  |
 | PSP-009 | error | Failed to parse PSP directory table pointed to by ISH directory table |  |

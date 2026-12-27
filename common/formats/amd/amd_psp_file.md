@@ -33,6 +33,10 @@ the BIOS binary, which the PSP may decompress before the x86 side starts.
   stores, or an entry that begins with the data in front of the volume and ends in it. One that fits between the
   items is an item. Any other is noted on the volume in the same way, not an overlap (PSP-006). An entry of this
   type that shares no byte with an NVRAM volume keeps the message, and so does any other type.
+- **Parts of the BIOS that begin inside a volume:** the BIOS RTM firmware (06h of a PSP directory), the data for
+  waking from S3 (1Ah there) and the BIOS binary (62h of a BIOS directory) can start between the items of a volume,
+  and end behind it. This is how some vendors lay out their images, so it is noted on the volume and on the entry
+  too. One that begins in front of the volume keeps the message.
 - **Files no directory lists** are searched for in what is left between the items of a raw area, so volumes and
   other items come first.
 
