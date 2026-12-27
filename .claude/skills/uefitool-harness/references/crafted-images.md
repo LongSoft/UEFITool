@@ -26,10 +26,12 @@ compression or signature scheme, whose support waits for one (AGENTS.md, real sa
   repository.
 - Follow format rules read from a build tool's source, and write the image in `make_crafted.py`; don't build or
   run third-party build tools for it. Name in a comment what each offset of a research table points at.
+- A parser fix that reads a layout in another way also needs `check --sets crafted`. The script can have the same
+  wrong reading as the old parser: compare a new error with the format, before you take the new output for right.
 - Narrowing a parser's entry can take a branch away from a crafted image: check the crafted coverage again.
-- Data meant to stay unexplained goes where no parser probes: a section or file of an unknown type, a PE body,
-  data that fails to decompress. Non-UEFI data in a volume's free space goes through the raw-area parser,
-  which finds images and stores in it before any brute-force search.
+- Data meant to stay unexplained goes where no parser probes: a section of an unknown type, a PE body, data that
+  fails to decompress. The normal parse opens raw files and files of an unknown type. Non-UEFI data in a volume's
+  free space goes through the raw-area parser, which finds images and stores in it before any brute-force search.
 - Helpers: `volume`, `ffs_file`, `section`, `large_ffs_file` (EFI_FFS_FILE_HEADER2, whose header is 32 bytes
   with its 64-bit ExtendedSize), `fit_volume`. `make_crafted.py --help` lists the options; it refuses any other.
 

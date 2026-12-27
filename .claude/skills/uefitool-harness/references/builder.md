@@ -8,7 +8,7 @@ one, read `builder-checks.md`.
 
 Every change of the builder needs the first row, and the rows for what else it touches come on top of it. **S**
 stands for `layout-check --steps 24 --sets crafted,fuzzregress` and `layout-check --every 40 --sets corpus`. "Over
-every image" means a run without `--every`. `layout-check` then makes 4 of its 24 kinds of changes in each image,
+every image" means a run without `--every`. In each image, `layout-check` makes 4 of its 24 kinds of changes,
 unless `--steps` says otherwise.
 
 | After a change of | Before each commit | Once a group of commits is done |
@@ -142,6 +142,9 @@ check each other. What is allowed, refused or asked is decided in `common/`, for
   a signature over the hash. Every limit that a document names is tried this way as well.
 - **Facts come from records,** not from the bytes of a header: files of older Phoenix firmware have their GUID at
   another offset (`fileGuidOf`), and `base()` of an item in split data isn't its place in the image.
+- **What only the parser knows** gets a record that says nothing of the format, such as `COPIED_RANGES_RECORD`.
+- **A copy that firmware restores from:** when it writes a part anew from another place, a change of that part
+  works until the next start only. Ask that of every copy that a format describes, and let the builder note it.
 - **Every alignment the parser checks** (FILE-007, VOL-012) is one the builder keeps: `endProblemOf` in
   `volumelayout.cpp`, `lostCodeAlignment` in `ffsbuilder.cpp`.
 - **Paddings change.** The parser joins empty bytes with unknown data next to them, so the size and the place of a
@@ -186,8 +189,9 @@ tests:
   (`tests/snapshot/replacelog.cpp`), in the same commit, for data nested in packed data too. Findings that are left
   "for later" hide real ones.
 - **A new kind of item that can be replaced:** its check in `dataFaultOf`.
-- A field that is calculated anew: its label in `rebuildcheck.py` (`LABELS`, `PLACES`, and `OVER_DATA` when it
-  covers data) and its rule in `replacecheck.py`, with their tests.
+- A field that is calculated anew: its label in `rebuildcheck.py` (`LABELS`, `PLACES` or `IN_BLOCKS`, and
+  `OVER_DATA` when it covers data) and its rule in `replacecheck.py`, with their tests. `replace-check` over real
+  images shows a place that is missing, `rebuild-check` doesn't.
 - A number in `ReplaceErrors`: its words in `EXPECTED_ERRORS` of `layoutcheck.py`.
 - A message about a hash or a signature: `isAboutOwnHash` in `buildoutcome.cpp`.
 - **A task** of `tasks-check` that does it as a user would, and a row in the table above.

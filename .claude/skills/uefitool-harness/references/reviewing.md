@@ -63,7 +63,8 @@ Read this before the first review of a change, and whenever a difference needs a
      those items as changed. `harness.py itemdiff WORKDIR` matches old and new items by kind, name, base,
      offset and size instead, and lists what was removed, added or changed. It also counts the items whose
      address info lines were gained, lost or changed (`--addresses` lists them): finding a VTF gives many items
-     addresses, which is not the same as moving the ones they had.
+     addresses, which is not the same as moving the ones they had. `changes --moved` leaves out the lines that
+     only have another path, and shows what is left.
    - **Only added lines:** `changes --superset` lists, per image, the baseline lines a new snapshot lacks; a
      change that should only add must leave none.
    - **One section:** `changes --section NAME` lists the images whose other sections changed, for a change that
@@ -173,6 +174,13 @@ parse the snapshot format again (`scripts/snapread.py` reads it, with items in c
 - **Invalid on a genuine image** is our mistake until proven otherwise. The same wrong checksum in unrelated
   images means a wrong rule. Count the valid ones of the same layout in other images, then try other choices of
   the covered data. Only then is it the image, and one such image gets a note, not a rule.
+- **A rule that holds in all your images** can lack a case that newer boards have. Where a genuine file from
+  outside is invalid, look first for a type or an entry of a table in it that no verified image has.
+- **Work of others in the same tree** mixes with yours in a check. Copy the programs before your first edit
+  (`copy-programs`), and compare what the old and the new `uefitool_snapshot` print of the images with the format.
+- **Which images can change?** Scan them all for the mark of the format (`find-bytes`), and give that list to
+  `check --names`, or its names as a pattern to `compare --filter`. The mark alone stands in more images than the
+  format.
 - **A message in many good images:** group the hits by the file or item that holds the bytes. Most come from one
   or two kinds, and those are data the parser misreads.
 - **New records** are tallied by the type and name of the item they land on, not only by result: two valid
@@ -183,7 +191,8 @@ parse the snapshot format again (`scripts/snapread.py` reads it, with items in c
   bytes makes no volume protected.
 - **Bytes that move** between neighbouring items, as a partition that ends earlier, are proven by the union of
   their bytes per image.
-- **New lines in front of a statement** can cut it off from its comment. Read the diff for that.
+- **New lines in front of a statement** can cut it off from its comment. Read the diff for that, and all of the
+  diff of a header: text that a script replaced can stand in other structures too.
 - **A file of invalid size:** look at the file in front of it.
 - **A mismatch that moves** with the item means a wrong base.
 - **A fix that hands data to another parser** can show a bug of that parser. Fix that one in its own commit, first.

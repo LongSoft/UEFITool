@@ -27,7 +27,12 @@ them.
   is wrong. The parser never tries one scheme after the other.
 - **RSA costs time,** so an item has a limit of signatures that are verified. Time the worst image that the
   limits allow.
-- **The second boot block** of a top swap has a FIT of its own, whose pointer lies 40h below the end of that block.
+- **The second boot block** of a top swap has a FIT of its own, whose pointer lies 40h below the end of that block,
+  and mostly a key manifest and a boot policy too. The addresses in that policy are those after the swap:
+  `swappedAddress` gives the place in the image. Many images have the policy without the backup of the volumes that
+  it covers. Where no volume begins at that place, nothing is wrong. `verify-check` reads such a block with the
+  size of the swap, which `swaps_below` finds. Run it over all images after each change of what the parser
+  verifies.
 - **A FIT that no pointer leads to** is mostly part of a whole second copy of the BIOS, such as a vendor's backup
   of the boot block. Its entries lead to updates and manifests of that copy, as far from it as in the original.
   Which bytes a signature in such a copy covers: `builder.md`.

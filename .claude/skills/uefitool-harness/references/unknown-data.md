@@ -11,15 +11,17 @@ has its own way of being wrong, so each one comes with its test.
    scripts, not to the parser.
 3. **Who points to it?** Search the image for the block's flash address and for its offset, in both byte orders.
    Then look at what stands right in front of it, and 32 or 64 KB before it.
-4. **Group the pieces by what encloses them:** the region, volume or file they are in tells more than their bytes.
-5. **Paddings of one size** behind every store or file of a kind, with one first tag, are a trailer nobody parsed.
-6. **Encrypted or packed data** has no structure to find. Check its entropy first, and that the blocks don't
+4. **What follows it?** Behind one unexplained item there are often more of its kind.
+5. **Group the pieces by what encloses them:** the region, volume or file they are in tells more than their bytes.
+6. **Paddings of one size** behind every store or file of a kind, with one first tag, are a trailer nobody parsed.
+7. **Encrypted or packed data** has no structure to find. Check its entropy first, and that the blocks don't
    repeat.
 
 ## Fields
 
 - Every field that looks like a size, an offset or an address is tried before any search that tries all values.
   Try it also 1 to 4 bytes further on: a header can begin earlier than its tag.
+- A size of 64 bits whose upper half is always 0 can be one of 32 bits with attributes behind it.
 - Compare the same field over all images before it gets a name. A field with one value everywhere is an
   observation, not a rule; don't test for it.
 - Compare blocks that verify with blocks that don't: the field in which they differ is the one you misread.
@@ -65,6 +67,7 @@ FFFFFFFFh, and test the finding with one copy changed on purpose. It has to fail
 - Hash every range that nothing covers (volumes, regions, the room between them) with SHA-1, SHA-256, SHA-384,
   SHA-512 and SM3, and search the image and all unpacked data for the digests. The place of a hit is the table.
   The search has to find a hash you know already, or it proves nothing.
+- Before a search over many choices, look where the ranges that you know begin: often it is one place.
 - For the range of a stored hash, hash from every item boundary to every other one, with the table in front and
   with single fields blanked. Then tally the rule over all images.
 - Compare an unexplained hash with the hash of no data first (SHA-256: `e3b0c442...`).
@@ -102,6 +105,7 @@ FFFFFFFFh, and test the finding with one copy changed on purpose. It has to fail
 - Measure each rule of a specification over all images, with a small program linked against the parser's
   library, so packed data counts too. The numbers say whether the parser or the images are wrong.
 - Count the finding over all images, with one value in it that has to be plausible. Try the survey on an image with
-  a known answer first, and print how many images it could read: one that finds nothing at all has a fault.
+  a known answer first, and print how many images it could read: one that finds nothing at all has a fault. Compare
+  its count with the parser's before you quote it.
 - Say what isn't known. A field without a proven meaning is shown with its value and no explanation.
 - Then go on with `new-formats.md`.

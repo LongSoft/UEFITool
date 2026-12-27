@@ -30,6 +30,7 @@ Read this before writing parser code. `AGENTS.md` has the rules themselves.
     PATH --as REPO_PATH` compares an in-between version kept outside the tree.
 - **Image bytes:** read structures from image data through `ByteReader` (`common/bytereader.h`), which checks
   the range and copies, instead of checking a size and casting a pointer.
+  - `read` checks the range itself, so a `fits` in front of it is never needed.
   - Structures read from images are packed (`#pragma pack(push, 1)`), `EFI_GUID` and `EFI_TIME` included:
     image data has no alignment, and UBSan doesn't report a misaligned copy of a whole structure.
     `readUnaligned` is for plain integers only.
@@ -104,6 +105,10 @@ Read this before writing parser code. `AGENTS.md` has the rules themselves.
   break goes between two parts of an info: a part that ends in one, joined to a part that starts with one,
   shows as an empty line, which `audit` flags (snapshots drop a trailing line break, so text appended later,
   such as the brute-force note, is what shows it).
+  - `ItemInfo` keeps lines to 60 characters, `phrases` by a break at every comma, so give reasons of a few words.
+    `bitsByMask` names the bits of a value. A line that is added later comes from it too: `line.phrases(...)`, then
+    `addInfoLine(item, line.lines())`. One put together by hand gets too long with the first image that has a long
+    value.
 - **Messages:**
   - Give the offset in the item a message is attached to, never a base, which means nothing inside
     compressed data.
@@ -115,6 +120,10 @@ Read this before writing parser code. `AGENTS.md` has the rules themselves.
   - Print what the image says, not what was calculated from it. An address outside of the image has no offset, and
     the difference of the two wraps at 32 bits.
   - A number stands in one place of the code. Two functions that share a message call a third one that adds it.
+    Where the level depends on the image, make a `Message` with it and give that to `addMessage`.
+  - The list shows one line of a message: what the reader has to know first stands in its first 120 characters.
+  - A message about a value that isn't on a list, such as a processor, never comes in your corpus when the list was
+    made from it. Count how often it comes in new downloads, before they go in.
   - No message for what every instance of a normal layout has: it is noise.
 
 ## Tests
@@ -123,6 +132,11 @@ Read this before writing parser code. `AGENTS.md` has the rules themselves.
   precondition first. If it passes at once, it tests what was there already.
 - **Take each new guard out once** and see its test fail: `harness.py mutate FILE 'OLD=>NEW'`. A test that
   something does NOT appear passes silently after a rename, so it needs this most.
+  - It belongs to every new condition, before the commit: tests that were written first still miss some.
+  - A limit has two cases, the largest value allowed and one more. The second one is right in every other respect,
+    signed as the wrong code would read it, or it fails for another reason and proves nothing.
+  - A rule with "or" has a case for each side alone, and one for neither.
+  - For a whole new parser, take out its size function: every test of it has to fail.
   - A guard whose loss no test can show is first a question: can the case happen at all? If not, take it out.
   - It breaks a copy of the sources, with a build of its own, so the checkout and its builds stay as they are.
     `--jobs N` tries N faults at once, each in a copy and a build that are kept: worth it for ten faults or more.
@@ -134,6 +148,8 @@ Read this before writing parser code. `AGENTS.md` has the rules themselves.
   - A list of faults worth keeping goes into a JSON file next to your notes, a list of objects with `file`, `old`,
     `new` and a `name` that says what the guard is for: `mutate --faults FILE --test 'NAME*' --test 'OTHER*'`.
 - **Expected values** of hashes, checksums and codecs come from other software (Python's `hashlib` has SM3, too).
+- **A layout in a test** has a real image behind it, or a comment that says it is assumed. Compare every assumed
+  size with the size fields around it.
 - **Values** look like those of real images: two fields never get the same value, and a derived one differs from
   what it is derived from. Name a made-up value as made up.
 - **Count per item,** not over the whole tree, when you test records or messages.
@@ -154,7 +170,8 @@ Read this before writing parser code. `AGENTS.md` has the rules themselves.
   - GCC reads `a.Field < sizeof(b) || c > LIMIT` in a template as the arguments of a template: put the part with
     `>` first.
   - GCC warns of `std::vector<T> v(1, a); v.push_back(b);`: make such a list from an array or a braced list.
-  - An `LE_` integer that a read fills begins with `= { }`: GCC 11 can't see that the read sets it.
+  - An `LE_` integer or a structure that a read or another function fills begins with `= { }`, also when the result
+    is checked first: GCC 11 can't see that it is set.
   - A statement draws one made-up number. Compilers call the arguments of a function in different orders, so two
     draws give other data on Windows.
   - `CHECK(bytes[0] == ...)` doesn't build with Qt 5 for a `UByteArray` that isn't const: use `at(0)`.
@@ -179,6 +196,13 @@ Read this before writing parser code. `AGENTS.md` has the rules themselves.
   images (`intelImage`, `amdDirectory`), ME regions and CSE partitions, a whole PE image (`peWithSection`), a
   PKCS#7 signature of the EDK2 test key (`pkcs7SignatureHolding`), bytes from a string (`toBytes`), and questions
   to the result (`firstItem`, `childrenOf`, `hasMessage`, `messageLevel`, `pinsOf`).
+  - Some fill in what a test may need to leave out: `fitTable` gives every entry a size.
+  - An AMD directory with a right checksum inside of a PSP file (`amdImageWithPspFile`) is found first, as one of
+    the image: give the inner one a wrong checksum.
+  - A test that needs signed data signs it when it runs, with `weakTestKey` and `weakKeySignature`, so no private
+    key is in the tree.
+- **An image that isn't parsed as expected** is written to a file and looked at with `uefitool_snapshot`, before
+  you guess at offsets.
 - Protected ranges are only checked in the second pass, which needs the reset vector of `topVolume`.
 - An info text starts with the base, offset and size lines, so look for a label as `"\nLabel: "`.
 - **Messages of the shape:** a test image draws the messages its shape brings, such as a volume under 1000h, a
@@ -218,6 +242,13 @@ Read this before writing parser code. `AGENTS.md` has the rules themselves.
   anything of them is taken for a place in the image. A search for an item by its hash skips them as well.
 - A lookup of an ancestor, or of its records, for every item costs as much as a copy for every item.
 - A hit with a count in it, such as a signature with a number of entries, is bounded twice: hits and entries.
+- A size that bounds a buffer is the largest end of all entries, never the end of the last one: entries can share
+  an offset, or go back. Test lists that do, and one with an empty entry.
+- Every write at an offset from the image (`memcpy`, `[offset]`, `data() +`) has a check with the size of the same
+  buffer. One compared a marker in the whole image, and changed it in a copy that ended earlier. The test for it: a
+  region that ends in the middle of the marker, with more bytes behind it in the file.
+- A program takes a field from the record of an item, never from a fixed place in its header: headers come in more
+  than one size.
 - Checks that hash data named by a table go through `takeHashingBudget`.
 - A `std::map` with an index as its key is for looking up only. Its order differs between builds, so never print
   it.
@@ -238,7 +269,13 @@ Read this before writing parser code. `AGENTS.md` has the rules themselves.
 - The copied libraries and their versions are listed in the README next to them. A change of ours is marked with
   `UEFITool:` in the code and listed there.
 - An update starts with a comparison of the copy with the release it came from. It finds changes without a mark.
-- Before copying a library in, tally what real data uses of it, and take only that.
+- Before copying a library in, tally what real data uses of it, and take only that. Take a release, and look at its
+  license first.
+- Compare the hash of its archive with a published one, and then each file of the copy with the archive. An empty
+  line at the end of a file stops the commit (`git diff --check`): cut it off, and list that as a change of ours.
+- One that only the window needs has a list of sources and a static library of its own, which `sourcelists.py` has
+  to know.
+- Its reader runs in a fuzz target for some minutes before anybody uses it (the `uefitool-fuzzing` skill).
 - A library that comes or goes changes `THIRD-PARTY-LICENSES.txt` as well, and the list in the GUI's About box: ask
   the user about that one. Search the code for workarounds that were only there for the library.
 

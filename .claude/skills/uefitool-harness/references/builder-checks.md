@@ -367,6 +367,8 @@ runs once more for an image with a driver added next to the DXE core, where AMI'
   - Print that the fault happened, and count it. One that never fires looks like a check that sees nothing.
   - Among the faults are a builder that does nothing, one that does half, results that vanish, and one that parser
     and builder share.
+- **A comparison of two builds** starts with a proof that they differ in the case it is about: both had the change
+  once.
 - **Another program as the judge** says only what it looks at. A vendor's module called an image right in which
   nothing had changed, as it calls the original right too.
 - **Each `continue`** in a comparison is a class of findings nobody sees. Go through them one by one, with a test

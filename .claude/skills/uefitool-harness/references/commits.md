@@ -59,10 +59,17 @@ Read this before splitting work into commits, rewriting a branch, landing it, or
   - lint, `selftest` and the check of the commit command pass once on the finished tree, before the first commit.
     Otherwise a line that is too long stops the series after a full build;
   - at the end, every changed file is compared byte by byte with the finished tree.
+
+  The finished tree says nothing about the commits in the middle: a line that is too long in one, and fixed by a
+  later one, stops the series there. `--simulate` compiles each, but runs no lint, so look at the lines that two of
+  the commits change.
 - **Output of an intermediate commit:** compiling proves little about what a commit parses.
   `harness.py snapshot-at index [NAME...]`, after staging it, or `snapshot-at REF` builds the snapshot tool
   from those sources in a scratch build (`~/UEFITool-builds/at`, seconds when little changed) and checks it
   against the qt baselines over a set (`--set`, `--filter`); review with `changes`.
+- **Several agents at once:** each gets a copy of a tree in which lint passes to its end, a message and a list of
+  files of its own. Tell each one what CI would find later, such as `unit --only s390x` for code that reads
+  numbers.
 - **Did it go in?** Send the output of a commit to a file, and look at its exit code and at `git status` before you
   note it as done: behind a pipe the code is that of the last program.
 - **Two trees that changed the same files** are brought together with three versions of each file
@@ -166,7 +173,8 @@ only, no corpus needed). Run it after changing any of them, and add a test for w
 - Never name a script like a module of Python: `dis.py` hid the real one from everything in its folder.
 - A folder of a test has a made-up name. One that looks like a home folder can stop a commit command that looks for
   private paths.
-- `harness.py rewrap PAGE.md` wraps the paragraphs with a line too long for lint.
+- `harness.py rewrap PAGE.md` wraps the paragraphs with a new line that is too long for lint, and leaves the
+  others.
 
 **A changed page** is tested like code. Write tasks that somebody would have, without a hint at the answer. A fresh
 agent answers them from the old pages and another one from the new ones, both with the file and the line for each
@@ -214,6 +222,8 @@ remote's commit alone. The same comparison proves that dropping a commit took no
 - Do it in a worktree of its own (`git worktree add --no-track`, which leaves the config alone), and move the
   branch there with `git reset --keep`. `git worktree list` tells who has a branch checked out: only there can it
   be moved.
+- Run the unit tests, `version.py check` and `guids.py check` on the replayed tree. A commit that the remote has in
+  another form leaves lines at other places, which no conflict shows.
 - A job that builds program by program merges without a conflict and then lacks the branch's new program. Compare
   what each job of `main.yml` builds with what it packs.
 

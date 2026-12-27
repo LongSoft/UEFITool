@@ -6,7 +6,9 @@ Read this before teaching the parser to recognize anything new.
 
 - **Read it in Python first,** over all samples, together with the first draft of the format's page. A rule that is
   too narrow shows then, and not after the parser is written. Later the two are compared, item by item.
-- **Survey a table** over many images before you parse it. What always held is the check of its form.
+- **Survey a table** over many images before you parse it, and what follows its end. What always held is the check
+  of its form.
+- **For every value of a version field,** print one real sample: a field can have another place, or be gone.
 - **A known format** (a picture, a compression) is compared with its own reference program, on every different
   sample that the corpus has. Count each feature in the samples: that also says what needs no code. The baselines
   tell in seconds which images hold an item type (`harness.py reach`).
@@ -15,6 +17,10 @@ Read this before teaching the parser to recognize anything new.
 - **A flag or a type nobody knows** ends a walk only if the layout behind it can't be read. Where samples show that
   it stays the same, accept the flag exactly as they have it, show its value, and give it no name. One such flag
   had turned half a store of variables into a padding.
+- **A store that firmware writes entry by entry:** ask what it does with an entry that a power failure cut off. It
+  mostly steps over it, so a parser that ends there loses the rest without a message. Look for stores that end in a
+  padding with data.
+- **Data of a single machine,** such as serial numbers and keys: show names, sizes and states, never the contents.
 - **Where does firmware unpack it?** Over itself, and with how much room, is in the source and in no field.
 - **A comparison that differs everywhere** is usually wrong itself.
 
@@ -58,6 +64,9 @@ calibrated on the corpus before it is final:
 - A probe runs at every hit of its signature, so what it reads behind the header needs a bound: the next
   signature, a limit of entries, or reading one by one up to the first wrong entry. `readArray` before any check
   copies everything each time. Time it on a file full of the signature, at two sizes.
+  Count how many hits get past the first conditions, or the file times nothing.
+- Data without a signature: reserved bytes that are the same in all real items tell them from code that looks
+  alike.
 - A table of record sizes that gives 0 for an unknown type refuses a record of size 0, or the walk never ends.
 - Find embedded structures by their shape, not by a list of wanted IDs: IDs read from doubtful headers fill the
   list and push the real ones out.
@@ -65,6 +74,23 @@ calibrated on the corpus before it is final:
   those that only one mode has.
 - A GUID in a table of a vendor can have big-endian numbers. Search the images for it in both byte orders: the
   right one is the name of another item.
+
+## A format found in raw areas
+
+- **Its entry** in the table of `common/formats/formats.cpp` has the value to search for, a function that tells the
+  size, and one that adds the items. Two formats with the same signature are two entries with one value, and a
+  second fact tells them apart, such as a field with a name.
+- **What nobody knows in its body** goes through `(void)parseRawArea(context, item)`, and the function returns
+  U_SUCCESS once its item is there. A body without anything known isn't U_SUCCESS: passed on, that result makes the
+  caller add the same bytes again as a padding.
+- **The item just added** is the index that `addItem` returns, never the last child: while a gap is filled, that is
+  another one.
+- **Test it** in a bare raw area, behind the files of a volume, and between the items of an AMD image
+  (`placeAmdDirectories`). Two items of different parents that touch are made with an Intel image of two regions.
+- **Data that only look like it** are tested for messages too, not only for items. The search refuses an item that
+  runs past the data by itself, with "is cut short", which hides a size function without a bound.
+- **Damaged copies:** take one real structure, and change each field, its tag and its sizes (0 and too large), and
+  cut it off. Ask of each case whether a message says what was lost.
 
 ## What else a new format needs
 
@@ -85,6 +111,11 @@ Each of these was forgotten once, and showed only in a check of many minutes or 
   front of other data.
 - **The fuzzers' dictionary:** its signature goes into `tests/fuzz/*.dict` in the same commit. `uefitool_seeds`
   makes seeds of every item type by itself.
+- **The document:** somebody who didn't write the parser, such as a fresh agent, checks its numbers and examples
+  against the images.
+- **Labels:** look for the fact in other formats (`harness.py reach 'Current copy'`), and take their label for it.
+- **A new processor** goes into `common/knownprocessors.cpp` once its first images are parsed right, or UEFITool
+  goes on asking its users for them.
 - **The audit:** run `harness.py audit` on the new texts, after recording and before the commit, as it reads the
   baselines. The check runs a part of it only.
 - **A text of the image in the info:** its label goes into `IMAGE_TEXTS` of `info_audit.py` in the same commit, or
@@ -109,8 +140,9 @@ Each of these was forgotten once, and showed only in a check of many minutes or 
   The image parsers' info starts with a line break, as it is appended to the info of the section holding the
   image: a new item made from it would start with an empty line.
 
-  Subtypes are `UINT8`: a value of 256 or more wraps without an error, only a `-Wconstant-conversion`
-  warning. Groups start at multiples of ten; look for a free range below 256. Only `harness.py build --only
+  Types and subtypes are 8 bits. The compiler refuses a type too many, but a subtype of 256 or more wraps with
+  only a `-Wconstant-conversion` warning. The parts of one format share a type and have subtypes. Groups of these
+  start at multiples of ten; look for a free range below 256. Only `harness.py build --only
   root` compiles the GUI, so build it.
 - **A new file:** takes the copyright header of an existing file, with the file name and year changed.
   - A source of `common/` goes into `common/sources.cmake`, which all CMake builds share, and into the lists of
@@ -152,6 +184,16 @@ Each of these was forgotten once, and showed only in a check of many minutes or 
 - "Invalid" only when the signed data is certain. A signature over data picked out of more data is "not
   verified", with the reason.
 - Calibrate the sanity bounds of a signature format on the corpus.
+- **Copies:** what stores a hash of its own bytes is verified by that hash, never by comparing it with the first
+  copy. A copy can be right where the original isn't. The info of each says whether it is the same as the others.
+- **A wrong hash that is excused** because another one holds: compare the places in the image, not the addresses
+  that the hashes state. With the BIOS in there twice, both copies state the same ones, and a damaged one is
+  hidden. Test that, and two ranges with one start and different sizes.
+- **A record's range** stays inside of the item, also where nothing is verified. Test it with a size field that is
+  too large, and with an item cut short.
+- **New protected ranges** need the signature of the manifest that holds them verified as well, or they count as
+  protected by nothing (IMG-014). The first protected volume of an image also brings IMG-009, IMG-010 and IMG-012
+  for its others: look at all four in the comparison.
 - An area a map lists twice is one record. Hashed ranges go through `isUsedRange`; a new table of them gets a
   unit test with entries of size 0 and entries without an address. A size of 0 mostly has a meaning of its own, and
   isn't an empty range: look it up in the source that verifies it.

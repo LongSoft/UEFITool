@@ -4,7 +4,8 @@ Read this before changing `UEFITool/`.
 
 - **Launch:** `harness.py gui IMAGE...` starts the root build's GUI detached, with its output in a log. An
   agent's sandbox blocks `open` and gives the binary no window server, so run it outside the sandbox. Don't
-  pipe its output into `head`: SIGPIPE ends the app.
+  pipe its output into `head`: SIGPIPE ends the app. With `UEFITOOL_BUILDS` set to a folder of `copy-programs`, it
+  starts the copy, and you can go on building.
 - **Show it before committing** a GUI task, and let the user try it.
 - **Look at it yourself first:** `harness.py build --only root`, then `harness.py gui-probe IMAGE...`. It opens the
   images in the window without a screen, the first as one of the command line, and prints the tabs, the gray docks,
@@ -19,6 +20,7 @@ Read this before changing `UEFITool/`.
     and `--style NAME` in another style that Qt has here. Look at a change of a layout in both: texts and margins
     lie elsewhere. The standard keys of the system are known only with `--native`, so shared shortcuts need it too.
     Like `gui`, it needs the window server, so run it outside the sandbox.
+  - `--screen 1366x768` gives it a screen of that size, for a window that is too large for somebody's.
   - `--keep-settings` starts with the settings of the last run, such as a layout an older version saved. Without it
     the window is the one of a new user, which nobody with saved settings ever sees.
   - For a question it doesn't ask, change `scripts/gui_probe.cpp`. It is linked from the objects of the root build.
@@ -35,6 +37,9 @@ Read this before changing `UEFITool/`.
   - It ends with a `tell` of what has to be there at last, and it clicks where a user does, in other columns too.
     Docks are locked at first: `do actionLockDocks` before one is closed. A view takes a double click only after a
     press, and a dialog that a step opens keeps that step from coming back.
+  - A window that is as wide as its text is checked with several sizes of the font (`font SIZE`, `tell hex width`):
+    with one size it fits by chance.
+  - The color of a pixel is told in lower case (`#ff8000`).
   - A new option of a check is tried once with something that has to look different with it.
 - **Next to the older parts:** a new part of the window is compared with the one that does the same already, with
   pictures of both side by side: layout, wording, shortcuts, and what an input means. The same field in a tab and
@@ -69,8 +74,9 @@ Read this before changing `UEFITool/`.
     action dereferences. Keep a small image that fails the normal parse (an FFS run with no volume) at hand.
   - Text search looks for text; header bytes are found in the Hex and GUID tabs.
 - **A new Qt class:** the static Qt of the release builds is made without many of them, such as `QTreeWidget` and
-  `QTextBrowser`, and the Qt of this computer has them all. Run `harness.py platforms --only build_release_macos`
-  before the commit.
+  `QTextBrowser`, and the Qt of this computer has them all. Before the commit, run
+  `harness.py platforms --tree --only JOB` for `build_release_macos` and the release jobs of Windows, whose Qt is
+  static too.
 - **Recipes:**
   - `QMessageBox::about` doesn't wait on macOS, so `gui-probe` doesn't see it. It sees a `QDialog`.
   - A `QTableWidget` filled while shown keeps its last column narrow after `resizeColumnsToContents`; toggle

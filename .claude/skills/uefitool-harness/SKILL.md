@@ -58,6 +58,7 @@ The formats in `common/formats/` have a document of their own next to the code: 
   - **Its result:** send all output to a file and keep the exit code, `harness.py check > LOG 2>&1; echo $?`. Read
     the whole file before you note a result or commit, and never in the same call. Behind `| tail`, a run with
     findings ended with 0.
+  - Builds and checks take every core. When several sessions or agents work at once, give each `--jobs`.
   - A command that takes more than a minute: look at the load first. One busy core of many is a step to split.
 - **Specifications:** uefi.org and several vendors refuse scripts. Ask the user for the PDF or the passage
   instead of guessing from memory.
@@ -86,20 +87,23 @@ Any violation is a parser bug, never a baseline to record. Fix the parser.
      a read behind the end of the test's own data. The tests of the text search are in the Qt builds only.
    - Then break the new code: `harness.py mutate FILE 'OLD=>NEW'...`. Each variant no test notices is a missing
      test, or a condition that isn't needed.
-   - Last, `harness.py format` and `harness.py lint`. A test or a line changed after step 4 makes the long check
-     run again. `no build compiles it` about a new source means that its build comes first.
+   - Last, `harness.py format` and `harness.py lint`. Its slow half (clang-format, clang-tidy) runs when the quick
+     rules find nothing: run it again after a fix, or with `--all`. A test or a line changed after step 4 makes the
+     long check run again. `no build compiles it` about a new source means that its build comes first.
    - Edit by hand before you format: it moves lines, and an edit by exact text misses them afterwards.
 3. **Try it on real images:** `check --names IMAGE...` or `check --holds 'REGEX'` (by a line of their baselines)
    for the images the change is about, `check --quick` for a small set with every branch and kind of item. A
    fix found on the way starts this step again.
    - Count apart from the parser what the change should show, with a script, `query` or `reach`, before the long
-     check: its result is compared with that number, image by image.
-4. **Check everything:** `harness.py build && harness.py check`. `passed before` in its output is the stamp of an
-   earlier run on the same sources, and `--again` makes a new one. It lists the changed images and the new ones
-   without a baseline. It ends with 0 also when images changed, unless you give `--strict`: read its lines. It
-   names labels and info lines that break the rules as well, so when you filter its output, drop only the lines
-   that begin with `changed:`. The folders of a check that still runs hold a part of the images: take no number
-   from them.
+     check: its result is compared with that number, image by image. Count over the whole corpus, not over a group
+     that you looked at for another reason.
+4. **Check everything:** `harness.py build && harness.py check`. It begins with lint's quick rules, the ones for
+   the shape of code too, so a pass of `lint --no-shape` doesn't mean that it starts. `passed before` in its output
+   is the stamp of an earlier run on the same sources, and `--again` makes a new one. It lists the changed images
+   and the new ones without a baseline. It ends with 0 also when images changed, unless you give `--strict`: read
+   its lines. It names labels and info lines that break the rules as well, so when you filter its output, drop only
+   the lines that begin with `changed:`. The folders of a check that still runs hold a part of the images: take no
+   number from them.
 5. **Review every change:** `harness.py changes ~/UEFITool-builds/check-work/<set>-<backend>`.
    - An image that lost a volume or file is a regression, unless you can say why the old tree was wrong.
    - Prove the rest with rules: `--expect 'REGEX=>REPLACEMENT'` for rewritten text, `--added` and `--removed`
@@ -119,10 +123,12 @@ Any violation is a parser bug, never a baseline to record. Fix the parser.
    builds `plain,qt,qt5,san,lebytes` and the GUI, and runs the unit tests first, and commits nothing when one of
    them fails.
 
-For a commit that only moves code, `harness.py compare REF` compares what the parser at REF and the new one
-print, in UEFIFind's mode too, which no baseline holds. Nothing may differ. Run it before the commit, not after
-it. It ends with 1 when images changed, and takes the corpus alone: run it again with `--set crafted` and `--set
-fuzzregress`.
+For a commit that only moves code, `harness.py compare REF` compares what the parser at REF and the new one print,
+in UEFIFind's mode too, which no baseline holds. Nothing may differ. Run it before the commit, not after it. It
+ends with 1 when images changed, and takes the corpus alone: run it again with `--set crafted` and
+`--set fuzzregress`. Its `--modes` are `normal`, `brute` and `find`. Runs of other sets can go side by side, and
+two of one set and mode need a `--work` each. It compares the plain build, so don't build while it runs, or give it
+copies.
 
 Before a branch lands, read its whole range of commits once more, as a reviewer who asks what the author assumed in
 the code and in the tests alike: no suite shows that. Then `harness.py land --base REF` runs the steps that every
