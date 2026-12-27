@@ -12,11 +12,13 @@
  Tests of the files the console tool for changes reads and writes.
  */
 
+#include <csignal>
 #include <cstdio>
 #include <string>
 #include <vector>
 
 #if !defined(_WIN32)
+#include <sys/resource.h>
 #include <sys/stat.h>
 #include <unistd.h>
 #endif
@@ -314,6 +316,68 @@ TEST_CASE("Names of many letters work")
     CHECK(removeFile(name));
     for (size_t i = folders.size(); i > 0; i--)
         CHECK(removeDirectory(folders[i - 1]));
+}
+
+#if !defined(_WIN32)
+
+// Lets no file grow above a size while it lives, as on a full disk
+struct FileSizeLimit {
+    explicit FileSizeLimit(const rlim_t size)
+    {
+        signal(SIGXFSZ, SIG_IGN);
+        getrlimit(RLIMIT_FSIZE, &old);
+        struct rlimit limit = old;
+        limit.rlim_cur = size;
+        REQUIRE(setrlimit(RLIMIT_FSIZE, &limit) == 0);
+    }
+    ~FileSizeLimit()
+    {
+        setrlimit(RLIMIT_FSIZE, &old);
+        signal(SIGXFSZ, SIG_DFL);
+    }
+    struct rlimit old;
+};
+
+TEST_CASE("An output that doesn't fit on the disk leaves an older one as it was, and no part of a new one")
+{
+    const rlim_t limitedSize = 0x100000;
+    TestFolder folder(FOLDER);
+    const std::string old = folder.file("old.txt", "old");
+    const std::string fresh = folder.file("new.txt");
+    const UByteArray bytes((int)limitedSize * 2, 'a');
+    {
+        const FileSizeLimit limit(limitedSize);
+        CHECK(writeBufferIntoFile(UString(old.c_str()), bytes, true) == U_FILE_WRITE);
+        CHECK(writeBufferIntoFile(UString(fresh.c_str()), bytes, true) == U_FILE_WRITE);
+    }
+    CHECK(contentOf(old) == "old");
+    CHECK_FALSE(isThere(old + ".tmp"));
+    CHECK_FALSE(isThere(fresh));
+    CHECK(writeBufferIntoFile(UString(old.c_str()), bytes, true) == U_SUCCESS);
+    CHECK(contentOf(old).size() == (size_t)bytes.size());
+}
+
+TEST_CASE("An output can go to a device")
+{
+    CHECK(writeBufferIntoFile(UString("/dev/null"), toBytes("abc"), false) == U_SUCCESS);
+    CHECK(isThere("/dev/null"));
+}
+
+#endif
+
+TEST_CASE("An output that replaces an older one has the line ends of the system")
+{
+    TestFolder folder(FOLDER);
+    const std::string name = folder.file("a.txt", "a longer old one\n");
+#if defined(_WIN32)
+    const std::string lines = "a\r\nb\r\n";
+#else
+    const std::string lines = "a\nb\n";
+#endif
+    CHECK(writeBufferIntoFile(UString(name.c_str()), toBytes("a\nb\n"), true) == U_SUCCESS);
+    CHECK(contentOf(name) == lines);
+    CHECK(writeBufferIntoFile(UString(name.c_str()), toBytes("a\nb\n"), false) == U_SUCCESS);
+    CHECK(contentOf(name) == "a\nb\n");
 }
 
 TEST_CASE("The names in a list are relative to its folder")

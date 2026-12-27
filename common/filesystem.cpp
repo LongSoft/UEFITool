@@ -47,14 +47,38 @@ bool readFileIntoBuffer(const UString & inPath, UByteArray & buf)
     return readFile(nameOf(inPath), buf);
 }
 
-USTATUS writeBufferIntoFile(const UString & path, const UByteArray & data, const bool isText)
+// The bytes of a text with the line ends of the system
+static UByteArray textForSystem(const UByteArray & text)
 {
 #if defined(_WIN32)
+    std::string lines;
+    for (int i = 0; i < text.size(); i++) {
+        if (text.at(i) == '\n')
+            lines += '\r';
+        lines += text.at(i);
+    }
+    return UByteArray(lines.data(), (int)lines.size());
+#else
+    return text;
+#endif
+}
+
+USTATUS writeBufferIntoFile(const UString & path, const UByteArray & data, const bool isText)
+{
+    // A file that is there keeps its bytes until all new ones are written. A device has no other name to write to
+    const std::string name = nameOf(path);
+    const bool isNew = !isThere(name);
+    if (!isNew && !isNoFile(name)) {
+        const UByteArray bytes = isText ? textForSystem(data) : data;
+        return writeFile(name, bytes) ? U_SUCCESS : U_FILE_WRITE;
+    }
+
+#if defined(_WIN32)
     const wchar_t* const mode = isText ? L"w" : L"wb";
-    FILE* const file = _wfopen(toSystem(nameOf(path)).c_str(), mode);
+    FILE* const file = _wfopen(toSystem(name).c_str(), mode);
 #else
     const char* const mode = isText ? "w" : "wb";
-    FILE* const file = fopen(nameOf(path).c_str(), mode);
+    FILE* const file = fopen(name.c_str(), mode);
 #endif
     if (!file)
         return U_FILE_OPEN;
@@ -62,7 +86,11 @@ USTATUS writeBufferIntoFile(const UString & path, const UByteArray & data, const
     const bool isWritten = size == 0 || fwrite(data.constData(), 1, size, file) == size;
     // What is still in a buffer is written when the file is closed, so that can fail too
     const bool isClosed = fclose(file) == 0;
-    return isWritten && isClosed ? U_SUCCESS : U_FILE_WRITE;
+    if (isWritten && isClosed)
+        return U_SUCCESS;
+    if (isNew)
+        removeFile(name);
+    return U_FILE_WRITE;
 }
 
 #if defined(_WIN32)
