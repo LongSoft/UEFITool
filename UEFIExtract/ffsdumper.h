@@ -56,6 +56,8 @@ private:
     USTATUS recursiveDump(const UModelIndex & root, const UString & path, const DumpMode dumpMode,
                           const UINT8 sectionType, const UString & selector, const bool patternFound);
     USTATUS dumpFilesOfVolumes(const UModelIndex & index, const UString & path, const EFI_GUID & guid);
+    USTATUS dumpFile(const UModelIndex & index, const UString & path);
+    UModelIndex fileAround(const UModelIndex & index) const;
     bool isSelected(const UModelIndex & index, const UString & selector) const;
     bool holdsPattern(const UModelIndex & index) const;
     bool makePath(const UString & path) const;

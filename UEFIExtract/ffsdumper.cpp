@@ -253,6 +253,33 @@ bool FfsDumper::makePath(const UString & path) const
     }
 }
 
+// The file that an item is or that it lies in, or an invalid index
+UModelIndex FfsDumper::fileAround(const UModelIndex & index) const
+{
+    if (model->type(index) == Types::File)
+        return index;
+    return model->findParentOfType(index, Types::File);
+}
+
+// Writes a whole item, but only once, as more than one item in a file can lead to it
+USTATUS FfsDumper::dumpFile(const UModelIndex & index, const UString & path)
+{
+    if (!fileList.insert(index).second)
+        return U_SUCCESS;
+
+    UString filename;
+    if (counterRaw == 0)
+        filename = usprintf("%s/file.ffs", path.toLocal8Bit());
+    else
+        filename = usprintf("%s/file_%d.ffs", path.toLocal8Bit(), counterRaw);
+    counterRaw++;
+
+    const USTATUS result = writeFile(filename, model->header(index) + model->body(index) + model->tail(index));
+    if (!result)
+        dumped = true;
+    return result;
+}
+
 USTATUS FfsDumper::recursiveDump(const UModelIndex & index, const UString & path, const DumpMode dumpMode,
                                  const UINT8 sectionType, const UString & selector, const bool patternFound)
 {
@@ -278,6 +305,11 @@ USTATUS FfsDumper::recursiveDump(const UModelIndex & index, const UString & path
             counterHeader = counterBody = counterUncData = counterRaw = counterInfo = 0;
             currentPath = path;
         }
+
+        // The topmost item selected says which file is meant. It is written once, with all the files inside it
+        const bool wantsFile = dumpMode == DUMP_FILE && sectionType == IgnoreSectionType;
+        if (wantsFile && fileAround(index).isValid())
+            return dumpFile(fileAround(index), path);
 
         // Outside DUMP_ALL only leaves are dumped, but a section type names the sections wanted, and those with
         // children, such as volume images and compressed sections, must be dumped too. Uncompressed data can be
@@ -341,31 +373,12 @@ USTATUS FfsDumper::recursiveDump(const UModelIndex & index, const UString & path
             }
 
             if (dumpMode == DUMP_FILE) {
-                UModelIndex fileIndex = index;
-                if (model->type(fileIndex) != Types::File) {
-                    fileIndex = model->findParentOfType(index, Types::File);
-                    if (!fileIndex.isValid())
-                        fileIndex = index;
-                }
-
-                // We may select parent file during ffs extraction.
-                if (fileList.count(fileIndex) == 0) {
-                    fileList.insert(fileIndex);
-
-                    UString filename;
-                    if (counterRaw == 0)
-                        filename = usprintf("%s/file.ffs", path.toLocal8Bit());
-                    else
-                        filename = usprintf("%s/file_%d.ffs", path.toLocal8Bit(), counterRaw);
-                    counterRaw++;
-
-                    const USTATUS result = writeFile(
-                        filename, model->header(fileIndex) + model->body(fileIndex) + model->tail(fileIndex));
-                    if (result)
-                        return result;
-
-                    dumped = true;
-                }
+                UModelIndex file = fileAround(index);
+                if (!file.isValid())
+                    file = index;
+                const USTATUS result = dumpFile(file, path);
+                if (result)
+                    return result;
             }
         }
 

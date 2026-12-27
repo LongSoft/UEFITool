@@ -2606,7 +2606,8 @@ def dump_by_type_image():
     # The settings with EFI 1.1 compression
     packed_settings = bytes.fromhex('310000005000000000214B7290C947E02D41808511B20A2B1B14012228F761ED80EF5200'
                                     '3F78D21F27562450113863964D312EABBEE53FD000')
-    image = mc.volume([mc.ffs_file(fv_guid, 0x0B, mc.section(0x17, fv_image)),
+    fv_file = mc.ffs_file(fv_guid, 0x0B, mc.section(0x17, fv_image))
+    image = mc.volume([fv_file,
                        mc.ffs_file(lzma_file_guid, 0x02,
                                    mc.guided('EE4E5898-3914-4259-9D6E-DC7BD79403CF', 0x01, b'', compressed)),
                        mc.ffs_file('33333333-0000-0000-0000-000000000004', 0x01,
@@ -2635,6 +2636,8 @@ def dump_by_type_image():
               'text:PACKED data'),
              ('dump: wide text', '33333333-0000-0000-0000-000000000006', 'body', None,
               {'body.bin': 'Wide Name'.encode('utf-16-le') + b'braces{1}'}, 'text:wide nAME'),
+             ('dump: file with files in it', fv_guid, 'file', None, {'file.ffs': fv_file, 'file_1.ffs': None},
+              None),
              ('dump: unc_data of a leaf', 'Fujitsu packed data', 'unc_data', None,
               {'unc_data.bin': settings}, None)]
     return image, dumps

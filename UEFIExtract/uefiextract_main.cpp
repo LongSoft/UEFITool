@@ -54,11 +54,11 @@ void print_usage()
         << std::endl
         << "         the .dump folder, and each of several into a numbered folder of its own there." << std::endl
         << "         Type is section type or FF to ignore. Mode is one of: all, body, unc_data, header, info, file." << std::endl
-        << "         Modes other than all and info skip items with children, except sections of the given type,"
+        << "         Modes body, unc_data and header skip items with children, except sections of the given type,"
         << std::endl
-        << "         and in unc_data mode items with uncompressed data. The GUID of a volume in file mode"
+        << "         and in unc_data mode items with uncompressed data. Mode file writes the file that the item is"
         << std::endl
-        << "         dumps each file of the volume under its name." << std::endl
+        << "         or lies in, and for the GUID of a volume each file of the volume under its name." << std::endl
         << "         With a pattern an item is dumped only when it holds it in its header or body, or in anything"
         << std::endl
         << "         inside it, decompressed data included." << std::endl
