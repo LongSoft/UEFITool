@@ -174,6 +174,10 @@ bool amdMicrocodeHeaderValid(const AMD_MICROCODE_HEADER* ucodeHeader)
         ucodeHeader->SouthBridgeVEN_ID == 0 || ucodeHeader->SouthBridgeVEN_ID == AMD_PCI_VENDOR_ID;
     if (!northBridgeValid || !southBridgeValid || ucodeHeader->BiosApiRevision > 1)
         return false;
+    const bool reservedValid = ucodeHeader->Reserved_1E == ucodeHeader->Reserved_1F
+        && (ucodeHeader->Reserved_1E == 0 || ucodeHeader->Reserved_1E == AMD_MICROCODE_RESERVED_OTHER);
+    if (!reservedValid)
+        return false;
     return ucodeHeader->LoadControl <= AMD_MICROCODE_LOAD_CONTROL_MAX
         || ucodeHeader->LoadControl == AMD_MICROCODE_LOAD_CONTROL_OTHER;
 }

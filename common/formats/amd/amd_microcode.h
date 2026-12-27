@@ -50,6 +50,8 @@ struct ParserContext;
 // The load control of an update, up to this value, or AAh, which some updates have; what it means isn't known
 #define AMD_MICROCODE_LOAD_CONTROL_MAX   0x0F
 #define AMD_MICROCODE_LOAD_CONTROL_OTHER 0xAA
+// The reserved bytes are 00h, or AAh in the same updates
+#define AMD_MICROCODE_RESERVED_OTHER 0xAA
 
 // The family in the middle of every processor signature the short form in a header stands for
 #define AMD_CPUID_BASE_FAMILY 0xF

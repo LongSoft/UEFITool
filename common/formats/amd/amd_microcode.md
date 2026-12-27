@@ -45,6 +45,7 @@ The header (`AMD_MICROCODE_HEADER`) is 20h bytes:
 | 1Ah | NorthBridgeREV_ID, SouthBridgeREV_ID | |
 | 1Ch | BiosApiRevision | 0 or 1 |
 | 1Dh | LoadControl | up to 0Fh, or AAh |
+| 1Eh | Reserved_1E, Reserved_1F | both 00h or both AAh |
 
 The tag `$UCODEVS`, where it is there, stands right in front of the header.
 
@@ -54,7 +55,8 @@ The tag `$UCODEVS`, where it is there, stands right in front of the header.
   no size, and the size of each family's updates is known.
 - **The dates of three known updates are corrected**, as their headers hold a day or month that can't be.
 - **A header is taken only if all its fields have values updates have:** a date in BCD from 2001 to 2029, the
-  loader ID, the vendor IDs, the API revision and the load control.
+  loader ID, the vendor IDs, the API revision, the load control and the reserved bytes. Program code can look like
+  the rest of a header by chance.
 
 ## Messages
 

@@ -17,6 +17,7 @@
 
 #include "../../../tests/unit/image_helpers.h"
 #include "../../../tests/unit/unit_tests.h"
+#include "../../bytereader.h"
 #include "../../ffsparser.h"
 #include "../../parserinvariants.h"
 #include "../../treemodel.h"
@@ -80,6 +81,30 @@ TEST_CASE("The tag in front of an AMD microcode is the header of its item")
     checkTaggedMicrocode(model, model.index(0, 0, volume), tag);
     checkTaggedMicrocode(model, model.index(0, 0, model.index(1, 0, volume)), tag);
     CHECK(ParserInvariants(&model).verify(image).empty());
+}
+
+TEST_CASE("The reserved bytes of an AMD microcode's header are all 00h or all AAh")
+{
+    const struct {
+        UINT8 loadControl;
+        UINT8 reserved[2];
+        bool isValid;
+    } cases[] = {
+        { 0x00, { 0x00, 0x00 }, true },  { 0xAA, { 0xAA, 0xAA }, true },  { 0x03, { 0x00, 0x00 }, true },
+        { 0x00, { 0xA9, 0xA9 }, false }, { 0x00, { 0x20, 0x20 }, false }, { 0x00, { 0x00, 0xAA }, false },
+        { 0x00, { 0xAA, 0x00 }, false }, { 0xA9, { 0x00, 0x00 }, false },
+    };
+    for (size_t i = 0; i < sizeof(cases) / sizeof(cases[0]); i++) {
+        CAPTURE(i);
+        std::string microcode = amdMicrocode();
+        put(microcode, offsetof(AMD_MICROCODE_HEADER, LoadControl), cases[i].loadControl, 1);
+        put(microcode, offsetof(AMD_MICROCODE_HEADER, Reserved_1E), cases[i].reserved[0], 1);
+        put(microcode, offsetof(AMD_MICROCODE_HEADER, Reserved_1F), cases[i].reserved[1], 1);
+        AMD_MICROCODE_HEADER header = { };
+        const UByteArray data = toBytes(microcode);
+        REQUIRE(ByteReader(data).read(0, header));
+        CHECK(amdMicrocodeHeaderValid(&header) == cases[i].isValid);
+    }
 }
 
 TEST_CASE("The microcode of an executable is found in a raw file or section too")
