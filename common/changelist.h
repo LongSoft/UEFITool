@@ -21,12 +21,13 @@ WITHOUT WARRANTIES OR REPRESENTATIONS OF ANY KIND, EITHER EXPRESS OR IMPLIED.
 #include "treemodel.h"
 #include "ubytearray.h"
 #include "ustring.h"
+#include "utef/places.h"
 
-// A list of changes is a text file, whose format is in changelist.md
+// A list of changes is a text file, whose format is in changelist.md, or a stream of utef/utef.md
 
 // What a line names an item by
 namespace ItemSpecKinds {
-enum : UINT8 { File = 1, Section = 2, Volume = 3, Region = 4, Microcode = 5, Address = 6, Path = 7 };
+enum : UINT8 { File = 1, Section = 2, Volume = 3, Region = 4, Microcode = 5, Address = 6, Path = 7, Place = 8 };
 }
 
 struct ItemSpec {
@@ -36,6 +37,7 @@ struct ItemSpec {
     UString name;             // Of a region
     UINT32 number;            // An address, or the CPU ID of a microcode update
     std::vector<UINT32> rows; // Of a path, from the root on
+    ItemPointer pointer;      // Of a place
     bool isAll;
     UINT32 which; // Of several matches, from 1 on, or 0 if the line doesn't say
     UINT32 count; // How many there have to be then
@@ -56,6 +58,7 @@ struct ChangeLine {
     UINT8 kind;  // One of ChangeKinds, or 0 for patches
     ItemSpec item;
     UString file;
+    UByteArray bytes; // What the file would hold, if the list has it itself
     std::vector<BytePatch> patches;
 
     ChangeLine() : line(0), kind(0) { }

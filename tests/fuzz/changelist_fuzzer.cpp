@@ -32,6 +32,7 @@
 #include "../../common/formats/uefi/uefi_section.h"
 #include "../../common/listresolver.h"
 #include "../../common/types.h"
+#include "../../common/utef/changes.h"
 #include "../unit/image_helpers.h"
 #include "../unit/parsed_image.h"
 
@@ -148,6 +149,7 @@ static std::vector<UByteArray> filesOf(const ChangeList & list, const std::strin
 {
     std::vector<UByteArray> files(list.lines.size());
     for (size_t i = 0; i < files.size(); i++) {
+        files[i] = list.lines[i].bytes;
         if (!list.lines[i].file.isEmpty())
             files[i] = contentsOf(uToUtf8(list.lines[i].file), input);
     }
@@ -190,6 +192,19 @@ static ChangeList readBack(const ChangeList & list)
     return again;
 }
 
+static bool areSame(const std::vector<ImageChange> & first, const std::vector<ImageChange> & second)
+{
+    if (first.size() != second.size())
+        return false;
+    for (size_t i = 0; i < first.size(); i++) {
+        if (first[i].kind != second[i].kind
+            || first[i].index != second[i].index
+            || first[i].bytes != second[i].bytes)
+            return false;
+    }
+    return true;
+}
+
 // The list made of changes has to mean the same changes. Those of patches have no file, which a line needs
 static void checkListOf(const ParsedImage & image, const std::vector<ImageChange> & changes,
                         const std::string & input)
@@ -200,13 +215,27 @@ static void checkListOf(const ParsedImage & image, const std::vector<ImageChange
     }
     const ChangeList list = readBack(changeListOf(image, changes));
     const ResolvedList again = resolveChangeList(image, list, filesOf(list, input));
-    if (!again.problems.empty() || again.changes.size() != changes.size())
+    if (!again.problems.empty())
         fail("the list of changes has a problem:", textsOf(again.problems) + "\n" + textOf(writeChangeList(list)));
-    for (size_t i = 0; i < changes.size(); i++) {
-        const ImageChange & change = again.changes[i];
-        if (change.kind != changes[i].kind || change.index != changes[i].index || change.bytes != changes[i].bytes)
-            fail("the list of changes means others:", textOf(writeChangeList(list)));
-    }
+    if (!areSame(changes, again.changes))
+        fail("the list of changes means others:", textOf(writeChangeList(list)));
+}
+
+// A list has to mean the same changes in the exchange format, whichever form it had
+static void checkExchanged(const ParsedImage & image, const ChangeList & list,
+                           const std::vector<ImageChange> & changes, const std::string & input)
+{
+    const UByteArray text = writeUtefChanges(image, list, "UEFITool", "1");
+    ChangeList again;
+    std::vector<ListRemark> problems;
+    std::vector<ListRemark> notes;
+    if (!readChangeList(text, again, problems, notes))
+        fail("a list in the exchange format has a problem:", textsOf(problems) + "\n" + textOf(text));
+    const ResolvedList resolved = resolveChangeList(image, again, filesOf(again, input));
+    if (!resolved.problems.empty())
+        fail("a list in the exchange format doesn't fit:", textsOf(resolved.problems) + "\n" + textOf(text));
+    if (!areSame(changes, resolved.changes))
+        fail("a list in the exchange format means other changes:", textOf(text));
 }
 
 // The session takes only whole files and sections, so a build has to put them where they belong. Only new bytes
@@ -247,7 +276,8 @@ extern "C" int LLVMFuzzerTestOneInput(const unsigned char* data, size_t size)
     std::vector<ListRemark> notes;
     if (!readChangeList(toBytes(input), list, problems, notes))
         return 0;
-    (void)readBack(list);
+    if (!isUtefStream(toBytes(input)))
+        (void)readBack(list);
 
     // No input can guess the hash of the image, so every hash but one of zeros stands for it
     const ParsedImage image = opened.image();
@@ -260,6 +290,7 @@ extern "C" int LLVMFuzzerTestOneInput(const unsigned char* data, size_t size)
     if (!resolved.problems.empty())
         return 0;
     checkListOf(image, resolved.changes, input);
+    checkExchanged(image, list, resolved.changes, input);
     const BuildOutcome outcome = tryChanges(image, resolved.changes);
     if (!outcome.image.isEmpty() && outcome.image.size() != opened.bytes.size())
         fail("a built image has another size:", str(usprintf("%Xh", (UINT32)outcome.image.size())));

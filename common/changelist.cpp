@@ -17,6 +17,8 @@ WITHOUT WARRANTIES OR REPRESENTATIONS OF ANY KIND, EITHER EXPRESS OR IMPLIED.
 #include <string>
 
 #include "buildsession.h"
+#include "utef/changes.h"
+#include "utef/names.h"
 #include "utility.h"
 
 static const char* const BYTE_ORDER_MARK = "\xEF\xBB\xBF";
@@ -500,6 +502,8 @@ static void checkImageIsNamed(const ChangeList & list, std::vector<ListRemark> &
 bool readChangeList(const UByteArray & text, ChangeList & list, std::vector<ListRemark> & problems,
                     std::vector<ListRemark> & notes)
 {
+    if (isUtefStream(text))
+        return readUtefChanges(text, list, problems);
     const std::string all(text.constData(), (size_t)text.size());
     size_t start = 0;
     if (all.compare(0, strlen(BYTE_ORDER_MARK), BYTE_ORDER_MARK) == 0)
@@ -552,6 +556,21 @@ std::string patchToText(const BytePatch & patch)
     return "O:" + uToUtf8(usprintf("%X", patch.offset)) + ":" + uToUtf8(patch.replace);
 }
 
+// Such as "the section at 94h of the data unpacked at 78h"
+static std::string placeToText(const ItemPointer & pointer)
+{
+    const char* const type = utefTypeName(pointer.type);
+    std::string text = "the item";
+    if (type)
+        text = std::string("the ") + type;
+    for (size_t i = pointer.place.size(); i > 0; i--) {
+        if (i < pointer.place.size())
+            text += " of the data unpacked";
+        text += uToUtf8(usprintf(" at %Xh", (UINT32)pointer.place[i - 1].at));
+    }
+    return text;
+}
+
 std::string itemSpecToText(const ItemSpec & item)
 {
     const std::string guid = uToUtf8(guidToUString(item.guid, false));
@@ -563,6 +582,7 @@ std::string itemSpecToText(const ItemSpec & item)
         case ItemSpecKinds::Region:    text = "region " + uToUtf8(item.name); break;
         case ItemSpecKinds::Microcode: text = uToUtf8(usprintf("microcode %X", item.number)); break;
         case ItemSpecKinds::Address:   text = uToUtf8(usprintf("at %X", item.number)); break;
+        case ItemSpecKinds::Place:     text = placeToText(item.pointer); break;
         case ItemSpecKinds::Path:
             text = "item ";
             for (size_t i = 0; i < item.rows.size(); i++) {

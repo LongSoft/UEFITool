@@ -10,6 +10,8 @@ SET(COMMON_SOURCES
  filesystem.cpp
  utef/json.cpp
  utef/names.cpp
+ utef/changes.cpp
+ utef/changeswriter.cpp
  utef/places.cpp
  utef/treewriter.cpp
  ffsparser.cpp

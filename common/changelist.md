@@ -20,6 +20,9 @@ remove 8C783970-F02A-4A4D-AF09-8797A51EEC8D 2/3
 F7731B4C-58A2-4DF4-8980-5645D39ECE58 10 P:75080FBAE8:EB080FBAE8
 ```
 
+Programs that make lists can write them in the [UEFITool Exchange Format](utef/utef.md) instead, whose lines mean the
+same. A list that begins with `{` is read as one.
+
 ## Lines
 
 | Line | What it does |

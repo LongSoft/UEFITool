@@ -102,7 +102,7 @@ UEFIBuild image.bin changes.txt --plan
 UEFIBuild image.bin changes.txt -o new.bin
 ```
 
-The list is a text file with one change per line, described in [changelist.md](common/changelist.md). A single change can be given in the same words instead of a list:
+The list is a text file with one change per line, described in [changelist.md](common/changelist.md), or one in the [UEFITool Exchange Format](common/utef/utef.md), for programs that make lists. A single change can be given in the same words instead of a list:
 
 ```
 UEFIBuild image.bin replace 4A538818-5AE0-4EB2-B2EB-488B23657022 10 body driver.efi -o new.bin

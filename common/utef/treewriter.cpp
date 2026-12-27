@@ -35,12 +35,12 @@ static std::string typeNameOf(const UINT8 type)
     return name ? name : "unknown";
 }
 
-static std::string addressText(const UINT64 address)
+std::string utefHex(const UINT64 number)
 {
     static const char digits[] = "0123456789abcdef";
     static const UINT64 base = sizeof(digits) - 1;
     std::string text;
-    for (UINT64 rest = address; rest != 0 || text.empty(); rest /= base)
+    for (UINT64 rest = number; rest != 0 || text.empty(); rest /= base)
         text.insert(text.begin(), digits[rest % base]);
     return "0x" + text;
 }
@@ -58,6 +58,15 @@ static std::vector<JsonObject> rangesOf(const ItemPlace & place)
     for (const PlaceRange & range : place)
         ranges.push_back(rangeOf(range.at, range.size));
     return ranges;
+}
+
+JsonObject utefPointer(const ItemPointer & pointer, const std::string & path)
+{
+    JsonObject item;
+    item.list("place", rangesOf(pointer.place)).text("type", typeNameOf(pointer.type));
+    if (pointer.hasGuid)
+        item.text("guid", inUtf8(guidToUString(pointer.guid, false)));
+    return item.text("path", path);
 }
 
 JsonObject utefFile(const UByteArray & bytes)
@@ -212,7 +221,7 @@ void UtefTreeWriter::addData(JsonObject & line, const Item & item) const
         line.list("image_ranges", ranges);
     }
     if (model.address(item.index) != NO_ITEM_ADDRESS)
-        line.text("address", addressText(model.address(item.index)));
+        line.text("address", utefHex(model.address(item.index)));
 }
 
 void UtefTreeWriter::addCoverage(JsonObject & line, const UModelIndex & index) const
@@ -243,13 +252,7 @@ void UtefTreeWriter::writeMessage(std::ostream & out, const Message & message, c
     line.text("kind", "message").text("level", inUtf8(messageLevelToUString(message.level)));
     line.text("code", inUtf8(messageNumberToUString(message.number))).text("text", inUtf8(message.text));
     if (!path.empty()) {
-        const ItemPointer pointer = pointerTo(image.model, message.index);
-        JsonObject item;
-        item.list("place", rangesOf(pointer.place)).text("type", typeNameOf(pointer.type));
-        if (pointer.hasGuid)
-            item.text("guid", inUtf8(guidToUString(pointer.guid, false)));
-        item.text("path", path);
-        line.object("item", item);
+        line.object("item", utefPointer(pointerTo(image.model, message.index), path));
     }
     out << line.str() << "\n";
 }

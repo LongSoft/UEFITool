@@ -24,7 +24,7 @@ ListFiles readListFiles(const std::string & listName, const ChangeList & list)
     for (size_t i = 0; i < list.lines.size(); i++) {
         const std::string given = uToUtf8(list.lines[i].file);
         const std::string name = besideFile(listName, given);
-        UByteArray bytes;
+        UByteArray bytes = list.lines[i].bytes;
         if (!name.empty() && !filesByName.read(name, bytes)) {
             const ListRemark remark = { list.lines[i].line, uFromUtf8(given + " can't be read"),
                                         std::vector<UModelIndex>() };

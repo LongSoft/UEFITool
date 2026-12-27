@@ -24,6 +24,7 @@ WITHOUT WARRANTIES OR REPRESENTATIONS OF ANY KIND, EITHER EXPRESS OR IMPLIED.
 #include "../messages.h"
 #include "../treemodel.h"
 #include "json.h"
+#include "places.h"
 
 // Writes the tree of an image as UTEF, whose format is in utef.md
 class UtefTreeWriter {
@@ -58,6 +59,12 @@ private:
     void addCoverage(JsonObject & line, const UModelIndex & index) const;
     void writeMessage(std::ostream & out, const Message & message, const std::string & path) const;
 };
+
+// An address or a value of the processor
+std::string utefHex(const UINT64 number);
+
+// An item that a line points to, with its path as a hint
+JsonObject utefPointer(const ItemPointer & pointer, const std::string & path);
 
 // What a stream is about, for its first line
 JsonObject utefFile(const UByteArray & bytes);

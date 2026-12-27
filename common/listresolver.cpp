@@ -106,21 +106,30 @@ static UModelIndex itemAt(const TreeModel & model, const std::vector<UINT32> & r
         if (rows[i] >= (UINT32)model.rowCount(index))
             return UModelIndex();
         index = model.index((int)rows[i], 0, index);
-        if (model.action(index) == Actions::Remove)
-            return UModelIndex();
     }
     return index;
+}
+
+static bool isRemoved(const TreeModel & model, const UModelIndex & index)
+{
+    for (UModelIndex item = index; item.isValid(); item = item.parent()) {
+        if (model.action(item) == Actions::Remove)
+            return true;
+    }
+    return false;
 }
 
 std::vector<UModelIndex> matchesOf(const TreeModel & model, const ItemSpec & item)
 {
     std::vector<UModelIndex> matches;
-    if (item.kind != ItemSpecKinds::Path) {
+    UModelIndex index;
+    if (item.kind == ItemSpecKinds::Path)
+        index = itemAt(model, item.rows);
+    else if (item.kind == ItemSpecKinds::Place)
+        index = itemAtPlace(model, item.pointer);
+    else
         collectMatches(model, model.index(0, 0), item, matches);
-        return matches;
-    }
-    const UModelIndex index = itemAt(model, item.rows);
-    if (index.isValid())
+    if (index.isValid() && !isRemoved(model, index))
         matches.push_back(index);
     return matches;
 }
@@ -283,10 +292,23 @@ void ListResolver::patchSection(const ChangeLine & line, const UModelIndex & sec
     }
 }
 
+// A line for all sections of a type in the files with a GUID can be for an image that has none. One that means a
+// certain section has to find it
 void ListResolver::planPatches(const ChangeLine & line)
 {
-    const std::vector<UModelIndex> sections = matchesOf(model, line.item);
-    if (sections.empty())
+    const bool isCertain = line.item.isAll || line.item.which > 0 || line.item.kind != ItemSpecKinds::Section;
+    std::vector<UModelIndex> sections;
+    if (isCertain)
+        sections = chosenBy(line);
+    else
+        sections = matchesOf(model, line.item);
+    if (isCertain && !sections.empty() && model.type(sections[0]) != Types::Section) {
+        addProblem(line.line,
+                   uFromUtf8(itemSpecToText(line.item))
+                       + UString(" is no section, and only the bytes of one can be patched"));
+        return;
+    }
+    if (sections.empty() && !isCertain)
         addNote(line.line, uFromUtf8(itemSpecToText(line.item)) + UString(" isn't in the image"));
     for (size_t i = 0; i < sections.size(); i++)
         patchSection(line, sections[i]);

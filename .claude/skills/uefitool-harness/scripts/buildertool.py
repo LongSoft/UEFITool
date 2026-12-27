@@ -5,6 +5,7 @@ Whatever a run does, the image and the files the changes use stay as they are, n
 failed, and a run that leaves no new image says why on stderr.
 """
 import collections
+import json
 import os
 import subprocess
 
@@ -23,6 +24,13 @@ SPACED = 'new image \u00fc.bin'
 LONG = '/'.join(['long' * 25] * 3) + '/'  # More letters than the 260 that Windows takes by itself
 
 
+def utef_list(*changes, **start):
+    """A list of changes as other programs write them"""
+    lines = [dict({'kind': 'start', 'format': 'utef', 'version': 1, 'content': 'changes'}, **start)]
+    lines += [dict({'kind': 'change'}, **change) for change in changes] + [{'kind': 'end'}]
+    return ''.join(json.dumps(line) + '\n' for line in lines).encode()
+
+
 def write_inputs(folder):
     """The image, and the files the cases use"""
     first = make_crafted.ffs_file(FIRST, FREEFORM, make_crafted.raw_section(b'the first file'))
@@ -35,6 +43,12 @@ def write_inputs(folder):
         # Its section says that it is a PE32 image, which the parser warns about
         'strange.ffs': make_crafted.ffs_file(ELSEWHERE, DRIVER, make_crafted.section(PE32, b'N' * 0x40)),
         'changes.txt': changes.encode(),
+        'changes.utef': utef_list({'do': 'replace', 'item': {'guid': FIRST, 'section': 25}, 'part': 'body',
+                                   'file': 'new body.bin'}, {'do': 'remove', 'item': {'guid': SECOND}}),
+        'bytes.utef': utef_list({'do': 'replace', 'item': {'guid': FIRST, 'section': 25}, 'part': 'body',
+                                 'bytes': NEW_BODY.hex()}),
+        'condition.utef': utef_list({'do': 'remove', 'item': {'guid': SECOND}, 'only_if': 'the moon is full'}),
+        'other image.utef': utef_list({'do': 'remove', 'item': {'guid': SECOND}}, image={'sha256': '0' * 64}),
         'mistake.txt': b'remove\n',
         'place.txt': b'remove item 0.0.0\n',
         'protected/image.bin': make_crafted.volume([first], size=0x1000),
@@ -66,6 +80,10 @@ def cases(folder):
         Case('plan with output and log', [image, 'changes.txt', '--plan', '--log', '-o', 'new.bin'], 0,
              'What was done', ()),
         Case('list', [image, 'changes.txt', '-o', 'new.bin'], 0, 'Saved as new.bin', saved),
+        Case('list in UTEF', [image, 'changes.utef', '-o', 'new.bin'], 0, 'Saved as new.bin', saved),
+        Case('list in UTEF with bytes', [image, 'bytes.utef', '-o', 'new.bin'], 0, 'Saved as new.bin', saved),
+        Case('unknown condition', [image, 'condition.utef', '-o', 'new.bin'], 2, 'Line 2: ', ()),
+        Case('UTEF for another image', [image, 'other image.utef', '-o', 'new.bin'], 2, 'SHA-256', ()),
         Case('names with spaces', [os.path.join(folder, image), 'replace', FIRST, '19', 'body', 'new body.bin',
                                    '-o', SPACED], 0, 'Saved as', (SPACED, SPACED + '.log')),
         Case('long names', [LONG + image, LONG + 'changes.txt', '-o', LONG + 'new.bin'], 0, 'Saved as',
@@ -102,13 +120,13 @@ def cases(folder):
 
 
 def snapshot(folder):
-    """The bytes of all files in the folder, by their names in it"""
+    """The bytes of all files in the folder, by their names in it, with / between folders on any system"""
     found = {}
     for root, _, names in os.walk(folder):
         for name in names:
             path = os.path.join(root, name)
             with open(path, 'rb') as f:
-                found[os.path.relpath(path, folder)] = f.read()
+                found[os.path.relpath(path, folder).replace(os.sep, '/')] = f.read()
     return found
 
 
