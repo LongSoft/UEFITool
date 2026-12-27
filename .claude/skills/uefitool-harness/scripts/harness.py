@@ -2673,7 +2673,7 @@ def long_name_cases(extract, work, data):
     with open(patterns, 'w') as f:
         f.write('body count %s\n' % pattern)
     return [case('report', ['report'], {'.report.txt': is_filled}),
-            case('guids', ['guids'], {'.guids.csv': ('%s,Named\n' % guid).encode()},
+            case('guids', ['guids'], {'.guids.csv': lambda found: found.split() == [b'%s,Named' % guid.encode()]},
                  image=mc.volume([mc.ffs_file(guid, 0x02, mc.section(0x15, 'Named\0'.encode('utf-16-le')))])),
             case('all', ['all'], {'.report.txt': is_filled, volume + 'header.bin': is_filled}),
             case('unpack', ['unpack'], {'.dump/Image_UEFI_UEFI_image_info.txt': is_filled}),
@@ -3063,8 +3063,9 @@ def cmd_cli(a):
                   + long_name_cases(extract, work, dump_image))
         try:
             for name, cmd, succeeds, files, stdout in cases:
-                r = subprocess.run(cmd, cwd=work, capture_output=True, text=True, errors='replace', timeout=120)
-                message = r.stderr.strip().split('\n')[-1] if r.stderr.strip() else ''
+                r = subprocess.run(cmd, cwd=work, capture_output=True, timeout=120)
+                printed, reason = (b.decode(errors='replace').replace('\r\n', '\n') for b in (r.stdout, r.stderr))
+                message = reason.strip().split('\n')[-1] if reason.strip() else ''
                 # A refusal can come with a part of the reason it has to give
                 why = succeeds if isinstance(succeeds, str) else ''
                 good = r.returncode == 0 if succeeds is True else bool(r.returncode and message and why in message)
@@ -3076,8 +3077,8 @@ def cmd_cli(a):
                                                 'unexpected' if data is None else 'differs'))
                 if wrong:
                     good, message = False, ', '.join(wrong)
-                if stdout is not None and r.stdout != stdout:
-                    good, message = False, 'printed %r' % r.stdout
+                if stdout is not None and printed != stdout:
+                    good, message = False, 'printed %r' % printed
                 ok = ok and good
                 print('%-6s %-26s %-6s exit %-3d %s' % (build, name, 'ok' if good else 'FAILED', r.returncode,
                                                          message[:80]))
