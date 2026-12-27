@@ -220,6 +220,21 @@ TEST_CASE("Microcode that only the brute-force search finds doesn't count")
     CHECK(requestFor(image, NULL, true) == "");
 }
 
+TEST_CASE("Processors that are not rare are known")
+{
+    const UINT32 intel[] = { 0x000006D8, 0x000206F2, 0x000406A9, 0x00050654, 0x000506F0,
+                             0x000606C1, 0x00080665, 0x00090661, 0x000B0664 };
+    for (size_t i = 0; i < sizeof(intel) / sizeof(intel[0]); i++) {
+        CAPTURE(i);
+        CHECK(isKnownIntelProcessor(intel[i]));
+    }
+    const UINT16 amd[] = { 0x0048, 0x0F00, 0x6012, 0x8900, 0xA101, 0xB400, 0xB500, 0xB50B };
+    for (size_t i = 0; i < sizeof(amd) / sizeof(amd[0]); i++) {
+        CAPTURE(i);
+        CHECK(isKnownAmdProcessor(amd[i]));
+    }
+}
+
 TEST_CASE("The lists of processors leave out the stepping")
 {
     CHECK(isKnownIntelProcessor(0x000006F6)); // Family 6, model 0Fh
