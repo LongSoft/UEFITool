@@ -68,7 +68,8 @@ kind. What the signature covers there isn't known, so nothing is said about it.
   padding of an RSA signature and the types in an LMS one rule out that the wrong order fits.
 - **Keys are collected from the whole image first:** from key files, from stores, and from inside of other files,
   such as the PSP's boot loader. Different keys can share an ID, so each of them is tried.
-- **A missing key isn't an error:** the signature is then not verified, and the info says so.
+- **A missing key isn't an error:** the signature is then not verified, and the info says so. The hash that the
+  Verification tab names for it follows from the size of the signature, as the key would have the same.
 - **An encrypted file is never invalid:** many have a signature that covers the encrypted bytes, and it is verified
   like any other. What the signature covers in the others isn't known, so there it is not verified.
 - **Headers without `$PS1`** have a signature too, in the firmware of some controllers. Other data can look like such

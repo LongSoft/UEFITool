@@ -463,6 +463,25 @@ TEST_CASE("The signatures of PSP files are verified over the bytes they were mad
     }
 }
 
+TEST_CASE("The size of a signature tells its hash, also when the key that made it isn't in the image")
+{
+    std::string file = plainFile() + std::string(AMD_PSP_SIGNATURE_SIZE_RSA4096, 's');
+    file.replace(offsetof(AMD_PSP_FILE_HEADER, KeyId), 16, 16, 'X');
+    put(file, offsetof(AMD_PSP_FILE_HEADER, SignatureType), AMD_PSP_SIGNATURE_TYPE_RSA4096, 4);
+    put(file, offsetof(AMD_PSP_FILE_HEADER, SizeInFlash), file.size(), 4);
+    std::vector<std::string> files;
+    files.push_back(pspKey('T', 'U', 2) + std::string(AMD_PSP_SIGNATURE_SIZE_RSA4096, 's'));
+    files.push_back(file);
+    TreeModel model;
+    FfsParser parser(&model);
+    REQUIRE(parser.parse(toBytes(amdImageWithFiles(files))) == U_SUCCESS);
+    const std::string reason = "\nSignature: not verified, its key isn't in the image\n";
+    const std::string key = infoAndRecords(model, 0x24000);
+    CHECK(key.find(reason + "SHA-384 signature not verified 0h+440h\n") != std::string::npos);
+    const std::string signedFile = infoAndRecords(model, 0x25000);
+    CHECK(signedFile.find(reason + "SHA-384 signature not verified 0h+340h\n") != std::string::npos);
+}
+
 TEST_CASE("A PSP file that isn't signed, is encrypted or has an unknown key isn't called invalid")
 {
     const std::string signature = bytesOfHex(plainSignature);

@@ -461,10 +461,14 @@ static void addResult(ItemInfo & info, const PspResult & result)
         info.result("Signature", result.result == IntegrityResults::Valid);
 }
 
+// A signature that wasn't verified has the size that the file states or has room for
 static void recordResult(ParserContext & context, const UModelIndex & index, const UINT8 mechanism,
-                         const PspResult & result)
+                         const PspResult & result, const size_t statedSize)
 {
-    const ItemProtection protection = { mechanism, hashAlgorithmOf(result.part.signature.size()), result.result,
+    size_t signatureSize = result.part.signature.size();
+    if (signatureSize == 0)
+        signatureSize = statedSize;
+    const ItemProtection protection = { mechanism, hashAlgorithmOf(signatureSize), result.result,
                                         result.part.covered, result.part.own };
     context.addOwnProtection(index, protection);
 }
@@ -508,7 +512,7 @@ static void verifyPspKey(ParserContext & context, const UModelIndex & index, con
     context.model->addInfoLine(index, info.lines());
     if (result.result == IntegrityResults::NotVerified)
         result.part.covered.size = (UINT32)data.size();
-    recordResult(context, index, IntegrityMechanisms::PspKeySignature, result);
+    recordResult(context, index, IntegrityMechanisms::PspKeySignature, result, (size_t)data.size() - size);
     if (result.result == IntegrityResults::Invalid)
         context.msgError(PspMessages::KeySignatureInvalid, UString("Signature of the PSP key is invalid"), index);
 }
@@ -528,7 +532,10 @@ static void verifySignedPspFile(ParserContext & context, const UModelIndex & ind
     context.model->addInfoLine(index, info.lines());
     if (result.result == IntegrityResults::NotVerified)
         result.part.covered.size = (UINT32)data.size();
-    recordResult(context, index, IntegrityMechanisms::PspSignature, result);
+    size_t statedSize = AMD_PSP_SIGNATURE_SIZE_RSA2048;
+    if (header.SignatureType == AMD_PSP_SIGNATURE_TYPE_RSA4096)
+        statedSize = AMD_PSP_SIGNATURE_SIZE_RSA4096;
+    recordResult(context, index, IntegrityMechanisms::PspSignature, result, statedSize);
     if (result.result == IntegrityResults::Invalid)
         context.msgError(PspMessages::FileSignatureInvalid, UString("Signature of the PSP file is invalid"),
                          index);
