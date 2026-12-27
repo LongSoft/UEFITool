@@ -97,6 +97,9 @@ place of the size, itself included. Its checksum makes the sum of all bytes of t
 | 30h to 70h | whatever the platform manufacturer wants |
 | 7Fh | nothing, the entry isn't used |
 
+An entry of another type with address 0 and size 0 is empty: there is room for the component, and none was put in.
+Such an entry leads nowhere, and that isn't an error. Address 0 with a size is one.
+
 An entry of a TPM or TXT policy of version 0 has no address. The policy is one bit behind an index register, and the
 entry has the I/O ports, the index, the width of the access and the number of the bit (`INTEL_FIT_INDEX_IO_ADDRESS`).
 
@@ -138,7 +141,7 @@ they differ. Never add a rule that takes the first or the last one.
 | FIT-008 | error | The FIT lists ... Boot Policies where one is allowed | see above |
 | FIT-009 | error | Second FIT header found, the table is damaged | no entry is followed |
 | FIT-010 | error | FIT entry #... not found in the image | no item is at its address, such as in packed data |
-| FIT-011 | error | FIT entry #... of type ... points to ..., outside of the opened image | a part of the flash is missing, or the entry is wrong |
+| FIT-011 | error | FIT entry #... of type ... points to ..., outside of the opened image | a part of the flash is missing, or the entry is wrong. Not for an empty entry |
 | FIT-012 | info | FIT table candidate found, too small to contain real FIT | |
 | FIT-013 | info | FIT table candidate found, but not referenced from the last VTF | a FIT that a second boot block leads to says so in its info instead |
 | FIT-014 | info | FIT found at address ... | the one the processor reads, and the quickest way to it |

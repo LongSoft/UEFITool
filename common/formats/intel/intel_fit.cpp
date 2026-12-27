@@ -133,6 +133,12 @@ static bool hasIndexAndPorts(const INTEL_FIT_ENTRY & entry)
     return isPolicy && entry.Version == INTEL_FIT_POLICY_VERSION_INDEX_IO;
 }
 
+// An entry that was reserved for a component and never filled in. Its type still says what it was meant for
+static bool isEmptyEntry(const INTEL_FIT_ENTRY & entry)
+{
+    return entry.Type != INTEL_FIT_TYPE_EMPTY && entry.Address == 0 && entry.Size == 0;
+}
+
 static ItemInfo entryInfo(const INTEL_FIT_ENTRY & entry)
 {
     const char* const addressLabel = hasIndexAndPorts(entry) ? "Index and I/O ports" : "Address";
@@ -597,6 +603,10 @@ static FitComponent followEntry(ParserContext & context, const FitTable & table,
         component.size *= INTEL_FIT_STARTUP_MODULE_SIZE_UNIT;
     if (hasIndexAndPorts(entry)) {
         addIndexAndPorts(entry, component.info);
+        return component;
+    }
+    if (isEmptyEntry(entry)) {
+        component.info.yesNo("Empty", true);
         return component;
     }
     if (entry.Address == INTEL_FIT_ADDRESS_PLACEHOLDER)

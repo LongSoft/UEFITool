@@ -203,6 +203,35 @@ TEST_CASE("A FIT entry outside the image is a reference that leads nowhere, and 
     CHECK(ParserInvariants(&model).verify(image).empty());
 }
 
+TEST_CASE("A FIT entry without an address and a size is empty, and leads nowhere")
+{
+    std::vector<std::pair<UINT64, UINT8>> entries;
+    entries.push_back(std::make_pair(0ULL, (UINT8)INTEL_FIT_TYPE_STARTUP_AC_MODULE));
+    entries.push_back(std::make_pair(0ULL, (UINT8)INTEL_FIT_TYPE_DIAG_AC_MODULE));
+    entries.push_back(std::make_pair(0ULL, (UINT8)INTEL_FIT_TYPE_EMPTY));
+    std::string table = fitTable(entries, 0);
+    put(table, 2 * sizeof(INTEL_FIT_ENTRY) + offsetof(INTEL_FIT_ENTRY, Size), 0x100, 3);
+    std::vector<std::string> files;
+    files.push_back(ffsFile(0x46, EFI_FV_FILETYPE_RAW, table));
+    const UByteArray image = toBytes(topVolume(files, topAddress(0x10000, 0x48 + 0x18)));
+    TreeModel model;
+    FfsParser parser(&model);
+    REQUIRE(parser.parse(image) == U_SUCCESS);
+    const UModelIndex fit = firstItem(model, Types::IntelFit);
+    REQUIRE(model.rowCount(fit) == 3);
+    const UModelIndex empty = model.index(0, 0, fit);
+    CHECK(str(model.info(empty)).find("Empty: Yes") != std::string::npos);
+    CHECK(referencesOf(model, empty).empty());
+    const UModelIndex damaged = model.index(1, 0, fit);
+    CHECK(str(model.info(damaged)).find("Empty: Yes") == std::string::npos);
+    CHECK(referencesOf(model, damaged).size() == 1);
+    // The type of an unused entry says so already
+    CHECK(str(model.info(model.index(2, 0, fit))).find("Empty: Yes") == std::string::npos);
+    CHECK(messageCount(parser, "outside of the opened image") == 1);
+    CHECK(hasMessage(parser, "FIT entry #2 of type 03h points to 0000000000000000h, outside of the opened image"));
+    CHECK(ParserInvariants(&model).verify(image).empty());
+}
+
 TEST_CASE("A FIT with more entries than an item holds records for pins the FIT's item and says so")
 {
     const std::vector<std::pair<UINT64, UINT8>> entries(
