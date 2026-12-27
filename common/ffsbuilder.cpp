@@ -27,6 +27,7 @@
 #include "formats/intel/intel_flash_descriptor.h"
 #include "formats/intel/intel_microcode.h"
 #include "formats/phoenix/phoenix_volume.h"
+#include "formats/uefi/uefi_acpi.h"
 #include "formats/uefi/uefi_file.h"
 #include "formats/uefi/uefi_section.h"
 #include "formats/uefi/uefi_volume.h"
@@ -3360,12 +3361,18 @@ FfsBuilder::BuiltBytes FfsBuilder::buildReplacement(const UModelIndex & index, c
     BuiltBytes item;
     item.bytes = replacement.bytes;
     UINT32 offset = 0;
+    UINT32 writtenSize = (UINT32)replacement.bytes.size();
     UString text("Replaced");
     const bool isCbfsFile = model->type(index) == Types::CbfsFile;
     if (replacement.isBody) {
         item.bytes = model->header(index) + replacement.bytes;
         offset = model->headerSize(index);
         text = UString("Body replaced");
+        if (model->type(index) == Types::AcpiTable && writeTableLength(model->full(index), item.bytes)) {
+            offset = 0;
+            writtenSize += model->headerSize(index);
+            text += UString(", and the length in the header follows it");
+        }
     }
     else if (isCbfsFile) {
         item.bytes = replacement.bytes.left((int)cbfsDataEnd(replacement.bytes));
@@ -3389,7 +3396,7 @@ FfsBuilder::BuiltBytes FfsBuilder::buildReplacement(const UModelIndex & index, c
     if (type == Types::File || type == Types::Section)
         linkNewCode(index, model->parent(index), model->base(index), type == Types::File, item.bytes);
     addLogEntry(index, BuildResults::Replaced, text);
-    logEntries.back().written = placesOf(model, index, offset, (UINT32)replacement.bytes.size());
+    logEntries.back().written = placesOf(model, index, offset, writtenSize);
     if (!state.isEmpty())
         addLogEntry(index, BuildResults::Changed, state);
     checkUnpackedSize(index, item.bytes);

@@ -159,6 +159,34 @@ TEST_CASE("The checksum of a table follows new data for a raw file with it, and 
     }
 }
 
+TEST_CASE("The length of an ACPI table follows a body of another size")
+{
+    const size_t headerSize = sizeof(EFI_ACPI_DESCRIPTION_HEADER);
+    const size_t lengthPlace = offsetof(EFI_ACPI_DESCRIPTION_HEADER, Length);
+    const Parsed before(imageWithData(ssdt(0x40, 'a')));
+    const UModelIndex table = before.model.index(0, 0, before.raw('A'));
+    REQUIRE(before.model.type(table) == Types::AcpiTable);
+    const size_t sizes[] = { 0x30, 0x51 };
+    for (size_t i = 0; i < 2; i++) {
+        CAPTURE(i);
+        std::string image;
+        std::vector<BuildLogEntry> log;
+        const ItemChanges changes = replacing(table, ssdt(sizes[i], 'b').substr(headerSize), true);
+        REQUIRE(built(before, changes, image, &log).error == ReplaceErrors::None);
+        CHECK((image == imageWithData(ssdt(sizes[i], 'b'))));
+        const std::vector<BuildLogEntry> replaced = entriesOf(log, BuildResults::Replaced);
+        REQUIRE(replaced.size() == 1);
+        CHECK(str(replaced[0].text) == "Body replaced, and the length in the header follows it");
+    }
+
+    // A table that comes as a whole states its own length, and one that was wrong isn't touched
+    std::string wrong = ssdt(0x51, 'b');
+    put(wrong, lengthPlace, 0x40, 4);
+    std::string image;
+    REQUIRE(built(before, replacing(table, wrong, false), image).error == ReplaceErrors::None);
+    CHECK((image == imageWithData(wrong)));
+}
+
 TEST_CASE("A table in a section, file or table that is replaced as a whole keeps the checksum it has")
 {
     const std::string changed = withByte(ssdt(0x40, 'a'), 0x3F, 'b');

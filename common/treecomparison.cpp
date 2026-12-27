@@ -16,6 +16,7 @@ WITHOUT WARRANTIES OR REPRESENTATIONS OF ANY KIND, EITHER EXPRESS OR IMPLIED.
 #include <algorithm>
 #include <cstddef>
 
+#include "builderfields.h"
 #include "bytereader.h"
 #include "formats/ami/ami_hash_file.h"
 #include "formats/coreboot/coreboot_cbfs.h"
@@ -488,7 +489,9 @@ UByteArray TreeComparison::bytesFor(const ExpectedItem & item, UINT32 & firstByt
     firstBytes = 0;
     if (!item.replacement)
         return oldModel.full(item.index);
-    const UByteArray bytes = bytesWith(oldModel, *item.replacement);
+    UByteArray bytes = bytesWith(oldModel, *item.replacement);
+    if (item.replacement->isBody && oldModel.type(item.index) == Types::AcpiTable)
+        (void)writeTableLength(oldModel.full(item.index), bytes);
     if (oldModel.type(item.index) == Types::Volume)
         firstBytes = std::min(oldModel.headerSize(item.index), (UINT32)bytes.size());
     return bytes;

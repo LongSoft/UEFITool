@@ -290,6 +290,25 @@ TEST_CASE("Only the bytes count where a raw area got other data, not the items t
     CHECK(differencesIn(before, Parsed(wrong), changes) == "Padding has another body, at 200h\n");
 }
 
+TEST_CASE("The length in the header of an ACPI table is no difference when its body has another size")
+{
+    const std::string revision("\x01\0\0\0", 4);
+    const auto imageWith = [&](const size_t size, const size_t statedSize) {
+        std::string table = acpiTable("SSDT", size, 2, "OEMID TABLE_ID", revision, "INTL", revision);
+        put(table, offsetof(EFI_ACPI_DESCRIPTION_HEADER, Length), statedSize, 4);
+        const std::string section = ffsSection(EFI_SECTION_RAW, table);
+        return volumeOf(ffsFile('A', EFI_FV_FILETYPE_FREEFORM, section), fileWith('B', 0x20));
+    };
+    const Parsed before(imageWith(0x40, 0x40));
+    const UModelIndex table = before.model.index(0, 0, before.model.index(0, 0, before.file('A')));
+    REQUIRE(before.model.type(table) == Types::AcpiTable);
+    const size_t headerSize = sizeof(EFI_ACPI_DESCRIPTION_HEADER);
+    const ItemChanges changes = replacing(table, std::string(0x51 - headerSize, '\0'), true);
+    const std::string image = changed(before, changes);
+    CHECK((image == imageWith(0x51, 0x51)));
+    CHECK(differencesIn(before, Parsed(image), changes).empty());
+}
+
 TEST_CASE("Microcode updates move in the room next to them, and that comes and goes")
 {
     const std::string first = microcodeFor(0x906EA, 0x400);
