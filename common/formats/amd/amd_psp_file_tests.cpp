@@ -266,6 +266,68 @@ TEST_CASE("An entry of an AMD directory for the start of a volume is noted on th
     }
 }
 
+TEST_CASE("The BIOS NV storage that shares bytes with an NVRAM volume is noted on the volume")
+{
+    std::string store(0x1000, '\xFF');
+    store.replace(0, sizeof(VSS_VARIABLE_STORE_HEADER), std::string(sizeof(VSS_VARIABLE_STORE_HEADER), '\0'));
+    store.replace(0, 4, "$VSS");
+    put(store, offsetof(VSS_VARIABLE_STORE_HEADER, Size), store.size(), 4);
+    put(store, offsetof(VSS_VARIABLE_STORE_HEADER, Format), NVRAM_VSS_VARIABLE_STORE_FORMATTED, 1);
+    put(store, offsetof(VSS_VARIABLE_STORE_HEADER, State), NVRAM_VSS_VARIABLE_STORE_HEALTHY, 1);
+    const std::string nvram = nvramVolume(store);
+    const std::string file = ffsFile(0x53, EFI_FV_FILETYPE_RAW, std::string(0x100, 'x'));
+    const std::string other = ffsVolume(std::vector<std::string>(1, file), 0x1000);
+    const UINT32 volumeOffset = 0x30000;
+    const UINT32 nvSize = (UINT32)nvram.size();
+    const struct {
+        bool isNvram;
+        UINT8 type;
+        UINT32 offset;
+        UINT32 size;
+        bool isNoted;
+    } cases[] = {
+        // From inside the store to behind it, from in front of the volume, and past its end
+        { true, AMD_BIOS_NV_ST, volumeOffset + 0x110, nvSize - 0x120, true },
+        { true, AMD_BIOS_NV_ST, volumeOffset - 0x1000, 0x1000 + nvSize / 2, true },
+        { true, AMD_BIOS_NV_ST, volumeOffset + 0x110, nvSize, true },
+        // Another type, and a volume with files between two NVRAM volumes
+        { true, AMD_BIOS_APCB, volumeOffset - 0x1000, 0x1000 + nvSize / 2, false },
+        { false, AMD_BIOS_NV_ST, volumeOffset - 0x800, 0x900, false },
+    };
+    for (size_t i = 0; i < sizeof(cases) / sizeof(cases[0]); i++) {
+        CAPTURE(i);
+        std::string bytes(0x40000, '\xFF');
+        if (cases[i].isNvram) {
+            bytes.replace(volumeOffset, nvram.size(), nvram);
+        }
+        else {
+            bytes.replace(volumeOffset - 0x8000, nvram.size(), nvram);
+            bytes.replace(volumeOffset, other.size(), other);
+            bytes.replace(volumeOffset + 0x8000, nvram.size(), nvram);
+        }
+        std::string entry(sizeof(AMD_BIOS_DIRECTORY_ENTRY), '\0');
+        entry[offsetof(AMD_BIOS_DIRECTORY_ENTRY, Type)] = (char)cases[i].type;
+        put(entry, offsetof(AMD_BIOS_DIRECTORY_ENTRY, Size), cases[i].size, 4);
+        put(entry, offsetof(AMD_BIOS_DIRECTORY_ENTRY, AddressMode), 0xFFFC0000 + cases[i].offset, 8);
+        placeAmdDirectories(bytes, std::vector<std::string>(1, entry));
+        const UByteArray image = toBytes(bytes);
+        TreeModel model;
+        FfsParser parser(&model);
+        REQUIRE(parser.parse(image) == U_SUCCESS);
+        const UModelIndex found = model.findByBase(volumeOffset);
+        REQUIRE(model.type(found) == Types::Volume);
+        CHECK(hasMessage(parser, " overlaps ") == !cases[i].isNoted);
+        const std::string note = "\nBIOS directory file: offset " + str(usprintf("%Xh", cases[i].offset));
+        CHECK((str(model.info(found)).find(note) != std::string::npos) == cases[i].isNoted);
+        CHECK(pinCount(model, found, PinReasons::LocatedByAddress) == 1);
+        const UModelIndex listed = firstItem(model, Types::DirectoryTableEntry);
+        REQUIRE(listed.isValid());
+        const bool isNamed = str(model.info(listed)).find("\nIn volume: offset 30000h") != std::string::npos;
+        CHECK(isNamed == cases[i].isNoted);
+        CHECK(ParserInvariants(&model).verify(image).empty());
+    }
+}
+
 TEST_CASE("The parts a PSP file lists in its signed data are its children")
 {
     for (int i = 0; i < 5; i++) {

@@ -25,7 +25,12 @@ the BIOS binary, which the PSP may decompress before the x86 side starts.
   entry can also lead to the data of a zlib GUIDed section in a volume.
 - **Files inside volumes wait:** they are added into the item that holds their range once the volume is parsed.
 - **The start of a volume** is a file of the directory too, often the BIOS NV storage: its entry covers the header
-  of the volume and the variable store, but not the rest. The volume shows both, so it gets a line about the entry.
+  of the volume and the variable store, but not the rest. The volume shows both, so it gets a line about the entry,
+  and the entry one about the volume.
+- **The BIOS NV storage** (6Dh) can be several entries that divide an NVRAM volume by ranges that don't follow its
+  stores, or an entry that begins with the data in front of the volume and ends in it. One that fits between the
+  items is an item. Any other is noted on the volume in the same way, not an overlap (PSP-006). An entry of this
+  type that shares no byte with an NVRAM volume keeps the message, and so does any other type.
 - **Files no directory lists** are searched for in what is left between the items of a raw area, so volumes and
   other items come first.
 

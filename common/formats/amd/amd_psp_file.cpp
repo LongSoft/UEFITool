@@ -558,10 +558,63 @@ bool pspNextUnlistedFile(const UByteArray & data, const UINT32 dataOffset, const
     return false;
 }
 
+// The NVRAM volume that shares bytes with a file
+static UModelIndex nvramVolumeOf(ParserContext & context, const PSP_FILE_ITEM & file, const UModelIndex & index)
+{
+    const TreeModel* model = context.model;
+    const std::vector<std::pair<UINT32, UINT32>> & ranges = context.imageState.amd.volumeRanges;
+    const UINT64 end = (UINT64)file.offset + file.size;
+    for (size_t i = 0; i < ranges.size(); i++) {
+        if (file.offset >= ranges[i].second || ranges[i].first >= end)
+            continue;
+        const UModelIndex volume = model->findByBase(model->base(index) + ranges[i].first, index);
+        if (model->type(volume) == Types::Volume && model->subtype(volume) == Subtypes::NvramVolume)
+            return volume;
+    }
+    return UModelIndex();
+}
+
+// Adds a PSP file that waited for the volumes as an item. The entries for the BIOS NV storage divide an NVRAM
+// volume by ranges that don't follow the stores in it, or begin in front of it. For one that can't be an item
+// there, the volume shows what is in it, and is returned
+static UModelIndex addDeferredFile(ParserContext & context, const UByteArray & amdImage,
+                                   const PSP_FILE_ITEM & file, const UModelIndex & index)
+{
+    const size_t messageCount = context.messageCount();
+    UModelIndex fileIndex;
+    const USTATUS result = pspAddFile(context, amdImage, file, index, fileIndex);
+    if (result == U_SUCCESS) {
+        context.addPin(fileIndex, PinReasons::LocatedByAddress);
+        parseGaps(context, context.model->parent(fileIndex), false, false);
+        return UModelIndex();
+    }
+    const bool nvStorage = file.biosDirectory && file.type == AMD_BIOS_NV_ST;
+    if (!nvStorage || result != U_INVALID_PARAMETER)
+        return UModelIndex();
+    const UModelIndex volume = nvramVolumeOf(context, file, index);
+    if (volume.isValid())
+        context.dropMessagesAfter(messageCount);
+    return volume;
+}
+
+// Adds a line about a file to the item that shows what is in it
+static void addFileNote(TreeModel* model, const PSP_FILE_ITEM & file, const bool exact, const UModelIndex & index)
+{
+    const UString label = itemSubtypeToUString(Types::PspFile, file.subtype) + UString(" file");
+    UString value = usprintf("offset %Xh, ", file.offset);
+    if (!exact)
+        value += usprintf("size %Xh, ", file.size);
+    value += file.name + UString(", ") + file.text;
+    ItemInfo fileInfo;
+    fileInfo.phrases(label.toLocal8Bit(), value);
+    // Parts added after the note start with a line break
+    model->addInfoLine(index, fileInfo.lines());
+}
+
 // Adds the PSP files in volumes once the volumes are parsed: into the deepest item that holds each, padded
 // around. Padding of exactly its range becomes the file. An item that already shows what the file holds gets a
-// note about it: another one of its range, one with decompressed contents, or a volume that starts with it. The
-// directories give the addresses of them all, so they are pinned.
+// note about it: another one of its range, one with decompressed contents, or a volume that starts with it or
+// shares the BIOS NV storage with it. The directories give the addresses of them all, so they are pinned.
 void pspAddDeferredFiles(ParserContext & context, const UByteArray & amdImage, const UModelIndex & index)
 {
     TreeModel* model = context.model;
@@ -574,19 +627,13 @@ void pspAddDeferredFiles(ParserContext & context, const UByteArray & amdImage, c
         const PSP_FILE_ITEM & file = files[i];
         const UINT32 base = model->base(index) + file.offset;
         UModelIndex found;
-        if (U_SUCCESS != findByRange(context, base, file.size, index, found)
-            || !found.isValid()
-            || model->type(found) == Types::PspFile) {
-            UModelIndex fileIndex;
-            if (U_SUCCESS == pspAddFile(context, amdImage, file, index, fileIndex)) {
-                context.addPin(fileIndex, PinReasons::LocatedByAddress);
-                parseGaps(context, model->parent(fileIndex), false, false);
-            }
-            continue;
-        }
-        const bool exact = model->base(found) == base && model->fullSize(found) == file.size;
-        const bool volumeStart = model->base(found) == base && model->type(found) == Types::Volume;
-        const bool unpacked = model->rowCount(found) > 0 && model->compressed(model->index(0, 0, found));
+        const bool inItem = U_SUCCESS == findByRange(context, base, file.size, index, found)
+            && found.isValid()
+            && model->type(found) != Types::PspFile;
+        const bool sameStart = inItem && model->base(found) == base;
+        const bool exact = sameStart && model->fullSize(found) == file.size;
+        const bool volumeStart = sameStart && model->type(found) == Types::Volume;
+        const bool unpacked = inItem && model->rowCount(found) > 0 && model->compressed(model->index(0, 0, found));
         if (exact && model->type(found) == Types::Padding && model->rowCount(found) == 0) {
             model->setType(found, Types::PspFile);
             model->setSubtype(found, file.subtype);
@@ -595,30 +642,27 @@ void pspAddDeferredFiles(ParserContext & context, const UByteArray & amdImage, c
             model->setInfo(found, file.info);
             pspParseFile(context, amdImage, file, found);
             context.addPin(found, PinReasons::LocatedByAddress);
+            continue;
         }
-        else if (exact || volumeStart || unpacked) {
-            context.addPin(found, PinReasons::LocatedByAddress);
-            if (file.offset != notedOffset || file.size != notedSize) {
-                const UString label = itemSubtypeToUString(Types::PspFile, file.subtype) + UString(" file");
-                UString value = usprintf("offset %Xh, ", file.offset);
-                if (!exact)
-                    value += usprintf("size %Xh, ", file.size);
-                value += file.name + UString(", ") + file.text;
-                ItemInfo fileInfo;
-                fileInfo.phrases(label.toLocal8Bit(), value);
-                // Parts added after the note start with a line break
-                model->addInfoLine(found, fileInfo.lines());
-                notedOffset = file.offset;
-                notedSize = file.size;
-            }
+
+        UModelIndex shownIn = found;
+        if (!exact && !volumeStart && !unpacked)
+            shownIn = addDeferredFile(context, amdImage, file, index);
+        if (!shownIn.isValid())
+            continue;
+        context.addPin(shownIn, PinReasons::LocatedByAddress);
+        if (model->type(shownIn) == Types::Volume) {
+            ItemInfo entryInfo;
+            entryInfo.phrases("In volume",
+                              usprintf("offset %Xh, ", model->base(shownIn) - model->base(index))
+                                  + model->name(shownIn));
+            model->addInfoLine(model->findByBase(file.parent, index), entryInfo.lines());
         }
-        else {
-            UModelIndex fileIndex;
-            if (U_SUCCESS == pspAddFile(context, amdImage, file, index, fileIndex)) {
-                context.addPin(fileIndex, PinReasons::LocatedByAddress);
-                parseGaps(context, model->parent(fileIndex), false, false);
-            }
-        }
+        if (file.offset == notedOffset && file.size == notedSize)
+            continue;
+        addFileNote(model, file, exact, shownIn);
+        notedOffset = file.offset;
+        notedSize = file.size;
     }
     context.imageState.amd.insertAnywhere = false;
 }
