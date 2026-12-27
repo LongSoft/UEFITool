@@ -442,6 +442,26 @@ TEST_CASE("A new update can be at an empty place that the FIT lists, and at no o
     CHECK(differencesTo(inserted, imageOf({ first, second, added }, 0x400, fit)) != "");
 }
 
+TEST_CASE("Several new updates can go to the empty places that the FIT lists, whatever they are put next to")
+{
+    const std::vector<std::string> news = { added, third };
+    const std::string image = imageOf({ first, second }, 0x1000, fitOf({ 0, 0x400, 0x800, 0xC00 }, 0x50));
+    const UINT32 places[] = { 0, UPDATE_SIZE };
+    const UINT8 sides[] = { InsertPlaces::Before, InsertPlaces::Behind };
+    for (int i = 0; i < 16; i++) {
+        CAPTURE(i);
+        Recounted inserted(image);
+        inserted.insert(places[i & 1], sides[(i >> 1) & 1], news[0]);
+        inserted.insert(places[(i >> 2) & 1], sides[(i >> 3) & 1], news[1]);
+        inserted.build();
+        REQUIRE(inserted.result.error == ReplaceErrors::None);
+        CHECK(differencesTo(inserted, inserted.image) == "");
+        std::string wrong = inserted.image;
+        wrong[MICROCODE_FILE_BODY + 2 * UPDATE_SIZE + ENTRY_SIZE * 4] ^= 1;
+        CHECK(differencesTo(inserted, wrong) != "");
+    }
+}
+
 TEST_CASE("The only update of a file can go")
 {
     const std::vector<std::string> behind(1, ffsFile('V', EFI_FV_FILETYPE_RAW, second));

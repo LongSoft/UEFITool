@@ -425,12 +425,15 @@ static bool isNewUpdate(const TreeModel & model, const ItemReplacement & replace
         && isIntelMicrocodeUpdate(bytesWith(model, replacement));
 }
 
-// A new update can lie where an entry of a FIT led to an empty place, and not next to its neighbour
+// A new update can lie where an entry of a FIT led to an empty place, and not next to its neighbour. All of them
+// are taken out before the first one gets its number, as each that goes shifts those behind it
 void TreeComparison::followEmptyPlaces(std::vector<ExpectedItem> & expected,
                                        const std::vector<UModelIndex> & found)
 {
     const std::vector<EmptyMicrocodePlace> & emptyPlaces = oldPlaces.emptyMicrocodePlaces();
-    for (size_t i = 0; hasOtherUpdates && i < std::min(expected.size(), found.size()); i++) {
+    const size_t count = std::min(expected.size(), found.size());
+    std::vector<std::pair<size_t, ExpectedItem>> placed; // By their numbers in the new image
+    for (size_t i = 0; hasOtherUpdates && i < count; i++) {
         bool wasEmpty = false;
         for (size_t k = 0; k < emptyPlaces.size() && !wasEmpty; k++)
             wasEmpty = emptyPlaces[k].base == newModel.base(found[i]);
@@ -442,9 +445,12 @@ void TreeComparison::followEmptyPlaces(std::vector<ExpectedItem> & expected,
             number++;
         if (!wasEmpty || number == expected.size())
             continue;
-        const ExpectedItem item = expected[number];
+        placed.push_back(std::make_pair(i, expected[number]));
         expected.erase(expected.begin() + (std::ptrdiff_t)number);
-        expected.insert(expected.begin() + (std::ptrdiff_t)i, item);
+    }
+    for (size_t i = 0; i < placed.size(); i++) {
+        const size_t number = std::min(placed[i].first, expected.size());
+        expected.insert(expected.begin() + (std::ptrdiff_t)number, placed[i].second);
     }
 }
 
