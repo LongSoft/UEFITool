@@ -462,7 +462,7 @@ static void addTxtLines(ItemInfo & info, const ByteReader & reader)
     info.hex("Power management base", txt.PowerManagementBase, 8);
     info.number("Hash count", hashes.size());
     for (size_t i = 0; i < hashes.size(); i++) {
-        const std::string label = std::string(hashTypeToUString(hashes[i].algorithm).toLocal8Bit()) + " hash";
+        const std::string label = uToUtf8(hashTypeToUString(hashes[i].algorithm)) + " hash";
         info.text(label.c_str(), hexBytes(byteString(hashes[i].hash)));
     }
     info.number("Segment count", segments.size());

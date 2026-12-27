@@ -99,6 +99,10 @@ def holding(*parts, without=()):
     return check
 
 
+# The mode of a folder protects nothing on Windows, only a rule of its access list does
+NOT_ON_WINDOWS = ('output in a protected folder', 'plan for a protected folder')
+
+
 def naming_cases():
     """Every way to name an item, and every change to one that the other cases lack"""
     first, twins = b'the first file', (b'twin file 1', b'twin file 2')
@@ -257,6 +261,8 @@ def check(tool, extract, folder):
     write_inputs(folder)
     try:
         for case in cases(folder):
+            if os.name == 'nt' and case.name in NOT_ON_WINDOWS:
+                continue
             before = snapshot(folder)
             r = subprocess.run([tool] + case.words, cwd=folder, capture_output=True, timeout=120)
             # Read as bytes, as Python would hide wrong line ends

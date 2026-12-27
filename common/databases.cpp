@@ -34,9 +34,13 @@
 static std::string readDatabaseFile(const UString & path)
 {
     QFile file(path);
-    if (file.open(QFile::ReadOnly | QFile::Text))
-        return QTextStream(&file).readAll().toStdString();
-    return std::string();
+    if (!file.open(QFile::ReadOnly | QFile::Text))
+        return std::string();
+    QTextStream stream(&file);
+#if QT_VERSION < QT_VERSION_CHECK(6, 0, 0)
+    stream.setCodec("UTF-8"); // Qt 5 reads in the code page of the system otherwise
+#endif
+    return stream.readAll().toStdString();
 }
 #else
 // The text of a database file
@@ -135,9 +139,7 @@ USTATUS guidDatabaseExportToFile(const UString & outPath, GuidDatabase & db)
 {
     std::string text;
     for (GuidDatabase::iterator it = db.begin(); it != db.end(); it++) {
-        std::string guid(guidToUString(it->first, false).toLocal8Bit());
-        std::string name(it->second.toLocal8Bit());
-        text += guid + ',' + name + '\n';
+        text += uToUtf8(guidToUString(it->first, false)) + ',' + uToUtf8(it->second) + '\n';
     }
     return writeBufferIntoFile(outPath, UByteArray(text.data(), (int)text.size()), true);
 }
@@ -279,8 +281,7 @@ USTATUS keyDatabaseExportToFile(const UString & path, const std::vector<std::pai
 {
     std::string text = "# Public keys, each as a PEM block after a line that says what the key is\n";
     for (size_t i = 0; i < keys.size(); i++) {
-        const std::string description(keys[i].first.toLocal8Bit());
-        text += '\n' + description + '\n';
+        text += '\n' + uToUtf8(keys[i].first) + '\n';
         text.append(keys[i].second.constData(), (size_t)keys[i].second.size());
     }
     return writeBufferIntoFile(path, UByteArray(text.data(), (int)text.size()), false);

@@ -86,6 +86,7 @@ static QString grayDocks(const UEFITool & window)
         if (!dock->isEnabled())
             names << dock->windowTitle();
     }
+    names.sort(); // Their order in the window changes with the one in front
     return names.isEmpty() ? "none" : names.join(", ");
 }
 
@@ -331,7 +332,9 @@ int main(int argc, char* argv[])
 #endif
     QApplication application(argc, argv);
     OffTheScreen filter;
-    if (QGuiApplication::platformName() != "offscreen")
+    // On Windows, dialogs of hidden windows get no keys, and nobody sees the windows of a session over ssh
+    const QString platform = QGuiApplication::platformName();
+    if (platform != "offscreen" && platform != "windows")
         application.installEventFilter(&filter);
     say("look: style " + QApplication::style()->objectName() + ", platform " + QGuiApplication::platformName());
     QStringList images, actions;

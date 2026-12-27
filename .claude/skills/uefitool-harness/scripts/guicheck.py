@@ -2560,16 +2560,16 @@ SCENARIOS = {
         hide parserMessagesDock
         raise finderMessagesDock
         tell docks
-          > docks: gray Security, Hex view, Builder, Brute-force, Verification, Structure, Parser, Informatio*
+          > docks: gray Brute-force, *Verification, [Security, *Search, Brute-force, Builder] [*Hex view]
         do actionResetDocks
         tell docks
-          > docks: gray Hex view, Security, Search, Builder, Brute-force, Verification, Structure, Parser, In*
+          > docks: gray Brute-force, Builder, *Verification, [*Parser, Security, *Builder] [*Information, Hex view]
         do actionLockDocks
         tell action actionLockDocks
           > action: Lock docks layout [x]
         do actionResetDocks
         tell docks
-          > docks: gray Hex view, Security, Search, Builder, Brute-force, Verification, Structure, Parser, In*
+          > docks: gray Brute-force, Builder, *Verification, [*Parser, Security, *Builder] [*Information, Hex view]
         '''),
     'help': (files_of_volume, '''
         do actionAboutQt
@@ -2773,7 +2773,9 @@ def run_scenario(probe, tools, name, out, timeout):
 
 
 def check(probe, tools, names, out, jobs, timeout):
-    """Yields the name of each scenario with what is wrong in it, and what the probe printed"""
+    """Yields the name of each scenario with what is wrong in it, and what the probe printed. The clipboard of
+    Windows is one for all programs, so the scenarios run one after another there"""
+    jobs = 1 if os.name == 'nt' else jobs
     with concurrent.futures.ThreadPoolExecutor(jobs) as pool:
         runs = [(name, pool.submit(run_scenario, probe, tools, name, out, timeout)) for name in names]
         for name, future in runs:

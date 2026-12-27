@@ -301,8 +301,7 @@ static HashIdentity identityOf(const TreeModel & model, const HashFacts & hash)
     const std::pair<UINT8, UINT16> kind(hash.mechanism, hash.algorithm);
     std::pair<std::string, ByteRanges> covered(std::string(), hash.covered);
     if (hash.mechanism == IntegrityMechanisms::CbfsFileHash)
-        covered = std::make_pair(std::string(static_cast<const char*>(model.text(hash.holder).toLocal8Bit())),
-                                 ByteRanges());
+        covered = std::make_pair(uToUtf8(model.text(hash.holder)), ByteRanges());
     if (hash.mechanism == IntegrityMechanisms::CbfsHeadersHash)
         covered.second.clear();
     return std::make_pair(place, std::make_pair(kind, covered));

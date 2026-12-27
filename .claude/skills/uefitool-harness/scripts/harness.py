@@ -3112,8 +3112,9 @@ def cmd_cli(a):
                  ('pattern without item', [extract, typed, '33333333-0000-0000-0000-000000000001', '-p', 'AA',
                                            'BB'], False),
                  ('pattern without text', [extract, typed, '33333333-0000-0000-0000-000000000001', '-p', 'text:'],
-                  False),
-                 ('read-only folder', [extract, ro_image, 'dump'], False)]
+                  False)]
+        if os.name != 'nt':  # The mode of a folder protects nothing there
+            cases.append(('read-only folder', [extract, ro_image, 'dump'], False))
         cases = [c + ({}, None) for c in cases]
         for n, path in enumerate(named, 1):
             is_report = {path + '.report.txt': lambda data: b'33333333-0000-0000-0000-000000000002' in data}

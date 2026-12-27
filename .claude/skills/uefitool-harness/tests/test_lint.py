@@ -227,6 +227,13 @@ class Rules(unittest.TestCase):
         code = 'void A::fill()\n{\n    ui->actionSelect->setMenu(menu);\n    // action->setMenu(menu)\n}\n'
         self.assertEqual(lint.changed_submenus(code), [3])
 
+    def test_a_text_that_loses_letters_on_windows_is_found(self):
+        code = ('const std::string name(text.toLocal8Bit());\n'
+                'text += std::string(static_cast<const char*>(\n    name(index).toLocal8Bit())) + ",";\n'
+                'const std::string fine = uToUtf8(text);\ninfo.hex(label.toLocal8Bit(), 1);\n'
+                'std::ifstream file(path.toLocal8Bit());\n')
+        self.assertEqual(lint.local_strings(code), [1, 2])
+
     def test_vendored_code_is_skipped(self):
         for path in ('common/third-party/LZMA/x.h', 'tests/third_party/doctest/doctest.h'):
             self.assertTrue(lint.SKIP.search(path), path)

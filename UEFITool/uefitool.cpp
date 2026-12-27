@@ -40,6 +40,7 @@
 #include <QScreen>
 #include <QScrollArea>
 #include <QStyledItemDelegate>
+#include <QtMath>
 
 static const int MAX_VISITED_ITEMS = 100;  // To go back to
 static const int STARTING_WIDTH = 1200;    // Of the window, until the user gives it another size. Next to a hex
@@ -1770,7 +1771,7 @@ void UEFITool::readWindowSettings()
 // types and those of the common subtypes, with one character for the margins
 static const int startingCharacters[] = { 46, 9, 21, 16 };
 static const int savedColumns = sizeof(startingCharacters) / sizeof(startingCharacters[0]);
-static const int widthStep = 5; // Starting widths are rounded to a multiple of this many pixels
+static const int widthStep = 5; // Starting widths are rounded up to a multiple of this many pixels
 
 static QString columnWidthKey(const int column)
 {
@@ -1808,9 +1809,10 @@ void UEFITool::readSettings()
     hexFont.setStretch(QFont::SemiCondensed);
     selectedHexView.setFont(hexFont);
 
+    // In whole pixels, as Windows draws the characters at its usual scale. The exact average is less there
     const int characterWidth = QFontMetrics(currentFont).averageCharWidth();
     for (int i = 0; i < savedColumns; i++) {
-        const int steps = qRound(static_cast<double>(startingCharacters[i] * characterWidth) / widthStep);
+        const int steps = qCeil(static_cast<double>(startingCharacters[i] * characterWidth) / widthStep);
         const int startingWidth = steps * widthStep;
         ui->structureTreeView->setColumnWidth(i, settings.value(columnWidthKey(i), startingWidth).toInt());
     }

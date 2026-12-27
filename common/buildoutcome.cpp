@@ -1653,7 +1653,7 @@ void BuildJudge::addHashNote()
     }
     // That of a file of a CBFS follows its data under a signature too, and its line begins with its name
     if (!isNamed) {
-        const std::string line(static_cast<const char*>(first->text.toLocal8Bit()));
+        const std::string line = uToUtf8(first->text);
         text += UString(line.substr(0, line.find(':')).c_str());
     }
     outcome.notes.push_back(lineOf(first->index, text));

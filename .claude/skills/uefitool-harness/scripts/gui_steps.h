@@ -311,9 +311,9 @@ private:
         else if (step == "compare")
             say("compare: " + comparison(rest.section(' ', 0, 0), rest.section(' ', 1)));
         else if (step == "lock")
-            QFile::setPermissions(rest, QFile::Permissions());
+            lock(rest);
         else if (step == "link")
-            QFile::link(QFileInfo(rest.section(' ', 0, 0)).absoluteFilePath(), rest.section(' ', 1));
+            link(QFileInfo(rest.section(' ', 0, 0)).absoluteFilePath(), rest.section(' ', 1));
         else if (step == "damage")
             return damage(rest.section(' ', 0, 0), rest.section(' ', 1).toLongLong(nullptr, 16));
         else if (step == "same-as-list")
@@ -717,6 +717,33 @@ private:
 
     // Runs UEFIBuild on an image with a list, and allows risks. The files of a list are relative to its own
     // folder, wherever the program runs
+    // Nobody can read the file afterwards. Windows knows only a write protection, and Qt refuses to take more
+    static void lock(const QString & file)
+    {
+#ifdef Q_OS_WIN
+        QFile::setPermissions(file, QFile::ReadOwner);
+#else
+        QFile::setPermissions(file, QFile::Permissions());
+#endif
+    }
+
+    // Qt makes a shortcut on Windows, which is a file of its own
+    static void link(const QString & file, const QString & name)
+    {
+#ifdef Q_OS_WIN
+        QProcess::execute("cmd", { "/c", "mklink", QDir::toNativeSeparators(name),
+                                  QDir::toNativeSeparators(file) });
+#else
+        QFile::link(file, name);
+#endif
+    }
+
+    // What a program printed, with the same line ends on every system
+    static QString linesOf(const QByteArray & printed)
+    {
+        return QString::fromUtf8(printed).replace("\r\n", "\n");
+    }
+
     static BuilderRun buildFromList(const QString & image, const QString & list, const QStringList & risks)
     {
         QFile::remove(BUILT);
@@ -729,8 +756,8 @@ private:
         process.start(QString::fromLocal8Bit(qgetenv("UEFIBUILD")), arguments);
         if (!process.waitForFinished(CHECK_LIMIT_MS))
             return { -1, QString(), "it doesn't run" };
-        return { process.exitCode(), QString::fromUtf8(process.readAllStandardOutput()),
-                 QString::fromUtf8(process.readAllStandardError()).trimmed() };
+        return { process.exitCode(), linesOf(process.readAllStandardOutput()),
+                 linesOf(process.readAllStandardError()).trimmed() };
     }
 
     // Where two files begin to differ, or -1

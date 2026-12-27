@@ -48,6 +48,8 @@
   a little-endian host only: copy into an LE_ type, or read with readUnaligned
 - zero-byte: a source that holds a real zero byte, as a script writes one for \\0. It compiles without a word
 - qt-varargs: usprintf given toLocal8Bit(), a QByteArray in Qt builds, which can't go through varargs
+- local-text: a std::string made of toLocal8Bit(), which with Qt on Windows is the code page of the system, so
+  letters of other languages become question marks in files and reports. No test on another system shows it
 - unset-read: a variable without a start value whose first read throws the result away, so it stays unset when the
   data end too early, or an LE_ integer without one that a read fills. GCC 11 warns about some of these even when
   the result is checked, and clang doesn't
@@ -223,6 +225,7 @@ def aligned_reads(text, packed):
 
 # Folders built with Qt in some build: a QByteArray from toLocal8Bit() can't go through usprintf's varargs
 QT_FOLDERS = ('common/', 'UEFITool/')
+WITHOUT_QT = ('common/ustring.cpp', 'common/filesystem.cpp')  # Such conversions there are for builds without Qt
 
 
 def qt_varargs(text):
@@ -242,6 +245,12 @@ def qt_varargs(text):
 def function_bodies(code):
     """(offset, text) of what stands in the braces of each function, which close in the first column"""
     return [(m.start(), m.group(0)) for m in re.finditer(r'^\{\n.*?^\}', code, re.M | re.S)]
+
+
+def local_strings(text):
+    """The lines where a std::string is made of toLocal8Bit(). With Qt on Windows that is the code page of the
+    system, which has no letters of other languages, while the project's strings are UTF-8"""
+    return [line_of(text, m.start()) for m in re.finditer(r'\bstd::string\b[^;{}]*?\btoLocal8Bit\(', text)]
 
 
 def unset_reads(text):
@@ -865,6 +874,9 @@ def text_findings(repo, base, check_shape=True):
         if p.startswith(QT_FOLDERS):
             out += ['qt-varargs %s:%d: usprintf gets toLocal8Bit(), a QByteArray in Qt builds' % (p, n)
                     for n in qt_varargs(texts[p])]
+        if p.startswith(QT_FOLDERS) and p not in WITHOUT_QT:
+            out += ['local-text %s:%d: a letter outside of the code page of Windows becomes a ? here; use uToUtf8'
+                    % (p, n) for n in local_strings(texts[p])]
         out += ['unset-read %s:%d: %s has no value when the data end too early; give it = { }' % (p, n, name)
                 for n, name in unset_reads(texts[p])]
         if p.endswith('_tests.cpp') or p.startswith('tests/'):
