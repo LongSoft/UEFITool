@@ -490,6 +490,14 @@ class NoResult(unittest.TestCase):
                 harness.cmd_record(args)
         self.assertIn('not recorded: qt', str(end.exception.code))
 
+    def test_a_file_the_compiler_cannot_analyze_is_no_file_without_warnings(self):
+        for code, stderr, expected in ((1, 'x.cpp:1: error: no such header', ([], 'x.cpp')),
+                                       (0, 'x.cpp:2: warning: null', (['x.cpp:2: warning: null'], None))):
+            done = subprocess.CompletedProcess([], code, '', stderr)
+            with mock.patch.object(harness, 'run', return_value=done):
+                self.assertEqual(harness.analyze_one(('.', 'x.cpp', ['cc'])), expected)
+
+
 class ModelTestWithSnapshot(unittest.TestCase):
     """snapshots.py --modeltest-work and --buildlog-work: one run of the snapshot tool writes the snapshot, the Qt
     model test of the same parse and the log of the image built anew, each checked against its own baselines into

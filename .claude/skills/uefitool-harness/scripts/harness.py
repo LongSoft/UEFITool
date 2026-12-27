@@ -3529,9 +3529,11 @@ VENDORED = re.compile(r'/common/third-party/|/QHexView/|/autogen/|'
 
 
 def analyze_one(job):
+    """The warnings for a file, and the file itself if the compiler fails on it"""
     directory, path, cmd = job
     r = run(cmd, cwd=directory)
-    return [l for l in r.stderr.splitlines() if 'warning:' in l and not VENDORED.search(l)]
+    warnings = [l for l in r.stderr.splitlines() if 'warning:' in l and not VENDORED.search(l)]
+    return warnings, path if r.returncode else None
 
 
 # codespell over the project's own files. The ignored words are names, not typos: TE images, the FPT, SEH,
@@ -3578,13 +3580,16 @@ def cmd_analyze(a):
             i += 1
         jobs.append((e['directory'], path, [args[0], '--analyze', '-Xanalyzer', '-analyzer-output=text']
                      + keep + [path, '-o', os.devnull]))
-    warnings = []
+    warnings, failed = [], []
     with ThreadPoolExecutor(a.jobs) as pool:
-        for found in pool.map(analyze_one, jobs):
+        for found, path in pool.map(analyze_one, jobs):
             warnings += [w.replace(REPO + '/', '') for w in found]
+            failed += [os.path.relpath(path, REPO)] if path else []
     for w in sorted(set(warnings)):
         print(w)
-    print('analyzed %d files, %d warnings' % (len(jobs), len(set(warnings))))
+    print('analyzed %d files, %d warnings' % (len(jobs) - len(failed), len(set(warnings))))
+    if failed:
+        sys.exit('the compiler failed on %d files: %s' % (len(failed), ', '.join(sorted(failed)[:5])))
 
 
 def main():
