@@ -51,6 +51,7 @@ void ParserContext::reset(const UByteArray & image)
     protectedRanges.clear();
     ibbHashes.clear();
     deferredReferences.clear();
+    referencedItems.clear();
     flashAreas.clear();
     flashMapAreas.clear();
     builtModules.clear();
