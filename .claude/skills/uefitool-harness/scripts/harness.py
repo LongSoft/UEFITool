@@ -3459,6 +3459,8 @@ def cmd_distill(a):
         distill.save(CORPUS, quick)
         return
     names = sorted(paths)
+    # Asked before the hours of profiling, in which the checkout can move on
+    head = run(['git', '-C', REPO, 'rev-parse', 'HEAD']).stdout.strip()
     masks, profiled = distill_features(names, paths, a, table)
     weights = check_seconds(names)
     weight_name = 'the last check\'s parse times'
@@ -3467,7 +3469,6 @@ def cmd_distill(a):
     chosen = distill.cover(masks, weights)
     total = sum(weights.values()) or 1.0
     share = sum(weights[n] for n in chosen) / total
-    head = run(['git', '-C', REPO, 'rev-parse', 'HEAD']).stdout.strip()
     distill.save(CORPUS, {'commit': head, 'made': time.strftime('%Y-%m-%d'), 'images': sorted(chosen),
                           'known': names, 'features': len(table.names), 'share': round(share, 4)})
     print('quick set: %d of %d images, %d features, %.1f%% of the corpus time by %s; written to %s'

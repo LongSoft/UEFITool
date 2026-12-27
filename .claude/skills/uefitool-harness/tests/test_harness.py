@@ -1189,6 +1189,25 @@ class FasterSuites(unittest.TestCase):
         self.assertIn('label "Region id" of crafted/b', out.getvalue())
         self.assertEqual(out.getvalue().count('label "'), 2)  # one line per label, however many images show it
 
+    def test_distill_names_the_commit_it_began_with(self):
+        saved = harness.distill_features, harness.set_images, harness.check_seconds, harness.run
+        heads = ['before\n']
+        harness.set_images = lambda set_name: ['/corpus/a']
+        harness.check_seconds = lambda names: None
+        harness.run = lambda command, **options: subprocess.CompletedProcess(command, 0, heads[-1], '')
+
+        def profile(names, paths, a, table):
+            heads.append('after\n')
+            return {n: table.mask(['line 1']) for n in names}, {n: 1.0 for n in names}
+        harness.distill_features = profile
+        try:
+            run_quietly(harness.cmd_distill, argparse.Namespace(as_built=True, add=None, jobs=1, work=None))
+            self.assertEqual(harness.distill.load(CORPUS)['commit'], 'before')
+        finally:
+            harness.distill_features, harness.set_images, harness.check_seconds, harness.run = saved
+            if os.path.exists(os.path.join(CORPUS, harness.distill.QUICK_SET)):
+                os.remove(os.path.join(CORPUS, harness.distill.QUICK_SET))
+
     def test_distill_add_puts_an_image_in_the_quick_set_only_for_what_the_set_lacks(self):
         saved = harness.distill_features, harness.set_images
         harness.set_images = lambda set_name: ['/c/a', '/c/b', '/c/n1', '/c/n2']
