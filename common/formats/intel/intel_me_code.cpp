@@ -713,6 +713,15 @@ static bool hasLzmaHeader(const UByteArray & module, const ME_MODULE_ENTRY & ent
     return ByteReader(module).read(LZMA_UNPACKED_SIZE_OFFSET, unpackedSize) && unpackedSize <= entry.CodeSize;
 }
 
+static void leaveModulePacked(ParserContext & context, const UModelIndex & index, const MeCodePart & part)
+{
+    ItemInfo info;
+    info.text("Image hash", UString("not verified, the module isn't unpacked"));
+    context.model->addInfo(index, info.below());
+    recordMeHash(context, part.entry, IntegrityMechanisms::MeModuleHash, IntegrityResults::NotVerified,
+                 context.model->base(index), context.model->bodySize(index));
+}
+
 // Adds a module that isn't a Huffman one, with its unpacked data below it, and checks its hash, which covers the
 // unpacked data. Returns false for a damaged or erased one. The hash of the partition can prove that it isn't
 static bool addMeModule(ParserContext & context, const UByteArray & module, const MeCodePart & part,
@@ -748,13 +757,14 @@ static bool addMeModule(ParserContext & context, const UByteArray & module, cons
     context.model->setPacking(index, COMPRESSION_ALGORITHM_LZMA);
     if (isProven && !hasLzmaHeader(module, entry)) {
         context.model->setPacking(index, COMPRESSION_ALGORITHM_UNKNOWN);
-        ItemInfo packed;
-        packed.text("Image hash", UString("not verified, the module isn't unpacked"));
-        context.model->addInfo(index, packed.below());
-        recordMeHash(context, part.entry, IntegrityMechanisms::MeModuleHash, IntegrityResults::NotVerified, base,
-                     size);
+        leaveModulePacked(context, index, part);
         context.msgInfo(MeCodeMessages::ModuleNotLzma,
                         UString("Module is marked as LZMA, but isn't LZMA data, left packed"), index);
+        return true;
+    }
+
+    if (context.unpackingStopped) {
+        leaveModulePacked(context, index, part);
         return true;
     }
 
@@ -778,6 +788,10 @@ static bool addMeModule(ParserContext & context, const UByteArray & module, cons
     if (unpacked.isEmpty()) {
         context.msgError(MeCodeMessages::ModuleDataEmpty, UString("Decompressed data is empty"), index);
         return false;
+    }
+    if (!context.mayUnpack(index, (UINT64)unpacked.size())) {
+        leaveModulePacked(context, index, part);
+        return true;
     }
     ItemInfo dictionary;
     dictionary.hex("LZMA dictionary size", dictionarySize);

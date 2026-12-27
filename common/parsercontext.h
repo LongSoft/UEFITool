@@ -156,6 +156,12 @@ enum {
 #define MAX_VERIFIED_ITEMS  16 // Of a list whose items take long to verify, for the same reason
 #define MAX_CONTROLLER_PUBLIC_KEYS 16 // Real images hold one or two
 #define MAX_HASHED_IMAGE_SIZES     16 // How often the size of the image is hashed or searched at most
+#define MAX_JOINED_SIZE            ((UINT64)INT32_MAX / 2) // Of a byte array that ranges or modules are joined to
+
+// All packed data of an image can unpack to this much, or to a few times the size of a large image, which is more
+// than any real image needs
+#define MIN_UNPACKING_BUDGET     ((UINT64)256 * 1024 * 1024)
+#define MAX_UNPACKED_IMAGE_SIZES 4
 
 // Malformed images can nest volumes, raw areas and sections deep enough to overflow the stack, while real images
 // are about 20 levels deep, so parsing stops well before the stack can run out
@@ -185,6 +191,7 @@ struct ParserContext : public MessageSource {
           firstPassProgressOwner(NULL),
           hashingBudget(0),
           unpackedBlocks(0),
+          unpackingBudget(MIN_UNPACKING_BUDGET),
           unpackingStopped(false),
           rowBudget(MAX_LISTED_ROWS),
           verifiedAcms(0),
@@ -269,8 +276,10 @@ struct ParserContext : public MessageSource {
     // one more, with a message at the first one that may not
     bool mayUnpack(const UModelIndex & index);
     UINT32 unpackedBlocks;
-    // The same for formats with many packed blocks in real images: the size they unpack to counts for the budget
+    // The same for formats with many packed blocks in real images: the size they unpack to is taken from a budget.
+    // Asked before unpacked data is kept, and once it was refused nothing else is unpacked
     bool mayUnpack(const UModelIndex & index, const UINT64 unpackedSize);
+    UINT64 unpackingBudget;
     bool unpackingStopped;
     UINT32 rowBudget;         // The rows that the lists in the infos of one image can still have
     UINT32 verifiedAcms;      // Of one image, as each takes an RSA operation

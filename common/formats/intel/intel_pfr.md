@@ -218,7 +218,8 @@ range that can't be verified says why in its info, and has no message.
 | In decompressed data, only the content hash is verified | the controller reads the flash |
 | At most `MAX_PFR_DEFINITIONS` (256) definitions of a manifest are read | damaged data must not take forever |
 | At most `MAX_VERIFIED_PFR_BLOCKS` (32) blocks are verified | the same |
-| The bytes hashed and searched count for the one limit of all formats, `MAX_HASHED_IMAGE_SIZES` | the same |
+| The bytes hashed count for the one limit of all formats, `MAX_HASHED_IMAGE_SIZES`, and the flash put together from the pages counts for that of unpacked data | the same |
+| A flash of more than `MAX_HASHED_IMAGE_SIZES` (16) times the size of the capsule isn't put together | the same |
 
 ## Not known
 

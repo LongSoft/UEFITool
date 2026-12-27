@@ -189,12 +189,15 @@ static void parseUpdatedFlash(ParserContext & context, const UpdatedFlash & flas
     flashContext.reset(flash.data);
     flashContext.hashingBudget = context.hashingBudget;
     flashContext.unpackedBlocks = context.unpackedBlocks;
+    flashContext.unpackingBudget = context.unpackingBudget;
     flashContext.rowBudget = context.rowBudget;
     UModelIndex image;
     (void)parseImage(flashContext, flash.data, model->headerSize(pages), pages, image);
     nameBuiltModules(flashContext);
     context.hashingBudget = flashContext.hashingBudget;
     context.unpackedBlocks = flashContext.unpackedBlocks;
+    context.unpackingBudget = flashContext.unpackingBudget;
+    context.unpackingStopped = flashContext.unpackingStopped;
     context.rowBudget = flashContext.rowBudget;
 
     const std::vector<Message> messages = flashContext.getMessages();
@@ -240,7 +243,13 @@ USTATUS parsePfrUpdatePages(ParserContext & context, const UByteArray & data, co
         info.toString(), data.left(frontSize), pages, UByteArray(), parent);
     const bool isChipsetFlash = context.model->type(parent) == Types::PfrBlock
         && context.model->subtype(parent) == Subtypes::UpdateCapsulePfrBlock;
-    if (isChipsetFlash && !context.nestedTooDeep(index) && context.mayUnpack(index, flashSize))
+    if (!isChipsetFlash || context.nestedTooDeep(index))
+        return U_SUCCESS;
+    // A few pages of a large flash would take the time and memory of all of it
+    UINT64 unpackedSize = flashSize;
+    if (unpackedSize > (UINT64)context.openedImage.size() * MAX_HASHED_IMAGE_SIZES)
+        unpackedSize = UINT64_MAX;
+    if (context.mayUnpack(index, unpackedSize))
         parseUpdatedFlash(context, updatedFlash(changed, stored, pages), index);
     return U_SUCCESS;
 }

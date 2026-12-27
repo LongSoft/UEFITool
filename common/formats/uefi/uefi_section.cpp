@@ -867,6 +867,12 @@ USTATUS parseCompressedSectionBody(ParserContext & context, const UModelIndex & 
         uncompressedSize = sectionRecord.uncompressedSize;
     }
 
+    const bool isPacked = compressionType != EFI_NOT_COMPRESSED;
+    if (isPacked && context.unpackingStopped) {
+        model->setPacking(index, COMPRESSION_ALGORITHM_UNKNOWN);
+        return U_SUCCESS;
+    }
+
     // Decompress section. The sections before it tell the format if its own data leave it open
     UINT8 algorithm = context.imageState.standardCompression;
     UINT32 dictionarySize = 0;
@@ -883,6 +889,10 @@ USTATUS parseCompressedSectionBody(ParserContext & context, const UModelIndex & 
     }
     if (compressionType == EFI_STANDARD_COMPRESSION && !damage)
         context.imageState.standardCompression = algorithm;
+    if (isPacked && !context.mayUnpack(index, (UINT64)decompressed.size())) {
+        model->setPacking(index, COMPRESSION_ALGORITHM_UNKNOWN);
+        return U_SUCCESS;
+    }
 
     // Check reported uncompressed size
     const UINT32 decompressedSize = (UINT32)decompressed.size();
@@ -1029,6 +1039,12 @@ USTATUS parseGuidedSectionBody(ParserContext & context, const UModelIndex & inde
         guid = sectionRecord.guid;
     const UINT8 compression = compressionOfGuid(guid);
 
+    const bool isPacked = compression != COMPRESSION_ALGORITHM_NONE;
+    if (isPacked && context.unpackingStopped) {
+        model->setPacking(index, COMPRESSION_ALGORITHM_UNKNOWN);
+        return U_SUCCESS;
+    }
+
     GuidedUnpacking unpacking;
     unpacking.data = model->body(index);
     const USTATUS result = unpackGuidedSection(compression, unpacking);
@@ -1037,6 +1053,10 @@ USTATUS parseGuidedSectionBody(ParserContext & context, const UModelIndex & inde
         model->setPacking(index, compression);
         context.msgError(unpackFailedMessage(compression),
                          UString("Decompression failed with error ") + errorCodeToUString(result), index);
+        return U_SUCCESS;
+    }
+    if (isPacked && !context.mayUnpack(index, (UINT64)unpacking.data.size())) {
+        model->setPacking(index, COMPRESSION_ALGORITHM_UNKNOWN);
         return U_SUCCESS;
     }
     if (unpacking.damage)

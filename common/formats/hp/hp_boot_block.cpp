@@ -71,6 +71,8 @@ static void parsePackedVolumes(ParserContext & context, const UByteArray & data,
         return;
     }
     context.model->addInfoLine(index, UString("Compression algorithm: ") + compressionTypeToUString(algorithm));
+    if (!context.mayUnpack(index, (UINT64)unpacked.size()))
+        return;
     context.setUnpackedData(index, unpacked, algorithm);
     context.searchUnpackedData(index);
 }

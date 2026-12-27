@@ -17,6 +17,8 @@
 #include "../../common/parsercontext.h"
 #include "../../common/parserinvariants.h"
 #include "../../common/records.h"
+#include "../../common/formats/uefi/uefi_file.h"
+#include "../../common/formats/uefi/uefi_section.h"
 
 namespace {
 
@@ -38,6 +40,52 @@ TEST_CASE("All formats share one limit for the bytes they hash")
     // Each image has a limit of its own
     context.reset(UByteArray(imageSize, '\xFF'));
     CHECK(context.takeHashingBudget(limit));
+}
+
+TEST_CASE("Packed data is kept up to a limit, and nothing is unpacked once it is reached")
+{
+    TreeModel model;
+    ParserContext context(&model);
+    const UModelIndex item = model.addItem(0, Types::Image, Subtypes::UefiImage, "Image", UString(), UString(),
+                                           UByteArray(), UByteArray("data"), UByteArray());
+    context.reset(UByteArray(0x100, '\xFF'));
+    CHECK(context.mayUnpack(item, MIN_UNPACKING_BUDGET - 1));
+    CHECK(context.getMessages().empty());
+    CHECK_FALSE(context.mayUnpack(item, 2));
+    CHECK(context.unpackingStopped);
+    CHECK_FALSE(context.mayUnpack(item, 1));
+    CHECK(context.getMessages().size() == 1);
+
+    // Each image has a limit of its own, which hashing doesn't take from
+    context.reset(UByteArray(0x100, '\xFF'));
+    CHECK_FALSE(context.unpackingStopped);
+    CHECK(context.takeHashingBudget(0x100 * MAX_HASHED_IMAGE_SIZES));
+    CHECK(context.mayUnpack(item, MIN_UNPACKING_BUDGET));
+}
+
+TEST_CASE("A section stays packed when the image would unpack to too much")
+{
+    const std::string plain = ffsSection(EFI_SECTION_RAW, std::string(0x200, 'r'));
+    const std::string file = ffsFile(0x51, EFI_FV_FILETYPE_FREEFORM, lzmaSectionOf(plain));
+    for (UINT64 budget = plain.size() - 1; budget <= plain.size(); budget++) {
+        CAPTURE(budget);
+        TreeModel model;
+        ParserContext context(&model);
+        const UByteArray header = toBytes(file).left(sizeof(EFI_FFS_FILE_HEADER));
+        const UByteArray body = toBytes(file).mid(sizeof(EFI_FFS_FILE_HEADER));
+        context.reset(body);
+        const UModelIndex item = model.addItem(0, Types::File, EFI_FV_FILETYPE_FREEFORM, "File", UString(),
+                                               UString(), header, body, UByteArray());
+        context.unpackingBudget = budget;
+        REQUIRE(parseSections(context, body, item, false) == U_SUCCESS);
+        const UModelIndex section = model.index(0, 0, item);
+        REQUIRE(section.isValid());
+        const bool fits = budget == plain.size();
+        CHECK(model.compressed(section) == fits);
+        CHECK(context.unpackingStopped == !fits);
+        CHECK((model.rowCount(section) > 0) == fits);
+        CHECK(context.getMessages().empty() == fits);
+    }
 }
 
 TEST_CASE("An image starts with nothing known of the one before it")

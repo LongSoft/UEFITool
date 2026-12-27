@@ -97,6 +97,8 @@ static void parseContent(ParserContext & context, const UByteArray & data, const
         context.msgError(FujitsuMessages::UnpackFailed, UString("Fujitsu packed data can't be unpacked"), index);
         return;
     }
+    if (!context.mayUnpack(index, (UINT64)unpacked.size()))
+        return;
     context.setUnpackedData(index, unpacked, algorithm);
     const UByteArray settings(INSYDE_FLASH_SETTINGS, sizeof(INSYDE_FLASH_SETTINGS) - 1);
     if (unpacked.mid(INSYDE_FLASH_SETTINGS_OFFSET, settings.size()) == settings)

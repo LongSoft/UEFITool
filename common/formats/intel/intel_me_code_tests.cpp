@@ -964,6 +964,24 @@ TEST_CASE("The glue partition of an ME 6 update image counts places as the chunk
     }
 }
 
+TEST_CASE("The modules of an ME code partition stay packed once an image has unpacked to too much")
+{
+    TreeModel model;
+    ParserContext context(&model);
+    const UByteArray partition = toBytes(meCodePartition(false));
+    context.reset(partition);
+    context.unpackingBudget = 1;
+    const UModelIndex index = model.addItem(0, Types::MePartition, 0, UString("partition"), UString(), UString(),
+                                            UByteArray(), partition, UByteArray());
+    parseMeCodePartition(context, partition, index);
+    const UModelIndex module = model.findByBase(0x750);
+    REQUIRE(model.type(module) == Types::MeModule);
+    CHECK(model.hasEmptyUncompressedData(module));
+    CHECK(str(model.info(module)).find("Image hash: not verified, the module isn't unpacked")
+          != std::string::npos);
+    CHECK(context.unpackingStopped);
+}
+
 TEST_SUITE_END();
 
 }

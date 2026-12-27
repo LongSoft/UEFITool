@@ -746,21 +746,26 @@ TEST_CASE("A CBFS file whose data can't be unpacked is an error, and one that un
     const std::string packed =
         attribute(CBFS_ATTRIBUTE_COMPRESSION, number(CBFS_COMPRESSION_LZMA) + number(0x1004));
     std::string large = compressedFixedFile();
-    put(large, 5, 100 << 20, 8); // More than 16 times the size of the image, and less than a stream may give
-    const std::string files = aligned(cbfsFile(CBFS_FILE_RAW, "damaged", std::string(0x40, '\x11'), packed))
-        + aligned(cbfsFile(CBFS_FILE_RAW, "large", large, packed))
-        + aligned(cbfsFile(CBFS_FILE_RAW, "large too", large, packed));
-    const UByteArray image = imageWithControllerFirmware(files);
+    put(large, 5, 100 << 20, 8); // Less than a stream may give
+    const UByteArray files = toBytes(aligned(cbfsFile(CBFS_FILE_RAW, "damaged", std::string(0x40, '\x11'), packed))
+                                     + aligned(cbfsFile(CBFS_FILE_RAW, "large", large, packed))
+                                     + aligned(cbfsFile(CBFS_FILE_RAW, "large too", large, packed)));
     TreeModel model;
-    FfsParser parser(&model);
-    REQUIRE(parser.parse(image) == U_SUCCESS);
-    CHECK(ParserInvariants(&model).verify(image).empty());
+    ParserContext context(&model);
+    context.reset(files);
+    context.unpackingBudget = (100 << 20) - 1;
+    const UModelIndex root = model.addItem(0, Types::Image, Subtypes::UefiImage, UString("Image"), UString(),
+                                           UString(), UByteArray(), files, UByteArray());
+    REQUIRE(parseCbfs(context, files, 0, root) == U_SUCCESS);
     const UModelIndex index = firstItem(model, Types::CbfsFileSystem);
     REQUIRE(model.rowCount(index) == 3);
-    CHECK(countMessages(parser, "CBFS file can't be unpacked", model.index(0, 0, index)) == 1);
-    // One message for all of them
-    CHECK(countMessages(parser, "Packed data unpacks to too much", model.index(1, 0, index)) == 1);
-    CHECK(countMessages(parser, "Packed data unpacks to too much", model.index(2, 0, index)) == 0);
+    // One message for all that unpacks to too much
+    const std::vector<Message> messages = context.getMessages();
+    REQUIRE(messages.size() == 2);
+    CHECK(str(messages[0].text).find("CBFS file can't be unpacked") != std::string::npos);
+    CHECK(messages[0].index == model.index(0, 0, index));
+    CHECK(str(messages[1].text).find("Packed data unpacks to too much") != std::string::npos);
+    CHECK(messages[1].index == model.index(1, 0, index));
     for (int i = 0; i < 3; i++)
         CHECK_FALSE(model.compressed(model.index(i, 0, index)));
 }

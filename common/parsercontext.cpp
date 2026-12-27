@@ -37,6 +37,9 @@ void ParserContext::reset(const UByteArray & image)
     controllerKeys.clear();
     hashingBudget = (UINT64)image.size() * MAX_HASHED_IMAGE_SIZES;
     unpackedBlocks = 0;
+    unpackingBudget = std::max<UINT64>(MIN_UNPACKING_BUDGET, (UINT64)image.size() * MAX_UNPACKED_IMAGE_SIZES);
+    unpackingBudget = std::min<UINT64>(unpackingBudget, MAX_JOINED_SIZE);
+    unpackingStopped = false;
     rowBudget = MAX_LISTED_ROWS;
     verifiedAcms = 0;
     verifiedVolumes = 0;
@@ -114,8 +117,10 @@ bool ParserContext::mayUnpack(const UModelIndex & index)
 
 bool ParserContext::mayUnpack(const UModelIndex & index, const UINT64 unpackedSize)
 {
-    if (takeHashingBudget(unpackedSize))
+    if (!unpackingStopped && unpackedSize <= unpackingBudget) {
+        unpackingBudget -= unpackedSize;
         return true;
+    }
     if (!unpackingStopped)
         msgWarning(RawAreaMessages::TooMuchUnpackedData,
                    UString("Packed data unpacks to too much, the rest isn't searched"), index);
@@ -158,6 +163,8 @@ void ParserContext::searchUnpackedData(const UModelIndex & index)
 void ParserContext::parseUnpackedData(const UModelIndex & index, const UByteArray & unpacked,
                                       const UINT8 algorithm)
 {
+    if (!mayUnpack(index, (UINT64)unpacked.size()))
+        return;
     setUnpackedData(index, unpacked, algorithm);
     if (mayUnpack(index))
         searchUnpackedData(index);

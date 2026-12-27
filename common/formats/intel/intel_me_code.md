@@ -177,6 +177,8 @@ all modules are mixed in the data. A chunk that comes more than once is stored o
   erased bytes. That alone isn't enough, because a chunk of zeros can be packed as such bytes.
 - `VE_FW_NAND` of ME 6 never matches its hash, so it isn't verified.
 - The RSA signature of the manifest is verified like that of a newer one, see [Intel ME manifests](intel_me_manifest.md).
+- Once the packed data of an image unpack to too much, with the message RAW-008, the modules behind that stay packed and
+  their hashes aren't verified.
 
 ## For the image builder
 

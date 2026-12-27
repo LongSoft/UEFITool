@@ -129,6 +129,8 @@ static bool unpackCpdModule(ParserContext & context, const UModelIndex & index, 
     }
     if (attributes.Encryption != 0 || isUniformByte(module, ERASED_BYTE)) // Encrypted or erased
         return false;
+    if (context.unpackingStopped)
+        return false;
 
     ItemInfo info;
     UByteArray unpacked;
@@ -163,6 +165,8 @@ static bool unpackCpdModule(ParserContext & context, const UModelIndex & index, 
         return false;
     }
     const UINT32 unpackedSize = (UINT32)unpacked.size();
+    if (!context.mayUnpack(index, unpackedSize))
+        return false;
     if (attributes.UncompressedSize != unpackedSize) {
         context.msgError(CpdMessages::ModuleSizeDiffers,
                          usprintf("Decompressed size stored in metadata %Xh (%u) differs from actual %Xh (%u)",

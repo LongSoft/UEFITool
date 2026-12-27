@@ -184,6 +184,8 @@ static void addRawAreaPadding(ParserContext & context, const UINT32 offset, cons
             const UModelIndex fileIndex =
                 model->addItem(offset + file.offset, Types::PspFile, file.subtype, file.name, UString(), file.info,
                                UByteArray(), data.mid(file.offset, file.size), UByteArray(), index);
+            if (!context.mayUnpack(index, (UINT64)file.uncompressed.size()))
+                file.uncompressed.clear();
             pspParseFile(context, data, file, fileIndex);
             covered = file.offset + file.size;
         }

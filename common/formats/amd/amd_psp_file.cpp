@@ -306,9 +306,15 @@ static void addListedFileGroup(ParserContext & context, const UByteArray & amdIm
             if (f.dir && !diff.dir && !diff.dest)
                 context.imageState.amd.biosImages.push_back(
                     std::make_pair(offsetToBase(context, index, f.offset), f.dest));
-            const USTATUS result = decompressBios(amdImage.mid(f.offset, fileSize), uncompressed);
+            USTATUS result = U_SUCCESS;
+            if (!context.unpackingStopped)
+                result = decompressBios(amdImage.mid(f.offset, fileSize), uncompressed);
             compressed = result == U_SUCCESS;
-            if (compressed) {
+            if (compressed && !context.mayUnpack(index, (UINT64)uncompressed.size())) {
+                uncompressed.clear();
+                groupInfo.text("Compression algorithm", UString("Zlib"));
+            }
+            else if (compressed) {
                 groupInfo.text("Compression algorithm", UString("Zlib"));
                 groupInfo.size("Decompressed size", (UINT32)uncompressed.size());
             }

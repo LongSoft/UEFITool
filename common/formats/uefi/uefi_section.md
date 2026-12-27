@@ -131,6 +131,8 @@ first, and taken for other data when they don't fit it.
 - **Data that isn't sections** is non-UEFI data too, and is searched for known items like any other raw area. Some
   images have a volume behind sections whose own section header is blank.
 - **Sections of older Phoenix files** follow each other without alignment, and are read where they are.
+- **What an image unpacks to is limited** to `MIN_UNPACKING_BUDGET` (256 MB), or to 4 times the size of a larger image.
+  A section that goes over it stays packed, with the message RAW-008, and so does every packed one behind it.
 
 ## Not done yet
 
