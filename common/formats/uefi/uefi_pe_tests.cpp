@@ -118,6 +118,27 @@ TEST_CASE("A PE32 section is scrambled only if its header leads to a PE signatur
     }
 }
 
+TEST_CASE("Other data in a PE32 section is an error in a file for a program, and a warning in one for data")
+{
+    const std::pair<UINT8, int> cases[] = {
+        std::make_pair((UINT8)EFI_FV_FILETYPE_FREEFORM, (int)MessageLevels::Warning),
+        std::make_pair((UINT8)EFI_FV_FILETYPE_DRIVER, (int)MessageLevels::Error),
+        std::make_pair((UINT8)EFI_FV_FILETYPE_SECURITY_CORE, (int)MessageLevels::Error),
+    };
+    for (const std::pair<UINT8, int> & file : cases) {
+        CAPTURE(file.first);
+        const std::string section = ffsSection(EFI_SECTION_PE32, std::string(0x100, 'd'));
+        const std::vector<std::string> files(1, ffsFile(0x41, file.first, section));
+        TreeModel model;
+        FfsParser parser(&model);
+        REQUIRE(parser.parse(toBytes(ffsVolume(files))) == U_SUCCESS);
+        CHECK(messageLevel(parser, "PE32 image with invalid DOS signature") == file.second);
+        const UModelIndex index = firstItem(model, Types::Section);
+        REQUIRE(index.isValid());
+        CHECK(str(model.info(index)).find("DOS signature: 6464h, invalid") != std::string::npos);
+    }
+}
+
 TEST_CASE("A PE32 section holding a legacy option ROM says so, with the ROM's size and PCI IDs")
 {
     std::vector<std::string> files(

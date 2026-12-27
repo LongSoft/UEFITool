@@ -130,6 +130,19 @@ static USTATUS endWithError(ParserContext & context, const UModelIndex & index, 
     return U_SUCCESS;
 }
 
+// Some vendors keep data in a PE32 section of a file that isn't for a program, so nothing would run it. In any
+// other file a program is missing
+static void reportNoDosSignature(ParserContext & context, const UModelIndex & index)
+{
+    const UModelIndex file = context.model->findParentOfType(index, Types::File);
+    UINT8 level = MessageLevels::Error;
+    if (file.isValid() && context.model->subtype(file) == EFI_FV_FILETYPE_FREEFORM)
+        level = MessageLevels::Warning;
+    const Message message = { level, PeMessages::DosSignatureInvalid,
+                              UString("PE32 image with invalid DOS signature"), index };
+    context.addMessage(message);
+}
+
 // The fields shown of an optional header, which has one of two layouts
 struct OptionalHeader {
     UINT16 magic;
@@ -221,11 +234,14 @@ USTATUS parsePeImageSectionBody(ParserContext & context, const UModelIndex & ind
         return U_SUCCESS;
     }
     if (dosHeader.e_magic != EFI_IMAGE_DOS_SIGNATURE && !scrambled) {
-        if (!probe && addOtherContent(context, index, body))
+        if (probe)
+            return U_INVALID_IMAGE;
+        if (addOtherContent(context, index, body))
             return U_SUCCESS;
         info.text("DOS signature", usprintf("%04Xh, invalid", dosHeader.e_magic));
-        return endWithError(context, index, info, probe, PeMessages::DosSignatureInvalid,
-                            "PE32 image with invalid DOS signature");
+        reportNoDosSignature(context, index);
+        model->addInfo(index, info.below());
+        return U_SUCCESS;
     }
 
     EFI_IMAGE_PE_HEADER peHeader;

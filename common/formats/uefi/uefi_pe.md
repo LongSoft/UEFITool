@@ -102,7 +102,7 @@ the data, or an image has no sections to tell it, the raw section or file itself
 |--------|-------|---------|---------|
 | PE-001 | error | Section body size is smaller than DOS header size | Less than 40h bytes |
 | PE-002 | warning | PE32 image section holds a legacy option ROM | A legacy option ROM (`55 AA`) in a PE32 section, shown with its size and the device it is for |
-| PE-003 | error | PE32 image with invalid DOS signature | |
+| PE-003 | error | PE32 image with invalid DOS signature | Other data. A warning in a file of type freeform, where some vendors keep data in a PE32 section |
 | PE-004 | error | PE32 image with invalid DOS header | The PE signature it points to isn't in the data |
 | PE-005 | error | PE32 image with invalid PE signature | |
 | PE-006 | error | PE32 image with invalid PE header | The file header isn't in the data |
