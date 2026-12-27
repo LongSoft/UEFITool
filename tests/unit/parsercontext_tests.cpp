@@ -125,6 +125,28 @@ TEST_CASE("An image starts with nothing known of the one before it")
     CHECK(context.itemsToVerify[ItemLists::ControllerFirmware].empty());
 }
 
+TEST_CASE("An item without room for more records is pinned, and one message says so")
+{
+    TreeModel model;
+    ParserContext context(&model);
+    const UModelIndex image = model.addItem(0, Types::Image, Subtypes::UefiImage, "Image", UString(), UString(),
+                                            UByteArray(), UByteArray("data"), UByteArray());
+    const UModelIndex item = model.addItem(0, Types::Padding, Subtypes::DataPadding, "Padding", UString(),
+                                           UString(), UByteArray(), UByteArray("data"), UByteArray(), image);
+    for (UINT32 i = 0; i < MAX_ITEM_RECORDS + 10; i++) {
+        const bool fits = i < MAX_ITEM_RECORDS - 1;
+        CHECK(context.addReference(item, i, 1, 0, ReferenceEncodings::PhysicalAddress) == fits);
+    }
+    CHECK(model.recordCount(item) == MAX_ITEM_RECORDS);
+    PIN_RECORD pinRecord = { };
+    REQUIRE(ByteReader(model.records(item).back().data).read(0, pinRecord));
+    CHECK(model.records(item).back().kind == RecordKinds::Pin);
+    CHECK(pinRecord.reason == PinReasons::NotUnderstood);
+    CHECK(pinRecord.detail == NotUnderstoodCauses::RecordsDropped);
+    REQUIRE(context.getMessages().size() == 1);
+    CHECK(str(context.getMessages()[0].text).find("Too many records for one item") == 0);
+}
+
 // The block of a signature in decompressed data has no place in the image either
 TEST_CASE("Only an item in the image has a signature block, and only one with bytes")
 {
