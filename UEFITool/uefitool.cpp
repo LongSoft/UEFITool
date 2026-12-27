@@ -1033,6 +1033,7 @@ void UEFITool::about()
            "Program icon made by <a href=https://www.behance.net/alzhidkov>Alexander Zhidkov</a>.<br><br>"
            "GUI uses Qt made by <a href=https://www.qt.io>The Qt Company</a>.<br>"
            "GUI uses QHexView made by <a href=https://github.com/Dax89>Antonio Davide</a>.<br>"
+           "GUI uses libwebp decoding code made by <a href=https://github.com/webmproject/libwebp>Google</a>.<br>"
            "Engine uses Tiano compression code made by <a href=https://github.com/tianocore>TianoCore developers</a>.<br>"
            "Engine uses LZMA compression code made by <a href=https://www.7-zip.org/sdk.html>Igor Pavlov</a>.<br>"
            "Engine uses zlib compression code made by <a href=http://gailly.net>Jean-loup Gailly</a> and "
