@@ -381,16 +381,6 @@ static std::string volumeWithSummedFile(const std::string & section)
     return ffsVolume(std::vector<std::string>(1, file));
 }
 
-// A GUIDed section with the CRC32 of the section in it
-static std::string crc32Section(const std::string & section)
-{
-    std::string fields(EFI_GUIDED_SECTION_CRC32.constData(), 16);
-    fields += std::string("\x1C\x00\x02\x00", 4) + std::string(4, '\0');
-    const UINT8* const data = reinterpret_cast<const UINT8*>(section.data());
-    put(fields, 20, crc32(0, data, (uInt)section.size()), 4);
-    return ffsSection(EFI_SECTION_GUID_DEFINED, fields + section);
-}
-
 TEST_CASE("A field put right changes the checksums over it when an image is built, and the log says why")
 {
     const std::string section = ffsSection(EFI_SECTION_RAW, "abcde");

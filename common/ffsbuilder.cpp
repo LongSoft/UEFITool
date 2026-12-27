@@ -1306,7 +1306,7 @@ void FfsBuilder::linkNewCode(const UModelIndex & index, const UModelIndex & hold
             continue;
         }
         if (image != oldImage)
-            item = item.left((int)images[i].offset) + image + item.mid((int)(images[i].offset + images[i].size));
+            putImage(item, images[i], image, versionOf(volume));
         const UString text = usprintf("Code at %Xh of the new bytes: linked for %Xh", images[i].offset, start);
         if (isUnaligned)
             addLogEntry(index, BuildResults::Unaligned,

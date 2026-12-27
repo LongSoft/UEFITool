@@ -103,6 +103,26 @@ void readSectionSizes(const UByteArray & section, FieldFacts & facts)
         facts.headerSize = guidedHeader.DataOffset;
 }
 
+UINT32 innerSectionsOf(const UByteArray & section, const FieldFacts & facts)
+{
+    const ByteReader reader(section);
+    EFI_COMMON_SECTION_HEADER header;
+    if (!reader.read(0, header))
+        return 0;
+    UINT32 offset = sizeof(EFI_COMMON_SECTION_HEADER);
+    if (isLargeSection(header, facts))
+        offset = sizeof(EFI_COMMON_SECTION_HEADER2);
+    EFI_COMPRESSION_SECTION compression;
+    if (header.Type == EFI_SECTION_COMPRESSION && reader.read(offset, compression))
+        return compression.CompressionType == EFI_NOT_COMPRESSED ? offset + (UINT32)sizeof(compression) : 0;
+    EFI_GUID_DEFINED_SECTION guided;
+    if (header.Type != EFI_SECTION_GUID_DEFINED || !reader.read(offset, guided))
+        return 0;
+    const bool isPlain = (guided.Attributes & EFI_GUIDED_SECTION_PROCESSING_REQUIRED) == 0
+        && guided.DataOffset >= offset + sizeof(guided);
+    return isPlain ? (UINT32)guided.DataOffset : 0;
+}
+
 static bool sectionSize(const UByteArray & item, const FieldFacts & facts, DerivedField & field)
 {
     EFI_COMMON_SECTION_HEADER header;

@@ -94,6 +94,15 @@ std::string ffsSection(const UINT8 type, const std::string & body)
     return section + body;
 }
 
+std::string crc32Section(const std::string & section)
+{
+    const std::string guid(EFI_GUIDED_SECTION_CRC32.constData(), 16);
+    const std::string offsetAndAttributes("\x1C\x00\x02\x00", 4);
+    std::string checksum(4, '\0');
+    put(checksum, 0, crc32(0, reinterpret_cast<const UINT8*>(section.data()), (uInt)section.size()), 4);
+    return ffsSection(EFI_SECTION_GUID_DEFINED, guid + offsetAndAttributes + checksum + section);
+}
+
 std::string ffsFileWithGuid(const std::string & guid, const UINT8 type, const std::string & body,
                             const UINT8 attributes)
 {

@@ -15,6 +15,7 @@ WITHOUT WARRANTIES OR REPRESENTATIONS OF ANY KIND, EITHER EXPRESS OR IMPLIED.
 
 #include <algorithm>
 
+#include "builderfields.h"
 #include "bytereader.h"
 #include "formats/uefi/uefi_file.h"
 #include "formats/uefi/uefi_section.h"
@@ -75,22 +76,6 @@ struct DriverContents {
     bool hasUnknownData; // Packed data that nobody unpacked
 };
 
-// Where the sections in a section that holds others begin, 0 for a packed one
-static UINT32 innerSectionsOf(const UByteArray & section, const UINT8 type)
-{
-    const ByteReader reader(section);
-    const UINT32 headerSize = sizeof(EFI_COMMON_SECTION_HEADER);
-    EFI_COMPRESSION_SECTION compression = { };
-    EFI_GUID_DEFINED_SECTION guided = { };
-    if (type == EFI_SECTION_COMPRESSION && reader.read(headerSize, compression))
-        return compression.CompressionType == EFI_NOT_COMPRESSED ? headerSize + sizeof(compression) : 0;
-    if (type != EFI_SECTION_GUID_DEFINED || !reader.read(headerSize, guided))
-        return 0;
-    const bool isPlain = (guided.Attributes & EFI_GUIDED_SECTION_PROCESSING_REQUIRED) == 0
-        && guided.DataOffset >= headerSize + sizeof(guided);
-    return isPlain ? (UINT32)guided.DataOffset : 0;
-}
-
 // The item with the section at an offset in the bytes of the one around it, or in the data unpacked from that one.
 // The items in unpacked data have the size of the header in their offsets too
 static UModelIndex itemAt(const TreeModel* model, const UModelIndex & parent, const UINT64 offset)
@@ -113,7 +98,6 @@ static UModelIndex itemAt(const TreeModel* model, const UModelIndex & parent, co
 static void readContents(const UByteArray & sections, const UINT64 start, const TreeModel* model,
                          const UModelIndex & holder, const int level, DriverContents & contents)
 {
-    static const int MAX_NESTED_SECTIONS = 16;
     if (level > MAX_NESTED_SECTIONS) {
         contents.hasUnknownData = true;
         return;
@@ -134,7 +118,7 @@ static void readContents(const UByteArray & sections, const UINT64 start, const 
             contents.dependencies += section;
         if (header.Type == EFI_SECTION_COMPRESSION || header.Type == EFI_SECTION_GUID_DEFINED) {
             const UModelIndex item = itemAt(model, holder, offset);
-            const UINT32 inner = innerSectionsOf(section, header.Type);
+            const UINT32 inner = innerSectionsOf(section, FieldFacts());
             if (inner != 0) {
                 readContents(section, inner, model, item, level + 1, contents);
             }

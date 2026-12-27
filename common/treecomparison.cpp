@@ -718,19 +718,21 @@ bool TreeComparison::holdsBytes(const UModelIndex & newItem, const UByteArray & 
     if (found.size() != expected.size()
         || !newModel.record(newModel.findParentOfType(newItem, Types::Volume), volumeRecord))
         return false;
+    UByteArray whole = header + expected;
     std::vector<NewImage> images;
     if (newModel.type(newItem) == Types::File)
-        images = imagesInFile(header + expected, volumeRecord.ffsVersion, volumeRecord.revision);
+        images = imagesInFile(whole, volumeRecord.ffsVersion, volumeRecord.revision);
     else
-        images = imagesInSection(header + expected, volumeRecord.ffsVersion);
+        images = imagesInSection(whole, volumeRecord.ffsVersion);
     for (size_t i = 0; i < images.size(); i++) {
-        const int start = (int)images[i].offset - headerSize;
+        const int start = (int)images[i].offset;
         const int size = (int)images[i].size;
-        const UByteArray image = found.mid(start, size);
-        if (isLinkedFrom(expected.mid(start, size), image))
-            expected = expected.left(start) + image + expected.mid(start + size);
+        const UByteArray oldImage = whole.mid(start, size);
+        const UByteArray image = found.mid(start - headerSize, size);
+        if (image != oldImage && isLinkedFrom(oldImage, image))
+            putImage(whole, images[i], image, volumeRecord.ffsVersion);
     }
-    return found == expected;
+    return whole.mid(headerSize) == found;
 }
 
 // Whether a file of older Phoenix firmware has the type and the GUID of the one that replaces it

@@ -1657,6 +1657,58 @@ TEST_CASE("A variable of an NVAR store keeps its size, also the last one")
     }
 }
 
+// Sections around others that firmware reads without unpacking them somewhere else
+static std::string inPlainSections(const size_t kind, const std::string & section)
+{
+    std::string notCompressed(sizeof(EFI_COMPRESSION_SECTION), '\0');
+    put(notCompressed, offsetof(EFI_COMPRESSION_SECTION, UncompressedLength), section.size(), 4);
+    if (kind == 0)
+        return section;
+    if (kind == 1)
+        return crc32Section(section);
+    if (kind == 2)
+        return ffsSection(EFI_SECTION_COMPRESSION, notCompressed + section);
+    return crc32Section(crc32Section(section));
+}
+
+TEST_CASE("New code is linked for its place in sections that hold it without packing it")
+{
+    const UINT32 volumeAddress = 0x820000;
+    const UINT32 file = volumeAddress + 0x48 + (UINT32)ALIGN8(fileWith('A', 0x100).size());
+    for (size_t kind = 0; kind < 4; kind++) {
+        CAPTURE(kind);
+        const std::string module = inPlainSections(kind, teLinkedFor(0x1000));
+        const size_t inner = module.size() - teLinkedFor(0x1000).size() + sizeof(EFI_COMMON_SECTION_HEADER);
+        const UINT32 address = file + (UINT32)(sizeof(EFI_FFS_FILE_HEADER) + inner);
+        const std::string expected = inPlainSections(kind, teLinkedFor(address));
+        const std::string oldSection = inPlainSections(kind, teLinkedFor(address));
+        const std::string otherOld = ffsSection(EFI_SECTION_RAW, std::string(module.size() - 4, 'o'));
+        const std::string newFile = ffsFile('M', EFI_FV_FILETYPE_PEIM, module);
+        for (size_t old = 0; old < 2; old++) {
+            CAPTURE(old);
+            const std::string firstSection = old == 0 ? oldSection : otherOld;
+            const Parsed before(volumeWithModuleM(volumeAddress, firstSection));
+            const UModelIndex section = before.raw('M');
+            const UModelIndex wholeFile = before.file('M');
+            for (size_t way = 0; way < 2; way++) {
+                CAPTURE(way);
+                std::string image;
+                std::vector<BuildLogEntry> log;
+                ItemChanges changes = replacing(wholeFile, newFile, false);
+                if (way == 1)
+                    changes = replacing(before.model.index(0, 0, wholeFile), module, false);
+                REQUIRE(section.isValid());
+                REQUIRE(built(before, changes, image, &log).error == ReplaceErrors::None);
+                CHECK(countOf(log, BuildResults::NotLinked) == 0);
+                CHECK(countOf(log, BuildResults::Linked) == 1);
+                const Parsed after(image);
+                CHECK(textOf(after.model.body(after.file('M'))) == expected);
+                CHECK(after.messages == before.messages);
+            }
+        }
+    }
+}
+
 // A PE32 module linked for the address given that asks for an alignment of 1000h, as many in firmware do
 static std::string peAskingForPage(const UINT32 address)
 {

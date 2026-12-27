@@ -34,6 +34,8 @@ UByteArray toBytes(const std::string & bytes);
 // An element of DER, with its length in front of the value
 std::string derElement(const UINT8 tag, const std::string & value);
 std::string ffsSection(const UINT8 type, const std::string & body);
+// A GUIDed section with the CRC32 of the section in it
+std::string crc32Section(const std::string & section);
 
 // An ACPI table of 24h header bytes and a body of zeros, with a valid checksum
 std::string acpiTable(const std::string & signature, const size_t size, const UINT8 revision,
