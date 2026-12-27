@@ -22,6 +22,7 @@
 //                               the tabs in front
 //   tell popup                  prints the entries of the menu that an action opened, and closes it
 //   tell status                 prints the text of the status bar
+//   tell hashes                 prints the names and the hashes in the window with those of an item
 //   tell list NAME              prints the lines of a list or table of messages, by its object name
 //   tell recent                 prints the recently opened files of the File menu
 //   tell file FILE              prints the lines of a text file
@@ -1023,6 +1024,8 @@ private:
             return tellList(rest);
         else if (what == "recent")
             tellRecent();
+        else if (what == "hashes")
+            return tellHashes();
         else if (what == "file")
             tellFile(rest);
         else if (what == "clipboard")
@@ -1072,6 +1075,17 @@ private:
             say("list: " + lineText(view->model()->index(line, 0)));
         if (lineCount == 0)
             say("list: empty");
+        return QString();
+    }
+
+    static QString tellHashes()
+    {
+        const QWidget* dialog = QApplication::activeModalWidget();
+        const QTableWidget* table = dialog ? dialog->findChild<QTableWidget*>("hashes") : nullptr;
+        if (!table)
+            return "there is no table of hashes";
+        for (int i = 0; i < table->rowCount(); i++)
+            say("hash: " + table->item(i, 0)->text() + " " + table->item(i, 1)->text());
         return QString();
     }
 

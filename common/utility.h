@@ -221,7 +221,7 @@ template <typename T> inline T readUnaligned(const T* v)
     return readUnaligned(v, std::is_integral<T>());
 }
 
-// Fletcher checksum calculation routine
+// Fletcher checksum calculation routine. A last byte alone counts as a word with a zero behind it
 UINT32 fletcher32(const UByteArray & img);
 
 // A public key as Intel stores it, with the modulus or the coordinates little-endian, as the PEM text of its

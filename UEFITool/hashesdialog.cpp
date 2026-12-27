@@ -27,16 +27,28 @@
 #include "../common/crypto/sha1.h"
 #include "../common/crypto/sha2.h"
 #include "../common/crypto/sm3.h"
+#include "../common/utility.h"
 #include "../common/third-party/zlib/zlib.h"
 
 typedef void (*HashFunction)(const void* data, unsigned long size, void* hash);
 
-static void crc32Digest(const void* data, unsigned long size, void* hash)
+// The table shows a checksum as a number, with its highest byte first
+static void putChecksum(const UINT32 checksum, void* hash)
 {
-    const uLong crc = crc32(0, static_cast<const Bytef*>(data), (uInt)size);
     UINT8* const digest = static_cast<UINT8*>(hash);
     for (int i = 0; i < (int)sizeof(UINT32); i++)
-        digest[i] = (UINT8)(crc >> (8 * (sizeof(UINT32) - 1 - i)));
+        digest[i] = (UINT8)(checksum >> (8 * (sizeof(UINT32) - 1 - i)));
+}
+
+static void crc32Digest(const void* data, unsigned long size, void* hash)
+{
+    putChecksum((UINT32)crc32(0, static_cast<const Bytef*>(data), (uInt)size), hash);
+}
+
+// AMD's directories have this one
+static void fletcher32Digest(const void* data, unsigned long size, void* hash)
+{
+    putChecksum(fletcher32(QByteArray::fromRawData(static_cast<const char*>(data), (int)size)), hash);
 }
 
 static const struct {
@@ -44,9 +56,13 @@ static const struct {
     HashFunction function;
     int size;
 } algorithms[] = {
-    { "CRC32", crc32Digest, (int)sizeof(UINT32) }, { "SHA1", sha1, SHA1_HASH_SIZE },
-    { "SHA2-256", sha256, SHA256_HASH_SIZE },      { "SHA2-384", sha384, SHA384_HASH_SIZE },
-    { "SHA2-512", sha512, SHA512_HASH_SIZE },      { "SM3", sm3, SM3_HASH_SIZE },
+    { "CRC32", crc32Digest, (int)sizeof(UINT32) },
+    { "Fletcher32", fletcher32Digest, (int)sizeof(UINT32) },
+    { "SHA1", sha1, SHA1_HASH_SIZE },
+    { "SHA2-256", sha256, SHA256_HASH_SIZE },
+    { "SHA2-384", sha384, SHA384_HASH_SIZE },
+    { "SHA2-512", sha512, SHA512_HASH_SIZE },
+    { "SM3", sm3, SM3_HASH_SIZE },
 };
 static const int algorithmCount = sizeof(algorithms) / sizeof(algorithms[0]);
 
@@ -58,6 +74,8 @@ HashesDialog::HashesDialog(QWidget* parent)
       hashes(new QTableWidget(algorithmCount, HashColumnCount, this)),
       copy(NULL)
 {
+    data->setObjectName("data");
+    hashes->setObjectName("hashes");
     hashes->setHorizontalHeaderLabels(QStringList() << tr("Algorithm") << tr("Hash"));
     hashes->verticalHeader()->hide();
     hashes->setEditTriggers(QAbstractItemView::NoEditTriggers);

@@ -1138,6 +1138,13 @@ UINT32 fletcher32(const UByteArray & img)
         c1 = (c1 & 0xFFFF) + (c1 >> 16);
     }
 
+    if (img.size() % 2) {
+        c0 += static_cast<UINT8>(img.at(img.size() - 1));
+        c1 += c0;
+        c0 = static_cast<UINT16>(c0) + (c0 >> 16);
+        c1 = static_cast<UINT16>(c1) + (c1 >> 16);
+    }
+
     /* Sums[0,1] mod 64K + overflow */
     c0 = (c0 & 0xFFFF) + (c0 >> 16);
     c1 = (c1 & 0xFFFF) + (c1 >> 16);

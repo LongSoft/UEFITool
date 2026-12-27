@@ -443,6 +443,11 @@ def files_of_compressed():
             'section.sct': inner}
 
 
+def files_of_odd_size():
+    """An image with a section that has five bytes of data"""
+    return {'image.bin': make_crafted.volume([ffs('A', b'abcde')])}
+
+
 def files_of_names():
     """An image with a file whose name has letters outside of Latin, and one with a key that a FIT leads to"""
     ui_section = make_crafted.section(0x15, 'Тест'.encode('utf-16-le') + bytes(2))
@@ -2410,6 +2415,21 @@ SCENARIOS = {
         do actionSelectReferencedItem
         tell popup
           > popup: Boot volume: EfiFirmwareFileSystem2Guid, FIT pointer: FIT
+        '''),
+    'hashes of data with an odd size': (files_of_odd_size, '''
+        open image.bin
+        select 0.0.0.0
+        do actionHashes
+        type data Body, 5h bytes
+        tell hashes
+          > hash: CRC32 8587D865
+          > hash: Fletcher32 F04FC729
+          > hash: SHA1 03DE6C570BFE24BFC328CCD7CA46B76EADAF4334
+          > hash: SHA2-256 36BBE50ED96841D10443BCB670D6554F0A34B761BE67EC9C4A8AD2C0C44CA42C
+          > hash: SHA2-384 *
+          > hash: SHA2-512 *
+          > hash: SM3 *
+        answer Close
         '''),
     'views, hashes and name of an item': (files_of_volume, '''
         open image.bin

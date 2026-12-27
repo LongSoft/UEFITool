@@ -180,6 +180,16 @@ TEST_CASE("a big-endian number has its highest byte first")
     CHECK(bigEndian32(bytes) == 0x81020304UL);
 }
 
+TEST_CASE("Fletcher-32 gives the known sums, and counts a last byte alone as a word with a zero behind it")
+{
+    CHECK(fletcher32(UByteArray("abcdef")) == 0x56502D2A);
+    CHECK(fletcher32(UByteArray("abcdefgh")) == 0xEBE19591);
+    CHECK(fletcher32(UByteArray("abcde")) == 0xF04FC729);
+    // The sums stay in 16 bits however long the data is
+    const UByteArray odd(100001, '\xFF');
+    CHECK(fletcher32(odd) == fletcher32(odd + UByteArray(1, '\0')));
+}
+
 TEST_CASE("A byte is a decimal number between two others, or not")
 {
     CHECK(isBcd(0x12, 0x01, 0x12));
