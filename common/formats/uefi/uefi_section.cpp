@@ -846,7 +846,7 @@ USTATUS parseFreeformGuidedSectionBody(ParserContext & context, const UModelInde
     if (isSignOnSection && parseAmiSignOn(context, index) == U_SUCCESS)
         return U_SUCCESS;
     // AMI's store of option ROMs keeps a UEFI driver in a section of this kind as a bare executable, without an
-    // option ROM around it. It is shown like one in a raw section, and the section keeps its GUID as its name
+    // option ROM around it. The section shows the headers of the executable, and keeps its GUID as its name
     if (parsePeImageSectionBody(context, index, true) == U_SUCCESS)
         return U_SUCCESS;
     return parseRawArea(context, index);
@@ -1262,6 +1262,9 @@ USTATUS parseRawSectionBody(ParserContext & context, const UModelIndex & index)
         model->setName(index, sectionName(EFI_SECTION_RAW) + UString(" with NVAR store"));
         return U_SUCCESS;
     }
+    if (parseExecutableBody(context, index))
+        return U_SUCCESS;
+    // An image that is cut short, or whose end isn't known for another reason, is shown as the section itself
     if (parsePeImageSectionBody(context, index, true) == U_SUCCESS) {
         model->setName(index, sectionName(EFI_SECTION_RAW) + UString(" with PE32 image"));
         return U_SUCCESS;

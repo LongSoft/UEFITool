@@ -181,6 +181,9 @@ USTATUS searchForAmdMicrocode(ParserContext & context, const UModelIndex & index
 {
     TreeModel* model = context.model;
     UModelIndex fileIndex = model->parent(index);
+    // The image in a raw section is an item of its own
+    if (model->type(index) == Types::ExecutableImage && model->type(fileIndex) == Types::Section)
+        fileIndex = model->parent(fileIndex);
     if (!fileIndex.isValid()) {
         return U_INVALID_PARAMETER;
     }

@@ -504,6 +504,16 @@ static std::string executable(const UINT16 subsystem)
     return section;
 }
 
+// Such an image without a section around it, whose end is known
+static std::string bareExecutable()
+{
+    const size_t optionalHeader = 0x40 + sizeof(UINT32) + sizeof(EFI_IMAGE_FILE_HEADER);
+    std::string image = peWithSection();
+    put(image, optionalHeader + offsetof(EFI_IMAGE_OPTIONAL_HEADER32, Subsystem),
+        EFI_IMAGE_SUBSYSTEM_EFI_BOOT_SERVICE_DRIVER, 2);
+    return image;
+}
+
 static std::string volumeOf(const std::string & files)
 {
     return ffsVolume(std::vector<std::string>(1, files), TESTED_VOLUME_SIZE);
@@ -543,6 +553,7 @@ TEST_CASE("A volume with executables that nothing covers is reported if another 
     put(te, sizeof(EFI_COMMON_SECTION_HEADER) + offsetof(EFI_IMAGE_TE_HEADER, Subsystem),
         EFI_IMAGE_SUBSYSTEM_EFI_BOOT_SERVICE_DRIVER, 1);
     const std::string nested = ffsSection(EFI_SECTION_FIRMWARE_VOLUME_IMAGE, volumeOf(second));
+    const std::string bare = bareExecutable();
     const std::string file = ffsFile(0x52, EFI_FV_FILETYPE_RAW, std::string(0x40, 'r'));
     const std::string one = "Volume with 1 executable is not covered by any known hash or signature";
     const std::string two = "Volume with 2 executables is not covered by any known hash or signature";
@@ -566,6 +577,14 @@ TEST_CASE("A volume with executables that nothing covers is reported if another 
         { "Windows program", ffsFile(0x52, EFI_FV_FILETYPE_DRIVER, executable(EFI_IMAGE_SUBSYSTEM_WINDOWS_CUI)), 0,
           "" },
         { "executable as data", ffsFile(0x52, EFI_FV_FILETYPE_FREEFORM, driver), 0, "" },
+        { "executable in a raw section", ffsFile(0x52, EFI_FV_FILETYPE_DRIVER, ffsSection(EFI_SECTION_RAW, bare)),
+          0, one },
+        { "executable in a raw file", ffsFile(0x52, EFI_FV_FILETYPE_RAW, bare), 0, "" },
+        { "executable in a raw file of a packed volume",
+          ffsFile(0x54, EFI_FV_FILETYPE_FIRMWARE_VOLUME_IMAGE,
+                  zlibSection(ffsSection(EFI_SECTION_FIRMWARE_VOLUME_IMAGE,
+                                         volumeOf(ffsFile(0x52, EFI_FV_FILETYPE_RAW, bare))))),
+          0, "" },
         { "no executable", file, 0, "" },
         { "copy of the covered volume", first, 0, "" },
         { "only the hash file's volume is covered", second, 2, "" },
@@ -599,6 +618,22 @@ TEST_CASE("A volume with executables that nothing covers is reported if another 
             }
         }
     }
+}
+
+TEST_CASE("An executable in a raw section is as protected as its volume, and counts for others that aren't")
+{
+    const std::string bare = bareExecutable();
+    const std::string first = volumeOf(ffsFile(0x51, EFI_FV_FILETYPE_DRIVER, ffsSection(EFI_SECTION_RAW, bare)));
+    const std::string second = volumeOf(ffsFile(0x52, EFI_FV_FILETYPE_DRIVER, ffsSection(EFI_SECTION_PE32, bare)));
+    TreeModel model;
+    FfsParser parser(&model);
+    REQUIRE(parser.parse(imageWithHash(first, second, 0, false)) == U_SUCCESS);
+    REQUIRE(!hasMessage(parser, "hash mismatch"));
+    const UModelIndex executable = firstItem(model, Types::ExecutableImage);
+    REQUIRE(executable.isValid());
+    CHECK(model.coverage(executable) == ItemCoverage::Full);
+    CHECK(model.coverageResult(executable) == IntegrityResults::Valid);
+    CHECK(messageCount(parser, "Volume with 1 executable is not covered by any known hash or signature") == 1);
 }
 
 // The brute-force search puts what it finds next to the items it replaces, so an executable can be there twice

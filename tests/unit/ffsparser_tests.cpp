@@ -499,6 +499,28 @@ TEST_CASE("The brute-force search finds no second executable in a Freeform secti
     CHECK(countItems(model, Types::ExecutableImage) == 0);
 }
 
+TEST_CASE("The brute-force search finds no image again that a raw file or section shows, but those behind it")
+{
+    const std::string images[] = { peWithSection(), teWithSection() };
+    for (int i = 0; i < 8; i++) {
+        const std::string & executable = images[i % 2];
+        const bool isFile = i / 2 % 2 != 0;
+        const int others = i / 4;
+        CAPTURE(i);
+        std::string data = executable;
+        if (others != 0)
+            data += "data" + executable + "data";
+        const UByteArray image = toBytes(volumeWithRawData(data, isFile));
+        TreeModel model;
+        FfsParser parser(&model);
+        parser.setBruteForce(true);
+        REQUIRE(parser.parse(image) == U_SUCCESS);
+        CHECK(ParserInvariants(&model).verify(image).empty());
+        CHECK(countItems(model, Types::ExecutableImage) == 1 + others);
+        CHECK(parser.getBruteForceFinds().size() == (size_t)others);
+    }
+}
+
 // The first file of a topVolume begins at 48h, behind the volume header; its first section at 60h, and that
 // section's image at 64h, behind the section header
 static const size_t firstImageOffset = 0x64;

@@ -84,7 +84,7 @@ enum ItemTypes : UINT8 {
     AcpiTable,
     // The 4 KB parts of the 16 KB descriptor region of Meteor Lake and later
     FlashDescriptor,
-    // A PE or TE image outside an image section, found by a brute-force search
+    // A PE or TE image outside of an image section
     ExecutableImage,
     // A code partition no partition table describes: one of an ME 6 or 7 update image, or a file holding one
     MePartition,

@@ -19,7 +19,10 @@
 #include "../../../tests/unit/image_helpers.h"
 #include "../../../tests/unit/unit_tests.h"
 #include "../../ffsparser.h"
+#include "../../messages.h"
+#include "../../parsercontext.h"
 #include "../../parserinvariants.h"
+#include "../../rawarea.h"
 #include "../../records.h"
 #include "../../treemodel.h"
 #include "../../types.h"
@@ -218,6 +221,161 @@ TEST_CASE("A PE32 image with a broken PE or optional header shows what was read 
         CHECK(model.records(section, RecordKinds::ImageRelocations).empty());
         CHECK(ParserInvariants(&model).verify(image).empty());
     }
+}
+
+// A parsed volume with one raw file that holds these data, or with a raw section that does
+struct Holder {
+    TreeModel model;
+    UModelIndex index;
+    std::vector<Message> messages;
+
+    Holder(const std::string & data, const bool isFile, const bool nonPiParsing = true)
+    {
+        const UByteArray image = toBytes(volumeWithRawData(data, isFile));
+        FfsParser parser(&model);
+        parser.setNonPiParsing(nonPiParsing);
+        REQUIRE(parser.parse(image) == U_SUCCESS);
+        CHECK(ParserInvariants(&model).verify(image).empty());
+        messages = parser.getMessages();
+        const UModelIndex file = firstItem(model, Types::File);
+        index = file;
+        if (!isFile)
+            index = model.index(0, 0, file);
+        REQUIRE(index.isValid());
+    }
+    bool showsHeaders(const UModelIndex & item) const
+    {
+        return str(model.info(item)).find("Machine type: ") != std::string::npos;
+    }
+};
+
+TEST_CASE("An image that a raw file or section holds is an item, with padding for what is behind it")
+{
+    const std::string images[] = { peWithSection(), teWithSection() };
+    // An update that the parser would find elsewhere is no item there
+    const std::string behind[] = { "", std::string(1, 'x'), std::string(0x20, '\xFF') + "data",
+                                   microcodeUpdate(0x3D0, 0x400) };
+    for (int i = 0; i < 16; i++) {
+        const bool isTe = i % 2 != 0;
+        const bool isFile = i / 2 % 2 != 0;
+        const std::string & rest = behind[i / 4];
+        CAPTURE(isTe);
+        CAPTURE(isFile);
+        CAPTURE(rest);
+        const Holder holder(images[i % 2] + rest, isFile);
+        const TreeModel & model = holder.model;
+        CHECK(holder.messages.empty());
+        const int items = rest.empty() ? 1 : 2;
+        REQUIRE(model.rowCount(holder.index) == items);
+        const UModelIndex image = model.index(0, 0, holder.index);
+        CHECK(model.type(image) == Types::ExecutableImage);
+        const UINT8 subtype = isTe ? Subtypes::TeExecutableImage : Subtypes::Pe32ExecutableImage;
+        CHECK(model.subtype(image) == subtype);
+        CHECK(model.header(image).isEmpty());
+        CHECK(model.body(image) == toBytes(images[i % 2]));
+        CHECK(model.rowCount(image) == 0);
+        if (!rest.empty()) {
+            CHECK(model.type(model.index(1, 0, holder.index)) == Types::Padding);
+            CHECK(model.body(model.index(1, 0, holder.index)) == toBytes(rest));
+        }
+
+        // What is known about the image is said once, where it is
+        const UINT16 kind = isTe ? RecordKinds::TeImageSection : RecordKinds::Pe32ImageSection;
+        CHECK(model.records(image, kind).size() == 1);
+        CHECK(model.records(image, RecordKinds::ImageRelocations).size() == 1);
+        CHECK(model.records(holder.index, kind).empty());
+        CHECK(model.records(holder.index, RecordKinds::ImageRelocations).empty());
+        CHECK(holder.showsHeaders(image));
+        CHECK_FALSE(holder.showsHeaders(holder.index));
+        CHECK(str(model.text(holder.index)).empty());
+        if (!isFile)
+            CHECK(str(model.name(holder.index)) == "Raw section");
+    }
+}
+
+TEST_CASE("An image without a known end in its raw file or section stays the data of that")
+{
+    const std::string pe = peWithSection();
+    const std::string te = teWithSection();
+    const struct {
+        std::string data;
+        bool isTe;
+    } cases[] = {
+        { pe.substr(0, pe.size() - 1), false },
+        { pe32Section(0, 0x0102, 0x10).substr(4), false }, // Has no sections
+        { te.substr(0, te.size() - 1), true },
+        { teSection(0, 0x28, 0).substr(4), true },
+    };
+    for (size_t i = 0; i < 2 * sizeof(cases) / sizeof(cases[0]); i++) {
+        const bool isFile = i % 2 != 0;
+        const bool isTe = cases[i / 2].isTe;
+        CAPTURE(i);
+        const Holder holder(cases[i / 2].data, isFile);
+        const TreeModel & model = holder.model;
+        CHECK(model.rowCount(holder.index) == 0);
+        const UINT16 kind = isTe ? RecordKinds::TeImageSection : RecordKinds::Pe32ImageSection;
+        CHECK(model.records(holder.index, kind).size() == 1);
+        CHECK(holder.showsHeaders(holder.index));
+        const std::string name = isTe ? "TE image" : "PE32 image";
+        if (isFile)
+            CHECK(str(model.text(holder.index)) == name);
+        else
+            CHECK(str(model.name(holder.index)) == "Raw section with " + name);
+    }
+}
+
+TEST_CASE("Only the image at the start of the data becomes an item, and only when all formats are parsed")
+{
+    const std::string images[] = { peWithSection(), teWithSection() };
+    for (int i = 0; i < 4; i++) {
+        CAPTURE(i);
+        const bool isFile = i / 2 != 0;
+        const Holder behindData("x" + images[i % 2], isFile);
+        CHECK(countItems(behindData.model, Types::ExecutableImage) == 0);
+        const Holder volumesOnly(images[i % 2], isFile, false);
+        CHECK(countItems(volumesOnly.model, Types::ExecutableImage) == 0);
+    }
+}
+
+TEST_CASE("An image in packed data is an item of the raw section there")
+{
+    const std::string section = ffsSection(EFI_SECTION_RAW, peWithSection() + "behind");
+    const UByteArray image =
+        toBytes(ffsVolume({ ffsFile(0x41, EFI_FV_FILETYPE_FREEFORM, lzmaSectionOf(section)) }));
+    TreeModel model;
+    FfsParser parser(&model);
+    REQUIRE(parser.parse(image) == U_SUCCESS);
+    CHECK(ParserInvariants(&model).verify(image).empty());
+    const UModelIndex executable = firstItem(model, Types::ExecutableImage);
+    REQUIRE(executable.isValid());
+    CHECK(model.subtype(model.parent(executable)) == EFI_SECTION_RAW);
+    CHECK(model.compressed(executable));
+    CHECK_FALSE(model.inImage(executable));
+    CHECK(model.rowCount(model.parent(executable)) == 2);
+}
+
+TEST_CASE("The image in a raw section that lies too deep is not parsed, with one message")
+{
+    TreeModel model;
+    ParserContext context(&model);
+    const UByteArray data = toBytes(peWithSection());
+    UModelIndex index;
+    for (int level = 0; level < 64; level++) {
+        CAPTURE(level);
+        index = model.addItem(0, Types::Section, EFI_SECTION_RAW, "Section", UString(), UString(), UByteArray(),
+                              data, UByteArray(), index);
+    }
+    CHECK(parseExecutableBody(context, index));
+    CHECK(model.rowCount(index) == 1);
+    CHECK(context.messageCount() == 0);
+    const UModelIndex deeper = model.addItem(0, Types::Section, EFI_SECTION_RAW, "Section", UString(), UString(),
+                                             UByteArray(), data, UByteArray(), model.parent(index));
+    const UModelIndex deepest = model.addItem(0, Types::Section, EFI_SECTION_RAW, "Section", UString(), UString(),
+                                              UByteArray(), data, UByteArray(), deeper);
+    CHECK(parseExecutableBody(context, deepest));
+    CHECK(model.rowCount(deepest) == 0);
+    REQUIRE(context.messageCount() == 1);
+    CHECK(context.getMessages()[0].number == ImageMessages::NestedTooDeep);
 }
 
 TEST_SUITE_END();

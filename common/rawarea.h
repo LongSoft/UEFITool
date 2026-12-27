@@ -63,6 +63,9 @@ void parseExecutable(ParserContext & context, const UByteArray & image, const UI
 UModelIndex addExecutableImage(ParserContext & context, const UByteArray & image, const UINT32 localOffset,
                                const UModelIndex & parent);
 void parseExecutableImage(ParserContext & context, const UModelIndex & index);
+// Adds the PE or TE image that the data of a raw file or section starts with, and a padding for what is behind it.
+// Returns false for other data, and for an image whose end isn't known or lies behind the data
+bool parseExecutableBody(ParserContext & context, const UModelIndex & index);
 // Splits an executable image without children at the BIOS info tables in it, and at a FIT next to them
 void splitExecutableAtBiosInfo(ParserContext & context, const UModelIndex & index);
 // Splits the executable the FIT pointer leads into at the FIT

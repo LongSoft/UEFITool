@@ -117,12 +117,16 @@ extern const char* ecdsaTestKey;
 // A PE32 image section with the given image base and characteristics, a base relocation directory of the given
 // size, and some code after the headers
 std::string pe32Section(const UINT32 imageBase, const UINT16 characteristics, const UINT32 relocationsSize);
-// A PE32 image with its code in a section of its own, so that the brute-force search can tell where it ends
-std::string peWithSection();
+// A PE32 image with its code and these data in a section of its own, so that it is known where the image ends
+std::string peWithSection(const std::string & data = "");
 // A TE image section with the given image base and stripped size, a base relocation directory of the given size,
 // and some code after the header
 std::string teSection(const UINT64 imageBase, const UINT16 strippedSize, const UINT32 relocationsSize,
                       const UINT32 relocationsAddress = 0);
+// A TE image with such a section
+std::string teWithSection(const std::string & data = "");
+// A volume of 1000h bytes with one file, a raw one of these data or one with a raw section of them
+std::string volumeWithRawData(const std::string & data, const bool isFile);
 // A GUIDed section of LZMA compressed data that needs processing, its data right after its 24-byte header
 std::string lzmaSection(const std::string & compressed);
 

@@ -134,7 +134,7 @@ void nameBuiltModules(ParserContext & context)
     TreeModel* model = context.model;
     for (size_t i = 0; i < context.builtModules.size(); i++) {
         UModelIndex module = context.builtModules[i].first;
-        if (model->type(module) != Types::ExecutableImage)
+        if (model->type(module) == Types::Section)
             module = model->findParentOfType(module, Types::File);
         if (!module.isValid() || !model->text(module).isEmpty())
             continue;

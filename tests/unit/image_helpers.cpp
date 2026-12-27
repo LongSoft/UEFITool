@@ -417,10 +417,10 @@ std::string pe32Section(const UINT32 imageBase, const UINT16 characteristics, co
     return ffsSection(EFI_SECTION_PE32, pe + std::string(16, '\xC3'));
 }
 
-std::string peWithSection()
+std::string peWithSection(const std::string & data)
 {
     std::string pe =
-        pe32Section(0, EFI_IMAGE_FILE_EXECUTABLE_IMAGE | EFI_IMAGE_FILE_32BIT_MACHINE, 0x10).substr(4);
+        pe32Section(0, EFI_IMAGE_FILE_EXECUTABLE_IMAGE | EFI_IMAGE_FILE_32BIT_MACHINE, 0x10).substr(4) + data;
     const size_t fileHeader = 0x44;
     const size_t sectionTable = fileHeader + sizeof(EFI_IMAGE_FILE_HEADER) + sizeof(EFI_IMAGE_OPTIONAL_HEADER32);
     std::string section(sizeof(EFI_IMAGE_SECTION_HEADER), '\0');
@@ -442,6 +442,30 @@ std::string teSection(const UINT64 imageBase, const UINT16 strippedSize, const U
     put(te, offsetof(EFI_IMAGE_TE_HEADER, DataDirectory), relocationsAddress, 4);
     put(te, offsetof(EFI_IMAGE_TE_HEADER, DataDirectory) + 4, relocationsSize, 4);
     return ffsSection(EFI_SECTION_TE, te + std::string(16, '\xC3'));
+}
+
+std::string teWithSection(const std::string & data)
+{
+    const UINT16 strippedSize = 0x200;
+    const size_t sectionTable = sizeof(EFI_IMAGE_TE_HEADER);
+    std::string te = teSection(0, strippedSize, 0).substr(sizeof(EFI_COMMON_SECTION_HEADER)) + data;
+    std::string section(sizeof(EFI_IMAGE_SECTION_HEADER), '\0');
+    put(section, offsetof(EFI_IMAGE_SECTION_HEADER, SizeOfRawData), te.size() - sectionTable, 4);
+    // The offsets count the bytes that were stripped, but not the header that is there instead
+    put(section, offsetof(EFI_IMAGE_SECTION_HEADER, PointerToRawData), strippedSize + section.size(), 4);
+    put(te, offsetof(EFI_IMAGE_TE_HEADER, NumberOfSections), 1, 1);
+    put(te, offsetof(EFI_IMAGE_TE_HEADER, Subsystem), EFI_IMAGE_SUBSYSTEM_EFI_BOOT_SERVICE_DRIVER, 1);
+    te.insert(sectionTable, section);
+    return te;
+}
+
+std::string volumeWithRawData(const std::string & data, const bool isFile)
+{
+    const UINT8 guidByte = 0x41;
+    std::string file = ffsFile(guidByte, EFI_FV_FILETYPE_FREEFORM, ffsSection(EFI_SECTION_RAW, data));
+    if (isFile)
+        file = ffsFile(guidByte, EFI_FV_FILETYPE_RAW, data);
+    return ffsVolume({ file }, 0x1000);
 }
 
 // The data of the GUIDed sections here follows their headers

@@ -6,14 +6,20 @@ to save space in PEI modules that run from the flash.
 
 - **Code:** `uefi_pe.h` has the message numbers, `uefi_pe.cpp` the parsers, `uefi_pe_tests.cpp` the tests. The
   structures are EDK2's, in `uefi_pe.h`.
-- **Items:** none of their own. The image section, or the executable image found outside of a section, gets the
-  headers in its info.
+- **Items:** one for an image outside of an image section. An image section has the headers in its own info
+  instead.
+
+| Item type | Subtype | Shown as |
+|-----------|---------|----------|
+| `ExecutableImage` | `Pe32ExecutableImage` | Executable image, PE32 |
+| | `TeExecutableImage` | Executable image, TE |
 
 ## Where it is
 
 - In a PE32 section (10h), a PIC section (11h) or a TE section (12h) of a file, and in Phoenix's PE32 section.
-- In a raw section, a raw file and a GUID-defined section of AMI's store of option ROMs, when the data there is a
-  PE32 image.
+- In a raw section or a raw file whose data starts with a PE32 or TE image.
+- In a freeform section of AMI's store of option ROMs, when the data there is a PE32 image. The section has the
+  headers in its info.
 - Outside of a file, as an executable image that another format points to.
 
 ## Example
@@ -70,6 +76,10 @@ size, minus the size of the TE header: the adjusted image base.
 By the type of the section. In the other places a probe reads the headers without messages, and the data is a
 PE32 image only when all of them are there.
 
+No field of an image says how many bytes it has in the file. It ends where the last of its headers, its sections
+and its certificates ends, and what a raw section or file has behind that is a padding. When the end lies behind
+the data, or an image has no sections to tell it, the raw section or file itself is shown as the image.
+
 ## What is verified
 
 - The headers lie in the data, each where the one before it points.
@@ -111,6 +121,8 @@ PE32 image only when all of them are there.
 - **Other data in PE32 sections:** a legacy option ROM is shown as one, with a warning, because a PE32 section
   should hold an executable. MSI keeps pictures and data of its boards in PE32 sections; they are shown as what
   they are, without a message.
+- **The file of an image** in a raw section or file is named by the build path, as the file of an image section is.
+  The image has no name of its own then.
 
 ## Not done yet
 
@@ -124,10 +136,11 @@ Nothing.
 ## For the image builder
 
 - **PE32 images:** the image base, and whether relocations are there, stripped or missing, are records of the
-  section.
-- **TE images:** the image base and the adjusted image base are a record of the section, and the relocations another.
+  item that has the headers in its info: the section, or the image in a raw section or file.
+- **TE images:** the image base and the adjusted image base are a record of that item, and the relocations another.
   A relocation directory with an address and no size means that the image has none to apply and runs anywhere. One
   without an address means that they were stripped, so the image runs only where it was linked.
 - An image that runs from the flash at the address it was linked for is pinned there, once the second pass knows
   where the image lies.
 - A scrambled image gets no records: its relocations don't apply to the bytes it has.
+- **An image in a raw section or file** takes no change of its own: the data of the section or file is replaced.

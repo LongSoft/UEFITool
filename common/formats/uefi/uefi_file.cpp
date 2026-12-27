@@ -504,6 +504,9 @@ static USTATUS parseRawFileData(ParserContext & context, const UModelIndex & ind
             context.addPin(index, PinReasons::WrittenAtRunTime);
         return U_SUCCESS;
     }
+    if (parseExecutableBody(context, index))
+        return U_SUCCESS;
+    // An image that is cut short, or whose end isn't known for another reason, is shown as the file itself
     if (parsePeImageSectionBody(context, index, true) == U_SUCCESS) {
         model->setText(index, UString("PE32 image"));
         return U_SUCCESS;

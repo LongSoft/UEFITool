@@ -82,6 +82,34 @@ TEST_CASE("The tag in front of an AMD microcode is the header of its item")
     CHECK(ParserInvariants(&model).verify(image).empty());
 }
 
+TEST_CASE("The microcode of an executable is found in a raw file or section too")
+{
+    const std::string tag("$UCODEVS");
+    const std::string data =
+        std::string(12, 'x') + tag + amdMicrocode() + amdMicrocode() + tag + std::string(60, 'x');
+    const std::string executable = peWithSection(data);
+    const std::string guid(AMD_MICROCODE_FILE_GUID.constData(), sizeof(EFI_GUID));
+    const std::string files[] = {
+        ffsFileWithGuid(guid, EFI_FV_FILETYPE_RAW, executable),
+        ffsFileWithGuid(guid, EFI_FV_FILETYPE_FREEFORM, ffsSection(EFI_SECTION_RAW, executable)),
+        ffsFile(0x41, EFI_FV_FILETYPE_RAW, executable),
+    };
+    for (size_t i = 0; i < 3; i++) {
+        CAPTURE(i);
+        const UByteArray image = toBytes(ffsVolume({ files[i] }, 0x1000));
+        TreeModel model;
+        FfsParser parser(&model);
+        REQUIRE(parser.parse(image) == U_SUCCESS);
+        CHECK(ParserInvariants(&model).verify(image).empty());
+        const UModelIndex item = firstItem(model, Types::ExecutableImage);
+        REQUIRE(item.isValid());
+        if (i < 2)
+            checkTaggedMicrocode(model, item, tag);
+        else
+            CHECK(model.rowCount(item) == 0);
+    }
+}
+
 TEST_SUITE_END();
 
 }

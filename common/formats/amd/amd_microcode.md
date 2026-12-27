@@ -11,8 +11,8 @@ keeps them in PSP directories.
 
 ## Where it is
 
-- In the image section of the file `DE3E049C-A218-4891-8658-5FC0FA84C788`, between the code and data of the
-  executable. The updates become items between paddings with the rest of it.
+- In the executable of the file `DE3E049C-A218-4891-8658-5FC0FA84C788`, between its code and data. It is in an
+  image section, a raw section or right in the file. The updates become items between paddings with the rest of it.
 - In raw areas, as the last thing the parser looks for there: the header has no signature, so only the values
   of its fields tell it from other data.
 

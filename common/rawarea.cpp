@@ -632,6 +632,28 @@ void parseExecutableImage(ParserContext & context, const UModelIndex & index)
         model->setInfo(index, info.mid(1, info.length() - 1));
 }
 
+bool parseExecutableBody(ParserContext & context, const UModelIndex & index)
+{
+    const UByteArray body = context.model->body(index);
+    UINT64 headersEnd = 0;
+    UINT64 size = peImageEnd(body, 0, headersEnd);
+    if (size == 0)
+        size = teImageEnd(body, 0, headersEnd);
+    if (size == 0 || size > (UINT64)body.size())
+        return false;
+    if (context.nestedTooDeep(index))
+        return true;
+
+    const UINT32 headerSize = context.model->headerSize(index);
+    const UModelIndex image = addExecutableImage(context, body.left((int)size), headerSize, index);
+    parseExecutableImage(context, image);
+    // The build path names the file, as that of an image section does
+    if (!context.builtModules.empty() && context.builtModules.back().first == image)
+        context.builtModules.back().first = index;
+    parseGaps(context, index, false);
+    return true;
+}
+
 // Fills the gaps between the children of an item, which are in offset order, with raw area items or padding.
 // Gap items go right before the child that follows them.
 void parseGaps(ParserContext & context, const UModelIndex & index, const bool rawArea, const bool recursive)

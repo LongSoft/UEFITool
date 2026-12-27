@@ -398,6 +398,82 @@ TEST_CASE("Only files of volumes and sections can come and go, and only whole on
           == "");
 }
 
+// An image in a raw file and one in a raw section, with data behind each, and a file behind the room for more
+static std::string volumeWithImages(const std::string & inFile, const std::string & inSection, const size_t room)
+{
+    return volumeOf(ffsFile('A', EFI_FV_FILETYPE_RAW, inFile + "data"),
+                    ffsFile('B', EFI_FV_FILETYPE_FREEFORM, ffsSection(EFI_SECTION_RAW, inSection + "data")),
+                    padFile(room), fileWith('C', 0x20));
+}
+
+TEST_CASE("The images in raw files and sections are built again with these, and change with their data")
+{
+    const std::string images[] = { peWithSection(), teWithSection() };
+    for (int i = 0; i < 2; i++) {
+        CAPTURE(i);
+        const std::string & old = images[i];
+        const std::string larger =
+            i == 0 ? peWithSection(std::string(0x40, 'L')) : teWithSection(std::string(0x40, 'L'));
+        REQUIRE(larger.size() == old.size() + 0x40);
+        const Parsed before(volumeWithImages(old, old, 0x400));
+        const std::string expected = volumeWithImages(larger, larger, 0x380);
+        const UModelIndex holders[] = { before.file('A'), before.raw('B') };
+        const UModelIndex children[] = { before.model.index(0, 0, holders[0]),
+                                         before.model.index(0, 0, holders[1]) };
+        std::string image;
+        REQUIRE(built(before, ItemChanges(), image).error == ReplaceErrors::None);
+        CHECK(image == textOf(before.bytes));
+
+        // Either the image alone gets larger, with what is around it, or all that the file or section holds
+        const ItemChanges inPlace =
+            together(replacing(children[0], larger, false), replacing(children[1], larger, false));
+        REQUIRE(built(before, inPlace, image).error == ReplaceErrors::None);
+        CHECK(image == expected);
+        std::vector<ImageChange> changes;
+        for (int k = 0; k < 2; k++) {
+            REQUIRE(before.model.type(children[k]) == Types::ExecutableImage);
+            changes.push_back(changeOf(ChangeKinds::ReplaceBody, holders[k], larger + "data"));
+        }
+        const BuildOutcome outcome = tryChanges(before.image(), changes);
+        CHECK(outcome.canBeSaved());
+        CHECK(outcome.questions.empty());
+        CHECK(textOf(outcome.image) == expected);
+        const Parsed after(textOf(outcome.image));
+        CHECK(countItems(after.model, Types::ExecutableImage) == 2);
+        CHECK(after.messages == before.messages);
+
+        // Other data needn't be an image
+        changes[0].bytes = toBytes("other");
+        changes[1].kind = ChangeKinds::Remove;
+        changes[1].bytes = UByteArray();
+        changes[1].index = before.file('B');
+        const BuildOutcome others = tryChanges(before.image(), changes);
+        CHECK(others.canBeSaved());
+        const Parsed without(textOf(others.image));
+        CHECK(countItems(without.model, Types::ExecutableImage) == 0);
+        CHECK(textOf(without.model.body(without.file('A'))) == "other");
+        CHECK(letters(without, without.model.parent(without.file('A'))).substr(0, 3) == "A_C");
+    }
+}
+
+// The data of the file or section is replaced as a whole, so a window offers that, and nothing for the image
+TEST_CASE("The image in a raw file or section takes no change of its own")
+{
+    const Parsed before(volumeWithImages(peWithSection(), peWithSection(), 0x400));
+    BuildSession session(&before.model);
+    const UModelIndex holders[] = { before.file('A'), before.raw('B') };
+    for (int i = 0; i < 2; i++) {
+        CAPTURE(i);
+        const UModelIndex image = before.model.index(0, 0, holders[i]);
+        REQUIRE(before.model.type(image) == Types::ExecutableImage);
+        CHECK(session.allows(holders[i], ChangeKinds::ReplaceBody));
+        for (UINT8 kind = ChangeKinds::Replace; kind <= ChangeKinds::Keep; kind++) {
+            CAPTURE(kind);
+            CHECK_FALSE(session.allows(image, kind));
+        }
+    }
+}
+
 TEST_CASE("Data that isn't a whole file or section can't take the place of one, nor come next to one")
 {
     const Parsed before(volumeOf(fileWith('A', 0x20), fileWith('B', 0x20), padFile(0x400)));

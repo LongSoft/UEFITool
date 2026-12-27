@@ -223,6 +223,56 @@ TEST_CASE("The name in the UI section goes before that of the build path")
     }
 }
 
+TEST_CASE("A file is named for the image that its data or its raw section holds, and the file around it isn't")
+{
+    const std::string pe = peImage(true, debugOfPath("x\\Some.pdb"));
+    std::string cutShort = pe;
+    put(cutShort,
+        0x44
+            + sizeof(EFI_IMAGE_FILE_HEADER)
+            + sizeof(EFI_IMAGE_OPTIONAL_HEADER64)
+            + offsetof(EFI_IMAGE_SECTION_HEADER, SizeOfRawData),
+        0x1000, 4);
+    const std::string section = padded(ffsSection(EFI_SECTION_RAW, pe));
+    const struct {
+        UINT8 type;
+        std::string data;
+        const char* name;
+        bool isItem;
+    } cases[] = {
+        { EFI_FV_FILETYPE_RAW, pe, "Some", true },
+        { EFI_FV_FILETYPE_FREEFORM, section, "Some", true },
+        { EFI_FV_FILETYPE_FREEFORM, section + uiSection(), "UI", true },
+        { EFI_FV_FILETYPE_RAW, cutShort, "PE32 image", false },
+    };
+    for (size_t i = 0; i < sizeof(cases) / sizeof(cases[0]); i++) {
+        CAPTURE(i);
+        const std::string inner = ffsVolume({ ffsFile(0x32, cases[i].type, cases[i].data) }, 0x1000);
+        const std::string outer = ffsFile(0x31, EFI_FV_FILETYPE_FIRMWARE_VOLUME_IMAGE,
+                                          ffsSection(EFI_SECTION_FIRMWARE_VOLUME_IMAGE, inner));
+        const UByteArray image = toBytes(ffsVolume({ outer }, 0x2000));
+        TreeModel model;
+        FfsParser parser(&model);
+        REQUIRE(parser.parse(image) == U_SUCCESS);
+        CHECK(ParserInvariants(&model).verify(image).empty());
+        const UModelIndex outerFile = firstItem(model, Types::File);
+        CHECK(str(model.text(outerFile)).empty());
+        CHECK_FALSE(holds(str(model.info(outerFile)), "Module name"));
+
+        const UModelIndex volume = model.index(0, 0, model.index(0, 0, outerFile));
+        REQUIRE(model.type(volume) == Types::Volume);
+        const UModelIndex file = model.index(0, 0, volume);
+        CHECK(str(model.text(file)) == cases[i].name);
+        CHECK(holds(str(model.info(file)), "\nModule name: Some") == (std::string(cases[i].name) == "Some"));
+        const UModelIndex executable = firstItem(model, Types::ExecutableImage);
+        REQUIRE(executable.isValid() == cases[i].isItem);
+        const UModelIndex shown = cases[i].isItem ? executable : file;
+        CHECK(holds(str(model.info(shown)), "\nBuild path: x\\Some.pdb"));
+        if (cases[i].isItem)
+            CHECK(str(model.text(executable)).empty());
+    }
+}
+
 TEST_CASE("Only a file name that says something becomes the name of a module")
 {
     const struct {

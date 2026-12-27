@@ -265,6 +265,22 @@ TEST_CASE("The patches of a section are one change, and those that find nothing 
     CHECK(outside.problems[0].line == 1);
 }
 
+TEST_CASE("A line names the raw file or section that holds an image as any other")
+{
+    const std::string pe = peWithSection();
+    const Parsed image(volumeOf(ffsFile('A', EFI_FV_FILETYPE_FREEFORM, ffsSection(EFI_SECTION_RAW, pe + "tail")),
+                                ffsFile('B', EFI_FV_FILETYPE_RAW, pe)));
+    REQUIRE(countItems(image.model, Types::ExecutableImage) == 2);
+    const std::string file = "replace " + guidOf('B') + " body new.bin";
+    const ResolvedList list = resolved(image, guidOf('A') + " 19 P:7461696C:7461696D\n" + file, "new data");
+    CHECK(list.problems.empty());
+    REQUIRE(list.changes.size() == 2);
+    CHECK(list.changes[0].index == image.raw('A'));
+    CHECK(textOf(list.changes[0].bytes) == pe + "taim");
+    CHECK(list.changes[1].index == image.file('B'));
+    CHECK(list.changes[1].kind == ChangeKinds::ReplaceBody);
+}
+
 TEST_CASE("Two lines that can't both be done are a problem that names them")
 {
     const Parsed image(volumeOf(fileWith('A', 0x20), fileWith('B', 0x20)));
