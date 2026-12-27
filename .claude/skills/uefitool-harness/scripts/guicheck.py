@@ -16,6 +16,7 @@ import struct
 import subprocess
 import zlib
 
+import buildertool
 import make_crafted
 
 RAW_FILE, FREEFORM_FILE, PAD_FILE = 0x01, 0x02, 0xF0
@@ -424,6 +425,12 @@ def bmp(width, height, pixel):
     rows = (pixel * width + bytes(-3 * width % 4)) * height
     return struct.pack('<2sIIIIiiHHIIiiII', b'BM', 54 + len(rows), 0, 54, 40, width, height, 1, 24, 0, len(rows),
                        0, 0, 0, 0) + rows
+
+
+def files_of_all_parts():
+    """An image with packed sections, one with regions, microcode and a FIT, and one with files that have a tail"""
+    return dict(files_of_packed_sections(), **{'parts.bin': buildertool.image_with_parts(),
+                                               'tails.bin': make_crafted.volume_with_wrong_fields(1)})
 
 
 def files_of_compressed():
@@ -2143,6 +2150,17 @@ SCENARIOS = {
         tell dialog
           > dialog: message | */text.ffs is write-protected, so it stays as it is | OK*
         answer OK
+        '''),
+    'extracted items are those of a dump': (files_of_all_parts, '''
+        open image.bin
+        extracts-as-dump image.bin
+          > extracts-as-dump: 19 files compared
+        open parts.bin
+        extracts-as-dump parts.bin
+          > extracts-as-dump: 53 files compared
+        open tails.bin
+        extracts-as-dump tails.bin
+          > extracts-as-dump: 40 files compared
         '''),
     'export of the tree of the opened image, whatever is to be changed': (files_of_volume, '''
         open image.bin

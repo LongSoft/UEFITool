@@ -44,6 +44,9 @@
 //                               name with spaces is in quotes, here and below
 //   same-as-extract IMAGE TREE  runs UEFIExtract on an image, and prints whether an exported tree and its data
 //                               file are the same but for the name of the program, or the first line that isn't
+//   extracts-as-dump IMAGE      extracts every item of the opened image with each of the three actions for that,
+//                               has UEFIExtract dump the image, and prints how many files were compared, and
+//                               every one that isn't the same or that only one of the two makes
 //   refused-as-list IMAGE LIST [RISK...]
 //                               the same where UEFIBuild has to make no image, and prints whether it refuses or
 //                               asks, and whether it says the same as the Builder tab
@@ -314,6 +317,8 @@ private:
             return sameAsList(wordsOf(rest));
         else if (step == "same-as-extract")
             return sameAsExtract(wordsOf(rest));
+        else if (step == "extracts-as-dump")
+            return extractsAsDump(rest);
         else if (step == "refused-as-list")
             return refusedAsList(wordsOf(rest));
         else if (step == "press")
@@ -777,6 +782,60 @@ private:
         else if (bytesOf(data) != bytesOf(words[1] + ".data"))
             result = "another data file";
         say("same-as-extract: " + result);
+        return QString();
+    }
+
+    // What an action saves of the selected item, or nothing if it is gray
+    QByteArray extracted(const QString & action)
+    {
+        const QString file("extracted-item.bin");
+        QFile::remove(file);
+        const bool wasWaiting = isWaiting;
+        isWaiting = true; // The next step must not come into the dialog
+        QTimer::singleShot(0, &window, [this, file]() { chooseFile(file); });
+        trigger(action);
+        QApplication::processEvents();
+        isWaiting = wasWaiting;
+        return bytesOf(file);
+    }
+
+    // UEFIExtract puts the parts of an item into files of one folder, and those of the items in it into folders
+    // that begin with their rows. Only the end of a file behind its body has no file of its own there
+    void compareWithDump(const TreeModel & model, const QModelIndex & index, const QString & folder, int & count)
+    {
+        select(pathOf(index), 0); // The view has another model, with the same rows
+        const QByteArray body = bytesOf(folder + "/body.bin");
+        const QList<QPair<QString, QByteArray>> wanted = {
+            { "actionExtract", bytesOf(folder + "/header.bin") + body + model.tail(index) },
+            { "actionExtractBody", body },
+            { "actionExtractUncompressed", bytesOf(folder + "/unc_data.bin") }
+        };
+        for (const QPair<QString, QByteArray> & file : wanted) {
+            const QByteArray found = extracted(file.first);
+            count += found.isEmpty() ? 0 : 1;
+            if (found != file.second)
+                say(QString("extracts-as-dump: %1 of %2 has %3 bytes, the dump %4")
+                        .arg(file.first, pathOf(index)).arg(found.size()).arg(file.second.size()));
+        }
+        for (int row = 0; row < model.rowCount(index); row++) {
+            const QStringList names = QDir(folder).entryList({ QString("%1 *").arg(row) }, QDir::Dirs);
+            compareWithDump(model, model.index(row, 0, index),
+                            folder + "/" + (names.isEmpty() ? "no folder" : names.first()), count);
+        }
+    }
+
+    QString extractsAsDump(const QString & image)
+    {
+        QProcess process;
+        useNamesOfWindow(process);
+        process.start(QString::fromLocal8Bit(qgetenv("UEFIEXTRACT")),
+                      { QFileInfo(image).absoluteFilePath(), "all" });
+        if (!process.waitForFinished(CHECK_LIMIT_MS) || process.exitCode() != 0)
+            return "UEFIExtract doesn't dump the image";
+        const TreeModel & model = changer().image().model;
+        int count = 0;
+        compareWithDump(model, model.index(0, 0), image + ".dump", count);
+        say(QString("extracts-as-dump: %1 files compared").arg(count));
         return QString();
     }
 
