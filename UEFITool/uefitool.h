@@ -259,6 +259,7 @@ private:
     bool mayLoseChanges();
     void tellExportFailed(const QString & path);
     void refuseChanges(const QString & reason);
+    bool isDatabase(const UINT32 entryCount, const QString & problem);
     bool prepareForDatabase();
     void offerDatabase(const QString & title, const QString & question);
     void showNoItem();

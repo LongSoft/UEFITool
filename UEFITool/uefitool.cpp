@@ -1903,11 +1903,22 @@ void UEFITool::showVerification()
     resizeTableColumns(table);
 }
 
+// A file without entries would only take the loaded ones away
+bool UEFITool::isDatabase(const UINT32 entryCount, const QString & problem)
+{
+    if (entryCount == 0)
+        QMessageBox::critical(this, tr("Database not loaded"),
+                              problem + "\n" + tr("The database stays as it was."), QMessageBox::Ok);
+    return entryCount != 0;
+}
+
 void UEFITool::loadGuidDatabase()
 {
     QString path = QFileDialog::getOpenFileName(this, tr("Select GUID database file to load"), openGuidDatabaseDir,
                                                 tr("Comma-separated values files (*.csv);;All files (*)"));
-    if (!path.isEmpty() && prepareForDatabase()) {
+    if (!path.isEmpty()
+        && isDatabase(guidsInFile(path), tr("No named GUIDs found in %1").arg(path))
+        && prepareForDatabase()) {
         initGuidDatabase(path);
         offerDatabase(tr("New GUID database loaded"), tr("Apply new GUID database on the opened file?"));
         openGuidDatabaseDir = QFileInfo(path).absolutePath();
@@ -1946,7 +1957,9 @@ void UEFITool::loadKeyDatabase()
 {
     QString path = QFileDialog::getOpenFileName(this, tr("Select leaked key database file to load"),
                                                 openKeyDatabaseDir, tr("PEM files (*.pem);;All files (*)"));
-    if (!path.isEmpty() && prepareForDatabase()) {
+    if (!path.isEmpty()
+        && isDatabase(leakedKeysInFile(path), tr("No leaked keys found in %1").arg(path))
+        && prepareForDatabase()) {
         initKeyDatabase(path);
         offerDatabase(tr("New leaked key database loaded"),
                       tr("Apply new leaked key database on the opened file?"));

@@ -50,10 +50,9 @@ static std::string readDatabaseFile(const UString & path)
 
 static GuidDatabase gLocalGuidDatabase;
 
-void initGuidDatabase(const UString & path, UINT32* numEntries)
+static GuidDatabase readGuidDatabase(const UString & path)
 {
-    gLocalGuidDatabase.clear();
-
+    GuidDatabase db;
     std::stringstream file(readDatabaseFile(path));
 
     while (!file.eof()) {
@@ -82,9 +81,20 @@ void initGuidDatabase(const UString & path, UINT32* numEntries)
         if (!ustringToGuid(lineParts[0], guid))
             continue;
 
-        gLocalGuidDatabase[guid] = lineParts[1];
+        db[guid] = lineParts[1];
     }
 
+    return db;
+}
+
+UINT32 guidsInFile(const UString & path)
+{
+    return (UINT32)readGuidDatabase(path).size();
+}
+
+void initGuidDatabase(const UString & path, UINT32* numEntries)
+{
+    gLocalGuidDatabase = readGuidDatabase(path);
     if (numEntries)
         *numEntries = (UINT32)gLocalGuidDatabase.size();
 }
@@ -181,10 +191,10 @@ static void addLeakedKey(const std::string & base64, const UString & description
         gLeakedKeyHashes.push_back(std::make_pair(hashOf(TCG_HASH_ALGORITHM_ID_SHA256, modulus), description));
 }
 
-void initKeyDatabase(const UString & path, UINT32* numEntries)
+// The keys of a file in its order, as Base64 texts with what each key is
+static std::vector<std::pair<std::string, UString>> readKeyDatabase(const UString & path)
 {
-    gLeakedKeys.clear();
-    gLeakedKeyHashes.clear();
+    std::vector<std::pair<std::string, UString>> keys;
     std::stringstream file(readDatabaseFile(path));
     std::string line;
     std::string description;
@@ -198,7 +208,7 @@ void initKeyDatabase(const UString & path, UINT32* numEntries)
         }
         else if (line == pemFooter) {
             if (inKey && !base64.empty() && !description.empty())
-                addLeakedKey(base64, UString(description.c_str()));
+                keys.push_back(std::make_pair(base64, UString(description.c_str())));
             inKey = false;
             description.clear();
         }
@@ -210,6 +220,21 @@ void initKeyDatabase(const UString & path, UINT32* numEntries)
             description = line;
         }
     }
+    return keys;
+}
+
+UINT32 leakedKeysInFile(const UString & path)
+{
+    return (UINT32)readKeyDatabase(path).size();
+}
+
+void initKeyDatabase(const UString & path, UINT32* numEntries)
+{
+    gLeakedKeys.clear();
+    gLeakedKeyHashes.clear();
+    const std::vector<std::pair<std::string, UString>> keys = readKeyDatabase(path);
+    for (size_t i = 0; i < keys.size(); i++)
+        addLeakedKey(keys[i].first, keys[i].second);
     if (numEntries)
         *numEntries = (UINT32)gLeakedKeys.size();
 }

@@ -44,6 +44,9 @@ UString guidDatabaseLookup(const EFI_GUID guid);
 // starting with # are comments; a file that can't be read leaves the database empty
 void initGuidDatabase(const UString & path = "", UINT32* numEntries = NULL);
 
+// The number of names in a file, which is 0 for one that is no such database. What is loaded stays
+UINT32 guidsInFile(const UString & path);
+
 // The names of the files at and below an item, by their GUIDs: the text each file shows, such as the name in its
 // UI section. The GUI and UEFIExtract export them as the GUIDs an image names itself
 GuidDatabase guidDatabaseFromTreeRecursive(TreeModel* model, const UModelIndex index);
@@ -55,6 +58,9 @@ USTATUS guidDatabaseExportToFile(const UString & outPath, GuidDatabase & db);
 // SubjectPublicKeyInfo, each after a line that says what the key is. Firmware signed with such a key can be
 // replaced by anyone, so the parsers warn when they find one
 void initKeyDatabase(const UString & path, UINT32* numEntries = NULL);
+
+// The number of keys in a file, which is 0 for one that is no such list. What is loaded stays
+UINT32 leakedKeysInFile(const UString & path);
 
 // The bytes of a Base64 text; the padding and characters outside the alphabet add nothing
 UByteArray fromBase64(const std::string & text);

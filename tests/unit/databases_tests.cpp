@@ -115,6 +115,26 @@ TEST_CASE("exported keys load back as a leaked keys list with their descriptions
     CHECK(str(leakedKeyLookup(rsaPublicKeyPem(modulus(), 0x10001))) == "Boot Policy key from image.bin");
 }
 
+TEST_CASE("the entries of a file are counted without loading it")
+{
+    const char path[] = "databases_tests.txt";
+    REQUIRE(load(std::string("Test key\n") + opensslPem) == 1);
+    {
+        std::ofstream file(path, std::ios::binary | std::ios::trunc);
+        file << "8C8CE578-8A3D-4F1C-9935-896185C32DD3,FFSv2 volume\n";
+    }
+    CHECK(guidsInFile(path) == 1);
+    CHECK(leakedKeysInFile(path) == 0);
+    std::remove(path);
+    CHECK(guidsInFile(path) == 0);
+
+    EFI_GUID listed = { };
+    REQUIRE(ustringToGuid(UString("8C8CE578-8A3D-4F1C-9935-896185C32DD3"), listed));
+    CHECK(guidDatabaseLookup(listed).isEmpty());
+    CHECK(str(leakedKeyLookup(rsaPublicKeyPem(modulus(), 17))) == "Test key");
+    CHECK(load("") == 0);
+}
+
 TEST_CASE("the GUID database names the GUIDs of its file and no others")
 {
     const char path[] = "databases_tests.csv";
