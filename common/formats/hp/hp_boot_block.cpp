@@ -142,7 +142,8 @@ static SignedRange findSignedRange(const TreeModel* model, const UModelIndex & i
     const UModelIndex parent = model->parent(item);
     INTEGRITY_RECORD page;
     if (!model->record(model->index(item.row() - 1, 0, parent), page)
-        || page.mechanism != IntegrityMechanisms::HpSignature)
+        || page.mechanism != IntegrityMechanisms::HpSignature
+        || page.result != IntegrityResults::Valid)
         return range;
     range.offset = page.offset + page.size;
     const UINT32 flashEnd = model->base(parent) + model->fullSize(parent);

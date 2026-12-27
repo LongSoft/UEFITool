@@ -1295,6 +1295,7 @@ static bool isAboutOwnHash(const UINT32 message)
         case HpMessages::RangeTableSignatureInvalid:
         case HpMessages::RangeSignatureInvalid:
         case HpMessages::SignaturePageHashUnknown:
+        case HpMessages::SignaturePageSecondInvalid:
         case HpMessages::BootBlockSignatureInvalid:
         case HpMessages::HashTableHashInvalid:
         case HpMessages::HashTableHssSignatureInvalid:

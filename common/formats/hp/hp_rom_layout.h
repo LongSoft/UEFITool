@@ -46,6 +46,9 @@ typedef struct HP_ROM_LAYOUT_ENTRY_ {
 // clang-format off
 #define HP_ROM_LAYOUT_TYPE_MAIN_VOLUME         0x01 // The volume the $FVMNSIG page signs
 #define HP_ROM_LAYOUT_TYPE_SIGNATURE_PAGE      0x02 // The $FVMNSIG page
+#define HP_ROM_LAYOUT_TYPE_BOOT_BLOCK_BACKUP   0x03
+#define HP_ROM_LAYOUT_TYPE_BOOT_BLOCK          0x04
+#define HP_ROM_LAYOUT_TYPE_PSP_DATA            0x05 // A volume in Intel images
 #define HP_ROM_LAYOUT_TYPE_NVRAM               0x06
 #define HP_ROM_LAYOUT_TYPE_EC_FIRMWARE         0x09
 #define HP_ROM_LAYOUT_TYPE_FET                 0x0A // AMD images only

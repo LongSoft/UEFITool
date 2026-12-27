@@ -456,6 +456,7 @@ enum HpMessage {
     BootCopySignatureInvalid = MessageFormats::Hp + 12,
     VolumeBlockSignatureInvalid = MessageFormats::Hp + 13,
     VolumeBlockChecksumInvalid = MessageFormats::Hp + 14,
+    SignaturePageSecondInvalid = MessageFormats::Hp + 15,
 };
 }
 

@@ -26,12 +26,19 @@ struct RawAreaSearch;
 // Make sure we use right packing rules
 #pragma pack(push, 1)
 
+// A raw file in the main volume with the header of the boot block's backup as it is delivered
+extern const UByteArray HP_BOOT_BLOCK_HEADER_FILE_GUID; // EDDACC60-5B2E-4812-A15B-C334A0B83E33
+
 // One or two signatures, blank behind them
 #define HP_SIGNATURE_PAGE_VALUE         0x4D564624UL // $FVM, the start of the marker
 #define HP_SIGNATURE_PAGE_MARKER        "$FVMNSIG"
 #define HP_SIGNATURE_PAGE_SECOND_MARKER "SECURE_HP_SIGNATURE"
 #define HP_SIGNATURE_PAGE_END           "SIG_END"
 #define HP_SIGNATURE_PAGE_SIZE          0x1000
+
+// The second signature covers the flash as it is delivered. All other bytes of it count as FFh. The marker and the
+// number at the start of the boot block's backup change when the firmware used it
+#define HP_BOOT_BLOCK_CHANGED_SIZE 12
 
 typedef struct HP_SIGNATURE_PAGE_HEADER_ {
     char Marker[8];

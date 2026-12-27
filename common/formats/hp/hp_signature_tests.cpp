@@ -128,7 +128,8 @@ TEST_CASE("HP's signatures of the main volume, the boot block and its backup are
         REQUIRE(str(model.name(page)) == "HP $FVMNSIG page");
         const std::string pageInfo = str(model.info(page));
         CHECK(pageInfo.find(cases[i].page) != std::string::npos);
-        CHECK(pageInfo.find("Signature 2: not verified, the signed data isn't known\n") != std::string::npos);
+        CHECK(pageInfo.find("Signature 2: not verified") != std::string::npos);
+        CHECK(pageInfo.find("no ROM layout table leads to the page\n") != std::string::npos);
         const bool volumeValid = cases[i].page == volume;
         CHECK(hasMessage(parser, "No volume has the hash that the HP $FVMNSIG page signs")
               == (cases[i].page == noVolume));

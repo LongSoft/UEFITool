@@ -337,6 +337,7 @@ The builder has no messages yet. An earlier one used the numbers 001 to 019, so 
 | HP-012 | error | Signature of the HP boot block copy is invalid |
 | HP-013 | error | Signature of the HP $HS2 or $HSS block is invalid |
 | HP-014 | error | Checksum of the HP $HCS block is invalid |
+| HP-015 | error | Signature 2 of the HP $FVMNSIG page is invalid |
 
 ## CTRL: firmware of controllers
 
