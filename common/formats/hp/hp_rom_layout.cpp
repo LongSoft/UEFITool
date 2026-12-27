@@ -46,7 +46,7 @@ bool readHpRomLayout(const UByteArray & data, const UINT32 offset, const UINT32 
             break;
         entries.push_back(entry);
     }
-    return true;
+    return entries.size() <= HP_ROM_LAYOUT_MAX_ENTRIES;
 }
 
 static const struct {

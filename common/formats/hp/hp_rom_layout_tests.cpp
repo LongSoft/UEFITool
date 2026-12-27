@@ -231,6 +231,23 @@ TEST_CASE("A file of the HP ROM layout GUID without the table's signature is par
     CHECK(ParserInvariants(&model).verify(image).empty());
 }
 
+TEST_CASE("An HP ROM layout with far too many entries isn't one")
+{
+    for (UINT32 i = 0; i < 2; i++) {
+        CAPTURE(i);
+        std::string entries;
+        for (UINT32 entry = 0; entry < HP_ROM_LAYOUT_MAX_ENTRIES + i; entry++)
+            entries += hpLayoutEntry(0x05, 0xFFFF0060, 0x10);
+        const UByteArray table = toBytes(std::string(HP_ROM_LAYOUT_SIGNATURE, HP_ROM_LAYOUT_SIGNATURE_SIZE)
+                                         + entries
+                                         + std::string(sizeof(HP_ROM_LAYOUT_ENTRY), '\0'));
+        std::vector<HP_ROM_LAYOUT_ENTRY> found;
+        bool terminated = false;
+        CHECK(readHpRomLayout(table, 0, (UINT32)table.size(), found, terminated) == (i == 0));
+        CHECK(terminated);
+    }
+}
+
 TEST_SUITE_END();
 
 }

@@ -34,6 +34,7 @@ extern const UByteArray HP_ROM_LAYOUT_FILE_GUID; // A2C45DA7-D068-48F7-8916-8D05
 // The body of HP's ROM layout file: the signature, then an entry for each flash region up to an entry of zeros
 #define HP_ROM_LAYOUT_SIGNATURE      "$HPROMLAYOUTDXE"
 #define HP_ROM_LAYOUT_SIGNATURE_SIZE 16
+#define HP_ROM_LAYOUT_MAX_ENTRIES    256 // A table with more of them is damaged, or none
 
 typedef struct HP_ROM_LAYOUT_ENTRY_ {
     LE_UINT32 Type;

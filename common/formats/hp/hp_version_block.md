@@ -60,6 +60,8 @@ outside a volume, or one that doesn't end on a 32-bit word of its volume, isn't 
 ## Decisions
 
 - **The signature in front is an item of its own**, because most volumes with this block have none.
+- **A block in packed data** counts only for a volume in the same data, not for the volume around it.
+- **The bytes of the sum** count for the limit of hashed bytes that all formats share.
 
 ## Not done yet
 

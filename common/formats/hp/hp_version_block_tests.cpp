@@ -19,9 +19,11 @@
 #include "../../../tests/unit/image_helpers.h"
 #include "../../../tests/unit/unit_tests.h"
 #include "../../ffsparser.h"
+#include "../../parsercontext.h"
 #include "../../parserinvariants.h"
 #include "../../treemodel.h"
 #include "../../types.h"
+#include "../uefi/uefi_section.h"
 #include "hp_version_block.h"
 
 namespace {
@@ -80,6 +82,39 @@ TEST_CASE("HP's version block holds a checksum that makes the words of its volum
         const std::string info = str(model.info(firstItem(model, Types::HpVersionBlock))) + "\n";
         CHECK(info.find("Board ID: 68PVI\n" + cases[i].line) != std::string::npos);
         CHECK(hasMessage(parser, "Checksum of the HP version block is invalid") == cases[i].message);
+    }
+}
+
+TEST_CASE("The checksum of HP's version block isn't verified without a volume or with too much to sum up")
+{
+    const std::string block = std::string("$SIG0F.0A68PVI") + std::string(18, '\0');
+    const struct {
+        bool isInVolume;
+        UINT64 budget;
+        const char* reason;
+    } cases[] = {
+        { true, 0xFFF, "Checksum: not verified, there is too much to sum up" },
+        { true, 0x1000, "Checksum: 00000000h, " },
+        // The volume around a packed section isn't what the block in its data ends
+        { false, 0x1000, "Checksum: not verified, the block isn't in a volume" },
+    };
+    for (size_t i = 0; i < sizeof(cases) / sizeof(cases[0]); i++) {
+        CAPTURE(i);
+        TreeModel model;
+        ParserContext context(&model);
+        context.hashingBudget = cases[i].budget;
+        const UByteArray body = toBytes(std::string(0x1000, 'x'));
+        UModelIndex parent = model.addItem(0, Types::Volume, Subtypes::Ffs2Volume, UString("Volume"), UString(),
+                                           UString(), UByteArray(), body, UByteArray());
+        if (!cases[i].isInVolume) {
+            parent = model.addItem(0, Types::Section, EFI_SECTION_COMPRESSION, UString("Section"), UString(),
+                                   UString(), UByteArray(), body, UByteArray(), parent);
+            model.setUncompressedData(parent, body);
+            model.setCompressed(parent, true);
+        }
+        const UINT32 offset = (UINT32)body.size() - (UINT32)block.size();
+        REQUIRE(parseHpVersionBlock(context, toBytes(block), offset, parent) == U_SUCCESS);
+        CHECK(str(model.info(firstItem(model, Types::HpVersionBlock))).find(cases[i].reason) != std::string::npos);
     }
 }
 

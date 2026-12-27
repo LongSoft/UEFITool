@@ -89,6 +89,8 @@ Nothing. The table has no checksum.
   name.
 - **The AMD parser asks the table too.** HP keeps a second copy of some PSP directories that no pointer of the AMD
   structures names. Two regions of the same size in this table lead to it.
+- **At most `HP_ROM_LAYOUT_MAX_ENTRIES` (256) entries** make a table. A file with more of them is parsed like other raw
+  files.
 
 ## Not done yet
 

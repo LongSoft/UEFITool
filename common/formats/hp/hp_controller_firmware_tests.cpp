@@ -534,6 +534,27 @@ TEST_CASE("Known controller firmware at the start of a part of HP controller fir
     }
 }
 
+TEST_CASE("Parts of HP controller firmware in each other are parsed up to a depth")
+{
+    std::string parts(8, 'x');
+    for (int i = 0; i < 2 * FFS_PARSER_MAX_NESTING_LEVEL; i++) {
+        std::string outer(20, '\0');
+        put(outer, 0, 0x4C4F4144, 4);
+        put(outer, 4, 1, 4);
+        put(outer, 8, 0x54445054, 4); // "TDPT"
+        put(outer, 12, outer.size(), 4);
+        put(outer, 16, parts.size(), 4);
+        parts = outer + parts;
+    }
+    const UByteArray image = toBytes(ffsVolume(std::vector<std::string>(), 0x1000) + parts);
+    TreeModel model;
+    FfsParser parser(&model);
+    REQUIRE(parser.parse(image) == U_SUCCESS);
+    CHECK(ParserInvariants(&model).verify(image).empty());
+    CHECK(messageCount(parser, "Items are nested more than 64 levels deep") == 1);
+    CHECK(countItems(model, Types::ControllerFirmware) <= FFS_PARSER_MAX_NESTING_LEVEL + 1);
+}
+
 TEST_CASE("Controller firmware is found in the EC region too")
 {
     std::vector<std::vector<UINT16>> regions;

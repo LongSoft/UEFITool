@@ -107,8 +107,8 @@ static UString loaderVersion(const UByteArray & data)
     for (int found = findText(data, HP_LOADER_NAME); found >= 0;
          found = findText(data, HP_LOADER_NAME, found + 1)) {
         const UString version = printableText(data, (UINT32)found, HP_LOADER_MAX_TEXT);
-        const int versionOffset = findText(data, HP_LOADER_VERSION, found);
-        if (versionOffset >= 0 && versionOffset < found + (int)version.length())
+        const int textSize = (int)version.length() + (int)strlen(HP_LOADER_VERSION) - 1;
+        if (findText(data.mid(found, textSize), HP_LOADER_VERSION) >= 0)
             return version;
     }
     return UString();
@@ -178,6 +178,8 @@ UINT32 hpControllerPartsSize(RawAreaSearch & search, const UINT32 offset)
 // A part can hold firmware and configurations of the other controllers on the board, one behind the other
 static void parsePart(ParserContext & context, const UByteArray & data, const UModelIndex & part)
 {
+    if (context.nestedTooDeep(part))
+        return;
     RawAreaSearch search(context, data, part);
     search.placeOnly = true;
     RawAreaItem item;

@@ -44,15 +44,19 @@ UINT32 hpVersionBlockSize(RawAreaSearch & search, const UINT32 offset)
 static bool addChecksum(ParserContext & context, ItemInfo & info, const HP_VERSION_BLOCK & block,
                         const UINT32 localOffset, const UModelIndex & parent)
 {
-    const TreeModel* model = context.model;
+    TreeModel* model = context.model;
     UModelIndex volume = parent;
     UINT64 end = (UINT64)localOffset + sizeof(block);
-    while (volume.isValid() && model->type(volume) != Types::Volume) {
+    while (volume.isValid() && model->type(volume) != Types::Volume && !model->holdsUnpackedData(volume)) {
         end += model->offset(volume);
         volume = model->parent(volume);
     }
-    if (!volume.isValid()) {
+    if (!volume.isValid() || model->type(volume) != Types::Volume) {
         info.notVerified("Checksum", "the block isn't in a volume");
+        return true;
+    }
+    if (!context.takeHashingBudget(model->fullSize(volume))) {
+        info.notVerified("Checksum", "there is too much to sum up");
         return true;
     }
     const UByteArray volumeData = model->header(volume) + model->body(volume);
