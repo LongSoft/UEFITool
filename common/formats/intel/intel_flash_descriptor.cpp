@@ -456,13 +456,6 @@ static UINT32 misplacedTopSwapCopy(const UByteArray & bios, const UINT32 size)
 
 USTATUS readIntelDescriptor(ParserContext & context, const UByteArray & image, IntelDescriptor & descriptor)
 {
-    // Check for buffer size to be greater or equal to descriptor region size
-    if (image.size() < FLASH_DESCRIPTOR_SIZE) {
-        context.msgError(IntelImageMessages::TooSmall,
-                         usprintf("Input file is smaller than minimum descriptor size of %Xh (%u) bytes",
-                                  FLASH_DESCRIPTOR_SIZE, FLASH_DESCRIPTOR_SIZE));
-        return U_ITEM_NOT_FOUND;
-    }
     const ByteReader reader(image);
     if (!reader.read(0, descriptor.header))
         return U_ITEM_NOT_FOUND;
@@ -475,6 +468,12 @@ USTATUS readIntelDescriptor(ParserContext & context, const UByteArray & image, I
         if (!reader.read(0, ichSignature) || ichSignature != FLASH_DESCRIPTOR_SIGNATURE)
             return U_ITEM_NOT_FOUND;
         descriptor.mapOffset = sizeof(UINT32);
+    }
+    if (image.size() < FLASH_DESCRIPTOR_SIZE) {
+        context.msgError(IntelImageMessages::TooSmall,
+                         usprintf("Input file is smaller than minimum descriptor size of %Xh (%u) bytes",
+                                  FLASH_DESCRIPTOR_SIZE, FLASH_DESCRIPTOR_SIZE));
+        return U_ITEM_NOT_FOUND;
     }
 
     // The image holds 4 KB, and every part read here lies in them
@@ -901,7 +900,8 @@ USTATUS addIntelDescriptorInfo(ParserContext & context, const UByteArray & image
     if (hasVersion && !knownVersion)
         context.msgWarning(
             IntelImageMessages::VersionUnknown,
-            usprintf("Unknown flash descriptor version %d.%d", (UINT32)version.Major, (UINT32)version.Minor));
+            usprintf("Unknown flash descriptor version %d.%d", (UINT32)version.Major, (UINT32)version.Minor),
+            imageIndex);
     addVsccTable(context, info, reader, descriptor, imageIndex);
     return U_SUCCESS;
 }

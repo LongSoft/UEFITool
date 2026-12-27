@@ -1475,7 +1475,7 @@ TEST_CASE("The header of the new file tells how its checksums are calculated")
     TreeModel model;
     FfsParser parser(&model);
     REQUIRE(parser.parse(toBytes(image)) == U_SUCCESS);
-    REQUIRE(parser.getMessages().size() == 1); // No volume top file
+    REQUIRE(parser.getMessages().empty());
     const UModelIndex file = model.index(0, 0, model.index(0, 0, model.index(0, 0)));
     std::string large = image.substr(FIRST_FILE, 24) + std::string(8, '\xEE') + "vwxyz";
     large[19] = FFS_ATTRIB_LARGE_FILE | FFS_ATTRIB_CHECKSUM;
@@ -1483,7 +1483,7 @@ TEST_CASE("The header of the new file tells how its checksums are calculated")
     TreeModel otherModel;
     FfsParser otherParser(&otherModel);
     REQUIRE(otherParser.parse(toBytes(result)) == U_SUCCESS);
-    CHECK(otherParser.getMessages().size() == 1);
+    CHECK(otherParser.getMessages().empty());
     const UModelIndex otherFile = otherModel.index(0, 0, otherModel.index(0, 0, otherModel.index(0, 0)));
     CHECK(otherModel.headerSize(otherFile) == 32);
     CHECK(byteString(otherModel.body(otherFile)) == "vwxyz");

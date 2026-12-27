@@ -95,7 +95,7 @@ when there is one, and about no item when the region map can't be used.
 
 | Number | Level | Message |
 |---|---|---|
-| IFD-001 | error | Input file is smaller than minimum descriptor size of ... (...) bytes |
+| IFD-001 | error | Input file is smaller than minimum descriptor size of ... (...) bytes, only when it has the signature of a descriptor |
 | IFD-002 | error | Invalid descriptor master base ... |
 | IFD-003 | error | Invalid descriptor region base ... |
 | IFD-004 | error | Invalid descriptor component base ... |

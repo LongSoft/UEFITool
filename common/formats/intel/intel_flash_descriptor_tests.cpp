@@ -51,6 +51,21 @@ static std::string descriptorInfo(const size_t offset, const UINT32 value, FfsPa
     return regionInfo(bytes, parser, model);
 }
 
+TEST_CASE("A small file is only told to be too small for a descriptor when it has the signature of one")
+{
+    const size_t places[] = { offsetof(FLASH_DESCRIPTOR_HEADER, Signature), 0, 0x100 };
+    for (size_t i = 0; i < sizeof(places) / sizeof(places[0]); i++) {
+        CAPTURE(i);
+        std::string file(FLASH_DESCRIPTOR_SIZE - 1, '\xFF');
+        put(file, places[i], FLASH_DESCRIPTOR_SIGNATURE, 4);
+        TreeModel model;
+        FfsParser parser(&model);
+        (void)parser.parse(toBytes(file));
+        const bool isDescriptor = i != 2;
+        CHECK(hasMessage(parser, "Input file is smaller than minimum descriptor size") == isDescriptor);
+    }
+}
+
 TEST_CASE("A flash chip that isn't in the table is named by its vendor, when the first byte of its ID tells it")
 {
     CHECK(str(jedecIdToUString(0xEF, 0x70, 0x19)) == "Winbond W25Q256JV-M");
