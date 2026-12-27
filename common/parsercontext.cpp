@@ -40,9 +40,11 @@ void ParserContext::reset(const UByteArray & image)
     unpackingBudget = std::max<UINT64>(MIN_UNPACKING_BUDGET, (UINT64)image.size() * MAX_UNPACKED_IMAGE_SIZES);
     unpackingBudget = std::min<UINT64>(unpackingBudget, MAX_JOINED_SIZE);
     unpackingStopped = false;
+    rangeHashingStopped = false;
     rowBudget = MAX_LISTED_ROWS;
     verifiedAcms = 0;
     verifiedSignatures = 0;
+    verifiedHashFiles = 0;
     verifiedVolumes = 0;
     verifiedQualcommImages = 0;
     verifiedManifests = 0;
@@ -176,6 +178,14 @@ bool ParserContext::mayVerifySignature()
     if (verifiedSignatures == MAX_VERIFIED_SIGNATURES)
         return false;
     verifiedSignatures += 1;
+    return true;
+}
+
+bool ParserContext::mayVerifyHashFile()
+{
+    if (verifiedHashFiles == MAX_VERIFIED_HASH_FILES)
+        return false;
+    verifiedHashFiles += 1;
     return true;
 }
 

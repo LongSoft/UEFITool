@@ -308,7 +308,7 @@ static const char* findHashedRanges(ParserContext & context, const FspComponent 
     }
     if (places.empty())
         return "it has no ranges";
-    return context.takeHashingBudget(total) ? NULL : "there is too much to hash";
+    return context.mayHashJoined(total) ? NULL : "there is too much to hash";
 }
 
 static bool isRightHash(const UByteArray & image, const FspRangePlaces & places, const FspHash & stored)

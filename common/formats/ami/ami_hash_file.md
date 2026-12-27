@@ -63,7 +63,8 @@ second address is 0 or above the first.
 
 ## What is verified
 
-The hash of each range, once the addresses of the image are known. The ranges of version 3 are hashed together. A range
+The hash of each range of the first `MAX_VERIFIED_HASH_FILES` (64) hash files of an image, those of Phoenix included,
+once the addresses of the image are known. The ranges of version 3 are hashed together. A range
 whose address and size are 0 or FFFFFFFFh isn't used.
 
 A range of version 1 or 2 that lies only partly in the image is not verified, and the part that is there is marked as

@@ -52,7 +52,9 @@ where the ranges of all used entries lie in the image.
 
 ## What is verified
 
-The hash of each range.
+The hash of each range of the first `MAX_VERIFIED_HASH_FILES` (64) hash files of an image, those of AMI included. The
+ranges share the limit of hashed bytes with all other protected ranges, and the message RANGE-021 tells when it is
+reached.
 
 ## Messages
 

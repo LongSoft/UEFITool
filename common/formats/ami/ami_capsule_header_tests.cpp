@@ -20,6 +20,7 @@
 #include "../../../tests/unit/image_helpers.h"
 #include "../../../tests/unit/unit_tests.h"
 #include "../../ffsparser.h"
+#include "../../parsercontext.h"
 #include "../../databases.h"
 #include "../../messages.h"
 #include "../../records.h"
@@ -585,6 +586,33 @@ TEST_CASE("An Aptio capsule signature that can't be verified says why, with a wa
         CHECK(messageLevel(parser, std::string("Aptio capsule signature isn't verified, ") + cases[i].reason)
               == MessageLevels::Warning);
         CHECK(messageLevel(parser, "is invalid") == -1);
+    }
+}
+
+TEST_CASE("The signature of an Aptio capsule isn't verified over too many areas or too much data")
+{
+    const std::string header = rsaSigned(0x10002, SIGNATURE_10002, ROOT_SIGNATURE_10002);
+    const UByteArray image = toBytes(imageWithCopy(header));
+    std::string manyAreas = header.substr(0, LAYOUT_OFFSET);
+    for (int i = 0; i < 1025; i++)
+        manyAreas += mapArea(0, 1, AMI_ROM_AREA_SIGNED);
+    manyAreas += std::string(sizeof(AMI_ROM_AREA), '\0');
+    const struct {
+        std::string header;
+        UINT64 budget;
+        const char* line;
+    } cases[] = {
+        { header, SIGNED_IMAGE_SIZE, "Signature: valid" },
+        { header, 0x100, "Signature: not verified, there is too much to hash" },
+        { manyAreas, SIGNED_IMAGE_SIZE, "Signature: not verified, its map has too many signed areas" },
+    };
+    for (size_t i = 0; i < sizeof(cases) / sizeof(cases[0]); i++) {
+        CAPTURE(i);
+        TreeModel model;
+        ParserContext context(&model);
+        context.hashingBudget = cases[i].budget;
+        const AptioSignature signature = verifyAptioSignature(context, toBytes(cases[i].header), image, true);
+        CHECK(str(signature.info.toString()).find(cases[i].line) == 0);
     }
 }
 

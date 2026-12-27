@@ -383,9 +383,12 @@ void verifyPhoenixHashFile(ParserContext & context, const UModelIndex & root,
         const UINT8 result = verifyRange(context, range);
         if (result == IntegrityResults::Valid)
             validRanges.insert(place);
-        const UByteArray blank((int)range.Size, (char)ERASED_BYTE);
         const bool isInvalid = result == IntegrityResults::Invalid;
-        const bool hasBlankHash = isInvalid && hashOf(range.AlgorithmId, blank) == range.Hash;
+        bool hasBlankHash = false;
+        if (isInvalid && mayHashRange(context, range.Source, range.Size)) {
+            const UByteArray blank((int)range.Size, (char)ERASED_BYTE);
+            hasBlankHash = hashOf(range.AlgorithmId, blank) == range.Hash;
+        }
         if (hasBlankHash && validRanges.count(place) > 0)
             continue;
         if (isInvalid) {

@@ -190,7 +190,7 @@ A signature that can't be verified says why in the info of its list, and has no 
 | The ranges of the list without a key aren't verified here | [AMI's hashed ROM layout](../ami/ami_hashed_rom_layout.md) in the image has hashes of them |
 | The key is shown, but not judged | the signature of the Intel PFR block around the manifest covers it, and that is verified there |
 | At most `MAX_VERIFIED_CONTROLLER_MANIFESTS` (16) manifests are verified | damaged data must not take forever |
-| The bytes hashed count for the one limit of all formats, `MAX_HASHED_IMAGE_SIZES` | the same |
+| The bytes hashed count for the one limit of all formats, `MAX_HASHED_IMAGE_SIZES`, and the parts that one hash joins have at most `MAX_JOINED_SIZE` bytes | the same |
 
 ## Not done yet
 

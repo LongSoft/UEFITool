@@ -224,6 +224,31 @@ static std::pair<UINT32, UINT8> invalidAt(const UINT32 offset)
     return std::make_pair(offset, (UINT8)IntegrityResults::Invalid);
 }
 
+TEST_CASE("Phoenix protected ranges are hashed up to a limit, and the rest isn't verified")
+{
+    const UINT32 rangeCount = 40;
+    std::string table = std::string("$HASHTBL") + std::string(4, '\0');
+    put(table, 8, rangeCount, 4);
+    for (UINT32 i = 0; i < rangeCount; i++)
+        table += hashEntry(std::string(SHA256_HASH_SIZE, '\x5A'), i, 0xF000);
+    std::vector<std::string> files;
+    files.push_back(
+        ffsFileWithGuid(std::string(PHOENIX_HASH_FILE_GUID.constData(), 16), EFI_FV_FILETYPE_RAW, table));
+    const UByteArray image = toBytes(topVolume(files));
+    TreeModel model;
+    FfsParser parser(&model);
+    REQUIRE(parser.parse(image) == U_SUCCESS);
+    CHECK(messageCount(parser, "Protected ranges are too much to hash, the rest isn't verified") == 1);
+    const std::vector<INTEGRITY_RECORD> records =
+        integrityOf(model, model.index(0, 0, firstItem(model, Types::Volume)));
+    REQUIRE(records.size() == rangeCount);
+    CHECK(records.front().result == IntegrityResults::Invalid);
+    CHECK(records.back().result == IntegrityResults::NotVerified);
+    CHECK(records.back().offset == rangeCount - 1);
+    CHECK_FALSE(hasMessage(parser, str(usprintf("Phoenix protected range [%Xh:", rangeCount - 1))));
+    CHECK(ParserInvariants(&model).verify(image).empty());
+}
+
 TEST_CASE("Phoenix hash file ranges count from the volume of the file where the flash has another order")
 {
     CHECK(resultOf(reorderedImage(firstVolume(), MAP_OFFSET, LARGE_SIZE), "") == validAt(0));

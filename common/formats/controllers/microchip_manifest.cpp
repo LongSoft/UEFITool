@@ -343,7 +343,7 @@ static const char* verifyControllerRanges(ParserContext & context, const UModelI
     if (signatureSize != modulus.size())
         return "its size doesn't fit the key";
 
-    if (!context.takeHashingBudget(total))
+    if (!context.mayHashJoined(total))
         return "there is too much to hash";
     UByteArray data;
     for (size_t i = 0; i < places.size(); i++)

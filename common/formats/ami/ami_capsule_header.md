@@ -117,6 +117,8 @@ CAP-016 when its signature isn't verified, with the reason. A copy has none for 
 - **Both paddings are tried.** PSS signatures come with the flag 1h, or from older capsules without it.
 - **An area the map lists twice is one range** of the integrity records, though the signed data holds it twice.
 - **The signed areas may overlap** a little in real maps, so they are bounded by twice the image, not by its size.
+- **At most 1024 signed areas** are read, and their bytes count for the limit of hashed bytes that all formats share.
+  Otherwise the signature is "not verified".
 
 ## Not done yet
 

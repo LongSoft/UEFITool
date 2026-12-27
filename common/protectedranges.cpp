@@ -155,11 +155,43 @@ bool isRangeInImage(ParserContext & context, const UModelIndex & root, const PRO
     return false;
 }
 
-UINT8 verifyRange(const ParserContext & context, const PROTECTED_RANGE & range)
+bool mayHashRange(ParserContext & context, const UModelIndex & source, const UINT64 size)
 {
-    const UByteArray hash = hashOf(range.AlgorithmId, context.openedImage.mid(range.Offset, range.Size));
-    if (hash.isEmpty())
+    if (context.takeHashingBudget(size))
+        return true;
+    if (!context.rangeHashingStopped)
+        context.msgWarning(ProtectedRangeMessages::TooMuchToHash,
+                           UString("Protected ranges are too much to hash, the rest isn't verified"), source);
+    context.rangeHashingStopped = true;
+    return false;
+}
+
+bool joinRanges(ParserContext & context, const std::vector<PROTECTED_RANGE> & ranges, const UINT32 hashes,
+                UByteArray & joined)
+{
+    UINT64 size = 0;
+    for (size_t i = 0; i < ranges.size(); i++)
+        size += ranges[i].Size;
+    joined.clear();
+    if (ranges.empty())
+        return true;
+    if (size > MAX_JOINED_SIZE || !mayHashRange(context, ranges[0].Source, size * hashes))
+        return false;
+    for (size_t i = 0; i < ranges.size(); i++)
+        joined += context.openedImage.mid(ranges[i].Offset, ranges[i].Size);
+    return true;
+}
+
+bool hasUnknownAlgorithm(const PROTECTED_RANGE & range)
+{
+    return hashOf(range.AlgorithmId, UByteArray()).isEmpty();
+}
+
+UINT8 verifyRange(ParserContext & context, const PROTECTED_RANGE & range)
+{
+    if (hasUnknownAlgorithm(range) || !mayHashRange(context, range.Source, range.Size))
         return IntegrityResults::NotVerified;
+    const UByteArray hash = hashOf(range.AlgorithmId, context.openedImage.mid(range.Offset, range.Size));
     return integrityResultOf(hash == range.Hash);
 }
 
@@ -233,12 +265,12 @@ static void verifyPostIbbRange(ParserContext & context, const UModelIndex & root
         return;
     }
     const UINT8 result = verifyRange(context, range);
-    if (result == IntegrityResults::NotVerified)
+    if (hasUnknownAlgorithm(range))
         context.msgWarning(ProtectedRangeMessages::PostIbbAlgorithmUnknown,
                            rangeText("Post-IBB", range)
                                + usprintf(" uses unknown hash algorithm %04Xh", range.AlgorithmId),
                            model->findByBase(range.Offset));
-    if (result != IntegrityResults::Valid)
+    if (result == IntegrityResults::Invalid)
         context.msgError(ProtectedRangeMessages::PostIbbHashInvalid, rangeMismatchText("Post-IBB", range),
                          model->findByBase(range.Offset));
     keepRangeResult(context, range, IntegrityMechanisms::BootGuardPostIbb, result);
@@ -252,7 +284,7 @@ static void verifyMicrosoftRange(ParserContext & context, const UModelIndex & ro
         return;
     }
     const UINT8 result = verifyRange(context, range);
-    if (result == IntegrityResults::NotVerified)
+    if (hasUnknownAlgorithm(range))
         context.msgWarning(ProtectedRangeMessages::MicrosoftAlgorithmUnknown,
                            rangeText("Microsoft PMDA", range)
                                + usprintf(" uses unknown hash algorithm %04Xh", range.AlgorithmId),
@@ -273,7 +305,7 @@ static void verifyBsisRange(ParserContext & context, const UModelIndex & root, P
         return;
     }
     const UINT8 result = verifyRange(context, range);
-    if (result == IntegrityResults::NotVerified)
+    if (hasUnknownAlgorithm(range))
         context.msgWarning(ProtectedRangeMessages::BsisAlgorithmUnknown,
                            rangeText(kind, range)
                                + usprintf(" uses unknown hash algorithm %04Xh", range.AlgorithmId),
@@ -298,10 +330,27 @@ static void verifyInsydeRange(ParserContext & context, const UModelIndex & root,
     keepRangeResult(context, range, IntegrityMechanisms::Insyde, result);
 }
 
+static UINT8 hashFileMechanism(const UINT8 type)
+{
+    switch (type) {
+        case PROTECTED_RANGE_VENDOR_HASH_AMI_V1:  return IntegrityMechanisms::AmiV1;
+        case PROTECTED_RANGE_VENDOR_HASH_AMI_V2:  return IntegrityMechanisms::AmiV2;
+        case PROTECTED_RANGE_VENDOR_HASH_AMI_V3:  return IntegrityMechanisms::AmiV3;
+        case PROTECTED_RANGE_VENDOR_HASH_PHOENIX: return IntegrityMechanisms::Phoenix;
+    }
+    return 0;
+}
+
 // Verifies the ranges of one item, all of one type. Those of the IBB were verified before
 static void verifyRangesOfItem(ParserContext & context, const UModelIndex & root,
                                const std::vector<PROTECTED_RANGE> & ranges)
 {
+    const UINT8 mechanism = hashFileMechanism(ranges[0].Type);
+    if (mechanism != 0 && !context.mayVerifyHashFile()) {
+        for (size_t i = 0; i < ranges.size(); i++)
+            keepUnplacedHash(context, ranges[i], mechanism);
+        return;
+    }
     switch (ranges[0].Type) {
         case PROTECTED_RANGE_VENDOR_HASH_AMI_V1:
         case PROTECTED_RANGE_VENDOR_HASH_AMI_V2:
@@ -372,10 +421,10 @@ static void verifyIbbSet(ParserContext & context, const UModelIndex & index, con
 {
     const std::vector<PROTECTED_RANGE> & protectedRanges = context.protectedRanges;
     const std::vector<PROTECTED_RANGE> & ibbHashes = context.ibbHashes;
-    UByteArray ibbParts;
+    std::vector<PROTECTED_RANGE> segments;
     for (size_t i = 0; i < protectedRanges.size(); i++) {
         if (isIbbSegmentOf(protectedRanges[i], ibbSet))
-            ibbParts += context.openedImage.mid(protectedRanges[i].Offset, protectedRanges[i].Size);
+            segments.push_back(protectedRanges[i]);
     }
     const UString set = oneOfSeveral ? usprintf(" of set %u", ibbSet) : UString();
     const UINT16 algorithms[] = { TCG_HASH_ALGORITHM_ID_SHA1, TCG_HASH_ALGORITHM_ID_SHA256,
@@ -390,8 +439,14 @@ static void verifyIbbSet(ParserContext & context, const UModelIndex & index, con
         break;
     }
 
+    const size_t algorithmCount = sizeof(algorithms) / sizeof(algorithms[0]);
+    UByteArray ibbParts;
+    if (!joinRanges(context, segments, (UINT32)algorithmCount, ibbParts)) {
+        recordIbbSet(context, ibbSet, protectedRanges.size(), resultAlgorithm, result);
+        return;
+    }
     UString computedHashes;
-    for (size_t a = 0; a < sizeof(algorithms) / sizeof(algorithms[0]); a++) {
+    for (size_t a = 0; a < algorithmCount; a++) {
         const UByteArray computed = hashOf(algorithms[a], ibbParts);
         computedHashes += UString("Computed IBB hash")
             + set

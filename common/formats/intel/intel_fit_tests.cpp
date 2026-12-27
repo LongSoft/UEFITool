@@ -349,6 +349,19 @@ TEST_CASE("Without a backup, the boot policy of the second boot block protects n
     }
 }
 
+TEST_CASE("Too many segments in the boot policy of the second boot block aren't verified")
+{
+    SecondPolicyImage blocks;
+    blocks.segments.insert(blocks.segments.end(), 70, blocks.segments[0]);
+    TreeModel model;
+    FfsParser parser(&model);
+    REQUIRE(parser.parse(blocks.bytes()) == U_SUCCESS);
+    CHECK_FALSE(hasMessage(parser, secondIbbMismatch));
+    CHECK(str(model.info(firstItem(model, Types::BootGuardBootPolicy)))
+              .find("\nIBB hash after a top swap: not verified\n  there is too much to hash")
+          != std::string::npos);
+}
+
 TEST_CASE("A FIT entry outside the image is a reference that leads nowhere, and says so")
 {
     // Below the image, above 4 GB, an unused entry, and a placeholder; the FIT file is at 48h

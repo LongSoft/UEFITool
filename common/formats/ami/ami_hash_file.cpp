@@ -229,7 +229,7 @@ static void verifyV1(ParserContext & context, const UModelIndex & root, PROTECTE
 // Firmware keeps a backup of its boot block at a lower address. Its range has the size of the boot block's, in
 // the same hash file or in the one of the second boot block. Whether the boot block that this range would be the
 // backup of is valid
-static bool isBackupOfValidBlock(const ParserContext & context, const PROTECTED_RANGE & range)
+static bool isBackupOfValidBlock(ParserContext & context, const PROTECTED_RANGE & range)
 {
     // The boot block is the topmost range of this size, so one more hash decides it, however many ranges there are
     PROTECTED_RANGE block = range;
@@ -301,21 +301,20 @@ static std::vector<PROTECTED_RANGE> bootBlockRangesV3(const ParserContext & cont
 
 // Firmware keeps a backup of its boot block, with a hash file of its own that can be older than the rest. Whether
 // the file of the boot block has a valid hash over all these ranges, and maybe over more behind them
-static bool isInBackupOfValidBlock(const ParserContext & context, const std::vector<PROTECTED_RANGE> & ranges)
+static bool isInBackupOfValidBlock(ParserContext & context, const std::vector<PROTECTED_RANGE> & ranges)
 {
     std::vector<PROTECTED_RANGE> block = bootBlockRangesV3(context);
     if (block.size() < ranges.size() || block[0].Source == ranges[0].Source)
         return false;
-    UByteArray data;
     for (size_t i = 0; i < block.size(); i++) {
         placeRangeInCopy(context, block[i]);
         if ((UINT64)block[i].Offset + block[i].Size > (UINT64)context.openedImage.size())
             return false;
         if (i < ranges.size() && (block[i].Offset != ranges[i].Offset || block[i].Size != ranges[i].Size))
             return false;
-        data += context.openedImage.mid(block[i].Offset, block[i].Size);
     }
-    return hashOf(TCG_HASH_ALGORITHM_ID_SHA256, data) == block[0].Hash;
+    UByteArray data;
+    return joinRanges(context, block, 1, data) && hashOf(TCG_HASH_ALGORITHM_ID_SHA256, data) == block[0].Hash;
 }
 
 static UModelIndex outermostVolumeAt(const TreeModel* model, const UINT32 base)
@@ -365,18 +364,17 @@ static UINT8 explainWrongHashV3(ParserContext & context, const std::vector<PROTE
 // The ranges are one check, which can't be done when one of them lies outside the image
 static void verifyV3(ParserContext & context, const UModelIndex & root, std::vector<PROTECTED_RANGE> ranges)
 {
-    UByteArray data;
     std::vector<PROTECTED_RANGE> inImage;
     for (size_t i = 0; i < ranges.size(); i++) {
         PROTECTED_RANGE & range = ranges[i];
         placeRangeInCopy(context, range);
         if (!isRangeInImage(context, root, range, "AMI v3"))
             continue;
-        data += context.openedImage.mid(range.Offset, range.Size);
         inImage.push_back(range);
     }
     UINT8 result = IntegrityResults::NotVerified;
-    if (inImage.size() == ranges.size()) {
+    UByteArray data;
+    if (inImage.size() == ranges.size() && joinRanges(context, inImage, 1, data)) {
         const bool isValid = hashOf(TCG_HASH_ALGORITHM_ID_SHA256, data) == ranges[0].Hash;
         result = integrityResultOf(isValid);
     }

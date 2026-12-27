@@ -174,6 +174,7 @@ enum ProtectedRangeMessage {
     BsisAlgorithmUnknown = MessageFormats::ProtectedRange + 18,
     BsisHashInvalid = MessageFormats::ProtectedRange + 19,
     SecondIbbHashInvalid = MessageFormats::ProtectedRange + 20,
+    TooMuchToHash = MessageFormats::ProtectedRange + 21,
 };
 }
 

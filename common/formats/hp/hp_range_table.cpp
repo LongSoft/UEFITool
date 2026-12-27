@@ -342,18 +342,19 @@ static KeySearch findKey(const ParserContext & context, const std::vector<UModel
 
 // What a signature covers, in the order it is hashed in, as offsets in the image
 struct CoveredRanges {
-    CoveredRanges() : diff(0), valid(false), innerTable(false) { }
+    CoveredRanges() : diff(0), valid(false), innerTable(false), tooLarge(false) { }
 
     std::vector<HP_RANGE> ranges; // Empty when the image doesn't hold all of them
     UINT64 diff;                  // What added to an offset gives the address
     bool valid;
     bool innerTable; // Another table lies inside the range
+    bool tooLarge;   // Not hashed, as the tables of the image name too much
 };
 
 // The image can lack the end of the flash, and then only the table's own place tells the addresses: it stands
 // 1000h in front of its first range. A signature that fits proves the ranges, whichever way they were found, but
 // one that doesn't fit the ranges found like this proves nothing
-static CoveredRanges findCoveredRanges(const ParserContext & context, const std::vector<UModelIndex> & tables,
+static CoveredRanges findCoveredRanges(ParserContext & context, const std::vector<UModelIndex> & tables,
                                        const VerifiedTable & verified, const UINT32 signature)
 {
     const UByteArray & image = context.openedImage;
@@ -383,6 +384,12 @@ static CoveredRanges findCoveredRanges(const ParserContext & context, const std:
                     break;
                 covered.innerTable = true;
             }
+            UINT64 size = 0;
+            for (size_t j = 0; j < ranges.size(); j++)
+                size += ranges[j].Size;
+            covered.tooLarge = !context.mayHashJoined(size);
+            if (covered.tooLarge)
+                return covered;
             UByteArray data;
             for (size_t j = 0; j < ranges.size(); j++)
                 data += image.mid(ranges[j].Address, ranges[j].Size);
@@ -475,6 +482,10 @@ static ItemInfo verifySignature(ParserContext & context, const VerifiedTable & v
     const char* label = signatureLabels[signature];
     const CoveredRanges covered = findCoveredRanges(context, tables, verified, signature);
     ItemInfo info;
+    if (covered.tooLarge) {
+        info.notVerified(label, "there is too much to hash");
+        return info;
+    }
     if (covered.ranges.empty()) {
         info.notVerified(label, "a range lies outside of the image");
         return info;

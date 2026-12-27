@@ -20,6 +20,7 @@
 #include "../../bytereader.h"
 #include "../../iteminfo.h"
 #include "../../parsercontext.h"
+#include "../../protectedranges.h"
 #include "../../resolver.h"
 #include "../../types.h"
 #include "../../utility.h"
@@ -938,7 +939,6 @@ static void verifySecondIbb(ParserContext & context, const UModelIndex & item, c
     const char* const label = "IBB hash after a top swap";
     ItemInfo line;
     const std::vector<PROTECTED_RANGE> segments = segmentsAfterSwap(context, item, ibb, blockSize);
-    UByteArray bytes;
     for (size_t i = 0; i < segments.size(); i++) {
         if (segments[i].Size == 0) {
             line.phrases(
@@ -947,7 +947,12 @@ static void verifySecondIbb(ParserContext & context, const UModelIndex & item, c
             context.model->addInfoLine(item, line.lines());
             return;
         }
-        bytes += context.openedImage.mid(segments[i].Offset, segments[i].Size);
+    }
+    UByteArray bytes;
+    if (!joinRanges(context, segments, (UINT32)ibb.hashes.size(), bytes)) {
+        line.notVerified(label, "there is too much to hash");
+        context.model->addInfoLine(item, line.lines());
+        return;
     }
     UINT16 algorithm = TCG_HASH_ALGORITHM_ID_NULL;
     const UINT8 result = compareIbbHashes(ibb, bytes, algorithm);

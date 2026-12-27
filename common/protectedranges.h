@@ -65,8 +65,19 @@ void placeRangeInCopy(const ParserContext & context, PROTECTED_RANGE & range);
 bool isRangeInImage(ParserContext & context, const UModelIndex & root, const PROTECTED_RANGE & range,
                     const char* kind);
 
+// Whether bytes of the image can still be hashed for the item that asks for it. An image can name any number of
+// ranges, so there is a limit, and one message tells when it is reached
+bool mayHashRange(ParserContext & context, const UModelIndex & source, const UINT64 size);
+
+// Joins the bytes of ranges in the image, for a number of hashes over all of them. False if that is too much
+bool joinRanges(ParserContext & context, const std::vector<PROTECTED_RANGE> & ranges, const UINT32 hashes,
+                UByteArray & joined);
+
+bool hasUnknownAlgorithm(const PROTECTED_RANGE & range);
+
 // One of IntegrityResults: what the stored hash of a range in the image is, not verified for an unknown algorithm
-UINT8 verifyRange(const ParserContext & context, const PROTECTED_RANGE & range);
+// or when there is too much to hash
+UINT8 verifyRange(ParserContext & context, const PROTECTED_RANGE & range);
 
 // The range with its kind and place, and what a message about a wrong hash says
 UString rangeText(const char* kind, const PROTECTED_RANGE & range);

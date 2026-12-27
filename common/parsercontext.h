@@ -155,6 +155,7 @@ enum {
 #define MAX_UNPACKED_BLOCKS 16 // Real images hold a few blocks of packed vendor data, crafted ones thousands
 #define MAX_VERIFIED_ITEMS  16 // Of a list whose items take long to verify, for the same reason
 #define MAX_VERIFIED_SIGNATURES    128 // Real images hold a few dozen
+#define MAX_VERIFIED_HASH_FILES    64  // Real images hold a few
 #define MAX_CONTROLLER_PUBLIC_KEYS 16 // Real images hold one or two
 #define MAX_HASHED_IMAGE_SIZES     16 // How often the size of the image is hashed or searched at most
 #define MAX_JOINED_SIZE            ((UINT64)INT32_MAX / 2) // Of a byte array that ranges or modules are joined to
@@ -194,9 +195,11 @@ struct ParserContext : public MessageSource {
           unpackedBlocks(0),
           unpackingBudget(MIN_UNPACKING_BUDGET),
           unpackingStopped(false),
+          rangeHashingStopped(false),
           rowBudget(MAX_LISTED_ROWS),
           verifiedAcms(0),
           verifiedSignatures(0),
+          verifiedHashFiles(0),
           verifiedVolumes(0),
           verifiedQualcommImages(0),
           verifiedManifests(0),
@@ -272,6 +275,8 @@ struct ParserContext : public MessageSource {
     // Asked before that many bytes are hashed or searched. All formats share one limit, so that a crafted image
     // with many entries for the same data can't multiply the work; returns false once it is reached
     bool takeHashingBudget(const UINT64 size);
+    // The same for parts of the image that are joined to hash them, whose sum a table can state
+    bool mayHashJoined(const UINT64 size) { return size <= MAX_JOINED_SIZE && takeHashingBudget(size); }
     UINT64 hashingBudget;
 
     // The blocks of packed vendor data of one image that are unpacked, 16 at most. Returns whether the item may be
@@ -283,12 +288,16 @@ struct ParserContext : public MessageSource {
     bool mayUnpack(const UModelIndex & index, const UINT64 unpackedSize);
     UINT64 unpackingBudget;
     bool unpackingStopped;
+    bool rangeHashingStopped; // By the same limit
     UINT32 rowBudget;         // The rows that the lists in the infos of one image can still have
     UINT32 verifiedAcms;      // Of one image, as each takes an RSA operation
     // Whether one more PKCS#7 signature or signed section of the image can be verified. An image chooses the keys
     // of these, and packed data can hold any number of them
     bool mayVerifySignature();
     UINT32 verifiedSignatures;
+    // The same for the hash files of vendors, for whose ranges the tree is searched
+    bool mayVerifyHashFile();
+    UINT32 verifiedHashFiles;
     UINT32 verifiedVolumes;   // Of one image, as each takes an RSA operation and a hash of the volume
     UINT32 verifiedQualcommImages; // Of one image, as each takes a signature for each of its certificates
     UINT32 verifiedManifests; // Of one image, ME manifests, as each takes an RSA operation

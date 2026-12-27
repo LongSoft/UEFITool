@@ -179,9 +179,11 @@ static const char* signedLayout(const UByteArray & header, const APTIO_CAPSULE_H
     return NULL;
 }
 
+static const size_t MAX_SIGNED_AREAS = 1024; // Each is compared with the others, and real maps have far fewer
+
 // The ranges the signature covers: the areas of the map with the signed attribute in its order, the header up to
 // the certificate's data if the flags say so, and the map with its last entry, whose size is 0
-static const char* signedRanges(const UByteArray & header, const UByteArray & image,
+static const char* signedRanges(ParserContext & context, const UByteArray & header, const UByteArray & image,
                                 std::vector<AptioSignedRange> & ranges)
 {
     const ByteReader reader(header);
@@ -207,8 +209,12 @@ static const char* signedRanges(const UByteArray & header, const UByteArray & im
         total += area.Size;
         if (total > 2 * (UINT64)image.size())
             return "its signed areas add up to twice the image";
+        if (ranges.size() == MAX_SIGNED_AREAS)
+            return "its map has too many signed areas";
         ranges.push_back(signedRange(false, area.Offset, area.Size));
     }
+    if (!context.mayHashJoined(total))
+        return "there is too much to hash";
     if (capsuleHeader.CapsuleHeader.Flags & APTIO_CAPSULE_FLAG_HEADER_SIGNED)
         ranges.push_back(signedRange(true, 0, CERTIFICATE_DATA_OFFSET));
     const UINT32 mapEnd = offset + sizeof(area);
@@ -276,8 +282,8 @@ static void verifyRoot(const UByteArray & header, const UINT32 flags, AptioSigna
     signature.info.result("Root signature", check == RSA_SIGNATURE_VALID);
 }
 
-static void verifyRsa2048(const UByteArray & header, const UByteArray & image, const bool imageIsCertain,
-                          AptioSignature & signature)
+static void verifyRsa2048(ParserContext & context, const UByteArray & header, const UByteArray & image,
+                          const bool imageIsCertain, AptioSignature & signature)
 {
     const ByteReader reader(header);
     EFI_CERT_BLOCK_RSA2048_SHA256 block;
@@ -294,7 +300,7 @@ static void verifyRsa2048(const UByteArray & header, const UByteArray & image, c
         notVerified(signature, "its hash isn't SHA-256");
         return;
     }
-    const char* reason = signedRanges(header, image, signature.ranges);
+    const char* reason = signedRanges(context, header, image, signature.ranges);
     if (reason != NULL) {
         signature.ranges.clear();
         notVerified(signature, reason);
@@ -325,7 +331,7 @@ static void verifyPkcs7(ParserContext & context, const UByteArray & header, cons
         signature.info.text("Signature", UString("not set"));
         return;
     }
-    const char* reason = signedRanges(header, image, signature.ranges);
+    const char* reason = signedRanges(context, header, image, signature.ranges);
     if (reason != NULL) {
         signature.ranges.clear();
         notVerified(signature, reason);
@@ -367,7 +373,7 @@ AptioSignature verifyAptioSignature(ParserContext & context, const UByteArray & 
         notVerified(signature, "its certificate type isn't known");
         return signature;
     }
-    verifyRsa2048(header, image, imageIsCertain, signature);
+    verifyRsa2048(context, header, image, imageIsCertain, signature);
     verifyRoot(header, flags, signature);
     return signature;
 }

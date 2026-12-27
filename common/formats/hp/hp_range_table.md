@@ -95,6 +95,8 @@ front of the version, so the table itself is covered in part only.
   of the second one for other data.
 - **Another table inside of a range gives no message.** The signature covers another volume then, which only its size
   tells.
+- **At most 16 tables are verified,** and their ranges count for the limit of hashed bytes that all formats share. Behind it
+  a signature is "not verified, there is too much to hash".
 
 ## Not done yet
 

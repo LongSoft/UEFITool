@@ -19,7 +19,9 @@
 #include "../../../tests/unit/image_helpers.h"
 #include "../../../tests/unit/unit_tests.h"
 #include "../../ffsparser.h"
+#include "../../parsercontext.h"
 #include "../../parserinvariants.h"
+#include "../../rawarea.h"
 #include "../../records.h"
 #include "../../treemodel.h"
 #include "../../types.h"
@@ -536,6 +538,21 @@ TEST_CASE("Data that only starts like HP's signed range table stays padding")
         REQUIRE(parser.parse(toBytes(hpRangeImage(hpControllerFirmware(), table))) == U_SUCCESS);
         CHECK_FALSE(firstItem(model, Types::HpRangeTable).isValid());
     }
+}
+
+TEST_CASE("The ranges of HP's signed range table aren't hashed when there is too much of them")
+{
+    TreeModel model;
+    ParserContext context(&model);
+    context.openedImage = toBytes(hpRangeImage(smscControllerFirmware(), hpRangeTableV2()));
+    const UModelIndex image = model.addItem(0, Types::Image, Subtypes::UefiImage, UString("Image"), UString(),
+                                            UString(), UByteArray(), context.openedImage, UByteArray());
+    parseRawArea(context, image);
+    context.hashingBudget = 0x100;
+    verifyHpRangeTables(context);
+    const std::string info = str(model.info(firstItem(model, Types::HpRangeTable)));
+    CHECK(info.find("Table signature: valid") != std::string::npos);
+    CHECK(info.find("Signature 1: not verified, there is too much to hash") != std::string::npos);
 }
 
 TEST_SUITE_END();

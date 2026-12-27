@@ -249,7 +249,11 @@ Read this before writing parser code. `AGENTS.md` has the rules themselves.
   region that ends in the middle of the marker, with more bytes behind it in the file.
 - A program takes a field from the record of an item, never from a fixed place in its header: headers come in more
   than one size.
-- Checks that hash data named by a table go through `takeHashingBudget`.
+- Checks that hash data named by a table go through `takeHashingBudget`, and what is joined to be hashed through
+  `mayHashJoined`. Unpacked data goes through `mayUnpack` before it is kept, a signature through
+  `mayVerifySignature`, and a long list in an info through `RowLimit`.
+- One limit for each table isn't enough: packed data can hold thousands of tables that each stay below it. The
+  limits that count belong to the image, in `ParserContext`.
 - A `std::map` with an index as its key is for looking up only. Its order differs between builds, so never print
   it.
 - An info that ends in a line break gets more lines with `TreeModel::addInfoLine`.

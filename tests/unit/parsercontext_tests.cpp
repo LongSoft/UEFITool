@@ -88,6 +88,22 @@ TEST_CASE("A section stays packed when the image would unpack to too much")
     }
 }
 
+TEST_CASE("The signatures and the hash files of an image are verified up to a limit")
+{
+    TreeModel model;
+    ParserContext context(&model);
+    for (int round = 0; round < 2; round++) {
+        CAPTURE(round);
+        context.reset(UByteArray(0x100, '\xFF'));
+        for (int i = 0; i < MAX_VERIFIED_SIGNATURES; i++)
+            REQUIRE(context.mayVerifySignature());
+        CHECK_FALSE(context.mayVerifySignature());
+        for (int i = 0; i < MAX_VERIFIED_HASH_FILES; i++)
+            REQUIRE(context.mayVerifyHashFile());
+        CHECK_FALSE(context.mayVerifyHashFile());
+    }
+}
+
 TEST_CASE("An image starts with nothing known of the one before it")
 {
     TreeModel model;

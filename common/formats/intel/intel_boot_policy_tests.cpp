@@ -663,6 +663,27 @@ TEST_CASE("The post-IBB hash covers the outermost volume with the DXE core, what
     }
 }
 
+TEST_CASE("An IBB whose segments are too much to hash isn't verified")
+{
+    const SegmentList segments(20, std::make_pair(0xFFFF0000U, 0x10000U));
+    const UByteArray image =
+        manifestImage(std::vector<std::string>(1, bootPolicyV1(std::string(SHA256_HASH_SIZE, 'Z'), segments)),
+                      std::vector<size_t>(1, 0));
+    TreeModel model;
+    FfsParser parser(&model);
+    REQUIRE(parser.parse(image) == U_SUCCESS);
+    const std::vector<INTEGRITY_RECORD> integrity = ibbRecords(model, 1);
+    REQUIRE(integrity.size() == 1);
+    CHECK(integrity[0].offset == 0);
+    CHECK(integrity[0].size == image.size());
+    CHECK(integrity[0].algorithm == TCG_HASH_ALGORITHM_ID_SHA256);
+    CHECK(integrity[0].result == IntegrityResults::NotVerified);
+    CHECK(messageCount(parser, "Protected ranges are too much to hash, the rest isn't verified") == 1);
+    CHECK_FALSE(hasMessage(parser, "Boot Guard IBB SHA256 hash mismatch"));
+    CHECK_FALSE(parser.getSecurityInfo().contains("Computed IBB hash"));
+    CHECK(ParserInvariants(&model).verify(image).empty());
+}
+
 TEST_CASE("A segment a Boot Policy lists twice is one integrity record")
 {
     // The ACM hashes the segment twice, so the hash covers its bytes twice over
