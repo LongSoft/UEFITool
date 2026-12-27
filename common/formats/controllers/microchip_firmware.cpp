@@ -188,7 +188,7 @@ static void describeHashes(const MicrochipLayout & layout, const MicrochipPart &
         item.addError(ControllerMessages::MicrochipCodeHashInvalid, "code hash is invalid");
 }
 
-static void describeSignatures(const MicrochipLayout & layout, const std::string & key,
+static void describeSignatures(ParserContext & context, const MicrochipLayout & layout, const std::string & key,
                                const MicrochipPart & header, const MicrochipPart & code,
                                ControllerFirmwareInfo & item)
 {
@@ -197,10 +197,15 @@ static void describeSignatures(const MicrochipLayout & layout, const std::string
     item.addKey("ECDSA header signature", header.signature);
     item.addKey("ECDSA code signature", code.signature);
     const UINT16 algorithm = layout.hashAlgorithm;
-    if (key.empty()) {
+    const char* notVerified = NULL;
+    if (key.empty())
+        notVerified = "the firmware doesn't hold the key";
+    else if (!context.mayVerifySignature())
+        notVerified = "the image has too many signatures";
+    if (notVerified) {
         item.addSignature(algorithm, IntegrityResults::NotVerified, header.covered, header.ownSignature);
         item.addSignature(algorithm, IntegrityResults::NotVerified, code.covered, code.ownSignature);
-        item.results.notVerified("Signature", "the firmware doesn't hold the key");
+        item.results.notVerified("Signature", notVerified);
         return;
     }
     const bool headerValid = isSignatureValid(key, header.signature, header.data);
@@ -262,7 +267,7 @@ USTATUS parseMicrochipFirmware(ParserContext & context, const UByteArray & data,
         std::string key;
         if (layout.keyOffset != 0)
             key = byteString(data.mid(layout.keyOffset, layout.signatureSize));
-        describeSignatures(layout, key, headerPart, codePart, item);
+        describeSignatures(context, layout, key, headerPart, codePart, item);
     }
     addControllerFirmware(context, data, localOffset, parent, item);
     return U_SUCCESS;

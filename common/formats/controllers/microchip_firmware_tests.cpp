@@ -19,6 +19,7 @@
 #include "../../../tests/unit/unit_tests.h"
 #include "../../crypto/sha2.h"
 #include "../../ffsparser.h"
+#include "../../parsercontext.h"
 #include "../../parserinvariants.h"
 #include "../../treemodel.h"
 #include "../../types.h"
@@ -277,6 +278,21 @@ TEST_CASE("The start of Microchip controller firmware stays padding when the res
         CHECK(countItems(model, Types::EmbeddedControllerFirmware) == 0);
         CHECK(ParserInvariants(&model).verify(image).empty());
     }
+}
+
+TEST_CASE("The signatures of Microchip controller firmware aren't verified behind too many others")
+{
+    TreeModel model;
+    ParserContext context(&model);
+    const UByteArray firmware = toBytes(microchipFirmware(microchipCases[9]));
+    const UModelIndex image = model.addItem(0, Types::Image, Subtypes::UefiImage, UString("Image"), UString(),
+                                            UString(), UByteArray(), firmware, UByteArray());
+    for (int i = 0; i < MAX_VERIFIED_SIGNATURES; i++)
+        REQUIRE(context.mayVerifySignature());
+    REQUIRE(parseMicrochipFirmware(context, firmware, 0, image) == U_SUCCESS);
+    const std::string info = str(model.info(firstItem(model, Types::EmbeddedControllerFirmware)));
+    CHECK(info.find("Signature: not verified, the image has too many signatures") != std::string::npos);
+    CHECK(info.find("Header signature") == std::string::npos);
 }
 
 TEST_SUITE_END();

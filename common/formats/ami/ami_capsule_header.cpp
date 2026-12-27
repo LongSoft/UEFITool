@@ -309,7 +309,7 @@ static void verifyRsa2048(const UByteArray & header, const UByteArray & image, c
 }
 
 // A PKCS#7 certificate holds a bare SignedData of the same data, and no root key
-static void verifyPkcs7(const UByteArray & header, const UByteArray & image,
+static void verifyPkcs7(ParserContext & context, const UByteArray & header, const UByteArray & image,
                         const WIN_CERTIFICATE_UEFI_GUID & certificate, const bool imageIsCertain,
                         AptioSignature & signature)
 {
@@ -331,8 +331,9 @@ static void verifyPkcs7(const UByteArray & header, const UByteArray & image,
         notVerified(signature, reason);
         return;
     }
-    const Pkcs7Signature pkcs7 = verifyPkcs7Signature(header.mid((int)CERTIFICATE_DATA_OFFSET, (int)dataSize),
-                                                      signedData(header, image, signature.ranges));
+    const Pkcs7Signature pkcs7 =
+        verifyPkcs7Signature(context, header.mid((int)CERTIFICATE_DATA_OFFSET, (int)dataSize),
+                             signedData(header, image, signature.ranges));
     addPkcs7Signer(signature.info, pkcs7);
     if (pkcs7.notVerified != NULL) {
         notVerified(signature, pkcs7.notVerified);
@@ -341,7 +342,8 @@ static void verifyPkcs7(const UByteArray & header, const UByteArray & image,
     setResult(signature, pkcs7.result == IntegrityResults::Valid, imageIsCertain);
 }
 
-AptioSignature verifyAptioSignature(const UByteArray & header, const UByteArray & image, const bool imageIsCertain)
+AptioSignature verifyAptioSignature(ParserContext & context, const UByteArray & header, const UByteArray & image,
+                                    const bool imageIsCertain)
 {
     AptioSignature signature;
     const ByteReader reader(header);
@@ -358,7 +360,7 @@ AptioSignature verifyAptioSignature(const UByteArray & header, const UByteArray 
         return signature;
     }
     if (type == EFI_CERT_TYPE_PKCS7_GUID) {
-        verifyPkcs7(header, image, certificate, imageIsCertain, signature);
+        verifyPkcs7(context, header, image, certificate, imageIsCertain, signature);
         return signature;
     }
     if (type != EFI_CERT_TYPE_RSA2048_SHA256_GUID) {
@@ -477,7 +479,7 @@ USTATUS parseAmiCapsuleHeader(ParserContext & context, const UModelIndex & index
     UModelIndex image;
     const bool hasHashes = (header.CapsuleHeader.Flags & APTIO_CAPSULE_FLAG_HMFT) != 0;
     if (isSigned && hasHashes)
-        signature = verifyAptioSignature(data, UByteArray(), true);
+        signature = verifyAptioSignature(context, data, UByteArray(), true);
     else if (isSigned) {
         const UByteArray imageData = aptioHeaderImage(model, index, header, image);
         // An item of the image's size is the image, the start of a larger file only may be
@@ -485,7 +487,7 @@ USTATUS parseAmiCapsuleHeader(ParserContext & context, const UModelIndex & index
         if (imageData.isEmpty())
             notVerified(signature, "the image it signs isn't found");
         else
-            signature = verifyAptioSignature(data, imageData, imageIsCertain);
+            signature = verifyAptioSignature(context, data, imageData, imageIsCertain);
     }
     info.add(signature.info);
     const UModelIndex headerIndex =

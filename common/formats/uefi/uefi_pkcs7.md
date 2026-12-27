@@ -87,6 +87,8 @@ followed to the next one, up to a certificate that names itself, the root, or to
   shapes are "not verified" until an image uses them.
 - **The DER reader is strict where it costs nothing.** An element must lie in the one around it, its tag must fit in a
   byte, and its length must be definite and fit in 4 bytes. Bytes behind the SignedData structure are left alone.
+- **At most `MAX_VERIFIED_SIGNATURES` (128) signatures** of an image are verified, as each can have a key of its own and
+  a certificate for each step. The rest are "not verified, the image has too many signatures".
 
 ## Not done yet
 

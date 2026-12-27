@@ -42,6 +42,7 @@ void ParserContext::reset(const UByteArray & image)
     unpackingStopped = false;
     rowBudget = MAX_LISTED_ROWS;
     verifiedAcms = 0;
+    verifiedSignatures = 0;
     verifiedVolumes = 0;
     verifiedQualcommImages = 0;
     verifiedManifests = 0;
@@ -168,6 +169,14 @@ void ParserContext::parseUnpackedData(const UModelIndex & index, const UByteArra
     setUnpackedData(index, unpacked, algorithm);
     if (mayUnpack(index))
         searchUnpackedData(index);
+}
+
+bool ParserContext::mayVerifySignature()
+{
+    if (verifiedSignatures == MAX_VERIFIED_SIGNATURES)
+        return false;
+    verifiedSignatures += 1;
+    return true;
 }
 
 void ParserContext::deferReference(const UModelIndex & source, const UINT32 field, const UINT8 width,

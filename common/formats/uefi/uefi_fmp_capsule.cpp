@@ -44,8 +44,8 @@ static bool readImageHeader(const ByteReader & reader, const UINT32 offset, UEFI
 
 // Only a certificate of the known kind tells a signature from the start of an image, as headers of version 2 don't
 // say whether there is one. It signs the image behind it, and then the monotonic count in front of it
-static UINT32 readAuthentication(const UByteArray & content, const UINT32 offset, const UINT64 end,
-                                 FmpCapsule & capsule)
+static UINT32 readAuthentication(ParserContext & context, const UByteArray & content, const UINT32 offset,
+                                 const UINT64 end, FmpCapsule & capsule)
 {
     UEFI_FMP_AUTHENTICATION authentication;
     const ByteReader reader(content);
@@ -62,7 +62,7 @@ static UINT32 readAuthentication(const UByteArray & content, const UINT32 offset
     const UByteArray signature = content.mid((int)certificateOffset, (int)(offset + size - certificateOffset));
     const UByteArray signedData =
         content.mid((int)(offset + size), (int)(end - offset - size)) + content.mid((int)offset, (int)countSize);
-    const Pkcs7Signature result = verifyPkcs7Signature(signature, signedData);
+    const Pkcs7Signature result = verifyPkcs7Signature(context, signature, signedData);
 
     ItemInfo & info = capsule.payloadInfo;
     info.number("Monotonic count", authentication.MonotonicCount);
@@ -93,7 +93,7 @@ static UINT32 readVersion(const UByteArray & content, const UINT32 offset, const
     return version.HeaderSize;
 }
 
-static FmpCapsule::Result readPayload(const UByteArray & content, FmpCapsule & capsule)
+static FmpCapsule::Result readPayload(ParserContext & context, const UByteArray & content, FmpCapsule & capsule)
 {
     const ByteReader reader(content);
     UEFI_FMP_IMAGE_HEADER header;
@@ -119,14 +119,14 @@ static FmpCapsule::Result readPayload(const UByteArray & content, FmpCapsule & c
     }
     if (header.UpdateVendorCodeSize != 0)
         info.size("Vendor code size", header.UpdateVendorCodeSize);
-    capsule.imageOffset += readAuthentication(content, capsule.imageOffset, imageEnd, capsule);
+    capsule.imageOffset += readAuthentication(context, content, capsule.imageOffset, imageEnd, capsule);
     capsule.imageOffset += readVersion(content, capsule.imageOffset, imageEnd, info);
     capsule.imageSize = (UINT32)(imageEnd - capsule.imageOffset);
     capsule.vendorCodeSize = header.UpdateVendorCodeSize;
     return FmpCapsule::Valid;
 }
 
-void readFmpCapsule(const UByteArray & content, FmpCapsule & capsule)
+void readFmpCapsule(ParserContext & context, const UByteArray & content, FmpCapsule & capsule)
 {
     const ByteReader reader(content);
     UEFI_FMP_CAPSULE_HEADER header;
@@ -155,7 +155,7 @@ void readFmpCapsule(const UByteArray & content, FmpCapsule & capsule)
         || !reader.fits(offset, 1))
         return;
     capsule.payloadOffset = (UINT32)offset;
-    capsule.result = readPayload(content, capsule);
+    capsule.result = readPayload(context, content, capsule);
     if (capsule.result != FmpCapsule::Valid)
         capsule.payloadOffset = 0;
 }

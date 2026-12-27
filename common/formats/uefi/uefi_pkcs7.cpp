@@ -16,6 +16,7 @@
 
 #include "../../certificates.h"
 #include "../../crypto/rsa.h"
+#include "../../parsercontext.h"
 #include "../../records.h"
 #include "../../utility.h"
 
@@ -287,14 +288,18 @@ static void followIssuers(const UByteArray & der, const SignedDataParts & parts,
         result.chainResult = verifyCertificateChain(chain);
 }
 
-static Pkcs7Signature verifySignature(const UByteArray & signature, const bool dataInside, const UByteArray & data)
+static Pkcs7Signature verifySignature(ParserContext & context, const UByteArray & signature, const bool dataInside,
+                                      const UByteArray & data)
 {
     Pkcs7Signature result;
     result.result = IntegrityResults::NotVerified;
     result.hashAlgorithm = 0;
-    result.notVerified = CANT_BE_READ;
+    result.notVerified = "the image has too many signatures";
     result.rootMissing = false;
     result.chainResult = IntegrityResults::NotVerified;
+    if (!context.mayVerifySignature())
+        return result;
+    result.notVerified = CANT_BE_READ;
     DerElement signedData;
     if (!signedDataOf(signature, signedData))
         return result;
@@ -319,14 +324,14 @@ static Pkcs7Signature verifySignature(const UByteArray & signature, const bool d
     return result;
 }
 
-Pkcs7Signature verifyPkcs7Signature(const UByteArray & signature, const UByteArray & data)
+Pkcs7Signature verifyPkcs7Signature(ParserContext & context, const UByteArray & signature, const UByteArray & data)
 {
-    return verifySignature(signature, false, data);
+    return verifySignature(context, signature, false, data);
 }
 
-Pkcs7Signature verifyPkcs7SignatureOfContent(const UByteArray & signature)
+Pkcs7Signature verifyPkcs7SignatureOfContent(ParserContext & context, const UByteArray & signature)
 {
-    return verifySignature(signature, true, UByteArray());
+    return verifySignature(context, signature, true, UByteArray());
 }
 
 void addPkcs7Signer(ItemInfo & info, const Pkcs7Signature & signature)

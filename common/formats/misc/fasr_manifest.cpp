@@ -278,11 +278,13 @@ UINT32 fasrManifestSize(RawAreaSearch & search, const UINT32 offset)
 }
 
 // The signature is a PKCS#7 SignedData of everything in front of its size field
-static ItemProtection addFasrSignature(ItemInfo & info, const UByteArray & data, const FasrManifest & manifest)
+static ItemProtection addFasrSignature(ParserContext & context, ItemInfo & info, const UByteArray & data,
+                                       const FasrManifest & manifest)
 {
     const UINT32 signatureStart = manifest.header.SignatureOffset + (UINT32)sizeof(manifest.signatureSize);
     const UByteArray signature = data.mid((int)signatureStart, (int)manifest.signatureSize);
-    const Pkcs7Signature result = verifyPkcs7Signature(signature, data.left((int)manifest.header.SignatureOffset));
+    const UByteArray signedData = data.left((int)manifest.header.SignatureOffset);
+    const Pkcs7Signature result = verifyPkcs7Signature(context, signature, signedData);
     addPkcs7Signer(info, result);
     if (result.notVerified)
         info.notVerified("Signature", result.notVerified);
@@ -320,7 +322,7 @@ USTATUS parseFasrManifest(ParserContext & context, const UByteArray & data, cons
         info.result("PCR values", isValid);
     }
     info.hex("Signature size", manifest.signatureSize);
-    const ItemProtection protection = addFasrSignature(info, data, manifest);
+    const ItemProtection protection = addFasrSignature(context, info, data, manifest);
 
     const int headerSize = (int)sizeof(FASR_MANIFEST_HEADER);
     const UModelIndex item =

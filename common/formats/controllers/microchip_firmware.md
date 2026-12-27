@@ -72,6 +72,7 @@ CTRL-004 to CTRL-008, listed in `messages.md`.
 - **Zeros in the place of the key mean that the firmware isn't signed.** The place stays there, so the size is the same.
 - **Firmware of version 0 with a wrong hash of its header and encrypted code has signatures there instead.** Nothing else
   tells the two apart, so a damaged header of such firmware isn't reported.
+- **Its signatures count for the limit of all signatures** of an image, `MAX_VERIFIED_SIGNATURES` (128).
 
 ## Not done yet
 

@@ -84,7 +84,7 @@ struct FmpCapsule {
     ItemInfo payloadInfo;
 };
 
-void readFmpCapsule(const UByteArray & content, FmpCapsule & capsule);
+void readFmpCapsule(ParserContext & context, const UByteArray & content, FmpCapsule & capsule);
 // Adds the payload of a valid capsule, with the image in it, and records what its signature covers
 USTATUS parseFmpPayload(ParserContext & context, const FmpCapsule & fmp, const UModelIndex & capsule);
 

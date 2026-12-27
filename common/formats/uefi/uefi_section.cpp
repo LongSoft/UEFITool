@@ -404,7 +404,7 @@ USTATUS parseCompressedSectionHeader(ParserContext & context, const UByteArray &
 // certificate, made with the key in the certificate and the exponent 65537. Key and signature are big-endian. A
 // section built with room for a signature that was never made keeps erased bytes there. Returns the result, or 0
 // without a signature
-static UINT8 addRsa2048Sha256Signature(const EFI_CERT_BLOCK_RSA2048_SHA256 & certificate,
+static UINT8 addRsa2048Sha256Signature(ParserContext & context, const EFI_CERT_BLOCK_RSA2048_SHA256 & certificate,
                                        const UByteArray & signedData, ItemInfo & info)
 {
     const UByteArray signature(reinterpret_cast<const char*>(certificate.Signature),
@@ -422,6 +422,10 @@ static UINT8 addRsa2048Sha256Signature(const EFI_CERT_BLOCK_RSA2048_SHA256 & cer
     }
     if (signedData.isEmpty()) {
         info.notVerified("Signature", "the section holds no data");
+        return IntegrityResults::NotVerified;
+    }
+    if (!context.mayVerifySignature()) {
+        info.notVerified("Signature", "the image has too many signatures");
         return IntegrityResults::NotVerified;
     }
     const rsa_signature_check check =
@@ -442,6 +446,7 @@ static UINT8 addRsa2048Sha256Signature(const EFI_CERT_BLOCK_RSA2048_SHA256 & cer
 struct GuidedSectionFacts {
     GuidedSectionFacts()
         : dataOffset(0),
+          certificateOffset(0),
           signature(0),
           signedSection(false),
           noAuthStatus(false),
@@ -455,7 +460,8 @@ struct GuidedSectionFacts {
           invalidCompressedSize(false)
     { }
     UINT32 dataOffset;
-    UINT8 signature; // The result for the one in an RSA2048/SHA256 certificate, or 0
+    UINT32 certificateOffset; // Of an RSA2048/SHA256 certificate, or 0
+    UINT8 signature;          // The result for the one in it, or 0
     ItemInfo info;
     UString leakedKey;
     bool signedSection;
@@ -535,7 +541,7 @@ static bool checkRsa2048Sha256Section(const UByteArray & section, const UINT32 h
     if (!ByteReader(section).read(headerSize, certificate))
         return true;
     facts.leakedKey = leakedKeyLookup(rsa2048PublicKeyPem(certificate.PublicKey));
-    facts.signature = addRsa2048Sha256Signature(certificate, section.mid(certificateEnd), facts.info);
+    facts.certificateOffset = headerSize;
     return true;
 }
 
@@ -688,6 +694,11 @@ USTATUS parseGuidedSectionHeader(ParserContext & context, const UByteArray & sec
         return U_INVALID_SECTION;
     if (probe)
         return U_SUCCESS;
+    EFI_CERT_BLOCK_RSA2048_SHA256 certificate;
+    if (facts.certificateOffset != 0 && reader.read(facts.certificateOffset, certificate)) {
+        const UByteArray signedData = section.mid(facts.certificateOffset + sizeof(certificate));
+        facts.signature = addRsa2048Sha256Signature(context, certificate, signedData, facts.info);
+    }
 
     ItemInfo info;
     info.text("Section GUID", guidToUString(guid, false));

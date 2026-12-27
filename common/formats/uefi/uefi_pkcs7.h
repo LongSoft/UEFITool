@@ -22,6 +22,8 @@
 #include "../../ubytearray.h"
 #include "../../ustring.h"
 
+struct ParserContext;
+
 // What verifying a signature found
 struct Pkcs7Signature {
     UINT8 result;            // One of IntegrityResults
@@ -35,10 +37,12 @@ struct Pkcs7Signature {
     UINT8 chainResult;            // One of IntegrityResults: whether each certificate is signed by the next one
 };
 
-// Verifies a SignedData structure, bare or in a ContentInfo, that signs data kept apart from it
-Pkcs7Signature verifyPkcs7Signature(const UByteArray & signature, const UByteArray & data);
+// Verifies a SignedData structure, bare or in a ContentInfo, that signs data kept apart from it. An image has only
+// some of its signatures verified, as each takes several RSA operations
+Pkcs7Signature verifyPkcs7Signature(ParserContext & context, const UByteArray & signature,
+                                    const UByteArray & data);
 // Verifies one that holds the data it signs
-Pkcs7Signature verifyPkcs7SignatureOfContent(const UByteArray & signature);
+Pkcs7Signature verifyPkcs7SignatureOfContent(ParserContext & context, const UByteArray & signature);
 // Adds lines about the signer and those who vouch for it. No root is trusted: the lines only say what is there
 void addPkcs7Signer(ItemInfo & info, const Pkcs7Signature & signature);
 // The data a SignedData structure holds, empty when it holds none or can't be read

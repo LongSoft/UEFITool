@@ -133,6 +133,8 @@ first, and taken for other data when they don't fit it.
 - **Sections of older Phoenix files** follow each other without alignment, and are read where they are.
 - **What an image unpacks to is limited** to `MIN_UNPACKING_BUDGET` (256 MB), or to 4 times the size of a larger image.
   A section that goes over it stays packed, with the message RAW-008, and so does every packed one behind it.
+- **At most `MAX_VERIFIED_SIGNATURES` (128) signatures** of an image are verified, those of sections with a signature,
+  PKCS#7 ones and those of Microchip's firmware taken together. The rest are "not verified".
 
 ## Not done yet
 

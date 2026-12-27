@@ -249,23 +249,27 @@ static UByteArray signedVariable(const KeyFile & file, const UINT8 attributes, c
 }
 
 // Some signatures hold what they cover, and others only its hash
-static Pkcs7Signature verifyVariable(const UByteArray & signature, const UByteArray & data)
+static Pkcs7Signature verifyVariable(ParserContext & context, const UByteArray & signature,
+                                     const UByteArray & data)
 {
     if (pkcs7Content(signature) == data)
-        return verifyPkcs7SignatureOfContent(signature);
-    return verifyPkcs7Signature(signature, data);
+        return verifyPkcs7SignatureOfContent(context, signature);
+    return verifyPkcs7Signature(context, signature, data);
 }
 
-static void addVariableSignature(ItemInfo & info, const KeyFile & file, const UByteArray & signature,
-                                 const UByteArray & time, const UByteArray & value)
+static void addVariableSignature(ParserContext & context, ItemInfo & info, const KeyFile & file,
+                                 const UByteArray & signature, const UByteArray & time, const UByteArray & value)
 {
     if (signature.isEmpty()) {
         info.text("Signature", UString("none"));
         return;
     }
-    Pkcs7Signature result = verifyVariable(signature, signedVariable(file, KEY_VARIABLE_ATTRIBUTES, time, value));
-    if (result.result != IntegrityResults::Valid)
-        result = verifyVariable(signature, signedVariable(file, KEY_VARIABLE_APPEND_ATTRIBUTES, time, value));
+    Pkcs7Signature result =
+        verifyVariable(context, signature, signedVariable(file, KEY_VARIABLE_ATTRIBUTES, time, value));
+    if (result.result != IntegrityResults::Valid) {
+        const UByteArray appended = signedVariable(file, KEY_VARIABLE_APPEND_ATTRIBUTES, time, value);
+        result = verifyVariable(context, signature, appended);
+    }
     if (result.notVerified != NULL)
         info.notVerified("Signature", result.notVerified);
     else
@@ -300,7 +304,7 @@ USTATUS parseSecureBootKeyFile(ParserContext & context, const UByteArray & fileG
     info.text("Variable", UString(file->variable));
     info.text("Time", efiTimeToUString(header.TimeStamp));
     info.number("Signature lists", lists.size());
-    addVariableSignature(info, *file, data.mid(sizeof(header), (int)(headerSize - sizeof(header))),
+    addVariableSignature(context, info, *file, data.mid(sizeof(header), (int)(headerSize - sizeof(header))),
                          data.left(sizeof(header.TimeStamp)), value);
     const UModelIndex keysIndex = context.model->addItem(context.model->headerSize(index), Types::SecureBootKeys,
                                                          0, UString("Secure Boot keys"), UString(), info.lines(),

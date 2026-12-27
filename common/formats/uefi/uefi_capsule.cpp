@@ -132,7 +132,7 @@ static USTATUS parseUefiCapsule(ParserContext & context, const UByteArray & caps
     FmpCapsule fmp;
     const bool isFmp = capsule.startsWith(EFI_FMP_CAPSULE_GUID);
     if (isFmp) {
-        readFmpCapsule(capsule.mid(headerSize, imageSize), fmp);
+        readFmpCapsule(context, capsule.mid(headerSize, imageSize), fmp);
         info.add(fmp.capsuleInfo);
         headerSize += fmp.payloadOffset;
     }
@@ -276,7 +276,7 @@ static USTATUS parseAptioCapsule(ParserContext & context, const UByteArray & cap
     const UINT32 imageOffset = (UINT32)body.size() - imageSize;
     AptioSignature signature;
     if (signedCapsule) {
-        signature = verifyAptioSignature(headerData, body.mid(imageOffset, imageSize), imageOffset == 0);
+        signature = verifyAptioSignature(context, headerData, body.mid(imageOffset, imageSize), imageOffset == 0);
         info.add(signature.info);
     }
     const UINT8 subtype = signedCapsule ? Subtypes::AptioSignedCapsule : Subtypes::AptioUnsignedCapsule;

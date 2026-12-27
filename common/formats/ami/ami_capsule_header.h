@@ -90,7 +90,7 @@ struct AptioSignature {
 
 // Verifies the signatures of the header, from its start, for the image it signs. An image picked out of more
 // data isn't certain, and a signature that fails over it is then not verified
-AptioSignature verifyAptioSignature(const UByteArray & header, const UByteArray & image,
+AptioSignature verifyAptioSignature(ParserContext & context, const UByteArray & header, const UByteArray & image,
                                     const bool imageIsCertain);
 
 // The names of the leaked keys among the signing key and the root key of an RSA2048/SHA256 certificate behind an
