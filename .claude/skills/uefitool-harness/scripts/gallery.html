@@ -1,0 +1,188 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>UEFITool: every kind of item</title>
+<style>
+:root { color-scheme: light dark; --line: #8884; --soft: #8881; --bad: #c62828; --good: #2e7d32; --new: #1565c0; }
+@media (prefers-color-scheme: dark) { :root { --bad: #ef9a9a; --good: #a5d6a7; --new: #90caf9; } }
+* { box-sizing: border-box; }
+body { margin: 0; font: 15px/1.45 system-ui, sans-serif; }
+header, footer { display: flex; flex-wrap: wrap; gap: 8px 14px; align-items: center; padding: 10px 18px; }
+header { border-bottom: 1px solid var(--line); }
+footer { position: sticky; bottom: 0; border-top: 1px solid var(--line); background: Canvas; }
+main { padding: 16px 18px; }
+h1 { font-size: 20px; margin: 0; }
+.right { margin-left: auto; }
+.tag { padding: 1px 8px; border: 1px solid; border-radius: 9px; font-size: 13px; }
+.changed, .new { color: var(--new); }
+.same { opacity: .6; }
+.findings { color: var(--bad); margin: 10px 0; padding-left: 20px; }
+.pictures { display: flex; flex-wrap: wrap; gap: 16px; align-items: flex-start; margin: 14px 0; }
+.pictures div { overflow: auto; max-width: 100%; border: 1px solid var(--line); }
+.pictures img { display: block; }
+.menu span { display: inline-block; margin: 2px 4px 2px 0; padding: 1px 8px; background: var(--soft); border-radius: 4px; }
+pre { overflow: auto; max-height: 60vh; padding: 10px; background: var(--soft); }
+button, select, input { font: inherit; padding: 4px 10px; }
+button.on { outline: 2px solid; }
+#right.on { color: var(--good); }
+#wrong.on { color: var(--bad); }
+#note { flex: 1 1 260px; }
+.small { font-size: 13px; opacity: .7; }
+</style>
+</head>
+<body>
+<header>
+  <h1 id="kind"></h1>
+  <span id="state" class="tag"></span>
+  <span class="right" id="count"></span>
+  <select id="filter" aria-label="Which cards to show">
+    <option value="all">All kinds</option>
+    <option value="open">Not looked at</option>
+    <option value="wrong">Marked wrong</option>
+    <option value="findings">Found by the script</option>
+    <option value="changed">New or changed</option>
+  </select>
+  <select id="type" aria-label="Type"></select>
+</header>
+<main id="card"></main>
+<footer>
+  <button id="back" title="Left">&larr; Back</button>
+  <button id="right" title="Y">Looks right (Y)</button>
+  <button id="wrong" title="N">Wrong (N)</button>
+  <input id="note" placeholder="What is wrong" aria-label="What is wrong">
+  <button id="next" title="Right">Next &rarr;</button>
+  <button id="copy">Copy notes</button>
+  <span id="progress" class="small"></span>
+</footer>
+<script id="cards" type="application/json">@@CARDS@@</script>
+<script>
+'use strict';
+const cards = JSON.parse(document.getElementById('cards').textContent);
+const at = id => document.getElementById(id);
+const KEY = 'uefitool-gallery';
+let marks = {};
+try { marks = JSON.parse(localStorage.getItem(KEY)) || {}; } catch (e) { marks = {}; }
+let shown = cards;
+let place = 0;
+
+// A mark counts for what the card looked like. One of another look is only told
+const markOf = card => {
+  const mark = marks[card.kind];
+  return mark && mark.digest === card.digest ? mark : null;
+};
+const save = () => { try { localStorage.setItem(KEY, JSON.stringify(marks)); } catch (e) { /* only for this visit */ } };
+
+function add(parent, tag, text, className) {
+  const element = document.createElement(tag);
+  if (text) element.textContent = text;
+  if (className) element.className = className;
+  parent.append(element);
+  return element;
+}
+
+function choose() {
+  const card = shown[place];
+  const wanted = at('filter').value;
+  const type = at('type').value;
+  shown = cards.filter(c => (!type || c.type === type) && (wanted === 'all'
+    || (wanted === 'open' && !markOf(c)) || (wanted === 'wrong' && markOf(c) && !markOf(c).ok)
+    || (wanted === 'findings' && c.findings.length) || (wanted === 'changed' && c.state !== 'same')));
+  place = Math.max(0, shown.indexOf(card));
+  show();
+}
+
+function show() {
+  const card = shown[place];
+  const main = at('card');
+  main.replaceChildren();
+  at('count').textContent = card ? (place + 1) + ' of ' + shown.length : 'none';
+  const looked = cards.filter(markOf);
+  at('progress').textContent = looked.length + ' of ' + cards.length + ' looked at, '
+    + looked.filter(c => !markOf(c).ok).length + ' wrong';
+  for (const id of ['back', 'right', 'wrong', 'note', 'next']) at(id).disabled = !card;
+  at('kind').textContent = card ? card.kind.replace(/ \/ $/, '') : 'No such card';
+  at('state').hidden = !card;
+  at('note').value = '';
+  at('right').className = at('wrong').className = '';
+  if (!card) return;
+  at('state').textContent = card.state;
+  at('state').className = 'tag ' + card.state;
+  const mark = markOf(card);
+  if (mark) {
+    at(mark.ok ? 'right' : 'wrong').className = 'on';
+    at('note').value = mark.note || '';
+  } else if (marks[card.kind]) {
+    const old = marks[card.kind];
+    add(main, 'p', 'It looked different when you marked it as ' + (old.ok ? 'right' : 'wrong')
+      + (old.note ? ': ' + old.note : ''), 'small');
+  }
+  add(main, 'div', card.name + (card.text ? ' | ' + card.text : ''));
+  if (card.findings.length) {
+    const list = add(main, 'ul', '', 'findings');
+    for (const finding of card.findings) add(list, 'li', finding);
+  }
+  const pictures = add(main, 'div', '', 'pictures');
+  for (const name of ['tree', 'info']) {
+    if (!card[name + 'Picture']) continue;
+    const image = add(add(pictures, 'div', '', name), 'img');
+    image.src = card[name + 'Picture'];
+    image.alt = name === 'tree' ? 'The tree with the item' : 'The information about the item';
+  }
+  const menu = add(main, 'div', '', 'menu');
+  for (const entry of card.menu.length ? card.menu : ['no menu']) add(menu, 'span', entry);
+  const more = add(main, 'details');
+  add(more, 'summary', 'Whole information as text');
+  add(more, 'pre', card.info);
+  add(main, 'p', card.image + '  [' + card.path + ']', 'small');
+  scrollTo(0, 0);
+}
+
+function go(step) {
+  if (!shown.length) return;
+  place = Math.min(shown.length - 1, Math.max(0, place + step));
+  show();
+}
+
+function mark(ok) {
+  const card = shown[place];
+  if (!card) return;
+  marks[card.kind] = { ok: ok, note: ok ? '' : at('note').value.trim(), digest: card.digest };
+  save();
+}
+
+async function copyNotes() {
+  const text = cards.filter(c => markOf(c) && !markOf(c).ok)
+    .map(c => c.kind.replace(/ \/ $/, '') + ': ' + (markOf(c).note || 'wrong')).join('\n') || 'Nothing is marked wrong';
+  const area = add(document.body, 'textarea');
+  area.value = text;
+  area.select();
+  let isCopied = false;
+  try { await navigator.clipboard.writeText(text); isCopied = true; } catch (e) { isCopied = document.execCommand('copy'); }
+  area.remove();
+  at('copy').textContent = isCopied ? 'Copied' : 'Not copied';
+  setTimeout(() => { at('copy').textContent = 'Copy notes'; }, 1500);
+}
+
+at('back').onclick = () => go(-1);
+at('next').onclick = () => go(1);
+at('right').onclick = () => { mark(true); go(1); show(); };
+at('wrong').onclick = () => { mark(false); show(); at('note').focus(); };
+at('note').oninput = () => { mark(false); at('wrong').className = 'on'; at('right').className = ''; };
+at('copy').onclick = copyNotes;
+at('filter').onchange = at('type').onchange = choose;
+document.addEventListener('keydown', event => {
+  if (event.target === at('note')) {
+    if (event.key === 'Enter') { at('note').blur(); go(1); }
+    return;
+  }
+  if (event.metaKey || event.ctrlKey || event.altKey || event.target.tagName === 'SELECT') return;
+  const act = { ArrowRight: () => go(1), ArrowLeft: () => go(-1), y: at('right').onclick, n: at('wrong').onclick }[event.key];
+  if (act) { event.preventDefault(); act(); }
+});
+add(at('type'), 'option', 'All types').value = '';
+for (const type of [...new Set(cards.map(c => c.type))].sort()) add(at('type'), 'option', type).value = type;
+show();
+</script>
+</body>
+</html>

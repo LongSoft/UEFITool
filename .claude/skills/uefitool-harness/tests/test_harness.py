@@ -886,6 +886,7 @@ class GuiProbe(unittest.TestCase):
         self.assertEqual(command, ['/b/probe', '/out', '--menus', os.path.abspath('a.bin')])
         self.assertEqual(env['QT_QPA_PLATFORM'], 'offscreen')
         command, env = harness.probe_run('/b/probe', '/out', ['a.bin'], [], native=True, style='windows')
+        self.assertEqual(env['QT_MAC_DISABLE_FOREGROUND_APPLICATION_TRANSFORM'], '1')  # Leaves the focus alone
         self.assertEqual(command, ['/b/probe', '-style', 'windows', '/out', os.path.abspath('a.bin')])
         self.assertNotIn('QT_QPA_PLATFORM', env)
 

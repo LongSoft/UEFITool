@@ -49,6 +49,8 @@ public:
     void start() { goOn(); }
 
 private:
+    friend class Gallery;
+
     UEFITool & window;
     const QString folder;
     const QStringList lines;
@@ -309,7 +311,7 @@ private:
             return "no line is selected";
         QString problem = "no menu opens";
         QTimer::singleShot(STEP_MS, &window, [&]() {
-            QMenu* menu = qobject_cast<QMenu*>(QApplication::activePopupWidget());
+            QMenu* menu = openedMenu();
             if (!menu)
                 return;
             QStringList texts;

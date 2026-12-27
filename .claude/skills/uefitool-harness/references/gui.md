@@ -16,9 +16,10 @@ Read this before changing `UEFITool/`.
   - It saves pictures in the folder it names. Look at each one, as empty boxes and cut texts in lists show only
     there. The next run overwrites them: give `--out` when you compare two.
   - Open an image, another one, and the first again: much of the window is made once and filled many times.
-  - It draws in the look of no system. `--native` draws in the look of this one, still without showing a window,
-    and `--style NAME` in another style that Qt has here. Look at a change of a layout in both: texts and margins
-    lie elsewhere. The standard keys of the system are known only with `--native`, so shared shortcuts need it too.
+  - It draws in the look of no system. `--native` draws in the look of this one, and `--style NAME`
+    in another style that Qt has here. Look at a change of a layout in both: texts and margins lie elsewhere. The
+    standard keys of the system are known only with `--native`, so shared shortcuts need it too.
+  - With `--native` windows blink on the user's screen, so use it for single pictures and never for many in a row.
     Like `gui`, it needs the window server, so run it outside the sandbox.
   - `--screen 1366x768` gives it a screen of that size, for a window that is too large for somebody's.
   - `--keep-settings` starts with the settings of the last run, such as a layout an older version saved. Without it
@@ -41,6 +42,15 @@ Read this before changing `UEFITool/`.
     with one size it fits by chance.
   - The color of a pixel is told in lower case (`#ff8000`).
   - A new option of a check is tried once with something that has to look different with it.
+- **Every kind of item:** `harness.py gui-gallery --out DIR` picks few images that hold all kinds of items the
+  baselines have, goes to one item of each in the window, without a screen, and writes a page with the tree, the
+  info and the menu of each. Run it after a change of names, types, the info panel or the item menu.
+  - It checks by itself that the item is the one of the baseline, that what is extracted has its bytes, that the
+    hex views show the same, that the menu offers what the item has, and that a message leads back to its item.
+  - The page puts findings first, then what looks different from the last page in the same folder. Look at these
+    before you show it: the user marks cards, and marks stay while a card looks the same.
+  - Kinds that are only a number get three cards as examples, but are all checked.
+  - The pictures show texts of real images, such as serial numbers. The page never leaves this computer.
 - **Next to the older parts:** a new part of the window is compared with the one that does the same already, with
   pictures of both side by side: layout, wording, shortcuts, and what an input means. The same field in a tab and
   in a window of its own looks and works alike.
@@ -85,7 +95,7 @@ Read this before changing `UEFITool/`.
     the header's sort order, as Qt sorts descending by swapping the operands.
   - Characters are wider on the offscreen platform than on a desktop. A column that `gui-probe` calls cut is cut
     everywhere, as it compares widths and texts in one font. Widths given in pixels are judged with
-    `gui-probe --native`, which opens no window in front of the user.
+    `gui-probe --native`, which leaves the focus alone, but whose windows can blink on the screen.
   - A `QTreeView` on a `TreeModel`, linked against the qt build's `libuefitool_common.a` with `-DQT_CORE_LIB`,
     checks selection; that library has no `QT_GUI_LIB`, so ask `model.coverage()` for what hashes cover.
   - A change of `uefitool.ui` or a new source needs `harness.py build --only root` before `lint`, which reports

@@ -157,6 +157,10 @@ qmake on PATH, and Homebrew's qt@5. The fuzz build uses CC and CXX, Homebrew's L
   gui-check [NAME...] [--jobs N] [--out DIR]
                                            drives the GUI through scenarios without a screen, as a user would,
                                            also in its dialogs, and compares what it shows (guicheck.py)
+  gui-gallery [--only TYPE] [--jobs N] [--out DIR]
+                                           shows one item of each kind of the baselines in the GUI, checks what it
+                                           offers and extracts, and writes a page with pictures of all kinds to
+                                           look through (gallery.py). It stays on this computer
   hunks   FILE                             list FILE's unstaged hunks, cut at every unchanged line (-U0)
   stage   FILE [N...] [--func RX] [--text RX] [--not-text RX] [--count N] [--from PATH]
                                            stage chosen -U0 hunks into the index (or PATH's content as FILE)
@@ -191,7 +195,7 @@ from concurrent.futures import ProcessPoolExecutor, ThreadPoolExecutor
 sys.dont_write_bytecode = True
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import bigendian, boottest, buildertool, buildstate, commits, coverage, distill, elfread  # noqa: E402
-import extractcompare, guicheck  # noqa: E402
+import extractcompare, gallery, guicheck  # noqa: E402
 import info_audit, layoutcheck, lint, passes, platforms, rebuildcheck, replacecheck, rewrap  # noqa: E402
 import shape, snapread, steps, taskscheck, unitruns, vendorcheck, verifier, verifycheck  # noqa: E402
 
@@ -2325,6 +2329,9 @@ def probe_run(target, out, images, options, native, style, screen=None):
         sys.exit('--screen needs the platform without a system, so it doesn\'t go with --native')
     if not native:
         env['QT_QPA_PLATFORM'] = 'offscreen' + (':configfile=' + screen_file(out, screen) if screen else '')
+    else:
+        # macOS brings a program that isn't in a bundle to the front when it starts, away from what the user is at
+        env['QT_MAC_DISABLE_FOREGROUND_APPLICATION_TRANSFORM'] = '1'
     look = ['-style', style] if style else []
     return [target] + look + [out] + options + [os.path.abspath(i) for i in images], env
 
@@ -2367,6 +2374,49 @@ def cmd_gui_probe(a):
         print('look at: ' + fault)
     print('pictures in %s: look at them, cut texts and empty boxes show only there' % out)
     if faults:
+        sys.exit(1)
+
+
+def cmd_gui_gallery(a):
+    """Shows an item of each kind in the window, judges it with the baseline, and writes the page of all kinds. It
+    prints kinds and findings only, as names and texts of an image can tell whose it is"""
+    require_current([], a.as_built, ['root'])
+    probe = build_probe()
+    with ProcessPoolExecutor(os.cpu_count()) as pool:
+        found = [list(pool.map(gallery.kinds_in, baseline_files('corpus', backend), chunksize=16))
+                 for backend in ('qt', 'bruteforce-nonqt')]
+    all_stops = [(name, is_brute, [stop for stop in stops if a.only in (None, stop[0][0])])
+                 for name, is_brute, stops in gallery.stops(*found)]
+    all_stops = [image_stops for image_stops in all_stops if image_stops[2]]
+    if not all_stops:
+        sys.exit('no item has the type ' + a.only)
+    work = os.path.join(BUILDS, 'gui-gallery-work')
+    command, env = probe_run(probe, work, [], [], a.native, None)
+
+    def visit(job):
+        number, (name, is_brute, stops) = job
+        backend = 'bruteforce-nonqt' if is_brute else 'qt'
+        baseline = snapread.read(os.path.join(CORPUS, 'snapshots', backend, name + '.snap.gz'))
+        return gallery.visit(command[:1], os.path.join(CORPUS, 'images', name), (name, is_brute, stops), baseline,
+                             os.path.join(work, str(number)), env, a.timeout)
+
+    stops_of_a_window = 25
+    with ThreadPoolExecutor(a.jobs) as pool:
+        jobs = enumerate(gallery.shares(all_stops, stops_of_a_window))
+        cards = [card for told in pool.map(visit, jobs) for card in told]
+    shown = gallery.write_page(os.path.abspath(a.out), [card for card in cards if card['has_card']])
+    shutil.rmtree(work)
+    for card in cards:
+        for finding in card['findings']:
+            print('%s / %s: %s' % (card['type'], card['subtype'], finding))
+    for column, count in sorted(gallery.cut_columns(cards).items()):
+        print('texts of %d kinds don\'t fit into the column %s as wide as it starts' % (count, column))
+    states = collections.Counter(card['state'] for card in shown)
+    print('%d kinds in %d images, %d with findings; %d cards (%s) in %s' % (
+        len(cards), len(all_stops), sum(1 for card in cards if card['findings']), len(shown),
+        ', '.join('%d %s' % (states[state], state) for state in gallery.STATES if states[state]),
+        os.path.join(os.path.abspath(a.out), 'index.html')))
+    if any(card['findings'] for card in cards):
         sys.exit(1)
 
 
@@ -3554,7 +3604,8 @@ def main():
     s.add_argument('--menus', action='store_true', help='the entries of the menus for an item of each type')
     s.add_argument('--out', default=os.path.join(BUILDS, 'gui-probe-out'), help='folder for pictures and settings')
     s.add_argument('--keep-settings', action='store_true', help='start with the settings of the last run')
-    s.add_argument('--native', action='store_true', help='in the look of this system, still without showing it')
+    s.add_argument('--native', action='store_true',
+                   help='in the look of this system. Its windows can blink on the screen')
     s.add_argument('--style', metavar='NAME', help='in this style of Qt, such as fusion or windows')
     s.add_argument('--screen', metavar='WIDTHxHEIGHT', help='on a screen of this size')
     s.add_argument('--timeout', type=int, default=300)
@@ -3563,6 +3614,14 @@ def main():
     s.add_argument('--out', default=os.path.join(BUILDS, 'gui-check-out'), help='folder for what they leave')
     s.add_argument('--jobs', type=int, default=4)
     s.add_argument('--timeout', type=int, default=120, help='seconds for each scenario')
+    s.add_argument('--as-built', action='store_true', help='also with a build of other sources')
+    s = sub.add_parser('gui-gallery')
+    s.add_argument('--only', metavar='TYPE', help='only the kinds of this type, such as Section')
+    s.add_argument('--out', default=os.path.join(BUILDS, 'gui-gallery'), help='folder for the page')
+    s.add_argument('--native', action='store_true',
+                   help='in the look of this system. Hundreds of windows can blink on the screen, so ask the user')
+    s.add_argument('--jobs', type=int, default=6)
+    s.add_argument('--timeout', type=int, default=300, help='seconds for each image')
     s.add_argument('--as-built', action='store_true', help='also with a build of other sources')
     s = sub.add_parser('hunks'); s.add_argument('file')
     s = sub.add_parser('stage'); s.add_argument('file'); s.add_argument('numbers', nargs='*', type=int)

@@ -2,8 +2,10 @@
 // builds this file in place of uefitool_main.cpp, with the objects of the root build, and runs it.
 // Usage: gui_probe OUTDIR [--menus] [--do ACTION]... IMAGE...
 //        gui_probe OUTDIR --steps FILE
+//        gui_probe OUTDIR --gallery FILE IMAGE
 //
-// With steps it does what a user would, one step after the other (gui_steps.h), also in dialogs.
+// With steps it does what a user would, one step after the other (gui_steps.h), also in dialogs. For the gallery
+// it goes to the items a file lists, and tells what the window shows for each (gui_gallery.h).
 //
 // The first image is opened as one of the command line, the others in the window that is there. Every line it
 // prints starts with PROBE, the last one says "done". The pictures and the settings are in OUTDIR, so the settings
@@ -65,6 +67,17 @@ protected:
         return QObject::eventFilter(object, event);
     }
 };
+
+// The menu that is open. Qt doesn't count one that is kept off the screen as a popup
+static QMenu* openedMenu()
+{
+    for (QWidget* widget : QApplication::topLevelWidgets()) {
+        QMenu* const menu = qobject_cast<QMenu*>(widget);
+        if (menu && menu->isVisible())
+            return menu;
+    }
+    return nullptr;
+}
 
 static QString grayDocks(const UEFITool & window)
 {
@@ -192,7 +205,7 @@ static void listMenus(UEFITool & window)
             + (item->isEnabled() ? enabledEntries(item->menu()->actions()) : QStringList()).join(" "));
         QStringList entries;
         QTimer::singleShot(MENU_MS / 2, [&entries]() {
-            QMenu* menu = qobject_cast<QMenu*>(QApplication::activePopupWidget());
+            QMenu* menu = openedMenu();
             if (!menu)
                 return;
             entries = enabledEntries(menu->actions());
@@ -247,6 +260,7 @@ static void sharedShortcuts(const UEFITool & window)
     }
 }
 
+#include "gui_gallery.h"
 #include "gui_steps.h"
 
 // Shows the window in the order of uefitool_main.cpp: an image of the command line is opened before that. Without
@@ -284,6 +298,30 @@ static int takeSteps(QApplication & application, const QString & folder, const Q
     return 0;
 }
 
+// Goes to the items of a file of stops in an image, in a window with room for the columns of the tree
+static int showGallery(const QString & folder, const QString & stopsFile, const QString & image)
+{
+    bool isDone;
+    {
+        UEFITool window;
+        start(window);
+        window.resize(1500, 800);
+        // An image whose parsing fails shows its items behind a message about that
+        QTimer closer;
+        QObject::connect(&closer, &QTimer::timeout, []() {
+            if (QWidget* const dialog = QApplication::activeModalWidget())
+                dialog->close();
+        });
+        closer.start(SETTLE_MS);
+        window.openImageFile(image);
+        closer.stop();
+        wait(SETTLE_MS);
+        isDone = Gallery(window, folder).goTo(stopsFile);
+    }
+    say(isDone ? "done" : "no stops in " + stopsFile);
+    return isDone ? 0 : 2;
+}
+
 int main(int argc, char* argv[])
 {
     // The dialogs of the system can't be driven. Older versions of Qt only let the platform be told, such as with
@@ -318,6 +356,8 @@ int main(int argc, char* argv[])
     application.setApplicationName("probe");
     if (arguments.size() == 4 && arguments[2] == "--steps")
         return takeSteps(application, folder, arguments[3]);
+    if (arguments.size() == 5 && arguments[2] == "--gallery")
+        return showGallery(folder, arguments[3], arguments[4]);
 
     UEFITool window;
     sharedShortcuts(window);
