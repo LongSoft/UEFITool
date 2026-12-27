@@ -40,7 +40,8 @@
 //   damage FILE OFFSET          changes a byte of a file, at an offset in hex digits
 //   same-as-list IMAGE LIST SAVED [RISK...]
 //                               runs UEFIBuild on an image with a list of changes and these risks allowed, and
-//                               prints whether a saved image is the same, or the first offset where it isn't
+//                               prints whether a saved image is the same, or the first offset where it isn't. A
+//                               name with spaces is in quotes, here and below
 //   refused-as-list IMAGE LIST [RISK...]
 //                               the same where UEFIBuild has to make no image, and prints whether it refuses or
 //                               asks, and whether it says the same as the Builder tab
@@ -308,9 +309,9 @@ private:
         else if (step == "damage")
             return damage(rest.section(' ', 0, 0), rest.section(' ', 1).toLongLong(nullptr, 16));
         else if (step == "same-as-list")
-            return sameAsList(rest.split(' '));
+            return sameAsList(wordsOf(rest));
         else if (step == "refused-as-list")
-            return refusedAsList(rest.split(' '));
+            return refusedAsList(wordsOf(rest));
         else if (step == "press")
             return press(tab(), rest);
         else if (step == "raise")
@@ -672,6 +673,18 @@ private:
         dock->close();
         pause();
         return QString();
+    }
+
+    // The words of a line. One in quotes can hold spaces
+    static QStringList wordsOf(const QString & line)
+    {
+        QStringList words;
+        QRegularExpressionMatchIterator found = QRegularExpression("\"([^\"]*)\"|(\\S+)").globalMatch(line);
+        while (found.hasNext()) {
+            const QRegularExpressionMatch word = found.next();
+            words << word.captured(1) + word.captured(2);
+        }
+        return words;
     }
 
     struct BuilderRun {

@@ -153,6 +153,7 @@ def files_of_volume(size=0x2000):
     return new
 
 
+FOLDER, NAMED_VOLUME = 'l\u00e4nder \u0416', NAME % (('7',) * 8)
 A, B, UNKNOWN = NAME % (('A',) * 8), NAME % (('B',) * 8), NAME % (('9',) * 8)
 
 
@@ -194,6 +195,31 @@ def files_of_lists():
     files['twice.txt'] = 'remove %s\n' % A
     files['names.csv'] = '%s,FirstFile\n' % A
     return {name: data.encode() if isinstance(data, str) else data for name, data in files.items()}
+
+
+def files_of_items():
+    """Images, and a list for each way to name an item, for patches, and for a file of coreboot"""
+    block = 0x1000
+    files = files_of_microcode()
+    files['fit.bin'] = files.pop('image.bin')
+    volume = make_crafted.named_volume(NAMED_VOLUME, [make_crafted.filled(ffs('A', b'abcd' * 8)),
+                                                      ffs('B', b'b' * 32)], 2 * block)
+    image = bytes(make_crafted.descriptor({1: (2, 3), 3: (1, 1)})) + b'network ' * (block // 8) + volume
+    coreboot = make_crafted.coreboot_adjoining_areas()
+    files.update({'image.bin': image, 'coreboot.bin': coreboot, 'region.bin': b'new data'.ljust(block, b'.'),
+                  'x.bin': b'x' * 16, 'e.ffs': ffs('E', b'e' * 32), 'config.bin': b'CONFIG_VENDOR_OTHER=y\n'})
+    of_image, of_coreboot = ('image %s\n' % hashlib.sha256(data).hexdigest() for data in (image, coreboot))
+    lists = {'file': 'replace %s e.ffs' % A, 'section': 'replace %s 19 body x.bin' % A,
+             'volume': 'insert into volume %s e.ffs' % NAMED_VOLUME, 'region': 'replace region GbE region.bin',
+             'microcode': 'replace microcode %X larger.bin' % make_crafted.MICROCODE_CPUS[0],
+             'address': of_image + 'remove at 2060', 'path': of_image + 'insert before item 0.2.0.1 e.ffs',
+             'pattern': '%s 19 P:61.26364:78.87978' % A, 'offset': '%s 19 O:4:01020304 O:1E:FF' % A,
+             'coreboot': of_coreboot + 'replace item 0.3.0 body config.bin',
+             FOLDER + '/the list': 'replace %s new \u00e4.ffs\ninsert after %s "at 1.ffs"' % (A, B)}
+    files.update({name + '.txt': (text + '\n').encode() for name, text in lists.items()})
+    files.update({FOLDER + '/new \u00e4.ffs': ffs('C', b'c' * 32), FOLDER + '/at 1.ffs': ffs('D', b'd' * 32),
+                  'saved lists/other.txt': b''})
+    return files
 
 
 def files_of_packed(size=6 << 20):
@@ -508,6 +534,36 @@ def asked(image, path, action, data, risks):
         ''' % (name, image, name, image, name, 'answer Yes\n' * len(risks), name, image, name, name,
                ' '.join(risks), name) + holds(
         place, name, data, 'actionExtractBody' if action == 'actionReplaceBody' else 'actionExtract')
+
+
+def loaded(image, name, change, risks=(), folder='.'):
+    """The steps that load a list, which has to make this change. The window saves an image and the list again, and
+    UEFIBuild has to make the same image of both lists"""
+    made = os.path.basename(name).split(' ')[-1]
+    steps = '''
+        open %s
+        do actionLoadChanges
+        file %s.txt
+        settle
+        tell tab
+          > tab: behind | Can be saved*
+          > tab: Changes
+          %s
+        do actionSaveImageFile
+        %s
+        file %s-new.bin
+        answer No
+        same-as-list %s "%s.txt" %s-new.bin %s
+          > same-as-list: same
+        do actionSaveChanges
+        file %s/%s-again.txt
+        same-as-list %s "%s/%s-again.txt" %s-new.bin %s
+          > same-as-list: same
+        '''
+    lines = '\n'.join('> tab: ' + line for line in change)
+    allowed = ' '.join(risks)
+    return steps % (image, name, lines, 'answer Yes\n' * len(risks), made, image, name, made, allowed,
+                    folder, made, image, folder, made, made, allowed)
 
 
 def refused(image, change, why, lines):
@@ -1078,6 +1134,77 @@ SCENARIOS = {
         tell tab
           > tab: gray
         '''),
+    'changes taken back': (files_of_nested, '''
+        open image.bin
+        select 0.0.0
+        do actionReplace
+        file larger.ffs
+        select 0.0.2
+        do actionInsertBefore
+        file e.ffs
+        select 0.0.3
+        do actionInsertBefore
+        file e.ffs
+        select 0.0.1.0.0
+        do actionKeepInPlace
+        select 0.0.1.0.0.0.0
+        do actionReplaceBody
+        file body.bin
+        select 0.0.4
+        do actionRemove
+        settle
+        tell tab
+          > tab: behind | Can be saved after 1 question | [Save image...] [Log]
+          > tab: Changes
+          > tab: - Replace | AAAAAAAA-0000-0000-0000-000000000000 with larger.ffs (0.0.0 at 48h)
+          > tab: - Insert | e.ffs before CCCCCCCC-0000-0000-0000-000000000000 (0.0.2 at 10A8h)
+          > tab: - Insert | e.ffs before CCCCCCCC-0000-0000-0000-000000000000 (0.0.2 at 10A8h)
+          > tab: - Keep | EfiFirmwareFileSystem2Guid in place (0.0.1.0.0 at A4h)
+          > tab: - Replace | the body of Raw section of DDDDDDDD-* with body.bin (0.0.1.0.0.0.0 at 104h)
+          > tab: - Remove | CCCCCCCC-0000-0000-0000-000000000000 (0.0.2 at 10A8h)
+          > tab: What this leads to
+          > tab: - Asks on saving | *
+          > tab: - - | *
+          > tab: - Note | Moved behind BBBBBBBB-0000-0000-0000-000000000000, which has to stay, *
+        ''' + proven('all', ['own-file']) + '''
+        # One from the middle, which is there twice
+        select 0.0.2
+        do actionTakeBack
+        ''' + proven('middle') + '''
+        # One that another change lies in, which stays. Without it the volume moves
+        select 0.0.1.0.0
+        do actionTakeBack
+        ''' + proven('around') + '''
+        tell tree
+          > tree: current 0.0.1.0.0 | EfiFirmwareFileSystem2Guid | Volume
+          > tree: 0.0.0 | AAAAAAAA-0000-0000-0000-000000000000 | Replace | File
+          > tree: 0.0.1.0.0.0.0 | Raw section | Replace | Section
+          > tree: 0.0.2 | e.ffs | Insert | File
+          > tree: 0.0.3 | CCCCCCCC-0000-0000-0000-000000000000 | Remove | File
+        do actionTakeBackLast
+        ''' + proven('last') + '''
+        do actionTakeBackLast
+        do actionTakeBackLast
+        do actionTakeBackLast
+        tell tab
+          > tab: gray
+        tell tree
+          > tree: current *
+        tell action actionSaveImageFile
+          > action: * gray
+        tell action actionTakeBackLast
+          > action: * gray
+        open all-image.bin
+        ''' + holds('0.0.1.0.0.0.0', 'all', 'body.bin', 'actionExtractBody') + '''
+        select 0.0.1.0.0
+        tell info
+          > info: Base: A4h
+        open around-image.bin
+        select 0.0.1.0.0
+        tell info
+          > info: Base: 184h
+        open last-image.bin
+        ''' + holds('0.0.3', 'last', 'c.ffs')),
     'no whole file': (files_of_volume, '''
         open image.bin
         select 0.0.0
@@ -1304,6 +1431,45 @@ SCENARIOS = {
         tell tab
           > tab: gray
         '''),
+    'lists that name items in each way': (files_of_items, loaded('image.bin', 'file', [
+        '- Replace | %s with e.ffs (0.2.0.0 at 2060h)' % A
+    ]) + loaded('image.bin', 'section', [
+        '- Replace | the body of Raw section of %s with x.bin (0.2.0.0.0 at 2078h)' % A, 'What this leads to',
+        '- Note | 1 file moved from A0h to 90h'
+    ]) + loaded('image.bin', 'volume', [
+        '- Insert | e.ffs into %s (0.2.0 at 2000h)' % NAMED_VOLUME
+    ]) + loaded('image.bin', 'region', [
+        '- Replace | GbE region with region.bin (0.1 at 1000h)'
+    ]) + loaded('image.bin', 'address', [
+        '- Remove | %s (0.2.0.0 at 2060h)' % A
+    ]) + loaded('image.bin', 'path', [
+        '- Insert | e.ffs before %s (0.2.0.1 at 20A0h)' % B, 'What this leads to',
+        '- Note | 1 file moved from A0h to E0h'
+    ]) + loaded('fit.bin', 'microcode', [
+        '- Replace | Intel microcode with larger.bin (0.0.1.0 at 1000h)', 'What this leads to',
+        '- Asks on saving | *', '- - | *', '- - | *',
+        '- Note | 2 microcode updates moved, the first one from 418h to 818h'
+    ], ['recovery'])),
+    'lists that only a list can hold': (files_of_items, loaded('image.bin', 'pattern', [
+        '- Patch | Raw section of %s (0.2.0.0.0 at 2078h)' % A
+    ]) + '''
+        open pattern-new.bin
+        select 0.2.0.0.0
+        do actionExtractBody
+        file pattern-item.bin
+        write pattern-right.bin xhyxxhyxxhyxxhyxxhyxxhyxxhyxxhyx
+        compare pattern-item.bin pattern-right.bin
+          > compare: same
+        ''' + loaded('image.bin', 'offset', [
+        '- Patch | Raw section of %s (0.2.0.0.0 at 2078h)' % A
+    ]) + loaded('coreboot.bin', 'coreboot', [
+        '- Replace | the body of CBFS file config with config.bin (0.3.0 at 580h)', 'What this leads to',
+        '- Note | 1 hash calculated anew: CBFS headers hash over 580h to 5A8h and 2 more ranges'
+    ])),
+    'a list and its files in another folder': (files_of_items, loaded('image.bin', FOLDER + '/the list', [
+        '- Replace | %s with new \u00e4.ffs (0.2.0.0 at 2060h)' % A,
+        '- Insert | at 1.ffs after %s (0.2.0.1 at 20A0h)' % B
+    ], folder='saved lists')),
     'wrong lists': (files_of_lists, '''
         open image.bin
         do actionLoadChanges
@@ -1633,6 +1799,14 @@ SCENARIOS = {
         do actionInsertBefore
         file other.bin
         ''', ['recovery']) + holds('0.0.1.1', 'before', 'other.bin')),
+    # The FIT keeps its bytes here, as the new update has the size of the one that goes
+    'a microcode update before one that stays, for one behind it': (files_of_microcode, saved('swapped', '''
+        select 0.0.1.2
+        do actionRemove
+        select 0.0.1.1
+        do actionInsertBefore
+        file other.bin
+        ''', ['recovery']) + holds('0.0.1.1', 'swapped', 'other.bin')),
     'save before the check has ended': (files_of_packed, '''
         open image.bin
         select 0.0.0.0.0.0.0
@@ -2443,6 +2617,7 @@ def run_scenario(probe, builder, name, out, timeout):
     os.makedirs(folder)
     make_files, text = SCENARIOS[name]
     for file_name, data in make_files().items():
+        os.makedirs(os.path.dirname(os.path.join(folder, file_name)), exist_ok=True)
         with open(os.path.join(folder, file_name), 'wb') as f:
             f.write(data)
     steps = parse(text)
