@@ -102,9 +102,10 @@ class SourceLists(unittest.TestCase):
                           'tests/CMakeLists.txt lacks common/formats/amd/psp_tests.cpp'])
 
     def test_tests_in_a_program_are_found(self):
-        self.write('UEFIFind/CMakeLists.txt', ' ../common/formats/intel/pfr_tests.cpp\n')
+        self.write('UEFIExtract/CMakeLists.txt', ' ../common/formats/intel/pfr_tests.cpp\n')
         self.assertEqual(sourcelists.faults(self.repo),
-                         ['UEFIFind/CMakeLists.txt builds ../common/formats/intel/pfr_tests.cpp into a program'])
+                         ['UEFIExtract/CMakeLists.txt builds ../common/formats/intel/pfr_tests.cpp into a '
+                          'program'])
 
 
 if __name__ == '__main__':

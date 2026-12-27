@@ -3,6 +3,9 @@ executable(
   sources: [
     'uefiextract_main.cpp',
     'ffsdumper.cpp',
+    'patternfinder.cpp',
+    'findcommand.cpp',
+    'searchpattern.cpp',
   ],
   link_with: [
     lzma,

@@ -107,14 +107,12 @@ static UString infoText(const TreeModel & model, const UModelIndex & index)
 }
 
 USTATUS FfsDumper::dump(const UModelIndex & root, const UString & path, const DumpMode dumpMode,
-                        const UINT8 sectionType, const UString & selector, const std::vector<UINT8> & pattern,
-                        const std::vector<UINT8> & patternMask)
+                        const UINT8 sectionType, const UString & selector, const SearchPattern & searchPattern)
 {
     dumped = false;
     counterHeader = counterBody = counterUncData = counterRaw = counterInfo = 0;
     fileList.clear();
-    this->pattern = pattern;
-    this->patternMask = patternMask;
+    pattern = searchPattern;
     EFI_GUID guid = { };
     volumesAsFiles = dumpMode == DUMP_FILE
         && sectionType == IgnoreSectionType
@@ -148,11 +146,27 @@ USTATUS FfsDumper::dump(const UModelIndex & root, const UString & path, const Du
     return U_SUCCESS;
 }
 
+USTATUS FfsDumper::dumpItems(const UModelIndex & root, const UString & path,
+                             const std::vector<UModelIndex> & items)
+{
+    chosenItems.insert(items.begin(), items.end());
+    const USTATUS result = dump(root, path, DUMP_ALL);
+    chosenItems.clear();
+    return result;
+}
+
 // A GUID selects the files and volumes with that GUID, with everything in them, and freeform sections of that
 // subtype GUID. In file mode, volumes are left to dumpFilesOfVolumes. Any other text selects the items with that
 // name or text, with everything below them: ME partitions and CPD entries, for one, have no GUID to select them by
 bool FfsDumper::isSelected(const UModelIndex & index, const UString & selector) const
 {
+    if (!chosenItems.empty()) {
+        for (UModelIndex current = index; current.isValid(); current = model->parent(current)) {
+            if (chosenItems.count(current) != 0)
+                return true;
+        }
+        return false;
+    }
     if (selector.isEmpty())
         return true;
     EFI_GUID guid;
@@ -179,20 +193,13 @@ bool FfsDumper::isSelected(const UModelIndex & index, const UString & selector) 
 // a header into its body, or from one section into the next in uncompressed data
 bool FfsDumper::holdsPattern(const UModelIndex & index) const
 {
-    if (holdsPattern(model->header(index) + model->body(index)) || holdsPattern(model->uncompressedData(index)))
+    if (pattern.isIn(model->header(index) + model->body(index)) || pattern.isIn(model->uncompressedData(index)))
         return true;
     for (int i = 0; i < model->rowCount(index); i++) {
         if (holdsPattern(model->index(i, 0, index)))
             return true;
     }
     return false;
-}
-
-bool FfsDumper::holdsPattern(const UByteArray & data) const
-{
-    return findPattern(pattern.data(), patternMask.data(), pattern.size(),
-                       reinterpret_cast<const UINT8*>(data.constData()), (UINTN)data.size(), 0)
-        >= 0;
 }
 
 // Folders are made only on the way to an item that is dumped, so dumping a few items leaves no empty folders for
@@ -228,7 +235,7 @@ USTATUS FfsDumper::recursiveDump(const UModelIndex & index, const UString & path
     // Nothing inside an item without the pattern can hold it, so the item is skipped with all it holds
     bool found = patternFound;
     if (isSelected(index, selector)) {
-        if (!found && !pattern.empty()) {
+        if (!found && !pattern.isEmpty()) {
             if (!holdsPattern(index))
                 return U_SUCCESS;
             found = true;
@@ -373,7 +380,8 @@ USTATUS FfsDumper::recursiveDump(const UModelIndex & index, const UString & path
 // has for the volume. Without their names, nobody finds one driver among the hundred of a volume
 USTATUS FfsDumper::dumpFilesOfVolumes(const UModelIndex & index, const UString & path, const EFI_GUID & guid)
 {
-    const bool isSelectedVolume = isVolumeWithGuid(model, index, guid) && (pattern.empty() || holdsPattern(index));
+    const bool isSelectedVolume =
+        isVolumeWithGuid(model, index, guid) && (pattern.isEmpty() || holdsPattern(index));
     for (int i = 0; i < model->rowCount(index); i++) {
         const UModelIndex child = model->index(i, 0, index);
         const UString childPath = path + UString("/") + itemFolderName(model, child);

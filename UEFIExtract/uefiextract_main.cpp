@@ -22,6 +22,8 @@ WITHOUT WARRANTIES OR REPRESENTATIONS OF ANY KIND, EITHER EXPRESS OR IMPLIED.
 #include "../common/databases.h"
 #include "../common/utility.h"
 #include "ffsdumper.h"
+#include "findcommand.h"
+#include "searchpattern.h"
 
 enum ReadType { READ_INPUT, READ_OUTPUT, READ_MODE, READ_SECTION, READ_PATTERN };
 
@@ -56,13 +58,37 @@ void print_usage()
         << "         and in unc_data mode items with uncompressed data. The GUID of a volume in file mode"
         << std::endl
         << "         dumps each file of the volume under its name." << std::endl
-        << "         Pattern is hex digits, . for any digit: an item is dumped only when it holds the pattern"
+        << "         With a pattern an item is dumped only when it holds it in its header or body, or in anything"
         << std::endl
-        << "         in its header or body, or in anything inside it, decompressed data included." << std::endl
+        << "         inside it, decompressed data included." << std::endl
         << "         One -m, -t or -p value counts for all items, more of them for one item each, as -o does."
         << std::endl
         << "         Return value is 0 if every item was dumped, else the error code of the last one that failed."
-        << std::endl;
+        << std::endl
+        << "       UEFIExtract imagefile find {header | body | all} PATTERN [ --count | --sections ] [ --dump ]"
+        << std::endl
+        << "         List the GUIDs of the files that hold the pattern, also in decompressed data, nothing else."
+        << std::endl
+        << "         header searches the headers of volumes, files and sections, body all other data, all both."
+        << std::endl
+        << "         Behind the file GUID comes that of the freeform section with the pattern, if it is in one."
+        << std::endl
+        << "         A line of zeros stands for all items that are in no file." << std::endl
+        << "         --count prints only the number of lines. --sections puts the type of the innermost section"
+        << std::endl
+        << "         with the pattern behind each file GUID, as -t takes it, or FF if there is none." << std::endl
+        << "         --dump also dumps what the lines name, with everything inside it, into the .dump folder: the"
+        << std::endl
+        << "         section, or the file if a line names no section, or the items in no file." << std::endl
+        << "         Return value is 0 if anything was found. An item named \"find\" is dumped with -i find."
+        << std::endl
+        << "       UEFIExtract imagefile find file PATTERNSFILE" << std::endl
+        << "         Do the search of each line of a file, such as: body list text:Setup. The second word is list,"
+        << std::endl
+        << "         count or sections, and lines that begin with # are skipped." << std::endl
+        << "       A pattern is hex digits, with . for any digit, or text:words for a text in ASCII or UTF-16,"
+        << std::endl
+        << "       in small or capital letters." << std::endl;
 }
 // clang-format on
 
@@ -151,8 +177,20 @@ int main(int argc, char* argv[])
         }
     }
 
-    // Check that input file exists
     USTATUS result;
+
+    // The search has arguments of its own
+    const int searchArguments = 3;
+    const bool isSearch = argc >= searchArguments && !std::strcmp(argv[searchArguments - 1], "find");
+    FindCommand search;
+    if (isSearch) {
+        UString problem;
+        result = search.readArguments(std::vector<UString>(argv + searchArguments, argv + argc), problem);
+        if (result)
+            return fail(result, problem);
+    }
+
+    // Check that input file exists
     UByteArray buffer;
     UString path = getAbsPath(argv[1]);
     if (false == readFileIntoBuffer(path, buffer))
@@ -175,6 +213,12 @@ int main(int argc, char* argv[])
         return fail(
             result,
             usprintf("cannot parse \"%s\": %s", path.toLocal8Bit(), errorCodeToUString(result).toLocal8Bit()));
+
+    if (isSearch) {
+        UString problem;
+        result = search.run(&model, path, problem);
+        return result ? fail(result, problem) : 0;
+    }
 
     ffsParser.outputInfo();
 
@@ -234,7 +278,7 @@ int main(int argc, char* argv[])
         std::vector<FfsDumper::DumpMode> modes;
         std::vector<UINT8> sectionTypes;
         std::vector<UString> patternTexts;
-        std::vector<std::vector<UINT8>> patterns, patternMasks;
+        std::vector<SearchPattern> patterns;
         ReadType readType = READ_INPUT;
         for (int i = 2; i < argc; i++) {
             const char* arg = argv[i];
@@ -289,12 +333,11 @@ int main(int argc, char* argv[])
                 sectionTypes.push_back(sectionType);
             }
             else if (readType == READ_PATTERN) {
-                std::vector<UINT8> pattern, patternMask;
-                if (!makePattern(arg, pattern, patternMask))
+                SearchPattern pattern;
+                if (!pattern.read(arg))
                     return fail(U_INVALID_PARAMETER, usprintf("invalid pattern \"%s\"", arg));
                 patternTexts.push_back(arg);
                 patterns.push_back(pattern);
-                patternMasks.push_back(patternMask);
             }
         }
         if (inputs.empty() || (!outputs.empty() && inputs.size() != outputs.size()))
@@ -318,12 +361,8 @@ int main(int argc, char* argv[])
             const UString outPath = outputs.empty() ? dumpFolder(path, inputs, i) : outputs[i];
             const FfsDumper::DumpMode mode = valueFor(modes, i, FfsDumper::DUMP_ALL);
             const UINT8 type = valueFor(sectionTypes, i, FfsDumper::IgnoreSectionType);
-            const std::vector<UINT8> anything;
-            if (patterns.empty())
-                result = ffsDumper.dump(model.index(0, 0), outPath, mode, type, inputs[i]);
-            else
-                result = ffsDumper.dump(model.index(0, 0), outPath, mode, type, inputs[i],
-                                        valueFor(patterns, i, anything), valueFor(patternMasks, i, anything));
+            result = ffsDumper.dump(model.index(0, 0), outPath, mode, type, inputs[i],
+                                    valueFor(patterns, i, SearchPattern()));
             if (result) {
                 UString item = inputs[i];
                 if (!patterns.empty())

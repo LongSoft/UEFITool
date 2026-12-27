@@ -12,7 +12,7 @@ import subprocess
 STAMP = 'uefitool-sources.json'
 # What the builds compile or read. The tests build takes common/ and tests/, the root build the programs as well,
 # and each of them the version
-FOLDERS = ('common', 'tests', 'UEFITool', 'UEFIExtract', 'UEFIFind', 'UEFIBuilder', 'version.h', 'CMakeLists.txt',
+FOLDERS = ('common', 'tests', 'UEFITool', 'UEFIExtract', 'UEFIBuilder', 'version.h', 'CMakeLists.txt',
            'meson.build')
 
 

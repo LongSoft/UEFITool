@@ -16,7 +16,7 @@ Read this before writing parser code. `AGENTS.md` has the rules themselves.
   - It finds Homebrew's LLVM, which isn't on PATH, or the clang-format `UEFITOOL_CLANG_FORMAT` names. The
     style was written against clang-format 23, and other major versions break some lines differently.
   - Tables lined up by hand, such as `case` lists with aligned values, `if (...) return` lists and bit-field
-    macros, and usage texts built as one `<<` chain (UEFIExtract's and UEFIFind's), go between
+    macros, and usage texts built as one `<<` chain (UEFIExtract's), go between
     `// clang-format off` and `// clang-format on`. So does a macro with a cast of a
     negative number, `((UINT8) -1)`, which clang-format takes for a subtraction.
   - A long `+` chain gets one operand per line: build a long info text with one `info +=` per line.

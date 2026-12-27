@@ -13,6 +13,9 @@ ENDIF()
 SET(PROJECT_SOURCES
  uefiextract_main.cpp
  ffsdumper.cpp
+ patternfinder.cpp
+ findcommand.cpp
+ searchpattern.cpp
 )
 
 ADD_EXECUTABLE(UEFIExtract ${PROJECT_SOURCES} uefiextract.manifest)

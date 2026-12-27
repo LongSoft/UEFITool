@@ -87,8 +87,8 @@ class Help(unittest.TestCase):
 class ConsoleTools(unittest.TestCase):
     def test_each_build_system_has_its_own_names(self):
         # Only a file system that takes no notice of cases finds one by the name of the other
-        self.assertTrue(harness.console_tool('root', 'UEFIFind').endswith('root/UEFIFind/uefifind'))
-        self.assertTrue(harness.console_tool('meson', 'UEFIFind').endswith('meson/UEFIFind/UEFIFind'))
+        self.assertTrue(harness.console_tool('root', 'UEFIExtract').endswith('root/UEFIExtract/uefiextract'))
+        self.assertTrue(harness.console_tool('meson', 'UEFIExtract').endswith('meson/UEFIExtract/UEFIExtract'))
         self.assertTrue(harness.builder_tools('plain').builder.endswith('root/UEFIBuilder/uefibuilder'))
 
 
@@ -1423,7 +1423,7 @@ class Timing(unittest.TestCase):
 class Cli(unittest.TestCase):
     def test_a_build_that_is_not_there_is_left_out_unless_it_was_asked_for(self):
         with tempfile.TemporaryDirectory() as builds, mock.patch.object(harness, 'BUILDS', builds):
-            for name in ('UEFIExtract', 'UEFIFind', 'UEFIBuilder'):
+            for name in ('UEFIExtract', 'UEFIBuilder'):
                 path = os.path.join(builds, 'root', name, name)
                 os.makedirs(os.path.dirname(path))
                 open(path, 'w').close()

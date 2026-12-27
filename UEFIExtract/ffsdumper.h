@@ -25,6 +25,7 @@ WITHOUT WARRANTIES OR REPRESENTATIONS OF ANY KIND, EITHER EXPRESS OR IMPLIED.
 #include "../common/ffsreport.h"
 #include "../common/filesystem.h"
 #include "../common/utility.h"
+#include "searchpattern.h"
 
 class FfsDumper {
 public:
@@ -46,8 +47,9 @@ public:
 
     USTATUS dump(const UModelIndex & root, const UString & path, const DumpMode dumpMode = DUMP_CURRENT,
                  const UINT8 sectionType = IgnoreSectionType, const UString & selector = UString(),
-                 const std::vector<UINT8> & pattern = std::vector<UINT8>(),
-                 const std::vector<UINT8> & patternMask = std::vector<UINT8>());
+                 const SearchPattern & searchPattern = SearchPattern());
+    // Dumps the items with everything inside them, each into the folder that it has in a dump of the whole tree
+    USTATUS dumpItems(const UModelIndex & root, const UString & path, const std::vector<UModelIndex> & items);
     USTATUS dumpPublicKeys(const std::vector<std::pair<UString, UByteArray>> & keys, const UString & path);
 
 private:
@@ -56,7 +58,6 @@ private:
     USTATUS dumpFilesOfVolumes(const UModelIndex & index, const UString & path, const EFI_GUID & guid);
     bool isSelected(const UModelIndex & index, const UString & selector) const;
     bool holdsPattern(const UModelIndex & index) const;
-    bool holdsPattern(const UByteArray & data) const;
     bool makePath(const UString & path) const;
     USTATUS writeFile(const UString & filename, const UByteArray & data, const bool text = false);
     TreeModel* model;
@@ -66,7 +67,8 @@ private:
     bool volumesAsFiles; // A GUID in file mode, for which a volume gives its files
     int counterHeader, counterBody, counterUncData, counterRaw, counterInfo;
     std::set<UModelIndex> fileList;
-    std::vector<UINT8> pattern, patternMask;
+    std::set<UModelIndex> chosenItems; // Those of dumpItems, which take the place of a selector
+    SearchPattern pattern;
 };
 
 // Dumps every item of an image into a folder, with a report of the tree

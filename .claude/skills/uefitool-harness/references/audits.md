@@ -54,18 +54,22 @@ Read this when lint or an audit reports something you don't know, when a tool cr
   code skipped and the project's names (TE, FPT, ABL...) ignored. Analyzer findings can be false
   positives on paths earlier checks rule out, so read the code before changing anything.
 - **Warnings:** fix a warning where it is, also in vendored code (keep the change small).
-- **Command-line tools:** `harness.py cli` runs UEFIExtract, UEFIFind and UEFIBuilder of the root and Meson builds,
-  or of the one that is there (`--builds root,meson` asks for both), where they must fail, on an empty volume it
-  writes, and checks that each one says why on stderr. It also runs dumps by GUID, item name and section type, with
-  and without `-t`, to a relative `-o`, checks the files they write and that no empty folders stay, and prints each
-  tool's usage once. The other suites don't look at the arguments, the texts and the exit codes of the tools, so
-  run it after changing one, and add a case for a dump or usage fix. Read the usage whenever a change touches what
-  a tool returns or accepts: nothing else checks it.
+- **Command-line tools:** `harness.py cli` runs UEFIExtract and UEFIBuilder of the root and Meson builds, or of the
+  one that is there (`--builds root,meson` asks for both), where they must fail, on an empty volume it writes, and
+  checks that each one says why on stderr. It also runs dumps by GUID, item name and section type, with and without
+  `-t`, to a relative `-o`, checks the files they write and that no empty folders stay, runs searches with every
+  option, whose whole output it compares, and prints each tool's usage once. The other suites don't look at the
+  arguments, the texts and the exit codes of the tools, so run it after changing one, and add a case for a dump or
+  usage fix. Read the usage whenever a change touches what a tool returns or accepts: nothing else checks it.
   - A new option needs a success case that only the option's own path can pass (for UEFIExtract's `-p`, a
     pattern the image's raw bytes don't hold, found in decompressed data), and a failure case for each refusal.
     Dump cases take an optional pattern.
-  - UEFIFind searches an item's children rather than its uncompressed data, so it misses a match that crosses
-    two sections in decompressed data; UEFIExtract `-p` finds it. This difference is known.
+  - `UEFIExtract image find all PATTERN` finds something exactly when `-p PATTERN` finds it in some item, also a
+    match that crosses two sections in decompressed data. Keep it so when you change one of them.
+  - The scopes `header` and `body` don't follow the headers of the tree's items: only those of volumes, files,
+    sections, regions, images and capsules count as headers. The header of a video BIOS table or an ACPI table
+    is data of its file. Otherwise each new format parser would move matches from `body` to `header`, and scripts
+    would lose them. A parser that adds an item type for an outer container adds it to `hasFirmwareHeader`.
 - **What UEFIExtract writes:** no check has baselines of its reports, dumps and lists of GUIDs. Before a change
   that can touch them, save the old programs with `harness.py copy-programs DIR --only root`. After it, `harness.py
   extract-compare DIR --every 40` names each file that is new, gone or different, and the first line that differs

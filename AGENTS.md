@@ -4,10 +4,9 @@ Instructions for coding agents working on UEFITool (the `main` branch and branch
 
 ## What this is
 
-UEFITool parses UEFI firmware images into a tree. The same engine drives four programs:
+UEFITool parses UEFI firmware images into a tree. The same engine drives three programs:
 - the Qt GUI (`UEFITool/`);
-- UEFIExtract (`UEFIExtract/`), which dumps the tree and writes reports;
-- UEFIFind (`UEFIFind/`), which searches the tree;
+- UEFIExtract (`UEFIExtract/`), which dumps and searches the tree and writes reports;
 - UEFIBuilder (`UEFIBuilder/`), which changes images by a list of changes.
 
 The engine is in `common/`. It builds with Qt types (`QByteArray`, `QString`) or with its own replacements
@@ -76,7 +75,7 @@ The engine is in `common/`. It builds with Qt types (`QByteArray`, `QString`) or
 
 - **GUI and command-line tools:** `cmake -S . -B build && cmake --build build` (Qt 6), or qmake with
   `UEFITool/uefitool.pro` (Qt 5 or Qt 6).
-- **UEFIExtract, UEFIFind and UEFIBuilder alone:** `cmake UEFIExtract`, or `meson`.
+- **UEFIExtract and UEFIBuilder alone:** `cmake UEFIExtract`, or `meson`.
 - **Tests:** a separate CMake project in `tests/`:
   - unit tests (doctest);
   - snapshot, treecheck and Qt model tests over a local firmware corpus;

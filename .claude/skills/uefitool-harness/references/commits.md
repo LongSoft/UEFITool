@@ -16,8 +16,8 @@ Read this before splitting work into commits, rewriting a branch, landing it, or
   - `harness.py compile-staged` compiles the staged version of the staged sources, from an export of the index,
     with the plain and Qt builds' flags; a staged header stands for the sources that include it. Every commit
     must compile on its own.
-  - UEFIExtract and UEFIFind sources are only in the root and Meson builds, and the plain and Qt builds skip
-    them without a word: give `--builds plain,root` when a commit touches them. The same goes for the GUI
+  - UEFIExtract's sources are only in the root and Meson builds, and the plain and Qt builds skip them
+    without a word: give `--builds plain,root` when a commit touches them. The same goes for the GUI
     (`UEFITool/`): `--builds root`, and `build --only gui-qt5` for its qmake and Qt 5 build.
   - `commit` runs format, lint, the builds and their unit tests, but no `check`: that one comes first, by hand.
     `commit-plan` only compiles each commit, so run lint and the unit tests over the end state before it.

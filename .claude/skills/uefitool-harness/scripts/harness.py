@@ -178,11 +178,11 @@ qmake on PATH, and Homebrew's qt@5. The fuzz build uses CC and CXX, Homebrew's L
   same-code REF [--file PATH --as REPO_PATH]   check that the own sources differ from REF in layout only
                                            (line splices and whitespace), as a reformat must; or that PATH
                                            differs from REF's REPO_PATH in layout only
-  cli     [--builds root,meson]            run UEFIExtract and UEFIFind on cases where they must fail, and
-                                           check that each says why on stderr; then dump by section type
-                                           and Boot Guard keys, and find the section types of patterns;
-                                           and run UEFIBuilder for each of its exit codes, which may leave
-                                           no file but a new image and its log
+  cli     [--builds root,meson]            run UEFIExtract on cases where it must fail, and check that it
+                                           says why on stderr; then dump by section type and Boot Guard
+                                           keys, and search with every option; and run UEFIBuilder for each
+                                           of its exit codes, which may leave no file but a new image and
+                                           its log
   selftest                                 run the tests of every skill's scripts
 """
 import argparse, ast, base64, collections, contextlib, fcntl, gzip, json, os, re, shlex, shutil, subprocess, sys
@@ -874,7 +874,7 @@ def cmd_layout_compare(a):
 def programs_of(build):
     """The programs of a build, relative to its folder: those of the tests, and the console tools"""
     found = []
-    for folder in ('', 'UEFIExtract', 'UEFIFind', 'UEFIBuilder'):
+    for folder in ('', 'UEFIExtract', 'UEFIBuilder'):
         place = os.path.join(build, folder)
         for name in sorted(os.listdir(place)) if os.path.isdir(place) else []:
             path = os.path.join(place, name)
@@ -2426,7 +2426,7 @@ def cmd_compile_staged(a):
     compiled = set(src for _, src, _, _ in results)
     for src in sources:
         if not src.endswith('.h') and src not in compiled:
-            print('%s is in none of the builds %s (UEFIExtract and UEFIFind sources: --builds plain,root)'
+            print('%s is in none of the builds %s (UEFIExtract sources: --builds plain,root)'
                   % (src, a.builds))
     if not results:
         print('none of %s is in the builds %s' % (', '.join(sources) or 'no sources', a.builds))
@@ -2546,8 +2546,8 @@ def cmd_same_code(a):
 
 def dump_by_type_image():
     """A volume image section and an LZMA GUIDed section, in a firmware volume file and a freeform file, for
-    UEFIExtract's dumps by section type, a volume in a raw file for UEFIFind, and behind the volume,
-    packed data that has no items below it. Returns the image and the files each dump must write."""
+    dumps by section type, a volume in a raw file for the search, and behind the volume, packed data that has no
+    items below it. Returns the image and the files each dump must write."""
     import make_crafted as mc
     fv_guid, lzma_file_guid = '33333333-0000-0000-0000-000000000001', '33333333-0000-0000-0000-000000000002'
     fv_image = mc.volume([mc.ffs_file('33333333-0000-0000-0000-000000000003', 0x01, b'inner raw file')],
@@ -2583,6 +2583,10 @@ def dump_by_type_image():
               b'inner raw file'.hex()),
              ('dump: pattern in unc_data', lzma_file_guid, 'unc_data', None, {'unc_data.bin': packed},
               packed_pattern),
+             ('dump: text as the pattern', lzma_file_guid, 'unc_data', None, {'unc_data.bin': packed},
+              'text:PACKED data'),
+             ('dump: wide text', '33333333-0000-0000-0000-000000000006', 'body', None,
+              {'body.bin': 'Wide Name'.encode('utf-16-le') + b'braces{1}'}, 'text:wide nAME'),
              ('dump: unc_data of a leaf', 'Fujitsu packed data', 'unc_data', None,
               {'unc_data.bin': settings}, None)]
     return image, dumps
@@ -2677,7 +2681,7 @@ def boot_guard_keys_image():
 
 def freeform_sections_image():
     """Two freeform sections with a GUID, the second with the header of large sections. Returns the image, and the
-    GUID and the text of each with what UEFIFind lists for the text"""
+    GUID and the text of each with what a search lists for the text"""
     import make_crafted as mc
     file_guid = '33333333-0000-0000-0000-000000000007'
     guids = ['33333333-0000-0000-0000-00000000000%d' % n for n in (8, 9)]
@@ -2688,12 +2692,207 @@ def freeform_sections_image():
     return image, [(guid, text, '%s %s\n' % (file_guid, guid)) for text, guid in zip(texts, guids)]
 
 
+def search_image():
+    """An image for the search of UEFIExtract. Returns it, the GUIDs of its files, and a pattern that begins in one
+    section of decompressed data and ends in the next. The GUID database of the working directory names two of the
+    files, whose GUID the search must still print, and another file has the name "find"."""
+    import make_crafted as mc
+    guids = ['55555555-0000-0000-0000-000000000000', '55555555-0000-0000-0000-000000000001',
+             '44444444-0000-0000-0000-000000000002']
+    packed = mc.sections(mc.raw_section(b'end of the first'), mc.raw_section(b'start of the second'))
+    crossing = packed[packed.index(b'the first'):packed.index(b' of the second')]
+    called_find = mc.sections(mc.section(0x15, 'find\0'.encode('utf-16-le')), mc.raw_section(b'called find'))
+    image = mc.volume([mc.ffs_file(guids[0], 0x02, mc.guided(mc.LZMA_GUID, 0x01, b'', mc.lzma_alone(packed))),
+                       mc.ffs_file(guids[1], 0x02, called_find),
+                       mc.ffs_file(guids[2], 0x01, b'named by the database'),
+                       mc.ffs_file(guids[2], 0x01, b'NAMED BY THE DATABASE')])
+    return image, guids, crossing.hex().upper()
+
+
+def section_searches():
+    """Searches in the image of dump_by_type_image: their names, scopes and patterns, and what each prints with the
+    types of sections, which is the innermost section that holds the pattern, or FF for none"""
+    guid, outside = '33333333-0000-0000-0000-00000000000%d ', '00000000-0000-0000-0000-000000000000 '
+    return [('in a raw file', 'body', b'inner raw file'.hex().upper(), guid % 3 + 'FF\n'),
+            ('in a raw section', 'body', b'packed data'.hex().upper(), guid % 2 + '19\n'),
+            ('in unpacked data', 'body', b'flash settings'.hex().upper(), outside + 'FF\n'),
+            ('volume in a raw file', 'all', b'file in a raw file'.hex().upper(), guid % 5 + 'FF\n'),
+            # A text is found in both encodings and in any case, which only letters have
+            ('text', 'body', 'text:PACKED data', guid % 2 + '19\n'),
+            ('wide text', 'all', 'text:wide nAME', guid % 6 + 'FF\n'),
+            ('text with braces', 'all', 'text:Braces{', guid % 6 + 'FF\n')]
+
+
+class SearchCases:
+    """Makes the cases of cmd_cli that search with UEFIExtract"""
+    def __init__(self, extract, work):
+        self.extract, self.work = extract, work
+
+    def write(self, name, data):
+        path = os.path.join(self.work, name)
+        with open(path, 'wb') as f:
+            f.write(data)
+        return path
+
+    def finds(self, title, path, arguments, stdout, files=None):
+        return ('find: ' + title, [self.extract, path, 'find'] + arguments, True, files or {}, stdout)
+
+    def refuses(self, title, path, arguments, why, stdout=''):
+        return ('find: ' + title, [self.extract, path, 'find'] + arguments, why, {}, stdout)
+
+    def dumps(self, title, image, arguments, stdout, files):
+        """A search that dumps what its lines name, each in the folder that it has in a dump of everything"""
+        path = self.write(title.replace(' ', '-') + '.bin', image)
+        return self.finds(title, path, arguments + ['--dump'], stdout,
+                          dict((path + '.dump/' + name, data) for name, data in files.items()))
+
+
+def pattern_file_cases(make, typed):
+    """Files of patterns. They mix all kinds, and each line gets the result it gets alone"""
+    searches = section_searches()
+    lines = ['%s sections %s' % (scope, pattern) for _, scope, pattern, _ in searches]
+    found = ''.join('%s\n%s\n' % (line, search[3]) for line, search in zip(lines, searches))
+    others = [('all list text:braces[', 'nothing found\n'), ('all list ZZ', 'skipped, invalid pattern\n'),
+              ('deep list AA', 'skipped, invalid search mode\n'),
+              ('all lists AA', 'skipped, invalid result type\n'),
+              ('all list', 'skipped, too few arguments\n'), ('body count text:file', '2\n'),
+              ('body count %s a remark' % b'packed data'.hex(), '1\n')]
+    lines += ['# a comment', ''] + [line for line, _ in others]
+    found += ''.join('%s\n%s\n' % other for other in others)
+    patterns = make.write('patterns.txt', '\n'.join(lines).encode())
+    windows_patterns = make.write('windows-patterns.txt', '\r\n'.join(lines).encode())
+    unknown = make.write('unknown-patterns.txt', b'all list text:braces[\n')
+    return [make.finds('patterns of a file', typed, ['file', patterns], found),
+            make.finds('patterns of a file from Windows', typed, ['file', windows_patterns], found),
+            make.refuses('no pattern of a file', typed, ['file', unknown], 'Item not found',
+                         'all list text:braces[\nnothing found\n\n'),
+            make.refuses('missing pattern file', typed, ['file', os.path.join(make.work, 'none.txt')],
+                         'cannot read'),
+            make.refuses('option for a file', typed, ['file', patterns, '--count'], 'takes no options'),
+            make.refuses('file without a name', typed, ['file'], 'find needs')]
+
+
+def search_dump_cases(make, typed_image):
+    """Searches with --dump"""
+    import make_crafted as mc
+    image, guids, _ = search_image()
+    volume = '0 8C8CE578-8A3D-4F1C-9935-896185C32DD3/'
+    packed, called = volume + '0 %s/' % guids[0], volume + '1 find/'
+    named = volume + '%d NamedFile/body.bin'
+    section = packed + '0 %s/' % mc.LZMA_GUID
+
+    def is_file_header(data):
+        return len(data) == 24
+    exists = make.refuses('dump, folder exists', make.write('dump-exists.bin', image),
+                          ['body', 'text:called', '--dump'], 'already exists')
+    os.mkdir(exists[1][1] + '.dump')
+    with open(exists[1][1] + '.dump/kept', 'w') as f:
+        f.write('of the user')
+    return [exists,
+            make.dumps('dump the files', image, ['body', 'text:named'], (guids[2] + '\n') * 2,
+                       {named % 2: b'named by the database', named % 3: b'NAMED BY THE DATABASE',
+                        called + 'header.bin': None, 'header.bin': None}),
+            make.dumps('dump a file for its section', image, ['body', 'text:end of the first'], guids[0] + '\n',
+                       {packed + 'header.bin': is_file_header, called + 'header.bin': None,
+                        section + '0 Raw section/body.bin': b'end of the first'}),
+            make.dumps('dump the section', image, ['body', 'text:end of the first', '--sections'],
+                       guids[0] + ' 19\n', {section + '0 Raw section/body.bin': b'end of the first',
+                                            section + '1 Raw section/body.bin': None, section + 'header.bin': None,
+                                            packed + 'header.bin': None}),
+            make.dumps('dump with a count', image, ['body', 'text:called', '--count'], '1\n',
+                       {called + 'header.bin': is_file_header}),
+            make.dumps('dump outside of files', typed_image, ['body', 'text:flash settings'],
+                       '00000000-0000-0000-0000-000000000000\n',
+                       {'1 Fujitsu packed data/0 Padding/body.bin': lambda data: b'flash settings' in data,
+                        volume + 'header.bin': None})]
+
+
+def refused_search_cases(make, typed):
+    """Searches that find nothing, and arguments that make no search"""
+    return [make.refuses(title, typed, arguments, why) for title, arguments, why in (
+        ('nothing found', ['all', 'text:braces['], 'text:braces[: Item not found'),
+        ('nothing to count', ['all', 'text:braces[', '--count'], 'Item not found'),
+        ('nothing to dump', ['all', 'text:braces[', '--dump'], 'Item not found'),
+        ('unknown scope', ['nowhere', 'AABB'], 'unknown search scope "nowhere"'),
+        ('nothing to look for', [], 'find needs'),
+        ('no pattern', ['body'], 'find needs'),
+        ('two patterns', ['body', 'text:flash', 'settings'], '"settings"'),
+        ('unknown option', ['body', 'AA', '--list'], 'unknown option "--list"'),
+        ('two kinds of result', ['body', 'AA', '--count', '--sections'], '--count or --sections'),
+        ('bad digit', ['body', 'ZZ'], 'invalid pattern "ZZ"'),
+        ('odd length', ['body', 'ABC'], 'invalid pattern "ABC"'),
+        ('empty text', ['body', 'text:'], 'invalid pattern "text:"'),
+        ('text with a tab', ['body', 'text:a\tb'], 'invalid pattern'),
+        ('text with odd letters', ['body', 'text:caf\u00e9'], 'invalid pattern'))] + [
+        make.refuses('missing image', os.path.join(make.work, 'missing.bin'), ['body', 'AA'], 'cannot read')]
+
+
+def search_cases(extract, work, typed):
+    """Searches with UEFIExtract: cases of cmd_cli. The image of dump_by_type_image is in the file typed"""
+    import make_crafted as mc
+    make = SearchCases(extract, work)
+    cases = [make.finds(name, typed, [scope, pattern, '--sections'], found)
+             for name, scope, pattern, found in section_searches()]
+
+    image, freeform_sections = freeform_sections_image()
+    freeform = make.write('freeform.bin', image)
+    for n, (guid, text, listed) in enumerate(freeform_sections, 1):
+        out = os.path.join(work, 'freeform-%d' % n)
+        cases += [make.finds('freeform section %d' % n, freeform, ['body', text.hex()], listed),
+                  ('dump: freeform section %d' % n, [extract, freeform, guid, '-o', out, '-m', 'body'], True,
+                   {os.path.join(out, 'body.bin'): text}, None)]
+
+    image, guids, crossing = search_image()
+    searched, called_find = make.write('searched.bin', image), os.path.join(work, 'called-find')
+    in_header = mc.guid_bytes(guids[1]).hex()
+    # The last byte of a file's header, in front of its body
+    over_header = 'F8' + b'named'.hex()
+    cases += [make.finds('list', searched, ['body', b'called'.hex()], guids[1] + '\n'),
+              make.finds('any digit', searched, ['body', b'cal'.hex() + '6.' + b'ed'.hex()], guids[1] + '\n'),
+              make.finds('GUID, not its name', searched, ['body', b'named'.hex()], guids[2] + '\n'),
+              make.finds('count', searched, ['body', 'text:named', '--count'], '2\n'),
+              make.finds('option in front', searched, ['--count', 'body', 'text:named'], '2\n'),
+              make.finds('in a header', searched, ['header', in_header, '--sections'], guids[1] + ' FF\n'),
+              make.refuses('header, not body', searched, ['body', in_header], 'Item not found'),
+              make.refuses('body, not header', searched, ['header', b'called'.hex()], 'Item not found'),
+              make.finds('header into body', searched, ['all', over_header], guids[2] + '\n'),
+              make.refuses('header into body, body', searched, ['body', over_header], 'Item not found'),
+              make.finds('across two sections', searched, ['body', crossing, '--sections'], guids[0] + ' 02\n'),
+              make.finds('across two files', searched, ['body', b'BASE'.hex() + 'FF' * 8, '--sections'],
+                         '00000000-0000-0000-0000-000000000000 FF\n'),
+              # In the packed bytes of a section with children: the header of LZMA data
+              make.finds('in packed data', searched, ['body', '5D0000', '--sections'], guids[0] + ' 02\n'),
+              ('dump: item named find',
+               [extract, searched, '-i', 'find', '-m', 'body', '-t', '19', '-o', called_find], True,
+               {os.path.join(called_find, 'body.bin'): b'called find'}, None)]
+
+    # A header that isn't one of UEFI PI is data of its file, here that of an ACPI table. The file is in no
+    # section, only the volume around it
+    table = mc.acpi_table(b'SSDT', b'FindTest', b'the data of the table')
+    holder = '55555555-0000-0000-0000-000000000003'
+    inner_volume = mc.volume([mc.ffs_file(holder, 0x01, table)], size=0x1000)
+    tables = make.write('tables.bin', mc.volume([mc.ffs_file(guids[0], 0x0B, mc.section(0x17, inner_volume))]))
+    in_header, over_header, found = b'FindTest'.hex(), table[32:40].hex(), holder + ' FF\n'
+    cases += [make.finds('header that is data', tables, ['body', in_header, '--sections'], found),
+              make.refuses('data, not header', tables, ['header', in_header], 'Item not found'),
+              make.finds('from it into its data', tables, ['body', over_header, '--sections'], found)]
+
+    # The search goes into what only the brute-force search finds, as the dump does
+    hidden = make.write('hidden.bin', mc.bf_volume_in_unknown_section())
+    inner = ['body', 'text:inner volume 2', '--sections']
+    cases += [make.finds('no brute-force search', hidden, inner, '44444444-0000-0000-0000-000000000011 30\n'),
+              make.finds('brute-force search', hidden, inner + ['--brute-force'],
+                         '44444444-0000-0000-0000-000000000002 19\n')]
+    return (cases + pattern_file_cases(make, typed) + search_dump_cases(make, read_bytes(typed))
+            + refused_search_cases(make, typed))
+
+
 def cli_builds(chosen):
     """The builds whose tools are tried: the chosen ones, which have to be there, or those of root and meson that
     are"""
     names = (chosen or 'root,meson').split(',')
     absent = [name for name in names if not all(os.path.exists(console_tool(name, tool)) for tool in
-                                                ('UEFIExtract', 'UEFIFind', 'UEFIBuilder'))]
+                                                ('UEFIExtract', 'UEFIBuilder'))]
     if absent and (chosen or absent == names):
         sys.exit('not built: %s (harness.py build --only %s)' % (', '.join(absent), ','.join(absent)))
     for name in absent:
@@ -2702,35 +2901,16 @@ def cli_builds(chosen):
 
 
 def cmd_cli(a):
-    """Runs UEFIExtract and UEFIFind of each build where they must fail, and checks that each run fails
-    with a message on stderr, so an error is never only an exit code. The input is an empty volume. Then
-    dumps by section type must succeed and write the expected files, and UEFIFind must name the sections. A dump
-    of an image with Boot Guard keys must write them as PEM files. UEFIBuilder has cases of its own."""
+    """Runs UEFIExtract of each build where it must fail, and checks that each run fails with a message on stderr,
+    so an error is never only an exit code. The input is an empty volume. Then dumps by section type must succeed
+    and write the expected files, and searches must print what they found and nothing else. A dump of an image with
+    Boot Guard keys must write them as PEM files. UEFIBuilder has cases of its own."""
     import make_crafted
     ok, guid, usage_shown = True, '11111111-0000-0000-0000-000000000000', False
     dump_image, dumps = dump_by_type_image()
     keys_image, key_files = boot_guard_keys_image()
-    # UEFIFind's sections result names the innermost section holding the pattern, FF for none. Every mode
-    # searches a raw file for volumes, and names the file in them
-    finds = [('find: in a raw file', 'body', b'inner raw file', '33333333-0000-0000-0000-000000000003 FF\n'),
-             ('find: in a raw section', 'body', b'packed data', '33333333-0000-0000-0000-000000000002 19\n'),
-             ('find: in unpacked data', 'body', b'flash settings', '00000000-0000-0000-0000-000000000000 FF\n'),
-             ('find: volume in a raw file', 'all', b'file in a raw file',
-              '33333333-0000-0000-0000-000000000005 FF\n'),
-             ('find: deep in a raw file', 'deep', b'file in a raw file',
-              '33333333-0000-0000-0000-000000000005 FF\n')]
-    finds = [(name, mode, text.hex().upper(), expected) for name, mode, text, expected in finds]
-    # A text is found in both encodings and in any case, which only letters have
-    finds += [('find: text', 'body', 'text:PACKED data', '33333333-0000-0000-0000-000000000002 19\n'),
-              ('find: wide text', 'all', 'text:wide nAME', '33333333-0000-0000-0000-000000000006 FF\n'),
-              ('find: text with braces', 'deep', 'text:Braces{', '33333333-0000-0000-0000-000000000006 FF\n')]
-    # A pattern file mixes all kinds, and each line gets the result it gets alone
-    pattern_lines = ['%s sections %s' % find[1:3] for find in finds]
-    patterns_found = ''.join('%s\n%s\n' % (line, find[3]) for line, find in zip(pattern_lines, finds))
-    pattern_lines.append('all list text:braces[')
-    patterns_found += pattern_lines[-1] + '\nnothing found\n\n'
     for build in cli_builds(a.builds):
-        extract, find, builder = [console_tool(build, name) for name in ('UEFIExtract', 'UEFIFind', 'UEFIBuilder')]
+        extract, builder = [console_tool(build, name) for name in ('UEFIExtract', 'UEFIBuilder')]
         work = os.path.join(BUILDS, 'cli-work', build)
         for protected in (os.path.join(work, 'ro'), os.path.join(work, 'builder', 'protected')):
             if os.path.isdir(protected):
@@ -2762,17 +2942,16 @@ def cmd_cli(a):
                   False),
                  ('pattern without item', [extract, typed, '33333333-0000-0000-0000-000000000001', '-p', 'AA',
                                            'BB'], False),
-                 ('read-only folder', [extract, ro_image, 'dump'], False),
-                 ('find: unknown mode', [find, image, 'nowhere', 'list', 'AABB'], False),
-                 ('find: empty text', [find, image, 'body', 'list', 'text:'], False),
-                 ('find: text with odd letters', [find, image, 'body', 'list', 'text:caf\u00e9'], False),
-                 ('find: missing pattern file', [find, image, 'file', os.path.join(work, 'none.txt')], False)]
+                 ('pattern without text', [extract, typed, '33333333-0000-0000-0000-000000000001', '-p', 'text:'],
+                  False),
+                 ('read-only folder', [extract, ro_image, 'dump'], False)]
         cases = [c + ({}, None) for c in cases]
         for n, path in enumerate(named, 1):
             is_report = {path + '.report.txt': lambda data: b'33333333-0000-0000-0000-000000000002' in data}
-            _, mode, pattern, expected = finds[0]
+            _, scope, pattern, expected = section_searches()[0]
             cases += [('report: awkward name %d' % n, [extract, path, 'report'], True, is_report, None),
-                      ('find: awkward name %d' % n, [find, path, mode, 'sections', pattern], True, {}, expected)]
+                      ('find: awkward name %d' % n, [extract, path, 'find', scope, pattern, '--sections'], True,
+                       {}, expected)]
         for n, (name, item, mode, stype, files, pattern) in enumerate(dumps):
             out = os.path.join(work, 'typed-%d' % n)
             cases.append((name, [extract, typed, item, '-o', out, '-m', mode] + (['-t', stype] if stype else [])
@@ -2788,28 +2967,14 @@ def cmd_cli(a):
             f.write(keys_image)
         cases.append(('dump: Boot Guard keys', [extract, keyed, 'dump'], True,
                       dict((os.path.join(keyed + '.dump', f), check) for f, check in key_files.items()), None))
-        cases += volume_dump_cases(extract, work)
-        for name, mode, pattern, expected in finds:
-            cases.append((name, [find, typed, mode, 'sections', pattern], True, {}, expected))
-        freeform = os.path.join(work, 'freeform.bin')
-        freeform_image, freeform_sections = freeform_sections_image()
-        with open(freeform, 'wb') as f:
-            f.write(freeform_image)
-        for n, (section_guid, text, expected) in enumerate(freeform_sections, 1):
-            out = os.path.join(work, 'freeform-%d' % n)
-            cases += [('find: freeform section %d' % n, [find, freeform, 'body', 'list', text.hex().upper()], True,
-                       {}, expected),
-                      ('dump: freeform section %d' % n, [extract, freeform, section_guid, '-o', out, '-m', 'body'],
-                       True, {os.path.join(out, 'body.bin'): text}, None)]
-        patterns = os.path.join(work, 'patterns.txt')
-        with open(patterns, 'w') as f:
-            f.write('\n'.join(pattern_lines))
-        cases.append(('find: patterns of a file', [find, typed, 'file', patterns], True, {}, patterns_found))
+        cases += volume_dump_cases(extract, work) + search_cases(extract, work, typed)
         try:
             for name, cmd, succeeds, files, stdout in cases:
                 r = subprocess.run(cmd, cwd=work, capture_output=True, text=True, errors='replace', timeout=120)
                 message = r.stderr.strip().split('\n')[-1] if r.stderr.strip() else ''
-                good = r.returncode == 0 if succeeds else bool(r.returncode and message)
+                # A refusal can come with a part of the reason it has to give
+                why = succeeds if isinstance(succeeds, str) else ''
+                good = r.returncode == 0 if succeeds is True else bool(r.returncode and message and why in message)
                 wrong = []
                 for path, data in sorted(files.items()):
                     found = read_bytes(path) if os.path.exists(path) else None
@@ -2836,7 +3001,7 @@ def cmd_cli(a):
                                                      ', '.join(wrong)[:80]))
         if not usage_shown:
             # What the tools accept and return, to read whenever a change touches either
-            for words in ([extract], [find], [builder, '--help']):
+            for words in ([extract], [builder, '--help']):
                 r = subprocess.run(words, capture_output=True, text=True, errors='replace', timeout=60)
                 print('\n' + (r.stdout + r.stderr).strip() + '\n')
             usage_shown = True

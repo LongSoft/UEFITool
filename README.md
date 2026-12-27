@@ -24,8 +24,7 @@ The result is in versions A1 to A78, and in 0.40.0 and newer. Images can be chan
 ## Derived projects
 
 There are some other projects that use UEFITool's engine:
-* UEFIExtract, which uses ffsParser to parse supplied firmware image into a tree structure and dumps the parsed structure recursively on the FS. Jethro Beekman's [tree](https://github.com/jethrogb/uefireverse) utility can be used to work with the extracted tree.
-* UEFIFind, which uses ffsParser to find image elements containing a specified pattern. It was developed for [UBU](https://winraid.level1techs.com/t/tool-guide-news-uefi-bios-updater-ubu/30357) project.
+* UEFIExtract, which uses ffsParser to parse supplied firmware image into a tree structure and dumps the parsed structure recursively on the FS. Jethro Beekman's [tree](https://github.com/jethrogb/uefireverse) utility can be used to work with the extracted tree. It also finds the image elements that contain a specified pattern, which was the job of UEFIFind, a tool of its own up to version A78 that was developed for UBU (UEFI BIOS Updater) project.
 
 ## What follows a change
 
@@ -39,6 +38,32 @@ Both the GUI and UEFIBuilder correct what depends on the changed bytes, and say 
   1. Files move past those that have to stay in their places.
   2. Drivers in packed volumes get another order, which packs better. Most firmware starts them by what they need and not by their order, but nothing in an image can tell, so this is a question. Drivers that use the processor's, the timer's or the interrupt protocols without stating it go first and keep their order, as firmware can crash in some of its starts without it.
   3. Changed data is packed with a larger LZMA window. Otherwise it always keeps the one it had. Firmware may not be able to unpack data with a larger one, and nothing in an image can tell, so this is a question too. Drivers keep their order where the larger window alone makes enough room.
+
+## Searching images from the command line
+
+UEFIExtract lists the GUIDs of the files that hold a pattern, also in packed data, and dumps them too if asked:
+
+```
+UEFIExtract image.bin find body text:Setup
+UEFIExtract image.bin find body text:Setup --dump
+```
+
+* **Pattern:** hex digits, with `.` for any digit, or a text behind `text:`, which is found in ASCII and UTF-16, in small and capital letters. Option `-p` of a dump takes the same patterns.
+* **Scope:** `header` searches the headers of volumes, files and sections, `body` all other data, and `all` both.
+* **Result:** one line for each file, with zeros for data that is in no file. `--count` prints the number of lines instead, and `--sections` adds the type of the section with the pattern, as option `-t` of a dump takes it. Nothing else goes to the standard output.
+* **Exit codes:** 0 if anything was found, 8 if not, and other codes for errors. The reason goes to the standard error output.
+* **Many patterns:** `find file` takes a text file with one search per line, and parses the image only once.
+
+These commands take the place of those of UEFIFind:
+
+| Before | Now |
+|---|---|
+| `UEFIFind image.bin body list PATTERN` | `UEFIExtract image.bin find body PATTERN` |
+| `UEFIFind image.bin all count PATTERN` | `UEFIExtract image.bin find all PATTERN --count` |
+| `UEFIFind image.bin header sections PATTERN` | `UEFIExtract image.bin find header PATTERN --sections` |
+| `UEFIFind image.bin file patterns.txt` | `UEFIExtract image.bin find file patterns.txt` |
+
+The lines of the result and of a file of patterns are the same as before. The search goes into more data now, such as ME firmware, NVRAM and images without volumes, so there can be a line of zeros where there was none, and it finds a pattern that begins in one section and ends in the next.
 
 ## Changing images in the GUI
 
@@ -95,13 +120,13 @@ Right now there are some alternatives to UEFITool that you could find useful too
 
 You can either use [pre-built binaries](https://github.com/LongSoft/UEFITool/releases) or build the binaries yourself.  
 * To build a binary that uses Qt library (UEFITool) you need a C++ compiler and an instance of [Qt5 or Qt6](https://www.qt.io) library. Install both of them, get the sources, generate makefiles using qmake in a separate build folder (`mkdir build && cd build && qmake ../UEFITool/uefitool.pro`) and use your system's make command on that generated files (i.e. `nmake release`, `make release` and so on). If qmake runs in the repository root on Linux, the `UEFITool` binary goes into `bin`, because the `UEFITool` folder there has its name. Qt6-based builds can also use CMAKE as an alternative build system (`cmake -S . -B build && cmake --build build`).
-* To build a binary that doesn't use Qt (UEFIExtract, UEFIFind, UEFIBuilder), you need a C++ compiler and [CMAKE](https://cmake.org) utility to generate a makefile for your OS and build environment. Install both of them, get the sources, generate makefiles using cmake in a separate build folder (`cmake -S UEFIExtract -B build-uefiextract`) and build with `cmake --build build-uefiextract`, which runs your system's make command on the generated files. Don't build in the repository root: the `UEFIExtract` binary would then get the name of the `UEFIExtract` folder. Non-Qt builds can also use Meson as an alternative build system.
+* To build a binary that doesn't use Qt (UEFIExtract, UEFIBuilder), you need a C++ compiler and [CMAKE](https://cmake.org) utility to generate a makefile for your OS and build environment. Install both of them, get the sources, generate makefiles using cmake in a separate build folder (`cmake -S UEFIExtract -B build-uefiextract`) and build with `cmake --build build-uefiextract`, which runs your system's make command on the generated files. Don't build in the repository root: the `UEFIExtract` binary would then get the name of the `UEFIExtract` folder. Non-Qt builds can also use Meson as an alternative build system.
 
 ## Known issues
 
 * Some vendor-specific firmware update files can be opened incorrectly or can't be opened at all. This includes encrypted HP update files, Dell HDR and EXE files, some InsydeFlash FD files and so on. Enabling support for such files will require massive amount of reverse-engineering which is almost pointless because the updated image can be obtained from BIOS chip where it's already decrypted and unpacked.
 * A new microcode update needs an entry in the Intel Firmware Interface Table (FIT), so it can only be added if the FIT has an unused entry, leads to an empty place for one, or has empty bytes behind it. An update that no entry leads to can't move or be removed, and neither can those in packed data, as nothing tells how firmware finds them. An update in packed data, in a coreboot file or in a microcode volume of Apple can only be replaced by one of the same size, and so can updates for AMD processors, unless it is the last thing in a raw file or section. FIT contains pointers to various image components that must be loaded before executing the first CPU instruction from the BIOS chip. Those components include CPU microcode updates, binaries and settings used by BIOS Guard and Boot Guard technologies and some other stuff. More information on FIT can be obtained [here](https://edc.intel.com/content/www/us/en/design/products-and-solutions/software-and-services/firmware-and-bios/firmware-interface-table/firmware-interface-table/).
-* Windows builds of `UEFIExtract` and `UEFIFind` might encounter an issue with folder paths being longer than 260 bytes (`MAX_PATH`) on some input files (see [issue #363](https://github.com/LongSoft/UEFITool/issues/363)). This is a [known Windows limitation](https://learn.microsoft.com/en-us/windows/win32/fileio/maximum-file-path-limitation?tabs=registry), that can be fixed by enabling long paths support via Windows Registry and adding a manifest to the executable file that requires such support. `UEFIExtract` has the required manifest additions since version `A67`, and the required registry file is provided by Microsoft on the page linked above, but this workaround is only available starting with Windows 10 version 1607.   
+* Windows builds of `UEFIExtract` might encounter an issue with folder paths being longer than 260 bytes (`MAX_PATH`) on some input files (see [issue #363](https://github.com/LongSoft/UEFITool/issues/363)). This is a [known Windows limitation](https://learn.microsoft.com/en-us/windows/win32/fileio/maximum-file-path-limitation?tabs=registry), that can be fixed by enabling long paths support via Windows Registry and adding a manifest to the executable file that requires such support. `UEFIExtract` has the required manifest additions since version `A67`, and the required registry file is provided by Microsoft on the page linked above, but this workaround is only available starting with Windows 10 version 1607.
 
 ## GUID Database
 
