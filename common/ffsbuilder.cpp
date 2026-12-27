@@ -2264,6 +2264,7 @@ bool FfsBuilder::joinItems(const UModelIndex & index, const std::vector<VolumePa
     if (!isJoined)
         return false;
     data.bytes.clear();
+    const bool isLastPadded = !model->records(index, RecordKinds::LastSectionPadding).empty();
     for (size_t i = 0; i < parts.size(); i++) {
         const UModelIndex & item = parts[i].index;
         const bool isNew = !item.isValid();
@@ -2281,10 +2282,14 @@ bool FfsBuilder::joinItems(const UModelIndex & index, const std::vector<VolumePa
         }
         data.bytes += bytes;
         const UINT32 end = (UINT32)data.bytes.size();
-        // The last section is followed by such bytes only in some files
-        const bool isFollowed = i + 1 < parts.size() || !oldBytes.isEmpty();
+        // The last section is followed by such bytes only in some files, and firmware takes no section from a file
+        // with others behind its last one. A section that wasn't the last can have some that go with the next one
+        const bool wasLast = !isNew && item.row() + 1 == model->rowCount(index);
+        bool isFollowed = i + 1 < parts.size() || isLastPadded;
+        if (wasLast && !oldBytes.isEmpty())
+            isFollowed = true;
         const UINT32 toBoundary = ALIGN4(end) - end;
-        if (isAsItWas && (UINT32)oldBytes.size() == toBoundary)
+        if (isAsItWas && isFollowed && (UINT32)oldBytes.size() == toBoundary)
             data.bytes += oldBytes;
         else if ((isNew || model->type(item) == Types::Section) && isFollowed)
             data.bytes += UByteArray((int)toBoundary, '\0');

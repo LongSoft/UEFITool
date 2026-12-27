@@ -1631,6 +1631,38 @@ TEST_CASE("Sections are inserted into and removed from files and packed sections
     }
 }
 
+TEST_CASE("The last section of a file is followed by alignment bytes only where the old one was")
+{
+    const std::string first = ffsSection(EFI_SECTION_RAW, "abcde");
+    const std::string gap(3, '\0');
+    const std::string second = ffsSection(EFI_SECTION_RAW, "fghijk");
+    const std::string added = ffsSection(EFI_SECTION_RAW, "NEW");
+    for (size_t i = 0; i < 2; i++) {
+        CAPTURE(i);
+        const bool isPadded = i == 1;
+        std::string sections = first + gap + second;
+        if (isPadded)
+            sections += std::string(2, '\0');
+        const Parsed before(
+            volumeOf(ffsFile('A', EFI_FV_FILETYPE_FREEFORM, sections), padFile(0x200), fileWith('B', 0x20)));
+        const UModelIndex file = before.file('A');
+        const UModelIndex last = before.model.index(1, 0, file);
+        std::string shorter = first;
+        std::string longer = first + gap + second + std::string(2, '\0') + added;
+        if (isPadded) {
+            shorter += gap;
+            longer += std::string(1, '\0');
+        }
+        std::string image;
+        REQUIRE(built(before, removing(last), image).error == ReplaceErrors::None);
+        const Parsed removed(image);
+        CHECK(textOf(removed.model.body(removed.file('A'))) == shorter);
+        REQUIRE(built(before, inserting(last, InsertPlaces::Behind, added), image).error == ReplaceErrors::None);
+        const Parsed inserted(image);
+        CHECK(textOf(inserted.model.body(inserted.file('A'))) == longer);
+    }
+}
+
 TEST_CASE("Items are inserted and removed only where files and sections follow each other")
 {
     const std::string volume = volumeOf(fileWith('A', 0x20), fileWith('B', 0x20));
