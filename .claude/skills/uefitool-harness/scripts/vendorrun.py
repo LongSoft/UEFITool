@@ -1,5 +1,5 @@
 """Runs a vendor's module that checks the hashes of an image, and prints what it did as JSON. vendorcheck.py starts
-this with the Python that has the engine of UEFIEmulator.
+this with the Python that has the engine of UEFIEmulate.
 Usage: vendorrun.py EMULATOR VENDOR IMAGE MODULE"""
 import itertools
 import json
@@ -45,7 +45,7 @@ def options_for(pei, vendor, image):
 def main():
     emulator, vendor, image_path, module_path = sys.argv[1:]
     sys.path.insert(0, emulator)
-    from uefiemulator import pei
+    from uefiemulate import pei
     with open(image_path, 'rb') as image_file, open(module_path, 'rb') as module_file:
         image, module = image_file.read(), module_file.read()
     result = pei.Pei(image, options_for(pei, vendor, image), lambda line: None).run(module)

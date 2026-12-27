@@ -318,7 +318,7 @@ they make for each run. `tasks-check` takes the hashes of segments for vendor ha
 ## What the vendors' own code says
 
 Firmware of AMI and Insyde has a module that checks the vendor's hashes at each start. `harness.py vendor-check`
-lets UEFIEmulator run it, which runs single modules of a firmware. `UEFIEMULATOR` names its folder, and without it
+lets UEFIEmulate run it, which runs single modules of a firmware. `UEFIEMULATE` names its folder, and without it
 the check is skipped. The Python in its `.venv` is used if there is one.
 
 For each image the module runs with the original, then with one changed byte in one range after another until
@@ -342,7 +342,7 @@ runs once more for an image with a driver added next to the DXE core, where AMI'
   that the new image holds.
 - What the module needs from the rest of the firmware is in `vendorrun.py`: the value of a register, a timer that
   moves on, or the address of Insyde's flash map. A module that never notices anything probably needs one more such
-  answer. UEFIEmulator's own `--log` (see its `README.md`) prints what a module asks for.
+  answer. UEFIEmulate's own `--log` (see its `README.md`) prints what a module asks for.
 - A vendor without any image that is `right` fails the check if there were many of its images, or if UEFIBuild
   refused one: nothing was shown then.
 - Insyde's module looks only at boot volumes that can't change. The other areas of the map are for other modules.

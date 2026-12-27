@@ -1,4 +1,4 @@
-"""Tests of vendorcheck.py. Run: harness.py selftest. Those with an emulated module need UEFIEMULATOR"""
+"""Tests of vendorcheck.py. Run: harness.py selftest. Those with an emulated module need UEFIEMULATE"""
 import hashlib
 import json
 import os
@@ -29,7 +29,7 @@ SERIAL_PORT = 0x3F8
 RUN_DRIVER = '''
 import sys
 sys.path.insert(0, sys.argv[1])
-from uefiemulator import machine, pei
+from uefiemulate import machine, pei
 machine.FIRST_TRY = 60
 with open(sys.argv[2], 'rb') as image, open(sys.argv[3], 'rb') as module:
     text = []

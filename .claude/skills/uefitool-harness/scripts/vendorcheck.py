@@ -1,7 +1,7 @@
 """Lets the vendors' own code say whether the hashes in the images that UEFIBuild saves are right. harness.py
 vendor-check calls this for many images.
 
-Firmware of AMI and Insyde has a module that checks these hashes at each start. UEFIEmulator runs it, for the
+Firmware of AMI and Insyde has a module that checks these hashes at each start. UEFIEmulate runs it, for the
 image as it was, with one changed byte, and after UEFIBuild removed a driver under a hash and calculated that
 anew. If that is right, it runs for an image with another driver added, where AMI's hash may have to cover more.
 How a module tells its verdict doesn't matter: a changed byte has to give another result than the original, and the
@@ -50,9 +50,9 @@ Result = collections.namedtuple('Result', 'name vendor version word reason')
 
 
 def emulator():
-    """The folder of UEFIEmulator, None if the environment names none"""
-    folder = os.environ.get('UEFIEMULATOR', '')
-    return folder if os.path.exists(os.path.join(folder, 'uefiemulator', 'pei.py')) else None
+    """The folder of UEFIEmulate, None if the environment names none"""
+    folder = os.environ.get('UEFIEMULATE', '')
+    return folder if os.path.exists(os.path.join(folder, 'uefiemulate', 'pei.py')) else None
 
 
 def python_of(folder):

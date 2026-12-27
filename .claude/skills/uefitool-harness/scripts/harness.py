@@ -55,7 +55,7 @@ qmake on PATH, and Homebrew's qt@5. The fuzz build uses CC and CXX, Homebrew's L
   vendor-check [--every N] [--sets S,S] [--only KIND] [NAME...] [--filter RX]   remove a driver under a hash of AMI
                                            or Insyde with the root build's UEFIBuild, and let the module of
                                            the firmware that checks the hash judge the new image; fails when it
-                                           rejects one. UEFIEMULATOR names the folder of UEFIEmulator, which
+                                           rejects one. UEFIEMULATE names the folder of UEFIEmulate, which
                                            runs these modules
   boot-test [--only KIND]                  change items of the firmware that comes with QEMU and VMware Fusion
                                            with the root build's UEFIBuild, and boot it: an AArch64 and an
@@ -1049,7 +1049,7 @@ def cmd_elf_check(a):
 def cmd_vendor_check(a):
     """Lets the vendors' own modules judge images that UEFIBuild saved"""
     if not vendorcheck.emulator():
-        print("skipped: UEFIEMULATOR doesn't name the folder of UEFIEmulator")
+        print("skipped: UEFIEMULATE doesn't name the folder of UEFIEmulate")
         return
     require_current([], a.as_built, [a.only, 'root'])
     results = []
