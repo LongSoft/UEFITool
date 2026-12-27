@@ -632,6 +632,15 @@ static void addTopSwap(ParserContext & context, ItemInfo & info, const ByteReade
     }
 }
 
+static void addSameBytes(ItemInfo & info, const char* other, const UINT32 offset, const bool identical)
+{
+    const UString label = UString(other) + usprintf(" at %Xh", offset);
+    UString value("differs");
+    if (identical)
+        value = UString("identical");
+    info.text(label.toLocal8Bit(), value);
+}
+
 // The 16 KB descriptor region keeps a backup copy of the descriptor after it, for the platform to recover from. A
 // copy that differs is worth a message: an edit made to one of them only
 static void addBackupCopy(ParserContext & context, ItemInfo & info, const UByteArray & image,
@@ -646,11 +655,7 @@ static void addBackupCopy(ParserContext & context, ItemInfo & info, const UByteA
         return;
     const bool identical =
         image.mid(FLASH_DESCRIPTOR_SIZE, FLASH_DESCRIPTOR_SIZE) == image.left(FLASH_DESCRIPTOR_SIZE);
-    const UString label = usprintf("Backup copy at %Xh", FLASH_DESCRIPTOR_SIZE + localOffset);
-    UString value("differs");
-    if (identical)
-        value = UString("identical");
-    info.text(label.toLocal8Bit(), value);
+    addSameBytes(info, "Backup copy", FLASH_DESCRIPTOR_SIZE + localOffset, identical);
     if (!identical)
         context.msgError(IntelImageMessages::BackupCopyDiffers,
                          usprintf("Descriptor backup copy at %Xh differs from the descriptor",
@@ -901,36 +906,77 @@ USTATUS addIntelDescriptorInfo(ParserContext & context, const UByteArray & image
     return U_SUCCESS;
 }
 
-void addResilientDescriptorParts(ParserContext & context, const UByteArray & region,
-                                 const UModelIndex & regionIndex)
+UByteArray descriptorInSlot(const UByteArray & region, const UINT32 slot)
 {
-    const UByteArray storedHash = region.mid(FLASH_DESCRIPTOR_HASH_OFFSET, FLASH_DESCRIPTOR_HASH_SIZE);
-    const bool isHashSet = isDescriptorHashSet(storedHash);
-    if (isHashSet) {
-        const ItemProtection protection = { IntegrityMechanisms::DescriptorHash,
-                                            TCG_HASH_ALGORITHM_ID_SHA256,
-                                            integrityResultOf(storedHash == calculateDescriptorHash(region)),
-                                            { 0, FLASH_DESCRIPTOR_SIZE },
-                                            { FLASH_DESCRIPTOR_HASH_OFFSET, FLASH_DESCRIPTOR_HASH_SIZE } };
-        context.addOwnProtection(regionIndex, protection);
-    }
+    const UByteArray data = region.mid(slot * FLASH_DESCRIPTOR_SIZE, FLASH_DESCRIPTOR_SIZE);
+    // Whoever knows the layout has read the first one already
+    if (slot == 0)
+        return data;
+    FLASH_DESCRIPTOR_HEADER header;
+    if (!ByteReader(data).read(0, header) || header.Signature != FLASH_DESCRIPTOR_SIGNATURE)
+        return UByteArray();
+    return data;
+}
 
-    // The 16 KB layout splits the region into the descriptor, its backup copy, a second backup slot and spare
-    // space, 4 KB each
-    const UINT8 partSubtypes[] = { Subtypes::MainFlashDescriptor, Subtypes::BackupFlashDescriptor,
-                                   Subtypes::BackupFlashDescriptor, Subtypes::SpareFlashDescriptor };
-    const char* partNames[] = { "Descriptor", "Backup 1", "Backup 2", "Spare" };
-    // The manifest can cover the hash as well, and nobody but its vendor can sign it anew
-    const bool canFollowChanges = isHashSet && !hasDescriptorManifest(region);
-    for (UINT32 i = 0; i < sizeof(partSubtypes); i++) {
-        const UINT32 partOffset = i * FLASH_DESCRIPTOR_SIZE;
-        const UByteArray data = region.mid(partOffset, FLASH_DESCRIPTOR_SIZE);
-        const UModelIndex part =
-            context.model->addItem(partOffset, Types::FlashDescriptor, partSubtypes[i], UString(partNames[i]),
-                                   UString(), UString(), UByteArray(), data, UByteArray(), regionIndex);
-        // A copy of the descriptor has its hash too
-        if (canFollowChanges && data == region.left(FLASH_DESCRIPTOR_SIZE))
-            context.addStoredHash(part, context.integrityGroups, TCG_HASH_ALGORITHM_ID_SHA256,
-                                  FLASH_DESCRIPTOR_HASH_OFFSET, StoredHashForms::FlashDescriptor);
+// Says of the first descriptor whether each copy is the same, and of a copy whether the first one is
+static void addComparison(ItemInfo & info, const UByteArray & region, const UINT32 slot, const UINT32 localOffset)
+{
+    const UByteArray first = descriptorInSlot(region, 0);
+    if (slot > 0) {
+        const UByteArray copy = descriptorInSlot(region, slot);
+        if (!copy.isEmpty())
+            addSameBytes(info, "Descriptor", localOffset, copy == first);
+        return;
     }
+    for (UINT32 i = 1; i < FlashDescriptorSlots; i++) {
+        const UByteArray copy = descriptorInSlot(region, i);
+        if (!copy.isEmpty())
+            addSameBytes(info, "Backup copy", localOffset + i * FLASH_DESCRIPTOR_SIZE, copy == first);
+    }
+}
+
+// Each descriptor stores a hash of its own bytes, so a copy can be whole when the first one isn't. That of the
+// first one is in the info of the region, which has its records too
+static void addDescriptorProtection(ParserContext & context, const UByteArray & region, const UINT32 slot,
+                                    const UModelIndex & part, const UModelIndex & regionIndex)
+{
+    const UByteArray descriptor = descriptorInSlot(region, slot);
+    const UByteArray storedHash = descriptor.mid(FLASH_DESCRIPTOR_HASH_OFFSET, FLASH_DESCRIPTOR_HASH_SIZE);
+    if (descriptor.isEmpty() || !isDescriptorHashSet(storedHash))
+        return;
+    const ItemProtection protection = { IntegrityMechanisms::DescriptorHash,
+                                        TCG_HASH_ALGORITHM_ID_SHA256,
+                                        integrityResultOf(storedHash == calculateDescriptorHash(descriptor)),
+                                        { 0, FLASH_DESCRIPTOR_SIZE },
+                                        { FLASH_DESCRIPTOR_HASH_OFFSET, FLASH_DESCRIPTOR_HASH_SIZE } };
+    const UModelIndex holder = slot == 0 ? regionIndex : part;
+    context.addOwnProtection(holder, protection);
+    // The manifest can cover the hash as well, and nobody but its vendor can sign it anew. A copy follows the
+    // changes only as long as it is one
+    if (!hasDescriptorManifest(descriptor) && descriptor == descriptorInSlot(region, 0))
+        context.addStoredHash(part, context.integrityGroups, TCG_HASH_ALGORITHM_ID_SHA256,
+                              FLASH_DESCRIPTOR_HASH_OFFSET, StoredHashForms::FlashDescriptor);
+}
+
+void addResilientDescriptorParts(ParserContext & context, const UByteArray & region, const UINT32 localOffset,
+                                 const std::vector<ItemInfo> & details, const UModelIndex & regionIndex)
+{
+    static const char* const names[] = { "Descriptor", "Backup 1", "Backup 2" };
+    for (UINT32 slot = 0; slot < FlashDescriptorSlots; slot++) {
+        const UINT32 offset = slot * FLASH_DESCRIPTOR_SIZE;
+        ItemInfo info;
+        addComparison(info, region, slot, localOffset);
+        info.add(details[slot]);
+        UINT8 subtype = Subtypes::BackupFlashDescriptor;
+        if (slot == 0)
+            subtype = Subtypes::MainFlashDescriptor;
+        const UModelIndex part = context.model->addItem(
+            offset, Types::FlashDescriptor, subtype, UString(names[slot]), UString(), info.lines(), UByteArray(),
+            region.mid(offset, FLASH_DESCRIPTOR_SIZE), UByteArray(), regionIndex);
+        addDescriptorProtection(context, region, slot, part, regionIndex);
+    }
+    const UINT32 spareOffset = FlashDescriptorSlots * FLASH_DESCRIPTOR_SIZE;
+    (void)context.model->addItem(spareOffset, Types::FlashDescriptor, Subtypes::SpareFlashDescriptor,
+                                 UString("Spare"), UString(), UString(), UByteArray(),
+                                 region.mid(spareOffset, FLASH_DESCRIPTOR_SIZE), UByteArray(), regionIndex);
 }

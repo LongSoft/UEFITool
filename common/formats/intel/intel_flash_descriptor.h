@@ -317,9 +317,14 @@ UByteArray calculateDescriptorHash(const UByteArray & image);
 // Whether the bytes in the place of the hash are one. Zeros mean that the descriptor isn't hashed
 bool isDescriptorHashSet(const UByteArray & storedHash);
 
-// The descriptor, its two backup slots and the spare space of the 16 KB layout, as items of the region, and the
-// records of what the descriptor's hash covers and where it is stored
-void addResilientDescriptorParts(ParserContext & context, const UByteArray & region,
-                                 const UModelIndex & regionIndex);
+// The descriptor and its two backup slots in the 16 KB layout, in front of 4 KB of spare space
+static const UINT32 FlashDescriptorSlots = 3;
+// The descriptor in one of them, or nothing for a backup slot without one
+UByteArray descriptorInSlot(const UByteArray & region, const UINT32 slot);
+// The slots and the spare space of the 16 KB layout as items of the region, and the records of what the hash in
+// each descriptor covers and where it is stored. The details are the info of the descriptor in each slot, or
+// nothing where that of the region is enough
+void addResilientDescriptorParts(ParserContext & context, const UByteArray & region, const UINT32 localOffset,
+                                 const std::vector<ItemInfo> & details, const UModelIndex & regionIndex);
 
 #endif // INTEL_FLASH_DESCRIPTOR_H

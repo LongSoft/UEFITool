@@ -460,6 +460,42 @@ static USTATUS addRegion(ParserContext & context, const UByteArray & image, cons
     }
 }
 
+// The info of the descriptor in each slot of the 16 KB layout when they differ, as the region has only that of the
+// first one. Each is read as if it were the only one of the image. The messages are about the descriptor in use,
+// so what these would say is dropped
+static std::vector<ItemInfo> infosOfOtherDescriptors(const UByteArray & image, const UINT32 localOffset)
+{
+    std::vector<ItemInfo> infos(FlashDescriptorSlots);
+    std::vector<UByteArray> descriptors;
+    bool isAnyOther = false;
+    for (UINT32 slot = 0; slot < FlashDescriptorSlots; slot++) {
+        descriptors.push_back(descriptorInSlot(image, slot));
+        if (!descriptors[slot].isEmpty() && descriptors[slot] != descriptors[0])
+            isAnyOther = true;
+    }
+    if (!isAnyOther)
+        return infos;
+    const UByteArray emptySlots(FLASH_DESCRIPTOR_RESILIENT_REGION_SIZE - FLASH_DESCRIPTOR_SIZE, '\xFF');
+    const UByteArray rest = image.mid(FLASH_DESCRIPTOR_RESILIENT_REGION_SIZE);
+    for (UINT32 slot = 0; slot < FlashDescriptorSlots; slot++) {
+        if (descriptors[slot].isEmpty())
+            continue;
+        const UByteArray withOne = descriptors[slot] + emptySlots + rest;
+        TreeModel scratchModel;
+        ParserContext scratchParser(&scratchModel);
+        IntelDescriptor descriptor;
+        IntelRegionMap map;
+        ItemInfo info;
+        if (readIntelDescriptor(scratchParser, withOne, descriptor) == U_SUCCESS
+            && readRegionMap(scratchParser, withOne, descriptor, map) == U_SUCCESS
+            && addIntelDescriptorInfo(scratchParser, withOne, descriptor, map.regions, map.descriptorRegionSize,
+                                      localOffset, UModelIndex(), info)
+                == U_SUCCESS)
+            infos[slot] = info;
+    }
+    return infos;
+}
+
 USTATUS parseIntelImage(ParserContext & context, const UByteArray & intelImage, const UINT32 localOffset,
                         const UModelIndex & parent, UModelIndex & index)
 {
@@ -504,7 +540,8 @@ USTATUS parseIntelImage(ParserContext & context, const UByteArray & intelImage, 
         context.model->addItem(0, Types::Region, Subtypes::DescriptorRegion, UString("Descriptor region"),
                                UString(), descriptorInfo.lines(), UByteArray(), body, UByteArray(), index);
     if (map.resilientLayout)
-        addResilientDescriptorParts(context, body, regionIndex);
+        addResilientDescriptorParts(context, body, localOffset, infosOfOtherDescriptors(intelImage, localOffset),
+                                    regionIndex);
 
     // The first failure is the image's result, and the other regions are parsed all the same
     USTATUS parseResult = U_SUCCESS;

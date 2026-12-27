@@ -19,6 +19,7 @@
 #include "../../../tests/unit/hashed_images.h"
 #include "../../../tests/unit/image_helpers.h"
 #include "../../../tests/unit/unit_tests.h"
+#include "../../bytereader.h"
 #include "../../ffsparser.h"
 #include "../../parserinvariants.h"
 #include "../../treemodel.h"
@@ -300,7 +301,7 @@ TEST_CASE("An erased master of a legacy descriptor shows as erased")
 // The hash of the descriptor in the image below, calculated apart from the parser
 static const char* const TEST_DESCRIPTOR_HASH = "D537EE60BABF34F75C167C62B9921421A604AC3C2B4EDAEE556C3257E31BF7E2";
 
-TEST_CASE("The hash of a descriptor in the 16 KB layout covers the descriptor, and not its backup slots")
+TEST_CASE("The hash of a descriptor in the 16 KB layout covers the descriptor, and one in its copy the copy")
 {
     std::vector<std::vector<UINT16>> regions;
     regions.push_back(region(0, 0, 3));
@@ -335,7 +336,128 @@ TEST_CASE("The hash of a descriptor in the 16 KB layout covers the descriptor, a
         const UINT8 ofDescriptor = isSet ? ItemCoverage::Full : ItemCoverage::None;
         REQUIRE(model.rowCount(index) == 4);
         CHECK(model.coverage(model.index(0, 0, index)) == ofDescriptor);
-        CHECK(model.coverage(model.index(1, 0, index)) == ItemCoverage::None);
+        CHECK(model.coverage(model.index(1, 0, index)) == ofDescriptor);
+        CHECK(model.coverage(model.index(2, 0, index)) == ItemCoverage::None);
+        CHECK(ParserInvariants(&model).verify(toBytes(image)).empty());
+    }
+}
+
+TEST_CASE("Each backup copy of a descriptor is verified by the hash that it stores itself")
+{
+    const std::string descriptor = hashedDescriptor('\xFF');
+    std::string damaged = descriptor;
+    damaged[0xD00] = 'x';
+    std::string withoutHash = descriptor;
+    withoutHash.replace(FLASH_DESCRIPTOR_HASH_OFFSET, FLASH_DESCRIPTOR_HASH_SIZE,
+                        std::string(FLASH_DESCRIPTOR_HASH_SIZE, '\0'));
+    std::string withoutSignature = descriptor;
+    withoutSignature[offsetof(FLASH_DESCRIPTOR_HEADER, Signature)] ^= 1;
+    const char* const valid = "SHA-256 hash valid 0h+1000h own 320h+20h\n";
+    const struct {
+        std::string backup;
+        const char* recorded;
+    } cases[] = {
+        { descriptor, valid },
+        // Another descriptor than the one in use, but whole
+        { hashedDescriptor('n'), valid },
+        { damaged, "SHA-256 hash invalid 0h+1000h own 320h+20h\n" },
+        { withoutHash, "" },
+        { withoutSignature, "" },
+        { std::string(FLASH_DESCRIPTOR_SIZE, '\xFF'), "" },
+    };
+    for (size_t i = 0; i < sizeof(cases) / sizeof(cases[0]); i++) {
+        CAPTURE(i);
+        std::string image = imageWithDescriptor(descriptor, cases[i].backup);
+        // The spare space is no backup slot, whatever it holds
+        image.replace(2 * FLASH_DESCRIPTOR_SIZE, 2 * FLASH_DESCRIPTOR_SIZE, cases[i].backup + descriptor);
+        TreeModel model;
+        FfsParser parser(&model);
+        REQUIRE(parser.parse(toBytes(image)) == U_SUCCESS);
+        const UModelIndex index = model.index(0, 0, model.index(0, 0));
+        REQUIRE(model.rowCount(index) == 4);
+        CHECK(ownProtections(model, index) == valid);
+        const UINT8 ofCopy = cases[i].recorded[0] != '\0' ? ItemCoverage::Full : ItemCoverage::None;
+        for (int slot = 1; slot < 3; slot++) {
+            CAPTURE(slot);
+            CHECK(ownProtections(model, model.index(slot, 0, index)) == cases[i].recorded);
+            CHECK(model.coverage(model.index(slot, 0, index)) == ofCopy);
+        }
+        CHECK(model.coverage(model.index(3, 0, index)) == ItemCoverage::None);
+        CHECK(ParserInvariants(&model).verify(toBytes(image)).empty());
+    }
+}
+
+// What the info of an item says about a descriptor
+static std::string descriptorLines(const TreeModel & model, const UModelIndex & item)
+{
+    const std::string info = str(model.info(item));
+    const size_t start = info.find("EC region pointer:");
+    return start == std::string::npos ? std::string() : info.substr(start);
+}
+
+TEST_CASE("A descriptor and its copies say whether they are the same, and show their own info if not")
+{
+    const std::string descriptor = hashedDescriptor('\xFF');
+    FLASH_DESCRIPTOR_MAP map;
+    const UByteArray bytes = toBytes(descriptor);
+    REQUIRE(ByteReader(bytes).read(sizeof(FLASH_DESCRIPTOR_HEADER), map));
+    std::string other = descriptor;
+    put(other, (size_t)map.MasterBase * 0x10, 0x00B00A00, sizeof(UINT32)); // The access of the BIOS
+    put(other, FLASH_DESCRIPTOR_RECOVERY_POLICY_OFFSET, 0x12345678, sizeof(UINT32));
+    other.replace(FLASH_DESCRIPTOR_HASH_OFFSET, FLASH_DESCRIPTOR_HASH_SIZE, hashOfDescriptor(other));
+    const std::string empty(FLASH_DESCRIPTOR_SIZE, '\xFF');
+    const struct {
+        std::string backups[2];
+        const char* states[2]; // Of the copies, nothing for a slot without one
+        bool isShown;          // The info of each descriptor
+        size_t messages;
+    } cases[] = {
+        { { descriptor, empty }, { "identical", "" }, false, 0 },
+        { { descriptor, descriptor }, { "identical", "identical" }, false, 0 },
+        { { empty, empty }, { "", "" }, false, 0 },
+        { { other, empty }, { "differs", "" }, true, 1 },
+        { { other, descriptor }, { "differs", "identical" }, true, 1 },
+        { { descriptor, other }, { "identical", "differs" }, true, 0 },
+    };
+    for (size_t i = 0; i < sizeof(cases) / sizeof(cases[0]); i++) {
+        CAPTURE(i);
+        std::string image = imageWithDescriptor(descriptor, cases[i].backups[0]);
+        image.replace(2 * FLASH_DESCRIPTOR_SIZE, FLASH_DESCRIPTOR_SIZE, cases[i].backups[1]);
+        TreeModel model;
+        FfsParser parser(&model);
+        REQUIRE(parser.parse(toBytes(image)) == U_SUCCESS);
+        const UModelIndex index = model.index(0, 0, model.index(0, 0));
+        REQUIRE(model.rowCount(index) == 4);
+        // The line about the copy stands in front of the info in an item of its own
+        std::string ofDescriptor = descriptorLines(model, index);
+        const size_t line = ofDescriptor.find("Backup copy at 1000h: ");
+        if (line != std::string::npos)
+            ofDescriptor.erase(line, ofDescriptor.find('\n', line) + 1 - line);
+        if (!cases[i].isShown)
+            ofDescriptor.clear();
+        const std::string main = str(model.info(model.index(0, 0, index)));
+        CHECK(descriptorLines(model, model.index(0, 0, index)) == ofDescriptor);
+        for (int slot = 0; slot < 2; slot++) {
+            CAPTURE(slot);
+            const std::string state = cases[i].states[slot];
+            const std::string copy = str(model.info(model.index(slot + 1, 0, index)));
+            const std::string shown = descriptorLines(model, model.index(slot + 1, 0, index));
+            const std::string label = slot == 0 ? "\nBackup copy at 1000h: " : "\nBackup copy at 2000h: ";
+            CHECK((main.find(label + state) != std::string::npos) == !state.empty());
+            CHECK((copy.find("\nDescriptor at 0h: " + state) != std::string::npos) == !state.empty());
+            if (state != "differs") {
+                const std::string expected = state.empty() ? std::string() : ofDescriptor;
+                CHECK(shown == expected);
+                continue;
+            }
+            CHECK(shown.find("\nBIOS region offset: 4000h\n") != std::string::npos);
+            CHECK(shown.find("\nDescriptor hash: valid\n") != std::string::npos);
+            CHECK(shown.find("\nRecovery policy: 12345678h\n") != std::string::npos);
+            CHECK(shown.find("\nBIOS: 00Ah 00Bh\n") != std::string::npos);
+            CHECK(shown.find("Backup copy") == std::string::npos);
+        }
+        CHECK(descriptorLines(model, model.index(3, 0, index)).empty());
+        CHECK(parser.getMessages().size() == cases[i].messages);
         CHECK(ParserInvariants(&model).verify(toBytes(image)).empty());
     }
 }
@@ -344,6 +466,7 @@ TEST_CASE("The hash of a descriptor is stored in it and in each backup copy with
 {
     const std::string descriptor = hashedDescriptor('\xFF');
     const std::string right = "SHA-256 at 320h over 0h+1000h: right\n";
+    const std::string rightInCopy = "SHA-256 at 320h over 1000h+1000h: right\n";
     std::string other = descriptor;
     other[0xD00] = 'x';
     std::string withManifest = descriptor;
@@ -355,7 +478,7 @@ TEST_CASE("The hash of a descriptor is stored in it and in each backup copy with
         std::string backup;
         std::string stored[4]; // By the part of the region
     } cases[] = {
-        { descriptor, descriptor, { right, right } },
+        { descriptor, descriptor, { right, rightInCopy } },
         { descriptor, other, { right, "" } },
         { descriptor, std::string(FLASH_DESCRIPTOR_SIZE, '\xFF'), { right, "" } },
         // Nobody can sign it anew, and the manifest can cover the hash

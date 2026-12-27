@@ -60,6 +60,16 @@ BIOS access table: none, the BIOS master is erased
 Flash chips in VSCC table: none
 ```
 
+In the 16 KB layout, the descriptor and its copies say whether they are the same:
+
+```
+Backup copy at 1000h: identical     in the info of "Descriptor"
+Descriptor at 0h: identical         in the info of "Backup 1"
+```
+
+When one of them differs, each descriptor also shows the info above, from the EC region pointer on, as it would be
+with this one in use. The line about the backup copy stays with the region and the first descriptor.
+
 ## Layout
 
 | Offset | Structure | What |
@@ -86,6 +96,8 @@ Flash chips in VSCC table: none
 - The backup copy of the 16 KB layout has to be the same as the descriptor.
 - The hash of the 16 KB layout covers the descriptor with its dwords byte-swapped and the hash field set to FFh,
   and is stored byte-reversed. A zero field means the descriptor isn't hashed.
+- Each backup copy is verified by the hash that it stores itself. So a copy can be valid where the descriptor isn't,
+  after a change to the descriptor alone.
 - The VSCC table has to lie in the descriptor's 4 KB.
 
 ## Messages
@@ -100,6 +112,7 @@ The messages of the descriptor are listed with those of the image, under IFD in 
 - A top swap block size that leads to an erased reset vector, when the startup code's copy is at another distance
   from the end of the BIOS region, is reported.
 - The flash chips of the VSCC table are named by a table of JEDEC IDs, or by the maker the first byte names.
+- What a copy that differs has wrong gives no messages of its own, as the platform doesn't use it.
 
 ## For the image builder
 

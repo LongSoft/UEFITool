@@ -816,7 +816,8 @@ static bool findFirstChange(const std::vector<ByteRanges> & covered, const UByte
 // copy only has the hash of the descriptor when it has its other bytes too
 static bool needsDescriptorHash(const TreeModel* model, const RenewableHash & hash, const UByteArray & image)
 {
-    const UByteArray descriptor = image.mid((int)hash.covered[0][0].first, FLASH_DESCRIPTOR_SIZE);
+    const UModelIndex region = model->parent(hash.holder);
+    const UByteArray descriptor = image.mid((int)model->base(region), FLASH_DESCRIPTOR_SIZE);
     return image.mid((int)model->base(hash.holder), FLASH_DESCRIPTOR_SIZE) == descriptor
         && isDescriptorHashSet(descriptor.mid(FLASH_DESCRIPTOR_HASH_OFFSET, FLASH_DESCRIPTOR_HASH_SIZE));
 }
