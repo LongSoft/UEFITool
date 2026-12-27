@@ -53,9 +53,9 @@ header:
 
 - **Compressed (01h):** the size of the data unpacked, 4 bytes, and the kind of compression, 1 byte: none, the
   standard one (EFI 1.1 or Tiano), or LZMA.
-- **GUID defined (02h):** the GUID that says how the data is processed, the offset of the data from the start of the
-  section, 2 bytes, and attributes, 2 bytes: 01h processing required, 02h authentication status valid. The data of
-  a Brotli section begins with the size of the data unpacked and the memory its unpacker gets, 8 bytes each.
+- **GUID defined (02h):** the GUID that says how the data is processed, the offset of the data from the start of
+  the section, 2 bytes, and attributes, 2 bytes: 01h processing required, 02h authentication status valid. The data
+  of a Brotli section begins with the size of the data unpacked and the memory its unpacker gets, 8 bytes each.
 - **Freeform subtype GUID (18h):** a GUID.
 - **Version (14h):** a build number, 2 bytes, then the version as a UCS-2 string.
 - **UI (15h):** the name as a UCS-2 string.
@@ -67,7 +67,8 @@ first, and taken for other data when they don't fit it.
 
 ## What is verified
 
-- Every section lies in its file, and the bytes that align the next one are 00h.
+- Every section lies in its file, and the bytes that align the next one are 00h. Some firmware leaves them at FFh,
+  which gives no message. The info of the section shows them, and the image builder keeps them.
 - GUID defined sections:
   - CRC32 (FC1BCDB0-7D31-49AA-936A-A4600D9DD083): the checksum of the data.
   - Compressed: LZMA (EE4E5898-3914-4259-9D6E-DC7BD79403CF and the GUIDs HP and Microsoft use for it), LZMA with

@@ -167,7 +167,8 @@ bool startsWithSection(ParserContext & context, const UByteArray & sections, con
 }
 
 // Sections are aligned to 4 bytes in their file, and the bytes that align them are 00h whatever the erase
-// polarity. They are kept with the section in front of them, and its info shows unexpected ones
+// polarity. They are kept with the section in front of them, and its info shows others. Firmware steps over them,
+// and some files have blank ones of FFh, so only bytes that can be data are worth a message
 static void keepAlignmentBytes(ParserContext & context, const UByteArray & sections, const UINT32 sectionOffset,
                                const UModelIndex & sectionIndex)
 {
@@ -178,9 +179,10 @@ static void keepAlignmentBytes(ParserContext & context, const UByteArray & secti
         return;
     const UByteArray alignmentBytes = sections.mid(sectionOffset, count);
     if (!isUniformByte(alignmentBytes, 0)) {
-        context.msgWarning(SectionMessages::AlignmentBytesUnexpected,
-                           UString("Unexpected bytes found in section alignment area, should all be 00h"),
-                           sectionIndex);
+        if (!isUniformByte(alignmentBytes, ERASED_BYTE))
+            context.msgWarning(SectionMessages::AlignmentBytesUnexpected,
+                               UString("Unexpected bytes found in section alignment area, should all be 00h"),
+                               sectionIndex);
         context.addPin(sectionIndex, PinReasons::NotUnderstood, NotUnderstoodCauses::AlignmentBytes);
         model->addInfoLine(sectionIndex, UString("Alignment bytes: ") + spacedHexBytes(alignmentBytes));
     }

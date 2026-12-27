@@ -232,6 +232,40 @@ TEST_CASE("A file whose last section is padded to 4 bytes says so")
     CHECK(model.records(model.index(3, 0, volume), RecordKinds::LastSectionPadding).empty());
 }
 
+TEST_CASE("The bytes that align a section are reported unless all of them are 00h or FFh")
+{
+    const struct {
+        std::string bytes;
+        bool isShown;
+        bool isReported;
+    } cases[] = {
+        { std::string(3, '\0'), false, false },       { std::string(3, '\xFF'), true, false },
+        { std::string("\xFF\xFF\0", 3), true, true }, { std::string("\0\0\xFF", 3), true, true },
+        { std::string(3, '\x20'), true, true },
+    };
+    const std::string fiveBytes = ffsSection(EFI_SECTION_RAW, std::string(1, 'p'));
+    for (size_t i = 0; i < sizeof(cases) / sizeof(cases[0]); i++) {
+        CAPTURE(i);
+        const std::string body = fiveBytes + cases[i].bytes + fiveBytes;
+        const UByteArray image =
+            toBytes(ffsVolume(std::vector<std::string>(1, ffsFile(0x51, EFI_FV_FILETYPE_FREEFORM, body))));
+        TreeModel model;
+        FfsParser parser(&model);
+        REQUIRE(parser.parse(image) == U_SUCCESS);
+        const UModelIndex file = firstItem(model, Types::File);
+        REQUIRE(model.rowCount(file) == 2);
+        const UModelIndex section = model.index(0, 0, file);
+        const size_t messages = cases[i].isReported ? 1 : 0;
+        CHECK(countMessages(parser, "Unexpected bytes found in section alignment area", section) == messages);
+        CHECK((str(model.info(section)).find("Alignment bytes: ") != std::string::npos) == cases[i].isShown);
+        CHECK(model.alignmentBytes(section) == toBytes(cases[i].bytes));
+        // The builder doesn't write such bytes anew
+        const size_t pins = cases[i].isShown ? 1 : 0;
+        CHECK(pinCount(model, section, PinReasons::NotUnderstood, NotUnderstoodCauses::AlignmentBytes) == pins);
+        CHECK(ParserInvariants(&model).verify(image).empty());
+    }
+}
+
 TEST_CASE("The signature of a GUIDed section signed with RSA2048/SHA256 is verified")
 {
     const std::string signature = bytesOfHex(rawSectionSignature);
