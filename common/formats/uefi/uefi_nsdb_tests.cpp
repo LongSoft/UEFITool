@@ -99,6 +99,22 @@ TEST_CASE("An NSDB store whose first record has no variables is none")
     CHECK(countItems(model, Types::NsdbStore) == 0);
 }
 
+TEST_CASE("An NSDB record with many changes shows the first ones")
+{
+    std::string changes;
+    for (size_t i = 0; i < 10007; i++)
+        changes += nsdbChange(0x43, (UINT8)i);
+    TreeModel model;
+    FfsParser parser(&model);
+    REQUIRE(parser.parse(nsdbImage(nsdbStore(nsdbRecord(0, 0, nsdbSettings()) + nsdbRecord(1, 0, changes))))
+            == U_SUCCESS);
+    const UModelIndex store = firstItem(model, Types::NsdbStore);
+    REQUIRE(model.rowCount(store) == 2);
+    const std::string info = str(model.info(model.index(1, 0, store)));
+    CHECK(info.find("\nChanges: 10007\n43h: 00h") != std::string::npos);
+    CHECK(info.substr(info.size() - 11) == "\nand 7 more");
+}
+
 TEST_CASE("The changes of an NSDB record repeat only the start of a long variable name")
 {
     const std::string name(100, 'A');

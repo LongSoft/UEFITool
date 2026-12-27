@@ -115,6 +115,38 @@ TEST_CASE("A line break in a value doesn't start a line that looks like another 
     CHECK(str(info.toString()) == "Version: 1.0\n  Signature: valid\n  Model: A\n    B\n");
 }
 
+TEST_CASE("Line breaks at the end of a value are left out, however many there are")
+{
+    ItemInfo info;
+    info.text("Text", UString(("A\n\nB" + std::string(1000000, '\n') + "\r\n").c_str()));
+    info.text("Nothing", UString("\n\n"));
+    CHECK(str(info.toString()) == "Text: A\n  \n  B\nNothing: \n");
+}
+
+TEST_CASE("A long list shows its first rows, and all lists of an image share a budget")
+{
+    UINT32 budget = 25000;
+    RowLimit empty(budget);
+    CHECK(str(empty.rest()).empty());
+    UINT32 shown = 0;
+    RowLimit first(budget);
+    for (UINT32 i = 0; i < 12000; i++)
+        shown += first.take() ? 1 : 0;
+    CHECK(shown == 10000);
+    CHECK(str(first.rest()) == "and 2000 more");
+    CHECK(budget == 15000);
+
+    RowLimit second(budget);
+    for (UINT32 i = 0; i < 9000; i++)
+        CHECK(second.take());
+    CHECK(str(second.rest()).empty());
+    RowLimit third(budget);
+    for (UINT32 i = 0; i < 6001; i++)
+        CHECK(third.take() == (i < 6000));
+    CHECK(str(third.rest()) == "and 1 more");
+    CHECK(budget == 0);
+}
+
 TEST_CASE("Item info has one wording for every result")
 {
     ItemInfo info;

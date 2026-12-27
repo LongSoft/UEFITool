@@ -26,6 +26,9 @@
 // Longer lines don't fit into the GUI's info window at its default width
 static const int MAX_INFO_LINE_LENGTH = 60;
 
+// The rows that one list shows, several times what the longest ones of real images need
+static const UINT32 MAX_ROWS_OF_LIST = 10000;
+
 static const char LABEL_END[] = ": ";
 static const int DETAIL_INDENT = 2;
 
@@ -62,8 +65,10 @@ void ItemInfo::text(const char* label, const UString & value)
     UString lines = value;
     lines.replace(UString("\r\n"), UString("\n"));
     lines.replace(UString("\r"), UString("\n"));
-    while (lines.endsWith("\n"))
-        lines = lines.left(lines.length() - 1);
+    int length = (int)lines.length();
+    while (length > 0 && lines[length - 1] == '\n')
+        length--;
+    lines = lines.left(length);
     lines.replace(UString("\n"), UString("\n") + detailIndent(label));
     info += UString(label) + UString(LABEL_END) + lines + UString("\n");
 }
@@ -230,6 +235,22 @@ void ItemInfo::rows(const char* heading, const std::vector<UString> & rows)
     info += UString(heading) + UString(":\n");
     for (size_t i = 0; i < rows.size(); i++)
         info += rows[i] + UString("\n");
+}
+
+bool RowLimit::take()
+{
+    if (shown == MAX_ROWS_OF_LIST || budget == 0) {
+        leftOut++;
+        return false;
+    }
+    shown++;
+    budget--;
+    return true;
+}
+
+UString RowLimit::rest() const
+{
+    return leftOut == 0 ? UString() : usprintf("and %u more", leftOut);
 }
 
 UString ItemInfo::lines() const

@@ -90,6 +90,8 @@ Framework's HII instead, which [their parser](../intel/intel_string_packs.md) re
 - **An expression that is whole but wrong is shown** with its message: what is left over or missing can be read in
   it.
 - **An unknown opcode is a warning,** not an error: it can be one of a later specification.
+- **A long list ends with "and N more".** A list shows at most `MAX_ROWS_OF_LIST` rows, and all lists of an image share
+  `MAX_LISTED_ROWS`, because crafted data can hold thousands of long lists.
 
 ## Not done yet
 

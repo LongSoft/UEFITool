@@ -2408,6 +2408,36 @@ TEST_CASE("Data nobody knows in front of a vendor's block at the end of a volume
     CHECK(countItems(model, Types::HpVersionBlock) == 1);
 }
 
+TEST_CASE("A long text of Apple firmware and a long list of files to start first show their first rows")
+{
+    const struct {
+        UByteArray guid;
+        std::string data;
+        std::string end;
+    } cases[] = {
+        { EFI_APPLE_ROM_INFO_FILE_GUID, std::string(10005, '\n') + "last", "\n\nand 5 more" },
+        { EFI_DXE_APRIORI_FILE_GUID, std::string(16 * 10003, 'A'),
+          "\n41414141-4141-4141-4141-414141414141\nand 3 more" },
+        { EFI_PEI_APRIORI_FILE_GUID, std::string(16 * 10003, 'A'),
+          "\n41414141-4141-4141-4141-414141414141\nand 3 more" },
+    };
+    for (size_t i = 0; i < sizeof(cases) / sizeof(cases[0]); i++) {
+        CAPTURE(i);
+        const std::string guid(cases[i].guid.constData(), sizeof(EFI_GUID));
+        const std::string section = ffsSection(EFI_SECTION_RAW, cases[i].data);
+        const std::string file = ffsFileWithGuid(guid, EFI_FV_FILETYPE_FREEFORM, section);
+        TreeModel model;
+        FfsParser parser(&model);
+        REQUIRE(parser.parse(toBytes(ffsVolume(std::vector<std::string>(1, file)))) == U_SUCCESS);
+        const std::string info = str(model.info(firstItem(model, Types::Section)));
+        REQUIRE(info.size() > cases[i].end.size());
+        CHECK(info.substr(info.size() - cases[i].end.size()) == cases[i].end);
+        const std::ptrdiff_t rows = std::count(info.begin(), info.end(), '\n');
+        CHECK(rows > 10000);
+        CHECK(rows < 10020);
+    }
+}
+
 TEST_CASE("The ROM information of Apple firmware is shown unless there is only a line break")
 {
     const std::string guid(EFI_APPLE_ROM_INFO_FILE_GUID.constData(), sizeof(EFI_GUID));

@@ -12,6 +12,7 @@
  The tests of dependency expressions.
  */
 
+#include <algorithm>
 #include <string>
 
 #include "../../../tests/unit/image_helpers.h"
@@ -33,10 +34,11 @@ const std::string firstGuid(16, '\x11');
 const std::string secondGuid(16, '\x22');
 
 // The info of the dependency section of a DXE driver that holds the expression
-static std::string depexInfo(const std::string & expression, TreeModel & model, FfsParser & parser)
+static std::string depexInfo(const std::string & expression, TreeModel & model, FfsParser & parser,
+                             const size_t volumeSize = 0x1000)
 {
     const std::string section = ffsSection(EFI_SECTION_DXE_DEPEX, expression);
-    const UByteArray image = toBytes(ffsVolume({ ffsFile(0x31, EFI_FV_FILETYPE_DRIVER, section) }, 0x1000));
+    const UByteArray image = toBytes(ffsVolume({ ffsFile(0x31, EFI_FV_FILETYPE_DRIVER, section) }, volumeSize));
     REQUIRE(parser.parse(image) == U_SUCCESS);
     CHECK(ParserInvariants(&model).verify(image).empty());
     const UModelIndex index = firstItem(model, Types::Section);
@@ -59,6 +61,22 @@ TEST_CASE("A dependency expression is shown one opcode per line")
                     "PUSH 22222222-2222-2222-2222-222222222222\nAND\nEND")
           != std::string::npos);
     CHECK(parser.getMessages().empty());
+}
+
+TEST_CASE("A long dependency expression shows its first opcodes")
+{
+    const std::string push = std::string(1, EFI_DEP_PUSH) + firstGuid;
+    std::string expression;
+    for (size_t i = 0; i < 6000; i++)
+        expression += push + std::string(1, EFI_DEP_NOT);
+    expression += std::string(1, EFI_DEP_END);
+    TreeModel model;
+    FfsParser parser(&model);
+    const std::string info = depexInfo(expression, model, parser, 0x20000);
+    const std::string end = "\nNOT\nEND\nand 2000 more";
+    CHECK(info.compare(info.size() - end.size(), end.size(), end) == 0);
+    const std::string rows = info.substr(info.find("\nParsed expression:\n") + 1);
+    CHECK(std::count(rows.begin(), rows.end(), '\n') == 10002);
 }
 
 TEST_CASE("BEFORE and AFTER name one driver, and only END may follow")

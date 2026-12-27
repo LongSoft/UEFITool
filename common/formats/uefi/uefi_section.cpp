@@ -1124,14 +1124,18 @@ static UString aprioriFileList(ParserContext & context, const UModelIndex & inde
         context.msgError(SectionMessages::AprioriSizeInvalid,
                          UString("Apriori file has size that is not a multiple of 16"), index);
     }
-    std::vector<EFI_GUID> guids;
-    if (!ByteReader(body).readArray(0, body.size() / sizeof(EFI_GUID), guids))
-        return UString();
+    const ByteReader reader(body);
+    RowLimit limit(context.rowBudget);
     std::vector<UString> rows;
-    for (size_t i = 0; i < guids.size(); i++)
-        rows.push_back(guidToUString(guids[i]));
+    EFI_GUID guid;
+    for (UINT64 offset = 0; reader.read(offset, guid); offset += sizeof(guid)) {
+        if (limit.take())
+            rows.push_back(guidToUString(guid));
+    }
     if (rows.empty())
         return UString();
+    if (!limit.rest().isEmpty())
+        rows.push_back(limit.rest());
     ItemInfo info;
     info.rows("File list", rows);
     return info.below();
@@ -1168,30 +1172,36 @@ static void checkAmiFirmwareKey(ParserContext & context, const UModelIndex & ind
 }
 
 // The lines of a text, with an empty last one when it ends in a line break
-static std::vector<UString> textLines(const UString & text)
+static std::vector<UString> textLines(ParserContext & context, const UString & text)
 {
+    RowLimit limit(context.rowBudget);
     std::vector<UString> lines;
     int start = 0;
     for (int i = 0; i < text.size(); i++) {
         if (text[i] != '\n')
             continue;
-        lines.push_back(text.mid(start, i - start));
+        if (limit.take())
+            lines.push_back(text.mid(start, i - start));
         start = i + 1;
     }
-    lines.push_back(text.mid(start));
+    UString last = limit.rest();
+    if (last.isEmpty())
+        last = text.mid(start);
+    lines.push_back(last);
     return lines;
 }
 
 // Apple describes the firmware in a text of this file: its model, version and build date. In some firmware the
 // text is only a line break, which says nothing
-static void addAppleRomInformation(TreeModel* model, const UModelIndex & index, const UModelIndex & file)
+static void addAppleRomInformation(ParserContext & context, const UModelIndex & index, const UModelIndex & file)
 {
+    TreeModel* model = context.model;
     const UByteArray body = model->body(index);
     const UString romInformation = uFromLatin1(body.constData(), (size_t)body.size());
     if (romInformation.isEmpty() || romInformation == UString("\n"))
         return;
     ItemInfo info;
-    info.rows("Apple ROM information", textLines(romInformation));
+    info.rows("Apple ROM information", textLines(context, romInformation));
     model->addInfoLine(index, info.lines());
     model->addInfoLine(file, info.lines());
 }
@@ -1209,7 +1219,7 @@ USTATUS parseRawSectionBody(ParserContext & context, const UModelIndex & index)
     if (parentFileGuid == AMI_FW_KEY_FILE_GUID || parentFileGuid == AMI_FW_KEY_HASH_FILE_GUID)
         checkAmiFirmwareKey(context, index, parentFileGuid);
     if (parentFileGuid == EFI_APPLE_ROM_INFO_FILE_GUID) {
-        addAppleRomInformation(model, index, parentFile);
+        addAppleRomInformation(context, index, parentFile);
         return U_SUCCESS;
     }
     if (parentFileGuid == EFI_PEI_APRIORI_FILE_GUID) {

@@ -37,6 +37,7 @@ void ParserContext::reset(const UByteArray & image)
     controllerKeys.clear();
     hashingBudget = (UINT64)image.size() * MAX_HASHED_IMAGE_SIZES;
     unpackedBlocks = 0;
+    rowBudget = MAX_LISTED_ROWS;
     verifiedAcms = 0;
     verifiedVolumes = 0;
     verifiedQualcommImages = 0;

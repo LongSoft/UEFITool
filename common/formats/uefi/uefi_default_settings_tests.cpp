@@ -12,6 +12,7 @@
  The tests of the parser of default settings for several boards.
  */
 
+#include <algorithm>
 #include <string>
 #include <vector>
 
@@ -66,13 +67,14 @@ static std::string aligned(const std::string & data)
 }
 
 static UByteArray settingsImage(const std::vector<std::string> & sections,
-                                const UByteArray & guid = SHORT_DEFAULT_SETTINGS_FILE_GUID)
+                                const UByteArray & guid = SHORT_DEFAULT_SETTINGS_FILE_GUID,
+                                const size_t volumeSize = 0x1000)
 {
     std::string body;
     for (size_t i = 0; i < sections.size(); i++)
         body = aligned(body) + ffsSection(EFI_SECTION_RAW, sections[i]);
     const std::string guidBytes(guid.constData(), (size_t)guid.size());
-    return toBytes(ffsVolume({ ffsFileWithGuid(guidBytes, EFI_FV_FILETYPE_FREEFORM, body) }, 0x1000));
+    return toBytes(ffsVolume({ ffsFileWithGuid(guidBytes, EFI_FV_FILETYPE_FREEFORM, body) }, volumeSize));
 }
 
 // The info of a set of settings, without the sizes in front
@@ -127,6 +129,23 @@ TEST_CASE("Default settings show the boards they are for, all variables and the 
         const UModelIndex same = model.index(0, 0, model.index(2, 0, file));
         CHECK(idsAndChanges(model, same) == "Board ID: 0h, default 1h\nChanges: 0");
     }
+}
+
+TEST_CASE("Default settings with many changes show the first ones")
+{
+    std::string changes = settingsHeader({ { 1, 0x73 } });
+    for (size_t i = 0; i < 10002; i++)
+        changes += settingsChange(0x2, 0x11);
+    TreeModel model;
+    FfsParser parser(&model);
+    const UByteArray image = settingsImage({ settingsHeader({ { 0, 0 } }) + allSettings(), changes },
+                                           SHORT_DEFAULT_SETTINGS_FILE_GUID, 0x10000);
+    REQUIRE(parser.parse(image) == U_SUCCESS);
+    const UModelIndex file = firstItem(model, Types::File);
+    const std::string info = idsAndChanges(model, model.index(0, 0, model.index(1, 0, file)));
+    CHECK(info.compare(0, 50, "Board ID: 73h, default 1h\nChanges: 10002\n2h: 11h\n2") == 0);
+    CHECK(std::count(info.begin(), info.end(), '\n') == 10002);
+    CHECK(info.substr(info.size() - 19) == "\n2h: 11h\nand 2 more");
 }
 
 TEST_CASE("The changes can follow in a section inside of the one with all settings")

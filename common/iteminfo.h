@@ -85,6 +85,26 @@ private:
     UString info;
 };
 
+// The rows of a list whose length comes from the image. A few packed bytes can hold millions of them, so a list
+// shows its first ones and how many more there are, and all lists of an image share a budget
+class RowLimit {
+public:
+    explicit RowLimit(UINT32 & rowBudget) : budget(rowBudget), shown(0), leftOut(0) { }
+
+    // Whether the list has room for one more row, which is counted otherwise
+    bool take();
+    // "and 12 more", or an empty text when all rows are shown
+    UString rest() const;
+
+private:
+    UINT32 & budget;
+    UINT32 shown;
+    UINT32 leftOut;
+};
+
+// The rows that all lists of an image can have together, far more than real images need
+static const UINT32 MAX_LISTED_ROWS = 1000000;
+
 // A label of an info with what it says, on one line
 struct InfoLine {
     UString label;

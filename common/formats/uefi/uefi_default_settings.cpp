@@ -45,8 +45,9 @@ static DEFAULT_SETTINGS_ID idAt(const ByteReader & reader, const UINT32 number)
 }
 
 // The changes as a line each, with the variables of the first section in the file
-static UString changesText(const TreeModel* model, const UModelIndex & section, const UByteArray & changes)
+static UString changesText(ParserContext & context, const UModelIndex & section, const UByteArray & changes)
 {
+    const TreeModel* model = context.model;
     const UModelIndex file = model->findParentOfType(section, Types::File);
     const UModelIndex settings = model->index(0, 0, model->index(0, 0, file));
     const bool hasStore = settings.isValid() && model->type(settings) == Types::DefaultSettings;
@@ -55,9 +56,12 @@ static UString changesText(const TreeModel* model, const UModelIndex & section, 
     UString text;
     const ByteReader reader(changes);
     DEFAULT_SETTINGS_CHANGE change;
-    for (UINT32 i = 0; reader.read(i, change); i += sizeof(change))
-        text += UString("\n") + settingsChangeText(model, store, change.Offset, change.Value);
-    return text;
+    RowLimit rows(context.rowBudget);
+    for (UINT32 i = 0; reader.read(i, change); i += sizeof(change)) {
+        if (rows.take())
+            text += UString("\n") + settingsChangeText(model, store, change.Offset, change.Value);
+    }
+    return text + restOfChanges(rows);
 }
 
 // The sections with the changes follow in the file, or in this section behind the store. They are aligned to 4
@@ -105,7 +109,7 @@ USTATUS parseDefaultSettings(ParserContext & context, const UModelIndex & sectio
     UString changes;
     if (storeSize == 0) {
         info.number("Changes", dataSize / sizeof(DEFAULT_SETTINGS_CHANGE));
-        changes = changesText(model, section, data);
+        changes = changesText(context, section, data);
     }
     const UModelIndex settings =
         model->addItem(model->headerSize(section), Types::DefaultSettings, 0, name, UString(),

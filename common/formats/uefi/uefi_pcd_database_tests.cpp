@@ -246,6 +246,15 @@ TEST_CASE("A PCD database shows the values of the tokens that EDK2 names")
     }
 }
 
+TEST_CASE("A PCD database with many tokens shows the first ones")
+{
+    const TestToken token = { 0x10055, uint16Value, number(0x1234, 2) };
+    const std::string info = infoOfDatabase(pcdDatabase(7, 1, std::vector<TestToken>(10004, token)));
+    CHECK(holds(info, "\nTokens with a known name: 10004\n  PcdSmbiosVersion: 1234h\n"));
+    CHECK(endsWith(info, "\n  PcdSmbiosVersion: 1234h\n  Others: and 4 more"));
+    CHECK(std::count(info.begin(), info.end(), '\n') < 10050);
+}
+
 TEST_CASE("A PCD token has a name when its token space and its data type are the ones EDK2 declares")
 {
     const std::vector<TestToken> tokens = {

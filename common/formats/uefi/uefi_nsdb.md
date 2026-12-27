@@ -75,6 +75,8 @@ That the records follow each other up to the end of the store. It has no checksu
   from. Files with the variable store in use have a pin, as the firmware writes to them where they are.
 - **A change shows at most 64 characters of the variable's name**, because a crafted store could repeat a very long one
   thousands of times.
+- **A long list ends with "and N more".** A list shows at most `MAX_ROWS_OF_LIST` rows, and all lists of an image share
+  `MAX_LISTED_ROWS`, because crafted data can hold thousands of long lists.
 
 ## Not done yet
 

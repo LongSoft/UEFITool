@@ -189,11 +189,13 @@ static void parseUpdatedFlash(ParserContext & context, const UpdatedFlash & flas
     flashContext.reset(flash.data);
     flashContext.hashingBudget = context.hashingBudget;
     flashContext.unpackedBlocks = context.unpackedBlocks;
+    flashContext.rowBudget = context.rowBudget;
     UModelIndex image;
     (void)parseImage(flashContext, flash.data, model->headerSize(pages), pages, image);
     nameBuiltModules(flashContext);
     context.hashingBudget = flashContext.hashingBudget;
     context.unpackedBlocks = flashContext.unpackedBlocks;
+    context.rowBudget = flashContext.rowBudget;
 
     const std::vector<Message> messages = flashContext.getMessages();
     for (size_t i = 0; i < messages.size(); i++) {

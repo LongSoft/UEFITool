@@ -807,19 +807,22 @@ struct PcdTokenList {
 struct PcdTokens {
     UINT32 namedCount;
     ItemInfo named;
+    RowLimit rows; // Of the ones with a name
     PcdTokenList outside;
     PcdTokenList unknown;
 
-    PcdTokens() : namedCount(0) { }
+    explicit PcdTokens(UINT32 & rowBudget) : namedCount(0), rows(rowBudget) { }
 };
 
 static void addNamedToken(const char* name, const PcdValue & value, PcdTokens & tokens)
 {
+    tokens.namedCount++;
+    if (!tokens.rows.take())
+        return;
     const std::string label = std::string("  ") + name;
     const std::string guidEnd = "Guid";
     const bool isGuid = label.compare(label.size() - guidEnd.size(), guidEnd.size(), guidEnd) == 0;
     const UString text = value.number.isEmpty() ? shownData(value.data, isGuid) : value.number;
-    tokens.namedCount++;
     tokens.named.text(label.c_str(), text);
     if (!value.variable.isEmpty())
         tokens.named.text("    Default of variable", value.variable);
@@ -915,7 +918,7 @@ void listPcdTokens(ParserContext & context)
         database.firstToken = 1;
         if (!isPeiDatabase(model, index))
             database.firstToken = findFirstToken(database, peiCounts, reason);
-        PcdTokens tokens;
+        PcdTokens tokens(context.rowBudget);
         for (size_t token = 0; token < database.publicTokens.size(); token++)
             lookAtToken(database, database.publicTokens[token], tokens);
 
@@ -924,6 +927,8 @@ void listPcdTokens(ParserContext & context)
             info.number("First token", database.firstToken);
             info.number("Tokens with a known name", tokens.namedCount);
             info.add(tokens.named);
+            if (!tokens.rows.rest().isEmpty())
+                info.text("  Others", tokens.rows.rest());
         }
         else {
             info.phrases("First token", UString("not known, ") + UString(reason));

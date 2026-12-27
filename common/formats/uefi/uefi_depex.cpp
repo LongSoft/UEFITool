@@ -149,10 +149,12 @@ USTATUS parseDepexSectionBody(ParserContext & context, const UModelIndex & index
         offset = EFI_DEP_OPCODE_SIZE;
     }
 
+    RowLimit rows(context.rowBudget);
     while (reader.read(offset, opcode)) {
         const char* plain = plainOpcodeName(opcode);
         if (plain) {
-            parsed.push_back(UString(plain));
+            if (rows.take())
+                parsed.push_back(UString(plain));
             applyToStack(opcode, stack);
             offset += EFI_DEP_OPCODE_SIZE;
             continue;
@@ -179,7 +181,8 @@ USTATUS parseDepexSectionBody(ParserContext & context, const UModelIndex & index
                 }
                 EFI_GUID guid = { };
                 (void)reader.read(offset + EFI_DEP_OPCODE_SIZE, guid);
-                parsed.push_back(UString("PUSH ") + guidToUString(guid));
+                if (rows.take())
+                    parsed.push_back(UString("PUSH ") + guidToUString(guid));
                 applyToStack(opcode, stack);
                 offset += EFI_DEP_OPCODE_SIZE + sizeof(EFI_GUID);
                 break;
@@ -202,6 +205,8 @@ USTATUS parseDepexSectionBody(ParserContext & context, const UModelIndex & index
     }
 
     reportDepexResult(context, stack, hasEnd, index);
+    if (!rows.rest().isEmpty())
+        parsed.push_back(rows.rest());
     ItemInfo info;
     info.rows("Parsed expression", parsed);
     model->addInfo(index, info.below());

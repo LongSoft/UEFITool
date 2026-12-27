@@ -24,6 +24,7 @@
 
 #include "formats/amd/amd_image.h"
 #include "basetypes.h"
+#include "iteminfo.h"
 #include "messages.h"
 #include "records.h"
 #include "treemodel.h"
@@ -185,6 +186,7 @@ struct ParserContext : public MessageSource {
           hashingBudget(0),
           unpackedBlocks(0),
           unpackingStopped(false),
+          rowBudget(MAX_LISTED_ROWS),
           verifiedAcms(0),
           verifiedVolumes(0),
           verifiedQualcommImages(0),
@@ -270,6 +272,7 @@ struct ParserContext : public MessageSource {
     // The same for formats with many packed blocks in real images: the size they unpack to counts for the budget
     bool mayUnpack(const UModelIndex & index, const UINT64 unpackedSize);
     bool unpackingStopped;
+    UINT32 rowBudget;         // The rows that the lists in the infos of one image can still have
     UINT32 verifiedAcms;      // Of one image, as each takes an RSA operation
     UINT32 verifiedVolumes;   // Of one image, as each takes an RSA operation and a hash of the volume
     UINT32 verifiedQualcommImages; // Of one image, as each takes a signature for each of its certificates

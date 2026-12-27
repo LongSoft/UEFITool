@@ -97,17 +97,26 @@ UINT32 nsdbStoreSize(RawAreaSearch & search, const UINT32 offset)
     return storeSize != 0 && storeSize + sizeof(record) == record.DataSize ? (UINT32)header.Length : 0;
 }
 
+UString restOfChanges(const RowLimit & rows)
+{
+    const UString rest = rows.rest();
+    return rest.isEmpty() ? rest : UString("\n") + rest;
+}
+
 // The changes of a record as a line each
-static UString changesText(const TreeModel* model, const UModelIndex & store, const UByteArray & data)
+static UString changesText(ParserContext & context, const UModelIndex & store, const UByteArray & data)
 {
     UString text;
     const ByteReader reader(data);
     UINT32 change = 0;
+    RowLimit rows(context.rowBudget);
     for (UINT32 i = 0; reader.read(i, change); i += sizeof(change)) {
         const UINT32 offset = change & NSDB_CHANGE_OFFSET_MASK;
-        text += UString("\n") + settingsChangeText(model, store, offset, change >> NSDB_CHANGE_VALUE_SHIFT);
+        const UINT8 value = change >> NSDB_CHANGE_VALUE_SHIFT;
+        if (rows.take())
+            text += UString("\n") + settingsChangeText(context.model, store, offset, value);
     }
-    return text;
+    return text + restOfChanges(rows);
 }
 
 // The size of the record at the offset, or 0 if there is none. All but the first one hold changes
@@ -166,7 +175,7 @@ USTATUS parseNsdbStore(ParserContext & context, const UByteArray & data, const U
         UString changes;
         if (i > 0) {
             recordInfo.number("Changes", body.size() / sizeof(UINT32));
-            changes = changesText(model, store, body);
+            changes = changesText(context, store, body);
         }
         const UModelIndex recordIndex =
             model->addItem(offset, Types::NsdbEntry, 0, name, UString(), recordInfo.lines() + changes,

@@ -68,6 +68,8 @@ None.
 
 - **The settings have no pin.** The firmware finds the file by its GUID, and the variables in it are only a
   copy to start from.
+- **A long list ends with "and N more".** A list shows at most `MAX_ROWS_OF_LIST` rows, and all lists of an image share
+  `MAX_LISTED_ROWS`, because crafted data can hold thousands of long lists.
 
 ## Not known
 

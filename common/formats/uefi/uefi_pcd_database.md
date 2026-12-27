@@ -70,6 +70,8 @@ with the number of tokens of the PEI database:
   with a copy.
 - Some DXE databases have numbers that fit only from 1 on, so they need no PEI database.
 
+A long list of tokens ends with "and N more", as other long lists do.
+
 ## Names
 
 The parser knows the names of the tokens that EDK2's own packages declare. A name is only shown for a token of the declared
