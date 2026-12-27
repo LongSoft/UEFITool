@@ -287,7 +287,9 @@ USTATUS pspParseEFSDirectories(ParserContext & context, const UByteArray & amdIm
             foundDirs++;
         }
         else {
-            if (!probe && !isBlankCookie(amdImage, dirOffs))
+            // The pointers in an EFS backup file are the same in all images, and lead out of that file
+            const bool isBackup = !probe && model->type(parent) != Types::Image;
+            if (!probe && !isBackup && !isBlankCookie(amdImage, dirOffs))
                 context.msgError(AmdImageMessages::BiosDirectoryInvalid,
                                  usprintf("%s directory table is invalid (%08Xh)", dir.name, dirPtr), index);
         }

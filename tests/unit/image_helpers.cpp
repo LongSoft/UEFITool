@@ -1930,11 +1930,16 @@ static const UINT32 PSP_FILE_OFFSET = 0x24000;
 // A 256 KB AMD image whose PSP directory names the file at 24000h as the first stage of AMD's boot loader
 std::string amdImageWithPspFile(const std::string & file, const UINT32 entrySize)
 {
+    return amdImageWithPspFile(file, entrySize, AMD_ABL0);
+}
+
+std::string amdImageWithPspFile(const std::string & file, const UINT32 entrySize, const UINT8 type)
+{
     const UINT32 imageAddress = 0xFFFC0000;
     std::string bytes(0x40000, '\xFF');
     const std::string directory =
         amdDirectory(AMD_PSP_DIRECTORY_HEADER_SIGNATURE,
-                     std::vector<std::string>(1, pspEntry(AMD_ABL0, entrySize, imageAddress + PSP_FILE_OFFSET)));
+                     std::vector<std::string>(1, pspEntry(type, entrySize, imageAddress + PSP_FILE_OFFSET)));
     bytes.replace(PSP_DIRECTORY_OFFSET, directory.size(), directory);
     bytes.replace(PSP_FILE_OFFSET, file.size(), file);
     put(bytes, AMD_EMBEDDED_FIRMWARE_OFFSET, AMD_EMBEDDED_FIRMWARE_SIGNATURE, 4);

@@ -395,6 +395,8 @@ std::string pspFileWithHeader(const std::string & signedData, const bool withMar
 
 // A 256 KB AMD image whose PSP directory names the file at 24000h as the first stage of AMD's boot loader
 std::string amdImageWithPspFile(const std::string & file, const UINT32 entrySize);
+// The same with another type of the file
+std::string amdImageWithPspFile(const std::string & file, const UINT32 entrySize, const UINT8 type);
 
 // A 40 MB AMD image with its structure at 20000h, its PSP directory at 21000h and a BIOS directory at 22000h
 // whose entries are flash offsets, with an APCB of 1000h bytes at the offset given

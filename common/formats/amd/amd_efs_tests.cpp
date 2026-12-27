@@ -72,6 +72,33 @@ TEST_CASE("An AMD image's entry table and first-level directories are recovery p
     CHECK(ParserInvariants(&model).verify(image).empty());
 }
 
+TEST_CASE("A BIOS directory missing in a backup of the structure is no error, and one in the image is")
+{
+    const UINT32 directoryPlace = 0x1000;
+    const UINT32 missingDirectory = 0xFF118000;
+    std::string directory = amdDirectory(AMD_PSP_DIRECTORY_HEADER_SIGNATURE, std::vector<std::string>());
+    // With a right checksum it would be found as a directory of the image that no table names
+    put(directory, offsetof(AMD_PSPBIOS_COMMON_HEADER, Checksum), 0, 4);
+    std::string backup(0x2000, '\xFF');
+    backup.replace(directoryPlace, directory.size(), directory);
+    put(backup, 0, AMD_EMBEDDED_FIRMWARE_SIGNATURE, 4);
+    put(backup, offsetof(AMD_EMBEDDED_FIRMWARE, PSP_Directory), AMD_FLASH_MAPPING_BASE + directoryPlace, 4);
+    put(backup, offsetof(AMD_EMBEDDED_FIRMWARE, BIOS0_Entry), missingDirectory, 4);
+    std::string image = amdImageWithPspFile(backup, (UINT32)backup.size(), AMD_EFS_BACKUP);
+    image.replace(0x30000, 4, "none"); // Where the BIOS directory of the image should be
+    for (int i = 0; i < 2; i++) {
+        CAPTURE(i);
+        if (i == 1)
+            put(image, AMD_EMBEDDED_FIRMWARE_OFFSET + offsetof(AMD_EMBEDDED_FIRMWARE, BIOS1_Entry), 0xFFFF0000, 4);
+        TreeModel model;
+        FfsParser parser(&model);
+        REQUIRE(parser.parse(toBytes(image)) == U_SUCCESS);
+        CHECK(countItems(model, Types::DirectoryTable) == 4); // Two of the image and two of the backup
+        CHECK_FALSE(hasMessage(parser, "BIOS0 directory table is invalid"));
+        CHECK(hasMessage(parser, "BIOS1 directory table is invalid (FFFF0000h)") == (i == 1));
+    }
+}
+
 TEST_CASE("A 16 MB AMD image with its only structure at 820000h is one ROM, not an 8 MB bank")
 {
     // The directories lie in the second half, and an APCB entry names physical address FF100000h, in the first
