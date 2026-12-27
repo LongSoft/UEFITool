@@ -167,10 +167,13 @@ static void addSignatureRecords(ParserContext & context, const CPD_MANIFEST_HEAD
         result = IntegrityResults::Invalid;
     const UINT32 base = context.model->base(item);
     const UINT32 headerLength = header.HeaderLength * (UINT32)sizeof(UINT32);
-    const UINT32 manifestSize = header.Size * (UINT32)sizeof(UINT32);
+    // The size can be wrong, or the manifest cut short. Only the bytes that are there can be in a record
+    const UINT64 statedSize = (UINT64)header.Size * sizeof(UINT32);
+    const UINT32 manifestSize = (UINT32)std::min(statedSize, (UINT64)context.model->fullSize(item));
+    const UINT32 signedHeaderSize = std::min((UINT32)sizeof(CPD_MANIFEST_HEADER), manifestSize);
     context.integrityGroups += 1;
     context.addIntegrity(item, mechanism, signature.algorithm, result, context.integrityGroups, base,
-                         (UINT32)sizeof(CPD_MANIFEST_HEADER));
+                         signedHeaderSize);
     if (headerLength < manifestSize)
         context.addIntegrity(item, mechanism, signature.algorithm, result, context.integrityGroups,
                              base + headerLength, manifestSize - headerLength);

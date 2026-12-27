@@ -18,6 +18,7 @@
 
 #include "../../../tests/unit/image_helpers.h"
 #include "../../../tests/unit/unit_tests.h"
+#include "../../bytereader.h"
 #include "../../ffsparser.h"
 #include "../../messages.h"
 #include "../../parserinvariants.h"
@@ -242,6 +243,42 @@ TEST_CASE("The RSA signature of a manifest covers its header up to the key and a
             CHECK(parts[j].algorithm == cases[i].algorithm);
             CHECK(parts[j].result == cases[i].result);
         }
+    }
+}
+
+TEST_CASE("What the signature of a manifest covers ends with the manifest, whatever size its header states")
+{
+    const std::string whole =
+        signedPartition(ME_MANIFEST_HEADER_VERSION_PKCS1, bytesOfHex(manifestPkcs1Signature));
+    const size_t sizeField = 0x40 + offsetof(CPD_MANIFEST_HEADER, Size);
+    const UByteArray wholeBytes = toBytes(whole);
+    LE_UINT32 field = 0;
+    REQUIRE(ByteReader(wholeBytes).read(sizeField, field));
+    const UINT32 stated = field;
+    const struct {
+        UINT32 size;   // Stated, in units of 4 bytes
+        size_t length; // Of the partition
+    } cases[] = {
+        { stated + 1, whole.size() },
+        { 0x20000060, whole.size() },
+        { stated, 0x40 + (size_t)stated * 4 - 1 },
+    };
+    for (size_t i = 0; i < sizeof(cases) / sizeof(cases[0]); i++) {
+        CAPTURE(i);
+        std::string partition = whole.substr(0, cases[i].length);
+        put(partition, sizeField, cases[i].size, 4);
+        TreeModel model;
+        FfsParser parser(&model);
+        REQUIRE(parser.parse(toBytes(partition)) == U_SUCCESS);
+        CHECK(ParserInvariants(&model).verify(toBytes(partition)).empty());
+        const UModelIndex item = firstOfSubtype(model, Types::CpdPartition, Subtypes::ManifestCpdPartition);
+        REQUIRE(item.isValid());
+        CHECK(str(model.info(item)).find("its sizes don't fit the manifest") != std::string::npos);
+        const std::vector<INTEGRITY_RECORD> parts = integrityOf(model, item);
+        REQUIRE(parts.size() == 2);
+        CHECK(parts[1].offset == model.base(item) + 0x284);
+        CHECK(parts[1].offset + parts[1].size == model.base(item) + model.fullSize(item));
+        CHECK(parts[1].result == IntegrityResults::NotVerified);
     }
 }
 
